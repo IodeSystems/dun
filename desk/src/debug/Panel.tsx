@@ -174,14 +174,15 @@ function Network({ r }: { r: DebugReport }) {
     <>
       {n.tunnels.length > 0 && (
         <>
-          <h4>Tunnels (end-to-end, through the relay or direct)</h4>
+          <h4>Tunnels (end-to-end: local on loopback, direct over WebRTC, or through the relay)</h4>
           <table className="dbgTable">
             <thead>
               <tr>
                 <th>Host</th>
                 <th>State</th>
                 <th>Path</th>
-                <th>Direct</th>
+                <th>Loopback</th>
+                <th>WebRTC</th>
                 <th>Handshake</th>
                 <th>Changes</th>
                 <th>Why</th>
@@ -194,6 +195,7 @@ function Network({ r }: { r: DebugReport }) {
                   <td className={t.state === "open" ? "ok" : "amber"}>{t.state}</td>
                   <td>{t.path}</td>
                   <td>{t.direct}</td>
+                  <td className="small">{t.webrtc}</td>
                   <td className="num">{Object.entries(t.handshakeMs).map(([k, v]) => `${k} ${Math.round(v)} ms`).join(", ") || "—"}</td>
                   <td className="num">{t.changes}</td>
                   <td className="small">{t.why}</td>

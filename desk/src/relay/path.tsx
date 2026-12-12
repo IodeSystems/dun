@@ -1,40 +1,70 @@
 // Which way a host's traffic goes (docs/relay.md "As built (direct:
-// loopback)"): the "direct" / "relayed" label beside a host in the side
-// bar, the Hosts window and the System dialog, and the dialog it opens:
-// the current path in plain words, every path the app knows for the host
-// with its state, the host's release, and "Try direct again" / "Always use
-// the relay". Buttons: Close on the left, the primary action on the right.
+// loopback)", "As built (direct: WebRTC)"): the "local" / "direct" /
+// "relayed" label beside a host in the side bar, the Hosts window and the
+// System dialog, and the dialog it opens: the current path in plain words,
+// every path the app knows for the host with its state, the host's
+// release, and "Try direct again" / "Always use the relay". Buttons: Close
+// on the left, the primary action on the right.
 
 import { useState } from "react";
 import * as app from "./app";
 import type { DirectView, HostView } from "./app";
+import { kindWords, pathLabel } from "./pathplan";
 import { releaseLabel } from "../version";
 
 /** The label beside a host; a click opens the path dialog. Nothing while the host is not connected. */
 export function PathBadge({ label, onOpen }: { label: string; onOpen?: (f: () => void) => () => void }) {
   const h = app.useHostless((s) => s.hosts.find((x) => x.label === label));
   if (!h || h.state !== "open") return null;
-  const direct = h.path === "direct";
-  const title = direct ? "Direct: straight to this host on this machine, no relay. Click for details." : `Relayed: end-to-end encrypted through the relay${relayedWhy(h) ? `; not direct: ${relayedWhy(h)}` : ""}. Click for details.`;
+  const word = pathLabel(h.path);
+  const kind = kindWords(h.rtc.kind);
+  const title =
+    h.path === "direct"
+      ? "Local: straight to this host on this machine (loopback), no relay. Click for details."
+      : h.path === "webrtc"
+        ? `Direct: straight to this host over WebRTC${kind ? ` (${kind})` : ""}, no relay. Click for details.`
+        : `Relayed: end-to-end encrypted through the relay${relayedWhy(h) ? `; not direct: ${relayedWhy(h)}` : ""}. Click for details.`;
   const open = () => app.openDialog({ kind: "path", mailbox: h.ref.mailbox });
   return (
     <button
       type="button"
-      className={"pathBadge " + (direct ? "direct" : "relayed")}
+      className={"pathBadge " + (word === "relayed" ? "relayed" : "direct")}
       title={title}
-      aria-label={`${label}: ${direct ? "direct" : "relayed"}; connection details`}
+      aria-label={`${label}: ${word}${h.path === "webrtc" && kind ? " (" + kind + ")" : ""}; connection details`}
       onClick={(e) => {
         e.stopPropagation();
         (onOpen ? onOpen(open) : open)();
       }}
     >
-      {direct ? "direct" : "relayed"}
+      {word}
+      {h.path === "webrtc" && kind && <span className="pathKind"> · {kind}</span>}
     </button>
   );
 }
 
 /** Why a relayed host is not direct, in a few words (the tooltip). */
 function relayedWhy(h: HostView): string {
+  const rtc = rtcWhy(h);
+  const lb = loopbackWhy(h);
+  return [lb, rtc].filter(Boolean).join("; ");
+}
+
+/** Why the WebRTC path is not up, in a few words. */
+function rtcWhy(h: HostView): string {
+  switch (h.rtc.state) {
+    case "failed":
+      return "WebRTC: " + (h.rtc.why || "no answer");
+    case "none":
+    case "unsupported":
+      return "WebRTC: " + h.rtc.why;
+    case "trying":
+      return "WebRTC: trying";
+    default:
+      return "";
+  }
+}
+
+function loopbackWhy(h: HostView): string {
   switch (h.direct.state) {
     case "off":
       return "you chose the relay for this host";
@@ -45,9 +75,43 @@ function relayedWhy(h: HostView): string {
     case "failed":
       return h.direct.why || "the host did not answer on this machine";
     case "none":
-      return "the host offers no direct path";
+      return "";
     default:
       return "";
+  }
+}
+
+function RTCState({ h }: { h: HostView }) {
+  const r = h.rtc;
+  const when = ago(r.at);
+  switch (r.state) {
+    case "connected":
+      return (
+        <>
+          <span className="pathOn">connected</span>
+          {r.kind && <span> over the {kindWords(r.kind)}</span>}
+          {r.ms > 0 && <span className="muted"> · set up in {r.ms} ms (offer, ICE, DTLS, handshake)</span>}
+        </>
+      );
+    case "trying":
+      return <span>trying…</span>;
+    case "untried":
+      return <span className="muted">not tried yet</span>;
+    case "standby":
+      return <span className="muted">standing by: the loopback path is shorter</span>;
+    case "failed":
+      return (
+        <span>
+          <span className="err">failed</span>: {r.why || "no answer"}
+          {when && <span className="muted"> ({when})</span>}. Tried again by itself{r.kind ? `; last connected over the ${kindWords(r.kind)}` : ""}. With no network in common (and no STUN server for the way past NAT) it stays on the relay.
+        </span>
+      );
+    case "off":
+      return <span className="muted">off: you chose the relay for this host</span>;
+    case "unsupported":
+      return <span className="muted">this browser has no WebRTC</span>;
+    default:
+      return <span className="muted">none: {r.why || "the host offers no WebRTC path"}</span>;
   }
 }
 
@@ -115,7 +179,9 @@ export function PathDialog({ mailbox, close }: { mailbox: string; close: () => v
     );
   }
   const open = h.state === "open";
-  const direct = open && h.path === "direct";
+  const direct = open && h.path !== "relay";
+  const word = open ? pathLabel(h.path) : "not connected";
+  const stun = app.stunServers();
   const tryAgain = async () => {
     setBusy(true);
     setErr(null);
@@ -127,15 +193,20 @@ export function PathDialog({ mailbox, close }: { mailbox: string; close: () => v
       setBusy(false);
     }
   };
-  const canTry = open && !direct && !h.preferRelay && !!h.direct.addr && h.direct.state !== "trying";
+  const canTry = open && h.path !== "direct" && !h.preferRelay && (!!h.direct.addr || (h.rtcOffered && h.rtc.state !== "unsupported")) && h.direct.state !== "trying" && h.rtc.state !== "trying";
   return (
     <>
       <h2>
-        {h.label}: {direct ? "direct" : open ? "relayed" : "not connected"}
+        {h.label}: {word}
+        {open && h.path === "webrtc" && h.rtc.kind ? ` (${kindWords(h.rtc.kind)})` : ""}
       </h2>
       <p className="pathWhat">
-        {direct ? (
+        {open && h.path === "direct" ? (
           <>Straight to this host on this machine, no relay: the relay carries none of its traffic. End-to-end encrypted all the same.</>
+        ) : open && h.path === "webrtc" ? (
+          <>
+            Straight to this host over WebRTC{h.rtc.kind ? `, on the ${kindWords(h.rtc.kind)}` : ""}, no relay: the relay carried only the setup, encrypted, and carries none of its traffic. The same end-to-end tunnel runs inside.
+          </>
         ) : open ? (
           <>
             End-to-end encrypted through <span className="mono">{relay}</span>; the relay sees only sizes and timing.
@@ -144,12 +215,19 @@ export function PathDialog({ mailbox, close }: { mailbox: string; close: () => v
           <>Not connected: {h.why || h.state}.</>
         )}
       </p>
-      <ul className="pathList" aria-label="The ways to this host">
+      <ul className="pathList" aria-label="The ways to this host, shortest first">
         <li>
           <span className="pathName">This machine</span>
           <span className="pathAddr mono">{loopbackAddr(h.direct) ? `loopback ${loopbackAddr(h.direct)}` : "loopback"}</span>
           <span className="pathState">
             <DirectState h={h} />
+          </span>
+        </li>
+        <li>
+          <span className="pathName">Direct</span>
+          <span className="pathAddr mono">WebRTC: LAN, VPN{stun.length ? ", internet (STUN)" : ""}</span>
+          <span className="pathState">
+            <RTCState h={h} />
           </span>
         </li>
         <li>
@@ -168,14 +246,11 @@ export function PathDialog({ mailbox, close }: { mailbox: string; close: () => v
             )}
           </span>
         </li>
-        <li>
-          <span className="pathName">Same network</span>
-          <span className="pathAddr muted">LAN, VPN (WebRTC)</span>
-          <span className="pathState muted">not available yet</span>
-        </li>
       </ul>
       <p className="small muted">
         Host: {releaseLabel(h.version, h.release) || "version not known"}
+        <br />
+        STUN: {stun.length ? <span className="mono">{stun.join(", ")}</span> : "none (the relay names none): addresses on a network both share only"}
       </p>
       <label className="pathPrefer">
         <input type="checkbox" checked={h.preferRelay} onChange={(e) => void app.setPreferRelay(mailbox, e.target.checked)} /> Always use the relay for this host
@@ -188,8 +263,8 @@ export function PathDialog({ mailbox, close }: { mailbox: string; close: () => v
       <div className="sysButtons">
         <button onClick={close}>Close</button>
         {!direct && (
-          <button className="primary" disabled={!canTry || busy} onClick={() => void tryAgain()} title={canTry ? "Connect straight to the host on this machine" : h.preferRelay ? "You chose the relay for this host" : "No direct address to try"}>
-            {busy || h.direct.state === "trying" ? "Trying…" : "Try direct again"}
+          <button className="primary" disabled={!canTry || busy} onClick={() => void tryAgain()} title={canTry ? "Connect straight to the host: on this machine, else over WebRTC" : h.preferRelay ? "You chose the relay for this host" : "No direct path to try"}>
+            {busy || h.direct.state === "trying" || h.rtc.state === "trying" ? "Trying…" : "Try direct again"}
           </button>
         )}
       </div>

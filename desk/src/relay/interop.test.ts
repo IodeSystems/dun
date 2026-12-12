@@ -18,7 +18,8 @@ import { generate } from "./devkey";
 import { createSystem, issuerPending, hostsOf, type SysCall } from "./flows";
 import { issue } from "./pair";
 import { hotp, totpCounter, verifyList } from "./system";
-import { HostTunnel, TunnelSocket, tunnelFetch } from "./tunnel";
+import { HostTunnel, TunnelSocket, tunnelFetch, type MsgSocket } from "./tunnel";
+import { RTCFailure } from "./rtc";
 
 const repo = resolve(__dirname, "../../..");
 const goBin = [process.env.GO, join(homedir(), ".local/go/bin/go"), "/usr/local/go/bin/go", "go"].find((g) => g && (g === "go" ? spawnSync("go", ["version"]).status === 0 : existsSync(g)));
@@ -175,6 +176,71 @@ describe.skipIf(!goBin)("live against the Go host", () => {
     expect(closed).toBe(false);
     expect(paths).toContain("direct:ok");
     expect(paths).toContain("relay:fail"); // a failed direct attempt, the relay path kept
+    t.stop();
+  });
+
+  // docs/relay.md "As built (direct: WebRTC)": the tunnel's WebRTC path,
+  // as far as node goes (it has no RTCPeerConnection; the end to end runs
+  // the real one in Chrome against pion). The signalling call travels
+  // inside the tunnel; a failed attempt keeps the relay; a transport that
+  // arrives open (as a data channel does) takes the session, and when it
+  // drops the session falls back to the relay with what was sent meanwhile.
+  it("moves onto the WebRTC path's transport and falls back to the relay", { timeout: 60_000 }, async () => {
+    const { keys, host, relay } = (globalThis as any).__interop as { keys: Awaited<ReturnType<typeof generate>>["keys"]; host: { mailbox: string; dh: Uint8Array }; relay: string };
+    const paths: string[] = [];
+    const t = new HostTunnel({
+      url: relay.replace(/^http/, "ws") + "/relay/dev/" + host.mailbox,
+      hostDH: host.dh,
+      device: keys.dh,
+      onPath: (p, a) => paths.push(a ? `${p}:${a.path}:${a.ok ? "ok" : "fail"}` : p),
+    });
+    await until(() => t.state === "open");
+    const p = await (await tunnelFetch(t, "/_sys/paths")).json();
+    expect(p.webrtc).toEqual({ v: 1 });
+    const bad = await tunnelFetch(t, "/_sys/rtc", { method: "POST", body: JSON.stringify({ v: 1, sdp: "not sdp" }), headers: { "Content-Type": "application/json" } });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error).toMatch(/offer/);
+
+    const ws = new TunnelSocket("tunnel:/echo", t, "/echo");
+    const got: string[] = [];
+    let closed = false;
+    ws.onmessage = (e) => got.push(String(e.data));
+    ws.onclose = () => (closed = true);
+    await until(() => ws.readyState === 1);
+
+    // ICE failed: the relay path stays.
+    expect(await t.tryRTC(async () => Promise.reject(new RTCFailure("ice_failed", "ICE failed: no pair answered")))).toMatch(/ICE failed/);
+    expect(t.path).toBe("relay");
+    ws.send("relayed");
+    await until(() => got.length === 1);
+
+    // A transport that arrives open: here a WebSocket to the host's
+    // loopback listener, opened first, standing in for the data channel.
+    const addr = `ws://127.0.0.1:${p.loopback.port}/tunnel/${p.loopback.nonce}`;
+    let carrier: WebSocket | null = null;
+    const opened = (): Promise<MsgSocket> =>
+      new Promise((resolve, reject) => {
+        const w = new WebSocket(addr);
+        w.binaryType = "arraybuffer";
+        w.onopen = () => ((carrier = w), resolve(w as unknown as MsgSocket));
+        w.onerror = () => reject(new Error("no listener"));
+      });
+    expect(await t.tryRTC(opened)).toBeNull();
+    expect(t.path).toBe("webrtc");
+    ws.send("over webrtc");
+    await until(() => got.length === 2);
+
+    // It drops: the session falls back to the relay and resumes.
+    carrier!.close();
+    ws.send("while falling back");
+    await until(() => got.length === 3 && t.state === "open");
+    expect(t.path).toBe("relay");
+    ws.send("relayed again");
+    await until(() => got.length === 4);
+    expect(got).toEqual(["relayed", "over webrtc", "while falling back", "relayed again"]);
+    expect(closed).toBe(false);
+    expect(paths).toContain("relay:webrtc:fail");
+    expect(paths).toContain("webrtc:webrtc:ok");
     t.stop();
   });
 });

@@ -1,8 +1,9 @@
 // A tunnel to one host (docs/relay.md "The tunnel", "The shortest path"):
 // a WebSocket to the host, through the relay's mailbox or straight to the
-// host's loopback listener when this browser is on its machine; a
-// Noise_IK handshake with the host's static key from the system's list;
-// and a resumable session over it. The session outlives its WebSockets:
+// host's loopback listener when this browser is on its machine, or a
+// WebRTC data channel on any network the two share (rtc.ts, signalled
+// inside this tunnel); a Noise_IK handshake with the host's static key
+// from the system's list; and a resumable session over it. The session outlives its WebSockets:
 // when one drops, or the tunnel moves between the relay and the direct
 // path, a new handshake resumes it, so the streams inside (an agent's ACP
 // connection, a terminal) carry on. Only the handshake says a direct
@@ -31,13 +32,41 @@ export type TunnelState = "connecting" | "open" | "offline" | "closed";
  */
 export type TunnelCause = "" | "not_admitted" | "removed" | "offline" | "refused" | "version" | "relay_down";
 
-/** The way a tunnel's frames go: through the relay, or straight to the host on this machine. */
-export type TunnelPath = "relay" | "direct";
+/**
+ * The way a tunnel's frames go: through the relay; "direct", straight to
+ * the host's loopback listener on this machine; "webrtc", a data channel
+ * straight to the host on a network both are on (LAN, VPN, the internet).
+ */
+export type TunnelPath = "relay" | "direct" | "webrtc";
+
+/** A direct attempt's end: which path, whether it connected, why not, how long it took. */
+export interface PathAttempt {
+  path: Exclude<TunnelPath, "relay">;
+  ok: boolean;
+  why: string;
+  ms: number;
+}
+
+/**
+ * What the tunnel runs on: a WebSocket, or rtc.ts's data channel with the
+ * same shape (binary messages, open and close events).
+ */
+export interface MsgSocket {
+  binaryType: BinaryType;
+  readonly readyState: number;
+  onopen: ((ev: Event) => void) | null;
+  onmessage: ((ev: MessageEvent) => void) | null;
+  onclose: ((ev: { code: number; reason?: string }) => void) | null;
+  send(data: ArrayBufferLike | ArrayBufferView): void;
+  close(): void;
+}
 
 /** How long a direct attempt may take before the relay is used: loopback answers at once. */
 export const DIRECT_TIMEOUT = 2500;
 /** A relay attempt's bound (a hung proxy must not hold the tunnel forever). */
 const RELAY_TIMEOUT = 20000;
+/** A WebRTC attempt's bound: the signalling round trip, ICE's checks, DTLS, SCTP and the handshake. */
+export const RTC_TIMEOUT = 15000;
 
 export interface TunnelOptions {
   /** The relay's WebSocket URL for the host's mailbox (wss://…/relay/dev/<mailbox>). */
@@ -53,8 +82,8 @@ export interface TunnelOptions {
    */
   direct?: () => string | null;
   onState?: (s: TunnelState, why?: string) => void;
-  /** The path changed, or a direct attempt ended (ok: it connected; else why not). */
-  onPath?: (p: TunnelPath, attempt?: { ok: boolean; why: string; ms: number }) => void;
+  /** The path changed, or a direct attempt (loopback or WebRTC) ended (ok: it connected; else why not). */
+  onPath?: (p: TunnelPath, attempt?: PathAttempt) => void;
   /** A WebSocket constructor (tests); the browser's by default. */
   WebSocket?: typeof WebSocket;
 }
@@ -70,7 +99,7 @@ export class HostTunnel {
   cause: TunnelCause = "";
   private session = new Session();
   private mux = new Mux(this.session);
-  private ws: WebSocket | null = null; // the attached transport's
+  private ws: MsgSocket | null = null; // the attached transport's
   private retry = 500;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
@@ -125,21 +154,39 @@ export class HostTunnel {
   tryDirect(url?: string | null, timeout = DIRECT_TIMEOUT): Promise<string | null> {
     const u = url ?? this.o.direct?.() ?? null;
     if (!u) return Promise.resolve("no direct address");
-    return this.move("direct", u, timeout);
+    return this.move("direct", this.wsOpener(u), timeout);
+  }
+
+  /**
+   * Moves the session onto a WebRTC data channel that open makes (rtc.ts:
+   * its offer and answer go through this tunnel, on its current path).
+   * again: make a new one though the session is on WebRTC now (the network
+   * changed: the new channel replaces the old once it is up). Resolves with
+   * null once there, else why not; the current path is kept on failure.
+   */
+  tryRTC(open: () => Promise<MsgSocket>, timeout = RTC_TIMEOUT, again = false): Promise<string | null> {
+    return this.move("webrtc", open, timeout, again);
   }
 
   /** Moves the session back to the relay (the person prefers it for this host). */
   toRelay(): Promise<string | null> {
-    return this.move("relay", this.o.url, RELAY_TIMEOUT);
+    return this.move("relay", this.wsOpener(this.o.url), RELAY_TIMEOUT);
   }
 
-  private async move(path: TunnelPath, url: string, timeout: number): Promise<string | null> {
+  private wsOpener(url: string): () => MsgSocket {
+    return () => {
+      const WS = this.o.WebSocket ?? WebSocket;
+      return new WS(url) as unknown as MsgSocket;
+    };
+  }
+
+  private async move(path: TunnelPath, open: () => MsgSocket | Promise<MsgSocket>, timeout: number, again = false): Promise<string | null> {
     if (this.stopped) return "the tunnel is closed";
-    if (this.path === path && this.state === "open") return null;
+    if (this.path === path && this.state === "open" && !again) return null;
     if (this.probing || this.connecting) return "busy";
     this.probing = true;
     this.lostWhileProbing = false;
-    const why = await this.dial(url, path, timeout);
+    const why = await this.dial(open, path, timeout);
     this.probing = false;
     const lost = this.lostWhileProbing;
     this.lostWhileProbing = false;
@@ -161,9 +208,9 @@ export class HostTunnel {
     this.setState(this.state === "offline" && !this.everOpen ? "offline" : "connecting", this.why);
     try {
       const d = this.o.direct?.() ?? null;
-      if (d && (await this.dial(d, "direct", DIRECT_TIMEOUT)) === null) return this.connected();
+      if (d && (await this.dial(this.wsOpener(d), "direct", DIRECT_TIMEOUT)) === null) return this.connected();
       if (this.stopped) return;
-      const why = await this.dial(this.o.url, "relay", RELAY_TIMEOUT);
+      const why = await this.dial(this.wsOpener(this.o.url), "relay", RELAY_TIMEOUT);
       if (why === null) return this.connected();
       if (this.stopped) return;
       const offline = this.relayCode === 4404 || this.relayCode === 4403 || this.relayCode === 4410 || this.cause === "refused" || this.cause === "version";
@@ -200,20 +247,38 @@ export class HostTunnel {
   }
 
   /**
-   * One WebSocket and handshake: on success it is the session's transport
-   * (the old one, on the other path, is closed) and null is returned; else
-   * why not. A transport that drops later calls lost().
+   * One socket (a WebSocket, or a data channel) and handshake: on success
+   * it is the session's transport (the old one, on another path, is
+   * closed) and null is returned; else why not. A transport that drops
+   * later calls lost().
    */
-  private dial(url: string, path: TunnelPath, timeout: number): Promise<string | null> {
-    return new Promise((resolve) => {
-      const started = performance.now();
-      const WS = this.o.WebSocket ?? WebSocket;
-      let ws: WebSocket;
-      try {
-        ws = new WS(url);
-      } catch (e) {
-        return resolve(String(e));
+  private dial(open: () => MsgSocket | Promise<MsgSocket>, path: TunnelPath, timeout: number): Promise<string | null> {
+    const started = performance.now();
+    const report = (why: string | null) => {
+      if (path !== "relay") this.o.onPath?.(this.path, { path, ok: why === null, why: why ?? "", ms: Math.round(performance.now() - started) });
+    };
+    let made: Promise<MsgSocket>;
+    try {
+      made = Promise.resolve(open());
+    } catch (e) {
+      made = Promise.reject(e);
+    }
+    const bound = new Promise<string>((r) => {
+      const t = setTimeout(() => r(path === "direct" ? "no answer on this machine" : path === "webrtc" ? "the direct connection (WebRTC) did not open in time" : "the relay did not answer"), timeout);
+      void made.finally(() => clearTimeout(t)).catch(() => {});
+    });
+    return Promise.race([made.then((ws) => ({ ws }), (e) => ({ err: e instanceof Error ? e.message : String(e) })), bound.then((why) => ({ err: why }))]).then((r) => {
+      if ("err" in r) {
+        void made.then((ws) => ws.close(), () => {});
+        report(r.err as string);
+        return r.err as string;
       }
+      return this.handshake(r.ws, path, Math.max(1000, timeout - (performance.now() - started)), started, report);
+    });
+  }
+
+  private handshake(ws: MsgSocket, path: TunnelPath, timeout: number, started: number, report: (why: string | null) => void): Promise<string | null> {
+    return new Promise((resolve) => {
       ws.binaryType = "arraybuffer";
       let transport: Transport | null = null;
       let init: Initiator | null = null;
@@ -231,7 +296,7 @@ export class HostTunnel {
             /* closed */
           }
         }
-        if (path === "direct") this.o.onPath?.(this.path, { ok: why === null, why: why ?? "", ms: Math.round(performance.now() - started) });
+        report(why);
         resolve(why);
       };
       const fail = (why: string) => {
@@ -243,8 +308,8 @@ export class HostTunnel {
           /* closed */
         }
       };
-      const timer = setTimeout(() => settle(path === "direct" ? "no answer on this machine" : "the relay did not answer"), timeout);
-      ws.onopen = async () => {
+      const timer = setTimeout(() => settle(path === "direct" ? "no answer on this machine" : path === "webrtc" ? "no answer on the direct connection (WebRTC)" : "the relay did not answer"), timeout);
+      const start = async () => {
         opened = true;
         try {
           init = new Initiator(this.o.device, this.o.hostDH);
@@ -254,6 +319,9 @@ export class HostTunnel {
           fail("handshake: " + String(e));
         }
       };
+      // A data channel arrives open; a WebSocket opens later.
+      if (ws.readyState === 1) void start();
+      else ws.onopen = () => void start();
       let chain: Promise<void> = Promise.resolve();
       ws.onmessage = (ev) => {
         const m = new Uint8Array(ev.data as ArrayBuffer) as Bytes;
@@ -323,6 +391,8 @@ export class HostTunnel {
         const why =
           path === "direct"
             ? failWhy || (ev.code === 1006 && !transport ? "nothing answered on this machine (or the browser blocked it)" : "the direct connection closed")
+            : path === "webrtc"
+              ? failWhy || ev.reason || "the direct connection (WebRTC) closed"
             : ev.code === 4403
               ? "this relay is invite-only and this system is not admitted: redeem an invite in the System dialog"
               : ev.code === 4410

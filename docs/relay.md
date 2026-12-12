@@ -88,13 +88,21 @@ tries them in order and moves up when a shorter one appears:
    (`Access-Control-Allow-Private-Network: true`) for the app's origin.
    (Built: "As built (direct: loopback)". Chrome has since replaced
    that preflight with a permission, Local Network Access.)
-2. **The same network** (a LAN, the VPN): a WebRTC data channel between
-   the browser and the gateway, the relay carrying only the signalling
-   (offers, answers, candidates, all inside the tunnel). ICE finds the
-   direct route; an https page cannot open `ws://` to a LAN address, and
-   a data channel is the browser's way to reach one. No TURN server: a
-   pair that cannot connect directly stays on the relay.
+2. **Any network the two share** (a LAN, the VPN, the internet past NAT
+   with a STUN server): a WebRTC data channel between the browser and the
+   gateway, the relay carrying only the signalling (offers, answers,
+   candidates, all inside the tunnel). ICE finds the direct route; an
+   https page cannot open `ws://` to a LAN address, and a data channel is
+   the browser's way to reach one. No TURN server: a pair that cannot
+   connect directly stays on the relay. (Built: "As built (direct:
+   WebRTC)". Carl 2026-12-11: "I'm on the same wifi as my host, why must
+   I go through relay?", then "why not any network accessible machine?")
 3. **Anywhere else**: the relay.
+
+So the order is **loopback → WebRTC → relay**. A tunnel starts on
+whichever connects first (the relay, usually; loopback when the browser
+may reach this machine), tries the shorter paths in the background, and
+moves the whole session up when one answers.
 
 **A host has several addresses, and they move** (Carl 2026-12-11:
 "each host has multiple addresses, and readdressing is done on relay for
@@ -1417,6 +1425,11 @@ calls, and resumes after a drop.
   relay link.
 - Relay logs name no content. The end-to-end run checks this, and the
   hostlink test also checks raw frames for plaintext.
+- The direct paths carry the same tunnel: loopback ("As built (direct:
+  loopback)") and WebRTC, where DTLS is only the carrier, the data
+  channel is bound to the device that asked for it, and the signalling
+  travels inside the tunnel ("As built (direct: WebRTC)", its "Threat
+  model").
 
 **Not achieved in phase 1:**
 
@@ -1486,7 +1499,9 @@ calls, and resumes after a drop.
 Built 2026-12-11, after Carl's report that Chrome on his Mac showed the
 Mac's own host as "relayed": every frame went to hz and back. This is
 the first of "The shortest path"'s three paths, the same machine. The
-same network (WebRTC) and readdress notices are not built.
+second, WebRTC, came next ("As built (direct: WebRTC)"); readdress
+notices are not built (a device renegotiates on a network change
+instead).
 
 ### The host
 
@@ -1576,7 +1591,8 @@ same network (WebRTC) and readdress notices are not built.
 - **What the person sees**:
   - **The label.** Beside each host, in the side bar (and so the
     phone's drawer), the Hosts window and the System dialog, a small
-    button says **direct** or **relayed**. On a relayed host its tooltip
+    button says **local** (loopback; it said "direct" until WebRTC came,
+    which took that word), **direct** (WebRTC) or **relayed**. On a relayed host its tooltip
     says why it is not direct: "you chose the relay", "the browser
     blocked local network access for this app", "the browser needs your
     permission to reach this machine", "the host did not answer on this
@@ -1593,7 +1609,7 @@ same network (WebRTC) and readdress notices are not built.
       preferred) or none;
     - **Relay**: the URL, and connected (with the handshake time),
       standing by, or why not;
-    - **Same network**: not available yet.
+    - **Direct (WebRTC)**: "As built (direct: WebRTC)".
   - Below them are the host's release and "Always use the relay for
     this host". Close is on the left and "Try direct again" on the right.
 
@@ -1688,6 +1704,313 @@ the host is direct, and grow when it is relayed.
     - denied, then a drop: relayed, with the session and terminal
       intact and the dialog saying blocked and how to allow it;
     - granted again: direct, with no click.
+
+## As built (direct: WebRTC)
+
+Built 2026-12-11, the second of "The shortest path"'s paths. Carl: "I'm
+on the same wifi as my host, why must I go through relay?", then "why
+not any network accessible machine?". Before, a host on another machine
+was always relayed, and a browser view through the relay dropped to JPEG
+quality 35 whenever the desk fell behind.
+
+### The host
+
+- `serve` (with a relay) answers WebRTC offers unless `--webrtc=false`.
+  It uses pion/webrtc (MIT; `internal/rtcpath`). Only a data channel is
+  used: no media, no TURN.
+- **Signalling** is `POST /_sys/rtc` inside the device's tunnel:
+  - the device sends `{"v":1,"sdp":…}`, an offer that already carries all
+    of its candidates;
+  - the host answers `{"v":1,"sdp":…,"nets":{"<address>":"lan|vpn|loopback|internet"}}`,
+    with its own candidates and what kind of network each of its
+    addresses is on.
+
+  There is no trickle: both sides gather first (bounded at 2 to 3 s), so
+  it takes one round trip through the tunnel. The relay forwards it as
+  ciphertext like any other stream.
+- **Candidates.** The host offers every up interface's address over UDP
+  (IPv4 and IPv6): the LAN, VPN interfaces (WireGuard such as
+  10.100.0.x, Tailscale), and public addresses. With a STUN server it
+  also offers its server-reflexive address. It does no mDNS: the
+  browser's candidates are `.local` names, which the host does not
+  resolve; it learns the browser's real address from the browser's
+  connectivity checks (a peer-reflexive candidate). Loopback candidates
+  are only offered in tests.
+- **A network's kind** comes from the interface:
+  - loopback;
+  - **vpn**: point-to-point, or no hardware address (WireGuard, tun), a
+    `wg*`/`tun*`/`utun*`/`tailscale*`/`zt*`/`ppp*` name, or the
+    100.64/10 range;
+  - **lan**: private or link-local;
+  - **internet**: anything else.
+- **The data channel** is `dun-tunnel-v1`, ordered and reliable. Each
+  message is one Noise message, as on a WebSocket. When the channel
+  opens, the host hands it to the same `tunnel.Server` with `ServeAs`:
+  only the device whose tunnel carried the offer may complete the
+  handshake on it, and `Allow` (the system's list) still applies. The
+  session moves onto it by resuming, exactly as onto the loopback
+  listener.
+- **Bounds:**
+  - 16 peer connections still connecting, 256 in all (503 beyond);
+  - a channel that does not open within 20 s is closed;
+  - ICE gives up after 4 s without answers ("disconnected") and 10 s
+    ("failed");
+  - a write waits while more than 4 MiB is buffered (30 s at most).
+- **STUN servers**: `--stun stun:host:port` (repeatable); with none, the
+  relay's (`/relay/info`'s `stun`, asked each time the host connects);
+  with neither, host candidates only. Nothing defaults to a public STUN
+  server such as Google's: its operator would see every attempt and both
+  sides' public addresses.
+- `/_sys/paths` announces `"webrtc":{"v":1}`.
+- The log says `a device is on the direct path over WebRTC (lan)` (the
+  kind only, no address).
+
+### The relay's STUN responder
+
+`serve --hostless --stun-addr :3478` answers STUN binding requests on
+that UDP address (`rtcpath.ServeSTUN`, about 50 lines over pion/stun).
+It only answers Binding, with the source address as XOR-MAPPED-ADDRESS
+and a fingerprint, and ignores everything else. Answers are capped at
+2000 a second. `/relay/info` then says `"stun":["stun:<public URL's
+host>:<port>"]`, and `--stun-url` (repeatable) overrides that. The
+operator already sees every device's and host's address, so this tells
+no new party anything.
+
+**On app.dun this is not on yet.** It needs UDP 3478 open to hz and
+`--stun-addr :3478` in its unit, both hz configuration (an hz-admin
+code from Carl). Until then devices and hosts gather host candidates
+only. That covers a LAN, a VPN, and a host with a public address. Two
+NATed networks also need STUN, and some pairs (symmetric NAT on both
+sides) never connect without TURN, which is not planned: they stay on
+the relay.
+
+### The app
+
+- **When it tries.** Each time a host's tunnel opens, the app asks
+  `/_sys/paths`. It tries loopback first (when the browser may reach
+  this machine, "As built (direct: loopback)"). When that is not to be
+  had, it tries WebRTC: a new `RTCPeerConnection`, the offer through the
+  tunnel, the answer back, and the channel open, with 15 s for the
+  whole. The app's STUN servers are the relay's (`/relay/info`), or this
+  browser's own list in localStorage `dun-acp.hostless.stun` (a JSON
+  array).
+- **The path order** is loopback, then WebRTC, then the relay. The
+  tunnel starts on whichever connects first, usually the relay. On
+  WebRTC it still tries loopback when that becomes possible (the
+  permission granted) and moves there.
+- **Migration: the whole session moves.** The decision: frames are
+  numbered and resent by the session, below every stream, so nothing in
+  it knows the transport. Terminals, agents' ACP connections, browser
+  video and pending requests all carry on through a move, with no
+  per-stream migration and nothing left on the longer path. New streams
+  simply go where the session is. The old transport (the relay's
+  channel) closes once the new one has resumed. This is the loopback
+  path's behaviour, and the same code (`HostTunnel.move`): a WebRTC
+  channel is one more `MsgSocket`.
+- **Falling back.** The channel can close, ICE can fail, or ICE can stay
+  "disconnected" for 3 s (a Wi-Fi switch, a sleeping laptop). The
+  tunnel then reconnects at once: loopback if it may, else the relay.
+  The session resumes there with whatever was sent meanwhile, so nothing
+  ends. The relay channel is not kept open beside the direct one. It is
+  one WebSocket and a handshake away (5 ms locally; one round trip to
+  the relay otherwise), and keeping it would cost the relay a channel
+  per device.
+- **Trying again.** After a failed attempt or a drop, WebRTC is tried
+  again after 5 s, doubling up to 5 min. It is also tried on the 30 s
+  probe, on "Try direct again" (past the backoff), and when "Always use
+  the relay" is unticked.
+- **A network change** is the `online` event or
+  `navigator.connection`'s `change`. It clears the backoff. On WebRTC it
+  renegotiates: a new peer connection and offer, which replaces the old
+  channel once it is up (`tryRTC(…, again)`). On the relay it tries
+  again at once. This is an ICE restart in effect, done as a fresh
+  negotiation rather than `restartIce()` on the old connection, so there
+  is one code path. If the old channel dies first, the tunnel falls back
+  and the new attempt moves it up again.
+- **Why it is not up.** The app shows one of these reasons:
+  - unsupported (no `RTCPeerConnection`);
+  - none (the host offers none: older, or `--webrtc=false`);
+  - off (the person prefers the relay);
+  - standby (on loopback, which is shorter);
+  - failed, with what failed:
+    - "no candidates: this browser offered no address" (or the host);
+    - "ICE failed: no pair of addresses answered (no network in common,
+      or a firewall)";
+    - "the host did not answer the offer: …";
+    - "the direct connection (WebRTC) stopped answering".
+- **What the person sees:**
+  - **The label** beside the host (side bar, Hosts window, System
+    dialog) says **local** (loopback), **direct · LAN**, **direct · VPN**
+    or **direct · internet** (WebRTC), or **relayed**. Its tooltip on a
+    relayed host includes why WebRTC is not up.
+  - **The connection dialog** lists the paths shortest first:
+    - This machine;
+    - Direct (WebRTC: LAN, VPN, and internet with STUN), with its state:
+      connected over which network and the time it took to set up,
+      trying, failed and why, standby, off, none;
+    - Relay.
+
+    Below them are the STUN servers in use (or "none") and "Always use
+    the relay for this host". That is the per-host relay toggle; it
+    moves a WebRTC session to the relay at once, and back when unticked.
+  - **The host's Details** say the path, e.g. "direct over WebRTC
+    (LAN)", and any WebRTC failure.
+  - **The debug panel's Network tab** shows each tunnel's path, a
+    Loopback column and a WebRTC column ("connected (LAN, 169 ms)",
+    "failed: ICE failed …"). The socket events record each change.
+- **The network a connection runs over** comes from the browser's
+  selected candidate pair (`getStats`). The remote candidate's address
+  is looked up in the host's `nets`. Failing that, a server-reflexive or
+  relay candidate counts as the internet, and a literal address is
+  classified by its range.
+
+### What the relay sees
+
+- The tunnel's frames for the offer and answer: a few KB of ciphertext,
+  sized and timed like any request.
+- Then the device's channel closes, and nothing more while the session
+  is on WebRTC. The e2e counts `dun_relay_bytes_to_host_total +
+  dun_relay_bytes_to_device_total` and `dun_relay_devices_connected`.
+  Neither moves across a prompt round trip, a terminal, and 15 echoes
+  while direct: 5971 → 5971 bytes, 0 channels.
+- No address: candidates, ICE credentials and DTLS fingerprints are
+  inside the tunnel. The relay's log has no `a=candidate`, ufrag or
+  LAN/VPN address. Both the Go test and the e2e check this.
+- It can still guess, as for loopback: a device channel that closes
+  soon after opening while its host stays on has probably found a
+  direct path.
+- With `--stun-addr`, it also sees binding requests from the devices'
+  and hosts' public addresses. These are addresses it sees anyway.
+
+### Threat model
+
+- **DTLS is only the carrier.** What runs on the data channel is the
+  same `Noise_IK` tunnel as through the relay:
+  - the host's static key is pinned from the signed system list;
+  - the host accepts only static keys on its list;
+  - membership checks are unchanged (`Allow`, `CloseWhere` on removal).
+
+  An attacker who could break or terminate DTLS would see Noise
+  ciphertext, exactly as the relay does.
+- **The channel is bound to the asking device.** `ServeAs` refuses a
+  handshake by any other key, even another member's. A stranger's key
+  is refused like anywhere else; `TestRTCMembersOnly` and
+  `TestServeAsBindsTheDevice` cover both.
+- **The SDP is authenticated too.** The offer and answer travel inside
+  the tunnel, so the DTLS fingerprints in them come from the two Noise
+  peers. Nobody can splice in their own DTLS endpoint, the relay
+  included. Even if someone could, the Noise layer would refuse them.
+- **The relay learns no address** (above).
+- **New exposure on the host:**
+  - for each attempt, an ephemeral UDP port per interface that answers
+    ICE checks. It answers only with the ufrag and password from the
+    authenticated signalling, for at most 20 s unless the channel opens;
+  - pion's STUN, DTLS and SCTP parsing runs before the Noise handshake.
+    Members only can start an attempt, and only through their own
+    tunnel;
+  - bounds: 16 connecting, 256 in all.
+- **What a device learns.** A member learns the host's interface
+  addresses and their kinds. A member could reach the host's gateway
+  anyway, so this exposes nothing new.
+- **What a STUN server learns.** It learns the addresses of whoever asks
+  it. That is why none is configured by default, and why the relay's
+  own responder is the planned one.
+
+### What Chrome does (Chrome 159, checked 2026-12-11)
+
+- **WebRTC is not gated by Local Network Access.** An https page that
+  Chrome treats as public (the e2e's self-signed front with
+  `--ip-address-space-overrides`) reached a host's LAN address over
+  WebRTC with no prompt and no permission. The `loopback-network` and
+  `local-network` permissions both said `prompt`, and Chrome showed and
+  logged nothing. So on app.dun the same-Wi-Fi case works without the
+  person granting anything, unlike loopback. A host on the same machine
+  is reached this way too, over its LAN address, when loopback is not
+  allowed.
+- Chrome's own candidates are mDNS names (`<uuid>.local`); the host
+  learns the real address from Chrome's checks. Chrome gathers no
+  loopback candidate.
+- Neither Firefox nor Safari has been checked by hand.
+
+### The browser view's quality
+
+The screencast's quality has nothing to do with the path
+(internal/acpgw/browsercast.go):
+
+- frames in motion are `castQuality` (60);
+- the still frame is `sharpQuality` (85);
+- `castLowQuality` (35) is used only while a desk falls behind, which
+  means 3 frames dropped for it within a second.
+
+On a direct path the desk keeps up with the screencast, so it stays at
+60 and 85. The 35 came from the relay's bandwidth, not from a rule about
+relays. This was checked in the code, not measured in the e2e.
+
+### Cost
+
+- pion/webrtc v4.2.29 and its modules: datachannel, dtls, ice,
+  interceptor, logging, mdns, randutil, rtcp, rtp, sctp, sdp, srtp,
+  stun/v4, transport, turn, and wlynxg/anet. All are MIT except anet
+  (BSD-3-Clause). `tools/notices` passes and lists them.
+- Only `dun-acp` links them (`go list -deps ./cmd/dun` has none). Its
+  development build grew from 17.9 MB to 24.2 MB.
+
+### Tests
+
+- **Go:**
+  - `internal/rtcpath` (pion against pion in one process):
+    - the channel carries messages up to the Noise limit both ways and
+      closes;
+    - bad offers are refused and leave no count behind;
+    - the network kinds;
+    - the STUN responder answers a binding request with the mapped
+      address and a fingerprint, ignores non-STUN, and pion gathers
+      from it.
+  - `internal/hostlink/rtc_test.go`:
+    - a session moves relay → WebRTC (signalled through the tunnel) →
+      relay → WebRTC, a WebSocket stream carrying on, with 300 KB and an
+      HTTP call over the channel and no bytes at the relay while on it;
+    - no SDP, candidate, ufrag or address crosses the relay in
+      plaintext or reaches its log;
+    - a stranger's key is refused on the channel, which the host then
+      closes;
+    - `--webrtc=false` announces nothing and refuses offers.
+  - `internal/tunnel`: `ServeAs` refuses another member.
+  - `internal/relay`: `/relay/info`'s `stun`.
+- **vitest:**
+  - `pathplan.test.ts`: when to try, the backoff, a drop, a network
+    change, what is shown, the labels, the network kinds;
+  - `rtc.test.ts` (a stand-in `RTCPeerConnection`): each failure's
+    cause, the STUN list, the pair's kind, the send queue under a full
+    buffer, a text message as a protocol error, a silent path given up
+    after 3 s of "disconnected" but not before;
+  - `interop.test.ts` (live, the Go host): the signalling call inside
+    the tunnel, an ICE failure keeping the relay, a transport that
+    arrives open taking the session, and its drop falling back with what
+    was sent meanwhile.
+- **End to end** (`tools/e2e-webrtc.mjs`): its own hostless relay with
+  `--stun-addr`, a host with `--direct-port -1`, and headless Chrome
+  159, on one box (LAN 192.168.1.x, WireGuard 10.100.0.x).
+  - The app on `http://127.0.0.1` moves from the relay to **direct ·
+    LAN** by itself, set up in 136 to 202 ms (offer, ICE, DTLS, Noise).
+  - A prompt and a terminal work over it with the relay's counters
+    unchanged.
+  - "Always use the relay" moves the live terminal to the relay and
+    back.
+  - Closing the data channel under the session falls back to the relay
+    in about 0.5 s, the terminal intact. WebRTC comes back by itself
+    4.5 s later (the 5 s backoff).
+  - The Network tab shows `webrtc` and `connected (LAN, 169 ms)`.
+  - On https, made public to Chrome: direct · LAN with no prompt.
+- **Measured** (terminal echo: Enter to the shell's output on screen,
+  15 each, median):
+  - via WebRTC: 28 ms (20 to 38);
+  - via the relay: 26.6 ms (21 to 35).
+
+  On one box the relay is itself on loopback, so this shows only that
+  WebRTC adds nothing. The time is xterm and the shell. The gain is the
+  round trip to the relay that WebRTC removes, which is the RTT to hz
+  for app.dun, twice over (device → hz → host).
 
 ## Open questions
 
