@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // pipe is an in-memory Conn pair; closing either end closes both.
@@ -233,7 +235,7 @@ func TestSessionResumesAcrossReconnect(t *testing.T) {
 	}
 	// The relay drops the connection; frames sent meanwhile wait.
 	_ = a.Close()
-	time.Sleep(50 * time.Millisecond)
+	testwait.Until(t, "the client to see the drop", 0, func() bool { return !cl.S.Attached() })
 	for i := range 5 {
 		if err := st.Data(false, fmt.Appendf(nil, "while away %d", i)); err != nil {
 			t.Fatal(err)
@@ -347,12 +349,8 @@ func TestMuxRefusesEvenIDsAndBadFrames(t *testing.T) {
 	if err := cl.S.Send([]byte{1, 2}); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if closed, _ := cl.S.Closed(); closed {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("a malformed frame did not end the session")
+	testwait.Until(t, "a malformed frame to end the session", 0, func() bool {
+		closed, _ := cl.S.Closed()
+		return closed
+	})
 }
