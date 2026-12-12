@@ -123,6 +123,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .dot.working { background: var(--accent); }
 .dot.waiting { background: var(--wait); }
 .dot.idle { background: #6b7280; }
+.dot.detached { background: transparent; border: 1px dashed #6b7280; } /* not attached (store.ts "Attaching"): not an error */
 .dot.disconnected { background: transparent; border: 1px solid #6b7280; }
 .dot.ended { background: var(--bad); }
 

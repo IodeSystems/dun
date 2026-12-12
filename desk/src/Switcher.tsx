@@ -32,7 +32,7 @@ interface Row {
   run: (how: "tab" | "right" | "down") => void;
 }
 
-const statusRank: Record<Status, number> = { waiting: 0, working: 1, idle: 2, disconnected: 3, ended: 4 };
+const statusRank: Record<Status, number> = { waiting: 0, working: 1, idle: 2, detached: 3, disconnected: 4, ended: 5 };
 
 /** A fuzzy subsequence match. */
 export function fuzzy(q: string, text: string): boolean {

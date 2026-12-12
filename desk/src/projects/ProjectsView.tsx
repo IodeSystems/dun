@@ -21,7 +21,7 @@ import { openNewSubproject } from "./NewSubproject";
 
 type How = "tab" | "right" | "down";
 
-const deskState = (st: ReturnType<typeof status>): SessState => (st === "disconnected" ? "idle" : st);
+const deskState = (st: ReturnType<typeof status>): SessState => (st === "disconnected" || st === "detached" ? "idle" : st);
 
 /** The sessions the desk knows of on each host: those it holds, and those the host lists (recent.ts). */
 function sessionRefs(st: store.State, logged: Record<string, Logged[]>): SessRef[] {

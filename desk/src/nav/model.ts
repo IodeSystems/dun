@@ -79,14 +79,14 @@ export const OLDER_ENDED_MS = 86400_000;
  */
 export function isOlder(n: NavSession, now: number): boolean {
   if (n.win || n.at === undefined) return false;
-  if (n.status === "idle") return now - n.at > OLDER_IDLE_MS;
+  if (n.status === "idle" || n.status === "detached") return now - n.at > OLDER_IDLE_MS; // detached: closed, not attached since the reconnect (store.ts)
   if (n.status === "ended") return now - n.at > OLDER_ENDED_MS;
   return false;
 }
 
 /** Whether "Remove N" takes a session: ended, or closed and idle; never a window's, a working or a waiting one. */
 export function isClearable(n: NavSession): boolean {
-  return !n.win && (n.status === "ended" || n.status === "idle");
+  return !n.win && (n.status === "ended" || n.status === "idle" || n.status === "detached");
 }
 
 /** Each held session's last activity (ms) by key, from its host's logged sessions (recent.ts). */

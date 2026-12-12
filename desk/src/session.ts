@@ -209,7 +209,11 @@ export function toConfig(list: any): ConfigOption[] {
   return out;
 }
 
-export type Status = "idle" | "working" | "waiting" | "disconnected" | "ended";
+// detached: the desk holds it but has not attached (session/load) since
+// the page loaded or the connection came back: no window shows it, so it
+// waits for one (store.ts "Attaching"). Not an error: it runs on its host
+// as before, the desk just is not following it.
+export type Status = "idle" | "working" | "waiting" | "disconnected" | "detached" | "ended";
 
 export interface Session {
   id: string; // the agent's session id
@@ -240,6 +244,7 @@ export interface Session {
   clearedAt?: number; // items before this index predate the last /clear
   stopped?: number; // times its agent stopped since the desk last reached it; reattach retries
   retry?: string; // why the last reattach failed, while it is retried
+  detached?: boolean; // not attached since the page loaded or the connection came back: attached when a window shows it (store.ts "Attaching")
   // The install the session started on is gone or changed (the gateway's
   // pin, internal/acpgw/pin.go): not retried; the person picks.
   pin?: PinIssue;
@@ -277,7 +282,7 @@ export function newSession(id: string, agent: string, cwd: string, host = "", wo
 
 export function status(s: Session): Status {
   if (s.ended) return "ended";
-  if (!s.connected) return "disconnected";
+  if (!s.connected) return s.detached ? "detached" : "disconnected";
   if (s.ask) return "waiting";
   return s.working ? "working" : "idle";
 }

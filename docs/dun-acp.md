@@ -2549,8 +2549,9 @@ nice file browser (with search) and have recent locations". Code:
 - **Closing a session's window hides it; it never ends it.** The session
   keeps running and the desk keeps it: it is in the switcher ("closed,
   still running"), the session list, the empty desk and the phone's
-  overview, and the saved desk lists it (`kept`), so a reload reattaches
-  it. The desktop says so in a toast as the window closes. Opening it
+  overview, and the saved desk lists it (`kept`), so a reload holds it
+  again (Attaching on a reconnect, below: not attached until a window
+  shows it). The desktop says so in a toast as the window closes. Opening it
   again makes a new window for it (a tab on the phone). The exception
   is a session with nothing in it: its last window's close deletes it
   (Closing an empty session, below).
@@ -2611,6 +2612,61 @@ nice file browser (with search) and have recent locations". Code:
 Not yet: removing a previous session's log from the list (it is pruned
 after 30 days), the picker searching a whole home, and previous sessions
 of agents the gateway no longer configures.
+
+### Attaching on a reconnect (as built)
+
+The incident, Carl's Mac, 2026-12-11: about sixty `dun --engine …
+--resume <id>` processes started in the same second, one per session the
+desk held (most of them old, closed, with no window). dund hung later and
+the provider answered 429. Code: `desk/src/store.ts` ("Attaching"),
+`sessions.ts` (`attachFirst`, `keptOf`), test `desk/src/attachlazy.test.ts`.
+
+- **Why**: when a connection opened, `onConnState` sent session/load for
+  every session of that host and agent the desk held, window or not, all
+  in one tick; and a page load did the same for the saved desk's `kept`
+  sessions. A session/load of a session the gateway holds is cheap (it
+  replays its log; an asleep one stays asleep until its next message,
+  `fromClientLocked`), but after the gateway restarted it holds none, so
+  each one is `restore` (restore.go): a process of its own for the
+  session, that is an engine started per session. Listing does not start
+  engines: /sessions reads the logs and runs `dun sessions --json` for
+  dund's; an agent with session/list (claude-agent-acp) is run once for
+  its list, cached 10 s (listed.go).
+- **Now** the desk attaches at once only the sessions a window shows (a
+  tile, or a tab of one) and the busy ones (working, or with a question
+  open when the connection dropped), the focused window's first, and at
+  most `ATTACH_AT_ONCE` (3) session/loads on the way at a time, for every
+  session/load the desk sends (a reattach's retries too). The others are
+  held as the desk last had them, **detached**: status `detached`, "not
+  attached" in the session list, no dot in the side bar (not an error),
+  folded and cleared as an idle one is. A window showing one attaches it,
+  ahead of those waiting (`set` sees the layout change: the side bar, the
+  switcher, `reopenSession`, the phone); a message sent to one waits in its
+  queue and attaches it. A reload holds the `kept` ones detached with the
+  title they were saved with, and attaches at once those saved busy. A
+  retry whose window closed meanwhile stops, detached. Undo of a removal
+  attaches those it opens a window for and the busy ones.
+- The reconnect speed-ups stay as they were: acp.ts's `RETRY_FIRST_MS`
+  (250 ms) and `wakeAll` (dial at once on tab shown, focus, online), and
+  store.ts's reattach backoff `RETRY_MS`.
+
+Checked in headless Chrome against a gateway of its own (port 7561, the
+fake agent counting its starts with `ACPGW_FAKE_STARTS`, loads offered
+with `ACPGW_FAKE_LOAD=1`): 10 sessions with a message each, 10 windows,
+8 closed, then the gateway killed and started again with the page open.
+
+| | session/loads | agent starts |
+|---|---|---|
+| main's desk, gateway restarted, page open | 10 | 11 |
+| this desk, the same | 2 | 3 |
+| this desk, a closed one opened from the side bar | 1 | 1 |
+| main's desk, gateway restarted, page reloaded | 10 | 11 |
+| this desk, the same (3 windows by then) | 3 | 4 |
+
+The one start beyond the loads is the agent's process for the desk's
+`initialize`, one per connection. Not done here: the gateway itself does
+not bound how many restores start processes at once (an older desk, or
+several desks, can still wake many); filed as an issue.
 
 ### Closing an empty session (as built)
 

@@ -79,7 +79,7 @@ describe("removing a session from the list (the store)", () => {
     expect(store.get().toastAction?.label).toBe("Undo");
   });
 
-  it("Undo brings it back where it was in the list, reattached and with its window", async () => {
+  it("Undo brings it back where it was in the list, with its window; one with a window is reattached, the others when opened", async () => {
     store.releaseSessions(["box/fake/s1", "box/fake/s3"]);
     await flush();
     expect(keys()).toEqual(["s2", "s4"]);
@@ -88,10 +88,8 @@ describe("removing a session from the list (the store)", () => {
     store.runToastAction();
     await flush();
     expect(keys()).toEqual(["s1", "s2", "s3", "s4"]);
-    expect(asked.map(([m, p]) => [m, p.sessionId])).toEqual([
-      ["session/load", "s1"],
-      ["session/load", "s3"],
-    ]);
+    expect(asked.map(([m, p]) => [m, p.sessionId])).toEqual([["session/load", "s1"]]);
+    expect(store.get().sessions["box/fake/s3"].detached).toBe(true); // attached when a window shows it (store.ts "Attaching")
     expect(store.get().toast).toBeUndefined();
     const w = Object.values(store.get().wins).find((x) => x.kind === "session" && x.sessionId === "s1");
     expect(w && wm.leafOf(store.get().layout, w.id)).toBeTruthy();

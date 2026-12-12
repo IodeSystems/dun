@@ -10,7 +10,7 @@ import { onBrowserNote } from "./browser/open";
 import { dropLogged, noteLocation, refreshLogged } from "./recent";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
-import { keptOf, reopened, type Kept } from "./sessions";
+import { attachFirst, keptOf, reopened, type Kept } from "./sessions";
 import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTurn, newSession, type Note, type PinIssue, type Session } from "./session";
 import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, withState, without, type Queued, type SteerCaps } from "./queue";
 import * as wm from "./wm";
@@ -108,6 +108,7 @@ export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   if ("layout" in p || "wins" in p) state.mru = syncMru(state.mru, Object.keys(state.wins), focusedOf(state.layout));
   for (const f of subs) f();
   if ("layout" in p || "wins" in p || "mru" in p || "hints" in p || "sidenav" in p) saveSoon();
+  if ("layout" in p || "wins" in p) attachShown();
 }
 
 /** Calls f after every change; returns the unsubscribe. */
@@ -405,9 +406,28 @@ async function loadDesk() {
   if (saved?.v === 1 && saved.layout) {
     // Windows saved before they named a host are on this one.
     const wins = migrateWins(saved.wins, state.host);
+    // The windows' sessions are attached (the focused one first, a few at
+    // a time); the kept ones are held as they were saved, not attached,
+    // until a window shows them, but for those that were busy
+    // (docs/dun-acp.md "Attaching on a reconnect").
+    const kept = (saved.kept ?? []).filter((k) => !Object.values(wins).some((w) => w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === sessionKey(k.host, k.agent, k.sessionId)));
+    set((st) => {
+      const sessions = { ...st.sessions };
+      for (const k of kept) {
+        const key = sessionKey(k.host, k.agent, k.sessionId);
+        if (!sessions[key]) sessions[key] = { ...newSession(k.sessionId, k.agent, k.cwd, k.host, k.workspace || k.host), title: k.title, connected: false, detached: !k.busy || undefined };
+      }
+      return { sessions };
+    });
+    const sw = Object.values(wins).filter((w): w is Extract<Win, { kind: "session" }> => w.kind === "session");
+    const order = attachFirst({ wins, layout: saved.layout, sessions: {} }, sw.map((w) => sessionKey(w.host, w.agent, w.sessionId)), () => false);
+    const rank = (w: Extract<Win, { kind: "session" }>) => {
+      const i = order.indexOf(sessionKey(w.host, w.agent, w.sessionId));
+      return i < 0 ? order.length : i;
+    };
     set({ wins, layout: saved.layout, mru: saved.mru ?? [], hints: saved.hints ?? true, sidenav: saved.sidenav ?? true });
-    for (const w of Object.values(wins)) if (w.kind === "session") reattach(w);
-    for (const k of saved.kept ?? []) void load(k.host, k.agent, k.sessionId, k.cwd, false, k.workspace || k.host);
+    for (const w of sw.sort((a, b) => rank(a) - rank(b))) reattach(w);
+    for (const k of kept) if (k.busy) void load(k.host, k.agent, k.sessionId, k.cwd, true, k.workspace || k.host);
   }
   // A new desk opens empty: the side navigation (nav/SideNav.tsx) lists the
   // hosts and their agents, and the empty desk offers a new session. The
@@ -461,6 +481,11 @@ function conn(host: string, agent: string): AcpConn {
   return c;
 }
 
+/** Tests only: host's agent's connection went s (closed, or open again). */
+export function connStateForTest(host: string, agent: string, s: ConnState) {
+  onConnState(host, agent, s);
+}
+
 /** Tests only: host's agent's connection is c (a fake with a state and request). */
 export function setConnForTest(host: string, agent: string, c: Pick<AcpConn, "state" | "request"> | null) {
   if (c) conns.set(connKey(host, agent), c as AcpConn);
@@ -484,13 +509,95 @@ function onConnState(host: string, agent: string, s: ConnState) {
   set((st) => ({ conns: { ...st.conns, [connKey(host, agent)]: s } }));
   const mine = Object.values(state.sessions).filter((x) => x.host === host && x.agent === agent && !x.ended);
   if (s === "closed") {
+    for (const x of mine) if (x.ask) asked.add(x.key); // attached at once when it is back: the question is asked again
     for (const x of mine) setSession(x.key, (v) => ({ ...v, connected: false, ask: undefined }));
     for (const k of pendingAsks.keys()) if (k.startsWith(connKey(host, agent) + " ")) pendingAsks.delete(k); // asked again on reattach
   }
   if (s === "open") {
     noSteer.delete(connKey(host, agent)); // maybe another agent now: try again
-    // Reattach: the gateway replays what we missed and re-asks open questions.
-    for (const x of mine) if (!x.connected && !x.pin) void load(host, agent, x.id, x.cwd, true, x.workspace);
+    // Reattach: the gateway replays what we missed and re-asks open
+    // questions. Only what a window shows and what is busy, a few at a
+    // time; the rest stay as they were, not attached, until a window shows
+    // them (docs/dun-acp.md "Attaching on a reconnect").
+    const down = mine.filter((x) => !x.connected && !x.pin);
+    const now = attachFirst(state, down.map((x) => x.key), busy);
+    const go = new Set(now);
+    for (const x of down) if (!go.has(x.key) && !loading.has(x.key)) detach(x.key);
+    for (const k of now) attach(k);
+  }
+}
+
+// ---- Attaching (docs/dun-acp.md "Attaching on a reconnect")
+//
+// A session/load of a session its gateway does not hold (it restarted)
+// starts the session's agent, so a desk that attached every session it
+// holds on a reconnect woke them all at once: sixty engines in a second on
+// 2026-12-11, which swamped dund and the provider. The desk attaches at
+// once only the sessions a window shows and those busy (working, or with
+// a question open), the focused one first and at most ATTACH_AT_ONCE
+// session/loads at a time; the others are held as they were, detached,
+// and attached when a window shows them.
+
+/** How many session/loads the desk has on the way at once. */
+export const ATTACH_AT_ONCE = 3;
+
+let attachingNow = 0;
+const attachWait: (() => void)[] = [];
+
+/** Waits for one of the ATTACH_AT_ONCE places; first: ahead of those waiting (the person opened it). Returns its release. */
+function attachSlot(first: boolean): Promise<() => void> {
+  return new Promise((resolve) => {
+    const go = () => {
+      attachingNow++;
+      let done = false;
+      resolve(() => {
+        if (done) return;
+        done = true;
+        attachingNow--;
+        attachWait.shift()?.();
+      });
+    };
+    if (attachingNow < ATTACH_AT_ONCE) go();
+    else if (first) attachWait.unshift(go);
+    else attachWait.push(go);
+  });
+}
+
+// Sessions that had a question open when their connection closed: busy,
+// so attached at once when it is back.
+const asked = new Set<string>();
+
+/** Working, or waiting on the person: attached at once, window or not. */
+function busy(s: Session): boolean {
+  return s.working || !!s.ask || asked.has(s.key);
+}
+
+/** Whether session key is attached at once rather than when a window shows it. */
+function wanted(key: string): boolean {
+  return attachFirst(state, [key], busy).length > 0;
+}
+
+/** Holds session key as it is, not attached, until a window shows it. */
+function detach(key: string) {
+  const r = retries.get(key);
+  if (r) clearTimeout(r.t);
+  retries.delete(key);
+  setSession(key, (v) => ({ ...v, connected: false, retry: undefined, detached: true }));
+}
+
+/** Attaches session key (session/load) unless it is, or cannot be. */
+function attach(key: string, first = false) {
+  const s = state.sessions[key];
+  if (!s || s.ended || s.connected || s.pin || loading.has(key)) return;
+  void load(s.host, s.agent, s.id, s.cwd, true, s.workspace, undefined, first);
+}
+
+/** Attaches the detached sessions a window on the desk shows, ahead of the others. */
+function attachShown() {
+  for (const w of Object.values(state.wins)) {
+    if (w.kind !== "session") continue;
+    const key = sessionKey(w.host, w.agent, w.sessionId);
+    if (state.sessions[key]?.detached && !loading.has(key) && wm.leafOf(state.layout, w.id)) attach(key, true);
   }
 }
 
@@ -528,6 +635,7 @@ function retryLoad(key: string) {
       retries.delete(key);
       return;
     }
+    if (!wanted(key)) return detach(key); // its window closed meanwhile: attached when one shows it
     void load(s.host, s.agent, s.id, s.cwd, true, s.workspace);
   }, RETRY_MS[Math.min(n, RETRY_MS.length - 1)]);
   retries.set(key, { n, t });
@@ -666,18 +774,28 @@ interface LoadMeta {
 // With meta (a pin override), a failure is not retried: the load would
 // then be a plain one, which could attach to another session of the same
 // id there; its message is returned instead.
-async function load(host: string, agent: string, sessionId: string, cwd: string, again = false, workspace = host, meta?: LoadMeta): Promise<string | undefined> {
+//
+// first: the person asked for it (a window shows it): ahead of the
+// session/loads waiting for a place (ATTACH_AT_ONCE).
+async function load(host: string, agent: string, sessionId: string, cwd: string, again = false, workspace = host, meta?: LoadMeta, first = !!meta): Promise<string | undefined> {
   const key = sessionKey(host, agent, sessionId);
   if (loading.has(key)) return;
   loading.add(key);
+  let release = () => {};
   try {
     const c = conn(host, agent);
     if (!again) {
       // Shown at once, as disconnected until its host answers (a host
       // that is down may take a while).
       set((st) => ({ sessions: { ...st.sessions, [key]: { ...newSession(sessionId, agent, cwd, host, workspace), connected: false } } }));
+    } else {
+      setSession(key, (v) => (v.detached ? { ...v, detached: undefined } : v));
     }
     await whenOpen(c);
+    release = await attachSlot(first);
+    // Removed, ended or attached while it waited: nothing to do.
+    const cur = state.sessions[key];
+    if (!cur || cur.ended || cur.connected) return;
     // The replay rebuilds it from the start; what was shown stays until it
     // is in, so a reconnect does not empty the log meanwhile.
     const notes: Note[] = [];
@@ -691,6 +809,7 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
       // The info first: the log's later updates (a mode, a config option
       // changed since) win over session/new's. An open question stays.
       setSession(key, (s) => ({ ...applyNotes(applyInfo(fresh(), info), notes), queued: s.queued, ask: s.ask, connected: true, pin: undefined }));
+      asked.delete(key);
       const r = retries.get(key);
       if (r) clearTimeout(r.t);
       retries.delete(key);
@@ -720,6 +839,7 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
   } finally {
     replays.delete(key);
     loading.delete(key);
+    release();
   }
 }
 
@@ -806,6 +926,7 @@ export function send(key: string, text: string, attached: any[] = []) {
     // Reconnecting (the host restarting, the agent starting again): it
     // waits in the queue and goes once the session is back (drain).
     setSession(key, (v) => ({ ...v, queued: [...v.queued, { id: queuedId(), text, atts: attached, state: "queued" }] }));
+    if (s.detached) attach(key, true);
     return;
   }
   const ck = connKey(s.host, s.agent);
@@ -1116,7 +1237,7 @@ export function reopenSession(key: string, how: "tab" | "right" | "down" = "righ
  */
 export function resumeSession(host: string, agent: string, sessionId: string, cwd: string, how: "tab" | "right" | "down" = "right") {
   const key = sessionKey(host, agent, sessionId);
-  if (!state.sessions[key]) void load(host, agent, sessionId, cwd, false, host);
+  if (!state.sessions[key]) void load(host, agent, sessionId, cwd, false, host, undefined, true);
   reopenSession(key, how);
 }
 
@@ -1228,14 +1349,15 @@ export function releaseSessions(keys: string[], quiet = false): Released | null 
 
 /**
  * Undoes releaseSessions: the sessions are the desk's again, where they
- * were in its list, reattached (session/load) and their windows opened
- * again; those deleted as empty stay gone.
+ * were in its list, and their windows opened again, which attaches them
+ * (session/load); the others are held detached, as on a reconnect; those
+ * deleted as empty stay gone.
  */
 export function restoreSessions(r: Released) {
   const back = r.gone.filter((s) => !r.deleted.has(s.key) && !state.sessions[s.key]);
   if (!back.length) return;
   set((st) => {
-    const add = new Map(back.map((s) => [s.key, s.ended ? s : { ...s, connected: false }]));
+    const add = new Map(back.map((s) => [s.key, s.ended ? s : { ...s, connected: false, detached: true }]));
     const sessions: Record<string, Session> = {};
     for (const k of r.order) {
       const v = add.get(k) ?? st.sessions[k];
@@ -1244,9 +1366,10 @@ export function restoreSessions(r: Released) {
     for (const [k, v] of Object.entries(st.sessions)) if (!sessions[k]) sessions[k] = v;
     return { sessions, wins: st.wins }; // wins: saved with the desk again (kept)
   });
+  // Attached as on a reconnect: those it opens a window for, and the busy.
   for (const s of back) {
-    if (!s.ended) void load(s.host, s.agent, s.id, s.cwd, true, s.workspace);
     if (r.hadWin.includes(s.key)) reopenSession(s.key, "right");
+    else if (!s.ended && busy(s)) attach(s.key);
   }
 }
 

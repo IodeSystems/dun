@@ -21,6 +21,8 @@ export interface Kept {
   sessionId: string;
   cwd: string;
   workspace: string;
+  title?: string; // shown until it is attached (a reload attaches only what a window shows)
+  busy?: boolean; // working or waiting on the person when saved: attached at once on a reload
 }
 
 export interface SessionRow {
@@ -30,7 +32,7 @@ export interface SessionRow {
   win?: string; // the window showing it, if it has one on the desk
 }
 
-const statusRank: Record<Status, number> = { waiting: 0, working: 1, idle: 2, disconnected: 3, ended: 4 };
+const statusRank: Record<Status, number> = { waiting: 0, working: 1, idle: 2, detached: 3, disconnected: 4, ended: 5 };
 
 /** The window showing session key, if one is on the desk. */
 export function sessionWin(st: Pick<State, "wins" | "layout">, key: string): SessionWin | undefined {
@@ -57,12 +59,41 @@ export function closedRows(st: Pick<State, "wins" | "layout" | "sessions">): Ses
 
 /**
  * The sessions the saved desk keeps besides its windows: those with no
- * window that have not ended, so a reload reattaches them too.
+ * window that have not ended. A reload holds them as not attached, and
+ * attaches at once only the busy ones (store.ts "Attaching").
  */
 export function keptOf(st: Pick<State, "wins" | "layout" | "sessions">): Kept[] {
   return closedRows(st)
     .filter((r) => r.status !== "ended")
-    .map(({ s }) => ({ host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd, workspace: s.workspace }));
+    .map(({ s }) => {
+      const k: Kept = { host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd, workspace: s.workspace };
+      if (s.title) k.title = s.title;
+      if (s.working || s.ask) k.busy = true;
+      return k;
+    });
+}
+
+/**
+ * Of the sessions keys, those the desk attaches at once (session/load)
+ * when the page loads or a connection comes back (docs/dun-acp.md
+ * "Attaching on a reconnect"), in the order they go: the focused window's
+ * first, then the others a window on the desk shows (a tile or a tab),
+ * then those working or waiting on the person (busy). The rest wait until
+ * a window shows them: a desk that holds sixty sessions does not wake
+ * sixty agents.
+ */
+export function attachFirst(st: Pick<State, "wins" | "layout" | "sessions">, keys: Iterable<string>, busy: (s: Session) => boolean): string[] {
+  const want = new Set(keys);
+  const out: string[] = [];
+  const add = (k: string) => {
+    if (want.delete(k)) out.push(k);
+  };
+  const leaf = wm.findLeaf(st.layout, st.layout.focus);
+  const focused = leaf ? st.wins[leaf.tabs[leaf.active]] : undefined;
+  if (focused?.kind === "session") add(winSessionKey(focused));
+  for (const w of Object.values(st.wins)) if (w.kind === "session" && wm.leafOf(st.layout, w.id)) add(winSessionKey(w));
+  for (const k of [...want]) if (st.sessions[k] && busy(st.sessions[k])) add(k);
+  return out;
 }
 
 /**
@@ -87,4 +118,4 @@ export function sessionDetail(s: Session): string {
   return s.title ? `${s.title} · ${s.cwd}` : s.cwd;
 }
 
-export const statusWord: Record<Status, string> = { waiting: "waiting on you", working: "working", idle: "idle", disconnected: "reconnecting", ended: "ended" };
+export const statusWord: Record<Status, string> = { waiting: "waiting on you", working: "working", idle: "idle", disconnected: "reconnecting", detached: "not attached", ended: "ended" };
