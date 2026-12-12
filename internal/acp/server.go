@@ -159,9 +159,15 @@ func (a *Agent) Initialize(ctx context.Context, p sdk.InitializeRequest) (sdk.In
 			// Http only: dun connects stdio and Streamable HTTP servers the
 			// editor offers, never sse (internal/harness/editorSupported), so
 			// sse stays unadvertised.
-			SessionCapabilities: sdk.SessionCapabilities{Close: &sdk.SessionCloseCapabilities{}},
-			PromptCapabilities:  sdk.PromptCapabilities{EmbeddedContext: true, Image: true},
-			McpCapabilities:     sdk.McpCapabilities{Http: true},
+			// SystemPrompt: the session's instructions (mode append) become
+			// rules at session scope, held by the engine and rendered into
+			// every request's system prompt (systemPromptText, open).
+			SessionCapabilities: sdk.SessionCapabilities{
+				Close:        &sdk.SessionCloseCapabilities{},
+				SystemPrompt: &sdk.SessionSystemPromptCapabilities{},
+			},
+			PromptCapabilities: sdk.PromptCapabilities{EmbeddedContext: true, Image: true},
+			McpCapabilities:    sdk.McpCapabilities{Http: true},
 		},
 		AuthMethods: []sdk.AuthMethod{{Agent: &sdk.AuthMethodAgent{
 			Id:          authMethodID,
@@ -177,7 +183,11 @@ func (a *Agent) NewSession(ctx context.Context, p sdk.NewSessionRequest) (sdk.Ne
 	if err := a.ready(); err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
-	s, err := a.open(ctx, p.Cwd, "", p.McpServers)
+	sysText, err := systemPromptText(p.SystemPrompt)
+	if err != nil {
+		return sdk.NewSessionResponse{}, err
+	}
+	s, err := a.open(ctx, p.Cwd, "", p.McpServers, sysText)
 	if err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
@@ -195,7 +205,11 @@ func (a *Agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.
 	if p.SessionId == "" {
 		return sdk.LoadSessionResponse{}, sdk.NewInvalidParams(map[string]any{"error": "sessionId is required"})
 	}
-	s, err := a.open(ctx, p.Cwd, string(p.SessionId), p.McpServers)
+	sysText, err := systemPromptText(p.SystemPrompt)
+	if err != nil {
+		return sdk.LoadSessionResponse{}, err
+	}
+	s, err := a.open(ctx, p.Cwd, string(p.SessionId), p.McpServers, sysText)
 	if err != nil {
 		return sdk.LoadSessionResponse{}, err
 	}
@@ -206,10 +220,34 @@ func (a *Agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.
 // readyWait bounds the wait for a session's first snapshot.
 const readyWait = time.Minute
 
+// systemPromptText is the text of the session's ACP systemPrompt (mode
+// append, text content): the session's instructions, held at session scope
+// by the engine and rendered into every request. "" when the client sent
+// none; an unsupported mode or a non-text block is a protocol error, as the
+// SDK requires (the agent must answer an unsupported mode with an error).
+func systemPromptText(sp *sdk.SystemPrompt) (string, error) {
+	if sp == nil {
+		return "", nil
+	}
+	if sp.Mode != sdk.SystemPromptModeAppend {
+		return "", sdk.NewInvalidParams(map[string]any{"error": "systemPrompt mode " + string(sp.Mode) + " is not supported: only append"})
+	}
+	var parts []string
+	for _, b := range sp.Content {
+		if b.Text == nil {
+			return "", sdk.NewInvalidParams(map[string]any{"error": "systemPrompt content must be text blocks"})
+		}
+		parts = append(parts, b.Text.Text)
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n\n")), nil
+}
+
 // open creates (resume "") or attaches to a dund session in cwd and follows
 // it; it returns once the session's state is in (and, for a load, its
-// history streamed).
-func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.McpServer) (*session, error) {
+// history streamed). sysText, when non-empty, is the session's ACP
+// systemPrompt text, installed as session-scope rules once the session is
+// established.
+func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.McpServer, sysText string) (*session, error) {
 	if !filepath.IsAbs(cwd) {
 		return nil, sdk.NewInvalidParams(map[string]any{"error": "cwd must be an absolute path", "cwd": cwd})
 	}
@@ -307,6 +345,16 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 		// The model list, for the model option: the engine asks each saved
 		// provider (control "models", as the web app's picker).
 		_ = s.send("", &proto.ControlCmd{ID: "models"})
+		// The session's instructions (an ACP systemPrompt) are installed as
+		// session-scope rules: the engine holds the text in the session's
+		// sidecar (harness.SetRuleText), rendered into every request's system
+		// prompt. Never a prefix on the first prompt: the rules ride every
+		// request, not the one that opened.
+		if sysText != "" {
+			if err := s.send("", &proto.ControlCmd{ID: "rules-text", Action: sysText}); err != nil {
+				a.log.Warn("acp: rules-text not sent", "session", id, "err", err)
+			}
+		}
 		s.awaitConfig(ctx)
 		return s, nil
 	case <-ctx.Done():
