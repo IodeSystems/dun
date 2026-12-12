@@ -74,6 +74,16 @@ func upgradeIdle(t *testing.T, before ...string) (sp2 *linkSpawner, ses *session
 	return sp2, ses, id
 }
 
+// isMoving runs the move-at-idle decision (checkStale) now and reports
+// whether the engine is moving: a move sets moving before its goroutine
+// spawns, so a move decided, now or earlier, shows here at once.
+func isMoving(ses *session) bool {
+	ses.checkStale()
+	ses.actMu.Lock()
+	defer ses.actMu.Unlock()
+	return ses.moving
+}
+
 // readyBuilds is the builds the ready events a client attaching now gets
 // say, in order: the snapshot's, then the live ones until want or d.
 func readyBuilds(t *testing.T, ses *session, want string, d time.Duration) []string {
@@ -140,8 +150,9 @@ func heldAfterUpgrade(t *testing.T) (*linkSpawner, *session, string) {
 		defer ses.actMu.Unlock()
 		return ses.live
 	})
-	time.Sleep(50 * time.Millisecond)
-	if len(sp2.spawnArgs()) != 0 {
+	// The move at idle is checkStale's, made as the link went live; made
+	// again now, it must not move an engine a job holds.
+	if isMoving(ses) || len(sp2.spawnArgs()) != 0 {
 		t.Fatalf("moved with a job running: %v", sp2.spawnArgs())
 	}
 	if got := readyBuilds(t, ses, "v2", 0); len(got) != 1 || got[0] != "v1" {
@@ -158,8 +169,7 @@ func TestMoveEngineBusyWaitsAndSaysWhy(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "this session's engine is busy (1 job running): it moves when they finish; /upgrade now --force ends them and moves now") {
 		t.Fatalf("busy: %v", err)
 	}
-	time.Sleep(50 * time.Millisecond)
-	if len(sp2.spawnArgs()) != 0 {
+	if isMoving(ses) || len(sp2.spawnArgs()) != 0 {
 		t.Fatalf("moved though busy: %v", sp2.spawnArgs())
 	}
 	if err := ses.svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "endjob"})); err != nil {
