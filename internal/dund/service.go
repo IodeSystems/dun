@@ -16,12 +16,14 @@ import (
 	"errors"
 	"fmt"
 	"github.com/iodesystems/dun/internal/procstat"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/iodesystems/dun/internal/fsutil"
@@ -42,6 +44,11 @@ var (
 type Service struct {
 	dir     string // registry and UI state live here
 	spawner Spawner
+
+	// starts are the engine starts under way (engineSlot): at most
+	// maxEngineStarts at once.
+	starts       chan struct{}
+	startWaiting atomic.Int32
 
 	// helloBusy is Busy as hello says it (HelloBusy).
 	helloBusy struct {
@@ -100,6 +107,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 		return nil, fmt.Errorf("dund: %w", err)
 	}
 	s := &Service{dir: dir, spawner: spawner, sessions: map[string]*session{}, done: make(chan struct{}), resumed: make(chan struct{}),
+		starts:   make(chan struct{}, maxEngineStarts),
 		peerDone: loadPeerDone(dir), boxes: loadBoxes(dir, time.Now())}
 	s.up.init()
 	sched, err := loadScheduler(filepath.Join(dir, "schedule.json"), time.Now)
@@ -292,9 +300,18 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 		return "", errors.New("service is shutting down")
 	}
 	spawnArgs := slices.Clone(args)
+	what := "a new session in " + workspace
 	if resume != "" {
 		spawnArgs = append(spawnArgs, "--resume", resume)
+		what = "session " + resume
 	}
+	// Held until the engine has named its session: the start is the
+	// handshake, not only the exec.
+	release, err := s.engineSlot(what)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	eng, err := s.spawner.Spawn(workspace, spawnArgs)
 	if err != nil {
 		return "", err
@@ -808,6 +825,38 @@ func (s *Service) dropIfEmpty(ses *session) {
 	s.mu.Unlock()
 	_ = os.RemoveAll(filepath.Join(s.dir, "ui", ses.id))
 	_ = s.saveRegistry()
+}
+
+// maxEngineStarts caps the engine starts under way at once. A client
+// that reattached every session at once (2026-12-11: ~60 resumes in one
+// second) started that many engines together, each a process loading its
+// tools and its transcript, and each holding its session's lock through the
+// handshake. The rest wait their turn, in dund's log; nothing else changes.
+var maxEngineStarts = 4
+
+// engineSlot waits for a turn to start an engine (what names it, for the
+// log): release ends the turn.
+func (s *Service) engineSlot(what string) (release func(), err error) {
+	if s.starts == nil {
+		return func() {}, nil
+	}
+	free := func() { <-s.starts }
+	select {
+	case s.starts <- struct{}{}:
+		return free, nil
+	default:
+	}
+	n := s.startWaiting.Add(1)
+	defer s.startWaiting.Add(-1)
+	log.Printf("dund: engine start for %s waits its turn: %d starting, %d waiting", what, cap(s.starts), n)
+	t0 := time.Now()
+	select {
+	case s.starts <- struct{}{}:
+		log.Printf("dund: engine start for %s: its turn, after %s", what, time.Since(t0).Round(time.Millisecond))
+		return free, nil
+	case <-s.done:
+		return nil, errors.New("service is shutting down")
+	}
 }
 
 // Busy reports whether any session's engine is doing something a restart

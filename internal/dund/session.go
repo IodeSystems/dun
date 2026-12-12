@@ -785,6 +785,20 @@ func (s *session) exited(eng Engine, err error) {
 // it is the retry.
 func (s *session) ensureRunning() error {
 	s.mu.Lock()
+	running := s.running
+	s.mu.Unlock()
+	if running {
+		return nil
+	}
+	// The turn to start an engine is waited for without the session's
+	// lock: a session queued behind others must not hold its list entry
+	// and its hello (engineSlot).
+	release, err := s.svc.engineSlot("session " + s.id)
+	if err != nil {
+		return err
+	}
+	defer release()
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running {
 		return nil
