@@ -19,7 +19,12 @@ UI rules are in `ui-decisions.md`, retrieval in `surfacing.md`.
   whether its reasoning was written down. This file is that record.
 - **Verify in the state that will ship.** Bugs below were found only by a live
   run (`ps --forest`, `/proc`, a counting stub, a pty capture), not by unit
-  tests. Add the live check, and a test that fails without the fix.
+  tests. Add the live check, and a test that fails without the fix. A guard
+  test — anything asserting absence or non-regression — must be run with the
+  offending state still present and shown to fail, because setup that consumes
+  the state (a drain loop, a flush) leaves it passing vacuously (Sprint 176's
+  `TestNoSystemPromptUnchanged` asserted absence after the rig's drain loop had
+  consumed the offending commands, and could not fail).
 
 ## Bounding what the model reads
 
