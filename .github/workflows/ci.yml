@@ -28,8 +28,22 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
+      # The build cache, restored from the newest run even when go.sum
+      # changed: setup-go's cache is keyed on go.sum alone, so a dependency
+      # change started from nothing (16.5 min on 2026-12-12, against 5-8).
+      # Saved by every run, even a failed or cancelled one, so the next run
+      # starts from what this one built.
+      - name: restore the go cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go.mod') }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ hashFiles('go.mod') }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-
       - name: the tools
         run: tools/pinned-tools.sh --github "$RUNNER_TEMP/pinned"
       # make test, as its three parts: each step has its own time and log.
@@ -39,3 +53,11 @@ jobs:
         run: make test-vet
       - name: test
         run: make test-go
+      - name: save the go cache
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go.mod') }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
