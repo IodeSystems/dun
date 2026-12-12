@@ -1061,6 +1061,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	}
 	if cfg.Parent == nil {
 		applyContextConfig(savedContext(cfg.Endpoint)) // /context config, saved for this model (window.go)
+		h.applyModelBudget()                           // its budget to the spend meter (window.go)
 	}
 	// The window, the replay decision and the tokenizer, asked of the
 	// provider now, beside the servers' start; collected below where each

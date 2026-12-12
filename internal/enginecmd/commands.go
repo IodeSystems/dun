@@ -198,12 +198,12 @@ func OwnCommands(iso string) []proto.CommandSpec {
 				"add", "make a file a root rules file at a scope (session when none is given); ./path with --project or --global names each project's own file",
 				"remove", "take back a file /rules add added at a scope"),
 			Description: "project rules (AGENTS.md, CLAUDE.md, their @imports): alone, each file's cost, its switch at each scope and the mode; a mode word sets the project's mode"},
-		{Name: "context", Usage: "[config [--max N] [--compact-buffer N] [--tool-lod N] [--recap-nudge N] | config loops [off|count|cut | tolerance N|default | tools N|count|default]]", Group: "session",
+		{Name: "context", Usage: "[config [--max N] [--compact-buffer N] [--tool-lod N] [--recap-nudge N] [--budget N] | config loops [off|count|cut | tolerance N|default | tools N|count|default]]", Group: "session",
 			Choices: choices("config", "the window, the reply's buffer, tool-result stubs and the recap reminder, saved for this model; bare reports them",
 				"config loops", "loop detection in the model's replies: off|count|cut, tolerance N|default, tools N|count|default; saved for every session"),
 			Description: "the context window: alone, what fills it (the window, the system prompt) and what shaped it (compaction, recaps, truncation); config: its settings",
 			Help: "/context alone shows the window (used of its size, the prompt's budget, the response's reserve), the system prompt's size and parts, what shaped the context (compactions, recaps, tool results cut to a stub) and the settings in force. The TUI opens it as a screen with tabs (context, usage, spend); another client gets it as text.\n" +
-				"/context config reports the settings; --max N (the window), --compact-buffer N (the reply's buffer), --tool-lod N (a tool result's chars before it is cut to a stub) and --recap-nudge N set them for this model (a number like 128k, or default).\n" +
+				"/context config reports the settings; --max N (the window), --compact-buffer N (the reply's buffer), --tool-lod N (a tool result's chars before it is cut to a stub) and --recap-nudge N set them for this model (a number like 128k, or default); --budget N (money, not tokens) sets the per-model spend budget the run stops at.\n" +
 				"/context config loops reports loop detection in the model's replies; off|count|cut, tolerance N|default and tools N|count|default set it for every session."},
 		{Name: "model", Usage: "[provider] [name] [--session] | use [<role>] <provider>/<id> [--session] | caps | probe [main|child|vision|embed|segment|identity]", Group: "setup",
 			Choices: choices("use", "set a role's model: use [<role>] <provider>/<id> (main when none is named; a tier: high, medium, low); saved, or --session for this session only (main)",

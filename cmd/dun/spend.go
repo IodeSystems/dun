@@ -62,6 +62,9 @@ func spendProto(s spendmeter.Snapshot, now time.Time) *proto.Spend {
 	if len(s.Models) > 0 {
 		p.ModelSpend = s.Models
 	}
+	for _, b := range s.ModelBudgets {
+		p.ModelBudgets = append(p.ModelBudgets, proto.ModelBudgetState{Model: b.Model, Currency: b.Currency, Limit: b.Limit, Spent: b.Spent, Reached: b.Reached})
+	}
 	if s.LedgerOn {
 		l := s.Ledger
 		p.Ledger = &proto.SpendLedger{Hour: l.Hour, Today: l.Today, Week: l.Week, Month: l.Month, Year: l.Year,
