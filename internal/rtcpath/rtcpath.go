@@ -399,11 +399,26 @@ func (a *Answerer) Answer(ctx context.Context, o Offer, serve func(*Conn) error)
 			release()
 		}
 	})
+	var taken bool
 	pc.OnDataChannel(func(dc *webrtc.DataChannel) {
-		if dc.Label() != Label {
+		a.mu.Lock()
+		first := !taken && dc.Label() == Label
+		taken = true
+		a.mu.Unlock()
+		if !first {
 			_ = dc.Close()
 			return
 		}
+		// The Conn takes messages from now: pion fires OnOpen in a goroutine
+		// beside its read loop, so a handler set there could miss the
+		// device's first message (the handshake).
+		c := newConn(pc, dc)
+		pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
+			if s == webrtc.PeerConnectionStateFailed || s == webrtc.PeerConnectionStateClosed {
+				c.fail(fmt.Errorf("rtcpath: the connection %s", s))
+				release()
+			}
+		})
 		dc.OnOpen(func() {
 			first := false
 			once.Do(func() {
@@ -416,17 +431,9 @@ func (a *Answerer) Answer(ctx context.Context, o Offer, serve func(*Conn) error)
 				a.mu.Unlock()
 			})
 			if !first {
-				_ = dc.Close()
+				_ = c.Close() // timed out meanwhile
 				return
 			}
-			c := newConn(pc, dc)
-			// The connection's own state callback replaces the one above.
-			pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
-				if s == webrtc.PeerConnectionStateFailed || s == webrtc.PeerConnectionStateClosed {
-					c.fail(fmt.Errorf("rtcpath: the connection %s", s))
-					release()
-				}
-			})
 			go func() {
 				if err := serve(c); err != nil {
 					_ = c.Close()
