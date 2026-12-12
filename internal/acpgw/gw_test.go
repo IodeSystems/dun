@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -49,7 +51,9 @@ func TestMain(m *testing.M) {
 		}
 		if v == "hang" {
 			_, _ = io.Copy(io.Discard, os.Stdin) // reads, never answers (detect_test.go)
-			time.Sleep(time.Hour)
+			hang := make(chan os.Signal, 1)      // and stays until killed: no signal comes
+			signal.Notify(hang, syscall.SIGUSR2)
+			<-hang
 			return
 		}
 		fakeAgent()
@@ -670,7 +674,7 @@ func TestTwoDesks(t *testing.T) {
 }
 
 func TestAgentExit(t *testing.T) {
-	s, hs := newTestServer(t)
+	_, hs := newTestServer(t)
 	d := dial(t, hs)
 	d.init()
 	sid := d.newSession()
@@ -679,18 +683,9 @@ func TestAgentExit(t *testing.T) {
 	if g.Error == nil {
 		t.Fatalf("a prompt the agent died on: %s", g.Result)
 	}
+	// Sent once the gateway has let the process go (agent.go's exited).
 	d.until("agent_exited", isMethod(noteAgentExited))
 	// The next initialize starts it again.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		s.agents["fake"].mu.Lock()
-		gone := s.agents["fake"].proc == nil
-		s.agents["fake"].mu.Unlock()
-		if gone || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
 	d2 := dial(t, hs)
 	d2.init()
 	d2.newSession()

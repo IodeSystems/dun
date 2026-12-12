@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/testfixture"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/update"
 )
 
@@ -175,24 +176,25 @@ func TestUpdatesRoutes(t *testing.T) {
 		t.Fatalf("run: %d %s", code, raw)
 	}
 	var r InstallUpdate
-	for i := 0; i < 200; i++ {
+	testwait.Within(0, func() bool {
 		ans, _, _ = upd("GET", "/updates", "")
-		if r = byOrigin(ans)[OriginRelease]; r.Run != nil && r.Run.State != "running" {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		r = byOrigin(ans)[OriginRelease]
+		return r.Run != nil && r.Run.State != "running"
+	})
 	if r.Run == nil || r.Run.State != "done" || r.Run.To != "v0.21.0" || r.Run.From != "v0.20.0" {
 		t.Fatalf("release run: %+v", r.Run)
 	}
 	if b, _ := os.ReadFile(relDun + ".runs"); strings.TrimSpace(string(b)) != "update --json" {
 		t.Fatalf("invoked as %q", b)
 	}
-	for i := 0; i < 100 && r.State != "current"; i++ { // the refresh after it
-		time.Sleep(50 * time.Millisecond)
+	testwait.Within(0, func() bool { // the refresh after it
+		if r.State == "current" {
+			return true
+		}
 		ans, _, _ = upd("GET", "/updates", "")
 		r = byOrigin(ans)[OriginRelease]
-	}
+		return r.State == "current"
+	})
 	if r.State != "current" || r.Current != "v0.21.0" || ans.Available != 1 {
 		t.Fatalf("after: %+v (%d available)", r, ans.Available)
 	}

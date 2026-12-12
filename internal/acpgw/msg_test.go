@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // msgFromOf is the sender mark on a logged user_message_chunk, if any.
@@ -105,7 +106,7 @@ func TestMsgToBusySession(t *testing.T) {
 			cwd := t.TempDir()
 			s1, s2 := d.newSessionIn(cwd), d.newSessionIn(cwd)
 			busy := d.request("session/prompt", prompt(s2, "slow 2"))
-			time.Sleep(300 * time.Millisecond)
+			d.until("s2's turn ticking", func(g got) bool { return strings.HasPrefix(chunkText(g), "agent_message_chunk:tick") })
 			r, err := s.msg.send(context.Background(), "fake", s1, s2, "reply held", false, 15*time.Second)
 			if err != nil {
 				t.Fatal(err)
@@ -239,20 +240,15 @@ func TestMsgToolsAndSocket(t *testing.T) {
 		t.Fatalf("msg.send: %s %+v", rep.Result, rep.Error)
 	}
 	// The message arrives as s2's.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	if !testwait.Within(0, func() bool {
 		var from msgFrom
 		for _, m := range sessionLog(s, "fake", s1) {
 			if f, text, ok := msgFromOf(m); ok && strings.HasSuffix(text, "reply from bash") {
 				from = f
 			}
 		}
-		if from.ID == s2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no message from s2 in s1's log")
-		}
-		time.Sleep(50 * time.Millisecond)
+		return from.ID == s2
+	}) {
+		t.Fatal("no message from s2 in s1's log")
 	}
 }

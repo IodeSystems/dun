@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // googleChrome is full Chrome (the chrome engine), which these tests need
@@ -311,13 +313,7 @@ func TestBrowserProfiles(t *testing.T) {
 
 func waitUntil(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	for i := 0; i < 300; i++ {
-		if f() {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("no %s", what)
+	testwait.Until(t, what, 0, f)
 }
 
 // An agent asking for a profile it is not allowed in: the person is asked
@@ -713,14 +709,12 @@ func TestBrowserVideo(t *testing.T) {
 	// hold it before the count moves: wait for the count, not a moment
 	// (CastSent read 0 under load, 2026-12-11).
 	var st winStats
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	testwait.Within(0, func() bool {
 		bw.mu.Lock()
 		st = bw.stats
 		bw.mu.Unlock()
-		if (st.VideoChunks != 0 && st.VideoKeys >= 2 && st.VideoBytes != 0 && st.CastSent != 0) || time.Now().After(deadline) {
-			break
-		}
-	}
+		return st.VideoChunks != 0 && st.VideoKeys >= 2 && st.VideoBytes != 0 && st.CastSent != 0
+	})
 	if st.VideoChunks == 0 || st.VideoKeys < 2 || st.VideoBytes == 0 || st.CastSent == 0 {
 		t.Errorf("stats: %+v", st)
 	}

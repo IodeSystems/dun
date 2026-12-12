@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/testfixture"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 const (
@@ -145,10 +146,14 @@ func TestDetect(t *testing.T) {
 		t.Fatal("a file not in the table was run")
 	}
 	// The hanging one was killed.
-	time.Sleep(200 * time.Millisecond)
 	for _, line := range strings.Split(strings.TrimSpace(readFile(t, log)), "\n") {
 		pid := strings.Fields(line)[0]
-		if out, _ := exec.Command("ps", "-o", "stat=", "-p", pid).Output(); len(strings.TrimSpace(string(out))) > 0 && !strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
+		var out []byte
+		if !testwait.Within(0, func() bool {
+			out, _ = exec.Command("ps", "-o", "stat=", "-p", pid).Output()
+			st := strings.TrimSpace(string(out))
+			return st == "" || strings.HasPrefix(st, "Z")
+		}) {
 			t.Fatalf("probe process %s still runs (%s)", pid, out)
 		}
 	}

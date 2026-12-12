@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // tree makes root/{a.txt, sub/b.txt, .git/x, node_modules/y.js}, a
@@ -421,7 +423,19 @@ func TestFsReadSilentDesk(t *testing.T) {
 	a := filepath.Join(root, "a.txt")
 	_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": "open", "params": map[string]string{"path": a}})
 	_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": "dirty", "params": map[string]any{"path": a, "dirty": true}})
-	time.Sleep(50 * time.Millisecond)
+	// The hub reads a desk's messages in order: once an open outside the
+	// roots is refused, the open and the dirty before it are held.
+	_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": "open", "params": map[string]string{"path": filepath.Join(t.TempDir(), "outside")}})
+	_ = ws.SetReadDeadline(time.Now().Add(testwait.Limit))
+	for {
+		var m struct{ Method string }
+		if err := ws.ReadJSON(&m); err != nil {
+			t.Fatalf("no refusal: %v", err)
+		}
+		if m.Method == "error" {
+			break
+		}
+	}
 	if got := turn(d, sid, "read "+a); got != "read:one\ntwo\nthree\n" {
 		t.Fatalf("read: %q", got)
 	}
@@ -429,11 +443,5 @@ func TestFsReadSilentDesk(t *testing.T) {
 
 func waitFor(t *testing.T, ok func() bool, what string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !ok() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out: %s", what)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testwait.Until(t, what, 0, ok)
 }
