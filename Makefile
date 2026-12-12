@@ -84,9 +84,12 @@ run: ## build + launch the TUI
 # runs the packages whose serial tests are the long pole in shards
 # (tools/gotest.sh: SHARDS=… to change, SHARDS= for plain go test ./...).
 # docs/notes/test-times.md has the timings and the reasons.
-test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module)
+# tools/two-worktrees.sh is the D4 guard (two worktrees run a package's
+# tests at once and both pass): it runs go test, so it is a step here, not a
+# test (docs/notes/two-worktree-suite-guard.md).
+test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), and the two-worktree guard
 	tools/parallel.sh 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
-	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...'
+	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh
 
 # make test-pinned: the tests that can reach the tools release/deps.json pins,
 # against those pins, not the ones on this box. tools/pinned-tools.sh downloads
