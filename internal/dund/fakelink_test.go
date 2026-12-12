@@ -142,6 +142,7 @@ type fakeLink struct {
 	first   uint64   // the oldest kept (a test drops some: lose)
 	acked   uint64
 	conn    net.Conn
+	flushed uint64 // the last seq written to conn
 	session string
 	done    bool
 	gone    chan struct{} // closed once the engine ended and the link closed
@@ -210,9 +211,9 @@ func (l *fakeLink) pump() {
 	l.mu.Lock()
 	l.done = true
 	l.cond.Broadcast()
-	l.mu.Unlock()
-	time.Sleep(20 * time.Millisecond)
-	l.mu.Lock()
+	for l.conn != nil && l.flushed < uint64(len(l.lines)) {
+		l.cond.Wait()
+	}
 	c := l.conn
 	l.mu.Unlock()
 	l.ln.Close()
@@ -350,12 +351,13 @@ func (l *fakeLink) serve(c net.Conn) {
 		out = append(append(append(strconv.AppendUint(out, s, 10), ' '), l.lines[s-1]...), '\n')
 	}
 	out = append(out, proto.LinkLiveLine+"\n"...)
-	l.conn = c
+	l.conn, l.flushed = c, 0
 	l.mu.Unlock()
 	if _, err := c.Write(out); err != nil {
 		l.release(c)
 		return
 	}
+	l.wrote(c, seq)
 	go l.live(c, seq)
 	go func() {
 		defer l.release(c)
@@ -394,7 +396,19 @@ func (l *fakeLink) live(c net.Conn, sent uint64) {
 		if _, err := c.Write(out); err != nil {
 			return
 		}
+		l.wrote(c, sent)
 	}
+}
+
+// wrote notes that c has every event up to seq: pump closes the link once
+// the dund attached has them all.
+func (l *fakeLink) wrote(c net.Conn, seq uint64) {
+	l.mu.Lock()
+	if l.conn == c {
+		l.flushed = seq
+	}
+	l.cond.Broadcast()
+	l.mu.Unlock()
 }
 
 func (l *fakeLink) release(c net.Conn) {
