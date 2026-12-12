@@ -95,4 +95,11 @@ and makes the checkout ready. Run it once in a fresh checkout.
   A version bump is a networked act. Pre-warm the cache with the versions a
   task needs before dispatching it (`tools/pinned-tools.sh` warms the tools'
   binaries; the Go module cache is warmed by hand, `go mod download <mod>@<ver>`
-  on the host).
+  on the host). After an offline `go get`, re-run `make setup`: `go get`
+  touches `go.mod`/`go.sum` only, so `vendor/` and `vendor/modules.txt` go
+  stale and the next build fails ("inconsistent vendoring") until
+  `go mod vendor` — which `make setup` runs — syncs them. (Measured on
+  go1.26.11, 2026-12-12, not guessed: the `go get` itself succeeds with
+  `vendor/` present.) With `vendor/` there, every `go build` in the checkout
+  reads it (`-mod=vendor` is the default then); delete `vendor/` to go back
+  to the module cache.
