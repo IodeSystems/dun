@@ -9,6 +9,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -29,6 +30,21 @@ type errDund struct{ msg string }
 
 func (e *errDund) Error() string { return e.msg }
 
+// errNoAnswer: dund's socket took the connection and no hello reply came
+// within helloWait. Not an *errDund: a reconnect goes on trying (dund's
+// watchdog restarts a wedged dund within a minute); a session/new or
+// session/load says it to the editor (reqErr).
+type errNoAnswer struct{ msg string }
+
+func (e *errNoAnswer) Error() string { return e.msg }
+
+func (e *errNoAnswer) reqErr() error {
+	return sdk.NewRequestError(-32603, e.msg, map[string]any{"error": e.msg})
+}
+
+// helloWait bounds the hello (a variable: tests shorten it).
+var helloWait = dundcli.HelloWait
+
 // reqErr is the error as the editor gets it: the text is the JSON-RPC
 // message itself, not data under a bare "Internal error", which is all an
 // editor may show (JetBrains: "Failed to initialize ACP session. Error:
@@ -48,7 +64,15 @@ func killLine() string {
 // (dundCmds). An *errDund is a dund to stop using; any other
 // error is the connection's.
 func (l *link) hello(build string) (string, error) {
-	ev, err := l.call("", &proto.Hello{Version: build})
+	since := time.Now()
+	ev, err := l.callWithin(helloWait, "", &proto.Hello{Version: build})
+	if dundcli.IsTimeout(err) {
+		// dund took the connection and says nothing (2026-12-11): said
+		// now, as the editor's error, not after the 4 minutes a create
+		// may take, by which time the editor has closed the agent ("the
+		// connection closed", no reason).
+		return "", &errNoAnswer{dundcli.NotAnswering(dunconfig.DunHome(), since).Error()}
+	}
 	if err != nil {
 		if _, ack := ev.Payload.(*proto.Ack); ack {
 			// dund answered, and not with hello: a build from before hello.

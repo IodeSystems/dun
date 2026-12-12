@@ -204,8 +204,17 @@ func attachSession(o TuiOpts, after resumeAt) (*dunProc, error) {
 	}
 	sc := bufio.NewScanner(c)
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	ac := &attachConn{c: c}
+	// The hello is answered at once by a dund that serves: one that took
+	// the connection and says nothing is said in HelloWait, not waited on
+	// for a create's minutes (2026-12-11).
+	since := time.Now()
+	ac := &attachConn{c: c, wait: dundcli.HelloWait}
 	notes, reexec := checkDundBuild(ac, sc)
+	ac.wait = 0
+	if ac.noHello {
+		c.Close()
+		return nil, dundcli.NotAnswering(dunconfig.DunHome(), since)
+	}
 	id := o.Resume
 	if id == "" && o.Cont {
 		id = harness.LatestSession(o.Workspace)
@@ -343,6 +352,7 @@ type attachConn struct {
 	n       int
 	early   [][]byte      // events read while waiting for an answer
 	wait    time.Duration // how long call waits; 0 = ackWait
+	noHello bool          // the hello's wait passed with no reply (checkDundBuild)
 }
 
 // Write takes one JSON command per call (json.Encoder writes one per

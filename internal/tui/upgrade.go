@@ -265,6 +265,10 @@ func ServiceFix(r *proto.HelloReply, exe string) string {
 // dund gets the command that replaces it, once.
 func checkDundBuild(ac *attachConn, sc *bufio.Scanner) (notes []string, reexec string) {
 	ev, err := ac.call(sc, "", &proto.Hello{Version: buildinfo.Version})
+	if dundcli.IsTimeout(err) {
+		ac.noHello = true // not an older build: no answer at all (attachSession says it)
+		return nil, ""
+	}
 	noteDundBuild(ev, err)
 	if err != nil {
 		if once("pre-hello") {
