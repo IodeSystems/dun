@@ -56,6 +56,12 @@ type loggedSession struct {
 	// a fork rather than resuming it.
 	Listed bool `json:"listed,omitempty"`
 	InUse  bool `json:"inUse,omitempty"`
+
+	// empty: the log holds no message (no prompt, no replayed one) and is
+	// small enough to have been read whole; with no session behind it,
+	// it is not listed (closeempty.go), only counted.
+	empty bool
+	path  string
 }
 
 // serveSessions serves GET /sessions: the sessions with a log on this
@@ -64,7 +70,7 @@ func (s *Server) serveSessions(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
 	}
-	rows := s.loggedSessions()
+	rows, empty := s.loggedSessions()
 	n := dundListN
 	if v, err := strconv.Atoi(r.URL.Query().Get("dund")); err == nil {
 		n = max(0, min(v, dundListMax))
@@ -89,13 +95,52 @@ func (s *Server) serveSessions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ans["sessions"] = rows
+	ans["empty"] = len(empty) // the desk's "Clean up N empty sessions" (/sessions/cleanup)
 	writeJSON(w, http.StatusOK, ans)
 }
 
-func (s *Server) loggedSessions() []loggedSession {
-	out := []loggedSession{}
+// serveSessionsCleanup serves POST /sessions/cleanup: it removes the logs
+// /sessions leaves out as empty (no message, no session the gateway holds)
+// and answers {removed: N}. An agent's own files are its own: dun prunes
+// its empty transcripts itself (harness.PruneSessions).
+func (s *Server) serveSessionsCleanup(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "POST", http.StatusMethodNotAllowed)
+		return
+	}
+	_, empty := s.loggedSessions()
+	n := 0
+	for _, row := range empty {
+		a := s.agent(row.Agent)
+		if a == nil {
+			continue
+		}
+		a.mu.Lock()
+		held := a.sessions[row.SessionID] != nil
+		if !held {
+			if os.Remove(row.path) == nil {
+				n++
+			}
+			if base, ok := strings.CutSuffix(row.path, ".jsonl"); ok {
+				_ = os.Remove(base + ".mcp.json") // its servers and rules (mcpconfig.go), as PruneLogs
+			}
+		}
+		a.mu.Unlock()
+	}
+	s.Logf("dun-acp: removed %d empty sessions' logs", n)
+	writeJSON(w, http.StatusOK, map[string]any{"removed": n})
+}
+
+// loggedSessions is the logs /sessions lists, and those it leaves out as
+// empty.
+func (s *Server) loggedSessions() (out, empty []loggedSession) {
+	out = []loggedSession{}
 	if s.Home == "" {
-		return out
+		return out, nil
 	}
 	type file struct {
 		agent, path string
@@ -124,14 +169,18 @@ func (s *Server) loggedSessions() []loggedSession {
 		if !ok {
 			continue
 		}
-		row.Agent, row.Updated, row.Size = f.agent, f.fi.ModTime(), f.fi.Size()
+		row.Agent, row.Updated, row.Size, row.path = f.agent, f.fi.ModTime(), f.fi.Size(), f.path
 		a := s.agent(f.agent)
 		a.mu.Lock()
 		row.Live = a.sessions[row.SessionID] != nil
 		a.mu.Unlock()
+		if row.empty && f.fi.Size() <= maxScan && !row.Live {
+			empty = append(empty, row)
+			continue
+		}
 		out = append(out, row)
 	}
-	return out
+	return out, empty
 }
 
 // scanLog reads a log's header and, from its first maxScan bytes, the
@@ -152,6 +201,7 @@ func scanLog(path string) (loggedSession, bool) {
 	row.SessionID, row.Cwd, row.AgentSessionID = h.SessionID, h.Cwd, h.AgentSessionID
 	var prompt strings.Builder
 	inPrompt := true // the first prompt is its chunks until another kind of entry
+	row.empty = true // until a message turns up
 	for err == nil {
 		var line []byte
 		line, err = br.ReadBytes('\n')
@@ -172,6 +222,9 @@ func scanLog(path string) (loggedSession, bool) {
 			continue
 		}
 		u := m.Params.Update
+		if u.Kind == "user_message_chunk" || m.Method == "session/prompt" || m.Method == methodSteering {
+			row.empty = false
+		}
 		switch {
 		case u.Kind == "user_message_chunk" && inPrompt:
 			if u.Content.Type == "text" && prompt.Len() < 400 {

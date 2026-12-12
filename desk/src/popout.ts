@@ -16,6 +16,7 @@
 //	                  back {id}     bring it back (the pop-out's button); a desk answers ack
 //	                  close {id}    closed for good (its ×, a shell that ended)
 //	                  open {win}    a new window it opened (a file a session links): the desk opens it
+//	                  left {id}     it let go of its session on the gateway (before it closes on the desk's word)
 //	desk → pop-outs   who           which windows are out? (at start, and every POLL_MS without locks)
 //	                  back {id}     the desk's Bring back: the pop-out closes
 //	                  close {id}    the desk closed it: the pop-out closes
@@ -41,7 +42,8 @@ export type Msg =
   | { t: "back"; id: string; from: "desk" | "popout" }
   | { t: "close"; id: string; from: "desk" | "popout" }
   | { t: "who" }
-  | { t: "ack"; id: string };
+  | { t: "ack"; id: string }
+  | { t: "left"; id: string };
 
 const CHANNEL = "dun-acp.popout";
 const LOCK = "dun-acp.popout.";
@@ -139,8 +141,31 @@ function watch(id: string) {
   });
 }
 
+// The desk waiting for a pop-out it closed to let go of its session
+// (store.closeWin, before it asks the gateway to close the session as empty).
+const leftWaits = new Map<string, () => void>();
+const LEFT_MS = 2_000; // a pop-out that does not say left (gone, or an older page)
+
+/** Resolves when window id's pop-out says it let go of its session, or after LEFT_MS. */
+export function waitLeft(id: string): Promise<void> {
+  return new Promise((resolve) => {
+    const t = setTimeout(done, LEFT_MS);
+    function done() {
+      clearTimeout(t);
+      if (leftWaits.get(id) === done) leftWaits.delete(id);
+      resolve();
+    }
+    leftWaits.get(id)?.();
+    leftWaits.set(id, done);
+  });
+}
+store.popoutHooks.left = waitLeft;
+
 export function onDeskMsg(m: Msg) {
   switch (m.t) {
+    case "left":
+      leftWaits.get(m.id)?.();
+      return;
     case "out":
       return out(m.id);
     case "gone": {
@@ -290,8 +315,17 @@ export function onPopoutMsg(m: Msg) {
     case "who":
       post({ t: "out", id });
       return;
-    case "back":
     case "close":
+      if (m.id !== id || m.from !== "desk") return;
+      leaving = true;
+      // Its session let go of first: the desk asks next whether it was empty.
+      void store.leaveSession(store.get().wins[id]).then(() => {
+        post({ t: "left", id });
+        window.close();
+        setTimeout(() => store.set({ popoutDone: "closed" }), 300);
+      });
+      return;
+    case "back":
       if (m.id !== id || m.from !== "desk") return;
       leaving = true;
       window.close();
@@ -354,9 +388,13 @@ function startPopout(id: string) {
     } else if (had && !leaving) {
       leaving = true;
       localStorage.removeItem(store.POPOUT_KEY + id);
-      post({ t: "close", id, from: "popout" });
-      window.close();
-      setTimeout(() => store.set({ popoutDone: "closed" }), 300);
+      // Its session let go of first, so the desk's close does not count
+      // this page as another desk showing it (emptyclose.ts).
+      void store.leaveSession(had).then(() => {
+        post({ t: "close", id, from: "popout" });
+        window.close();
+        setTimeout(() => store.set({ popoutDone: "closed" }), 300);
+      });
     }
   });
 }

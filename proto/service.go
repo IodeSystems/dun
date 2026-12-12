@@ -21,6 +21,7 @@ func init() {
 	command[MoveEngine]("move_engine")
 	command[SwitchModel]("switch_model")
 	command[Forget]("forget")
+	command[DeleteEmpty]("delete_empty")
 	command[Persist]("persist")
 	command[Leave]("leave")
 	command[Hello]("hello")
@@ -35,6 +36,7 @@ func init() {
 	event[EngineState]("engine")
 	event[UIState]("ui_state")
 	event[PersistState]("persist")
+	event[DeletedEmpty]("deleted_empty")
 	event[HelloReply]("hello")
 	event[UpgradeStatus]("upgrade")
 	event[JobUsage]("job_usage")
@@ -216,6 +218,25 @@ type MoveEngine struct {
 // stopped and its registry entry and members' UI state are deleted. The
 // transcript is the engine's to delete (the close control command).
 type Forget struct{}
+
+// DeleteEmpty deletes the envelope's session if nothing was ever asked in
+// it: no user message in its transcript or an archive of it, none sent to
+// its engine, no turn, question, job or sub-agent, no message scheduled
+// into it, and persist off. Then its engine is stopped, the files it wrote
+// for the session are removed (harness.RemoveUnaskedSession) and the
+// session is forgotten as Forget does. dund decides under the lock a
+// message to the engine takes, so a message from another client either
+// reaches the engine first (and the delete is refused) or is refused
+// itself. Answered with DeletedEmpty, or an ack whose error says why it
+// was kept. dun acp's _dun/session/delete (docs/dun-acp.md "Closing an
+// empty session").
+type DeleteEmpty struct{}
+
+// DeletedEmpty answers DeleteEmpty: the files removed, relative to the
+// workspace's session directory.
+type DeletedEmpty struct {
+	Removed []string `json:"removed"`
+}
 
 // Detach ends the caller's subscription to the envelope's session. The
 // session keeps running.

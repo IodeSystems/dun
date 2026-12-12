@@ -337,6 +337,12 @@ func (s *session) reconnect() (*link, *errDund) {
 			return nil, nil
 		case <-time.After(wait):
 		}
+		s.mu.Lock()
+		closed := s.closed // session/close, or dund deleted it (deleteempty.go)
+		s.mu.Unlock()
+		if closed {
+			return nil, nil
+		}
 		l, bad := s.connect()
 		if l != nil || bad != nil {
 			return l, bad

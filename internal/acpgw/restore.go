@@ -290,6 +290,19 @@ func (a *Agent) deskSid(p *process, as string) string {
 // removed, and the agent is asked to close it if it can (ACP's
 // session/close); else the gateway answers. A process of its own stops.
 func (a *Agent) closeSession(c peer, m msg, sid string) {
+	a.closeWith(c, m["id"], sid, nil, true)
+}
+
+// closeWith is closeSession answering the desk's deskID with answer (nil:
+// the agent's own answer, or {}); tell false does not ask the agent (it
+// has closed the session itself: closeempty.go).
+func (a *Agent) closeWith(c peer, deskID json.RawMessage, sid string, answer any, tell bool) {
+	reply := func() {
+		if answer == nil {
+			answer = map[string]any{}
+		}
+		c.send(response(deskID, answer))
+	}
 	as := sid
 	p := a.proc
 	if s := a.sessions[sid]; s != nil {
@@ -307,18 +320,22 @@ func (a *Agent) closeSession(c peer, m msg, sid string) {
 		a.store.removeSession(a.Name, sid)
 	}
 	own := p != nil && p != a.proc
-	if !agentCloses(a.initRes) || p == nil {
+	if !tell || !agentCloses(a.initRes) || p == nil {
 		if own {
 			a.stopProc(p)
 		}
-		c.send(response(m["id"], map[string]any{}))
+		reply()
 		return
 	}
 	id := a.gid()
-	a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/close", sid: sid, proc: p}
-	if err := a.send(p, m.withSessionID(as).withID(id)); err != nil {
+	o := &outReq{from: c, id: deskID, method: "session/close", sid: sid, proc: p}
+	if answer != nil {
+		o.done = func(msg) { reply() } // whatever the agent said: the gateway has closed it
+	}
+	a.out[idKey(id)] = o
+	if err := a.send(p, notification("session/close", map[string]string{"sessionId": as}).withID(id)); err != nil {
 		delete(a.out, idKey(id))
-		c.send(response(m["id"], map[string]any{}))
+		reply()
 	}
 	if own {
 		go func() { // after its answer, or in a while

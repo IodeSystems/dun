@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { tilde } from "./hosts";
-import { ago, hasMoreDund, listedInfoOf, moreDund, previousOf, sourceText, useDundInfo, useLogged, type Logged } from "./recent";
+import { ago, cleanUpEmpty, hasMoreDund, listedInfoOf, moreDund, previousOf, sourceText, useDundInfo, useEmptyLogs, useLogged, type Logged } from "./recent";
 import { sessionDetail, sessionRows, statusWord, type SessionRow } from "./sessions";
 import * as store from "./store";
 
@@ -148,6 +148,31 @@ export function closeSessionList() {
   setListOpen(false);
 }
 
+/**
+ * "Clean up N empty sessions": the logs of sessions nothing was asked in
+ * (opened and left before closing an empty session deleted it), which the
+ * list leaves out. No confirmation: there is nothing in them.
+ */
+function CleanUpEmpty({ host, n }: { host: string; n: number }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      className="sessMoreBtn"
+      disabled={busy}
+      title="Sessions nothing was asked in: no message, no history. They are not listed."
+      onClick={() => {
+        setBusy(true);
+        cleanUpEmpty(host)
+          .then((k) => store.toast(`Removed ${k} empty session${k === 1 ? "" : "s"}.`))
+          .catch((e) => store.toast(`Could not clean up: ${(e as Error).message}`))
+          .finally(() => setBusy(false));
+      }}
+    >
+      Clean up {n} empty session{n === 1 ? "" : "s"}
+    </button>
+  );
+}
+
 /** The list's body: each host's active sessions and its previous ones. */
 function SessionsPanel({ onOpen, how = "right" }: { onOpen: () => void; how?: "tab" | "right" | "down" }) {
   const st = store.useStore((s) => s);
@@ -155,6 +180,7 @@ function SessionsPanel({ onOpen, how = "right" }: { onOpen: () => void; how?: "t
   const n = rows.length;
   const logged = useLogged(st, true); // asked again as the list opens
   const dund = useDundInfo();
+  const empties = useEmptyLogs();
   const [shown, setShown] = useState<Record<string, number>>({});
   const hostNames = [...new Set([...st.hosts.map((h) => h.name), ...rows.map((r) => r.s.host)])];
   return (
@@ -169,7 +195,8 @@ function SessionsPanel({ onOpen, how = "right" }: { onOpen: () => void; how?: "t
           setShown({ ...shown, [h]: limit + 20 });
           if (all.length <= limit + 20 && hasMoreDund(dund[h], listedInfoOf(h))) void moreDund(h);
         };
-        if (!act.length && !prev.length) return null;
+        const empty = empties[h] ?? 0;
+        if (!act.length && !prev.length && !empty) return null;
         return (
           <div key={h} className="sessHost">
             {hostNames.length > 1 && <h3 className="sessHostName">{h}</h3>}
@@ -191,6 +218,7 @@ function SessionsPanel({ onOpen, how = "right" }: { onOpen: () => void; how?: "t
                 {dund[h]?.error && <p className="muted small">dun's sessions: {dund[h]?.error}</p>}
               </>
             )}
+            {empty > 0 && <CleanUpEmpty host={h} n={empty} />}
           </div>
         );
       })}
@@ -228,7 +256,7 @@ export function Sessions() {
         <div className="sessPop" role="dialog" aria-label="Sessions">
           <div className="sessPopHead">
             <strong>Sessions</strong>
-            <span className="muted small">Closing a window keeps its session running; End stops it.</span>
+            <span className="muted small">Closing a window keeps its session running (one with nothing in it goes); End stops it.</span>
           </div>
           <SessionsPanel onOpen={() => setListOpen(false)} />
         </div>

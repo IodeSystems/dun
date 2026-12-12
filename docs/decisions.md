@@ -6736,3 +6736,47 @@ ctrl k in text boxes", and "probably needs intro tutorial". docs/dun-acp.md
   keys, and the intro teaches those keys, so it must not be one. Each step
   moves on when its own key is pressed. The old keymap stored no flag of
   Shift Shift's use, so every device sees "Shift Shift is gone" once.
+
+## Closing an empty session deletes it, decided by the agent last (Carl 2026-12-11)
+
+Carl: "When we close AN EMPTY session, it should go away - if we enter text
+in it, it should stay, but if has NO text, and NO history, it should be
+auto deleted". docs/dun-acp.md "Closing an empty session (as built)" has
+the whole of it.
+
+- *Every layer checks what it knows, and the one with the transcript
+  decides.* The desk knows drafts and its windows, the gateway knows its
+  desks and its log, dund knows what reached the engine and what the
+  transcript holds. A "no" anywhere keeps the session as it was; only
+  dund's "yes" removes dun's files.
+- *The race is closed by the lock that writes, not by a re-check.* A
+  prompt from another client goes through `session.write` under
+  `session.mu`; `DeleteEmpty` decides and marks the session deleting
+  under the same lock. So either the message was written (the session is
+  asked, the delete refused) or it is refused (the session is gone). A
+  disk re-check alone would miss a message on its way through the
+  engine's stdin. The transcript is still checked again after the engine
+  stops, before anything is removed.
+- *Remove exactly what session/new wrote.* Measured against a real dund
+  (dun acp, session/new, close): transcript (claimed empty), meta,
+  harness record, timings, plan directory; the person token goes with the
+  engine. `harness.RemoveUnaskedSession` removes those and refuses an
+  asked session or one with a worktree.
+- *A close, not a page going away.* Only an explicit close of the last
+  window deletes: a reload, a crash or a closed browser tab closes no
+  window, so a session opened and left stays until a window of it is
+  closed. A pop-out says it let go of the session before it closes, so
+  it is not counted as a second desk.
+- *Two desks: the last one decides.* The first desk to close lets go of
+  the session (it drops it from its lists, as it has nothing to lose);
+  the gateway deletes only when no other desk is attached.
+- *Drafts became per session and persistent.* They were in memory per
+  page; now the text is in localStorage per session key, so a pop-out
+  (another page) and a reload see it, and a draft alone keeps the
+  session.
+- *Other agents' files are theirs.* For claude or codex the session is
+  closed (`session/close`) and the gateway's log removed; nothing of the
+  agent's own is deleted.
+- *Old empty sessions are hidden, and cleaned on request.* Their logs are
+  left out of /sessions and counted; "Clean up N empty sessions" removes
+  them, with no confirmation (there is nothing in them).

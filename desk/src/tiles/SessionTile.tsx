@@ -17,6 +17,7 @@ import { blockAt, groupLog, type Grouping } from "../tools/groups";
 import * as fold from "../tools/fold";
 import { foldKey, ToolsMenu } from "../tools/ToolsMenu";
 import * as store from "../store";
+import * as drafts from "../drafts";
 import { commandIn, matchCommands, slashQuery } from "../slash";
 import { grown, nextFrom, type Win } from "../logwin";
 import { preview, type Queued } from "../queue";
@@ -119,7 +120,7 @@ export function SessionTile({ skey }: { skey: string }) {
   const s = store.useStore((st) => st.sessions[skey]);
   const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
   const [was] = useState(() => kept.get(skey));
-  const [text, setText] = useState(was?.text ?? "");
+  const [text, setText] = useState(() => was?.text ?? drafts.draftText(skey)); // a reload keeps the draft (drafts.ts)
   const [atts, setAtts] = useState<Attachment[]>(was?.atts ?? []);
   const [dropping, setDropping] = useState(false);
   const log = useRef<HTMLDivElement>(null);
@@ -201,6 +202,9 @@ export function SessionTile({ skey }: { skey: string }) {
   useLayoutEffect(() => {
     kept.set(skey, { text, atts, preClear, stick: stick.current, top: lastTop.current, win: win.current });
   });
+  // The draft, for a reload and for closing the session's last window: a
+  // draft keeps the session (drafts.ts, emptyclose.ts).
+  useLayoutEffect(() => drafts.setDraft(skey, text, atts.length), [skey, text, atts.length]);
 
   // A form in a message (markdown/MdForm.tsx) sends its answer as the next
   // message, and reads what was said after it to show it answered.

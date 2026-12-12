@@ -48,7 +48,7 @@ func TestLoggedSessions(t *testing.T) {
 	}
 	s.agents["fake"].sessions["new"] = &session{id: "new"}
 
-	got := s.loggedSessions()
+	got, _ := s.loggedSessions()
 	if len(got) != 2 {
 		t.Fatalf("got %+v", got)
 	}
@@ -61,8 +61,8 @@ func TestLoggedSessions(t *testing.T) {
 
 	maxListed = 1
 	defer func() { maxListed = 200 }()
-	if n := len(s.loggedSessions()); n != 1 {
-		t.Errorf("bounded: %d", n)
+	if rows, _ := s.loggedSessions(); len(rows) != 1 {
+		t.Errorf("bounded: %d", len(rows))
 	}
 
 	hs := httptest.NewServer(s)
@@ -80,6 +80,55 @@ func TestLoggedSessions(t *testing.T) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if len(body.Sessions) != 1 || body.Sessions[0].SessionID != "new" {
 		t.Errorf("body: %+v", body)
+	}
+}
+
+// Logs with no message in them (sessions opened and left, from before
+// empty sessions were deleted on close) are not listed but counted, unless
+// the gateway holds the session; /sessions/cleanup removes them.
+func TestLoggedSessionsHidesEmptyOnes(t *testing.T) {
+	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: "/bin/false"}}}, "tok", t.Logf)
+	s.Home = t.TempDir()
+	now := time.Now()
+	writeTestLog(t, s.Home, "fake", "used", "/w/a", []string{chunk("user_message_chunk", "fix it")}, now.Add(-3*time.Minute))
+	writeTestLog(t, s.Home, "fake", "bare", "/w/a", nil, now.Add(-2*time.Minute))
+	writeTestLog(t, s.Home, "fake", "notes", "/w/a", []string{chunk("agent_message_chunk", "Starting dun")}, now.Add(-time.Minute))
+	writeTestLog(t, s.Home, "fake", "held", "/w/a", nil, now)
+	s.agents["fake"].sessions["held"] = &session{id: "held"}
+
+	rows, empty := s.loggedSessions()
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, r.SessionID)
+	}
+	if strings.Join(ids, ",") != "held,used" || len(empty) != 2 {
+		t.Fatalf("listed %v, empty %d", ids, len(empty))
+	}
+
+	hs := httptest.NewServer(s)
+	defer hs.Close()
+	do := func(method, path string) map[string]any {
+		req, _ := http.NewRequest(method, hs.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer tok")
+		r, err := http.DefaultClient.Do(req)
+		if err != nil || r.StatusCode != 200 {
+			t.Fatalf("%s %s: %v %v", method, path, r, err)
+		}
+		var m map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		return m
+	}
+	if m := do("GET", "/sessions?dund=0&agents=0"); m["empty"] != float64(2) {
+		t.Fatalf("/sessions said empty %v", m["empty"])
+	}
+	if m := do("POST", "/sessions/cleanup"); m["removed"] != float64(2) {
+		t.Fatalf("cleanup: %v", m)
+	}
+	for sid, want := range map[string]bool{"used": true, "held": true, "bare": false, "notes": false} {
+		_, err := os.Stat(filepath.Join(s.Home, "logs", "fake", logFileName(sid)))
+		if (err == nil) != want {
+			t.Errorf("%s: there %v, want %v", sid, err == nil, want)
+		}
 	}
 }
 

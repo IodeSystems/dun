@@ -2,7 +2,9 @@
 // a session's window"). Closing a session's window hides it: the session
 // keeps running on its host, the desk keeps it (and saves it with the
 // desk, as kept), and the switcher, the top bar's session list, the empty
-// desk and the phone's overview offer it again. Only End, which asks
+// desk and the phone's overview offer it again; one with nothing in it
+// (no message, no draft, nothing running) goes when its last window
+// closes (emptyclose.ts). Only End, which asks
 // first, ends it (store.endSession).
 
 import { winSessionKey } from "./hosts";
