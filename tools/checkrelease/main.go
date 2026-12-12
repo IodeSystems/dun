@@ -3,9 +3,10 @@
 // in CI: the person signs on their own machine, so this is what they sign.
 //
 // Before signing (no -sig): the manifest in -dir is for -version; every dun
-// archive it names is in -dir with that sha256 and size, at -url/<archive>,
-// and every dun archive in -dir is named; the tools' entries are -deps's (the
-// tag's release/deps.json) exactly; a key_next is endorsed by one of -keys.
+// and dun-acp archive it names is in -dir with that sha256 and size, at
+// -url/<archive>, and every dun / dun-acp archive in -dir is named; the
+// tools' entries are -deps's (the tag's release/deps.json) exactly; a
+// key_next is endorsed by one of -keys.
 //
 // After signing (-sig): the signature verifies with -keys the way a client
 // verifies it (update.VerifyManifest: the trusted comment "dun <version>
@@ -84,23 +85,32 @@ func checkDraft(version, dir, depsFile, keysFile, base string) error {
 	if !ok || dun.Version != version {
 		return fmt.Errorf("the manifest's dun entry is %q, not %s", dun.Version, version)
 	}
-	archives, _ := filepath.Glob(filepath.Join(dir, "dun_*_*.tar.gz"))
+	acp, ok := m.Artifacts["dun-acp"]
+	if !ok || acp.Version != version {
+		return fmt.Errorf("the manifest's dun-acp entry is %q, not %s", acp.Version, version)
+	}
+	// dun_*_*.tar.gz also matches dun-acp_*; exclude it so the dun count
+	// is only dun's own archives (dun-acp's are checked below).
+	all, _ := filepath.Glob(filepath.Join(dir, "dun_*_*.tar.gz"))
+	var archives []string
+	for _, a := range all {
+		if !strings.HasPrefix(filepath.Base(a), "dun-acp_") {
+			archives = append(archives, a)
+		}
+	}
 	if len(archives) != len(dun.Files) {
 		return fmt.Errorf("%d dun archives in the draft, %d in the manifest", len(archives), len(dun.Files))
 	}
+	acpArchives, _ := filepath.Glob(filepath.Join(dir, "dun-acp_*_*.tar.gz"))
+	if len(acpArchives) != len(acp.Files) {
+		return fmt.Errorf("%d dun-acp archives in the draft, %d in the manifest", len(acpArchives), len(acp.Files))
+	}
 	base = strings.TrimSuffix(base, "/")
-	for plat, f := range dun.Files {
-		name := "dun_" + plat + ".tar.gz"
-		if f.URL != base+"/"+name {
-			return fmt.Errorf("%s: url %s, want %s/%s", plat, f.URL, base, name)
-		}
-		sum, size, err := hashFile(filepath.Join(dir, name))
-		if err != nil {
-			return fmt.Errorf("%s: %w", plat, err)
-		}
-		if sum != f.SHA256 || size != f.Size {
-			return fmt.Errorf("%s: the draft's archive is sha256 %s, %d bytes; the manifest says %s, %d", name, sum, size, f.SHA256, f.Size)
-		}
+	if err := checkArchives(dir, base, "dun_", dun); err != nil {
+		return err
+	}
+	if err := checkArchives(dir, base, "dun-acp_", acp); err != nil {
+		return err
 	}
 	db, err := os.ReadFile(depsFile)
 	if err != nil {
@@ -115,8 +125,8 @@ func checkDraft(version, dir, depsFile, keysFile, base string) error {
 			return fmt.Errorf("the manifest's %s entry is not the tag's release/deps.json", name)
 		}
 	}
-	if len(m.Artifacts) != len(dm.Artifacts)+1 {
-		return fmt.Errorf("the manifest names artifacts %v; want dun and the tag's release/deps.json", names(m.Artifacts))
+	if len(m.Artifacts) != len(dm.Artifacts)+2 {
+		return fmt.Errorf("the manifest names artifacts %v; want dun, dun-acp and the tag's release/deps.json", names(m.Artifacts))
 	}
 	if m.KeyNext != nil {
 		keys, err := readKeys(keysFile)
@@ -163,6 +173,26 @@ func checkSig(version, dir, keysFile, sigFile string) error {
 	}
 	if m.Version != version {
 		return fmt.Errorf("the signed manifest is for %s, not %s", m.Version, version)
+	}
+	return nil
+}
+
+// checkArchives verifies one artifact's entries against the draft's archives:
+// the URL names <base>/<prefix><plat>.tar.gz, and the file on disk hashes to
+// what the manifest says.
+func checkArchives(dir, base, prefix string, a update.Artifact) error {
+	for plat, f := range a.Files {
+		name := prefix + plat + ".tar.gz"
+		if f.URL != base+"/"+name {
+			return fmt.Errorf("%s: url %s, want %s/%s", plat, f.URL, base, name)
+		}
+		sum, size, err := hashFile(filepath.Join(dir, name))
+		if err != nil {
+			return fmt.Errorf("%s: %w", plat, err)
+		}
+		if sum != f.SHA256 || size != f.Size {
+			return fmt.Errorf("%s: the draft's archive is sha256 %s, %d bytes; the manifest says %s, %d", name, sum, size, f.SHA256, f.Size)
+		}
 	}
 	return nil
 }

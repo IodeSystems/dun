@@ -181,7 +181,7 @@ webapp: ## the web app (mobile/, exported for the web) → internal/dundapi/webd
 notices: ## check dependency licenses; write THIRD_PARTY_NOTICES.md (needs pnpm install in mobile/)
 	GOWORK=off go run ./tools/notices -o THIRD_PARTY_NOTICES.md
 
-dist: webapp ## release builds + unsigned dun-manifest.json → dist/<version>/ (RELEASE_VERSION=vX.Y.Z)
+dist: webapp desk ## dun + dun-acp release builds + unsigned dun-manifest.json → dist/<version>/ (RELEASE_VERSION=vX.Y.Z)
 	@case "$(RELEASE_VERSION)" in v[0-9]*.[0-9]*.[0-9]*-*|*-dirty|*-g*) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; esac
 	@if grep -q PLACEHOLDER release/minisign.pub; then echo; echo "WARNING: release/minisign.pub is the PLACEHOLDER: these builds can never update (aw4 issue i_1m5r9bx5a53x000taq6xar)"; echo; fi
 	rm -rf $(RELEASE_DIR) && mkdir -p $(RELEASE_DIR)
@@ -190,8 +190,10 @@ dist: webapp ## release builds + unsigned dun-manifest.json → dist/<version>/ 
 		os=$${t%/*}; arch=$${t#*/}; d=$(RELEASE_DIR)/dun_$${os}_$${arch}; \
 		echo "build $$os/$$arch"; mkdir -p $$d || exit 1; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -tags release -ldflags "$(RELEASE_LDFLAGS)" -o $$d/dun ./cmd/dun || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -tags release -ldflags "$(RELEASE_LDFLAGS)" -o $$d/dun-acp ./cmd/dun-acp || exit 1; \
 		cp LICENSE $$d/LICENSE && cp $(RELEASE_DIR)/THIRD_PARTY_NOTICES.md $$d/ || exit 1; \
-		tar -C $$d -czf $(RELEASE_DIR)/dun_$${os}_$${arch}.tar.gz dun LICENSE THIRD_PARTY_NOTICES.md || exit 1; rm -rf $$d; \
+		tar -C $$d -czf $(RELEASE_DIR)/dun_$${os}_$${arch}.tar.gz dun LICENSE THIRD_PARTY_NOTICES.md || exit 1; \
+		tar -C $$d -czf $(RELEASE_DIR)/dun-acp_$${os}_$${arch}.tar.gz dun-acp LICENSE THIRD_PARTY_NOTICES.md || exit 1; rm -rf $$d; \
 	done
 	go run ./tools/mkmanifest -version $(RELEASE_VERSION) -dist $(RELEASE_DIR) -url $(RELEASE_URL) \
 		-summary "$(RELEASE_SUMMARY)" -o $(RELEASE_DIR)/dun-manifest.json

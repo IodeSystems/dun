@@ -1,13 +1,18 @@
 #!/bin/sh
 # Install dun: curl -fsSL https://dun.iodesystems.com/install.sh | sh
 #
-# Downloads the latest release for this OS and CPU from GitHub, checks its
-# sha256 against the release manifest, and puts dun in ~/.local/bin
-# (DUN_INSTALL_DIR overrides). Runs nothing else.
+# Downloads the latest release for this OS and CPU from GitHub, verifies the
+# release manifest's minisign signature (and the archive's sha256 within it),
+# and puts dun in ~/.local/bin (DUN_INSTALL_DIR overrides). Runs nothing else.
 set -eu
 
 dir=${DUN_INSTALL_DIR:-$HOME/.local/bin}
-base=https://github.com/IodeSystems/dun/releases/latest/download
+base=${DUN_BASE_URL:-https://github.com/IodeSystems/dun/releases/latest/download}
+# The key dun's releases are signed with (release/minisign.pub), pinned here so
+# a swapped manifest cannot bring its own key. DUN_MINISIGN_PUB names a key
+# file to verify against instead. DUN_BASE_URL overrides the download base
+# (test hook: tools/mkmanifest/main_test.go serves a fixture release).
+publine=RWQJ1mGF5mmOC94stLcEvKns/xohz8+6F/OGBfU8dYCwTJFaaq4WsqTU
 
 fail() { echo "install.sh: $*" >&2; exit 1; }
 
@@ -38,14 +43,30 @@ else
   fail "needs sha256sum or shasum"
 fi
 
+if ! command -v minisign >/dev/null 2>&1; then
+  fail "needs minisign to verify the release's signature; install it (brew install minisign, apt install minisign, cargo install minisign-cli) and re-run"
+fi
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 get "$base/dun-manifest.json" "$tmp/manifest.json" || fail "could not download the release manifest"
-# The manifest is written by tools/mkmanifest: one platform per block, its
-# sha256 a few lines below the platform's name.
-want=$(grep -A3 "\"$plat\": {" "$tmp/manifest.json" | sed -n 's/.*"sha256": *"\([0-9a-f]*\)".*/\1/p' | head -1)
+# The whole manifest is signed (tools/sign-release.sh signs it with the
+# release key); verify that signature before trusting anything in it, and
+# refuse to install when the signature is absent or does not verify.
+get "$base/dun-manifest.json.minisig" "$tmp/manifest.json.minisig" || fail "the release carries no signature (dun-manifest.json.minisig); refusing to install"
+if [ -n "${DUN_MINISIGN_PUB:-}" ]; then
+  cp "$DUN_MINISIGN_PUB" "$tmp/key.pub" || fail "cannot read the key at DUN_MINISIGN_PUB"
+else
+  printf 'untrusted comment: minisign public key\n%s\n' "$publine" > "$tmp/key.pub"
+fi
 version=$(sed -n 's/^  "version": *"\([^"]*\)".*/\1/p' "$tmp/manifest.json" | head -1)
+grep -q "^trusted comment: dun $version manifest$" "$tmp/manifest.json.minisig" || fail "the signature is not for 'dun $version manifest'"
+minisign -V -m "$tmp/manifest.json" -x "$tmp/manifest.json.minisig" -p "$tmp/key.pub" >/dev/null 2>&1 || fail "the manifest's signature does not verify; refusing to install"
+# The manifest is written by tools/mkmanifest: one platform per block, its
+# sha256 a few lines below the platform's name. The dun artifact comes first
+# in the JSON (keys are sorted, "dun" before "dun-acp"), so head -1 is dun's.
+want=$(grep -A3 "\"$plat\": {" "$tmp/manifest.json" | sed -n 's/.*"sha256": *"\([0-9a-f]*\)".*/\1/p' | head -1)
 [ -n "$want" ] || fail "the manifest lists no $plat build"
 
 echo "dun $version for $plat"
