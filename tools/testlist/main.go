@@ -32,6 +32,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -91,7 +92,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "testlist:", err)
 		os.Exit(1)
 	}
-	os.Exit(list(root))
+	os.Exit(list(root, os.Stdout, os.Stderr))
 }
 
 // findRoot resolves the repo root: the flag if given, else the nearest
@@ -134,11 +135,14 @@ func isDunModule(goMod string) bool {
 // once per package that defines it. A repeated name is kept once (the
 // reader takes every line as a name; a repeat is a repeat, not a second
 // test) and the drop is noted on stderr.
-func list(root string) int {
+//
+// stdout and stderr are the process's in main; the tests pass their own
+// (they run list in-process: a test does not build, and `go run` would).
+func list(root string, stdout, stderr io.Writer) int {
 	bad := false
 	seen := map[string]bool{}
 	note := func(format string, args ...any) {
-		fmt.Fprintf(os.Stderr, "testlist: "+format+"\n", args...)
+		fmt.Fprintf(stderr, "testlist: "+format+"\n", args...)
 	}
 	dedup := func(sec string, names []string) {
 		var uniq []string
@@ -150,7 +154,7 @@ func list(root string) int {
 			seen[n] = true
 			uniq = append(uniq, n)
 		}
-		emit(uniq)
+		emit(stdout, uniq)
 	}
 	goNames, goNote, err := goSection(root)
 	if err != nil {
@@ -178,8 +182,8 @@ func list(root string) int {
 	return 0
 }
 
-func emit(names []string) {
-	w := bufio.NewWriter(os.Stdout)
+func emit(out io.Writer, names []string) {
+	w := bufio.NewWriter(out)
 	for _, n := range names {
 		fmt.Fprintln(w, n)
 	}
@@ -187,6 +191,9 @@ func emit(names []string) {
 }
 
 // goSection runs the declared Go listing and keeps the bare identifiers.
+// `go test -list` compiles the module's test binaries to ask them: that is
+// this tool's job (the Go tests are only known by asking), not a build
+// its own tests do to get a binary.
 func goSection(root string) ([]string, string, error) {
 	cmd := exec.Command("go", "test", "./...", "-list", ".*")
 	cmd.Dir = root
