@@ -84,12 +84,13 @@ func indexAt(t *testing.T, h *Host, root string) *proto.RagIndexed {
 	if err != nil {
 		t.Fatalf("%s is not open: %v", name, err)
 	}
-	waitStore(t, st)
+	waitStore(t, h, st)
 	return r
 }
 
-func waitStore(t *testing.T, st *raglit.Store) {
+func waitStore(t *testing.T, h *Host, st *raglit.Store) {
 	t.Helper()
+	drainNow(t, h)
 	testwait.Until(t, "the store's queued jobs to end", 30*time.Second, func() bool {
 		busy := 0
 		for _, s := range []raglit.JobState{raglit.JobPending, raglit.JobRunning} {
@@ -305,7 +306,7 @@ func fdsOn(t *testing.T, path string) int {
 func TestBranchSharesTheParentHandle(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	root := t.TempDir()
-	h, err := Open(root, Roles{}, t.Logf)
+	h, err := openHost(root, Roles{}, t.Logf, false)
 	if err != nil {
 		t.Fatal(err)
 	}

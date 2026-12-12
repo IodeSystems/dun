@@ -50,7 +50,7 @@ func TestSearchDoesNotWaitForIngestAdmission(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	}))
 	t.Cleanup(ts.Close)
-	h := openWith(t, t.TempDir(), ts.URL, "nomic-embed-text", "")
+	h := openWithRunner(t, t.TempDir(), ts.URL, "nomic-embed-text", "")
 	t.Cleanup(func() { h.Close(time.Second) })
 	var once sync.Once
 	free := func() { once.Do(func() { close(release) }) }

@@ -3,6 +3,7 @@ package ragd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,15 +18,61 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// open is a Host with no models: FTS only, offline.
+// open is a Host with no models: FTS only, offline. It starts no runner:
+// the waits below work its queues at once (drainNow). A test whose subject
+// is the runner itself opens with Open.
 func open(t *testing.T, root string) *Host {
 	t.Helper()
-	h, err := Open(root, Roles{}, t.Logf)
+	h, err := openHost(root, Roles{}, t.Logf, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { h.Close(time.Second) })
 	return h
+}
+
+// drainNow works every open index's queue on the test's goroutine, with
+// the workers the runners would make, until a pass finds nothing: the
+// jobs queued so far, and any they queue, have ended. A Host Open started
+// runs its runners instead, and drainNow does nothing.
+//
+// It stands in for the runner because raglit's Runner looks at an idle
+// queue every 500 ms with no wake on enqueue (raglit v0.11.1, runner.go):
+// a test that waited on it paid up to half a second a job
+// (i_1m9ktq82733fvqr3s600kw).
+func drainNow(t testing.TB, h *Host) {
+	t.Helper()
+	if err := drainAll(h); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// drainAll is drainNow's work, for a goroutine: the jobs it runs are
+// running, as under a runner, until it returns.
+func drainAll(h *Host) error {
+	if len(h.runners) > 0 {
+		return nil
+	}
+	for {
+		n := 0
+		for _, set := range h.runSets() {
+			ss := storeSubset{h, set.indexes}
+			for _, name := range ss.Names() {
+				st, err := ss.Existing(name)
+				if err != nil {
+					continue
+				}
+				k, err := h.meteredWorker(st, set.models).Drain(context.Background())
+				if err != nil {
+					return fmt.Errorf("%s: drain: %w", name, err)
+				}
+				n += k
+			}
+		}
+		if n == 0 {
+			return nil
+		}
+	}
 }
 
 func writeDoc(t *testing.T, name, text string) string {
@@ -40,6 +87,7 @@ func writeDoc(t *testing.T, name, text string) string {
 // waitDone waits for job id on an index to end, and fails unless it is done.
 func waitDone(t *testing.T, h *Host, project, index string, id int64) {
 	t.Helper()
+	drainNow(t, h)
 	var last []proto.RagJob
 	done := func() bool {
 		js, err := h.Jobs(proto.RagJobs{Project: project, Index: index})
@@ -321,6 +369,7 @@ func TestResolveFacets(t *testing.T) {
 // waitIdle waits until an index has no pending or running job.
 func waitIdle(t *testing.T, h *Host, project, index string) {
 	t.Helper()
+	drainNow(t, h)
 	testwait.Until(t, project+"/"+index+"'s queued jobs to end", 30*time.Second, func() bool {
 		busy := 0
 		for _, s := range []string{"pending", "running"} {

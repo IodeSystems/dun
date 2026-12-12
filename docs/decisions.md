@@ -6552,3 +6552,43 @@ Not done: the per-process package init, and a dund-chosen session id
 (which would let create answer before the engine runs at all): the first
 needs the import graph split, the second changes how dund and the engine
 agree on a new session.
+
+## Tests move a virtual clock past waits, and drain raglit's queues themselves (Carl 2026-12-11)
+
+Carl, on the remaining slow tests: "dund's 2s change-notification delay
+can't be shortened in tests: virtual clock?" and "raglit: virtual clock?"
+(i_1m9ktqh59cpyntnz7b23v9, i_1m9ktq82733fvqr3s600kw).
+
+- *internal/vclock*: a `Clock` (Now, AfterFunc) that is the time package
+  by default, and a `Fake` that moves only on `Advance`. Its funcs run
+  inside Advance, on the test's goroutine, so when Advance returns every
+  func that came due has run; `WaitPending(n)` is the sync point before
+  an Advance when the component arms its timer on another goroutine.
+- The tools/list_changed coalescer (harness/coalesce.go, used by the
+  harness and by dund's MCP gateway) arms its 2 s wait on a clock instead
+  of a sleeping goroutine; `Gateway.SetClock` sets it (and the grace stop)
+  and dund's gateway holder passes a test's clock through.
+  TestMCPSocket_ListChanged is now exact: no listing at 1.999 s, one at
+  2 s (the fake server counts its tools/list), none after the quiet wait.
+  2.06 s → 0.03 s. TestCoalescer likewise, with no real delay.
+- The two dund upgrade tests that proved "not restarted" by watching
+  UpgradeReady for 50 ms: one waits for the loop's next pass (it retries
+  and fails again), the other needs no wait at all (a failed install ends
+  the loop, and ready is sent only past a successful one).
+- *raglit has no way to skip its runner's idle wait*: v0.11.1's
+  `Runner.runQueue` waits a hardcoded 500 ms when a pass finds no job, with
+  no field, env, flag or wake on enqueue (`Worker.IdlePoll` is Worker.Run's
+  only). It does have a synchronous call, `Worker.Drain`. So ragd's tests
+  open the Host with no runner (`openHost(..., false)`) and their waits
+  drain the queues on the test's goroutine, with the metered workers the
+  runners would make: a real indexing pass, at once. The tests whose
+  subject is the runner (TestTwoRunners, TestCloseDrainsAndTheNextStartResumes,
+  TestSearchDoesNotWaitForIngestAdmission) keep it. internal/ragd 26.5 s →
+  3-4 s.
+- Not in the product: a drain from the enqueuer would bypass the runners'
+  width (codeRunners = 2), and the 500 ms is only the first job's latency
+  after an idle queue. The fix at the source (wake on enqueue, or a
+  `Runner.IdlePoll`) is written up for raglit in i_1m9kwx3e6e9fahb32n1ytt
+  (raglit's own: i_1m9kv17mv57717698kx3w7); once released, dund's
+  TestRagCommandsOverTheSocket (0.56 s, a real runner) and the three
+  runner tests stop paying it too.

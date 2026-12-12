@@ -143,7 +143,7 @@ func TestIndexFreshOnNewSegmenter(t *testing.T) {
 
 	// As before the segmenter: text windows, no segmenter record.
 	newCodeSeg = func() raglit.CodeSegmenter { return nil }
-	h, err := Open(ragRoot, Roles{}, t.Logf)
+	h, err := openHost(ragRoot, Roles{}, t.Logf, false)
 	newCodeSeg = func() raglit.CodeSegmenter { return codeSeg{} }
 	if err != nil {
 		t.Fatal(err)

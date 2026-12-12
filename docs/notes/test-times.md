@@ -238,3 +238,25 @@ the provider adds 50 ms per request; now 0.17-0.24 s and 0.18-0.27 s.
 What went: 81 of 93 git runs (project.Roots' cache), and 15 provider probes
 made one after another (now in parallel, /props read once a process:
 startup-probes.md).
+
+## dund's list_changed wait and ragd's runner poll (2026-12-11)
+
+i_1m9ktqh59cpyntnz7b23v9, i_1m9ktq82733fvqr3s600kw (decisions.md, "Tests
+move a virtual clock past waits"). `go test -count=1 -json`, same box,
+load average 30-45:
+
+| package | before (s) | after (s) |
+|---|---:|---:|
+| internal/ragd | 25.8, 26.5 | 3.2, 4.0 |
+| internal/dund | 7.3, 7.6 | 5.3, 5.7, 5.9 |
+
+| test | before (s) | after (s) |
+|---|---:|---:|
+| dund TestMCPSocket_ListChanged | 2.06 | 0.03 |
+| ragd: 20 tests at 1.0-1.6 | 1.0-1.6 each | 0.02-0.18 each |
+| ragd TestTwoRunners (keeps the runner) | 1.04 | 1.03 |
+| ragd TestSearchDoesNotWaitForIngestAdmission (keeps it) | 1.36 | 0.84-1.31 |
+
+Left: the three ragd tests whose subject is the runner, and dund's
+TestRagCommandsOverTheSocket (0.56 s), pay raglit's 500 ms idle poll
+until raglit wakes on enqueue (i_1m9kwx3e6e9fahb32n1ytt).

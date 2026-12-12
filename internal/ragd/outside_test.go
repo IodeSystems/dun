@@ -55,7 +55,7 @@ func TestIndexDropsOldWorktreeCopies(t *testing.T) {
 	if err := ingestText(st, "note://kept", "kept", "a note", nil); err != nil {
 		t.Fatal(err)
 	}
-	waitStore(t, st)
+	waitStore(t, h, st)
 	if got := docPaths(t, st); len(got) != 4 {
 		t.Fatalf("old state: %v, want 4 documents", got)
 	}
@@ -78,7 +78,7 @@ func TestIndexDropsOldWorktreeCopies(t *testing.T) {
 	if _, err := st.EnqueueMany([]raglit.EnqueueItem{{URL: f(wt, "c.go")}}); err != nil {
 		t.Fatal(err)
 	}
-	waitStore(t, st)
+	waitStore(t, h, st)
 	if r := indexAt(t, h, main); r.Code.Removed != 0 {
 		t.Errorf("second index: %+v, want nothing removed", r.Code)
 	}
@@ -102,7 +102,7 @@ func TestIndexDropsNothingFromASubdirectory(t *testing.T) {
 	if _, err := st.EnqueueMany([]raglit.EnqueueItem{{URL: "file://" + filepath.Join(main, "a.go")}}); err != nil {
 		t.Fatal(err)
 	}
-	waitStore(t, st)
+	waitStore(t, h, st)
 	if r := indexAt(t, h, sub); r.Code.Removed != 0 {
 		t.Errorf("index of a subdirectory: %+v, want nothing removed", r.Code)
 	}

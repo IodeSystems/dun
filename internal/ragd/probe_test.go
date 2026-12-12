@@ -329,10 +329,23 @@ func TestProbeChatRolesMainAndChild(t *testing.T) {
 	}
 }
 
-// openWith is a Host with an embed role on url.
+// openWith is a Host with an embed role on url. Like open, it starts no
+// runner: the waits work the queues (drainNow).
 func openWith(t *testing.T, root, url, model, capsDir string) *Host {
 	t.Helper()
-	h, err := Open(root, Roles{Models: raglit.Models{Embed: raglit.ModelRole{BaseURL: url, Model: model}}, CapsDir: capsDir}, t.Logf)
+	return openEmbed(t, root, url, model, capsDir, false)
+}
+
+// openWithRunner is openWith with the runners started, for a test whose
+// subject is jobs running side by side under them.
+func openWithRunner(t *testing.T, root, url, model, capsDir string) *Host {
+	t.Helper()
+	return openEmbed(t, root, url, model, capsDir, true)
+}
+
+func openEmbed(t *testing.T, root, url, model, capsDir string, run bool) *Host {
+	t.Helper()
+	h, err := openHost(root, Roles{Models: raglit.Models{Embed: raglit.ModelRole{BaseURL: url, Model: model}}, CapsDir: capsDir}, t.Logf, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,6 +514,9 @@ func TestReembedWhileAJobRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// No runner (openWith): a drain on its own goroutine runs the job.
+	drained := make(chan error, 1)
+	go func() { drained <- drainAll(h) }()
 	if !testwait.Within(20*time.Second, func() bool {
 		js, err := h.Jobs(proto.RagJobs{Project: "p", Index: "docs", State: "running"})
 		if err != nil {
@@ -519,6 +535,9 @@ func TestReembedWhileAJobRuns(t *testing.T) {
 	}
 	if !re.Dropped {
 		t.Fatalf("reembed %+v, want the old vectors dropped", re)
+	}
+	if err := testwait.Recv(t, "the drain running the slow job", 0, drained); err != nil {
+		t.Fatal(err)
 	}
 	waitDone(t, h, "p", "docs", r.Job)
 	waitNoMissing(t, storeOf(t, h, "p/docs"))

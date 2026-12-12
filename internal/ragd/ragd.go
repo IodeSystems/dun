@@ -132,6 +132,16 @@ const metaEmbedDim = "embed_dim"
 // Open opens the indexes under root that exist and starts the runner. r is
 // the model roles (Resolve); its Channels is set here when nil.
 func Open(root string, r Roles, logf func(string, ...any)) (*Host, error) {
+	return openHost(root, r, logf, true)
+}
+
+// openHost is Open; run false starts no runner. A test that needs a real
+// indexing pass but not the runner works the queues itself, at once
+// (drainNow in ragd_test.go): raglit's Runner looks at an idle queue every
+// 500 ms and has no wake on enqueue (raglit v0.11.1, runner.go), so each
+// job a test waited on through it cost up to half a second
+// (i_1m9ktq82733fvqr3s600kw).
+func openHost(root string, r Roles, logf func(string, ...any), run bool) (*Host, error) {
 	if logf == nil {
 		logf = log.Printf
 	}
@@ -179,17 +189,10 @@ func Open(root string, r Roles, logf func(string, ...any)) (*Host, error) {
 	}
 	h.sweepLocked("", h.stats.rssSource(), h.stats.ramSource())
 	h.mu.Unlock()
-	// The code+docs runner cuts files at declarations and headings
-	// (Models.Code); the memory runner's models have no segmenter. A folded
-	// span is prose and small, so sessions rides the memory runner: a bulk
-	// code ingest does not hold it up.
-	coded := h.models
-	coded.Code = h.code
-	for _, set := range []struct {
-		indexes []string
-		runners int
-		models  raglit.Models
-	}{{[]string{"memories", "strategies", "sessions"}, memoryRunners, h.models}, {[]string{"code", "docs"}, codeRunners, coded}} {
+	if !run {
+		return h, nil
+	}
+	for _, set := range h.runSets() {
 		r := &raglit.Runner{
 			Stores: storeSubset{h, set.indexes},
 			NewWorker: func(s *raglit.Store) (*raglit.Worker, error) {
@@ -203,6 +206,23 @@ func Open(root string, r Roles, logf func(string, ...any)) (*Host, error) {
 		h.runners = append(h.runners, r)
 	}
 	return h, nil
+}
+
+// runSet is one runner's indexes, width and models.
+type runSet struct {
+	indexes []string
+	runners int
+	models  raglit.Models
+}
+
+// runSets is the runners Open starts. The code+docs runner cuts files at
+// declarations and headings (Models.Code); the memory runner's models have
+// no segmenter. A folded span is prose and small, so sessions rides the
+// memory runner: a bulk code ingest does not hold it up.
+func (h *Host) runSets() []runSet {
+	coded := h.models
+	coded.Code = h.code
+	return []runSet{{[]string{"memories", "strategies", "sessions"}, memoryRunners, h.models}, {[]string{"code", "docs"}, codeRunners, coded}}
 }
 
 // storeSubset is the Host's open indexes of some kinds ("memories" and so
