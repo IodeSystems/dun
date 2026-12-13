@@ -2,13 +2,18 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -102,4 +107,60 @@ func TestPhaseClock_BeginSpanListener(t *testing.T) {
 	if s := tm.Summary(); s != "0.06s (a 0.02, b 0.03; background: bg 0.05)" {
 		t.Fatalf("summary %q", s)
 	}
+}
+
+// Close stops a built-in server still starting past the grace: it is not
+// yet in the manager, so without startsClose its process outlived the
+// harness (and the test binary, as an orphan holding the gate's pipe).
+func TestClose_StopsAServerStillStarting(t *testing.T) {
+	parallel(t)
+	testHome(t)
+	ws := t.TempDir()
+	gate, _ := fakeGate(t) // never opened: the handshake never comes
+	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate)
+	h, err := Start(context.Background(), Config{
+		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws),
+		Waits:   Waits{ServerGrace: 50 * time.Millisecond},
+		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 60, Autostart: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := func() bool { return len(procsWithArg(ws)) > 0 }
+	if !testwait.Within(10*time.Second, running) {
+		h.Close()
+		t.Fatal("the slow server never ran")
+	}
+	h.Close()
+	if !testwait.Within(5*time.Second, func() bool { return !running() }) {
+		t.Fatalf("after Close, the starting server still runs: pids %v", procsWithArg(ws))
+	}
+	// A start asked for after Close is refused, not spawned.
+	if err := h.startServer(context.Background(), mcpserver.Server{ID: "late", Command: lsp, Args: []string{"mcp", "--root", ws}}); !errors.Is(err, errStartsClosed) {
+		t.Fatalf("a start after Close: %v, want errStartsClosed", err)
+	}
+	if running() {
+		t.Fatal("a start after Close spawned a process")
+	}
+}
+
+// procsWithArg is the pids of this user's processes with arg in their argv
+// (Linux /proc; none elsewhere).
+func procsWithArg(arg string) []int {
+	ents, _ := os.ReadDir("/proc")
+	var pids []int
+	for _, e := range ents {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
+		if err != nil {
+			continue
+		}
+		if slices.Contains(strings.Split(string(b), "\x00"), arg) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
 }

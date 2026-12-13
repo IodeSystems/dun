@@ -607,6 +607,12 @@ type Harness struct {
 	// start's token (startMark): a cancelled start's late delete must not
 	// remove the cancel function of the start that replaced it.
 	startStop map[string]startStopEntry
+	// starts counts startServer calls in flight. Close cancels them and waits
+	// (startsClose): a server still starting is not yet in the manager, so
+	// the manager's Close alone would leave its process running after us.
+	starts sync.WaitGroup
+	// startsClosed is set by Close under srvMu: no start begins after it.
+	startsClosed bool
 	// reloads counts reloadServers calls in flight, starts included: what
 	// follows a reload (indexstate.go's retry) waits for none to be.
 	reloads atomic.Int32
@@ -1079,7 +1085,8 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 			err := h.startServer(ctx, s)
 			span()
 			var miss *mcpserver.MissingError
-			if err != nil && !errors.As(err, &miss) { // not installed: the UI says it, once
+			// Not installed: the UI says it, once. Stopped by Close: nothing to say.
+			if err != nil && !errors.As(err, &miss) && !errors.Is(err, errStartsClosed) {
 				log.Printf("dun: %s did not start: %s", s.ID, mcpserver.Redact(s, err.Error()))
 			}
 			if cfg.OnServerStarted != nil && ownsMgr { // the session's servers, not a child's
@@ -1421,6 +1428,9 @@ func (h *Harness) Close() {
 	if !h.isChild() && h.sessIdx != nil {
 		h.sessIdx.wait(sessionSyncGrace)
 	}
+	// Starts still in flight are cancelled and waited for before the managers
+	// close: a server not yet in a manager would outlive the harness.
+	h.startsClose()
 	// The shell this harness owns. A child's is its own (see childConfig), so
 	// closing it here does not touch the parent's.
 	if hs, ok := h.cfg.Exec.(*HostShell); ok {

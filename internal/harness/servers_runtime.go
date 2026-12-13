@@ -332,6 +332,32 @@ type startMark struct {
 
 // startStopEntry is the cancel of a start in flight, owned by the token that
 // set it.
+// errStartsClosed is a start asked for after Close.
+var errStartsClosed = errors.New("the session is closing")
+
+// startsCloseWait bounds how long Close waits for cancelled starts to end.
+// A cancelled start ends its handshake at once and agentkit kills the
+// process (mcpmgr spawn); the bound only keeps a stuck one from holding
+// Close for its whole timeout.
+const startsCloseWait = 5 * time.Second
+
+// startsClose stops every start in flight and waits for them, up to
+// startsCloseWait, so no server process outlives the harness. Starts asked
+// for after it are refused (errStartsClosed).
+func (h *Harness) startsClose() {
+	h.srvMu.Lock()
+	h.startsClosed = true
+	stops := make([]context.CancelCauseFunc, 0, len(h.startStop))
+	for _, e := range h.startStop {
+		stops = append(stops, e.stop)
+	}
+	h.srvMu.Unlock()
+	for _, stop := range stops {
+		stop(errStartsClosed)
+	}
+	waitGrace(&h.starts, startsCloseWait)
+}
+
 type startStopEntry struct {
 	gen  uint64
 	stop context.CancelCauseFunc
@@ -450,6 +476,15 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	h.srvMu.Lock()
+	// Counted and made cancellable under one lock with Close's startsClose:
+	// a start is either refused here or seen and stopped there. One after
+	// Close would spawn a process nobody stops.
+	if h.startsClosed {
+		h.srvMu.Unlock()
+		return errStartsClosed
+	}
+	h.starts.Add(1)
+	defer h.starts.Done()
 	if h.startStop == nil {
 		h.startStop = map[string]startStopEntry{}
 	}
