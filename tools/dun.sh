@@ -58,7 +58,7 @@ stale() {
 
 rebuild() {
 	local ver tmp
-	ver=$(git -C "$SRCDIR" describe --tags --always --dirty 2>/dev/null || echo dev)
+	ver=$(git -C "$SRCDIR" describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
 	tmp="$BIN.new.$$"
 	mkdir -p "$(dirname "$BIN")" || die "cannot create $(dirname "$BIN")"
 	if (cd "$SRCDIR" && go build \

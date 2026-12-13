@@ -13,7 +13,7 @@ import { pickFolder } from "../FolderPicker";
 import { openMCP } from "../mcp/MCPPanel";
 import { openTerminal } from "../term/open";
 import * as relayApp from "../relay/app";
-import { releaseLabel } from "../version";
+import { releaseLabel, releaseTitle } from "../version";
 import { PathBadge } from "../relay/path";
 import { HostStatusNote, openHost } from "../relay/hoststatus";
 import { UpdatesSection } from "./Updates";
@@ -117,7 +117,7 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
       {h.reachable ? (
         <div className="muted mono small">
           {releaseLabel(h.version, h.release) && (
-            <span className={h.release ? "" : "devBuild"} title={h.release ? "A signed dun release" : "Not a signed release: built from source"}>
+            <span className={h.release ? "" : "devBuild"} title={releaseTitle(h.version, h.release)}>
               {releaseLabel(h.version, h.release)} ·{" "}
             </span>
           )}

@@ -116,7 +116,10 @@ type SelfStatus struct {
 	// release), unknown.
 	State   string `json:"state"`
 	Release bool   `json:"release"` // a signed release's build (one that updates itself)
-	Auto    bool   `json:"auto"`    // the update timer is installed
+	// Channel is the channel dun-acp update follows: release, or beta (CI's
+	// unsigned builds of main; docs/relay.md "The beta channel").
+	Channel string `json:"channel,omitempty"`
+	Auto    bool   `json:"auto"` // the update timer is installed
 	Every   string `json:"every,omitempty"`
 	// From update.json and update.log, which dun-acp update writes.
 	LastCheck *time.Time `json:"lastCheck,omitempty"`
@@ -434,7 +437,24 @@ func (s *Server) selfStatus(g *gwUpdates, latest string) SelfStatus {
 			}
 		}
 	}
+	stamp := update.ChannelRelease
+	if update.IsBeta(s.Version) {
+		stamp = update.ChannelBeta
+	}
+	st.Channel = stamp
+	if s.Home != "" {
+		st.Channel = update.ChannelOf(s.Home, stamp)
+	}
 	switch {
+	case st.Channel == update.ChannelBeta && (s.Release || update.IsBeta(s.Version)):
+		// The check above is the signed release's: on beta it says nothing
+		// about the next beta, which the update timer installs.
+		st.State = "unknown"
+		st.Note = "Channel beta: CI's unsigned build of each main that passed; the update timer installs the newest. dun-acp update --channel release goes back to releases."
+		st.CanRun = st.Auto && g.cfg.RunSelf != nil
+		if !st.Auto {
+			st.Command = "dun-acp update"
+		}
 	case !s.Release:
 		st.Note = "A development build: it does not update itself from releases."
 		if st.State == "available" {

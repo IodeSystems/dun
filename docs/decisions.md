@@ -7468,3 +7468,54 @@ choice list (as built)".
   what was asked and answered without a card that stays open.
 - **The waiting signal is the session's dot.** The amber box was a second
   signal for the same state.
+
+## Green main goes to staging, unsigned (Carl 2026-12-12)
+
+Carl: "It's clear that I need a staging environment - non-vpn, think of it
+like the beta channel where you can publish a beta and I can try it out
+before we release - release then user-evaluate seems wrong." His choices:
+every main that passes CI goes to staging, with no publish step and no
+signature; staging covers dun, dun-acp and the relay (beta.dun on hz: a
+beta relay and app, and a beta gateway host with a beta dun). Built as
+docs/relay.md "The beta channel"; the box is tools/hz/staging/.
+
+- **No signature on a beta, and that is acceptable here.** The signature is
+  Carl's deploy approval for releases; a beta exists so he can evaluate
+  before approving, so asking him to approve each one defeats it. What the
+  beta has instead: the commit is one ci.yml passed (the beta job needs
+  the test job, on a push to main only); the archives come over TLS from
+  the repository's own prerelease, with GitHub's build provenance; the box
+  that follows them holds no prod state (its own user, ports, homes, relay
+  state and operator key); and releases stay signed by Carl, as before.
+- **The risk Carl accepted: whatever lands on main runs on a public box**,
+  within about 10 minutes and with no one approving it. A bad commit that
+  passes CI reaches beta.dun's relay and its host's agents. The blast
+  radius is the `dun-beta` user on hz and the beta system's sessions,
+  which is why staging gets keys and repositories of its own and never
+  real work.
+- **A beta is never seen by a release client**, three ways: the beta
+  manifest has its own name (dun-beta-manifest.json) on a prerelease that
+  is never "latest", so releases/latest never names it; a client reads the
+  beta URL only on channel beta; and a manifest marked "channel": "beta"
+  is refused as a release even if it were signed. The rolling tag is kept
+  out of version stamps (git describe --match 'v[0-9]*').
+- **The channel is the client's state, not a flag on each run.** dun-acp
+  update --channel writes it to update.json, so the timer, which runs a
+  plain dun-acp update, follows it; with none set a build follows its own
+  stamp (main.channel=beta follows beta). A release build may opt into
+  beta explicitly; that is a person's choice on that box, recorded.
+- **Leaving beta is the one downgrade allowed.** A beta's version is the
+  next patch's pre-release (v0.20.4-beta.N after v0.20.3), so the newest
+  release is usually lower. On channel release a beta build installs it
+  anyway: the release is signed and its replay checks stay (the beta's
+  manifests are recorded apart, so a beta never raises the release's
+  replay floor). A release build is never downgraded.
+- **The beta's version only grows.** v<next patch>-beta.<run>.g<sha>: the
+  run number orders betas (pre-releases now compare by semver's rule, so
+  beta.9 < beta.10), the next release is above every beta before it, and
+  the sha names the commit, which the desk shows ("dun-acp beta
+  v0.20.4-beta.12 · 1a2b3c4").
+- **dun update --channel beta was not added.** On staging the dun is the
+  managed one, which follows the gateway's channel; a standalone dun's
+  self-update (its daily check, /upgrade's channel switch, dund's move)
+  would need its own beta path for no user yet.

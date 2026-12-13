@@ -32,6 +32,12 @@ type State struct {
 	Keys      []string  `json:"keys,omitempty"`      // next keys endorsed by a trusted one
 	Staged    string    `json:"staged,omitempty"`    // the version last installed
 	Error     string    `json:"error,omitempty"`     // what the last check ran into
+	// Channel is the channel followed (beta.go): "" is the build's own.
+	Channel string `json:"channel,omitempty"`
+	// The newest beta manifest seen, kept apart from the release's: a beta
+	// never raises the release's replay floor.
+	BetaVersion   string `json:"beta_version,omitempty"`
+	BetaPublished string `json:"beta_published,omitempty"`
 }
 
 // StateFile is the check's state in dun's home.
@@ -72,6 +78,11 @@ type Updater struct {
 	// KeepPrevious keeps the binary an install replaces at Exe+PrevSuffix,
 	// for Rollback.
 	KeepPrevious bool
+	// Channel is the channel followed: ChannelBeta reads the unsigned beta
+	// manifest at BetaURL (beta.go); anything else the signed release's at
+	// ManifestURL, and BetaURL is never fetched.
+	Channel string
+	BetaURL string
 }
 
 // PrevSuffix names the binary an update replaced, beside it.
@@ -138,7 +149,11 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 		_ = saveState(sf, st)
 	}()
 
-	m, err := u.verified(ctx, &st, sf, &cur)
+	floor := &cur
+	if u.leavingBeta() {
+		floor = nil // back to the newest release, whatever its version
+	}
+	m, err := u.verified(ctx, &st, sf, floor)
 	if err != nil {
 		return res, err
 	}
@@ -155,7 +170,7 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 	switch c := av.Compare(cur); {
 	case c == 0:
 		return res, nil
-	case c < 0:
+	case c < 0 && !u.leavingBeta():
 		return res, &VerifyError{fmt.Sprintf("the manifest offers %s %s, older than this %s: a downgrade is refused", name, a.Version, u.Current)}
 	}
 	if u.KeepPrevious {
@@ -175,7 +190,13 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 // entry for this binary, verified as RunNow verifies it, and whether it is
 // newer than Current. It installs nothing and records nothing.
 func (u *Updater) Available(ctx context.Context) (string, bool, error) {
-	m, err := Latest(ctx, u.Fetch, u.ManifestURL, u.Keys, u.Home)
+	var m *Manifest
+	var err error
+	if u.beta() {
+		m, err = u.latestBeta(ctx)
+	} else {
+		m, err = Latest(ctx, u.Fetch, u.ManifestURL, u.Keys, u.Home)
+	}
 	if err != nil {
 		return "", false, err
 	}
@@ -190,6 +211,9 @@ func (u *Updater) Available(ctx context.Context) (string, bool, error) {
 	cur, err := ParseVersion(u.Current)
 	if err != nil {
 		return a.Version, false, nil // a development build is never behind
+	}
+	if u.leavingBeta() {
+		return a.Version, av.Compare(cur) != 0, nil
 	}
 	return a.Version, av.Compare(cur) > 0, nil
 }
@@ -251,6 +275,9 @@ func Rollback(exe string) error {
 // replay; floor is this build, nil for a channel switch), and records it as
 // seen in st (saved to sf).
 func (u *Updater) verified(ctx context.Context, st *State, sf string, floor *Version) (*Manifest, error) {
+	if u.beta() {
+		return u.verifiedBeta(ctx, st, sf)
+	}
 	body, err := u.Fetch.Small(ctx, u.ManifestURL, MaxManifest)
 	if err != nil {
 		return nil, err
@@ -362,7 +389,7 @@ func (u *Updater) InstallNew(ctx context.Context, dst func(version string) strin
 		switch c := av.Compare(*cur); {
 		case c == 0:
 			return res, nil
-		case c < 0:
+		case c < 0 && !u.leavingBeta():
 			return res, &VerifyError{fmt.Sprintf("the manifest offers %s %s, older than the installed %s: a downgrade is refused", name, a.Version, u.Current)}
 		}
 	}

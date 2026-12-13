@@ -5,6 +5,7 @@
 
 import { gwFetch } from "./net";
 import { hostPath } from "./hosts";
+import { betaOf, releaseLabel } from "./version";
 
 export interface UpdateRun {
   at?: string;
@@ -25,6 +26,8 @@ export interface SelfStatus {
   latest?: string;
   state: string; // current, available, newer, unknown
   release: boolean;
+  /** The channel dun-acp update follows: release, or beta (docs/relay.md "The beta channel"). */
+  channel?: string;
   auto: boolean;
   every?: string;
   lastCheck?: string;
@@ -139,7 +142,9 @@ export function hasUpdate(s: UpdatesSummary | undefined): boolean {
 
 /** dun-acp's own line. */
 export function selfWords(s: SelfStatus): string {
+  if (!s.release && betaOf(s.current)) return `${releaseLabel(s.current, false)} · channel ${s.channel || "beta"}`;
   if (!s.release) return `dun-acp ${s.current || "(version not known)"} · development build`;
+  if (s.channel === "beta") return `dun-acp ${s.current} · channel beta`;
   return `dun-acp ${s.current} · ${stateWords(s.state, s.current, s.latest)}`;
 }
 

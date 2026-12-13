@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for a new dun-acp beta every 10 min (beta.dun's relay and app)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=600s
+RandomizedDelaySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

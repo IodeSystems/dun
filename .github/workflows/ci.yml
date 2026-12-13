@@ -1,6 +1,9 @@
 # Tests on every push to main and every pull request to main, against the
 # tools release/deps.json pins (the same script `make test-pinned` runs).
-# It signs and publishes nothing: release.yml does that, by hand.
+# It signs nothing, and publishes no release: release.yml does that, by hand.
+# A push to main that passes is published as the beta (the beta job below):
+# unsigned, to the rolling prerelease tagged beta, for the staging box
+# (docs/relay.md "The beta channel"); no release client ever reads it.
 name: ci
 
 on:
@@ -65,3 +68,61 @@ jobs:
             ~/.cache/go-build
             ~/go/pkg/mod
           key: go-${{ runner.os }}-${{ hashFiles('go.mod') }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+
+  # Every main that passes is the beta (Carl 2026-12-12; docs/relay.md "The
+  # beta channel", docs/decisions.md): built as a release is (make
+  # dist-beta: linux/amd64, the desk and the web app embedded), stamped
+  # main.version=vX.Y.Z-beta.<run>.g<sha> main.channel=beta, and published
+  # UNSIGNED with dun-beta-manifest.json to the prerelease tagged beta,
+  # which is moved to this commit. No key is here and nothing is signed;
+  # each archive gets GitHub's build provenance (actions/attest: Sigstore,
+  # through this job's OIDC token), which `gh attestation verify` checks.
+  # It runs on the self-hosted runner, as the test job does for a push to
+  # main: the runner's guard (/var/lib/gh-runner/guard.sh) admits only a
+  # push to refs/heads/main of IodeSystems/dun, and this job runs on nothing
+  # else (the if below), so a pull request's code never reaches it or its
+  # write token. contents: write moves the tag and replaces the assets;
+  # id-token and attestations: write sign and store the provenance.
+  beta:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'IodeSystems/dun'
+    runs-on: [self-hosted, dun]
+    timeout-minutes: 30
+    permissions:
+      contents: write # move the beta tag, replace the prerelease's assets
+      id-token: write # actions/attest: the OIDC token Sigstore certifies
+      attestations: write # actions/attest: store the provenance
+    # A newer push cancels this run (the concurrency group above) and
+    # publishes its own beta; the manifest goes up last, so a cancelled run
+    # leaves at worst a manifest whose archives the next run is replacing,
+    # which clients refuse (sha256) until it lands.
+    env:
+      SHA: ${{ github.sha }}
+      RUN: ${{ github.run_number }}
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: the beta's version
+        id: v
+        run: echo "version=$(tools/beta-version.sh "$RUN" "$SHA")" >> "$GITHUB_OUTPUT"
+      - name: build
+        env:
+          BETA_VERSION: ${{ steps.v.outputs.version }}
+        run: make dist-beta BETA_VERSION="$BETA_VERSION" BETA_COMMIT="$SHA"
+      - name: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/beta/*.tar.gz
+      - name: publish
+        run: tools/publish-beta.sh dist/beta "$SHA"

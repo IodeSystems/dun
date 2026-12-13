@@ -90,7 +90,11 @@ func updateCmd(dir string, args []string) error {
 	mode := fs.String("restart", "auto", "after installing: auto, systemd, launchd, exit (code 75 for a supervisor), or none")
 	unit := fs.String("unit", "dun-acp", "the gateway's service: the systemd user unit (dun-acp.service) or launchd agent (com.iodesystems.dun-acp)")
 	rollback := fs.Bool("rollback", false, "put back the build the last update replaced (dun-acp.prev), and restart onto it")
+	channelFlag := fs.String("channel", "", "follow this channel from now on, kept in update.json for the timer: release (signed releases) or beta (each main CI passed, unsigned: staging); with --check, only look at it")
 	_ = fs.Parse(joinWatch(args))
+	if *channelFlag != "" && !update.ValidChannel(*channelFlag) {
+		return fmt.Errorf("--channel %q: release or beta", *channelFlag)
+	}
 
 	exe, err := buildinfo.SelfExe()
 	if err != nil {
@@ -109,9 +113,22 @@ func updateCmd(dir string, args []string) error {
 		note(dir, "rolled back %s to the previous build (kept: the one rolled back from, at %s%s); an update timer installs the newest release again on its next run", exe, exe, update.PrevSuffix)
 		return rs.after(dir, *mode, *unit)
 	}
+	if *channelFlag != "" && !*check {
+		was := update.ChannelOf(dir, channel)
+		if err := update.SetChannel(dir, *channelFlag); err != nil {
+			return err
+		}
+		if was != *channelFlag {
+			note(dir, "following channel %s from now on (was %s)%s", *channelFlag, was, channelWords(*channelFlag))
+		}
+	}
+	ch := update.ChannelOf(dir, channel)
+	if *channelFlag != "" {
+		ch = *channelFlag
+	}
 	// The managed dun first: a restart onto a new dun-acp may end this
-	// process (--restart exit).
-	updateManaged(ctx, dir, *check)
+	// process (--restart exit). It follows the gateway's channel.
+	updateManaged(ctx, dir, ch, *check)
 	// Then each release dun whose Update automatically is on: its own
 	// dun update (acpgw.AutoUpdates); --check lists every dun install.
 	if *check {
@@ -119,7 +136,7 @@ func updateCmd(dir string, args []string) error {
 	} else {
 		autoUpdates(ctx, dir)
 	}
-	u, err := acpUpdater(dir, exe)
+	u, err := acpUpdater(dir, exe, ch)
 	if err != nil {
 		return err
 	}
@@ -132,7 +149,10 @@ func updateCmd(dir string, args []string) error {
 		if newer {
 			state = "newer: dun-acp update installs it"
 		}
-		fmt.Printf("this:   %s\nnewest: dun-acp %s (%s)\n", versionLine(), v, state)
+		if u.Channel == update.ChannelBeta {
+			v = "beta " + v
+		}
+		fmt.Printf("this:   %s\nnewest: dun-acp %s (%s; channel %s)\n", versionLine(), v, state, ch)
 		return nil
 	}
 	for {
@@ -144,7 +164,11 @@ func updateCmd(dir string, args []string) error {
 		case err != nil:
 			note(dir, "update refused or failed: %v (again in %s)", err, w.every)
 		case res.Staged:
-			note(dir, "installed dun-acp %s over %s at %s (signed manifest verified, sha256 matched); the previous build is at %s", res.To, res.From, exe, res.Previous)
+			how := "signed manifest verified, sha256 matched"
+			if u.Channel == update.ChannelBeta {
+				how = "channel beta: unsigned manifest from the beta release, sha256 and size matched"
+			}
+			note(dir, "installed dun-acp %s over %s at %s (%s); the previous build is at %s", res.To, res.From, exe, how, res.Previous)
 			if err := rs.after(dir, *mode, *unit); err != nil {
 				if !w.on {
 					return err
@@ -163,14 +187,26 @@ func updateCmd(dir string, args []string) error {
 			return nil
 		case <-time.After(w.every):
 		}
-		updateManaged(ctx, dir, false)
+		// The channel again: dun-acp update --channel may have changed it.
+		ch = update.ChannelOf(dir, channel)
+		u.Channel = ch
+		updateManaged(ctx, dir, ch, false)
 		autoUpdates(ctx, dir)
 	}
 }
 
-// acpUpdater is the update of this binary, a release build's only.
-func acpUpdater(dir, exe string) (*update.Updater, error) {
-	if !released() {
+// channelWords says what following a channel means.
+func channelWords(ch string) string {
+	if ch == update.ChannelBeta {
+		return ": each main CI passed, unsigned (" + betaSource() + ")"
+	}
+	return ": signed releases; the next update installs the newest, even if older than this beta"
+}
+
+// acpUpdater is the update of this binary on channel ch, a release's or a
+// beta's build only.
+func acpUpdater(dir, exe, ch string) (*update.Updater, error) {
+	if !updatable() {
 		return nil, fmt.Errorf("this is a development build (%s): it does not update from releases; install a release (install.sh, or make dist's archive)", version)
 	}
 	keyFile, manifestURL, allowHTTP := updateSource()
@@ -188,6 +224,8 @@ func acpUpdater(dir, exe string) (*update.Updater, error) {
 		Fetch:        &update.Fetcher{AllowHTTP: allowHTTP},
 		Artifact:     "dun-acp",
 		KeepPrevious: true,
+		Channel:      ch,
+		BetaURL:      betaSource(),
 	}, nil
 }
 

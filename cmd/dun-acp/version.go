@@ -29,10 +29,23 @@ func released() bool {
 	return err == nil
 }
 
+// beta: this binary is a beta's build (ci.yml's, of a main that passed CI;
+// unsigned): it updates itself as a release does, from the beta channel by
+// default (docs/relay.md "The beta channel").
+func beta() bool {
+	return buildinfo.IsBeta() && update.IsBeta(version)
+}
+
+// updatable: this binary updates itself (a release's build or a beta's).
+func updatable() bool { return released() || beta() }
+
 // versionLine is what dun-acp version prints, and the log's first line.
 func versionLine() string {
 	if released() {
 		return "dun-acp " + version
+	}
+	if beta() {
+		return "dun-acp " + version + " (beta: built by CI from main, unsigned)"
 	}
 	return "dun-acp " + version + " (development build)"
 }

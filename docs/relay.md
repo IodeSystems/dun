@@ -1181,6 +1181,102 @@ box and clears sudo after. hz's own configuration (its service entry, DNS,
 public exposure) is the hz CLI's, with an hz-admin TOTP code; the hz admin
 token is never handed to a session.
 
+### The beta channel
+
+Carl 2026-12-12: "I need a staging environment - non-vpn, think of it like
+the beta channel where you can publish a beta and I can try it out before
+we release". Every main that passes CI is the beta: built, published
+unsigned, and installed by the staging box, beta.dun.iodesystems.com on
+hz, within about 10 minutes. Releases are unchanged: release.yml, `make
+tag`, `make release` and the signed `dun-manifest.json` work as before.
+Why unsigned is acceptable: docs/decisions.md, "Green main goes to
+staging, unsigned".
+
+**What CI publishes.** ci.yml's `beta` job runs after `test` on a push to
+main only (the self-hosted runner; its guard admits only a push to
+refs/heads/main of IodeSystems/dun, and the job's `if` says the same, so
+no pull request's code reaches it). It:
+
+1. names the beta `tools/beta-version.sh RUN SHA`: the newest release's
+   next patch, the run number and the commit, `v0.20.4-beta.512.g1a2b3c4`
+   after v0.20.3. The run number only grows, pre-releases compare by
+   semver's rule (beta.9 < beta.10), and the next release is above every
+   beta before it;
+2. builds `make dist-beta BETA_VERSION=… BETA_COMMIT=…`: the release
+   builds' recipe for linux/amd64 (`BETA_TARGETS`), the desk and the web
+   app embedded, `-tags release`, stamped `main.version=<beta>
+   main.channel=beta`, and `tools/mkmanifest -channel beta -commit SHA`'s
+   `dun-beta-manifest.json`: the same schema as `dun-manifest.json`
+   (version, artifacts with url, sha256 and size) plus `"channel": "beta"`
+   and `"commit"`, and no `key_next`;
+3. adds GitHub build provenance to each archive (`actions/attest`:
+   Sigstore through the job's OIDC token), which `gh attestation verify
+   <archive> -R IodeSystems/dun` checks;
+4. publishes them (`tools/publish-beta.sh`): the tag `beta` is moved to
+   the commit, the prerelease "dun beta (rolling: main)" stays a
+   prerelease and never latest, the archives are replaced and the manifest
+   goes last; assets the run did not make are deleted.
+
+The job's permissions: `contents: write` (the tag and the assets),
+`id-token: write` and `attestations: write` (the provenance). No key is in
+CI; nothing is signed. The manifest is at
+
+```
+https://github.com/IodeSystems/dun/releases/download/beta/dun-beta-manifest.json
+```
+
+(`release.BetaManifestURL`, compiled into every build).
+
+**The client.** `internal/update/beta.go`. The channel followed is
+`update.json`'s `"channel"` when set, else the build's own: a beta build
+(`main.channel=beta`) follows beta, anything else release.
+
+- `dun-acp update --channel beta|release` records it and updates now; the
+  timer's plain `dun-acp update` and `--watch` follow it from then on
+  (`--watch` reads it again each round). With `--check` it only looks.
+  `--update-every` (service install) and `--watch DURATION` set the
+  period; staging uses 10 min.
+- On beta it fetches only the compiled-in beta URL (TLS to GitHub; the
+  updatetest build reads `DUN_ACP_TEST_BETA_MANIFEST_URL`), with no
+  signature, and takes the manifest only if it says `"channel": "beta"`,
+  is dun's, carries beta versions and a publication time, and names its
+  dun and dun-acp archives beside itself (the same release's downloads).
+  Each archive's sha256 and size are checked as for a release. A beta
+  older than one seen before, or than this build, is refused. The betas
+  seen are recorded apart from the releases (`beta_version`,
+  `beta_published`), so a beta never raises the release's replay floor.
+- On release it never fetches the beta URL, and a manifest at the release
+  URL that says `"channel": "beta"` is refused even if signed.
+- **Leaving beta**: on channel release a beta build installs the newest
+  release, though its version is lower (v0.20.3 under
+  v0.20.4-beta.512): the one downgrade allowed, since the release is
+  signed and its replay checks stay. A release build is never downgraded.
+- **The managed dun follows the gateway's channel** (`Managed.Stamp`, the
+  gateway's build, and `update.json` in its home): `agents install dun`
+  and the timer install the beta's dun on beta and go back to the release
+  on release. (The desk's row compares it with the release's dun, so a
+  beta dun reads "newer" and offers no Update now.) Release duns the person installed
+  (Update automatically, release-install) stay on signed releases.
+- A release build may follow beta too, by `--channel beta` on that box:
+  a person's explicit choice, recorded in its `update.json`.
+- `dun update --channel beta` is not built (docs/decisions.md).
+
+**What the desk shows.** A beta's version reads as the beta and its
+commit: "dun-acp beta v0.20.4-beta.512 · 1a2b3c4" in the hosts window, the
+System dialog and the path dialog, and `/updates`' self line adds
+"channel beta" (its `channel` field). The release check (update.Checker,
+`/relay/info`'s `latest`) stays on signed releases, so a beta's self row
+says its state is unknown and the timer installs the next beta; the
+managed dun's row compares with the release's dun.
+
+**Staging.** tools/hz/staging/README.md: the `dun-beta` user, its user
+units (`dun-beta-app` on 192.168.1.160:7491 with its own state and
+operator key; `dun-beta-host` paired to the beta relay only, its projects
+in `/home/dun-beta/projects`), the update timers on channel beta every
+10 min, the first install from the beta manifest, and the route for
+beta.dun. Nothing there touches app.dun's user, port, state or key. The
+beta relay's `/install.sh` installs the newest release, not the beta.
+
 ## When a host is down (Carl 2026-12-11)
 
 Carl: "my host exists but is disabled, and I cannot get to the invite",

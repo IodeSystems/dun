@@ -23,3 +23,10 @@ func updateSource() (keys, manifestURL string, allowHTTP bool) {
 	allowHTTP = err == nil && u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost")
 	return keys, manifestURL, allowHTTP
 }
+
+// betaSource is DUN_ACP_TEST_BETA_MANIFEST_URL in the end-to-end test's
+// build ("" : no beta channel); plain http to a loopback address only, as
+// above.
+func betaSource() string {
+	return os.Getenv("DUN_ACP_TEST_BETA_MANIFEST_URL")
+}
