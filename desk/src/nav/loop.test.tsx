@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // A session's loop in the side bar (SessRows.tsx; docs/dun-acp.md "Loops"):
-// a ↻ after its name, its tooltip what the loop sends and how often, and
+// a ↻ at the row's right edge before its status, its tooltip what the
+// loop sends and how often, and
 // Stop loop in the row's menu, which asks its gateway (_dunacp/loop/stop).
 
 import { act } from "react";
@@ -64,12 +65,14 @@ const menuOf = (id: string) => {
 };
 
 describe("a session's loop in its row", () => {
-  it("shows ↻ after the name, its tooltip the loop; none on a session with no loop", () => {
+  it("shows ↻ at the right edge, before the status, its tooltip the loop; none on a session with no loop", () => {
     act(() => root.render(<Rows />));
     const mark = row("s1").querySelector<HTMLElement>(".navLoop")!;
     expect(mark.textContent?.trim()).toBe("↻");
     expect(mark.title).toBe("Loops every 5m: check CI");
-    expect(row("s1").querySelector(".navLine")?.textContent).toBe("alpha ↻");
+    expect(row("s1").querySelector(".navLine")?.textContent).toBe("alpha"); // the name alone
+    expect(mark.parentElement?.className).toBe("navEnd");
+    expect(mark.nextElementSibling === null || mark.nextElementSibling.classList.contains("navDot")).toBe(true); // the status after it
     expect(row("s2").querySelector(".navLoop")).toBeNull();
   });
 

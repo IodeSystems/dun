@@ -2783,14 +2783,22 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
   providing"; docs/decisions.md "The side bar shows only signals"): names,
   one status dot, the current row in weight. No borders, boxes, card
   backgrounds, dividers, count chips or per-row icons; spacing and type
-  weight group it. What is not a row's own action shows on hover or focus
-  (always in the phone's drawer, which has no hover).
+  weight group it. **Names flush with headings; status and actions share
+  the right edge** (Carl 2026-12-12, variant 3): no indent and no dot
+  gutter, so sessions, hosts, agents, windows and Previous sessions… start
+  where their heading's text does; a row's status sits at its right edge
+  on the name's line, and on hover or focus its actions take that place
+  (the row never widens). In the phone's drawer, which has no hover, the
+  status stays and a session's actions are its swipe and long press; a
+  host's buttons and an agent's New session show beside it.
 - **What it lists**, in three sections:
   - **Sessions**: every session the desk holds, each a row of its name
     (its title, else its folder's name: `dun`, never its agent, host or
-    first prompt) and before it one dot for its state: amber while it
-    waits on you, pulsing blue while it works, a red ring while it
-    reconnects, none when idle. The current one's name is bold; a closed
+    first prompt) and at its right edge one dot for its state: amber while
+    it waits on you, pulsing blue while it works, a red ring while it
+    reconnects, none when idle; a loop's ↻ just before it. On hover or
+    focus ⋯ (the row's menu: Open, Remove from list, End session…, Stop
+    loop) and × (Remove) replace them. The current one's name is bold; a closed
     one's dimmer, an ended one's faint. Under the name, as the side bar's
     setting says (`nav/snippet.ts`, kept in this browser; in Keyboard
     shortcuts and the System dialog, and the palette's `> Side bar, under
@@ -2807,7 +2815,8 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
   - **Windows**: the terminals, browsers, files and editor windows on the
     tiles, by title (their paths in the tooltip); a click focuses one.
   - **Hosts**: each host by name, a red ring only when it does not
-    answer; its Terminal, Browser and MCP buttons show on hover. Its
+    answer, at its right edge; its Terminal, Browser and MCP buttons
+    replace it there on hover or focus. Its
     agents are rows whose **New session** (on the right, on hover) opens
     the folder picker. ↻ asks for the hosts again (they are also asked
     every 15 s while the nav shows); the window icon opens the Hosts &

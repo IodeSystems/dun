@@ -152,17 +152,28 @@ const key = (el: Element, k: string, shift = false) => act(() => void el.dispatc
 const click = (el: Element) => act(() => (el as HTMLElement).click());
 
 describe("a row shows signals only", () => {
-  it("its name (its folder's when untitled), one status dot and its last message; its agent and folder in its label", () => {
+  it("its name (its folder's when untitled) first, its last message under it, its status at the right edge", () => {
     setSnippetMode("always");
     act(() => root.render(<Rows />));
     expect(rowBtn("s3").querySelector(".navLabel")!.textContent).toBe("gamma");
     expect(rowBtn("s1").querySelector(".navLabel")!.textContent).toBe("Alpha");
     expect(rowBtn("s3").querySelector(".navSnip")!.textContent).toBe("fix it");
-    expect(rowBtn("s2").querySelector(".navDot.working")).not.toBeNull();
-    expect(rowBtn("s3").querySelector(".navDot")!.className).toBe("navDot idle");
+    expect(rowBtn("s2").firstElementChild!.className).toBe("navText"); // no gutter before the name
+    expect(rowBtn("s2").lastElementChild!.className).toBe("navEnd");
+    expect(rowBtn("s2").querySelector(".navEnd .navDot.working")).not.toBeNull();
+    expect(rowBtn("s3").querySelector(".navDot")).toBeNull(); // idle: nothing on the right
     expect(rowBtn("s3").querySelector(".navSub, svg.ident, .navSpin, .navWait")).toBeNull(); // no agent · path line, no icon, no badge
     expect(rowBtn("s3").getAttribute("aria-label")).toBe("gamma · fake @ box · closed, idle");
     act(() => setSnippetMode("active"));
+  });
+
+  it("has its actions beside the status, ⋯ opening its menu and × removing it, both labelled", () => {
+    act(() => root.render(<Rows />));
+    const acts = row("s3").querySelector(".navActs")!;
+    expect([...acts.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["gamma: more", "Remove gamma from the list"]);
+    click(acts.querySelector("button")!);
+    expect(getUi().menu?.key).toBe("box/fake/s3");
+    expect(items()).toEqual(["Open", "Remove from list", "End session…"]);
   });
 
   it("shows the line under the name as the setting says: names only, while active (the default), always", () => {

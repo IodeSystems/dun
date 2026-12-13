@@ -7146,6 +7146,17 @@ understanding complexity budget."
   a host's Terminal, Browser and MCP, an agent's New session (always in
   the phone's drawer: touch has no hover). Every function stays: open, the
   ×, the menu, the swipe, End.
+- **Names flush with headings; status and actions share the right edge**
+  (Carl 2026-12-12, the third of three side bar variants): the left dot
+  gutter is gone, so every name (sessions, hosts, agents, windows,
+  Previous sessions…) starts at its heading's x and the names read as one
+  column. The status dot, and a loop's ↻ before it, sit at the row's right
+  edge on the name's first line; on hover or focus a session's ⋯ (its
+  menu) and ×, a host's Terminal, Browser and MCP, an agent's New session
+  replace them in the same place, so a row never widens and the edge
+  carries one thing at a time. The phone's drawer keeps the status
+  (swipe and long press reach a session's actions); the collapsed rail is
+  unchanged.
 - **The line under the name is a setting** (Carl, on the preview: "Make a
   configuration for both"): Names only, While active (the default: only
   under a session that waits on the person, what it asks, or works, its

@@ -128,12 +128,14 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
                 return (
                   <li key={l.host + "/" + l.sessionId}>
                     <button className="navRow navSess closed" onClick={done(() => openPrevious(l, how))} aria-label={tip} title={tip}>
-                      <StatusDot status={st} />
                       <span className="navText">
                         <span className="navLine">
                           <span className="navLabel">{sessionName(l)}</span>
                         </span>
                         {snip && <span className="navSnip">{snip}</span>}
+                      </span>
+                      <span className="navEnd">
+                        <StatusDot status={st} />
                       </span>
                     </button>
                   </li>
@@ -157,7 +159,6 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
             {m.windows.map((w) => (
               <li key={w.id}>
                 <button className={"navRow" + (w.current ? " on" : "")} onClick={openWin(w)} aria-current={w.current ? "true" : undefined} title={w.detail ? `${w.title} · ${w.detail}` : w.title}>
-                  <span className="navDot" aria-hidden />
                   <span className="navText">
                     <span className="navLabel">{w.title}</span>
                   </span>
@@ -196,15 +197,19 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
   const up = h.reachable && !st?.down;
   return (
     <div className={"navHost" + (up ? "" : " down")} aria-label={"Host " + h.name} role="group">
+      {/* Its name flush with the heading; at the right edge a red ring only
+          when it is down (a reachable one is the usual case), which its
+          Terminal, Browser and MCP buttons replace on hover or focus. */}
       <div className="navHostHead">
-        {/* Only a host that is down shows a mark: a reachable one is the usual case. */}
-        <span className={"navDot" + (up ? "" : " disconnected")} role="img" aria-label={up ? "reachable" : "unreachable"} />
         <span className="navHostName" title={h.self ? `${h.name}: this gateway` : h.name}>
           {h.name}
         </span>
         <UpdateBadge h={h.info} onOpen={done} />
         {hostless.active() && h.reachable && <PathBadge label={h.name} onOpen={done} />}
         <span className="grow" />
+        <span className="navEnd">
+          {up ? <span className="srOnly">reachable</span> : <span className="navDot disconnected" role="img" aria-label="unreachable" />}
+        </span>
         <span className="navHover">
         <button className="navIconBtn" disabled={!h.reachable || !h.home} aria-label={`Terminal on ${h.name}`} title={`Terminal on ${h.name}, in ${h.home || "its home"}`} onClick={done(() => openTerminal(h.name, h.home, how))}>
           <IconTerminal />
@@ -230,7 +235,6 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
                 aria-label={`New session with ${a.what}${a.where ? ` (${a.where})` : ""} @ ${h.name}`}
                 title={`New session with ${a.what}${a.where ? ` · ${a.where}` : ""} @ ${h.name} (${a.state}${a.default ? ", the default" : ""})`}
               >
-                <span className="navDot" aria-hidden />
                 <span className="navText">
                   <span className="navLabel">{a.what}</span>
                 </span>

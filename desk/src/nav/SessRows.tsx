@@ -177,8 +177,12 @@ function useRowTouch(key: string) {
 // ---- a row
 
 /**
- * A session's row: its status (StatusDot), its name and, under it as the
- * side bar's setting says (snippet.ts), what it asks or its last message.
+ * A session's row: its name, flush with the section's heading, and under
+ * it as the side bar's setting says (snippet.ts) what it asks or its last
+ * message; at its right edge its loop's ↻ and its status (StatusDot),
+ * which its actions (⋯, the menu; ×, Remove) replace on hover or focus, in
+ * the same place, so the row never grows wider (Carl 2026-12-12, variant
+ * 3: "names flush with headings; status and actions share the right edge").
  * Nothing else is drawn (docs/decisions.md "The
  * side bar shows only signals"): its agent, host and folder are in its
  * tooltip and label, Remove shows on hover (and a swipe), the rest is in
@@ -217,20 +221,45 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
           title={tip}
           {...menuProps(n.key)}
         >
-          <StatusDot status={n.status} />
           <span className="navText">
             <span className="navLine">
               <span className="navLabel">{n.title}</span>
-              {n.s.loop && <span className="navLoop" role="img" aria-label={loopTip(n.s.loop)} title={loopTip(n.s.loop)}>{" ↻"}</span>}
             </span>
             {snip && <span className="navSnip">{snip}</span>}
           </span>
+          {/* The right edge: the loop's mark and the status; on hover or focus the actions take their place. */}
+          <span className="navEnd">
+            {n.s.loop && (
+              <span className="navLoop" role="img" aria-label={loopTip(n.s.loop)} title={loopTip(n.s.loop)}>
+                ↻
+              </span>
+            )}
+            <StatusDot status={n.status} />
+          </span>
         </button>
-        <button className="navX" aria-label={`Remove ${n.title} from the list`} title="Remove from the list: it stays on its host, under Previous sessions" onClick={() => removeFromList(n)}>
-          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
-            <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </button>
+        <span className="navActs">
+          <button
+            className="navAct"
+            aria-label={`${n.title}: more`}
+            aria-haspopup="menu"
+            title="More: open, remove, end"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              openMenu(n.key, r.left, r.bottom, e.currentTarget.closest(".navSwipe")?.querySelector<HTMLElement>(".navSess"));
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+              <circle cx="3" cy="7" r="1.3" fill="currentColor" />
+              <circle cx="7" cy="7" r="1.3" fill="currentColor" />
+              <circle cx="11" cy="7" r="1.3" fill="currentColor" />
+            </svg>
+          </button>
+          <button className="navAct navX" aria-label={`Remove ${n.title} from the list`} title="Remove from the list: it stays on its host, under Previous sessions" onClick={() => removeFromList(n)}>
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+              <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
+        </span>
       </div>
       {asking && <RowAsk n={n} kind={asking.kind} />}
     </li>
@@ -284,13 +313,14 @@ function RowAsk({ n, kind }: { n: NavSession; kind: "remove" | "end" }) {
 }
 
 /**
- * A session's one status signal, before its name: a dot, amber while it
+ * A session's one status signal, at its row's right edge: a dot, amber while it
  * waits on the person, pulsing blue while it works, a ring while it
  * reconnects; none when idle, closed or ended (an ended one's name is
  * dimmed). Its word is in the row's label, so the dot itself is hidden
  * from screen readers.
  */
 export function StatusDot({ status }: { status: NavSession["status"] }) {
+  if (status !== "waiting" && status !== "working" && status !== "disconnected") return null; // idle: nothing on the right
   return <span className={"navDot " + status} aria-hidden />;
 }
 

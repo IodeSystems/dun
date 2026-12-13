@@ -2,8 +2,10 @@
    tiles, expanded or icons only, and the phone's drawer (nav/Drawer.tsx).
    It draws signals only (docs/decisions.md "The side bar shows only
    signals"): names, a status dot, the current one in weight. No borders,
-   boxes, chips or dividers: spacing and type group it, and the actions
-   that are not the row's own show on hover or focus (always on touch). */
+   boxes, chips or dividers: spacing and type group it. Names flush with
+   the headings (no gutter); status and actions share the right edge: the
+   status normally, the actions on hover or focus, in the same place
+   (status only on touch, where swipe and long press reach the actions). */
 
 /* ---- the desktop's rail */
 .navToggle { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 30px; padding: 0; border: 0; border-radius: 7px; color: var(--muted); }
@@ -60,9 +62,13 @@
 .navRow.closed { color: var(--muted); }
 .navRow.ended { color: var(--faint); opacity: .6; }
 
-/* the one status signal: a dot before the name (SessRows.tsx StatusDot);
-   an empty one keeps the names in line */
-.navDot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; align-self: flex-start; margin-top: 6px; } /* centred on a 14px name at lh-tight */
+/* the right edge (navEnd): the loop's ↻, then the one status signal, a
+   dot (SessRows.tsx StatusDot), on the name's line; nothing when idle */
+.navEnd { flex: 0 0 auto; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: calc(var(--fs-md) * var(--lh-tight)); }
+.navEnd:empty { display: none; }
+.navLoop { color: var(--muted); font-size: var(--fs-sm); line-height: 1; }
+.navDot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .navDot.waiting { background: var(--wait); box-shadow: 0 0 0 3px rgba(220, 169, 94, .18); }
 .navDot.working { background: var(--accent); animation: navPulse 1.4s ease-in-out infinite; }
 .navDot.disconnected { box-shadow: inset 0 0 0 1.5px var(--bad); }
@@ -73,23 +79,24 @@
 @keyframes navSpin { to { transform: rotate(360deg); } }
 .navWait { flex: 0 0 auto; width: 15px; height: 15px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--wait); color: #1b1408; font-size: var(--fs-xs); font-weight: 800; line-height: 1; }
 
-.navMore { align-self: stretch; margin-top: 2px; padding: var(--sp-1) var(--sp-2) var(--sp-1) 20px; border: 0; border-radius: var(--r-3); text-align: left; font-size: var(--fs-sm); color: var(--muted); }
+.navMore { align-self: stretch; margin-top: 2px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-3); text-align: left; font-size: var(--fs-sm); color: var(--muted); }
 .navMore:hover { color: var(--text); background: #1c1f26; }
 
 /* the hosts and their agents */
 .navHost { display: flex; flex-direction: column; gap: 1px; }
 .navHost + .navHost { margin-top: 6px; }
-.navHostHead { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 0 0 var(--sp-2); }
-.navHostHead .navDot { align-self: center; margin-top: 0; }
+.navHostHead { position: relative; display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 var(--sp-2); }
+.navHostHead .navEnd { align-self: center; }
 .navHostName { flex: 0 1 auto; min-width: 2.5em; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .navHost.down .navHostName { color: var(--muted); }
-.navHostErr { margin: 0 var(--sp-3) var(--sp-1) 22px; font-size: var(--fs-xs); color: var(--bad); overflow-wrap: anywhere; }
+.navHostErr { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-xs); color: var(--bad); overflow-wrap: anywhere; }
 .navAgent { color: var(--muted); }
 .navNew { flex: 0 0 auto; font-size: var(--fs-xs); color: var(--accent); visibility: hidden; }
 .navAgent:hover .navNew, .navAgent:focus-visible .navNew { visibility: visible; }
-/* actions that are not the row's own: on hover or focus */
-.navHover { display: inline-flex; align-items: center; visibility: hidden; }
-.navHostHead:hover .navHover, .navHostHead:focus-within .navHover { visibility: visible; }
+/* a host's actions: on hover or focus, at the right edge in the status's place */
+.navHover { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: none; align-items: center; background: #101216; }
+.navHostHead:hover .navHover, .navHostHead:focus-within .navHover { display: inline-flex; }
+.navHostHead:hover .navEnd, .navHostHead:focus-within .navEnd { visibility: hidden; }
 .dot.up { background: var(--ok); }
 
 /* ---- the collapsed rail: icons, with tooltips */
@@ -128,15 +135,19 @@
 .pDrawer .navBody { padding: var(--sp-3) var(--sp-2) var(--sp-4); gap: var(--sp-5); }
 .pDrawer .navSec h2 { min-height: 32px; font-size: var(--fs-sm); margin-left: var(--sp-3); }
 .pDrawer .navRow { min-height: 48px; padding: var(--sp-2) var(--sp-3); gap: var(--sp-3); font-size: var(--fs-body); border-radius: var(--r-3); }
-.pDrawer .navDot { margin-top: 8px; flex-basis: 8px; width: 8px; height: 8px; }
+.pDrawer .navDot { flex-basis: 8px; width: 8px; height: 8px; }
+.pDrawer .navEnd { height: calc(var(--fs-body) * var(--lh-tight)); }
 .pDrawer .navSub, .pDrawer .navSnip { font-size: var(--fs-sm); }
-/* touch has no hover: its actions show */
-.pDrawer .navHover, .pDrawer .navNew, .pDrawer .navClear { visibility: visible; }
+/* touch has no hover: the status stays; a host's buttons and an agent's
+   New session show beside it (no swipe or long press reaches them) */
+.pDrawer .navHover { position: static; transform: none; display: inline-flex; background: none; }
+.pDrawer .navHostHead .navEnd { visibility: visible; order: 1; }
+.pDrawer .navNew, .pDrawer .navClear { visibility: visible; }
 .pDrawer .navIconBtn { width: 44px; height: 44px; }
 .pDrawer .navIconBtn svg { width: 20px; height: 20px; }
 .pDrawer .navNew { font-size: var(--fs-md); }
-.pDrawer .navMore { min-height: 48px; font-size: var(--fs-md); padding: var(--sp-2) var(--sp-3) var(--sp-2) 32px; }
-.pDrawer .navHostHead { min-height: 44px; }
+.pDrawer .navMore { min-height: 48px; font-size: var(--fs-md); padding: var(--sp-2) var(--sp-3); }
+.pDrawer .navHostHead { min-height: 44px; padding: 0 var(--sp-3); }
 .pDrawer .navRow:active { background: var(--hover); }
 
 /* the phone's session list, from the drawer */
@@ -152,7 +163,7 @@
 }
 
 /* dund's sessions running elsewhere (an editor's, a terminal's). */
-.navSubHead { margin: 10px 0 2px var(--sp-3); font-size: var(--fs-xs); font-weight: 600; color: var(--faint); }
+.navSubHead { margin: 10px 0 2px var(--sp-2); font-size: var(--fs-xs); font-weight: 600; color: var(--faint); }
 
 
 /* ---- removing sessions from the list (SessRows.tsx) */
@@ -161,18 +172,21 @@
 .navSessItem.dragging .navSwipe { transition: none; }
 .navSwipeAct { position: absolute; right: 0; top: 0; bottom: 0; width: 88px; z-index: 0; border: 0; border-radius: 0 var(--r-3) var(--r-3) 0; background: #2e3647; color: var(--text); font-weight: 600; }
 .navSwipeAct:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
-/* the ×: on hover or focus, over the row's end (its badge) */
-.navX { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-2); display: none; align-items: center; justify-content: center; color: var(--muted); background: #1a1d23; }
-.navX:hover { color: var(--text); background: #2b303c; }
-.navX:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
-.navSessItem:hover .navX, .navSessItem:focus-within .navX { display: inline-flex; }
-.navSessItem.swiped .navX, .navSessItem.dragging .navX, .navSessItem.asking .navX { display: none; }
+/* a session's actions, ⋯ (its menu) and × (Remove): on hover or focus, at
+   the right edge on the name's line, where its status was */
+.navActs { position: absolute; right: 2px; top: 1px; z-index: 2; display: none; align-items: center; gap: 2px; padding-left: 4px; background: #1a1d23; border-radius: var(--r-2); }
+.navAct { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); background: transparent; }
+.navAct:hover { color: var(--text); background: #2b303c; }
+.navAct:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.navSessItem:hover .navActs, .navSessItem:focus-within .navActs { display: inline-flex; }
+.navSessItem:hover .navEnd, .navSessItem:focus-within .navEnd { visibility: hidden; }
+.navSessItem.swiped .navActs, .navSessItem.dragging .navActs, .navSessItem.asking .navActs { display: none; }
 .navAsk { display: flex; flex-direction: column; gap: var(--sp-1); margin: 2px 0 var(--sp-1); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-3); background: #1a1d23; color: var(--text-2); }
 .navAskActs { display: flex; justify-content: space-between; gap: var(--sp-2); }
 .navClear { flex: 0 0 auto; padding: 1px 7px; border: 0; border-radius: var(--r-2); background: transparent; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; visibility: hidden; }
 .navClear:hover { color: var(--text); background: #1c1f26; }
 .navSec:hover .navClear, .navSec:focus-within .navClear { visibility: visible; }
-.navOlder { width: 100%; display: flex; align-items: center; gap: 6px; min-height: 30px; padding: var(--sp-1) var(--sp-2) var(--sp-1) 22px; border: 0; border-radius: var(--r-3); text-align: left; font-size: var(--fs-sm); color: var(--muted); }
+.navOlder { width: 100%; display: flex; align-items: center; gap: 6px; min-height: 30px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-3); text-align: left; font-size: var(--fs-sm); color: var(--muted); }
 .navOlder:hover { color: var(--text); background: #1c1f26; }
 .navOlderCaret { width: 12px; font-size: 10px; }
 .navMenu { position: fixed; z-index: 75; min-width: 180px; padding: 4px; display: flex; flex-direction: column; background: #1d212a; border: 1px solid var(--line2); border-radius: var(--r-3); box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
@@ -181,8 +195,9 @@
 .navMenuItem.danger { color: #f0a0a6; background: transparent; font-weight: 400; border: 0; }
 .navMenuItem.danger:hover, .navMenuItem.danger:focus { background: rgba(166, 59, 67, .35); }
 .pDrawer .navSwipe { background: #101216; }
-.pDrawer .navX { display: none; }
+.pDrawer .navActs { display: none !important; } /* touch: swipe and long press */
+.pDrawer .navSessItem .navEnd { visibility: visible; }
 .pDrawer .navMenuItem { min-height: 44px; font-size: var(--fs-body); }
 .pDrawer .navClear { font-size: var(--fs-sm); padding: 6px 10px; }
-.pDrawer .navOlder { min-height: 48px; font-size: var(--fs-md); padding-left: 32px; }
+.pDrawer .navOlder { min-height: 48px; font-size: var(--fs-md); padding-left: var(--sp-3); }
 @media (prefers-reduced-motion: reduce) { .navSwipe { transition: none; } }
