@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, newSession, phasesStatus, STARTUP_STALE_MS, status } from "./session";
+import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, loopTip, newSession, phasesStatus, STARTUP_STALE_MS, status } from "./session";
 
 const text = (t: string) => ({ type: "text", text: t });
 
@@ -174,5 +174,35 @@ describe("dun's /clear", () => {
     s = applyNotes(s, [{ method: "_dun/reset", params: { sessionId: "s1" } }]);
     expect(s.clearedAt).toBe(n);
     expect(s.ended).toBeUndefined();
+  });
+
+  it("shows the gateway's rename nudge as a quiet line, not the person's message, and takes dun_rename's title", () => {
+    const user = (content: object) => ({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "user_message_chunk", content } } });
+    let s = applyNotes(newSession("s1", "fake", "/w/alpha"), [
+      user(text("fix the login bug")),
+      { method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: text("done") } } },
+      user({ ...text("[From dun-acp, not the person] Name this session…"), _meta: { "dunacp/nudge": { kind: "rename" } } }),
+      { method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "session_info_update", title: "Login bug" } } },
+    ]);
+    expect(s.items.map((i) => [i.kind, "text" in i ? i.text : ""])).toEqual([
+      ["user", "fix the login bug"],
+      ["agent", "done"],
+      ["note", "Asked the agent to name this session."],
+    ]);
+    expect(s.title).toBe("Login bug");
+    // The agent's reply after it is a message of its own.
+    s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: text("ok") });
+    expect(s.items.at(-1)).toEqual({ kind: "agent", text: "ok" });
+  });
+
+  it("keeps the session's loop from the gateway's _dunacp/loop, and drops it at its end", () => {
+    let s = applyNotes(newSession("s1", "fake", "/w"), [{ method: "_dunacp/loop", params: { sessionId: "s1", loop: { every: "5m", prompt: "check CI", next: "2026-12-12T09:05:00Z" } } }]);
+    expect(s.loop).toEqual({ every: "5m", prompt: "check CI", next: "2026-12-12T09:05:00Z" });
+    expect(loopTip(s.loop!)).toBe("Loops every 5m: check CI");
+    s = applyNotes(s, [{ method: "_dunacp/loop", params: { sessionId: "s1", loop: { every: "5m", prompt: "check CI", gate: "make check", skips: 2, lastExit: 1 } } }]);
+    expect(loopTip(s.loop!)).toBe("Loops every 5m, if `make check` passes: check CI (skipped 2 times; last exit 1)");
+    expect(loopTip({ every: "1h", prompt: "p", gate: "slow", skips: 1, lastExit: -1 })).toBe("Loops every 1h, if `slow` passes: p (skipped 1 time; last exit timed out)");
+    s = applyNotes(s, [{ method: "_dunacp/loop", params: { sessionId: "s1", loop: null } }]);
+    expect(s.loop).toBeUndefined();
   });
 });

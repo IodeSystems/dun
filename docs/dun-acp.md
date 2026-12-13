@@ -3813,6 +3813,145 @@ with two fake sessions and a `dun acp` session built from this tree:
   through its dund listener.
 
 
+## Session names and loops (as built)
+
+Carl, 2026-12-12: "The agents don't have the ability to start a loop, or
+rename themselves. As such, it's incredibly hard to tell the sessions
+apart." Built in `internal/acpgw/names.go` and `internal/acpgw/loops.go`.
+The tools come in `dun-acp-msg`, beside `dun_sessions`, so every agent has
+them. The design is the decisions.md entry "Sessions name themselves;
+loops are the gateway's".
+
+### Session names
+
+- **By default** a session is shown by its folder's name (the desk's
+  `nav/model.ts`), until the agent or `dun_rename` gives it a title.
+- **`dun_rename {title}`** sets the calling session's title. The title is
+  one line, spaces collapsed, at most 40 characters.
+  - The gateway makes a `session_info_update` with the title, records it
+    in the session's log and sends it to every desk on the session. A
+    desk takes it as it takes an agent's own title, so the side bar, the
+    switcher and the window title change at once.
+  - It is kept in `<home>/titles.json` too. `/sessions` reads its titles
+    from there first, since it scans only the start of a log. An agent's
+    `session/load` replay starts the log over without the gateway's
+    update, so the gateway sends the title again after such a load, when
+    dun_rename's title is still the latest.
+  - The latest title wins, whoever gave it: an agent's own title after a
+    dun_rename replaces it, in titles.json as well.
+  - `dun_sessions` shows a session's title as its task.
+- **The nudge.** A new session's first turn may end with no title. Then
+  the gateway sends it one prompt: "[From dun-acp, not the person] Name
+  this session for the task at hand: call dun_rename with a title of 3
+  words or fewer (shorter is better). Reply with nothing else."
+  - Its block carries `_meta["dunacp/nudge"] = {kind: "rename"}`. The desk
+    shows it as a muted note line, "Asked the agent to name this session",
+    not as the person's message.
+  - It goes once per session, and only to a session started with
+    `session/new` through this gateway. A resumed or rebuilt session has
+    had its first turn already.
+  - It does not go to a session that was offered no `dun-acp-msg`, since
+    it could not call the tool. Nor does it go to one the agent or
+    dun_rename has titled.
+  - **Its timing.** The nudge waits 2 seconds after the first turn's end
+    (`renameNudgeAfter`). An agent that sends its own title a moment
+    later is not nudged. If a turn starts in those 2 seconds (the person's
+    next prompt, the desk's queued message, a held message), that turn
+    goes first, and its end arms the nudge again. So a prompt the person
+    sends right after the first answer is never mixed with the nudge or
+    steered into it.
+
+### Loops
+
+- **`dun_loop {prompt, every, count?}`** sends the calling session
+  `prompt` as a turn every `every`.
+  - `every` is a Go duration: `5m`, `1h`, `1h30m`. The shortest is 1m.
+  - `count` stops the loop after that many firings. With no count, it runs
+    until stopped.
+  - Each session has one loop. A new dun_loop replaces it.
+  - The prompt's block carries `_meta["dunacp/loop"] = {every}`.
+- **A gate** (`gate`, after dun's own `dunctl loop gate` and
+  `/loop --gate`) is a bash command run in the session's folder before
+  each firing (`internal/acpgw/loopgate.go`).
+  - The loop fires only when the gate exits 0. Any other exit skips that
+    firing quietly, and the next one is scheduled as usual.
+  - The loop's info counts the skips and keeps the last exit code, for
+    the tooltip. A skip is logged only with `DUN_ACP_DEBUG` set.
+  - The gate runs in a process group of its own, for at most 60 s
+    (`gateTimeout`). Past that the whole group is killed, and the timeout
+    counts as a failing exit (-1). The output kept is capped at 4 KB.
+  - A failing gate skips without bringing back a session the gateway
+    does not hold.
+  - **The person allows every gate.** The gateway runs a gate on the
+    model's word, outside the agent's own permission prompts. So a
+    dun_loop with a gate, or a new gate from **`dun_loop_gate {gate}`**,
+    first sends the session's desks a `session/request_permission` of
+    the gateway's own. The question shows the exact command (as `$ …`)
+    and the folder, with Reject on the left and Allow on the right.
+    - The loop starts, or its gate changes, only once the person allows
+      it. A reject changes nothing.
+    - With a desk on the session, the tool waits for the answer, up to
+      5 minutes. With none, the question waits for a desk to attach, and
+      the tool answers at once that it waits on the person.
+    - A loop without a gate needs no approval, and neither does clearing
+      a gate (`dun_loop_gate {gate: ""}`).
+    - The folder allowed is kept with the gate in loops.json, so the
+      gate runs there after a restart with no new question.
+- **`dun_loop_stop {}`** stops the calling session's loop. A desk stops it
+  with `_dunacp/loop/stop {sessionId}`, which answers `{stopped}`.
+- **A running turn.** A firing that comes due while a turn runs waits for
+  the turn's end. At most one firing waits, however long the turn runs.
+- **Restarts.** Loops are kept in `<home>/loops.json`; `dun-acp serve`
+  runs them (`Server.StartLoops`).
+  - An overdue loop fires once after a restart, not once per missed
+    interval. Its next firing is counted from that one.
+  - A session the gateway does not hold yet (it restarted, and no desk
+    has reattached) is brought back from its log first, as a desk's
+    session/load would bring it.
+  - A loop whose session is gone (ended: no session, no log) is dropped,
+    and the drop is logged.
+- **What the desks see.** A `_dunacp/loop` note carries
+  `{sessionId, loop: {every, prompt, next, left} | null}`. It is sent when
+  the loop is set, after each firing and at its end, and it is in the
+  session's log. It is also sent again after a load's replay.
+  `/sessions`' rows carry `loop` too.
+  - The side bar row shows ↻ after the session's name, with the tooltip
+    "Loops every 5m: `<prompt>`", or with a gate "Loops every 5m, if
+    `make check` passes: `<prompt>`". After a skip the tooltip adds
+    "(skipped 2 times; last exit 1)".
+  - The row's menu has **Stop loop**.
+
+**Tests.**
+
+- `internal/acpgw/names_test.go`:
+  - `TestRename`: the desk gets the title, /sessions lists it, the length
+    cap; the title is kept over a restart and sent after the agent's
+    replay; the agent's later title wins.
+  - `TestRenameNudge`: once, after the first turn; none for a titled or
+    renamed session, nor without the tools.
+  - `TestRenameNudgeNotOnResume`.
+  - `TestRenameNudgeAfterTheNextPrompt`: the person's turn goes first.
+- `internal/acpgw/loops_test.go`, on a fake clock (`loopHub.now`, with
+  `tick` called by the test):
+  - `TestLoopFiresAndCounts`: fires when due and stops at its count;
+    every under 1m is refused.
+  - `TestLoopWaitsForTheTurn`: no stacking.
+  - `TestLoopReplaceAndStop`: also covers the desk's stop.
+  - `TestLoopAfterRestart`: the overdue loop fires once, and the ended
+    session's loop is dropped.
+- `internal/acpgw/loopgate_test.go`:
+  - `TestLoopGate`: the question comes first; then exit 0 fires and exit
+    1 skips; dun_loop_gate changes the gate (asking again) and clears it
+    (asking nothing).
+  - `TestLoopGateRejected`: no loop, and no gate.
+  - `TestLoopGateWaitsForADesk`.
+  - `TestLoopGateTimeout`: the firing is skipped and the gate's
+    background `sleep` is killed with its group.
+  - `TestLoopGateAfterRestart`: the gate is kept, allowed already, and a
+    failing one skips without bringing the session back.
+- `desk/src/session.test.ts`: the nudge line, and the loop note.
+- `desk/src/nav/loop.test.tsx`: the ↻, its tooltip, and Stop loop.
+
 ## Agents on a host (as built)
 
 Carl 2026-12-11: "When we start an agent in a host, we should be able to

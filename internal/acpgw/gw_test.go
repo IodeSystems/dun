@@ -66,6 +66,7 @@ func TestMain(m *testing.M) {
 		return
 	}
 	updatetest.UseFakeBuilds() // fakedun_test.go's stand-ins have the build information of real builds
+	renameNudgeAfter = -1      // no rename nudge but in names_test.go, which turns it on
 	os.Exit(m.Run())
 }
 
@@ -75,7 +76,7 @@ func TestMain(m *testing.M) {
 // fs/read_text_file and fs/write_text_file and answer with what they got
 // ("read:CONTENT", "wrote", or "error:MESSAGE"); "locate PATH LINE" sends
 // a tool call with that location; "code" a Go read and a TypeScript edit;
-// "echo TEXT" answers TEXT in pieces;
+// "echo TEXT" answers TEXT in pieces; "title T" sends T as its title;
 // "images DIR" shows images, "gallery DIR" several in a card and a
 // message (fakeimages_test.go);
 // "tools" runs a command with long output and edits a file; "term …" and
@@ -310,6 +311,12 @@ func fakeAgent() {
 						"content": []any{map[string]any{"type": "diff", "path": "src/store.ts",
 							"oldText": "export function get(): State {\n  return state;\n}\n",
 							"newText": "// The state now.\nexport function get(): State {\n  return { ...state, at: Date.now() };\n}\n"}}})
+					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+					break
+				}
+				if t, ok := strings.CutPrefix(text, "title "); ok { // a title of its own (names_test.go)
+					send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID,
+						"update": map[string]any{"sessionUpdate": "session_info_update", "title": t}}})
 					send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 					break
 				}

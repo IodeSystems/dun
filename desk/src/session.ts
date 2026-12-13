@@ -253,6 +253,33 @@ export interface Session {
   // floating above the message bar (queue.ts): this desk's only.
   queued: Queued[];
   stopping?: boolean; // Stop (or Send now) was asked: what is sent waits for the next prompt
+  loop?: Loop; // its dun_loop, from the gateway's _dunacp/loop (internal/acpgw/loops.go)
+}
+
+/** A session's loop: the gateway sends it prompt every so often. */
+export interface Loop {
+  every: string; // "5m"
+  prompt: string;
+  next?: string; // when it fires next (RFC 3339)
+  gate?: string; // a command that must exit 0 before each firing (internal/acpgw/loopgate.go)
+  skips?: number; // firings its gate held back
+  lastExit?: number; // the gate's last exit code (-1: timed out)
+}
+
+/** A loop as a tooltip: "Loops every 5m, if `make check` passes: check CI". */
+export function loopTip(l: Loop): string {
+  const gate = l.gate ? `, if \`${l.gate}\` passes` : "";
+  const skipped = l.skips ? ` (skipped ${l.skips} ${l.skips === 1 ? "time" : "times"}; last exit ${l.lastExit === -1 ? "timed out" : l.lastExit})` : "";
+  return `Loops every ${l.every}${gate}: ${l.prompt}${skipped}`;
+}
+
+function toLoop(l: any): Loop | undefined {
+  if (!l || typeof l !== "object" || typeof l.every !== "string" || typeof l.prompt !== "string") return undefined;
+  const out: Loop = { every: l.every, prompt: l.prompt, next: typeof l.next === "string" ? l.next : undefined };
+  if (typeof l.gate === "string" && l.gate) out.gate = l.gate;
+  if (typeof l.skips === "number" && l.skips > 0) out.skips = l.skips;
+  if (typeof l.lastExit === "number") out.lastExit = l.lastExit;
+  return out;
 }
 
 /** An agent install as a session's pin names it. */
@@ -469,6 +496,12 @@ function step(d: Draft, u: any) {
       if (part === 0 && typeof id === "string" && d.s.queued.some((q) => q.id === id)) d.s.queued = d.s.queued.filter((q) => q.id !== id);
       const ins = instrOf(u);
       if (ins) return chunk(d, "user", ins.text, part, undefined, null, ins.instr);
+      // The gateway's rename nudge (internal/acpgw/names.go): a quiet line, not the person's message.
+      if (u?.content?._meta?.["dunacp/nudge"]) {
+        d.items().push({ kind: "note", text: "Asked the agent to name this session." });
+        d.s.turnEnded = true;
+        return;
+      }
       const from = msgFrom(u);
       const img = from ? null : blockImage(u.content);
       return chunk(d, "user", img ? "" : from ? from.text : blockText(u.content), part, from?.name, img);
@@ -586,6 +619,9 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
         d.items().push({ kind: "note", text: String(n.params?.message ?? "Restored from the gateway's log.") });
         hadTurn(d);
         d.s.turnEnded = true;
+        break;
+      case "_dunacp/loop":
+        d.s.loop = toLoop(n.params?.loop);
         break;
       case "_dunacp/form": {
         const p = n.params ?? {};

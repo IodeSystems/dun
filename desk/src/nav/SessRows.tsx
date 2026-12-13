@@ -8,6 +8,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { statusWord } from "../sessions";
+import { loopTip } from "../session";
 import * as store from "../store";
 import { sessionTip, type NavSession } from "./model";
 import { showsSnippet, useSnippetMode } from "./snippet";
@@ -220,6 +221,7 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
           <span className="navText">
             <span className="navLine">
               <span className="navLabel">{n.title}</span>
+              {n.s.loop && <span className="navLoop" role="img" aria-label={loopTip(n.s.loop)} title={loopTip(n.s.loop)}>{" ↻"}</span>}
             </span>
             {snip && <span className="navSnip">{snip}</span>}
           </span>
@@ -333,6 +335,7 @@ export function SessMenu({ sessions, onOpen }: { sessions: NavSession[]; onOpen:
   const items: { label: ReactNode; run: () => void; danger?: boolean }[] = [
     { label: n.win ? "Show" : "Open", run: pick(() => onOpen(n)) },
     { label: "Remove from list", run: pick(() => removeFromList(n)) },
+    ...(n.s.loop ? [{ label: "Stop loop", run: pick(() => void store.stopLoop(n.key)) }] : []),
     { label: "End session…", run: pick(() => askEnd(n)), danger: true },
   ];
   const onKey = (e: React.KeyboardEvent) => {

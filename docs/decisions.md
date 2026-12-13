@@ -7167,3 +7167,63 @@ understanding complexity budget."
   the palette (or `?` alone); keyboard mode shows its keys in one line
   while it is on. The saved desk's `hints` is read and ignored.
 
+
+## Sessions name themselves; loops are the gateway's (Carl 2026-12-12)
+
+Carl: "The agents don't have the ability to start a loop, or rename
+themselves. As such, it's incredibly hard to tell the sessions apart. They
+should be the same name as their dir, but after the first response, we
+send a meta message telling it to rename themselves to the task at hand
+(short is better, 3 words max)." Built as docs/dun-acp.md "Session names
+and loops (as built)".
+
+- **Both are gateway tools, in dun-acp-msg, for every agent.** Claude Code
+  and Codex have no rename or loop of their own over ACP, and dun's own
+  would reach only dun sessions. The gateway already offers every session
+  dun-acp-msg, bound to it by a secret. So one dun_rename, one dun_loop
+  and one dun_loop_stop serve them all, and they behave alike for each.
+- **A rename is a session_info_update the gateway makes.** It goes into
+  the log and to the desks the way an agent's own title does, so no desk
+  path is new. The latest title wins, whoever gave it. titles.json keeps
+  dun_rename's title, because an agent's session/load replay starts the
+  log over and /sessions reads only a log's start.
+- **The nudge waits for the person.** It goes 2 s after the first turn's
+  end, and only when the session is still idle and untitled. A turn that
+  starts meanwhile goes first, and the nudge follows that turn's end.
+  - The other choices were worse. Skipping it would leave the session
+    unnamed, which is the problem Carl names.
+  - Sending it at once would race the desk's queued message. The message
+    would be steered into the nudge's turn or wait behind it, and the
+    person's prompt would be mixed with a gateway chore.
+  - The wait also lets an agent that titles its sessions itself, a moment
+    after its first answer, do so first.
+- **The nudge goes once, and only to new sessions.** A resumed session had
+  its first turn before. A session without dun-acp-msg could not answer
+  the nudge. The desk shows the nudge as one muted line, since it is the
+  gateway's chore and not the person's words.
+- **A loop never stacks and never catches up.** A firing that comes due
+  mid-turn waits for the turn's end, and at most one waits. An overdue
+  loop fires once after a restart, and its next firing counts from then.
+  A loop that ran N times while the gateway was down would only flood the
+  session.
+  - A loop's session is brought back from its log when the gateway does
+    not hold it, so a loop outlives a restart with no desk open.
+  - A loop whose session ended is dropped.
+- **A loop's gate is the person's to allow** (Carl's follow-up, after
+  dun's `dunctl loop gate`). A gate is a bash command that the gateway
+  runs before each firing, outside the agent's own permission prompts:
+  Claude Code would ask before running that command itself. So a gate is
+  set or changed only through a permission question on the session's
+  desks, the kind the gateway already relays, showing the command and
+  the folder.
+  - Without that question, `dun_loop` would be a way around every
+    agent's bash approval.
+  - A loop with no gate, and clearing a gate, ask nothing: neither runs
+    anything new.
+  - The question waits for a desk rather than failing, so a session no
+    one watches can still be allowed later.
+  - The gate runs in its own process group with a 60 s limit, so a hung
+    gate cannot hold the loop or leave processes behind.
+- **The desk's part is a mark.** It shows a ↻ with a tooltip and Stop
+  loop in the row's menu, with no loop editor: the agent sets loops, and
+  the person can see and stop them.

@@ -195,6 +195,9 @@ func (h *msgHub) who(ctx context.Context, agent, sid string) []msgEntry {
 					e.Name = fmt.Sprintf("%s-%s-%d", base, an, i)
 				}
 			}
+			if e.Task == "" {
+				e.Task = s.title // its dun_rename or its agent's (names.go)
+			}
 			names[e.Name] = true
 			byID[e.ID] = len(out)
 			out = append(out, e)
@@ -906,6 +909,9 @@ func (h *msgHub) callTool(ctx context.Context, b mcpBinding, name string, raw js
 	if r, ok := h.s.projectTool(ctx, b, name, raw); ok { // projectsrun.go
 		return r
 	}
+	if r, ok := h.s.loopTool(ctx, b, name, raw); ok { // loops.go, names.go
+		return r
+	}
 	return toolErr("no tool " + name)
 }
 
@@ -923,11 +929,11 @@ func (h *msgHub) mcpAnswer(ctx context.Context, b mcpBinding, method string, raw
 			}
 		}
 		return map[string]any{"protocolVersion": v, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": map[string]any{"name": msgServerName, "title": "dun-acp messages", "version": "1"}, "instructions": msgInstructions + projectsInstructions}, nil
+			"serverInfo": map[string]any{"name": msgServerName, "title": "dun-acp messages", "version": "1"}, "instructions": msgInstructions + projectsInstructions + loopsInstructions}, nil
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
-		return map[string]any{"tools": append(msgTools(), projectTools()...)}, nil
+		return map[string]any{"tools": append(append(msgTools(), projectTools()...), loopTools()...)}, nil
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
