@@ -1,7 +1,6 @@
 package tunnel
 
 import (
-	"crypto/subtle"
 	"errors"
 	"sync"
 	"time"
@@ -73,37 +72,17 @@ func (sv *Server) Serve(c Conn) error {
 
 // ServeAs is Serve for a transport set up on a device's behalf (a WebRTC
 // data channel it asked for inside its tunnel): only that device (its
-// static key, want) may keep a session on it, on top of Allow.
-//
-// securelink's Verifier is the server's, not the connection's, so the
-// binding is checked once the handshake is done: another member's
-// handshake completes, then c is closed (and a new session it made, ended).
-// The old tunnel refused it inside the handshake. A key only ever reaches
-// its own session, so this cuts nobody else off; until c closes, that
-// member's frames reach its own session, as they could over the relay.
+// static key, want) may complete the handshake on it, on top of Allow.
+// Another key is refused inside the handshake, with nothing sent back.
 func (sv *Server) ServeAs(c Conn, want []byte) error {
 	if len(want) == 0 {
 		return errors.New("tunnel: ServeAs with no device")
 	}
 	ctx, cancel := handshakeCtx()
 	defer cancel()
-	s, resumed, err := sv.resume().Serve(ctx, c)
-	if err != nil {
-		return err
-	}
-	if !sameKey(s.Peer, want) {
-		_ = c.Close()
-		if !resumed {
-			s.Close(errWrongDevice)
-		}
-		return errWrongDevice
-	}
-	return nil
+	_, _, err := sv.resume().ServeWith(ctx, c, securelink.OnlyKey(want))
+	return err
 }
-
-var errWrongDevice = errors.New("tunnel: another device than the one this transport was set up for")
-
-func sameKey(a, b []byte) bool { return subtle.ConstantTimeCompare(a, b) == 1 }
 
 // CloseWhere ends every session whose device f picks (a removed device).
 func (sv *Server) CloseWhere(f func(peer []byte) bool, reason error) {

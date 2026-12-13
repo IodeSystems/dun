@@ -7582,12 +7582,10 @@ across a reconnect.
 - **Every attach starts with an ack frame**, on both sides, the desk
   included: it is what proves a resuming transport to a host that still
   holds a half-open old one.
-- **`ServeAs` checks the device after the handshake.** securelink's
-  Verifier belongs to the server, not to one connection, so a member
-  other than the one a WebRTC channel was set up for completes the
-  handshake there and is then closed off; before, it was refused inside
-  the handshake. A key only reaches its own session either way. A
-  per-call Verifier in securelink would restore the old behaviour.
+- **`ServeAs` refuses another member inside the handshake**, as before:
+  `ResumeServer.ServeWith(ctx, c, securelink.OnlyKey(want))` adds a
+  per-connection check to the server's Verifier, so another key gets
+  nothing back and no session.
 - **securelink's Session.Close is abortive**; only its `Stream`'s Close
   flushes, and dun's mux does not use that. Nothing in dun closes a
   tunnel session expecting a flush (a removal or a shutdown ends it).

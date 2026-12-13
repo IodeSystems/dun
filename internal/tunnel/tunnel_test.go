@@ -2,8 +2,6 @@ package tunnel
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -188,23 +186,12 @@ func TestResumeByAnotherDeviceRefused(t *testing.T) {
 	connect(t, sv, cl)
 	// Another device presenting the first one's session id gets a new
 	// session of its own.
-	a, b := pipe()
-	go func() { _ = sv.Serve(b) }()
-	hello, _ := json.Marshal(map[string]any{"v": 1, "session": cl.S.ID, "recv": 0})
-	tr, reply, err := securelink.Initiate(context.Background(), a, securelink.InitConfig{Prologue: Prologue, Static: dev2, PeerStatic: host.Public, Payload: hello})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tr.Close()
-	var w struct {
-		Session string `json:"session"`
-		Resumed bool   `json:"resumed"`
-	}
-	if err := json.Unmarshal(reply, &w); err != nil {
-		t.Fatal(err)
-	}
-	if w.Resumed || w.Session == cl.S.ID {
-		t.Fatalf("another device resumed a session that is not its own: %+v", w)
+	cl2 := &Client{Static: dev2, HostStatic: host.Public}
+	cl2.init()
+	cl2.rc.SetSession(securelink.NewSession(cl.S.ID, nil))
+	connect(t, sv, cl2)
+	if cl2.S.ID == cl.S.ID {
+		t.Fatal("another device resumed a session that is not its own")
 	}
 }
 
@@ -298,12 +285,14 @@ func TestServeAsBindsTheDevice(t *testing.T) {
 	errc := make(chan error, 1)
 	go func() { errc <- sv.ServeAs(b, dev.Public) }()
 	cl2 := &Client{Static: dev2, HostStatic: host.Public}
-	_ = cl2.Connect(a) // the handshake may complete; the transport is closed after it
-	if err := <-errc; err == nil {
-		t.Fatal("ServeAs took another device")
+	if err := cl2.Connect(a); err == nil {
+		t.Fatal("another member completed a handshake on a transport set up for the first")
+	}
+	if err := <-errc; !errors.Is(err, securelink.ErrNotThisPeer) {
+		t.Fatalf("ServeAs took another device: %v", err)
 	}
 	if cl2.S != nil {
-		testwait.Until(t, "the other device's transport to end", 0, func() bool { return !cl2.S.Attached() })
+		t.Fatal("the other device got a session")
 	}
 	a, b = pipe()
 	go func() { errc <- sv.ServeAs(b, dev.Public) }()

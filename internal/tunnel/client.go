@@ -24,6 +24,14 @@ type Client struct {
 // Connect runs a handshake on c and resumes the session, or starts one
 // (the old one's streams are closed when the host no longer has it).
 func (cl *Client) Connect(c Conn) error {
+	cl.init()
+	ctx, cancel := handshakeCtx()
+	defer cancel()
+	_, _, err := cl.rc.Connect(ctx, c)
+	return err
+}
+
+func (cl *Client) init() {
 	cl.once.Do(func() {
 		cl.rc = &securelink.ResumeClient{Prologue: Prologue, Static: cl.Static, PeerStatic: cl.HostStatic,
 			OnSession: func(s *Session) {
@@ -33,8 +41,4 @@ func (cl *Client) Connect(c Conn) error {
 				cl.mu.Unlock()
 			}}
 	})
-	ctx, cancel := handshakeCtx()
-	defer cancel()
-	_, _, err := cl.rc.Connect(ctx, c)
-	return err
 }
