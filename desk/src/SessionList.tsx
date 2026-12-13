@@ -2,7 +2,7 @@
 // those closed but still running, each opened again with one click, and
 // ended for real only after asking. The top bar's session count opens it
 // (Sessions, below); the empty desk and the phone's overview show the
-// closed ones.
+// closed ones. Close… finishes one with a reason (close/CloseAsk.tsx).
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ClipPath } from "./ClipPath";
@@ -10,10 +10,10 @@ import { sessionName } from "./hosts";
 import { ago, cleanUpEmpty, hasMoreDund, listedInfoOf, moreDund, previousOf, sourceText, useDundInfo, useEmptyLogs, useLogged, type Logged } from "./recent";
 import { oneLine, sessionRows, sessionSnippet, statusWord, type SessionRow } from "./sessions";
 import * as store from "./store";
+import { CloseSession } from "./close/CloseAsk";
 
 export function SessionList({ rows, onOpen, how = "new", autoFocus = false }: { rows: SessionRow[]; onOpen?: () => void; how?: "new" | "tab" | "right" | "down"; autoFocus?: boolean }) {
   const [asking, setAsking] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (autoFocus) first.current?.focus();
@@ -38,30 +38,13 @@ export function SessionList({ rows, onOpen, how = "new", autoFocus = false }: { 
               <span className={"sessState " + r.status}>{r.win ? statusWord[r.status] : r.status === "ended" ? "ended" : "closed · " + statusWord[r.status]}</span>
             </button>
             {asking === r.key ? (
-              <div className="sessAsk" role="group" aria-label="End this session?">
-                <span className="small">
-                  End it? {r.status === "ended" ? "The desk forgets it." : "The agent stops, and its host deletes the conversation's log."}
-                </span>
-                <button onClick={() => setAsking(null)} autoFocus>
-                  Cancel
-                </button>
-                <button
-                  className="danger"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    await store.endSession(r.key);
-                    setBusy(false);
-                    setAsking(null);
-                  }}
-                >
-                  End session
-                </button>
+              <div className="sessAsk" role="group" aria-label="Close this session">
+                <CloseSession skey={r.key} done={() => setAsking(null)} />
               </div>
             ) : (
               <div className="sessActs">
-                <button className="sessEnd" onClick={() => setAsking(r.key)} title="End this session for good (asks first)">
-                  End…
+                <button className="sessEnd" onClick={() => setAsking(r.key)} title="Close this session with a reason; its log stays, so it can be found and resumed">
+                  Close…
                 </button>
                 <button className="primary" onClick={open}>
                   {r.win ? "Show" : "Open"}

@@ -9,6 +9,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { hostPath, sessionKey } from "./hosts";
 import type { State } from "./store";
 import { gwFetch } from "./net";
+import type { Archived } from "./close/close";
 
 export interface Logged {
   host: string;
@@ -37,6 +38,10 @@ export interface Logged {
   listed?: boolean;
   /** It looks open in another client: opening offers a fork (internal/acpgw/listed.go). */
   inUse?: boolean;
+  /** Closed with a reason (Close…; internal/acpgw/archive.go): the switcher lists it last, dimmed. */
+  archived?: Archived;
+  /** A session review: the id of the session it reviews (internal/acpgw/review.go). */
+  reviewOf?: string;
 }
 
 /** What a host's gateway says of an agent's own list. */

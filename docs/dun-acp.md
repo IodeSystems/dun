@@ -2625,15 +2625,13 @@ nice file browser (with search) and have recent locations". Code:
   again makes a new window for it (a tab on the phone). The exception
   is a session with nothing in it: its last window's close deletes it
   (Closing an empty session, below).
-- **Ending a session** is End in the session list, which asks first
-  (Cancel left, End session right): `session/close`, so its host forgets
-  it and deletes its log, then the desk drops it and its windows. A
-  session whose agent has exited is dropped even when its host cannot be
-  told.
+- **Finishing a session** is Close… (a reason) or Delete… (for good):
+  Closing, archiving and deleting sessions, below. End session… is gone,
+  folded into Close…, so there is one way to finish a session.
 - **The session list**: the top bar's count is a button ("2 sessions",
   and "1 closed" when some are). It opens a list grouped by host:
   **Active** (the desk's sessions, with a window or closed: status, folder,
-  Show or Open, End...) and **Previous** (sessions the host has logs of
+  Show or Open, Close…) and **Previous** (sessions the host has logs of
   that the desk does not hold: first prompt or title, agent, folder, when;
   "running" if the gateway still holds one). Opening a previous session is
   `session/load` with its id and folder: the gateway reattaches a live
@@ -2847,8 +2845,8 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
     first prompt) and at its right edge one dot for its state: amber while
     it waits on you, pulsing blue while it works, a red ring while it
     reconnects, none when idle; a loop's ↻ just before it. On hover or
-    focus ⋯ (the row's menu: Open, Remove from list, End session…, Stop
-    loop) and × (Remove) replace them. The current one's name is bold; a closed
+    focus ⋯ (the row's menu: Open, Remove from list, Stop loop, Close…,
+    Delete…) and × (Remove) replace them. The current one's name is bold; a closed
     one's dimmer, an ended one's faint. Under the name, as the side bar's
     setting says (`nav/snippet.ts`, kept in this browser; in Keyboard
     shortcuts and the System dialog, and the palette's `> Side bar, under
@@ -2956,10 +2954,11 @@ archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
   the desk; there is nothing to tell its gateway.
 - **Asks first** only while it works or waits on the person: "It is
   working. Remove it from the list? It keeps running on box; Previous
-  sessions… brings it back.", Cancel left, Remove right (primary). The
-  rest is undone with Undo instead of asked.
-- **End session…** is the session list's End: the same text, Cancel left,
-  **End session** right (danger), in the row; `store.endSession`.
+  sessions… brings it back.", as a choice list: Remove first, Cancel last
+  and muted. The rest is undone with Undo instead of asked.
+- **Close…** and **Delete…** in the menu finish a session (Closing,
+  archiving and deleting sessions, below). Remove from list stays as it
+  is: it only hides.
 - **Where.**
   - **×**: on a row's hover or focus, over the end of the row (its
     badge), `aria-label` "Remove <title> from the list". Tab reaches it
@@ -2967,10 +2966,10 @@ archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
     are there).
   - **The menu**: right-click, a long press (550 ms, touch), Shift+F10 or
     the Menu key on a row, the collapsed rail's icons too: Open (Show),
-    Remove from list, End session…. ↑ ↓ Home End move, Enter picks, Esc
-    or Tab closes it and gives the row the focus back; a click outside
-    closes it. From the collapsed rail, End session… (and a Remove that
-    asks) expands the side bar to ask in the row.
+    Remove from list, Stop loop, Close…, Delete…. ↑ ↓ Home End move,
+    Enter picks, Esc or Tab closes it and gives the row the focus back; a
+    click outside closes it. From the collapsed rail, Close…, Delete… (and
+    a Remove that asks) expand the side bar to ask in the row.
   - **The swipe** (touch, the drawer and the desktop's side bar): a
     swipe left slides the row to show **Remove** on its right; a tap on it
     removes. A tap anywhere else, a tap on the row or a swipe back closes
@@ -3003,8 +3002,7 @@ archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
   session/close, the toast, Undo's order, reattach and window, an empty
   one deleted, an ended one; the rows: the ×'s label, asking while
   working, the row's click still opening, the menu by right-click,
-  Shift+F10 and the Menu key, its keys and focus, End asking Cancel left
-  and End session right, the swipe showing Remove and removing only on
+  Shift+F10 and the Menu key, its keys and focus, Delete… confirming, the swipe showing Remove and removing only on
   its tap, one row open, a tap elsewhere and a swipe back closing, a
   vertical move and a rightward swipe left to the list and the drawer).
   Checked in headless Chrome against a gateway with the fake agent: four
@@ -3037,6 +3035,154 @@ height. What the bar held moved to the side bar's ends
 - The "Main" desk tab, a placeholder for several desks, went with the bar.
 - The bottom hint bar stayed then; it went on 2026-12-12 (no standing
   help: Keyboard shortcuts has the keys). The phone is unchanged.
+
+## Closing, archiving and deleting sessions (as built)
+
+Carl 2026-12-12: "100 sessions wouldn't be active in the backend, they
+would be in the following states: active, waiting for user interaction,
+waiting for user, plan finished, working on plan (subagents active),
+archived, and deleted - when we close a session, we should be able to
+cite the reason quickly." His choices: the review runs when the person
+asks for it on close, its proposals land in a review session, and the
+review uses the same agent as the reviewed session. Code:
+`internal/acpgw/archive.go`, `internal/acpgw/review.go`;
+`desk/src/close/` (`close.ts`, `CloseAsk.tsx`), `forms/ChoiceList.tsx`,
+`store.ts` (`closeSession`, `deleteSession`). The design is the
+decisions.md entry "Close with a reason; review on request".
+
+### Session states
+
+A session the desk shows is in one of these states. The side bar groups
+them (the grouping is its own change); the gateway gives what it needs:
+
+- **Active**: a turn runs. **Working on a plan**: a turn runs with
+  subagents.
+- **Waiting for interaction**: a question (a permission, a form) is open.
+- **Waiting for the person**: its turn ended; it is the person's turn.
+  **Plan finished** is that, after a plan.
+- **Archived**: closed with a reason (Close…). Its log stays, so it is
+  searchable and resumable. `/sessions` rows carry `archived: {reason,
+  note?, at, review?}`, and the live session hears it as
+  `_dunacp/session_mark`.
+- **Deleted**: gone from the gateway's record (Delete…).
+
+### Close…
+
+- **Where.** The side bar row's ⋯ menu, and the session list's Close… (it
+  replaced End…). Both ask in the row. Where no row shows the session,
+  the switcher's "Close this session…" (the focused window's) opens a
+  minimal dialog with the same prompt.
+- **The prompt** is a choice list (Asking the person: one choice list,
+  below): "Close “name” because…", then **Done, Abandoned, Superseded,
+  Duplicate, Blocked**, stacked. One click on a reason closes, and so does
+  its number key, 1–5. Enter takes the highlighted one; Esc cancels.
+  - An optional one-line **Note** can be typed before the click.
+  - **Review this session**, at the foot, is ticked by default for Done
+    and Abandoned and unticked for the others. Until the person touches
+    it, it shows the highlighted reason's default. When the person toggles
+    it and then picks a reason, that choice is remembered for that reason
+    (localStorage `dun-acp.closeReview`) and is its default from then on.
+- **What it does.** The desk asks the gateway
+  `_dunacp/session/archive {sessionId, reason, note?, review, title, cwd}`.
+  The gateway:
+  - keeps `{reason, note, at}` in `<home>/archive.json`, beside
+    titles.json and loops.json;
+  - stops the session's dun_loop, since a firing would bring it back;
+  - lets the session go: its desks hear `_dunacp/session_mark` with
+    `archived` (another desk drops it too), what waited on it fails, and
+    its own process stops. On a shared process the agent is sent
+    `session/close`, which an agent takes as a detach;
+  - keeps its log, so `/sessions` lists it with `archived`.
+  The desk then drops it and its windows, and says "Closed “name” · Done."
+- **Archived sessions** are not in the side bar. In the switcher they come
+  after the other sessions, dimmed, the reason first in the snippet:
+  "Done · merged as #412 · the last message…".
+- **Unarchive** is opening it. Opening an archived session from the
+  switcher is `session/load`, which resumes it as any earlier session and
+  clears its archive. `_dunacp/session/unarchive {sessionId}` does it
+  without opening.
+- **One way to finish.** End session… was folded into Close…: ending a
+  session with no reason deleted its log, which lost the work it did.
+  Close… keeps the log. **Remove from list** stays as it was: it only
+  hides a session from this desk, which keeps running on its host.
+
+### Delete…
+
+- In the ⋯ menu, with a confirm in the row: "Delete “name”? Deletes the
+  gateway's log, name, loop and archive of it, for good. The agent's own
+  files (Claude Code's transcripts, dun's session files) stay." Delete
+  first, Cancel last and muted.
+- `_dunacp/session/delete {sessionId}`: the gateway ends the session as
+  `session/close` did (its log and its `.mcp.json` go) and removes its
+  entries in titles.json, loops.json and archive.json (and the favorites,
+  once the gateway keeps them).
+- **It never deletes the agent's own files.** Claude Code's transcripts
+  under `~/.claude`, and dun's session files, belong to the agent; the
+  agent's own session list may still show the session.
+
+### The session review
+
+When Close… is ticked for review, the gateway starts a new session with
+the same agent in the same folder (`startReview`, through the same
+`startPrompted` a new subproject uses):
+
+- It is titled **"Review: <closed session's name>"** and marked as a
+  review of the closed session's id: archive.json's `reviews`,
+  `/sessions` rows' `reviewOf`, and `_dunacp/session_mark` in its log, sent
+  again after a session/load. Being titled, it is never nudged for a name.
+  The closed session's archive records the review's id (`review`).
+- The desk holds it and attaches it, without opening a window: nothing
+  opens on its own. It is a normal session, so it shows working, then
+  waiting on the person.
+- **Its first prompt** is two blocks:
+  - the review instructions, marked as instructions (`dunacp/instructions`,
+    kind `review`) so the desk shows them collapsed;
+  - the handoff: the closed session's name, agent, id and folder; its raw
+    log's path and size; the path, size and line count of a compact
+    transcript the gateway writes to `<home>/reviews/<agent>/<id>.md`
+    (the person's and the agent's messages and the tool calls, without
+    thoughts or tool output); and the project's review log. The
+    transcript is never pasted into the prompt.
+- **The instructions** are the project's own when it has them, else the
+  default template. The lookup is the subprojects' (`nearestText` in
+  `projectsrun.go`): from the session's folder up, the nearest folder
+  that has them wins, and within a folder `.dun/session-review.md` comes
+  before a `## Session review` section in AGENTS.md, then CLAUDE.md. An
+  empty file does not count.
+- **The review log** is `.dun/reviews.log`: the nearest one up from the
+  folder, else at the top of the git checkout, else in the folder. The
+  handoff gives its path and its last 50 lines, or says it is the first
+  review. The review appends one line per review.
+- **The default template**, as the agent reads it:
+
+    Review the closed session below. Read its transcript first.
+
+    Identify:
+    1. The task kind, in a few generic words (for example "add a DB migration", "fix a flaky test").
+    2. Churn: repeated failures, re-discovery, wrong turns, and what caused each.
+    3. Hard-won research worth keeping.
+    4. Whether the project's rules, docs, helpers and tooling made this task easy and obvious for its complexity.
+
+    Read the review log first, and call out a task kind that recurs in it.
+
+    Then either propose numbered, concrete changes, or conclude that the project's resources were sufficient and efficient for this task and propose nothing. Proposals can be rules (AGENTS.md or CLAUDE.md), docs, a helper script or make target, or a fix in the project. Prefer a generic helper for the task kind over a one-off note: if the session had to work out how to do a kind of task, make that kind easy and obvious next time.
+
+    Do not edit anything yet. End your turn with the proposals and wait for the person to say which to apply ("apply 1 and 3"). Then apply those on a new git branch named review/<short-name>, and commit.
+
+    At the end, append one line to the review log: the date, the task kind, the verdict (sufficient or improved), and the titles of the applied proposals, or "none". For example:
+    2026-12-12 | add a DB migration | improved | make migration target; AGENTS.md migration rule
+
+- **Then** the review ends its turn waiting on the person, who answers
+  "apply 1 and 3" or closes it. It edits nothing before that.
+- **Tests**: `internal/acpgw/archive_test.go` (archive and unarchive by
+  load and by method, delete, the template lookup order, the review log's
+  place, the review start: title, mark, no nudge, the project's
+  instructions, the transcript file not pasted, the review log's tail);
+  `desk/src/close/close.test.tsx` (the prompt's reasons, keys, note, the
+  review default per reason and the remembered choice, the archive
+  request, the review held with no window, archived sessions out of the
+  side bar and dimmed last in the switcher, another desk's close);
+  `forms/ChoiceList.test.tsx`; `nav/remove.test.tsx` (Delete…'s confirm).
 
 ## Pop-out windows (as built)
 

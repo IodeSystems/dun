@@ -1,6 +1,7 @@
 // A session's state, folded from ACP's session/update notifications (and
 // the gateway's _dunacp/ ones). Pure, so it can be tested and replayed.
 
+import type { Archived } from "./close/close";
 import { sessionKey } from "./hosts";
 import type { Queued } from "./queue";
 import { outcomeText } from "./forms/form";
@@ -254,6 +255,10 @@ export interface Session {
   queued: Queued[];
   stopping?: boolean; // Stop (or Send now) was asked: what is sent waits for the next prompt
   loop?: Loop; // its dun_loop, from the gateway's _dunacp/loop (internal/acpgw/loops.go)
+  // Its marks (internal/acpgw/archive.go, _dunacp/session_mark): archived
+  // with a reason (Close…), and the id of the session it reviews.
+  archived?: Archived;
+  reviewOf?: string;
 }
 
 /** A session's loop: the gateway sends it prompt every so often. */
@@ -622,6 +627,10 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
         break;
       case "_dunacp/loop":
         d.s.loop = toLoop(n.params?.loop);
+        break;
+      case "_dunacp/session_mark":
+        d.s.archived = n.params?.archived && typeof n.params.archived.reason === "string" ? n.params.archived : undefined;
+        d.s.reviewOf = typeof n.params?.reviewOf === "string" && n.params.reviewOf ? n.params.reviewOf : undefined;
         break;
       case "_dunacp/form": {
         const p = n.params ?? {};

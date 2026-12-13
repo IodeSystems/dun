@@ -4,8 +4,8 @@
 // desk, as kept), and the switcher, the top bar's session list, the empty
 // desk and the phone's overview offer it again; one with nothing in it
 // (no message, no draft, nothing running) goes when its last window
-// closes (emptyclose.ts). Only End, which asks
-// first, ends it (store.endSession).
+// closes (emptyclose.ts). Only Close… (a reason; store.closeSession) and
+// Delete… (store.deleteSession) finish it.
 
 import { sessionName, winSessionKey } from "./hosts";
 import type { Logged } from "./recent";

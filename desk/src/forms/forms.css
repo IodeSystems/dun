@@ -87,3 +87,22 @@
 .mdfExplain { color: var(--text-2); border-left: 2px solid var(--line2); padding-left: 8px; }
 .phone .ask.mdForm .ffChoice { min-height: 44px; }
 .phone .ask.mdForm input[type="text"] { font-size: var(--fs-input); }
+
+/* The choice list (ChoiceList.tsx): one ask, stacked answers, no boxes. */
+.choices { display: flex; flex-direction: column; gap: 2px; outline: 0; min-width: 0; }
+.chQ { font-weight: 600; font-size: var(--fs-md); margin-bottom: var(--sp-1); overflow-wrap: anywhere; }
+.chRows { display: flex; flex-direction: column; }
+.chRow { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; padding: 5px var(--sp-2); border: 0; border-radius: var(--r-2); background: transparent; color: var(--text); text-align: left; font: inherit; font-size: var(--fs-md); cursor: pointer; min-height: 30px; box-sizing: border-box; }
+.chRow:hover { background: var(--hover); }
+.chRow.on { background: var(--select); }
+.chRow.muted { color: var(--muted); }
+.chNum { color: var(--faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; min-width: 1ch; }
+.chText { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.chDetail { color: var(--muted); font-size: var(--fs-sm); }
+.chRec { color: var(--ok); font-size: var(--fs-sm); }
+.chFree { margin: var(--sp-1) 0 0 calc(var(--sp-2) + 1ch + var(--sp-3)); border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-ui); padding: 4px 0; outline: 0; }
+.chFree::placeholder { color: var(--faint); }
+.chFoot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.chFoot label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.chEsc { border: 0; background: transparent; color: var(--faint); font-size: var(--fs-sm); padding: 0; cursor: pointer; }
+.chEsc:hover { color: var(--text); }

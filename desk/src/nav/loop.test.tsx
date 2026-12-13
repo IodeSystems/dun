@@ -85,10 +85,10 @@ describe("a session's loop in its row", () => {
 
   it("offers Stop loop in the menu, which asks the gateway and drops the mark", async () => {
     act(() => root.render(<Rows />));
-    expect(menuOf("s2").map((e) => e.textContent)).toEqual(["Open", "Remove from list", "End session…"]);
+    expect(menuOf("s2").map((e) => e.textContent)).toEqual(["Open", "Remove from list", "Close…", "Delete…"]);
     act(() => setUi({ menu: null }));
     const items = menuOf("s1");
-    expect(items.map((e) => e.textContent)).toEqual(["Open", "Remove from list", "Stop loop", "End session…"]);
+    expect(items.map((e) => e.textContent)).toEqual(["Open", "Remove from list", "Stop loop", "Close…", "Delete…"]);
     act(() => items[2].click());
     await act(async () => {});
     expect(asked).toEqual([["_dunacp/loop/stop", { sessionId: "s1" }]]);

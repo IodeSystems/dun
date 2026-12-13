@@ -7289,3 +7289,49 @@ so a handful of sessions made five 70 px slivers.
   scrolls and "+N" lists them all, waiting first, with an amber dot when
   a hidden tab waits. Shrinking tabs to fit, as browsers do, turns twenty
   tabs into twenty dots that say nothing.
+
+## Close with a reason; review on request (Carl 2026-12-12)
+
+Carl: "when we close a session, we should be able to cite the reason
+quickly", and a review like his /session-check-and-fix skill that looks
+for churn and hard-won research and proposes changes to the project's
+rules, docs and helpers, "not expected to ALWAYS produce suggestions". His
+choices: the review runs when the person asks for it on close, its
+proposals land in a review session, and it uses the same agent as the
+reviewed session. Built as docs/dun-acp.md "Closing, archiving and
+deleting sessions (as built)".
+
+- **Closing archives; it never deletes.** End session… deleted the
+  gateway's log, which threw away the one record of what the session did,
+  and gave no reason. Close… keeps the log and the reason, so a closed
+  session stays searchable and resumable, and the reasons can be counted
+  later. Deleting is a separate, confirmed action.
+- **One way to finish a session.** End session… was folded into Close…
+  rather than kept beside it: two destructive-sounding actions with
+  different results would be guessed at. Remove from list stays, because
+  it does something else: it only hides a session from this desk.
+- **One click closes.** The reason is the click. A separate Confirm would
+  make the common case two steps, and Close… loses nothing: opening the
+  session brings it back.
+- **The review's default follows the reason.** Done and Abandoned are the
+  sessions with something to learn: a finished task's path, or why it
+  failed. Superseded, Duplicate and Blocked usually say more about
+  planning than about the project's tooling. The person's toggle is
+  remembered per reason, since habits differ by reason, not overall.
+- **The review is a session, not a report.** Its proposals need the
+  person's choice ("apply 1 and 3") and then an agent to apply them, which
+  a session already is. It lands in the side bar like any session, and
+  nothing opens by itself.
+- **The transcript goes by path.** A long session's transcript would fill
+  the review's context before it starts. The gateway writes a compact
+  rendering (messages and tool calls, without thoughts or output) and
+  gives its path and size; the agent reads as much as it needs.
+- **The project's own instructions win**, found the way subproject
+  instructions are (nearest folder up), so a project can tune what a
+  review looks for without a gateway setting. `.dun/reviews.log`, one line
+  per review, lets the next review see a task kind that keeps coming back,
+  which is what generic helpers are for.
+- **Delete is the gateway's record only.** The agent's own transcripts
+  are its files, possibly shared with another client (Claude Code's
+  `~/.claude`). The gateway does not own them, so it never removes them,
+  and the confirm says so.

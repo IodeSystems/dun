@@ -122,7 +122,8 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, no
   const winOf = new Map<string, string>();
   for (const w of Object.values(st.wins)) if (w.kind === "session" && wm.leafOf(st.layout, w.id)) winOf.set(winSessionKey(w), w.id);
 
-  const sessions: NavSession[] = Object.entries(st.sessions).map(([key, s]) => {
+  // An archived session is not the side bar's (Close…; the switcher lists it, dimmed).
+  const sessions: NavSession[] = Object.entries(st.sessions).filter(([, s]) => !s.archived).map(([key, s]) => {
     const win = winOf.get(key);
     return { key, s, status: status(s), title: sessionName(s), snippet: sessionSnippet(s, logs.get(key)), win, current: !!win && win === focused, at: at.get(key) };
   });
@@ -210,7 +211,7 @@ export function sessionTip(n: NavSession, word: string): string {
 export function runningElsewhere(logged: Record<string, Logged[]>, sessions: State["sessions"], limit = 6): Logged[] {
   return Object.values(logged)
     .flatMap((ls) => previousOf(ls, sessions))
-    .filter((l) => (l.dund || l.listed) && (l.status === "live" || l.status === "idle"))
+    .filter((l) => (l.dund || l.listed) && !l.archived && (l.status === "live" || l.status === "idle"))
     .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))
     .slice(0, limit);
 }
