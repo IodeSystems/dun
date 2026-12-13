@@ -57,6 +57,13 @@ type loopEntry struct {
 	Next   time.Time `json:"next"`
 	// Pending: it came due while a turn ran; it fires at the turn's end.
 	Pending bool `json:"pending,omitempty"`
+	// Gate is a bash command run in Cwd before each firing, which fires
+	// only when it exits 0 (loopgate.go); the person allowed it. Skips
+	// counts the firings it held back, LastExit is its last exit code.
+	Gate     string `json:"gate,omitempty"`
+	Cwd      string `json:"cwd,omitempty"`
+	Skips    int    `json:"skips,omitempty"`
+	LastExit *int   `json:"lastExit,omitempty"`
 }
 
 func (e *loopEntry) every() time.Duration {
@@ -66,14 +73,17 @@ func (e *loopEntry) every() time.Duration {
 
 // loopInfo is a loop as the desks see it.
 type loopInfo struct {
-	Every  string    `json:"every"`
-	Prompt string    `json:"prompt"`
-	Next   time.Time `json:"next"`
-	Left   int       `json:"left,omitempty"`
+	Every    string    `json:"every"`
+	Prompt   string    `json:"prompt"`
+	Next     time.Time `json:"next"`
+	Left     int       `json:"left,omitempty"`
+	Gate     string    `json:"gate,omitempty"`
+	Skips    int       `json:"skips,omitempty"`
+	LastExit *int      `json:"lastExit,omitempty"`
 }
 
 func (e *loopEntry) info() *loopInfo {
-	return &loopInfo{Every: e.Every, Prompt: e.Prompt, Next: e.Next, Left: e.Left}
+	return &loopInfo{Every: e.Every, Prompt: e.Prompt, Next: e.Next, Left: e.Left, Gate: e.Gate, Skips: e.Skips, LastExit: e.LastExit}
 }
 
 type loopHub struct {
@@ -192,8 +202,17 @@ func (h *loopHub) saveLocked() {
 	}
 }
 
-// set starts (or replaces) session (agent, sid)'s loop.
+// set starts (or replaces) session (agent, sid)'s loop, with no gate.
 func (h *loopHub) set(agent, sid, prompt, every string, count int) (*loopInfo, error) {
+	e, err := newLoop(agent, sid, prompt, every, count)
+	if err != nil {
+		return nil, err
+	}
+	return h.install(e), nil
+}
+
+// newLoop is a loop from dun_loop's arguments, not started.
+func newLoop(agent, sid, prompt, every string, count int) (*loopEntry, error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		return nil, errors.New("a loop needs a prompt")
@@ -208,16 +227,40 @@ func (h *loopHub) set(agent, sid, prompt, every string, count int) (*loopInfo, e
 	if count < 0 {
 		return nil, errors.New("count: 0 (until stopped) or more")
 	}
+	return &loopEntry{Agent: agent, SID: sid, Prompt: prompt, Every: shortDuration(d), Left: count}, nil
+}
+
+// install starts e, replacing the session's loop: its first firing is
+// every from now.
+func (h *loopHub) install(e *loopEntry) *loopInfo {
 	h.mu.Lock()
 	h.loadLocked()
-	e := &loopEntry{Agent: agent, SID: sid, Prompt: prompt, Every: shortDuration(d), Left: count, Next: h.now().Add(d)}
-	h.m[agent+":"+sid] = e
+	e.Next = h.now().Add(e.every())
+	h.m[e.Agent+":"+e.SID] = e
+	h.saveLocked()
+	info := e.info()
+	h.mu.Unlock()
+	h.tell(e.Agent, e.SID, info)
+	h.poke()
+	return info
+}
+
+// setGate sets (or, with "", clears) the gate of session (agent, sid)'s
+// loop; false when it has none.
+func (h *loopHub) setGate(agent, sid, gate, cwd string) bool {
+	h.mu.Lock()
+	h.loadLocked()
+	e := h.m[agent+":"+sid]
+	if e == nil {
+		h.mu.Unlock()
+		return false
+	}
+	e.Gate, e.Cwd, e.Skips, e.LastExit = gate, cwd, 0, nil
 	h.saveLocked()
 	info := e.info()
 	h.mu.Unlock()
 	h.tell(agent, sid, info)
-	h.poke()
-	return info, nil
+	return true
 }
 
 // shortDuration is d as a person writes it: 5m, 1h, 1h30m, 90s.
@@ -292,9 +335,10 @@ func (h *loopHub) tell(agent, sid string, in *loopInfo) {
 
 // What a firing found.
 const (
-	loopFired = iota
-	loopBusy  // a turn runs: it waits for the end
-	loopGone  // no such session any more
+	loopFired   = iota
+	loopBusy    // a turn runs: it waits for the end
+	loopGone    // no such session any more
+	loopSkipped // its gate exited non-zero
 )
 
 // tick fires the loops that are due.
@@ -343,11 +387,11 @@ func (h *loopHub) fire(e loopEntry, now time.Time) {
 	}
 	h.busy[k] = true
 	h.mu.Unlock()
-	r := h.send(e)
+	r, code := h.send(e)
 	h.mu.Lock()
 	delete(h.busy, k)
 	cur := h.m[k]
-	if cur == nil || cur.Prompt != e.Prompt || cur.Every != e.Every || !cur.Next.Equal(e.Next) {
+	if cur == nil || cur.Prompt != e.Prompt || cur.Every != e.Every || cur.Gate != e.Gate || !cur.Next.Equal(e.Next) {
 		h.mu.Unlock()
 		return // replaced or stopped meanwhile
 	}
@@ -361,6 +405,15 @@ func (h *loopHub) fire(e loopEntry, now time.Time) {
 		cur.Pending = true
 		if !cur.Next.After(now) {
 			cur.Next = now.Add(cur.every())
+		}
+	case loopSkipped: // its gate did not pass: the next one as usual
+		cur.Pending = false
+		cur.Next = now.Add(cur.every())
+		cur.Skips++
+		cur.LastExit = &code
+		tell = cur.info()
+		if loopDebug {
+			h.s.Logf("dun-acp: loop of %s %s skipped: its gate exited %d", e.Agent, e.SID, code)
 		}
 	default:
 		cur.Pending = false
@@ -378,7 +431,7 @@ func (h *loopHub) fire(e loopEntry, now time.Time) {
 	}
 	h.saveLocked()
 	h.mu.Unlock()
-	if r == loopFired {
+	if r == loopFired || r == loopSkipped {
 		h.tell(e.Agent, e.SID, tell)
 	} else if ended {
 		h.tell(e.Agent, e.SID, nil)
@@ -392,44 +445,57 @@ func loopBlock(e loopEntry) json.RawMessage {
 	return b
 }
 
-// send gives e's session its prompt as a turn, now, if no turn runs.
-func (h *loopHub) send(e loopEntry) int {
+// send gives e's session its prompt as a turn, now, if no turn runs and
+// its gate (if any) exits 0; the exit code with loopSkipped.
+func (h *loopHub) send(e loopEntry) (int, int) {
 	a := h.s.agent(e.Agent)
 	if a == nil {
-		return loopGone
+		return loopGone, 0
 	}
-	try := func() (int, bool) {
+	const absent = -1
+	// try prompts it when it is held and idle; with prompt false it only looks.
+	try := func(prompt bool) int {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		s := a.sessions[e.SID]
 		switch {
 		case s != nil && s.info != nil:
 			if s.prompting || s.steerTurn != "" || len(s.held) > 0 || s.waking {
-				return loopBusy, true
+				return loopBusy
 			}
-			a.promptAs(&msgWaiter{id: "loop-" + newConnID(), wake: make(chan struct{}, 1)}, e.SID, []json.RawMessage{loopBlock(e)})
-			return loopFired, true
+			if prompt {
+				a.promptAs(&msgWaiter{id: "loop-" + newConnID(), wake: make(chan struct{}, 1)}, e.SID, []json.RawMessage{loopBlock(e)})
+			}
+			return loopFired
 		case s != nil && s.restoring != nil:
-			return loopBusy, true
+			return loopBusy
 		}
-		return 0, false
+		return absent
 	}
-	if r, ok := try(); ok {
-		return r
+	r := try(false)
+	if r == loopBusy {
+		return loopBusy, 0
 	}
-	if !a.logs.exists(e.SID) {
-		return loopGone
+	if r == absent && !a.logs.exists(e.SID) {
+		return loopGone, 0
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), initTimeout+time.Minute)
-	defer cancel()
-	if err := a.bringBack(ctx, e.SID); err != nil {
-		h.s.Logf("dun-acp: loop of %s %s: %v", e.Agent, e.SID, err)
-		return loopBusy // tried again when it is next due
+	if e.Gate != "" {
+		if code, _ := runGate(e.Cwd, e.Gate); code != 0 {
+			return loopSkipped, code
+		}
 	}
-	if r, ok := try(); ok {
-		return r
+	if r == absent {
+		ctx, cancel := context.WithTimeout(context.Background(), initTimeout+time.Minute)
+		defer cancel()
+		if err := a.bringBack(ctx, e.SID); err != nil {
+			h.s.Logf("dun-acp: loop of %s %s: %v", e.Agent, e.SID, err)
+			return loopBusy, 0 // tried again when it is next due
+		}
 	}
-	return loopBusy
+	if r = try(true); r == absent {
+		return loopBusy, 0
+	}
+	return r, 0 // busy: a turn started meanwhile; its end runs the gate again
 }
 
 // bringBack brings back a session the gateway does not hold from its log,
@@ -458,7 +524,7 @@ func (a *Agent) bringBack(ctx context.Context, sid string) error {
 
 // ---- the tools, in dun-acp-msg
 
-const loopsInstructions = " Names and loops: dun_rename sets your session's title (3 words or fewer); dun_loop sends your session a prompt every so often (every: 5m, 1h; count: how many times), and dun_loop_stop stops it."
+const loopsInstructions = " Names and loops: dun_rename sets your session's title (3 words or fewer); dun_loop sends your session a prompt every so often (every: 5m, 1h; count: how many times; gate: a bash command that must exit 0 first, which the person allows), dun_loop_gate changes the gate, and dun_loop_stop stops it."
 
 func loopTools() []map[string]any {
 	str := func(d string) map[string]any { return map[string]any{"type": "string", "description": d} }
@@ -472,6 +538,11 @@ func loopTools() []map[string]any {
 				"prompt": str("what each turn is asked"),
 				"every":  str("how often: 5m, 1h, 1h30m (at least 1m)"),
 				"count":  map[string]any{"type": "integer", "description": "stop after this many firings (default: until dun_loop_stop)"},
+				"gate":   str("a bash command run in your session's folder before each firing; it fires only when the command exits 0. The person is asked to allow it first"),
+			}}},
+		{"name": "dun_loop_gate", "description": "Set or clear (\"\") the gate of your session's loop: a bash command run in your session's folder before each firing, which fires only when it exits 0. A new gate waits for the person to allow it.",
+			"inputSchema": map[string]any{"type": "object", "required": []string{"gate"}, "properties": map[string]any{
+				"gate": str("the command; \"\" clears it"),
 			}}},
 		{"name": "dun_loop_stop", "description": "Stop your session's loop (dun_loop).",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}},
@@ -479,15 +550,16 @@ func loopTools() []map[string]any {
 }
 
 // loopTool answers a names or loops tool; false when name is not one.
-func (s *Server) loopTool(b mcpBinding, name string, raw json.RawMessage) (any, bool) {
+func (s *Server) loopTool(ctx context.Context, b mcpBinding, name string, raw json.RawMessage) (any, bool) {
 	var p struct {
-		Title  string `json:"title"`
-		Prompt string `json:"prompt"`
-		Every  string `json:"every"`
-		Count  int    `json:"count"`
+		Title  string  `json:"title"`
+		Prompt string  `json:"prompt"`
+		Every  string  `json:"every"`
+		Count  int     `json:"count"`
+		Gate   *string `json:"gate"`
 	}
 	switch name {
-	case "dun_rename", "dun_loop", "dun_loop_stop":
+	case "dun_rename", "dun_loop", "dun_loop_gate", "dun_loop_stop":
 	default:
 		return nil, false
 	}
@@ -511,15 +583,24 @@ func (s *Server) loopTool(b mcpBinding, name string, raw json.RawMessage) (any, 
 		}
 		return toolText("this session is " + t + " now"), true
 	case "dun_loop":
-		in, err := s.loops.set(b.agent, b.sid, p.Prompt, p.Every, p.Count)
+		e, err := newLoop(b.agent, b.sid, p.Prompt, p.Every, p.Count)
 		if err != nil {
 			return toolErr(err.Error()), true
 		}
+		if p.Gate != nil && strings.TrimSpace(*p.Gate) != "" {
+			return s.gatedLoop(ctx, a, e, strings.TrimSpace(*p.Gate)), true // loopgate.go
+		}
+		in := s.loops.install(e)
 		times := "until dun_loop_stop"
 		if in.Left > 0 {
 			times = fmt.Sprintf("%d times", in.Left)
 		}
 		return toolText(fmt.Sprintf("looping every %s, %s; next at %s", in.Every, times, in.Next.Local().Format("15:04"))), true
+	case "dun_loop_gate":
+		if p.Gate == nil {
+			return toolErr("gate: give the command, or \"\" to clear it"), true
+		}
+		return s.loopGate(ctx, a, b.sid, strings.TrimSpace(*p.Gate)), true // loopgate.go
 	default:
 		if !s.loops.stopLoop(b.agent, b.sid) {
 			return toolText("this session has no loop"), true

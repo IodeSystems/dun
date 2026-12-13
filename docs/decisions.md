@@ -7159,6 +7159,21 @@ and loops (as built)".
   - A loop's session is brought back from its log when the gateway does
     not hold it, so a loop outlives a restart with no desk open.
   - A loop whose session ended is dropped.
+- **A loop's gate is the person's to allow** (Carl's follow-up, after
+  dun's `dunctl loop gate`). A gate is a bash command that the gateway
+  runs before each firing, outside the agent's own permission prompts:
+  Claude Code would ask before running that command itself. So a gate is
+  set or changed only through a permission question on the session's
+  desks, the kind the gateway already relays, showing the command and
+  the folder.
+  - Without that question, `dun_loop` would be a way around every
+    agent's bash approval.
+  - A loop with no gate, and clearing a gate, ask nothing: neither runs
+    anything new.
+  - The question waits for a desk rather than failing, so a session no
+    one watches can still be allowed later.
+  - The gate runs in its own process group with a 60 s limit, so a hung
+    gate cannot hold the loop or leave processes behind.
 - **The desk's part is a mark.** It shows a ↻ with a tooltip and Stop
   loop in the row's menu, with no loop editor: the agent sets loops, and
   the person can see and stop them.

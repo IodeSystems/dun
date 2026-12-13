@@ -86,6 +86,10 @@ func (a *Agent) fromDesk(c peer, m msg) {
 	}
 	delete(a.in, idKey(m["id"]))
 	a.settle(r, c, m)
+	if r.answer != nil {
+		go r.answer(m) // the gateway's own question (loopgate.go)
+		return
+	}
 	_ = a.send(r.proc, m.withID(r.agentID))
 }
 

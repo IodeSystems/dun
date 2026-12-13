@@ -261,13 +261,25 @@ export interface Loop {
   every: string; // "5m"
   prompt: string;
   next?: string; // when it fires next (RFC 3339)
+  gate?: string; // a command that must exit 0 before each firing (internal/acpgw/loopgate.go)
+  skips?: number; // firings its gate held back
+  lastExit?: number; // the gate's last exit code (-1: timed out)
 }
 
-/** A loop as a tooltip: "Loops every 5m: check CI". */
-export const loopTip = (l: Loop) => `Loops every ${l.every}: ${l.prompt}`;
+/** A loop as a tooltip: "Loops every 5m, if `make check` passes: check CI". */
+export function loopTip(l: Loop): string {
+  const gate = l.gate ? `, if \`${l.gate}\` passes` : "";
+  const skipped = l.skips ? ` (skipped ${l.skips} ${l.skips === 1 ? "time" : "times"}; last exit ${l.lastExit === -1 ? "timed out" : l.lastExit})` : "";
+  return `Loops every ${l.every}${gate}: ${l.prompt}${skipped}`;
+}
 
 function toLoop(l: any): Loop | undefined {
-  return l && typeof l === "object" && typeof l.every === "string" && typeof l.prompt === "string" ? { every: l.every, prompt: l.prompt, next: typeof l.next === "string" ? l.next : undefined } : undefined;
+  if (!l || typeof l !== "object" || typeof l.every !== "string" || typeof l.prompt !== "string") return undefined;
+  const out: Loop = { every: l.every, prompt: l.prompt, next: typeof l.next === "string" ? l.next : undefined };
+  if (typeof l.gate === "string" && l.gate) out.gate = l.gate;
+  if (typeof l.skips === "number" && l.skips > 0) out.skips = l.skips;
+  if (typeof l.lastExit === "number") out.lastExit = l.lastExit;
+  return out;
 }
 
 /** An agent install as a session's pin names it. */

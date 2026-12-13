@@ -141,6 +141,10 @@ type inReq struct {
 	// fields are secret), for its outcome (forms.go).
 	formID string
 	schema json.RawMessage
+	// answer takes a desk's answer to a question the gateway asks of its
+	// own (askPerson: a loop's gate), in place of an agent; it is run on
+	// its own goroutine.
+	answer func(msg)
 }
 
 type session struct {

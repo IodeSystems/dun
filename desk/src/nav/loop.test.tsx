@@ -73,6 +73,13 @@ describe("a session's loop in its row", () => {
     expect(row("s2").querySelector(".navLoop")).toBeNull();
   });
 
+  it("names the gate in the tooltip", () => {
+    const k = Object.keys(store.get().sessions)[0];
+    store.set({ sessions: { ...store.get().sessions, [k]: { ...store.get().sessions[k], loop: { every: "5m", prompt: "check CI", gate: "make check" } } } });
+    act(() => root.render(<Rows />));
+    expect(row("s1").querySelector<HTMLElement>(".navLoop")!.title).toBe("Loops every 5m, if `make check` passes: check CI");
+  });
+
   it("offers Stop loop in the menu, which asks the gateway and drops the mark", async () => {
     act(() => root.render(<Rows />));
     expect(menuOf("s2").map((e) => e.textContent)).toEqual(["Open", "Remove from list", "End session…"]);

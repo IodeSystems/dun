@@ -199,6 +199,9 @@ describe("dun's /clear", () => {
     let s = applyNotes(newSession("s1", "fake", "/w"), [{ method: "_dunacp/loop", params: { sessionId: "s1", loop: { every: "5m", prompt: "check CI", next: "2026-12-12T09:05:00Z" } } }]);
     expect(s.loop).toEqual({ every: "5m", prompt: "check CI", next: "2026-12-12T09:05:00Z" });
     expect(loopTip(s.loop!)).toBe("Loops every 5m: check CI");
+    s = applyNotes(s, [{ method: "_dunacp/loop", params: { sessionId: "s1", loop: { every: "5m", prompt: "check CI", gate: "make check", skips: 2, lastExit: 1 } } }]);
+    expect(loopTip(s.loop!)).toBe("Loops every 5m, if `make check` passes: check CI (skipped 2 times; last exit 1)");
+    expect(loopTip({ every: "1h", prompt: "p", gate: "slow", skips: 1, lastExit: -1 })).toBe("Loops every 1h, if `slow` passes: p (skipped 1 time; last exit timed out)");
     s = applyNotes(s, [{ method: "_dunacp/loop", params: { sessionId: "s1", loop: null } }]);
     expect(s.loop).toBeUndefined();
   });

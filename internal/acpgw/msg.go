@@ -909,7 +909,7 @@ func (h *msgHub) callTool(ctx context.Context, b mcpBinding, name string, raw js
 	if r, ok := h.s.projectTool(ctx, b, name, raw); ok { // projectsrun.go
 		return r
 	}
-	if r, ok := h.s.loopTool(b, name, raw); ok { // loops.go, names.go
+	if r, ok := h.s.loopTool(ctx, b, name, raw); ok { // loops.go, names.go
 		return r
 	}
 	return toolErr("no tool " + name)
