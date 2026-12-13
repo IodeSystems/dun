@@ -9,6 +9,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { hostPath, sessionKey } from "./hosts";
 import type { State } from "./store";
 import { gwFetch } from "./net";
+import type { Archived } from "./close/close";
 
 export interface Logged {
   host: string;
@@ -37,6 +38,10 @@ export interface Logged {
   listed?: boolean;
   /** It looks open in another client: opening offers a fork (internal/acpgw/listed.go). */
   inUse?: boolean;
+  /** Closed with a reason (Close…; internal/acpgw/archive.go): the switcher lists it last, dimmed. */
+  archived?: Archived;
+  /** A session review: the id of the session it reviews (internal/acpgw/review.go). */
+  reviewOf?: string;
 }
 
 /** What a host's gateway says of an agent's own list. */
@@ -176,6 +181,22 @@ export function sourceText(l: Logged): string {
   }
   const st = l.status === "live" ? (l.state === "busy" ? "working" : l.state === "asking" ? "asking" : "live") : l.status === "idle" ? "idle" : "saved";
   return `${l.source || "dun"} · ${st}`;
+}
+
+/** For tests: a host's rows, and all of them. */
+export function setLoggedForTest(host: string, rows: Logged[]) {
+  logged = { ...logged, [host]: rows };
+}
+export function loggedNow(): Record<string, Logged[]> {
+  return logged;
+}
+
+/** Marks a host's row of a session at once (Close…: archived), ahead of the host's next list. */
+export function patchLogged(host: string, agent: string, sessionId: string, patch: Partial<Logged>) {
+  const l = logged[host];
+  if (!l?.some((x) => x.agent === agent && x.sessionId === sessionId)) return;
+  logged = { ...logged, [host]: l.map((x) => (x.agent === agent && x.sessionId === sessionId ? { ...x, ...patch, live: false } : x)) };
+  emit();
 }
 
 /** Forgets a session the desk ended, so it is not offered again. */

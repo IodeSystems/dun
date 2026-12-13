@@ -6,6 +6,7 @@
 // only copy runs. Raw HTML is dropped, not drawn. Loaded only for such a
 // message (Markdown.tsx).
 
+import { ChoiceList } from "../forms/ChoiceList";
 import { useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { Markdown as Flowdown, type MarkdownComponents } from "@localix-ai/flowdown";
 import { widgets, type Value, type WidgetEvent } from "@localix-ai/flowdown/widgets";
@@ -90,21 +91,17 @@ export default function WidgetMarkdown({ text, cwd, host }: { text: string; cwd:
         </WidgetsProvider>
       </div>
       {asking && (
-        <div className="ask mdwSend" role="dialog" aria-label="Send this message?">
-          <div className="askHead ffHead">
-            <span className="ffWho">Send to {fh?.agent ?? "the agent"}</span>
-            <span className="ffWhere">as your next message</span>
-          </div>
-          <pre className="mdwText">{asking.message}</pre>
-          <div className="askButtons">
-            <button type="button" onClick={() => answer(false)}>
-              Cancel
-            </button>
-            <span className="grow" />
-            <button type="button" className="primary" autoFocus onClick={() => answer(true)}>
-              Send
-            </button>
-          </div>
+        <div className="mdwSend" role="dialog" aria-label="Send this message?">
+          <ChoiceList
+            question={`Send this to ${fh?.agent ?? "the agent"} as your next message?`}
+            context={<pre className="mdwText">{asking.message}</pre>}
+            choices={[
+              { id: "send", label: "Send" },
+              { id: "cancel", label: "Cancel", muted: true },
+            ]}
+            onPick={(id) => answer(id === "send")}
+            onCancel={() => answer(false)}
+          />
         </div>
       )}
       {sent && <div className="ffDesc mdwDone">Sent as your next message.</div>}

@@ -126,3 +126,30 @@ func (s *Server) serveFavorites(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GET or PUT", http.StatusMethodNotAllowed)
 	}
 }
+
+// dropFavorite removes session (agent, sid) of this host from the
+// favorites (a delete: archive.go). A desk served by another gateway
+// removes it from that one's list itself (store.deleteSession).
+func (s *Server) dropFavorite(agent, sid string) {
+	if s.Home == "" {
+		return
+	}
+	favoritesMu.Lock()
+	defer favoritesMu.Unlock()
+	fs := s.readFavorites()
+	kept := fs[:0:0]
+	for _, f := range fs {
+		if f.Agent == agent && f.SessionID == sid && (f.Host == s.Name || f.Host == "") {
+			continue
+		}
+		kept = append(kept, f)
+	}
+	if len(kept) == len(fs) {
+		return
+	}
+	out, _ := json.Marshal(favoritesFile{Favorites: kept})
+	p := s.favoritesPath()
+	if os.WriteFile(p+".tmp", out, 0o600) == nil {
+		_ = os.Rename(p+".tmp", p)
+	}
+}

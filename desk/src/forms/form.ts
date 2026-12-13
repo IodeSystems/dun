@@ -14,6 +14,7 @@
 export interface Choice {
   value: string;
   label: string;
+  detail?: string; // one line of what it means (a oneOf entry's description, or _meta.dun.details)
 }
 
 interface Base {
@@ -78,7 +79,7 @@ function choicesOf(p: any): Choice[] | undefined {
   }
   const titled = Array.isArray(p?.oneOf) ? p.oneOf : Array.isArray(p?.anyOf) ? p.anyOf : undefined;
   if (titled) {
-    const cs = titled.filter((o: any) => typeof o?.const === "string").map((o: any) => ({ value: o.const, label: str(o.title) ?? o.const }));
+    const cs = titled.filter((o: any) => typeof o?.const === "string").map((o: any) => ({ value: o.const, label: str(o.title) ?? o.const, ...(str(o.description) ? { detail: str(o.description) } : {}) }));
     return cs.length ? cs : undefined;
   }
   return undefined;
@@ -282,27 +283,55 @@ function isoDateTime(s: string): string {
 }
 
 /** What dun says about a question beyond the schema (its request's
- *  _meta.dun; internal/acp/elicit.go askMeta): the recommended options,
- *  the deadline and what happens at it, who asks, the question's number
- *  in the prompt, and the question's own words. */
+ *  _meta.dun; internal/acp/elicit.go askMeta; docs/acp.md "The choice
+ *  list"): the options' details and the recommended one, whether
+ *  "Something else…" and "Skip" are offered, several picks, the deadline
+ *  and what happens at it, who asks, the question's number since the
+ *  person's last prompt, and the question's own words. */
 export interface AskMeta {
-  recommended: string[];
-  deadline?: number; // ms since the epoch
+  recommended: string[]; // at most one from dun (_meta.dun.recommended, or an option's recommended)
+  details: Record<string, string>; // each option's line of detail, by its value (_meta.dun.options[].detail)
+  freeText?: boolean; // offer "Something else…"; undefined: as the schema says (a custom-answer field)
+  skip?: boolean; // offer "Skip" (decline); undefined: an agent that does not say (offered)
+  multi?: boolean;
+  deadline?: number; // ms since the epoch: from timeoutSeconds when sent (no clock skew), else deadline
   onTimeout?: string;
   agent?: string;
-  seq?: number;
+  index?: number; // the question's number since the person's last prompt (seq, its older name)
   question?: string;
 }
 
-export function askMetaOf(params: any): AskMeta {
+// When each form was first seen (its params object, kept by the store), so
+// timeoutSeconds counts from its arrival, not from a tile's remount.
+const seenAt = new WeakMap<object, number>();
+
+export function askMetaOf(params: any, now?: number): AskMeta {
+  if (now === undefined) {
+    now = Date.now();
+    if (params && typeof params === "object") {
+      if (!seenAt.has(params)) seenAt.set(params, now);
+      now = seenAt.get(params)!;
+    }
+  }
   const m = obj(obj(params?._meta)?.dun) ?? {};
-  const dl = str(m.deadline) ? Date.parse(m.deadline) : NaN;
+  const opts = (Array.isArray(m.options) ? m.options.map(obj) : []).filter((o: Record<string, any> | undefined): o is Record<string, any> => !!o && typeof o.value === "string");
+  const rec = new Set<string>(Array.isArray(m.recommended) ? m.recommended.filter((x: unknown) => typeof x === "string") : []);
+  for (const o of opts) if (o.recommended === true) rec.add(o.value);
+  const details: Record<string, string> = {};
+  for (const o of opts) if (str(o.detail)) details[o.value] = o.detail;
+  const secs = num(m.timeoutSeconds);
+  const dl = secs !== undefined ? now + secs * 1000 : str(m.deadline) ? Date.parse(m.deadline) : NaN;
+  const bool = (v: unknown) => (typeof v === "boolean" ? v : undefined);
   return {
-    recommended: Array.isArray(m.recommended) ? m.recommended.filter((x: unknown) => typeof x === "string") : [],
+    recommended: [...rec],
+    details,
+    freeText: bool(m.freeText),
+    skip: bool(m.skip),
+    multi: bool(m.multi),
     deadline: Number.isFinite(dl) ? dl : undefined,
     onTimeout: str(m.onTimeout),
     agent: str(m.agent),
-    seq: num(m.seq),
+    index: num(m.index) ?? num(m.seq),
     question: str(m.question),
   };
 }

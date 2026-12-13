@@ -9,7 +9,7 @@
 .ttermStat.ok { color: var(--ok); }
 .ttermStat.bad { color: var(--bad); }
 .tterm .tmore { margin: 0 0 4px; }
-.ask .tterm .toolBody { border: 0; margin: 0; }
+.choices .tterm .toolBody { border: 0; margin: 0; }
 
 .cIcon + .cIcon { margin-left: -4px; }
 

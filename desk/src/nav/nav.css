@@ -185,8 +185,7 @@
 .navSessItem:hover .navActs, .navSessItem:focus-within .navActs { display: inline-flex; }
 .navSessItem:hover .navEnd, .navSessItem:focus-within .navEnd { visibility: hidden; }
 .navSessItem.swiped .navActs, .navSessItem.dragging .navActs, .navSessItem.asking .navActs { display: none; }
-.navAsk { display: flex; flex-direction: column; gap: var(--sp-1); margin: 2px 0 var(--sp-1); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-3); background: #1a1d23; color: var(--text-2); }
-.navAskActs { display: flex; justify-content: space-between; gap: var(--sp-2); }
+.navAsk { display: flex; flex-direction: column; gap: var(--sp-1); margin: 2px 0 var(--sp-1); padding: var(--sp-2) var(--sp-3); color: var(--text-2); }
 .navClear { flex: 0 0 auto; padding: 1px 7px; border: 0; border-radius: var(--r-2); background: transparent; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; visibility: hidden; }
 .navClear:hover { color: var(--text); background: #1c1f26; }
 .navSec:hover .navClear, .navSec:focus-within .navClear { visibility: visible; }

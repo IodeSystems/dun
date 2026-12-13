@@ -1,12 +1,9 @@
 /* Forms (FormCard.tsx), session settings and the usage meter (Settings.tsx). */
 
-/* The form: the ask card's frame, fields stacked. */
-.ask.form { gap: 12px; }
-.ffHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 400; color: var(--muted); font-size: var(--fs-ui); }
-.ffWho { font-weight: 600; color: var(--wait); }
-.ffSeq { padding: 1px 7px; border-radius: 9px; background: #3a3020; color: var(--wait); font-size: var(--fs-sm); }
-.ffClock { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text); }
-.ffClock.soon { color: var(--bad); font-weight: 600; }
+/* The form (FormCard.tsx): no box; fields stacked, Send at the bottom right. */
+.ffAsk { display: flex; flex-direction: column; gap: 10px; font-size: var(--fs-md); line-height: var(--lh-ui); margin: var(--sp-2) 0; }
+.ffAsk .askButtons { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ffAsk .askButtons button.primary { min-height: 30px; }
 .ffQ { font-size: var(--fs-body); font-weight: 600; white-space: pre-wrap; }
 .ff { display: flex; flex-direction: column; gap: 4px; border: 0; margin: 0; padding: 0; min-width: 0; }
 .ff legend { padding: 0; margin-bottom: 4px; }
@@ -16,15 +13,14 @@
 .ffErr { color: var(--bad); font-size: var(--fs-sm); }
 .ff input[type="text"], .ff input[type="password"], .ff input[type="email"], .ff input[type="url"], .ff input[type="number"], .ff input[type="date"], .ff input[type="datetime-local"], .ff select, .ffOther input { width: 100%; max-width: 32em; box-sizing: border-box; }
 .ff [aria-invalid="true"] { border-color: var(--bad); }
-.ffChoices { display: flex; flex-direction: column; gap: 4px; }
-.ffChoice { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line2); border-radius: 8px; cursor: pointer; min-height: 36px; box-sizing: border-box; max-width: 32em; }
-.ffChoice:hover { border-color: var(--accent); }
-.ffChoice.on { border-color: var(--primary); background: #1b2740; }
+.ffChoices { display: flex; flex-direction: column; }
+.ffChoice { display: flex; align-items: center; gap: 8px; padding: 5px var(--sp-2); border: 0; border-radius: var(--r-2); cursor: pointer; min-height: 30px; box-sizing: border-box; max-width: 32em; }
+.ffChoice:hover { background: var(--hover); }
+.ffChoice.on { background: var(--select); }
 .ffChoice input { margin: 0; accent-color: var(--primary); }
-.ffRec { margin-left: auto; padding: 1px 7px; border-radius: 9px; background: #1f3a2a; color: var(--ok); font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.ffRec { margin-left: auto; color: var(--ok); font-size: var(--fs-sm); }
 .ffOther { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 .ffBool { flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ask.form .askButtons button { min-height: 34px; }
 
 /* Settings in the message bar: small, quiet, the value shown. */
 .cfg { display: inline-flex; align-items: center; gap: 4px; min-width: 0; position: relative; }
@@ -68,22 +64,50 @@
 .cfgRow .usage { font-size: var(--fs-md); }
 .pTitleBtn { all: unset; display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; cursor: pointer; }
 .pTitleUsage { margin-top: 1px; }
-.ffWhere { color: var(--muted); }
 
-/* A form in an agent's message (markdown/MdForm.tsx): the same card, in the log. */
-.ask.mdForm { margin: 0 0 .6em; max-width: 40em; white-space: normal; }
-.ask.mdForm .ff legend { display: flex; align-items: center; gap: 8px; }
-.ask.mdForm.answered { border-color: var(--line2); background: var(--panel); }
-.ask.mdForm.answered .ffWho { color: var(--muted); }
-.ask.mdForm.answered .ffChoice { cursor: default; }
-.ask.mdForm.answered .ffChoice:not(.on) { opacity: .6; }
-.ask.mdForm.answered .ffChoice:hover:not(.on) { border-color: var(--line2); }
-.ask.mdForm .ffChoice.right { border-color: var(--ok); }
-.mdfDone { padding: 1px 7px; border-radius: 9px; background: #1f3a2a; color: var(--ok); font-size: var(--fs-sm); }
-.mdfVerdict { padding: 1px 7px; border-radius: 9px; font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
-.mdfVerdict.right { background: #1f3a2a; color: var(--ok); }
-.mdfVerdict.wrong { background: #3a2020; color: var(--bad); }
+/* A form in an agent's message (markdown/MdForm.tsx): the same list, in the log. */
+.mdForm { margin: 0 0 .6em; max-width: 40em; white-space: normal; }
+.mdForm .ff legend { display: flex; align-items: center; gap: 8px; }
+.mdForm.answered .ffChoice { cursor: default; }
+.mdForm.answered .ffChoice:not(.on) { opacity: .6; }
+.mdForm.answered .ffChoice:hover:not(.on) { background: transparent; }
+.mdForm .ffChoice.right .ffLabelText, .mdForm .ffChoice.right > span { color: var(--ok); }
+.mdfVerdict { font-size: var(--fs-sm); }
+.mdfVerdict.right { color: var(--ok); }
+.mdfVerdict.wrong { color: var(--bad); }
 .mdfText > .md > :last-child { margin-bottom: 0; }
 .mdfExplain { color: var(--text-2); border-left: 2px solid var(--line2); padding-left: 8px; }
-.phone .ask.mdForm .ffChoice { min-height: 44px; }
-.phone .ask.mdForm input[type="text"] { font-size: var(--fs-input); }
+.phone .mdForm .ffChoice, .phone .chRow { min-height: 44px; }
+.phone .mdForm input[type="text"], .phone .chFree { font-size: var(--fs-input); }
+
+/* The choice list (ChoiceList.tsx): one ask, stacked answers, no boxes. */
+.choices { display: flex; flex-direction: column; gap: 2px; outline: 0; min-width: 0; }
+.chQ { font-weight: 600; font-size: var(--fs-md); margin-bottom: var(--sp-1); overflow-wrap: anywhere; }
+.chRows { display: flex; flex-direction: column; }
+.chRow { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; padding: 5px var(--sp-2); border: 0; border-radius: var(--r-2); background: transparent; color: var(--text); text-align: left; font: inherit; font-size: var(--fs-md); cursor: pointer; min-height: 30px; box-sizing: border-box; }
+.chRow:hover { background: var(--hover); }
+.chRow.on { background: var(--select); }
+.chRow.muted { color: var(--muted); }
+.chNum { color: var(--faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; min-width: 1ch; }
+.chText { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.chDetail { color: var(--muted); font-size: var(--fs-sm); }
+.chRec { color: var(--ok); font-size: var(--fs-sm); }
+.chFree { margin: var(--sp-1) 0 0 calc(var(--sp-2) + 1ch + var(--sp-3)); border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-ui); padding: 4px 0; outline: 0; }
+.chFree::placeholder { color: var(--faint); }
+.chFree.row { margin: 0; flex: 1; padding: 0; font-size: var(--fs-md); }
+.chTextRow { cursor: text; }
+.chQ + .tcmd, .chQ ~ .chCtx { margin: 0 0 var(--sp-1); }
+.chTime { color: var(--faint); font-size: var(--fs-sm); }
+.chActs { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+
+/* An answered ask, one line; a click shows the question again. */
+.answered { font-size: var(--fs-ui); color: var(--muted); }
+.ansLine { border: 0; background: transparent; padding: 2px 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ansLine:hover .ansQ { color: var(--text); }
+.ansA { color: var(--text-2); }
+.ansA.no { color: var(--muted); }
+.ansFull { padding: var(--sp-1) 0 var(--sp-1) var(--sp-3); color: var(--text-2); white-space: pre-wrap; }
+.chFoot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.chFoot label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.chEsc { border: 0; background: transparent; color: var(--faint); font-size: var(--fs-sm); padding: 0; cursor: pointer; }
+.chEsc:hover { color: var(--text); }

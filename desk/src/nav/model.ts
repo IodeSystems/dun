@@ -94,6 +94,7 @@ function loggedStatus(l: Logged): Status {
 
 /** A host's log row's state: what its status says; a log carries no plan or asks to say more. */
 function loggedState(l: Logged): SessState {
+  if (l.archived) return "archived"; // closed with a reason (Close…)
   return l.state === "busy" ? "working" : l.state === "asking" ? "interaction" : "your-turn";
 }
 
@@ -157,13 +158,17 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
   // finished; Working: a turn runs; Recent: the desk's whose turn ended
   // with nothing asked, newest first, RECENT_MAX at most. Those another
   // client runs (dund's, an agent's own) join Needs you and Working. An
-  // archived or ended one (deleted: its log is gone) is never listed but
-  // as a favorite; the rest are in the switcher (All sessions…).
-  const favorites: NavSession[] = favs.map((f) => {
-    const k = favKey(f);
-    const l = logs.get(k);
-    return byKey.get(k) ?? (l ? fromLog(l) : { key: k, s: standIn(f.host, f.agent, f.sessionId, f.cwd ?? "", f.title), status: "idle", state: "your-turn", subagents: 0, title: sessionName({ title: f.title, cwd: f.cwd ?? "" }), snippet: "", current: false, held: false, running: false, fav: true });
-  });
+  // ended one (deleted: its log is gone) is never listed but as a
+  // favorite; an archived one (Close…) is in no group, not even Favorites
+  // (it is kept there, and comes back when opened again); the rest are in
+  // the switcher (All sessions…), the archived ones last, dimmed.
+  const favorites: NavSession[] = favs
+    .map((f) => {
+      const k = favKey(f);
+      const l = logs.get(k);
+      return byKey.get(k) ?? (l ? fromLog(l) : { key: k, s: standIn(f.host, f.agent, f.sessionId, f.cwd ?? "", f.title), status: "idle" as const, state: "your-turn" as const, subagents: 0, title: sessionName({ title: f.title, cwd: f.cwd ?? "" }), snippet: "", current: false, held: false, running: false, fav: true });
+    })
+    .filter((n) => n.state !== "archived");
   const others = [...logs.values()].filter((l) => !byKey.has(sessionKey(l.host, l.agent, l.sessionId))).map(fromLog);
   const pool = [...sessions.filter((n) => n.status !== "ended"), ...others].filter((n) => !n.fav && n.state !== "archived");
   const needsYou = pool.filter((n) => needsRank(n) >= 0).sort((a, b) => needsRank(a) - needsRank(b)); // stable: the desk's order within

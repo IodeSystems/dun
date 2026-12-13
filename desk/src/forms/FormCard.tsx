@@ -1,17 +1,44 @@
 // An agent's form (elicitation/create) in the session, where its
-// permission questions appear: the fields, Submit on the right, Decline
-// and Cancel on the left. The values live in this component only: a
-// secret never reaches the store, the log or the console.
+// permission questions appear (docs/dun-acp.md "Asking the person: one
+// choice list"). A single choice (dun's ask_user) is a choice list: a click
+// or its number answers, with no Submit; the recommended answer is plain
+// green text and starts highlighted; "Something else…" is a free-text row,
+// second to last; "Skip", last and muted, declines (Esc too). Multiple
+// choice and forms with fields keep their fields, with Send at the bottom
+// right and "Esc skip" on the left. A deadline is quiet text: "decides
+// itself in 4:59". The values live in this component only: a secret never
+// reaches the store, the log or the console.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Ask } from "../session";
-import { askMetaOf, contentOf, countdown, customTyped, formOf, initialValues, RADIO_MAX, validate, type Field, type Form, type Values } from "./form";
+import { askMetaOf, contentOf, countdown, customTyped, formOf, initialValues, RADIO_MAX, validate, type AskMeta, type Field, type Form, type Values } from "./form";
+import { ChoiceList } from "./ChoiceList";
 import "./forms.css";
 
 const OTHER = "\u0000other"; // the Other… entry of a select
+const SKIP = "\u0000skip"; // the choice list's Skip
+
+/** The one choice field a form asks, when that is all it asks (and its custom answer). */
+export function singleChoice(form: Form): Extract<Field, { kind: "choice" }> | undefined {
+  if (form.unusable) return undefined;
+  const fs = form.fields.filter((f) => f.name !== form.custom?.field);
+  return fs.length === 1 && fs[0].kind === "choice" ? fs[0] : undefined;
+}
+
+/** The deadline as quiet text: "decides itself in 4:59", "time's up". */
+function Deadline({ meta, now }: { meta: AskMeta; now: number }) {
+  if (meta.deadline === undefined) return null;
+  const left = meta.deadline - now;
+  return (
+    <div className="chTime" title={meta.onTimeout ? `Then ${meta.onTimeout}.` : undefined}>
+      {left > 0 ? `decides itself in ${countdown(left)}` : "time's up"}
+      {meta.onTimeout ? ` · then ${meta.onTimeout}` : ""}
+    </div>
+  );
+}
 
 /** agent: the session's agent's name; where: the session, "title (agent @ host)". */
-export function FormCard({ ask, agent, where }: { ask: Ask; agent: string; where: string }) {
+export function FormCard({ ask }: { ask: Ask; agent?: string; where?: string }) {
   const form = useMemo<Form>(() => {
     try {
       return formOf(ask.params);
@@ -58,8 +85,8 @@ export function FormCard({ ask, agent, where }: { ask: Ask; agent: string; where
     }
     ask.answer({ action: "accept", content: contentOf(form, values) });
   };
-  const decline = () => ask.answer({ action: "decline" });
-  const cancel = () => ask.answer({ action: "cancel" });
+  const decline = () => ask.answer({ action: "decline" }); // Skip
+  const cancel = () => ask.answer({ action: "cancel" }); // Esc where there is no Skip
 
   const pickOther = (on: boolean, single: boolean) => {
     setOtherOn(on);
@@ -109,7 +136,7 @@ export function FormCard({ ask, agent, where }: { ask: Ask; agent: string; where
                     {meta.recommended.includes(c.value) ? " (recommended)" : ""}
                   </option>
                 ))}
-                {withCustom && <option value={OTHER}>Other…</option>}
+                {withCustom && <option value={OTHER}>Something else…</option>}
               </select>
               {withCustom && otherView()}
               {errView}
@@ -140,7 +167,7 @@ export function FormCard({ ask, agent, where }: { ask: Ask; agent: string; where
               {withCustom && (
                 <label className={"ffChoice" + (otherOn ? " on" : "")}>
                   <input type="radio" name={id} value={OTHER} checked={otherOn} onChange={() => pickOther(true, true)} />
-                  <span>Other…</span>
+                  <span>Something else…</span>
                 </label>
               )}
             </div>
@@ -166,7 +193,7 @@ export function FormCard({ ask, agent, where }: { ask: Ask; agent: string; where
               {withCustom && (
                 <label className={"ffChoice" + (otherOn ? " on" : "")}>
                   <input type="checkbox" checked={otherOn} onChange={(e) => pickOther(e.target.checked, false)} />
-                  <span>Other…</span>
+                  <span>Something else…</span>
                 </label>
               )}
             </div>
@@ -258,12 +285,56 @@ export function FormCard({ ask, agent, where }: { ask: Ask; agent: string; where
     );
   }
 
-  const left = meta.deadline !== undefined ? meta.deadline - now : undefined;
   const question = meta.question ?? form.message;
+  const single = singleChoice(form);
+  // Skip (decline) when the agent offers it (dun: _meta.dun.skip), or says
+  // nothing; else Esc cancels, which leaves dun's question open as text.
+  const skips = meta.skip !== false;
+  if (single) {
+    const words = form.custom ? String(values[form.custom.field] ?? "") : "";
+    return (
+      <div className="ffAsk">
+        <ChoiceList
+          label="The agent asks"
+          question={question || single.title}
+          context={
+            <>
+              {meta.index !== undefined && meta.index > 1 && <div className="chTime">Question {meta.index}</div>}
+              {question && single.title !== question && single.title !== single.name && <div className="ffDesc">{single.title}</div>}
+              {single.description && <div className="ffDesc">{single.description}</div>}
+              <Deadline meta={meta} now={now} />
+            </>
+          }
+          choices={single.choices.map((c) => ({ id: c.value, label: c.label, detail: meta.details[c.value] ?? c.detail, recommended: meta.recommended.includes(c.value) }))}
+          tail={skips ? [{ id: SKIP, label: "Skip", muted: true }] : []}
+          onPick={(id) => {
+            if (id === SKIP) return decline();
+            const v = { ...values, [single.name]: id };
+            if (form.custom) v[form.custom.field] = "";
+            ask.answer({ action: "accept", content: contentOf(form, v) });
+          }}
+          onCancel={skips ? decline : cancel}
+          escLabel={skips ? "Esc skip" : "Esc cancel"}
+          autoFocus={!document.activeElement || document.activeElement === document.body}
+          text={
+            form.custom && meta.freeText !== false
+              ? {
+                  label: "Something else…",
+                  row: true,
+                  value: words,
+                  onChange: (t) => set(form.custom!.field, t),
+                  onSubmit: (t) => ask.answer({ action: "accept", content: contentOf(form, { ...values, [form.custom!.field]: t, [single.name]: "" }) }),
+                }
+              : undefined
+          }
+        />
+      </div>
+    );
+  }
   return (
     <form
       ref={root}
-      className="ask form"
+      className="ffAsk form"
       role="group"
       aria-label="The agent asks"
       noValidate
@@ -275,42 +346,30 @@ export function FormCard({ ask, agent, where }: { ask: Ask; agent: string; where
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
-          cancel();
+          (meta.skip !== false ? decline : cancel)();
         } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (e.target as HTMLElement).tagName !== "TEXTAREA" && (e.target as HTMLElement).tagName !== "BUTTON") {
           e.preventDefault();
           submit();
         }
       }}
     >
-      <div className="askHead ffHead">
-        <span className="ffWho">{meta.agent ?? agent} asks</span>
-        <span className="ffWhere">{where}</span>
-        {meta.seq !== undefined && meta.seq > 1 && <span className="ffSeq">question {meta.seq}</span>}
-        {left !== undefined && (
-          <span className={"ffClock" + (left < 30000 ? " soon" : "")} title={meta.onTimeout ? `Then ${meta.onTimeout}.` : undefined}>
-            {left > 0 ? `⏱ ${countdown(left)}` : "time's up"}
-          </span>
-        )}
-      </div>
-      {question && <div className="ffQ">{question}</div>}
-      {left !== undefined && meta.onTimeout && (
-        <div className="ffDesc">
-          {left > 0 ? "If not answered in time, " : "Not answered in time: "}
-          {meta.onTimeout}.
-        </div>
-      )}
+      {question && <div className="chQ">{question}</div>}
+      {meta.index !== undefined && meta.index > 1 && <div className="chTime">Question {meta.index}</div>}
+      <Deadline meta={meta} now={now} />
       {form.unusable ? <div className="ffDesc">{form.unusable}</div> : form.fields.map(fieldView)}
       <div className="askButtons">
-        <button type="button" onClick={cancel} title="Leave the question unanswered (Esc)">
-          Cancel
-        </button>
-        <button type="button" onClick={decline} title="Say no to the question">
-          Decline
-        </button>
-        <span className="grow" />
+        {meta.skip !== false ? (
+          <button type="button" className="chEsc" onClick={decline} title="Leave the question unanswered: the agent decides (Esc)">
+            Esc skip
+          </button>
+        ) : (
+          <button type="button" className="chEsc" onClick={cancel} title="Leave the question open (Esc)">
+            Esc cancel
+          </button>
+        )}
         {!form.unusable && (
           <button type="submit" className="primary" aria-disabled={tried && !ok} title="Send the answer (Enter)">
-            Submit
+            Send
           </button>
         )}
       </div>

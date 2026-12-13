@@ -23,6 +23,25 @@ import * as wm from "./wm";
 import { runAction } from "./debug/actions";
 import * as relayApp from "./relay/app";
 import { openHost } from "./relay/hoststatus";
+import { openCloseDialog, reasonLabel } from "./close/close";
+import type { Logged } from "./recent";
+import type { State } from "./store";
+
+/**
+ * The hosts' earlier sessions the desk does not hold, as the switcher
+ * lists them: 30 a host (all of them for "All sessions…"); an archived one (Close…) after the others,
+ * dimmed, its reason before its snippet ("Done · …").
+ */
+export function previousRows(logged: Record<string, Logged[]>, sessions: State["sessions"], limit: number | undefined = 30): { l: Logged; detail: string; dim: boolean; rank: number }[] {
+  const out: { l: Logged; detail: string; dim: boolean; rank: number }[] = [];
+  for (const ls of Object.values(logged))
+    for (const l of previousOf(ls, sessions).slice(0, limit)) {
+      const snip = sessionSnippet(undefined, l);
+      if (!l.archived) out.push({ l, detail: snip, dim: false, rank: 4.2 });
+      else out.push({ l, detail: [reasonLabel(l.archived.reason), l.archived.note, snip].filter(Boolean).join(" · "), dim: true, rank: 4.3 });
+    }
+  return out;
+}
 
 interface Row {
   kind: "session" | "new" | "window" | "command" | "file";
@@ -39,6 +58,7 @@ interface Row {
   rank: number;
   at?: number; // its last activity (ms): among equal ranks, the newest first
   help?: boolean; // the Keyboard shortcuts row: ? alone finds it
+  dim?: boolean; // an archived session (Close…): after the others, dimmed
   run: (how: "new" | "tab" | "right" | "down") => void;
 }
 
@@ -106,22 +126,23 @@ export function Switcher() {
         run: (how) => store.reopenSession(r.key, how),
       });
     }
-    for (const ls of Object.values(logged))
-      for (const l of previousOf(ls, st.sessions).slice(0, only ? undefined : 30)) {
-        rows.push({
+    for (const r of previousRows(logged, st.sessions, only ? undefined : 30)) {
+      const l = r.l;
+      rows.push({
           kind: "session",
           id: `${l.host}/${l.agent}/${l.sessionId}`,
           host: l.host,
           label: sessionName(l),
-          detail: sessionSnippet(undefined, l),
+          detail: r.detail,
+          dim: r.dim,
           cwd: l.cwd,
           home: store.homeOf(l.host, st),
           find: `${l.cwd} ${l.agent} ${l.host} ${l.dund || l.listed ? sourceText(l) : ""}`,
-          rank: 4.2,
+          rank: r.rank,
           at: Date.parse(l.updated) || 0,
           run: (how) => openPrevious(l, how), // SessionList.tsx: asks first for one open elsewhere
         });
-      }
+    }
     for (const w of editorWins(st)) {
       rows.push({ kind: "file", id: w.id, host: w.host, label: `${basename(w.path)} @ ${w.host}`, detail: w.path, rank: 4.5, run: (how) => openFile(w.host, w.path, { how: how === "tab" ? undefined : how }) });
     }
@@ -175,6 +196,9 @@ export function Switcher() {
     // name, or by ?, without > too.
     rows.push({ kind: "window", label: "Keyboard shortcuts", detail: "every key, and the settings", help: true, rank: 7.4, run: () => kui.openHelp() });
     cmd("Keyboard intro", () => kui.showIntro());
+    // Close… where no row shows the session: the focused window's (close/CloseAsk.tsx CloseDialog).
+    const fw = st.wins[keys.focusedWin() ?? ""];
+    if (fw?.kind === "session" && st.sessions[winSessionKey(fw)]) cmd("Close this session…", () => openCloseDialog(winSessionKey(fw)));
     cmd(prefs.emacsOn() ? "Emacs keys in text boxes: turn off" : "Emacs keys in text boxes: turn on", () => prefs.setEmacs(!prefs.emacsOn()));
     for (const m of snippetModes) if (m.id !== snippetMode()) cmd(`Side bar, under each name: ${m.label.toLowerCase()}`, () => setSnippetMode(m.id));
     cmd(editor.vimOn() ? "Vim keys in editors: turn off" : "Vim keys in editors: turn on", () => editor.setVim(!editor.vimOn()));
@@ -267,7 +291,7 @@ export function Switcher() {
         <div role="listbox" className="rows">
           {rows.map((r, i) =>
             r.kind === "session" ? (
-              <button key={r.id} role="option" aria-selected={i === cur} className={"srow ssess" + (i === cur ? " on" : "")} onClick={() => run(r, "tab")}>
+              <button key={r.id} role="option" aria-selected={i === cur} className={"srow ssess" + (i === cur ? " on" : "") + (r.dim ? " archived" : "")} onClick={() => run(r, "tab")}>
                 <span className={"dot " + (r.status ?? "none")} />
                 <span className="stext">
                   <span className="sline">

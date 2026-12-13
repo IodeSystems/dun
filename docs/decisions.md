@@ -7394,3 +7394,77 @@ rendering; the keys are docs/acp.md "The choice list".
 - **The TUI shows the details dim after each option**, beside its
   "(recommended)". Its skip is not built: esc leaves the question for
   later, and the person can type "skip".
+
+## Close with a reason; review on request (Carl 2026-12-12)
+
+Carl: "when we close a session, we should be able to cite the reason
+quickly", and a review like his /session-check-and-fix skill that looks
+for churn and hard-won research and proposes changes to the project's
+rules, docs and helpers, "not expected to ALWAYS produce suggestions". His
+choices: the review runs when the person asks for it on close, its
+proposals land in a review session, and it uses the same agent as the
+reviewed session. Built as docs/dun-acp.md "Closing, archiving and
+deleting sessions (as built)".
+
+- **Closing archives; it never deletes.** End session… deleted the
+  gateway's log, which threw away the one record of what the session did,
+  and gave no reason. Close… keeps the log and the reason, so a closed
+  session stays searchable and resumable, and the reasons can be counted
+  later. Deleting is a separate, confirmed action.
+- **One way to finish a session.** End session… was folded into Close…
+  rather than kept beside it: two destructive-sounding actions with
+  different results would be guessed at. Remove from list stays, because
+  it does something else: it only hides a session from this desk.
+- **One click closes.** The reason is the click. A separate Confirm would
+  make the common case two steps, and Close… loses nothing: opening the
+  session brings it back.
+- **The review's default follows the reason.** Done and Abandoned are the
+  sessions with something to learn: a finished task's path, or why it
+  failed. Superseded, Duplicate and Blocked usually say more about
+  planning than about the project's tooling. The person's toggle is
+  remembered per reason, since habits differ by reason, not overall.
+- **The review is a session, not a report.** Its proposals need the
+  person's choice ("apply 1 and 3") and then an agent to apply them, which
+  a session already is. It lands in the side bar like any session, and
+  nothing opens by itself.
+- **The transcript goes by path.** A long session's transcript would fill
+  the review's context before it starts. The gateway writes a compact
+  rendering (messages and tool calls, without thoughts or output) and
+  gives its path and size; the agent reads as much as it needs.
+- **The project's own instructions win**, found the way subproject
+  instructions are (nearest folder up), so a project can tune what a
+  review looks for without a gateway setting. `.dun/reviews.log`, one line
+  per review, lets the next review see a task kind that keeps coming back,
+  which is what generic helpers are for.
+- **Delete is the gateway's record only.** The agent's own transcripts
+  are its files, possibly shared with another client (Claude Code's
+  `~/.claude`). The gateway does not own them, so it never removes them,
+  and the confirm says so.
+
+## One choice list for every ask; in a list the main action comes first (Carl 2026-12-12)
+
+Carl: "Sameness is simpleness": every ask should look like the agent's
+ask_user choice list. Built as docs/dun-acp.md "Asking the person: one
+choice list (as built)".
+
+- **One component.** Permissions, forms, ask fences, Close…, and every
+  confirm were eight designs with their own boxes and button rows. The
+  person had to read each one's layout before its words. One list reads
+  the same every time, and its keys (1–9, Enter, Esc) work everywhere.
+- **In a vertical list the main action comes first.** The first row is
+  highlighted, so Enter takes it, and the eye starts there. Cancel, Skip
+  and refusals go last, in muted text. Carl's primary-on-the-right rule
+  is about buttons in a row; it still holds for those, such as a form's
+  Send at the bottom right.
+- **A single choice answers on a click.** A Submit after a pick made
+  every answer two steps. A form with fields or several picks cannot be
+  finished by one click, so it keeps Send.
+- **Skip replaces Decline and Cancel.** The two meant slightly different
+  things that the person could not tell apart. Skip declines, so the
+  agent decides for itself and says so.
+- **No "who" line.** The tile already says whose session it is; a "The
+  agent asks" line repeated it.
+- **Answered asks fold to one line**, and open on a click: the log keeps
+  what was asked and answered without a card that stays open.
+- **The waiting signal is the session's dot.** The amber box was a second
+  signal for the same state.

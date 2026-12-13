@@ -2,12 +2,15 @@
 // (docs/dun-acp.md "Removing sessions from the side bar"; Carl
 // 2026-12-11: "How do I get rid of old sessions? They crowd my menu
 // bar?"): Remove from the list (the ×, the menu, a swipe left on touch),
-// which lets go of a session without ending it, and End session…, which
-// asks first. One word for the first everywhere: Remove. The menu opens
-// on a right-click, a long press, Shift+F10 or the Menu key.
+// which lets go of a session without ending it; Close…, which finishes it
+// with a reason (close/CloseAsk.tsx); and Delete…, which asks first. One
+// word for the first everywhere: Remove. The menu opens on a right-click,
+// a long press, Shift+F10 or the Menu key.
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { statusWord } from "../sessions";
+import { CloseSession } from "../close/CloseAsk";
+import { ChoiceList } from "../forms/ChoiceList";
 import { loopTip } from "../session";
 import * as store from "../store";
 import { sessionTip, type NavSession } from "./model";
@@ -18,10 +21,12 @@ import { ACTION_W, claims, lockAxis, rowOffset, rowSettle, type Axis } from "./s
 // ---- the rows' state: one question, one swiped row, one menu at a time
 
 export interface RowUi {
-  ask: { key: string; kind: "remove" | "end" } | null;
+  ask: { key: string; kind: AskKind } | null;
   swiped: string | null; // the row slid open to show Remove
   menu: { key: string; x: number; y: number; back?: HTMLElement | null } | null;
 }
+
+export type AskKind = "remove" | "close" | "delete";
 
 let ui: RowUi = { ask: null, swiped: null, menu: null };
 const subs = new Set<() => void>();
@@ -61,9 +66,9 @@ export function removeFromList(n: NavSession) {
   store.releaseSessions([n.key]);
 }
 
-/** Asks in n's row whether to end it for real (End session…). */
-export function askEnd(n: NavSession) {
-  setUi({ swiped: null, menu: null, ask: { key: n.key, kind: "end" } });
+/** Asks in n's row: Close… (a reason) or Delete… (a confirm). */
+export function askIn(n: NavSession, kind: "close" | "delete") {
+  setUi({ swiped: null, menu: null, ask: { key: n.key, kind } });
   if (!store.get().sidenav && !store.get().phone) store.set({ sidenav: true });
 }
 
@@ -248,7 +253,7 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
             className="navAct"
             aria-label={`${n.title}: more`}
             aria-haspopup="menu"
-            title={n.held ? "More: favorite, open, remove, end" : "More: favorite, open"}
+            title={n.held ? "More: favorite, open, remove, close, delete" : "More: favorite, open, close, delete"}
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               openMenu(n.key, r.left, r.bottom, e.currentTarget.closest(".navSwipe")?.querySelector<HTMLElement>(".navSess"));
@@ -272,48 +277,42 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
   );
 }
 
-/** The question in a row: End (always), or Remove while it works or waits. Cancel left, the action right. */
-function RowAsk({ n, kind }: { n: NavSession; kind: "remove" | "end" }) {
+/** The confirm text of Delete… (docs/dun-acp.md "Closing, archiving and deleting sessions"). */
+export const DELETE_TEXT = "Deletes the gateway's log, name, loop and archive of it, for good. The agent's own files (Claude Code's transcripts, dun's session files) stay.";
+
+/** The question in a row: Close… (a reason), Delete… (a confirm), or Remove while it works or waits. */
+function RowAsk({ n, kind }: { n: NavSession; kind: AskKind }) {
   const [busy, setBusy] = useState(false);
   const cancel = () => setUi({ ask: null });
-  const text =
-    kind === "end"
-      ? n.status === "ended"
-        ? "End it? The desk forgets it."
-        : "End it? The agent stops, and its host deletes the conversation's log."
-      : `It is ${n.status === "working" ? "working" : "waiting on you"}. Remove it from the list? It keeps running on ${n.s.host}; All sessions… brings it back.`;
-  return (
-    <div className="navAsk" role="group" aria-label={kind === "end" ? `End ${n.title}?` : `Remove ${n.title} from the list?`} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), cancel())}>
-      <span className="small">{text}</span>
-      <div className="navAskActs">
-        <button onClick={cancel} autoFocus>
-          Cancel
-        </button>
-        {kind === "end" ? (
-          <button
-            className="danger"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              const ok = await store.endSession(n.key);
-              setBusy(false);
-              if (ok) setUi({ ask: null });
-            }}
-          >
-            End session
-          </button>
-        ) : (
-          <button
-            className="primary"
-            onClick={() => {
-              setUi({ ask: null });
-              store.releaseSessions([n.key]);
-            }}
-          >
-            Remove
-          </button>
-        )}
+  if (kind === "close") {
+    return (
+      <div className="navAsk" role="group" aria-label={`Close ${n.title}`}>
+        <CloseSession skey={n.key} done={cancel} s={n.held ? undefined : n.s} />
       </div>
+    );
+  }
+  const question =
+    kind === "delete" ? `Delete “${n.title}”? ${DELETE_TEXT}` : `It is ${n.status === "working" ? "working" : "waiting on you"}. Remove it from the list? It keeps running on ${n.s.host}; All sessions… brings it back.`;
+  return (
+    <div className="navAsk" role="group" aria-label={kind === "delete" ? `Delete ${n.title}?` : `Remove ${n.title} from the list?`}>
+      <ChoiceList
+        question={question}
+        busy={busy}
+        onCancel={cancel}
+        choices={[{ id: "go", label: kind === "delete" ? "Delete" : "Remove" }, { id: "cancel", label: "Cancel", muted: true }]}
+        onPick={async (id) => {
+          if (id === "cancel") return cancel();
+          if (kind === "remove") {
+            cancel();
+            store.releaseSessions([n.key]);
+            return;
+          }
+          setBusy(true);
+          const ok = await store.deleteSession(n.key, n.held ? undefined : n.s);
+          setBusy(false);
+          if (ok) cancel();
+        }}
+      />
     </div>
   );
 }
@@ -333,7 +332,7 @@ export function StatusDot({ status }: { status: NavSession["status"] }) {
 // ---- the menu
 
 /**
- * A session's menu: Open (Show), Remove from list, End session…. ↑ ↓ Home
+ * A session's menu: Open (Show), Remove from list, Stop loop, Close…, Delete…. ↑ ↓ Home
  * End move, Enter picks, Esc or Tab closes and gives the row the focus
  * back; a click outside closes it.
  */
@@ -380,13 +379,10 @@ export function SessMenu({ sessions, onOpen }: { sessions: NavSession[]; onOpen:
       : { label: "Unfavorite", run: pick(() => void removeFavorite(n.key)) },
     ...(fi > 0 ? [{ label: "Move up", run: pick(() => void moveFavorite(n.key, -1)) }] : []),
     ...(fi >= 0 && fi < favs.length - 1 ? [{ label: "Move down", run: pick(() => void moveFavorite(n.key, 1)) }] : []),
-    ...(n.held
-      ? [
-          { label: "Remove from list", run: pick(() => removeFromList(n)) },
-          ...(n.s.loop ? [{ label: "Stop loop", run: pick(() => void store.stopLoop(n.key)) }] : []),
-          { label: "End session…", run: pick(() => askEnd(n)), danger: true },
-        ]
-      : []),
+    ...(n.held ? [{ label: "Remove from list", run: pick(() => removeFromList(n)) }] : []),
+    ...(n.held && n.s.loop ? [{ label: "Stop loop", run: pick(() => void store.stopLoop(n.key)) }] : []),
+    { label: "Close…", run: pick(() => askIn(n, "close")) },
+    { label: "Delete…", run: pick(() => askIn(n, "delete")), danger: true },
   ];
   const onKey = (e: React.KeyboardEvent) => {
     const all = [...(box.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];

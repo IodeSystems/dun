@@ -2637,15 +2637,13 @@ nice file browser (with search) and have recent locations". Code:
   again makes a new window for it (a tab on the phone). The exception
   is a session with nothing in it: its last window's close deletes it
   (Closing an empty session, below).
-- **Ending a session** is End in the session list, which asks first
-  (Cancel left, End session right): `session/close`, so its host forgets
-  it and deletes its log, then the desk drops it and its windows. A
-  session whose agent has exited is dropped even when its host cannot be
-  told.
+- **Finishing a session** is Close… (a reason) or Delete… (for good):
+  Closing, archiving and deleting sessions, below. End session… is gone,
+  folded into Close…, so there is one way to finish a session.
 - **The session list**: the top bar's count is a button ("2 sessions",
   and "1 closed" when some are). It opens a list grouped by host:
   **Active** (the desk's sessions, with a window or closed: status, folder,
-  Show or Open, End...) and **Previous** (sessions the host has logs of
+  Show or Open, Close…) and **Previous** (sessions the host has logs of
   that the desk does not hold: first prompt or title, agent, folder, when;
   "running" if the gateway still holds one). Opening a previous session is
   `session/load` with its id and folder: the gateway reattaches a live
@@ -2867,11 +2865,13 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
     ended with every plan entry completed), **working** (a turn runs),
     **plan-working** (a turn runs on a plan, an entry not done, or with
     subagents), **your-turn** (the turn ended, nothing asked) and
-    **archived** (nothing sets it yet; archive with a reason will). A
-    deleted one (ended: its log is gone) has none. Each session is listed
-    once, in the first group it belongs to, under a plain heading; an
-    empty group is not shown; archived and ended ones are not listed but
-    as favorites.
+    **archived** (closed with a reason: Close…, `s.archived` or its host's
+    row's `archived`). A deleted one (ended: its log is gone) has none.
+    Each session is listed once, in the first group it belongs to, under a
+    plain heading; an empty group is not shown; an ended one is listed only
+    as a favorite, and an archived one in no group at all, Favorites
+    included (it stays a favorite, and shows again once opened). The
+    switcher lists archived ones last, dimmed.
     - **Favorites**: the sessions the person pinned (the row's menu:
       **Favorite**, **Unfavorite**, **Move up**, **Move down**), in their
       order, whatever their state. One that no longer runs (its host's log
@@ -2904,8 +2904,9 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
     one dot for its state: amber while it waits on you, pulsing blue
     while it works, a red ring while it reconnects, none when idle; a
     loop's ↻ just before it. On hover or focus ⋯ (the row's menu: Open,
-    Favorite, Remove from list, Stop loop, End session…; one the desk
-    does not hold has Open and Favorite) and × (Remove; the desk's only)
+    Favorite or Unfavorite, Move up and down for a favorite, Remove from
+    list and Stop loop for the desk's own, Close…, Delete…) and × (Remove;
+    the desk's only)
     replace them. The current one's name is bold; a closed one's dimmer,
     an ended or not running one's faint. Under the name, as the side
     bar's setting says (`nav/snippet.ts`, kept in this browser; in
@@ -3017,10 +3018,11 @@ archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
   the desk; there is nothing to tell its gateway.
 - **Asks first** only while it works or waits on the person: "It is
   working. Remove it from the list? It keeps running on box; All
-  sessions… brings it back.", Cancel left, Remove right (primary). The
-  rest is undone with Undo instead of asked.
-- **End session…** is the session list's End: the same text, Cancel left,
-  **End session** right (danger), in the row; `store.endSession`.
+  sessions… brings it back.", as a choice list: Remove first, Cancel last
+  and muted. The rest is undone with Undo instead of asked.
+- **Close…** and **Delete…** in the menu finish a session (Closing,
+  archiving and deleting sessions, below). Remove from list stays as it
+  is: it only hides.
 - **Where.**
   - **×**: on a row's hover or focus, over the end of the row (its
     badge), `aria-label` "Remove <title> from the list". Tab reaches it
@@ -3029,10 +3031,10 @@ archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
   - **The menu**: right-click, a long press (550 ms, touch), Shift+F10 or
     the Menu key on a row, the collapsed rail's icons too: Open (Show),
     Favorite (or Unfavorite, Move up, Move down), Remove from list, Stop
-    loop, End session…. ↑ ↓ Home End move, Enter picks, Esc
-    or Tab closes it and gives the row the focus back; a click outside
-    closes it. From the collapsed rail, End session… (and a Remove that
-    asks) expands the side bar to ask in the row.
+    loop, Close…, Delete…. ↑ ↓ Home End move, Enter picks, Esc or Tab
+    closes it and gives the row the focus back; a click outside closes it.
+    From the collapsed rail, Close…, Delete… (and a Remove that asks)
+    expand the side bar to ask in the row.
   - **The swipe** (touch, the drawer and the desktop's side bar): a
     swipe left slides the row to show **Remove** on its right; a tap on it
     removes. A tap anywhere else, a tap on the row or a swipe back closes
@@ -3055,8 +3057,7 @@ archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
   session/close, the toast, Undo's order, reattach and window, an empty
   one deleted, an ended one; the rows: the ×'s label, asking while
   working, the row's click still opening, the menu by right-click,
-  Shift+F10 and the Menu key, its keys and focus, End asking Cancel left
-  and End session right, the swipe showing Remove and removing only on
+  Shift+F10 and the Menu key, its keys and focus, Delete… confirming, the swipe showing Remove and removing only on
   its tap, one row open, a tap elsewhere and a swipe back closing, a
   vertical move and a rightward swipe left to the list and the drawer).
   Checked in headless Chrome against a gateway with the fake agent: four
@@ -3089,6 +3090,235 @@ height. What the bar held moved to the side bar's ends
 - The "Main" desk tab, a placeholder for several desks, went with the bar.
 - The bottom hint bar stayed then; it went on 2026-12-12 (no standing
   help: Keyboard shortcuts has the keys). The phone is unchanged.
+
+## Asking the person: one choice list (as built)
+
+Carl 2026-12-12: "Sameness is simpleness": every ask should look like the
+agent's ask_user choice list. The desk had about eight ways of asking,
+each with its own box, button row and order. Now there is one component,
+`desk/src/forms/ChoiceList.tsx`, and every ask is drawn with it. The
+design is the decisions.md entry "One choice list for every ask; in a
+list the main action comes first".
+
+- **The list.** The question in bold, with no "who" line, since the tile
+  already says whose session it is. Under it, what the question is about
+  (a command, a diff, a page's script). Then the answers stacked as
+  full-width rows: a number key (1–9) on the left and the label; an
+  optional muted detail line under a label; an optional "recommended" in
+  plain green on the right.
+  - No borders or boxes. Hover and the highlight are a background only.
+  - The recommended answer, else the first, starts highlighted.
+  - A click or its number answers at once. Enter picks the highlighted
+    one, ↑ ↓ move it, and Esc cancels or skips ("Esc cancel" or "Esc
+    skip" at the foot).
+  - An optional free-text row: numbered among the answers ("Something
+    else…", "Reject, and tell the agent…"), where Enter sends its words,
+    or unnumbered under them (Close…'s "Note (optional)"). Digits typed
+    there are text.
+  - An optional footer, left of "Esc cancel": Close…'s "Review this
+    session".
+- **Order.** In a vertical list the main action comes first and is
+  highlighted, so Enter takes it; Cancel, Skip and refusals come last, in
+  muted text. Carl's primary-on-the-right rule still holds for buttons in
+  a row, such as a form's Send.
+- **Every kind**:
+  - **Permissions** (`tiles/SessionTile.tsx` AskCard): the narrowest
+    allow first, then the broader allow, then the refusals, muted; last,
+    "Reject, and tell the agent…", which rejects (the agent's reject_once)
+    and sends the words as the next message (`store.send`: steered into
+    the turn, or held for its end). The command or diff stays above.
+  - **Agent forms and dun's ask_user** (`forms/FormCard.tsx`): a single
+    choice answers on a click, with no Submit; its custom answer is the
+    "Something else…" row, second to last; Decline and Cancel became one
+    last, muted **Skip**, which declines. A deadline is quiet text,
+    "decides itself in 4:59 · then …". Multiple choice and forms with
+    fields keep their fields, Send at the bottom right. Secrets are
+    handled as before. dun's keys (`_meta.dun`, docs/acp.md "The choice
+    list"; `askMetaOf` in `forms/form.ts`): `options[].detail` is each
+    row's detail line (else a `oneOf` entry's `description`), the
+    recommended one (`recommended`, or an option's `recommended: true`)
+    starts highlighted; "Something else…" shows only when `freeText` is
+    not false, "Skip" only when `skip` is not false (without it Esc
+    cancels, which leaves dun's question open as text); "Question 2" when
+    `index` is above 1 (there is no total); the countdown counts
+    `timeoutSeconds` from when the desk first saw the form, else to
+    `deadline`.
+  - **```ask and ```quiz fences** (`markdown/MdForm.tsx`): one question
+    with one answer is a list; the rest keep fields and Send. The widget
+    message's "Send this message?" (`markdown/WidgetMarkdown.tsx`) is
+    Send, then Cancel.
+  - **Confirms**: the side bar's Remove (while working) and Delete…,
+    Close… itself, the fork question (`SessionList.tsx` ForkAsk), the
+    browser's window claim, profile, script and form-post questions and
+    its profile delete, the port preview, and the pin banner's Continue
+    or Not now. The action first, Cancel last and muted.
+- **Answered.** Every kind folds to one line, "question · you chose
+  answer" (`Answered`), which a click opens to the whole question again.
+  A permission's line is the desk's own (an `answered` item); a form's
+  is its `_dunacp/form_done` outcome ("skipped" for a decline); a fence's
+  reads the message that answered it, a quiz's answers marked right or
+  wrong. Nothing stays open.
+- **The waiting signal** is the session's dot, not a box: the amber
+  `.ask` box styles are gone.
+- **Tests**: `forms/ChoiceList.test.tsx` (keys, Enter, Esc, a click,
+  the highlight, the text row), `forms/asks.test.tsx` (a permission's
+  order, its reject with words, ask_user's list, Skip and Esc, a form's
+  Send, the answered line), `markdown/forms.test.tsx`,
+  `close/close.test.tsx`, `nav/remove.test.tsx`.
+
+## Closing, archiving and deleting sessions (as built)
+
+Carl 2026-12-12: "100 sessions wouldn't be active in the backend, they
+would be in the following states: active, waiting for user interaction,
+waiting for user, plan finished, working on plan (subagents active),
+archived, and deleted - when we close a session, we should be able to
+cite the reason quickly." His choices: the review runs when the person
+asks for it on close, its proposals land in a review session, and the
+review uses the same agent as the reviewed session. Code:
+`internal/acpgw/archive.go`, `internal/acpgw/review.go`;
+`desk/src/close/` (`close.ts`, `CloseAsk.tsx`), `forms/ChoiceList.tsx`,
+`store.ts` (`closeSession`, `deleteSession`). The design is the
+decisions.md entry "Close with a reason; review on request".
+
+### Session states
+
+A session the desk shows is in one of these states. The side bar groups
+them (the grouping is its own change); the gateway gives what it needs:
+
+- **Active**: a turn runs. **Working on a plan**: a turn runs with
+  subagents.
+- **Waiting for interaction**: a question (a permission, a form) is open.
+- **Waiting for the person**: its turn ended; it is the person's turn.
+  **Plan finished** is that, after a plan.
+- **Archived**: closed with a reason (Close…). Its log stays, so it is
+  searchable and resumable. `/sessions` rows carry `archived: {reason,
+  note?, at, review?}`, and the live session hears it as
+  `_dunacp/session_mark`.
+- **Deleted**: gone from the gateway's record (Delete…).
+
+### Close…
+
+- **Where.** The side bar row's ⋯ menu, and the session list's Close… (it
+  replaced End…). Both ask in the row. Where no row shows the session,
+  the switcher's "Close this session…" (the focused window's) opens a
+  minimal dialog with the same prompt.
+- **The prompt** is a choice list (Asking the person: one choice list,
+  below): "Close “name” because…", then **Done, Abandoned, Superseded,
+  Duplicate, Blocked**, stacked. One click on a reason closes, and so does
+  its number key, 1–5. Enter takes the highlighted one; Esc cancels.
+  - An optional one-line **Note** can be typed before the click.
+  - **Review this session**, at the foot, is ticked by default for Done
+    and Abandoned and unticked for the others. Until the person touches
+    it, it shows the highlighted reason's default. When the person toggles
+    it and then picks a reason, that choice is remembered for that reason
+    (localStorage `dun-acp.closeReview`) and is its default from then on.
+- **What it does.** The desk asks the gateway
+  `_dunacp/session/archive {sessionId, reason, note?, review, title, cwd}`.
+  The gateway:
+  - keeps `{reason, note, at}` in `<home>/archive.json`, beside
+    titles.json and loops.json;
+  - stops the session's dun_loop, since a firing would bring it back;
+  - lets the session go: its desks hear `_dunacp/session_mark` with
+    `archived` (another desk drops it too), what waited on it fails, and
+    its own process stops. On a shared process the agent is sent
+    `session/close`, which an agent takes as a detach;
+  - keeps its log, so `/sessions` lists it with `archived`.
+  The desk then drops it and its windows, and says "Closed “name” · Done."
+- **Archived sessions** are in no side bar group: `sessionState` says
+  archived (from `s.archived` or the host's row), and a favorite closed
+  leaves Favorites at once (the desk marks its host's row before the next
+  list) while staying a favorite, so it shows again once opened. Close…
+  works on a row the desk does not hold too (a favorite, a host's row).
+  In the switcher they come
+  after the other sessions, dimmed, the reason first in the snippet:
+  "Done · merged as #412 · the last message…".
+- **Unarchive** is opening it. Opening an archived session from the
+  switcher is `session/load`, which resumes it as any earlier session and
+  clears its archive. `_dunacp/session/unarchive {sessionId}` does it
+  without opening.
+- **One way to finish.** End session… was folded into Close…: ending a
+  session with no reason deleted its log, which lost the work it did.
+  Close… keeps the log. **Remove from list** stays as it was: it only
+  hides a session from this desk, which keeps running on its host.
+
+### Delete…
+
+- In the ⋯ menu, with a confirm in the row: "Delete “name”? Deletes the
+  gateway's log, name, loop and archive of it, for good. The agent's own
+  files (Claude Code's transcripts, dun's session files) stay." Delete
+  first, Cancel last and muted.
+- `_dunacp/session/delete {sessionId}`: the gateway ends the session as
+  `session/close` did (its log and its `.mcp.json` go) and removes its
+  entries in titles.json, loops.json and archive.json (and the favorites,
+  this host's, in its `favorites.json`; a desk served by another gateway
+  removes it from that one's list itself).
+- **It never deletes the agent's own files.** Claude Code's transcripts
+  under `~/.claude`, and dun's session files, belong to the agent; the
+  agent's own session list may still show the session.
+
+### The session review
+
+When Close… is ticked for review, the gateway starts a new session with
+the same agent in the same folder (`startReview`, through the same
+`startPrompted` a new subproject uses):
+
+- It is titled **"Review: <closed session's name>"** and marked as a
+  review of the closed session's id: archive.json's `reviews`,
+  `/sessions` rows' `reviewOf`, and `_dunacp/session_mark` in its log, sent
+  again after a session/load. Being titled, it is never nudged for a name.
+  The closed session's archive records the review's id (`review`).
+- The desk holds it and attaches it, without opening a window: nothing
+  opens on its own. It is a normal session, so it shows working, then
+  waiting on the person.
+- **Its first prompt** is two blocks:
+  - the review instructions, marked as instructions (`dunacp/instructions`,
+    kind `review`) so the desk shows them collapsed;
+  - the handoff: the closed session's name, agent, id and folder; its raw
+    log's path and size; the path, size and line count of a compact
+    transcript the gateway writes to `<home>/reviews/<agent>/<id>.md`
+    (the person's and the agent's messages and the tool calls, without
+    thoughts or tool output); and the project's review log. The
+    transcript is never pasted into the prompt.
+- **The instructions** are the project's own when it has them, else the
+  default template. The lookup is the subprojects' (`nearestText` in
+  `projectsrun.go`): from the session's folder up, the nearest folder
+  that has them wins, and within a folder `.dun/session-review.md` comes
+  before a `## Session review` section in AGENTS.md, then CLAUDE.md. An
+  empty file does not count.
+- **The review log** is `.dun/reviews.log`: the nearest one up from the
+  folder, else at the top of the git checkout, else in the folder. The
+  handoff gives its path and its last 50 lines, or says it is the first
+  review. The review appends one line per review.
+- **The default template**, as the agent reads it:
+
+    Review the closed session below. Read its transcript first.
+
+    Identify:
+    1. The task kind, in a few generic words (for example "add a DB migration", "fix a flaky test").
+    2. Churn: repeated failures, re-discovery, wrong turns, and what caused each.
+    3. Hard-won research worth keeping.
+    4. Whether the project's rules, docs, helpers and tooling made this task easy and obvious for its complexity.
+
+    Read the review log first, and call out a task kind that recurs in it.
+
+    Then either propose numbered, concrete changes, or conclude that the project's resources were sufficient and efficient for this task and propose nothing. Proposals can be rules (AGENTS.md or CLAUDE.md), docs, a helper script or make target, or a fix in the project. Prefer a generic helper for the task kind over a one-off note: if the session had to work out how to do a kind of task, make that kind easy and obvious next time.
+
+    Do not edit anything yet. End your turn with the proposals and wait for the person to say which to apply ("apply 1 and 3"). Then apply those on a new git branch named review/<short-name>, and commit.
+
+    At the end, append one line to the review log: the date, the task kind, the verdict (sufficient or improved), and the titles of the applied proposals, or "none". For example:
+    2026-12-12 | add a DB migration | improved | make migration target; AGENTS.md migration rule
+
+- **Then** the review ends its turn waiting on the person, who answers
+  "apply 1 and 3" or closes it. It edits nothing before that.
+- **Tests**: `internal/acpgw/archive_test.go` (archive and unarchive by
+  load and by method, delete, the template lookup order, the review log's
+  place, the review start: title, mark, no nudge, the project's
+  instructions, the transcript file not pasted, the review log's tail);
+  `desk/src/close/close.test.tsx` (the prompt's reasons, keys, note, the
+  review default per reason and the remembered choice, the archive
+  request, the review held with no window, archived sessions out of the
+  side bar and dimmed last in the switcher, another desk's close);
+  `forms/ChoiceList.test.tsx`; `nav/remove.test.tsx` (Delete…'s confirm).
 
 ## Pop-out windows (as built)
 
@@ -3343,12 +3573,14 @@ sends the agent, and the desk advertises it to the gateway.
   Any other kind is asked as text with a note saying so.
 - **The custom answer.** A string field marked as JetBrains Air marks
   it (`_meta._askUserQuestionCustomAnswer` or
-  `_meta.jetbrains.air.customAnswer`; dun's "Other") is the "Other…" entry: choosing it
-  reveals the text field and focuses it. For a single choice the typed
-  words replace the pick; for a multi choice both are sent.
-- **Keys and buttons.** Arrows and space move among choices, Enter
-  submits, Esc cancels. Cancel and Decline are on the left, Submit on the
-  right.
+  `_meta.jetbrains.air.customAnswer`; dun's "Other") is the "Something
+  else…" row: for a single choice its words are the answer; for a multi
+  choice both are sent.
+- **Keys and buttons.** A single choice is a choice list (Asking the
+  person: one choice list, below): a click or its number answers, Enter
+  takes the highlighted one, Esc and the last row, Skip, decline. A form
+  with fields or several picks has "Esc skip" on the left and Send on the
+  right; Enter sends.
 
 ### dun's asks: the rendering contract
 
@@ -3474,9 +3706,10 @@ one.
   handler (`markdown/Markdown.tsx` `Fenced`), which loads
   `markdown/MdForm.tsx`: flowdown's `/quiz` reads the fence into its
   model (questions, choices, blanks, the key) and the desk draws it with
-  the elicitation form's classes (`forms/forms.css`): choices as rows,
-  "Other…" revealing its field, checkboxes for several, Submit on the
-  right; on the phone, 44px rows. The question's own words, the intro and
+  the elicitation form's classes (`forms/forms.css`): one question with
+  one answer as a choice list, a click answering; several questions or
+  picks as fields, Send on the right; on the phone, 44px rows. Answered,
+  it folds to one line (Asking the person, below). The question's own words, the intro and
   the explanations are cut from the fence by flowdown's positions and
   drawn by the desk's Markdown. A fence still streaming shows "being
   written…" and takes no answer until it closes (`fences.ts`
@@ -3495,7 +3728,7 @@ one.
 
 ### How an answer returns
 
-- **Submit sends the answer as the person's next message**, through the
+- **The answer goes as the person's next message**, through the
   same path as the message bar (`store.send`): at once when the agent is
   idle, queued (steered into the turn, or held for its end) while it
   works. The log shows it as the person's message:

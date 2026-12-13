@@ -280,8 +280,30 @@ func (s *Server) PruneLogs() {
 
 // transcript is a plain account of a log for an agent that has not seen
 // it: the person's and the agent's messages and the tool calls with their
-// outcomes; not thoughts, plans or tool output.
+// outcomes; not thoughts, plans or tool output. The most recent
+// maxTranscript of it, framed as the earlier conversation.
 func transcript(log []msg) string {
+	body := transcriptBody(log)
+	if body == "" {
+		return ""
+	}
+	if len(body) > maxTranscript {
+		body = body[len(body)-maxTranscript:]
+		if i := strings.Index(body, "\n\n"); i >= 0 {
+			body = body[i+2:]
+		}
+		body = "(The start of the conversation is left out.)\n\n" + body
+	}
+	return "[The earlier conversation in this session, from the dun-acp gateway's log. " +
+		"The agent behind this session was restarted and has not seen it; it is given here once, as context, " +
+		"not as a request. Thoughts and tool output are left out.]\n\n" +
+		body + "\n\n[End of the earlier conversation. The person's new message follows.]"
+}
+
+// transcriptBody is transcript's account, whole and unframed: "User: ",
+// "Agent: " and "Tool call: " entries, a blank line between them (the
+// session review's transcript file, review.go).
+func transcriptBody(log []msg) string {
 	type entry struct {
 		who  string
 		text strings.Builder
@@ -374,21 +396,7 @@ func transcript(log []msg) string {
 		}
 		b.WriteString(e.who + ": " + t + "\n\n")
 	}
-	body := strings.TrimSpace(b.String())
-	if body == "" {
-		return ""
-	}
-	if len(body) > maxTranscript {
-		body = body[len(body)-maxTranscript:]
-		if i := strings.Index(body, "\n\n"); i >= 0 {
-			body = body[i+2:]
-		}
-		body = "(The start of the conversation is left out.)\n\n" + body
-	}
-	return "[The earlier conversation in this session, from the dun-acp gateway's log. " +
-		"The agent behind this session was restarted and has not seen it; it is given here once, as context, " +
-		"not as a request. Thoughts and tool output are left out.]\n\n" +
-		body + "\n\n[End of the earlier conversation. The person's new message follows.]"
+	return strings.TrimSpace(b.String())
 }
 
 // transcriptBlock is the transcript as a prompt content block: an

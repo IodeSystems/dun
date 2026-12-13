@@ -7,16 +7,18 @@ import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
 import { connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, sessionName, type AgentInfo, type HostInfo } from "./hosts";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
-import { dropLogged, noteLocation, refreshLogged } from "./recent";
+import { dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
+import { isFavorite, removeFavorite } from "./nav/favorites";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
 import { attachFirst, keptOf, reopened, type Kept } from "./sessions";
-import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTurn, newSession, type Note, type PinIssue, type Session } from "./session";
+import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTurn, newSession, type Item, type Note, type PinIssue, type Session } from "./session";
 import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, withState, without, type Queued, type SteerCaps } from "./queue";
 import * as wm from "./wm";
 import { gwFetch } from "./net";
 import * as timings from "./debug/timings";
 import * as hostless from "./relay/app";
+import { reasonLabel, type Archived, type Reason } from "./close/close";
 
 export type { AgentInfo, HostInfo } from "./hosts";
 
@@ -488,6 +490,16 @@ export function connStateForTest(host: string, agent: string, s: ConnState) {
 }
 
 /** Tests only: host's agent's connection is c (a fake with a state and request). */
+/** Keeps a question this desk answered, folded to one line in the session's log (forms/ChoiceList.tsx Answered). */
+export function noteAnswered(key: string, item: Extract<Item, { kind: "answered" }>) {
+  setSession(key, (s) => ({ ...s, items: [...s.items, item] }));
+}
+
+/** Takes a gateway's notification as a connection would (tests). */
+export function handleNotifyForTest(host: string, agent: string, method: string, p: any) {
+  onNotify(host, agent, method, p);
+}
+
 export function setConnForTest(host: string, agent: string, c: Pick<AcpConn, "state" | "request"> | null) {
   if (c) conns.set(connKey(host, agent), c as AcpConn);
   else conns.delete(connKey(host, agent));
@@ -616,6 +628,8 @@ function onNotify(host: string, agent: string, method: string, p: any) {
   }
   if (!state.sessions[key]) return;
   if (method === "_dun/steering") return onSteering(key, p);
+  // Another desk closed or deleted it (internal/acpgw/archive.go): this one lets it go too.
+  if (method === "_dunacp/session_mark" && (p.archived || p.deleted)) return dropSession(key);
   setSession(key, (s) => applyNotes(s, [{ method, params: p }], Date.now()));
   if (method === "_dunacp/prompt_done") void drain(key); // another desk's turn ended
   if (method === "_dunacp/agent_exited") retryLoad(key); // reattach: session/load starts it again
@@ -1399,11 +1413,6 @@ export function restoreSessions(r: Released) {
   }
 }
 
-/**
- * Ends session key for real: session/close, so its host forgets it and
- * removes its log; then the desk drops it and its windows. A session whose
- * agent is gone is dropped even when its host cannot be told.
- */
 /** Stops session key's loop (its dun_loop; internal/acpgw/loops.go). */
 export async function stopLoop(key: string): Promise<void> {
   const s = state.sessions[key];
@@ -1416,20 +1425,16 @@ export async function stopLoop(key: string): Promise<void> {
   }
 }
 
-export async function endSession(key: string): Promise<boolean> {
-  const s = state.sessions[key];
-  if (!s) return true;
-  try {
-    await conn(s.host, s.agent).request("session/close", { sessionId: s.id });
-  } catch (e) {
-    if (!s.ended) {
-      toast(`Could not end the session: ${(e as Error).message}`);
-      return false;
-    }
-  }
-  dropLogged(s.host, s.agent, s.id);
+// ---- closing and deleting (docs/dun-acp.md "Closing, archiving and deleting sessions")
+
+/** Drops session key and its windows from the desk. */
+function dropSession(key: string) {
   drafts.dropDraft(key);
+  const t = retries.get(key);
+  if (t) clearTimeout(t.t);
+  retries.delete(key);
   set((st) => {
+    if (!st.sessions[key]) return {};
     const sessions = { ...st.sessions };
     delete sessions[key];
     const wins = { ...st.wins };
@@ -1441,5 +1446,69 @@ export async function endSession(key: string): Promise<boolean> {
     }
     return { sessions, wins, layout };
   });
+}
+
+/** What _dunacp/session/archive answers (internal/acpgw/archive.go). */
+interface ArchiveAnswer {
+  archived: Archived;
+  review?: { sessionId: string; title: string };
+  reviewError?: string;
+}
+
+/**
+ * Closes session key with a reason (Close…): its gateway keeps the reason,
+ * stops its loop and lets it go, keeping its log, so it stays searchable
+ * and resumable (the switcher lists it, dimmed); the desk drops it and its
+ * windows. review starts a review session (internal/acpgw/review.go),
+ * which the desk holds and attaches without opening a window: it shows in
+ * the side bar, working, then waiting on the person. A session whose
+ * agent has ended is dropped even when its host cannot be told.
+ */
+export async function closeSession(key: string, reason: Reason, note: string, review: boolean, stand?: Session): Promise<boolean> {
+  const s = state.sessions[key] ?? stand; // stand: a session the desk does not hold (a host's log row, a favorite)
+  if (!s) return true;
+  let a: ArchiveAnswer | undefined;
+  try {
+    a = await conn(s.host, s.agent).request("_dunacp/session/archive", { sessionId: s.id, reason, note: note || undefined, review, title: sessionName(s), cwd: s.cwd });
+  } catch (e) {
+    if (!s.ended) {
+      toast(`Could not close the session: ${(e as Error).message}`);
+      return false;
+    }
+  }
+  dropSession(key);
+  // Its host's row says archived at once: out of every side bar group (a favorite too) before the host lists it again.
+  patchLogged(s.host, s.agent, s.id, { archived: a?.archived ?? { reason, note: note || undefined, at: new Date().toISOString() } });
+  let line = `Closed “${sessionName(s)}” · ${reasonLabel(reason)}.`;
+  if (a?.review) {
+    const rk = sessionKey(s.host, s.agent, a.review.sessionId);
+    set((st) => ({ sessions: { ...st.sessions, [rk]: { ...newSession(a.review!.sessionId, s.agent, s.cwd, s.host, s.workspace), title: a.review!.title, reviewOf: s.id, connected: false } } }));
+    attach(rk);
+    line += " Its review started.";
+  } else if (a?.reviewError) line += ` The review did not start: ${a.reviewError}`;
+  toast(line);
+  void refreshLogged(s.host, true);
+  return true;
+}
+
+/**
+ * Deletes session key for good (Delete…): its gateway removes its log and
+ * its title, loop and archive, and ends it; the agent's own files (Claude
+ * Code's transcripts, dun's session files) stay. The desk drops it.
+ */
+export async function deleteSession(key: string, stand?: Session): Promise<boolean> {
+  const s = state.sessions[key] ?? stand;
+  if (!s) return true;
+  try {
+    await conn(s.host, s.agent).request("_dunacp/session/delete", { sessionId: s.id });
+  } catch (e) {
+    if (!s.ended) {
+      toast(`Could not delete the session: ${(e as Error).message}`);
+      return false;
+    }
+  }
+  dropLogged(s.host, s.agent, s.id);
+  dropSession(key);
+  if (isFavorite(key)) void removeFavorite(key).catch(() => {}); // its gateway removed its own; this desk's gateway may be another
   return true;
 }

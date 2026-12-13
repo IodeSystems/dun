@@ -207,7 +207,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .drow.del .dmark, .drow.del .dtext { color: #e9b7b7; }
 .drow.gap { display: block; padding: 2px var(--sp-3); color: var(--muted); background: var(--panel); font-family: var(--font-ui); font-size: var(--fs-sm); }
 .tdiffBody .tmore { padding: var(--sp-1) var(--sp-3); }
-.ask .tdiff, .ask .toolBody { border: 1px solid var(--line); border-radius: var(--r-2); margin: 6px 0; overflow: hidden; }
+.choices .tdiff, .choices .toolBody { border: 1px solid var(--line); border-radius: var(--r-2); margin: 6px 0; overflow: hidden; }
 .tstat.completed { color: var(--faint); }
 .tstat.in_progress, .tstat.pending { color: var(--accent); }
 .tstat.failed { color: var(--bad-quiet); }
@@ -299,11 +299,6 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .planItem.pending { color: var(--muted); }
 .planItem.completed { color: var(--faint); }
 .planMark { flex: none; width: 1em; text-align: center; }
-.ask { border: 1px solid #5c4a28; background: #221e16; border-radius: var(--r-3); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-md); line-height: var(--lh-ui); }
-.askHead { font-weight: 600; }
-.askBody { padding: 6px var(--sp-2); border-radius: var(--r-1); background: var(--field); white-space: pre-wrap; }
-.askButtons { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
-.askSlot { display: contents; }
 /* The composer: one field, no frame around it; Send sits inside, bottom
    right (a long press attaches files); files dropped on the session attach.
    The field fills the pane's bottom edge (Carl 2026-12-11): no padding
@@ -506,12 +501,13 @@ button.danger:hover { background: #a63b43; }
 .sessState.waiting { color: var(--wait); }
 .sessState.working { color: var(--accent); }
 .sessActs { display: flex; gap: 6px; flex: 0 0 auto; }
-.sessActs button, .sessAsk button { padding: 4px 12px; white-space: nowrap; }
+.sessActs button { padding: 4px 12px; white-space: nowrap; }
 .sessEnd { border-color: transparent; color: var(--muted); opacity: 0; }
 .sessRow:hover .sessEnd, .sessEnd:focus-visible { opacity: 1; }
 .sessRow.asking { flex-wrap: wrap; }
-.sessAsk { flex: 1 0 100%; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 0 6px 30px; }
-.sessAsk span { flex: 1 1 auto; color: #f2c6c6; }
+.sessAsk { flex: 1 0 100%; padding: 0 0 6px 30px; }
+.closeDialog { width: 420px; max-width: 94%; background: var(--panel); border-radius: 14px; box-shadow: 0 24px 70px rgba(0, 0, 0, .65); padding: 14px 14px 10px; }
+.srow.archived { opacity: .55; }
 .sessMain:focus-visible { outline: none; }
 .sessRow:has(> .sessMain:focus-visible) { box-shadow: inset 0 0 0 1px var(--accent); }
 .sessRow.asking { background: #2a1d20; }
@@ -623,7 +619,5 @@ button.danger:hover { background: #a63b43; }
 .sessMoreBtn { margin: 2px 10px 6px; padding: 3px 10px; font-size: var(--fs-sm); border-color: transparent; color: var(--muted); }
 .sessMoreBtn:hover { color: var(--text); }
 .srcMark.inuse { border-color: #6b4f1f; color: var(--wait); }
-.forkAsk { width: 520px; max-width: 94%; background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 24px 70px rgba(0, 0, 0, .65); padding: 18px 20px 14px; }
-.forkAsk h2 { margin: 0 0 8px; font-size: var(--fs-body); }
+.forkAsk { width: 520px; max-width: 94%; background: var(--panel); border-radius: 14px; box-shadow: 0 24px 70px rgba(0, 0, 0, .65); padding: 18px 20px 14px; }
 .forkAsk p { margin: 0 0 10px; line-height: 1.45; }
-.forkActs { display: flex; gap: 8px; align-items: center; margin-top: 14px; }

@@ -1,0 +1,379 @@
+package acpgw
+
+// Closing a session with a reason, and deleting one (docs/dun-acp.md
+// "Closing, archiving and deleting sessions (as built)"; Carl 2026-12-12:
+// "when we close a session, we should be able to cite the reason
+// quickly").
+//
+//	→ _dunacp/session/archive {sessionId, reason, note?, review?, title?, cwd?}
+//	← {archived: {reason, note?, at, review?}, review?: {sessionId, title}, reviewError?}
+//
+// reason is one of done, abandoned, superseded, duplicate, blocked. The
+// gateway keeps it with the time in <home>/archive.json, stops the
+// session's dun_loop, and lets the session go: its desks are told
+// (_dunacp/session_mark), its own process stops, and the gateway no
+// longer holds it. Its log stays, so /sessions lists it (with archived)
+// and a session/load brings it back, which clears the archive: opening an
+// archived session is unarchiving it. review true starts a review session
+// (review.go) and keeps its id with the archive.
+//
+//	→ _dunacp/session/unarchive {sessionId}  ← {unarchived: bool}
+//	→ _dunacp/session/delete {sessionId}     ← {deleted: true}
+//
+// Delete is for the gateway's record only, and permanent: the session is
+// ended as session/close ends it (its log goes), and its entries in
+// titles.json, loops.json, archive.json and favorites.json go with it. The agent's own
+// files (Claude Code's transcripts, dun's session files) are the agent's
+// and stay.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	methodArchive   = "_dunacp/session/archive"
+	methodUnarchive = "_dunacp/session/unarchive"
+	methodDelete    = "_dunacp/session/delete"
+	// noteMark is a session's marks for its desks: {sessionId, archived
+	// (null when not), reviewOf ("" when not a review)}.
+	noteMark = "_dunacp/session_mark"
+)
+
+// archiveReasons are the reasons a session is closed with, in the desk's order.
+var archiveReasons = []string{"done", "abandoned", "superseded", "duplicate", "blocked"}
+
+// archiveInfo is an archived session's mark, as /sessions and the desks
+// see it.
+type archiveInfo struct {
+	Reason string    `json:"reason"`
+	Note   string    `json:"note,omitempty"`
+	At     time.Time `json:"at"`
+	Review string    `json:"review,omitempty"` // the review session's id, when one was started
+}
+
+// marksFile is <home>/archive.json.
+type marksFile struct {
+	Archived map[string]archiveInfo `json:"archived"` // "agent:sid" → its archive
+	Reviews  map[string]string      `json:"reviews"`  // "agent:reviewSid" → the reviewed session's id
+}
+
+// markStore keeps archive.json, as titleStore keeps titles.json.
+type markStore struct {
+	home func() string
+	mu   sync.Mutex
+	f    *marksFile // loaded on first use
+}
+
+func (t *markStore) file() string {
+	if t.home() == "" {
+		return ""
+	}
+	return filepath.Join(t.home(), "archive.json")
+}
+
+func (t *markStore) loadLocked() {
+	if t.f != nil {
+		return
+	}
+	t.f = &marksFile{}
+	if p := t.file(); p != "" {
+		if b, err := os.ReadFile(p); err == nil {
+			_ = json.Unmarshal(b, t.f)
+		}
+	}
+	if t.f.Archived == nil {
+		t.f.Archived = map[string]archiveInfo{}
+	}
+	if t.f.Reviews == nil {
+		t.f.Reviews = map[string]string{}
+	}
+}
+
+func (t *markStore) saveLocked() error {
+	p := t.file()
+	if p == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(t.f, "", "  ")
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+// archived is session (agent, sid)'s archive, nil when it has none.
+func (t *markStore) archived(agent, sid string) *archiveInfo {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked()
+	if e, ok := t.f.Archived[agent+":"+sid]; ok {
+		return &e
+	}
+	return nil
+}
+
+func (t *markStore) archive(agent, sid string, e archiveInfo) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked()
+	t.f.Archived[agent+":"+sid] = e
+	return t.saveLocked()
+}
+
+// unarchive clears session (agent, sid)'s archive; false when it had none.
+func (t *markStore) unarchive(agent, sid string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked()
+	k := agent + ":" + sid
+	if _, ok := t.f.Archived[k]; !ok {
+		return false
+	}
+	delete(t.f.Archived, k)
+	_ = t.saveLocked()
+	return true
+}
+
+// reviewOf is the id of the session that session (agent, sid) reviews, "" for none.
+func (t *markStore) reviewOf(agent, sid string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked()
+	return t.f.Reviews[agent+":"+sid]
+}
+
+func (t *markStore) setReview(agent, sid, of string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked()
+	t.f.Reviews[agent+":"+sid] = of
+	return t.saveLocked()
+}
+
+// forget drops everything kept of session (agent, sid) (a delete).
+func (t *markStore) forget(agent, sid string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked()
+	k := agent + ":" + sid
+	_, a := t.f.Archived[k]
+	_, r := t.f.Reviews[k]
+	if a || r {
+		delete(t.f.Archived, k)
+		delete(t.f.Reviews, k)
+		_ = t.saveLocked()
+	}
+}
+
+// markNote is session sid's marks as a note for its desks.
+func markNote(sid string, archived *archiveInfo, reviewOf string) msg {
+	return notification(noteMark, map[string]any{"sessionId": sid, "archived": archived, "reviewOf": reviewOf})
+}
+
+// markRows puts the archives and review marks on /sessions' rows (the
+// gateway's own, dund's and the agents' listed ones alike).
+func (s *Server) markRows(rows []loggedSession) {
+	for i := range rows {
+		r := &rows[i]
+		r.Archived = s.marks.archived(r.Agent, r.SessionID)
+		r.ReviewOf = s.marks.reviewOf(r.Agent, r.SessionID)
+	}
+}
+
+// ---- the desk's requests
+
+// sessionAct answers the archive, unarchive and delete requests of desk
+// c. It takes a.mu itself (it runs on its own goroutine).
+func (s *Server) sessionAct(a *Agent, c peer, m msg) {
+	id, sid := m["id"], m.sessionID()
+	if sid == "" {
+		c.send(errorResponse(id, codeInvalidParams, "sessionId is required"))
+		return
+	}
+	switch m.method() {
+	case methodUnarchive:
+		c.send(response(id, map[string]bool{"unarchived": s.marks.unarchive(a.Name, sid)}))
+	case methodDelete:
+		s.deleteSession(a, c, id, sid)
+	case methodArchive:
+		var p struct {
+			Reason string `json:"reason"`
+			Note   string `json:"note"`
+			Review bool   `json:"review"`
+			Title  string `json:"title"`
+			Cwd    string `json:"cwd"`
+		}
+		_ = json.Unmarshal(m["params"], &p)
+		ans, err := s.archiveSession(context.Background(), a, sid, p.Reason, p.Note, p.Review, p.Title, p.Cwd)
+		if err != nil {
+			c.send(errorResponse(id, codeInvalidParams, err.Error()))
+			return
+		}
+		c.send(response(id, ans))
+	}
+}
+
+// archiveAnswer is _dunacp/session/archive's answer.
+type archiveAnswer struct {
+	Archived    archiveInfo  `json:"archived"`
+	Review      *reviewStart `json:"review,omitempty"`
+	ReviewError string       `json:"reviewError,omitempty"`
+}
+
+type reviewStart struct {
+	SessionID string `json:"sessionId"`
+	Title     string `json:"title"`
+}
+
+// archiveSession closes session sid of a with reason (and note): its loop
+// stops, it is let go, its archive is kept; review starts its review
+// session. title and cwd are the desk's, for a session the gateway no
+// longer holds or logs.
+func (s *Server) archiveSession(ctx context.Context, a *Agent, sid, reason, note string, review bool, title, cwd string) (archiveAnswer, error) {
+	reason = strings.ToLower(strings.TrimSpace(reason))
+	if !slices.Contains(archiveReasons, reason) {
+		return archiveAnswer{}, fmt.Errorf("reason %q: one of %s", reason, strings.Join(archiveReasons, ", "))
+	}
+	note = strings.Join(strings.Fields(note), " ")
+	if len(note) > 500 {
+		note = note[:500]
+	}
+	e := archiveInfo{Reason: reason, Note: note, At: time.Now().UTC()}
+	s.loops.stopLoop(a.Name, sid) // loops.go: a firing would bring it back
+	heldCwd, heldTitle := a.letGo(sid, &e)
+	if heldCwd != "" {
+		cwd = heldCwd
+	}
+	if heldTitle != "" {
+		title = heldTitle
+	}
+	if cwd == "" || title == "" {
+		lc, lt := s.loggedNames(a, sid)
+		cwd = cmpOr(cwd, lc)
+		title = cmpOr(title, lt)
+	}
+	ans := archiveAnswer{Archived: e}
+	if review {
+		if cwd == "" {
+			ans.ReviewError = "the gateway does not know the session's folder"
+		} else {
+			title = cmpOr(title, filepath.Base(cwd))
+			rsid, rt, err := s.startReview(ctx, a, sid, title, cwd)
+			if err != nil {
+				ans.ReviewError = err.Error()
+			} else {
+				e.Review = rsid
+				ans.Review = &reviewStart{SessionID: rsid, Title: rt}
+			}
+		}
+	}
+	if err := s.marks.archive(a.Name, sid, e); err != nil {
+		return archiveAnswer{}, err
+	}
+	ans.Archived = e
+	s.Logf("dun-acp: %s: archived session %s (%s)", a.Name, sid, reason)
+	return ans, nil
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// loggedNames is session sid's folder and title from its log and
+// titles.json, "" when unknown.
+func (s *Server) loggedNames(a *Agent, sid string) (cwd, title string) {
+	if t, ok := s.titles.get(a.Name, sid); ok {
+		title = t.Title
+	}
+	if a.logs.on() {
+		if row, ok := scanLog(a.logs.path(sid)); ok {
+			cwd = row.Cwd
+			title = cmpOr(title, row.Title)
+		}
+	}
+	return cwd, title
+}
+
+// letGo ends what the gateway runs of session sid and stops holding it,
+// keeping its log: its desks are told it is archived (e), what waited on
+// it fails, its own process stops (the shared one is told session/close,
+// which an agent takes as a detach). Its folder and title, when held.
+func (a *Agent) letGo(sid string, e *archiveInfo) (cwd, title string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.sessions[sid]
+	if s == nil {
+		return "", ""
+	}
+	cwd, title = s.cwd, s.title
+	s.broadcast(markNote(sid, e, ""), nil)
+	p := s.proc
+	s.disk.close()
+	s.disk = nil
+	a.failPending(s, "the session was closed (archived)")
+	delete(a.sessions, sid)
+	if p == nil {
+		return cwd, title
+	}
+	if p != a.proc {
+		a.stopProc(p)
+		return cwd, title
+	}
+	if agentCloses(a.initRes) {
+		as := sid
+		if s.agentID != "" {
+			as = s.agentID
+		}
+		gid := a.gid()
+		a.out[idKey(gid)] = &outReq{method: "session/close", sid: sid, proc: p, done: func(msg) {}}
+		if a.send(p, notification("session/close", map[string]string{"sessionId": as}).withID(gid)) != nil {
+			delete(a.out, idKey(gid))
+		}
+	}
+	return cwd, title
+}
+
+// deleteSession deletes session sid of a from the gateway's records, for
+// good: it ends as session/close ends it (its log goes), and its title,
+// loop, archive and favorite go. The agent's own files stay.
+func (s *Server) deleteSession(a *Agent, c peer, id json.RawMessage, sid string) {
+	s.loops.stopLoop(a.Name, sid)
+	s.titles.remove(a.Name, sid)
+	s.marks.forget(a.Name, sid)
+	s.dropFavorite(a.Name, sid) // favorites.go: the ones this gateway keeps for its own host
+	a.mu.Lock()
+	if ss := a.sessions[sid]; ss != nil {
+		ss.broadcast(notification(noteMark, map[string]any{"sessionId": sid, "deleted": true}), c)
+	}
+	a.closeWith(c, id, sid, map[string]any{"deleted": true}, true)
+	a.mu.Unlock()
+	if a.logs.on() {
+		_ = os.Remove(strings.TrimSuffix(a.logs.path(sid), ".jsonl") + ".mcp.json") // its servers and rules (mcpconfig.go), as PruneLogs
+	}
+	s.Logf("dun-acp: %s: deleted session %s", a.Name, sid)
+}
+
+// markNoteOf is session (agent, sid)'s marks as a note, nil when it has
+// none (a session/load's replay lacks them: Agent.replayExtras).
+func (s *Server) markNoteOf(agent, sid string) msg {
+	ar, of := s.marks.archived(agent, sid), s.marks.reviewOf(agent, sid)
+	if ar == nil && of == "" {
+		return nil
+	}
+	return markNote(sid, ar, of)
+}

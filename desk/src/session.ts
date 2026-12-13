@@ -1,6 +1,7 @@
 // A session's state, folded from ACP's session/update notifications (and
 // the gateway's _dunacp/ ones). Pure, so it can be tested and replayed.
 
+import type { Archived } from "./close/close";
 import { sessionKey } from "./hosts";
 import type { Queued } from "./queue";
 import { outcomeText } from "./forms/form";
@@ -15,7 +16,11 @@ export type Item =
   | { kind: "note"; text: string }
   // A form the agent asked (the gateway's _dunacp/form) and, once settled,
   // its outcome (_dunacp/form_done), as a line: never a secret's value.
-  | { kind: "form"; formId: string; message: string; schema?: any; outcome?: string };
+  | { kind: "form"; formId: string; message: string; schema?: any; outcome?: string }
+  // A question this desk answered (a permission), folded to one line
+  // (forms/ChoiceList.tsx Answered): what was asked, the answer, and what
+  // it was about (a command), shown again on a click. This desk's only.
+  | { kind: "answered"; question: string; answer: string; no?: boolean; detail?: string };
 
 export interface ToolCall {
   id: string;
@@ -254,6 +259,10 @@ export interface Session {
   queued: Queued[];
   stopping?: boolean; // Stop (or Send now) was asked: what is sent waits for the next prompt
   loop?: Loop; // its dun_loop, from the gateway's _dunacp/loop (internal/acpgw/loops.go)
+  // Its marks (internal/acpgw/archive.go, _dunacp/session_mark): archived
+  // with a reason (Close…), and the id of the session it reviews.
+  archived?: Archived;
+  reviewOf?: string;
 }
 
 /** A session's loop: the gateway sends it prompt every so often. */
@@ -321,8 +330,8 @@ export function newSession(id: string, agent: string, cwd: string, host = "", wo
  */
 export type SessState = "interaction" | "plan-finished" | "working" | "plan-working" | "your-turn" | "archived";
 
-export function sessionState(s: Pick<Session, "ask" | "working" | "plan" | "tools">, o: { archived?: boolean } = {}): SessState {
-  if (o.archived) return "archived";
+export function sessionState(s: Pick<Session, "ask" | "working" | "plan" | "tools" | "archived">, o: { archived?: boolean } = {}): SessState {
+  if (o.archived || s.archived) return "archived"; // Close… (internal/acpgw/archive.go)
   if (s.ask) return "interaction";
   if (s.working) return subagents(s) > 0 || s.plan.some((e) => e.status !== "completed") ? "plan-working" : "working";
   if (s.plan.length > 0 && s.plan.every((e) => e.status === "completed")) return "plan-finished";
@@ -656,6 +665,10 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
         break;
       case "_dunacp/loop":
         d.s.loop = toLoop(n.params?.loop);
+        break;
+      case "_dunacp/session_mark":
+        d.s.archived = n.params?.archived && typeof n.params.archived.reason === "string" ? n.params.archived : undefined;
+        d.s.reviewOf = typeof n.params?.reviewOf === "string" && n.params.reviewOf ? n.params.reviewOf : undefined;
         break;
       case "_dunacp/form": {
         const p = n.params ?? {};

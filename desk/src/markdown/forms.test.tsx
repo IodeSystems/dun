@@ -36,25 +36,27 @@ const view = (fence: string, h: FormHost | null, growingNow = false) => {
 };
 
 describe("a fence becomes a form", () => {
-  it("draws an ask as the desk's form: choices, Other…, Submit on the right", () => {
+  it("draws a one-answer ask as a choice list: numbered answers, Something else… as a text row, no Submit", () => {
     const h = view(ASK, host([]));
-    expect(h).toContain('class="ask form mdForm"');
-    expect(h).toContain('<div class="ffQ">Which database?</div>');
-    expect(h).toMatch(/type="radio".*Postgres.*type="radio".*SQLite.*type="radio".*Other…/s);
-    expect(h).toMatch(/<span class="grow"><\/span><button type="submit" class="primary"[^>]*>Submit<\/button>/);
+    expect(h).toContain('class="mdForm"');
+    expect(h).toContain('<div class="chQ">Which database?</div>');
+    expect(h).toMatch(/chNum">1<.*Postgres.*chNum">2<.*SQLite.*chNum">3<.*placeholder="Something else…"/s);
+    expect(h).not.toContain("Submit");
     expect(h).not.toContain("answered");
   });
-  it("draws a quiz's questions with checkboxes where several are right, and no key", () => {
+  it("draws a quiz's questions with checkboxes where several are right, Send at the right, and no key", () => {
     const h = view(QUIZ, host([]));
     expect(h).toContain("2 questions");
     expect(h).toMatch(/Which are prime\?.*type="checkbox"/s);
+    expect(h).toMatch(/<button type="submit" class="primary"[^>]*>Send<\/button><\/div><\/form>$/);
     expect(h).not.toContain("right"); // the answer key shows only once answered
     expect(h).not.toContain("Two and five"); // nor the explanation
   });
   it("keeps a fence with no list as code, and waits for a fence still written", () => {
     expect(view("```ask Hi\njust words\n```", host([]))).toBe("<pre>code</pre>");
     expect(view(ASK, host([]), true)).toContain("being written");
-    expect(view(ASK, host([]), true)).toMatch(/<button type="submit" class="primary" disabled=""/);
+    expect(view(ASK, host([]), true)).toContain('aria-busy="true"'); // not answerable yet
+    expect(view(QUIZ, host([]), true)).toMatch(/<button type="submit" class="primary" disabled=""/);
   });
   it("is drawn through Markdown once its module loads", async () => {
     const h = await full(<Markdown text={"Pick one:\n\n" + ASK} cwd="/w" host="h" />);
@@ -88,30 +90,28 @@ describe("the answer as a message", () => {
   });
   it("takes no answer once the session ended, and still shows one given", () => {
     const ended = (said: string[]): FormHost => ({ ...host(said), send: undefined });
-    expect(view(ASK, ended([]))).not.toContain(">Submit<");
+    expect(view(ASK, ended([]))).not.toContain(">Send<");
     expect(view(ASK, ended([]))).toContain("Not answered.");
-    expect(view(ASK, ended(['Answers to "Which database?":\n- Which database?: SQLite']))).toMatch(/ffChoice on"><input type="radio"[^>]*\/><span>SQLite/);
+    expect(view(ASK, ended(['Answers to "Which database?":\n- Which database?: SQLite']))).toContain('<span class="ansA"> · you chose SQLite</span>');
   });
 });
 
 describe("answered after a reload", () => {
-  it("shows the choices the following message gave, read-only, without Submit", () => {
+  it("folds to one line, the answer the following message gave; the form is shown only on a click", () => {
     const said = ["hello", 'Answers to "Which database?":\n- Which database?: Other: DuckDB'];
     const h = view(ASK, host(said));
     expect(h).toContain("mdForm answered");
-    expect(h).toContain('<span class="mdfDone">answered</span>');
-    expect(h).toMatch(/<label class="ffChoice on"><input type="radio"[^>]*checked=""[^>]*\/><span>Other…/);
-    expect(h).not.toMatch(/<input type="radio"(?![^>]*disabled)/);
-    expect(h).toContain('value="DuckDB"');
-    expect(h).not.toContain(">Submit<");
+    expect(h).toContain('<span class="ansQ">Which database?</span><span class="ansA"> · you chose Other: DuckDB</span>');
+    expect(h).toContain('aria-expanded="false"');
+    expect(h).not.toContain("<form");
+    expect(h).not.toContain(">Send<");
   });
-  it("marks a quiz right and wrong, and explains, once answered", () => {
+  it("says a quiz's answers right and wrong on its line, once answered", () => {
     const q = form(QUIZ);
     const said = [answerMessage(q, answersOf(q, [{ choice: [0, 2], text: "" }, { choice: [], text: "12" }]))];
     const h = view(QUIZ, host(said));
-    expect(h).toContain('mdfVerdict right">right');
-    expect(h).toContain('mdfVerdict wrong">wrong');
-    expect(h).toContain("Two and five");
+    expect(h).toContain("you chose Which are prime?: 2; 5 (right) · Name a prime above 10: 12 (wrong)");
+    expect(h).not.toContain("Two and five"); // the explanation is in the whole form, on a click
   });
   it("reads the log after the message, queued messages last, up to the same form asked again", () => {
     const items: any[] = [

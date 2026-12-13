@@ -3,8 +3,9 @@
 // docs/dun-acp.md "Removing sessions from the side bar"): the × and the
 // menu's Remove from list let go of a session without ending it (its
 // gateway is told _dunacp/session/leave and keeps the log, so Previous
-// sessions has it), asking first while it works; End session… asks, Cancel
-// left, End session right; Remove N and its Undo; the menu by right-click,
+// sessions has it), asking first while it works (a choice list: Remove
+// first, Cancel last and muted); Close… and Delete… in the menu (close.test.tsx
+// has Close… itself); Remove N and its Undo; the menu by right-click,
 // Shift+F10 and the Menu key; the swipe on touch.
 
 import { act } from "react";
@@ -171,7 +172,7 @@ describe("a row shows signals only", () => {
     expect([...acts.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["gamma: more", "Remove gamma from the list"]);
     click(acts.querySelector("button")!);
     expect(getUi().menu?.key).toBe("box/fake/s3");
-    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "End session…"]);
+    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "Close…", "Delete…"]);
   });
 
   it("shows the line under the name as the setting says: names only, while active (the default), always", () => {
@@ -198,17 +199,21 @@ describe("the row's × and its question", () => {
     expect(row("s3")).toBeNull();
   });
 
-  it("asks first while a turn runs: Cancel left keeps it, Remove right removes it", async () => {
+  it("asks first while a turn runs: Remove first, Cancel last and muted", async () => {
     act(() => root.render(<Rows />));
     click(x("s2"));
     const ask = row("s2").querySelector<HTMLElement>('[role="group"]')!;
     expect(ask.textContent).toContain("It is working. Remove it from the list? It keeps running on box");
-    expect([...ask.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancel", "Remove"]);
+    const opts = [...ask.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(opts.map((b) => [b.querySelector(".chLabel")!.textContent, b.className])).toEqual([
+      ["Remove", "chRow on"],
+      ["Cancel", "chRow muted"],
+    ]);
     expect(keys()).toContain("s2");
-    click(ask.querySelectorAll("button")[0]);
+    click(opts[1]);
     expect(row("s2").querySelector('[role="group"]')).toBeNull();
     click(x("s2"));
-    click(row("s2").querySelectorAll<HTMLElement>('[role="group"] button')[1]);
+    click(row("s2").querySelectorAll<HTMLElement>('[role="option"]')[0]);
     await flush();
     expect(keys()).not.toContain("s2");
     expect(asked).toEqual([["_dunacp/session/leave", { sessionId: "s2" }]]);
@@ -223,10 +228,10 @@ describe("the row's × and its question", () => {
 });
 
 describe("the row's menu", () => {
-  it("opens on a right-click with Open, Remove from list, End session…", () => {
+  it("opens on a right-click with Open, Remove from list, Close…, Delete…", () => {
     act(() => root.render(<Rows />));
     act(() => void rowBtn("s3").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 })));
-    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "End session…"]);
+    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "Close…", "Delete…"]);
     expect(document.activeElement?.textContent).toBe("Open");
   });
 
@@ -234,11 +239,11 @@ describe("the row's menu", () => {
     act(() => root.render(<Rows />));
     rowBtn("s1").focus();
     key(rowBtn("s1"), "F10", true);
-    expect(items()).toEqual(["Show", "Favorite", "Remove from list", "End session…"]); // s1 has a window
+    expect(items()).toEqual(["Show", "Favorite", "Remove from list", "Close…", "Delete…"]); // s1 has a window
     key(document.activeElement!, "ArrowDown");
     expect(document.activeElement?.textContent).toBe("Favorite");
     key(document.activeElement!, "End");
-    expect(document.activeElement?.textContent).toBe("End session…");
+    expect(document.activeElement?.textContent).toBe("Delete…");
     key(document.activeElement!, "ArrowDown");
     expect(document.activeElement?.textContent).toBe("Open".replace("Open", "Show")); // wraps
     key(document.activeElement!, "Escape");
@@ -248,21 +253,24 @@ describe("the row's menu", () => {
     expect(menu()).not.toBeNull();
   });
 
-  it("Remove from list removes; End session… asks (Cancel left, End session right) and ends", async () => {
+  it("Remove from list removes; Delete… confirms (Delete first, Cancel last), says the agent's files stay, and deletes", async () => {
     act(() => root.render(<Rows />));
     act(() => void rowBtn("s3").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 })));
-    click([...menu()!.querySelectorAll("button")].find((b) => b.textContent === "End session…")!);
+    click([...menu()!.querySelectorAll("button")].find((b) => b.textContent === "Delete…")!);
     expect(menu()).toBeNull();
     const ask = row("s3").querySelector<HTMLElement>('[role="group"]')!;
-    expect(ask.getAttribute("aria-label")).toBe("End gamma?");
-    const bs = [...ask.querySelectorAll("button")];
-    expect(bs.map((b) => [b.textContent, b.className])).toEqual([
-      ["Cancel", ""],
-      ["End session", "danger"],
-    ]);
-    click(bs[1]);
+    expect(ask.getAttribute("aria-label")).toBe("Delete gamma?");
+    expect(ask.textContent).toContain("The agent's own files (Claude Code's transcripts, dun's session files) stay.");
+    const opts = [...ask.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(opts.map((b) => b.querySelector(".chLabel")!.textContent)).toEqual(["Delete", "Cancel"]);
+    key(ask.querySelector(".choices")!, "Escape");
+    expect(row("s3").querySelector('[role="group"]')).toBeNull();
+    expect(asked).toEqual([]);
+    act(() => void rowBtn("s3").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 })));
+    click([...menu()!.querySelectorAll("button")].find((b) => b.textContent === "Delete…")!);
+    click(row("s3").querySelectorAll<HTMLElement>('[role="option"]')[0]);
     await flush();
-    expect(asked).toEqual([["session/close", { sessionId: "s3" }]]);
+    expect(asked).toEqual([["_dunacp/session/delete", { sessionId: "s3" }]]);
     expect(keys()).not.toContain("s3");
 
     act(() => void rowBtn("s4").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 })));

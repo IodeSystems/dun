@@ -7,6 +7,7 @@
 // and the frame gets it as srcdoc, with no network. A port is shown only
 // after the person said yes for that host and port (allow.ts).
 
+import { ChoiceList } from "../forms/ChoiceList";
 import { useEffect, useState } from "react";
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
@@ -66,27 +67,25 @@ export function PreviewTile({ win }: { win: PreviewWin }) {
     return (
       <div className="pane preview">
         <div className="pvAsk" role="alertdialog" aria-label="Show a port">
-          <p>
-            Show <b className="mono">localhost:{win.port}</b> from <b>{win.host}</b>?
-          </p>
-          <p className="muted">
-            A service on {win.host}'s loopback, shown here through its gateway in a sandboxed frame. It cannot read this desk or its sign-in. Asked once per host and port, in this browser.
-          </p>
-          <div className="pvAskActs">
-            <button type="button" onClick={() => store.closeWin(win.id)}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="primary"
-              onClick={() => {
-                allowPort(win.host, win.port!);
-                setAllowed(true);
-              }}
-            >
-              Show
-            </button>
-          </div>
+          <ChoiceList
+            question={
+              <>
+                Show <span className="mono">localhost:{win.port}</span> from {win.host}?
+              </>
+            }
+            context={<p className="muted">A service on {win.host}'s loopback, shown here through its gateway in a sandboxed frame. It cannot read this desk or its sign-in. Asked once per host and port, in this browser.</p>}
+            choices={[
+              { id: "show", label: "Show" },
+              { id: "cancel", label: "Cancel", muted: true },
+            ]}
+            onPick={(id) => {
+              if (id === "cancel") return store.closeWin(win.id);
+              allowPort(win.host, win.port!);
+              setAllowed(true);
+            }}
+            onCancel={() => store.closeWin(win.id)}
+            autoFocus={false}
+          />
         </div>
       </div>
     );

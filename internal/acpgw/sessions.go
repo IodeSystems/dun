@@ -34,9 +34,13 @@ type loggedSession struct {
 	Agent     string    `json:"agent"`
 	SessionID string    `json:"sessionId"`
 	Cwd       string    `json:"cwd"`
-	Title     string    `json:"title,omitempty"`  // the agent's session_info_update, if any in the scanned part; dun_rename's (titles.json)
-	Loop      *loopInfo `json:"loop,omitempty"`   // its dun_loop, if any (loops.go)
-	Prompt    string    `json:"prompt,omitempty"` // the first prompt's start
+	Title     string    `json:"title,omitempty"` // the agent's session_info_update, if any in the scanned part; dun_rename's (titles.json)
+	Loop      *loopInfo `json:"loop,omitempty"`  // its dun_loop, if any (loops.go)
+	// Archived is its close's reason, note and time (archive.go); ReviewOf,
+	// for a session review, the id of the session it reviews (review.go).
+	Archived *archiveInfo `json:"archived,omitempty"`
+	ReviewOf string       `json:"reviewOf,omitempty"`
+	Prompt   string       `json:"prompt,omitempty"` // the first prompt's start
 	// Last is the start of the session's last message, from the log's end
 	// (lastMessage), and LastWho whose: "agent" (its reply) or "user" (a
 	// prompt with no reply yet). The side bar and the switcher show it
@@ -105,6 +109,7 @@ func (s *Server) serveSessions(w http.ResponseWriter, r *http.Request) {
 			ans["listed"] = infos
 		}
 	}
+	s.markRows(rows) // archive.go
 	ans["sessions"] = rows
 	ans["empty"] = len(empty) // the desk's "Clean up N empty sessions" (/sessions/cleanup)
 	writeJSON(w, http.StatusOK, ans)

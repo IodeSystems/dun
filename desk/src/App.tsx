@@ -24,6 +24,7 @@ import { Phone } from "./phone/Phone";
 import { status } from "./session";
 import * as store from "./store";
 import { ForkAsk } from "./SessionList";
+import { CloseDialog } from "./close/CloseAsk";
 import { Switcher } from "./Switcher";
 import { FilesTile } from "./tiles/FilesTile";
 import { HostsTile } from "./tiles/HostsTile";
@@ -165,6 +166,7 @@ function Desk() {
       <FolderPicker />
       <NewSubprojectDialog />
       <ForkAsk />
+      <CloseDialog />
       <MCPPanel />
       <TabDragLayer />
       <KeysHelp />
