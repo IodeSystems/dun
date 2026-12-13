@@ -11,6 +11,7 @@ import { IdentIcon } from "../Ident";
 import { identOf } from "../ident";
 import { tilde } from "../hosts";
 import { statusWord } from "../sessions";
+import { loopTip } from "../session";
 import * as store from "../store";
 import { sessionTip, type NavSession } from "./model";
 import { ACTION_W, claims, lockAxis, rowOffset, rowSettle, type Axis } from "./swipe";
@@ -212,7 +213,10 @@ export function SessRow({ n, home, size, onOpen, ask }: { n: NavSession; home: s
         >
           <IdentIcon skey={n.key} size={size} />
           <span className="navText">
-            <span className="navLabel">{n.title}</span>
+            <span className="navLabel">
+              {n.title}
+              {n.s.loop && <span className="navLoop" role="img" aria-label={loopTip(n.s.loop)} title={loopTip(n.s.loop)}>{" ↻"}</span>}
+            </span>
             <span className="navSub mono">
               {n.s.agent} · {tilde(n.s.cwd, home) || "~"}
             </span>
@@ -337,6 +341,7 @@ export function SessMenu({ sessions, onOpen }: { sessions: NavSession[]; onOpen:
   const items: { label: ReactNode; run: () => void; danger?: boolean }[] = [
     { label: n.win ? "Show" : "Open", run: pick(() => onOpen(n)) },
     { label: "Remove from list", run: pick(() => removeFromList(n)) },
+    ...(n.s.loop ? [{ label: "Stop loop", run: pick(() => void store.stopLoop(n.key)) }] : []),
     { label: "End session…", run: pick(() => askEnd(n)), danger: true },
   ];
   const onKey = (e: React.KeyboardEvent) => {

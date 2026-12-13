@@ -1378,6 +1378,18 @@ export function restoreSessions(r: Released) {
  * removes its log; then the desk drops it and its windows. A session whose
  * agent is gone is dropped even when its host cannot be told.
  */
+/** Stops session key's loop (its dun_loop; internal/acpgw/loops.go). */
+export async function stopLoop(key: string): Promise<void> {
+  const s = state.sessions[key];
+  if (!s?.loop) return;
+  try {
+    await conn(s.host, s.agent).request("_dunacp/loop/stop", { sessionId: s.id });
+    setSession(key, (v) => ({ ...v, loop: undefined }));
+  } catch (e) {
+    toast(`Could not stop the loop: ${(e as Error).message}`);
+  }
+}
+
 export async function endSession(key: string): Promise<boolean> {
   const s = state.sessions[key];
   if (!s) return true;
