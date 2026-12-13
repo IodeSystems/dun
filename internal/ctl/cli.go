@@ -46,6 +46,10 @@ type Param struct {
 	// Repeat: an array flag given once per value (--option A --option B),
 	// each value whole (commas kept), not a comma list.
 	Repeat bool
+	// Follows names another Repeat param: each value belongs to the latest
+	// value given of it (--option A --detail "…" --option B), so the list
+	// is as long as that one's at the time, "" for a value with none.
+	Follows string
 }
 
 // Schema is a verb's params, in command-line order. It marshals as a JSON
@@ -336,18 +340,23 @@ var Verbs = []Verb{
 			{Name: "path", Type: "string", Desc: "only files matching this glob under the workspace: src/**/*.go, or a bare *_test.go for any directory", Show: "<glob>"},
 		},
 		Example: `dunctl search "retry backoff" --in code --path 'internal/**/*.go'`},
-	{Name: "ask", Method: "ask", Help: "Ask the user a question and wait for the answer, which is printed: the option picked (with --multi one line per pick) or the user's own words. " +
-		"Give at least two options and the one you recommend. Run it alone as the bash command: then a dun restart while it waits asks it again. " +
+	{Name: "ask", Method: "ask", Help: "Ask the user one question and wait. Prints the option picked (with --multi one line per pick); " +
+		"words of their own are marked as such; a skip or a timeout says to decide yourself and say what you decided. " +
+		"Give at least two options, a --detail after each (its tradeoff, one line), and --recommend the one you would pick. " +
+		"The user can always type something else (--closed: not for a closed set like yes/no) or skip. " +
+		"One question per call: ask the next after this answer. Run it alone as the bash command: then a dun restart while it waits asks it again. " +
 		"From a sub-agent it is a question to the agent that started it (options and flags are sent with it): then end your turn, the answer is your next message.",
 		Params: Schema{
 			{Name: "question", Type: "string", Desc: "the question", Required: true, Pos: true, Show: `"<question>"`},
 			{Name: "options", Type: "array", Flag: "option", Repeat: true, Desc: "a choice; once per option, at least two", Show: `"<choice>"`},
-			{Name: "recommended", Type: "array", Flag: "recommend", Repeat: true, Desc: "the option you recommend, as written (with --multi: once per option to check)", Show: `"<choice>"`},
+			{Name: "details", Type: "array", Flag: "detail", Repeat: true, Follows: "options", Desc: "right after an --option: its tradeoff, one short line", Show: `"<tradeoff>"`},
+			{Name: "recommended", Type: "array", Flag: "recommend", Repeat: true, Desc: "the one option you recommend, as written (once; with --multi optional)", Show: `"<choice>"`},
 			{Name: "multi", Type: "boolean", Desc: "the user may pick several options", Show: ""},
-			{Name: "timeout", Type: "string", Desc: "stop waiting after this long (default: until answered)", Show: "5m"},
+			{Name: "closed", Type: "boolean", Desc: "the options are the only answers: no row for the user's own words", Show: ""},
+			{Name: "timeout", Type: "string", Desc: "stop waiting after this long, then decide yourself (default: until answered)", Show: "5m"},
 		},
-		FlagAliases: map[string]string{"options": "options", "opt": "options", "recommended": "recommended", "rec": "recommended"},
-		Example:     `dunctl ask "Which database?" --option Postgres --option SQLite --recommend SQLite`,
+		FlagAliases: map[string]string{"options": "options", "opt": "options", "recommended": "recommended", "rec": "recommended", "details": "details", "desc": "details"},
+		Example:     `dunctl ask "Which database?" --option SQLite --detail "one file, no server; one writer" --option Postgres --detail "a server to run; scales" --recommend SQLite`,
 		Timeout:     AskWait, WaitParam: "timeout"},
 	{Name: "recap", Method: "recap", Help: "Replace this turn's work, since the latest message to you, with a summary: what happened and what is true now, " +
 		"standing on its own. Your own context only: a parent's or a sub-agent's. Each removed call stays as a one-line stub with the path " +
@@ -565,7 +574,24 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 			params[p.Name] = val // --title "x" for the positional title, --desc "x" for the body
 			continue
 		}
-		if p.Type == "array" && p.Repeat {
+		if p.Follows != "" {
+			lead, _ := params[p.Follows].([]string)
+			list, _ := params[p.Name].([]string)
+			fl := "--" + p.Follows
+			if lp, ok := v.param(p.Follows); ok {
+				fl = "--" + lp.flag()
+			}
+			switch {
+			case len(lead) == 0:
+				return v, nil, "", "", fmt.Errorf("%s: --%s goes after the %s it is about\n%s", v.full(), p.flag(), fl, v.Usage())
+			case len(list) >= len(lead):
+				return v, nil, "", "", fmt.Errorf("%s: one --%s per %s, right after it\n%s", v.full(), p.flag(), fl, v.Usage())
+			}
+			for len(list) < len(lead)-1 {
+				list = append(list, "")
+			}
+			params[p.Name] = append(list, val)
+		} else if p.Type == "array" && p.Repeat {
 			list, _ := params[p.Name].([]string)
 			params[p.Name] = append(list, val)
 		} else if p.Type == "array" {

@@ -478,6 +478,27 @@ func TestHalfCloseIsNotDisconnect(t *testing.T) {
 	}
 }
 
+// dunctl ask --detail belongs to the --option before it: the list lines
+// up with the options, "" for one with none; a detail with no option
+// before it, or a second for the same option, is refused.
+func TestParse_AskDetail(t *testing.T) {
+	_, p, _, _, err := Parse([]string{"ask", "Which?", "--option", "a", "--option", "b", "--detail", "b's tradeoff", "--option", "c", "--closed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p["details"].([]string), []string{"", "b's tradeoff"}) || p["closed"] != true {
+		t.Errorf("params %#v", p)
+	}
+	for _, args := range [][]string{
+		{"ask", "Which?", "--detail", "x", "--option", "a"},
+		{"ask", "Which?", "--option", "a", "--detail", "x", "--detail", "y"},
+	} {
+		if _, _, _, _, err := Parse(args); err == nil || !strings.Contains(err.Error(), "--option") {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}
+
 // dunctl ask: --option and --recommend repeat, each value whole (commas
 // kept); --timeout is the client's wait.
 func TestParse_Ask(t *testing.T) {
