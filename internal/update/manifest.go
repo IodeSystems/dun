@@ -51,6 +51,8 @@ type Manifest struct {
 	Version   string              `json:"version"`
 	Published string              `json:"published"`
 	Summary   string              `json:"summary,omitempty"`
+	Channel   string              `json:"channel,omitempty"` // "beta" in the beta manifest (beta.go); a release refuses it
+	Commit    string              `json:"commit,omitempty"`  // the commit built (the beta's)
 	KeyNext   *Endorsement        `json:"key_next,omitempty"`
 	Artifacts map[string]Artifact `json:"artifacts"`
 }
@@ -158,6 +160,10 @@ func VerifyManifest(body []byte, sig string, keys []PublicKey) (*Manifest, *Publ
 	if m.Product != "" && m.Product != "dun" {
 		return nil, nil, &VerifyError{fmt.Sprintf("the manifest is for product %q, not dun", m.Product)}
 	}
+	// A beta is never a release, whatever signs it (beta.go).
+	if m.Channel != "" && m.Channel != ChannelRelease {
+		return nil, nil, &VerifyError{fmt.Sprintf("the manifest is for channel %q, not a release", m.Channel)}
+	}
 	if m.PublishedAt().IsZero() {
 		return nil, nil, &VerifyError{"manifest: no publication time"}
 	}
@@ -219,7 +225,9 @@ func ParseVersion(s string) (Version, error) {
 }
 
 // Compare is -1, 0 or 1. A pre-release is before its release; two
-// pre-releases compare as strings (a simplification of semver's rule).
+// pre-releases compare by semver's rule: identifier by identifier (split on
+// '.'), numbers as numbers and before words, words as strings, and a
+// shorter list before a longer one it begins (beta.9 < beta.10 < beta.10.g1).
 func (a Version) Compare(b Version) int {
 	for i := range a.n {
 		if a.n[i] != b.n[i] {
@@ -237,5 +245,38 @@ func (a Version) Compare(b Version) int {
 	case b.pre == "":
 		return -1
 	}
-	return strings.Compare(a.pre, b.pre)
+	return comparePre(a.pre, b.pre)
+}
+
+func comparePre(a, b string) int {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(as) && i < len(bs); i++ {
+		x, y := as[i], bs[i]
+		xn, xerr := strconv.ParseUint(x, 10, 64)
+		yn, yerr := strconv.ParseUint(y, 10, 64)
+		switch {
+		case xerr == nil && yerr == nil:
+			if xn != yn {
+				if xn < yn {
+					return -1
+				}
+				return 1
+			}
+		case xerr == nil:
+			return -1
+		case yerr == nil:
+			return 1
+		default:
+			if c := strings.Compare(x, y); c != 0 {
+				return c
+			}
+		}
+	}
+	switch {
+	case len(as) < len(bs):
+		return -1
+	case len(as) > len(bs):
+		return 1
+	}
+	return 0
 }
