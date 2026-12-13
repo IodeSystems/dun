@@ -343,7 +343,7 @@ dunctl session [show] | parent   (this session's facts; a sub-agent's parent and
 dunctl sessions                  (the user's other live root sessions under dund; read only)
 dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--scope session|project|global] | rm <id> --why "…" --source user|code
 dunctl search "<query>" [--in code,docs,memory,sessions] [--limit N] [--path <glob>]   (root and child; ranked hits: file:lines, symbol, score, 3 snippet lines)
-dunctl ask "<question>" --option A --option B [--recommend A] [--multi] [--timeout 5m]   (root: the user; a child: its parent)
+dunctl ask "<question>" --option A [--detail "<tradeoff>"] --option B [--detail …] --recommend A [--multi] [--closed] [--timeout 5m]   (root: the user; a child: its parent)
 dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
 ```
 
@@ -591,20 +591,26 @@ the system prompt; `dunctl --help` lists it.
 `dunctl ask` (`internal/harness/askctl.go`) is ask_user's question from
 bash: the root's goes to `Config.Ask`, the same `proto.Ask` (TUI ask panel,
 web AskPanel, MCP `dun_answer`, ACP `session/request_permission` or an
-elicitation form, text otherwise). The bash call waits and prints the
-answer: the picked option, one line per pick with `--multi` (the clients
-join picks with ", "; dun splits them back by the options, longest first,
-and what matches no option is one line of the user's own words), or the
-user's own text. The checks are ask_user's (USER 2026-10-21): at least two
-`--option`s and the `--recommend`ed one (with `--multi`, any number of
-them), each as written; a failed check is exit 1 and the user sees nothing.
-`--option` and `--recommend` repeat, each value whole (commas kept).
-`--timeout <dur>` ends the wait: exit 1, "no answer in <dur>", and an
-`answered` event (by `timeout`, value "(no answer: the question timed
-out)") closes the question in every client. With no `--timeout` the client
-waits a week (`ctl.AskWait`). A non-interactive session has no one to ask:
-exit 1, decide yourself. A round dun added (`autoRound`) refuses it, as it
-refused ask_user.
+elicitation form, text otherwise). One question per call: the next is
+asked after this one's answer (docs/decisions.md "One choice list"). The
+bash call waits and prints the answer: the picked option as written, one
+line per pick with `--multi` (the clients join picks with ", "; dun splits
+them back by the options, longest first), and words that match no option
+marked `the person's own words (none of your options): …`. A skip, or an
+empty answer, prints `the person skipped: decide yourself and say what you
+decided` (exit 0). The checks are ask_user's (USER 2026-10-21): at least
+two `--option`s and the one `--recommend`ed (with `--multi`, none or one;
+two or more is refused, Carl 2026-12-12), each as written; a failed check
+is exit 1 and the user sees nothing. `--option`, `--detail` and
+`--recommend` repeat, each value whole (commas kept); a `--detail` is the
+tradeoff of the `--option` right before it (`ctl.Param.Follows`).
+`--closed` offers no row for the person's own words (a closed set: yes or
+no). `--timeout <dur>` ends the wait: exit 0, "no answer in <dur>: the
+person skipped: …", and an `answered` event (by `timeout`, value "(no
+answer: the question timed out)") closes the question in every client.
+With no `--timeout` the client waits a week (`ctl.AskWait`). A
+non-interactive session has no one to ask: exit 1, decide yourself. A
+round dun added (`autoRound`) refuses it, as it refused ask_user.
 
 Two paths, one behaviour while dun runs:
 
@@ -1433,9 +1439,10 @@ still read, after the new ones.
 
 An interactive root has the same request line plus one rule:
 ask the user only before actions with external effects or when no option is
-clearly better; otherwise start. When it asks, it recommends one option, or
-with no clear one gives each option's pros, cons, risks and its confidence,
-and it asks with `dunctl ask` as the whole bash command ("Asking the user").
+clearly better; otherwise start. When it asks, it recommends one option and
+gives each option its tradeoff (pros, cons, risks) in a `--detail` (Carl
+2026-12-12, the one choice list), one question per call, with `dunctl ask`
+as the whole bash command ("Asking the user").
 There is no confirm-the-approach step.
 
 Wall-time budget (docs/nudges.md `deadline`): with `--deadline`,

@@ -46,6 +46,9 @@ type Answer struct {
 	Value string `json:"value"`
 	AskID string `json:"ask_id,omitempty"`
 	By    string `json:"by,omitempty"`
+	// Skip: the person skipped the question (Ask.Skip); Value is ignored.
+	// An engine older than it reads an empty answer.
+	Skip bool `json:"skip,omitempty"`
 }
 
 // ServerCmd turns a tool server on, off, auto or manual (/rag, /lsp).

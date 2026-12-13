@@ -51,6 +51,9 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 			}
 			ask := newAskEvent(callID, q, opts, multi, noCustom, rec)
 			ask.Fields = fields
+			if x := harness.AskExtraFrom(actx); fields == nil {
+				ask.Details, ask.Skip = x.Details, x.Skip
+			}
 			if dl, ok := harness.AskDeadlineFrom(actx); ok {
 				ask.Deadline = dl.UTC().Format(time.RFC3339) // dunctl ask --timeout
 			}
@@ -68,6 +71,10 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 					em.emit(&proto.Answered{Value: askTimedOut, AskID: ask.AskID, By: "timeout"})
 				}
 				return "", err
+			}
+			if a.Skip && ask.Skip {
+				em.emit(&proto.Answered{Value: askSkipped, AskID: ask.AskID, By: a.By})
+				return "", harness.ErrAskSkipped
 			}
 			// A form with a key: its answer is the engine's alone, never in
 			// an event every client (and dund's ring) gets.

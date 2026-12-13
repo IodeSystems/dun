@@ -274,6 +274,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				Value   string `json:"value"`
 				AskID   string `json:"ask_id"`
 				By      string `json:"by"`
+				Skip    bool   `json:"skip"`   // answer: the person skipped
 				ID      string `json:"id"`     // server/control: which target
 				Action  string `json:"action"` // server/control: action to take
 				Reason  string `json:"reason"` // interrupt: what stopped the turn ("" = the user)
@@ -303,7 +304,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				}
 				s.users <- msg
 			case "answer":
-				s.answer(proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By})
+				s.answer(proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip})
 			case "peer", "peer_reply", "servers", "service_notice", "upgrade_hold", "mcp_notify":
 				// Never an answer: a peer message cannot close an open
 				// ask_user, whatever it says.

@@ -38,8 +38,10 @@ import (
 // that is none of its options is typed words, taken as other when the
 // question takes them; for multiple choice the checked ones and the words,
 // joined ", " as the TUI joins them);
-// decline sends the question's "no" option when it has one; cancel, decline
-// with no "no", or an empty accept leaves the question open as text, the
+// decline is the Skip row for a question that takes a skip (proto.Ask.Skip,
+// the model's): a skip answer, and the model decides itself; for any other
+// question it sends the question's "no" option when it has one; cancel,
+// decline with no "no", or an empty accept leaves the question open as text, the
 // next prompt its answer (the TUI's esc parks a question the same way).
 
 const (
@@ -65,20 +67,34 @@ func formScope(session string, a *proto.Ask) *sdk.ElicitationSessionScope {
 	return scope
 }
 
-// What a question's form carries beyond the schema (docs/dun-acp.md "The
-// ask contract"): in _meta.dun for a client that reads it (dun-acp's
-// desk), and in the words of the message and the field's title for one
-// that shows only the schema (IntelliJ):
+// What a question's form carries beyond the schema (docs/acp.md "The
+// choice list"; docs/dun-acp.md "The ask contract"): in _meta.dun for a
+// client that reads it (dun-acp's desk), and in the words of the message
+// and the fields' titles and descriptions for one that shows only the
+// schema (IntelliJ):
 //
-//   - recommended: the recommended option(s), apart from the default (a
-//     default is only preselected); the field's title names them too;
-//   - deadline (RFC 3339) and onTimeout, for a dunctl ask --timeout: the
-//     message ends "Answer within 2m (by 15:04 UTC); …";
+//   - options: per option, in order, {value, detail?, recommended?}: the
+//     rows of the desk's choice list, each one click, a detail its muted
+//     line;
+//   - recommended: the recommended option, apart from the default (a
+//     default is only preselected); at most one for the model's questions
+//     (harness checkAsk), a list for older readers; the field's title
+//     names it too;
+//   - multi: several may be picked, so the client keeps a Send button;
+//   - freeText: a "Something else…" row for the person's own words (the
+//     form's `other` field, sent with it);
+//   - skip: a "Skip" row, last; it sends decline, and the model is told to
+//     decide itself;
+//   - deadline (RFC 3339), timeoutSeconds (left when the form was sent)
+//     and onTimeout, for a dunctl ask --timeout: a countdown; the message
+//     ends "Answer within 2m (by 15:04 UTC); …";
 //   - agent: who asks. Only the root session's engine asks the person: a
 //     sub-agent's dunctl ask goes to its parent (harness askctl.go), so it
 //     is always "dun";
-//   - seq: the question's number since the person's last prompt; from the
-//     second on the message starts "Question 2: ";
+//   - index (and seq, its older name): the question's number since the
+//     person's last prompt; from the second on the message starts
+//     "Question 2: ". There is no total: the model asks one question per
+//     call, the next after this one's answer;
 //   - question: the question's own words, without those additions.
 //
 // The options stay a plain enum of the bare option strings: IntelliJ shows
@@ -89,21 +105,64 @@ func formScope(session string, a *proto.Ask) *sdk.ElicitationSessionScope {
 // (harness askUser): the question closes and the model decides.
 const askOnTimeout = "the question closes and dun decides without your answer"
 
+// metaOption is one row of _meta.dun.options.
+type metaOption struct {
+	Value       string `json:"value"`
+	Detail      string `json:"detail,omitempty"`
+	Recommended bool   `json:"recommended,omitempty"`
+}
+
 // askMeta is _meta.dun of a's form, the seq'th question of the prompt.
-func askMeta(a *proto.Ask, seq int) sdk.Meta {
+func askMeta(a *proto.Ask, seq int, now time.Time) sdk.Meta {
 	m := map[string]any{"agent": "dun", "question": a.Question}
 	if seq > 0 {
-		m["seq"] = seq
+		m["seq"], m["index"] = seq, seq
 	}
-	if rec := recommendedOf(a); len(rec) > 0 {
+	rec := recommendedOf(a)
+	if len(rec) > 0 {
 		m["recommended"] = rec
 	}
-	if a.Deadline != "" {
+	if len(a.Options) > 0 {
+		opts := make([]metaOption, len(a.Options))
+		for i, o := range a.Options {
+			opts[i] = metaOption{Value: o, Detail: detailOf(a, i), Recommended: slices.Contains(rec, o)}
+		}
+		m["options"] = opts
+		m["freeText"] = !a.NoCustom
+	}
+	if a.Multi {
+		m["multi"] = true
+	}
+	if a.Skip {
+		m["skip"] = true
+	}
+	if dl, err := time.Parse(time.RFC3339, a.Deadline); err == nil {
 		m["deadline"] = a.Deadline
+		m["timeoutSeconds"] = max(0, int(dl.Sub(now).Round(time.Second)/time.Second))
 		m["onTimeout"] = askOnTimeout
 	}
 	b, _ := json.Marshal(m)
 	return sdk.Meta{"dun": json.RawMessage(b)}
+}
+
+// detailOf is option i's detail, or "".
+func detailOf(a *proto.Ask, i int) string {
+	if i < len(a.Details) {
+		return strings.TrimSpace(a.Details[i])
+	}
+	return ""
+}
+
+// detailsText is the options' details as one description, for an editor
+// that shows only the schema: "A: its tradeoff · B: …"; "" with none.
+func detailsText(a *proto.Ask) string {
+	var parts []string
+	for i, o := range a.Options {
+		if d := detailOf(a, i); d != "" {
+			parts = append(parts, o+": "+d)
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 // recommendedOf is a's recommended options that are among its options.
@@ -155,8 +214,9 @@ func shortDuration(d time.Duration) string {
 func elicitRequest(session string, a *proto.Ask, seq int) sdk.CreateElicitationRequest {
 	r := elicitForm(session, a)
 	if r.Form != nil {
-		r.Form.Meta = askMeta(a, seq)
-		r.Form.Message = askMessage(a, seq, time.Now())
+		now := time.Now()
+		r.Form.Meta = askMeta(a, seq, now)
+		r.Form.Message = askMessage(a, seq, now)
 	}
 	return r
 }
@@ -186,6 +246,13 @@ func elicitForm(session string, a *proto.Ask) sdk.CreateElicitationRequest {
 			str.Default = ptr(a.Recommended)
 		}
 		props[fieldAnswer] = sdk.ElicitationPropertySchema{String: str}
+	}
+	if d := detailsText(a); d != "" {
+		if f := props[fieldAnswer]; f.String != nil {
+			f.String.Description = ptr(d)
+		} else if f.Array != nil {
+			f.Array.Description = ptr(d)
+		}
 	}
 	if custom {
 		props[fieldOther] = sdk.ElicitationPropertySchema{String: &sdk.ElicitationPropertySchemaString{
@@ -405,6 +472,9 @@ func (s *session) elicit(ctx context.Context, stop context.CancelFunc, a *proto.
 		// No answer to how much opens what the person said yes to: the
 		// narrowest choice, as the harness does for a cancelled ask.
 		_ = s.send("", &proto.Answer{Value: a.Options[0], AskID: a.AskID})
+	case resp.Decline != nil && a.Skip:
+		// The Skip row: the model is told to decide itself.
+		_ = s.send("", &proto.Answer{AskID: a.AskID, Skip: true})
 	case resp.Decline != nil:
 		if no := rejectOption(a); no != "" {
 			_ = s.send("", &proto.Answer{Value: no, AskID: a.AskID})

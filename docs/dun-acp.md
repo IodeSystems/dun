@@ -3341,8 +3341,12 @@ sends the agent, and the desk advertises it to the gateway.
 ### dun's asks: the rendering contract
 
 dun (`internal/acp/elicit.go`) sends a `dunctl ask` as a form with
-`_meta.dun`: `agent`, `question`, `seq`, `recommended` (the recommended
-choices), and, with `--timeout`, `deadline` (RFC 3339) and `onTimeout`.
+`_meta.dun`: `agent`, `question`, `seq` and `index`, `recommended` (the
+recommended choice, at most one), `options` (per option `{value, detail?,
+recommended?}`), `freeText`, `skip`, `multi`, and, with `--timeout`,
+`deadline` (RFC 3339), `timeoutSeconds` and `onTimeout`. The keys and
+what each answer sends back are in docs/acp.md "The choice list": the
+desk's one choice list (Carl 2026-12-12) reads those names.
 For an editor that reads only the schema it also writes what it can into
 the text: the field's title names the recommendation ("Choose one
 (recommended: A)"), the default is the recommendation, the message starts

@@ -2,7 +2,9 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -23,8 +25,11 @@ type AskFunc func(ctx context.Context, question string, options []string, multi 
 // user. USER 2026-10-21: an ask with no options or recommendation is invalid.
 const askMinOptions = 2
 
-// checkAsk is why an ask_user call is not fit to show, or "".
-func checkAsk(question string, options []string, multi bool, recommended []string) string {
+// checkAsk is why an ask_user call is not fit to show, or "". One
+// recommendation at most (Carl 2026-12-12, the desk's one choice list: the
+// recommended row starts highlighted): exactly one for a single choice,
+// none or one for multi. details line up with options.
+func checkAsk(question string, options, details []string, multi bool, recommended []string) string {
 	if strings.TrimSpace(question) == "" {
 		return "ask_user requires a question"
 	}
@@ -36,13 +41,16 @@ func checkAsk(question string, options []string, multi bool, recommended []strin
 	}
 	if n < askMinOptions {
 		return "ask_user needs at least two concrete options (the user can still type their own answer) " +
-			"and the one you recommend in `recommended` — ask again with them"
+			"and the one you recommend in `recommended` — ask again"
 	}
-	if !multi && len(recommended) != 1 {
-		if len(recommended) > 1 {
-			return "ask_user `recommended` names several options but `multi` is false — set `multi` " +
-				"to true if the user may pick several, or recommend one — ask again"
-		}
+	if len(details) > len(options) {
+		return "ask_user has more `details` than options: one per option, in their order — ask again"
+	}
+	switch {
+	case len(recommended) > 1:
+		return "ask_user `recommended` names " + strconv.Itoa(len(recommended)) + " options: recommend one, " +
+			"the one you would pick — ask again"
+	case !multi && len(recommended) == 0:
 		return "ask_user needs the one option you recommend in `recommended` — ask again"
 	}
 	for _, r := range recommended {
@@ -52,6 +60,40 @@ func checkAsk(question string, options []string, multi bool, recommended []strin
 	}
 	return ""
 }
+
+// AskExtra is what a question carries beyond AskFunc's arguments, on its
+// ctx (WithAskExtra): the engine puts it on the ask event.
+type AskExtra struct {
+	// Details line up with the options: each one's tradeoff, one line.
+	Details []string
+	// Skip: the person may skip; the answer is then ErrAskSkipped.
+	Skip bool
+}
+
+type askExtraKey struct{}
+
+// WithAskExtra is ctx carrying x to the question asked under it.
+func WithAskExtra(ctx context.Context, x AskExtra) context.Context {
+	return context.WithValue(ctx, askExtraKey{}, x)
+}
+
+// AskExtraFrom is the extra the question asked under ctx carries.
+func AskExtraFrom(ctx context.Context) AskExtra {
+	x, _ := ctx.Value(askExtraKey{}).(AskExtra)
+	return x
+}
+
+// ErrAskSkipped is Config.Ask's answer when the person skipped a question
+// that takes a skip (AskExtra.Skip).
+var ErrAskSkipped = errors.New("the person skipped the question")
+
+// askSkippedTold is what the model is told for a skip, and for a question
+// whose own timeout passed (after "no answer in 5m: ").
+const askSkippedTold = "the person skipped: decide yourself and say what you decided"
+
+// askOwnWords marks an answer that is none of the options: the person's
+// own words, so the model never takes them for a pick.
+const askOwnWords = "the person's own words (none of your options): "
 
 // No questions in a round dun added (USER 2026-11-18; autoturn.go).
 

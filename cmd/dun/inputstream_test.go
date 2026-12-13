@@ -73,7 +73,7 @@ func TestInputStreamRoutesAnswers(t *testing.T) {
 	select {
 	case v := <-s.answers:
 		if v.Value != "yes" {
-			t.Fatalf("answer = %q, want yes", v)
+			t.Fatalf("answer = %+v, want yes", v)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for the answer event")

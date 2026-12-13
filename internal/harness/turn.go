@@ -201,7 +201,11 @@ func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
 			}
 		case agent.KindToolResult:
 			tool := names.result(e.ToolName, e.ToolCallID)
-			out = append(out, HistoryItem{Kind: "tool_result", Tool: tool, CallID: e.ToolCallID, Content: withMediaLabels(e.Content, e.Parts),
+			content := e.Content
+			if tool == "ask_user" {
+				content = askAnswerShown(content) // the person's row: their answer, not the model's wording
+			}
+			out = append(out, HistoryItem{Kind: "tool_result", Tool: tool, CallID: e.ToolCallID, Content: withMediaLabels(content, e.Parts),
 				IsError: ToolFailed(tool, e.Content), Agent: byCall[e.ToolCallID]})
 		case agent.KindNotification:
 			// The model's own turn-end check and empty-reply repair, not

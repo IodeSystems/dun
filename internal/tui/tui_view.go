@@ -764,6 +764,9 @@ func (m tuiModel) askPanel() string {
 		if slices.Contains(m.askRec, opt) {
 			label += StDim.Render("  (recommended)")
 		}
+		if i < len(m.askDetails) && m.askDetails[i] != "" {
+			label += StDim.Render("  — " + m.askDetails[i])
+		}
 		rows = append(rows, gut(label, sel(i)))
 	}
 	done := len(m.askOptions)

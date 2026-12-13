@@ -565,6 +565,12 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 				m.askOptions = append(m.askOptions, fmt.Sprint(o))
 			}
 		}
+		m.askDetails = nil
+		if ds, ok := ev["details"].([]any); ok {
+			for _, d := range ds {
+				m.askDetails = append(m.askDetails, fmt.Sprint(d))
+			}
+		}
 		m.askMulti, _ = ev["multi"].(bool)
 		m.askChecked = make([]bool, len(m.askOptions))
 		// recommended_all lists them all (several only for multi); an older

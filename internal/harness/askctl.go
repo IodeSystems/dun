@@ -37,9 +37,23 @@ import (
 type askParams struct {
 	Question    string   `json:"question"`
 	Options     []string `json:"options"`
+	Details     []string `json:"details"` // line up with Options (ctl Follows)
 	Recommended []string `json:"recommended"`
 	Multi       bool     `json:"multi"`
+	Closed      bool     `json:"closed"` // no free text: the options are the only answers
 	Timeout     string   `json:"timeout"`
+}
+
+// details is p's details, each one line, as long as its options at most.
+func (p askParams) details() []string {
+	if len(p.Details) == 0 {
+		return nil
+	}
+	out := make([]string, len(p.Details))
+	for i, d := range p.Details {
+		out[i] = strings.Join(strings.Fields(d), " ")
+	}
+	return out
 }
 
 // errAskLost is the socket path's answer when the engine stops while the
@@ -48,8 +62,7 @@ var errAskLost = errors.New("the ask was lost: dun stopped while it waited (a re
 	"Ask again: run dunctl ask alone as the bash command and a restart asks it again")
 
 // askWording turns checkAsk's ask_user words into dunctl ask's.
-var askWording = strings.NewReplacer("ask_user", "dunctl ask", "`recommended`", "--recommend",
-	"`multi` is false", "--multi is not given", "set `multi` to true", "add --multi",
+var askWording = strings.NewReplacer("ask_user", "dunctl ask", "`recommended`", "--recommend", "`details`", "--detail",
 	"(the user can still type their own answer)", "(--option, once per option; the user can still type their own answer)")
 
 // askAutoRefused is dunctl ask's answer in a round dun added (autoRound).
@@ -68,7 +81,7 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 		return "", errors.New(askAutoRefused)
 	}
 	q := strings.TrimSpace(p.Question)
-	if msg := checkAsk(q, p.Options, p.Multi, p.Recommended); msg != "" {
+	if msg := checkAsk(q, p.Options, p.Details, p.Multi, p.Recommended); msg != "" {
 		return "", errors.New(askWording.Replace(msg))
 	}
 	if p.Timeout != "" {
@@ -81,23 +94,56 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 		defer cancel()
 		ctx = context.WithValue(ctx, askDeadlineKey{}, time.Now().Add(d))
 	}
-	ans, err := ask(ctx, q, p.Options, p.Multi, false, p.Recommended)
+	ctx = WithAskExtra(ctx, AskExtra{Details: p.details(), Skip: true})
+	ans, err := ask(ctx, q, p.Options, p.Multi, p.Closed, p.Recommended)
 	switch {
 	case err == nil:
 	case errors.Is(err, ErrSuspended):
 		return "", err
+	case errors.Is(err, ErrAskSkipped):
+		return askSkippedTold, nil
 	case interrupted(ctx):
 		return "", errors.New("the user interrupted the question instead of answering. " +
 			"Do not ask it again unless their next message wants it")
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) && p.Timeout != "":
-		return "", fmt.Errorf("no answer in %s. Decide yourself, or ask again later", p.Timeout)
+		return "no answer in " + p.Timeout + ": " + askSkippedTold, nil
 	default:
 		return "", fmt.Errorf("no answer: %v", err)
 	}
-	if !p.Multi {
-		return ans, nil
+	if strings.TrimSpace(ans) == "" { // an empty answer gives nothing: a skip
+		return askSkippedTold, nil
 	}
-	return strings.Join(splitPicks(ans, p.Options), "\n"), nil
+	if !p.Multi {
+		return markOwnWords(ans, p.Options), nil
+	}
+	picks := splitPicks(ans, p.Options)
+	for i, pk := range picks {
+		picks[i] = markOwnWords(pk, p.Options)
+	}
+	return strings.Join(picks, "\n"), nil
+}
+
+// askAnswerShown is a dunctl ask result as the person's row in history:
+// their own words unmarked, a skip or a timeout "(skipped)".
+func askAnswerShown(result string) string {
+	r := strings.TrimRight(result, "\n")
+	if r == askSkippedTold || strings.HasPrefix(r, "no answer in ") && strings.HasSuffix(r, ": "+askSkippedTold) {
+		return "(skipped)\n"
+	}
+	lines := strings.Split(result, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimPrefix(l, askOwnWords)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// markOwnWords is an answer as the model is told it: a pick as written,
+// anything else marked as the person's own words.
+func markOwnWords(ans string, options []string) string {
+	if slices.Contains(options, ans) {
+		return ans
+	}
+	return askOwnWords + ans
 }
 
 // askDeadlineKey carries a question's own deadline (--timeout) to the
@@ -171,7 +217,13 @@ func (h *Harness) askHandler(srv *ctl.Server) {
 			return nil, errors.New(`a question: dunctl ask "<question>"`)
 		}
 		if len(p.Options) > 0 {
-			q += "\nOptions: " + strings.Join(p.Options, " | ")
+			opts := slices.Clone(p.Options)
+			for i, d := range p.details() {
+				if i < len(opts) && d != "" {
+					opts[i] += " (" + d + ")"
+				}
+			}
+			q += "\nOptions: " + strings.Join(opts, " | ")
 			if len(p.Recommended) > 0 {
 				q += "\nRecommended: " + strings.Join(p.Recommended, ", ")
 			}
@@ -270,7 +322,7 @@ func (h *Harness) askClient(tool, rawArgs string) (map[string]any, bool) {
 	raw, _ := json.Marshal(params)
 	var p askParams
 	_ = json.Unmarshal(raw, &p)
-	if checkAsk(strings.TrimSpace(p.Question), p.Options, p.Multi, p.Recommended) != "" {
+	if checkAsk(strings.TrimSpace(p.Question), p.Options, p.Details, p.Multi, p.Recommended) != "" {
 		return nil, false
 	}
 	args := map[string]any{"question": strings.TrimSpace(p.Question)}
@@ -280,8 +332,14 @@ func (h *Harness) askClient(tool, rawArgs string) (map[string]any, bool) {
 	if len(p.Recommended) > 0 {
 		args["recommended"] = p.Recommended
 	}
+	if d := p.details(); len(d) > 0 {
+		args["details"] = d
+	}
 	if p.Multi {
 		args["multi"] = true
+	}
+	if p.Closed {
+		args["closed"] = true
 	}
 	return args, true
 }

@@ -1459,12 +1459,16 @@ func settleDelayFlag(d time.Duration) time.Duration {
 	return d
 }
 
-// newAskEvent builds the proto.Ask the engine closure emits. Extracted so a
-// unit test can assert the NoCustom field is set from the parameter.
 // askTimedOut is the answered event's value for a question whose own
 // timeout passed: nobody answered it.
 const askTimedOut = "(no answer: the question timed out)"
 
+// askSkipped is the answered event's value for a question the person
+// skipped (proto.Answer.Skip).
+const askSkipped = "(skipped)"
+
+// newAskEvent builds the proto.Ask the engine closure emits. Extracted so a
+// unit test can assert the NoCustom field is set from the parameter.
 func newAskEvent(callID, question string, options []string, multi, noCustom bool, recommended []string) *proto.Ask {
 	a := &proto.Ask{
 		AskID:          harness.NewMessageID(),
