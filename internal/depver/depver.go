@@ -21,7 +21,6 @@ const (
 	Shim        = "github.com/iodesystems/openai-claude-api-shim"
 	Raglit      = "github.com/iodesystems/raglit"
 	PolyLSP     = "github.com/iodesystems/poly-lsp-mcp"
-	Gwag        = "github.com/iodesystems/gwag/v2"
 	BubbleTeaMD = "github.com/iodesystems/bubbleteandmd"
 )
 
@@ -39,7 +38,6 @@ var Modules = []Module{
 	{Name: "openai-claude-api-shim", Path: Shim, Pin: "v0.7.0"},
 	{Name: "raglit", Part: "ragcore", Path: Raglit, Pin: "v0.11.1"},
 	{Name: "poly-lsp-mcp", Part: "segment", Path: PolyLSP, Pin: "v0.5.5"},
-	{Name: "gwag", Part: "gat", Path: Gwag, Pin: "v2.11.0"},
 	{Name: "bubbleteandmd", Part: "render", Path: BubbleTeaMD, Pin: "v0.8.0"},
 }
 

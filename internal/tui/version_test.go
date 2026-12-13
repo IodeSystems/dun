@@ -49,7 +49,7 @@ func TestVersion_SourceBuildSaysItsPolicy(t *testing.T) {
 // is not a release (USER 2026-11-09).
 func TestVersion_ModulesAndTools(t *testing.T) {
 	lines := strings.Join(versionLines(time.Now()), "\n")
-	for _, want := range []string{"\nmodules:\n  agentkit v", "\n  raglit v", " (ragcore)", "\n  poly-lsp-mcp v", " (segment)", "\n  gwag v", "\n  openai-claude-api-shim v"} {
+	for _, want := range []string{"\nmodules:\n  agentkit v", "\n  raglit v", " (ragcore)", "\n  poly-lsp-mcp v", " (segment)", "\n  openai-claude-api-shim v"} {
 		if !strings.Contains(lines, want) {
 			t.Errorf("no %q in:\n%s", want, lines)
 		}

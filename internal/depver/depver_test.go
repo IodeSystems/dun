@@ -68,14 +68,13 @@ func TestModuleLines(t *testing.T) {
 		deps[m.Path] = &debug.Module{Path: m.Path, Version: m.Pin}
 	}
 	deps[PolyLSP] = &debug.Module{Path: PolyLSP, Version: "v0.5.0", Replace: &debug.Module{Path: "/src/poly-lsp-mcp"}}
-	delete(deps, Gwag)
+	delete(deps, BubbleTeaMD)
 	want := []string{
 		"agentkit v0.49.0",
 		"openai-claude-api-shim v0.7.0",
 		"raglit v0.11.1 (ragcore)",
 		"poly-lsp-mcp devel (segment) — replaced by /src/poly-lsp-mcp; go.mod pins v0.5.5",
-		"gwag v2.11.0 (gat) — from go.mod: this binary's build info lists no modules",
-		"bubbleteandmd v0.8.0 (render)",
+		"bubbleteandmd v0.8.0 (render) — from go.mod: this binary's build info lists no modules",
 	}
 	if got := moduleLines(deps); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("moduleLines:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
