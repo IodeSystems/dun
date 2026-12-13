@@ -677,9 +677,9 @@ function ComposerBar({ s, phone, end }: { s: Session; phone: boolean; end: React
     },
     {
       key: "term",
-      rows: [{ kind: "action", label: "Terminal in " + s.cwd, onSelect: () => openTerminal(s.workspace, s.cwd, "down", true) }],
+      rows: [{ kind: "action", label: "Terminal in " + s.cwd, onSelect: () => openTerminal(s.workspace, s.cwd, "new", true) }],
       bar: (
-        <button type="button" className="cIcon" aria-label={"Terminal in " + s.cwd} title={"Terminal in " + s.cwd} onClick={() => openTerminal(s.workspace, s.cwd, "down", true)}>
+        <button type="button" className="cIcon" aria-label={"Terminal in " + s.cwd} title={"Terminal in " + s.cwd} onClick={() => openTerminal(s.workspace, s.cwd, "new", true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3" y="5" width="18" height="14" rx="2" />
             <path d="M7 10l3 2-3 2M12.5 15h4.5" />

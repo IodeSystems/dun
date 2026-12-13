@@ -101,7 +101,7 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
         <button className="tbtn" disabled={!h.reachable || !h.home} title={`A shell on ${h.name}, in ${h.home ?? "its home"}`} onClick={() => openTerminal(h.name, h.home ?? "")}>
           Terminal
         </button>
-        <button className="tbtn hostBrowser" disabled={!h.reachable} onClick={() => void openBrowser(h.name, "right")} title={`A browser on ${h.name}: its localhost is ${h.name}'s`}>
+        <button className="tbtn hostBrowser" disabled={!h.reachable} onClick={() => void openBrowser(h.name, "new")} title={`A browser on ${h.name}: its localhost is ${h.name}'s`}>
           Browser
         </button>
         <button className="tbtn" disabled={!h.reachable} onClick={() => openMCP({ host: h.name })} title={`MCP servers and rules for every agent on ${h.name}`}>
@@ -210,7 +210,7 @@ function AgentRow({ host, a, state, home, disabled }: { host: string; a: AgentIn
     const dir = cwd.trim();
     if (!dir) return;
     store.rememberCwd(host, name, dir);
-    void store.startSession(host, name, dir, "right");
+    void store.startSession(host, name, dir, "new");
   };
   // The form is component state only: the key never enters the store or
   // localStorage, and every field — the key included — is dropped on save,

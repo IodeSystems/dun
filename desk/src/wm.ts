@@ -35,7 +35,24 @@ export interface Rect {
   h: number;
 }
 
-const MIN = 0.06; // the smallest share a tile can be resized to
+const MIN = 0.06; // the smallest share a tile can be resized to, with no Fit
+
+/**
+ * The desk's size in CSS pixels (its main area, without the side bar). With
+ * one, no operation makes a tile narrower than MIN_W or shorter than MIN_H
+ * (docs/decisions.md "A tile is at least 400 px wide").
+ */
+export interface Fit {
+  w: number;
+  h: number;
+}
+
+export const MIN_W = 400; // a tile's least width: ~50 characters of prose at 15 px
+export const MIN_H = 240; // a tile's least height: its tab strip, a few lines and the composer
+export const GAP = 6; // the gap between tiles (styles.css .gap)
+
+/** How a window opens: "new" places it (place); the others are as asked. */
+export type How = "new" | "new" | "tab" | "right" | "down";
 
 let seq = 0;
 export const newId = (p: string) => `${p}${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -70,6 +87,134 @@ export function rects(n: Node | null, r: Rect = { x: 0, y: 0, w: 1, h: 1 }, out 
     rects(k, kr, out);
   });
   return out;
+}
+
+/** Every node's rectangle in pixels, as the desk lays it out: gaps take their pixels first. */
+export function pxRects(n: Node | null, fit: Fit): Map<string, Rect> {
+  const out = new Map<string, Rect>();
+  const go = (n: Node, r: Rect) => {
+    out.set(n.id, r);
+    if (n.t === "leaf") return;
+    const row = n.dir === "row";
+    const avail = Math.max(0, (row ? r.w : r.h) - GAP * (n.kids.length - 1));
+    let off = row ? r.x : r.y;
+    n.kids.forEach((k, i) => {
+      const len = n.sizes[i] * avail;
+      go(k, row ? { x: off, y: r.y, w: len, h: r.h } : { x: r.x, y: off, w: r.w, h: len });
+      off += len + GAP;
+    });
+  };
+  if (n) go(n, { x: 0, y: 0, w: fit.w, h: fit.h });
+  return out;
+}
+
+const EPS = 0.5; // a pixel's rounding
+
+/** Whether every tile of n keeps its minimum in fit (one tile always does: it is the whole desk). */
+export function fits(n: Node | null, fit: Fit): boolean {
+  const ls = leaves(n);
+  if (ls.length < 2) return true;
+  const rs = pxRects(n, fit);
+  return ls.every((x) => {
+    const r = rs.get(x.id)!;
+    return r.w >= MIN_W - EPS && r.h >= MIN_H - EPS;
+  });
+}
+
+/** The least pixels node n needs along an axis (row: width). */
+export function minAlong(n: Node, axis: "row" | "col"): number {
+  if (n.t === "leaf") return axis === "row" ? MIN_W : MIN_H;
+  const ms = n.kids.map((k) => minAlong(k, axis));
+  return n.dir === axis ? ms.reduce((a, b) => a + b, 0) + GAP * (n.kids.length - 1) : Math.max(...ms);
+}
+
+/** The top-left tile: where new windows go when no column fits. */
+export function leftmost(l: Layout): Leaf | undefined {
+  const rs = rects(l.root);
+  let best: Leaf | undefined;
+  for (const x of leaves(l.root)) {
+    const r = rs.get(x.id)!;
+    const b = best && rs.get(best.id)!;
+    if (!b || r.x < b.x - 1e-9 || (Math.abs(r.x - b.x) <= 1e-9 && r.y < b.y)) best = x;
+  }
+  return best;
+}
+
+/** Window w as the active tab of tile id, focused. */
+function tabIn(l: Layout, id: string, w: string): Layout {
+  const root = mapNode(l.root!, (n) => (n.t === "leaf" && n.id === id ? { ...n, tabs: [...n.tabs, w], active: n.tabs.length } : n));
+  return focus({ ...l, root, zoom: null }, id);
+}
+
+/**
+ * Places a newly opened window w. "new" makes it a new leftmost column
+ * when one fits (the columns there give it a share: theirs scaled, else
+ * all equal), else the active tab of the leftmost tile. "tab", "right"
+ * and "down" are as the person asked (open), but a split that would make a
+ * tile smaller than the minimum is a tab of the focused tile instead, and
+ * fell says so (the desk says it in a toast). With no fit (tests, the
+ * phone) nothing is too small.
+ */
+export function place(l: Layout, w: string, how: How, fit?: Fit): { layout: Layout; fell: boolean } {
+  if (!l.root || !l.focus) return { layout: open(l, w), fell: false };
+  if (how !== "new") {
+    const next = open(l, w, how);
+    if (how === "tab" || !fit || fits(next.root, fit)) return { layout: next, fell: false };
+    return { layout: open(l, w, "tab"), fell: true };
+  }
+  const fresh: Leaf = { t: "leaf", id: newId("t"), tabs: [w], active: 0 };
+  const cols = l.root.t === "split" && l.root.dir === "row" ? l.root : null;
+  const n = cols ? cols.kids.length : 1;
+  const tries: Node[] = cols
+    ? [
+        { ...cols, kids: [fresh, ...cols.kids], sizes: [1 / (n + 1), ...cols.sizes.map((s) => (s * n) / (n + 1))] },
+        { ...cols, kids: [fresh, ...cols.kids], sizes: Array(n + 1).fill(1 / (n + 1)) },
+      ]
+    : [{ t: "split", id: newId("s"), dir: "row", sizes: [0.5, 0.5], kids: [fresh, l.root] }];
+  for (const root of tries) if (!fit || fits(root, fit)) return { layout: { ...l, root, focus: fresh.id, last: l.focus, zoom: null }, fell: false };
+  return { layout: tabIn(l, leftmost(l)!.id, w), fell: false };
+}
+
+/**
+ * Folds the tiles that no longer keep their minimum in fit (the window
+ * shrank, the side bar opened): the narrowest such tile (the rightmost,
+ * of equals) goes, its tabs joining the tile to its left (else right; a
+ * tile too short joins the one above, else below), until every tile fits.
+ * Nothing unfolds when the desk grows again. Returns l itself when nothing
+ * folds.
+ */
+export function fold(l: Layout, fit: Fit): Layout {
+  let out = l;
+  for (;;) {
+    if (fits(out.root, fit)) return out;
+    const rs = pxRects(out.root, fit);
+    const bad = leaves(out.root)
+      .map((x) => ({ x, r: rs.get(x.id)! }))
+      .filter(({ r }) => r.w < MIN_W - EPS || r.h < MIN_H - EPS)
+      .sort((a, b) => {
+        const an = a.r.w < MIN_W - EPS, bn = b.r.w < MIN_W - EPS;
+        if (an !== bn) return an ? -1 : 1; // the narrow before the short
+        const d = an ? a.r.w - b.r.w : a.r.h - b.r.h;
+        return Math.abs(d) > EPS ? d : b.r.x - a.r.x || b.r.y - a.r.y;
+      });
+    const { x: gone, r } = bad[0];
+    const narrow = r.w < MIN_W - EPS;
+    const into = (narrow ? neighbor(out, gone.id, "h") ?? neighbor(out, gone.id, "l") : null) ?? neighbor(out, gone.id, "k") ?? neighbor(out, gone.id, "j") ?? neighbor(out, gone.id, "h") ?? neighbor(out, gone.id, "l");
+    if (!into) return out;
+    out = merge(out, gone.id, into);
+  }
+}
+
+/** Tile from's tabs join tile to's (after its own); from goes. */
+function merge(l: Layout, from: string, to: string): Layout {
+  const a = findLeaf(l, from)!;
+  const had = l.focus === from;
+  const root = remove(
+    mapNode(l.root!, (n) => (n.t === "leaf" && n.id === to ? { ...n, tabs: [...n.tabs, ...a.tabs], active: had ? n.tabs.length + a.active : n.active } : n)),
+    from,
+  );
+  const focusId = had ? to : l.focus;
+  return { root, focus: focusId, last: l.last === from ? null : l.last, zoom: l.zoom === from ? null : l.zoom };
 }
 
 /** The leaf next to `from` in direction d, by geometry; null at the edge. */
@@ -165,8 +310,9 @@ function remove(n: Node | null, id: string): Node | null {
   return normalize({ ...n, kids, sizes });
 }
 
-/** Opens window w: as a tab of the focused tile, or in a new split of it. */
-export function open(l: Layout, w: string, how: "tab" | "right" | "down" = "tab"): Layout {
+/** Opens window w: as a tab of the focused tile, or in a new split of it ("new": place, with no minimum). */
+export function open(l: Layout, w: string, how: How = "tab"): Layout {
+  if (how === "new" && l.root && l.focus) return place(l, w, "new").layout;
   const fresh: Leaf = { t: "leaf", id: newId("t"), tabs: [w], active: 0 };
   if (!l.root || !l.focus) return { ...l, root: fresh, focus: fresh.id, last: l.focus, zoom: null };
   if (how === "tab") {
@@ -224,7 +370,7 @@ export function toggleZoom(l: Layout): Layout {
  * places with the tile it moves onto and keeps the focus; at the desk's
  * edge it leaves its split and becomes a new split along that edge, as in i3.
  */
-export function move(l: Layout, d: Dir): Layout {
+export function move(l: Layout, d: Dir, fit?: Fit): Layout {
   if (!l.focus || !l.root) return l;
   const me = findLeaf(l, l.focus)!;
   const other = neighbor(l, me.id, d);
@@ -244,10 +390,12 @@ export function move(l: Layout, d: Dir): Layout {
   if (!rest) return l; // the only tile
   const dir = d === "h" || d === "l" ? "row" : "col";
   const first = d === "h" || d === "k";
-  const share = 0.3;
+  const share = edgeShare(dir, fit);
   const kids = first ? [me, rest] : [rest, me];
   const sizes = first ? [share, 1 - share] : [1 - share, share];
-  return { ...l, root: normalize({ t: "split", id: newId("s"), dir, sizes, kids }), zoom: null };
+  const root = normalize({ t: "split", id: newId("s"), dir, sizes, kids });
+  if (fit && !fits(root, fit)) return l; // no room along that edge
+  return { ...l, root, zoom: null };
 }
 
 /**
@@ -255,7 +403,7 @@ export function move(l: Layout, d: Dir): Layout {
  * it, taking from or giving to the tile beside it in the nearest split
  * along that axis.
  */
-export function resize(l: Layout, d: Dir, step = 0.04): Layout {
+export function resize(l: Layout, d: Dir, step = 0.04, fit?: Fit): Layout {
   if (!l.focus || !l.root) return l;
   const axis = d === "h" || d === "l" ? "row" : "col";
   const grow = d === "l" || d === "j";
@@ -279,22 +427,39 @@ export function resize(l: Layout, d: Dir, step = 0.04): Layout {
   const delta = grow ? step : -step;
   const a = s.sizes[i] + delta;
   const b = s.sizes[j] - delta;
-  if (a < MIN || b < MIN) return l;
+  const least = (k: number) => (fit ? Math.max(MIN, minShare(l.root!, s, k, fit)) : MIN);
+  if (a < least(i) - 1e-9 || b < least(j) - 1e-9) return l;
   const sizes = s.sizes.slice();
   sizes[i] = a;
   sizes[j] = b;
   return { ...l, root: mapNode(l.root, (n) => (n.id === s.id ? { ...(n as Split), sizes } : n)) };
 }
 
-/** Sets a split's sizes, as dragging the gap after child i does. */
-export function drag(l: Layout, splitId: string, i: number, frac: number): Layout {
+/** The least share child k of split s can have in fit: its minimum over the split's pixels. */
+function minShare(root: Node, s: Split, k: number, fit: Fit): number {
+  const r = pxRects(root, fit).get(s.id);
+  if (!r) return MIN;
+  const avail = (s.dir === "row" ? r.w : r.h) - GAP * (s.kids.length - 1);
+  return avail > 0 ? minAlong(s.kids[k], s.dir) / avail : 1;
+}
+
+/**
+ * Sets a split's sizes, as dragging the gap after child i does. With fit,
+ * neither side goes under its minimum; when the pair cannot keep both, the
+ * gap does not move.
+ */
+export function drag(l: Layout, splitId: string, i: number, frac: number, fit?: Fit): Layout {
   if (!l.root) return l;
+  const root0 = l.root;
   return {
     ...l,
     root: mapNode(l.root, (n) => {
       if (n.t !== "split" || n.id !== splitId) return n;
       const pair = n.sizes[i] + n.sizes[i + 1];
-      const a = Math.min(pair - MIN, Math.max(MIN, frac));
+      const lo = fit ? Math.max(MIN, minShare(root0, n, i, fit)) : MIN;
+      const hi = pair - (fit ? Math.max(MIN, minShare(root0, n, i + 1, fit)) : MIN);
+      if (lo > hi + 1e-9) return n;
+      const a = Math.min(hi, Math.max(lo, frac));
       const sizes = n.sizes.slice();
       sizes[i] = a;
       sizes[i + 1] = pair - a;
@@ -322,6 +487,37 @@ export type Target = { kind: "pane"; pane: string; index: number } | { kind: "sp
 
 const EDGE_SHARE = 0.3; // a tile put along the desk's edge, as move's
 
+/** The share of a tile put along the desk's edge: EDGE_SHARE, or its minimum in fit. */
+function edgeShare(dir: "row" | "col", fit?: Fit): number {
+  if (!fit) return EDGE_SHARE;
+  const len = dir === "row" ? fit.w : fit.h;
+  const least = len > GAP ? (dir === "row" ? MIN_W : MIN_H) / (len - GAP) : 1;
+  return Math.min(0.5, Math.max(EDGE_SHARE, least));
+}
+
+/** The tile along side of the desk (the first such, top or left first). */
+function edgeLeaf(l: Layout, side: Side): Leaf | undefined {
+  const rs = rects(l.root);
+  const key = (r: Rect) => (side === "left" ? r.x : side === "right" ? -(r.x + r.w) : side === "top" ? r.y : -(r.y + r.h));
+  let best: Leaf | undefined;
+  for (const x of leaves(l.root)) if (!best || key(rs.get(x.id)!) < key(rs.get(best.id)!) - 1e-9) best = x;
+  return best;
+}
+
+/**
+ * moveTab within the minimum: a split or edge that would leave a tile
+ * smaller than it puts the tab in that tile (the edge's tile) instead,
+ * and fell says so.
+ */
+export function placeTab(l: Layout, w: string, t: Target, fit?: Fit): { layout: Layout; fell: boolean } {
+  const share = t.kind === "edge" ? edgeShare(t.side === "left" || t.side === "right" ? "row" : "col", fit) : EDGE_SHARE;
+  const next = moveTab(l, w, t, share);
+  if (!fit || t.kind === "pane" || next === l || fits(next.root, fit)) return { layout: next, fell: false };
+  const pane = t.kind === "split" ? findLeaf(l, t.pane) : edgeLeaf(l, t.side);
+  if (!pane) return { layout: l, fell: true };
+  return { layout: moveTab(l, w, { kind: "pane", pane: pane.id, index: pane.tabs.length }), fell: true };
+}
+
 /** Takes window w out of its tile; a tile left with no tabs goes. */
 function takeOut(n: Node, w: string): Node | null {
   const leaf = leaves(n).find((x) => x.tabs.includes(w));
@@ -342,7 +538,7 @@ function takeOut(n: Node, w: string): Node | null {
  * with no tabs goes, as close does. A target that would change nothing,
  * or names a tile that is not there, returns l itself.
  */
-export function moveTab(l: Layout, w: string, t: Target): Layout {
+export function moveTab(l: Layout, w: string, t: Target, edge = EDGE_SHARE): Layout {
   const from = leafOf(l, w);
   if (!from || !l.root) return l;
   const done = (root: Node | null): Layout => {
@@ -389,7 +585,7 @@ export function moveTab(l: Layout, w: string, t: Target): Layout {
       const rest = takeOut(l.root, w);
       if (!rest) return l; // the desk's only tab is already the whole desk
       const kids = first(t.side) ? [fresh(), rest] : [rest, fresh()];
-      const sizes = first(t.side) ? [EDGE_SHARE, 1 - EDGE_SHARE] : [1 - EDGE_SHARE, EDGE_SHARE];
+      const sizes = first(t.side) ? [edge, 1 - edge] : [1 - edge, edge];
       return done(normalize({ t: "split", id: newId("s"), dir: across(t.side), sizes, kids }));
     }
   }

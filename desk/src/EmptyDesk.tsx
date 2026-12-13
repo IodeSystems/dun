@@ -52,7 +52,7 @@ export function EmptyDesk() {
   const bare = st.hosts.filter((h) => h.reachable && agentsOf(h).length === 0 && h.agentSetup);
   const hostless = !!relayApp.useHostless((s) => s.sys);
   const hostCount = st.hosts.length;
-  const how = st.phone ? "tab" : "right";
+  const how = st.phone ? "tab" : "new";
 
   return (
     <div className="ed">

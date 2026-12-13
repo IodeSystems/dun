@@ -18,7 +18,7 @@ export const termPath = (host: string, route: string) => hostPath(host, "term/" 
  * tile on the phone, else split as how says. With reuse, a terminal
  * window already on host and cwd is shown instead.
  */
-export function openTerminal(host: string, cwd: string, how: "tab" | "right" | "down" = "right", reuse = false) {
+export function openTerminal(host: string, cwd: string, how: "new" | "tab" | "right" | "down" = "new", reuse = false) {
   const st = store.get();
   if (reuse) {
     const w = Object.values(st.wins).find((w): w is TermWin => w.kind === "terminal" && w.host === host && w.cwd === cwd);
@@ -28,7 +28,7 @@ export function openTerminal(host: string, cwd: string, how: "tab" | "right" | "
     }
   }
   const win: TermWin = { id: wm.newId("t"), kind: "terminal", host, cwd };
-  store.set((s) => ({ wins: { ...s.wins, [win.id]: win }, layout: wm.open(s.layout, win.id, s.phone ? "tab" : how) }));
+  store.set((s) => ({ wins: { ...s.wins, [win.id]: win }, layout: store.placed(s, win.id, how) }));
 }
 
 /** Records the gateway's id for a terminal window's shell (undefined: none yet). */
@@ -126,7 +126,7 @@ export interface TermRow {
   host: string;
   label: string;
   detail: string;
-  run: (how: "tab" | "right" | "down") => void;
+  run: (how: "new" | "tab" | "right" | "down") => void;
 }
 
 const base = (p: string) => p.replace(/\/+$/, "").slice(p.replace(/\/+$/, "").lastIndexOf("/") + 1) || "/";

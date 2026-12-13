@@ -182,7 +182,7 @@ export function onDeskMsg(m: Msg) {
     case "open": {
       const st = store.get();
       if (st.wins[m.win.id]) return store.focusWin(m.win.id);
-      store.set({ wins: { ...st.wins, [m.win.id]: m.win }, layout: wm.open(st.layout, m.win.id, "right") });
+      store.set({ wins: { ...st.wins, [m.win.id]: m.win }, layout: store.placed(st, m.win.id, "new") });
       return;
     }
     case "back":

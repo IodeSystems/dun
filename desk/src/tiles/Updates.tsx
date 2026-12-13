@@ -177,7 +177,7 @@ function CopyCommand({ cmd }: { cmd: string }) {
 export function UpdateBadge({ h, onOpen }: { h: HostInfo; onOpen?: (f: () => void) => () => void }) {
   if (!hasUpdate(h.updates)) return null;
   const n = h.updates!.available;
-  const open = () => store.openHosts("right");
+  const open = () => store.openHosts("new");
   return (
     <button className="updBadge" onClick={onOpen ? onOpen(open) : open} aria-label={`${n} update${n === 1 ? "" : "s"} on ${h.name}`} title={`${n} update${n === 1 ? "" : "s"} available on ${h.name}: open Hosts`}>
       <span aria-hidden>●</span>

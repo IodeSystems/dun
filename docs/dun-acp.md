@@ -104,6 +104,53 @@ GraphQL API and is weak at dragging and resizing windows.
   - Dropping a window on a tile's edge splits that tile; dropping it on a
     tile's tab bar stacks it there as a tab.
   - Zoom fills the desk with one tile until it is unzoomed.
+  - **A tile is at least 400 px wide and 240 px tall** (Carl 2026-12-12:
+    "Super thin panes don't make sense"; decisions.md "A tile is at
+    least 400 px wide"). The desk measures its main area (`wm.Fit`) and
+    no open, split, drag, resize, edge move or tab drop makes a tile
+    smaller. The desk holds floor(width / 400) columns: at 1440 px, two
+    with the side bar open and three with the rail; at 1920, four.
+  - **New windows go to the left** ("making the left most window where
+    new ones go"). Every opener (a new, reopened, resumed or forked
+    session, the hosts window, debug, a terminal, a browser, an
+    agent's browser, a preview, an editor with no editor tile showing,
+    a window from a pop-out) places it with `wm.place(…, "new")`: a new
+    leftmost column when one fits (the other columns give it a share,
+    scaled, else all equal), else the active tab of the leftmost tile.
+    A window already open is focused instead. The focus goes to it.
+  - **What the person asks for is kept within the minimum.** The
+    switcher's and finder's `Ctrl+Enter` (split right) and `Shift+Enter`
+    (split down), keyboard mode's `v` and `s`, and a tab dropped on a
+    tile's edge or the desk's edge split as asked when the tiles keep
+    their minimum; otherwise the window becomes a tab of that tile (the
+    edge's tile, for the desk's edge) and a toast says "No room for a
+    split there: it opened as a tab." A drag of a gap stops at the
+    minimum; a resize key or an edge move that would pass it does
+    nothing.
+  - **A shrinking desk folds, it never squashes.** When the window
+    narrows or the side bar opens, the narrowest tile under the minimum
+    (of equals, the rightmost: the oldest, since new ones go left)
+    joins the tile to its left as tabs (else the one to its right; a
+    tile too short joins the one above, else below), until every tile
+    fits (`wm.fold`). Its active tab stays active, and the focus follows
+    it. Growing the window again does not unfold: the person splits
+    again, or the next new window takes the room.
+  - **The tab strip** (`tiles/TabStrip.tsx`): a tab is the window's name
+    (a session's `sessionName`, as in the side bar) and one status dot,
+    amber while it waits on the person. Only the active tab adds the
+    session's identicon and its folder, clipped from the left; the
+    folder gives way first, so no tab is wider than the strip. Tabs keep
+    a readable width (9ch to 24ch) and never shrink: when they do not
+    fit, the strip scrolls sideways (the wheel or a trackpad; no scroll
+    bar) and keeps the active tab in view. A quiet **+N** at the strip's
+    end, while N tabs are out of view, lists every tab, the waiting ones
+    first, with a filter box past eight; ↑ ↓ Enter pick one, Esc closes.
+    It carries an amber dot when a tab out of view waits. Closing a tab
+    shows its neighbour (the next, else the one before). Keyboard mode's
+    `[` and `]` cycle the tabs, as before.
+  - **A tile's own buttons** (pop out, maximize, ×) show while the
+    pointer or the focus is in the tile (always on a touch screen, and
+    in a pop-out).
 - **The keyboard first** (Carl 2026-12-10: "With a strong focus on
   keyboard navigation from best in class tileing window managers"). The
   bindings follow i3 and sway, in a mode of their own. The keymap is
@@ -252,7 +299,8 @@ GraphQL API and is weak at dragging and resizing windows.
   - `>` lists commands (every key binding is one).
   - `@host` filters to a host.
   - `Enter` opens the choice in the focused tile; `Ctrl+Enter` splits
-    right, `Shift+Enter` splits down.
+    right, `Shift+Enter` splits down (a tab there, and a toast, when the
+    split would leave a tile under the minimum).
   - When nothing matches, `Enter` starts a new session with the typed text
     as its first prompt.
   - No hints stand in it or on the desk (Carl 2026-12-12: "Remove the
@@ -635,7 +683,8 @@ in Terminals as built, below.
   a dialog ends.
 - **Following the agent**: a tool call's `locations` are links under its
   card; one opens the file at its line, in the tile already showing a
-  file if there is one, else in a new tile to the right.
+  file if there is one, else as a new window (a new leftmost column, or
+  a tab of the leftmost tile).
 - **Languages** come from `@codemirror/language-data`, each loaded when a
   file needs it; CodeMirror itself loads with the first editor window
   (the desk's first page does not carry it).
@@ -816,9 +865,9 @@ Stop and Send, which always stay.
   the first paint and when the items change, the bar decides from what is
   measured then, so it is never drawn overflowing. A container query was
   not enough: what fits depends on the items (a model's name, whether a
-  browser is held), not on fixed breakpoints. Below a 200px tile (the desk
-  lets a tile go to 6% of its width) a container query on the session
-  takes the composer's padding and makes Send and Stop 28px, so ⋮, Stop
+  browser is held), not on fixed breakpoints. Below a 200px tile (a
+  desk tile is at least 400 px, so a narrow pop-out or window) a
+  container query on the session takes the composer's padding and makes Send and Stop 28px, so ⋮, Stop
   and Send still fit down to a 120px tile.
 - **The order the bar gives things up in** (`stepsFor`): the usage meter
   goes compact (a ring and the percentage, the rest in its tooltip); then
@@ -2138,7 +2187,8 @@ design's first way, CDP; the proxied iframe is not built.
     next load). Actions answer with where the page is now.
   - The agent's first use tells the session's desks
     (`_dunacp/browser`, `{sessionId, browserId, reason: "opened"}`); a desk
-    not showing the window opens it beside the session without moving the
+    not showing the window opens it as a new window (a new leftmost
+    column, else a tab of the leftmost tile) without moving the
     focus (on the phone, a window in the recents, and a toast). `reason`
     is also `"ask"` (below), `"given"` (the session owns the window now)
     and `"lost"` (it no longer does); a desk refreshes who owns what on

@@ -146,14 +146,14 @@ function modeKey(e: KeyboardEvent, st: store.State) {
     case "back":
       return store.set({ mode: "window" });
     case "grow":
-      return store.layout((l) => wm.resize(l, a.d));
+      return store.layout((l) => wm.resize(l, a.d, undefined, store.deskFit ?? undefined));
     case "off":
       return store.set({ mode: null });
     case "focus":
       kui.introEvent("mode-move");
       return store.layout((l) => wm.focusDir(l, a.d));
     case "move":
-      return store.layout((l) => wm.move(l, a.d));
+      return store.layout((l) => wm.move(l, a.d, store.deskFit ?? undefined));
     case "pick":
       onModeKey(e);
       return;
@@ -226,8 +226,8 @@ function popoutKey(e: KeyboardEvent, st: store.State, armed: boolean) {
 }
 
 /** Where the switcher's next choice opens, set by n, v and s in keyboard mode. */
-export let pendingSplit: "tab" | "right" | "down" | null = null;
-export function takeSplit(fallback: "tab" | "right" | "down"): "tab" | "right" | "down" {
+export let pendingSplit: "new" | "tab" | "right" | "down" | null = null;
+export function takeSplit(fallback: "new" | "tab" | "right" | "down"): "new" | "tab" | "right" | "down" {
   const s = pendingSplit ?? fallback;
   pendingSplit = null;
   return s;

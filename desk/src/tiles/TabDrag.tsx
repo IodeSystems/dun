@@ -174,7 +174,9 @@ function drop(win: string, hit: Hit, x: number, y: number, g: Geom) {
   const t = hit.target;
   if (!t) return;
   if (t !== "popout") {
-    store.layout((l) => wm.moveTab(l, win, t));
+    const r = wm.placeTab(store.get().layout, win, t, store.deskFit ?? undefined);
+    store.set({ layout: r.layout });
+    if (r.fell) store.toast(store.NO_ROOM);
     return;
   }
   if (store.get().popped[win]) return popout.showPopout(win);

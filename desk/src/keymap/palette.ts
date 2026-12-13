@@ -67,7 +67,7 @@ export type ModeAction =
   | { t: "last" }
   | { t: "tab"; n: -1 | 1 }
   | { t: "close" }
-  | { t: "new"; how: "tab" | "right" | "down" }
+  | { t: "new"; how: "new" | "tab" | "right" | "down" }
   | { t: "off" }
   | { t: "none" };
 
