@@ -104,3 +104,7 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.63.0 // indirect
 )
+
+// securelink is on agentkit branch isolation (f075c73), not yet tagged:
+// this replace goes when agentkit is.
+replace github.com/iodesystems/agentkit => ../agentkit

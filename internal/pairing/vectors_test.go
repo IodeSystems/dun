@@ -143,6 +143,12 @@ type vectors struct {
 	TOTP        totpVec   `json:"totp"`
 }
 
+// noiseSuite is the tunnel's cipher suite in flynn/noise, which made these
+// vectors before the tunnel moved onto agentkit/securelink (a test-only
+// dependency now; internal/tunnel's vectors_test checks securelink against
+// these bytes).
+var noiseSuite = noise.NewCipherSuite(noise.DH25519, noise.CipherAESGCM, noise.HashSHA256)
+
 type fixed []byte
 
 func (f fixed) Read(p []byte) (int, error) { return copy(p, f), nil }
@@ -159,11 +165,11 @@ func makeNoise(t *testing.T) noiseVec {
 	}
 	ds, hs, de, he := kp(v.DevStatic), kp(v.HostStatic), kp(v.DevEph), kp(v.HostEph)
 	v.DevStaticPub, v.HostPub, v.DevEphPub, v.HostEphPub = ds.Public, hs.Public, de.Public, he.Public
-	ini, err := noise.NewHandshakeState(noise.Config{CipherSuite: tunnel.Suite, Random: fixed(v.DevEph), Pattern: noise.HandshakeIK, Initiator: true, Prologue: []byte(v.Prologue), StaticKeypair: ds, PeerStatic: hs.Public})
+	ini, err := noise.NewHandshakeState(noise.Config{CipherSuite: noiseSuite, Random: fixed(v.DevEph), Pattern: noise.HandshakeIK, Initiator: true, Prologue: []byte(v.Prologue), StaticKeypair: ds, PeerStatic: hs.Public})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := noise.NewHandshakeState(noise.Config{CipherSuite: tunnel.Suite, Random: fixed(v.HostEph), Pattern: noise.HandshakeIK, Prologue: []byte(v.Prologue), StaticKeypair: hs})
+	res, err := noise.NewHandshakeState(noise.Config{CipherSuite: noiseSuite, Random: fixed(v.HostEph), Pattern: noise.HandshakeIK, Prologue: []byte(v.Prologue), StaticKeypair: hs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +210,7 @@ func makeNoise(t *testing.T) noiseVec {
 	}
 	var k [32]byte
 	copy(k[:], h32("rekey"))
-	cs := noise.UnsafeNewCipherState(tunnel.Suite, k, 0)
+	cs := noise.UnsafeNewCipherState(noiseSuite, k, 0)
 	cs.Rekey()
 	nk := cs.UnsafeKey()
 	v.Rekey = rekeyVec{Key: k[:], Rekeyed: nk[:]}

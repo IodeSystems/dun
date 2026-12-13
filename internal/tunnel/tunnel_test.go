@@ -2,6 +2,8 @@ package tunnel
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -9,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/agentkit/securelink"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -84,101 +87,6 @@ func keys(t *testing.T) (Keypair, Keypair) {
 		t.Fatal(err)
 	}
 	return d, h
-}
-
-func TestHandshakeAndTransport(t *testing.T) {
-	dev, host := keys(t)
-	a, b := pipe()
-	var got []byte
-	done := make(chan *Transport, 1)
-	go func() {
-		tr, err := Respond(b, RespConfig{Static: host, Accept: func(peer, p []byte) ([]byte, error) {
-			if !bytes.Equal(peer, dev.Public) {
-				return nil, errors.New("not the device")
-			}
-			got = p
-			return []byte("welcome"), nil
-		}})
-		if err != nil {
-			t.Error(err)
-		}
-		done <- tr
-	}()
-	tr, reply, err := Initiate(a, InitConfig{Static: dev, PeerStatic: host.Public, Payload: []byte("hello")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	htr := <-done
-	if string(got) != "hello" || string(reply) != "welcome" {
-		t.Fatalf("payloads %q %q", got, reply)
-	}
-	tr.rekey, htr.rekey = 3, 3 // cross a few rekeys
-	for i := range 10 {
-		msg := fmt.Appendf(nil, "frame %d", i)
-		if err := tr.Write(msg); err != nil {
-			t.Fatal(err)
-		}
-		p, err := htr.Read()
-		if err != nil || !bytes.Equal(p, msg) {
-			t.Fatalf("frame %d: %q %v", i, p, err)
-		}
-		if err := htr.Write(msg); err != nil {
-			t.Fatal(err)
-		}
-		if p, err := tr.Read(); err != nil || !bytes.Equal(p, msg) {
-			t.Fatalf("back %d: %q %v", i, p, err)
-		}
-	}
-	if err := tr.Write(make([]byte, maxPlain+1)); !errors.Is(err, ErrTooLarge) {
-		t.Fatalf("oversize: %v", err)
-	}
-}
-
-func TestHandshakeWrongHostKeyFails(t *testing.T) {
-	dev, host := keys(t)
-	_, other := keys(t)
-	a, b := pipe()
-	go func() {
-		_, _ = Respond(b, RespConfig{Static: host, Accept: func(_, _ []byte) ([]byte, error) { return nil, nil }})
-	}()
-	// The device thinks the host's key is other's: the first message does
-	// not decrypt at the host, which closes without a word.
-	if _, _, err := Initiate(a, InitConfig{Static: dev, PeerStatic: other.Public}); err == nil {
-		t.Fatal("a handshake to the wrong key succeeded")
-	}
-}
-
-func TestHandshakeRefusedDevice(t *testing.T) {
-	dev, host := keys(t)
-	a, b := pipe()
-	go func() {
-		_, _ = Respond(b, RespConfig{Static: host, Accept: func(_, _ []byte) ([]byte, error) { return nil, errors.New("no") }})
-	}()
-	if _, _, err := Initiate(a, InitConfig{Static: dev, PeerStatic: host.Public}); err == nil {
-		t.Fatal("a refused device got a transport")
-	}
-}
-
-func TestTamperedFrameKillsTransport(t *testing.T) {
-	dev, host := keys(t)
-	a, b := pipe()
-	done := make(chan *Transport, 1)
-	go func() {
-		tr, _ := Respond(b, RespConfig{Static: host, Accept: func(_, _ []byte) ([]byte, error) { return nil, nil }})
-		done <- tr
-	}()
-	tr, _, err := Initiate(a, InitConfig{Static: dev, PeerStatic: host.Public})
-	if err != nil {
-		t.Fatal(err)
-	}
-	htr := <-done
-	// Flip a bit in flight.
-	a.sniff = func(m []byte) { m[3] ^= 1 }
-	_ = tr.Write([]byte("x"))
-	a.sniff = nil
-	if _, err := htr.Read(); err == nil {
-		t.Fatal("a tampered frame decrypted")
-	}
 }
 
 // serverClient connects a Server and a Client over a fresh pipe.
@@ -280,10 +188,23 @@ func TestResumeByAnotherDeviceRefused(t *testing.T) {
 	connect(t, sv, cl)
 	// Another device presenting the first one's session id gets a new
 	// session of its own.
-	cl2 := &Client{Static: dev2, HostStatic: host.Public, S: NewSession(cl.S.ID, host.Public)}
-	connect(t, sv, cl2)
-	if cl2.S.ID == cl.S.ID {
-		t.Fatal("another device resumed a session that is not its own")
+	a, b := pipe()
+	go func() { _ = sv.Serve(b) }()
+	hello, _ := json.Marshal(map[string]any{"v": 1, "session": cl.S.ID, "recv": 0})
+	tr, reply, err := securelink.Initiate(context.Background(), a, securelink.InitConfig{Prologue: Prologue, Static: dev2, PeerStatic: host.Public, Payload: hello})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	var w struct {
+		Session string `json:"session"`
+		Resumed bool   `json:"resumed"`
+	}
+	if err := json.Unmarshal(reply, &w); err != nil {
+		t.Fatal(err)
+	}
+	if w.Resumed || w.Session == cl.S.ID {
+		t.Fatalf("another device resumed a session that is not its own: %+v", w)
 	}
 }
 
@@ -328,27 +249,6 @@ func TestCloseWhereEndsSessions(t *testing.T) {
 	}
 }
 
-func TestUnackedBound(t *testing.T) {
-	old := MaxUnacked
-	MaxUnacked = 1000
-	defer func() { MaxUnacked = old }()
-	s := NewSession("x", nil)
-	if err := s.Send(make([]byte, 800)); err != nil {
-		t.Fatal(err)
-	}
-	sent := make(chan error, 1)
-	go func() { sent <- s.Send(make([]byte, 800)) }()
-	select {
-	case <-sent:
-		t.Fatal("Send did not wait with the resend buffer full")
-	case <-time.After(100 * time.Millisecond):
-	}
-	s.Close(nil)
-	if err := <-sent; !errors.Is(err, ErrClosed) {
-		t.Fatalf("after close: %v", err)
-	}
-}
-
 func TestMuxRefusesEvenIDsAndBadFrames(t *testing.T) {
 	dev, host := keys(t)
 	sv := echoServer(host, dev.Public)
@@ -379,11 +279,11 @@ func TestRemovedDuringHandshakeGetsNoSession(t *testing.T) {
 	if err := <-errc; err == nil {
 		t.Fatal("Serve kept a session for a device removed during its handshake")
 	}
-	sv.mu.Lock()
-	n := len(sv.sessions)
-	sv.mu.Unlock()
-	if n != 0 {
-		t.Fatalf("%d sessions kept", n)
+	if cl.S != nil {
+		testwait.Until(t, "the refused session to end", 0, func() bool { return !cl.S.Attached() })
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("Allow asked %d times, want 2 (the handshake, the registration)", calls.Load())
 	}
 }
 
@@ -398,11 +298,12 @@ func TestServeAsBindsTheDevice(t *testing.T) {
 	errc := make(chan error, 1)
 	go func() { errc <- sv.ServeAs(b, dev.Public) }()
 	cl2 := &Client{Static: dev2, HostStatic: host.Public}
-	if err := cl2.Connect(a); err == nil {
-		t.Fatal("another member completed a handshake on a transport set up for the first")
-	}
+	_ = cl2.Connect(a) // the handshake may complete; the transport is closed after it
 	if err := <-errc; err == nil {
 		t.Fatal("ServeAs took another device")
+	}
+	if cl2.S != nil {
+		testwait.Until(t, "the other device's transport to end", 0, func() bool { return !cl2.S.Attached() })
 	}
 	a, b = pipe()
 	go func() { errc <- sv.ServeAs(b, dev.Public) }()
