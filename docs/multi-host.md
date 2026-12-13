@@ -69,9 +69,11 @@ dial.go, link.go); the commands in `internal/dundcli/peercmd.go`; /dund in
 ### /peer
 
 A WebSocket at `/peer` on dund's HTTP listener (`dun dund enable web`). It
-is an open path in dundapi (no cookie, no bearer token): the handshake is
-its authentication. A request with an `Origin` header (a browser page) is
-refused at the upgrade. It is also kept off the `dun.localhost` redirect.
+needs no cookie or bearer token: the handshake is its authentication. A
+request with an `Origin` header (a browser page) is refused at the upgrade.
+Since 2026-12-12 the listener serves only `/peer` and `/healthz`
+(`internal/dundcli/web.go`): the web client and the HTTP API that shared it
+were removed (decisions.md).
 
 ### The envelope
 
@@ -135,8 +137,7 @@ seen from), when paired and last seen. The dialling side marks the peer
   dialler is 127.0.0.1, so the limit is then per tunnel.
 - **Notice**: a pairing that waits is said to every client of the dialled
   dund, as a session-less `notification` of kind `dund_peer`; the TUI shows
-  it as a note. The web app does not show it yet (it would ignore the
-  kind). `dun dund status` and `peers` list waiting pairings too.
+  it as a note. `dun dund status` and `peers` list waiting pairings too.
 - **What the dialler trusts**: until the code is typed on the other side,
   the dialler has only the other dund's word for its name and key. The
   dialler records the peer when the other side says the code was typed; a
@@ -532,7 +533,7 @@ behind the Transport interface, and all carry only sealed streams:
 
 - A session is `<dund>:<id>`; bare `<id>` is local. Everything that takes a
   session takes this: `dun --resume basalt:abc`, `/sessions` (grouped by
-  dund), `dun msg`, `/schedule --to`, the web app, the ACP bridge's
+  dund), `dun msg`, `/schedule --to`, the ACP bridge's
   `session/load`.
 - The local dund proxies: a client stays connected to its own dund, which
   forwards commands over the link and streams the peer's events back (the

@@ -31,8 +31,8 @@ composition. The tool composition itself is small: `mcpToolDefs` and
 ## Architecture
 
 ```
-clients: TUI (cmd/dun) · browser · phone (mobile/) · editors (dun acp)
-   │  attach over a unix socket / HTTP
+clients: TUI (cmd/dun) · editors and dun-acp's desk (dun acp)
+   │  attach over a unix socket
    ▼
 dund — session service (internal/dund). Owns sessions; they outlive clients.
    │  stdio, line-delimited JSON (docs/event-protocol.md)
@@ -53,6 +53,9 @@ engine: `dun --engine` — one process per session (internal/harness/harness.go)
   belongs to the principal that created it. dund also routes dun-to-dun
   messages (`dun_list`, `dun_msg`); an engine lists those two tools only once
   dund reports another live session of its owner, or one messages it.
+  Peer dunds link over dund's HTTP listener, which serves only `/peer` and
+  `/healthz` (`multi-host.md`); a browser or a phone reaches sessions through
+  dun-acp (`dun-acp.md`), not dund.
 - Tool servers are sibling MCP servers bridged into one session. A server is
   scripted (the default: bash reaches it through mcpx, its schemas out of the
   prompt) or direct (its tools also in the model's list); see `sessions.md`.

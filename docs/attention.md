@@ -207,11 +207,6 @@ A tool turn that leaves nothing open arms nothing.
   engine only restarts a running timer.
   - **TUI:** a keystroke, a paste or a wheel scroll (which covers reading in a
     pane), once a turn has ended in it (`internal/tui/presence.go`).
-  - **webterm** runs the TUI in a pty (`internal/dundcli/web.go`), so its
-    keys and scrolls reach the same code.
-  - **Web and mobile** (`mobile/src/lib/presence.ts`): typing in the
-    composer, scrolling the transcript, focusing the composer, the app
-    becoming active again; only while the session is idle.
   - **ACP** has no keystroke stream, so anything the editor sends for the
     session counts (`internal/acp/session.go`, `presence`): a prompt, a
     cancel, a permission or form answer, a config change, a `session/load`.

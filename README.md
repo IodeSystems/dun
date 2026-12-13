@@ -19,7 +19,7 @@ and its limits (Terminal-Bench 2.1): https://dun.iodesystems.com/
 ## Build from source
 
 You need `make` and `git`; `make doctor` checks the rest (Go, and node and
-pnpm for the web client) by running each tool, and `make doctor FIX=1`
+pnpm for dun-acp's desk) by running each tool, and `make doctor FIX=1`
 installs what is missing or broken: apt on Debian/Ubuntu (sudo when not
 root), brew on macOS. Go and node come from go.dev and nodejs.org,
 sha256-checked, into `/usr/local/go` and `/usr/local/node`.
@@ -28,7 +28,7 @@ sha256-checked, into `/usr/local/go` and `/usr/local/node`.
 sudo apt-get install -y make git     # macOS: xcode-select --install
 make doctor FIX=1
 export PATH=$PATH:/usr/local/go/bin:/usr/local/node/bin   # if doctor says so
-make install                         # ~/.local/bin/dun, and the web client
+make install                         # ~/.local/bin/dun
 ```
 
 `make fresh-build` proves these steps on a fresh `ubuntu:24.04` container
@@ -249,8 +249,8 @@ make install   # builds the stamped binary into ~/.local/bin/dun (BINDIR=… to 
 # (release to source prints the `make install` hint).
 
 dun --setup   # Bubble Tea wizard: log in to a provider (an OpenAI-compatible
-              # URL, bearer optional) and pick a model. In the TUI, web or
-              # app: /login [name] (asks the address and a key; the name
+              # URL, bearer optional) and pick a model. In the TUI or
+              # dun-acp: /login [name] (asks the address and a key; the name
               # comes from the address — /login rename <old> <new> changes
               # it), /logout <name>, /model. Saves to
               # ~/.dun/config.json. There is no built-in provider: dun talks
@@ -290,7 +290,7 @@ when there are any).
 |---|---|
 | tab / shift+tab | move between zones — the only keys that do. In the `/` palette tab completes first. The activity zone is skipped when it has nothing in it; a finished or failed job keeps it reachable. |
 | ← → ↑ ↓ | act inside the focused zone only (cursor, select, open/close a block, scroll). At an edge they stop. → on an empty composer accepts the suggestion; ← leaves an agent's view. |
-| ctrl+tab | type a literal tab in the composer. Needs a terminal that reports ctrl+tab as its own key: dun asks for the kitty keyboard protocol and xterm modifyOtherKeys at start (kitty, ghostty, wezterm, foot, xterm). Any other terminal sends plain tab for ctrl+tab, and that cannot be told apart. Inside tmux it needs `set -g extended-keys on` (seen working with `always` and `extended-keys-format csi-u`). In the browser (`/tui` on dund, after `dun dund enable web` and `dun dund enable tui`) the browser keeps ctrl+tab. A pasted tab is always kept. |
+| ctrl+tab | type a literal tab in the composer. Needs a terminal that reports ctrl+tab as its own key: dun asks for the kitty keyboard protocol and xterm modifyOtherKeys at start (kitty, ghostty, wezterm, foot, xterm). Any other terminal sends plain tab for ctrl+tab, and that cannot be told apart. Inside tmux it needs `set -g extended-keys on` (seen working with `always` and `extended-keys-format csi-u`). A pasted tab is always kept. |
 | ctrl+t | thinking: every thought as one line (its latest `**bold**` title line, which the prompt asks for at each step), or in full. For the session; enter on a thought opens it in the pager either way. |
 | alt+enter / shift+enter / ctrl+j | newline in the composer |
 | esc | one level out: a search, a box, the conversation's selection, the activity zone (back to the composer), an agent's view, then interrupt a running turn |
@@ -441,7 +441,7 @@ waits on prompts while dun is not busy and has said nothing for 30s.
 
 **A plain `dun` picks up where you left.** Started without `--resume` or
 `--continue`, dun asks dund for this workspace's newest session that no client
-(another terminal, a browser tab) is attached to, and resumes it — so sessions
+(another terminal, an editor, a desk) is attached to, and resumes it — so sessions
 opened and left do not pile up. The first line says so: `resumed <id> (5m ago,
 4 messages) — /new for a fresh session`. Only a session started in the same
 directory with the same flags counts: one under another worktree or with
@@ -580,7 +580,7 @@ gets a dim line (`▣ scaled shot.png 4032→1568 px, 3.1 MiB→412 KiB
 (magick)`). A model recorded without vision and with no vision model gets
 images off; with a vision model, the image is described in its place
 (`[image/png from file_read — description: …]`). Every view (the TUI, the
-web UI, ACP, the history) shows `[image/png, 412 KiB]` where the image was,
+desk, ACP, the history) shows `[image/png, 412 KiB]` where the image was,
 never base64. `/media` shows the policy and changes it for the session:
 `/media images off`, `/media cap 20MB`, `/media cap video 50MB`,
 `/media edge 2048`, `/media scale off`, `/media scaler /usr/bin/magick`.

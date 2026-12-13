@@ -2,7 +2,7 @@
 
 Why the session service is built the way it is. Wire format: `event-protocol.md`.
 Short rules about supervision: "Sessions, supervision and diagnosis" in
-`decisions.md`. Code: `proto/`, `internal/dund/`, `internal/dundapi/`,
+`decisions.md`. Code: `proto/`, `internal/dund/`, `internal/dundcli/`,
 `cmd/dun/attach.go`.
 
 ## Shape and owner choices
@@ -24,12 +24,11 @@ Short rules about supervision: "Sessions, supervision and diagnosis" in
   SO_PEERCRED. A non-member gets "no such session", not "forbidden".
   Engine flags from clients pass an allowlist (`allowedFlags`, no `--key`, no
   `--resume`); the engine reads the saved key itself.
-- Canon followed for the browser surface: one handler serves REST and GraphQL
-  (huma + gat, `/api/v1`, `/api/graphql`), live events by graphql-transport-ws
-  with an HMAC-gated subscribe, behind hz over HTTP only. Divergences, both
-  recorded in `~/doc/patterns/caveats.md`: React Native + react-native-web
-  instead of a plain web client (one codebase for web and phone), and OIDC
-  validated in the daemon.
+- dund has no browser or phone surface since 2026-12-12 (decisions.md,
+  "The web client, dund's remote access and the native app are removed"):
+  its HTTP API (huma and GraphQL), the web client it served, `/tui`,
+  sign-in, OIDC and phone pairing went. dun-acp (`dun-acp.md`) is the way to
+  a session from a browser or a phone, reaching dund through `dun acp`.
 
 ## Which TUI state belongs to whom
 
@@ -220,117 +219,26 @@ from `track`), and `clients`.
   sessions with no client are left out; a bridge shows only once it has a
   session.
 
-## Remote API
+## The HTTP listener and tokens
 
+- **The listener is turned on at runtime**: `dun dund enable web [--addr]`
+  and `disable web`, saved in `dund/web.json` (`enabled`, `addr`). It
+  serves `/peer`, other dunds' WebSocket, open and authenticated by its own
+  handshake (multi-host.md), and `/healthz`; nothing else. A `web.json`
+  from before 2026-12-12 may still have `tui`, `trusted_proxies` or
+  `public_url`: dund says once at start that they are ignored, and the next
+  save drops them. `dund serve` still takes `--web-root`, `--oidc-*` and
+  `--releases`, hidden, and says each is ignored: an installed unit may pass
+  them, and a new build's handover check runs with the unit's flags.
 - **Named API tokens**: `dund token create <name>` prints a `dun_n_...` bearer
   once (list: `dund token list`, end it: `dund token revoke <name>`; also
-  `dun dund token ...`). Each acts as the owner, like the admin token (plain
-  `dund token`, unchanged); no scopes. Only SHA-256 is kept in
-  `dund/api-tokens.json` (0600, atomic write). dund re-reads the file on each
-  request, so revocation is immediate. Last-used is not tracked (a write per
-  request).
-- **gat calls operations in-process, so huma per-operation middleware does not
-  run for GraphQL** (found by a test, then confirmed in gwag). gwag v2.1.3
-  fixed this for later releases; dund keeps its own defence regardless: one
-  HTTP middleware in front of all of `/api` checks the token, and handlers
-  refuse an empty principal (`internal/dundapi/api.go`).
-- `sessionEvents` is one handler on three surfaces (`gat.RegisterSSE`): SSE at
-  `/api/v1/session-events`, `Subscription.dund_sessionEvents` over
-  graphql-transport-ws, and gRPC (not served). gwag checks the token before
-  the handler on every surface (401 / error frame 401 / Unauthenticated), so no
-  handler runs unauthenticated. REST SSE needs the bearer and the HMAC from
-  `subscribeToken` (principal|session|ts, in-memory secret, +/-5 min). The
-  WS upgrade skips the bearer check but queries over the socket still find no
-  principal. Replay-after-seq comes from dund's Log, because gat's pubsub keeps
-  no history. A long-poll (`pollSessionEvents`) stays for simple clients.
-- **Loopback needs a token too.** Loopback TCP is reachable by every local
-  user. The local token (`dun dund token`) is generated into `$DUN_HOME`, only
-  its SHA-256 is stored, and it is compared in constant time. The 0600 unix
-  socket keeps peer-uid auth.
-- The server URL in the app defaults to the hz name and can be overridden in
-  Settings; this is how a standalone install is reached.
-- **The listener is turned on at runtime**: `dun dund enable web [--addr]`,
-  `disable web`, `enable tui`, `disable tui`, saved in `dund/web.json`. One
-  listener serves the chooser at `/`, the web app at `/web`, the TUI at
-  `/tui` and the API at root; pages need the session cookie from
-  `/auth/signin` (decisions.md, "dund's HTTP listener"). `/peer` is other
-  dunds' WebSocket, open, authenticated by its own handshake
-  (multi-host.md).
-  Without `--web-root`, a source build serves the client `make web` (and
-  `make install`, when stale) put in `$XDG_DATA_HOME/dun/web`.
-
-## Reaching the web listener: LAN, VPN, hz, cloudflared
-
-A cookie is scoped to a host name, not a port, so dund's sign-in cookie
-goes to every server on the name the browser used. dund never sets a
-Domain: the cookie is host-only, for the name the browser is looking at, and
-each session is bound to that name (with its port). A cookie that arrives
-under another name is refused (401). Over https the cookie is `Secure`
-and named `__Host-dun_session`.
-
-- **Loopback** (`http://127.0.0.1:20003`, `localhost`, `::1`): pages are
-  sent to `http://dun.localhost:20003` before sign-in. Browsers resolve
-  `*.localhost` to loopback, and no other local server answers to
-  `dun.localhost`. The API (`/api/*`, `/healthz`, releases) is not
-  redirected; bearer clients go on using `127.0.0.1`.
-- **LAN or a VPN's LAN by IP** (`http://192.168.1.76:20003`): allowed, with
-  a warning on the sign-in page, the chooser and `enable tui`: every other
-  server on that IP gets the cookie. Use a host name (a DNS or
-  `/etc/hosts` name only dund serves), or https through a proxy.
-- **hz or any reverse proxy on the box**: it connects from loopback, so
-  dund believes its `X-Forwarded-Proto` (https). It does NOT believe
-  `X-Forwarded-Host` from loopback: cloudflared also connects from
-  loopback and passes a client's own `X-Forwarded-Host` through. A proxy
-  that keeps the browser's `Host` needs nothing; one that rewrites `Host`
-  and names the real one in `X-Forwarded-Host` (or `Forwarded: host=`)
-  needs `--trust-proxy 127.0.0.1`. With several values, the last (the
-  closest proxy's) is taken. A loopback request that names a client
-  (`X-Forwarded-For`, `CF-Connecting-IP`, `Forwarded`) is not sent to
-  `dun.localhost`: that browser is on another machine.
-- **A proxy on another machine**: `dun dund enable web --trust-proxy
-  10.0.0.5` (or a CIDR; repeatable; it replaces the saved list, and
-  `--trust-proxy=` clears it). Saved in `web.json` as `trusted_proxies`.
-  From any other peer, `X-Forwarded-*` is ignored: a client cannot claim
-  https or another host.
-- **Origin checks compare scheme and host**: a page on `http://H` is not
-  `https://H`, although some browsers treat the two as one site.
-- **The limit of `dun.localhost`**: it keeps the cookie from ordinary
-  local servers on `localhost`/`127.0.0.1`. It does not protect against a
-  hostile local process: that process can send the browser to itself on
-  `dun.localhost` as well, or replay a cookie with a forged `Host`. Real
-  isolation from other local processes needs https and the `__Host-`
-  cookie.
-- **cloudflared** (on the box, so from loopback): by default it passes the
-  public hostname as `Host` and sends no `X-Forwarded-Host`; Cloudflare
-  sets `X-Forwarded-Proto` and `CF-Visitor`, which dund reads as https.
-  Leave `originRequest.httpHostHeader` unset. If it names another host
-  (`localhost:20003`), `Host` is no longer what the browser used: the
-  Origin checks then refuse `/tui`'s WebSocket and the sign-in form (the
-  403 names both hosts). Set it to the public hostname, or unset it.
-  A quick tunnel (`cloudflared tunnel --url http://127.0.0.1:20003`) needs
-  no `--trust-proxy`. Pair a phone through it with `dun dund enable web
-  --url https://<name>.trycloudflare.com --token` (decisions.md, "Pair a
-  phone by QR").
-
-## Sign-in (OIDC)
-
-Decided by the USER 2026-10-21, modelled on corrallm (`internal/dundapi/oidc.go`):
-
-- dund runs `/auth/login` to the provider (Zitadel) with PKCE and **auth method
-  None**. A client with no secret is refused Basic auth, so `client_id` goes in
-  the body (`oauth2.AuthStyleInParams`).
-- The callback verifies the ID token (audience = client id, nonce,
-  `email_verified`) and checks an email allow-list. **Every allowed person maps
-  to the unix owner**, so the phone sees the TUI's sessions. dund then mints its
-  own sign-in token (hashed), returned in the URL **fragment**, never a query,
-  because servers and proxies log queries.
-- The issuer must byte-match the provider's (go-oidc compares exactly; no
-  trailing slash). The phone app goes through dund's `https` callback too, so
-  the provider needs one redirect URI only.
-- No Zitadel admin credential exists anywhere; the provider app is created by
-  hand in the console.
-- corrallm probes the authorize endpoint (302 good; 400 app-not-found or
-  redirect-uri-missing bad) as a preflight. dund does not.
+  `dun dund token ...`). Each acts as the owner on the mcp socket
+  (mcpx-protocol.md), which keeps its own, `mcp`; no scopes. Only SHA-256 is
+  kept in `dund/api-tokens.json` (0600, atomic write), re-read on each
+  check, so revocation is immediate. A phone paired before 2026-12-12 left
+  a `paired-…` token here; `dund token revoke` ends it. The local token
+  (plain `dund token`), the sign-in tokens and the pairing codes were the
+  HTTP API's, and went with it.
 
 ## Scheduled messages and loops
 

@@ -7519,3 +7519,41 @@ docs/relay.md "The beta channel"; the box is tools/hz/staging/.
   managed one, which follows the gateway's channel; a standalone dun's
   self-update (its daily check, /upgrade's channel switch, dund's move)
   would need its own beta path for no user yet.
+
+## The web client, dund's remote access and the native app are removed (Carl 2026-12-12)
+
+Carl, on removing the old web client, dundapi's remote access and what
+served only them: "1,2,3 are great - get rid of the native-mobile-app as
+well - that is going to be re-built when dun-acp stabilizes". dun-acp's
+desk (`desk/`), its relay and its pairing (`internal/relay`,
+`internal/acpgw`, `internal/pairing`, `cmd/dun-acp`) replace the web client
+and every way a browser or a phone reached dund; dund keeps its unix
+socket, the TUI and engine links, and the peer listener.
+
+- **Removed**: `mobile/` (the Expo app, its web export and the native
+  builds), `tools/release-android`, `tools/e2e-web.cjs`; `internal/dundapi`
+  whole (the huma and GraphQL API, the web client it served and embedded in
+  release builds, `/tui`, the chooser, token and OIDC sign-in, browser
+  session cookies, trusted proxies, phone pairing, `/releases` and
+  `/dun.apk`); dund's local token, sign-in tokens and pairing codes
+  (`internal/dund/token.go`, `sessiontokens.go`, `pair.go`); `dund schema`,
+  plain `dund token`, `dund enable|disable tui`, `enable web --url --token
+  --trust-proxy`; the Makefile's `web`, `webapp` and `schema` targets and
+  `make install`'s web step. `make dist` and `make dist-beta` need pnpm and
+  node for the desk only; no Expo anywhere.
+- **Kept**: dund's HTTP listener (`dun dund enable|disable web`), which now
+  serves only `/peer` and `/healthz` (`internal/dundcli/web.go`): peer
+  dunds link over it (multi-host.md), so it is not remote access for a
+  browser. Named API tokens stay, for the mcp socket. `internal/webterm`,
+  `internal/oidclogin` and the rest that dun-acp uses stay.
+- **Old settings load and say so, never fail.** A `web.json` with `tui`,
+  `trusted_proxies` or `public_url` set gets one line at dund's start
+  ("… ignored: the web client, /tui and phone pairing were removed"), and
+  the next save drops them. `dund serve --web-root`, `--oidc-issuer`,
+  `--oidc-client-id`, `--oidc-allow`, `--oidc-redirect` and `--releases`
+  are hidden and ignored with a line each: an installed unit may pass them,
+  and a new build's handover check runs with the unit's flags, so refusing
+  them would stop the upgrade.
+- **The native app returns as dun-acp-mobile**, a client of dun-acp as
+  dun-acp-app (the hostless app) is, once dun-acp stabilizes. It is not
+  rebuilt on dund.

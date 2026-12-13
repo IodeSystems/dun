@@ -114,7 +114,7 @@ shows the editor's default icon. No change to `internal/acp` helps.
   default; the bridge passes no `--worktree`). The engine runs with
   `--no-suggest`: no ACP client shows suggestions, and each one is a side
   call. The session id is dund's: `dun --resume <id>`, the TUI's session
-  list and the web app open the same session, and what one client does
+  list and dun-acp's desk open the same session, and what one client does
   every other shows (another client's message is a `user_message_chunk`).
 - `session/load` takes a dund session id. A session dund does not have
   (stopped, or older than dund) is adopted from the workspace's session

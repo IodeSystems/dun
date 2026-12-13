@@ -2,9 +2,11 @@
 
 Status: approved (Carl 2026-12-10: "Okay, looks good, let's go"), being
 built in the build order below. Mockup of the desk:
-https://claude.ai/artifact/XA2j5FVX3bTQJVD8aNHRG1. It replaces dun-web
-(`mobile/` exported for the web, served by dund) once it covers what dun-web
-is used for; the mobile app is a separate decision.
+https://claude.ai/artifact/XA2j5FVX3bTQJVD8aNHRG1. It replaced dun-web
+(`mobile/` exported for the web, served by dund): on 2026-12-12 dun-web,
+dund's remote access and the native app were removed (decisions.md, "The
+web client, dund's remote access and the native app are removed"). The
+native app returns as dun-acp-mobile, on dun-acp, once dun-acp stabilizes.
 
 Carl: "Dun web has the same problem that a regular harness cli has: it was
 too centralized. I'd like to build this dun-acp product, that should replace
@@ -94,8 +96,9 @@ agent to whatever connects to it:
 ### The web desktop
 
 React, Vite and TypeScript, built into the binary with `go:embed`. It
-shares no code with `mobile/`, whose react-native-web is tied to dund's
-GraphQL API and is weak at dragging and resizing windows.
+shared no code with the old `mobile/` (removed 2026-12-12), whose
+react-native-web was tied to dund's GraphQL API and weak at dragging and
+resizing windows.
 
 - **Tiled windows** (Carl 2026-12-10: "we would want a tiled windowing
   system"). A desk is a tree of splits, as in i3 or tmux. Windows fill the
@@ -553,8 +556,8 @@ Carl 2026-12-10: "Login via oicd? Ask aw4 it just implemented this." aw4
 (internal/server/oidc.go, copied from hz) and dund both signed people in
 with Zitadel. dun-acp takes dund's shape, which suits a gateway with no safe
 place for a secret, and the same code: `internal/oidclogin` is the relying
-party both use (dund's `internal/dundapi/oidc.go` is now its caller, with no
-change in what it does).
+party both used (dund's sign-in, its other caller, was removed with the
+web client on 2026-12-12).
 
 - **The relying party** (`internal/oidclogin`): PKCE (S256) with no client
   secret (a public app; the client id in the token request's body), a state
@@ -5058,9 +5061,8 @@ reporter token) is never passed on.
 4. **Many hosts:** add a host by URL, relaying through a gateway, and
    agents run over ssh.
 5. **dun's extras** from `_meta`: the plan, sub-agents and jobs.
-6. **Retiring dun-web:** a checklist of what dun-web does, met or
-   declined, then `mobile/`'s web export and dund's `--web-root` are
-   removed.
+6. **Retiring dun-web:** done 2026-12-12: `mobile/`, its web export,
+   dund's `--web-root` and dund's HTTP API are removed (decisions.md).
 
 ## Open questions
 
