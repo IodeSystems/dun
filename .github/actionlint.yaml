@@ -1,0 +1,5 @@
+# actionlint's config: the self-hosted runner's label (Carl's desktop, the
+# gh-runner user; ci.yml runs a push to main there).
+self-hosted-runner:
+  labels:
+    - dun
