@@ -2835,46 +2835,96 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
   backgrounds, dividers, count chips or per-row icons; spacing and type
   weight group it. **Names flush with headings; status and actions share
   the right edge** (Carl 2026-12-12, variant 3): no indent and no dot
-  gutter, so sessions, hosts, agents, windows and Previous sessions… start
+  gutter, so sessions, hosts, agents, windows and All sessions… start
   where their heading's text does; a row's status sits at its right edge
   on the name's line, and on hover or focus its actions take that place
   (the row never widens). In the phone's drawer, which has no hover, the
   status stays and a session's actions are its swipe and long press; a
   host's buttons and an agent's New session show beside it.
-- **What it lists**, in three sections:
-  - **Sessions**: every session the desk holds, each a row of its name
-    (its title, else its folder's name: `dun`, never its agent, host or
-    first prompt) and at its right edge one dot for its state: amber while
-    it waits on you, pulsing blue while it works, a red ring while it
-    reconnects, none when idle; a loop's ↻ just before it. On hover or
-    focus ⋯ (the row's menu: Open, Remove from list, End session…, Stop
-    loop) and × (Remove) replace them. The current one's name is bold; a closed
-    one's dimmer, an ended one's faint. Under the name, as the side bar's
-    setting says (`nav/snippet.ts`, kept in this browser; in Keyboard
-    shortcuts and the System dialog, and the palette's `> Side bar, under
-    each name: …`): **Names only**; **While active** (the default: under
-    a session that waits on you what it asks, under one that works its
-    last message; an idle one is its name alone); **Always** (every
-    row's last message). The agent, host and folder are in the row's
-    tooltip and label. The order is the desk's (ended last), so rows do
-    not jump as turns start and stop. A click shows its window, or opens
-    a new one if it was closed. + starts a new session like the focused
-    one (else with this gateway's first agent) through the folder picker.
-    **Remove N** shows on hover. **Previous sessions…** opens the session
-    list.
+- **What it lists**: the sessions in three groups, then the windows and
+  the hosts.
+  - **Sessions, grouped** (Carl 2026-12-12: "the expected flow is having
+    something like 100 sessions, 6 active, 3 favorite, 10 total recent",
+    and "100 sessions wouldn't be active in the backend, they would be in
+    the following states: active, waiting for user interaction, waiting
+    for user, plan finished, working on plan (subagents active),
+    archived, and deleted"; `nav/model.ts`, docs/decisions.md "The side
+    bar's sessions in groups, by state"). Each session has one state,
+    derived on the desk by `sessionState` (`session.ts`): **interaction**
+    (a permission or question card waits), **plan-finished** (the turn
+    ended with every plan entry completed), **working** (a turn runs),
+    **plan-working** (a turn runs on a plan, an entry not done, or with
+    subagents), **your-turn** (the turn ended, nothing asked) and
+    **archived** (nothing sets it yet; archive with a reason will). A
+    deleted one (ended: its log is gone) has none. Each session is listed
+    once, in the first group it belongs to, under a plain heading; an
+    empty group is not shown; archived and ended ones are not listed but
+    as favorites.
+    - **Favorites**: the sessions the person pinned (the row's menu:
+      **Favorite**, **Unfavorite**, **Move up**, **Move down**), in their
+      order, whatever their state. One that no longer runs (its host's log
+      only, or not even that) is still listed, dimmed, and opening it
+      resumes it (`session/load`). They are kept on the gateway that
+      serves the desk (`GET`/`PUT /favorites`, `<home>/favorites.json`,
+      `internal/acpgw/favorites.go`), so the desktop and the phone show
+      the same ones; each keeps its host, agent, id, folder and title, so
+      it shows when no host lists it. A change reads the list fresh, then
+      puts it, so two devices do not undo each other. The hostless app
+      keeps them in this browser.
+    - **Needs you**: interaction, then plan-finished.
+    - **Working**: working and plan-working. Where the agent says that
+      subagents run (a running tool call whose input names one: Claude
+      Code's Task tool, `subagent_type`), a quiet count after the name,
+      "·2"; none for an agent that says nothing of the kind.
+      Sessions another client runs (dund's, an agent's own) that ask or
+      work join these two, by their host's word (asking, busy).
+    - **Recent**: the desk's your-turn sessions, the most recently active
+      first (by their host's log), `RECENT_MAX` (10) at most. A window
+      open does not change a session's group.
+    - **All sessions (N)…**, a quiet row after the last group: N is every
+      session known (the desk's, the hosts' logs, the favorites) less
+      those listed. It opens the switcher on sessions alone (every one,
+      not the first few per host), which searches name, last message and
+      folder. It replaced Previous sessions… and Running elsewhere: one
+      way in.
+    Each row is the session's name (its title, else its folder's name:
+    `dun`, never its agent, host or first prompt) and at its right edge
+    one dot for its state: amber while it waits on you, pulsing blue
+    while it works, a red ring while it reconnects, none when idle; a
+    loop's ↻ just before it. On hover or focus ⋯ (the row's menu: Open,
+    Favorite, Remove from list, Stop loop, End session…; one the desk
+    does not hold has Open and Favorite) and × (Remove; the desk's only)
+    replace them. The current one's name is bold; a closed one's dimmer,
+    an ended or not running one's faint. Under the name, as the side
+    bar's setting says (`nav/snippet.ts`, kept in this browser; in
+    Keyboard shortcuts and the System dialog, and the palette's `> Side
+    bar, under each name: …`): **Names only**; **While active** (the
+    default: under a session that waits on you what it asks, in amber,
+    under one that works its last message; an idle one is its name
+    alone); **Always** (every row's last message). The agent, host and
+    folder are in the row's tooltip and label. A click shows its window,
+    or opens a new one if it was closed. + (on the first group's heading)
+    starts a new session like the focused one (else with this gateway's
+    first agent) through the folder picker. No star on the rows: the
+    Favorites heading is the signal.
   - **Windows**: the terminals, browsers, files and editor windows on the
     tiles, by title (their paths in the tooltip); a click focuses one.
   - **Hosts**: each host by name, a red ring only when it does not
     answer, at its right edge; its Terminal, Browser and MCP buttons
-    replace it there on hover or focus. Its
+    replace it there on hover or focus. A host that does not answer is its
+    name, a quiet "offline" and the ring: why (the error) is its tooltip,
+    and its likeliest fix ("How to restart it") and Details… take the
+    ring's place on hover or focus (in the phone's drawer, Details…
+    alone, which has the fixes). Its
     agents are rows whose **New session** (on the right, on hover) opens
     the folder picker. ↻ asks for the hosts again (they are also asked
     every 15 s while the nav shows); the window icon opens the Hosts &
     agents window.
 - **Desktop**: a rail left of the tiles, 248px expanded, 52px collapsed.
-  Collapsed it is icons with tooltips: + (new session), each session's
-  identicon with its state's dot at its corner (none when idle), Previous
-  sessions, each window's kind, and the hosts at the bottom, a red ring on
+  Collapsed it is icons with tooltips: + (new session), the identicons of
+  the favorites and of those that need you or work, with their state's dot at the
+  corner (none when idle; a not running favorite's faint), All sessions,
+  each window's kind, and the hosts at the bottom, a red ring on
   one that does not answer (a click expands the nav). The toggle at the top of the side bar toggles it, as do **Ctrl+B** (Cmd+B)
   and keyboard mode's **b**, outside a text box. In a terminal Ctrl+B
   stays the shell's (back a character, tmux's prefix), in a text box
@@ -2895,7 +2945,7 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
   done in it (a session, a window, New session, a terminal...). Rows are
   48px; the hover-only actions show. It is a modal dialog
   (`role="dialog"`, `aria-modal`) and takes the focus as it opens.
-  Previous sessions… shows the session list full screen (Done to leave).
+  All sessions… opens the switcher on sessions, as on the desktop.
   The overview, search and + are unchanged.
 - **Tests**: `desk/src/nav/model.test.ts` (the sections from the store's
   state, the order, the new-session target, where the drawer settles).
@@ -2909,10 +2959,10 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
   edge swipe (and a short one that springs back), Esc, the scrim, the
   swipe back, Back, Previous sessions, the overview and a round trip.
 
-Not yet: reordering or pinning sessions, renaming them, and a keyboard
-way into the nav other than Tab. Removing a session from the list, the
-menu, the swipe and the older fold: Removing sessions from the side bar,
-below.
+Not yet: dragging favorites into order (the menu's Move up and Move down
+do it), Favorite from the switcher, renaming sessions there, and a
+keyboard way into the nav other than Tab. Removing a session from the
+list, the menu and the swipe: Removing sessions from the side bar, below.
 
 ### Removing sessions from the side bar (as built)
 
@@ -2920,12 +2970,11 @@ Carl 2026-12-11: "How do I get rid of old sessions? They crowd my menu
 bar?"; "perhaps context menu on right click?"; "and a swipe left to
 archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
 (the rows, their question and menu, the swipe's pointer handling),
-`nav/swipe.ts` (the gesture, pure), `nav/model.ts` (`isOlder`,
-`isClearable`, `activityOf`), `store.ts` (`releaseSessions`,
+`nav/swipe.ts` (the gesture, pure), `nav/model.ts` (`activityOf`), `store.ts` (`releaseSessions`,
 `restoreSessions`, the toast's button), `Toast.tsx`.
 
-- **One word: Remove.** The ×, the menu's **Remove from list**, the
-  swipe's **Remove** and the header's **Remove N** all do the same
+- **One word: Remove.** The ×, the menu's **Remove from list** and the
+  swipe's **Remove** all do the same
   non-destructive thing. "Archive" was not used: nothing is moved
   anywhere, the session is simply no longer the desk's, and **End
   session…** stays the only destructive action.
@@ -2933,7 +2982,7 @@ archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
   session and closes its windows, and tells its gateway it lets go
   (`_dunacp/session/leave`, the pop-out's call). The saved desk no longer
   keeps it, so a reload does not bring it back. A toast says "Removed
-  “title” from the list. Previous sessions… has it." with **Undo** for 6 s,
+  “title” from the list. All sessions… has it." with **Undo** for 6 s,
   which makes it the desk's again in its old place in the list,
   reattached (`session/load`), its window reopened if it had one.
 - **What the host does with it.** The gateway keeps a session it holds
@@ -2942,10 +2991,10 @@ archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
   there: the gateway already puts an idle session's agent to sleep after
   `idleMinutes` (30 by default; `stopIdleProcs`) and wakes it on its next
   use, so a released session costs a sleeping entry and its log. Its log
-  stays, so `/sessions` lists it and the desk shows it under **Previous
-  sessions** ("running · 3 min ago" while the gateway holds it); opening
-  it there is `session/load`, which reattaches it with its history. It
-  never shows under **Running elsewhere**: that lists dund's and an
+  stays, so `/sessions` lists it and the desk shows it under **All
+  sessions…** (and Previous sessions in the session list); opening it
+  there is `session/load`, which reattaches it with its history. It is
+  never taken for one another client runs: those are dund's and an
   agent's own sessions the gateway does not hold or log, and the dedupe
   (`dundsessions.go`, `listed.go`) drops a dund or agent row whose id the
   gateway holds or has a log of; a released one is the gateway's on both
@@ -2955,7 +3004,7 @@ archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
   deletes it, and Undo leaves it gone. An ended one is only forgotten by
   the desk; there is nothing to tell its gateway.
 - **Asks first** only while it works or waits on the person: "It is
-  working. Remove it from the list? It keeps running on box; Previous
+  working. Remove it from the list? It keeps running on box; All
   sessions… brings it back.", Cancel left, Remove right (primary). The
   rest is undone with Undo instead of asked.
 - **End session…** is the session list's End: the same text, Cancel left,
@@ -2967,7 +3016,8 @@ archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
     are there).
   - **The menu**: right-click, a long press (550 ms, touch), Shift+F10 or
     the Menu key on a row, the collapsed rail's icons too: Open (Show),
-    Remove from list, End session…. ↑ ↓ Home End move, Enter picks, Esc
+    Favorite (or Unfavorite, Move up, Move down), Remove from list, Stop
+    loop, End session…. ↑ ↓ Home End move, Enter picks, Esc
     or Tab closes it and gives the row the focus back; a click outside
     closes it. From the collapsed rail, End session… (and a Remove that
     asks) expands the side bar to ask in the row.
@@ -2982,23 +3032,13 @@ archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
     rightward one on a closed row, and any swipe elsewhere in the drawer,
     stay the drawer's, which still closes on a swipe left there. With
     reduced motion the row moves without the slide.
-  - **Remove N** in the Sessions header, when there are any: the ended
-    sessions and the closed (no window) idle ones; never one with a
-    window, working, waiting or reconnecting. With Undo.
-- **The older fold** (automatic, conservative): a session with no window
-  that has been idle for more than **3 days**, or ended more than **1
-  day** ago, by its log's last change on its host (`/sessions`'s
-  `updated`), folds under a collapsed **N older** row at the end of the
-  list (a click shows them; the collapsed rail leaves them out). Nothing
-  is removed by itself: a session still running is one the person may
-  come back to, and the fold only tidies; Remove N, which includes them,
-  is the one click that clears. A session whose age the desk does not
-  know (no log listed), one with a window, or one working, waiting or
-  reconnecting is never folded. Ended ones fold sooner because they can
-  do nothing more until opened again from Previous.
+- **Remove N and the older fold are gone** (2026-12-12, with the
+  groups): Recent's cap keeps the list short whatever the desk holds, so
+  nothing needs folding or clearing in bulk; the rest are in All
+  sessions….
 - **Tests**: `desk/src/nav/swipe.test.ts` (the axis lock, which swipes
   are the row's, the offset, where it settles, a long swipe only
-  showing), `nav/model.test.ts` (the fold's ages, Remove N's sessions),
+  showing), `nav/model.test.ts` (the groups),
   `nav/remove.test.tsx` (the store: windows closed, leave told and no
   session/close, the toast, Undo's order, reattach and window, an empty
   one deleted, an ended one; the rows: the ×'s label, asking while

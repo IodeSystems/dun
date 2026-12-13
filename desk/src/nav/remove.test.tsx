@@ -76,7 +76,7 @@ describe("removing a session from the list (the store)", () => {
     expect(wm.leafOf(store.get().layout, "wa")).toBeFalsy();
     expect(asked).toEqual([["_dunacp/session/leave", { sessionId: "s1" }]]);
     expect(r?.hadWin).toEqual(["box/fake/s1"]);
-    expect(store.get().toast).toMatch(/^Removed “Alpha” from the list\. Previous sessions… has it\.$/);
+    expect(store.get().toast).toMatch(/^Removed “Alpha” from the list\. All sessions… has it\.$/);
     expect(store.get().toastAction?.label).toBe("Undo");
   });
 
@@ -84,7 +84,7 @@ describe("removing a session from the list (the store)", () => {
     store.releaseSessions(["box/fake/s1", "box/fake/s3"]);
     await flush();
     expect(keys()).toEqual(["s2", "s4"]);
-    expect(store.get().toast).toBe("Removed 2 sessions from the list. Previous sessions… has them.");
+    expect(store.get().toast).toBe("Removed 2 sessions from the list. All sessions… has them.");
     asked = [];
     store.runToastAction();
     await flush();
@@ -115,10 +115,8 @@ describe("removing a session from the list (the store)", () => {
     expect(keys()).toEqual(["s1", "s2", "s3"]);
   });
 
-  it("Remove N takes the ended and closed idle ones, and Undo puts them all back", async () => {
-    const m = navModel(store.get());
-    expect(m.clearable).toEqual(["box/fake/s3", "box/fake/s4"]); // s1 has a window, s2 works
-    store.releaseSessions(m.clearable);
+  it("removing several, Undo puts them all back", async () => {
+    store.releaseSessions(["box/fake/s3", "box/fake/s4"]);
     await flush();
     expect(keys()).toEqual(["s1", "s2"]);
     store.runToastAction();
@@ -173,7 +171,7 @@ describe("a row shows signals only", () => {
     expect([...acts.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["gamma: more", "Remove gamma from the list"]);
     click(acts.querySelector("button")!);
     expect(getUi().menu?.key).toBe("box/fake/s3");
-    expect(items()).toEqual(["Open", "Remove from list", "End session…"]);
+    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "End session…"]);
   });
 
   it("shows the line under the name as the setting says: names only, while active (the default), always", () => {
@@ -228,7 +226,7 @@ describe("the row's menu", () => {
   it("opens on a right-click with Open, Remove from list, End session…", () => {
     act(() => root.render(<Rows />));
     act(() => void rowBtn("s3").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 })));
-    expect(items()).toEqual(["Open", "Remove from list", "End session…"]);
+    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "End session…"]);
     expect(document.activeElement?.textContent).toBe("Open");
   });
 
@@ -236,9 +234,9 @@ describe("the row's menu", () => {
     act(() => root.render(<Rows />));
     rowBtn("s1").focus();
     key(rowBtn("s1"), "F10", true);
-    expect(items()).toEqual(["Show", "Remove from list", "End session…"]); // s1 has a window
+    expect(items()).toEqual(["Show", "Favorite", "Remove from list", "End session…"]); // s1 has a window
     key(document.activeElement!, "ArrowDown");
-    expect(document.activeElement?.textContent).toBe("Remove from list");
+    expect(document.activeElement?.textContent).toBe("Favorite");
     key(document.activeElement!, "End");
     expect(document.activeElement?.textContent).toBe("End session…");
     key(document.activeElement!, "ArrowDown");

@@ -68,6 +68,11 @@ export function Switcher() {
   const logged = useLogged(st);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
+  // Opened on sessions alone (the side bar's All sessions…): every one, not the first few per host.
+  const [only] = useState(() => store.get().switcherOnly);
+  useEffect(() => {
+    if (only) store.set({ switcherOnly: undefined });
+  }, [only]);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   useEffect(() => keys.setPaletteQuery(q), [q]);
@@ -102,7 +107,7 @@ export function Switcher() {
       });
     }
     for (const ls of Object.values(logged))
-      for (const l of previousOf(ls, st.sessions).slice(0, 30)) {
+      for (const l of previousOf(ls, st.sessions).slice(0, only ? undefined : 30)) {
         rows.push({
           kind: "session",
           id: `${l.host}/${l.agent}/${l.sessionId}`,
@@ -193,10 +198,10 @@ export function Switcher() {
       }
     }
     return rows;
-  }, [st, logged]);
+  }, [st, logged, only]);
 
   let query = q.trim().toLowerCase();
-  let rows = all;
+  let rows = only ? all.filter((r) => r.kind === "session") : all;
   if (query.startsWith(">")) {
     rows = rows.filter((r) => r.kind === "command");
     query = query.slice(1).trim();
@@ -215,6 +220,7 @@ export function Switcher() {
       r.run(keys.takeSplit(how));
       return;
     }
+    if (only) return; // a search of sessions starts none
     // Nothing matches: a new session with the text as its first prompt,
     // on the host @host names, else this one, with its default agent.
     const text = (at ? q.replace(new RegExp("@" + at[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), "") : q).trim();
@@ -246,7 +252,7 @@ export function Switcher() {
 
   return (
     <div className="scrim" onMouseDown={() => store.set({ switcher: false })}>
-      <div className="switcher" role="dialog" aria-label="Switcher" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="switcher" role="dialog" aria-label={only ? "All sessions" : "Switcher"} onMouseDown={(e) => e.stopPropagation()}>
         <input
           ref={input}
           aria-label="Switch to"
@@ -256,7 +262,7 @@ export function Switcher() {
             setSel(0);
           }}
           onKeyDown={onKey}
-          placeholder="Switch to…"
+          placeholder={only ? "Sessions: name, last message, folder…" : "Switch to…"}
         />
         <div role="listbox" className="rows">
           {rows.map((r, i) =>
@@ -281,7 +287,8 @@ export function Switcher() {
               </button>
             ),
           )}
-          {rows.length === 0 && <div className="empty">Nothing matches. Enter starts a new session with this as its prompt.</div>}
+          {rows.length === 0 && only && <div className="empty">No session matches.</div>}
+          {rows.length === 0 && !only && <div className="empty">Nothing matches. Enter starts a new session with this as its prompt.</div>}
         </div>
       </div>
     </div>

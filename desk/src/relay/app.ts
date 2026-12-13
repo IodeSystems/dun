@@ -911,6 +911,7 @@ async function hostsAnswer(): Promise<Response> {
 }
 
 const DESK_KEY = "dun-acp.hostless.desk.";
+const FAV_KEY = "dun-acp.hostless.favorites";
 
 /** The desk's own calls when hostless. */
 export async function hfetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -921,6 +922,14 @@ export async function hfetch(path: string, init: RequestInit = {}): Promise<Resp
   if (p.startsWith("/h/")) return json({ error: "no such host in this system" }, 404);
   if (p === "/hosts") return hostsAnswer();
   if (p === "/auth/info") return json({ oidc: false, session: false });
+  if (p === "/favorites") {
+    // The person's favorites (nav/favorites.ts): this browser's, with no gateway of its own.
+    if ((init.method ?? "GET").toUpperCase() === "PUT") {
+      localStorage.setItem(FAV_KEY, String(init.body ?? ""));
+      return new Response(String(init.body ?? ""), { headers: { "Content-Type": "application/json" } });
+    }
+    return new Response(localStorage.getItem(FAV_KEY) ?? '{"favorites":[]}', { headers: { "Content-Type": "application/json" } });
+  }
   if (p === "/desks") return json(Object.keys(localStorage).filter((k) => k.startsWith(DESK_KEY)).map((k) => k.slice(DESK_KEY.length)));
   if (p.startsWith("/desks/")) {
     const key = DESK_KEY + decodeURIComponent(p.slice(7));

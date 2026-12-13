@@ -59,6 +59,7 @@ export interface State {
   mode: Mode;
   sidenav: boolean; // the desktop's side navigation expanded, else its icon rail (nav/SideNav.tsx); Ctrl/Cmd+B
   switcher: boolean;
+  switcherOnly?: "sessions"; // the switcher opens on sessions alone (the side bar's All sessions…); it clears it
   desk: string;
   toast?: string;
   toastAction?: ToastAction; // a button in the toast (Undo), while it shows
@@ -1300,7 +1301,7 @@ export interface Released {
  * and their windows, and tells each one's gateway it lets go
  * (_dunacp/session/leave), which keeps the session and its log; the
  * gateway's own idle stop puts its agent to sleep (30 min by default) as
- * for any session. The host's list then has it, so Previous sessions
+ * for any session. The host's list then has it, so All sessions…
  * brings it back with its history. One with nothing in it goes as closing
  * its last window would (emptyclose.ts): close_empty. A toast says so,
  * with Undo, unless quiet.
@@ -1361,7 +1362,7 @@ export function releaseSessions(keys: string[], quiet = false): Released | null 
   });
   if (!quiet) {
     const one = gone.length === 1 ? `“${sessionName(gone[0])}”` : `${gone.length} sessions`;
-    toast(`Removed ${one} from the list. Previous sessions… has ${gone.length === 1 ? "it" : "them"}.`, { label: "Undo", run: () => restoreSessions(r) });
+    toast(`Removed ${one} from the list. All sessions… has ${gone.length === 1 ? "it" : "them"}.`, { label: "Undo", run: () => restoreSessions(r) });
   }
   return r;
 }
