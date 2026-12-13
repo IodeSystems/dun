@@ -21,7 +21,7 @@ export interface PickRequest {
   host: string;
   agent?: string; // "": the host's default
   cwd?: string;
-  how?: "tab" | "right" | "down";
+  how?: "new" | "tab" | "right" | "down";
   /** Pick a folder to mark as a project (Projects' Add project…), not to start a session in. */
   mark?: boolean;
 }
@@ -134,7 +134,7 @@ function Picker({ r }: { r: PickRequest }) {
     setBusy(true);
     store.rememberCwd(r.host, agent, dir);
     closePicker();
-    await store.startSession(r.host, agent, dir, r.how ?? (st.phone ? "tab" : "right"));
+    await store.startSession(r.host, agent, dir, r.how ?? (st.phone ? "tab" : "new"));
   };
 
   // Mark as project (docs/dun-acp.md "Projects"): the folder becomes a

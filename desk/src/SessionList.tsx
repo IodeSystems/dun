@@ -11,7 +11,7 @@ import { ago, cleanUpEmpty, hasMoreDund, listedInfoOf, moreDund, previousOf, sou
 import { oneLine, sessionRows, sessionSnippet, statusWord, type SessionRow } from "./sessions";
 import * as store from "./store";
 
-export function SessionList({ rows, onOpen, how = "right", autoFocus = false }: { rows: SessionRow[]; onOpen?: () => void; how?: "tab" | "right" | "down"; autoFocus?: boolean }) {
+export function SessionList({ rows, onOpen, how = "new", autoFocus = false }: { rows: SessionRow[]; onOpen?: () => void; how?: "new" | "tab" | "right" | "down"; autoFocus?: boolean }) {
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const first = useRef<HTMLButtonElement>(null);
@@ -76,7 +76,7 @@ export function SessionList({ rows, onOpen, how = "right", autoFocus = false }: 
 }
 
 /** Sessions a host has logs of that the desk does not hold (recent.ts): one click brings one back. */
-export function PreviousList({ rows, onOpen, how = "right" }: { rows: Logged[]; onOpen?: () => void; how?: "tab" | "right" | "down" }) {
+export function PreviousList({ rows, onOpen, how = "new" }: { rows: Logged[]; onOpen?: () => void; how?: "new" | "tab" | "right" | "down" }) {
   return (
     <ul className="sessList" aria-label="Previous sessions">
       {rows.map((l) => {
@@ -173,7 +173,7 @@ function CleanUpEmpty({ host, n }: { host: string; n: number }) {
 }
 
 /** The list's body: each host's active sessions and its previous ones. */
-function SessionsPanel({ onOpen, how = "right" }: { onOpen: () => void; how?: "tab" | "right" | "down" }) {
+function SessionsPanel({ onOpen, how = "new" }: { onOpen: () => void; how?: "new" | "tab" | "right" | "down" }) {
   const st = store.useStore((s) => s);
   const rows = sessionRows(st);
   const n = rows.length;
@@ -300,7 +300,7 @@ export { useListOpen as useSessionListOpen };
  * two would write one conversation and diverge. That asks first, a fork
  * being the safe choice (ForkAsk).
  */
-export function openPrevious(l: Logged, how: "tab" | "right" | "down" = "right") {
+export function openPrevious(l: Logged, how: "new" | "tab" | "right" | "down" = "new") {
   if (l.listed && l.inUse) {
     askFork = { l, how };
     for (const f of askSubs) f();
@@ -309,7 +309,7 @@ export function openPrevious(l: Logged, how: "tab" | "right" | "down" = "right")
   store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how);
 }
 
-let askFork: { l: Logged; how: "tab" | "right" | "down" } | null = null;
+let askFork: { l: Logged; how: "new" | "tab" | "right" | "down" } | null = null;
 const askSubs = new Set<() => void>();
 function closeAsk() {
   askFork = null;

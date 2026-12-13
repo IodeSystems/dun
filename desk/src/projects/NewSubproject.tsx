@@ -16,7 +16,7 @@ import { slugPreview, validSlug } from "./model";
 export interface NewRequest {
   host: string;
   parent: ProjectNode;
-  how?: "tab" | "right" | "down";
+  how?: "new" | "tab" | "right" | "down";
   /** Called with the new subproject's path once it is made. */
   onMade?: (path: string) => void;
 }
@@ -99,7 +99,7 @@ function Dialog({ r }: { r: NewRequest }) {
       const res = await newSubproject(r.host, { parent: r.parent.path, prompt, slug: name, agent, worktree: worktree && !check?.startup });
       closeNewSubproject();
       r.onMade?.(res.path);
-      if (res.sessionId && res.agent) store.resumeSession(r.host, res.agent, res.sessionId, res.path, r.how ?? (st.phone ? "tab" : "right"));
+      if (res.sessionId && res.agent) store.resumeSession(r.host, res.agent, res.sessionId, res.path, r.how ?? (st.phone ? "tab" : "new"));
       store.toast(res.warning ? `${res.title}: ${res.warning}` : `Made ${res.slug}${res.branch ? ` on ${res.branch}` : ""}: its session has the prompt`);
     } catch (e) {
       setError((e as Error).message);

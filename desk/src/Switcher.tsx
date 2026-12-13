@@ -39,7 +39,7 @@ interface Row {
   rank: number;
   at?: number; // its last activity (ms): among equal ranks, the newest first
   help?: boolean; // the Keyboard shortcuts row: ? alone finds it
-  run: (how: "tab" | "right" | "down") => void;
+  run: (how: "new" | "tab" | "right" | "down") => void;
 }
 
 /** A session row's rank: waiting on the person, then working, then the rest; the desk's before its hosts' earlier ones. */
@@ -209,7 +209,7 @@ export function Switcher() {
   rows = query === "?" ? rows.filter((r) => r.help) : rows.filter((r) => rowMatches(query, r)).sort((a, b) => a.rank - b.rank || (b.at ?? 0) - (a.at ?? 0));
   const cur = Math.min(sel, Math.max(0, rows.length - 1));
 
-  const run = (r: Row | undefined, how: "tab" | "right" | "down") => {
+  const run = (r: Row | undefined, how: "new" | "tab" | "right" | "down") => {
     store.set({ switcher: false });
     if (r) {
       r.run(keys.takeSplit(how));

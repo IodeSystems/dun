@@ -67,7 +67,7 @@ function FinderDialog({ host }: { host: string }) {
   const full = (r: string) => (multi || !data?.[0] ? r : `${data[0].root.replace(/\/+$/, "")}/${r}`);
 
   const close = () => setFinder(false);
-  const run = (r: string | undefined, how: "tab" | "right" | "down") => {
+  const run = (r: string | undefined, how: "new" | "tab" | "right" | "down") => {
     close();
     if (r) openFile(host, full(r), { line, how: keys.takeSplit(how) });
   };

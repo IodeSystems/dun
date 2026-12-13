@@ -30,7 +30,7 @@ import { PathBadge } from "../relay/path";
 import { HostStatusNote, useHostStatus } from "../relay/hoststatus";
 import { UpdateBadge } from "../tiles/Updates";
 
-type How = "tab" | "right" | "down";
+type How = "new" | "tab" | "right" | "down";
 
 export interface SideNavProps {
   /** rail: the desktop's, beside the tiles; drawer: the phone's. */
@@ -61,7 +61,7 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
   const ui = useUi();
   const snipMode = useSnippetMode();
   const [showOlder, setShowOlder] = useState(false);
-  const how: How = variant === "drawer" ? "tab" : "right";
+  const how: How = variant === "drawer" ? "tab" : "new";
   const done = (f: () => void) => () => {
     f();
     onDone?.();

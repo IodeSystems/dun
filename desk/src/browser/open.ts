@@ -53,26 +53,26 @@ async function create(host: string, body: object): Promise<BrowserInfo | null> {
   }
 }
 
-function show(win: BrowserWin, how: "tab" | "right" | "down") {
+function show(win: BrowserWin, how: "new" | "tab" | "right" | "down") {
   const st = store.get();
   if (st.wins[win.id] && wm.leafOf(st.layout, win.id)) {
     store.focusWin(win.id);
     return;
   }
-  store.set((s) => ({ wins: { ...s.wins, [win.id]: win }, layout: wm.open(s.layout, win.id, s.phone ? "tab" : how) }));
+  store.set((s) => ({ wins: { ...s.wins, [win.id]: win }, layout: store.placed(s, win.id, how) }));
 }
 
 /**
  * A new browser window of the person's own on host. It opens on the
  * choice of where (BrowserChooser): throwaway, or a profile.
  */
-export function openBrowser(host: string, how: "tab" | "right" | "down" = "right") {
+export function openBrowser(host: string, how: "new" | "tab" | "right" | "down" = "new") {
   show({ id: wm.newId("b"), kind: "browser", host, browser: "" }, how);
 }
 
 /** A new throwaway browser window on host at url: a localhost link seen
  *  live in the host's own browser (refs/, "Links resolve to previews"). */
-export async function openBrowserAt(host: string, url: string, how: "tab" | "right" | "down" = "right") {
+export async function openBrowserAt(host: string, url: string, how: "new" | "tab" | "right" | "down" = "new") {
   const info = await create(host, { url });
   if (info) show({ id: wm.newId("b"), kind: "browser", host, browser: info.id, profile: info.profile, engine: info.engine }, how);
 }
@@ -89,7 +89,7 @@ export async function openIn(win: BrowserWin, spec: { profile?: string; engine?:
  * on the workspace host today; a session moved to another host would name
  * its agent's gateway here.)
  */
-export async function openSessionBrowser(workspace: string, agent: string, sessionId: string, how: "tab" | "right" | "down" = "right") {
+export async function openSessionBrowser(workspace: string, agent: string, sessionId: string, how: "new" | "tab" | "right" | "down" = "new") {
   const info = await create(workspace, { agent, sessionId });
   if (!info) return;
   const existing = browserWins().find((w) => w.host === workspace && w.browser === info.id);
@@ -99,8 +99,9 @@ export async function openSessionBrowser(workspace: string, agent: string, sessi
 /**
  * The gateway's _dunacp/browser: the agent of a session this desk shows
  * used its browser for the first time ("opened") or asks the person
- * something in it ("ask"). A desk not showing the window opens it beside
- * the session's tile, keeping the focus where it was (focus moves only by
+ * something in it ("ask"). A desk not showing the window opens it as a
+ * new window does (store.placed: a new leftmost column, else a tab of the
+ * leftmost tile), keeping the focus where it was (focus moves only by
  * a key or a click); on the phone it becomes a window in the recents and
  * a toast says so.
  */
@@ -118,14 +119,12 @@ export function onBrowserNote(host: string, agent: string, p: { sessionId: strin
     }
     return;
   }
-  const session = Object.values(st.wins).find((w) => w.kind === "session" && w.host === host && w.agent === agent && w.sessionId === p.sessionId);
   const win: BrowserWin = shown ?? { id: wm.newId("b"), kind: "browser", host, browser: p.browserId, agent, sessionId: p.sessionId };
   store.set((s) => {
     const before = s.layout.focus;
-    const beside = session ? wm.leafOf(s.layout, session.id) : undefined;
-    let l = beside ? wm.focus(s.layout, beside.id) : s.layout;
+    let l = s.layout;
     const activeBefore = s.phone ? wm.findLeaf(l, l.focus)?.tabs[wm.findLeaf(l, l.focus)!.active] : undefined;
-    l = wm.open(l, win.id, s.phone ? "tab" : "right");
+    l = store.placed({ layout: l, phone: s.phone }, win.id, "new");
     if (activeBefore) l = wm.activate(l, activeBefore); // the phone keeps showing what it showed
     return { wins: { ...s.wins, [win.id]: win }, layout: wm.focus(l, before) };
   });
@@ -145,7 +144,7 @@ export async function reopen(win: BrowserWin) {
 
 /** The switcher's rows: a new browser per host, each session's, and the open ones. */
 export function browserRows(st: store.State) {
-  type Row = { kind: "window"; id?: string; host: string; label: string; detail: string; rank: number; run: (how: "tab" | "right" | "down") => void };
+  type Row = { kind: "window"; id?: string; host: string; label: string; detail: string; rank: number; run: (how: "new" | "tab" | "right" | "down") => void };
   const rows: Row[] = [];
   for (const w of browserWins(st)) {
     const page = pageTitles.get(w.id) || "";

@@ -845,7 +845,7 @@ function reattach(w: Extract<Win, { kind: "session" }>) {
   void load(w.host, w.agent, w.sessionId, w.cwd, false, w.workspace);
 }
 
-export async function startSession(host: string, agent: string, cwd: string, how: "tab" | "right" | "down" = "right") {
+export async function startSession(host: string, agent: string, cwd: string, how: wm.How = "new") {
   if (!agent) agent = defaultAgentOf(hostInfo(host))?.name ?? "";
   if (!agent) {
     toast(`No ACP agent on ${host}: Hosts & agents offers to install dun.`);
@@ -869,7 +869,7 @@ export async function startSession(host: string, agent: string, cwd: string, how
   set((st) => ({
     sessions: { ...st.sessions, [key]: applyInfo(newSession(sid, agent, cwd, host), res) },
     wins: { ...st.wins, [win.id]: win },
-    layout: wm.open(st.layout, win.id, st.phone ? "tab" : how),
+    layout: placed(st, win.id, how),
   }));
 }
 
@@ -1100,6 +1100,27 @@ export function layout(f: (l: wm.Layout) => wm.Layout) {
   set((st) => ({ layout: f(st.layout) }));
 }
 
+/** The desk's size (App.tsx measures its main area); null on the phone and before the desk shows. */
+export let deskFit: wm.Fit | null = null;
+export function setDeskFit(f: wm.Fit | null) {
+  deskFit = f;
+}
+
+export const NO_ROOM = "No room for a split there: it opened as a tab.";
+
+/**
+ * The desk after opening window id as how says (wm.place): a new window
+ * ("new") goes in a new leftmost column, or the leftmost tile when none
+ * fits; a split the person asked for that has no room is a tab, and a
+ * toast says so. Everything is a tab on the phone.
+ */
+export function placed(st: Pick<State, "layout" | "phone">, id: string, how: wm.How): wm.Layout {
+  if (st.phone) return wm.open(st.layout, id, "tab");
+  const r = wm.place(st.layout, id, how, deskFit ?? undefined);
+  if (r.fell) queueMicrotask(() => toast(NO_ROOM));
+  return r.layout;
+}
+
 /**
  * Closes window id. A session's window is hidden, not ended: the session
  * keeps running and stays in the switcher and the session list (sessions.ts).
@@ -1203,20 +1224,20 @@ export function toggleDebug(open = !wm.leafOf(state.layout, DEBUG_WIN)) {
     return;
   }
   const w: Win = { id: DEBUG_WIN, kind: "debug" };
-  set((st) => ({ wins: { ...st.wins, [DEBUG_WIN]: w }, layout: wm.open(st.layout, DEBUG_WIN, st.phone ? "tab" : "right") }));
+  set((st) => ({ wins: { ...st.wins, [DEBUG_WIN]: w }, layout: placed(st, DEBUG_WIN, "new") }));
 }
 
 /** The debug panel's window id: one per desk. */
 export const DEBUG_WIN = "debug";
 
-export function openHosts(how: "tab" | "right" | "down" = "right") {
+export function openHosts(how: wm.How = "new") {
   const existing = state.wins.hosts;
   if (existing && wm.leafOf(state.layout, "hosts")) {
     layout((l) => wm.activate(l, "hosts"));
     return;
   }
   const hosts: Win = { id: "hosts", kind: "hosts" };
-  set((st) => ({ wins: { ...st.wins, hosts }, layout: wm.open(st.layout, "hosts", st.phone ? "tab" : how) }));
+  set((st) => ({ wins: { ...st.wins, hosts }, layout: placed(st, "hosts", how) }));
 }
 
 export function focusWin(id: string) {
@@ -1224,8 +1245,8 @@ export function focusWin(id: string) {
 }
 
 /** Shows session key: its window, else a new one (sessions.ts). */
-export function reopenSession(key: string, how: "tab" | "right" | "down" = "right") {
-  set((st) => reopened(st, key, how));
+export function reopenSession(key: string, how: wm.How = "new") {
+  set((st) => reopened(st, key, how, undefined, placed));
 }
 
 /**
@@ -1233,7 +1254,7 @@ export function reopenSession(key: string, how: "tab" | "right" | "down" = "righ
  * session/load reattaches a live one, and brings back an earlier one
  * (reloaded by its agent, or rebuilt from the log by the gateway).
  */
-export function resumeSession(host: string, agent: string, sessionId: string, cwd: string, how: "tab" | "right" | "down" = "right") {
+export function resumeSession(host: string, agent: string, sessionId: string, cwd: string, how: wm.How = "new") {
   const key = sessionKey(host, agent, sessionId);
   if (!state.sessions[key]) void load(host, agent, sessionId, cwd, false, host, undefined, true);
   reopenSession(key, how);
@@ -1245,7 +1266,7 @@ export function resumeSession(host: string, agent: string, sessionId: string, cw
  * host loads the fork as it makes it, so session/load here replays the
  * history from the host's log; the original stays as it is.
  */
-export async function forkSession(host: string, agent: string, sessionId: string, cwd: string, how: "tab" | "right" | "down" = "right") {
+export async function forkSession(host: string, agent: string, sessionId: string, cwd: string, how: wm.How = "new") {
   const c = conn(host, agent);
   await whenOpen(c);
   let res: any;
@@ -1366,7 +1387,7 @@ export function restoreSessions(r: Released) {
   });
   // Attached as on a reconnect: those it opens a window for, and the busy.
   for (const s of back) {
-    if (r.hadWin.includes(s.key)) reopenSession(s.key, "right");
+    if (r.hadWin.includes(s.key)) reopenSession(s.key, "new");
     else if (!s.ended && busy(s)) attach(s.key);
   }
 }

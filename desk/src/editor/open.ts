@@ -40,7 +40,7 @@ export function editorWins(st = store.get()): EditorWin[] {
  * or as a tab in the focused tile when that shows a file, or in the
  * nearest tile showing one, or in a new tile to the right.
  */
-export function openFile(host: string, path: string, opts: { line?: number; how?: "tab" | "right" | "down" } = {}) {
+export function openFile(host: string, path: string, opts: { line?: number; how?: "new" | "tab" | "right" | "down" } = {}) {
   const st = store.get();
   if (opts.line) lines.set(fileKey(host, path), opts.line);
   const existing = editorWins(st).find((w) => w.host === host && w.path === path);
@@ -59,9 +59,9 @@ export function openFile(host: string, path: string, opts: { line?: number; how?
     else if (shown) {
       l = wm.focus(l, shown.id);
       how = "tab";
-    } else how = "right";
+    } else how = "new";
   }
-  store.set({ wins: { ...st.wins, [win.id]: win }, layout: wm.open(l, win.id, how) });
+  store.set({ wins: { ...st.wins, [win.id]: win }, layout: store.placed({ layout: l, phone: st.phone }, win.id, how ?? "new") });
 }
 
 export type FilesWin = Extract<store.Win, { kind: "files" }>;

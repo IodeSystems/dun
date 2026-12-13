@@ -7227,3 +7227,54 @@ and loops (as built)".
 - **The desk's part is a mark.** It shows a ↻ with a tooltip and Stop
   loop in the row's menu, with no loop editor: the agent sets loops, and
   the person can see and stop them.
+
+## A tile is at least 400 px wide; new windows go to the left (Carl 2026-12-12)
+
+Carl: "Super thin panes don't make sense, there should be 450 minimum px
+on desktop mode (or whatever works best for laptop screens 3 col? 4?) -
+making the left most window where new ones go, and we need to look into
+tab organization." Every opener used to split the focused tile in half,
+so a handful of sessions made five 70 px slivers.
+
+- **400 px, not 450.** The number comes from laptop widths with the side
+  bar (248 px) or the rail (52 px), less the desk's padding and the 6 px
+  gaps:
+
+  | screen | side bar open | rail |
+  |---|---|---|
+  | 1280 | 2 columns | 3 |
+  | 1366 | 2 | 3 |
+  | 1440 | 2 | 3 |
+  | 1920 | 4 | 4 |
+
+  At 450 the 1920 desk with the side bar holds three, and 1280 with the
+  rail two: the common laptop loses a column for no gain in reading. A
+  400 px tile sets a prose line (15 px, 84ch measure) at about 50
+  characters, measured in the screenshots, inside the 45 to 75 that
+  reads well. Below it the composer's bar starts giving items up. The
+  height minimum, 240 px, keeps the tab strip, a few lines and the
+  composer.
+- **The minimum is the tree's rule, in pixels.** `wm.ts` stays pure: the
+  desk passes its measured size (`Fit`) and `place`, `drag`, `resize`,
+  `move`, `placeTab` and `fold` check every tile against it. With no size
+  (tests, the phone's callers), the old fractions apply.
+- **New windows take a new leftmost column, else the leftmost tile's
+  tabs.** The left is where the eye starts and where Carl asked for them.
+  Columns keep their place, so the rightmost are the oldest. When no
+  column fits the window becomes the active tab of the leftmost tile,
+  with no toast: it is the expected place, not a refusal. A window
+  already open is focused, as before.
+- **An explicit split with no room is a tab, with a toast.** The person
+  asked for a split (Ctrl or Shift+Enter, `v`/`s`, a drop on an edge), so
+  a quiet tab would look like a bug; the toast says why.
+- **Shrinking folds the narrowest, rightmost tile into its left
+  neighbour; growing does not unfold.** Folding keeps every window as a
+  tab, so nothing is lost. Unfolding would need the desk to remember
+  which tabs were tiles and would move windows under the person's
+  hands when a window is resized or the side bar toggles; one split or
+  the next new window takes the room back. Folding the least recently
+  used column instead is left to Carl (docs/notes/tab-organization.md).
+- **Many tabs scroll, never shrink.** A tab keeps 9ch to 24ch; the strip
+  scrolls and "+N" lists them all, waiting first, with an amber dot when
+  a hidden tab waits. Shrinking tabs to fit, as browsers do, turns twenty
+  tabs into twenty dots that say nothing.

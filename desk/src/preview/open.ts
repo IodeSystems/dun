@@ -14,7 +14,7 @@ export type PreviewTarget = { path: string } | { port: number; urlPath?: string 
 const same = (w: PreviewWin, t: PreviewTarget) => ("port" in t ? w.port === t.port && (w.urlPath ?? "/") === (t.urlPath ?? "/") : w.path === t.path);
 
 /** Opens a preview of target on host: the one already open is shown; else a new window to the right (a tab on the phone). */
-export function openPreview(host: string, t: PreviewTarget, how: "tab" | "right" | "down" = "right") {
+export function openPreview(host: string, t: PreviewTarget, how: "new" | "tab" | "right" | "down" = "new") {
   const st = store.get();
   const existing = Object.values(st.wins).find((w): w is PreviewWin => w.kind === "preview" && w.host === host && same(w, t));
   if (existing && wm.leafOf(st.layout, existing.id)) {
@@ -22,7 +22,7 @@ export function openPreview(host: string, t: PreviewTarget, how: "tab" | "right"
     return;
   }
   const win: PreviewWin = existing ?? ("port" in t ? { id: wm.newId("p"), kind: "preview", host, port: t.port, urlPath: t.urlPath ?? "/" } : { id: wm.newId("p"), kind: "preview", host, path: t.path });
-  store.set({ wins: { ...st.wins, [win.id]: win }, layout: wm.open(st.layout, win.id, st.phone ? "tab" : how) });
+  store.set({ wins: { ...st.wins, [win.id]: win }, layout: store.placed(st, win.id, how) });
 }
 
 /** The loopback URL a port preview shows, as the host sees it. */

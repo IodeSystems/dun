@@ -19,7 +19,7 @@ import { projectAction, unmarkProject, useProjects, type HostProjects, type Proj
 import { nodeMark, rows, sessionsByNode, type SessRef, type SessState } from "./model";
 import { openNewSubproject } from "./NewSubproject";
 
-type How = "tab" | "right" | "down";
+type How = "new" | "tab" | "right" | "down";
 
 const deskState = (st: ReturnType<typeof status>): SessState => (st === "disconnected" || st === "detached" ? "idle" : st);
 
@@ -46,7 +46,7 @@ function sessionRefs(st: store.State, logged: Record<string, Logged[]>): SessRef
 
 export function ProjectsView({ variant, onDone }: SideNavProps) {
   const st = store.useStore((s) => s);
-  const how: How = variant === "drawer" ? "tab" : "right";
+  const how: How = variant === "drawer" ? "tab" : "new";
   const hosts = st.hosts.filter((h) => h.reachable).map((h) => h.name);
   const projects = useProjects(hosts);
   const logged = useLogged(st);

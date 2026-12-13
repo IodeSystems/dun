@@ -101,11 +101,17 @@ export function attachFirst(st: Pick<State, "wins" | "layout" | "sessions">, key
 
 /**
  * The desk after opening session key: its window shown if it has one,
- * else a new window for it, as a tab of the focused tile or split as how
- * says (always a tab on the phone). Unchanged when the desk does not hold
+ * else a new window for it, placed as how says (store.placed: "new" in
+ * a new leftmost column; always a tab on the phone). Unchanged when the desk does not hold
  * the session.
  */
-export function reopened(st: State, key: string, how: "tab" | "right" | "down", newId = () => wm.newId("w")): Pick<State, "wins" | "layout"> {
+export function reopened(
+  st: State,
+  key: string,
+  how: wm.How,
+  newId = () => wm.newId("w"),
+  place = (st: State, id: string, how: wm.How) => wm.place(st.layout, id, st.phone ? "tab" : how).layout,
+): Pick<State, "wins" | "layout"> {
   const w = sessionWin(st, key);
   if (w) return { wins: st.wins, layout: wm.activate(st.layout, w.id) };
   const s = st.sessions[key];
@@ -113,7 +119,7 @@ export function reopened(st: State, key: string, how: "tab" | "right" | "down", 
   // A window the desk still has but the tiles do not (none today) is reused.
   const stale = Object.values(st.wins).find((x): x is SessionWin => x.kind === "session" && winSessionKey(x) === key);
   const win: SessionWin = stale ?? { id: newId(), kind: "session", host: s.host, workspace: s.workspace, agent: s.agent, sessionId: s.id, cwd: s.cwd };
-  return { wins: { ...st.wins, [win.id]: win }, layout: wm.open(st.layout, win.id, st.phone ? "tab" : how) };
+  return { wins: { ...st.wins, [win.id]: win }, layout: place(st, win.id, how) };
 }
 
 export { sessionName };

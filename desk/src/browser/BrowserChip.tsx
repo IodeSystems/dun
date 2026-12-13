@@ -12,7 +12,7 @@ import type { Row } from "../tiles/cbar";
 import "../ident.css";
 
 const pageOf = (b: { title?: string; url: string }) => b.title || b.url.replace(/^https?:\/\//, "") || "blank";
-const show = (s: Session) => void openSessionBrowser(s.workspace, s.agent, s.id, store.get().phone ? "tab" : "right");
+const show = (s: Session) => void openSessionBrowser(s.workspace, s.agent, s.id, store.get().phone ? "tab" : "new");
 
 /** The chip as a row of the message bar's "⋮" menu, or null while the
  *  session holds no browser. */

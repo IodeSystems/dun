@@ -30,6 +30,7 @@ import { HostsTile } from "./tiles/HostsTile";
 import { newTab } from "./term/open";
 import { SessionTile } from "./tiles/SessionTile";
 import { tabPress, TabDragLayer } from "./tiles/TabDrag";
+import { TabStrip } from "./tiles/TabStrip";
 import * as wm from "./wm";
 import * as hostless from "./relay/app";
 import { Dialogs, Onboard } from "./relay/ui";
@@ -125,6 +126,16 @@ function Desk() {
   const sidenav = store.useStore((s) => s.sidenav);
   prefs.usePrefs();
   const zoomed = layout.zoom ? wm.findLeaf(layout, layout.zoom) : undefined;
+  const mainRef = useRef<HTMLElement>(null);
+  const fit = useDeskFit(mainRef);
+  // Tiles that no longer keep their minimum fold into a neighbour (wm.fold):
+  // the window shrank, the side bar opened, or a saved desk came back.
+  useEffect(() => {
+    if (!fit) return;
+    const l = store.get().layout;
+    const f = wm.fold(l, fit);
+    if (f !== l) store.set({ layout: f });
+  }, [fit, layout]);
   return (
     <div className={"desk" + (mode ? " moding" : "")}>
       <div className="deskBody">
@@ -136,7 +147,7 @@ function Desk() {
           </Prof>
           <NavFoot open={sidenav} />
         </nav>
-        <main>
+        <main ref={mainRef}>
           {!layout.root && <EmptyDesk />}
           {zoomed ? <Tile leaf={zoomed} /> : layout.root && <NodeView node={layout.root} />}
         </main>
@@ -168,6 +179,28 @@ function Desk() {
   );
 }
 
+/** The desk's main area in pixels, as it resizes (store.deskFit). */
+function useDeskFit(mainRef: React.RefObject<HTMLElement | null>): wm.Fit | null {
+  const [fit, setFit] = useState<wm.Fit | null>(null);
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const cs = getComputedStyle(el);
+      const w = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const h = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      setFit((f) => (f && Math.abs(f.w - w) < 1 && Math.abs(f.h - h) < 1 ? f : { w, h }));
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      store.setDeskFit(null);
+    };
+  }, [mainRef]);
+  useEffect(() => store.setDeskFit(fit), [fit]);
+  return fit;
+}
+
 function NodeView({ node }: { node: wm.Node }) {
   if (node.t === "leaf") return <Tile leaf={node} />;
   return (
@@ -189,7 +222,7 @@ function SplitChild({ split, i, kid }: { split: wm.Split; i: number; kid: wm.Nod
     const start = split.sizes.slice(0, i).reduce((a, b) => a + b, 0);
     const move = (ev: PointerEvent) => {
       const pos = split.dir === "row" ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height;
-      store.layout((l) => wm.drag(l, split.id, i, pos - start));
+      store.layout((l) => wm.drag(l, split.id, i, pos - start, store.deskFit ?? undefined));
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
@@ -231,55 +264,62 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
   };
   return (
     <section className={"tile" + (focused ? " focused" : "") + (alone ? " alone" : "") + ident.className} style={ident.style} data-win={active} data-leaf={alone ? undefined : leaf.id} onPointerDown={() => store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
-      <div className="tabs" role="tablist">
-        {leaf.tabs.map((id) => (
-          <button
-            key={id}
-            role="tab"
-            aria-selected={id === active}
-            className={id === active ? "tab on" : "tab"}
-            data-tab={id}
-            onClick={() => store.focusWin(id)}
-            onPointerDown={alone ? undefined : (e) => tabPress(e, id, leaf.id, titleOf(id))}
-          >
-            <span className={"dot " + dotOf(id)} />
-            <WinIdentIcon win={wins[id]} />
-            {titleOf(id)}
-            {popped[id] && <IconPopOut className="tabOut" title="In its own window" />}
-            {wins[id]?.kind === "session" && id === active && <ClipPath className="tabCwd mono muted small" path={(wins[id] as any).cwd} home={store.homeOf((wins[id] as any).host)} />}
-          </button>
-        ))}
+      <div className="tabs">
+        <TabStrip rows={leaf.tabs.map((id) => ({ id, title: titleOf(id), dot: dotOf(id) }))} active={active}>
+          <div className="tabRow" role="tablist">
+            {leaf.tabs.map((id) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={id === active}
+                className={id === active ? "tab on" : "tab"}
+                data-tab={id}
+                title={titleOf(id)}
+                onClick={() => store.focusWin(id)}
+                onPointerDown={alone ? undefined : (e) => tabPress(e, id, leaf.id, titleOf(id))}
+              >
+                <span className={"dot " + dotOf(id)} />
+                {id === active && <WinIdentIcon win={wins[id]} />}
+                <span className="tabName">{titleOf(id)}</span>
+                {popped[id] && <IconPopOut className="tabOut" title="In its own window" />}
+                {wins[id]?.kind === "session" && id === active && <ClipPath className="tabCwd mono muted small" path={(wins[id] as any).cwd} home={store.homeOf((wins[id] as any).host)} />}
+              </button>
+            ))}
+          </div>
+        </TabStrip>
         {win?.kind === "terminal" && (
           <button className="tabAdd" aria-label="New terminal tab" title="New terminal tab, in the same folder (Ctrl+Shift+T)" onClick={() => newTab(win.id)}>
             +
           </button>
         )}
         <span className="grow" />
-        {alone ? (
-          <button className="tbtn" title="Back into its tile on the desk, and close this window" onClick={popout.popoutBack}>
-            Bring back
-          </button>
-        ) : (
-          <>
-            {win && !popped[active] && (
-              <button className="tbtn tbtnIcon" aria-label="Pop out" title="Pop out: into its own browser window (keyboard mode: o)" onClick={() => popout.popOut(active)}>
-                <IconPopOut />
-              </button>
-            )}
-            <button
-              className="tbtn tbtnIcon"
-              aria-label={zoom === leaf.id ? "Restore" : "Maximize"}
-              aria-pressed={zoom === leaf.id}
-              title={zoom === leaf.id ? "Restore: back into the layout (keyboard mode: f)" : "Maximize: fill the desk (keyboard mode: f)"}
-              onClick={() => store.layout((l) => (l.focus === leaf.id ? wm.toggleZoom(l) : wm.toggleZoom(wm.focus(l, leaf.id))))}
-            >
-              {zoom === leaf.id ? <IconRestore /> : <IconMaximize />}
+        <span className={alone ? "tileBtns shown" : "tileBtns"}>
+          {alone ? (
+            <button className="tbtn" title="Back into its tile on the desk, and close this window" onClick={popout.popoutBack}>
+              Bring back
             </button>
-          </>
-        )}
-        <button className="tbtn" aria-label="Close" onClick={() => store.closeWin(active)}>
-          ×
-        </button>
+          ) : (
+            <>
+              {win && !popped[active] && (
+                <button className="tbtn tbtnIcon" aria-label="Pop out" title="Pop out: into its own browser window (keyboard mode: o)" onClick={() => popout.popOut(active)}>
+                  <IconPopOut />
+                </button>
+              )}
+              <button
+                className="tbtn tbtnIcon"
+                aria-label={zoom === leaf.id ? "Restore" : "Maximize"}
+                aria-pressed={zoom === leaf.id}
+                title={zoom === leaf.id ? "Restore: back into the layout (keyboard mode: f)" : "Maximize: fill the desk (keyboard mode: f)"}
+                onClick={() => store.layout((l) => (l.focus === leaf.id ? wm.toggleZoom(l) : wm.toggleZoom(wm.focus(l, leaf.id))))}
+              >
+                {zoom === leaf.id ? <IconRestore /> : <IconMaximize />}
+              </button>
+            </>
+          )}
+          <button className="tbtn" aria-label="Close" title="Close this tab" onClick={() => store.closeWin(active)}>
+            ×
+          </button>
+        </span>
       </div>
       <div className="body">
         <Boundary key={active} where={win?.kind ?? "tile"}>
