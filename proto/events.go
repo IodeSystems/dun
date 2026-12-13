@@ -496,6 +496,15 @@ type Ask struct {
 	// Unanswered by then, the question closes (an answered event, By
 	// "timeout") and the model is told to decide itself.
 	Deadline string `json:"deadline,omitempty"`
+	// Details line up with Options: each option's tradeoff, one short line
+	// a client shows muted under it ("" for one with none; shorter than
+	// Options when the last have none).
+	Details []string `json:"details,omitempty"`
+	// Skip: the person may skip the question (a client offers a Skip row;
+	// the answer command's Skip). The model's questions have it: a skip
+	// tells the model to decide itself. A question without it (the
+	// file-access question, a form) has no skip.
+	Skip bool `json:"skip,omitempty"`
 }
 
 // AskField is one field of a form question (Ask.Fields).

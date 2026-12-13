@@ -19,6 +19,8 @@ type gotAsk struct {
 	q, callID string
 	opts, rec []string
 	multi     bool
+	noCustom  bool
+	extra     AskExtra
 }
 
 // askHarness is an interactive root whose Ask records and answers ans.
@@ -28,10 +30,10 @@ func askHarness(t *testing.T, ans string, opts ...func(*Config)) (*Harness, *[]g
 	var got []gotAsk
 	h, _ := harness(t, append(opts, func(c *Config) {
 		c.NonInteractive = false
-		c.Ask = func(ctx context.Context, q string, opts []string, multi, _ bool, rec []string) (string, error) {
+		c.Ask = func(ctx context.Context, q string, opts []string, multi, noCustom bool, rec []string) (string, error) {
 			mu.Lock()
 			defer mu.Unlock()
-			g := gotAsk{q: q, opts: opts, rec: rec, multi: multi}
+			g := gotAsk{q: q, opts: opts, rec: rec, multi: multi, noCustom: noCustom, extra: AskExtraFrom(ctx)}
 			if tc := CallFrom(ctx); tc != nil {
 				g.callID = tc.ID
 			}
@@ -78,7 +80,7 @@ func TestAsk_RootBash(t *testing.T) {
 	if out != "Postgres, managed\n" {
 		t.Errorf("output %q", out)
 	}
-	want := gotAsk{q: "Which db?", opts: []string{"Postgres, managed", "SQLite"}, rec: []string{"SQLite"}}
+	want := gotAsk{q: "Which db?", opts: []string{"Postgres, managed", "SQLite"}, rec: []string{"SQLite"}, extra: AskExtra{Skip: true}}
 	if len(*got) != 1 {
 		t.Fatalf("asked %+v", *got)
 	}
@@ -92,7 +94,7 @@ func TestAsk_RootBash(t *testing.T) {
 		`dunctl ask "Which?"`:                                                   "--option",
 		`dunctl ask "Which?" --option a --option b`:                             "--recommend",
 		`dunctl ask "Which?" --option a --option b --recommend c`:               "exactly as written",
-		`dunctl ask "Which?" --option a --option b --recommend a --recommend b`: "--multi",
+		`dunctl ask "Which?" --option a --option b --recommend a --recommend b`: "recommend one",
 	} {
 		out := fileCall(t, h, "bash", map[string]any{"command": cmd})
 		if !strings.Contains(out, msg) || !strings.Contains(out, "[exit: status 1]") {
@@ -108,15 +110,23 @@ func TestAsk_RootBash(t *testing.T) {
 }
 
 // --multi: one line per pick (an option may hold a comma), then the
-// person's own words.
+// person's own words, marked; one recommendation at most, as for one
+// answer, and none is fine.
 func TestAsk_Multi(t *testing.T) {
 	h, got := askHarness(t, "lint, fix, tests, and the docs too")
-	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option "lint, fix" --option lint --option tests --recommend tests --recommend lint`})
-	if out != "lint, fix\ntests\nand the docs too\n" {
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option "lint, fix" --option lint --option tests --recommend tests`})
+	if out != "lint, fix\ntests\n"+askOwnWords+"and the docs too\n" {
 		t.Errorf("output %q", out)
 	}
-	if g := (*got)[0]; !g.multi || !reflect.DeepEqual(g.rec, []string{"tests", "lint"}) {
+	if g := (*got)[0]; !g.multi || !reflect.DeepEqual(g.rec, []string{"tests"}) {
 		t.Errorf("asked %+v", g)
+	}
+	out = fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option lint --option tests --recommend tests --recommend lint`})
+	if !strings.Contains(out, "recommend one") || !strings.Contains(out, "[exit: status 1]") {
+		t.Errorf("two recommended: %q", out)
+	}
+	if out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option lint --option tests`}); strings.Contains(out, "exit: status") {
+		t.Errorf("multi with none recommended: %q", out)
 	}
 }
 
@@ -134,7 +144,7 @@ func TestAsk_Socket(t *testing.T) {
 	}
 }
 
-// --timeout: no answer in time is the call's failure, and says so.
+// --timeout: no answer in time is told as a skip: decide yourself.
 func TestAsk_Timeout(t *testing.T) {
 	parallel(t)
 	h, _ := harness(t, func(c *Config) {
@@ -146,7 +156,7 @@ func TestAsk_Timeout(t *testing.T) {
 	})
 	start := time.Now()
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --option b --recommend a --timeout 100ms`})
-	if !strings.Contains(out, "no answer in 100ms") || time.Since(start) > 5*time.Second {
+	if out != "no answer in 100ms: "+askSkippedTold+"\n" || time.Since(start) > 5*time.Second {
 		t.Errorf("timeout: %q after %s", out, time.Since(start))
 	}
 }

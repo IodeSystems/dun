@@ -37,7 +37,7 @@ func TestInputStreamRoutesPeerFrames(t *testing.T) {
 	})
 	select {
 	case a := <-s.answers:
-		t.Fatalf("a peer frame answered: %q", a)
+		t.Fatalf("a peer frame answered: %+v", a)
 	case u := <-s.users:
 		if u.content != "after" {
 			t.Fatalf("user %q", u)
