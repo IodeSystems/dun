@@ -12,6 +12,7 @@ import { loopTip } from "../session";
 import * as store from "../store";
 import { sessionTip, type NavSession } from "./model";
 import { showsSnippet, useSnippetMode } from "./snippet";
+import { addFavorite, favKey, favorites, moveFavorite, removeFavorite, useFavorites } from "./favorites";
 import { ACTION_W, claims, lockAxis, rowOffset, rowSettle, type Axis } from "./swipe";
 
 // ---- the rows' state: one question, one swiped row, one menu at a time
@@ -103,7 +104,7 @@ const LONG_MS = 550;
  * is not the row's, so the drawer's own swipe still works there. Mouse
  * pointers are left alone (the × and right-click are theirs).
  */
-function useRowTouch(key: string) {
+function useRowTouch(key: string, swipe = true) {
   const g = useRef<{ x: number; y: number; id: number; axis: Axis; claimed: boolean; lx: number; lt: number; v: number; open: boolean } | null>(null);
   const swallow = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -135,7 +136,7 @@ function useRowTouch(key: string) {
         clearTimeout(timer.current);
       }
       if (!d.claimed) {
-        if (!claims(d.axis, mx, d.open)) {
+        if (!swipe || !claims(d.axis, mx, d.open)) {
           g.current = null; // a scroll, or the drawer's
           return;
         }
@@ -191,7 +192,7 @@ function useRowTouch(key: string) {
 export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void; ask: RowUi["ask"] }) {
   const u = useUi();
   const snip = showsSnippet(useSnippetMode(), n.status) ? n.snippet : "";
-  const { handlers, dx } = useRowTouch(n.key);
+  const { handlers, dx } = useRowTouch(n.key, n.held); // one the desk does not hold is not in its list to remove
   const open = u.swiped === n.key;
   const offset = dx !== null ? rowOffset(dx, open) : open ? -ACTION_W : 0;
   const tip = sessionTip(n, statusWord[n.status]);
@@ -213,7 +214,7 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
       )}
       <div className="navSwipe" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
         <button
-          className={"navRow navSess " + n.status + (n.current ? " on" : "") + (n.win ? "" : " closed")}
+          className={"navRow navSess " + n.status + (n.current ? " on" : "") + (n.win ? "" : " closed") + (n.running ? "" : " gone")}
           onClick={() => (open ? setUi({ swiped: null }) : onOpen())}
           aria-current={n.current ? "true" : undefined}
           aria-label={tip}
@@ -224,6 +225,11 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
           <span className="navText">
             <span className="navLine">
               <span className="navLabel">{n.title}</span>
+              {n.subagents > 0 && (
+                <span className="navSubs" role="img" aria-label={`${n.subagents} subagent${n.subagents === 1 ? "" : "s"} running`} title={`${n.subagents} subagent${n.subagents === 1 ? "" : "s"} running`}>
+                  ·{n.subagents}
+                </span>
+              )}
             </span>
             {snip && <span className="navSnip">{snip}</span>}
           </span>
@@ -242,7 +248,7 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
             className="navAct"
             aria-label={`${n.title}: more`}
             aria-haspopup="menu"
-            title="More: open, remove, end"
+            title={n.held ? "More: favorite, open, remove, end" : "More: favorite, open"}
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               openMenu(n.key, r.left, r.bottom, e.currentTarget.closest(".navSwipe")?.querySelector<HTMLElement>(".navSess"));
@@ -254,11 +260,11 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
               <circle cx="11" cy="7" r="1.3" fill="currentColor" />
             </svg>
           </button>
-          <button className="navAct navX" aria-label={`Remove ${n.title} from the list`} title="Remove from the list: it stays on its host, under Previous sessions" onClick={() => removeFromList(n)}>
+          {n.held && <button className="navAct navX" aria-label={`Remove ${n.title} from the list`} title="Remove from the list: it stays on its host, under All sessions…" onClick={() => removeFromList(n)}>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
               <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
             </svg>
-          </button>
+          </button>}
         </span>
       </div>
       {asking && <RowAsk n={n} kind={asking.kind} />}
@@ -275,7 +281,7 @@ function RowAsk({ n, kind }: { n: NavSession; kind: "remove" | "end" }) {
       ? n.status === "ended"
         ? "End it? The desk forgets it."
         : "End it? The agent stops, and its host deletes the conversation's log."
-      : `It is ${n.status === "working" ? "working" : "waiting on you"}. Remove it from the list? It keeps running on ${n.s.host}; Previous sessions… brings it back.`;
+      : `It is ${n.status === "working" ? "working" : "waiting on you"}. Remove it from the list? It keeps running on ${n.s.host}; All sessions… brings it back.`;
   return (
     <div className="navAsk" role="group" aria-label={kind === "end" ? `End ${n.title}?` : `Remove ${n.title} from the list?`} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), cancel())}>
       <span className="small">{text}</span>
@@ -333,6 +339,7 @@ export function StatusDot({ status }: { status: NavSession["status"] }) {
  */
 export function SessMenu({ sessions, onOpen }: { sessions: NavSession[]; onOpen: (n: NavSession) => void }) {
   const u = useUi();
+  useFavorites(); // its items follow the list
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const m = u.menu;
@@ -362,11 +369,24 @@ export function SessMenu({ sessions, onOpen }: { sessions: NavSession[]; onOpen:
     close(false);
     f();
   };
+  // Favorites (favorites.ts): pinned, unpinned and put in order here, the
+  // one place (no star on the rows: the Favorites heading says it).
+  const favs = favorites();
+  const fi = favs.findIndex((f) => favKey(f) === n.key);
   const items: { label: ReactNode; run: () => void; danger?: boolean }[] = [
     { label: n.win ? "Show" : "Open", run: pick(() => onOpen(n)) },
-    { label: "Remove from list", run: pick(() => removeFromList(n)) },
-    ...(n.s.loop ? [{ label: "Stop loop", run: pick(() => void store.stopLoop(n.key)) }] : []),
-    { label: "End session…", run: pick(() => askEnd(n)), danger: true },
+    fi < 0
+      ? { label: "Favorite", run: pick(() => void addFavorite({ host: n.s.host, agent: n.s.agent, sessionId: n.s.id, cwd: n.s.cwd, title: n.s.title })) }
+      : { label: "Unfavorite", run: pick(() => void removeFavorite(n.key)) },
+    ...(fi > 0 ? [{ label: "Move up", run: pick(() => void moveFavorite(n.key, -1)) }] : []),
+    ...(fi >= 0 && fi < favs.length - 1 ? [{ label: "Move down", run: pick(() => void moveFavorite(n.key, 1)) }] : []),
+    ...(n.held
+      ? [
+          { label: "Remove from list", run: pick(() => removeFromList(n)) },
+          ...(n.s.loop ? [{ label: "Stop loop", run: pick(() => void store.stopLoop(n.key)) }] : []),
+          { label: "End session…", run: pick(() => askEnd(n)), danger: true },
+        ]
+      : []),
   ];
   const onKey = (e: React.KeyboardEvent) => {
     const all = [...(box.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];

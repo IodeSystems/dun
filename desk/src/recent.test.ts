@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { sessionKey } from "./hosts";
-import { runningElsewhere } from "./nav/model";
 import { hasMoreDund, previousOf, sourceText, type Logged } from "./recent";
 import { newSession } from "./session";
 
@@ -31,7 +30,7 @@ describe("dund's sessions in the lists", () => {
     expect(hasMoreDund(undefined, { claude: { shown: 3, asked: 30, more: false } })).toBe(false);
   });
 
-  it("lists the running ones the desk does not hold in the nav, newest first", () => {
+  it("lists the ones the desk does not hold as previous", () => {
     const logged = {
       box: [
         row({ sessionId: "a", dund: true, status: "live", updated: "2026-12-11T09:00:00Z" }),
@@ -44,7 +43,6 @@ describe("dund's sessions in the lists", () => {
       ],
     };
     const held = { [sessionKey("box", "dun", "e")]: newSession("e", "dun", "/w", "box") };
-    expect(runningElsewhere(logged, held).map((l) => l.sessionId)).toEqual(["b", "a", "f"]);
     expect(previousOf(logged.box, held).map((l) => l.sessionId)).toEqual(["a", "b", "c", "d", "f", "g"]);
   });
 });

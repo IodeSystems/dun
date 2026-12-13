@@ -200,6 +200,50 @@ export function HostStatusNote({ name, className = "navHostErr", onOpen }: { nam
   );
 }
 
+/**
+ * A down host's fixes as the side bar's host row shows them on hover or
+ * focus (always in the phone's drawer), in place of its status: its
+ * likeliest fix ("How to restart it") and Details…; what happened is the
+ * row's tooltip (hostDownTip). Its row says only "offline".
+ */
+export function HostFixes({ name, onOpen }: { name: string; onOpen?: (f: () => void) => () => void }) {
+  const s = useHostStatus(name);
+  const [busy, setBusy] = useState(false);
+  const wrap = onOpen ?? ((f: () => void) => f);
+  const first = s?.fixes[0];
+  return (
+    <>
+      {first && (
+        <button
+          className="hsLink"
+          disabled={busy}
+          onClick={
+            first.kind === "restart" || first.kind === "update"
+              ? wrap(() => openHost(name))
+              : wrap(() => {
+                  setBusy(true);
+                  void runFix(first, name)
+                    .catch((e) => store.toast(`${name}: ${(e as Error).message}`))
+                    .finally(() => setBusy(false));
+                })
+          }
+        >
+          {fixLabel(first)}
+        </button>
+      )}
+      <button className="hsLink hsMore" onClick={wrap(() => openHost(name))} aria-label={`Details of ${name}`}>
+        Details…
+      </button>
+    </>
+  );
+}
+
+/** A down host's tooltip: why, in its words, and what happened. */
+export function hostDownTip(name: string, s: HostStatus | null, error?: string): string {
+  const why = s ? [s.label, s.detail].filter(Boolean).join(". ") : error ? `Unreachable: ${error}` : "Unreachable";
+  return `${name}: offline. ${why}`;
+}
+
 /** The host's details, Remove, and the device Remove (mounted once, in App). */
 export function HostDetailDialog() {
   const d = useDetail();
