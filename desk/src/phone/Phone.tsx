@@ -482,7 +482,7 @@ function SessionPreview({ s }: { s?: Session }) {
     }
     return (
       <span key={i} className={"pLine " + it.kind}>
-        {it.kind === "form" ? it.message : it.text}
+        {it.kind === "form" ? it.message : it.kind === "answered" ? `${it.question} · ${it.answer}` : it.text}
       </span>
     );
   });

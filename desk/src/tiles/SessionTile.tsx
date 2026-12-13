@@ -30,6 +30,7 @@ import { commandIn, matchCommands, slashQuery } from "../slash";
 import { grown, nextFrom, type Win } from "../logwin";
 import { preview, type Queued } from "../queue";
 import { FormCard } from "../forms/FormCard";
+import { Answered, ChoiceList } from "../forms/ChoiceList";
 import { configItems, UsageMeter, usageRow } from "../forms/Settings";
 import { IconPlug } from "../EmptyDesk";
 import { openMCP } from "../mcp/MCPPanel";
@@ -86,16 +87,32 @@ function RowBody({ it, t, cwd, host, at, skey, live, active }: RowProps) {
       return <Think skey={skey} at={at} text={it.text} started={it.started} ended={it.ended} live={!!live} active={!!active} cwd={cwd} host={host} />;
     case "note":
       return <div className="msg note">{it.text}</div>;
-    case "form": // asked, and how it was answered (never a secret's value)
+    case "form": // asked, and how it was answered (never a secret's value): one line
+      if (!it.outcome) return null; // open: the question itself is below
       return (
         <div className="msg formLog">
-          <span className="fq">Asked: {it.message}</span>
-          {it.outcome ? <span className={"fa" + (/^(declined|cancelled|no longer|not answered)/.test(it.outcome) ? " no" : "")}> → {it.outcome}</span> : <span> · open</span>}
+          <Answered question={firstLine(it.message)} answer={it.outcome === "declined" || it.outcome === "cancelled" ? "skipped" : it.outcome} no={/^(declined|cancelled|no longer|not answered)/.test(it.outcome)}>
+            {it.message}
+          </Answered>
+        </div>
+      );
+    case "answered":
+      return (
+        <div className="msg formLog">
+          <Answered question={it.question} answer={it.answer} no={it.no}>
+            {it.detail}
+          </Answered>
         </div>
       );
     case "tool":
       return t ? <ToolCard t={t} cwd={cwd} host={host} /> : null;
   }
+}
+
+/** A question's first line, for its folded line. */
+function firstLine(t: string): string {
+  const l = t.trim().split("\n")[0];
+  return l.length > 120 ? l.slice(0, 120) + "…" : l;
 }
 
 /** The host files a message's ![](…) already shows, so its previews do not repeat them. */
@@ -431,7 +448,7 @@ export function SessionTile({ skey }: { skey: string }) {
             (s.ask.method === "elicitation/create" ? (
               <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${sessionName(s)} (${s.agent} @ ${s.host})`} />
             ) : (
-              <AskCard ask={s.ask} cwd={s.cwd} host={s.workspace} />
+              <AskCard key={s.ask.rid} ask={s.ask} cwd={s.cwd} host={s.workspace} skey={skey} />
             ))}
           {s.ended && (
             <div className="msg note reconnecting">
@@ -731,32 +748,60 @@ function ComposerBar({ s, phone, end }: { s: Session; phone: boolean; end: React
   return <CBar items={items} steps={steps} end={end} />;
 }
 
-// Permission options: refusals on the left, then the broader allows, the
-// narrowest allow on the right as the primary action.
-const order: Record<string, number> = { reject_always: 0, reject_once: 1, allow_always: 2, allow_once: 3 };
+// Permission options as a choice list (forms/ChoiceList.tsx): the
+// narrowest allow first and highlighted, then the broader allow, then the
+// refusals in muted text, and last "Reject, and tell the agent…", which
+// rejects and sends the words as the next message.
+const order: Record<string, number> = { allow_once: 0, allow_always: 1, reject_once: 2, reject_always: 3 };
 
-function AskCard({ ask, cwd, host }: { ask: Ask; cwd: string; host: string }) {
+/** A permission's options in the list's order. */
+export function permissionOrder<T extends { kind: string }>(opts: T[]): T[] {
+  return [...opts].sort((a, b) => (order[a.kind] ?? 1.5) - (order[b.kind] ?? 1.5));
+}
+
+export function AskCard({ ask, cwd, host, skey }: { ask: Ask; cwd: string; host: string; skey: string }) {
   const p = ask.params;
-  const opts: { optionId: string; name: string; kind: string }[] = [...(p.options ?? [])].sort((a, b) => (order[a.kind] ?? 2) - (order[b.kind] ?? 2));
-  const allowIdx = opts.map((o) => o.kind.startsWith("reject")).lastIndexOf(true);
+  const opts: { optionId: string; name: string; kind: string }[] = permissionOrder(p.options ?? []);
   const title = p.toolCall?.title ?? "The agent asks";
+  const cmd = commandOf({ kind: p.toolCall?.kind, rawInput: p.toolCall?.rawInput });
+  const [words, setWords] = useState("");
+  const answer = (o: { optionId: string; name: string; kind: string }) => {
+    store.noteAnswered(skey, { kind: "answered", question: title, answer: o.name, no: o.kind.startsWith("reject"), detail: cmd ? "$ " + cmd : undefined });
+    ask.answer({ outcome: { outcome: "selected", optionId: o.optionId } });
+  };
+  const reject = opts.find((o) => o.kind === "reject_once") ?? opts.find((o) => o.kind.startsWith("reject"));
   return (
-    <div className="ask" role="group" aria-label="The agent asks">
-      <div className="askHead">{title}</div>
-      {/* What is asked for: the edit as a diff, the command, its text. */}
-      {commandOf({ kind: p.toolCall?.kind, rawInput: p.toolCall?.rawInput }) && <div className="tcmd mono">$ {commandOf({ kind: p.toolCall?.kind, rawInput: p.toolCall?.rawInput })}</div>}
-      <ToolParts parts={(p.toolCall?.content ?? []).map(toolPart).filter((x: ToolPart | null): x is ToolPart => !!x)} cwd={cwd} host={host} />
-      <div className="askButtons">
-        {opts.map((o, i) => (
-          <span key={o.optionId} className="askSlot">
-            {i === allowIdx + 1 && <span className="grow" />}
-            <button className={i === opts.length - 1 && !o.kind.startsWith("reject") ? "primary" : ""} onClick={() => ask.answer({ outcome: { outcome: "selected", optionId: o.optionId } })}>
-              {o.name}
-            </button>
-          </span>
-        ))}
-      </div>
-    </div>
+    <ChoiceList
+      label="The agent asks"
+      question={title}
+      context={
+        <>
+          {/* What is asked for: the edit as a diff, the command, its text. */}
+          {cmd && <div className="tcmd mono">$ {cmd}</div>}
+          <ToolParts parts={(p.toolCall?.content ?? []).map(toolPart).filter((x: ToolPart | null): x is ToolPart => !!x)} cwd={cwd} host={host} />
+        </>
+      }
+      choices={opts.map((o) => ({ id: o.optionId, label: o.name, muted: o.kind.startsWith("reject") }))}
+      onPick={(id) => {
+        const o = opts.find((x) => x.optionId === id);
+        if (o) answer(o);
+      }}
+      autoFocus={!document.activeElement || document.activeElement === document.body}
+      text={
+        reject
+          ? {
+              label: "Reject, and tell the agent…",
+              row: true,
+              value: words,
+              onChange: setWords,
+              onSubmit: (t) => {
+                answer(reject);
+                store.send(skey, t); // the next message: queued for the turn, or sent
+              },
+            }
+          : undefined
+      }
+    />
   );
 }
 

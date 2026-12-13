@@ -14,6 +14,7 @@
 export interface Choice {
   value: string;
   label: string;
+  detail?: string; // one line of what it means (a oneOf entry's description, or _meta.dun.details)
 }
 
 interface Base {
@@ -78,7 +79,7 @@ function choicesOf(p: any): Choice[] | undefined {
   }
   const titled = Array.isArray(p?.oneOf) ? p.oneOf : Array.isArray(p?.anyOf) ? p.anyOf : undefined;
   if (titled) {
-    const cs = titled.filter((o: any) => typeof o?.const === "string").map((o: any) => ({ value: o.const, label: str(o.title) ?? o.const }));
+    const cs = titled.filter((o: any) => typeof o?.const === "string").map((o: any) => ({ value: o.const, label: str(o.title) ?? o.const, ...(str(o.description) ? { detail: str(o.description) } : {}) }));
     return cs.length ? cs : undefined;
   }
   return undefined;
@@ -287,6 +288,9 @@ function isoDateTime(s: string): string {
  *  in the prompt, and the question's own words. */
 export interface AskMeta {
   recommended: string[];
+  // Each option's line of detail, by its value (_meta.dun.details or
+  // optionDetails, when the agent sends them; optional).
+  details: Record<string, string>;
   deadline?: number; // ms since the epoch
   onTimeout?: string;
   agent?: string;
@@ -297,8 +301,11 @@ export interface AskMeta {
 export function askMetaOf(params: any): AskMeta {
   const m = obj(obj(params?._meta)?.dun) ?? {};
   const dl = str(m.deadline) ? Date.parse(m.deadline) : NaN;
+  const det = obj(m.details) ?? obj(m.optionDetails) ?? {};
   return {
-    recommended: Array.isArray(m.recommended) ? m.recommended.filter((x: unknown) => typeof x === "string") : [],
+    // One recommended answer, or a list (dun sends either).
+    recommended: Array.isArray(m.recommended) ? m.recommended.filter((x: unknown) => typeof x === "string") : str(m.recommended) ? [m.recommended] : [],
+    details: Object.fromEntries(Object.entries(det).filter(([, v]) => typeof v === "string")) as Record<string, string>,
     deadline: Number.isFinite(dl) ? dl : undefined,
     onTimeout: str(m.onTimeout),
     agent: str(m.agent),

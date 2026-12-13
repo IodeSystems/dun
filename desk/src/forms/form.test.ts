@@ -129,7 +129,7 @@ describe("dun's _meta", () => {
     const m = askMetaOf(dunAsk);
     expect(m).toMatchObject({ recommended: ["Green"], agent: "dun", seq: 2, question: "Which colour?", onTimeout: "the question closes" });
     expect(m.deadline).toBe(Date.parse("2026-12-11T10:00:00Z"));
-    expect(askMetaOf({})).toEqual({ recommended: [], deadline: undefined, onTimeout: undefined, agent: undefined, seq: undefined, question: undefined });
+    expect(askMetaOf({})).toEqual({ recommended: [], details: {}, deadline: undefined, onTimeout: undefined, agent: undefined, seq: undefined, question: undefined });
   });
   it("counts down", () => {
     expect(countdown(102_000)).toBe("1:42");

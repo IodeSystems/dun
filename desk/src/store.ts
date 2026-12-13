@@ -11,7 +11,7 @@ import { dropLogged, noteLocation, refreshLogged } from "./recent";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
 import { attachFirst, keptOf, reopened, type Kept } from "./sessions";
-import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTurn, newSession, type Note, type PinIssue, type Session } from "./session";
+import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTurn, newSession, type Item, type Note, type PinIssue, type Session } from "./session";
 import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, withState, without, type Queued, type SteerCaps } from "./queue";
 import * as wm from "./wm";
 import { gwFetch } from "./net";
@@ -486,6 +486,11 @@ export function connStateForTest(host: string, agent: string, s: ConnState) {
 }
 
 /** Tests only: host's agent's connection is c (a fake with a state and request). */
+/** Keeps a question this desk answered, folded to one line in the session's log (forms/ChoiceList.tsx Answered). */
+export function noteAnswered(key: string, item: Extract<Item, { kind: "answered" }>) {
+  setSession(key, (s) => ({ ...s, items: [...s.items, item] }));
+}
+
 /** Takes a gateway's notification as a connection would (tests). */
 export function handleNotifyForTest(host: string, agent: string, method: string, p: any) {
   onNotify(host, agent, method, p);

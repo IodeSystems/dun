@@ -16,7 +16,11 @@ export type Item =
   | { kind: "note"; text: string }
   // A form the agent asked (the gateway's _dunacp/form) and, once settled,
   // its outcome (_dunacp/form_done), as a line: never a secret's value.
-  | { kind: "form"; formId: string; message: string; schema?: any; outcome?: string };
+  | { kind: "form"; formId: string; message: string; schema?: any; outcome?: string }
+  // A question this desk answered (a permission), folded to one line
+  // (forms/ChoiceList.tsx Answered): what was asked, the answer, and what
+  // it was about (a command), shown again on a click. This desk's only.
+  | { kind: "answered"; question: string; answer: string; no?: boolean; detail?: string };
 
 export interface ToolCall {
   id: string;

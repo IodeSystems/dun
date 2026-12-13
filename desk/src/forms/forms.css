@@ -102,6 +102,19 @@
 .chRec { color: var(--ok); font-size: var(--fs-sm); }
 .chFree { margin: var(--sp-1) 0 0 calc(var(--sp-2) + 1ch + var(--sp-3)); border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-ui); padding: 4px 0; outline: 0; }
 .chFree::placeholder { color: var(--faint); }
+.chFree.row { margin: 0; flex: 1; padding: 0; font-size: var(--fs-md); }
+.chTextRow { cursor: text; }
+.chQ + .tcmd, .chQ ~ .chCtx { margin: 0 0 var(--sp-1); }
+.chTime { color: var(--faint); font-size: var(--fs-sm); }
+.chActs { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+
+/* An answered ask, one line; a click shows the question again. */
+.answered { font-size: var(--fs-ui); color: var(--muted); }
+.ansLine { border: 0; background: transparent; padding: 2px 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ansLine:hover .ansQ { color: var(--text); }
+.ansA { color: var(--text-2); }
+.ansA.no { color: var(--muted); }
+.ansFull { padding: var(--sp-1) 0 var(--sp-1) var(--sp-3); color: var(--text-2); white-space: pre-wrap; }
 .chFoot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .chFoot label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .chEsc { border: 0; background: transparent; color: var(--faint); font-size: var(--fs-sm); padding: 0; cursor: pointer; }
