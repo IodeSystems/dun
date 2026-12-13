@@ -6,13 +6,11 @@
 // asks first. One word for the first everywhere: Remove. The menu opens
 // on a right-click, a long press, Shift+F10 or the Menu key.
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { IdentIcon } from "../Ident";
-import { identOf } from "../ident";
-import { tilde } from "../hosts";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { statusWord } from "../sessions";
 import * as store from "../store";
 import { sessionTip, type NavSession } from "./model";
+import { showsSnippet, useSnippetMode } from "./snippet";
 import { ACTION_W, claims, lockAxis, rowOffset, rowSettle, type Axis } from "./swipe";
 
 // ---- the rows' state: one question, one swiped row, one menu at a time
@@ -177,8 +175,17 @@ function useRowTouch(key: string) {
 
 // ---- a row
 
-export function SessRow({ n, home, size, onOpen, ask }: { n: NavSession; home: string; size: number; onOpen: () => void; ask: RowUi["ask"] }) {
+/**
+ * A session's row: its status (StatusDot), its name and, under it as the
+ * side bar's setting says (snippet.ts), what it asks or its last message.
+ * Nothing else is drawn (docs/decisions.md "The
+ * side bar shows only signals"): its agent, host and folder are in its
+ * tooltip and label, Remove shows on hover (and a swipe), the rest is in
+ * its menu.
+ */
+export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void; ask: RowUi["ask"] }) {
   const u = useUi();
+  const snip = showsSnippet(useSnippetMode(), n.status) ? n.snippet : "";
   const { handlers, dx } = useRowTouch(n.key);
   const open = u.swiped === n.key;
   const offset = dx !== null ? rowOffset(dx, open) : open ? -ACTION_W : 0;
@@ -202,7 +209,6 @@ export function SessRow({ n, home, size, onOpen, ask }: { n: NavSession; home: s
       <div className="navSwipe" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
         <button
           className={"navRow navSess " + n.status + (n.current ? " on" : "") + (n.win ? "" : " closed")}
-          style={{ "--ident": identOf(n.key).color } as CSSProperties}
           onClick={() => (open ? setUi({ swiped: null }) : onOpen())}
           aria-current={n.current ? "true" : undefined}
           aria-label={tip}
@@ -210,14 +216,13 @@ export function SessRow({ n, home, size, onOpen, ask }: { n: NavSession; home: s
           title={tip}
           {...menuProps(n.key)}
         >
-          <IdentIcon skey={n.key} size={size} />
+          <StatusDot status={n.status} />
           <span className="navText">
-            <span className="navLabel">{n.title}</span>
-            <span className="navSub mono">
-              {n.s.agent} · {tilde(n.s.cwd, home) || "~"}
+            <span className="navLine">
+              <span className="navLabel">{n.title}</span>
             </span>
+            {snip && <span className="navSnip">{snip}</span>}
           </span>
-          <Badge n={n} />
         </button>
         <button className="navX" aria-label={`Remove ${n.title} from the list`} title="Remove from the list: it stays on its host, under Previous sessions" onClick={() => removeFromList(n)}>
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
@@ -276,24 +281,15 @@ function RowAsk({ n, kind }: { n: NavSession; kind: "remove" | "end" }) {
   );
 }
 
-/** A session's state at the end of its row: working spins, waiting asks. */
-export function Badge({ n }: { n: NavSession }) {
-  switch (n.status) {
-    case "working":
-      return <span className="navSpin" role="img" aria-label="working" />;
-    case "waiting":
-      return (
-        <span className="navWait" role="img" aria-label="waiting on you">
-          !
-        </span>
-      );
-    case "disconnected":
-      return <span className="dot disconnected" role="img" aria-label="reconnecting" />;
-    case "ended":
-      return <span className="navEnded">ended</span>;
-    default:
-      return null;
-  }
+/**
+ * A session's one status signal, before its name: a dot, amber while it
+ * waits on the person, pulsing blue while it works, a ring while it
+ * reconnects; none when idle, closed or ended (an ended one's name is
+ * dimmed). Its word is in the row's label, so the dot itself is hidden
+ * from screen readers.
+ */
+export function StatusDot({ status }: { status: NavSession["status"] }) {
+  return <span className={"navDot " + status} aria-hidden />;
 }
 
 // ---- the menu

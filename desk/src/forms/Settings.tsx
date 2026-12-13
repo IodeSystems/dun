@@ -3,6 +3,7 @@
 // desktop they sit in the message bar; on the phone in the session's
 // sheet, opened from its title in the top bar.
 
+import { sessionName } from "../hosts";
 import { useEffect } from "react";
 import type { ConfigOption, Session } from "../session";
 import * as store from "../store";
@@ -158,7 +159,7 @@ export function SettingsSheet({ skey, onClose }: { skey: string; onClose: () => 
   return (
     <div className="pSheet cfgSheet" role="dialog" aria-modal="true" aria-label="Session settings">
       <div className="pOvHead">
-        <strong>{s.title || s.agent}</strong>
+        <strong>{sessionName(s)}</strong>
         <span className="grow" />
         <button onClick={onClose}>Done</button>
       </div>

@@ -15,6 +15,7 @@ import * as store from "../store";
 import * as wm from "../wm";
 import { navModel, type NavSession } from "./model";
 import { getUi, SessMenu, SessRow, setUi, useUi } from "./SessRows";
+import { setSnippetMode } from "./snippet";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 // The host's list asked again after a removal (recent.ts): no gateway here.
@@ -135,7 +136,7 @@ function Rows({ onOpen = () => {} }: { onOpen?: (n: NavSession) => void }) {
   return (
     <ul>
       {m.sessions.map((n) => (
-        <SessRow key={n.key} n={n} home="/home/me" size={18} onOpen={() => onOpen(n)} ask={ui.ask} />
+        <SessRow key={n.key} n={n} onOpen={() => onOpen(n)} ask={ui.ask} />
       ))}
       <SessMenu sessions={m.sessions} onOpen={onOpen} />
     </ul>
@@ -149,6 +150,34 @@ const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
 const items = () => [...(menu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].map((e) => e.textContent);
 const key = (el: Element, k: string, shift = false) => act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey: shift, bubbles: true })));
 const click = (el: Element) => act(() => (el as HTMLElement).click());
+
+describe("a row shows signals only", () => {
+  it("its name (its folder's when untitled), one status dot and its last message; its agent and folder in its label", () => {
+    setSnippetMode("always");
+    act(() => root.render(<Rows />));
+    expect(rowBtn("s3").querySelector(".navLabel")!.textContent).toBe("gamma");
+    expect(rowBtn("s1").querySelector(".navLabel")!.textContent).toBe("Alpha");
+    expect(rowBtn("s3").querySelector(".navSnip")!.textContent).toBe("fix it");
+    expect(rowBtn("s2").querySelector(".navDot.working")).not.toBeNull();
+    expect(rowBtn("s3").querySelector(".navDot")!.className).toBe("navDot idle");
+    expect(rowBtn("s3").querySelector(".navSub, svg.ident, .navSpin, .navWait")).toBeNull(); // no agent · path line, no icon, no badge
+    expect(rowBtn("s3").getAttribute("aria-label")).toBe("gamma · fake @ box · closed, idle");
+    act(() => setSnippetMode("active"));
+  });
+
+  it("shows the line under the name as the setting says: names only, while active (the default), always", () => {
+    const snips = () => ["s1", "s2", "s3"].map((id) => rowBtn(id).querySelector(".navSnip")?.textContent ?? null);
+    act(() => root.render(<Rows />));
+    expect(snips()).toEqual([null, "fix it", null]); // s2 works; s1 and s3 are idle
+    act(() => setSnippetMode("always"));
+    expect(snips()).toEqual(["fix it", "fix it", "fix it"]);
+    act(() => setSnippetMode("names"));
+    expect(snips()).toEqual([null, null, null]);
+    expect(localStorage.getItem("dun-acp.navSnippet")).toBe("names");
+    act(() => setSnippetMode("active"));
+    expect(localStorage.getItem("dun-acp.navSnippet")).toBeNull(); // the default is not stored
+  });
+});
 
 describe("the row's × and its question", () => {
   it("× is labelled and removes an idle row at once", async () => {

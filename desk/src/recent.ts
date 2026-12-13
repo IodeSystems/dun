@@ -17,6 +17,9 @@ export interface Logged {
   cwd: string;
   title?: string;
   prompt?: string;
+  /** Its last message's start (internal/acpgw/sessions.go lastMessage), and whose. */
+  last?: string;
+  lastWho?: "agent" | "user";
   updated: string; // RFC 3339
   size: number;
   live: boolean;

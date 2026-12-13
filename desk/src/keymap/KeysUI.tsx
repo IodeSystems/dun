@@ -8,6 +8,7 @@ import * as prefs from "./prefs";
 import { keyTable, paletteKeys } from "./table";
 import * as kui from "./ui";
 import "./keys.css";
+import { SideBarSettings } from "../nav/SideBarSettings";
 
 /** Emacs keys in text boxes; on a Mac, Option as Meta. Kept in this browser. */
 export function KeyboardSettings() {
@@ -66,6 +67,7 @@ export function KeysHelp() {
           </section>
         ))}
         <KeyboardSettings />
+        <SideBarSettings />
         <div className="kbButtons">
           <button onClick={() => kui.showIntro()}>Keyboard intro</button>
           <button className="primary" autoFocus onClick={close}>

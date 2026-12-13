@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { sessionKey } from "./hosts";
 import { ago, previousOf, recentLocations, type Logged } from "./recent";
 import { newSession, type Session } from "./session";
-import { closedRows, keptOf, reopened, sessionRows } from "./sessions";
+import { closedRows, keptOf, lastMessage, oneLine, reopened, sessionRows, sessionSnippet } from "./sessions";
 import type { State, Win } from "./store";
 import * as wm from "./wm";
 
@@ -86,5 +86,42 @@ describe("previous sessions and recent locations", () => {
     expect(ago(now - 5 * 60_000, now)).toBe("5 min ago");
     expect(ago(now - 3 * 3600_000, now)).toBe("3 h ago");
     expect(ago(now - 30 * 3600_000, now)).toBe("yesterday");
+  });
+});
+
+describe("a session's snippet", () => {
+  const s = (items: Session["items"]) => ({ ...newSession("s", "fake", "/w/a", "h"), items });
+  it("is its last message, the agent's or the person's, on one line", () => {
+    expect(lastMessage(s([{ kind: "user", text: "fix it" }, { kind: "agent", text: "Done:\n\n  it  works" }, { kind: "tool", id: "t" }]))).toEqual({ who: "agent", text: "Done: it works" });
+    expect(lastMessage(s([{ kind: "agent", text: "ok" }, { kind: "user", text: "and the docs" }, { kind: "note", text: "x" }]))).toEqual({ who: "user", text: "and the docs" });
+    expect(lastMessage(s([{ kind: "thought", text: "hmm" }]))).toBeUndefined();
+  });
+  it("skips what the gateway put in: instructions, another session's message", () => {
+    const items: Session["items"] = [
+      { kind: "agent", text: "Went." },
+      { kind: "user", text: "run make", instr: { kind: "startup", from: "dun", file: "x" } },
+      { kind: "user", text: "hi", from: "other" },
+      { kind: "user", text: "[Instructions for this session, from dun-acp; they are not the person's message]\nbe brief" },
+    ];
+    expect(lastMessage(s(items))?.text).toBe("Went.");
+  });
+  it("is the question while it waits, else the log's last message or prompt", () => {
+    const ask = { method: "session/request_permission", params: { toolCall: { title: "Run rm -rf build/" } }, answer: () => {} };
+    expect(sessionSnippet({ ...s([{ kind: "agent", text: "ok" }]), ask })).toBe("Run rm -rf build/");
+    expect(sessionSnippet(s([]), { last: "from the log", prompt: "first" })).toBe("from the log");
+    expect(sessionSnippet(undefined, { prompt: "first" })).toBe("first");
+    expect(sessionSnippet(undefined)).toBe("");
+    expect(oneLine("x".repeat(250))).toBe("x".repeat(200) + "…");
+  });
+});
+
+describe("the sessions' order", () => {
+  it("waiting first, then working, then the most recently active", () => {
+    const mk = (id: string, more: Partial<Session> = {}) => ({ ...newSession(id, "fake", "/w/" + id, "h"), ...more }) as Session;
+    const ask = { method: "x", params: {}, answer: () => {} };
+    const ss = [mk("old"), mk("new"), mk("busy", { working: true }), mk("asks", { ask } as any), mk("done", { ended: "exited" })];
+    const st = { sessions: Object.fromEntries(ss.map((x) => [x.key, x])), wins: {}, layout: wm.empty } as unknown as State;
+    const at = new Map([["h/fake/old", 1000], ["h/fake/new", 5000], ["h/fake/done", 9000]]);
+    expect(sessionRows(st, at).map((r) => r.s.id)).toEqual(["asks", "busy", "new", "old", "done"]);
   });
 });

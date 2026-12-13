@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agentURL } from "./acp";
-import { connKey, fileKey, filesHostOf, hostPath, matchHost, migrateWins, modelSetupAction, sessionKey, winSessionKey, winTitle, wsURL, type AgentInfo } from "./hosts";
+import { connKey, fileKey, folderName, filesHostOf, hostPath, matchHost, migrateWins, modelSetupAction, sessionKey, sessionName, winSessionKey, winTitle, wsURL, type AgentInfo } from "./hosts";
 import { newSession } from "./session";
 
 describe("host addressing", () => {
@@ -94,9 +94,22 @@ describe("the setup-model action for an unconfigured dun agent", () => {
 });
 
 describe("titles", () => {
+  it("name a session by its name: its title, else its folder's", () => {
+    const w = { id: "w", kind: "session", host: "box", workspace: "box", agent: "fake", sessionId: "s", cwd: "/home/me/src/dun/" } as const;
+    expect(winTitle(w, "desk")).toBe("dun");
+    expect(winTitle(w, "desk", { "box/fake/s": { title: "  Fix the build " } })).toBe("Fix the build");
+    expect(winTitle(w, "desk", { "box/fake/s": { title: "  " } })).toBe("dun");
+    expect(winTitle({ ...w, cwd: "/" }, "desk")).toBe("/");
+  });
+  it("name the folder: its path's last element", () => {
+    expect(folderName("/home/me/src/iodesystems/dun")).toBe("dun");
+    expect(folderName("~/notes/")).toBe("notes");
+    expect(folderName("/")).toBe("/");
+    expect(folderName("")).toBe("");
+    expect(sessionName({ cwd: "" })).toBe("session");
+    expect(sessionName({ title: "Hint bar", cwd: "/w/dun" })).toBe("Hint bar");
+  });
   it("name the host", () => {
-    expect(winTitle({ id: "w", kind: "session", host: "box", workspace: "box", agent: "dun", sessionId: "s", cwd: "/" }, "desk")).toBe("dun @ box");
-    expect(winTitle({ id: "w", kind: "session", host: "desk", workspace: "desk", agent: "dun", sessionId: "s", cwd: "/" }, "desk")).toBe("dun @ desk");
     expect(winTitle({ id: "e", kind: "editor", host: "box", path: "/w/a.go" }, "desk")).toBe("a.go @ box");
     expect(winTitle({ id: "e", kind: "editor", host: "desk", path: "/w/a.go" }, "desk")).toBe("a.go");
     expect(winTitle({ id: "f", kind: "files", host: "box", root: "/w", path: "/w/sub" }, "desk")).toBe("Files: sub @ box");

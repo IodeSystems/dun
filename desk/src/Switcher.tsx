@@ -2,18 +2,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { browserRows } from "./browser/open";
 import { basename, editorWins, openFile, openFiles } from "./editor/open";
 import * as editor from "./editor/state";
-import { defaultAgentOf, matchHost, winSessionKey } from "./hosts";
+import { ClipPath } from "./ClipPath";
+import { defaultAgentOf, matchHost, sessionName, winSessionKey } from "./hosts";
 import { WinIdentIcon } from "./Ident";
 import * as keys from "./keys";
 import * as prefs from "./keymap/prefs";
-import { modeKeys, paletteKeys } from "./keymap/table";
+import { paletteKeys } from "./keymap/table";
 import * as kui from "./keymap/ui";
 import { pickFolder } from "./FolderPicker";
 import { closeOnPhone } from "./phone/actions";
 import { type Status } from "./session";
-import { ago, previousOf, sourceText, useLogged } from "./recent";
+import { previousOf, sourceText, useLogged } from "./recent";
 import { openPrevious } from "./SessionList";
-import { sessionRows } from "./sessions";
+import { sessionRows, sessionSnippet } from "./sessions";
+import { activityOf, loggedByKey } from "./nav/model";
+import { setSnippetMode, snippetMode, snippetModes } from "./nav/snippet";
 import * as store from "./store";
 import { terminalRows } from "./term/open";
 import * as wm from "./wm";
@@ -27,12 +30,31 @@ interface Row {
   host?: string; // what @host filters on
   label: string;
   detail: string;
+  // A session's: its folder (shown cut from the left, ClipPath), and what
+  // else the search matches besides label and detail (agent, host, folder).
+  cwd?: string;
+  home?: string;
+  find?: string;
   status?: Status;
   rank: number;
+  at?: number; // its last activity (ms): among equal ranks, the newest first
+  help?: boolean; // the Keyboard shortcuts row: ? alone finds it
   run: (how: "tab" | "right" | "down") => void;
 }
 
-const statusRank: Record<Status, number> = { waiting: 0, working: 1, idle: 2, detached: 3, disconnected: 4, ended: 5 };
+/** A session row's rank: waiting on the person, then working, then the rest; the desk's before its hosts' earlier ones. */
+const sessionRank: Record<Status, number> = { waiting: 0, working: 1, idle: 2, detached: 2, disconnected: 2, ended: 3 };
+
+/**
+ * Whether a row matches the query q (lower case): a fuzzy match on its
+ * label and detail; a session's on its name, folder, agent and host, or
+ * its last message containing q (a fuzzy match on a paragraph of text
+ * would match almost anything).
+ */
+export function rowMatches(q: string, r: Pick<Row, "kind" | "label" | "detail" | "find">): boolean {
+  if (r.kind !== "session") return fuzzy(q, `${r.label} ${r.detail}`.toLowerCase());
+  return fuzzy(q, `${r.label} ${r.find ?? ""}`.toLowerCase()) || r.detail.toLowerCase().includes(q);
+}
 
 /** A fuzzy subsequence match. */
 export function fuzzy(q: string, text: string): boolean {
@@ -54,30 +76,44 @@ export function Switcher() {
 
   const all = useMemo<Row[]>(() => {
     const rows: Row[] = [];
-    // Every session the desk holds, its window closed or not (sessions.ts).
-    for (const r of sessionRows(st)) {
+    // Every session the desk holds, its window closed or not (sessions.ts),
+    // and the earlier ones its hosts have logs of (recent.ts): each by its
+    // name, its last message under it, its folder cut from the left
+    // (Carl 2026-12-12: "should show last message snippet, should clip dir
+    // the other way"). The search matches those and its agent and host.
+    const at = activityOf(logged);
+    const logs = loggedByKey(logged);
+    for (const r of sessionRows(st, at)) {
       const s = r.s;
+      const snip = sessionSnippet(s, logs.get(r.key));
       rows.push({
         kind: "session",
         id: r.key,
         host: s.host,
-        label: `${s.agent} @ ${s.host}`,
-        detail: `${s.cwd}${s.title ? " · " + s.title : ""}${r.win ? "" : " · closed, still running"}`,
+        label: sessionName(s),
+        detail: snip,
+        cwd: s.cwd,
+        home: store.homeOf(s.host, st),
+        find: `${s.cwd} ${s.agent} ${s.host}`,
         status: r.status,
-        rank: statusRank[r.status] + (r.win ? 0 : 0.5),
+        rank: sessionRank[r.status],
+        at: at.get(r.key),
         run: (how) => store.reopenSession(r.key, how),
       });
     }
-    // Earlier sessions the hosts have logs of (recent.ts): session/load brings one back.
     for (const ls of Object.values(logged))
       for (const l of previousOf(ls, st.sessions).slice(0, 30)) {
         rows.push({
           kind: "session",
           id: `${l.host}/${l.agent}/${l.sessionId}`,
           host: l.host,
-          label: l.title || l.prompt || "(no prompt)",
-          detail: `${l.dund || l.listed ? sourceText(l) + " · " : ""}${l.agent} @ ${l.host} · ${l.cwd} · ${l.live ? "running" : "previous"}, ${ago(Date.parse(l.updated))}`,
+          label: sessionName(l),
+          detail: sessionSnippet(undefined, l),
+          cwd: l.cwd,
+          home: store.homeOf(l.host, st),
+          find: `${l.cwd} ${l.agent} ${l.host} ${l.dund || l.listed ? sourceText(l) : ""}`,
           rank: 4.2,
+          at: Date.parse(l.updated) || 0,
           run: (how) => openPrevious(l, how), // SessionList.tsx: asks first for one open elsewhere
         });
       }
@@ -129,16 +165,19 @@ export function Switcher() {
     const mac = prefs.mac;
     cmd(`Find a file (${mac ? "⌘P" : "Ctrl P"})`, () => editor.setFinder(true));
     if (!st.phone) cmd(`Side bar: ${st.sidenav ? "collapse" : "expand"} (${mac ? "⌘B" : "Ctrl B"})`, () => store.set({ sidenav: !st.sidenav }));
-    cmd("Keyboard shortcuts", () => kui.openHelp());
+    // Every key, the keyboard's and the side bar's settings: the one place
+    // the desk's help is (no standing hints, Carl 2026-12-12). Found by
+    // name, or by ?, without > too.
+    rows.push({ kind: "window", label: "Keyboard shortcuts", detail: "every key, and the settings", help: true, rank: 7.4, run: () => kui.openHelp() });
     cmd("Keyboard intro", () => kui.showIntro());
     cmd(prefs.emacsOn() ? "Emacs keys in text boxes: turn off" : "Emacs keys in text boxes: turn on", () => prefs.setEmacs(!prefs.emacsOn()));
+    for (const m of snippetModes) if (m.id !== snippetMode()) cmd(`Side bar, under each name: ${m.label.toLowerCase()}`, () => setSnippetMode(m.id));
     cmd(editor.vimOn() ? "Vim keys in editors: turn off" : "Vim keys in editors: turn on", () => editor.setVim(!editor.vimOn()));
     if (!st.phone) {
       // The phone shows one window at a time: no tiling (phone/).
       cmd("Zoom the focused tile", () => store.layout(wm.toggleZoom));
       cmd(`Keyboard mode (${paletteKeys(mac, prefs.altIsMeta())[0]} twice)`, () => store.set({ mode: "window" }));
       cmd("Resize the focused tile", () => store.set({ mode: "resize" }));
-      cmd(st.hints ? "Key hints bar: hide" : "Key hints bar: show", () => store.set({ hints: !st.hints }));
     }
     // The debug panel and a bug report (debug/): found by name, no > needed.
     rows.push({ kind: "window", id: "debug", label: "Debug panel", detail: "network, rendering, timings, errors", rank: 8, run: () => runAction("debug.open") });
@@ -167,7 +206,7 @@ export function Switcher() {
     rows = rows.filter((r) => r.host !== undefined && matchHost(at[1], r.host));
     query = query.replace(at[0], "").trim();
   }
-  rows = rows.filter((r) => fuzzy(query, (r.label + " " + r.detail).toLowerCase())).sort((a, b) => a.rank - b.rank);
+  rows = query === "?" ? rows.filter((r) => r.help) : rows.filter((r) => rowMatches(query, r)).sort((a, b) => a.rank - b.rank || (b.at ?? 0) - (a.at ?? 0));
   const cur = Math.min(sel, Math.max(0, rows.length - 1));
 
   const run = (r: Row | undefined, how: "tab" | "right" | "down") => {
@@ -217,46 +256,34 @@ export function Switcher() {
             setSel(0);
           }}
           onKeyDown={onKey}
-          placeholder={st.phone ? "Sessions, agents, windows; > commands" : "Sessions, agents, windows; > for commands, @host to filter"}
+          placeholder="Switch to…"
         />
-        {!st.phone && <ModeStrip />}
         <div role="listbox" className="rows">
-          {rows.map((r, i) => (
-            <button key={r.id ?? r.kind + r.label + r.detail} role="option" aria-selected={i === cur} className={i === cur ? "srow on" : "srow"} onClick={() => run(r, "tab")}>
-              <span className={"dot " + (r.status ?? "none")} />
-              {r.id && <WinIdentIcon win={st.wins[r.id]} />}
-              <span className="label">{r.label}</span>
-              <span className="detail mono">{r.detail}</span>
-              <span className="kind">{r.kind}</span>
-            </button>
-          ))}
+          {rows.map((r, i) =>
+            r.kind === "session" ? (
+              <button key={r.id} role="option" aria-selected={i === cur} className={"srow ssess" + (i === cur ? " on" : "")} onClick={() => run(r, "tab")}>
+                <span className={"dot " + (r.status ?? "none")} />
+                <span className="stext">
+                  <span className="sline">
+                    <span className="label">{r.label}</span>
+                    {r.cwd && <ClipPath className="where mono" path={r.cwd} home={r.home} />}
+                  </span>
+                  {r.detail && <span className="snip">{r.detail}</span>}
+                </span>
+              </button>
+            ) : (
+              <button key={r.id ?? r.kind + r.label + r.detail} role="option" aria-selected={i === cur} className={i === cur ? "srow on" : "srow"} onClick={() => run(r, "tab")}>
+                <span className={"dot " + (r.status ?? "none")} />
+                {r.id && <WinIdentIcon win={st.wins[r.id]} />}
+                <span className="label">{r.label}</span>
+                <span className="detail mono">{r.detail}</span>
+                <span className="kind">{r.kind}</span>
+              </button>
+            ),
+          )}
           {rows.length === 0 && <div className="empty">Nothing matches. Enter starts a new session with this as its prompt.</div>}
         </div>
-        <div className="hints">
-          <span>↑↓ choose</span>
-          <span>Enter open here</span>
-          <span>Ctrl Enter split right</span>
-          <span>Shift Enter split down</span>
-          <span>Esc close</span>
-        </div>
       </div>
-    </div>
-  );
-}
-
-/** The palette's strip: its key again is keyboard mode, and that mode's keys. */
-function ModeStrip() {
-  const k = paletteKeys(prefs.mac, prefs.altIsMeta())[0];
-  return (
-    <div className="modeStrip" aria-label="Keyboard mode's keys">
-      <span>
-        <kbd>{k}</kbd> again: <strong>keyboard mode</strong>
-      </span>
-      {modeKeys().map(([key, what]) => (
-        <span key={key}>
-          <kbd>{key}</kbd> {what}
-        </span>
-      ))}
     </div>
   );
 }

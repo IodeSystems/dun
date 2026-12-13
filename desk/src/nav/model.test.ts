@@ -146,3 +146,28 @@ describe("tidying the list", () => {
     expect(navModel(st, {}, now).clearable).toEqual([s5.key, "box/fake/s4"]);
   });
 });
+
+describe("a session's name and snippet", () => {
+  const logged = (sessionId: string, more: Partial<Logged>): Record<string, Logged[]> => ({
+    box: [{ host: "box", agent: "fake", sessionId, cwd: "/w", updated: new Date(0).toISOString(), size: 1, live: false, ...more }],
+  });
+  it("is named by its folder when it has no title, not its agent, host or first prompt", () => {
+    const st = desk();
+    const m = navModel(st);
+    const by = (id: string) => m.sessions.find((n) => n.s.id === id)!;
+    expect(by("s2").title).toBe("beta"); // "/w/beta/": the trailing slash is not the name
+    expect(by("s1").title).toBe("Fix the build");
+  });
+  it("shows what it asks, else its last message, else its host's log's", () => {
+    const st = desk();
+    const s1 = st.sessions["box/fake/s1"];
+    st.sessions["box/fake/s1"] = { ...s1, items: [{ kind: "user", text: "fix it" }, { kind: "agent", text: "Fixed\n  the  build." }] };
+    const m = navModel(st, logged("s3", { last: "Running the suite", prompt: "first" }));
+    const by = (id: string) => m.sessions.find((n) => n.s.id === id)!;
+    expect(by("s1").snippet).toBe("Fixed the build.");
+    expect(by("s2").snippet).toBe("The agent asks"); // waiting: its question
+    expect(by("s3").snippet).toBe("Running the suite"); // not attached: the log's
+    expect(by("s4").snippet).toBe("");
+    expect(navModel(st, logged("s3", { prompt: "first" })).sessions.find((n) => n.s.id === "s3")!.snippet).toBe("first"); // an older gateway: its prompt
+  });
+});

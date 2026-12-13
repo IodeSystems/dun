@@ -147,15 +147,32 @@ export function filesHostOf(w: Win | undefined): string | null {
 
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1) || p;
 
+/** A folder's name: its path's last element ("dun" for ~/src/dun/), "/" for the root. */
+export function folderName(cwd: string): string {
+  const p = cwd.replace(/\/+$/, "");
+  return p.slice(p.lastIndexOf("/") + 1) || (cwd ? "/" : "");
+}
+
 /**
- * A window's title. A session always names its host ("agent @ host"); a
- * file or a files window names it when it is not self, the desk's own.
+ * A session's name, everywhere the desk names one (Carl 2026-12-12: "It's
+ * incredibly hard to tell the sessions apart. They should be the same name
+ * as their dir"): its title when it has one, else its folder's name. Not
+ * its agent or host, and not its first prompt.
  */
-export function winTitle(w: Win | undefined, self: string): string {
+export function sessionName(s: { title?: string; cwd: string }): string {
+  return s.title?.trim() || folderName(s.cwd) || "session";
+}
+
+/**
+ * A window's title. A session's is its name (sessionName: its title from
+ * sessions, else its folder's name); a file or a files window names its
+ * host when it is not self, the desk's own.
+ */
+export function winTitle(w: Win | undefined, self: string, sessions?: Record<string, { title?: string }>): string {
   if (!w) return "…";
   if (w.kind === "hosts") return "Hosts & agents";
   if (w.kind === "debug") return "Debug";
-  if (w.kind === "session") return `${w.agent} @ ${w.host}`;
+  if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd });
   const at = w.host && w.host !== self ? ` @ ${w.host}` : "";
   if (w.kind === "editor") return base(w.path) + at;
   if (w.kind === "terminal") return "Terminal: " + (w.title || base(w.cwd) || "/") + at;

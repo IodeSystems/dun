@@ -18,6 +18,7 @@ import { HostStatusNote, openHost, openRemoveDevice, useMembers, CommandBlock } 
 import { repairLines } from "./status";
 import { b64, equal } from "./bytes";
 import { KeyboardSettings } from "../keymap/KeysUI";
+import { SideBarSettings } from "../nav/SideBarSettings";
 import "./relay.css";
 import { sendErrors, setSendErrors } from "../debug/reports";
 
@@ -600,6 +601,7 @@ function SystemInfo({ close, redeem }: { close: () => void; redeem?: boolean }) 
       <SendErrors />
       <Members />
       <KeyboardSettings />
+      <SideBarSettings />
       <Buttons>
         <button onClick={() => app.dropAll()} title="Drop every connection to the hosts; sessions resume on the new ones">
           Reconnect

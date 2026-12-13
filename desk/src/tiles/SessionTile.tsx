@@ -1,3 +1,4 @@
+import { sessionName } from "../hosts";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
 import { BrowserChip, useBrowserRow } from "../browser/BrowserChip";
@@ -428,7 +429,7 @@ export function SessionTile({ skey }: { skey: string }) {
           <PlanLine skey={skey} plan={s.plan} live={s.working && !s.ended} />
           {s.ask &&
             (s.ask.method === "elicitation/create" ? (
-              <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${s.title || s.cwd.split("/").filter(Boolean).pop() || s.cwd} (${s.agent} @ ${s.host})`} />
+              <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${sessionName(s)} (${s.agent} @ ${s.host})`} />
             ) : (
               <AskCard ask={s.ask} cwd={s.cwd} host={s.workspace} />
             ))}

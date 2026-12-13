@@ -3,19 +3,21 @@
 // their agents, as the desktop's rail and the phone's drawer list them.
 // Pure, built from the store's state, so it is tested.
 
-import { agentsOf, connKey, defaultAgentOf, sessionKey, splitLabel, winSessionKey, winTitle, type HostInfo } from "../hosts";
+import { agentsOf, connKey, defaultAgentOf, sessionKey, sessionName, splitLabel, winSessionKey, winTitle, type HostInfo } from "../hosts";
 import { focusedOf } from "../phone/model";
 import { status, type Session, type Status } from "../session";
 import type { State, Win } from "../store";
 import { costText } from "../forms/settings";
 import * as wm from "../wm";
 import { previousOf, type Logged } from "../recent";
+import { sessionSnippet } from "../sessions";
 
 export interface NavSession {
   key: string;
   s: Session;
   status: Status;
-  title: string; // the session's title, else its folder's name
+  title: string; // its name: its title, else its folder's name (hosts.ts sessionName)
+  snippet: string; // what it asks, else its last message (sessions.ts sessionSnippet); "" when unknown
   win?: string; // its window, if it has one on the desk; none: closed, still running
   current: boolean; // its window is the focused one
   at?: number; // its last activity (ms), from its host's log; unknown: never folded
@@ -62,8 +64,6 @@ export interface NavModel {
   working: number;
 }
 
-const base = (p: string) => p.replace(/\/+$/, "").slice(p.replace(/\/+$/, "").lastIndexOf("/") + 1) || p || "/";
-
 type NavState = Pick<State, "wins" | "layout" | "sessions" | "hosts" | "conns" | "host">;
 
 /** A closed idle session folds under "N older" after this long without activity. */
@@ -101,6 +101,13 @@ export function activityOf(logged: Record<string, Logged[]>): Map<string, number
   return m;
 }
 
+/** The hosts' logged sessions by key. */
+export function loggedByKey(logged: Record<string, Logged[]>): Map<string, Logged> {
+  const m = new Map<string, Logged>();
+  for (const ls of Object.values(logged)) for (const l of ls) m.set(sessionKey(l.host, l.agent, l.sessionId), l);
+  return m;
+}
+
 /**
  * The nav's sections. Sessions keep the order the desk took them in (a
  * list that reorders itself as agents start and stop working is hard to
@@ -109,6 +116,7 @@ export function activityOf(logged: Record<string, Logged[]>): Map<string, number
  */
 export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, now = Date.now()): NavModel {
   const at = activityOf(logged);
+  const logs = loggedByKey(logged);
   const focused = focusedOf(st.layout);
   const shownIds = new Set(wm.leaves(st.layout.root).map((l) => l.tabs[l.active]));
   const winOf = new Map<string, string>();
@@ -116,7 +124,7 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, no
 
   const sessions: NavSession[] = Object.entries(st.sessions).map(([key, s]) => {
     const win = winOf.get(key);
-    return { key, s, status: status(s), title: s.title?.trim() || base(s.cwd), win, current: !!win && win === focused, at: at.get(key) };
+    return { key, s, status: status(s), title: sessionName(s), snippet: sessionSnippet(s, logs.get(key)), win, current: !!win && win === focused, at: at.get(key) };
   });
   sessions.sort((a, b) => Number(a.status === "ended") - Number(b.status === "ended"));
 

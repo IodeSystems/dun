@@ -99,7 +99,7 @@ function FinderDialog({ host }: { host: string }) {
             setSel(0);
           }}
           onKeyDown={onKey}
-          placeholder={`Files @ ${host}; path:line goes to a line`}
+          placeholder={`Files @ ${host}`}
         />
         <div role="listbox" className="rows">
           {rows.map((r, i) => {
@@ -116,13 +116,6 @@ function FinderDialog({ host }: { host: string }) {
           {data && data.length === 0 && <div className="empty">No session roots on {host} yet: files are found in the working directories of its sessions.</div>}
           {data && data.length > 0 && rows.length === 0 && <div className="empty">No file matches.</div>}
           {data?.some((l) => l.truncated) && <div className="empty small">Some roots have more files than are listed.</div>}
-        </div>
-        <div className="hints">
-          <span>↑↓ choose</span>
-          <span>Enter open here</span>
-          <span>Ctrl Enter split right</span>
-          <span>Shift Enter split down</span>
-          <span>Esc close</span>
         </div>
       </div>
     </div>

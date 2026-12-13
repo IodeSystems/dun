@@ -53,7 +53,7 @@ interface Look {
 function look(st: store.State, id: string): Look {
   const w = st.wins[id];
   if (!w) return { title: "…", sub: "", dot: "none" };
-  const title = winTitle(w, st.host);
+  const title = winTitle(w, st.host, st.sessions);
   if (w.kind === "hosts") return { title, sub: st.hosts.map((h) => h.name).join(", "), dot: "none" };
   if (w.kind === "debug") return { title, sub: "Network, rendering, timings, errors", dot: "none" };
   if (w.kind === "editor") return { title, sub: w.path, dot: editor.hooks.status?.(w.host, w.path) ?? "none" };
@@ -62,7 +62,7 @@ function look(st: store.State, id: string): Look {
   if (w.kind === "browser") return { title, sub: w.host, dot: "none" };
   if (w.kind === "preview") return { title, sub: w.port ? `localhost:${w.port}${w.urlPath ?? "/"} · ${w.host}` : (w.path ?? ""), dot: "none" };
   const s = st.sessions[winSessionKey(w)];
-  return { title, sub: s?.title ? `${s.title} · ${w.cwd}` : w.cwd, dot: s ? status(s) : "disconnected" };
+  return { title, sub: w.cwd, dot: s ? status(s) : "disconnected" };
 }
 
 function waitingOf(st: store.State): string[] {

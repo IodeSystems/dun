@@ -10,18 +10,19 @@ import { openBrowser } from "../browser/open";
 import { IconBrowser, IconFiles, IconHosts, IconPlug, IconTerminal } from "../EmptyDesk";
 import { openMCP } from "../mcp/MCPPanel";
 import { pickFolder } from "../FolderPicker";
-import { tilde } from "../hosts";
-import { IdentIcon, WinIdentIcon } from "../Ident";
+import { sessionName } from "../hosts";
+import { IdentIcon } from "../Ident";
 import { identOf } from "../ident";
 import { openPrevious, openSessionList } from "../SessionList";
 import { sourceText, useLogged } from "../recent";
-import { statusWord } from "../sessions";
+import { oneLine, statusWord } from "../sessions";
 import * as store from "../store";
 import { openTerminal } from "../term/open";
 import { useHostsRefresh } from "../tiles/HostsTile";
 import { NoAgents } from "../agents/Agents";
 import { navModel, newSessionTarget, runningElsewhere, sessionTip, type NavHost, type NavSession, type NavWin, type NavWinKind } from "./model";
-import { menuProps, SessMenu, SessRow, useUi } from "./SessRows";
+import { menuProps, SessMenu, SessRow, StatusDot, useUi } from "./SessRows";
+import { showsSnippet, useSnippetMode } from "./snippet";
 import "./nav.css";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
@@ -30,8 +31,6 @@ import { HostStatusNote, useHostStatus } from "../relay/hoststatus";
 import { UpdateBadge } from "../tiles/Updates";
 
 type How = "tab" | "right" | "down";
-
-const base = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p || "/";
 
 export interface SideNavProps {
   /** rail: the desktop's, beside the tiles; drawer: the phone's. */
@@ -60,6 +59,7 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
   const m = navModel(st, logged);
   const elsewhere = runningElsewhere(logged, st.sessions);
   const ui = useUi();
+  const snipMode = useSnippetMode();
   const [showOlder, setShowOlder] = useState(false);
   const how: How = variant === "drawer" ? "tab" : "right";
   const done = (f: () => void) => () => {
@@ -77,13 +77,11 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
       </>
     );
 
-  const home = (host: string) => store.homeOf(host, st);
   return (
     <div className="navBody">
       <section className="navSec" aria-labelledby="navSessions">
         <h2>
           <span id="navSessions">Sessions</span>
-          {m.sessions.length > 0 && <span className="navCount">{m.sessions.length}</span>}
           <span className="grow" />
           {m.clearable.length > 0 && (
             <button
@@ -104,7 +102,7 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
         ) : (
           <ul className="navList">
             {m.listed.map((n) => (
-              <SessRow key={n.key} n={n} home={home(n.s.host)} size={variant === "drawer" ? 24 : 18} onOpen={openSession(n)} ask={ui.ask} />
+              <SessRow key={n.key} n={n} onOpen={openSession(n)} ask={ui.ask} />
             ))}
             {m.older.length > 0 && (
               <li>
@@ -116,7 +114,7 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
                 </button>
               </li>
             )}
-            {showOlder && m.older.map((n) => <SessRow key={n.key} n={n} home={home(n.s.host)} size={variant === "drawer" ? 24 : 18} onOpen={openSession(n)} ask={ui.ask} />)}
+            {showOlder && m.older.map((n) => <SessRow key={n.key} n={n} onOpen={openSession(n)} ask={ui.ask} />)}
           </ul>
         )}
         {elsewhere.length > 0 && (
@@ -124,18 +122,18 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
             <h3 className="navSubHead">Running elsewhere</h3>
             <ul className="navList" aria-label="Sessions running elsewhere">
               {elsewhere.map((l) => {
-                const tip = `${l.title || l.prompt || l.sessionId} · ${sourceText(l)} · ${l.agent} @ ${l.host}: open it here too`;
+                const st = l.state === "busy" ? "working" : l.state === "asking" ? "waiting" : "idle";
+                const snip = showsSnippet(snipMode, st) ? oneLine(l.last || l.prompt || "") : "";
+                const tip = `${sessionName(l)} · ${sourceText(l)} · ${l.agent} @ ${l.host} · ${l.cwd}: open it here too`;
                 return (
                   <li key={l.host + "/" + l.sessionId}>
                     <button className="navRow navSess closed" onClick={done(() => openPrevious(l, how))} aria-label={tip} title={tip}>
-                      <span className="navSrc" aria-hidden>
-                        {(l.source || "dun").slice(0, 1).toUpperCase()}
-                      </span>
+                      <StatusDot status={st} />
                       <span className="navText">
-                        <span className="navLabel">{l.title || l.prompt || base(l.cwd)}</span>
-                        <span className="navSub">
-                          {sourceText(l)} · <span className="mono">{tilde(l.cwd, home(l.host)) || "~"}</span>
+                        <span className="navLine">
+                          <span className="navLabel">{sessionName(l)}</span>
                         </span>
+                        {snip && <span className="navSnip">{snip}</span>}
                       </span>
                     </button>
                   </li>
@@ -153,25 +151,19 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
         <section className="navSec" aria-labelledby="navWindows">
           <h2>
             <span id="navWindows">Windows</span>
-            <span className="navCount">{m.windows.length}</span>
           </h2>
           <ul className="navList">
-            {m.windows.map((w) => {
-              // Its folder under the title, unless the title already says it ("Terminal: ~").
-              const sub = w.detail ? tilde(w.detail, w.win.kind === "hosts" || w.win.kind === "debug" ? "" : home(w.win.host)) : "";
-              return (
-                <li key={w.id}>
-                  <button className={"navRow" + (w.current ? " on" : "")} onClick={openWin(w)} aria-current={w.current ? "true" : undefined} title={w.detail ? `${w.title} · ${w.detail}` : w.title}>
-                    <span className="navKind">{kindIcon(w.kind)}</span>
-                    <span className="navText">
-                      <span className="navLabel">{w.title}</span>
-                      {sub && !w.title.endsWith(sub) && <span className="navSub mono">{sub}</span>}
-                    </span>
-                    <WinIdentIcon win={w.win} size={14} />
-                  </button>
-                </li>
-              );
-            })}
+            {/* Its title says what it is ("Terminal: dun", "a.go"); its path is the tooltip. */}
+            {m.windows.map((w) => (
+              <li key={w.id}>
+                <button className={"navRow" + (w.current ? " on" : "")} onClick={openWin(w)} aria-current={w.current ? "true" : undefined} title={w.detail ? `${w.title} · ${w.detail}` : w.title}>
+                  <span className="navDot" aria-hidden />
+                  <span className="navText">
+                    <span className="navLabel">{w.title}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
           </ul>
         </section>
       )}
@@ -205,14 +197,15 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
   return (
     <div className={"navHost" + (up ? "" : " down")} aria-label={"Host " + h.name} role="group">
       <div className="navHostHead">
-        <span className={"dot " + (up ? "up" : "disconnected")} aria-label={up ? "reachable" : "unreachable"} />
+        {/* Only a host that is down shows a mark: a reachable one is the usual case. */}
+        <span className={"navDot" + (up ? "" : " disconnected")} role="img" aria-label={up ? "reachable" : "unreachable"} />
         <span className="navHostName" title={h.self ? `${h.name}: this gateway` : h.name}>
           {h.name}
         </span>
-        {h.self && <span className="navHostSelf">this gateway</span>}
         <UpdateBadge h={h.info} onOpen={done} />
         {hostless.active() && h.reachable && <PathBadge label={h.name} onOpen={done} />}
         <span className="grow" />
+        <span className="navHover">
         <button className="navIconBtn" disabled={!h.reachable || !h.home} aria-label={`Terminal on ${h.name}`} title={`Terminal on ${h.name}, in ${h.home || "its home"}`} onClick={done(() => openTerminal(h.name, h.home, how))}>
           <IconTerminal />
         </button>
@@ -222,6 +215,7 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
         <button className="navIconBtn" disabled={!h.reachable} aria-label={`MCP servers and rules on ${h.name}`} title={`MCP servers & rules on ${h.name}: for every agent's sessions`} onClick={done(() => openMCP({ host: h.name }))}>
           <IconPlug />
         </button>
+        </span>
       </div>
       {!h.self && <HostStatusNote name={h.name} onOpen={done} />}
       {!h.reachable && h.self && <p className="navHostErr">Unreachable{h.error ? `: ${h.error}` : ""}</p>}
@@ -236,15 +230,9 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
                 aria-label={`New session with ${a.what}${a.where ? ` (${a.where})` : ""} @ ${h.name}`}
                 title={`New session with ${a.what}${a.where ? ` · ${a.where}` : ""} @ ${h.name} (${a.state}${a.default ? ", the default" : ""})`}
               >
-                <span className="navAgentIcon" aria-hidden>
-                  {a.what.slice(0, 1).toUpperCase()}
-                </span>
+                <span className="navDot" aria-hidden />
                 <span className="navText">
                   <span className="navLabel">{a.what}</span>
-                  <span className="navSub">
-                    {a.where ? `${a.where} · ` : ""}
-                    {a.state}
-                  </span>
                 </span>
                 <span className="navNew">New session</span>
               </button>
@@ -285,9 +273,11 @@ function Rail({ m, how, openSession, openWin }: { m: ReturnType<typeof navModel>
           onClick={openSession(n)}
         >
           <IdentIcon skey={n.key} size={22} />
-          {n.status === "working" && <span className="railBadge"><span className="navSpin" /></span>}
-          {n.status === "waiting" && <span className="railBadge"><span className="navWait">!</span></span>}
-          {n.status === "disconnected" && <span className="railBadge"><span className="dot disconnected" /></span>}
+          {(n.status === "working" || n.status === "waiting" || n.status === "disconnected") && (
+            <span className="railBadge">
+              <StatusDot status={n.status} />
+            </span>
+          )}
         </RailBtn>
       ))}
       <RailBtn className="railMore" {...tipProps("Previous sessions…")} onClick={openSessionList}>
@@ -303,9 +293,11 @@ function Rail({ m, how, openSession, openWin }: { m: ReturnType<typeof navModel>
       {m.hosts.map((h) => (
         <RailBtn key={h.name} className={"railHost" + (h.reachable ? "" : " down")} {...tipProps(`${h.name}: ${h.reachable ? `${h.agents.length} agent${h.agents.length === 1 ? "" : "s"}` : "unreachable"}${h.self ? " · this gateway" : ""}`)} onClick={expand}>
           <IconHosts />
-          <span className="railBadge">
-            <span className={"dot " + (h.reachable ? "up" : "disconnected")} />
-          </span>
+          {!h.reachable && (
+            <span className="railBadge">
+              <StatusDot status="disconnected" />
+            </span>
+          )}
         </RailBtn>
       ))}
       {tip && (

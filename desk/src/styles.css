@@ -67,6 +67,9 @@ kbd, .mono, code, pre { font-family: var(--font-mono); }
 kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); border-radius: var(--r-1); background: var(--field); color: var(--text-2); }
 .mono { font-size: .93em; } /* mono runs large beside the UI face */
 .muted { color: var(--muted); }
+/* a path cut from the left (ClipPath.tsx): its end shows */
+.clipL { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.clipL > bdi { direction: ltr; unicode-bidi: isolate; }
 .small { font-size: var(--fs-sm); }
 .grow { flex: 1 1 auto; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -80,7 +83,6 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .desk { height: 100%; display: flex; flex-direction: column; position: relative; }
 .deskBody { flex: 1 1 auto; min-height: 0; display: flex; }
 .deskBody > main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; padding: var(--sp-1); }
-.desk > footer { display: flex; align-items: center; gap: var(--sp-1) var(--sp-4); padding: var(--sp-1) var(--sp-3); border-top: 1px solid #262a32; background: var(--field); color: var(--muted); flex-wrap: wrap; font-size: var(--fs-sm); }
 
 .split { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
 .split.col { flex-direction: column; }
@@ -100,6 +102,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 /* A long folder in the active tab gives way first, so the other tabs and the tile's buttons stay in reach. */
 .tabs > .tab { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .tab > .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tab > .tabCwd { flex: 0 1 auto; max-width: 28ch; }
 .tabs > .tbtn, .tabs > .tabAdd { flex: none; }
 .tile.focused .tab.on { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--ident, var(--accent)) 70%, transparent); }
 .tbtn { border: 0; padding: 2px var(--sp-2); margin-bottom: var(--sp-1); background: var(--line); color: var(--text-2); font-size: var(--fs-ui); }
@@ -339,7 +342,7 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .dropHint { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: rgba(17, 19, 24, .7); color: var(--accent); font-weight: 600; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .cSend.holding::after { animation: none; } }
 
-.keybar { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; gap: var(--sp-2) var(--sp-4); flex-wrap: wrap; max-width: 92%; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-3); background: var(--panel); border: 1px solid var(--line-focus); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); z-index: 45; font-size: var(--fs-ui); }
+.keybar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-3); white-space: nowrap; overflow: hidden; max-width: 96%; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-3); background: var(--panel); border: 1px solid var(--line-focus); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); z-index: 45; font-size: var(--fs-sm); } /* keyboard mode's keys, one line */
 .keybar strong { color: var(--accent); }
 .toast { position: absolute; left: 50%; bottom: 48px; transform: translateX(-50%); padding: var(--sp-2) var(--sp-4); border-radius: var(--r-2); background: #262d3b; border: 1px solid var(--line2); z-index: 40; }
 .toast.withAction { display: flex; align-items: center; gap: var(--sp-3); padding-right: var(--sp-2); }
@@ -353,9 +356,16 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .srow.on { background: var(--select); }
 .srow .label { flex: 1; }
 .srow .detail { color: var(--muted); font-size: var(--fs-sm); }
+/* a session's row: its name and folder (cut from the left), its last message under them */
+.srow.ssess { align-items: flex-start; }
+.srow.ssess .dot { margin-top: 7px; }
+.srow .stext { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.srow .sline { display: flex; align-items: baseline; gap: var(--sp-3); min-width: 0; }
+.srow .sline .label { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow .sline .where { flex: 1 1 0; min-width: 4ch; color: var(--faint); font-size: var(--fs-xs); }
+.srow .snip { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-sm); }
 .srow .kind { padding: 0 6px; border-radius: var(--r-1); color: var(--faint); font-size: var(--fs-xs); letter-spacing: .04em; text-transform: uppercase; }
 .empty { padding: var(--sp-3); color: var(--muted); }
-.hints { display: flex; gap: var(--sp-2) var(--sp-4); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-sm); flex-wrap: wrap; }
 
 /* The files window (tiles/FilesTile.tsx). */
 .files { display: flex; flex-direction: column; overflow: hidden; }

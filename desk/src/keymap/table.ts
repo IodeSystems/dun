@@ -1,5 +1,6 @@
-// The desk's keys, as the Keyboard shortcuts table, the palette's strip and
-// the bottom bar show them: one list, per platform.
+// The desk's keys, as the Keyboard shortcuts table and keyboard mode's bar
+// show them: one list, per platform. The one place the desk's help is: no
+// bar of hints stands on the desk or in the palette (Carl 2026-12-12).
 
 export interface KeyRow {
   keys: string;
@@ -16,7 +17,7 @@ export function paletteKeys(mac: boolean, altMeta: boolean): string[] {
   return ["Alt X", "Ctrl K"];
 }
 
-/** Keyboard mode's keys, for its bar and the palette's strip. */
+/** Keyboard mode's keys, for its bar while it is on. */
 export function modeKeys(): [string, string][] {
   return [
     ["h j k l / arrows", "focus"],
@@ -50,6 +51,20 @@ export function keyTable(mac: boolean, altMeta: boolean): KeySection[] {
         { keys: mac ? "⌘B, or Ctrl B outside a text box" : "Ctrl B outside a text box", what: "the side bar" },
         { keys: mac ? "⌘S" : "Ctrl S", what: "save the focused editor" },
         { keys: "In a text box", what: "the palette's commands (> Find a file, > Side bar) reach the rest" },
+      ],
+    },
+    {
+      title: "The palette and the file finder",
+      rows: [
+        { keys: "↑ ↓", what: "choose" },
+        { keys: "Enter", what: "open here" },
+        { keys: mac ? "⌘ Enter" : "Ctrl Enter", what: "open split right" },
+        { keys: "Shift Enter", what: "open split down" },
+        { keys: "@host", what: "only that host's (the palette)" },
+        { keys: ">", what: "commands (the palette)" },
+        { keys: "path:line", what: "go to a line (the file finder)" },
+        { keys: "Esc", what: "close" },
+        { keys: "", what: "Drag a tab to move it, split with it, or give it its own window." },
       ],
     },
     {

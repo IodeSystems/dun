@@ -1,3 +1,4 @@
+import { ClipPath } from "./ClipPath";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Toast } from "./Toast";
 import { useDeskLayers } from "./back";
@@ -13,8 +14,7 @@ import { identStyle, useWinIdent, WinIdentIcon } from "./Ident";
 import * as keys from "./keys";
 import { KeysHelp, KeysIntro } from "./keymap/KeysUI";
 import * as prefs from "./keymap/prefs";
-import { modeKeys, paletteKeys, resizeKeys } from "./keymap/table";
-import { navKey } from "./nav/SideNav";
+import { modeKeys, resizeKeys } from "./keymap/table";
 import { NavFoot, NavHead } from "./nav/NavEnds";
 import { NavModes } from "./nav/modes";
 import { NewSubprojectDialog } from "./projects/NewSubproject";
@@ -122,10 +122,8 @@ function Desk() {
   const layout = store.useStore((s) => s.layout);
   const mode = store.useStore((s) => s.mode);
   const switcher = store.useStore((s) => s.switcher);
-  const hints = store.useStore((s) => s.hints);
   const sidenav = store.useStore((s) => s.sidenav);
   prefs.usePrefs();
-  const pk = paletteKeys(prefs.mac, prefs.altIsMeta());
   const zoomed = layout.zoom ? wm.findLeaf(layout, layout.zoom) : undefined;
   return (
     <div className={"desk" + (mode ? " moding" : "")}>
@@ -143,30 +141,11 @@ function Desk() {
           {zoomed ? <Tile leaf={zoomed} /> : layout.root && <NodeView node={layout.root} />}
         </main>
       </div>
-      <footer>
-        {hints && (
-          <>
-            <span>
-              <kbd>{pk[0]}</kbd> palette, twice: keyboard mode (<kbd>h j k l</kbd> focus, <kbd>H J K L</kbd> move, <kbd>f</kbd> maximize, <kbd>r</kbd> resize, <kbd>o</kbd> own window)
-            </span>
-            <span>
-              <kbd>{navKey}</kbd> side bar
-            </span>
-            <span className="hintDrag">drag a tab: move, split, own window</span>
-          </>
-        )}
-        <button
-          className={"kbModeBtn" + (mode ? " on" : "")}
-          data-keymode
-          aria-pressed={!!mode}
-          title={`Keyboard mode: single keys for the tiles until Esc (${pk[0]} twice)`}
-          onClick={() => store.set({ mode: mode ? null : "window" })}
-        >
-          ⌨ Keyboard mode
-        </button>
-      </footer>
+      {/* No standing bar of key hints (Carl 2026-12-12: "Remove the overbearing
+          help"): the palette's Keyboard shortcuts (or ?) has them. Keyboard
+          mode says its keys in one line while it is on. */}
       {mode && (
-        <div className="keybar" role="status">
+        <div className="keybar" role="status" data-keymode>
           <strong>{mode === "resize" ? "RESIZE" : "KEYBOARD MODE"}</strong>
           {(mode === "resize" ? resizeKeys : modeKeys()).map(([k, d]) => (
             <span key={k}>
@@ -242,7 +221,7 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
   const active = leaf.tabs[leaf.active];
   const win = wins[active];
   const ident = identStyle(useWinIdent(win)); // the session's colour (Ident.tsx)
-  const titleOf = (id: string) => winTitle(wins[id], host);
+  const titleOf = (id: string) => winTitle(wins[id], host, sessions);
   const dotOf = (id: string) => {
     const w = wins[id];
     if (w?.kind === "editor") return editor.hooks.status?.(w.host, w.path) ?? "none";
@@ -267,7 +246,7 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
             <WinIdentIcon win={wins[id]} />
             {titleOf(id)}
             {popped[id] && <IconPopOut className="tabOut" title="In its own window" />}
-            {wins[id]?.kind === "session" && id === active && <span className="mono muted small"> {(wins[id] as any).cwd}</span>}
+            {wins[id]?.kind === "session" && id === active && <ClipPath className="tabCwd mono muted small" path={(wins[id] as any).cwd} home={store.homeOf((wins[id] as any).host)} />}
           </button>
         ))}
         {win?.kind === "terminal" && (

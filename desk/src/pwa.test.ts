@@ -88,13 +88,13 @@ describe("pageTitle", () => {
     return { wins: { w1: ws, t1: wt }, sessions, host: "box", layout, popout } as unknown as State;
   };
   it("names the desk's focused window, a session by its title", () => {
-    expect(pageTitle(st({ "box/fake/s1": sess("s1", { title: "Fix the build" }) }, "w1"))).toBe("Fix the build · fake — dun");
-    expect(pageTitle(st({}, "w1"))).toBe("alpha · fake — dun"); // no title yet: its folder
+    expect(pageTitle(st({ "box/fake/s1": sess("s1", { title: "Fix the build" }) }, "w1"))).toBe("Fix the build — dun");
+    expect(pageTitle(st({}, "w1"))).toBe("alpha — dun"); // no title yet: its folder's name
     expect(pageTitle(st({}, "t1"))).toBe("Terminal: vim — dun");
     expect(pageTitle({ wins: {}, sessions: {}, host: "box", layout: wm.empty, popout: null } as unknown as State)).toBe("dun");
   });
   it("names a pop-out by its one window", () => {
-    expect(pageTitle(st({ "box/fake/s1": sess("s1", { title: "Fix the build" }) }, "t1", "w1"))).toBe("Fix the build · fake");
+    expect(pageTitle(st({ "box/fake/s1": sess("s1", { title: "Fix the build" }) }, "t1", "w1"))).toBe("Fix the build");
   });
 });
 

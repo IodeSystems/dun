@@ -13,5 +13,3 @@ body.tabDragging iframe { pointer-events: none; }
 .tdPop.thin span { writing-mode: vertical-rl; transform: rotate(180deg); }
 .tdAsk { position: fixed; top: var(--sp-3); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); background: #262d3b; border: 1px solid var(--line2); border-radius: var(--r-3); box-shadow: 0 6px 20px rgb(0 0 0 / .45); pointer-events: auto; font-size: var(--fs-ui); }
 .tdAsk button { display: inline-flex; align-items: center; gap: 6px; }
-.desk > footer .hintDrag { color: var(--faint); }
-@media (max-width: 1279px) { .desk > footer .hintDrag { display: none; } } /* only where the bar has room for it */

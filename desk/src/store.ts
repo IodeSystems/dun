@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
-import { connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, type AgentInfo, type HostInfo } from "./hosts";
+import { connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, sessionName, type AgentInfo, type HostInfo } from "./hosts";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
 import { dropLogged, noteLocation, refreshLogged } from "./recent";
@@ -57,7 +57,6 @@ export interface State {
   wins: Record<string, Win>;
   layout: wm.Layout;
   mode: Mode;
-  hints: boolean; // the bottom bar's key hints (App.tsx), toggled from the palette
   sidenav: boolean; // the desktop's side navigation expanded, else its icon rail (nav/SideNav.tsx); Ctrl/Cmd+B
   switcher: boolean;
   desk: string;
@@ -86,7 +85,6 @@ let state: State = {
   wins: {},
   layout: wm.empty,
   mode: null,
-  hints: true,
   sidenav: true,
   switcher: false,
   desk: "Main",
@@ -107,7 +105,7 @@ export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   state = { ...state, ...p };
   if ("layout" in p || "wins" in p) state.mru = syncMru(state.mru, Object.keys(state.wins), focusedOf(state.layout));
   for (const f of subs) f();
-  if ("layout" in p || "wins" in p || "mru" in p || "hints" in p || "sidenav" in p) saveSoon();
+  if ("layout" in p || "wins" in p || "mru" in p || "sidenav" in p) saveSoon();
   if ("layout" in p || "wins" in p) attachShown();
 }
 
@@ -365,7 +363,7 @@ interface Saved {
   layout: wm.Layout;
   wins: Record<string, Win>;
   mru?: string[];
-  hints?: boolean;
+  hints?: boolean; // an older desk's key hints bar, no longer shown: read and ignored
   sidenav?: boolean;
   kept?: Kept[]; // sessions with no window, still running (sessions.ts)
 }
@@ -376,7 +374,7 @@ function saveNow(keepalive = false) {
   clearTimeout(saveTimer);
   saveTimer = undefined;
   if (state.popout) return; // a pop-out shows the desk's window; the desk is the desk's to save
-  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru, hints: state.hints, sidenav: state.sidenav, kept: keptOf(state) };
+  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru, sidenav: state.sidenav, kept: keptOf(state) };
   void api(`/desks/${encodeURIComponent(state.desk)}`, { method: "PUT", body: JSON.stringify(body), keepalive }).catch(() => {});
 }
 function saveSoon() {
@@ -425,7 +423,7 @@ async function loadDesk() {
       const i = order.indexOf(sessionKey(w.host, w.agent, w.sessionId));
       return i < 0 ? order.length : i;
     };
-    set({ wins, layout: saved.layout, mru: saved.mru ?? [], hints: saved.hints ?? true, sidenav: saved.sidenav ?? true });
+    set({ wins, layout: saved.layout, mru: saved.mru ?? [], sidenav: saved.sidenav ?? true });
     for (const w of sw.sort((a, b) => rank(a) - rank(b))) reattach(w);
     for (const k of kept) if (k.busy) void load(k.host, k.agent, k.sessionId, k.cwd, true, k.workspace || k.host);
   }
@@ -458,7 +456,7 @@ async function loadPopout(id: string) {
   loaded = true;
   if (!win) return set({ popoutDone: "missing" });
   const wins = migrateWins({ [id]: win }, state.host);
-  set({ wins, layout: wm.open(wm.empty, id), sidenav: false, hints: false });
+  set({ wins, layout: wm.open(wm.empty, id), sidenav: false });
   const w = wins[id];
   if (w?.kind === "session") reattach(w);
 }
@@ -1139,7 +1137,7 @@ export function leaveSession(w: Win | undefined): Promise<void> {
   return Promise.race([asked, new Promise<void>((r) => setTimeout(r, 1500))]);
 }
 
-const KEEPS_RUNNING = "Closed the window; the session keeps running. The side bar, or the palette (Alt X, ⌘K), opens it again.";
+const KEEPS_RUNNING = "Closed; the session keeps running.";
 
 /**
  * The session whose last window id is, when closing it leaves the session
@@ -1341,7 +1339,7 @@ export function releaseSessions(keys: string[], quiet = false): Released | null 
     for (const h of hosts) void refreshLogged(h, true); // Previous sessions lists them now
   });
   if (!quiet) {
-    const one = gone.length === 1 ? `“${gone[0].title?.trim() || gone[0].cwd.replace(/\/+$/, "").split("/").pop() || gone[0].id}”` : `${gone.length} sessions`;
+    const one = gone.length === 1 ? `“${sessionName(gone[0])}”` : `${gone.length} sessions`;
     toast(`Removed ${one} from the list. Previous sessions… has ${gone.length === 1 ? "it" : "them"}.`, { label: "Undo", run: () => restoreSessions(r) });
   }
   return r;

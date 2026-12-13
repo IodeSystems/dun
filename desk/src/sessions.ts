@@ -7,8 +7,9 @@
 // closes (emptyclose.ts). Only End, which asks
 // first, ends it (store.endSession).
 
-import { winSessionKey } from "./hosts";
-import { status, type Session, type Status } from "./session";
+import { sessionName, winSessionKey } from "./hosts";
+import type { Logged } from "./recent";
+import { askTitle, status, type Session, type Status } from "./session";
 import type { State, Win } from "./store";
 import * as wm from "./wm";
 
@@ -42,14 +43,16 @@ export function sessionWin(st: Pick<State, "wins" | "layout">, key: string): Ses
 /**
  * Every session the desk holds, each with its window if it has one: those
  * waiting on the person first, then working, idle, disconnected, ended;
- * among equals, those with a window first, then by agent, host and directory.
+ * among equals, the most recently active first (at: each one's last
+ * activity, ms, by key), then those with a window, then by key.
  */
-export function sessionRows(st: Pick<State, "wins" | "layout" | "sessions">): SessionRow[] {
+export function sessionRows(st: Pick<State, "wins" | "layout" | "sessions">, at?: Map<string, number>): SessionRow[] {
   const shown = new Map<string, string>();
   for (const w of Object.values(st.wins)) if (w.kind === "session" && wm.leafOf(st.layout, w.id)) shown.set(winSessionKey(w), w.id);
+  const t = (k: string) => at?.get(k) ?? 0;
   return Object.entries(st.sessions)
     .map(([key, s]) => ({ key, s, status: status(s), win: shown.get(key) }))
-    .sort((a, b) => statusRank[a.status] - statusRank[b.status] || Number(!a.win) - Number(!b.win) || a.key.localeCompare(b.key));
+    .sort((a, b) => statusRank[a.status] - statusRank[b.status] || t(b.key) - t(a.key) || Number(!a.win) - Number(!b.win) || a.key.localeCompare(b.key));
 }
 
 /** The sessions with no window: closed, still running. */
@@ -113,9 +116,44 @@ export function reopened(st: State, key: string, how: "tab" | "right" | "down", 
   return { wins: { ...st.wins, [win.id]: win }, layout: wm.open(st.layout, win.id, st.phone ? "tab" : how) };
 }
 
-/** A session's one-line description: its title, else its directory. */
-export function sessionDetail(s: Session): string {
-  return s.title ? `${s.title} · ${s.cwd}` : s.cwd;
+export { sessionName };
+
+/** Text on one line, at most n characters, an ellipsis when cut. */
+export function oneLine(t: string, n = 200): string {
+  const l = t.replace(/\s+/g, " ").trim();
+  return l.length > n ? l.slice(0, n).trimEnd() + "…" : l;
+}
+
+/** What starts the session's instructions when they ride in a prompt (internal/acpgw/procenv.go instrBlock). */
+const INSTR_HEADER = "[Instructions for this session";
+
+/**
+ * A session's last message on one line: its newest agent reply or the
+ * person's prompt, whichever came last, from what the desk holds of it.
+ * Only what the person or the agent said: not a project's instructions,
+ * another session's message or the session's instructions (the gateway's,
+ * as internal/acpgw/sessions.go lastMessage skips them). Undefined when it
+ * holds none (a session not attached since a reload).
+ */
+export function lastMessage(s: Pick<Session, "items">): { who: "agent" | "user"; text: string } | undefined {
+  for (let i = s.items.length - 1; i >= 0; i--) {
+    const it = s.items[i];
+    if (it.kind === "user" && (it.instr || it.from)) continue;
+    if ((it.kind === "agent" || it.kind === "user") && it.text.trim() && !it.text.trimStart().startsWith(INSTR_HEADER)) return { who: it.kind, text: oneLine(it.text) };
+  }
+  return undefined;
+}
+
+/**
+ * The line under a session's name in the side bar and the switcher: what
+ * it asks while it waits on the person, else its last message (the desk's,
+ * else its host's log's, l), else nothing.
+ */
+export function sessionSnippet(s: Pick<Session, "items" | "ask"> | undefined, l?: Pick<Logged, "last" | "prompt">): string {
+  if (s?.ask) return oneLine(askTitle(s.ask));
+  const m = s && lastMessage(s);
+  if (m) return m.text;
+  return oneLine(l?.last || l?.prompt || "");
 }
 
 export const statusWord: Record<Status, string> = { waiting: "waiting on you", working: "working", idle: "idle", disconnected: "reconnecting", detached: "not attached", ended: "ended" };

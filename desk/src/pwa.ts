@@ -16,7 +16,7 @@
 // desk does nothing offline (docs/decisions.md).
 
 import { focusedOf } from "./phone/model";
-import { winSessionKey, winTitle } from "./hosts";
+import { winTitle } from "./hosts";
 import { status, type Session } from "./session";
 import * as store from "./store";
 
@@ -27,19 +27,14 @@ export function waitingCount(sessions: Record<string, Session>): number {
   return n;
 }
 
-const base = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p || "/";
-
 /**
- * A window's title for the browser's window: a session by its own title
- * (else its folder) and agent; the others as their tabs say.
+ * A window's title for the browser's window: as its tab says (a session's
+ * name: its title, else its folder's name; hosts.ts sessionName).
  */
 export function windowLabel(st: Pick<store.State, "wins" | "sessions" | "host">, id: string | undefined): string {
   const w = id ? st.wins[id] : undefined;
   if (!w) return "";
-  if (w.kind !== "session") return winTitle(w, st.host);
-  const s = st.sessions[winSessionKey(w)];
-  const title = s?.title?.trim() || base(w.cwd);
-  return `${title} · ${w.agent}`;
+  return winTitle(w, st.host, st.sessions);
 }
 
 /** The page's title: a pop-out's one window; the desk's focused window, then dun. */

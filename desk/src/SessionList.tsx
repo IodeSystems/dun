@@ -5,9 +5,10 @@
 // closed ones.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { tilde } from "./hosts";
+import { ClipPath } from "./ClipPath";
+import { sessionName } from "./hosts";
 import { ago, cleanUpEmpty, hasMoreDund, listedInfoOf, moreDund, previousOf, sourceText, useDundInfo, useEmptyLogs, useLogged, type Logged } from "./recent";
-import { sessionDetail, sessionRows, statusWord, type SessionRow } from "./sessions";
+import { oneLine, sessionRows, sessionSnippet, statusWord, type SessionRow } from "./sessions";
 import * as store from "./store";
 
 export function SessionList({ rows, onOpen, how = "right", autoFocus = false }: { rows: SessionRow[]; onOpen?: () => void; how?: "tab" | "right" | "down"; autoFocus?: boolean }) {
@@ -27,13 +28,12 @@ export function SessionList({ rows, onOpen, how = "right", autoFocus = false }: 
         };
         return (
           <li key={r.key} className={"sessRow" + (asking === r.key ? " asking" : "")}>
-            <button className="sessMain" onClick={open} ref={i === 0 ? first : undefined} aria-label={`${r.win ? "Show" : "Open"} ${s.agent} @ ${s.host}, ${statusWord[r.status]}`}>
+            <button className="sessMain" onClick={open} ref={i === 0 ? first : undefined} aria-label={`${r.win ? "Show" : "Open"} ${sessionName(s)} (${s.agent} @ ${s.host}), ${statusWord[r.status]}`}>
               <span className={"dot " + r.status} />
               <span className="sessText">
-                <span className="sessLabel">
-                  {s.agent} <span className="muted">@ {s.host}</span>
-                </span>
-                <span className="sessDetail mono">{tilde(sessionDetail(s), store.homeOf(s.host))}</span>
+                <span className="sessLabel">{sessionName(s)}</span>
+                {sessionSnippet(s) && <span className="sessDetail">{sessionSnippet(s)}</span>}
+                <ClipPath className="sessDetail mono" path={s.cwd} home={store.homeOf(s.host)} />
               </span>
               <span className={"sessState " + r.status}>{r.win ? statusWord[r.status] : r.status === "ended" ? "ended" : "closed · " + statusWord[r.status]}</span>
             </button>
@@ -84,7 +84,7 @@ export function PreviousList({ rows, onOpen, how = "right" }: { rows: Logged[]; 
           onOpen?.();
           openPrevious(l, how);
         };
-        const cwd = tilde(l.cwd, store.homeOf(l.host));
+        const snip = oneLine(l.last || l.prompt || "");
         const mark = sourceText(l);
         const running = l.live || l.status === "live" || l.status === "idle";
         return (
@@ -92,18 +92,17 @@ export function PreviousList({ rows, onOpen, how = "right" }: { rows: Logged[]; 
             <button
               className="sessMain"
               onClick={open}
-              aria-label={`Open the ${l.dund ? "dun" : l.listed ? l.source : "earlier"} session ${l.title || l.prompt || l.sessionId}${mark ? ` (${mark})` : ""} with ${l.agent} @ ${l.host}`}
+              aria-label={`Open the ${l.dund ? "dun" : l.listed ? l.source : "earlier"} session ${sessionName(l)}${snip ? `: ${snip}` : ""}${mark ? ` (${mark})` : ""} with ${l.agent} @ ${l.host}`}
               title={l.listed ? (l.inUse ? `${l.source} may have this session open elsewhere (${l.clients?.join(", ") || "it changed just now"}): opening offers a fork` : `One of ${l.source}'s sessions on ${l.host}: opening resumes it`) : l.dund ? `A dun session on ${l.host}, started from ${l.source || "dun"}: opening it ${l.status === "saved" ? "resumes it" : "attaches to it, alongside " + (l.clients?.join(", ") || "its engine")}` : undefined}
             >
               <span className={"dot " + (l.state === "busy" ? "working" : l.state === "asking" ? "waiting" : running ? "idle" : "none")} />
               <span className="sessText">
                 <span className="sessLabel">
                   {mark && <span className={"srcMark" + (l.dund || l.listed ? " " + (l.inUse ? "inuse" : (l.status ?? "saved")) : "")}>{mark}</span>}
-                  {l.title || l.prompt || <span className="muted">No prompt yet</span>}
+                  {sessionName(l)}
                 </span>
-                <span className="sessDetail mono">
-                  {l.agent} · {cwd}
-                </span>
+                {snip && <span className="sessDetail">{snip}</span>}
+                <ClipPath className="sessDetail mono" path={l.cwd} home={store.homeOf(l.host)} />
               </span>
               <span className="sessState">{(l.live ? "running · " : "") + ago(Date.parse(l.updated))}</span>
             </button>
@@ -340,7 +339,7 @@ export function ForkAsk() {
   return (
     <div className="scrim" onMouseDown={closeAsk}>
       <div className="forkAsk" role="dialog" aria-modal="true" aria-labelledby="forkAskTitle" onMouseDown={(e) => e.stopPropagation()}>
-        <h2 id="forkAskTitle">{l.title || l.prompt || "This session"}</h2>
+        <h2 id="forkAskTitle">{sessionName(l)}</h2>
         <p>
           This {l.source} session is {where}. It may be open in IntelliJ or another client. Resuming it here runs a second {l.source} on the same conversation, and the two diverge.
         </p>
