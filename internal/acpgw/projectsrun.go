@@ -104,19 +104,38 @@ func subprojectSection(text, which string) string {
 // effectiveSection is which's text in effect from folder dir up to top (both
 // included), and the file it is in; "" and "" when none has it.
 func effectiveSection(dir, top, which string) (string, string) {
+	return nearestText(dir, top, func(d string) (string, string) {
+		return sectionIn(d, func(text string) string { return subprojectSection(text, which) })
+	})
+}
+
+// nearestText walks from folder dir up to top (both included) and answers
+// the first folder's text that find gives, with its file; "" and "" when
+// none has it. The lookup the subprojects' instructions and the session
+// review's (review.go) share: the nearest folder wins.
+func nearestText(dir, top string, find func(d string) (text, file string)) (string, string) {
 	for d := filepath.Clean(dir); within(top, d); d = filepath.Dir(d) {
-		for _, name := range instructionFiles {
-			p := filepath.Join(d, name)
-			b, err := readHead(p, 1<<20)
-			if err != nil {
-				continue
-			}
-			if t := subprojectSection(string(b), which); t != "" {
-				return t, p
-			}
+		if t, f := find(d); t != "" {
+			return t, f
 		}
 		if d == top || filepath.Dir(d) == d {
 			break
+		}
+	}
+	return "", ""
+}
+
+// sectionIn is the first of folder d's instructionFiles in which section
+// finds text, and that file.
+func sectionIn(d string, section func(text string) string) (string, string) {
+	for _, name := range instructionFiles {
+		p := filepath.Join(d, name)
+		b, err := readHead(p, 1<<20)
+		if err != nil {
+			continue
+		}
+		if t := section(string(b)); t != "" {
+			return t, p
 		}
 	}
 	return "", ""

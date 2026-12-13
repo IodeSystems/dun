@@ -86,6 +86,7 @@ type Server struct {
 	projects *projectHub        // project folders and their subprojects (projects.go)
 	titles   *titleStore        // dun_rename's titles (names.go)
 	loops    *loopHub           // dun_loop's loops (loops.go)
+	marks    *markStore         // archived sessions and reviews (archive.go)
 	previews *previewHub        // links resolved to previews (preview.go)
 	reports  *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
 
@@ -115,6 +116,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.projects = newProjectHub(home)
 	s.titles = &titleStore{home: home}
 	s.loops = newLoopHub(s, home)
+	s.marks = &markStore{home: home}
 	s.previews = newPreviewHub()
 	s.reports = s.newReports()
 	s.mcpx.msg = s.msg

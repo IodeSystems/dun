@@ -73,6 +73,12 @@ type Agent struct {
 	titles   *titleStore
 	loopNote func(sid string) msg
 	loopStop func(sid string) bool // a desk's Stop loop (loops.go)
+	// sessionAct answers a desk's archive, unarchive and delete; unarchive
+	// clears an archive (a session/load opens it again); markOf is a
+	// session's marks as a note, nil for none (archive.go).
+	sessionAct func(c peer, m msg)
+	unarchive  func(sid string)
+	markOf     func(sid string) msg
 
 	mu sync.Mutex
 	// gone: no longer found on the host (agents.go): its live sessions run
@@ -705,6 +711,9 @@ func (s *session) broadcast(m msg, except peer) {
 
 // fromClient handles one message from a desk that has initialized.
 func (a *Agent) fromClient(c peer, m msg) {
+	if m.isRequest() && m.method() == "session/load" && a.unarchive != nil {
+		a.unarchive(m.sessionID()) // opening an archived session brings it back (archive.go)
+	}
 	if m.isRequest() && m.method() == "session/load" && a.restore(c, m) {
 		return // brought back from its log (restore.go)
 	}
@@ -780,6 +789,10 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 	}
 	if method == methodLeaveSession {
 		a.leaveSession(c, m, sid)
+		return
+	}
+	if (method == methodArchive || method == methodUnarchive || method == methodDelete) && a.sessionAct != nil {
+		a.sessionAct(c, m) // archive.go; on its own goroutine
 		return
 	}
 	if method == methodLoopStop && a.loopStop != nil { // loops.go
@@ -1157,12 +1170,17 @@ func (a *Agent) agentNote(p *process, m msg) {
 }
 
 // replayExtras records and sends what a session/load's replay lacks: the
-// gateway's own title of the session and its loop. a.mu is held.
+// gateway's own title of the session, its loop and its marks. a.mu is held.
 func (a *Agent) replayExtras(s *session) {
 	ms := a.gatewayTitle(s.id) // names.go
 	if a.loopNote != nil {
 		if n := a.loopNote(s.id); n != nil {
 			ms = append(ms, n)
+		}
+	}
+	if a.markOf != nil {
+		if n := a.markOf(s.id); n != nil {
+			ms = append(ms, n) // archive.go: a review's mark
 		}
 	}
 	for _, m := range ms {
