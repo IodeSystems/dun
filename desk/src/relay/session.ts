@@ -1,6 +1,6 @@
 // The tunnel's resumable session and its streams, the desk's side of
-// internal/tunnel/session.go and mux.go (the same frames; vectors.json has
-// encoded examples). A session outlives its transports: every data frame
+// agentkit's securelink Session and internal/tunnel/mux.go (the same
+// frames; vectors.json has encoded examples). A session outlives its transports: every data frame
 // is numbered and kept until the host acknowledges it, and a new transport
 // (a reconnect, with a new Noise handshake) gets what the host has not
 // received sent again. Streams over the session carry the desk's HTTP calls
@@ -86,6 +86,12 @@ export class Session {
     this.dropAcked(peerRecv);
     this.wire = wire;
     this.ackSent = this.recv;
+    // An ack first, always (as securelink's Go side does): it proves this
+    // side holds the new keys. A host whose old transport is still
+    // half-open keeps it until the new one sends a valid frame (a replayed
+    // handshake cannot), so a resume with nothing to resend would
+    // otherwise wait up to 30 s.
+    wire.send(encodeFrame(FRAME_ACK, 0, this.recv));
     for (const f of this.unacked) wire.send(encodeFrame(FRAME_DATA, f.seq, this.recv, f.data));
   }
 
