@@ -1,0 +1,18 @@
+# The beta gateway host: a host of the beta system, dialing the beta relay
+# only, its agents (the managed beta dun among them) working in
+# /home/dun-beta/projects. Its own desk listens on loopback only.
+[Unit]
+Description=dun-acp beta gateway host (hz-beta, on beta.dun.iodesystems.com)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=%h/staging/host.env
+WorkingDirectory=%h/projects
+ExecStart=%h/host/bin/dun-acp serve --relay https://beta.dun.iodesystems.com --name hz-beta --addr 127.0.0.1:7497 --unit dun-beta-host
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

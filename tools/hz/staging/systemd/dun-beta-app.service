@@ -1,0 +1,19 @@
+# beta.dun.iodesystems.com: the beta relay and hostless app, the role
+# dun-app.service plays for app.dun, on its own port, user, home and state.
+# The binary is the beta's, which dun-beta-app-update.timer keeps on the
+# newest beta (docs/relay.md "The beta channel").
+[Unit]
+Description=dun-acp beta relay and app (beta.dun.iodesystems.com)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=%h/staging/app.env
+ExecStart=%h/app/bin/dun-acp serve --hostless --addr 192.168.1.160:7491 --public-url https://beta.dun.iodesystems.com --invite-keys-file %h/app/invite-keys --state %h/app/home/relay --metrics-token-file %h/app/metrics.token
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
