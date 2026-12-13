@@ -2,7 +2,6 @@ package main
 
 import (
 	"go/token"
-	"os"
 	"strings"
 	"testing"
 )
@@ -135,24 +134,6 @@ func TestListingNameFormsSurviveAttestationParsing(t *testing.T) {
 	} else if !attestationAccepted(pyName, known) {
 		t.Errorf("attesting %q is refused", pyName)
 	}
-	// The jest shape must be present too when the toolchain is installed;
-	// its name form is the other slash-bearing shape the pin must cover.
-	jestBin := root + "/mobile/node_modules/.bin/jest"
-	if _, err := os.Stat(jestBin); err != nil {
-		t.Logf("mobile jest is not installed (%v); the jest name form is covered by the negative controls below instead", err)
-	} else {
-		found := false
-		for _, n := range names {
-			if strings.HasPrefix(n, "mobile/test/") {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("the TS toolchain is installed but no mobile/ jest test appears on the listing")
-		}
-	}
-
 	// Negative controls: the pin must discriminate, or it proves nothing.
 	knownSet := map[string]bool{}
 	knownSet["TestExample"] = true

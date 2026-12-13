@@ -71,7 +71,7 @@ jobs:
 
   # Every main that passes is the beta (Carl 2026-12-12; docs/relay.md "The
   # beta channel", docs/decisions.md): built as a release is (make
-  # dist-beta: linux/amd64, the desk and the web app embedded), stamped
+  # dist-beta: linux/amd64, dun-acp with the desk embedded), stamped
   # main.version=vX.Y.Z-beta.<run>.g<sha> main.channel=beta, and published
   # UNSIGNED with dun-beta-manifest.json to the prerelease tagged beta,
   # which is moved to this commit. No key is here and nothing is signed;
@@ -107,6 +107,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # pnpm and node build dun-acp's desk (make desk), which dist-beta embeds.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10

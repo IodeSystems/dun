@@ -28,7 +28,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30 # web build + the draft (the tests are ci.yml's)
+    timeout-minutes: 30 # the desk's build + the draft (the tests are ci.yml's)
     env:
       VERSION: ${{ inputs.version }} # used as "$VERSION": never pasted into a script
     steps:
@@ -61,8 +61,7 @@ jobs:
             exit 1
           fi
           echo "ci.yml passed on $sha"
-      # The web app is embedded in the release builds (make dist runs make
-      # webapp: mobile/ exported for the web), and dun-acp's desk (make desk).
+      # dun-acp's release build embeds the desk (make dist runs make desk).
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10
@@ -70,9 +69,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: |
-            mobile/pnpm-lock.yaml
-            desk/pnpm-lock.yaml
+          cache-dependency-path: desk/pnpm-lock.yaml
       - name: build
         run: make dist RELEASE_VERSION="$VERSION"
       - name: the draft

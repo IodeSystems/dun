@@ -5,7 +5,7 @@
 #
 # Usage: tools/doctor.sh [--fix] [--release] [target...]
 #   No targets checks everything; with targets, only the tools they need, and
-#   the exit code says whether they can run (make web/webapp call it so).
+#   the exit code says whether they can run.
 #   --release (make doctor RELEASE=1) checks the release and site tools too
 #   (gh, minisign, websign, hz-client): a full check without it notes them
 #   and does not fail on them, since building and testing need none.
@@ -34,8 +34,8 @@ os=$(uname -s)
 gover=$(awk '/^toolchain go/{sub("go","",$2); print $2; exit}' go.mod)
 gomin=$(awk '/^go /{print $2; exit}' go.mod) # older than this go cannot build at all
 [ -n "$gover" ] || gover=$gomin
-NODE_MAJOR=22 # mobile/ (expo) builds on node 22 LTS
-PNPM_MAJOR=10 # mobile/pnpm-lock.yaml is lockfileVersion 9.0
+NODE_MAJOR=22 # desk/ (vite) builds on node 22 LTS
+PNPM_MAJOR=10 # desk/pnpm-lock.yaml is lockfileVersion 9.0
 
 # Installed toolchains are found even before the shell's profile has them,
 # and again after --fix installs them.
@@ -132,14 +132,12 @@ run_checks() {
 			fi
 		fi
 	fi
-	if needed web webapp dist install notices; then
-		# node -e runs the binary: a broken dylib fails here, as it would under
-		# expo. Expo reads app.config.ts with node's own type stripping, which
-		# a distro node may be built without (Ubuntu's apt node is): no
-		# process.features.typescript, and expo export fails at its config.
-		check node "web, webapp, dist (expo export)" "$(brewfix node "make doctor FIX=1 (node $NODE_MAJOR from nodejs.org into /usr/local/node)")" \
-			node -e 'if(!process.features.typescript){console.log(process.version+" is built without TypeScript support (expo reads app.config.ts with it)");process.exit(1)}process.stdout.write(process.version)'
-		check pnpm "web, webapp, dist" "make doctor FIX=1 (npm i -g pnpm@$PNPM_MAJOR)" pnpm --version
+	if needed desk dun-acp test-desk dist dist-beta notices; then
+		# node -e runs the binary: a broken dylib fails here, as it would
+		# under vite.
+		check node "desk, dun-acp, dist (the desk's build)" "$(brewfix node "make doctor FIX=1 (node $NODE_MAJOR from nodejs.org into /usr/local/node)")" \
+			node -e 'process.stdout.write(process.version)'
+		check pnpm "desk, dun-acp, dist" "make doctor FIX=1 (npm i -g pnpm@$PNPM_MAJOR)" pnpm --version
 	fi
 	if needed stage release; then
 		reltool gh "stage, release" "$(brewfix gh 'make doctor FIX=1 (apt-get install gh)')" gh --version

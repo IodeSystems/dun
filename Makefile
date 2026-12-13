@@ -1,11 +1,7 @@
 # dun — build/install with a version + source stamp.
 #
 # `make install` builds the stamped binary into ~/.local/bin/dun (override with
-# BINDIR=…). It self-updates from this tree (cmd/dun/selfupdate.go). It also
-# runs `make web` when the installed web client is stale (missing, or a file
-# under mobile/ is newer than $(WEB_ROOT)/index.html) so dund finds it
-# without --web-root; when node or pnpm cannot run (make doctor) it prints a
-# note and skips that.
+# BINDIR=…). It self-updates from this tree (cmd/dun/selfupdate.go).
 #
 # `make doctor` checks the toolchain each target needs, running every tool
 # (a Homebrew node whose dylib was upgraded away is on PATH and still dead).
@@ -48,10 +44,7 @@ BINDIR  := $(HOME)/.local/bin
 # Where the launcher keeps the binary it builds. Must match tools/dun.sh.
 DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 
-# Where `make web` installs the built client that dund serves (--web-root).
-WEB_ROOT := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/dun/web
-
-.PHONY: doctor fresh-build build install install-launcher run test test-build test-vet test-go test-fixtures test-clients test-desk test-pinned test-pinned-all test-changed test-pkg test-list clean schema web ux webapp desk dun-acp notices dist dist-beta tag stage release sign-release site site-push
+.PHONY: doctor fresh-build build install install-launcher run test test-build test-vet test-go test-fixtures test-clients test-desk test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-beta tag stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -68,9 +61,6 @@ install: ## build the stamped binary into ~/.local/bin/dun (BINDIR=… to change
 	@mv -f $(BINDIR)/dun.tmp $(BINDIR)/dun
 	@echo "installed $(BINDIR)/dun @ $(VERSION)"
 	@case ":$$PATH:" in *":$(BINDIR):"*) ;; *) echo "note: $(BINDIR) is not on PATH";; esac
-	@if [ ! -f $(WEB_ROOT)/index.html ] || [ -n "$$(find mobile \( -path mobile/node_modules -o -path mobile/dist -o -path mobile/.expo \) -prune -o -type f -newer $(WEB_ROOT)/index.html -print -quit)" ]; then \
-	  if tools/doctor.sh web >/dev/null 2>&1; then $(MAKE) web; else echo "note: web client is stale but node or pnpm cannot run (make doctor); skipped (make web)"; fi; \
-	fi
 
 install-launcher: ## put the self-rebuilding launcher on PATH (dun is always the latest)
 	@mkdir -p $(dir $(DUN_BIN)) $(GOBIN)
@@ -186,7 +176,7 @@ test-pkg: ## test the packages P names (P=./internal/tui/...), make test's flags
 	@$(FIXTURES_MARK)
 	tools/parallel.sh '$(FIXTURES_BUILD)' 'go test $(P)'
 
-test-list: ## list every test in the corpus: Go, Python under examples/, jest under mobile/ (tools/testlist)
+test-list: ## list every test in the corpus: Go, and Python under examples/ (tools/testlist)
 	@go run ./tools/testlist
 
 # A UX walk: hermetic dun + stub LLM, recorded at each of the walk's sizes;
@@ -195,21 +185,6 @@ test-list: ## list every test in the corpus: Go, Python under examples/, jest un
 WALK ?= onboarding
 ux: ## walk dun as a new user (WALK=onboarding) → tmp/ux-run-*/
 	bin/ux $(WALK)
-
-schema: ## regenerate mobile/schema.graphql from dund's operations
-	go run ./cmd/dun dund schema > mobile/schema.graphql
-
-web: ## build the client (mobile/, react-native-web) and install it for dund's --web-root
-	@tools/doctor.sh web >/dev/null || tools/doctor.sh web
-	cd mobile && pnpm install --frozen-lockfile && pnpm export:web
-	@rm -rf $(WEB_ROOT).new && mkdir -p $(dir $(WEB_ROOT)) && cp -r mobile/dist $(WEB_ROOT).new
-	printf '{"v":"%s"}\n' "$$(date -u +%Y%m%dT%H%M%SZ)" > $(WEB_ROOT).new/version.json
-	@for b in $$(grep -oE '/_expo/[A-Za-z0-9_/.-]+\.(js|css)' $(WEB_ROOT).new/index.html | sort -u); do \
-	  [ -f "$(WEB_ROOT).new$$b" ] || { echo "make web: $$b is named by index.html but missing from the export; the live root is kept"; exit 1; }; \
-	done
-	@if [ -d $(WEB_ROOT) ]; then mv $(WEB_ROOT) $(WEB_ROOT).old; fi
-	@mv $(WEB_ROOT).new $(WEB_ROOT) && rm -rf $(WEB_ROOT).old
-	@echo "installed the web client → $(WEB_ROOT)"
 
 # Release builds: one tar.gz per binary (dun, dun-acp) and platform, and an
 # UNSIGNED dun-manifest.json (tools/mkmanifest: dun's and dun-acp's entries
@@ -243,22 +218,13 @@ desk: ## dun-acp's desk (desk/) → internal/acpgw/deskdist, which dun-acp's rel
 dun-acp: desk ## ./dun-acp with the desk built in (docs/dun-acp.md); a development build
 	go build -tags release -ldflags "-X main.version=$(VERSION)" -o dun-acp ./cmd/dun-acp
 
-webapp: ## the web app (mobile/, exported for the web) → internal/dundapi/webdist, which a release build embeds (pnpm, node)
-	@tools/doctor.sh webapp >/dev/null || tools/doctor.sh webapp
-	cd mobile && pnpm install --frozen-lockfile && pnpm run gen && pnpm run export:web
-	rm -rf internal/dundapi/webdist && cp -r mobile/dist internal/dundapi/webdist
-	printf '{"v":"%s"}\n' "$(VERSION)" > internal/dundapi/webdist/version.json
-	@for b in $$(grep -oE '/_expo/[A-Za-z0-9_/.-]+\.(js|css)' internal/dundapi/webdist/index.html | sort -u); do \
-	  [ -f "internal/dundapi/webdist$$b" ] || { echo "make webapp: $$b is named by index.html but missing from the export"; exit 1; }; \
-	done
-
 # make notices: the license check over every dependency a release ships (Go
-# modules linked into cmd/dun and cmd/dun-acp, mobile/'s and desk/'s
-# production npm packages) and THIRD_PARTY_NOTICES.md. It fails on an unknown
-# or non-allowed license (tools/notices). Needs mobile/node_modules and
-# desk/node_modules (make webapp and make desk install them). make
-# release runs it and puts the file in dist/<version>/ and every tarball.
-notices: ## check dependency licenses; write THIRD_PARTY_NOTICES.md (needs pnpm install in mobile/ and desk/)
+# modules linked into cmd/dun and cmd/dun-acp, desk/'s production npm
+# packages) and THIRD_PARTY_NOTICES.md. It fails on an unknown or
+# non-allowed license (tools/notices). Needs desk/node_modules (make desk
+# installs it). make release runs it and puts the file in dist/<version>/
+# and every tarball.
+notices: ## check dependency licenses; write THIRD_PARTY_NOTICES.md (needs pnpm install in desk/)
 	GOWORK=off go run ./tools/notices -o THIRD_PARTY_NOTICES.md
 
 # $(call archives,DIR,TARGETS,LDFLAGS): dun_<os>_<arch>.tar.gz and
@@ -278,7 +244,7 @@ define archives
 	done
 endef
 
-dist: webapp desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dist/<version>/ (RELEASE_VERSION=vX.Y.Z)
+dist: desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dist/<version>/ (RELEASE_VERSION=vX.Y.Z)
 	@case "$(RELEASE_VERSION)" in v[0-9]*.[0-9]*.[0-9]*-*|*-dirty|*-g*) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; esac
 	@if grep -q PLACEHOLDER release/minisign.pub; then echo; echo "WARNING: release/minisign.pub is the PLACEHOLDER: these builds can never update (aw4 issue i_1m5r9bx5a53x000taq6xar)"; echo; fi
 	rm -rf $(RELEASE_DIR) && mkdir -p $(RELEASE_DIR)
@@ -304,7 +270,7 @@ BETA_DIR     := dist/beta
 BETA_URL     := https://github.com/IodeSystems/dun/releases/download/beta
 BETA_LDFLAGS  = -s -w -X main.version=$(BETA_VERSION) -X main.channel=beta
 
-dist-beta: webapp desk ## the beta channel's builds + unsigned dun-beta-manifest.json → dist/beta/ (BETA_VERSION=vX.Y.Z-beta.N.g<sha>; ci.yml)
+dist-beta: desk ## the beta channel's builds + unsigned dun-beta-manifest.json → dist/beta/ (BETA_VERSION=vX.Y.Z-beta.N.g<sha>; ci.yml)
 	@case "$(BETA_VERSION)" in v[0-9]*.[0-9]*.[0-9]*-beta.[0-9]*) ;; *) echo "make dist-beta: BETA_VERSION=vX.Y.Z-beta.N.g<sha> (tools/beta-version.sh), not '$(BETA_VERSION)'"; exit 1;; esac
 	rm -rf $(BETA_DIR) && mkdir -p $(BETA_DIR)
 	GOWORK=off go run ./tools/notices -o $(BETA_DIR)/THIRD_PARTY_NOTICES.md

@@ -123,8 +123,7 @@ When Carl says to release vX.Y.Z (in this conversation):
    dist`: dun and dun-acp per platform, with the desk) with an unsigned
    manifest; clients never see drafts. It runs no tests and refuses a tag
    whose commit ci.yml has not passed. `make stage VERSION=vX.Y.Z` does the
-   same build locally when this machine can (its node must have TypeScript
-   support for the web app's expo export).
+   same build locally when this machine can (node and pnpm, for the desk).
 5. **Sign and publish: Carl approves.** `make release VERSION=vX.Y.Z` checks
    the draft against the tag (versions, every archive's sha256 and size, the
    tool pins, key_next), has the manifest signed, checks the signature as a

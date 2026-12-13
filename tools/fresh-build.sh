@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # make fresh-build: build this tree on a FRESH Ubuntu, from the instructions
 # alone (README "Build from source"): apt-get install make git, then make
-# doctor FIX=1, make build and make webapp. Proves the instructions are whole:
+# doctor FIX=1, make build and make desk. Proves the instructions are whole:
 # nothing from this machine's toolchain reaches the container, only the source.
 #
 # Usage: tools/fresh-build.sh [image]   (default ubuntu:24.04)
@@ -40,9 +40,9 @@ step "make build"
 make build
 ./dun --version
 
-step "make webapp"
-make webapp
-test -f internal/dundapi/webdist/index.html && echo "webdist ok"
+step "make desk"
+make desk
+test -f internal/acpgw/deskdist/index.html && echo "deskdist ok"
 
 if [ "$TEST" = 1 ]; then
 	step "make test"

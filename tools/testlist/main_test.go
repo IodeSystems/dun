@@ -97,20 +97,17 @@ func goOnlyPath(t *testing.T, goBin string) string {
 	return dir
 }
 
-// The shapes every stdout line must have: a bare Go identifier, a Python
-// unittest node-id under examples/, or a repo-relative jest test path
-// under mobile/test/. A status line or any other shape is a leak onto the
+// The shapes every stdout line must have: a bare Go identifier, or a Python
+// unittest node-id under examples/. A status line or any other shape is a leak onto the
 // name stream and fails the listing's reader.
 var (
 	lineGo = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	linePy = regexp.MustCompile(`^examples/.+\.py::[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*$`)
-	lineTS = regexp.MustCompile(`^mobile/test/.+\.test\.tsx?$`)
 )
 
 // TestTestListCoversNonGoCorpus is the proof test: the listing names the
-// whole corpus — the Python test under examples/ under its own node-id,
-// and (when the TS toolchain is installed) at least one jest test under
-// mobile/ — with nothing on stdout that is not a test name.
+// whole corpus — the Python test under examples/ under its own node-id —
+// with nothing on stdout that is not a test name.
 func TestTestListCoversNonGoCorpus(t *testing.T) {
 	t.Parallel() // the listing it reads is shared
 	root := repoRoot(t)
@@ -125,7 +122,7 @@ func TestTestListCoversNonGoCorpus(t *testing.T) {
 	seen := map[string]bool{}
 	for _, n := range lines {
 		switch {
-		case lineGo.MatchString(n), linePy.MatchString(n), lineTS.MatchString(n):
+		case lineGo.MatchString(n), linePy.MatchString(n):
 		default:
 			t.Errorf("stdout line is not a test name: %q", n)
 		}
@@ -138,27 +135,10 @@ func TestTestListCoversNonGoCorpus(t *testing.T) {
 	if !seen[want] {
 		t.Errorf("the Python test is missing from the listing: want %s", want)
 	}
-	jestBin := filepath.Join(root, "mobile", "node_modules", ".bin", "jest")
-	if _, err := os.Stat(jestBin); err != nil {
-		t.Logf("mobile jest is not installed (%v); skipping the TypeScript "+
-			"assertion per the convention for optional tools — install with "+
-			"`cd mobile && pnpm install` and rerun to cover it.", err)
-	} else {
-		found := false
-		for _, n := range lines {
-			if strings.HasPrefix(n, "mobile/test/") {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("the TS toolchain is installed but no mobile/ jest test appears on the listing")
-		}
-	}
 }
 
 // TestTestListDegradesWhenToolchainsMissing runs the entry point with only
-// the Go toolchain on PATH: the Python and jest sections must degrade with
+// the Go toolchain on PATH: the Python section must degrade with
 // a stderr note, exit status must stay 0, and stdout must hold nothing but
 // Go test names — no note may leak onto the name stream.
 //

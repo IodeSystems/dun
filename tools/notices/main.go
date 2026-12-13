@@ -2,19 +2,19 @@
 // writes the third-party notices that go in the release (aw4 issue
 // i_1m5r9bxcp1g4ayg6hx407n).
 //
-// A release binary links Go modules and embeds the web app (mobile/) with its
-// npm packages. MIT and BSD require their copyright notice in every copy,
+// A release binary links Go modules, and dun-acp embeds the desk (desk/) with
+// its npm packages. MIT and BSD require their copyright notice in every copy,
 // binaries included, and Apache-2.0 also requires each NOTICE file; a minified
 // bundle keeps none of them. So a release carries THIRD_PARTY_NOTICES.md, and
 // a dependency under a license that is not on the allow-list fails the build.
 //
-// Run from the repo root, after `pnpm install --frozen-lockfile` in mobile/:
+// Run from the repo root, after `pnpm install --frozen-lockfile` in desk/:
 //
 //	go run ./tools/notices -o THIRD_PARTY_NOTICES.md
 //
 // Go modules: the union over the release platforms of the modules the
-// release-tagged cmd/dun links, listed with GOWORK=off (the release builds
-// without a go.work). npm: the production dependencies of mobile/ and their
+// release-tagged cmd/dun and cmd/dun-acp link, listed with GOWORK=off (the
+// release builds without a go.work). npm: the production dependencies of desk/ and their
 // transitive production dependencies, walked from pnpm-lock.yaml; dev
 // dependencies build the bundle and are not shipped. The output is sorted and
 // carries no dates, so the same inputs give the same bytes.
@@ -129,7 +129,6 @@ type text struct{ File, Body string }
 
 func main() {
 	out := flag.String("o", "", "write the notices here (default: check only)")
-	mobile := flag.String("mobile", "mobile", "the web app's directory (pnpm-lock.yaml, node_modules)")
 	desk := flag.String("desk", "desk", "dun-acp's desk directory (pnpm-lock.yaml, node_modules); \"\" skips it")
 	exc := flag.String("exceptions", "tools/notices/exceptions.txt", "packages the owner approved despite their license")
 	flag.Parse()
@@ -157,7 +156,7 @@ func main() {
 		}
 		add(gp, gprob)
 	}
-	webs := []string{*mobile}
+	var webs []string
 	if *desk != "" {
 		webs = append(webs, *desk)
 	}
@@ -344,8 +343,8 @@ func keyName(key string) (name, version string) {
 	return k[:i], k[i+1:]
 }
 
-// npmPackages is mobile/'s production dependency tree: what the bundle can
-// contain. Dev tools (jest, codegen, tsc) build it and are not shipped.
+// npmPackages is dir's production dependency tree: what the bundle can
+// contain. Dev tools (vitest, tsc) build it and are not shipped.
 func npmPackages(dir string) ([]pkg, []string, error) {
 	lock, err := os.ReadFile(filepath.Join(dir, "pnpm-lock.yaml"))
 	if err != nil {
@@ -355,10 +354,10 @@ func npmPackages(dir string) ([]pkg, []string, error) {
 	if len(roots) == 0 || len(snaps) == 0 {
 		return nil, nil, fmt.Errorf("%s/pnpm-lock.yaml: no production dependencies read; the file's shape changed", dir)
 	}
-	// Where each name@version is installed. mobile/.npmrc hoists
-	// (node-linker=hoisted): top-level node_modules, with a nested
-	// node_modules where a version differs.
-	// desk/ uses pnpm's default layout instead: every package under
+	// Where each name@version is installed: a hoisted tree
+	// (node-linker=hoisted: top-level node_modules, with a nested
+	// node_modules where a version differs), or pnpm's default layout,
+	// desk/'s: every package under
 	// node_modules/.pnpm/<name>@<version>/node_modules/<name>.
 	installed := map[string]string{}
 	if err := scanModules(filepath.Join(dir, "node_modules"), installed); err != nil {
@@ -456,15 +455,10 @@ func npmPackages(dir string) ([]pkg, []string, error) {
 // buildOnly are packages that run in Node while the app is built and put none
 // of their code in the bundle. The walk neither lists them nor follows their
 // dependencies; a package they share with the shipped tree is still listed via
-// that other path. Each entry carries its evidence.
-var buildOnly = map[string]string{
-	// expo depends on both. The Metro config and CLI run the build: lightningcss
-	// (MPL-2.0, a Node native addon) is their CSS transform and is reachable
-	// only through @expo/metro-config (pnpm why lightningcss, 2026-11-23). A
-	// local `expo export --platform web` bundle has no lightningcss string.
-	"@expo/cli":          "build CLI; runs under Node, not in the bundle",
-	"@expo/metro-config": "Metro config used at build time; pulls lightningcss, a Node-only CSS minifier",
-}
+// that other path. Each entry carries its evidence. None since the web app
+// (mobile/, whose Expo build tools were the entries) was removed on
+// 2026-12-12: the desk's build tools are dev dependencies, never walked.
+var buildOnly = map[string]string{}
 
 // scanModules records every package under a node_modules directory, and
 // under the node_modules nested in each, as name@version -> directory. The

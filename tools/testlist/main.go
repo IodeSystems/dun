@@ -1,6 +1,5 @@
 // Command testlist names every test in dun's corpus, one per line on
-// stdout: the Go tests, the Python tests under examples/, and the jest
-// tests under mobile/. A listing reader (aw4's project ListTests, behind
+// stdout: the Go tests and the Python tests under examples/. A listing reader (aw4's project ListTests, behind
 // feature attestation and test listing) takes every non-empty stdout line
 // as a test name, so the shapes below are chosen to survive that reading:
 //
@@ -10,11 +9,9 @@
 //	        ParseTestRef — which splits a name at its last slash only when
 //	        the tail is a bare Go identifier — keeps the whole node-id as
 //	        one name.
-//	Jest    repo-relative test file paths: mobile/test/toolcalls.test.ts.
 //
-// Each section degrades on its own: a missing python3, node, or an
-// uninstalled mobile/node_modules skips that section with a note on stderr
-// and the run still exits 0 — a listing that half-runs beats one that
+// The Python section degrades on its own: a missing python3 skips it with
+// a note on stderr and the run still exits 0 — a listing that half-runs beats one that
 // refuses. The Go section is the backbone: if it fails, the run fails.
 //
 // Diagnostics go to stderr ONLY. The listing reader takes every non-empty
@@ -38,7 +35,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -126,8 +122,8 @@ func isDunModule(goMod string) bool {
 }
 
 // list prints the whole corpus to stdout and returns the exit status.
-// Sections run in a fixed order (Go, Python, jest) so the listing is
-// deterministic. A degraded Python or jest section is a stderr note and
+// Sections run in a fixed order (Go, Python) so the listing is
+// deterministic. A degraded Python section is a stderr note and
 // the run still exits 0; a failed Go section fails the run.
 //
 // Names are unique across the whole listing: `go test ./... -list .*`
@@ -167,7 +163,7 @@ func list(root string, stdout, stderr io.Writer) int {
 	for _, sec := range []struct {
 		name string
 		fn   func(string) ([]string, string, error)
-	}{{"python", pythonSection}, {"jest", jestSection}} {
+	}{{"python", pythonSection}} {
 		names, secNote, err := sec.fn(root)
 		if err != nil {
 			note("%s section: %v", sec.name, err)
@@ -277,54 +273,5 @@ func pythonSection(root string) ([]string, string, error) {
 		}
 	}
 	note := strings.TrimSpace(stderr.String())
-	return names, note, nil
-}
-
-// jestSection lists the jest tests under mobile/ as repo-relative paths.
-// Missing node, or mobile/node_modules not installed, degrades the section.
-func jestSection(root string) ([]string, string, error) {
-	if _, err := exec.LookPath("node"); err != nil {
-		return nil, "node not found; skipping the mobile/ section", nil
-	}
-	jestBin := filepath.Join(root, "mobile", "node_modules", ".bin", "jest")
-	if _, err := os.Stat(jestBin); err != nil {
-		return nil, "mobile/node_modules is not installed (cd mobile && pnpm install); skipping the mobile/ section", nil
-	}
-	cmd := exec.Command(jestBin, "--listTests")
-	cmd.Dir = filepath.Join(root, "mobile")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Sprintf("jest --listTests failed: %v: %s; skipping the mobile/ section", err, strings.TrimSpace(stderr.String())), nil
-	}
-	var names, dropped []string
-	s := bufio.NewScanner(bytes.NewReader(out))
-	for s.Scan() {
-		line := strings.TrimSpace(s.Text())
-		if line == "" {
-			continue
-		}
-		rel, relErr := filepath.Rel(root, line)
-		if relErr != nil || !strings.HasPrefix(rel, "mobile"+string(filepath.Separator)) {
-			dropped = append(dropped, line)
-			continue
-		}
-		if strings.HasSuffix(rel, ".test.ts") || strings.HasSuffix(rel, ".test.tsx") {
-			names = append(names, filepath.ToSlash(rel))
-		} else {
-			dropped = append(dropped, line)
-		}
-	}
-	note := ""
-	if len(dropped) > 0 {
-		note = "jest listing: dropped " + strconv.Itoa(len(dropped)) + " non-test line(s): " + strings.Join(dropped, " | ")
-	}
-	if extra := strings.TrimSpace(stderr.String()); extra != "" {
-		if note != "" {
-			note += "; "
-		}
-		note += "jest stderr: " + extra
-	}
 	return names, note, nil
 }
