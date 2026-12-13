@@ -40,10 +40,17 @@ func TestSessionsScreen(t *testing.T) {
 		t.Fatal("no refresh scheduled")
 	}
 	out := ansi.Strip(m.View().Content)
-	for _, want := range []string{"/sessions", "2 live sessions", "1 spinning", "1 stopped", "acp IntelliJ IDEA", "2 (1m)", "turn_state 1m", "SPINNING", "busy", "tui", "token 0s"} {
+	for _, want := range []string{"/sessions", "2 live sessions", "1 spinning", "1 stopped", "acp IntelliJ IDEA", "2 (1m)", "turn_state 1m", "SPINNING", "busy", "tui"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("screen lacks %q:\n%s", want, out)
 		}
+	}
+	// The busy row's age is measured at noteSessions' time.Now(), a few
+	// microseconds after the fixture stamped it, so whole seconds can read
+	// 0s or 1s depending on where a second boundary falls; anything else is
+	// a real failure.
+	if !strings.Contains(out, "token 0s") && !strings.Contains(out, "token 1s") {
+		t.Errorf("screen lacks %q:\n%s", "token 0s|1s", out)
 	}
 	if strings.Contains(out, "20261130-090000") {
 		t.Errorf("stopped session listed:\n%s", out)
