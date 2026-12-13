@@ -72,6 +72,7 @@ type Agent struct {
 	// lacks. Either may be nil.
 	titles   *titleStore
 	loopNote func(sid string) msg
+	loopStop func(sid string) bool // a desk's Stop loop (loops.go)
 
 	mu sync.Mutex
 	// gone: no longer found on the host (agents.go): its live sessions run
@@ -775,6 +776,11 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 	}
 	if method == methodLeaveSession {
 		a.leaveSession(c, m, sid)
+		return
+	}
+	if method == methodLoopStop && a.loopStop != nil { // loops.go
+		id := m["id"]
+		go func() { c.send(response(id, map[string]bool{"stopped": a.loopStop(sid)})) }() // it takes a.mu
 		return
 	}
 	if method == "session/fork" && sid != "" && a.sessions[sid] == nil && !a.shared() {

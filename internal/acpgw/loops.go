@@ -16,7 +16,7 @@ package acpgw
 //     drops its loop, logged.
 //   - The desks see a session's loop as a _dunacp/loop note ({sessionId,
 //     loop: {every, prompt, next, left} or null}), in its log, and in
-//     /sessions' rows.
+//     /sessions' rows; a desk stops it with _dunacp/loop/stop.
 
 import (
 	"context"
@@ -36,6 +36,8 @@ const (
 	noteLoop = "_dunacp/loop"
 	// metaLoop marks a loop's prompt block: {every}.
 	metaLoop = "dunacp/loop"
+	// methodLoopStop is a desk's Stop loop: {sessionId} → {stopped}.
+	methodLoopStop = "_dunacp/loop/stop"
 )
 
 // loopMin is the shortest every; loopIdle, how long the scheduler sleeps

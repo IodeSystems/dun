@@ -72,6 +72,7 @@ func (s *Server) addAgentLocked(name string, cfg AgentConfig) *Agent {
 	a.reg = s
 	a.titles = s.titles                                                  // names.go
 	a.loopNote = func(sid string) msg { return s.loops.note(name, sid) } // loops.go
+	a.loopStop = func(sid string) bool { return s.loops.stopLoop(name, sid) }
 	a.turnEnd = func(sid string) {
 		s.projects.turnEnded(name, sid)               // projectsrun.go
 		s.loops.turnEnded(name, sid)                  // loops.go

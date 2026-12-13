@@ -145,6 +145,11 @@ func TestLoopReplaceAndStop(t *testing.T) {
 	if out := gwTool(s, sid, "dun_loop_stop", map[string]any{}); !strings.Contains(out, "loop stopped") {
 		t.Fatalf("dun_loop_stop: %s", out)
 	}
+	gwTool(s, sid, "dun_loop", map[string]any{"prompt": "echo looped", "every": "2m"})
+	id := d.request(methodLoopStop, map[string]any{"sessionId": sid}) // the desk's Stop loop
+	if g, _ := d.until("the stop's answer", isResponse(id)); !strings.Contains(string(g.Result), `"stopped":true`) {
+		t.Fatalf("%s: %s %s", methodLoopStop, g.Result, g.Error)
+	}
 	if out := gwTool(s, sid, "dun_loop_stop", map[string]any{}); !strings.Contains(out, "no loop") {
 		t.Fatalf("dun_loop_stop again: %s", out)
 	}
