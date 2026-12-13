@@ -268,6 +268,9 @@ func scanLog(path string) (loggedSession, bool) {
 // hundred transcripts. A message is a run of chunks of one kind; a tool
 // call or a turn's end closes it, so an agent's reply is its text after
 // its last tool call. A message that starts before the tail is cut at it.
+// Only what the person or the agent said counts: a block the gateway
+// marked as its own (gatewayBlock: instructions, another session's
+// message, any dunacp/ mark but a steered message's) is skipped.
 func lastMessage(path string, size int64) (text, who string) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -295,15 +298,21 @@ func lastMessage(path string, size int64) (text, who string) {
 			Method string `json:"method"`
 			Params struct {
 				Update struct {
-					Kind    string `json:"sessionUpdate"`
+					Kind    string                     `json:"sessionUpdate"`
+					Meta    map[string]json.RawMessage `json:"_meta"`
 					Content struct {
-						Type string `json:"type"`
-						Text string `json:"text"`
+						Type string                     `json:"type"`
+						Text string                     `json:"text"`
+						Meta map[string]json.RawMessage `json:"_meta"`
 					} `json:"content"`
 				} `json:"update"`
 			} `json:"params"`
 		}
 		if json.Unmarshal(line, &m) != nil {
+			continue
+		}
+		u := m.Params.Update
+		if gatewayBlock(u.Meta) || gatewayBlock(u.Content.Meta) || strings.HasPrefix(u.Content.Text, instrHeader) {
 			continue
 		}
 		if m.Method == notePromptDone {
@@ -335,6 +344,20 @@ func lastMessage(path string, size int64) (text, who string) {
 		who = ""
 	}
 	return text, who
+}
+
+// instrHeader starts the session's instructions as a prompt block (procenv.go instrBlock).
+const instrHeader = "[Instructions for this session"
+
+// gatewayBlock is whether a chunk's _meta marks it as the gateway's own
+// (a dunacp/ key) rather than the person's: a steered message is theirs.
+func gatewayBlock(meta map[string]json.RawMessage) bool {
+	for k := range meta {
+		if strings.HasPrefix(k, "dunacp/") && k != metaSteered {
+			return true
+		}
+	}
+	return false
 }
 
 // fsDirs serves GET /fs/dirs?path=DIR: DIR's folders, for picking where a

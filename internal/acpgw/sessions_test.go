@@ -189,6 +189,18 @@ func TestLastMessage(t *testing.T) {
 	writeTestLog(t, s.Home, "fake", "asked", "/w/b", []string{
 		chunk("user_message_chunk", "one"), chunk("agent_message_chunk", "ok"), string(done), chunk("user_message_chunk", "and now the docs"),
 	}, now.Add(-2*time.Minute))
+	// The gateway's own blocks are not the last message: instructions,
+	// another session's message, any dunacp/ mark but a steered one.
+	marked := func(key, text string) string {
+		b, _ := json.Marshal(map[string]any{"method": "session/update", "params": map[string]any{"update": map[string]any{"sessionUpdate": "user_message_chunk", "content": map[string]any{"type": "text", "text": text, "_meta": map[string]any{key: map[string]any{}}}}}})
+		return string(b)
+	}
+	writeTestLog(t, s.Home, "fake", "marked", "/w/e", []string{
+		chunk("user_message_chunk", "go"), chunk("agent_message_chunk", "Went."), string(done),
+		marked("dunacp/instructions", "[Startup]\n\nrun make"), marked("dunacp/from", "[Message from x]\n\nhi"), marked("dunacp/rename", "name yourself"),
+		chunk("user_message_chunk", "[Instructions for this session, from dun-acp; they are not the person's message]\nbe brief"),
+	}, now.Add(-30*time.Second))
+	writeTestLog(t, s.Home, "fake", "steered", "/w/f", []string{chunk("user_message_chunk", "go"), chunk("agent_message_chunk", "Going."), marked("dunacp/steered", "and the docs")}, now.Add(-20*time.Second))
 	long := strings.Repeat("x", 300)
 	writeTestLog(t, s.Home, "fake", "long", "/w/c", []string{chunk("user_message_chunk", "go"), chunk("agent_message_chunk", long)}, now.Add(-time.Minute))
 	rows, _ := s.loggedSessions()
@@ -201,6 +213,12 @@ func TestLastMessage(t *testing.T) {
 	}
 	if g := got["asked"]; g != [2]string{"user", "and now the docs"} {
 		t.Errorf("asked: %q", g)
+	}
+	if g := got["marked"]; g != [2]string{"agent", "Went."} {
+		t.Errorf("marked: %q", g)
+	}
+	if g := got["steered"]; g != [2]string{"user", "and the docs"} {
+		t.Errorf("steered: %q", g)
 	}
 	if g := got["long"]; g[0] != "agent" || g[1] != strings.Repeat("x", 200)+"…" {
 		t.Errorf("long: %q", g)

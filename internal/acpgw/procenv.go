@@ -426,6 +426,6 @@ func (a *Agent) sessionEnv(token, sock string) []string {
 // instrBlock is the prompt route's prefix: a text block before the
 // person's own, which the log (and so the desk) never shows.
 func instrBlock(text string) json.RawMessage {
-	b, _ := json.Marshal(map[string]string{"type": "text", "text": "[Instructions for this session, from dun-acp; they are not the person's message]\n" + text})
+	b, _ := json.Marshal(map[string]string{"type": "text", "text": instrHeader + ", from dun-acp; they are not the person's message]\n" + text})
 	return b
 }
