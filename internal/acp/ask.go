@@ -92,6 +92,10 @@ func (s *session) permission(ctx context.Context, stop context.CancelFunc, a *pr
 		return
 	case resp.Outcome.Selected != nil:
 		s.presence() // the person picked
+		if a.Skip && resp.Outcome.Selected.OptionId == skipOptionID {
+			_ = s.send("", &proto.Answer{AskID: a.AskID, Skip: true})
+			return
+		}
 		v, ok := permAnswer(a, resp.Outcome.Selected.OptionId)
 		if !ok {
 			s.askText(a)
@@ -148,11 +152,27 @@ func permOptions(a *proto.Ask) []permOption {
 		}
 	}
 	var out []permOption
+	rejects := false
 	for i, o := range a.Options {
-		out = append(out, opt(i, o, optionKind(o)))
+		k := optionKind(o)
+		rejects = rejects || k == sdk.PermissionOptionKindRejectOnce
+		out = append(out, opt(i, o, k))
+	}
+	if a.Skip {
+		// Skip, last (the desk's choice list ends with it). Its own kind
+		// when a "no" has reject_once: an editor may collapse options by
+		// kind.
+		k := sdk.PermissionOptionKindRejectOnce
+		if rejects {
+			k = sdk.PermissionOptionKindRejectAlways
+		}
+		out = append(out, permOption{PermissionOption: sdk.PermissionOption{OptionId: skipOptionID, Name: "Skip", Kind: k}})
 	}
 	return out
 }
+
+// skipOptionID is the Skip option's id in a permission request.
+const skipOptionID = sdk.PermissionOptionId("skip")
 
 // permAnswer is the answer the option id sends; false for an id a's
 // request did not offer.
