@@ -3121,9 +3121,16 @@ list the main action comes first".
     last, muted **Skip**, which declines. A deadline is quiet text,
     "decides itself in 4:59 · then …". Multiple choice and forms with
     fields keep their fields, Send at the bottom right. Secrets are
-    handled as before. Optional fields read when present: a `oneOf`
-    entry's `description` and `_meta.dun.details` (or `optionDetails`) as
-    the detail line, and `_meta.dun.recommended` as one value or a list.
+    handled as before. dun's keys (`_meta.dun`, docs/acp.md "The choice
+    list"; `askMetaOf` in `forms/form.ts`): `options[].detail` is each
+    row's detail line (else a `oneOf` entry's `description`), the
+    recommended one (`recommended`, or an option's `recommended: true`)
+    starts highlighted; "Something else…" shows only when `freeText` is
+    not false, "Skip" only when `skip` is not false (without it Esc
+    cancels, which leaves dun's question open as text); "Question 2" when
+    `index` is above 1 (there is no total); the countdown counts
+    `timeoutSeconds` from when the desk first saw the form, else to
+    `deadline`.
   - **```ask and ```quiz fences** (`markdown/MdForm.tsx`): one question
     with one answer is a list; the rest keep fields and Send. The widget
     message's "Send this message?" (`markdown/WidgetMarkdown.tsx`) is
@@ -3566,8 +3573,10 @@ sends the agent, and the desk advertises it to the gateway.
 ### dun's asks: the rendering contract
 
 dun (`internal/acp/elicit.go`) sends a `dunctl ask` as a form with
-`_meta.dun`: `agent`, `question`, `seq`, `recommended` (the recommended
-choices), and, with `--timeout`, `deadline` (RFC 3339) and `onTimeout`.
+`_meta.dun`: `agent`, `question`, `options`, `recommended`, `freeText`,
+`skip`, `multi`, `index` (`seq` its older name), and, with `--timeout`,
+`deadline` (RFC 3339), `timeoutSeconds` and `onTimeout` (docs/acp.md
+"The choice list" has the table).
 For an editor that reads only the schema it also writes what it can into
 the text: the field's title names the recommendation ("Choose one
 (recommended: A)"), the default is the recommendation, the message starts

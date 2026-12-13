@@ -86,6 +86,7 @@ export function FormCard({ ask }: { ask: Ask; agent?: string; where?: string }) 
     ask.answer({ action: "accept", content: contentOf(form, values) });
   };
   const decline = () => ask.answer({ action: "decline" }); // Skip
+  const cancel = () => ask.answer({ action: "cancel" }); // Esc where there is no Skip
 
   const pickOther = (on: boolean, single: boolean) => {
     setOtherOn(on);
@@ -286,6 +287,9 @@ export function FormCard({ ask }: { ask: Ask; agent?: string; where?: string }) 
 
   const question = meta.question ?? form.message;
   const single = singleChoice(form);
+  // Skip (decline) when the agent offers it (dun: _meta.dun.skip), or says
+  // nothing; else Esc cancels, which leaves dun's question open as text.
+  const skips = meta.skip !== false;
   if (single) {
     const words = form.custom ? String(values[form.custom.field] ?? "") : "";
     return (
@@ -295,25 +299,25 @@ export function FormCard({ ask }: { ask: Ask; agent?: string; where?: string }) 
           question={question || single.title}
           context={
             <>
-              {meta.seq !== undefined && meta.seq > 1 && <div className="chTime">question {meta.seq}</div>}
+              {meta.index !== undefined && meta.index > 1 && <div className="chTime">Question {meta.index}</div>}
               {question && single.title !== question && single.title !== single.name && <div className="ffDesc">{single.title}</div>}
               {single.description && <div className="ffDesc">{single.description}</div>}
               <Deadline meta={meta} now={now} />
             </>
           }
-          choices={single.choices.map((c) => ({ id: c.value, label: c.label, detail: c.detail ?? meta.details[c.value], recommended: meta.recommended.includes(c.value) }))}
-          tail={[{ id: SKIP, label: "Skip", muted: true }]}
+          choices={single.choices.map((c) => ({ id: c.value, label: c.label, detail: meta.details[c.value] ?? c.detail, recommended: meta.recommended.includes(c.value) }))}
+          tail={skips ? [{ id: SKIP, label: "Skip", muted: true }] : []}
           onPick={(id) => {
             if (id === SKIP) return decline();
             const v = { ...values, [single.name]: id };
             if (form.custom) v[form.custom.field] = "";
             ask.answer({ action: "accept", content: contentOf(form, v) });
           }}
-          onCancel={decline}
-          escLabel="Esc skip"
+          onCancel={skips ? decline : cancel}
+          escLabel={skips ? "Esc skip" : "Esc cancel"}
           autoFocus={!document.activeElement || document.activeElement === document.body}
           text={
-            form.custom
+            form.custom && meta.freeText !== false
               ? {
                   label: "Something else…",
                   row: true,
@@ -342,7 +346,7 @@ export function FormCard({ ask }: { ask: Ask; agent?: string; where?: string }) 
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
-          decline();
+          (meta.skip !== false ? decline : cancel)();
         } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (e.target as HTMLElement).tagName !== "TEXTAREA" && (e.target as HTMLElement).tagName !== "BUTTON") {
           e.preventDefault();
           submit();
@@ -350,13 +354,19 @@ export function FormCard({ ask }: { ask: Ask; agent?: string; where?: string }) 
       }}
     >
       {question && <div className="chQ">{question}</div>}
-      {meta.seq !== undefined && meta.seq > 1 && <div className="chTime">question {meta.seq}</div>}
+      {meta.index !== undefined && meta.index > 1 && <div className="chTime">Question {meta.index}</div>}
       <Deadline meta={meta} now={now} />
       {form.unusable ? <div className="ffDesc">{form.unusable}</div> : form.fields.map(fieldView)}
       <div className="askButtons">
-        <button type="button" className="chEsc" onClick={decline} title="Leave the question unanswered: the agent decides (Esc)">
-          Esc skip
-        </button>
+        {meta.skip !== false ? (
+          <button type="button" className="chEsc" onClick={decline} title="Leave the question unanswered: the agent decides (Esc)">
+            Esc skip
+          </button>
+        ) : (
+          <button type="button" className="chEsc" onClick={cancel} title="Leave the question open (Esc)">
+            Esc cancel
+          </button>
+        )}
         {!form.unusable && (
           <button type="submit" className="primary" aria-disabled={tried && !ok} title="Send the answer (Enter)">
             Send

@@ -98,13 +98,33 @@ const ASK_USER = {
   requestedSchema: {
     type: "object",
     properties: {
-      db: { type: "string", oneOf: [{ const: "sqlite", title: "SQLite in memory", description: "fast; no docker needed" }, { const: "pg", title: "Postgres in docker" }] },
+      db: { type: "string", title: "Which database should the tests use?", description: "fast; no docker needed · matches production", enum: ["SQLite in memory", "Postgres in docker"] },
       other: { type: "string", title: "Your answer", _meta: { _askUserQuestionCustomAnswer: true } },
     },
     required: ["db"],
   },
-  _meta: { dun: { recommended: "sqlite", details: { pg: "matches production" }, deadline: new Date(Date.now() + 299_000).toISOString(), onTimeout: "it picks SQLite" } },
+  // As dun sends it (internal/acp/elicit.go askMeta; docs/acp.md "The choice list").
+  _meta: {
+    dun: {
+      question: "Which database should the tests use?",
+      agent: "dun",
+      options: [
+        { value: "SQLite in memory", detail: "fast; no docker needed", recommended: true },
+        { value: "Postgres in docker", detail: "matches production" },
+      ],
+      recommended: ["SQLite in memory"],
+      freeText: true,
+      skip: true,
+      multi: false,
+      index: 1,
+      deadline: new Date(Date.now() + 299_000).toISOString(),
+      timeoutSeconds: 299,
+      onTimeout: "it picks SQLite",
+    },
+  },
 };
+// The same question, closed (dunctl ask --closed), with no skip, the person's second since their prompt.
+const CLOSED = { ...ASK_USER, _meta: { dun: { ...ASK_USER._meta.dun, freeText: false, skip: false, index: 2, deadline: undefined, timeoutSeconds: undefined } } };
 
 describe("dun's ask_user, one choice", () => {
   it("is a choice list: details, recommended highlighted, Something else… second to last, Skip last; a quiet deadline", () => {
@@ -125,7 +145,7 @@ describe("dun's ask_user, one choice", () => {
   it("answers on a click, with no Submit", () => {
     act(() => root.render(<FormCard ask={ask("elicitation/create", ASK_USER)} />));
     act(() => rows()[1].click());
-    expect(answers).toEqual([{ action: "accept", content: { db: "pg" } }]);
+    expect(answers).toEqual([{ action: "accept", content: { db: "Postgres in docker" } }]);
   });
 
   it("sends the person's own words from Something else…", () => {
@@ -142,6 +162,17 @@ describe("dun's ask_user, one choice", () => {
     key("Escape");
     expect(answers).toEqual([{ action: "decline" }, { action: "decline" }]);
     expect(host.querySelector(".chEsc")!.textContent).toBe("Esc skip");
+    expect(host.textContent).not.toContain("Question 1");
+  });
+
+  it("offers no Something else… without freeText, no Skip without skip (Esc cancels), and says Question 2", () => {
+    act(() => root.render(<FormCard ask={ask("elicitation/create", CLOSED)} />));
+    expect(labels()).toEqual(["SQLite in memory", "Postgres in docker"]);
+    expect(host.querySelector(".chTextRow")).toBeNull();
+    expect(host.textContent).toContain("Question 2");
+    expect(host.textContent).not.toContain("decides itself");
+    key("Escape");
+    expect(answers).toEqual([{ action: "cancel" }]);
   });
 });
 
