@@ -6,6 +6,7 @@ package acpgw
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -20,22 +21,31 @@ import (
 )
 
 // maxListed bounds /sessions' answer; maxScan, how much of each log is
-// read for its first prompt and its title.
+// read for its first prompt and its title; maxTail, how much of its end
+// is read for its last message.
 var (
 	maxListed = 200
 	maxScan   = int64(256 << 10)
+	maxTail   = int64(64 << 10)
 )
 
 // loggedSession is one row of /sessions.
 type loggedSession struct {
-	Agent     string    `json:"agent"`
-	SessionID string    `json:"sessionId"`
-	Cwd       string    `json:"cwd"`
-	Title     string    `json:"title,omitempty"`  // the agent's session_info_update, if any in the scanned part
-	Prompt    string    `json:"prompt,omitempty"` // the first prompt's start
-	Updated   time.Time `json:"updated"`          // the log's last write
-	Size      int64     `json:"size"`
-	Live      bool      `json:"live"` // the gateway holds the session now
+	Agent     string `json:"agent"`
+	SessionID string `json:"sessionId"`
+	Cwd       string `json:"cwd"`
+	Title     string `json:"title,omitempty"`  // the agent's session_info_update, if any in the scanned part
+	Prompt    string `json:"prompt,omitempty"` // the first prompt's start
+	// Last is the start of the session's last message, from the log's end
+	// (lastMessage), and LastWho whose: "agent" (its reply) or "user" (a
+	// prompt with no reply yet). The side bar and the switcher show it
+	// under the session's name. Its time is Updated: a log's entries carry
+	// none, and its last write is the last message's or later.
+	Last    string    `json:"last,omitempty"`
+	LastWho string    `json:"lastWho,omitempty"`
+	Updated time.Time `json:"updated"` // the log's last write
+	Size    int64     `json:"size"`
+	Live    bool      `json:"live"` // the gateway holds the session now
 	// AgentSessionID is the agent's id when a rebuild gave it another (the
 	// log header's): a dun session's dund id, for the dedupe with dund's.
 	AgentSessionID string `json:"agentSessionId,omitempty"`
@@ -170,6 +180,9 @@ func (s *Server) loggedSessions() (out, empty []loggedSession) {
 			continue
 		}
 		row.Agent, row.Updated, row.Size, row.path = f.agent, f.fi.ModTime(), f.fi.Size(), f.path
+		if !row.empty {
+			row.Last, row.LastWho = lastMessage(f.path, f.fi.Size())
+		}
 		a := s.agent(f.agent)
 		a.mu.Lock()
 		row.Live = a.sessions[row.SessionID] != nil
@@ -247,6 +260,81 @@ func scanLog(path string) (loggedSession, bool) {
 		row.Prompt += "…"
 	}
 	return row, true
+}
+
+// lastMessage is the start of a log's last message (at most 200 bytes,
+// on one line) and whose it is, "agent" or "user", from the log's last
+// maxTail bytes only: a list of two hundred sessions does not read two
+// hundred transcripts. A message is a run of chunks of one kind; a tool
+// call or a turn's end closes it, so an agent's reply is its text after
+// its last tool call. A message that starts before the tail is cut at it.
+func lastMessage(path string, size int64) (text, who string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", ""
+	}
+	defer f.Close()
+	off := max(0, size-maxTail)
+	buf := make([]byte, size-off)
+	n, _ := f.ReadAt(buf, off)
+	buf = buf[:n]
+	if off > 0 {
+		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
+			buf = buf[i+1:] // a cut line
+		} else {
+			return "", ""
+		}
+	}
+	var cur strings.Builder
+	open := false // the last message takes more chunks of its kind
+	for _, line := range bytes.Split(buf, []byte{'\n'}) {
+		if !bytes.Contains(line, []byte(`"session/update"`)) && !bytes.Contains(line, []byte(notePromptDone)) {
+			continue // the header, a request, a response: skipped unparsed
+		}
+		var m struct {
+			Method string `json:"method"`
+			Params struct {
+				Update struct {
+					Kind    string `json:"sessionUpdate"`
+					Content struct {
+						Type string `json:"type"`
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"update"`
+			} `json:"params"`
+		}
+		if json.Unmarshal(line, &m) != nil {
+			continue
+		}
+		if m.Method == notePromptDone {
+			open = false
+			continue
+		}
+		var k string
+		switch m.Params.Update.Kind {
+		case "agent_message_chunk":
+			k = "agent"
+		case "user_message_chunk":
+			k = "user"
+		case "tool_call":
+			open = false
+			continue
+		default:
+			continue
+		}
+		if !open || k != who {
+			cur.Reset()
+			who, open = k, true
+		}
+		if m.Params.Update.Content.Type == "text" && cur.Len() < 400 {
+			cur.WriteString(m.Params.Update.Content.Text)
+		}
+	}
+	text = oneLine(cur.String(), 200)
+	if text == "" {
+		who = ""
+	}
+	return text, who
 }
 
 // fsDirs serves GET /fs/dirs?path=DIR: DIR's folders, for picking where a

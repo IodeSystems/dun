@@ -373,6 +373,9 @@ func (s *Server) dundRows(ctx context.Context, n int, logged []loggedSession) ([
 		}
 		row := loggedSession{Agent: a.Name, SessionID: r.ID, Cwd: r.Workspace, Prompt: oneLine(r.Last, 200),
 			Updated: r.LastActive, Dund: true, Clients: clientsText(r.Clients), State: r.State}
+		if row.Prompt != "" {
+			row.Last, row.LastWho = row.Prompt, "user" // dund's last request: its newest message the list has
+		}
 		switch {
 		case r.Status == "running" && r.Attached > 0:
 			row.Status = "live"

@@ -172,3 +172,51 @@ func TestFsDirs(t *testing.T) {
 		t.Errorf("relative: %d", code)
 	}
 }
+
+// A logged session's last message comes from the log's end: the agent's
+// reply after its last tool call, or a prompt with no reply yet, cut to
+// a line; a log longer than the tail is read from the tail only.
+func TestLastMessage(t *testing.T) {
+	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: "/bin/false"}}}, "tok", t.Logf)
+	s.Home = t.TempDir()
+	now := time.Now()
+	tool, _ := json.Marshal(map[string]any{"method": "session/update", "params": map[string]any{"update": map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1"}}})
+	done, _ := json.Marshal(map[string]any{"method": notePromptDone, "params": map[string]any{"sessionId": "x"}})
+	writeTestLog(t, s.Home, "fake", "replied", "/w/a", []string{
+		chunk("user_message_chunk", "fix it"), chunk("agent_message_chunk", "Looking."), string(tool),
+		chunk("agent_message_chunk", "Fixed the\n  handler; "), chunk("agent_message_chunk", "tests pass."), string(done),
+	}, now.Add(-3*time.Minute))
+	writeTestLog(t, s.Home, "fake", "asked", "/w/b", []string{
+		chunk("user_message_chunk", "one"), chunk("agent_message_chunk", "ok"), string(done), chunk("user_message_chunk", "and now the docs"),
+	}, now.Add(-2*time.Minute))
+	long := strings.Repeat("x", 300)
+	writeTestLog(t, s.Home, "fake", "long", "/w/c", []string{chunk("user_message_chunk", "go"), chunk("agent_message_chunk", long)}, now.Add(-time.Minute))
+	rows, _ := s.loggedSessions()
+	got := map[string][2]string{}
+	for _, r := range rows {
+		got[r.SessionID] = [2]string{r.LastWho, r.Last}
+	}
+	if g := got["replied"]; g != [2]string{"agent", "Fixed the handler; tests pass."} {
+		t.Errorf("replied: %q", g)
+	}
+	if g := got["asked"]; g != [2]string{"user", "and now the docs"} {
+		t.Errorf("asked: %q", g)
+	}
+	if g := got["long"]; g[0] != "agent" || g[1] != strings.Repeat("x", 200)+"…" {
+		t.Errorf("long: %q", g)
+	}
+	// Only the tail is read: a first prompt far back is not the last message.
+	defer func(v int64) { maxTail = v }(maxTail)
+	maxTail = 200
+	pad := strings.Repeat("y", 400)
+	writeTestLog(t, s.Home, "fake", "tail", "/w/d", []string{chunk("user_message_chunk", "early"), chunk("agent_message_chunk", pad), chunk("user_message_chunk", "late")}, now)
+	p := filepath.Join(s.Home, "logs", "fake", logFileName("tail"))
+	fi, _ := os.Stat(p)
+	if text, who := lastMessage(p, fi.Size()); who != "user" || text != "late" {
+		t.Errorf("tail: %q %q", who, text)
+	}
+	maxTail = 30 // a tail inside one line: nothing
+	if text, who := lastMessage(p, fi.Size()); who != "" || text != "" {
+		t.Errorf("cut: %q %q", who, text)
+	}
+}
