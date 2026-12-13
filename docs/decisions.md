@@ -7117,3 +7117,53 @@ Now it makes this tree's dun once and fetches the releases
   with the release cache empty too: the downloads); make test-go 52.9 s
   and 51.9 s, the two-worktree guard's either way.
 
+## The side bar shows only signals: a session's name, one status dot, the current one in weight (Carl 2026-12-12)
+
+Carl: "It's incredibly hard to tell the sessions apart. They should be the
+same name as their dir [...] I think less is more, focusing on minimizing
+visual information to the bare essentials and signal providing - things
+like borders or fancy componentry takes away from users' limited
+understanding complexity budget."
+
+- **A session is named by its folder** unless it has a title: `dun`, not
+  `fake @ devbox`, `~/local/src/iodesystems/dun` or its first prompt. One
+  function names it everywhere (`desk/src/hosts.ts sessionName`): the side
+  bar, the switcher, the session list, tile tabs, the browser window's
+  title, the phone. Two sessions in folders of one name are told apart by
+  the line under the name and by the switcher's folder.
+- **A row carries signals, nothing else.** The side bar draws a name, one
+  dot (waiting: amber; working: pulsing blue; reconnecting: a red ring;
+  idle: none) and the current row's weight. Removed: the identicon (kept
+  in the collapsed rail, where it is the only mark a session has), the
+  agent · folder line, the spinner and ! badges, "ended", the waiting
+  rows' tint, the current row's accent bar, the count chips, uppercase
+  headings, the boxes round Switch to… and the mode switch, the side bar's
+  and foot's borders, the green dot on every reachable host, "this
+  gateway", the agents' letter icons and state lines, the windows' kind
+  icons and paths. Each was either the same on every row (no signal) or
+  said what a tooltip can.
+- **Actions that are not the row's own show on hover or focus**: Remove N,
+  a host's Terminal, Browser and MCP, an agent's New session (always in
+  the phone's drawer: touch has no hover). Every function stays: open, the
+  ×, the menu, the swipe, End.
+- **The line under the name is a setting** (Carl, on the preview: "Make a
+  configuration for both"): Names only, While active (the default: only
+  under a session that waits on the person, what it asks, or works, its
+  last message), Always. It is what a session needs from the person, or
+  what it is doing; an idle row is its name. The switcher always shows it.
+- **A folder is cut from the left** (`ClipPath.tsx`, CSS `direction: rtl`
+  outside and the path isolated left-to-right inside): its end is what
+  tells folders apart.
+- **The last message is the gateway's from the log's last 64 KB**
+  (`internal/acpgw/sessions.go lastMessage`), not the whole transcript: a
+  list of two hundred sessions reads at most 64 KB of each. Only what the
+  person or the agent said counts; the gateway's own blocks (instructions,
+  another session's message, any `dunacp/` mark but a steered message's)
+  are skipped.
+- **No standing help** (Carl: "Remove the overbearing help"): the bottom
+  bar of key hints, the switcher's key strip and footer and the file
+  finder's footer are gone, and "Closed the window; …" is "Closed; the
+  session keeps running." Every key is in Keyboard shortcuts, one row of
+  the palette (or `?` alone); keyboard mode shows its keys in one line
+  while it is on. The saved desk's `hints` is read and ignored.
+

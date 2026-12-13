@@ -212,12 +212,15 @@ GraphQL API and is weak at dragging and resizing windows.
     is ∫, ⌥X is ≈), and the Alt bindings are then `Esc`, then the letter
     (`b f d w x y`, and Backspace), as Emacs's Esc prefix: the Esc
     stands for Meta for the next key only.
-  - **Discoverability**: the palette's strip lists keyboard mode's keys;
-    `> Keyboard shortcuts` shows the whole table (this platform's keys,
-    the Emacs keys and the settings); the bottom bar lists the main keys
-    (`> Key hints bar` hides them).
+  - **Discoverability**: **Keyboard shortcuts** (a palette row, found by
+    name or by `?` alone) shows the whole table (this platform's keys,
+    the palette's, the Emacs keys and the settings); keyboard mode shows
+    its keys in one line while it is on. No strip, footer or bottom bar
+    of hints stands on the desk (Carl 2026-12-12: "Remove the overbearing
+    help"); the bottom bar and its Keyboard mode button are gone
+    (keyboard mode is the palette key twice, or `> Keyboard mode`).
   - **The keyboard intro** (Carl 2026-12-11: "probably needs intro
-    tutorial"): four small steps in a card above the bottom bar, not a
+    tutorial"): four small steps in a card at the desk's foot, not a
     modal (it is not a dialog, so the desk keeps its keys): the palette
     (its first card says Shift Shift is gone), keyboard mode (`h` / `l`,
     `Esc`), a text box's Emacs keys, and where the table and settings
@@ -235,13 +238,28 @@ GraphQL API and is weak at dragging and resizing windows.
   - new sessions with any agent on any host;
   - desks and browsers.
 
-  Sessions waiting on the person come first.
+  A session's row is its name (its title, else its folder's name:
+  `hosts.ts sessionName`), its folder cut from the left so its end shows
+  (`…/clients/acme/dun`, `ClipPath.tsx`), and under them one line: what
+  it asks while it waits on the person, else its last message (the
+  desk's, else its gateway's `/sessions` `last`, read from the log's last
+  64 KB). Waiting first, then working, then the rest newest first; the
+  desk's sessions before the earlier ones its hosts have logs of. The
+  search matches a session's name, folder, agent and host fuzzily, and
+  its last message by what it contains (Carl 2026-12-12: "The session
+  search is not useful, should show last message snippet, should clip
+  dir the other way").
   - `>` lists commands (every key binding is one).
   - `@host` filters to a host.
   - `Enter` opens the choice in the focused tile; `Ctrl+Enter` splits
     right, `Shift+Enter` splits down.
   - When nothing matches, `Enter` starts a new session with the typed text
     as its first prompt.
+  - No hints stand in it or on the desk (Carl 2026-12-12: "Remove the
+    overbearing help"): no key strip at its top, no footer, no bottom
+    bar of hints. **Keyboard shortcuts** (a row found by name, or by `?`
+    alone) has every key and the settings; keyboard mode shows its keys
+    in one line while it is on.
 - **What a window holds:**
   - a session with an agent on a host;
   - the host and agent list;
@@ -257,8 +275,10 @@ GraphQL API and is weak at dragging and resizing windows.
   questions (elicitation) open in the window that raised them, with the
   primary action on the right, never in a modal that blocks the other
   windows.
-- **The title bar** shows `agent @ host`, the working directory, and the
-  session's state: working, waiting on you, idle, or disconnected.
+- **The title bar** shows the session's name (its title, else its
+  folder's name), its working directory cut from the left, and its state:
+  working, waiting on you, idle, or disconnected. The browser window's
+  title is the name too.
 
 ### Editor
 
@@ -2758,34 +2778,51 @@ Carl 2026-12-11: "mobile drawer and desktop collapsible sidenav". Code:
 `desk/src/nav/` (`model.ts`, pure and tested; `SideNav.tsx`, one
 component in both places; `Drawer.tsx`, the phone's; `nav.css`).
 
+- **It draws signals only** (Carl 2026-12-12: "less is more, focusing on
+  minimizing visual information to the bare essentials and signal
+  providing"; docs/decisions.md "The side bar shows only signals"): names,
+  one status dot, the current row in weight. No borders, boxes, card
+  backgrounds, dividers, count chips or per-row icons; spacing and type
+  weight group it. What is not a row's own action shows on hover or focus
+  (always in the phone's drawer, which has no hover).
 - **What it lists**, in three sections:
-  - **Sessions**: every session the desk holds, with its identicon and
-    colour, its title (else its folder's name), agent and folder, and its
-    state at the end of the row: a spinner while it works, an amber ! while
-    it waits on you, a hollow dot while it reconnects, "ended". The order
-    is the desk's (ended last), so rows do not jump as turns start and
-    stop. A click shows its window, or opens a new one if it was closed
-    (closed rows are dimmer). + starts a new session like the focused
+  - **Sessions**: every session the desk holds, each a row of its name
+    (its title, else its folder's name: `dun`, never its agent, host or
+    first prompt) and before it one dot for its state: amber while it
+    waits on you, pulsing blue while it works, a red ring while it
+    reconnects, none when idle. The current one's name is bold; a closed
+    one's dimmer, an ended one's faint. Under the name, as the side bar's
+    setting says (`nav/snippet.ts`, kept in this browser; in Keyboard
+    shortcuts and the System dialog, and the palette's `> Side bar, under
+    each name: …`): **Names only**; **While active** (the default: under
+    a session that waits on you what it asks, under one that works its
+    last message; an idle one is its name alone); **Always** (every
+    row's last message). The agent, host and folder are in the row's
+    tooltip and label. The order is the desk's (ended last), so rows do
+    not jump as turns start and stop. A click shows its window, or opens
+    a new one if it was closed. + starts a new session like the focused
     one (else with this gateway's first agent) through the folder picker.
-    **Previous sessions…** opens the session list.
+    **Remove N** shows on hover. **Previous sessions…** opens the session
+    list.
   - **Windows**: the terminals, browsers, files and editor windows on the
-    tiles; a click focuses one.
-  - **Hosts**: each host with a dot (green: it answers), Terminal and
-    Browser buttons, and its agents, each a row whose **New session**
-    (on the right) opens the folder picker. ↻ asks for the hosts again
-    (they are also asked every 15 s while the nav shows); the window icon
-    opens the Hosts & agents window.
+    tiles, by title (their paths in the tooltip); a click focuses one.
+  - **Hosts**: each host by name, a red ring only when it does not
+    answer; its Terminal, Browser and MCP buttons show on hover. Its
+    agents are rows whose **New session** (on the right, on hover) opens
+    the folder picker. ↻ asks for the hosts again (they are also asked
+    every 15 s while the nav shows); the window icon opens the Hosts &
+    agents window.
 - **Desktop**: a rail left of the tiles, 248px expanded, 52px collapsed.
   Collapsed it is icons with tooltips: + (new session), each session's
-  identicon with its state as a badge, Previous sessions, each window's
-  kind, and the hosts at the bottom with their dots (a click expands the
-  nav). The toggle at the top of the side bar toggles it, as do **Ctrl+B** (Cmd+B)
+  identicon with its state's dot at its corner (none when idle), Previous
+  sessions, each window's kind, and the hosts at the bottom, a red ring on
+  one that does not answer (a click expands the nav). The toggle at the top of the side bar toggles it, as do **Ctrl+B** (Cmd+B)
   and keyboard mode's **b**, outside a text box. In a terminal Ctrl+B
   stays the shell's (back a character, tmux's prefix), in a text box
   Emacs's (back a character), and in the editor with Vim on Vim's (a page
   up); Cmd+B, keyboard mode's b and the palette's `> Side bar` work
   there. Expanded or
-  collapsed is saved with the desk (`sidenav`, beside `hints`).
+  collapsed is saved with the desk (`sidenav`).
   Clicking in the nav does not take the keys from the focused tile (its
   mousedown does not focus); Tab reaches every row.
 - **The hosts window is no longer opened by default**: a new desk opens
@@ -2797,7 +2834,7 @@ component in both places; `Drawer.tsx`, the phone's; `nav.css`).
   past a third of its width or on a flick). A tap on the scrim, Esc,
   Back, ×, or a swipe back to the left closes it, and so does anything
   done in it (a session, a window, New session, a terminal...). Rows are
-  52px; the agents' New session is a primary button. It is a modal dialog
+  48px; the hover-only actions show. It is a modal dialog
   (`role="dialog"`, `aria-modal`) and takes the focus as it opens.
   Previous sessions… shows the session list full screen (Done to leave).
   The overview, search and + are unchanged.
@@ -2939,8 +2976,8 @@ height. What the bar held moved to the side bar's ends
 - **The hostless app's marks** (the system, "development build", not
   admitted) were already in the side bar's Hosts section (`SystemNav`).
 - The "Main" desk tab, a placeholder for several desks, went with the bar.
-- The bottom hint bar stays (the palette's `> Key hints bar` hides its
-  hints; its Keyboard mode button stays); the phone is unchanged.
+- The bottom hint bar stayed then; it went on 2026-12-12 (no standing
+  help: Keyboard shortcuts has the keys). The phone is unchanged.
 
 ## Pop-out windows (as built)
 
