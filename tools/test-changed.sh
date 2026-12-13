@@ -66,8 +66,13 @@ while IFS= read -r f; do
 	tools/ttyrec/* | tools/ttydrive/*)
 		m=${f#tools/}; m=tools/${m%%/*}; other+=("$m") ;;
 	*)
-		d=$(dirname "$f")
-		while [ "$d" != "." ] && [ -z "${isdir[$d]:-}" ]; do d=$(dirname "$d"); done
+		# Parent dirs by expansion, not $(dirname): one subprocess per file
+		# took over half an hour on 54k untracked files (a removed tree's
+		# leftovers, 2026-12-13).
+		d=${f%/*}; [ "$d" = "$f" ] && d=.
+		while [ "$d" != "." ] && [ -z "${isdir[$d]:-}" ]; do
+			case "$d" in */*) d=${d%/*} ;; *) d=. ;; esac
+		done
 		[ -n "${isdir[$d]:-}" ] || continue # no package at or above it
 		if [ "$d" = "." ]; then hit[$mod]=1; else hit[$mod/$d]=1; fi ;;
 	esac
