@@ -91,8 +91,8 @@ export function attachFirst(st: Pick<State, "wins" | "layout" | "sessions">, key
   const add = (k: string) => {
     if (want.delete(k)) out.push(k);
   };
-  const leaf = wm.findLeaf(st.layout, st.layout.focus);
-  const focused = leaf ? st.wins[leaf.tabs[leaf.active]] : undefined;
+  const tab = wm.focusedTab(st.layout);
+  const focused = tab ? st.wins[tab] : undefined;
   if (focused?.kind === "session") add(winSessionKey(focused));
   for (const w of Object.values(st.wins)) if (w.kind === "session" && wm.leafOf(st.layout, w.id)) add(winSessionKey(w));
   for (const k of [...want]) if (st.sessions[k] && busy(st.sessions[k])) add(k);

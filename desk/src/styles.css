@@ -100,19 +100,20 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .tile { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 0; border-radius: 0; overflow: hidden; }
 
 .tabs { display: flex; align-items: center; gap: 2px; padding: var(--sp-1) 6px 0 10px; background: var(--bar); border-bottom: 1px solid var(--line); min-height: 34px; font-size: var(--fs-ui); }
-/* The tabs keep a readable width; when they do not fit, the strip scrolls
-   (TabStrip.tsx) and "+N" lists them all. No scroll bar: the wheel, a
-   trackpad and the active tab kept in view move it. */
-.tabScroll { position: relative; flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; align-self: stretch; display: flex; align-items: flex-end; }
-.tabScroll::-webkit-scrollbar { display: none; }
-.tabRow { display: flex; gap: 2px; align-items: center; }
+/* The tabs keep a readable width; when they do not fit, the strip shows a
+   run of whole tabs (TabStrip.tsx: never a clipped one) and "+N" lists
+   them all. The wheel, a trackpad and the active tab move the run. */
+.tabStrip { flex: 1 1 0; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; }
+.tabView { flex: none; max-width: 100%; overflow: hidden; align-self: stretch; display: flex; align-items: flex-end; }
+.tabRow { position: relative; display: flex; gap: 2px; align-items: center; }
+.tab[data-out] { visibility: hidden; }
 .tab { flex: none; border: 0; border-radius: var(--r-2) var(--r-2) 0 0; padding: 5px 10px; color: var(--muted); white-space: nowrap; display: flex; gap: 6px; align-items: center; min-width: 9ch; }
 .tab.on { background: var(--panel); color: var(--text); }
 .tab > .tabName { flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; max-width: 24ch; }
 .tab > .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab > .tabCwd { flex: 0 1 auto; min-width: 4ch; max-width: 24ch; }
-.tabScroll .tab { max-width: var(--strip, none); }
-.tabs > .tbtn, .tabs > .tabAdd, .tabs > .tileBtns, .tabs > .tabMore { flex: none; }
+.tabStrip .tab { max-width: var(--strip, none); }
+.tabs > .tbtn, .tabs > .tabAdd, .tabs > .tileBtns, .tabStrip > .tabMore { flex: none; }
 /* The tile's own buttons (pop out, maximize, ×) show while the pointer or the focus is in the tile. */
 .tileBtns { display: flex; gap: 2px; align-items: center; opacity: 0; transition: opacity .12s; }
 .tile:hover .tileBtns, .tile:focus-within .tileBtns, .tileBtns.shown, .tileBtns:focus-within { opacity: 1; }

@@ -104,6 +104,8 @@ export function get(): State {
 export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   const p = typeof patch === "function" ? patch(state) : patch;
   state = { ...state, ...p };
+  // The tab each folded tile shows, kept with the saved layout (wm.remember).
+  if ("layout" in p && deskFit && !state.phone) state.layout = wm.remember(state.layout, deskFit);
   if ("layout" in p || "wins" in p) state.mru = syncMru(state.mru, Object.keys(state.wins), focusedOf(state.layout));
   for (const f of subs) f();
   if ("layout" in p || "wins" in p || "mru" in p || "sidenav" in p) saveSoon();
@@ -1105,7 +1107,11 @@ export function layout(f: (l: wm.Layout) => wm.Layout) {
 export let deskFit: wm.Fit | null = null;
 export function setDeskFit(f: wm.Fit | null) {
   deskFit = f;
+  if (f && !state.phone && wm.remember(state.layout, f) !== state.layout) set({ layout: state.layout });
 }
+
+/** The desk's size for wm's operations (undefined before the desk shows). */
+export const fitNow = () => deskFit ?? undefined;
 
 export const NO_ROOM = "No room for a split there: it opened as a tab.";
 

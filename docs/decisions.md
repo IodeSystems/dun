@@ -7319,13 +7319,23 @@ so a handful of sessions made five 70 px slivers.
   asked for a split (Ctrl or Shift+Enter, `v`/`s`, a drop on an edge), so
   a quiet tab would look like a bug; the toast says why.
 - **Shrinking folds the narrowest, rightmost tile into its left
-  neighbour; growing does not unfold.** Folding keeps every window as a
-  tab, so nothing is lost. Unfolding would need the desk to remember
-  which tabs were tiles and would move windows under the person's
-  hands when a window is resized or the side bar toggles; one split or
-  the next new window takes the room back. Folding the least recently
-  used column instead is left to Carl (docs/notes/tab-organization.md).
-- **Many tabs scroll, never shrink.** A tab keeps 9ch to 24ch; the strip
-  scrolls and "+N" lists them all, waiting first, with an amber dot when
-  a hidden tab waits. Shrinking tabs to fit, as browsers do, turns twenty
+  neighbour, in the drawing only.** Folding keeps every window as a tab,
+  so nothing is lost. The first cut folded the saved layout itself, and
+  a four-pane desk opened once at 1440 stayed two panes at 1920. Now
+  the saved layout is the person's and the desk draws `wm.view(layout,
+  size)`, so widening draws the saved tiles again.
+  - Actions that keep the tiles (close, pick a tab, drop on a strip, a
+    new window) change the saved layout as it is; a new window joins
+    the leftmost drawn tile as a tab of that saved tile.
+  - Actions on the geometry (a split, a drag, a resize, a move, a drop
+    on an edge) made while folded arrange what the person sees, so the
+    drawn layout becomes the saved one first. Mapping a drag of a
+    folded split back onto tiles that are not drawn has no answer the
+    person could predict.
+  - Folding the least recently used column instead is left to Carl
+    (docs/notes/tab-organization.md).
+- **Many tabs show whole or not at all, never shrink.** A tab keeps 9ch
+  to 24ch; the strip shows a run of whole tabs (a clipped "In" says
+  nothing) and "+N" lists them all, waiting first, with an amber dot
+  when a hidden tab waits. Shrinking tabs to fit, as browsers do, turns twenty
   tabs into twenty dots that say nothing.

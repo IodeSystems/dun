@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// A tile with many tabs (TabStrip.tsx, tabstrip.ts): the "+N" list puts
+// A tile with many tabs (TabStrip.tsx, tabstrip.ts): the strip shows whole
+// tabs only, holding the active one; the "+N" list puts
 // the waiting tabs first, has a filter past eight, picks a tab, and carries
 // an amber dot when a tab out of view waits.
 
@@ -8,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as store from "../store";
 import { TabOverflow } from "./TabStrip";
-import { FILTER_AT, hiddenTabs, overflowRows, scrollTo, type TabRow } from "./tabstrip";
+import { FILTER_AT, overflowRows, tabWindow, type TabRow } from "./tabstrip";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,15 +27,33 @@ describe("tabstrip", () => {
     expect(overflowRows(many(3), "  ").length).toBe(3);
   });
 
-  it("finds the tabs out of view", () => {
-    const boxes = [0, 1, 2, 3].map((i) => ({ id: "t" + i, left: i * 100, right: i * 100 + 90 }));
-    expect(hiddenTabs(boxes, 100, 300)).toEqual(["t0", "t3"]);
+  // Ten tabs of 90 px with 10 px between: tab k is [100k, 100k+90].
+  const boxes = Array.from({ length: 10 }, (_, k) => ({ left: k * 100, right: k * 100 + 90 }));
+  const shown = (r: { start: number; end: number }) => [r.start, r.end];
+
+  it("shows every tab when all fit", () => {
+    expect(shown(tabWindow(boxes, 990, 3, 50))).toEqual([0, 9]);
   });
 
-  it("scrolls as little as it can to show a tab", () => {
-    expect(scrollTo(0, 300, 50, 140)).toBe(0);
-    expect(scrollTo(0, 300, 400, 490)).toBe(190);
-    expect(scrollTo(500, 300, 100, 190)).toBe(100);
+  it("shows only whole tabs, leaving room for +N", () => {
+    // 400 px less 50 for +N: tabs 0..2 (290 px) fit whole; tab 3 would end at 390.
+    expect(shown(tabWindow(boxes, 400, 0, 50))).toEqual([0, 2]);
+    expect(shown(tabWindow(boxes, 441, 0, 50))).toEqual([0, 3]);
+  });
+
+  it("moves the run as little as it can to hold the active tab", () => {
+    expect(shown(tabWindow(boxes, 400, 0, 50, 5))).toEqual([3, 5]);
+    expect(shown(tabWindow(boxes, 400, 4, 50, 1))).toEqual([1, 3]);
+    expect(shown(tabWindow(boxes, 400, 1, 50, 2))).toEqual([1, 3]); // already in: stays
+  });
+
+  it("leaves no empty room at the end", () => {
+    expect(shown(tabWindow(boxes, 400, 9, 50))).toEqual([7, 9]);
+  });
+
+  it("shows a tab wider than the strip alone", () => {
+    const wide = [{ left: 0, right: 90 }, { left: 100, right: 700 }, { left: 710, right: 800 }];
+    expect(shown(tabWindow(wide, 400, 0, 50, 1))).toEqual([1, 1]);
   });
 });
 

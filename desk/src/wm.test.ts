@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { close, drag, empty, focusDir, focusLast, fold, leafOf, leaves, leftmost, MIN_W, move, moveTab, open, place, placeTab, pxRects, rects, resize, toggleZoom, type Layout } from "./wm";
+import { activate, close, commit, cycleTab, drag, empty, focus, focusDir, focusedTab, focusLast, fold, leafOf, leaves, leftmost, MIN_W, move, moveTab, open, place, placeTab, pxRects, rects, remember, resize, toggleZoom, view, type Layout } from "./wm";
 
 // hosts | chat | (perm / stack), as in the mockup.
 function mockup(): Layout {
@@ -335,7 +335,7 @@ describe("placement within the minimum", () => {
     const f1 = fold(l, W(600));
     expect(cols(f1)).toEqual([["d", "c", "b", "a"]]);
     expect(fold(f3, W(1300))).toBe(f3); // nothing to do: the same layout
-    expect(fold(f3, W(1900))).toBe(f3); // and no unfolding
+    expect(fold(f3, W(1900))).toBe(f3); // fold itself only merges; view of the saved layout unfolds
   });
 
   it("folds the focused tile's tabs and keeps its tab active", () => {
@@ -384,5 +384,85 @@ describe("closing a tab", () => {
     l = { ...l, root: { ...(l.root as any), active: 2 } }; // d, the last
     l = close(l, "d");
     expect(act(l)).toBe("c");
+  });
+});
+
+// Folding draws the layout narrower without changing it (wm.view): the
+// saved layout is what the person arranged.
+describe("folding is only drawn", () => {
+  const wide = { w: 1672, h: 800 };
+  const narrow = { w: 1000, h: 800 };
+  const cols = (l: Layout) => leaves(l.root).map((x) => x.tabs);
+  const drawn = (l: Layout, f: { w: number; h: number }) => {
+    const v = view(l, f);
+    return { cols: cols(v), shows: leaves(v.root).map((x) => x.tabs[x.active]), focus: focusedTab(v) };
+  };
+  // d | c | b | a, as four new windows at 1920 make it.
+  const four = () => {
+    let l = open(empty, "a");
+    for (const w of ["b", "c", "d"]) l = place(l, w, "new", wide).layout;
+    return l;
+  };
+
+  it("restores the wide layout: wide, narrow, wide", () => {
+    const l = remember(four(), narrow);
+    expect(drawn(l, narrow).cols).toEqual([["d"], ["c", "b", "a"]]);
+    expect(cols(l)).toEqual([["d"], ["c"], ["b"], ["a"]]); // the saved layout is untouched
+    const back = remember(l, wide);
+    expect(view(back, wide)).toBe(back);
+    expect(cols(back)).toEqual([["d"], ["c"], ["b"], ["a"]]);
+    expect(back.shown).toBeUndefined();
+  });
+
+  it("keeps a picked tab shown in a folded tile when the focus leaves it", () => {
+    let l = four(); // focus d
+    l = remember(activate(l, "a"), narrow); // a's own tile is folded into c's
+    expect(drawn(l, narrow).shows).toEqual(["d", "a"]);
+    expect(drawn(l, narrow).focus).toBe("a");
+    l = remember(focusDir(l, "h", narrow), narrow);
+    expect(drawn(l, narrow).focus).toBe("d");
+    expect(drawn(l, narrow).shows).toEqual(["d", "a"]); // still a
+    l = remember(cycleTab(focusDir(l, "l", narrow), 1, narrow), narrow);
+    expect(drawn(l, narrow).shows).toEqual(["d", "c"]); // the drawn tabs cycle: a, then c
+    expect(focusedTab(l)).toBe("c");
+    // Wide again: every window in its own tile, a still active in its own.
+    expect(cols(remember(l, wide))).toEqual([["d"], ["c"], ["b"], ["a"]]);
+  });
+
+  it("keeps a close or a tab drop made while narrow", () => {
+    let l = remember(four(), narrow);
+    l = remember(close(l, "b"), narrow);
+    const c = leafOf(l, "c")!.id;
+    l = remember(moveTab(l, "a", { kind: "pane", pane: leafOf(l, "d")!.id, index: 1 }), narrow);
+    expect(cols(l)).toEqual([["d", "a"], ["c"]]); // saved: b gone, a moved
+    expect(leafOf(l, "c")!.id).toBe(c);
+    expect(drawn(l, narrow).shows[0]).toBe("a");
+    expect(cols(remember(l, wide))).toEqual([["d", "a"], ["c"]]);
+  });
+
+  it("makes what is drawn the person's on a split, drag or move", () => {
+    let l = remember(four(), narrow);
+    const r = place(l, "e", "right", narrow); // the drawn d | c,b,a; d splits
+    expect(r.fell).toBe(true); // 1000 px holds no third column
+    l = commit(l, narrow);
+    expect(cols(l)).toEqual([["d"], ["c", "b", "a"]]);
+    expect(commit(l, narrow)).toBe(l); // nothing folded now
+    l = drag(l, l.root!.id, 0, 0.55, narrow);
+    expect(cols(remember(l, wide))).toEqual([["d"], ["c", "b", "a"]]); // it stays as arranged
+  });
+
+  it("puts a new window in the leftmost drawn tile while folded, and keeps the saved tiles", () => {
+    let l = remember(four(), narrow);
+    l = remember(place(l, "e", "new", narrow).layout, narrow);
+    expect(cols(l)).toEqual([["d", "e"], ["c"], ["b"], ["a"]]);
+    expect(drawn(l, narrow).cols[0]).toEqual(["d", "e"]);
+    expect(drawn(l, narrow).focus).toBe("e");
+    expect(cols(remember(l, wide))).toEqual([["d", "e"], ["c"], ["b"], ["a"]]);
+  });
+
+  it("names the focused tab a folded tile shows", () => {
+    let l = remember(activate(four(), "b"), narrow);
+    l = remember(focus(l, leafOf(l, "c")!.id), narrow);
+    expect(focusedTab(l)).toBe("b");
   });
 });
