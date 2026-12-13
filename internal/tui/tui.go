@@ -212,6 +212,7 @@ type tuiModel struct {
 	askID         string       // the open question's ask_id: the answer names it
 	askOptions    []string     // the offered options; a trailing text row is implicit (askTextRow)
 	askRec        []string     // the options the model recommends (marked, preselected)
+	askDetails    []string     // per option its tradeoff, dim after it ("" none)
 	askSel        int          // highlighted answer row (== askTextRow() → the text row)
 	askNote       string       // optional detail attached to the chosen option (ctrl+d)
 	askMulti      bool         // multi-select: space toggles, enter submits the checked set

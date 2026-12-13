@@ -378,3 +378,20 @@ func TestAsk_MultiPrechecksTheRecommended(t *testing.T) {
 		t.Errorf("single: sel=%d checked=%v", m.askSel, m.askChecked)
 	}
 }
+
+// Each option's detail is shown dim after it; an option with none, and a
+// question from an engine that sends none, show only the option.
+func TestAsk_DetailsShown(t *testing.T) {
+	m := newTUIModel(&dunProc{stdin: &echoWC{}}, "/ws")
+	m = resized(m, 100, 24)
+	m = m.feed(evMsg{"type": "ask", "question": "Which db?", "options": []any{"SQLite", "Postgres"},
+		"details": []any{"one file, no server", ""}, "recommended": "SQLite", "recommended_all": []any{"SQLite"}})
+	p := m.askPanel()
+	if !strings.Contains(p, "one file, no server") || strings.Count(p, "—") != 1 || !strings.Contains(p, "(recommended)") {
+		t.Errorf("panel:\n%s", p)
+	}
+	m = m.feed(evMsg{"type": "ask", "question": "Again?", "options": []any{"a", "b"}, "recommended": "a"})
+	if strings.Contains(m.askPanel(), "—") {
+		t.Errorf("details kept from the last question:\n%s", m.askPanel())
+	}
+}
