@@ -9,12 +9,12 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { applyNotes, newSession, type Session } from "../session";
+import { applyNotes, newSession, sessionState, type Session } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
-import { navModel, runningElsewhere } from "../nav/model";
+import { navModel } from "../nav/model";
 import { previousRows } from "../Switcher";
-import type { Logged } from "../recent";
+import { loggedNow, setLoggedForTest, type Logged } from "../recent";
 import { CloseAsk, CloseSession } from "./CloseAsk";
 import { REVIEW_DEFAULT, reviewFor, type Reason } from "./close";
 
@@ -171,13 +171,33 @@ describe("closing through the store", () => {
 });
 
 describe("archived sessions", () => {
-  it("are not the side bar's", () => {
+  it("are in no side bar group, favorites included; sessionState says archived", () => {
     const s3 = applyNotes(used("s3", "/w/c"), [{ method: "_dunacp/session_mark", params: { sessionId: "s3", archived: { reason: "done", at: "x" } } }]);
     expect(s3.archived?.reason).toBe("done");
+    expect(sessionState(s3)).toBe("archived");
     store.set((st) => ({ sessions: { ...st.sessions, [s3.key]: s3 } }));
-    expect(navModel(store.get()).sessions.map((n) => n.s.id)).toEqual(["s1", "s2"]);
-    const live = (id: string, archived?: any): Logged => ({ host: "box", agent: "fake", sessionId: id, cwd: "/w", updated: "2026-12-12T10:00:00Z", size: 1, live: false, dund: true, status: "live", archived });
-    expect(runningElsewhere({ box: [live("d1"), live("d2", { reason: "done", at: "x" })] }, {}).map((l) => l.sessionId)).toEqual(["d1"]);
+    const live = (id: string, archived?: any): Logged => ({ host: "box", agent: "fake", sessionId: id, cwd: "/w", updated: "2026-12-12T10:00:00Z", size: 1, live: false, dund: true, status: "live", state: "busy", archived });
+    const favs = [
+      { host: "box", agent: "fake", sessionId: "s3" },
+      { host: "box", agent: "fake", sessionId: "d2" },
+      { host: "box", agent: "fake", sessionId: "s1" },
+    ];
+    const m = navModel(store.get(), { box: [live("d1"), live("d2", { reason: "done", at: "x" })] }, favs);
+    const listed = [...m.favorites, ...m.needsYou, ...m.working, ...m.recent].map((n) => n.key.split("/")[2]);
+    expect(listed).toContain("d1");
+    expect(listed).toContain("s1");
+    expect(listed).not.toContain("s3");
+    expect(listed).not.toContain("d2");
+    expect(m.favorites.map((n) => n.key.split("/")[2])).toEqual(["s1"]);
+  });
+
+  it("closing a favorite takes it out of Favorites at once, before its host lists it again", async () => {
+    const row: Logged = { host: "box", agent: "fake", sessionId: "s2", cwd: "/w/beta", updated: "2026-12-12T10:00:00Z", size: 1, live: true };
+    setLoggedForTest("box", [row]);
+    const favs = [{ host: "box", agent: "fake", sessionId: "s2" }];
+    expect(navModel(store.get(), loggedNow(), favs).favorites.map((n) => n.key)).toEqual(["box/fake/s2"]);
+    await store.closeSession("box/fake/s2", "done", "", false);
+    expect(navModel(store.get(), loggedNow(), favs).favorites).toEqual([]);
   });
 
   it("come last in the switcher, dimmed, their reason before the snippet", () => {

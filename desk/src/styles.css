@@ -31,13 +31,13 @@
   --r-4: 12px;
   /* Colour: low saturation; text a little softer than white. */
   --bg: #0d0f13;
-  --panel: #1b1e24;
-  --bar: #21252d;
-  --sunken: #15171c;  /* code, diffs, output */
-  --field: #16181d;   /* inputs */
-  --hover: #252a33;
+  --panel: #14161b;
+  --bar: #181b21;
+  --sunken: #0b0c0f;  /* code, diffs, output */
+  --field: #101216;   /* inputs */
+  --hover: #21252d;
   --select: #283040;  /* a chosen row */
-  --line: #2d313a;
+  --line: #2e333d;
   --line2: #3a4150;
   --line-focus: #636c7e; /* the focused window: a calm grey, not a glow */
   --text: #eceef2;
@@ -82,21 +82,24 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 
 .desk { height: 100%; display: flex; flex-direction: column; position: relative; }
 .deskBody { flex: 1 1 auto; min-height: 0; display: flex; }
-.deskBody > main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; padding: var(--sp-1); }
+.deskBody > main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; padding: 0; }
 
 .split { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
 .split.col { flex-direction: column; }
 .kid { display: flex; min-width: 0; min-height: 0; }
-.gap { flex: 0 0 6px; }
+.gap { flex: 0 0 1px; position: relative; background: var(--line); }
+.gap::after { content: ""; position: absolute; inset: 0 -3px; z-index: 2; } /* a 7px grip over a 1px line */
+.gap.col::after { inset: -3px 0; }
 .gap.row { cursor: col-resize; }
 .gap.col { cursor: row-resize; }
-.gap:hover { background: var(--select); border-radius: 3px; }
+.gap:hover { background: var(--line-focus); }
 
-/* A window. Focused: its border a few steps lighter, and a thin mark on its
+/* A window: no border or rounding (Carl 2026-12-12: "wasted space"); one 1px
+   line between windows. Focused: a thin mark on its
    tab (the session's colour, muted, or the accent); no glow. */
-.tile { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-3); overflow: hidden; }
-.tile.focused { border-color: var(--line-focus); }
-.tabs { display: flex; align-items: center; gap: 2px; padding: var(--sp-1) 6px 0; background: var(--bar); border-bottom: 1px solid var(--line); min-height: 34px; font-size: var(--fs-ui); }
+.tile { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 0; border-radius: 0; overflow: hidden; }
+
+.tabs { display: flex; align-items: center; gap: 2px; padding: var(--sp-1) 6px 0 10px; background: var(--bar); border-bottom: 1px solid var(--line); min-height: 34px; font-size: var(--fs-ui); }
 /* The tabs keep a readable width; when they do not fit, the strip scrolls
    (TabStrip.tsx) and "+N" lists them all. No scroll bar: the wheel, a
    trackpad and the active tab kept in view move it. */
@@ -117,7 +120,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .tabMore { position: relative; display: flex; align-items: center; }
 .tabMoreBtn { border: 0; background: none; color: var(--muted); padding: 2px 6px; margin-bottom: var(--sp-1); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 5px; }
 .tabMoreBtn:hover, .tabMoreBtn[aria-expanded="true"] { color: var(--text); }
-.tabMenu { position: absolute; top: calc(100% + 2px); right: 0; z-index: 40; width: max-content; min-width: 220px; max-width: 360px; display: flex; flex-direction: column; background: var(--bar); border-radius: var(--r-3); box-shadow: 0 12px 36px rgba(0, 0, 0, .55); padding: var(--sp-1); }
+.tabMenu { border: 1px solid var(--line2); position: absolute; top: calc(100% + 2px); right: 0; z-index: 40; width: max-content; min-width: 220px; max-width: 360px; display: flex; flex-direction: column; background: var(--bar); border-radius: var(--r-3); box-shadow: 0 12px 36px rgba(0, 0, 0, .55); padding: var(--sp-1); }
 .tabFilter { margin: 2px 2px var(--sp-1); }
 .tabMenuList { max-height: min(50vh, 420px); overflow-y: auto; outline: none; }
 .tabMenuRow { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--r-2); color: var(--text-2); cursor: pointer; white-space: nowrap; }
@@ -125,7 +128,8 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .tabMenuRow.on .tabName { color: var(--text); font-weight: 600; }
 .tabMenuRow .tabName { overflow: hidden; text-overflow: ellipsis; }
 .tabMenuNone { padding: 5px 8px; }
-.tile.focused .tab.on { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--ident, var(--accent)) 70%, transparent); }
+.tile.focused .tab.on { box-shadow: inset 0 2px 0 var(--ident, var(--accent)); }
+.tile:not(.focused) .tab.on { color: var(--text-2); }
 .tbtn { border: 0; padding: 2px var(--sp-2); margin-bottom: var(--sp-1); background: var(--line); color: var(--text-2); font-size: var(--fs-ui); }
 .tbtnIcon { display: inline-flex; align-items: center; padding: 3px 6px; }
 .tabOut { color: var(--accent); flex: none; }
@@ -300,7 +304,7 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
    around it, its top corners rounded, its bottom corners the pane's (the
    tile's radius less its 1px border). A home bar's inset goes inside. */
 .composer { padding: 0; }
-.cField { position: relative; display: flex; flex-direction: column; background: #22262e; border-radius: 16px 16px calc(var(--r-3) - 1px) calc(var(--r-3) - 1px); padding: var(--sp-1) var(--sp-2) max(var(--sp-1), env(safe-area-inset-bottom)) var(--sp-4); }
+.cField { position: relative; display: flex; flex-direction: column; background: #1c2028; border-radius: 16px 16px calc(var(--r-3) - 1px) calc(var(--r-3) - 1px); padding: var(--sp-1) var(--sp-2) max(var(--sp-1), env(safe-area-inset-bottom)) var(--sp-4); }
 .phone .cField { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .cField:focus-within { background: var(--hover); }
 .cSlash { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 5; list-style: none; margin: 0; padding: var(--sp-1); background: #1b1f26; border: 1px solid #333a46; border-radius: var(--r-4); box-shadow: 0 8px 24px #0008; max-height: 40vh; overflow-y: auto; }

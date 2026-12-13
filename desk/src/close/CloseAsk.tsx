@@ -11,6 +11,7 @@ import { useState } from "react";
 import { ChoiceList } from "../forms/ChoiceList";
 import { sessionName } from "../hosts";
 import * as store from "../store";
+import type { Session } from "../session";
 import { closeCloseDialog, REASONS, rememberReview, reviewFor, useCloseDialog, type Reason } from "./close";
 
 export interface CloseAskProps {
@@ -58,9 +59,13 @@ export function CloseAsk({ title, onClose, onCancel, autoFocus = true }: CloseAs
   );
 }
 
-/** Close… for session key, closing it through the store; done is told when it closed or was cancelled. */
-export function CloseSession({ skey, done, autoFocus }: { skey: string; done: () => void; autoFocus?: boolean }) {
-  const s = store.useStore((st) => st.sessions[skey]);
+/**
+ * Close… for session key, closing it through the store; done is told when
+ * it closed or was cancelled. stand: the session as a side bar row knows
+ * it, for one the desk does not hold (a host's log row, a favorite).
+ */
+export function CloseSession({ skey, done, autoFocus, s: stand }: { skey: string; done: () => void; autoFocus?: boolean; s?: Session }) {
+  const s = store.useStore((st) => st.sessions[skey]) ?? stand;
   if (!s) return null;
   return (
     <CloseAsk
@@ -68,7 +73,7 @@ export function CloseSession({ skey, done, autoFocus }: { skey: string; done: ()
       autoFocus={autoFocus}
       onCancel={done}
       onClose={async (reason, note, review) => {
-        const ok = await store.closeSession(skey, reason, note, review);
+        const ok = await store.closeSession(skey, reason, note, review, stand);
         if (ok) done();
         return ok;
       }}

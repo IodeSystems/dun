@@ -7,7 +7,8 @@ import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
 import { connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, sessionName, type AgentInfo, type HostInfo } from "./hosts";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
-import { dropLogged, noteLocation, refreshLogged } from "./recent";
+import { dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
+import { isFavorite, removeFavorite } from "./nav/favorites";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
 import { attachFirst, keptOf, reopened, type Kept } from "./sessions";
@@ -60,6 +61,7 @@ export interface State {
   mode: Mode;
   sidenav: boolean; // the desktop's side navigation expanded, else its icon rail (nav/SideNav.tsx); Ctrl/Cmd+B
   switcher: boolean;
+  switcherOnly?: "sessions"; // the switcher opens on sessions alone (the side bar's All sessions…); it clears it
   desk: string;
   toast?: string;
   toastAction?: ToastAction; // a button in the toast (Undo), while it shows
@@ -1313,7 +1315,7 @@ export interface Released {
  * and their windows, and tells each one's gateway it lets go
  * (_dunacp/session/leave), which keeps the session and its log; the
  * gateway's own idle stop puts its agent to sleep (30 min by default) as
- * for any session. The host's list then has it, so Previous sessions
+ * for any session. The host's list then has it, so All sessions…
  * brings it back with its history. One with nothing in it goes as closing
  * its last window would (emptyclose.ts): close_empty. A toast says so,
  * with Undo, unless quiet.
@@ -1374,7 +1376,7 @@ export function releaseSessions(keys: string[], quiet = false): Released | null 
   });
   if (!quiet) {
     const one = gone.length === 1 ? `“${sessionName(gone[0])}”` : `${gone.length} sessions`;
-    toast(`Removed ${one} from the list. Previous sessions… has ${gone.length === 1 ? "it" : "them"}.`, { label: "Undo", run: () => restoreSessions(r) });
+    toast(`Removed ${one} from the list. All sessions… has ${gone.length === 1 ? "it" : "them"}.`, { label: "Undo", run: () => restoreSessions(r) });
   }
   return r;
 }
@@ -1456,8 +1458,8 @@ interface ArchiveAnswer {
  * the side bar, working, then waiting on the person. A session whose
  * agent has ended is dropped even when its host cannot be told.
  */
-export async function closeSession(key: string, reason: Reason, note: string, review: boolean): Promise<boolean> {
-  const s = state.sessions[key];
+export async function closeSession(key: string, reason: Reason, note: string, review: boolean, stand?: Session): Promise<boolean> {
+  const s = state.sessions[key] ?? stand; // stand: a session the desk does not hold (a host's log row, a favorite)
   if (!s) return true;
   let a: ArchiveAnswer | undefined;
   try {
@@ -1469,6 +1471,8 @@ export async function closeSession(key: string, reason: Reason, note: string, re
     }
   }
   dropSession(key);
+  // Its host's row says archived at once: out of every side bar group (a favorite too) before the host lists it again.
+  patchLogged(s.host, s.agent, s.id, { archived: a?.archived ?? { reason, note: note || undefined, at: new Date().toISOString() } });
   let line = `Closed “${sessionName(s)}” · ${reasonLabel(reason)}.`;
   if (a?.review) {
     const rk = sessionKey(s.host, s.agent, a.review.sessionId);
@@ -1486,8 +1490,8 @@ export async function closeSession(key: string, reason: Reason, note: string, re
  * its title, loop and archive, and ends it; the agent's own files (Claude
  * Code's transcripts, dun's session files) stay. The desk drops it.
  */
-export async function deleteSession(key: string): Promise<boolean> {
-  const s = state.sessions[key];
+export async function deleteSession(key: string, stand?: Session): Promise<boolean> {
+  const s = state.sessions[key] ?? stand;
   if (!s) return true;
   try {
     await conn(s.host, s.agent).request("_dunacp/session/delete", { sessionId: s.id });
@@ -1499,5 +1503,6 @@ export async function deleteSession(key: string): Promise<boolean> {
   }
   dropLogged(s.host, s.agent, s.id);
   dropSession(key);
+  if (isFavorite(key)) void removeFavorite(key).catch(() => {}); // its gateway removed its own; this desk's gateway may be another
   return true;
 }

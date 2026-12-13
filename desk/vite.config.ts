@@ -19,6 +19,7 @@ export default defineConfig({
       "/h": { target: gateway, ws: true }, // every host's routes (/h/<host>/…)
       "/auth": gateway,
       "/desks": gateway,
+      "/favorites": gateway, // the person's favorite sessions (src/nav/favorites.ts)
       "/login": gateway,
       "/fs": { target: gateway, ws: true },
       "/a": { target: gateway, ws: true },

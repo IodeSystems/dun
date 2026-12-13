@@ -316,6 +316,40 @@ export function newSession(id: string, agent: string, cwd: string, host = "", wo
   return { id, key: sessionKey(host, agent, id), host, workspace, agent, cwd, items: [], tools: {}, plan: [], modes: [], config: [], commands: [], working: false, connected: true, queued: [] };
 }
 
+/**
+ * Where a session stands for the person (Carl 2026-12-12: "active,
+ * waiting for user interaction, waiting for user, plan finished, working
+ * on plan (subagents active), archived, and deleted"), derived from what
+ * the desk has: interaction, a permission or question waits on them;
+ * plan-finished, the turn ended with every plan entry completed; working,
+ * a turn runs; plan-working, a turn runs on a plan (an entry not done) or
+ * with subagents; your-turn, the turn ended and nothing is asked; archived,
+ * put away (nothing sets it yet: archive with a reason plugs in here). A
+ * deleted one is not the desk's (ended: its log is gone), so it has none.
+ * The side bar groups by it (nav/model.ts).
+ */
+export type SessState = "interaction" | "plan-finished" | "working" | "plan-working" | "your-turn" | "archived";
+
+export function sessionState(s: Pick<Session, "ask" | "working" | "plan" | "tools" | "archived">, o: { archived?: boolean } = {}): SessState {
+  if (o.archived || s.archived) return "archived"; // Close… (internal/acpgw/archive.go)
+  if (s.ask) return "interaction";
+  if (s.working) return subagents(s) > 0 || s.plan.some((e) => e.status !== "completed") ? "plan-working" : "working";
+  if (s.plan.length > 0 && s.plan.every((e) => e.status === "completed")) return "plan-finished";
+  return "your-turn";
+}
+
+/**
+ * How many subagents run in a session's turn: its tool calls still running
+ * whose input names a subagent (Claude Code's Task tool: subagent_type).
+ * Zero for an agent that says nothing of the kind.
+ */
+export function subagents(s: Pick<Session, "working" | "tools">): number {
+  if (!s.working) return 0;
+  let n = 0;
+  for (const t of Object.values(s.tools)) if ((t.status === "pending" || t.status === "in_progress") && typeof t.rawInput?.subagent_type === "string") n++;
+  return n;
+}
+
 export function status(s: Session): Status {
   if (s.ended) return "ended";
   if (!s.connected) return s.detached ? "detached" : "disconnected";

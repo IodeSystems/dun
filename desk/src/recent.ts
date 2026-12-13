@@ -183,6 +183,22 @@ export function sourceText(l: Logged): string {
   return `${l.source || "dun"} · ${st}`;
 }
 
+/** For tests: a host's rows, and all of them. */
+export function setLoggedForTest(host: string, rows: Logged[]) {
+  logged = { ...logged, [host]: rows };
+}
+export function loggedNow(): Record<string, Logged[]> {
+  return logged;
+}
+
+/** Marks a host's row of a session at once (Close…: archived), ahead of the host's next list. */
+export function patchLogged(host: string, agent: string, sessionId: string, patch: Partial<Logged>) {
+  const l = logged[host];
+  if (!l?.some((x) => x.agent === agent && x.sessionId === sessionId)) return;
+  logged = { ...logged, [host]: l.map((x) => (x.agent === agent && x.sessionId === sessionId ? { ...x, ...patch, live: false } : x)) };
+  emit();
+}
+
 /** Forgets a session the desk ended, so it is not offered again. */
 export function dropLogged(host: string, agent: string, sessionId: string) {
   const l = logged[host];

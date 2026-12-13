@@ -7179,6 +7179,46 @@ understanding complexity budget."
   while it is on. The saved desk's `hints` is read and ignored.
 
 
+## The side bar's sessions in groups, by state (Carl 2026-12-12)
+
+Carl: "the expected flow is having something like 100 sessions, 6
+active, 3 favorite, 10 total recent", then "100 sessions wouldn't be
+active in the backend, they would be in the following states: active,
+waiting for user interaction, waiting for user, plan finished, working on
+plan (subagents active), archived, and deleted."
+
+- **One function says where a session stands** (`session.ts
+  sessionState`): interaction, plan-finished, working, plan-working,
+  your-turn, archived; from what the desk already has (a pending ask, the
+  turn, the plan entries, the running tool calls). Nothing new is asked of
+  the gateway. Archived is in the type before anything sets it, so archive
+  with a reason plugs in without touching the groups. Deleted is not a
+  state: an ended session's log is gone.
+- **Groups follow the states, not the windows.** Favorites; Needs you
+  (interaction, then plan-finished); Working (working, plan-working);
+  Recent (your-turn, newest first, 10). A window open used to put a
+  session near the top; at a hundred sessions what matters is whether it
+  needs the person, then whether it works. Each session once, in its
+  first group; empty groups hidden.
+- **Favorites are the person's, so the gateway keeps them**
+  (`GET`/`PUT /favorites`, `<home>/favorites.json`): the desk's saved
+  layout is per desk and localStorage per browser, and Carl uses the
+  desktop and the phone. Each keeps its folder and title, so a favorite
+  whose log is gone still shows (dimmed) and still resumes. A change reads
+  the list first and applies itself to it, so two devices do not undo each
+  other. Order by the menu's Move up and Move down; no star on rows (the
+  heading says it).
+- **Everything else is one row**: "All sessions (N)…", the switcher on
+  sessions alone, which already searches name, last message and folder.
+  It replaced Previous sessions… and Running elsewhere, and the cap
+  replaced Remove N and the older fold: one way in, nothing to tidy.
+- **A subagent count only where the agent says so**: a running tool call
+  whose input names a subagent (Claude Code's Task tool). Other agents
+  show none rather than a guess.
+- **A down host is "offline" and a ring**; the error, How to restart it
+  and Details… moved to its tooltip and its hover, where they no longer
+  push the hosts below them down.
+
 ## Sessions name themselves; loops are the gateway's (Carl 2026-12-12)
 
 Carl: "The agents don't have the ability to start a loop, or rename

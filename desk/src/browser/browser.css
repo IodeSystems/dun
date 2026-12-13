@@ -23,7 +23,7 @@
 .bNobody.small { width: 16px; height: 16px; }
 .bGive { position: relative; }
 .bGiveBtn, .bWho .bTake { height: 28px; padding: 3px 10px; white-space: nowrap; }
-.bMenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; min-width: 260px; max-width: min(360px, 80vw); max-height: 50vh; overflow: auto; display: flex; flex-direction: column; padding: 4px; background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5); }
+.bMenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; min-width: 260px; max-width: min(360px, 80vw); max-height: 50vh; overflow: auto; display: flex; flex-direction: column; padding: 4px; background: #1d212a; border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5); }
 .bMenu button { display: flex; align-items: center; gap: 8px; border: 0; text-align: left; padding: 7px 8px; }
 .bMenu button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bMenu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }

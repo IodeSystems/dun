@@ -55,12 +55,14 @@
 .navLine { display: flex; align-items: center; gap: 6px; min-width: 0; } /* the name, and room for a marker after it */
 .navLabel, .navSub, .navSnip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .navLabel { min-width: 0; }
+.navSubs { flex: 0 0 auto; font-size: var(--fs-sm); color: var(--muted); } /* subagents running: a count, quiet */
 .navSub { font-size: var(--fs-sm); color: var(--muted); }
 .navSnip { font-size: var(--fs-sm); color: var(--muted); }
 .navSess.waiting .navLabel { color: var(--text); }
 .navSess.waiting .navSnip { color: var(--wait); }
 .navRow.closed { color: var(--muted); }
-.navRow.ended { color: var(--faint); opacity: .6; }
+.navRow.ended, .navRow.gone { color: var(--faint); opacity: .6; } /* gone: a favorite that does not run; opening it resumes it */
+.railSess.gone .ident { opacity: .35; }
 
 /* the right edge (navEnd): the loop's ↻, then the one status signal, a
    dot (SessRows.tsx StatusDot), on the name's line; nothing when idle */
@@ -89,6 +91,8 @@
 .navHostHead .navEnd { align-self: center; }
 .navHostName { flex: 0 1 auto; min-width: 2.5em; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .navHost.down .navHostName { color: var(--muted); }
+.navOffline { flex: 0 0 auto; font-size: var(--fs-sm); color: var(--faint); } /* a down host: the word; why is the tooltip */
+.navFixes { display: inline-flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-2); font-size: var(--fs-xs); white-space: nowrap; }
 .navHostErr { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-xs); color: var(--bad); overflow-wrap: anywhere; }
 .navAgent { color: var(--muted); }
 .navNew { flex: 0 0 auto; font-size: var(--fs-xs); color: var(--accent); visibility: hidden; }
@@ -200,3 +204,5 @@
 .pDrawer .navClear { font-size: var(--fs-sm); padding: 6px 10px; }
 .pDrawer .navOlder { min-height: 48px; font-size: var(--fs-md); padding-left: var(--sp-3); }
 @media (prefers-reduced-motion: reduce) { .navSwipe { transition: none; } }
+/* a down host in the drawer: Details… alone (its fixes are in it); its name keeps its room */
+.pDrawer .navFixes .hsLink:not(.hsMore) { display: none; }

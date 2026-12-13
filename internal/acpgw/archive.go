@@ -22,7 +22,7 @@ package acpgw
 //
 // Delete is for the gateway's record only, and permanent: the session is
 // ended as session/close ends it (its log goes), and its entries in
-// titles.json, loops.json and archive.json go with it. The agent's own
+// titles.json, loops.json, archive.json and favorites.json go with it. The agent's own
 // files (Claude Code's transcripts, dun's session files) are the agent's
 // and stay.
 
@@ -350,12 +350,12 @@ func (a *Agent) letGo(sid string, e *archiveInfo) (cwd, title string) {
 
 // deleteSession deletes session sid of a from the gateway's records, for
 // good: it ends as session/close ends it (its log goes), and its title,
-// loop and archive go. The agent's own files stay.
+// loop, archive and favorite go. The agent's own files stay.
 func (s *Server) deleteSession(a *Agent, c peer, id json.RawMessage, sid string) {
 	s.loops.stopLoop(a.Name, sid)
 	s.titles.remove(a.Name, sid)
 	s.marks.forget(a.Name, sid)
-	// Favorites, when the gateway keeps them, go here too.
+	s.dropFavorite(a.Name, sid) // favorites.go: the ones this gateway keeps for its own host
 	a.mu.Lock()
 	if ss := a.sessions[sid]; ss != nil {
 		ss.broadcast(notification(noteMark, map[string]any{"sessionId": sid, "deleted": true}), c)

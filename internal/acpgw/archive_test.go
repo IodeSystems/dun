@@ -104,7 +104,8 @@ func TestArchiveAndUnarchive(t *testing.T) {
 	}
 }
 
-// Delete: the gateway's log, title, loop and archive go; the session ends.
+// Delete: the gateway's log, title, loop, archive and favorite go; the
+// session ends; another host's favorite of the same id stays.
 func TestDeleteSession(t *testing.T) {
 	s, hs := mcpServer(t, nil)
 	d := dial(t, hs)
@@ -117,6 +118,10 @@ func TestDeleteSession(t *testing.T) {
 	d.archive(map[string]any{"sessionId": sid, "reason": "abandoned"})
 	other := d.newSessionIn(cwd)
 	d.promptAll(other, "hello")
+	favs, _ := json.Marshal(favoritesFile{Favorites: []Favorite{{Host: s.Name, Agent: "fake", SessionID: sid}, {Host: "elsewhere", Agent: "fake", SessionID: sid}, {Host: s.Name, Agent: "fake", SessionID: other}}})
+	if err := os.WriteFile(s.favoritesPath(), favs, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	id := d.request(methodDelete, map[string]any{"sessionId": sid})
 	if g, _ := d.until("delete's answer", isResponse(id)); !strings.Contains(string(g.Result), `"deleted":true`) {
@@ -133,6 +138,9 @@ func TestDeleteSession(t *testing.T) {
 	}
 	if s.loops.info("fake", sid) != nil || s.marks.archived("fake", sid) != nil {
 		t.Fatal("its loop or archive survived")
+	}
+	if got := s.readFavorites(); len(got) != 2 || got[0].Host != "elsewhere" || got[1].SessionID != other {
+		t.Fatalf("favorites after the delete: %+v", got)
 	}
 	if markedRow(s, other) == nil {
 		t.Fatal("the other session went too")

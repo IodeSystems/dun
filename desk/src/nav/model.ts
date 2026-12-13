@@ -5,12 +5,13 @@
 
 import { agentsOf, connKey, defaultAgentOf, sessionKey, sessionName, splitLabel, winSessionKey, winTitle, type HostInfo } from "../hosts";
 import { focusedOf } from "../phone/model";
-import { status, type Session, type Status } from "../session";
+import { newSession, sessionState, status, subagents, type SessState, type Session, type Status } from "../session";
 import type { State, Win } from "../store";
 import { costText } from "../forms/settings";
 import * as wm from "../wm";
-import { previousOf, type Logged } from "../recent";
-import { sessionSnippet } from "../sessions";
+import type { Logged } from "../recent";
+import { oneLine, sessionSnippet } from "../sessions";
+import { favKey, type Favorite } from "./favorites";
 
 export interface NavSession {
   key: string;
@@ -20,7 +21,13 @@ export interface NavSession {
   snippet: string; // what it asks, else its last message (sessions.ts sessionSnippet); "" when unknown
   win?: string; // its window, if it has one on the desk; none: closed, still running
   current: boolean; // its window is the focused one
-  at?: number; // its last activity (ms), from its host's log; unknown: never folded
+  at?: number; // its last activity (ms), from its host's log
+  state: SessState; // where it stands for the person (session.ts sessionState): its group
+  subagents: number; // subagents running in its turn, when the agent says (session.ts subagents)
+  held: boolean; // the desk holds it (State.sessions); else only its host's log, or a favorite, knows it (s is a stand-in)
+  running: boolean; // held and not ended, or its host says it runs; a favorite that does not is dimmed
+  fav: boolean; // one of the person's favorites (favorites.ts)
+  l?: Logged; // its host's log row, when one lists it
 }
 
 export type NavWinKind = Exclude<Win["kind"], "session">;
@@ -54,39 +61,46 @@ export interface NavHost {
 }
 
 export interface NavModel {
-  sessions: NavSession[]; // all of them, in the nav's order
-  listed: NavSession[]; // those listed one by one
-  older: NavSession[]; // those folded under "N older" (olderOf)
-  clearable: string[]; // the keys "Remove N" removes from the list: ended, or closed and idle
+  sessions: NavSession[]; // the desk's, in its order (ended last)
+  favorites: NavSession[]; // the person's, in their order, whatever their state
+  needsYou: NavSession[]; // a permission or question waits on them, then a plan finished
+  working: NavSession[]; // a turn runs (on a plan or not)
+  recent: NavSession[]; // the desk's whose turn ended with nothing asked, newest first, RECENT_MAX at most
+  rail: NavSession[]; // the collapsed rail's: favorites, needs you, working
+  rest: number; // the sessions known (the desk's, the hosts' logs, the favorites) not listed: "All sessions (N)…"
   windows: NavWin[];
   hosts: NavHost[];
   waiting: number; // sessions waiting on the person
-  working: number;
+  busy: number; // sessions working
 }
 
 type NavState = Pick<State, "wins" | "layout" | "sessions" | "hosts" | "conns" | "host">;
 
-/** A closed idle session folds under "N older" after this long without activity. */
-export const OLDER_IDLE_MS = 3 * 86400_000;
-/** An ended one (with no window) after this long. */
-export const OLDER_ENDED_MS = 86400_000;
+/** How many sessions Recent lists (Carl 2026-12-12: "10 total recent"). */
+export const RECENT_MAX = 10;
 
-/**
- * Whether a session row folds under "N older" (docs/dun-acp.md "Removing
- * sessions from the side bar"): only one with no window, idle for three
- * days or ended for one, by its host's log. One working, waiting,
- * reconnecting, shown or of unknown age is always listed.
- */
-export function isOlder(n: NavSession, now: number): boolean {
-  if (n.win || n.at === undefined) return false;
-  if (n.status === "idle" || n.status === "detached") return now - n.at > OLDER_IDLE_MS; // detached: closed, not attached since the reconnect (store.ts)
-  if (n.status === "ended") return now - n.at > OLDER_ENDED_MS;
-  return false;
+const needsRank = (n: NavSession) => (n.state === "interaction" ? 0 : n.state === "plan-finished" ? 1 : -1);
+const isWorking = (n: NavSession) => n.state === "working" || n.state === "plan-working";
+
+/** A stand-in Session for a row the desk does not hold (a host's log row, a favorite): what a row and its tooltip read. */
+function standIn(host: string, agent: string, id: string, cwd: string, title?: string): Session {
+  return { ...newSession(id, agent, cwd, host), title, connected: false, detached: true };
 }
 
-/** Whether "Remove N" takes a session: ended, or closed and idle; never a window's, a working or a waiting one. */
-export function isClearable(n: NavSession): boolean {
-  return !n.win && (n.status === "ended" || n.status === "idle" || n.status === "detached");
+/** A host's log row's status: working or waiting when its engine says so (dund's, an agent's own), else idle. */
+function loggedStatus(l: Logged): Status {
+  return l.state === "busy" ? "working" : l.state === "asking" ? "waiting" : "idle";
+}
+
+/** A host's log row's state: what its status says; a log carries no plan or asks to say more. */
+function loggedState(l: Logged): SessState {
+  if (l.archived) return "archived"; // closed with a reason (Close…)
+  return l.state === "busy" ? "working" : l.state === "asking" ? "interaction" : "your-turn";
+}
+
+/** Whether a host's log row runs now: the gateway holds it, or dund's engine or another process does. */
+function loggedRuns(l: Logged): boolean {
+  return l.live || l.status === "live" || l.status === "idle" || l.status === "recent";
 }
 
 /** Each held session's last activity (ms) by key, from its host's logged sessions (recent.ts). */
@@ -114,20 +128,56 @@ export function loggedByKey(logged: Record<string, Logged[]>): Map<string, Logge
  * click), with the ended ones last; the other windows are those on the
  * tiles, in the order they opened.
  */
-export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, now = Date.now()): NavModel {
+export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, favs: Favorite[] = []): NavModel {
   const at = activityOf(logged);
   const logs = loggedByKey(logged);
+  const favKeys = new Set(favs.map(favKey));
   const focused = focusedOf(st.layout);
   const shownIds = new Set(wm.leaves(st.layout.root).map((l) => l.tabs[l.active]));
   const winOf = new Map<string, string>();
   for (const w of Object.values(st.wins)) if (w.kind === "session" && wm.leafOf(st.layout, w.id)) winOf.set(winSessionKey(w), w.id);
 
-  // An archived session is not the side bar's (Close…; the switcher lists it, dimmed).
-  const sessions: NavSession[] = Object.entries(st.sessions).filter(([, s]) => !s.archived).map(([key, s]) => {
+  const sessions: NavSession[] = Object.entries(st.sessions).map(([key, s]) => {
     const win = winOf.get(key);
-    return { key, s, status: status(s), title: sessionName(s), snippet: sessionSnippet(s, logs.get(key)), win, current: !!win && win === focused, at: at.get(key) };
+    const stt = status(s);
+    return { key, s, status: stt, state: sessionState(s), subagents: subagents(s), title: sessionName(s), snippet: sessionSnippet(s, logs.get(key)), win, current: !!win && win === focused, at: at.get(key), held: true, running: stt !== "ended", fav: favKeys.has(key), l: logs.get(key) };
   });
   sessions.sort((a, b) => Number(a.status === "ended") - Number(b.status === "ended"));
+  const byKey = new Map(sessions.map((n) => [n.key, n]));
+  const fromLog = (l: Logged): NavSession => {
+    const key = sessionKey(l.host, l.agent, l.sessionId);
+    const stt = loggedStatus(l);
+    const s = standIn(l.host, l.agent, l.sessionId, l.cwd, l.title);
+    return { key, s, status: stt, state: loggedState(l), subagents: 0, title: sessionName(l), snippet: oneLine(l.last || l.prompt || ""), current: false, at: at.get(key), held: false, running: loggedRuns(l), fav: favKeys.has(key), l };
+  };
+
+  // The groups (docs/dun-acp.md "The side navigation"; Carl 2026-12-12):
+  // each session once, in the first it belongs to, by its state
+  // (sessionState). Favorites, whatever their state, in the person's
+  // order; Needs you: a permission or question waits, then a plan
+  // finished; Working: a turn runs; Recent: the desk's whose turn ended
+  // with nothing asked, newest first, RECENT_MAX at most. Those another
+  // client runs (dund's, an agent's own) join Needs you and Working. An
+  // ended one (deleted: its log is gone) is never listed but as a
+  // favorite; an archived one (Close…) is in no group, not even Favorites
+  // (it is kept there, and comes back when opened again); the rest are in
+  // the switcher (All sessions…), the archived ones last, dimmed.
+  const favorites: NavSession[] = favs
+    .map((f) => {
+      const k = favKey(f);
+      const l = logs.get(k);
+      return byKey.get(k) ?? (l ? fromLog(l) : { key: k, s: standIn(f.host, f.agent, f.sessionId, f.cwd ?? "", f.title), status: "idle" as const, state: "your-turn" as const, subagents: 0, title: sessionName({ title: f.title, cwd: f.cwd ?? "" }), snippet: "", current: false, held: false, running: false, fav: true });
+    })
+    .filter((n) => n.state !== "archived");
+  const others = [...logs.values()].filter((l) => !byKey.has(sessionKey(l.host, l.agent, l.sessionId))).map(fromLog);
+  const pool = [...sessions.filter((n) => n.status !== "ended"), ...others].filter((n) => !n.fav && n.state !== "archived");
+  const needsYou = pool.filter((n) => needsRank(n) >= 0).sort((a, b) => needsRank(a) - needsRank(b)); // stable: the desk's order within
+  const working = pool.filter(isWorking);
+  const recent = pool
+    .filter((n) => n.held && n.state === "your-turn")
+    .sort((a, b) => (b.at ?? Infinity) - (a.at ?? Infinity)) // no log yet: just started
+    .slice(0, RECENT_MAX);
+  const known = new Set([...byKey.keys(), ...logs.keys(), ...favKeys]);
 
   const windows: NavWin[] = [];
   for (const w of Object.values(st.wins)) {
@@ -151,13 +201,16 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, no
 
   return {
     sessions,
-    listed: sessions.filter((n) => !isOlder(n, now)),
-    older: sessions.filter((n) => isOlder(n, now)),
-    clearable: sessions.filter(isClearable).map((n) => n.key),
+    favorites,
+    needsYou,
+    working,
+    recent,
+    rail: [...favorites, ...needsYou, ...working],
+    rest: known.size - favorites.length - needsYou.length - working.length - recent.length,
     windows,
     hosts,
     waiting: sessions.filter((x) => x.status === "waiting").length,
-    working: sessions.filter((x) => x.status === "working").length,
+    busy: sessions.filter((x) => x.status === "working").length,
   };
 }
 
@@ -200,18 +253,6 @@ export function drawerSettle(dx: number, v: number, width: number, from: "open" 
 /** A session's line in a tooltip or a label: "title · agent @ host · state". */
 export function sessionTip(n: NavSession, word: string): string {
   const cost = n.s.usage?.cost ? ` · ${costText(n.s.usage.cost)}` : "";
-  return `${n.title} · ${n.s.agent} @ ${n.s.host} · ${n.win ? word : "closed, " + word}${cost}`;
-}
-
-/**
- * dund's sessions running now that the desk does not hold (an editor's,
- * a terminal's), and agents' own sessions another process holds (an
- * editor's Claude): the nav lists them under the desk's, newest first, a few.
- */
-export function runningElsewhere(logged: Record<string, Logged[]>, sessions: State["sessions"], limit = 6): Logged[] {
-  return Object.values(logged)
-    .flatMap((ls) => previousOf(ls, sessions))
-    .filter((l) => (l.dund || l.listed) && !l.archived && (l.status === "live" || l.status === "idle"))
-    .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))
-    .slice(0, limit);
+  const state = n.win ? word : !n.running ? "not running" : "closed, " + word;
+  return `${n.title} · ${n.s.agent} @ ${n.s.host} · ${state}${cost}`;
 }

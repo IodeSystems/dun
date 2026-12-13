@@ -195,6 +195,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveAuth(w, r)
 	case r.URL.Path == "/desks" || strings.HasPrefix(r.URL.Path, "/desks/"):
 		s.serveDesks(w, r)
+	case r.URL.Path == "/favorites":
+		s.serveFavorites(w, r) // favorites.go
 	default:
 		s.serveDesk(w, r)
 	}
