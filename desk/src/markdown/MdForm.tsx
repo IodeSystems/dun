@@ -1,6 +1,11 @@
-// An ```ask or ```quiz fence in an agent's message, drawn as a form in the
-// desk's style (forms/forms.css, the elicitation form's): choices, Other…
-// with its words, several picks, Submit on the right. flowdown reads the
+// An ```ask or ```quiz fence in an agent's message, drawn as the desk's
+// asks are (docs/dun-acp.md "Asking the person: one choice list"): one
+// question with one answer is a choice list (forms/ChoiceList.tsx), a
+// click or its number answering, its "Other: ___" a "Something else…"
+// row; several questions, several picks or typed answers keep their
+// fields, with Send at the bottom right. Answered, it folds to one line,
+// "question · you chose answer" (a quiz's marked right or wrong), which a
+// click opens to the whole form, read-only. flowdown reads the
 // fence (its quiz model: questions, choices, blanks, the right answers);
 // the desk draws it and sends the answer as the person's next message
 // (answers.ts), which is also how it is shown answered after a reload.
@@ -9,6 +14,7 @@
 import { useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { readForm, type QuizForm, type QuizKind } from "@localix-ai/flowdown/quiz";
 import { answerMessage, answersOf, draftError, firstDrafts, formAnswers, formLabel, otherLabel, type Draft } from "./answers";
+import { Answered, ChoiceList } from "../forms/ChoiceList";
 import { FormHostContext, ItemAt } from "./formhost";
 import "../forms/forms.css";
 
@@ -102,10 +108,51 @@ function FormView({ form, parts, growing, md }: { form: QuizForm; parts: Parts; 
 
   const several = form.questions.length > 1;
   const id = `mdf-${at}-${form.id}`;
-  return (
+  const q0 = form.questions[0];
+  // One question, one answer, open: a choice list.
+  if (!answered && !several && q0 && q0.answer === "one" && host?.send) {
+    const other = q0.options.find((o) => o.other);
+    const d = drafts[0] ?? { choice: [], text: "" };
+    const send = (dr: Draft) => {
+      if (!live) return;
+      const text = answerMessage(form, answersOf(form, [dr]));
+      setSent(text);
+      host!.send!(text);
+    };
+    return (
+      <div className="mdForm">
+        <ChoiceList
+          label={label}
+          question={form.title || q0.text || label}
+          context={
+            <>
+              {parts.intro.filter(Boolean).map((t, i) => (
+                <div key={"i" + i} className="mdfText">
+                  {md(t)}
+                </div>
+              ))}
+              {parts.questions[0]?.prompt && <div className="mdfText">{md(parts.questions[0].prompt)}</div>}
+              {form.title && q0.text && q0.text !== form.title && <div className="ffLabel">{q0.text}</div>}
+              {growing && <div className="chTime">being written…</div>}
+            </>
+          }
+          choices={q0.options.filter((o) => !o.other).map((o) => ({ id: String(o.index), label: o.text }))}
+          onPick={(i) => send({ choice: [Number(i)], text: "" })}
+          busy={!live}
+          autoFocus={false}
+          text={
+            other
+              ? { label: (otherLabel(other.text) && otherLabel(other.text) !== "Other" ? otherLabel(other.text) : "Something else") + "…", row: true, value: d.text, onChange: (t) => set(0, { choice: [other.index], text: t.replace(/\n/g, " ") }), onSubmit: (t) => send({ choice: [other.index], text: t }) }
+              : undefined
+          }
+        />
+      </div>
+    );
+  }
+  const whole = (
     <form
       ref={root}
-      className={"ask form mdForm" + (answered ? " answered" : "")}
+      className={"ffAsk form mdForm" + (answered ? " answered" : "")}
       role="group"
       aria-label={label}
       noValidate
@@ -114,13 +161,9 @@ function FormView({ form, parts, growing, md }: { form: QuizForm; parts: Parts; 
         submit();
       }}
     >
-      <div className="askHead ffHead">
-        <span className="ffWho">{form.kind === "quiz" ? "Quiz" : "Asks"}</span>
-        {several && <span className="ffSeq">{form.questions.length} questions</span>}
-        {answered && <span className="mdfDone">answered</span>}
-        {growing && <span className="ffDesc">being written…</span>}
-      </div>
-      {form.title && <div className="ffQ">{form.title}</div>}
+      {several && <div className="chTime">{form.questions.length} questions</div>}
+      {growing && <div className="chTime">being written…</div>}
+      {form.title && <div className="chQ">{form.title}</div>}
       {parts.intro.filter(Boolean).map((t, i) => (
         <div key={"i" + i} className="mdfText">
           {md(t)}
@@ -178,7 +221,7 @@ function FormView({ form, parts, growing, md }: { form: QuizForm; parts: Parts; 
                           else set(i, { choice: [o.index], text: o.other ? d.text : "" });
                         }}
                       />
-                      <span>{o.other ? (otherLabel(o.text) || "Other") + "…" : o.text}</span>
+                      <span>{o.other ? (otherLabel(o.text) && otherLabel(o.text) !== "Other" ? otherLabel(o.text) : "Something else") + "…" : o.text}</span>
                     </label>
                   );
                 })}
@@ -197,19 +240,27 @@ function FormView({ form, parts, growing, md }: { form: QuizForm; parts: Parts; 
           </fieldset>
         );
       })}
-      <div className="askButtons">
-        {answered ? (
-          <span className="ffDesc">{sent !== null && !kept ? "Sent as your next message." : "Answered in your message below."}</span>
-        ) : !host?.send ? (
-          <span className="ffDesc">Not answered.</span>
-        ) : null}
-        <span className="grow" />
-        {!answered && host?.send && (
-          <button type="submit" className="primary" disabled={growing} aria-disabled={tried && !ok} title="Send the answer as your next message">
-            Submit
-          </button>
-        )}
-      </div>
+      {!answered && (
+        <div className="askButtons">
+          {!host?.send ? <span className="ffDesc">Not answered.</span> : <span />}
+          {host?.send && (
+            <button type="submit" className="primary" disabled={growing} aria-disabled={tried && !ok} title="Send the answer as your next message">
+              Send
+            </button>
+          )}
+        </div>
+      )}
     </form>
+  );
+  if (!answered) return whole;
+  // Answered: one line; a click shows the whole form, read-only.
+  const lines = answerMessage(form, answersOf(form, shown)).split("\n").slice(1).map((l) => l.replace(/^- /, ""));
+  const said = several ? lines.join(" · ") : lines.map((l) => l.slice(l.indexOf(": ") + 2)).join(" · ");
+  return (
+    <div className="mdForm answered">
+      <Answered question={label} answer={said}>
+        {whole}
+      </Answered>
+    </div>
   );
 }

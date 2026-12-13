@@ -7335,3 +7335,31 @@ deleting sessions (as built)".
   are its files, possibly shared with another client (Claude Code's
   `~/.claude`). The gateway does not own them, so it never removes them,
   and the confirm says so.
+
+## One choice list for every ask; in a list the main action comes first (Carl 2026-12-12)
+
+Carl: "Sameness is simpleness": every ask should look like the agent's
+ask_user choice list. Built as docs/dun-acp.md "Asking the person: one
+choice list (as built)".
+
+- **One component.** Permissions, forms, ask fences, Close…, and every
+  confirm were eight designs with their own boxes and button rows. The
+  person had to read each one's layout before its words. One list reads
+  the same every time, and its keys (1–9, Enter, Esc) work everywhere.
+- **In a vertical list the main action comes first.** The first row is
+  highlighted, so Enter takes it, and the eye starts there. Cancel, Skip
+  and refusals go last, in muted text. Carl's primary-on-the-right rule
+  is about buttons in a row; it still holds for those, such as a form's
+  Send at the bottom right.
+- **A single choice answers on a click.** A Submit after a pick made
+  every answer two steps. A form with fields or several picks cannot be
+  finished by one click, so it keeps Send.
+- **Skip replaces Decline and Cancel.** The two meant slightly different
+  things that the person could not tell apart. Skip declines, so the
+  agent decides for itself and says so.
+- **No "who" line.** The tile already says whose session it is; a "The
+  agent asks" line repeated it.
+- **Answered asks fold to one line**, and open on a click: the log keeps
+  what was asked and answered without a card that stays open.
+- **The waiting signal is the session's dot.** The amber box was a second
+  signal for the same state.

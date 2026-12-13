@@ -3036,6 +3036,74 @@ height. What the bar held moved to the side bar's ends
 - The bottom hint bar stayed then; it went on 2026-12-12 (no standing
   help: Keyboard shortcuts has the keys). The phone is unchanged.
 
+## Asking the person: one choice list (as built)
+
+Carl 2026-12-12: "Sameness is simpleness": every ask should look like the
+agent's ask_user choice list. The desk had about eight ways of asking,
+each with its own box, button row and order. Now there is one component,
+`desk/src/forms/ChoiceList.tsx`, and every ask is drawn with it. The
+design is the decisions.md entry "One choice list for every ask; in a
+list the main action comes first".
+
+- **The list.** The question in bold, with no "who" line, since the tile
+  already says whose session it is. Under it, what the question is about
+  (a command, a diff, a page's script). Then the answers stacked as
+  full-width rows: a number key (1–9) on the left and the label; an
+  optional muted detail line under a label; an optional "recommended" in
+  plain green on the right.
+  - No borders or boxes. Hover and the highlight are a background only.
+  - The recommended answer, else the first, starts highlighted.
+  - A click or its number answers at once. Enter picks the highlighted
+    one, ↑ ↓ move it, and Esc cancels or skips ("Esc cancel" or "Esc
+    skip" at the foot).
+  - An optional free-text row: numbered among the answers ("Something
+    else…", "Reject, and tell the agent…"), where Enter sends its words,
+    or unnumbered under them (Close…'s "Note (optional)"). Digits typed
+    there are text.
+  - An optional footer, left of "Esc cancel": Close…'s "Review this
+    session".
+- **Order.** In a vertical list the main action comes first and is
+  highlighted, so Enter takes it; Cancel, Skip and refusals come last, in
+  muted text. Carl's primary-on-the-right rule still holds for buttons in
+  a row, such as a form's Send.
+- **Every kind**:
+  - **Permissions** (`tiles/SessionTile.tsx` AskCard): the narrowest
+    allow first, then the broader allow, then the refusals, muted; last,
+    "Reject, and tell the agent…", which rejects (the agent's reject_once)
+    and sends the words as the next message (`store.send`: steered into
+    the turn, or held for its end). The command or diff stays above.
+  - **Agent forms and dun's ask_user** (`forms/FormCard.tsx`): a single
+    choice answers on a click, with no Submit; its custom answer is the
+    "Something else…" row, second to last; Decline and Cancel became one
+    last, muted **Skip**, which declines. A deadline is quiet text,
+    "decides itself in 4:59 · then …". Multiple choice and forms with
+    fields keep their fields, Send at the bottom right. Secrets are
+    handled as before. Optional fields read when present: a `oneOf`
+    entry's `description` and `_meta.dun.details` (or `optionDetails`) as
+    the detail line, and `_meta.dun.recommended` as one value or a list.
+  - **```ask and ```quiz fences** (`markdown/MdForm.tsx`): one question
+    with one answer is a list; the rest keep fields and Send. The widget
+    message's "Send this message?" (`markdown/WidgetMarkdown.tsx`) is
+    Send, then Cancel.
+  - **Confirms**: the side bar's Remove (while working) and Delete…,
+    Close… itself, the fork question (`SessionList.tsx` ForkAsk), the
+    browser's window claim, profile, script and form-post questions and
+    its profile delete, the port preview, and the pin banner's Continue
+    or Not now. The action first, Cancel last and muted.
+- **Answered.** Every kind folds to one line, "question · you chose
+  answer" (`Answered`), which a click opens to the whole question again.
+  A permission's line is the desk's own (an `answered` item); a form's
+  is its `_dunacp/form_done` outcome ("skipped" for a decline); a fence's
+  reads the message that answered it, a quiz's answers marked right or
+  wrong. Nothing stays open.
+- **The waiting signal** is the session's dot, not a box: the amber
+  `.ask` box styles are gone.
+- **Tests**: `forms/ChoiceList.test.tsx` (keys, Enter, Esc, a click,
+  the highlight, the text row), `forms/asks.test.tsx` (a permission's
+  order, its reject with words, ask_user's list, Skip and Esc, a form's
+  Send, the answered line), `markdown/forms.test.tsx`,
+  `close/close.test.tsx`, `nav/remove.test.tsx`.
+
 ## Closing, archiving and deleting sessions (as built)
 
 Carl 2026-12-12: "100 sessions wouldn't be active in the backend, they
@@ -3437,12 +3505,14 @@ sends the agent, and the desk advertises it to the gateway.
   Any other kind is asked as text with a note saying so.
 - **The custom answer.** A string field marked as JetBrains Air marks
   it (`_meta._askUserQuestionCustomAnswer` or
-  `_meta.jetbrains.air.customAnswer`; dun's "Other") is the "Other…" entry: choosing it
-  reveals the text field and focuses it. For a single choice the typed
-  words replace the pick; for a multi choice both are sent.
-- **Keys and buttons.** Arrows and space move among choices, Enter
-  submits, Esc cancels. Cancel and Decline are on the left, Submit on the
-  right.
+  `_meta.jetbrains.air.customAnswer`; dun's "Other") is the "Something
+  else…" row: for a single choice its words are the answer; for a multi
+  choice both are sent.
+- **Keys and buttons.** A single choice is a choice list (Asking the
+  person: one choice list, below): a click or its number answers, Enter
+  takes the highlighted one, Esc and the last row, Skip, decline. A form
+  with fields or several picks has "Esc skip" on the left and Send on the
+  right; Enter sends.
 
 ### dun's asks: the rendering contract
 
@@ -3564,9 +3634,10 @@ one.
   handler (`markdown/Markdown.tsx` `Fenced`), which loads
   `markdown/MdForm.tsx`: flowdown's `/quiz` reads the fence into its
   model (questions, choices, blanks, the key) and the desk draws it with
-  the elicitation form's classes (`forms/forms.css`): choices as rows,
-  "Other…" revealing its field, checkboxes for several, Submit on the
-  right; on the phone, 44px rows. The question's own words, the intro and
+  the elicitation form's classes (`forms/forms.css`): one question with
+  one answer as a choice list, a click answering; several questions or
+  picks as fields, Send on the right; on the phone, 44px rows. Answered,
+  it folds to one line (Asking the person, below). The question's own words, the intro and
   the explanations are cut from the fence by flowdown's positions and
   drawn by the desk's Markdown. A fence still streaming shows "being
   written…" and takes no answer until it closes (`fences.ts`
@@ -3585,7 +3656,7 @@ one.
 
 ### How an answer returns
 
-- **Submit sends the answer as the person's next message**, through the
+- **The answer goes as the person's next message**, through the
   same path as the message bar (`store.send`): at once when the agent is
   idle, queued (steered into the turn, or held for its end) while it
   works. The log shows it as the person's message:

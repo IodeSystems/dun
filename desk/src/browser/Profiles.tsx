@@ -4,6 +4,7 @@
 // a browser window that has no page yet (BrowserTile), so every way of
 // opening a browser, on a desk or a phone, offers the same choice.
 
+import { ChoiceList } from "../forms/ChoiceList";
 import { useEffect, useState } from "react";
 import * as store from "../store";
 import { agentChoices, createProfile, deleteProfile, listProfiles, patchProfile, profileNameError, type ProfileInfo, type ProfilesAnswer } from "./profiles";
@@ -180,18 +181,21 @@ function ProfileManager({ host, profiles, reload }: { host: string; profiles: Pr
           </div>
           {deleting === p.name && (
             <div className="bAsk bInline" role="alertdialog" aria-label={`Delete ${p.name}?`}>
-              <strong>Delete profile {p.name}?</strong>
-              <span className="muted small">
-                Its logins, cookies and storage are deleted from {host}
-                {p.windows ? `, and its ${p.windows} open window${p.windows > 1 ? "s close" : " closes"}` : ""}. This cannot be undone.
-              </span>
-              <div className="bAskBtns">
-                <button onClick={() => setDeleting(null)}>Keep it</button>
-                <span className="grow" />
-                <button className="danger" onClick={() => void act(() => deleteProfile(host, p.name)).then(() => setDeleting(null))}>
-                  Delete {p.name}
-                </button>
-              </div>
+              <ChoiceList
+                question={`Delete profile ${p.name}?`}
+                context={
+                  <span className="muted small">
+                    Its logins, cookies and storage are deleted from {host}
+                    {p.windows ? `, and its ${p.windows} open window${p.windows > 1 ? "s close" : " closes"}` : ""}. This cannot be undone.
+                  </span>
+                }
+                choices={[
+                  { id: "delete", label: `Delete ${p.name}` },
+                  { id: "keep", label: "Keep it", muted: true },
+                ]}
+                onPick={(id) => (id === "keep" ? setDeleting(null) : void act(() => deleteProfile(host, p.name)).then(() => setDeleting(null)))}
+                onCancel={() => setDeleting(null)}
+              />
             </div>
           )}
           <div className="bAgents" role="group" aria-label={`Agents allowed in ${p.name}`}>
@@ -225,19 +229,22 @@ function ProfileManager({ host, profiles, reload }: { host: string; profiles: Pr
 export function ProfileAsk({ ask, profile, send, who }: { ask: { id: string; detail: string }; profile?: string; who: React.ReactNode; send: (m: object) => void }) {
   return (
     <div className="bAsk claim" role="alertdialog" aria-label="An agent asks to use this profile">
-      <strong className="bClaimHead">
-        {who}
-        <span> wants to use browser profile {profile ?? "?"}</span>
-      </strong>
-      <span className="muted small">{ask.detail}</span>
-      <div className="bAskBtns">
-        <button onClick={() => send({ t: "answer", id: ask.id, choice: "refuse" })}>Refuse</button>
-        <span className="grow" />
-        <button onClick={() => send({ t: "answer", id: ask.id, choice: "always" })}>Always for this agent</button>
-        <button className="primary" onClick={() => send({ t: "answer", id: ask.id, choice: "once" })}>
-          Allow once
-        </button>
-      </div>
+      <ChoiceList
+        question={
+          <span className="bClaimHead">
+            {who}
+            <span> wants to use browser profile {profile ?? "?"}</span>
+          </span>
+        }
+        context={<span className="muted small">{ask.detail}</span>}
+        choices={[
+          { id: "once", label: "Allow once" },
+          { id: "always", label: "Always for this agent" },
+          { id: "refuse", label: "Refuse", muted: true },
+        ]}
+        onPick={(choice) => send({ t: "answer", id: ask.id, choice })}
+        autoFocus={false}
+      />
     </div>
   );
 }

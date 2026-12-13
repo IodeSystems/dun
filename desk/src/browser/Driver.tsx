@@ -5,6 +5,7 @@
 // The person can Take over and Give back, give the window to another
 // session, or release it (browserowner.go).
 
+import { ChoiceList } from "../forms/ChoiceList";
 import { useEffect, useRef, useState } from "react";
 import { sessionKey } from "../hosts";
 import { IdentIcon } from "../Ident";
@@ -149,21 +150,24 @@ export function ClaimAsk({ host, ask, send }: { host: string; ask: { id: string;
   const key = ask.agent && ask.sessionId ? sessionKey(host, ask.agent, ask.sessionId) : "";
   return (
     <div className="bAsk claim" role="alertdialog" aria-label={`${agent} asks to use this window`} style={key ? ({ "--ident": identOf(key).color } as React.CSSProperties) : undefined}>
-      <strong className="bClaimHead">
-        {key && <IdentIcon skey={key} size={20} />}
-        <span>
-          {agent}
-          {ask.sessionId && <span className="muted"> · {sessionName(host, agent, ask.sessionId, st)}</span>} wants to use this browser window
-        </span>
-      </strong>
-      <span className="muted small">It would drive this page; you can take over or take it back at any time. Otherwise it gets a window of its own.</span>
-      <div className="bAskBtns">
-        <button onClick={() => send({ t: "answer", id: ask.id, choice: "refuse" })}>Give it its own window</button>
-        <span className="grow" />
-        <button className="primary" onClick={() => send({ t: "answer", id: ask.id, choice: "once" })}>
-          Let it use this one
-        </button>
-      </div>
+      <ChoiceList
+        question={
+          <span className="bClaimHead">
+            {key && <IdentIcon skey={key} size={20} />}
+            <span>
+              {agent}
+              {ask.sessionId && <span className="muted"> · {sessionName(host, agent, ask.sessionId, st)}</span>} wants to use this browser window
+            </span>
+          </span>
+        }
+        context={<span className="muted small">It would drive this page; you can take over or take it back at any time. Otherwise it gets a window of its own.</span>}
+        choices={[
+          { id: "once", label: "Let it use this one" },
+          { id: "refuse", label: "Give it its own window", muted: true },
+        ]}
+        onPick={(choice) => send({ t: "answer", id: ask.id, choice })}
+        autoFocus={false}
+      />
     </div>
   );
 }

@@ -4,6 +4,7 @@
 // (Sessions, below); the empty desk and the phone's overview show the
 // closed ones. Close… finishes one with a reason (close/CloseAsk.tsx).
 
+import { ChoiceList } from "./forms/ChoiceList";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ClipPath } from "./ClipPath";
 import { sessionName } from "./hosts";
@@ -299,7 +300,7 @@ function closeAsk() {
   for (const f of askSubs) f();
 }
 
-/** The question before opening a session another client may have open. */
+/** The question before opening a session another client may have open: a choice list, Fork first, Cancel last. */
 export function ForkAsk() {
   const a = useSyncExternalStore(
     (f) => {
@@ -308,47 +309,34 @@ export function ForkAsk() {
     },
     () => askFork,
   );
-  const primary = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!a) return;
-    primary.current?.focus();
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && closeAsk();
-    addEventListener("keydown", esc);
-    return () => removeEventListener("keydown", esc);
-  }, [a]);
   if (!a) return null;
   const { l, how } = a;
   const where = l.clients?.length ? `open in another ${l.source} process (${l.clients.join(", ")})` : "active in the last minutes";
   return (
     <div className="scrim" onMouseDown={closeAsk}>
-      <div className="forkAsk" role="dialog" aria-modal="true" aria-labelledby="forkAskTitle" onMouseDown={(e) => e.stopPropagation()}>
-        <h2 id="forkAskTitle">{sessionName(l)}</h2>
-        <p>
-          This {l.source} session is {where}. It may be open in IntelliJ or another client. Resuming it here runs a second {l.source} on the same conversation, and the two diverge.
-        </p>
-        <p className="muted small">A fork is a new session that starts from the conversation so far; the original stays as it is.</p>
-        <div className="forkActs">
-          <button onClick={closeAsk}>Cancel</button>
-          <span className="grow" />
-          <button
-            onClick={() => {
-              closeAsk();
-              store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how);
-            }}
-          >
-            Resume anyway
-          </button>
-          <button
-            className="primary"
-            ref={primary}
-            onClick={() => {
-              closeAsk();
-              void store.forkSession(l.host, l.agent, l.sessionId, l.cwd, how);
-            }}
-          >
-            Fork
-          </button>
-        </div>
+      <div className="forkAsk" role="dialog" aria-modal="true" aria-label={sessionName(l)} onMouseDown={(e) => e.stopPropagation()}>
+        <ChoiceList
+          question={`Open “${sessionName(l)}”?`}
+          context={
+            <>
+              <p>
+                This {l.source} session is {where}. It may be open in IntelliJ or another client. Resuming it here runs a second {l.source} on the same conversation, and the two diverge.
+              </p>
+              <p className="muted small">A fork is a new session that starts from the conversation so far; the original stays as it is.</p>
+            </>
+          }
+          choices={[
+            { id: "fork", label: "Fork", detail: "a new session from the conversation so far" },
+            { id: "resume", label: "Resume anyway", detail: "two clients on one conversation" },
+            { id: "cancel", label: "Cancel", muted: true },
+          ]}
+          onPick={(id) => {
+            closeAsk();
+            if (id === "fork") void store.forkSession(l.host, l.agent, l.sessionId, l.cwd, how);
+            else if (id === "resume") store.resumeSession(l.host, l.agent, l.sessionId, l.cwd, how);
+          }}
+          onCancel={closeAsk}
+        />
       </div>
     </div>
   );

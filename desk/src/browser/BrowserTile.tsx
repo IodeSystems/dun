@@ -10,6 +10,7 @@
 // (stream.ts). A window not opened yet offers throwaway or a profile
 // (Profiles.tsx).
 
+import { ChoiceList } from "../forms/ChoiceList";
 import { useEffect, useRef, useState } from "react";
 import { hostPath, wsURL } from "../hosts";
 import * as store from "../store";
@@ -493,16 +494,17 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
             />
           ) : (
             <div key={a.id} className="bAsk" role="alertdialog" aria-label="The agent asks">
-              <strong>{a.kind === "script" ? `${agent ?? "The agent"} wants to run script on ${a.origin}` : `${agent ?? "The agent"} is posting a form to ${a.origin}, a site this window has not visited`}</strong>
-              <pre className="mono">{a.detail}</pre>
-              <div className="bAskBtns">
-                <button onClick={() => send({ t: "answer", id: a.id, choice: "refuse" })}>Refuse</button>
-                <span className="grow" />
-                <button onClick={() => send({ t: "answer", id: a.id, choice: "site" })}>Allow for this site</button>
-                <button className="primary" onClick={() => send({ t: "answer", id: a.id, choice: "once" })}>
-                  Allow once
-                </button>
-              </div>
+              <ChoiceList
+                question={a.kind === "script" ? `${agent ?? "The agent"} wants to run script on ${a.origin}` : `${agent ?? "The agent"} is posting a form to ${a.origin}, a site this window has not visited`}
+                context={<pre className="mono">{a.detail}</pre>}
+                choices={[
+                  { id: "once", label: "Allow once" },
+                  { id: "site", label: "Allow for this site" },
+                  { id: "refuse", label: "Refuse", muted: true },
+                ]}
+                onPick={(choice) => send({ t: "answer", id: a.id, choice })}
+                autoFocus={false}
+              />
             </div>
           ),
         )}

@@ -23,6 +23,5 @@
 .agPath { overflow-wrap: anywhere; }
 .agHostBar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 2px; }
 .agHostBar label { display: inline-flex; gap: 6px; align-items: center; }
-.pinBanner { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--wait) 55%, transparent); border-radius: 8px; background: rgba(240, 167, 66, .07); }
+.pinBanner { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
 .pinBanner p { margin: 0; }
-.pinActions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }

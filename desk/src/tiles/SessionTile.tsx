@@ -807,8 +807,8 @@ export function AskCard({ ask, cwd, host, skey }: { ask: Ask; cwd: string; host:
 
 /**
  * The session's agent install is gone or changed (the gateway's pin): it
- * is not started on anything else until the person says so. Not now on
- * the left, Continue on the right.
+ * is not started on anything else until the person says so: Continue
+ * first, Not now last and muted (a choice list).
  */
 function PinBanner({ s }: { s: Session }) {
   const p = s.pin!;
@@ -837,37 +837,20 @@ function PinBanner({ s }: { s: Session }) {
           ? "It was not started on the new version without asking. Other sessions keep running as they are."
           : `It was not started on anything else. Continue it with ${def ? defName : "an agent on " + s.host}, or leave it as it is.`}
       </p>
-      <div className="pinActions">
-        <button type="button" onClick={() => store.leavePinned(s.key)} disabled={busy}>
-          Not now
-        </button>
-        {updated && (
-          <button
-            type="button"
-            className="primary"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              void store.continueOn(s.key, s.agent).finally(() => setBusy(false));
-            }}
-          >
-            Continue on {p.current!.version}
-          </button>
-        )}
-        {!updated && def && (
-          <button
-            type="button"
-            className="primary"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              void store.continueOn(s.key).finally(() => setBusy(false));
-            }}
-          >
-            Continue with {defName}
-          </button>
-        )}
-      </div>
+      <ChoiceList
+        question={updated ? `Continue on ${p.current!.version}?` : "Continue this session?"}
+        busy={busy}
+        autoFocus={false}
+        choices={[
+          ...(updated ? [{ id: "current", label: `Continue on ${p.current!.version}` }] : !updated && def ? [{ id: "default", label: `Continue with ${defName}` }] : []),
+          { id: "leave", label: "Not now", muted: true },
+        ]}
+        onPick={(id) => {
+          if (id === "leave") return store.leavePinned(s.key);
+          setBusy(true);
+          void store.continueOn(s.key, id === "current" ? s.agent : undefined).finally(() => setBusy(false));
+        }}
+      />
     </div>
   );
 }
