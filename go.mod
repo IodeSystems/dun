@@ -29,7 +29,7 @@ require (
 	github.com/iodesystems/openai-claude-api-shim v0.7.0
 	github.com/iodesystems/poly-lsp-mcp v0.5.5
 	github.com/iodesystems/raglit v0.11.1
-	github.com/pion/ice/v4 v4.4.9
+	github.com/pion/ice/v4 v4.4.10
 	github.com/pion/stun/v4 v4.0.1
 	github.com/pion/webrtc/v4 v4.2.29
 	github.com/spf13/cobra v1.10.2
