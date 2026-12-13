@@ -30,7 +30,7 @@
   --r-3: 8px;
   --r-4: 12px;
   /* Colour: low saturation; text a little softer than white. */
-  --bg: #111318;
+  --bg: #0d0f13;
   --panel: #1b1e24;
   --bar: #21252d;
   --sunken: #15171c;  /* code, diffs, output */
@@ -40,10 +40,10 @@
   --line: #2d313a;
   --line2: #3a4150;
   --line-focus: #636c7e; /* the focused window: a calm grey, not a glow */
-  --text: #dcdfe4;
-  --text-2: #c3c8d0;  /* secondary text: output, quotes */
-  --muted: #9aa1ac;
-  --faint: #838a97;   /* line numbers, quiet labels */
+  --text: #eceef2;
+  --text-2: #d6dae0;  /* secondary text: output, quotes */
+  --muted: #aab0ba;
+  --faint: #939aa6;   /* line numbers, quiet labels */
   --accent: #7aa5e6;  /* links, focus rings, the focused tab's mark */
   --primary: #3268d2; /* the primary button: white text at 5.2:1 */
   --wait: #dca95e;

@@ -10,14 +10,14 @@
 .navToggle:hover { color: var(--text); background: #232833; }
 .navToggle.on { color: var(--text-2); }
 
-.sidenav { flex: 0 0 248px; width: 248px; min-height: 0; display: flex; flex-direction: column; background: #14161b; overflow: hidden; transition: flex-basis .16s ease-out, width .16s ease-out; }
+.sidenav { flex: 0 0 248px; width: 248px; min-height: 0; display: flex; flex-direction: column; background: #101216; overflow: hidden; transition: flex-basis .16s ease-out, width .16s ease-out; }
 .sidenav.collapsed { flex-basis: 52px; width: 52px; }
 
 /* the side bar's ends (NavEnds.tsx): what the desk's header held */
 .navHead { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3); }
 .navHead.col { flex-direction: column; padding: 8px 0 2px; gap: 4px; }
 .navHead.col .navToggle { width: 36px; height: 36px; border-radius: 10px; }
-.navSwitch { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 var(--sp-2); font-size: var(--fs-ui); border: 0; border-radius: 8px; background: transparent; color: var(--muted); text-align: left; }
+.navSwitch { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 var(--sp-2); font-size: var(--fs-md); border: 0; border-radius: 8px; background: transparent; color: var(--muted); text-align: left; }
 .navSwitch:hover { background: #1c1f26; color: var(--text); }
 .navSwitch kbd { border: 0; background: transparent; color: var(--faint); }
 .navSwitch span { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -34,27 +34,27 @@
 .navInstall { display: inline-flex; align-items: center; gap: 6px; margin-left: -6px; }
 .navInstallHint { font-size: var(--fs-xs); }
 
-.navBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-3) var(--sp-2) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-ui); scrollbar-width: thin; scrollbar-color: #2d313a transparent; }
-.navSec { display: flex; flex-direction: column; gap: 2px; }
-.navSec h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 2px var(--sp-3); min-height: 26px; font-size: var(--fs-sm); font-weight: 600; color: var(--faint); }
+.navBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-2) var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-md); scrollbar-width: thin; scrollbar-color: #2d313a transparent; }
+.navSec { display: flex; flex-direction: column; gap: 0; }
+.navSec h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 0 var(--sp-2); min-height: 22px; font-size: var(--fs-sm); font-weight: 600; color: var(--faint); }
 .navIconBtn { flex: 0 0 auto; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .navIconBtn:hover:not(:disabled) { color: var(--text); background: #232833; }
 .navIconBtn svg { width: 15px; height: 15px; }
 .navNone { margin: 2px var(--sp-3) var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 
-.navList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-.navRow { position: relative; width: 100%; min-height: 30px; display: flex; align-items: center; gap: var(--sp-2); padding: 5px var(--sp-2) 5px var(--sp-2); border: 0; border-radius: var(--r-3); text-align: left; color: var(--text-2); background: transparent; }
+.navList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
+.navRow { position: relative; width: 100%; min-height: 26px; display: flex; align-items: center; gap: 6px; padding: 3px var(--sp-2); border: 0; border-radius: var(--r-2); text-align: left; color: var(--text); background: transparent; }
 .navRow:hover { background: #1a1d23; }
 .navRow:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
 /* the current one: its name in weight and full colour, nothing drawn around it */
 .navRow.on { color: var(--text); }
 .navRow.on .navLabel { font-weight: 600; }
-.navText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh-tight); gap: 2px; }
+.navText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh-tight); gap: 1px; }
 .navLine { display: flex; align-items: center; gap: 6px; min-width: 0; } /* the name, and room for a marker after it */
 .navLabel, .navSub, .navSnip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .navLabel { min-width: 0; }
 .navSub { font-size: var(--fs-sm); color: var(--muted); }
-.navSnip { font-size: var(--fs-xs); color: var(--faint); }
+.navSnip { font-size: var(--fs-sm); color: var(--muted); }
 .navSess.waiting .navLabel { color: var(--text); }
 .navSess.waiting .navSnip { color: var(--wait); }
 .navRow.closed { color: var(--muted); }
@@ -62,7 +62,7 @@
 
 /* the one status signal: a dot before the name (SessRows.tsx StatusDot);
    an empty one keeps the names in line */
-.navDot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; align-self: flex-start; margin-top: 6px; }
+.navDot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; align-self: flex-start; margin-top: 6px; } /* centred on a 14px name at lh-tight */
 .navDot.waiting { background: var(--wait); box-shadow: 0 0 0 3px rgba(220, 169, 94, .18); }
 .navDot.working { background: var(--accent); animation: navPulse 1.4s ease-in-out infinite; }
 .navDot.disconnected { box-shadow: inset 0 0 0 1.5px var(--bad); }
@@ -73,13 +73,13 @@
 @keyframes navSpin { to { transform: rotate(360deg); } }
 .navWait { flex: 0 0 auto; width: 15px; height: 15px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--wait); color: #1b1408; font-size: var(--fs-xs); font-weight: 800; line-height: 1; }
 
-.navMore { align-self: stretch; margin-top: 2px; padding: var(--sp-1) var(--sp-2) var(--sp-1) 22px; border: 0; border-radius: var(--r-3); text-align: left; font-size: var(--fs-sm); color: var(--muted); }
+.navMore { align-self: stretch; margin-top: 2px; padding: var(--sp-1) var(--sp-2) var(--sp-1) 20px; border: 0; border-radius: var(--r-3); text-align: left; font-size: var(--fs-sm); color: var(--muted); }
 .navMore:hover { color: var(--text); background: #1c1f26; }
 
 /* the hosts and their agents */
 .navHost { display: flex; flex-direction: column; gap: 1px; }
 .navHost + .navHost { margin-top: 6px; }
-.navHostHead { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: 0 0 0 var(--sp-2); }
+.navHostHead { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 0 0 var(--sp-2); }
 .navHostHead .navDot { align-self: center; margin-top: 0; }
 .navHostName { flex: 0 1 auto; min-width: 2.5em; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .navHost.down .navHostName { color: var(--muted); }
@@ -105,7 +105,7 @@
 .railNew:hover { color: var(--accent); }
 .railSess.closed .ident { opacity: .55; }
 .railSess.ended .ident { opacity: .35; }
-.railBadge { position: absolute; right: 2px; top: 2px; display: inline-flex; padding: 2px; border-radius: 50%; background: #14161b; }
+.railBadge { position: absolute; right: 2px; top: 2px; display: inline-flex; padding: 2px; border-radius: 50%; background: #101216; }
 .railBadge .navDot { margin: 0; flex-basis: 7px; width: 7px; height: 7px; }
 .railSep { flex: 0 0 8px; } /* space, not a line */
 .railHost.down { color: #5c6370; }
@@ -116,7 +116,7 @@
 .pEdge { position: absolute; left: 0; top: calc(52px + env(safe-area-inset-top)); bottom: 0; width: 14px; z-index: 30; touch-action: none; }
 .pScrim { position: absolute; inset: 0; z-index: 57; background: rgba(5, 6, 8, .6); animation: pScrimIn .2s ease-out; touch-action: pan-y; }
 .pScrim.leaving { animation: pScrimOut .18s ease-in forwards; }
-.pDrawer { position: absolute; left: 0; top: 0; bottom: 0; z-index: 58; width: min(86vw, 340px); display: flex; flex-direction: column; background: #14161b; border-right: 1px solid var(--line); box-shadow: 16px 0 40px rgba(0, 0, 0, .5); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); outline: none; touch-action: pan-y; animation: pDrawerIn .2s ease-out; }
+.pDrawer { position: absolute; left: 0; top: 0; bottom: 0; z-index: 58; width: min(86vw, 340px); display: flex; flex-direction: column; background: #101216; border-right: 1px solid var(--line); box-shadow: 16px 0 40px rgba(0, 0, 0, .5); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); outline: none; touch-action: pan-y; animation: pDrawerIn .2s ease-out; }
 .pDrawer.leaving { animation: pDrawerOut .18s ease-in forwards; }
 @keyframes pDrawerIn { from { transform: translateX(-100%); } }
 @keyframes pDrawerOut { to { transform: translateX(-100%); } }
@@ -157,7 +157,7 @@
 
 /* ---- removing sessions from the list (SessRows.tsx) */
 .navSessItem { position: relative; overflow: hidden; border-radius: var(--r-3); touch-action: pan-y; }
-.navSwipe { position: relative; z-index: 1; background: #14161b; border-radius: var(--r-3); transition: transform .18s ease-out; }
+.navSwipe { position: relative; z-index: 1; background: #101216; border-radius: var(--r-3); transition: transform .18s ease-out; }
 .navSessItem.dragging .navSwipe { transition: none; }
 .navSwipeAct { position: absolute; right: 0; top: 0; bottom: 0; width: 88px; z-index: 0; border: 0; border-radius: 0 var(--r-3) var(--r-3) 0; background: #2e3647; color: var(--text); font-weight: 600; }
 .navSwipeAct:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
@@ -180,7 +180,7 @@
 .navMenuItem:hover, .navMenuItem:focus { outline: none; background: #2a303c; }
 .navMenuItem.danger { color: #f0a0a6; background: transparent; font-weight: 400; border: 0; }
 .navMenuItem.danger:hover, .navMenuItem.danger:focus { background: rgba(166, 59, 67, .35); }
-.pDrawer .navSwipe { background: #14161b; }
+.pDrawer .navSwipe { background: #101216; }
 .pDrawer .navX { display: none; }
 .pDrawer .navMenuItem { min-height: 44px; font-size: var(--fs-body); }
 .pDrawer .navClear { font-size: var(--fs-sm); padding: 6px 10px; }

@@ -31,7 +31,7 @@ function Rows() {
   return (
     <ul>
       {m.sessions.map((n) => (
-        <SessRow key={n.key} n={n} home="/home/me" size={18} onOpen={() => {}} ask={ui.ask} />
+        <SessRow key={n.key} n={n} onOpen={() => {}} ask={ui.ask} />
       ))}
       <SessMenu sessions={m.sessions} onOpen={() => {}} />
     </ul>
@@ -69,7 +69,7 @@ describe("a session's loop in its row", () => {
     const mark = row("s1").querySelector<HTMLElement>(".navLoop")!;
     expect(mark.textContent?.trim()).toBe("↻");
     expect(mark.title).toBe("Loops every 5m: check CI");
-    expect(row("s1").querySelector(".navLabel")?.textContent).toBe("alpha ↻");
+    expect(row("s1").querySelector(".navLine")?.textContent).toBe("alpha ↻");
     expect(row("s2").querySelector(".navLoop")).toBeNull();
   });
 
