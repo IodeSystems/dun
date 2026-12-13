@@ -3776,6 +3776,106 @@ with two fake sessions and a `dun acp` session built from this tree:
   through its dund listener.
 
 
+## Session names and loops (as built)
+
+Carl, 2026-12-12: "The agents don't have the ability to start a loop, or
+rename themselves. As such, it's incredibly hard to tell the sessions
+apart." Built in `internal/acpgw/names.go` and `internal/acpgw/loops.go`.
+The tools come in `dun-acp-msg`, beside `dun_sessions`, so every agent has
+them. The design is the decisions.md entry "Sessions name themselves;
+loops are the gateway's".
+
+### Session names
+
+- **By default** a session is shown by its folder's name (the desk's
+  `nav/model.ts`), until the agent or `dun_rename` gives it a title.
+- **`dun_rename {title}`** sets the calling session's title. The title is
+  one line, spaces collapsed, at most 40 characters.
+  - The gateway makes a `session_info_update` with the title, records it
+    in the session's log and sends it to every desk on the session. A
+    desk takes it as it takes an agent's own title, so the side bar, the
+    switcher and the window title change at once.
+  - It is kept in `<home>/titles.json` too. `/sessions` reads its titles
+    from there first, since it scans only the start of a log. An agent's
+    `session/load` replay starts the log over without the gateway's
+    update, so the gateway sends the title again after such a load, when
+    dun_rename's title is still the latest.
+  - The latest title wins, whoever gave it: an agent's own title after a
+    dun_rename replaces it, in titles.json as well.
+  - `dun_sessions` shows a session's title as its task.
+- **The nudge.** A new session's first turn may end with no title. Then
+  the gateway sends it one prompt: "[From dun-acp, not the person] Name
+  this session for the task at hand: call dun_rename with a title of 3
+  words or fewer (shorter is better). Reply with nothing else."
+  - Its block carries `_meta["dunacp/nudge"] = {kind: "rename"}`. The desk
+    shows it as a muted note line, "Asked the agent to name this session",
+    not as the person's message.
+  - It goes once per session, and only to a session started with
+    `session/new` through this gateway. A resumed or rebuilt session has
+    had its first turn already.
+  - It does not go to a session that was offered no `dun-acp-msg`, since
+    it could not call the tool. Nor does it go to one the agent or
+    dun_rename has titled.
+  - **Its timing.** The nudge waits 2 seconds after the first turn's end
+    (`renameNudgeAfter`). An agent that sends its own title a moment
+    later is not nudged. If a turn starts in those 2 seconds (the person's
+    next prompt, the desk's queued message, a held message), that turn
+    goes first, and its end arms the nudge again. So a prompt the person
+    sends right after the first answer is never mixed with the nudge or
+    steered into it.
+
+### Loops
+
+- **`dun_loop {prompt, every, count?}`** sends the calling session
+  `prompt` as a turn every `every`.
+  - `every` is a Go duration: `5m`, `1h`, `1h30m`. The shortest is 1m.
+  - `count` stops the loop after that many firings. With no count, it runs
+    until stopped.
+  - Each session has one loop. A new dun_loop replaces it.
+  - The prompt's block carries `_meta["dunacp/loop"] = {every}`.
+- **`dun_loop_stop {}`** stops the calling session's loop. A desk stops it
+  with `_dunacp/loop/stop {sessionId}`, which answers `{stopped}`.
+- **A running turn.** A firing that comes due while a turn runs waits for
+  the turn's end. At most one firing waits, however long the turn runs.
+- **Restarts.** Loops are kept in `<home>/loops.json`; `dun-acp serve`
+  runs them (`Server.StartLoops`).
+  - An overdue loop fires once after a restart, not once per missed
+    interval. Its next firing is counted from that one.
+  - A session the gateway does not hold yet (it restarted, and no desk
+    has reattached) is brought back from its log first, as a desk's
+    session/load would bring it.
+  - A loop whose session is gone (ended: no session, no log) is dropped,
+    and the drop is logged.
+- **What the desks see.** A `_dunacp/loop` note carries
+  `{sessionId, loop: {every, prompt, next, left} | null}`. It is sent when
+  the loop is set, after each firing and at its end, and it is in the
+  session's log. It is also sent again after a load's replay.
+  `/sessions`' rows carry `loop` too.
+  - The side bar row shows ↻ after the session's name, with the tooltip
+    "Loops every 5m: `<prompt>`".
+  - The row's menu has **Stop loop**.
+
+**Tests.**
+
+- `internal/acpgw/names_test.go`:
+  - `TestRename`: the desk gets the title, /sessions lists it, the length
+    cap; the title is kept over a restart and sent after the agent's
+    replay; the agent's later title wins.
+  - `TestRenameNudge`: once, after the first turn; none for a titled or
+    renamed session, nor without the tools.
+  - `TestRenameNudgeNotOnResume`.
+  - `TestRenameNudgeAfterTheNextPrompt`: the person's turn goes first.
+- `internal/acpgw/loops_test.go`, on a fake clock (`loopHub.now`, with
+  `tick` called by the test):
+  - `TestLoopFiresAndCounts`: fires when due and stops at its count;
+    every under 1m is refused.
+  - `TestLoopWaitsForTheTurn`: no stacking.
+  - `TestLoopReplaceAndStop`: also covers the desk's stop.
+  - `TestLoopAfterRestart`: the overdue loop fires once, and the ended
+    session's loop is dropped.
+- `desk/src/session.test.ts`: the nudge line, and the loop note.
+- `desk/src/nav/loop.test.tsx`: the ↻, its tooltip, and Stop loop.
+
 ## Agents on a host (as built)
 
 Carl 2026-12-11: "When we start an agent in a host, we should be able to
