@@ -34,6 +34,7 @@ func managedDun(dir string) *acpgw.Managed {
 		m.Keys, m.ManifestURL = keys, manifestURL
 	}
 	m.Fetch = &update.Fetcher{AllowHTTP: allowHTTP}
+	m.BetaURL, m.Stamp = betaSource(), channel
 	return m
 }
 
@@ -201,7 +202,7 @@ func listAgents(dir string) error {
 // updateManaged is dun-acp update's part for the managed dun: when one is
 // installed, the newest signed release's dun goes beside it (the old one
 // kept for a rollback and for the sessions on it). check only prints.
-func updateManaged(ctx context.Context, dir string, check bool) {
+func updateManaged(ctx context.Context, dir, ch string, check bool) {
 	m := managedDun(dir)
 	cur, _, ok := m.Current()
 	if !ok {
@@ -212,7 +213,8 @@ func updateManaged(ctx context.Context, dir string, check bool) {
 		return
 	}
 	if check {
-		u := &update.Updater{ManifestURL: m.ManifestURL, Keys: m.Keys, Current: cur, Home: dir, Platform: m.Platform, Fetch: m.Fetch, Artifact: "dun"}
+		u := &update.Updater{ManifestURL: m.ManifestURL, Keys: m.Keys, Current: cur, Home: dir, Platform: m.Platform, Fetch: m.Fetch, Artifact: "dun",
+			Channel: ch, BetaURL: m.BetaURL}
 		v, newer, err := u.Available(ctx)
 		switch {
 		case err != nil:
@@ -224,11 +226,16 @@ func updateManaged(ctx context.Context, dir string, check bool) {
 		}
 		return
 	}
+	m.Channel = ch
 	res, err := m.Install(ctx, nil)
 	switch {
 	case err != nil:
 		note(dir, "the managed dun: update refused or failed: %v", err)
 	case res.Staged:
-		note(dir, "installed the managed dun %s at %s (signed manifest verified, sha256 matched); %s is kept for a rollback and for the sessions that started on it", res.To, m.DunPath(res.To), res.From)
+		how := "signed manifest verified, sha256 matched"
+		if ch == update.ChannelBeta {
+			how = "channel beta: unsigned manifest from the beta release, sha256 and size matched"
+		}
+		note(dir, "installed the managed dun %s at %s (%s); %s is kept for a rollback and for the sessions that started on it", res.To, m.DunPath(res.To), how, res.From)
 	}
 }

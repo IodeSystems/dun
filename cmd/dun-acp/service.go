@@ -163,7 +163,7 @@ func serviceCmd(args []string) error {
 		return err
 	}
 	s := service{unit: *unit, exe: exe, args: rest, home: os.Getenv("DUN_ACP_HOME"), updates: *timer, every: *every}
-	if *timer && !released() {
+	if *timer && !updatable() {
 		fmt.Fprintf(os.Stderr, "dun-acp: note: %s does not update itself; the timer will say so until a release is installed\n", versionLine())
 	}
 	return newRestarter().install(s, !*noStart)

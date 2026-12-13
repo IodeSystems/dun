@@ -23,6 +23,10 @@ var Channel = ""
 // manifest's location and the key.
 func IsRelease() bool { return Channel == "release" && release.Built }
 
+// IsBeta: stamped beta (ci.yml's build of a main that passed CI, unsigned;
+// docs/relay.md "The beta channel") and built with the release tag.
+func IsBeta() bool { return Channel == "beta" && release.Built }
+
 // SelfOrigin is how this binary was built.
 func SelfOrigin() update.Origin {
 	o := update.Origin{Kind: update.GoBuild}

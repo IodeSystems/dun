@@ -12,3 +12,8 @@ import "github.com/iodesystems/dun/release"
 func updateSource() (keys, manifestURL string, allowHTTP bool) {
 	return release.RegistryKey, release.ManifestURL, false
 }
+
+// betaSource is the beta channel's manifest (release.BetaManifestURL): read
+// only on channel beta, unsigned, over TLS to GitHub (docs/relay.md "The
+// beta channel").
+func betaSource() string { return release.BetaManifestURL }
