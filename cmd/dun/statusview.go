@@ -13,7 +13,7 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// /status for a client with no TUI (an ACP editor, the web app): the TUI's
+// /status for a client with no TUI (an ACP editor, dun-acp): the TUI's
 // /status (internal/tui/splash.go statusSlash: the splash's rows, then each
 // server, skill and rules file, and the spend) as one reply's text, from
 // the harness. The build is this engine's: a TUI whose own build differs

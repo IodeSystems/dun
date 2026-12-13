@@ -90,8 +90,6 @@ type Service struct {
 	gwh gatewayHolder
 	// peerDone remembers the mutating peer requests done (peerdone.go).
 	peerDone *peerDone
-	// pair holds the one-time pairing codes (pair.go).
-	pair pairing
 	// resuming are the saved sessions a Create is resuming now, by id, each
 	// closed when that Create ends (create). Guarded by mu.
 	resuming map[string]chan struct{}

@@ -4,10 +4,9 @@
 //
 //	dund serve       run the service (one per DUN_HOME)
 //	dund sessions    list your sessions
-//	dund token       make a new local token for HTTP clients (the old one stops working)
-//	dund token create|list|revoke   named API tokens, one per client
+//	dund token create|list|revoke   named API tokens (the mcp socket's, docs/mcpx-protocol.md)
 //	dund rag         search and fill the retrieval indexes (docs/rag.md)
-//	dund enable|disable web|tui   the HTTP listener and /tui, at runtime (web.go)
+//	dund enable|disable web   the HTTP listener peer dunds dial, at runtime (web.go)
 //	dund status|name|connect|pair|unpair|peers   peer dunds (peercmd.go)
 //	dund version     the installed build beside dund's, each engine's and each client's (versioncmd.go)
 //
@@ -39,7 +38,6 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dund"
-	"github.com/iodesystems/dun/internal/dundapi"
 	"github.com/iodesystems/dun/internal/dundpeer"
 	"github.com/iodesystems/dun/internal/ragd"
 	"github.com/iodesystems/dun/proto"
@@ -135,15 +133,14 @@ func newRoot() *cobra.Command {
 	}
 	root.PersistentFlags().StringVar(&l.home, "home", "", "state directory (default $DUN_HOME, else ~/.dun)")
 	root.PersistentFlags().StringVar(&l.sock, "socket", "", "unix socket (default <home>/dund.sock)")
-	root.AddCommand(serveCmd(l), sessionsCmd(l), tokenCmd(l), serviceCmd(l), schemaCmd(), ragCmd(l), enableCmd(l), disableCmd(l),
+	root.AddCommand(serveCmd(l), sessionsCmd(l), tokenCmd(l), serviceCmd(l), ragCmd(l), enableCmd(l), disableCmd(l),
 		statusCmd(l), nameCmd(l), connectCmd(l), pairCmd(l), unpairCmd(l), peersCmd(l), addressCmd(l), versionCmd(l))
 	addPS(root, l)
 	return root
 }
 
 func serveCmd(l *loader) *cobra.Command {
-	var bin, httpAddr, webRoot, releases string
-	var oidcCfg dundapi.OIDC
+	var bin, httpAddr string
 	var checkOnly bool
 	var handoverFrom int
 	cmd := &cobra.Command{
@@ -155,38 +152,47 @@ func serveCmd(l *loader) *cobra.Command {
 			if bin == "" {
 				bin = defaultDun()
 			}
-			webRoot = resolveWebRoot(webRoot, dundapi.HasEmbeddedApp())
+			for _, f := range removedServeFlags {
+				if cmd.Flags().Changed(f) {
+					fmt.Fprintf(os.Stderr, "dund: --%s ignored: the web client, sign-in and the Android releases were removed (use dun-acp)\n", f)
+				}
+			}
 			if checkOnly {
-				return check(l, bin, httpAddr, webRoot, handoverFrom)
+				return check(l, bin, httpAddr, handoverFrom)
 			}
-			if (oidcCfg.Issuer == "") != (oidcCfg.ClientID == "") || (oidcCfg.Issuer != "" && len(oidcCfg.Allow) == 0) {
-				return errors.New("sign-in needs --oidc-issuer, --oidc-client-id and at least one --oidc-allow email")
-			}
-			return serve(cmd.Context(), l, bin, httpAddr, dundapi.Options{WebRoot: webRoot, Releases: releases, OIDC: oidcCfg})
+			return serve(cmd.Context(), l, bin, httpAddr)
 		},
 	}
 	cmd.Flags().StringVar(&bin, "dun", "", "the dun binary engines run (default: beside dund, else on PATH)")
-	cmd.Flags().StringVar(&oidcCfg.Issuer, "oidc-issuer", "", "sign-in: the identity provider (e.g. https://id.iodesystems.com, no trailing slash)")
-	cmd.Flags().StringVar(&oidcCfg.ClientID, "oidc-client-id", "", "sign-in: the provider's client id for dund (PKCE, no secret)")
-	cmd.Flags().StringArrayVar(&oidcCfg.Allow, "oidc-allow", nil, "sign-in: an email that may sign in (repeatable); each sees the owner's sessions")
-	cmd.Flags().StringVar(&oidcCfg.Redirect, "oidc-redirect", "", "sign-in: the callback URL (default: /auth/callback on the address the browser used)")
-	cmd.Flags().StringVar(&releases, "releases", "", "serve Android releases from here (tools/release-android): /releases, /dun.apk, announced in /api/v1/hello")
-	cmd.Flags().StringVar(&webRoot, "web-root", "", "serve this built web client at /web (mobile: pnpm export:web); default: the copy a release build embeds, else $XDG_DATA_HOME/dun/web (~/.local/share/dun/web, where `make web` installs it) when it has index.html")
 	cmd.Flags().BoolVar(&checkOnly, "check", false, "prove these settings can run, then exit (the unit's ExecStartPre)")
-	// The web app and its HTTP API are not tested yet (USER 2026-10-28: "it's
-	// not ready, it's not tested"), so the flag says so. --http was its name:
-	// still accepted, with a warning, so an installed service keeps running.
-	// Since 2026-11-17 the flag only seeds <home>/dund/web.json (web.go);
-	// `dun dund enable web` is the way to turn it on.
-	cmd.Flags().StringVar(&httpAddr, "web-experimental", "", "EXPERIMENTAL: seed the HTTP listener (web app, TUI, API) at this address while <home>/dund/web.json does not exist; use `dund enable web` instead")
+	// --http was the flag's first name: still accepted, with a warning, so
+	// an installed service keeps running. Since 2026-11-17 the flag only
+	// seeds <home>/dund/web.json (web.go); `dun dund enable web` is the way
+	// to turn it on.
+	cmd.Flags().StringVar(&httpAddr, "web-experimental", "", "seed the HTTP listener (/peer, for peer dunds) at this address while <home>/dund/web.json does not exist; use `dund enable web` instead")
 	cmd.Flags().StringVar(&httpAddr, "http", "", "")
-	_ = cmd.Flags().MarkDeprecated("http", "use --web-experimental (the web app is not tested yet)")
+	_ = cmd.Flags().MarkDeprecated("http", "use --web-experimental")
+	// The flags of what was removed on 2026-12-12 (docs/decisions.md): an
+	// installed unit may still pass them, and a new build's --check runs
+	// with the unit's flags, so they are taken, said and ignored.
+	for _, f := range removedServeFlags {
+		if f == "oidc-allow" {
+			cmd.Flags().StringArray(f, nil, "")
+		} else {
+			cmd.Flags().String(f, "", "")
+		}
+		_ = cmd.Flags().MarkHidden(f)
+	}
 	// The check a service's dund runs on a new build before it hands over
 	// (serveCheck): that live dund owns the pidfile and the HTTP port.
 	cmd.Flags().IntVar(&handoverFrom, "handover-from", 0, "with --check: the live dund (pid) this build replaces")
 	_ = cmd.Flags().MarkHidden("handover-from")
 	return cmd
 }
+
+// removedServeFlags served the web client, its sign-in and the Android
+// releases, removed on 2026-12-12; serve still takes them, and ignores them.
+var removedServeFlags = []string{"web-root", "oidc-issuer", "oidc-client-id", "oidc-allow", "oidc-redirect", "releases"}
 
 // engineSpawner starts engines on the engine link in <home>/dund/engines,
 // so they outlive dund's restart (docs/engine-adoption.md): in a systemd
@@ -231,7 +237,7 @@ func defaultDun() string {
 	return "dun"
 }
 
-func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Options) error {
+func serve(ctx context.Context, l *loader, bin, httpAddr string) error {
 	if err := os.MkdirAll(l.home, 0o700); err != nil {
 		return err
 	}
@@ -269,7 +275,6 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	if underServiceManager() {
 		rollbackGuard(l.home, self) // counts this start; rolls back at the Nth failure
 	}
-	dundapi.Version = Version
 	srv := dund.NewServer(svc, dund.UnixPeer)
 	serveArgs := slices.Clone(os.Args[1:]) // the service's flags, for the new build's check
 	var upgrade func(exe, version string) error
@@ -314,18 +319,16 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	}
 	defer peers.Close()
 	srv.SetPeers(PeerOps(peers))
-	o.Peer = peers
 	// The HTTP listener (web.go): web.json decides; the flag seeds it.
 	webSt, seeded, err := effectiveWeb(l.home, httpAddr)
 	if err != nil {
 		ln.Close()
 		return err
 	}
-	web, err := newWebCtl(l.home, bin, svc, o)
-	if err != nil {
-		ln.Close()
-		return err
+	if n := ignoredWebKeys(l.home); n != "" {
+		fmt.Fprintln(os.Stderr, "dund: web:", n)
 	}
+	web := newWebCtl(l.home, peers)
 	if seeded {
 		if err := saveWebState(l.home, webSt); err != nil {
 			fmt.Fprintf(os.Stderr, "dund: web: %v\n", err)
@@ -337,9 +340,6 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 	}
 	web.onListen = peers.SetListen // the listener's addresses are peer candidates
 	web.start(webSt)
-	if webSt.Enabled && !svc.HasToken() {
-		fmt.Fprintln(os.Stderr, "dund: no local token yet — HTTP clients are refused until `dun dund token`")
-	}
 	srv.SetWeb(web.set)
 	// The mcp socket (dund/mcpsock.go): MCP tools for a shell with no
 	// session. One that does not open costs only itself.
@@ -409,9 +409,8 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string, o dundapi.Optio
 		srv.Drain(time.Second) // clients read "restarting" before the socket goes
 	}
 	stopWatch()
-	// Every path out: the TUIs in browser tabs are killed (their sockets are
-	// hijacked, which Shutdown leaves open) and the listener stops, before a
-	// re-exec or a handover's exit.
+	// Every path out: the listener stops, before a re-exec or a handover's
+	// exit.
 	web.stop()
 	peers.Close() // its links are hijacked sockets, which the listener's stop leaves
 	ln.Close()
@@ -591,40 +590,14 @@ func orNew(v string) string {
 // wedged: its watchdog ends it).
 func Running(home string) (int, bool) { return pidAlive(filepath.Join(home, "dund.pid")) }
 
-func schemaCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "schema",
-		Short: "print the GraphQL schema (SDL) clients generate their types from",
-		Args:  cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			sdl, err := dundapi.SDL()
-			if err != nil {
-				return err
-			}
-			fmt.Print(sdl)
-			return nil
-		},
-	}
-}
-
 func tokenCmd(l *loader) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "token",
-		Short: "make a new local token for HTTP clients; the previous one stops working",
-		Long: "Prints a new bearer token for clients that reach dund over HTTP (a browser on\n" +
-			"localhost, the app on the LAN). Only its hash is kept, so this is the one time\n" +
-			"it is shown; run it again to replace it. `token create|list|revoke` manage\n" +
-			"named tokens instead, each revoked on its own.",
+		Short: "named API tokens: create, list, revoke",
+		Long: "Named bearer tokens, each revoked on its own. The mcp socket takes them\n" +
+			"(docs/mcpx-protocol.md); dund keeps its own, \"mcp\", in <home>/dund/mcp.token.\n" +
+			"A phone paired before 2026-12-12 shows here as paired-…; revoke it.",
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			l.load()
-			tok, err := dund.NewToken(filepath.Join(l.home, "dund"))
-			if err != nil {
-				return err
-			}
-			fmt.Println(tok)
-			return nil
-		},
 	}
 	cmd.AddCommand(tokenCreateCmd(l), tokenListCmd(l), tokenRevokeCmd(l))
 	return cmd
@@ -634,8 +607,8 @@ func tokenCreateCmd(l *loader) *cobra.Command {
 	return &cobra.Command{
 		Use:   "create <name>",
 		Short: "make a named API token; shown once",
-		Long: "Prints a new bearer token called <name>, which acts as you over HTTP. Only its\n" +
-			"hash is kept. A name in use is refused; revoke it first.",
+		Long: "Prints a new bearer token called <name>, which acts as you on the mcp socket.\n" +
+			"Only its hash is kept. A name in use is refused; revoke it first.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			l.load()

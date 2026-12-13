@@ -12,7 +12,7 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// /model for a client with no window (an ACP editor, the web app): bare,
+// /model for a client with no window (an ACP editor, dun-acp): bare,
 // the TUI's roles window (internal/tui/roles.go) as one reply's text; the
 // typed forms that set a model, as the TUI's /model takes them (tui
 // model.go modelSlash). The save is dunconfig.ApplyProviderOp, the TUI's

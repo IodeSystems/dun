@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/dund"
-	"github.com/iodesystems/dun/internal/dundapi"
 	"github.com/iodesystems/dun/internal/dundpeer"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
@@ -67,10 +66,7 @@ func peerHome(t *testing.T, name string) (*loader, string) {
 	}
 	t.Cleanup(func() { ln.Close() })
 	go srv.Serve(ln)
-	c, err := newWebCtl(home, "/bin/true", svc, dundapi.Options{Peer: peers})
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := newWebCtl(home, peers)
 	t.Cleanup(c.stop)
 	addr := freeAddr(t)
 	c.start(webState{Enabled: true, Addr: addr})

@@ -161,11 +161,11 @@ func TestDashBeforeArgs(t *testing.T) {
 	}
 }
 
-// --web-tui moved into dund: exit 2 with where it went, and --help leaves it out.
+// --web-tui was removed: exit 2 with what replaces it, and --help leaves it out.
 func TestCLI_WebTuiMovedIntoDund(t *testing.T) {
 	t.Parallel() // runs the built dun (testDun): its own process and env
 	_, stderr, code := runDun(t, "", nil, "--web-tui")
-	if code != 2 || !strings.Contains(stderr, "--web-tui moved into dund: dun dund enable web && dun dund enable tui, then open the address it prints") {
+	if code != 2 || !strings.Contains(stderr, "--web-tui was removed: dun-acp serves sessions to a browser (docs/dun-acp.md)") {
 		t.Errorf("exit %d: %s", code, stderr)
 	}
 	_, help, _ := runDun(t, "", nil, "--help-all")

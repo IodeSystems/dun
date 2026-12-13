@@ -2,8 +2,10 @@ package dund
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,10 +17,11 @@ import (
 	"time"
 )
 
-// Named API tokens (AUTH-2): bearer tokens a person makes one per client
-// (a script, a phone) and revokes by name. Each stands for the owner, like the
-// local token; there are no scopes. Only the SHA-256 is kept, in api-tokens.json
-// (0600, written atomically). The file is read on every check, so a revocation
+// Named API tokens (AUTH-2): bearer tokens made one per client and revoked
+// by name. The mcp socket takes them (mcpsock.go, its own "mcp" first); the
+// HTTP API that also took them was removed on 2026-12-12. Each stands for
+// the owner; there are no scopes. Only the SHA-256 is kept, in
+// api-tokens.json (0600, written atomically). The file is read on every check, so a revocation
 // by the CLI takes effect without restarting dund.
 
 const apiTokenPrefix = "dun_n_"
@@ -146,4 +149,10 @@ func (s *Service) CheckAPIToken(tok string) bool {
 		}
 	}
 	return ok
+}
+
+// hashToken is what is kept of a token: its SHA-256, in hex.
+func hashToken(tok string) string {
+	sum := sha256.Sum256([]byte(tok))
+	return hex.EncodeToString(sum[:])
 }

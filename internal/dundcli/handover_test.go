@@ -168,25 +168,25 @@ func TestCheckBesideTheLiveDund(t *testing.T) {
 	defer ln.Close()
 	bin := filepath.Join(t.TempDir(), "dun")
 	fakeDun(t, bin, "v2", 0, "")
-	if err := check(l, bin, ln.Addr().String(), "", live); err != nil {
+	if err := check(l, bin, ln.Addr().String(), live); err != nil {
 		t.Fatalf("handover check: %v", err)
 	}
-	if err := check(l, bin, ln.Addr().String(), "", 0); err == nil || !strings.Contains(err.Error(), "already runs") {
+	if err := check(l, bin, ln.Addr().String(), 0); err == nil || !strings.Contains(err.Error(), "already runs") {
 		t.Fatalf("plain check: %v", err)
 	}
-	if err := check(l, bin, "not an address", "", live); err == nil {
+	if err := check(l, bin, "not an address", live); err == nil {
 		t.Fatal("a bad HTTP address passed the handover check")
 	}
 	// The listener the live dund started from web.json (web.go), no flag.
 	if err := saveWebState(home, webState{Enabled: true, Addr: ln.Addr().String()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := check(l, bin, "", "", live); err != nil {
+	if err := check(l, bin, "", live); err != nil {
 		t.Fatalf("handover check with web.json's live listener: %v", err)
 	}
 	held.Close()
 	_ = os.Remove(l.pidfile())
-	if err := check(l, bin, "", "", 0); err == nil || !strings.Contains(err.Error(), "cannot bind") {
+	if err := check(l, bin, "", 0); err == nil || !strings.Contains(err.Error(), "cannot bind") {
 		t.Fatalf("plain check with web.json's busy address: %v", err)
 	}
 
@@ -203,7 +203,7 @@ func TestCheckBesideTheLiveDund(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln2.Close()
-	if err := check(l, bin, ln2.Addr().String(), "", live); err == nil {
+	if err := check(l, bin, ln2.Addr().String(), live); err == nil {
 		t.Fatal("handover check passed with a corrupt registry")
 	}
 }
@@ -229,7 +229,7 @@ func TestCheckTouchesNoLiveState(t *testing.T) {
 	fakeDun(t, bin, "v2", 0, "")
 	// A corrupt registry would fail the load: "already runs" proves the
 	// live dund is found first.
-	if err := check(l, bin, "", "", 0); err == nil || !strings.Contains(err.Error(), "already runs") {
+	if err := check(l, bin, "", 0); err == nil || !strings.Contains(err.Error(), "already runs") {
 		t.Fatalf("plain check beside a live dund: %v", err)
 	}
 
@@ -241,7 +241,7 @@ func TestCheckTouchesNoLiveState(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadDir(regDir)
-	_ = check(l, bin, "", "", 0)
+	_ = check(l, bin, "", 0)
 	after, _ := os.ReadDir(regDir)
 	if len(after) != len(before) {
 		t.Errorf("check changed the live registry dir: %d entries before, %d after", len(before), len(after))

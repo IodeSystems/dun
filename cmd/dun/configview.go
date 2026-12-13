@@ -9,7 +9,7 @@ import (
 	"github.com/iodesystems/dun/internal/enginecmd"
 )
 
-// /config for a client with no TUI (an ACP editor, the web app): bare, the
+// /config for a client with no TUI (an ACP editor, dun-acp): bare, the
 // session's model settings as text, what the TUI's /config appends
 // (internal/tui/tui_context.go showConfig); reset <role> and effort <tier>
 // <value>, the TUI roles window's x and e, saved through the same writer,

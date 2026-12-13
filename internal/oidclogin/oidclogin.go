@@ -1,6 +1,5 @@
 // Package oidclogin is a relying party for sign-in with an OpenID Connect
-// provider (Zitadel), shared by dund (internal/dundapi) and dun-acp's
-// gateway (internal/acpgw). It is the shape that suits a server with no
+// provider (Zitadel), for dun-acp's gateway (internal/acpgw). It is the shape that suits a server with no
 // safe place for a secret:
 //
 //   - a public client with PKCE (S256) and no secret: the client id goes in

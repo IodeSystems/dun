@@ -265,8 +265,8 @@ func main() {
 	// model, not to a person, and no other session reaches it.
 	workerFlag := flag.Bool("worker", false, "with --engine, set by dun_start: a worker for an MCP client. The prompt leaves out the person-facing parts (answer formatting, thinking headings) and the peer and loop tools")
 	tuiFlag := flag.Bool("tui", false, "launch the interactive Bubble Tea UI")
-	// --web-tui moved into dund (/tui); accepted only to say so.
-	serve := flag.Bool("web-tui", false, "moved into dund: dun dund enable web && dun dund enable tui")
+	// --web-tui was removed (the TUI in a browser: dun-acp); accepted only to say so.
+	serve := flag.Bool("web-tui", false, "removed: use dun-acp")
 	flag.String("addr", "", "removed with --web-tui")
 	pick := flag.Bool("pick", false, "TUI: start with the session picker open (choose to resume; esc starts a new session)")
 	disableExit := flag.Bool("disable-exit", false, "TUI: ctrl+c / esc don't quit (exit via /exit)")
@@ -321,7 +321,7 @@ func main() {
 		defer l.Close()
 	}
 	if *serve {
-		fmt.Fprintln(os.Stderr, "--web-tui moved into dund: dun dund enable web && dun dund enable tui, then open the address it prints")
+		fmt.Fprintln(os.Stderr, "--web-tui was removed: dun-acp serves sessions to a browser (docs/dun-acp.md)")
 		os.Exit(2)
 	}
 	if *helpAll {

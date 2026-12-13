@@ -10,7 +10,7 @@ import (
 	"github.com/iodesystems/dun/internal/textfmt"
 )
 
-// /skill for a client with no TUI (an ACP editor, the web app), Carl
+// /skill for a client with no TUI (an ACP editor, dun-acp), Carl
 // 2026-12-09: bare (or list, info), every skill with its switch, source,
 // cost and the mode, as text; on|off|unset <name|glob> [--scope] and mode
 // <mode|unset> [--scope], the skill switches the TUI's list changes

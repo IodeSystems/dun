@@ -24,7 +24,7 @@ import (
 // service` and `aw4 service`.
 //
 // Without a service, dund runs only while some TUI has started it — so the
-// web app (`dun dund enable web`) has nothing behind it after a reboot.
+// HTTP listener peers dial (`dun dund enable web`) is gone after a reboot.
 
 // ServiceUnit is the service name a TUI looks for before starting dund itself.
 const ServiceUnit = "dund"
@@ -418,7 +418,7 @@ WantedBy=default.target
 // is bound for real and address-in-use is taken as the live dund's, and the
 // registry is New's on a copy, so the live one's file is not written — and
 // the check otherwise binds and loads like the plain one.
-func check(l *loader, bin, httpAddr, webRoot string, handoverFrom int) error {
+func check(l *loader, bin, httpAddr string, handoverFrom int) error {
 	if err := os.MkdirAll(l.home, 0o700); err != nil {
 		return fmt.Errorf("home %s: %w", l.home, err)
 	}
@@ -483,14 +483,6 @@ func check(l *loader, bin, httpAddr, webRoot string, handoverFrom int) error {
 			return fmt.Errorf("cannot bind %s: %w", httpAddr, err)
 		}
 		ln.Close()
-		if !dund.TokenExists(filepath.Join(l.home, "dund")) {
-			fmt.Fprintln(os.Stderr, "note: no local token yet — HTTP clients are refused until `dun dund token`")
-		}
-	}
-	if webRoot != "" {
-		if st, err := os.Stat(filepath.Join(webRoot, "index.html")); err != nil || st.IsDir() {
-			return fmt.Errorf("web root %s has no index.html (pnpm export:web in mobile/)", webRoot)
-		}
 	}
 	fmt.Fprintf(os.Stderr, "dund: check ok (home %s, engines %s", l.home, bin)
 	if httpAddr != "" {

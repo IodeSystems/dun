@@ -10,15 +10,14 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// legacyGolden is the web client's copy of the legacy fixture's history
-// event (mobile/test/legacyhistory.test.ts reads it). DUN_UPDATE_GOLDEN=1
-// rewrites it.
-const legacyGolden = "../../mobile/test/fixtures/legacy-history.json"
+// legacyGolden is the legacy fixture's history event, as a client gets it
+// (it was the old web client's golden, moved here when that client was
+// removed). DUN_UPDATE_GOLDEN=1 rewrites it.
+const legacyGolden = "testdata/legacy-history.json"
 
 // The history event a client gets for the legacy session fixture
 // (internal/harness/testdata/legacy-session): every legacy call by its own
-// name with its arguments decoded and its result paired by call id; the
-// web client's golden is this event.
+// name with its arguments decoded and its result paired by call id.
 func TestHistoryEvent_LegacySession(t *testing.T) {
 	items := historyProto(harness.SessionHistory(filepath.Join("..", "..", "internal", "harness", "testdata", "legacy-session", "20261101-120000.jsonl")))
 	calls := map[string]proto.HistoryItem{}

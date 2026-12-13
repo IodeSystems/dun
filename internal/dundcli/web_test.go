@@ -7,6 +7,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/dundapi"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
@@ -37,7 +37,7 @@ func runDund(t *testing.T, l *loader, flagAddr string) (stop func()) {
 	t.Setenv("XPC_SERVICE_NAME", "")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, l, "/bin/true", flagAddr, dundapi.Options{}) }()
+	go func() { done <- serve(ctx, l, "/bin/true", flagAddr) }()
 	// An answer, not a connect: the socket is bound before the web
 	// listener starts, and answered only after.
 	if !testwait.Within(10*time.Second, func() bool {
@@ -105,13 +105,10 @@ func TestWebListenerAtRuntime(t *testing.T) {
 		t.Fatal("web.json written with no flag and no change")
 	}
 	out, err := set(t, l, proto.WebSet{Enable: ptr(true), Addr: a1})
-	if err != nil || !strings.Contains(out, "open "+dl(a1)+"/") || !serving(a1) {
+	if err != nil || !strings.Contains(out, "ws://"+a1+"/peer") || !serving(a1) {
 		t.Fatalf("enable: %v %q", err, out)
 	}
-	if out, err := set(t, l, proto.WebSet{TUI: ptr(true)}); err != nil || !strings.Contains(out, "tui on") {
-		t.Fatalf("enable tui: %v %q", err, out)
-	}
-	if st := saved(t, home); !reflect.DeepEqual(st, webState{Enabled: true, Addr: a1, TUI: true}) {
+	if st := saved(t, home); !reflect.DeepEqual(st, webState{Enabled: true, Addr: a1}) {
 		t.Fatalf("saved %+v", st)
 	}
 	if info, _ := os.Stat(webStatePath(home)); info.Mode().Perm() != 0o600 {
@@ -196,12 +193,12 @@ func TestCheckUsesTheSavedAddress(t *testing.T) {
 	if err := saveWebState(home, webState{Enabled: true, Addr: busy.Addr().String()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := check(l, bin, free, "", 0); err == nil || !strings.Contains(err.Error(), busy.Addr().String()) {
+	if err := check(l, bin, free, 0); err == nil || !strings.Contains(err.Error(), busy.Addr().String()) {
 		t.Fatalf("check bound the flag's address, not the saved one: %v", err)
 	}
 	live := os.Getppid()
 	held := holdLock(t, l.pidfile(), live)
-	if err := check(l, bin, "", "", live); err != nil {
+	if err := check(l, bin, "", live); err != nil {
 		t.Fatalf("handover check with a live listener: %v", err)
 	}
 	held.Close()
@@ -209,7 +206,7 @@ func TestCheckUsesTheSavedAddress(t *testing.T) {
 	if err := saveWebState(home, webState{Enabled: false, Addr: busy.Addr().String()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := check(l, bin, busy.Addr().String(), "", 0); err != nil {
+	if err := check(l, bin, busy.Addr().String(), 0); err != nil {
 		t.Fatalf("web off in web.json, the flag's busy address was still checked: %v", err)
 	}
 }
@@ -231,16 +228,50 @@ func TestStripWebFlag(t *testing.T) {
 	}
 }
 
-func TestTUIEnv(t *testing.T) {
-	env := tuiEnv([]string{"PATH=/bin", "TERM=screen", "INVOCATION_ID=x", "JOURNAL_STREAM=1", "DUN_HOME=/other", "HOME=/h"}, "/h/.dun")
-	want := "PATH=/bin HOME=/h DUN_HOME=/h/.dun TERM=xterm-256color COLORTERM=truecolor DUN_CHILD=1"
-	if strings.Join(env, " ") != want {
-		t.Fatalf("%v", env)
+// A web.json from before 2026-12-12 still loads: its removed keys are said
+// once and ignored, and the next save drops them.
+func TestRemovedWebKeysAreIgnored(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "dund"), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if w := tuiWarning(webState{Enabled: true, TUI: true, Addr: "0.0.0.0:1"}); w == "" {
-		t.Error("no warning for the TUI on all interfaces")
+	old := `{"enabled": true, "addr": "127.0.0.1:1", "tui": true, "trusted_proxies": ["10.0.0.0/8"], "public_url": "https://x.example"}`
+	if err := os.WriteFile(webStatePath(home), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if w := tuiWarning(webState{Enabled: true, TUI: true, Addr: "127.0.0.1:1"}); w != "" {
-		t.Error("a warning on loopback")
+	if st := saved(t, home); !reflect.DeepEqual(st, webState{Enabled: true, Addr: "127.0.0.1:1"}) {
+		t.Fatalf("loaded %+v", st)
+	}
+	n := ignoredWebKeys(home)
+	for _, k := range removedWebKeys {
+		if !strings.Contains(n, k) {
+			t.Errorf("notice %q does not name %s", n, k)
+		}
+	}
+	if err := saveWebState(home, saved(t, home)); err != nil {
+		t.Fatal(err)
+	}
+	if n := ignoredWebKeys(home); n != "" {
+		t.Errorf("after a save: %q", n)
+	}
+	if err := os.WriteFile(webStatePath(home), []byte(`{"enabled": true, "tui": false, "trusted_proxies": []}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n := ignoredWebKeys(home); n != "" {
+		t.Errorf("unset keys said: %q", n)
+	}
+}
+
+// /healthz answers, /peer is the peer handler, and nothing else is served:
+// no web client, no API, no /tui.
+func TestWebHandlerServesOnlyPeerAndHealth(t *testing.T) {
+	peer := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	h := webHandler(peer)
+	for path, want := range map[string]int{"/healthz": 200, "/peer": http.StatusTeapot, "/": 404, "/web/": 404, "/tui/": 404, "/api/v1/hello": 404, "/auth/pair": 404} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != want {
+			t.Errorf("%s: %d, want %d", path, rec.Code, want)
+		}
 	}
 }

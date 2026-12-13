@@ -15,7 +15,7 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// /usage for a client with no screen (an ACP editor, the web app): the
+// /usage for a client with no screen (an ACP editor, dun-acp): the
 // TUI's Usage tab (internal/tui/tui_context.go usageText, spend.go
 // costBlock) as one reply's text, from the harness and the tally the usage
 // events carry, and the month's spend and budget (spendcmd.go). spend,

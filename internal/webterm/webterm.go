@@ -155,9 +155,8 @@ func (h *Handler) Close() {
 
 // SameOrigin reports whether r's Origin names the host r was sent to. A
 // request with no Origin is refused: every browser sends one on a
-// WebSocket. Behind a proxy the caller passes its own check
-// (dundapi.OriginCheck, which believes X-Forwarded-Host from trusted peers
-// only).
+// WebSocket. Behind a proxy the caller passes its own check, one that
+// believes X-Forwarded-Host from trusted peers only.
 func SameOrigin(r *http.Request) bool {
 	o := r.Header.Get("Origin")
 	if o == "" {

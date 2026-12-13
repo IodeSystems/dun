@@ -113,10 +113,10 @@ func TestUnitWebAddr(t *testing.T) {
 		t.Errorf("another home's unit: %q", got)
 	}
 	l := &loader{home: dunHome, sock: filepath.Join(home, "none.sock")}
-	if err := webSet(l, io.Discard, proto.WebSet{TUI: ptr(true)}); err != nil {
+	if err := webSet(l, io.Discard, proto.WebSet{Addr: "192.168.1.76:20004"}); err != nil {
 		t.Fatal(err)
 	}
-	if st, _, _ := loadWebState(dunHome); !reflect.DeepEqual(st, webState{Enabled: true, Addr: "192.168.1.76:20003", TUI: true}) {
+	if st, _, _ := loadWebState(dunHome); !reflect.DeepEqual(st, webState{Enabled: true, Addr: "192.168.1.76:20004"}) {
 		t.Errorf("offline change did not seed from the unit: %+v", st)
 	}
 }
