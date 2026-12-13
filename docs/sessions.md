@@ -343,7 +343,7 @@ dunctl session [show] | parent   (this session's facts; a sub-agent's parent and
 dunctl sessions                  (the user's other live root sessions under dund; read only)
 dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--scope session|project|global] | rm <id> --why "…" --source user|code
 dunctl search "<query>" [--in code,docs,memory,sessions] [--limit N] [--path <glob>]   (root and child; ranked hits: file:lines, symbol, score, 3 snippet lines)
-dunctl ask "<question>" --option A --option B [--recommend A] [--multi] [--timeout 5m]   (root: the user; a child: its parent)
+dunctl ask "<question>" --option A [--detail "<tradeoff>"] --option B [--detail …] --recommend A [--multi] [--closed] [--timeout 5m]   (root: the user; a child: its parent)
 dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
 ```
 
@@ -1439,9 +1439,10 @@ still read, after the new ones.
 
 An interactive root has the same request line plus one rule:
 ask the user only before actions with external effects or when no option is
-clearly better; otherwise start. When it asks, it recommends one option, or
-with no clear one gives each option's pros, cons, risks and its confidence,
-and it asks with `dunctl ask` as the whole bash command ("Asking the user").
+clearly better; otherwise start. When it asks, it recommends one option and
+gives each option its tradeoff (pros, cons, risks) in a `--detail` (Carl
+2026-12-12, the one choice list), one question per call, with `dunctl ask`
+as the whole bash command ("Asking the user").
 There is no confirm-the-approach step.
 
 Wall-time budget (docs/nudges.md `deadline`): with `--deadline`,
