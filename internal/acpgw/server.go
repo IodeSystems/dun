@@ -84,6 +84,8 @@ type Server struct {
 	dund     dundSessions       // dund's sessions for the desk (dundsessions.go)
 	listed   listedSessions     // agents' own session lists (listed.go)
 	projects *projectHub        // project folders and their subprojects (projects.go)
+	titles   *titleStore        // dun_rename's titles (names.go)
+	loops    *loopHub           // dun_loop's loops (loops.go)
 	previews *previewHub        // links resolved to previews (preview.go)
 	reports  *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
 
@@ -111,6 +113,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.tools = &toolsDir{home: home}
 	s.msg = newMsgHub(s)
 	s.projects = newProjectHub(home)
+	s.titles = &titleStore{home: home}
+	s.loops = newLoopHub(s, home)
 	s.previews = newPreviewHub()
 	s.reports = s.newReports()
 	s.mcpx.msg = s.msg
@@ -383,6 +387,7 @@ func (s *Server) Close() {
 	s.browsers.closeAll()
 	s.mcpx.close()
 	s.msg.close()
+	s.loops.close()
 }
 
 // conn is one desk's WebSocket.

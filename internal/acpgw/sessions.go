@@ -31,7 +31,8 @@ type loggedSession struct {
 	Agent     string    `json:"agent"`
 	SessionID string    `json:"sessionId"`
 	Cwd       string    `json:"cwd"`
-	Title     string    `json:"title,omitempty"`  // the agent's session_info_update, if any in the scanned part
+	Title     string    `json:"title,omitempty"`  // the agent's session_info_update, if any in the scanned part; dun_rename's (titles.json)
+	Loop      *loopInfo `json:"loop,omitempty"`   // its dun_loop, if any (loops.go)
 	Prompt    string    `json:"prompt,omitempty"` // the first prompt's start
 	Updated   time.Time `json:"updated"`          // the log's last write
 	Size      int64     `json:"size"`
@@ -174,6 +175,10 @@ func (s *Server) loggedSessions() (out, empty []loggedSession) {
 		a.mu.Lock()
 		row.Live = a.sessions[row.SessionID] != nil
 		a.mu.Unlock()
+		if t, ok := s.titles.get(f.agent, row.SessionID); ok {
+			row.Title = t.Title // dun_rename's, or a later one of the agent's (names.go)
+		}
+		row.Loop = s.loops.info(f.agent, row.SessionID) // loops.go
 		if row.empty && f.fi.Size() <= maxScan && !row.Live {
 			empty = append(empty, row)
 			continue

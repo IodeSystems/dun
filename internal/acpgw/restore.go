@@ -229,6 +229,7 @@ func (a *Agent) restored(o *outReq, m msg) {
 	a.startLog(s) // logs.go: the header has the agent's id and the new info
 	a.adopt(o.proc, s)
 	s.broadcast(note, nil)
+	a.replayExtras(s) // a load's replay started the log over without them
 	if a.peers[o.from] {
 		o.from.send(msg{"jsonrpc": rawString("2.0"), "id": o.id, "result": s.info})
 	}

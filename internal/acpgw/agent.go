@@ -67,6 +67,12 @@ type Agent struct {
 	tools   *toolsDir     // dunctl for agents' PATH (procenv.go)
 	reg     agentRegistry // the gateway's other agents (agents.go, pin.go); nil: none
 
+	// titles keeps dun_rename's titles (names.go); loopNote is a session's
+	// loop as a note, nil for none (loops.go): what a session/load's replay
+	// lacks. Either may be nil.
+	titles   *titleStore
+	loopNote func(sid string) msg
+
 	mu sync.Mutex
 	// gone: no longer found on the host (agents.go): its live sessions run
 	// on; nothing new starts. label and version are its detection's.
@@ -89,6 +95,7 @@ type Agent struct {
 	stopIdle   chan struct{}
 	// The idle stop's timings, read from the variables when made (tests).
 	tick, idleOverride, probeLimit time.Duration
+	nudgeAfter                     time.Duration // renameNudgeAfter (names.go)
 	closed                         bool
 }
 
@@ -179,6 +186,11 @@ type session struct {
 	// Messages from other sessions (msg.go): held for the turn's end (an
 	// agent without steering), and waiting for the next prompt (no_wake).
 	held, nextPrompt []json.RawMessage
+	// Its name (names.go): title is the latest the agent or dun_rename
+	// gave; fresh, a session/new through this gateway; nudged, the rename
+	// nudge went (or never will); nudgeArmed, it waits to.
+	title                     string
+	fresh, nudged, nudgeArmed bool
 }
 
 type queued struct {
@@ -237,6 +249,7 @@ func newAgent(name string, cfg AgentConfig, logf func(string, ...any)) *Agent {
 		sessions: map[string]*session{}, peers: map[peer]bool{}, stopIdle: make(chan struct{}),
 	}
 	a.tick, a.idleOverride, a.probeLimit = idleTick, idleIn, probeIdle
+	a.nudgeAfter = renameNudgeAfter
 	go a.idleLoop()
 	return a
 }
@@ -1127,9 +1140,28 @@ func (a *Agent) agentNote(p *process, m msg) {
 	}
 	if m.method() == "session/update" {
 		s.configUpdated(m) // forms.go
+		a.noteTitle(s, m)  // names.go
 	}
 	s.record(m)
 	s.broadcast(m, nil)
+}
+
+// replayExtras records and sends what a session/load's replay lacks: the
+// gateway's own title of the session and its loop. a.mu is held.
+func (a *Agent) replayExtras(s *session) {
+	ms := a.gatewayTitle(s.id) // names.go
+	if a.loopNote != nil {
+		if n := a.loopNote(s.id); n != nil {
+			ms = append(ms, n)
+		}
+	}
+	for _, m := range ms {
+		if t, ok := titleOfUpdate(m); ok {
+			s.title = t
+		}
+		s.record(m)
+		s.broadcast(m, nil)
+	}
 }
 
 // answered sends the agent's response to the desk that asked, and keeps
@@ -1189,6 +1221,7 @@ func (a *Agent) answered(o *outReq, m msg) {
 		s.inlineHash, s.instrHash = o.setup.inlineHash, hashOf(o.setup.instr)
 		if o.method == "session/new" {
 			s.instrPending = true
+			s.fresh = true // names.go: its first turn's end may nudge it
 		}
 		if s.pin == nil {
 			s.pin = a.pinOf(o.proc) // pin.go
@@ -1198,6 +1231,9 @@ func (a *Agent) answered(o *outReq, m msg) {
 		}
 		a.startLog(s) // logs.go; a session/load's replay is its log from here
 		a.adopt(o.proc, s)
+		if o.method == "session/load" {
+			a.replayExtras(s)
+		}
 	case "session/prompt":
 		if s := a.sessions[o.sid]; s != nil {
 			s.prompting = false
