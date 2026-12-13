@@ -788,13 +788,63 @@ words (an editor may put a custom answer there, not in `other`; Carl
 2026-12-09) and is the answer when the question takes words; `other`
 still wins over it. With `DUN_ACP_TRACE=1` the trace has a line per
 accepted form naming each key of its content and whether the value was an
-option, custom words, empty or another type, never the words. `decline` sends the question's "no" option when it has one
-(an `ask_user` or `dunctl ask` that offers one). `cancel`, `decline` with no "no", or an
+option, custom words, empty or another type, never the words. `decline` is the skip for a question that has one (every
+`dunctl ask`, "The choice list" below); for any other it sends the
+question's "no" option when it has one. `cancel`, `decline` with no "no", or an
 `accept` with no usable value leaves the question open as text, the next
 prompt its answer (the TUI's esc parks a question the same way). A
 question answered elsewhere cancels the request (the SDK sends
 `$/cancel_request`; the spec has no withdraw) and a late reply is not
 read. An editor that fails `elicitation/create` is asked as above.
+
+### The choice list (`_meta.dun`)
+
+Every question the model asks (`dunctl ask`) is one vertical choice list
+on the desk (Carl 2026-12-12; docs/decisions.md "One choice list"): one
+click answers; each option may have a muted detail line; one option is
+recommended and starts highlighted; "Something else…" (free text) is
+second to last, "Skip" last. A multiple-choice question, or a form with
+fields (`/login`'s), keeps a Send button. dun sends what the list needs in
+the form's `_meta.dun` (`askMeta`, `elicit.go`); an editor that ignores
+`_meta` gets the same schema as before (the `answer` enum, the `other`
+field) and the details in the `answer` field's `description`
+(`"SQLite: one file · Postgres: a server"`).
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `question` | string | the question's own words |
+| `agent` | string | who asks: always `"dun"` |
+| `options` | array of `{value, detail?, recommended?}` | the rows, in order: `value` is the option as sent back (the `answer` enum's string), `detail` its tradeoff in one line (absent: none), `recommended: true` on the one recommended |
+| `recommended` | array of string | the recommended option; at most one for a model's question (kept a list for older readers) |
+| `freeText` | boolean | offer "Something else…": typed words go in the `other` field. `false` for a closed set (`dunctl ask --closed`); absent with no options |
+| `skip` | boolean | offer "Skip": answer with `decline` |
+| `multi` | boolean | several may be picked: an `array` field and a Send button |
+| `index` | integer | the question's number since the person's last prompt, from 1 (`seq` is its older name, same value) |
+| `deadline` | string | RFC 3339: when the question closes unanswered (`--timeout`) |
+| `timeoutSeconds` | integer | seconds left when the form was sent, for a countdown that does not trust the clocks ("decides itself in 4:59") |
+| `onTimeout` | string | what happens then, in words |
+
+There is no `total`: the model asks one question per call and the next
+after this one's answer, so dun does not know how many follow.
+
+What comes back:
+
+- **A pick**: `accept` with `answer` the option's `value`. The model reads
+  it as written.
+- **Something else…**: `accept` with `other` (the typed words). The model
+  reads `the person's own words (none of your options): …`.
+- **Skip**: `decline`. dun sends the engine `answer {ask_id, skip: true}`
+  (`proto.Answer.Skip`) and the model reads `the person skipped: decide
+  yourself and say what you decided`. A timeout reads the same after `no
+  answer in 5m: `. `cancel` still leaves the question open as text.
+- An editor without forms gets "Skip" as the `session/request_permission`
+  request's last option (id `skip`, kind `reject_once`, or
+  `reject_always` beside a "no" so an editor that merges options by kind
+  keeps both). Text has no skip: the next prompt is the answer.
+
+The question's skip is `proto.Ask.skip`; only the model's questions have
+it. The file-access question and `/login`'s form do not: their `decline`
+keeps its meaning (a "no", or the question left open).
 
 **The reason after a no** (2026-12-08 to 2026-12-10). While the
 file-access allow question was a request even with forms, a no there was

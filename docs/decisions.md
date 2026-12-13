@@ -7289,3 +7289,58 @@ so a handful of sessions made five 70 px slivers.
   scrolls and "+N" lists them all, waiting first, with an amber dot when
   a hidden tab waits. Shrinking tabs to fit, as browsers do, turns twenty
   tabs into twenty dots that say nothing.
+
+## One choice list: what the model's question sends and is told (Carl 2026-12-12)
+
+Carl approved unifying how dun asks the person: the desk shows every
+question as one vertical choice list (one click answers, a muted detail
+per option, one recommended row highlighted, "Something else…" second to
+last, "Skip" last; multi-select and forms keep Send). dun's side is
+`dunctl ask` (the model's question, told to clients as ask_user) and its
+rendering; the keys are docs/acp.md "The choice list".
+
+- **A detail per option, as `--detail` after its `--option`.** A detail
+  belongs to an option, and the flags are a list, so `ctl.Param.Follows`
+  pins each value to the latest `--option`: the details line up with the
+  options, `""` for one without. A detail with no option before it, or
+  two for one option, is a usage error. One separator inside the option
+  (`"SQLite | one file"`) was the other way; it changes the option's
+  text, which is also the answer sent back, and an option may hold any
+  character.
+- **One recommendation, also for `--multi`.** The list has one
+  highlighted row. Two or more is exit 1, "recommend one, the one you
+  would pick". With one answer it stays required (USER 2026-10-21); with
+  `--multi` none is fine, since a pre-checked set was the only use of
+  several.
+- **Free text by default, `--closed` to opt out.** Every question with
+  options takes the person's words unless the model says the set is
+  closed (yes or no). Words that are none of the options come back as
+  `the person's own words (none of your options): …`, per line with
+  `--multi`: the model never takes typed words for a pick. History shows
+  the person's row without the marker (`askAnswerShown`).
+- **Skip replaces decline and the timeout's failure toward the model.**
+  Both read "the person skipped: decide yourself and say what you
+  decided", the timeout after "no answer in 5m: ", exit 0: a skip is an
+  answer about the question, not a failed call, and the model should act
+  on it, not retry. On the wire a skip is `answer {skip: true}`
+  (`proto.Answer.Skip`), offered only where `proto.Ask.skip` says so (the
+  model's questions), so the file-access question's decline is still a
+  no. In ACP it is `decline` (elicitation) or a `skip` option
+  (`request_permission`). An empty answer to a model's question is a skip
+  too, so an older client or dund that drops the key still works.
+  `cancel` still parks the question as text: the person closed a dialog,
+  they did not answer.
+- **The timeout as a countdown.** `deadline` (RFC 3339) was already
+  there; `timeoutSeconds` (left when the form was sent) lets the desk
+  count down without trusting the two clocks.
+- **One question per call, not several in one.** A call carries one
+  question, and the help says to ask the next after the answer. Several
+  in one call would be shown one at a time anyway, but the model would
+  have to write every question before seeing any answer, the replay of a
+  stopped engine (`replay.go`) holds one ask per call, and one result
+  would carry several answers or skips to tell apart. So `_meta.dun`
+  has `index` (the question's number since the person's last prompt,
+  `seq` before) and no `total`: dun cannot know how many follow.
+- **The TUI shows the details dim after each option**, beside its
+  "(recommended)". Its skip is not built: esc leaves the question for
+  later, and the person can type "skip".

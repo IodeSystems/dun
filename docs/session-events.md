@@ -145,7 +145,7 @@ derive them from `turn`, tokens, tool calls or `done`.
 ## Questions
 
 - `ask {ask_id, call_id, question, options, multi, recommended,
-  recommended_all, no_custom}`: the open question. `call_id` is the asking
+  recommended_all, no_custom, details, skip, deadline}`: the open question. `call_id` is the asking
   `ask_user` call. The `ask` event is the question's row live; history shows
   it from that call's `tool_call` item (a client that has the row for the
   call does not add another), and the answer from its `tool_result` item
@@ -155,6 +155,11 @@ derive them from `turn`, tokens, tool calls or `done`.
   row. `multi`: any number may be picked,
   `recommended_all` checked to start with, sent back comma-separated.
   `no_custom`: the answer must be an option (meaningless without options).
+  `details`: per option, in order, its tradeoff in one line (`""` for one
+  with none), shown muted under it. `skip`: the person may skip it (the
+  model's questions): a client offers Skip, sent as `answer {ask_id,
+  skip: true}`, and the model is told to decide itself. `deadline`: when
+  the question's own timeout passes (RFC 3339), for a countdown.
   `fields [{name, title, description, default, required, secret}]`: a form
   (/login's, 2026-12-09). A client that shows forms asks each field and
   answers with a JSON object of the values by name; one that does not
@@ -162,7 +167,9 @@ derive them from `turn`, tokens, tool calls or `done`.
   `secret` field (a key) is masked where the client can, never shown or
   logged, and the form's `answered` carries `(answered in a form)`, not
   the answer.
-- `answer {value, ask_id}` (command): an answer naming a question that is no
+- `answer {value, ask_id, skip}` (command): `skip` is the person's skip
+  (`value` ignored; an engine before it reads an empty answer, which a new
+  one also takes as a skip). An answer naming a question that is no
   longer open is dropped by the engine, not taken by the next question. dund
   sets `by` from the sender's principal.
 - `answered {ask_id, value, by}`: the question is closed; its answer is the

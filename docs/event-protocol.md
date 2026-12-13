@@ -20,7 +20,7 @@ The engine emits events as line-delimited JSON objects. Each has a `"type"` fiel
 | `message` | Turn reply finalized | `role`, `content`, `id` (the reply's history item id) |
 | `suggestions` | Predicted next messages | `items[]` |
 | `notification` | Proactive notification (RAG, background) | `kind`, `text` |
-| `ask` | Agent waiting on user input | `ask_id`, `call_id` (the ask_user, `dunctl ask` bash or file call asking), `question`, `options[]`, `multi`, `recommended_all[]`, `no_custom` (answer must be an option), `fields[]` (a form, /login's: `{name, title, description, default, required, secret}`, answered with a JSON object of the values; see session-events.md Questions). Sent again, same `ask_id` and `call_id`, by the next engine when the last one stopped with it open (see Questions across a restart) |
+| `ask` | Agent waiting on user input | `ask_id`, `call_id` (the ask_user, `dunctl ask` bash or file call asking), `question`, `options[]`, `multi`, `recommended_all[]`, `no_custom` (answer must be an option), `details[]` (per option its tradeoff, one line, `""` none), `skip` (the person may skip: `answer` with `skip`), `deadline`, `fields[]` (a form, /login's: `{name, title, description, default, required, secret}`, answered with a JSON object of the values; see session-events.md Questions). Sent again, same `ask_id` and `call_id`, by the next engine when the last one stopped with it open (see Questions across a restart) |
 | `queued` | Message buffered mid-turn | `text`, `count` |
 | `usage` | Token accounting | `total`, `active`, `cached`, `processed`, `generated`, `turns` |
 | `done` | Turn completed | `reason` (`interrupted` when the user stopped it; `suspended` when the engine's stop cut an open question, which the next engine asks again) |
@@ -111,7 +111,7 @@ The bridge answers with `{"type":"control","id":"editor","action":"fs {\"id\":\"
 | Type | Purpose | Fields |
 |------|---------|--------|
 | `user` | Send a message | `content`, `images[]` (optional: `{path, label}` — a file on the engine's machine and the text in `content` that stands for it) |
-| `answer` | Respond to `ask_user` | `value` |
+| `answer` | Respond to `ask_user` | `value`, `ask_id`, `skip` (the person skipped; `value` ignored) |
 | `server` | Control a server (`/rag`, `/lsp`) | `id`, `action` (`status`/`on`/`off`/`auto`/`manual`) |
 | `reset` | Clear the session store: as a bare `/clear`, so it may be answered by `clear_confirm` (the slash line `clear …` carries the answer) | — |
 | `interrupt` | Stop the turn in flight, keep the session (see below) | `reason` (optional: what stopped it, when not the user) |
