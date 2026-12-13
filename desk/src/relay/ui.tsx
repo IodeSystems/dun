@@ -12,7 +12,7 @@ import { createSystem, issuerPending, joinAsDevice, type Pending } from "./flows
 import { claim, issue, WrongCodeError, type Issued } from "./pair";
 import { checkInvite, redeem, type Admission as AdmissionInfo, type RelayUser } from "./admit";
 import { base32, checkTOTP, otpauthURI, parseCode, relaySystemID } from "./system";
-import { releaseLabel } from "../version";
+import { betaOf, releaseLabel } from "../version";
 import { PathBadge, PathDialog } from "./path";
 import { HostStatusNote, openHost, openRemoveDevice, useMembers, CommandBlock } from "./hoststatus";
 import { repairLines } from "./status";
@@ -37,7 +37,7 @@ function AppRelease() {
     );
   }
   return (
-    <span className="devBuild" title="Not a signed release: this app's code is not covered by dun's release signature">
+    <span className="devBuild" title={betaOf(version) ? "A beta: CI's build of main, unsigned (the beta channel); this app's code is not covered by dun's release signature" : "Not a signed release: this app's code is not covered by dun's release signature"}>
       {version ? releaseLabel(version, false) : "development build"}
     </span>
   );

@@ -42,5 +42,7 @@ describe("updates", () => {
   it("names dun-acp's own state", () => {
     expect(selfWords({ current: "v0.20.0", latest: "v0.21.0", state: "available", release: true, auto: true })).toBe("dun-acp v0.20.0 · update available: v0.21.0");
     expect(selfWords({ current: "v0.19.0-3-gabc", state: "unknown", release: false, auto: false })).toBe("dun-acp v0.19.0-3-gabc · development build");
+    expect(selfWords({ current: "v0.20.4-beta.12.g1a2b3c4", state: "unknown", release: false, channel: "beta", auto: true })).toBe("dun-acp beta v0.20.4-beta.12 · 1a2b3c4 · channel beta");
+    expect(selfWords({ current: "v0.20.3", state: "unknown", release: true, channel: "beta", auto: true })).toBe("dun-acp v0.20.3 · channel beta");
   });
 });

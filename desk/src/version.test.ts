@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entryOf, newDeskWords, releaseLabel } from "./version";
+import { entryOf, newDeskWords, releaseLabel, releaseTitle } from "./version";
 
 describe("new desk check", () => {
   it("finds the hashed entry script", () => {
@@ -14,6 +14,13 @@ describe("release label", () => {
     expect(releaseLabel("v0.19.0-4-gabc1234", false)).toBe("dun-acp v0.19.0-4-gabc1234 · development build");
     expect(releaseLabel("dev", false)).toContain("development build");
     expect(releaseLabel(undefined, undefined)).toBe("");
+  });
+  it("names a beta with its short sha", () => {
+    expect(releaseLabel("v0.20.4-beta.12.g1a2b3c4", false)).toBe("dun-acp beta v0.20.4-beta.12 · 1a2b3c4");
+    expect(releaseLabel("v0.20.4-beta.12", false)).toBe("dun-acp beta v0.20.4-beta.12");
+    expect(releaseTitle("v0.20.4-beta.12.g1a2b3c4", false)).toContain("beta");
+    expect(releaseTitle("v0.20.4", true)).toBe("A signed dun release");
+    expect(releaseLabel("v0.20.4-betamax", false)).toContain("development build");
   });
 });
 

@@ -6,15 +6,35 @@
 // message would be lost.
 
 /**
+ * A beta's version (CI's unsigned build of main, docs/relay.md "The beta
+ * channel"): vX.Y.Z-beta.N.g<sha>, read as the version and the short sha;
+ * null for anything else.
+ */
+export function betaOf(version: string | undefined): { version: string; sha: string } | null {
+  const m = /^(v\d+\.\d+\.\d+-beta\.\d+)(?:\.g([0-9a-f]{4,40}))?$/.exec(version ?? "");
+  return m ? { version: m[1], sha: m[2] ?? "" } : null;
+}
+
+/**
  * What a dun-acp says it is, for the hosts window and the System dialog:
- * "dun-acp v0.20.0" for a signed release's build, else the version with
+ * "dun-acp v0.20.0" for a signed release's build, "dun-acp beta
+ * v0.20.4-beta.12 · 1a2b3c4" for a beta's, else the version with
  * "development build" (docs/relay.md "Updating"). An older gateway reports
  * no version: "".
  */
 export function releaseLabel(version: string | undefined, release: boolean | undefined): string {
   if (release && version) return `dun-acp ${version}`;
   if (!version) return "";
+  const b = betaOf(version);
+  if (b) return `dun-acp beta ${b.version}${b.sha ? ` · ${b.sha}` : ""}`;
   return `dun-acp ${version} · development build`;
+}
+
+/** The hover text of a build's label. */
+export function releaseTitle(version: string | undefined, release: boolean | undefined): string {
+  if (release) return "A signed dun release";
+  if (betaOf(version)) return "A beta: CI's build of main, unsigned (the beta channel)";
+  return "Not a signed release: built from source";
 }
 
 const ENTRY = /\/assets\/index-[\w-]+\.js/;
