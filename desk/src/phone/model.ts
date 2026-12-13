@@ -17,8 +17,7 @@ export function phoneNow(): boolean {
 
 /** The focused tile's active window. */
 export function focusedOf(l: wm.Layout): string | undefined {
-  const leaf = wm.findLeaf(l, l.focus);
-  return leaf?.tabs[leaf.active];
+  return wm.focusedTab(l);
 }
 
 /**

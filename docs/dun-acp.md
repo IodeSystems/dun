@@ -127,22 +127,34 @@ GraphQL API and is weak at dragging and resizing windows.
     split there: it opened as a tab." A drag of a gap stops at the
     minimum; a resize key or an edge move that would pass it does
     nothing.
-  - **A shrinking desk folds, it never squashes.** When the window
-    narrows or the side bar opens, the narrowest tile under the minimum
-    (of equals, the rightmost: the oldest, since new ones go left)
-    joins the tile to its left as tabs (else the one to its right; a
-    tile too short joins the one above, else below), until every tile
-    fits (`wm.fold`). Its active tab stays active, and the focus follows
-    it. Growing the window again does not unfold: the person splits
-    again, or the next new window takes the room.
+  - **A narrow desk draws its tiles folded; the saved layout keeps
+    them.** The saved layout is what the person arranged; what is drawn
+    is that layout folded to the desk's size (`wm.view`, pure). Folding
+    takes the narrowest tile under the minimum (of equals, the
+    rightmost: the oldest, since new ones go left) into the tile to its
+    left as tabs (else the one to its right; a tile too short joins the
+    one above, else below), until every tile fits. Widening the window
+    or closing the side bar draws the saved tiles again (Carl
+    2026-12-12, after a four-pane desk opened at 1440 lost its layout
+    for good).
+    - A folded tile keeps showing the tab last picked in it, when the
+      focus leaves (the layout's `shown`, kept by `wm.remember`); the
+      keys move and cycle by what is drawn.
+    - Closing a window, picking or dropping a tab on a strip change the
+      saved layout and keep its tiles. A new window goes to the
+      leftmost tile drawn, as a tab of that saved tile.
+    - A split, a gap's drag, a resize, a move or a drop on an edge,
+      made while folded, arrange what the person sees: the drawn layout
+      becomes the saved one (`wm.commit`), then the action applies.
   - **The tab strip** (`tiles/TabStrip.tsx`): a tab is the window's name
     (a session's `sessionName`, as in the side bar) and one status dot,
     amber while it waits on the person. Only the active tab adds the
     session's identicon and its folder, clipped from the left; the
     folder gives way first, so no tab is wider than the strip. Tabs keep
     a readable width (9ch to 24ch) and never shrink: when they do not
-    fit, the strip scrolls sideways (the wheel or a trackpad; no scroll
-    bar) and keeps the active tab in view. A quiet **+N** at the strip's
+    fit, the strip shows a run of whole tabs, never a clipped one
+    (`tabWindow`), holding the active tab; the wheel or a trackpad moves
+    the run a tab at a time. A quiet **+N** at the strip's
     end, while N tabs are out of view, lists every tab, the waiting ones
     first, with a filter box past eight; ↑ ↓ Enter pick one, Esc closes.
     It carries an amber dot when a tab out of view waits. Closing a tab

@@ -193,8 +193,8 @@ export function Switcher() {
     });
     if (!st.phone) {
       for (const [d, name] of [["h", "left"], ["j", "down"], ["k", "up"], ["l", "right"]] as const) {
-        cmd(`Focus ${name}`, () => store.layout((l) => wm.focusDir(l, d)));
-        cmd(`Move tile ${name}`, () => store.layout((l) => wm.move(l, d)));
+        cmd(`Focus ${name}`, () => store.layout((l) => wm.focusDir(l, d, store.fitNow())));
+        cmd(`Move tile ${name}`, () => store.layout((l) => wm.move(wm.commit(l, store.fitNow()), d, store.fitNow())));
       }
     }
     return rows;

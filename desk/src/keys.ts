@@ -21,9 +21,7 @@ import * as wm from "./wm";
 
 /** The focused tile's active window. */
 export function focusedWin(): string | undefined {
-  const st = store.get();
-  const leaf = wm.findLeaf(st.layout, st.layout.focus);
-  return leaf?.tabs[leaf.active];
+  return wm.focusedTab(store.get().layout);
 }
 
 /** The palette's query, as the switcher has it (Switcher.tsx): the palette key again with it empty is keyboard mode. */
@@ -146,14 +144,14 @@ function modeKey(e: KeyboardEvent, st: store.State) {
     case "back":
       return store.set({ mode: "window" });
     case "grow":
-      return store.layout((l) => wm.resize(l, a.d, undefined, store.deskFit ?? undefined));
+      return store.layout((l) => wm.resize(wm.commit(l, store.fitNow()), a.d, undefined, store.fitNow()));
     case "off":
       return store.set({ mode: null });
     case "focus":
       kui.introEvent("mode-move");
-      return store.layout((l) => wm.focusDir(l, a.d));
+      return store.layout((l) => wm.focusDir(l, a.d, store.fitNow()));
     case "move":
-      return store.layout((l) => wm.move(l, a.d, store.deskFit ?? undefined));
+      return store.layout((l) => wm.move(wm.commit(l, store.fitNow()), a.d, store.fitNow()));
     case "pick":
       onModeKey(e);
       return;
@@ -169,7 +167,7 @@ function modeKey(e: KeyboardEvent, st: store.State) {
     case "last":
       return store.layout(wm.focusLast);
     case "tab":
-      return store.layout((l) => wm.cycleTab(l, a.n));
+      return store.layout((l) => wm.cycleTab(l, a.n, store.fitNow()));
     case "own": {
       const w = focusedWin();
       store.set({ mode: null });

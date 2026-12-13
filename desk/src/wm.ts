@@ -26,6 +26,23 @@ export interface Layout {
   focus: string | null; // a leaf id
   last: string | null; // the leaf focused before, for Tab
   zoom: string | null; // a leaf id
+  // While the desk is folded (view): the tab each folded tile shows, by
+  // its leaf id, when that tab came from a tile folded into it (remember).
+  shown?: Record<string, string>;
+}
+
+/** shown without leaf id's entry. */
+function unshow(shown: Record<string, string> | undefined, id: string | null): Record<string, string> | undefined {
+  if (!shown || !id || !(id in shown)) return shown;
+  const { [id]: _, ...rest } = shown;
+  return Object.keys(rest).length ? rest : undefined;
+}
+
+/** The focused tile's shown window, folded or not. */
+export function focusedTab(l: Layout): string | undefined {
+  const leaf = findLeaf(l, l.focus);
+  if (!leaf) return undefined;
+  return l.shown?.[leaf.id] ?? leaf.tabs[leaf.active];
 }
 
 export interface Rect {
@@ -143,7 +160,7 @@ export function leftmost(l: Layout): Leaf | undefined {
 /** Window w as the active tab of tile id, focused. */
 function tabIn(l: Layout, id: string, w: string): Layout {
   const root = mapNode(l.root!, (n) => (n.t === "leaf" && n.id === id ? { ...n, tabs: [...n.tabs, w], active: n.tabs.length } : n));
-  return focus({ ...l, root, zoom: null }, id);
+  return focus({ ...l, root, zoom: null, shown: unshow(l.shown, id) }, id);
 }
 
 /**
@@ -157,20 +174,28 @@ function tabIn(l: Layout, id: string, w: string): Layout {
  */
 export function place(l: Layout, w: string, how: How, fit?: Fit): { layout: Layout; fell: boolean } {
   if (!l.root || !l.focus) return { layout: open(l, w), fell: false };
+  if (fit && !fits(l.root, fit)) {
+    // Folded: a new window is a tab of the leftmost tile drawn, and the
+    // saved layout keeps its tiles; a split the person asks for splits
+    // what they see (commit).
+    if (how === "new") return { layout: tabIn(l, leftmost(view(l, fit))!.id, w), fell: false };
+    if (how !== "tab") l = commit(l, fit);
+  }
   if (how !== "new") {
     const next = open(l, w, how);
     if (how === "tab" || !fit || fits(next.root, fit)) return { layout: next, fell: false };
     return { layout: open(l, w, "tab"), fell: true };
   }
   const fresh: Leaf = { t: "leaf", id: newId("t"), tabs: [w], active: 0 };
-  const cols = l.root.t === "split" && l.root.dir === "row" ? l.root : null;
+  const top = l.root!;
+  const cols = top.t === "split" && top.dir === "row" ? top : null;
   const n = cols ? cols.kids.length : 1;
   const tries: Node[] = cols
     ? [
         { ...cols, kids: [fresh, ...cols.kids], sizes: [1 / (n + 1), ...cols.sizes.map((s) => (s * n) / (n + 1))] },
         { ...cols, kids: [fresh, ...cols.kids], sizes: Array(n + 1).fill(1 / (n + 1)) },
       ]
-    : [{ t: "split", id: newId("s"), dir: "row", sizes: [0.5, 0.5], kids: [fresh, l.root] }];
+    : [{ t: "split", id: newId("s"), dir: "row", sizes: [0.5, 0.5], kids: [fresh, top] }];
   for (const root of tries) if (!fit || fits(root, fit)) return { layout: { ...l, root, focus: fresh.id, last: l.focus, zoom: null }, fell: false };
   return { layout: tabIn(l, leftmost(l)!.id, w), fell: false };
 }
@@ -180,8 +205,7 @@ export function place(l: Layout, w: string, how: How, fit?: Fit): { layout: Layo
  * shrank, the side bar opened): the narrowest such tile (the rightmost,
  * of equals) goes, its tabs joining the tile to its left (else right; a
  * tile too short joins the one above, else below), until every tile fits.
- * Nothing unfolds when the desk grows again. Returns l itself when nothing
- * folds.
+ * Returns l itself when nothing folds. The desk draws view(l), not this.
  */
 export function fold(l: Layout, fit: Fit): Layout {
   let out = l;
@@ -205,6 +229,53 @@ export function fold(l: Layout, fit: Fit): Layout {
   }
 }
 
+/**
+ * What the desk draws: the person's layout l folded to fit (fold), each
+ * folded tile showing the tab it showed (l.shown) unless the focus came in
+ * with a tile folded into it. Pure: l, the saved layout, is not changed,
+ * so a wider desk draws l's own tiles again. Returns l itself when nothing
+ * folds.
+ */
+export function view(l: Layout, fit: Fit): Layout {
+  const out = fold(l, fit);
+  if (out === l) return l;
+  const came = l.focus && !findLeaf(out, l.focus) ? out.focus : null; // the focus was in a folded tile
+  const root = mapNode(out.root!, (n) => {
+    if (n.t !== "leaf" || n.id === came) return n;
+    const w = l.shown?.[n.id];
+    const i = w ? n.tabs.indexOf(w) : -1;
+    return i >= 0 && findLeaf(l, n.id)?.tabs.length !== n.tabs.length ? { ...n, active: i } : n;
+  });
+  return { root, focus: out.focus, last: out.last, zoom: out.zoom };
+}
+
+/**
+ * l with shown set to what view(l, fit) draws in each folded tile, so the
+ * tab a folded tile shows stays when the focus leaves it. l itself when
+ * that is unchanged (nothing folded: no shown).
+ */
+export function remember(l: Layout, fit: Fit): Layout {
+  const v = view(l, fit);
+  const shown: Record<string, string> = {};
+  if (v !== l) for (const x of leaves(v.root)) if (findLeaf(l, x.id)?.tabs.length !== x.tabs.length) shown[x.id] = x.tabs[x.active];
+  const keys = Object.keys(shown);
+  const had = l.shown ?? {};
+  if (keys.length === Object.keys(had).length && keys.every((k) => had[k] === shown[k])) return l;
+  const { shown: _, ...rest } = l;
+  return keys.length ? { ...rest, shown } : rest;
+}
+
+/**
+ * The layout as drawn, made the person's: a split, a drag, a resize or a
+ * move on a folded desk arranges what the person sees (view). l itself
+ * when nothing is folded.
+ */
+export function commit(l: Layout, fit?: Fit): Layout {
+  if (!fit) return l;
+  const v = view(l, fit);
+  return v === l ? l : v;
+}
+
 /** Tile from's tabs join tile to's (after its own); from goes. */
 function merge(l: Layout, from: string, to: string): Layout {
   const a = findLeaf(l, from)!;
@@ -214,7 +285,7 @@ function merge(l: Layout, from: string, to: string): Layout {
     from,
   );
   const focusId = had ? to : l.focus;
-  return { root, focus: focusId, last: l.last === from ? null : l.last, zoom: l.zoom === from ? null : l.zoom };
+  return { root, focus: focusId, last: l.last === from ? null : l.last, zoom: l.zoom === from ? to : l.zoom };
 }
 
 /** The leaf next to `from` in direction d, by geometry; null at the edge. */
@@ -255,8 +326,9 @@ export function focus(l: Layout, id: string | null): Layout {
   return { ...l, focus: id, last: l.focus, zoom: l.zoom ? id : null };
 }
 
-export function focusDir(l: Layout, d: Dir): Layout {
-  return l.focus ? focus(l, neighbor(l, l.focus, d)) : l;
+export function focusDir(l: Layout, d: Dir, fit?: Fit): Layout {
+  const v = fit ? view(l, fit) : l; // by what is drawn
+  return v.focus ? focus(l, neighbor(v, v.focus, d)) : l;
 }
 
 export function focusLast(l: Layout): Layout {
@@ -317,7 +389,7 @@ export function open(l: Layout, w: string, how: How = "tab"): Layout {
   if (!l.root || !l.focus) return { ...l, root: fresh, focus: fresh.id, last: l.focus, zoom: null };
   if (how === "tab") {
     const root = mapNode(l.root, (n) => (n.t === "leaf" && n.id === l.focus ? { ...n, tabs: [...n.tabs, w], active: n.tabs.length } : n));
-    return { ...l, root };
+    return { ...l, root, shown: unshow(l.shown, l.focus) };
   }
   const dir = how === "right" ? "row" : "col";
   const root = mapNode(l.root, (n) =>
@@ -343,17 +415,30 @@ export function close(l: Layout, w: string): Layout {
   const next = neighbor(l, leaf.id, "h") ?? neighbor(l, leaf.id, "l") ?? neighbor(l, leaf.id, "k") ?? neighbor(l, leaf.id, "j");
   const root = remove(l.root, leaf.id);
   const f = l.focus === leaf.id ? (l.last && l.last !== leaf.id && findLeaf({ ...l, root }, l.last) ? l.last : next) : l.focus;
-  return { root, focus: root ? f : null, last: null, zoom: l.zoom === leaf.id ? null : l.zoom };
+  return { root, focus: root ? f : null, last: null, zoom: l.zoom === leaf.id ? null : l.zoom, shown: unshow(l.shown, leaf.id) };
 }
 
+/**
+ * Shows window w's tab and focuses its tile. On a folded desk the tile
+ * drawn holding w shows it: the focus is in w's own tile (view), or that
+ * tile is drawn and shows its own active tab.
+ */
 export function activate(l: Layout, w: string): Layout {
   const leaf = leafOf(l, w);
   if (!leaf) return l;
+  const shown = unshow(l.shown, leaf.id);
   const root = mapNode(l.root!, (n) => (n.t === "leaf" && n.id === leaf.id ? { ...n, active: n.tabs.indexOf(w) } : n));
-  return focus({ ...l, root }, leaf.id);
+  const out: Layout = { ...l, root, shown };
+  if (!shown) delete out.shown;
+  return focus(out, leaf.id);
 }
 
-export function cycleTab(l: Layout, step: 1 | -1): Layout {
+export function cycleTab(l: Layout, step: 1 | -1, fit?: Fit): Layout {
+  if (fit) {
+    const v = view(l, fit); // the tabs drawn in the focused tile
+    const x = findLeaf(v, v.focus);
+    if (v !== l && x && x.tabs.length > 1) return activate(l, x.tabs[(x.active + step + x.tabs.length) % x.tabs.length]);
+  }
   const leaf = findLeaf(l, l.focus);
   if (!leaf || leaf.tabs.length < 2) return l;
   const active = (leaf.active + step + leaf.tabs.length) % leaf.tabs.length;
@@ -544,7 +629,8 @@ export function moveTab(l: Layout, w: string, t: Target, edge = EDGE_SHARE): Lay
   const done = (root: Node | null): Layout => {
     const at = leaves(root).find((x) => x.tabs.includes(w))!;
     const has = (id: string | null) => !!id && id !== at.id && !!findLeaf({ ...l, root }, id);
-    return { root, focus: at.id, last: has(l.focus) ? l.focus : has(l.last) ? l.last : null, zoom: null };
+    const shown = unshow(l.shown, at.id);
+    return { root, focus: at.id, last: has(l.focus) ? l.focus : has(l.last) ? l.last : null, zoom: null, ...(shown ? { shown } : {}) };
   };
   const fresh = (): Leaf => ({ t: "leaf", id: newId("t"), tabs: [w], active: 0 });
   const across = (s: Side) => (s === "left" || s === "right" ? "row" : "col");

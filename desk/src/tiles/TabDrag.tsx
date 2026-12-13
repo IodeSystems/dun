@@ -57,13 +57,13 @@ function measure(): Geom {
     id: sec.dataset.leaf!,
     strip: rectOf(sec.querySelector(".tabs")!),
     body: rectOf(sec.querySelector(".body")!),
-    tabs: [...sec.querySelectorAll<HTMLElement>(".tabs .tab[data-tab]")].map((t) => ({ id: t.dataset.tab!, r: rectOf(t) })),
+    tabs: [...sec.querySelectorAll<HTMLElement>(".tabs .tab[data-tab]:not([data-out])")].map((t) => ({ id: t.dataset.tab!, r: rectOf(t) })),
   }));
   // The pop zone is the side bar while a tab is dragged: never a place for
   // a tab, and towards the outside. Without one, a strip at the top.
   let pop = nav ? rectOf(nav) : null;
   if (!pop || pop.w < 40) pop = { x: view.w / 2 - 170, y: 6, w: 340, h: 44 };
-  return { view, desk: main ? rectOf(main) : { x: 0, y: 0, ...view }, panes, pop, tiles: wm.leaves(store.get().layout.root).length };
+  return { view, desk: main ? rectOf(main) : { x: 0, y: 0, ...view }, panes, pop, tiles: document.querySelectorAll("section.tile[data-leaf]").length };
 }
 
 /** Eats the click that ends a drag, so it does not also select the tab. */
@@ -174,7 +174,9 @@ function drop(win: string, hit: Hit, x: number, y: number, g: Geom) {
   const t = hit.target;
   if (!t) return;
   if (t !== "popout") {
-    const r = wm.placeTab(store.get().layout, win, t, store.deskFit ?? undefined);
+    const l = store.get().layout;
+    // A drop on a strip keeps the saved tiles; a split or an edge arranges what is drawn (wm.commit).
+    const r = wm.placeTab(t.kind === "pane" ? l : wm.commit(l, store.fitNow()), win, t, store.fitNow());
     store.set({ layout: r.layout });
     if (r.fell) store.toast(store.NO_ROOM);
     return;

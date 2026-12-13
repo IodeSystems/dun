@@ -1,5 +1,5 @@
 import { ClipPath } from "./ClipPath";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Toast } from "./Toast";
 import { useDeskLayers } from "./back";
 import { BrowserTile } from "./browser/BrowserTile";
@@ -120,22 +120,17 @@ function Login() {
 
 function Desk() {
   useDeskLayers(true);
-  const layout = store.useStore((s) => s.layout);
+  const saved = store.useStore((s) => s.layout);
   const mode = store.useStore((s) => s.mode);
   const switcher = store.useStore((s) => s.switcher);
   const sidenav = store.useStore((s) => s.sidenav);
   prefs.usePrefs();
-  const zoomed = layout.zoom ? wm.findLeaf(layout, layout.zoom) : undefined;
   const mainRef = useRef<HTMLElement>(null);
   const fit = useDeskFit(mainRef);
-  // Tiles that no longer keep their minimum fold into a neighbour (wm.fold):
-  // the window shrank, the side bar opened, or a saved desk came back.
-  useEffect(() => {
-    if (!fit) return;
-    const l = store.get().layout;
-    const f = wm.fold(l, fit);
-    if (f !== l) store.set({ layout: f });
-  }, [fit, layout]);
+  // What is drawn: the person's layout folded to the desk's width (wm.view);
+  // the saved layout keeps its tiles, so a wider desk draws them again.
+  const layout = useMemo(() => (fit ? wm.view(saved, fit) : saved), [saved, fit]);
+  const zoomed = layout.zoom ? wm.findLeaf(layout, layout.zoom) : undefined;
   return (
     <div className={"desk" + (mode ? " moding" : "")}>
       <div className="deskBody">
@@ -149,7 +144,7 @@ function Desk() {
         </nav>
         <main ref={mainRef}>
           {!layout.root && <EmptyDesk />}
-          {zoomed ? <Tile leaf={zoomed} /> : layout.root && <NodeView node={layout.root} />}
+          <Drawn.Provider value={layout}>{zoomed ? <Tile leaf={zoomed} /> : layout.root && <NodeView node={layout.root} />}</Drawn.Provider>
         </main>
       </div>
       {/* No standing bar of key hints (Carl 2026-12-12: "Remove the overbearing
@@ -201,6 +196,9 @@ function useDeskFit(mainRef: React.RefObject<HTMLElement | null>): wm.Fit | null
   return fit;
 }
 
+/** The layout the desk draws (wm.view), for its tiles. */
+const Drawn = createContext<wm.Layout | null>(null);
+
 function NodeView({ node }: { node: wm.Node }) {
   if (node.t === "leaf") return <Tile leaf={node} />;
   return (
@@ -222,7 +220,8 @@ function SplitChild({ split, i, kid }: { split: wm.Split; i: number; kid: wm.Nod
     const start = split.sizes.slice(0, i).reduce((a, b) => a + b, 0);
     const move = (ev: PointerEvent) => {
       const pos = split.dir === "row" ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height;
-      store.layout((l) => wm.drag(l, split.id, i, pos - start, store.deskFit ?? undefined));
+      // A drag on a folded desk arranges what is drawn (wm.commit).
+      store.layout((l) => wm.drag(wm.commit(l, store.fitNow()), split.id, i, pos - start, store.fitNow()));
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
@@ -244,12 +243,14 @@ function SplitChild({ split, i, kid }: { split: wm.Split; i: number; kid: wm.Nod
 }
 
 function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
-  const focused = store.useStore((s) => s.layout.focus === leaf.id);
+  const drawn = useContext(Drawn); // the desk's drawn layout; a pop-out's is the store's
+  const focusId = store.useStore((s) => (drawn ?? s.layout).focus);
+  const focused = focusId === leaf.id;
   const popped = store.useStore((s) => s.popped);
   const wins = store.useStore((s) => s.wins);
   const sessions = store.useStore((s) => s.sessions);
   const host = store.useStore((s) => s.host);
-  const zoom = store.useStore((s) => s.layout.zoom);
+  const zoom = store.useStore((s) => (drawn ?? s.layout).zoom);
   editor.useTick(); // editors' unsaved marks
   const active = leaf.tabs[leaf.active];
   const win = wins[active];
@@ -263,7 +264,7 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
     return s ? status(s) : "disconnected";
   };
   return (
-    <section className={"tile" + (focused ? " focused" : "") + (alone ? " alone" : "") + ident.className} style={ident.style} data-win={active} data-leaf={alone ? undefined : leaf.id} onPointerDown={() => store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
+    <section className={"tile" + (focused ? " focused" : "") + (alone ? " alone" : "") + ident.className} style={ident.style} data-win={active} data-leaf={alone ? undefined : leaf.id} onPointerDown={() => focusId !== leaf.id && store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
       <div className="tabs">
         <TabStrip rows={leaf.tabs.map((id) => ({ id, title: titleOf(id), dot: dotOf(id) }))} active={active}>
           <div className="tabRow" role="tablist">
@@ -292,7 +293,6 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
             +
           </button>
         )}
-        <span className="grow" />
         <span className={alone ? "tileBtns shown" : "tileBtns"}>
           {alone ? (
             <button className="tbtn" title="Back into its tile on the desk, and close this window" onClick={popout.popoutBack}>

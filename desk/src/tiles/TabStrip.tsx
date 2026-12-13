@@ -1,73 +1,92 @@
 // A tile's tabs (App.tsx Tile): each keeps a readable width, and when they
-// do not fit the strip scrolls (a wheel or a trackpad scrolls it sideways;
-// the active tab is kept in view). A quiet "+N" at its end, while some
+// do not fit the strip shows a run of whole tabs, never a clipped one (a
+// wheel or a trackpad moves the run a tab at a time; the active tab is
+// kept in it). A quiet "+N" at its end, while some
 // tabs are out of view, lists every tab, the waiting ones first, with a
 // filter box past FILTER_AT; it carries an amber dot when a tab out of view
 // waits on the person. Picking a row shows that tab (tabstrip.ts).
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as store from "../store";
-import { FILTER_AT, hiddenTabs, overflowRows, scrollTo, type TabRow } from "./tabstrip";
+import { FILTER_AT, overflowRows, tabWindow, type TabRow } from "./tabstrip";
 
 export function TabStrip({ rows, active, children }: { rows: TabRow[]; active: string; children: ReactNode }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const [hidden, setHidden] = useState<string[]>([]);
+  const strip = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [run, setRun] = useState({ start: 0, end: rows.length - 1 });
+  const at = useRef({ start: 0, active });
+  at.current.active = active;
   const ids = rows.map((r) => r.id).join("\n");
 
-  const measure = () => {
-    const el = scroller.current;
-    if (!el) return;
+  /** Lays the run of whole tabs out; with follow, one holding the active tab. */
+  const lay = (follow: boolean, start = at.current.start) => {
+    const el = strip.current;
+    const vp = viewport.current;
+    const row = vp?.firstElementChild as HTMLElement | null;
+    if (!el || !vp || !row) return;
+    const avail = el.clientWidth;
     // No tab wider than the strip: the active tab's folder gives way (.tab's max-width).
-    el.style.setProperty("--strip", el.clientWidth + "px");
-    const left = el.scrollLeft;
-    const boxes = [...el.querySelectorAll<HTMLElement>(".tab[data-tab]")].map((t) => ({ id: t.dataset.tab!, left: t.offsetLeft, right: t.offsetLeft + t.offsetWidth }));
-    const next = hiddenTabs(boxes, left, left + el.clientWidth);
-    setHidden((h) => (h.join("\n") === next.join("\n") ? h : next));
+    el.style.setProperty("--strip", Math.max(0, avail - MORE) + "px");
+    const tabs = [...row.querySelectorAll<HTMLElement>(".tab[data-tab]")];
+    const boxes = tabs.map((t) => ({ left: t.offsetLeft, right: t.offsetLeft + t.offsetWidth }));
+    const i = tabs.findIndex((t) => t.dataset.tab === at.current.active);
+    const r = tabWindow(boxes, avail, start, MORE, follow && i >= 0 ? i : undefined);
+    at.current.start = r.start;
+    if (r.end >= r.start) {
+      vp.style.width = boxes[r.end].right - boxes[r.start].left + "px";
+      row.style.transform = `translateX(${-boxes[r.start].left}px)`;
+    }
+    tabs.forEach((t, k) => {
+      const out = k < r.start || k > r.end;
+      t.toggleAttribute("data-out", out);
+      t.tabIndex = out ? -1 : 0;
+    });
+    setRun((x) => (x.start === r.start && x.end === r.end ? x : r));
   };
 
-  const live = useRef(active);
-  live.current = active;
-  /** Brings the active tab wholly into view. */
-  const reveal = () => {
-    const el = scroller.current;
-    const t = el?.querySelector<HTMLElement>(`.tab[data-tab="${CSS.escape(live.current)}"]`);
-    if (el && t) el.scrollLeft = scrollTo(el.scrollLeft, el.clientWidth, t.offsetLeft, t.offsetLeft + t.offsetWidth);
-    measure();
-  };
-  // The active tab in view, as it changes or the tabs do.
-  useLayoutEffect(reveal, [active, ids]);
+  // The active tab in the run, as it changes or the tabs do.
+  useLayoutEffect(() => lay(true), [active, ids]);
 
   useEffect(() => {
-    const el = scroller.current;
+    const el = strip.current;
     if (!el) return;
-    // A vertical wheel scrolls the strip sideways (a trackpad's sideways swipe already does).
+    // A wheel or a trackpad's swipe moves the run a tab at a time.
+    let acc = 0;
     const wheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!d || el.querySelectorAll(".tab[data-out]").length === 0) return;
       e.preventDefault();
-      el.scrollLeft += e.deltaY;
+      acc += d;
+      if (Math.abs(acc) < 40) return;
+      const step = acc > 0 ? 1 : -1;
+      acc = 0;
+      lay(false, at.current.start + step);
     };
     el.addEventListener("wheel", wheel, { passive: false });
-    el.addEventListener("scroll", measure, { passive: true });
-    // The strip or its tabs resized (the tile, a title, the active tab's folder): the active tab in view again.
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(reveal) : null;
+    // The strip or its tabs resized (the tile, a title, the active tab's folder).
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => lay(true)) : null;
     ro?.observe(el);
-    if (el.firstElementChild) ro?.observe(el.firstElementChild);
+    const row = viewport.current?.firstElementChild;
+    if (row) ro?.observe(row);
     return () => {
       el.removeEventListener("wheel", wheel);
-      el.removeEventListener("scroll", measure);
       ro?.disconnect();
     };
   }, []);
 
+  const hidden = rows.filter((_, k) => k < run.start || k > run.end).map((r) => r.id);
   return (
-    <>
-      <div className="tabScroll" ref={scroller}>
+    <div className="tabStrip" ref={strip}>
+      <div className="tabView" ref={viewport}>
         {children}
       </div>
       {hidden.length > 0 && <TabOverflow rows={rows} hidden={hidden} active={active} />}
-    </>
+    </div>
   );
 }
+
+/** The pixels "+N" takes (with its amber dot). */
+const MORE = 52;
 
 /** The "+N" control and its list of every tab. */
 export function TabOverflow({ rows, hidden, active }: { rows: TabRow[]; hidden: string[]; active: string }) {
