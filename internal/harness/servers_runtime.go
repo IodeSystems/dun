@@ -304,6 +304,23 @@ func (h *Harness) cancelStart(id string, why error) bool {
 	return ok
 }
 
+// cancelAllStarts cancels every start in flight, with why. Close calls it
+// before stopping the managers: a server still starting is invisible to the
+// manager (registration happens after its handshake), so the only handle on
+// the child its spawn produced is its start — stop the start, and wait for
+// the goroutine running it (startWg), before Close returns.
+func (h *Harness) cancelAllStarts(why error) {
+	h.srvMu.Lock()
+	stops := make([]context.CancelCauseFunc, 0, len(h.startStop))
+	for _, e := range h.startStop {
+		stops = append(stops, e.stop)
+	}
+	h.srvMu.Unlock()
+	for _, stop := range stops {
+		stop(why)
+	}
+}
+
 // isStartOwner reports whether gen still owns id's marker: the start that
 // set it has not been replaced by a restart.
 func (h *Harness) isStartOwner(id string, gen uint64) bool {
@@ -320,6 +337,10 @@ var errSwitchedOff = errors.New("switched off while it started")
 // runs: the in-flight start is cancelled and a fresh one takes its place, so
 // the old one is not a failure to report.
 var errRestarted = errors.New("restarted while it started")
+
+// errSessionClosed is why a start stops when the session closes while it
+// starts: its child must not outlive the session.
+var errSessionClosed = errors.New("session closed while it started")
 
 // startMark is a start in flight: when it began, and the token that owns it.
 // A token is the start's generation: a start that is cancelled and replaced
@@ -439,6 +460,8 @@ func (h *Harness) spec(id string) (mcpserver.Server, bool) {
 // set. The error it returns is also recorded, so a UI can show why a family is
 // missing long after the attempt.
 func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
+	h.startWg.Add(1)
+	defer h.startWg.Done()
 	t0 := time.Now()
 	h.churn.starts.Add(1)
 	mgr := h.mgrFor(s.ID) // a child's own instance is in its own manager
@@ -453,7 +476,28 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 		h.startStop = map[string]startStopEntry{}
 	}
 	h.startStop[s.ID] = startStopEntry{gen: gen, stop: stop}
+	// The session closes while this start is being registered: spawn
+	// nothing. Close has cancelled the starts it knew of, and a goroutine
+	// not yet run is one of them — it stops here, before a child exists.
+	closed := false
+	if h.closed != nil {
+		select {
+		case <-h.closed:
+			closed = true
+		default:
+		}
+	}
 	h.srvMu.Unlock()
+	if closed {
+		stop(errSessionClosed)
+		h.srvMu.Lock()
+		if e, ok := h.startStop[s.ID]; ok && e.gen == gen {
+			delete(h.startStop, s.ID)
+		}
+		h.srvMu.Unlock()
+		h.unmarkStarting(s.ID, gen)
+		return errSessionClosed
+	}
 	timeout := time.Duration(s.Timeout) * time.Second
 	if timeout <= 0 {
 		timeout = 90 * time.Second

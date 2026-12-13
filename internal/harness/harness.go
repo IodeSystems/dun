@@ -597,6 +597,10 @@ type Harness struct {
 	// start's token (startMark): a cancelled start's late delete must not
 	// remove the cancel function of the start that replaced it.
 	startStop map[string]startStopEntry
+	// startWg counts the starts in flight (startServer): Close cancels
+	// them all and waits for their goroutines, so no child a still-
+	// starting spawn produced outlives the session.
+	startWg sync.WaitGroup
 	// reloads counts reloadServers calls in flight, starts included: what
 	// follows a reload (indexstate.go's retry) waits for none to be.
 	reloads atomic.Int32
@@ -1375,6 +1379,14 @@ func (h *Harness) Close() {
 	if hs, ok := h.cfg.Exec.(*HostShell); ok {
 		hs.Close()
 	}
+	// Cancel every start in flight, and wait for the goroutines that run
+	// them: a server mid-handshake is invisible to the manager's Close
+	// (mcpmgr registers a server only after its handshake completes), so no
+	// other stop would kill the child a still-starting spawn produced. A
+	// cancelled start's handshake fails, mcpmgr kills the child and reaps
+	// it, so when the manager is closed below no server child is left.
+	h.cancelAllStarts(errSessionClosed)
+	h.startWg.Wait()
 	// A child does not own the manager it borrowed. Closing it here would stop
 	// the servers out from under the parent that lent them. Its own instances
 	// are its own: they stop with it (a shared one's client is released).
