@@ -49,7 +49,7 @@ export interface Fit {
 
 export const MIN_W = 400; // a tile's least width: ~50 characters of prose at 15 px
 export const MIN_H = 240; // a tile's least height: its tab strip, a few lines and the composer
-export const GAP = 6; // the gap between tiles (styles.css .gap)
+export const GAP = 1; // the line between tiles (styles.css .gap; its grip is wider, over it)
 
 /** How a window opens: "new" places it (place); the others are as asked. */
 export type How = "new" | "new" | "tab" | "right" | "down";
