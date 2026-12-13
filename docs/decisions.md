@@ -7557,3 +7557,39 @@ socket, the TUI and engine links, and the peer listener.
 - **The native app returns as dun-acp-mobile**, a client of dun-acp as
   dun-acp-app (the hostless app) is, once dun-acp stabilizes. It is not
   rebuilt on dund.
+
+## The relay tunnel runs on agentkit/securelink (Carl 2026-12-12)
+
+Carl approved moving `internal/tunnel`'s handshake, transport and
+resumable session onto agentkit's `securelink` ("go"). One implementation
+of the channel serves dun's relay tunnel and agentkit's isolation links,
+and agentkit's review of it found four defects in the tunnel's own
+session code (aw4 i_1m9q69nxy75j9jefkgsxg7, docs/relay.md "The tunnel"):
+a replayed msg1 detached a live session, replayed hellos filled the
+session table, Detach set no Linger, and OnData could run out of order
+across a reconnect.
+
+- **The wire does not change.** Prologue `dun-tunnel-v1`, the same
+  suite, frames and resume JSON. `internal/tunnel/vectors_test.go` checks
+  securelink against `desk/src/relay/vectors.json`, and
+  `flynn_test.go` runs the old flynn handshake against securelink both
+  ways and resumes sessions across the two. flynn/noise stays a
+  test-only dependency for that and for `internal/pairing`'s vector
+  generator.
+- **dun keeps** the stream mux, `tunnel.Client` and `tunnel.Server` (thin
+  over `ResumeClient` and `ResumeServer`), so hostlink and the desk are
+  unchanged.
+- **Every attach starts with an ack frame**, on both sides, the desk
+  included: it is what proves a resuming transport to a host that still
+  holds a half-open old one.
+- **`ServeAs` checks the device after the handshake.** securelink's
+  Verifier belongs to the server, not to one connection, so a member
+  other than the one a WebRTC channel was set up for completes the
+  handshake there and is then closed off; before, it was refused inside
+  the handshake. A key only reaches its own session either way. A
+  per-call Verifier in securelink would restore the old behaviour.
+- **securelink's Session.Close is abortive**; only its `Stream`'s Close
+  flushes, and dun's mux does not use that. Nothing in dun closes a
+  tunnel session expecting a flush (a removal or a shutdown ends it).
+- **The host-agent link (dun-agent) uses a plain `Transport`**, not a
+  `Session`: its drops must be seen (securelink's package doc).
