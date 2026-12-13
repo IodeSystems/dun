@@ -196,11 +196,14 @@ function useRowTouch(key: string, swipe = true) {
  */
 export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void; ask: RowUi["ask"] }) {
   const u = useUi();
-  const snip = showsSnippet(useSnippetMode(), n.status) ? n.snippet : "";
+  const mode = useSnippetMode();
+  // A finished plan (session.ts sessionState) is why it is under Needs you: a green dot, and "Plan done" under its name.
+  const done = n.state === "plan-finished";
+  const snip = done ? (mode === "names" ? "" : "Plan done") : showsSnippet(mode, n.status) ? n.snippet : "";
   const { handlers, dx } = useRowTouch(n.key, n.held); // one the desk does not hold is not in its list to remove
   const open = u.swiped === n.key;
   const offset = dx !== null ? rowOffset(dx, open) : open ? -ACTION_W : 0;
-  const tip = sessionTip(n, statusWord[n.status]);
+  const tip = sessionTip(n, done ? "plan done" : statusWord[n.status]);
   const asking = ask?.key === n.key ? ask : null;
   const li = useRef<HTMLLIElement>(null);
   // A tap anywhere else closes an open row.
@@ -236,7 +239,7 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
                 </span>
               )}
             </span>
-            {snip && <span className="navSnip">{snip}</span>}
+            {snip && <span className={"navSnip" + (done ? " done" : "")}>{snip}</span>}
           </span>
           {/* The right edge: the loop's mark and the status; on hover or focus the actions take their place. */}
           <span className="navEnd">
@@ -245,7 +248,7 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
                 ↻
               </span>
             )}
-            <StatusDot status={n.status} />
+            <StatusDot status={n.status} done={done} />
           </span>
         </button>
         <span className="navActs">
@@ -320,11 +323,13 @@ function RowAsk({ n, kind }: { n: NavSession; kind: AskKind }) {
 /**
  * A session's one status signal, at its row's right edge: a dot, amber while it
  * waits on the person, pulsing blue while it works, a ring while it
- * reconnects; none when idle, closed or ended (an ended one's name is
+ * reconnects, green when its plan is done and its turn over (done); none
+ * when idle, closed or ended (an ended one's name is
  * dimmed). Its word is in the row's label, so the dot itself is hidden
  * from screen readers.
  */
-export function StatusDot({ status }: { status: NavSession["status"] }) {
+export function StatusDot({ status, done }: { status: NavSession["status"]; done?: boolean }) {
+  if (done && status !== "disconnected") return <span className="navDot done" aria-hidden />;
   if (status !== "waiting" && status !== "working" && status !== "disconnected") return null; // idle: nothing on the right
   return <span className={"navDot " + status} aria-hidden />;
 }

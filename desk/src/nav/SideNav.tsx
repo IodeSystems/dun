@@ -281,9 +281,9 @@ function Rail({ m, how, openSession, openWin }: { m: ReturnType<typeof navModel>
           onClick={openSession(n)}
         >
           <IdentIcon skey={n.key} size={22} />
-          {(n.status === "working" || n.status === "waiting" || n.status === "disconnected") && (
+          {(n.status === "working" || n.status === "waiting" || n.status === "disconnected" || n.state === "plan-finished") && (
             <span className="railBadge">
-              <StatusDot status={n.status} />
+              <StatusDot status={n.status} done={n.state === "plan-finished"} />
             </span>
           )}
         </RailBtn>

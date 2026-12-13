@@ -361,3 +361,15 @@ describe("the row's swipe", () => {
     pe(b, "pointerup", 150);
   });
 });
+
+describe("a finished plan's row", () => {
+  it("has a green dot and Plan done under its name, from its state, not its status", () => {
+    const k = "box/fake/s3";
+    store.set((st) => ({ sessions: { ...st.sessions, [k]: { ...st.sessions[k], plan: [{ content: "a", status: "completed" }] } } }));
+    act(() => root.render(<Rows />));
+    expect(rowBtn("s3").querySelector(".navEnd .navDot")!.className).toBe("navDot done");
+    expect(rowBtn("s3").querySelector(".navSnip.done")!.textContent).toBe("Plan done");
+    expect(rowBtn("s3").getAttribute("aria-label")).toBe("gamma · fake @ box · closed, plan done");
+    expect(rowBtn("s1").querySelector(".navDot")).toBeNull(); // idle, no plan: nothing
+  });
+});

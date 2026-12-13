@@ -1,7 +1,7 @@
 // Close…: one way to finish a session (docs/dun-acp.md "Closing,
 // archiving and deleting sessions"). The reasons as a choice list
 // (forms/ChoiceList.tsx): one click, or 1–5, closes; the note can be
-// typed first; the footer's "Review this session" shows the highlighted
+// typed first; the footer's "Review" shows the highlighted
 // reason's default (or the person's last choice for it) until the person
 // toggles it, and a toggled choice is remembered for the reason picked.
 // In a row (the side bar's, the session list's) it is inline; elsewhere
@@ -52,7 +52,7 @@ export function CloseAsk({ title, onClose, onCancel, autoFocus = true }: CloseAs
       footer={
         <label title="Start a review session that looks for churn and proposes changes to the project's rules, docs and helpers">
           <input type="checkbox" checked={review} onChange={(e) => setTouched(e.target.checked)} />
-          Review this session
+          Review
         </label>
       }
     />

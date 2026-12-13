@@ -38,7 +38,7 @@ export function previousRows(logged: Record<string, Logged[]>, sessions: State["
     for (const l of previousOf(ls, sessions).slice(0, limit)) {
       const snip = sessionSnippet(undefined, l);
       if (!l.archived) out.push({ l, detail: snip, dim: false, rank: 4.2 });
-      else out.push({ l, detail: [reasonLabel(l.archived.reason), l.archived.note, snip].filter(Boolean).join(" · "), dim: true, rank: 4.3 });
+      else out.push({ l, detail: [reasonLabel(l.archived.reason), "archived", l.archived.note, snip].filter(Boolean).join(" · "), dim: true, rank: 4.3 });
     }
   return out;
 }

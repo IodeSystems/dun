@@ -81,7 +81,7 @@ describe("the Close… prompt", () => {
     expect(host.querySelector(".chQ")!.textContent).toBe("Close “Alpha” because…");
     expect(opts().map((o) => o.querySelector(".chLabel")!.textContent)).toEqual(["Done", "Abandoned", "Superseded", "Duplicate", "Blocked"]);
     expect(host.querySelector<HTMLInputElement>("input.chFree")!.placeholder).toBe("Note (optional)");
-    expect(host.querySelector(".chFoot label")!.textContent).toBe("Review this session");
+    expect(host.querySelector(".chFoot label")!.textContent).toBe("Review");
   });
 
   it("closes on one click, with the note typed first", () => {
@@ -204,7 +204,7 @@ describe("archived sessions", () => {
     const l = (id: string, archived?: any): Logged => ({ host: "box", agent: "fake", sessionId: id, cwd: "/w", updated: "2026-12-12T10:00:00Z", size: 1, live: false, last: "the end", archived });
     const rows = previousRows({ box: [l("p1", { reason: "done", note: "shipped", at: "x" }), l("p2")] }, {});
     expect(rows.map((r) => [r.l.sessionId, r.detail, r.dim])).toEqual([
-      ["p1", "Done · shipped · the end", true],
+      ["p1", "Done · archived · shipped · the end", true],
       ["p2", "the end", false],
     ]);
     expect(rows[0].rank).toBeGreaterThan(rows[1].rank);

@@ -79,6 +79,7 @@
 .mdfExplain { color: var(--text-2); border-left: 2px solid var(--line2); padding-left: 8px; }
 .phone .mdForm .ffChoice, .phone .chRow { min-height: 44px; }
 .phone .mdForm input[type="text"], .phone .chFree { font-size: var(--fs-input); }
+.phone .chFree.row { min-height: 0; padding-top: 6px; padding-bottom: 6px; margin: -5px 0; line-height: 1.25; } /* the free-text row as tall as the others (the phone's 44px input is the row's) */
 
 /* The choice list (ChoiceList.tsx): one ask, stacked answers, no boxes. */
 .choices { display: flex; flex-direction: column; gap: 2px; outline: 0; min-width: 0; }
@@ -92,9 +93,11 @@
 .chText { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .chDetail { color: var(--muted); font-size: var(--fs-sm); }
 .chRec { color: var(--ok); font-size: var(--fs-sm); }
-.chFree { margin: var(--sp-1) 0 0 calc(var(--sp-2) + 1ch + var(--sp-3)); border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-ui); padding: 4px 0; outline: 0; }
+/* the free text: a quiet field, its fill the composer's (no border: the fill shows against the panel) */
+.chFree { margin: var(--sp-1) 0 0 calc(var(--sp-2) + 1ch + var(--sp-3)); border: 0; border-radius: var(--r-2); background: #1c2028; color: var(--text); font: inherit; font-size: var(--fs-ui); padding: 4px var(--sp-2); outline: 0; min-width: 0; }
+.chFree:focus { background: var(--hover); }
 .chFree::placeholder { color: var(--faint); }
-.chFree.row { margin: 0; flex: 1; padding: 0; font-size: var(--fs-md); }
+.chFree.row { margin: -2px 0; flex: 1; padding: 2px var(--sp-2); font-size: var(--fs-md); line-height: inherit; }
 .chTextRow { cursor: text; }
 .chQ + .tcmd, .chQ ~ .chCtx { margin: 0 0 var(--sp-1); }
 .chTime { color: var(--faint); font-size: var(--fs-sm); }
@@ -107,7 +110,11 @@
 .ansA { color: var(--text-2); }
 .ansA.no { color: var(--muted); }
 .ansFull { padding: var(--sp-1) 0 var(--sp-1) var(--sp-3); color: var(--text-2); white-space: pre-wrap; }
-.chFoot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.chFoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.chFoot > .chEsc { margin-left: auto; white-space: nowrap; } /* wrapped: on its own line, at the right */
+.chFoot label { white-space: nowrap; }
+/* touch: no keys, so no number hints */
+@media (pointer: coarse) { .chNum { display: none; } .chFree { margin-left: 0; } }
 .chFoot label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .chEsc { border: 0; background: transparent; color: var(--faint); font-size: var(--fs-sm); padding: 0; cursor: pointer; }
 .chEsc:hover { color: var(--text); }
