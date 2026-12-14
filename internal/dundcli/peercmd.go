@@ -92,6 +92,20 @@ func peerState(m *dundpeer.Manager, said string) proto.DundPeers {
 	return st
 }
 
+// pairedHosts is the names of the peers that are dun-agent hosts: the
+// machine a person runs cmd/dun-agent on joins the engine as a peer whose
+// hello build says dun-agent (docs/multi-host.md, the host binary). While
+// a host is offline its build is not known, and it is not listed.
+func pairedHosts(st proto.DundPeers) []string {
+	var out []string
+	for _, p := range st.Peers {
+		if strings.HasPrefix(p.Build, "dun-agent") {
+			out = append(out, p.Name)
+		}
+	}
+	return out
+}
+
 func peerInfo(p dundpeer.Status) proto.DundPeerInfo {
 	return proto.DundPeerInfo{Name: p.Name, Claims: p.Claims, Fingerprint: p.Fingerprint, State: p.State, Addr: p.Addr,
 		Dial: p.Dial, LastSeen: p.LastSeen, Build: p.Build, Error: p.Err, Path: p.Path, Proto: p.Proto, Older: p.Older,
@@ -179,6 +193,9 @@ func peerAsk(l *loader, out io.Writer, op proto.DundPeer, offline func() error) 
 		}
 		if op.Op == "status" || op.Op == "peers" {
 			fmt.Fprintln(out, dundpeer.FormatPeers(st))
+			if hosts := pairedHosts(st); len(hosts) > 0 {
+				fmt.Fprintf(out, "paired hosts: %s\n", strings.Join(hosts, ", "))
+			}
 		}
 		return false
 	})
