@@ -241,7 +241,12 @@ A tool turn that leaves nothing open arms nothing.
   (i_1m6wcq3zqank88eyxjjnbp, 2026-12-08; before then only the first did).
 - **Head chop.** If the user writes during the settle turn, it is cut at the next
   tool boundary (the interrupt that exists). Its work stays in the history. The
-  settle prompt is turn-scoped and is dropped.
+  settle prompt is turn-scoped and is dropped. The drop only ever has to reach a
+  queued notification at turn start, because the settle prompt can only be
+  delivered that way: if a settle prompt were ever lifted into a tool result
+  mid-turn, nothing would drop it later, and a tag-aware drop of tool results
+  would be needed. It cannot happen today (the settle never fires during a
+  turn); noted for that case (i_1m6wcq3zqank88eyxjjnbp, gap 2).
 - **Resume.** A settle that was owed when the session stopped is recorded in the
   session file. On resume the first user message carries one line: say briefly
   what was done and what remains. No extra request is sent for it.

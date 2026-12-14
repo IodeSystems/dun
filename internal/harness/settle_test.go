@@ -186,6 +186,41 @@ func TestSettle_PresenceRestartsTimer(t *testing.T) {
 	}
 }
 
+// The walk-away, end to end at the harness level: a person turn that used
+// tools leaves open work, no presence follows, and the settle prompt is
+// queued when the delay runs out — not a moment before. The delay is longer
+// than the 60ms testSettle so the not-yet check (at a quarter of the window)
+// cannot be overtaken on a loaded machine: a stall would have to outlast
+// three quarters of the window, more room than the 150ms pings test above.
+// The wait for the fire is bounded at ten times the delay, so a settle that
+// never fires fails the test instead of hanging it.
+func TestSettle_DelayPrecision(t *testing.T) {
+	const delay = 400 * time.Millisecond
+	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
+	h := startSettle(t, r, "", func(c *Config) { c.SettleDelay = delay })
+	openWork(t, h)
+	if _, err := h.Ask(context.Background(), "work"); err != nil {
+		t.Fatal(err)
+	}
+	// Not queued before the delay runs out.
+	time.Sleep(delay / 4)
+	if n := settleQueued(h); n != 0 {
+		t.Fatalf("queued %d settle prompt(s) before the %v delay ran out", n, delay)
+	}
+	if n := len(h.Wake()); n != 0 {
+		t.Fatalf("%d wake(s) before the %v delay ran out, want 0", n, delay)
+	}
+	// Queued, and the driver woken, once it has.
+	select {
+	case <-h.Wake():
+	case <-time.After(10 * delay):
+		t.Fatal("the delay ran out and the driver was never woken")
+	}
+	if n := settleQueued(h); n != 1 {
+		t.Errorf("queued %d settle prompts, want 1", n)
+	}
+}
+
 // Firing queues exactly one prompt and wakes; the settle turn reads it, answers,
 // and does not arm another.
 func TestSettle_FiresOnceAndDoesNotRearm(t *testing.T) {
