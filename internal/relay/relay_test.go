@@ -131,3 +131,40 @@ func TestNameplatesAreLowestFree(t *testing.T) {
 		t.Fatalf("a freed nameplate is not reused: %d", n)
 	}
 }
+
+// A nameplate waiting for its other side is pinged, so a proxy that cuts
+// idle WebSockets (hz: 50 s) does not drop the code while a person types
+// it on the other machine.
+func TestAWaitingNameplateIsPinged(t *testing.T) {
+	rs := New(nil)
+	rs.pingEvery = 20 * time.Millisecond
+	s := httptest.NewServer(rs)
+	defer s.Close()
+	ws, _, err := websocket.DefaultDialer.Dial(wsURL(s, "/relay/pair"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	pings := make(chan struct{}, 8)
+	ws.SetPingHandler(func(string) error {
+		select {
+		case pings <- struct{}{}:
+		default:
+		}
+		return ws.WriteControl(websocket.PongMessage, nil, time.Now().Add(time.Second))
+	})
+	_ = ws.WriteJSON(map[string]string{"t": "allocate"})
+	var m struct{ N int }
+	if err := ws.ReadJSON(&m); err != nil || m.N == 0 {
+		t.Fatalf("allocate: %v %+v", err, m)
+	}
+	go func() {
+		for {
+			if _, _, err := ws.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
+	testwait.Recv(t, "a ping on the waiting nameplate", 0, pings)
+	testwait.Recv(t, "a second ping", 0, pings)
+}

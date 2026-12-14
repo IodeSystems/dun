@@ -69,6 +69,9 @@ var installScript []byte
 
 // Server is the relay.
 type Server struct {
+	// pingEvery: how often each WebSocket is pinged (0: the package's
+	// pingEvery); a test sets it on its own server.
+	pingEvery time.Duration
 	// Logf logs connections (never frames).
 	Logf func(string, ...any)
 	// Origins a browser page may connect from, beside the relay's own.
@@ -454,13 +457,20 @@ func (s *Server) upgrade(w http.ResponseWriter, r *http.Request) (*websocket.Con
 	return ws, true
 }
 
-// keepAlive pings ws and extends its read deadline on each pong; it
-// returns when done closes.
-func keepAlive(ws *websocket.Conn, wmu *sync.Mutex, done <-chan struct{}) {
+func (s *Server) pingInterval() time.Duration {
+	if s.pingEvery > 0 {
+		return s.pingEvery
+	}
+	return pingEvery
+}
+
+// keepAlive pings ws every interval and extends its read deadline on each
+// pong; it returns when done closes.
+func keepAlive(ws *websocket.Conn, wmu *sync.Mutex, done <-chan struct{}, every time.Duration) {
 	_ = ws.SetReadDeadline(time.Now().Add(readWait))
 	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(readWait)) })
 	go func() {
-		t := time.NewTicker(pingEvery)
+		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
 			select {
@@ -642,7 +652,7 @@ func (s *Server) serveHost(w http.ResponseWriter, r *http.Request) {
 	s.m.hostClaims.Add(1)
 	s.Logf("relay: host %s connected", short(mb))
 	go h.writer()
-	keepAlive(ws, &h.wmu, h.done)
+	keepAlive(ws, &h.wmu, h.done, h.s.pingInterval())
 	defer func() {
 		h.shut()
 		s.mu.Lock()
@@ -809,7 +819,7 @@ func (s *Server) serveDevice(w http.ResponseWriter, r *http.Request, mb string) 
 	s.m.deviceConns.Add(1)
 	s.Logf("relay: device channel %d on %s opened", d.ch, short(mb))
 	go d.writer()
-	keepAlive(ws, &d.wmu, d.done)
+	keepAlive(ws, &d.wmu, d.done, d.h.s.pingInterval())
 	defer func() {
 		d.shut()
 		h.mu.Lock()

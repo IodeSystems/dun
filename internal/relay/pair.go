@@ -214,7 +214,10 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_ = ws.SetReadDeadline(time.Time{})
+	// A code waits up to PlateTTL for its other side, and a proxy in front
+	// (hz: 50 s) cuts a WebSocket idle longer than its client timeout: ping
+	// it as the host and device links are pinged.
+	keepAlive(ws, &e.wmu, e.done, s.pingInterval())
 	switch req.T {
 	case "allocate":
 		owner, err := s.pairOwner(nonce, req.Auth)
