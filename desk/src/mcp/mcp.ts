@@ -6,6 +6,7 @@
 // never logs one.
 
 import { hostPath } from "../hosts";
+import { gwFetch } from "../net";
 
 export const MASK = "••••••••";
 
@@ -72,7 +73,7 @@ export async function fetchConfig(t: Target): Promise<MCPConfig> {
     q.set("session", t.sessionId);
   }
   if (t.cwd) q.set("cwd", t.cwd);
-  const r = await check(await fetch(hostPath(t.host, "mcp/config?" + q.toString()), { credentials: "same-origin" }));
+  const r = await check(await gwFetch(hostPath(t.host, "mcp/config?" + q.toString()), { credentials: "same-origin" }));
   return r.json();
 }
 
@@ -85,7 +86,7 @@ export function saveRoute(scope: Scope, t: Target, projectPath?: string): string
 
 export async function saveScope(host: string, route: string, c: ScopeConfig): Promise<void> {
   await check(
-    await fetch(hostPath(host, route), {
+    await gwFetch(hostPath(host, route), {
       method: "PUT",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
