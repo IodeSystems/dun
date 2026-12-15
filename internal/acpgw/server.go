@@ -398,14 +398,23 @@ func (s *Server) Close() {
 type conn struct {
 	ws    *websocket.Conn
 	logf  func(string, ...any)
-	out   chan []byte
 	done  chan struct{}
 	close sync.Once
+
+	mu     sync.Mutex
+	q      [][]byte // written in order by write
+	qBytes int
+	wake   chan struct{} // one pending signal: q has something
 }
 
-// connQueue is how many messages a desk may fall behind before it is
-// dropped; it reattaches with session/load.
-const connQueue = 8192
+// connQueueBytes is how far a desk may fall behind, in bytes, before it is
+// dropped; it reattaches with session/load. It is bytes, not messages: a
+// session/load replays the whole log at once, and a long session's log is
+// many more messages than a count would allow (a desk on the relay fell
+// behind on every replay, was dropped, reloaded and replayed again,
+// forever). A desk that stops reading is cut by the write deadline
+// (readWait); this only bounds the memory one desk can hold.
+var connQueueBytes = 256 << 20
 
 var (
 	pingEvery = 30 * time.Second
@@ -413,17 +422,41 @@ var (
 )
 
 func newConn(ws *websocket.Conn, logf func(string, ...any)) *conn {
-	return &conn{ws: ws, logf: logf, out: make(chan []byte, connQueue), done: make(chan struct{})}
+	return &conn{ws: ws, logf: logf, done: make(chan struct{}), wake: make(chan struct{}, 1)}
 }
 
 func (c *conn) send(m msg) {
+	b := m.bytes()
+	c.mu.Lock()
 	select {
 	case <-c.done:
-	case c.out <- m.bytes():
+		c.mu.Unlock()
+		return
 	default:
-		c.logf("dun-acp: a desk fell %d messages behind; dropping it", connQueue)
-		c.shut()
 	}
+	if c.qBytes+len(b) > connQueueBytes {
+		n := c.qBytes
+		c.mu.Unlock()
+		c.logf("dun-acp: a desk fell %d KiB behind; dropping it", n>>10)
+		c.shut()
+		return
+	}
+	c.q = append(c.q, b)
+	c.qBytes += len(b)
+	c.mu.Unlock()
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+// take empties the queue: what write sends next, in order.
+func (c *conn) take() [][]byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	q := c.q
+	c.q, c.qBytes = nil, 0
+	return q
 }
 
 func (c *conn) shut() {
@@ -440,19 +473,35 @@ func (c *conn) write() {
 		select {
 		case <-c.done:
 			return
-		case b := <-c.out:
-			_ = c.ws.SetWriteDeadline(time.Now().Add(readWait))
-			if err := c.ws.WriteMessage(websocket.TextMessage, b); err != nil {
-				c.shut()
-				return
+		case <-c.wake:
+			for _, b := range c.take() {
+				_ = c.ws.SetWriteDeadline(time.Now().Add(readWait))
+				if err := c.ws.WriteMessage(websocket.TextMessage, b); err != nil {
+					c.shut()
+					return
+				}
+				select { // a long replay still pings, so the desk's pongs keep the read deadline
+				case <-t.C:
+					if !c.ping() {
+						return
+					}
+				default:
+				}
 			}
 		case <-t.C:
-			if err := c.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(10*time.Second)); err != nil {
-				c.shut()
+			if !c.ping() {
 				return
 			}
 		}
 	}
+}
+
+func (c *conn) ping() bool {
+	if err := c.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(10*time.Second)); err != nil {
+		c.shut()
+		return false
+	}
+	return true
 }
 
 func (c *conn) serve(a *Agent) {

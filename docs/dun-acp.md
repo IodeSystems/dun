@@ -476,8 +476,13 @@ mode 0600, made on first use); `dun-acp agents` lists the agents file.
   whose response goes to the desk that prompted; `_dunacp/agent_exited`
   says the agent died and its sessions went with it. The next `initialize`
   starts it again.
-- **A desk that falls 8,192 messages behind is dropped**, to reattach with
-  `session/load`, rather than slowing the agent.
+- **A desk that falls 256 MiB behind is dropped**, to reattach with
+  `session/load`, rather than slowing the agent; one that stops reading is
+  cut by the write deadline (90 s). The bound is bytes, not messages: a
+  `session/load` replays the whole log at once, and with a bound of 8,192
+  messages a long session's replay overflowed it every time, so a desk on
+  the relay was dropped, reloaded and replayed again in a loop
+  (2026-12-14).
 - **The WebSocket transport only.** A request without the upgrade gets
   405; the RFD lets a server offer WebSocket alone.
 - **Tests**: `internal/acpgw` with a fake agent (the test binary): the
