@@ -151,6 +151,7 @@ func (a *Agent) restore(c peer, m msg) bool {
 func (a *Agent) rebuild(p *process, c peer, deskID json.RawMessage, s *session) {
 	r := s.restoring
 	s.log, s.logSizes, s.logBytes = r.saved.log, r.saved.sizes, r.saved.bytes
+	s.logSeqs, s.nextSeq = r.saved.seqs, r.saved.nextSeq
 	if s.agentID != "" {
 		delete(p.sids, s.agentID)
 		s.agentID = ""
@@ -235,7 +236,10 @@ func (a *Agent) restored(o *outReq, m msg) {
 	}
 	for _, w := range waiters {
 		if a.peers[w.c] {
-			a.reattach(w.c, s, w.id)
+			// The waiter's own _meta is not kept (waiter holds the id
+			// alone): a desk that waited for a restore gets the whole
+			// replay, as before windows.
+			a.reattach(w.c, s, msg{"id": w.id})
 		}
 	}
 }

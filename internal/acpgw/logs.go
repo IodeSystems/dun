@@ -47,6 +47,10 @@ type logHeader struct {
 	Info           json.RawMessage `json:"info,omitempty"` // session/new's result less sessionId
 	// Agent is the install the session started on (pin.go).
 	Agent *agentPin `json:"agent,omitempty"`
+	// FirstSeq is the first entry's sequence number (window.go): entries are
+	// numbered from it in line order, so a rewritten log's pages keep their
+	// seqs. 0 in logs written before windows: they number from 1.
+	FirstSeq int64 `json:"firstSeq,omitempty"`
 }
 
 // logStore is an agent's logs: <Home>/logs/<agent>/<session>.jsonl. Off
@@ -103,10 +107,12 @@ func (l *logStore) remove(sid string) {
 
 // savedLog is a log read back: its header and the window's entries.
 type savedLog struct {
-	hdr   logHeader
-	log   []msg
-	sizes []int
-	bytes int
+	hdr     logHeader
+	log     []msg
+	sizes   []int
+	seqs    []int64
+	nextSeq int64 // the seq after the last entry, for a rebuild's session
+	bytes   int
 }
 
 // read reads sid's log, nil if there is none. A line that does not parse
@@ -130,6 +136,7 @@ func (l *logStore) read(sid string) (*savedLog, error) {
 		return nil, fmt.Errorf("%s: not a session log for %s", l.path(sid), sid)
 	}
 	s := &session{}
+	s.nextSeq = out.hdr.FirstSeq // 0 in a pre-window log: remember starts at 1
 	for err == nil {
 		var line []byte
 		line, err = br.ReadBytes('\n')
@@ -137,7 +144,8 @@ func (l *logStore) read(sid string) (*savedLog, error) {
 			s.remember(m, len(line)-1)
 		}
 	}
-	out.log, out.sizes, out.bytes = s.log, s.logSizes, s.logBytes
+	out.log, out.sizes, out.seqs, out.bytes = s.log, s.logSizes, s.logSeqs, s.logBytes
+	out.nextSeq = s.nextSeq
 	return &out, nil
 }
 
@@ -163,7 +171,11 @@ func writeLog(path string, s *session, logf func(string, ...any)) (*logFile, err
 		return nil, err
 	}
 	lf := &logFile{path: path, f: f, w: bufio.NewWriterSize(f, 64<<10), logf: logf}
-	hdr, _ := json.Marshal(logHeader{Version: 1, SessionID: s.id, AgentSessionID: s.agentID, Cwd: s.cwd, Info: s.info, Agent: s.pin})
+	firstSeq := s.nextSeq
+	if len(s.logSeqs) > 0 {
+		firstSeq = s.logSeqs[0]
+	}
+	hdr, _ := json.Marshal(logHeader{Version: 1, SessionID: s.id, AgentSessionID: s.agentID, Cwd: s.cwd, Info: s.info, Agent: s.pin, FirstSeq: firstSeq})
 	_, _ = lf.w.Write(append(hdr, '\n'))
 	for _, m := range s.log {
 		b := m.bytes()

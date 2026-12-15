@@ -164,6 +164,10 @@ type session struct {
 	log       []msg
 	logSizes  []int
 	logBytes  int
+	// logSeqs parallels log: each entry's sequence number, from nextSeq at
+	// its append (window.go). The window's pages are addressed by them.
+	logSeqs []int64
+	nextSeq int64 // the next entry's seq; 1 for a session begun now
 	disk      *logFile // the log's file (logs.go); nil keeps none
 	peers     []peer   // attached, most recent last
 	prompting bool
@@ -690,14 +694,19 @@ func (s *session) record(m msg) {
 	s.persist(b)
 }
 
-// remember keeps m, n bytes, in the window in memory.
+// remember keeps m, n bytes, in the window in memory, tagged with its seq.
 func (s *session) remember(m msg, n int) {
 	s.log = append(s.log, m)
 	s.logSizes = append(s.logSizes, n)
+	if s.nextSeq == 0 {
+		s.nextSeq = 1 // seqs are 1-based: 0 means "the newest window", below
+	}
+	s.logSeqs = append(s.logSeqs, s.nextSeq)
+	s.nextSeq++
 	s.logBytes += n
 	for len(s.log) > maxLogEntries || (s.logBytes > maxLogBytes && len(s.log) > 1) {
 		s.logBytes -= s.logSizes[0]
-		s.log, s.logSizes = s.log[1:], s.logSizes[1:]
+		s.log, s.logSizes, s.logSeqs = s.log[1:], s.logSizes[1:], s.logSeqs[1:]
 	}
 }
 
@@ -775,7 +784,7 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 			if accept, _ := loadOverride(m); accept && s.proc == nil {
 				s.pin = nil // its next process pins it as the install is now
 			}
-			a.reattach(c, s, m["id"])
+			a.reattach(c, s, m)
 			return
 		}
 	}
@@ -789,6 +798,10 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 	}
 	if method == methodLeaveSession {
 		a.leaveSession(c, m, sid)
+		return
+	}
+	if method == methodSessionWindow {
+		a.sessionWindow(c, m) // window.go: a page of the session's log
 		return
 	}
 	if (method == methodArchive || method == methodUnarchive || method == methodDelete) && a.sessionAct != nil {
@@ -1058,15 +1071,35 @@ func (a *Agent) withInstructions(s *session, m msg) msg {
 
 // reattach answers session/load for a session the gateway holds: the desk
 // gets the log, then the answer, then any question still waiting on a desk.
-func (a *Agent) reattach(c peer, s *session, id json.RawMessage) {
+// A load whose _meta asks for a window ({"_dun/window": n}, window.go) gets
+// the newest window's snapshot and entries instead of the whole replay, so a
+// long session loads in one window and pages the rest.
+func (a *Agent) reattach(c peer, s *session, m msg) {
+	id := m["id"]
 	s.attach(c)
-	for _, m := range s.log {
-		c.send(m)
+	if w := windowMeta(m); w > 0 {
+		if w > maxWindowEntries {
+			w = maxWindowEntries
+		}
+		entries, _, _, _ := s.windowEntries(0, w)
+		for _, e := range entries {
+			c.send(e)
+		}
+		// The snapshot last: it is the state the whole log folds to, so its
+		// plan, title and prompt-in-progress outrank anything in the window.
+		for _, e := range a.windowSnapshot(s) {
+			c.send(e)
+		}
+		c.send(msg{"jsonrpc": rawString("2.0"), "id": id, "result": s.info})
+	} else {
+		for _, e := range s.log {
+			c.send(e)
+		}
+		if s.prompting {
+			c.send(notification(notePromptStarted, map[string]string{"sessionId": s.id}))
+		}
+		c.send(msg{"jsonrpc": rawString("2.0"), "id": id, "result": s.info})
 	}
-	if s.prompting {
-		c.send(notification(notePromptStarted, map[string]string{"sessionId": s.id}))
-	}
-	c.send(msg{"jsonrpc": rawString("2.0"), "id": id, "result": s.info})
 	// Every question still open, even one this desk had: a desk that loads
 	// a session again has started it over (the desk keeps one it shows).
 	for _, r := range a.in {
