@@ -9,7 +9,7 @@ import { blockImage, refName, type ImageRef } from "./images/ref";
 
 export type Item =
   // images: the message's image blocks (images/ref.ts), shown after its text
-  | { kind: "user"; text: string; steered?: boolean; from?: string; images?: ImageRef[]; instr?: Instr } // steered: sent while a turn ran (queue.ts); from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf)
+  | { kind: "user"; text: string; steered?: boolean; from?: string; images?: ImageRef[]; instr?: Instr; auto?: boolean } // steered: sent while a turn ran (queue.ts); from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf); auto: dun or dund sent it in the person's place (autoTag)
   // started, ended: a thought seen live, its first and last chunk's times (ms)
   | { kind: "agent" | "thought"; text: string; images?: ImageRef[]; started?: number; ended?: number }
   | { kind: "tool"; id: string }
@@ -440,6 +440,11 @@ class Draft {
   }
 }
 
+/** A message dun or dund sent in the person's place (internal/harness,
+ *  autoTag): the leading [tag] says it, so the desk shows it lightly
+ *  (muted, not the person's bubble). */
+const autoTag = /^\[[a-z][a-z0-9/_ .-]*\]/;
+
 /** A user_message_chunk's mark from the gateway (internal/acpgw/steer.go):
  *  sent while a turn ran; part is the block's index in its message. */
 export function steeredPart(u: any): number | undefined {
@@ -489,9 +494,10 @@ export function instrOf(u: any): { instr: Instr; text: string } | undefined {
 function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number, from?: string, img?: ImageRef | null, instr?: Instr) {
   const items = d.s.items;
   const last = items[items.length - 1];
+  const auto = kind === "user" && autoTag.test(text); // dun or dund's own message: its own item, shown lightly
   const lastSteered = last?.kind === "user" && !!last.steered;
-  const lastFrom = last?.kind === "user" && (!!last.from || !!last.instr);
-  const join = !from && !instr && !lastFrom && !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
+  const lastFrom = last?.kind === "user" && (!!last.from || !!last.instr || !!last.auto);
+  const join = !from && !instr && !auto && !lastFrom && !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
   if (join) {
     const it = d.items();
     const l = last as { text: string; images?: ImageRef[] };
@@ -502,6 +508,7 @@ function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steer
   const item: Item = kind === "user" && steered !== undefined ? { kind, text, steered: true } : { kind, text };
   if (kind === "user" && from) (item as { from?: string }).from = from;
   if (kind === "user" && instr) (item as { instr?: Instr }).instr = instr;
+  if (kind === "user" && auto) (item as { auto?: boolean }).auto = true;
   if (img) (item as { images?: ImageRef[] }).images = [img];
   if (kind === "thought" && d.now !== undefined) Object.assign(item, { started: d.now, ended: d.now }); // a thought seen live is timed
   d.items().push(item);

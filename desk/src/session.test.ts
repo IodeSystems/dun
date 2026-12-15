@@ -81,6 +81,16 @@ describe("session", () => {
     ]);
   });
 
+  it("shows a [tag] message dun sent in the person's place as its own, auto", () => {
+    let s = newSession("s1", "dun", "/w");
+    s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: text("[dun] dund is restarting into v2 now.") });
+    s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: text("and mine") });
+    expect(s.items).toEqual([
+      { kind: "user", text: "[dun] dund is restarting into v2 now.", auto: true },
+      { kind: "user", text: "and mine" },
+    ]);
+  });
+
   it("puts the gateway's note between messages", () => {
     let s = newSession("s1", "dun", "/w");
     s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: text("before") });

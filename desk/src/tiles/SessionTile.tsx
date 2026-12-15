@@ -65,6 +65,13 @@ function RowBody({ it, t, cwd, host, at, skey, live, active }: RowProps) {
             {it.instr.file && <span className="instrFile mono">{it.instr.file}</span>}
           </details>
         );
+      if (it.auto)
+        return (
+          <div className="msg note auto">
+            {it.text.trim()}
+            {it.images && <ImageStrip imgs={it.images} host={host} />}
+          </div>
+        );
       return (
         <div className={"msg user" + (it.steered ? " steered" : "") + (it.from ? " fromSession" : "")}>
           {it.from && <span className="fromMark">from {it.from}</span>}

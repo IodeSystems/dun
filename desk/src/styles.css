@@ -312,6 +312,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: min(85%, var(--measure)); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-4); background: var(--user-bub); }
 .msg.note { color: var(--muted); border-left: 2px solid var(--line2); padding-left: var(--sp-2); font-size: var(--fs-md); }
+.msg.note.auto { font-size: var(--fs-ui); } /* a [tag] message dun sent in the person's place: lighter still than a note */
 /* A tool call: a quiet card; its kind a small label, its status a word. */
 .tool { flex: none; border: 1px solid var(--line); border-radius: var(--r-3); overflow: hidden; font-size: var(--fs-ui); line-height: var(--lh-ui); } /* the log is a flex column: never squashed */
 .tool.failed { border-color: var(--line); } /* a failed call is routine (a grep with no match): it does not shout */
