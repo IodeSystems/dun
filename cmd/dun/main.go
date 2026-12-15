@@ -45,8 +45,12 @@ import (
 // TUI header so a stale on-PATH binary is visible at a glance.
 var version = "dev"
 
+// commit is the commit a release build was made from, stamped by make dist
+// (-X main.commit=<sha>); empty elsewhere, whose version names its own origin.
+var commit = ""
+
 func init() {
-	buildinfo.Version, buildinfo.Channel, buildinfo.SrcDir = version, channel, srcDir
+	buildinfo.Version, buildinfo.Channel, buildinfo.SrcDir, buildinfo.Commit = version, channel, srcDir, commit
 }
 
 // defaultDockerImage is the container used when --docker is passed without an
@@ -451,7 +455,7 @@ func main() {
 	}
 
 	if *ver {
-		fmt.Println("dun " + buildinfo.Version)
+		fmt.Println("dun " + buildinfo.Version + buildinfo.Detail())
 		for _, l := range versionBlock() {
 			fmt.Println(l)
 		}

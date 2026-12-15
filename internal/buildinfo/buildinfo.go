@@ -19,6 +19,28 @@ var Version = "dev"
 // Channel is main.channel.
 var Channel = ""
 
+// Commit is main.commit: the commit a release build was made from, stamped
+// by make dist (-X main.commit=<sha>). Empty for other builds, whose version
+// already names its origin: a beta's vX.Y.Z-beta.N.g<sha> and a source
+// build's git describe both carry it.
+var Commit = ""
+
+// Detail is what a build's version does not say: " (built from g<sha>)"
+// when a commit was stamped, "" when there is none. dun --version and
+// dun-acp's versionLine end their first line with it, so a release says
+// where it came from without changing the version itself (which release
+// clients compare and stamp into update.json).
+func Detail() string {
+	if Commit == "" {
+		return ""
+	}
+	c := Commit
+	if len(c) > 7 {
+		c = c[:7]
+	}
+	return " (built from g" + c + ")"
+}
+
 // IsRelease: stamped release AND built with the tag that carries the
 // manifest's location and the key.
 func IsRelease() bool { return Channel == "release" && release.Built }

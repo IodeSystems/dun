@@ -11,10 +11,11 @@ import (
 var (
 	version = "dev"
 	channel = ""
+	commit  = ""
 )
 
 func init() {
-	buildinfo.Version, buildinfo.Channel = version, channel
+	buildinfo.Version, buildinfo.Channel, buildinfo.Commit = version, channel, commit
 }
 
 // released: this binary is a signed release's build. A release build is
@@ -42,7 +43,7 @@ func updatable() bool { return released() || beta() }
 // versionLine is what dun-acp version prints, and the log's first line.
 func versionLine() string {
 	if released() {
-		return "dun-acp " + version
+		return "dun-acp " + version + buildinfo.Detail()
 	}
 	if beta() {
 		return "dun-acp " + version + " (beta: built by CI from main, unsigned)"

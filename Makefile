@@ -209,7 +209,8 @@ RELEASE_VERSION ?= $(VERSION)
 RELEASE_DIR     := dist/$(RELEASE_VERSION)
 RELEASE_TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 RELEASE_URL     := https://github.com/IodeSystems/dun/releases/download/$(RELEASE_VERSION)
-RELEASE_LDFLAGS := -s -w -X main.version=$(RELEASE_VERSION) -X main.channel=release
+RELEASE_COMMIT  ?= $(shell git rev-parse HEAD 2>/dev/null)
+RELEASE_LDFLAGS := -s -w -X main.version=$(RELEASE_VERSION) -X main.channel=release -X main.commit=$(RELEASE_COMMIT)
 RELEASE_SUMMARY ?=
 
 desk: ## dun-acp's desk (desk/) → internal/acpgw/deskdist, which dun-acp's release build embeds (pnpm, node)
