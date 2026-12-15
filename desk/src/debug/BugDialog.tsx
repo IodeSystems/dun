@@ -118,10 +118,17 @@ function BugForm({ report, close }: { report?: DebugReport; close: () => void })
         role="dialog"
         aria-label="Report a bug"
         onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.key === "Escape" && close()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") close();
+          else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !done) {
+            // Cmd/Ctrl Enter sends, from the text or anywhere in the form.
+            e.preventDefault();
+            e.currentTarget.requestSubmit();
+          }
+        }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy && text.trim() && !off) void submit();
+          if (!busy && text.trim() && !off && inf !== null) void submit();
         }}
       >
         <h2>{kind === "bug" ? "Report a bug" : "Ask for a feature"}</h2>
@@ -196,7 +203,7 @@ function BugForm({ report, close }: { report?: DebugReport; close: () => void })
                   </button>
                 </>
               ) : (
-                <button type="submit" className="primary" disabled={busy || !text.trim() || inf === null}>
+                <button type="submit" className="primary" disabled={busy || !text.trim() || inf === null} title={`${navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl"} Enter`}>
                   {busy ? "Reporting…" : inf?.label ? `Report to ${inf.label}` : "Report"}
                 </button>
               )}

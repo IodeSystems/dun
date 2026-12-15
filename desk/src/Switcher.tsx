@@ -280,6 +280,13 @@ export function Switcher() {
         <input
           ref={input}
           aria-label="Switch to"
+          // A search, not a sign-in: password managers keep out (1Password
+          // offered to fill it on every Ctrl K).
+          autoComplete="off"
+          data-1p-ignore=""
+          data-lpignore="true"
+          data-bwignore=""
+          data-form-type="other"
           value={q}
           onChange={(e) => {
             setQ(e.target.value);

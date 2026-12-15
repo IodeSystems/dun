@@ -93,6 +93,11 @@ function FinderDialog({ host }: { host: string }) {
         <input
           ref={input}
           aria-label="Find a file"
+          autoComplete="off"
+          data-1p-ignore=""
+          data-lpignore="true"
+          data-bwignore=""
+          data-form-type="other"
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
