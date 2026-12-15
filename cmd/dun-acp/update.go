@@ -253,6 +253,8 @@ type restarter struct {
 	goos      string
 	getenv    func(string) string
 	run       func(name string, args ...string) error
+	spawn     func(name string, args ...string) error // started and left running, in its own session
+	exe       func() (string, error)
 	exit      func(code int)
 	unitDir   string // systemd user units
 	agentsDir string // launchd agents
@@ -271,6 +273,8 @@ func newRestarter() *restarter {
 			}
 			return nil
 		},
+		spawn:     spawnDetached,
+		exe:       os.Executable,
 		exit:      os.Exit,
 		unitDir:   userUnitDir(),
 		agentsDir: filepath.Join(home, "Library", "LaunchAgents"),

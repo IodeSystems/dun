@@ -15,10 +15,11 @@ import (
 // fakeWorld is a restarter whose commands, environment and exit are recorded.
 type fakeWorld struct {
 	*restarter
-	ran    [][]string
-	exited int
-	env    map[string]string
-	fail   error
+	ran     [][]string
+	spawned [][]string
+	exited  int
+	env     map[string]string
+	fail    error
 }
 
 func newFake(t *testing.T, goos string) *fakeWorld {
@@ -30,6 +31,11 @@ func newFake(t *testing.T, goos string) *fakeWorld {
 			f.ran = append(f.ran, append([]string{name}, args...))
 			return f.fail
 		},
+		spawn: func(name string, args ...string) error {
+			f.spawned = append(f.spawned, append([]string{name}, args...))
+			return nil
+		},
+		exe:       func() (string, error) { return "/bin/dun-acp", nil },
 		exit:      func(code int) { f.exited = code },
 		unitDir:   filepath.Join(t.TempDir(), "systemd", "user"),
 		agentsDir: filepath.Join(t.TempDir(), "LaunchAgents"),

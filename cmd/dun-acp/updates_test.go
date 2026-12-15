@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -32,12 +33,25 @@ func TestUpdateTimer(t *testing.T) {
 		if err := f.startUpdate("dun-acp"); err != nil {
 			t.Fatal(err)
 		}
-		want := [][]string{{"systemctl", "--user", "start", "--no-block", "dun-acp-update.service"}}
-		if goos == "darwin" {
-			want = [][]string{{"launchctl", "kickstart", "gui/1000/com.iodesystems.dun-acp-update"}}
+		want, spawned := [][]string{{"systemctl", "--user", "start", "--no-block", "dun-acp-update.service"}}, [][]string(nil)
+		if goos == "darwin" { // Update now runs the update itself on macOS
+			want, spawned = nil, [][]string{{"/bin/dun-acp", "update", "--restart", "launchd", "--unit", "dun-acp"}}
 		}
-		if !reflect.DeepEqual(f.ran, want) {
-			t.Fatalf("%s: ran %v", goos, f.ran)
+		if !reflect.DeepEqual(f.ran, want) || !reflect.DeepEqual(f.spawned, spawned) {
+			t.Fatalf("%s: ran %v, spawned %v", goos, f.ran, f.spawned)
 		}
+	}
+}
+
+// On Linux, when systemd will not start the timer's unit, Update now runs
+// the update itself rather than do nothing.
+func TestUpdateNowWithoutTheUnit(t *testing.T) {
+	f := newFake(t, "linux")
+	f.fail = errors.New("Unit dun-acp-update.service not found")
+	if err := f.startUpdate("dun-acp"); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]string{{"/bin/dun-acp", "update", "--restart", "systemd", "--unit", "dun-acp"}}; !reflect.DeepEqual(f.spawned, want) {
+		t.Fatalf("spawned %v", f.spawned)
 	}
 }

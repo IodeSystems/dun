@@ -90,14 +90,37 @@ func (r *restarter) timer(unit string) (bool, string) {
 	return true, ""
 }
 
-// startUpdate runs unit's update service now, as its timer would: the same
-// dun-acp update, in its own unit (it restarts the gateway when it
-// installs one).
+// startUpdate runs unit's update now, as its timer would: the same
+// dun-acp update, which restarts the gateway when it installs one.
+//
+// On Linux it starts the timer's unit (systemd keeps its log, and an update
+// run as the gateway's child would die in the gateway's cgroup when it
+// restarts it); if systemd will not start it, it runs here. On macOS it
+// always runs here, in its own session: a kickstart of the timer's agent
+// left a corp Mac on v0.24.0 with Update now doing nothing (2026-12-15), and
+// launchd's restart of the gateway's job does not reach a process outside
+// its process group. Update now does what it says.
 func (r *restarter) startUpdate(unit string) error {
-	if r.goos == "darwin" {
-		return r.run("launchctl", "kickstart", fmt.Sprintf("gui/%d/%s-update", r.uid, agentLabel(unit)))
+	if r.goos != "darwin" {
+		err := r.run("systemctl", "--user", "start", "--no-block", unit+"-update.service")
+		if err == nil {
+			return nil
+		}
+		if e := r.spawnUpdate(unit, "systemd"); e != nil {
+			return fmt.Errorf("%w; and here: %v", err, e)
+		}
+		return nil
 	}
-	return r.run("systemctl", "--user", "start", "--no-block", unit+"-update.service")
+	return r.spawnUpdate(unit, "launchd")
+}
+
+// spawnUpdate runs this binary's update for unit, detached.
+func (r *restarter) spawnUpdate(unit, restart string) error {
+	exe, err := r.exe()
+	if err != nil {
+		return err
+	}
+	return r.spawn(exe, "update", "--restart", restart, "--unit", unit)
 }
 
 // autoUpdates runs dun update for each release dun whose Update
