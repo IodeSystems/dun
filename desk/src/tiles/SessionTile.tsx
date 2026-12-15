@@ -243,6 +243,7 @@ export function SessionTile({ skey }: { skey: string }) {
     rec.scroll("older-page", -olderAnchor.current, el.scrollTop);
     el.scrollTop = -olderAnchor.current;
     olderAnchor.current = null;
+    restoredTop.current = el.scrollTop; // the IO must not page on this restore
   });
   // A reattach replaced the log wholesale (a reconnect's windowed replay):
   // keep the person's view — the distance from the bottom they were at —
@@ -260,11 +261,25 @@ export function SessionTile({ skey }: { skey: string }) {
     el.scrollTop = lastTop.current;
   }, [s?.replacedAt]);
   // More renders as the top comes near (or while the tail does not fill
-  // the log); observed again whenever it moves.
+  // the log); observed again whenever it moves. An older page landing
+  // restores the view to where it was (olderAnchor above), which moves the
+  // sentinel back into the margin — that is our own restore, not the person
+  // scrolling, and paging on it would walk the whole log without them
+  // asking (the mutate cycle on a long session). Only page when the view
+  // has actually moved since the restore.
+  const restoredTop = useRef<number | null>(null);
   useEffect(() => {
     const el = top.current;
     if (!el || !log.current || (from === 0 && !s?.hasOlder)) return;
-    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && showEarlier(), { root: log.current, rootMargin: "400px 0px 0px 0px" });
+    const io = new IntersectionObserver(
+      (es) => {
+        if (!es.some((e) => e.isIntersecting)) return;
+        const lg = log.current;
+        if (lg && restoredTop.current !== null && Math.abs(lg.scrollTop - restoredTop.current) < 40) return;
+        showEarlier();
+      },
+      { root: log.current, rootMargin: "400px 0px 0px 0px" },
+    );
     io.observe(el);
     return () => io.disconnect();
   }, [from, s?.hasOlder]);
