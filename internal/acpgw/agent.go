@@ -1081,7 +1081,7 @@ func (a *Agent) reattach(c peer, s *session, m msg) {
 		if w > maxWindowEntries {
 			w = maxWindowEntries
 		}
-		entries, _, _, _ := s.windowEntries(0, w)
+		entries, first, last, hasOlder := s.windowEntries(0, w)
 		for _, e := range entries {
 			c.send(e)
 		}
@@ -1090,6 +1090,7 @@ func (a *Agent) reattach(c peer, s *session, m msg) {
 		for _, e := range a.windowSnapshot(s) {
 			c.send(e)
 		}
+		c.send(notification(noteWindow, map[string]any{"sessionId": s.id, "first": first, "last": last, "hasOlder": hasOlder}))
 		c.send(msg{"jsonrpc": rawString("2.0"), "id": id, "result": s.info})
 	} else {
 		for _, e := range s.log {

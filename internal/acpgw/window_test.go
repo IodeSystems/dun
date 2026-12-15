@@ -47,14 +47,17 @@ func TestWindowedReattach(t *testing.T) {
 	if g.Error != nil {
 		t.Fatalf("windowed session/load: %s", g.Error)
 	}
-	if len(seen) != 2 {
-		t.Fatalf("got %d messages, want the coalesced window + the snapshot: %+v", len(seen), seen)
+	if len(seen) != 3 {
+		t.Fatalf("got %d messages, want the window + the snapshot + the seq-range note: %+v", len(seen), seen)
 	}
 	if txt := chunkText(seen[0]); txt != "agent_message_chunk:a40a41a42a43a44a45a46a47a48a49" {
 		t.Fatalf("window: %s", seen[0].Params)
 	}
 	if !strings.Contains(string(seen[1].Params), `"sessionUpdate":"plan"`) {
 		t.Fatalf("snapshot: %s", seen[1].Params)
+	}
+	if seen[2].Method != noteWindow || !strings.Contains(string(seen[2].Params), `"hasOlder":true`) {
+		t.Fatalf("seq-range note: %s", seen[2].Params)
 	}
 }
 

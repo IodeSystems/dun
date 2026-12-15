@@ -33,6 +33,10 @@ const methodSessionWindow = "_dun/session_window"
 // window and pages older entries with _dun/session_window.
 const windowMetaKey = "_dun/window"
 
+// The note that tells the desk a windowed load's seq range: sent before the
+// load's answer, so the desk knows what "older" means for paging.
+const noteWindow = "_dunacp/window"
+
 var (
 	// windowEntries is the newest window's default size, coalesced.
 	windowEntries = 400
