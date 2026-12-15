@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { Sessions } from "../SessionList";
 import { install, installEnv, installOffer, onInstallChange, type Offer } from "../pwa";
 import * as store from "../store";
+import { getTheme, nextTheme, setTheme } from "../theme";
 import { IconSidebar, navKey } from "./SideNav";
 import { runAction } from "../debug/actions";
 
@@ -83,6 +84,7 @@ export function NavFoot({ open }: { open: boolean }) {
   const host = store.useStore((s) => s.host);
   const auth = store.useStore((s) => s.auth);
   const offer = useInstallOffer();
+  const [theme, setThemeNow] = useState(getTheme);
   if (!open) return null;
   return (
     <div className="navFoot">
@@ -97,6 +99,17 @@ export function NavFoot({ open }: { open: boolean }) {
       <div className="navFootRow">
         <button className="navFootBtn" onClick={() => runAction("debug.toggle")} title="The debug panel: network, rendering, timings, errors (also in Ctrl K)">
           Debug
+        </button>
+        <button
+          className="navFootBtn"
+          onClick={() => {
+            const next = nextTheme(theme);
+            setTheme(next);
+            setThemeNow(next);
+          }}
+          title={`Theme: ${theme} — the next is ${nextTheme(theme)}`}
+        >
+          Theme
         </button>
         <span className="grow" />
         <button className="navFootBtn" onClick={() => runAction("debug.report")} title="Report a bug: what happened, with the debug report">

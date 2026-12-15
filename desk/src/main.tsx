@@ -1,4 +1,5 @@
 import "./debug/boot"; // first: the debug panel's network, error and long-task hooks (debug/)
+import "./theme"; // before the app: the remembered theme, on the document before the first paint
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
