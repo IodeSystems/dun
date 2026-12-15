@@ -72,3 +72,25 @@ describe("the message box's history", () => {
     expect(box().value).toBe("line one\nline two");
   });
 });
+
+describe("the message box's size", () => {
+  it("grows with the text and scrolls only past half the window", () => {
+    let h = 120;
+    const d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    Object.defineProperty(HTMLTextAreaElement.prototype, "scrollHeight", { configurable: true, get: () => h });
+    try {
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 1000 });
+      act(() => root.render(<SessionTile skey={Object.keys(store.get().sessions)[0]} />));
+      type("a few lines");
+      expect(box().style.height).toBe("120px");
+      expect(box().style.overflowY).toBe("hidden"); // it fits: no scroll bar
+      h = 900;
+      type("a few lines, and many more");
+      expect(box().style.height).toBe("500px");
+      expect(box().style.overflowY).toBe("auto");
+    } finally {
+      delete (HTMLTextAreaElement.prototype as any).scrollHeight;
+      if (d) Object.defineProperty(HTMLElement.prototype, "scrollHeight", d);
+    }
+  });
+});

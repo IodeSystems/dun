@@ -449,7 +449,7 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .cSlashName { font-family: var(--font-mono); font-size: var(--fs-mono); color: var(--accent); flex: none; }
 .cSlashHint { color: var(--faint); font-style: italic; flex: none; }
 .cSlashDesc { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.cField textarea { font-size: var(--fs-body); line-height: var(--lh-prose); border: 0; outline: 0; background: transparent; padding: var(--sp-2) var(--sp-1) 2px 0; resize: none; min-height: 0; max-height: 35vh; overflow-y: auto; }
+.cField textarea { font-size: var(--fs-body); line-height: var(--lh-prose); border: 0; outline: 0; background: transparent; padding: var(--sp-2) var(--sp-1) 2px 0; resize: none; min-height: 0; max-height: 50vh; overflow-y: hidden; }
 /* The bar fits its tile (tiles/CBar.tsx): each item keeps its width, what
    does not fit moves into ⋮ (tiles/cbar.ts), so nothing shrinks or wraps. */
 .cBar { display: flex; align-items: center; gap: var(--sp-1); min-height: 34px; min-width: 0; position: relative; }

@@ -178,12 +178,33 @@ export function SessionTile({ skey }: { skey: string }) {
   const [pick, setPick] = useState(0);
   const [shut, setShut] = useState<string | null>(null);
 
-  // The field grows with what is typed, up to a third of the screen.
+  // The field grows with what is typed, up to half the window, and
+  // scrolls only past that: a scroll bar on a field that fits was a
+  // rounding (a fractional line height measured a pixel short).
   useEffect(() => {
     const el = input.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, Math.round(innerHeight * 0.35)) + "px";
+    const fit = () => {
+      el.style.height = "auto";
+      const cap = Math.round(innerHeight * 0.5);
+      const h = el.scrollHeight;
+      el.style.height = Math.min(h, cap) + "px";
+      el.style.overflowY = h > cap ? "auto" : "hidden";
+    };
+    fit();
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth !== w) {
+        w = el.clientWidth; // a narrower tile wraps the text again
+        fit();
+      }
+    });
+    ro.observe(el);
+    addEventListener("resize", fit);
+    return () => {
+      ro.disconnect();
+      removeEventListener("resize", fit);
+    };
   }, [text]);
 
   // The log renders its tail (logwin.ts); "earlier" renders more above,
