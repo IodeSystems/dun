@@ -9,6 +9,7 @@ import * as store from "../store";
 import { drawerSettle } from "./model";
 import { NavModes } from "./modes";
 import { InstallRow, useInstallOffer } from "./NavEnds";
+import { runAction } from "../debug/actions";
 
 const START = 10; // px sideways before a touch is a swipe, not a tap or a scroll
 
@@ -154,6 +155,18 @@ export function Drawer({ open, onOpen, onClose }: { open: boolean; onOpen: () =>
             </div>
             <NavModes variant="drawer" onDone={onClose} />
             <InstallRow offer={offer} className="pDrawerFoot" />
+            {/* The side bar's footer has it; a phone has no Ctrl K to reach it otherwise. */}
+            <div className="pDrawerFoot">
+              <span className="grow" />
+              <button
+                onClick={() => {
+                  onClose();
+                  runAction("debug.report");
+                }}
+              >
+                Report a bug
+              </button>
+            </div>
             {auth.session && (
               <div className="pDrawerFoot">
                 <span className="muted small">{auth.email}</span>
