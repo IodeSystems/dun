@@ -864,7 +864,9 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
       replays.delete(key);
       // The info first: the log's later updates (a mode, a config option
       // changed since) win over session/new's. An open question stays.
-      setSession(key, (s) => ({ ...applyNotes(applyInfo(fresh(), info), notes), queued: s.queued, ask: s.ask, connected: true, pin: undefined }));
+      // replacedAt: the log was replaced wholesale (a reattach's windowed
+      // replay), so the tile knows to keep the person's view (SessionTile).
+      setSession(key, (s) => ({ ...applyNotes(applyInfo(fresh(), info), notes), queued: s.queued, ask: s.ask, connected: true, pin: undefined, replacedAt: Date.now() }));
       asked.delete(key);
       const r = retries.get(key);
       if (r) clearTimeout(r.t);

@@ -244,6 +244,21 @@ export function SessionTile({ skey }: { skey: string }) {
     el.scrollTop = -olderAnchor.current;
     olderAnchor.current = null;
   });
+  // A reattach replaced the log wholesale (a reconnect's windowed replay):
+  // keep the person's view — the distance from the bottom they were at —
+  // instead of resetting them. At the bottom, column-reverse follows
+  // natively; scrolled up, restore the distance (best effort: the window
+  // may hold less than they had seen, and the view clamps to what there is).
+  const lastReplaced = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = log.current;
+    const at = s?.replacedAt;
+    if (!el || at === undefined || at === lastReplaced.current) return;
+    lastReplaced.current = at;
+    if (stick.current) return; // at the bottom: native anchoring keeps it
+    rec.scroll("reattach", lastTop.current, el.scrollTop);
+    el.scrollTop = lastTop.current;
+  }, [s?.replacedAt]);
   // More renders as the top comes near (or while the tail does not fill
   // the log); observed again whenever it moves.
   useEffect(() => {

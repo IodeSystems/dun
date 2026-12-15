@@ -258,6 +258,9 @@ export interface Session {
   // The tile restores the view to where "earlier" was asked for — on this,
   // not on an item count, which a streamed chunk changes too (SessionTile).
   pageLanded?: { seq: number; at: number };
+  // The log was replaced wholesale (a reattach's windowed replay, store.ts
+  // load): when. The tile keeps the person's view across it (SessionTile).
+  replacedAt?: number;
   retry?: string; // why the last reattach failed, while it is retried
   detached?: boolean; // not attached since the page loaded or the connection came back: attached when a window shows it (store.ts "Attaching")
   // The install the session started on is gone or changed (the gateway's
