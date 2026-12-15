@@ -130,6 +130,8 @@ export interface FileText {
   content: string;
   version: string;
   exists: boolean;
+  /** Outside the session's folders (elsewhere in the host user's home): read, not written. */
+  readOnly?: boolean;
 }
 
 export async function readFile(host: string, path: string): Promise<FileText> {
@@ -137,7 +139,7 @@ export async function readFile(host: string, path: string): Promise<FileText> {
   if (r.status === 404) return { content: "", version: "", exists: false };
   if (!r.ok) throw await failure(r);
   const j = await r.json();
-  return { content: j.content, version: j.version, exists: true };
+  return { content: j.content, version: j.version, exists: true, readOnly: j.readOnly === true };
 }
 
 export type WriteResult = { ok: true; version: string } | { ok: false; conflict: FileText };

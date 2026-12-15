@@ -445,3 +445,40 @@ func waitFor(t *testing.T, ok func() bool, what string) {
 	t.Helper()
 	testwait.Until(t, what, 0, ok)
 }
+
+// The person's desk reads a file elsewhere in the host user's home, read
+// only: a link in a conversation to it opens; a write there is refused,
+// and outside the home stays closed.
+func TestTheDeskReadsTheHomeReadOnly(t *testing.T) {
+	root, outside := tree(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	note := filepath.Join(home, "outbox", "reply.md")
+	if err := os.MkdirAll(filepath.Dir(note), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(note, []byte("# reply\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, hs := newTestServer(t)
+	d := dial(t, hs)
+	d.init()
+	d.newSessionIn(root)
+
+	c, out := call(t, hs, "GET", "/fs/file"+q(note), nil)
+	if c != 200 || out["content"] != "# reply\n" || out["readOnly"] != true {
+		t.Fatalf("read in the home: %d %v", c, out)
+	}
+	if c, out := call(t, hs, "GET", "/fs/file"+q(filepath.Join(root, "a.txt")), nil); c != 200 || out["readOnly"] != false {
+		t.Fatalf("read in a root: %d %v", c, out)
+	}
+	if c, out := call(t, hs, "GET", "/fs/list"+q(filepath.Dir(note)), nil); c != 200 || !strings.Contains(fmt.Sprint(out["entries"]), "name:reply.md") {
+		t.Fatalf("list in the home: %d %v", c, out)
+	}
+	if c, _ := call(t, hs, "PUT", "/fs/file"+q(note), map[string]string{"content": "x", "version": out["version"].(string)}); c != http.StatusForbidden {
+		t.Fatalf("write in the home: %d", c)
+	}
+	if c, _ := call(t, hs, "GET", "/fs/file"+q(filepath.Join(outside, "secret.txt")), nil); c != http.StatusForbidden {
+		t.Fatalf("read outside the home: %d", c)
+	}
+}

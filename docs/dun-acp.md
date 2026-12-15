@@ -640,6 +640,12 @@ in Terminals as built, below.
   existing prefix), and must be inside a resolved root; a symlink inside a
   root that points out of it is refused, and so is a dangling one. With no
   sessions there are no roots and nothing to browse.
+- **Reading the home**: the person's desk may also read (`GET /fs/file`,
+  `/fs/list`, watch) anywhere under the host user's home, read-only: the
+  answer says `"readOnly": true`, the editor shows it so and never saves,
+  and a write there is 403. A link in a conversation to a file outside the
+  session's folder opens ("I still want to read this file", 2026-12-15).
+  Writes stay in the roots, and an agent's `fs/*` in its own session's.
 - **The file API** (token-gated like `/desks`; dun-acp's own, agents never
   use it):
   - `GET /fs/roots`; `GET /fs/list?path=` (a directory's entries);

@@ -36,6 +36,7 @@ describe("the smallest change", () => {
 /** The part of Buffer RenderedMd uses. */
 function fakeBuffer(text: string) {
   const b = {
+    readOnly: false,
     state: EditorState.create({ doc: text }),
     dispatched: [] as TransactionSpec[],
     dispatch(spec: TransactionSpec) {

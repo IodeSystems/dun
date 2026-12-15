@@ -8,7 +8,7 @@
 // only a person's edit counts as a change.
 
 import { useEffect, useRef } from "react";
-import { Editor, defaultValueCtx, editorViewCtx, rootCtx } from "@milkdown/kit/core";
+import { Editor, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, rootCtx } from "@milkdown/kit/core";
 import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
 import { history } from "@milkdown/kit/plugin/history";
@@ -45,6 +45,7 @@ export default function RenderedMd({ b, focused, onEditor }: { b: Buffer; focuse
       .config((ctx) => {
         ctx.set(rootCtx, host.current!);
         ctx.set(defaultValueCtx, doc);
+        if (b.readOnly) ctx.update(editorViewOptionsCtx, (o) => ({ ...o, editable: () => false }));
         ctx.get(listenerCtx).markdownUpdated((_ctx, md) => {
           if (!alive || md === written.current || !b.state) return;
           const ch = minimalChange(b.state.doc.toString(), md);

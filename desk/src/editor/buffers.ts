@@ -55,6 +55,8 @@ export class Buffer {
   baseDoc: Text = Text.empty;
   version = "";
   exists = true;
+  /** Outside the session's folders: shown, never written (files.go readRoots). */
+  readOnly = false;
   dirty = false;
   saving = false;
   error?: string;
@@ -97,7 +99,9 @@ export class Buffer {
     this.baseDoc = textOf(f.content);
     this.version = f.version;
     this.exists = f.exists;
+    this.readOnly = f.readOnly === true;
     if (!f.exists) this.note = "A new file: saving makes it.";
+    if (this.readOnly) this.note = "Read-only: outside the session's folders.";
     this.state = EditorState.create({ doc: f.content, extensions: this.extensions() });
     fsConn(this.host).open(this);
     bump();
@@ -120,6 +124,7 @@ export class Buffer {
       this.lang.of([]),
       this.merge.of([]),
       flashField,
+      EditorState.readOnly.of(this.readOnly),
       keymap.of([{ key: "Mod-s", preventDefault: true, run: () => (void this.save(), true) }]),
       EditorView.theme({ "&": { height: "100%" }, ".cm-scroller": { fontFamily: "var(--font-mono)", fontSize: "var(--fs-mono)", lineHeight: "var(--lh-mono)" } }),
     ];
@@ -229,7 +234,7 @@ export class Buffer {
   }
 
   async save() {
-    if (!this.state || this.saving) return;
+    if (!this.state || this.saving || this.readOnly) return;
     if (this.conflict) {
       store.toast("Resolve the merge first: keep or take each difference, or Done.");
       return;
