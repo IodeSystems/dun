@@ -809,7 +809,10 @@ to." Code: `desk/src/phone/`.
   files window opened from a link) — is closed by Back, not shown, so a peek
   never lingers after you navigate away from it (Carl 2026-12-14: "if me
   navigating to something creates it, going back should close it"); a window
-  that was already open is only shown.
+  that was already open is only shown. A focused **browser pane** intercepts
+  Back while its page can go back (`BrowserTile.tsx` registers a layer): Back
+  navigates the page; at zero the layer is gone and Back falls through to the
+  window-level rule — close the peek, else the previous window.
 - **Swiping along the top bar** flicks windows as Android's gesture bar
   did: to the right, the next older window; to the left, back toward the
   newer. A run of swipes walks one held order; a pause of a second ends it

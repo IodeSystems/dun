@@ -12,6 +12,7 @@
 
 import { ChoiceList } from "../forms/ChoiceList";
 import { useEffect, useRef, useState } from "react";
+import { useBackLayer } from "../back";
 import { hostPath, wsURL } from "../hosts";
 import * as store from "../store";
 import { keyDown, leaveToField, modifiers, mouseButton, toPage, typedURL, type FrameMeta } from "./input";
@@ -60,6 +61,14 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
   const driving = !!info && (!info.agent || info.driver === "person");
   const drivingRef = useRef(driving);
   drivingRef.current = driving;
+
+  // The focused browser pane intercepts Back while its page can go back:
+  // Back navigates the page; at zero it falls through to the window-level
+  // rule (close a peek, else the previous window) — back.ts.
+  useBackLayer(
+    focused && !!info?.canGoBack,
+    () => send({ t: "back" })
+  );
 
   // The page's size is the tile's.
   const sendSize = () => {
