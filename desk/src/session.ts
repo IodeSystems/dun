@@ -248,6 +248,12 @@ export interface Session {
   ended?: string;
   clearedAt?: number; // items before this index predate the last /clear
   stopped?: number; // times its agent stopped since the desk last reached it; reattach retries
+  // A windowed load (the gateway's _dun/window, internal/acpgw/window.go):
+  // the newest window's first seq and whether older entries lie below it.
+  // "earlier" pages them in from the gateway (store.ts loadOlder) once the
+  // client-side window has reached its top.
+  firstSeq?: number;
+  hasOlder?: boolean;
   retry?: string; // why the last reattach failed, while it is retried
   detached?: boolean; // not attached since the page loaded or the connection came back: attached when a window shows it (store.ts "Attaching")
   // The install the session started on is gone or changed (the gateway's
@@ -692,6 +698,10 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
         // dun's /clear: a new conversation from here; the tile folds what
         // came before (the model no longer sees it).
         d.s.clearedAt = d.items().length;
+        break;
+      case "_dunacp/window": // a windowed load's seq range: what "older" pages from
+        d.s.firstSeq = typeof n.params?.first === "number" ? n.params.first : undefined;
+        d.s.hasOlder = !!n.params?.hasOlder;
         break;
       case "_dunacp/agent_exited":
         // The agent's process stopped (its gateway restarted, or it

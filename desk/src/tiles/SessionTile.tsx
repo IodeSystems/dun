@@ -154,6 +154,10 @@ export function SessionTile({ skey }: { skey: string }) {
   useMutations(log, !!s); // the debug panel's DOM mutations a second (debug/)
   useStartupStale(s?.startup, s?.hadTurn);
   const stick = useRef(was?.stick ?? true);
+  // An older gateway page on its way (showEarlier): the view's distance
+  // from the log's bottom when it was asked for, and the items' count then.
+  const olderAnchor = useRef<number | null>(null);
+  const olderLen = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const hold = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
@@ -194,7 +198,17 @@ export function SessionTile({ skey }: { skey: string }) {
   if (s && grouping.current.items !== s.items) grouping.current = { items: s.items, g: groupLog(grouping.current.g, s.items, s.clearedAt ?? 0) };
   const showEarlier = () => {
     const el = log.current;
-    if (!el || win.current.from === null || win.current.from === 0) return;
+    if (!el) return;
+    // The client window has reached its top: page an older window in from
+    // the gateway (store.ts loadOlder). The anchor is taken now and put
+    // back when the page's items land, however many renders take.
+    if (s && s.hasOlder && win.current.from === 0) {
+      olderAnchor.current = el.scrollHeight - el.scrollTop;
+      olderLen.current = s.items.length;
+      void store.loadOlder(s);
+      return;
+    }
+    if (win.current.from === null || win.current.from === 0) return;
     anchor.current = el.scrollHeight - el.scrollTop;
     win.current = grown(win.current, stick.current);
     redraw((n) => n + 1);
@@ -206,6 +220,16 @@ export function SessionTile({ skey }: { skey: string }) {
       anchor.current = null;
     }
   });
+  // An older page's items: the view goes back where it was when they land
+  // (the anchor is taken at the click, and renders in between must not
+  // consume it — the page is a round trip away).
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (el && olderAnchor.current !== null && s && s.items.length !== olderLen.current) {
+      el.scrollTop = el.scrollHeight - olderAnchor.current;
+      olderAnchor.current = null;
+    }
+  });
   useEffect(() => {
     const el = log.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
@@ -215,11 +239,11 @@ export function SessionTile({ skey }: { skey: string }) {
   // bottom above, so a first render does not see its top.
   useEffect(() => {
     const el = top.current;
-    if (!el || !log.current || from === 0) return;
+    if (!el || !log.current || (from === 0 && !s?.hasOlder)) return;
     const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && showEarlier(), { root: log.current, rootMargin: "400px 0px 0px 0px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [from]);
+  }, [from, s?.hasOlder]);
 
   // Kept as it changes (Kept, above), for the next tile of this session:
   // that one renders before this one goes, so it cannot wait for the unmount.
@@ -397,15 +421,19 @@ export function SessionTile({ skey }: { skey: string }) {
           }}
         >
           {s.items.length === 0 && <p className="muted">A new session in {s.cwd}.</p>}
-          {from > 0 && (
+          {(from > 0 || s.hasOlder) && (
             <div ref={top} className="earlier">
-              {foldedByClear ? (
+              {foldedByClear && from > 0 ? (
                 <button type="button" className="linkish" onClick={() => setPreClear(s.clearedAt)}>
                   {from} before /clear (the agent no longer sees them)
                 </button>
-              ) : (
+              ) : from > 0 ? (
                 <button type="button" className="linkish" onClick={showEarlier}>
                   {from} earlier
+                </button>
+              ) : (
+                <button type="button" className="linkish" onClick={showEarlier}>
+                  earlier
                 </button>
               )}
             </div>

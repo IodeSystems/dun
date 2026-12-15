@@ -773,6 +773,42 @@ const loading = new Set<string>();
 // one per message (docs/dun-acp.md, "Long sessions").
 const replays = new Map<string, Note[]>();
 
+// The newest window a windowed session/load asks for (the gateway's
+// _dun/window; internal/acpgw/window.go): its entries coalesce, so 400 of
+// them is a screenful or two of a long session, not the whole log.
+const WINDOW_ENTRIES = 400;
+
+// One older page at a time per session, so a scroll-up burst asks once.
+const olderLoading = new Set<string>();
+
+/** Pages an older window of a windowed load in from the gateway
+ *  (_dun/session_window): the entries below the session's first seq, folded
+ *  and put above what is shown. The tile's scroll anchoring keeps the view. */
+export async function loadOlder(s: Session): Promise<void> {
+  const key = s.key;
+  if (olderLoading.has(key) || s.firstSeq == null || !s.hasOlder) return;
+  olderLoading.add(key);
+  try {
+    const c = conn(s.host, s.agent);
+    await whenOpen(c);
+    const res: any = await c.request("_dun/session_window", { sessionId: s.id, before: s.firstSeq, count: WINDOW_ENTRIES });
+    const notes: Note[] = (res.entries ?? []).map((e: any) => ({ method: e.method, params: e.params }));
+    const older = applyNotes(newSession(s.id, s.agent, s.cwd, s.host, s.workspace), notes);
+    const n = older.items.length;
+    setSession(key, (v) => ({
+      ...v,
+      items: [...older.items, ...v.items],
+      clearedAt: v.clearedAt !== undefined ? v.clearedAt + n : undefined,
+      firstSeq: typeof res.first === "number" ? res.first : v.firstSeq,
+      hasOlder: !!res.hasOlder,
+    }));
+  } catch {
+    // The page stays as it is; the next scroll up tries again.
+  } finally {
+    olderLoading.delete(key);
+  }
+}
+
 /** The session's install is gone or changed: what the gateway said. */
 function pinIssueOf(e: unknown): PinIssue | null {
   if (!(e instanceof AcpError) || e.rpc.code !== CODE_AGENT_CHANGED) return null;
@@ -817,8 +853,8 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
     replays.set(key, notes);
     const fresh = () => newSession(sessionId, agent, cwd, host, workspace);
     try {
-      const params: any = { sessionId, cwd, mcpServers: [] };
-      if (meta) params._meta = { "dunacp/agent": meta };
+      const params: any = { sessionId, cwd, mcpServers: [], _meta: { "_dun/window": WINDOW_ENTRIES } };
+      if (meta) params._meta["dunacp/agent"] = meta;
       const info = await c.request("session/load", params);
       replays.delete(key);
       // The info first: the log's later updates (a mode, a config option

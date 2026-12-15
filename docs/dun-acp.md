@@ -1099,11 +1099,23 @@ and a render of every item, per notification.
   it changes, so a streamed chunk renders the last row, not the log.
   Markdown and code colouring run only for rendered rows (a code block is
   coloured in an effect, once it rests).
-- **The gateway still sends the whole log.** With the desk folding it in
-  one change the transfer is not the cost (2000 items, 1.4 MB, are in
-  and rendered in about a third of a second); a tail-only `session/load`
-  would need a way to fetch older entries and would break
-  the replay being "the log as desks are sent it". Not built.
+- **The gateway sends a window, not the whole log** (Carl 2026-12-15:
+  "it takes so long for the acp replay to apply to final state… how would
+  you speed this up?"; `internal/acpgw/window.go`). Every log entry
+  carries a sequence number (persisted in the log's header, stable across
+  rewrites). A `session/load` whose `_meta` asks for a window
+  (`{"_dun/window": n}` — the desk asks for 400) answers with the newest
+  window's entries, coalesced (consecutive text chunks of one kind become
+  one), plus a `_dunacp/window` note with the seq range, then a snapshot:
+  the state the whole log folds to (the last plan, the gateway's title,
+  the loop's note, a review's mark, a prompt in progress), so the desk
+  reaches the final state from the window and not the history. The desk
+  pages older entries with `_dun/session_window {before, count}` when the
+  client-side window reaches its top ("earlier"); the page's items are
+  folded and put above what is shown, the view restored by the distance
+  from the bottom taken at the click. A gateway without windows answers
+  the whole replay as before (the `_meta` is ignored, no note comes), and
+  the desk's "earlier" works as it did.
 - Measured with the fake agent's `flood N` (N items: a streamed Markdown
   message in ten chunks, a command with output, a thought, an edit), 2000
   items (7,000 log entries, 1.4 MB), reload to the last item rendered with

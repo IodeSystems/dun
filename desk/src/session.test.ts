@@ -205,4 +205,17 @@ describe("dun's /clear", () => {
     s = applyNotes(s, [{ method: "_dunacp/loop", params: { sessionId: "s1", loop: null } }]);
     expect(s.loop).toBeUndefined();
   });
+
+  it("takes a windowed load's seq range from the gateway's _dunacp/window", () => {
+    // A windowed session/load answers with the newest window, not the whole
+    // log: the note says what "older" pages from (internal/acpgw/window.go).
+    let s = applyNotes(newSession("s1", "dun", "/w"), [
+      { method: "_dunacp/window", params: { sessionId: "s1", first: 41, last: 50, hasOlder: true } },
+    ]);
+    expect(s.firstSeq).toBe(41);
+    expect(s.hasOlder).toBe(true);
+    s = applyNotes(s, [{ method: "_dunacp/window", params: { sessionId: "s1", first: 1, last: 10, hasOlder: false } }]);
+    expect(s.firstSeq).toBe(1);
+    expect(s.hasOlder).toBe(false);
+  });
 });
