@@ -33,7 +33,11 @@ LDFLAGS := -X main.version=$(VERSION) -X main.srcDir=$(SRCDIR)
 # node built without TypeScript support (tools/doctor.sh).
 # (foreach leaves a space between and before its words: " b:" is not the
 # directory b, so go was found only when it was on PATH already.)
-export PATH := $(subst : ,:,$(strip $(foreach d,/usr/local/node/bin /usr/local/go/bin,$(if $(wildcard $(d)),$(d):))))$(PATH)
+# On CI, actions/setup-go has put go.mod's go first: /usr/local/go (the
+# self-hosted runner's, older) must not come ahead of it under
+# GOTOOLCHAIN=local (2026-12-14: "requires go >= 1.27.5, running 1.26.11").
+TOOLCHAIN_DIRS := /usr/local/node/bin $(if $(GITHUB_ACTIONS),,/usr/local/go/bin)
+export PATH := $(subst : ,:,$(strip $(foreach d,$(TOOLCHAIN_DIRS),$(if $(wildcard $(d)),$(d):))))$(PATH)
 
 GOBIN   := $(shell go env GOBIN 2>/dev/null)
 ifeq ($(GOBIN),)
