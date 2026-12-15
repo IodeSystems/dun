@@ -93,6 +93,11 @@ func updateCmd(dir string, args []string) error {
 	rollback := fs.Bool("rollback", false, "put back the build the last update replaced (dun-acp.prev), and restart onto it")
 	channelFlag := fs.String("channel", "", "follow this channel from now on, kept in update.json for the timer: release (signed releases) or beta (each main CI passed, unsigned: staging); with --check, only look at it")
 	_ = fs.Parse(joinWatch(args))
+	unitSet := false
+	fs.Visit(func(f *flag.Flag) { unitSet = unitSet || f.Name == "unit" })
+	if u := serviceUnit(dir); !unitSet && u != "" {
+		*unit = u // this home's own gateway (service install recorded it), not dun-acp's
+	}
 	if *channelFlag != "" && !update.ValidChannel(*channelFlag) {
 		return fmt.Errorf("--channel %q: release or beta", *channelFlag)
 	}
@@ -332,10 +337,12 @@ func (r *restarter) resolve(mode, unit string) string {
 func (r *restarter) after(dir, mode, unit string) error {
 	switch m := r.resolve(mode, unit); m {
 	case "systemd":
-		if err := r.run("systemctl", "--user", "restart", serviceName(unit)); err != nil {
+		// try-restart: a gateway that is stopped (a disabled unit) stays
+		// down; the new build runs when it is started.
+		if err := r.run("systemctl", "--user", "try-restart", serviceName(unit)); err != nil {
 			return err
 		}
-		note(dir, "restarted %s (systemctl --user)", serviceName(unit))
+		note(dir, "restarted %s if it was running (systemctl --user)", serviceName(unit))
 	case "launchd":
 		target := fmt.Sprintf("gui/%d/%s", r.uid, agentLabel(unit))
 		if err := r.run("launchctl", "kickstart", "-k", target); err != nil {

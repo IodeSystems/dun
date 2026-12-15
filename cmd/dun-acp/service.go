@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -138,7 +139,7 @@ func launchdPlists(s service) map[string]string {
 	return files
 }
 
-func serviceCmd(args []string) error {
+func serviceCmd(dir string, args []string) error {
 	if len(args) == 0 || args[0] != "install" {
 		return errors.New("usage: dun-acp service install [--unit dun-acp] [--update-timer [--update-every 1h]] [--no-start] -- serve ARGS...")
 	}
@@ -166,7 +167,39 @@ func serviceCmd(args []string) error {
 	if *timer && !updatable() {
 		fmt.Fprintf(os.Stderr, "dun-acp: note: %s does not update itself; the timer will say so until a release is installed\n", versionLine())
 	}
-	return newRestarter().install(s, !*noStart)
+	if err := newRestarter().install(s, !*noStart); err != nil {
+		return err
+	}
+	// The unit that runs this home's gateway, for dun-acp update run by
+	// hand (the timer passes --unit): it restarts that one, not dun-acp.
+	return writeServiceUnit(dir, *unit)
+}
+
+// serviceFile records, in a gateway's home, the unit service install made
+// for it.
+const serviceFile = "service.json"
+
+func writeServiceUnit(dir, unit string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	b, _ := json.Marshal(map[string]string{"unit": unit})
+	return os.WriteFile(filepath.Join(dir, serviceFile), append(b, '\n'), 0o600)
+}
+
+// serviceUnit is the unit service install recorded in dir, "" for none.
+func serviceUnit(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, serviceFile))
+	if err != nil {
+		return ""
+	}
+	var v struct {
+		Unit string `json:"unit"`
+	}
+	if json.Unmarshal(b, &v) != nil || !validUnit(v.Unit) {
+		return ""
+	}
+	return v.Unit
 }
 
 func validUnit(u string) bool {

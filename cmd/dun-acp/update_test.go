@@ -56,7 +56,7 @@ func TestRestart(t *testing.T) {
 		{name: "auto, a systemd unit", goos: "linux", mode: "auto", setup: func(f *fakeWorld) {
 			os.MkdirAll(f.unitDir, 0o755)
 			os.WriteFile(filepath.Join(f.unitDir, "dun-acp.service"), []byte("[Unit]"), 0o644)
-		}, ran: [][]string{{"systemctl", "--user", "restart", "dun-acp.service"}}},
+		}, ran: [][]string{{"systemctl", "--user", "try-restart", "dun-acp.service"}}},
 		{name: "auto, under systemd with no gateway unit", goos: "linux", mode: "auto", setup: func(f *fakeWorld) {
 			f.env["INVOCATION_ID"] = "abc"
 		}, exit: exitUpdated},
@@ -64,7 +64,7 @@ func TestRestart(t *testing.T) {
 			os.MkdirAll(f.agentsDir, 0o755)
 			os.WriteFile(filepath.Join(f.agentsDir, "com.iodesystems.dun-acp.plist"), []byte("<plist/>"), 0o644)
 		}, ran: [][]string{{"launchctl", "kickstart", "-k", "gui/1000/com.iodesystems.dun-acp"}}},
-		{name: "systemd, by name", goos: "linux", mode: "systemd", ran: [][]string{{"systemctl", "--user", "restart", "dun-acp.service"}}},
+		{name: "systemd, by name", goos: "linux", mode: "systemd", ran: [][]string{{"systemctl", "--user", "try-restart", "dun-acp.service"}}},
 		{name: "exit", goos: "linux", mode: "exit", exit: exitUpdated},
 		{name: "none", goos: "linux", mode: "none", setup: func(f *fakeWorld) { f.env["INVOCATION_ID"] = "abc" }},
 	} {
@@ -96,7 +96,7 @@ func TestRestart(t *testing.T) {
 	if err := f.after(home, "reboot", "dun-acp"); err == nil {
 		t.Fatal("an unknown mode")
 	}
-	if b, _ := os.ReadFile(filepath.Join(home, "update.log")); !strings.Contains(string(b), "restarted dun-acp.service (systemctl --user)") {
+	if b, _ := os.ReadFile(filepath.Join(home, "update.log")); !strings.Contains(string(b), "restarted dun-acp.service if it was running (systemctl --user)") {
 		t.Fatalf("update.log: %s", b)
 	}
 }
@@ -241,5 +241,25 @@ func TestUpdateChannelPersists(t *testing.T) {
 	_ = updateCmd(dir, []string{"--channel", "release", "--restart", "none"})
 	if c := update.ChannelOf(dir, channel); c != update.ChannelRelease {
 		t.Fatalf("channel %q after --channel release", c)
+	}
+}
+
+// dun-acp update run by hand restarts the unit service install made for
+// its home, not dun-acp's: a second gateway (dun-acp-beta) updated by hand
+// once started the disabled dun-acp.service (2026-12-14).
+func TestUpdateFindsItsHomesUnit(t *testing.T) {
+	dir := t.TempDir()
+	if u := serviceUnit(dir); u != "" {
+		t.Fatalf("none recorded: %q", u)
+	}
+	if err := writeServiceUnit(dir, "dun-acp-beta"); err != nil {
+		t.Fatal(err)
+	}
+	if u := serviceUnit(dir); u != "dun-acp-beta" {
+		t.Fatalf("recorded: %q", u)
+	}
+	_ = os.WriteFile(filepath.Join(dir, serviceFile), []byte(`{"unit":"bad unit; rm"}`), 0o600)
+	if u := serviceUnit(dir); u != "" {
+		t.Fatalf("an invalid name is not used: %q", u)
 	}
 }

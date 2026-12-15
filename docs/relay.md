@@ -931,7 +931,11 @@ and says so) is dun's own update (`internal/update`), for the entry
    binary (on one filesystem: atomic). The old binary is kept as
    `dun-acp.prev` beside it (a hard link made before the rename);
 5. restart the gateway onto it (`--restart`, default `auto`): `systemd`
-   runs `systemctl --user restart dun-acp.service` (`--unit`), `launchd`
+   runs `systemctl --user try-restart dun-acp.service` (`--unit`; a
+   stopped gateway stays down, the new build running at its next start;
+   with no `--unit`, the unit `service install` recorded in the home's
+   `service.json`, so a second gateway's update by hand restarts its own
+   and not `dun-acp`, 2026-12-15), `launchd`
    runs `launchctl kickstart -k gui/<uid>/com.iodesystems.dun-acp`, `exit`
    exits 75 for a supervisor that restarts on failure, `none` leaves it to
    the next start. `auto` picks the installed unit or agent, else `exit`

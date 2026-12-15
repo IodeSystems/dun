@@ -168,7 +168,7 @@ func main() {
 	case "update":
 		err = updateCmd(dir, os.Args[2:])
 	case "service":
-		err = serviceCmd(os.Args[2:])
+		err = serviceCmd(dir, os.Args[2:])
 	case "version", "--version":
 		fmt.Println(versionLine())
 	case "-h", "--help", "help":
