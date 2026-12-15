@@ -230,15 +230,8 @@ export function SessionTile({ skey }: { skey: string }) {
       olderAnchor.current = null;
     }
   });
-  // At the bottom (column-reverse: scrollTop 0), stay there as the log grows;
-  // the browser anchors the view natively, this only re-pins to the bottom.
-  useEffect(() => {
-    const el = log.current;
-    if (el && stick.current) el.scrollTop = 0;
-  });
   // More renders as the top comes near (or while the tail does not fill
-  // the log); observed again whenever it moves. After the scroll to the
-  // bottom above, so a first render does not see its top.
+  // the log); observed again whenever it moves.
   useEffect(() => {
     const el = top.current;
     if (!el || !log.current || (from === 0 && !s?.hasOlder)) return;
