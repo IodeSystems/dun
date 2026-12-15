@@ -203,20 +203,20 @@ export function SessionTile({ skey }: { skey: string }) {
     // the gateway (store.ts loadOlder). The anchor is taken now and put
     // back when the page's items land, however many renders take.
     if (s && s.hasOlder && win.current.from === 0) {
-      olderAnchor.current = el.scrollHeight - el.scrollTop;
+      olderAnchor.current = -el.scrollTop; // distance from the bottom (column-reverse: 0 is the bottom)
       olderLen.current = s.items.length;
       void store.loadOlder(s);
       return;
     }
     if (win.current.from === null || win.current.from === 0) return;
-    anchor.current = el.scrollHeight - el.scrollTop;
+    anchor.current = -el.scrollTop;
     win.current = grown(win.current, stick.current);
     redraw((n) => n + 1);
   };
   useLayoutEffect(() => {
     const el = log.current;
     if (el && anchor.current !== null) {
-      el.scrollTop = el.scrollHeight - anchor.current;
+      el.scrollTop = -anchor.current;
       anchor.current = null;
     }
   });
@@ -226,13 +226,15 @@ export function SessionTile({ skey }: { skey: string }) {
   useLayoutEffect(() => {
     const el = log.current;
     if (el && olderAnchor.current !== null && s && s.items.length !== olderLen.current) {
-      el.scrollTop = el.scrollHeight - olderAnchor.current;
+      el.scrollTop = -olderAnchor.current;
       olderAnchor.current = null;
     }
   });
+  // At the bottom (column-reverse: scrollTop 0), stay there as the log grows;
+  // the browser anchors the view natively, this only re-pins to the bottom.
   useEffect(() => {
     const el = log.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (el && stick.current) el.scrollTop = 0;
   });
   // More renders as the top comes near (or while the tail does not fill
   // the log); observed again whenever it moves. After the scroll to the
@@ -414,32 +416,49 @@ export function SessionTile({ skey }: { skey: string }) {
           ref={log}
           onScroll={(e) => {
             const el = e.currentTarget;
-            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+            // column-reverse: scrollTop 0 is the bottom (newest); scrolled up
+            // toward older goes negative. At the bottom means near 0.
+            stick.current = el.scrollTop > -40;
             lastTop.current = el.scrollTop;
             const k = kept.get(skey);
             if (k) Object.assign(k, { stick: stick.current, top: el.scrollTop });
           }}
         >
-          {s.items.length === 0 && <p className="muted">A new session in {s.cwd}.</p>}
-          {(from > 0 || s.hasOlder) && (
-            <div ref={top} className="earlier">
-              {foldedByClear && from > 0 ? (
-                <button type="button" className="linkish" onClick={() => setPreClear(s.clearedAt)}>
-                  {from} before /clear (the agent no longer sees them)
-                </button>
-              ) : from > 0 ? (
-                <button type="button" className="linkish" onClick={showEarlier}>
-                  {from} earlier
-                </button>
-              ) : (
-                <button type="button" className="linkish" onClick={showEarlier}>
-                  earlier
-                </button>
-              )}
+          {/* column-reverse: the log's children run newest (visual bottom)
+              first, so this is the visual order reversed — the status notes
+              and plan sit at the bottom, the "earlier" line at the top. */}
+          {!s.ended && !s.connected && !s.pin && (s.stopped || s.retry) && (
+            <div className="msg note reconnecting" role="status">
+              {s.retry ? `Reconnecting to ${s.agent} (${s.retry})…` : `${s.agent} stopped; starting it again…`} Messages you send meanwhile wait and go when it is back.{" "}
+              <button type="button" className="linkish" onClick={() => store.retryNow(s.key)}>
+                Retry now
+              </button>
             </div>
           )}
+          {!s.ended && phasesStatus(s) && (
+            <div className="msg note phases" role="status" title={s.startup?.summary ? `startup: ${s.startup.summary}` : undefined}>
+              {phasesStatus(s)}
+            </div>
+          )}
+          {s.pin && <PinBanner s={s} />}
+          {s.ended && (
+            <div className="msg note reconnecting">
+              This session ended: {s.ended}.{" "}
+              <button type="button" className="linkish" onClick={() => store.resume(s.key)}>
+                Resume
+              </button>
+            </div>
+          )}
+          {s.ask &&
+            (s.ask.method === "elicitation/create" ? (
+              <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${sessionName(s)} (${s.agent} @ ${s.host})`} />
+            ) : (
+              <AskCard key={s.ask.rid} ask={s.ask} cwd={s.cwd} host={s.workspace} skey={skey} />
+            ))}
+          <PlanLine skey={skey} plan={s.plan} live={s.working && !s.ended} />
           {(() => {
             // The turn running now: its blocks are held (tools/hold.ts), no bounce.
+            // Rendered newest first: the log is column-reverse.
             const live = s.working && !s.ended;
             const turn = live ? turnStart(s.items) : s.items.length;
             const last = s.items.length - 1;
@@ -447,7 +466,7 @@ export function SessionTile({ skey }: { skey: string }) {
               const it = s.items[at];
               return <Row key={at} at={at} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} />;
             };
-            if (view === "expanded" || !grouping.current.g) return s.items.slice(from).map((_, i) => row(from + i));
+            if (view === "expanded" || !grouping.current.g) return s.items.slice(from).map((_, i) => row(from + i)).reverse();
             // A run that begins above the window is drawn whole.
             const bs = grouping.current.g.blocks;
             const askId = s.ask?.method === "session/request_permission" ? s.ask.params?.toolCall?.toolCallId : undefined;
@@ -469,37 +488,26 @@ export function SessionTile({ skey }: { skey: string }) {
               if (!entries.some((e) => "t" in e)) continue;
               out.push(<Prof key={b.start} id="tool groups"><ToolRun skey={skey} entries={entries} cwd={s.cwd} host={s.workspace} live={live && k === bs.length - 1} active={b.end > turn} askId={askId} /></Prof>);
             }
-            return out;
+            return out.reverse();
           })()}
-          <PlanLine skey={skey} plan={s.plan} live={s.working && !s.ended} />
-          {s.ask &&
-            (s.ask.method === "elicitation/create" ? (
-              <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${sessionName(s)} (${s.agent} @ ${s.host})`} />
-            ) : (
-              <AskCard key={s.ask.rid} ask={s.ask} cwd={s.cwd} host={s.workspace} skey={skey} />
-            ))}
-          {s.ended && (
-            <div className="msg note reconnecting">
-              This session ended: {s.ended}.{" "}
-              <button type="button" className="linkish" onClick={() => store.resume(s.key)}>
-                Resume
-              </button>
+          {(from > 0 || s.hasOlder) && (
+            <div ref={top} className="earlier">
+              {foldedByClear && from > 0 ? (
+                <button type="button" className="linkish" onClick={() => setPreClear(s.clearedAt)}>
+                  {from} before /clear (the agent no longer sees them)
+                </button>
+              ) : from > 0 ? (
+                <button type="button" className="linkish" onClick={showEarlier}>
+                  {from} earlier
+                </button>
+              ) : (
+                <button type="button" className="linkish" onClick={showEarlier}>
+                  earlier
+                </button>
+              )}
             </div>
           )}
-          {s.pin && <PinBanner s={s} />}
-          {!s.ended && phasesStatus(s) && (
-            <div className="msg note phases" role="status" title={s.startup?.summary ? `startup: ${s.startup.summary}` : undefined}>
-              {phasesStatus(s)}
-            </div>
-          )}
-          {!s.ended && !s.connected && !s.pin && (s.stopped || s.retry) && (
-            <div className="msg note reconnecting" role="status">
-              {s.retry ? `Reconnecting to ${s.agent} (${s.retry})…` : `${s.agent} stopped; starting it again…`} Messages you send meanwhile wait and go when it is back.{" "}
-              <button type="button" className="linkish" onClick={() => store.retryNow(s.key)}>
-                Retry now
-              </button>
-            </div>
-          )}
+          {s.items.length === 0 && <p className="muted">A new session in {s.cwd}.</p>}
         </div>
         </Prof>
         </SessionImages.Provider>

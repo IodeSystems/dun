@@ -301,7 +301,13 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 
 .session { display: flex; flex-direction: column; overflow: hidden; }
 /* The log: messages at the prose size, a steady gap between items. */
-.log { flex: 1 1 auto; overflow: auto; padding: var(--sp-4) var(--sp-4) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-body); line-height: var(--lh-prose); }
+/* column-reverse (issue i_1m9vvfn855mbs6tf0rhw64): SessionTile renders the
+   log newest-first, so the newest sits at the visual bottom and the browser
+   anchors the view there natively — no per-frame scroll math, no fighting the
+   person's scroll. The scroll coordinate is the column-reverse one: scrollTop
+   0 is the bottom (newest), scrolling up toward older goes negative, and
+   "at the bottom" is scrollTop near 0 (SessionTile's stick check). */
+.log { flex: 1 1 auto; overflow: auto; padding: var(--sp-4) var(--sp-4) var(--sp-3); display: flex; flex-direction: column-reverse; gap: var(--sp-3); font-size: var(--fs-body); line-height: var(--lh-prose); }
 .log > * { flex-shrink: 0; } /* entries keep their height; the log scrolls */
 .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: min(85%, var(--measure)); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-4); background: var(--user-bub); }
