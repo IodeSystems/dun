@@ -661,6 +661,8 @@ function probeAll(reset = false) {
 }
 
 let probing: ReturnType<typeof setInterval> | undefined;
+let hiddenAt = 0; // when the page was last hidden (0: shown)
+const resumed = new Set<string>(); // tunnels redialed on the page's return: their shorter paths are tried when open
 function startProbing() {
   if (probing) return;
   probing = setInterval(() => {
@@ -668,7 +670,20 @@ function startProbing() {
     // A host that is down, or a removal waiting for its host: ask the relay.
     if (st.hosts.some((h) => h.state !== "open") || st.sys?.notices?.length) void refreshSeen();
   }, 30000);
-  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && probeAll(true));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+      return;
+    }
+    const away = hiddenAt ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    for (const [mb, t] of tunnels) {
+      resumed.add(mb); // before: resume's onState comes at once
+      t.resume(away); // tunnel.ts: a frozen page's transport is not trusted
+      if (t.state === "open") resumed.delete(mb); // kept: probeAll below tries its paths
+    }
+    probeAll(true);
+  });
   window.addEventListener("online", networkChanged);
   (navigator as any).connection?.addEventListener?.("change", networkChanged);
 }
@@ -776,12 +791,20 @@ async function connectHosts() {
           if (s === "open") {
             void syncFrom(mb);
             void learnPaths(mb);
+            if (resumed.delete(mb)) {
+              fails.delete(mb);
+              void probe(mb).then((w) => {
+                if (w !== null && tunnels.get(mb)?.path === "relay") void probeRTC(mb);
+              });
+            }
           } else if (s === "offline" && was !== "offline") {
             void refreshSeen(); // when the relay last saw it
             if (tt?.cause === "not_admitted" || tt?.cause === "removed") void refreshAdmission();
-          } else if (tt?.path === "direct") {
+          } else if (tt?.path === "direct" && !resumed.has(mb)) {
             // The direct path dropped: the tunnel goes back to the relay.
             patchDirect(mb, { state: "failed", why: why || "the direct connection dropped", at: Date.now() });
+          } else if (tt?.path === "webrtc" && resumed.has(mb)) {
+            // Let go of on the page's return (tunnel.ts resume): not a failure of WebRTC's.
           } else if (tt?.path === "webrtc") {
             // The WebRTC path dropped: the tunnel falls back (loopback, else
             // the relay) and the session resumes there; WebRTC is tried

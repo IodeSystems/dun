@@ -30,6 +30,15 @@ type Welcome struct {
 	Resumed bool   `json:"resumed"`
 }
 
+// DefaultLinger is how long a device's session outlives its transport.
+// A phone's installed app is frozen when it is put away and comes back
+// minutes later: inside the linger it reattaches and every stream (the
+// desk's sessions) carries on; after it, everything reconnects and each
+// open session loads again. It was 2 minutes, shorter than a phone is
+// usually put away (2026-12-15). What a session holds meanwhile is bounded
+// by MaxUnacked.
+const DefaultLinger = 15 * time.Minute
+
 // Server is a host's side: it answers handshakes from devices Allow
 // accepts, keeps their sessions across reconnects, and hands each stream a
 // device opens to Handle.
@@ -40,7 +49,8 @@ type Server struct {
 	Allow func(peer []byte) bool
 	// Handle serves a stream; peer is the device's static key.
 	Handle func(st *Stream, peer []byte)
-	// Linger: how long a session waits for its device to come back.
+	// Linger: how long a session waits for its device to come back
+	// (default DefaultLinger).
 	Linger time.Duration
 	Logf   func(string, ...any)
 
@@ -111,7 +121,7 @@ func (sv *Server) serve(c Conn, want []byte) error {
 	s := NewSession(welcome.Session, t.Peer)
 	s.Linger = sv.Linger
 	if s.Linger == 0 {
-		s.Linger = 2 * time.Minute
+		s.Linger = DefaultLinger
 	}
 	peer := append([]byte(nil), t.Peer...)
 	m := NewMux(s, func(st *Stream) { sv.Handle(st, peer) })

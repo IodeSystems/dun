@@ -18,7 +18,7 @@ import { generate } from "./devkey";
 import { createSystem, issuerPending, hostsOf, type SysCall } from "./flows";
 import { issue } from "./pair";
 import { hotp, totpCounter, verifyList } from "./system";
-import { HostTunnel, TunnelSocket, tunnelFetch, type MsgSocket } from "./tunnel";
+import { HostTunnel, RESUME_REDIAL_MS, TunnelSocket, tunnelFetch, type MsgSocket } from "./tunnel";
 import { RTCFailure } from "./rtc";
 
 const repo = resolve(__dirname, "../../..");
@@ -172,7 +172,18 @@ describe.skipIf(!goBin)("live against the Go host", () => {
     ws.send("relayed by choice");
     await until(() => got.length === 6);
 
-    expect(got).toEqual(["relayed", "still relayed", "direct", "while falling back", "direct again", "relayed by choice"]);
+    // The page comes back after a phone froze it: the transport (direct
+    // again) is let go of at once and the session goes on over the relay,
+    // the stream open throughout; a short absence keeps the transport.
+    expect(await t.tryDirect()).toBeNull();
+    t.resume(1000);
+    expect(t.path).toBe("direct");
+    t.resume(RESUME_REDIAL_MS);
+    ws.send("after the page came back");
+    await until(() => got.length === 7 && t.state === "open");
+    expect(t.path).toBe("relay");
+
+    expect(got).toEqual(["relayed", "still relayed", "direct", "while falling back", "direct again", "relayed by choice", "after the page came back"]);
     expect(closed).toBe(false);
     expect(paths).toContain("direct:ok");
     expect(paths).toContain("relay:fail"); // a failed direct attempt, the relay path kept

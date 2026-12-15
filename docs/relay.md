@@ -1420,8 +1420,17 @@ specification rev 34. It was not taken from a library.
   - The receiver acks after 16 frames or 50 ms.
   - The sender keeps unacked frames, up to 16 MiB, and resends them on
     the next connection. A gap or duplicate is a protocol error.
-  - A host keeps a detached session for 2 min. Only the same device
-    static key may resume it, compared in constant time.
+  - A host keeps a detached session for 15 min (`tunnel.DefaultLinger`;
+    2 min until 2026-12-15, shorter than a phone's installed app is
+    usually put away, so its every return reconnected and reloaded each
+    open session). Only the same device static key may resume it,
+    compared in constant time.
+  - **The page coming back** (the desk's `visibilitychange`, after 15 s
+    hidden): a frozen page's transport may be dead though it says open,
+    found out only by a timeout. The desk lets go of it at once and
+    redials on the relay (the direct address may be another network's
+    now), the session resuming there with its streams; once open, the
+    shorter paths are tried at once rather than at the next 30 s probe.
 - **Streams.**
   - Inside a session, `[op u8][stream u32][flags u8][body]`, with ops
     open, head, data, end and close.

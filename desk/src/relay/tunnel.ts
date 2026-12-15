@@ -63,6 +63,8 @@ export interface MsgSocket {
 
 /** How long a direct attempt may take before the relay is used: loopback answers at once. */
 export const DIRECT_TIMEOUT = 2500;
+/** Hidden this long, a resume replaces the transport rather than trust it. */
+export const RESUME_REDIAL_MS = 15000;
 /** A relay attempt's bound (a hung proxy must not hold the tunnel forever). */
 const RELAY_TIMEOUT = 20000;
 /** A WebRTC attempt's bound: the signalling round trip, ICE's checks, DTLS, SCTP and the handshake. */
@@ -108,6 +110,7 @@ export class HostTunnel {
   private probing = false;
   private lostWhileProbing = false;
   private relayCode = 0; // the relay's last close code (4404: the host is not on it)
+  private relayFirst = false; // the next connect skips the direct address (resume)
 
   constructor(private o: TunnelOptions) {
     void this.connect();
@@ -127,6 +130,34 @@ export class HostTunnel {
   /** Drops the WebSocket now (tests, and "reconnect"): the session resumes on the next. */
   drop() {
     this.ws?.close();
+  }
+
+  /**
+   * The page is shown again after hidden ms: a phone froze it, and the
+   * transport it had may be dead though it still says open (a frozen
+   * socket is found out only by a timeout, tens of seconds). After a
+   * while hidden it is replaced at once, on the relay (the direct address
+   * may be another network's now; the shorter paths are tried after,
+   * probeAll): the session resumes on it, its streams carrying on, if the
+   * host still holds it (tunnel.DefaultLinger).
+   */
+  resume(hidden: number) {
+    if (this.stopped || this.connecting || this.probing) return;
+    if (this.state === "open" && hidden < RESUME_REDIAL_MS) return;
+    this.relayFirst = true;
+    clearTimeout(this.timer);
+    this.retry = 500;
+    const ws = this.ws;
+    if (this.state === "open" && ws) {
+      // Let go of it now: a dead socket's close event waits on a timeout too.
+      this.ws = null;
+      this.session.detach();
+      ws.close();
+      this.retry = 0; // lost() redials at once
+      this.lost("the page came back: a new transport");
+      return;
+    }
+    void this.connect();
   }
 
   /** Dials now, past the backoff (the desk's Try again); nothing when open or dialing. */
@@ -207,7 +238,8 @@ export class HostTunnel {
     clearTimeout(this.timer);
     this.setState(this.state === "offline" && !this.everOpen ? "offline" : "connecting", this.why);
     try {
-      const d = this.o.direct?.() ?? null;
+      const d = this.relayFirst ? null : (this.o.direct?.() ?? null);
+      this.relayFirst = false;
       if (d && (await this.dial(this.wsOpener(d), "direct", DIRECT_TIMEOUT)) === null) return this.connected();
       if (this.stopped) return;
       const why = await this.dial(this.wsOpener(this.o.url), "relay", RELAY_TIMEOUT);
