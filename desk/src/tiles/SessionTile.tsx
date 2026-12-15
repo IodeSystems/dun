@@ -1,4 +1,5 @@
 import { sessionName } from "../hosts";
+import * as history from "./history";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
 import { BrowserChip, useBrowserRow } from "../browser/BrowserChip";
@@ -156,6 +157,7 @@ export function SessionTile({ skey }: { skey: string }) {
   const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
   const [was] = useState(() => kept.get(skey));
   const [text, setText] = useState(() => was?.text ?? drafts.draftText(skey)); // a reload keeps the draft (drafts.ts)
+  const walk = useRef<history.Walk | null>(null); // Up/Down through sent messages (history.ts), until a keystroke
   const [atts, setAtts] = useState<Attachment[]>(was?.atts ?? []);
   const [dropping, setDropping] = useState(false);
   const log = useRef<HTMLDivElement>(null);
@@ -350,11 +352,15 @@ export function SessionTile({ skey }: { skey: string }) {
   };
   const send = () => {
     if (!canSend) return;
+    history.remember(text);
+    walk.current = null;
     store.send(skey, text, atts.map((a) => a.block));
     clear();
   };
   const sendNow = () => {
     if (s.ended) return;
+    history.remember(text);
+    walk.current = null;
     store.sendNow(skey, text, atts.map((a) => a.block));
     clear();
   };
@@ -648,6 +654,7 @@ export function SessionTile({ skey }: { skey: string }) {
             aria-expanded={menu.length > 0}
             title={typed?.hint ? `/${typed.name} ${typed.hint}` : undefined}
             onChange={(e) => {
+              walk.current = null;
               setText(e.target.value);
               setCaret(e.target.selectionStart ?? e.target.value.length);
               setPick(0);
@@ -688,6 +695,25 @@ export function SessionTile({ skey }: { skey: string }) {
                   e.preventDefault();
                   e.stopPropagation();
                   setShut(text);
+                  return;
+                }
+              }
+              if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.nativeEvent.isComposing) {
+                // Up on the first line starts a walk through the sent
+                // messages (history.ts); while walking, Up and Down step.
+                const el = e.currentTarget;
+                const a = el.selectionStart ?? 0;
+                const first = el.selectionEnd === a && !text.slice(0, a).includes("\n");
+                if (!walk.current && e.key === "ArrowUp" && first) walk.current = new history.Walk(text);
+                if (walk.current) {
+                  const v = e.key === "ArrowUp" ? walk.current.up() : walk.current.down();
+                  if (walk.current.home) walk.current = null; // back at what was typed
+                  e.preventDefault();
+                  if (v !== null) {
+                    setText(v);
+                    setCaret(v.length);
+                    requestAnimationFrame(() => input.current?.setSelectionRange(v.length, v.length));
+                  }
                   return;
                 }
               }
