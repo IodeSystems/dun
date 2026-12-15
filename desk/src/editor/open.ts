@@ -49,7 +49,9 @@ export function openFile(host: string, path: string, opts: { line?: number; how?
     hooks.gotoLine?.(host, path);
     return;
   }
-  const win: EditorWin = existing ?? { id: wm.newId("e"), kind: "editor", host, path };
+  // A window the conversation creates is a peek: Back closes it
+  // (phone/actions.ts goBack); one already open is only shown.
+  const win: EditorWin = existing ?? { id: wm.newId("e"), kind: "editor", host, path, peek: true };
   let l = st.layout;
   let how = st.phone ? "tab" : opts.how; // the phone opens everything as a tab (phone/)
   if (!how) {
@@ -75,7 +77,9 @@ export type FilesWin = Extract<store.Win, { kind: "files" }>;
 export function openFiles(host: string, root: string, path?: string) {
   const st = store.get();
   const existing = Object.values(st.wins).find((w): w is FilesWin => w.kind === "files" && w.host === host && w.root === root);
-  const win: FilesWin = { ...(existing ?? { id: wm.newId("f"), kind: "files", host, root }), path: path ?? existing?.path ?? root };
+  // A window the conversation creates is a peek: Back closes it
+  // (phone/actions.ts goBack); one already open is only shown.
+  const win: FilesWin = { ...(existing ?? { id: wm.newId("f"), kind: "files", host, root, peek: true }), path: path ?? existing?.path ?? root };
   const wins = { ...st.wins, [win.id]: win };
   if (existing && wm.leafOf(st.layout, existing.id)) {
     store.set({ wins });

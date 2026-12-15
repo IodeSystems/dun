@@ -42,6 +42,18 @@ describe("back", () => {
     expect(popBack([], ["a", "b"], "a", open).to).toBe("b");
     expect(popBack([], ["a"], "a", open).to).toBeUndefined();
   });
+  it("closes a peek it lands on, shows a window that was already open", () => {
+    const open = (w: string) => w !== "gone";
+    const peek = (w: string) => w === "p1";
+    let h = visit([], "s1", "p1");
+    h = visit(h, "p1", "s2");
+    // Back from s2 lands on p1, a peek: it is closed, not shown.
+    let b = popBack(h, ["s2", "p1", "s1"], "s2", open, peek);
+    expect(b).toEqual({ hist: ["s1"], closes: "p1" });
+    // Back again lands on s1, not a peek: it is shown.
+    b = popBack(b.hist, ["s1"], "s2", open, peek);
+    expect(b).toEqual({ hist: [], to: "s1" });
+  });
   it("keeps one entry per window", () => {
     expect(visit(["a", "b"], "a", "c")).toEqual(["b", "a"]);
     expect(visit(["a"], "a", "a")).toEqual(["a"]);

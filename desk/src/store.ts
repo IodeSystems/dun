@@ -31,11 +31,11 @@ export type Win =
   | { id: string; kind: "hosts" }
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
-  | { id: string; kind: "editor"; host: string; path: string } // editor/
-  | { id: string; kind: "files"; host: string; root: string; path: string } // tiles/FilesTile.tsx
+  | { id: string; kind: "editor"; host: string; path: string; peek?: boolean } // editor/; peek: opened from the conversation, Back closes it (phone/actions.ts goBack)
+  | { id: string; kind: "files"; host: string; root: string; path: string; peek?: boolean } // tiles/FilesTile.tsx; peek as above
   | { id: string; kind: "terminal"; host: string; cwd: string; shell?: string; title?: string } // term/: shell is the gateway's id once started; title, what the shell names itself (OSC 0/2)
   | { id: string; kind: "browser"; host: string; browser: string; agent?: string; sessionId?: string; profile?: string; engine?: string } // browser/ ("" browser: not opened yet, the chooser)
-  | { id: string; kind: "preview"; host: string; path?: string; port?: number; urlPath?: string }; // preview/: an HTML file's folder, or a loopback port, on host
+  | { id: string; kind: "preview"; host: string; path?: string; port?: number; urlPath?: string; peek?: boolean }; // preview/: an HTML file's folder, or a loopback port, on host; peek as above
 
 export type Mode = null | "window" | "resize";
 

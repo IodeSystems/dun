@@ -30,8 +30,20 @@ export function canGoBack(st: store.State): boolean {
 /** Back: the window last left. */
 export function goBack() {
   const st = store.get();
-  const b = popBack(hist, st.mru, focusedOf(st.layout), (w) => !!st.wins[w]);
+  // A peek — a window the conversation created — is closed by Back, not shown
+  // (Carl 2026-12-14: "if me navigating to something creates it, going back
+  // should close it"); a window that was already open is only shown.
+  const isPeek = (w: string) => {
+    const win = st.wins[w];
+    return !!win && (win.kind === "preview" || win.kind === "editor" || win.kind === "files") && win.peek === true;
+  };
+  const b = popBack(hist, st.mru, focusedOf(st.layout), (w) => !!st.wins[w], isPeek);
   hist = b.hist;
+  if (b.closes) {
+    hist = hist.filter((w) => w !== b.closes);
+    closeOnPhone(b.closes);
+    return;
+  }
   if (!b.to) return;
   backing = true;
   store.focusWin(b.to);

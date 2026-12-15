@@ -21,7 +21,9 @@ export function openPreview(host: string, t: PreviewTarget, how: "new" | "tab" |
     store.focusWin(existing.id);
     return;
   }
-  const win: PreviewWin = existing ?? ("port" in t ? { id: wm.newId("p"), kind: "preview", host, port: t.port, urlPath: t.urlPath ?? "/" } : { id: wm.newId("p"), kind: "preview", host, path: t.path });
+  // A window the conversation creates is a peek: Back closes it
+  // (phone/actions.ts goBack); one already open is only shown.
+  const win: PreviewWin = existing ?? ("port" in t ? { id: wm.newId("p"), kind: "preview", host, port: t.port, urlPath: t.urlPath ?? "/", peek: true } : { id: wm.newId("p"), kind: "preview", host, path: t.path, peek: true });
   store.set({ wins: { ...st.wins, [win.id]: win }, layout: store.placed(st, win.id, how) });
 }
 

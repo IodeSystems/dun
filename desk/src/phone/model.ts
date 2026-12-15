@@ -54,13 +54,16 @@ export function visit(hist: string[], from: string | undefined, to: string | und
 /**
  * Back: the window last left that is still open, popped off the stack. With
  * nothing on it (after a reload, say) it is the next most recent window, so
- * Back is never a dead end while two windows are open.
+ * Back is never a dead end while two windows are open. A peek — a window the
+ * conversation created (preview/editor/files opened from a link) — is closed
+ * by Back, not shown: `closes` says so and the caller closes it; a window
+ * that was already open is only shown.
  */
-export function popBack(hist: string[], mru: string[], cur: string | undefined, open: (w: string) => boolean): { hist: string[]; to?: string } {
+export function popBack(hist: string[], mru: string[], cur: string | undefined, open: (w: string) => boolean, closes?: (w: string) => boolean): { hist: string[]; to?: string; closes?: string } {
   const h = [...hist];
   while (h.length) {
     const w = h.pop()!;
-    if (w !== cur && open(w)) return { hist: h, to: w };
+    if (w !== cur && open(w)) return closes?.(w) ? { hist: h, closes: w } : { hist: h, to: w };
   }
   return { hist: h, to: mru.find((w) => w !== cur) };
 }

@@ -804,7 +804,12 @@ to." Code: `desk/src/phone/`.
   running on its host).
 - **Back** is the phone's own (Android's gesture or button): it closes the
   overview or the switcher. A back stack of windows (`actions.ts`) is kept
-  but has no button since the bottom bar went.
+  but has no button since the bottom bar went. Back goes to the window last
+  left; a **peek** — a window the conversation created (a preview, editor or
+  files window opened from a link) — is closed by Back, not shown, so a peek
+  never lingers after you navigate away from it (Carl 2026-12-14: "if me
+  navigating to something creates it, going back should close it"); a window
+  that was already open is only shown.
 - **Swiping along the top bar** flicks windows as Android's gesture bar
   did: to the right, the next older window; to the left, back toward the
   newer. A run of swipes walks one held order; a pause of a second ends it
