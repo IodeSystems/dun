@@ -481,4 +481,12 @@ func TestTheDeskReadsTheHomeReadOnly(t *testing.T) {
 	if c, _ := call(t, hs, "GET", "/fs/file"+q(filepath.Join(outside, "secret.txt")), nil); c != http.StatusForbidden {
 		t.Fatalf("read outside the home: %d", c)
 	}
+	// An image beside it, as its markdown shows it.
+	png := filepath.Join(home, "outbox", "shot.png")
+	if err := os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c, out := call(t, hs, "GET", "/fs/image"+q(png), nil); c != 200 {
+		t.Fatalf("image in the home: %d %v", c, out)
+	}
 }

@@ -9,6 +9,7 @@ import { EditorState, type TransactionSpec } from "@codemirror/state";
 import { describe, expect, it, vi } from "vitest";
 import { editorViewCtx, type Editor } from "@milkdown/kit/core";
 import RenderedMd, { minimalChange } from "./RenderedMd";
+import { htmlImg, imagePath } from "./mdimage";
 import type { Buffer } from "./buffers";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -36,6 +37,8 @@ describe("the smallest change", () => {
 /** The part of Buffer RenderedMd uses. */
 function fakeBuffer(text: string) {
   const b = {
+    host: "box",
+    path: "/home/me/proj/docs/README.md",
     readOnly: false,
     state: EditorState.create({ doc: text }),
     dispatched: [] as TransactionSpec[],
@@ -95,5 +98,43 @@ describe("a markdown file as it reads", () => {
     expect(b.dispatched).toEqual([]); // shown, not written back in the editor's writing
     expect(b.state.doc.toString()).toBe("## changed\n\n|a|b|\n|-|-|\n|1|2|\n");
     root.unmount();
+  });
+});
+
+describe("a markdown file's images", () => {
+  it("are read beside the file", () => {
+    const md = "/home/me/proj/docs/README.md";
+    expect(imagePath("img/x.png", md)).toBe("/home/me/proj/docs/img/x.png");
+    expect(imagePath("./x.png", md)).toBe("/home/me/proj/docs/x.png");
+    expect(imagePath("../shots/a%20b.png?raw=1", md)).toBe("/home/me/proj/shots/a b.png");
+    expect(imagePath("/abs/y.png", md)).toBe("/abs/y.png");
+    expect(imagePath("https://example.org/z.png", md)).toBeNull();
+    expect(imagePath("data:image/png;base64,AAAA", md)).toBeNull();
+    expect(imagePath("//cdn.example.org/z.png", md)).toBeNull();
+  });
+  it("include an HTML <img> alone", () => {
+    expect(htmlImg('<img src="y.png" alt="Y" width="200">')).toEqual({ src: "y.png", alt: "Y", title: "" });
+    expect(htmlImg("<img src='z.png'/>")?.src).toBe("z.png");
+    expect(htmlImg("<div><img src=y.png></div>")).toBeNull();
+    expect(htmlImg("<img alt=no-src>")).toBeNull();
+  });
+  it("load through the desk's image loader, a web one only when asked", async () => {
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", async (u: string) => {
+      fetched.push(String(u));
+      return new Response(new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }));
+    });
+    URL.createObjectURL ??= () => "blob:x";
+    const b = fakeBuffer('![pic](img/x.png)\n\n<img src="../y.png">\n\n![web](https://example.org/w.png)\n');
+    const { el, root } = await mount(b);
+    await vi.waitFor(() => expect(el.querySelectorAll(".mdImg img").length).toBe(2));
+    expect(fetched.map((u) => decodeURIComponent(u.split("path=")[1]))).toEqual(["/home/me/proj/docs/img/x.png", "/home/me/proj/y.png"]);
+    const load = el.querySelector(".mdImg button") as HTMLButtonElement;
+    expect(load.textContent).toBe("Load image: web");
+    load.click();
+    await vi.waitFor(() => expect(el.querySelectorAll(".mdImg img").length).toBe(3));
+    expect(b.dispatched).toEqual([]);
+    root.unmount();
+    vi.unstubAllGlobals();
   });
 });

@@ -82,7 +82,7 @@ func imageType(name string, b []byte) string {
 }
 
 func (s *Server) fsImage(w http.ResponseWriter, p string) {
-	real, err := confineImage(p, s.roots())
+	real, err := confineImage(p, s.readRoots()) // the desk's: what /fs/file reads, the home too (files.go)
 	if err != nil {
 		fileError(w, err)
 		return

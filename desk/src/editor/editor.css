@@ -30,5 +30,6 @@
 .mdHost .ProseMirror { outline: none; min-height: 100%; white-space: pre-wrap; }
 .mdHost .ProseMirror > :first-child { margin-top: 0; }
 .mdHost .ProseMirror pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
-.mdHost .ProseMirror table { border-collapse: collapse; }
-.mdHost .ProseMirror td, .mdHost .ProseMirror th { padding: 2px 8px; }
+.mdHost .ProseMirror :is(td, th) > p { margin: 0; }
+.mdHost .mdImg img { max-width: 100%; height: auto; }
+.mdHost .mdHtml { color: var(--muted); font-size: var(--fs-mono); white-space: pre-wrap; }
