@@ -17,6 +17,7 @@ import { getMarkdown, replaceAll } from "@milkdown/kit/utils";
 import "@milkdown/kit/prose/tables/style/tables.css";
 import type { Buffer } from "./buffers";
 import { imageView } from "./mdimage";
+import { mermaidView } from "./mdmermaid";
 
 /** The smallest replacement that turns a into b: common prefix and suffix kept (exported for tests). */
 export function minimalChange(a: string, b: string): { from: number; to: number; insert: string } | null {
@@ -59,6 +60,7 @@ export default function RenderedMd({ b, focused, onEditor }: { b: Buffer; focuse
       .use(commonmark)
       .use(gfm)
       .use(imageView(b.host, b.path))
+      .use(mermaidView())
       .use(history)
       .use(listener)
       .create()

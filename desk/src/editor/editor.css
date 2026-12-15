@@ -33,3 +33,10 @@
 .mdHost .ProseMirror :is(td, th) > p { margin: 0; }
 .mdHost .mdImg img { max-width: 100%; height: auto; }
 .mdHost .mdHtml { color: var(--muted); font-size: var(--fs-mono); white-space: pre-wrap; }
+.mdHost .mdMermaid { margin: var(--sp-3) 0; }
+.mdHost .mdMermaidBar { display: flex; align-items: center; gap: var(--sp-2); }
+.mdHost .mdMermaidBar .tbtn { margin-left: auto; }
+.mdHost .mdMermaid > pre { display: none; }
+.mdHost .mdMermaid.source > pre { display: block; }
+.mdHost .mdMermaid.source > .mdSvg { display: none; }
+.mdHost .mdSvg { cursor: default; }
