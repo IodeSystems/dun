@@ -105,6 +105,22 @@ export interface ErrorEntry {
   count: number;
 }
 
+/** A programmatic scrollTop write: what moved the view, and to where. */
+export interface ScrollEvent {
+  t: number;
+  what: string; // "earlier", "older-page", "kept", "stream" — the cause
+  to: number; // scrollTop written to (column-reverse: 0 is the bottom)
+  from: number; // scrollTop before the write
+}
+
+/** Messages loaded into a session's log: a replay fold, an older page. */
+export interface LoadEvent {
+  t: number;
+  what: string; // "replay", "older-page"
+  n: number; // items folded in
+  session: string; // the session key, redacted by the caller
+}
+
 export interface CompStat {
   id: string;
   commits: number;
@@ -141,6 +157,8 @@ export const RECONNECT_LOOP = 5;
 export const RECONNECT_WINDOW_MS = 60_000;
 /** A request this slow is flagged. */
 export const SLOW_MS = 3000;
+/** A programmatic scroll moving the view this far is a jump (the bounce). */
+export const JUMP_PX = 120;
 const SECONDS = 120;
 
 export type Flag = { level: "red" | "amber"; id: string; text: string };
@@ -156,6 +174,11 @@ export class Recorder {
   longTasks = new Ring<{ t: number; ms: number }>(200);
   shifts = new Ring<{ t: number; value: number }>(200);
   shiftTotal = 0;
+  // Scroll: every programmatic scrollTop write (what moved the view and to
+  // where), so a disruptive jump is visible with its cause. Scroll: every
+  // load of messages into the log (a replay fold, an older page landing).
+  scrolls = new Ring<ScrollEvent>(200);
+  loads = new Ring<LoadEvent>(200);
   comps = new Map<string, CompStat>();
   sessions = new Map<string, SessionTiming>();
   firstSessionRenderMs?: number;
@@ -304,6 +327,18 @@ export class Recorder {
     this.shifts.push({ t: at, value });
   }
 
+  /** A programmatic scrollTop write: what moved the view, and to where. */
+  scroll(what: string, to: number, from: number) {
+    this.scrolls.push({ t: this.now(), what, to, from });
+    this.gen++;
+  }
+
+  /** Messages loaded into a session's log (a replay fold, an older page). */
+  load(what: string, n: number, session: string) {
+    this.loads.push({ t: this.now(), what, n, session });
+    this.gen++;
+  }
+
   /** Commits a second over the last n finished seconds. */
   rate(field: "commits" | "inputs" | "mutations" | "framesIn" | "framesOut", n = 5): number {
     const s = this.seconds().slice(-n);
@@ -391,6 +426,11 @@ export class Recorder {
     const long = this.longTasks.items().filter((x) => this.now() - x.t < 60_000);
     if (long.length >= 5) out.push({ level: "amber", id: "longtasks", text: `${long.length} long tasks in the last minute (longest ${Math.round(Math.max(...long.map((x) => x.ms)))} ms)` });
     if (this.shiftTotal > 0.25) out.push({ level: "amber", id: "shift", text: `Layout shift ${this.shiftTotal.toFixed(2)} (> 0.25)` });
+    // A programmatic scroll that jumped the view a long way: the disruptive
+    // "bounce" the person sees when a load or an anchor moves the transcript
+    // under them. The last few, with their causes.
+    const jumps = this.scrolls.items().filter((e) => Math.abs(e.to - e.from) >= JUMP_PX && this.now() - e.t < 60_000);
+    if (jumps.length >= 2) out.push({ level: "red", id: "scroll-jump", text: `${jumps.length} scroll jumps ≥ ${JUMP_PX}px in the last minute (latest: ${jumps[jumps.length - 1].what} → ${Math.round(jumps[jumps.length - 1].to)} from ${Math.round(jumps[jumps.length - 1].from)})` });
     return out;
   }
 
@@ -420,6 +460,8 @@ export class Recorder {
     this.longTasks.clear();
     this.shifts.clear();
     this.shiftTotal = 0;
+    this.scrolls.clear();
+    this.loads.clear();
     this.comps.clear();
     this.buckets.clear();
     this.cur = null;

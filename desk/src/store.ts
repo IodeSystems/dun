@@ -801,6 +801,11 @@ export async function loadOlder(s: Session): Promise<void> {
       clearedAt: v.clearedAt !== undefined ? v.clearedAt + n : undefined,
       firstSeq: typeof res.first === "number" ? res.first : v.firstSeq,
       hasOlder: !!res.hasOlder,
+      // The page landed: the tile restores the view to where it was when
+      // "earlier" was asked for (SessionTile's olderAnchor). This is the
+      // only event that means the page's items are in — an item count is
+      // not, since a streamed chunk arriving meanwhile also changes it.
+      pageLanded: { seq: typeof res.first === "number" ? res.first : -1, at: Date.now() },
     }));
   } catch {
     // The page stays as it is; the next scroll up tries again.

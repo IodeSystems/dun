@@ -21,6 +21,7 @@ import { PlanLine } from "../tools/PlanLine";
 import { demoteStepHeads } from "../tools/think";
 import { turnStart } from "../tools/hold";
 import { Prof, useMutations } from "../debug/prof";
+import { rec } from "../debug/recorder";
 import { blockAt, groupLog, type Grouping } from "../tools/groups";
 import * as fold from "../tools/fold";
 import { foldKey, toolRows, ToolsMenu } from "../tools/ToolsMenu";
@@ -162,9 +163,9 @@ export function SessionTile({ skey }: { skey: string }) {
   useStartupStale(s?.startup, s?.hadTurn);
   const stick = useRef(was?.stick ?? true);
   // An older gateway page on its way (showEarlier): the view's distance
-  // from the log's bottom when it was asked for, and the items' count then.
+  // from the log's bottom when it was asked for, restored when the page
+  // lands (s.pageLanded, store.ts loadOlder).
   const olderAnchor = useRef<number | null>(null);
-  const olderLen = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const hold = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
@@ -211,7 +212,6 @@ export function SessionTile({ skey }: { skey: string }) {
     // back when the page's items land, however many renders take.
     if (s && s.hasOlder && win.current.from === 0) {
       olderAnchor.current = -el.scrollTop; // distance from the bottom (column-reverse: 0 is the bottom)
-      olderLen.current = s.items.length;
       void store.loadOlder(s);
       return;
     }
@@ -223,19 +223,26 @@ export function SessionTile({ skey }: { skey: string }) {
   useLayoutEffect(() => {
     const el = log.current;
     if (el && anchor.current !== null) {
+      rec.scroll("earlier", -anchor.current, el.scrollTop);
       el.scrollTop = -anchor.current;
       anchor.current = null;
     }
   });
-  // An older page's items: the view goes back where it was when they land
-  // (the anchor is taken at the click, and renders in between must not
-  // consume it — the page is a round trip away).
+  // An older page's items: the view goes back where it was when the page
+  // lands (the anchor is taken at the click). The signal is the page
+  // landing (s.pageLanded, set by store.loadOlder), not the item count: a
+  // streamed chunk arriving while the page is a round trip away changes the
+  // count too, and would consume the anchor early, leaving the view at a
+  // stale distance and the real landing un-restored (the disruptive jump).
+  const lastPage = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     const el = log.current;
-    if (el && olderAnchor.current !== null && s && s.items.length !== olderLen.current) {
-      el.scrollTop = -olderAnchor.current;
-      olderAnchor.current = null;
-    }
+    const landed = s?.pageLanded;
+    if (!el || olderAnchor.current === null || !landed || landed.at === lastPage.current) return;
+    lastPage.current = landed.at;
+    rec.scroll("older-page", -olderAnchor.current, el.scrollTop);
+    el.scrollTop = -olderAnchor.current;
+    olderAnchor.current = null;
   });
   // More renders as the top comes near (or while the tail does not fill
   // the log); observed again whenever it moves.
@@ -251,7 +258,10 @@ export function SessionTile({ skey }: { skey: string }) {
   // that one renders before this one goes, so it cannot wait for the unmount.
   useLayoutEffect(() => {
     const el = log.current;
-    if (el && was && !was.stick) el.scrollTop = was.top;
+    if (el && was && !was.stick) {
+      rec.scroll("kept", was.top, el.scrollTop);
+      el.scrollTop = was.top;
+    }
   }, []);
   useLayoutEffect(() => {
     kept.set(skey, { text, atts, preClear, stick: stick.current, top: lastTop.current, win: win.current });

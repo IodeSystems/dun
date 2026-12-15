@@ -254,6 +254,10 @@ export interface Session {
   // client-side window has reached its top.
   firstSeq?: number;
   hasOlder?: boolean;
+  // An older window landed (store.ts loadOlder): its first seq and when.
+  // The tile restores the view to where "earlier" was asked for — on this,
+  // not on an item count, which a streamed chunk changes too (SessionTile).
+  pageLanded?: { seq: number; at: number };
   retry?: string; // why the last reattach failed, while it is retried
   detached?: boolean; // not attached since the page loaded or the connection came back: attached when a window shows it (store.ts "Attaching")
   // The install the session started on is gone or changed (the gateway's
