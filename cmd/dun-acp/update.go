@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/buildinfo"
+	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/update"
 )
 
@@ -156,6 +157,13 @@ func updateCmd(dir string, args []string) error {
 		return nil
 	}
 	for {
+		// One update at a time in this home: the desk's Update now runs one
+		// itself (updates.go startUpdate) while the timer's may be running;
+		// the second waits, then finds the first's install the newest.
+		unlock, err := fsutil.LockFileContext(ctx, filepath.Join(dir, "update.lock"))
+		if err != nil {
+			return err
+		}
 		res, err := u.RunNow(ctx)
 		switch {
 		case err != nil && !w.on:
@@ -179,6 +187,7 @@ func updateCmd(dir string, args []string) error {
 		default:
 			log.Printf("dun-acp: %s is the newest release", u.Current)
 		}
+		unlock()
 		if !w.on {
 			return nil
 		}
