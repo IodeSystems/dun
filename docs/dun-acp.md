@@ -1802,9 +1802,10 @@ rather than its own pixel values.
   is 18px (24 on the empty desk) in a grey square. A tool card's kind
   (TOOL, RUN, READ, EDIT) is an 11px uppercase label with no box, and
   "done" is `--faint`; the message bar's icons are 17px in 30px buttons.
-- **The phone** sets the scale a step up on `.phone`: `--fs-body` 16px (and
-  every input 16px, `--fs-input`, so iOS does not zoom), `--fs-md` 15,
-  `--fs-ui` 14, `--fs-sm` 13, `--fs-xs` 12, `--fs-mono` 14; the message
+- **The phone** sets the scale on `.phone` — tight (person 2026-12-14, the
+  phone density mockups): `--fs-body` 15px and less air around the prose;
+  every input stays 16px (`--fs-input`, so iOS does not zoom); `--fs-md`
+  15, `--fs-ui` 14, `--fs-sm` 13, `--fs-xs` 12, `--fs-mono` 14; the message
   bar's buttons are 44px.
 - **Drawn text** follows the same variables: xterm reads `--font-mono` and
   `--fs-mono` when a terminal opens (`desk/src/look.ts`), CodeMirror's
