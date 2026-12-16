@@ -88,6 +88,7 @@ type Server struct {
 	loops    *loopHub           // dun_loop's loops (loops.go)
 	marks    *markStore         // archived sessions and reviews (archive.go)
 	previews *previewHub        // links resolved to previews (preview.go)
+	forwards *forwardHub        // ports forwarded through the desk (forward.go)
 	reports  *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
@@ -118,6 +119,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.loops = newLoopHub(s, home)
 	s.marks = &markStore{home: home}
 	s.previews = newPreviewHub()
+	s.forwards = newForwardHub()
 	s.reports = s.newReports()
 	s.mcpx.msg = s.msg
 	for _, n := range cfg.Names() {
@@ -148,6 +150,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/projects/", s.serveProjects)
 	s.hostRoute("/resolve", s.serveResolve)  // preview.go
 	s.hostRoute("/preview/", s.servePreview) // preview.go
+	s.hostRoute("/forward/", s.serveForward) // forward.go
 	return s
 }
 

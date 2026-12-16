@@ -1679,7 +1679,10 @@ resource. Proxied resources have a LRU." Decisions: docs/decisions.md
     loopback, or the app's loopback path to it is connected), a click
     opens `http://localhost:5173/…` in a tab of its own instead: the app
     at its own origin, so cookies, OAuth redirects and devtools work as
-    it expects (Carl 2026-12-15; `desk/src/preview/local.ts`).
+    it expects (Carl 2026-12-15; `desk/src/preview/local.ts`). On another
+    host, a port the person already let the desk show opens the same way
+    through a forward when a dun-acp on this machine is connected ("Forwarding
+    a port to this machine", below).
   - **text**: the link opens the editor, at the line when one was given.
   - **dir** and **other**: the link opens the files window there.
   - An explicit `[text](path)` keeps its old meaning (the editor) until
@@ -1778,6 +1781,42 @@ resource. Proxied resources have a LRU." Decisions: docs/decisions.md
   Headless e2e: the fake agent's `previews DIR PORT` with two gateways
   (box relaying far) and a site on loopback.
 
+
+### Forwarding a port to this machine
+
+Carl 2026-12-15: "if we have a dun-acp agent at the local box, this
+enables us to tunnel to that and directly open links in the native
+browser". A port on a session's host opens at `localhost` on the machine
+the browser runs on, as `ssh -L` would: the app at its own origin, with its
+cookies, OAuth redirects, service workers and devtools, which the sandboxed
+preview cannot give it.
+
+- **This machine** is a host whose loopback path is connected (the app;
+  its handshake proves it) or the gateway serving the desk on loopback
+  (`desk/src/preview/local.ts`). A port on this machine needs no forward: it
+  opens directly.
+- **The routes** (`internal/acpgw/forward.go`, gated as every route):
+  `GET /forward/listen?port=P&any=1` listens on `127.0.0.1:P` (another free
+  port when P is taken) and says `{"port": bound}`, then `{"conn": id}` per
+  connection; `GET /forward/conn?id=ID` is that connection's bytes (claimed
+  once, closed if not claimed in 30 s); `GET /forward/dial?port=P` is the
+  host's own `127.0.0.1:P`. All WebSockets of binary messages; at most 32
+  listeners per gateway.
+- **The desk carries the bytes** (`desk/src/preview/forward.ts`): host to
+  host links are not built (docs/relay.md), so for each connection it holds
+  a socket to this machine's `/forward/conn` and one to the session host's
+  `/forward/dial`, and pipes them. A forward works while the desk is open,
+  and closes after 30 minutes with no connection, or by its × in the
+  preview window's bar.
+- **When**: a click on a port link opens through a forward when the port
+  was allowed for that host (the preview's ask, `allow.ts`) and a dun-acp
+  on this machine is connected; otherwise the preview opens, and its bar
+  has "Open here" (or the open forward's `localhost:N ↗` and ×).
+- **Exposure**: the listener binds loopback only; while it is open any
+  process on this machine can reach the forwarded port, as with `ssh -L`.
+  A pinned port matters to an app that checks its origin (an OAuth
+  callback): when the port is taken here, the forward takes another and
+  the URL says which.
 ## The look (as built)
 
 Carl 2026-12-11: "make the font more readable, the NEON border and agent

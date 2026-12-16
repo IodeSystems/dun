@@ -4,6 +4,8 @@
 // window. An image opens the viewer, which is the caller's (a React state).
 
 import { openFile, openFiles } from "../editor/open";
+import { portAllowed } from "../preview/allow";
+import { canForward, openForwarded } from "../preview/forward";
 import { openLocal, thisMachine } from "../preview/local";
 import { openPreview } from "../preview/open";
 import type { Answer } from "./resolve";
@@ -26,7 +28,11 @@ export function act(host: string, cwd: string, c: Cand, a: Answer): boolean {
       return true;
     case "app":
       // On this machine: the port itself, in a tab (preview/local.ts).
+      // Elsewhere, a port the person let the desk show: forwarded to
+      // this machine's dun-acp and opened there (preview/forward.ts);
+      // else the preview, which asks first.
       if (thisMachine(host)) openLocal(a.port!, a.urlPath);
+      else if (canForward(host) && portAllowed(host, a.port!)) openForwarded(host, a.port!, a.urlPath).catch(() => openPreview(host, { port: a.port!, urlPath: a.urlPath }));
       else openPreview(host, { port: a.port!, urlPath: a.urlPath });
       return true;
     case "text":

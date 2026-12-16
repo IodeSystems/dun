@@ -8,14 +8,21 @@ const previews: unknown[] = [];
 vi.mock("./open", () => ({ openPreview: (host: string, t: unknown) => previews.push([host, t]) }));
 let direct = "none";
 let on = false;
-vi.mock("../relay/app", () => ({ active: () => on, hostByLabel: (h: string) => (h === "laptop" ? { direct: { state: direct } } : undefined) }));
+vi.mock("../relay/app", () => ({
+  active: () => on,
+  get: () => ({ hosts: [{ label: "laptop" }, { label: "box" }] }),
+  hostByLabel: (h: string) => (h === "laptop" ? { direct: { state: direct } } : undefined),
+}));
+vi.mock("../net", () => ({ gwSocket: (u: string) => ({ url: u, close() {} }) }));
 const { act } = await import("../refs/act");
 const { thisMachine, localURL } = await import("./local");
+const { allowPort } = await import("./allow");
 
 const app = { ok: true, kind: "app", port: 5173, urlPath: "/login?x=1" } as any;
 const cand = { kind: "url" } as any;
 
 beforeEach(() => {
+  localStorage.clear();
   previews.length = 0;
   on = true;
   direct = "none";
@@ -40,6 +47,16 @@ describe("a localhost link", () => {
     }
     expect(opened).not.toHaveBeenCalled();
     expect(previews.length).toBe(3);
+    opened.mockRestore();
+  });
+
+  it("on another host, one the person allowed goes through this machine's dun-acp", () => {
+    const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+    direct = "connected"; // laptop is this machine
+    allowPort("box", 5173);
+    act("box", "/w", cand, app);
+    expect(opened).toHaveBeenCalledWith("about:blank", "_blank"); // the tab, before the forward listens
+    expect(previews).toEqual([]);
     opened.mockRestore();
   });
 

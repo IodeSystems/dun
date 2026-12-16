@@ -7,9 +7,10 @@
 // and the frame gets it as srcdoc, with no network. A port is shown only
 // after the person said yes for that host and port (allow.ts).
 
+import * as fwd from "./forward";
 import { thisMachine } from "./local";
 import { ChoiceList } from "../forms/ChoiceList";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
 import * as hostless from "../relay/app";
@@ -108,6 +109,7 @@ export function PreviewTile({ win }: { win: PreviewWin }) {
             In {win.host}'s browser
           </button>
         )}
+        {win.port && fwd.canForward(win.host) && <ForwardAct host={win.host} port={win.port} urlPath={win.urlPath} />}
         {win.port && thisMachine(win.host) && (
           <a className="pvAct" href={where} target="_blank" rel="noopener noreferrer" title="This browser is on the host: the port itself, in a new tab">
             {where.replace(/^http:\/\//, "")} ↗
@@ -127,5 +129,36 @@ export function PreviewTile({ win }: { win: PreviewWin }) {
         <iframe key={n} className="pvFrame" title={where} srcDoc={shown.doc} sandbox={SANDBOX} referrerPolicy="no-referrer" />
       )}
     </div>
+  );
+}
+
+/**
+ * A port on another host, at localhost on this machine through a forward
+ * (forward.ts): "Open here" starts one; an open one shows its local port,
+ * and × closes it.
+ */
+function ForwardAct({ host, port, urlPath }: { host: string; port: number; urlPath?: string }) {
+  const f = useSyncExternalStore(fwd.subscribe, () => fwd.forwardOf(host, port)?.bound ?? 0);
+  const [why, setWhy] = useState("");
+  const open = () => {
+    setWhy("");
+    fwd.openForwarded(host, port, urlPath).catch((e) => setWhy(String(e?.message ?? e)));
+  };
+  if (!f) {
+    return (
+      <button className="tbtn pvAct" title={why || `Forward ${host}'s localhost:${port} to this machine and open it in a tab, at its own origin`} onClick={open}>
+        Open here
+      </button>
+    );
+  }
+  return (
+    <span className="pvAct">
+      <a href={"#"} onClick={(e) => (e.preventDefault(), open())} title={`${host}'s localhost:${port}, forwarded to this machine`}>
+        localhost:{f} ↗
+      </a>
+      <button className="tbtn" aria-label="Close the forward" title="Close the forward: the port here stops listening" onClick={() => fwd.closeForward(`${host}:${port}`)}>
+        ×
+      </button>
+    </span>
   );
 }
