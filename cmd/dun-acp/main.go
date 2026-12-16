@@ -343,6 +343,7 @@ func serve(dir string, args []string) error {
 	// hosts") takes effect on its owner when the owner's log has it: dund
 	// folds the log again on each change.
 	sysHost.OnLogChange(func() { s.SystemChanged(ctx) })
+	s.EnableProfiles(sysHost, sysHost.Keys.SignPub()) // the isolation profiles' minimum (acpgw/profiles.go)
 	if err := enableTrust(ctx, dir, s, sysHost); err != nil {
 		log.Printf("dun-acp: trust: %v (the host's privileged steps are off)", err)
 	}

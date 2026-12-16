@@ -78,6 +78,9 @@ type Server struct {
 	// this host runs as its person's own user, or is not linked.
 	trust        *hosttrust.Service
 	trustSubject string
+	// profiles is the isolation profiles' minimum and confirmations
+	// (profiles.go); nil: none (EnableProfiles).
+	profiles *profileGate
 	// TrustRoot is where the machine's unit files are read from ("" is
 	// /): tests point it at a fake root.
 	TrustRoot string

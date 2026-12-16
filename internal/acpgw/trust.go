@@ -78,16 +78,13 @@ type trustAnswer struct {
 	Scripts []hosttrust.Script  `json:"scripts"`
 	Machine hosttrust.Machine   `json:"machine"`
 	Runs    []hosttrust.RunView `json:"runs"`
-	// Profiles is the seam for the sessions' box profiles (aw4
-	// i_1m9zsm0bh0bznfmgm0s9qp): the minimum a session here starts at,
-	// "" until that build sets it.
-	Profiles struct {
-		Minimum string `json:"minimum"`
-	} `json:"profiles"`
+	// Profiles is the sessions' isolation profiles (profiles.go): the
+	// minimum, and the sessions running looser than it.
+	Profiles profilesAnswer `json:"profiles"`
 }
 
 func (s *Server) trustState(r *http.Request) trustAnswer {
-	a := trustAnswer{Isolation: s.isolation(), Steps: []string{}, Scripts: []hosttrust.Script{}, Runs: []hosttrust.RunView{}}
+	a := trustAnswer{Isolation: s.isolation(), Steps: []string{}, Scripts: []hosttrust.Script{}, Runs: []hosttrust.RunView{}, Profiles: s.profilesState()}
 	if s.trust == nil {
 		a.Machine = hosttrust.Machine{Folders: []string{}, Hardening: []string{}}
 		return a

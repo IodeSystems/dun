@@ -1,0 +1,206 @@
+package acpgw
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/iodesystems/dun/internal/acpsys"
+	"github.com/iodesystems/dun/internal/isoprofile"
+)
+
+// fakeSysLog is a system's log the test writes: settings, and approved
+// changes as a host would have them.
+type fakeSysLog struct {
+	mu      sync.Mutex
+	st      *acpsys.LogState
+	entries []acpsys.Change
+}
+
+func (f *fakeSysLog) LogState() *acpsys.LogState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.st
+}
+
+func (f *fakeSysLog) LogCopy() *acpsys.LogCopy {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return &acpsys.LogCopy{Entries: append([]acpsys.Change(nil), f.entries...)}
+}
+
+func (f *fakeSysLog) set(subject string, v any) {
+	b, _ := json.Marshal(v)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.st.Settings[subject] = b
+}
+
+// approve adds an approved confirmation, signed by the device.
+func (f *fakeSysLog) approve(subject string, l isoprofile.Loosening) {
+	b, _ := json.Marshal(l)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.entries = append(f.entries, acpsys.Change{Op: acpsys.OpSet, Subject: subject, Value: b, By: []byte("device-key"),
+		Approvals: []acpsys.Approval{{Method: acpsys.ApproveTOTP, Host: []byte("host-key")}}})
+}
+
+func profileServer(t *testing.T) (*Server, *httptest.Server, *fakeSysLog, []byte) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	cfg := Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Env: map[string]string{fakeAgentEnv: "1"}, Dun: &yes}}}
+	s := NewServer(cfg, "tok", t.Logf)
+	s.Home = t.TempDir()
+	log := &fakeSysLog{st: &acpsys.LogState{Settings: map[string][]byte{},
+		Members: []acpsys.Member{{Kind: acpsys.KindDevice, Key: []byte("device-key"), Name: "laptop"}}}}
+	hostKey := []byte("0123456789abcdef0123456789abcdef")
+	s.EnableProfiles(log, hostKey)
+	hs := httptest.NewServer(s)
+	t.Cleanup(func() { hs.Close(); s.Close() })
+	return s, hs, log, hostKey
+}
+
+func stamp(t *testing.T, ref string) isoprofile.Stamp {
+	t.Helper()
+	s, err := isoprofile.Lookup(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// refusal is a JSON-RPC error's code and data.
+func refusal(t *testing.T, g got) (int, profileAsk) {
+	t.Helper()
+	var e struct {
+		Code int        `json:"code"`
+		Data profileAsk `json:"data"`
+	}
+	if json.Unmarshal(g.Error, &e) != nil {
+		t.Fatalf("no error: %s %s", g.Result, g.Error)
+	}
+	return e.Code, e.Data
+}
+
+// The minimum is the stricter of the system's and the host's; a new
+// session that names none starts at it; one below it is refused without
+// the person's confirmation, goes with it (once), and the Security
+// window lists it with who confirmed it.
+func TestProfileMinimumAndConfirmation(t *testing.T) {
+	s, hs, log, hostKey := profileServer(t)
+	host := acpsys.HostID(hostKey)
+	log.set(isoprofile.SystemSubject, stamp(t, "balanced"))
+	log.set(isoprofile.HostSubject(host), stamp(t, "secure"))
+	d := dial(t, hs)
+	d.init()
+
+	sid := d.newSession()
+	opened := strings.Join(texts(d.promptAll(sid, "opened")), "")
+	if !strings.Contains(opened, `"profile":"secure@`) {
+		t.Fatalf("a new session starts at the minimum: %s", opened)
+	}
+
+	newAt := func(meta map[string]any) got {
+		id := d.request("session/new", map[string]any{"cwd": "/tmp", "mcpServers": []any{}, "_meta": map[string]any{"dun": meta}})
+		g, _ := d.until("session/new answer", isResponse(id))
+		return g
+	}
+	code, ask := refusal(t, newAt(map[string]any{"profile": "open"}))
+	if code != codeProfileConfirm || ask.Need != "profile_confirmation" || ask.Subject != isoprofile.LoosenSubject(host) ||
+		ask.Profile != isoprofile.Ref(stamp(t, "open")) || ask.Minimum != isoprofile.Ref(stamp(t, "secure")) {
+		t.Fatalf("below the minimum, unconfirmed: %d %+v", code, ask)
+	}
+	if g := newAt(map[string]any{"profile": "paranoid"}); g.Error != nil {
+		t.Fatalf("tightening is free: %s", g.Error)
+	}
+
+	l := ask.Loosening
+	l.Request = "req-1"
+	log.approve(ask.Subject, l)
+	g := newAt(map[string]any{"profile": "open", "profileApproval": "req-1"})
+	if g.Error != nil {
+		t.Fatalf("confirmed: %s", g.Error)
+	}
+	var r struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(g.Result, &r)
+	if code, _ := refusal(t, newAt(map[string]any{"profile": "open", "profileApproval": "req-1"})); code != codeProfileConfirm {
+		t.Fatal("a confirmation is used once")
+	}
+	other := l
+	other.Request, other.Profile = "req-2", isoprofile.Ref(stamp(t, "loose"))
+	log.approve(ask.Subject, other)
+	if code, _ := refusal(t, newAt(map[string]any{"profile": "open", "profileApproval": "req-2"})); code != codeProfileConfirm {
+		t.Fatal("a confirmation of loose is not one of open")
+	}
+
+	ans := s.profilesState()
+	if ans.Effective != stamp(t, "secure") || !ans.System || len(ans.Profiles) != 5 {
+		t.Fatalf("profiles: %+v", ans)
+	}
+	found := false
+	for _, row := range ans.Sessions {
+		if row.Session == r.SessionID {
+			found = row.By == "laptop" && row.Method == acpsys.ApproveTOTP
+		}
+	}
+	if !found {
+		t.Fatalf("the confirmed session, with who confirmed it: %+v", ans.Sessions)
+	}
+	req, _ := http.NewRequest("GET", hs.URL+"/host/profiles", nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("GET /host/profiles: %v %v", resp, err)
+	}
+	resp.Body.Close()
+}
+
+// Widening a running session needs the person's confirmation even with
+// no minimum; tightening it does not.
+func TestProfileWideningMidSession(t *testing.T) {
+	_, hs, log, hostKey := profileServer(t)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSession()
+	d.promptAll(sid, "config") // the fake's options: the profile at secure
+	set := func(value, approval string) got {
+		p := map[string]any{"sessionId": sid, "configId": "profile", "value": value}
+		if approval != "" {
+			p["_meta"] = map[string]any{"dun": map[string]any{"profileApproval": approval}}
+		}
+		id := d.request("session/set_config_option", p)
+		g, _ := d.until("set answer", isResponse(id))
+		return g
+	}
+	code, ask := refusal(t, set("open", ""))
+	if code != codeProfileConfirm || ask.Session != sid || ask.From != isoprofile.Ref(stamp(t, "secure")) {
+		t.Fatalf("widening, unconfirmed: %d %+v", code, ask)
+	}
+	l := ask.Loosening
+	l.Request = "w-1"
+	log.approve(isoprofile.LoosenSubject(acpsys.HostID(hostKey)), l)
+	if g := set("open", "w-1"); g.Error != nil {
+		t.Fatalf("confirmed widening: %s", g.Error)
+	}
+	if g := set("paranoid", ""); g.Error != nil {
+		t.Fatalf("tightening is free: %s", g.Error)
+	}
+}
+
+func texts(gs []got) []string {
+	var out []string
+	for _, g := range gs {
+		out = append(out, chunkText(g))
+	}
+	return out
+}
