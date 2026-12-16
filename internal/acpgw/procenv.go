@@ -210,7 +210,7 @@ func (a *Agent) setupFor(sid, cwd string) setup {
 	if dun {
 		g, p = nil, nil // dun runs its own global and project layers
 	}
-	rs := resolveServers(g, p, s)
+	rs := a.store.hosted(resolveServers(g, p, s))
 	http := mcpHTTP(a.initRes)
 	var names []string
 	var mcpx []Resolved

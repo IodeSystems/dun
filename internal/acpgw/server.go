@@ -153,6 +153,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/resolve", s.serveResolve)  // preview.go
 	s.hostRoute("/preview/", s.servePreview) // preview.go
 	s.hostRoute("/forward/", s.serveForward) // forward.go
+	s.hostRoute("/shares", s.serveShares)    // shares.go
+	s.hostRoute("/shares/", s.serveShares)   // shares.go
 	return s
 }
 
