@@ -163,6 +163,15 @@ type ProviderConfig struct {
 	// TitleForUser false: no title_for_user field in the tools' schemas for this
 	// endpoint (a model that misbehaves with it); unset is the config's.
 	TitleForUser *bool `json:"title_for_user,omitempty"`
+	// AccountZDR is the host vouching that this provider's account keeps
+	// no data (an OpenAI or Anthropic org with zero data retention, a
+	// Bedrock account, an OpenRouter account set to ZDR, a local
+	// gateway): agentkit's Client.AccountZDR. Without it a session whose
+	// data policy is not off is refused on every provider but OpenRouter,
+	// a shared one and one on the person's own machines
+	// (internal/datapolicy). Set from the host's provider settings
+	// (ProviderOp account_zdr, the gateway's /setup-model).
+	AccountZDR bool `json:"account_zdr,omitempty"`
 }
 
 // ProviderList returns the logged-in providers. A config from before
@@ -270,7 +279,7 @@ func (c DunConfig) FreeName(base, u string) string {
 // or /model on any client, or to a role's saved pick, from /config or the
 // TUI's roles window (reset, effort).
 type ProviderOp struct {
-	Op    string `json:"op"` // login (replaces one of the same name), logout, use, rename, reset, effort
+	Op    string `json:"op"` // login (replaces one of the same name), logout, use, rename, reset, effort, account_zdr
 	Name  string `json:"name"`
 	Kind  string `json:"kind,omitempty"` // login: "" or "openai", the only kind so far
 	URL   string `json:"url,omitempty"`
@@ -287,6 +296,9 @@ type ProviderOp struct {
 	// NewName is rename's new name for Name (the login form fills a name in
 	// from the address; this is how it is changed).
 	NewName string `json:"new_name,omitempty"`
+	// AccountZDR is account_zdr's value for the provider Name: whether
+	// its account has zero data retention (ProviderConfig.AccountZDR).
+	AccountZDR bool `json:"account_zdr,omitempty"`
 }
 
 // ApplyProviderOp changes the logged-in providers and says what it did. It
@@ -327,6 +339,9 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 		old, exists := cfg.Named(name)
 		if exists && p.Key == "" {
 			p.Key = old.Key
+		}
+		if exists {
+			p.AccountZDR = old.AccountZDR // a login again is the same account
 		}
 		_, loggedIn := cfg.Active()
 		wasDefault := exists && cfg.ActiveName() == name
@@ -370,6 +385,21 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 			p = ProviderConfig{Name: name, Kind: ProviderOpenAI, URL: u, Key: strings.TrimSpace(op.Key)}
 		}
 		return applyUse(cfg, op, p)
+	case "account_zdr":
+		if _, ok := cfg.Named(name); !ok {
+			return "", errors.New("not logged in to " + name)
+		}
+		cfg.Providers = cfg.ProviderList()
+		for i := range cfg.Providers {
+			if cfg.Providers[i].Name == name {
+				cfg.Providers[i].AccountZDR = op.AccountZDR
+			}
+		}
+		if op.AccountZDR {
+			msg = name + ": this account has zero data retention"
+		} else {
+			msg = name + ": no zero data retention vouched for this account"
+		}
 	case "rename":
 		p, ok := cfg.Named(name)
 		if !ok {
@@ -400,7 +430,7 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 		}
 		msg = "renamed " + name + " to " + to
 	default:
-		return "", errors.New("no provider operation " + op.Op + " (login, logout, use, rename, reset, effort)")
+		return "", errors.New("no provider operation " + op.Op + " (login, logout, use, rename, reset, effort, account_zdr)")
 	}
 	if err := SaveConfig(cfg); err != nil {
 		return "", fmt.Errorf("failed to save config: %w", err)

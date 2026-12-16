@@ -114,6 +114,11 @@ func (s *session) requestMove(m proto.MoveRequest) {
 		if m.URL != "" {
 			args = setFlag(args, "--url", m.URL)
 		}
+		// A model move sets the data policy too: "" zero retention
+		// (proto.MoveRequest).
+		if dataFlagOK(m.Data) == nil {
+			args = setFlag(args, "--data", m.Data)
+		}
 		if flagOf(s.args, "--model") != flagOf(args, "--model") || flagOf(s.args, "--url") != flagOf(args, "--url") {
 			s.switching = true
 		}

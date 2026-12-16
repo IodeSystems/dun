@@ -7911,8 +7911,8 @@ docs/multi-host.md "Sharing providers and MCP servers" and dun-acp.md
   a guess). Calls under way when the cap is crossed finish.
 - **ZDR is the owner's vouch, per offer.** `zdr: true` says the owner
   vouches the provider keeps no data; a call that asks for it (`/p-zdr/`
-  or `X-Dun-ZDR: 1`) is refused without. No session has a ZDR policy yet,
-  so nothing asks today; the wire is ready for it.
+  or `X-Dun-ZDR: 1`) is refused without. Every session asks for it now
+  ("Zero data retention, always asked").
 - **Only model calls cross.** The owner's key opens more than a model
   (a LiteLLM key's info, an admin route): a provider offer reaches the
   model-call paths only.
@@ -7983,3 +7983,56 @@ aw4 issue i_1m9ykndjf8sfbj18z8dq9d; docs/dun-acp.md "A window per host
 - **Host windows are not listed under Windows** in the side bar: the
   host's row under Hosts opens it.
 
+## Zero data retention, always asked (Carl 2026-12-15)
+
+aw4 `i_1m9yt6q8eaxjja88apc7vs`; as built: dun-acp.md "The data policy".
+The issue asked for a Data row (off · no training · zero retention) per
+session; Carl then decided against any switch.
+
+- **ZDR on every request, no off switch.** Carl: "ZDR is REQUIRED by
+  default", then "There's no global ZDR on/off, it's always confirm
+  through." No config default, no ACP `data` option, no `dunctl agent run
+  --data`: the earlier Data row and per-session off were built and taken
+  out.
+- **The only way around it is the person's click on a pick.** Carl: "a
+  model that can't honour ZDR is NOT blocked in the type-ahead. Selecting
+  it warns … and the person can proceed." The engine for that pick runs
+  with `--data off`; any later switch drops the flag. The confirmation
+  rides on the ACP request's `_meta.dun.withoutZdr`, not as a value of
+  the option, so an editor that knows nothing of it is refused with the
+  words, never moved silently.
+- **A sub-agent on the session's own model shares its client**, so after
+  a confirmed pick it runs without ZDR too: it is the person's pick, not
+  a move to another model. On any other model a sub-agent's client asks
+  for ZDR, and a model that cannot honour it is refused. Carl wants such a
+  spawn asked about as a pick is; until that approval exists it is
+  refused (filed as a follow-up).
+- **No fallback loosens.** A tier that cannot honour ZDR falls to the
+  child default under the same policy, refused in turn if it cannot. A
+  side call whose tier cannot is on the session's model, as any tier
+  failure is (the session's model is the person's pick).
+- **A provider on the person's own machines counts as honouring ZDR**
+  (Carl confirmed 2026-12-15), shown "local: no retention outside your
+  hosts": loopback, private (10/8, 172.16/12, 192.168/16), the overlay
+  range (100.64/10), link-local and unique-local addresses, and a name
+  every address of which is one of those (resolved, kept five minutes).
+  One switch, `datapolicy.LocalCounts`. A public name is not known to
+  stay local and does not count. AccountZDR stays the switch for a cloud
+  account.
+- **A shared provider counts as honouring it**: its calls go on the
+  owner's `/p-zdr/` route (the path, not the header: agentkit has no
+  per-client header), and the owner refuses what it cannot vouch for.
+  Under no_train too, since the owner's one term is zdr and it is the
+  stricter.
+- **The bridge marks by an explicit `noZdr`**, not by an absent `data`
+  list, so an engine older than the policy marks nothing rather than
+  everything.
+- **no_train is kept, not offered.** agentkit has it (OpenRouter's
+  `data_collection: deny`); ZDR implies it. `--data no_train` is taken
+  by the engine; no UI sets it.
+- **What agentkit gates that dun does not choose**: under a policy,
+  agentkit also refuses the non-chat requests that carry data
+  (embeddings, tokenize, the context probe) unless AccountZDR, so an
+  OpenRouter provider without `account_zdr` loses those (the context
+  window is then the configured or default one). The ragd embedder runs
+  in its own process and does not carry the policy yet (a follow-up).

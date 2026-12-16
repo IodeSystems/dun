@@ -50,3 +50,15 @@ func TestCheckArgs_Profile(t *testing.T) {
 		}
 	}
 }
+
+// --data is the engine's data policy (internal/datapolicy).
+func TestCheckArgs_Data(t *testing.T) {
+	for _, a := range [][]string{{"--data", "off"}, {"--data=zdr"}} {
+		if err := checkArgs(a); err != nil {
+			t.Errorf("%v: %v", a, err)
+		}
+	}
+	if err := checkArgs([]string{"--data", "maybe"}); err == nil {
+		t.Error("--data maybe taken")
+	}
+}

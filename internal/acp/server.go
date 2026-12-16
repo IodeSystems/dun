@@ -457,7 +457,7 @@ func (a *Agent) SetSessionConfigOption(ctx context.Context, p sdk.SetSessionConf
 		return sdk.SetSessionConfigOptionResponse{}, err
 	}
 	s.presence()
-	opts, err := s.setConfig(ctx, string(p.ValueId.ConfigId), string(p.ValueId.Value))
+	opts, err := s.setConfig(ctx, string(p.ValueId.ConfigId), string(p.ValueId.Value), withoutZDR(p.ValueId.Meta))
 	if err != nil {
 		return sdk.SetSessionConfigOptionResponse{}, err
 	}

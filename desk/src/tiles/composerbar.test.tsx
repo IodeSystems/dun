@@ -195,3 +195,71 @@ describe("the model's type-ahead", () => {
     ]);
   });
 });
+
+// Zero data retention (docs/dun-acp.md "The data policy"): dun marks the
+// models that cannot honour it; picking one asks first, and the session
+// running without it shows on the weight icon and in the Data line.
+const zdrModel = (data: "zdr" | "off", current = "q35") =>
+  toConfig([
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: current,
+      _meta: { dun: { data } },
+      options: [
+        { value: "q35", name: "local-qwen4-35b-a3b" },
+        { value: "free", name: "free-model", _meta: { dun: { noZdr: "no ZDR", warn: "free-model can't honour zero data retention: openrouter may keep this session's data" } } },
+      ],
+    },
+  ]);
+
+describe("zero data retention in the weight popover", () => {
+  it("marks a no-ZDR model and asks before using it; Cancel leaves it", () => {
+    show({ config: zdrModel("zdr") });
+    act(() => byLabel("Model and thinking")!.click());
+    const rows = [...host.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(rows[0].querySelector(".cNoZdr")).toBeNull();
+    expect(rows[1].querySelector(".cNoZdr")!.textContent).toBe("no ZDR");
+    expect(host.querySelector(".cPopData")!.textContent).toBe("Data: zero retention");
+    act(() => rows[1].click());
+    expect(sent).toEqual([]); // nothing without the person's click
+    const ask = host.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    expect(ask.textContent).toContain("free-model can't honour zero data retention: openrouter may keep this session's data");
+    const btns = [...ask.querySelectorAll("button")].map((b) => b.textContent);
+    expect(btns).toEqual(["Cancel", "Use it without ZDR"]); // the primary on the right
+    act(() => ask.querySelectorAll("button")[0].click());
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("uses it without ZDR on the person's confirmation, saying so on the request", () => {
+    show({ config: zdrModel("zdr") });
+    act(() => byLabel("Model and thinking")!.click());
+    act(() => host.querySelectorAll<HTMLElement>('[role="option"]')[1].click());
+    act(() => host.querySelector<HTMLElement>('[role="alertdialog"] button.primary')!.click());
+    expect(sent).toContainEqual(["session/set_config_option", { sessionId: "s1", configId: "model", value: "free", _meta: { dun: { withoutZdr: true } } }]);
+  });
+
+  it("picks a model that honours ZDR at once", () => {
+    show({ config: zdrModel("zdr", "free") });
+    act(() => byLabel("Model and thinking")!.click());
+    act(() => host.querySelectorAll<HTMLElement>('[role="option"]')[0].click());
+    expect(sent).toContainEqual(["session/set_config_option", { sessionId: "s1", configId: "model", value: "q35" }]);
+  });
+
+  it("marks the weight icon while the session runs without ZDR", () => {
+    show({ config: zdrModel("off", "free") });
+    const w = byLabel("Model and thinking")!;
+    expect(w.getAttribute("aria-label")).toBe("Model and thinking: free-model · no ZDR");
+    expect(w.querySelector(".cDot")).toBeTruthy();
+    act(() => w.click());
+    expect(host.querySelector(".cPopData.off")!.textContent).toBe("Data: not zero retention, on free-model (your choice)");
+  });
+
+  it("draws no mark while ZDR holds", () => {
+    show({ config: zdrModel("zdr") });
+    expect(byLabel("Model and thinking")!.querySelector(".cDot")).toBeNull();
+  });
+});

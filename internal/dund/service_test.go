@@ -457,7 +457,7 @@ func TestSwitchModelKeepsOtherFlags(t *testing.T) {
 	ses, _ := svc.Get(alice, id)
 	_, sub, _ := ses.log.Subscribe(ses.log.Last(), 1000)
 	defer sub.Close()
-	if err := svc.SwitchModel(alice, id, "http://new", "b"); err != nil {
+	if err := svc.SwitchModel(alice, id, "http://new", "b", ""); err != nil {
 		t.Fatal(err)
 	}
 	next(t, sub, "ready")
@@ -465,7 +465,7 @@ func TestSwitchModelKeepsOtherFlags(t *testing.T) {
 	if got := a[len(a)-1]; !slices.Equal(got, []string{"--worktree", "--model", "b", "--url", "http://new", "--resume", id}) {
 		t.Fatalf("args: %v", got)
 	}
-	if err := svc.SwitchModel(bob, id, "http://x", "c"); err != ErrNoSession {
+	if err := svc.SwitchModel(bob, id, "http://x", "c", ""); err != ErrNoSession {
 		t.Fatalf("bob: %v", err)
 	}
 }
@@ -519,5 +519,35 @@ func TestSubscribeFromAnotherEpochGetsASnapshot(t *testing.T) {
 		if snap != nil || len(replay) == 0 || replay[0].Seq != 3 || replay[0].Epoch != ses.log.Epoch() {
 			t.Fatalf("epoch %q: snap=%v replay=%v", epoch, snap != nil, types(replay))
 		}
+	}
+}
+
+// A model switch sets --data: "off" only on the person's confirmation of a
+// model that cannot honour zero retention; the next switch asks for it
+// again (removes the flag). A value that is no policy is refused.
+func TestSwitchModelSetsTheDataPolicy(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	id, _ := svc.Create(alice, t.TempDir(), []string{"--model", "a"}, "")
+	ses, _ := svc.Get(alice, id)
+	_, sub, _ := ses.log.Subscribe(ses.log.Last(), 1000)
+	defer sub.Close()
+	if err := svc.SwitchModel(alice, id, "http://free", "f", "off"); err != nil {
+		t.Fatal(err)
+	}
+	next(t, sub, "ready")
+	a := sp.spawnArgs()
+	if got := a[len(a)-1]; !slices.Equal(got, []string{"--model", "f", "--url", "http://free", "--data", "off", "--resume", id}) {
+		t.Fatalf("args: %v", got)
+	}
+	if err := svc.SwitchModel(alice, id, "http://a", "m", ""); err != nil {
+		t.Fatal(err)
+	}
+	next(t, sub, "ready")
+	a = sp.spawnArgs()
+	if got := a[len(a)-1]; slices.Contains(got, "--data") {
+		t.Fatalf("args after a switch back: %v", got)
+	}
+	if err := svc.SwitchModel(alice, id, "http://a", "m", "maybe"); err == nil {
+		t.Fatal("a data value that is no policy was taken")
 	}
 }

@@ -17,9 +17,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
 
 	"github.com/iodesystems/agentkit/agent"
+	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/heartbeat"
 	"github.com/iodesystems/dun/internal/textfmt"
@@ -68,10 +70,11 @@ type subAgent struct {
 	num      int
 	prompt   string
 	model    string
-	provider string // "" is the parent session's
-	tier     string // the tier that picked its model (tiers.go); "" none did
-	note     string // why it is not on the model or tier asked for ("" it is); said once, in the spawn result
-	effort   string // "" is the saved /effort level
+	provider string         // "" is the parent session's
+	tier     string         // the tier that picked its model (tiers.go); "" none did
+	note     string         // why it is not on the model or tier asked for ("" it is); said once, in the spawn result
+	effort   string         // "" is the saved /effort level
+	data     llm.DataPolicy // its data policy (datapolicy.go): its parent's or stricter
 	// effective is the level its requests send (its effort, or the saved
 	// level it inherits, clamped to its model; roles.go), for the strip and
 	// dun ps; why says why it is not the level asked for.
@@ -609,6 +612,9 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	cfg.Client = cc.client
 	cfg.ChildModel = cc.model
 	cfg.Effort = cc.effort
+	// The child's data policy: its client's, never looser than its
+	// parent's (datapolicy.go).
+	cfg.DataPolicy = datapolicy.Stricter(parent.cfg.DataPolicy, cc.data)
 	if cc.provider != "" {
 		// A child on another provider: its grandchildren default to it too,
 		// and it reports its own endpoint and provider.
@@ -662,6 +668,8 @@ type childRun struct {
 	fellBack string
 	// step is a step spawn's step and rules (agents.go); nil otherwise.
 	step *stepSpawn
+	// data is the data policy the client carries (datapolicy.go).
+	data llm.DataPolicy
 }
 
 // stepOf is the plan step a run works, "" for none.
@@ -685,16 +693,44 @@ func (r childRun) name() string {
 // on rather than what was asked for. A model on another provider has no
 // fallback: an error is the spawn's.
 func (h *Harness) clientFor(provider, model string) (childRun, error) {
-	parent := childRun{client: h.cfg.Client, model: h.cfg.ChildModel}
+	return h.clientForUnder(provider, model, h.cfg.DataPolicy)
+}
+
+// clientForUnder is clientFor under data policy p (datapolicy.go). Under
+// a policy stricter than h's the parent's client is no fallback: it would
+// loosen the child's policy. A provider that cannot honour p is refused.
+func (h *Harness) clientForUnder(provider, model string, p llm.DataPolicy) (childRun, error) {
+	parent := childRun{client: h.cfg.Client, model: h.cfg.ChildModel, data: h.cfg.DataPolicy}
+	stricter := p != h.cfg.DataPolicy
 	if provider == "" {
-		if model == "" {
+		// The session's own client: the person's pick, under the policy
+		// they confirmed it with.
+		if model == "" && !stricter {
 			return parent, nil
 		}
-		if h.cfg.ClientFor == nil {
+		if !h.honours("", p) {
+			return childRun{}, &datapolicy.Error{Policy: p, Model: orStr(model, orStr(h.cfg.ChildModel, h.cfg.Endpoint.Model))}
+		}
+		if model == "" {
+			model = orStr(h.cfg.ChildModel, h.cfg.Endpoint.Model)
+		}
+		if !h.canBuildClients() {
+			if stricter {
+				return childRun{}, &datapolicy.Error{Policy: p, Model: model}
+			}
 			parent.fellBack = "this session builds no client for another model"
 			return parent, nil
 		}
-		c, err := h.cfg.ClientFor("", model)
+		c, err := h.buildClientUnder("", model, p)
+		if stricter || datapolicy.IsRefusal(err) {
+			if err != nil {
+				return childRun{}, err
+			}
+			if c.Runner == nil {
+				return childRun{}, fmt.Errorf("no client for %s", model)
+			}
+			return childRun{client: c.Runner, model: model, endpoint: c.Endpoint, data: p}, nil
+		}
 		if err != nil || c.Runner == nil {
 			parent.fellBack = "no client for " + model
 			if err != nil {
@@ -702,22 +738,22 @@ func (h *Harness) clientFor(provider, model string) (childRun, error) {
 			}
 			return parent, nil
 		}
-		return childRun{client: c.Runner, model: model, endpoint: c.Endpoint}, nil
+		return childRun{client: c.Runner, model: model, endpoint: c.Endpoint, data: p}, nil
 	}
 	if model == "" {
 		return childRun{}, fmt.Errorf("provider %q needs a model: name one of its models", provider)
 	}
-	if h.cfg.ClientFor == nil {
+	if !h.canBuildClients() {
 		return childRun{}, fmt.Errorf("this session cannot run a child on another provider")
 	}
-	c, err := h.cfg.ClientFor(provider, model)
+	c, err := h.buildClientUnder(provider, model, p)
 	if err != nil {
 		return childRun{}, err
 	}
 	if c.Runner == nil {
 		return childRun{}, fmt.Errorf("provider %q: no client for %s", provider, model)
 	}
-	return childRun{client: c.Runner, provider: provider, model: model, endpoint: c.Endpoint}, nil
+	return childRun{client: c.Runner, provider: provider, model: model, endpoint: c.Endpoint, data: p}, nil
 }
 
 // spawnAgentFor starts a child and registers it. The child is RUNNING when
@@ -784,10 +820,13 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// child default for this spawn, said in the result (note): one bad tier
 	// must not stop every spawn.
 	note := role.Note
+	// Zero retention (datapolicy.go), for the tier and for the child
+	// default alike: neither loosens it.
+	policy := h.cfg.DataPolicy
 	var run childRun
 	var err error
 	if note == "" {
-		run, err = h.clientFor(role.Provider, role.Model)
+		run, err = h.clientForUnder(role.Provider, role.Model, policy)
 		switch {
 		case err != nil && role.Tier == "":
 			return nil, err
@@ -804,7 +843,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		if err := checkEffort(role); err != nil {
 			return nil, err
 		}
-		if run, err = h.clientFor(role.Provider, role.Model); err != nil {
+		if run, err = h.clientForUnder(role.Provider, role.Model, policy); err != nil {
 			return nil, fmt.Errorf("%s; the child default: %w", note, err)
 		}
 	}
@@ -859,7 +898,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	if run.step != nil {
 		noted = run.step.noted
 	}
-	sa := &subAgent{step: stepOf(run), noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
+	sa := &subAgent{step: stepOf(run), noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
 
 	// Start on a background context: a child outlives the TURN that spawned it
 	// (that is the whole point of an async spawn), so tying it to the caller's
@@ -1314,7 +1353,7 @@ func (h *Harness) restoreAgents() (resumed []*subAgent, cut map[int]bool) {
 		rec := loadAgentState(path)
 		sa := &subAgent{
 			num: num, parent: h, state: agentStopped, restore: path,
-			prompt: rec.Prompt, iso: loadIsolation(path), tier: rec.Tier, model: rec.Model, provider: rec.Provider, effort: loadedEffort(rec.Effort),
+			prompt: rec.Prompt, iso: loadIsolation(path), tier: rec.Tier, model: rec.Model, provider: rec.Provider, effort: loadedEffort(rec.Effort), data: llm.DataPolicy(rec.Data),
 			callID: rec.CallID, cleared: rec.Cleared,
 		}
 		if sa.prompt == "" {
@@ -1358,6 +1397,7 @@ type agentRecord struct {
 	Provider string `json:"provider,omitempty"` // "" is the parent session's
 	Tier     string `json:"tier,omitempty"`     // "" no tier picked its model
 	Effort   string `json:"effort,omitempty"`   // "" is the saved /effort level
+	Data     string `json:"data,omitempty"`     // its data policy; "" its parent's
 	Prompt   string `json:"prompt,omitempty"`   // as asked: the transcript's first message has the isolation brief too
 	// CallID is the parent's agent tool call that spawned the child: what
 	// lets a replayed history name the child on that call (agentSpawns).
@@ -1379,7 +1419,7 @@ func agentFile(sessionFile string) string {
 // a child that was running then must resume as one that was.
 func (s *subAgent) saveState() {
 	s.mu.Lock()
-	rec, closed := agentRecord{State: string(s.state), Model: s.model, Provider: s.provider, Tier: s.tier, Effort: s.effort, Prompt: s.prompt, CallID: s.callID, Cleared: s.cleared}, s.closed
+	rec, closed := agentRecord{State: string(s.state), Model: s.model, Provider: s.provider, Tier: s.tier, Effort: s.effort, Data: string(s.data), Prompt: s.prompt, CallID: s.callID, Cleared: s.cleared}, s.closed
 	path := s.restore
 	if s.h != nil {
 		path = s.h.cfg.SessionFile
@@ -1495,10 +1535,10 @@ func (h *Harness) resumeAgent(sa *subAgent) string {
 		sa.mu.Unlock()
 		return fmt.Sprintf("agent #%d is already running.", sa.num)
 	}
-	provider, model, effort := sa.provider, sa.model, sa.effort
+	provider, model, effort, data := sa.provider, sa.model, sa.effort, sa.data
 	sa.mu.Unlock()
 
-	run, err := h.clientFor(provider, model)
+	run, err := h.clientForUnder(provider, model, datapolicy.Stricter(h.cfg.DataPolicy, data))
 	if err != nil {
 		return fmt.Sprintf("agent #%d could not be resumed: %v", sa.num, err)
 	}

@@ -64,6 +64,9 @@ type ModelStatus struct {
 	// KeySet says the active provider's key is saved. The key itself is
 	// never reported.
 	KeySet bool `json:"keySet,omitempty"`
+	// AccountZDR says the host vouches the active provider's account
+	// keeps no data (dunconfig.ProviderConfig.AccountZDR).
+	AccountZDR bool `json:"accountZdr,omitempty"`
 }
 
 // dunModelStatus reads dun's own config (the gateway process's $DUN_HOME,
@@ -76,6 +79,9 @@ func dunModelStatus(a AgentConfig) *ModelStatus {
 	}
 	c := dunconfig.LoadConfigFile(dunconfig.ConfigPath())
 	st := &ModelStatus{Provider: c.Provider, KeySet: c.Key != ""}
+	if p, ok := c.Active(); ok {
+		st.AccountZDR = p.AccountZDR
+	}
 	if m := strings.TrimSpace(c.Model); m != "" {
 		st.Model, st.Configured = m, true
 	}
@@ -85,11 +91,15 @@ func dunModelStatus(a AgentConfig) *ModelStatus {
 
 // setupModelRequest is POST /setup-model's body: `dun --setup`'s steps as
 // a form. Key is optional (an endpoint may not need one, and a re-setup
-// of a URL that already has a saved key keeps that key).
+// of a URL that already has a saved key keeps that key). AccountZDR,
+// when given, is the host vouching this account keeps no data (the
+// provider's "this account has ZDR", docs/dun-acp.md "The data policy");
+// absent, a re-setup keeps what was saved.
 type setupModelRequest struct {
-	URL   string `json:"url"`
-	Key   string `json:"key"`
-	Model string `json:"model"`
+	URL        string `json:"url"`
+	Key        string `json:"key"`
+	Model      string `json:"model"`
+	AccountZDR *bool  `json:"accountZdr,omitempty"`
 }
 
 // setupModelAnswer is what the route replies; it echoes no key.
@@ -100,6 +110,7 @@ type setupModelAnswer struct {
 	Model      string `json:"model"`
 	KeySet     bool   `json:"keySet"`
 	Configured bool   `json:"configured"`
+	AccountZDR bool   `json:"accountZdr"`
 }
 
 // setupModelMaxBody bounds the form; a URL, a key and a model are small.
@@ -143,6 +154,10 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 		if p.Key == "" {
 			p.Key = old.Key // a re-setup without a key keeps the saved one
 		}
+		p.AccountZDR = old.AccountZDR
+	}
+	if req.AccountZDR != nil {
+		p.AccountZDR = *req.AccountZDR
 	}
 	c.Use(p, req.Model)
 	if err := dunconfig.SaveConfig(c); err != nil {
@@ -155,7 +170,7 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 		keys = "key saved"
 	}
 	s.Logf("dun-acp: model setup from a desk: %s (url %s, model %s, %s)", dunconfig.ConfigPath(), req.URL, req.Model, keys)
-	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, URL: req.URL, Model: req.Model, KeySet: p.Key != "", Configured: true})
+	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, URL: req.URL, Model: req.Model, KeySet: p.Key != "", Configured: true, AccountZDR: p.AccountZDR})
 }
 
 // validEndpointURL reports whether u is an http(s) URL naming a host.

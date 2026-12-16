@@ -75,7 +75,7 @@ func (h *Harness) sideRunner(kind string, fallback agent.LLMRunner) agent.LLMRun
 // sideRunnerRaw is sideRunner without the guard (sideguard.go) or the trace
 // (trace.go): the tier's runner, or fallback.
 func (h *Harness) sideRunnerRaw(kind string, fallback agent.LLMRunner) agent.LLMRunner {
-	if h.cfg.ClientFor == nil {
+	if !h.canBuildClients() {
 		return fallback
 	}
 	c := h.resolver(context.Background()).side(kind, RoleArg{})
@@ -86,7 +86,9 @@ func (h *Harness) sideRunnerRaw(kind string, fallback agent.LLMRunner) agent.LLM
 	if c.Tier == "" {
 		return fallback
 	}
-	cl, err := h.cfg.ClientFor(c.Provider, c.Model)
+	// Under the session's policy: a tier that cannot honour it is the
+	// session's model, which carries the same policy (datapolicy.go).
+	cl, err := h.buildClient(c.Provider, c.Model)
 	if err != nil || cl.Runner == nil {
 		log.Printf("dun: side call %s: tier %s (%s): %v; on the session's model", kind, c.Tier, c.Model, err)
 		return fallback

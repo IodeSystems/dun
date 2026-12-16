@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
@@ -20,7 +21,14 @@ func visionConfig(vr dunconfig.Resolved, url, model string, usageFor func(url, k
 	if !vr.On() {
 		return v
 	}
-	c := llm.NewClient(vr.URL, vr.Key, vr.Model)
+	// Zero retention, as every client but the confirmed main's
+	// (internal/datapolicy): the images it reads are the session's data.
+	pc, _ := dunconfig.LoadConfig().ProviderAt(vr.URL)
+	if pc.URL == "" {
+		pc.URL = vr.URL
+	}
+	c := llm.NewClient(datapolicy.RouteURL(pc, vr.URL, datapolicy.Default), vr.Key, vr.Model)
+	datapolicy.Client(c, pc, datapolicy.Default)
 	c.OnUsage = usageFor(vr.URL, vr.Key, vr.Model)
 	v.Describer, v.DescriberModel = c, vr.Model
 	return v

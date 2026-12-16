@@ -99,6 +99,7 @@ export interface ConfigChoice {
   name: string;
   description?: string;
   group?: string;
+  meta?: any; // its _meta: dun's {"dun": {"noZdr": "no ZDR", "warn": "…"}} on a model that cannot honour zero retention
 }
 
 interface ConfigBase {
@@ -241,8 +242,8 @@ export function toConfig(list: any): ConfigOption[] {
     const choices: ConfigChoice[] = [];
     for (const c of o.options) {
       if (Array.isArray(c?.options)) {
-        for (const g of c.options) if (typeof g?.value === "string") choices.push({ value: g.value, name: g.name ?? g.value, description: g.description, group: c.name ?? c.group });
-      } else if (typeof c?.value === "string") choices.push({ value: c.value, name: c.name ?? c.value, description: c.description });
+        for (const g of c.options) if (typeof g?.value === "string") choices.push({ value: g.value, name: g.name ?? g.value, description: g.description, group: c.name ?? c.group, meta: g._meta ?? undefined });
+      } else if (typeof c?.value === "string") choices.push({ value: c.value, name: c.name ?? c.value, description: c.description, meta: c._meta ?? undefined });
     }
     out.push({ ...base, type: "select", current: String(o.currentValue ?? ""), choices });
   }

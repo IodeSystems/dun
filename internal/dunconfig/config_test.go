@@ -52,3 +52,33 @@ func TestMaskKey(t *testing.T) {
 		}
 	}
 }
+
+// account_zdr saves the host's word that a provider's account keeps no
+// data; a login again to it keeps it.
+func TestAccountZDROp(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	if _, err := ApplyProviderOp(ProviderOp{Op: "login", Name: "oa", URL: "https://api.openai.com/v1", Key: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "account_zdr", Name: "oa", AccountZDR: true}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := LoadConfig().Named("oa"); !p.AccountZDR {
+		t.Fatalf("not saved: %+v", p)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "login", Name: "oa", URL: "https://api.openai.com/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := LoadConfig().Named("oa"); !p.AccountZDR || p.Key != "k" {
+		t.Fatalf("a login again lost it: %+v", p)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "account_zdr", Name: "oa"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := LoadConfig().Named("oa"); p.AccountZDR {
+		t.Fatal("not turned off")
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "account_zdr", Name: "nope", AccountZDR: true}); err == nil {
+		t.Fatal("a provider not logged in")
+	}
+}

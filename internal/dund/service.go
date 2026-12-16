@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/procstat"
 	"log"
 	"os"
@@ -784,16 +785,30 @@ func (ses *session) notEmptyLocked() string {
 }
 
 // SwitchModel restarts a session's engine on another model and provider
-// URL, keeping its other flags.
-func (s *Service) SwitchModel(principal, id, url, model string) error {
+// URL, keeping its other flags. data is its --data: "" zero retention, the
+// default; "off" the person's confirmation for this model (proto.SwitchModel).
+func (s *Service) SwitchModel(principal, id, url, model, data string) error {
+	if err := dataFlagOK(data); err != nil {
+		return err
+	}
 	ses, err := s.Get(principal, id)
 	if err != nil {
 		return err
 	}
 	ses.mu.Lock()
-	args := setFlag(setFlag(ses.args, "--model", model), "--url", url)
+	args := setFlag(setFlag(setFlag(ses.args, "--model", model), "--url", url), "--data", data)
 	ses.mu.Unlock()
 	return s.Restart(principal, id, args)
+}
+
+// dataFlagOK checks a switch's data policy: "" (zero retention) or a
+// policy dun knows.
+func dataFlagOK(data string) error {
+	if data == "" {
+		return nil
+	}
+	_, err := datapolicy.Parse(data)
+	return err
 }
 
 // flagOf is a --name value (either spelling) in args, "" when absent.

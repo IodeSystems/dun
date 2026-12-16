@@ -912,6 +912,11 @@ in `desk/src/tiles/composer.ts`):
   filters by any part of a choice's name or group; ↑ ↓ move, Enter picks,
   Esc closes), thinking as a short choice list under it, any other
   option of the agent's after that.
+  A model that cannot honour zero data retention is marked "no ZDR";
+  picking one asks first (Cancel left, "Use it without ZDR" right). A
+  quiet Data line says "zero retention", or "not zero retention, on
+  <model> (your choice)" with an amber dot on the icon while the session
+  runs on such a pick ("The data policy" below).
 - **The plan**: its entries, `done/total` inside the button, an amber dot
   while the agent asks the person something. Not drawn for an empty plan.
 - **Context and cost**, just before Send: the whole percent (14px), then
@@ -4442,6 +4447,72 @@ with an `Origin` refused): `GET /share/state` (host, offers, received),
   issue's proposal): refused. A peer provider, or a server named
   `<host>:<id>`, has no definition on its user, so it cannot be offered
   there.
+
+## The data policy (as built)
+
+Carl 2026-12-15 (aw4 `i_1m9yt6q8eaxjja88apc7vs`): "can we configure zdr on
+our weight model effort configuration?", then "ZDR is REQUIRED by
+default", then "There's no global ZDR on/off, it's always confirm
+through." agentkit v0.51.0 carries the policy (`llm.DataPolicy`,
+`Client.AccountZDR`, refusal before send: `llm.ErrDataPolicyUnsupported`);
+dun's side is `internal/datapolicy`. Decisions: decisions.md "Zero data
+retention, always asked".
+
+- **Every request asks for zero data retention**: the session's turns,
+  its folds and side calls, its sub-agents', the vision describer's. There
+  is no setting, option or flag a person sets to turn it off.
+- **The one exception is a pick.** A model whose provider cannot honour
+  ZDR is marked; using it is the person's confirmation of that model,
+  each time it is picked: the new engine runs with `--data off`, and the
+  next switch to any model asks for ZDR again. A model, a sub-agent spawn
+  or a fallback never moves a session to such a model: it is refused,
+  "no ZDR route for <model>". Asking the person on a spawn, as on a pick,
+  is a follow-up (aw4).
+- **Who can honour it** (`datapolicy.Honours`, the gate agentkit applies):
+  a provider whose account the host vouches for (`account_zdr` on the
+  provider in `config.json`); a shared provider (`kind: peer`: its calls go
+  on the owner's `/p-zdr/` route and the owner refuses what it cannot
+  honour, its 403 read as "no ZDR route for <model>"); a provider on the
+  person's own machines ("local: no retention outside your hosts":
+  loopback, a private, link-local, overlay or unique-local address, or a
+  name that resolves only to those); OpenRouter, the one endpoint with a
+  request flag (its host is openrouter.ai, or the provider's reasoning
+  dialect is named openrouter). Everything else is refused before a byte is
+  sent.
+- **The refusal** reads "no ZDR route for <model>" wherever it surfaces: a
+  turn's error (agentkit's refusal, OpenRouter's "no endpoints matching
+  your data policy", a sharing owner's `zdr_not_honoured`), a spawn, a
+  tier that fell to the child default and could not either, a model switch
+  without the confirmation.
+
+### On the wire
+
+- The models event's providers (`proto.ModelProvider`) carry `data`
+  (`["no_train","zdr"]`: what they can honour), `noZdr` (true: they
+  cannot honour ZDR), `accountZdr` and `dataNote` ("this account has ZDR",
+  "local: no retention outside your hosts", "shared: its owner decides",
+  "OpenRouter: ZDR endpoints only"). An engine older than these sends
+  none, and nothing is marked.
+- The settings event's `data`: `zdr`, or absent (off: a confirmed pick, or
+  an engine older than the policy).
+- ACP: the model option's `_meta.dun.data` is `"zdr"` or `"off"`; a model
+  choice that cannot honour ZDR has `_meta.dun = {"noZdr": "no ZDR",
+  "warn": "<model> can't honour zero data retention: <provider> may keep
+  this session's data"}` and a description starting "no ZDR: " for an
+  editor that reads no `_meta`. `session/set_config_option` on the model
+  to such a choice is refused (-32602, "no ZDR route for <model>: confirm
+  this model without zero data retention to use it") unless the request
+  carries `_meta: {"dun": {"withoutZdr": true}}`. There is no `data`
+  option.
+- dund: `switch_model` gains `data` (`""` zero retention, `"off"` the
+  confirmed pick), which sets or removes the engine's `--data` flag;
+  `move_request` with a model does the same, so `/model` from any client
+  is back on ZDR. `--data` is an allowed engine flag (off, no_train, zdr).
+- The host's provider setting: `ProviderOp` `{"op": "account_zdr",
+  "name": "<provider>", "account_zdr": true|false}` (the engine's
+  providers control, the TUI's writer), and the gateway's `POST
+  /setup-model` takes `accountZdr` (absent: keep what is saved; its answer
+  and `/agents`' `dun` status carry `accountZdr`).
 
 ## Messages between sessions (as built)
 
