@@ -641,6 +641,9 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	cfg.OnAgentEntry = nil
 	cfg.OnJobs = nil // hooked to the parent's OnAgentJobs (subAgent.hook)
 	cfg.OnAgentJobs = nil
+	// The parent's worn skills are its own; a child wears what its run
+	// names (dunctl agent run --skill), and its parent says so.
+	cfg.WearSkills, cfg.OnSkillNote = nil, nil
 	if cc.step != nil {
 		stepChildConfig(&cfg, *cc.step)
 	}

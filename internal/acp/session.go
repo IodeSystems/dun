@@ -602,6 +602,11 @@ func (s *session) handle(ev proto.Event) {
 		if p.Kind == "media" && p.Text != "" {
 			s.update(sdk.UpdateAgentThoughtText(p.Text + "\n"))
 		}
+		// A skill worn or taken off (harness/skillwear.go): a line, as
+		// the machinery's are.
+		if p.Kind == "skill" && p.Text != "" {
+			s.update(sdk.UpdateAgentThoughtText("[dun] " + p.Text + "\n"))
+		}
 	case *proto.ImageRefused:
 		s.onImageRefused(p)
 	case *proto.Until:

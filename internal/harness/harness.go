@@ -201,6 +201,12 @@ type Config struct {
 	// window set for a model is filed under it, and an OpenAI-compatible
 	// model list is asked with it (window.go).
 	Endpoint Endpoint
+	// WearSkills are skills the session starts wearing (skillwear.go): a
+	// sub-agent's dunctl agent run --skill.
+	WearSkills []string
+	// OnSkillNote tells the person a worn skill was put on or taken off
+	// (skillwear.go): a line for the transcript.
+	OnSkillNote func(msg string)
 	// SystemNote is appended to the system prompt: what this run's caller
 	// expects (dun -p "task": an answer after a delimiter, answer.go).
 	SystemNote string
@@ -772,6 +778,12 @@ type Harness struct {
 	// prompts (skills.go). Guarded by srvMu.
 	catalog map[string]mcpCatalog
 
+	// The skills the session wears (skillwear.go), in the order put on,
+	// and their texts as last read.
+	wornMu    sync.Mutex
+	worn      []string
+	wornCache map[string]string
+
 	// The local skills as last seen by CheckSkills.
 	skillMu    sync.Mutex
 	skillSeen  bool
@@ -1258,6 +1270,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// The Session is published under turnMu: a server still starting in the
 	// background rebuilds the tools from its own goroutine, under the same
 	// lock, and must see either no Session or this one.
+	h.loadWorn() // the worn skills, before the first system prompt (skillwear.go)
 	h.turnMu.Lock()
 	h.Session = sess
 	h.applyPending.Store(false)

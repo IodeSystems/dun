@@ -335,9 +335,9 @@ dunctl plan needs N --set 1,3|none      (replace step N's needs)
 dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
 dunctl plan go [--dry]                  (every step that can go, to a sub-agent; --dry: the list only)
 dunctl plan set-agent-max [n]           (agents.max for this session, as /limits agents; no n: show it)
-dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-3.9|low|medium|high|…] | tell N "<msg>" | stop N | ls
+dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-3.9|low|medium|high|…] [--skill <name>[,<name>]] | tell N "<msg>" | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off] [--match RE] [--ignore RE] [--heartbeat 5m]
-dunctl skill ls | show <name>   (the skills the session can use: ~/.claude/skills, ~/.dun/skills, MCP, project; /skill off hides one)
+dunctl skill ls [--all] | show <name> | use <name> | drop <name>   (the skills the session can use: ~/.claude/skills, Claude Code plugins, ~/.dun/skills, MCP, project; /skill off hides one; --all: every skill's state and every SKILL.md skipped, with why)
 dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
 dunctl session [show] | parent   (this session's facts; a sub-agent's parent and step)
 dunctl sessions                  (the user's other live root sessions under dund; read only)
@@ -385,6 +385,43 @@ editor's `/<name>`) sends `harness.SkillUse`, and a skill the skills index surfa
 to run `dunctl skill show <name>`; both named the removed skill tool until 2026-12-08. The
 `/skill` modes (listed, surfaced) chose whether the skill tool listed the skills; with the
 tool gone they change nothing, and are kept so a settings file naming one still loads.
+
+**Where skills come from** (`skills.go`, `skillplugins.go`), lowest first, a later one winning
+on a name: `~/.claude/skills` (and its claude.ai `synced/` buckets), Claude Code's installed
+plugins, `$DUN_HOME/skills`, extensions', MCP servers, then the project's `skills/` (only
+when its root AGENTS.md or CLAUDE.md names that directory, as llama.cpp's does),
+`.claude/skills` and `.dun/skills`. A plugin is installed when
+`~/.claude/plugins/installed_plugins.json` lists it (a project or local install only in its
+project) and enabled unless an `enabledPlugins` entry says false (`~/.claude/settings.json`,
+then the project's `.claude/settings.json` and `settings.local.json`); its skills are
+`<installPath>/skills/*/SKILL.md` and the paths its `.claude-plugin/plugin.json` `skills`
+names, each named `<plugin>:<skill>`, source `plugin <name>`, as Claude Code names them.
+`~/.claude/plugins/marketplaces` is a catalogue, not installs, and is not read. All of it is
+read only. A SKILL.md that is not a skill says why (`SkippedSkills`): bad frontmatter (no
+block, no name, no description), unreadable, a name a later root has too, a disabled plugin;
+the marketplaces count as one entry. `/skill` shows them (the switch list's status pane, the
+engine's text) and `dunctl skill ls --all` lists them all. The frontmatter reader takes a
+description wrapped onto the lines below its key, quoted or plain (a plugin's math-olympiad
+skill had one and was dropped as having none).
+
+**The person's `/<name>`**: in the TUI, as in an ACP editor, each skill that is on is a
+command, `/<name> [what for]`, the turn `harness.SkillUse` sends; a name one of dun's
+commands has keeps the command, and the skill is `/skill <name>`. A skill command runs by its
+whole name only (a prefix of one is never taken for it, so `/re` stays `/resume`), the
+palette lists them once a letter is typed (a plugin's also by the part after its colon), and
+`/help` counts them. `/skill` keeps the list, the switches, the modes and the drafts.
+
+**Wearing a skill** (`skillwear.go`, Carl 2026-12-15): `dunctl skill use <name>` (alias
+`wear`) prints the skill's text and puts it into the session's system prompt, under "Skills
+you wear", from the next turn until `dunctl skill drop <name>`. A compaction folds the
+conversation, never the system prompt, and the names are kept beside the log
+(`<session>.skills-worn.json`), so a resumed session wears them again. The text is read
+when the prompt is built and kept until a skill on disk changes. Refused: a skill that is
+off, the user's own (`disable-model-invocation`), and more than 128 KB of worn text in all.
+The person sees a dim line per change (`◆ wearing the skill …`; the engine's
+`notification` kind `skill`), the worn ones in `/skill` and the catalog (`proto.Skill.worn`).
+`dunctl agent run --skill a,b` starts a sub-agent wearing them (`Config.WearSkills`); a
+child does not inherit its parent's. The person's `/<name>` keeps its meaning: one turn.
 
 #### Skill extraction
 

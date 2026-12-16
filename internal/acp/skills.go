@@ -11,8 +11,8 @@ import (
 )
 
 // Skills as the editor's commands (docs/acp.md "Skills"). dun's engine
-// sends its skills in the catalog event; the TUI offers them through its
-// own /skill, which the engine's command list does not carry. Here each
+// sends its skills in the catalog event, which the engine's command list
+// does not carry; the TUI offers each as /<name> too (tui/catalog.go). Here each
 // skill that is on is a command of its own, /<name>, beside dun's: chosen,
 // it sends the turn the TUI's /skill <name> [text] sends (harness.SkillUse),
 // so the model loads it with `dunctl skill show <name>`. A skill whose name
@@ -98,6 +98,9 @@ func commandList(c *proto.Commands, dund []proto.CommandSpec, skills []proto.Ski
 		if k.UserOnly {
 			d += " (a skill only you start)"
 		}
+		if k.Worn {
+			d = "(worn) " + d
+		}
 		out = append(out, sdk.AvailableCommand{Name: name, Description: d, Input: hint("[what for]")})
 	}
 	return out
@@ -156,6 +159,9 @@ func skillListing(skills []proto.Skill) string {
 		b.WriteString("- " + k.Name + ": " + k.Description)
 		if k.UserOnly {
 			b.WriteString(" (only you start it)")
+		}
+		if k.Worn {
+			b.WriteString(" (worn: in the agent's instructions)")
 		}
 		b.WriteString("\n")
 	}

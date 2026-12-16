@@ -125,7 +125,8 @@ func TestCatalog_PromptsBecomeSlashCommands(t *testing.T) {
 	m.noteCatalog(evMsg{"prompts": []any{map[string]any{"server": "corp", "name": "review",
 		"arguments": []any{map[string]any{"name": "path", "required": true}, map[string]any{"name": "focus"}}}},
 		"skills": []any{map[string]any{"name": "deploy", "description": "ship it", "source": "user"}}})
-	if !m.commandNamed("corp:review") || len(m.allSlash()) != len(SlashCommands)+len(tuiRuns)+1 {
+	// The prompt, and the skill as /deploy (catalog.go skillCmds).
+	if !m.commandNamed("corp:review") || !m.commandNamed("deploy") || len(m.allSlash()) != len(SlashCommands)+len(tuiRuns)+2 {
 		t.Fatal("the prompt is not a command")
 	}
 	var c slashCmd

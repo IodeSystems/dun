@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -460,8 +461,9 @@ func memoriesListing(ms []memory.Info, on bool) string {
 // /skill can list them and each prompt can be a slash command.
 func catalogEvent(h *harness.Harness) *proto.Catalog {
 	c := &proto.Catalog{Skills: []proto.Skill{}, Prompts: []proto.Prompt{}}
+	worn := h.WornSkills()
 	for _, s := range h.Skills() {
-		c.Skills = append(c.Skills, proto.Skill{Name: s.Name, Description: s.Description, Source: s.Source, UserOnly: s.UserOnly, Off: !h.SkillOn(s.Name)})
+		c.Skills = append(c.Skills, proto.Skill{Name: s.Name, Description: s.Description, Source: s.Source, UserOnly: s.UserOnly, Off: !h.SkillOn(s.Name), Worn: slices.Contains(worn, s.Name)})
 	}
 	for _, p := range h.Prompts() {
 		pp := proto.Prompt{Server: p.Server, Name: p.Name, Description: p.Description}

@@ -311,7 +311,18 @@ func (m tuiModel) paletteMatches() []slashCmd {
 	word := strings.TrimPrefix(strings.Fields(m.input.Value() + " ")[0], "/")
 	typed := strings.TrimPrefix(strings.TrimSpace(m.input.Value()), "/")
 	var out []slashCmd
+	skills := m.skillCmds()
 	for _, c := range m.allSlash() {
+		if skills[c.Name] {
+			// A skill, once a letter is typed: by its name, or a plugin
+			// skill's name after its plugin ("brain" finds
+			// superpowers:brainstorming).
+			_, short, _ := strings.Cut(c.Name, ":")
+			if word != "" && (strings.HasPrefix(c.Name, word) || short != "" && strings.HasPrefix(short, word)) {
+				out = append(out, c)
+			}
+			continue
+		}
 		if strings.Contains(c.Name, " ") {
 			// A subcommand listed on its own (/mcp add): matched by all the
 			// words typed, so "/mcp tools" is not it.
@@ -341,6 +352,7 @@ func (m *tuiModel) runSlash(v string) tea.Cmd {
 	var hit *slashCmd
 	n := 0
 	cmds := m.allSlash()
+	skills := m.skillCmds()
 	// run counts the command (cmdstats) unless it went to the engine as a
 	// slash line, which counts it there.
 	run := func(name string, f func() tea.Cmd) tea.Cmd {
@@ -360,7 +372,8 @@ func (m *tuiModel) runSlash(v string) tea.Cmd {
 		if cmds[i].Name == name { // exact wins outright
 			return run(name, func() tea.Cmd { return cmds[i].run(m, fields[1:]) })
 		}
-		if strings.HasPrefix(cmds[i].Name, name) && !debugCommands[cmds[i].Name] {
+		// A skill runs by its whole name only (skillCmds).
+		if strings.HasPrefix(cmds[i].Name, name) && !debugCommands[cmds[i].Name] && !skills[cmds[i].Name] {
 			hit = &cmds[i]
 			n++
 		}
@@ -448,16 +461,23 @@ func (m *tuiModel) showHelp(debug bool) {
 	var b strings.Builder
 	b.WriteString(stHeader.Render("commands"))
 	hidden := 0
+	skills := m.skillCmds()
 	for _, c := range m.allSlash() {
 		if debugCommands[c.Name] && !debug {
 			hidden++
 			continue
+		}
+		if skills[c.Name] {
+			continue // counted below: /skill lists them
 		}
 		usage := "/" + c.Name
 		if c.args != "" {
 			usage += " " + c.args
 		}
 		b.WriteString("\n  " + stCmd.Render(usage) + "  " + StDim.Render(c.desc))
+	}
+	if len(skills) > 0 {
+		b.WriteString("\n\n  " + StDim.Render(textfmt.Plural(len(skills), "skill")+" — /<name> [what for] runs one; /skill lists them"))
 	}
 	if hidden > 0 {
 		b.WriteString("\n\n  " + StDim.Render(textfmt.Plural(hidden, "debug command")+" hidden — /help --debug shows them"))

@@ -18,3 +18,18 @@ func TestSplitFrontmatter_TheShapesSkillFilesUse(t *testing.T) {
 		t.Error("plain text")
 	}
 }
+
+// A description wrapped onto the lines below its key, quoted (a plugin's
+// math-olympiad skill) or plain, is read whole; a nested map is not a value.
+func TestSplitFrontmatter_WrappedValues(t *testing.T) {
+	meta, _ := Split("---\nname: m\ndescription:\n  \"Solve it, with 'quotes'\n  over lines.\"\nmetadata:\n  k: v\nplain: one\n  two\nkeep: |2-\n  kept\n---\n")
+	if meta["description"] != "Solve it, with 'quotes' over lines." {
+		t.Errorf("quoted wrap: %q", meta["description"])
+	}
+	if meta["metadata"] != "" || meta["k"] != "" {
+		t.Errorf("nested: %q", meta)
+	}
+	if meta["plain"] != "one two" || meta["keep"] != "kept" {
+		t.Errorf("plain wrap, block indicator: %q", meta)
+	}
+}

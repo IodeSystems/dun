@@ -341,7 +341,7 @@ func TestDocsPreparer_SourceLabels(t *testing.T) {
 	skill := func(id string) (skillHit, bool) {
 		if id == skillDoc {
 			return skillHit{Skill: Skill{Name: "docs", Description: "editable docs",
-				Root: skillRootLabel(filepath.Dir(filepath.Dir(skillDoc)), "user")}}, true
+				Root: skillRootLabel(skillRoot{dir: filepath.Dir(filepath.Dir(skillDoc)), source: "user"})}}, true
 		}
 		return skillHit{}, false
 	}
@@ -403,7 +403,7 @@ func TestSkillRootLabel(t *testing.T) {
 		{"/p/.dun/skills", "project", "project .dun/skills"},
 		{"/x/skills", "extension raglit", "extension raglit"},
 	} {
-		if got := skillRootLabel(tc.dir, tc.source); got != tc.want {
+		if got := skillRootLabel(skillRoot{dir: tc.dir, source: tc.source}); got != tc.want {
 			t.Errorf("skillRootLabel(%q, %q) = %q, want %q", tc.dir, tc.source, got, tc.want)
 		}
 	}

@@ -374,12 +374,13 @@ these showed nothing in the editor (i_1m99h9epd9wgnp38dak8ey).
 
 ### Skills
 
-The TUI offers skills through its own `/skill`, which the engine's command
-list does not carry; before 2026-12-08 an editor saw no skill, and
-`/skill <name>` reached the model as plain text. The bridge now offers
-them from the session's `catalog` event (the skills the engine found from
-the session's cwd: `.dun/skills`, `.claude/skills`, `~/.dun/skills`,
-`~/.claude/skills`, MCP servers), each that is on as a command of its own:
+Before 2026-12-08 an editor saw no skill, and `/skill <name>` reached the
+model as plain text. The bridge now offers them from the session's
+`catalog` event (the skills the engine found from the session's cwd:
+`.dun/skills`, `.claude/skills`, a repo's `skills/` its AGENTS.md or
+CLAUDE.md names, `~/.dun/skills`, `~/.claude/skills`, Claude Code's
+installed plugins as `<plugin>:<skill>`, MCP servers), each that is on as
+a command of its own; the TUI does the same since 2026-12-15:
 
 - `/<name>` per skill, its description the skill's. A user-only skill
   (`disable-model-invocation: true`) is offered too: a person starting it
@@ -408,8 +409,11 @@ bash's PATH, the session's `DUN_*` variables, and the project root the
 ACP cwd (checked end to end 2026-12-08: `dunctl skill ls` and `show` find
 the cwd's `.dun/skills`). The list is sent again whenever the skills
 change: on disk (the engine's poll, `CheckSkills`) or switched on or off
-(the engine sends the catalog after a skills switch). Code:
-`internal/acp/skills.go`.
+(the engine sends the catalog after a skills switch), and when the
+session puts a skill on or takes one off (`dunctl skill use|drop`): a
+worn skill's command says `(worn)` first, and the change is a thought
+line, `[dun] wearing the skill <name>: …` (the engine's `notification`,
+kind `skill`). Code: `internal/acp/skills.go`.
 
 ### dund's commands
 
