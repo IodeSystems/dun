@@ -1674,7 +1674,12 @@ resource. Proxied resources have a LRU." Decisions: docs/decisions.md
   - **html**: a card ("HTML", name, path, size, "open on box" when a
     preview is open there); a click opens a **preview window**.
   - **app** (a port): a card ":5173 localhost:5173"; a click opens a
-    preview window, which first asks.
+    preview window, which first asks. When the session's host is the
+    machine this browser runs on (the desk is served by its gateway on
+    loopback, or the app's loopback path to it is connected), a click
+    opens `http://localhost:5173/…` in a tab of its own instead: the app
+    at its own origin, so cookies, OAuth redirects and devtools work as
+    it expects (Carl 2026-12-15; `desk/src/preview/local.ts`).
   - **text**: the link opens the editor, at the line when one was given.
   - **dir** and **other**: the link opens the files window there.
   - An explicit `[text](path)` keeps its old meaning (the editor) until

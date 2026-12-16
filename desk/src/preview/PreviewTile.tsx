@@ -7,6 +7,7 @@
 // and the frame gets it as srcdoc, with no network. A port is shown only
 // after the person said yes for that host and port (allow.ts).
 
+import { thisMachine } from "./local";
 import { ChoiceList } from "../forms/ChoiceList";
 import { useEffect, useState } from "react";
 import { hostPath } from "../hosts";
@@ -23,10 +24,8 @@ export const SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-e
 
 type Shown = { url: string; doc?: undefined } | { doc: string; url?: undefined };
 
-const loopbackHere = () => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname);
 
 export function PreviewTile({ win }: { win: PreviewWin }) {
-  const self = store.useStore((s) => s.host);
   const [allowed, setAllowed] = useState(() => !win.port || portAllowed(win.host, win.port));
   const [shown, setShown] = useState<Shown | null>(null);
   const [err, setErr] = useState("");
@@ -109,7 +108,7 @@ export function PreviewTile({ win }: { win: PreviewWin }) {
             In {win.host}'s browser
           </button>
         )}
-        {win.port && loopbackHere() && win.host === self && (
+        {win.port && thisMachine(win.host) && (
           <a className="pvAct" href={where} target="_blank" rel="noopener noreferrer" title="This browser is on the host: the port itself, in a new tab">
             {where.replace(/^http:\/\//, "")} ↗
           </a>

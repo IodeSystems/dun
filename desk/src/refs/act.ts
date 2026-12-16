@@ -4,6 +4,7 @@
 // window. An image opens the viewer, which is the caller's (a React state).
 
 import { openFile, openFiles } from "../editor/open";
+import { openLocal, thisMachine } from "../preview/local";
 import { openPreview } from "../preview/open";
 import type { Answer } from "./resolve";
 import type { Cand } from "./scan";
@@ -24,7 +25,9 @@ export function act(host: string, cwd: string, c: Cand, a: Answer): boolean {
       openPreview(host, { path: a.path! });
       return true;
     case "app":
-      openPreview(host, { port: a.port!, urlPath: a.urlPath });
+      // On this machine: the port itself, in a tab (preview/local.ts).
+      if (thisMachine(host)) openLocal(a.port!, a.urlPath);
+      else openPreview(host, { port: a.port!, urlPath: a.urlPath });
       return true;
     case "text":
       openFile(host, a.path!, { line: c.kind === "path" ? c.line : undefined });
