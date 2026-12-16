@@ -253,3 +253,54 @@ func (h *Harness) wornBlock() string {
 	}
 	return b.String()
 }
+
+// stepSkills checks a plan step's skills (planfile.MetaSkills): each one
+// in reach, on and the model's to wear, as a sub-agent will wear it. The
+// names, trimmed and each once, in order; the first that is not wearable
+// is the error.
+func (h *Harness) stepSkills(names []string) ([]string, error) {
+	var out []string
+	for _, n := range names {
+		if n = strings.TrimSpace(n); n == "" || slices.Contains(out, n) {
+			continue
+		}
+		if _, err := h.wearable(n); err != nil {
+			return nil, fmt.Errorf("skills: %w", err)
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+// DropSkill is the person's /skill drop <name> (cmd/dun/skillcmd.go): the
+// skill leaves the session's instructions from its next turn on. The
+// answer is the person's line, so no OnSkillNote line beside it; the
+// caller sends the catalog again, whose worn marks follow.
+func (h *Harness) DropSkill(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	h.wornMu.Lock()
+	worn := slices.Clone(h.worn)
+	i := slices.Index(h.worn, name)
+	if i >= 0 {
+		h.worn = slices.Delete(h.worn, i, i+1)
+		worn = slices.Clone(h.worn)
+	}
+	h.wornMu.Unlock()
+	if i < 0 {
+		list := strings.Join(worn, ", ")
+		if list == "" {
+			return "", errors.New("the agent wears no skill (dunctl skill use puts one on)")
+		}
+		if name == "" {
+			return "", errors.New("which skill: /skill drop <name> (worn: " + list + ")")
+		}
+		return "", fmt.Errorf("the agent does not wear the skill %s (worn: %s)", name, list)
+	}
+	h.saveWorn(worn)
+	h.applyTools()
+	// The model put it on (or a dispatch did) and would wear it again on
+	// its own reading of the old result: it is told, with its next turn.
+	h.AsideWith("[skill] The user took off the skill "+name+": it is no longer in your instructions. "+
+		"Do not put it on again (dunctl skill use) unless the user asks.", AsideOpts{Key: "skill-drop-" + name, Tag: "skill"})
+	return "took off the skill " + name + ": it leaves the agent's instructions from its next turn on", nil
+}

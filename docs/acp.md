@@ -396,7 +396,8 @@ a command of its own; the TUI does the same since 2026-12-15:
   the mode; `on|off|unset <name|glob> [--global|--project|--session]` and
   `mode listed|surfaced|unset [--scope]` switch them (the catalog follows,
   and with it this list); a skill that is off, or part of a name, is
-  answered; `drafts|show|approve|reject …` are the skill drafts' review.
+  answered; `drop <name>` takes off a skill the agent wears (the catalog
+  follows); `drafts|show|approve|reject …` are the skill drafts' review.
   With an older engine, whose list has no `/skill`, the bridge offers its
   own: alone it lists the skills that are on, and the drafts' words go to
   the engine.
@@ -411,7 +412,8 @@ the cwd's `.dun/skills`). The list is sent again whenever the skills
 change: on disk (the engine's poll, `CheckSkills`) or switched on or off
 (the engine sends the catalog after a skills switch), and when the
 session puts a skill on or takes one off (`dunctl skill use|drop`): a
-worn skill's command says `(worn)` first, and the change is a thought
+worn skill's command says `(worn; /skill drop <name> takes it off)` first
+(`(worn)` with an older engine, which has no drop), and the change is a thought
 line, `[dun] wearing the skill <name>: …` (the engine's `notification`,
 kind `skill`). Code: `internal/acp/skills.go`.
 

@@ -132,6 +132,17 @@ func rankChoices(query string, cands []argChoice) []argChoice {
 // skillChoices completes /skill's name. Free text after the name is not
 // completed.
 func skillChoices(m *tuiModel, arg string) *argList {
+	// drop <name>: the skills the agent wears, when no skill is named drop.
+	if q, ok := strings.CutPrefix(arg, "drop "); ok && !strings.ContainsAny(q, " \t\n") &&
+		!slices.ContainsFunc(m.skills, func(s catalogSkill) bool { return s.Name == "drop" }) {
+		var cands []argChoice
+		for _, s := range m.skills {
+			if s.Worn {
+				cands = append(cands, argChoice{value: "drop " + s.Name, label: s.Name, source: s.Source + " · worn", desc: s.Description})
+			}
+		}
+		return &argList{rankChoices(q, cands), len(cands), "worn skills"}
+	}
 	if strings.ContainsAny(arg, " \t\n") {
 		return nil
 	}

@@ -7711,6 +7711,35 @@ load them in the agent." Design in `docs/sessions.md` "Skills".
   not read; they are now. `/skill` and `dunctl skill ls --all` now say why
   each SKILL.md is skipped.
 
+## Skills: the person's drop, a plan step's skills (2026-12-15)
+
+Follow-ups of the entry above (issue i_1m9ym2r934x45qfd9mvayn). Design in
+`docs/sessions.md` "Skills", `docs/plan-format.md` "Fields".
+
+- **`/skill drop <name>`, the engine's**: one place for the TUI and an ACP
+  editor (the engine's `skill` control), as the rest of `/skill` is since
+  2026-12-09. `drop`, the word `dunctl skill drop` has, so the person and
+  the agent say the same thing; a skill named drop is still run by `/skill
+  drop`.
+- **The agent is told** (an aside with its next turn): the system prompt
+  only loses the block, and the `use` result in the conversation still
+  says "you wear it"; an untold agent may put it on again.
+- **One line, the answer**: `DropSkill` sends no `◆` note beside it (the
+  agent's own `use|drop` still does): two lines for one act is noise.
+- **Over ACP, in the worn skill's own command description**, where the
+  editor shows it: no extra command per worn skill (the list would grow by
+  one per skill worn, and `/skill drop` completes nothing there). Only with
+  the engine's `/skill`: an older engine has no drop.
+- **`skills:` a step field, the step's names first, then `--skill`**: the
+  field is the plan's word on how the step is done, the call's adds to it.
+- **Checked where dun knows the skills**: the parser does not (it reads a
+  file another planner wrote, often away from the session), so `plan add`
+  refuses (the issue's "a clear error"), a file edit or import is warned
+  (an import refused for one unknown name would refuse a whole plan written
+  elsewhere), and a dispatch refuses, as `--skill` does.
+- **A sub-agent's only**: the main agent working a step it was handed is
+  not made to wear skills mid-session; it wears what it put on itself.
+
 ## The side bar's data rides /sessions and a pushed note (2026-12-15)
 
 The side bar draws every session with its cost, last title_for_user, state

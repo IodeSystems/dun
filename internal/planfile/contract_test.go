@@ -3,6 +3,8 @@ package planfile
 import (
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/agentkit/taskgraph"
 )
 
 // The step contract's lines (risks, files, provides) parse into Meta, write
@@ -29,6 +31,30 @@ func TestContractFields(t *testing.T) {
 	}
 	if CheckCommand(n.DoneWhen) != "go test ./..." || CheckCommand("tests pass") != "" || CheckCommand("`open") != "" {
 		t.Error("CheckCommand")
+	}
+}
+
+// The skills field (the skills a sub-agent on the step wears) parses into
+// a list, writes back, and survives a merge from the text.
+func TestSkillsField(t *testing.T) {
+	text := "# Plan: g\n\n## 1 [ ] a\neffort: low · agent: sub · Skills: tdd, plug:review\ndone when: `true`\n"
+	g, probs := Parse(text)
+	if len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	if got := strings.Join(Skills(g.Get("1")), "|"); got != "tdd|plug:review" {
+		t.Errorf("skills: %q", got)
+	}
+	md := Markdown(g)
+	if !strings.Contains(md, "\nskills: tdd, plug:review\n") {
+		t.Errorf("markdown:\n%s", md)
+	}
+	again, err := Check(g, md)
+	if err != nil || len(Skills(again.Get("1"))) != 2 {
+		t.Errorf("round trip: %v %+v", err, again.Get("1"))
+	}
+	if Skills(&taskgraph.Node{}) != nil {
+		t.Error("none given")
 	}
 }
 

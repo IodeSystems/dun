@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/dun/internal/planfile"
 )
 
 // skillHome points userHomeDir at a temp home with ~/.claude/skills holding
@@ -131,5 +133,119 @@ func TestSkillWear_AgentRunSkill(t *testing.T) {
 	}
 	if len(notes) != 1 || !strings.Contains(notes[0], "agent #1 on step 1 wears the skill tdd") {
 		t.Errorf("notes: %q", notes)
+	}
+}
+
+// The person's /skill drop (DropSkill): the skill leaves the system prompt
+// and the record, the model is told with its next turn, and no OnSkillNote
+// line doubles the answer the person gets.
+func TestSkillWear_PersonDrops(t *testing.T) {
+	skillHome(t, map[string]string{"tdd": "---\nname: tdd\ndescription: test first\n---\nRED GREEN"})
+	var notes []string
+	h, _ := harness(t, func(c *Config) {
+		c.WearSkills = []string{"tdd"}
+		c.OnSkillNote = func(m string) { notes = append(notes, m) }
+	})
+	if !strings.Contains(h.Session.System, "RED GREEN") {
+		t.Fatalf("not worn:\n%s", h.Session.System)
+	}
+	if _, err := h.DropSkill("nope"); err == nil || !strings.Contains(err.Error(), "does not wear the skill nope (worn: tdd)") {
+		t.Errorf("not worn: %v", err)
+	}
+	out, err := h.DropSkill("tdd")
+	if err != nil || !strings.Contains(out, "took off the skill tdd") {
+		t.Fatalf("drop: %q %v", out, err)
+	}
+	if strings.Contains(h.Session.System, "RED GREEN") || len(h.WornSkills()) != 0 {
+		t.Errorf("still worn: %v\n%s", h.WornSkills(), h.Session.System)
+	}
+	if _, err := os.Stat(h.wornFile()); !os.IsNotExist(err) {
+		t.Errorf("record kept: %v", err)
+	}
+	if len(notes) != 0 {
+		t.Errorf("notes: %q", notes)
+	}
+	h.noteMu.Lock()
+	told := false
+	for _, q := range h.queue {
+		told = told || strings.Contains(q.text, "The user took off the skill tdd")
+	}
+	h.noteMu.Unlock()
+	if !told {
+		t.Error("the model is not told")
+	}
+	if _, err := h.DropSkill("tdd"); err == nil || !strings.Contains(err.Error(), "wears no skill") {
+		t.Errorf("drop again: %v", err)
+	}
+}
+
+// A plan step's skills field: dunctl plan add refuses a skill that is not
+// in reach or is off, writes the field it takes, and dunctl plan go starts
+// the step's sub-agent wearing them.
+func TestSkillWear_PlanStepSkills(t *testing.T) {
+	skillHome(t, map[string]string{
+		"tdd":    "---\nname: tdd\ndescription: test first\n---\nRED GREEN",
+		"hidden": "---\nname: hidden\ndescription: switched off\n---\ny",
+	})
+	h, _ := harness(t)
+	tok := h.control.token
+	off := false
+	if _, err := h.SetSwitch("skills", "hidden", "session", &off); err != nil {
+		t.Fatal(err)
+	}
+	add := func(skills ...string) string {
+		_, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok", "skills": skills})
+		return msg
+	}
+	if msg := add("nope"); !strings.Contains(msg, `skills: no skill "nope"`) {
+		t.Errorf("unknown: %q", msg)
+	}
+	if msg := add("hidden"); !strings.Contains(msg, "skills: the skill hidden is switched off") {
+		t.Errorf("off: %q", msg)
+	}
+	if n := len(h.currentPlan().Nodes); n != 0 {
+		t.Fatalf("a refused step was added: %d", n)
+	}
+	if msg := add("tdd", " tdd"); msg != "" {
+		t.Fatalf("add: %q", msg)
+	}
+	if sec := planfile.Section(h.currentPlan(), "1"); !strings.Contains(sec, "\nskills: tdd\n") {
+		t.Errorf("section:\n%s", sec)
+	}
+	if out, _ := ctlCall(t, h, tok, "plan.go", map[string]any{"dry": true}); !strings.Contains(out, "wearing tdd") {
+		t.Errorf("go --dry: %q", out)
+	}
+	out, msg := ctlCall(t, h, tok, "plan.go", nil)
+	if msg != "" || !strings.Contains(out, "wearing the skill tdd") {
+		t.Fatalf("go: %q %q", out, msg)
+	}
+	sa := h.agentByID(1)
+	sa.mu.Lock()
+	child := sa.h
+	sa.mu.Unlock()
+	if got := child.WornSkills(); len(got) != 1 || got[0] != "tdd" || !strings.Contains(child.Session.System, "RED GREEN") {
+		t.Errorf("child wears %v", got)
+	}
+}
+
+// A skills field written in the file (an import, an edit) is not refused:
+// the Plan check warns, and agent run --step refuses the step until it is
+// fixed.
+func TestSkillWear_PlanStepSkillsInFile(t *testing.T) {
+	skillHome(t, map[string]string{"tdd": "---\nname: tdd\ndescription: test first\n---\nRED GREEN"})
+	h, _ := harness(t)
+	out, err := h.PlanImport("# Plan: g\n\n## 1 [ ] child work\neffort: low · agent: sub · skills: tdd, nope\ndone when: `true`\n", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `step 1: skills: nope: no skill "nope"`) {
+		t.Errorf("import: %q", out)
+	}
+	_, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"})
+	if !strings.Contains(msg, `step 1's skills: nope: no skill "nope"`) {
+		t.Errorf("agent run: %q", msg)
+	}
+	if h.agentByID(1) != nil {
+		t.Error("a child started")
 	}
 }

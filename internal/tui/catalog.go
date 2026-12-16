@@ -272,6 +272,14 @@ func skillSlash(m *tuiModel, args []string) tea.Cmd {
 		}
 		return nil
 	}
+	// drop <name>: the person takes off a skill the agent wears; the
+	// engine answers (cmd/dun/skillcmd.go) and sends the catalog again.
+	if len(args) > 0 && args[0] == "drop" && !slices.ContainsFunc(m.skills, func(s catalogSkill) bool { return s.Name == "drop" }) {
+		if !m.proc.controlCmd("skill", strings.Join(args, " ")) {
+			m.append(StErr.Render("no engine right now — /reconnect first"))
+		}
+		return nil
+	}
 	if len(args) > 0 && skillVerb(m.skills, args[0]) {
 		if len(args) >= 2 { // a name or glob, or a mode: complete
 			if !m.proc.controlCmd("switches", "skills "+strings.Join(args, " ")) {

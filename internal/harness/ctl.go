@@ -296,6 +296,7 @@ type planParams struct {
 	Tier      string   `json:"tier"`
 	Model     string   `json:"model"`
 	Skill     []string `json:"skill"`
+	Skills    []string `json:"skills"` // plan add: the step's skills field
 	Dry       bool     `json:"dry"`
 	// CheckTimeout bounds plan.close's done-when check (a Go duration or seconds).
 	CheckTimeout string `json:"check_timeout"`
@@ -353,13 +354,20 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	}
 	srv.Handle("plan.add", plan(func(h *Harness, p planParams) (string, error) {
 		var added *taskgraph.Node
-		err := h.planEdit(func(pl *taskgraph.Graph) error {
+		// The skills its sub-agent will wear: each one in reach and on
+		// now, or the step is not added (planfile.MetaSkills).
+		skills, err := h.stepSkills(planfile.List(strings.Join(p.Skills, ",")))
+		if err != nil {
+			return "", err
+		}
+		err = h.planEdit(func(pl *taskgraph.Graph) error {
 			s, err := planfile.Add(pl, p.Title, p.Effort, p.Needs, p.DoneWhen, p.Report, p.Body)
 			if err == nil {
 				planfile.SetMeta(s, planfile.MetaAgent, strings.ToLower(strings.TrimSpace(p.Agent)))
 				planfile.SetMeta(s, planfile.MetaIsolation, strings.ToLower(strings.TrimSpace(p.Isolation)))
 				planfile.SetMeta(s, planfile.MetaFiles, strings.Join(planfile.List(strings.Join(p.Files, ",")), ", "))
 				planfile.SetMeta(s, planfile.MetaRisks, strings.Join(strings.Fields(p.Risks), " "))
+				planfile.SetMeta(s, planfile.MetaSkills, strings.Join(skills, ", "))
 			}
 			added = s
 			return err

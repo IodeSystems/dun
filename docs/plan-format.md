@@ -72,6 +72,7 @@ step+notes context modes.>
 | `blocked by` | no, for `[!]` | who or what it waits on: `you` (the person), a person's name, `step N`, `child N`. Only `you` shows it as waiting on the person; `dunctl plan block N --blocked-by …`. Also written `blocked_by` |
 | `ready when` | no, for `[!]` | what unblocks it, one line; `--ready-when`. Also written `ready_when` |
 | `agent` | no | `main` (the default: the main agent works it) or `sub` (a sub-agent: `dunctl plan go` hands it off); `dunctl plan add --agent sub` |
+| `skills` | no | comma list of skill names (`dunctl skill ls`): a sub-agent on the step starts wearing them, their text in its instructions for the run (`dunctl plan go`, conduct, `dunctl agent run --step N`, as `--skill`); `dunctl plan add --skills a,b` refuses one that is unknown, off or the user's own. Ignored when the main agent works it |
 
 `owner` and `result` are dun's (who works it; the report's path): leave them
 out. `owner: parent` is a step dun gave the main agent (auto-advance), and
@@ -95,6 +96,9 @@ without "account:" — …`):
 - every step has a title and `done when`;
 - `needs` name other steps and form no cycle;
 - `effort` is low, medium or high; `rules` is `workspace`;
+- `skills` are not checked here (the parser does not know the session's
+  skills): `dunctl plan add` refuses a bad one, a Plan check warns of one
+  in the file, and a dispatch of its step is refused;
 - done has an account, blocked and dropped a reason; `replaces` names a step;
 - a heading or a field line not in this form.
 
@@ -128,8 +132,8 @@ effort: low · needs: 2 · files: README.md
 done when: README.md shows a --json example
 ```
 
-`dunctl plan add` sets `files` and `risks` with `--files a.go,pkg/` and
-`--risks "<one line>"` (`--note` is the body; `--file`, `--risk`, `--desc`,
+`dunctl plan add` sets `files`, `risks` and `skills` with `--files a.go,pkg/`,
+`--risks "<one line>"` and `--skills a,b` (`--note` is the body; `--file`, `--risk`, `--desc`,
 `--summary` are accepted).
 
 ## Warnings
@@ -146,6 +150,8 @@ not warned about again.
 - an existence-only check (`test -f`, `ls`, `[ -e`);
 - a marker check (`grep PASS file`);
 - a self-attested check (`cat`/`grep` of a file the step writes itself).
+- a `skills` name a sub-agent could not wear (not a skill here, off, the
+  user's own).
 
 ## Conductor mode
 
