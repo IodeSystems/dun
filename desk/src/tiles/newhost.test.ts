@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { HostInfo } from "../hosts";
-import { failWords, hostNameOK, newHostSteps, type Pairing } from "./newhost";
+import { failWords, hostNameOK, newHostSteps, pairLine, type Pairing } from "./newhost";
 
 const NOW = 1_000_000;
 const at = (pairing: Pairing, host?: Partial<HostInfo>, hasSession = false) =>
@@ -54,5 +54,21 @@ describe("New host's steps", () => {
     expect(hostNameOK("pi5")).toBe(true);
     expect(hostNameOK("my pi")).toBe(false);
     expect(hostNameOK("")).toBe(false);
+  });
+});
+
+describe("New host as a separate user", () => {
+  const steps = (i: Partial<Parameters<typeof newHostSteps>[0]>) => Object.fromEntries(newHostSteps({ pairing: joined, now: NOW, hasSession: false, host: { name: "pi5", reachable: true, agents: [] } as HostInfo, ...i }).map((s) => [s.id, s]));
+  it("puts trust first: the line asks for root once, with --user", () => {
+    expect(newHostSteps({ pairing: { phase: "waiting", code: "7-a", expires: NOW + 1000 }, now: NOW, hasSession: false, separate: true })[0].title).toBe("Run this on the new machine: it asks for root once");
+    expect(pairLine("https://app.example", "7-a", "dun")).toBe("curl -fsSL https://app.example/install.sh | sh -s -- --pair 7-a --relay https://app.example --user dun");
+    expect(pairLine("https://app.example", "7-a")).not.toContain("--user");
+  });
+  it("then its folders: grant one, and the step ticks; your own user is labelled less isolated", () => {
+    expect(newHostSteps({ pairing: joined, now: NOW, hasSession: false }).map((s) => s.id)).toEqual(["run", "approve", "folders", "dun", "model", "session"]);
+    expect(steps({ separate: true }).folders.state).toBe("now"); // asking which user
+    expect(steps({ separate: true, iso: { user: "dun", separate: true, folders: 0 } }).folders).toMatchObject({ state: "now", title: "Runs as dun" });
+    expect(steps({ separate: true, iso: { user: "dun", separate: true, folders: 2 } }).folders).toMatchObject({ state: "ok", title: "Runs as dun: 2 folders" });
+    expect(steps({ iso: { user: "c", separate: false, folders: 0 } }).folders).toMatchObject({ state: "ok", title: "Runs as c, your own user", detail: expect.stringContaining("Less isolated") });
   });
 });

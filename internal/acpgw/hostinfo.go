@@ -134,6 +134,9 @@ type hostAnswer struct {
 	// Providers rows and the Share… dialog. No URL and no key: where it
 	// is and whether a key is saved.
 	Providers []HostProvider `json:"providers"`
+	// Isolation is which user the gateway runs as (trust.go): the host
+	// window's line, the security overview's first.
+	Isolation Isolation `json:"isolation"`
 }
 
 // HostProvider is one of dun's providers on this host, as its window
@@ -269,6 +272,7 @@ func (s *Server) hostAnswer() hostAnswer {
 	}
 	upgradeMu.Unlock()
 	ans.Providers = hostProviders()
+	ans.Isolation = s.isolation()
 	ms, err := s.hostMCP()
 	if err != nil {
 		ans.MCPError = err.Error()
@@ -347,6 +351,10 @@ func needsLogin(why string) bool {
 
 func (s *Server) serveHostInfo(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/host/trust") {
+		s.serveTrust(w, r)
 		return
 	}
 	switch r.URL.Path {

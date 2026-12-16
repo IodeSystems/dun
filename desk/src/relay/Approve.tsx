@@ -35,6 +35,8 @@ export interface ApproveProps {
   danger?: boolean;
   /** A host not to approve it at while another is on (the host being removed). */
   avoid?: string;
+  /** The one host to approve it at (its system name or mailbox): a trust run's approval is its own host's. */
+  at?: string;
   /** Before anything is drafted (an invite-only relay's admission of a newcomer). */
   before?: () => Promise<void>;
   /** What the host answered, the approval used, and where. */
@@ -69,7 +71,7 @@ export function approvalWords(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-export function Approve({ ask, action, children, danger, avoid, before, onDone, onCancel, cancelLabel = "Cancel", left, disabled, autoFocus = true }: ApproveProps) {
+export function Approve({ ask, action, children, danger, avoid, at, before, onDone, onCancel, cancelLabel = "Cancel", left, disabled, autoFocus = true }: ApproveProps) {
   const passkey = usePasskeyHere();
   const [useCode, setUseCode] = useState(false);
   const [code, setCode] = useState("");
@@ -95,7 +97,7 @@ export function Approve({ ask, action, children, danger, avoid, before, onDone, 
       const key = JSON.stringify(a);
       if (handle.current?.key !== key) {
         if (before) await before();
-        handle.current = { key, h: await app.startChange(a, avoid) };
+        handle.current = { key, h: await app.startChange(a, avoid, at) };
       }
       const h = handle.current.h;
       if (h.done) {

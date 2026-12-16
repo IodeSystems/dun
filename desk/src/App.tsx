@@ -31,6 +31,7 @@ import { Switcher } from "./Switcher";
 import { FilesTile } from "./tiles/FilesTile";
 import { HostWindow } from "./tiles/HostWindow";
 import { NewHost } from "./tiles/NewHost";
+import { HostSecurity } from "./tiles/HostSecurity";
 import { Devices } from "./tiles/Devices";
 import { newTab } from "./term/open";
 import { SessionTile } from "./tiles/SessionTile";
@@ -352,6 +353,8 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
           </Prof>
         ) : win.kind === "newhost" ? (
           <NewHost />
+        ) : win.kind === "hostsec" ? (
+          <HostSecurity host={win.host} />
         ) : win.kind === "devices" ? (
           <Devices />
         ) : win.kind === "debug" ? (

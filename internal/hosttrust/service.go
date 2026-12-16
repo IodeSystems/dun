@@ -1,0 +1,325 @@
+package hosttrust
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/iodesystems/agentkit/trust"
+)
+
+// Service is this gateway's trust Authority, embedded (decisions.md "The
+// trust Authority is embedded in dun-acp"): it asks for runs of the
+// shipped scripts, takes the person's approval (the system's approval of
+// the run, then the device's signature over the grant), and serves trust
+// exec's claim and report on Socket. Every hook is dun's:
+//
+//	Keys      the link key (trust-link.key); one signing key, EXTERNAL: the
+//	          person's device (Setup.Device), scoped to root runs here
+//	Hosts     the one host that may claim: trust exec on this machine
+//	Store     trust-runs.json (fileStore)
+//	Policy    only the shipped run scripts, on this host, as root, with no
+//	          secrets; every approval needs fresh proof (the system's)
+//	Approver  the desk: it polls GET /host/trust (Notify records nothing)
+//	Secrets   none: a run here carries no secret
+//	Runner    the drain's queue: an approved run's id, for root's path unit
+//	Audit     trust-audit.jsonl
+type Service struct {
+	Setup Setup
+	a     *trust.Authority
+	me    trust.Requester
+	home  string
+	mu    sync.Mutex // the audit file's appends
+	// Approved is the system's word on a run: the device approved the
+	// change naming request id and its grant's sha256 (with a passkey or
+	// the code). The gateway checks its system log (acpgw); nil refuses
+	// every approval.
+	Approved func(id, grantSHA string, device []byte) bool
+}
+
+// Open is the gateway's Service (nil, nil when it is not set up for trust:
+// a host running as its person's own user).
+func Open(home string) (*Service, error) {
+	s0, err := ReadSetup(home)
+	if err != nil || s0 == nil {
+		return nil, err
+	}
+	k, err := linkIdentity(home)
+	if err != nil {
+		return nil, err
+	}
+	st, err := openFileStore(filepath.Join(home, StoreFile))
+	if err != nil {
+		return nil, err
+	}
+	var hosts []trust.HostRecord
+	if b, err := hex.DecodeString(s0.HostKey); err == nil && len(b) == 32 {
+		var pub [32]byte
+		copy(pub[:], b)
+		hosts = append(hosts, trust.HostRecord{Name: s0.Host, Pub: pub})
+	}
+	s := &Service{Setup: *s0, home: home}
+	s.me, err = trust.TokenRequester(trust.ViaSession, "dun-acp", "dun-acp on "+s0.Host)
+	if err != nil {
+		return nil, err
+	}
+	h := trust.Hooks{
+		Keys:       trust.StaticKeys(k, trust.SigningKey{Signer: trust.ExternalSigner(ed25519.PublicKey(s0.Device)), Scope: RunScope(s0.Host)}),
+		Hosts:      trust.NewMemHosts(hosts...),
+		Store:      st,
+		Policy:     policy{s},
+		Approver:   approver{},
+		Secrets:    noSecrets{},
+		Runner:     queue{dir: s0.Queue},
+		Audit:      audit{s},
+		GrantTTL:   GrantTTL,
+		PendingTTL: 30 * time.Minute,
+	}
+	if s.a, err = trust.NewAuthority(h); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Authority is the embedded Authority (a seam: the trust web experience,
+// aw4 i_1m9zsy82t3cqk03tn4ctm9, builds on it).
+func (s *Service) Authority() *trust.Authority { return s.a }
+
+// Serve serves trust exec's claim and report on Socket until ctx ends.
+func (s *Service) Serve(ctx context.Context) error {
+	p := filepath.Join(s.home, Socket)
+	_ = os.Remove(p)
+	ln, err := net.Listen("unix", p)
+	if err != nil {
+		return err
+	}
+	_ = os.Chmod(p, 0o600)
+	k, _ := linkIdentity(s.home)
+	srv := &trust.Server{Static: k, Authority: func() (*trust.Authority, error) { return s.a, nil }, NoOwners: true}
+	return srv.ServeListener(ctx, ln, nil)
+}
+
+type policy struct{ s *Service }
+
+func (p policy) Standing(context.Context, trust.Request) (trust.Decision, bool) {
+	return trust.Decision{}, false
+}
+
+func (p policy) Askable(_ context.Context, r trust.Request) error {
+	if r.Kind != trust.KindRun || r.Run == nil {
+		return fmt.Errorf("%w: only runs of dun-acp's scripts are asked here", trust.ErrForbidden)
+	}
+	if _, ok := RunScriptBySHA(r.Run.ScriptSHA256); !ok {
+		return fmt.Errorf("%w: not one of the scripts this dun-acp ships", trust.ErrForbidden)
+	}
+	if !strings.EqualFold(r.Run.Host, p.s.Setup.Host) || r.Run.RunAs != "root" || len(r.Run.Secrets) != 0 {
+		return fmt.Errorf("%w: a root run on %s with no secrets", trust.ErrForbidden, p.s.Setup.Host)
+	}
+	return nil
+}
+
+func (p policy) NeedsFresh(context.Context, trust.Request) bool { return true }
+
+type approver struct{}
+
+func (approver) Notify(context.Context, trust.Request) error { return nil }
+
+type noSecrets struct{}
+
+func (noSecrets) Get(context.Context, string, trust.Requester, string) (map[string]string, time.Time, error) {
+	return nil, time.Time{}, trust.ErrForbidden
+}
+
+// queue hands an approved run to root's drain: an empty file named by its
+// id in the queue (root:USER 1730).
+type queue struct{ dir string }
+
+func (q queue) Submit(_ context.Context, r trust.Request) (string, error) {
+	if q.dir == "" {
+		return r.ID, nil
+	}
+	f, err := os.OpenFile(filepath.Join(q.dir, r.ID), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	return r.ID, f.Close()
+}
+
+type audit struct{ s *Service }
+
+func (a audit) Record(_ context.Context, e trust.Event) error {
+	a.s.mu.Lock()
+	defer a.s.mu.Unlock()
+	f, err := os.OpenFile(filepath.Join(a.s.home, AuditFile), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b, _ := json.Marshal(e)
+	_, err = f.Write(append(b, '\n'))
+	return err
+}
+
+// Step is a privileged step the desk asks for: one shipped script and its
+// arguments.
+type Step struct {
+	ID      string   // grant, revoke, restart, remove-service, remove-user, install-build
+	Script  string   // its script
+	Args    []string // the script's arguments
+	Summary string   // what it does, in the person's words
+}
+
+// StepFor is the step id with arg (a folder for grant and revoke).
+func (s *Service) StepFor(id, arg string) (Step, error) {
+	st := s.Setup
+	switch id {
+	case "grant":
+		if err := CheckFolderForm(arg, st.PersonHome); err != nil {
+			return Step{}, err
+		}
+		return Step{id, "folder-grant.sh", []string{st.User, st.Person, arg, st.Unit}, "Let " + st.User + " work in " + arg + " (dun-acp restarts to see it)"}, nil
+	case "revoke":
+		if err := CheckFolderForm(arg, ""); err != nil {
+			return Step{}, err
+		}
+		return Step{id, "folder-revoke.sh", []string{st.User, arg, st.Unit}, "Take " + arg + " back from " + st.User + " (dun-acp restarts)"}, nil
+	case "restart":
+		return Step{id, "service-restart.sh", []string{st.Unit}, "Restart dun-acp on " + st.Host}, nil
+	case "remove-service":
+		return Step{id, "service-remove.sh", []string{st.Unit}, "Stop dun-acp on " + st.Host + " and remove its service"}, nil
+	case "remove-user":
+		return Step{id, "user-remove.sh", []string{st.User, st.Unit}, "Remove the user " + st.User + " (its home is kept)"}, nil
+	}
+	return Step{}, fmt.Errorf("no step %q: grant, revoke, restart, remove-service, remove-user", id)
+}
+
+// BuildStep is installing a build the gateway downloaded and checked (its
+// manifest's signature): version, the archive's sha256 from the signed
+// manifest, and its path in the user's home.
+func (s *Service) BuildStep(version, sha, archive string) Step {
+	st := s.Setup
+	return Step{"install-build", "build-install.sh", []string{st.User, st.Home, version, sha, archive}, "Install dun-acp " + version + " for " + st.User}
+}
+
+// RunView is a run as the desk shows it.
+type RunView struct {
+	ID      string      `json:"id"`
+	State   trust.State `json:"state"`
+	Script  string      `json:"script"`
+	SHA256  string      `json:"sha256"`
+	Args    []string    `json:"args"`
+	Summary string      `json:"summary"`
+	Created time.Time   `json:"created"`
+	Decided time.Time   `json:"decided,omitzero"`
+	Ended   time.Time   `json:"ended,omitzero"`
+	// Draft is what the device signs to approve it (pending only): the
+	// key, the domain, the canonical grant (base64 in JSON) and its sha256.
+	Draft *DraftView `json:"draft,omitempty"`
+	// Result is what trust exec reported.
+	Result *trust.LiftResult `json:"result,omitempty"`
+}
+
+// DraftView is a pending run's draft.
+type DraftView struct {
+	Key    string `json:"key"`
+	Domain string `json:"domain"`
+	Canon  []byte `json:"canon"`
+	SHA256 string `json:"sha256"`
+}
+
+func view(r trust.Request) RunView {
+	v := RunView{ID: r.ID, State: r.State, Summary: r.Reason, Created: r.Created, Decided: r.Decided, Ended: r.Ended, Result: r.Result}
+	if r.Run != nil {
+		v.SHA256, v.Args = r.Run.ScriptSHA256, r.Run.Args
+		if sc, ok := RunScriptBySHA(r.Run.ScriptSHA256); ok {
+			v.Script = sc.Name
+		}
+	}
+	return v
+}
+
+// Ask asks for step's run and drafts its grant: the run, pending, with
+// the bytes the device signs.
+func (s *Service) Ask(ctx context.Context, st Step) (RunView, error) {
+	sc, ok := ByName(st.Script)
+	if !ok || !sc.Run {
+		return RunView{}, fmt.Errorf("no run script %s", st.Script)
+	}
+	r, err := s.a.RequestRun(ctx, s.me, trust.LiftAsk{Host: s.Setup.Host, RunAs: "root", Script: sc.Text, Args: st.Args, Secrets: []string{},
+		Reason: st.Summary, Ctx: trust.Context{Name: "dun-acp on " + s.Setup.Host}})
+	if err != nil {
+		return RunView{}, err
+	}
+	return s.withDraft(ctx, r)
+}
+
+func (s *Service) withDraft(ctx context.Context, r trust.Request) (RunView, error) {
+	v := view(r)
+	if r.State != trust.StatePending {
+		return v, nil
+	}
+	d, err := s.a.Draft(ctx, r.ID, trust.Decision{Verdict: trust.Approve, Fresh: true})
+	if err != nil {
+		return v, err
+	}
+	h := sha256.Sum256(d.Canon)
+	v.Draft = &DraftView{Key: d.Key, Domain: d.Domain, Canon: d.Canon, SHA256: hex.EncodeToString(h[:])}
+	return v, nil
+}
+
+// ErrNotApproved: the system has no approval of this run by the device.
+var ErrNotApproved = errors.New("the system has no approval of this run: approve it with your passkey or the code first")
+
+// Approve takes the device's signature over the run's draft, once the
+// system has its approval (Approved): trust checks the signature by the
+// pinned key and scope, and the run goes to root's drain.
+func (s *Service) Approve(ctx context.Context, id string, canon, sig []byte, by string) error {
+	h := sha256.Sum256(canon)
+	if s.Approved == nil || !s.Approved(id, hex.EncodeToString(h[:]), s.Setup.Device) {
+		return ErrNotApproved
+	}
+	return s.a.ApproveSigned(ctx, id, trust.Decision{Verdict: trust.Approve, Fresh: true, By: by}, canon, sig)
+}
+
+// Deny refuses a pending run.
+func (s *Service) Deny(ctx context.Context, id, reason, by string) error {
+	return s.a.Decide(ctx, id, trust.Decision{Verdict: trust.Deny, Reason: reason, By: by})
+}
+
+// Runs are the runs, newest first; a pending one carries its draft.
+func (s *Service) Runs(ctx context.Context) ([]RunView, error) {
+	rs, err := s.a.List(ctx, trust.Filter{Kind: trust.KindRun})
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(rs, func(i, j int) bool { return rs[i].Created.After(rs[j].Created) })
+	out := make([]RunView, 0, len(rs))
+	for _, r := range rs {
+		v, err := s.withDraft(ctx, r)
+		if err != nil {
+			v = view(r)
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// Run is one run.
+func (s *Service) Run(ctx context.Context, id string) (RunView, error) {
+	r, err := s.a.Get(ctx, id)
+	if err != nil {
+		return RunView{}, err
+	}
+	return s.withDraft(ctx, r)
+}

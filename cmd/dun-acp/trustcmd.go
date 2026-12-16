@@ -1,0 +1,115 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/user"
+
+	"github.com/iodesystems/dun/internal/acpgw"
+	"github.com/iodesystems/dun/internal/acpsys"
+	"github.com/iodesystems/dun/internal/hosttrust"
+)
+
+// dun-acp trust: the separate user's half of trust's setup (docs/dun-acp.md
+// "Trust: the one elevation"). trust-setup.sh runs these as the user:
+//
+//	dun-acp trust scripts DIR       the shipped scripts, for the one elevation
+//	dun-acp trust link --host H --queue Q --person P [--unit U]
+//	                                records the setup in this gateway's home
+//	                                and prints exec-link.json for root
+//	dun-acp trust host-key HEX      trust exec's link key (trust exec --init)
+//	dun-acp trust status            what is set up, granted and run
+const trustUsage = "usage: dun-acp trust scripts DIR | link --host H --queue Q --person P [--unit U] | host-key HEX | status"
+
+func trustCmd(dir string, args []string) error {
+	if len(args) == 0 {
+		return errors.New(trustUsage)
+	}
+	switch args[0] {
+	case "scripts":
+		if len(args) != 2 {
+			return errors.New(trustUsage)
+		}
+		return hosttrust.WriteScripts(args[1])
+	case "link":
+		fs := flag.NewFlagSet("trust link", flag.ExitOnError)
+		host := fs.String("host", "", "this host's name in the grants (trust exec's names)")
+		queue := fs.String("queue", "", "the drain's queue folder")
+		person := fs.String("person", "", "the account that installed it (owns the folders granted)")
+		unit := fs.String("unit", "dun-acp", "the gateway's service")
+		_ = fs.Parse(args[1:])
+		if *host == "" || *queue == "" || *person == "" {
+			return errors.New(trustUsage)
+		}
+		me, err := user.Current()
+		if err != nil {
+			return err
+		}
+		p, err := user.Lookup(*person)
+		if err != nil {
+			return err
+		}
+		h, err := acpsys.OpenHost(dir)
+		if err != nil {
+			return err
+		}
+		home, _ := os.UserHomeDir()
+		b, err := hosttrust.Link(hosttrust.Setup{Host: *host, User: me.Username, Person: *person, PersonHome: p.HomeDir, Home: home,
+			Gateway: dir, Unit: *unit, Queue: *queue}, h.LogState())
+		if err != nil {
+			return err
+		}
+		_, err = os.Stdout.Write(b)
+		return err
+	case "host-key":
+		if len(args) != 2 {
+			return errors.New(trustUsage)
+		}
+		return hosttrust.SetHostKey(dir, args[1])
+	case "status":
+		st, err := hosttrust.ReadSetup(dir)
+		if err != nil {
+			return err
+		}
+		if st == nil {
+			fmt.Println("not set up: this host runs as its person's own user (install.sh --user dun sets up a separate one)")
+			return nil
+		}
+		svc, err := hosttrust.Open(dir)
+		if err != nil {
+			return err
+		}
+		runs, _ := svc.Runs(context.Background())
+		out := map[string]any{"setup": st, "machine": hosttrust.ReadMachine("", st.Unit), "runs": runs}
+		b, _ := json.MarshalIndent(out, "", "  ")
+		fmt.Println(string(b))
+		return nil
+	}
+	return errors.New(trustUsage)
+}
+
+// enableTrust embeds the trust Authority in the gateway when this home is
+// set up for it: the run approvals are checked against h's log, and trust
+// exec's claims are served on the home's socket until ctx ends.
+func enableTrust(ctx context.Context, dir string, s *acpgw.Server, h *acpsys.Host) error {
+	svc, err := hosttrust.Open(dir)
+	if err != nil || svc == nil {
+		return err
+	}
+	subject := hosttrust.Subject(h.Keys.SignPub())
+	svc.Approved = func(id, sha string, device []byte) bool {
+		return hosttrust.ApprovedIn(h.LogCopy(), subject, id, sha, device)
+	}
+	s.EnableTrust(svc, subject)
+	go func() {
+		if err := svc.Serve(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("dun-acp: trust's link: %v", err)
+		}
+	}()
+	return nil
+}

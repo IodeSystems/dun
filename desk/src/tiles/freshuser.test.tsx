@@ -159,7 +159,13 @@ describe("the fresh user's New host window", () => {
   it("walks pairing, approval, dun, a model and the first session", async () => {
     // 1. The line: the pairing code and the relay, Copy, and the script to read first.
     const line = el.querySelector('[aria-label="The install line"]')!.textContent;
-    expect(line).toBe("curl -fsSL https://app.example/install.sh | sh -s -- --pair 7-guitar-orbit-velvet --relay https://app.example");
+    // The separate user first (trust: root once); your own user is the less isolated line.
+    expect(line).toBe("curl -fsSL https://app.example/install.sh | sh -s -- --pair 7-guitar-orbit-velvet --relay https://app.example --user dun");
+    expect(step("run").textContent).toContain("it asks for root once");
+    await click(button("Run it as your own user instead"));
+    expect(el.querySelector('[aria-label="The install line"]')!.textContent).toBe("curl -fsSL https://app.example/install.sh | sh -s -- --pair 7-guitar-orbit-velvet --relay https://app.example");
+    expect(step("run").textContent).toContain("less isolated");
+    await click(button("Run it as a separate user (recommended)"));
     expect(button("Copy")).toBeTruthy();
     expect(step("run").querySelector("summary")!.textContent).toBe("Download and check it first");
     expect(state("run")).toBe("now");

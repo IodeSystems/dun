@@ -301,3 +301,47 @@ func TestInfoReportsVersion(t *testing.T) {
 		t.Fatal("/install.sh does not carry the relay's keys")
 	}
 }
+
+// --user: the one elevation, asked once, with everything the setup needs;
+// the build and trust handed over from the verified download (here a
+// --binary for testing). Nothing is run as root: sudo is a shim.
+func TestInstallScriptAsASeparateUser(t *testing.T) {
+	bin := t.TempDir()
+	logf := filepath.Join(t.TempDir(), "sudo.log")
+	write := func(name, body string) string {
+		p := filepath.Join(bin, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	write("sudo", `printf '%s\n' "$*" >> "`+logf+`"`)
+	acp := write("dun-acp", `case "$1 $2" in "trust scripts") mkdir -p "$3" && : > "$3/trust-setup.sh" ;; "version "*) echo test ;; esac`)
+	tr := write("trust", "")
+	path := bin + ":" + os.Getenv("PATH")
+	if r := runInstall(t, InstallScript(nil), path, "--binary", acp, "--user", "dun"); r.err == nil {
+		t.Fatalf("--user with --binary and no --trust: %s", r.out)
+	}
+	for _, bad := range []string{"Dun", "root;x"} {
+		if r := runInstall(t, InstallScript(nil), path, "--binary", acp, "--trust", tr, "--user", bad); r.err == nil {
+			t.Fatalf("--user %q: %s", bad, r.out)
+		}
+	}
+	r := runInstall(t, InstallScript(nil), path, "--binary", acp, "--trust", tr, "--user", "dun", "--name", "box")
+	if r.err != nil {
+		t.Fatalf("%v\n%s", r.err, r.out)
+	}
+	b, _ := os.ReadFile(logf)
+	got := strings.TrimSpace(string(b))
+	if strings.Count(got, "\n") != 0 {
+		t.Fatalf("root asked more than once:\n%s", got)
+	}
+	for _, w := range []string{"trust-setup.sh --person ", " --user dun --trust ", " --pair 7-guitar-orbit-velvet --relay http://127.0.0.1:1 --name box -- serve --relay http://127.0.0.1:1 --name box"} {
+		if !strings.Contains(got, w) {
+			t.Fatalf("sudo %q has no %q", got, w)
+		}
+	}
+	if r.exists {
+		t.Fatal("dun-acp was installed as the person too")
+	}
+}

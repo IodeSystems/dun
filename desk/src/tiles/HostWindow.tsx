@@ -32,6 +32,7 @@ import { addressOf, hideAgent, hostFacts, hostSections, lastKnown, mcpWhere, mcp
 import type { HostInfo } from "../hosts";
 import { openShare, openUse, useShares } from "./Shares";
 import { bless, hostTerms, mcpRows, offeredRows, providerRows, type HostProvider, type ShareRow, type ZdrTerms } from "./shares";
+import { isolationLine, isolationWords, type Isolation } from "./hostsec";
 
 /** A /host provider row's ZDR answer; undefined from a /host that does not say. */
 const termsOf = (p: HostProvider | undefined): ZdrTerms | undefined => (p?.zdr ? hostTerms(p) : undefined);
@@ -193,6 +194,7 @@ export function HostWindow({ host }: { host: string }) {
         )}
       </div>
       {down ? <Offline host={host} seenAt={snap?.at} label={status?.label} detail={status?.detail || h.error} self={self} /> : <AcpLine h={h} u={u} facts={f} setFacts={setFacts} />}
+      {!down && f?.isolation && <SecLine host={host} iso={f.isolation} />}
       <Section name="Running" count={sec.running.length + sec.jobs.length} open>
         {sec.running.length + sec.jobs.length === 0 && <p className="hwNone">Nothing is working or waiting here.</p>}
         {sec.running.map((n) => (
@@ -336,7 +338,18 @@ function Offline({ host, seenAt, label, detail, self }: { host: string; seenAt?:
   );
 }
 
-function Section({ name, count, open: start, children }: { name: string; count: number; open: boolean; children: ReactNode }) {
+/** One line: which user it runs as, its folders, and Security… (tiles/HostSecurity.tsx). */
+function SecLine({ host, iso }: { host: string; iso: Isolation }) {
+  return (
+    <div className="hwAcp">
+      <button className="hwSecLine" onClick={() => store.openHostSec(host)} title={isolationWords(iso)}>
+        {isolationLine(iso)} · Security…
+      </button>
+    </div>
+  );
+}
+
+export function Section({ name, count, open: start, children }: { name: string; count: number; open: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(start);
   return (
     <section className={"hwSec" + (open ? " open" : "")} aria-label={name}>

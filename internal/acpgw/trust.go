@@ -1,0 +1,182 @@
+package acpgw
+
+// The host's isolation and its privileged steps (docs/dun-acp.md "Trust:
+// the one elevation"): which user the gateway runs as, and on a host set
+// up with a separate user, the trust runs that grant it folders, restart
+// or remove its service, each approved by the person.
+//
+//	GET  /host/trust          trustAnswer
+//	POST /host/trust/ask      {"step", "arg"}: the run, pending, with its draft
+//	POST /host/trust/approve  {"id", "canon", "sig"}: once the system has
+//	                          the approval (hosttrust.ApprovedIn), the
+//	                          device's signature over the draft; the run
+//	                          goes to root's drain
+//	POST /host/trust/deny     {"id", "reason"}
+//
+// canon and sig are base64 in JSON. The run views are hosttrust.RunView.
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os/user"
+
+	"github.com/iodesystems/agentkit/trust"
+	"github.com/iodesystems/dun/internal/hosttrust"
+)
+
+// Isolation is which user the gateway runs as.
+type Isolation struct {
+	// User is the account the gateway runs as.
+	User string `json:"user"`
+	// Separate: a user of its own (set up with trust), not the person's.
+	Separate bool `json:"separate"`
+	// Person is whose folders it is granted (separate only).
+	Person string `json:"person,omitempty"`
+	// Folders is how many folders it can reach (separate only).
+	Folders int `json:"folders"`
+}
+
+// EnableTrust serves the host's trust runs: svc embeds the Authority,
+// subject is this host's run approvals' subject (hosttrust.Subject).
+func (s *Server) EnableTrust(svc *hosttrust.Service, subject string) {
+	s.trust, s.trustSubject = svc, subject
+}
+
+func (s *Server) isolation() Isolation {
+	var iso Isolation
+	if u, err := user.Current(); err == nil {
+		iso.User = u.Username
+	}
+	if s.trust != nil && s.trust.Setup.User == iso.User {
+		iso.Separate = true
+		iso.Person = s.trust.Setup.Person
+		iso.Folders = len(hosttrust.ReadMachine(s.TrustRoot, s.trust.Setup.Unit).Folders)
+	}
+	return iso
+}
+
+// trustAnswer is GET /host/trust.
+type trustAnswer struct {
+	Isolation Isolation `json:"isolation"`
+	// Trust is set up here: trust exec, its pin and this gateway's
+	// Authority (false: a host running as its person's own user).
+	Linked bool `json:"linked"`
+	// HostKey: trust exec's own key is known (its claims are accepted).
+	HostKey bool   `json:"hostKey"`
+	Host    string `json:"host,omitempty"`
+	Unit    string `json:"unit,omitempty"`
+	// Subject is the system change a run's approval is (op set).
+	Subject string `json:"subject,omitempty"`
+	// Device is the key root runs are pinned to (base64 in JSON): the
+	// device that approves them.
+	Device []byte `json:"device,omitempty"`
+	// Steps are what the window offers, Scripts the shipped scripts and
+	// their sha256.
+	Steps   []string            `json:"steps"`
+	Scripts []hosttrust.Script  `json:"scripts"`
+	Machine hosttrust.Machine   `json:"machine"`
+	Runs    []hosttrust.RunView `json:"runs"`
+	// Profiles is the seam for the sessions' box profiles (aw4
+	// i_1m9zsm0bh0bznfmgm0s9qp): the minimum a session here starts at,
+	// "" until that build sets it.
+	Profiles struct {
+		Minimum string `json:"minimum"`
+	} `json:"profiles"`
+}
+
+func (s *Server) trustState(r *http.Request) trustAnswer {
+	a := trustAnswer{Isolation: s.isolation(), Steps: []string{}, Scripts: []hosttrust.Script{}, Runs: []hosttrust.RunView{}}
+	if s.trust == nil {
+		a.Machine = hosttrust.Machine{Folders: []string{}, Hardening: []string{}}
+		return a
+	}
+	st := s.trust.Setup
+	a.Linked, a.HostKey, a.Host, a.Unit, a.Subject, a.Device = true, st.HostKey != "", st.Host, st.Unit, s.trustSubject, st.Device
+	a.Steps = []string{"grant", "revoke", "restart", "remove-service", "remove-user"}
+	for _, sc := range hosttrust.Scripts() {
+		if sc.Run {
+			a.Scripts = append(a.Scripts, sc)
+		}
+	}
+	a.Machine = hosttrust.ReadMachine(s.TrustRoot, st.Unit)
+	if runs, err := s.trust.Runs(r.Context()); err == nil {
+		a.Runs = runs
+	}
+	return a
+}
+
+func trustCode(err error) int {
+	switch {
+	case errors.Is(err, hosttrust.ErrNotApproved), errors.Is(err, trust.ErrBadSignature), errors.Is(err, trust.ErrDraftStale), errors.Is(err, trust.ErrConflict):
+		return http.StatusConflict
+	case errors.Is(err, trust.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, trust.ErrForbidden):
+		return http.StatusForbidden
+	case errors.Is(err, trust.ErrTooMany):
+		return http.StatusTooManyRequests
+	}
+	return http.StatusBadRequest
+}
+
+func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/host/trust" && r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, s.trustState(r))
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "GET /host/trust; POST /host/trust/ask, /approve, /deny", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.trust == nil {
+		http.Error(w, "this host runs as its person's own user: no trust here (install it with install.sh --user dun)", http.StatusConflict)
+		return
+	}
+	b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+	var body struct {
+		Step   string `json:"step"`
+		Arg    string `json:"arg"`
+		ID     string `json:"id"`
+		Canon  []byte `json:"canon"`
+		Sig    []byte `json:"sig"`
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal(b, &body) != nil {
+		http.Error(w, "a JSON body", http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	switch r.URL.Path {
+	case "/host/trust/ask":
+		st, err := s.trust.StepFor(body.Step, body.Arg)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		v, err := s.trust.Ask(ctx, st)
+		if err != nil {
+			http.Error(w, err.Error(), trustCode(err))
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	case "/host/trust/approve":
+		if err := s.trust.Approve(ctx, body.ID, body.Canon, body.Sig, "the desk"); err != nil {
+			http.Error(w, err.Error(), trustCode(err))
+			return
+		}
+		v, _ := s.trust.Run(ctx, body.ID)
+		writeJSON(w, http.StatusOK, v)
+	case "/host/trust/deny":
+		if err := s.trust.Deny(ctx, body.ID, body.Reason, "the desk"); err != nil {
+			http.Error(w, err.Error(), trustCode(err))
+			return
+		}
+		v, _ := s.trust.Run(ctx, body.ID)
+		writeJSON(w, http.StatusOK, v)
+	default:
+		http.NotFound(w, r)
+	}
+}

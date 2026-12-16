@@ -30,6 +30,7 @@ export type { AgentInfo, HostInfo } from "./hosts";
 export type Win =
   | { id: string; kind: "host"; host: string } // tiles/HostWindow.tsx: one per host (docs/dun-acp.md "A window per host")
   | { id: string; kind: "newhost" } // tiles/NewHost.tsx: setting up a host, the same window as a setup
+  | { id: string; kind: "hostsec"; host: string } // tiles/HostSecurity.tsx: a host's user, folders, sandbox and trust runs
   | { id: string; kind: "devices" } // tiles/Devices.tsx: the system's devices, the lock, History, Prove isolation
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
@@ -1319,6 +1320,20 @@ export function openHostWin(host: string, how: wm.How = "new") {
   }
   const id = hostWinId(host);
   const w: Win = { id, kind: "host", host };
+  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+}
+
+/** A host's Security window's id: one per host. */
+export const hostSecWinId = (host: string) => "hostsec:" + host;
+
+/** Opens host's Security window (tiles/HostSecurity.tsx), or shows it if open. */
+export function openHostSec(host: string, how: wm.How = "new") {
+  const id = hostSecWinId(host);
+  if (state.wins[id] && wm.leafOf(state.layout, id)) {
+    layout((l) => wm.activate(l, id));
+    return;
+  }
+  const w: Win = { id, kind: "hostsec", host };
   set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
 }
 

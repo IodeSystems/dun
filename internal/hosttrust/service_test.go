@@ -1,0 +1,240 @@
+package hosttrust
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/iodesystems/agentkit/securelink"
+	"github.com/iodesystems/agentkit/trust"
+	"github.com/iodesystems/dun/internal/acpsys"
+)
+
+// fixture is a gateway home linked for trust: the device that approves,
+// and trust exec's host key (its claim's identity).
+type fixture struct {
+	home   string
+	queue  string
+	dev    ed25519.PrivateKey
+	host   securelink.Keypair
+	link   []byte // exec-link.json
+	setup  Setup
+	approv map[string]string // request id -> grant sha the "system" approved
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{home: t.TempDir(), queue: t.TempDir(), approv: map[string]string{}}
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	f.dev = priv
+	f.setup = Setup{Host: "box", User: "dun", Person: "carl", PersonHome: "/home/carl", Home: "/var/lib/dun", Gateway: f.home, Unit: "dun-acp", Queue: f.queue}
+	ls := &acpsys.LogState{Members: []acpsys.Member{{Kind: acpsys.KindHost, Key: []byte("h")}, {Kind: acpsys.KindDevice, Key: pub, Name: "phone"}}}
+	b, err := Link(f.setup, ls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.link = b
+	f.host, _ = securelink.GenerateKeypair()
+	if err := SetHostKey(f.home, hex.EncodeToString(f.host.Public)); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *fixture) open(t *testing.T) *Service {
+	t.Helper()
+	s, err := Open(f.home)
+	if err != nil || s == nil {
+		t.Fatalf("Open: %v %v", s, err)
+	}
+	s.Approved = func(id, sha string, device []byte) bool {
+		return f.approv[id] == sha && string(device) == string(f.dev.Public().(ed25519.PublicKey))
+	}
+	return s
+}
+
+func (f *fixture) record(t *testing.T) trust.HostRecord {
+	var pub [32]byte
+	copy(pub[:], f.host.Public)
+	return trust.HostRecord{Name: "box", Pub: pub}
+}
+
+func sign(k ed25519.PrivateKey, d *DraftView) []byte {
+	return ed25519.Sign(k, append([]byte(d.Domain), d.Canon...))
+}
+
+// The whole path of a privileged step: asked, approved by the system and
+// signed by the device, queued for root's drain, claimed and verified as
+// trust exec does (by exec-link.json's pins), reported, and kept across
+// a restart of the gateway.
+func TestAGrantIsAskedApprovedSignedClaimedAndKept(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	s := f.open(t)
+	st, err := s.StepFor("grant", "/home/carl/src/dun")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.Ask(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.State != trust.StatePending || v.Script != "folder-grant.sh" || v.Draft == nil {
+		t.Fatalf("asked: %+v", v)
+	}
+	if strings.Join(v.Args, " ") != "dun carl /home/carl/src/dun dun-acp" {
+		t.Fatalf("args %q", v.Args)
+	}
+	sig := sign(f.dev, v.Draft)
+	// Signed, but the system has not approved it: refused.
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, "carl"); !errors.Is(err, ErrNotApproved) {
+		t.Fatalf("no system approval: %v", err)
+	}
+	f.approv[v.ID] = v.Draft.SHA256
+	// Approved by the system, but signed by another key: trust refuses it.
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sign(other, v.Draft), "carl"); !errors.Is(err, trust.ErrBadSignature) {
+		t.Fatalf("another key: %v", err)
+	}
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, "carl"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(f.queue, v.ID)); err != nil {
+		t.Fatalf("not queued for the drain: %v", err)
+	}
+	// trust exec's side: claim with the host's key, verify by its pins.
+	claim, err := s.Authority().ClaimRun(ctx, f.record(t), v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var el ExecLink
+	if err := json.Unmarshal(f.link, &el); err != nil {
+		t.Fatal(err)
+	}
+	gc, _ := base64.StdEncoding.DecodeString(claim.Grant)
+	gs, _ := base64.StdEncoding.DecodeString(claim.Signature)
+	g, err := trust.ParseRunGrant(*el.Keys, gc, gs)
+	if err != nil {
+		t.Fatalf("exec's check: %v", err)
+	}
+	sc, _ := ByName("folder-grant.sh")
+	if g.ScriptSHA256 != sc.SHA256 || g.Host != "box" || g.RunAs != "root" || len(g.Secrets) != 0 {
+		t.Fatalf("grant %+v", g)
+	}
+	if err := s.Authority().ReportRun(ctx, f.record(t), v.ID, claim.ResultToken, trust.LiftResult{ExitCode: 0, Stdout: "granted"}); err != nil {
+		t.Fatal(err)
+	}
+	// A restart (a grant restarts the gateway) keeps the run.
+	s2 := f.open(t)
+	runs, err := s2.Runs(ctx)
+	if err != nil || len(runs) != 1 || runs[0].State != trust.StateOK || runs[0].Result == nil || runs[0].Result.Stdout != "granted" {
+		t.Fatalf("after a restart: %+v %v", runs, err)
+	}
+}
+
+// Only the shipped run scripts, on this host, as root, with no secrets:
+// anything else is refused before a person sees it.
+func TestOnlyShippedScriptsAreAskable(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	s := f.open(t)
+	me, _ := trust.TokenRequester(trust.ViaSession, "x", "x")
+	grant, _ := ByName("folder-grant.sh")
+	setup, _ := ByName("trust-setup.sh")
+	for name, q := range map[string]trust.LiftAsk{
+		"another script":   {Host: "box", RunAs: "root", Script: "rm -rf /", Args: []string{}, Secrets: []string{}},
+		"the setup script": {Host: "box", RunAs: "root", Script: setup.Text, Args: []string{}, Secrets: []string{}},
+		"another host":     {Host: "elsewhere", RunAs: "root", Script: grant.Text, Args: []string{}, Secrets: []string{}},
+		"another user":     {Host: "box", RunAs: "dun", Script: grant.Text, Args: []string{}, Secrets: []string{}},
+		"a secret":         {Host: "box", RunAs: "root", Script: grant.Text, Args: []string{}, Secrets: []string{"TOKEN"}},
+	} {
+		if _, err := s.Authority().RequestRun(ctx, me, q); err == nil {
+			t.Errorf("%s: asked", name)
+		}
+	}
+	if _, err := s.StepFor("sh", ""); err == nil {
+		t.Error("an unknown step was made")
+	}
+	if _, err := s.Ask(ctx, Step{Script: "trust-drain.sh"}); err == nil {
+		t.Error("the drain was asked as a run")
+	}
+}
+
+func TestTheGatewayRefusesAFolderTheScriptWould(t *testing.T) {
+	for _, p := range []string{"relative", "/home/carl", "/home/carl/", "/home/carl/../x", "/home/carl/a b", "/home/carl/.ssh", "/home/carl/.ssh/keys", "/home/carl/.config/dun-acp", "/home/carl/x:y", "/home/carl//x"} {
+		if err := CheckFolderForm(p, "/home/carl"); err == nil {
+			t.Errorf("%q passed", p)
+		}
+	}
+	for _, p := range []string{"/home/carl/src/dun", "/home/carl/.sshx", "/srv/work"} {
+		if err := CheckFolderForm(p, "/home/carl"); err != nil {
+			t.Errorf("%q: %v", p, err)
+		}
+	}
+}
+
+// exec-link.json is what trust exec reads: the device pinned for root runs
+// on this host only, 15 minutes at most, nothing else.
+func TestExecLinkPinsTheDeviceToRootRunsHere(t *testing.T) {
+	f := newFixture(t)
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(f.link, &raw); err != nil {
+		t.Fatal(err)
+	}
+	var el ExecLink
+	_ = json.Unmarshal(f.link, &el)
+	k, _ := linkIdentity(f.home)
+	if el.URL != "unix://"+filepath.Join(f.home, Socket) || el.TrustLink != hex.EncodeToString(k.Public) {
+		t.Fatalf("link %+v", el)
+	}
+	var pins trust.Pins
+	err := json.Unmarshal(raw["keys"], &pins)
+	if err != nil || len(pins) != 1 || string(pins[0].Pub) != string(f.dev.Public().(ed25519.PublicKey)) {
+		t.Fatalf("pins %v %v", pins, err)
+	}
+	if got, want := string(pins[0].Scope.Canonical()), `{"allow":[{"kind":"run","run_as":["root"],"hosts":["box"],"secrets":[],"max_ttl":"15m0s"}]}`; got != want {
+		t.Fatalf("scope\n got %s\nwant %s", got, want)
+	}
+	if strings.Join(el.Names, ",") != "box" || strings.Join(el.Allow.RunAs, ",") != "root" || el.Allow.MaxGrantLife != "15m0s" {
+		t.Fatalf("names/allow %+v", el)
+	}
+}
+
+func TestLinkNeedsADevice(t *testing.T) {
+	if _, err := Link(Setup{Host: "box", Gateway: t.TempDir()}, &acpsys.LogState{}); !errors.Is(err, ErrNoDevice) {
+		t.Fatal(err)
+	}
+	if s, err := Open(t.TempDir()); s != nil || err != nil {
+		t.Fatalf("an unlinked home: %v %v", s, err)
+	}
+}
+
+// The system's half: an approved set of this host's subject, by the
+// device, naming the request and the grant's sha256.
+func TestApprovedInNeedsTheDevicesApprovedChange(t *testing.T) {
+	dev := []byte("device-key")
+	val, _ := json.Marshal(Approval{Request: "r1", Grant: "abc"})
+	ok := acpsys.Change{Op: acpsys.OpSet, Subject: "trust.x", Value: val, By: dev, Approvals: []acpsys.Approval{{Method: "totp"}}}
+	for name, c := range map[string]acpsys.Change{
+		"unapproved":     {Op: acpsys.OpSet, Subject: "trust.x", Value: val, By: dev},
+		"another device": {Op: acpsys.OpSet, Subject: "trust.x", Value: val, By: []byte("other"), Approvals: ok.Approvals},
+		"another host":   {Op: acpsys.OpSet, Subject: "trust.y", Value: val, By: dev, Approvals: ok.Approvals},
+		"an offer":       {Op: acpsys.OpOffer, Subject: "trust.x", Value: val, By: dev, Approvals: ok.Approvals},
+	} {
+		if ApprovedIn(&acpsys.LogCopy{Entries: []acpsys.Change{c}}, "trust.x", "r1", "abc", dev) {
+			t.Errorf("%s counted", name)
+		}
+	}
+	l := &acpsys.LogCopy{Entries: []acpsys.Change{ok}}
+	if !ApprovedIn(l, "trust.x", "r1", "abc", dev) || ApprovedIn(l, "trust.x", "r1", "abd", dev) || ApprovedIn(l, "trust.x", "r2", "abc", dev) || ApprovedIn(nil, "trust.x", "r1", "abc", dev) {
+		t.Error("the approval's request and grant")
+	}
+}

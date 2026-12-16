@@ -13,6 +13,7 @@
 // stays.
 
 import { agentsOf, type HostInfo } from "../hosts";
+import type { Isolation } from "./hostsec";
 
 /** Where the pairing stands. */
 export type Pairing =
@@ -35,7 +36,7 @@ export type FailWhy = "expired" | "wrongCode" | "refused" | "approval" | "relay"
 export type StepState = "ok" | "now" | "todo" | "bad";
 
 export interface Step {
-  id: "run" | "approve" | "dun" | "model" | "session";
+  id: "run" | "approve" | "folders" | "dun" | "model" | "session";
   title: string;
   state: StepState;
   detail: string;
@@ -48,6 +49,10 @@ export interface StepInput {
   host?: HostInfo;
   /** A session the desk holds on it. */
   hasSession: boolean;
+  /** The line installs it as a separate user (install.sh --user dun): trust first, the one elevation. */
+  separate?: boolean;
+  /** Which user it runs as, once its /host said. */
+  iso?: Isolation;
 }
 
 /** The agent the new host's first session would start with: its dun, else its default. */
@@ -63,8 +68,10 @@ export function newHostSteps(i: StepInput): Step[] {
   const left = p.phase === "waiting" ? Math.max(0, Math.round((p.expires - i.now) / 1000)) : 0;
   const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
 
-  // 1. The line, run on the machine.
-  let run: Step = { id: "run", title: "Run this on the new machine", state: "now", detail: "" };
+  // 1. The line, run on the machine: as a separate user, its first step
+  // is trust, the one elevation (docs/dun-acp.md "Trust: the one
+  // elevation"); every later privileged step is a run you approve.
+  let run: Step = { id: "run", title: i.separate ? "Run this on the new machine: it asks for root once" : "Run this on the new machine", state: "now", detail: "" };
   if (p.phase === "asking") run.detail = "Asking the relay for a code…";
   else if (p.phase === "waiting") {
     run = left > 0 ? { ...run, detail: `The code works once. Waiting for the machine… (${clock} left)` } : { ...run, state: "bad", detail: "The code expired before the machine reported. Get a new code and run the new line." };
@@ -79,7 +86,16 @@ export function newHostSteps(i: StepInput): Step[] {
   else if (joined) approve = { ...approve, state: "ok", title: `Approved: ${name}`, detail: "" };
   else if (p.phase === "failed" && p.name) approve = { ...approve, state: "bad", detail: p.error };
 
-  // 3. dun on it: found, or installed.
+  // 3. The folders a separate user can reach (granted, each approved).
+  let folders: Step = { id: "folders", title: "Its folders", state: "todo", detail: i.separate ? "A separate user reaches only the folders you grant it." : "As your own user it reaches all of yours: less isolated." };
+  if (joined && i.iso) {
+    const n = i.iso.folders;
+    if (!i.iso.separate) folders = { ...folders, state: "ok", title: `Runs as ${i.iso.user}, your own user`, detail: "Less isolated: its agents reach everything your account can." };
+    else if (n === 0) folders = { ...folders, state: "now", title: `Runs as ${i.iso.user}`, detail: "It reaches only its own home. Grant it a folder of yours: root does it, once you approve." };
+    else folders = { ...folders, state: "ok", title: `Runs as ${i.iso.user}: ${n === 1 ? "1 folder" : `${n} folders`}`, detail: "" };
+  } else if (joined) folders = { ...folders, state: "now", detail: `Asking ${name} which user it runs as…` };
+
+  // 4. dun on it: found, or installed.
   const dun = dunOf(i.host);
   let dunStep: Step = { id: "dun", title: "dun on it", state: "todo", detail: "Found on it, or installed from its signed release." };
   if (joined) {
@@ -92,17 +108,17 @@ export function newHostSteps(i: StepInput): Step[] {
     else dunStep = { ...dunStep, state: "bad", detail: `No dun on ${name}, and its dun-acp cannot install one. Install dun there, then look again.` };
   }
 
-  // 4. A model.
+  // 5. A model.
   let model: Step = { id: "model", title: "A model", state: "todo", detail: "One found on it (a local server), or paste a key, which stays on that machine." };
   if (dunStep.state === "ok" && dun) {
     if (dun.dun?.setup && !dun.dun.configured) model = { ...model, state: "now", detail: `dun has no model on ${name}: nothing here works until it has one. ${model.detail}` };
     else model = { ...model, state: "ok", title: dun.dun?.model ? `Model: ${dun.dun.model}` : "A model is set", detail: "" };
   }
 
-  // 5. The first session.
+  // 6. The first session.
   let session: Step = { id: "session", title: "First session", state: "todo", detail: "Pick a folder on it; the session opens." };
   if (model.state === "ok") session = i.hasSession ? { ...session, state: "ok", title: "A session is open", detail: "" } : { ...session, state: "now" };
-  return [run, approve, dunStep, model, session];
+  return [run, approve, folders, dunStep, model, session];
 }
 
 /** The pairing failure's words, by why. */
@@ -126,7 +142,10 @@ export function hostNameOK(n: string): boolean {
   return /^[A-Za-z0-9._-]{1,64}$/.test(n);
 }
 
-/** The install line, and the parts "Download and check it first" names. */
-export function pairLine(origin: string, code: string): string {
-  return `curl -fsSL ${origin}/install.sh | sh -s -- --pair ${code} --relay ${origin}`;
+/** The separate user's name the setup recommends. */
+export const SEPARATE_USER = "dun";
+
+/** The install line, and the parts "Download and check it first" names; user: as that separate user. */
+export function pairLine(origin: string, code: string, user = ""): string {
+  return `curl -fsSL ${origin}/install.sh | sh -s -- --pair ${code} --relay ${origin}${user ? ` --user ${user}` : ""}`;
 }

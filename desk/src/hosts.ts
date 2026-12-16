@@ -175,6 +175,7 @@ export function winTitle(w: Win | undefined, self: string, sessions?: Record<str
   if (!w) return "…";
   if (w.kind === "host") return w.host;
   if (w.kind === "newhost") return "New host";
+  if (w.kind === "hostsec") return `Security: ${w.host}`;
   if (w.kind === "devices") return "Devices";
   if (w.kind === "debug") return "Debug";
   if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd });
