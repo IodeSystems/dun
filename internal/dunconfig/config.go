@@ -184,7 +184,7 @@ type ProviderConfig struct {
 	// and enforces them (serves only models that retain nothing, refuses
 	// the rest): "corrallm", or "provider-fields" for any other gateway
 	// enforcing the same fields (GatewayCorrallm, GatewayProviderFields:
-	// agentkit's llm.Gateway* to come). dun sends the fields under a
+	// agentkit's llm.Gateway*). dun sends the fields under a
 	// policy and counts the provider as honouring it. "" is none said:
 	// corrallm is still known by its /v1/models (owned_by "corrallm";
 	// gateway.go). Set from the host's provider settings (ProviderOp

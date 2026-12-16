@@ -19,7 +19,7 @@ import (
 // (ProviderConfig.Gateway).
 
 // The gateways a provider may be named (ProviderConfig.Gateway), as
-// agentkit's coming llm.GatewayCorrallm and llm.GatewayProviderFields.
+// agentkit's llm.GatewayCorrallm and llm.GatewayProviderFields.
 const (
 	GatewayCorrallm       = "corrallm"
 	GatewayProviderFields = "provider-fields"

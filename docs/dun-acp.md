@@ -4641,8 +4641,10 @@ Tests: `internal/acpgw/hostproviders_test.go`, `bless_test.go`.
 Carl 2026-12-15 (aw4 `i_1m9yt6q8eaxjja88apc7vs`): "can we configure zdr on
 our weight model effort configuration?", then "ZDR is REQUIRED by
 default", then "There's no global ZDR on/off, it's always confirm
-through." agentkit v0.51.0 carries the policy (`llm.DataPolicy`,
-`Client.AccountZDR`, refusal before send: `llm.ErrDataPolicyUnsupported`);
+through." agentkit carries the policy (v0.51: `llm.DataPolicy`,
+`Client.AccountZDR`, refusal before send: `llm.ErrDataPolicyUnsupported`;
+v0.52: `Client.Gateway`, a gateway's refusal as `*llm.DataPolicyError`
+with `Reason`);
 dun's side is `internal/datapolicy`. Decisions: decisions.md "Zero data
 retention, always asked" and "Blessing, local again, the owner's ZDR".
 
@@ -4715,32 +4717,37 @@ retention, always asked" and "Blessing, local again, the owner's ZDR".
     (`dunconfig.GatewayAt`, GET `/v1/models` with its key). A provider at a
     public address is never probed with its key to find out: until a list
     has shown it, name it. A failed ask is kept fifteen seconds and is
-    never taken for an answer by a request about to go: a corrallm that
-    was down when its client was built gets the fields once it is up.
+    never taken for an answer by a client being built: it asks again,
+    and a provider on the person's own hosts that still does not answer
+    is named `provider-fields` (it may be a corrallm that is down; a
+    plain server ignores the fields), so its requests carry them once it
+    is up.
   - **named by hand**: `gateway: "corrallm"` or `gateway:
     "provider-fields"` (any gateway enforcing the same fields) on the
-    provider in `config.json`, as agentkit v0.52's `llm.GatewayCorrallm` /
-    `llm.GatewayProviderFields` will spell them; the `ProviderOp` `{"op":
+    provider in `config.json`, as agentkit's `llm.GatewayCorrallm` /
+    `llm.GatewayProviderFields` spell them; the `ProviderOp` `{"op":
     "gateway", "name": "<provider>", "gateway":
     "corrallm"|"provider-fields"|"none"}` (the engine's providers control,
     as `bless`); the gateway's `POST /setup-model` takes `gateway`
     (absent: keep what is saved; "" none) and answers with it. A login
     again keeps it.
-- **The field on the wire** (`internal/datapolicy/field.go`, the one seam):
-  agentkit v0.51 writes the field only for OpenRouter, so dun wraps each
-  client's HTTP transport (`datapolicy.Client`): every POST with a JSON
-  object body to a gateway, while the client asks for a policy, gets
-  `provider.data_collection: "deny"` and, under ZDR, `provider.zdr: true`,
-  merged into any `provider` already there. A client whose policy is off
-  (the person's confirmed "Use it without ZDR") sends neither. The policy
-  and the gateway check are read on each request. agentkit keeps its HTTP
-  client unexported, so the seam reaches it by reflection; if a later
-  agentkit moves it, the seam says so in the log and the gateway is not
-  vouched for (agentkit refuses rather than send a request that does not
-  ask). `setGateway` maps 1:1 to agentkit v0.52's `Client.Gateway =
-  llm.Gateway(<kind>)`; then the AccountZDR it sets for a gateway (v0.51's
-  only way past the gate) goes, and AccountZDR means the account (or a
-  plain local server) again, with no fields.
+- **The field on the wire** (`internal/datapolicy/field.go`,
+  `gatewayFor`): each client for a gateway is built with agentkit's
+  `Client.Gateway` (`llm.GatewayCorrallm` for corrallm, named or known by
+  its list; `llm.GatewayProviderFields` for any other named gateway, and
+  for one on the person's own hosts that does not answer at the build).
+  agentkit then sends, under a policy, `provider.data_collection: "deny"`
+  and, under ZDR, `provider.zdr: true` on every chat request and on the
+  context probe's (`DiscoverContext`), on whatever dialect is in force,
+  and the gateway enforces them. A client whose policy is off (the
+  person's confirmed "Use it without ZDR", a blessed model) sends
+  neither. `Client.AccountZDR` is the account's promise (a blessed
+  provider, a plain local server, a shared provider): no fields; it is
+  not set for a gateway, so a gateway's non-chat requests under a policy
+  (tokenize, token counting, embeddings: no `provider` object, and
+  corrallm's passthrough skips its ZDR filter) are refused before a byte
+  is sent. A sharing owner forwarding to its own gateway still puts the
+  field on itself (`datapolicy.AddField`, `hostshare`).
 - **A gateway's per-model mark**: when corrallm's `/v1/models` entries
   carry `zdr` (true or false: whether that model or lane may serve a ZDR
   request), a `zdr: false` model is marked "no ZDR" in the picker (the TUI's
@@ -4752,7 +4759,10 @@ retention, always asked" and "Blessing, local again, the owner's ZDR".
 - **The refusal** reads "no ZDR route for <model>" wherever it surfaces: a
   turn's error (agentkit's refusal, OpenRouter's "no endpoints matching
   your data policy", a sharing owner's `zdr_not_honoured`, a gateway's
-  403 `zdr_unavailable`), a spawn, a
+  403 `zdr_unavailable` or the same reason in a stream's error event:
+  `*llm.DataPolicyError`, `Reason` `llm.ReasonZDRUnavailable`, on a
+  stream `StreamChunk.DataPolicy`; `errors.jsonl` keeps its status, body
+  and reason as `code`), a spawn, a
   tier that fell to the child default and could not either, a model switch
   without the confirmation.
 
