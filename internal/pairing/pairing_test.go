@@ -154,10 +154,10 @@ func TestWrongCodeKillsIt(t *testing.T) {
 }
 
 func TestCodeExpires(t *testing.T) {
-	old := relay.PlateTTL
-	relay.PlateTTL = 150 * time.Millisecond
-	defer func() { relay.PlateTTL = old }()
-	rs := relayServer(t)
+	srv := relay.New(nil)
+	srv.PlateTTL = 150 * time.Millisecond
+	rs := httptest.NewServer(srv)
+	t.Cleanup(rs.Close)
 	is, err := Allocate(context.Background(), rs.URL)
 	if err != nil {
 		t.Fatal(err)

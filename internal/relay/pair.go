@@ -15,7 +15,7 @@ import (
 // it claims that nameplate, which is then gone (single use). The relay
 // joins the two and forwards their binary messages: a CPace exchange and
 // messages under its key, which the relay cannot read or change without
-// failing it. A nameplate not claimed within PlateTTL is dropped.
+// failing it. A nameplate not claimed within Server.PlateTTL is dropped.
 //
 //	→ {"t":"allocate"}          ← {"t":"nameplate","n":7,"expires":<unix ms>}
 //	→ {"t":"claim","n":7}       ← {"t":"peer"} (both sides), or {"t":"error",…}
@@ -31,9 +31,10 @@ import (
 // is who it is adding. A client that sends allocate or claim first (an
 // older one) works on an open relay as before.
 
-var (
-	// PlateTTL is how long a code waits for its other side.
-	PlateTTL = 5 * time.Minute
+const (
+	// defaultPlateTTL is how long a code waits for its other side
+	// (Server.PlateTTL).
+	defaultPlateTTL = 5 * time.Minute
 	// pairLife bounds a joined pairing (a person typing an authenticator
 	// code included).
 	pairLife = 10 * time.Minute
@@ -116,10 +117,18 @@ type plates struct {
 	open map[int]*plate
 }
 
+// plateTTL is how long a code waits for its other side.
+func (s *Server) plateTTL() time.Duration {
+	if s.PlateTTL > 0 {
+		return s.PlateTTL
+	}
+	return defaultPlateTTL
+}
+
 func newPlates() *plates { return &plates{open: map[int]*plate{}} }
 
 // allocate takes the lowest free nameplate for issuer.
-func (ps *plates) allocate(issuer *pairEnd, owner string, logf func(string, ...any)) (int, string) {
+func (ps *plates) allocate(issuer *pairEnd, owner string, ttl time.Duration, logf func(string, ...any)) (int, string) {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	if len(ps.open) >= maxPlates {
@@ -141,7 +150,7 @@ func (ps *plates) allocate(issuer *pairEnd, owner string, logf func(string, ...a
 		n++
 	}
 	p := &plate{n: n, owner: owner, issuer: issuer}
-	p.timer = time.AfterFunc(PlateTTL, func() {
+	p.timer = time.AfterFunc(ttl, func() {
 		ps.mu.Lock()
 		mine := ps.open[n] == p
 		if mine {
@@ -194,7 +203,7 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 	}
 	ws.SetReadLimit(int64(maxPairFrame))
 	e := &pairEnd{ws: ws, done: make(chan struct{})}
-	life := time.AfterFunc(PlateTTL+pairLife, e.shut)
+	life := time.AfterFunc(s.plateTTL()+pairLife, e.shut)
 	defer life.Stop()
 	_ = ws.SetReadDeadline(time.Now().Add(15 * time.Second))
 	var req pairReq
@@ -214,7 +223,7 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// A code waits up to PlateTTL for its other side, and a proxy in front
+	// A code waits up to the plate TTL for its other side, and a proxy in front
 	// (hz: 50 s) cuts a WebSocket idle longer than its client timeout: ping
 	// it as the host and device links are pinged.
 	keepAlive(ws, &e.wmu, e.done, s.pingInterval())
@@ -229,7 +238,7 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 			e.shut()
 			return
 		}
-		n, why := s.pairs.allocate(e, owner, func(f string, a ...any) { s.m.platesExpired.Add(1); s.Logf(f, a...) })
+		n, why := s.pairs.allocate(e, owner, s.plateTTL(), func(f string, a ...any) { s.m.platesExpired.Add(1); s.Logf(f, a...) })
 		if why != "" {
 			_ = e.writeJSON(map[string]string{"t": "error", "error": why})
 			e.shut()
@@ -238,7 +247,7 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 		defer s.pairs.drop(n, e)
 		s.m.plates.Add(1)
 		s.Logf("relay: nameplate %d allocated", n)
-		if e.writeJSON(map[string]any{"t": "nameplate", "n": n, "expires": time.Now().Add(PlateTTL).UnixMilli()}) != nil {
+		if e.writeJSON(map[string]any{"t": "nameplate", "n": n, "expires": time.Now().Add(s.plateTTL()).UnixMilli()}) != nil {
 			e.shut()
 			return
 		}

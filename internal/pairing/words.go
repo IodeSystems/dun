@@ -3,8 +3,8 @@
 
 package pairing
 
-// Words are the code words: 256, so each is 8 bits of the code.
-var Words = [256]string{
+// codeWords are the code words: 256, so each is 8 bits of the code.
+var codeWords = [256]string{
 	"acorn", "adobe", "agent", "alarm", "album", "alpine", "amber", "anchor",
 	"angle", "ankle", "apple", "apron", "arcade", "arch", "arena", "armor",
 	"arrow", "aspen", "atlas", "attic", "autumn", "avocado", "badge", "bagel",

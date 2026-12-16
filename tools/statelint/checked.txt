@@ -1,0 +1,13 @@
+# The packages tools/statelint checks: the relay, and the gateway's code
+# that holds a system (its list and log, the host's link, pairing). One per
+# line, from the repo root. Add a package once it is clean.
+#
+# Not yet, each with findings (docs/relay.md "Isolation"):
+#   internal/tunnel: HandshakeTimeout, Suite, MaxUnacked (exported knobs;
+#     a test swaps MaxUnacked)
+#   internal/acpgw: 26 (test knobs swapped by tests, caches under package
+#     mutexes, exported tables)
+internal/acpsys
+internal/relay
+internal/hostlink
+internal/pairing

@@ -44,8 +44,8 @@ func (c Code) String() string {
 }
 
 var wordIndex = func() map[string]int {
-	m := make(map[string]int, len(Words))
-	for i, w := range Words {
+	m := make(map[string]int, len(codeWords))
+	for i, w := range codeWords {
 		m[w] = i
 	}
 	return m
@@ -55,11 +55,11 @@ var wordIndex = func() map[string]int {
 func NewWords() ([3]string, error) {
 	var w [3]string
 	for i := range w {
-		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(Words))))
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(codeWords))))
 		if err != nil {
 			return w, err
 		}
-		w[i] = Words[n.Int64()]
+		w[i] = codeWords[n.Int64()]
 	}
 	return w, nil
 }

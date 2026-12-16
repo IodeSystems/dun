@@ -170,6 +170,9 @@ test-desk: ## dun-acp's desk (desk/): type check and unit tests (pnpm, node)
 # test only what a change touches (tools/test-changed.sh), then the tests the
 # change adds or edits again with -count=5, to meet a flake before main does.
 # The full make test is CI's, on the tagged commit (docs/notes/test-times.md).
+# tools/statelint (no package-level state in the relay and a system's code,
+# docs/relay.md "Isolation") runs whenever a Go file changed; make test runs
+# it with the rest, like tools/testlint.
 BASE ?= main
 test-changed: ## test the packages changed vs BASE (default main) and the packages that import them; new or changed tests -count=5
 	@$(FIXTURES_MARK)
