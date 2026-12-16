@@ -926,7 +926,7 @@ func (m tuiModel) statusDetail(w int) string {
 	for _, k := range m.skills {
 		v := "~" + numfmt.TokN(numfmt.EstimateTok("\n- "+k.Name+": "+k.Description))
 		if k.UserOnly {
-			v = StDim.Render("/skill only")
+			v = StDim.Render("yours to start")
 		}
 		sk = append(sk, [2]string{k.Name, v})
 	}

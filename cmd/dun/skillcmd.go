@@ -26,6 +26,9 @@ var skillVerbs = []string{"on", "off", "unset", "mode"}
 // skillListMax is how many skills the bare /skill names; more are counted.
 const skillListMax = 60
 
+// skippedTextMax is how many skipped SKILL.md files it names.
+const skippedTextMax = 20
+
 // skillControl answers the engine's "skill" control: msg is the answer;
 // use, when not "", is the message that uses a skill (msg is then "");
 // changed: a switch or the mode changed.
@@ -36,7 +39,7 @@ func skillControl(h *harness.Harness, action string) (msg, use string, changed b
 	}
 	f := strings.Fields(action)
 	if len(f) == 0 || len(f) == 1 && (f[0] == "list" || f[0] == "info") && !has(f[0]) {
-		return skillsText(v), "", false
+		return skillsText(v, h.WornSkills(), h.SkippedSkills()), "", false
 	}
 	if verb := strings.ToLower(f[0]); slices.Contains(skillVerbs, verb) && !has(f[0]) {
 		if len(f) < 2 {
@@ -93,10 +96,15 @@ func skillControl(h *harness.Harness, action string) (msg, use string, changed b
 const skillUsage = "usage: /skill [<name> [text] | on|off|unset <name|glob> [--global|--project|--session] | mode listed|surfaced|unset [--global|--project|--session] | drafts | show|approve|reject <draft> [--global]]"
 
 // skillsText is the bare /skill: the count on, the mode and where it came
-// from, then each skill.
-func skillsText(v harness.SwitchView) string {
+// from, then each skill (worn: the ones the session wears), then the
+// SKILL.md files skipped and why.
+func skillsText(v harness.SwitchView, worn []string, skipped []harness.SkippedSkill) string {
 	if len(v.Items) == 0 {
-		return "no skills — add <name>/SKILL.md under ~/.dun/skills or .dun/skills (Claude Code's ~/.claude/skills is read too)"
+		msg := "no skills — add <name>/SKILL.md under ~/.dun/skills or .dun/skills (Claude Code's ~/.claude/skills and its installed plugins are read too)"
+		for _, l := range harness.SkippedLines(skipped, skippedTextMax) {
+			msg += "\n" + l
+		}
+		return msg
 	}
 	on, tok := 0, 0
 	for _, it := range v.Items {
@@ -119,8 +127,14 @@ func skillsText(v harness.SwitchView) string {
 			break
 		}
 		b.WriteString("\n  " + skillRow(it))
+		if slices.Contains(worn, it.Name) {
+			b.WriteString(" · worn")
+		}
 	}
-	b.WriteString("\n/skill <name> [text] uses one · on|off|unset <name|glob> [--global|--project|--session] · mode listed|surfaced|unset [--scope] · drafts")
+	for _, l := range harness.SkippedLines(skipped, skippedTextMax) {
+		b.WriteString("\n" + l)
+	}
+	b.WriteString("\n/<name> [text] or /skill <name> [text] uses one · on|off|unset <name|glob> [--global|--project|--session] · mode listed|surfaced|unset [--scope] · drafts")
 	return b.String()
 }
 

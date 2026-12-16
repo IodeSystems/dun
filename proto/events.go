@@ -904,6 +904,9 @@ type Skill struct {
 	// Off: switched off (/skill off): the model may not load it, and an
 	// ACP editor does not offer it.
 	Off bool `json:"off,omitempty"`
+	// Worn: the session wears it (dunctl skill use): its text is in the
+	// system prompt until dunctl skill drop.
+	Worn bool `json:"worn,omitempty"`
 }
 
 type Prompt struct {

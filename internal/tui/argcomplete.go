@@ -139,7 +139,13 @@ func skillChoices(m *tuiModel, arg string) *argList {
 	for i, s := range m.skills {
 		src := s.Source
 		if s.UserOnly {
-			src += " · /skill only"
+			src += " · yours to start"
+		}
+		if s.Worn {
+			src += " · worn"
+		}
+		if s.Off {
+			src += " · off"
 		}
 		cands[i] = argChoice{value: s.Name, label: s.Name, source: src, desc: s.Description}
 	}
@@ -370,11 +376,12 @@ func (m tuiModel) completerFor(name string) argCompleter {
 func (m tuiModel) resolveSlash(name string) (slashCmd, bool) {
 	var hit slashCmd
 	n := 0
+	skills := m.skillCmds()
 	for _, c := range m.allSlash() {
 		if c.Name == name {
 			return c, true
 		}
-		if strings.HasPrefix(c.Name, name) {
+		if strings.HasPrefix(c.Name, name) && !skills[c.Name] {
 			hit, n = c, n+1
 		}
 	}

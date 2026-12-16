@@ -7576,3 +7576,55 @@ file the user may not write opens read only.
   lists.
 - **Relayed hosts:** the far host answers by its own rule, the same one.
 
+
+## Skills: /<name> in the TUI, a worn skill, plugins' skills (Carl 2026-12-15)
+
+Carl: "/skill blah should be /blah, and the agents can wear a skill on
+themselves with dunctl skill blah ... I have some skills and was unable to
+load them in the agent." Design in `docs/sessions.md` "Skills".
+
+- **`use` and `drop`**: `dunctl skill use|drop <name>` (`wear` an alias of
+  use). Not `on|off`: those are the person's switches (`/skill on|off`), and
+  an agent wearing a skill is not the skill being switched on. Not a bare
+  `dunctl skill <name>`: the group's verbs (ls, show, drafts) would shadow
+  skills of those names.
+- **The system prompt, not a message**: a worn skill is an instruction for
+  the rest of the session; a message is folded by compaction, the system
+  prompt never is. The cost: the provider's prompt cache breaks once per
+  change. Within the turn that wears it, the text is the call's result; the
+  prompt carries it from the next turn on (the tool set and prompt are
+  rebuilt at a turn's end, as for a server start).
+- **Kept beside the log**, as the session's switches are, so resume needs
+  no replay of the transcript.
+- **Who may wear what**: the model only what it may load (on, not
+  user-only). The person's `/<name>` keeps its meaning, the turn that uses
+  the skill once: what a person asks for one turn is not a standing
+  instruction, and nothing in the request asked to change it.
+- **A child wears only what its run names** (`--skill`), not its parent's:
+  a worn skill is for the session that put it on, and the brief is the
+  child's whole instruction otherwise. The parent's transcript says which
+  child wears what.
+- **Not in the ACP config options**: they are single selects (model,
+  thinking); a set of worn skills is not one. The editor's command list
+  marks a worn skill `(worn)` instead, and the change is a thought line.
+- **TUI `/<name>` runs by the whole name only, listed once a letter is
+  typed**: 60 skills would make many command prefixes ambiguous (`/re`)
+  and fill the bare `/` palette.
+- **Plugins' skills named `<plugin>:<skill>`**, as Claude Code names them,
+  so a plugin never takes a user's skill's name. Enabled unless an
+  `enabledPlugins` entry says false: an install is the person's act, and a
+  false their off. The marketplaces' clones are catalogues, not installs.
+- **A repo's top-level `skills/` only when its rules name it**: no common
+  convention reads it (Claude Code reads `.claude/skills`; a plugin its own
+  `skills/`), and not every `skills/` is Agent Skills. A project whose
+  AGENTS.md or CLAUDE.md points at `skills/` (llama.cpp: "reusable task
+  workflows live in the [skills/](skills/) directory") says it is.
+- **Why Carl's skills did not load** (this machine, 2026-12-15, read only):
+  `~/.claude/plugins` holds no `installed_plugins.json` and no
+  `enabledPlugins`; its 62 SKILL.md are the claude-plugins-official
+  marketplace's clone, a catalogue Claude Code does not load either, and
+  one of them (math-olympiad) has a description wrapped below its key,
+  which the frontmatter reader dropped. The 15 claude.ai synced skills did
+  load. llama.cpp's four skills (`skills/`, named in its AGENTS.md) were
+  not read; they are now. `/skill` and `dunctl skill ls --all` now say why
+  each SKILL.md is skipped.

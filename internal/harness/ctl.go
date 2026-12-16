@@ -295,6 +295,7 @@ type planParams struct {
 	Replace   bool     `json:"replace"`
 	Tier      string   `json:"tier"`
 	Model     string   `json:"model"`
+	Skill     []string `json:"skill"`
 	Dry       bool     `json:"dry"`
 	// CheckTimeout bounds plan.close's done-when check (a Go duration or seconds).
 	CheckTimeout string `json:"check_timeout"`
@@ -524,7 +525,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		return h.reopen(p.ID, p.Reason)
 	}))
 	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) {
-		out, err := h.agentRunWith(p.Step, stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort})
+		out, err := h.agentRunWith(p.Step, stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort, skills: p.Skill})
 		if err == nil {
 			h.settlePlan() // the parent's own step handed off: its level back, the next step
 		}

@@ -23,7 +23,8 @@ import (
 type stepSpawn struct {
 	step   string
 	rules  bool
-	effort string // the call's own level (dunctl agent run --effort): "" none
+	effort string   // the call's own level (dunctl agent run --effort): "" none
+	skills []string // the skills it starts wearing (dunctl agent run --skill)
 	// noted closes once the parent has recorded and announced the dispatch
 	// (agentRunWith); the child's done waits for it, so a fast child never
 	// reports before its run is on record. Nil: no wait.
@@ -380,6 +381,7 @@ func (s *subAgent) reportBody(step string) string {
 func stepChildConfig(cfg *Config, ls stepSpawn) {
 	cfg.Step = ls.step
 	cfg.SpawnEffort = ls.effort
+	cfg.WearSkills = ls.skills
 	cfg.NoUserRules = true
 	cfg.NoWorkspaceRules = !ls.rules
 }

@@ -241,6 +241,7 @@ func (h *Harness) system() string {
 	if r, _, _ := h.rulesBlock(false); r != "" {
 		sys += r
 	}
-	sys += h.standing() // the important notes, as the default set's (memories.go)
+	sys += h.standing()  // the important notes, as the default set's (memories.go)
+	sys += h.wornBlock() // the skills the session wears (skillwear.go)
 	return sys
 }

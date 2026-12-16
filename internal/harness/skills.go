@@ -2,7 +2,9 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -30,18 +32,23 @@ import (
 // Sources, lowest first; a later one wins on a name it shares with an earlier:
 //
 //	~/.claude/skills/*/SKILL.md      the user's Claude Code skills
+//	Claude Code plugins              <plugin>:<skill>, installed and enabled (skillplugins.go)
 //	$DUN_HOME/skills/*/SKILL.md      the user's dun skills
+//	extensions' skills directories
 //	MCP servers                      a resource skill://… or …/SKILL.md
+//	<project>/skills/…               only when its AGENTS.md or CLAUDE.md names skills/
 //	<project>/.claude/skills/…       the project's, Claude Code layout
 //	<project>/.dun/skills/…          the project's, dun layout
 //
 // A skill whose frontmatter says disable-model-invocation: true is the user's
-// to invoke (/skill <name>) and is not offered to the model.
+// to invoke (/<name>, /skill <name>) and is not offered to the model. A
+// SKILL.md that is not a skill here says why (SkippedSkills).
 
 type Skill struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	// Source is where it came from: "user", "project" or "mcp:<server>".
+	// Source is where it came from: "user", "project", "plugin <name>",
+	// "extension <id>" or "mcp:<server>".
 	Source string `json:"source"`
 	// Dir is a local skill's directory. Server and URI locate an MCP one;
 	// Files are the other resources under the same prefix.
@@ -66,34 +73,48 @@ const (
 // own skills out of them.
 var userHomeDir = os.UserHomeDir
 
-// skillDirs lists the local skill roots, lowest precedence first.
-func skillDirs(projectDir string) []struct{ dir, source string } {
-	home, _ := userHomeDir()
-	out := []struct{ dir, source string }{}
-	if home != "" {
-		out = append(out, struct{ dir, source string }{filepath.Join(home, ".claude", "skills"), "user"})
-	}
-	out = append(out, struct{ dir, source string }{filepath.Join(filepath.Dir(SessionsDir()), "skills"), "user"})
-	if projectDir != "" {
-		out = append(out,
-			struct{ dir, source string }{filepath.Join(projectDir, ".claude", "skills"), "project"},
-			struct{ dir, source string }{filepath.Join(projectDir, project.DunDir, "skills"), "project"})
-	}
-	return out
+// skillRoot is a directory of skills: dir/*/SKILL.md (only: that one
+// skill). source is the skills' Source; prefix goes before each name (a
+// plugin's "<plugin>:"); label names the root for a person (skillRootLabel).
+type skillRoot struct {
+	dir, source, prefix, label, only string
 }
 
-// withSynced adds, after each root, the buckets Claude syncs skills into:
+// skillDirs lists the local skill roots, lowest precedence first: the
+// user's (with the installed plugins'), then the project's.
+func skillDirs(projectDir string) (user, proj []skillRoot) {
+	home, _ := userHomeDir()
+	if home != "" {
+		user = append(user, skillRoot{dir: filepath.Join(home, ".claude", "skills"), source: "user"})
+		plugins, _ := pluginSkillRoots(home, projectDir)
+		user = append(user, plugins...)
+	}
+	user = append(user, skillRoot{dir: filepath.Join(filepath.Dir(SessionsDir()), "skills"), source: "user"})
+	if projectDir != "" {
+		if r, ok := repoSkillsRoot(projectDir); ok {
+			proj = append(proj, r)
+		}
+		proj = append(proj,
+			skillRoot{dir: filepath.Join(projectDir, ".claude", "skills"), source: "project"},
+			skillRoot{dir: filepath.Join(projectDir, project.DunDir, "skills"), source: "project"})
+	}
+	return user, proj
+}
+
+// withSynced adds, before each root, the buckets Claude syncs skills into:
 // <root>/synced/<bucket>/<name>/SKILL.md (claude.ai's skills, USER
 // 2026-10-22). A skill directly in the root wins over a synced one of the
 // same name.
-func withSynced(roots []struct{ dir, source string }) []struct{ dir, source string } {
-	var out []struct{ dir, source string }
+func withSynced(roots []skillRoot) []skillRoot {
+	var out []skillRoot
 	for _, r := range roots {
-		buckets, _ := os.ReadDir(filepath.Join(r.dir, "synced"))
-		for _, b := range buckets {
-			d := filepath.Join(r.dir, "synced", b.Name())
-			if st, err := os.Stat(d); err == nil && st.IsDir() {
-				out = append(out, struct{ dir, source string }{d, r.source})
+		if r.only == "" {
+			buckets, _ := os.ReadDir(filepath.Join(r.dir, "synced"))
+			for _, b := range buckets {
+				d := filepath.Join(r.dir, "synced", b.Name())
+				if st, err := os.Stat(d); err == nil && st.IsDir() {
+					out = append(out, skillRoot{dir: d, source: r.source, prefix: r.prefix})
+				}
 			}
 		}
 		out = append(out, r)
@@ -103,13 +124,17 @@ func withSynced(roots []struct{ dir, source string }) []struct{ dir, source stri
 
 // skillRootLabel names a skill root for a person: the user's
 // ~/.claude/skills, a claude.ai sync bucket under a root, the dun user
-// skills, the project's, or an extension's.
-func skillRootLabel(dir, source string) string {
+// skills, a plugin's, the project's, or an extension's.
+func skillRootLabel(r skillRoot) string {
+	dir, source := r.dir, r.source
+	if r.label != "" {
+		return r.label
+	}
 	if filepath.Base(filepath.Dir(dir)) == "synced" {
 		return "claude.ai sync (synced/" + filepath.Base(dir) + ")"
 	}
 	switch {
-	case strings.HasPrefix(source, "extension "):
+	case strings.HasPrefix(source, "extension "), strings.HasPrefix(source, "plugin "):
 		return source
 	case source == "project":
 		return "project " + filepath.Join(filepath.Base(filepath.Dir(dir)), filepath.Base(dir))
@@ -124,42 +149,70 @@ func skillRootLabel(dir, source string) string {
 }
 
 // loadLocalSkills reads every */SKILL.md under the roots, and under their
-// synced buckets.
-func loadLocalSkills(roots []struct{ dir, source string }) []Skill {
+// synced buckets; a SKILL.md that is no skill is skipped, with why.
+func loadLocalSkills(roots []skillRoot) ([]Skill, []SkippedSkill) {
 	var out []Skill
+	var skipped []SkippedSkill
 	for _, r := range withSynced(roots) {
 		entries, err := os.ReadDir(r.dir)
 		if err != nil {
 			continue
 		}
+		label := skillRootLabel(r)
 		for _, e := range entries {
+			if r.only != "" && e.Name() != r.only {
+				continue
+			}
 			dir := filepath.Join(r.dir, e.Name())
 			if st, err := os.Stat(dir); err != nil || !st.IsDir() { // follows symlinks
 				continue
 			}
-			b, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+			md := filepath.Join(dir, "SKILL.md")
+			b, err := os.ReadFile(md)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // not a skill's directory
+			}
 			if err != nil {
+				skipped = append(skipped, SkippedSkill{Name: r.prefix + e.Name(), Path: md, Root: label, Why: "unreadable: " + err.Error()})
 				continue
 			}
-			if s, ok := parseSkill(string(b), e.Name()); ok {
-				s.Source, s.Dir, s.Root = r.source, dir, skillRootLabel(r.dir, r.source)
-				out = append(out, s)
+			s, why := parseSkillWhy(string(b), e.Name())
+			if why != "" {
+				skipped = append(skipped, SkippedSkill{Name: r.prefix + s.Name, Path: md, Root: label, Why: why})
+				continue
 			}
+			s.Name = r.prefix + s.Name
+			s.Source, s.Dir, s.Root = r.source, dir, label
+			out = append(out, s)
 		}
 	}
-	return out
+	return out, skipped
 }
 
 // parseSkill reads a SKILL.md's frontmatter. fallback names a skill whose
 // frontmatter has no name. A skill with no description is not usable — the
 // model could not tell when to load it — and is dropped.
 func parseSkill(text, fallback string) (Skill, bool) {
+	s, why := parseSkillWhy(text, fallback)
+	return s, why == ""
+}
+
+// parseSkillWhy is parseSkill, with why a SKILL.md is no skill ("" it is).
+func parseSkillWhy(text, fallback string) (Skill, string) {
 	meta, _ := frontmatter.Split(text)
 	s := Skill{Name: firstNonEmptyStr(meta["name"], fallback), Description: meta["description"]}
 	s.UserOnly = strings.EqualFold(meta["disable-model-invocation"], "true")
 	s.Name = strings.TrimSpace(s.Name)
 	s.Description = strings.Join(strings.Fields(s.Description), " ")
-	return s, s.Name != "" && s.Description != ""
+	switch {
+	case len(meta) == 0:
+		return s, "bad frontmatter: no --- block with a name and a description at the top"
+	case s.Name == "":
+		return s, "bad frontmatter: no name"
+	case s.Description == "":
+		return s, "bad frontmatter: no description (the model could not tell when to use it)"
+	}
+	return s, ""
 }
 
 // isSkillResource reports whether an MCP resource is a skill's SKILL.md.
@@ -184,18 +237,32 @@ func isSkillFile(r mcpmgr.Resource) bool {
 
 // discoverMCPSkills reads the SKILL.md resources among rs.
 func discoverMCPSkills(ctx context.Context, rr resourceReader, id string, rs []mcpmgr.Resource) []Skill {
+	out, _ := discoverMCPSkillsWhy(ctx, rr, id, rs)
+	return out
+}
+
+// discoverMCPSkillsWhy is discoverMCPSkills, and the SKILL.md resources
+// that are no skill, with why.
+func discoverMCPSkillsWhy(ctx context.Context, rr resourceReader, id string, rs []mcpmgr.Resource) ([]Skill, []SkippedSkill) {
 	var out []Skill
+	var skipped []SkippedSkill
 	for _, r := range rs {
 		if !isSkillResource(r) {
 			continue
 		}
+		dir := uriDir(r.URI)
 		cs, err := rr.ReadResource(ctx, id, r.URI)
 		if err != nil || len(cs) == 0 {
+			why := "unreadable: the server returned nothing"
+			if err != nil {
+				why = "unreadable: " + err.Error()
+			}
+			skipped = append(skipped, SkippedSkill{Name: path.Base(dir), Path: r.URI, Root: "mcp server " + id, Why: why})
 			continue
 		}
-		dir := uriDir(r.URI)
-		s, ok := parseSkill(cs[0].Text, path.Base(dir))
-		if !ok {
+		s, why := parseSkillWhy(cs[0].Text, path.Base(dir))
+		if why != "" {
+			skipped = append(skipped, SkippedSkill{Name: s.Name, Path: r.URI, Root: "mcp server " + id, Why: why})
 			continue
 		}
 		s.Source, s.Server, s.URI, s.Root = "mcp:"+id, id, r.URI, "mcp server "+id
@@ -206,12 +273,13 @@ func discoverMCPSkills(ctx context.Context, rr resourceReader, id string, rs []m
 		}
 		out = append(out, s)
 	}
-	return out
+	return out, skipped
 }
 
 // mcpCatalog is what a started server offers besides tools.
 type mcpCatalog struct {
 	skills  []Skill
+	skipped []SkippedSkill
 	prompts []mcpmgr.Prompt
 }
 
@@ -222,7 +290,7 @@ func (h *Harness) discoverCatalog(ctx context.Context, id string) {
 	var c mcpCatalog
 	if _, ok := caps["resources"]; ok {
 		if rs, err := h.mgr.ListResources(ctx, id); err == nil {
-			c.skills = discoverMCPSkills(ctx, h.mgr, id, rs)
+			c.skills, c.skipped = discoverMCPSkillsWhy(ctx, h.mgr, id, rs)
 		}
 	}
 	if _, ok := caps["prompts"]; ok {
@@ -239,8 +307,23 @@ func (h *Harness) discoverCatalog(ctx context.Context, id string) {
 // Skills returns every skill in reach, by precedence: a later source
 // replaces an earlier one of the same name. Sorted by name.
 func (h *Harness) Skills() []Skill {
+	out, _ := h.skillScan(false)
+	return out
+}
+
+// SkippedSkills is every SKILL.md in reach that is not one of Skills, and
+// why: bad frontmatter, a name a later root has too, a disabled plugin;
+// and the marketplaces' catalogue under ~/.claude/plugins, which is not
+// installed, as one entry.
+func (h *Harness) SkippedSkills() []SkippedSkill {
+	_, skipped := h.skillScan(true)
+	return skipped
+}
+
+// skillScan is Skills, and with skipped the SkippedSkills.
+func (h *Harness) skillScan(withSkipped bool) ([]Skill, []SkippedSkill) {
 	user, project := h.skillRoots()
-	all := loadLocalSkills(user)
+	all, skipped := loadLocalSkills(user)
 	h.srvMu.Lock()
 	ids := make([]string, 0, len(h.catalog))
 	for id := range h.catalog {
@@ -251,12 +334,22 @@ func (h *Harness) Skills() []Skill {
 	sort.Strings(ids)
 	for _, id := range ids {
 		all = append(all, h.catalog[id].skills...)
+		skipped = append(skipped, h.catalog[id].skipped...)
 	}
 	h.srvMu.Unlock()
-	all = append(all, loadLocalSkills(project)...)
+	ps, pskipped := loadLocalSkills(project)
+	all, skipped = append(all, ps...), append(skipped, pskipped...)
 
 	by := map[string]Skill{}
 	for _, s := range all {
+		if old, ok := by[s.Name]; ok && withSkipped {
+			path := filepath.Join(old.Dir, "SKILL.md")
+			if old.Dir == "" {
+				path = old.URI
+			}
+			skipped = append(skipped, SkippedSkill{Name: old.Name, Path: path, Root: old.Root,
+				Why: "name clash: " + firstNonEmptyStr(s.Root, s.Source) + " has a skill named " + s.Name + " too, and wins"})
+		}
 		by[s.Name] = s
 	}
 	out := make([]Skill, 0, len(by))
@@ -264,34 +357,54 @@ func (h *Harness) Skills() []Skill {
 		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
+	if !withSkipped {
+		return out, nil
+	}
+	if home, _ := userHomeDir(); home != "" {
+		_, disabled := pluginSkillRoots(home, h.skillProjectDir())
+		skipped = append(skipped, disabled...)
+		if dir, n := marketplaceSkills(home); n > 0 {
+			skipped = append(skipped, SkippedSkill{Path: tildePath(dir, home),
+				Why: fmt.Sprintf("%d SKILL.md in Claude Code's plugin marketplaces: a catalogue, not installed (install a plugin with Claude Code's /plugin; its skills are read from there)", n)})
+		}
+	}
+	return out, skipped
+}
+
+// skillProjectDir is the directory the project's skills are read from.
+func (h *Harness) skillProjectDir() string {
+	if h.cfg.ConfigDir != "" {
+		return h.cfg.ConfigDir
+	}
+	return h.cfg.Workspace
 }
 
 // skillRoots is the local skill roots: the user's (below the servers'
 // skills in precedence) and the project's (above them).
-func (h *Harness) skillRoots() (user, project []struct{ dir, source string }) {
-	dir := h.cfg.ConfigDir
-	if dir == "" {
-		dir = h.cfg.Workspace
-	}
-	roots := skillDirs(dir)
+func (h *Harness) skillRoots() (user, project []skillRoot) {
+	user, project = skillDirs(h.skillProjectDir())
 	// Extensions' skills directories, above the user's own.
-	var exts []struct{ dir, source string }
 	for _, e := range h.extensions() {
 		if d := e.SkillsDir(); d != "" {
-			exts = append(exts, struct{ dir, source string }{d, "extension " + e.ID})
+			user = append(user, skillRoot{dir: d, source: "extension " + e.ID})
 		}
 	}
-	if dir == "" {
-		return append(roots, exts...), nil
-	}
-	return append(roots[:len(roots)-2:len(roots)-2], exts...), roots[len(roots)-2:]
+	return user, project
 }
 
 // skillsSig fingerprints the local skill roots: every skill directory's
 // SKILL.md path, size and modification time. Cheap enough to poll.
-func skillsSig(roots []struct{ dir, source string }) string {
+func skillsSig(roots []skillRoot) string {
 	var b strings.Builder
+	// The plugins' install record and switches: a plugin installed,
+	// removed, enabled or disabled changes the roots themselves.
+	if home, _ := userHomeDir(); home != "" {
+		for _, p := range []string{filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), filepath.Join(home, ".claude", "settings.json")} {
+			if st, err := os.Stat(p); err == nil {
+				fmt.Fprintf(&b, "%s %d %d\n", p, st.Size(), st.ModTime().UnixNano())
+			}
+		}
+	}
 	for _, r := range withSynced(roots) {
 		entries, err := os.ReadDir(r.dir)
 		if err != nil {
@@ -314,7 +427,7 @@ func skillsSig(roots []struct{ dir, source string }) string {
 // which skills came and went. The first call only records.
 func (h *Harness) CheckSkills() bool {
 	user, project := h.skillRoots()
-	sig := skillsSig(append(append([]struct{ dir, source string }{}, user...), project...))
+	sig := skillsSig(append(append([]skillRoot{}, user...), project...))
 	h.skillMu.Lock()
 	first, changed := !h.skillSeen, sig != h.skillSig
 	h.skillSeen, h.skillSig = true, sig
@@ -328,6 +441,7 @@ func (h *Harness) CheckSkills() bool {
 	if first || !changed {
 		return false
 	}
+	h.forgetWornText() // a worn skill is worn as it is on disk now
 	var added, gone []string
 	for _, n := range now {
 		if !slices.Contains(before, n) {
@@ -536,7 +650,7 @@ func (h *Harness) loadSkill(ctx context.Context, name, file string) string {
 	}
 	_, body := frontmatter.Split(string(b))
 	return clipSkill(body) + "\n\n(This skill's directory is " + s.Dir + "; paths it mentions are relative to it. " +
-		"Read one with skill name=" + s.Name + " file=<path>, or run its scripts from there.)"
+		"Read them with read, and run its scripts from there.)"
 }
 
 func clipSkill(s string) string {
@@ -564,7 +678,10 @@ func (h *Harness) skillKind() switchKind {
 				it := SwitchItem{Name: s.Name, Description: s.Description, Source: s.Source,
 					Tokens: h.meter.Estimate(skillList([]Skill{s}))}
 				if s.UserOnly {
-					it.Detail = "only you can run it (/skill " + s.Name + "): not in the model's list"
+					it.Detail = "only you can run it (/" + s.Name + "): not in the model's list"
+				}
+				if h.wears(s.Name) {
+					it.Detail = strings.TrimPrefix(it.Detail+"; worn: in the instructions until the agent's dunctl skill drop "+s.Name, "; ")
 				}
 				out = append(out, it)
 			}
@@ -576,13 +693,41 @@ func (h *Harness) skillKind() switchKind {
 			SkillsSurfaced: "no effect, the same as listed: a skill is hinted beside a turn it fits when the skills index is on, in either mode",
 		},
 		status: func(string) []string {
+			out := []string{"skills index (raglit): off · no skill hints (/rag on)"}
 			if h.skillsSearchable() {
-				return []string{"skills index (raglit): on · a skill is hinted when a turn fits"}
+				out = []string{"skills index (raglit): on · a skill is hinted when a turn fits"}
 			}
-			return []string{"skills index (raglit): off · no skill hints (/rag on)"}
+			if w := h.WornSkills(); len(w) > 0 {
+				out = append(out, "worn: "+strings.Join(w, ", ")+" · in the instructions until the agent's dunctl skill drop")
+			}
+			return append(out, skippedLines(h.SkippedSkills(), skippedShown)...)
 		},
 	}
 }
+
+// skippedShown is how many skipped SKILL.md files /skill names one by one.
+const skippedShown = 8
+
+// skippedLines says the skipped SKILL.md files: a count, then up to max
+// of them, each with why; the rest counted (dunctl skill ls --all lists
+// them all).
+func skippedLines(sk []SkippedSkill, max int) []string {
+	if len(sk) == 0 {
+		return nil
+	}
+	out := []string{fmt.Sprintf("skipped: %d SKILL.md, not skills here:", len(sk))}
+	for i, s := range sk {
+		if i == max {
+			out = append(out, fmt.Sprintf("  … %d more (dunctl skill ls --all)", len(sk)-i))
+			break
+		}
+		out = append(out, "  "+s.String())
+	}
+	return out
+}
+
+// SkippedLines is skippedLines for a client's text (the engine's /skill).
+func SkippedLines(sk []SkippedSkill, max int) []string { return skippedLines(sk, max) }
 
 // Skill modes (skillKind).
 const (

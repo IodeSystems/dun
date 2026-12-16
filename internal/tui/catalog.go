@@ -17,16 +17,21 @@ import (
 )
 
 // The engine's catalog event: the skills in reach and the running MCP
-// servers' prompts. Skills are offered through /skill; each prompt becomes a
-// slash command of its own, /<server>:<prompt>, with its arguments taken in
-// the order the server declares them (the last one takes the rest of the
-// line).
+// servers' prompts. Each skill that is on is a command of its own, /<name>
+// (Carl 2026-12-15: "/skill blah should be /blah"), as an ACP editor's are
+// (docs/acp.md "Skills"); a name one of dun's commands has keeps the
+// command, and the skill is /skill <name>. /skill keeps the list, the
+// switches and the drafts. Each prompt becomes a slash command of its own,
+// /<server>:<prompt>, with its arguments taken in the order the server
+// declares them (the last one takes the rest of the line).
 
 type catalogSkill struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Source      string `json:"source"`
 	UserOnly    bool   `json:"userOnly"`
+	Off         bool   `json:"off"`  // switched off: no /<name>
+	Worn        bool   `json:"worn"` // the session wears it (dunctl skill use)
 }
 
 type catalogPrompt struct {
@@ -55,7 +60,7 @@ func (m *tuiModel) noteCatalog(ev evMsg) {
 // last. Within a group, the order they are defined in. An
 // engine command carries its group (proto.CommandSpec.Group); the TUI's own
 // are in tuiGroup. MCP prompts are "prompts".
-var groupOrder = []string{"setup", "tools", "session", "git", "memory", "prompts", "client", "maintenance"}
+var groupOrder = []string{"setup", "tools", "session", "git", "memory", "prompts", "skills", "client", "maintenance"}
 
 var tuiGroup = map[string]string{
 	"mcp add": "setup", "help": "setup",
@@ -107,9 +112,25 @@ func groupRank(g string) int {
 	return slices.Index(groupOrder, "client") // an unknown group: before maintenance
 }
 
-// allSlash is the engine's commands, the TUI's, and one per MCP prompt, in
-// group order (within a group, the engine's first).
+// allSlash is baseSlash, then each skill that is on as /<name> (skillCmds).
 func (m tuiModel) allSlash() []slashCmd {
+	out := m.baseSlash()
+	if len(m.skills) == 0 {
+		return out
+	}
+	cmds := skillCmdsOf(out, m.skills)
+	for _, s := range m.skills {
+		if cmds[s.Name] {
+			out = append(out, skillCmd(s))
+			delete(cmds, s.Name) // a name twice in the catalog: once
+		}
+	}
+	return out
+}
+
+// baseSlash is the engine's commands, the TUI's, and one per MCP prompt, in
+// group order (within a group, the engine's first).
+func (m tuiModel) baseSlash() []slashCmd {
 	type ranked struct {
 		c    slashCmd
 		rank int
@@ -192,6 +213,45 @@ func promptSlash(p catalogPrompt) func(*tuiModel, []string) tea.Cmd {
 	}
 }
 
+// skillCmd is a skill as a slash command: /<name> [text] is /skill <name>
+// [text], the turn that uses it.
+func skillCmd(s catalogSkill) slashCmd {
+	desc := s.Description
+	if s.Worn {
+		desc = "(worn) " + desc
+	}
+	return slashCmd{s.Name, "[what for]", desc, func(m *tuiModel, args []string) tea.Cmd {
+		*m = m.sendUser(harness.SkillUse(s.Name, strings.Join(args, " ")))
+		return nil
+	}}
+}
+
+// skillCmds is the skills offered as /<name>: each that is on and whose
+// name no other command has. They run by their whole name only: a prefix
+// of one is never taken for it, so a skill cannot make a command's prefix
+// ambiguous; and the palette lists them once a letter is typed.
+func (m tuiModel) skillCmds() map[string]bool {
+	if len(m.skills) == 0 {
+		return map[string]bool{}
+	}
+	return skillCmdsOf(m.baseSlash(), m.skills)
+}
+
+// skillCmdsOf is skillCmds beside the commands base.
+func skillCmdsOf(base []slashCmd, skills []catalogSkill) map[string]bool {
+	out := map[string]bool{}
+	taken := map[string]bool{}
+	for _, c := range base {
+		taken[c.Name] = true
+	}
+	for _, s := range skills {
+		if !s.Off && !taken[s.Name] && !strings.ContainsAny(s.Name, " \t/") {
+			out[s.Name] = true
+		}
+	}
+	return out
+}
+
 // skillSlash is /skill: bare lists the skills; /skill <name> [text] asks the
 // model to use that skill, for the text when there is one.
 func skillSlash(m *tuiModel, args []string) tea.Cmd {
@@ -227,7 +287,13 @@ func skillSlash(m *tuiModel, args []string) tea.Cmd {
 	}
 	if len(args) == 0 {
 		if len(m.skills) == 0 {
-			m.append(StDim.Render("no skills — add <name>/SKILL.md under ~/.dun/skills or .dun/skills (Claude Code's ~/.claude/skills is read too)"))
+			// The engine's text: where skills are read from, and every
+			// SKILL.md it skipped and why (cmd/dun/skillcmd.go).
+			if m.proc != nil {
+				m.sendSlash("skill")
+				return nil
+			}
+			m.append(StDim.Render("no skills — add <name>/SKILL.md under ~/.dun/skills or .dun/skills (Claude Code's ~/.claude/skills and its installed plugins are read too)"))
 			return nil
 		}
 		if len(m.skills) > skillListAll {
@@ -239,7 +305,7 @@ func skillSlash(m *tuiModel, args []string) tea.Cmd {
 		for _, s := range m.skills {
 			line := "\n  " + StTool.Render(s.Name) + StDim.Render("  "+s.Source)
 			if s.UserOnly {
-				line += StDim.Render(" · /skill only")
+				line += StDim.Render(" · yours to start")
 			}
 			b.WriteString(line + "\n    " + StDim.Render(s.Description))
 		}
@@ -277,6 +343,10 @@ func skillSlash(m *tuiModel, args []string) tea.Cmd {
 			m.append(skillMatches(name, all, len(m.skills), max(40, m.w-4)))
 			return nil
 		}
+	}
+	if i := slices.IndexFunc(m.skills, func(s catalogSkill) bool { return s.Name == name }); i >= 0 && m.skills[i].Off {
+		m.append(StErr.Render("skill " + name + " is off in this session — /skill on " + name + " (--project or --global to keep it on)"))
+		return nil
 	}
 	*m = m.sendUser(harness.SkillUse(name, strings.Join(args[1:], " ")))
 	return nil

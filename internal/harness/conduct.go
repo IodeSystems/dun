@@ -235,6 +235,9 @@ type stepDispatch struct {
 	// tier, model, effort are a call's own choice (dunctl agent run
 	// --tier, --model, --effort; tier.go): above the step's effort.
 	tier, model, effort string
+	// skills are the skills the child starts wearing (dunctl agent run
+	// --skill; skillwear.go).
+	skills []string
 }
 
 // track is a sub-agent's reads and writes, for its run's measures and
@@ -634,6 +637,18 @@ func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 	if err := checkCall(d); err != nil {
 		return "", err
 	}
+	// The skills it is to wear, known before it starts or queues.
+	var skills []string
+	for _, n := range d.skills {
+		if n = strings.TrimSpace(n); n == "" || slices.Contains(skills, n) {
+			continue
+		}
+		if _, err := h.wearable(n); err != nil {
+			return "", fmt.Errorf("--skill %s: %w", n, err)
+		}
+		skills = append(skills, n)
+	}
+	d.skills = skills
 	if h.spawnQueuedFor(id) {
 		return "", fmt.Errorf("step %s is queued already: it starts when a running sub-agent finishes (dunctl agent ls; dunctl agent stop %s takes it out)", id, id)
 	}
@@ -713,7 +728,7 @@ func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
 	// The child's rounds take spawnEff (the call's, else the step's
 	// decimal) on its own model; "" leaves its tier's default.
 	noted := make(chan struct{})
-	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, noted: noted})
+	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, skills: d.skills, noted: noted})
 	sa, err := h.spawnAgentFor(ctx, brief, tier, prov, model, spawnEff, mode, "")
 	if err != nil {
 		return "", err
@@ -748,6 +763,12 @@ func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
 	eff := ""
 	if sa.effective != "" {
 		eff = " at effort " + sa.effective
+	}
+	if len(d.skills) > 0 {
+		eff += ", wearing the skill " + strings.Join(d.skills, ", ")
+		if h.cfg.OnSkillNote != nil {
+			h.cfg.OnSkillNote(fmt.Sprintf("agent #%d on step %s wears the skill %s", sa.num, id, strings.Join(d.skills, ", ")))
+		}
 	}
 	if h.conductOn() {
 		return fmt.Sprintf("Started child %d on step %s%s (attempt %d). Its report and dun's check of it arrive as a notice.", sa.num, id, eff, d.attempt), nil

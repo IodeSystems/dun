@@ -134,3 +134,20 @@ func TestSkillCommands_Invoke(t *testing.T) {
 		t.Errorf("/skill lists %q", said)
 	}
 }
+
+// A worn skill (dunctl skill use) says so in its command's description.
+func TestSkillCommands_WornMarked(t *testing.T) {
+	out := commandList(&proto.Commands{}, nil, []proto.Skill{{Name: "tdd", Description: "test first", Worn: true}, {Name: "plain", Description: "p"}})
+	for _, c := range out {
+		switch c.Name {
+		case "tdd":
+			if !strings.HasPrefix(c.Description, "(worn) ") {
+				t.Errorf("worn: %q", c.Description)
+			}
+		case "plain":
+			if strings.Contains(c.Description, "worn") {
+				t.Errorf("not worn: %q", c.Description)
+			}
+		}
+	}
+}
