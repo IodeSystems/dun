@@ -1,0 +1,14 @@
+{
+  // The shell's project (tsconfig.shell.json) with one more file of it
+  // that imports a system's code: tsc must refuse it (TS6307).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "rootDir": "../..",
+    "outDir": "../../node_modules/.tsbuild/fail-shell",
+    "tsBuildInfoFile": "../../node_modules/.tsbuild/fail-shell.tsbuildinfo"
+  },
+  "include": ["../../src/shell", "bad.ts"]
+}

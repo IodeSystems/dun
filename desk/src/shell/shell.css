@@ -1,0 +1,18 @@
+/* The app shell: the landing page at an apex, and the system switcher's dot (shell/). */
+.shell { overflow: auto; padding: 24px 12px; align-items: flex-start; }
+.shellCard { width: 460px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; margin-top: 10vh; }
+.shellCard h1 { margin: 0; font-size: var(--fs-2xl); }
+.shellCard p { margin: 0; line-height: 1.45; }
+.shellList { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.shellList li { display: flex; align-items: center; gap: 8px; }
+.shellOpen { flex: 1; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 6px 0; font: inherit; font-size: var(--fs-lg); text-align: left; cursor: pointer; color: var(--text); }
+.shellOpen:hover { color: var(--accent, var(--text)); }
+.shellForm { display: flex; flex-direction: column; gap: 8px; }
+.shellForm input:not([type="checkbox"]) { padding: 7px 9px; }
+.shellCheck { display: flex; gap: 6px; align-items: center; }
+.sysDot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.linkish { border: 0; background: transparent; padding: 2px 0; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.linkish:hover:not(:disabled) { color: var(--text); }
+.linkish:disabled { opacity: .5; cursor: default; }
+.shellCard .sysButtons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+.shellCard .sysButtons > :first-child:not(:last-child) { margin-right: auto; }

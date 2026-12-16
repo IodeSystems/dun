@@ -25,6 +25,7 @@ import (
 	"github.com/flynn/noise"
 	"github.com/gtank/ristretto255"
 	"github.com/iodesystems/dun/internal/acpsys"
+	"github.com/iodesystems/dun/internal/sysorigin"
 	"github.com/iodesystems/dun/internal/tunnel"
 	"golang.org/x/crypto/cryptobyte"
 	"golang.org/x/crypto/hkdf"
@@ -140,7 +141,23 @@ type vectors struct {
 	Noise       noiseVec  `json:"noise"`
 	CPace       cpaceVec  `json:"cpace"`
 	System      systemVec `json:"system"`
+	Log         logVec    `json:"log"`
 	TOTP        totpVec   `json:"totp"`
+}
+
+// logVec is the membership log's bytes (docs/relay.md "The bytes"): a
+// create, then an add that follows it, signed by the same device; the
+// origin label of the system.
+type logVec struct {
+	Label      string `json:"label"`
+	CreateSign hexb   `json:"createSigned"`
+	CreateSig  hexb   `json:"createSig"`
+	CreateHash hexb   `json:"createHash"`
+	AddSigned  hexb   `json:"addSigned"`
+	AddSig     hexb   `json:"addSig"`
+	AddHash    hexb   `json:"addHash"`
+	SetSigned  hexb   `json:"setSigned"` // a set with a subject and value, two parents
+	AddJSON    string `json:"addJSON"`   // as Go marshals it
 }
 
 type fixed []byte
@@ -317,6 +334,22 @@ func makeSystem(t *testing.T) systemVec {
 	return v
 }
 
+func makeLog(t *testing.T, sv systemVec) logVec {
+	dev := ed25519.NewKeyFromSeed(sv.DeviceSeed)
+	c := acpsys.Change{System: sv.System, Op: acpsys.OpCreate, Kind: acpsys.KindDevice, Key: sv.DevicePub, DH: sv.DeviceDH, Name: "Carl's phone", SysName: "Personal ✓", At: sv.At}
+	c.Sign(dev)
+	l, err := acpsys.NewLog(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := l.Prepare(acpsys.Change{Op: acpsys.OpAdd, Kind: acpsys.KindHost, Key: sv.HostPub, DH: h32("host dh pub"), Name: "box", At: sv.At + 1})
+	add.Sign(dev)
+	b, _ := json.Marshal(add)
+	set := acpsys.Change{System: sv.System, Parents: [][]byte{add.Hash(), c.Hash()}, Op: acpsys.OpSet, Subject: "lock.enforce", Value: []byte("1"), At: sv.At + 2, By: sv.DevicePub}
+	return logVec{Label: sysorigin.Label(sv.System), CreateSign: c.SignedBytes(), CreateSig: c.Sig, CreateHash: c.Hash(),
+		AddSigned: add.SignedBytes(), AddSig: add.Sig, AddHash: add.Hash(), SetSigned: set.SignedBytes(), AddJSON: string(b)}
+}
+
 func makeTOTP() totpVec {
 	secret := h32("totp secret")[:acpsys.TOTPSecretLen]
 	s := acpsys.TOTPSecretString(secret)
@@ -326,8 +359,9 @@ func makeTOTP() totpVec {
 }
 
 func makeVectors(t *testing.T) vectors {
+	sys := makeSystem(t)
 	ws := sha256.Sum256([]byte(strings.Join(codeWords[:], "\n")))
-	return vectors{WordsSHA256: hex.EncodeToString(ws[:]), Noise: makeNoise(t), CPace: makeCPace(t), System: makeSystem(t), TOTP: makeTOTP()}
+	return vectors{WordsSHA256: hex.EncodeToString(ws[:]), Noise: makeNoise(t), CPace: makeCPace(t), System: sys, Log: makeLog(t, sys), TOTP: makeTOTP()}
 }
 
 func TestVectors(t *testing.T) {

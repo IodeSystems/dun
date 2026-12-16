@@ -246,3 +246,15 @@ button.navB:hover { background: var(--hover); }
 .pDrawer .navFixes .hsLink:not(.hsMore) { display: none; }
 .navRename input { flex: 1; min-width: 0; padding: 0 2px; border: 0; border-radius: 0; background: transparent; outline: 0; box-shadow: inset 0 -1px var(--line2); }
 .navRename input[aria-invalid] { box-shadow: inset 0 -1px var(--bad, #c55); }
+/* The system switcher (SystemSwitch.tsx): the top of the side bar and the drawer. */
+.sysSwitch { padding: 6px 10px 0; display: flex; flex-direction: column; }
+.sysSwitchCur { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 2px; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.sysSwitchCur:hover .sysSwitchChev, .sysSwitch.open .sysSwitchChev { color: var(--text); }
+.sysSwitchName { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sysSwitchChev { color: var(--faint); flex: none; transition: transform .1s; }
+.sysSwitch.open .sysSwitchChev { transform: rotate(180deg); }
+.sysSwitchMenu { display: flex; flex-direction: column; padding: 2px 0 6px 17px; }
+.sysSwitchRow { display: flex; align-items: center; gap: 8px; padding: 4px 2px; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.sysSwitchRow.quiet { color: var(--muted); font-size: var(--fs-sm); }
+.sysSwitchRow:hover { color: var(--text); background: var(--hover); }
+.sysSwitchAdd { padding: 4px 0; font-size: var(--fs-sm); }

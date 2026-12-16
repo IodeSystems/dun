@@ -6,11 +6,12 @@
 // list) and a gateway's (hosts.json). Buttons: Cancel on the left, the
 // action on the right (Carl's rule).
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import * as store from "../store";
 import * as app from "./app";
-import { fromB64, equal } from "./bytes";
-import { verifyList, type Member } from "./system";
+import { b64, fromB64, equal } from "./bytes";
+import { membersOf, type Member } from "./flows";
+import { Approve } from "./Approve";
 import { kindWords } from "./pathplan";
 import { hostStatus, lastSeenWords, type CommandLine, type Fix, type HostStatus } from "./status";
 
@@ -374,24 +375,18 @@ function HostInfoView({ host }: { host: string }) {
   );
 }
 
-/** The system's members as its list says (null while it is checked). */
+/** The system's members as its hosts last said (null: no system). */
 export function useMembers(): Member[] | null {
   const sys = app.useHostless((s) => s.sys);
-  const [m, setM] = useState<Member[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    if (!sys) return setM(null);
-    void verifyList(sys.entries)
-      .then((s) => live && setM(s.members))
-      .catch(() => live && setM(null));
-    return () => {
-      live = false;
-    };
-  }, [sys]);
-  return m;
+  return useMemo(() => (sys ? membersOf(sys) : null), [sys]);
 }
 
-/** Remove a host or a device: the confirmation, with the authenticator's code. */
+/**
+ * Remove (revoke) a host or a device: a teardown, approved like every
+ * change (a passkey or the code) but needing no majority (docs/relay.md
+ * "Every change is approved"); removal wins when the sides of a split
+ * meet. Cancel on the left, Remove on the right.
+ */
 function RemoveMember({ kind, name, keyB64 }: { kind: "host" | "device"; name: string; keyB64?: string }) {
   const sys = app.useHostless((s) => s.sys);
   const view = app.useHostless((s) => (kind === "host" ? s.hosts.find((h) => h.label === name) : undefined));
@@ -399,9 +394,6 @@ function RemoveMember({ kind, name, keyB64 }: { kind: "host" | "device"; name: s
   const hosts = app.useHostless((s) => s.hosts);
   const members = useMembers();
   const [me, setMe] = useState<Uint8Array | null>(null);
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   useEffect(() => {
     void app.deviceKeys().then((k) => setMe(k.sign.pub));
@@ -414,7 +406,7 @@ function RemoveMember({ kind, name, keyB64 }: { kind: "host" | "device"; name: s
   if (done)
     return (
       <>
-        <h2>{self ? "Left the system" : `${name} removed`}</h2>
+        <h2>{`${name} removed`}</h2>
         <p role="status">{done}</p>
         <div className="sysButtons">
           <button className="primary" onClick={closeHost} autoFocus>
@@ -423,37 +415,11 @@ function RemoveMember({ kind, name, keyB64 }: { kind: "host" | "device"; name: s
         </div>
       </>
     );
-  const go = async () => {
-    if (!target) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      if (self) {
-        await app.leaveSystem(code.replace(/\s/g, ""));
-        closeHost();
-        return;
-      }
-      const r = await app.removeMember(target, code.replace(/\s/g, ""));
-      setDone(
-        `${r.by} checked the code and applied it; the system's other hosts that are on took it.` +
-          (r.relay === "dropped" ? " The relay dropped it: it refuses it from now on." : r.relay === "open" ? (kind === "host" ? " This relay keeps no systems: the app gives the host its removal when it is next on." : "") : r.relay ? ` The relay was not told (${r.relay.replace(/^failed: /, "")}); the hosts refuse it regardless.` : ""),
-      );
-      void store.refreshHosts().catch(() => {});
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const rec = target && { kind: target.kind, key: b64(target.key), dh: b64(target.dh), name: target.name };
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        void go();
-      }}
-    >
+    <>
       <h2>{self ? `Leave ${sys?.name}?` : `Remove ${kind} ${name}?`}</h2>
-      {!target && members && <p className="err">{name} is not in the system's list any more.</p>}
+      {!target && members && <p className="err">{name} is not in the system any more.</p>}
       {self ? (
         <p className="small sysNote" role="note">
           This browser leaves <strong>{sys?.name}</strong>: the system's hosts refuse it from now on, and it forgets the system and its keys here. To come back, join with a code from another device.
@@ -468,23 +434,31 @@ function RemoveMember({ kind, name, keyB64 }: { kind: "host" | "device"; name: s
         </p>
       )}
       {self && devices <= 1 && <p className="err">This is the system's only device: a system keeps at least one. Add another device first, or forget the system in this browser (the System dialog).</p>}
-      {kind === "host" && othersOn === 0 && view?.state !== "open" && <p className="err">No other host of the system is on to check the code: bring one back first{hosts.length <= 1 ? ` (${name} is the only host: restart it, then remove it, or add another host)` : ""}.</p>}
-      <label htmlFor="rmTotp">The authenticator's code</label>
-      <input id="rmTotp" className="mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} autoFocus disabled={busy} />
-      {err && (
-        <p className="err" role="alert">
-          {err}
-        </p>
-      )}
-      <div className="sysButtons">
-        <button type="button" onClick={back} disabled={busy}>
-          Cancel
-        </button>
-        <button className="primary danger" type="submit" disabled={busy || !target || code.replace(/\s/g, "").length !== 6 || (self && devices <= 1)}>
-          {busy ? "Removing…" : self ? "Leave" : "Remove"}
-        </button>
-      </div>
-    </form>
+      {kind === "host" && othersOn === 0 && view?.state !== "open" && <p className="err">No other host of the system is on to approve it: bring one back first{hosts.length <= 1 ? ` (${name} is the only host: restart it, then remove it, or add another host)` : ""}.</p>}
+      <Approve
+        ask={rec ? { op: "remove", key: rec.key } : () => null}
+        action={self ? "Leave" : "Remove"}
+        danger
+        avoid={view?.ref.mailbox}
+        disabled={!rec || (self && devices <= 1)}
+        onCancel={back}
+        onDone={async (r) => {
+          if (!rec) return;
+          if (self) {
+            await app.leaveSystem();
+            closeHost();
+            return;
+          }
+          const a = await app.afterRevoke(rec);
+          const by = app.get().hosts.find((h) => h.ref.mailbox === r.at)?.label ?? "a host";
+          setDone(
+            `${by} approved it; the system's other hosts take it from there.` +
+              (a.relay === "dropped" ? " The relay dropped it: it refuses it from now on." : a.relay === "open" ? (kind === "host" ? " This relay keeps no systems: the app gives the host its removal when it is next on." : "") : a.relay ? ` The relay was not told (${a.relay.replace(/^failed: /, "")}); the hosts refuse it regardless.` : ""),
+          );
+          void store.refreshHosts().catch(() => {});
+        }}
+      />
+    </>
   );
 }
 

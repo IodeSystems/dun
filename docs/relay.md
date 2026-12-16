@@ -316,7 +316,9 @@ wiring, then the UI.
 | One origin per system at the gateway, the direct path and the relay; apexes (`internal/sysorigin`) | built |
 | The canary test (`internal/isolation`), and "Prove isolation" as host calls | built (Go, no browser) |
 | `tools/statelint`: no package-level state in the relay and a system's packages | built; checks `internal/acpsys`, `relay`, `hostlink`, `pairing`, `tunnel`, `sysorigin`, `webauthn`, `isolation` |
-| The desk: the switcher, unlock, device management, History, Prove isolation's button, the log's calls instead of the list's | planned (the UI; it calls "The desk's calls" below) |
+| The desk: the landing page, the switcher, the lock, every change through Approve, device management, History, Prove isolation, the log's calls instead of the list's | built ("The desk, as built" below) |
+| The desk's compile-time checks: the shell its own project, `Sys<S>` per system, the negative fixtures | built (`desk/tsconfig.shell.json`, `relay/sysscope.ts`, `desk/typecheck-fail/`) |
+| The browser's half of the canary test | built (`tools/e2e-systems.mjs`, `make e2e-systems`) |
 
 ### One origin per system
 
@@ -501,12 +503,12 @@ structs' tags in `log.go` and `logbook.go`.
 | Layer | What it guarantees | What proves it | State |
 | --- | --- | --- | --- |
 | A process per system on hosts | no code path holds two systems | "One host, one system": a second system is a second gateway with its own home | built |
-| An origin per system in browsers | storage, keys, cookies, workers and memory are the browser's to keep apart | the same-origin policy; the switcher is a navigation | hosts and the relay refuse another system's origin (built); the desk's side planned |
+| An origin per system in browsers | storage, keys, cookies, workers and memory are the browser's to keep apart | the same-origin policy; the switcher is a navigation | built: hosts and the relay refuse another system's origin; the desk runs a system only at its own origin, the apex only the landing page |
 | No package-level state in the relay and a system's Go packages | nothing in a process outlives or spans the value that owns one system | `tools/statelint`, run by `make test` and `make test-changed` | built (acpsys, relay, hostlink, pairing, tunnel, sysorigin, webauthn, isolation) |
-| The desk shell cannot import per-system code | only `switchTo(name)` crosses | a TS project reference: an import is a build error; `withSystem` gives each system a fresh type parameter so one system's `Scoped<S, T>` does not type-check in another's | planned |
+| The desk shell cannot import per-system code | only `switchTo(url)` crosses | a TS project reference: an import is a build error (TS6307); `withSystem` gives each system a fresh type parameter so one system's `Scoped<S, T>` does not type-check in another's (TS2345) | built: `pnpm typecheck` runs `desk/typecheck-fail/` and fails if either fixture compiles |
 | The relay keeps mailboxes per system, no index across them | a relay holds nothing that joins two systems | review, and the canary test against the relay's state | as built: mailboxes and admissions are per system |
-| The canary test | no byte of one system reaches the other | two systems, each seeded with unique canary strings everywhere data lives (names, sessions, folders, hosts, key ids, MCP, providers); every request, WebSocket frame, storage key and value, log line and notification of each recorded; no canary of one appears in anything of the other; the switcher and Ctrl+K checked too | the hosts' half built: `internal/isolation` `TestTwoSystemsShareNothing` (below); the browser's half (storage, the switcher, Ctrl+K) planned |
-| "Prove isolation" | the person sees it on their device | the canary check as a button in device management, its result shown | the hosts' calls built (`/_sys/isolation/plant`, `/_sys/isolation`); the button planned |
+| The canary test | no byte of one system reaches the other | two systems, each seeded with unique canary strings everywhere data lives (names, sessions, folders, hosts, key ids, MCP, providers); every request, WebSocket frame, storage key and value, log line and notification of each recorded; no canary of one appears in anything of the other; the switcher and Ctrl+K checked too | built: the hosts' half `internal/isolation` `TestTwoSystemsShareNothing` (below); the browser's half `tools/e2e-systems.mjs` ("The desk, as built") |
+| "Prove isolation" | the person sees it on their device | the canary check as a button in device management, its result shown | built: the hosts' calls (`/_sys/isolation/plant`, `/_sys/isolation`) and the Devices window's section, which also searches this origin's storage |
 
 `tools/statelint`'s rule: in a checked package's own files, a
 package-level var is a finding unless it is `_`, or unexported, never
@@ -528,7 +530,7 @@ the approval), History (every change: what, by which device, approved
 how, when; "superseded by …" on the losers, with Apply again), and Prove
 isolation. Built: the log's side of it (`LogState.Of`, `OpRename`,
 `OpRemove`, `Log.History`, `Log.Preview` for a host to check a change
-before approving it). Planned: the UI.
+before approving it), and the Devices window ("The desk, as built").
 
 ### The wiring, as built (2026-12-15)
 
@@ -665,7 +667,7 @@ A change (`acpsys.Change`) is
 | `POST /_sys/revoke` | `{key}` | a draft of the removal (kind and name filled in) |
 | `POST /_sys/rename` | `{key?, name}` (no key: the system) | a draft of the rename |
 | `POST /_sys/propose` | `{change}` signed | `{hash, summary, fate, needs, challenge?, credential?, expires}`: `needs` ["totp"] or ["totp","passkey"]; a passkey approval signs `challenge` with the credential `credential`; it waits 5 minutes. A change the log has already answers its fate with `needs` empty |
-| `POST /_sys/approve` | `{hash, totp}` or `{hash, passkey: {credential_id, client_data_json, authenticator_data, signature}}` | `{hash, summary, method, fate}`; the host gossips it on |
+| `POST /_sys/approve` | `{hash, totp}` or `{hash, passkey: {credential_id, client_data_json, authenticator_data, signature}}` | `{hash, summary, method, fate, totp_secret?}`; the host gossips it on. `totp_secret` (base64) only when the change added a host and applied: the desk hands it to the new host in the pairing's `Join` (a host keeps the system's secret; nothing else gives it to a later host). It is never in the host's recorded answer or log |
 | `POST /_sys/challenge` | `{purpose}`: unlock or register | `{challenge, rp}`: `rp` the relying party ids this system's passkeys may have (use the one that is the page's hostname) |
 | `POST /_sys/passkey/register` | `{client_data_json, attestation_object}` from `navigator.credentials.create()` over a register challenge (user verification required) | `{subject, value}`: then draft `{op: "set", subject, value}`, sign, propose, approve with the code |
 | `POST /_sys/unlock` | `{totp}`, `{passkey: assertion}` over an unlock challenge, or `{ticket}` from another host | `{ticket: {system, device, issued, expires, host, sig}, wrap, method, expires}` |
@@ -680,6 +682,130 @@ the canary across), and in the other system ask each of its hosts to look
 (and look in that origin's own storage): `found` must be empty. Rename and
 revoke are drafts like any other change; while locked (`lock.enforce`),
 only `/_sys/challenge`, `/_sys/unlock` and `/_sys/lock` answer.
+
+### The desk, as built (2026-12-15)
+
+**Where a page is** (`desk/src/shell/origin.ts placeOf`): at
+`<label>.<apex>` (the label 32 hex) a system's origin; at a name that is
+no IP address, an apex; at an IP address (`127.0.0.1:7477`, a gateway's
+own address) as before. `main.tsx` decides before the desk loads:
+
+| The page | What runs |
+| --- | --- |
+| an apex of the hostless app, no system kept here, and origins per system work there (`localhost` always; else `check.<apex>/healthz` answers) | the **landing page** (`shell/Landing.tsx`), nothing else |
+| an apex that still keeps a system (the desk before this) | that desk, as before: nothing is moved or lost |
+| a system's origin with no system kept | Welcome: **Join this system** only (its id is the address's), and a link to the apex to make a new one; with a `#create=` hand-off, Make your system with that id |
+| a system's origin with its system | locked, or its desk |
+| a gateway's own address | the gateway's desk, as before |
+
+**The landing page** keeps no system: it lists only what the person kept
+on it (`dun.systems` in its localStorage: a name and an origin each, nothing
+else), with Forget here; "I have one" keeps another; **Add a system**
+asks a name and "List it on this page" (on by default), makes the id here
+(16 random bytes), and navigates to `<label>.<apex>/#create=<id, base64url>&name=…`.
+The system's origin takes the fragment only when the id's label is its
+own, removes it from the address at once, and makes the system with that
+id (`createSystem(…, id)`): the device key, the authenticator and the log
+are made at the system's own origin, never at the apex.
+
+**The switcher** (`nav/SystemSwitch.tsx`, the top of the side bar and the
+phone's drawer): this system's name and colour (a hue from its label);
+opened, the other systems this origin was given (its own `dun.systems`:
+"Add a system…" here keeps the new one in this switcher) by name, each a
+plain navigation to its origin's root; then Add a system…, Devices…,
+System settings…, Lock. Ctrl+K lists other systems only as **Switch to
+<name>** (the same list; nothing of them is searched), and has Devices and
+"> Lock this system". The canary test allows another system's label in one
+place: that origin's `dun.systems`.
+
+**Joining a device** happens at the system's own origin: Add a device
+shows the address to open and the code; the new device's hello carries its
+page's label, and the issuer refuses a device whose label is not the
+system's (a code typed at another system's address joins nothing).
+
+**The lock.** States (`app.ts HostlessState.lock.state`): `fresh` (made or
+joined in this tab: open until a reload), `locked`, `unlocking`, `open`,
+`none` (the hosts predate the unlock: as before). A locked page shows the
+system's name and Unlock (`relay/ui.tsx Locked`): the passkey when this
+device has one (and the browser can use it), "Use the code instead";
+nothing else, and no tunnel opens before the unlock (the unlock's own
+short tunnel to one host at a time, closed after). The unlock's ticket is
+kept in sessionStorage (`dun.unlock.ticket`; in localStorage when the
+system's `lock.close` is `0`), so a reload of the tab unlocks again with
+the ticket, and a closed browser does not. It locks again after
+`lock.idle` minutes with no input (default 30, `0` never), on Lock (each
+host it reaches is told, `/_sys/lock`; the ticket is forgotten), or when
+a host says 423. **The vault**: the wrap keys AES-GCM (HKDF-SHA256, info
+`dun-desk-vault-v1\n`), and while open the desk seals with it the system
+record (IndexedDB `system`: only its id, name, relay, hosts' keys and the
+passkey's credential id stay clear, enough to unlock), the desk layouts
+and the favorites (`sealed:v1:` values); a clear record from before is
+sealed at the first unlock. The device key stays a non-extractable
+WebCrypto key: unlocking does not unwrap it (the design above said it
+would); a stolen profile can use it only where `lock.enforce` is off. The
+Devices window offers **Enforce the lock** (the change `set lock.enforce
+1`, approved) while it is off.
+
+**Every change goes through Approve** (`relay/Approve.tsx`; the contract
+in docs/dun-acp.md "Approving a change"): `app.startChange(ask, avoid)`
+drafts at a host that is on (another than `avoid` first, so a host being
+removed is not asked to approve its own removal), checks the draft
+(`log.ts draftSays`: the signed bytes are the change shown, this system,
+this device, the op and fields asked for and nothing more, parents, a
+clock within a day), signs, proposes; the person approves with the
+passkey (where `needs` has it and the device has one) or the code. Built
+on it: adding a host (a later host: `Approved.totp_secret` and the log
+go to it in `Join`; the first host: the code, checked here, then the host
+approves its own addition from the log the desk made), adding a device,
+revoke and leave, rename (the system, a member), passkeys (register:
+`set passkey.<id>`; remove: the same with an empty value), the lock's
+settings, Apply again. After a host's addition the desk carries the new
+log to the other hosts (`/_sys/gossip`).
+
+**Devices** (`tiles/Devices.tsx`, a window: the switcher, Ctrl+K, System
+settings): the system's name with Rename and its address; the lock line
+(Lock, Change: `lock.idle`, `lock.close`; Enforce the lock); Devices and
+hosts (name, kind, added when and by whom from the log copy, last seen or
+connected, "this device"; Rename, Revoke or Leave); this device's passkey
+(Add a passkey: WebAuthn here, rpId this origin's hostname; Remove);
+History (every change, by which device, approved how, when; superseded
+ones struck through with "superseded by …" and the reason, and **Apply
+again** while the entry is in the log copy: a compacted one has only its
+summary); **Prove isolation** (Plant a canary at a host, Copy; Look for
+it: every host of this system that is on, and this origin's storage:
+localStorage, sessionStorage, every IndexedDB store, Cache Storage and
+cookies, each value as it is, base64 and hex; the other systems' labels
+are searched for too, except in `dun.systems`).
+
+**The compile-time checks.** `desk/tsconfig.json` is a solution of two
+projects: `tsconfig.shell.json` (composite: `src/shell`, the landing page,
+the switcher's list, `switchTo`) and `tsconfig.app.json` (the rest, which
+references the shell). An import from the shell of anything outside it is
+TS6307. Inside a system, `relay/sysscope.ts`: `withSystem(label, <S>(sys:
+Sys<S>) => …)` opens a system with a fresh type S; a host link, a
+proposal and the like are `Scoped<S, T>`, made by `scope(sys, v)`; S is
+invariant, so one system's value given to another's call is TS2345, and
+`withSystem` cannot return a `Scoped` value (its type names S). At run
+time `scope` tags objects with the label and `own` refuses another's.
+`pnpm typecheck` runs `tsc -b` and then `scripts/must-fail.mjs`: each
+`typecheck-fail/<case>/bad.ts` line marked `must fail: TSnnnn` must fail
+with that error (`shell-import`: TS6307; `mixing`: a host and a proposal
+of system A used in B, TS2345).
+
+**The browser's half of the canary test** (`tools/e2e-systems.mjs`, `make
+e2e-systems`: its own hostless relay on `127.0.0.1:27800`, a host per
+system, one headless Chrome over raw CDP, never the live desk). The
+landing page at `localhost:27800` makes Alpha; Alpha's switcher makes
+Beta; each pairs its host. Each origin gets a browser canary in its
+storage and a host canary planted through Devices. Prove isolation runs
+both ways (and finds the system's own canary, so it can fail). Then, from
+outside the pages, every stored item of each origin, every
+BroadcastChannel message, every request (URL, headers, body) and every
+WebSocket frame is searched for the other system's canaries, id, label
+and TOTP secret (as they are, base64, hex): none; the apex holds no
+system's, its labels only in `dun.systems`. Ctrl+K in Alpha says "Switch
+to Beta" and nothing else of Beta. Lock, a reload: the name and the
+unlock only, no tunnel; a wrong code refused, the right one unlocks.
 
 ## Many users on one relay
 

@@ -10,10 +10,16 @@
 import { useSyncExternalStore } from "react";
 
 import { fromStored, generate, idbDelete, idbGet, idbPut, type DeviceKeys, type StoredKeys } from "./devkey";
-import { hostsOf, removeFromSystem, type HostRef, type LocalSystem, type MemberRef } from "./flows";
+import { hostsOf, membersOf, upgrade, type HostRef, type LocalSystem, type MemberRec, type SysOps } from "./flows";
 import { admission, confirmCode, drop, redeem, seen as relaySeen, sendCode, vouch, type Admission, type SeenHost, type Who } from "./admit";
 import { b64, equal, fromB64, type Bytes } from "./bytes";
-import { relaySystemID, verifyList, type Entry } from "./system";
+import { relaySystemID } from "./system";
+import { headsOf, settingText, type Ask, type LogCopy } from "./log";
+import * as calls from "./syscalls";
+import { SysError, type Answer, type Approval, type Approved, type HostLink, type SystemView, type Ticket } from "./syscalls";
+import { scope, withSystem, type Scoped, type Sys } from "./sysscope";
+import { usePasskey } from "./passkey";
+import { isSealed, open as openSealed, seal, vaultKey } from "./vault";
 import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelCause, type TunnelPath, type TunnelState } from "./tunnel";
 import { openRTC, supported as rtcSupported, type RTCAnswer, type RTCOffer } from "./rtc";
 import { afterAttempt, afterDrop, afterNetworkChange, freshRTC, idleRTC, rtcBackoff, rtcWhyNot, type NetKind, type RTCView } from "./pathplan";
@@ -75,9 +81,21 @@ export type Dialog =
 export interface HostlessState {
   /** The desk is the hostless app (null: not known yet). */
   on: boolean | null;
-  /** setup: no system in this browser yet; ready: a system. */
-  phase: "setup" | "ready";
+  /** setup: no system in this browser yet; locked: one, until a passkey or the code unlocks it; ready: unlocked. */
+  phase: "setup" | "locked" | "ready";
   sys: LocalSystem | null;
+  /** The system as its hosts last said (GET /_sys/state), null before any answered. */
+  view: SystemView | null;
+  /** This page's system label (<label>.<apex>), "" on an apex or any other address. */
+  label: string;
+  /** A new system this page was sent to make (shell/systems.ts newSystem): its id (base64url) and name. */
+  create: { id: string; name: string } | null;
+  /**
+   * The lock: locked (the record sealed, no tunnel), unlocking, open
+   * (unlocked: the wrap in memory), fresh (made or joined here, not
+   * locked since), none (no host of it can lock yet).
+   */
+  lock: { state: "locked" | "unlocking" | "open" | "fresh" | "none"; why: string; until: number; name: string; passkey: boolean };
   hosts: HostView[];
   dialog: Dialog;
   extractable: boolean;
@@ -115,6 +133,10 @@ let st: HostlessState = {
   on: null,
   phase: "setup",
   sys: null,
+  view: null,
+  label: "",
+  create: null,
+  lock: { state: "fresh", why: "", until: 0, name: "", passkey: false },
   hosts: [],
   dialog: null,
   extractable: false,
@@ -154,6 +176,8 @@ export function useHostless<T>(sel: (s: HostlessState) => T): T {
   );
 }
 export const openDialog = (d: Dialog) => set({ dialog: d });
+/** The new system this page was sent to make (main.tsx), or none. */
+export const setCreate = (c: HostlessState["create"]) => set({ create: c });
 
 /** Whether the desk is hostless (asks the server once). */
 export function active(): boolean {
@@ -195,29 +219,98 @@ export async function deviceKeys(): Promise<DeviceKeys> {
   return keys;
 }
 
-/** Loads the system this browser holds; false when there is none yet. */
+/**
+ * What IndexedDB keeps of the system once it has been unlocked: what the
+ * locked page needs (the name it shows, and the hosts' keys to reach one
+ * to unlock at), and the rest sealed under the unlock's wrap (vault.ts).
+ */
+interface SealedRecord {
+  v: 2;
+  sealed: true;
+  reach: { id: string; name: string; relay: string; hosts: { key: string; dh: string }[]; passkey?: string; keepOnClose?: boolean };
+  box: string;
+}
+
+let vault: CryptoKey | null = null; // the wrap's key, while unlocked
+let sealedReach: SealedRecord["reach"] | null = null;
+let pendingClear: LocalSystem | null = null; // a record kept in the clear, sealed by the first unlock
+
+/** This page's system label, from its hostname (<label>.<apex>), else "". */
+export function pageLabel(hostname = location.hostname): string {
+  const m = /^([0-9a-f]{32})\./.exec(hostname);
+  return m ? m[1] : "";
+}
+
+/** Whether this origin holds a system (a record, sealed or not), without opening it. */
+export async function holdsSystem(): Promise<boolean> {
+  // Not opened where there is none: opening would make the database, and
+  // the apex keeps nothing (docs/relay.md "The landing page").
+  if (typeof indexedDB.databases === "function" && !(await indexedDB.databases()).some((d) => d.name === "dun-relay")) return false;
+  return !!(await idbGet<unknown>("system").catch(() => undefined));
+}
+
+const reachOf = (sys: LocalSystem): SealedRecord["reach"] => ({
+  id: sys.id,
+  name: sys.name,
+  relay: sys.relay,
+  hosts: sys.members.filter((m) => m.kind === "host").map((m) => ({ key: m.key, dh: m.dh })),
+  passkey: sys.passkey,
+  keepOnClose: settingText(st.view?.settings?.["lock.close"]) === "0",
+});
+
+/**
+ * Loads the system this browser holds; false when there is none yet (or
+ * it is locked). A system with a host is locked on every load: nothing
+ * but its name, and no tunnel, until unlock(); a ticket kept from this
+ * tab's unlock (a reload) unlocks it again at once.
+ */
 export async function load(): Promise<boolean> {
-  const sys = await idbGet<LocalSystem>("system");
-  if (!sys) {
+  set({ label: pageLabel() });
+  const raw = await idbGet<any>("system");
+  if (!raw) {
     set({ phase: "setup" });
     return false;
   }
   await deviceKeys();
-  await adopt(sys, false);
-  return true;
+  let name: string;
+  if (raw.sealed) {
+    sealedReach = (raw as SealedRecord).reach;
+    name = sealedReach.name;
+  } else {
+    const sys = await upgrade(raw);
+    if (!sys.members.some((m) => m.kind === "host")) {
+      // No host yet: nothing to unlock at; the record is this device's create only.
+      await adopt(sys, false, "fresh");
+      return true;
+    }
+    // Kept in the clear (from before the lock): locked now; the first unlock seals it.
+    pendingClear = sys;
+    sealedReach = reachOf(sys);
+    name = sys.name;
+  }
+  set({ phase: "locked", relaySys: await relaySystemID(sealedReach.id), lock: { state: "locked", why: "", until: 0, name, passkey: !!sealedReach.passkey } });
+  const t = keptTicket();
+  if (t) await unlock({ ticket: t }).catch(() => {});
+  return st.phase === "ready";
 }
 
-/** Keeps sys as this browser's system and connects to its hosts. */
-export async function adopt(sys: LocalSystem, persist = true) {
-  await verifyList(sys.entries, 0).catch(async (e) => {
-    // Before its first host the list has only this device's entry.
-    if (sys.entries.length !== 1) throw e;
-  });
-  if (persist) await idbPut("system", sys);
-  set({ sys, phase: "ready", relaySys: await relaySystemID(sys.entries[0].system) });
+/** Keeps sys as this browser's system and connects to its hosts (lock: how it came to be open here). */
+export async function adopt(sys: LocalSystem, persist = true, lock?: HostlessState["lock"]["state"]) {
+  if (persist) await saveSystem(sys);
+  set({ sys, phase: "ready", relaySys: await relaySystemID(sys.id), lock: { ...st.lock, state: lock ?? (st.lock.state === "locked" || st.lock.state === "unlocking" ? "fresh" : st.lock.state), name: sys.name } });
   void refreshAdmission();
   await connectHosts();
   void refreshSeen();
+  startIdle();
+}
+
+/** Writes the system's record: sealed while unlocked, else in the clear (no host yet, or made here and not unlocked since). */
+async function saveSystem(sys: LocalSystem) {
+  if (!vault) return idbPut("system", sys);
+  const reach = reachOf(sys);
+  sealedReach = reach;
+  const r: SealedRecord = { v: 2, sealed: true, reach, box: await seal(vault, JSON.stringify(sys), "system") };
+  await idbPut("system", r);
 }
 
 /**
@@ -228,7 +321,7 @@ export async function adopt(sys: LocalSystem, persist = true) {
 export async function refreshAdmission() {
   const sys = st.sys;
   if (!sys) return;
-  await takeAdmission((async () => admission(sys.relay, await relaySystemID(sys.entries[0].system), (await deviceKeys()).sign))());
+  await takeAdmission((async () => admission(sys.relay, await relaySystemID(sys.id), (await deviceKeys()).sign))());
 }
 
 /** Keeps what an admission check said, or why it failed. */
@@ -251,7 +344,7 @@ export async function refreshSeen() {
   if (!mbs.length) return;
   try {
     const inviteOnly = st.admission?.invite ?? st.invite;
-    const r = await relaySeen(sys.relay, st.relaySys || (await relaySystemID(sys.entries[0].system)), mbs, inviteOnly ? (await deviceKeys()).sign : undefined);
+    const r = await relaySeen(sys.relay, st.relaySys || (await relaySystemID(sys.id)), mbs, inviteOnly ? (await deviceKeys()).sign : undefined);
     set({ seen: r.hosts, relayStarted: r.started });
   } catch {
     return; // an older relay, or none: the app's own last reach is shown
@@ -277,53 +370,40 @@ function reached(mailbox: string) {
 }
 
 /**
- * Removes a host or a device from the system (docs/relay.md "Removing a
- * host or a device"): code is the authenticator's. The signed entry is
- * applied by a host that is on (flows.removeFromSystem); the relay is told
- * (an invite-only one drops it, closing a removed host's link); a removed
- * host that could not be told, on an open relay, is told when it is next
- * on. Removing this device itself is leaveSystem.
+ * After a host or a device was revoked (an approved removal, from the
+ * Approve window): the relay is told (an invite-only one drops it,
+ * closing a removed host's link); a removed host that is not on, on an
+ * open relay, is given the log that removes it when it is next on; this
+ * browser forgets what it kept of a removed host. Revoking this device
+ * itself is leaveSystem.
  */
-export async function removeMember(m: MemberRef, code: string): Promise<{ by: string; relay: string }> {
+export async function afterRevoke(m: MemberRec): Promise<{ relay: string }> {
   const sys = st.sys;
   if (!sys) throw new Error("no system");
   const k = await deviceKeys();
-  const open = (h: HostRef) => tunnels.get(h.mailbox)?.state === "open";
-  const r = await removeFromSystem(sys, m, code, k, sysCall, open);
   let relay = "";
-  let next = r.sys;
   try {
-    const d = await drop(sys.relay, st.relaySys || (await relaySystemID(sys.entries[0].system)), k.sign, [m.key]);
+    const d = await drop(sys.relay, st.relaySys || (await relaySystemID(sys.id)), k.sign, [fromB64(m.key)]);
     relay = d.open ? "open" : "dropped";
   } catch (e) {
     relay = "failed: " + (e instanceof Error ? e.message : String(e));
   }
-  if (m.kind === "host" && relay === "open" && !r.told.some((h) => equal(h.key, m.key))) {
-    const mailbox = (await hostsOf(await verifyList(sys.entries))).find((h) => equal(h.key, m.key))?.mailbox;
-    if (mailbox) next = { ...next, notices: [...(next.notices ?? []).filter((n) => n.mailbox !== mailbox), { name: m.name, key: b64(m.key), dh: b64(m.dh), mailbox }] };
-  }
-  if (m.kind === "device" && equal(m.key, k.sign.pub)) return { by: r.by.name, relay }; // leaveSystem forgets
-  await adopt(next);
+  let next: LocalSystem = { ...sys, members: sys.members.filter((x) => x.key !== m.key) };
   if (m.kind === "host") {
-    const mb = (await hostsOf(await verifyList(sys.entries))).find((h) => equal(h.key, m.key))?.mailbox;
-    if (mb) {
-      localStorage.removeItem(DIRECT_KEY + mb);
-      localStorage.removeItem(PREFER_KEY + mb);
-      localStorage.removeItem(REACHED_KEY + mb);
-      localStorage.removeItem(OS_KEY + mb);
-    }
+    const mb = (await hostsOf({ members: [m] }))[0].mailbox;
+    if (relay === "open" && tunnels.get(mb)?.state !== "open") next = { ...next, notices: [...(next.notices ?? []).filter((n) => n.mailbox !== mb), { name: m.name, key: m.key, dh: m.dh, mailbox: mb }] };
+    localStorage.removeItem(DIRECT_KEY + mb);
+    localStorage.removeItem(PREFER_KEY + mb);
+    localStorage.removeItem(REACHED_KEY + mb);
+    localStorage.removeItem(OS_KEY + mb);
   }
-  return { by: r.by.name, relay };
+  if (m.kind === "device" && m.key === b64(k.sign.pub)) return { relay }; // leaveSystem forgets
+  await adopt(next);
+  return { relay };
 }
 
-/** This device leaves its system (a removal of itself, with the code), then forgets it here. */
-export async function leaveSystem(code: string) {
-  const sys = st.sys;
-  if (!sys) throw new Error("no system");
-  const k = await deviceKeys();
-  const me = (await verifyList(sys.entries)).members.find((m) => m.kind === "device" && equal(m.key, k.sign.pub));
-  if (!me) throw new Error("this device is not in the system's list");
-  await removeMember(me, code);
+/** This device left its system (its own removal, approved): it forgets it here. */
+export async function leaveSystem() {
   await forget();
 }
 
@@ -341,7 +421,8 @@ async function deliverNotices() {
       const t = new HostTunnel({ url: relayWS(sys.relay, n.mailbox), hostDH: fromB64(n.dh), device: k.dh });
       try {
         if (!(await waitOpen(t, 8000))) continue;
-        const r = await (await tunnelFetch(t, "/_sys/sync", { method: "POST", body: JSON.stringify({ entries: sys.entries }), headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(10000) })).json();
+        const log = await currentLog();
+        const r = await (await tunnelFetch(t, "/_sys/gossip", { method: "POST", body: JSON.stringify({ system: sys.id, heads: await headsOf(log), seq: 0, checkpoint: log.checkpoint, entries: log.entries }), headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(10000) })).json();
         // Taken (or it had left already): done.
         if (!r.error || /no system|no longer|not joined|in no system/.test(r.error)) left = left.filter((x) => x.mailbox !== n.mailbox);
       } catch {
@@ -363,8 +444,9 @@ async function deliverNotices() {
 /** The members' signing keys but this device's. */
 async function otherMembers(sys: LocalSystem): Promise<Bytes[]> {
   const k = await deviceKeys();
-  const state = await verifyList(sys.entries).catch(() => null);
-  return (state?.members ?? []).map((m) => m.key).filter((key) => !key.every((x, i) => x === k.sign.pub[i]));
+  return membersOf(sys)
+    .map((m) => m.key)
+    .filter((key) => !equal(key, k.sign.pub));
 }
 
 /**
@@ -377,7 +459,7 @@ export async function redeemInvite(invite: string, who?: Who) {
   const sys = st.sys;
   if (!sys) throw new Error("no system");
   const k = await deviceKeys();
-  await redeem(sys.relay, invite, await relaySystemID(sys.entries[0].system), k.sign, await otherMembers(sys), who);
+  await redeem(sys.relay, invite, await relaySystemID(sys.id), k.sign, await otherMembers(sys), who);
   await refreshAdmission();
   dropAll();
 }
@@ -386,7 +468,7 @@ export async function redeemInvite(invite: string, who?: Who) {
 export async function sendEmailCode(email = "", name = "") {
   const sys = st.sys;
   if (!sys) throw new Error("no system");
-  await sendCode(sys.relay, await relaySystemID(sys.entries[0].system), (await deviceKeys()).sign, email, name);
+  await sendCode(sys.relay, await relaySystemID(sys.id), (await deviceKeys()).sign, email, name);
   await refreshAdmission();
 }
 
@@ -394,7 +476,7 @@ export async function sendEmailCode(email = "", name = "") {
 export async function confirmEmailCode(code: string) {
   const sys = st.sys;
   if (!sys) throw new Error("no system");
-  await confirmCode(sys.relay, await relaySystemID(sys.entries[0].system), (await deviceKeys()).sign, code);
+  await confirmCode(sys.relay, await relaySystemID(sys.id), (await deviceKeys()).sign, code);
   await refreshAdmission();
 }
 
@@ -408,7 +490,7 @@ export async function vouchMembers(members: Bytes[]) {
   const sys = st.sys;
   if (!sys || !(st.admission?.invite ?? st.invite)) return;
   const k = await deviceKeys();
-  await vouch(sys.relay, await relaySystemID(sys.entries[0].system), k.sign, members);
+  await vouch(sys.relay, await relaySystemID(sys.id), k.sign, members);
 }
 
 /** The key to prove membership with when opening a code (an invite-only relay), else none. */
@@ -428,7 +510,10 @@ export async function forget() {
   await idbDelete("system");
   await idbDelete("device");
   keys = null;
-  set({ sys: null, hosts: [], phase: "setup", relaySys: "", admission: null, admissionError: "", seen: {}, relayStarted: 0, dialog: null });
+  vault = null;
+  sealedReach = null;
+  forgetTicket();
+  set({ sys: null, view: null, hosts: [], phase: "setup", relaySys: "", admission: null, admissionError: "", seen: {}, relayStarted: 0, dialog: null, lock: { state: "fresh", why: "", until: 0, name: "", passkey: false } });
 }
 
 const tunnels = new Map<string, HostTunnel>(); // by mailbox
@@ -740,8 +825,7 @@ function relayWS(relay: string, mailbox: string): string {
 async function connectHosts() {
   const sys = st.sys;
   if (!sys) return;
-  const state = await verifyList(sys.entries).catch(() => null);
-  const refs = state ? await hostsOf(state) : [];
+  const refs = await hostsOf(sys);
   const k = await deviceKeys();
   const seen = new Set<string>();
   const views: HostView[] = [];
@@ -789,8 +873,10 @@ async function connectHosts() {
           patchHost(mb, (h) => ({ state: s, why: why ?? "", cause: tt?.cause ?? h.cause, path: tt?.path ?? h.path, handshakeMs: { ...(tt?.handshakeMs ?? {}) } }));
           if (s === "open" || was === "open") reached(mb); // opened, or the last moment it was
           if (s === "open") {
-            void syncFrom(mb);
-            void learnPaths(mb);
+            void unlockAt(mb).then(() => {
+              void syncFrom(mb);
+              void learnPaths(mb);
+            });
             if (resumed.delete(mb)) {
               fails.delete(mb);
               void probe(mb).then((w) => {
@@ -849,23 +935,40 @@ async function connectHosts() {
   startProbing();
 }
 
-/** Takes a longer valid list from a host (a change another device made). */
+/** Takes what a host says the system is now (a change another device made): its name, members and settings. */
 async function syncFrom(mailbox: string) {
   const t = tunnels.get(mailbox);
   const sys = st.sys;
   if (!t || !sys) return;
+  let r: Answer;
   try {
-    const r = await tunnelFetch(t, "/_sys/list");
-    if (!r.ok) return;
-    const j: { entries: Entry[] } = await r.json();
-    if (j.entries.length <= sys.entries.length) return;
-    await verifyList(j.entries);
-    const me = keys && j.entries.length ? (await verifyList(j.entries)).members.some((m) => m.kind === "device" && m.dh.every((x, i) => x === keys!.dh.pub[i])) : false;
-    if (!me) return; // this device was removed: keep what we have; the hosts refuse it anyway
-    await adopt({ ...sys, entries: j.entries });
+    r = await callTunnel(t, "/_sys/state");
   } catch {
-    /* next time */
+    return; // next time
   }
+  if (r.status === 423) return lockedByHost();
+  if (r.status !== 200 || !r.body?.members) return;
+  const v = r.body as SystemView;
+  if (v.id !== sys.id) return; // another system's host: the hosts refuse it anyway
+  const k = await deviceKeys();
+  const members: MemberRec[] = v.members.map((m) => ({ kind: m.kind, key: m.key, dh: m.dh, name: m.name }));
+  if (!members.some((m) => m.kind === "device" && m.key === b64(k.sign.pub))) return; // this device was removed: keep what we have; the hosts refuse it
+  set({ view: v });
+  const same = sys.name === v.name && JSON.stringify(sys.members) === JSON.stringify(members);
+  if (same && (!sys.entries || v.legacy)) return;
+  const next: LocalSystem = { ...sys, name: v.name, members };
+  if (!v.legacy) delete next.entries;
+  if (same) {
+    await saveSystem(next);
+    set({ sys: next });
+    return;
+  }
+  await adopt(next);
+}
+
+/** Asks every open host what the system is now. */
+export function refreshView() {
+  for (const [mb, t] of tunnels) if (t.state === "open") void syncFrom(mb);
 }
 
 function tunnelOf(label: string): HostTunnel | undefined {
@@ -873,15 +976,385 @@ function tunnelOf(label: string): HostTunnel | undefined {
   return h ? tunnels.get(h.ref.mailbox) : undefined;
 }
 
-/** A host's /_sys/ call through its tunnel (flows.ts). */
-export async function sysCall(host: HostRef, path: string, body?: unknown): Promise<any> {
-  const t = tunnels.get(host.mailbox);
-  if (!t) throw new Error("no tunnel to " + host.name);
-  if (!(await waitOpen(t, 8000))) throw new Error(`${host.name} is not connected${t.why ? ": " + t.why : ""}`);
+/** A call on a tunnel: its status and JSON (a GET without a body, else a POST). */
+async function callTunnel(t: HostTunnel, path: string, body?: unknown): Promise<Answer> {
   const init: RequestInit = { signal: AbortSignal.timeout(20000) };
   if (body !== undefined) Object.assign(init, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
   const r = await tunnelFetch(t, path, init);
-  return r.json();
+  let j: any = null;
+  try {
+    j = await r.json();
+  } catch {
+    j = null;
+  }
+  return { status: r.status, body: j };
+}
+
+/** A host's /_sys/ call through its tunnel, once it is open and this device unlocked there. */
+export async function hostCall(host: HostRef, path: string, body?: unknown): Promise<Answer> {
+  const t = tunnels.get(host.mailbox);
+  if (!t) throw new Error("no tunnel to " + host.name);
+  if (!(await waitOpen(t, 8000))) throw new Error(`${host.name} is not connected${t.why ? ": " + t.why : ""}`);
+  await unlocking.get(host.mailbox);
+  const r = await callTunnel(t, path, body);
+  if (r.status === 423) lockedByHost();
+  return r;
+}
+
+const link = (h: HostRef): HostLink => ({ name: h.name, mailbox: h.mailbox, call: (path, body) => hostCall(h, path, body) });
+const isOpen = (mailbox: string) => tunnels.get(mailbox)?.state === "open";
+
+/**
+ * Runs f with this system (a fresh type for it: sysscope.ts), its hosts
+ * (those with an open tunnel first) and its id.
+ */
+export async function withSys<R>(f: <S>(sys: Sys<S>, hosts: Scoped<S, HostLink>[], id: string) => Promise<R>): Promise<R> {
+  const sys = st.sys;
+  if (!sys) throw new Error("no system");
+  const label = st.relaySys || (await relaySystemID(sys.id));
+  const refs = await hostsOf(sys);
+  refs.sort((a, b) => Number(isOpen(b.mailbox)) - Number(isOpen(a.mailbox)));
+  return withSystem(label, (s) => f(s, refs.map((h) => scope(s, link(h))), sys.id));
+}
+
+/** A change on its way: drafted, checked, signed and proposed at a host; approve() sends the approval there. */
+export interface ChangeHandle {
+  summary: string;
+  needs: string[];
+  /** The host it waits at: its name and mailbox. */
+  host: string;
+  at: string;
+  /** The log has it already (needs empty): its fate. */
+  done: calls.Fate | null;
+  approve(how: "passkey" | { totp: string }): Promise<{ approved: Approved; approval: Approval }>;
+}
+
+/**
+ * Starts a change to the system (docs/relay.md "Every change is
+ * approved"): drafts ask at a host that is on (not avoid when another is:
+ * the host being removed), checks the draft, signs and proposes it. A
+ * host's refusal is its answer (not asked of another); a broken tunnel,
+ * or a host that is behind, and the next is tried.
+ */
+export async function startChange(ask: Ask, avoid?: string): Promise<ChangeHandle> {
+  const k = await deviceKeys();
+  return withSys(async (sys, hosts, id) => {
+    const on = hosts.filter((h) => isOpen(h.mailbox));
+    const order = [...on.filter((h) => h.mailbox !== avoid), ...on.filter((h) => h.mailbox === avoid)];
+    if (!order.length) throw new SysError(503, hosts.length ? "No host of this system is on to approve the change: bring one back (restart dun-acp on it), then try again." : "This system has no host yet: add one first.");
+    let last: unknown = null;
+    for (const h of order) {
+      const p = await calls.propose(sys, h, ask, id, k.sign).catch((e: unknown) => {
+        last = e;
+        return null;
+      });
+      if (!p) {
+        if (last instanceof SysError && last.status < 500 && last.status !== 409) throw last;
+        continue;
+      }
+      return {
+        summary: p.summary,
+        needs: p.needs,
+        host: h.name,
+        at: h.mailbox,
+        done: p.needs.length ? null : p.fate,
+        async approve(how) {
+          const approval: Approval = how === "passkey" ? { passkey: await usePasskey(p.challenge ?? "", p.credential) } : how;
+          const approved = await calls.approve(sys, h, p, approval);
+          refreshView();
+          return { approved, approval };
+        },
+      };
+    }
+    throw last instanceof Error ? last : new Error("no host of the system answered");
+  });
+}
+
+/** The log as a host of the system has it (its whole copy; mailbox: that host's), else what this device carries. */
+async function currentLog(mailbox?: string): Promise<LogCopy> {
+  return withSys(async (sys, hosts, id) => {
+    for (const h of hosts) {
+      if ((mailbox && h.mailbox !== mailbox) || !isOpen(h.mailbox)) continue;
+      try {
+        return await calls.logOf(sys, h, id);
+      } catch {
+        /* another */
+      }
+    }
+    if (mailbox) throw new Error("that host did not answer with its log");
+    return st.sys?.log ?? { entries: [] };
+  });
+}
+
+/** The log's copy, for History's details and Apply again (null: no host answered). */
+export async function logCopy(): Promise<LogCopy | null> {
+  const l = await currentLog().catch(() => null);
+  return l && (l.entries?.length || l.checkpoint) ? l : null;
+}
+
+/** flows.SysOps: the pairing's changes, through this system's hosts. */
+export const sysOps: SysOps = {
+  async change(ask, a) {
+    const c = await startChange(ask);
+    if (c.done) throw new Error(`the system has it already (${c.done.status})`);
+    const r = await c.approve("totp" in a ? a : "passkey");
+    return { approved: r.approved, at: c.at };
+  },
+  logAt: (mailbox) => currentLog(mailbox),
+  async carry(log) {
+    await withSys(async (sys, hosts, id) => {
+      const heads = await headsOf(log);
+      await Promise.allSettled(hosts.filter((h) => isOpen(h.mailbox)).map((h) => calls.gossip(sys, h, { system: id, heads, seq: 0, checkpoint: log.checkpoint, entries: log.entries })));
+    });
+  },
+};
+
+/** The system's History (GET /_sys/history) from a host that is on. */
+export async function fetchHistory(): Promise<calls.HistoryItem[]> {
+  return withSys(async (sys, hosts) => {
+    let last: unknown = new Error("No host of this system is on to say its history.");
+    for (const h of hosts.filter((x) => isOpen(x.mailbox)))
+      try {
+        return await calls.history(sys, h);
+      } catch (e) {
+        last = e;
+      }
+    throw last;
+  });
+}
+
+/** "Prove isolation": plants a canary at a host of this system that is on. */
+export async function plantCanary(): Promise<{ canary: string; host: string }> {
+  return withSys(async (sys, hosts) => {
+    const h = hosts.find((x) => isOpen(x.mailbox));
+    if (!h) throw new Error("No host of this system is on to plant it in.");
+    return { canary: await calls.plant(sys, h), host: h.name };
+  });
+}
+
+/** "Prove isolation": every host of this system that is on looks for the canaries in its home and its log. */
+export async function lookForCanaries(canaries: string[]): Promise<{ host: string; found: { canary: string; where: string }[]; error?: string; files?: number }[]> {
+  return withSys(async (sys, hosts) =>
+    Promise.all(
+      hosts
+        .filter((x) => isOpen(x.mailbox))
+        .map(async (h) => {
+          try {
+            const r = await calls.lookFor(sys, h, canaries);
+            return { host: h.name, found: r.report.found ?? [], files: r.report.files };
+          } catch (e) {
+            return { host: h.name, found: [], error: e instanceof Error ? e.message : String(e) };
+          }
+        }),
+    ),
+  );
+}
+
+/**
+ * A new passkey for this device in this system: a register challenge from
+ * a host, the browser's WebAuthn create, the host's check. Its answer is
+ * the setting to approve (Approve: op set), and the credential's id.
+ */
+export async function newPasskey(make: (challenge: string, rps: string[]) => Promise<{ client_data_json: string; attestation_object: string; id: string }>): Promise<{ subject: string; value: string; id: string }> {
+  return withSys(async (sys, hosts) => {
+    const h = hosts.find((x) => isOpen(x.mailbox));
+    if (!h) throw new Error("No host of this system is on to check the passkey.");
+    const c = await calls.challenge(sys, h, "register");
+    const made = await make(c.challenge, c.rp);
+    const d = await calls.registerPasskey(sys, h, made.client_data_json, made.attestation_object);
+    return { ...d, id: made.id };
+  });
+}
+
+/** Keeps (or forgets) this device's passkey's id, to ask for it by id at the next unlock. */
+export async function keepPasskey(id: string | undefined) {
+  const sys = st.sys;
+  if (!sys) return;
+  const next = { ...sys };
+  if (id) next.passkey = id;
+  else delete next.passkey;
+  await saveSystem(next);
+  set({ sys: next, lock: { ...st.lock, passkey: !!id } });
+}
+
+// ---- the lock (docs/relay.md "Locked until unlocked")
+
+const TICKET_KEY = "dun.unlock.ticket";
+const unlocking = new Map<string, Promise<void>>(); // by mailbox: the tunnel's unlock, which every call on it waits for
+let ticket: Ticket | null = null;
+
+function keptTicket(): Ticket | null {
+  for (const s of [sessionStorage, localStorage]) {
+    try {
+      const t = JSON.parse(s.getItem(TICKET_KEY) ?? "null") as Ticket | null;
+      if (t && t.expires > Date.now()) return t;
+      s.removeItem(TICKET_KEY);
+    } catch {
+      /* none */
+    }
+  }
+  return null;
+}
+
+function keepTicket(t: Ticket) {
+  ticket = t;
+  // Kept for this tab (a reload unlocks again); across closing the browser only when the system says so (lock.close "0").
+  const across = sealedReach?.keepOnClose || settingText(st.view?.settings?.["lock.close"]) === "0";
+  (across ? localStorage : sessionStorage).setItem(TICKET_KEY, JSON.stringify(t));
+}
+
+function forgetTicket() {
+  ticket = null;
+  sessionStorage.removeItem(TICKET_KEY);
+  localStorage.removeItem(TICKET_KEY);
+}
+
+/** A tunnel just opened: unlock this device at its host with the ticket the unlock gave (every call on it waits). */
+function unlockAt(mailbox: string): Promise<void> {
+  const t = tunnels.get(mailbox);
+  if (!t || !ticket) return Promise.resolve();
+  const tk = ticket;
+  const p = callTunnel(t, "/_sys/unlock", { ticket: tk })
+    .then((r) => {
+      if (r.status === 401 && tk === ticket && st.view?.lock.enforced) lockedByHost(); // locked since, at that host: unlock again
+    })
+    .catch(() => {});
+  unlocking.set(mailbox, p);
+  return p;
+}
+
+/**
+ * Unlocks this system on this device: at the first of its hosts that
+ * answers (one tunnel, opened for it, the only one while locked), with
+ * the passkey, the authenticator's code, or this tab's ticket. The host
+ * releases the wrap; the record is opened with it; then the desk connects
+ * to every host, each unlocked with the ticket.
+ */
+export async function unlock(how: "passkey" | { totp: string } | { ticket: Ticket }): Promise<void> {
+  const reach = sealedReach;
+  if (!reach) throw new Error("nothing to unlock");
+  set({ lock: { ...st.lock, state: "unlocking", why: "" } });
+  const k = await deviceKeys();
+  const refs = await hostsOf({ members: reach.hosts.map((h) => ({ kind: "host" as const, key: h.key, dh: h.dh, name: "" })) });
+  const label = st.relaySys || (await relaySystemID(reach.id));
+  let last = "No host of this system answered. Is one of them on?";
+  try {
+    for (const ref of refs) {
+      const t = new HostTunnel({ url: relayWS(reach.relay, ref.mailbox), hostDH: ref.dh, device: k.dh });
+      try {
+        if (!(await waitOpen(t, 8000))) continue;
+        const got = await withSystem(label, async (sys) => {
+          const h = scope(sys, { name: "a host", mailbox: ref.mailbox, call: (path: string, body?: unknown) => callTunnel(t, path, body) } as HostLink);
+          let req: Parameters<typeof calls.unlock>[2];
+          if (how === "passkey") {
+            const c = await calls.challenge(sys, h, "unlock");
+            req = { passkey: await usePasskey(c.challenge, reach.passkey) };
+          } else req = how;
+          return calls.unlock(sys, h, req);
+        });
+        await opened(got.wrap, got.ticket);
+        return;
+      } catch (e) {
+        if (e instanceof SysError && e.status === 404 && pendingClear) {
+          // A host from before the lock: it cannot unlock, and nothing of this system is sealed yet.
+          const sys = pendingClear;
+          pendingClear = null;
+          await adopt(sys, false, "none");
+          onUnlocked();
+          return;
+        }
+        if (e instanceof SysError && (e.status === 401 || e.status === 429 || e.status === 403)) throw e; // its answer: not asked of another
+        last = e instanceof Error ? e.message : String(e);
+      } finally {
+        t.stop();
+      }
+    }
+    throw new Error(last);
+  } catch (e) {
+    set({ lock: { ...st.lock, state: "locked", why: e instanceof Error ? e.message : String(e) } });
+    if (typeof how === "object" && "ticket" in how) forgetTicket();
+    throw e;
+  }
+}
+
+/** A host released the wrap: open the record with it (or take the clear one and seal it), keep the ticket, connect. */
+async function opened(wrap: string, t: Ticket) {
+  vault = await vaultKey(fromB64(wrap));
+  keepTicket(t);
+  let sys: LocalSystem | null = pendingClear;
+  pendingClear = null;
+  if (!sys) {
+    const raw = await idbGet<SealedRecord>("system");
+    const text = raw?.sealed ? await openSealed(vault, raw.box, "system") : null;
+    if (text) sys = JSON.parse(text) as LocalSystem;
+    else if (sealedReach) {
+      // Sealed under another wrap (the authenticator was reset since): what the locked page kept; the hosts say the rest.
+      const r = sealedReach;
+      const k = await deviceKeys();
+      sys = { v: 2, id: r.id, name: r.name, relay: r.relay, deviceName: "this device", passkey: r.passkey, members: [{ kind: "device", key: b64(k.sign.pub), dh: b64(k.dh.pub), name: "this device" }, ...r.hosts.map((h, i) => ({ kind: "host" as const, key: h.key, dh: h.dh, name: `host-${i + 1}` }))] };
+      localStorage.removeItem(FAV_KEY);
+      for (const key of Object.keys(localStorage)) if (key.startsWith(DESK_KEY)) localStorage.removeItem(key);
+    }
+  }
+  if (!sys) throw new Error("nothing to open");
+  set({ lock: { state: "open", why: "", until: t.expires, name: sys.name, passkey: !!sys.passkey } });
+  await adopt(sys, true, "open");
+  onUnlocked();
+}
+
+const unlockedHooks: (() => void)[] = [];
+/** Calls f each time the system is unlocked (store.ts boots the desk then). */
+export function onUnlock(f: () => void) {
+  unlockedHooks.push(f);
+}
+function onUnlocked() {
+  for (const f of unlockedHooks) f();
+}
+
+/**
+ * Locks this system here (the person's Lock, the idle time, or a host
+ * saying it is locked): each host it reaches is told (with lock.enforce
+ * its tunnel closes), the ticket and the wrap go, and the page starts
+ * again, locked, holding nothing it opened.
+ */
+export async function lockNow(tellHosts = true) {
+  if (tellHosts)
+    await Promise.allSettled([...tunnels.values()].filter((t) => t.state === "open").map((t) => Promise.race([callTunnel(t, "/_sys/lock", {}), new Promise((r) => setTimeout(r, 3000))])));
+  forgetTicket();
+  vault = null;
+  reload();
+}
+
+/** The page starts again (lockNow); tests swap it. */
+export let reload = () => location.reload();
+export const testReload = (f: () => void) => (reload = f);
+
+let lockedOnce = false;
+function lockedByHost() {
+  if (lockedOnce || st.lock.state === "locked" || st.lock.state === "unlocking") return;
+  lockedOnce = true;
+  void lockNow(false);
+}
+
+/** The idle time before the app locks itself, in ms (the system's lock.idle, minutes; "0" never; 30 by default). */
+export function idleMs(settings = st.view?.settings): number {
+  const v = settingText(settings?.["lock.idle"]);
+  if (v === "0") return 0;
+  const n = Number(v);
+  return (Number.isFinite(n) && n > 0 ? n : 30) * 60_000;
+}
+
+let idleTimer: ReturnType<typeof setInterval> | undefined;
+let lastActive = Date.now();
+function startIdle() {
+  if (idleTimer || typeof window === "undefined") return;
+  const touch = () => (lastActive = Date.now());
+  for (const e of ["pointerdown", "keydown", "wheel", "touchstart"]) window.addEventListener(e, touch, { passive: true, capture: true });
+  idleTimer = setInterval(() => {
+    const ms = idleMs();
+    if (!ms || st.lock.state === "none" || !st.sys?.members.some((m) => m.kind === "host")) return;
+    if (Date.now() - lastActive > ms) void lockNow();
+  }, 15_000);
 }
 
 /** /h/<label>/<rest> → the host's tunnel and the gateway's own path. */
@@ -936,6 +1409,18 @@ async function hostsAnswer(): Promise<Response> {
 const DESK_KEY = "dun-acp.hostless.desk.";
 const FAV_KEY = "dun-acp.hostless.favorites";
 
+/** Keeps a value of the desk's in this browser: sealed under the unlock's wrap while it is open (vault.ts), else as it is. */
+async function putKept(key: string, v: string) {
+  localStorage.setItem(key, vault ? await seal(vault, v, key) : v);
+}
+
+/** A value putKept kept; null when there is none, or it is sealed and cannot be opened now. */
+async function getKept(key: string): Promise<string | null> {
+  const v = localStorage.getItem(key);
+  if (v === null || !isSealed(v)) return v;
+  return vault ? openSealed(vault, v, key) : null;
+}
+
 /** The desk's own calls when hostless. */
 export async function hfetch(path: string, init: RequestInit = {}): Promise<Response> {
   const u = new URL(path, location.href);
@@ -946,26 +1431,26 @@ export async function hfetch(path: string, init: RequestInit = {}): Promise<Resp
   if (p === "/hosts") return hostsAnswer();
   if (p === "/auth/info") return json({ oidc: false, session: false });
   if (p === "/favorites") {
-    // The person's favorites (nav/favorites.ts): this browser's, with no gateway of its own.
+    // The person's favorites (nav/favorites.ts): this browser's, with no gateway of its own; sealed while unlocked.
     if ((init.method ?? "GET").toUpperCase() === "PUT") {
-      localStorage.setItem(FAV_KEY, String(init.body ?? ""));
+      await putKept(FAV_KEY, String(init.body ?? ""));
       return new Response(String(init.body ?? ""), { headers: { "Content-Type": "application/json" } });
     }
-    return new Response(localStorage.getItem(FAV_KEY) ?? '{"favorites":[]}', { headers: { "Content-Type": "application/json" } });
+    return new Response((await getKept(FAV_KEY)) ?? '{"favorites":[]}', { headers: { "Content-Type": "application/json" } });
   }
   if (p === "/desks") return json(Object.keys(localStorage).filter((k) => k.startsWith(DESK_KEY)).map((k) => k.slice(DESK_KEY.length)));
   if (p.startsWith("/desks/")) {
     const key = DESK_KEY + decodeURIComponent(p.slice(7));
     const m = (init.method ?? "GET").toUpperCase();
     if (m === "PUT") {
-      localStorage.setItem(key, String(init.body ?? ""));
+      await putKept(key, String(init.body ?? ""));
       return new Response(null, { status: 204 });
     }
     if (m === "DELETE") {
       localStorage.removeItem(key);
       return new Response(null, { status: 204 });
     }
-    const v = localStorage.getItem(key);
+    const v = await getKept(key);
     return v === null ? new Response("no such desk", { status: 404 }) : new Response(v, { headers: { "Content-Type": "application/json" } });
   }
   return fetch(path, init);

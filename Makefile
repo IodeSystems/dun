@@ -48,7 +48,7 @@ BINDIR  := $(HOME)/.local/bin
 # Where the launcher keeps the binary it builds. Must match tools/dun.sh.
 DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 
-.PHONY: doctor fresh-build build install install-launcher run test test-build test-vet test-go test-fixtures test-clients test-desk test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-beta tag stage release sign-release site site-push
+.PHONY: doctor fresh-build build install install-launcher run test test-build test-vet test-go test-fixtures test-clients test-desk e2e-systems test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-beta tag stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -165,6 +165,17 @@ test-clients: ## mcpx conformance: fixtures, Python + JS runtimes, generated-mod
 
 test-desk: ## dun-acp's desk (desk/): type check and unit tests (pnpm, node)
 	cd desk && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run test
+
+# Several systems in one browser, end to end (tools/e2e-systems.mjs): its own
+# hostless relay on 127.0.0.1:27800, a host per system, one headless Chrome
+# (CHROME=… to pick it), never the live desk. Under a memory cap where
+# systemd-run is there. Screenshots and logs → $(E2E_SYSTEMS)/.
+E2E_SYSTEMS ?= tmp/e2e-systems
+E2E_CAP := $(shell command -v systemd-run >/dev/null 2>&1 && echo "systemd-run --user --scope -p MemoryMax=8G -q")
+e2e-systems: ## several systems, one origin each, in one browser: switch, lock, Prove isolation, the canary check (tools/e2e-systems.mjs)
+	cd desk && pnpm install --frozen-lockfile && pnpm run build
+	go build -o $(E2E_SYSTEMS)/dun-acp ./cmd/dun-acp
+	$(E2E_CAP) node tools/e2e-systems.mjs $(E2E_SYSTEMS)/dun-acp desk/dist $(E2E_SYSTEMS)/work $(E2E_SYSTEMS)/shots
 
 # While working, and as the local gate before a merge (with make test-pinned):
 # test only what a change touches (tools/test-changed.sh), then the tests the

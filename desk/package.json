@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "test": "vitest run",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b && node scripts/must-fail.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

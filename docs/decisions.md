@@ -8143,4 +8143,66 @@ dun-acp.md "Model approvals (as built)".
   or tier "set or approved by the person" counting as an approval, the
   price on spawn lines, and a dollar budget per round (the issue's
   separate follow-up).
+## Several systems: the desk's open choices (2026-12-15)
+
+The desk's side of docs/relay.md "Several systems" ("The desk, as
+built"). What the issue left open, and why:
+
+- **The apex is the landing page, and keeps only what the person lists
+  there.** "List it on this page" is on by default: without it the apex
+  would know nothing and a person would have to keep the addresses
+  themselves; with it the apex holds names and addresses, never ids,
+  keys or anything a system's desk holds. An apex that already keeps a
+  system (the desk before this) goes on running it, so nobody is locked
+  out of a system by the upgrade.
+- **The switcher's list is per origin, kept by the person** (Add a system
+  from a desk keeps it in that desk's switcher). An origin cannot read
+  another's list, and a shared one would be a crossing. The canary test
+  allows exactly this: another system's label inside `dun.systems`.
+- **A new system is made at its own origin**, its id handed over in the
+  URL fragment (never sent to a server) and taken only when its label is
+  the page's. Making it at the apex and moving it would put its key in
+  the apex's storage, if only for a moment.
+- **A device joins at the system's own address.** Add a device shows the
+  address and the code; the hello carries the page's label and the issuer
+  refuses another's, before anything changes.
+- **The desk trusts `/_sys/state` from the system's hosts** for members,
+  names and settings, rather than folding the log itself: the hosts are
+  the log's keepers and the tunnel authenticates them. The desk checks
+  what it signs (`draftSays`), which is where trusting a host blindly would
+  cost something.
+- **Systems are born as a log** (a create entry), not as the list:
+  nothing new should start on the format the hosts are leaving.
+- **A system made or joined in this tab stays unlocked until a reload**
+  (`fresh`): its device has no unlock yet (no host for a new system), and
+  asking for the code a second time in the same minute is friction with
+  nothing behind it.
+- **The unlock's ticket is in sessionStorage**, so a reload unlocks again
+  and closing the browser locks (Carl: "when the browser closes"); a
+  system that sets `lock.close` to `0` keeps it in localStorage. The idle
+  time is the system's `lock.idle`, 30 minutes by default.
+- **Sealed: the system record, the desk layouts and the favorites.**
+  They are what tells most about the system. Other localStorage (the
+  theme, the palette's recents, a few window sizes) is not sealed yet:
+  aw4 i_1m9yxzwbrbmzgsd9bcyqfy. The device key is not wrapped (it is a
+  non-extractable WebCrypto key; wrapping it would need it extractable);
+  `lock.enforce` is what makes a stolen locked profile useless (the
+  passkey-PRF wrap the design names: aw4 i_1m9yy03cb34a4j437rqjxq).
+- **The lock is not enforced until the person turns it on** (Devices:
+  Enforce the lock, an approved change): enforcing stops older desks of
+  the system, so it is the person's call, as the design said.
+- **A later host approved with a passkey still pairs with a code**: the
+  pairing's `Join` needs a TOTP code for the new host's own approval, so
+  the desk computes it from the `totp_secret` the approval gave back.
+- **Apply again** is offered only for a superseded entry still in the
+  log copy: a compacted entry has only its summary, not the fields.
+- **A device removes only its own passkey**: another device's goes with
+  the device (Revoke). A passkey's setting is the device's own.
+- **Hosts that predate the unlock (404 on `/_sys/unlock`) leave the
+  desk unlocked** (`none`), with a line in Devices: the desk must not lock
+  a person out of a system whose hosts cannot unlock it.
+- **The old remove flow and its test went**: `removeFromSystem` (the
+  list's `/_sys/change`) has no caller once the hosts keep the log;
+  `change.test.ts` tests what replaced it (draft, check, sign, approve at
+  the host that holds the proposal, the run-time scope check).
 

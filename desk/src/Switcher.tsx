@@ -24,6 +24,7 @@ import * as wm from "./wm";
 import { runAction } from "./debug/actions";
 import * as relayApp from "./relay/app";
 import { openHost } from "./relay/hoststatus";
+import { known, switchTo } from "./shell/systems";
 import { openCloseDialog, reasonLabel } from "./close/close";
 import type { Logged } from "./recent";
 import type { State } from "./store";
@@ -160,7 +161,14 @@ export function Switcher() {
         rows.push({ kind: "window", label: "Redeem an invite", detail: why, rank: hl.admission?.admitted ? 7.5 : 4.5, run: () => relayApp.openDialog({ kind: "system", redeem: true }) });
       }
       rows.push({ kind: "window", label: "Add a device", detail: "a pairing code for another browser", rank: 7.3, run: () => relayApp.openDialog({ kind: "addDevice" }) });
+      rows.push({ kind: "window", label: "Devices", detail: `${hl.sys.name}: devices and hosts, the lock, History, Prove isolation`, rank: 5.2, run: (how) => store.openDevices(how) });
+      if (hl.lock.state !== "none" && hl.sys.members.some((m) => m.kind === "host")) rows.push({ kind: "command", label: "> Lock this system", detail: "", rank: 7, run: () => void relayApp.lockNow() });
     }
+    // Other systems: only a way to switch to each (Carl 2026-12-15: "You
+    // may be able to Ctrl+K to switch to a system, but that is IT"). Its
+    // name as this origin was given it, nothing else of it; the search
+    // reads nothing of it.
+    for (const k of known()) rows.push({ kind: "window", label: `Switch to ${k.name}`, detail: "another system", rank: 5.05, run: () => switchTo(k.url) });
     // Every other host's details: why it is down, its fixes, Remove.
     for (const h of st.hosts) if (!h.self) rows.push({ kind: "window", host: h.name, label: `Host ${h.name}: details`, detail: h.reachable ? "connected" : h.error || "not reachable", rank: h.reachable ? 7.6 : 4.7, run: () => openHost(h.name) });
     // A files row per session directory, on its workspace host.

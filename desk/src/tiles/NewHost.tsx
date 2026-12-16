@@ -12,7 +12,8 @@ import * as store from "../store";
 import * as relayApp from "../relay/app";
 import { issue, WrongCodeError, type Issued } from "../relay/pair";
 import { issuerPending, type Pending } from "../relay/flows";
-import { checkTOTP, fromBase32, verifyList } from "../relay/system";
+import { checkTOTP, fromBase32 } from "../relay/system";
+import { Approve, type Approved1 } from "../relay/Approve";
 import { relayURL } from "../relay/ui";
 import { pickFolder } from "../FolderPicker";
 import { agentsOf } from "../hosts";
@@ -49,7 +50,7 @@ function usePairing() {
       try {
         const ch = await mine.accept();
         const sys = relayApp.get().sys!;
-        const pd = await issuerPending(ch, sys, await relayApp.deviceKeys(), relayApp.sysCall, async (s) => relayApp.adopt(s), relayApp.vouchMembers);
+        const pd = await issuerPending(ch, sys, await relayApp.deviceKeys(), relayApp.sysOps, async (s) => relayApp.adopt(s), relayApp.vouchMembers);
         if (!live) return void pd.refuse("the window closed");
         pending.current = pd;
         setP({ phase: "arrived", name: pd.hello.name });
@@ -67,24 +68,24 @@ function usePairing() {
   }, [round]);
 
   /**
-   * The approval: the seam for the systems wiring (docs/relay.md "Every
-   * change is approved"). Today it is the authenticator's code, checked by
-   * the system's hosts as the entry is applied (the first host's, here,
-   * against the secret this app holds until a host has it); a passkey or
-   * another device's tap goes here, as one call.
+   * The approval (docs/relay.md "Every change is approved"). The first
+   * host: the authenticator's code, checked here against the secret this
+   * app holds until a host has it, then the host checks it and approves its
+   * own addition. A later host: the Approve window drafts its addition at
+   * a host of the system and approves it there (a passkey or the code);
+   * then joined() hands the new host the log and the secret.
    */
   const approve = async (code: string, name: string) => {
     const pd = pending.current;
     if (!pd) return;
     const sys = relayApp.get().sys!;
-    const first = !(await verifyList(sys.entries)).members.some((m) => m.kind === "host");
-    if (first && sys.totpPending && !(await checkTOTP(fromBase32(sys.totpPending), code))) {
+    if (sys.totpPending && !(await checkTOTP(fromBase32(sys.totpPending), code))) {
       setP({ phase: "arrived", name, error: "That code is not right. Check the authenticator's clock, and type the code it shows now." });
       return;
     }
     setP({ phase: "approving", name });
     try {
-      await pd.confirm(code, name);
+      await pd.confirmFirst(code, name);
       pending.current = null;
       setP({ phase: "joined", name });
       void store.refreshHosts().catch(() => {});
@@ -94,13 +95,29 @@ function usePairing() {
       setP({ phase: "failed", why: /code|totp|authenticator/i.test(msg) ? "approval" : "refused", error: failWords(/code|totp|authenticator/i.test(msg) ? "approval" : "refused", msg), name });
     }
   };
+  /** A later host, approved at one of the system's hosts: it joins. */
+  const joined = async (r: Approved1, name: string) => {
+    const pd = pending.current;
+    if (!pd) return;
+    setP({ phase: "approving", name });
+    try {
+      await pd.join({ approved: r.approved, at: r.at }, r.approval, name);
+      pending.current = null;
+      setP({ phase: "joined", name });
+      void store.refreshHosts().catch(() => {});
+    } catch (e) {
+      pending.current = null;
+      // Approved, but it did not join (the log has its addition: Devices can revoke it).
+      setP({ phase: "failed", why: "approval", error: failWords("approval", e instanceof Error ? e.message : String(e)), name });
+    }
+  };
   const refuse = () => {
     const pd = pending.current;
     pending.current = null;
     void pd?.refuse();
     setP({ phase: "failed", why: "refused", error: "You refused it: nothing was added.", name: p.phase === "arrived" ? p.name : undefined });
   };
-  return { p, approve, refuse, again: () => setRound((r) => r + 1) };
+  return { p, approve, joined, refuse, pending, again: () => setRound((r) => r + 1) };
 }
 
 function useClock(on: boolean): number {
@@ -114,7 +131,7 @@ function useClock(on: boolean): number {
 }
 
 function PairHost() {
-  const { p, approve, refuse, again } = usePairing();
+  const { p, approve, joined, refuse, pending, again } = usePairing();
   const now = useClock(p.phase === "waiting");
   const name = p.phase === "joined" ? p.name : "";
   const host = store.useStore((s) => (name ? s.hosts.find((h) => h.name === name || h.name === name.replace(/[^A-Za-z0-9._-]/g, "-")) : undefined));
@@ -151,7 +168,7 @@ function PairHost() {
               <div className="nhD">If the script stops with an install.sh: line, that line says why: fix it and run the same line again while the code is good.</div>
             </>
           )}
-          {s.id === "approve" && (p.phase === "arrived" || p.phase === "approving") && <ApproveStep name={p.name} busy={p.phase === "approving"} onApprove={approve} onRefuse={refuse} />}
+          {s.id === "approve" && (p.phase === "arrived" || p.phase === "approving") && <ApproveStep name={p.name} busy={p.phase === "approving"} pending={pending.current} onApprove={approve} onJoin={joined} onRefuse={refuse} />}
           {s.id === "dun" && s.state !== "ok" && host?.reachable && <InstallDun h={host} />}
           {s.id === "model" && s.state === "now" && host && <ModelSetup host={host.name} />}
           {s.id === "session" && s.state === "now" && host && <FirstSession host={host.name} />}
@@ -218,15 +235,34 @@ function StepRow({ n, s, children, act }: { n: number; s: Step; children?: React
 }
 
 /**
- * Approve (the seam: one component, one call). Its name (the host's
- * hostname as it said; renamable) and the authenticator's code; Refuse on
- * the left, Add on the right. The systems wiring puts a passkey or another
- * device's approval here.
+ * Approve and name it: its name (the host's hostname as it said;
+ * renamable), then the approval. The first host's is the authenticator's
+ * code, checked here; a later host's is the Approve window's (relay/
+ * Approve.tsx: a passkey or the code, at a host of the system). Refuse on
+ * the left, Add on the right.
  */
-export function ApproveStep({ name: said, busy, onApprove, onRefuse }: { name: string; busy: boolean; onApprove: (code: string, name: string) => void; onRefuse: () => void }) {
+export function ApproveStep({ name: said, busy, pending, onApprove, onJoin, onRefuse }: { name: string; busy: boolean; pending: Pending | null; onApprove: (code: string, name: string) => void; onJoin: (r: Approved1, name: string) => void; onRefuse: () => void }) {
   const [name, setName] = useState(said);
   const [code, setCode] = useState("");
-  const ok = hostNameOK(name.trim()) && code.replace(/\s/g, "").length === 6;
+  const nameOK = hostNameOK(name.trim());
+  const nameField = (
+    <>
+      <label className="sr" htmlFor="nhName">
+        The host's name
+      </label>
+      <input id="nhName" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} disabled={busy} title="Letters, digits, '.', '_' and '-'" />
+      {!nameOK && name.trim() && <p className="hostErr small">A name is letters, digits, '.', '_' and '-'.</p>}
+    </>
+  );
+  if (pending && !pending.first)
+    return (
+      <div className="nhForm">
+        <Approve ask={() => (nameOK ? pending.ask(name.trim()) : null)} action="Add the host" before={() => pending.admit()} disabled={busy || !nameOK} onCancel={onRefuse} cancelLabel="Refuse" onDone={(r) => onJoin(r, name.trim())} autoFocus={false}>
+          {nameField}
+        </Approve>
+      </div>
+    );
+  const ok = nameOK && code.replace(/\s/g, "").length === 6;
   return (
     <form
       className="nhForm"
@@ -235,10 +271,7 @@ export function ApproveStep({ name: said, busy, onApprove, onRefuse }: { name: s
         if (ok) onApprove(code.replace(/\s/g, ""), name.trim());
       }}
     >
-      <label className="sr" htmlFor="nhName">
-        The host's name
-      </label>
-      <input id="nhName" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} disabled={busy} title="Letters, digits, '.', '_' and '-'" />
+      {nameField}
       <label className="sr" htmlFor="nhCode">
         The authenticator's code
       </label>
@@ -251,7 +284,6 @@ export function ApproveStep({ name: said, busy, onApprove, onRefuse }: { name: s
           {busy ? "Adding…" : "Add the host"}
         </button>
       </span>
-      {!hostNameOK(name.trim()) && name.trim() && <p className="hostErr small">A name is letters, digits, '.', '_' and '-'.</p>}
     </form>
   );
 }

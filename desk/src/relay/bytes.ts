@@ -67,6 +67,10 @@ export function b64url(b: Uint8Array): string {
   return b64(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+export function fromB64url(s: string): Bytes {
+  return fromB64(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+}
+
 export function u32(n: number): Bytes {
   const b = bytes(4);
   new DataView(b.buffer).setUint32(0, n);

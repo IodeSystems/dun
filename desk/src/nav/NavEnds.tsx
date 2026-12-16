@@ -10,13 +10,15 @@ import * as store from "../store";
 import { getTheme, nextTheme, setTheme } from "../theme";
 import { IconSidebar, navKey, newSession } from "./SideNav";
 import { runAction } from "../debug/actions";
+import { SystemSwitch } from "./SystemSwitch";
 
 const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 /** The palette's key (keymap/palette.ts): ⌘K on a Mac, Alt X elsewhere (and Ctrl K outside a text box). */
 export const switchKey = mac ? "⌘K" : "Alt X";
 
 /**
- * The side bar's top row (Carl's mockup): its hide toggle (not in the
+ * The side bar's top: the system switcher (the hostless app: its system,
+ * the others by name), then its top row (Carl's mockup): its hide toggle (not in the
  * phone's drawer, which closes otherwise), Switch to… with the palette's key,
  * and + (a new session like the focused one, model.ts newSessionTarget).
  */
@@ -27,6 +29,8 @@ export function NavHead({ variant = "rail", onDone }: { variant?: "rail" | "draw
     onDone?.();
   };
   return (
+    <>
+    <SystemSwitch onDone={onDone} />
     <div className="navHead">
       {variant === "rail" && (
         <button className="navToggle on" aria-label="Hide the side bar" aria-expanded aria-controls="sidenav" title={`Hide the side bar (${navKey})`} onClick={() => store.set({ sidenav: false })}>
@@ -42,6 +46,7 @@ export function NavHead({ variant = "rail", onDone }: { variant?: "rail" | "draw
         <IconPlus />
       </button>
     </div>
+    </>
   );
 }
 
