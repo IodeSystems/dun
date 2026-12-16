@@ -36,6 +36,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 )
@@ -128,6 +129,45 @@ type hostAnswer struct {
 	Turns int `json:"turns"`
 	// Upgrade is a pending POST /host/upgrade, while it waits.
 	Upgrade *hostUpgrade `json:"upgrade,omitempty"`
+	// Providers are dun's on this host (its config's), for the window's
+	// Providers rows and the Share… dialog. No URL and no key: where it
+	// is and whether a key is saved.
+	Providers []HostProvider `json:"providers"`
+}
+
+// HostProvider is one of dun's providers on this host, as its window
+// lists it (docs/dun-acp.md "Sharing between hosts").
+type HostProvider struct {
+	Name string `json:"name"`
+	// Kind is "" (an OpenAI-compatible endpoint) or "peer" (another host
+	// shares it with this one: Name is "<host>:<provider>").
+	Kind string `json:"kind,omitempty"`
+	// At is the endpoint's host name ("" for a peer provider).
+	At string `json:"at,omitempty"`
+	// Local: the endpoint is on this machine's loopback.
+	Local bool `json:"local,omitempty"`
+	// Key: a key is saved for it (the key itself is never said).
+	Key bool `json:"key,omitempty"`
+	// Active: dun's main model is on it.
+	Active bool `json:"active,omitempty"`
+}
+
+// hostProviders is dun's providers, from dun's own config ($DUN_HOME).
+func hostProviders() []HostProvider {
+	c := dunconfig.LoadConfig()
+	out := []HostProvider{}
+	for _, p := range c.ProviderList() {
+		h := HostProvider{Name: p.Name, Active: p.Name == c.Provider}
+		if p.Kind == dunconfig.ProviderPeer {
+			h.Kind = dunconfig.ProviderPeer
+		} else {
+			h.At = dunconfig.HostName(p.URL)
+			h.Local = isLoopbackHost(h.At)
+			h.Key = p.Key != ""
+		}
+		out = append(out, h)
+	}
+	return out
 }
 
 // hostUpgrade is an upgrade waiting for the turns in flight to end.
@@ -212,6 +252,7 @@ func (s *Server) hostAnswer() hostAnswer {
 		ans.Upgrade = &c
 	}
 	upgradeMu.Unlock()
+	ans.Providers = hostProviders()
 	ms, err := s.hostMCP()
 	if err != nil {
 		ans.MCPError = err.Error()

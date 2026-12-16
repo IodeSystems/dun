@@ -5,11 +5,13 @@
 // the provider first (POST /host/model-check), so a refused key is said
 // before it is saved. The form is component state only: the key never
 // enters the store or localStorage, and is dropped on save, cancel or
-// failure.
+// failure. A model another host shares comes first when there is one
+// (Shares.tsx SharedModels: it runs on that host, with its key).
 
 import { useEffect, useState } from "react";
 import * as store from "../store";
 import { checkModel, localModels, type LocalModel } from "./hostwin";
+import { SharedModels } from "./Shares";
 
 export function ModelSetup({ host, onDone, onCancel }: { host: string; onDone?: () => void; onCancel?: () => void }) {
   const [found, setFound] = useState<LocalModel[] | null>(null);
@@ -67,6 +69,7 @@ export function ModelSetup({ host, onDone, onCancel }: { host: string; onDone?: 
   const id = (f: string) => `ms-${f}-${host}`;
   return (
     <div className="msBox">
+      <SharedModels host={host} onDone={onDone} />
       {found && found.length > 0 && (
         <ul className="msFound" aria-label={`Model servers on ${host}`}>
           {found.map((f) => (

@@ -1,0 +1,635 @@
+// Sharing providers and MCP servers between hosts, as data (docs/dun-acp.md
+// "Sharing between hosts"; Carl's mockup, docs/mockups/routing.html): what
+// the gateway's GET /shares says, the words each host window's rows say
+// with it, the Share… and Use… dialogs' forms checked into the bodies the
+// gateway takes, and the Map's nodes and edges. Pure, so all of it is
+// tested without a page.
+//
+// The approval seam: an offer is a change to the system (acpsys.OpOffer).
+// The Share… dialog hands its change to one function, approve(change),
+// and does nothing else with it. Today that is approveLocal: the offer is
+// PUT on the owner and recorded there ("approval": "local"), taking effect
+// at once. The system's approval (draft → propose → approve with a passkey
+// or TOTP) replaces it by setApprove, or by the dialog's approve prop.
+
+import { gwFetch } from "../net";
+import { hostPath, tilde } from "../hosts";
+import type { HostMCP } from "./hostwin";
+
+// ---- GET /shares
+
+/** Today's use of an offer, as the owner counts it. */
+export interface Usage {
+  usd: number;
+  calls: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  refused?: number;
+}
+
+export type ShareKind = "provider" | "mcp";
+
+/** What this host offers. */
+export interface MadeOffer {
+  kind: ShareKind;
+  name: string;
+  hosts: string[];
+  models?: string[];
+  capUSD?: number;
+  zdr?: boolean;
+  at?: string;
+  approval?: string;
+  subject?: string;
+  /** The owner's count, by caller. */
+  today?: Record<string, Usage>;
+}
+
+/** One thing another host offers this one. */
+export interface ReceivedOffer {
+  kind: ShareKind;
+  name: string;
+  models?: string[];
+  capUSD?: number;
+  zdr?: boolean;
+  /** This host's use today, as the owner counts it. */
+  today?: Usage;
+  id: string; // "<host>:<name>"
+  /** A provider: in dun's config here. */
+  used?: boolean;
+}
+
+/** A paired host and what it offers this one; an offline one offers nothing it can say. */
+export interface Received {
+  host: string;
+  online: boolean;
+  path?: string; // lan, public, overlay, tunnel, hub, relay
+  latencyMs?: number;
+  error?: string;
+  offers: ReceivedOffer[];
+}
+
+/** Where this host uses a host-provided server or provider. */
+export interface ShareUse {
+  id: string;
+  kind: ShareKind;
+  host: string;
+  name: string;
+  scope: "host" | "folder" | "session";
+  path?: string;
+  agent?: string;
+  session?: string;
+  mode?: "scripted" | "inline" | "";
+  on: boolean;
+}
+
+export interface Shares {
+  host: string;
+  offers: MadeOffer[];
+  received: Received[];
+  uses: ShareUse[];
+  /** dund's part is missing (not running): the uses alone are known. */
+  error?: string;
+}
+
+const arr = <T>(v: unknown, ok: (x: any) => boolean): T[] => (Array.isArray(v) ? (v.filter((x) => x && ok(x)) as T[]) : []);
+
+export function toShares(j: any): Shares {
+  return {
+    host: typeof j?.host === "string" ? j.host : "",
+    offers: arr<MadeOffer>(j?.offers, (o) => typeof o.name === "string").map((o) => ({ ...o, hosts: Array.isArray(o.hosts) ? o.hosts : [] })),
+    received: arr<Received>(j?.received, (r) => typeof r.host === "string").map((r) => ({ ...r, online: !!r.online, offers: arr<ReceivedOffer>(r.offers, (o) => typeof o.name === "string") })),
+    uses: arr<ShareUse>(j?.uses, (u) => typeof u.id === "string"),
+    error: typeof j?.error === "string" && j.error ? j.error : undefined,
+  };
+}
+
+async function call(host: string, route: string, method: string, body?: unknown): Promise<any> {
+  const init: RequestInit = { method, credentials: "same-origin" };
+  if (body !== undefined) {
+    init.headers = { "Content-Type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
+  const r = await gwFetch(hostPath(host, route), init);
+  if (!r.ok) throw new Error((await r.text()).trim() || `${route}: ${r.status}`);
+  return r.json();
+}
+
+/** host's shares; null from a dun-acp older than /shares, or one that does not answer. */
+export async function fetchShares(host: string): Promise<Shares | null> {
+  try {
+    const r = await gwFetch(hostPath(host, "shares"), { credentials: "same-origin" });
+    if (!r.ok) return null;
+    return toShares(await r.json());
+  } catch {
+    return null;
+  }
+}
+
+/** An offer as PUT /shares/offers takes it. */
+export interface OfferBody {
+  kind: ShareKind;
+  name: string;
+  hosts: string[];
+  models?: string[];
+  capUSD?: number;
+  zdr?: boolean;
+}
+
+/** PUT /shares/use's (and DELETE's) body. */
+export interface UseBody {
+  kind: ShareKind;
+  id: string;
+  scope?: "host" | "folder" | "session";
+  path?: string;
+  agent?: string;
+  session?: string;
+  mode?: "scripted" | "inline";
+}
+
+export const putUse = (host: string, b: UseBody): Promise<ShareUse> => call(host, "shares/use", "PUT", b);
+export const stopUse = (host: string, b: UseBody): Promise<ShareUse> => call(host, "shares/use", "DELETE", b);
+
+/**
+ * A model another host shares, as dun's model on host: the provider is
+ * added to dun's config there (PUT /shares/use), then made the default
+ * with model (POST /setup-model {provider, model}: no URL, no key).
+ */
+export async function adoptSharedModel(host: string, id: string, model: string): Promise<void> {
+  await putUse(host, { kind: "provider", id });
+  await call(host, "setup-model", "POST", { provider: id, model });
+}
+
+// ---- the approval seam
+
+/** A change to the system the Share… dialog asks for: an offer made (or replaced), or withdrawn. */
+export type OfferChange = { op: "offer"; host: string; offer: OfferBody } | { op: "withdraw"; host: string; kind: ShareKind; name: string };
+
+/** How it was approved: "local" (recorded on the owner alone, today's), or the system's. */
+export interface Approved {
+  approval: string;
+}
+
+/** Approves a change and applies it; it rejects with the reason it was not. */
+export type Approve = (c: OfferChange) => Promise<Approved>;
+
+/** Today's: the owner records the offer itself and it takes effect at once (dund's offers.json, "approval": "local"). */
+export const approveLocal: Approve = async (c) => {
+  if (c.op === "offer") {
+    const o = await call(c.host, "shares/offers", "PUT", c.offer);
+    return { approval: typeof o?.approval === "string" && o.approval ? o.approval : "local" };
+  }
+  await call(c.host, `shares/offers/${encodeURIComponent(c.kind)}/${encodeURIComponent(c.name)}`, "DELETE");
+  return { approval: "local" };
+};
+
+// TODO(systems-ui): the system's approval component (draft → propose →
+// approve with a passkey or TOTP, docs/relay.md "Several systems") takes
+// this seam: setApprove(itsApprove) once, where it mounts. Its approve
+// drafts the OfferChange as acpsys.OpOffer (subject "<kind>:<host>:<name>",
+// value the OfferBody's JSON), asks for the approval in its own UI, and
+// resolves when the hosts applied it ({approval: "system"}), or rejects
+// with why. Until then an offer is local.
+let approver: Approve = approveLocal;
+
+export function setApprove(f: Approve | null) {
+  approver = f ?? approveLocal;
+}
+
+export const approve: Approve = (c) => approver(c);
+
+/** Whether today's approval is the local one (the dialog says so). */
+export const approvalIsLocal = () => approver === approveLocal;
+
+// ---- words
+
+/** "$5", "$1.21". */
+export function usd(n: number): string {
+  return Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`;
+}
+
+/** "3 ms", "<1 ms"; "" not known. */
+export function msWords(ms: number | undefined): string {
+  if (ms === undefined || !Number.isFinite(ms)) return "";
+  return ms < 1 ? "<1 ms" : `${Math.round(ms)} ms`;
+}
+
+/** The peer link's path in a word or two. */
+export function pathWords(path: string | undefined): string {
+  switch (path) {
+    case "lan":
+      return "peer link";
+    case "public":
+      return "peer link, public";
+    case "overlay":
+      return "overlay";
+    case "tunnel":
+      return "tunnel";
+    case "hub":
+      return "via the hub";
+    case "relay":
+      return "via relay";
+  }
+  return path ?? "";
+}
+
+/** Today's use by caller, the owner's side: "hz $1.21, mac $0.40 today", "hz 4 calls today"; "" none. */
+export function usageWords(kind: ShareKind, today: Record<string, Usage> | undefined): string {
+  const ws = Object.entries(today ?? {})
+    .filter(([, u]) => u && (u.calls > 0 || u.usd > 0 || (u.refused ?? 0) > 0))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([h, u]) => {
+      const n = kind === "provider" && (u.usd > 0 || !u.calls) ? `${h} $${u.usd.toFixed(2)}` : `${h} ${u.calls} call${u.calls === 1 ? "" : "s"}`;
+      return u.refused ? `${n} (${u.refused} refused)` : n;
+    });
+  return ws.length ? `${ws.join(", ")} today` : "";
+}
+
+/** The owner's row: "shared with hz, mac · hz $1.21 today", or "this host only". */
+export function ownerMeta(o: MadeOffer | undefined): string {
+  if (!o || o.hosts.length === 0) return "this host only";
+  return [`shared with ${o.hosts.join(", ")}`, usageWords(o.kind, o.today)].filter(Boolean).join(" · ");
+}
+
+/** Whether the owner can honour a call asking for zero data retention: it vouches, or the provider is on its own machine. */
+export function zdrWords(zdr: boolean | undefined, local?: boolean): string {
+  if (!zdr) return "no ZDR";
+  return local ? "ZDR, local" : "ZDR vouched";
+}
+
+/** A use's scope: "every session", "~/src/horizon", the session's name. */
+export function scopeWords(u: Pick<ShareUse, "scope" | "path" | "session">, home?: string, sessionName?: string): string {
+  if (u.scope === "folder") return tilde(u.path ?? "", home);
+  if (u.scope === "session") return sessionName || "one session";
+  return "every session";
+}
+
+/** The owner being offline, said on each of its rows; nothing switches by itself. */
+export const offlineWords = (owner: string) => `${owner} is offline`;
+
+/** The user's MCP row: "every session · scripted · 6 ms"; "desktop is offline". */
+export function useMeta(u: Pick<ShareUse, "scope" | "path" | "session" | "mode" | "host">, rec: Received | undefined, home?: string, sessionName?: string): string {
+  if (rec && !rec.online) return offlineWords(u.host);
+  return [scopeWords(u, home, sessionName), u.mode || "scripted", msWords(rec?.latencyMs)].filter(Boolean).join(" · ");
+}
+
+/** The user's provider row: "peer link · 3 ms · cap $5/day"; "desktop is offline". */
+export function providerUseMeta(owner: string, rec: Received | undefined, o: ReceivedOffer | undefined): string {
+  if (!rec) return "";
+  if (!rec.online) return offlineWords(owner);
+  if (!o) return `no longer offered by ${owner}`;
+  return [pathWords(rec.path), msWords(rec.latencyMs), o.capUSD ? `cap ${usd(o.capUSD)}/day` : "", o.today && o.today.usd > 0 ? `${usd(Number(o.today.usd.toFixed(2)))} today` : ""].filter(Boolean).join(" · ");
+}
+
+// ---- a host window's rows
+
+/** One of dun's providers on a host, as /host lists it (no URL, no key). */
+export interface HostProvider {
+  name: string;
+  kind?: "peer" | string;
+  at?: string;
+  local?: boolean;
+  key?: boolean;
+  active?: boolean;
+}
+
+/** A row of Providers, MCP servers or Offered to <host>. */
+export interface ShareRow {
+  key: string;
+  kind: ShareKind;
+  name: string;
+  /** The faint words after the name. */
+  what: string;
+  /** The right side. */
+  meta: string;
+  /** The owner is offline: the row is faint. */
+  faint?: boolean;
+  /** The owner's row: Share… opens the dialog for it. */
+  share?: boolean;
+  /** Offered to this host, not used yet: Use on <host>… */
+  offered?: ReceivedOffer & { owner: string };
+  /** The host's own MCP server (its /host row), for the state words. */
+  mcp?: HostMCP;
+}
+
+const splitID = (id: string): [string, string] => {
+  const i = id.indexOf(":");
+  return i > 0 ? [id.slice(0, i), id.slice(i + 1)] : ["", id];
+};
+
+const recOf = (sh: Shares | null, host: string) => sh?.received.find((r) => r.host === host);
+
+/**
+ * The Providers section: the host's own (each "shared with …" or "this
+ * host only", Share… on it), then those another host shares with it
+ * ("from desktop · its key stays there", the path, latency and cap; faint
+ * when the owner is offline). providers undefined: an older /host, so
+ * only what /shares says.
+ */
+export function providerRows(providers: HostProvider[] | undefined, sh: Shares | null): ShareRow[] {
+  const known = !!sh && !sh.error;
+  const list: HostProvider[] = providers ?? [
+    ...(sh?.offers.filter((o) => o.kind === "provider").map((o) => ({ name: o.name })) ?? []),
+    ...(sh?.uses.filter((u) => u.kind === "provider" && u.on).map((u) => ({ name: u.id, kind: "peer" })) ?? []),
+  ];
+  const own: ShareRow[] = [];
+  const peer: ShareRow[] = [];
+  for (const p of list) {
+    if (p.kind === "peer") {
+      const [owner, name] = splitID(p.name);
+      const rec = recOf(sh, owner);
+      const o = rec?.offers.find((x) => x.kind === "provider" && x.name === name);
+      peer.push({
+        key: "p:" + p.name,
+        kind: "provider",
+        name,
+        what: [`from ${owner}`, "its key stays there", o ? zdrWords(o.zdr) : ""].filter(Boolean).join(" · "),
+        meta: providerUseMeta(owner, rec, o),
+        faint: !!rec && (!rec.online || !o),
+      });
+      continue;
+    }
+    const offer = sh?.offers.find((o) => o.kind === "provider" && o.name === p.name);
+    own.push({
+      key: "p:" + p.name,
+      kind: "provider",
+      name: p.name,
+      what: [p.local ? "on this machine" : p.at, p.key ? "key here" : "", offer?.hosts.length ? zdrWords(offer.zdr, p.local) : ""].filter(Boolean).join(" · "),
+      meta: known ? ownerMeta(offer) : "",
+      share: known,
+    });
+  }
+  return [...own, ...peer];
+}
+
+/**
+ * The MCP servers section: the host's every-session servers from /host
+ * (its own "shared with hz" or "this host only"; another host's "from
+ * desktop", with scope, mode and latency), then the uses of another
+ * host's server in one folder or one session (from /shares), then what
+ * the host offers from dun's own config that /host did not list.
+ */
+export function mcpRows(mcp: HostMCP[], sh: Shares | null, home?: string, sessionName?: (agent: string, id: string) => string | undefined): ShareRow[] {
+  const known = !!sh && !sh.error;
+  const out: ShareRow[] = [];
+  const listed = new Set<string>();
+  for (const m of mcp) {
+    listed.add(m.id);
+    if (m.transport === "host") {
+      const [owner, name] = m.from ? [m.from, splitID(m.id)[1]] : splitID(m.id);
+      const rec = recOf(sh, owner);
+      const u = sh?.uses.find((x) => x.id === m.id && x.scope === "host");
+      const mode = u?.mode || (m.via === "inline" ? "inline" : "scripted");
+      out.push({
+        key: "m:" + m.id,
+        kind: "mcp",
+        name,
+        what: `from ${owner}`,
+        meta: m.on ? useMeta({ scope: "host", mode, host: owner }, rec, home) : "off",
+        faint: !!rec && !rec.online,
+        mcp: m,
+      });
+      continue;
+    }
+    const offer = sh?.offers.find((o) => o.kind === "mcp" && o.name === m.id);
+    out.push({ key: "m:" + m.id, kind: "mcp", name: m.id, what: "", meta: known ? ownerMeta(offer) : "", share: known, mcp: m });
+  }
+  for (const u of sh?.uses ?? []) {
+    if (u.kind !== "mcp" || !u.on || (u.scope === "host" && listed.has(u.id))) continue;
+    const rec = recOf(sh, u.host);
+    out.push({
+      key: `u:${u.id}:${u.scope}:${u.path ?? ""}:${u.agent ?? ""}:${u.session ?? ""}`,
+      kind: "mcp",
+      name: u.name,
+      what: `from ${u.host}`,
+      meta: useMeta(u, rec, home, u.agent && u.session ? sessionName?.(u.agent, u.session) : undefined),
+      faint: !!rec && !rec.online,
+    });
+  }
+  for (const o of sh?.offers ?? []) {
+    if (o.kind !== "mcp" || listed.has(o.name)) continue;
+    out.push({ key: "m:" + o.name, kind: "mcp", name: o.name, what: "dun's config", meta: ownerMeta(o), share: known });
+  }
+  return out;
+}
+
+/** "Offered to <host>": what an online host offers this one that it does not use yet, with Use on <host>…. */
+export function offeredRows(sh: Shares | null): ShareRow[] {
+  const out: ShareRow[] = [];
+  for (const rec of sh?.received ?? []) {
+    if (!rec.online) continue;
+    for (const o of rec.offers) {
+      const used = o.kind === "provider" ? !!o.used : !!sh?.uses.some((u) => u.id === o.id && u.on);
+      if (used) continue;
+      const terms =
+        o.kind === "provider"
+          ? [o.models?.length ? `${o.models.length} model${o.models.length === 1 ? "" : "s"}` : "all models", o.capUSD ? `cap ${usd(o.capUSD)}/day` : "", zdrWords(o.zdr)]
+          : [];
+      out.push({
+        key: `o:${o.id}`,
+        kind: o.kind,
+        name: o.name,
+        what: [`from ${rec.host}`, "not used yet", ...terms].filter(Boolean).join(" · "),
+        meta: msWords(rec.latencyMs),
+        offered: { ...o, owner: rec.host },
+      });
+    }
+  }
+  return out;
+}
+
+/** The New host model step's choices: providers an online host shares with this one. */
+export function sharedModels(sh: Shares | null): (ReceivedOffer & { owner: string; latencyMs?: number })[] {
+  const out: (ReceivedOffer & { owner: string; latencyMs?: number })[] = [];
+  for (const rec of sh?.received ?? []) {
+    if (!rec.online) continue;
+    for (const o of rec.offers) if (o.kind === "provider") out.push({ ...o, owner: rec.host, latencyMs: rec.latencyMs });
+  }
+  return out;
+}
+
+// ---- the dialogs' forms
+
+export interface ShareForm {
+  kind: ShareKind;
+  name: string;
+  hosts: string[];
+  allModels: boolean;
+  /** The models picked, by id, comma- or space-separated. */
+  models: string;
+  /** The daily cap per host, in USD, as typed. Required for a provider. */
+  cap: string;
+  /** The owner vouches the provider keeps no data. */
+  zdr: boolean;
+}
+
+/** The form as an offer, or why not. The cap is not optional: a provider is never shared without one. */
+export function offerFromForm(f: ShareForm): { offer: OfferBody } | { error: string } {
+  const hosts = [...new Set(f.hosts)].sort();
+  if (hosts.length === 0) return { error: "Pick the hosts to share it with." };
+  if (f.kind === "mcp") return { offer: { kind: "mcp", name: f.name, hosts } };
+  const cap = Number(f.cap.trim().replace(/^\$/, ""));
+  if (!f.cap.trim() || !Number.isFinite(cap) || cap <= 0) return { error: "A daily cap is required: the most each host may spend a day." };
+  const offer: OfferBody = { kind: "provider", name: f.name, hosts, capUSD: cap, zdr: f.zdr };
+  if (!f.allModels) {
+    const models = [...new Set(f.models.split(/[\s,]+/).filter(Boolean))];
+    if (models.length === 0) return { error: "Name the models to share, or share all." };
+    offer.models = models;
+  }
+  return { offer };
+}
+
+/** The form an existing offer opens with (or a new one's: no hosts, all models, a $5 cap filled in). */
+export function shareFormOf(kind: ShareKind, name: string, o: MadeOffer | undefined, local = false): ShareForm {
+  return {
+    kind,
+    name,
+    hosts: o?.hosts ?? [],
+    allModels: !o?.models?.length,
+    models: (o?.models ?? []).join(", "),
+    cap: o?.capUSD ? String(o.capUSD) : "5",
+    zdr: o ? !!o.zdr : local,
+  };
+}
+
+export type UseScope = "host" | "folder" | "session";
+
+export interface UseForm {
+  kind: ShareKind;
+  id: string;
+  scope: UseScope;
+  /** The folder, absolute or under ~. */
+  path: string;
+  /** The session, "<agent>/<id>". */
+  session: string;
+  mode: "scripted" | "inline";
+}
+
+/** The form as PUT /shares/use's body, or why not. A provider is host-wide: no scope, no mode. */
+export function useFromForm(f: UseForm, home?: string): { use: UseBody } | { error: string } {
+  if (f.kind === "provider") return { use: { kind: "provider", id: f.id } };
+  if (f.scope === "folder") {
+    let p = f.path.trim();
+    if (p === "~" || p.startsWith("~/")) {
+      if (!home) return { error: "The folder's full path, from /." };
+      p = home.replace(/\/+$/, "") + p.slice(1);
+    }
+    if (!p.startsWith("/")) return { error: "The folder's full path, from /." };
+    return { use: { kind: "mcp", id: f.id, scope: "folder", path: p.replace(/\/+$/, "") || "/", mode: f.mode } };
+  }
+  if (f.scope === "session") {
+    const i = f.session.indexOf("/");
+    if (i <= 0 || i === f.session.length - 1) return { error: "Pick the session." };
+    return { use: { kind: "mcp", id: f.id, scope: "session", agent: f.session.slice(0, i), session: f.session.slice(i + 1), mode: f.mode } };
+  }
+  return { use: { kind: "mcp", id: f.id, scope: "host", mode: f.mode } };
+}
+
+// ---- the Map
+
+export interface MapNode {
+  host: string;
+  /** What it offers, by name. */
+  offers: string[];
+  /** What it uses from others, by name. */
+  uses: string[];
+  /** Its /shares answered. */
+  seen: boolean;
+}
+
+export interface MapEdge {
+  from: string; // the owner
+  to: string; // the user
+  used: string[];
+  /** Offered, not used. */
+  offered: string[];
+  path?: string;
+  offline?: boolean;
+}
+
+export interface ShareMap {
+  nodes: MapNode[];
+  edges: MapEdge[];
+}
+
+const add = (xs: string[], x: string) => {
+  if (!xs.includes(x)) xs.push(x);
+};
+
+/**
+ * Who uses what, and by which path: an edge from each owner to each host
+ * it offers something, its used names (the user's uses, else the owner's
+ * count of the user's calls today) and the rest offered; the path is the
+ * user's view of the link. hosts is every host the desk knows.
+ */
+export function mapData(states: Shares[], hosts: string[]): ShareMap {
+  const byHost = new Map(states.map((s) => [s.host, s]));
+  const names: string[] = [];
+  for (const h of [...hosts, ...states.map((s) => s.host), ...states.flatMap((s) => s.received.map((r) => r.host))]) if (h) add(names, h);
+  const edges = new Map<string, MapEdge>();
+  const edge = (from: string, to: string) => {
+    const k = from + "\u0000" + to;
+    let e = edges.get(k);
+    if (!e) edges.set(k, (e = { from, to, used: [], offered: [] }));
+    return e;
+  };
+  // The user's view: what it uses, and how it reaches the owner.
+  for (const s of states) {
+    for (const r of s.received) {
+      const used = s.uses.filter((u) => u.host === r.host && u.on).map((u) => u.name);
+      for (const o of r.offers) if (o.kind === "provider" && o.used) used.push(o.name);
+      const offered = r.offers.map((o) => o.name).filter((n) => !used.includes(n));
+      if (!used.length && !offered.length) continue;
+      const e = edge(r.host, s.host);
+      for (const n of used) add(e.used, n);
+      for (const n of offered) add(e.offered, n);
+      e.path = r.path;
+      e.offline = !r.online;
+    }
+  }
+  // The owner's view, for a user whose /shares did not answer.
+  for (const s of states) {
+    for (const o of s.offers) {
+      for (const h of o.hosts) {
+        if (byHost.has(h)) continue;
+        const e = edge(s.host, h);
+        e.path ??= s.received.find((r) => r.host === h)?.path;
+        if ((o.today?.[h]?.calls ?? 0) > 0) add(e.used, o.name);
+        else if (!e.used.includes(o.name)) add(e.offered, o.name);
+      }
+    }
+  }
+  const nodes = names.map((h): MapNode => {
+    const s = byHost.get(h);
+    const uses: string[] = [];
+    for (const e of edges.values()) if (e.to === h) for (const n of e.used) add(uses, n);
+    return { host: h, offers: s ? s.offers.filter((o) => o.hosts.length).map((o) => o.name) : [], uses, seen: !!s };
+  });
+  return { nodes, edges: [...edges.values()] };
+}
+
+/** An edge's label: "corrallm, github · peer link"; "linear offered". */
+export function edgeLabel(e: MapEdge): string {
+  if (e.used.length) return [e.used.join(", "), e.offline ? "offline" : pathWords(e.path)].filter(Boolean).join(" · ");
+  return `${e.offered.join(", ")} offered`;
+}
+
+/** A node's second line: "corrallm · github"; "uses corrallm, github"; both, or nothing shared. */
+export function nodeLine(n: MapNode): string {
+  const parts = [n.offers.join(" · "), n.uses.length ? `uses ${n.uses.join(", ")}` : ""].filter(Boolean);
+  if (parts.length) return parts.join(" · ");
+  return n.seen ? "nothing shared" : "not known";
+}
+
+/** Where each node sits: owners on the left, users on the right, the rest below; within each, in order. */
+export function mapLayout(m: ShareMap, w: number, h: number): Map<string, { x: number; y: number }> {
+  const owners = m.nodes.filter((n) => n.offers.length);
+  const users = m.nodes.filter((n) => !n.offers.length && m.edges.some((e) => e.to === n.host));
+  const rest = m.nodes.filter((n) => !owners.includes(n) && !users.includes(n));
+  const at = new Map<string, { x: number; y: number }>();
+  const column = (ns: MapNode[], x: number, top: number, bottom: number) => ns.forEach((n, i) => at.set(n.host, { x, y: top + ((bottom - top) * (i + 0.5)) / ns.length }));
+  const restRow = rest.length ? 70 : 0;
+  column(owners, w * 0.18, 0, h - restRow);
+  column(users, w * 0.82, 0, h - restRow);
+  rest.forEach((n, i) => at.set(n.host, { x: (w * (i + 0.5)) / rest.length, y: h - restRow / 2 }));
+  return at;
+}

@@ -1,0 +1,294 @@
+// @vitest-environment happy-dom
+// Sharing between hosts on the page (tiles/Shares.tsx, HostWindow.tsx;
+// docs/mockups/routing.html): a host window's Providers and MCP servers
+// rows with what is shared and from where, Offered to <host> with its Use
+// on <host>… dialog (scope and mode; Cancel left, Use it right), the
+// Share… dialog (the cap required; the approval through its one seam),
+// the Map's SVG, and New host's "a model another host shares".
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+let calls: [string, string, any][] = [];
+let shares: Record<string, any> = {};
+let facts: any;
+vi.mock("../net", () => ({
+  gwSocket: () => {
+    throw new Error("no sockets here");
+  },
+  gwFetch: async (path: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (method !== "GET") calls.push([method, path, body]);
+    const json = (j: unknown, status = 200) => new Response(JSON.stringify(j), { status });
+    const m = path.match(/^\/h\/([^/]+)\/(.*)$/);
+    const [host, route] = m ? [decodeURIComponent(m[1]), m[2]] : ["", path];
+    if (route === "host") return json(facts);
+    if (route === "shares") return shares[host] ? json(shares[host]) : new Response("no", { status: 404 });
+    if (route === "shares/offers") return json({ ...body, at: "2026-12-15T10:00:00Z", approval: "local", today: {} });
+    if (route === "shares/use") return json({ ...body, on: method === "PUT" });
+    if (route === "setup-model") return json({ ok: true, provider: body.provider, model: body.model, configured: true });
+    if (route === "host/local-models") return json({ servers: [] });
+    if (route === "updates") return json({ self: { current: "v1", state: "current", release: true }, installs: [] });
+    if (path.startsWith("/hosts")) return json({ self: "hz", hosts: [] });
+    return new Response("not here", { status: 404 });
+  },
+}));
+
+const store = await import("../store");
+const { forgetKnown } = await import("./hostwin");
+const { HostWindow } = await import("./HostWindow");
+const { ShareDialogs, openShareMap, closeShareDialog } = await import("./Shares");
+const { ModelSetup } = await import("./ModelSetup");
+const sharesMod = await import("./shares");
+
+const hz = { name: "hz", self: true, reachable: true, home: "/home/c", agents: [{ name: "dun", running: true, kind: "dun", label: "dun v0.24.2 · managed", default: true }] };
+const desktop = { name: "desktop", reachable: true, agents: [] };
+
+const hzShares = () => ({
+  host: "hz",
+  offers: [{ kind: "provider", name: "ollama", hosts: ["mac"], capUSD: 3, zdr: true, today: { mac: { usd: 0.4, calls: 2 } } }],
+  received: [
+    {
+      host: "desktop",
+      online: true,
+      path: "lan",
+      latencyMs: 3.2,
+      offers: [
+        { kind: "provider", name: "corrallm", id: "desktop:corrallm", capUSD: 5, zdr: true, used: true, models: ["qwen3", "glm-5.3"] },
+        { kind: "mcp", name: "github", id: "desktop:github" },
+        { kind: "mcp", name: "linear", id: "desktop:linear" },
+      ],
+    },
+    { host: "mac", online: true, path: "lan", latencyMs: 1, offers: [] },
+  ],
+  uses: [
+    { id: "desktop:github", kind: "mcp", host: "desktop", name: "github", scope: "host", mode: "scripted", on: true },
+    { id: "desktop:corrallm", kind: "provider", host: "desktop", name: "corrallm", scope: "host", on: true },
+  ],
+});
+
+let el: HTMLDivElement;
+let root: Root;
+const flush = async () => {
+  for (let i = 0; i < 10; i++) await act(async () => {});
+};
+const all = (sel: string, from: ParentNode = document) => [...from.querySelectorAll(sel)] as HTMLElement[];
+const button = (text: string, from: ParentNode = document) => all("button", from).find((b) => b.textContent?.trim() === text) as HTMLButtonElement | undefined;
+const sec = (name: string) => el.querySelector(`section[aria-label="${name}"]`) as HTMLElement;
+const dialog = () => document.querySelector('[role="dialog"]') as HTMLElement | null;
+const rows = (name: string) => all(".hwRow", sec(name)).map((r) => [r.querySelector(".hwT")!.textContent, r.querySelector(".hwM")!.textContent]);
+const type = async (input: HTMLInputElement, v: string) => {
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    set.call(input, v);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const click = async (b: HTMLElement | undefined) => {
+  expect(b).toBeTruthy();
+  await act(async () => b!.click());
+  await flush();
+};
+
+async function render(node: React.ReactNode) {
+  el = document.createElement("div");
+  document.body.appendChild(el);
+  root = createRoot(el);
+  await act(async () =>
+    root.render(
+      <>
+        {node}
+        <ShareDialogs />
+      </>,
+    ),
+  );
+  await flush();
+}
+
+beforeEach(() => {
+  calls = [];
+  forgetKnown();
+  sharesMod.setApprove(null);
+  facts = {
+    host: "hz",
+    started: new Date().toISOString(),
+    hidden: [],
+    turns: 0,
+    mcp: [
+      { id: "desktop:github", transport: "host", from: "desktop", via: "mcpx", on: true, state: "" },
+      { id: "bash", transport: "stdio", via: "mcpx", on: true, state: "stopped" },
+    ],
+    providers: [
+      { name: "ollama", at: "127.0.0.1", local: true },
+      { name: "openrouter", at: "openrouter.ai", key: true },
+      { name: "desktop:corrallm", kind: "peer", active: true },
+    ],
+  };
+  shares = { hz: hzShares(), desktop: { host: "desktop", offers: [{ kind: "mcp", name: "linear", hosts: ["hz"] }], received: [], uses: [] } };
+  store.set({ host: "hz", hosts: [hz as any, desktop as any], sessions: {}, wins: {}, phone: false, conns: {} });
+});
+afterEach(() => {
+  act(() => closeShareDialog());
+  act(() => root.unmount());
+  el.remove();
+});
+
+describe("a host window's sharing", () => {
+  beforeEach(async () => {
+    await render(<HostWindow host="hz" />);
+  });
+
+  it("says what is shared with whom, what comes from where, and how", () => {
+    expect(rows("Providers")).toEqual([
+      ["ollama · on this machine · ZDR, local", "shared with mac · mac $0.40 today"],
+      ["openrouter · openrouter.ai · key here", "this host only"],
+      ["corrallm · from desktop · its key stays there · ZDR vouched", "peer link · 3 ms · cap $5/day"],
+    ]);
+    expect(rows("MCP servers")).toEqual([
+      ["github · from desktop", "every session · scripted · 3 ms"],
+      ["bash · stdio", "this host only"],
+    ]);
+    expect(rows("Offered to hz")).toEqual([["linear · from desktop · not used yet", "3 ms"]]);
+    expect(dialog()).toBeNull(); // nothing opens by itself
+  });
+
+  it("says when the owner is offline, faint, and changes nothing", async () => {
+    shares.hz.received[0] = { host: "desktop", online: false, offers: [] };
+    act(() => root.unmount());
+    el.remove();
+    await render(<HostWindow host="hz" />);
+    const r = all(".hwRow", sec("Providers"))[2];
+    expect(r.querySelector(".hwM")!.textContent).toBe("desktop is offline");
+    expect(r.querySelector(".hwR.faint")).toBeTruthy();
+    expect(all(".hwRow", sec("MCP servers"))[0].querySelector(".hwM")!.textContent).toBe("desktop is offline");
+    expect(sec("Offered to hz")).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it("Use on hz…: every session, scripted, by default; one folder or one session, inline; Cancel left, Use it right", async () => {
+    await click(button("Use on hz…", sec("Offered to hz")));
+    const d = dialog()!;
+    expect(d.getAttribute("aria-label")).toBe("Use linear on hz");
+    expect(all(".shActs button", d).map((b) => b.textContent)).toEqual(["Cancel", "Use it"]);
+    const scopes = all('input[name="shScope"]', d) as HTMLInputElement[];
+    expect(scopes.map((s) => s.checked)).toEqual([true, false, false]);
+    const modes = all('input[name="shMode"]', d) as HTMLInputElement[];
+    expect(modes.map((s) => s.checked)).toEqual([true, false]);
+    // one folder, inline
+    await type(d.querySelector('[aria-label="The folder"]') as HTMLInputElement, "~/src/horizon");
+    await click(modes[1]);
+    expect((all('input[name="shScope"]', d) as HTMLInputElement[]).map((s) => s.checked)).toEqual([false, true, false]);
+    await click(button("Use it", d));
+    expect(calls).toContainEqual(["PUT", "/h/hz/shares/use", { kind: "mcp", id: "desktop:linear", scope: "folder", path: "/home/c/src/horizon", mode: "inline" }]);
+    expect(dialog()).toBeNull();
+  });
+
+  it("Use on hz…: Cancel uses nothing", async () => {
+    await click(button("Use on hz…", sec("Offered to hz")));
+    await click(button("Cancel", dialog()!));
+    expect(dialog()).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it("Share…: with which hosts, a cap required, ZDR asked of every call; Cancel left, Share right; local approval by default", async () => {
+    const openrouter = all(".hwRow", sec("Providers"))[1];
+    await click(openrouter.querySelector(".hwShare") as HTMLElement);
+    const d = dialog()!;
+    expect(d.querySelector("h3")!.textContent).toBe("Share openrouter from hz");
+    expect(all(".shActs button", d).map((b) => b.textContent)).toEqual(["Cancel", "Share"]);
+    expect(d.textContent).toContain("Every call asks for zero data retention; hz refuses what it can't honour.");
+    expect(d.textContent).toContain("recorded on hz, at once (local approval)");
+    const share = button("Share", d)!;
+    expect(share.disabled).toBe(true); // no host yet
+    const hosts = all('.shFr input[type="checkbox"]', d).slice(0, 2) as HTMLInputElement[];
+    expect(hosts.map((h) => h.parentElement!.textContent)).toEqual(["desktop", "mac"]);
+    await click(hosts[0]);
+    expect(share.disabled).toBe(false);
+    // The cap is not optional.
+    const cap = d.querySelector('[aria-label="Daily cap per host, in USD"]') as HTMLInputElement;
+    expect(cap.value).toBe("5");
+    await type(cap, "");
+    expect(share.disabled).toBe(true);
+    expect(d.querySelector(".shProblem")!.textContent).toBe("A daily cap is required: the most each host may spend a day.");
+    await type(cap, "2");
+    await click(share);
+    expect(calls).toEqual([["PUT", "/h/hz/shares/offers", { kind: "provider", name: "openrouter", hosts: ["desktop"], capUSD: 2, zdr: false }]]);
+    expect(dialog()).toBeNull();
+  });
+
+  it("Share… goes through the one approval seam, and Stop sharing too", async () => {
+    const seen: any[] = [];
+    sharesMod.setApprove(async (c) => {
+      seen.push(c);
+      return { approval: "system" };
+    });
+    await click(all(".hwRow", sec("Providers"))[0].querySelector(".hwShare") as HTMLElement);
+    const d = dialog()!;
+    expect(d.textContent).toContain("the system's approval");
+    expect(all(".shActs button", d).map((b) => b.textContent)).toEqual(["Stop sharing", "Cancel", "Share"]);
+    await click(button("Share", d));
+    expect(seen).toEqual([{ op: "offer", host: "hz", offer: { kind: "provider", name: "ollama", hosts: ["mac"], capUSD: 3, zdr: true } }]);
+    await click(all(".hwRow", sec("Providers"))[0].querySelector(".hwShare") as HTMLElement);
+    await click(button("Stop sharing", dialog()!));
+    expect(seen[1]).toEqual({ op: "withdraw", host: "hz", kind: "provider", name: "ollama" });
+    expect(calls).toEqual([]); // the seam did it all
+  });
+
+  it("an MCP server's Share… asks no cap or models", async () => {
+    await click(all(".hwRow", sec("MCP servers"))[1].querySelector(".hwShare") as HTMLElement);
+    const d = dialog()!;
+    expect(d.querySelector('[aria-label="Daily cap per host, in USD"]')).toBeNull();
+    await click(all('.shFr input[type="checkbox"]', d)[1]);
+    await click(button("Share", d));
+    expect(calls).toEqual([["PUT", "/h/hz/shares/offers", { kind: "mcp", name: "bash", hosts: ["mac"] }]]);
+  });
+});
+
+describe("the Map", () => {
+  it("asks every host and draws who uses what, by which path", async () => {
+    shares.hz.offers[0].today = {}; // mac has made no call today
+    await render(null);
+    act(() => openShareMap());
+    await flush();
+    const d = dialog()!;
+    expect(d.getAttribute("aria-label")).toBe("Map: who uses what");
+    const svg = d.querySelector("svg.shMap")!;
+    expect(all("[data-node]", svg).map((n) => n.getAttribute("data-node"))).toEqual(["hz", "desktop", "mac"]);
+    const edge = (k: string) => svg.querySelector(`[data-edge="${k}"]`) as SVGGElement;
+    expect(edge("desktop>hz").textContent).toBe("github, corrallm · peer link");
+    expect(edge("desktop>hz").classList.contains("used")).toBe(true);
+    expect(edge("hz>mac").textContent).toBe("ollama offered"); // mac's /shares did not answer, and the owner counts no call
+    expect(edge("hz>mac").querySelector("path")!.getAttribute("stroke-dasharray")).toBe("4 4");
+  });
+});
+
+describe("New host's model step", () => {
+  it("offers a model another host shares, and makes it dun's there", async () => {
+    await render(<ModelSetup host="hz" />);
+    const list = document.querySelector('[aria-label="Models other hosts share with hz"]') as HTMLElement;
+    expect(list.textContent).toContain("corrallm · from desktop · qwen3, glm-5.3 · cap $5/day · 3 ms");
+    await click(button("Use it", list));
+    const sel = list.querySelector('select[aria-label="Model"]') as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.value)).toEqual(["qwen3", "glm-5.3"]);
+    await act(async () => {
+      sel.value = "glm-5.3";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await click(all('button[type="submit"]', list)[0]);
+    expect(calls).toEqual([
+      ["PUT", "/h/hz/shares/use", { kind: "provider", id: "desktop:corrallm" }],
+      ["POST", "/h/hz/setup-model", { provider: "desktop:corrallm", model: "glm-5.3" }],
+    ]);
+  });
+
+  it("says nothing when no host shares a model", async () => {
+    shares = {};
+    await render(<ModelSetup host="hz" />);
+    expect(document.querySelector('[aria-label="Models other hosts share with hz"]')).toBeNull();
+    expect(document.querySelector('input[placeholder="https://provider/v1"]')).toBeTruthy(); // the URL and key, as before
+  });
+});

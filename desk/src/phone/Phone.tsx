@@ -16,6 +16,7 @@ import { agentLabel, connKey, defaultAgentOf, filesHostOf, winSessionKey, winTit
 import { EmptyDesk } from "../EmptyDesk";
 import { FolderPicker, pickFolder } from "../FolderPicker";
 import { MCPPanel } from "../mcp/MCPPanel";
+import { ShareDialogs } from "../tiles/Shares";
 import { identStyle, useWinIdent, WinIdentIcon } from "../Ident";
 import { askTitle, status, type Session, type Status } from "../session";
 import { Drawer } from "../nav/Drawer";
@@ -315,6 +316,7 @@ export function Phone() {
       <NewSubprojectDialog />
       <ForkAsk />
       <MCPPanel />
+      <ShareDialogs />
       <Drawer open={drawer} onOpen={openDrawer} onClose={closeDrawer} />
       <SessionSheet />
       {settings && win?.kind === "session" && <SettingsSheet skey={winSessionKey(win)} onClose={() => setSettings(false)} />}

@@ -4441,12 +4441,103 @@ with an `Origin` refused): `GET /share/state` (host, offers, received),
 - **A session's ZDR policy.** None exists yet: the wire carries it
   (`/p-zdr/…` or `X-Dun-ZDR: 1`), the owner refuses what it cannot
   honour, and the peer provider in dun's config uses `/p/…`.
-- **The desk's UI** (host windows "shared with" / "from", the Map, the
-  Share… and Use… dialogs): a later builder's, on these endpoints.
 - **Re-offering** what a host was offered (office → desktop → hz, the
   issue's proposal): refused. A peer provider, or a server named
   `<host>:<id>`, has no definition on its user, so it cannot be offered
   there.
+
+### The desk (as built)
+
+Carl's mockup `docs/mockups/routing.html`. Code: `desk/src/tiles/shares.ts`
+(the data, the words, the forms and the Map's nodes and edges; pure,
+tested in `shares.test.ts`), `tiles/Shares.tsx` (the dialogs, the Map,
+the model step's option; `sharesui.test.tsx`) and `tiles/HostWindow.tsx`
+(the rows). Each host window asks its host's `GET /shares` every 15 s
+while shown, as it asks `/host`.
+
+- **Providers** (a new section, before MCP servers): dun's providers on
+  the host, from `/host`'s `providers` (below). The host's own say "shared
+  with hz, mac · hz $1.21 today" (the owner's count by caller; an MCP
+  server's in calls) or "this host only", and after the name where it is
+  ("on this machine", "openrouter.ai", "key here") and, when shared, "ZDR
+  vouched" or "ZDR, local". One another host shares says "from desktop ·
+  its key stays there · ZDR vouched" and, on the right, the path, the
+  latency, the cap and today's spend: "peer link · 3 ms · cap $5/day".
+- **MCP servers**: the host's own say "shared with hz" or "this host
+  only" (a problem still says its fix in amber, an off one "off"); another
+  host's say "from desktop" and the scope, mode and latency: "every
+  session · scripted · 6 ms", "~/src/horizon · inline", or the session's
+  name. The uses in one folder or one session come from `/shares`' `uses`
+  (`/host` lists the every-session scope only).
+- **Offered to <host>**: what an online host offers this one and it does
+  not use yet ("linear · from desktop · not used yet"; a provider adds its
+  models, cap and ZDR), with **Use on <host>…** always shown.
+- **The owner offline**: its rows say "desktop is offline", faint; its
+  offers are not listed (it cannot say them), and nothing switches by
+  itself.
+- **Share…** (on hover of the owner's rows; the owner only): With (the
+  owner's paired hosts, from `/shares`' `received`), Models (all, or the
+  ids picked), Cap (a dollar amount a day for each host, filled in with
+  $5; required: Share stays disabled, with the reason, until there is
+  one), Data ("Every call asks for zero data retention; desktop refuses
+  what it can't honour", and the owner's vouch, checked by default for a
+  provider on the owner's loopback), Approve, and Stop sharing (left, on
+  an offer), Cancel, Share (right). An MCP server's has no models, cap or
+  data rows.
+- **Use on <host>…**: For (every session on the host, the default; one
+  folder, an absolute path or one under `~`, offered from the host's
+  sessions' folders; one session, from the host's sessions) and Mode
+  (scripted, the default; inline), then "Runs on desktop, with desktop's
+  token; hz only calls it"; Cancel, Use it. A provider's is host-wide:
+  no scope or mode, its terms shown. `PUT /shares/use`.
+- **The Map**: the Hosts section's ⋯ → "Map: who uses what". The desk
+  asks every reachable host's `/shares` and draws one SVG: a node per
+  host (what it offers, what it uses), an edge from each owner to each
+  host it offers something, solid and labelled with what is used and the
+  user's path ("corrallm, github · peer link"), dashed for what is only
+  offered ("linear offered"). A user whose `/shares` did not answer is
+  drawn from the owner's side: its offer's hosts, and its count of that
+  host's calls today.
+- **New host's model step** (and a host window's "needs a model"): above
+  the URL and key, each provider an online host shares with this one,
+  with its models, cap and latency; Use it, a model from the offer's list
+  (or typed, when it offers all), and it is dun's model there:
+  `PUT /shares/use {kind: "provider", id}`, then `POST /setup-model
+  {provider: id, model}`.
+
+**The approval seam.** An offer (or its withdrawal) is a change to the
+system. The Share… dialog hands it to one function, `approve(change)` in
+`shares.ts` (or the dialog's `approve` prop), with
+
+```
+OfferChange = {op: "offer", host: "<owner>", offer: {kind, name, hosts, models?, capUSD?, zdr?}}
+            | {op: "withdraw", host: "<owner>", kind, name}
+approve(change): Promise<{approval: string}>   // rejects with the reason
+```
+
+Today it is `approveLocal`: `PUT /h/<owner>/shares/offers` (or `DELETE
+…/offers/<kind>/<name>`), recorded on the owner with `"approval":
+"local"`, at once; the dialog says "recorded on <owner>, at once (local
+approval)". The system's approval component (draft → propose → approve
+with a passkey or TOTP) takes the seam with `setApprove(itsApprove)`:
+its function drafts the change as `acpsys.OpOffer`, asks in its own UI,
+and resolves once the hosts applied it.
+
+**Two gateway additions for it.**
+
+- `GET /host` answers `providers`: dun's providers on the host, from its
+  config, with no URL and no key:
+  `[{"name": "openrouter", "at": "openrouter.ai", "key": true, "active":
+  true}, {"name": "ollama", "at": "127.0.0.1", "local": true}, {"name":
+  "desktop:corrallm", "kind": "peer"}]` (`at` the endpoint's host name;
+  `local` on this machine's loopback; `key` a key is saved; `active`
+  dun's main model is on it).
+- `POST /setup-model {"provider": "desktop:corrallm", "model": "qwen3"}`
+  makes a provider dun's config has already (a shared one) and that model
+  the defaults: no URL or key comes with it (`400` if one does), `404`
+  for a provider not there. A peer provider's URL and key stay unsaved.
+
+Tests: `internal/acpgw/hostproviders_test.go`.
 
 ## The data policy (as built)
 

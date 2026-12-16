@@ -8,6 +8,7 @@ import { everyAgentOf, hostPath, shortBuild, splitLabel, type AgentInfo, type Ho
 import { betaOf } from "../version";
 import { costShort, todaySpend, todayStart, type NavJob, type NavModel, type NavSession } from "../nav/model";
 import type { Activity } from "../recent";
+import type { HostProvider } from "./shares";
 
 /** One of the host's MCP servers (the global scope's), as /host says. */
 export interface HostMCP {
@@ -41,6 +42,8 @@ export interface HostFacts {
   mcpError?: string;
   turns: number;
   upgrade?: HostUpgrade;
+  /** dun's providers on the host (no URL, no key); undefined from a dun-acp before them. */
+  providers?: HostProvider[];
 }
 
 export function toFacts(j: any): HostFacts {
@@ -52,6 +55,7 @@ export function toFacts(j: any): HostFacts {
     mcpError: typeof j?.mcpError === "string" && j.mcpError ? j.mcpError : undefined,
     turns: Number(j?.turns) || 0,
     upgrade: j?.upgrade && typeof j.upgrade.state === "string" ? j.upgrade : undefined,
+    providers: Array.isArray(j?.providers) ? j.providers.filter((p: any) => p && typeof p.name === "string") : undefined,
   };
 }
 

@@ -8,6 +8,7 @@ import { PreviewTile } from "./preview/PreviewTile";
 import { EmptyDesk } from "./EmptyDesk";
 import { FolderPicker } from "./FolderPicker";
 import { MCPPanel } from "./mcp/MCPPanel";
+import { ShareDialogs } from "./tiles/Shares";
 import { Finder } from "./editor/Finder";
 import * as editor from "./editor/state";
 import { winSessionKey, winTitle } from "./hosts";
@@ -183,6 +184,7 @@ function Desk() {
       <ForkAsk />
       <CloseDialog />
       <MCPPanel />
+      <ShareDialogs />
       <TabDragLayer />
       <KeysHelp />
       <KeysIntro />

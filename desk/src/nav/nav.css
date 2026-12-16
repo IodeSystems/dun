@@ -63,6 +63,8 @@
 .navSecHead:hover .navSecAct, .navSecHead:focus-within .navSecAct { opacity: 1; }
 .navSecAct .navIconBtn { width: 20px; height: 20px; }
 .navSecAct .navIconBtn svg { width: 13px; height: 13px; }
+.navSecAct .cIcon { width: 20px; height: 20px; min-width: 20px; min-height: 20px; }
+.navSecAct .cIcon svg { width: 13px; height: 13px; fill: currentColor; stroke: none; }
 .navSecCount { flex: none; min-width: 1.5em; text-align: right; font-variant-numeric: tabular-nums; }
 /* the older h2 headings: the Projects view's */
 .navSec h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 0 var(--sp-2); min-height: 22px; font-size: var(--fs-sm); font-weight: 600; color: var(--faint); }
