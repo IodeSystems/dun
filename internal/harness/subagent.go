@@ -670,6 +670,9 @@ type childRun struct {
 	step *stepSpawn
 	// data is the data policy the client carries (datapolicy.go).
 	data llm.DataPolicy
+	// own: client is the session's own (the parent's), so the child runs
+	// on the person's pick and no move is asked about (modelgate.go).
+	own bool
 }
 
 // stepOf is the plan step a run works, "" for none.
@@ -700,7 +703,7 @@ func (h *Harness) clientFor(provider, model string) (childRun, error) {
 // a policy stricter than h's the parent's client is no fallback: it would
 // loosen the child's policy. A provider that cannot honour p is refused.
 func (h *Harness) clientForUnder(provider, model string, p llm.DataPolicy) (childRun, error) {
-	parent := childRun{client: h.cfg.Client, model: h.cfg.ChildModel, data: h.cfg.DataPolicy}
+	parent := childRun{client: h.cfg.Client, model: h.cfg.ChildModel, data: h.cfg.DataPolicy, own: true}
 	stricter := p != h.cfg.DataPolicy
 	if provider == "" {
 		// The session's own client: the person's pick, under the policy
@@ -825,8 +828,26 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	policy := h.cfg.DataPolicy
 	var run childRun
 	var err error
+	// noZDR: the model's provider cannot honour zero retention and its
+	// client was built without it, which the person must approve below
+	// (modelgate.go). Only when they can be asked, or did for the session:
+	// else the refusal stands, and a tier falls to the child default as
+	// before.
+	noZDR := false
+	build := func(provider, model string) (childRun, error) {
+		noZDR = false
+		r, err := h.clientForUnder(provider, model, policy)
+		var dp *datapolicy.Error
+		if errors.As(err, &dp) && h.moveAllowedOrAskable("zdr", provider, orStr(model, orStr(h.cfg.ChildModel, h.cfg.Endpoint.Model))) {
+			if r2, err2 := h.clientForUnder(provider, model, llm.DataPolicyUnset); err2 == nil {
+				noZDR = true
+				return r2, nil
+			}
+		}
+		return r, err
+	}
 	if note == "" {
-		run, err = h.clientForUnder(role.Provider, role.Model, policy)
+		run, err = build(role.Provider, role.Model)
 		switch {
 		case err != nil && role.Tier == "":
 			return nil, err
@@ -843,8 +864,20 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		if err := checkEffort(role); err != nil {
 			return nil, err
 		}
-		if run, err = h.clientForUnder(role.Provider, role.Model, policy); err != nil {
+		if run, err = build(role.Provider, role.Model); err != nil {
 			return nil, fmt.Errorf("%s; the child default: %w", note, err)
+		}
+	}
+	// A move to a costlier model, or one without zero retention, waits on
+	// the person (modelgate.go); the session's own client is no move.
+	if !run.own {
+		what := "a sub-agent"
+		if ls, ok := ctx.Value(spawnKey{}).(stepSpawn); ok && ls.step != "" {
+			what += " for step " + ls.step
+		}
+		if err := h.approveMove(ctx, moveReq{who: "The main agent", what: what, why: note,
+			provider: run.provider, model: run.model, noZDR: noZDR}); err != nil {
+			return nil, err
 		}
 	}
 	tier = role.Tier

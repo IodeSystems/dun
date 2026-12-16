@@ -23,9 +23,9 @@ import (
 // under Config.DataPolicy, and a model that cannot honour it is refused.
 // A tier that cannot honour it falls to the child default under the same
 // policy, which is refused in turn if it cannot either. A side call whose
-// tier cannot is on the session's model, as any tier failure is. Asking
-// the person to confirm a sub-agent's model without ZDR, as they do a
-// pick, is aw4's follow-up; until then it is refused.
+// tier cannot is on the session's model, as any tier failure is. A
+// sub-agent's model without ZDR is asked about as a model approval
+// (modelgate.go): refused without the person's yes.
 
 // DataPolicy is the policy this harness's requests carry.
 func (h *Harness) DataPolicy() llm.DataPolicy { return h.cfg.DataPolicy }

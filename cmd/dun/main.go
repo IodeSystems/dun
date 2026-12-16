@@ -887,6 +887,7 @@ func main() {
 		ClientForPolicy: policyClients,
 		DataPolicy:      datapolicy.Default, // the clients it builds; Client carries dataPolicy
 		HonoursData:     honoursData(fc, mainProv),
+		PriceOf:         priceOf(fc, mainProv, dunconfig.LoadPrices()),
 		Providers:       providerNames,
 		Spend:           spend,
 		// Each round's tokens, time and cost, for the turn's stats and what a

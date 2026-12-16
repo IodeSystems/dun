@@ -8004,9 +8004,9 @@ session; Carl then decided against any switch.
 - **A sub-agent on the session's own model shares its client**, so after
   a confirmed pick it runs without ZDR too: it is the person's pick, not
   a move to another model. On any other model a sub-agent's client asks
-  for ZDR, and a model that cannot honour it is refused. Carl wants such a
-  spawn asked about as a pick is; until that approval exists it is
-  refused (filed as a follow-up).
+  for ZDR, and a model that cannot honour it is asked about as a model
+  approval (dun-acp.md "Model approvals"); refused without the person's
+  yes.
 - **No fallback loosens.** A tier that cannot honour ZDR falls to the
   child default under the same policy, refused in turn if it cannot. A
   side call whose tier cannot is on the session's model, as any tier
@@ -8036,3 +8036,43 @@ session; Carl then decided against any switch.
   OpenRouter provider without `account_zdr` loses those (the context
   window is then the configured or default one). The ragd embedder runs
   in its own process and does not carry the policy yet (a follow-up).
+
+
+## Model approvals: what the issues left open (2026-12-15)
+
+aw4 i_1m9yg0fd4fr56dbt93de4x and i_1m9yvy1fv077jsw1be6daj; as built:
+dun-acp.md "Model approvals (as built)".
+
+- **An unknown price on either side counts as higher.** The issue says
+  "price unknown counts as higher"; with the session's price unknown a
+  move cannot be shown to be no increase either, so it is asked too
+  (corp's gateway models, which the table does not know, were the
+  incident). prices.json adds a model to the table.
+- **A model on the person's own machines costs nothing per token**: a
+  known 0, so a move to it is never asked about for cost. The same test
+  as ZDR's local rule (`datapolicy.LocalNoRetention`).
+- **Costlier is either rate higher**, in or out: a model cheaper in and
+  dearer out is asked about. No blended rate guesses the mix.
+- **One question for both reasons**, so a move that is costlier and has
+  no ZDR is one click, with both said.
+- **"For this session" is per model** (a cost yes per move from-to), in
+  memory: a restart asks again. A restored sub-agent that ran without ZDR
+  is not asked again at the engine's start (nothing may answer then); its
+  resume is refused, "no ZDR route", and a new spawn asks.
+- **A no on a spawn is not kept**: the model may ask again with reason,
+  and it is told to pick a cheaper model instead. A side call's no is
+  kept for the session: an automatic call cannot choose another model,
+  and it would ask on every call.
+- **The side call that does not fit its tier's window** goes to the
+  session's model unasked, as before: that is the role's routing (the
+  session's model is a side call's default), not a fallback after a
+  failure. Only the retry after a failed tier call is checked.
+- **A tier without ZDR, nobody to ask, still falls to the child default**
+  (checked in turn), as before the approval existed: an unattended run
+  keeps working on the person's default. With a person there, the tier's
+  model is asked about, and a no fails the spawn (the model then picks).
+- **Not built**: a config allow-list of approved models, the step's model
+  or tier "set or approved by the person" counting as an approval, the
+  price on spawn lines, and a dollar budget per round (the issue's
+  separate follow-up).
+

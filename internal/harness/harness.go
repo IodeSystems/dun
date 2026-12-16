@@ -26,6 +26,7 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/memory"
+	"github.com/iodesystems/dun/internal/modelperm"
 	"github.com/iodesystems/dun/internal/oauth"
 	"github.com/iodesystems/dun/internal/procstat"
 	"github.com/iodesystems/dun/internal/raglit"
@@ -82,6 +83,11 @@ type Config struct {
 	// this session's): its account has ZDR, it is OpenRouter or a shared
 	// provider (internal/datapolicy.Honours). nil: every provider can.
 	HonoursData func(provider string, p llm.DataPolicy) bool
+	// PriceOf is provider+model's price per million tokens ("" provider:
+	// this session's), ok false when dun's price table does not know it:
+	// the model approval's (modelgate.go). nil: no move is asked about for
+	// its cost (a harness with no price table, as in most tests).
+	PriceOf func(provider, model string) (modelperm.Price, bool)
 	// Providers are the logged-in providers a spawn may name, for the agent
 	// tool's description.
 	Providers []string
@@ -453,6 +459,9 @@ var CompactionPause func() (resume func())
 
 // Harness is a running dun: the MCP manager + an agent Session over its tools.
 type Harness struct {
+	// moves are the model approvals the person gave or refused for this
+	// session (modelgate.go): the root's.
+	moves moveApprovals
 	// media is the session's /media choices (mediapolicy.go).
 	media mediaSettings
 	// control is control mode's state (ctl.go): the control socket, the
