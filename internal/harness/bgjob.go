@@ -1088,6 +1088,10 @@ type JobInfo struct {
 	// PGID is the process group the command runs in, for inspecting it
 	// (internal/procstat); 0 unknown.
 	PGID int `json:"pgid,omitempty"`
+	// Agent is the child whose job it is, in AgentJobs; 0 in Jobs (the
+	// session's own). Step is the plan step that child works, "" none.
+	Agent int    `json:"agent,omitempty"`
+	Step  string `json:"step,omitempty"`
 }
 
 // info snapshots a job under its lock.
@@ -1137,6 +1141,36 @@ func (h *Harness) jobsChanged() {
 		return
 	}
 	h.cfg.OnJobs(h.Jobs())
+}
+
+// AgentJobs is every child's background jobs, by child then oldest first,
+// each with its Agent and Step: what each child's own job list last said
+// (the child's OnJobs, hooked in subAgent.hook). A stopped child keeps the
+// list it had, its ended jobs still news for a while; a job it said runs
+// is left out, since its shell went with it whether or not the end was
+// said.
+func (h *Harness) AgentJobs() []JobInfo {
+	var out []JobInfo
+	for _, sa := range h.agentList() {
+		gone := sa.harness() == nil
+		sa.jobsMu.Lock()
+		for _, j := range sa.jobs {
+			if !gone || j.State != "running" {
+				out = append(out, j)
+			}
+		}
+		sa.jobsMu.Unlock()
+	}
+	return out
+}
+
+// agentJobsChanged pushes every child's jobs to the UI when one child's
+// list changed, on jobsChanged's terms.
+func (h *Harness) agentJobsChanged() {
+	if h == nil || h.cfg.OnAgentJobs == nil {
+		return
+	}
+	h.cfg.OnAgentJobs(h.AgentJobs())
 }
 
 // spillExec saves a foreground result too large to hand the model whole, and

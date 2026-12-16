@@ -322,6 +322,10 @@ type Config struct {
 	// argument as OnAgents: jobs is model-facing, so without this a job
 	// the human can see running has no place to be seen from.
 	OnJobs func([]JobInfo)
+	// OnAgentJobs fires when a child's background job starts, finishes, or
+	// is re-tuned: every child's jobs (AgentJobs), the whole list. A child's
+	// own OnJobs is the parent's hook, not this.
+	OnAgentJobs func([]JobInfo)
 	// OnSystemBreakdown fires when the pre-conversation cost is (re)measured:
 	// once with estimates the moment tools are built, and again with exact
 	// counts when the tokenizer answers.

@@ -7576,3 +7576,23 @@ file the user may not write opens read only.
   lists.
 - **Relayed hosts:** the far host answers by its own rule, the same one.
 
+## The editor is told the session's background jobs (2026-12-15)
+
+The desk's composer shows the session's jobs; ACP had them only in a
+pending upgrade's waiting text. The bridge sends `_meta.dun.jobs` on a
+`session_info_update` (docs/acp.md, "Background jobs").
+
+- **Children's jobs are their own event, `agent_jobs`.** A child's job
+  numbers are its own (each harness counts from 1), and the TUI's pane,
+  `/jobs kill N`, dund's job output and its upgrade waits all read `jobs`
+  as the session's own: folding children's into it would collide ids
+  there. A child's harness had no job callback (its UI callbacks are nil);
+  its `OnJobs` is now the parent's hook, which keeps the child's list and
+  pushes every child's.
+- **Sent on change, not on a timer:** the 10-minute window is applied at
+  each send, so an ended job leaves at the next change after it, not at
+  its tenth minute. A timer would wake every session every minute for a
+  row the desk can age out itself (`ended` is in the row).
+- **An ended job's state:** the engine's `error` (the command did not
+  run) is `failed` with no `exit`; `killed` is `stopped` with no `exit`.
+

@@ -1140,6 +1140,7 @@ func main() {
 			em.emit(&proto.AgentEntry{Agent: id, Items: historyProto(items)})
 		}
 		cfg.OnJobs = func(js []harness.JobInfo) { em.emit(&proto.Jobs{Jobs: jobsProto(js)}) }
+		cfg.OnAgentJobs = func(js []harness.JobInfo) { em.emit(&proto.AgentJobs{Jobs: jobsProto(js)}) }
 		// started is filled in once harness.Start returns. The breakdown callback is
 		// installed BEFORE the Harness exists and fires after it does, and the
 		// window division it wants to carry can only come from the Harness — so

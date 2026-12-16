@@ -327,7 +327,8 @@ func jobsProto(js []harness.JobInfo) []proto.JobInfo {
 	out := make([]proto.JobInfo, 0, len(js))
 	for _, j := range js {
 		out = append(out, proto.JobInfo{ID: j.ID, Command: j.Command, Log: j.Log, State: j.State,
-			Bytes: j.Bytes, Started: j.Started, Ended: j.Ended, Code: j.Code, Muted: j.Muted, PGID: j.PGID})
+			Bytes: j.Bytes, Started: j.Started, Ended: j.Ended, Code: j.Code, Muted: j.Muted, PGID: j.PGID,
+			Agent: j.Agent, Step: j.Step})
 	}
 	return out
 }

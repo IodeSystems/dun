@@ -44,6 +44,7 @@ func init() {
 	event[ClearConfirm]("clear_confirm")
 	event[Agents]("agents")
 	event[Jobs]("jobs")
+	event[AgentJobs]("agent_jobs")
 	event[AgentHistory]("agent_history")
 	event[AgentEntry]("agent_entry")
 	event[AgentTold]("agent_told")
@@ -1014,6 +1015,16 @@ type JobInfo struct {
 	Code    int    `json:"code"`
 	Muted   bool   `json:"muted"`
 	PGID    int    `json:"pgid,omitempty"` // its process group, for job_usage; 0 unknown
+	// Agent is the child whose job it is and Step the plan step that child
+	// works ("" none): set in AgentJobs only.
+	Agent int    `json:"agent,omitempty"`
+	Step  string `json:"step,omitempty"`
+}
+
+// AgentJobs is every sub-agent's background jobs, the whole list each time
+// one child's changes (Jobs is the session's own). Each has Agent set.
+type AgentJobs struct {
+	Jobs []JobInfo `json:"jobs"`
 }
 
 // AgentHistory is a sub-agent's conversation, answering an agent view.

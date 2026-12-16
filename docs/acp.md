@@ -974,6 +974,44 @@ log; the bridge logs the session/new summary at info always
 session (`<id>.timings.jsonl`); `dun doctor` shows the newest session's.
 Why: `decisions.md`, "Startup: instant, and every phase timed".
 
+## Background jobs
+
+The session's background jobs (the `jobs` tool's, and each sub-agent's)
+reach the editor as a `session_info_update` whose `_meta.dun.jobs` is the
+whole list:
+
+```json
+{"dun": {"jobs": [
+  {"id": 3, "cmd": "go test ./internal/acp/... -count=1", "state": "running",
+   "started": "2026-12-15T18:02:11Z", "owner": "main"},
+  {"id": 1, "cmd": "npm run build", "state": "failed", "started": "2026-12-15T17:58:40Z",
+   "ended": "2026-12-15T18:00:02Z", "exit": 2, "owner": "child 2", "step": "3.1"}
+]}}
+```
+
+- **What is in it:** the jobs that run and those that ended in the last 10
+  minutes; the session's own first (`owner` `main`), then each child's
+  (`child N`, with `step`, the plan step it works, when it works one).
+  `id` is the job's number within its owner (`/jobs kill 3` is main's).
+- **`state`:** `running`, `done` (exit 0), `failed` (a non-zero exit, or
+  the command did not run), `stopped` (killed: `/jobs kill`, a `/clear`
+  that stopped it, a child's stop). `exit` only with `done` and a failed
+  exit; `ended` once it is not running. Times are RFC 3339, UTC.
+- **`cmd`:** the command line as one line (runs of white space are one
+  space), clipped at 200 characters with `…`. It is what the model wrote:
+  no environment, nothing the shell expands.
+- **When:** when the list changes, from the engine's `jobs` and
+  `agent_jobs` events (a job started, ended or was stopped); never on a
+  timer, so an ended job leaves the list at the next change after its 10
+  minutes. The same list is not sent twice; an empty list is sent only
+  after one with jobs (no key: no change; `[]`: no jobs). When the engine
+  stops (dund's `engine` `stopped`, `restarting`, `gave_up`) the list is
+  empty. A list from before session/new's response is sent with the first
+  prompt, as the phases are. A reconnect's snapshot is the list then.
+- Other keys of `_meta.dun` on other updates are not part of it: a client
+  reads `jobs` when it is there and keeps its list otherwise. An editor
+  that does not know the key ignores it. Code: `internal/acp/jobs.go`.
+
 ## What the editor offers (`/acp`)
 
 At each session/new and session/load the bridge sends the engine the

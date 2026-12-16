@@ -96,6 +96,12 @@ type session struct {
 	// agents event sends the plan again (planEntries).
 	lastPlan *proto.Plan
 	agents   map[int]proto.AgentInfo
+	// jobsOwn and jobsChildren are the last jobs and agent_jobs events'
+	// lists; jobsSent the _meta.dun the editor last got (jobs.go), under
+	// jobsMu's order of sends.
+	jobsOwn, jobsChildren []proto.JobInfo
+	jobsSent              string
+	jobsMu                sync.Mutex
 	// waitingSaid is the waiting note (waitingNote) last said at a turn's
 	// end, so the same question is not repeated at every one (sayWaiting).
 	waitingSaid string
@@ -538,6 +544,10 @@ func (s *session) handle(ev proto.Event) {
 		s.slashView(func(c string) bool { return c == "suggest" }, func() string { return suggestionsText(p) })
 	case *proto.Agents:
 		s.onAgents(p)
+	case *proto.Jobs:
+		s.onJobs(p.Jobs, nil)
+	case *proto.AgentJobs:
+		s.onJobs(nil, p.Jobs)
 	case *proto.Commands:
 		s.onCommands(p)
 	case *proto.Catalog:
@@ -621,6 +631,9 @@ func (s *session) handle(ev proto.Event) {
 		if p.State == "started" {
 			go s.sendOffer() // a new engine has none
 		}
+		if p.State == "stopped" || p.State == "restarting" || p.State == "gave_up" {
+			s.clearJobs() // the engine is gone, its jobs with it (jobs.go)
+		}
 		if p.State == "gave_up" {
 			s.failAll(errors.New("dun's engine for this session keeps crashing: " + p.Reason))
 		}
@@ -674,8 +687,14 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 	var turn *proto.TurnState
 	var engine *proto.EngineState
 	until := false
+	// The jobs are the snapshot's: a list it has no event for is empty.
+	ownJobs, childJobs := []proto.JobInfo{}, []proto.JobInfo{}
 	for _, st := range sn.State {
 		switch p := st.Payload.(type) {
+		case *proto.Jobs:
+			ownJobs = p.Jobs
+		case *proto.AgentJobs:
+			childJobs = p.Jobs
 		case *proto.Commands:
 			s.onCommands(p)
 		case *proto.Catalog:
@@ -703,6 +722,13 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 			}
 		}
 	}
+	if ownJobs == nil {
+		ownJobs = []proto.JobInfo{}
+	}
+	if childJobs == nil {
+		childJobs = []proto.JobInfo{}
+	}
+	s.onJobs(ownJobs, childJobs) // jobs.go
 	if first {
 		close(s.ready)
 		return
