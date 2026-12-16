@@ -33,9 +33,9 @@ const SelfPaced time.Duration = -1
 // SchedReq is one scheduler operation, asked by an engine for its session.
 //
 // Action:
-//   - "add": a message (Every 0) or a loop (Every > 0, or SelfPaced) of Text,
-//     at At, to session To (a name or id; empty: the asking session); a
-//     loop may have a Gate.
+//   - "add": a message (Every 0) or a loop (Every > 0, or SelfPaced, or Cron
+//     set) of Text, at At, to session To (a name or id; empty: the asking
+//     session); a loop may have a Gate.
 //   - "list": every entry of the asking session's owner.
 //   - "get": entry ID.
 //   - "push": entry ID to At, or (Shift set) Shift past its current time.
@@ -52,6 +52,11 @@ type SchedReq struct {
 	At     time.Time     `json:"at,omitzero"`
 	Shift  time.Duration `json:"shift,omitempty"`
 	Every  time.Duration `json:"every,omitempty"`
+	// Cron is an "add" for a loop whose trigger is a 5-field cron
+	// expression in dund's zone, beside Every (which stays zero): dund
+	// parses it, refuses it when it names no instant, and keeps At as
+	// the next instant it names, recomputing At after each run.
+	Cron   string        `json:"cron,omitempty"`
 	To     string        `json:"to,omitempty"`
 	Text   string        `json:"text,omitempty"`
 	NextIn time.Duration `json:"next_in,omitempty"`
@@ -72,17 +77,25 @@ type SchedReq struct {
 // session's. At is zero while a self-paced loop waits for its turn to end
 // (Awaiting).
 type SchedEntry struct {
-	ID        int           `json:"id"`
-	Session   string        `json:"session"`
-	Name      string        `json:"name,omitempty"`
-	At        time.Time     `json:"at,omitzero"`
-	Every     time.Duration `json:"every,omitempty"`
-	Text      string        `json:"text"`
-	By        string        `json:"by,omitempty"`
-	ByName    string        `json:"by_name,omitempty"`
-	Created   time.Time     `json:"created"`
-	Iteration int           `json:"iteration,omitempty"`
-	Awaiting  bool          `json:"awaiting,omitempty"`
+	ID      int           `json:"id"`
+	Session string        `json:"session"`
+	Name    string        `json:"name,omitempty"`
+	At      time.Time     `json:"at,omitzero"`
+	Every   time.Duration `json:"every,omitempty"`
+	// Cron is a loop's trigger as a 5-field cron expression (minute
+	// hour day-of-month month day-of-week) in dund's zone: At holds
+	// the next instant it names, and after each run dund replaces
+	// that instant by evaluating the expression again, so the
+	// expression's wall-clock minutes outlive a sleep and a DST
+	// change. Empty on an entry that does not carry one, so a
+	// schedule.json saved before cron loops existed loads unchanged.
+	Cron      string    `json:"cron,omitempty"`
+	Text      string    `json:"text"`
+	By        string    `json:"by,omitempty"`
+	ByName    string    `json:"by_name,omitempty"`
+	Created   time.Time `json:"created"`
+	Iteration int       `json:"iteration,omitempty"`
+	Awaiting  bool      `json:"awaiting,omitempty"`
 	// Gate is a loop's gate command, Gated the runs it held back since the
 	// loop last fired, GateLast its last run, GateBy who set it: "person"
 	// (/loop, /schedule edit) — the person's gate stands against the
@@ -107,7 +120,7 @@ type GateRun struct {
 func (g GateRun) Passed() bool { return g.Exit == 0 && !g.TimedOut }
 
 // Loop reports whether the entry repeats.
-func (e SchedEntry) Loop() bool { return e.Every != 0 }
+func (e SchedEntry) Loop() bool { return e.Every != 0 || e.Cron != "" }
 
 // SchedReply answers a SchedReq: Entry is the one it made or changed (for
 // cancel and a stop, as it was), Entries the list. Self is the asking

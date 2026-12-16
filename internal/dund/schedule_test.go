@@ -10,10 +10,130 @@ import (
 	"sync"
 	"testing"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
+
+// TestSchedCronLoop is the composition test for a cron loop: /loop's add
+// through the Service asks dund for the first instant the expression names;
+// the minute tick fires it at a named minute; the gate runs before the
+// action and the action only when the gate exits 0; the next instant is
+// recomputed from the expression after each run, keeping the expression's
+// wall-clock minutes across a sleep and across a DST change.
+func TestSchedCronLoop(t *testing.T) {
+	// --- the engine's half: an add through the Service ---
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Cron: "42 * * * *", Text: "standup"})
+	if rep.Error != "" {
+		t.Fatalf("add: %s", rep.Error)
+	}
+	e := rep.Sched.Entry
+	if e.Cron != "42 * * * *" || e.Every != 0 || !e.Loop() {
+		t.Fatalf("entry %+v", e)
+	}
+	if e.At.Minute() != 42 || !e.At.After(time.Now()) {
+		t.Errorf("first instant %v, want the next :42", e.At)
+	}
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Cron: "42 * * * *", Every: time.Minute, Text: "both"}); rep.Error == "" {
+		t.Errorf("an interval and a cron together were accepted")
+	}
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Cron: "99 * * * *", Text: "bad"}); rep.Error == "" {
+		t.Errorf("a bad expression was accepted")
+	}
+	// An expression that names no instant at all (February 30th) is
+	// refused at add, not stored to be dropped at its first tick.
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Cron: "0 0 30 2 *", Text: "never"}); rep.Error == "" {
+		t.Errorf("a cron naming no instant was accepted")
+	}
+
+	// --- dund's half: the tick, the gate, the recomputation ---
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err) // time/tzdata is imported, so a named zone is always there
+	}
+	// A minute before 01:30 on March 8 2026, the day New York's clocks jump
+	// from 02:00 to 03:00: the expression below names a minute that does
+	// not exist that day.
+	clk := &fakeClock{t: time.Date(2026, 3, 8, 1, 29, 0, 0, ny)}
+	sc, err := loadScheduler(filepath.Join(t.TempDir(), "schedule.json"), clk.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []schedEntry
+	sc.deliver = func(e schedEntry) error { got = append(got, e); return nil }
+	pass := false
+	runs := 0
+	sc.spawn = func(f func()) { f() }
+	sc.gate = func(e schedEntry, _ time.Duration) gateResult {
+		runs++
+		if pass {
+			return gateResult{run: proto.GateRun{At: clk.now(), First: "ok"}, block: "Gate output (exit 0):\nok"}
+		}
+		return gateResult{run: proto.GateRun{At: clk.now(), Exit: 1, First: "no"}}
+	}
+	le := msg(alice, "s1", time.Date(2026, 3, 9, 2, 30, 0, 0, ny), "nightly report")
+	le.Cron, le.Gate = "30 2 * * *", "make check"
+	l := sc.add(le)
+
+	// The tick reaches 02:30 on March 9 — the first named minute after the
+	// gap swallowed March 8's. The gate runs (closed): the action is held,
+	// counted, and the loop moves to the next named minute, not an interval.
+	clk.t = time.Date(2026, 3, 9, 2, 30, 0, 0, ny)
+	sc.fireDue() // runs the gate
+	sc.fireDue() // the gate's answer is looked at
+	if runs != 1 || len(got) != 0 {
+		t.Fatalf("closed gate: gate runs %d, delivered %d", runs, len(got))
+	}
+	cur, _ := sc.get(alice, l.ID)
+	if cur.Gated != 1 || cur.Iteration != 0 {
+		t.Fatalf("after the closed gate: %+v", cur)
+	}
+	if want := time.Date(2026, 3, 10, 2, 30, 0, 0, ny); !cur.At.Equal(want) {
+		t.Errorf("next %v, want %v", cur.At, want)
+	}
+
+	// An open gate fires the action, and the run recomputes the next
+	// instant from the expression.
+	pass = true
+	clk.t = time.Date(2026, 3, 10, 2, 30, 0, 0, ny)
+	sc.fireDue() // runs the gate
+	if len(got) != 0 {
+		t.Fatal("fired before the gate's result was looked at")
+	}
+	sc.fireDue() // fires
+	if len(got) != 1 {
+		t.Fatalf("open gate: delivered %d", len(got))
+	}
+	if cur, _ := sc.get(alice, l.ID); cur.Iteration != 1 || cur.Gated != 0 {
+		t.Fatalf("after firing: %+v", cur)
+	}
+
+	// A sleep of two days: the tick finds the instant past, fires once —
+	// no burst — and the next instant is still the expression's minute.
+	clk.add(48 * time.Hour)
+	if f := sc.fireDue(); len(f) != 0 {
+		t.Fatalf("sleep: nothing was due to fire inline: %v", texts(f))
+	}
+	sc.fireDue() // runs the gate
+	sc.fireDue() // fires
+	if len(got) != 2 {
+		t.Fatalf("after the sleep: delivered %d", len(got))
+	}
+	cur, _ = sc.get(alice, l.ID)
+	if cur.Iteration != 2 {
+		t.Fatalf("after the sleep: %+v", cur)
+	}
+	// March 10 02:30 EDT + 48h is March 12 02:30 EDT; the entry fired at
+	// the first tick past its instant and moved to the next named minute,
+	// March 13 02:30 — the expression's wall-clock minute kept across the
+	// sleep, and across the DST change that began on March 8.
+	if want := time.Date(2026, 3, 13, 2, 30, 0, 0, ny); !cur.At.Equal(want) {
+		t.Errorf("after the sleep: next %v, want %v", cur.At, want)
+	}
+}
 
 // fakeClock is a settable now.
 type fakeClock struct {

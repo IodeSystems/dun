@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iodesystems/dun/internal/cron"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
@@ -23,7 +24,8 @@ import (
 const (
 	schedUsage = "usage: /schedule <when> [--to <session>] <text> | list | push <id> <when>|+<dur> | edit <id> [--gate '<cmd>'] [text] | cancel <id>" +
 		" — when: 10m, 2h30m, 15:00, tomorrow 9:00, or an RFC3339 time"
-	loopUsage = "usage: /loop [interval] [--gate '<cmd>'] <prompt> | /loop (lists) | /loop stop [id] — no interval: the model paces it (dunctl loop next);" +
+	loopUsage = "usage: /loop [interval | cron \"<expr>\"] [--gate '<cmd>'] <prompt> | /loop (lists) | /loop stop [id] — no interval: the model paces it (dunctl loop next);" +
+		" cron: a 5-field expression in the local zone, firing at each minute it names;" +
 		" --gate: a bash command run first, in the workspace; the run goes only when it exits 0, with its output"
 )
 
@@ -278,8 +280,9 @@ func schedCmd(ctx context.Context, ask schedAsk, action string, now time.Time) (
 }
 
 // loopCmd carries out /loop: bare lists the loops, stop [id] ends one, and
-// anything else starts one — its first run now, then every interval, or
-// self-paced (no interval) by the model with loop_ctl.
+// anything else starts one — its first run now, then every interval, a
+// cron expression's named minutes, or self-paced (no interval) by the
+// model with loop_ctl.
 func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) string {
 	f, rest := textfmt.CutFields(action, 1)
 	if len(f) == 0 {
@@ -301,9 +304,23 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 			return loopStop(ctx, ask, g, now)
 		}
 	}
+	// `cron "<expr>"` in place of the interval, read first: the
+	// expression is five fields, so it is one shell word (shellWord reads
+	// it quoted, its spaces and all).
+	cronExpr := ""
+	text := action
+	if w, r, _ := shellWord(action); w == "cron" {
+		expr, r2, cerr := shellWord(r)
+		if cerr != nil {
+			return "loop: " + cerr.Error() + "\n" + loopUsage
+		}
+		if _, perr := cron.Parse(expr); perr != nil {
+			return "loop: " + perr.Error() + "\n" + loopUsage
+		}
+		cronExpr, text = expr, r2
+	}
 	// [interval] and --gate <cmd>, in either order, then the prompt.
 	every := proto.SelfPaced
-	text := action
 	var gate *string
 	for range 2 {
 		g, r, ok, err := cutGate(text)
@@ -327,18 +344,37 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 		}
 		every, text = d, r
 	}
+	if cronExpr != "" && every != proto.SelfPaced {
+		return "loop: an interval or a cron expression, not both\n" + loopUsage
+	}
 	if strings.TrimSpace(text) == "" {
 		return "loop: what should it run?\n" + loopUsage
 	}
-	rep, err := ask(ctx, proto.SchedReq{Action: "add", At: now, Every: every, Text: text, Gate: gate})
+	req := proto.SchedReq{Action: "add", At: now, Text: text, Gate: gate}
+	if cronExpr != "" {
+		req.Cron = cronExpr
+	} else {
+		req.Every = every
+	}
+	rep, err := ask(ctx, req)
 	if err != nil {
 		return "loop: " + err.Error()
+	}
+	e := rep.Entry
+	if cronExpr != "" {
+		// dund has computed the first instant from the expression; the
+		// wording names it and the rule after it.
+		if e.Gate != "" {
+			return fmt.Sprintf("loop %d: fires %s, then at each minute %q names in the local zone; a run goes to the model only when `%s` exits 0 (/loop stop %d)",
+				e.ID, whenShown(*e, now), cronExpr, e.Gate, e.ID)
+		}
+		return fmt.Sprintf("loop %d: fires %s, then at each minute %q names in the local zone (/loop stop %d)",
+			e.ID, whenShown(*e, now), cronExpr, e.ID)
 	}
 	pace := "self-paced: the model sets each next run (dunctl loop next)"
 	if every > 0 {
 		pace = "every " + textfmt.ShortDur(every)
 	}
-	e := rep.Entry
 	if e.Gate != "" {
 		return fmt.Sprintf("loop %d: its gate runs now, then %s; a run goes to the model only when `%s` exits 0 (/loop stop %d)",
 			e.ID, pace, e.Gate, e.ID)
@@ -396,6 +432,8 @@ func schedListing(es []proto.SchedEntry, now time.Time, loops bool) string {
 			pace := "self-paced"
 			if e.Every > 0 {
 				pace = "every " + textfmt.ShortDur(e.Every)
+			} else if e.Cron != "" {
+				pace = "cron \"" + e.Cron + "\""
 			}
 			line += fmt.Sprintf("  loop, %s, %d run(s)", pace, e.Iteration)
 			if e.Gate != "" {
@@ -501,7 +539,7 @@ func (p *peerLink) LoopList(ctx context.Context) ([]harness.LoopInfo, error) {
 	var out []harness.LoopInfo
 	for _, e := range rep.Entries {
 		if e.Session == rep.Self && e.Loop() {
-			out = append(out, harness.LoopInfo{ID: e.ID, Next: e.At, Every: e.Every, Runs: e.Iteration, Text: e.Text, Gate: e.Gate})
+			out = append(out, harness.LoopInfo{ID: e.ID, Next: e.At, Every: e.Every, Cron: e.Cron, Runs: e.Iteration, Text: e.Text, Gate: e.Gate})
 		}
 	}
 	return out, nil

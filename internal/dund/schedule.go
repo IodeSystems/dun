@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iodesystems/dun/internal/cron"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -339,6 +340,21 @@ func (sc *scheduler) fireDue() []schedEntry {
 		}
 		f.Fired = now
 		switch {
+		case e.Cron != "":
+			// A cron loop's next instant comes from the expression, not
+			// an interval: the first minute it names strictly after this
+			// run, in this zone. That is what keeps the expression's
+			// wall-clock minutes across a sleep and a DST change — the
+			// recomputation reads the wall clock afresh each run.
+			e.Iteration++
+			next := cronNext(e.Cron, now)
+			if next.IsZero() {
+				log.Printf("dund: schedule: entry %d: cron %q names no next instant; dropped", e.ID, e.Cron)
+				delete(sc.entries, e.ID)
+				continue
+			}
+			e.At, e.Fired = next, now
+			f.Iteration = e.Iteration
 		case e.Every == 0:
 			delete(sc.entries, e.ID)
 		case e.Every == proto.SelfPaced:
@@ -394,6 +410,19 @@ func (sc *scheduler) fireDue() []schedEntry {
 	}
 	sc.save()
 	return fired
+}
+
+// cronNext is the first instant expr (a 5-field cron expression) names
+// strictly after t, in t's location: the zero time when expr is bad or
+// names nothing within 8 years. schedAdd refuses such an expression, so
+// this only meets one from a save it did not check — fireDue then drops
+// the entry with a log line, gateRetry falls back to the default pace.
+func cronNext(expr string, t time.Time) time.Time {
+	s, err := cron.Parse(expr)
+	if err != nil {
+		return time.Time{}
+	}
+	return s.Next(t)
 }
 
 // turnEnded is a turn's end in session: a self-paced loop of it still
@@ -694,8 +723,23 @@ func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error
 		return schedEntry{}, errors.New("no time to send it at")
 	case req.Every != 0 && req.Every != proto.SelfPaced && (req.Every < loopMin || req.Every > loopMax):
 		return schedEntry{}, fmt.Errorf("a loop's interval is %s to %s", loopMin, loopMax)
-	case req.Gate != nil && strings.TrimSpace(*req.Gate) != "" && req.Every == 0:
+	case req.Cron != "" && req.Every != 0:
+		return schedEntry{}, errors.New("a loop is an interval or a cron expression, not both (/loop)")
+	case req.Gate != nil && strings.TrimSpace(*req.Gate) != "" && req.Every == 0 && req.Cron == "":
 		return schedEntry{}, errors.New("a gate is for a loop (/loop --gate)")
+	}
+	if req.Cron != "" {
+		// The expression names minutes in dund's zone: the first instant
+		// it names after the request is the loop's first run.
+		s, err := cron.Parse(req.Cron)
+		if err != nil {
+			return schedEntry{}, err
+		}
+		at := s.Next(req.At.In(time.Local))
+		if at.IsZero() {
+			return schedEntry{}, fmt.Errorf("cron %q names no instant to fire at", req.Cron)
+		}
+		req.At = at
 	}
 	gate := ""
 	if req.Gate != nil {
@@ -715,7 +759,7 @@ func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error
 		by = gateByPerson // /loop and schedule add are a person's commands
 	}
 	e := schedEntry{Owner: from.owner, SchedEntry: proto.SchedEntry{Session: target, At: req.At,
-		Every: req.Every, Text: req.Text, By: from.id, ByName: names[from.id], Gate: gate, GateBy: by}}
+		Every: req.Every, Cron: req.Cron, Text: req.Text, By: from.id, ByName: names[from.id], Gate: gate, GateBy: by}}
 	return s.sched.add(e), nil
 }
 
@@ -816,7 +860,10 @@ func scheduledText(e schedEntry, sent time.Time, here bool) string {
 	if e.Loop() {
 		fmt.Fprintf(&b, "%s %d, run %d", loopPrefix, e.ID, e.Iteration)
 		pace := ", self-paced"
-		if e.Every != proto.SelfPaced {
+		switch {
+		case e.Cron != "":
+			pace = fmt.Sprintf(", cron %q", e.Cron)
+		case e.Every != proto.SelfPaced:
 			pace = ", every " + textfmt.ShortDur(e.Every)
 		}
 		b.WriteString(pace)

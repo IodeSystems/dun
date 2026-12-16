@@ -25,10 +25,13 @@ type LoopInfo struct {
 	// turn (the turn's end sets it).
 	Next time.Time
 	// Every is the interval; negative (proto.SelfPaced) for a loop the
-	// model paces.
+	// model paces; zero for a cron loop, whose pace is Cron.
 	Every time.Duration
-	Runs  int
-	Text  string
+	// Cron is the 5-field expression of a cron loop, its Next already
+	// the next named minute; empty otherwise.
+	Cron string
+	Runs int
+	Text string
 	// Gate is the loop's gate command (the user's or this session's own,
 	// model-set; dund runs it first).
 	Gate string
@@ -156,6 +159,8 @@ func loopLs(ctx context.Context, link LoopLink, now time.Time) (string, error) {
 		pace := "self-paced"
 		if lp.Every > 0 {
 			pace = "every " + textfmt.ShortDur(lp.Every)
+		} else if lp.Cron != "" {
+			pace = "cron \"" + lp.Cron + "\""
 		}
 		next := "running now; its next run is set when this turn ends (dunctl loop next <interval>, else dund's default)"
 		if !lp.Next.IsZero() {
