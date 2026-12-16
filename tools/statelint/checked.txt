@@ -14,3 +14,4 @@ internal/pairing
 internal/sysorigin
 internal/webauthn
 internal/webauthn/webauthntest
+internal/isolation

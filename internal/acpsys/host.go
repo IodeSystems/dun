@@ -354,6 +354,9 @@ func (h *Host) MarkRemovedByRelay(relay string) error {
 	return h.saveLocked()
 }
 
+// Home is the gateway's home the host keeps its files in.
+func (h *Host) Home() string { return filepath.Dir(h.path) }
+
 // SetClock replaces the clock (tests).
 func (h *Host) SetClock(now func() time.Time) { h.now = now }
 

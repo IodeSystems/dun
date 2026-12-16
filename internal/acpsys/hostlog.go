@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -151,7 +152,7 @@ const (
 	PurposeRegister = "register"
 )
 
-func (h *Host) lpath() string { return strings.TrimSuffix(h.path, SystemFile) + LogFile }
+func (h *Host) lpath() string { return filepath.Join(filepath.Dir(h.path), LogFile) }
 
 func parseLogFile(p string, b []byte) (logFile, *Log, error) {
 	var lf logFile

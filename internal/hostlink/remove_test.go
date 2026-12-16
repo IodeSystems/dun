@@ -170,4 +170,3 @@ func post(t *testing.T, u string, v any) {
 		t.Fatalf("%s: %d %v", u, resp.StatusCode, out)
 	}
 }
-
