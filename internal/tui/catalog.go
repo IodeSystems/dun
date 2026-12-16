@@ -287,13 +287,7 @@ func skillSlash(m *tuiModel, args []string) tea.Cmd {
 	}
 	if len(args) == 0 {
 		if len(m.skills) == 0 {
-			// The engine's text: where skills are read from, and every
-			// SKILL.md it skipped and why (cmd/dun/skillcmd.go).
-			if m.proc != nil {
-				m.sendSlash("skill")
-				return nil
-			}
-			m.append(StDim.Render("no skills — add <name>/SKILL.md under ~/.dun/skills or .dun/skills (Claude Code's ~/.claude/skills and its installed plugins are read too)"))
+			m.append(StDim.Render("no skills — add <name>/SKILL.md under ~/.dun/skills or .dun/skills (Claude Code's ~/.claude/skills and its installed plugins are read too); /skill list says which SKILL.md files were skipped and why"))
 			return nil
 		}
 		if len(m.skills) > skillListAll {
@@ -313,6 +307,12 @@ func skillSlash(m *tuiModel, args []string) tea.Cmd {
 			b.WriteString("\n" + StDim.Render("the list costs ~"+numfmt.TokN(tok)+" tokens in every request; a skill's body is read only when it is used"))
 		}
 		m.append(b.String())
+		return nil
+	}
+	// /skill list with no skills: the engine's text, where skills are read
+	// from and every SKILL.md it skipped and why (cmd/dun/skillcmd.go).
+	if len(m.skills) == 0 && len(args) == 1 && args[0] == "list" {
+		m.sendSlash("skill list")
 		return nil
 	}
 	name := args[0]
