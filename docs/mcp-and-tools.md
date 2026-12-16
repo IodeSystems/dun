@@ -334,8 +334,10 @@ and corporate tools behind a login gate.
   by hand.
 - **Redirect**: a loopback listener on a fixed port (default 33418,
   `redirect_port`), `127.0.0.1:<port>/oauth/callback`, because the redirect is
-  registered exactly. If the port is busy, another session is logging in and
-  this one waits for that login to land in the shared token file. Loopback only
+  registered exactly. Another process logging in to the server holds the
+  token file's lock, so this one waits on the lock instead (below); a port
+  still busy then is another program, or a dun that takes no lock, and this
+  one waits for a token to land in the shared token file. Loopback only
   works where the browser and the engine share a host; a web login through
   dund's public callback is not built.
 - **Login URL is surfaced** (`mcp_login` event, TUI line, plain-mode stderr)
@@ -356,8 +358,22 @@ and corporate tools behind a login gate.
 - **Storage**: `$DUN_HOME/oauth/<id>.json`, 0600, with issuer, token and
   revocation endpoints, auth method and resource, so a refresh needs no
   discovery. One OAuth client per server id; the file is shared by every
-  session of the user, and under dund only dund writes it. Tokens are
-  plaintext (no keyring).
+  session of the user. Tokens are plaintext (no keyring).
+- **The token file's lock** (`$DUN_HOME/oauth/<id>.json.lock`, flock;
+  Linux and macOS): every refresh and its save, every 401 and every
+  interactive login runs under it, across processes, and so does a logout
+  (waiting 5 s at most). Whoever takes it re-reads the file first and uses
+  a token another process stored meanwhile, fresh and not the one a server
+  just refused; only else does it refresh. **A server that rotates refresh
+  tokens sees one refresh**: a second refresh with the spent token is
+  refused, and a server with reuse detection revokes the family, logging
+  every session out (2026-12-16, two sessions on one host). A login holds
+  the lock while the person is in the browser: a process that needs one
+  meanwhile waits (bounded by the login's 5 min), shown as a login another
+  session started, and takes the token it stored. A refused refresh marks
+  the refresh token dead only when the file still holds it. The in-process
+  mutex guards only the cached token, and is not held while waiting on the
+  lock, so `/mcp` does not wait out another process's login.
 - **Refresh**: 60 s before expiry and on a 401; if refresh fails, interactive
   login bounded at 5 min. **A 401 within 30 s of a login is an error, not
   another browser tab.**
@@ -373,7 +389,12 @@ and corporate tools behind a login gate.
   refused; an `unauthorized` names the refused token, and dund refreshes only
   when that is still its current one, so ten engines' 401s are one refresh.
   With no dund (a test, a bare `dun --engine`) the engine's own client works on the
-  token file as before.
+  token file as before. dund is not the only writer even so: `dun mcp
+  login|logout`, `dun oauth token` and a one-shot `dun mcp call` with no
+  dund answering run their own client on the file, and the broker makes a
+  new client when a request's spec differs from the last (a client secret
+  resolved in another environment); the file's lock keeps all of them to
+  one refresh.
 - **`dun oauth token --spec <base64 id, url, oauth> [--session <id>]`**
   prints an OAuth server's bearer: it asks dund over its socket (`oauth`
   command), or, with no dund, refreshes from the token file itself.
