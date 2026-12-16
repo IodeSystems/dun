@@ -367,6 +367,9 @@ func (a *Agent) withContext(s *session, m msg) msg {
 	}
 	var blocks []json.RawMessage
 	_ = json.Unmarshal(p["prompt"], &blocks)
+	if slashPrompt(blocks) {
+		return m // the transcript waits for the first real prompt: a slash command is control, not conversation (procenv.go)
+	}
 	p["prompt"], _ = json.Marshal(append([]json.RawMessage{transcriptBlock(s.context, s.id, a.initRes)}, blocks...))
 	s.context = ""
 	c := m.withID(m["id"])

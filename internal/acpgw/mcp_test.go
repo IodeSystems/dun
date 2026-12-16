@@ -467,6 +467,28 @@ func TestInstructionsRoutes(t *testing.T) {
 	}
 }
 
+// The first prompt a slash command: the instructions wait for the first
+// real one instead of prefixing the command — the agent's isCommand needs
+// the prompt's text to start with the slash, and a prefixed command leaks
+// to the model as prompt text (i_1m9vrjzbpc4wsnp8v1rymb).
+func TestInstructionsSlashFirst(t *testing.T) {
+	rules := ScopeConfig{Rules: "Answer in French.", Servers: []ServerEntry{echoServer(t, "")}}
+	_, hs := mcpServer(t, nil)
+	putJSON(t, hs, "/mcp/global", rules)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(t.TempDir())
+	if got := reply(d.promptAll(sid, "/clear")); got != "hi" {
+		t.Fatalf("the slash command's turn: %q", got)
+	}
+	if got := reply(d.promptAll(sid, "instr-on-slash")); got != "false" {
+		t.Fatalf("instructions prefixed onto the slash command: %q", got)
+	}
+	if got := reply(d.promptAll(sid, "instr")); !strings.HasPrefix(got, "[Instructions for this session") {
+		t.Fatalf("the first real prompt's prefix: %q", got)
+	}
+}
+
 // A session whose process sat idle is stopped, and its next prompt brings
 // it back (the fake cannot load: rebuilt, with a note).
 func TestIdleStopAndWake(t *testing.T) {

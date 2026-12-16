@@ -429,3 +429,27 @@ func instrBlock(text string) json.RawMessage {
 	b, _ := json.Marshal(map[string]string{"type": "text", "text": instrHeader + ", from dun-acp; they are not the person's message]\n" + text})
 	return b
 }
+
+// slashPrompt: the prompt opens with a slash command (its first non-empty
+// text block starts with "/"). A command is control, not conversation:
+// the agent's isCommand needs the prompt's text to start with the slash,
+// so a prefix block placed before it (instructions, a rebuild's
+// transcript) defeats it and the command leaks to the model as prompt
+// text (i_1m9vrjzbpc4wsnp8v1rymb). Such a prompt gets no prefix; the
+// prefix waits for the first real one.
+func slashPrompt(blocks []json.RawMessage) bool {
+	for _, b := range blocks {
+		var blk struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(b, &blk) != nil {
+			continue
+		}
+		t := strings.TrimSpace(blk.Text)
+		if t == "" {
+			continue
+		}
+		return strings.HasPrefix(t, "/")
+	}
+	return false
+}

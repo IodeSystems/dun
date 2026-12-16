@@ -112,6 +112,7 @@ func fakeAgent() {
 	mcpServers := map[string]json.RawMessage{}                                   // by session (browser_test.go's prompts)
 	opened := map[string]json.RawMessage{}                                       // session/new's and session/load's params, by session (mcp_test.go)
 	instrSeen := map[string]string{}                                             // the prompt route's prefix, by session (mcp_test.go)
+	instrOnSlash := map[string]bool{}                                            // an instructions block prefixed onto a slash command, by session (mcp_test.go)
 	prompted := map[string]bool{}                                                // sessions a prompt reached (closeempty_test.go)
 	var askedFor struct {
 		id  json.RawMessage
@@ -175,11 +176,13 @@ func fakeAgent() {
 		case "session/prompt":
 			prompted[p.SessionID] = true
 			// A rebuild's transcript and the instructions, in either order.
+			instrStripped := false
 			for len(p.Prompt) > 1 {
 				if strings.HasPrefix(p.Prompt[0].Text, "[The earlier conversation") {
 					update(p.SessionID, "transcript:"+p.Prompt[0].Text) // logs_test.go
 				} else if strings.HasPrefix(p.Prompt[0].Text, "[Instructions for this session") {
 					instrSeen[p.SessionID] = p.Prompt[0].Text // mcp_test.go
+					instrStripped = true
 				} else {
 					break
 				}
@@ -203,6 +206,14 @@ func fakeAgent() {
 			text := ""
 			if len(p.Prompt) > 0 {
 				text = p.Prompt[0].Text
+			}
+			if instrStripped && strings.HasPrefix(text, "/") {
+				instrOnSlash[p.SessionID] = true // mcp_test.go
+			}
+			if text == "instr-on-slash" { // mcp_test.go: whether instructions were prefixed onto a slash command
+				update(p.SessionID, strconv.FormatBool(instrOnSlash[p.SessionID]))
+				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+				break
 			}
 			if f := strings.Fields(text); len(f) == 2 && f[0] == "slow" {
 				secs, _ := strconv.Atoi(f[1])

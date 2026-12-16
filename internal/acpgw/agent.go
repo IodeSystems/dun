@@ -1063,6 +1063,10 @@ func (a *Agent) withInstructions(s *session, m msg) msg {
 	}
 	var blocks []json.RawMessage
 	_ = json.Unmarshal(p["prompt"], &blocks)
+	if slashPrompt(blocks) {
+		s.instrPending = true // the instructions wait for the first real prompt: a slash command is control, not conversation (procenv.go)
+		return m
+	}
 	p["prompt"], _ = json.Marshal(append([]json.RawMessage{instrBlock(text)}, blocks...))
 	out := m.withID(m["id"])
 	out["params"], _ = json.Marshal(p)
