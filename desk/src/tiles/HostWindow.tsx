@@ -3,7 +3,9 @@
 // (name, address, how it is reached, uptime, today's spend; Terminal and
 // Browser), dun-acp's version and its upgrade, Running (sessions working
 // or waiting, background jobs), dun versions (each found, hideable, the
-// star the default), MCP servers (a problem amber with its fix), and
+// star the default), Providers and MCP servers (a problem amber with its
+// fix; each "shared with hz, mac", "this host only" or "from desktop",
+// docs/mockups/routing.html), Offered to <host> (Use on <host>…), and
 // Sessions (the rest, newest first). An offline host keeps its last known
 // state, faint, with Try now and Forget. The phone shows the same window
 // as a screen, its sections folded to counts. Signals only: no borders,
@@ -28,6 +30,8 @@ import { CopyCommand, InstallLine, useUpdates, type Updates } from "./Updates";
 import { ModelSetup } from "./ModelSetup";
 import { addressOf, hideAgent, hostFacts, hostSections, lastKnown, mcpWhere, mcpWords, reachWords, remember, rowName, sessionMeta, upgradeHost, upgradeWorkLine, uptimeText, type AgentRow, type HostFacts } from "./hostwin";
 import type { HostInfo } from "../hosts";
+import { openShare, openUse, useShares } from "./Shares";
+import { mcpRows, offeredRows, providerRows, type ShareRow } from "./shares";
 import "./hostwin.css";
 
 const REFRESH_MS = 15_000;
@@ -110,6 +114,7 @@ export function HostWindow({ host }: { host: string }) {
   const st = store.useStore((s) => s);
   const live = st.hosts.find((x) => x.name === host);
   const [facts, setFacts] = useFacts(live);
+  const [sh, reloadShares] = useShares(host, !!live?.reachable);
   const logged = useLogged(st);
   const favs = useFavorites();
   const loops = useHostLoops();
@@ -139,6 +144,32 @@ export function HostWindow({ host }: { host: string }) {
   const self = !!live.self || live.name === st.host;
   const meta = [addressOf(h, st.host), reachWords(h, st.host, path), !down && uptimeText(f?.started, now), sec.spend && `${sec.spend} today`].filter(Boolean).join(" · ");
   const phone = st.phone;
+  const mine = [...sec.running, ...sec.rest];
+  const names = new Map(mine.map((n) => [`${n.s.agent}/${n.s.id}`, rowName(n)]));
+  const prov = providerRows(f?.providers, sh);
+  const mcp = f ? mcpRows(f.mcp, sh, h.home, (a, id) => names.get(`${a}/${id}`)) : [];
+  const offered = offeredRows(sh);
+  const peers = sh ? sh.received.map((r) => r.host) : st.hosts.map((x) => x.name);
+  const share = (r: ShareRow) =>
+    openShare({
+      owner: host,
+      kind: r.kind,
+      name: r.name,
+      offer: sh?.offers.find((o) => o.kind === r.kind && o.name === r.name),
+      local: !!f?.providers?.find((p) => p.name === r.name)?.local,
+      peers,
+      onDone: reloadShares,
+    });
+  const use = (r: ShareRow) =>
+    r.offered &&
+    openUse({
+      host,
+      offer: r.offered,
+      home: h.home,
+      folders: [...new Set(mine.map((n) => n.s.cwd).filter(Boolean))],
+      sessions: mine.map((n) => ({ key: `${n.s.agent}/${n.s.id}`, name: rowName(n) })),
+      onDone: reloadShares,
+    });
 
   return (
     <div className={"pane hw" + (down ? " hwOff" : "")} aria-label={`Host ${host}`}>
@@ -179,7 +210,15 @@ export function HostWindow({ host }: { host: string }) {
           <AgentLine key={r.a.name} h={h} r={r} u={u} phone={phone} disabled={down} onFacts={setFacts} />
         ))}
       </Section>
-      <Section name="MCP servers" count={f?.mcp.length ?? 0} open={!phone}>
+      {(f?.providers !== undefined || prov.length > 0) && (
+        <Section name="Providers" count={prov.length} open={!phone}>
+          {prov.length === 0 && <p className="hwNone">No provider for dun here.</p>}
+          {prov.map((r) => (
+            <ShareLine key={r.key} r={r} host={host} disabled={down} icon={<IconModel />} onShare={() => share(r)} />
+          ))}
+        </Section>
+      )}
+      <Section name="MCP servers" count={mcp.length} open={!phone}>
         {f?.mcpError && (
           <li className="hwR warn">
             <IconPlug />
@@ -190,7 +229,7 @@ export function HostWindow({ host }: { host: string }) {
           </li>
         )}
         {!f && <p className="hwNone">{down ? "Not known: the host was not seen up here." : "This host's dun-acp does not say (an older one)."}</p>}
-        {f && f.mcp.length === 0 && !f.mcpError && (
+        {f && mcp.length === 0 && !f.mcpError && (
           <p className="hwNone">
             None for every session here.{" "}
             <button className="linkish" disabled={down} onClick={() => openMCP({ host })}>
@@ -198,21 +237,17 @@ export function HostWindow({ host }: { host: string }) {
             </button>
           </p>
         )}
-        {f?.mcp.map((s) => {
-          const w = mcpWords(s);
-          return (
-            <li key={s.id}>
-              <button className="hwR" disabled={down} onClick={() => openMCP({ host })} title={[s.description, s.error, s.tools ? `${s.tools} tools` : ""].filter(Boolean).join("\n") || `${s.id}: its settings`}>
-                <IconPlug />
-                <span className="hwT">
-                  {s.id} <i>· {mcpWhere(s)}</i>
-                </span>
-                <span className={"hwM" + (w.problem ? " warn" : "")}>{w.problem && w.fix ? w.fix : w.word}</span>
-              </button>
-            </li>
-          );
-        })}
+        {mcp.map((r) => (
+          <ShareLine key={r.key} r={r} host={host} disabled={down} icon={<IconPlug />} onShare={() => share(r)} onOpen={() => openMCP({ host })} />
+        ))}
       </Section>
+      {offered.length > 0 && (
+        <Section name={`Offered to ${host}`} count={offered.length} open>
+          {offered.map((r) => (
+            <ShareLine key={r.key} r={r} host={host} disabled={down} icon={r.kind === "provider" ? <IconModel /> : <IconPlug />} onUse={() => use(r)} />
+          ))}
+        </Section>
+      )}
       <RestSection rest={sec.rest} now={now} open={!phone} />
     </div>
   );
@@ -401,6 +436,62 @@ function AgentLine({ h, r, u, phone, disabled, onFacts }: { h: HostInfo; r: Agen
   );
 }
 
+/**
+ * A Providers, MCP servers or Offered row: the name and its faint words,
+ * the right side (shared with whom and today's use, or where it comes
+ * from, its scope, mode and latency; faint while the owner is offline),
+ * and on hover Share… (the owner's) or, always, Use on <host>….
+ */
+function ShareLine({ r, host, icon, disabled, onShare, onUse, onOpen }: { r: ShareRow; host: string; icon: ReactNode; disabled: boolean; onShare?: () => void; onUse?: () => void; onOpen?: () => void }) {
+  let meta = r.meta;
+  let warn = false;
+  let what = r.what;
+  let tip = r.faint ? "Its owner is offline: calls fail until it is back; nothing switches by itself." : "";
+  if (r.mcp) {
+    const w = mcpWords(r.mcp);
+    if (w.problem) {
+      meta = w.fix ?? w.word;
+      warn = true;
+    } else if (!r.mcp.on || r.mcp.state === "off") meta = "off";
+    else if (!meta) meta = w.word;
+    if (!what) what = mcpWhere(r.mcp);
+    tip = [tip, r.mcp.description, r.mcp.error, r.mcp.tools ? `${r.mcp.tools} tools` : ""].filter(Boolean).join("\n") || `${r.mcp.id}: its settings`;
+  }
+  const inner = (
+    <>
+      {icon}
+      <span className="hwT">
+        {r.name} {what && <i>· {what}</i>}
+      </span>
+      <span className={"hwM" + (warn ? " warn" : "")}>{meta}</span>
+    </>
+  );
+  return (
+    <li className="hwRow">
+      {onOpen ? (
+        <button className={"hwR" + (r.faint ? " faint" : "")} disabled={disabled} onClick={onOpen} title={tip}>
+          {inner}
+        </button>
+      ) : (
+        <div className={"hwR" + (r.faint ? " faint" : "")} title={tip || undefined}>
+          {inner}
+        </div>
+      )}
+      {r.share && onShare ? (
+        <button className="hwShare" disabled={disabled} onClick={onShare} aria-label={`Share ${r.name}…`}>
+          Share…
+        </button>
+      ) : r.offered && onUse ? (
+        <button className="hwShare shown" disabled={disabled} onClick={onUse}>
+          Use on {host}…
+        </button>
+      ) : (
+        <span />
+      )}
+    </li>
+  );
+}
+
 /** The host has no dun: install it (dun-acp fetches dun's signed release), or what was found instead. */
 function NoDun({ h }: { h: HostInfo }) {
   return (
@@ -427,6 +518,14 @@ function IconJob() {
   return (
     <svg {...sm}>
       <path d="M3 4h10M3 8h6M3 12h8" />
+    </svg>
+  );
+}
+
+function IconModel() {
+  return (
+    <svg {...sm}>
+      <path d="M5.5 6.5a2.5 2.5 0 0 1 5 0M4.5 7h7l1 6h-9z" />
     </svg>
   );
 }

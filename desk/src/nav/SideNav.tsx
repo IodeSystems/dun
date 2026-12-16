@@ -19,6 +19,8 @@ import { useHostLoops, useLogged } from "../recent";
 import * as store from "../store";
 import { openTerminal } from "../term/open";
 import { useHostsRefresh } from "../tiles/HostWindow";
+import { MoreMenu } from "../tiles/CBar";
+import { openShareMap } from "../tiles/Shares";
 import { NoAgents } from "../agents/Agents";
 import { jobTime } from "../tiles/composer";
 import { hasUpdate } from "../updates";
@@ -247,9 +249,12 @@ function Docked({ m, how, done, now, sec }: { m: ReturnType<typeof navModel>; ho
             {hostless.active() && m.hosts.length === 0 && <p className="navNone">No hosts yet. Add one: the app shows the line to run on it.</p>}
             {hostless.active() && <SystemNav done={done} />}
           </>,
-          <button className="navIconBtn" aria-label="This host's window" title="This host's window: what runs, its duns, MCP servers, sessions (each host's name opens its own)" onClick={done(() => store.openHosts(how))}>
-            <IconGear />
-          </button>,
+          <>
+            <MoreMenu rows={[{ kind: "action", label: "Map: who uses what", hint: "the providers and MCP servers hosts share, by path", onSelect: done(openShareMap) }]} icon={<IconMore />} label="Hosts: more" title="More: the Map of what hosts share" name="Hosts" right />
+            <button className="navIconBtn" aria-label="This host's window" title="This host's window: what runs, its duns, MCP servers, sessions (each host's name opens its own)" onClick={done(() => store.openHosts(how))}>
+              <IconGear />
+            </button>
+          </>,
         )}
       </div>
     </>
@@ -435,6 +440,17 @@ export function IconSidebar() {
     <svg {...svg}>
       <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
       <path d="M9.5 4.5v15" />
+    </svg>
+  );
+}
+
+/** ⋯ */
+function IconMore() {
+  return (
+    <svg width={15} height={15} viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+      <circle cx="3.5" cy="8" r="1.3" />
+      <circle cx="8" cy="8" r="1.3" />
+      <circle cx="12.5" cy="8" r="1.3" />
     </svg>
   );
 }

@@ -7940,6 +7940,45 @@ docs/multi-host.md "Sharing providers and MCP servers" and dun-acp.md
   let finish, and MCP sessions end: a withdrawal is taken as "stop now".
 
 
+## Sharing between hosts: the desk's choices (2026-12-15)
+
+aw4 issue i_1m9ym2mga4x82d004myfyd; docs/dun-acp.md "Sharing between
+hosts (as built)", "The desk (as built)". Where the issue and the mockup
+were silent:
+
+- **ZDR is always asked for; the owner's vouch is the one choice.** Carl:
+  no on/off for asking (and turning ZDR off is a session's explicit
+  opt-out, not the offer's). An offered provider whose owner does not
+  vouch refuses every call that asks, so the Share… dialog keeps one
+  checkbox: the owner vouches the provider keeps no data. It is checked
+  by default for a provider on the owner's loopback (a model server on
+  that machine), unchecked for a remote one: a vouch for a cloud
+  provider is the person's statement, not the desk's guess. A loopback
+  gateway to a cloud (corrallm) is the person's to uncheck. The rows say
+  "ZDR vouched", "ZDR, local" (vouched, and on the owner's machine) or
+  "no ZDR".
+- **The cap is filled in, not optional.** $5 a day for each host, as the
+  mockup; Share is disabled, with the reason said, while it is empty or
+  not a positive amount.
+- **/host lists dun's providers.** The rows need the providers that are
+  not shared too ("openrouter · this host only"), and the gateway had no
+  list of them; names, where, local, a key saved: never the URL's path or
+  the key.
+- **A shared provider as dun's model is `/setup-model` by name.** The
+  model step's URL-and-key form would save the share listener's URL and
+  local token as a plain provider; by name, the peer provider stays a
+  peer one, resolved on every read.
+- **"Pick" models is typed ids.** The owner's provider lists its models
+  with its key, which the desk does not have; the offer's models are
+  what the user side picks from.
+- **The Map is a dialog, not a window.** It is a glance from the Hosts
+  section's ⋯ and holds nothing to come back to; laid out owners left,
+  users right, the rest below; the path is the user's view of the link,
+  or the owner's when the user did not answer.
+- **Share… is on hover; Use on <host>… is always shown.** The owner's
+  Share… is an edit of what exists (less is more); an offer not used yet
+  is the thing the section is for.
+
 ## A window per host: what the issue left open (2026-12-15)
 
 aw4 issue i_1m9ykndjf8sfbj18z8dq9d; docs/dun-acp.md "A window per host

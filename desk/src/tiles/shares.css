@@ -1,0 +1,37 @@
+/* Sharing between hosts (docs/mockups/routing.html): the dialogs and the Map. Signals only: no borders, no chips. */
+.shScrim { position: fixed; z-index: 60; }
+.shDlg { width: 520px; max-width: 94%; background: var(--bar); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); padding: 16px 18px 14px; font-size: var(--fs-md); }
+.shDlg.wide { width: 800px; }
+.shDlg h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+.shFr { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; padding: 6px 0; align-items: baseline; }
+.shK { color: var(--faint); font-size: var(--fs-sm); }
+.shV { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; min-width: 0; }
+.shCol { display: flex; flex-direction: column; gap: 6px; }
+.shChk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.shChk input { accent-color: var(--primary); margin: 0; }
+.shField { min-width: 0; width: 220px; }
+.shField.short { width: 64px; }
+.shCap { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.shFaint { color: var(--faint); font-size: var(--fs-sm); }
+.shActs { display: flex; gap: 8px; align-items: center; padding-top: 12px; }
+.shQuiet { background: none; border: 0; color: var(--muted); padding: 5px 8px; font: inherit; cursor: pointer; }
+.shQuiet:hover { color: var(--text); }
+.shMap { width: 100%; height: auto; display: block; font: 12px var(--font-mono); }
+.shEdge path { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.shEdge.used path { stroke: var(--accent); }
+.shEdge.off path { opacity: .45; }
+.shEdge text { fill: var(--muted); font-size: 11px; paint-order: stroke; stroke: var(--bar); stroke-width: 4px; stroke-linejoin: round; }
+.shNode rect { fill: var(--panel); }
+.shNode.unseen { opacity: .55; }
+.shNodeName { fill: var(--text); font-weight: 600; font-size: 13px; }
+.shNodeLine { fill: var(--faint); font-size: 12px; }
+/* in a host's window */
+.hwR.faint .hwT, .hwR.faint .hwM { color: var(--faint); opacity: .7; }
+.hwShare { opacity: 0; background: none; border: 0; padding: 0; font: inherit; font-size: var(--fs-sm); color: var(--accent); cursor: pointer; white-space: nowrap; }
+.hwRow:hover .hwShare, .hwShare:focus-visible { opacity: 1; }
+.hwShare.shown { opacity: 1; }
+.hwRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; }
+.hwRow:hover { background: var(--hover); }
+.hwRow > .hwR:hover:not(:disabled) { background: none; }
+.msShared { margin-bottom: 4px; }
+.shProblem { margin: 6px 0 0; }
