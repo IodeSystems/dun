@@ -24,8 +24,9 @@ import (
 const (
 	schedUsage = "usage: /schedule <when> [--to <session>] <text> | list | push <id> <when>|+<dur> | edit <id> [--gate '<cmd>'] [text] | cancel <id>" +
 		" — when: 10m, 2h30m, 15:00, tomorrow 9:00, or an RFC3339 time"
-	loopUsage = "usage: /loop [interval | cron \"<expr>\"] [--gate '<cmd>'] <prompt> | /loop (lists) | /loop stop [id] — no interval: the model paces it (dunctl loop next);" +
+	loopUsage = "usage: /loop [interval | cron \"<expr>\" | idle [after]] [--gate '<cmd>'] <prompt> | /loop (lists) | /loop stop [id] — no trigger: the model paces it (dunctl loop next);" +
 		" cron: a 5-field expression in the local zone, firing at each minute it names;" +
+		" idle: fires once the session has been out of a turn for after (default 0) and no child is running or waiting;" +
 		" --gate: a bash command run first, in the workspace; the run goes only when it exits 0, with its output"
 )
 
@@ -304,12 +305,29 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 			return loopStop(ctx, ask, g, now)
 		}
 	}
-	// `cron "<expr>"` in place of the interval, read first: the
+	// `idle [after]` in place of the interval or a cron expression: the
+	// loop fires when its session has been out of a turn for after
+	// (default 0: as soon as a turn ends) and no child of it is running
+	// or waiting.
+	idleSet := false
+	idleAfter := time.Duration(0)
+	text := action
+	if w, r, _ := shellWord(action); strings.EqualFold(w, "idle") {
+		idleSet, text = true, r
+		if f, r2 := textfmt.CutFields(text, 1); len(f) > 0 {
+			if d, err := time.ParseDuration(f[0]); err == nil {
+				if d < 0 {
+					return "loop: an idle trigger waits a duration such as 10m, not a negative one\n" + loopUsage
+				}
+				idleAfter, text = d, r2
+			}
+		}
+	}
+	// `cron "<expr>"` in place of the interval, read next: the
 	// expression is five fields, so it is one shell word (shellWord reads
 	// it quoted, its spaces and all).
 	cronExpr := ""
-	text := action
-	if w, r, _ := shellWord(action); w == "cron" {
+	if w, r, _ := shellWord(text); w == "cron" {
 		expr, r2, cerr := shellWord(r)
 		if cerr != nil {
 			return "loop: " + cerr.Error() + "\n" + loopUsage
@@ -347,13 +365,22 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 	if cronExpr != "" && every != proto.SelfPaced {
 		return "loop: an interval or a cron expression, not both\n" + loopUsage
 	}
+	if idleSet && every != proto.SelfPaced {
+		return "loop: an idle trigger or an interval, not both\n" + loopUsage
+	}
+	if idleSet && cronExpr != "" {
+		return "loop: an idle trigger or a cron expression, not both\n" + loopUsage
+	}
 	if strings.TrimSpace(text) == "" {
 		return "loop: what should it run?\n" + loopUsage
 	}
 	req := proto.SchedReq{Action: "add", At: now, Text: text, Gate: gate}
-	if cronExpr != "" {
+	switch {
+	case cronExpr != "":
 		req.Cron = cronExpr
-	} else {
+	case idleSet:
+		req.Idle = &idleAfter
+	default:
 		req.Every = every
 	}
 	rep, err := ask(ctx, req)
@@ -370,6 +397,17 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 		}
 		return fmt.Sprintf("loop %d: fires %s, then at each minute %q names in the local zone (/loop stop %d)",
 			e.ID, whenShown(*e, now), cronExpr, e.ID)
+	}
+	if idleSet {
+		pace := "as soon as a turn ends"
+		if idleAfter > 0 {
+			pace = "once its session has been out of a turn for " + textfmt.ShortDur(idleAfter)
+		}
+		if e.Gate != "" {
+			return fmt.Sprintf("loop %d: fires %s; a run goes to the model only when `%s` exits 0 (/loop stop %d)",
+				e.ID, pace, e.Gate, e.ID)
+		}
+		return fmt.Sprintf("loop %d: fires %s (/loop stop %d)", e.ID, pace, e.ID)
 	}
 	pace := "self-paced: the model sets each next run (dunctl loop next)"
 	if every > 0 {
@@ -434,6 +472,11 @@ func schedListing(es []proto.SchedEntry, now time.Time, loops bool) string {
 				pace = "every " + textfmt.ShortDur(e.Every)
 			} else if e.Cron != "" {
 				pace = "cron \"" + e.Cron + "\""
+			} else if e.Idle != nil {
+				pace = "idle"
+				if *e.Idle > 0 {
+					pace += " " + textfmt.ShortDur(*e.Idle)
+				}
 			}
 			line += fmt.Sprintf("  loop, %s, %d run(s)", pace, e.Iteration)
 			if e.Gate != "" {
@@ -488,8 +531,12 @@ func gateShown(e proto.SchedEntry, now time.Time) string {
 }
 
 // whenShown is an entry's next time, absolute and relative: "15:00 (in
-// 42m)"; a self-paced loop in its turn has none yet.
+// 42m)"; a self-paced loop in its turn has none yet, and an idle loop's
+// next run is when its session goes idle, at no time of its own.
 func whenShown(e proto.SchedEntry, now time.Time) string {
+	if e.Idle != nil {
+		return "when its session goes idle"
+	}
 	if e.At.IsZero() {
 		return "running; next run when its turn ends (dunctl loop next)"
 	}
@@ -539,7 +586,7 @@ func (p *peerLink) LoopList(ctx context.Context) ([]harness.LoopInfo, error) {
 	var out []harness.LoopInfo
 	for _, e := range rep.Entries {
 		if e.Session == rep.Self && e.Loop() {
-			out = append(out, harness.LoopInfo{ID: e.ID, Next: e.At, Every: e.Every, Cron: e.Cron, Runs: e.Iteration, Text: e.Text, Gate: e.Gate})
+			out = append(out, harness.LoopInfo{ID: e.ID, Next: e.At, Every: e.Every, Cron: e.Cron, Idle: e.Idle, Runs: e.Iteration, Text: e.Text, Gate: e.Gate})
 		}
 	}
 	return out, nil

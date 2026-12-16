@@ -132,6 +132,148 @@ func TestSchedCronLoop(t *testing.T) {
 	}
 }
 
+// TestSchedIdleLoop is the composition test for the idle loop: /loop's add
+// through the Service asks dund for a loop with no firing time of its own;
+// the minute tick fires it once its session has been out of a turn for its
+// after (nil or 0: as soon as a turn ends) and no child of it is running or
+// waiting; the gate, if any, runs before the action, and the action only
+// runs when the gate exits 0.
+func TestSchedIdleLoop(t *testing.T) {
+	// --- the predicate: the session's own idleness ---
+	ses := &session{turnEndedAt: time.Now().Add(-5 * time.Minute)}
+	if !ses.loopIdle(0) {
+		t.Error("a session out of a turn is idle at after 0")
+	}
+	if ses.loopIdle(10 * time.Minute) {
+		t.Error("idle at after 10m, 5m out of a turn")
+	}
+	if !ses.loopIdle(5 * time.Minute) { // at, not past
+		t.Error("not idle at exactly the after")
+	}
+	ses.inTurn = true
+	if ses.loopIdle(0) {
+		t.Error("idle in a turn")
+	}
+	ses.inTurn, ses.asking = false, true
+	if ses.loopIdle(0) {
+		t.Error("idle with a question open")
+	}
+	ses.asking = false
+	ses.agents = []proto.AgentInfo{{ID: 2, State: "running", Prompt: "fix the build"}}
+	if ses.loopIdle(0) {
+		t.Error("idle with a child running")
+	}
+	ses.agents = []proto.AgentInfo{{ID: 2, State: proto.AgentWaitingJob, Prompt: "fix the build"}}
+	if ses.loopIdle(0) {
+		t.Error("idle with a child waiting on its jobs")
+	}
+	ses.agents = []proto.AgentInfo{{ID: 2, State: "idle", Prompt: "fix the build"}}
+	if !ses.loopIdle(0) {
+		t.Error("not idle with a child that settled")
+	}
+	// A session that never had a turn is out of one from its last engine
+	// event; one with no event at all is out of one however long after asks.
+	fresh := &session{}
+	if !fresh.loopIdle(time.Hour) {
+		t.Error("a session with no turn and no event is not idle")
+	}
+
+	// --- the tick: the predicate, the gate, the cooldown ---
+	sc, clk, got := newSched(t)
+	after := 10 * time.Minute
+	idle := false
+	var asked []time.Duration
+	sc.idle = func(_ string, a time.Duration) bool { asked = append(asked, a); return idle }
+	pass := false
+	runs := 0
+	sc.spawn = func(f func()) { f() }
+	sc.gate = func(e schedEntry, _ time.Duration) gateResult {
+		runs++
+		if pass {
+			return gateResult{run: proto.GateRun{At: clk.now(), First: "ok"}, block: "Gate output (exit 0):\nok"}
+		}
+		return gateResult{run: proto.GateRun{At: clk.now(), Exit: 1, First: "no"}}
+	}
+	e := msg(alice, "s1", time.Time{}, "check the queue")
+	e.Idle, e.Gate = &after, "test -s queue.txt"
+	l := sc.add(e)
+
+	// The session is not idle: nothing fires, and the after is the one asked.
+	sc.fireDue()
+	if len(*got) != 0 || len(asked) != 1 || asked[0] != after {
+		t.Fatalf("not idle: delivered %q, asked %v", texts(*got), asked)
+	}
+
+	// Idle with the gate closed: the gate runs before the action, which is
+	// held and counted, and the loop waits out its retry before the next
+	// look (selfPaceDefault: an idle loop has no pace of its own).
+	idle = true
+	sc.fireDue() // runs the gate
+	sc.fireDue() // the gate's answer is looked at
+	if runs != 1 || len(*got) != 0 {
+		t.Fatalf("closed gate: gate runs %d, delivered %d", runs, len(*got))
+	}
+	if cur, _ := sc.get(alice, l.ID); cur.Gated != 1 || cur.Iteration != 0 || !cur.At.Equal(clk.now().Add(selfPaceDefault)) {
+		t.Fatalf("after the closed gate: %+v", cur)
+	}
+
+	// An open gate: the run goes only when the gate exits 0, and its
+	// output rides in the firing.
+	pass = true
+	clk.add(selfPaceDefault)
+	sc.fireDue() // the gate runs and passes
+	if len(*got) != 0 {
+		t.Fatal("fired before the gate's result was looked at")
+	}
+	sc.fireDue() // fires
+	if len(*got) != 1 || (*got)[0].Iteration != 1 {
+		t.Fatalf("open gate: delivered %d", len(*got))
+	}
+	f0 := (*got)[0]
+	txt := scheduledText(f0, f0.Fired, true)
+	if !strings.Contains(txt, "gate passed") || !strings.Contains(f0.gateBlock, "Gate output") {
+		t.Errorf("firing carries no gate output: %q / %q", txt, f0.gateBlock)
+	}
+	if cur, _ := sc.get(alice, l.ID); cur.Gated != 0 || cur.Iteration != 1 {
+		t.Errorf("after the firing: %+v", cur)
+	}
+
+	// The cooldown after the firing: the idleness is not looked at again
+	// before it is up; once it is, an idle session fires the loop again.
+	sc.fireDue()
+	if len(*got) != 1 {
+		t.Fatalf("fired inside the cooldown: %d", len(*got))
+	}
+	clk.add(schedRetry)
+	sc.fireDue() // the gate runs again
+	sc.fireDue() // and the firing goes
+	if len(*got) != 2 || (*got)[1].Iteration != 2 {
+		t.Fatalf("after the cooldown: %d", len(*got))
+	}
+
+	// --- the add through the Service ---
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	zero := time.Duration(0)
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Idle: &zero, Text: "check the queue"})
+	if rep.Error != "" {
+		t.Fatalf("add: %s", rep.Error)
+	}
+	if en := rep.Sched.Entry; en.Idle == nil || *en.Idle != 0 || !en.At.IsZero() || !en.Loop() {
+		t.Fatalf("entry %+v", en)
+	}
+	ten, back := 10*time.Minute, -time.Minute
+	for _, req := range []proto.SchedReq{
+		{Action: "add", At: time.Now(), Idle: &ten, Every: time.Minute, Text: "both"},
+		{Action: "add", At: time.Now(), Idle: &ten, Cron: "0 * * * *", Text: "both"},
+		{Action: "add", At: time.Now(), Idle: &back, Text: "backwards"},
+	} {
+		if rep := schedReq(t, svc, sp, a, req); rep.Error == "" {
+			t.Errorf("accepted %+v", req)
+		}
+	}
+}
+
 // fakeClock is a settable now.
 type fakeClock struct {
 	mu sync.Mutex

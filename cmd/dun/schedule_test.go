@@ -198,6 +198,58 @@ func TestLoopCronCommand(t *testing.T) {
 	}
 }
 
+// /loop idle [after] asks dund with the idle trigger on the wire and no
+// interval or expression; a negative after, or another trigger beside it,
+// is refused before the ask; the list renders an idle loop's pace.
+func TestLoopIdleCommand(t *testing.T) {
+	now := time.Date(2026, 10, 27, 14, 0, 0, 0, time.Local)
+	f := &fakeSched{}
+	run := func(action string) string { return loopCmd(context.Background(), f.ask, action, now) }
+	last := func() proto.SchedReq { return f.reqs[len(f.reqs)-1] }
+
+	msg := run("idle 10m check the queue")
+	if r := last(); r.Action != "add" || r.Idle == nil || *r.Idle != 10*time.Minute || r.Every != 0 || r.Cron != "" || r.Text != "check the queue" {
+		t.Errorf("idle add: %+v", r)
+	}
+	if !strings.Contains(msg, "out of a turn for 10m") {
+		t.Errorf("add said %q", msg)
+	}
+	msg = run("idle check the queue") // no after: as soon as a turn ends
+	if r := last(); r.Idle == nil || *r.Idle != 0 || r.Text != "check the queue" {
+		t.Errorf("idle no-after: %+v", r)
+	}
+	if !strings.Contains(msg, "as soon as a turn ends") {
+		t.Errorf("add said %q", msg)
+	}
+	msg = run(`idle 10m --gate "true" check the queue`)
+	if r := last(); r.Gate == nil || *r.Gate != "true" || r.Text != "check the queue" {
+		t.Errorf("idle gate: %+v", r)
+	}
+	if !strings.Contains(msg, "exits 0") {
+		t.Errorf("gated add said %q", msg)
+	}
+
+	n := len(f.reqs)
+	for _, bad := range []string{
+		"idle 10m 5m both",
+		`idle 10m cron "0 2 * * *" both`,
+		"idle -5m backwards",
+		"idle",
+	} {
+		if msg := run(bad); !strings.Contains(msg, "loop:") || len(f.reqs) != n {
+			t.Errorf("%q: asked dund (%+v) or said %q", bad, f.reqs[n:], msg)
+		}
+	}
+
+	f.list = []proto.SchedEntry{
+		{ID: 9, Session: "me", Idle: func() *time.Duration { d := 10 * time.Minute; return &d }(), Text: "nightly"},
+		{ID: 10, Session: "me", Idle: func() *time.Duration { d := time.Duration(0); return &d }(), Text: "follow-up"},
+	}
+	if msg := run(""); !strings.Contains(msg, "idle 10m") || !strings.Contains(msg, "loop, idle,") {
+		t.Errorf("list lacks the idle pace:\n%s", msg)
+	}
+}
+
 // A loop gate the model set shows as model-set in the list, distinct from
 // a person-set gate's rendering; an entry with no gate shows no gate line.
 func TestScheduleListMarksModelGate(t *testing.T) {
