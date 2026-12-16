@@ -672,6 +672,19 @@ func (s *Service) schedOp(from *session, req proto.SchedReq) (proto.SchedReply, 
 	return proto.SchedReply{Entry: &shown, Self: from.id}, nil
 }
 
+// SchedList is every entry of principal's, for a client's sched_list (the
+// desk's Scheduled section, through dun-acp): never nil.
+func (s *Service) SchedList(principal string) []proto.SchedEntry {
+	if s.sched == nil {
+		return []proto.SchedEntry{}
+	}
+	out := s.schedShown(principal, s.sched.list(principal))
+	if out == nil {
+		out = []proto.SchedEntry{}
+	}
+	return out
+}
+
 // schedAdd checks and stores a new entry from session from.
 func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error) {
 	switch {

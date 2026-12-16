@@ -42,6 +42,144 @@ export interface Logged {
   archived?: Archived;
   /** A session review: the id of the session it reviews (internal/acpgw/review.go). */
   reviewOf?: string;
+  // The side bar's (internal/acpgw/sidebar.go; docs/dun-acp.md "The side
+  // bar's data"): kept current by the host's _dunacp/sessions pushes.
+  /** Its spend so far: the last usage_update's cost. None for one of dund's. */
+  cost?: SideCost;
+  /** The last tool call's title_for_user (else its title), on one line. */
+  line?: string;
+  /** Where it stands. Not `state`, which is dund's engine's (busy, asking, idle). */
+  activity?: Activity;
+  /** Its next scheduled firing, when a loop or a scheduled message is set. */
+  next?: SideNext;
+}
+
+/** Where a session stands, for the side bar (Carl 2026-12-15's legend). */
+export type Activity = "waiting" | "working" | "plan-working" | "scheduled" | "done" | "your-turn" | "stopped";
+export const ACTIVITIES: readonly Activity[] = ["waiting", "working", "plan-working", "scheduled", "done", "your-turn", "stopped"];
+
+export interface SideCost {
+  amount: number;
+  currency: string;
+  /** The agent priced it itself (dun's estimate). */
+  estimate: boolean;
+}
+
+/**
+ * A next firing, or one of a host's loops: at (RFC 3339), or idle (a
+ * self-paced loop that fires when the session's turn ends, no time yet);
+ * every, its pace ("5m"; "self" for one the model paces; none for a
+ * message scheduled once); gate, the command that must exit 0 first; from,
+ * whose: "gateway" (dun_loop) or "dund" (/loop, /schedule).
+ */
+export interface SideNext {
+  from: "gateway" | "dund" | string;
+  at?: string;
+  idle?: boolean;
+  every?: string;
+  gate?: string;
+  prompt?: string;
+}
+
+/** One of a host's loops, for the Scheduled section: its session as the rows name it. */
+export interface HostLoop extends SideNext {
+  agent: string;
+  sessionId: string;
+  /** dund's entry id and its session's name. */
+  id?: number;
+  name?: string;
+  runs?: number;
+  /** a gateway loop's firings left (none: until stopped) */
+  left?: number;
+}
+
+const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+
+export function toSideCost(c: any): SideCost | undefined {
+  const amount = Number(c?.amount);
+  if (!c || typeof c !== "object" || c.amount === null || !Number.isFinite(amount)) return undefined;
+  return { amount, currency: typeof c.currency === "string" ? c.currency : "", estimate: c.estimate === true };
+}
+
+export function toSideNext(n: any): SideNext | undefined {
+  if (!n || typeof n !== "object") return undefined;
+  const out: SideNext = { from: typeof n.from === "string" ? n.from : "" };
+  const at = str(n.at);
+  if (at && !Number.isNaN(Date.parse(at))) out.at = at;
+  if (n.idle === true) out.idle = true;
+  if (!out.at && !out.idle) return undefined; // neither when nor idle: nothing to show
+  for (const k of ["every", "gate", "prompt"] as const) {
+    const v = str(n[k]);
+    if (v) out[k] = v;
+  }
+  return out;
+}
+
+export function toActivity(a: unknown): Activity | undefined {
+  return ACTIVITIES.includes(a as Activity) ? (a as Activity) : undefined;
+}
+
+export function toLoops(l: unknown): HostLoop[] {
+  if (!Array.isArray(l)) return [];
+  const out: HostLoop[] = [];
+  for (const x of l) {
+    const n = toSideNext(x);
+    if (!n || typeof x.agent !== "string" || typeof x.sessionId !== "string" || !x.sessionId) continue;
+    const h: HostLoop = { ...n, agent: x.agent, sessionId: x.sessionId };
+    if (typeof x.id === "number") h.id = x.id;
+    if (str(x.name)) h.name = x.name;
+    if (typeof x.runs === "number" && x.runs > 0) h.runs = x.runs;
+    if (typeof x.left === "number" && x.left > 0) h.left = x.left;
+    out.push(h);
+  }
+  return out;
+}
+
+/** The side bar's fields of a row as the gateway sent them, checked; absent ones absent. */
+export function sideOf(r: any): Pick<Logged, "cost" | "line" | "activity" | "next"> {
+  const out: Pick<Logged, "cost" | "line" | "activity" | "next"> = {};
+  const cost = toSideCost(r?.cost);
+  if (cost) out.cost = cost;
+  const line = str(r?.line);
+  if (line) out.line = line;
+  const activity = toActivity(r?.activity);
+  if (activity) out.activity = activity;
+  const next = toSideNext(r?.next);
+  if (next) out.next = next;
+  return out;
+}
+
+/** A /sessions row of host's, its side bar fields checked. */
+export function toLogged(host: string, r: any): Logged {
+  const { cost: _c, line: _l, activity: _a, next: _n, ...rest } = r ?? {};
+  return { ...rest, host, ...sideOf(r) };
+}
+
+/**
+ * The rows after a _dunacp/sessions push (internal/acpgw/sidebar.go): each
+ * pushed row's side bar fields replace those of the row it names (agent,
+ * sessionId), with its live and updated; a row the list does not have yet
+ * is left for the next /sessions (missing: true says to ask for it).
+ */
+export function patchRows(rows: Logged[], patches: unknown): { rows: Logged[]; missing: boolean } {
+  if (!Array.isArray(patches) || patches.length === 0) return { rows, missing: false };
+  const by = new Map<string, any>();
+  for (const p of patches) if (p && typeof p.agent === "string" && typeof p.sessionId === "string") by.set(p.agent + "\n" + p.sessionId, p);
+  let missing = false;
+  const seen = new Set<string>();
+  const out = rows.map((r) => {
+    const k = r.agent + "\n" + r.sessionId;
+    const p = by.get(k);
+    if (!p) return r;
+    seen.add(k);
+    const { cost: _c, line: _l, activity: _a, next: _n, ...rest } = r;
+    const n: Logged = { ...rest, ...sideOf(p) };
+    if (typeof p.live === "boolean") n.live = p.live;
+    if (typeof p.updated === "string" && Date.parse(p.updated) > Date.parse(r.updated)) n.updated = p.updated;
+    return n;
+  });
+  for (const k of by.keys()) if (!seen.has(k)) missing = true;
+  return { rows: out, missing };
 }
 
 /** What a host's gateway says of an agent's own list. */
@@ -65,6 +203,7 @@ export interface DundInfo {
 // ---- the hosts' logged sessions, kept for the page
 
 let logged: Record<string, Logged[]> = {}; // by host
+let loops: Record<string, HostLoop[]> = {}; // by host: its Scheduled section
 let dundInfo: Record<string, DundInfo | undefined> = {}; // by host
 let listedInfo: Record<string, Record<string, ListedInfo> | undefined> = {}; // by host, then agent
 let dundAsk: Record<string, number> = {}; // how many of dund's sessions to ask each host for
@@ -86,7 +225,8 @@ export async function refreshLogged(host: string, force = false): Promise<void> 
     const r = await gwFetch(hostPath(host, `sessions?dund=${dundAsk[host] ?? DUND_PAGE}&agents=${dundAsk[host] ?? DUND_PAGE}`), { credentials: "same-origin" });
     if (!r.ok) return; // an older gateway has no /sessions
     const j = await r.json();
-    logged = { ...logged, [host]: (j.sessions ?? []).map((s: Omit<Logged, "host">) => ({ ...s, host })) };
+    logged = { ...logged, [host]: (Array.isArray(j.sessions) ? j.sessions : []).map((s: unknown) => toLogged(host, s)) };
+    loops = { ...loops, [host]: toLoops(j.loops) };
     dundInfo = { ...dundInfo, [host]: j.dund };
     listedInfo = { ...listedInfo, [host]: j.listed };
     emptyLogs = { ...emptyLogs, [host]: Number(j.empty) || 0 };
@@ -123,6 +263,39 @@ export function useLogged(st: Pick<State, "hosts">, fresh = false): Record<strin
 }
 
 const POLL_MS = 30_000;
+
+/**
+ * A host's _dunacp/sessions push ({host, rows, loops?}; it comes on every
+ * agent connection the desk has there, so twice is the same as once): the
+ * rows it names are patched, and loops, when sent, replace the host's.
+ * A row the desk has not listed yet has it read the list again.
+ */
+export function applySessionsNote(host: string, p: any) {
+  const { rows, missing } = patchRows(logged[host] ?? [], p?.rows);
+  let changed = rows !== logged[host];
+  if (changed) logged = { ...logged, [host]: rows };
+  if (Array.isArray(p?.loops)) {
+    loops = { ...loops, [host]: toLoops(p.loops) };
+    changed = true;
+  }
+  if (changed) emit();
+  if (missing) void refreshLogged(host);
+}
+
+/** Each host's loops and scheduled messages (the side bar's Scheduled section), as its gateway last said. */
+export function useHostLoops(): Record<string, HostLoop[]> {
+  return useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => loops,
+  );
+}
+
+export function loopsNow(): Record<string, HostLoop[]> {
+  return loops;
+}
 
 /** What host's gateway said of dund's list. */
 export function useDundInfo(): Record<string, DundInfo | undefined> {

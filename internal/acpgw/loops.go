@@ -178,6 +178,7 @@ func (h *loopHub) loadLocked() {
 
 // saveLocked writes loops.json. h.mu is held.
 func (h *loopHub) saveLocked() {
+	h.s.sideMarkLoops() // the side bar's Scheduled section (sidebar.go)
 	p := h.file()
 	if p == "" {
 		return
@@ -290,6 +291,19 @@ func (h *loopHub) stopLoop(agent, sid string) bool {
 		h.poke()
 	}
 	return ok
+}
+
+// all is every loop, by agent and session.
+func (h *loopHub) all() []loopEntry {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.loadLocked()
+	out := make([]loopEntry, 0, len(h.m))
+	for _, e := range h.m {
+		out = append(out, *e)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Agent+":"+out[i].SID < out[j].Agent+":"+out[j].SID })
+	return out
 }
 
 // info is session (agent, sid)'s loop, nil for none.

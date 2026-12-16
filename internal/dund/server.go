@@ -444,6 +444,8 @@ func (c *conn) handle(cmd proto.Command) {
 	switch p := cmd.Payload.(type) {
 	case *proto.ListSessions:
 		c.reply(cmd, "", &proto.SessionList{Items: svc.List(c.who)})
+	case *proto.SchedList:
+		c.reply(cmd, "", &proto.SchedListing{Entries: svc.SchedList(c.who)})
 	case *proto.MsgWho:
 		c.reply(cmd, "", &proto.MsgWhoList{Sessions: svc.Peers(c.who, ""), Listeners: svc.Listeners(c.who)})
 	case *proto.MsgSend:

@@ -71,6 +71,14 @@ type loggedSession struct {
 	// a fork rather than resuming it.
 	Listed bool `json:"listed,omitempty"`
 	InUse  bool `json:"inUse,omitempty"`
+	// The side bar's (sidebar.go; docs/dun-acp.md "The side bar's data"):
+	// the spend so far, the last tool call's title_for_user (else its
+	// title) on one line, where it stands, and its next scheduled firing.
+	// Activity is not State: State is dund's engine's (busy, asking, idle).
+	Cost     *sideCost `json:"cost,omitempty"`
+	Line     string    `json:"line,omitempty"`
+	Activity string    `json:"activity,omitempty"`
+	Next     *sideNext `json:"next,omitempty"`
 
 	// empty: the log holds no message (no prompt, no replayed one) and is
 	// small enough to have been read whole; with no session behind it,
@@ -109,7 +117,8 @@ func (s *Server) serveSessions(w http.ResponseWriter, r *http.Request) {
 			ans["listed"] = infos
 		}
 	}
-	s.markRows(rows) // archive.go
+	s.markRows(rows)                             // archive.go
+	ans["loops"] = s.sideRows(r.Context(), rows) // sidebar.go
 	ans["sessions"] = rows
 	ans["empty"] = len(empty) // the desk's "Clean up N empty sessions" (/sessions/cleanup)
 	writeJSON(w, http.StatusOK, ans)

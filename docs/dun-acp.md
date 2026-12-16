@@ -4759,6 +4759,138 @@ Not yet: the session window does not say another client has it open; a
 saved session's mark is "dun" when dund forgot it before the gateway saw
 it.
 
+## The side bar's data (as built)
+
+Carl's mockup (docs/mockups/sidebar.html, "Proposed") draws every session,
+the ones the desk has not opened too: per row a status icon, the name,
+the spend so far and, under it, the last tool call's `title_for_user`;
+and a Scheduled section of the host's loops ("09:00", "Fri", "idle, if
+gh run fails"). The data is the gateway's; the desk only draws it. Code:
+`internal/acpgw/sidebar.go`, dund's `sched_list` (`proto/schedule.go`,
+`internal/dund/schedule.go` `SchedList`), the desk's `recent.ts`
+(`toLogged`, `toLoops`, `patchRows`, `applySessionsNote`,
+`useHostLoops`).
+
+- **In `GET /h/<host>/sessions`.** Each row may carry four more keys, each
+  absent when there is nothing to say:
+
+  ```json
+  {
+    "agent": "dun", "sessionId": "s1", "cwd": "/home/me/src/dun", "live": true,
+    "updated": "2026-12-15T14:02:11Z", "size": 81234,
+    "cost": {"amount": 1.84, "currency": "USD", "estimate": true},
+    "line": "Running the e2e suite",
+    "activity": "stopped",
+    "next": {"from": "gateway", "at": "2026-12-15T15:00:00Z", "every": "10m",
+             "gate": "make check", "prompt": "check CI"}
+  }
+  ```
+
+  and the answer has the host's loops beside `sessions`:
+
+  ```json
+  {
+    "host": "desktop", "sessions": [...], "empty": 0,
+    "loops": [
+      {"from": "gateway", "at": "2026-12-15T15:00:00Z", "every": "10m", "prompt": "check CI",
+       "agent": "dun", "sessionId": "s1", "left": 3},
+      {"from": "dund", "at": "2026-12-16T09:00:00Z", "every": "24h", "prompt": "draft the changelog",
+       "agent": "dun", "sessionId": "s7", "id": 4, "name": "release notes", "runs": 3},
+      {"from": "dund", "idle": true, "every": "self", "gate": "gh run list | grep -q failure",
+       "prompt": "watch CI", "agent": "dun", "sessionId": "0b4c…", "id": 5, "name": "watch CI"}
+    ]
+  }
+  ```
+
+  - `cost` is the session's last `usage_update` cost: `amount` (a number),
+    `currency` ("" when the agent named none), `estimate` (true: the agent
+    priced it itself, the cost's `_meta.estimate`, dun's). One of dund's
+    rows (`dund: true`) has none: `dun sessions` does not say it.
+  - `line` is the last `tool_call` or `tool_call_update` that had a
+    title: its `rawInput.title_for_user` when it has one, else its
+    `title` (dun already makes the title the title_for_user,
+    internal/acp/tools.go `callTitle`), on one line, at most 200 bytes and
+    an ellipsis. None for dund's rows.
+  - `activity` is one of `waiting | working | plan-working | scheduled |
+    done | your-turn | stopped`, the first that holds:
+    1. **waiting**: a question the agent asked (a permission, a form) or
+       the gateway's own (a loop's gate) waits on the person;
+    2. **plan-working**: a turn runs, and the last plan has an entry not
+       completed, or a tool call whose `rawInput` names a
+       `subagent_type` runs;
+    3. **working**: a turn runs;
+    4. **stopped**: the last turn ended with a `stopReason` other than
+       `end_turn` (`max_tokens`, `max_turn_requests`, `refusal`,
+       `cancelled`) or in an error; a new prompt clears it;
+    5. **scheduled**: a loop or a scheduled message is set (`next`);
+    6. **done**: the last plan's entries are all completed;
+    7. **your-turn**: otherwise.
+
+    The desk's `sessionState` (session.ts) is the same order, with
+    scheduled and stopped added: waiting is its interaction, done its
+    plan-finished. For one of dund's rows it is from dund's engine
+    `state`: asking is waiting, busy working, else scheduled or
+    your-turn. It is `activity`, not `state`: a row's `state` is dund's
+    engine's (busy, asking, idle), which the top bar and the switcher
+    read (decisions.md "The side bar's state is `activity`").
+  - `next` is the session's next firing: its gateway loop's (dun_loop,
+    "Loops" above), else the soonest of dund's entries for it (by its id,
+    or the agent id dund knows a gateway dun session by). `at` is RFC
+    3339; `idle: true` with no `at` is a self-paced loop waiting for the
+    session's turn to end (the mockup's "idle"). `every` is the pace
+    ("5m", "24h"; "self" for a loop the model paces; absent for a message
+    scheduled once). `gate` is the command that must exit 0 first (the
+    mockup's "if gh run fails"). `from` is `gateway` or `dund`.
+  - `loops` is every loop and scheduled message on the host: the
+    gateway's (dun_loop's, `left` the firings a count leaves) and dund's
+    (`/loop` and `/schedule`, what `dunctl loop ls` and `/schedule` list:
+    `id`, `name` the session's name, `runs` so far), soonest first, the
+    idle ones last. Each names its session as the rows do (`agent`,
+    `sessionId`): a dund entry on a session the gateway holds names the
+    gateway's session; else the host's dun agent and dund's id. Never
+    absent from a new gateway (an empty list); an older one sends none.
+- **Where it comes from.** A session the gateway holds: what it keeps of
+  its messages as they are recorded (seeded once from the newest 5000
+  entries of its log window), and whether a turn runs and a question
+  waits. A log only: the log's last 256 KB, so a cost from further back
+  is not found. One of dund's: dund's engine state and dund's schedule.
+- **dund's schedule** is `sched_list`, a client command on dund's main
+  socket with no session: dund answers `SchedListing{entries}`, every
+  scheduled message and loop of the caller's (`proto.SchedEntry`, names
+  filled), by when they fire. A dund before it answers "sched_list needs
+  a session", and the gateway lists no dund loops. The gateway reuses an
+  answer for 5 s.
+- **Pushed as it changes.** The gateway sends `_dunacp/sessions` on every
+  desk connection that asked for it in its `initialize`
+  (`clientCapabilities._meta["dunacp/sessions"]: true`; the desk does,
+  acp.ts), on each of the host's agents:
+
+  ```json
+  {"host": "desktop",
+   "rows": [{"agent": "dun", "sessionId": "s1", "live": true, "updated": "2026-12-15T14:02:12Z",
+             "cost": {...}, "line": "...", "activity": "working", "next": {...}}],
+   "loops": [...]}
+  ```
+
+  - A row is sent for a session the gateway holds when its cost, line,
+    plan, running subagents, turn or questions change, coalesced over
+    300 ms (`sideDelay`). It carries all four keys: one absent is none
+    now (a loop stopped: no `next`). `updated` is when it was sent.
+  - `loops`, when present, replaces the host's list. It is sent when a
+    gateway loop changes (set, fired, gated, stopped) and when dund's
+    schedule differs from the last one sent; the gateway looks at dund's
+    every 30 s (with the dund origins) and on each push. With `loops`,
+    every held session's row comes too (its `next` may have moved).
+  - A desk on two agents of a host gets each note twice: applying one
+    twice is applying it once. A row the desk has not listed yet makes it
+    read `/sessions` again (`applySessionsNote`).
+  - A desk with no connection to a host gets no pushes from it; its rows
+    and loops are as fresh as its `/sessions` reads (when a list opens,
+    and every 30 s). A row of dund's (one the gateway does not hold)
+    changes only there too; its `next` can be read from the pushed
+    `loops` by (agent, sessionId).
+  - An editor's ACP client and other clients that do not ask get nothing.
+
 ## Claude's sessions in the desk (as built)
 
 An agent that offers ACP's `session/list` has its own sessions listed

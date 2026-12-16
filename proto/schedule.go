@@ -10,6 +10,21 @@ import "time"
 // its session has with a loops command, which is what lists loop_ctl.
 
 func init() {
+	command[SchedList]("sched_list")
+	event[SchedListing]("sched_list")
+}
+
+// SchedList asks dund, as a client (no session), for every scheduled
+// message and loop of the caller's: what /schedule lists, for every
+// session of theirs at once. dun-acp asks it for the desk's Scheduled
+// section (internal/acpgw/sidebar.go). A dund before it answers with an
+// Ack error ("sched_list needs a session").
+type SchedList struct{}
+
+// SchedListing answers SchedList: the entries by when they fire, a
+// waiting self-paced loop (no At yet) last.
+type SchedListing struct {
+	Entries []SchedEntry `json:"entries"`
 }
 
 // SelfPaced is an Every that means "a loop the model paces with loop_ctl".

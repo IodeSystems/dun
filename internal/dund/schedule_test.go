@@ -532,3 +532,25 @@ func TestLoopCtlRefusesToTouchPersonGate(t *testing.T) {
 		t.Errorf("cleared: %+v", cur)
 	}
 }
+
+// sched_list (a client's, no session: the desk's Scheduled section through
+// dun-acp) is every entry of the caller's, named, and none of another's.
+func TestSchedListIsTheCallersEntries(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	if l := svc.SchedList(alice); l == nil || len(l) != 0 {
+		t.Fatalf("before any: %#v, want an empty list", l)
+	}
+	gate := "gh run list | grep -q failure"
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(time.Hour), Every: 10 * time.Minute, Text: "check CI", Gate: &gate})
+	if rep.Error != "" {
+		t.Fatalf("add: %+v", rep)
+	}
+	l := svc.SchedList(alice)
+	if len(l) != 1 || l[0].Session != a || l[0].Name == "" || l[0].Text != "check CI" || l[0].Every != 10*time.Minute || l[0].Gate != gate {
+		t.Fatalf("alice's: %+v", l)
+	}
+	if l := svc.SchedList(bob); len(l) != 0 {
+		t.Errorf("bob's: %+v, want none", l)
+	}
+}

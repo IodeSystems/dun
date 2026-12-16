@@ -7709,3 +7709,47 @@ load them in the agent." Design in `docs/sessions.md` "Skills".
   load. llama.cpp's four skills (`skills/`, named in its AGENTS.md) were
   not read; they are now. `/skill` and `dunctl skill ls --all` now say why
   each SKILL.md is skipped.
+
+## The side bar's data rides /sessions and a pushed note (2026-12-15)
+
+The side bar draws every session with its cost, last title_for_user, state
+and next firing, and a Scheduled section of the host's loops (docs/dun-acp.md
+"The side bar's data"). The issue left open how they reach the desk and
+what they are called.
+
+- **The side bar's state is `activity`, not `state`.** A `/sessions` row's
+  `state` is dund's engine's (busy, asking, idle), which the top bar's list,
+  the switcher and `sourceText` read. Reusing the name would make a desk
+  read an older remote gateway's `busy` as an activity, and the other way
+  round. Its values are Carl's legend: waiting, working, plan-working,
+  scheduled, done, your-turn, stopped.
+- **Pushed on the agent connections, to desks that ask.** There is no
+  host-wide channel; the desk's only open sockets are its agent
+  connections. So `_dunacp/sessions` goes on every one of a host's agent
+  connections whose `initialize` asked (`clientCapabilities._meta
+  ["dunacp/sessions"]`), not to all: an editor's ACP client, and every
+  test that reads each message, would get a note it never asked for. A
+  desk on two agents gets it twice; a patch is idempotent. A desk with no
+  connection to a host keeps its 30 s `/sessions` poll, which a new host
+  channel would only replace for those few.
+- **Stopped is the last turn's stopReason.** "Stopped: turn cap 20
+  reached" in the mockup is `max_turn_requests`; any stopReason but
+  `end_turn`, or an error, is stopped, `cancelled` too (the person's own
+  stop still leaves the work unfinished). It outranks scheduled: a loop
+  set on a session whose turn hit its cap still needs a look. A log that
+  ends mid-turn (the gateway restarted) is not stopped: a session/load's
+  replay has prompts with no turn end after them, and they would read so.
+- **dund's loops through a new client command, `sched_list`.** dund's
+  scheduler answered only an engine's peer request, for that session's
+  owner. A client command with no session (a new frame type: no protocol
+  bump, an older dund refuses it with an Ack) lists every entry of the
+  caller's; the gateway asks with each push and every 30 s, reusing an
+  answer for 5 s. dund pushes no schedule changes, so that is the
+  freshness.
+- **No cost or line for dund's own rows.** `dun sessions --json` has
+  neither; adding them reads every listed transcript's end in dun. Left
+  out until a row of dund's needs them; a gateway dun session (the
+  desk's) has both.
+- **A log's row reads its last 256 KB.** A cost further back is not
+  found: usage_update comes at each turn's end, so the tail nearly always
+  has one, and two hundred rows do not read two hundred whole logs.

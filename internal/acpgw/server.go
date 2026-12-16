@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -86,6 +87,7 @@ type Server struct {
 	projects *projectHub        // project folders and their subprojects (projects.go)
 	titles   *titleStore        // dun_rename's titles (names.go)
 	loops    *loopHub           // dun_loop's loops (loops.go)
+	side     sideHub            // the side bar's rows and loops, pushed (sidebar.go)
 	marks    *markStore         // archived sessions and reviews (archive.go)
 	previews *previewHub        // links resolved to previews (preview.go)
 	forwards *forwardHub        // ports forwarded through the desk (forward.go)
@@ -409,6 +411,10 @@ type conn struct {
 	q      [][]byte // written in order by write
 	qBytes int
 	wake   chan struct{} // one pending signal: q has something
+
+	// side: the desk asked for the side bar's pushes in its initialize
+	// (clientCapabilities._meta["dunacp/sessions"]; sidebar.go).
+	side atomic.Bool
 }
 
 // connQueueBytes is how far a desk may fall behind, in bytes, before it is
@@ -535,6 +541,7 @@ func (c *conn) serve(a *Agent) {
 			continue
 		}
 		if m.method() == "initialize" && m.isRequest() {
+			c.side.Store(wantsSide(m["params"])) // sidebar.go
 			ctx, cancel := context.WithTimeout(context.Background(), initTimeout+5*time.Second)
 			res, err := a.initialize(ctx, c, m["params"])
 			cancel()

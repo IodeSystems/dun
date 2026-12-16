@@ -73,6 +73,9 @@ type Agent struct {
 	titles   *titleStore
 	loopNote func(sid string) msg
 	loopStop func(sid string) bool // a desk's Stop loop (loops.go)
+	// sideKick says session sid's side bar row changed (sidebar.go); nil:
+	// nothing listens. It takes no agent's lock.
+	sideKick func(sid string)
 	// sessionAct answers a desk's archive, unarchive and delete; unarchive
 	// clears an archive (a session/load opens it again); markOf is a
 	// session's marks as a note, nil for none (archive.go).
@@ -206,6 +209,12 @@ type session struct {
 	// nudge went (or never will); nudgeArmed, it waits to.
 	title                     string
 	fresh, nudged, nudgeArmed bool
+	// The side bar's (sidebar.go): side is what its messages say of it,
+	// seeded once from its log window (sideSeeded); kick says its row
+	// changed (nil: nothing listens).
+	side       sideTrack
+	sideSeeded bool
+	kick       func(sid string)
 }
 
 type queued struct {
@@ -670,7 +679,7 @@ func (a *Agent) send(p *process, m msg) error {
 func (a *Agent) sessionLocked(sid string) *session {
 	s := a.sessions[sid]
 	if s == nil {
-		s = &session{id: sid}
+		s = &session{id: sid, kick: a.sideKick}
 		a.sessions[sid] = s
 	}
 	return s
@@ -692,6 +701,16 @@ func (s *session) record(m msg) {
 	b := m.bytes()
 	s.remember(m, len(b))
 	s.persist(b)
+	if s.side.apply(m) {
+		s.sideChanged()
+	}
+}
+
+// sideChanged says the session's side bar row changed (sidebar.go).
+func (s *session) sideChanged() {
+	if s.kick != nil {
+		s.kick(s.id)
+	}
 }
 
 // remember keeps m, n bytes, in the window in memory, tagged with its seq.
@@ -1039,6 +1058,7 @@ func (a *Agent) notePrompt(c peer, s *session, m msg) {
 	}
 	s.prompting = true
 	s.broadcast(notification(notePromptStarted, map[string]string{"sessionId": s.id}), c)
+	s.sideChanged()
 }
 
 // withInstructions puts the session's instructions before a prompt's
@@ -1334,6 +1354,7 @@ func (a *Agent) answered(o *outReq, m msg) {
 		if s := a.sessions[o.sid]; s != nil && s.steerTurn != "" && !s.prompting {
 			s.prompting = true
 			s.broadcast(notification(notePromptStarted, map[string]string{"sessionId": s.id}), nil)
+			s.sideChanged()
 		}
 		if s := a.sessions[o.sid]; s != nil && !s.prompting && s.reloadAfterTurn {
 			s.reloadAfterTurn = false

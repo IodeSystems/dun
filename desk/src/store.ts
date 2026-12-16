@@ -7,7 +7,7 @@ import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
 import { connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, sessionName, type AgentInfo, type HostInfo } from "./hosts";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
-import { dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
+import { applySessionsNote, dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
 import { isFavorite, removeFavorite } from "./nav/favorites";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
@@ -619,6 +619,7 @@ function attachShown() {
 
 function onNotify(host: string, agent: string, method: string, p: any) {
   if (method === "$/cancel_request") return withdrawn(host, agent, p?.requestId); // answered on another desk, or the agent withdrew it
+  if (method === "_dunacp/sessions") return applySessionsNote(host, p); // the side bar's rows and loops (recent.ts)
   if (!p?.sessionId) return;
   timings.note(host, agent, method, p); // the debug panel's Timings (debug/)
   if (method === "_dunacp/browser") return onBrowserNote(host, agent, p); // the agent used its browser
