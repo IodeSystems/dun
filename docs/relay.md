@@ -303,10 +303,13 @@ wiring, then the UI.
 
 | Part | State |
 | --- | --- |
-| The membership log: entries, approvals, fold, conflicts, superseded archive, checkpoints, gossip merge (`internal/acpsys`: `log.go`, `fold.go`, `logbook.go`) | built, not wired: hosts still run the linear list (`list.go`) |
-| `tools/statelint`: no package-level state in the relay and a system's packages | built; checks `internal/acpsys`, `relay`, `hostlink`, `pairing` |
-| The log on hosts (`/_sys/*` carrying entries and acks, checkpoints on disk, the chain converted by `CheckpointFromList`) | planned |
-| One origin per system, the switcher, the lock, passkeys, device management, History, the canary test, "Prove isolation" | planned |
+| The membership log: entries, approvals, fold, conflicts, superseded archive, checkpoints, gossip merge (`internal/acpsys`: `log.go`, `fold.go`, `logbook.go`) | built |
+| The log on hosts: migration from the list, proposals, TOTP and passkey approvals, acks, checkpoints, gossip between hosts, the lock and unlock (`acpsys/hostlog.go`, `hostlink/sys.go`, `hostlink/gossip.go`) | built ("The wiring, as built" below) |
+| Passkeys checked by hosts: registration, ES256 and EdDSA assertions (`internal/webauthn`) | built |
+| One origin per system at the gateway, the direct path and the relay; apexes (`internal/sysorigin`) | built |
+| The canary test (`internal/isolation`), and "Prove isolation" as host calls | built (Go, no browser) |
+| `tools/statelint`: no package-level state in the relay and a system's packages | built; checks `internal/acpsys`, `relay`, `hostlink`, `pairing`, `tunnel`, `sysorigin`, `webauthn`, `isolation` |
+| The desk: the switcher, unlock, device management, History, Prove isolation's button, the log's calls instead of the list's | planned (the UI; it calls "The desk's calls" below) |
 
 ### One origin per system
 
@@ -348,12 +351,23 @@ knows of the others: kept by the person per origin, as names and URLs.
 Carl: "the preference would be that a passkey or otp unlocks a system".
 
 - **Locked**, the origin shows only the system's name and Unlock: no
-  session, host, title or count, and no tunnel is open.
+  session, host, title or count, and no tunnel is open but the one the
+  unlock goes through. With the system's `lock.enforce` setting on, a
+  host serves a locked device's tunnel nothing but the unlock calls
+  (`423 Locked` to everything else), so a stolen profile's device key
+  opens nothing without the passkey or the code.
 - **Unlocking unwraps the device's key** for this system: by a passkey
   (WebAuthn, preferred: its PRF output, or a largeBlob secret, wraps the
   key), else by the system's TOTP (a host checks the code and releases
-  the wrapped key's unwrap share). A stolen, locked browser profile holds
-  nothing usable.
+  the wrap). A stolen, locked browser profile holds nothing usable.
+  As built, every unlock at a host (passkey or code) releases the same
+  **wrap**: 32 bytes, HKDF-SHA256 of the system's TOTP secret (the one
+  secret every host holds), salted with the system's id, info
+  `dun-unlock-wrap-v1\n` and the device's Ed25519 key. The desk keeps the
+  system's secrets on the device under it (AES-GCM), and may wrap it
+  again under the passkey's PRF output to unlock offline; it holds the
+  wrap in memory only while unlocked. An unlock also gives a **ticket**
+  the system's other hosts accept, so one unlock opens every host.
 - **Per system**: the passkey is per origin by construction, so a device
   in two systems has two; unlocking one never unlocks another.
 - **It locks again** after an idle time, on Lock, and when the browser
@@ -480,12 +494,12 @@ structs' tags in `log.go` and `logbook.go`.
 | Layer | What it guarantees | What proves it | State |
 | --- | --- | --- | --- |
 | A process per system on hosts | no code path holds two systems | "One host, one system": a second system is a second gateway with its own home | built |
-| An origin per system in browsers | storage, keys, cookies, workers and memory are the browser's to keep apart | the same-origin policy; the switcher is a navigation | planned |
-| No package-level state in the relay and a system's Go packages | nothing in a process outlives or spans the value that owns one system | `tools/statelint`, run by `make test` and `make test-changed` | built (acpsys, relay, hostlink, pairing) |
+| An origin per system in browsers | storage, keys, cookies, workers and memory are the browser's to keep apart | the same-origin policy; the switcher is a navigation | hosts and the relay refuse another system's origin (built); the desk's side planned |
+| No package-level state in the relay and a system's Go packages | nothing in a process outlives or spans the value that owns one system | `tools/statelint`, run by `make test` and `make test-changed` | built (acpsys, relay, hostlink, pairing, tunnel, sysorigin, webauthn, isolation) |
 | The desk shell cannot import per-system code | only `switchTo(name)` crosses | a TS project reference: an import is a build error; `withSystem` gives each system a fresh type parameter so one system's `Scoped<S, T>` does not type-check in another's | planned |
 | The relay keeps mailboxes per system, no index across them | a relay holds nothing that joins two systems | review, and the canary test against the relay's state | as built: mailboxes and admissions are per system |
-| The canary test | no byte of one system reaches the other | two systems in one browser, each seeded with unique canary strings everywhere data lives (names, sessions, folders, hosts, key ids, MCP, providers); every request, WebSocket frame, storage key and value, log line and notification of each recorded; no canary of one appears in anything of the other; the switcher and Ctrl+K checked too | planned (CI) |
-| "Prove isolation" | the person sees it on their device | the canary check as a button in device management, its result shown | planned |
+| The canary test | no byte of one system reaches the other | two systems, each seeded with unique canary strings everywhere data lives (names, sessions, folders, hosts, key ids, MCP, providers); every request, WebSocket frame, storage key and value, log line and notification of each recorded; no canary of one appears in anything of the other; the switcher and Ctrl+K checked too | the hosts' half built: `internal/isolation` `TestTwoSystemsShareNothing` (below); the browser's half (storage, the switcher, Ctrl+K) planned |
+| "Prove isolation" | the person sees it on their device | the canary check as a button in device management, its result shown | the hosts' calls built (`/_sys/isolation/plant`, `/_sys/isolation`); the button planned |
 
 `tools/statelint`'s rule: in a checked package's own files, a
 package-level var is a finding unless it is `_`, or unexported, never
@@ -493,9 +507,10 @@ written (assigned, incremented, a field or element of it assigned, its
 address taken, given to delete, clear or copy, in any of the package's
 files, tests included) and of no sync or atomic type, or an exported
 sentinel error never written. Not yet checked, with findings:
-`internal/tunnel` (`HandshakeTimeout`, `Suite`, `MaxUnacked`: exported
-knobs, one swapped by a test) and `internal/acpgw` (26: test knobs, caches
-under package mutexes, exported tables). The relay's pairing TTL, which a
+`internal/acpgw` (26: test knobs, caches under package mutexes, exported
+tables); the canary test runs two of its gateways in one process and
+finds nothing crossing on the paths it drives. `internal/tunnel` is
+checked since its knobs became constants and a `Session` field. The relay's pairing TTL, which a
 test swapped, is now `relay.Server.PlateTTL`.
 
 ### Device management
@@ -507,6 +522,157 @@ how, when; "superseded by …" on the losers, with Apply again), and Prove
 isolation. Built: the log's side of it (`LogState.Of`, `OpRename`,
 `OpRemove`, `Log.History`, `Log.Preview` for a host to check a change
 before approving it). Planned: the UI.
+
+### The wiring, as built (2026-12-15)
+
+**The log on hosts.** A host keeps its system's log in
+`system-log.json` beside `system.json` (which keeps the TOTP secret, the
+last step used and the relay). A host whose system began as the linear
+list makes the list its first checkpoint (`CheckpointFromList`, its
+sequence the list's length), and membership (who may open a tunnel, who
+is a host) is the log's fold from then on. While the log holds nothing but
+a checkpoint made from a list, the list's calls (`/_sys/list`,
+`/_sys/change`, `/_sys/sync`, pairing with `entries`) still work, and each
+remakes the checkpoint from the longer list; the first change made as a
+log entry moves the system to the log, and the list's calls answer
+`ErrLogMoved` (403 or 409) from then on. Pairing takes the log instead of
+the list when the desk sends it (`Join.log`, a `LogCopy`; `Done.log`
+answers with it): the new host checks the code and approves its own
+addition, as with the list.
+
+- **Proposing and approving.** A device drafts a change (the host fills in
+  the system, the parents, the clock, the signer), checks the signed bytes
+  against what it asked for ("The bytes" above), signs, proposes, and
+  approves with a TOTP code or a passkey assertion over the proposal's
+  challenge. The host refuses at the proposal what would not take effect
+  (`Log.Preview`), and at the approval checks the code (the system's replay
+  window: the step used is in the approval's proof, `{"step": n}`, and
+  every host that learns of the approval refuses that step and those
+  before it) or the assertion (the device's own passkey, user presence and
+  verification, the counter growing). Ten wrong codes or passkeys in ten
+  minutes at a host, and it refuses for the rest of the window.
+- **Passkeys** are in the log: a device's is the setting
+  `passkey.<HostID of the device's key>`, its value the credential's JSON
+  (`webauthn.Credential`: id, alg, x, y, rp), set by the device itself
+  with a change approved by the code. The relying party id is the
+  system's origin's hostname, whole (`<label>.localhost`,
+  `<label>.<apex>`), never a shared suffix. Attestation is not checked:
+  the approved entry is what makes it the system's.
+- **Acks and checkpoints.** After taking in entries, a host signs one ack
+  of its heads if an entry is followed by nothing of its own (never for
+  acks alone, so two hosts' acks end). The host with the lowest id makes a
+  checkpoint once 64 entries every host has are held (`CheckpointEvery`).
+- **Gossip.** After every change to its log, and every 5 minutes, a host
+  opens a tunnel to each other host of its system through the relay (the
+  other's mailbox, as a device would, with its own X25519 key) and
+  exchanges with `/_sys/gossip`: its heads out, what it lacks back, then
+  what the other lacks. A host lets another host of the system call
+  `/_sys/gossip` and nothing else. A host learns of a new host only from
+  an entry (it refuses a tunnel from a key it does not know), so **the
+  desk carries a pairing's `Done.log` to the system's other hosts**
+  (`/_sys/gossip` with its entries); devices carry entries in general the
+  same way. Hosts reach each other through the relay only (no direct path
+  between hosts yet).
+- **Last seen** is per host: when it last heard from each member (a
+  tunnel stream, a gossip), merged with what the hosts it gossips with
+  say (`seen` in the gossip).
+- **Unlock and lock.** A device unlocks at a host with a passkey (a
+  challenge for `unlock`), a code, or another host's ticket (signed by a
+  host of the system, for this device, unexpired, issued after the
+  device last locked at this host); the unlock lasts 12 hours at most
+  (`UnlockTTL`), and the desk locks sooner (idle, Lock, closing). Lock
+  ends the unlock at that host, refuses its earlier tickets there, and
+  (with `lock.enforce`) closes the device's tunnel there after the
+  answer; the desk calls it on every host it has a tunnel to.
+  `lock.enforce` is off until the system sets it (a `set` change), so the
+  desk that does not unlock yet keeps working; the desk turns it on once
+  it ships the unlock.
+
+**Origins: apexes.** A system's origin is exactly `<label>.<apex>`, the
+label the system's relay id (`acpsys.RelaySystemID`, 32 hex; on an
+invite-only relay the id the relay admitted). The apexes are
+`localhost` always and `serve --apex NAME` (repeatable; `--hostless` adds
+`--public-url`'s host): `beta.dun.iodesystems.com` first,
+`app.dun.iodesystems.com` later. The proxy may route every name ending in
+an apex (hz matches by suffix); the wildcard certificate covers one
+label, so:
+
+| Host | The hostless app | A gateway |
+| --- | --- | --- |
+| the apex itself | the landing page (the desk) | the desk, as on its address |
+| `<label>.<apex>`, an admitted system (any id on an open relay) | the desk, that system's origin | served only when the label is its own system's; 421 otherwise |
+| `<label>.<apex>`, an id an invite-only relay has not admitted | 404 | 421 |
+| a deeper name (`a.<label>.<apex>`, `a.b.<apex>`) | 421 | 421 |
+| one label that is no id (`hzcheck.<apex>`) | 404, but `GET /healthz` is `ok` | 421 |
+| under no apex (an address, another name) | as before | as before |
+
+`GET /healthz` answers `ok` on the apex and on any one-label name under
+it, before the id is looked at (hz's HTTPS check uses a fixed name such
+as `hzcheck.beta.dun.iodesystems.com` to exercise the wildcard
+certificate), and says nothing about any system. A request whose Origin
+is another system's (`<other label>.<apex>`) is refused: by the gateway
+(403), by the direct path (403), and by an invite-only relay at a device
+channel to a mailbox of another system (403; an open relay knows no
+mailbox's system, and there the tunnel's handshake refuses a device of
+another system). `/relay/info` says what a system's origin looks like:
+`"system_origin": "https://{label}.<public host>"`.
+
+**The canary test** (`internal/isolation`, `TestTwoSystemsShareNothing`):
+two systems, each of two hosts (a real gateway with its own home, the
+host's relay link) and a device, one relay between them. Each is seeded
+with canaries wherever its data lives: the system's, devices' and hosts'
+names, its keys' ids and the origin label, offers of an MCP server and a
+provider, a setting, the gateway's favorites (sessions, folders, titles),
+the TOTP secret. Recorded: every request and answer of each gateway and of
+the system's calls, the gossip each host sends and gets, the device's
+calls, every log line, every file in the homes, and at the relay every
+request and log line. Asserted: no canary of one system (in itself, base64
+or hex) is in anything of the other's or in the relay's; every canary of
+a system is in its own (the recorder sees). Then the crossings, each
+refused: another system's Host and Origin at the gateway, its origin at
+the direct path, its device's tunnel to the host, its log carried in by a
+device; and "Prove isolation" through the hosts' calls (plant in one,
+nothing found in the other). It runs in-process with no browser; the
+browser's half (storage, the switcher, Ctrl+K) is the UI's.
+
+### The desk's calls
+
+Each is an HTTP request on a stream of the device's tunnel to a host
+(`{kind: "http", method, path}`, a JSON body), so the caller is the
+tunnel's device. Byte fields are base64 (standard, padded) in JSON. An
+error is `{"error": "…"}` with: 400 malformed; 401 a wrong or spent code,
+passkey or ticket; 403 another system's ids, or not the device that
+signed; 409 the host is in no system, behind (send entries first), or the
+list's call after the log moved; 410 no such proposal or challenge (it
+expired: start again); 422 the change would not take effect; 423 locked;
+429 too many wrong approvals here.
+
+A change (`acpsys.Change`) is
+`{system, parents, op, kind, key, dh, name, sysname, subject, value, at, by, sig, approvals}`.
+
+| Call | Body | Answer |
+| --- | --- | --- |
+| `GET /_sys/state` | | `{id, label, name, members: [{kind, name, key, dh, id, last_seen, passkey, you, this}], heads, checkpoint, entries, pending, settings: {subject: value}, offers: {subject: value}, lock: {enforced, unlocked, until}, legacy}`: `id` of a member is its HostID; `last_seen` unix ms; `you` the asking device, `this` the answering host; `checkpoint` its sequence; `legacy` the list's calls still work |
+| `GET /_sys/history` | | `{history: [{hash, op, summary, by, by_name, at, method, fate: {status, reason, by}}]}`: every change, the checkpoints' archive first; `status` applied, superseded (`by` the winner, `reason` why), void or pending; `method` totp, passkey, or "" (the create) |
+| `POST /_sys/draft` | `{op, kind?, key?, dh?, name?, subject?, value?}`: op add, remove, rename, set, offer, withdraw | `{change, signed_bytes, summary}`: the change unsigned, its parents this host's heads, `by` this device; sign `signed_bytes` with the device's Ed25519 key into `sig` |
+| `POST /_sys/revoke` | `{key}` | a draft of the removal (kind and name filled in) |
+| `POST /_sys/rename` | `{key?, name}` (no key: the system) | a draft of the rename |
+| `POST /_sys/propose` | `{change}` signed | `{hash, summary, fate, needs, challenge?, credential?, expires}`: `needs` ["totp"] or ["totp","passkey"]; a passkey approval signs `challenge` with the credential `credential`; it waits 5 minutes. A change the log has already answers its fate with `needs` empty |
+| `POST /_sys/approve` | `{hash, totp}` or `{hash, passkey: {credential_id, client_data_json, authenticator_data, signature}}` | `{hash, summary, method, fate}`; the host gossips it on |
+| `POST /_sys/challenge` | `{purpose}`: unlock or register | `{challenge, rp}`: `rp` the relying party ids this system's passkeys may have (use the one that is the page's hostname) |
+| `POST /_sys/passkey/register` | `{client_data_json, attestation_object}` from `navigator.credentials.create()` over a register challenge (user verification required) | `{subject, value}`: then draft `{op: "set", subject, value}`, sign, propose, approve with the code |
+| `POST /_sys/unlock` | `{totp}`, `{passkey: assertion}` over an unlock challenge, or `{ticket}` from another host | `{ticket: {system, device, issued, expires, host, sig}, wrap, method, expires}` |
+| `POST /_sys/lock` | `{}` | `{locked: true}`; with `lock.enforce` the tunnel closes after it |
+| `POST /_sys/gossip` | `{system, heads, seq, checkpoint?, entries?, seen?}` (`acpsys.Gossip`) | the same shape: this host's heads and sequence, the entries the sender's heads do not cover, the checkpoint when the sender's `seq` is older. A device carrying entries sends them in `entries` |
+| `POST /_sys/isolation/plant` | `{}` | `{canary}`: `dun-canary-` and 32 hex, written into this host's home (`isolation-canaries.json`) and log |
+| `POST /_sys/isolation` | `{canaries: [...]}`, 1 to 16, each a planted canary's shape | `{host, system, report: {files, bytes, lines, records, found: [{canary, where}], skipped}}`: where in this host's home and log lines each was found; it searches for canaries only |
+
+"Prove isolation", as the desk does it: plant at a host of this system,
+show the canary, switch (a navigation carrying nothing; the person takes
+the canary across), and in the other system ask each of its hosts to look
+(and look in that origin's own storage): `found` must be empty. Rename and
+revoke are drafts like any other change; while locked (`lock.enforce`),
+only `/_sys/challenge`, `/_sys/unlock` and `/_sys/lock` answer.
 
 ## Many users on one relay
 
@@ -672,7 +838,12 @@ dun-acp serve --hostless \
 - `--origin URL` (repeatable): other page origins allowed to open the
   relay's WebSockets. The public URL's origin and the request's own are
   always allowed.
-- `/healthz` answers `ok` with no auth, for the proxy's health check.
+- `--apex NAME` (repeatable): a name systems' origins hang off, each
+  system exactly `<id>.<apex>` ("The wiring, as built", Origins: apexes);
+  `--public-url`'s host is one already. Route the apex and `*.<apex>` here
+  with one wildcard certificate.
+- `/healthz` answers `ok` with no auth, for the proxy's health check, on the
+  apex and on any one-label name under an apex too.
 - The desk is the one built into the binary. A release serves only that
   one, which its signed manifest's sha256 covers, and refuses `--desk`.
   A development build (`make dun-acp`, or any build `make dist` did not

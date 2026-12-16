@@ -30,12 +30,12 @@ const frameHeader = 17
 const MaxData = maxPlain - frameHeader
 
 // MaxUnacked is how many bytes a side keeps unacknowledged before Send
-// waits: the resend buffer's bound.
-var MaxUnacked = 16 << 20
+// waits: the resend buffer's bound (Session.MaxUnacked sets another).
+const MaxUnacked = 16 << 20
 
 // ackAfter and ackEvery: an acknowledgement goes after this many frames, or
 // this long after the first unacknowledged one.
-var (
+const (
 	ackAfter = 50 * time.Millisecond
 	ackEvery = uint64(16)
 )
@@ -51,10 +51,19 @@ type pending struct {
 	data []byte
 }
 
+func (s *Session) maxUnacked() int {
+	if s.MaxUnacked > 0 {
+		return s.MaxUnacked
+	}
+	return MaxUnacked
+}
+
 // Session is one side of a resumable session.
 type Session struct {
 	ID   string
 	Peer []byte // the peer's static key, fixed at the first handshake
+	// MaxUnacked bounds this session's resend buffer (0: MaxUnacked).
+	MaxUnacked int
 
 	// OnData gets each payload once, in order, on the transport's reader
 	// goroutine: it must not block (mux.go queues).
@@ -128,7 +137,7 @@ func (s *Session) Send(p []byte) error {
 		return ErrTooLarge
 	}
 	s.mu.Lock()
-	for !s.closed && len(s.unacked) > 0 && s.unackedBytes+len(p) > MaxUnacked {
+	for !s.closed && len(s.unacked) > 0 && s.unackedBytes+len(p) > s.maxUnacked() {
 		s.cond.Wait()
 	}
 	s.mu.Unlock()

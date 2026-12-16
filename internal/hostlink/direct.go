@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/iodesystems/dun/internal/sysorigin"
 	"github.com/iodesystems/dun/internal/tunnel"
 )
 
@@ -126,10 +127,26 @@ func origin(u string) string {
 // allowed says whether a page at o may open the direct path: the app's
 // origins, which are the relay the host dials, the public URL that relay
 // reports, and any the host was given (serve --origin).
+//
+// A system's own origin (docs/relay.md "One origin per system") is one of
+// those with this system's label in front, or <label>.localhost; another
+// system's label is refused whatever follows it.
 func (d *direct) allowed(o string) bool {
 	o = origin(o)
 	if o == "" {
 		return false
+	}
+	if u, err := url.Parse(o); err == nil {
+		if label, base, ok := sysorigin.Split(u.Host); ok {
+			if label != d.l.Host.Label() {
+				return false
+			}
+			if base == "localhost" {
+				return true
+			}
+			_, err := sysorigin.WebOrigin(o, label, d.l.bases())
+			return err == nil
+		}
 	}
 	d.mu.Lock()
 	pub := d.public
@@ -186,8 +203,11 @@ func (l *Link) learnInfo(ctx context.Context) {
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&info) != nil {
 		return
 	}
-	if d := l.directPath(); d != nil {
-		if o := origin(info.Public); o != "" {
+	if o := origin(info.Public); o != "" {
+		l.mu.Lock()
+		l.public = o
+		l.mu.Unlock()
+		if d := l.directPath(); d != nil {
 			d.mu.Lock()
 			d.public = o
 			d.mu.Unlock()

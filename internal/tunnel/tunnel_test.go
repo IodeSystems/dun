@@ -329,10 +329,8 @@ func TestCloseWhereEndsSessions(t *testing.T) {
 }
 
 func TestUnackedBound(t *testing.T) {
-	old := MaxUnacked
-	MaxUnacked = 1000
-	defer func() { MaxUnacked = old }()
 	s := NewSession("x", nil)
+	s.MaxUnacked = 1000
 	if err := s.Send(make([]byte, 800)); err != nil {
 		t.Fatal(err)
 	}

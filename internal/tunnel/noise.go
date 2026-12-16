@@ -37,10 +37,14 @@ const maxPlain = MaxMessage - 16
 const RekeyEvery = 1 << 16
 
 // HandshakeTimeout bounds a handshake.
-var HandshakeTimeout = 15 * time.Second
+const HandshakeTimeout = 15 * time.Second
 
-// Suite is the tunnel's Noise cipher suite.
-var Suite = noise.NewCipherSuite(noise.DH25519, noise.CipherAESGCM, noise.HashSHA256)
+// Suite is the tunnel's Noise cipher suite (a function: nothing of the
+// package is a variable another system's code could reach or swap,
+// docs/relay.md "Isolation").
+func Suite() noise.CipherSuite {
+	return noise.NewCipherSuite(noise.DH25519, noise.CipherAESGCM, noise.HashSHA256)
+}
 
 // Conn carries whole messages: a WebSocket, or a channel of the relay.
 type Conn interface {
@@ -164,7 +168,7 @@ func Initiate(c Conn, cfg InitConfig) (*Transport, []byte, error) {
 	var reply []byte
 	err := withTimeout(c, func() error {
 		hs, err := noise.NewHandshakeState(noise.Config{
-			CipherSuite: Suite, Random: cfg.Random, Pattern: noise.HandshakeIK, Initiator: true,
+			CipherSuite: Suite(), Random: cfg.Random, Pattern: noise.HandshakeIK, Initiator: true,
 			Prologue: []byte(Prologue), StaticKeypair: cfg.Static, PeerStatic: cfg.PeerStatic,
 		})
 		if err != nil {
@@ -217,7 +221,7 @@ func Respond(c Conn, cfg RespConfig) (*Transport, error) {
 	var t *Transport
 	err := withTimeout(c, func() error {
 		hs, err := noise.NewHandshakeState(noise.Config{
-			CipherSuite: Suite, Random: cfg.Random, Pattern: noise.HandshakeIK, Initiator: false,
+			CipherSuite: Suite(), Random: cfg.Random, Pattern: noise.HandshakeIK, Initiator: false,
 			Prologue: []byte(Prologue), StaticKeypair: cfg.Static,
 		})
 		if err != nil {

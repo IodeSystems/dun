@@ -225,3 +225,63 @@ func TestWSConn(t *testing.T) {
 		t.Fatalf("the relay's error: %v", err)
 	}
 }
+
+// A desk that keeps the membership log sends it instead of the list: the
+// host approves its own addition and answers with the log.
+func TestPairHostWithTheLog(t *testing.T) {
+	rs := relayServer(t)
+	is, err := Allocate(context.Background(), rs.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := []byte("0123456789abcdef0123")
+	now := time.Now()
+	h, err := acpsys.OpenHost(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var done Done
+	var ierr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ch, err := is.Wait()
+		if err != nil {
+			ierr = err
+			return
+		}
+		defer ch.Close()
+		var hello Hello
+		if ierr = ch.Recv(&hello); ierr != nil {
+			return
+		}
+		pub, dev, _ := ed25519.GenerateKey(rand.Reader)
+		id := make([]byte, 16)
+		_, _ = rand.Read(id)
+		create := acpsys.Change{System: id, Op: acpsys.OpCreate, Kind: acpsys.KindDevice, Key: pub, DH: make32(1), Name: "phone", SysName: "Personal", At: now.UnixMilli()}
+		create.Sign(dev)
+		l, _ := acpsys.NewLog(create)
+		add := l.Prepare(acpsys.Change{Op: acpsys.OpAdd, Kind: hello.Kind, Key: hello.Sign, DH: hello.DH, Name: hello.Name, At: now.UnixMilli()})
+		add.Sign(dev)
+		_ = l.Add(add)
+		lc := l.Copy()
+		if ierr = ch.Send(Join{T: "join", Log: &lc, TOTPSecret: secret, TOTP: acpsys.HOTP(secret, acpsys.TOTPCounter(now))}); ierr != nil {
+			return
+		}
+		ierr = ch.Recv(&done)
+	}()
+	name, err := PairHost(context.Background(), rs.URL, is.Code, "box", h)
+	wg.Wait()
+	if err != nil || ierr != nil {
+		t.Fatalf("host: %v; issuer: %v", err, ierr)
+	}
+	if name != "Personal" || !h.Joined() || done.T != "done" || done.Log == nil || len(done.Log.Entries) < 2 {
+		t.Fatalf("joined %q %v, done %+v", name, h.Joined(), done)
+	}
+	for _, c := range done.Log.Entries {
+		if c.Op == acpsys.OpAdd && len(c.Approvals) != 1 {
+			t.Fatalf("the host's addition carries %d approvals", len(c.Approvals))
+		}
+	}
+}

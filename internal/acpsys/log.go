@@ -128,6 +128,15 @@ func (c *Change) signedBytes() []byte {
 	return e.b.Bytes()
 }
 
+// SignedBytes is what By signs (docs/relay.md "The bytes"): a device
+// given a change to sign may sign these, after checking they say what it
+// asked for.
+func (c *Change) SignedBytes() []byte {
+	d := *c
+	d.Parents = sortedUnique(c.Parents)
+	return d.signedBytes()
+}
+
 // Hash names a change: SHA-256 of its signed bytes and its signature.
 func (c *Change) Hash() []byte {
 	h := sha256.New()
@@ -383,6 +392,16 @@ type LogState struct {
 func (s *LogState) Find(k []byte) (Member, bool) {
 	for _, m := range s.Members {
 		if bytes.Equal(m.Key, k) {
+			return m, true
+		}
+	}
+	return Member{}, false
+}
+
+// FindDH returns the member whose X25519 key is dh.
+func (s *LogState) FindDH(dh []byte) (Member, bool) {
+	for _, m := range s.Members {
+		if bytes.Equal(m.DH, dh) {
 			return m, true
 		}
 	}

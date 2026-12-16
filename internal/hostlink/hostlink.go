@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -62,6 +63,14 @@ type Link struct {
 	// After is the clock's timer (tests: to see the waits asked for);
 	// time.After by default.
 	After func(time.Duration) <-chan time.Time
+	// GossipEvery is how often the host gossips with the system's other
+	// hosts when nothing changed (default 5 minutes); it also does after
+	// every change to its log.
+	GossipEvery time.Duration
+	// Record, when set, is given everything the system's calls receive and
+	// answer, and the gossip this host sends and gets: the isolation
+	// test's recorder.
+	Record func(kind string, body []byte)
 
 	srv       *tunnel.Server
 	direct    *direct
@@ -70,9 +79,15 @@ type Link struct {
 	client    *http.Client
 	mu        sync.Mutex
 	up        bool
-	cur       *relay.HostLink // the link now, nil between dials
-	changing  atomic.Int32    // /_sys/change calls in progress
-	waits     []time.Duration // the waits asked for, in order (tests)
+	cur       *relay.HostLink   // the link now, nil between dials
+	changing  atomic.Int32      // /_sys/change calls in progress
+	waits     []time.Duration   // the waits asked for, in order (tests)
+	public    string            // the relay's public origin (/relay/info)
+	lines     []string          // the log's recent lines ("Prove isolation" scans them)
+	peers     map[string]*peer  // tunnels to the system's other hosts, by HostID
+	said      map[string]string // the last gossip error logged, by HostID
+	kick      chan struct{}
+	rounds    atomic.Int64 // gossip rounds done (tests)
 }
 
 // Up reports whether the link to the relay is connected.
@@ -90,9 +105,16 @@ func (l *Link) setUp(v bool) {
 
 // Run keeps the host on the relay until ctx ends, redialing with backoff.
 func (l *Link) Run(ctx context.Context) error {
-	if l.Logf == nil {
-		l.Logf = func(string, ...any) {}
+	logf := l.Logf
+	if logf == nil {
+		logf = func(string, ...any) {}
 	}
+	l.Logf = func(f string, a ...any) {
+		l.keepLog(fmt.Sprintf(f, a...))
+		logf(f, a...)
+	}
+	l.Host.WebOrigin = l.webOrigin
+	l.kick = make(chan struct{}, 1)
 	kp, err := tunnel.KeypairFromPrivate(l.Host.Keys.DH.Bytes())
 	if err != nil {
 		return err
@@ -100,7 +122,8 @@ func (l *Link) Run(ctx context.Context) error {
 	l.client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	l.srv = &tunnel.Server{
 		Static: kp,
-		Allow:  l.Host.IsDevice,
+		// Devices of the system, and its other hosts (for gossip only).
+		Allow:  func(peer []byte) bool { return l.Host.IsDevice(peer) || l.Host.IsHostPeer(peer) },
 		Handle: l.handle,
 		Logf:   l.Logf,
 	}
@@ -114,9 +137,11 @@ func (l *Link) Run(ctx context.Context) error {
 			}
 			return
 		}
-		l.srv.CloseWhere(func(peer []byte) bool { return !l.Host.IsDevice(peer) }, errors.New("this device was removed from the system"))
+		l.srv.CloseWhere(func(peer []byte) bool { return !l.Host.IsDevice(peer) && !l.Host.IsHostPeer(peer) }, errors.New("this device was removed from the system"))
 	})
+	l.Host.OnLogChange(l.gossipSoon)
 	defer l.srv.CloseAll()
+	go l.gossipLoop(ctx, kp)
 	if !l.NoWebRTC {
 		l.mu.Lock()
 		l.rtc = l.newAnswerer()
@@ -284,6 +309,20 @@ func (l *Link) DirectAddr() *Loopback {
 const maxSysBody = 4 << 20
 
 func (l *Link) handle(st *tunnel.Stream, peer []byte) {
+	l.Host.Saw(peer)
+	if !l.Host.IsDevice(peer) {
+		// Another host of the system: it gossips, nothing else.
+		if st.Open.Kind != "http" || st.Open.Path != "/_sys/gossip" {
+			l.refuse(st, http.StatusForbidden, errors.New("a host of the system may only gossip with another"))
+			return
+		}
+		l.serveSys(st, peer)
+		return
+	}
+	if l.Host.LockEnforced() && !l.Host.Unlocked(peer) && !(st.Open.Kind == "http" && lockedPaths[st.Open.Path]) {
+		l.refuse(st, http.StatusLocked, errors.New("this system is locked on this device: unlock it with a passkey or the authenticator code"))
+		return
+	}
 	switch st.Open.Kind {
 	case "http":
 		if strings.HasPrefix(st.Open.Path, "/_sys/") {
@@ -333,7 +372,17 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 		st.Reset(1009, "request too large or cancelled")
 		return
 	}
-	fail := func(status int, err error) { answer(st, status, map[string]string{"error": err.Error()}) }
+	path := st.Open.Path
+	l.record("sys in "+path, body)
+	reply := func(status int, v any) {
+		b, _ := json.Marshal(v)
+		l.record("sys out "+path, b)
+		answer(st, status, v)
+	}
+	fail := func(status int, err error) { reply(status, map[string]string{"error": err.Error()}) }
+	if l.serveLogSys(path, st.Open.Method, body, peer, reply) {
+		return
+	}
 	switch {
 	case st.Open.Path == "/_sys/list" && st.Open.Method == http.MethodGet:
 		s := l.Host.State()
@@ -341,7 +390,7 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 			fail(http.StatusConflict, acpsys.ErrNotJoined)
 			return
 		}
-		answer(st, http.StatusOK, map[string]any{"name": s.Name, "entries": l.Host.Entries()})
+		reply(http.StatusOK, map[string]any{"name": s.Name, "entries": l.Host.Entries()})
 	case st.Open.Path == "/_sys/paths" && st.Open.Method == http.MethodGet:
 		// The direct addresses, only ever inside the tunnel: the relay
 		// learns no port and no nonce.
@@ -352,7 +401,7 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 		if l.rtcPath() != nil {
 			p.WebRTC = &WebRTC{V: rtcpath.Version}
 		}
-		answer(st, http.StatusOK, p)
+		reply(http.StatusOK, p)
 	case st.Open.Path == "/_sys/rtc" && st.Open.Method == http.MethodPost:
 		l.serveRTC(st, peer, body)
 	case st.Open.Path == "/_sys/change" && st.Open.Method == http.MethodPost:
@@ -375,7 +424,7 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 		if res.TOTPSecret != nil {
 			out["totp_secret"] = res.TOTPSecret
 		}
-		answer(st, http.StatusOK, out)
+		answer(st, http.StatusOK, out) // not recorded: it carries the TOTP secret
 		clear(res.TOTPSecret)
 		l.changing.Add(-1)
 		if !l.Host.Joined() {
@@ -396,7 +445,7 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 			fail(http.StatusConflict, err)
 			return
 		}
-		answer(st, http.StatusOK, map[string]any{"entries": entries})
+		reply(http.StatusOK, map[string]any{"entries": entries})
 		l.changing.Add(-1)
 		if !l.Host.Joined() {
 			l.leave() // the list it took removes this host
