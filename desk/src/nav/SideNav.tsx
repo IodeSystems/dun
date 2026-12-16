@@ -18,7 +18,7 @@ import { openPrevious } from "../SessionList";
 import { useHostLoops, useLogged } from "../recent";
 import * as store from "../store";
 import { openTerminal } from "../term/open";
-import { useHostsRefresh } from "../tiles/HostsTile";
+import { useHostsRefresh } from "../tiles/HostWindow";
 import { NoAgents } from "../agents/Agents";
 import { jobTime } from "../tiles/composer";
 import { hasUpdate } from "../updates";
@@ -247,7 +247,7 @@ function Docked({ m, how, done, now, sec }: { m: ReturnType<typeof navModel>; ho
             {hostless.active() && m.hosts.length === 0 && <p className="navNone">No hosts yet. Add one: the app shows the line to run on it.</p>}
             {hostless.active() && <SystemNav done={done} />}
           </>,
-          <button className="navIconBtn" aria-label="Hosts & agents window" title="Hosts & agents: the full window" onClick={done(() => store.openHosts(how))}>
+          <button className="navIconBtn" aria-label="This host's window" title="This host's window: what runs, its duns, MCP servers, sessions (each host's name opens its own)" onClick={done(() => store.openHosts(how))}>
             <IconGear />
           </button>,
         )}
@@ -321,10 +321,12 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
     <div className={"navHost" + (up ? "" : " down")} aria-label={"Host " + h.name} role="group">
       <div className="navB navHostHead" title={tip}>
         <span className={"navDot " + (!up ? "off" : upd ? "upd" : "up")} role="img" aria-label={up ? (upd ? "update ready" : "reachable") : tip} />
-        <span className="navT navHostName">{h.name}</span>
+        <button className="navT navHostName navHostBtn" onClick={done(() => store.openHostWin(h.name, how))} title={`${h.name}'s window: what runs there, its duns, MCP servers, sessions`}>
+          {h.name}
+        </button>
         {hostless.active() && h.reachable && <PathBadge label={h.name} onOpen={done} />}
         {upd ? (
-          <button className="navM navLink" onClick={done(() => store.openHosts(how))} title={`Updates on ${h.name}: open Hosts`}>
+          <button className="navM navLink" onClick={done(() => store.openHostWin(h.name, how))} title={`Updates on ${h.name}: open its window`}>
             {meta}
           </button>
         ) : (

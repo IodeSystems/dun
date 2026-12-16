@@ -2008,7 +2008,9 @@ the desk's; that gateway reaches the others.
   - A saved desk without hosts is migrated on load: windows with no host
     are on this gateway's, and a session with no workspace has it equal
     to its host.
-  - The hosts window lists every host from `/hosts` with its agents and a
+  - (Superseded by "A window per host (as built)": one window per host
+    replaced the stacked one; what follows is its history.) The hosts
+    window listed every host from `/hosts` with its agents and a
     New session per agent. The working directory is remembered per host
     and agent, falling back to the old per-agent one on this host and
     then to that host's home. A host that is down shows its error with
@@ -4981,6 +4983,116 @@ phone's drawer.
 Not yet: the session window does not say another client has it open; a
 saved session's mark is "dun" when dund forgot it before the gateway saw
 it.
+
+## A window per host (as built)
+
+Carl's mockup, `docs/mockups/hosts.html` ("Nice. Very good"); aw4 issue
+i_1m9ykndjf8sfbj18z8dq9d. One window per host replaces the stacked Hosts &
+agents window: `desk/src/tiles/HostWindow.tsx` (the window),
+`tiles/hostwin.ts` (its data, pure: tested in `hostwin.test.ts` and
+`hostwindow.test.tsx`), `tiles/NewHost.tsx` and `tiles/newhost.ts` (the
+setup), `tiles/ModelSetup.tsx` (the model step). A window is
+`{kind: "host", host}` (id `host:<name>`), New host is `{kind: "newhost"}`;
+a saved desk's old `hosts` window becomes this gateway's host window.
+
+- **Opened from** the side bar's Hosts section (a host's name; its "update
+  ready"; the gear opens this gateway's), the switcher ("Host <name>", "New
+  host"), the empty desk's Hosts, and the update badge.
+- **Header**: name; then address (its `hosts.json` URL's host, this page's
+  for this gateway), how it is reached ("this gateway", "through <desk's
+  gateway>", "by the relay", "direct, this machine", "peer to peer"),
+  uptime (`/host`'s `started`) and today's spend (the side bar's
+  `todaySpend` over this host's rows); Terminal and Browser icons.
+- **dun-acp**: its version and "up to date", or (amber) "vA → vB is ready"
+  with What changed (left: the release's summary, shown on click) and
+  Upgrade <host> (right). The line under it says what happens to running
+  work from `/host`'s `turns`: Upgrade is `POST /host/upgrade`, which waits
+  until no session has a turn in flight, then starts dun-acp's update
+  (the restart); the sessions come back from their logs. Without an update
+  timer the command is shown with Copy.
+- **Running**: the host's sessions working or waiting (waiting first), each
+  with its status icon, state, age and cost, and the background jobs of
+  the sessions the desk holds. **Sessions**: the rest, newest first, three,
+  then "N more".
+- **dun versions** ("Agents" when a non-dun agent is among them): every
+  agent found, hidden ones too, with where it is and how many of the
+  host's sessions use it. The star is the default (`/agents/default`);
+  clicking another's moves it. The switch hides one from New session and
+  the switcher (`agentsOf` leaves hidden ones out; its sessions stay):
+  `POST /host/hide`, kept in `agents-hidden.json` in the gateway's home,
+  said on each `/agents` row as `hidden`. The default cannot be hidden.
+  A dun with no model says "needs a model", which opens the model step.
+- **MCP servers**: the global scope's (`mcp.json`: every session's on the
+  host), transport (stdio, http, podman, dun's own) and health (an mcpx
+  server's from the gateway's runner; an inline one's is each session's).
+  A problem is amber with its fix: "not installed", "did not start",
+  "sign in again" (a 401 or 403 from the server); a row opens MCP & rules.
+- **Offline**: the last state seen up in this page, faint, "offline · last
+  seen 14:02", Forget (left: Remove, or Remove from hosts.json) and Try
+  now (right).
+- **Phone**: the same window as a screen; MCP servers and Sessions start
+  folded to their counts.
+
+`GET /h/<host>/host` (internal/acpgw/hostinfo.go):
+
+```json
+{"host": "box", "started": "2026-12-12T09:00:00Z", "hidden": ["dun.old"],
+ "turns": 1, "upgrade": {"state": "waiting", "since": "…"},
+ "mcp": [{"id": "github", "transport": "http", "via": "mcpx", "on": true,
+          "state": "failed", "auth": "needs_login", "error": "…", "tools": 0}],
+ "mcpError": "…"}
+```
+
+`POST /host/hide {"id", "hidden"}` and `POST /host/upgrade` answer the
+same; `POST /host/model-check {"url", "key"}` answers `{"ok", "refused",
+"models", "error"}` (the key goes only to that URL's `/models`);
+`GET /host/local-models` answers `{"servers": [{"name", "url", "models"}]}`
+(Ollama, LM Studio, llama.cpp, vLLM on their usual loopback ports).
+
+### New host, and the fresh user's story
+
+The same window as a setup: each step ticks as the host reports it
+(`newhost.ts newHostSteps`). In the hostless app: **Run this on the new
+machine** (the pairing line with the relay, Copy, "Download and check it
+first", the code's time left), **Approve and name it** (its hostname,
+renamable; the authenticator's code; Refuse left, Add the host right),
+**dun on it** (found, or Install dun with its progress), **A model** (a
+local server found on it, or a provider URL and key that stays there,
+checked with the provider before it is saved), **First session** (Pick a
+folder). On a gateway's own desk this machine is a host already: the
+window starts at dun and the model (the local-first story) and says how
+another machine joins (`hosts.json`). The first visit to the app is the
+Welcome page: Make your system (this browser's key, the authenticator's QR
+and code; or join with a code), Add your first host (New host opens next),
+a model and the first session. The empty desk says first when a host's dun
+has no model.
+
+Approve comes after the machine reports, not first as in the mockup:
+today's approval is the authenticator's code on the entry that adds the
+host, which needs the host's key. The seams for the systems wiring
+(`docs/relay.md` "Several systems") are one component and one call each:
+`ApproveStep` and `usePairing().approve` in `NewHost.tsx`, and
+`MakeSystem` (ending in `app.adopt`) in `relay/ui.tsx`.
+
+What the window shows for each failure (tested in `freshuser.test.tsx` and
+`newhost.test.ts`):
+
+| Failure | The window |
+| --- | --- |
+| No code from the relay | step 1 red: "The relay: <why>. Check the connection, then get a new code." New code |
+| The code expired | step 1 red: "The code expired before the machine reported…" New code |
+| A wrong code was tried (CPace) | step 1 red: "…this code is now spent. If that was not you, someone is guessing." New code |
+| The install script fails on the machine | step 1 stays waiting; under the line: "If the script stops with an install.sh: line, that line says why: fix it and run the same line again while the code is good." (the script's last line is on the machine; it does not reach the app) |
+| A wrong authenticator code, first host | step 2 red, "That code is not right…"; checked here, nothing sent: type it again |
+| A wrong authenticator code, later host | step 2 red: the hosts refused it, "This pairing is spent…" New code |
+| Refused | step 2 red: "You refused it: nothing was added." New code |
+| It joined but does not answer yet | step 3: "Waiting for <host> to answer through the system…" |
+| It has no dun | step 3: "No dun on <host>. Install it…" Install dun; with no release to install from, red: install dun there |
+| The dun install fails | step 3 red: "The install failed: <why>…" Try again |
+| No model | step 4: "dun has no model on <host>: nothing here works until it has one." the model form |
+| The provider refuses the key | under the form: "the provider refused the key (401): check the key…"; the key is cleared, nothing saved |
+| The provider has no such model | "The provider has no model X: it lists …" |
+| The provider does not answer | "no answer from <host>: <why>" |
 
 ## The side bar's data (as built)
 

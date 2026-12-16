@@ -20,6 +20,7 @@ import { b64, equal } from "./bytes";
 import { KeyboardSettings } from "../keymap/KeysUI";
 import { SideBarSettings } from "../nav/SideBarSettings";
 import "./relay.css";
+import "../tiles/hostwin.css";
 import { sendErrors, setSendErrors } from "../debug/reports";
 
 /** The app's own release, or "development build" (docs/relay.md "Updating"). */
@@ -72,8 +73,65 @@ function Buttons({ children }: { children: React.ReactNode }) {
   return <div className="sysButtons">{children}</div>;
 }
 
-/** The first visit: no system in this browser yet. */
+/**
+ * The first visit: no system in this browser yet (the fresh user's story,
+ * docs/dun-acp.md "A window per host"; mockup docs/mockups/hosts.html
+ * "Welcome"). Three steps: make the system (this browser's key and the
+ * authenticator), add the first host (the New host window opens next),
+ * a model and the first session there.
+ */
 export function Onboard() {
+  return (
+    <div className="center sysPage">
+      <div className="sysCard hw" role="main">
+        <div className="hwHead">
+          <h3>Welcome</h3>
+          <span className="hwM">your agents, on your machines, from any browser</span>
+        </div>
+        <div className="nhStep now" data-step="system">
+          <span className="nhN" aria-hidden>
+            1
+          </span>
+          <div className="nhT">
+            <b>Make your system</b>
+            <div className="nhD">This browser gets its own key (it never leaves it). Scan the code into an authenticator: every change to your system (a host, a device) asks for it.</div>
+            <MakeSystem />
+          </div>
+          <span />
+        </div>
+        <div className="nhStep todo">
+          <span className="nhN" aria-hidden>
+            2
+          </span>
+          <div className="nhT">
+            <b>Add your first host</b>
+            <div className="nhD">The machine your agents run on: this laptop, a desktop, a server.</div>
+          </div>
+          <span />
+        </div>
+        <div className="nhStep todo">
+          <span className="nhN" aria-hidden>
+            3
+          </span>
+          <div className="nhT">
+            <b>A model, then your first session</b>
+          </div>
+          <span />
+        </div>
+        <p className="hwNote">Already ran dun-acp on this machine? Open http://localhost:7477 instead: it is a host already, and starts at step 3.</p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Step 1, Make your system: the seam for the systems wiring (docs/relay.md
+ * "Several systems": one origin per system, passkeys, the lock). Today:
+ * create (a name, this device's name, an invite on an invite-only relay),
+ * the authenticator's QR and its code; or join with a code from a device
+ * already in. One component; its one call at the end is app.adopt.
+ */
+function MakeSystem() {
   const [step, setStep] = useState<"choose" | "name" | "totp" | "join">("choose");
   const [sysName, setSysName] = useState("Personal");
   const [devName, setDevName] = useState(guessDeviceName);
@@ -125,6 +183,7 @@ export function Onboard() {
     await app.adopt(made.sys);
     made.secret.fill(0);
     await store.afterSystem();
+    store.openNewHost(); // step 2: the New host window
   };
   const join = async () => {
     const c = parseCode(code);
@@ -146,10 +205,8 @@ export function Onboard() {
   };
 
   return (
-    <div className="center sysPage">
-      <div className="sysCard" role="main">
-        <h1>dun</h1>
-        {step === "choose" && (
+    <div className="sysMake">
+      {step === "choose" && (
           <>
             <p>This app reaches your hosts through an end-to-end encrypted relay: it carries only ciphertext, and keeps no keys.</p>
             <p className="muted small">A system is your devices and hosts. Create one on your first device; join it from the others with a code.</p>
@@ -268,7 +325,6 @@ export function Onboard() {
           </form>
         )}
         {extractable && <p className="muted small">This browser's WebCrypto lacks Ed25519 or X25519, so this device's keys are kept in a form the page can read.</p>}
-      </div>
     </div>
   );
 }
@@ -823,7 +879,7 @@ export function SystemNav({ done }: { done: (f: () => void) => () => void }) {
         <button className="navMore" onClick={done(() => app.openDialog({ kind: "addDevice" }))}>
           Add a device
         </button>
-        <button className="navMore" onClick={done(() => app.openDialog({ kind: "addHost" }))}>
+        <button className="navMore" onClick={done(() => store.openNewHost())}>
           Add a host
         </button>
       </div>

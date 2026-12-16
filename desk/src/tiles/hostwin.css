@@ -1,0 +1,68 @@
+/* A host's window and New host (docs/mockups/hosts.html): signals only, no borders, no chips. */
+.hw { padding: 12px 18px 14px; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+.hwHead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.hwHead h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.hwHead .hwTools { display: flex; gap: 2px; align-self: center; }
+.hw .hwM { font-size: var(--fs-sm); color: var(--faint); white-space: nowrap; }
+.hwHead .hwM { white-space: normal; }
+.hwAcp { display: flex; align-items: center; gap: 10px; padding: 6px 0 4px; font-size: var(--fs-sm); color: var(--muted); flex-wrap: wrap; }
+.hwAcp.warn, .hw .warn { color: var(--wait); }
+.hwFaint, .hw i { font-style: normal; color: var(--faint); }
+.hwNote { margin: 0; padding: 0 0 4px; font-size: var(--fs-xs, 12px); color: var(--faint); max-width: 75ch; }
+.hwWhy { margin: 0; padding: 4px 0 6px; font-size: var(--fs-sm); color: var(--muted); max-width: 75ch; white-space: pre-wrap; }
+.hwQuiet { background: none; border: 0; color: var(--muted); padding: 5px 8px; font: inherit; cursor: pointer; }
+.hwQuiet:hover { color: var(--text); }
+.hwSec .hwHd { display: flex; align-items: center; gap: 6px; width: 100%; padding: 12px 0 3px; background: none; border: 0; color: var(--faint); font: inherit; font-size: var(--fs-xs, 12px); cursor: pointer; text-align: left; }
+.hwChev { transition: transform .1s; flex: none; }
+.hwSec.open .hwChev { transform: rotate(90deg); }
+.hwK { margin-left: auto; font-variant-numeric: tabular-nums; }
+.hwList { list-style: none; margin: 0; padding: 0; }
+.hwR { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; column-gap: 10px; align-items: center; width: 100%; min-height: 28px; padding: 4px 0 4px 2px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; }
+button.hwR { cursor: pointer; }
+.hwR:hover:not(:disabled) { background: var(--hover); }
+.hwR .navSt, .hwR .hwBi { grid-row: 1; grid-column: 1; justify-self: center; width: 11px; height: 11px; color: var(--faint); }
+.hwR .hwBi { width: 13px; height: 13px; }
+.hwR .navSt.waiting, .hwR .navSt.working, .hwR .navSt.plan-working { color: var(--wait); }
+.hwR .navSt.done { color: var(--ok); }
+.hwT { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hwAg.off .hwT { color: var(--faint); }
+.hwStar { background: none; border: 0; padding: 0 2px; font: inherit; color: var(--faint); cursor: pointer; opacity: 0; }
+.hwStar.on { color: var(--wait); opacity: 1; cursor: default; }
+.hwR:hover .hwStar, .hwStar:focus-visible { opacity: 1; }
+.hwStar:disabled:not(.on) { opacity: 0; }
+.hwTg { width: 26px; height: 14px; border-radius: 7px; border: 0; padding: 0; background: var(--chip); position: relative; cursor: pointer; }
+.hwTg::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--faint); }
+.hwTg.on { background: var(--primary); }
+.hwTg.on::after { left: 14px; background: #fff; }
+.hwTg:disabled { opacity: .6; cursor: default; }
+.hwNone { margin: 0; padding: 4px 0 4px 28px; font-size: var(--fs-sm); color: var(--faint); }
+.hwMore { background: none; border: 0; padding: 4px 0 4px 28px; font: inherit; font-size: var(--fs-xs, 12px); color: var(--faint); cursor: pointer; }
+.hwMore:hover { color: var(--text); }
+.hw .linkish { border: 0; background: transparent; padding: 0; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.hw .linkish.warn { color: var(--wait); }
+.hw .linkish:hover:not(:disabled) { color: var(--text); }
+.hwOff .hwSec, .hwOff .hwHead h3 { opacity: .55; }
+.hwOffLine { color: var(--muted); }
+/* the model step */
+.msBox { padding: 4px 0 8px 28px; display: flex; flex-direction: column; gap: 6px; }
+.msFound { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); }
+.msFound li { display: flex; gap: 10px; align-items: center; }
+.msForm { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.msForm input { min-width: 0; flex: 1 1 160px; }
+.msButtons { display: flex; gap: 6px; margin-left: auto; }
+.msForm .hostErr { flex-basis: 100%; }
+/* New host: the steps */
+.nhStep { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 0; }
+.nhN { width: 20px; height: 20px; border-radius: 50%; background: var(--chip); color: var(--muted); font-size: 12px; display: flex; align-items: center; justify-content: center; }
+.nhStep.ok .nhN { background: none; color: var(--ok); }
+.nhStep.now .nhN { background: var(--primary); color: #fff; }
+.nhStep.bad .nhN { background: none; color: var(--bad); }
+.nhStep.todo { opacity: .55; }
+.nhT b { font-weight: 400; color: var(--text); }
+.nhT .nhD { font-size: var(--fs-xs, 12px); color: var(--faint); margin-top: 2px; }
+.nhLine { margin: 8px 0 0; background: var(--field); padding: 8px 10px; border-radius: 6px; font: 12px var(--font-mono); color: var(--text); white-space: pre-wrap; word-break: break-all; }
+.nhForm { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.nhForm input { flex: 1 1 140px; min-width: 0; }
+.nhForm .msButtons { margin-left: auto; }
+.nhForm .hostErr { flex-basis: 100%; }
+.pDrawer .hwR, .pBody .hwR { min-height: 42px; }

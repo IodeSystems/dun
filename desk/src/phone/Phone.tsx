@@ -27,7 +27,8 @@ import { setFallback, useBackLayer, useDeskLayers } from "../back";
 import * as store from "../store";
 import { Switcher } from "../Switcher";
 import { FilesTile } from "../tiles/FilesTile";
-import { HostsTile } from "../tiles/HostsTile";
+import { HostWindow } from "../tiles/HostWindow";
+import { NewHost } from "../tiles/NewHost";
 import { SessionTile } from "../tiles/SessionTile";
 import { SettingsSheet } from "../forms/Settings";
 import { newTab } from "../term/open";
@@ -54,7 +55,8 @@ function look(st: store.State, id: string): Look {
   const w = st.wins[id];
   if (!w) return { title: "…", sub: "", dot: "none" };
   const title = winTitle(w, st.host, st.sessions);
-  if (w.kind === "hosts") return { title, sub: st.hosts.map((h) => h.name).join(", "), dot: "none" };
+  if (w.kind === "host") return { title, sub: st.hosts.find((h) => h.name === w.host)?.reachable === false ? "offline" : "host", dot: "none" };
+  if (w.kind === "newhost") return { title, sub: "Set up a host", dot: "none" };
   if (w.kind === "debug") return { title, sub: "Network, rendering, timings, errors", dot: "none" };
   if (w.kind === "editor") return { title, sub: w.path, dot: editor.hooks.status?.(w.host, w.path) ?? "none" };
   if (w.kind === "files") return { title, sub: w.path, dot: "none" };
@@ -280,8 +282,10 @@ export function Phone() {
           <EmptyDesk />
         ) : (
           <div key={cur} className={"pWin " + (pull ? "" : anim)} style={pull ? { transform: `translateX(${pull / 4}px)` } : undefined} onAnimationEnd={() => setAnim("")}>
-            {win.kind === "hosts" ? (
-              <HostsTile />
+            {win.kind === "host" ? (
+              <HostWindow host={win.host} />
+            ) : win.kind === "newhost" ? (
+              <NewHost />
             ) : win.kind === "debug" ? (
               <DebugTile />
             ) : win.kind === "editor" ? (
@@ -352,7 +356,7 @@ function Overview({ st, cur, onPick, onClose, onDone }: { st: store.State; cur?:
               store.openHosts("tab");
             }}
           >
-            Hosts &amp; agents
+            Hosts
           </button>
         </div>
       ) : (
@@ -442,21 +446,13 @@ function Card({ st, id, current, onPick, onClose }: { st: store.State; id: strin
         <span className="mono muted small pCardSub">{l.sub}</span>
         {l.dot === "waiting" && <span className="pWait">Waiting on you</span>}
         {w?.kind === "session" && <SessionPreview s={s} />}
-        {w?.kind === "hosts" && (
+        {w?.kind === "host" && (
           <span className="pPrev">
-            {st.hosts.flatMap((h) =>
-              h.reachable
-                ? h.agents.map((a) => (
-                    <span key={h.name + "/" + a.name} className="pLine">
-                      {agentLabel(a)} @ {h.name} <span className="muted">· {st.conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started")}</span>
-                    </span>
-                  ))
-                : [
-                    <span key={h.name} className="pLine">
-                      {h.name} <span className="muted">· unreachable</span>
-                    </span>,
-                  ],
-            )}
+            {(st.hosts.find((h) => h.name === w.host)?.agents ?? []).map((a) => (
+              <span key={a.name} className="pLine">
+                {agentLabel(a)} <span className="muted">· {st.conns[connKey(w.host, a.name)] ?? (a.running ? "running" : "not started")}</span>
+              </span>
+            ))}
           </span>
         )}
         {w?.kind === "editor" && (

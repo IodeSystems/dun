@@ -92,6 +92,7 @@ export interface NavModel {
   today: NavSession[]; // Today: active since local midnight, newest first
   earlier: NavSession[]; // Earlier: the rest, newest first, EARLIER_MAX at most
   earlierCount: number; // Earlier's heading: every one it holds, listed or not
+  every: NavSession[]; // every session the sections hold, Earlier uncapped: a host's window lists its host's
   all: number; // every session known (the desk's, the hosts' logs, the favorites): "All sessions · N"
   spent: string; // today's spend, the last line's ("$6.05"); "" when nothing is known (todaySpend)
   scheduled: NavLoop[]; // the hosts' loops, as each host sent them (soonest first)
@@ -331,7 +332,7 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
 
   const windows: NavWin[] = [];
   for (const w of Object.values(st.wins)) {
-    if (w.kind === "session" || !wm.leafOf(st.layout, w.id)) continue;
+    if (w.kind === "session" || w.kind === "host" || w.kind === "newhost" || !wm.leafOf(st.layout, w.id)) continue; // a host's window: its row under Hosts
     const detail = w.kind === "terminal" ? w.cwd : w.kind === "files" || w.kind === "editor" ? w.path : w.kind === "browser" ? w.host : w.kind === "preview" ? (w.port ? `localhost:${w.port}${w.urlPath ?? "/"}` : (w.path ?? "")) : "";
     windows.push({ id: w.id, kind: w.kind, win: w, title: winTitle(w, st.host), detail, current: w.id === focused, shown: shownIds.has(w.id) });
   }
@@ -357,6 +358,7 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
     today,
     earlier: earlierAll.slice(0, EARLIER_MAX),
     earlierCount: earlierAll.length,
+    every: [...waiting, ...pinned, ...today, ...earlierAll],
     all: known.size,
     spent: todaySpend([...waiting, ...pinned, ...today], now),
     scheduled,

@@ -7938,3 +7938,45 @@ docs/multi-host.md "Sharing providers and MCP servers" and dun-acp.md
   (a peer provider or a `<host>:<id>` server has no definition there).
 - **Withdrawing cuts what is under way.** A streamed answer is cut, not
   let finish, and MCP sessions end: a withdrawal is taken as "stop now".
+
+
+## A window per host: what the issue left open (2026-12-15)
+
+aw4 issue i_1m9ykndjf8sfbj18z8dq9d; docs/dun-acp.md "A window per host
+(as built)".
+
+- **Approve after the machine reports.** The mockup approves first; today
+  an approval is the authenticator's code on the entry that adds the
+  host, and the entry needs the host's key, which arrives with its hello.
+  A code taken up front would be stale (30 s) by the time an install
+  finishes. So Approve is step 2, with the name, and is one component
+  (`ApproveStep`) and one call for the systems wiring to move up.
+- **The first host's code is checked in the browser** before it is sent
+  (the app holds that secret until a host has it), so a typo is retried
+  on the same pairing; a later host's code is checked by the system's
+  hosts, and a refusal spends the pairing (flows.ts closes the channel).
+- **Upgrade waits for the turns in flight on the gateway**, not in the
+  desk: `POST /host/upgrade` polls the served sessions every 2 s (at most
+  2 h) and then starts the update timer's unit, so closing the desk does
+  not lose it. Sessions dund holds are not counted: dund's own upgrade
+  waits for them.
+- **Hidden is per host, in the gateway's home** (`agents-hidden.json`),
+  like the default (`agents-settings.json`), so every desk of the host
+  agrees. The default cannot be hidden (New session would start with an
+  agent it does not offer): star another first.
+- **Today's spend in the header is the desk's sum** of this host's rows
+  (the side bar's rule: a session active today counts in full), not a
+  gateway figure: the rows already carry each session's cost.
+- **MCP health is what the gateway knows**: an mcpx server's runner state;
+  an inline server runs in each session's agent, so the window says "in
+  each session" rather than guess. A server's version is not shown: the
+  gateway learns it only from a running server's initialize, which it
+  does not keep. A 401 or 403 in a failed start reads as "sign in again".
+- **A model from another host is not offered yet**: provider sharing is
+  the routing issue's (docs/mockups/routing.html). The model step offers a
+  local server (loopback ports of Ollama, LM Studio, llama.cpp, vLLM) or a
+  URL and key, and checks the key with the provider's `/models` before
+  saving, so a refused key is said and nothing is written.
+- **Host windows are not listed under Windows** in the side bar: the
+  host's row under Hosts opens it.
+

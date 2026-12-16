@@ -28,7 +28,8 @@ import { ForkAsk } from "./SessionList";
 import { CloseDialog } from "./close/CloseAsk";
 import { Switcher } from "./Switcher";
 import { FilesTile } from "./tiles/FilesTile";
-import { HostsTile } from "./tiles/HostsTile";
+import { HostWindow } from "./tiles/HostWindow";
+import { NewHost } from "./tiles/NewHost";
 import { newTab } from "./term/open";
 import { SessionTile } from "./tiles/SessionTile";
 import { tabPress, TabDragLayer } from "./tiles/TabDrag";
@@ -341,10 +342,12 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
         <Boundary key={active} where={win?.kind ?? "tile"}>
         {!win ? null : popped[active] && !alone ? (
           <Popped id={active} title={titleOf(active)} />
-        ) : win.kind === "hosts" ? (
-          <Prof id="hosts">
-            <HostsTile />
+        ) : win.kind === "host" ? (
+          <Prof id="host">
+            <HostWindow host={win.host} />
           </Prof>
+        ) : win.kind === "newhost" ? (
+          <NewHost />
         ) : win.kind === "debug" ? (
           <DebugTile />
         ) : win.kind === "editor" ? (
