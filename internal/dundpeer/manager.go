@@ -129,6 +129,10 @@ type Manager struct {
 	cands    []Candidate
 	closed   bool
 
+	streams map[string]StreamHandler // by type (stream.go)
+	stMu    sync.Mutex
+	st      map[stKey]*Stream
+
 	fwdMu    sync.Mutex
 	fwd      map[fwdKey]*fwdEnd
 	fwdNext  atomic.Uint64
@@ -164,7 +168,8 @@ func Open(c Config) (*Manager, error) {
 		forward: !c.NoForward, candFn: c.Candidates, ifsFn: c.Interfaces,
 		id: id, peers: ps, links: map[string]*Link{}, sids: map[string][]byte{}, lastErr: map[string]string{},
 		pending: map[string]*pending{}, tries: map[string][]time.Time{}, keepers: map[string]chan struct{}{},
-		conns: map[Conn]bool{}, hsHosts: map[string]int{}, hsMax: hsMax, hsPer: hsPerHost, handlers: map[string]Handler{}, fwd: map[fwdKey]*fwdEnd{}, fwdOpens: map[string][]time.Time{}}
+		conns: map[Conn]bool{}, hsHosts: map[string]int{}, hsMax: hsMax, hsPer: hsPerHost, handlers: map[string]Handler{}, fwd: map[fwdKey]*fwdEnd{}, fwdOpens: map[string][]time.Time{},
+		streams: map[string]StreamHandler{}, st: map[stKey]*Stream{}}
 	if m.protoMin == 0 {
 		m.protoMin = ProtoMin
 	}
@@ -208,6 +213,7 @@ func Open(c Config) (*Manager, error) {
 	m.handlers[ReqPing] = func(context.Context, *Link, json.RawMessage) (any, error) {
 		return map[string]any{"pong": true}, nil
 	}
+	m.handlers[ReqStreamOpen] = m.stOpenHandler
 	if m.forward {
 		m.handlers[ReqFwdOpen] = m.fwdOpenHandler
 		m.handlers[ReqPeerList] = m.peerListHandler
@@ -335,6 +341,9 @@ func (m *Manager) hello() Hello {
 	defer m.mu.Unlock()
 	caps := []string{ReqHello}
 	for t := range m.handlers {
+		caps = append(caps, t)
+	}
+	for t := range m.streams {
 		caps = append(caps, t)
 	}
 	sort.Strings(caps)
