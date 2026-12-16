@@ -7,6 +7,7 @@ package acpgw
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,9 +17,11 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -218,7 +221,10 @@ func fileError(w http.ResponseWriter, err error) {
 // serveFiles is the file API:
 //
 //	GET /fs/roots              the session roots
-//	GET /fs/list?path=DIR      a directory's entries
+//	GET /fs/list?path=DIR      a directory's entries, plus a "git" section
+//	                           (branch, files changed against HEAD) when the
+//	                           directory is inside a repository, and none
+//	                           when it is not
 //	GET /fs/file?path=FILE     {path, content, version}
 //	PUT /fs/file?path=FILE     {content, version} → {version}; 409 with the
 //	                           disk's {version, content} when version is
@@ -272,6 +278,117 @@ type dirEntry struct {
 	Link bool   `json:"link,omitempty"`
 }
 
+// gitInfo is the /fs/list "git" section: the browsed directory's git state.
+// Root is the repository's top level (a browsed directory can be one, or be
+// inside one, or inside several: the nearest repository is the one named).
+// Changed lists the files the working tree differs from HEAD, with each
+// file's porcelain status against it, untracked files included; paths are
+// relative to Root, slashes for paths. Branch is the branch the repository
+// has checked out, "" when it is detached.
+type gitInfo struct {
+	Branch    string      `json:"branch"`
+	Root      string      `json:"root"`
+	Changed   []gitChange `json:"changed"`
+	Truncated bool        `json:"truncated,omitempty"`
+}
+
+type gitChange struct {
+	Path   string `json:"path"`
+	Status string `json:"status"`
+}
+
+// maxGitChanged bounds the changed list: it rides one listing response, so a
+// tree dirtier than this is truncated, said so.
+const maxGitChanged = 2000
+
+// gitSafe are the settings every git read here runs with: fsmonitor off and
+// submodules never described, so a repository's own config cannot have git
+// run commands (a fsmonitor hook, a submodule's diff) on `git status`;
+// --no-optional-locks keeps the read from refreshing the index, so a read
+// changes nothing; quotePath off so porcelain prints paths raw — C-quoting
+// them would hand parsePorcelain a mangled name.
+var gitSafe = []string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.ignoreSubmodules=all", "-c", "core.quotePath=false"}
+
+func gitRun(dir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", append(append([]string{}, gitSafe...), args...)...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+// gitState is the browsed directory's git state, or nil when the directory
+// is not inside a repository (or git cannot read one): the listing then
+// carries no "git" section at all, and raises no error.
+func gitState(dir string) *gitInfo {
+	top, err := gitRun(dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil
+	}
+	root := strings.TrimSpace(top)
+	if root == "" {
+		return nil
+	}
+	// --untracked-files=all: every untracked file is listed with its own
+	// status; the default would collapse a wholly untracked directory into
+	// one entry for the directory.
+	out, err := gitRun(root, "status", "--porcelain", "-b", "--untracked-files=all")
+	if err != nil {
+		return nil
+	}
+	info := &gitInfo{Root: root, Changed: []gitChange{}}
+	for _, line := range strings.Split(out, "\n") {
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, "## "):
+			info.Branch = branchName(strings.TrimPrefix(line, "## "))
+		case len(info.Changed) >= maxGitChanged:
+			info.Truncated = true
+		default:
+			info.Changed = append(info.Changed, parsePorcelain(line))
+		}
+	}
+	return info
+}
+
+// branchName is the "## " header's branch: "main...origin/main" and
+// "main [ahead 1]" both name "main". Git branch names cannot contain "..",
+// so cutting at the first "..." cannot cut into a real branch name. A
+// detached HEAD has no branch, and gets "".
+func branchName(h string) string {
+	if rest, ok := strings.CutPrefix(h, "No commits yet on "); ok {
+		h = rest
+	}
+	if i := strings.IndexAny(h, " (["); i >= 0 {
+		h = h[:i]
+	}
+	if i := strings.Index(h, "..."); i >= 0 {
+		h = h[:i]
+	}
+	if strings.HasPrefix(h, "HEAD") {
+		return ""
+	}
+	return h
+}
+
+// parsePorcelain splits one status line into its status code and path. A
+// rename names both ends ("R  old -> new"); the path kept is the
+// destination, the file the change lands on.
+func parsePorcelain(line string) gitChange {
+	if len(line) < 4 {
+		return gitChange{Status: strings.TrimSpace(line)}
+	}
+	p := strings.TrimSpace(line[3:])
+	if i := strings.LastIndex(p, " -> "); i >= 0 {
+		p = p[i+4:]
+	}
+	return gitChange{Path: p, Status: line[:2]}
+}
+
 func (s *Server) fsList(w http.ResponseWriter, p string) {
 	real, err := confine(p, s.roots())
 	if err != nil {
@@ -294,7 +411,13 @@ func (s *Server) fsList(w http.ResponseWriter, p string) {
 		}
 		out = append(out, d)
 	}
-	writeJSON(w, 200, map[string]any{"path": p, "entries": out})
+	res := map[string]any{"path": p, "entries": out}
+	// The git section: the directory's own repository's state, when it is
+	// inside one. Not a repository is no answer, not an error.
+	if g := gitState(real); g != nil {
+		res["git"] = g
+	}
+	writeJSON(w, 200, res)
 }
 
 func (s *Server) fsWrite(w http.ResponseWriter, r *http.Request, p string) {
