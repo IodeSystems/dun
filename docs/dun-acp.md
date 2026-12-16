@@ -5538,6 +5538,199 @@ What the window shows for each failure (tested in `freshuser.test.tsx` and
 | The provider has no such model | "The provider has no model X: it lists …" |
 | The provider does not answer | "no answer from <host>: <why>" |
 
+## Trust: the one elevation (as built)
+
+aw4 issue i_1m9zs2qc08c3can1bpjyec ("Offer and recommend running dun-acp
+as a separate unprivileged user"); Carl's "sudo once, with trust" and
+"trust first". dun-acp can run as a user of its own (`dun`), confined to
+the folders its person grants it. Making that user, its service and its
+grants needs root. Root is asked for **once**, at install, and that one
+elevation sets up **trust** (agentkit's `trust`, at go.mod's agentkit).
+Every later privileged step is a **trust run**: a script shipped in the
+release, pinned by its sha256, that the person approves and root runs.
+There is one code path for it, and no other way to root.
+
+### What each install exposes (the security note)
+
+- **As your own user** (the default line, no `--user`): no root at all.
+  dun-acp and its agents can reach everything your account can: your
+  files, git credentials, SSH and GPG keys, cloud logins, browser
+  profiles. The desk labels this "your own user · less isolated".
+- **As a separate user** (`--user dun`, recommended): dun-acp runs as
+  `dun`, a system user with no login shell, in its own home
+  (`/var/lib/dun` on Linux, `/var/dun` on a Mac). Its service is
+  sandboxed (below). It reaches only the folders you grant it, through
+  ACLs, and never your secret folders (below). Root changes only through
+  runs you approve.
+- **What does not carry over** to a separate user: your git credentials,
+  your MCP servers' logins, dun's provider keys and your browser. They are
+  yours, and the point is that it cannot read them. Log in again as `dun`
+  where it needs them (an MCP server's sign-in, a provider key in the
+  model step). The Security window lists what that user holds.
+- **What a separate user still can do**: everything with the folders
+  granted to it, and its own home. A run that root makes runs only a
+  shipped script, with arguments the gateway checked against the
+  script's own checks. A grant needs this device's signature, which the
+  host never has.
+
+### The one elevation
+
+`install.sh --pair CODE --relay URL --user dun` (`internal/relay/
+install.sh`) downloads dun-acp's release and checks its signature and
+sha256 as before. The `dun-acp_<os>_<arch>.tar.gz` now carries `trust`
+too (Makefile `archives`). Then it writes the shipped scripts out
+(`dun-acp trust scripts DIR`) and runs `sudo sh trust-setup.sh …` (or
+doas, or pkexec; a Mac asks for the password). That is the only root it
+asks for. `trust-setup.sh` (`internal/hosttrust/scripts/`):
+
+1. checks that it is root, that the person is not root, and that the user
+   is not the person;
+2. installs `/usr/local/bin/trust` and the queue's drain
+   (`/usr/local/libexec/dun-acp-trust-drain`);
+3. creates the user (`user-create.sh`: `useradd --system`, no shell; on a
+   Mac, `dscl` with a uid in 400–499);
+4. installs dun-acp in `$home/.local/bin`, and the queue
+   `/var/lib/dun-acp-trust/queue` (`root:dun 1730`);
+5. pairs as the user (`runuser -u dun -- dun-acp pair …`);
+6. links trust. As the user, `dun-acp trust link` writes the gateway's
+   `trust.json` and its link key, and prints the exec config. That config
+   is pinned to the system's first device, for root runs on this host
+   only, with no secrets, for at most 15 minutes. It goes to
+   `/etc/trust/exec-link.json` (0600). `trust exec --init` makes trust
+   exec's own key, and `dun-acp trust host-key` tells the gateway that
+   key;
+7. installs the hardened service (`service-install.sh`), the queue's path
+   unit (`dun-acp-trust.path`, `DirectoryNotEmpty=`, which runs the
+   drain), and a sudoers line for the person only:
+   `carl ALL=(root) NOPASSWD: /usr/local/bin/trust exec *`, checked with
+   `visudo -cf`. The dun user has no sudo, and its service has
+   `NoNewPrivileges`.
+
+### A run
+
+The gateway embeds a trust **Authority** (`internal/hosttrust`
+`Service`; Embedded, on the system's primary host: other hosts would
+dial it, Delegated, which is a seam). Its socket is
+`$DUN_ACP_HOME/trust.sock`, and its runs are kept in `trust-runs.json`
+and its audit in `trust-audit.jsonl`.
+
+1. **Ask**: the desk's `POST /host/trust/ask {"step", "arg"}`. The step
+   is grant, revoke, restart, remove-service or remove-user (and
+   `BuildStep`: install a build by its approved sha256). Each maps to a
+   shipped script with fixed arguments. A folder is checked by the
+   script's own rules first (`CheckFolderForm`, `Denied`), so a refusal
+   comes back before anything is approved. The policy accepts only a run
+   of a shipped script, on this host, as root, with no secrets. It
+   answers the run, pending, with its draft: the grant's canonical bytes,
+   the domain, and the key that must sign.
+2. **The system's approval**: the desk proposes a system change, op
+   `set`, subject `trust.<HostID[:16]>`, value
+   `{"request", "grant": sha256(canon), "step", "summary"}`, approved at
+   that host with the passkey or the authenticator's code (Approve with
+   `at`). History has it. This is the run's Fresh vouch:
+   `hosttrust.ApprovedIn` requires that change, approved, by the device
+   the grant is pinned to, naming this request and this grant.
+3. **The device's signature**: the desk signs domain ‖ canon with this
+   device's key (`relayApp.deviceSign`, the system's Ed25519 device key,
+   the pinned ExternalSigner), then sends `POST /host/trust/approve
+   {"id", "canon", "sig"}`. The Authority checks it (`ApproveSigned`) and
+   hands the run to the queue, as a file named by its id.
+4. **Root runs it**: the path unit's drain runs `trust exec ID` for each
+   plain id. trust exec claims the run over the gateway's link, checks
+   the grant against its pins (the device's key, the scope), checks the
+   script's sha256, and runs the script in a clean environment. Then it
+   reports the result, which the run shows. A restart is delayed 10 s
+   (`systemd-run --on-active=10`) so the report goes out first.
+
+### The scripts (sha-pinned, shipped)
+
+POSIX sh in `internal/hosttrust/scripts/`, embedded in dun-acp, each run
+by its sha256 (`hosttrust.Scripts`, `RunScriptBySHA`). Tested with a fake
+root and command shims in `scripts_test.go`.
+
+- `service-install.sh`: the system unit, `User=dun`, `Group=dun`,
+  `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=tmpfs`,
+  `ReadWritePaths=<home> <queue>`, `PrivateTmp=yes`,
+  `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`,
+  `ProtectControlGroups=yes`, `RestrictSUIDSGID=yes`,
+  `LockPersonality=yes`, `UMask=0077`. With it come an empty grants
+  drop-in (`dun-acp.service.d/grants.conf`), the restart-on-update path
+  unit, and the update timer. On a Mac it is a LaunchDaemon with
+  `UserName`.
+- `folder-grant.sh` / `folder-revoke.sh`: an ACL for the user (`setfacl
+  -R -P -m u:dun:rwX`, the default ACL too, `--x` on the parents up to
+  the home; `chmod +a` on a Mac), and a `BindPaths=` line in the drop-in
+  (with `ProtectHome=tmpfs` the folder is the only one of the home it
+  sees). Refused: the home itself; a symlink at any component; a folder
+  the person does not own; system folders (`/etc`, `/home`, `/Users`, …);
+  and the deny list (`.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`,
+  `.password-store`, `.config/gh`, `.config/dun-acp`, `.local/share/
+  keyrings`, `Library`, …).
+- `service-restart.sh`, `service-remove.sh`, `user-create.sh`,
+  `user-remove.sh` (refused while its service is there; its home is
+  kept), `build-install.sh` (a release archive in the user's home, by its
+  approved sha256).
+- `trust-setup.sh` and `trust-drain.sh` are not runs: the one elevation,
+  and root's drain.
+
+### The routes
+
+`GET /h/<host>/host` gains `"isolation": {"user", "separate", "person",
+"folders"}`. `GET /h/<host>/host/trust` (`internal/acpgw/trust.go`):
+
+```json
+{"isolation": {"user": "dun", "separate": true, "person": "carl", "folders": 1},
+ "linked": true, "hostKey": true, "host": "box", "unit": "dun-acp",
+ "subject": "trust.0123456789abcdef", "device": "<base64>",
+ "steps": ["grant", "revoke", "restart", "remove-service", "remove-user"],
+ "scripts": [{"name": "folder-grant.sh", "sha256": "…", "run": true}],
+ "machine": {"folders": ["/home/carl/src/dun"], "hardening": ["User=dun", "NoNewPrivileges=yes"], "installed": true},
+ "runs": [{"id", "state", "script", "sha256", "args", "summary", "created",
+           "decided", "ended", "draft": {"key", "domain", "canon", "sha256"},
+           "result": {"exit_code", "stdout", "stderr", "error"}}],
+ "profiles": {"minimum": ""}}
+```
+
+`POST /host/trust/ask {"step", "arg"}`, `/approve {"id", "canon", "sig"}`
+(base64) and `/deny {"id", "reason"}` answer the run. A host as its
+person's own user answers 409 to these; a step the scripts refuse
+answers 400. With no system approval, a bad signature or a stale draft,
+`/approve` answers 409. `profiles.minimum` is the seam for the sessions'
+box profiles (aw4 i_1m9zsm0bh0bznfmgm0s9qp): the window says "sessions:
+box profile minimum —" until that build sets it.
+
+### The desk
+
+- **The host window** has one line, "runs as dun · 3 folders ·
+  Security…" (or "runs as carl, your user"), which opens **Security**.
+- **Security** (`{kind: "hostsec", host}`, id `hostsec:<host>`,
+  `tiles/HostSecurity.tsx`, `tiles/hostsec.ts`) shows:
+  - which user the host runs as, and what that exposes;
+  - Can reach: the folders, each with Remove, and Add folder (asked,
+    then approved: Refuse on the left, Approve on the right);
+  - Sandbox: the unit's lines;
+  - Privileged changes: the runs;
+  - Held by dun: MCP logins and provider keys, and what does not carry
+    over;
+  - Trust: linked or not, the scripts with their sha256, and "Remove the
+    helper", a command shown with Copy, since removing it is root's;
+  - the profile seam line.
+
+  A host as your own user offers "Set up a separate user…" (New host).
+- **New host** offers the separate user first. Its line has `--user dun`
+  and says it asks for root once; "Run it as your own user instead" is
+  the less-isolated line. The steps are then: run (trust first), approve,
+  **Its folders** (Add folder… opens Security; it ticks when one is
+  granted; your own user is "less isolated"), dun, the model, the first
+  session.
+
+Not built: moving a host that runs as its person to a separate user in
+place (aw4 i_1m9zv41wdeactx7wd5x3jw: today it is installing again with `--user`);
+more than one device pinned; the split key and the Trust window (aw4
+i_1m9zsy82t3cqk03tn4ctm9); Delegated Authorities on other hosts.
+docs/decisions.md "Trust, the one elevation: what was left open" has the
+reasons.
+
 ## The side bar's data (as built)
 
 Carl's mockup (docs/mockups/sidebar.html, "Proposed") draws every session,

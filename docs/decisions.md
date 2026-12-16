@@ -8369,3 +8369,94 @@ with no system.
 - **The owner, not the desk, says "in a system".** The dialog goes by the
   owner's `/shares` `system` (what dund enforces); a desk not in that
   system cannot approve, and Approve says why.
+
+
+## Trust, the one elevation: what was left open (2026-12-16)
+
+docs/dun-acp.md "Trust: the one elevation". aw4 i_1m9zs2qc08c3can1bpjyec,
+with Carl's "sudo once, with trust" and "trust first". The coordinator then
+moved it onto agentkit/trust: the authority is embedded on the primary
+host, each step is a run of a sha-pinned shipped script, and no custom
+helper is used.
+
+- **No dun-acp-root helper.** An earlier draft (commit 7c5e62b2) had
+  dun's own root helper: a verb whitelist, a caller check, sudoers and
+  polkit generators, and a forwarder. agentkit's `trust exec` already is
+  that narrow path. It reads only root's config, checks a signed grant
+  against its pins and scope, checks the script's sha256 and runs it in a
+  clean environment. Two root paths would be two things to audit. What
+  stays of the draft is the content of the scripts (the unit's sandbox,
+  the grants drop-in, the plists, the folder confinement) and their
+  tests.
+- **internal/acpsys/trust.go is dropped, all of it.** Its ReadLink and
+  VerifyTrust checked that the link and the grant were the system's.
+  Trust's own pins (the device key, the scope, in root's
+  `exec-link.json`) and the device's signature over the grant cover that.
+  The only system-side check left is that the approval change is in the
+  log, approved, by the pinned device, and names this request and grant.
+  That is an ordinary `OpSet` read by `hosttrust.ApprovedIn`, so acpsys
+  needs no new code. The hostlog changes of the draft (a bound passkey
+  challenge, a TOTP MAC, a refusal of other hosts' `trust.*`) went with
+  it; they belong to the split-key build if anywhere.
+- **The pinned key is the device's, as an ExternalSigner.** A key on the
+  gateway would let a compromised gateway (the very user being confined)
+  sign its own root runs. The device's Ed25519 key never reaches the
+  host. Its scope is narrow: root runs on this host, no secrets, at most
+  15 minutes. Only the system's first device is pinned (Draft picks the
+  first external key that covers the run: agentkit gap below). Carl's
+  split key (part on the primary host, part on the device under the
+  passkey) is the next build, i_1m9zsy82t3cqk03tn4ctm9.
+- **Two halves to an approval, on purpose.** The system's change (passkey
+  or the authenticator's code, at that host) is the Fresh vouch and the
+  History entry. The device's signature over the grant is what root
+  checks. Either alone is not enough. A stolen session can't sign, and a
+  device can't run anything the system didn't approve and log.
+- **A queue, not sudo, between the gateway and root.** The gateway runs
+  as `dun` with `NoNewPrivileges`, so it can't sudo, and it shouldn't be
+  able to. It drops the approved run's id in a `root:dun 1730` queue. A
+  root path unit runs `trust exec ID` for each plain id. Who calls trust
+  exec doesn't matter, since it checks the grant. The person's sudoers
+  line (`trust exec *`) is for the person running a run by hand.
+- **Restarts are delayed 10 s, and runs are kept on disk.** A grant
+  restarts the service it is reported to. The delay lets trust exec's
+  report land, and `trust-runs.json` keeps the run's state across the
+  restart.
+- **The gateway checks a folder before asking.** `CheckFolderForm`
+  mirrors the script's plain-path rules and deny list (a test keeps them
+  equal), so a `~/.ssh` is refused with words before an approval is spent
+  on it. The script checks again as root: ownership, symlinks, system
+  folders. That second check is the one that counts.
+- **The separate user is the host's isolation, not a session profile.**
+  agentkit/isolation's box profiles confine a session. The separate user
+  confines the whole host, and the two compose. So the window says "runs
+  as dun / your user", and `profiles.minimum` is a seam for
+  i_1m9zsm0bh0bznfmgm0s9qp, not a second Profile type.
+- **The current-user install stays the default line, and the setup
+  recommends the separate user.** `install.sh` without `--user` is
+  unchanged (no root). New host shows `--user dun` first, with "Run it as
+  your own user instead", labelled less isolated.
+- **"Remove the helper" is a command, not a run.** Removing trust exec
+  through a trust run would remove the thing running it. The window shows
+  the root command with Copy.
+- **Moving an existing host to a separate user is not built.** It needs a
+  migration of sessions, keys and the pairing, so it is a follow-up
+  issue (aw4 i_1m9zv41wdeactx7wd5x3jw). Today, install again with `--user`.
+
+agentkit gaps, which this build does not work around (for the agentkit
+session):
+
+- choosing the external key a Draft is for (`Authority.DraftWith(ctx, id,
+  d, keyID)`, or `Decision.Key`), so more than one device can be pinned;
+- a file-backed `Store` (`trust.NewFileStore(path)`), where dun wraps
+  `MemStore` and saves the JSON;
+- `ExecConfig` exported from package trust with `ParseExecConfig`/
+  `Validate`, where dun mirrors its JSON in `hosttrust.ExecLink`;
+- `trust exec --init --json`, where the setup parses "host …, link key
+  …";
+- a root-side claimer that needs no sudo caller (`trust exec --serve`, or
+  `--watch DIR`), where dun uses a queue directory, a path unit and a
+  drain script;
+- adding a device's key to the pins after setup, through key lists, for
+  a second device;
+- Delegated Authorities dialing the primary host's over the system's
+  links (a seam here).

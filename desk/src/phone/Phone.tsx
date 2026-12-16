@@ -30,6 +30,7 @@ import { Switcher } from "../Switcher";
 import { FilesTile } from "../tiles/FilesTile";
 import { HostWindow } from "../tiles/HostWindow";
 import { NewHost } from "../tiles/NewHost";
+import { HostSecurity } from "../tiles/HostSecurity";
 import { Devices } from "../tiles/Devices";
 import { SessionTile } from "../tiles/SessionTile";
 import { SettingsSheet } from "../forms/Settings";
@@ -59,6 +60,7 @@ function look(st: store.State, id: string): Look {
   const title = winTitle(w, st.host, st.sessions);
   if (w.kind === "host") return { title, sub: st.hosts.find((h) => h.name === w.host)?.reachable === false ? "offline" : "host", dot: "none" };
   if (w.kind === "newhost") return { title, sub: "Set up a host", dot: "none" };
+  if (w.kind === "hostsec") return { title, sub: "Its user, folders and privileged changes", dot: "none" };
   if (w.kind === "devices") return { title, sub: "The system's devices and hosts", dot: "none" };
   if (w.kind === "debug") return { title, sub: "Network, rendering, timings, errors", dot: "none" };
   if (w.kind === "editor") return { title, sub: w.path, dot: editor.hooks.status?.(w.host, w.path) ?? "none" };
@@ -289,6 +291,8 @@ export function Phone() {
               <HostWindow host={win.host} />
             ) : win.kind === "newhost" ? (
               <NewHost />
+            ) : win.kind === "hostsec" ? (
+              <HostSecurity host={win.host} />
             ) : win.kind === "devices" ? (
               <Devices />
             ) : win.kind === "debug" ? (

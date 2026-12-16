@@ -493,6 +493,12 @@ export async function vouchMembers(members: Bytes[]) {
   await vouch(sys.relay, await relaySystemID(sys.id), k.sign, members);
 }
 
+/** This device's signing key: its public half (base64) and a signature over msg (a trust run's grant: the domain and the canonical bytes). */
+export async function deviceSign(msg: Uint8Array): Promise<{ pub: string; sig: Uint8Array }> {
+  const k = (await deviceKeys()).sign;
+  return { pub: b64(k.pub), sig: await k.sign(msg) };
+}
+
 /** The key to prove membership with when opening a code (an invite-only relay), else none. */
 export async function memberKey() {
   if (!(st.admission?.invite ?? st.invite)) return undefined;
@@ -1036,11 +1042,15 @@ export interface ChangeHandle {
  * host's refusal is its answer (not asked of another); a broken tunnel,
  * or a host that is behind, and the next is tried.
  */
-export async function startChange(ask: Ask, avoid?: string): Promise<ChangeHandle> {
+export async function startChange(ask: Ask, avoid?: string, only?: string): Promise<ChangeHandle> {
   const k = await deviceKeys();
   return withSys(async (sys, hosts, id) => {
-    const on = hosts.filter((h) => isOpen(h.mailbox));
+    // only: the one host it must be approved at (a trust run's approval is
+    // its own host's: docs/dun-acp.md "Trust: the one elevation"), by its
+    // system name or its mailbox.
+    const on = hosts.filter((h) => isOpen(h.mailbox) && (!only || h.mailbox === only || h.name === only));
     const order = [...on.filter((h) => h.mailbox !== avoid), ...on.filter((h) => h.mailbox === avoid)];
+    if (!order.length && only) throw new SysError(503, `${only} is not on to approve the change: it has to be approved at ${only} itself. Bring it back, then try again.`);
     if (!order.length) throw new SysError(503, hosts.length ? "No host of this system is on to approve the change: bring one back (restart dun-acp on it), then try again." : "This system has no host yet: add one first.");
     let last: unknown = null;
     for (const h of order) {

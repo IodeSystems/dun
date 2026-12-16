@@ -683,6 +683,16 @@ the canary across), and in the other system ask each of its hosts to look
 revoke are drafts like any other change; while locked (`lock.enforce`),
 only `/_sys/challenge`, `/_sys/unlock` and `/_sys/lock` answer.
 
+### A host's privileged steps are approved changes too (2026-12-16)
+
+A host installed as a separate user (`install.sh --user dun`) asks for
+root once and sets up trust. After that, each privileged step (a folder
+granted, a restart) is a trust run. Its approval is a system change,
+op `set`, subject `trust.<HostID[:16]>`, value `{"request", "grant",
+"step", "summary"}`, approved at that host like any change, so History
+has it. The device's signature over the grant is what root checks.
+docs/dun-acp.md "Trust: the one elevation".
+
 ### The desk, as built (2026-12-15)
 
 **Where a page is** (`desk/src/shell/origin.ts placeOf`): at

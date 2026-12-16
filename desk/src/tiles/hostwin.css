@@ -66,3 +66,8 @@ button.hwR { cursor: pointer; }
 .nhForm .msButtons { margin-left: auto; }
 .nhForm .hostErr { flex-basis: 100%; }
 .pDrawer .hwR, .pBody .hwR { min-height: 42px; }
+
+/* Security (tiles/HostSecurity.tsx): a folder or a run, its words, its action on the right. */
+.hwRunRow { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; }
+.hwSecLine { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
+.hwSecLine:hover { color: var(--text); }

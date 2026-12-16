@@ -20,7 +20,9 @@ import { agentsOf } from "../hosts";
 import { InstallDun } from "../agents/Agents";
 import { CopyCommand } from "./Updates";
 import { ModelSetup } from "./ModelSetup";
-import { failWords, hostNameOK, newHostSteps, pairLine, type FailWhy, type Pairing, type Step } from "./newhost";
+import { failWords, hostNameOK, newHostSteps, pairLine, SEPARATE_USER, type FailWhy, type Pairing, type Step } from "./newhost";
+import { hostFacts } from "./hostwin";
+import type { Isolation } from "./hostsec";
 import "./hostwin.css";
 
 export function NewHost() {
@@ -130,8 +132,43 @@ function useClock(on: boolean): number {
   return now;
 }
 
+/** Which user host's dun-acp runs as (its /host), asked while the setup shows. */
+function useIso(host: string | undefined, up: boolean): Isolation | undefined {
+  const [iso, setIso] = useState<Isolation | undefined>();
+  useEffect(() => {
+    if (!host || !up) return;
+    let live = true;
+    const ask = () =>
+      void hostFacts(host)
+        .then((f) => live && setIso(f?.isolation))
+        .catch(() => {});
+    ask();
+    const t = setInterval(ask, 5000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [host, up]);
+  return iso;
+}
+
+/** The folders step: a separate user's grants are asked and approved in its Security window. */
+function FoldersStep({ host }: { host: string }) {
+  return (
+    <div className="nhForm">
+      <span className="msButtons">
+        <button className="primary" onClick={() => store.openHostSec(host)}>
+          Add folder…
+        </button>
+      </span>
+    </div>
+  );
+}
+
 function PairHost() {
   const { p, approve, joined, refuse, pending, again } = usePairing();
+  const [separate, setSeparate] = useState(true);
+  const user = separate ? SEPARATE_USER : "";
   const now = useClock(p.phase === "waiting");
   const name = p.phase === "joined" ? p.name : "";
   const host = store.useStore((s) => (name ? s.hosts.find((h) => h.name === name || h.name === name.replace(/[^A-Za-z0-9._-]/g, "-")) : undefined));
@@ -141,7 +178,8 @@ function PairHost() {
     const t = setInterval(() => void store.refreshHosts().catch(() => {}), 3000);
     return () => clearInterval(t);
   }, [name, host?.reachable]);
-  const steps = newHostSteps({ pairing: p, now, host, hasSession });
+  const iso = useIso(host?.name, !!host?.reachable);
+  const steps = newHostSteps({ pairing: p, now, host, hasSession, separate, iso });
   const origin = relayURL();
   const code = p.phase === "waiting" ? p.code : "";
   return (
@@ -151,24 +189,43 @@ function PairHost() {
         <span className="hwM">a machine this desk can run agents on</span>
       </div>
       {steps.map((s, i) => (
-        <StepRow key={s.id} n={i + 1} s={s} act={s.id === "run" && code && s.state === "now" ? <CopyButton text={pairLine(origin, code)} /> : undefined}>
+        <StepRow key={s.id} n={i + 1} s={s} act={s.id === "run" && code && s.state === "now" ? <CopyButton text={pairLine(origin, code, user)} /> : undefined}>
           {s.id === "run" && code && s.state === "now" && (
             <>
               <pre className="nhLine" aria-label="The install line">
-                {pairLine(origin, code)}
+                {pairLine(origin, code, user)}
               </pre>
+              <div className="nhD">
+                {separate ? (
+                  <>
+                    It runs dun-acp as <span className="mono">{SEPARATE_USER}</span>, a user of its own: its agents reach only the folders you grant it, not your git credentials, keys or logins. It asks for root once, to set up trust; each later privileged step is a run you approve.{" "}
+                  </>
+                ) : (
+                  <>It runs dun-acp as you, with no root: simpler, and less isolated (its agents reach everything your account can). </>
+                )}
+                <button className="hwQuiet" onClick={() => setSeparate(!separate)}>
+                  {separate ? "Run it as your own user instead" : "Run it as a separate user (recommended)"}
+                </button>
+              </div>
               <details className="nhD">
                 <summary>Download and check it first</summary>
                 The script is{" "}
                 <a href={`${origin}/install.sh`} target="_blank" rel="noreferrer">
                   {origin}/install.sh
                 </a>
-                : read it, then run it with <span className="mono">--pair {code} --relay {origin}</span>. It downloads dun-acp from the release, checks its signature and sha256 against the signed manifest, installs it to ~/.local/bin, pairs it, and starts it as a user service. No root, no open port.
+                : read it, then run it with <span className="mono">--pair {code} --relay {origin}</span>. It downloads dun-acp from the release, checks its signature and sha256 against the signed manifest, {separate ? (
+                  <>
+                    creates the user <span className="mono">{SEPARATE_USER}</span> (asking for root once), sets up trust (agentkit's <span className="mono">trust exec</span>, pinned to this device), installs dun-acp in that user's home, pairs it, and starts it as a hardened system service. No open port.
+                  </>
+                ) : (
+                  "installs it to ~/.local/bin, pairs it, and starts it as a user service. No root, no open port."
+                )}
               </details>
               <div className="nhD">If the script stops with an install.sh: line, that line says why: fix it and run the same line again while the code is good.</div>
             </>
           )}
           {s.id === "approve" && (p.phase === "arrived" || p.phase === "approving") && <ApproveStep name={p.name} busy={p.phase === "approving"} pending={pending.current} onApprove={approve} onJoin={joined} onRefuse={refuse} />}
+          {s.id === "folders" && s.state === "now" && host && iso?.separate && <FoldersStep host={host.name} />}
           {s.id === "dun" && s.state !== "ok" && host?.reachable && <InstallDun h={host} />}
           {s.id === "model" && s.state === "now" && host && <ModelSetup host={host.name} />}
           {s.id === "session" && s.state === "now" && host && <FirstSession host={host.name} />}
@@ -307,8 +364,9 @@ function FirstSession({ host }: { host: string }) {
 function ThisHost() {
   const self = store.useStore((s) => s.hosts.find((h) => h.self) ?? s.hosts.find((h) => h.name === s.host));
   const hasSession = store.useStore((s) => !!self && Object.values(s.sessions).some((x) => x.host === self.name));
+  const iso = useIso(self?.name, !!self?.reachable);
   if (!self) return <div className="pane hw muted">Asking this gateway about itself…</div>;
-  const steps = newHostSteps({ pairing: { phase: "joined", name: self.name }, now: Date.now(), host: self, hasSession }).slice(2);
+  const steps = newHostSteps({ pairing: { phase: "joined", name: self.name }, now: Date.now(), host: self, hasSession, iso, separate: iso?.separate }).slice(2);
   return (
     <div className="pane hw" aria-label="Set up a host">
       <div className="hwHead">
@@ -317,6 +375,7 @@ function ThisHost() {
       </div>
       {steps.map((s, i) => (
         <StepRow key={s.id} n={i + 1} s={s}>
+          {s.id === "folders" && s.state === "now" && iso?.separate && <FoldersStep host={self.name} />}
           {s.id === "dun" && s.state !== "ok" && <InstallDun h={self} />}
           {s.id === "model" && s.state === "now" && <ModelSetup host={self.name} />}
           {s.id === "session" && s.state === "now" && <FirstSession host={self.name} />}

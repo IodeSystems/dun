@@ -9,6 +9,7 @@ import { betaOf } from "../version";
 import { costShort, todaySpend, todayStart, type NavJob, type NavModel, type NavSession } from "../nav/model";
 import type { Activity } from "../recent";
 import type { HostProvider } from "./shares";
+import { toIsolation, type Isolation } from "./hostsec";
 
 /** One of the host's MCP servers (the global scope's), as /host says. */
 export interface HostMCP {
@@ -44,6 +45,8 @@ export interface HostFacts {
   upgrade?: HostUpgrade;
   /** dun's providers on the host (no URL, no key); undefined from a dun-acp before them. */
   providers?: HostProvider[];
+  /** Which user its dun-acp runs as (tiles/hostsec.ts); undefined from a dun-acp before it. */
+  isolation?: Isolation;
 }
 
 export function toFacts(j: any): HostFacts {
@@ -56,6 +59,7 @@ export function toFacts(j: any): HostFacts {
     turns: Number(j?.turns) || 0,
     upgrade: j?.upgrade && typeof j.upgrade.state === "string" ? j.upgrade : undefined,
     providers: Array.isArray(j?.providers) ? j.providers.filter((p: any) => p && typeof p.name === "string") : undefined,
+    isolation: toIsolation(j?.isolation),
   };
 }
 

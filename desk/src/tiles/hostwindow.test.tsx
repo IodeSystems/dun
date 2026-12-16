@@ -68,6 +68,7 @@ beforeEach(async () => {
     started: new Date(NOW - 3 * 86400_000 - 60_000).toISOString(),
     hidden: ["dun.old"],
     turns: 1,
+    isolation: { user: "dun", separate: true, person: "c", folders: 3 },
     mcp: [
       { id: "bash", transport: "stdio", via: "mcpx", on: true, state: "stopped" },
       { id: "github", transport: "http", via: "mcpx", on: true, state: "failed", auth: "needs_login", error: "401 Unauthorized" },
@@ -99,6 +100,12 @@ describe("a host's window", () => {
     expect(meta).toContain("$1.89 today");
     expect(el.querySelector('[aria-label="Terminal on box"]')).toBeTruthy();
     expect(el.querySelector('[aria-label="Browser on box"]')).toBeTruthy();
+  });
+
+  it("says which user it runs as in one line, and opens Security from it", async () => {
+    expect(button("runs as dun · 3 folders · Security…")).toBeTruthy();
+    await act(async () => button("runs as dun · 3 folders · Security…")!.click());
+    expect(Object.values(store.get().wins)).toContainEqual({ id: "hostsec:box", kind: "hostsec", host: "box" });
   });
 
   it("offers dun-acp's upgrade: What changed on the left, Upgrade on the right, and what happens to running work", async () => {
