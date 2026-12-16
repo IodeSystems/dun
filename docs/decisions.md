@@ -7576,3 +7576,64 @@ file the user may not write opens read only.
   lists.
 - **Relayed hosts:** the far host answers by its own rule, the same one.
 
+
+## Several systems: the membership log's open choices (Carl 2026-12-15)
+
+Carl decided the shape (docs/relay.md "Several systems"): any side of a
+split may change things; non-conflicting changes all apply; a removal
+wins; two changes to the same thing go to the majority side, else the
+side with the lowest host id; the loser is archived as superseded and
+shown in History. What the decisions left open, and why it was settled
+so (`internal/acpsys` `fold.go`, `logbook.go`):
+
+- **A side is the hosts that acked or approved an entry on its branch
+  that does not follow the other entry.** Approvals alone would count one
+  host per change, so a three-host side with one change would read as one
+  host and lose a majority it has. Acks are entries in the DAG, so who was
+  on which side is fixed by the hashes, the same on every host, forever;
+  an ack after the merge follows both and counts for neither.
+- **The voters are the hosts both sides had** (the membership in the two
+  entries' common past), so a host one side added does not grow its own
+  majority.
+- **Ties after the lowest host id go to the lower entry hash**, so the
+  fold is a function of the set of entries and nothing else.
+- **A removed key never returns.** Re-adding it is void; pairing again
+  makes a new key (as the linear list already did). Without this a late
+  or concurrent add could resurrect a revoked device, and removal-wins
+  would depend on order.
+- **A removed member's concurrent entries are superseded, removals
+  included**, except two devices removing each other, which go to the
+  side rule. Otherwise a stolen phone revoked on one side could revoke
+  the owner's laptop on the other and both would stand; with it, the
+  side rule picks one. A change approved only by a host removed on the
+  other side is superseded the same way (a compromised host's approvals).
+- **A removal that would leave no device is void**, in fold order: the
+  system keeps a device, as the list did; recovery is at a host.
+- **Superseded entries cascade by voiding**: a device whose addition lost
+  is no member, so what it signed is void (not superseded: it never had
+  standing). The fold repeats while the apply voids more; voids only
+  grow, so it ends.
+- **A checkpoint needs every host's ack of every change it covers** and
+  keeps every covered hash (acks included: an offline device's late entry
+  may follow one). 32 bytes an entry, and checkpoints are rare; the hashes
+  are what make a rollback detectable and a late entry placeable.
+- **A late entry folds on top of the checkpoint.** Its approval is checked
+  when it arrives, so it is a change made then; comparing it with covered
+  entries it was concurrent with would need the dropped entries back.
+- **The log is additive to the linear list**, with its own labels
+  (`-v2`), so the desk, the hosts and the relay keep running the list
+  until the wiring moves them; a host's list becomes the log's first
+  checkpoint (`CheckpointFromList`). No flag day for the bytes.
+- **An approval is the host's signature over the entry, the method and
+  the proof's hash.** The log does not verify WebAuthn; the host does, and
+  signs. The assertion is kept for the record.
+- **Not in the log yet: the two-device TOTP reset** (docs/relay.md "A
+  second factor"). A reset is an ordinary `set` of `totp` here, approved
+  like any change; a cosignature field is the planned way to require two
+  devices.
+- **`tools/statelint` counts a test's writes as writes**: a package var a
+  test swaps is a knob the code reads at run time, shared by every system
+  in the process; pass it in instead. That is why `relay.PlateTTL` became
+  `relay.Server.PlateTTL` (pairing's test swapped it) and `pairing.Words`
+  became unexported. `internal/tunnel` and `internal/acpgw` have findings
+  and are not checked yet (tools/statelint/checked.txt lists them).
