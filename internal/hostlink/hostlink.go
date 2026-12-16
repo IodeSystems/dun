@@ -380,7 +380,7 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 		answer(st, status, v)
 	}
 	fail := func(status int, err error) { reply(status, map[string]string{"error": err.Error()}) }
-	if l.serveLogSys(path, st.Open.Method, body, peer, reply) {
+	if l.serveLogSys(path, st.Open.Method, body, peer, reply, func(status int, v any) { answer(st, status, v) }) {
 		return
 	}
 	switch {

@@ -52,7 +52,9 @@ func status(err error) int {
 }
 
 // serveLogSys serves the log's calls; false when path is none of them.
-func (l *Link) serveLogSys(path, method string, body, peer []byte, reply func(int, any)) bool {
+// reply records what it answers; unrecorded answers without the record
+// (an answer carrying the TOTP secret).
+func (l *Link) serveLogSys(path, method string, body, peer []byte, reply, unrecorded func(int, any)) bool {
 	fail := func(err error) { reply(status(err), map[string]string{"error": err.Error()}) }
 	post := method == http.MethodPost
 	decode := func(v any) bool {
@@ -128,7 +130,18 @@ func (l *Link) serveLogSys(path, method string, body, peer []byte, reply func(in
 			fail(err)
 			return true
 		}
-		reply(http.StatusOK, a)
+		if a.TOTPSecret != nil {
+			// Not recorded: it carries the TOTP secret (for a new host's
+			// pairing); the record has the rest.
+			rec := *a
+			rec.TOTPSecret = nil
+			b, _ := json.Marshal(rec)
+			l.record("sys out "+path, b)
+			unrecorded(http.StatusOK, a)
+			clear(a.TOTPSecret)
+		} else {
+			reply(http.StatusOK, a)
+		}
 		l.changing.Add(-1)
 		if !l.Host.Joined() {
 			l.leave() // this host approved its own removal: answered first

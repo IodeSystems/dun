@@ -605,6 +605,10 @@ type Approved struct {
 	Summary string `json:"summary"`
 	Method  string `json:"method"`
 	Fate    Fate   `json:"fate"`
+	// TOTPSecret is given back when the change adds a host and took
+	// effect, for the device to hand to the new host inside the pairing
+	// channel (as the list's Apply did): the device keeps no copy.
+	TOTPSecret []byte `json:"totp_secret,omitempty"`
 }
 
 // totpProof is what a TOTP approval keeps: the step used, so every host
@@ -689,7 +693,11 @@ func (h *Host) Approve(req ApproveRequest, deviceDH []byte) (*Approved, error) {
 	if err := h.logChangedLocked(); err != nil {
 		return nil, err
 	}
-	return &Approved{Hash: req.Hash, Summary: c.Summary(), Method: method, Fate: h.lg.Fold().Fates[string(req.Hash)]}, nil
+	out := &Approved{Hash: req.Hash, Summary: c.Summary(), Method: method, Fate: h.lg.Fold().Fates[string(req.Hash)]}
+	if c.Op == OpAdd && c.Kind == KindHost && out.Fate.Status == Applied {
+		out.TOTPSecret = append([]byte(nil), h.f.TOTPSecret...)
+	}
+	return out, nil
 }
 
 // DraftRequest is a change a device wants made, before it signs it.

@@ -390,3 +390,39 @@ func TestHostPasskeyAndUnlock(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// A host added by a proposal an existing host approved: the approval
+// gives back the TOTP secret for the device to hand the new host at
+// pairing, and the new host joins with that log.
+func TestApproveAddHostGivesTheSecret(t *testing.T) {
+	c := &clock{at}
+	phone, h1, _ := logSystem(t, c)
+	dh := phone.dh.PublicKey().Bytes()
+	h2 := openHost(t, c)
+	dr, err := h1.Draft(dh, DraftRequest{Op: OpAdd, Kind: KindHost, Key: h2.Keys.SignPub(), DH: h2.Keys.DHPub(), Name: "box2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := dr.Change
+	ch.Sign(phone.sign)
+	p, err := h1.Propose(ch, dh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := c.code()
+	a, err := h1.Approve(ApproveRequest{Hash: p.Hash, TOTP: code}, dh)
+	if err != nil || !bytes.Equal(a.TOTPSecret, secret) {
+		t.Fatalf("approve: %+v %v", a, err)
+	}
+	if _, err := h2.JoinLog(*h1.LogCopy(), a.TOTPSecret, code, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Anything else approved gives no secret.
+	dr, _ = h1.Draft(dh, DraftRequest{Op: OpSet, Subject: "lock.enforce", Value: []byte("1")})
+	ch = dr.Change
+	ch.Sign(phone.sign)
+	p, _ = h1.Propose(ch, dh)
+	if a, err := h1.Approve(ApproveRequest{Hash: p.Hash, TOTP: c.code()}, dh); err != nil || a.TOTPSecret != nil {
+		t.Fatalf("a setting: %+v %v", a, err)
+	}
+}
