@@ -7655,8 +7655,9 @@ so (`internal/acpsys` `fold.go`, `logbook.go`):
   test swaps is a knob the code reads at run time, shared by every system
   in the process; pass it in instead. That is why `relay.PlateTTL` became
   `relay.Server.PlateTTL` (pairing's test swapped it) and `pairing.Words`
-  became unexported. `internal/tunnel` and `internal/acpgw` have findings
-  and are not checked yet (tools/statelint/checked.txt lists them).
+  became unexported. `internal/acpgw` has findings and is not checked yet
+  (tools/statelint/checked.txt lists them); `internal/tunnel` is, since
+  2026-12-15.
 
 ## Skills: /<name> in the TUI, a worn skill, plugins' skills (Carl 2026-12-15)
 
@@ -7753,3 +7754,63 @@ what they are called.
 - **A log's row reads its last 256 KB.** A cost further back is not
   found: usage_update comes at each turn's end, so the tail nearly always
   has one, and two hundred rows do not read two hundred whole logs.
+
+## Several systems: the wiring's open choices (2026-12-15)
+
+The gateway and relay wiring of docs/relay.md "Several systems" ("The
+wiring, as built", "The desk's calls"). What the issue left open, and why:
+
+- **The origin label is the system's relay id** (`RelaySystemID`), not a
+  label of its own: an invite-only relay then knows which system a
+  labelled page belongs to and refuses its channel to another system's
+  mailbox. The relay serves the origin and sees the label anyway.
+- **The list moves to the log on the first log change, not on upgrade.**
+  A host makes its list the log's first checkpoint at once, but keeps the
+  list's calls working (remaking the checkpoint from the longer list)
+  until a change is made as a log entry. The desk on main still speaks
+  the list; nothing breaks before the desk moves.
+- **The TOTP step used rides in the approval's proof** (`{"step": n}`),
+  and every host that takes the entry in refuses that step: one host's
+  replay window would let a code spent at one host approve a second change
+  at another inside 90 seconds. An unlock's code is local to the host
+  (an unlock changes nothing in the system).
+- **Passkeys live in the log as a device's own setting**, so every host
+  can check an assertion with no other exchange. Registering is a change
+  approved by the code: a stolen unlocked device cannot make its own
+  passkey the approver. User verification is required at registration,
+  approval and unlock. Attestation is not checked; a minimal CBOR reader
+  and ES256/EdDSA checks in `internal/webauthn`, no new module
+  (docs/dependencies.md: nothing in go.mod does WebAuthn, and the check is
+  a hundred lines of the standard library).
+- **The unlock's wrap is derived from the TOTP secret** (HKDF, per
+  device), so every host releases the same wrap with no new secret to
+  hand round at pairing, and the TOTP secret's custody (hosts only) is the
+  wrap's. A TOTP reset changes every wrap: the desk re-wraps after one.
+  The passkey's PRF is the desk's own second layer, not the host's.
+- **One unlock opens every host by a host-signed ticket**, refused at a
+  host after the device locked there. Lock is per host, so the desk calls
+  it on each host it reaches; a ticket outlives a lock only at hosts the
+  desk did not reach, until it expires (12 h at most).
+- **Lock enforcement is a system setting (`lock.enforce`), off by
+  default**, because enforcing it before the desk unlocks would lock every
+  existing desk out. The desk turns it on with the unlock UI.
+- **Hosts gossip through the relay only**, as devices reach them, with
+  the host's own X25519 key; a host lets another host of its system call
+  `/_sys/gossip` and nothing else (not the gateway, not the state). A
+  host does not learn of a newly paired host by itself: the device that
+  paired it carries the log (the other host would otherwise have to
+  accept a tunnel from an unknown key).
+- **The lowest host id makes checkpoints**, every 64 settled entries, so
+  hosts do not race to sign the same one; another host's equal-sequence
+  checkpoint is compatible (the same coverage), so a race is harmless.
+- **"Prove isolation" searches for canaries only** (`dun-canary-` and 32
+  hex): a host that searched its home for any string a device sent would
+  be an oracle for its own secrets.
+- **An open relay knows every id** at `<id>.<apex>`: it keeps no systems,
+  so it cannot say an id is unknown; an invite-only relay refuses ids it
+  has not admitted.
+- **The canary test runs in one process**, two real gateways
+  (`acpgw.NewServer`) and links, not two `dun-acp` binaries: the fixtures
+  build only `dun`, and in one process the test also catches anything
+  shared through package state in the gateway, which statelint does not
+  check yet.
