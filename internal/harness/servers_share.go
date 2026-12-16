@@ -2,11 +2,11 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"log"
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/iodesystems/agentkit/mcpmgr"
@@ -224,7 +224,8 @@ func (h *Harness) regainShared(ctx context.Context, id string, err error) bool {
 	g, ok := h.shared[id]
 	s, known := h.spec(id)
 	h.srvMu.Unlock()
-	if !ok || !known || err == nil || !strings.Contains(err.Error(), "HTTP 404 from "+g.URL) {
+	var hse *mcpmgr.HTTPStatusError
+	if !ok || !known || !errors.As(err, &hse) || hse.Status != 404 || hse.URL != g.URL {
 		return false
 	}
 	h.noteServer(id, "the gateway no longer had it: asking again")

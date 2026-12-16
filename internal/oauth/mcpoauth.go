@@ -18,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -356,7 +357,7 @@ type asInfo struct {
 // server names. wwwAuthenticate is the 401's; empty probes for it.
 func (c *Client) discover(ctx context.Context, wwwAuthenticate string) (asInfo, error) {
 	if c.spec.Issuer != "" {
-		md, err := mcpauth.FetchAuthServerMetadata(ctx, c.hc, c.spec.Issuer)
+		md, err := mcpauth.FetchAuthServerMetadata(ctx, c.hc, c.spec.Issuer, reach(c.spec.Issuer)...)
 		if err != nil {
 			return asInfo{}, fmt.Errorf("issuer %s: %w", c.spec.Issuer, err)
 		}
@@ -380,7 +381,7 @@ func (c *Client) discover(ctx context.Context, wwwAuthenticate string) (asInfo, 
 			return asInfo{}, err
 		}
 	}
-	prm, err := mcpauth.FetchResourceMetadata(ctx, c.hc, mdURL, "")
+	prm, err := mcpauth.FetchResourceMetadata(ctx, c.hc, mdURL, "", append(reach(c.url), mcpauth.AnyResource())...)
 	if err != nil {
 		return asInfo{}, fmt.Errorf("%s names no authorization server (%w) — set oauth.issuer to log in with a provider directly", c.id, err)
 	}
@@ -390,7 +391,7 @@ func (c *Client) discover(ctx context.Context, wwwAuthenticate string) (asInfo, 
 	if len(prm.AuthorizationServers) == 0 {
 		return asInfo{}, fmt.Errorf("%s lists no authorization_servers — set oauth.issuer", mdURL)
 	}
-	md, err := mcpauth.FetchAuthServerMetadata(ctx, c.hc, prm.AuthorizationServers[0])
+	md, err := mcpauth.FetchAuthServerMetadata(ctx, c.hc, prm.AuthorizationServers[0], reach(c.url)...)
 	if err != nil {
 		return asInfo{}, err
 	}
@@ -406,6 +407,32 @@ func (c *Client) discover(ctx context.Context, wwwAuthenticate string) (asInfo, 
 		resource = c.url
 	}
 	return asInfo{md: md, resource: c.resourceParam(resource), scopes: scopes}, nil
+}
+
+// reach is how far discovery may go for a login configured at configured
+// (the MCP server's URL, or the issuer): agentkit's discovery refuses
+// loopback and private addresses, so a remote server cannot point it at a
+// service on this machine or its network. A server the person put on this
+// machine (or their network) is already there, so its own discovery may be.
+func reach(configured string) []mcpauth.Option {
+	u, err := url.Parse(configured)
+	if err != nil {
+		return nil
+	}
+	h := u.Hostname()
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return []mcpauth.Option{mcpauth.AllowLoopback()}
+	}
+	a, err := netip.ParseAddr(h)
+	switch {
+	case err != nil:
+		return nil
+	case a.IsLoopback():
+		return []mcpauth.Option{mcpauth.AllowLoopback()}
+	case a.IsPrivate():
+		return []mcpauth.Option{mcpauth.AllowPrivate()}
+	}
+	return nil
 }
 
 // coversResource: the metadata's resource is the server's URL, or a prefix of
