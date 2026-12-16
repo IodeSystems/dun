@@ -249,6 +249,9 @@ notices: ## check dependency licenses; write THIRD_PARTY_NOTICES.md (needs pnpm 
 # $(call archives,DIR,TARGETS,LDFLAGS): dun_<os>_<arch>.tar.gz and
 # dun-acp_<os>_<arch>.tar.gz in DIR for each os/arch of TARGETS, built with
 # -tags release and LDFLAGS, with LICENSE and DIR/THIRD_PARTY_NOTICES.md.
+# dun-acp's carries agentkit's trust (cmd/trust, at go.mod's agentkit): a
+# separate-user install's `trust exec` (docs/dun-acp.md "Trust: the one
+# elevation"), covered by the same signed manifest's sha256.
 define archives
 	@for t in $(2); do \
 		os=$${t%/*}; arch=$${t#*/}; d=$(1)/dun_$${os}_$${arch}; \
@@ -258,8 +261,9 @@ define archives
 		tar -C $$d -czf $(1)/dun_$${os}_$${arch}.tar.gz dun LICENSE THIRD_PARTY_NOTICES.md || exit 1; rm -rf $$d; \
 		d=$(1)/dun-acp_$${os}_$${arch}; mkdir -p $$d || exit 1; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -tags release -ldflags "$(3)" -o $$d/dun-acp ./cmd/dun-acp || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o $$d/trust github.com/iodesystems/agentkit/cmd/trust || exit 1; \
 		cp LICENSE $$d/LICENSE && cp $(1)/THIRD_PARTY_NOTICES.md $$d/ || exit 1; \
-		tar -C $$d -czf $(1)/dun-acp_$${os}_$${arch}.tar.gz dun-acp LICENSE THIRD_PARTY_NOTICES.md || exit 1; rm -rf $$d; \
+		tar -C $$d -czf $(1)/dun-acp_$${os}_$${arch}.tar.gz dun-acp trust LICENSE THIRD_PARTY_NOTICES.md || exit 1; rm -rf $$d; \
 	done
 endef
 

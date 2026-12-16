@@ -32,13 +32,26 @@
 #                       local build, for testing: nothing is verified)
 #   --no-service        install and pair, but start no service; print how
 #   --no-update         a service, but no update timer
+#   --user NAME         run dun-acp as NAME, a separate user of its own (the
+#                       recommended install: "dun"). It asks for root ONCE
+#                       (sudo, doas or pkexec; your password on a Mac): that
+#                       one elevation creates NAME, installs dun-acp in its
+#                       home as a hardened system service, and sets up trust
+#                       (agentkit's trust exec, pinned to your device), so
+#                       every later privileged step (a folder granted to
+#                       NAME, a restart) is a run you approve in the desk.
+#                       Without --user, dun-acp runs as you, with no root at
+#                       all: simpler, and less isolated (its agents reach
+#                       everything your account can). docs/dun-acp.md
+#                       "Trust: the one elevation".
+#   --trust PATH        with --binary: the trust binary to install
 #
 # DUN_ACP_HOME sets the gateway's home (default ~/.config/dun-acp).
 set -eu
 
 dir=${DUN_INSTALL_DIR:-$HOME/.local/bin}
 release=https://github.com/IodeSystems/dun/releases/latest/download
-code= relay= name= binary= service=1 updates=1
+code= relay= name= binary= service=1 updates=1 user= trustbin=
 # dun's release keys (minisign public keys, base64), filled in by the
 # dun-acp that serves this script; more than one while a key rotates.
 keys='__DUN_RELEASE_KEYS__'
@@ -54,6 +67,8 @@ while [ $# -gt 0 ]; do
     --binary) [ $# -ge 2 ] || fail "--binary needs a path"; binary=$2; shift 2 ;;
     --no-service) service=0; shift ;;
     --no-update) updates=0; shift ;;
+    --user) [ $# -ge 2 ] || fail "--user needs a name"; user=$2; shift 2 ;;
+    --trust) [ $# -ge 2 ] || fail "--trust needs a path"; trustbin=$2; shift 2 ;;
     *) fail "unknown option $1 (see the top of this script)" ;;
   esac
 done
@@ -71,6 +86,11 @@ case $relay in
 esac
 case $name in
   *[!A-Za-z0-9._-]*) fail "--name: letters, digits, '.', '_' and '-'" ;;
+esac
+case $user in
+  "") ;;
+  [!a-z_]* | *[!a-z0-9_-]*) fail "--user: a user name (lowercase letters, digits, '_' and '-'), e.g. dun" ;;
+  "$(id -un)") fail "--user is a user of dun-acp's own, not you (leave --user out to run it as you)" ;;
 esac
 
 case $(uname -s) in
@@ -152,6 +172,10 @@ if [ -n "$binary" ]; then
   [ -x "$binary" ] || fail "--binary $binary is not an executable file"
   echo "installing the local build $binary (not verified: --binary is for testing)"
   cp "$binary" "$tmp/dun-acp"
+  if [ -n "$user" ]; then
+    [ -x "$trustbin" ] || fail "--user with --binary needs --trust PATH (the trust binary)"
+    cp "$trustbin" "$tmp/trust"
+  fi
 else
   case $keys in
     "" | *[!A-Za-z0-9+/=\ ]*) fail "this install.sh carries no release key: nothing can be verified (use --binary PATH for a local build)" ;;
@@ -218,7 +242,38 @@ else
   got=$(sum "$tmp/dun-acp.tar.gz")
   [ "$got" = "$want" ] || fail "sha256 mismatch for dun-acp_$plat.tar.gz: got $got, the signed manifest says $want: nothing was installed"
   echo "dun-acp_$plat.tar.gz: sha256 $got matches the signed manifest"
-  tar -xzf "$tmp/dun-acp.tar.gz" -C "$tmp" dun-acp
+  if [ -n "$user" ]; then
+    tar -xzf "$tmp/dun-acp.tar.gz" -C "$tmp" dun-acp trust || fail "release $mver has no trust in dun-acp_$plat.tar.gz: install without --user, or a newer release"
+  else
+    tar -xzf "$tmp/dun-acp.tar.gz" -C "$tmp" dun-acp
+  fi
+fi
+
+if [ -n "$user" ]; then
+  # The one elevation (docs/dun-acp.md "Trust: the one elevation"). Every
+  # step after it is a trust run the person approves.
+  if [ "$(id -u)" = 0 ]; then
+    elev=
+  elif command -v sudo >/dev/null 2>&1; then
+    elev=sudo
+  elif command -v doas >/dev/null 2>&1; then
+    elev=doas
+  elif command -v pkexec >/dev/null 2>&1; then
+    elev=pkexec
+  else
+    fail "--user needs root once (sudo, doas or pkexec), and none is here: run this as root, or leave --user out"
+  fi
+  chmod 755 "$tmp/dun-acp" "$tmp/trust"
+  "$tmp/dun-acp" trust scripts "$tmp/scripts"
+  set -- --person "$(id -un)" --user "$user" --trust "$tmp/trust" --dun-acp "$tmp/dun-acp" --scripts "$tmp/scripts" --pair "$code" --relay "$relay"
+  if [ -n "$name" ]; then set -- "$@" --name "$name"; fi
+  if [ "$updates" = 0 ]; then set -- "$@" --updates 0; fi
+  set -- "$@" -- serve --relay "$relay"
+  if [ -n "$name" ]; then set -- "$@" --name "$name"; fi
+  echo "dun-acp will run as $user: asking for root once ($elev), to create $user and set up trust"
+  # shellcheck disable=SC2086 # elev is one word or none
+  $elev sh "$tmp/scripts/trust-setup.sh" "$@"
+  exit 0
 fi
 
 mkdir -p "$dir"
