@@ -325,7 +325,9 @@ func TestModelSlash_ListsEveryFacetAndItsSource(t *testing.T) {
 func TestModelSlash_UsePerFacet(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	cfg := dunconfig.DunConfig{Provider: "work",
-		Providers: []dunconfig.ProviderConfig{{Name: "work", URL: "http://llm/w"}, {Name: "fast", URL: "http://llm/f"}}}
+		// account_zdr: these honour zero retention, so a switch is not asked
+		// about (zdrconfirm_test.go is).
+		Providers: []dunconfig.ProviderConfig{{Name: "work", URL: "http://llm/w", AccountZDR: true}, {Name: "fast", URL: "http://llm/f", AccountZDR: true}}}
 	if err := dunconfig.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/fileperm"
+	"github.com/iodesystems/dun/internal/modelperm"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -149,6 +150,15 @@ func permOptions(a *proto.Ask) []permOption {
 			opt(3, "Deny", sdk.PermissionOptionKindRejectOnce),
 			opt(2, "Allow always (every project)", sdk.PermissionOptionKindAllowAlways),
 			opt(0, "Allow for now (this session)", sdk.PermissionOptionKindAllowOnce),
+		}
+	}
+	if modelperm.IsApproval(a.Options) { // once, session, deny (harness/modelgate.go)
+		// A model approval: a kind each, primary on the right as the
+		// allow question's: deny, for this session, once.
+		return []permOption{
+			opt(2, modelperm.Deny, sdk.PermissionOptionKindRejectOnce),
+			opt(1, modelperm.AllowSession, sdk.PermissionOptionKindAllowAlways),
+			opt(0, modelperm.AllowOnce, sdk.PermissionOptionKindAllowOnce),
 		}
 	}
 	var out []permOption

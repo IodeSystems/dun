@@ -4,15 +4,17 @@
 // phone also all in the session's sheet, opened from its title.
 
 import { sessionName } from "../hosts";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { ConfigOption, Session } from "../session";
 import * as store from "../store";
 import { costText, currentName, goalPending, grouped, layoutConfig, meter, tokens } from "./settings";
 import { openMCP } from "../mcp/MCPPanel";
 import type { Row } from "../tiles/cbar";
+import { noZdr } from "../tiles/composer";
 import "./forms.css";
 
 function Picker({ o, skey, label }: { o: ConfigOption; skey: string; label?: boolean }) {
+  const [ask, setAsk] = useState<{ value: string; warn: string } | null>(null);
   const busy = store.useStore((st) => st.sessions[skey]?.configBusy?.includes(o.id) ?? false);
   const tip = (o.type === "select" ? o.choices.find((c) => c.value === o.current)?.description : undefined) ?? o.description;
   const title = `${o.name}: ${currentName(o)}${tip ? " — " + tip : ""}${busy ? " (switching…)" : ""}`;
@@ -26,10 +28,37 @@ function Picker({ o, skey, label }: { o: ConfigOption; skey: string; label?: boo
   }
   const groups = grouped(o.choices);
   const known = o.choices.some((c) => c.value === o.current);
+  const pick = (v: string) => {
+    const c = o.choices.find((x) => x.value === v);
+    const nz = c && v !== o.current ? noZdr(c) : null;
+    if (nz) setAsk({ value: v, warn: nz.warn });
+    else void store.setConfig(skey, o.id, v);
+  };
+  if (ask)
+    return (
+      <div className="cfg cZdrAsk" role="alertdialog" aria-label="Without zero data retention">
+        <span className="cZdrWarn">{ask.warn}</span>
+        <span className="cZdrBtns">
+          <button type="button" onClick={() => setAsk(null)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              void store.setConfig(skey, o.id, ask.value, { dun: { withoutZdr: true } });
+              setAsk(null);
+            }}
+          >
+            Use it without ZDR
+          </button>
+        </span>
+      </div>
+    );
   return (
     <label className={"cfg" + (busy ? " busy" : "")} title={title}>
       {label && <span className="cfgName">{o.name}</span>}
-      <select aria-label={o.name} value={o.current} disabled={busy} onChange={(e) => void store.setConfig(skey, o.id, e.target.value)}>
+      <select aria-label={o.name} value={o.current} disabled={busy} onChange={(e) => pick(e.target.value)}>
         {!known && <option value={o.current}>{o.current}</option>}
         {groups.map(([g, cs]) => {
           const opts = cs.map((c) => (
@@ -89,7 +118,26 @@ export function configRow(o: ConfigOption, skey: string, busy: boolean, name = o
   if (!known) rows.push({ kind: "check", radio: true, label: o.current, checked: true, onSelect: () => {} });
   for (const [g, cs] of grouped(o.choices)) {
     if (g) rows.push({ kind: "head", label: g });
-    for (const c of cs) rows.push({ kind: "check", radio: true, label: c.name, checked: c.value === o.current, onSelect: () => void store.setConfig(skey, o.id, c.value) });
+    for (const c of cs) {
+      // A model that can't honour zero data retention is asked about
+      // first, as the composer's picker does: one step in, the warning,
+      // then Cancel and Use it without ZDR (the primary last).
+      const nz = c.value !== o.current ? noZdr(c) : null;
+      if (nz) {
+        rows.push({
+          kind: "sub",
+          label: c.name,
+          value: nz.mark,
+          rows: [
+            { kind: "info", label: nz.warn },
+            { kind: "action", label: "Cancel", onSelect: () => {} },
+            { kind: "action", label: "Use it without ZDR", onSelect: () => void store.setConfig(skey, o.id, c.value, { dun: { withoutZdr: true } }) },
+          ],
+        });
+        continue;
+      }
+      rows.push({ kind: "check", radio: true, label: c.name, checked: c.value === o.current, onSelect: () => void store.setConfig(skey, o.id, c.value) });
+    }
   }
   return { kind: "sub", label: name, value: busy ? "switching…" : currentName(o), disabled: busy, rows };
 }

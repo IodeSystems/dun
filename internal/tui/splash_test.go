@@ -85,7 +85,7 @@ func TestSplash_FreshSessionOnly(t *testing.T) {
 func TestSplash_KeptThroughAModelPick(t *testing.T) {
 	var sent bytes.Buffer
 	m := startFresh(t, &sent, 0, nil)
-	m.switchModel(dunconfig.ProviderConfig{Name: "work", URL: "http://llm/v1"}, "chat-standard", true)
+	m.switchModel(dunconfig.ProviderConfig{Name: "work", URL: "http://llm/v1", AccountZDR: true}, "chat-standard", true)
 	m = m.feed(evMsg{"type": "session", "id": "s1", "resumed": float64(0)})
 	m = m.feed(evMsg{"type": "ready", "tools": []any{"eval"}})
 	m = m.feed(evMsg{"type": "settings", "model": "chat-standard", "url": "http://llm/v1", "provider": "work"})
@@ -144,7 +144,7 @@ func TestHeader_FolderAndModelOnly(t *testing.T) {
 func TestModelTyped_SavesTheDefault(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	cfg := dunconfig.LoadConfig()
-	cfg.PutProvider(dunconfig.ProviderConfig{Name: "work", URL: "http://llm/v1"})
+	cfg.PutProvider(dunconfig.ProviderConfig{Name: "work", URL: "http://llm/v1", AccountZDR: true})
 	if err := dunconfig.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -172,8 +172,8 @@ func TestModelTyped_SavesTheDefault(t *testing.T) {
 func TestModelList_ChatFirstCursorOnDefault(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	cfg := dunconfig.LoadConfig()
-	cfg.PutProvider(dunconfig.ProviderConfig{Name: "work", URL: "http://llm/v1"})
-	cfg.Use(dunconfig.ProviderConfig{Name: "work", URL: "http://llm/v1"}, "chat-standard")
+	cfg.PutProvider(dunconfig.ProviderConfig{Name: "work", URL: "http://llm/v1", AccountZDR: true})
+	cfg.Use(dunconfig.ProviderConfig{Name: "work", URL: "http://llm/v1", AccountZDR: true}, "chat-standard")
 	if err := dunconfig.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}

@@ -4555,10 +4555,14 @@ retention, always asked".
 - **The one exception is a pick.** A model whose provider cannot honour
   ZDR is marked; using it is the person's confirmation of that model,
   each time it is picked: the new engine runs with `--data off`, and the
-  next switch to any model asks for ZDR again. A model, a sub-agent spawn
-  or a fallback never moves a session to such a model: it is refused,
-  "no ZDR route for <model>". Asking the person on a spawn, as on a pick,
-  is a follow-up (aw4).
+  next switch to any model asks for ZDR again. The desk asks ("Use it
+  without ZDR": the composer's picker, the ⋮ menu's model row and the
+  phone sheet's select), and so does the TUI's /model: such a model's rows
+  say "no ZDR", and a pick of one (from the list or typed, `/model <id>`)
+  asks on the status line, "esc cancel · enter use it"; the yes restarts
+  the engine with `--data off` (the restart's args, `TuiOpts.Data`). A
+  sub-agent spawn or a fallback onto such a model is asked about as a
+  model approval (below), and refused without the person's yes.
 - **Who can honour it** (`datapolicy.Honours`, the gate agentkit applies):
   a provider whose account the host vouches for (`account_zdr` on the
   provider in `config.json`); a shared provider (`kind: peer`: its calls go
@@ -4604,6 +4608,57 @@ retention, always asked".
   providers control, the TUI's writer), and the gateway's `POST
   /setup-model` takes `accountZdr` (absent: keep what is saved; its answer
   and `/agents`' `dun` status carry `accountZdr`).
+
+## Model approvals (as built)
+
+aw4 `i_1m9yg0fd4fr56dbt93de4x` (Carl 2026-12-15: "model cost increase
+should be approved, model lateral and downgrade is fine") and
+`i_1m9yvy1fv077jsw1be6daj` ("If a model, a sub-agent spawn or a fallback
+would move to a non-ZDR model, the person is asked the same way … without
+the click it's refused"). Built in `internal/harness/modelgate.go`; the
+question's words and options in `internal/modelperm`. Decisions:
+decisions.md "Model approvals: what the issues left open".
+
+- **What is checked.** Work dun moves to a model the person did not pick:
+  - a sub-agent's model (`dunctl agent run --model`, `--tier`, a step's
+    `effort` whose integer picks a tier, the child default a tier fell
+    to), against the session's model;
+  - a side call's retry on the session's model after its tier failed
+    before replying (`tierRetry`), against the tier's model.
+  The person's own pick (`/model`, the composer's model) is not a move and
+  is never asked about again. A sub-agent on the session's own client
+  (no model named, no tier model) is no move either.
+- **Same price or cheaper goes, nothing said.** The price is dun's table:
+  `$DUN_HOME/prices.json` over the shim's built-in list, per million
+  tokens in and out; a provider on the person's own machines
+  (`datapolicy.LocalNoRetention`) has no per-token price (0). Costlier is
+  either rate higher, or either price unknown.
+- **Costlier, or no ZDR: the person is asked**, one question for both,
+  through the session's ask (the TUI's picker; ACP's
+  `session/request_permission`, or a form for an editor with forms):
+  "The main agent wants a sub-agent for step 3 on big on local, which
+  costs more (picked: $1 / $5 per Mtok in/out → big on local: $10 / $50
+  per Mtok in/out). Allow it?" The options are `Allow once`, `Allow for
+  this session`, `Deny` (recommended: Allow once). Over ACP they are a kind
+  each, primary on the right: Deny (`reject_once`), Allow for this session
+  (`allow_always`), Allow once (`allow_once`). The spawn waits on the
+  answer. A sub-agent's question is the root's (a child has no ask).
+- **A yes** runs it: once, or for the session for that model (a cost yes
+  is for that move, from that model; a ZDR yes for that model). A no-ZDR
+  yes builds the child's client without the policy
+  (`llm.DataPolicyUnset`); the child's own clients (its side calls) still
+  ask for ZDR.
+- **A no, or nobody to ask, is a refusal the model reads**, as the spawn's
+  error: "a sub-agent on big on local refused: it costs more (…), and the
+  person said no. Use a model that costs the same or less (picked: $1 / $5
+  per Mtok in/out), or leave --model and --tier out to run on this
+  session's own model." The person's own words after a no ride along.
+  Nobody to ask is a session without an Ask (`-p`, `--non-interactive`) or
+  a round dun added (`autoRound`): never allowed. A side call's no fails
+  the call and lasts the session (it would ask again on every call).
+- **A tier on a model without ZDR, nobody to ask:** it falls to the child
+  default as before (that is checked in turn). With a person there, the
+  tier's model is asked about; a no fails the spawn.
 
 ## Messages between sessions (as built)
 

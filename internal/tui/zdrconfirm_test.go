@@ -1,0 +1,77 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/iodesystems/dun/internal/dunconfig"
+)
+
+// /model and a model that cannot honour zero data retention
+// (zdrconfirm.go): its rows say "no ZDR", a pick of one asks first (Cancel
+// on the left, Use it on the right), and the yes restarts the engine with
+// --data off; a model that honours ZDR switches at once, back on it.
+func TestModelPicker_NoZDRConfirmed(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	for _, op := range []dunconfig.ProviderOp{
+		{Op: "login", Name: "openai", URL: "https://api.openai.test/v1", Key: "sk-1"},
+		{Op: "login", Name: "local", URL: "http://127.0.0.1:8000/v1"},
+	} {
+		if _, err := dunconfig.ApplyProviderOp(op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func() (tuiModel, *recWC) {
+		rec := &recWC{}
+		m := newTUIModel(&dunProc{stdin: rec}, ".")
+		m.model, m.url, m.provider = "q", "http://127.0.0.1:8000/v1", "local"
+		m.openModelPicker("")
+		m.addModelRows(modelFetchMsg{provider: "openai", ids: []string{"gpt-x"}, noZDR: true})
+		m.addModelRows(modelFetchMsg{provider: "local", ids: []string{"q", "r"}})
+		m.modelScope = ""
+		return m, rec
+	}
+	m, rec := open()
+	panel := stripANSI(m.modelPanel())
+	for _, line := range strings.Split(panel, "\n") {
+		if strings.Contains(line, "gpt-x") != strings.Contains(line, noZDRMark) {
+			t.Errorf("mark on the wrong row: %q", line)
+		}
+	}
+	m.models.query.SetValue("gpt")
+	m = pick(m, "enter")
+	if !strings.Contains(m.confirm.q, "gpt-x can't honour zero data retention: openai may keep this session's data") ||
+		!strings.HasSuffix(m.confirm.q, "esc cancel · enter use it") {
+		t.Fatalf("asked %q", m.confirm.q)
+	}
+	if rec.Len() != 0 {
+		t.Fatalf("switched before the yes: %s", rec.String())
+	}
+	nm, _ := m.updateConfirm(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = nm.(tuiModel)
+	if got := rec.String(); !strings.Contains(got, `"restart"`) || !strings.Contains(got, `"--data","off"`) || !strings.Contains(got, `"gpt-x"`) {
+		t.Errorf("restart sent %s", got)
+	}
+	if m.opts.Data != "off" || !strings.Contains(m.switchNote, "without zero data retention") {
+		t.Errorf("data %q, note %q", m.opts.Data, m.switchNote)
+	}
+	// The next switch, to a model that honours ZDR: at once, on ZDR.
+	rec.Reset()
+	cmd := m.switchModel(dunconfig.ProviderConfig{Name: "local", URL: "http://127.0.0.1:8000/v1"}, "r", false)
+	_ = cmd
+	if got := rec.String(); !strings.Contains(got, `"restart"`) || strings.Contains(got, "--data") || m.confirm.q != "" {
+		t.Errorf("a ZDR model: %s (asked %q)", got, m.confirm.q)
+	}
+
+	// Cancel (esc, or any key but enter) keeps the model in use.
+	m, rec = open()
+	m.models.query.SetValue("gpt")
+	m = pick(m, "enter")
+	nm, _ = m.updateConfirm(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = nm.(tuiModel)
+	if rec.Len() != 0 || m.model != "q" || m.confirm.q != "" {
+		t.Errorf("cancelled, yet %s, model %q", rec.String(), m.model)
+	}
+}

@@ -86,6 +86,11 @@ type TuiOpts struct {
 	// ItermTabs is --exp-iterm-tabcontrol: title and colour the iTerm2 tab
 	// (iterm.go). This client's terminal only; procArgs leaves it out.
 	ItermTabs bool
+	// Data is the engine's --data: "" zero retention, always; "off" only
+	// after the person confirmed a model that cannot honour it ("Use it
+	// without ZDR", zdrconfirm.go). Every switch sets it, so a switch to a
+	// model that honours ZDR is back on it.
+	Data string
 	// Flags are the model flags this client was started with, by role
 	// (--model, --url, --child-model…): /model says which role came from a
 	// flag (dunconfig.Resolve).
@@ -413,9 +418,13 @@ type tuiModel struct {
 	models       *pickList  // its search box and highlighted row; a fresh one per opening
 	modelRows    []modelRow // every provider's models fetched so far
 	modelErrs    []string   // providers that returned no list
-	modelPending int        // providers not yet answered
-	modelGen     int        // bumped per openModelPicker; fetch replies carry it
-	modelScope   string     // the provider the picker lists, "" = every one (tab moves it)
+	// modelNoZDR marks the providers whose models cannot honour zero data
+	// retention (datapolicy.Honours), as their lists came in: "no ZDR" on
+	// their rows, and a pick of one asks first (zdrconfirm.go).
+	modelNoZDR   map[string]bool
+	modelPending int    // providers not yet answered
+	modelGen     int    // bumped per openModelPicker; fetch replies carry it
+	modelScope   string // the provider the picker lists, "" = every one (tab moves it)
 	// The roles window (/model): every role and its model; enter opens the
 	// picker for the role (pickFacet), esc there comes back here.
 	rolesPicking bool   // the roles window owns the keys; modelPicking is set with it

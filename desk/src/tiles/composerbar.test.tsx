@@ -12,6 +12,7 @@ import { applyNotes, newSession, toConfig, type Session } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
 import { SessionTile } from "./SessionTile";
+import { configRow } from "../forms/Settings";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.fetch = async () => new Response("", { status: 404 });
@@ -247,6 +248,28 @@ describe("zero data retention in the weight popover", () => {
     act(() => byLabel("Model and thinking")!.click());
     act(() => host.querySelectorAll<HTMLElement>('[role="option"]')[0].click());
     expect(sent).toContainEqual(["session/set_config_option", { sessionId: "s1", configId: "model", value: "q35" }]);
+  });
+
+  it("asks in the phone's ⋮ model row too: one step in, Cancel then Use it without ZDR", async () => {
+    const key = show({ config: zdrModel("zdr") });
+    const o = store.get().sessions[key].config.find((x) => x.id === "model")!;
+    const row = configRow(o, key, false);
+    if (row.kind !== "sub") throw new Error("not a sub row");
+    const [plain, free] = row.rows;
+    expect(plain.kind).toBe("check"); // a model that honours ZDR: picked at once
+    if (free.kind !== "sub") throw new Error("no ZDR: not asked");
+    expect(free.value).toBe("no ZDR");
+    expect(free.rows.map((r) => ("label" in r ? r.label : ""))).toEqual([
+      "free-model can't honour zero data retention: openrouter may keep this session's data",
+      "Cancel",
+      "Use it without ZDR", // the primary last
+    ]);
+    const [, cancel, use] = free.rows;
+    if (cancel.kind !== "action" || use.kind !== "action") throw new Error("not actions");
+    act(() => cancel.onSelect());
+    expect(sent).toEqual([]);
+    await act(async () => use.onSelect());
+    expect(sent).toContainEqual(["session/set_config_option", { sessionId: "s1", configId: "model", value: "free", _meta: { dun: { withoutZdr: true } } }]);
   });
 
   it("marks the weight icon while the session runs without ZDR", () => {
