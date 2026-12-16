@@ -661,6 +661,16 @@ in Terminals as built, below.
     for, as it runs git. The git reads run with fsmonitor off, submodules
     ignored, no optional locks and raw paths, under 15s, so a
     repository's own config runs no command and a read changes nothing;
+  - `GET /fs/blame?path=` → `{path, lines: [{line, commit, author,
+    summary}]}`, each line's last change (`git blame --line-porcelain`;
+    a line not committed has the all-zero hash), and `GET /fs/diff?path=`
+    → `{path, diff}`, the file's `git diff HEAD` with the working tree's
+    copy as the changed side (an untracked file against `/dev/null`, a
+    file equal to HEAD the empty string). Outside a repository both are
+    400. They add `--no-textconv` and `--no-ext-diff` to the git reads'
+    settings, so no diff driver runs; a clean filter the repository's own
+    `.git/config` names is the one command these settings do not stop (a
+    cloned repository cannot carry one);
   - `GET /fs/file?path=` → `{path, content, version}`: text only (no NUL,
     valid UTF-8), up to 8 MiB. The version is the content's SHA-256 (128
     bits), not the mtime, so a write the same second is still seen;

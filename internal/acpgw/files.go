@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -48,6 +49,7 @@ var (
 	errOutside  = errors.New("outside the session roots")
 	errNotText  = errors.New("not a text file")
 	errTooLarge = fmt.Errorf("larger than %d MiB", maxFile>>20)
+	errNoRepo   = errors.New("not inside a git repository")
 )
 
 // version is a file's content hash: what a write must name to replace it.
@@ -243,6 +245,8 @@ func fileError(w http.ResponseWriter, err error) {
 //	                           stale ("" creates a file that must not exist)
 //	GET /fs/find?root=DIR      the files under a root, for fuzzy finding
 //	GET /fs/image?path=FILE    an image's bytes, for a preview (images.go)
+//	GET /fs/blame?path=FILE    the last change to each line of the file
+//	GET /fs/diff?path=FILE     the file's diff against HEAD, working tree last
 //	GET /fs/ws                 WebSocket: watch open files, answer for buffers
 func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request) {
 	proto, ok := s.gate(w, r)
@@ -281,6 +285,10 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request) {
 		s.fsFind(w, q.Get("root"))
 	case "image":
 		s.fsImage(w, q.Get("path"))
+	case "blame":
+		s.fsBlame(w, q.Get("path"))
+	case "diff":
+		s.fsDiff(w, q.Get("path"))
 	case "ws":
 		s.hub.serve(w, r, proto)
 	default:
@@ -323,21 +331,45 @@ const maxGitChanged = 2000
 // run commands (a fsmonitor hook, a submodule's diff) on `git status`;
 // --no-optional-locks keeps the read from refreshing the index, so a read
 // changes nothing; quotePath off so porcelain prints paths raw — C-quoting
-// them would hand parsePorcelain a mangled name.
+// them would hand parsePorcelain a mangled name. The reads that diff
+// (blame, diff) add --no-textconv and --no-ext-diff for the diff drivers.
+// What this does not reach: a clean filter (filter.<name>.clean) that the
+// repository's own .git/config names, which git runs to compare a
+// stat-dirty file; a cloned repository cannot carry one, its config is
+// not cloned.
 var gitSafe = []string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.ignoreSubmodules=all", "-c", "core.quotePath=false"}
 
-func gitRead(dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+// gitTimeout bounds every git read: a slow or huge repository degrades to
+// no answer rather than holding the request.
+const gitTimeout = 15 * time.Second
+
+// gitExec runs one git read in dir with gitSafe and no prompt. Exit status
+// 1 is an answer when tolerate1 (--no-index's "differences found"); any
+// other non-zero status is an error carrying git's own message.
+func gitExec(dir string, tolerate1 bool, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append(append([]string{}, gitSafe...), args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
-	out, err := cmd.Output()
-	if err != nil {
-		return "", err
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		var ee *exec.ExitError
+		if tolerate1 && errors.As(err, &ee) && ee.ExitCode() == 1 {
+			return stdout.String(), nil
+		}
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return "", fmt.Errorf("git %s: %s", args[0], msg)
 	}
-	return string(out), nil
+	return stdout.String(), nil
 }
+
+// gitRead is gitExec for a read whose every non-zero exit is a failure.
+func gitRead(dir string, args ...string) (string, error) { return gitExec(dir, false, args...) }
 
 // gitState is the browsed directory's git state, or nil when the directory
 // is not inside a repository (or git cannot read one): the listing then
@@ -405,6 +437,183 @@ func parsePorcelain(line string) dirGitChange {
 		p = p[i+4:]
 	}
 	return dirGitChange{Path: p, Status: line[:2]}
+}
+
+// blameLine is one line's last change: the commit that last changed the
+// line (its full hash), the commit's author, and the commit's summary.
+// Line is the line's number in the file, 1-based. A line the working tree
+// has not committed carries git's all-zero hash.
+type blameLine struct {
+	Line    int    `json:"line"`
+	Commit  string `json:"commit"`
+	Author  string `json:"author"`
+	Summary string `json:"summary"`
+}
+
+// gitTop is the top level of the repository dir is inside, or errNoRepo.
+func gitTop(dir string) (string, error) {
+	out, err := gitRead(dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", errNoRepo
+	}
+	top := strings.TrimSpace(out)
+	if top == "" {
+		return "", errNoRepo
+	}
+	return top, nil
+}
+
+// gitBlame runs git blame --line-porcelain on rel, a slash path from the
+// repository's top level, with the safe settings and no textconv (blame
+// runs a diff driver's textconv by default); a failure (an untracked file,
+// a missing one) carries git's own message.
+func gitBlame(top, rel string) (string, error) {
+	return gitRead(top, "blame", "--no-textconv", "--line-porcelain", "--", rel)
+}
+
+// parseBlame splits git blame --line-porcelain's output into one entry per
+// line: a block starts with a header line — the commit hash, then the
+// line's numbers in the original and final files — followed by metadata
+// lines (of which only the author and the summary are kept), and ends with
+// the line's own text, the block's only tab-prefixed line.
+func parseBlame(out string) []blameLine {
+	lines := []blameLine{}
+	var cur blameLine
+	flush := func() {
+		if cur.Commit != "" {
+			lines = append(lines, cur)
+		}
+		cur = blameLine{}
+	}
+	for _, raw := range strings.Split(out, "\n") {
+		if raw == "" {
+			continue
+		}
+		if strings.HasPrefix(raw, "\t") {
+			continue // the line's own text: the block ends here
+		}
+		f := strings.Fields(raw)
+		if len(f) == 0 {
+			continue
+		}
+		if !isHash(f[0]) {
+			// Metadata: keep the author and the summary, drop the rest.
+			switch f[0] {
+			case "author":
+				cur.Author = strings.TrimPrefix(raw, "author ")
+			case "summary":
+				cur.Summary = strings.TrimPrefix(raw, "summary ")
+			}
+			continue
+		}
+		flush() // a header ends the block before it
+		cur.Commit = f[0]
+		if len(f) >= 3 {
+			cur.Line, _ = strconv.Atoi(f[2])
+		}
+	}
+	flush()
+	return lines
+}
+
+// isHash reports whether s is a full git object hash: 40 hex characters.
+func isHash(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for _, c := range s {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return false
+		}
+	}
+	return true
+}
+
+// fsBlame answers GET /fs/blame?path=FILE: the last change to each line of
+// the file as the working tree holds it, for the file the browser has
+// selected. Not a repository, or a file git cannot blame (untracked,
+// missing), is an error, not an empty answer.
+func (s *Server) fsBlame(w http.ResponseWriter, p string) {
+	real, err := confine(p, s.personRoots())
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	top, err := gitTop(filepath.Dir(real))
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	rel, err := filepath.Rel(top, real)
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	out, err := gitBlame(top, filepath.ToSlash(rel))
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	if len(out) > maxGitOut {
+		fileError(w, errTooLarge)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"path": p, "lines": parseBlame(out)})
+}
+
+// maxGitOut bounds git's own output for the blame and diff reads: the
+// porcelain text and the diff ride one JSON response, and a file whose
+// blame or diff is larger than this is refused as too large, as the file
+// API refuses a file larger than maxFile.
+const maxGitOut = 8 * maxFile
+
+// fsDiff answers GET /fs/diff?path=FILE: the file's diff against HEAD,
+// unified, the working tree's copy on the changed side — the changed
+// list's file as the diff viewer shows it. An untracked file diffs
+// against nothing: every line an addition. A file equal to HEAD is an
+// empty diff, not an error.
+func (s *Server) fsDiff(w http.ResponseWriter, p string) {
+	real, err := confine(p, s.personRoots())
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	top, err := gitTop(filepath.Dir(real))
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	rel, err := filepath.Rel(top, real)
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	rel = filepath.ToSlash(rel)
+	// A literal pathspec: a file whose name holds glob characters is the
+	// file, not a pattern.
+	lit := ":(literal)" + rel
+	out, err := gitExec(top, false, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--", lit)
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	if out == "" {
+		// Nothing against HEAD: the file is equal to HEAD (an empty
+		// diff, said as such) or untracked (every line an addition
+		// against nothing).
+		if _, terr := gitRead(top, "ls-files", "--error-unmatch", "--", lit); terr != nil {
+			out, err = gitExec(top, true, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--", "/dev/null", rel)
+			if err != nil {
+				fileError(w, err)
+				return
+			}
+		}
+	}
+	if len(out) > maxGitOut {
+		fileError(w, errTooLarge)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"path": p, "diff": out})
 }
 
 // fsList lists p. withGit adds the git section: asked for, since it runs

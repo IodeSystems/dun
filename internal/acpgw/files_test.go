@@ -970,3 +970,232 @@ func TestGatewayGitOutsideARepositoryIsNotAnError(t *testing.T) {
 		t.Fatalf("the listing itself: %v", out)
 	}
 }
+
+// ---- blame and diff for the browser ----
+
+// commitAs writes content to dir/f.txt and commits it as the named author, so
+// one file can carry two identities across its lines.
+func commitAs(t *testing.T, dir, who, content, summary string) {
+	t.Helper()
+	var name, email string
+	switch who {
+	case "carl":
+		name, email = "Carl Dev", "carl@dev.example"
+	case "ada":
+		name, email = "Ada Dev", "ada@dev.example"
+	default:
+		t.Fatalf("unknown author %q", who)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "f.txt")
+	cmd := exec.Command("git", "-C", dir, "commit", "-q", "--author", name+" <"+email+">", "-m", summary)
+	cmd.Env = append(append(os.Environ(), gitBox...),
+		"GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+email,
+		"GIT_COMMITTER_NAME="+name, "GIT_COMMITTER_EMAIL="+email)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("commit as %s: %v\n%s", who, err, out)
+	}
+}
+
+// notCommitted is the hash git blame gives a line the working tree has not
+// committed yet.
+const notCommitted = "0000000000000000000000000000000000000000"
+
+// The selected file's blame: every line names the commit that last changed
+// it, that commit's author, and the commit's summary — Carl's and Ada's
+// lines alike — and a line the working tree has not committed carries
+// git's all-zero hash. Outside a repository there is no blame to give, and
+// that is an error, not an empty answer.
+func TestGatewayGitBlameNamesCommitAuthorAndSummary(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(base, "plain"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "plain", "f.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "init", "-q", ".")
+	commitAs(t, dir, "carl", "one\ntwo\n", "first")
+	commitAs(t, dir, "ada", "ONE\ntwo\n", "second")
+	// Line 2 edited in the working tree, not committed: it must come back
+	// not-committed while line 1 still names Ada's commit.
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("ONE\nTWO\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	hs, _, _ := fileServer(t, base)
+	c, out := call(t, hs, "GET", "/fs/blame"+q(filepath.Join(dir, "f.txt")), nil)
+	if c != 200 {
+		t.Fatalf("blame: %d %v", c, out)
+	}
+	list, ok := out["lines"].([]any)
+	if !ok {
+		t.Fatalf("blame lines: %v", out["lines"])
+	}
+	if len(list) != 2 {
+		t.Fatalf("blame = %d lines, want 2: %v", len(list), out["lines"])
+	}
+	l1, l2 := list[0].(map[string]any), list[1].(map[string]any)
+	if l1["commit"] == "" || l1["commit"] == notCommitted {
+		t.Errorf("line 1 commit = %v, want a real commit", l1["commit"])
+	}
+	if l1["author"] != "Ada Dev" || l1["summary"] != "second" {
+		t.Errorf("line 1 = %v, want Ada Dev / second", l1)
+	}
+	// The sentinel is the all-zero hash; the summary git prints for an
+	// uncommitted line is its own wording and varies between versions, so
+	// it is not asserted.
+	if l2["commit"] != notCommitted {
+		t.Errorf("line 2 commit = %v, want %s (not committed)", l2["commit"], notCommitted)
+	}
+
+	// Outside a repository: an error, not an empty blame.
+	if c, _ = call(t, hs, "GET", "/fs/blame"+q(filepath.Join(base, "plain", "f.txt")), nil); c != http.StatusBadRequest {
+		t.Fatalf("outside a repo: %d", c)
+	}
+}
+
+// The changed file's diff: against HEAD, and the changed side is the
+// working tree's copy — the list names a.txt changed, and its diff shows
+// the working tree's lines as the additions. An untracked file diffs as all
+// additions against nothing; a file equal to HEAD is an empty diff, not an
+// error. Outside a repository it is an error.
+func TestGatewayGitDiffShowsTheWorkingTreeSide(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for p, c := range map[string]string{"a.txt": "one\ntwo\nthree\n", "c.txt": "same\n"} {
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRepoOn(t, dir, "main")
+	// The working tree's copies: a.txt's line 2 changed and a line
+	// appended; c.txt untouched; b.txt new.
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\nTWO\nthree\nfour\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	hs, _, _ := fileServer(t, base)
+	// The changed list names a.txt changed — the file this route diffs.
+	c, out := call(t, hs, "GET", "/fs/list"+q(dir)+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	if got := changedByPath(t, out)["a.txt"]; got != " M" {
+		t.Fatalf("a.txt status = %q, want %q", got, " M")
+	}
+
+	c, out = call(t, hs, "GET", "/fs/diff"+q(filepath.Join(dir, "a.txt")), nil)
+	if c != 200 {
+		t.Fatalf("diff: %d %v", c, out)
+	}
+	d, _ := out["diff"].(string)
+	if !strings.Contains(d, "-two") || !strings.Contains(d, "+TWO") {
+		t.Errorf("diff does not show the working tree's copy as the changed side:\n%s", d)
+	}
+	if !strings.Contains(d, "+four") {
+		t.Errorf("diff does not show the working tree's appended line:\n%s", d)
+	}
+	if !strings.Contains(d, "a.txt") {
+		t.Errorf("diff does not name the file:\n%s", d)
+	}
+
+	// Untracked: every line an addition, against nothing.
+	c, out = call(t, hs, "GET", "/fs/diff"+q(filepath.Join(dir, "b.txt")), nil)
+	if c != 200 {
+		t.Fatalf("diff of untracked: %d %v", c, out)
+	}
+	if d, _ = out["diff"].(string); !strings.Contains(d, "+new") || !strings.Contains(d, "/dev/null") {
+		t.Errorf("untracked file does not diff as all additions:\n%s", d)
+	}
+
+	// Equal to HEAD: an empty diff, not an error.
+	c, out = call(t, hs, "GET", "/fs/diff"+q(filepath.Join(dir, "c.txt")), nil)
+	if c != 200 {
+		t.Fatalf("diff of unchanged: %d %v", c, out)
+	}
+	if d, _ = out["diff"].(string); d != "" {
+		t.Errorf("diff of a file equal to HEAD = %q, want empty", d)
+	}
+
+	// Outside a repository: an error, not an empty diff.
+	if err := os.WriteFile(filepath.Join(base, "plain.txt"), []byte("p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ = call(t, hs, "GET", "/fs/diff"+q(filepath.Join(base, "plain.txt")), nil); c != http.StatusBadRequest {
+		t.Fatalf("outside a repo: %d", c)
+	}
+}
+
+// Blame and diff run a diff driver's textconv by default (git blame and the
+// porcelain git diff both honor it): a repository whose own config names
+// one, and whose attributes select it, must not have it run by a desk's
+// read. The marker is what the textconv would touch; neither read may
+// leave it, and both still answer.
+func TestGatewayGitBlameAndDiffRunNoTextconv(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("*.txt diff=hostile\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepoOn(t, dir, "main")
+	marker := filepath.Join(base, "ran")
+	conv := filepath.Join(base, "conv.sh")
+	if err := os.WriteFile(conv, []byte("#!/bin/sh\ntouch "+marker+"\ncat \"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "config", "diff.hostile.textconv", conv)
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("ONE\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The vector is live: git's own blame runs it.
+	gitIn(t, dir, "blame", "--", "a.txt")
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("the test's textconv does not run under a plain git blame: %v", err)
+	}
+	_ = os.Remove(marker)
+
+	hs, _, _ := fileServer(t, base)
+	for _, route := range []string{
+		"/fs/blame" + q(filepath.Join(dir, "a.txt")),
+		"/fs/diff" + q(filepath.Join(dir, "a.txt")),
+		"/fs/diff" + q(filepath.Join(dir, "b.txt")),
+	} {
+		if c, out := call(t, hs, "GET", route, nil); c != 200 {
+			t.Fatalf("%s: %d %v", route, c, out)
+		}
+		if _, err := os.Stat(marker); err == nil {
+			t.Fatalf("%s ran the repository's textconv", route)
+		}
+	}
+}
