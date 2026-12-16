@@ -238,6 +238,9 @@ type stepDispatch struct {
 	// skills are the skills the child starts wearing (dunctl agent run
 	// --skill; skillwear.go).
 	skills []string
+	// profile narrows its isolation profile (dunctl agent run --profile;
+	// boxprofile.go): "" the session's.
+	profile string
 }
 
 // track is a sub-agent's reads and writes, for its run's measures and
@@ -738,7 +741,7 @@ func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
 	// The child's rounds take spawnEff (the call's, else the step's
 	// decimal) on its own model; "" leaves its tier's default.
 	noted := make(chan struct{})
-	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, skills: d.skills, noted: noted})
+	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, skills: d.skills, profile: d.profile, noted: noted})
 	sa, err := h.spawnAgentFor(ctx, brief, tier, prov, model, spawnEff, mode, "")
 	if err != nil {
 		return "", err

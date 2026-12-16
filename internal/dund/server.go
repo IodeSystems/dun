@@ -538,6 +538,8 @@ func (c *conn) handle(cmd proto.Command) {
 		go func() { c.ack(cmd, cmd.Session, svc.Restart(c.who, cmd.Session, p.Args)) }()
 	case *proto.SwitchModel:
 		go func() { c.ack(cmd, cmd.Session, svc.SwitchModel(c.who, cmd.Session, p.URL, p.Model, p.Data)) }()
+	case *proto.SwitchProfile:
+		go func() { c.ack(cmd, cmd.Session, svc.SwitchProfile(c.who, cmd.Session, p.Profile)) }()
 	case *proto.MoveEngine:
 		go func() { c.ack(cmd, cmd.Session, svc.MoveEngine(c.who, cmd.Session, p.Force)) }()
 	case *proto.Forget:

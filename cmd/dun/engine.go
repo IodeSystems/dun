@@ -1143,7 +1143,7 @@ var engineModel, engineURL, engineProvider string
 // settingsEvent is the session's shared toggles.
 func settingsEvent() *proto.Settings {
 	ev := &proto.Settings{Model: engineModel, Provider: engineProvider, URL: engineURL,
-		Rephrase: enginecmd.RephraseOn, Suggest: enginecmd.SuggestMode, Effort: enginecmd.EffortLevel, Data: dataName(engineData)}
+		Rephrase: enginecmd.RephraseOn, Suggest: enginecmd.SuggestMode, Effort: enginecmd.EffortLevel, Data: dataName(engineData), Box: boxEvent()}
 	ev.EffortWords = enginecmd.EffortWords(enginecmd.EffortLevel)
 	var roles []harness.RoleChoice
 	h, _ := enginecmd.EngineHarness.Load().(*harness.Harness)

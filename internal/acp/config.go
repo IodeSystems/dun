@@ -13,6 +13,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
 )
@@ -240,7 +241,11 @@ func (c config) options() []sdk.SessionConfigOption {
 		out = append(out, *o)
 	}
 	cp, _ := c.capOption()
-	return append(out, c.modeOption(), cp)
+	out = append(out, c.modeOption(), cp)
+	if o, _ := c.profileOption(); o != nil {
+		out = append(out, *o) // profile.go
+	}
+	return out
 }
 
 func optionsKey(opts []sdk.SessionConfigOption) string {
@@ -382,6 +387,24 @@ func (s *session) setConfig(ctx context.Context, id, value string, withoutZDR bo
 			return s.liveConfig(), nil
 		}
 		cmd = &proto.ControlCmd{ID: "effort", Action: value}
+	case optProfile:
+		// profile.go: a profile the engine restarts at (dund
+		// switch_profile). The gateway in front has asked the person
+		// before a loosening; the bridge checks it is a profile.
+		_, values := cfg.profileOption()
+		want, err := isoprofile.Lookup(value)
+		if err != nil || (!slices.Contains(values, value) && !isoprofile.IsRef(value)) {
+			return nil, invalidValue(id, value, "not one of the profile option's values")
+		}
+		done = func(c config) bool { return c.settings != nil && boxStamp(c.settings.Box) == want }
+		if done(cfg) {
+			return s.liveConfig(), nil
+		}
+		if waiting && !s.questionOnly() {
+			return nil, sdk.NewInvalidRequest(map[string]any{"error": "a prompt of this session is running: change the profile after it ends, answer its question, or cancel it"})
+		}
+		cmd = &proto.SwitchProfile{Profile: value}
+		wait = switchWait
 	case optMode, optTurnCap:
 		var err error
 		if cmd, done, err = s.setUntil(id, value); err != nil {

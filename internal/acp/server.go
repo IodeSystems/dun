@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -178,7 +179,11 @@ func (a *Agent) NewSession(ctx context.Context, p sdk.NewSessionRequest) (sdk.Ne
 	if err := a.ready(); err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
-	s, err := a.open(ctx, p.Cwd, "", p.McpServers)
+	extra, err := profileArgs(p.Meta) // profile.go: _meta.dun.profile
+	if err != nil {
+		return sdk.NewSessionResponse{}, err
+	}
+	s, err := a.open(ctx, p.Cwd, "", p.McpServers, extra...)
 	if err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
@@ -210,7 +215,8 @@ const readyWait = time.Minute
 // open creates (resume "") or attaches to a dund session in cwd and follows
 // it; it returns once the session's state is in (and, for a load, its
 // history streamed).
-func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.McpServer) (*session, error) {
+// extra are engine flags for a new session's create (its --profile).
+func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.McpServer, extra ...string) (*session, error) {
 	if !filepath.IsAbs(cwd) {
 		return nil, sdk.NewInvalidParams(map[string]any{"error": "cwd must be an absolute path", "cwd": cwd})
 	}
@@ -246,7 +252,7 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 	id := resume
 	if id == "" {
 		clk.Begin("create (the engine names its session)")
-		ev, err := l.call("", &proto.Create{Workspace: cwd, Args: a.args})
+		ev, err := l.call("", &proto.Create{Workspace: cwd, Args: append(slices.Clone(a.args), extra...)})
 		if err != nil {
 			l.close()
 			return nil, fmt.Errorf("start a dun session in %s: %w", cwd, err)

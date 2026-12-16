@@ -24,6 +24,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/memory"
 	"github.com/iodesystems/dun/internal/modelperm"
@@ -75,6 +76,10 @@ type Config struct {
 	// request this harness sends asks of the provider. cmd/dun builds
 	// Client with it; a child's is its parent's or stricter.
 	DataPolicy llm.DataPolicy
+	// BoxProfile is the session's isolation profile (boxprofile.go): one of
+	// agentkit's, by its stamp; zero: none. A child's is its parent's or
+	// stricter, never looser.
+	BoxProfile isoprofile.Stamp
 	// ClientForPolicy is ClientFor under a data policy: the client carries
 	// p on every request. nil: ClientFor, the clients of the session's
 	// policy (which a child stricter than its parent cannot use).
