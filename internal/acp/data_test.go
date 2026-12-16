@@ -23,12 +23,35 @@ func zdrRig(t *testing.T) (*rig, sdk.NewSessionResponse) {
 	r.d.state = []any{&proto.Settings{Model: "m1", URL: "http://a", Provider: "a", Effort: "3.5", Data: "zdr"}, effortCommands("3.5")}
 	r.d.models = &proto.Models{Providers: []proto.ModelProvider{
 		{Name: "a", URL: "http://a", IDs: []string{"m1"}, Data: []string{"no_train", "zdr"}},
-		{Name: "free", URL: "http://free", IDs: []string{"f"}, NoZDR: true}}}
+		{Name: "free", URL: "http://free", IDs: []string{"f"}, NoZDR: true},
+		{Name: "gw", URL: "http://gw", IDs: []string{"q", "x"}, NoZDRIDs: []string{"x"}}}}
 	res, err := r.cc.NewSession(context.Background(), sdk.NewSessionRequest{Cwd: r.cwd, McpServers: []sdk.McpServer{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r, res
+}
+
+// A ZDR gateway's model its list marks zdr false is marked and refused as
+// a NoZDR provider's are; its other models are not.
+func TestZDR_GatewayModelMarked(t *testing.T) {
+	r, res := zdrRig(t)
+	g := *modelOpt(res.ConfigOptions).Options.Grouped
+	if len(g) != 3 || len(g[2].Options) != 2 {
+		t.Fatalf("groups %+v", g)
+	}
+	if g[2].Options[0].Meta != nil {
+		t.Errorf("gw/q marked: %s", g[2].Options[0].Meta["dun"])
+	}
+	var mark noZdrMeta
+	if err := json.Unmarshal(g[2].Options[1].Meta["dun"], &mark); err != nil || mark.NoZdr != "no ZDR" {
+		t.Errorf("gw/x mark %s", g[2].Options[1].Meta["dun"])
+	}
+	_, err := set(r, res.SessionId, optModel, "gw/x")
+	var re *sdk.RequestError
+	if !errors.As(err, &re) || !strings.Contains(string(re.Data), "no ZDR route for x") {
+		t.Fatalf("want the refusal, got %v", err)
+	}
 }
 
 func modelOpt(opts []sdk.SessionConfigOption) *sdk.SessionConfigOptionSelect {

@@ -2,6 +2,7 @@ package acp
 
 import (
 	"encoding/json"
+	"slices"
 
 	sdk "github.com/coder/acp-go-sdk"
 	"github.com/iodesystems/agentkit/llm"
@@ -45,14 +46,21 @@ func (c config) providerAt(url string) (proto.ModelProvider, bool) {
 	return proto.ModelProvider{}, false
 }
 
-// honoursAt says whether the provider at url can honour zero retention:
-// any but one dun marked NoZDR. A provider dun has not described (no
-// models event yet, an address from a flag, an engine older than the
-// mark) is not refused here: the new engine asks for zero retention
-// anyway, and its client refuses in the same words.
-func (c config) honoursAt(url string) bool {
+// honoursAt says whether model of the provider at url can honour zero
+// retention: any but one dun marked (noZDR). A provider dun has not
+// described (no models event yet, an address from a flag, an engine older
+// than the mark) is not refused here: the new engine asks for zero
+// retention anyway, and its client (or the gateway's 403) refuses in the
+// same words.
+func (c config) honoursAt(url, model string) bool {
 	mp, ok := c.providerAt(url)
-	return !ok || !mp.NoZDR
+	return !ok || !noZDR(mp, model)
+}
+
+// noZDR says model of p cannot honour zero retention: p cannot
+// (NoZDR), or p's gateway marks that model (NoZDRIDs).
+func noZDR(p proto.ModelProvider, model string) bool {
+	return p.NoZDR || slices.Contains(p.NoZDRIDs, model)
 }
 
 // zdrMeta is the model option's _meta.dun: the policy the session runs
@@ -79,10 +87,10 @@ func noZdrWarn(model, provider string) string {
 	return model + " can't honour zero data retention: " + provider + " may keep this session's data"
 }
 
-// markData marks o, a model of provider p, when p cannot honour zero
-// retention.
+// markData marks o, a model of provider p, when it cannot honour zero
+// retention (noZDR).
 func (c config) markData(o sdk.SessionConfigSelectOption, p proto.ModelProvider) sdk.SessionConfigSelectOption {
-	if !p.NoZDR {
+	if !noZDR(p, o.Name) {
 		return o
 	}
 	warn := noZdrWarn(o.Name, p.Name)

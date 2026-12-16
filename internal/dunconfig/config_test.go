@@ -82,3 +82,27 @@ func TestAccountZDROp(t *testing.T) {
 		t.Fatal("a provider not logged in")
 	}
 }
+
+// zdr_field marks a provider a gateway that takes the ZDR field; a login
+// again keeps it.
+func TestZDRFieldOp(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	if _, err := ApplyProviderOp(ProviderOp{Op: "login", Name: "gw", URL: "https://gw.example.com/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "zdr_field", Name: "gw", ZDRField: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "login", Name: "gw", URL: "https://gw.example.com/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := LoadConfig().Named("gw"); !p.ZDRField {
+		t.Fatalf("not kept: %+v", p)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "zdr_field", Name: "gw"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := LoadConfig().Named("gw"); p.ZDRField {
+		t.Fatal("not turned off")
+	}
+}

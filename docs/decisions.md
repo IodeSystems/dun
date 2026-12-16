@@ -8081,12 +8081,45 @@ session; Carl then decided against any switch.
   failure is (the session's model is the person's pick).
 - **A provider on the person's own machines counts as honouring ZDR**
   (Carl confirmed 2026-12-15), shown "local: no retention outside your
-  hosts": loopback, private (10/8, 172.16/12, 192.168/16), the overlay
-  range (100.64/10), link-local and unique-local addresses, and a name
-  every address of which is one of those (resolved, kept five minutes).
-  One switch, `datapolicy.LocalCounts`. A public name is not known to
-  stay local and does not count. AccountZDR stays the switch for a cloud
-  account.
+  hosts": loopback, private, overlay, link-local and unique-local
+  addresses, and names resolving only to those. One switch,
+  `datapolicy.LocalCounts`. **Narrowed the same day** (below).
+- **Narrowed: local means a plain model server on this machine; a gateway
+  counts because it enforces** (2026-12-15). A corrallm at a private
+  address counted as local, but agentkit v0.51 sends OpenRouter's
+  `provider: {"zdr": true}` only to OpenRouter, so corrallm got ordinary
+  requests and could serve a remote model that keeps data. Now:
+  - `LocalCounts` covers only loopback (localhost, 127/8, ::1) that is
+    not a gateway, shown "local: a model server on this machine" (a
+    llama-server, an ollama: they cannot take the field and keep nothing
+    off the machine). The LAN and the overlay no longer count by address:
+    that is where a gateway to a cloud lives. A plain server there is the
+    person's to vouch for with `account_zdr`.
+  - A ZDR gateway (corrallm, or `zdr_field: true`) counts wherever it is,
+    because it reads the field and refuses what it cannot honour (403
+    `zdr_unavailable`, read as "no ZDR route for <model>"), and dun sends
+    the field on its requests under a policy, never on a confirmed off.
+  - corrallm is known by its `/v1/models` (`owned_by: "corrallm"`), the
+    only mark it puts on every answer a client already asks for (its
+    `X-Corrallm-*` headers come only on a proxied reply, after the fact).
+    A provider on the person's own hosts is asked when no list is kept; a
+    public address is not probed with its key, so a public gateway no list
+    has shown is marked `zdr_field`.
+  - The field goes on in one seam, `internal/datapolicy/field.go`, a
+    wrapper on the client's HTTP transport reached by reflection (agentkit
+    keeps it unexported). Fail closed: if the seam cannot reach it, the
+    gateway is not vouched for and agentkit refuses. agentkit has been
+    asked for an option; the seam is swapped for it then.
+  - Every POST with a JSON body to a gateway carries the field, not only
+    chat: corrallm reads it on any request, and the aux requests
+    (embeddings, tokenize) carry data too.
+  - corrallm's per-model `zdr` (when present) marks a model "no ZDR" in
+    the pickers, asked about on a pick as a no-ZDR provider's are; absent
+    (an older corrallm), nothing is marked and the 403 refuses. Only a
+    gateway's list is read for it.
+  - The price check ("a model on the person's own machines costs nothing
+    per token") keeps the wider address test (`datapolicy.OwnHosts`): a
+    gateway on the LAN is still free of a per-token price table as before.
 - **A shared provider counts as honouring it**: its calls go on the
   owner's `/p-zdr/` route (the path, not the header: agentkit has no
   per-client header), and the owner refuses what it cannot vouch for.
@@ -8117,8 +8150,10 @@ dun-acp.md "Model approvals (as built)".
   (corp's gateway models, which the table does not know, were the
   incident). prices.json adds a model to the table.
 - **A model on the person's own machines costs nothing per token**: a
-  known 0, so a move to it is never asked about for cost. The same test
-  as ZDR's local rule (`datapolicy.LocalNoRetention`).
+  known 0, so a move to it is never asked about for cost. The address
+  test ZDR's local rule used to be (`datapolicy.OwnHosts`); ZDR's is now
+  narrower ("Zero data retention, always asked": a gateway is no plain
+  local server), and the price check kept the wider one.
 - **Costlier is either rate higher**, in or out: a model cheaper in and
   dearer out is asked about. No blended rate guesses the mix.
 - **One question for both reasons**, so a move that is costlier and has

@@ -100,6 +100,10 @@ type setupModelRequest struct {
 	Key        string `json:"key"`
 	Model      string `json:"model"`
 	AccountZDR *bool  `json:"accountZdr,omitempty"`
+	// ZDRField, when given, marks the endpoint a gateway that takes and
+	// enforces OpenRouter's ZDR request field (zdr_field; corrallm is
+	// known without it); absent, a re-setup keeps what was saved.
+	ZDRField *bool `json:"zdrField,omitempty"`
 	// Provider, instead of URL and Key, names a provider dun's config has
 	// already: one another host shares ("desktop:corrallm", saved by
 	// PUT /shares/use), whose URL and key are resolved on every read and
@@ -116,6 +120,7 @@ type setupModelAnswer struct {
 	KeySet     bool   `json:"keySet"`
 	Configured bool   `json:"configured"`
 	AccountZDR bool   `json:"accountZdr"`
+	ZDRField   bool   `json:"zdrField,omitempty"`
 }
 
 // setupModelMaxBody bounds the form; a URL, a key and a model are small.
@@ -165,9 +170,13 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 			p.Key = old.Key // a re-setup without a key keeps the saved one
 		}
 		p.AccountZDR = old.AccountZDR
+		p.ZDRField = old.ZDRField
 	}
 	if req.AccountZDR != nil {
 		p.AccountZDR = *req.AccountZDR
+	}
+	if req.ZDRField != nil {
+		p.ZDRField = *req.ZDRField
 	}
 	c.Use(p, req.Model)
 	if err := dunconfig.SaveConfig(c); err != nil {
@@ -180,7 +189,7 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 		keys = "key saved"
 	}
 	s.Logf("dun-acp: model setup from a desk: %s (url %s, model %s, %s)", dunconfig.ConfigPath(), req.URL, req.Model, keys)
-	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, URL: req.URL, Model: req.Model, KeySet: p.Key != "", Configured: true, AccountZDR: p.AccountZDR})
+	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, URL: req.URL, Model: req.Model, KeySet: p.Key != "", Configured: true, AccountZDR: p.AccountZDR, ZDRField: p.ZDRField})
 }
 
 // validEndpointURL reports whether u is an http(s) URL naming a host.

@@ -75,3 +75,26 @@ func TestModelPicker_NoZDRConfirmed(t *testing.T) {
 		t.Errorf("cancelled, yet %s, model %q", rec.String(), m.model)
 	}
 }
+
+// A ZDR gateway's list marking one model zdr false: that row says "no
+// ZDR" and a pick of it asks; the gateway's other models do not.
+func TestModelPicker_GatewayModelNoZDR(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	if _, err := dunconfig.ApplyProviderOp(dunconfig.ProviderOp{Op: "login", Name: "gw", URL: "http://127.0.0.1:8000/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	m := newTUIModel(&dunProc{stdin: &recWC{}}, ".")
+	m.model, m.url, m.provider = "q", "http://127.0.0.1:8000/v1", "gw"
+	m.openModelPicker("")
+	m.addModelRows(modelFetchMsg{provider: "gw", ids: []string{"q", "remote-x"}, noZDRIDs: []string{"remote-x"}})
+	for _, line := range strings.Split(stripANSI(m.modelPanel()), "\n") {
+		if strings.Contains(line, "remote-x") != strings.Contains(line, noZDRMark) {
+			t.Errorf("mark on the wrong row: %q", line)
+		}
+	}
+	m.models.query.SetValue("remote")
+	m = pick(m, "enter")
+	if !strings.Contains(m.confirm.q, "remote-x can't honour zero data retention") {
+		t.Fatalf("asked %q", m.confirm.q)
+	}
+}

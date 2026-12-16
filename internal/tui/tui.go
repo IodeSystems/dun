@@ -421,7 +421,10 @@ type tuiModel struct {
 	// modelNoZDR marks the providers whose models cannot honour zero data
 	// retention (datapolicy.Honours), as their lists came in: "no ZDR" on
 	// their rows, and a pick of one asks first (zdrconfirm.go).
-	modelNoZDR   map[string]bool
+	modelNoZDR map[string]bool
+	// modelNoZDRID marks, by provider then model, the models a gateway
+	// that honours ZDR lists as unable to (corrallm's per-model zdr false).
+	modelNoZDRID map[string]map[string]bool
 	modelPending int    // providers not yet answered
 	modelGen     int    // bumped per openModelPicker; fetch replies carry it
 	modelScope   string // the provider the picker lists, "" = every one (tab moves it)

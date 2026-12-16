@@ -41,6 +41,9 @@ type modelFetchMsg struct {
 	err      string
 	gen      int  // the openModelPicker that asked; an older one's reply is dropped
 	noZDR    bool // its models cannot honour zero data retention (zdrconfirm.go)
+	// noZDRIDs are the models its gateway's list says cannot, when the
+	// provider can (dunconfig.NoZDRModels; zdrconfirm.go).
+	noZDRIDs []string
 }
 
 // pickerProviders returns the providers /model lists: the saved ones, plus
@@ -249,7 +252,8 @@ func (m *tuiModel) openModelPicker(query string, have ...modelFetchMsg) tea.Cmd 
 			if len(ids) == 0 {
 				return modelFetchMsg{provider: p.Name, gen: gen, err: why + " — /model use " + p.Name + " <model-id>, or /login " + p.Name + " again"}
 			}
-			return modelFetchMsg{provider: p.Name, gen: gen, ids: ids, noZDR: providerNoZDR(p)}
+			nz := providerNoZDR(p)
+			return modelFetchMsg{provider: p.Name, gen: gen, ids: ids, noZDR: nz, noZDRIDs: modelsNoZDR(p, nz, ids)}
 		})
 	}
 	m.refresh()
@@ -270,6 +274,7 @@ func (m *tuiModel) addModelRows(msg modelFetchMsg) {
 		m.modelNoZDR = map[string]bool{}
 	}
 	m.modelNoZDR[msg.provider] = msg.noZDR
+	m.setModelNoZDRIDs(msg.provider, msg.noZDRIDs)
 	cur, had := m.selectedModel()
 	order := map[string]int{}
 	for i, p := range m.pickerProviders() {
@@ -543,7 +548,7 @@ func (m *tuiModel) switchModel(p dunconfig.ProviderConfig, model string, persist
 	if model == "" {
 		return nil
 	}
-	if m.noZDR(p) {
+	if m.noZDR(p) || m.modelNoZDRID[p.Name][model] {
 		m.confirmNoZDR(p, model, persist)
 		return nil
 	}
@@ -668,7 +673,7 @@ func (m tuiModel) modelPanel() string {
 				post = append(post, "in use")
 			}
 		}
-		if m.modelNoZDR[r.provider] {
+		if m.modelNoZDR[r.provider] || m.modelNoZDRID[r.provider][r.id] {
 			post = append(post, noZDRMark)
 		}
 		if n := claudeNote(r.id); n != "" {
@@ -931,7 +936,9 @@ func (m *tuiModel) saveProvider() tea.Cmd {
 			r.models.err = f.Why + " — /model use " + op.Name + " <model-id>, or /login " + op.Name + " again"
 			r.fail = f
 		}
-		r.models.noZDR = providerNoZDR(dunconfig.ProviderConfig{Name: op.Name, URL: op.URL})
+		lp := dunconfig.ProviderConfig{Name: op.Name, URL: op.URL, Key: key}
+		r.models.noZDR = providerNoZDR(lp)
+		r.models.noZDRIDs = modelsNoZDR(lp, r.models.noZDR, ids)
 		return r
 	}
 }
