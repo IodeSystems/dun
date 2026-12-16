@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // A host's window: its start, its hidden agents (kept in its home, said
@@ -159,4 +161,45 @@ func TestHostInfo(t *testing.T) {
 	if len(got) != 1 || got[0].Name != "Open" || got[0].Models[0] != "qwen" || !strings.HasSuffix(got[0].URL, "/v1") {
 		t.Errorf("local servers: %+v", got)
 	}
+}
+
+// Upgrade waits for the turn in flight: it starts dun-acp's update only
+// once no session has a turn running, so the restart cuts none.
+func TestHostUpgradeWaitsForTurns(t *testing.T) {
+	s, hs := newTestServer(t)
+	s.Home = t.TempDir()
+	old := upgradeTick
+	upgradeTick = 5 * time.Millisecond
+	t.Cleanup(func() { upgradeTick = old })
+	post := func() (int, string) {
+		req, _ := http.NewRequest("POST", hs.URL+"/host/upgrade", nil)
+		req.Header.Set("Authorization", "Bearer tok")
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r.StatusCode, string(b)
+	}
+	if c, _ := post(); c != http.StatusConflict {
+		t.Fatalf("no update timer: %d", c)
+	}
+	ran := make(chan struct{}, 4)
+	s.EnableUpdates(&Updates{RunSelf: func() error { ran <- struct{}{}; return nil }})
+	a := s.agent("fake")
+	ss := &session{id: "busy", prompting: true}
+	a.mu.Lock()
+	a.sessions["busy"] = ss
+	a.mu.Unlock()
+	c, b := post()
+	if c != 200 || !strings.Contains(b, `"state":"waiting"`) || !strings.Contains(b, `"turns":1`) {
+		t.Fatalf("waits: %d %s", c, b)
+	}
+	testwait.Never(t, "the upgrade starts while a turn runs", 100*time.Millisecond, func() bool { return len(ran) > 0 })
+	a.mu.Lock()
+	ss.prompting = false
+	a.mu.Unlock()
+	testwait.Recv(t, "the upgrade, once the turn ended", 5*time.Second, ran)
+	testwait.Until(t, "it says it started", 5*time.Second, func() bool { return s.hostAnswer().Upgrade.State == "started" })
 }

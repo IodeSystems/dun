@@ -12,6 +12,10 @@ package acpgw
 //	POST /host/hide     {"id": agent, "hidden": bool}: hostAnswer
 //	POST /host/model-check {"url", "key"}: whether the provider takes the key
 //	GET  /host/local-models: model servers listening on this machine
+//	POST /host/upgrade  dun-acp's own update once no turn is in flight:
+//	                    running work finishes its turn, then the gateway
+//	                    restarts into the new build (the sessions come
+//	                    back from their logs); hostAnswer.upgrade says so
 //
 // A new file, so the systems wiring beside it in server.go and hosts.go is
 // left alone: server.go has the two routes, AgentInfo its Hidden.
@@ -119,7 +123,80 @@ type hostAnswer struct {
 	MCP     []HostMCP `json:"mcp"`
 	// MCPError is why the servers could not be read (a broken mcp.json).
 	MCPError string `json:"mcpError,omitempty"`
+	// Turns is how many sessions have a turn in flight now.
+	Turns int `json:"turns"`
+	// Upgrade is a pending POST /host/upgrade, while it waits.
+	Upgrade *hostUpgrade `json:"upgrade,omitempty"`
 }
+
+// hostUpgrade is an upgrade waiting for the turns in flight to end.
+type hostUpgrade struct {
+	State string    `json:"state"` // waiting, started, failed
+	Since time.Time `json:"since"`
+	Error string    `json:"error,omitempty"`
+}
+
+// upgradeTick is how often a waiting upgrade looks at the turns again.
+var upgradeTick = 2 * time.Second
+
+// upgradeLimit is how long it waits at most: past it, it upgrades anyway.
+var upgradeLimit = 2 * time.Hour
+
+var (
+	upgradeMu sync.Mutex
+	upgrades  = map[*Server]*hostUpgrade{}
+)
+
+// turnsInFlight is how many of the served sessions have a turn running.
+func (s *Server) turnsInFlight() int {
+	n := 0
+	for _, a := range s.agentList() {
+		a.mu.Lock()
+		for _, ss := range a.sessions {
+			if ss.prompting {
+				n++
+			}
+		}
+		a.mu.Unlock()
+	}
+	return n
+}
+
+// upgradeWhenIdle starts dun-acp's own update once no turn is in flight
+// (or upgradeLimit passed): a turn is not cut by the restart.
+func (s *Server) upgradeWhenIdle() error {
+	g := s.updates()
+	if g == nil || g.cfg.RunSelf == nil {
+		return errNoSelfUpdate
+	}
+	upgradeMu.Lock()
+	if u := upgrades[s]; u != nil && u.State == "waiting" {
+		upgradeMu.Unlock()
+		return nil
+	}
+	u := &hostUpgrade{State: "waiting", Since: time.Now().UTC()}
+	upgrades[s] = u
+	upgradeMu.Unlock()
+	go func() {
+		t := time.NewTicker(upgradeTick)
+		defer t.Stop()
+		for s.turnsInFlight() > 0 && time.Since(u.Since) < upgradeLimit {
+			<-t.C
+		}
+		err := g.cfg.RunSelf()
+		upgradeMu.Lock()
+		defer upgradeMu.Unlock()
+		if err != nil {
+			u.State, u.Error = "failed", err.Error()
+			s.Logf("dun-acp: the upgrade did not start: %v", err)
+			return
+		}
+		u.State = "started"
+	}()
+	return nil
+}
+
+var errNoSelfUpdate = errors.New("no update timer to start here: run dun-acp update")
 
 func (s *Server) hostAnswer() hostAnswer {
 	ans := hostAnswer{Host: s.Name, Started: gwStarted, Hidden: []string{}, MCP: []HostMCP{}}
@@ -127,6 +204,13 @@ func (s *Server) hostAnswer() hostAnswer {
 		ans.Hidden = append(ans.Hidden, id)
 	}
 	slices.Sort(ans.Hidden)
+	ans.Turns = s.turnsInFlight()
+	upgradeMu.Lock()
+	if u := upgrades[s]; u != nil {
+		c := *u
+		ans.Upgrade = &c
+	}
+	upgradeMu.Unlock()
 	ms, err := s.hostMCP()
 	if err != nil {
 		ans.MCPError = err.Error()
@@ -220,6 +304,12 @@ func (s *Server) serveHostInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 8192))
 	switch r.URL.Path {
+	case "/host/upgrade":
+		if err := s.upgradeWhenIdle(); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.hostAnswer())
 	case "/host/hide":
 		var body struct {
 			ID     string `json:"id"`
