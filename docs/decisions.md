@@ -8475,8 +8475,9 @@ helper is used.
   gateway would let a compromised gateway (the very user being confined)
   sign its own root runs. The device's Ed25519 key never reaches the
   host. Its scope is narrow: root runs on this host, no secrets, at most
-  15 minutes. Only the system's first device is pinned (Draft picks the
-  first external key that covers the run: agentkit gap below). Carl's
+  15 minutes. Every device in the system at the link is pinned, and the
+  approving device names its own key (`trust.Decision.Key`, the same in
+  the Draft and in ApproveSigned; below). Carl's
   split key (part on the primary host, part on the device under the
   passkey) is the next build, i_1m9zsy82t3cqk03tn4ctm9.
 - **Two halves to an approval, on purpose.** The system's change (passkey
@@ -8515,22 +8516,28 @@ helper is used.
   migration of sessions, keys and the pairing, so it is a follow-up
   issue (aw4 i_1m9zv41wdeactx7wd5x3jw). Today, install again with `--user`.
 
-agentkit gaps, which this build does not work around (for the agentkit
-session):
+agentkit gaps this build had, and what agentkit v0.53 (trust gaps 1-5,
+7) gave for them; dun uses each (aw4 i_1ma07aq02921tzfqsq4vy9):
 
-- choosing the external key a Draft is for (`Authority.DraftWith(ctx, id,
-  d, keyID)`, or `Decision.Key`), so more than one device can be pinned;
-- a file-backed `Store` (`trust.NewFileStore(path)`), where dun wraps
-  `MemStore` and saves the JSON;
-- `ExecConfig` exported from package trust with `ParseExecConfig`/
-  `Validate`, where dun mirrors its JSON in `hosttrust.ExecLink`;
-- `trust exec --init --json`, where the setup parses "host …, link key
-  …";
-- a root-side claimer that needs no sudo caller (`trust exec --serve`, or
-  `--watch DIR`), where dun uses a queue directory, a path unit and a
-  drain script;
-- adding a device's key to the pins after setup, through key lists, for
-  a second device;
+- choosing the external key a Draft is for: `Decision.Key`. Every device
+  is pinned; the desk names its key (`?device=`, `"device"`), and the
+  gateway passes its key id to Draft and ApproveSigned alike;
+- a file-backed `Store`: `trust.NewFileStore(path)` on `trust-store.json`
+  (dun's own store's list is imported once). `ErrStoreBusy` is "another
+  gateway has this home's trust store open";
+- `ExecConfig` in package trust: `hosttrust.ExecConfig` builds a
+  `trust.ExecConfig` and checks it with `Defaults` and `Validate`; the
+  file names the queue;
+- `trust exec --init --json`: the setup hands its `trust.ExecInit` line to
+  `dun-acp trust host-key`;
+- a root-side claimer that needs no sudo caller: `trust exec --drain
+  QUEUE` is the path unit's service (and the LaunchDaemon's arguments);
+  `trust-drain.sh` is gone.
+
+Still open:
+
+- adding a device's key to the pins after setup, through key lists (today:
+  link again, as root);
 - Delegated Authorities dialing the primary host's over the system's
   links (a seam here).
 

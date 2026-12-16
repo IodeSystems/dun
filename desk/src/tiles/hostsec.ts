@@ -25,6 +25,8 @@ export interface Isolation {
 }
 
 export interface TrustDraft {
+  /** base64: the device whose key signs it (the draft names that key). */
+  device?: string;
   key: string;
   domain: string;
   /** base64: the grant's canonical bytes the device signs (after domain). */
@@ -53,7 +55,8 @@ export interface TrustAnswer {
   host?: string;
   unit?: string;
   subject?: string;
-  device?: string;
+  /** base64: the devices root runs are pinned to (any of them approves). */
+  devices: string[];
   steps: string[];
   scripts: { name: string; sha256: string; run: boolean }[];
   machine: { folders: string[]; hardening: string[]; installed: boolean };
@@ -76,7 +79,7 @@ export function toTrust(j: any): TrustAnswer {
     host: j?.host || undefined,
     unit: j?.unit || undefined,
     subject: j?.subject || undefined,
-    device: j?.device || undefined,
+    devices: arr(j?.devices).filter((d: unknown) => typeof d === "string"),
     steps: arr(j?.steps).filter((s: unknown) => typeof s === "string"),
     scripts: arr(j?.scripts).filter((s: any) => s && typeof s.name === "string"),
     machine: { folders: arr(j?.machine?.folders), hardening: arr(j?.machine?.hardening), installed: !!j?.machine?.installed },
@@ -93,9 +96,9 @@ async function call(host: string, route: string, body?: unknown): Promise<any> {
   return r.json();
 }
 
-/** GET /host/trust; null from a dun-acp before it. */
-export async function trustState(host: string): Promise<TrustAnswer | null> {
-  const j = await call(host, "host/trust");
+/** GET /host/trust, each pending run's draft for device (base64: this device's key); null from a dun-acp before it. */
+export async function trustState(host: string, device?: string): Promise<TrustAnswer | null> {
+  const j = await call(host, device ? `host/trust?device=${encodeURIComponent(device)}` : "host/trust");
   return j ? toTrust(j) : null;
 }
 
@@ -128,11 +131,13 @@ export function signedBytes(d: TrustDraft): Uint8Array {
   return out;
 }
 
-/** The device's half: its signature over the draft, sent; the run goes to root. */
-export async function approveRun(host: string, run: TrustRun, sign: (msg: Uint8Array) => Promise<Uint8Array>): Promise<TrustRun> {
+/** The device's half: its signature over the draft, sent with its key (the one the draft names); the run goes to root. */
+export async function approveRun(host: string, run: TrustRun, sign: (msg: Uint8Array) => Promise<{ pub: string; sig: Uint8Array }>): Promise<TrustRun> {
   if (!run.draft) throw new Error("this run has no draft to sign");
-  const sig = await sign(signedBytes(run.draft));
-  return (await call(host, "host/trust/approve", { id: run.id, canon: run.draft.canon, sig: b64(sig) })) as TrustRun;
+  const { pub, sig } = await sign(signedBytes(run.draft));
+  const body: Record<string, string> = { id: run.id, canon: run.draft.canon, sig: b64(sig) };
+  if (pub) body.device = pub;
+  return (await call(host, "host/trust/approve", body)) as TrustRun;
 }
 
 /** The host window's one line: "runs as dun · 3 folders" or "runs as carl, your user". */

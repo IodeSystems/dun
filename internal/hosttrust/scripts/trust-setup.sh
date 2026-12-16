@@ -10,13 +10,14 @@
 #                  [--pair CODE --relay URL [--name NAME]] -- serve ARGS...
 #   trust-setup.sh --link-only --person P --user U [--unit dun-acp]
 #
-# It installs `trust` (/usr/local/bin/trust) and the drain, creates U, puts
-# dun-acp in U's home, pairs it as U, links trust (/etc/trust/exec-link.json:
-# the gateway's trust link, the person's device key pinned for root runs on
-# this host only, 15 minutes at most; then `trust exec --init` for the
-# host's own key), installs the hardened service, the drain's path unit,
-# and the sudoers line for the person (`trust exec ID` only: what runs is
-# what the grant names, whoever calls it).
+# It installs `trust` (/usr/local/bin/trust), creates U, puts dun-acp in
+# U's home, pairs it as U, links trust (/etc/trust/exec-link.json: the
+# gateway's trust link, the system's device keys pinned for root runs on
+# this host only, 15 minutes at most, and the queue; then `trust exec
+# --init --json` for the host's own key), installs the hardened service,
+# the queue's path unit (`trust exec --drain QUEUE`, root's claimer), and
+# the sudoers line for the person (`trust exec ID` only: what runs is what
+# the grant names, whoever calls it).
 set -eu
 R=${DUN_ROOT:-}
 fail() { echo "trust-setup: $*" >&2; exit 2; }
@@ -72,9 +73,9 @@ link() {
   }
   chmod 0600 "$R/etc/trust/exec-link.json.new"
   mv -f "$R/etc/trust/exec-link.json.new" "$R/etc/trust/exec-link.json"
-  key=$(trust exec --init | sed -n 's/.*link key \([0-9a-f]\{64\}\).*/\1/p')
-  [ -n "$key" ] || fail "trust exec --init printed no link key"
-  as_user trust host-key "$key"
+  init=$(trust exec --init --json) || fail "trust exec --init failed"
+  [ -n "$init" ] || fail "trust exec --init --json printed nothing"
+  as_user trust host-key "$init"
   echo "linked trust: root runs on $host need the person's approval"
 }
 
@@ -86,9 +87,8 @@ fi
 [ -f "$trustbin" ] || fail "--trust: the trust binary"
 [ -f "$dunacp" ] || fail "--dun-acp: the dun-acp binary"
 [ -f "$dir/user-create.sh" ] || fail "--scripts: the folder of trust's scripts (dun-acp trust scripts DIR)"
-install -d -m 0755 "$R/usr/local/bin" "$R/usr/local/libexec"
+install -d -m 0755 "$R/usr/local/bin"
 install -o root -m 0755 "$trustbin" "$R/usr/local/bin/trust"
-install -o root -m 0755 "$dir/trust-drain.sh" "$R/usr/local/libexec/dun-acp-trust-drain"
 
 sh "$dir/user-create.sh" "$user" "$home"
 install -d -o "$user" -g "$user" -m 0755 "$R$home/.local" "$R$home/.local/bin"
@@ -107,14 +107,14 @@ case $os in
   Linux)
     d=$R/etc/systemd/system
     printf '[Unit]\nDescription=Run the trust runs %s queued\n\n[Path]\nDirectoryNotEmpty=%s\nUnit=%s-trust.service\n\n[Install]\nWantedBy=multi-user.target\n' "$user" "$queue" "$unit" > "$d/$unit-trust.path"
-    printf '[Unit]\nDescription=trust exec for each run %s queued\n\n[Service]\nType=oneshot\nExecStart=/usr/local/libexec/dun-acp-trust-drain %s\n' "$user" "$queue" > "$d/$unit-trust.service"
+    printf '[Unit]\nDescription=trust exec for each run %s queued\n\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/trust exec --drain %s\n' "$user" "$queue" > "$d/$unit-trust.service"
     chmod 0644 "$d/$unit-trust.path" "$d/$unit-trust.service"
     systemctl daemon-reload
     systemctl enable --now "$unit-trust.path"
     ;;
   Darwin)
     p=$R/Library/LaunchDaemons/com.iodesystems.$unit-trust.plist
-    printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>com.iodesystems.%s-trust</string>\n<key>ProgramArguments</key><array><string>/usr/local/libexec/dun-acp-trust-drain</string><string>%s</string></array>\n<key>QueueDirectories</key><array><string>%s</string></array>\n</dict></plist>\n' "$unit" "$queue" "$queue" > "$p"
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>com.iodesystems.%s-trust</string>\n<key>ProgramArguments</key><array><string>/usr/local/bin/trust</string><string>exec</string><string>--drain</string><string>%s</string></array>\n<key>QueueDirectories</key><array><string>%s</string></array>\n</dict></plist>\n' "$unit" "$queue" "$queue" > "$p"
     chmod 0644 "$p"
     launchctl bootout "system/com.iodesystems.$unit-trust" 2>/dev/null || true
     launchctl bootstrap system "$p"

@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 let posts: [string, any][] = [];
+let gets: string[] = [];
 let trust: any;
 let approveProps: any;
 vi.mock("../net", () => ({
@@ -22,7 +23,10 @@ vi.mock("../net", () => ({
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (init?.method === "POST") posts.push([path, body]);
     const json = (j: unknown, status = 200) => new Response(JSON.stringify(j), { status });
-    if (path === "/h/box/host/trust") return json(trust);
+    if (path === "/h/box/host/trust" || path.startsWith("/h/box/host/trust?")) {
+      gets.push(path);
+      return json(trust);
+    }
     if (path === "/h/box/host") return json({ host: "box", hidden: [], turns: 0, mcp: [{ id: "github", transport: "http", auth: "ok" }, { id: "bash", transport: "stdio" }], providers: [{ name: "anthropic" }] });
     if (path === "/h/box/host/trust/ask") {
       if (body.arg.includes(".ssh")) return new Response("folder-grant.sh: /home/c/.ssh is a secret folder", { status: 400 });
@@ -48,7 +52,8 @@ vi.mock("../relay/Approve", () => ({
 }));
 vi.mock("../relay/app", async (orig) => ({
   ...(await orig<any>()),
-  deviceSign: async (m: Uint8Array) => ({ pub: "", sig: new Uint8Array(64).fill(m.length % 256) }),
+  deviceKeys: async () => ({ sign: { pub: new Uint8Array(32).fill(7) } }),
+  deviceSign: async (m: Uint8Array) => ({ pub: "devpub", sig: new Uint8Array(64).fill(m.length % 256) }),
   hostByLabel: () => ({ ref: { mailbox: "mbox-box" } }),
 }));
 
@@ -99,6 +104,7 @@ const show = async () => {
 
 beforeEach(() => {
   posts = [];
+  gets = [];
   approveProps = null;
   trust = separate();
   store.set({ host: "box", hosts: [{ name: "box", reachable: true, agents: [] } as any], sessions: {}, wins: {}, phone: false, conns: {} });
@@ -189,6 +195,8 @@ describe("a host's Security window", () => {
     await flush();
     const sent = posts.find((p) => p[0] === "/h/box/host/trust/approve")![1];
     expect(sent.id).toBe("r1");
+    expect(sent.device).toBe("devpub"); // the key the draft names: this device's
+    expect(gets.at(-1)).toBe(`/h/box/host/trust?device=${encodeURIComponent(btoa(String.fromCharCode(...new Uint8Array(32).fill(7))))}`);
     expect(sent.canon).toBe(canon);
     expect(fromB64(sent.sig)[0]).toBe(("trust-grant-v1\n".length + fromB64(canon).length) % 256);
   });

@@ -5,17 +5,22 @@ package acpgw
 // up with a separate user, the trust runs that grant it folders, restart
 // or remove its service, each approved by the person.
 //
-//	GET  /host/trust          trustAnswer
-//	POST /host/trust/ask      {"step", "arg"}: the run, pending, with its draft
-//	POST /host/trust/approve  {"id", "canon", "sig"}: once the system has
-//	                          the approval (hosttrust.ApprovedIn), the
-//	                          device's signature over the draft; the run
-//	                          goes to root's drain
+//	GET  /host/trust[?device=D] trustAnswer, a pending run's draft D's
+//	POST /host/trust/ask      {"step", "arg", "device"}: the run, pending,
+//	                          with its draft
+//	POST /host/trust/approve  {"id", "canon", "sig", "device"}: once the
+//	                          system has the approval by device
+//	                          (hosttrust.ApprovedIn), its signature over
+//	                          the draft; the run goes to root's drain
 //	POST /host/trust/deny     {"id", "reason"}
 //
-// canon and sig are base64 in JSON. The run views are hosttrust.RunView.
+// canon, sig and device (the approving device's Ed25519 key, one of the
+// pinned: a run's grant names the key that signs it; absent, the first
+// pinned) are base64 in JSON and in the query. The run views are
+// hosttrust.RunView.
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -69,9 +74,10 @@ type trustAnswer struct {
 	Unit    string `json:"unit,omitempty"`
 	// Subject is the system change a run's approval is (op set).
 	Subject string `json:"subject,omitempty"`
-	// Device is the key root runs are pinned to (base64 in JSON): the
-	// device that approves them.
-	Device []byte `json:"device,omitempty"`
+	// Devices are the keys root runs are pinned to (base64 in JSON): the
+	// devices that may approve them. Device is the first.
+	Devices [][]byte `json:"devices,omitempty"`
+	Device  []byte   `json:"device,omitempty"`
 	// Steps are what the window offers, Scripts the shipped scripts and
 	// their sha256.
 	Steps   []string            `json:"steps"`
@@ -83,14 +89,29 @@ type trustAnswer struct {
 	Profiles profilesAnswer `json:"profiles"`
 }
 
-func (s *Server) trustState(r *http.Request) trustAnswer {
+// queryDevice is ?device=, base64 (standard or URL-safe; nil when absent).
+func queryDevice(r *http.Request) ([]byte, error) {
+	q := r.URL.Query().Get("device")
+	if q == "" {
+		return nil, nil
+	}
+	if b, err := base64.StdEncoding.DecodeString(q); err == nil {
+		return b, nil
+	}
+	return base64.RawURLEncoding.DecodeString(q)
+}
+
+func (s *Server) trustState(r *http.Request, device []byte) trustAnswer {
 	a := trustAnswer{Isolation: s.isolation(), Steps: []string{}, Scripts: []hosttrust.Script{}, Runs: []hosttrust.RunView{}, Profiles: s.profilesState()}
 	if s.trust == nil {
 		a.Machine = hosttrust.Machine{Folders: []string{}, Hardening: []string{}}
 		return a
 	}
 	st := s.trust.Setup
-	a.Linked, a.HostKey, a.Host, a.Unit, a.Subject, a.Device = true, st.HostKey != "", st.Host, st.Unit, s.trustSubject, st.Device
+	a.Linked, a.HostKey, a.Host, a.Unit, a.Subject, a.Devices = true, st.HostKey != "", st.Host, st.Unit, s.trustSubject, st.Pinned()
+	if len(a.Devices) > 0 {
+		a.Device = a.Devices[0]
+	}
 	a.Steps = []string{"grant", "revoke", "restart", "remove-service", "remove-user"}
 	for _, sc := range hosttrust.Scripts() {
 		if sc.Run {
@@ -98,7 +119,7 @@ func (s *Server) trustState(r *http.Request) trustAnswer {
 		}
 	}
 	a.Machine = hosttrust.ReadMachine(s.TrustRoot, st.Unit)
-	if runs, err := s.trust.Runs(r.Context()); err == nil {
+	if runs, err := s.trust.Runs(r.Context(), device); err == nil {
 		a.Runs = runs
 	}
 	return a
@@ -106,7 +127,7 @@ func (s *Server) trustState(r *http.Request) trustAnswer {
 
 func trustCode(err error) int {
 	switch {
-	case errors.Is(err, hosttrust.ErrNotApproved), errors.Is(err, trust.ErrBadSignature), errors.Is(err, trust.ErrDraftStale), errors.Is(err, trust.ErrConflict):
+	case errors.Is(err, hosttrust.ErrNotApproved), errors.Is(err, hosttrust.ErrNotPinned), errors.Is(err, trust.ErrNoKey), errors.Is(err, trust.ErrBadSignature), errors.Is(err, trust.ErrDraftStale), errors.Is(err, trust.ErrConflict):
 		return http.StatusConflict
 	case errors.Is(err, trust.ErrNotFound):
 		return http.StatusNotFound
@@ -120,7 +141,12 @@ func trustCode(err error) int {
 
 func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/host/trust" && r.Method == http.MethodGet {
-		writeJSON(w, http.StatusOK, s.trustState(r))
+		dev, err := queryDevice(r)
+		if err != nil {
+			http.Error(w, "device: a key in base64", http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.trustState(r, dev))
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -140,6 +166,7 @@ func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
 		Canon  []byte `json:"canon"`
 		Sig    []byte `json:"sig"`
 		Reason string `json:"reason"`
+		Device []byte `json:"device"`
 	}
 	if json.Unmarshal(b, &body) != nil {
 		http.Error(w, "a JSON body", http.StatusBadRequest)
@@ -153,25 +180,25 @@ func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		v, err := s.trust.Ask(ctx, st)
+		v, err := s.trust.Ask(ctx, st, body.Device)
 		if err != nil {
 			http.Error(w, err.Error(), trustCode(err))
 			return
 		}
 		writeJSON(w, http.StatusOK, v)
 	case "/host/trust/approve":
-		if err := s.trust.Approve(ctx, body.ID, body.Canon, body.Sig, "the desk"); err != nil {
+		if err := s.trust.Approve(ctx, body.ID, body.Canon, body.Sig, body.Device, "the desk"); err != nil {
 			http.Error(w, err.Error(), trustCode(err))
 			return
 		}
-		v, _ := s.trust.Run(ctx, body.ID)
+		v, _ := s.trust.Run(ctx, body.ID, body.Device)
 		writeJSON(w, http.StatusOK, v)
 	case "/host/trust/deny":
 		if err := s.trust.Deny(ctx, body.ID, body.Reason, "the desk"); err != nil {
 			http.Error(w, err.Error(), trustCode(err))
 			return
 		}
-		v, _ := s.trust.Run(ctx, body.ID)
+		v, _ := s.trust.Run(ctx, body.ID, nil)
 		writeJSON(w, http.StatusOK, v)
 	default:
 		http.NotFound(w, r)

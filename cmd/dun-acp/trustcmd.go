@@ -22,9 +22,10 @@ import (
 //	dun-acp trust link --host H --queue Q --person P [--unit U]
 //	                                records the setup in this gateway's home
 //	                                and prints exec-link.json for root
-//	dun-acp trust host-key HEX      trust exec's link key (trust exec --init)
+//	dun-acp trust host-key INIT     trust exec's link key: trust exec --init
+//	                                --json's line (or the key in hex)
 //	dun-acp trust status            what is set up, granted and run
-const trustUsage = "usage: dun-acp trust scripts DIR | link --host H --queue Q --person P [--unit U] | host-key HEX | status"
+const trustUsage = "usage: dun-acp trust scripts DIR | link --host H --queue Q --person P [--unit U] | host-key INIT-JSON|HEX | status"
 
 func trustCmd(dir string, args []string) error {
 	if len(args) == 0 {
@@ -80,12 +81,20 @@ func trustCmd(dir string, args []string) error {
 			fmt.Println("not set up: this host runs as its person's own user (install.sh --user dun sets up a separate one)")
 			return nil
 		}
+		out := map[string]any{"setup": st, "machine": hosttrust.ReadMachine("", st.Unit)}
 		svc, err := hosttrust.Open(dir)
-		if err != nil {
+		switch {
+		case errors.Is(err, hosttrust.ErrStoreBusy):
+			// The gateway runs and holds the store: its runs are the desk's
+			// Security window (or stop it to read them here).
+			out["runs"] = "the gateway has them open: see its Security window in the desk"
+		case err != nil:
 			return err
+		default:
+			runs, _ := svc.Runs(context.Background(), nil)
+			_ = svc.Close()
+			out["runs"] = runs
 		}
-		runs, _ := svc.Runs(context.Background())
-		out := map[string]any{"setup": st, "machine": hosttrust.ReadMachine("", st.Unit), "runs": runs}
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Println(string(b))
 		return nil
@@ -101,6 +110,7 @@ func enableTrust(ctx context.Context, dir string, s *acpgw.Server, h *acpsys.Hos
 	if err != nil || svc == nil {
 		return err
 	}
+	context.AfterFunc(ctx, func() { _ = svc.Close() })
 	subject := hosttrust.Subject(h.Keys.SignPub())
 	svc.Approved = func(id, sha string, device []byte) bool {
 		return hosttrust.ApprovedIn(h.LogCopy(), subject, id, sha, device)

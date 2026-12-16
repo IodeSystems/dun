@@ -3,84 +3,61 @@ package hosttrust
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
-	"sync"
+	"path/filepath"
 
 	"github.com/iodesystems/agentkit/trust"
 )
 
-// fileStore is trust's MemStore kept in a file after every change, so a
-// gateway restart (a granted folder restarts it) keeps the runs, pending
-// and done. trust has no file Store of its own yet (an agentkit gap:
-// docs/dun-acp.md "Trust: the one elevation"); the locking and the
-// compare-and-swap are MemStore's, the file is written under mu after
-// each.
-type fileStore struct {
-	mu   sync.Mutex
-	path string
-	mem  *trust.MemStore
-}
+// ErrStoreBusy: another process (a second gateway on this home, or dun-acp
+// trust status while the gateway runs) holds the trust store's lock.
+// errors.Is(err, trust.ErrStoreBusy) holds too.
+var ErrStoreBusy = errors.New("another gateway has this home's trust store open")
 
-func openFileStore(path string) (*fileStore, error) {
-	s := &fileStore{path: path, mem: trust.NewMemStore()}
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return s, nil
+// openStore is the runs' Store: trust.NewFileStore on StoreFile (every
+// change saved before it returns; one process per file, by a flock held
+// until Close). Runs kept by dun's own store before it (LegacyStoreFile,
+// a JSON list) are imported once.
+func openStore(home string) (*trust.FileStore, error) {
+	st, err := trust.NewFileStore(filepath.Join(home, StoreFile))
+	if errors.Is(err, trust.ErrStoreBusy) {
+		return nil, fmt.Errorf("%w (%w)", ErrStoreBusy, err)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if err := importLegacy(home, st); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	return st, nil
+}
+
+// importLegacy moves LegacyStoreFile's runs into st, then renames the file
+// (an import cut short is done again: a run already there is skipped).
+func importLegacy(home string, st trust.Store) error {
+	p := filepath.Join(home, LegacyStoreFile)
+	b, err := os.ReadFile(p)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
 	}
 	var rs []trust.Request
 	if err := json.Unmarshal(b, &rs); err != nil {
-		return nil, err
+		return fmt.Errorf("%s: %w", LegacyStoreFile, err)
 	}
+	ctx := context.Background()
 	for _, r := range rs {
-		if err := s.mem.CreateIf(context.Background(), r, nil); err != nil {
-			return nil, err
+		if _, err := st.Get(ctx, r.ID); err == nil {
+			continue
+		}
+		if err := st.CreateIf(ctx, r, nil); err != nil {
+			return fmt.Errorf("%s: %s: %w", LegacyStoreFile, r.ID, err)
 		}
 	}
-	return s, nil
-}
-
-func (s *fileStore) save(ctx context.Context) error {
-	rs, err := s.mem.List(ctx, trust.Filter{})
-	if err != nil {
-		return err
-	}
-	return writeJSON(s.path, rs)
-}
-
-func (s *fileStore) CreateIf(ctx context.Context, r trust.Request, check func([]trust.Request) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.mem.CreateIf(ctx, r, check); err != nil {
-		return err
-	}
-	return s.save(ctx)
-}
-
-func (s *fileStore) Get(ctx context.Context, id string) (trust.Request, error) {
-	return s.mem.Get(ctx, id)
-}
-
-func (s *fileStore) Update(ctx context.Context, id string, f func(*trust.Request) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.mem.Update(ctx, id, f); err != nil {
-		return err
-	}
-	return s.save(ctx)
-}
-
-func (s *fileStore) List(ctx context.Context, f trust.Filter) ([]trust.Request, error) {
-	return s.mem.List(ctx, f)
-}
-
-func (s *fileStore) DeleteMany(ctx context.Context, ids []string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.mem.DeleteMany(ctx, ids); err != nil {
-		return err
-	}
-	return s.save(ctx)
+	return os.Rename(p, p+".imported")
 }

@@ -12,6 +12,7 @@ import { Approve } from "../relay/Approve";
 import { CopyCommand } from "./Updates";
 import { Section } from "./HostWindow";
 import { hostFacts, type HostFacts } from "./hostwin";
+import { b64 } from "../relay/bytes";
 import { approvalAsk, approveRun, askRun, denyRun, hardeningLines, heldBy, isolationWords, removeHelperCommand, runWords, trustState, type TrustAnswer, type TrustRun } from "./hostsec";
 import { NAMES, NONE, nameOf, minimumAsk, type Profiles } from "../profiles";
 import "./hostwin.css";
@@ -23,7 +24,14 @@ export function HostSecurity({ host }: { host: string }) {
   const [facts, setFacts] = useState<HostFacts | null>(null);
   const [err, setErr] = useState("");
   const reload = useCallback(() => {
-    trustState(host)
+    // Drafts for this device's key: any device of the system may approve.
+    relayApp
+      .deviceKeys()
+      .then(
+        (k) => b64(k.sign.pub),
+        () => undefined,
+      )
+      .then((dev) => trustState(host, dev))
       .then((a) => {
         setT(a);
         setErr("");
@@ -189,7 +197,7 @@ export function ApproveRun({ host, subject, run, onDone }: { host: string; subje
         cancelLabel="Refuse"
         onDone={async () => {
           try {
-            await approveRun(host, run, async (m) => (await relayApp.deviceSign(m)).sig);
+            await approveRun(host, run, relayApp.deviceSign);
           } catch (e) {
             store.toast(`${host}: ${(e as Error).message}`);
           }
