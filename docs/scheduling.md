@@ -81,6 +81,19 @@ with /loop (like claude it installs a loop_ctl() tool)".
   within 8 years is refused at add; one from a save that names none is
   dropped with a log line. An interval and a cron expression together are
   refused.
+- **An idle trigger** (`/loop idle [after] <prompt>`) replaces both: the
+  loop has no firing time of its own (`At` is a cooldown, not a run). The
+  minute tick asks the session's idle predicate (`session.loopIdle`, wired
+  in `service.New` beside `busy`): out of a turn for `after` (default 0: as
+  soon as a turn ends — the clock runs from the last turn's end, `noteTurnEnd`,
+  and from a session that never had a turn is out of one however long after
+  asks) and with no child of it running or waiting (`proto.AgentBusy`) —
+  the measurement covers the session and its children, because the purpose
+  is to follow the work, not the clock, and a plan firing while children run
+  would over-dispatch. A firing moves the entry to the `schedRetry`
+  cooldown; the turn the firing starts is what keeps it from firing again
+  straight away. An interval, a cron expression and an idle trigger are
+  never two at once, and a negative `after` is refused.
 - The first run is at once (as Claude Code's `/loop`). The next is counted
   from when a run actually went, so a dund that was down for an hour fires
   one late run, not a burst.

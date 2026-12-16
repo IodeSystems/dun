@@ -30,6 +30,10 @@ type LoopInfo struct {
 	// Cron is the 5-field expression of a cron loop, its Next already
 	// the next named minute; empty otherwise.
 	Cron string
+	// Idle is the after of an idle loop (nil: not one), which fires once
+	// its session has been out of a turn that long and no child of it is
+	// running or waiting; Next is no firing time for one.
+	Idle *time.Duration
 	Runs int
 	Text string
 	// Gate is the loop's gate command (the user's or this session's own,
@@ -161,9 +165,16 @@ func loopLs(ctx context.Context, link LoopLink, now time.Time) (string, error) {
 			pace = "every " + textfmt.ShortDur(lp.Every)
 		} else if lp.Cron != "" {
 			pace = "cron \"" + lp.Cron + "\""
+		} else if lp.Idle != nil {
+			pace = "idle"
+			if *lp.Idle > 0 {
+				pace += " " + textfmt.ShortDur(*lp.Idle)
+			}
 		}
 		next := "running now; its next run is set when this turn ends (dunctl loop next <interval>, else dund's default)"
-		if !lp.Next.IsZero() {
+		if lp.Idle != nil {
+			next = "when its session goes idle"
+		} else if !lp.Next.IsZero() {
 			next = "next " + lp.Next.Local().Format("15:04")
 			if d := lp.Next.Sub(now); d > 0 {
 				next += " (in " + textfmt.ShortDur(d.Round(time.Minute)) + ")"

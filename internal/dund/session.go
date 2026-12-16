@@ -132,6 +132,10 @@ type session struct {
 
 	inTurn bool
 	asking bool
+	// turnEndedAt is when the session's last turn ended (noteTurnEnd): an
+	// idle loop's out-of-turn clock. Zero: no turn has ended since this
+	// dund started watching — the session may never have had one.
+	turnEndedAt time.Time
 	// turnStated: this engine sends turn_state, and inTurn, asking and ask
 	// follow it alone. Until then (an engine from before turn_state) they
 	// are inferred from turn, done, error, ask, mount and answered.
@@ -396,6 +400,40 @@ func (s *session) idle(d time.Duration) bool {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
 	return running && !s.occupied() && time.Since(s.lastActive) >= d
+}
+
+// noteTurnEnd records that this session's last turn ended now: an idle
+// loop's out-of-turn clock starts here. Called wherever dund sees a turn
+// end — loopTurnEnded, on done/error in the event reader and on the
+// engine's exit (an engine gone mid-turn never sends its turn's done).
+func (s *session) noteTurnEnd() {
+	s.actMu.Lock()
+	s.turnEndedAt = time.Now()
+	s.actMu.Unlock()
+}
+
+// loopIdle reports whether an idle loop of this session may fire: the
+// session is out of a turn — no turn running, no question open, and no
+// child of it running or waiting on its jobs — for at least after. The
+// clock runs from the last turn's end; a session that never had a turn is
+// out of one from its last engine event, and one with no event at all is
+// out of one however long after asks.
+func (s *session) loopIdle(after time.Duration) bool {
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	if s.inTurn || s.asking {
+		return false
+	}
+	for _, a := range s.agents {
+		if proto.AgentBusy(a.State) { // a child running or waiting on its jobs
+			return false
+		}
+	}
+	since := s.turnEndedAt
+	if since.IsZero() {
+		since = s.lastActive
+	}
+	return since.IsZero() || time.Since(since) >= after
 }
 
 // waiting is what a pending upgrade waits for in this session, one entry
