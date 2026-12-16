@@ -100,11 +100,14 @@ elif [ "${#hit[@]}" -gt 0 ]; then
 	done
 fi
 
-# tools/statelint reads the packages it checks as source, imports none of
-# them, so no change picks it: run it whenever a Go file changed (it takes
-# well under a second).
+# tools/statelint and internal/composition read the module as source and
+# import none of it, so no change picks them: run them whenever a Go file
+# changed (each takes a few seconds at most). Without composition here the
+# isolation-profiles merge broke TestCompositionCoverage unseen (2026-12-16).
 if [ "$all" = 0 ] && grep -q '\.go$' <<<"$changed"; then
-	case " ${pkgs[*]:-} " in *" $mod/tools/statelint "*) ;; *) pkgs+=("$mod/tools/statelint") ;; esac
+	for w in tools/statelint internal/composition; do
+		case " ${pkgs[*]:-} " in *" $mod/$w "*) ;; *) pkgs+=("$mod/$w") ;; esac
+	done
 fi
 
 status=0
