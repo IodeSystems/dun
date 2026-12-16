@@ -2016,6 +2016,16 @@ the desk's; that gateway reaches the others.
   reload reattaching both and the remote editor, and the phone's title
   `r.txt @ remote`.
 
+- **Either browser** (Carl 2026-12-15: "An option to load it on local
+  browser or co browse with agent"): a port's card has "Co-browse", which
+  opens it in the host's browser window, which the agent sees and drives;
+  the browser window's bar has ↗, which opens its page in a tab of this
+  browser (directly, or through a forward for a port on another host;
+  `mineHow`, `openMine` in `desk/src/preview/forward.ts`).
+- **WebGL in the host's browser**: headless Chrome has no GPU, and gives a
+  page no WebGL context without `--use-angle=swiftshader
+  --enable-unsafe-swiftshader` (WebGL 2 in software; a Mapbox map did not
+  draw). The gateway passes both (`browserengine.go`).
 ### Adding a host-scoped route
 
 A route that belongs to a host (a terminal, a browser: "on host X", with

@@ -10,6 +10,7 @@
 // (stream.ts). A window not opened yet offers throwaway or a profile
 // (Profiles.tsx).
 
+import { mineHow, openMine } from "../preview/forward";
 import { ChoiceList } from "../forms/ChoiceList";
 import { useEffect, useRef, useState } from "react";
 import { useBackLayer } from "../back";
@@ -26,6 +27,7 @@ import "./browser.css";
 import { gwFetch, gwSocket } from "../net";
 
 export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolean }) {
+  const [why, setWhy] = useState("");
   const phone = store.useStore((s) => s.phone);
   const dialog = store.useStore((s) => s.switcher || s.mode !== null);
   const [info, setInfo] = useState<BrowserInfo | null>(null);
@@ -440,6 +442,19 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
             }}
           />
         </form>
+        {info?.url && mineHow(win.host, info.url) && (
+          <button
+            className="tbtn"
+            aria-label="Open in this browser"
+            title={why || `Open this page in a tab of your own browser${mineHow(win.host, info.url) === "forward" ? ", forwarded from " + win.host : ""}: the agent does not see it there`}
+            onClick={() => {
+              setWhy("");
+              openMine(win.host, info.url).catch((e) => setWhy(String(e?.message ?? e)));
+            }}
+          >
+            ↗
+          </button>
+        )}
       </div>
       {info && <DriverStrip host={win.host} info={info} send={send} />}
       <div ref={screen} className={"bScreen" + (driving ? " driving" : "")}>

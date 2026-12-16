@@ -120,3 +120,26 @@ describe("forwarding a port", () => {
     opened.mockRestore();
   });
 });
+
+describe("a page from the host's browser, in this one", () => {
+  it("is direct for the web and this machine's ports, forwarded for another host's", () => {
+    expect(fwd.mineHow("box", "https://maps.example.com/x")).toBe("direct");
+    expect(fwd.mineHow("laptop", "http://localhost:5173/")).toBe("direct"); // laptop is this machine
+    expect(fwd.mineHow("box", "http://127.0.0.1:5173/a?b=1")).toBe("forward");
+    expect(fwd.mineHow("box", "chrome://settings")).toBe("");
+    expect(fwd.mineHow("box", "not a url")).toBe("");
+  });
+
+  it("forwards a port with its path, query and hash", async () => {
+    const tab = { opener: 1, location: { href: "" }, close: vi.fn() };
+    const opened = vi.spyOn(window, "open").mockImplementation(() => tab as any);
+    const p = fwd.openMine("box", "http://localhost:4000/app?x=1#map");
+    const [ln] = sock("/forward/listen");
+    expect(ln.url).toContain("port=4000");
+    ln.open();
+    ln.recv(JSON.stringify({ port: 4000 }));
+    await p;
+    expect(tab.location.href).toBe("http://localhost:4000/app?x=1#map");
+    opened.mockRestore();
+  });
+});

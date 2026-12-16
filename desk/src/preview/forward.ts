@@ -175,3 +175,36 @@ export async function openForwarded(remote: string, port: number, urlPath?: stri
     throw e;
   }
 }
+
+const loopbackHost = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/;
+
+/**
+ * How url, as host's own browser sees it, opens in this browser: "direct"
+ * (the web, or a port when host is this machine), "forward" (a port on
+ * another host, through this machine's dun-acp), or "" (a port elsewhere
+ * with no dun-acp here to forward it; or not http).
+ */
+export function mineHow(host: string, url: string): "direct" | "forward" | "" {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return "";
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+  if (!loopbackHost.test(u.hostname) || thisMachine(host)) return "direct";
+  return canForward(host) ? "forward" : "";
+}
+
+/** Opens url, as host's browser sees it, in a tab of this browser (mineHow). */
+export async function openMine(host: string, url: string) {
+  const how = mineHow(host, url);
+  if (how === "direct") {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  if (how !== "forward") throw new Error(`${url} is on ${host}'s loopback, and no dun-acp on this machine is connected to forward it`);
+  const u = new URL(url);
+  const port = Number(u.port) || (u.protocol === "https:" ? 443 : 80);
+  await openForwarded(host, port, u.pathname + u.search + u.hash);
+}

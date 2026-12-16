@@ -4,6 +4,8 @@
 // shows), an HTML file or a loopback page as a card that opens its
 // preview. Text files and folders are links in the text only.
 
+import { openBrowserAt } from "../browser/open";
+import { portURL } from "../preview/open";
 import { useMemo } from "react";
 import { ImageStrip } from "../images/ImageStrip";
 import type { ImageRef } from "../images/ref";
@@ -43,7 +45,8 @@ export function RefStrip({ text, host, cwd, output = false, shown = [] }: { text
       {cards.length > 0 && (
         <div className="refCards">
           {cards.map(({ c, a }) => (
-            <button key={a.kind === "app" ? `${a.port}${a.urlPath}` : a.path} type="button" className="refCard" title={a.kind === "app" ? `Preview http://localhost:${a.port}${a.urlPath} from ${host}` : `Preview ${a.path} with its folder's CSS, scripts and images`} onClick={() => act(host, cwd, c, a)}>
+            <span key={a.kind === "app" ? `${a.port}${a.urlPath}` : a.path} className="refCardAt">
+            <button type="button" className="refCard" title={a.kind === "app" ? `Open http://localhost:${a.port}${a.urlPath} from ${host}: in your browser where it can, else a preview` : `Preview ${a.path} with its folder's CSS, scripts and images`} onClick={() => act(host, cwd, c, a)}>
               <span className={"refIcon" + (a.kind === "app" ? " app" : "")}>{a.kind === "app" ? ":" + a.port : "HTML"}</span>
               <span className="refText">
                 <b>{a.kind === "app" ? `localhost:${a.port}${a.urlPath === "/" ? "" : a.urlPath}` : base(a.path!)}</b>
@@ -54,6 +57,12 @@ export function RefStrip({ text, host, cwd, output = false, shown = [] }: { text
                 </span>
               </span>
             </button>
+            {a.kind === "app" && (
+              <button type="button" className="refCo" title={`Open it in ${host}'s browser, which the agent can see and drive with you`} onClick={() => void openBrowserAt(host, portURL(a.port!, a.urlPath))}>
+                Co-browse
+              </button>
+            )}
+            </span>
           ))}
         </div>
       )}

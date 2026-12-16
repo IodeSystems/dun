@@ -326,6 +326,13 @@ func launchBrowser(e engine, dataDir string, profile bool, logf func(string, ...
 		"--no-first-run", "--no-default-browser-check", "--disable-background-networking",
 		"--disable-sync", "--disable-features=Translate,MediaRouter", "--hide-scrollbars",
 		"--mute-audio", "--password-store=basic", "--use-mock-keychain",
+		// WebGL in software (SwiftShader): headless Chrome has no GPU, and
+		// since Chrome 137 it gives a page no WebGL context at all without
+		// these, so a map (Mapbox GL) or a canvas app does not draw (Carl
+		// 2026-12-15). "unsafe" is Chrome's word for running shaders on the
+		// CPU through a JIT: more for a hostile page to aim at, inside the
+		// renderer's sandbox.
+		"--use-angle=swiftshader", "--enable-unsafe-swiftshader",
 	}
 	if profile {
 		args = append(args, "--enable-unsafe-extension-debugging", "--allowlisted-extension-id="+captureExtID)
