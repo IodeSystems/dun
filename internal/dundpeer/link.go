@@ -469,6 +469,8 @@ func (l *Link) dispatch(p *path, e Envelope) {
 		case linkPing:
 		case fwdData, fwdClose:
 			l.m.fwdNotice(l, e)
+		case stData, stClose:
+			l.m.stNotice(l, e)
 		}
 	}
 }
@@ -679,6 +681,7 @@ func (l *Link) close(err error) {
 		}
 		close(l.done)
 		l.m.fwdLinkDown(l)
+		l.m.stLinkDown(l)
 		l.m.linkDown(l)
 	})
 }

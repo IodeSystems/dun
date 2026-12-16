@@ -594,6 +594,7 @@ func LoadConfigFile(path string) DunConfig {
 	}
 	c.canonTiers()      // old tier names (fast, work, think) as the new
 	c.canonMainEffort() // a legacy facets.main.effort word as a scale point (tiers.go)
+	c.resolvePeers(homeOf(path))
 	return c
 }
 
@@ -601,7 +602,7 @@ func SaveConfig(c DunConfig) error {
 	if err := os.MkdirAll(DunHome(), 0o755); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(c, "", "  ")
+	b, err := json.MarshalIndent(c.unresolvePeers(), "", "  ")
 	if err != nil {
 		return err
 	}

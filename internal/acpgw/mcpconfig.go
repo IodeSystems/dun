@@ -33,8 +33,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/iodesystems/dun/internal/dunhome"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/shareroute"
 )
 
 // The modes an entry's via names.
@@ -46,8 +48,10 @@ const (
 // ServerEntry is one MCP server at one scope.
 type ServerEntry struct {
 	// ID is the server's name, the merge key across scopes. A
-	// host-provided server will be "<host>:<id>" (decisions.md, "Host-
-	// provided servers"); not built yet, so an id with ':' is refused.
+	// host-provided server is "<host>:<id>" (desktop:github; decisions.md
+	// "Host-provided servers"): only named here (on, via), it is defined
+	// and runs on that host, reached through dund's share listener
+	// (internal/hostshare).
 	ID      string   `json:"id"`
 	Command string   `json:"command,omitempty"`
 	Args    []string `json:"args,omitempty"`
@@ -101,10 +105,13 @@ func (c *ScopeConfig) check(scope string) error {
 	seen := map[string]bool{}
 	for i := range c.Servers {
 		e := &c.Servers[i]
-		if strings.Contains(e.ID, ":") {
-			return fmt.Errorf("%s: server %q: a host-provided server (<host>:<id>) is not built yet", scope, e.ID)
-		}
-		if !serverIDRe.MatchString(e.ID) {
+		if _, _, hosted := shareroute.Split(e.ID); hosted {
+			if e.defines() || len(e.Env) > 0 || e.Bearer != "" || len(e.Headers) > 0 {
+				return fmt.Errorf("%s: server %q is host-provided: it runs on its host, with that host's definition and tokens, and is only named here (on, via)", scope, e.ID)
+			}
+		} else if strings.Contains(e.ID, ":") {
+			return fmt.Errorf("%s: server id %q: a host-provided server is <host>:<id>, a paired host's name and its server's id", scope, e.ID)
+		} else if !serverIDRe.MatchString(e.ID) {
 			return fmt.Errorf("%s: server id %q: letters, digits, '.', '_' and '-', up to 64", scope, e.ID)
 		}
 		if seen[e.ID] {
@@ -213,6 +220,42 @@ func resolveServers(layers ...*ScopeConfig) []Resolved {
 	return out
 }
 
+// scopeHosted is a host-provided server's DefScope: "host:<host>", the
+// host it is defined and runs on.
+const scopeHosted = "host:"
+
+// hosted points each host-provided server ("<host>:<id>", named with no
+// definition) at dund's share listener, which carries its calls to that
+// host over the peer link; the bearer is this host's local share token,
+// never the owner's. With no listener (dund is not running) the URL says
+// so, and its calls fail rather than reaching anything else.
+func (st *mcpStore) hosted(rs []Resolved) []Resolved {
+	var f shareroute.File
+	var ferr error
+	loaded := false
+	for i := range rs {
+		r := &rs[i]
+		host, id, ok := shareroute.Split(r.ID)
+		if !ok || r.DefScope != "" {
+			continue
+		}
+		if !loaded {
+			f, ferr = shareroute.Load(st.dunHome())
+			loaded = true
+		}
+		r.DefScope = scopeHosted + host
+		if ferr != nil {
+			r.URL = "http://dund-is-not-running.invalid/m/" + host + "/" + id
+			continue
+		}
+		r.URL, r.Bearer = f.MCPURL(host, id), f.Token
+		if r.Description == "" {
+			r.Description = "runs on " + host
+		}
+	}
+	return rs
+}
+
 // joinRules is the rules of every scope that has some, global first.
 func joinRules(layers ...*ScopeConfig) string {
 	var parts []string
@@ -227,13 +270,15 @@ func joinRules(layers ...*ScopeConfig) string {
 // mcpStore reads and writes the three scopes' files.
 type mcpStore struct {
 	home func() string
+	// dunHome is dun's home, where dund's share.json is (dunhome.Dir).
+	dunHome func() string
 
 	mu  sync.Mutex
 	mem map[string]*ScopeConfig // a gateway with no home: every scope in memory, by file key
 }
 
 func newMCPStore(home func() string) *mcpStore {
-	return &mcpStore{home: home, mem: map[string]*ScopeConfig{}}
+	return &mcpStore{home: home, dunHome: dunhome.Dir, mem: map[string]*ScopeConfig{}}
 }
 
 func (st *mcpStore) globalPath() string {

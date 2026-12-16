@@ -529,6 +529,111 @@ behind the Transport interface, and all carry only sealed streams:
 - **Punched UDP** (later): STUN for the reflexive address, ICE, then QUIC
   over the punched path, signalled through a hub or the relay.
 
+## Streams on a link (built 2026-12-15)
+
+`internal/dundpeer/stream.go`. A two-way run of messages between a dund
+and one peer, for what one request and its reply cannot carry (a
+provider's streamed answer, an MCP session). Unlike a hub's `fwd.*`
+streams they are the link's own: sealed with its keys, never forwarded.
+
+```
+opener → st.open  {type, s, head}     request; the far end answers once it takes it
+either → st.data  {s, own, n, d}      notice: one message; n counts them per direction from 1
+either → st.close {s, own, error}     notice: the stream is over ("" a clean end: EOF)
+```
+
+- `Manager.HandleStream(type, h)` takes a type; it is said in hello's
+  caps beside the request types, so `Link.OpenStream` refuses a peer
+  that does not serve it before sending anything. The handler's return
+  closes the stream (nil cleanly, else its error to the opener).
+- `n` catches a frame lost with a path that dropped (notices are not
+  resent): the stream closes with an error rather than handing its reader
+  a hole. A link that goes down closes its streams.
+- Limits: 64 streams a peer holds open on a link; a message of at most
+  1 MiB; a reader that falls behind (256 messages or 32 MiB queued) closes
+  it. No byte-rate limit.
+- `Manager.SetTap` shows a test every frame a dund opens, in the clear.
+
+## Sharing providers and MCP servers (built 2026-12-15)
+
+aw4 `i_1m9ym2mga4x82d004myfyd`; mockup `docs/mockups/routing.html`;
+decisions.md "Hosts share providers and MCP servers"; the gateway's
+endpoints in dun-acp.md "Sharing between hosts". Code:
+`internal/hostshare`, `internal/shareroute`, `internal/dundcli/share.go`.
+
+Carl: a provider or an MCP server runs on the host that has it (its key,
+its token, its network) and other hosts call it there; nothing secret is
+copied. A host offers it to named hosts; each call is checked where it
+runs.
+
+### The owner
+
+- **Offers** are `<home>/dund/offers.json`: `{kind: provider|mcp, name,
+  hosts, models, capUSD, zdr, at, approval}`. A provider is one in dun's
+  `config.json` (not a peer one); an MCP server is one defined in the
+  gateway's global `mcp.json`, else dun's `mcp.json` (command, url or
+  image). Nothing is offered by default. A provider needs `capUSD`.
+- **Every call is checked against the offer as it is then**: the caller
+  (by this host's name for the peer) is in `hosts`; a provider call's path
+  is a model call (`/models`, `/models/<id>`, `/chat/completions`,
+  `/completions`, `/embeddings`, `/responses`, `/messages`: never an
+  admin or key path the owner's key would open); its `model` is in
+  `models` (none: all), and `/models` lists only those; the caller's spend
+  today is under `capUSD` (else 429); a call asking for zero data
+  retention needs `zdr` (else 403). Refusals are answered as HTTP errors,
+  OpenAI-shaped (`{"error": {"message", "type", "code"}}`), with a reason
+  that names the hosts and the terms.
+- **The key or token is added on the owner**, after the stream: a
+  provider's `Authorization: Bearer <key>`, an MCP server's bearer and
+  headers; a command's or image's env is the process's. No header the
+  caller sent its own listener crosses but `Content-Type`, `Accept` and
+  MCP's session headers. Tests check that no secret is in any frame
+  either dund opened, or any file on the user's host.
+- **The meter** (`<home>/dund/share-usage.json`, 8 days): by the owner's
+  local day, caller and offer: USD as the provider reported it
+  (`usage.cost` in the body or the last stream chunk, or LiteLLM's
+  `X-Litellm-Response-Cost`), calls, tokens, refusals. A provider that
+  reports no cost counts calls and tokens, and its cap is never reached.
+  Concurrent calls can each pass the cap check and overshoot by what is
+  in flight.
+- **MCP servers**: a remote one's exchanges go through to its URL. A
+  command or an image (rootless podman) runs on the owner, one process per
+  MCP session (a caller's `initialize`), and the owner speaks Streamable
+  HTTP for it, each request answered with JSON. Not carried: the server's
+  messages outside a request's answer (notifications dropped; its
+  requests, sampling or elicitation, answered "not supported"), the GET
+  stream (405). A session idle 30 minutes is ended.
+- **A withdrawal** (or an offer that no longer names the caller) ends the
+  calls under way on it (a stream is cut, not finished) and its MCP
+  sessions; the next call is refused.
+
+### The user
+
+- dund's **share listener**, on loopback, `<home>/dund/share.json`
+  `{addr, token}` (0600; the port is kept across restarts so an engine's
+  provider URL stays good): every route takes `Authorization: Bearer
+  <token>` and refuses a request with an `Origin`.
+  - `/p/<host>/<name>/…`: host's provider, OpenAI-compatible (the base
+    URL a dun provider of kind peer resolves to); `/p-zdr/…` (or a header
+    `X-Dun-ZDR: 1`) asks for zero data retention.
+  - `/m/<host>/<id>`: host's MCP server, Streamable HTTP (what a
+    host-provided server in the gateway's scopes resolves to).
+  - `/share/…`: the control API the gateway's `/shares` wraps.
+- Each call is one `share.http` stream on the link to the owner: the head
+  `{kind, name, method, path, query, header, zdr}`, then the body as `B`
+  pieces and an `E`; the answer `H {status, header}`, then `B` pieces, then
+  a clean close. A message's first byte is its tag; a piece is at most
+  64 KiB, a request at most 64 MiB.
+- `share.list` (a request) is what the owner offers the asker, with the
+  asker's use of each today: the user's state shows it beside the link's
+  path and a ping's latency.
+- **Offline**: no link, or a link with no path, fails the call at once
+  with 503 "desktop is offline". A link that drops mid-answer cuts it.
+  Nothing falls back.
+- Calls go over whatever path the link has (LAN, a tunnel, a hub; the
+  relay once it carries links): the desk need not be open, and the
+  desk's `/h/` relay is not used.
+
 ## Stage 2b, planned: addressing and forwarding sessions
 
 - A session is `<dund>:<id>`; bare `<id>` is local. Everything that takes a

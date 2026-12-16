@@ -96,7 +96,7 @@ func (s *Server) serveMCPConfig(w http.ResponseWriter, r *http.Request) {
 			if agent != "" && sid != "" {
 				sc, _ = st.session(agent, sid)
 			}
-			for _, r := range resolveServers(g, p, sc) {
+			for _, r := range st.hosted(resolveServers(g, p, sc)) {
 				ans.Resolved = append(ans.Resolved, Resolved{ServerEntry: ServerEntry{ID: r.ID, Description: r.Description, On: r.On, Via: r.Via,
 					Command: r.Command, URL: r.URL, Image: r.Image}, IsOn: r.IsOn, Inline: r.Inline, DefScope: r.DefScope, OnScope: r.OnScope, ViaScope: r.ViaScope})
 			}

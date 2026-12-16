@@ -4108,9 +4108,11 @@ it differs:
     <image> <args>…`. Never docker, and so never the docker group.
 - **Env values.** A value that is only `$NAME` or `${NAME}` is read from
   the gateway's environment when the server starts.
-- **Ids.** An id with `:` is refused: `<host>:<id>` is kept for
-  host-provided servers, which are not built. The resolver and the desk
-  treat an id as opaque, so those servers fit without a format change.
+- **Ids.** `<host>:<id>` (`desktop:github`) is a host-provided server
+  (built 2026-12-15, "Sharing between hosts" below): named at any scope
+  with only `on` and `via`, never a definition, env, bearer or headers
+  (refused: they are its host's). The resolver points it at dund's share
+  listener (`hosted`). Any other id with `:` is refused.
 - **Resolution** (`resolveServers`): the nearest scope that says
   something decides each of three things on its own: the definition, the
   on/off and the via.
@@ -4326,6 +4328,118 @@ it differs:
 - No other ACP agent (Claude's adapter, Codex, Gemini) was installed on
   the test host, so their routes are read from source only.
 
+
+## Sharing between hosts (as built)
+
+Carl 2026-12-15 (aw4 `i_1m9ym2mga4x82d004myfyd`, mockup
+`docs/mockups/routing.html`): a host offers a provider or an MCP server
+to any of its other hosts; each receiving host chooses per edge the
+scope (every session on the host, one folder, one session) and, for an
+MCP server, the mode (scripted, the default, or inline). The thing runs
+where it lives and nothing secret is copied. The transport, the offer's
+checks and the meter are dund's (`internal/hostshare`; docs/multi-host.md
+"Sharing providers and MCP servers"); the gateway's part is the scopes
+and the endpoints below. Decisions: decisions.md "Hosts share providers
+and MCP servers".
+
+### How a session reaches a shared server or provider
+
+- **MCP.** A scope file names `{"id": "desktop:github", "on": true, "via":
+  "mcpx"|"inline"}`. `hosted` (mcpconfig.go) gives it the definition
+  `url: http://<share listener>/m/desktop/github`, `bearer: <this host's
+  share token>`, DefScope `host:desktop`; from there it is a remote server
+  like any: inline in `mcpServers` (an agent that takes HTTP servers; a
+  stdio-only agent is not offered it, as with any remote server), or
+  scripted through the gateway's mcpx socket. The token is this host's
+  own (`<dun home>/dund/share.json`); desktop's token is added on desktop.
+- **Provider.** dun's config gains `{"name": "desktop:corrallm", "kind":
+  "peer"}`; its URL and key resolve on every read to
+  `http://<share listener>/p/desktop/corrallm` and the local token
+  (`internal/dunconfig/peer.go`), and are not saved. It is used host-wide.
+- **Offline.** A call while desktop is offline fails with HTTP 503
+  `{"error": {"message": "desktop is offline", "type": "host_offline"}}`;
+  nothing falls back to another provider or server. With dund not running
+  the URL is `http://dund-is-not-running.invalid/…`.
+
+### The endpoints
+
+Host-scoped (`/h/<host>/shares…` reaches another host's), behind the
+gateway's token. Bodies and answers are JSON.
+
+- `GET /shares` →
+  ```
+  {"host": "hz",
+   "offers":   [MadeOffer],     // what this host offers
+   "received": [Received],      // each paired host and what it offers this one
+   "uses":     [Use],           // where this host uses what it is offered
+   "error":    "…"}             // set when dund's part is missing (not running)
+  MadeOffer = {"kind": "provider"|"mcp", "name": "corrallm",
+               "hosts": ["hz", "mac"], "models": ["…"], "capUSD": 5, "zdr": true,
+               "at": "<RFC 3339>", "approval": "local",
+               "subject": "provider:desktop:corrallm",
+               "today": {"hz": Usage, …}}            // the owner's count, by caller
+  Received  = {"host": "desktop", "online": true, "path": "lan"|"public"|"overlay"|"tunnel"|"hub"|"relay",
+               "latencyMs": 3.2, "error": "…",
+               "offers": [{"kind", "name", "models", "capUSD", "zdr",
+                           "today": Usage,           // this host's use today, as the owner counts it
+                           "id": "desktop:corrallm",
+                           "used": true}]}           // provider: in dun's config
+  Usage     = {"usd": 1.21, "calls": 4, "promptTokens": 900, "completionTokens": 120, "refused": 1}
+  Use       = {"id": "desktop:github", "kind": "mcp"|"provider", "host": "desktop", "name": "github",
+               "scope": "host"|"folder"|"session", "path": "/abs/folder", "agent": "claude", "session": "<id>",
+               "mode": "scripted"|"inline"|"", "on": true}
+  ```
+  `latencyMs` is a peer ping's round trip on the link (cached 5 s);
+  `received` lists every paired host, offline ones with `online: false`
+  and no offers. A `mode` of `""` leaves it to the scope below.
+- `PUT /shares/offers` with an offer `{"kind", "name", "hosts", "models",
+  "capUSD", "zdr"}` → the MadeOffer (`today` empty). Makes or replaces it;
+  `400` with the reason (no such provider or server on this host, a
+  provider with no `capUSD`, a name that is not lower-case, …). A host no
+  longer named loses it at once.
+- `DELETE /shares/offers/<kind>/<name>` → `{"withdrawn": true}`; `404`
+  when not offered. Calls and MCP sessions under way on it end.
+- `PUT /shares/use` with `{"kind": "mcp", "id": "desktop:github", "scope":
+  "host"|"folder"|"session", "path": "<abs folder>" (folder), "agent",
+  "session" (session), "mode": "scripted"|"inline"}` → the Use. Writes
+  `{id, on: true, via}` into that scope's file (`mcp.json`,
+  `mcp-projects/<hash>.json`, the session's `.mcp.json`), replacing an
+  entry of that id there, and reloads the sessions it touches.
+- `PUT /shares/use` with `{"kind": "provider", "id": "desktop:corrallm"}`
+  (scope `host` or none) → the Use; dund first checks that desktop offers
+  it to this host now (`404` when not, `503` when desktop is offline).
+- `DELETE /shares/use` with the same body → the Use with `on: false`;
+  the entry goes from that scope's file (or the provider from dun's
+  config).
+- With dund not running: `GET` answers with `error` and the uses alone;
+  the rest answer `503`.
+
+### dund's control API
+
+The gateway's endpoints wrap dund's share listener's `/share/…` (the
+same bodies; `Authorization: Bearer <share.json's token>`; a request
+with an `Origin` refused): `GET /share/state` (host, offers, received),
+`PUT /share/offers`, `DELETE /share/offers/<kind>/<name>`, `PUT|DELETE
+/share/providers/<host>/<name>`. The listener also serves `/p/…`,
+`/p-zdr/…` and `/m/…` (docs/multi-host.md).
+
+### Not yet
+
+- **Approval.** An offer is a system change (`acpsys.OpOffer`, subject
+  `<kind>:<owner>:<name>`, value the offer's JSON:
+  `hostshare.Offer.Subject`/`Value`, `hostshare.FromLog` back). Until the
+  approval wiring (TOTP or another device) lands, an offer is recorded on
+  its host (`<home>/dund/offers.json`, `approval: "local"`) and takes
+  effect at once.
+- **A session's ZDR policy.** None exists yet: the wire carries it
+  (`/p-zdr/…` or `X-Dun-ZDR: 1`), the owner refuses what it cannot
+  honour, and the peer provider in dun's config uses `/p/…`.
+- **The desk's UI** (host windows "shared with" / "from", the Map, the
+  Share… and Use… dialogs): a later builder's, on these endpoints.
+- **Re-offering** what a host was offered (office → desktop → hz, the
+  issue's proposal): refused. A peer provider, or a server named
+  `<host>:<id>`, has no definition on its user, so it cannot be offered
+  there.
 
 ## Messages between sessions (as built)
 

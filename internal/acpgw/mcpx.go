@@ -223,7 +223,7 @@ func (h *mcpxHub) mcpxServers(agent, sid, cwd string) ([]Resolved, error) {
 		return nil, err
 	}
 	var out []Resolved
-	for _, r := range resolveServers(g, p, s) {
+	for _, r := range h.store.hosted(resolveServers(g, p, s)) {
 		if !r.Inline {
 			out = append(out, r)
 		}
