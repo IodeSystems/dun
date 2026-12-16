@@ -90,6 +90,11 @@ type setupModelRequest struct {
 	URL   string `json:"url"`
 	Key   string `json:"key"`
 	Model string `json:"model"`
+	// Provider, instead of URL and Key, names a provider dun's config has
+	// already: one another host shares ("desktop:corrallm", saved by
+	// PUT /shares/use), whose URL and key are resolved on every read and
+	// never saved (docs/dun-acp.md "Sharing between hosts").
+	Provider string `json:"provider,omitempty"`
 }
 
 // setupModelAnswer is what the route replies; it echoes no key.
@@ -128,6 +133,11 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 	req.URL = strings.TrimSpace(req.URL)
 	req.Key = strings.TrimSpace(req.Key)
 	req.Model = strings.TrimSpace(req.Model)
+	req.Provider = strings.TrimSpace(req.Provider)
+	if req.Provider != "" {
+		s.setupSavedProvider(w, req)
+		return
+	}
 	switch {
 	case req.URL == "" || req.Model == "":
 		http.Error(w, "url and model are required (key is optional)", http.StatusBadRequest)
@@ -165,4 +175,31 @@ func validEndpointURL(u string) bool {
 		return false
 	}
 	return (pu.Scheme == "http" || pu.Scheme == "https") && pu.Host != ""
+}
+
+// setupSavedProvider makes a provider dun's config has (by name: a shared
+// one, "<host>:<provider>") and model the saved defaults. No URL or key
+// comes or goes: a peer provider's are resolved on every read.
+func (s *Server) setupSavedProvider(w http.ResponseWriter, req setupModelRequest) {
+	if req.URL != "" || req.Key != "" {
+		http.Error(w, "provider names a saved provider: no url or key with it", http.StatusBadRequest)
+		return
+	}
+	if req.Model == "" || strings.ContainsAny(req.Model, " \t") {
+		http.Error(w, "model is required (one word)", http.StatusBadRequest)
+		return
+	}
+	c := dunconfig.LoadConfig()
+	p, ok := c.Named(req.Provider)
+	if !ok {
+		http.Error(w, "dun has no provider "+req.Provider+" on this host (a shared one is added by PUT /shares/use first)", http.StatusNotFound)
+		return
+	}
+	c.Use(p, req.Model)
+	if err := dunconfig.SaveConfig(c); err != nil {
+		http.Error(w, "failed to save dun's config: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	s.Logf("dun-acp: model setup from a desk: %s (provider %s, model %s)", dunconfig.ConfigPath(), p.Name, req.Model)
+	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, Model: req.Model, KeySet: p.Key != "", Configured: true})
 }
