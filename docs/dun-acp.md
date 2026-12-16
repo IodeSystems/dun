@@ -654,6 +654,13 @@ in Terminals as built, below.
 - **The file API** (token-gated like `/desks`; dun-acp's own, agents never
   use it):
   - `GET /fs/roots`; `GET /fs/list?path=` (a directory's entries);
+    with `&git=1` also a `git` section when the directory is in a
+    repository: `{branch, root, changed: [{path, status}], truncated?}`,
+    the branch checked out ("" detached) and `git status --porcelain`
+    against HEAD, untracked files each listed, up to 2,000. Only asked
+    for, as it runs git. The git reads run with fsmonitor off, submodules
+    ignored, no optional locks and raw paths, under 15s, so a
+    repository's own config runs no command and a read changes nothing;
   - `GET /fs/file?path=` → `{path, content, version}`: text only (no NUL,
     valid UTF-8), up to 8 MiB. The version is the content's SHA-256 (128
     bits), not the mtime, so a write the same second is still seen;

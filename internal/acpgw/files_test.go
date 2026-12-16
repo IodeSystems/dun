@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -503,5 +504,257 @@ func TestTheDeskReachesWhatTheUserCan(t *testing.T) {
 	}
 	if c, out := call(t, hs, "GET", "/fs/image"+q(png), nil); c != 200 {
 		t.Fatalf("image in the home: %d %v", c, out)
+	}
+}
+
+// ---- the listing's git section ----
+
+// gitBox is a test git identity, machine config set aside: the repository
+// the test makes is the only config its git reads see.
+var gitBox = []string{
+	"GIT_CONFIG_GLOBAL=/dev/null",
+	"GIT_CONFIG_SYSTEM=/dev/null",
+	"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+	"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+}
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), gitBox...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+// gitRepoOn makes dir a repository on branch, everything in it committed.
+func gitRepoOn(t *testing.T, dir, branch string) {
+	t.Helper()
+	gitIn(t, dir, "init", "-q", ".")
+	gitIn(t, dir, "checkout", "-q", "-b", branch)
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "initial")
+}
+
+// gitUpstream makes dir's branch track a remote: git clone-style repos
+// always have one, so `git status --porcelain -b` prints "branch...remote/branch"
+// rather than the bare branch name.
+func gitUpstream(t *testing.T, dir, branch string) {
+	t.Helper()
+	remote := filepath.Join(filepath.Dir(dir), "remote.git")
+	gitIn(t, filepath.Dir(dir), "init", "-q", "--bare", remote)
+	gitIn(t, dir, "remote", "add", "origin", remote)
+	gitIn(t, dir, "push", "-q", "-u", "origin", branch)
+}
+
+// The porcelain header's branch, over the formats git prints it in: with
+// and without an upstream, ahead/behind counts, an unborn branch, and a
+// detached HEAD.
+func TestBranchName(t *testing.T) {
+	for h, want := range map[string]string{
+		"main...origin/main":                     "main",
+		"main...origin/main [ahead 1]":           "main",
+		"main...origin/main [ahead 1, behind 2]": "main",
+		"main":                                   "main",
+		"main [ahead 1]":                         "main",
+		"feat/a-b_c.d/x":                         "feat/a-b_c.d/x",
+		"No commits yet on main":                 "main",
+		"HEAD (no branch)":                       "",
+	} {
+		if got := branchName(h); got != want {
+			t.Errorf("branchName(%q) = %q, want %q", h, got, want)
+		}
+	}
+}
+
+// changedByPath is a listing's git section as path -> status.
+func changedByPath(t *testing.T, out map[string]any) map[string]string {
+	t.Helper()
+	g, ok := out["git"].(map[string]any)
+	if !ok {
+		t.Fatalf("no git section: %v", out)
+	}
+	list, ok := g["changed"].([]any)
+	if !ok {
+		t.Fatalf("git.changed: %v", g["changed"])
+	}
+	m := map[string]string{}
+	for _, c := range list {
+		e, ok := c.(map[string]any)
+		p, ok1 := e["path"].(string)
+		s, ok2 := e["status"].(string)
+		if !ok || !ok1 || !ok2 {
+			t.Fatalf("git.changed entry: %v", c)
+		}
+		m[p] = s
+	}
+	return m
+}
+
+// The browsed directory is inside a nested repository — the session root
+// is another, on another branch — so the listing names the branch of the
+// directory's own repository, not the outer one's.
+func TestGatewayGitNamesTheBrowsedDirectoriesOwnBranch(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	for _, rel := range []string{"root/proj/sub/c.txt"} {
+		p := filepath.Join(base, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("c\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRepoOn(t, root, "outer")
+	gitRepoOn(t, filepath.Join(root, "proj"), "feat/inner")
+	// An upstream, as every cloned repo has: the porcelain header is then
+	// "feat/inner...origin/feat/inner", and the branch must still name
+	// "feat/inner".
+	gitUpstream(t, filepath.Join(root, "proj"), "feat/inner")
+	hs, _, _ := fileServer(t, root)
+	c, out := call(t, hs, "GET", "/fs/list"+q(filepath.Join(root, "proj", "sub"))+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	g, ok := out["git"].(map[string]any)
+	if !ok {
+		t.Fatalf("no git section: %v", out)
+	}
+	if g["branch"] != "feat/inner" {
+		t.Errorf("branch %v, want feat/inner — the browsed directory's own repository", g["branch"])
+	}
+	if g["root"] != filepath.Join(root, "proj") {
+		t.Errorf("root %v, want %s", g["root"], filepath.Join(root, "proj"))
+	}
+}
+
+// A repository whose working tree differs from HEAD: the listing carries
+// each changed file with its status against HEAD, untracked files listed.
+func TestGatewayGitListsChangedFilesWithStatus(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	for p, c := range map[string]string{
+		"root/kept.txt":     "k\n",
+		"root/mod.txt":      "one\n",
+		"root/sub/gone.txt": "g\n",
+	} {
+		p = filepath.Join(base, p)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRepoOn(t, root, "main")
+	// The tree now differs from HEAD four ways: modified, deleted, and two
+	// untracked files (one inside a wholly untracked directory, which
+	// porcelain's default would collapse into one entry for it).
+	for p, c := range map[string]string{
+		"root/mod.txt":          "two\n",
+		"root/sub/added.txt":    "a\n",
+		"root/untracked.txt":    "u\n",
+		"root/sub/newdir/n.txt": "n\n",
+	} {
+		p = filepath.Join(base, p)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(base, "root", "sub", "gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+	hs, _, _ := fileServer(t, root)
+	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	if g, _ := out["git"].(map[string]any); g == nil || g["branch"] != "main" {
+		t.Fatalf("branch: %v", out["git"])
+	}
+	// Asked without git=1, the listing runs no git and has no section.
+	if c, plain := call(t, hs, "GET", "/fs/list"+q(root), nil); c != 200 {
+		t.Fatalf("plain list: %d %v", c, plain)
+	} else if _, ok := plain["git"]; ok {
+		t.Errorf("a git section on a listing that did not ask for one: %v", plain["git"])
+	}
+	got := changedByPath(t, out)
+	want := map[string]string{
+		"mod.txt":          " M",
+		"sub/gone.txt":     " D",
+		"sub/added.txt":    "??",
+		"untracked.txt":    "??",
+		"sub/newdir/n.txt": "??",
+	}
+	for p, s := range want {
+		if got[p] != s {
+			t.Errorf("%s: status %q, want %q", p, got[p], s)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("changed files: %v, want exactly %v", got, want)
+	}
+}
+
+// Porcelain must print paths raw: with the default core.quotePath, a
+// non-ASCII path arrives C-quoted ("a\303\251.txt") and would be listed
+// mangled.
+func TestGatewayGitListsNonAsciiPathsWithoutQuoting(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("t\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepoOn(t, root, "main")
+	name := filepath.Join(root, "ünïcode.txt")
+	if err := os.WriteFile(name, []byte("u\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hs, _, _ := fileServer(t, root)
+	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	got := changedByPath(t, out)
+	if got["ünïcode.txt"] != "??" {
+		t.Errorf("non-ASCII path listed as %q, want %q (unquoted)", got["ünïcode.txt"], "??")
+	}
+}
+
+// A directory that is not inside a repository: the listing raises no error
+// and carries no git section. The tree's .git is a stray directory (one
+// file, no repository in it): it is not a repository, and must not answer
+// as one.
+func TestGatewayGitOutsideARepositoryIsNotAnError(t *testing.T) {
+	root, _ := tree(t)
+	hs, _, _ := fileServer(t, root)
+	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("a directory outside a repository: %d %v", c, out)
+	}
+	if _, ok := out["git"]; ok {
+		t.Fatalf("a git section where there is no repository: %v", out["git"])
+	}
+	if !strings.Contains(fmt.Sprint(out["entries"]), "name:a.txt") {
+		t.Fatalf("the listing itself: %v", out)
 	}
 }
