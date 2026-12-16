@@ -1299,11 +1299,18 @@ type ModelProvider struct {
 	// (docs/dun-acp.md "The data policy"). An engine older than it says
 	// nothing, and nothing is marked.
 	NoZDR bool `json:"noZdr,omitempty"`
+	// NoZDRIDs are the models of a provider that honours zero retention
+	// which its gateway's list says cannot (corrallm's per-model `zdr`
+	// false): each is marked as a NoZDR provider's models are. Absent when
+	// the list says nothing; the gateway's 403 zdr_unavailable is then the
+	// refusal.
+	NoZDRIDs []string `json:"noZdrIds,omitempty"`
 	// AccountZDR says the host vouches this provider's account keeps no
 	// data (dunconfig.ProviderConfig.AccountZDR).
 	AccountZDR bool `json:"accountZdr,omitempty"`
 	// DataNote says how it honours zero retention ("this account has
-	// ZDR", "local: no retention outside your hosts", "shared: its owner
+	// ZDR", "gateway: serves ZDR models only", "local: a model server on
+	// this machine", "shared: its owner
 	// decides", "OpenRouter: ZDR endpoints only"); "" it cannot.
 	DataNote string `json:"dataNote,omitempty"`
 }

@@ -48,7 +48,7 @@ func priceOf(fc dunconfig.DunConfig, main dunconfig.ProviderConfig, prices shim.
 				pc = named
 			}
 		}
-		if pc.URL != "" && datapolicy.LocalNoRetention(pc.URL) {
+		if pc.URL != "" && datapolicy.OwnHosts(pc.URL) {
 			return modelperm.Price{}, true
 		}
 		p, ok := shim.PriceOf(prices, model)

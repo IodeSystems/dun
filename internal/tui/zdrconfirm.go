@@ -19,10 +19,32 @@ import (
 const noZDRMark = "no ZDR"
 
 // providerNoZDR says whether p's models cannot honour zero retention. It
-// may resolve p's host (datapolicy.LocalNoRetention), so the picker asks
+// may ask p for its model list (datapolicy.Gateway), so the picker asks
 // it with the model list, off the update loop.
 func providerNoZDR(p dunconfig.ProviderConfig) bool {
 	return !datapolicy.Honours(p, datapolicy.Default)
+}
+
+// modelsNoZDR is the models of ids a gateway's list marks as unable to
+// honour zero retention, when provider p can (noZDR false: a provider that
+// cannot marks every model already).
+func modelsNoZDR(p dunconfig.ProviderConfig, noZDR bool, ids []string) []string {
+	if noZDR {
+		return nil
+	}
+	return dunconfig.NoZDRModels(p.URL, ids)
+}
+
+// setModelNoZDRIDs keeps provider's per-model marks for the picker.
+func (m *tuiModel) setModelNoZDRIDs(provider string, ids []string) {
+	if m.modelNoZDRID == nil {
+		m.modelNoZDRID = map[string]map[string]bool{}
+	}
+	set := map[string]bool{}
+	for _, id := range ids {
+		set[id] = true
+	}
+	m.modelNoZDRID[provider] = set
 }
 
 // noZDR is providerNoZDR for a pick: the picker's answer when it has one,

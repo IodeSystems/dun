@@ -346,7 +346,7 @@ func (s *session) setConfig(ctx context.Context, id, value string, withoutZDR bo
 		// (_meta.dun.withoutZdr), and then without it; any other switch
 		// asks for it again.
 		data := ""
-		if !cfg.honoursAt(ref.url) {
+		if !cfg.honoursAt(ref.url, ref.model) {
 			if !withoutZDR {
 				return nil, invalidValue(id, value, datapolicy.Refusal(datapolicy.Default, ref.model)+
 					": confirm this model without zero data retention to use it")

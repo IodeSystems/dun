@@ -82,3 +82,30 @@ func TestAccountZDROp(t *testing.T) {
 		t.Fatal("a provider not logged in")
 	}
 }
+
+// gateway names a provider a gateway that takes the ZDR fields; a login
+// again keeps it.
+func TestGatewayOp(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	if _, err := ApplyProviderOp(ProviderOp{Op: "login", Name: "gw", URL: "https://gw.example.com/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "gateway", Name: "gw", Gateway: "provider-fields"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "login", Name: "gw", URL: "https://gw.example.com/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := LoadConfig().Named("gw"); p.Gateway != GatewayProviderFields {
+		t.Fatalf("not kept: %+v", p)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "gateway", Name: "gw", Gateway: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := LoadConfig().Named("gw"); p.Gateway != "" {
+		t.Fatal("not turned off")
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "gateway", Name: "gw", Gateway: "litellm"}); err == nil {
+		t.Fatal("a gateway that is none of them was taken")
+	}
+}

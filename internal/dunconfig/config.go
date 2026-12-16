@@ -168,10 +168,21 @@ type ProviderConfig struct {
 	// Bedrock account, an OpenRouter account set to ZDR, a local
 	// gateway): agentkit's Client.AccountZDR. Without it a session whose
 	// data policy is not off is refused on every provider but OpenRouter,
-	// a shared one and one on the person's own machines
-	// (internal/datapolicy). Set from the host's provider settings
+	// a shared one, a ZDR gateway (Gateway, corrallm) and a plain model
+	// server on this machine (internal/datapolicy). Set from the host's provider settings
 	// (ProviderOp account_zdr, the gateway's /setup-model).
 	AccountZDR bool `json:"account_zdr,omitempty"`
+	// Gateway names this endpoint as a gateway that reads OpenRouter's
+	// request fields `provider: {"zdr": true, "data_collection": "deny"}`
+	// and enforces them (serves only models that retain nothing, refuses
+	// the rest): "corrallm", or "provider-fields" for any other gateway
+	// enforcing the same fields (GatewayCorrallm, GatewayProviderFields:
+	// agentkit's llm.Gateway* to come). dun sends the fields under a
+	// policy and counts the provider as honouring it. "" is none said:
+	// corrallm is still known by its /v1/models (owned_by "corrallm";
+	// gateway.go). Set from the host's provider settings (ProviderOp
+	// gateway, the gateway's /setup-model).
+	Gateway string `json:"gateway,omitempty"`
 }
 
 // ProviderList returns the logged-in providers. A config from before
@@ -279,7 +290,7 @@ func (c DunConfig) FreeName(base, u string) string {
 // or /model on any client, or to a role's saved pick, from /config or the
 // TUI's roles window (reset, effort).
 type ProviderOp struct {
-	Op    string `json:"op"` // login (replaces one of the same name), logout, use, rename, reset, effort, account_zdr
+	Op    string `json:"op"` // login (replaces one of the same name), logout, use, rename, reset, effort, account_zdr, gateway
 	Name  string `json:"name"`
 	Kind  string `json:"kind,omitempty"` // login: "" or "openai", the only kind so far
 	URL   string `json:"url,omitempty"`
@@ -299,6 +310,9 @@ type ProviderOp struct {
 	// AccountZDR is account_zdr's value for the provider Name: whether
 	// its account has zero data retention (ProviderConfig.AccountZDR).
 	AccountZDR bool `json:"account_zdr,omitempty"`
+	// Gateway is gateway's value for the provider Name: "corrallm",
+	// "provider-fields", or "" none (ProviderConfig.Gateway).
+	Gateway string `json:"gateway,omitempty"`
 }
 
 // ApplyProviderOp changes the logged-in providers and says what it did. It
@@ -342,6 +356,7 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 		}
 		if exists {
 			p.AccountZDR = old.AccountZDR // a login again is the same account
+			p.Gateway = old.Gateway
 		}
 		_, loggedIn := cfg.Active()
 		wasDefault := exists && cfg.ActiveName() == name
@@ -399,6 +414,25 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 			msg = name + ": this account has zero data retention"
 		} else {
 			msg = name + ": no zero data retention vouched for this account"
+		}
+	case "gateway":
+		if _, ok := cfg.Named(name); !ok {
+			return "", errors.New("not logged in to " + name)
+		}
+		g, err := ParseGateway(op.Gateway)
+		if err != nil {
+			return "", err
+		}
+		cfg.Providers = cfg.ProviderList()
+		for i := range cfg.Providers {
+			if cfg.Providers[i].Name == name {
+				cfg.Providers[i].Gateway = g
+			}
+		}
+		if g != "" {
+			msg = name + ": a " + g + " gateway that enforces zero data retention (dun sends it the ZDR fields)"
+		} else {
+			msg = name + ": no gateway named (corrallm is still known by its model list)"
 		}
 	case "rename":
 		p, ok := cfg.Named(name)
@@ -724,8 +758,9 @@ func AskModels(client *http.Client, base, key string) ([]string, ModelsFail) {
 			f.Refused = f.Refused || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden
 			continue
 		}
-		ids := decodeModels(resp)
+		ids, facts := decodeModels(resp)
 		if len(ids) > 0 {
+			recordFacts(base, facts)
 			return ids, ModelsFail{}
 		}
 		f.Why = u + ": an empty model list (the key may have no models)"
@@ -733,26 +768,44 @@ func AskModels(client *http.Client, base, key string) ([]string, ModelsFail) {
 	return nil, f
 }
 
-func decodeModels(resp *http.Response) []string {
+// decodeModels is a /models answer's ids, and what it says beyond them
+// (ModelFacts: a ZDR gateway, its models without ZDR).
+func decodeModels(resp *http.Response) ([]string, ModelFacts) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil
+		return nil, ModelFacts{}
 	}
 	var body struct {
 		Data []struct {
-			ID string `json:"id"`
+			ID      string `json:"id"`
+			OwnedBy string `json:"owned_by"`
+			ZDR     *bool  `json:"zdr"`
 		} `json:"data"`
 	}
 	if json.NewDecoder(resp.Body).Decode(&body) != nil {
-		return nil
+		return nil, ModelFacts{}
 	}
 	ids := make([]string, 0, len(body.Data))
+	var f ModelFacts
 	for _, m := range body.Data {
-		if m.ID != "" {
-			ids = append(ids, m.ID)
+		if m.ID == "" {
+			continue
+		}
+		ids = append(ids, m.ID)
+		if m.OwnedBy == corrallmOwner {
+			f.Gateway = true
+		}
+		if m.ZDR != nil && !*m.ZDR {
+			if f.NoZDR == nil {
+				f.NoZDR = map[string]bool{}
+			}
+			f.NoZDR[m.ID] = true
 		}
 	}
-	return ids
+	if !f.Gateway {
+		f.NoZDR = nil // a per-model zdr is read from a ZDR gateway only
+	}
+	return ids, f
 }
 
 // PricesPath is $DUN_HOME/prices.json: dun's own override of the price list its

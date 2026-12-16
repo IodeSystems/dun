@@ -4567,16 +4567,65 @@ retention, always asked".
   a provider whose account the host vouches for (`account_zdr` on the
   provider in `config.json`); a shared provider (`kind: peer`: its calls go
   on the owner's `/p-zdr/` route and the owner refuses what it cannot
-  honour, its 403 read as "no ZDR route for <model>"); a provider on the
-  person's own machines ("local: no retention outside your hosts":
-  loopback, a private, link-local, overlay or unique-local address, or a
-  name that resolves only to those); OpenRouter, the one endpoint with a
-  request flag (its host is openrouter.ai, or the provider's reasoning
-  dialect is named openrouter). Everything else is refused before a byte is
-  sent.
+  honour, its 403 read as "no ZDR route for <model>"); OpenRouter, the one
+  endpoint with a request flag (its host is openrouter.ai, or the
+  provider's reasoning dialect is named openrouter); a **ZDR gateway**
+  ("gateway: serves ZDR models only"), because it enforces it; a **plain
+  model server on this machine** ("local: a model server on this
+  machine": a llama-server or ollama on loopback, `datapolicy.LocalCounts`).
+  Everything else is refused before a byte is sent. An address on the
+  person's other machines (the LAN, an overlay) no longer counts by itself:
+  a gateway there may serve a cloud model that keeps data. A plain server
+  there is `account_zdr`'s to vouch for.
+- **A ZDR gateway** is an OpenAI-compatible endpoint that reads
+  OpenRouter's request field `provider: {"zdr": true, "data_collection":
+  "deny"}` and enforces it: corrallm serves only models that retain nothing
+  under it and refuses the rest with 403 `zdr_unavailable` before any
+  upstream call. dun knows one two ways:
+  - **corrallm, by itself**: its `/v1/models` entries are `owned_by:
+    "corrallm"`. A model list this process fetched (the picker, the models
+    event, a login's check) is kept five minutes (`dunconfig.FactsAt`);
+    with none kept, a provider on the person's own hosts (loopback,
+    private, overlay, or a name resolving only there) is asked
+    (`dunconfig.GatewayAt`, GET `/v1/models` with its key). A provider at a
+    public address is never probed with its key to find out: until a list
+    has shown it, name it. A failed ask is kept fifteen seconds and is
+    never taken for an answer by a request about to go: a corrallm that
+    was down when its client was built gets the fields once it is up.
+  - **named by hand**: `gateway: "corrallm"` or `gateway:
+    "provider-fields"` (any gateway enforcing the same fields) on the
+    provider in `config.json`, as agentkit v0.52's `llm.GatewayCorrallm` /
+    `llm.GatewayProviderFields` will spell them; the `ProviderOp` `{"op":
+    "gateway", "name": "<provider>", "gateway":
+    "corrallm"|"provider-fields"|"none"}` (the engine's providers control,
+    as `account_zdr`); the gateway's `POST /setup-model` takes `gateway`
+    (absent: keep what is saved; "" none) and answers with it. A login
+    again keeps it.
+- **The field on the wire** (`internal/datapolicy/field.go`, the one seam):
+  agentkit v0.51 writes the field only for OpenRouter, so dun wraps each
+  client's HTTP transport (`datapolicy.Client`): every POST with a JSON
+  object body to a gateway, while the client asks for a policy, gets
+  `provider.data_collection: "deny"` and, under ZDR, `provider.zdr: true`,
+  merged into any `provider` already there. A client whose policy is off
+  (the person's confirmed "Use it without ZDR") sends neither. The policy
+  and the gateway check are read on each request. agentkit keeps its HTTP
+  client unexported, so the seam reaches it by reflection; if a later
+  agentkit moves it, the seam says so in the log and the gateway is not
+  vouched for (agentkit refuses rather than send a request that does not
+  ask). `setGateway` maps 1:1 to agentkit v0.52's `Client.Gateway =
+  llm.Gateway(<kind>)`; then the AccountZDR it sets for a gateway (v0.51's
+  only way past the gate) goes, and AccountZDR means the account (or a
+  plain local server) again, with no fields.
+- **A gateway's per-model mark**: when corrallm's `/v1/models` entries
+  carry `zdr` (true or false: whether that model or lane may serve a ZDR
+  request), a `zdr: false` model is marked "no ZDR" in the picker (the TUI's
+  and the desk's) and asked about on a pick, as a provider that cannot
+  honour ZDR is. An older corrallm sends no `zdr`; nothing is marked, and
+  its 403 is the refusal.
 - **The refusal** reads "no ZDR route for <model>" wherever it surfaces: a
   turn's error (agentkit's refusal, OpenRouter's "no endpoints matching
-  your data policy", a sharing owner's `zdr_not_honoured`), a spawn, a
+  your data policy", a sharing owner's `zdr_not_honoured`, a gateway's
+  403 `zdr_unavailable`), a spawn, a
   tier that fell to the child default and could not either, a model switch
   without the confirmation.
 
@@ -4584,10 +4633,14 @@ retention, always asked".
 
 - The models event's providers (`proto.ModelProvider`) carry `data`
   (`["no_train","zdr"]`: what they can honour), `noZdr` (true: they
-  cannot honour ZDR), `accountZdr` and `dataNote` ("this account has ZDR",
-  "local: no retention outside your hosts", "shared: its owner decides",
-  "OpenRouter: ZDR endpoints only"). An engine older than these sends
-  none, and nothing is marked.
+  cannot honour ZDR), `noZdrIds` (a provider that can: the models its
+  gateway's list marks `zdr: false`; absent when it marks none),
+  `accountZdr` and `dataNote` ("this account has ZDR", "gateway: serves
+  ZDR models only", "local: a model server on this machine", "shared: its
+  owner decides", "OpenRouter: ZDR endpoints only"). An engine older than
+  these sends none, and nothing is marked. The ACP model option marks a
+  `noZdrIds` model as it does a `noZdr` provider's, and refuses a switch to
+  it without `withoutZdr`.
 - The settings event's `data`: `zdr`, or absent (off: a confirmed pick, or
   an engine older than the policy).
 - ACP: the model option's `_meta.dun.data` is `"zdr"` or `"off"`; a model
@@ -4631,7 +4684,8 @@ decisions.md "Model approvals: what the issues left open".
 - **Same price or cheaper goes, nothing said.** The price is dun's table:
   `$DUN_HOME/prices.json` over the shim's built-in list, per million
   tokens in and out; a provider on the person's own machines
-  (`datapolicy.LocalNoRetention`) has no per-token price (0). Costlier is
+  (`datapolicy.OwnHosts`: loopback, the LAN, an overlay) has no per-token
+  price (0). Costlier is
   either rate higher, or either price unknown.
 - **Costlier, or no ZDR: the person is asked**, one question for both,
   through the session's ask (the TUI's picker; ACP's

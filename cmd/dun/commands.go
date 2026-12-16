@@ -50,8 +50,12 @@ func modelsEvent() *proto.Models {
 			if ids == nil {
 				ids = []string{} // a list, never null, for every client
 			}
+			noZDR := !datapolicy.Honours(p, datapolicy.Default)
 			out[i] = proto.ModelProvider{Name: p.Name, URL: p.URL, IDs: ids, Error: why,
-				Default: p.Name == def, Key: p.Key != "", Data: datapolicy.Can(p), NoZDR: !datapolicy.Honours(p, datapolicy.Default), AccountZDR: p.AccountZDR, DataNote: datapolicy.Why(p)}
+				Default: p.Name == def, Key: p.Key != "", Data: datapolicy.Can(p), NoZDR: noZDR, AccountZDR: p.AccountZDR, DataNote: datapolicy.Why(p)}
+			if !noZDR {
+				out[i].NoZDRIDs = dunconfig.NoZDRModels(p.URL, ids) // a gateway's per-model zdr false
+			}
 		}()
 	}
 	wg.Wait()
