@@ -159,11 +159,11 @@ func makeNoise(t *testing.T) noiseVec {
 	}
 	ds, hs, de, he := kp(v.DevStatic), kp(v.HostStatic), kp(v.DevEph), kp(v.HostEph)
 	v.DevStaticPub, v.HostPub, v.DevEphPub, v.HostEphPub = ds.Public, hs.Public, de.Public, he.Public
-	ini, err := noise.NewHandshakeState(noise.Config{CipherSuite: tunnel.Suite, Random: fixed(v.DevEph), Pattern: noise.HandshakeIK, Initiator: true, Prologue: []byte(v.Prologue), StaticKeypair: ds, PeerStatic: hs.Public})
+	ini, err := noise.NewHandshakeState(noise.Config{CipherSuite: tunnel.Suite(), Random: fixed(v.DevEph), Pattern: noise.HandshakeIK, Initiator: true, Prologue: []byte(v.Prologue), StaticKeypair: ds, PeerStatic: hs.Public})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := noise.NewHandshakeState(noise.Config{CipherSuite: tunnel.Suite, Random: fixed(v.HostEph), Pattern: noise.HandshakeIK, Prologue: []byte(v.Prologue), StaticKeypair: hs})
+	res, err := noise.NewHandshakeState(noise.Config{CipherSuite: tunnel.Suite(), Random: fixed(v.HostEph), Pattern: noise.HandshakeIK, Prologue: []byte(v.Prologue), StaticKeypair: hs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func makeNoise(t *testing.T) noiseVec {
 	}
 	var k [32]byte
 	copy(k[:], h32("rekey"))
-	cs := noise.UnsafeNewCipherState(tunnel.Suite, k, 0)
+	cs := noise.UnsafeNewCipherState(tunnel.Suite(), k, 0)
 	cs.Rekey()
 	nk := cs.UnsafeKey()
 	v.Rekey = rekeyVec{Key: k[:], Rekeyed: nk[:]}
