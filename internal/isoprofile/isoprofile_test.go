@@ -63,8 +63,24 @@ func TestALooseningIsByContent(t *testing.T) {
 	if w := Widens(bal, sec); len(w) != 0 {
 		t.Fatalf("a tightening widens nothing: %v", w)
 	}
-	if w := Widens(open, None); !slices.Equal(w, isolation.ProfileDimensions) {
-		t.Fatalf("no profile widens every dimension: %v", w)
+	// No profile: from balanced up it widens every dimension; from open
+	// only what a profiled box always carries (agentkit, by content).
+	if w := Widens(bal, None); !slices.Equal(w, isolation.ProfileDimensions) {
+		t.Fatalf("balanced to none widens every dimension: %v", w)
+	}
+	if w := Widens(open, None); !slices.Equal(w, []string{isolation.DimFilesystem, isolation.DimSyscalls, isolation.DimSecrets}) {
+		t.Fatalf("open to none: %v", w)
+	}
+	if _, err := Compare(Stamp{Name: "secure"}, bal); err == nil {
+		t.Fatal("a partly set stamp is an error")
+	}
+	// Every minimum binds: a breach each, naming its minimum.
+	m := Minimum{System: open, Host: sec}
+	if b := m.Breaches(None); len(b) != 2 || b[0].Minimum != open || b[1].Minimum != sec || !slices.Equal(b[0].Dimensions, Widens(open, None)) {
+		t.Fatalf("breaches %+v", b)
+	}
+	if b := m.Breaches(must(t, "paranoid")); len(b) != 0 {
+		t.Fatalf("paranoid breaches nothing: %+v", b)
 	}
 	forged := bal
 	forged.Hash = "0000000000000000"

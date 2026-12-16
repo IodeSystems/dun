@@ -5895,9 +5895,12 @@ says so.
   one stamp against another by content, per dimension: a loosening is
   anything the new profile allows that the old denies, on any dimension
   (`Loosens`), whatever the names or revisions. So `balanced@v0.50` to
-  `balanced@v0.51` is the same, not asked. No profile (`none`) denies
-  nothing: moving to it loosens every dimension. A stamp this release
-  cannot verify counts as a loosening (asked). The ladder
+  `balanced@v0.51` is the same, not asked. No profile (`none`, agentkit's
+  zero stamp) is the loosest, judged by content too: moving from it
+  loosens nothing; moving to it loosens every dimension from `balanced`
+  up, and from `open` only `filesystem`, `syscalls` and `secrets` (the
+  rules a profiled box always carries; `open` allows the rest). A stamp
+  this release cannot verify counts as a loosening (asked). The ladder
   (`ProfileNames`) only orders profiles for display.
 - **Sub-agents and plan steps** run at the session's profile, or a
   stricter one (`dunctl agent run --step N --profile paranoid`); a looser
@@ -5907,7 +5910,9 @@ says so.
 - **The minimum.** The system and each host may set one: approved system
   settings (op `set`), `profile.minimum` (the system's) and
   `profile.minimum.<host id[:16]>` (the host's), each a stamp in JSON
-  (empty: none). Both apply: a profile that loosens either is asked. A
+  (empty: none). Both apply: a profile that loosens either is asked
+  (`Minimum.Breaches`: one per minimum it is looser than, with the
+  dimensions, the shape of agentkit's `ProfileFloorBreach`). A
   new dun session that names no profile starts at the stricter (the
   gateway fills in `_meta.dun.profile`; when neither loosens the other,
   the ladder picks, the later revision). A
@@ -5950,12 +5955,14 @@ says so.
   confirmed it. Such an agent's start is also asked about without ZDR
   ("The data policy"); the gateway checks that first, so its refusal
   spends no confirmation.
-- **The host's minimum moves to agentkit when exec runs in boxes.**
-  agentkit's `HostPolicy.MinimumProfile` refuses any box looser than it
-  (at Acquire and Resolve, UpdateProfile and UpdateSyscalls; no grant
-  passes it). dun does not set it yet: there is no box to apply it to.
-  When exec runs in a box (aw4 i_1ma0752xe41bskdabrzvcm), the host's
-  minimum becomes that policy, and the gateway's gate stays for the
+- **The minimums move to agentkit when exec runs in boxes.** agentkit's
+  `HostPolicy.MinimumProfiles` (a list; a box must meet every entry)
+  refuses any box looser than one of them (at Acquire and Resolve,
+  UpdateProfile and UpdateSyscalls; no grant passes it), with a
+  `*ProfileFloorError` listing each breach and its dimensions. dun does
+  not set it yet: there is no box to apply it to. When exec runs in a box
+  (aw4 i_1ma0752xe41bskdabrzvcm), the system's and the host's minimums
+  both go into `MinimumProfiles`, and the gateway's gate stays for the
   person's confirmation.
 
 ### On the wire

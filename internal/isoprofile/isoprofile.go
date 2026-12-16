@@ -87,28 +87,12 @@ func Verify(s Stamp) error {
 // Compare is to judged against from, per dimension: agentkit's
 // CompareProfiles, by the profiles' content at their revisions (so a
 // revision that changed nothing is the same, and one that allows a thing
-// its predecessor denied is a loosening). None, no profile, denies
-// nothing: moving to it loosens every dimension, moving from it loosens
-// none. A stamp this release cannot verify is an error.
+// its predecessor denied is a loosening). None is agentkit's zero stamp,
+// no profile, the loosest: moving from it loosens nothing, moving to it
+// loosens what the old profile denied (from open: only what a profiled box
+// always carries). A stamp this release cannot verify, or a partly set
+// one, is an error.
 func Compare(from, to Stamp) (isolation.ProfileComparison, error) {
-	switch {
-	case IsNone(from) && IsNone(to):
-		return isolation.ProfileComparison{}, nil
-	case IsNone(from):
-		if err := Verify(to); err != nil {
-			return isolation.ProfileComparison{}, err
-		}
-		return isolation.ProfileComparison{To: to, Tightens: true}, nil
-	case IsNone(to):
-		if err := Verify(from); err != nil {
-			return isolation.ProfileComparison{}, err
-		}
-		c := isolation.ProfileComparison{From: from, Loosens: true}
-		for _, d := range isolation.ProfileDimensions {
-			c.Dimensions = append(c.Dimensions, isolation.ProfileDimensionChange{Dimension: d, Direction: isolation.DirectionLoosen})
-		}
-		return c, nil
-	}
 	return isolation.CompareProfiles(from, to)
 }
 
@@ -132,8 +116,9 @@ func Widens(from, to Stamp) []string {
 }
 
 // Below reports whether p is looser than min: starting at it, or moving a
-// session to it, needs the person's confirmation.
-func Below(p, min Stamp) bool { return Loosens(min, p) }
+// session to it, needs the person's confirmation. No minimum (None)
+// nothing is below.
+func Below(p, min Stamp) bool { return !IsNone(min) && Loosens(min, p) }
 
 // rank is s's place on agentkit's ladder (isolation.ProfileNames, weakest
 // first), then its revision (agentkit's list, oldest first); None is
@@ -238,16 +223,38 @@ type Minimum struct {
 // starts at.
 func (m Minimum) Effective() Stamp { return Stricter(m.System, m.Host) }
 
-// Needs reports whether p needs the person's confirmation against m: it
-// loosens either minimum.
-func (m Minimum) Needs(p Stamp) bool { return m.Err != "" || Below(p, m.System) || Below(p, m.Host) }
+// Breach is a minimum a profile is looser than, and the dimensions it
+// loosens past it: the shape of agentkit's ProfileFloorBreach, which these
+// minimums become when exec runs in boxes (HostPolicy.MinimumProfiles).
+type Breach struct {
+	Minimum    Stamp    `json:"minimum"`
+	Dimensions []string `json:"dimensions"`
+}
 
-// Widens is the dimensions p loosens past either minimum (Widens), each
-// once, in agentkit's order.
+// Breaches are the minimums p is looser than, the system's then the
+// host's: every minimum binds.
+func (m Minimum) Breaches(p Stamp) []Breach {
+	var out []Breach
+	for _, min := range []Stamp{m.System, m.Host} {
+		if Below(p, min) {
+			out = append(out, Breach{Minimum: min, Dimensions: Widens(min, p)})
+		}
+	}
+	return out
+}
+
+// Needs reports whether p needs the person's confirmation against m: a
+// minimum unreadable, or one it breaches.
+func (m Minimum) Needs(p Stamp) bool { return m.Err != "" || len(m.Breaches(p)) > 0 }
+
+// Widens is the dimensions p loosens past any minimum, each once, in
+// agentkit's order.
 func (m Minimum) Widens(p Stamp) []string {
 	set := map[string]bool{}
-	for _, d := range append(Widens(m.System, p), Widens(m.Host, p)...) {
-		set[d] = true
+	for _, b := range m.Breaches(p) {
+		for _, d := range b.Dimensions {
+			set[d] = true
+		}
 	}
 	var out []string
 	for _, d := range isolation.ProfileDimensions {

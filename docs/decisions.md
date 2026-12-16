@@ -8603,9 +8603,10 @@ plumbing".
   tables per dimension, so `isoprofile.Loosens` is its `Loosens` (a
   revision that changed nothing is the same; one that allows what its
   predecessor denied is a loosening), and what dun shows and records as
-  widened is its `LoosenedDimensions()`. None denies nothing (every
-  dimension widens moving to it). A stamp this release cannot verify is
-  asked. Both minimums apply (a profile loosening either is asked); the
+  widened is its `LoosenedDimensions()`. None is agentkit's zero stamp,
+  judged by content as well (from `open` to none widens only
+  `filesystem`, `syscalls` and `secrets`), so dun has no rule of its own
+  for it. A stamp this release cannot verify is asked. Both minimums apply (a profile loosening either is asked); the
   stricter is only what is shown and what a new session starts at, and
   the ladder (the later revision on a tie) only picks it when neither
   loosens the other.
@@ -8656,10 +8657,11 @@ agentkit gaps, and what agentkit v0.53 gave (dun uses the first two):
 - `ProfileStamp.Ref()` and `VerifyStamp` (typed `*ProfileRefError`,
   `*ProfileHashError`; an empty revision refused): `isoprofile.Ref` and
   `Verify` are now these;
-- the host's floor: `HostPolicy.MinimumProfile` refuses any box looser
-  than it, no grant past it. Not set by dun: there is no box yet. When
-  exec runs in boxes (aw4 i_1ma0752xe41bskdabrzvcm), the host's minimum
-  moves there.
+- the host's floor: `HostPolicy.MinimumProfiles`, every entry binding,
+  no grant past it (`*ProfileFloorError` with a breach per minimum). Not
+  set by dun: there is no box yet. When exec runs in boxes (aw4
+  i_1ma0752xe41bskdabrzvcm), the system's and the host's minimums both go
+  there; `Minimum.Breaches` already has that shape.
 
 ## Answered by: the model that answered, when it is not the one asked (Carl 2026-12-16)
 
