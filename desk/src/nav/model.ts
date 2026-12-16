@@ -3,13 +3,14 @@
 // their agents, as the desktop's rail and the phone's drawer list them.
 // Pure, built from the store's state, so it is tested.
 
-import { agentsOf, connKey, defaultAgentOf, sessionKey, sessionName, splitLabel, winSessionKey, winTitle, type HostInfo } from "../hosts";
+import { agentsOf, connKey, defaultAgentOf, folderName, sessionKey, sessionName, splitLabel, winSessionKey, winTitle, type HostInfo } from "../hosts";
 import { focusedOf } from "../phone/model";
 import { newSession, sessionState, status, subagents, type SessState, type Session, type Status } from "../session";
 import type { State, Win } from "../store";
 import { costText } from "../forms/settings";
 import * as wm from "../wm";
-import type { Logged } from "../recent";
+import type { Activity, HostLoop, Logged, SideCost, SideNext } from "../recent";
+import type { Job } from "../session";
 import { oneLine, sessionSnippet } from "../sessions";
 import { favKey, type Favorite } from "./favorites";
 
@@ -26,8 +27,15 @@ export interface NavSession {
   subagents: number; // subagents running in its turn, when the agent says (session.ts subagents)
   held: boolean; // the desk holds it (State.sessions); else only its host's log, or a favorite, knows it (s is a stand-in)
   running: boolean; // held and not ended, or its host says it runs; a favorite that does not is dimmed
-  fav: boolean; // one of the person's favorites (favorites.ts)
+  fav: boolean; // one of the person's favorites (favorites.ts): Pinned
   l?: Logged; // its host's log row, when one lists it
+  // The side bar's row (docs/mockups/sidebar.html "Proposed"; recent.ts's side fields):
+  activity: Activity; // its status icon, and Waiting on you
+  folder: string; // the name's first word: its folder's name
+  short: string; // the rest of the name: its title, three words at most; "" when it has none
+  cost?: SideCost; // its spend so far
+  line: string; // under the name: its last tool call's title_for_user; "" when unknown
+  next?: SideNext; // its next scheduled firing
 }
 
 export type NavWinKind = Exclude<Win["kind"], "session">;
@@ -60,27 +68,140 @@ export interface NavHost {
   info: HostInfo; // for "No ACP agents here" and Install dun
 }
 
+/** One of the Scheduled section's rows: a host's loop or scheduled message. */
+export interface NavLoop {
+  key: string; // host, agent, session id, and which entry
+  host: string;
+  loop: HostLoop;
+  n?: NavSession; // its session, when the desk knows it (a click opens it)
+  name: string; // its session's name, else dund's, else what it sends
+}
+
+/** One of the Background jobs section's rows: a running job of a session the desk holds. */
+export interface NavJob {
+  key: string; // the session's key, the job's owner and id (a child numbers its jobs from 1)
+  n: NavSession;
+  job: Job;
+}
+
 export interface NavModel {
   sessions: NavSession[]; // the desk's, in its order (ended last)
-  favorites: NavSession[]; // the person's, in their order, whatever their state
-  needsYou: NavSession[]; // a permission or question waits on them, then a plan finished
-  working: NavSession[]; // a turn runs (on a plan or not)
-  recent: NavSession[]; // the desk's whose turn ended with nothing asked, newest first, RECENT_MAX at most
-  rail: NavSession[]; // the collapsed rail's: favorites, needs you, working
-  rest: number; // the sessions known (the desk's, the hosts' logs, the favorites) not listed: "All sessions (N)…"
+  favorites: NavSession[]; // the person's, in their order, whatever their state (archived ones left out)
+  waiting: NavSession[]; // Waiting on you: a question waits on the person; shown only here until answered
+  pinned: NavSession[]; // Pinned: the favorites not waiting, in the person's order
+  today: NavSession[]; // Today: active since local midnight, newest first
+  earlier: NavSession[]; // Earlier: the rest, newest first, EARLIER_MAX at most
+  earlierCount: number; // Earlier's heading: every one it holds, listed or not
+  all: number; // every session known (the desk's, the hosts' logs, the favorites): "All sessions · N"
+  spent: string; // today's spend, the last line's ("$6.05"); "" when nothing is known (todaySpend)
+  scheduled: NavLoop[]; // the hosts' loops, as each host sent them (soonest first)
+  jobs: NavJob[]; // running background jobs
   windows: NavWin[];
   hosts: NavHost[];
-  waiting: number; // sessions waiting on the person
   busy: number; // sessions working
 }
 
 type NavState = Pick<State, "wins" | "layout" | "sessions" | "hosts" | "conns" | "host">;
 
-/** How many sessions Recent lists (Carl 2026-12-12: "10 total recent"). */
-export const RECENT_MAX = 10;
+/** How many sessions Earlier lists before "All sessions · N" (Carl 2026-12-12: "10 total recent"). */
+export const EARLIER_MAX = 10;
 
-const needsRank = (n: NavSession) => (n.state === "interaction" ? 0 : n.state === "plan-finished" ? 1 : -1);
-const isWorking = (n: NavSession) => n.state === "working" || n.state === "plan-working";
+/** A name's title part: its first three words (the mockup's "fix e2e nightly"). */
+export function shortTitle(title: string | undefined, folder: string): string {
+  const t = (title ?? "").trim();
+  if (!t || t === folder) return "";
+  return t.split(/\s+/).slice(0, 3).join(" ");
+}
+
+/** The last tool call's title_for_user (else its title) that a held session's turn made, on one line. */
+export function lastToolLine(s: Pick<Session, "tools">): string {
+  const ts = Object.values(s.tools);
+  for (let i = ts.length - 1; i >= 0; i--) {
+    const t = ts[i];
+    const v = typeof t.rawInput?.title_for_user === "string" && t.rawInput.title_for_user.trim() ? t.rawInput.title_for_user : t.title;
+    if (v?.trim()) return oneLine(v);
+  }
+  return "";
+}
+
+const live = new Set<Activity>(["waiting", "working", "plan-working"]);
+
+/**
+ * Where a session stands, for its icon (recent.ts Activity): a held,
+ * connected one's own turn and questions first (they arrive before its
+ * host's push), else its host's word, else what the desk has.
+ */
+export function activityOf(n: Pick<NavSession, "held" | "state" | "s" | "l">): Activity {
+  const own: Activity | undefined = n.state === "interaction" ? "waiting" : n.state === "plan-working" ? "plan-working" : n.state === "working" ? "working" : undefined;
+  if (n.held && n.s.connected) {
+    if (own) return own;
+    if (n.l?.activity && !live.has(n.l.activity)) return n.l.activity; // stopped, scheduled, done: the host's
+  } else if (n.l?.activity) return n.l.activity;
+  if (own) return own;
+  if (n.s.loop || n.l?.next) return "scheduled";
+  return n.state === "plan-finished" ? "done" : "your-turn";
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * When a loop fires next, in a few characters: "09:00" today (or within the
+ * next day), "Fri" within the week, else "Dec 20"; a self-paced one waiting
+ * for its turn to end is "idle", and a gate says what must pass: "idle, if
+ * gh run fails" (the mockup's), here the command itself.
+ */
+export function whenText(n: Pick<SideNext, "at" | "idle" | "gate">, now: number): string {
+  const gate = n.gate ? `, if ${n.gate}` : "";
+  if (!n.at) return n.idle ? "idle" + gate : "";
+  const t = Date.parse(n.at);
+  if (Number.isNaN(t)) return "";
+  const d = new Date(t);
+  let w: string;
+  if (t - now < 20 * 3600_000) w = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  else if (t - now < 6 * 86400_000) w = d.toLocaleDateString("en-US", { weekday: "short" });
+  else w = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return w + gate;
+}
+
+/** Local midnight before now (ms): where Today starts. */
+export function todayStart(now: number): number {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** Whether n was active today: its last activity since midnight; one the desk holds with no log yet has just started. */
+export const isToday = (n: Pick<NavSession, "at" | "held">, start: number) => (n.at === undefined ? n.held : n.at >= start);
+
+/** A cost in the row's few characters: "$1.84" (the estimate's ≈ is in the tooltip). */
+export function costShort(c: Pick<SideCost, "amount" | "currency">): string {
+  const cur = c.currency || "USD";
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: cur, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(c.amount);
+  } catch {
+    return `${c.amount.toFixed(2)} ${cur}`;
+  }
+}
+
+/**
+ * Today's spend, the last line's: the cost so far of every session active
+ * today (Waiting, Pinned, Today), summed per currency ("" is USD), each as
+ * costShort, joined with " + ". "" when none says a cost. A session's cost
+ * is its whole spend, so one started yesterday and used today counts in full
+ * (docs/decisions.md "Today's spend is the cost of today's sessions").
+ */
+export function todaySpend(ns: Pick<NavSession, "cost" | "at" | "held" | "key">[], now: number): string {
+  const start = todayStart(now);
+  const sum = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const n of ns) {
+    if (!n.cost || seen.has(n.key) || !isToday(n, start)) continue;
+    seen.add(n.key);
+    const cur = n.cost.currency || "USD";
+    sum.set(cur, (sum.get(cur) ?? 0) + n.cost.amount);
+  }
+  return [...sum].map(([currency, amount]) => costShort({ amount, currency })).join(" + ");
+}
 
 /** A stand-in Session for a row the desk does not hold (a host's log row, a favorite): what a row and its tooltip read. */
 function standIn(host: string, agent: string, id: string, cwd: string, title?: string): Session {
@@ -104,7 +225,7 @@ function loggedRuns(l: Logged): boolean {
 }
 
 /** Each held session's last activity (ms) by key, from its host's logged sessions (recent.ts). */
-export function activityOf(logged: Record<string, Logged[]>): Map<string, number> {
+export function lastActive(logged: Record<string, Logged[]>): Map<string, number> {
   const m = new Map<string, number>();
   for (const ls of Object.values(logged)) {
     for (const l of ls) {
@@ -128,8 +249,8 @@ export function loggedByKey(logged: Record<string, Logged[]>): Map<string, Logge
  * click), with the ended ones last; the other windows are those on the
  * tiles, in the order they opened.
  */
-export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, favs: Favorite[] = []): NavModel {
-  const at = activityOf(logged);
+export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, favs: Favorite[] = [], loops: Record<string, HostLoop[]> = {}, now = Date.now()): NavModel {
+  const at = lastActive(logged);
   const logs = loggedByKey(logged);
   const favKeys = new Set(favs.map(favKey));
   const focused = focusedOf(st.layout);
@@ -137,10 +258,25 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
   const winOf = new Map<string, string>();
   for (const w of Object.values(st.wins)) if (w.kind === "session" && wm.leafOf(st.layout, w.id)) winOf.set(winSessionKey(w), w.id);
 
+  // The side bar's fields, from what the desk holds and its host's row.
+  const side = (n: Omit<NavSession, "activity" | "folder" | "short" | "cost" | "line" | "next">): NavSession => {
+    const folder = folderName(n.s.cwd) || n.title;
+    const own = n.held && n.s.connected;
+    return {
+      ...n,
+      activity: activityOf(n),
+      folder,
+      short: shortTitle(n.s.title ?? n.l?.title, folder),
+      cost: (own ? n.s.usage?.cost : undefined) ?? n.l?.cost ?? n.s.usage?.cost,
+      line: (own ? lastToolLine(n.s) : "") || n.l?.line || (n.held ? lastToolLine(n.s) : ""),
+      next: n.l?.next ?? (n.s.loop?.next ? { from: "gateway", at: n.s.loop.next, every: n.s.loop.every, prompt: n.s.loop.prompt } : undefined),
+    };
+  };
+
   const sessions: NavSession[] = Object.entries(st.sessions).map(([key, s]) => {
     const win = winOf.get(key);
     const stt = status(s);
-    return { key, s, status: stt, state: sessionState(s), subagents: subagents(s), title: sessionName(s), snippet: sessionSnippet(s, logs.get(key)), win, current: !!win && win === focused, at: at.get(key), held: true, running: stt !== "ended", fav: favKeys.has(key), l: logs.get(key) };
+    return side({ key, s, status: stt, state: sessionState(s), subagents: subagents(s), title: sessionName(s), snippet: sessionSnippet(s, logs.get(key)), win, current: !!win && win === focused, at: at.get(key), held: true, running: stt !== "ended", fav: favKeys.has(key), l: logs.get(key) });
   });
   sessions.sort((a, b) => Number(a.status === "ended") - Number(b.status === "ended"));
   const byKey = new Map(sessions.map((n) => [n.key, n]));
@@ -148,36 +284,50 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
     const key = sessionKey(l.host, l.agent, l.sessionId);
     const stt = loggedStatus(l);
     const s = standIn(l.host, l.agent, l.sessionId, l.cwd, l.title);
-    return { key, s, status: stt, state: loggedState(l), subagents: 0, title: sessionName(l), snippet: oneLine(l.last || l.prompt || ""), current: false, at: at.get(key), held: false, running: loggedRuns(l), fav: favKeys.has(key), l };
+    return side({ key, s, status: stt, state: loggedState(l), subagents: 0, title: sessionName(l), snippet: oneLine(l.last || l.prompt || ""), current: false, at: at.get(key), held: false, running: loggedRuns(l), fav: favKeys.has(key), l });
   };
 
-  // The groups (docs/dun-acp.md "The side navigation"; Carl 2026-12-12):
-  // each session once, in the first it belongs to, by its state
-  // (sessionState). Favorites, whatever their state, in the person's
-  // order; Needs you: a permission or question waits, then a plan
-  // finished; Working: a turn runs; Recent: the desk's whose turn ended
-  // with nothing asked, newest first, RECENT_MAX at most. Those another
-  // client runs (dund's, an agent's own) join Needs you and Working. An
-  // ended one (deleted: its log is gone) is never listed but as a
-  // favorite; an archived one (Close…) is in no group, not even Favorites
-  // (it is kept there, and comes back when opened again); the rest are in
-  // the switcher (All sessions…), the archived ones last, dimmed.
+  // The sections (docs/dun-acp.md "The side bar (as built)"; Carl's
+  // mockup, docs/mockups/sidebar.html "Proposed"): each session once.
+  // Waiting on you: a question waits on the person, whatever else it is
+  // (a pinned one too: it shows only there until answered). Pinned: the
+  // person's favorites, in their order, whatever their state. Today: the
+  // rest active since local midnight, newest first. Earlier: the rest,
+  // newest first, EARLIER_MAX of them, then "All sessions · N", the
+  // switcher. An ended one (deleted: its log is gone) is listed only as a
+  // favorite; an archived one (Close…) in no section, Pinned included (it
+  // stays a favorite, and comes back when opened again): the switcher
+  // lists it last, dimmed.
   const favorites: NavSession[] = favs
     .map((f) => {
       const k = favKey(f);
       const l = logs.get(k);
-      return byKey.get(k) ?? (l ? fromLog(l) : { key: k, s: standIn(f.host, f.agent, f.sessionId, f.cwd ?? "", f.title), status: "idle" as const, state: "your-turn" as const, subagents: 0, title: sessionName({ title: f.title, cwd: f.cwd ?? "" }), snippet: "", current: false, held: false, running: false, fav: true });
+      return byKey.get(k) ?? (l ? fromLog(l) : side({ key: k, s: standIn(f.host, f.agent, f.sessionId, f.cwd ?? "", f.title), status: "idle" as const, state: "your-turn" as const, subagents: 0, title: sessionName({ title: f.title, cwd: f.cwd ?? "" }), snippet: "", current: false, held: false, running: false, fav: true }));
     })
     .filter((n) => n.state !== "archived");
   const others = [...logs.values()].filter((l) => !byKey.has(sessionKey(l.host, l.agent, l.sessionId))).map(fromLog);
   const pool = [...sessions.filter((n) => n.status !== "ended"), ...others].filter((n) => !n.fav && n.state !== "archived");
-  const needsYou = pool.filter((n) => needsRank(n) >= 0).sort((a, b) => needsRank(a) - needsRank(b)); // stable: the desk's order within
-  const working = pool.filter(isWorking);
-  const recent = pool
-    .filter((n) => n.held && n.state === "your-turn")
-    .sort((a, b) => (b.at ?? Infinity) - (a.at ?? Infinity)) // no log yet: just started
-    .slice(0, RECENT_MAX);
+  const isWaiting = (n: NavSession) => n.activity === "waiting";
+  const waiting = [...favorites, ...pool].filter(isWaiting);
+  const pinned = favorites.filter((n) => !isWaiting(n));
+  const newest = (a: NavSession, b: NavSession) => (b.at ?? Infinity) - (a.at ?? Infinity); // no log yet: just started
+  const start = todayStart(now);
+  const rest = pool.filter((n) => !isWaiting(n));
+  const today = rest.filter((n) => isToday(n, start)).sort(newest);
+  const earlierAll = rest.filter((n) => !isToday(n, start)).sort(newest);
   const known = new Set([...byKey.keys(), ...logs.keys(), ...favKeys]);
+  const every = new Map<string, NavSession>();
+  for (const n of [...others, ...favorites, ...sessions]) every.set(n.key, n);
+  const scheduled: NavLoop[] = [];
+  for (const [host, ls] of Object.entries(loops)) {
+    ls.forEach((loop, i) => {
+      const k = sessionKey(host, loop.agent, loop.sessionId);
+      const n = every.get(k);
+      scheduled.push({ key: `${k}#${loop.from}:${loop.id ?? i}`, host, loop, n, name: n ? (n.short ? `${n.folder} ${n.short}` : n.folder) : loop.name || oneLine(loop.prompt ?? "") || loop.sessionId });
+    });
+  }
+  const jobs: NavJob[] = [];
+  for (const n of sessions) for (const job of n.s.jobs ?? []) if (job.state === "running") jobs.push({ key: `${n.key}#${job.owner}:${job.id}`, n, job });
 
   const windows: NavWin[] = [];
   for (const w of Object.values(st.wins)) {
@@ -202,14 +352,17 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
   return {
     sessions,
     favorites,
-    needsYou,
-    working,
-    recent,
-    rail: [...favorites, ...needsYou, ...working],
-    rest: known.size - favorites.length - needsYou.length - working.length - recent.length,
+    waiting,
+    pinned,
+    today,
+    earlier: earlierAll.slice(0, EARLIER_MAX),
+    earlierCount: earlierAll.length,
+    all: known.size,
+    spent: todaySpend([...waiting, ...pinned, ...today], now),
+    scheduled,
+    jobs,
     windows,
     hosts,
-    waiting: sessions.filter((x) => x.status === "waiting").length,
     busy: sessions.filter((x) => x.status === "working").length,
   };
 }

@@ -25,7 +25,7 @@ export function modeKeys(): [string, string][] {
     ["f", "maximize"],
     ["r", "resize"],
     ["o", "own window"],
-    ["1–9", "side bar mode"],
+    ["1–9", "side bar view: 1 sessions, 2 projects"],
     ["d", "debug panel"],
     ["Esc", "leave"],
   ];

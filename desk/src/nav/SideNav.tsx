@@ -1,30 +1,41 @@
-// The side navigation (docs/dun-acp.md "The side navigation"; Carl
-// 2026-12-11: "mobile drawer and desktop collapsible sidenav"): the desk's
-// sessions, its other windows, and the hosts with their agents. One
-// component in two places: the desktop's rail beside the tiles, expanded
-// or collapsed to icons (Ctrl/Cmd+B), and the phone's drawer (Drawer.tsx),
-// where every action also closes the drawer.
+// The side bar (docs/dun-acp.md "The side bar (as built)"; Carl's mockup,
+// docs/mockups/sidebar.html "Proposed"): named sections that fold, as
+// IntelliJ's do. At the top the sessions: Waiting on you, Pinned, Today,
+// Earlier; under a line that drags (split.ts), docked, Scheduled,
+// Background jobs, Windows and Hosts; then the last line, today's spend,
+// Theme, Debug and Report a bug (NavEnds.tsx NavFoot). Each section's open
+// or shut is remembered (fold.ts); nothing opens by itself. One component
+// in two places: the desktop's side bar beside the tiles (hidden or shown,
+// Ctrl/Cmd+B; NavResize.tsx drags it wider) and the phone's drawer
+// (Drawer.tsx), where every action also closes the drawer.
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openBrowser } from "../browser/open";
 import { IconBrowser, IconPlug, IconTerminal } from "../EmptyDesk";
 import { openMCP } from "../mcp/MCPPanel";
 import { pickFolder } from "../FolderPicker";
 import { openPrevious } from "../SessionList";
-import { useLogged } from "../recent";
+import { useHostLoops, useLogged } from "../recent";
 import * as store from "../store";
 import { openTerminal } from "../term/open";
 import { useHostsRefresh } from "../tiles/HostsTile";
 import { NoAgents } from "../agents/Agents";
-import { navModel, newSessionTarget, type NavHost, type NavSession, type NavWin } from "./model";
-import { SessMenu, SessRow, useUi } from "./SessRows";
+import { jobTime } from "../tiles/composer";
+import { hasUpdate } from "../updates";
+import { navModel, newSessionTarget, whenText, type NavHost, type NavJob, type NavLoop, type NavSession, type NavWin } from "./model";
+import { SessMenu, SessRow, StatusIcon, useUi } from "./SessRows";
 import { loadFavorites, useFavorites } from "./favorites";
+import { isOpen, toggle, useFolds, type SectionId } from "./fold";
+import { clampSplit, setSplit, splitAt, SPLIT_STEP, useSplit } from "./split";
+import { setNavMode, useNavMode } from "./modes";
+import { NavFoot } from "./NavEnds";
+import { ProjectsView } from "../projects/ProjectsView";
 import "./nav.css";
+import "../projects/projects.css";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
 import { PathBadge } from "../relay/path";
 import { HostFixes, hostDownTip, HostStatusNote, useHostStatus } from "../relay/hoststatus";
-import { UpdateBadge } from "../tiles/Updates";
 
 type How = "new" | "tab" | "right" | "down";
 
@@ -55,39 +66,59 @@ export function openAll() {
   store.set({ switcher: true, switcherOnly: "sessions" });
 }
 
-/** Starts a new session as the rail's + does (model.ts newSessionTarget). */
-function newSession(how: How) {
+/** Starts a new session as the top row's + does (model.ts newSessionTarget). */
+export function newSession(how: How) {
   const st = store.get();
   const t = newSessionTarget(st, store.lastCwd);
   if (t) pickFolder({ ...t, how });
   else store.set({ switcher: true }); // no agent answers: the switcher says why, and has the hosts window
 }
 
+/** Now, a second at a time while on: a running job's time. */
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+  return now;
+}
+
 export function SideNav({ variant, onDone }: SideNavProps) {
   const st = store.useStore((s) => s);
-  const [refresh, busy] = useHostsRefresh();
+  useHostsRefresh(); // the hosts are asked again every 15 s while it shows
   const logged = useLogged(st);
+  const loops = useHostLoops();
   const favs = useFavorites();
   useEffect(() => void loadFavorites(), [logged]); // read again as the hosts' lists are (another device may have changed them)
-  const m = navModel(st, logged, favs);
+  const view = useNavMode();
+  const jobsOn = Object.values(st.sessions).some((s) => s.jobs?.some((j) => j.state === "running"));
+  const now = useNow(jobsOn);
+  const m = navModel(st, logged, favs, loops, now);
   const ui = useUi();
+  const folds = useFolds();
   const how: How = variant === "drawer" ? "tab" : "new";
   const done = (f: () => void) => () => {
     f();
     onDone?.();
   };
   const openSession = (n: NavSession) => done(() => openNav(n, how));
-  const openWin = (w: NavWin) => done(() => store.focusWin(w.id));
-  const all = [...m.favorites, ...m.needsYou, ...m.working, ...m.recent];
-  const menu = <SessMenu sessions={[...all, ...m.sessions.filter((n) => !all.includes(n))]} onOpen={(n) => openSession(n)()} />;
-  const groups = (
-    [
-      ["navFavorites", "Favorites", m.favorites],
-      ["navNeeds", "Needs you", m.needsYou],
-      ["navWorking", "Working", m.working],
-      ["navRecent", "Recent", m.recent],
-    ] as const
-  ).filter(([, , rows]) => rows.length > 0);
+  const listed = [...m.waiting, ...m.pinned, ...m.today, ...m.earlier];
+  const menu = <SessMenu sessions={[...listed, ...m.sessions.filter((n) => !listed.includes(n))]} onOpen={(n) => openSession(n)()} />;
+  const rows = (ns: NavSession[]) => (
+    <ul className="navList">
+      {ns.map((n) => (
+        <SessRow key={n.key} n={n} onOpen={openSession(n)} ask={ui.ask} now={now} />
+      ))}
+    </ul>
+  );
+  const sec = (id: SectionId, name: string, count: number, body: ReactNode, act?: ReactNode, cls = "") => (
+    <Section id={id} name={name} count={count} open={isOpen(folds, id)} act={act} cls={cls}>
+      {body}
+    </Section>
+  );
   const plus = (
     <button className="navIconBtn" aria-label="New session" title="New session" onClick={done(() => newSession(how))}>
       <IconPlus />
@@ -96,80 +127,182 @@ export function SideNav({ variant, onDone }: SideNavProps) {
 
   return (
     <div className="navBody">
-      {/* The sessions in groups (docs/dun-acp.md "The side navigation"; Carl
-          2026-12-12: "100 sessions, 6 active, 3 favorite, 10 total recent"),
-          by each one's state (session.ts sessionState): Favorites, Needs you,
-          Working, Recent, each shown when it has any; the rest in the
-          switcher, behind All sessions (N)…. */}
-      {groups.length === 0 && (
-        <section className="navSec" aria-labelledby="navSessions">
-          <h2>
-            <span id="navSessions">Sessions</span>
-            <span className="grow" />
-            {plus}
-          </h2>
-          <p className="navNone">No sessions yet. Start one with an agent below.</p>
-        </section>
-      )}
-      {groups.map(([id, name, rows], i) => (
-        <section key={id} className="navSec" aria-labelledby={id}>
-          <h2>
-            <span id={id}>{name}</span>
-            <span className="grow" />
-            {i === 0 && plus}
-          </h2>
-          <ul className="navList">
-            {rows.map((n) => (
-              <SessRow key={n.key} n={n} onOpen={openSession(n)} ask={ui.ask} />
-            ))}
-          </ul>
-          {i === groups.length - 1 && (
-            <button className="navMore" onClick={done(openAll)} title="Every session, the desk's and its hosts': the switcher, on sessions">
-              {m.rest > 0 ? `All sessions (${m.rest})…` : "All sessions…"}
+      <div className="navTop">
+        {view === "projects" ? (
+          <>
+            <button className="navBack" onClick={() => setNavMode("main")} title="Back to the sessions">
+              ‹ Sessions
             </button>
-          )}
-        </section>
-      ))}
-
-      {m.windows.length > 0 && (
-        <section className="navSec" aria-labelledby="navWindows">
-          <h2>
-            <span id="navWindows">Windows</span>
-          </h2>
-          <ul className="navList">
-            {/* Its title says what it is ("Terminal: dun", "a.go"); its path is the tooltip. */}
-            {m.windows.map((w) => (
-              <li key={w.id}>
-                <button className={"navRow" + (w.current ? " on" : "")} onClick={openWin(w)} aria-current={w.current ? "true" : undefined} title={w.detail ? `${w.title} · ${w.detail}` : w.title}>
-                  <span className="navText">
-                    <span className="navLabel">{w.title}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <section className="navSec" aria-labelledby="navHosts">
-        <h2>
-          <span id="navHosts">Hosts</span>
-          <span className="grow" />
-          <button className="navIconBtn" aria-label="Check the hosts again" title="Check the hosts again" disabled={busy} onClick={refresh}>
-            <IconRefresh />
-          </button>
-          <button className="navIconBtn" aria-label="Hosts & agents window" title="Hosts & agents: the full window" onClick={done(() => store.openHosts(how))}>
-            <IconOpen />
-          </button>
-        </h2>
-        {m.hosts.map((h) => (
-          <HostBlock key={h.name} h={h} how={how} done={done} />
-        ))}
-        {hostless.active() && m.hosts.length === 0 && <p className="navNone">No hosts yet. Add one: the app shows the line to run on it.</p>}
-        {hostless.active() && <SystemNav done={done} />}
-      </section>
+            <ProjectsView variant={variant} onDone={onDone} />
+          </>
+        ) : (
+          <>
+            {m.waiting.length > 0 && sec("waiting", "Waiting on you", m.waiting.length, rows(m.waiting), undefined, " wait")}
+            {m.pinned.length > 0 && sec("pinned", "Pinned", m.pinned.length, rows(m.pinned))}
+            {sec("today", "Today", m.today.length, m.all === 0 ? <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p> : rows(m.today), plus)}
+            {m.all > 0 &&
+              sec(
+                "earlier",
+                "Earlier",
+                m.earlierCount,
+                <>
+                  {rows(m.earlier)}
+                  <button className="navMore" onClick={done(openAll)} title="Every session, the desk's and its hosts': the switcher, on sessions">
+                    All sessions · {m.all}
+                  </button>
+                </>,
+              )}
+          </>
+        )}
+      </div>
+      <Docked m={m} how={how} done={done} now={now} sec={sec} />
+      <NavFoot spent={m.spent} onDone={onDone} />
       {menu}
     </div>
+  );
+}
+
+type Sec = (id: SectionId, name: string, count: number, body: ReactNode, act?: ReactNode, cls?: string) => ReactNode;
+
+/** A section: its heading folds it (the chevron turns), its actions show on hover, its count stays. */
+function Section({ id, name, count, open, act, cls, children }: { id: SectionId; name: string; count: number; open: boolean; act?: ReactNode; cls: string; children: ReactNode }) {
+  return (
+    <section className={"navSec" + (open ? " open" : "") + cls} aria-labelledby={"navSec-" + id} data-sec={id}>
+      <div className="navSecHead">
+        <button className="navSecBtn" aria-expanded={open} aria-controls={"navSecBody-" + id} onClick={() => toggle(id)}>
+          <IconChevron />
+          <span id={"navSec-" + id}>{name}</span>
+        </button>
+        {act && <span className="navSecAct">{act}</span>}
+        <span className="navSecCount" aria-label={`${count}`}>
+          {count}
+        </span>
+      </div>
+      {open && (
+        <div className="navSecBody" id={"navSecBody-" + id}>
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The bottom: Scheduled, Background jobs, Windows (each when it has any) and Hosts, under the line that drags. */
+function Docked({ m, how, done, now, sec }: { m: ReturnType<typeof navModel>; how: How; done: (f: () => void) => () => void; now: number; sec: Sec }) {
+  const split = useSplit();
+  const box = useRef<HTMLDivElement>(null);
+  const topEl = () => box.current?.parentElement?.querySelector<HTMLElement>(":scope > .navTop") ?? null;
+  // The room both share: the top's and the bottom's heights, the line's own left out.
+  const total = () => (topEl()?.offsetHeight ?? 0) + (box.current?.offsetHeight ?? 0);
+  const drag = useRef<{ id: number; top: number; total: number } | null>(null);
+  const openSession = (n: NavSession) => done(() => openNav(n, how));
+  return (
+    <>
+      <div
+        className="navSplit"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Between the sessions and the rest: drag, or ↑ ↓, for more room above or below"
+        aria-valuenow={split ?? undefined}
+        tabIndex={0}
+        title="Drag: more room for the top or the bottom (a double-click fits the bottom to what it holds)"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            /* a pointer the browser does not know */
+          }
+          const top = topEl()?.getBoundingClientRect().top ?? 0;
+          drag.current = { id: e.pointerId, top, total: total() };
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d || d.id !== e.pointerId) return;
+          setSplit(splitAt(d.total, e.clientY - d.top));
+        }}
+        onPointerUp={() => (drag.current = null)}
+        onPointerCancel={() => (drag.current = null)}
+        onDoubleClick={() => setSplit(null)}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+          e.preventDefault();
+          const cur = split ?? box.current?.offsetHeight ?? 0;
+          setSplit(clampSplit(total(), cur + (e.key === "ArrowUp" ? SPLIT_STEP : -SPLIT_STEP)));
+        }}
+      />
+      <div ref={box} className={"navBottom" + (split === null ? "" : " sized")} style={split === null ? undefined : { flexBasis: split + "px" }}>
+        {m.scheduled.length > 0 && sec("scheduled", "Scheduled", m.scheduled.length, <ul className="navList">{m.scheduled.map((r) => <LoopRow key={r.key} r={r} now={now} onOpen={r.n ? openSession(r.n) : undefined} />)}</ul>)}
+        {m.jobs.length > 0 && sec("jobs", "Background jobs", m.jobs.length, <ul className="navList">{m.jobs.map((j) => <JobRow key={j.key} j={j} now={now} onOpen={openSession(j.n)} />)}</ul>)}
+        {m.windows.length > 0 && sec("windows", "Windows", m.windows.length, <ul className="navList">{m.windows.map((w) => <WinRow key={w.id} w={w} onOpen={done(() => store.focusWin(w.id))} />)}</ul>)}
+        {sec(
+          "hosts",
+          "Hosts",
+          m.hosts.length,
+          <>
+            {m.hosts.map((h) => (
+              <HostBlock key={h.name} h={h} how={how} done={done} />
+            ))}
+            {hostless.active() && m.hosts.length === 0 && <p className="navNone">No hosts yet. Add one: the app shows the line to run on it.</p>}
+            {hostless.active() && <SystemNav done={done} />}
+          </>,
+          <button className="navIconBtn" aria-label="Hosts & agents window" title="Hosts & agents: the full window" onClick={done(() => store.openHosts(how))}>
+            <IconGear />
+          </button>,
+        )}
+      </div>
+    </>
+  );
+}
+
+/** A row of the bottom's: an icon, what it is, and a quiet word at the right. */
+function Row({ icon, text, meta, tip, onClick, cls = "", label }: { icon: ReactNode; text: ReactNode; meta?: ReactNode; tip?: string; onClick?: () => void; cls?: string; label?: string }) {
+  const inner = (
+    <>
+      {icon}
+      <span className="navT">{text}</span>
+      {meta && <span className="navM">{meta}</span>}
+    </>
+  );
+  return (
+    <li>
+      {onClick ? (
+        <button className={"navB" + cls} onClick={onClick} title={tip} aria-label={label}>
+          {inner}
+        </button>
+      ) : (
+        <div className={"navB" + cls} title={tip} aria-label={label}>
+          {inner}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function LoopRow({ r, now, onOpen }: { r: NavLoop; now: number; onOpen?: () => void }) {
+  const w = whenText(r.loop, now);
+  const tip = [r.loop.prompt, r.loop.every && r.loop.every !== "self" ? `every ${r.loop.every}` : r.loop.every === "self" ? "self-paced" : "once", r.loop.gate && `if \`${r.loop.gate}\` passes`, r.host].filter(Boolean).join(" · ");
+  return <Row icon={<StatusIcon activity="scheduled" />} text={r.name} meta={w} tip={tip} onClick={onOpen} label={`${r.name}: ${w}`} />;
+}
+
+function JobRow({ j, now, onOpen }: { j: NavJob; now: number; onOpen: () => void }) {
+  const who = j.job.owner === "main" ? j.n.folder : j.job.owner;
+  const t = jobTime(j.job, now);
+  return <Row icon={<StatusIcon activity="working" />} text={j.job.cmd} meta={[who, t].filter(Boolean).join(" · ")} tip={`${j.job.cmd} · ${j.n.title}${j.job.step ? " · " + j.job.step : ""}`} onClick={onOpen} />;
+}
+
+/** A window: its kind's icon, its title (its path in the tooltip), its host. */
+function WinRow({ w, onOpen }: { w: NavWin; onOpen: () => void }) {
+  const host = "host" in w.win ? w.win.host : "";
+  return (
+    <li>
+      <button className={"navB" + (w.current ? " on" : "")} onClick={onOpen} aria-current={w.current ? "true" : undefined} title={w.detail ? `${w.title} · ${w.detail}` : w.title}>
+        <WinIcon kind={w.kind} />
+        <span className="navT">{w.title}</span>
+        {host && <span className="navM">{host}</span>}
+      </button>
+    </li>
   );
 }
 
@@ -177,24 +310,26 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
   // The tunnel's state is newer than the last /hosts probe.
   const st = useHostStatus(h.name);
   const up = h.reachable && !st?.down;
-  // A down host is its name, "offline" and the red ring; why is its
-  // tooltip, and its fixes take the ring's place on hover or focus.
+  const upd = up && hasUpdate(h.info.updates);
+  // A down host is its grey dot and "offline"; why is its tooltip, and its
+  // fixes take the word's place on hover or focus. An up one: a green dot
+  // (amber with an update), its version; its Terminal, Browser and MCP
+  // buttons take the version's place on hover or focus.
   const tip = up ? (h.self ? `${h.name}: this gateway` : h.name) : hostDownTip(h.name, st, h.error);
+  const meta = !up ? "offline" : upd ? "update ready" : h.info.version ? `v${h.info.version.replace(/^v/, "")}` : "";
   return (
     <div className={"navHost" + (up ? "" : " down")} aria-label={"Host " + h.name} role="group">
-      {/* Its name flush with the heading; at the right edge a red ring only
-          when it is down (a reachable one is the usual case), which its
-          Terminal, Browser and MCP buttons (a down one's fixes) replace on
-          hover or focus. */}
-      <div className="navHostHead" title={tip}>
-        <span className="navHostName">{h.name}</span>
-        {!up && <span className="navOffline">offline</span>}
-        <UpdateBadge h={h.info} onOpen={done} />
+      <div className="navB navHostHead" title={tip}>
+        <span className={"navDot " + (!up ? "off" : upd ? "upd" : "up")} role="img" aria-label={up ? (upd ? "update ready" : "reachable") : tip} />
+        <span className="navT navHostName">{h.name}</span>
         {hostless.active() && h.reachable && <PathBadge label={h.name} onOpen={done} />}
-        <span className="grow" />
-        <span className="navEnd">
-          {up ? <span className="srOnly">reachable</span> : <span className="navDot disconnected" role="img" aria-label={tip} />}
-        </span>
+        {upd ? (
+          <button className="navM navLink" onClick={done(() => store.openHosts(how))} title={`Updates on ${h.name}: open Hosts`}>
+            {meta}
+          </button>
+        ) : (
+          meta && <span className="navM">{meta}</span>
+        )}
         <span className="navHover">
           {up ? (
             <>
@@ -222,15 +357,13 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
           {h.agents.map((a) => (
             <li key={a.name}>
               <button
-                className="navRow navAgent"
+                className="navB sub navAgent"
                 onClick={done(() => pickFolder({ host: h.name, agent: a.name, cwd: store.lastCwd(h.name, a.name) || h.home, how }))}
                 aria-label={`New session with ${a.what}${a.where ? ` (${a.where})` : ""} @ ${h.name}`}
                 title={`New session with ${a.what}${a.where ? ` · ${a.where}` : ""} @ ${h.name} (${a.state}${a.default ? ", the default" : ""})`}
               >
-                <span className="navText">
-                  <span className="navLabel">{a.what}</span>
-                </span>
-                <span className="navNew">New session</span>
+                <span className="navT navLabel">{a.what}</span>
+                <span className="navM navNew">new session</span>
               </button>
             </li>
           ))}
@@ -242,11 +375,10 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
 
 // ---- icons
 
-
-
 const svg = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
+const small = { ...svg, className: "navBi", width: 12, height: 12, strokeWidth: 1.6 };
 
-function IconPlus() {
+export function IconPlus() {
   return (
     <svg {...svg}>
       <path d="M12 5v14M5 12h14" />
@@ -254,24 +386,46 @@ function IconPlus() {
   );
 }
 
-function IconRefresh() {
+function IconGear() {
   return (
     <svg {...svg}>
-      <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
     </svg>
   );
 }
 
-function IconOpen() {
+function IconChevron() {
   return (
-    <svg {...svg}>
-      <rect x="4" y="4.5" width="16" height="15" rx="2.5" />
-      <path d="M4 9h16" />
+    <svg className="navChev" width={12} height={12} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M6 4l4 4-4 4" />
     </svg>
   );
 }
 
-
+/** A window's kind, as the bottom's 12px icon: a terminal, a globe (a browser or a page), a file. */
+function WinIcon({ kind }: { kind: NavWin["kind"] }) {
+  if (kind === "terminal")
+    return (
+      <svg {...small}>
+        <rect x="3.5" y="5" width="17" height="14" rx="2" />
+        <path d="M7.5 10l2.5 2-2.5 2M12 14.5h4" />
+      </svg>
+    );
+  if (kind === "browser" || kind === "preview")
+    return (
+      <svg {...small}>
+        <circle cx="12" cy="12" r="8" />
+        <path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16" />
+      </svg>
+    );
+  return (
+    <svg {...small}>
+      <path d="M6.5 3.5h7l4 4v13h-11z" />
+      <path d="M13.5 3.5v4h4" />
+    </svg>
+  );
+}
 
 /** The side bar's icon (the side bar's own toggle, NavEnds.tsx). */
 export function IconSidebar() {

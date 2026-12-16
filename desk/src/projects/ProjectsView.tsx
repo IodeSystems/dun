@@ -1,4 +1,4 @@
-// The side bar's Projects mode (nav/modes.tsx; docs/dun-acp.md "Projects
+// The side bar's Projects view (nav/modes.tsx; docs/dun-acp.md "Projects
 // (as built)"): the projects across the hosts, host → its projects → their
 // subprojects, nested as their folders are. Each row: title, status mark,
 // its live sessions. A click selects it and shows its prompt, its sessions,
@@ -67,7 +67,7 @@ export function ProjectsView({ variant, onDone }: SideNavProps) {
   const several = st.hosts.length > 1;
 
   return (
-    <div className="navBody projBody">
+    <div className="projBody">
       <section className="navSec" aria-labelledby="navProjects">
         <h2>
           <span id="navProjects">Projects</span>
@@ -78,7 +78,7 @@ export function ProjectsView({ variant, onDone }: SideNavProps) {
             </button>
           )}
         </h2>
-        {hosts.length === 0 && <p className="navNone">No host answers. The Main side bar lists the hosts.</p>}
+        {hosts.length === 0 && <p className="navNone">No host answers. The Hosts section lists them.</p>}
         {hosts.map((h) => (
           <HostTree
             key={h}

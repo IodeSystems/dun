@@ -16,8 +16,8 @@ import * as keys from "./keys";
 import { KeysHelp, KeysIntro } from "./keymap/KeysUI";
 import * as prefs from "./keymap/prefs";
 import { modeKeys, resizeKeys } from "./keymap/table";
-import { NavFoot, NavHead } from "./nav/NavEnds";
-import { NavModes } from "./nav/modes";
+import { NavHead } from "./nav/NavEnds";
+import { SideNav } from "./nav/SideNav";
 import { NewSubprojectDialog } from "./projects/NewSubproject";
 import * as popout from "./popout";
 import { PHONE_QUERY } from "./phone/model";
@@ -149,11 +149,10 @@ function Desk() {
         >
           {sidenav && (
             <>
-              <NavHead open />
+              <NavHead />
               <Prof id="side bar">
-                <NavModes variant="rail" />
+                <SideNav variant="rail" />
               </Prof>
-              <NavFoot open />
             </>
           )}
         </nav>

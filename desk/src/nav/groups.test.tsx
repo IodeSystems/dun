@@ -1,24 +1,28 @@
 // @vitest-environment happy-dom
-// The side bar's groups at scale (SideNav.tsx, model.ts, favorites.ts;
-// docs/dun-acp.md "The side navigation"; Carl 2026-12-12: "100 sessions,
-// 6 active, 3 favorite, 10 total recent"): Favorites, Needs you, Working,
-// Recent, and
-// All sessions (N)…; favorites kept on the gateway (GET and PUT /favorites).
+// The side bar's sections at scale (SideNav.tsx, model.ts, favorites.ts;
+// docs/dun-acp.md "The side bar (as built)"; Carl 2026-12-12: "100
+// sessions, 6 active, 3 favorite, 10 total recent"): Waiting on you,
+// Pinned, Today, Earlier and All sessions · N; pinned sessions (favorites)
+// kept on the gateway (GET and PUT /favorites).
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newSession } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
 import { addFavorite, favorites, loadFavorites, moveFavorite, removeFavorite, setFavoritesForTest, type Favorite } from "./favorites";
 import { SideNav } from "./SideNav";
+import { EARLIER_MAX } from "./model";
+import { resetFolds } from "./fold";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 // A gateway: its favorites file and one host's 100 logs.
 let kept: Favorite[] = [];
 let puts = 0;
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date(2026, 11, 12, 15, 0)); // 15:00 local: Today holds the last 15 hours
 const now = Date.now();
 const logs = Array.from({ length: 100 }, (_, i) => ({ agent: "fake", sessionId: "l" + i, cwd: "/w/p" + i, updated: new Date(now - (i + 1) * 3600_000).toISOString(), size: 10, live: false }));
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -87,10 +91,12 @@ describe("the side bar at scale", () => {
     const w: store.Win = { id: "w1", kind: "session", host: "box", workspace: "box", agent: "fake", sessionId: "open", cwd: "/w/open" };
     store.set({ host: "box", hosts: [{ name: "box", self: true, reachable: true, agents: [{ name: "fake", running: true }] }], conns: {}, sessions, wins: { w1: w }, layout: wm.open(wm.empty, "w1"), phone: false, popout: null, sidenav: true, switcher: false });
   }
-  const headings = () => [...host.querySelectorAll(".navSec h2 > span[id]")].map((e) => e.textContent);
-  const names = (id: string) => [...(host.querySelector(`[aria-labelledby="${id}"]`)?.querySelectorAll(".navLabel") ?? [])].map((e) => e.textContent);
+  const headings = () => [...host.querySelectorAll(".navSecBtn > span[id]")].map((e) => e.textContent);
+  const names = (id: string) => [...(host.querySelector(`[data-sec="${id}"]`)?.querySelectorAll(".navLabel") ?? [])].map((e) => e.textContent);
+  const count = (id: string) => host.querySelector(`[data-sec="${id}"] .navSecCount`)?.textContent;
 
-  it("lists Favorites, Needs you, Working and Recent, then All sessions (N)…, which opens the switcher on sessions", async () => {
+  it("lists Waiting on you, Pinned, Today and Earlier (shut), then All sessions · N, which opens the switcher on sessions", async () => {
+    resetFolds();
     desk();
     kept = [
       { host: "box", agent: "fake", sessionId: "l5", cwd: "/w/l5" },
@@ -100,17 +106,22 @@ describe("the side bar at scale", () => {
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     await flush();
-    expect(headings()).toEqual(["Favorites", "Needs you", "Working", "Recent", "Hosts"]);
-    expect(names("navFavorites")).toEqual(["l5", "p90", "lost"]);
-    expect(names("navNeeds")).toEqual(["ask"]);
-    expect(names("navWorking")).toEqual(["busy"]);
-    expect(names("navRecent")).toHaveLength(10);
-    expect(names("navRecent").slice(0, 2)).toEqual(["open", "l0"]); // the most recently active first ("open": no log yet, just started)
-    const gone = [...host.querySelectorAll<HTMLElement>('[aria-labelledby="navFavorites"] .navSess')].map((b) => b.classList.contains("gone"));
-    expect(gone).toEqual([false, true, true]); // held (closed, idle) / its log only / nothing: dimmed, still listed
-    // Known: the desk's 33 and the host's 100 (30 shared), and "lost": 104; listed 15.
+    expect(headings()).toEqual(["Waiting on you", "Pinned", "Today", "Earlier", "Hosts"]);
+    expect(names("waiting")).toEqual(["ask"]);
+    expect(names("pinned")).toEqual(["l5", "p90", "lost"]);
+    // 15:00: l0 … l14 were active since midnight (l5 is pinned); busy and open have no log yet, just started.
+    expect(names("today")).toEqual(["busy", "open", "l0", "l1", "l2", "l3", "l4", "l6", "l7", "l8", "l9", "l10", "l11", "l12", "l13", "l14"]);
+    expect(count("today")).toBe("16");
+    expect(names("earlier")).toEqual([]); // shut by default
+    const pinned = [...host.querySelectorAll<HTMLElement>('[data-sec="pinned"] .navSess')].map((b) => b.classList.contains("gone"));
+    expect(pinned).toEqual([false, true, true]); // held (closed, idle) / its log only / nothing: dimmed, still listed
+    // Open Earlier: its EARLIER_MAX rows and All sessions · N (the desk's 33 and the host's 100, 30 shared, and "lost": 104).
+    act(() => host.querySelector<HTMLButtonElement>('[data-sec="earlier"] .navSecBtn')!.click());
+    expect(names("earlier")).toHaveLength(EARLIER_MAX);
+    expect(names("earlier").slice(0, 2)).toEqual(["l15", "l16"]);
+    expect(count("earlier")).toBe("84"); // l15 … l99, less l90 (pinned): 1 + 3 + 16 + 84 = 104
     const all = [...host.querySelectorAll<HTMLButtonElement>(".navMore")].find((b) => b.textContent?.startsWith("All sessions"))!;
-    expect(all.textContent).toBe("All sessions (89)…");
+    expect(all.textContent).toBe("All sessions · 104");
     act(() => all.click());
     expect(store.get().switcher).toBe(true);
     expect(store.get().switcherOnly).toBe("sessions");

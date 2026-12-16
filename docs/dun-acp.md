@@ -2980,6 +2980,11 @@ dund's `DeleteEmpty` (`internal/dund/service.go`, `proto.DeleteEmpty`);
 
 ## The side navigation (as built)
 
+Its sections, rows, foot and tabs were replaced on 2026-12-15 by the
+folding side bar (The side bar (as built), below); what follows is how it
+was, kept for its reasons, and still holds for favorites (now Pinned),
+removing, and the drawer's gestures.
+
 Carl 2026-12-11: "mobile drawer and desktop collapsible sidenav". Code:
 `desk/src/nav/` (`model.ts`, pure and tested; `SideNav.tsx`, one
 component in both places; `Drawer.tsx`, the phone's; `nav.css`).
@@ -3129,7 +3134,7 @@ Carl 2026-12-11: "How do I get rid of old sessions? They crowd my menu
 bar?"; "perhaps context menu on right click?"; "and a swipe left to
 archive (exposes a confirm button)". Code: `desk/src/nav/SessRows.tsx`
 (the rows, their question and menu, the swipe's pointer handling),
-`nav/swipe.ts` (the gesture, pure), `nav/model.ts` (`activityOf`), `store.ts` (`releaseSessions`,
+`nav/swipe.ts` (the gesture, pure), `nav/model.ts` (`lastActive`), `store.ts` (`releaseSessions`,
 `restoreSessions`, the toast's button), `Toast.tsx`.
 
 - **One word: Remove.** The ×, the menu's **Remove from list** and the
@@ -3236,6 +3241,110 @@ height. What the bar held moved to the side bar's ends
 - The "Main" desk tab, a placeholder for several desks, went with the bar.
 - The bottom hint bar stayed then; it went on 2026-12-12 (no standing
   help: Keyboard shortcuts has the keys). The phone is unchanged.
+
+## The side bar (as built)
+
+Carl 2026-12-15, on docs/mockups/sidebar.html: "Proposed, a lot" (commit
+f751be86; aw4 issue i_1m9yk3j06dpjs5t5pvrxbc). It replaces the groups, the
+foot and the Main / Projects tabs of the side navigation above; removing,
+the menu, the swipe, renaming, Close… and Delete… are as they were. Code:
+`desk/src/nav/` (`model.ts` the sections, pure; `fold.ts` the folds;
+`split.ts` the line; `SideNav.tsx`; `SessRows.tsx` the rows; `NavEnds.tsx`
+the top row and the last line; `Drawer.tsx`; `nav.css`). The data is the
+gateway's (The side bar's data, below).
+
+- **No icon bar; named sections that fold**, as IntelliJ's do: a heading
+  is a chevron, the name, its actions (on hover or focus) and a count.
+  A click on it opens or shuts the section; each section's state is kept
+  in this browser (`dun-acp.navFold`) and **nothing opens by itself**: a
+  section that appears or fills is as it was left, else as it starts
+  (open: Waiting on you, Pinned, Today, Background jobs, Hosts; shut:
+  Earlier, Scheduled, Windows).
+- **The top row**: the hide toggle (Ctrl/Cmd+B as before; the edge still
+  drags it wider, NavResize.tsx), **Switch to…** with the palette's key,
+  and **+** (a new session like the focused one). The phone's drawer has
+  Switch to… and + (it closes by the scrim, Esc, Back or a swipe).
+- **The sessions, at the top** (`navModel`; each session once):
+  - **Waiting on you**, only when something waits: a question the agent
+    or the gateway asks (the row's `activity` waiting; the desk's own
+    `ask` first). A waiting session shows only here, a pinned one too,
+    until it is answered; then it is back in its place. Its heading is
+    amber.
+  - **Pinned**: the person's favorites (kept on the gateway, as before),
+    in their order, whatever their state; not drawn when there are none.
+    A row's pin (on hover) or its menu's **Pin** / **Unpin** puts one in
+    or takes it out; **Move up** / **Move down** order them.
+  - **Today**: the rest active since local midnight (by their host's
+    log; one the desk holds with no log yet has just started), newest
+    first. Its heading's + (on hover) starts a session.
+  - **Earlier**: the rest, newest first, `EARLIER_MAX` (10) of them; its
+    count is all of them. It ends with **All sessions · N** (every session
+    known: the desk's, the hosts' logs, the pinned), the switcher on
+    sessions. An ended one (its log gone) is listed only when pinned, an
+    archived one nowhere (the switcher, last, dimmed).
+- **A session's row**: its status icon (11px; 13px on the phone) in the
+  heading chevron's column; its name, its folder (faint) then its title
+  in three words at most; its cost at the right ("$1.84"; an estimate
+  says so in the tooltip). Under them, from the icon's left edge, its
+  line: what it asks while it waits, "next run 09:00 · …" while
+  scheduled, else the last tool call's `title_for_user`, else its last
+  message. On hover or focus **pin** and **⋯** (the menu) take the cost's
+  place. The icons, by `activity`: amber ! waiting on you, an amber arc
+  working (it turns; still with reduced motion), a part-drawn ring on
+  a plan, a clock scheduled, a green check done, a plain ring your turn,
+  a red × stopped; a red ring while it reconnects. Done and your-turn
+  names are quieter; the current one's row is the selection colour; a
+  pinned one that no longer runs is dimmed. The side bar's setting
+  (`nav/snippet.ts`) still says whether the line shows: **Always** (now
+  the default), **While active**, **Names only**. Remove from list is in
+  the menu and the swipe (no × on hover now).
+- **The line that drags** (`split.ts`): under the sessions, a 1px line;
+  dragged, the bottom is that tall (kept in this browser,
+  `dun-acp.navSplit`), between one heading (28px) and the room less the
+  top's least (72px); ↑ ↓ on it move it by 24px; a double-click gives the
+  bottom back to its content (as tall as what it holds, half the side
+  bar at most). Each half scrolls.
+- **Docked below** (each section drawn only when it has rows, Hosts
+  always):
+  - **Scheduled**: the hosts' `loops` (`useHostLoops`), as each host
+    sent them: a clock, the session's name as its row names it (else
+    dund's name, else what it sends), and when ("09:00", "Fri", "Dec 20",
+    "idle, if <gate>"); its prompt, pace and gate in the tooltip; a
+    click opens its session when the desk knows it.
+  - **Background jobs**: the running jobs (`s.jobs`, `_meta.dun.jobs`) of
+    the sessions the desk holds, keyed by session, owner and id (a child
+    numbers its jobs from 1): the command, and "dun · 4m" (the session's
+    folder for the main loop's, else "child 2"); a click opens its session.
+  - **Windows**: the terminals, browsers, previews, files and editors on
+    the tiles: their kind's icon, title and host.
+  - **Hosts**: a dot (green up, amber with an update, grey offline), the
+    name, a quiet word (its version, "update ready" which opens the Hosts
+    window, "offline" whose why is the tooltip); its Terminal, Browser and
+    MCP buttons (a down one's fixes) take the word's place on hover; its
+    agents under it, "new session" on hover. The heading's gear opens the
+    Hosts & agents window (`store.openHosts`). The hosts are asked again
+    every 15 s while the side bar shows; the ↻ went (the window has it).
+- **The last line**: today's spend ("$6.05 today": the cost so far of
+  every session active today, per currency; decisions.md "Today's spend
+  is the cost of today's sessions"), then **Theme**, **Debug**, **Report a
+  bug**. The install offer and, signed in with OIDC, the email and Log out
+  show above it only when there are such. `dun-acp <host>` and the
+  sessions' count went (All sessions · N).
+- **Phone**: the drawer, the same sections and the same line, a 13px icon
+  and taller rows (52px a session, 40px a bottom row); its hover-only
+  actions show.
+- **Colours**: the side bar is the desk's `--panel` (it was a cool grey
+  of its own), its hover and selection `--hover` and `--select`.
+- **Tests**: `nav/model.test.ts` (the sections: today and earlier by
+  local midnight, Pinned in order, a waiting one only under Waiting on
+  you and back once answered, Earlier's cap and count, a row's fields,
+  `whenText`, today's spend), `nav/sections.test.tsx` (the folds' defaults
+  and memory, nothing opening by itself, the line's bounds and memory,
+  Scheduled and Background jobs rows, the bottom drawn), `nav/groups.test.tsx`
+  (at scale: 100 logs, the headings, All sessions · 104),
+  `nav/remove.test.tsx` and `nav/loop.test.tsx` (the row, its pin, its
+  menu). Checked by eye in headless Chrome on a throwaway page with fake
+  data (300x980 and the drawer at 390x844), not against a gateway.
 
 ## Asking the person: one choice list (as built)
 
@@ -5094,16 +5203,19 @@ In the `dun-acp-msg` MCP server every session is offered (beside
 | `dun_project_status` | `{status: done, open or blocked, reason?, path?}`: the outcome, for the session's subproject unless `path` |
 | `dun_project_instructions` | `{path?}`: the startup and teardown in effect, and their files |
 
-### The side bar's modes
+### The side bar's views
 
-- A compact switch at the top of the side bar: **Main** (sessions,
-  running elsewhere, windows, hosts: the side navigation as before) and
-  **Projects**. In keyboard mode (the palette's key twice) 1 and 2 pick one (Ctrl/Cmd+digit is the browser's, for its tabs, and a page cannot take it), expanding a collapsed side bar; the choice is kept in this browser.
-  Collapsed, the switch is two icons above Main's rail. The phone's
-  drawer has the same switch.
-- **Extensible**: a mode is an entry in `navModes`
-  (`desk/src/nav/modes.tsx`): an id, a label, an icon and its view. The
-  organizer's Inbox would be the third.
+- The Main / Projects tabs went with the folding side bar (The side bar
+  (as built), below the side navigation's section). **Projects** takes the
+  sessions' place at the side bar's top when picked from the switcher
+  (its **Projects (the side bar)** row; **Sessions (the side bar)** goes
+  back) or with keyboard mode's 2 (1 is the sessions); its **‹ Sessions**
+  comes back. The bottom (Scheduled, Background jobs, Windows, Hosts) and
+  the last line stay. In keyboard mode (the palette's key twice)
+  Ctrl/Cmd+digit is the browser's, for its tabs, and a page cannot take
+  it; a hidden side bar is shown; the choice is kept in this browser.
+- A view is an entry in `navModes` (`desk/src/nav/modes.tsx`): an id, a
+  label and what it lists.
 - **Projects** lists host → its projects → their subprojects. A row: the
   title, its path (top projects) or its relative path or state, its
   sessions' count, and a mark: a spinner while one works or the teardown

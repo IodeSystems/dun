@@ -1,15 +1,14 @@
-// The phone's drawer: the side navigation (SideNav.tsx) sliding in from
-// the left over a scrim. The top bar's menu button opens it, and so does a
+// The phone's drawer: the side bar (SideNav.tsx, the same sections, its
+// rows taller) sliding in from the left over a scrim, its top row Switch
+// to… and + (NavEnds.tsx NavHead). The top bar's menu button opens it, and so does a
 // swipe in from the left edge, the drawer following the finger; a tap on
 // the scrim, Esc, Back (Phone.tsx) or a swipe back to the left closes it,
 // and so does anything done in it.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import * as store from "../store";
 import { drawerSettle } from "./model";
-import { NavModes } from "./modes";
-import { InstallRow, useInstallOffer } from "./NavEnds";
-import { runAction } from "../debug/actions";
+import { NavHead } from "./NavEnds";
+import { SideNav } from "./SideNav";
 
 const START = 10; // px sideways before a touch is a swipe, not a tap or a scroll
 
@@ -74,9 +73,6 @@ export function Drawer({ open, onOpen, onClose }: { open: boolean; onOpen: () =>
   const [pull, setPull] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
   const swiped = useRef(false); // closed by a swipe: already out of sight, no slide out
-  const auth = store.useStore((s) => s.auth);
-  const host = store.useStore((s) => s.host);
-  const offer = useInstallOffer();
   const width = () => panel.current?.offsetWidth || Math.min(340, innerWidth * 0.86);
 
   // Opening moves the focus into the drawer (a modal dialog); closing
@@ -138,42 +134,8 @@ export function Drawer({ open, onOpen, onClose }: { open: boolean; onOpen: () =>
             onAnimationEnd={(e) => e.target === e.currentTarget && leaving && setLeaving(false)}
             {...back}
           >
-            <div className="pDrawerHead">
-              <svg className="pDrawerMark" width="30" height="30" viewBox="0 0 44 44" aria-hidden>
-                <rect x="1" y="1" width="42" height="42" rx="11" fill="#1b2130" stroke="#2f3a52" />
-                <rect x="10" y="11" width="11" height="22" rx="3" fill="none" stroke="#5b9cff" strokeWidth="2.4" />
-                <rect x="24" y="11" width="10" height="9" rx="3" fill="none" stroke="#5b9cff" strokeWidth="2.4" opacity=".65" />
-                <rect x="24" y="24" width="10" height="9" rx="3" fill="none" stroke="#5b9cff" strokeWidth="2.4" opacity=".4" />
-              </svg>
-              <div className="pTitle">
-                <strong>dun-acp</strong>
-                <span className="mono muted">{host}</span>
-              </div>
-              <button className="pIcon" aria-label="Close the menu" onClick={onClose}>
-                ×
-              </button>
-            </div>
-            <NavModes variant="drawer" onDone={onClose} />
-            <InstallRow offer={offer} className="pDrawerFoot" />
-            {/* The side bar's footer has it; a phone has no Ctrl K to reach it otherwise. */}
-            <div className="pDrawerFoot">
-              <span className="grow" />
-              <button
-                onClick={() => {
-                  onClose();
-                  runAction("debug.report");
-                }}
-              >
-                Report a bug
-              </button>
-            </div>
-            {auth.session && (
-              <div className="pDrawerFoot">
-                <span className="muted small">{auth.email}</span>
-                <span className="grow" />
-                <button onClick={() => void store.logOut()}>Log out</button>
-              </div>
-            )}
+            <NavHead variant="drawer" onDone={onClose} />
+            <SideNav variant="drawer" onDone={onClose} />
           </div>
         </>
       )}

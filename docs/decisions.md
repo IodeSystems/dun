@@ -7753,3 +7753,62 @@ what they are called.
 - **A log's row reads its last 256 KB.** A cost further back is not
   found: usage_update comes at each turn's end, so the tail nearly always
   has one, and two hundred rows do not read two hundred whole logs.
+
+## The folding side bar: what the mockup left open (2026-12-15)
+
+Carl approved docs/mockups/sidebar.html "Proposed" ("Proposed, a lot";
+aw4 issue i_1m9yk3j06dpjs5t5pvrxbc; docs/dun-acp.md "The side bar (as
+built)"). Where it said nothing:
+
+- **Projects is reached from the switcher, not a folder's ⋯.** Its row,
+  **Projects (the side bar)**, is found by name like Keyboard shortcuts,
+  and keyboard mode's 2 still picks it; the view takes the sessions'
+  place at the top with **‹ Sessions** to come back. A folder's ⋯ would
+  need a menu on every session row to lead somewhere that lists folders
+  anyway, and the rows have no folder of their own to anchor it.
+- **Today is since local midnight, uncapped; Earlier is capped at 10.**
+  Today is the day's work, which the person wants whole; Earlier is
+  history, so it keeps Recent's old cap (Carl 2026-12-12: "10 total
+  recent") with its heading counting all of it, and All sessions · N
+  (every session known) behind it. The host's log rows are in both now,
+  not only the desk's own: the mockup draws them.
+- **A waiting session leaves Pinned while it waits.** "A waiting session
+  shows only there until answered" is read for every section, Pinned
+  included; once answered it is back in its pinned place.
+- **Today's spend is the cost of today's sessions.** The gateway sends a
+  session's spend so far, not per day; summing the cost of every session
+  active today (Waiting, Pinned, Today) is the nearest the desk can say
+  without a ledger. A session begun yesterday and used today counts in
+  full. Mixed currencies are summed apart and joined ("$1.50 + €2.00").
+- **Empty bottom sections are not drawn.** Scheduled, Background jobs and
+  Windows show only with rows, and Pinned only with pins: a heading over
+  nothing is noise (less is more). Hosts always shows (its gear is the
+  way to the Hosts window); Today always shows (its + and, on a new desk,
+  "No sessions yet"); Earlier whenever any session is known (it holds All
+  sessions · N).
+- **The bottom fits its content until dragged.** As tall as what it holds,
+  half the side bar at most; dragged, a fixed height kept in this browser,
+  between one heading (28px) and the side bar less 72px for the top. A
+  double-click gives it back to its content; ↑ ↓ on the focused line move
+  it, so it is not mouse-only.
+- **The line under a name falls back to the last message.** The mockup's
+  line is the last `title_for_user`; a session with no tool call yet
+  would have none, so its last message stands in, and a waiting one says
+  what it asks. The side bar's setting (Always, While active, Names only)
+  stays, its default now Always, as the mockup draws a line under every
+  row.
+- **Pin and ⋯ on hover; Remove went to the menu and the swipe.** The
+  mockup's hover has two actions in the cost's place, so the × of
+  2026-12-11 is the menu's Remove from list (and the swipe's Remove on
+  touch). Favorite / Unfavorite are now Pin / Unpin, the section's word.
+- **A working icon turns.** The mockup draws it still; turning is the one
+  motion that says "now", as the pulsing dot did, and reduced motion
+  stops it.
+- **The side bar takes the desk's `--panel`.** It had a cool grey of its
+  own from before the warm theme; the mockup is drawn in the desk's
+  colours.
+- **Gone: the host list's ↻, the foot's `dun-acp <host>` and sessions
+  count, the drawer's logo, title and ×.** The hosts are polled every
+  15 s and the Hosts window has refresh; All sessions · N is the count;
+  the drawer closes by its scrim, Esc, Back and a swipe, and its top row
+  is the mockup's (Switch to… and +).

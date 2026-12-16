@@ -183,7 +183,7 @@ describe("archived sessions", () => {
       { host: "box", agent: "fake", sessionId: "s1" },
     ];
     const m = navModel(store.get(), { box: [live("d1"), live("d2", { reason: "done", at: "x" })] }, favs);
-    const listed = [...m.favorites, ...m.needsYou, ...m.working, ...m.recent].map((n) => n.key.split("/")[2]);
+    const listed = [...m.waiting, ...m.pinned, ...m.today, ...m.earlier].map((n) => n.key.split("/")[2]);
     expect(listed).toContain("d1");
     expect(listed).toContain("s1");
     expect(listed).not.toContain("s3");
