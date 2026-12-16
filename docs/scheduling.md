@@ -206,6 +206,46 @@ otherwise, it supplies the output as a part of the llm trigger". Code:
   clears; `SchedEntry.Gate`, `Gated`, `GateLast`), so schedule.json from
   before gates loads, and no `v` bump.
 
+## Plan actions
+
+A loop's action is a prompt (above) or `plan [<step>]`, which makes no
+model call at all: the firing picks the work in dund's engine and starts
+the steps.
+
+```
+/loop cron "0 2 * * *" --if 'make check' plan 4   (step 4's sub-agent, when it is ready)
+/loop idle 10m --if 'test -s queue.txt' plan      (every ready agent: sub step)
+```
+
+- **The firing is a command, not a message.** A plan loop delivers each
+  firing to its engine as a `proto.LoopFire` (loop id, step, the gate's
+  output) instead of the user message a prompt loop sends: the engine
+  dispatches through the paths a person's `dunctl` uses — `agent run
+  --step` for `plan <step>`, the go picks (`goPlan`, up to agents.max)
+  for plan alone — and answers on the session's stream with a
+  `proto.LoopFireDone`. Nothing is queued for the model, so a plan
+  firing starts no turn and asks no question (`internal/harness/
+  loopfire.go`, `cmd/dun/engine.go`). The conduct trigger stays behind
+  `--conduct`; this reuses its pieces, not its trigger.
+- **A run that cannot go is skipped, and counts as gated.** Nothing
+  ready, the step already has a child, the step is done or dropped or not
+  `agent: sub`, agents.max is full, conduct is on: `LoopFireDone` says
+  `Skipped` with why, and dund counts that run in the entry's `Gated`
+  exactly as a closed gate's would — the count answers "how often could
+  the work not go", whatever stopped it. A second agent on a running
+  step would break node ownership, so `plan <step>` on a step a child
+  already works is one of the skips.
+- **The typed action is kept as the entry's text** (`plan 4`), so the
+  list shows what the person asked for; the firing carries the step.
+  Wire: new optional fields only (`SchedReq.Plan`/`.Step`,
+  `SchedEntry.Plan`/`.Step`, the two new payloads), so an old
+  schedule.json loads unchanged. A step is only for a plan action and a
+  plan action is only for a loop; both are refused at add otherwise.
+- **The gate's output riding the step's brief, and a loop bound to a
+  step ending when the step is done**, are promises of their own
+  (sibling subtask); this one delivers the firing, starts the steps, and
+  counts the skips.
+
 ## dunctl loop
 
 dun has no loop_ctl tool; the model runs (aw4

@@ -609,6 +609,18 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 				s.requestMove(*m)
 				continue
 			}
+			if d, ok := ev.Payload.(*proto.LoopFireDone); ok {
+				// The engine's answer to one of dund's plan firings: it goes
+				// to the log like any event, and a run the engine skipped
+				// counts as a gated one of that loop.
+				s.track(ev)
+				s.log.Append(ev)
+				s.checkStale()
+				if d.Skipped && s.svc.sched != nil {
+					s.svc.sched.noteSkipped(s.id, d.Loop)
+				}
+				continue
+			}
 			cont := s.isContinued()
 			s.track(ev)
 			s.log.Append(ev)

@@ -250,6 +250,42 @@ func TestLoopIdleCommand(t *testing.T) {
 	}
 }
 
+// /loop <trigger> plan [<step>] asks dund with the plan action on the
+// wire (Plan, Step), and the add says what each firing starts with no
+// model call; the word "plan" elsewhere in a prompt leaves it a prompt.
+func TestLoopPlanCommand(t *testing.T) {
+	now := time.Date(2026, 10, 27, 14, 0, 0, 0, time.Local)
+	f := &fakeSched{}
+	run := func(action string) string { return loopCmd(context.Background(), f.ask, action, now) }
+	last := func() proto.SchedReq { return f.reqs[len(f.reqs)-1] }
+
+	msg := run("5m plan 4")
+	if r := last(); r.Action != "add" || !r.Plan || r.Step != "4" || r.Every != 5*time.Minute || r.Text != "plan 4" {
+		t.Errorf("plan <step> add: %+v", r)
+	}
+	if !strings.Contains(msg, "step 4's sub-agent when the step is ready") || !strings.Contains(msg, "no model call") {
+		t.Errorf("plan <step> add said %q", msg)
+	}
+	msg = run(`idle 10m --gate "true" plan`)
+	if r := last(); !r.Plan || r.Step != "" || r.Idle == nil || *r.Idle != 10*time.Minute || r.Gate == nil || *r.Gate != "true" {
+		t.Errorf("plan alone add: %+v", r)
+	}
+	if !strings.Contains(msg, "every ready agent: sub step") || !strings.Contains(msg, "exits 0") {
+		t.Errorf("gated plan add said %q", msg)
+	}
+	msg = run("plan")
+	if r := last(); !r.Plan || r.Every != proto.SelfPaced {
+		t.Errorf("self-paced plan: %+v", r)
+	}
+	if !strings.Contains(msg, "self-paced") {
+		t.Errorf("self-paced plan said %q", msg)
+	}
+	run("watch the plan") // "plan" not the first word: a prompt
+	if r := last(); r.Plan || r.Step != "" || r.Text != "watch the plan" {
+		t.Errorf("prompt holding the word plan: %+v", r)
+	}
+}
+
 // A loop gate the model set shows as model-set in the list, distinct from
 // a person-set gate's rendering; an entry with no gate shows no gate line.
 func TestScheduleListMarksModelGate(t *testing.T) {
