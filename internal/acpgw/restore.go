@@ -124,6 +124,7 @@ func (a *Agent) restore(c peer, m msg) bool {
 		// The agent's replay is the log from here; the saved one is kept
 		// for a rebuild if the agent cannot load it.
 		s.log, s.logSizes, s.logBytes = nil, nil, 0
+		s.sideSeeded = false // the agent's replay is its log now (sidebar.go)
 		as := saved.hdr.AgentSessionID
 		if as == "" {
 			as = sid
@@ -151,6 +152,7 @@ func (a *Agent) restore(c peer, m msg) bool {
 func (a *Agent) rebuild(p *process, c peer, deskID json.RawMessage, s *session) {
 	r := s.restoring
 	s.log, s.logSizes, s.logBytes = r.saved.log, r.saved.sizes, r.saved.bytes
+	s.sideSeeded = false // seeded again from the saved log (sidebar.go)
 	s.logSeqs, s.nextSeq = r.saved.seqs, r.saved.nextSeq
 	if s.agentID != "" {
 		delete(p.sids, s.agentID)

@@ -158,6 +158,7 @@ func (a *Agent) onSteering(s *session, m msg) {
 			if !s.prompting {
 				s.prompting = true
 				s.broadcast(notification(notePromptStarted, map[string]string{"sessionId": s.id}), nil)
+				s.sideChanged()
 			}
 		}
 	case "withdrawn":

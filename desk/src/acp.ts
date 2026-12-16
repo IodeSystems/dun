@@ -142,7 +142,8 @@ export class AcpConn {
       try {
         this.init = await this.request("initialize", {
           protocolVersion: PROTOCOL_VERSION,
-          clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} } },
+          // _meta: the side bar's pushes (_dunacp/sessions; recent.ts applySessionsNote).
+          clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} }, _meta: { "dunacp/sessions": true } },
           clientInfo: { name: "dun-acp-desk", title: "dun-acp desk" },
         });
         this.retry = RETRY_FIRST_MS;

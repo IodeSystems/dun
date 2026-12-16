@@ -220,6 +220,9 @@ func fakeAgent() {
 				slow.start(m.ID, p.SessionID, secs)
 				break
 			}
+			if fakeSpend(send, m.ID, p.SessionID, text) { // sidebar_test.go
+				break
+			}
 			if forms.prompt(m.ID, p.SessionID, text) {
 				break
 			}

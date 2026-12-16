@@ -39,6 +39,9 @@ var elicitCaps = json.RawMessage(`{"form":{}}`)
 func (a *Agent) ask(r *inReq) {
 	if r.sentTo == nil {
 		r.sentTo = map[peer]bool{}
+		if a.sideKick != nil && r.sid != "" {
+			a.sideKick(r.sid) // waiting on the person (sidebar.go)
+		}
 	}
 	var to []peer
 	if s := a.sessions[r.sid]; s != nil {
@@ -97,6 +100,9 @@ func (a *Agent) fromDesk(c peer, m msg) {
 // $/cancel_request (ACP's, the gateway being the requester), and logs a
 // form's outcome. answer is nil when the agent withdrew it.
 func (a *Agent) settle(r *inReq, by peer, answer msg) {
+	if a.sideKick != nil && r.sid != "" {
+		a.sideKick(r.sid) // no longer waiting on it (sidebar.go)
+	}
 	cancel := notification(methodCancelRequest, map[string]json.RawMessage{"requestId": r.m["id"]})
 	for p := range r.sentTo {
 		if p != by && a.peers[p] {

@@ -825,6 +825,7 @@ func (h *msgHub) loop(stop <-chan struct{}) {
 			if sock := h.dund(); sock != "" {
 				h.s.learnLiveOrigins(context.Background(), sock) // dundsessions.go
 			}
+			h.s.pushSide(context.Background()) // dund's schedule, when it changed (sidebar.go)
 		}
 	}
 }

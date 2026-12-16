@@ -238,6 +238,10 @@ it and the wire command keeps the name.
   spacing, newlines): the TUI hands the raw line for these two
   (`slashLine`), since its fields have lost them.
 - `dun --engine` with no dund has no peer link; both commands say they need dund.
+- A client lists every entry of its owner's, every session's at once, with
+  `sched_list` on dund's main socket (no session): `SchedListing{entries}`.
+  dun-acp reads it for the desk's Scheduled section (docs/dun-acp.md "The
+  side bar's data").
 - `/schedule edit <id>` with no text puts `/schedule edit <id> <text>` in the
   composer of the TUI that asked (control `schedule-edit`, like `unqueue`);
   other clients see the text as a line.
