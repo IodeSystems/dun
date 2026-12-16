@@ -568,8 +568,11 @@ runs.
 
 ### The owner
 
-- **Offers** are `<home>/dund/offers.json`: `{kind: provider|mcp, name,
-  hosts, models, capUSD, zdr, at, approval}`. A provider is one in dun's
+- **Offers** are, on a host in a system, the system log's (an
+  `acpsys.OpOffer` approved like any change; dund folds the gateway's
+  `system-log.json`: docs/dun-acp.md "Sharing between hosts" →
+  "Approval"), and on a host in no system `<home>/dund/offers.json`:
+  `{kind: provider|mcp, name, hosts, models, capUSD, zdr, at, approval}`. A provider is one in dun's
   `config.json` (not a peer one); an MCP server is one defined in the
   gateway's global `mcp.json`, else dun's `mcp.json` (command, url or
   image). Nothing is offered by default. A provider needs `capUSD`.

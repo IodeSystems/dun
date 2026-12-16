@@ -36,13 +36,16 @@ const (
 	KindMCP      = "mcp"      // an MCP server in the owner's gateway or dun config
 )
 
-// ApprovalLocal marks an offer recorded on this host alone. An offer is a
-// change to the system (acpsys.OpOffer), approved by TOTP or another
-// device like any; until that wiring lands (the systems-wire work) an
-// offer made here is recorded here and takes effect at once. The seam is
-// Subject and Value (what an acpsys.Change carries) and FromLog (the
-// folded log's Offers back into offers).
-const ApprovalLocal = "local"
+// How an offer was approved. On a host in a system an offer is a change
+// to the system (acpsys.OpOffer, subject Subject, value Value), approved
+// with a passkey or the authenticator like any, and the owner takes it
+// from the folded log (FromLog; system.go): ApprovalSystem. A host in no
+// system (an old single-host setup) records its offers itself
+// (offers.json) and they take effect at once: ApprovalLocal.
+const (
+	ApprovalLocal  = "local"
+	ApprovalSystem = "system"
+)
 
 // Offer is one thing this host shares: which hosts may call it and on
 // what terms.
@@ -64,7 +67,8 @@ type Offer struct {
 	// ZDR (provider): this host vouches the provider keeps no data. A call
 	// whose session asks for zero data retention is refused without it.
 	ZDR bool `json:"zdr,omitempty"`
-	// At is when it was made; Approval how (ApprovalLocal for now).
+	// At is when it was made (drafted, for the system's); Approval how
+	// (ApprovalLocal or ApprovalSystem).
 	At       time.Time `json:"at"`
 	Approval string    `json:"approval,omitempty"`
 }

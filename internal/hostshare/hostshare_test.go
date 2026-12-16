@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -258,7 +259,10 @@ type world struct {
 	calls       *atomic.Int64
 }
 
-func newWorld(t *testing.T, cost float64) *world {
+func newWorld(t *testing.T, cost float64) *world { return newWorldWith(t, cost, nil) }
+
+// newWorldWith is newWorld, desktop's Config changed by more.
+func newWorldWith(t *testing.T, cost float64, more func(*Config)) *world {
 	prov, calls := fakeProvider(t, cost)
 	mcpSrv := fakeHTTPMCP(t)
 	exe, err := os.Executable()
@@ -280,6 +284,9 @@ func newWorld(t *testing.T, cost float64) *world {
 				return MCPDef{Command: exe, Env: []string{"HOSTSHARE_FAKE_MCP=1", "FAKE_TOKEN=" + stdioToken}}, true
 			}
 			return MCPDef{}, false
+		}
+		if more != nil {
+			more(c)
 		}
 	})
 	used := map[string]bool{}
@@ -614,5 +621,100 @@ func TestOfferChecksAndLog(t *testing.T) {
 	got := FromLog(map[string][]byte{o.Subject("desktop"): o.Value(), "lock.idle": []byte("15m")})
 	if len(got["desktop"]) != 1 || got["desktop"][0].Name != "github" {
 		t.Fatalf("from the log: %+v", got)
+	}
+}
+
+// fakeLog is the system's folded offers as a gateway's log would have
+// them: in a system, the offers by subject.
+type fakeLog struct {
+	mu     sync.Mutex
+	offers map[string][]byte
+}
+
+func (f *fakeLog) read() (map[string][]byte, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.offers), true, nil
+}
+
+func (f *fakeLog) set(subject string, value []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if value == nil {
+		delete(f.offers, subject)
+	} else {
+		f.offers[subject] = value
+	}
+}
+
+// TestOffersComeFromTheSystemLog: on a host in a system an offer is not
+// made or withdrawn locally (409); the check drafts it (subject, value);
+// once the log has it (approved, folded) and dund is told, hz can use it;
+// once the log has its withdrawal, the session on it ends.
+func TestOffersComeFromTheSystemLog(t *testing.T) {
+	lg := &fakeLog{offers: map[string][]byte{}}
+	w := newWorldWith(t, 0, func(c *Config) { c.System = lg.read })
+	body := `{"kind":"mcp","name":"notes","hosts":["hz"]}`
+	if st, b, _ := w.desktop.do(t, http.MethodPut, "/share/offers", body); st != http.StatusConflict || !strings.Contains(b, "in a system") {
+		t.Fatalf("a local offer in a system: %d %s", st, b)
+	}
+	if st, b, _ := w.desktop.do(t, http.MethodDelete, "/share/offers/mcp/notes", ""); st != http.StatusConflict {
+		t.Fatalf("a local withdrawal in a system: %d %s", st, b)
+	}
+	if st, b, _ := w.desktop.do(t, http.MethodPost, "/share/offers/check", `{"kind":"mcp","name":"nothing","hosts":["hz"]}`); st != http.StatusBadRequest || !strings.Contains(b, "no MCP server") {
+		t.Fatalf("checking what is not here: %d %s", st, b)
+	}
+	st, b, _ := w.desktop.do(t, http.MethodPost, "/share/offers/check", body)
+	var d Drafted
+	if st != http.StatusOK || json.Unmarshal([]byte(b), &d) != nil || d.Subject != "mcp:desktop:notes" || d.Offer.At.IsZero() {
+		t.Fatalf("check: %d %s", st, b)
+	}
+	var state State
+	_, b, _ = w.desktop.do(t, http.MethodGet, "/share/state", "")
+	if json.Unmarshal([]byte(b), &state) != nil || !state.System || len(state.Offers) != 0 {
+		t.Fatalf("drafted, not approved: %s", b)
+	}
+
+	lg.set(d.Subject, d.Value) // approved and folded
+	if st, b, _ := w.desktop.do(t, http.MethodPost, "/share/system", ""); st != http.StatusOK {
+		t.Fatalf("system: %d %s", st, b)
+	}
+	_, b, _ = w.desktop.do(t, http.MethodGet, "/share/state", "")
+	if json.Unmarshal([]byte(b), &state) != nil || len(state.Offers) != 1 || state.Offers[0].Approval != ApprovalSystem || state.Offers[0].Subject != d.Subject {
+		t.Fatalf("approved: %s", b)
+	}
+	mm := startMCP(t, w, "notes")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := mm.CallTool(ctx, "notes", "whoami", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+
+	lg.set(d.Subject, nil) // the withdrawal approved and folded
+	if err := w.desktop.h.SyncSystem(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mm.CallTool(ctx, "notes", "whoami", map[string]any{}); err == nil || !strings.Contains(err.Error(), "does not share mcp notes with hz") {
+		t.Fatalf("after the withdrawal: %v", err)
+	}
+	w.desktop.h.stdio.mu.Lock()
+	n := len(w.desktop.h.stdio.sess)
+	w.desktop.h.stdio.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d stdio sessions still run on desktop", n)
+	}
+}
+
+// TestNoSystemKeepsLocalOffers: a host in no system (an old single-host
+// setup) records its offers itself, as before.
+func TestNoSystemKeepsLocalOffers(t *testing.T) {
+	w := newWorldWith(t, 0, func(c *Config) {
+		c.System = func() (map[string][]byte, bool, error) { return nil, false, nil }
+	})
+	w.offer(t, Offer{Kind: KindMCP, Name: "github", Hosts: []string{"hz"}})
+	var state State
+	_, b, _ := w.desktop.do(t, http.MethodGet, "/share/state", "")
+	if json.Unmarshal([]byte(b), &state) != nil || state.System || len(state.Offers) != 1 || state.Offers[0].Approval != ApprovalLocal {
+		t.Fatalf("local: %s", b)
 	}
 }

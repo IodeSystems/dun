@@ -11,7 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
+	"time"
 
+	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dundpeer"
 	"github.com/iodesystems/dun/internal/hostshare"
@@ -53,6 +56,7 @@ func openShare(home string, peers *dundpeer.Manager) (*hostshare.Host, error) {
 			}
 			return dunconfig.SaveConfig(c)
 		},
+		System: systemOffers(filepath.Join(gatewayHome(), acpsys.LogFile)),
 		Used: func() []string {
 			var out []string
 			for _, p := range dunconfig.LoadConfigFile(cfgPath).Providers {
@@ -115,4 +119,51 @@ func mcpDef(path, id string) (hostshare.MCPDef, bool) {
 		return hostshare.MCPDef{}, false
 	}
 	return s.MCPDef, true
+}
+
+// systemOffers reads the system's log where this host's gateway keeps it
+// (system-log.json in its home; the gateway gossips it with the system's
+// other hosts and tells dund when it changes, POST /share/system) and
+// folds it: the offers in it, and whether this host is in a system. No
+// file: in no system. The fold is kept while the file's size and time
+// stay the same; a file that does not read keeps the last fold (and
+// the host in a system: nothing is offered locally past a bad log).
+func systemOffers(path string) func() (map[string][]byte, bool, error) {
+	var (
+		mu     sync.Mutex
+		size   int64
+		mod    time.Time
+		offers map[string][]byte
+		in     bool
+		read   bool
+	)
+	return func() (map[string][]byte, bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		fi, err := os.Stat(path)
+		if os.IsNotExist(err) {
+			read, in, offers = false, false, nil
+			return nil, false, nil
+		}
+		if err != nil {
+			return offers, true, err
+		}
+		if read && fi.Size() == size && fi.ModTime().Equal(mod) {
+			return offers, in, nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return offers, true, err
+		}
+		var c acpsys.LogCopy
+		if err := json.Unmarshal(b, &c); err != nil {
+			return offers, true, fmt.Errorf("%s: %w", path, err)
+		}
+		l, err := c.Open()
+		if err != nil {
+			return offers, true, fmt.Errorf("%s: %w", path, err)
+		}
+		offers, in, read, size, mod = l.State().Offers, true, true, fi.Size(), fi.ModTime()
+		return offers, in, nil
+	}
 }

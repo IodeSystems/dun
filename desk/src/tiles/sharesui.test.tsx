@@ -3,7 +3,8 @@
 // docs/mockups/routing.html): a host window's Providers and MCP servers
 // rows with what is shared and from where, Offered to <host> with its Use
 // on <host>… dialog (scope and mode; Cancel left, Use it right), the
-// Share… dialog (the cap required; the approval through its one seam),
+// Share… dialog (the cap required; on an owner in a system the system's
+// approval, the owner drafting the offer; in none, recorded on the owner),
 // the Map's SVG, and New host's "a model another host shares".
 
 import { act } from "react";
@@ -15,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 let calls: [string, string, any][] = [];
 let shares: Record<string, any> = {};
 let facts: any;
+let failCheck = "";
 vi.mock("../net", () => ({
   gwSocket: () => {
     throw new Error("no sockets here");
@@ -28,6 +30,8 @@ vi.mock("../net", () => ({
     const [host, route] = m ? [decodeURIComponent(m[1]), m[2]] : ["", path];
     if (route === "host") return json(facts);
     if (route === "shares") return shares[host] ? json(shares[host]) : new Response("no", { status: 404 });
+    if (route === "shares/offers/check" && failCheck) return new Response(failCheck, { status: 400 });
+    if (route === "shares/offers/check") return json({ subject: `${body.kind}:${host}:${body.name}`, value: btoa(JSON.stringify(body)), offer: body });
     if (route === "shares/offers") return json({ ...body, at: "2026-12-15T10:00:00Z", approval: "local", today: {} });
     if (route === "shares/use") return json({ ...body, on: method === "PUT" });
     if (route === "setup-model") return json({ ok: true, provider: body.provider, model: body.model, configured: true });
@@ -43,7 +47,8 @@ const { forgetKnown } = await import("./hostwin");
 const { HostWindow } = await import("./HostWindow");
 const { ShareDialogs, openShareMap, closeShareDialog } = await import("./Shares");
 const { ModelSetup } = await import("./ModelSetup");
-const sharesMod = await import("./shares");
+const app = await import("../relay/app");
+const { SysError } = await import("../relay/syscalls");
 
 const hz = { name: "hz", self: true, reachable: true, home: "/home/c", agents: [{ name: "dun", running: true, kind: "dun", label: "dun v0.24.2 · managed", default: true }] };
 const desktop = { name: "desktop", reachable: true, agents: [] };
@@ -88,6 +93,10 @@ const type = async (input: HTMLInputElement, v: string) => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 };
+const submit = async (form: Element) => {
+  await act(async () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await flush();
+};
 const click = async (b: HTMLElement | undefined) => {
   expect(b).toBeTruthy();
   await act(async () => b!.click());
@@ -111,8 +120,9 @@ async function render(node: React.ReactNode) {
 
 beforeEach(() => {
   calls = [];
+  failCheck = "";
   forgetKnown();
-  sharesMod.setApprove(null);
+  vi.restoreAllMocks();
   facts = {
     host: "hz",
     started: new Date().toISOString(),
@@ -194,14 +204,15 @@ describe("a host window's sharing", () => {
     expect(calls).toEqual([]);
   });
 
-  it("Share…: with which hosts, a cap required, ZDR asked of every call; Cancel left, Share right; local approval by default", async () => {
+  it("Share…: with which hosts, a cap required, ZDR asked of every call; Cancel left, Share right; an owner in no system records it", async () => {
     const openrouter = all(".hwRow", sec("Providers"))[1];
     await click(openrouter.querySelector(".hwShare") as HTMLElement);
     const d = dialog()!;
     expect(d.querySelector("h3")!.textContent).toBe("Share openrouter from hz");
     expect(all(".shActs button", d).map((b) => b.textContent)).toEqual(["Cancel", "Share"]);
     expect(d.textContent).toContain("Every call asks for zero data retention; hz refuses what it can't honour.");
-    expect(d.textContent).toContain("recorded on hz, at once (local approval)");
+    expect(d.textContent).toContain("hz is in no system: the offer is recorded on hz and takes effect at once");
+    expect(d.textContent).not.toContain("local approval");
     const share = button("Share", d)!;
     expect(share.disabled).toBe(true); // no host yet
     const hosts = all('.shFr input[type="checkbox"]', d).slice(0, 2) as HTMLInputElement[];
@@ -220,24 +231,6 @@ describe("a host window's sharing", () => {
     expect(dialog()).toBeNull();
   });
 
-  it("Share… goes through the one approval seam, and Stop sharing too", async () => {
-    const seen: any[] = [];
-    sharesMod.setApprove(async (c) => {
-      seen.push(c);
-      return { approval: "system" };
-    });
-    await click(all(".hwRow", sec("Providers"))[0].querySelector(".hwShare") as HTMLElement);
-    const d = dialog()!;
-    expect(d.textContent).toContain("the system's approval");
-    expect(all(".shActs button", d).map((b) => b.textContent)).toEqual(["Stop sharing", "Cancel", "Share"]);
-    await click(button("Share", d));
-    expect(seen).toEqual([{ op: "offer", host: "hz", offer: { kind: "provider", name: "ollama", hosts: ["mac"], capUSD: 3, zdr: true } }]);
-    await click(all(".hwRow", sec("Providers"))[0].querySelector(".hwShare") as HTMLElement);
-    await click(button("Stop sharing", dialog()!));
-    expect(seen[1]).toEqual({ op: "withdraw", host: "hz", kind: "provider", name: "ollama" });
-    expect(calls).toEqual([]); // the seam did it all
-  });
-
   it("an MCP server's Share… asks no cap or models", async () => {
     await click(all(".hwRow", sec("MCP servers"))[1].querySelector(".hwShare") as HTMLElement);
     const d = dialog()!;
@@ -245,6 +238,73 @@ describe("a host window's sharing", () => {
     await click(all('.shFr input[type="checkbox"]', d)[1]);
     await click(button("Share", d));
     expect(calls).toEqual([["PUT", "/h/hz/shares/offers", { kind: "mcp", name: "bash", hosts: ["mac"] }]]);
+  });
+});
+
+describe("an owner in a system", () => {
+  it("on an owner in a system, Share… is the system's change: the owner drafts it, a code approves it; Stop sharing is its withdrawal", async () => {
+    shares.hz = { ...hzShares(), system: true };
+    shares.hz.offers[0].subject = "provider:hz:ollama";
+    await render(<HostWindow host="hz" />);
+    const asked: unknown[] = [];
+    const codes: string[] = [];
+    vi.spyOn(app, "startChange").mockImplementation(async (ask) => {
+      asked.push(ask);
+      return {
+        summary: "offer",
+        needs: ["totp"],
+        host: "hz",
+        at: "mb-hz",
+        done: null,
+        approve: async (how) => {
+          const code = typeof how === "string" ? how : how.totp;
+          codes.push(code);
+          if (code === "000000") throw new SysError(401, "the authenticator code is not right");
+          return { approved: { hash: "h", summary: "offer", method: "totp", fate: { status: "applied" } }, approval: how as { totp: string } };
+        },
+      };
+    });
+    await click(all(".hwRow", sec("Providers"))[0].querySelector(".hwShare") as HTMLElement);
+    let d = dialog()!;
+    expect(d.textContent).toContain("a change to the system: a passkey or your authenticator; it takes effect on hz once approved");
+    expect(d.textContent).not.toContain("local approval");
+    expect(all(".sysButtons button", d).map((b) => b.textContent)).toEqual(["Stop sharing", "Cancel", "Share"]);
+    const code = d.querySelector("#approveCode") as HTMLInputElement;
+    await type(code, "000000");
+    await submit(d.querySelector("form.approve")!);
+    await vi.waitFor(() => expect(d.textContent).toContain("That code is not right"));
+    await type(d.querySelector("#approveCode") as HTMLInputElement, "123456");
+    await submit(d.querySelector("form.approve")!);
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    const offer = { kind: "provider", name: "ollama", hosts: ["mac"], capUSD: 3, zdr: true };
+    expect(calls).toEqual([["POST", "/h/hz/shares/offers/check", offer]]); // drafted once, by the owner; nothing PUT
+    expect(asked).toEqual([{ op: "offer", subject: "provider:hz:ollama", value: btoa(JSON.stringify(offer)) }]);
+    expect(codes).toEqual(["000000", "123456"]);
+
+    await click(all(".hwRow", sec("Providers"))[0].querySelector(".hwShare") as HTMLElement);
+    await click(button("Stop sharing", dialog()!));
+    d = dialog()!;
+    expect(d.textContent).toContain("Stop sharing ollama with mac");
+    expect(all(".sysButtons button", d).map((b) => b.textContent)).toEqual(["Back", "Stop sharing"]);
+    await type(d.querySelector("#approveCode") as HTMLInputElement, "654321");
+    await submit(d.querySelector("form.approve")!);
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(asked[1]).toEqual({ op: "withdraw", subject: "provider:hz:ollama" });
+    expect(calls.filter(([m]) => m === "DELETE" || m === "PUT")).toEqual([]);
+  });
+
+  it("an owner the system's draft refuses: the owner's reason, nothing approved", async () => {
+    shares.hz = { ...hzShares(), system: true };
+    await render(<HostWindow host="hz" />);
+    const spy = vi.spyOn(app, "startChange");
+    await click(all(".hwRow", sec("MCP servers"))[1].querySelector(".hwShare") as HTMLElement);
+    const d = dialog()!;
+    await click(all('.shFr input[type="checkbox"]', d)[1]);
+    failCheck = 'no MCP server "bash" defined on this host';
+    await type(d.querySelector("#approveCode") as HTMLInputElement, "123456");
+    await submit(d.querySelector("form.approve")!);
+    await vi.waitFor(() => expect(d.textContent).toContain('no MCP server "bash" defined on this host'));
+    expect(spy).not.toHaveBeenCalled();
   });
 });
 

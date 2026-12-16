@@ -7952,13 +7952,13 @@ docs/multi-host.md "Sharing providers and MCP servers" and dun-acp.md
 - **A stdio-only agent gets no inline host-provided server.** It is a
   remote server to the agent (an HTTP URL), as any remote server is; such
   an agent reaches it scripted. A stdio shim would close the gap later.
-- **Offers are recorded locally until the approval wiring lands.**
-  An offer is an `acpsys.OpOffer` (subject `<kind>:<owner>:<name>`, so two
-  hosts' offers of one name never meet; value the offer's JSON). The
-  membership log's approval (TOTP or another device) is the systems-wire
-  work: until then `offers.json` holds it with `approval: "local"`, and
-  `hostshare.FromLog` reads a folded log's offers back when it is wired.
-  Offer names are lower case, as the log's subjects are.
+- **An offer is the system's change.** An offer is an `acpsys.OpOffer`
+  (subject `<kind>:<owner>:<name>`, so two hosts' offers of one name never
+  meet; value the offer's JSON), approved like any change; the owner takes
+  it from the folded log (`hostshare.FromLog`). Only a host in no system
+  records offers itself (`offers.json`, `approval: "local"`): "Sharing
+  offers approved" below. Offer names are lower case, as the log's
+  subjects are.
 - **Hosts are named as the owner names its peers.** Names are each side's
   own (dundpeer); the owner checks a call by its name for the caller's
   key, the user names the owner by its name for it (`desktop:github`).
@@ -8206,3 +8206,36 @@ built"). What the issue left open, and why:
   `change.test.ts` tests what replaced it (draft, check, sign, approve at
   the host that holds the proposal, the run-time scope check).
 
+
+## Sharing offers approved: what was left open (2026-12-16)
+
+docs/dun-acp.md "Sharing between hosts" → "Approval". Sharing offers are
+system changes and must be approved; the local path stays only for a host
+with no system.
+
+- **dund reads the gateway's log; the gateway pokes it.** The log is the
+  gateway's (`system-log.json` in its home, gossiped by hostlink); dund
+  folds it read-only, where it already finds the gateway's `mcp.json`.
+  The gateway calls `POST /share/system` on each change to its log, and
+  dund folds on start and on each `GET /share/state` too, so a dund that
+  was down or missed a poke catches up without a poll. Pushing the offers
+  from the gateway instead would leave dund with nothing when it starts
+  before the gateway, or would need its own copy kept in step.
+- **The owner drafts the offer.** The desk asks the owner (`POST
+  /shares/offers/check`) for the subject and value: the terms are checked
+  where the thing is (the provider is there, the subject fits the log's
+  64), with the owner's name for itself in the subject and its clock in
+  `at`, before anyone types a code. The desk keeps the draft per terms,
+  so a wrong code's retry approves the same change.
+- **In a system, offers.json is not read.** A host that joins a system
+  with local offers stops offering them until they are offered again,
+  approved: carrying them over would make changes nobody approved.
+  Local `PUT`/`DELETE` answer `409`. A log that does not read keeps the
+  host in a system (nothing is made locally past it), with its last fold.
+- **A withdrawal is approved too, and needs no majority.** It is a
+  removal in the log (wins over a concurrent offer of the same subject),
+  approved with a passkey or the code like any change; the owner ends the
+  calls and sessions under way when it folds it.
+- **The owner, not the desk, says "in a system".** The dialog goes by the
+  owner's `/shares` `system` (what dund enforces); a desk not in that
+  system cannot approve, and Approve says why.

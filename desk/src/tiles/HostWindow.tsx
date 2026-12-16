@@ -158,6 +158,7 @@ export function HostWindow({ host }: { host: string }) {
       offer: sh?.offers.find((o) => o.kind === r.kind && o.name === r.name),
       local: !!f?.providers?.find((p) => p.name === r.name)?.local,
       peers,
+      system: !!sh?.system,
       onDone: reloadShares,
     });
   const use = (r: ShareRow) =>

@@ -1,7 +1,9 @@
 // Sharing between hosts, drawn (docs/dun-acp.md "Sharing between hosts";
 // Carl's mockup, docs/mockups/routing.html): the Share… dialog on the
 // owner (with which hosts, the models, a daily cap per host, the ZDR
-// vouch, and the approval through one seam, shares.ts approve), the Use
+// vouch, and, on an owner in a system, the system's approval: the owner
+// drafts the offer, relay/Approve.tsx approves it; Stop sharing is the
+// withdrawal, approved the same way), the Use
 // on <host>… dialog on the host offered it (scope: every session, one
 // folder, one session; mode: scripted, the default, or inline), the Map
 // (the Hosts section's ⋯: who uses what, by which path; an SVG, no
@@ -11,16 +13,16 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import * as store from "../store";
+import { Approve } from "../relay/Approve";
 import {
-  approvalIsLocal,
-  approve as approveChange,
-  approveLocal,
+  applyLocal,
   edgeLabel,
   fetchShares,
   mapData,
   mapLayout,
   msWords,
   nodeLine,
+  offerDrafter,
   offerFromForm,
   shareFormOf,
   sharedModels,
@@ -28,8 +30,8 @@ import {
   adoptSharedModel,
   putUse,
   usd,
+  withdrawAsk,
   zdrWords,
-  type Approve,
   type MadeOffer,
   type ReceivedOffer,
   type ShareForm,
@@ -73,8 +75,8 @@ export interface ShareReq {
   local?: boolean;
   /** The hosts it can be offered to: the owner's paired hosts. */
   peers: string[];
-  /** The seam; the module's approve when not given. */
-  approve?: Approve;
+  /** The owner is in a system (its /shares says so): the offer is the system's change, approved here; else it is recorded on the owner. */
+  system?: boolean;
   onDone?: () => void;
 }
 
@@ -150,29 +152,42 @@ function ShareDialog({ r }: { r: ShareReq }) {
   const [f, setF] = useState<ShareForm>(() => shareFormOf(r.kind, r.name, r.offer, r.local));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [stopping, setStopping] = useState(false);
+  const [draft] = useState(() => offerDrafter(r.owner));
   const checked = offerFromForm(f);
   const problem = "error" in checked ? checked.error : "";
   const peers = [...new Set([...r.peers, ...(r.offer?.hosts ?? [])])].filter((h) => h !== r.owner).sort();
   const put = (p: Partial<ShareForm>) => setF({ ...f, ...p });
+  const shared = !!r.offer && r.offer.hosts.length > 0;
+  const done = () => {
+    closeShareDialog();
+    r.onDone?.();
+  };
   const go = (fn: () => Promise<unknown>) => {
     setBusy(true);
     setErr("");
     fn()
-      .then(() => {
-        closeShareDialog();
-        r.onDone?.();
-      })
+      .then(done)
       .catch((e) => setErr((e as Error).message))
       .finally(() => setBusy(false));
   };
-  const approve = r.approve ?? approveChange;
   const share = () => {
     if ("error" in checked) return;
-    go(() => approve({ op: "offer", host: r.owner, offer: checked.offer }));
+    go(() => applyLocal({ op: "offer", host: r.owner, offer: checked.offer }));
   };
-  const stop = () => go(() => approve({ op: "withdraw", host: r.owner, kind: r.kind, name: r.name }));
+  const stop = () => (r.system ? setStopping(true) : go(() => applyLocal({ op: "withdraw", host: r.owner, kind: r.kind, name: r.name })));
+  const title = `Share ${r.name} from ${r.owner}`;
+  if (stopping && r.offer)
+    return (
+      <Dlg label={title} title={title}>
+        <p>
+          Stop sharing {r.name} with {r.offer.hosts.join(", ")}: their calls and sessions on it end once {r.owner} has the change.
+        </p>
+        <Approve ask={withdrawAsk(r.offer, r.owner)} action="Stop sharing" danger onCancel={() => setStopping(false)} cancelLabel="Back" onDone={done} />
+      </Dlg>
+    );
   return (
-    <Dlg label={`Share ${r.name} from ${r.owner}`} title={`Share ${r.name} from ${r.owner}`}>
+    <Dlg label={title} title={title}>
       <Fr k="With">
         {peers.length === 0 && <span className="shFaint">No other host is paired with {r.owner}.</span>}
         {peers.map((h) => (
@@ -210,7 +225,7 @@ function ShareDialog({ r }: { r: ShareReq }) {
         </>
       )}
       <Fr k="Approve">
-        <span className="shFaint">{(r.approve ? r.approve === approveLocal : approvalIsLocal()) ? `recorded on ${r.owner}, at once (local approval)` : "the system's approval: a passkey or your authenticator"}</span>
+        <span className="shFaint">{r.system ? `a change to the system: a passkey or your authenticator; it takes effect on ${r.owner} once approved` : `${r.owner} is in no system: the offer is recorded on ${r.owner} and takes effect at once`}</span>
       </Fr>
       {problem && !err && (
         <p className="shFaint shProblem" role="status">
@@ -222,18 +237,36 @@ function ShareDialog({ r }: { r: ShareReq }) {
           {err}
         </p>
       )}
-      <div className="shActs">
-        {r.offer && r.offer.hosts.length > 0 && (
-          <button className="shQuiet" disabled={busy} onClick={stop}>
-            Stop sharing
+      {r.system ? (
+        <Approve
+          ask={() => ("error" in checked ? null : draft(checked.offer))}
+          action="Share"
+          disabled={!!problem}
+          onCancel={closeShareDialog}
+          onDone={done}
+          autoFocus={false}
+          left={
+            shared && (
+              <button type="button" className="shQuiet" onClick={stop}>
+                Stop sharing
+              </button>
+            )
+          }
+        />
+      ) : (
+        <div className="shActs">
+          {shared && (
+            <button className="shQuiet" disabled={busy} onClick={stop}>
+              Stop sharing
+            </button>
+          )}
+          <span className="grow" />
+          <button onClick={closeShareDialog}>Cancel</button>
+          <button className="primary" disabled={busy || !!problem} onClick={share} title={problem || undefined}>
+            {busy ? "Sharing…" : "Share"}
           </button>
-        )}
-        <span className="grow" />
-        <button onClick={closeShareDialog}>Cancel</button>
-        <button className="primary" disabled={busy || !!problem} onClick={share} title={problem || undefined}>
-          {busy ? "Sharing…" : "Share"}
-        </button>
-      </div>
+        </div>
+      )}
     </Dlg>
   );
 }
