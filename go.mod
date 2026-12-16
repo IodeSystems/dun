@@ -22,7 +22,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/gtank/ristretto255 v0.1.2
-	github.com/iodesystems/agentkit v0.52.0-rc.1
+	github.com/iodesystems/agentkit v0.52.0
 	github.com/iodesystems/bubbleteandmd v0.8.0
 	github.com/iodesystems/openai-claude-api-shim v0.7.0
 	github.com/iodesystems/poly-lsp-mcp v0.5.5
