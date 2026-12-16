@@ -491,6 +491,11 @@ func (h *Host) passkeyLocked(device []byte) *webauthn.Credential {
 // something they would not act on: a passkey that is not the signer's own,
 // or not for this system's origin.
 func (h *Host) checkSubjectLocked(c *Change) error {
+	if IsTrust(c) && c.Subject != TrustSubject(h.Keys.SignPub()) {
+		// Only this host's helper takes it, and only with this host's
+		// approval: propose it at the host it is for.
+		return ErrTrustSubject
+	}
 	if c.Op != OpSet || !strings.HasPrefix(c.Subject, PasskeyPrefix) {
 		return nil
 	}
@@ -581,7 +586,13 @@ func (h *Host) Propose(c Change, deviceDH []byte) (*Proposal, error) {
 	if len(h.props) >= maxProposals {
 		return nil, errors.New("too many changes wait for approval here")
 	}
-	p := &proposal{c: c.clone(), dh: append([]byte(nil), deviceDH...), challenge: randomBytes(32), until: h.now().Add(proposalTTL)}
+	chal := randomBytes(32)
+	if IsTrust(&c) {
+		// The helper checks the passkey itself: the challenge is bound to
+		// the change (trust.go).
+		chal = TrustChallenge(hash)
+	}
+	p := &proposal{c: c.clone(), dh: append([]byte(nil), deviceDH...), challenge: chal, until: h.now().Add(proposalTTL)}
 	h.props[string(hash)] = p
 	out := &Proposal{Hash: hash, Summary: c.Summary(), Fate: fate, Needs: []string{ApproveTOTP}, Challenge: p.challenge, Expires: p.until.UnixMilli()}
 	if cred := h.passkeyLocked(dev.Key); cred != nil {
@@ -686,6 +697,13 @@ func (h *Host) Approve(req ApproveRequest, deviceDH []byte) (*Approved, error) {
 	}
 	delete(h.props, string(req.Hash))
 	c := p.c.clone()
+	if method == ApproveTOTP && IsTrust(c) {
+		// The helper does not see the code: the proof binds the step to
+		// the change with the system's secret (trust.go).
+		var tp totpProof
+		_ = json.Unmarshal(proof, &tp)
+		proof, _ = json.Marshal(trustProof{Step: tp.Step, MAC: TrustMAC(h.f.TOTPSecret, req.Hash, tp.Step)})
+	}
 	c.Approve(h.Keys.Sign, method, proof)
 	if err := h.lg.Add(*c); err != nil {
 		return nil, err
