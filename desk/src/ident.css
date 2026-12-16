@@ -12,6 +12,3 @@
 
 /* A session window's browser chip (browser/BrowserChip.tsx). */
 /* The session's browser: the message bar's icon, in the session's colour (active). */
-.cIcon.bChip.active { color: var(--ident, var(--accent)); }
-.cIcon.bChip.active svg.globe { fill: none; stroke: currentColor; }
-.cIcon.bChip.active:hover { background: color-mix(in srgb, var(--ident, #fff) 14%, transparent); }

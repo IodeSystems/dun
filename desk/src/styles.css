@@ -462,7 +462,9 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
    around it, its top corners rounded, its bottom corners the pane's (the
    tile's radius less its 1px border). A home bar's inset goes inside. */
 .composer { padding: 0; }
-.cField { position: relative; display: flex; flex-direction: column; background: var(--cfield); border-radius: 16px 16px calc(var(--r-3) - 1px) calc(var(--r-3) - 1px); padding: var(--sp-1) var(--sp-2) max(var(--sp-1), env(safe-area-inset-bottom)) var(--sp-4); }
+/* Padding about 10px 12px 2px (docs/mockups/composer.html): the text's
+   own 8px top over 2px here, and very little below the row. */
+.cField { position: relative; display: flex; flex-direction: column; background: var(--cfield); border-radius: 16px 16px calc(var(--r-3) - 1px) calc(var(--r-3) - 1px); padding: 2px var(--sp-2) max(2px, env(safe-area-inset-bottom)) var(--sp-3); }
 .phone .cField { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .cField:focus-within { background: var(--hover); }
 .cSlash { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 5; list-style: none; margin: 0; padding: var(--sp-1); background: var(--wash); border: 1px solid var(--wash-line); border-radius: var(--r-4); box-shadow: 0 8px 24px #0008; max-height: 40vh; overflow-y: auto; }
@@ -474,7 +476,7 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .cField textarea { font-size: var(--fs-body); line-height: var(--lh-prose); border: 0; outline: 0; background: transparent; padding: var(--sp-2) var(--sp-1) 2px 0; resize: none; min-height: 0; max-height: 50vh; overflow-y: hidden; }
 /* The bar fits its tile (tiles/CBar.tsx): each item keeps its width, what
    does not fit moves into ⋮ (tiles/cbar.ts), so nothing shrinks or wraps. */
-.cBar { display: flex; align-items: center; gap: var(--sp-1); min-height: 34px; min-width: 0; position: relative; }
+.cBar { display: flex; align-items: center; gap: var(--sp-1); min-height: 36px; min-width: 0; position: relative; margin-left: -7px; }
 .cItem { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
 .cMore svg.kebab { fill: currentColor; stroke: none; }
 .cMoreBox { position: static; }
@@ -486,16 +488,70 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .cMoreGo { margin-left: auto; color: var(--faint); }
 .cMoreBack { color: var(--muted); }
 .cMoreInfo { padding: 6px var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cIcon { width: 30px; height: 30px; min-width: 30px; min-height: 30px; padding: 0; border: 0; border-radius: var(--r-2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); margin-left: -6px; }
-.cIcon:hover { color: var(--text); }
-.cIcon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
-.cMode { border: 0; background: transparent; color: var(--muted); font-size: var(--fs-ui); padding: var(--sp-1) 2px; margin-left: -4px; }
-.cMode:focus { color: var(--text); outline: 0; }
-.cSend { width: 32px; height: 32px; min-width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--line2); color: var(--muted); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; position: relative; }
-.cSend svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.cIcon { width: 34px; height: 34px; min-width: 34px; min-height: 34px; padding: 0; border: 0; border-radius: var(--r-2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); position: relative; }
+.cIcon:hover, .cIcon.on { color: var(--text); background: var(--chip); }
+.cIcon svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* The row by icon (tiles/Composer.tsx): a count inside the icon's button
+   (the cap's turns, the plan's done/total), an amber dot for what waits on
+   the person; the jobs' quiet lines in the middle; context and cost
+   stacked before Send. No borders, no boxes. */
+.cIcon.cWide { width: auto; padding: 0 6px 0 7px; gap: 3px; }
+.cCount { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.cDot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--wait); }
+.cWide .cDot { right: 3px; top: 5px; }
+.cJobs { border: 0; background: none; font-size: var(--fs-xs); color: var(--faint); padding: 6px var(--sp-2); border-radius: var(--r-2); display: inline-flex; gap: 14px; align-items: center; white-space: nowrap; }
+.cJobs:hover, .cJobs[aria-expanded=true] { background: var(--chip); color: var(--text); }
+.cJob { display: inline-flex; gap: 6px; }
+.cJobCmd { max-width: 30ch; overflow: hidden; text-overflow: ellipsis; }
+.cSpin { color: var(--wait); }
+.cUsage { display: inline-flex; gap: 3px; align-items: center; height: 36px; padding: 0 6px; font-size: 11px; line-height: 1.25; color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cUsagePct { font-size: 14px; color: var(--muted); }
+.cUsageNums { display: flex; flex-direction: column; align-items: flex-end; }
+.cUsageUsed { color: var(--muted); }
+.cUsage.warn .cUsagePct { color: var(--wait); }
+.cUsage.full .cUsagePct { color: var(--bad); }
+/* The icons' menus and panels open above their icon (right: from its
+   right edge; center: the jobs, over the middle). */
+.tmenu.cPopMenu { border: 0; background: var(--panel); width: max-content; min-width: 240px; max-width: min(440px, 92vw); max-height: min(60vh, 480px); overflow-y: auto; box-shadow: 0 8px 28px rgba(0, 0, 0, .55); }
+.tmenu.cPopMenu.cRight { left: auto; right: 0; }
+.cPopMenu button { width: 100%; min-width: 0; }
+.cPopMenu button:focus-visible, .cPopMenu button:focus { background: var(--select); outline: 0; }
+.cMoreHint { margin-left: auto; padding-left: var(--sp-3); color: var(--faint); min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cPop { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; width: 320px; max-width: min(92vw, 420px); max-height: min(60vh, 480px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 14px; background: var(--panel); border-radius: var(--r-3); box-shadow: 0 8px 28px rgba(0, 0, 0, .55); font-size: var(--fs-sm); outline: 0; }
+.cPop.cRight { left: auto; right: 0; }
+.cPop.cMid { left: 50%; transform: translateX(-50%); width: 400px; }
+.cPopHead { color: var(--muted); }
+.cPopFoot { color: var(--faint); font-size: var(--fs-xs); padding-top: var(--sp-1); }
+.cPopAsk { color: var(--wait); }
+.cModel { display: flex; flex-direction: column; gap: var(--sp-1); }
+.cModel input { border: 0; background: var(--field); width: 100%; }
+.cModel input:focus { outline: 0; background: var(--hover); }
+.cModelList { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; }
+.cModelList li { display: flex; gap: var(--sp-2); padding: 5px var(--sp-2); border-radius: var(--r-2); cursor: pointer; }
+.cModelList li.at { background: var(--select); }
+.cModelList li.cur .cModelName { color: var(--accent); }
+.cModelName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cModelNone { color: var(--faint); cursor: default; }
+.cChoices { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+.cChoices .cPopHead { flex-basis: 100%; padding-bottom: 2px; }
+.cChoices button { border: 0; padding: 3px var(--sp-2); color: var(--muted); }
+.cChoices button.on { background: var(--select); color: var(--text); }
+.cChoiceBool { display: flex; gap: var(--sp-2); align-items: center; color: var(--muted); }
+.cPlan, .cJobList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.cPlan li { display: flex; gap: 6px; color: var(--text-2); }
+.cPlan li.pending { color: var(--muted); }
+.cPlan li.completed { color: var(--faint); }
+.cPlanMark { flex: none; width: 1em; text-align: center; }
+.cJobList li { display: flex; flex-direction: column; gap: 1px; }
+.cJobList li:not(.running) { color: var(--faint); }
+.cJobList li.failed .cJobMark { color: var(--bad); }
+.cJobDetail { font-size: var(--fs-xs); color: var(--faint); padding-left: 1.6em; }
+.cDim { display: none; }
+.cSend { width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--line2); color: var(--muted); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; position: relative; }
+.cSend svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .cSend.stop svg { fill: currentColor; stroke: none; }
 .cSend.ready { background: var(--primary); color: #fff; }
-/* Stop is secondary, left of Send (the primary action stays on the right). */
+/* Stop stands where Send is while a turn runs and nothing is typed. */
 .cSend.stop { background: var(--line2); color: var(--text); }
 .cSend.stop:disabled { opacity: .5; }
 .cSend.ready:hover { background: var(--primary); filter: brightness(1.1); }

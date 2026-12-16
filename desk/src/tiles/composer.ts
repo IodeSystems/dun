@@ -1,0 +1,172 @@
+// The composer's row by icon (docs/dun-acp.md, "The composer's bar";
+// the mockups docs/mockups/composer.html and composer-mobile.html): which
+// icons a session draws, what each says, the jobs' lines, the context and
+// cost's numbers, the model's type-ahead and whether Stop stands in for
+// Send. Pure: Composer.tsx and SessionTile.tsx draw it.
+
+import type { ConfigChoice, ConfigOption, Job, Mode, PlanEntry, Usage } from "../session";
+import { currentName, layoutConfig, type ConfigLayout } from "../forms/settings";
+import { planSummary } from "../tools/plan";
+
+/** n to three significant digits: 812, 47.2k, 263k, 1.05M (a trailing
+ *  zero dropped: 12k, 1M). */
+export function sig3(n: number): string {
+  if (!Number.isFinite(n)) return "0";
+  const a = Math.abs(n);
+  if (a < 1000) return String(Math.round(n));
+  const units: [number, string][] = [
+    [1e3, "k"],
+    [1e6, "M"],
+    [1e9, "G"],
+  ];
+  let i = 0;
+  while (i < units.length - 1 && Math.abs(Number((n / units[i][0]).toPrecision(3))) >= 1000) i++;
+  const [d, u] = units[i];
+  return String(Number((n / d).toPrecision(3))) + u;
+}
+
+/** A cost as the row shows it: two decimals ($0.31, $12.40), more for
+ *  under a cent ($0.0042), "≈" for an estimate. */
+export function shortCost(c: NonNullable<Usage["cost"]>): string {
+  let s: string;
+  try {
+    const small = c.amount > 0 && c.amount < 0.01;
+    s = new Intl.NumberFormat("en-US", { style: "currency", currency: c.currency || "USD", minimumFractionDigits: 2, maximumFractionDigits: small ? 4 : 2 }).format(c.amount);
+  } catch {
+    s = `${c.amount} ${c.currency}`;
+  }
+  return (c.estimate ? "≈ " : "") + s;
+}
+
+/** The context and cost's numbers: the whole percent, the tokens used to
+ *  three digits, the cost; and the tooltip that says it all. */
+export function usageNums(u: Usage): { frac: number; pct: string; used: string; cost?: string; level: "ok" | "warn" | "full"; title: string } {
+  const frac = u.size > 0 ? Math.min(1, Math.max(0, u.used / u.size)) : 0;
+  const pct = `${Math.round(frac * 100)}%`;
+  const level = frac >= 0.9 ? "full" : frac >= 0.7 ? "warn" : "ok";
+  const cost = u.cost ? shortCost(u.cost) : undefined;
+  const title = `Context ${sig3(u.used)} of ${sig3(u.size)} (${pct})${cost ? ` · ${cost} this session${u.cost?.estimate ? " (estimated by the agent)" : ""}` : ""}`;
+  return { frac, pct, used: sig3(u.used), cost, level, title };
+}
+
+/** A span of time, short: 41s, 4m, 1h 5m. */
+export function elapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
+}
+
+/** How long a job ran (to now while it runs). */
+export function jobTime(j: Job, now: number): string {
+  const a = Date.parse(j.started);
+  const b = j.ended ? Date.parse(j.ended) : now;
+  return Number.isFinite(a) && Number.isFinite(b) ? elapsed(b - a) : "";
+}
+
+/** The jobs the middle of the row names: the running ones. */
+export const running = (jobs: Job[] | undefined): Job[] => (jobs ?? []).filter((j) => j.state === "running");
+
+/** A running job's quiet line: "make e2e · 4m". */
+export function jobLine(j: Job, now: number): string {
+  const t = jobTime(j, now);
+  return t ? `${j.cmd} · ${t}` : j.cmd;
+}
+
+/** A job's mark: ◐ running, ✓ done, ✗ failed, ■ stopped. */
+export const jobMark = (j: Job): string => ({ running: "◐", done: "✓", failed: "✗", stopped: "■" })[j.state];
+
+/** A job's detail line in the list: its time, who runs it, its step, its
+ *  exit when it failed. */
+export function jobDetail(j: Job, now: number): string {
+  const parts = [jobTime(j, now), j.owner];
+  if (j.step) parts.push(j.step);
+  if (j.state !== "running" && j.exit !== undefined && j.exit !== 0) parts.push(`exit ${j.exit}`);
+  return parts.filter(Boolean).join(" · ");
+}
+
+/** The model's choices whose name or group holds q (any case, any part),
+ *  in their order; all of them for an empty q. */
+export function filterChoices(choices: ConfigChoice[], q: string): ConfigChoice[] {
+  const t = q.trim().toLowerCase();
+  if (!t) return choices;
+  return choices.filter((c) => c.name.toLowerCase().includes(t) || (c.group ?? "").toLowerCase().includes(t));
+}
+
+/** What stands at the row's right end: Stop while a turn runs and
+ *  nothing is typed, else Send (it queues while a turn runs). */
+export const endKind = (working: boolean, canSend: boolean): "stop" | "send" => (working && !canSend ? "stop" : "send");
+
+/** The done-when check: its options (Run until, the turn cap, or an
+ *  agent's modes when it has no mode option), whether it is on, its count
+ *  (the cap's turns), whether a goal waits for the next message, and the
+ *  value its tooltip says. */
+export interface DoneWhen {
+  mode?: ConfigOption;
+  cap?: ConfigOption;
+  modes: Mode[]; // the agent's own modes, when no option is the mode
+  on: boolean;
+  count?: string;
+  pending: boolean;
+  label: string;
+}
+
+export function doneWhen(l: ConfigLayout, modes: Mode[], mode: string | undefined): DoneWhen | null {
+  const own = l.mode ? [] : modes;
+  if (!l.mode && !l.cap && own.length === 0) return null;
+  const off = (o?: ConfigOption) => !o || (o.type === "select" ? o.current === "off" || o.current === "" : !o.current);
+  const cap = l.cap?.type === "select" && /^\d+$/.test(l.cap.current) ? l.cap.current : undefined;
+  const pending = l.mode?.meta?.dun?.goalPending === true;
+  const parts: string[] = [];
+  if (l.mode) parts.push(`${l.mode.name} ${currentName(l.mode)}`);
+  if (l.cap) parts.push(cap ? `${cap} turns` : `${l.cap.name} ${currentName(l.cap)}`);
+  if (own.length) parts.push(`Mode ${own.find((m) => m.id === mode)?.name ?? mode ?? ""}`.trim());
+  if (pending) parts.push("the goal is the next message");
+  return { mode: l.mode, cap: l.cap, modes: own, on: !off(l.mode) || !!cap, count: cap, pending, label: "Done when: " + parts.join(" · ") };
+}
+
+/** The weight: the model and thinking pickers, and any other option of
+ *  the agent's; its tooltip names their values. */
+export interface Weight {
+  models: ConfigOption[];
+  levels: ConfigOption[];
+  rest: ConfigOption[];
+  label: string;
+}
+
+export function weightOf(l: ConfigLayout): Weight | null {
+  const models = l.pickers.filter((o) => o.category === "model");
+  const levels = l.pickers.filter((o) => o.category !== "model");
+  if (models.length + levels.length + l.rest.length === 0) return null;
+  const vals = [...models, ...levels].map(currentName);
+  const label = (models.length ? "Model and thinking" : levels.length ? "Thinking" : "Settings") + (vals.length ? ": " + vals.join(" · ") : "");
+  return { models, levels, rest: l.rest, label };
+}
+
+/** The plan icon's count and what it says; null for an empty plan. */
+export function planIcon(plan: PlanEntry[], asks: boolean): { count: string; label: string } | null {
+  if (plan.length === 0) return null;
+  const { done, total } = planSummary(plan);
+  return { count: `${done}/${total}`, label: `Plan: ${done} of ${total} done${asks ? ", the agent asks you" : ""}` };
+}
+
+/** Which icons the row draws, left to right. The computer always; tool
+ *  calls and MCP on their own on the desktop (on the phone they are in
+ *  the computer's menu); the jobs while one runs; the rest when there is
+ *  something behind them. */
+export function composerIcons(
+  s: { config: ConfigOption[]; modes: Mode[]; mode?: string; plan: PlanEntry[]; jobs?: Job[]; usage?: Usage; ask?: unknown },
+  phone: boolean,
+): string[] {
+  const l = layoutConfig(s.config);
+  const out = ["pc"];
+  if (!phone) out.push("tools", "mcp");
+  if (running(s.jobs).length) out.push("jobs");
+  if (doneWhen(l, s.modes, s.mode)) out.push("check");
+  if (weightOf(l)) out.push("weight");
+  if (planIcon(s.plan, !!s.ask)) out.push("plan");
+  if (s.usage) out.push("usage");
+  return out;
+}

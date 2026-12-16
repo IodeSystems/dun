@@ -1,0 +1,197 @@
+// @vitest-environment happy-dom
+// The composer's row by icon, drawn (tiles/Composer.tsx, SessionTile.tsx;
+// docs/dun-acp.md, "The composer's bar"): the icons a session has and
+// what they say, nothing open by itself, the phone's computer menu with
+// tool calls and MCP in it, Stop in Send's place while a turn runs, and
+// the model picked by typing.
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { applyNotes, newSession, toConfig, type Session } from "../session";
+import * as store from "../store";
+import * as wm from "../wm";
+import { SessionTile } from "./SessionTile";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.fetch = async () => new Response("", { status: 404 });
+
+let host: HTMLDivElement;
+let root: Root;
+let sent: [string, any][];
+beforeEach(() => {
+  localStorage.clear();
+  sent = [];
+  store.setConnForTest("box", "dun", { state: "open", request: async (m: string, p: any) => (sent.push([m, p]), {}) as any });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  store.setConnForTest("box", "dun", null);
+});
+
+const sel = (id: string, name: string, category: string, current: string, values: [string, string, string?][]) => ({
+  id,
+  name,
+  category,
+  type: "select",
+  currentValue: current,
+  // ACP's groups: { name, options } for a choice with a group.
+  options: values.map(([value, name, group]) => (group ? { name: group, options: [{ value, name }] } : { value, name })),
+});
+const dun = () =>
+  toConfig([
+    sel("model", "Model", "model", "q35", [
+      ["q35", "local-qwen4-35b-a3b", "Local"],
+      ["haiku", "claude-haiku-5-5", "Anthropic"],
+      ["sonnet", "claude-sonnet-5-5", "Anthropic"],
+    ]),
+    sel("effort", "Thinking", "thought_level", "medium", [
+      ["low", "low"],
+      ["medium", "medium"],
+      ["high", "high"],
+    ]),
+    sel("mode", "Run until", "mode", "goal", [
+      ["off", "off"],
+      ["goal", "goal"],
+    ]),
+    sel("turn_cap", "Turn cap", "_turn_cap", "20", [
+      ["off", "off"],
+      ["20", "20"],
+    ]),
+  ]);
+
+function show(over: Partial<Session> = {}, phone = false) {
+  const s = { ...applyNotes(newSession("s1", "dun", "/w/dun", "box"), [], 0), ...over };
+  store.set({ host: "box", hosts: [], conns: {}, sessions: { [s.key]: s }, wins: {}, layout: wm.empty, phone, popout: null, sidenav: true, toast: undefined, toastAction: undefined });
+  act(() => root.render(<SessionTile skey={s.key} />));
+  return s.key;
+}
+
+const bar = () => host.querySelector<HTMLElement>(".cBar")!;
+const labels = () => [...bar().querySelectorAll<HTMLElement>("[aria-label]")].map((e) => e.getAttribute("aria-label")!);
+const byLabel = (start: string) => [...bar().querySelectorAll<HTMLElement>("[aria-label]")].find((e) => e.getAttribute("aria-label")!.startsWith(start));
+const keyOn = (el: Element, k: string) => act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+const typeIn = (el: HTMLInputElement | HTMLTextAreaElement, v: string) =>
+  act(() => {
+    const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+const full: Partial<Session> = {
+  config: dun(),
+  plan: [
+    { content: "write the test", status: "completed" },
+    { content: "make it pass", status: "in_progress" },
+  ],
+  usage: { used: 47_234, size: 262_144, cost: { amount: 0.31, currency: "USD", estimate: false } },
+  jobs: [{ id: 1, cmd: "make e2e", state: "running", started: new Date(Date.now() - 4 * 60_000).toISOString(), owner: "main" }],
+};
+
+describe("the row by icon", () => {
+  it("draws dun's icons, each saying its value, with nothing open", () => {
+    show(full);
+    expect(byLabel("This computer: files, terminal in /w/dun")).toBeTruthy();
+    expect(byLabel("Tool calls")).toBeTruthy();
+    expect(byLabel("Servers and rules")).toBeTruthy();
+    expect(byLabel("Background jobs: 1 running: make e2e · 4m")).toBeTruthy();
+    expect(byLabel("Done when: Run until goal · 20 turns")!.textContent).toBe("20");
+    expect(byLabel("Model and thinking: local-qwen4-35b-a3b · medium")).toBeTruthy();
+    const plan = byLabel("Plan: 1 of 2 done")!;
+    expect(plan.textContent).toBe("1/2");
+    expect(plan.querySelector(".cDot")).toBeNull(); // nothing waits on the person
+    const u = bar().querySelector<HTMLElement>(".cUsage")!;
+    expect(u.querySelector(".cUsagePct")!.textContent).toBe("18%");
+    expect(u.querySelector(".cUsageNums")!.textContent).toBe("47.2k$0.31");
+    expect(u.title).toBe("Context 47.2k of 262k (18%) · $0.31 this session");
+    expect(host.querySelector('[role="dialog"], [role="menu"]')).toBeNull();
+    expect(byLabel("Send")).toBeTruthy();
+  });
+
+  it("draws only what has something behind it for an agent with no settings", () => {
+    show();
+    const ls = labels();
+    expect(ls.some((l) => l.startsWith("This computer"))).toBe(true);
+    expect(ls.some((l) => l.startsWith("Done when") || l.startsWith("Model") || l.startsWith("Plan") || l.startsWith("Background"))).toBe(false);
+    expect(bar().querySelector(".cUsage")).toBeNull();
+  });
+
+  it("marks the plan with a dot when the agent asks", () => {
+    show({ ...full, ask: { method: "session/request_permission", params: { toolCall: { title: "Run rm" }, options: [] }, answer: () => {} } });
+    expect(byLabel("Plan: 1 of 2 done, the agent asks you")!.querySelector(".cDot")).toBeTruthy();
+  });
+
+  it("opens the computer's menu with files and a terminal, and on the phone tool calls and MCP", () => {
+    show(full, true);
+    expect(byLabel("Tool calls")).toBeUndefined();
+    expect(byLabel("Servers and rules")).toBeUndefined();
+    act(() => byLabel("This computer")!.click());
+    const menu = host.querySelector<HTMLElement>('[role="menu"][aria-label="This computer"]')!;
+    const rows = [...menu.querySelectorAll("button")].map((b) => b.textContent);
+    expect(rows).toEqual(["Files/w/dun", "Terminalnew, in /w/dun", "Tool calls: grouped›", "MCP servers & rules"]);
+    // The phone's jobs are a count.
+    expect(byLabel("Background jobs")!.textContent).toBe("◐ 1");
+  });
+
+  it("opens the done-when menu with Run until's choices and the cap a step in", () => {
+    show(full);
+    act(() => byLabel("Done when")!.click());
+    const menu = host.querySelector<HTMLElement>('[role="menu"][aria-label="Done when"]')!;
+    const on = [...menu.querySelectorAll('[aria-checked="true"]')].map((b) => b.textContent);
+    expect(on).toEqual(["●goal"]);
+    expect(menu.querySelector('[aria-label="Turn cap: 20"]')).toBeTruthy();
+    keyOn(document.activeElement!, "Escape");
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+  });
+});
+
+describe("Stop and Send", () => {
+  it("shows Stop, not Send, while a turn runs; typing brings Send back to queue", () => {
+    show({ ...full, working: true });
+    expect(byLabel("Stop")).toBeTruthy();
+    expect(byLabel("Send")).toBeUndefined();
+    expect(byLabel("Queue")).toBeUndefined();
+    typeIn(host.querySelector("textarea")!, "and then this");
+    expect(byLabel("Stop")).toBeUndefined();
+    expect(byLabel("Queue")).toBeTruthy();
+  });
+  it("shows Send alone while idle", () => {
+    show(full);
+    expect(byLabel("Stop")).toBeUndefined();
+    expect(byLabel("Send")).toBeTruthy();
+  });
+});
+
+describe("the model's type-ahead", () => {
+  it("filters as typed, moves with ↓, picks with Enter, closes with Esc", async () => {
+    show(full);
+    act(() => byLabel("Model and thinking")!.click());
+    const input = host.querySelector<HTMLInputElement>('[role="dialog"] input[role="combobox"]')!;
+    expect(document.activeElement).toBe(input);
+    const opts = () => [...host.querySelectorAll('[role="option"]')].map((o) => o.querySelector(".cModelName")!.textContent);
+    expect(opts()).toEqual(["local-qwen4-35b-a3b", "claude-haiku-5-5", "claude-sonnet-5-5"]);
+    typeIn(input, "anthropic");
+    expect(opts()).toEqual(["claude-haiku-5-5", "claude-sonnet-5-5"]);
+    keyOn(input, "ArrowDown");
+    expect(host.querySelector('[role="option"][aria-selected="true"]')!.textContent).toContain("sonnet");
+    keyOn(input, "Enter");
+    await act(async () => {});
+    expect(sent).toContainEqual(["session/set_config_option", { sessionId: "s1", configId: "model", value: "sonnet" }]);
+    keyOn(input, "Escape");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+  });
+  it("lists the thinking choices under it", () => {
+    show(full);
+    act(() => byLabel("Model and thinking")!.click());
+    const g = host.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Thinking"]')!;
+    expect([...g.querySelectorAll('[role="radio"]')].map((b) => [b.textContent, b.getAttribute("aria-checked")])).toEqual([
+      ["low", "false"],
+      ["medium", "true"],
+      ["high", "false"],
+    ]);
+  });
+});
