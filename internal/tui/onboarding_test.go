@@ -93,7 +93,7 @@ func TestOnboarding_SetupErrorIsTheNextStep(t *testing.T) {
 func TestModelPicker_EnterSavesAltEnterDoesNot(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	cfg := dunconfig.LoadConfig()
-	cfg.PutProvider(dunconfig.ProviderConfig{Name: "work", URL: "http://llm/v1"})
+	cfg.PutProvider(dunconfig.ProviderConfig{Name: "work", URL: "http://llm/v1", AccountZDR: true}) // no ZDR question
 	if err := dunconfig.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}

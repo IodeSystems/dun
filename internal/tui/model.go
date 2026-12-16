@@ -39,7 +39,8 @@ type modelFetchMsg struct {
 	provider string
 	ids      []string
 	err      string
-	gen      int // the openModelPicker that asked; an older one's reply is dropped
+	gen      int  // the openModelPicker that asked; an older one's reply is dropped
+	noZDR    bool // its models cannot honour zero data retention (zdrconfirm.go)
 }
 
 // pickerProviders returns the providers /model lists: the saved ones, plus
@@ -248,7 +249,7 @@ func (m *tuiModel) openModelPicker(query string, have ...modelFetchMsg) tea.Cmd 
 			if len(ids) == 0 {
 				return modelFetchMsg{provider: p.Name, gen: gen, err: why + " — /model use " + p.Name + " <model-id>, or /login " + p.Name + " again"}
 			}
-			return modelFetchMsg{provider: p.Name, gen: gen, ids: ids}
+			return modelFetchMsg{provider: p.Name, gen: gen, ids: ids, noZDR: providerNoZDR(p)}
 		})
 	}
 	m.refresh()
@@ -265,6 +266,10 @@ func (m *tuiModel) addModelRows(msg modelFetchMsg) {
 		m.modelErrs = append(m.modelErrs, msg.provider+": "+msg.err)
 		return
 	}
+	if m.modelNoZDR == nil {
+		m.modelNoZDR = map[string]bool{}
+	}
+	m.modelNoZDR[msg.provider] = msg.noZDR
 	cur, had := m.selectedModel()
 	order := map[string]int{}
 	for i, p := range m.pickerProviders() {
@@ -532,11 +537,22 @@ func (m tuiModel) typeModelQuery(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // switchModel restarts the engine on provider p with model. If persist is
-// true, p and model become the saved defaults.
+// true, p and model become the saved defaults. A model that cannot honour
+// zero data retention is asked about first (zdrconfirm.go).
 func (m *tuiModel) switchModel(p dunconfig.ProviderConfig, model string, persist bool) tea.Cmd {
 	if model == "" {
 		return nil
 	}
+	if m.noZDR(p) {
+		m.confirmNoZDR(p, model, persist)
+		return nil
+	}
+	return m.switchModelData(p, model, persist, "")
+}
+
+// switchModelData is switchModel under data, the new engine's --data: ""
+// zero retention, "off" the person's confirmed pick.
+func (m *tuiModel) switchModelData(p dunconfig.ProviderConfig, model string, persist bool, data string) tea.Cmd {
 	if persist {
 		// The one writer of a pick (dunconfig.ApplyProviderOp), which the
 		// engine's /model uses too; here, not through the engine: /model
@@ -557,7 +573,7 @@ func (m *tuiModel) switchModel(p dunconfig.ProviderConfig, model string, persist
 	if persist {
 		note = "using " + model + " on " + p.Name + " · saved as default"
 	}
-	if model == m.model && p.URL == m.url { // nothing to restart
+	if model == m.model && p.URL == m.url && data == m.opts.Data { // nothing to restart
 		if persist {
 			m.appendNotice(convoEntry{collapsed: okNotice(note)})
 		} else {
@@ -589,7 +605,7 @@ func (m *tuiModel) switchModel(p dunconfig.ProviderConfig, model string, persist
 	m.skipHistory = false
 	m.refresh()
 
-	m.opts.Model, m.opts.Url, m.opts.Key = model, p.URL, p.Key
+	m.opts.Model, m.opts.Url, m.opts.Key, m.opts.Data = model, p.URL, p.Key, data
 	if !m.proc.restartWith(m.opts) {
 		m.append(StErr.Render("no session service right now — /reconnect, then switch again"))
 		m.refresh()
@@ -651,6 +667,9 @@ func (m tuiModel) modelPanel() string {
 			} else {
 				post = append(post, "in use")
 			}
+		}
+		if m.modelNoZDR[r.provider] {
+			post = append(post, noZDRMark)
 		}
 		if n := claudeNote(r.id); n != "" {
 			post = append(post, n)
@@ -912,6 +931,7 @@ func (m *tuiModel) saveProvider() tea.Cmd {
 			r.models.err = f.Why + " — /model use " + op.Name + " <model-id>, or /login " + op.Name + " again"
 			r.fail = f
 		}
+		r.models.noZDR = providerNoZDR(dunconfig.ProviderConfig{Name: op.Name, URL: op.URL})
 		return r
 	}
 }

@@ -250,6 +250,9 @@ func ProcArgs(o TuiOpts, mode string) []string {
 	if o.Url != "" {
 		args = append(args, "--url", o.Url)
 	}
+	if o.Data != "" && mode == "--engine" {
+		args = append(args, "--data", o.Data) // the confirmed pick (zdrconfirm.go)
+	}
 	if o.Docker != "" {
 		args = append(args, "--docker", o.Docker)
 	}
