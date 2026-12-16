@@ -9,3 +9,12 @@ pnpm add -D happy-dom
 pnpm run typecheck
 pnpm run test
 ```
+
+feat(desk): raw/rendered switch on the editor's status bar, markdown files only — the switch is the only new control on a markdown file (tile.test.tsx: 3 controls, the switch flips the buffer's mode); a non-markdown file keeps today's bar (2 controls, no switch). happy-dom added as a devDependency for the test's environment pragma.
+
+```sh
+set -e
+cd desk
+pnpm run typecheck
+pnpm run test
+```
