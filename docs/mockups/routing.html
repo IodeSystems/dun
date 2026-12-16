@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: sharing providers and MCP between hosts</title>
+<!-- Carl 2026-12-15: "Let's look at the sidebar design. I don't like a
+     bunch about it. Show me the sidebar mockup how you think I would like
+     it first." A guess, to react to. Colors and type are the desk's. -->
+<style>
+:root{--bg:#0e0c09;--panel:#151209;--bar:#1a160e;--sunken:#0b0906;--field:#120f0a;--hover:#241e14;--select:#302617;--line:#332c1c;--text:#eee5d2;--muted:#a89c85;--faint:#8d8168;--accent:#c49148;--primary:#9c6824;--wait:#dca95e;--ok:#9cb886;--bad:#d98a7a;--wash:#1b1f26;--chip:#2d323c;
+--mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#070604;color:var(--text);font:14px/1.45 var(--mono);padding:32px;display:flex;flex-direction:column;gap:28px}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:400}
+p.note{margin:6px 0 0;color:var(--faint);font-size:13px;max-width:100ch}
+.row{display:flex;gap:40px;flex-wrap:wrap;align-items:flex-start}
+.cap{font-size:13px;color:var(--muted);margin:0 0 8px;max-width:400px}
+.nav{width:248px;height:900px;background:var(--panel);display:flex;flex-direction:column;font-size:14px}
+.top{display:flex;align-items:center;gap:2px;padding:8px 6px 6px}
+.ib{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;color:var(--muted);border-radius:6px;padding:0}
+.ib:hover{background:var(--hover);color:var(--text)}
+.ib svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.find{flex:1;display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;color:var(--faint);font-size:13px;border-radius:6px}
+.find:hover{background:var(--hover)}
+.find kbd{margin-left:auto;font:inherit;font-size:11px;color:var(--faint)}
+.list{flex:1;overflow:hidden;padding:4px 0}
+.grp{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 4px;color:var(--faint);font-size:12px}
+.grp .add{opacity:0}
+.grp:hover .add{opacity:1}
+.s{display:flex;align-items:center;gap:8px;padding:5px 14px;min-height:30px;color:var(--text)}
+.s:hover{background:var(--hover)}
+.s.on{background:var(--select)}
+.s .g{width:12px;text-align:center;flex:none;font-size:11px}
+.s .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s .w{font-size:12px;color:var(--faint);white-space:nowrap}
+.s.idle .n{color:var(--muted)}
+.wait{color:var(--wait)}.run{color:var(--wait)}.sch{color:var(--faint)}
+.more{display:block;padding:6px 14px 4px 34px;color:var(--faint);font-size:12px}
+.foot{display:flex;align-items:center;gap:12px;padding:8px 14px 10px;font-size:12px;color:var(--faint)}
+.foot .h{display:inline-flex;align-items:center;gap:5px}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.grow{flex:1}
+.phone{width:390px;height:844px;background:var(--panel);display:flex;flex-direction:column;font-size:15px;position:relative}
+.phone .s{min-height:44px;padding:8px 16px}
+.phone .grp{padding:14px 16px 6px}
+.phone .top{padding:10px 8px}
+.phone .ib{width:44px;height:44px}
+.phone .find{height:44px;font-size:14px}
+.phone .foot{padding:10px 16px 18px;font-size:13px}
+img.today{width:248px;height:900px;object-fit:cover;object-position:top}
+.tip{position:absolute;background:var(--bar);padding:8px 10px;font-size:12px;color:var(--muted);box-shadow:0 6px 20px rgba(0,0,0,.5)}
+</style>
+<style>
+.s{display:grid;grid-template-columns:16px 1fr auto;grid-template-rows:auto auto;column-gap:8px;row-gap:0;padding:6px 12px 6px 14px;align-items:center}
+.s .st{grid-row:1;grid-column:1;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.s .n{grid-row:1;grid-column:2;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s .f{color:var(--faint)}
+.s .c{grid-row:1;grid-column:3;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+.s .l{grid-row:2;grid-column:2 / 4;font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s.quiet .n{color:var(--muted)}
+.s.hov{background:var(--hover)}
+.st.wait{color:var(--wait)}.st.run{color:var(--wait)}.st.sch{color:var(--muted)}.st.ok{color:var(--ok)}.st.idle{color:var(--faint)}.st.bad{color:var(--bad)}
+.grp{padding:14px 14px 4px;font-size:12px;color:var(--faint)}
+.grp.wait{color:var(--wait)}
+.more{padding:8px 14px 4px 38px}
+.tot{font-size:12px;color:var(--faint)}
+.ib.sm{width:26px;height:26px}.ib.sm svg{width:15px;height:15px}
+.nav{width:280px;height:960px}
+.phone .s{padding:8px 16px;min-height:52px}
+.phone .s .l{font-size:13px}
+.hact{grid-row:1;grid-column:3;display:flex;gap:2px}
+.hact .ib{width:22px;height:22px}.hact svg{width:14px;height:14px}
+</style>
+<style>
+.nav{width:300px;height:980px}
+.zone{display:flex;flex-direction:column;min-height:0}
+.ztop{flex:1;overflow:hidden}
+.split{height:5px;flex:none;cursor:row-resize;position:relative}
+.split::after{content:"";position:absolute;left:0;right:0;top:2px;height:1px;background:var(--line)}
+.sec .hd{display:flex;align-items:center;gap:6px;padding:9px 12px 4px 8px;font-size:12px;color:var(--faint);cursor:pointer}
+.sec .hd svg.ch{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;transition:transform .1s}
+.sec.open .hd svg.ch{transform:rotate(90deg)}
+.sec .hd .k{margin-left:auto;font-variant-numeric:tabular-nums}
+.sec .hd .act{opacity:0;display:flex;gap:2px}
+.sec .hd:hover .act{opacity:1}
+.sec .hd .act .ib{width:20px;height:20px}.sec .hd .act svg{width:13px;height:13px}
+.sec:not(.open) .bd{display:none}
+.sec.wait .hd{color:var(--wait)}
+.s{padding:5px 12px 5px 26px}
+.b{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 26px;font-size:13px;min-height:26px}
+.b .bi{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;color:var(--faint);flex:none}
+.b .t{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.b .m{font-size:12px;color:var(--faint);white-space:nowrap}
+.b .dot{flex:none}
+.b.sub{padding-left:42px;color:var(--muted)}
+.foot span{white-space:nowrap}.foot{gap:10px}
+.phone .s{padding:8px 16px 8px 30px}
+.phone .sec .hd{padding:12px 16px 6px 10px;font-size:13px}
+.phone .b{padding:8px 16px 8px 30px;min-height:40px;font-size:14px}
+</style><style>
+/* Tighter: the status icon sits in the chevron's column, 11px; the second line runs from the icon's left edge. */
+.s{grid-template-columns:12px 1fr auto;column-gap:6px;padding:4px 10px 4px 8px}
+.s .st{width:11px;height:11px;stroke-width:2;justify-self:center}
+.s .l{grid-column:1 / 4}
+.b{padding:3px 10px 3px 8px;gap:6px}
+.b .bi{width:12px;height:12px}
+.b .dot{margin:0 2.5px}
+.b.sub{padding-left:26px}
+.sec .hd{padding:8px 10px 3px 8px}
+.phone .s{padding:7px 14px 7px 10px;grid-template-columns:14px 1fr auto}
+.phone .s .st{width:13px;height:13px}
+.phone .b{padding:7px 14px 7px 10px}
+.phone .sec .hd{padding:11px 14px 5px 10px}
+</style><style>
+.win{width:1180px;min-height:300px;background:var(--panel);display:grid;grid-template-columns:280px 1fr;font-size:14px}
+.hl{background:var(--sunken);padding:8px 0;display:flex;flex-direction:column}
+.hr{display:grid;grid-template-columns:12px 1fr auto;column-gap:6px;padding:6px 10px 6px 10px;align-items:center}
+.hr .dot{justify-self:center}
+.hr .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hr .m{font-size:12px;color:var(--faint);white-space:nowrap}
+.hr .l{grid-column:1/4;font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hr.on{background:var(--select)}
+.hr.off .nm{color:var(--muted)}
+.add{margin-top:auto;padding:10px;font-size:12px;color:var(--faint)}
+.add b{color:var(--muted);font-weight:400}
+.dt{padding:14px 22px;overflow:hidden;display:flex;flex-direction:column;gap:2px}
+.dh{display:flex;align-items:baseline;gap:10px;padding-bottom:6px}
+.dh h3{margin:0;font-size:17px;font-weight:600}
+.dh .m{color:var(--faint);font-size:13px}
+.dh .tools{margin-left:auto;display:flex;gap:2px}
+.up{display:flex;align-items:center;gap:10px;padding:6px 0 8px;color:var(--wait);font-size:13px}
+.btn{font:inherit;font-size:13px;background:var(--primary);color:#fff;border:0;border-radius:6px;padding:5px 12px}
+.btn.q{background:none;color:var(--muted);padding:5px 8px}
+.sec .hd{padding:10px 0 4px}
+.sec .k{margin-left:auto}
+.r{display:grid;grid-template-columns:16px 1fr auto auto;column-gap:10px;align-items:center;padding:5px 0 5px 4px;min-height:30px}
+.r .bi{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;color:var(--faint)}
+.r .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r .t i{font-style:normal;color:var(--faint)}
+.r .m{font-size:12px;color:var(--faint);white-space:nowrap}
+.r .a{opacity:0;font-size:12px;color:var(--accent)}
+.r:hover,.r.hov{background:var(--hover)}
+.r.hov .a{opacity:1}
+.star{color:var(--wait)}
+.warn{color:var(--wait)}
+.why{color:var(--muted);font-size:13px;padding:8px 0;max-width:70ch}
+code{font:inherit;color:var(--text);background:var(--field);padding:1px 5px;border-radius:4px}
+.phone{font-size:15px;height:620px}
+.phone .hr{padding:10px 14px;min-height:56px}
+.phone .r{padding:9px 14px 9px 14px;min-height:44px}
+.phone .sec .hd{padding:12px 14px 5px}
+.ptop{display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:16px}
+.ptop .back{color:var(--accent);font-size:15px}
+img.today{width:1180px;height:auto}
+</style><style>
+.hw{width:760px;background:var(--panel);font-size:14px;display:flex;flex-direction:column}
+.tab{display:flex;align-items:center;gap:8px;height:36px;padding:0 6px 0 12px;background:var(--bar);font-size:13px}
+.tab .dot{flex:none}
+.tab .grow{flex:1}
+.tab .ib{width:26px;height:26px}.tab .ib svg{width:14px;height:14px}
+.hb{padding:12px 18px 14px}
+.hh{display:flex;align-items:baseline;gap:10px}
+.hh h3{margin:0;font-size:17px}
+.hh .m{color:var(--faint);font-size:13px}
+.hh .tools{margin-left:auto;display:flex;gap:2px;align-self:center}
+.gw{display:flex;align-items:center;gap:10px;padding:6px 0 4px;font-size:13px;color:var(--muted)}
+.gw .grow{flex:1}
+.gw.warn{color:var(--wait)}
+.r{grid-template-columns:16px 1fr auto auto;padding:4px 0 4px 2px;min-height:28px}
+.r .st{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2;justify-self:center}
+.r.off .t{color:var(--faint)}
+.r.off .t s{text-decoration:none}
+.tg{display:inline-flex;width:26px;height:14px;border-radius:7px;background:var(--chip);position:relative;vertical-align:middle}
+.tg::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--faint)}
+.tg.on{background:var(--primary)}.tg.on::after{left:14px;background:#fff}
+.r .a{opacity:1;color:var(--faint)}
+.r .a b{color:var(--accent);font-weight:400}
+.sec .hd{padding:12px 0 3px}
+.step{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:start;padding:10px 0}
+.step .n{width:20px;height:20px;border-radius:50%;background:var(--chip);color:var(--muted);font-size:12px;display:flex;align-items:center;justify-content:center}
+.step.ok .n{background:none;color:var(--ok)}
+.step.now .n{background:var(--primary);color:#fff}
+.step .t b{font-weight:400;color:var(--text)}
+.step .t div{font-size:12px;color:var(--faint);margin-top:2px}
+.step.todo{opacity:.55}
+pre.line{margin:8px 0 0;background:var(--field);padding:8px 10px;border-radius:6px;font:12px var(--mono);color:var(--text);white-space:pre-wrap}
+.phone{height:auto;min-height:0}
+.phone .hb{padding:8px 14px}
+.phone .r{min-height:42px}
+</style><style>
+.pill{font-size:12px;color:var(--faint)}
+.to{color:var(--muted)}
+.dlg{width:520px;background:var(--bar);padding:16px 18px;box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:14px}
+.dlg h3{margin:0 0 10px;font-size:15px}
+.fr{display:grid;grid-template-columns:120px 1fr;gap:8px;padding:6px 0;align-items:center}
+.fr .k{color:var(--faint);font-size:13px}
+.chk{display:inline-flex;align-items:center;gap:6px;margin-right:14px}
+.box{flex:none;width:13px;height:13px;border-radius:3px;background:var(--chip);display:inline-block}
+.box.on{background:var(--primary)}
+.fld{background:var(--field);padding:5px 8px;border-radius:5px;display:inline-block;min-width:80px}
+.acts{display:flex;justify-content:flex-end;gap:8px;padding-top:12px}
+.map{width:760px;height:330px;background:var(--panel);position:relative}
+.node{position:absolute;padding:8px 12px;background:var(--bar);border-radius:8px;font-size:13px;line-height:1.5}
+.node b{font-weight:600}
+.node div{color:var(--faint);font-size:12px}
+svg.lines{position:absolute;inset:0;width:100%;height:100%}
+svg.lines path{fill:none;stroke-width:1.5}
+.lbl{position:absolute;font-size:11px;color:var(--muted);background:var(--panel);padding:0 4px}
+</style></head>
+<body><svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7.5 10l2.5 2-2.5 2M12 14.5h4"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/></symbol>
+<symbol id="i-agent" viewBox="0 0 16 16"><rect x="3" y="4" width="10" height="9" rx="2"/><path d="M8 2v2M6 8h.01M10 8h.01"/></symbol>
+<symbol id="i-model" viewBox="0 0 16 16"><path d="M5.5 6.5a2.5 2.5 0 0 1 5 0M4.5 7h7l1 6h-9z"/></symbol>
+<symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z"/></symbol>
+<symbol id="i-sess" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></symbol>
+<symbol id="i-run" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"/></symbol>
+<symbol id="s-wait" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.6M8 10.9v.3"/></symbol>
+<symbol id="s-plan" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" opacity=".35"/><path d="M8 2a6 6 0 0 1 5.2 9"/></symbol>
+<symbol id="s-idle" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></symbol>
+<symbol id="s-done" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M5.3 8.2l1.8 1.8 3.6-3.8"/></symbol>
+<symbol id="s-run" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"/></symbol><symbol id="i-job" viewBox="0 0 16 16"><path d="M3 4h10M3 8h6M3 12h8"/></symbol>
+<symbol id="i-pop" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8 8M18 14v5H5V6h5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</svg>
+<header><h1>Sharing providers and MCP servers between hosts</h1>
+<p class="note">Carl 2026-12-15: a host exposes an MCP server to any of the other hosts; each of those chooses to use it for the whole host, one project or one session. One rule for providers and servers: the thing runs on the host that has it (its key, its token, its network), and other hosts call it there. Nothing secret is copied. A share is off until the owning host turns it on, for named hosts, with a TOTP approval like any change to the system. Calls travel host to host over the paired dund peer link (or the relay when there is no direct path); the desk does not need to be open.</p></header>
+<section><div class="row"><div><p class="cap">The host that owns them: what it shares and with whom; what it uses from others.</p><div class="hw"><div class="tab"><span class="dot" style="background:var(--ok)"></span><span>desktop</span><span class="grow"></span></div><div class="hb">
+<div class="hh"><h3>desktop</h3><span class="m">192.168.1.76 · this gateway</span></div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>Providers</span><span class="k">2</span></div><div class="bd"><div class="r "><svg class="bi"><use href="#i-model"/></svg><span class="t">corrallm <i>· local gateway, 14 models · ZDR vouched</i></span><span class="m"><span class="to">shared with hz, mac</span> · hz $1.21 today</span><span class="a"></span></div><div class="r "><svg class="bi"><use href="#i-model"/></svg><span class="t">openrouter <i>· key here</i></span><span class="m">not shared</span><span class="a"><b>Share…</b></span></div></div></div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>MCP servers</span><span class="k">3</span></div><div class="bd"><div class="r "><svg class="bi"><use href="#i-plug"/></svg><span class="t">github <i>· http · token here</i></span><span class="m"><span class="to">shared with hz</span></span><span class="a"></span></div><div class="r "><svg class="bi"><use href="#i-plug"/></svg><span class="t">bash <i>· stdio</i></span><span class="m">this host only</span><span class="a"></span></div><div class="r "><svg class="bi"><use href="#i-plug"/></svg><span class="t">jira <i>· runs on office</i></span><span class="m"><span class="to">from office</span> · 18 ms</span><span class="a"></span></div></div></div>
+</div></div></div>
+<div><p class="cap">A host that uses them: where each comes from, how it gets there, and the cap.</p><div class="hw"><div class="tab"><span class="dot" style="background:var(--ok)"></span><span>hz</span><span class="grow"></span></div><div class="hb">
+<div class="hh"><h3>hz</h3><span class="m">192.168.1.160</span></div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>Providers</span><span class="k">1</span></div><div class="bd"><div class="r "><svg class="bi"><use href="#i-model"/></svg><span class="t">corrallm <i>· from desktop · its key stays there</i></span><span class="m">peer link · 3 ms · cap $5/day</span><span class="a"></span></div></div></div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>MCP servers</span><span class="k">3</span></div><div class="bd"><div class="r"><svg class="bi"><use href="#i-plug"/></svg><span class="t">github <i>· from desktop</i></span><span class="m">every session · scripted · 6 ms</span><span class="a"></span></div><div class="r"><svg class="bi"><use href="#i-plug"/></svg><span class="t">jira <i>· from office</i></span><span class="m">~/src/horizon · inline</span><span class="a"></span></div><div class="r"><svg class="bi"><use href="#i-plug"/></svg><span class="t">bash <i>· stdio</i></span><span class="m">this host only</span><span class="a"></span></div></div></div><div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>Offered to hz</span><span class="k">1</span></div><div class="bd"><div class="r"><svg class="bi"><use href="#i-plug"/></svg><span class="t">linear <i>· from desktop · not used yet</i></span><span class="m"></span><span class="a"><b>Use on hz…</b></span></div></div></div><div class="r"><span></span><span class="t" style="font-size:12px;color:var(--faint)">When desktop is offline its providers and servers say so in the composer's model list; nothing switches by itself.</span></div>
+</div></div></div></div></section>
+<section><div class="row"><div><p class="cap">Share…: who, which models, a daily cap per host, and the approval. Primary on the right.</p><div class="dlg"><h3>Share openrouter from desktop</h3>
+<div class="fr"><span class="k">With</span><span><span class="chk"><span class="box on"></span>hz</span><span class="chk"><span class="box"></span>mac</span><span class="chk"><span class="box"></span>pi5</span></span></div>
+<div class="fr"><span class="k">Models</span><span><span class="fld">all · or pick…</span></span></div>
+<div class="fr"><span class="k">Cap</span><span><span class="fld">$5</span> a day for each host · then they're refused</span></div>
+<div class="fr"><span class="k">Data</span><span>the session's ZDR setting travels with each call; desktop refuses what it can't honour</span></div>
+<div class="fr"><span class="k">Approve</span><span><span class="fld" style="letter-spacing:3px">_ _ _ _ _ _</span> <span class="pill">authenticator, or tap on another device</span></span></div>
+<div class="acts"><button class="btn q">Cancel</button><button class="btn">Share</button></div></div></div>
+<div><p class="cap">The host that is offered a server picks where it applies: the same three scopes a server set up on hz has.</p><div class="dlg" style="width:440px"><h3>Use linear (from desktop) on hz</h3>
+<div class="fr"><span class="k">For</span><span style="display:flex;flex-direction:column;gap:6px">
+<span class="chk"><span class="box on" style="border-radius:50%"></span>every session on hz</span>
+<span class="chk"><span class="box" style="border-radius:50%"></span>one folder · <span class="fld">~/src/horizon</span></span>
+<span class="chk"><span class="box" style="border-radius:50%"></span>one session · <span class="fld">cert renewals</span></span></span></div>
+<div class="fr"><span class="k">Mode</span><span style="display:flex;flex-direction:column;gap:6px">
+<span class="chk"><span class="box on" style="border-radius:50%"></span>scripted · reached from bash (dunctl mcp)</span>
+<span class="chk"><span class="box" style="border-radius:50%"></span>inline · its tools in the tool list</span></span></div>
+<div class="fr"><span class="k">Runs</span><span>on desktop, with desktop's token; hz only calls it</span></div>
+<div class="acts"><button class="btn q">Cancel</button><button class="btn">Use it</button></div></div></div>
+<div><p class="cap">The system at a glance (the Hosts section's ⋯ → Map): who uses what, and by which path.</p><div class="map">
+<svg class="lines"><path d="M190 90 C 330 90, 430 90, 560 90" stroke="var(--accent)"/><path d="M190 110 C 300 200, 420 250, 560 250" stroke="var(--accent)"/><path d="M640 120 L 640 220" stroke="var(--muted)" stroke-dasharray="4 4"/></svg>
+<div class="node" style="left:40px;top:62px"><b>desktop</b><div>corrallm · github</div></div>
+<div class="node" style="left:560px;top:62px"><b>hz</b><div>uses corrallm, github</div></div>
+<div class="node" style="left:560px;top:222px"><b>mac</b><div>uses corrallm</div></div>
+<div class="node" style="left:40px;top:222px"><b>office</b><div>jira (its LAN only)</div></div>
+<svg class="lines"><path d="M150 222 C 150 160, 160 140, 170 120" stroke="var(--muted)"/></svg>
+<div class="lbl" style="left:330px;top:80px">corrallm, github · peer link</div>
+<div class="lbl" style="left:330px;top:200px">corrallm · via relay</div>
+<div class="lbl" style="left:160px;top:160px">jira → desktop</div>
+<div class="lbl" style="left:648px;top:162px">mac ↔ hz: nothing shared</div>
+</div></div></div></section>
+<section><h2>Open questions</h2><p class="note">1. Cost: spend is counted where the call runs (desktop's provider) and shown on both sides; the cap is the owner's. · 2. Exposing is to hosts, by name; using is the receiving host's choice of scope (host, project, session) and mode (scripted, the default, or inline), per edge. · 3. When the owner is offline: the model list marks it, a session on it pauses and asks; no silent fallback to another provider (it could cost more: the upgrade rule). · 4. ZDR: travels with the call; the owner's vouch decides. · 5. The desk's own gateway relay (/h/) stays for the desk; host-to-host calls use the peer link, not /h/.</p></section>
+</body></html>
