@@ -392,7 +392,7 @@ export function Jobs({ s, compact }: { s: Session; compact?: boolean }) {
           </span>
         ) : (
           run.map((j) => (
-            <span key={j.id} className="cJob">
+            <span key={`${j.owner}:${j.id}`} className="cJob">
               <span className="cSpin">◐</span>
               <span className="cJobCmd">{j.cmd}</span>
               {jobTime(j, now) && <span>· {jobTime(j, now)}</span>}
@@ -409,7 +409,7 @@ export function Jobs({ s, compact }: { s: Session; compact?: boolean }) {
           <span className="cPopHead">Background jobs · {run.length} running</span>
           <ul className="cJobList">
             {(s.jobs ?? []).map((j) => (
-              <li key={j.id} className={j.state}>
+              <li key={`${j.owner}:${j.id}`} className={j.state}>
                 <span>
                   <span className={j.state === "running" ? "cSpin" : "cJobMark"}>{jobMark(j)}</span> {j.cmd}
                 </span>
