@@ -54,7 +54,12 @@ import (
 //     endpoint it came from, so a refresh needs no discovery;
 //   - refresh before expiry (in Authorization, with oauthSkew) and on a 401;
 //     when refresh is impossible, the interactive login again — bounded by
-//     oauthLoginTimeout, never forever.
+//     oauthLoginTimeout, never forever;
+//   - every refresh, 401 and login runs under the token file's lock
+//     (<id>.json.lock, flock), across processes: whoever takes it re-reads
+//     the file first and uses a token another process just wrote, so a
+//     server that rotates refresh tokens sees one refresh, and one login
+//     serves every process waiting on the lock.
 
 // DefaultRedirectPort is the loopback port of the redirect URI when a
 // spec names none. Fixed rather than random because Snowflake and others
@@ -64,6 +69,9 @@ const DefaultRedirectPort = 33418
 // oauthLoginTimeout bounds one interactive login: the person has this long
 // to finish in the browser. A var for tests.
 var oauthLoginTimeout = 5 * time.Minute
+
+// logoutLockWait is how long a logout waits for the token file's lock.
+const logoutLockWait = 5 * time.Second
 
 // oauthSkew refreshes a token this long before it expires, so a request does
 // not set out with a token that expires on the way.
@@ -149,9 +157,14 @@ type Client struct {
 	open   func(string) error
 	now    func() time.Time
 
+	// Lock order: the token file's lock (lock), then loginMu, then mu. mu
+	// is never held while waiting on the file's lock, so Status does not
+	// wait out another process's login.
 	mu     sync.Mutex
 	tok    *oauthToken
 	tokMod time.Time // the file's mtime when tok was read
+	// sent is the Authorization last handed out: what a 401 refused.
+	sent string
 	// deadRefresh is a refresh token the server refused: not tried again.
 	deadRefresh string
 	// auto is the client dun chose when the spec names none (oauthauto.go):
@@ -274,52 +287,152 @@ func (c *Client) save(t *oauthToken) error {
 	return nil
 }
 
+// reload is the stored token read again, whatever the file's mtime says:
+// under the file's lock, what another process wrote is what counts. Caller
+// holds mu.
+func (c *Client) reload() *oauthToken {
+	c.tok, c.tokMod = nil, time.Time{}
+	return c.current()
+}
+
+// onDisk is the token file as it is now, without touching the cache; nil
+// when there is none.
+func (c *Client) onDisk() *oauthToken {
+	b, err := os.ReadFile(c.path)
+	if err != nil {
+		return nil
+	}
+	var t oauthToken
+	if json.Unmarshal(b, &t) != nil {
+		return nil
+	}
+	return &t
+}
+
+// lockWaitHook, when set (a test), runs when the token file's lock is held
+// by another and this client is about to wait for it.
+var lockWaitHook func()
+
+// lock takes the token file's cross-process lock, <id>.json.lock: an flock,
+// so a process that dies drops it, and two opens in one process exclude
+// each other too. It waits until ctx ends; onWait, when set, runs first if
+// another holds it.
+func (c *Client) lock(ctx context.Context, onWait func()) (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
+		return nil, err
+	}
+	lp := c.path + ".lock"
+	unlock, ok, err := fsutil.TryLockFile(lp)
+	if err != nil || ok {
+		return unlock, err
+	}
+	if lockWaitHook != nil {
+		lockWaitHook()
+	}
+	if onWait != nil {
+		onWait()
+	}
+	return fsutil.LockFileContext(ctx, lp)
+}
+
+// settle, with the file's lock held, is a usable Authorization: the stored
+// token re-read (another process may have refreshed it or logged in) when it
+// is fresh and not the one a server refused (rejected; "" refuses none),
+// else a refresh of it. ok is false when neither works.
+func (c *Client) settle(ctx context.Context, rejected string) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := c.reload()
+	if t == nil {
+		return "", false
+	}
+	if v, _ := c.value(t); c.fresh(t) && "Bearer "+v != rejected {
+		c.sent = "Bearer " + v
+		return c.sent, true
+	}
+	if !c.canRefresh(t) {
+		return "", false
+	}
+	nt, err := c.refresh(ctx, t)
+	if err != nil {
+		return "", false
+	}
+	// Just issued: good until it expires, even when its whole life is
+	// shorter than the skew.
+	if v, exp := c.value(nt); v != "" && (exp.IsZero() || c.now().Before(exp)) {
+		c.sent = "Bearer " + v
+		return c.sent, true
+	}
+	return "", false
+}
+
 // Authorization is mcpmgr's per-request hook: "Bearer <token>", refreshed
 // first when it is about to expire. With no usable token it sends none, and
 // the server's 401 runs OnUnauthorized.
 func (c *Client) Authorization(ctx context.Context) (string, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	t := c.current()
 	if t == nil {
+		c.mu.Unlock()
 		return "", nil
 	}
 	if c.fresh(t) {
 		v, _ := c.value(t)
-		return "Bearer " + v, nil
+		c.sent = "Bearer " + v
+		c.mu.Unlock()
+		return c.sent, nil
 	}
-	if c.canRefresh(t) {
-		// Just issued: good until it expires, even when its whole life is
-		// shorter than the skew.
-		if nt, err := c.refresh(ctx, t); err == nil {
-			if v, exp := c.value(nt); v != "" && (exp.IsZero() || c.now().Before(exp)) {
-				return "Bearer " + v, nil
+	can := c.canRefresh(t)
+	c.mu.Unlock()
+	if !can {
+		return "", nil
+	}
+	// The refresh runs under the file's lock; a login in another process
+	// holds it, bounded as that login is.
+	lctx, cancel := context.WithTimeout(ctx, oauthLoginTimeout)
+	unlock, err := c.lock(lctx, nil)
+	cancel()
+	if err != nil {
+		return "", nil
+	}
+	defer unlock()
+	v, _ := c.settle(ctx, "")
+	return v, nil
+}
+
+// OnUnauthorized is mcpmgr's 401 hook: a token another process stored since,
+// else a refresh, else log in again.
+func (c *Client) OnUnauthorized(ctx context.Context, wwwAuthenticate string) error {
+	c.mu.Lock()
+	rejected := c.sent
+	if rejected == "" {
+		if t := c.current(); t != nil {
+			if v, _ := c.value(t); v != "" {
+				rejected = "Bearer " + v
 			}
 		}
 	}
-	return "", nil
-}
-
-// OnUnauthorized is mcpmgr's 401 hook: refresh, else log in again.
-func (c *Client) OnUnauthorized(ctx context.Context, wwwAuthenticate string) error {
-	c.mu.Lock()
-	t := c.current()
-	refreshed := false
-	if c.canRefresh(t) {
-		_, err := c.refresh(ctx, t)
-		refreshed = err == nil
-	}
-	justLoggedIn := !c.lastLogin.IsZero() && c.now().Sub(c.lastLogin) < 30*time.Second
 	c.mu.Unlock()
-	if refreshed {
+	lctx, cancel := context.WithTimeout(ctx, oauthLoginTimeout)
+	unlock, err := c.lock(lctx, nil)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("%s: the token file's lock: %w", c.id, err)
+	}
+	_, ok := c.settle(ctx, rejected)
+	unlock()
+	if ok {
 		return nil
 	}
+	c.mu.Lock()
+	justLoggedIn := !c.lastLogin.IsZero() && c.now().Sub(c.lastLogin) < 30*time.Second
+	c.mu.Unlock()
 	// A server that refuses the token it was just given will refuse the
 	// next one too: say so rather than open the browser on every request.
 	if justLoggedIn {
 		return fmt.Errorf("%s refused the token from the login just made — check oauth scopes, audience, resource and send", c.id)
 	}
-	return c.Login(ctx, wwwAuthenticate)
+	return c.login(ctx, wwwAuthenticate, true, rejected)
 }
 
 // ensure gets a usable token before the server is connected, so the
@@ -343,7 +456,7 @@ func (c *Client) Ensure(ctx context.Context) error {
 		}
 		www = p.WWW
 	}
-	return c.Login(ctx, www)
+	return c.login(ctx, www, true, "")
 }
 
 // asInfo is what a login found by discovery.
@@ -445,7 +558,6 @@ func loopback(h string) bool {
 	return err == nil && a.IsLoopback()
 }
 
-
 // resourceParam applies the spec's resource setting to the discovered one.
 func (c *Client) resourceParam(discovered string) string {
 	switch c.spec.Resource {
@@ -502,13 +614,59 @@ func (c *Client) authMethod(supported []string) string {
 }
 
 // Login runs the interactive flow and stores the token. wwwAuthenticate is
-// the 401 that asked for it, or "".
-func (c *Client) Login(ctx context.Context, wwwAuthenticate string) (err error) {
+// the 401 that asked for it, or "". It is the person's ask (/mcp login): it
+// logs in even when a token is stored.
+func (c *Client) Login(ctx context.Context, wwwAuthenticate string) error {
+	return c.login(ctx, wwwAuthenticate, false, "")
+}
+
+// login is Login under the token file's lock. A login running in another
+// process holds the lock: this one waits for it (as long as a login may
+// take, oauthLoginTimeout), shown as a login another session started.
+// ifNeeded (a 401, Ensure): a token that lands meanwhile, usable and not
+// rejected, is the answer, and nobody is asked to log in again.
+func (c *Client) login(ctx context.Context, wwwAuthenticate string, ifNeeded bool, rejected string) error {
+	waited := false
+	lctx, cancel := context.WithTimeout(ctx, oauthLoginTimeout)
+	unlock, err := c.lock(lctx, func() {
+		// This client's own login (another request on it) has shown its URL
+		// already; only another process's is news.
+		if !c.loggingIn.Load() && c.notify != nil {
+			c.notify(c.id, "")
+			waited = true
+		}
+	})
+	timedOut := lctx.Err() != nil
+	cancel()
+	if err != nil {
+		if timedOut {
+			err = fmt.Errorf("another login to %s did not finish within %s — /mcp login %s to try again", c.id, oauthLoginTimeout, c.id)
+		}
+		if waited && c.Ended != nil {
+			c.Ended(c.id, err)
+		}
+		return err
+	}
+	defer unlock()
+	if ifNeeded {
+		if _, ok := c.settle(ctx, rejected); ok {
+			if waited && c.Ended != nil {
+				c.Ended(c.id, nil)
+			}
+			return nil
+		}
+	}
+	return c.loginLocked(ctx, wwwAuthenticate, waited)
+}
+
+// loginLocked is the interactive flow; the caller holds the file's lock.
+// shown: a wait for another login was shown already, so Ended is owed.
+func (c *Client) loginLocked(ctx context.Context, wwwAuthenticate string, shown bool) (err error) {
 	c.loginMu.Lock()
 	defer c.loginMu.Unlock()
 	c.loggingIn.Store(true)
 	defer c.loggingIn.Store(false)
-	c.loginShown = false
+	c.loginShown = shown
 	defer func() {
 		if c.loginShown && c.Ended != nil {
 			c.Ended(c.id, err)
@@ -862,8 +1020,10 @@ func (c *Client) tokenRequest(ctx context.Context, endpoint, method string, form
 }
 
 // refresh trades the refresh token for a new token and stores it. A refusal
-// marks the refresh token dead, so the next 401 goes to a login. Caller
-// holds mu.
+// marks the refresh token dead, so the next 401 goes to a login — unless
+// the file holds another refresh token by then: a writer that took no lock
+// (an older dun) rotated it, and the refusal says nothing of the new one.
+// Caller holds the file's lock and mu.
 func (c *Client) refresh(ctx context.Context, t *oauthToken) (*oauthToken, error) {
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {t.RefreshToken}}
 	if t.Resource != "" {
@@ -871,7 +1031,9 @@ func (c *Client) refresh(ctx context.Context, t *oauthToken) (*oauthToken, error
 	}
 	tr, err := c.tokenRequest(ctx, t.TokenEndpoint, t.AuthMethod, form)
 	if err != nil {
-		c.deadRefresh = t.RefreshToken
+		if d := c.onDisk(); d == nil || d.RefreshToken == t.RefreshToken {
+			c.deadRefresh = t.RefreshToken
+		}
 		return nil, err
 	}
 	nt := *t
@@ -891,6 +1053,14 @@ func (c *Client) refresh(ctx context.Context, t *oauthToken) (*oauthToken, error
 // endpoint, revokes it (best effort: the file is gone either way). It
 // reports whether anything was revoked.
 func (c *Client) Logout(ctx context.Context) (bool, error) {
+	// Under the file's lock, so a refresh in flight does not write the token
+	// back after it is deleted; a login waiting on the person holds the lock
+	// for minutes, so past a short wait the file goes anyway.
+	lctx, cancel := context.WithTimeout(ctx, logoutLockWait)
+	if unlock, err := c.lock(lctx, nil); err == nil {
+		defer unlock()
+	}
+	cancel()
 	c.mu.Lock()
 	t := c.current()
 	if t == nil {
