@@ -44,8 +44,8 @@
   --line: #332c1c;
   --line2: #413827;
   --line-focus: #6b5d44; /* the focused window: a calm warm grey, not a glow */
-  --text: #eee5d2;
-  --text-2: #d8cdb6;  /* secondary text: output, quotes */
+  --text: #cfbd99;  /* softer than the old #eee5d2: readable without glare (Carl 2026-12-16) */
+  --text-2: #bcab88;  /* secondary text: output, quotes */
   --muted: #a89c85;
   --faint: #8d8168;   /* line numbers, quiet labels */
   --accent: #c49148;  /* links, focus rings, the focused tab's mark (dimmed amber) */
