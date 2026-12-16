@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { applyUpdate, newSession, toJobs, toConfig, type Job } from "../session";
 import { layoutConfig } from "../forms/settings";
-import { composerIcons, doneWhen, elapsed, endKind, filterChoices, jobDetail, jobLine, planIcon, running, shortCost, sig3, usageNums, weightOf } from "./composer";
+import { composerIcons, dataLine, dataOf, doneWhen, elapsed, endKind, filterChoices, jobDetail, jobLine, noZdr, planIcon, running, shortCost, sig3, usageNums, weightOf } from "./composer";
 
 describe("sig3: tokens to three significant digits", () => {
   it.each([
@@ -217,5 +217,29 @@ describe("Stop and Send", () => {
     expect(endKind(true, true)).toBe("send"); // typed: Send queues
     expect(endKind(false, false)).toBe("send");
     expect(endKind(false, true)).toBe("send");
+  });
+});
+
+describe("zero data retention marks", () => {
+  const model = (data?: string) => toConfig([{ id: "model", name: "Model", category: "model", type: "select", currentValue: "a", _meta: data ? { dun: { data } } : undefined, options: [{ value: "a", name: "a" }] }]);
+  it("reads a choice's no-ZDR mark and its question", () => {
+    expect(noZdr({ value: "x", name: "x", meta: { dun: { noZdr: "no ZDR", warn: "x can't honour zero data retention: p may keep this session's data" } } })).toEqual({
+      mark: "no ZDR",
+      warn: "x can't honour zero data retention: p may keep this session's data",
+    });
+    expect(noZdr({ value: "x", name: "x", meta: { dun: { noZdr: "no ZDR" } } })!.warn).toBe("x can't honour zero data retention");
+    expect(noZdr({ value: "x", name: "x" })).toBeNull();
+  });
+  it("reads the session's data state off the model option", () => {
+    expect(dataOf(model("zdr"))).toBe("zdr");
+    expect(dataOf(model("off"))).toBe("off");
+    expect(dataOf(model())).toBeUndefined();
+    expect(weightOf(layoutConfig(model("off")))!.label).toBe("Model and thinking: a · no ZDR");
+    expect(weightOf(layoutConfig(model("off")))!.data).toBe("off");
+    expect(weightOf(layoutConfig(model("zdr")))!.label).toBe("Model and thinking: a");
+  });
+  it("says the Data line", () => {
+    expect(dataLine("zdr", "m")).toBe("Data: zero retention");
+    expect(dataLine("off", "m")).toBe("Data: not zero retention, on m (your choice)");
   });
 });

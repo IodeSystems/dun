@@ -83,10 +83,14 @@ type WakeHeld struct {
 // other flags kept, as SwitchModel's: /model from a client with no restart
 // of its own (an editor, the web) switching main. Clients see a model
 // switch.
+//
+// With a model, Data is the new engine's data policy as SwitchModel's: ""
+// zero retention.
 type MoveRequest struct {
 	Why   string `json:"why"`
 	URL   string `json:"url,omitempty"`
 	Model string `json:"model,omitempty"`
+	Data  string `json:"data,omitempty"`
 }
 
 // WebSet changes dund's HTTP listener while it runs (`dun dund enable|disable
@@ -172,9 +176,15 @@ type Restart struct {
 // provider URL, its other flags kept: the HTTP API's switchModel, for a
 // socket client that does not know the session's flags (dun acp). URL and
 // Model come from the models event. Answered with an ack.
+//
+// Data is the new engine's data policy (its --data flag; docs/dun-acp.md
+// "The data policy"): "" is zero retention, always asked; "off" only when
+// the person confirmed this model without it ("Use it without ZDR"). Every
+// switch sets it, so a switch to a model that honours ZDR is back on it.
 type SwitchModel struct {
 	URL   string `json:"url"`
 	Model string `json:"model"`
+	Data  string `json:"data,omitempty"`
 }
 
 // MoveEngine restarts the envelope's session's engine, same flags, same

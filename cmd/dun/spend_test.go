@@ -1,6 +1,10 @@
 package main
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -130,5 +134,48 @@ func TestReasoningDialect_SavedProviderAtURL(t *testing.T) {
 		if d, err := reasoningDialect(fc, u); err != nil || d != want {
 			t.Errorf("%s: %q, %v; want %q", u, d, err, want)
 		}
+	}
+}
+
+// Every client the cache builds carries its data policy, with AccountZDR
+// when dun vouches for the provider (local here), and a shared provider's
+// calls go on its owner's /p-zdr/ route.
+func TestClientCachePolicy(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer srv.Close()
+	fc := dunconfig.DunConfig{Providers: []dunconfig.ProviderConfig{
+		{Name: "local", URL: "http://127.0.0.1:2/v1"},
+		{Name: "desktop:corrallm", Kind: dunconfig.ProviderPeer, URL: srv.URL + "/p/desktop/corrallm"},
+	}}
+	get := clientCachePolicy(fc, "http://127.0.0.1:2/v1", "", nil, func(_, _, _ string) func(llm.Usage) { return func(llm.Usage) {} })
+	zdr, err := get("local", "m", llm.DataPolicyZDR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := zdr.Runner.(*llm.Client)
+	if c.DataPolicy != llm.DataPolicyZDR || !c.AccountZDR {
+		t.Errorf("policy %q, account %v", c.DataPolicy, c.AccountZDR)
+	}
+	off, _ := get("local", "m", llm.DataPolicyUnset)
+	if off.Runner == zdr.Runner {
+		t.Error("one client for two policies")
+	}
+	peer, err := get("desktop:corrallm", "m", llm.DataPolicyZDR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := peer.Runner.(*llm.Client).Chat(context.Background(), []llm.Message{{Role: "user", Content: "hi"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 1 || !strings.HasPrefix(paths[0], "/p-zdr/desktop/corrallm/") {
+		t.Errorf("a shared provider's calls went to %v", paths)
+	}
+	if peer.Endpoint.URL != srv.URL+"/p/desktop/corrallm" {
+		t.Errorf("its endpoint is %s", peer.Endpoint.URL)
 	}
 }

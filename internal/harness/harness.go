@@ -70,6 +70,18 @@ type Config struct {
 	// the session's own provider means the child falls back to Client; on
 	// another provider the spawn fails, since it would be billed elsewhere.
 	ClientFor func(provider, model string) (ChildClient, error)
+	// DataPolicy is the session's data policy (datapolicy.go): what every
+	// request this harness sends asks of the provider. cmd/dun builds
+	// Client with it; a child's is its parent's or stricter.
+	DataPolicy llm.DataPolicy
+	// ClientForPolicy is ClientFor under a data policy: the client carries
+	// p on every request. nil: ClientFor, the clients of the session's
+	// policy (which a child stricter than its parent cannot use).
+	ClientForPolicy func(provider, model string, p llm.DataPolicy) (ChildClient, error)
+	// HonoursData says whether a request under p can go to provider (""
+	// this session's): its account has ZDR, it is OpenRouter or a shared
+	// provider (internal/datapolicy.Honours). nil: every provider can.
+	HonoursData func(provider string, p llm.DataPolicy) bool
 	// Providers are the logged-in providers a spawn may name, for the agent
 	// tool's description.
 	Providers []string

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/internal/harness"
@@ -50,7 +51,7 @@ func modelsEvent() *proto.Models {
 				ids = []string{} // a list, never null, for every client
 			}
 			out[i] = proto.ModelProvider{Name: p.Name, URL: p.URL, IDs: ids, Error: why,
-				Default: p.Name == def, Key: p.Key != ""}
+				Default: p.Name == def, Key: p.Key != "", Data: datapolicy.Can(p), NoZDR: !datapolicy.Honours(p, datapolicy.Default), AccountZDR: p.AccountZDR, DataNote: datapolicy.Why(p)}
 		}()
 	}
 	wg.Wait()

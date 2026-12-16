@@ -127,6 +127,11 @@ func (e *shownError) Unwrap() error { return e.err }
 // repair round, and returns *agent.EmptyReplyError; this is the notice
 // (docs/decisions.md "agentkit owns the empty reply").
 func (h *Harness) describeTurnError(err error) error {
+	// A data policy refusal (datapolicy.go): "no ZDR route for <model>",
+	// not agentkit's text.
+	if r := h.dataRefusal(err, h.cfg.Endpoint.Model); r != nil {
+		return &shownError{r.Error(), err}
+	}
 	var empty *agent.EmptyReplyError
 	var stall *llm.StallError
 	switch {

@@ -17,7 +17,7 @@ import { MoreMenu } from "./CBar";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
 import type { Row } from "./cbar";
-import { filterChoices, jobDetail, jobLine, jobMark, jobTime, running, usageNums, type DoneWhen, type Weight } from "./composer";
+import { dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, running, usageNums, type DoneWhen, type Weight } from "./composer";
 
 const Svg = ({ children }: { children: ReactNode }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -207,9 +207,13 @@ export function CheckMenu({ s, d }: { s: Session; d: DoneWhen }) {
 }
 
 /** The model's type-ahead: a field that filters the choices by any part
- *  of their name or group; ↑ ↓ move, Enter picks, Esc closes. */
+ *  of their name or group; ↑ ↓ move, Enter picks, Esc closes. A model
+ *  marked "no ZDR" (it cannot honour zero data retention) is asked about
+ *  first: Cancel, or "Use it without ZDR", the person's confirmation of
+ *  that pick (docs/dun-acp.md "The data policy"). */
 export function ModelPick({ o, skey, busy }: { o: ConfigOption & { type: "select" }; skey: string; busy: boolean }) {
   const [q, setQ] = useState("");
+  const [ask, setAsk] = useState<{ value: string; warn: string } | null>(null);
   const shown = filterChoices(o.choices, q);
   const cur = shown.findIndex((c) => c.value === o.current);
   const [at, setAt] = useState(cur >= 0 ? cur : 0);
@@ -222,9 +226,40 @@ export function ModelPick({ o, skey, busy }: { o: ConfigOption & { type: "select
   }, [i]);
   const pick = (v: string) => {
     if (busy) return;
+    const c = o.choices.find((x) => x.value === v);
+    const nz = c && v !== o.current ? noZdr(c) : null;
+    if (nz) {
+      setAsk({ value: v, warn: nz.warn });
+      return;
+    }
     void store.setConfig(skey, o.id, v);
     setQ("");
   };
+  if (ask)
+    return (
+      <div className="cModel cZdrAsk" role="alertdialog" aria-label="Without zero data retention" aria-describedby={id + "-warn"}>
+        <span className="cZdrWarn" id={id + "-warn"}>
+          {ask.warn}
+        </span>
+        <span className="cZdrBtns">
+          <button type="button" onClick={() => setAsk(null)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="primary"
+            data-first
+            onClick={() => {
+              void store.setConfig(skey, o.id, ask.value, { dun: { withoutZdr: true } });
+              setAsk(null);
+              setQ("");
+            }}
+          >
+            Use it without ZDR
+          </button>
+        </span>
+      </div>
+    );
   return (
     <div className="cModel">
       <input
@@ -269,6 +304,7 @@ export function ModelPick({ o, skey, busy }: { o: ConfigOption & { type: "select
             title={c.description}
           >
             <span className="cModelName">{c.name}</span>
+            {noZdr(c) && <span className="cMoreHint cNoZdr">{noZdr(c)!.mark}</span>}
             {c.group && <span className="cMoreHint">{c.group}</span>}
           </li>
         ))}
@@ -314,7 +350,7 @@ export function WeightPop({ s, w }: { s: Session; w: Weight }) {
   const busy = (o: ConfigOption) => s.configBusy?.includes(o.id) ?? false;
   const u = s.usage ? usageNums(s.usage) : null;
   return (
-    <Pop icon={<IconWeight />} label={w.label} name="Model and thinking" right>
+    <Pop icon={<IconWeight />} label={w.label} name="Model and thinking" right badge={w.data === "off" ? <Dot on title="Not zero data retention: your choice of model" /> : undefined}>
       {() => (
         <>
           <span className="cPopHead">Model and thinking</span>
@@ -322,6 +358,7 @@ export function WeightPop({ s, w }: { s: Session; w: Weight }) {
           {[...w.levels, ...w.rest].map((o) => (
             <Choices key={o.id} o={o} skey={s.key} busy={busy(o)} />
           ))}
+          {w.data && <span className={"cPopData" + (w.data === "off" ? " off" : "")}>{dataLine(w.data, w.models[0] ? currentName(w.models[0]) : "this model")}</span>}
           {u && <span className="cPopFoot">{u.title}</span>}
         </>
       )}

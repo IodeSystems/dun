@@ -2,6 +2,7 @@ package dund
 
 import (
 	"fmt"
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"io"
 	"os"
 	"os/exec"
@@ -96,12 +97,12 @@ var allowedFlags = map[string]bool{
 	"--docker-network": true, "--pr": true, "--ship": true, "--no-ship": true, "--rag": true,
 	"--lsp": true, "--rephrase": true, "--no-suggest": true, "--no-dir": true,
 	"--no-tools": true, "--settle-delay": true, "--worker": true,
-	"--profile": true, "--plan": true, "--conduct": true,
+	"--profile": true, "--plan": true, "--conduct": true, "--data": true,
 }
 
 // takesValue are the allowed flags whose value may be the next argument.
 var takesValue = map[string]bool{"--model": true, "--url": true, "--docker": true, "--settle-delay": true,
-	"--profile": true, "--plan": true}
+	"--profile": true, "--plan": true, "--data": true}
 
 // minSettleDelay: a worker's settle self-prompt is a paid turn; a client may
 // turn it off or leave it at least this long, not make it frequent.
@@ -141,6 +142,11 @@ func checkArgs(args []string) error {
 		if name == "--profile" {
 			if _, err := harness.ProfileNamed(val); err != nil {
 				return fmt.Errorf("engine flag --profile: %w", err)
+			}
+		}
+		if name == "--data" {
+			if _, err := datapolicy.Parse(val); err != nil {
+				return fmt.Errorf("engine flag --data: %w", err)
 			}
 		}
 		if name == "--settle-delay" {

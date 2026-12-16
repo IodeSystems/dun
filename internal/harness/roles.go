@@ -138,10 +138,10 @@ func (h *Harness) profileOf(ctx context.Context, provider, model string) ModelPr
 	if model == "" || (model == h.cfg.Endpoint.Model && (provider == "" || provider == h.cfg.Provider)) {
 		return h.sessionProfile()
 	}
-	if h.cfg.ClientFor == nil {
+	if !h.canBuildClients() {
 		return ModelProfile{Provider: provider, Model: model}
 	}
-	c, err := h.cfg.ClientFor(provider, model)
+	c, err := h.buildClient(provider, model)
 	if err != nil || c.Runner == nil {
 		return ModelProfile{Provider: provider, Model: model}
 	}

@@ -1200,6 +1200,10 @@ type Settings struct {
 	// changes (agentkit OnLearn, OnTranslate). Clients render it as sent.
 	Tiers       []TierInfo `json:"tiers,omitempty"`
 	DefaultTier string     `json:"defaultTier,omitempty"`
+	// Data is the session's data policy (its --data flag): no_train or
+	// zdr; absent is off. Every request its engine sends carries it, its
+	// sub-agents' too (docs/dun-acp.md "The data policy").
+	Data string `json:"data,omitempty"`
 }
 
 // TierInfo is one model tier as the engine serves it, or one row of the
@@ -1287,6 +1291,21 @@ type ModelProvider struct {
 	// saved (the key itself stays on the machine dun runs on).
 	Default bool `json:"default,omitempty"`
 	Key     bool `json:"key,omitempty"`
+	// Data is the data policies other than off this provider's models can
+	// be asked under (no_train, zdr; internal/datapolicy.Can).
+	Data []string `json:"data,omitempty"`
+	// NoZDR says its models cannot honour zero data retention: each is
+	// marked "no ZDR", and a switch to one needs the person's confirmation
+	// (docs/dun-acp.md "The data policy"). An engine older than it says
+	// nothing, and nothing is marked.
+	NoZDR bool `json:"noZdr,omitempty"`
+	// AccountZDR says the host vouches this provider's account keeps no
+	// data (dunconfig.ProviderConfig.AccountZDR).
+	AccountZDR bool `json:"accountZdr,omitempty"`
+	// DataNote says how it honours zero retention ("this account has
+	// ZDR", "local: no retention outside your hosts", "shared: its owner
+	// decides", "OpenRouter: ZDR endpoints only"); "" it cannot.
+	DataNote string `json:"dataNote,omitempty"`
 }
 
 // McpTools answers control "mcptools": every tool one server discovered,

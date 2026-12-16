@@ -127,13 +127,40 @@ export function doneWhen(l: ConfigLayout, modes: Mode[], mode: string | undefine
   return { mode: l.mode, cap: l.cap, modes: own, on: !off(l.mode) || !!cap, count: cap, pending, label: "Done when: " + parts.join(" · ") };
 }
 
+/** A model choice's "no ZDR" mark and the question asked before it is
+ *  used (dun's _meta.dun on the choice; docs/dun-acp.md "The data
+ *  policy"), or null when it honours zero data retention. */
+export function noZdr(c: ConfigChoice): { mark: string; warn: string } | null {
+  const d = c.meta?.dun;
+  if (typeof d?.noZdr !== "string" || !d.noZdr) return null;
+  return { mark: d.noZdr, warn: typeof d.warn === "string" && d.warn ? d.warn : `${c.name} can't honour zero data retention` };
+}
+
+/** The session's data state, from the model option's _meta.dun.data:
+ *  "zdr" (every request asks for zero retention), "off" (the person
+ *  picked a model without it), or undefined (an agent that says nothing). */
+export function dataOf(models: ConfigOption[]): "zdr" | "off" | undefined {
+  for (const o of models) {
+    const d = o.meta?.dun?.data;
+    if (d === "zdr" || d === "off") return d;
+  }
+  return undefined;
+}
+
+/** The Data row's words. */
+export function dataLine(data: "zdr" | "off", model: string): string {
+  return data === "zdr" ? "Data: zero retention" : `Data: not zero retention, on ${model} (your choice)`;
+}
+
 /** The weight: the model and thinking pickers, and any other option of
- *  the agent's; its tooltip names their values. */
+ *  the agent's; its tooltip names their values. data is the session's
+ *  data state: off marks the icon. */
 export interface Weight {
   models: ConfigOption[];
   levels: ConfigOption[];
   rest: ConfigOption[];
   label: string;
+  data?: "zdr" | "off";
 }
 
 export function weightOf(l: ConfigLayout): Weight | null {
@@ -141,8 +168,10 @@ export function weightOf(l: ConfigLayout): Weight | null {
   const levels = l.pickers.filter((o) => o.category !== "model");
   if (models.length + levels.length + l.rest.length === 0) return null;
   const vals = [...models, ...levels].map(currentName);
+  const data = dataOf(models);
+  if (data === "off") vals.push("no ZDR");
   const label = (models.length ? "Model and thinking" : levels.length ? "Thinking" : "Settings") + (vals.length ? ": " + vals.join(" · ") : "");
-  return { models, levels, rest: l.rest, label };
+  return { models, levels, rest: l.rest, label, data };
 }
 
 /** The plan icon's count and what it says; null for an empty plan. */

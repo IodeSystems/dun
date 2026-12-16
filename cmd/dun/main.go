@@ -26,6 +26,7 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/buildinfo"
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/enginecmd"
@@ -228,6 +229,7 @@ func main() {
 	worktree := flag.Bool("worktree", false, "create a git worktree for isolation (default: work in place); in a session, /isolate worktree")
 	childModel := flag.String("child-model", "", "legacy: model for sub-agents whose tier has no model (default: facets.child, else same as --model); set a tier instead (--tier-medium, /model)")
 	childProvider := flag.String("child-provider", "", "legacy: logged-in provider --child-model is on (default: facets.child's, else this session's)")
+	dataFlag := flag.String("data", "", "the data policy: zero data retention (zdr) is always asked; off only for a model you confirmed without it (dund sets it when you pick one: \"Use it without ZDR\"). A model that cannot honour zdr is refused: \"no ZDR route for <model>\"")
 	childEffort := flag.String("child-effort", "", "legacy: effort for spawned sub-agents, over a tier's: "+dunconfig.EffortWords+" (default: the tier's, facets.child's, else the saved /effort level)")
 	tierLow := flag.String("tier-low", "", "[provider/]model of the low tier (default: $DUN_TIER_LOW, else tiers.low in config.json)")
 	tierMedium := flag.String("tier-medium", "", "[provider/]model of the medium tier (default: $DUN_TIER_MEDIUM, else tiers.medium in config.json)")
@@ -801,8 +803,23 @@ func main() {
 	// are installed on cfg before it exists. atomic because the breakdown
 	// measurement runs on its own goroutine.
 	var started atomic.Value
-	client := llm.NewClient(*url, effKey, *model)
+	// The data policy (internal/datapolicy): zero retention, unless the
+	// person confirmed this model without it (--data off, set by dund on
+	// that pick). The main client carries it; every other client this
+	// engine builds (tiers, sub-agents on other models, side calls) asks
+	// for zero retention, always.
+	dataPolicy, err := datapolicy.Resolve(*dataFlag)
+	if err != nil {
+		fatal(fmt.Errorf("--data: %w", err))
+	}
+	engineData = dataPolicy
+	mainProv, _ := fc.ProviderAt(*url)
+	if mainProv.URL == "" {
+		mainProv.URL = *url
+	}
+	client := llm.NewClient(datapolicy.RouteURL(mainProv, *url, dataPolicy), effKey, *model)
 	tuneClient(fc, client, *url) // its /effort dialect and retries; the env wins, below
+	datapolicy.Client(client, mainProv, dataPolicy)
 	tagSession(fc, client, *url, sessionID)
 	capsClient = client // /model and /model probe (capscmd.go)
 	// Logged out, or no model chosen: a stand-in that refuses every call with
@@ -826,11 +843,15 @@ func main() {
 	}
 	client.OnUsage = usageFor(*url, effKey, *model, spendmeter.RoleMain)
 	var runner agent.LLMRunner = client
-	childClients := clientCache(fc, *url, effKey, func(c *llm.Client, u string) { tuneClient(fc, c, u); tagSession(fc, c, u, sessionID) },
+	policyClients := clientCachePolicy(fc, *url, effKey, func(c *llm.Client, u string) { tuneClient(fc, c, u); tagSession(fc, c, u, sessionID) },
 		func(u, k, model string) func(llm.Usage) { return usageFor(u, k, model, spendmeter.RoleModel) })
+	childClients := func(provider, model string) (harness.ChildClient, error) {
+		return policyClients(provider, model, dataPolicy)
+	}
 	if why := dunconfig.ProviderMissing(*url, *model); why != nil {
 		runner = noProvider{why}
 		childClients = func(string, string) (harness.ChildClient, error) { return harness.ChildClient{}, why }
+		policyClients = func(string, string, llm.DataPolicy) (harness.ChildClient, error) { return harness.ChildClient{}, why }
 	}
 	var providerNames []string
 	for _, p := range fc.ProviderList() {
@@ -862,9 +883,12 @@ func main() {
 		// cmd/dun knows the endpoint and the key — hence a factory rather than a
 		// second client. Cached per model so N children on one model share one
 		// client, and therefore one retry policy and one rate limit.
-		ClientFor: childClients,
-		Providers: providerNames,
-		Spend:     spend,
+		ClientFor:       childClients,
+		ClientForPolicy: policyClients,
+		DataPolicy:      datapolicy.Default, // the clients it builds; Client carries dataPolicy
+		HonoursData:     honoursData(fc, mainProv),
+		Providers:       providerNames,
+		Spend:           spend,
 		// Each round's tokens, time and cost, for the turn's stats and what a
 		// tool server costs (dun/roundstats.go).
 		StatsLedger:       harness.NewStatsLedger(harness.DefaultStatsDir()),

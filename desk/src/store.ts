@@ -1126,7 +1126,10 @@ export function cancel(key: string) {
 
 /** Sets a session config option (ACP session/set_config_option); the
  *  agent answers with every option, the change shown at once. */
-export async function setConfig(key: string, configId: string, value: string | boolean) {
+/** meta rides on the request as its _meta: dun's {"dun": {"withoutZdr":
+ *  true}} is the person's confirmation of a model pick without zero data
+ *  retention (docs/dun-acp.md "The data policy"). */
+export async function setConfig(key: string, configId: string, value: string | boolean, meta?: Record<string, unknown>) {
   const s = state.sessions[key];
   const opt = s?.config.find((o) => o.id === configId);
   if (!s || !opt) return;
@@ -1137,7 +1140,8 @@ export async function setConfig(key: string, configId: string, value: string | b
   setSession(key, (v) => ({ ...v, config: put(v, value), configBusy: [...(v.configBusy ?? []), configId] }));
   const done = (v: Session): Session => ({ ...v, configBusy: (v.configBusy ?? []).filter((x) => x !== configId) });
   try {
-    const params = typeof value === "boolean" ? { sessionId: s.id, configId, type: "boolean", value } : { sessionId: s.id, configId, value };
+    const params: Record<string, unknown> = typeof value === "boolean" ? { sessionId: s.id, configId, type: "boolean", value } : { sessionId: s.id, configId, value };
+    if (meta) params._meta = meta;
     const res: any = await conn(s.host, s.agent).request("session/set_config_option", params);
     setSession(key, (v) => done(Array.isArray(res?.configOptions) ? applyInfo(v, { configOptions: res.configOptions }) : v));
   } catch (e) {

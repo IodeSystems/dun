@@ -11,6 +11,7 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
@@ -75,13 +76,13 @@ var provisionalConfig = func() (*proto.Settings, []proto.ModelProvider) {
 	c := dunconfig.LoadConfig()
 	var saved []proto.ModelProvider
 	for _, p := range c.ProviderList() {
-		saved = append(saved, proto.ModelProvider{Name: p.Name, URL: p.URL})
+		saved = append(saved, proto.ModelProvider{Name: p.Name, URL: p.URL, Data: datapolicy.Can(p), NoZDR: !datapolicy.Honours(p, datapolicy.Default)})
 	}
 	r := c.Resolve(dunconfig.FacetMain, nil, os.Getenv)
 	if !r.On() {
 		return nil, saved
 	}
-	return &proto.Settings{Model: r.Model, Provider: r.Provider, URL: r.URL}, saved
+	return &proto.Settings{Model: r.Model, Provider: r.Provider, URL: r.URL, Data: string(datapolicy.Default)}, saved
 }
 
 // modelRef is what a model value switches to (dund's switch_model).
@@ -120,7 +121,7 @@ func (c config) modelOption() (*sdk.SessionConfigOption, map[string]modelRef) {
 				continue
 			}
 			refs[v] = modelRef{url: p.URL, model: id}
-			g.opts = append(g.opts, sdk.SessionConfigSelectOption{Value: sdk.SessionConfigValueId(v), Name: id})
+			g.opts = append(g.opts, c.markData(sdk.SessionConfigSelectOption{Value: sdk.SessionConfigValueId(v), Name: id}, p))
 			if p.URL == st.URL && id == st.Model {
 				current = v
 			}
@@ -159,7 +160,8 @@ func (c config) modelOption() (*sdk.SessionConfigOption, map[string]modelRef) {
 		opts.Grouped = &gs
 	}
 	return &sdk.SessionConfigOption{Select: &sdk.SessionConfigOptionSelect{
-		Id: optModel, Name: "Model", Category: sdk.Ptr(sdk.SessionConfigOptionCategoryModel),
+		Meta: c.dataMeta(),
+		Id:   optModel, Name: "Model", Category: sdk.Ptr(sdk.SessionConfigOptionCategoryModel),
 		Description:  sdk.Ptr("The session's model; a switch restarts its engine on the same conversation (dun's /model, this session only)."),
 		CurrentValue: sdk.SessionConfigValueId(current), Options: opts,
 	}}, refs
@@ -318,7 +320,10 @@ func invalidValue(id, value, why string) error {
 // setConfig is set_config_option: the control another client would send,
 // then a wait for the engine to report the value. It answers with the full
 // list as it is then.
-func (s *session) setConfig(ctx context.Context, id, value string) ([]sdk.SessionConfigOption, error) {
+//
+// withoutZDR is the person's confirmation, on a model pick, of a model that
+// cannot honour zero data retention (the request's _meta.dun.withoutZdr).
+func (s *session) setConfig(ctx context.Context, id, value string, withoutZDR bool) ([]sdk.SessionConfigOption, error) {
 	s.mu.Lock()
 	cfg := s.cfg
 	waiting := len(s.prompts) > 0
@@ -336,6 +341,18 @@ func (s *session) setConfig(ctx context.Context, id, value string) ([]sdk.Sessio
 		if !ok {
 			return nil, invalidValue(id, value, "not one of the model option's values")
 		}
+		// Zero retention, always (data.go): a model whose provider cannot
+		// honour it goes only with the person's confirmation of this pick
+		// (_meta.dun.withoutZdr), and then without it; any other switch
+		// asks for it again.
+		data := ""
+		if !cfg.honoursAt(ref.url) {
+			if !withoutZDR {
+				return nil, invalidValue(id, value, datapolicy.Refusal(datapolicy.Default, ref.model)+
+					": confirm this model without zero data retention to use it")
+			}
+			data = datapolicy.Off
+		}
 		done = func(c config) bool {
 			return c.settings != nil && c.settings.URL == ref.url && c.settings.Model == ref.model
 		}
@@ -350,7 +367,7 @@ func (s *session) setConfig(ctx context.Context, id, value string) ([]sdk.Sessio
 		if waiting && !s.questionOnly() {
 			return nil, sdk.NewInvalidRequest(map[string]any{"error": "a prompt of this session is running: switch the model after it ends, answer its question, or cancel it"})
 		}
-		cmd = &proto.SwitchModel{URL: ref.url, Model: ref.model}
+		cmd = &proto.SwitchModel{URL: ref.url, Model: ref.model, Data: data}
 		wait = switchWait
 	case optEffort:
 		_, values := cfg.effortOption()

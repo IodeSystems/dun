@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
 )
@@ -132,13 +133,26 @@ func providerLabel(fc dunconfig.DunConfig, u string) string {
 // ledger line naming the provider and model it ran on (dun/spend.go,
 // dun/ledger.go).
 func clientCache(fc dunconfig.DunConfig, url, key string, tune func(c *llm.Client, url string), usageFor func(url, key, model string) func(llm.Usage)) func(provider, model string) (harness.ChildClient, error) {
+	get := clientCachePolicy(fc, url, key, tune, usageFor)
+	return func(provider, model string) (harness.ChildClient, error) {
+		return get(provider, model, llm.DataPolicyUnset)
+	}
+}
+
+// clientCachePolicy is clientCache under a data policy (internal/datapolicy):
+// each client carries the policy it is built with on every request, and
+// AccountZDR when its provider's account has it (or the provider is
+// shared: its owner decides); a shared provider's calls under a policy go
+// on its /p-zdr/ route. Cached per address, model and policy.
+func clientCachePolicy(fc dunconfig.DunConfig, url, key string, tune func(c *llm.Client, url string), usageFor func(url, key, model string) func(llm.Usage)) func(provider, model string, policy llm.DataPolicy) (harness.ChildClient, error) {
 	var mu sync.Mutex
 	cache := map[string]harness.ChildClient{}
-	return func(provider, model string) (harness.ChildClient, error) {
+	return func(provider, model string, policy llm.DataPolicy) (harness.ChildClient, error) {
 		if strings.TrimSpace(model) == "" {
 			return harness.ChildClient{}, fmt.Errorf("no model named")
 		}
 		u, k := url, key
+		pc, _ := fc.ProviderAt(url)
 		if provider != "" {
 			p, ok := fc.Named(provider)
 			if !ok {
@@ -148,18 +162,22 @@ func clientCache(fc dunconfig.DunConfig, url, key string, tune func(c *llm.Clien
 				}
 				return harness.ChildClient{}, fmt.Errorf("provider %q is not logged in (logged in: %s)", provider, strings.Join(names, ", "))
 			}
-			u, k = p.URL, p.Key
+			u, k, pc = p.URL, p.Key, p
 		}
-		id := strings.TrimRight(u, "/") + "\x00" + model
+		if pc.URL == "" {
+			pc.URL = u // a flag's address, not saved: still known local or not
+		}
+		id := strings.TrimRight(u, "/") + "\x00" + model + "\x00" + string(policy)
 		mu.Lock()
 		defer mu.Unlock()
 		if c, ok := cache[id]; ok {
 			return c, nil
 		}
-		c := llm.NewClient(u, k, model)
+		c := llm.NewClient(datapolicy.RouteURL(pc, u, policy), k, model)
 		if tune != nil {
 			tune(c, u)
 		}
+		datapolicy.Client(c, pc, policy)
 		c.OnUsage = usageFor(u, k, model)
 		cc := harness.ChildClient{Runner: c, Endpoint: harness.Endpoint{URL: u, Key: k, Model: model}}
 		cache[id] = cc
