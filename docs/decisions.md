@@ -8024,9 +8024,10 @@ built"). What the issue left open, and why:
 - **Sealed: the system record, the desk layouts and the favorites.**
   They are what tells most about the system. Other localStorage (the
   theme, the palette's recents, a few window sizes) is not sealed yet:
-  filed as an aw4 issue. The device key is not wrapped (it is a
+  aw4 i_1m9yxzwbrbmzgsd9bcyqfy. The device key is not wrapped (it is a
   non-extractable WebCrypto key; wrapping it would need it extractable);
-  `lock.enforce` is what makes a stolen locked profile useless.
+  `lock.enforce` is what makes a stolen locked profile useless (the
+  passkey-PRF wrap the design names: aw4 i_1m9yy03cb34a4j437rqjxq).
 - **The lock is not enforced until the person turns it on** (Devices:
   Enforce the lock, an approved change): enforcing stops older desks of
   the system, so it is the person's call, as the design said.
