@@ -13,6 +13,7 @@ import { CopyCommand } from "./Updates";
 import { Section } from "./HostWindow";
 import { hostFacts, type HostFacts } from "./hostwin";
 import { approvalAsk, approveRun, askRun, denyRun, hardeningLines, heldBy, isolationWords, removeHelperCommand, runWords, trustState, type TrustAnswer, type TrustRun } from "./hostsec";
+import { NAMES, NONE, nameOf, minimumAsk, type Profiles } from "../profiles";
 import "./hostwin.css";
 
 const RUNS = 8;
@@ -101,7 +102,7 @@ export function HostSecurity({ host }: { host: string }) {
           <CopyCommand cmd={removeHelperCommand(t.unit)} />
         </Section>
       )}
-      <p className="hwNote hwFaint">sessions: box profile minimum {t.profiles.minimum || "—"}</p>
+      <ProfilesSection host={host} p={t.profiles} onSet={reload} />
       {!iso.separate && (
         <div className="nhForm">
           <span className="msButtons">
@@ -204,5 +205,72 @@ export function ApproveRun({ host, subject, run, onDone }: { host: string; subje
         </p>
       </Approve>
     </div>
+  );
+}
+
+/** The sessions' isolation profiles (profiles.ts): agentkit's, the
+ *  minimum (the system's and this host's: the stricter applies), the
+ *  sessions running looser than it and who confirmed each; Set the
+ *  minimum… is a system change, approved. */
+function ProfilesSection({ host, p, onSet }: { host: string; p: Profiles; onSet: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [which, setWhich] = useState<"system" | "host">("host");
+  const [to, setTo] = useState<string>(NONE);
+  const eff = nameOf(p.effective);
+  const at = relayApp.hostByLabel(host)?.ref.mailbox ?? host;
+  const cur = which === "system" ? nameOf(p.minimum.system) : nameOf(p.minimum.host);
+  return (
+    <Section name="Isolation profiles" count={p.sessions.length} open={false}>
+      <li className="hwM">
+        minimum {eff} · the system's {nameOf(p.minimum.system)} · {host}'s {nameOf(p.minimum.host)}
+      </li>
+      {p.minimum.error && <li className="hostErr small">A minimum could not be read ({p.minimum.error}): every session start asks you.</li>}
+      <li className="hwM" title={p.profiles.map((s) => `${s.name}@${s.revision} sha256:${s.hash}`).join("\n")}>
+        {p.profiles.map((s) => s.name).join(" · ")}
+        {p.profiles[0] ? ` (agentkit ${p.profiles[0].revision})` : ""}
+      </li>
+      {p.sessions.length === 0 && <p className="hwNone">No session runs looser than the minimum.</p>}
+      {p.sessions.map((r) => (
+        <li key={r.agent + "/" + r.session} className="hwRunRow">
+          <span className="hwT">{r.title || r.session}</span>
+          <span className="hwM">
+            {r.profile}
+            {r.below ? " · below the minimum" : " · widened"}
+            {r.by ? ` · confirmed by ${r.by}${r.method ? ` (${r.method})` : ""}` : " · not confirmed: started before the minimum"}
+          </span>
+        </li>
+      ))}
+      <li className="hwM">Not enforced yet: dun records, gates and shows the profile; its commands do not run in a box yet.</li>
+      {!p.system ? (
+        <p className="hwNone">{host} is in no system: a minimum is a system setting.</p>
+      ) : editing ? (
+        <div className="nhForm">
+          <span className="msButtons">
+            <select value={which} onChange={(e) => setWhich(e.target.value as "system" | "host")} aria-label="Whose minimum">
+              <option value="host">{host}'s minimum</option>
+              <option value="system">the system's minimum</option>
+            </select>
+            <select value={to} onChange={(e) => setTo(e.target.value)} aria-label="Minimum profile">
+              {[NONE, ...NAMES].map((n) => (
+                <option key={n} value={n}>
+                  {n === NONE ? "no minimum" : n}
+                </option>
+              ))}
+            </select>
+          </span>
+          <Approve ask={() => (to !== cur ? minimumAsk(p, which, to) : null)} action="Set it" at={at} disabled={to === cur} onCancel={() => setEditing(false)} onDone={() => (setEditing(false), onSet())} autoFocus={false}>
+            <p>
+              {which === "system" ? "Every host's sessions" : `${host}'s sessions`} start at {to === NONE ? "no profile" : to} or stricter; a looser one is confirmed with your passkey or code. It goes to History.
+            </p>
+          </Approve>
+        </div>
+      ) : (
+        <span className="msButtons">
+          <button className="hwQuiet" onClick={() => setEditing(true)}>
+            Set the minimum…
+          </button>
+        </span>
+      )}
+    </Section>
   );
 }

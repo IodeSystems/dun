@@ -72,7 +72,14 @@ const separate = () => ({
   scripts: [{ name: "folder-grant.sh", sha256: "ab".repeat(32), run: true }],
   machine: { folders: ["/home/c/src/dun"], hardening: ["User=dun", "NoNewPrivileges=yes", "ProtectSystem=strict"], installed: true },
   runs: [{ id: "r0", state: "ok", script: "folder-grant.sh", sha256: "ab".repeat(32), args: [], summary: "Grant dun /home/c/src/dun", created: new Date(Date.now() - 3 * 3600_000).toISOString() }],
-  profiles: { minimum: "" },
+  profiles: {
+    profiles: ["open", "loose", "balanced", "secure", "paranoid"].map((name) => ({ name, revision: "v0.51", hash: name + "-hash" })),
+    minimum: { system: { name: "balanced", revision: "v0.51", hash: "balanced-hash" }, host: { name: "secure", revision: "v0.51", hash: "secure-hash" } },
+    effective: { name: "secure", revision: "v0.51", hash: "secure-hash" },
+    subjects: { system: "profile.minimum", host: "profile.minimum.0123456789abcdef", loosen: "profile.loosen.0123456789abcdef" },
+    system: true,
+    sessions: [{ agent: "dun", session: "s1", title: "fix the parser", profile: "open", below: true, by: "laptop", method: "passkey" }],
+  },
 });
 
 let el: HTMLDivElement;
@@ -125,7 +132,30 @@ describe("a host's Security window", () => {
     await open("Trust");
     expect(sec("Trust").textContent).toContain("folder-grant.sh abababababab");
     expect(sec("Trust").textContent).toContain("Remove the helper");
-    expect(el.textContent).toContain("sessions: box profile minimum —");
+  });
+
+  it("lists the profiles, the minimum and the sessions below it with who confirmed them; a minimum is set as an approved system change", async () => {
+    await show();
+    expect(sec("Isolation profiles").querySelector("ul")).toBeNull(); // nothing opens by itself
+    await open("Isolation profiles");
+    const t = sec("Isolation profiles").textContent!;
+    expect(t).toContain("minimum secure · the system's balanced · box's secure");
+    expect(t).toContain("open · loose · balanced · secure · paranoid");
+    expect(t).toContain("fix the parser");
+    expect(t).toContain("open · below the minimum · confirmed by laptop (passkey)");
+    expect(t).toContain("Not enforced yet");
+    await act(async () => button("Set the minimum…")!.click());
+    const sel = sec("Isolation profiles").querySelector('select[aria-label="Minimum profile"]') as HTMLSelectElement;
+    await act(async () => {
+      sel.value = "paranoid";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(approveProps.at).toBe("mbox-box");
+    const ask = await approveProps.ask();
+    expect(ask.subject).toBe("profile.minimum.0123456789abcdef");
+    expect(JSON.parse(atob(ask.value))).toEqual({ name: "paranoid", revision: "v0.51", hash: "paranoid-hash" });
+    const bs = [...sec("Isolation profiles").querySelectorAll(".approve button")].map((b) => b.textContent);
+    expect(bs[bs.length - 1]).toBe("Set it"); // the action on the right
   });
 
   it("asks for a folder, says a refusal, and approves a pending run at that host: the system's approval, then this device's signature", async () => {

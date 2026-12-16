@@ -16,6 +16,8 @@ import { crumbs, filterEntries, sortEntries } from "./tiles/files";
 import type { DirEntry } from "./editor/open";
 import { gwFetch } from "./net";
 import { markProject } from "./projects/api";
+import { NAMES, NONE, nameOf, needsConfirm, profilesOf, type Profiles } from "./profiles";
+import { ProfileConfirm } from "./ProfileConfirm";
 
 export interface PickRequest {
   host: string;
@@ -97,6 +99,12 @@ function Picker({ r }: { r: PickRequest }) {
   const [q, setQ] = useState<string | null>(null);
   const [sel, setSel] = useState(0);
   const [busy, setBusy] = useState(false);
+  // The isolation profile (profiles.ts): dun's sessions only; the host's
+  // minimum by default; one below it is confirmed before the start.
+  const [prof, setProf] = useState<Profiles | null>(null);
+  const [profile, setProfile] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const isDun = agentOn(info, agent)?.kind === "dun";
   const filterInput = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -120,6 +128,18 @@ function Picker({ r }: { r: PickRequest }) {
     };
   }, [r.host, path]);
   useEffect(() => box.current?.focus(), []);
+  useEffect(() => {
+    if (r.mark) return;
+    let live = true;
+    profilesOf(r.host).then(
+      (p) => live && setProf(p),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [r.host, r.mark]);
+  const chosen = profile ?? (prof ? nameOf(prof.effective) : NONE);
 
   const go = (p: string) => {
     setPath(p);
@@ -128,13 +148,18 @@ function Picker({ r }: { r: PickRequest }) {
     setSel(0);
     box.current?.focus();
   };
-  const start = async (cwd: string) => {
+  const start = async (cwd: string, approval?: string) => {
     const dir = cwd.trim();
     if (!dir || busy || !agent) return;
+    const dun = isDun && prof ? { profile: chosen, ...(approval ? { profileApproval: approval } : {}) } : undefined;
+    if (dun && !approval && needsConfirm(prof, chosen)) {
+      setConfirming(dir); // the person confirms it first (ProfileConfirm)
+      return;
+    }
     setBusy(true);
     store.rememberCwd(r.host, agent, dir);
     closePicker();
-    await store.startSession(r.host, agent, dir, r.how ?? (st.phone ? "tab" : "new"));
+    await store.startSession(r.host, agent, dir, r.how ?? (st.phone ? "tab" : "new"), dun);
   };
 
   // Mark as project (docs/dun-acp.md "Projects"): the folder becomes a
@@ -215,9 +240,33 @@ function Picker({ r }: { r: PickRequest }) {
               <AgentChoice h={info} value={agent} onChange={setAgent} />
             </label>
           )}
+          {!r.mark && isDun && prof && (
+            <label className="pkAgent" title="Its isolation profile: agentkit's. The host's minimum by default; one below it is confirmed with your passkey or code.">
+              <span className="sr">Isolation profile</span>
+              <select
+                className="agSelect"
+                value={chosen}
+                onChange={(e) => {
+                  setProfile(e.target.value);
+                  setConfirming(null);
+                }}
+                aria-label="Isolation profile"
+              >
+                {[NONE, ...NAMES].map((n) => (
+                  <option key={n} value={n}>
+                    {n === NONE ? "no profile" : n}
+                    {n === nameOf(prof.effective) && n !== NONE ? " — minimum" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         {!r.mark && none && info && <NoAgents h={info} />}
         {!r.mark && <AgentSetupNote a={agentOn(info, agent)} />}
+        {confirming && prof && (
+          <ProfileConfirm host={r.host} agent={agent} name={chosen} p={prof} onCancel={() => setConfirming(null)} onConfirmed={(req) => void start(confirming, req)} />
+        )}
         <form
           className="pkPath"
           onSubmit={(e) => {

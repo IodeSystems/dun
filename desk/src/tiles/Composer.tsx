@@ -17,6 +17,8 @@ import { MoreMenu } from "./CBar";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
 import type { Row } from "./cbar";
+import { NONE, loosens, profilesOf, type Profiles } from "../profiles";
+import { ProfileConfirm } from "../ProfileConfirm";
 import { asksFirst, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, running, usageNums, type DoneWhen, type Weight } from "./composer";
 
 const Svg = ({ children }: { children: ReactNode }) => (
@@ -315,6 +317,51 @@ export function ModelPick({ o, skey, busy }: { o: ConfigOption & { type: "select
   );
 }
 
+/** The isolation profile (profiles.ts): a stricter one goes at once; a
+ *  looser one is confirmed first, with the passkey or the code. */
+function ProfilePick({ o, s, busy }: { o: ConfigOption; s: Session; busy: boolean }) {
+  const [asking, setAsking] = useState<{ name: string; p: Profiles } | null>(null);
+  if (o.type !== "select") return null;
+  const cur = o.current || NONE;
+  const pick = async (name: string) => {
+    setAsking(null);
+    if (name === cur) return;
+    if (!loosens(cur, name)) return void store.setConfig(s.key, o.id, name);
+    try {
+      const p = await profilesOf(s.host);
+      if (p) setAsking({ name, p });
+      else void store.setConfig(s.key, o.id, name);
+    } catch (e) {
+      store.toast(`${o.name}: ${(e as Error).message}`);
+    }
+  };
+  return (
+    <div className="cChoices" role="radiogroup" aria-label={o.name}>
+      <span className="cPopHead">{o.name + (busy ? " · switching…" : "")}</span>
+      {o.choices.map((c) => (
+        <button key={c.value} type="button" role="radio" aria-checked={c.value === cur} className={c.value === cur ? "on" : ""} disabled={busy} title={c.description} onClick={() => void pick(c.value)}>
+          {c.name}
+        </button>
+      ))}
+      {asking && (
+        <ProfileConfirm
+          host={s.host}
+          agent={s.agent}
+          session={s.id}
+          from={cur}
+          name={asking.name}
+          p={asking.p}
+          onCancel={() => setAsking(null)}
+          onConfirmed={(req) => {
+            setAsking(null);
+            void store.setConfig(s.key, o.id, asking.name, { dun: { profileApproval: req } });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 /** A short choice list (thinking, an agent's other option). */
 function Choices({ o, skey, busy }: { o: ConfigOption; skey: string; busy: boolean }) {
   if (o.type === "boolean")
@@ -359,6 +406,7 @@ export function WeightPop({ s, w }: { s: Session; w: Weight }) {
           {[...w.levels, ...w.rest].map((o) => (
             <Choices key={o.id} o={o} skey={s.key} busy={busy(o)} />
           ))}
+          {w.profile && <ProfilePick o={w.profile} s={s} busy={busy(w.profile)} />}
           {w.data && <span className={"cPopData" + (w.data === "off" ? " off" : "")}>{dataLine(w.data, w.models[0] ? currentName(w.models[0]) : "this model", w.blessed)}</span>}
           {u && <span className="cPopFoot">{u.title}</span>}
         </>
