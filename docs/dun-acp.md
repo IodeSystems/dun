@@ -5072,7 +5072,12 @@ today's approval is the authenticator's code on the entry that adds the
 host, which needs the host's key. The seams for the systems wiring
 (`docs/relay.md` "Several systems") are one component and one call each:
 `ApproveStep` and `usePairing().approve` in `NewHost.tsx`, and
-`MakeSystem` (ending in `app.adopt`) in `relay/ui.tsx`.
+`MakeSystem` (ending in `app.adopt`) in `relay/ui.tsx`. The hosts run the
+membership log now (docs/relay.md "The desk's calls"); the desk still
+pairs with the list's calls (`legacy`), so moving `approve` to
+`POST /_sys/draft` → `/_sys/propose` → `/_sys/approve` (a code or a
+passkey, as `needs` says) is that call's change, and the step's place in
+the list the window's.
 
 What the window shows for each failure (tested in `freshuser.test.tsx` and
 `newhost.test.ts`):
