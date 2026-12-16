@@ -8571,3 +8571,74 @@ we can responsibly implement, or delegate it to raglit". Built in
   marks such a job an error, because several processes may share its
   index. Process drains on the caller's goroutine: no polling runner,
   and tests need no wait.
+
+## Isolation profiles: what was left open (2026-12-16)
+
+aw4 i_1m9zsm0bh0bznfmgm0s9qp; docs/dun-acp.md "Isolation profiles (as
+built)". Carl: "Check out agentkit isolation package", "There's also
+agentkit/trust", "Most of this is solved, we are in configuration and
+plumbing".
+
+- **agentkit's profiles, by stamp; none of dun's.** `internal/isoprofile`
+  wraps `isolation.LookupProfile`, `ProfileNames`, `ProfileRevisions`.
+  Every stored profile (a session's meta, a minimum setting) is the
+  stamp, and is checked against this release's hash when read: a
+  mismatch refuses the session's start or fails the minimum closed. dun
+  never reads a bare name as the tables it meant months ago.
+- **Order is agentkit's ladder.** Its docs guarantee that each stronger
+  profile denies everything a weaker one denies, dimension by dimension,
+  so a whole-profile comparison is the place in `ProfileNames`. Two
+  revisions of one name are not ordered by anything agentkit exports, so
+  moving between them counts as a loosening (asked) and the later
+  revision is the stricter minimum. That is a gap for agentkit (below),
+  not a rule dun invents.
+- **Recorded, gated, reported; not enforced yet.** dun's exec runs on
+  the host shell or in docker, not in an agentkit box, so the profile
+  confines nothing yet. Wiring an `isolation.LocalHost` under exec (tree
+  push and Apply, kinds per host, the persistent shell) is its own build:
+  aw4 i_1ma0752xe41bskdabrzvcm. The Security window says "Not enforced
+  yet" so a profile name is never read as a guarantee.
+- **`--profile` takes both.** The flag already named the tool profile,
+  which has one mode (`default`, alias `lean`). An agentkit profile name
+  (or `none`) is the isolation profile; anything else is the tool
+  profile as before. The names cannot collide, and Carl's words were
+  `dun --profile`.
+- **The host's minimum is a system setting too.** Both minimums are
+  `op set` changes approved with the passkey or the code, so changing a
+  host's floor is as hard as changing the system's, and History has
+  both. A host in no system has no minimum.
+- **The confirmation is a system change, not a trustisolation grant.**
+  `trustisolation` answers a box's `UpdateProfile` with signed grant
+  layers, checked by `HostPolicy.VerifyGrant`. There is no box yet, so
+  there is nothing to grant to; the person's word is an approved
+  `profile.loosen.<host>` change naming the request, agent, session,
+  profile ref and hash, used once (the gateway's
+  `profile-loosenings.jsonl`). When exec runs in a box, a mid-session
+  widening of a live dimension becomes a grant.
+- **The gateway gates; the bridge only checks names.** The minimum and
+  the approvals live in the system's log, which the gateway holds. `dun
+  acp` and dund take the profile they are given. A person running `dun
+  --profile open` on their own account is the person.
+- **Widening mid-session is always asked**, even above the minimum
+  ("expanding on a session requires secure confirmation"). It restarts
+  the engine (`switch_profile`), as a model switch does: the profile is
+  fixed for an engine's life.
+- **Only dun's sessions.** Another agent ignores `_meta.dun`, so it
+  carries no profile and the gate skips it. Whether a minimum should
+  refuse non-dun agents outright is an open question for Carl.
+- **"The session header" is the weight.** The desk has no header bar
+  ("No header bar", 2026-12-11): the composer's weight icon's label says
+  "profile secure", and its pop holds the choice.
+
+agentkit gaps (for the agentkit session; dun does not work around them):
+
+- an exported comparison of two stamps (`isolation.CompareProfiles(a, b
+  ProfileStamp) map[string]string`, per dimension, as `profile.<dim>`
+  labels say for an update), so a minimum and a pick of different
+  revisions can be ordered, rather than treated as a loosening;
+- `isolation.ProfileRef(stamp)` / `ProfileStamp.Ref()` (`name@revision`),
+  and a `VerifyStamp(stamp) error` that says whether this release's
+  tables have that hash, which dun spells itself;
+- a box-less check of a minimum against a Spec's profile (a
+  `HostPolicy.MinimumProfile` that refuses an Acquire below it unless a
+  grant allows), so the minimum is agentkit's when exec moves to boxes.

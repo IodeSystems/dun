@@ -15,6 +15,7 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/dun/internal/dunhome"
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/project"
 )
 
@@ -572,6 +573,9 @@ type SessionMeta struct {
 	// default and the next Start has not told it yet
 	// (legacyresume.go).
 	FromLegacy bool `json:"from_legacy,omitempty"`
+	// Box is the session's isolation profile (boxprofile.go): agentkit's
+	// stamp, kept so a resumed engine runs at the same one. nil: none.
+	Box *isoprofile.Stamp `json:"box,omitempty"`
 }
 
 // MetaFile returns the path for the .meta.json sidecar of a session.

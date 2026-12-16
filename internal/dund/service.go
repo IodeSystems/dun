@@ -29,6 +29,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -797,6 +798,25 @@ func (s *Service) SwitchModel(principal, id, url, model, data string) error {
 	}
 	ses.mu.Lock()
 	args := setFlag(setFlag(setFlag(ses.args, "--model", model), "--url", url), "--data", data)
+	ses.mu.Unlock()
+	return s.Restart(principal, id, args)
+}
+
+// SwitchProfile restarts a session's engine at another isolation profile
+// (its --profile: a ref, or none), keeping its other flags.
+func (s *Service) SwitchProfile(principal, id, profile string) error {
+	if _, err := isoprofile.Lookup(profile); err != nil {
+		return err
+	}
+	if strings.TrimSpace(profile) == "" {
+		profile = isoprofile.NoneName
+	}
+	ses, err := s.Get(principal, id)
+	if err != nil {
+		return err
+	}
+	ses.mu.Lock()
+	args := setFlag(ses.args, "--profile", profile)
 	ses.mu.Unlock()
 	return s.Restart(principal, id, args)
 }

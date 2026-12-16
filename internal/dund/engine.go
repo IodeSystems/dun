@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/isoprofile"
 )
 
 // Engine is one running `dun --engine`: commands go in on Stdin, events come out on
@@ -140,7 +141,13 @@ func checkArgs(args []string) error {
 			_, val, _ = strings.Cut(args[i], "=")
 		}
 		if name == "--profile" {
-			if _, err := harness.ProfileNamed(val); err != nil {
+			// An isolation profile (agentkit's: internal/isoprofile), or the
+			// tool profile (harness/profiles.go).
+			if isoprofile.IsRef(val) || strings.EqualFold(val, isoprofile.NoneName) {
+				if _, err := isoprofile.Lookup(val); err != nil {
+					return fmt.Errorf("engine flag --profile: %w", err)
+				}
+			} else if _, err := harness.ProfileNamed(val); err != nil {
 				return fmt.Errorf("engine flag --profile: %w", err)
 			}
 		}

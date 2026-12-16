@@ -294,6 +294,7 @@ type planParams struct {
 	Path      string   `json:"path"`
 	Replace   bool     `json:"replace"`
 	Tier      string   `json:"tier"`
+	Profile   string   `json:"profile"` // agent run: its isolation profile, the session's or stricter
 	Model     string   `json:"model"`
 	Skill     []string `json:"skill"`
 	Skills    []string `json:"skills"` // plan add: the step's skills field
@@ -533,7 +534,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		return h.reopen(p.ID, p.Reason)
 	}))
 	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) {
-		out, err := h.agentRunWith(p.Step, stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort, skills: p.Skill})
+		out, err := h.agentRunWith(p.Step, stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort, skills: p.Skill, profile: p.Profile})
 		if err == nil {
 			h.settlePlan() // the parent's own step handed off: its level back, the next step
 		}

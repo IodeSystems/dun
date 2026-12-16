@@ -353,6 +353,10 @@ func (s *Server) serveHostInfo(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
 	}
+	if r.URL.Path == "/host/profiles" {
+		s.serveProfiles(w, r) // profiles.go
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/host/trust") {
 		s.serveTrust(w, r)
 		return

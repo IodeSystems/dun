@@ -915,7 +915,8 @@ function reattach(w: Extract<Win, { kind: "session" }>) {
   void load(w.host, w.agent, w.sessionId, w.cwd, false, w.workspace);
 }
 
-export async function startSession(host: string, agent: string, cwd: string, how: wm.How = "new") {
+/** Starts a session; dun is its _meta.dun (an isolation profile and the person's confirmation of it: profiles.ts). */
+export async function startSession(host: string, agent: string, cwd: string, how: wm.How = "new", dun?: { profile?: string; profileApproval?: string }) {
   if (!agent) agent = defaultAgentOf(hostInfo(host))?.name ?? "";
   if (!agent) {
     toast(`No ACP agent on ${host}: its window offers to install dun.`);
@@ -926,7 +927,7 @@ export async function startSession(host: string, agent: string, cwd: string, how
   let res: any;
   const t0 = timings.newStart();
   try {
-    res = await c.request("session/new", { cwd, mcpServers: [] });
+    res = await c.request("session/new", dun ? { cwd, mcpServers: [], _meta: { dun } } : { cwd, mcpServers: [] });
   } catch (e) {
     toast(`${agent} @ ${host}: ${(e as Error).message}`);
     return;

@@ -5698,16 +5698,15 @@ root and command shims in `scripts_test.go`.
  "runs": [{"id", "state", "script", "sha256", "args", "summary", "created",
            "decided", "ended", "draft": {"key", "domain", "canon", "sha256"},
            "result": {"exit_code", "stdout", "stderr", "error"}}],
- "profiles": {"minimum": ""}}
+ "profiles": {…GET /host/profiles' answer…}}
 ```
 
 `POST /host/trust/ask {"step", "arg"}`, `/approve {"id", "canon", "sig"}`
 (base64) and `/deny {"id", "reason"}` answer the run. A host as its
 person's own user answers 409 to these; a step the scripts refuse
 answers 400. With no system approval, a bad signature or a stale draft,
-`/approve` answers 409. `profiles.minimum` is the seam for the sessions'
-box profiles (aw4 i_1m9zsm0bh0bznfmgm0s9qp): the window says "sessions:
-box profile minimum —" until that build sets it.
+`/approve` answers 409. `profiles` is the sessions' isolation profiles
+("Isolation profiles (as built)" below).
 
 ### The desk
 
@@ -5724,7 +5723,7 @@ box profile minimum —" until that build sets it.
     over;
   - Trust: linked or not, the scripts with their sha256, and "Remove the
     helper", a command shown with Copy, since removing it is root's;
-  - the profile seam line.
+  - Isolation profiles (below).
 
   A host as your own user offers "Set up a separate user…" (New host).
 - **New host** offers the separate user first. Its line has `--user dun`
@@ -5740,6 +5739,103 @@ more than one device pinned; the split key and the Trust window (aw4
 i_1m9zsy82t3cqk03tn4ctm9); Delegated Authorities on other hosts.
 docs/decisions.md "Trust, the one elevation: what was left open" has the
 reasons.
+
+## Isolation profiles (as built)
+
+aw4 i_1m9zsm0bh0bznfmgm0s9qp (Carl 2026-12-16: "running a session can be
+chosen to use an available isolation profile. And host and systems can
+have a minimum security profile (expanding on a session requires secure
+confirmation)", "Most of this is solved, we are in configuration and
+plumbing"). The profiles are agentkit's (`agentkit/isolation`, v0.52.0:
+docs/isolation-profiles.md there): `open`, `loose`, `balanced`, `secure`,
+`paranoid`, weakest first, each named exactly by its stamp (name,
+revision, content hash: `isolation.LookupProfile`). dun defines none of
+its own; "none" is no profile. dun's side is `internal/isoprofile`.
+Decisions: decisions.md "Isolation profiles: what was left open".
+
+**Not enforced yet.** dun records, gates and reports a session's profile;
+its exec does not run in an agentkit box yet, so a command at `secure`
+runs as one at `none` (aw4 i_1ma0752xe41bskdabrzvcm). The Security window
+says so.
+
+- **Choosing one.** A session's profile is chosen when it starts: the
+  desk's New session (a select beside the agent, dun agents only, the
+  host's minimum by default), `dun --profile secure` (or
+  `secure@v0.51`; the flag still takes the tool profile's `default` and
+  `lean`), an editor's `session/new` with `_meta: {"dun": {"profile":
+  "secure"}}` (the bridge adds `--profile` to the engine's flags). It is
+  kept in the session's meta (`SessionMeta.box`), so a resumed engine
+  runs at it; a kept stamp whose hash this release does not give is
+  refused (start it again with `--profile`).
+- **Sub-agents and plan steps** run at the session's profile, or a
+  stricter one (`dunctl agent run --step N --profile paranoid`); a looser
+  one is refused, saying only the person widens it. A model, a sub-agent
+  or a fallback never loosens: it can only ask.
+- **The minimum.** The system and each host may set one: approved system
+  settings (op `set`), `profile.minimum` (the system's) and
+  `profile.minimum.<host id[:16]>` (the host's), each a stamp in JSON
+  (empty: none). The stricter applies, and a new dun session that names
+  no profile starts at it (the gateway fills in `_meta.dun.profile`). A
+  setting this release cannot read (an unknown revision, another hash)
+  fails closed: every start is asked.
+- **Tightening is free; loosening is confirmed.** A start below the
+  minimum, or widening a running session (to anything looser than it
+  runs at, minimum or not), goes only with the person's confirmation: a
+  system change, op `set`, subject `profile.loosen.<host id[:16]>`, value
+  `{"request", "agent", "session", "profile", "hash", "from", "minimum",
+  "summary"}`, approved with the passkey or the authenticator's code at
+  that host (`desk/src/ProfileConfirm.tsx`, the Approve component;
+  History keeps it). The request is a nonce the desk makes; the
+  `session/new` (`_meta.dun.profileApproval`) or the
+  `session/set_config_option` of `profile` (the same `_meta`) names it.
+  The gateway (`internal/acpgw/profiles.go`) takes it only when the
+  system's log has it approved, signed by a device, for exactly this
+  agent, session ("" for a new one), profile ref and hash, and not used
+  before; it records each in `profile-loosenings.jsonl` in its home.
+  Without one the request is refused, JSON-RPC code -32051, data
+  `{"need": "profile_confirmation", "subject", "agent", "session",
+  "profile", "hash", "from", "minimum"}`. A host in no system has no
+  minimum and cannot confirm: a running session is not widened there
+  (start a new one).
+- **Mid-session** a change is the `profile` config option (docs/acp.md
+  "Config options"): dund's `switch_profile` restarts the engine at it,
+  the same conversation, as a model switch does.
+- **Another agent's sessions** (Claude Code, Codex) carry no profile; the
+  gate and the minimum are dun's.
+
+### On the wire
+
+- The settings event's `box`: `{"name", "revision", "hash"}`; absent: none.
+- ACP: the `profile` option, category `_profile`, `_meta.dun.box` the
+  stamp; `session/new`'s `_meta.dun.profile` and `profileApproval`.
+- dund: `switch_profile {profile}`; `--profile` is an allowed engine flag
+  (a profile ref, none, or the tool profile).
+- `GET /h/<host>/host/profiles` (also `/host/trust`'s `profiles`):
+
+```json
+{"profiles": [{"name": "open", "revision": "v0.51", "hash": "…"}, …],
+ "minimum": {"system": {…}, "host": {…}, "error": ""},
+ "effective": {"name": "secure", …},
+ "subjects": {"system": "profile.minimum", "host": "profile.minimum.0123…", "loosen": "profile.loosen.0123…"},
+ "system": true,
+ "sessions": [{"agent", "session", "title", "profile": "open", "below": true,
+               "by": "laptop", "method": "passkey", "at": "…"}]}
+```
+
+### The desk
+
+- **New session**: the profile select beside the agent ("secure —
+  minimum"); a pick below the minimum shows the confirmation under the
+  header (Cancel left, "Start at open" right), then starts.
+- **The session**: the weight's label says "profile secure", and its pop
+  lists the profiles; a stricter one goes at once, a looser one shows the
+  confirmation ("Widen to open") first.
+- **Security** (`{kind: "hostsec", host}`), Isolation profiles, folded:
+  the minimum (the system's and the host's), agentkit's profiles (their
+  stamps in the title), the sessions looser than the minimum or widened,
+  each with who confirmed it (or "not confirmed: started before the
+  minimum"), "Not enforced yet", and Set the minimum… (whose: the host's
+  or the system's; to what; approved).
 
 ## The side bar's data (as built)
 

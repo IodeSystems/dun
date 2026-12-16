@@ -1204,6 +1204,18 @@ type Settings struct {
 	// zdr; absent is off. Every request its engine sends carries it, its
 	// sub-agents' too (docs/dun-acp.md "The data policy").
 	Data string `json:"data,omitempty"`
+	// Box is the session's isolation profile (its --profile, one of
+	// agentkit's: docs/dun-acp.md "Isolation profiles"), exactly: name,
+	// revision and hash. Absent: no profile.
+	Box *BoxProfile `json:"box,omitempty"`
+}
+
+// BoxProfile names an agentkit isolation profile exactly
+// (isolation.ProfileStamp's fields).
+type BoxProfile struct {
+	Name     string `json:"name"`
+	Revision string `json:"revision"`
+	Hash     string `json:"hash"`
 }
 
 // TierInfo is one model tier as the engine serves it, or one row of the
