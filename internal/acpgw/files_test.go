@@ -147,7 +147,9 @@ func q(p string) string { return "?path=" + strings.ReplaceAll(p, "/", "%2F") }
 func TestFileAPI(t *testing.T) {
 	root, outside := tree(t)
 	_, hs := newTestServer(t)
-	if c, out := call(t, hs, "GET", "/fs/file"+q(filepath.Join(root, "a.txt")), nil); c != http.StatusForbidden {
+	// The person's desk reads anywhere the host user can (personRoots),
+	// before any session too.
+	if c, out := call(t, hs, "GET", "/fs/file"+q(filepath.Join(root, "a.txt")), nil); c != 200 {
 		t.Fatalf("before any session has root: %d %v", c, out)
 	}
 	if r, _ := http.Get(hs.URL + "/fs/roots"); r.StatusCode != http.StatusUnauthorized {
@@ -170,16 +172,21 @@ func TestFileAPI(t *testing.T) {
 		t.Fatalf("read: %d %v", c, out)
 	}
 	v1 := out["version"].(string)
+	// Outside the roots, and through links out: the person's desk goes
+	// anywhere the host user can (personRoots); an agent does not (TestFsProxy).
 	for _, p := range []string{filepath.Join(outside, "secret.txt"), filepath.Join(root, "leak.txt"), filepath.Join(root, "leakdir/secret.txt")} {
-		if c, out := call(t, hs, "GET", "/fs/file"+q(p), nil); c != http.StatusForbidden {
+		if c, out := call(t, hs, "GET", "/fs/file"+q(p), nil); c != 200 || out["content"] != "secret\n" || out["readOnly"] != false {
 			t.Errorf("read %s: %d %v", p, c, out)
 		}
 	}
-	if c, _ := call(t, hs, "PUT", "/fs/file"+q(filepath.Join(root, "leakdir/new.txt")), map[string]string{"content": "x", "version": ""}); c != http.StatusForbidden {
+	if c, _ := call(t, hs, "PUT", "/fs/file"+q(filepath.Join(root, "leakdir/new.txt")), map[string]string{"content": "x", "version": ""}); c != 200 {
 		t.Errorf("write through a link out: %d", c)
 	}
-	if _, err := os.Stat(filepath.Join(outside, "new.txt")); err == nil {
-		t.Fatal("wrote outside the root")
+	if b, err := os.ReadFile(filepath.Join(outside, "new.txt")); err != nil || string(b) != "x" {
+		t.Fatalf("the write outside the root: %q %v", b, err)
+	}
+	if c, _ := call(t, hs, "GET", "/fs/file?path=a.txt", nil); c != http.StatusBadRequest {
+		t.Errorf("a relative path: %d", c)
 	}
 
 	// A write names the version it replaces.
@@ -216,8 +223,8 @@ func TestFileAPI(t *testing.T) {
 	if c != 200 || !strings.Contains(files, "sub/b.txt") || !strings.Contains(files, "a.txt") || strings.Contains(files, ".git") || strings.Contains(files, "node_modules") {
 		t.Fatalf("find: %d %v", c, out)
 	}
-	if c, _ := call(t, hs, "GET", "/fs/find?root="+strings.ReplaceAll(outside, "/", "%2F"), nil); c != http.StatusForbidden {
-		t.Fatalf("find outside: %d", c)
+	if c, out := call(t, hs, "GET", "/fs/find?root="+strings.ReplaceAll(outside, "/", "%2F"), nil); c != 200 || !strings.Contains(fmt.Sprint(out["files"]), "secret.txt") {
+		t.Fatalf("find outside: %d %v", c, out)
 	}
 }
 
@@ -399,10 +406,12 @@ func TestFsProxy(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 
-	// Opening a file outside the roots is refused.
-	f.note("open", map[string]string{"path": filepath.Join(outside, "secret.txt")})
+	// A path that is not absolute is refused (outside the roots is not:
+	// personRoots).
+	_ = outside
+	f.note("open", map[string]string{"path": "secret.txt"})
 	if g := f.next("the refusal"); g.Method != "error" {
-		t.Fatalf("open outside: %s %s", g.Method, g.Params)
+		t.Fatalf("open a relative path: %s %s", g.Method, g.Params)
 	}
 }
 
@@ -423,9 +432,9 @@ func TestFsReadSilentDesk(t *testing.T) {
 	a := filepath.Join(root, "a.txt")
 	_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": "open", "params": map[string]string{"path": a}})
 	_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": "dirty", "params": map[string]any{"path": a, "dirty": true}})
-	// The hub reads a desk's messages in order: once an open outside the
-	// roots is refused, the open and the dirty before it are held.
-	_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": "open", "params": map[string]string{"path": filepath.Join(t.TempDir(), "outside")}})
+	// The hub reads a desk's messages in order: once an open of a
+	// relative path is refused, the open and the dirty before it are held.
+	_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": "open", "params": map[string]string{"path": "outside"}})
 	_ = ws.SetReadDeadline(time.Now().Add(testwait.Limit))
 	for {
 		var m struct{ Method string }
@@ -446,10 +455,10 @@ func waitFor(t *testing.T, ok func() bool, what string) {
 	testwait.Until(t, what, 0, ok)
 }
 
-// The person's desk reads a file elsewhere in the host user's home, read
-// only: a link in a conversation to it opens; a write there is refused,
-// and outside the home stays closed.
-func TestTheDeskReadsTheHomeReadOnly(t *testing.T) {
+// The person's desk reads and writes a file elsewhere in the host user's
+// home and outside it (personRoots); a file the user may not write opens
+// read only.
+func TestTheDeskReachesWhatTheUserCan(t *testing.T) {
 	root, outside := tree(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -466,8 +475,13 @@ func TestTheDeskReadsTheHomeReadOnly(t *testing.T) {
 	d.newSessionIn(root)
 
 	c, out := call(t, hs, "GET", "/fs/file"+q(note), nil)
-	if c != 200 || out["content"] != "# reply\n" || out["readOnly"] != true {
+	if c != 200 || out["content"] != "# reply\n" || out["readOnly"] != false {
 		t.Fatalf("read in the home: %d %v", c, out)
+	}
+	ro := filepath.Join(home, "ro.txt")
+	_ = os.WriteFile(ro, []byte("ro\n"), 0o444)
+	if c, out := call(t, hs, "GET", "/fs/file"+q(ro), nil); c != 200 || out["readOnly"] != true {
+		t.Fatalf("a file the user may not write: %d %v", c, out)
 	}
 	if c, out := call(t, hs, "GET", "/fs/file"+q(filepath.Join(root, "a.txt")), nil); c != 200 || out["readOnly"] != false {
 		t.Fatalf("read in a root: %d %v", c, out)
@@ -475,10 +489,11 @@ func TestTheDeskReadsTheHomeReadOnly(t *testing.T) {
 	if c, out := call(t, hs, "GET", "/fs/list"+q(filepath.Dir(note)), nil); c != 200 || !strings.Contains(fmt.Sprint(out["entries"]), "name:reply.md") {
 		t.Fatalf("list in the home: %d %v", c, out)
 	}
-	if c, _ := call(t, hs, "PUT", "/fs/file"+q(note), map[string]string{"content": "x", "version": out["version"].(string)}); c != http.StatusForbidden {
-		t.Fatalf("write in the home: %d", c)
+	_, cur := call(t, hs, "GET", "/fs/file"+q(note), nil)
+	if c, out := call(t, hs, "PUT", "/fs/file"+q(note), map[string]string{"content": "x", "version": cur["version"].(string)}); c != 200 {
+		t.Fatalf("write in the home: %d %v", c, out)
 	}
-	if c, _ := call(t, hs, "GET", "/fs/file"+q(filepath.Join(outside, "secret.txt")), nil); c != http.StatusForbidden {
+	if c, _ := call(t, hs, "GET", "/fs/file"+q(filepath.Join(outside, "secret.txt")), nil); c != 200 {
 		t.Fatalf("read outside the home: %d", c)
 	}
 	// An image beside it, as its markdown shows it.

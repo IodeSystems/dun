@@ -141,7 +141,7 @@ func TestResolve(t *testing.T) {
 	want := []struct {
 		ok   bool
 		kind string
-	}{{true, "image"}, {true, "html"}, {true, "text"}, {true, "other"}, {true, "dir"}, {false, ""}, {false, ""}, {false, ""}, {true, "text"},
+	}{{true, "image"}, {true, "html"}, {true, "text"}, {true, "other"}, {true, "dir"}, {false, ""}, {true, "text"}, {true, "text"}, {true, "text"}, // outside and a link out: what the user can read (personRoots)
 		{true, "app"}, {false, "app"}, {false, "app"}, {false, ""}, {false, ""}, {false, ""}}
 	for i, w := range want {
 		if got[i].OK != w.ok || got[i].Kind != w.kind {
@@ -178,12 +178,16 @@ func TestPreviewFile(t *testing.T) {
 	d.init()
 	d.newSessionIn(root)
 
-	// Opening takes the desk's credential; outside the roots is refused.
+	// Opening takes the desk's credential; outside the roots opens what the
+	// host user can read (personRoots); a relative path is refused.
 	if code, _ := postAuth(t, hs.URL+"/preview/open", "", map[string]any{"path": root + "/site/index.html"}); code != 401 {
 		t.Errorf("open without a token: %d", code)
 	}
-	if code, _ := postAuth(t, hs.URL+"/preview/open", "tok", map[string]any{"path": outside + "/secret.txt"}); code != 403 {
+	if code, _ := postAuth(t, hs.URL+"/preview/open", "tok", map[string]any{"path": outside + "/secret.txt"}); code != 200 {
 		t.Errorf("open outside: %d", code)
+	}
+	if code, _ := postAuth(t, hs.URL+"/preview/open", "tok", map[string]any{"path": "site/index.html"}); code < 400 {
+		t.Errorf("open a relative path: %d", code)
 	}
 	u := openPreview(t, hs.URL, map[string]any{"path": root + "/site/index.html"})
 	base := strings.TrimSuffix(u, "index.html")

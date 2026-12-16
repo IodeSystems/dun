@@ -274,7 +274,7 @@ func (h *previewHub) count() int {
 
 // previewPlaces is where a preview may read: the session roots and dun's
 // output places, as /fs/image (images.go).
-func (s *Server) previewConfine(p string) (string, error) { return confineImage(p, s.roots()) }
+func (s *Server) previewConfine(p string) (string, error) { return confineImage(p, s.personRoots()) }
 
 func (s *Server) previewOpen(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -941,7 +941,7 @@ func (s *Server) resolvePath(p, cwd string) RefAnswer {
 		return RefAnswer{Path: p, Why: "outside the session's folders and dun's output"}
 	}
 	o := RefAnswer{OK: true, Path: p, Size: fi.Size(), Mtime: fi.ModTime().UnixMilli()}
-	_, rootErr := confine(p, s.roots()) // what the editor and the files window open
+	_, rootErr := confine(p, s.personRoots()) // what the editor and the files window open
 	switch {
 	case fi.IsDir():
 		o.Kind = "dir"

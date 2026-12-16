@@ -378,8 +378,8 @@ func TestRelayFiles(t *testing.T) {
 		t.Fatalf("read through the relay: %d %v", c, out)
 	}
 	v1 := out["version"].(string)
-	if c, _ := call(t, deskHS, "GET", "/h/remote/fs/file"+q(filepath.Join(outside, "secret.txt")), nil); c != http.StatusForbidden {
-		t.Fatalf("outside the far roots: %d", c)
+	if c, _ := call(t, deskHS, "GET", "/h/remote/fs/file"+q(filepath.Join(outside, "secret.txt")), nil); c != 200 {
+		t.Fatalf("outside the far roots (the person's desk reads what the far user can): %d", c)
 	}
 	if c, out := call(t, deskHS, "PUT", "/h/remote/fs/file"+q(a), map[string]string{"content": "ONE\n", "version": v1}); c != 200 {
 		t.Fatalf("write through the relay: %d %v", c, out)

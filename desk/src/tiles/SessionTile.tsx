@@ -193,15 +193,20 @@ export function SessionTile({ skey }: { skey: string }) {
     };
     fit();
     let w = el.clientWidth;
+    let frame = 0;
+    // In the next frame: a height set in the observer's own callback is a
+    // "ResizeObserver loop" error in the browser's log.
     const ro = new ResizeObserver(() => {
       if (el.clientWidth !== w) {
         w = el.clientWidth; // a narrower tile wraps the text again
-        fit();
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(fit);
       }
     });
     ro.observe(el);
     addEventListener("resize", fit);
     return () => {
+      cancelAnimationFrame(frame);
       ro.disconnect();
       removeEventListener("resize", fit);
     };

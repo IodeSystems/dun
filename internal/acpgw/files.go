@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"io"
 	"io/fs"
 	"net/http"
@@ -194,18 +195,14 @@ func (s *Server) roots() []string {
 	return out
 }
 
-// readRoots is where the person's desk may read: the session roots, and
-// the host user's home, read-only outside the roots (a link in a
-// conversation to a file elsewhere in it: "I still want to read this
-// file", 2026-12-15). Writes stay in the roots, and an agent's fs/* is
-// confined to its own session's (fsagent.go).
-func (s *Server) readRoots() []string {
-	r := s.roots()
-	if h, err := os.UserHomeDir(); err == nil && h != "" && h != "/" {
-		r = append(r, h)
-	}
-	return r
-}
+// personRoots is where the person's own desk may read and write: anywhere
+// the host user can, the OS's permissions the only limit (Carl 2026-12-15:
+// "outside the session roots" error is quite annoying, can we override
+// that?"). The desk opens a shell on the host as that user (term.go), so
+// confining its file routes to the session roots kept nothing from the
+// person, only made them type a cat. An agent's fs/* stays confined to its
+// own session's folder (fsagent.go); roots() is still what the desk lists.
+func (s *Server) personRoots() []string { return []string{"/"} }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -257,7 +254,7 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request) {
 	case "file":
 		switch r.Method {
 		case http.MethodGet:
-			real, err := confine(q.Get("path"), s.readRoots())
+			real, err := confine(q.Get("path"), s.personRoots())
 			if err != nil {
 				fileError(w, err)
 				return
@@ -267,8 +264,7 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request) {
 				fileError(w, err)
 				return
 			}
-			_, outside := confine(q.Get("path"), s.roots())
-			writeJSON(w, 200, map[string]any{"path": q.Get("path"), "content": content, "version": v, "readOnly": outside != nil})
+			writeJSON(w, 200, map[string]any{"path": q.Get("path"), "content": content, "version": v, "readOnly": !writable(real)})
 		case http.MethodPut:
 			s.fsWrite(w, r, q.Get("path"))
 		default:
@@ -294,7 +290,7 @@ type dirEntry struct {
 }
 
 func (s *Server) fsList(w http.ResponseWriter, p string) {
-	real, err := confine(p, s.readRoots())
+	real, err := confine(p, s.personRoots())
 	if err != nil {
 		fileError(w, err)
 		return
@@ -319,7 +315,7 @@ func (s *Server) fsList(w http.ResponseWriter, p string) {
 }
 
 func (s *Server) fsWrite(w http.ResponseWriter, r *http.Request, p string) {
-	real, err := confine(p, s.roots())
+	real, err := confine(p, s.personRoots())
 	if err != nil {
 		fileError(w, err)
 		return
@@ -359,7 +355,7 @@ func (s *Server) fsWrite(w http.ResponseWriter, r *http.Request, p string) {
 }
 
 func (s *Server) fsFind(w http.ResponseWriter, root string) {
-	real, err := confine(root, s.roots())
+	real, err := confine(root, s.personRoots())
 	if err != nil {
 		fileError(w, err)
 		return
@@ -393,4 +389,10 @@ func (s *Server) fsFind(w http.ResponseWriter, root string) {
 		return nil
 	})
 	writeJSON(w, 200, map[string]any{"root": root, "files": files, "truncated": truncated})
+}
+
+// writable is whether the host user may write the file at real (a file the
+// editor opens read-only otherwise).
+func writable(real string) bool {
+	return unix.Access(real, unix.W_OK) == nil
 }

@@ -106,7 +106,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 		logf = func(string, ...any) {}
 	}
 	s := &Server{Token: token, Logf: logf, cfg: cfg, agents: map[string]*Agent{}, LogDays: DefaultLogDays}
-	s.hub = newFileHub(s.readRoots, logf) // it watches what the desk may read; writes go through fsWrite
+	s.hub = newFileHub(s.personRoots, logf) // it watches what the desk may read; writes go through fsWrite
 	s.terms = newTermHub(logf)
 	s.browsers = newBrowserHub(s)
 	home := func() string { return s.Home }

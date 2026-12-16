@@ -7557,3 +7557,22 @@ socket, the TUI and engine links, and the peer listener.
 - **The native app returns as dun-acp-mobile**, a client of dun-acp as
   dun-acp-app (the hostless app) is, once dun-acp stabilizes. It is not
   rebuilt on dund.
+
+## The person's file routes reach what the host user can (Carl 2026-12-15)
+
+Carl: ""outside the session roots" error is quite annoying, can we
+override that?". The desk's own file routes (read, write, list, find,
+watch, images, link resolving and HTML previews; `internal/acpgw/files.go`
+`personRoots`) took only the session roots, and the home read only. They
+now take any absolute path, with the OS's permissions as the only limit; a
+file the user may not write opens read only.
+
+- **Why that is no loss:** the desk opens a shell on the host as that user
+  (`/term/`), so the confinement kept nothing from the person; it only made
+  them `cat` a file in a terminal instead.
+- **What stays confined:** an agent's ACP file access (`fsagent.go`), to
+  its own session's folder; Carl approves any change there (ACP file
+  access). `/fs/roots` still answers the session roots, which the desk
+  lists.
+- **Relayed hosts:** the far host answers by its own rule, the same one.
+

@@ -375,7 +375,9 @@ terminal calls do what they are for.
   and an editor tile can follow them.
 - **The gateway's file API.** ACP has nothing for a person browsing files,
   so the gateway serves the desk a small API of its own: list, read, write
-  and watch, within the session roots, relayed to other hosts as agents
+  and watch, anywhere the host user can (2026-12-15: it was the session
+  roots; docs/decisions.md "The person's file routes reach what the host
+  user can"), relayed to other hosts as agents
   are. It is the one thing of dun-acp's own besides desks; agents never
   use it.
 
@@ -1658,9 +1660,7 @@ resource. Proxied resources have a LRU." Decisions: docs/decisions.md
   kind (`image`, `html`, `text`, `dir`, `other`; `app` for a port), the
   resolved path, size and mtime, the port and path, and whether a preview
   of it is open there (`proxied`) or its cache holds it (`cached`). A file
-  must be where the file routes let this user read: the session roots
-  (`confine`), and for images and HTML also dun's output places
-  (`confineImage`); a port must be listening (a 400 ms dial). The desk
+  must be one the host user can read (`personRoots`, `files.go`); a port must be listening (a 400 ms dial). The desk
   keeps a yes for 5 minutes and a no for 15 seconds, asked again on the
   next new answer (new output). **A candidate is text until the host says
   yes**: no stat per thumbnail, and a missing or refused file stays as

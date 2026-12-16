@@ -64,9 +64,11 @@ func TestFsImage(t *testing.T) {
 	if c, _, _ := getImage(t, hs.URL+"/h/"+srv.Name+"/fs/image"+q(inRoot)); c != 200 {
 		t.Errorf("host route: %d", c)
 	}
+	// Outside the roots and dun's output places too: the person's desk
+	// shows what the host user can read (personRoots).
 	for _, p := range []string{otherTmp, outsidePNG, filepath.Join(root, "leakdir", "x.png"), filepath.Join(tmp, "dun-abc", "..", "other", "x.png")} {
-		if c, _, b := getImage(t, hs.URL+"/fs/image"+q(p)); c != http.StatusForbidden {
-			t.Errorf("%s: %d %s, want 403", p, c, b)
+		if c, _, b := getImage(t, hs.URL+"/fs/image"+q(p)); c != 200 {
+			t.Errorf("%s: %d %s, want 200", p, c, b)
 		}
 	}
 	// Not an image: a text file, an "SVG" that is not one.
