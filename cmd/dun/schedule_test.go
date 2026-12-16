@@ -164,6 +164,40 @@ func TestLoopCommand(t *testing.T) {
 	}
 }
 
+// /loop cron "<expr>" asks dund with the expression on the wire and no
+// interval; a bad expression, or an interval beside it, is refused before
+// the ask; the list renders a cron loop's pace as its expression.
+func TestLoopCronCommand(t *testing.T) {
+	now := time.Date(2026, 10, 27, 14, 0, 0, 0, time.Local)
+	f := &fakeSched{}
+	run := func(action string) string { return loopCmd(context.Background(), f.ask, action, now) }
+	last := func() proto.SchedReq { return f.reqs[len(f.reqs)-1] }
+
+	msg := run(`cron "0 2 * * *" stand-up`)
+	if r := last(); r.Action != "add" || r.Cron != "0 2 * * *" || r.Every != 0 || r.Text != "stand-up" {
+		t.Errorf("cron add: %+v", r)
+	}
+	if !strings.Contains(msg, `at each minute "0 2 * * *"`) {
+		t.Errorf("add said %q", msg)
+	}
+
+	n := len(f.reqs)
+	if msg := run(`cron "0 2 * * *" 5m both`); !strings.Contains(msg, "not both") || len(f.reqs) != n {
+		t.Errorf("cron + interval: asked dund (%+v) or said %q", f.reqs[n:], msg)
+	}
+	if msg := run(`cron "99 * * * *" bad`); !strings.Contains(msg, "loop:") || len(f.reqs) != n {
+		t.Errorf("bad expression: asked dund (%+v) or said %q", f.reqs[n:], msg)
+	}
+	if msg := run("cron"); !strings.Contains(msg, "loop:") || len(f.reqs) != n {
+		t.Errorf("bare cron: asked dund (%+v) or said %q", f.reqs[n:], msg)
+	}
+
+	f.list = []proto.SchedEntry{{ID: 8, Session: "me", Cron: "30 2 * * *", Text: "nightly"}}
+	if msg := run(""); !strings.Contains(msg, `cron "30 2 * * *"`) {
+		t.Errorf("list lacks the cron pace:\n%s", msg)
+	}
+}
+
 // A loop gate the model set shows as model-set in the list, distinct from
 // a person-set gate's rendering; an entry with no gate shows no gate line.
 func TestScheduleListMarksModelGate(t *testing.T) {

@@ -32,8 +32,9 @@ import (
 // provenance reads as the person's.
 
 var (
-	// gateTimeoutMax bounds one gate run; a fixed loop's is also under half
-	// its interval, so a slow gate cannot eat the next run.
+	// gateTimeoutMax bounds one gate run; a loop's bound is also under half
+	// its pace to the next run (its interval, a cron loop's distance to the
+	// next named minute), so a slow gate cannot eat the next run.
 	gateTimeoutMax = 5 * time.Minute
 	// gateOutMax is what a gate's output is kept to in memory; past it, the
 	// rest is dropped (the spilled file says so).
@@ -184,10 +185,17 @@ type gateResult struct {
 	block string
 }
 
-// gateTimeout is e's gate's time limit.
+// gateTimeout is e's gate's time limit: under half the pace to the next
+// run, so a slow gate cannot eat it — half the interval for a fixed loop,
+// half the distance to the next named minute for a cron one.
 func gateTimeout(e schedEntry) time.Duration {
 	if e.Every > 0 {
 		return min(gateTimeoutMax, e.Every/2)
+	}
+	if e.Cron != "" && !e.At.IsZero() {
+		if next := cronNext(e.Cron, e.At); !next.IsZero() {
+			return min(gateTimeoutMax, next.Sub(e.At)/2)
+		}
 	}
 	return gateTimeoutMax
 }
@@ -220,18 +228,25 @@ func (sc *scheduler) gateDone(started schedEntry, r gateResult) {
 		sc.passed[e.ID] = r
 	} else {
 		e.Gated++
-		e.At = now.Add(gateRetry(e))
+		e.At = now.Add(gateRetry(e, now))
 	}
 	sc.mu.Unlock()
 	sc.changed()
 }
 
-// gateRetry is when a loop whose gate failed tries again: its interval, or
-// a self-paced loop's last loop_ctl pace, else selfPaceDefault.
-func gateRetry(e *schedEntry) time.Duration {
+// gateRetry is when a loop whose gate failed tries again: its interval, a
+// cron loop's next named minute (the gate runs at each one the expression
+// names), a self-paced loop's last loop_ctl pace, else selfPaceDefault.
+// A cron expression naming no future instant falls to selfPaceDefault;
+// fireDue drops such an entry at its next tick instead.
+func gateRetry(e *schedEntry, now time.Time) time.Duration {
 	switch {
 	case e.Every > 0:
 		return e.Every
+	case e.Cron != "":
+		if next := cronNext(e.Cron, now); !next.IsZero() {
+			return next.Sub(now)
+		}
 	case e.Pace > 0:
 		return e.Pace
 	}

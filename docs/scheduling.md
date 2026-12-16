@@ -68,6 +68,19 @@ with /loop (like claude it installs a loop_ctl() tool)".
 - **A loop is a repeating entry**, not a second mechanism: `Every > 0` moves
   its time on by `Every` each run; `Every = -1` (`proto.SelfPaced`) is paced
   by the model. `/schedule list|push|edit|cancel` apply to loops as well.
+- **A cron trigger** (`/loop cron "<expr>" <prompt>`) replaces the interval:
+  five fields (minute hour day-of-month month day-of-week, Vixie dialect —
+  ranges, steps, `*/k`, names and uniquely-abbreviated month/weekday names),
+  in the local zone, parsed in the engine by `internal/cron` like `parseWhen`
+  parses a time. dund keeps the expression on the entry (`SchedEntry.Cron`,
+  so an old schedule.json loads unchanged) and computes the next named
+  minute after each run — the first one strictly after this run — so the
+  expression's wall-clock minutes keep across a sleep and across a DST
+  change: a minute the spring-forward gap swallows is skipped, not shifted,
+  and a fall-back minute is counted first. An expression naming no instant
+  within 8 years is refused at add; one from a save that names none is
+  dropped with a log line. An interval and a cron expression together are
+  refused.
 - The first run is at once (as Claude Code's `/loop`). The next is counted
   from when a run actually went, so a dund that was down for an hour fires
   one late run, not a burst.
