@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/iodesystems/agentkit/trust"
 )
@@ -35,9 +36,13 @@ func openStore(home string) (*trust.FileStore, error) {
 	return st, nil
 }
 
-// importLegacy moves LegacyStoreFile's runs into st, then renames the file
-// (an import cut short is done again: a run already there is skipped).
-func importLegacy(home string, st trust.Store) error {
+// importLegacy seeds st with LegacyStoreFile's runs (trust's
+// FileStore.Import: all or none, each keeping its Version), then renames
+// the file to LegacyStoreFile+".imported" (kept, not deleted: the runs as
+// they were, should the import be questioned). A store that holds runs
+// already (ErrConflict) is an earlier import whose rename was cut short:
+// the file is renamed.
+func importLegacy(home string, st *trust.FileStore) error {
 	p := filepath.Join(home, LegacyStoreFile)
 	b, err := os.ReadFile(p)
 	if os.IsNotExist(err) {
@@ -50,14 +55,32 @@ func importLegacy(home string, st trust.Store) error {
 	if err := json.Unmarshal(b, &rs); err != nil {
 		return fmt.Errorf("%s: %w", LegacyStoreFile, err)
 	}
-	ctx := context.Background()
-	for _, r := range rs {
-		if _, err := st.Get(ctx, r.ID); err == nil {
-			continue
-		}
-		if err := st.CreateIf(ctx, r, nil); err != nil {
-			return fmt.Errorf("%s: %s: %w", LegacyStoreFile, r.ID, err)
-		}
+	if err := st.Import(context.Background(), rs); err != nil && !errors.Is(err, trust.ErrConflict) {
+		return fmt.Errorf("%s: %w", LegacyStoreFile, err)
 	}
 	return os.Rename(p, p+".imported")
+}
+
+// ReadRuns are the runs as the gateway last saved them, newest first,
+// read beside it (trust.OpenFileStoreReadOnly: no lock, so a running
+// gateway is not disturbed): dun-acp trust status. None yet (the gateway
+// never opened its store): an empty list. Drafts are the gateway's.
+func ReadRuns(ctx context.Context, home string) ([]RunView, error) {
+	st, err := trust.OpenFileStoreReadOnly(filepath.Join(home, StoreFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return []RunView{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rs, err := st.List(ctx, trust.Filter{Kind: trust.KindRun})
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(rs, func(i, j int) bool { return rs[i].Created.After(rs[j].Created) })
+	out := make([]RunView, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, view(r))
+	}
+	return out, nil
 }

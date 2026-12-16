@@ -8522,12 +8522,16 @@ agentkit gaps this build had, and what agentkit v0.53 (trust gaps 1-5,
 - choosing the external key a Draft is for: `Decision.Key`. Every device
   is pinned; the desk names its key (`?device=`, `"device"`), and the
   gateway passes its key id to Draft and ApproveSigned alike;
-- a file-backed `Store`: `trust.NewFileStore(path)` on `trust-store.json`
-  (dun's own store's list is imported once). `ErrStoreBusy` is "another
-  gateway has this home's trust store open";
+- a file-backed `Store`: `trust.NewFileStore(path)` on `trust-store.json`.
+  dun's own store's list is seeded with `FileStore.Import` once, and the
+  old file renamed `.imported`, not deleted (the runs as they were, should
+  the import be questioned). `ErrStoreBusy` is "another gateway has this
+  home's trust store open"; `dun-acp trust status` reads beside the
+  gateway with `OpenFileStoreReadOnly`;
 - `ExecConfig` in package trust: `hosttrust.ExecConfig` builds a
-  `trust.ExecConfig` and checks it with `Defaults` and `Validate`; the
-  file names the queue;
+  `trust.ExecConfig`; the bytes written are parsed back
+  (`ParseExecConfig`) and checked with `Validate(ExecValidation{Hostname:
+  host, RequireQueue: true})`; the file names the queue;
 - `trust exec --init --json`: the setup hands its `trust.ExecInit` line to
   `dun-acp trust host-key`;
 - a root-side claimer that needs no sudo caller: `trust exec --drain

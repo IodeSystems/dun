@@ -82,19 +82,12 @@ func trustCmd(dir string, args []string) error {
 			return nil
 		}
 		out := map[string]any{"setup": st, "machine": hosttrust.ReadMachine("", st.Unit)}
-		svc, err := hosttrust.Open(dir)
-		switch {
-		case errors.Is(err, hosttrust.ErrStoreBusy):
-			// The gateway runs and holds the store: its runs are the desk's
-			// Security window (or stop it to read them here).
-			out["runs"] = "the gateway has them open: see its Security window in the desk"
-		case err != nil:
+		// The runs read beside the gateway (no lock): it may be running.
+		runs, err := hosttrust.ReadRuns(context.Background(), dir)
+		if err != nil {
 			return err
-		default:
-			runs, _ := svc.Runs(context.Background(), nil)
-			_ = svc.Close()
-			out["runs"] = runs
 		}
+		out["runs"] = runs
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Println(string(b))
 		return nil

@@ -270,6 +270,43 @@ func TestTheOldRunsFileIsImported(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.home, LegacyStoreFile+".imported")); err != nil {
 		t.Fatal(err)
 	}
+	got, _ := s.Authority().Get(ctx, v.ID)
+	if got.Version != rs[0].Version {
+		t.Fatalf("version %d, was %d", got.Version, rs[0].Version)
+	}
+	// An import whose rename was cut short: the store has the runs, the
+	// old file is still there; it is renamed, nothing imported twice.
+	_ = s.Close()
+	if err := writeJSON(filepath.Join(f.home, LegacyStoreFile), rs); err != nil {
+		t.Fatal(err)
+	}
+	s = f.open(t)
+	if runs, err := s.Runs(ctx, nil); err != nil || len(runs) != 1 {
+		t.Fatalf("after a cut-short import: %+v %v", runs, err)
+	}
+	if _, err := os.Stat(filepath.Join(f.home, LegacyStoreFile)); !os.IsNotExist(err) {
+		t.Fatalf("the old file is left: %v", err)
+	}
+}
+
+// dun-acp trust status reads the runs beside a running gateway (no lock);
+// a home whose gateway never opened its store has none.
+func TestStatusReadsTheRunsWhileTheGatewayHoldsThem(t *testing.T) {
+	ctx := context.Background()
+	if runs, err := ReadRuns(ctx, t.TempDir()); err != nil || len(runs) != 0 {
+		t.Fatalf("no store yet: %v %v", runs, err)
+	}
+	f := newFixture(t)
+	s := f.open(t)
+	st, _ := s.StepFor("restart", "")
+	v, err := s.Ask(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := ReadRuns(ctx, f.home)
+	if err != nil || len(runs) != 1 || runs[0].ID != v.ID || runs[0].State != trust.StatePending || runs[0].Script != "service-restart.sh" {
+		t.Fatalf("status's runs: %+v %v", runs, err)
+	}
 }
 
 // A refusal's reason that reads like a key is not recorded, and says so.
@@ -321,6 +358,14 @@ func TestTheHostKeyIsReadFromExecInit(t *testing.T) {
 	other, _ := json.Marshal(trust.ExecInit{Host: "elsewhere", Names: []string{"elsewhere"}, LinkKey: key})
 	if err := SetHostKey(f.home, string(other)); err == nil {
 		t.Error("another host's init taken")
+	}
+	q, _ := json.Marshal(trust.ExecInit{Host: "box", Names: []string{"box"}, LinkKey: key, Queue: f.queue})
+	if err := SetHostKey(f.home, string(q)); err != nil {
+		t.Errorf("its own queue: %v", err)
+	}
+	q, _ = json.Marshal(trust.ExecInit{Host: "box", Names: []string{"box"}, LinkKey: key, Queue: "/elsewhere"})
+	if err := SetHostKey(f.home, string(q)); err == nil {
+		t.Error("another queue's init taken")
 	}
 	for _, bad := range []string{"{", "host box, link key " + key, strings.Repeat("a", 63)} {
 		if err := SetHostKey(f.home, bad); err == nil {
@@ -381,8 +426,7 @@ func TestExecLinkParsesAsTrustReadsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Defaults(f.setup.Host)
-	if err := c.Validate(); err != nil {
+	if err := c.Validate(trust.ExecValidation{Hostname: f.setup.Host, RequireQueue: true}); err != nil {
 		t.Fatal(err)
 	}
 	// A setup with no queue, or a relative one, is not written.

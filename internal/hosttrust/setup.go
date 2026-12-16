@@ -197,12 +197,8 @@ func Link(s Setup, ls *acpsys.LogState) ([]byte, error) {
 // ExecConfig is exec-link.json for s and the Authority's link key, as
 // trust exec reads it (trust.ExecConfig): every pinned device for root
 // runs here, the gateway's link, the drain's queue, and the host's own
-// allow (root, 15 minutes). It is checked as exec checks it (Defaults for
-// s.Host, then Validate) on a copy: the file keeps only what dun sets.
+// allow (root, 15 minutes). ExecLinkJSON checks it as written.
 func ExecConfig(s Setup, linkPub []byte) (trust.ExecConfig, error) {
-	if s.Queue == "" {
-		return trust.ExecConfig{}, errors.New("exec-link.json: no queue (dun-acp trust link --queue)")
-	}
 	var pins trust.Pins
 	for _, d := range s.Pinned() {
 		pins = append(pins, trust.Pin{Pub: ed25519.PublicKey(d), Scope: RunScope(s.Host)})
@@ -218,29 +214,40 @@ func ExecConfig(s Setup, linkPub []byte) (trust.ExecConfig, error) {
 		Queue:     s.Queue,
 		Allow:     trust.ExecAllow{RunAs: []string{"root"}, MaxGrantLife: GrantTTL.String()},
 	}
-	chk := c
-	chk.Defaults(s.Host)
-	if err := chk.Validate(); err != nil {
-		return trust.ExecConfig{}, fmt.Errorf("exec-link.json: %w", err)
-	}
 	return c, nil
 }
 
-// ExecLinkJSON is exec-link.json for s and the Authority's link key.
+// ExecLinkJSON is exec-link.json for s and the Authority's link key, checked
+// as exec reads it before root is handed it: its bytes parsed strictly
+// (trust.ParseExecConfig), then validated for s.Host with the queue
+// required (the drain refuses a config with none).
 func ExecLinkJSON(s Setup, linkPub []byte) ([]byte, error) {
 	c, err := ExecConfig(s, linkPub)
 	if err != nil {
 		return nil, err
 	}
 	b, err := json.MarshalIndent(c, "", " ")
-	return append(b, '\n'), err
+	if err != nil {
+		return nil, err
+	}
+	back, err := trust.ParseExecConfig(b)
+	if err == nil {
+		err = back.Validate(trust.ExecValidation{Hostname: s.Host, RequireQueue: true})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("exec-link.json: %w", err)
+	}
+	return append(b, '\n'), nil
 }
 
 // HostKeyOf is trust exec's link key (hex) in what `trust exec --init
-// --json` printed: one trust.ExecInit object. Its names must include host
-// (the name the grants name), or the claims would not be this host's. A
-// bare 64-hex key is taken too (by hand, or an older setup).
-func HostKeyOf(out, host string) (string, error) {
+// --json` printed: one trust.ExecInit object. Its names must include the
+// setup's host (the name the grants name), or the claims would not be this
+// host's, and its queue (when it reports one) must be the setup's, or the
+// drain reads another folder than the gateway writes. A bare 64-hex key is
+// taken too (by hand, or an older setup).
+func HostKeyOf(out string, s Setup) (string, error) {
+	host := s.Host
 	out = strings.TrimSpace(out)
 	if !strings.HasPrefix(out, "{") {
 		return out, nil
@@ -251,6 +258,9 @@ func HostKeyOf(out, host string) (string, error) {
 	}
 	if host != "" && !slices.Contains(in.Names, host) {
 		return "", fmt.Errorf("trust exec answers to %s, not %s: exec-link.json's names", strings.Join(in.Names, ", "), host)
+	}
+	if in.Queue != "" && s.Queue != "" && in.Queue != s.Queue {
+		return "", fmt.Errorf("trust exec drains %s, not %s: exec-link.json's queue", in.Queue, s.Queue)
 	}
 	return in.LinkKey, nil
 }
@@ -265,7 +275,7 @@ func SetHostKey(gateway, init string) error {
 	if s == nil {
 		return errors.New("not linked: dun-acp trust link first")
 	}
-	key, err := HostKeyOf(init, s.Host)
+	key, err := HostKeyOf(init, *s)
 	if err != nil {
 		return err
 	}

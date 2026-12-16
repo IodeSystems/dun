@@ -5699,15 +5699,16 @@ asks for. `trust-setup.sh` (`internal/hosttrust/scripts/`):
 5. pairs as the user (`runuser -u dun -- dun-acp pair …`);
 6. links trust. As the user, `dun-acp trust link` writes the gateway's
    `trust.json` and its link key, and prints the exec config
-   (`trust.ExecConfig`, checked with its `Defaults` and `Validate` before
-   it is printed). That config pins every device in the system, each for
+   (`trust.ExecConfig`; its bytes are read back with `ParseExecConfig`
+   and checked with `Validate(ExecValidation{Hostname, RequireQueue:
+   true})` before it is printed). That config pins every device in the system, each for
    root runs on this host only, with no secrets, for at most 15 minutes,
    and names the queue (`"queue"`). It goes to `/etc/trust/exec-link.json`
    (0600). A device added to the system later is pinned by linking again
    (`trust-setup.sh --link-only`). `trust exec --init --json` makes trust
    exec's own key and prints one `trust.ExecInit` line, and `dun-acp
    trust host-key` takes that line (its `link_key`, once its `names`
-   include the host);
+   include the host and its `queue`, when given, is the setup's);
 7. installs the hardened service (`service-install.sh`), the queue's path
    unit (`dun-acp-trust.path`, `DirectoryNotEmpty=`, whose service is
    `trust exec --drain QUEUE`; on a Mac a LaunchDaemon on
@@ -5725,10 +5726,12 @@ dial it, Delegated, which is a seam). Its socket is
 `$DUN_ACP_HOME/trust.sock`, its runs are kept in `trust-store.json`
 (`trust.NewFileStore`: every change saved before it returns, one process
 per file by a flock on `trust-store.json.lock`; a second gateway on the
-home, or `dun-acp trust status` while the gateway runs, is told "another
-gateway has this home's trust store open"), and its audit in
-`trust-audit.jsonl`. The runs of an older gateway (`trust-runs.json`, a
-list) are imported once and the file renamed `.imported`.
+home is told "another gateway has this home's trust store open"), and its
+audit in `trust-audit.jsonl`. `dun-acp trust status` reads the runs
+beside a running gateway (`trust.OpenFileStoreReadOnly`, no lock). The
+runs of an older gateway (`trust-runs.json`, a list) are imported once
+(`FileStore.Import`, all or none, each keeping its version) and the file
+renamed `.imported` (kept, not deleted).
 
 1. **Ask**: the desk's `POST /host/trust/ask {"step", "arg"}`. The step
    is grant, revoke, restart, remove-service or remove-user (and
