@@ -12,10 +12,10 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 )
 
-// POST /setup-model's accountZdr is the host's word that the account keeps
-// no data (docs/dun-acp.md "The data policy"); a re-setup without it keeps
-// what was saved, and the answer says it.
-func TestSetupModelAccountZDR(t *testing.T) {
+// POST /setup-model's blessed (accountZdr, its old name) is the person's
+// blessing of the provider (docs/dun-acp.md "The data policy"); a
+// re-setup without it keeps what was saved, and the answer says it.
+func TestSetupModelBlessed(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "agents.json")
 	if err := os.WriteFile(path, []byte(`{"agent_servers":{}}`), 0o600); err != nil {
@@ -44,19 +44,19 @@ func TestSetupModelAccountZDR(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return string(b)
 	}
-	if got := post(`{"url":"https://api.openai.com/v1","model":"gpt-x","accountZdr":true}`); !strings.Contains(got, `"accountZdr":true`) {
+	if got := post(`{"url":"https://api.openai.com/v1","model":"gpt-x","accountZdr":true}`); !strings.Contains(got, `"blessed":true`) {
 		t.Errorf("answer %s", got)
 	}
 	p, ok := dunconfig.LoadConfig().ProviderAt("https://api.openai.com/v1")
-	if !ok || !p.AccountZDR {
+	if !ok || !p.Blessed || p.AccountZDR {
 		t.Fatalf("saved %+v", p)
 	}
 	post(`{"url":"https://api.openai.com/v1","model":"gpt-y"}`)
-	if p, _ := dunconfig.LoadConfig().ProviderAt("https://api.openai.com/v1"); !p.AccountZDR {
-		t.Fatal("a re-setup without accountZdr lost it")
+	if p, _ := dunconfig.LoadConfig().ProviderAt("https://api.openai.com/v1"); !p.Blessed {
+		t.Fatal("a re-setup without blessed lost it")
 	}
-	post(`{"url":"https://api.openai.com/v1","model":"gpt-y","accountZdr":false}`)
-	if p, _ := dunconfig.LoadConfig().ProviderAt("https://api.openai.com/v1"); p.AccountZDR {
+	post(`{"url":"https://api.openai.com/v1","model":"gpt-y","blessed":false}`)
+	if p, _ := dunconfig.LoadConfig().ProviderAt("https://api.openai.com/v1"); p.Blessed {
 		t.Fatal("not turned off")
 	}
 }

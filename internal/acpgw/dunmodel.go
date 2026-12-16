@@ -64,9 +64,9 @@ type ModelStatus struct {
 	// KeySet says the active provider's key is saved. The key itself is
 	// never reported.
 	KeySet bool `json:"keySet,omitempty"`
-	// AccountZDR says the host vouches the active provider's account
-	// keeps no data (dunconfig.ProviderConfig.AccountZDR).
-	AccountZDR bool `json:"accountZdr,omitempty"`
+	// Blessed says the person blessed the active provider for zero data
+	// retention (dunconfig.ProviderConfig.Blessed; the old account_zdr).
+	Blessed bool `json:"blessed,omitempty"`
 }
 
 // dunModelStatus reads dun's own config (the gateway process's $DUN_HOME,
@@ -80,7 +80,7 @@ func dunModelStatus(a AgentConfig) *ModelStatus {
 	c := dunconfig.LoadConfigFile(dunconfig.ConfigPath())
 	st := &ModelStatus{Provider: c.Provider, KeySet: c.Key != ""}
 	if p, ok := c.Active(); ok {
-		st.AccountZDR = p.AccountZDR
+		st.Blessed = p.Blessed || p.AccountZDR
 	}
 	if m := strings.TrimSpace(c.Model); m != "" {
 		st.Model, st.Configured = m, true
@@ -91,15 +91,16 @@ func dunModelStatus(a AgentConfig) *ModelStatus {
 
 // setupModelRequest is POST /setup-model's body: `dun --setup`'s steps as
 // a form. Key is optional (an endpoint may not need one, and a re-setup
-// of a URL that already has a saved key keeps that key). AccountZDR,
-// when given, is the host vouching this account keeps no data (the
-// provider's "this account has ZDR", docs/dun-acp.md "The data policy");
-// absent, a re-setup keeps what was saved.
+// of a URL that already has a saved key keeps that key). Blessed, when
+// given, is the person's blessing of the whole provider for zero data
+// retention (docs/dun-acp.md "The data policy"; accountZdr, its old name,
+// is still taken); absent, a re-setup keeps what was saved.
 type setupModelRequest struct {
 	URL        string `json:"url"`
 	Key        string `json:"key"`
 	Model      string `json:"model"`
-	AccountZDR *bool  `json:"accountZdr,omitempty"`
+	Blessed    *bool  `json:"blessed,omitempty"`
+	AccountZDR *bool  `json:"accountZdr,omitempty"` // the old name of Blessed
 	// Gateway, when given, names the endpoint a gateway that takes and
 	// enforces OpenRouter's ZDR fields: "corrallm", "provider-fields", or
 	// "" none (corrallm is known without it); absent, a re-setup keeps
@@ -120,7 +121,7 @@ type setupModelAnswer struct {
 	Model      string `json:"model"`
 	KeySet     bool   `json:"keySet"`
 	Configured bool   `json:"configured"`
-	AccountZDR bool   `json:"accountZdr"`
+	Blessed    bool   `json:"blessed"`
 	Gateway    string `json:"gateway,omitempty"`
 }
 
@@ -170,11 +171,17 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 		if p.Key == "" {
 			p.Key = old.Key // a re-setup without a key keeps the saved one
 		}
-		p.AccountZDR = old.AccountZDR
+		p.Blessed, p.BlessedModels = old.Blessed || old.AccountZDR, old.BlessedModels
 		p.Gateway = old.Gateway
 	}
-	if req.AccountZDR != nil {
-		p.AccountZDR = *req.AccountZDR
+	if req.Blessed == nil {
+		req.Blessed = req.AccountZDR
+	}
+	if req.Blessed != nil {
+		p.Blessed = *req.Blessed
+		if !p.Blessed {
+			p.BlessedModels = nil // unblessed: the normal rules again
+		}
 	}
 	if req.Gateway != nil {
 		g, err := dunconfig.ParseGateway(*req.Gateway)
@@ -195,7 +202,7 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 		keys = "key saved"
 	}
 	s.Logf("dun-acp: model setup from a desk: %s (url %s, model %s, %s)", dunconfig.ConfigPath(), req.URL, req.Model, keys)
-	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, URL: req.URL, Model: req.Model, KeySet: p.Key != "", Configured: true, AccountZDR: p.AccountZDR, Gateway: p.Gateway})
+	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, URL: req.URL, Model: req.Model, KeySet: p.Key != "", Configured: true, Blessed: p.Blessed, Gateway: p.Gateway})
 }
 
 // validEndpointURL reports whether u is an http(s) URL naming a host.

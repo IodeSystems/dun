@@ -151,3 +151,66 @@ func TestZDR_SwitchBackAsksForIt(t *testing.T) {
 	}
 	r.d.emit(&proto.Settings{Model: "m1", URL: "http://a", Provider: "a", Effort: "3.5", Data: "zdr"})
 }
+
+// A blessed model (the provider blessed whole, or one model) is still
+// marked, "no ZDR · blessed", and a switch to it needs no confirmation: it
+// runs without ZDR. A model that honours ZDR on a blessed provider is not
+// marked.
+func TestZDR_BlessedMarkedAndSwitchedUnasked(t *testing.T) {
+	r := newRig(t)
+	r.d.state = []any{&proto.Settings{Model: "m1", URL: "http://a", Provider: "a", Effort: "3.5", Data: "zdr"}, effortCommands("3.5")}
+	r.d.models = &proto.Models{Providers: []proto.ModelProvider{
+		{Name: "a", URL: "http://a", IDs: []string{"m1"}},
+		{Name: "free", URL: "http://free", IDs: []string{"f", "g"}, NoZDR: true, BlessedIDs: []string{"f"}},
+		{Name: "gw", URL: "http://gw", IDs: []string{"q", "x"}, NoZDRIDs: []string{"x"}, Blessed: true}}}
+	res, err := r.cc.NewSession(context.Background(), sdk.NewSessionRequest{Cwd: r.cwd, McpServers: []sdk.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := *modelOpt(res.ConfigOptions).Options.Grouped
+	markOf := func(o sdk.SessionConfigSelectOption) noZdrMeta {
+		var m noZdrMeta
+		if o.Meta != nil {
+			_ = json.Unmarshal(o.Meta["dun"], &m)
+		}
+		return m
+	}
+	if m := markOf(g[1].Options[0]); m.NoZdr != "no ZDR · blessed" || !m.Blessed || !strings.HasPrefix(*g[1].Options[0].Description, "no ZDR · blessed: ") {
+		t.Errorf("free/f (blessed): %+v", m)
+	}
+	if m := markOf(g[1].Options[1]); m.NoZdr != "no ZDR" || m.Blessed {
+		t.Errorf("free/g (not blessed): %+v", m)
+	}
+	if g[2].Options[0].Meta != nil {
+		t.Errorf("gw/q honours ZDR, yet marked: %s", g[2].Options[0].Meta["dun"])
+	}
+	if m := markOf(g[2].Options[1]); m.NoZdr != "no ZDR · blessed" {
+		t.Errorf("gw/x (provider blessed): %+v", m)
+	}
+	ch := make(chan sdk.SetSessionConfigOptionResponse, 1)
+	go func() {
+		out, err := set(r, res.SessionId, optModel, "free/f")
+		if err != nil {
+			t.Error(err)
+		}
+		ch <- out
+	}()
+	c := r.d.next()
+	if sm, ok := c.Payload.(*proto.SwitchModel); !ok || sm.Model != "f" || sm.Data != "off" {
+		t.Fatalf("sent %s %+v", c.Type, c.Payload)
+	}
+	r.d.emit(&proto.Settings{Model: "f", URL: "http://free", Provider: "free", Effort: "3.5"})
+	select {
+	case out := <-ch:
+		if got := string(modelOpt(out.ConfigOptions).Meta["dun"]); got != `{"data":"off","blessed":true}` {
+			t.Errorf("the session's state after: %s", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("set_config_option not answered")
+	}
+	_, err = set(r, res.SessionId, optModel, "free/g")
+	var re *sdk.RequestError
+	if !errors.As(err, &re) || !strings.Contains(string(re.Data), "no ZDR route for g") {
+		t.Fatalf("an unblessed model of it: %v", err)
+	}
+}

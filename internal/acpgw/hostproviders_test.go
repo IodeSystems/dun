@@ -46,9 +46,9 @@ func TestHostProvidersAndSharedModel(t *testing.T) {
 		t.Fatalf("/host: %d %s", c, b)
 	}
 	for _, want := range []string{
-		`{"name":"openrouter","at":"openrouter.ai","key":true,"active":true}`,
-		`{"name":"ollama","at":"127.0.0.1","local":true}`,
-		`{"name":"desktop:corrallm","kind":"peer"}`,
+		`{"name":"openrouter","at":"openrouter.ai","key":true,"active":true,"zdr":"openrouter"}`,
+		`{"name":"ollama","at":"127.0.0.1","local":true,"zdr":"local"}`,
+		`{"name":"desktop:corrallm","kind":"peer","zdr":"shared"}`,
 	} {
 		if !strings.Contains(b, want) {
 			t.Errorf("/host lacks %s: %s", want, b)

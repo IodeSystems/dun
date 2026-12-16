@@ -5,9 +5,13 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/dundpeer"
 )
 
 // OwnHosts says u is on the person's own machines: its host is loopback
@@ -17,10 +21,9 @@ import (
 // one of those (llm.example.com → 192.168.1.160), asked once a few
 // minutes (lookupLocal); a name that does not resolve is not.
 //
-// It no longer says zero retention holds (LocalNoRetention does, for this
-// machine's plain servers only: a gateway on the LAN may serve a cloud
-// model). It is what the price check reads: a model on the person's
-// machines has no per-token price.
+// LocalNoRetention reads it (a plain server there honours zero
+// retention; a gateway there is a gateway), and so does the price check:
+// a model on the person's machines has no per-token price.
 func OwnHosts(u string) bool {
 	pu, err := url.Parse(u)
 	if err != nil {
@@ -87,3 +90,70 @@ func lookupLocal(host string) bool {
 // cgnat is 100.64.0.0/10, the shared address space an overlay (Tailscale)
 // gives the person's hosts.
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// SystemHost says u's host is one of the person's system's hosts: the
+// address a paired dund was last reached at or announced (peers.json in
+// <dun home>/dund, its addr and candidates), by name or address. Read
+// again a few minutes after the last read (systemHosts).
+func SystemHost(u string) bool {
+	pu, err := url.Parse(u)
+	if err != nil {
+		return false
+	}
+	h := strings.TrimSuffix(strings.ToLower(pu.Hostname()), ".")
+	if h == "" {
+		return false
+	}
+	return systemHosts()[h]
+}
+
+// systemPeers is the paired dunds' addresses, "host:port" (a variable for
+// tests).
+var systemPeers = func() []string {
+	ps, _ := dundpeer.LoadPeers(filepath.Join(dunconfig.DunHome(), "dund"))
+	var out []string
+	for _, p := range ps {
+		if p.Dial && p.Addr != "" {
+			out = append(out, p.Addr)
+		}
+		for _, c := range p.Candidates {
+			if c.Addr != "" && c.Via == "" {
+				out = append(out, c.Addr)
+			}
+		}
+	}
+	return out
+}
+
+var (
+	sysMu    sync.Mutex
+	sysHosts map[string]bool
+	sysAt    time.Time
+)
+
+func systemHosts() map[string]bool {
+	sysMu.Lock()
+	defer sysMu.Unlock()
+	if sysHosts != nil && time.Since(sysAt) < localTTL {
+		return sysHosts
+	}
+	m := map[string]bool{}
+	for _, a := range systemPeers() {
+		h := a
+		if hh, _, err := net.SplitHostPort(a); err == nil {
+			h = hh
+		}
+		if h = strings.TrimSuffix(strings.ToLower(strings.Trim(h, "[]")), "."); h != "" {
+			m[h] = true
+		}
+	}
+	sysHosts, sysAt = m, time.Now()
+	return m
+}
+
+// forgetSystemHosts drops what systemHosts read (a test's fresh start).
+func forgetSystemHosts() {
+	sysMu.Lock()
+	sysHosts = nil
+	sysMu.Unlock()
+}

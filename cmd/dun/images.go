@@ -27,8 +27,9 @@ func visionConfig(vr dunconfig.Resolved, url, model string, usageFor func(url, k
 	if pc.URL == "" {
 		pc.URL = vr.URL
 	}
-	c := llm.NewClient(datapolicy.RouteURL(pc, vr.URL, datapolicy.Default), vr.Key, vr.Model)
-	datapolicy.Client(c, pc, datapolicy.Default)
+	policy := datapolicy.Under(pc, vr.Model, datapolicy.Default) // off on a blessed model without ZDR
+	c := llm.NewClient(datapolicy.RouteURL(pc, vr.URL, policy), vr.Key, vr.Model)
+	datapolicy.Client(c, pc, policy)
 	c.OnUsage = usageFor(vr.URL, vr.Key, vr.Model)
 	v.Describer, v.DescriberModel = c, vr.Model
 	return v

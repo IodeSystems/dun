@@ -106,35 +106,150 @@ func Stricter(a, b llm.DataPolicy) llm.DataPolicy {
 // its parent's.
 func Looser(p, floor llm.DataPolicy) bool { return rank(p) < rank(floor) }
 
-// Honours says whether a request under policy can go to provider p, by
-// agentkit's own gate (llm/datapolicy.go, checkChatPolicy) and what dun
-// vouches for it (vouched): any provider with no policy; one whose
-// account the host vouches has ZDR (AccountZDR); a shared provider (its
-// owner decides, and refuses what it cannot honour); OpenRouter, the one
+// How a provider honours zero retention (HowOf), as the words say it.
+const (
+	HowOpenRouter = "openrouter" // OpenRouter's request field: ZDR endpoints only
+	HowGateway    = "gateway"    // a ZDR gateway: it takes the field and enforces it
+	HowLocal      = "local"      // a plain model server on the person's own machines
+	HowShared     = "shared"     // a shared provider: its owner decides, per model
+)
+
+// HowOf is how provider p honours zero data retention, "" when it cannot:
+// a shared provider (its calls go on the owner's /p-zdr/ route, and the
+// owner answers by these rules on its own config); OpenRouter, the one
 // endpoint with a request flag, known by its address's host or its
 // reasoning dialect named openrouter; a ZDR gateway (Gateway: it takes
 // OpenRouter's field and enforces it, refusing a model that cannot); a
-// plain model server on this machine (LocalNoRetention). Everything else
-// is refused before a byte is sent.
-func Honours(p dunconfig.ProviderConfig, policy llm.DataPolicy) bool {
+// plain model server on the person's own machines (LocalNoRetention). A
+// blessing is not one: a blessed provider still cannot honour it, and is
+// marked so ("no ZDR · blessed").
+func HowOf(p dunconfig.ProviderConfig) string {
 	switch {
-	case policy == llm.DataPolicyUnset, p.AccountZDR, p.Kind == dunconfig.ProviderPeer:
-		return true
+	case p.Kind == dunconfig.ProviderPeer:
+		return HowShared
 	case strings.Contains(p.URL, "api.anthropic.com"):
-		return false // the Messages API: no request flag, an org arrangement
+		return "" // the Messages API: no request flag, an org arrangement
 	case p.Reasoning == "openrouter", p.Reasoning == "" && openRouterHost(p.URL):
-		return true
+		return HowOpenRouter
+	case Gateway(p):
+		return HowGateway
+	case LocalNoRetention(p):
+		return HowLocal
 	}
-	return Gateway(p) || LocalNoRetention(p)
+	return ""
 }
 
-// vouched says dun vouches for p's account as agentkit's AccountZDR: the
-// person said so, the provider is shared (the owner's terms decide), it is
-// a ZDR gateway (it enforces what the field asks), or it is a plain model
-// server on this machine.
-func vouched(p dunconfig.ProviderConfig) bool {
-	return p.AccountZDR || p.Kind == dunconfig.ProviderPeer || Gateway(p) || LocalNoRetention(p)
+// Honours says whether provider p honours policy (HowOf): any provider
+// with no policy, else one with a way to honour it. Everything else is
+// refused before a byte is sent, unless the person blessed the model
+// (Allowed, Under). A model its gateway or owner marks is NoZDRModel's.
+func Honours(p dunconfig.ProviderConfig, policy llm.DataPolicy) bool {
+	return policy == llm.DataPolicyUnset || HowOf(p) != ""
 }
+
+// ModelNoZDR says model on p cannot honour zero retention: p cannot
+// (HowOf ""), or p's gateway's list, or its sharing owner's, marks that
+// model (`zdr: false`, `dun_zdr: false`).
+func ModelNoZDR(p dunconfig.ProviderConfig, model string) bool {
+	if HowOf(p) == "" {
+		return true
+	}
+	f, ok := dunconfig.FactsAt(p.URL)
+	return ok && model != "" && f.NoZDR[model]
+}
+
+// Blessed says the person blessed model on p (docs/dun-acp.md "The data
+// policy"): the whole provider, that model, the old account_zdr, or, for
+// a shared provider, the owner's person (its list's dun_blessed). A
+// blessed model that cannot honour zero retention runs without it and
+// without the confirmation, marked "no ZDR · blessed"; one that can keeps
+// it.
+func Blessed(p dunconfig.ProviderConfig, model string) bool {
+	if p.BlessedModel(model) {
+		return true
+	}
+	if p.Kind != dunconfig.ProviderPeer || model == "" {
+		return false
+	}
+	f, ok := dunconfig.FactsAt(p.URL)
+	return ok && f.Blessed[model]
+}
+
+// Allowed says a request under policy may go to model on p without the
+// person's confirmation: it honours the policy, or the person blessed it.
+func Allowed(p dunconfig.ProviderConfig, model string, policy llm.DataPolicy) bool {
+	if policy == llm.DataPolicyUnset {
+		return true
+	}
+	if !ModelNoZDR(p, model) {
+		return true
+	}
+	return Blessed(p, model)
+}
+
+// Under is the policy a client for model on p is built under, given the
+// one asked for: off for a blessed model that cannot honour it (no field
+// goes, so a gateway serves it; the session's settings say off, so the
+// weight icon's dot shows), else policy. A gateway or a shared provider
+// with no list kept is asked for one first (its per-model marks).
+func Under(p dunconfig.ProviderConfig, model string, policy llm.DataPolicy) llm.DataPolicy {
+	if policy == llm.DataPolicyUnset {
+		return policy
+	}
+	if _, ok := dunconfig.FactsAt(p.URL); !ok && p.URL != "" && (p.Kind == dunconfig.ProviderPeer || Gateway(p)) {
+		_ = dunconfig.GatewayAt(p.URL, p.Key) // records the list's marks
+	}
+	if ModelNoZDR(p, model) && Blessed(p, model) {
+		return llm.DataPolicyUnset
+	}
+	return policy
+}
+
+// Marks is how one provider's models stand under zero retention, for the
+// pickers, the models event and the host window.
+type Marks struct {
+	// NoZDR: no model of it can honour zero retention.
+	NoZDR bool
+	// NoZDRIDs: the models of ids its gateway's or owner's list marks as
+	// unable, when the provider can; nil none.
+	NoZDRIDs []string
+	// Blessed: the person blessed the whole provider.
+	Blessed bool
+	// BlessedIDs: the models of ids blessed one by one (here, or by a
+	// sharing owner's person), and the blessed models not listed.
+	BlessedIDs []string
+}
+
+// MarksOf is p's Marks for its listed models ids.
+func MarksOf(p dunconfig.ProviderConfig, ids []string) Marks {
+	m := Marks{NoZDR: HowOf(p) == "", Blessed: p.Blessed || p.AccountZDR}
+	if !m.NoZDR {
+		m.NoZDRIDs = dunconfig.NoZDRModels(p.URL, ids)
+	}
+	seen := map[string]bool{}
+	add := func(id string) {
+		if !seen[id] {
+			seen[id] = true
+			m.BlessedIDs = append(m.BlessedIDs, id)
+		}
+	}
+	for _, id := range p.BlessedModels {
+		add(id)
+	}
+	if p.Kind == dunconfig.ProviderPeer {
+		for _, id := range dunconfig.BlessedModels(p.URL, ids) {
+			add(id)
+		}
+	}
+	return m
+}
+
+// NoZDRBlessedMark is the mark on a blessed model that cannot honour zero
+// retention, wherever "no ZDR" is shown.
+const (
+	NoZDRMark        = "no ZDR"
+	NoZDRBlessedMark = "no ZDR · blessed"
+)
 
 // Gateway says p is a ZDR gateway (GatewayOf).
 func Gateway(p dunconfig.ProviderConfig) bool { return GatewayOf(p) != "" }
@@ -194,29 +309,34 @@ var (
 	gatewayAnswered = dunconfig.GatewayAnswered
 )
 
-// LocalCounts is whether a plain model server on this machine (a
-// llama-server, an ollama on loopback) counts as honouring zero retention
-// without AccountZDR: one switch, here; LocalNoRetention, the model list's
-// marks and every client follow. Narrowed 2026-12-15 (decisions.md "Zero
-// data retention, always asked"): an address on the person's other
-// machines no longer counts by itself, since a gateway there (corrallm on
-// the LAN) may serve a cloud model that keeps data; a gateway counts by
-// enforcing (Gateway), anything else on the LAN by account_zdr.
+// LocalCounts is whether a plain model server on the person's own
+// machines counts as honouring zero retention: one switch, here;
+// LocalNoRetention, the model list's marks and every client follow. Carl
+// 2026-12-16 ("local okay"; decisions.md "Zero data retention, always
+// asked"): the person's own machines count again, undoing the narrowing to
+// loopback, but a gateway there is still a gateway: its per-model answer
+// applies unless the person blessed the model.
 const LocalCounts = true
 
 // LocalNote is what the model list says of such a provider.
-const LocalNote = "local: a model server on this machine"
+const LocalNote = "local: a model server on your own machines"
 
 // GatewayNote is what the model list says of a ZDR gateway.
 const GatewayNote = "gateway: serves ZDR models only"
 
-// LocalNoRetention says p is a plain model server on this machine, which
-// cannot take the ZDR field and keeps nothing outside it (LocalCounts):
-// its host is loopback (localhost, *.localhost, 127.0.0.0/8, ::1) and it
-// is not a gateway (a corrallm on loopback may serve a cloud model: it
-// counts as a gateway, with the field).
+// BlessedNote is what the model list says of a blessed provider that
+// cannot honour zero retention.
+const BlessedNote = "blessed: runs without ZDR, without asking"
+
+// LocalNoRetention says p is a plain model server on the person's own
+// machines (LocalCounts): its host is loopback, a private, link-local,
+// overlay or unique-local address, a name resolving only to those
+// (OwnHosts), or a host of the person's system (SystemHost: a paired
+// dund's address); and it is not a gateway (a corrallm there may serve a
+// cloud model: it counts as a gateway, with the field and its per-model
+// answer).
 func LocalNoRetention(p dunconfig.ProviderConfig) bool {
-	return LocalCounts && Loopback(p.URL) && !Gateway(p)
+	return LocalCounts && p.Kind != dunconfig.ProviderPeer && (OwnHosts(p.URL) || SystemHost(p.URL)) && !Gateway(p)
 }
 
 // Loopback says u's host is this machine: localhost, *.localhost, or a
@@ -237,20 +357,21 @@ func Loopback(u string) bool {
 	return err == nil && ip.Unmap().IsLoopback()
 }
 
-// Why is what the model list says of how p honours zero retention, ""
-// when it cannot.
+// Why is what the model list says of how p honours zero retention, or
+// of its blessing when it cannot; "" when it cannot and is not blessed.
 func Why(p dunconfig.ProviderConfig) string {
-	switch {
-	case p.AccountZDR:
-		return "this account has ZDR"
-	case p.Kind == dunconfig.ProviderPeer:
+	switch HowOf(p) {
+	case HowShared:
 		return "shared: its owner decides"
-	case Gateway(p):
+	case HowGateway:
 		return GatewayNote
-	case LocalNoRetention(p):
+	case HowLocal:
 		return LocalNote
-	case Honours(p, llm.DataPolicyZDR):
+	case HowOpenRouter:
 		return "OpenRouter: ZDR endpoints only"
+	}
+	if p.Blessed || p.AccountZDR {
+		return BlessedNote
 	}
 	return ""
 }
@@ -290,9 +411,11 @@ func openRouterHost(raw string) bool {
 }
 
 // Client sets policy on c, a client for provider p: the policy every
-// request carries, and AccountZDR when dun vouches for the account
-// (vouched): the person said so, the provider is shared (the owner's
-// terms decide there), a ZDR gateway or a plain local server. A gateway's
+// request carries (Under's, for the model: off for a blessed model that
+// cannot honour it), and AccountZDR when dun vouches for the account: the
+// provider is shared (the owner's terms decide there), a ZDR gateway, a
+// plain server on the person's machines, or the person blessed the whole
+// provider (so its non-chat requests go too). A gateway's
 // requests under a policy carry the field (withField); when the field
 // cannot be put on c, a gateway is not vouched for, and agentkit refuses
 // rather than send a request that does not ask.
@@ -304,7 +427,7 @@ func Client(c *llm.Client, p dunconfig.ProviderConfig, policy llm.DataPolicy) {
 	// Client.Gateway, and refuses a gateway's request without AccountZDR,
 	// so a gateway whose fields the seam puts on is vouched for here. That
 	// term goes with setGateway when agentkit's option lands.
-	c.AccountZDR = p.AccountZDR || p.Kind == dunconfig.ProviderPeer || LocalNoRetention(p) ||
+	c.AccountZDR = p.Blessed || p.AccountZDR || p.Kind == dunconfig.ProviderPeer || LocalNoRetention(p) ||
 		(fielded && Gateway(p))
 }
 

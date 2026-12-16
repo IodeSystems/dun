@@ -172,10 +172,43 @@ func TestClientCachePolicy(t *testing.T) {
 	if _, err := peer.Runner.(*llm.Client).Chat(context.Background(), []llm.Message{{Role: "user", Content: "hi"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 1 || !strings.HasPrefix(paths[0], "/p-zdr/desktop/corrallm/") {
+	// Its model list is asked first (the owner's per-model marks); the
+	// call itself goes on /p-zdr/.
+	var chats []string
+	for _, p := range paths {
+		if strings.HasSuffix(p, "/chat/completions") {
+			chats = append(chats, p)
+		}
+	}
+	if len(chats) != 1 || !strings.HasPrefix(chats[0], "/p-zdr/desktop/corrallm/") {
 		t.Errorf("a shared provider's calls went to %v", paths)
 	}
 	if peer.Endpoint.URL != srv.URL+"/p/desktop/corrallm" {
 		t.Errorf("its endpoint is %s", peer.Endpoint.URL)
+	}
+}
+
+// A blessed model that cannot honour ZDR: the harness's check lets it
+// through unasked, and the cache builds its client without the policy (no
+// field, no refusal); an unblessed model of the same provider keeps it.
+func TestClientCacheBlessed(t *testing.T) {
+	fc := dunconfig.DunConfig{Providers: []dunconfig.ProviderConfig{
+		{Name: "cloud", URL: "https://api.example.invalid/v1", BlessedModels: []string{"b"}},
+	}}
+	get := clientCachePolicy(fc, "", "", nil, func(_, _, _ string) func(llm.Usage) { return func(llm.Usage) {} })
+	ok := honoursData(fc, dunconfig.ProviderConfig{})
+	if !ok("cloud", "b", llm.DataPolicyZDR) || ok("cloud", "u", llm.DataPolicyZDR) {
+		t.Fatal("blessed b asked about, or unblessed u let through")
+	}
+	b, err := get("cloud", "b", llm.DataPolicyZDR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := b.Runner.(*llm.Client); c.DataPolicy != llm.DataPolicyUnset {
+		t.Errorf("blessed b's client asks %q", c.DataPolicy)
+	}
+	u, _ := get("cloud", "u", llm.DataPolicyZDR)
+	if c := u.Runner.(*llm.Client); c.DataPolicy != llm.DataPolicyZDR {
+		t.Errorf("unblessed u's client asks %q", c.DataPolicy)
 	}
 }

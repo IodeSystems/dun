@@ -64,9 +64,9 @@ type Offer struct {
 	// provider reports it; a call past it is refused. Required: a provider
 	// is never offered without a cap.
 	CapUSD float64 `json:"capUSD,omitempty"`
-	// ZDR (provider): this host vouches the provider keeps no data. A call
-	// whose session asks for zero data retention is refused without it.
-	ZDR bool `json:"zdr,omitempty"`
+	// No zdr term: the owner decides zero data retention from its own
+	// config on each call (Upstream.ZDR); an old offer's "zdr" vouch is
+	// read and ignored.
 	// At is when it was made (drafted, for the system's); Approval how
 	// (ApprovalLocal or ApprovalSystem).
 	At       time.Time `json:"at"`
@@ -103,8 +103,8 @@ func (o *Offer) check() error {
 			return errors.New("capUSD: a daily cap per host, in USD, above 0")
 		}
 	} else {
-		if len(o.Models) > 0 || o.CapUSD != 0 || o.ZDR {
-			return errors.New("models, capUSD and zdr are a provider's terms, not an MCP server's")
+		if len(o.Models) > 0 || o.CapUSD != 0 {
+			return errors.New("models and capUSD are a provider's terms, not an MCP server's")
 		}
 	}
 	return nil

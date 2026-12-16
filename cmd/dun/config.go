@@ -167,6 +167,10 @@ func clientCachePolicy(fc dunconfig.DunConfig, url, key string, tune func(c *llm
 		if pc.URL == "" {
 			pc.URL = u // a flag's address, not saved: still known local or not
 		}
+		// A blessed model that cannot honour the policy is built without
+		// it (no field to a gateway, the owner's /p/ route): the person's
+		// blessing, as a confirmed pick is.
+		policy = datapolicy.Under(pc, model, policy)
 		id := strings.TrimRight(u, "/") + "\x00" + model + "\x00" + string(policy)
 		mu.Lock()
 		defer mu.Unlock()

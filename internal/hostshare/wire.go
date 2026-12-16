@@ -64,8 +64,12 @@ type listed struct {
 	Name   string   `json:"name"`
 	Models []string `json:"models,omitempty"`
 	CapUSD float64  `json:"capUSD,omitempty"`
-	ZDR    bool     `json:"zdr,omitempty"`
-	Today  Use      `json:"today"`
+	// ZDR (provider): the owner honours zero data retention on it
+	// (ZDRTerms.How set), as an older user reads it; the terms say how,
+	// the per-model marks and the blessings.
+	ZDR bool `json:"zdr,omitempty"`
+	ZDRTerms
+	Today Use `json:"today"`
 }
 
 // The headers that cross, each way.

@@ -252,6 +252,10 @@ func (h *Host) failCall(w http.ResponseWriter, host string, err error) {
 // MadeOffer is an offer this host makes, with each host's use today.
 type MadeOffer struct {
 	Offer
+	// ZDR and ZDRTerms: the owner's answer on zero data retention for it
+	// (a provider), as share.list says it to its users.
+	ZDR bool `json:"zdr,omitempty"`
+	ZDRTerms
 	Subject string         `json:"subject"`
 	Today   map[string]Use `json:"today"`
 }
@@ -357,7 +361,8 @@ func (h *Host) State(ctx context.Context) State {
 	st := State{Host: self, System: h.InSystem(), Offers: []MadeOffer{}, Received: []Received{}}
 	for _, o := range h.Offers() {
 		subj := o.Subject(self)
-		st.Offers = append(st.Offers, MadeOffer{Offer: o, Subject: subj, Today: h.meter.bySubject(day, subj)})
+		z := h.zdrTerms(o)
+		st.Offers = append(st.Offers, MadeOffer{Offer: o, ZDR: z.How != "", ZDRTerms: z, Subject: subj, Today: h.meter.bySubject(day, subj)})
 	}
 	used := map[string]bool{}
 	if h.used != nil {

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -19,6 +20,39 @@ import (
 type Upstream struct {
 	URL string
 	Key string
+	// ZDR is how the owner honours zero data retention on it, decided
+	// here by dun's rules on this host's config (datapolicy): its answer
+	// on an offer, and its check on each call.
+	ZDR ZDRTerms
+}
+
+// ZDRTerms is the owner's answer on zero data retention for one of its
+// providers (docs/dun-acp.md "Sharing between hosts"; datapolicy.HowOf,
+// Blessed, the gateway's per-model marks). No vouch: the owner decides
+// from its config, by the same rules a session on it would.
+type ZDRTerms struct {
+	// How: "openrouter", "gateway", "local", or "" it cannot honour ZDR.
+	How string `json:"zdrHow,omitempty"`
+	// Field: a call asking for ZDR gets OpenRouter's field added here
+	// (an OpenRouter or a gateway provider), so the upstream enforces it.
+	Field bool `json:"-"`
+	// NoZDR are the models its gateway's list says cannot honour ZDR.
+	NoZDR []string `json:"noZdrIds,omitempty"`
+	// Blessed: the owner's person blessed the whole provider; BlessedIDs
+	// the models blessed one by one. A blessed model without ZDR is
+	// served without it, unasked, and marked "no ZDR · blessed".
+	Blessed    bool     `json:"blessed,omitempty"`
+	BlessedIDs []string `json:"blessedIds,omitempty"`
+}
+
+// honours says model honours ZDR on the owner.
+func (z ZDRTerms) honours(model string) bool {
+	return z.How != "" && !slices.Contains(z.NoZDR, model)
+}
+
+// blessed says the owner's person blessed model.
+func (z ZDRTerms) blessed(model string) bool {
+	return z.Blessed || slices.Contains(z.BlessedIDs, model)
 }
 
 // MCPDef is an MCP server's definition on its owner, in mcp.json's names

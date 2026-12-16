@@ -40,11 +40,33 @@ func modelControl(ctx context.Context, h *harness.Harness, action string) (strin
 	case low == "caps" || low == "probe",
 		len(f) == 2 && strings.EqualFold(f[0], "probe") && dunconfig.IsFacet(strings.ToLower(f[1])):
 		return capsControl(ctx, low), nil
+	case len(f) >= 1 && (strings.EqualFold(f[0], "bless") || strings.EqualFold(f[0], "unbless")):
+		return blessControl(f), nil
 	}
 	return modelSet(dunconfig.LoadConfig(), f, persist)
 }
 
-const modelUsage = "usage: /model [provider] <name> [--session] | use [<role>] <provider>/<id> [--session] | caps | probe [role]"
+// blessControl is /model bless <provider>[/<model-id>] and /model unbless
+// …: the person's blessing for zero data retention (docs/dun-acp.md "The
+// data policy"), through the one writer the TUI and the gateway use. A
+// slash command is the person's (typed in a client); the models event
+// after it carries the marks.
+func blessControl(f []string) string {
+	if len(f) != 2 {
+		return "usage: /model bless <provider>[/<model-id>] · /model unbless <provider>[/<model-id>]"
+	}
+	provider, model, _ := strings.Cut(f[1], "/")
+	op := dunconfig.ProviderOp{Op: strings.ToLower(f[0]), Name: provider, Model: model}
+	providersMu.Lock()
+	defer providersMu.Unlock()
+	msg, err := dunconfig.ApplyProviderOp(op)
+	if err != nil {
+		return "model: " + err.Error()
+	}
+	return msg
+}
+
+const modelUsage = "usage: /model [provider] <name> [--session] | use [<role>] <provider>/<id> [--session] | caps | probe [role] | bless|unbless <provider>[/<id>]"
 
 // isTier says whether name is a tier by its new name, as the TUI's roles
 // window takes it.

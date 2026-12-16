@@ -1305,13 +1305,19 @@ type ModelProvider struct {
 	// the list says nothing; the gateway's 403 zdr_unavailable is then the
 	// refusal.
 	NoZDRIDs []string `json:"noZdrIds,omitempty"`
-	// AccountZDR says the host vouches this provider's account keeps no
-	// data (dunconfig.ProviderConfig.AccountZDR).
-	AccountZDR bool `json:"accountZdr,omitempty"`
-	// DataNote says how it honours zero retention ("this account has
-	// ZDR", "gateway: serves ZDR models only", "local: a model server on
-	// this machine", "shared: its owner
-	// decides", "OpenRouter: ZDR endpoints only"); "" it cannot.
+	// Blessed says the person blessed the whole provider for zero data
+	// retention, BlessedIDs the models blessed one by one (here, or by a
+	// sharing owner's person): a model of it that cannot honour ZDR
+	// (NoZDR, NoZDRIDs) is marked "no ZDR · blessed" and runs without the
+	// confirmation; one that can is not marked (docs/dun-acp.md "The data
+	// policy").
+	Blessed    bool     `json:"blessed,omitempty"`
+	BlessedIDs []string `json:"blessedIds,omitempty"`
+	// DataNote says how it honours zero retention ("gateway: serves ZDR
+	// models only", "local: a model server on your own machines", "shared:
+	// its owner decides", "OpenRouter: ZDR endpoints only"), or of its
+	// blessing when it cannot ("blessed: runs without ZDR, without
+	// asking"); "" it cannot and is not blessed.
 	DataNote string `json:"dataNote,omitempty"`
 }
 

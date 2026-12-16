@@ -711,7 +711,7 @@ func (h *Harness) clientForUnder(provider, model string, p llm.DataPolicy) (chil
 		if model == "" && !stricter {
 			return parent, nil
 		}
-		if !h.honours("", p) {
+		if !h.honours("", orStr(model, orStr(h.cfg.ChildModel, h.cfg.Endpoint.Model)), p) {
 			return childRun{}, &datapolicy.Error{Policy: p, Model: orStr(model, orStr(h.cfg.ChildModel, h.cfg.Endpoint.Model))}
 		}
 		if model == "" {

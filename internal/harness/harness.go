@@ -79,10 +79,11 @@ type Config struct {
 	// p on every request. nil: ClientFor, the clients of the session's
 	// policy (which a child stricter than its parent cannot use).
 	ClientForPolicy func(provider, model string, p llm.DataPolicy) (ChildClient, error)
-	// HonoursData says whether a request under p can go to provider (""
-	// this session's): its account has ZDR, it is OpenRouter or a shared
-	// provider (internal/datapolicy.Honours). nil: every provider can.
-	HonoursData func(provider string, p llm.DataPolicy) bool
+	// HonoursData says whether a request under p can go to model on
+	// provider ("" this session's) without the person's confirmation: it
+	// honours p, or the person blessed it (internal/datapolicy.Allowed).
+	// nil: every provider can.
+	HonoursData func(provider, model string, p llm.DataPolicy) bool
 	// PriceOf is provider+model's price per million tokens ("" provider:
 	// this session's), ok false when dun's price table does not know it:
 	// the model approval's (modelgate.go). nil: no move is asked about for

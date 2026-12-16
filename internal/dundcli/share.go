@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/acpsys"
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dundpeer"
 	"github.com/iodesystems/dun/internal/hostshare"
@@ -31,7 +32,7 @@ func openShare(home string, peers *dundpeer.Manager) (*hostshare.Host, error) {
 			if !ok || p.Kind == dunconfig.ProviderPeer { // what was shared with this host is not this host's to share
 				return hostshare.Upstream{}, false
 			}
-			return hostshare.Upstream{URL: p.URL, Key: p.Key}, true
+			return hostshare.Upstream{URL: p.URL, Key: p.Key, ZDR: zdrTerms(p)}, true
 		},
 		MCP: func(id string) (hostshare.MCPDef, bool) {
 			for _, f := range []string{filepath.Join(gatewayHome(), "mcp.json"), filepath.Join(home, "mcp.json")} {
@@ -166,4 +167,24 @@ func systemOffers(path string) func() (map[string][]byte, bool, error) {
 		offers, in, read, size, mod = l.State().Offers, true, true, fi.Size(), fi.ModTime()
 		return offers, in, nil
 	}
+}
+
+// zdrTerms is the owner's ZDR answer for its provider p, by dun's rules
+// on this host's config (datapolicy): how it honours ZDR, whether a call
+// asking for it gets the field added (OpenRouter, a gateway), its
+// gateway's per-model marks (from a list kept, when one is), and the
+// person's blessings.
+func zdrTerms(p dunconfig.ProviderConfig) hostshare.ZDRTerms {
+	how := datapolicy.HowOf(p)
+	z := hostshare.ZDRTerms{How: how, Field: how == datapolicy.HowOpenRouter || how == datapolicy.HowGateway,
+		Blessed: p.Blessed || p.AccountZDR, BlessedIDs: p.BlessedModels}
+	if how == datapolicy.HowGateway {
+		if f, ok := dunconfig.FactsAt(p.URL); ok {
+			for id := range f.NoZDR {
+				z.NoZDR = append(z.NoZDR, id)
+			}
+			slices.Sort(z.NoZDR)
+		}
+	}
+	return z
 }

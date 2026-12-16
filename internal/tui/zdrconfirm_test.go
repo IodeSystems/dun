@@ -98,3 +98,66 @@ func TestModelPicker_GatewayModelNoZDR(t *testing.T) {
 		t.Fatalf("asked %q", m.confirm.q)
 	}
 }
+
+// A blessed model (ctrl+b on its row, or /model bless): its row says "no
+// ZDR · blessed", a pick of it switches at once with --data off, unasked;
+// unblessed, it is asked about again. A blessed provider marks each of its
+// no-ZDR models so.
+func TestModelPicker_Blessed(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	if _, err := dunconfig.ApplyProviderOp(dunconfig.ProviderOp{Op: "login", Name: "openai", URL: "https://api.openai.test/v1", Key: "sk-1"}); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recWC{}
+	m := newTUIModel(&dunProc{stdin: rec}, ".")
+	m.model, m.url, m.provider = "q", "http://127.0.0.1:8000/v1", "local"
+	m.openModelPicker("")
+	m.addModelRows(modelFetchMsg{provider: "openai", ids: []string{"gpt-x", "gpt-y"}, noZDR: true})
+	m.modelScope = ""
+	m.models.query.SetValue("gpt-x")
+	if !strings.Contains(m.modelHint(), "ctrl+b bless") {
+		t.Errorf("hint %q", m.modelHint())
+	}
+	m = pick(m, "ctrl+b")
+	if p, _ := dunconfig.LoadConfig().Named("openai"); len(p.BlessedModels) != 1 || p.BlessedModels[0] != "gpt-x" {
+		t.Fatalf("not saved: %+v", p)
+	}
+	m.models.query.SetValue("")
+	panel := stripANSI(m.modelPanel())
+	for _, line := range strings.Split(panel, "\n") {
+		switch {
+		case strings.Contains(line, "gpt-x") && !strings.Contains(line, "no ZDR · blessed"),
+			strings.Contains(line, "gpt-y") && (strings.Contains(line, "blessed") || !strings.Contains(line, "no ZDR")):
+			t.Errorf("marks: %q", line)
+		}
+	}
+	m.models.query.SetValue("gpt-x")
+	m = pick(m, "enter")
+	if m.confirm.q != "" {
+		t.Fatalf("a blessed model asked %q", m.confirm.q)
+	}
+	if got := rec.String(); !strings.Contains(got, `"--data","off"`) || !strings.Contains(got, `"gpt-x"`) || !strings.Contains(m.switchNote, "(blessed)") {
+		t.Errorf("restart %s, note %q", got, m.switchNote)
+	}
+
+	// /model unbless: asked about again.
+	modelSlash(&m, []string{"unbless", "openai/gpt-x"})
+	if m.rowBlessed(modelRow{"openai", "gpt-x"}) {
+		t.Fatal("still blessed")
+	}
+	rec.Reset()
+	m.switchModel(dunconfig.ProviderConfig{Name: "openai", URL: "https://api.openai.test/v1"}, "gpt-x", false)
+	if !strings.Contains(m.confirm.q, "can't honour zero data retention") || rec.Len() != 0 {
+		t.Fatalf("unblessed, not asked: %q %s", m.confirm.q, rec.String())
+	}
+	m.confirm.q = ""
+
+	// /model bless <provider>: every no-ZDR model of it is blessed.
+	modelSlash(&m, []string{"bless", "openai"})
+	if !m.rowBlessed(modelRow{"openai", "gpt-y"}) {
+		t.Fatal("the provider's blessing does not mark its models")
+	}
+	if p, _ := dunconfig.LoadConfig().Named("openai"); !p.Blessed {
+		t.Fatalf("not saved: %+v", p)
+	}
+}

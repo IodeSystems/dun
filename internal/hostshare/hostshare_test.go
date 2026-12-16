@@ -407,22 +407,133 @@ func TestProviderCallsRunOnTheOwner(t *testing.T) {
 	w.noSecrets(t)
 }
 
-func TestZDRTravelsWithTheCall(t *testing.T) {
-	w := newWorld(t, 0.01)
+// The owner decides zero data retention from its own config (Upstream.ZDR,
+// datapolicy's rules there): no vouch in the offer. A call asking for it
+// goes to a model that honours it (with OpenRouter's field when the
+// upstream enforces it) or one the owner's person blessed (as it is);
+// else 403 zdr_not_honoured. A call that does not ask (the person
+// confirmed the model off on the user's host) is never refused for it.
+func TestOwnerDecidesZDR(t *testing.T) {
+	var mu sync.Mutex
+	terms := ZDRTerms{}
+	var bodies []string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"object":"list","data":[{"id":"small"},{"id":"big"}]}`)
+		case "/v1/chat/completions":
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			bodies = append(bodies, string(b))
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+		}
+	}))
+	t.Cleanup(up.Close)
+	set := func(z ZDRTerms) { mu.Lock(); terms = z; bodies = nil; mu.Unlock() }
+	last := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(bodies) == 0 {
+			return ""
+		}
+		return bodies[len(bodies)-1]
+	}
+	w := newWorldWith(t, 0, func(c *Config) {
+		c.Provider = func(name string) (Upstream, bool) {
+			if name != "corrallm" {
+				return Upstream{}, false
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			return Upstream{URL: up.URL + "/v1", ZDR: terms}, true
+		}
+	})
 	w.offer(t, Offer{Kind: KindProvider, Name: "corrallm", Hosts: []string{"hz"}, CapUSD: 5})
-	st, body, _ := w.hz.do(t, http.MethodPost, "/p-zdr/desktop/corrallm/chat/completions", `{"model":"small"}`)
-	if st != http.StatusForbidden || !strings.Contains(body, "zero data retention") {
-		t.Fatalf("zdr asked, not vouched: %d %s", st, body)
+	call := func(route, model string, hdr ...string) (int, string) {
+		st, body, _ := w.hz.do(t, http.MethodPost, route+"desktop/corrallm/chat/completions", `{"model":"`+model+`"}`, hdr...)
+		return st, body
 	}
-	if st, _, _ = w.hz.do(t, http.MethodPost, "/p/desktop/corrallm/chat/completions", `{"model":"small"}`, "X-Dun-ZDR", "1"); st != http.StatusForbidden {
-		t.Fatalf("zdr by header: %d", st)
+
+	// No way to honour it, nothing blessed.
+	if st, body := call("/p-zdr/", "small"); st != http.StatusForbidden || !strings.Contains(body, "zdr_not_honoured") || !strings.Contains(body, "can't honour it on corrallm") {
+		t.Fatalf("no ZDR here, asked: %d %s", st, body)
 	}
-	if st, _, _ = w.hz.do(t, http.MethodPost, "/p/desktop/corrallm/chat/completions", `{"model":"small"}`); st != http.StatusOK {
-		t.Fatalf("no zdr asked: %d", st)
+	if st, _ := call("/p/", "small", "X-Dun-ZDR", "1"); st != http.StatusForbidden {
+		t.Fatalf("asked by header: %d", st)
 	}
-	w.offer(t, Offer{Kind: KindProvider, Name: "corrallm", Hosts: []string{"hz"}, CapUSD: 5, ZDR: true})
-	if st, body, _ = w.hz.do(t, http.MethodPost, "/p-zdr/desktop/corrallm/chat/completions", `{"model":"small"}`); st != http.StatusOK {
-		t.Fatalf("zdr vouched: %d %s", st, body)
+	if st, body := call("/p/", "small"); st != http.StatusOK || strings.Contains(last(), "zdr") {
+		t.Fatalf("confirmed off on the user host, refused or fielded: %d %s · %s", st, body, last())
+	}
+
+	// A gateway: the field goes on; its model without ZDR is refused.
+	set(ZDRTerms{How: "gateway", Field: true, NoZDR: []string{"big"}})
+	if st, body := call("/p-zdr/", "small"); st != http.StatusOK || !strings.Contains(last(), `"zdr":true`) || !strings.Contains(last(), `"data_collection":"deny"`) {
+		t.Fatalf("gateway model with ZDR: %d %s · sent %s", st, body, last())
+	}
+	if st, body := call("/p-zdr/", "big"); st != http.StatusForbidden || !strings.Contains(body, "for big") {
+		t.Fatalf("gateway model without ZDR, asked: %d %s", st, body)
+	}
+	if st, _ := call("/p/", "big"); st != http.StatusOK || strings.Contains(last(), "zdr") {
+		t.Fatalf("gateway model confirmed off: %d · sent %s", st, last())
+	}
+
+	// Blessed by the owner's person: served under a ZDR ask, no field.
+	set(ZDRTerms{How: "gateway", Field: true, NoZDR: []string{"big"}, BlessedIDs: []string{"big"}})
+	if st, body := call("/p-zdr/", "big"); st != http.StatusOK || strings.Contains(last(), "zdr") {
+		t.Fatalf("blessed model: %d %s · sent %s", st, body, last())
+	}
+	set(ZDRTerms{Blessed: true})
+	if st, body := call("/p-zdr/", "small"); st != http.StatusOK || strings.Contains(last(), "zdr") {
+		t.Fatalf("blessed provider: %d %s · sent %s", st, body, last())
+	}
+
+	// Local: as it is.
+	set(ZDRTerms{How: "local"})
+	if st, _ := call("/p-zdr/", "small"); st != http.StatusOK || strings.Contains(last(), "zdr") {
+		t.Fatalf("local: %d · sent %s", st, last())
+	}
+}
+
+// The offer shows the owner's answer, and its model list carries it per
+// model (dun_zdr, dun_blessed), which the user's dun reads as its marks.
+func TestOfferShowsTheOwnersZDR(t *testing.T) {
+	w := newWorldWith(t, 0, func(c *Config) {
+		prev := c.Provider
+		c.Provider = func(name string) (Upstream, bool) {
+			u, ok := prev(name)
+			u.ZDR = ZDRTerms{How: "gateway", Field: true, NoZDR: []string{"big"}, BlessedIDs: []string{"big"}}
+			return u, ok
+		}
+	})
+	w.offer(t, Offer{Kind: KindProvider, Name: "corrallm", Hosts: []string{"hz"}, CapUSD: 5})
+	_, body, _ := w.hz.do(t, http.MethodGet, "/share/state", "")
+	var user State
+	_ = json.Unmarshal([]byte(body), &user)
+	if len(user.Received) != 1 || len(user.Received[0].Offers) != 1 {
+		t.Fatalf("user's state: %s", body)
+	}
+	if r := user.Received[0].Offers[0]; !r.ZDR || r.How != "gateway" || len(r.NoZDR) != 1 || len(r.BlessedIDs) != 1 || r.BlessedIDs[0] != "big" {
+		t.Fatalf("received offer's ZDR: %s", body)
+	}
+	_, body, _ = w.desktop.do(t, http.MethodGet, "/share/state", "")
+	if !strings.Contains(body, `"zdrHow":"gateway"`) {
+		t.Fatalf("owner's offer's ZDR: %s", body)
+	}
+	st, body, _ := w.hz.do(t, http.MethodGet, "/p/desktop/corrallm/models", "")
+	if st != http.StatusOK || !strings.Contains(body, `"id":"small"`) || !strings.Contains(body, `"dun_zdr":true`) {
+		t.Fatalf("models through the share: %d %s", st, body)
+	}
+	var ms struct {
+		Data []map[string]any `json:"data"`
+	}
+	_ = json.Unmarshal([]byte(body), &ms)
+	for _, m := range ms.Data {
+		if m["id"] == "big" && (m["dun_zdr"] != false || m["dun_blessed"] != true) {
+			t.Fatalf("big's marks: %v", m)
+		}
 	}
 }
 
