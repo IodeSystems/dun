@@ -1,15 +1,18 @@
 package acpgw
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -632,6 +635,215 @@ func TestGatewayGitListsChangedFilesWithStatus(t *testing.T) {
 	}
 	if len(got) != len(want) {
 		t.Errorf("changed files: %v, want exactly %v", got, want)
+	}
+}
+
+// A repository whose own config could run commands — an fsmonitor hook,
+// a submodule's config, an alias, a diff driver — must not have any of
+// them run when the desk reads its git state. Every vector writes a
+// marker file when it executes; after the read no marker may exist, and
+// the listing must still carry the repository's state. A rebase the box
+// left open is a state to read around, never to continue: it must still
+// be open after the read.
+func TestGatewayGitHostileConfigRunsNoCommand(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepo(t, root, "main")
+
+	// The marker every hostile command would touch.
+	marker := filepath.Join(base, "ran")
+
+	// An fsmonitor hook: git runs it while computing status.
+	fsmonitor := filepath.Join(base, "fsmonitor.sh")
+	if err := os.WriteFile(fsmonitor, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, root, "config", "core.fsmonitor", fsmonitor)
+
+	// A diff driver and an alias in the repository's own config.
+	gitIn(t, root, "config", "diff.hostile.command", "touch "+marker)
+	gitIn(t, root, "config", "alias.st", "!touch "+marker)
+	if err := os.WriteFile(filepath.Join(root, ".gitattributes"), []byte("* diff=hostile\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-q", "-m", "attributes")
+
+	// A submodule whose own config carries the same fsmonitor hook: a
+	// read that described submodules would run git inside it.
+	inner := filepath.Join(base, "inner")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(inner, "i.txt"), []byte("i\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepo(t, inner, "main")
+	gitIn(t, inner, "config", "core.fsmonitor", fsmonitor)
+	gitIn(t, root, "-c", "protocol.file.allow=always", "submodule", "add", "./../inner", "sub")
+	gitIn(t, root, "commit", "-q", "-m", "submodule")
+	// The submodule is dirty: describing it would run git inside it, and
+	// its own config carries the hook.
+	if err := os.WriteFile(filepath.Join(inner, "i.txt"), []byte("i changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// The setup itself runs git (submodule add clones and checks out, and
+	// the inner config's hook fires there); clear the marker so only the
+	// desk's read is measured.
+	_ = os.Remove(marker)
+
+	// The read.
+	hs, _, _ := fileServer(t, root)
+	c, out := call(t, hs, "GET", "/fs/list"+q(root), nil)
+	if c != 200 {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	g, ok := out["git"].(map[string]any)
+	if !ok || g["branch"] != "main" {
+		t.Fatalf("the hostile repository's state is not read: %v", out["git"])
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatalf("a command from the repository's own config ran: %s exists", marker)
+	}
+
+	// A rebase a box left open, stopped mid-way: the read reads around it
+	// and never continues it. The rebase directory must still be there
+	// after the listing.
+	reb := filepath.Join(root, "reb")
+	if err := os.MkdirAll(reb, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(reb, "f.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepo(t, reb, "main")
+	gitIn(t, reb, "checkout", "-q", "-b", "feat")
+	if err := os.WriteFile(filepath.Join(reb, "f.txt"), []byte("feat\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, reb, "commit", "-q", "-am", "feat")
+	gitIn(t, reb, "checkout", "-q", "main")
+	if err := os.WriteFile(filepath.Join(reb, "f.txt"), []byte("main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, reb, "commit", "-q", "-am", "main")
+	gitIn(t, reb, "checkout", "-q", "feat")
+	// The rebase stops on the conflict; the non-zero exit is the point.
+	cmd := exec.Command("git", "rebase", "main")
+	cmd.Dir = reb
+	cmd.Env = append(os.Environ(), gitBox...)
+	_ = cmd.Run()
+	if _, err := os.Stat(filepath.Join(reb, ".git", "rebase-merge")); err != nil {
+		t.Fatalf("the test rebase did not stop mid-way: %v", err)
+	}
+	c, out = call(t, hs, "GET", "/fs/list"+q(reb), nil)
+	if c != 200 {
+		t.Fatalf("list mid-rebase: %d %v", c, out)
+	}
+	if _, err := os.Stat(filepath.Join(reb, ".git", "rebase-merge")); err != nil {
+		t.Fatalf("the read continued or closed the rebase: %v", err)
+	}
+}
+
+// repoSnapshot hashes every file under dir (the working tree and .git
+// alike): path -> sha256 of its content, plus the directory's own file
+// list. Two snapshots are equal when nothing under dir changed.
+func repoSnapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	snap := map[string]string{}
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			snap[p+"/"] = "dir"
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		snap[p] = fmt.Sprintf("%x", sha256.Sum256(b))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap
+}
+
+func diffSnapshots(before, after map[string]string) []string {
+	var diffs []string
+	for p, b := range before {
+		if a, ok := after[p]; !ok {
+			diffs = append(diffs, p+": gone")
+		} else if a != b {
+			diffs = append(diffs, p+": changed")
+		}
+	}
+	for p := range after {
+		if _, ok := before[p]; !ok {
+			diffs = append(diffs, p+": added")
+		}
+	}
+	sort.Strings(diffs)
+	return diffs
+}
+
+// A read of a repository's git state changes nothing in it: not a working
+// tree file, not the index (which a plain `git status` refreshes and
+// writes back unless told not to), not a ref. The tree carries changes —
+// modified, untracked — so the read has real work to do and every reason
+// to want to write the index back.
+func TestGatewayGitReadsLeaveTheRepositoryUntouched(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for p, c := range map[string]string{
+		"root/a.txt":     "a\n",
+		"root/sub/b.txt": "b\n",
+	} {
+		p = filepath.Join(base, p)
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRepo(t, root, "main")
+	// Dirt: a modified tracked file and an untracked one, so status has
+	// stat information to refresh.
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "new.txt"), []byte("n\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	hs, _, _ := fileServer(t, root)
+	before := repoSnapshot(t, root)
+	c, out := call(t, hs, "GET", "/fs/list"+q(root), nil)
+	if c != 200 {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	if g, _ := out["git"].(map[string]any); g == nil || g["branch"] != "main" {
+		t.Fatalf("the read did not happen: %v", out["git"])
+	}
+	if diffs := diffSnapshots(before, repoSnapshot(t, root)); len(diffs) > 0 {
+		t.Errorf("the read changed the repository:\n\t%s", strings.Join(diffs, "\n\t"))
 	}
 }
 
