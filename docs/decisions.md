@@ -8369,3 +8369,61 @@ with no system.
 - **The owner, not the desk, says "in a system".** The dialog goes by the
   owner's `/shares` `system` (what dund enforces); a desk not in that
   system cannot approve, and Approve says why.
+
+## One refresh per MCP token, across processes (2026-12-16)
+
+Carl 2026-12-16: "I'm seeing global MCP reauth in two sessions on the same
+host." `internal/oauth/mcpoauth.go` serialised a refresh with an in-process
+mutex only, so two processes on one token file could present the same
+refresh token at once; a server that rotates refresh tokens refused the
+second, and one with reuse detection revoked the family and logged both out.
+docs/mcp-and-tools.md, "The token file's lock", has the rule.
+
+- **flock on `<id>.json.lock`, not the token file itself.** The token file is
+  replaced by rename (`fsutil.WriteAtomic`), so a lock on it would be on an
+  inode the next save unlinks. flock rather than a marker file: the kernel
+  drops it when a process dies, and two opens in one process exclude each
+  other too, so two clients in one dund (the broker replaces a client whose
+  spec changed) are covered as well. No new dependency (`fsutil.TryLockFile`,
+  `fsutil.LockFileContext`); Linux and macOS are the targets.
+- **The lock is taken before the in-process mutex, never under it.** A login
+  holds the lock for as long as the person takes; `Status` (the `/mcp`
+  column) takes only the mutex, so it answers from the cache meanwhile.
+  Order: file lock, `loginMu`, `mu`.
+- **After the lock, re-read whatever the mtime says.** Two writes within the
+  filesystem's mtime granularity look unchanged; under the lock the read is
+  cheap and always right.
+- **"Usable" is fresh and not the token the server refused.** A 401's
+  refused token is the Authorization last handed out (`Client.sent`), else
+  the stored one: a token another process stored since is used without a
+  refresh; the refused one is refreshed as before.
+- **The person's `/mcp login` still logs in** when a token is stored (it may
+  be to change account); only an implicit login (a 401, `Ensure`) takes a
+  token that landed while it waited.
+- **A waiter is told, as before.** A process waiting on another's login is
+  notified with an empty URL ("waiting for a login to it that another session
+  started", the line the busy-port wait already used), unless the lock is
+  held by this client's own login, whose URL was shown already: under dund an
+  empty URL would overwrite the broker's shown one.
+- **The waits are bounded by the login's 5 min**, the refresh's and the 401's
+  too: the holder can be a login. A logout waits 5 s and then deletes anyway,
+  so `/mcp logout` does not wait out a login.
+- **`deadRefresh` only when the file still holds that refresh token.** Under
+  the lock a refusal is genuine; the check covers a writer that takes no lock
+  (an older dun during an upgrade), whose rotation would otherwise mark this
+  process's next refresh dead and open a login.
+- **Who holds a client, for an HTTP server with OAuth.** Under dund, every
+  session uses dund's one broker (`internal/dund/oauth.go`): a server with
+  the default `instance: shared` goes through the gateway
+  (`internal/harness/gateway.go`), whose upstream logs in through the broker;
+  a `session` or `agent` instance connects from the engine
+  (`servers_oauth.go`) with a brokered source that asks the same broker; the
+  mcp socket (`dun mcp` in a shell) is the gateway again. One client per
+  server id, so dund alone was already one refresher. The others on the file
+  are an engine with no dund, `dun mcp login|logout` and `dun oauth token`
+  when dund does not answer, `dun mcp call` with neither session nor dund
+  (`cmd/dun/mcponeshot.go`), and a second broker client when a request's
+  spec differs (`Broker.client` compares `fmt.Sprint(spec)`: a `$NAME`
+  client secret resolved in dund's environment by the mcp socket and in the
+  engine's by a session differ). The lock covers them all, so the broker's
+  comparison is left as it is.
