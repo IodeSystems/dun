@@ -1,3 +1,4 @@
+import { NAV_MIN, NavResize } from "./nav/NavResize";
 import { ClipPath } from "./ClipPath";
 import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Toast } from "./Toast";
@@ -125,6 +126,7 @@ function Desk() {
   const mode = store.useStore((s) => s.mode);
   const switcher = store.useStore((s) => s.switcher);
   const sidenav = store.useStore((s) => s.sidenav);
+  const sidenavW = store.useStore((s) => s.sidenavW);
   prefs.usePrefs();
   const mainRef = useRef<HTMLElement>(null);
   const fit = useDeskFit(mainRef);
@@ -136,13 +138,26 @@ function Desk() {
     <div className={"desk" + (mode ? " moding" : "")}>
       <div className="deskBody">
         {/* Clicks here leave the keys with the focused tile; Tab still reaches it. */}
-        <nav id="sidenav" className={"sidenav" + (sidenav ? "" : " collapsed")} aria-label="Side bar: sessions, windows, hosts" onMouseDown={(e) => e.preventDefault()}>
-          <NavHead open={sidenav} />
-          <Prof id="side bar">
-            <NavModes variant="rail" collapsed={!sidenav} />
-          </Prof>
-          <NavFoot open={sidenav} />
+        {/* Shown at its width, or hidden: no rail (NavResize.tsx). */}
+        <nav
+          id="sidenav"
+          className={"sidenav" + (sidenav ? "" : " hidden")}
+          style={{ "--navW": Math.max(NAV_MIN, sidenavW) + "px" } as React.CSSProperties}
+          aria-label="Side bar: sessions, windows, hosts"
+          aria-hidden={!sidenav || undefined}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {sidenav && (
+            <>
+              <NavHead open />
+              <Prof id="side bar">
+                <NavModes variant="rail" />
+              </Prof>
+              <NavFoot open />
+            </>
+          )}
         </nav>
+        <NavResize open={sidenav} />
         <main ref={mainRef}>
           {!layout.root && <EmptyDesk />}
           <Drawn.Provider value={layout}>{zoomed ? <Tile leaf={zoomed} /> : layout.root && <NodeView node={layout.root} />}</Drawn.Provider>

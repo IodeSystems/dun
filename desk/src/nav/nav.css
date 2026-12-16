@@ -12,12 +12,18 @@
 .navToggle:hover { color: var(--text); background: #232833; }
 .navToggle.on { color: var(--text-2); }
 
-.sidenav { flex: 0 0 248px; width: 248px; min-height: 0; display: flex; flex-direction: column; background: #101216; overflow: hidden; transition: flex-basis .16s ease-out, width .16s ease-out; }
-.sidenav.collapsed { flex-basis: 52px; width: 52px; }
+.sidenav { flex: 0 0 var(--navW, 248px); width: var(--navW, 248px); min-height: 0; display: flex; flex-direction: column; background: #101216; overflow: hidden; transition: flex-basis .16s ease-out, width .16s ease-out; }
+.sidenav.hidden { flex-basis: 0; width: 0; }
+.sidenav.sizing { transition: none; }
+/* The side bar's edge (NavResize.tsx): a handle on its right edge, or,
+   hidden, a thin strip at the window's left; a line only on hover. */
+.navEdge { flex: 0 0 6px; width: 6px; margin-left: -3px; margin-right: -3px; position: relative; z-index: 20; cursor: col-resize; touch-action: none; }
+.navEdge:not(.open) { margin-left: 0; cursor: e-resize; }
+.navEdge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: transparent; transition: background .12s; }
+.navEdge:hover::after, .navEdge:active::after { background: var(--line-focus); }
 
 /* the side bar's ends (NavEnds.tsx): what the desk's header held */
 .navHead { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3); }
-.navHead.col { flex-direction: column; padding: 8px 0 2px; gap: 4px; }
 .navHead.col .navToggle { width: 36px; height: 36px; border-radius: 10px; }
 .navSwitch { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 var(--sp-2); font-size: var(--fs-md); border: 0; border-radius: 8px; background: transparent; color: var(--muted); text-align: left; }
 .navSwitch:hover { background: #1c1f26; color: var(--text); }
@@ -104,25 +110,6 @@
 .navHostHead:hover .navHover, .navHostHead:focus-within .navHover { display: inline-flex; }
 .navHostHead:hover .navEnd, .navHostHead:focus-within .navEnd { visibility: hidden; }
 .dot.up { background: var(--ok); }
-
-/* ---- the collapsed rail: icons, with tooltips */
-.rail { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding: var(--sp-3) 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
-.rail::-webkit-scrollbar { display: none; }
-.railBtn { position: relative; flex: 0 0 36px; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
-.railBtn:hover { background: #1c1f26; color: var(--text); }
-.railBtn.on { background: #20242e; color: var(--text); }
-.railBtn:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
-.railBtn svg { width: 17px; height: 17px; }
-.railBtn svg.ident { width: 18px; height: 18px; }
-.railNew { color: var(--text); }
-.railNew:hover { color: var(--accent); }
-.railSess.closed .ident { opacity: .55; }
-.railSess.ended .ident { opacity: .35; }
-.railBadge { position: absolute; right: 2px; top: 2px; display: inline-flex; padding: 2px; border-radius: 50%; background: #101216; }
-.railBadge .navDot { margin: 0; flex-basis: 7px; width: 7px; height: 7px; }
-.railSep { flex: 0 0 8px; } /* space, not a line */
-.railHost.down { color: #5c6370; }
-.navTip { position: fixed; z-index: 70; transform: translateY(-50%); max-width: 360px; padding: 5px 9px; border-radius: 7px; background: #262b36; border: 1px solid var(--line2); color: var(--text); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: 0 8px 22px rgba(0, 0, 0, .45); }
 
 /* ---- the phone's drawer */
 .pMenu { margin-left: -6px; }

@@ -59,7 +59,8 @@ export interface State {
   wins: Record<string, Win>;
   layout: wm.Layout;
   mode: Mode;
-  sidenav: boolean; // the desktop's side navigation expanded, else its icon rail (nav/SideNav.tsx); Ctrl/Cmd+B
+  sidenav: boolean; // the desktop's side bar shown, else hidden (nav/NavResize.tsx); Ctrl/Cmd+B
+  sidenavW: number; // its width (px), at least NAV_MIN: dragged wider at its edge
   switcher: boolean;
   switcherOnly?: "sessions"; // the switcher opens on sessions alone (the side bar's All sessions…); it clears it
   desk: string;
@@ -89,6 +90,7 @@ let state: State = {
   layout: wm.empty,
   mode: null,
   sidenav: true,
+  sidenavW: 248,
   switcher: false,
   desk: "Main",
   phone: phoneNow() && !popoutId, // a pop-out is one tile, however narrow
@@ -110,7 +112,7 @@ export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   if ("layout" in p && deskFit && !state.phone) state.layout = wm.remember(state.layout, deskFit);
   if ("layout" in p || "wins" in p) state.mru = syncMru(state.mru, Object.keys(state.wins), focusedOf(state.layout));
   for (const f of subs) f();
-  if ("layout" in p || "wins" in p || "mru" in p || "sidenav" in p) saveSoon();
+  if ("layout" in p || "wins" in p || "mru" in p || "sidenav" in p || "sidenavW" in p) saveSoon();
   if ("layout" in p || "wins" in p) attachShown();
 }
 
@@ -370,6 +372,7 @@ interface Saved {
   mru?: string[];
   hints?: boolean; // an older desk's key hints bar, no longer shown: read and ignored
   sidenav?: boolean;
+  sidenavW?: number;
   kept?: Kept[]; // sessions with no window, still running (sessions.ts)
 }
 
@@ -379,7 +382,7 @@ function saveNow(keepalive = false) {
   clearTimeout(saveTimer);
   saveTimer = undefined;
   if (state.popout) return; // a pop-out shows the desk's window; the desk is the desk's to save
-  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru, sidenav: state.sidenav, kept: keptOf(state) };
+  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru, sidenav: state.sidenav, sidenavW: state.sidenavW, kept: keptOf(state) };
   void api(`/desks/${encodeURIComponent(state.desk)}`, { method: "PUT", body: JSON.stringify(body), keepalive }).catch(() => {});
 }
 function saveSoon() {
@@ -428,7 +431,7 @@ async function loadDesk() {
       const i = order.indexOf(sessionKey(w.host, w.agent, w.sessionId));
       return i < 0 ? order.length : i;
     };
-    set({ wins, layout: saved.layout, mru: saved.mru ?? [], sidenav: saved.sidenav ?? true });
+    set({ wins, layout: saved.layout, mru: saved.mru ?? [], sidenav: saved.sidenav ?? true, sidenavW: saved.sidenavW ?? 248 });
     for (const w of sw.sort((a, b) => rank(a) - rank(b))) reattach(w);
     for (const k of kept) if (k.busy) void load(k.host, k.agent, k.sessionId, k.cwd, true, k.workspace || k.host);
   }

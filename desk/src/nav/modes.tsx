@@ -19,7 +19,7 @@ export interface NavMode {
   /** What it lists, for the switch's tooltip. */
   tip: string;
   icon: () => ReactNode;
-  /** The expanded view (the collapsed rail is Main's for every mode). */
+  /** The mode's view. */
   View: (p: SideNavProps) => ReactNode;
 }
 
@@ -78,10 +78,10 @@ export function onModeKey(e: KeyboardEvent): boolean {
 }
 
 /** The switch: a row of the modes, the current one pressed. */
-export function ModeSwitch({ collapsed = false, onPick }: { collapsed?: boolean; onPick?: () => void }) {
+export function ModeSwitch({ onPick }: { onPick?: () => void }) {
   const mode = useNavMode();
   return (
-    <div className={"modeSwitch" + (collapsed ? " col" : "")} role="tablist" aria-label="Side bar mode">
+    <div className="modeSwitch" role="tablist" aria-label="Side bar mode">
       {navModes.map((m, i) => (
         <button
           key={m.id}
@@ -89,15 +89,13 @@ export function ModeSwitch({ collapsed = false, onPick }: { collapsed?: boolean;
           aria-selected={m.id === mode}
           className={"modeBtn" + (m.id === mode ? " on" : "")}
           title={`${m.label}: ${m.tip} (${modeKey(i)})`}
-          aria-label={collapsed ? `${m.label} (${modeKey(i)})` : undefined}
           onClick={() => {
             setNavMode(m.id);
-            if (collapsed) store.set({ sidenav: true });
             onPick?.();
           }}
         >
           {m.icon()}
-          {!collapsed && <span>{m.label}</span>}
+          <span>{m.label}</span>
         </button>
       ))}
     </div>
@@ -107,13 +105,6 @@ export function ModeSwitch({ collapsed = false, onPick }: { collapsed?: boolean;
 /** The side bar's body: the switch, then the mode's view. */
 export function NavModes(p: SideNavProps) {
   const mode = useNavMode();
-  if (p.collapsed)
-    return (
-      <>
-        <ModeSwitch collapsed />
-        <SideNav {...p} />
-      </>
-    );
   const m = navModes.find((x) => x.id === mode) ?? navModes[0];
   return (
     <>

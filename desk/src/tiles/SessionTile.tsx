@@ -220,6 +220,9 @@ export function SessionTile({ skey }: { skey: string }) {
   const top = useRef<HTMLDivElement>(null);
   const [, redraw] = useState(0);
   const len = s?.items.length ?? 0;
+  // Scrolled up: the item count when the person left the bottom (the ↓
+  // button says how many came since); null at the bottom.
+  const [away, setAway] = useState<number | null>(was && !was.stick ? (was.win?.len ?? null) : null);
   const winFrom = nextFrom(win.current, len, stick.current);
   win.current = { ...win.current, len, from: winFrom };
   // What came before dun's last /clear stays folded until asked for.
@@ -301,16 +304,24 @@ export function SessionTile({ skey }: { skey: string }) {
     if (!el || !log.current || (from === 0 && !s?.hasOlder)) return;
     const io = new IntersectionObserver(
       (es) => {
-        if (!es.some((e) => e.isIntersecting)) return;
+        const e = es.find((x) => x.isIntersecting);
         const lg = log.current;
-        if (lg && restoredTop.current !== null && Math.abs(lg.scrollTop - restoredTop.current) < 40) return;
+        if (!e || !lg) return;
+        // In the margin only, just after our own restore: not the person.
+        // On screen: they are at the top, and see the "earlier" line.
+        const onScreen = e.boundingClientRect.bottom > lg.getBoundingClientRect().top;
+        if (!onScreen && restoredTop.current !== null && Math.abs(lg.scrollTop - restoredTop.current) < 40) return;
         showEarlier();
       },
       { root: log.current, rootMargin: "400px 0px 0px 0px" },
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [from, s?.hasOlder]);
+    // Again when a page lands: an observer fires only on a change, and a
+    // line that was in view before the page and is after would wait for a
+    // scroll the top of the log cannot make (Carl 2026-12-15: "Scrolling to
+    // the top doesn't load previous messages").
+  }, [from, s?.hasOlder, s?.pageLanded?.at]);
 
   // Kept as it changes (Kept, above), for the next tile of this session:
   // that one renders before this one goes, so it cannot wait for the unmount.
@@ -492,10 +503,26 @@ export function SessionTile({ skey }: { skey: string }) {
             // toward older goes negative. At the bottom means near 0.
             stick.current = el.scrollTop > -40;
             lastTop.current = el.scrollTop;
+            if (stick.current !== !away) setAway(stick.current ? null : len);
             const k = kept.get(skey);
             if (k) Object.assign(k, { stick: stick.current, top: el.scrollTop });
           }}
         >
+          {away !== null && (
+            <div className="toLatest">
+              <button
+                type="button"
+                aria-label="Jump to the latest"
+                title="Jump to the latest"
+                onClick={() => {
+                  log.current?.scrollTo({ top: 0, behavior: "smooth" });
+                  setAway(null);
+                }}
+              >
+                {len > away ? <span className="toLatestN">{len - away} new</span> : null}↓
+              </button>
+            </div>
+          )}
           {/* column-reverse: the log's children run newest (visual bottom)
               first, so this is the visual order reversed — the status notes
               and plan sit at the bottom, the "earlier" line at the top. */}

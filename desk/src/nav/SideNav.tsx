@@ -5,22 +5,19 @@
 // or collapsed to icons (Ctrl/Cmd+B), and the phone's drawer (Drawer.tsx),
 // where every action also closes the drawer.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect } from "react";
 import { openBrowser } from "../browser/open";
-import { IconBrowser, IconFiles, IconHosts, IconPlug, IconTerminal } from "../EmptyDesk";
+import { IconBrowser, IconPlug, IconTerminal } from "../EmptyDesk";
 import { openMCP } from "../mcp/MCPPanel";
 import { pickFolder } from "../FolderPicker";
-import { IdentIcon } from "../Ident";
-import { identOf } from "../ident";
 import { openPrevious } from "../SessionList";
 import { useLogged } from "../recent";
-import { statusWord } from "../sessions";
 import * as store from "../store";
 import { openTerminal } from "../term/open";
 import { useHostsRefresh } from "../tiles/HostsTile";
 import { NoAgents } from "../agents/Agents";
-import { navModel, newSessionTarget, sessionTip, type NavHost, type NavSession, type NavWin, type NavWinKind } from "./model";
-import { menuProps, SessMenu, SessRow, StatusDot, useUi } from "./SessRows";
+import { navModel, newSessionTarget, type NavHost, type NavSession, type NavWin } from "./model";
+import { SessMenu, SessRow, useUi } from "./SessRows";
 import { loadFavorites, useFavorites } from "./favorites";
 import "./nav.css";
 import * as hostless from "../relay/app";
@@ -34,8 +31,6 @@ type How = "new" | "tab" | "right" | "down";
 export interface SideNavProps {
   /** rail: the desktop's, beside the tiles; drawer: the phone's. */
   variant: "rail" | "drawer";
-  /** The desktop's icon rail, not the full list. */
-  collapsed?: boolean;
   /** Called after any action (the drawer closes). */
   onDone?: () => void;
 }
@@ -68,7 +63,7 @@ function newSession(how: How) {
   else store.set({ switcher: true }); // no agent answers: the switcher says why, and has the hosts window
 }
 
-export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
+export function SideNav({ variant, onDone }: SideNavProps) {
   const st = store.useStore((s) => s);
   const [refresh, busy] = useHostsRefresh();
   const logged = useLogged(st);
@@ -98,13 +93,6 @@ export function SideNav({ variant, collapsed = false, onDone }: SideNavProps) {
       <IconPlus />
     </button>
   );
-  if (collapsed)
-    return (
-      <>
-        <Rail m={m} how={how} openSession={openSession} openWin={openWin} />
-        {menu}
-      </>
-    );
 
   return (
     <div className="navBody">
@@ -252,100 +240,9 @@ function HostBlock({ h, how, done }: { h: NavHost; how: How; done: (f: () => voi
   );
 }
 
-// ---- the collapsed rail
-
-function Rail({ m, how, openSession, openWin }: { m: ReturnType<typeof navModel>; how: How; openSession: (n: NavSession) => () => void; openWin: (w: NavWin) => () => void }) {
-  const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
-  const tipProps = (text: string) => {
-    const show = (e: React.SyntheticEvent<HTMLElement>) => {
-      const r = e.currentTarget.getBoundingClientRect();
-      setTip({ text, x: r.right + 10, y: r.top + r.height / 2 });
-    };
-    return { "aria-label": text, onPointerEnter: show, onFocus: show, onPointerLeave: () => setTip(null), onBlur: () => setTip(null) };
-  };
-  const expand = () => store.set({ sidenav: true });
-  return (
-    <div className="rail">
-      <RailBtn className="railNew" {...tipProps("New session")} onClick={() => newSession(how)}>
-        <IconPlus />
-      </RailBtn>
-      {m.rail.length > 0 && <span className="railSep" />}
-      {m.rail.map((n) => (
-        <RailBtn
-          key={n.key}
-          className={"railSess " + n.status + (n.current ? " on" : "") + (n.win ? "" : " closed") + (n.running ? "" : " gone")}
-          style={{ "--ident": identColor(n.key) } as React.CSSProperties}
-          {...tipProps(sessionTip(n, statusWord[n.status]))}
-          {...menuProps(n.key)}
-          aria-haspopup="menu"
-          onClick={openSession(n)}
-        >
-          <IdentIcon skey={n.key} size={22} />
-          {(n.status === "working" || n.status === "waiting" || n.status === "disconnected" || n.state === "plan-finished") && (
-            <span className="railBadge">
-              <StatusDot status={n.status} done={n.state === "plan-finished"} />
-            </span>
-          )}
-        </RailBtn>
-      ))}
-      <RailBtn className="railMore" {...tipProps(m.rest > 0 ? `All sessions (${m.rest})…` : "All sessions…")} onClick={openAll}>
-        <IconHistory />
-      </RailBtn>
-      {m.windows.length > 0 && <span className="railSep" />}
-      {m.windows.map((w) => (
-        <RailBtn key={w.id} className={w.current ? "on" : ""} {...tipProps(w.detail ? `${w.title} · ${w.detail}` : w.title)} onClick={openWin(w)}>
-          {kindIcon(w.kind)}
-        </RailBtn>
-      ))}
-      <span className="grow" />
-      {m.hosts.map((h) => (
-        <RailBtn key={h.name} className={"railHost" + (h.reachable ? "" : " down")} {...tipProps(`${h.name}: ${h.reachable ? `${h.agents.length} agent${h.agents.length === 1 ? "" : "s"}` : "unreachable"}${h.self ? " · this gateway" : ""}`)} onClick={expand}>
-          <IconHosts />
-          {!h.reachable && (
-            <span className="railBadge">
-              <StatusDot status="disconnected" />
-            </span>
-          )}
-        </RailBtn>
-      ))}
-      {tip && (
-        <div className="navTip" role="tooltip" style={{ left: tip.x, top: tip.y }}>
-          {tip.text}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function RailBtn({ className = "", children, ...rest }: { className?: string; children: ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <button className={"railBtn " + className} {...rest}>
-      {children}
-    </button>
-  );
-}
-
 // ---- icons
 
-function identColor(key: string): string {
-  return identOf(key).color;
-}
 
-function kindIcon(k: NavWinKind): ReactNode {
-  switch (k) {
-    case "terminal":
-      return <IconTerminal />;
-    case "browser":
-    case "preview":
-      return <IconBrowser />;
-    case "hosts":
-      return <IconHosts />;
-    case "editor":
-      return <IconFile />;
-    default:
-      return <IconFiles />;
-  }
-}
 
 const svg = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
 
@@ -374,23 +271,7 @@ function IconOpen() {
   );
 }
 
-function IconHistory() {
-  return (
-    <svg {...svg}>
-      <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4" />
-      <path d="M12 8.5V12l2.5 1.5" />
-    </svg>
-  );
-}
 
-function IconFile() {
-  return (
-    <svg {...svg}>
-      <path d="M6.5 3.5h7l4 4v13h-11z" />
-      <path d="M13.5 3.5v4h4" />
-    </svg>
-  );
-}
 
 /** The side bar's icon (the side bar's own toggle, NavEnds.tsx). */
 export function IconSidebar() {
