@@ -70,6 +70,8 @@ describe("a markdown file as it reads", () => {
     expect(el.querySelector("h1")?.textContent).toBe("Title");
     expect(el.querySelectorAll("li").length).toBe(2);
     expect(el.querySelector("table")).not.toBeNull();
+    expect(el.querySelectorAll("table th").length).toBeGreaterThan(0); // a header row, styled as the chat's
+    expect(el.querySelectorAll("table td").length).toBeGreaterThan(0);
     await act(async () => {}); // let the listener's update, if any, come
     expect(b.dispatched).toEqual([]);
     expect(b.state.doc.toString()).toBe(text);

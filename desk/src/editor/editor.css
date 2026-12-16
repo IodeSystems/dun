@@ -30,6 +30,13 @@
 .mdHost .ProseMirror { outline: none; min-height: 100%; white-space: pre-wrap; }
 .mdHost .ProseMirror > :first-child { margin-top: 0; }
 .mdHost .ProseMirror pre { font-family: var(--font-mono); font-size: var(--fs-mono); }
+/* Tables as the conversation draws them (.md table, styles.css): the
+   prosemirror-tables sheet styles only selection and resizing. */
+.mdHost .ProseMirror .tableWrapper { overflow-x: auto; margin: var(--sp-3) 0; }
+.mdHost .ProseMirror table { border-collapse: collapse; font-size: var(--fs-md); line-height: var(--lh-ui); margin: 0; }
+.mdHost .ProseMirror :is(th, td) { border: 1px solid var(--line); padding: 6px var(--sp-3); text-align: left; vertical-align: top; min-width: 4ch; }
+.mdHost .ProseMirror th { background: var(--bar); font-weight: 600; }
+.mdHost .ProseMirror td { max-width: 48ch; overflow-wrap: break-word; }
 .mdHost .ProseMirror :is(td, th) > p { margin: 0; }
 .mdHost .mdImg img { max-width: 100%; height: auto; }
 .mdHost .mdHtml { color: var(--muted); font-size: var(--fs-mono); white-space: pre-wrap; }

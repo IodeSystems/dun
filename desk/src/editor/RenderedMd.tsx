@@ -15,6 +15,7 @@ import { history } from "@milkdown/kit/plugin/history";
 import { listener, listenerCtx } from "@milkdown/kit/plugin/listener";
 import { getMarkdown, replaceAll } from "@milkdown/kit/utils";
 import "@milkdown/kit/prose/tables/style/tables.css";
+import "./editor.css";
 import type { Buffer } from "./buffers";
 import { imageView } from "./mdimage";
 import { mermaidView } from "./mdmermaid";
