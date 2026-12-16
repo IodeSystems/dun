@@ -25,7 +25,7 @@ import (
 // /skill, /login, /logout and /provider are the engine's, so an ACP editor
 // is offered them (Carl 2026-12-09).
 func TestCommandList_LoginSkill(t *testing.T) {
-	want := map[string]string{"skill": "on,off,unset,mode,drafts,show,approve,reject", "login": "", "logout": "", "provider": "list,login,logout"}
+	want := map[string]string{"skill": "drop,on,off,unset,mode,drafts,show,approve,reject", "login": "", "logout": "", "provider": "list,login,logout"}
 	for _, c := range enginecmd.CommandList(nil, "").Items {
 		w, ok := want[c.Name]
 		if !ok {
