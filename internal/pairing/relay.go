@@ -190,22 +190,26 @@ type Hello struct {
 	DH   []byte `json:"dh"`   // X25519 public key
 }
 
-// Join takes the claimer in: the list ending with the entry adding it;
+// Join takes the claimer in: the list ending with the entry adding it, or
+// the membership log with an entry adding it (Log, which a host prefers);
 // to a host, also the TOTP secret and a code to check it with.
 type Join struct {
-	T          string         `json:"t"` // "join", or "refuse" with Error
-	Entries    []acpsys.Entry `json:"entries,omitempty"`
-	TOTPSecret []byte         `json:"totp_secret,omitempty"`
-	TOTP       string         `json:"totp,omitempty"`
-	Relay      string         `json:"relay,omitempty"`
-	Error      string         `json:"error,omitempty"`
+	T          string          `json:"t"` // "join", or "refuse" with Error
+	Entries    []acpsys.Entry  `json:"entries,omitempty"`
+	Log        *acpsys.LogCopy `json:"log,omitempty"`
+	TOTPSecret []byte          `json:"totp_secret,omitempty"`
+	TOTP       string          `json:"totp,omitempty"`
+	Relay      string          `json:"relay,omitempty"`
+	Error      string          `json:"error,omitempty"`
 }
 
-// Done is the claimer's answer: the list it now holds, or why not.
+// Done is the claimer's answer: the list (or the log) it now holds, or
+// why not.
 type Done struct {
-	T       string         `json:"t"` // "done" or "error"
-	Entries []acpsys.Entry `json:"entries,omitempty"`
-	Error   string         `json:"error,omitempty"`
+	T       string          `json:"t"` // "done" or "error"
+	Entries []acpsys.Entry  `json:"entries,omitempty"`
+	Log     *acpsys.LogCopy `json:"log,omitempty"`
+	Error   string          `json:"error,omitempty"`
 }
 
 // PairHost is `dun-acp pair`: the host claims code at relayURL, says who it
@@ -238,13 +242,18 @@ func PairHost(ctx context.Context, relayURL string, code Code, name string, h *a
 		}
 		return "", errors.New(j.Error)
 	}
-	entries, err := h.Join(j.Entries, j.TOTPSecret, j.TOTP, relayURL)
+	var entries []acpsys.Entry
+	if j.Log != nil {
+		_, err = h.JoinLog(*j.Log, j.TOTPSecret, j.TOTP, relayURL)
+	} else {
+		entries, err = h.Join(j.Entries, j.TOTPSecret, j.TOTP, relayURL)
+	}
 	clear(j.TOTPSecret)
 	if err != nil {
 		_ = ch.Send(Done{T: "error", Error: err.Error()})
 		return "", err
 	}
-	if err := ch.Send(Done{T: "done", Entries: entries}); err != nil {
+	if err := ch.Send(Done{T: "done", Entries: entries, Log: h.LogCopy()}); err != nil {
 		return "", err
 	}
 	return h.State().Name, nil

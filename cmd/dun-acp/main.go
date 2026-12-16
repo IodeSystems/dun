@@ -29,6 +29,7 @@ import (
 	"github.com/iodesystems/dun/internal/pairing"
 	"github.com/iodesystems/dun/internal/relay"
 	"github.com/iodesystems/dun/internal/rtcpath"
+	"github.com/iodesystems/dun/internal/sysorigin"
 	"github.com/iodesystems/dun/internal/update"
 )
 
@@ -315,7 +316,14 @@ func serve(dir string, args []string) error {
 	}
 	s.SetSelfURL(selfURL(ln.Addr()))
 	s.StartLoops() // dun_loop's loops (an overdue one kept from before fires once)
-	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
+	// One origin per system (docs/relay.md): a request naming another
+	// system's origin (its Host or its Origin, <label>.localhost:<port>) is
+	// refused. The host is the link's too: one copy of the system.
+	sysHost, err := acpsys.OpenHost(dir)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: sysorigin.Guard(sysHost.Label, s), ReadHeaderTimeout: 10 * time.Second}
 	nAgents := s.AgentCount()
 	log.Printf("%s: gateway %s at http://%s, %d agents (%d from %s), %d other hosts; token: dun-acp token", versionLine(), s.Name, ln.Addr(), nAgents, len(cfg.Agents), cfgPath, len(hs))
 	if nAgents == 0 {
@@ -323,7 +331,7 @@ func serve(dir string, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := startLink(ctx, dir, *relayURL, selfURL(ln.Addr()), tok, linkOpts{directPort: *directPort, origins: origins, webrtc: *webrtc, stun: stunURLs}); err != nil {
+	if err := startLink(ctx, sysHost, *relayURL, selfURL(ln.Addr()), tok, linkOpts{directPort: *directPort, origins: origins, webrtc: *webrtc, stun: stunURLs}); err != nil {
 		return err
 	}
 	errc := make(chan error, 1)
@@ -402,13 +410,9 @@ type linkOpts struct {
 	stun       []string
 }
 
-func startLink(ctx context.Context, dir, relayURL, self, token string, o linkOpts) error {
+func startLink(ctx context.Context, h *acpsys.Host, relayURL, self, token string, o linkOpts) error {
 	if relayURL == "off" {
 		return nil
-	}
-	h, err := acpsys.OpenHost(dir)
-	if err != nil {
-		return err
 	}
 	if relayURL == "" {
 		relayURL = h.Relay()
@@ -667,7 +671,16 @@ func system(dir string) error {
 		fmt.Println("in no system yet (dun-acp pair <code> --relay <url>)")
 		return nil
 	}
-	fmt.Printf("system %q, relay %s, %d entries\n", st.Name, h.Relay(), st.Len)
+	fmt.Printf("system %q, relay %s, origin label %s\n", st.Name, h.Relay(), h.Label())
+	if lc := h.LogCopy(); lc != nil {
+		seq := uint64(0)
+		if lc.Checkpoint != nil {
+			seq = lc.Checkpoint.Seq
+		}
+		fmt.Printf("  the membership log: checkpoint %d, %d entries after it\n", seq, len(lc.Entries))
+	} else if st.Len > 0 {
+		fmt.Printf("  the list: %d entries\n", st.Len)
+	}
 	for _, m := range st.Members {
 		fmt.Printf("  %-6s %-24s %s\n", m.Kind, m.Name, acpsys.MailboxID(m.Key)[:12])
 	}

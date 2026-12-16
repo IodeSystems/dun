@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/acpsys"
+	"github.com/iodesystems/dun/internal/sysorigin"
 )
 
 // Invite-only relays (docs/relay.md "Invite-only relays"). With operator
@@ -678,4 +680,27 @@ func (s *Server) admittedMailbox(mb string) bool {
 func closeWS(ws *websocket.Conn, code int, why string) {
 	_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, why), time.Now().Add(time.Second))
 	_ = ws.Close()
+}
+
+// sameSystem refuses a device channel opened from one system's origin to
+// another system's host (docs/relay.md "One origin per system"): when the
+// page's Origin carries a system label and the relay knows the mailbox's
+// system (an invite-only relay), they must be the same. An open relay
+// knows no mailbox's system; there the tunnel's handshake refuses a
+// device that is not of the host's system.
+func (s *Server) sameSystem(r *http.Request, mb string) bool {
+	o := r.Header.Get("Origin")
+	if o == "" || !s.InviteOnly() {
+		return true
+	}
+	u, err := url.Parse(o)
+	if err != nil {
+		return false
+	}
+	label, _, ok := sysorigin.Split(u.Host)
+	if !ok {
+		return true
+	}
+	sys, known := s.adm.systemOf(mb)
+	return !known || sys == label
 }

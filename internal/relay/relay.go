@@ -31,6 +31,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/acpsys"
+	"github.com/iodesystems/dun/internal/sysorigin"
 )
 
 // Host link frames, binary: op (1 byte), channel (4, big-endian), payload.
@@ -219,7 +220,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/relay/info":
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		info := map[string]any{"relay": 1, "hostless": true, "public": s.Public(r), "version": s.Version, "release": s.Release, "invite": s.InviteOnly()}
+		info := map[string]any{"relay": 1, "hostless": true, "public": s.Public(r), "version": s.Version, "release": s.Release, "invite": s.InviteOnly(),
+			"system_origin": systemOrigin(s.Public(r))}
 		if s.Latest != nil {
 			if v := s.Latest(); v != "" {
 				info["latest"] = v
@@ -421,9 +423,21 @@ func InstallScript(keys []string) []byte {
 	return bytes.Replace(installScript, []byte(keysMark), []byte(strings.Join(ok, " ")), 1)
 }
 
+// systemOrigin is the origin a system's desk has on this app
+// (docs/relay.md "One origin per system"), {label} standing for the
+// system's label: the public URL with the label in front of its host.
+func systemOrigin(public string) string {
+	scheme, host, ok := strings.Cut(public, "://")
+	if !ok {
+		return ""
+	}
+	return scheme + "://{label}." + host
+}
+
 // originOK refuses a page from another site (a page anywhere could
 // otherwise use a visitor's browser to take nameplates); a client that is
-// not a browser sends no Origin.
+// not a browser sends no Origin. A system's own origin on this app
+// (<label>.<the app's host>) is the app's too.
 func (s *Server) originOK(r *http.Request) bool {
 	o := r.Header.Get("Origin")
 	if o == "" {
@@ -433,10 +447,20 @@ func (s *Server) originOK(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	if strings.EqualFold(u.Host, r.Host) {
+	host := u.Host
+	if _, base, ok := sysorigin.Split(u.Host); ok {
+		host = base
+		if _, port, err := net.SplitHostPort(u.Host); err == nil {
+			host = net.JoinHostPort(base, port)
+		}
+		if strings.EqualFold(u.Host, r.Host) {
+			return true
+		}
+	}
+	if strings.EqualFold(host, r.Host) {
 		return true
 	}
-	if p, err := url.Parse(s.Public(r)); err == nil && strings.EqualFold(u.Host, p.Host) {
+	if p, err := url.Parse(s.Public(r)); err == nil && strings.EqualFold(host, p.Host) {
 		return true
 	}
 	for _, a := range s.Origins {
@@ -776,6 +800,12 @@ var ErrNoHost = errors.New("relay: the host is not connected")
 func (s *Server) serveDevice(w http.ResponseWriter, r *http.Request, mb string) {
 	if len(mb) != 32 || strings.Trim(mb, "0123456789abcdef") != "" {
 		http.NotFound(w, r)
+		return
+	}
+	if !s.sameSystem(r, mb) {
+		s.m.deviceRefused.Add(1)
+		s.m.count("dun_relay_other_system_refused_total", "at", "device")
+		http.Error(w, "this page is another system's: it may not reach this host", http.StatusForbidden)
 		return
 	}
 	ws, ok := s.upgrade(w, r)
