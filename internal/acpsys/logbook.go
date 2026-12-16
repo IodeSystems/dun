@@ -610,13 +610,16 @@ func (l *Log) Adopt(cp *Checkpoint) error {
 
 // CheckpointFromList turns a host's linear list (list.go) into the log's
 // first checkpoint, signed by the host: how a host moves from the chain to
-// the log. The list must verify, and the host must be in it.
+// the log. The list must verify, and the host must be in it. Its Seq is
+// the list's length, so a checkpoint of a longer list (another host's,
+// whose list grew by a change this one has not seen) descends from a
+// shorter one's and is adopted over it.
 func CheckpointFromList(entries []Entry, host ed25519.PrivateKey, at int64) (*Checkpoint, error) {
 	st, err := Verify(entries, 0)
 	if err != nil {
 		return nil, err
 	}
-	cp := &Checkpoint{System: st.ID, Seq: 1, At: at,
+	cp := &Checkpoint{System: st.ID, Seq: uint64(len(entries)), At: at,
 		State: &LogState{ID: st.ID, Name: st.Name, Members: append([]Member(nil), st.Members...), Settings: map[string][]byte{}, Offers: map[string][]byte{}}}
 	for i := range entries {
 		e := &entries[i]

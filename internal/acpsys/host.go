@@ -128,18 +128,42 @@ type RelayRemoval struct {
 	At    int64  `json:"at"` // unix ms, when the relay first said so
 }
 
-// Host is a host's system: its list, the TOTP secret and the last code
-// step used. Safe for concurrent use.
+// Host is a host's system: its membership log (hostlog.go), the list it
+// began as (if it did), the TOTP secret and the last code step used. Safe
+// for concurrent use.
 type Host struct {
 	Keys *HostKeys
 	path string
 	now  func() time.Time
 
+	// WebOrigin checks a passkey ceremony's origin for the system labelled
+	// label and returns its relying party id: the host's link sets it
+	// (sysorigin.WebOrigin with the app's hosts). nil: only
+	// <label>.localhost.
+	WebOrigin func(origin, label string) (string, error)
+	// UnlockTTL is how long an unlock lasts (DefaultUnlockTTL); the desk
+	// locks sooner, on idle or close.
+	UnlockTTL time.Duration
+	// CheckpointEvery is how many entries the log holds before the host
+	// with the lowest id compacts it (DefaultCheckpointEvery).
+	CheckpointEvery int
+
 	mu    sync.Mutex
 	f     hostFile
-	state *State
+	state *State // the list's, while there is one
 	subs  []func(*State)
 	stamp fileStamp // system.json as last read or written (Reload)
+
+	lg        *Log      // the membership log; nil before joining
+	ls        *LogState // lg's fold
+	lf        logFile
+	lstamp    fileStamp
+	lsubs     []func()
+	props     map[string]*proposal  // changes waiting for approval, by hash
+	chals     map[string]*challenge // WebAuthn challenges given, by value
+	unlocked  map[string]int64      // device key → unlocked until (unix ms)
+	fails     []time.Time           // wrong codes and passkeys, recent
+	seenSaved time.Time
 }
 
 // fileStamp is a file's size and modification time.
@@ -166,9 +190,14 @@ func OpenHost(home string) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Host{Keys: k, path: filepath.Join(home, SystemFile), now: time.Now}
+	h := &Host{Keys: k, path: filepath.Join(home, SystemFile), now: time.Now,
+		props: map[string]*proposal{}, chals: map[string]*challenge{}, unlocked: map[string]int64{}}
+	if err := h.readLogLocked(); err != nil {
+		return nil, err
+	}
 	b, err := os.ReadFile(h.path)
 	if os.IsNotExist(err) {
+		h.refoldLocked()
 		return h, nil
 	}
 	if err != nil {
@@ -181,6 +210,10 @@ func OpenHost(home string) (*Host, error) {
 		return nil, err
 	}
 	h.f, h.state = f, st
+	h.refoldLocked()
+	if err := h.migrateLocked(); err != nil {
+		return nil, err
+	}
 	return h, nil
 }
 
@@ -205,24 +238,53 @@ func parseHostFile(p string, b []byte) (hostFile, *State, error) {
 func (h *Host) Reload() (bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	now := stampOf(h.path)
-	if now == h.stamp {
+	now, lnow := stampOf(h.path), stampOf(h.lpath())
+	if now == h.stamp && lnow == h.lstamp {
 		return false, nil
 	}
-	b, err := os.ReadFile(h.path)
-	if err != nil {
+	if lnow != h.lstamp {
+		seen := h.lf.Seen
+		if err := h.readLogLocked(); err != nil {
+			return false, err
+		}
+		if h.lf.Seen == nil {
+			h.lf.Seen = seen
+		}
+	}
+	if now != h.stamp {
+		b, err := os.ReadFile(h.path)
+		if err != nil {
+			return false, err
+		}
+		f, st, err := parseHostFile(h.path, b)
+		clear(b)
+		if err != nil {
+			return false, err
+		}
+		h.stamp = now
+		clear(h.f.TOTPSecret)
+		h.f, h.state = f, st
+	}
+	h.refoldLocked()
+	if err := h.migrateLocked(); err != nil {
 		return false, err
 	}
-	f, st, err := parseHostFile(h.path, b)
-	clear(b)
-	if err != nil {
-		return false, err
-	}
-	h.stamp = now
-	clear(h.f.TOTPSecret)
-	h.f, h.state = f, st
-	h.notifyLocked(st)
+	h.notifyLocked(h.viewLocked())
+	h.notifyLogLocked()
 	return true, nil
+}
+
+// viewLocked is the system as State: the log's fold (with the list's head
+// and length while there is a list), else the list's.
+func (h *Host) viewLocked() *State {
+	if h.ls == nil {
+		return h.state
+	}
+	st := &State{ID: h.ls.ID, Name: h.ls.Name, Members: append([]Member(nil), h.ls.Members...)}
+	if h.state != nil {
+		st.Head, st.Len = h.state.Head, h.state.Len
+	}
+	return st
 }
 
 // Removal is how this host learned it is no longer in its system.
@@ -238,11 +300,22 @@ type Removal struct {
 func (h *Host) Removal() *Removal {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.state == nil {
+	v := h.viewLocked()
+	if v == nil {
 		return nil
 	}
 	if !h.memberLocked() {
-		r := &Removal{System: h.state.Name}
+		r := &Removal{System: v.Name}
+		if h.lg != nil {
+			fold := h.lg.Fold()
+			for _, c := range h.lg.entries {
+				if c.Op == OpRemove && bytes.Equal(c.Key, h.Keys.SignPub()) && fold.Fates[string(c.Hash())].Status == Applied {
+					r.At = time.UnixMilli(c.At)
+					r.By = h.nameOfLocked(c.By)
+					return r
+				}
+			}
+		}
 		for i := len(h.f.Entries) - 1; i >= 0; i-- {
 			e := &h.f.Entries[i]
 			if e.Op == OpRemove && bytes.Equal(e.Key, h.Keys.SignPub()) {
@@ -254,7 +327,7 @@ func (h *Host) Removal() *Removal {
 		return r
 	}
 	if rr := h.f.RemovedByRelay; rr != nil {
-		return &Removal{System: h.state.Name, At: time.UnixMilli(rr.At), Relay: rr.Relay}
+		return &Removal{System: v.Name, At: time.UnixMilli(rr.At), Relay: rr.Relay}
 	}
 	return nil
 }
@@ -292,6 +365,10 @@ func (h *Host) Joined() bool {
 }
 
 func (h *Host) memberLocked() bool {
+	if h.ls != nil {
+		m, ok := h.ls.Find(h.Keys.SignPub())
+		return ok && m.Kind == KindHost
+	}
 	if h.state == nil {
 		return false
 	}
@@ -314,11 +391,21 @@ func (h *Host) SetRelay(u string) error {
 	return h.saveLocked()
 }
 
-// State is the system now (nil before joining).
+// State is the system now (nil before joining): the log's fold.
 func (h *Host) State() *State {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.state
+	return h.viewLocked()
+}
+
+// LogState is the log's fold now (nil before joining).
+func (h *Host) LogState() *LogState {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.ls == nil {
+		return nil
+	}
+	return h.ls.clone()
 }
 
 // Entries is a copy of the list.
@@ -341,6 +428,10 @@ func (h *Host) IsDevice(dh []byte) bool {
 	defer h.mu.Unlock()
 	if !h.memberLocked() {
 		return false
+	}
+	if h.ls != nil {
+		m, ok := h.ls.FindDH(dh)
+		return ok && m.Kind == KindDevice
 	}
 	m, ok := h.state.FindDH(dh)
 	return ok && m.Kind == KindDevice
@@ -365,7 +456,11 @@ func (h *Host) setLocked(entries []Entry, st *State) error {
 	if err := h.saveLocked(); err != nil {
 		return err
 	}
-	h.notifyLocked(st)
+	if err := h.migrateLocked(); err != nil {
+		return err
+	}
+	h.notifyLocked(h.viewLocked())
+	h.notifyLogLocked()
 	return nil
 }
 
@@ -409,8 +504,11 @@ func (h *Host) Join(entries []Entry, secret []byte, code, relay string) ([]Entry
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.memberLocked() && !bytes.Equal(h.state.ID, st.ID) {
+	if v := h.viewLocked(); h.memberLocked() && !bytes.Equal(v.ID, st.ID) {
 		return nil, errors.New("this host is in another system already")
+	}
+	if h.memberLocked() && !h.legacyOKLocked() {
+		return nil, ErrLogMoved
 	}
 	step, err := CheckTOTP(secret, code, h.now(), 0)
 	if err != nil {
@@ -449,6 +547,9 @@ func (h *Host) Apply(e Entry, code string, deviceDH []byte) (*ApplyResult, error
 	defer h.mu.Unlock()
 	if !h.memberLocked() {
 		return nil, ErrNotJoined
+	}
+	if h.state == nil || !h.legacyOKLocked() {
+		return nil, ErrLogMoved
 	}
 	res := &ApplyResult{}
 	if _, ok := hasEntry(h.f.Entries, &e); ok {
@@ -493,6 +594,9 @@ func (h *Host) Sync(entries []Entry) ([]Entry, error) {
 	if !h.memberLocked() {
 		return nil, ErrNotJoined
 	}
+	if h.state == nil || !h.legacyOKLocked() {
+		return nil, ErrLogMoved
+	}
 	if len(entries) <= len(h.f.Entries) {
 		return append([]Entry(nil), h.f.Entries...), nil
 	}
@@ -518,5 +622,9 @@ func (h *Host) Leave() error {
 	clear(h.f.TOTPSecret)
 	h.f = hostFile{Relay: h.f.Relay}
 	h.state = nil
+	h.lg, h.ls, h.lf = nil, nil, logFile{}
+	if err := h.saveLogLocked(); err != nil {
+		return err
+	}
 	return h.saveLocked()
 }

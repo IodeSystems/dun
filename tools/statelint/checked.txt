@@ -11,3 +11,6 @@ internal/acpsys
 internal/relay
 internal/hostlink
 internal/pairing
+internal/sysorigin
+internal/webauthn
+internal/webauthn/webauthntest
