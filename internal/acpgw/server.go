@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/iodesystems/dun/internal/hosttrust"
 	"io"
 	"io/fs"
 	"net/http"
@@ -73,6 +74,13 @@ type Server struct {
 	det     *detection
 	managed *Managed
 	upd     *gwUpdates // updates.go; nil: off
+	// Trust (trust.go): the host's privileged steps as trust runs; nil:
+	// this host runs as its person's own user, or is not linked.
+	trust        *hosttrust.Service
+	trustSubject string
+	// TrustRoot is where the machine's unit files are read from ("" is
+	// /): tests point it at a fake root.
+	TrustRoot string
 
 	mu       sync.Mutex
 	hub      *fileHub           // the file API's (files.go)

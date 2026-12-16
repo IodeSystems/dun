@@ -103,6 +103,10 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
                           [--no-start] -- serve ARGS...
       Run "dun-acp serve ARGS" as a user service (systemd --user, or launchd),
       and with --update-timer the timer that runs dun-acp update.
+  dun-acp trust scripts DIR | link … | host-key HEX | status
+      A separate-user host's trust setup (install.sh --user runs it; its
+      privileged steps are trust runs the person approves). docs/dun-acp.md
+      "Trust: the one elevation".
   dun-acp version
       Print this build's version ("development build" when it is not a
       signed release's).
@@ -170,6 +174,8 @@ func main() {
 		err = updateCmd(dir, os.Args[2:])
 	case "service":
 		err = serviceCmd(dir, os.Args[2:])
+	case "trust":
+		err = trustCmd(dir, os.Args[2:])
 	case "version", "--version":
 		fmt.Println(versionLine())
 	case "-h", "--help", "help":
@@ -337,6 +343,9 @@ func serve(dir string, args []string) error {
 	// hosts") takes effect on its owner when the owner's log has it: dund
 	// folds the log again on each change.
 	sysHost.OnLogChange(func() { s.SystemChanged(ctx) })
+	if err := enableTrust(ctx, dir, s, sysHost); err != nil {
+		log.Printf("dun-acp: trust: %v (the host's privileged steps are off)", err)
+	}
 	if err := startLink(ctx, sysHost, *relayURL, selfURL(ln.Addr()), tok, linkOpts{directPort: *directPort, origins: origins, webrtc: *webrtc, stun: stunURLs}); err != nil {
 		return err
 	}
