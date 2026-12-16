@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: the hosts window</title>
+<!-- Carl 2026-12-15: "Let's look at the sidebar design. I don't like a
+     bunch about it. Show me the sidebar mockup how you think I would like
+     it first." A guess, to react to. Colors and type are the desk's. -->
+<style>
+:root{--bg:#0e0c09;--panel:#151209;--bar:#1a160e;--sunken:#0b0906;--field:#120f0a;--hover:#241e14;--select:#302617;--line:#332c1c;--text:#eee5d2;--muted:#a89c85;--faint:#8d8168;--accent:#c49148;--primary:#9c6824;--wait:#dca95e;--ok:#9cb886;--bad:#d98a7a;--wash:#1b1f26;--chip:#2d323c;
+--mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#070604;color:var(--text);font:14px/1.45 var(--mono);padding:32px;display:flex;flex-direction:column;gap:28px}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:400}
+p.note{margin:6px 0 0;color:var(--faint);font-size:13px;max-width:100ch}
+.row{display:flex;gap:40px;flex-wrap:wrap;align-items:flex-start}
+.cap{font-size:13px;color:var(--muted);margin:0 0 8px;max-width:400px}
+.nav{width:248px;height:900px;background:var(--panel);display:flex;flex-direction:column;font-size:14px}
+.top{display:flex;align-items:center;gap:2px;padding:8px 6px 6px}
+.ib{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;color:var(--muted);border-radius:6px;padding:0}
+.ib:hover{background:var(--hover);color:var(--text)}
+.ib svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.find{flex:1;display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;color:var(--faint);font-size:13px;border-radius:6px}
+.find:hover{background:var(--hover)}
+.find kbd{margin-left:auto;font:inherit;font-size:11px;color:var(--faint)}
+.list{flex:1;overflow:hidden;padding:4px 0}
+.grp{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 4px;color:var(--faint);font-size:12px}
+.grp .add{opacity:0}
+.grp:hover .add{opacity:1}
+.s{display:flex;align-items:center;gap:8px;padding:5px 14px;min-height:30px;color:var(--text)}
+.s:hover{background:var(--hover)}
+.s.on{background:var(--select)}
+.s .g{width:12px;text-align:center;flex:none;font-size:11px}
+.s .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s .w{font-size:12px;color:var(--faint);white-space:nowrap}
+.s.idle .n{color:var(--muted)}
+.wait{color:var(--wait)}.run{color:var(--wait)}.sch{color:var(--faint)}
+.more{display:block;padding:6px 14px 4px 34px;color:var(--faint);font-size:12px}
+.foot{display:flex;align-items:center;gap:12px;padding:8px 14px 10px;font-size:12px;color:var(--faint)}
+.foot .h{display:inline-flex;align-items:center;gap:5px}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.grow{flex:1}
+.phone{width:390px;height:844px;background:var(--panel);display:flex;flex-direction:column;font-size:15px;position:relative}
+.phone .s{min-height:44px;padding:8px 16px}
+.phone .grp{padding:14px 16px 6px}
+.phone .top{padding:10px 8px}
+.phone .ib{width:44px;height:44px}
+.phone .find{height:44px;font-size:14px}
+.phone .foot{padding:10px 16px 18px;font-size:13px}
+img.today{width:248px;height:900px;object-fit:cover;object-position:top}
+.tip{position:absolute;background:var(--bar);padding:8px 10px;font-size:12px;color:var(--muted);box-shadow:0 6px 20px rgba(0,0,0,.5)}
+</style>
+<style>
+.s{display:grid;grid-template-columns:16px 1fr auto;grid-template-rows:auto auto;column-gap:8px;row-gap:0;padding:6px 12px 6px 14px;align-items:center}
+.s .st{grid-row:1;grid-column:1;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.s .n{grid-row:1;grid-column:2;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s .f{color:var(--faint)}
+.s .c{grid-row:1;grid-column:3;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+.s .l{grid-row:2;grid-column:2 / 4;font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s.quiet .n{color:var(--muted)}
+.s.hov{background:var(--hover)}
+.st.wait{color:var(--wait)}.st.run{color:var(--wait)}.st.sch{color:var(--muted)}.st.ok{color:var(--ok)}.st.idle{color:var(--faint)}.st.bad{color:var(--bad)}
+.grp{padding:14px 14px 4px;font-size:12px;color:var(--faint)}
+.grp.wait{color:var(--wait)}
+.more{padding:8px 14px 4px 38px}
+.tot{font-size:12px;color:var(--faint)}
+.ib.sm{width:26px;height:26px}.ib.sm svg{width:15px;height:15px}
+.nav{width:280px;height:960px}
+.phone .s{padding:8px 16px;min-height:52px}
+.phone .s .l{font-size:13px}
+.hact{grid-row:1;grid-column:3;display:flex;gap:2px}
+.hact .ib{width:22px;height:22px}.hact svg{width:14px;height:14px}
+</style>
+<style>
+.nav{width:300px;height:980px}
+.zone{display:flex;flex-direction:column;min-height:0}
+.ztop{flex:1;overflow:hidden}
+.split{height:5px;flex:none;cursor:row-resize;position:relative}
+.split::after{content:"";position:absolute;left:0;right:0;top:2px;height:1px;background:var(--line)}
+.sec .hd{display:flex;align-items:center;gap:6px;padding:9px 12px 4px 8px;font-size:12px;color:var(--faint);cursor:pointer}
+.sec .hd svg.ch{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;transition:transform .1s}
+.sec.open .hd svg.ch{transform:rotate(90deg)}
+.sec .hd .k{margin-left:auto;font-variant-numeric:tabular-nums}
+.sec .hd .act{opacity:0;display:flex;gap:2px}
+.sec .hd:hover .act{opacity:1}
+.sec .hd .act .ib{width:20px;height:20px}.sec .hd .act svg{width:13px;height:13px}
+.sec:not(.open) .bd{display:none}
+.sec.wait .hd{color:var(--wait)}
+.s{padding:5px 12px 5px 26px}
+.b{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 26px;font-size:13px;min-height:26px}
+.b .bi{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;color:var(--faint);flex:none}
+.b .t{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.b .m{font-size:12px;color:var(--faint);white-space:nowrap}
+.b .dot{flex:none}
+.b.sub{padding-left:42px;color:var(--muted)}
+.foot span{white-space:nowrap}.foot{gap:10px}
+.phone .s{padding:8px 16px 8px 30px}
+.phone .sec .hd{padding:12px 16px 6px 10px;font-size:13px}
+.phone .b{padding:8px 16px 8px 30px;min-height:40px;font-size:14px}
+</style><style>
+/* Tighter: the status icon sits in the chevron's column, 11px; the second line runs from the icon's left edge. */
+.s{grid-template-columns:12px 1fr auto;column-gap:6px;padding:4px 10px 4px 8px}
+.s .st{width:11px;height:11px;stroke-width:2;justify-self:center}
+.s .l{grid-column:1 / 4}
+.b{padding:3px 10px 3px 8px;gap:6px}
+.b .bi{width:12px;height:12px}
+.b .dot{margin:0 2.5px}
+.b.sub{padding-left:26px}
+.sec .hd{padding:8px 10px 3px 8px}
+.phone .s{padding:7px 14px 7px 10px;grid-template-columns:14px 1fr auto}
+.phone .s .st{width:13px;height:13px}
+.phone .b{padding:7px 14px 7px 10px}
+.phone .sec .hd{padding:11px 14px 5px 10px}
+</style><style>
+.win{width:1180px;min-height:300px;background:var(--panel);display:grid;grid-template-columns:280px 1fr;font-size:14px}
+.hl{background:var(--sunken);padding:8px 0;display:flex;flex-direction:column}
+.hr{display:grid;grid-template-columns:12px 1fr auto;column-gap:6px;padding:6px 10px 6px 10px;align-items:center}
+.hr .dot{justify-self:center}
+.hr .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hr .m{font-size:12px;color:var(--faint);white-space:nowrap}
+.hr .l{grid-column:1/4;font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hr.on{background:var(--select)}
+.hr.off .nm{color:var(--muted)}
+.add{margin-top:auto;padding:10px;font-size:12px;color:var(--faint)}
+.add b{color:var(--muted);font-weight:400}
+.dt{padding:14px 22px;overflow:hidden;display:flex;flex-direction:column;gap:2px}
+.dh{display:flex;align-items:baseline;gap:10px;padding-bottom:6px}
+.dh h3{margin:0;font-size:17px;font-weight:600}
+.dh .m{color:var(--faint);font-size:13px}
+.dh .tools{margin-left:auto;display:flex;gap:2px}
+.up{display:flex;align-items:center;gap:10px;padding:6px 0 8px;color:var(--wait);font-size:13px}
+.btn{font:inherit;font-size:13px;background:var(--primary);color:#fff;border:0;border-radius:6px;padding:5px 12px}
+.btn.q{background:none;color:var(--muted);padding:5px 8px}
+.sec .hd{padding:10px 0 4px}
+.sec .k{margin-left:auto}
+.r{display:grid;grid-template-columns:16px 1fr auto auto;column-gap:10px;align-items:center;padding:5px 0 5px 4px;min-height:30px}
+.r .bi{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;color:var(--faint)}
+.r .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r .t i{font-style:normal;color:var(--faint)}
+.r .m{font-size:12px;color:var(--faint);white-space:nowrap}
+.r .a{opacity:0;font-size:12px;color:var(--accent)}
+.r:hover,.r.hov{background:var(--hover)}
+.r.hov .a{opacity:1}
+.star{color:var(--wait)}
+.warn{color:var(--wait)}
+.why{color:var(--muted);font-size:13px;padding:8px 0;max-width:70ch}
+code{font:inherit;color:var(--text);background:var(--field);padding:1px 5px;border-radius:4px}
+.phone{font-size:15px;height:620px}
+.phone .hr{padding:10px 14px;min-height:56px}
+.phone .r{padding:9px 14px 9px 14px;min-height:44px}
+.phone .sec .hd{padding:12px 14px 5px}
+.ptop{display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:16px}
+.ptop .back{color:var(--accent);font-size:15px}
+img.today{width:1180px;height:auto}
+</style><style>
+.hw{width:760px;background:var(--panel);font-size:14px;display:flex;flex-direction:column}
+.tab{display:flex;align-items:center;gap:8px;height:36px;padding:0 6px 0 12px;background:var(--bar);font-size:13px}
+.tab .dot{flex:none}
+.tab .grow{flex:1}
+.tab .ib{width:26px;height:26px}.tab .ib svg{width:14px;height:14px}
+.hb{padding:12px 18px 14px}
+.hh{display:flex;align-items:baseline;gap:10px}
+.hh h3{margin:0;font-size:17px}
+.hh .m{color:var(--faint);font-size:13px}
+.hh .tools{margin-left:auto;display:flex;gap:2px;align-self:center}
+.gw{display:flex;align-items:center;gap:10px;padding:6px 0 4px;font-size:13px;color:var(--muted)}
+.gw .grow{flex:1}
+.gw.warn{color:var(--wait)}
+.r{grid-template-columns:16px 1fr auto auto;padding:4px 0 4px 2px;min-height:28px}
+.r .st{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2;justify-self:center}
+.r.off .t{color:var(--faint)}
+.r.off .t s{text-decoration:none}
+.tg{display:inline-flex;width:26px;height:14px;border-radius:7px;background:var(--chip);position:relative;vertical-align:middle}
+.tg::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--faint)}
+.tg.on{background:var(--primary)}.tg.on::after{left:14px;background:#fff}
+.r .a{opacity:1;color:var(--faint)}
+.r .a b{color:var(--accent);font-weight:400}
+.sec .hd{padding:12px 0 3px}
+.step{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:start;padding:10px 0}
+.step .n{width:20px;height:20px;border-radius:50%;background:var(--chip);color:var(--muted);font-size:12px;display:flex;align-items:center;justify-content:center}
+.step.ok .n{background:none;color:var(--ok)}
+.step.now .n{background:var(--primary);color:#fff}
+.step .t b{font-weight:400;color:var(--text)}
+.step .t div{font-size:12px;color:var(--faint);margin-top:2px}
+.step.todo{opacity:.55}
+pre.line{margin:8px 0 0;background:var(--field);padding:8px 10px;border-radius:6px;font:12px var(--mono);color:var(--text);white-space:pre-wrap}
+.phone{height:auto;min-height:0}
+.phone .hb{padding:8px 14px}
+.phone .r{min-height:42px}
+</style></head>
+<body><svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7.5 10l2.5 2-2.5 2M12 14.5h4"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/></symbol>
+<symbol id="i-agent" viewBox="0 0 16 16"><rect x="3" y="4" width="10" height="9" rx="2"/><path d="M8 2v2M6 8h.01M10 8h.01"/></symbol>
+<symbol id="i-model" viewBox="0 0 16 16"><path d="M5.5 6.5a2.5 2.5 0 0 1 5 0M4.5 7h7l1 6h-9z"/></symbol>
+<symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z"/></symbol>
+<symbol id="i-sess" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></symbol>
+<symbol id="i-run" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"/></symbol>
+<symbol id="s-wait" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.6M8 10.9v.3"/></symbol>
+<symbol id="s-plan" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" opacity=".35"/><path d="M8 2a6 6 0 0 1 5.2 9"/></symbol>
+<symbol id="s-idle" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></symbol>
+<symbol id="s-done" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M5.3 8.2l1.8 1.8 3.6-3.8"/></symbol>
+<symbol id="s-run" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6"/></symbol><symbol id="i-job" viewBox="0 0 16 16"><path d="M3 4h10M3 8h6M3 12h8"/></symbol>
+<symbol id="i-pop" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8 8M18 14v5H5V6h5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</svg>
+<header><h1>A window per host</h1>
+<p class="note">Each host is its own window, opened from the side bar's Hosts section (or the switcher). It answers, top to bottom: what is running there, which dun-acp it is and whether it can be upgraded, which duns it has (each can be hidden from New session), its MCP servers, and its sessions. Adding a host opens the same window as a setup.</p></header>
+<section><div class="row"><div><p class="cap">desktop: everything fine, so nothing is amber but the session that waits and the expired token.</p><div class="hw"><div class="tab"><span class="dot" style="background:var(--ok)"></span><span>desktop</span><span class="grow"></span><button class="ib" aria-label="Pop out"><svg><use href="#i-pop"/></svg></button><button class="ib" aria-label="Close"><svg><use href="#i-x"/></svg></button></div><div class="hb">
+<div class="hh"><h3>desktop</h3><span class="m">192.168.1.76 · this gateway · up 3 d · $4.82 today</span><span class="tools"><button class="ib" aria-label="Terminal on desktop"><svg><use href="#i-term"/></svg></button><button class="ib" aria-label="Browser on desktop"><svg><use href="#i-globe"/></svg></button></span></div>
+<div class="gw">dun-acp v0.24.3 beta <span style="color:var(--faint)">· up to date</span></div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>Running</span><span class="k">4</span></div><div class="bd"><div class="r "><svg class="st wait"><use href="#s-wait"/></svg><span class="t">dun <b style="font-weight:400">fix e2e nightly</b></span><span class="m">waiting on you · $1.84</span><span class="a"></span></div><div class="r "><svg class="st run"><use href="#s-run"/></svg><span class="t">dun composer icons</span><span class="m">working · 12m · $0.31</span><span class="a"></span></div><div class="r "><svg class="st run"><use href="#s-plan"/></svg><span class="t">dun acp jobs</span><span class="m">plan 3/5 · $0.18</span><span class="a"></span></div><div class="r "><svg class="bi"><use href="#i-job"/></svg><span class="t">make e2e</span><span class="m">job · composer icons · 4m</span><span class="a"></span></div></div></div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>dun versions</span><span class="k">3</span></div><div class="bd"><div class="r "><svg class="bi"><use href="#i-agent"/></svg><span class="t">dun v0.24.3 beta <i>· managed, updates itself</i> <span class="star" title="New session starts with it">★</span></span><span class="m">5 sessions</span><span class="a"><span class="tg on" title="Shown: New session offers it"></span></span></div><div class="r "><svg class="bi"><use href="#i-agent"/></svg><span class="t">dun v0.19.0-27 <i>· ~/.local/bin, a source build</i></span><span class="m">1 session</span><span class="a"><span class="tg on" title="Shown: New session offers it"></span></span></div><div class="r off"><svg class="bi"><use href="#i-agent"/></svg><span class="t"><s>dun v0.18.2</s> <i>· /usr/local/bin · hidden</i></span><span class="m"></span><span class="a"><span class="tg" title="Hidden: New session does not offer it"></span></span></div></div></div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>MCP servers</span><span class="k">3</span></div><div class="bd"><div class="r "><svg class="bi"><use href="#i-plug"/></svg><span class="t">bash <i>· stdio · every dun here</i></span><span class="m">on</span><span class="a"></span></div><div class="r "><svg class="bi"><use href="#i-plug"/></svg><span class="t">poly-lsp-mcp <i>· shared daemon · v0.7.1</i></span><span class="m">on</span><span class="a"></span></div><div class="r "><svg class="bi"><use href="#i-plug"/></svg><span class="t">github <i>· http · token expired</i></span><span class="m"><span style="color:var(--wait)">sign in again</span></span><span class="a"></span></div></div></div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>Sessions</span><span class="k">24</span></div><div class="bd"><div class="r "><svg class="st idle"><use href="#s-idle"/></svg><span class="t">dun sidebar look</span><span class="m">your turn · 1h · $0.05</span><span class="a"></span></div><div class="r "><svg class="st ok"><use href="#s-done"/></svg><span class="t">aw4 triage sweep</span><span class="m">done · 3h · $0.44</span><span class="a"></span></div><div class="r "><svg class="st idle"><use href="#s-idle"/></svg><span class="t">agentkit shim bump</span><span class="m">2d · $0.12</span><span class="a"></span></div><div class="r"><span></span><span class="t" style="color:var(--faint);font-size:12px">21 more</span></div></div></div>
+</div></div></div>
+<div><p class="cap">hz: an upgrade ready. One line, the primary action on the right, and what happens to running work.</p><div class="hw"><div class="tab"><span class="dot" style="background:var(--wait)"></span><span>hz</span><span class="grow"></span><button class="ib" aria-label="Pop out"><svg><use href="#i-pop"/></svg></button><button class="ib" aria-label="Close"><svg><use href="#i-x"/></svg></button></div><div class="hb">
+<div class="hh"><h3>hz</h3><span class="m">192.168.1.160 · by the relay · up 12 d · $1.21 today</span><span class="tools"><button class="ib" aria-label="Terminal on hz"><svg><use href="#i-term"/></svg></button><button class="ib" aria-label="Browser on hz"><svg><use href="#i-globe"/></svg></button></span></div>
+<div class="gw warn">dun-acp v0.24.2 → v0.24.3 is ready<span class="grow"></span><button class="btn q">What changed</button><button class="btn">Upgrade hz</button></div>
+<div style="font-size:12px;color:var(--faint);padding:0 0 4px">Upgrades dun-acp and its managed dun. 1 session is working: it finishes its turn first, then moves to v0.24.3.</div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>Running</span><span class="k">1</span></div><div class="bd"><div class="r "><svg class="st run"><use href="#s-run"/></svg><span class="t">homelab-horizon cert renewals</span><span class="m">working · 2m · $0.02</span><span class="a"></span></div></div></div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>dun versions</span><span class="k">1</span></div><div class="bd"><div class="r "><svg class="bi"><use href="#i-agent"/></svg><span class="t">dun v0.24.2 <i>· managed</i> <span class="star">★</span></span><span class="m">→ v0.24.3 with the upgrade</span><span class="a"><span class="tg on" title="Shown: New session offers it"></span></span></div></div></div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>MCP servers</span><span class="k">1</span></div><div class="bd"><div class="r "><svg class="bi"><use href="#i-plug"/></svg><span class="t">bash <i>· stdio</i></span><span class="m">on</span><span class="a"></span></div></div></div>
+<div class="sec"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>Sessions</span><span class="k">6</span></div><div class="bd"></div></div>
+</div></div></div></div></section>
+<section><div class="row"><div><p class="cap">A fresh user, first visit to the app: the system and its second factor come first (docs/relay.md).</p><div class="hw"><div class="tab"><span>dun</span><span class="grow"></span></div><div class="hb">
+<div class="hh"><h3>Welcome</h3><span class="m">your agents, on your machines, from any browser</span></div>
+<div class="step now"><span class="n">1</span><div class="t"><b>Make your system</b><div>This browser gets its own key (it never leaves it). Scan the code into an authenticator: every change to your system (a host, a device) asks for it.</div>
+<div style="display:flex;gap:14px;align-items:center;margin-top:8px"><div style="width:88px;height:88px;background:repeating-conic-gradient(var(--text) 0 25%,var(--panel) 0 50%) 0 0/11px 11px;border-radius:4px"></div><div style="font-size:12px;color:var(--faint)">Then enter its 6 digits<br><span style="display:inline-block;margin-top:6px;background:var(--field);padding:6px 10px;border-radius:6px;color:var(--text);letter-spacing:3px">_ _ _ _ _ _</span></div></div></div><button class="btn">Continue</button></div>
+<div class="step todo"><span class="n">2</span><div class="t"><b>Add your first host</b><div>The machine your agents run on: this laptop, a desktop, a server.</div></div><span></span></div>
+<div class="step todo"><span class="n">3</span><div class="t"><b>A model, then your first session</b></div><span></span></div>
+<div style="font-size:12px;color:var(--faint);padding-top:8px">Already ran dun-acp on this machine? Open http://localhost:7477 instead: it is a host already, and starts at step 3.</div>
+</div></div></div></div></section>
+<section><div class="row"><div><p class="cap">Add a host: the window walks the setup; each step ticks as the host reports it.</p><div class="hw"><div class="tab"><span class="dot" style="background:var(--line)"></span><span>New host</span><span class="grow"></span><button class="ib" aria-label="Pop out"><svg><use href="#i-pop"/></svg></button><button class="ib" aria-label="Close"><svg><use href="#i-x"/></svg></button></div><div class="hb">
+<div class="hh"><h3>Set up a host</h3><span class="m">a machine this desk can run agents on</span></div>
+<div class="step ok"><span class="n">✓</span><div class="t"><b>Approve</b><div>Adding a host changes your system: the code from your authenticator, or a tap on another of your devices.</div></div><span></span></div>
+<div class="step now"><span class="n">2</span><div class="t"><b>Run this on the new machine</b><div>It installs dun-acp and dun for your user, starts them as a user service, and pairs with this desk through the relay. No root, no open port.</div>
+<pre class="line">curl -fsSL https://app.dun.iodesystems.com/install.sh | sh -s -- --pair 7-guitar-orbit-velvet --relay https://app.dun.iodesystems.com</pre><div>The code works once. Waiting for the machine… · <a href="#" style="color:var(--muted)">Download and check it first</a></div></div><button class="btn q">Copy</button></div>
+<div class="step todo"><span class="n">3</span><div class="t"><b>Name it</b><div>It reports its hostname (pi5); keep it or rename it.</div></div><span></span></div>
+<div class="step todo"><span class="n">4</span><div class="t"><b>A model</b><div>Use one another host shares (corrallm on desktop), one found on it (a local server), or paste a key, which stays on that machine.</div></div><span></span></div>
+<div class="step todo"><span class="n">5</span><div class="t"><b>First session</b><div>Pick a folder on it; the session opens.</div></div><span></span></div></div></div><span></span></div>
+</div></div></div>
+<div><p class="cap">Phone: the same window as a screen.</p><div class="phone" style="width:390px"><div class="tab"><span class="dot" style="background:var(--ok)"></span><span>desktop</span><span class="grow"></span><button class="ib" aria-label="Pop out"><svg><use href="#i-pop"/></svg></button><button class="ib" aria-label="Close"><svg><use href="#i-x"/></svg></button></div><div class="hb">
+<div class="hh"><h3>desktop</h3></div><div class="gw">dun-acp v0.24.3 beta · up to date</div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>Running</span><span class="k">4</span></div><div class="bd"><div class="r "><svg class="st wait"><use href="#s-wait"/></svg><span class="t">dun fix e2e nightly</span><span class="m">waiting · $1.84</span><span class="a"></span></div><div class="r "><svg class="st run"><use href="#s-run"/></svg><span class="t">dun composer icons</span><span class="m">working · $0.31</span><span class="a"></span></div><div class="r "><svg class="st run"><use href="#s-plan"/></svg><span class="t">dun acp jobs</span><span class="m">3/5 · $0.18</span><span class="a"></span></div><div class="r "><svg class="bi"><use href="#i-job"/></svg><span class="t">make e2e</span><span class="m">job · 4m</span><span class="a"></span></div></div></div>
+<div class="sec open"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>dun versions</span><span class="k">3</span></div><div class="bd"><div class="r "><svg class="bi"><use href="#i-agent"/></svg><span class="t">v0.24.3 beta <span class="star">★</span></span><span class="m"></span><span class="a"><span class="tg on" title="Shown: New session offers it"></span></span></div><div class="r "><svg class="bi"><use href="#i-agent"/></svg><span class="t">v0.19.0-27</span><span class="m"></span><span class="a"><span class="tg on" title="Shown: New session offers it"></span></span></div><div class="r off"><svg class="bi"><use href="#i-agent"/></svg><span class="t">v0.18.2</span><span class="m"></span><span class="a"><span class="tg" title="Hidden: New session does not offer it"></span></span></div></div></div>
+<div class="sec"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>MCP servers</span><span class="k">3</span></div><div class="bd"></div></div><div class="sec"><div class="hd"><svg class="ch"><use href="#i-chev"/></svg><span>Sessions</span><span class="k">24</span></div><div class="bd"></div></div>
+</div></div></div></div></section>
+<section><h2>Notes</h2><p class="note">dun versions: the switch hides a dun from New session and the switcher; its sessions stay. ★ is the default; click another's ★ to move it. · Running holds sessions that work or wait, and background jobs. Sessions holds the rest, newest first. · A host's MCP servers are the ones every dun there gets; a session's own stay in its composer. · Offline: the window keeps the last known state, faint, with "last seen 14:02" and Try now.</p></section>
+</body></html>
