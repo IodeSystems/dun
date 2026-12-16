@@ -487,14 +487,14 @@ func gitUpstream(t *testing.T, dir, branch string) {
 // detached HEAD.
 func TestBranchName(t *testing.T) {
 	for h, want := range map[string]string{
-		"main...origin/main":              "main",
-		"main...origin/main [ahead 1]":    "main",
+		"main...origin/main":                     "main",
+		"main...origin/main [ahead 1]":           "main",
 		"main...origin/main [ahead 1, behind 2]": "main",
-		"main":                            "main",
-		"main [ahead 1]":                  "main",
-		"feat/a-b_c.d/x":                  "feat/a-b_c.d/x",
-		"No commits yet on main":          "main",
-		"HEAD (no branch)":                "",
+		"main":                                   "main",
+		"main [ahead 1]":                         "main",
+		"feat/a-b_c.d/x":                         "feat/a-b_c.d/x",
+		"No commits yet on main":                 "main",
+		"HEAD (no branch)":                       "",
 	} {
 		if got := branchName(h); got != want {
 			t.Errorf("branchName(%q) = %q, want %q", h, got, want)
@@ -593,9 +593,9 @@ func TestGatewayGitListsChangedFilesWithStatus(t *testing.T) {
 	// untracked files (one inside a wholly untracked directory, which
 	// porcelain's default would collapse into one entry for it).
 	for p, c := range map[string]string{
-		"root/mod.txt":         "two\n",
-		"root/sub/added.txt":   "a\n",
-		"root/untracked.txt":   "u\n",
+		"root/mod.txt":          "two\n",
+		"root/sub/added.txt":    "a\n",
+		"root/untracked.txt":    "u\n",
 		"root/sub/newdir/n.txt": "n\n",
 	} {
 		p = filepath.Join(base, p)
