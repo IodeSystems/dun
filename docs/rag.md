@@ -1172,6 +1172,42 @@ Per project set, kept by the meter (`internal/ragd/meter.go`), in `dun ps
 
 dund has no `/metrics` endpoint (METRICS-1: out of scope here).
 
+## A rag interface, two backends (2026-12-16)
+
+aw4 i_1m9zsz14f2en8y9cd72xqg asked for RAG as a system service: indexes
+on the system's hosts, queried over its links. Carl (2026-12-16): port a
+smaller subset of raglit, "perhaps just the spaces, queue, and
+processing, definitely under a separate package", and "a simple interface
+here that we can responsibly implement, or delegate it to raglit".
+
+Built, as a library that nothing calls yet (`internal/ragd`,
+`internal/raglit` and dund's rag are unchanged):
+
+- `internal/rag`: `Backend` (Spaces, Enqueue, Process, Jobs, Search,
+  Forget, Close) and its types. A `Space` is `{Owner, Name}`, the host
+  that keeps it and the index's name there, written `<owner>__<name>` as
+  raglit's namespaced index names are; it lives in
+  `<root>/<owner>/<name>`. A source is a local file by absolute path.
+- `internal/rag/port`: the port, from raglit 715238e. The queue
+  (`ingest_jobs`, insert-unless-pending in one statement, a batch in one
+  transaction, the one-statement claim), the worker (claim, run, done or
+  error; a stop puts the job back), and the stages read → extract →
+  fragment → embed → commit, with the commit and the job's end in one
+  transaction. Plain text and Markdown only; any other bytes fail at
+  extract. One SQLite file per space with FTS5; fragments are raglit's
+  `OverlapFragments`; an optional `Embedder` (which `*raglit.Embedder`
+  satisfies) adds vectors, and search fuses bm25 with a cosine scan.
+- `internal/rag/delegate`: the same interface handed to raglit's engine,
+  one `raglit.Home` per space, the library `internal/ragd` already pins.
+- `internal/rag/ragtest`: the contract. Both backends run it in their own
+  tests. The delegate links raglit in, so it needs no built fixture and
+  is never skipped.
+
+Not ported: OCR, PDFs, figures, email, audio, tagging, ACLs,
+attestations, the pool, lanes, LLM segmentation, model plumbing. Not
+built: a background runner (Process drains on the caller's goroutine),
+the link transport, and any wiring into dund or the desk.
+
 ## Slices
 
 1. raglit: split attest into types and service; semver tags (raglit's call).

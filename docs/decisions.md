@@ -8533,3 +8533,41 @@ session):
   a second device;
 - Delegated Authorities dialing the primary host's over the system's
   links (a seam here).
+
+## RAG behind one interface: a port or raglit (Carl 2026-12-16)
+
+aw4 i_1m9zsz14f2en8y9cd72xqg (RAG as a system service). Carl: port
+"some smaller subset" of raglit, "the spaces, queue, and processing,
+definitely under a separate package", and "a simple interface here that
+we can responsibly implement, or delegate it to raglit". Built in
+`internal/rag` (docs/rag.md, "A rag interface, two backends").
+
+- **The interface comes first, and holds only what both backends do.**
+  `rag.Backend` is spaces, enqueue, process, jobs, search, forget. A
+  call raglit has and the port does not (tags, filters, OCR, branches)
+  is not on it; a caller that needs one uses raglit. This is what lets a
+  system's host serve either one without its callers knowing.
+- **The contract is one test suite, run by both.** `internal/rag/ragtest`
+  states the promises (an unknown space reads empty and is made by
+  nothing, enqueue dedupes against pending and running only, a pending
+  job survives a restart, a re-read replaces the document, an unreadable
+  source fails its job and not the call). It checks the first hit, not
+  the only one, because a backend with vectors may rank others below it.
+- **raglit stays the pinned tool.** The delegate is raglit itself, and
+  ragd keeps hosting raglit for dund's indexes. The port is small on
+  purpose (plain text and Markdown); everything else stays raglit's.
+- **The port reuses, it does not port, the model side.** Fragments are
+  `raglit.OverlapFragments`; embedding is an interface that
+  `*raglit.Embedder` meets. Porting raglit's model plumbing would have
+  been most of raglit.
+- **The delegate is the library, not ragd.Host.** A Host keeps a fixed
+  set of indexes per project with dund's caps, meters and sources; a
+  space is any name its owner gives.
+- **A space is owned by a host.** `{Owner, Name}`, raglit's
+  `<project>__<local>` with the host as the namespace, so a system's
+  hosts can each hold theirs and be asked over the links (not built).
+- **One worker per space, in-process.** The port opens SQLite with one
+  connection and resets a job left running to pending at open; raglit
+  marks such a job an error, because several processes may share its
+  index. Process drains on the caller's goroutine: no polling runner,
+  and tests need no wait.
