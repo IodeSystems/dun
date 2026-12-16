@@ -6,6 +6,7 @@ import { EditorView } from "@codemirror/view";
 import * as store from "../store";
 import { buffer, release } from "./buffers";
 import type { EditorWin } from "./open";
+import { isMarkdown } from "./markdown";
 import { setVim, useFinder, useTick, vimOn } from "./state";
 
 export default function EditorTile({ win, focused }: { win: EditorWin; focused: boolean }) {
@@ -75,6 +76,15 @@ export default function EditorTile({ win, focused }: { win: EditorWin; focused: 
         <span className={"estate " + status}>{statusText(status, b.saving)}</span>
         {b.note && <span className="muted note" title={b.note}>{b.note}</span>}
         <span className="grow" />
+        {isMarkdown(win.path) && (
+          <label className="vim">
+            <input
+              type="checkbox"
+              checked={b.mode() === "rendered"}
+              onChange={(e) => b.setMode(e.target.checked ? "rendered" : "raw")}
+            /> Rendered
+          </label>
+        )}
         <label className="vim">
           <input type="checkbox" checked={vimOn()} onChange={(e) => setVim(e.target.checked)} /> Vim
         </label>
