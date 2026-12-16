@@ -5888,17 +5888,29 @@ says so.
   `lean`), an editor's `session/new` with `_meta: {"dun": {"profile":
   "secure"}}` (the bridge adds `--profile` to the engine's flags). It is
   kept in the session's meta (`SessionMeta.box`), so a resumed engine
-  runs at it; a kept stamp whose hash this release does not give is
-  refused (start it again with `--profile`).
+  runs at it; a kept stamp this release does not verify
+  (`isolation.VerifyStamp`: an unknown or empty revision, another hash)
+  is refused (start it again with `--profile`).
+- **What a loosening is.** agentkit's `isolation.CompareProfiles` judges
+  one stamp against another by content, per dimension: a loosening is
+  anything the new profile allows that the old denies, on any dimension
+  (`Loosens`), whatever the names or revisions. So `balanced@v0.50` to
+  `balanced@v0.51` is the same, not asked. No profile (`none`) denies
+  nothing: moving to it loosens every dimension. A stamp this release
+  cannot verify counts as a loosening (asked). The ladder
+  (`ProfileNames`) only orders profiles for display.
 - **Sub-agents and plan steps** run at the session's profile, or a
   stricter one (`dunctl agent run --step N --profile paranoid`); a looser
-  one is refused, saying only the person widens it. A model, a sub-agent
+  one is refused, saying only the person widens it and which dimensions
+  it would widen. A model, a sub-agent
   or a fallback never loosens: it can only ask.
 - **The minimum.** The system and each host may set one: approved system
   settings (op `set`), `profile.minimum` (the system's) and
   `profile.minimum.<host id[:16]>` (the host's), each a stamp in JSON
-  (empty: none). The stricter applies, and a new dun session that names
-  no profile starts at it (the gateway fills in `_meta.dun.profile`). A
+  (empty: none). Both apply: a profile that loosens either is asked. A
+  new dun session that names no profile starts at the stricter (the
+  gateway fills in `_meta.dun.profile`; when neither loosens the other,
+  the ladder picks, the later revision). A
   setting this release cannot read (an unknown revision, another hash)
   fails closed: every start is asked.
 - **Tightening is free; loosening is confirmed.** A start below the
@@ -5917,7 +5929,10 @@ says so.
   before; it records each in `profile-loosenings.jsonl` in its home.
   Without one the request is refused, JSON-RPC code -32051, data
   `{"need": "profile_confirmation", "subject", "agent", "session",
-  "profile", "hash", "from", "minimum"}`. A host in no system has no
+  "profile", "hash", "from", "minimum", "widens"}`; `widens` (and the
+  message's "it widens network, filesystem") is agentkit's
+  `LoosenedDimensions()`: past the minimum, or past the session's
+  profile. Each record in `profile-loosenings.jsonl` keeps its `widens`. A host in no system has no
   minimum and cannot confirm: a running session is not widened there
   (start a new one).
 - **Mid-session** a change is the `profile` config option (docs/acp.md
@@ -5935,6 +5950,13 @@ says so.
   confirmed it. Such an agent's start is also asked about without ZDR
   ("The data policy"); the gateway checks that first, so its refusal
   spends no confirmation.
+- **The host's minimum moves to agentkit when exec runs in boxes.**
+  agentkit's `HostPolicy.MinimumProfile` refuses any box looser than it
+  (at Acquire and Resolve, UpdateProfile and UpdateSyscalls; no grant
+  passes it). dun does not set it yet: there is no box to apply it to.
+  When exec runs in a box (aw4 i_1ma0752xe41bskdabrzvcm), the host's
+  minimum becomes that policy, and the gateway's gate stays for the
+  person's confirmation.
 
 ### On the wire
 

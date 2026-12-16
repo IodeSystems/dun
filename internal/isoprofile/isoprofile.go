@@ -4,9 +4,11 @@
 // balanced, secure, paranoid), named exactly by its stamp (name, revision,
 // content hash: isolation.LookupProfile). dun defines no profile of its
 // own. This package is dun's side of it: reading a ref, comparing two
-// profiles on agentkit's ladder, the minimum a system and a host set (the
-// stricter applies), and the system settings that hold the minimums and
-// the person's confirmations of a loosening.
+// profiles (agentkit's CompareProfiles, by their content: a loosening is
+// what one allows that the other denies, on any dimension), the minimum a
+// system and a host set (both apply), and the system settings that hold
+// the minimums and the person's confirmations of a loosening. agentkit's
+// ladder (ProfileNames) is kept only to order profiles for display.
 //
 // None is the absence of a profile (agentkit: "a Spec that names no
 // profile behaves exactly as it did before profiles existed"): below open.
@@ -52,12 +54,13 @@ func Lookup(ref string) (Stamp, error) {
 	return isolation.LookupProfile(ref)
 }
 
-// Ref is s as a ref with its revision ("secure@v0.51"), "" for None.
+// Ref is s as a ref with its revision ("secure@v0.51": agentkit's
+// ProfileStamp.Ref), "" for None.
 func Ref(s Stamp) string {
 	if IsNone(s) {
 		return ""
 	}
-	return s.Name + "@" + s.Revision
+	return s.Ref()
 }
 
 // Name is s's name, NoneName for None.
@@ -69,74 +72,100 @@ func Name(s Stamp) string {
 }
 
 // Verify checks that s is a profile this release resolves to the same
-// tables: its revision is known here and its hash is that revision's. A
-// stamp saved by another release whose tables differ is refused, never
-// read as the name alone.
+// tables (agentkit's VerifyStamp: its revision is known here and its hash
+// is that revision's; *isolation.ProfileRefError or
+// *isolation.ProfileHashError otherwise). A stamp saved by another
+// release whose tables differ is refused, never read as the name alone.
+// None verifies.
 func Verify(s Stamp) error {
 	if IsNone(s) {
 		return nil
 	}
-	got, err := isolation.LookupProfile(s.Name + "@" + s.Revision)
-	if err != nil {
-		return err
-	}
-	if got.Hash != s.Hash {
-		return fmt.Errorf("profile %s: hash %s, but this release's %s@%s is %s", s.Name, s.Hash, got.Name, got.Revision, got.Hash)
-	}
-	return nil
+	return isolation.VerifyStamp(s)
 }
 
-// rank is s's place on agentkit's ladder (isolation.ProfileNames, weakest
-// first: each stronger profile denies everything a weaker one denies,
-// dimension by dimension); None is -1.
-func rank(s Stamp) int {
-	if IsNone(s) {
-		return -1
-	}
-	return slices.Index(isolation.ProfileNames, s.Name)
-}
-
-// The directions of a change, as agentkit's profile updates label them
-// (isolation/profiledirection.go).
-const (
-	Same    = "same"
-	Tighten = "tighten"
-	Loosen  = "loosen"
-)
-
-// Direction is which way moving from one profile to another goes. Two
-// revisions of one name are not ordered by anything agentkit exports, so
-// a move between them counts as a loosening: it is asked, never assumed
-// to be safe.
-func Direction(from, to Stamp) string {
+// Compare is to judged against from, per dimension: agentkit's
+// CompareProfiles, by the profiles' content at their revisions (so a
+// revision that changed nothing is the same, and one that allows a thing
+// its predecessor denied is a loosening). None, no profile, denies
+// nothing: moving to it loosens every dimension, moving from it loosens
+// none. A stamp this release cannot verify is an error.
+func Compare(from, to Stamp) (isolation.ProfileComparison, error) {
 	switch {
-	case from == to:
-		return Same
-	case IsNone(from) != IsNone(to) || from.Name != to.Name:
-		if rank(to) > rank(from) {
-			return Tighten
+	case IsNone(from) && IsNone(to):
+		return isolation.ProfileComparison{}, nil
+	case IsNone(from):
+		if err := Verify(to); err != nil {
+			return isolation.ProfileComparison{}, err
 		}
-		return Loosen
+		return isolation.ProfileComparison{To: to, Tightens: true}, nil
+	case IsNone(to):
+		if err := Verify(from); err != nil {
+			return isolation.ProfileComparison{}, err
+		}
+		c := isolation.ProfileComparison{From: from, Loosens: true}
+		for _, d := range isolation.ProfileDimensions {
+			c.Dimensions = append(c.Dimensions, isolation.ProfileDimensionChange{Dimension: d, Direction: isolation.DirectionLoosen})
+		}
+		return c, nil
 	}
-	return Loosen // the same name in another revision
+	return isolation.CompareProfiles(from, to)
+}
+
+// Loosens reports whether moving from one profile to another loosens it on
+// any dimension (Compare's Loosens): it is asked of the person. A stamp
+// this release cannot compare is a loosening: asked, never assumed safe.
+func Loosens(from, to Stamp) bool {
+	c, err := Compare(from, to)
+	return err != nil || c.Loosens
+}
+
+// Widens is the dimensions moving from one profile to another loosens
+// (Compare's LoosenedDimensions), for the words of a confirmation and its
+// record; nil for a stamp this release cannot compare.
+func Widens(from, to Stamp) []string {
+	c, err := Compare(from, to)
+	if err != nil {
+		return nil
+	}
+	return c.LoosenedDimensions()
 }
 
 // Below reports whether p is looser than min: starting at it, or moving a
 // session to it, needs the person's confirmation.
-func Below(p, min Stamp) bool { return Direction(min, p) == Loosen }
+func Below(p, min Stamp) bool { return Loosens(min, p) }
 
-// Stricter is the stricter of a and b: the minimum that applies when a
-// system and a host each set one. Two revisions of one name: the later
-// revision in agentkit's list.
-func Stricter(a, b Stamp) Stamp {
-	if a.Name == b.Name && a.Revision != b.Revision {
-		revs := isolation.ProfileRevisions()
-		if slices.Index(revs, b.Revision) > slices.Index(revs, a.Revision) {
-			return b
-		}
-		return a
+// rank is s's place on agentkit's ladder (isolation.ProfileNames, weakest
+// first), then its revision (agentkit's list, oldest first); None is
+// first. An ordering for display and for picking one of two profiles
+// whose content neither loosens nor settles: never what decides a
+// loosening.
+func rank(s Stamp) (int, int) {
+	if IsNone(s) {
+		return -1, -1
 	}
-	if rank(b) > rank(a) {
+	return slices.Index(isolation.ProfileNames, s.Name), slices.Index(isolation.ProfileRevisions(), s.Revision)
+}
+
+// Stricter is the stricter of a and b: what a sub-agent runs at (its
+// parent's, or the one it was started with when that loosens nothing),
+// and the minimum shown and new sessions start at when a system and a host
+// each set one. By content: the one the other does not loosen. When
+// neither loosens the other (the same tables) or each loosens the other
+// on some dimension, the ladder orders them (the later revision of one
+// name); Minimum.Needs checks against both minimums, so that pick never
+// lets a loosening through.
+func Stricter(a, b Stamp) Stamp {
+	ab, ba := Loosens(a, b), Loosens(b, a)
+	switch {
+	case ab && !ba:
+		return a
+	case ba && !ab:
+		return b
+	}
+	an, ar := rank(a)
+	bn, br := rank(b)
+	if bn > an || bn == an && br > ar {
 		return b
 	}
 	return a
@@ -205,11 +234,29 @@ type Minimum struct {
 	Err string `json:"error,omitempty"`
 }
 
-// Effective is the stricter of the two.
+// Effective is the stricter of the two: shown, and what a new session
+// starts at.
 func (m Minimum) Effective() Stamp { return Stricter(m.System, m.Host) }
 
-// Needs reports whether p needs the person's confirmation against m.
-func (m Minimum) Needs(p Stamp) bool { return m.Err != "" || Below(p, m.Effective()) }
+// Needs reports whether p needs the person's confirmation against m: it
+// loosens either minimum.
+func (m Minimum) Needs(p Stamp) bool { return m.Err != "" || Below(p, m.System) || Below(p, m.Host) }
+
+// Widens is the dimensions p loosens past either minimum (Widens), each
+// once, in agentkit's order.
+func (m Minimum) Widens(p Stamp) []string {
+	set := map[string]bool{}
+	for _, d := range append(Widens(m.System, p), Widens(m.Host, p)...) {
+		set[d] = true
+	}
+	var out []string
+	for _, d := range isolation.ProfileDimensions {
+		if set[d] {
+			out = append(out, d)
+		}
+	}
+	return out
+}
 
 // MinimumOf reads the minimums from a system's settings for hostID.
 func MinimumOf(settings map[string][]byte, hostID string) Minimum {

@@ -8596,13 +8596,19 @@ plumbing".
   stamp, and is checked against this release's hash when read: a
   mismatch refuses the session's start or fails the minimum closed. dun
   never reads a bare name as the tables it meant months ago.
-- **Order is agentkit's ladder.** Its docs guarantee that each stronger
-  profile denies everything a weaker one denies, dimension by dimension,
-  so a whole-profile comparison is the place in `ProfileNames`. Two
-  revisions of one name are not ordered by anything agentkit exports, so
-  moving between them counts as a loosening (asked) and the later
-  revision is the stricter minimum. That is a gap for agentkit (below),
-  not a rule dun invents.
+- **A loosening is agentkit's content comparison, not the ladder.** The
+  first build ordered by `ProfileNames` and counted any move between two
+  revisions of one name as a loosening, as nothing agentkit exported
+  could order them. agentkit v0.53's `CompareProfiles(a, b)` judges the
+  tables per dimension, so `isoprofile.Loosens` is its `Loosens` (a
+  revision that changed nothing is the same; one that allows what its
+  predecessor denied is a loosening), and what dun shows and records as
+  widened is its `LoosenedDimensions()`. None denies nothing (every
+  dimension widens moving to it). A stamp this release cannot verify is
+  asked. Both minimums apply (a profile loosening either is asked); the
+  stricter is only what is shown and what a new session starts at, and
+  the ladder (the later revision on a tie) only picks it when neither
+  loosens the other.
 - **Recorded, gated, reported; not enforced yet.** dun's exec runs on
   the host shell or in docker, not in an agentkit box, so the profile
   confines nothing yet. Wiring an `isolation.LocalHost` under exec (tree
@@ -8643,18 +8649,17 @@ plumbing".
   ("No header bar", 2026-12-11): the composer's weight icon's label says
   "profile secure", and its pop holds the choice.
 
-agentkit gaps (for the agentkit session; dun does not work around them):
+agentkit gaps, and what agentkit v0.53 gave (dun uses the first two):
 
-- an exported comparison of two stamps (`isolation.CompareProfiles(a, b
-  ProfileStamp) map[string]string`, per dimension, as `profile.<dim>`
-  labels say for an update), so a minimum and a pick of different
-  revisions can be ordered, rather than treated as a loosening;
-- `isolation.ProfileRef(stamp)` / `ProfileStamp.Ref()` (`name@revision`),
-  and a `VerifyStamp(stamp) error` that says whether this release's
-  tables have that hash, which dun spells itself;
-- a box-less check of a minimum against a Spec's profile (a
-  `HostPolicy.MinimumProfile` that refuses an Acquire below it unless a
-  grant allows), so the minimum is agentkit's when exec moves to boxes.
+- a comparison of two stamps: `isolation.CompareProfiles`, per dimension
+  (`isoprofile.Compare`, `Loosens`, `Widens`);
+- `ProfileStamp.Ref()` and `VerifyStamp` (typed `*ProfileRefError`,
+  `*ProfileHashError`; an empty revision refused): `isoprofile.Ref` and
+  `Verify` are now these;
+- the host's floor: `HostPolicy.MinimumProfile` refuses any box looser
+  than it, no grant past it. Not set by dun: there is no box yet. When
+  exec runs in boxes (aw4 i_1ma0752xe41bskdabrzvcm), the host's minimum
+  moves there.
 
 ## Answered by: the model that answered, when it is not the one asked (Carl 2026-12-16)
 

@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -87,8 +88,9 @@ func (g *profileGate) minimum() isoprofile.Minimum {
 // the session it went to.
 type loosening struct {
 	isoprofile.Confirmed
-	Session string    `json:"session"` // the desk's id (a new session's, once it answered)
-	Taken   time.Time `json:"taken"`   // the gateway's clock
+	Widens  []string  `json:"widens,omitempty"` // the dimensions it widened
+	Session string    `json:"session"`          // the desk's id (a new session's, once it answered)
+	Taken   time.Time `json:"taken"`            // the gateway's clock
 }
 
 // records is every confirmation taken, oldest first.
@@ -128,7 +130,7 @@ func (g *profileGate) take(request string) bool {
 
 // record keeps a confirmation taken for sid.
 func (g *profileGate) record(c isoprofile.Confirmed, sid string) {
-	b, _ := json.Marshal(loosening{Confirmed: c, Session: sid, Taken: g.now().UTC()})
+	b, _ := json.Marshal(loosening{Confirmed: c, Widens: g.widens(c.Loosening), Session: sid, Taken: g.now().UTC()})
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	f, err := os.OpenFile(g.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -139,12 +141,33 @@ func (g *profileGate) record(c isoprofile.Confirmed, sid string) {
 	_ = f.Close()
 }
 
+// widens is what the confirmed loosening l widens: past the minimum when
+// it is below it, else past the session's profile (as its ask said).
+func (g *profileGate) widens(l isoprofile.Loosening) []string {
+	p, err := isoprofile.Lookup(l.Profile)
+	if err != nil {
+		return nil
+	}
+	if min := g.minimum(); min.Needs(p) {
+		return min.Widens(p)
+	}
+	from, err := isoprofile.Lookup(l.From)
+	if err != nil {
+		return nil
+	}
+	return isoprofile.Widens(from, p)
+}
+
 // profileAsk is a refusal's data: what the person confirms.
 type profileAsk struct {
 	Need    string `json:"need"` // "profile_confirmation"
 	Subject string `json:"subject"`
 	isoprofile.Loosening
-	Error string `json:"error,omitempty"` // a minimum that could not be read
+	// Widens is the dimensions the loosening widens (agentkit's
+	// LoosenedDimensions): past the minimum, or past the session's
+	// profile.
+	Widens []string `json:"widens,omitempty"`
+	Error  string   `json:"error,omitempty"` // a minimum that could not be read
 }
 
 // dunMeta is a request's _meta.dun, as a map to add to.
@@ -272,7 +295,7 @@ func (a *Agent) gateProfile(c peer, m msg, s *session) (msg, *isoprofile.Confirm
 		if s != nil {
 			from, sid = s.profileOf(), s.id
 		}
-		need = isoprofile.Direction(from, want) == isoprofile.Loosen || min.Needs(want)
+		need = isoprofile.Loosens(from, want) || min.Needs(want)
 	default:
 		return m, nil, true
 	}
@@ -282,6 +305,11 @@ func (a *Agent) gateProfile(c peer, m msg, s *session) (msg, *isoprofile.Confirm
 	ask := profileAsk{Need: "profile_confirmation", Subject: isoprofile.LoosenSubject(g.hostID), Error: min.Err,
 		Loosening: isoprofile.Loosening{Agent: a.Name, Session: sid, Profile: isoprofile.Ref(want), Hash: want.Hash,
 			From: isoprofile.Ref(from), Minimum: isoprofile.Ref(min.Effective())}}
+	if min.Needs(want) {
+		ask.Widens = min.Widens(want)
+	} else {
+		ask.Widens = isoprofile.Widens(from, want)
+	}
 	refuse := func(why string) (msg, *isoprofile.Confirmed, bool) {
 		e, _ := json.Marshal(map[string]any{"code": codeProfileConfirm, "message": why, "data": ask})
 		c.send(msg{"jsonrpc": rawString("2.0"), "id": m["id"], "error": e})
@@ -297,6 +325,9 @@ func (a *Agent) gateProfile(c peer, m msg, s *session) (msg, *isoprofile.Confirm
 		what := "below this host's minimum, " + isoprofile.Name(min.Effective())
 		if sid != "" && !min.Needs(want) {
 			what = "wider than the session's " + isoprofile.Name(from)
+		}
+		if len(ask.Widens) > 0 {
+			what += " (it widens " + strings.Join(ask.Widens, ", ") + ")"
 		}
 		if external {
 			return refuse(fmt.Sprintf("%s carries no isolation profile, %s: confirm it (a passkey or the code) to start it", a.Name, what))

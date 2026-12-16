@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -117,6 +118,9 @@ func TestProfileMinimumAndConfirmation(t *testing.T) {
 	if code != codeProfileConfirm || ask.Need != "profile_confirmation" || ask.Subject != isoprofile.LoosenSubject(host) ||
 		ask.Profile != isoprofile.Ref(stamp(t, "open")) || ask.Minimum != isoprofile.Ref(stamp(t, "secure")) {
 		t.Fatalf("below the minimum, unconfirmed: %d %+v", code, ask)
+	}
+	if want := isoprofile.Widens(stamp(t, "secure"), stamp(t, "open")); len(ask.Widens) == 0 || !slices.Equal(ask.Widens, want) {
+		t.Fatalf("what the loosening widens: %v, want %v", ask.Widens, want)
 	}
 	if g := newAt(map[string]any{"profile": "paranoid"}); g.Error != nil {
 		t.Fatalf("tightening is free: %s", g.Error)
