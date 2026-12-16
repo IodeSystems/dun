@@ -30,6 +30,7 @@ export type { AgentInfo, HostInfo } from "./hosts";
 export type Win =
   | { id: string; kind: "host"; host: string } // tiles/HostWindow.tsx: one per host (docs/dun-acp.md "A window per host")
   | { id: string; kind: "newhost" } // tiles/NewHost.tsx: setting up a host, the same window as a setup
+  | { id: string; kind: "devices" } // tiles/Devices.tsx: the system's devices, the lock, History, Prove isolation
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "editor"; host: string; path: string; peek?: boolean } // editor/; peek: opened from the conversation, Back closes it (phone/actions.ts goBack)
@@ -322,7 +323,10 @@ export async function boot() {
     // the relay (relay/app.ts). With no system yet, App shows the first
     // visit (relay/ui.tsx), which calls afterSystem.
     set({ auth: { oidc: false, session: false } });
-    if (!(await hostless.load())) {
+    const ready = await hostless.load();
+    // Locked (relay/ui.tsx Locked): the desk boots once it is unlocked.
+    hostless.onUnlock(() => void afterSystem());
+    if (!ready) {
       set({ authed: true });
       return;
     }
@@ -1325,6 +1329,19 @@ export function openNewHost(how: wm.How = "new") {
   }
   const w: Win = { id: NEWHOST_WIN, kind: "newhost" };
   set((st) => ({ wins: { ...st.wins, [NEWHOST_WIN]: w }, layout: placed(st, NEWHOST_WIN, how) }));
+}
+
+/** The Devices window's id: one per desk. */
+export const DEVICES_WIN = "devices";
+
+/** Opens the Devices window (tiles/Devices.tsx), or shows it if open. */
+export function openDevices(how: wm.How = "new") {
+  if (state.wins[DEVICES_WIN] && wm.leafOf(state.layout, DEVICES_WIN)) {
+    layout((l) => wm.activate(l, DEVICES_WIN));
+    return;
+  }
+  const w: Win = { id: DEVICES_WIN, kind: "devices" };
+  set((st) => ({ wins: { ...st.wins, [DEVICES_WIN]: w }, layout: placed(st, DEVICES_WIN, how) }));
 }
 
 /** The hosts' entry (the side bar's gear, the empty desk's Hosts): this gateway's window, else the first host's, else New host. */

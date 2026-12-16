@@ -1,0 +1,453 @@
+// End to end for several systems in one browser (docs/relay.md "Several
+// systems", "Isolation: proving nothing mixes"): its own hostless relay,
+// one host per system, and one headless Chrome over raw CDP. Each system
+// at its own origin, <label>.localhost:<port>; the apex (localhost:<port>)
+// the landing page.
+//
+//   1. The landing page makes Alpha: its own origin, its authenticator,
+//      its first host. Alpha's switcher makes Beta (kept in Alpha's
+//      switcher: the one declared crossing, a name and an address).
+//   2. Each origin seeded with canaries: a browser one in its storage, and
+//      one planted in its host (Devices: Prove isolation).
+//   3. Prove isolation, both ways, from the Devices window: the other
+//      system's host canary and browser canary are in none of this
+//      system's hosts, nor in this origin's storage.
+//   4. The browser half, checked from outside the pages: every storage
+//      key and value of each origin (localStorage, sessionStorage,
+//      IndexedDB, Cache Storage, cookies), every BroadcastChannel message
+//      and every request (URL, headers, body; WebSocket frames) each page
+//      made carries none of the other system's canaries, id, label or
+//      authenticator secret; the apex holds no system's at all, but for
+//      the list the person kept there; the switcher's list is the only
+//      place another system's label is, and Ctrl+K offers it only as
+//      "Switch to <name>".
+//   5. The lock: a reload shows only the name and the unlock and opens no
+//      tunnel; the authenticator's code unlocks it; Lock locks it again.
+//
+//   CHROME=<chrome> node tools/e2e-systems.mjs <dun-acp> <desk dist> <work dir> <shots dir>
+//
+// make e2e-systems builds both and runs it under a memory cap. Ports
+// 27800 (the relay), 27811 and 27812 (the hosts), 27890 (Chrome's CDP),
+// all on 127.0.0.1. It kills only the processes it started; no secret is
+// printed. Exit 1 on a failure.
+import { spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+const [bin, desk, D, shots] = process.argv.slice(2).map((p) => path.resolve(p));
+if (!shots) {
+  console.error("usage: node tools/e2e-systems.mjs <dun-acp> <desk dist> <work dir> <shots dir>");
+  process.exit(2);
+}
+const chrome = process.env.CHROME || "google-chrome";
+const R = 27800;
+const APEX = `http://localhost:${R}`;
+const RELAY = `http://127.0.0.1:${R}`;
+const CDP = 27890;
+mkdirSync(shots, { recursive: true });
+for (const d of ["relay", "h-alpha", "h-beta", "prof"]) rmSync(`${D}/${d}`, { recursive: true, force: true });
+mkdirSync(D, { recursive: true });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (...a) => console.log(...a);
+const procs = [];
+const logs = {};
+const check = (c, what) => {
+  if (!c) throw new Error("check failed: " + what);
+  log("ok:", what);
+};
+let checked = 0;
+const must = (c, what) => {
+  if (!c) throw new Error("check failed: " + what);
+  checked++;
+};
+const run = (name, args, env) => {
+  const out = `${D}/${name}.log`;
+  writeFileSync(out, "");
+  logs[name] = "";
+  const p = spawn(bin, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const add = (b) => {
+    logs[name] += b.toString();
+    writeFileSync(out, b, { flag: "a" });
+  };
+  p.stdout.on("data", add);
+  p.stderr.on("data", add);
+  procs.push(p);
+  return p;
+};
+const stop = (p) => new Promise((r) => (p.exitCode !== null || p.signalCode !== null ? r() : (p.once("exit", r), p.kill("SIGTERM"))));
+
+// The authenticator (RFC 6238): each 30 s step used once per system (hosts refuse a replay).
+const b32 = (s) => {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0,
+    v = 0;
+  const out = [];
+  for (const c of s.replace(/[\s=]/g, "").toUpperCase()) {
+    v = (v << 5) | A.indexOf(c);
+    bits += 5;
+    if (bits >= 8) {
+      out.push((v >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+};
+const authenticator = (secret) => {
+  let last = 0;
+  return async () => {
+    let step = Math.floor(Date.now() / 30000);
+    while (step <= last) {
+      await sleep(500);
+      step = Math.floor(Date.now() / 30000);
+    }
+    last = step;
+    const c = Buffer.alloc(8);
+    c.writeBigUInt64BE(BigInt(step));
+    const h = createHmac("sha1", secret).update(c).digest();
+    const o = h[19] & 15;
+    return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0");
+  };
+};
+
+// Every BroadcastChannel message a page sends or gets, to the test (a CDP binding).
+const RECORD_BC = `(() => {
+  const B = window.BroadcastChannel;
+  if (!B || !window.__e2eBC) return;
+  const say = (dir, ch, data) => { try { window.__e2eBC(JSON.stringify({ origin: location.origin, dir, ch, data: typeof data === "string" ? data : JSON.stringify(data) })); } catch {} };
+  window.BroadcastChannel = class extends B {
+    constructor(n) { super(n); this.addEventListener("message", (e) => say("in", n, e.data)); }
+    postMessage(m) { say("out", this.name, m); return super.postMessage(m); }
+  };
+})();`;
+
+// Everything an origin keeps, as text (run in the page).
+const DUMP = `(async () => {
+  const out = [];
+  for (const [n, s] of [["localStorage", localStorage], ["sessionStorage", sessionStorage]]) for (let i = 0; i < s.length; i++) { const k = s.key(i); out.push([n + "[" + k + "]", k + "\\n" + s.getItem(k)]); }
+  out.push(["cookies", document.cookie]);
+  const flat = (v, o) => {
+    if (v == null) return;
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") o.push(String(v));
+    else if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) { const u = new Uint8Array(v.buffer ?? v, v.byteOffset ?? 0, v.byteLength); o.push(btoa(String.fromCharCode(...u)), [...u].map((x) => x.toString(16).padStart(2, "0")).join("")); }
+    else if (typeof CryptoKey !== "undefined" && v instanceof CryptoKey) o.push("CryptoKey");
+    else if (typeof v === "object") for (const [k, x] of Object.entries(v)) { o.push(k); flat(x, o); }
+  };
+  for (const d of await indexedDB.databases()) {
+    const db = await new Promise((res) => { const r = indexedDB.open(d.name); r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
+    if (!db) continue;
+    for (const st of db.objectStoreNames) {
+      const [ks, vs] = await new Promise((res) => { const t = db.transaction(st); const os = t.objectStore(st); const k = os.getAllKeys(); const v = os.getAll(); t.oncomplete = () => res([k.result, v.result]); });
+      ks.forEach((k, i) => { const o = []; flat(k, o); flat(vs[i], o); out.push(["indexedDB " + d.name + "/" + st + "[" + String(k) + "]", o.join("\\n")]); });
+    }
+    db.close();
+  }
+  for (const n of await caches.keys()) { const c = await caches.open(n); out.push(["cache " + n, (await c.keys()).map((r) => r.url).join("\\n")]); }
+  return out;
+})()`;
+
+// ---- the browser over CDP: one Chrome, one page
+async function browser() {
+  const p = spawn(chrome, ["--headless=new", `--remote-debugging-port=${CDP}`, "--no-sandbox", `--user-data-dir=${D}/prof`, "--no-first-run", "about:blank"], { stdio: "ignore" });
+  procs.push(p);
+  let list;
+  for (let i = 0; i < 100 && !list; i++) {
+    try {
+      list = await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json();
+    } catch {
+      await sleep(100);
+    }
+  }
+  const ws = new WebSocket(list.find((t) => t.type === "page").webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+  let id = 0;
+  const waiting = new Map();
+  const b = { proc: p, errs: [], requests: [], frames: [], sockets: [], bc: [] };
+  const docOf = new Map();
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    const pr = m.params;
+    if (m.method === "Runtime.exceptionThrown") b.errs.push("exception: " + (pr.exceptionDetails.exception?.description ?? pr.exceptionDetails.text));
+    if (m.method === "Runtime.bindingCalled" && pr.name === "__e2eBC") b.bc.push(JSON.parse(pr.payload));
+    if (m.method === "Network.requestWillBeSent") {
+      const origin = (() => {
+        try {
+          return new URL(pr.documentURL).origin;
+        } catch {
+          return "";
+        }
+      })();
+      b.requests.push({ origin, url: pr.request.url, headers: JSON.stringify(pr.request.headers), body: pr.request.postData ?? "" });
+    }
+    if (m.method === "Network.webSocketCreated") {
+      docOf.set(pr.requestId, pr.initiator?.url ?? "");
+      b.sockets.push({ url: pr.url, at: Date.now() });
+    }
+    if (m.method === "Network.webSocketFrameSent") b.frames.push({ ws: pr.requestId, payload: pr.response.payloadData });
+    if (m.id && waiting.has(m.id)) {
+      waiting.get(m.id)(m);
+      waiting.delete(m.id);
+    }
+  };
+  b.cdp = (method, params = {}) =>
+    new Promise((res, rej) => {
+      const i = ++id;
+      waiting.set(i, (m) => (m.error ? rej(new Error(method + ": " + m.error.message)) : res(m.result)));
+      ws.send(JSON.stringify({ id: i, method, params }));
+    });
+  b.js = async (expr) => {
+    const r = await b.cdp("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error("js: " + JSON.stringify(r.exceptionDetails).slice(0, 400));
+    return r.result.value;
+  };
+  b.shot = async (n) => {
+    const { data } = await b.cdp("Page.captureScreenshot", { format: "png" });
+    writeFileSync(`${shots}/${n}.png`, Buffer.from(data, "base64"));
+  };
+  b.waitFor = async (expr, what, ms = 20000) => {
+    for (let t = 0; t < ms; t += 150) {
+      if (await b.js(expr).catch(() => false)) return log("ok:", what);
+      await sleep(150);
+    }
+    await b.shot("fail-" + what.replace(/\W+/g, "_").slice(0, 60)).catch(() => {});
+    const ctx = await b.js(`(document.querySelector('main, .sysCard, .sysDialog, #root')?.innerText || '').slice(0, 600)`).catch(() => "");
+    throw new Error(`timed out: ${what} [${ctx}] ${b.errs.join(" | ").slice(0, 600)}`);
+  };
+  b.click = async (sel) => {
+    const r = await b.js(`(() => { const e = ${sel}; if (!e) return null; e.scrollIntoView({block:'nearest'}); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    if (!r) throw new Error("no element: " + sel);
+    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await b.cdp("Input.dispatchMouseEvent", { type, x: r.x, y: r.y, button: "left", clickCount: 1 });
+    await sleep(120);
+  };
+  b.set = (sel, v) =>
+    b.js(`(() => { const el = ${sel}; const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  b.go = async (url) => {
+    await b.cdp("Page.navigate", { url });
+    await sleep(300);
+  };
+  await b.cdp("Page.enable");
+  await b.cdp("Runtime.enable");
+  await b.cdp("Network.enable");
+  await b.cdp("Runtime.addBinding", { name: "__e2eBC" });
+  await b.cdp("Page.addScriptToEvaluateOnNewDocument", { source: RECORD_BC });
+  await b.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  return b;
+}
+const btn = (text) => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled)`;
+const hasText = (t) => `document.body.innerText.includes(${JSON.stringify(t)})`;
+
+let B;
+const sys = {};
+
+/** A new system from where the page is (the landing page, or a desk's switcher): its desk, authenticator and first host. */
+async function makeSystem(name, hname, port) {
+  await B.set(`document.querySelector('#newSysName')`, name);
+  await B.click(btn("Make it"));
+  await B.waitFor(`/^[0-9a-f]{32}\\.localhost$/.test(location.hostname) && !!document.querySelector('#sysName')`, `${name}: its own origin, asked its names`);
+  const label = await B.js(`location.hostname.split('.')[0]`);
+  check((await B.js(`document.querySelector('#sysName').value`)) === name, `${name}: the name came along`);
+  check((await B.js(`location.hash`)) === "", `${name}: the fragment with its id was taken off the address`);
+  await B.set(`document.querySelector('#devName')`, "Chrome");
+  await B.click(btn("Next"));
+  await B.waitFor(`!!document.querySelector('.sysSecret')`, `${name}: the authenticator's key`);
+  const secret = (await B.js(`document.querySelector('.sysSecret').textContent`)).replace(/\s/g, "");
+  const totp = authenticator(b32(secret));
+  await B.set(`document.querySelector('#totp')`, await totp());
+  await B.click(btn("Create the system"));
+  await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, `${name}: its desk, with the switcher`);
+  check((await B.js(`document.querySelector('.sysSwitchName').textContent`)) === name, `${name}: the switcher names it`);
+  const id = await B.js(`new Promise((res) => { const r = indexedDB.open('dun-relay'); r.onsuccess = () => { const t = r.result.transaction(r.result.objectStoreNames[0]); const g = t.objectStore(r.result.objectStoreNames[0]).get('system'); g.onsuccess = () => res(g.result?.id ?? g.result?.reach?.id ?? ''); }; r.onerror = () => res(''); })`);
+  // Its first host.
+  mkdirSync(`${D}/${hname}`, { recursive: true });
+  await B.click(btn("Add a host")); // the New host window (tiles/NewHost.tsx)
+  await B.waitFor(`!!document.querySelector('.nhLine')`, `${name}: the install line`);
+  const code = (await B.js(`document.querySelector('.nhLine').textContent`)).match(/--pair (\S+)/)[1];
+  const env = { DUN_ACP_HOME: `${D}/${hname}` };
+  const pr = run(`pair-${hname}`, ["pair", code, "--relay", RELAY, "--name", hname], env);
+  const paired = new Promise((r) => (pr.exitCode !== null ? r(pr.exitCode) : pr.once("exit", r)));
+  await B.waitFor(`!!document.querySelector('#nhCode')`, `${name}: ${hname} asks to join (the first host: the code)`, 30000);
+  await B.set(`document.querySelector('#nhCode')`, await totp());
+  await B.click(btn("Add the host"));
+  await B.waitFor(`document.querySelector('[data-step=approve]')?.dataset.state === 'ok'`, `${name}: ${hname} is in the system`, 30000);
+  check((await paired) === 0, `dun-acp pair ${hname} exited 0`);
+  run(hname, ["serve", "--relay", RELAY, "--name", hname, "--addr", `127.0.0.1:${port}`, "--detect=false", "--desk", desk], env);
+  for (let i = 0; i < 200 && !/on the relay/.test(logs[hname]); i++) await sleep(150);
+  check(/on the relay/.test(logs[hname]), `${hname} is on the relay`);
+  sys[name] = { name, label, url: `http://${label}.localhost:${R}`, secret, totp, id, host: hname };
+  return sys[name];
+}
+
+const openDevices = async () => {
+  if (!(await B.js(`!!document.querySelector('.dv')`))) {
+    await B.click(`document.querySelector('.sysSwitchCur')`);
+    await B.click(btn("Devices…"));
+  }
+  await B.waitFor(`!!document.querySelector('.dv')`, "the Devices window");
+  if (!(await B.js(`!!document.querySelector('.dvProve')`))) await B.click(`[...document.querySelectorAll('.dv .hwHd')].find(b => b.textContent.includes('Prove isolation'))`);
+};
+
+/** Plants a canary at this system's host (retried until the host is on), and a browser canary in this origin's storage. */
+async function seed(s) {
+  await openDevices();
+  for (let i = 0; i < 40; i++) {
+    await B.click(btn("Plant a canary"));
+    await sleep(500);
+    if (await B.js(`!!document.querySelector('.dvProve code')`)) break;
+  }
+  s.hostCanary = await B.js(`document.querySelector('.dvProve code')?.textContent ?? ''`);
+  check(/^dun-canary-[0-9a-f]{32}$/.test(s.hostCanary), `${s.name}: a canary planted at ${s.host}`);
+  s.browserCanary = "dun-canary-" + [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  await B.js(`localStorage.setItem('e2e.seed', ${JSON.stringify(s.browserCanary)}); sessionStorage.setItem('e2e.seed', ${JSON.stringify(s.browserCanary)}); true`);
+}
+
+/** Prove isolation from this system's Devices window: the other system's canaries are nowhere here. */
+async function prove(here, other) {
+  await openDevices();
+  await B.set(`document.querySelector('#dvCanary')`, `${other.hostCanary} ${other.browserCanary}`);
+  await B.click(btn("Look for it"));
+  await B.waitFor(`!!document.querySelector('.dvResult')`, `${here.name}: the look for ${other.name}'s canaries answered`, 30000);
+  const text = await B.js(`document.querySelector('.dvResult').innerText`);
+  check(/Isolated: nothing of it is here/.test(text) && text.includes(`${here.host}: not found`) && /This browser, at this address: not found/.test(text), `${here.name}: Prove isolation finds none of ${other.name}'s canaries (its host and this origin): ${text.replace(/\n/g, " / ")}`);
+  // And its own host canary IS found by its own host: the look works.
+  await B.set(`document.querySelector('#dvCanary')`, here.hostCanary);
+  await B.click(btn("Look for it"));
+  await B.waitFor(`document.querySelector('.dvResult')?.innerText.includes('FOUND')`, `${here.name}: its own canary is found at ${here.host} (the check can fail)`, 30000);
+}
+
+/** The needles of system s: what no other origin may carry. */
+const needles = (s) => [s.hostCanary, s.browserCanary, s.label, s.id, s.secret].filter(Boolean);
+const forms = (n) => {
+  const u = Buffer.from(n, "utf8");
+  const out = [n, u.toString("base64").replace(/=+$/, ""), u.toString("hex")];
+  if (/^[0-9a-f]+$/.test(n) && n.length % 2 === 0) out.push(Buffer.from(n, "hex").toString("base64").replace(/=+$/, ""));
+  return out.filter((f) => f.length >= 8);
+};
+const carries = (text, n) => forms(n).some((f) => text.includes(f));
+
+let ok = false;
+try {
+  run("relay", ["serve", "--hostless", "--addr", `127.0.0.1:${R}`, "--desk", desk], { DUN_ACP_HOME: `${D}/relay` });
+  for (let i = 0; i < 100; i++) {
+    if (await fetch(`${RELAY}/healthz`).then((r) => r.ok).catch(() => false)) break;
+    await sleep(100);
+  }
+  B = await browser();
+
+  // 1. The landing page, then Alpha.
+  await B.go(APEX + "/");
+  await B.waitFor(`!!${btn("Add a system")}`, "the landing page");
+  check(!(await B.js(`!!document.querySelector('.sysSwitchCur, nav.sidenav')`)), "the landing page runs no desk");
+  await B.shot("01-landing");
+  await B.click(btn("Add a system"));
+  const A = await makeSystem("Alpha", "h-alpha", 27811);
+  await B.shot("02-alpha");
+  // Beta, from Alpha's switcher, kept there.
+  await B.click(`document.querySelector('.sysSwitchCur')`);
+  await B.click(btn("Add a system…"));
+  await B.waitFor(`!!document.querySelector('#newSysName')`, "Alpha's switcher: a new system");
+  const Bs = await makeSystem("Beta", "h-beta", 27812);
+  check(A.label !== Bs.label, "two systems, two origins");
+  await B.shot("03-beta");
+
+  // 2. Seed both.
+  await seed(Bs);
+  await B.go(A.url + "/");
+  await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "back to Alpha (still unlocked: fresh)", 20000).catch(async () => {
+    // Alpha may be locked now (a reload): unlock it with the code.
+    await B.waitFor(`!!document.querySelector('#unlockCode')`, "Alpha: locked");
+    await B.set(`document.querySelector('#unlockCode')`, await A.totp());
+    await B.click(btn("Unlock"));
+    await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "Alpha: unlocked", 30000);
+  });
+  await seed(A);
+
+  // Alpha's switcher lists Beta by name, and Ctrl+K offers only "Switch to Beta".
+  await B.click(`document.querySelector('.sysSwitchCur')`);
+  check(await B.js(`[...document.querySelectorAll('.sysSwitchRow')].some(r => r.textContent.trim() === 'Beta')`), "Alpha's switcher lists Beta by name");
+  await B.click(`document.querySelector('.sysSwitchCur')`);
+  await B.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+  await B.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+  await B.waitFor(`document.body.innerText.includes('Switch to Beta')`, "Ctrl+K: Switch to Beta");
+  const palette = await B.js(`(document.querySelector('[role=dialog], .switcher')?.innerText || document.body.innerText)`);
+  check(!carries(palette, Bs.hostCanary) && !palette.includes(Bs.label) && !palette.includes(Bs.host), "Ctrl+K shows nothing of Beta but its name");
+  await B.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await B.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+
+  // 3. Prove isolation, both ways.
+  await prove(A, Bs);
+  await B.shot("04-alpha-proved");
+  await B.go(Bs.url + "/");
+  await B.waitFor(`!!document.querySelector('.sysSwitchCur') || !!document.querySelector('#unlockCode')`, "Beta");
+  if (await B.js(`!!document.querySelector('#unlockCode')`)) {
+    await B.set(`document.querySelector('#unlockCode')`, await Bs.totp());
+    await B.click(btn("Unlock"));
+    await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "Beta: unlocked", 30000);
+  }
+  await prove(Bs, A);
+  await B.shot("05-beta-proved");
+
+  // 4. The browser half, from outside: each origin's storage, then every request, frame and message.
+  const allowed = { [A.url]: { where: "localStorage[dun.systems]", may: [Bs.label] }, [Bs.url]: { where: "localStorage[dun.systems]", may: [] }, [APEX]: { where: "localStorage[dun.systems]", may: [A.label, Bs.label] } };
+  for (const [origin, mine, others] of [
+    [A.url, A, [Bs]],
+    [Bs.url, Bs, [A]],
+    [APEX, null, [A, Bs]],
+  ]) {
+    await B.go(origin + "/");
+    await B.waitFor(`document.readyState === 'complete'`, `${origin}: loaded`);
+    const dump = await B.js(DUMP);
+    for (const o of others)
+      for (const n of needles(o))
+        for (const [where, text] of dump) {
+          if (where === allowed[origin].where && allowed[origin].may.includes(n)) continue;
+          must(!carries(text, n), `${origin}: ${where} carries something of ${o.name} (${n === o.secret ? "its secret" : n.slice(0, 14) + "…"})`);
+        }
+    log(`ok: ${origin}: ${dump.length} stored items, none with ${others.map((o) => o.name).join(" or ")}'s canaries, id, label or secret${allowed[origin].may.length ? " (labels only in the switcher's list)" : ""}`);
+    if (!mine) check(!dump.some(([w]) => /^indexedDB/.test(w)), "the apex keeps no system in IndexedDB");
+    // The search can fail: it finds this origin's own canary and id.
+    else check(dump.some(([, t]) => carries(t, mine.browserCanary)) && dump.some(([w, t]) => /^indexedDB/.test(w) && carries(t, mine.id)), `${mine.name}: the dump finds its own canary and id (the search can fail)`);
+  }
+  for (const s of [A, Bs]) {
+    const other = s === A ? Bs : A;
+    const reqs = B.requests.filter((r) => r.origin === s.url);
+    check(reqs.length > 0, `${s.name}: its requests recorded (${reqs.length})`);
+    for (const r of reqs) for (const n of needles(other)) must(!carries(r.url + r.headers + r.body, n), `${s.name}'s request ${r.url.slice(0, 80)} carries something of ${other.name}`);
+    const bc = B.bc.filter((m) => m.origin === s.url);
+    for (const m of bc) for (const n of needles(other)) must(!carries(m.data, n), `${s.name}'s BroadcastChannel ${m.ch} message carries something of ${other.name}`);
+    log(`ok: ${s.name}: ${reqs.length} requests and ${bc.length} BroadcastChannel messages, none with ${other.name}'s`);
+  }
+  for (const f of B.frames) for (const s of [A, Bs]) for (const n of [s.hostCanary, s.browserCanary, s.secret]) must(!carries(f.payload, n), "a WebSocket frame carries a canary or a secret in the clear");
+  log(`ok: ${B.frames.length} WebSocket frames, none with a canary or a secret in the clear (${checked} checks)`);
+
+  // 5. The lock: Lock, then a reload: only its name and the unlock, and no tunnel until it is unlocked.
+  await B.go(Bs.url + "/");
+  await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "Beta (its ticket kept for this tab)", 30000);
+  await B.click(`document.querySelector('.sysSwitchCur')`);
+  await B.click(btn("Lock"));
+  await B.waitFor(`!!document.querySelector('#unlockCode')`, "Lock locks it");
+  await B.go(Bs.url + "/");
+  await B.waitFor(`!!document.querySelector('#unlockCode')`, "Beta, reloaded: still locked");
+  const before = B.sockets.length;
+  await sleep(1500);
+  const lockedText = await B.js(`document.body.innerText`);
+  check(lockedText.includes("Beta") && !lockedText.includes(Bs.host) && !(await B.js(`!!document.querySelector('nav.sidenav')`)), "locked: the name and the unlock only");
+  check(!B.sockets.slice(before).some((s) => /\/relay\/dev\//.test(s.url)), "locked: no tunnel opened");
+  await B.shot("06-locked");
+  await B.set(`document.querySelector('#unlockCode')`, "000000");
+  await B.click(btn("Unlock"));
+  await B.waitFor(hasText("not right"), "a wrong code is refused");
+  await B.set(`document.querySelector('#unlockCode')`, await Bs.totp());
+  await B.click(btn("Unlock"));
+  await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "the code unlocks it", 30000);
+  await B.shot("07-unlocked");
+  check(B.errs.length === 0, "no page errors: " + JSON.stringify(B.errs).slice(0, 600));
+  ok = true;
+} catch (e) {
+  console.error("FAILED:", e.message);
+  await B?.shot("fail").catch(() => {});
+} finally {
+  await B?.cdp("Browser.close").catch(() => {});
+  await Promise.all(procs.map(stop));
+  process.exit(ok ? 0 : 1);
+}

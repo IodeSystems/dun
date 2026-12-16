@@ -1,0 +1,8 @@
+Each folder here is a tsc project that must FAIL (scripts/must-fail.mjs,
+run by pnpm typecheck): each line of its bad.ts marked "must fail: TSnnnn"
+must be that error, at that line. They prove the desk's compile-time
+isolation (docs/relay.md "Isolation: proving nothing mixes"): if one of
+them starts to compile, the check it stands for is gone.
+
+  shell-import  the app shell (src/shell) imports a system's code: TS6307
+  mixing        one system's values passed to another system's calls: TS2345

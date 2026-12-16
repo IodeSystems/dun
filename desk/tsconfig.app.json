@@ -1,0 +1,9 @@
+{
+  // Everything but the shell; it may use the shell (a reference), never
+  // the other way round (tsconfig.shell.json).
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["src", "vite.config.ts"],
+  "exclude": ["src/shell"],
+  "references": [{ "path": "./tsconfig.shell.json" }]
+}

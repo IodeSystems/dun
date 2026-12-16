@@ -9,14 +9,18 @@ import { renderSVG } from "uqr";
 import * as store from "../store";
 import * as app from "./app";
 import { createSystem, issuerPending, joinAsDevice, type Pending } from "./flows";
+import { Approve } from "./Approve";
+import { passkeysHere, passkeyWords } from "./passkey";
+import { SysError } from "./syscalls";
+import { systemColour } from "../shell/origin";
+import { fromB64url } from "./bytes";
 import { claim, issue, WrongCodeError, type Issued } from "./pair";
 import { checkInvite, redeem, type Admission as AdmissionInfo, type RelayUser } from "./admit";
-import { base32, checkTOTP, otpauthURI, parseCode, relaySystemID } from "./system";
+import { base32, checkTOTP, fromBase32, otpauthURI, parseCode, relaySystemID } from "./system";
 import { betaOf, releaseLabel } from "../version";
-import { PathBadge, PathDialog } from "./path";
-import { HostStatusNote, openHost, openRemoveDevice, useMembers, CommandBlock } from "./hoststatus";
+import { PathDialog } from "./path";
+import { CommandBlock, openHost } from "./hoststatus";
 import { repairLines } from "./status";
-import { b64, equal } from "./bytes";
 import { KeyboardSettings } from "../keymap/KeysUI";
 import { SideBarSettings } from "../nav/SideBarSettings";
 import "./relay.css";
@@ -80,7 +84,82 @@ function Buttons({ children }: { children: React.ReactNode }) {
  * authenticator), add the first host (the New host window opens next),
  * a model and the first session there.
  */
+/**
+ * A locked system (docs/relay.md "Locked until unlocked"): its name and
+ * the unlock, nothing else. The passkey when this device has one, else
+ * (or instead) the authenticator's code. No tunnel opens before it.
+ */
+export function Locked() {
+  const lock = app.useHostless((s) => s.lock);
+  const label = app.useHostless((s) => s.relaySys);
+  const [code, setCode] = useState("");
+  const [useCode, setUseCode] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const passkey = lock.passkey && passkeysHere() && !useCode;
+  const busy = lock.state === "unlocking";
+  const go = async (how: "passkey" | { totp: string }) => {
+    setErr(null);
+    try {
+      await app.unlock(how);
+    } catch (e) {
+      if (e instanceof SysError && e.status === 401) setErr(how === "passkey" ? "That passkey is not this system's." : "That code is not right. Check the authenticator's clock, and type the code it shows now.");
+      else if (e instanceof SysError && e.status === 429) setErr("Too many tries: wait a minute, then try again.");
+      else if (how === "passkey") setErr(passkeyWords(e));
+      else setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const apex = location.host.slice(location.hostname.indexOf(".") + 1);
+  return (
+    <div className="center sysPage">
+      <form
+        className="sysCard locked"
+        role="main"
+        aria-label={`Unlock ${lock.name}`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (passkey) void go("passkey");
+          else if (code.replace(/\s/g, "").length === 6) void go({ totp: code.replace(/\s/g, "") });
+        }}
+      >
+        <h2>
+          <span className="sysDot" style={{ background: systemColour(label) }} aria-hidden /> {lock.name || "A system"}
+        </h2>
+        <p className="small">Locked. {passkey ? "Unlock it with this device's passkey." : "Unlock it with the authenticator's code."}</p>
+        {!passkey && (
+          <>
+            <label className="sr" htmlFor="unlockCode">
+              The authenticator's code
+            </label>
+            <input id="unlockCode" className="mono" inputMode="numeric" autoComplete="one-time-code" placeholder="6 digits" value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} autoFocus disabled={busy} />
+          </>
+        )}
+        {(err || lock.why) && <p className="err">{err || lock.why}</p>}
+        <div className="sysButtons">
+          {lock.passkey && passkeysHere() ? (
+            <button type="button" className="linkish" onClick={() => (setUseCode(!useCode), setErr(null))} disabled={busy}>
+              {useCode ? "Use the passkey" : "Use the code instead"}
+            </button>
+          ) : (
+            <span />
+          )}
+          <button className="primary" type="submit" disabled={busy || (!passkey && code.replace(/\s/g, "").length !== 6)} autoFocus={passkey}>
+            {busy ? "Unlocking…" : "Unlock"}
+          </button>
+        </div>
+        {apex.includes(".") || apex.startsWith("localhost") ? (
+          <p className="hwNote">
+            <a href={`${location.protocol}//${apex}/`}>Your other systems</a>
+          </p>
+        ) : null}
+      </form>
+    </div>
+  );
+}
+
 export function Onboard() {
+  const label = app.useHostless((s) => s.label);
+  const create = app.useHostless((s) => s.create);
+  if (label && !create) return <JoinHere />;
   return (
     <div className="center sysPage">
       <div className="sysCard hw" role="main">
@@ -125,15 +204,41 @@ export function Onboard() {
 }
 
 /**
+ * A system's own address with no system in this browser, and no new one
+ * to make: it can only be joined (its id is fixed by the address). The
+ * landing page (the apex) makes new ones.
+ */
+function JoinHere() {
+  const apex = location.host.slice(location.hostname.indexOf(".") + 1);
+  return (
+    <div className="center sysPage">
+      <div className="sysCard hw" role="main">
+        <div className="hwHead">
+          <h3>Join this system</h3>
+          <span className="hwM">{location.host}</span>
+        </div>
+        <p className="small">This is a system's own address. On a device already in it, choose Add a device: it shows a code to type here.</p>
+        <MakeSystem joinOnly />
+        <p className="hwNote">
+          A new system instead? Make one at <a href={`${location.protocol}//${apex}/`}>{apex}</a>: each gets its own address.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Step 1, Make your system: the seam for the systems wiring (docs/relay.md
  * "Several systems": one origin per system, passkeys, the lock). Today:
  * create (a name, this device's name, an invite on an invite-only relay),
  * the authenticator's QR and its code; or join with a code from a device
  * already in. One component; its one call at the end is app.adopt.
  */
-function MakeSystem() {
-  const [step, setStep] = useState<"choose" | "name" | "totp" | "join">("choose");
-  const [sysName, setSysName] = useState("Personal");
+function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
+  const create = app.useHostless((s) => s.create);
+  const label = app.useHostless((s) => s.label);
+  const [step, setStep] = useState<"choose" | "name" | "totp" | "join">(joinOnly ? "join" : create ? "name" : "choose");
+  const [sysName, setSysName] = useState(create?.name || "Personal");
   const [devName, setDevName] = useState(guessDeviceName);
   const [made, setMade] = useState<Awaited<ReturnType<typeof createSystem>> | null>(null);
   const [code, setCode] = useState("");
@@ -162,7 +267,7 @@ function MakeSystem() {
       }
     }
     const keys = await app.deviceKeys();
-    setMade(await createSystem(sysName.trim(), devName.trim(), keys, relayURL()));
+    setMade(await createSystem(sysName.trim(), devName.trim(), keys, relayURL(), create ? fromB64url(create.id) : undefined));
     setStep("totp");
   };
   const finish = async () => {
@@ -173,14 +278,15 @@ function MakeSystem() {
       try {
         setBusy("Redeeming the invite…");
         const keys = await app.deviceKeys();
-        await redeem(relayURL(), invite, await relaySystemID(made.sys.entries[0].system), keys.sign, [], needWho ? { email, name } : undefined);
+        await redeem(relayURL(), invite, await relaySystemID(made.sys.id), keys.sign, [], needWho ? { email, name } : undefined);
       } catch (e) {
         return setErr(e instanceof Error ? e.message : String(e));
       } finally {
         setBusy("");
       }
     }
-    await app.adopt(made.sys);
+    await app.adopt(made.sys, true, "fresh");
+    app.setCreate(null);
     made.secret.fill(0);
     await store.afterSystem();
     store.openNewHost(); // step 2: the New host window
@@ -194,8 +300,8 @@ function MakeSystem() {
       const ch = await claim(relayURL(), c);
       setBusy("Confirm on the other device: it asks for the authenticator code.");
       const keys = await app.deviceKeys();
-      const sys = await joinAsDevice(ch, keys, devName.trim());
-      await app.adopt(sys);
+      const sys = await joinAsDevice(ch, keys, devName.trim(), label || undefined);
+      await app.adopt(sys, true, "fresh");
       await store.afterSystem();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -249,7 +355,7 @@ function MakeSystem() {
             )}
             {err && <p className="err">{err}</p>}
             <Buttons>
-              <button type="button" onClick={() => setStep("choose")}>
+              <button type="button" onClick={() => (create ? history.back() : setStep("choose"))}>
                 Back
               </button>
               <button className="primary" type="submit" disabled={!sysName.trim() || !devName.trim() || (inviteOnly && !invite.trim()) || (needWho && (!email.trim() || !name.trim())) || !!busy}>
@@ -315,9 +421,11 @@ function MakeSystem() {
             {busy && <p className="muted small" role="status">{busy}</p>}
             {err && <p className="err">{err}</p>}
             <Buttons>
-              <button type="button" onClick={() => setStep("choose")} disabled={!!busy}>
-                Back
-              </button>
+              {!joinOnly && (
+                <button type="button" onClick={() => setStep("choose")} disabled={!!busy}>
+                  Back
+                </button>
+              )}
               <button className="primary" type="submit" disabled={!!busy || !code.trim() || !devName.trim()}>
                 Join
               </button>
@@ -592,56 +700,6 @@ function SendErrors() {
   );
 }
 
-/** The system's devices and hosts, each with its status and Remove (Leave for this device). */
-function Members() {
-  const members = useMembers();
-  const hosts = app.useHostless((s) => s.hosts);
-  const [me, setMe] = useState<Uint8Array | null>(null);
-  useEffect(() => {
-    void app.deviceKeys().then((k) => setMe(k.sign.pub));
-  }, []);
-  if (!members) return null;
-  return (
-    <ul className="sysMembers" aria-label="The system's devices and hosts">
-      {members.map((m) => {
-        const h = m.kind === "host" ? hosts.find((x) => equal(x.ref.key, m.key)) : undefined;
-        const mine = m.kind === "device" && !!me && equal(m.key, me);
-        return (
-          <li key={b64(m.key)}>
-            <span className="sysMemberKind">{m.kind}</span>
-            {h && <span className={"dot " + (h.state === "open" ? "up" : "disconnected")} />}
-            <span className="grow">
-              {h ? h.label : m.name}
-              {mine && <span className="muted small"> · this device</span>}
-              {h && h.state === "open" && (
-                <>
-                  {" "}
-                  <PathBadge label={h.label} />
-                </>
-              )}
-              {h && h.state !== "open" && <HostStatusNote name={h.label} className="small hostErr" />}
-            </span>
-            {h ? (
-              <>
-                <button className="tbtn" onClick={() => openHost(h.label)}>
-                  Details…
-                </button>
-                <button className="tbtn" onClick={() => openHost(h.label, "remove")} aria-label={`Remove host ${h.label}`}>
-                  Remove…
-                </button>
-              </>
-            ) : (
-              <button className="tbtn" onClick={() => openRemoveDevice(b64(m.key), m.name)} aria-label={mine ? "Leave this system" : `Remove device ${m.name}`}>
-                {mine ? "Leave this system…" : "Remove…"}
-              </button>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 function SystemInfo({ close, redeem }: { close: () => void; redeem?: boolean }) {
   const sys = app.useHostless((s) => s.sys);
   return (
@@ -655,7 +713,17 @@ function SystemInfo({ close, redeem }: { close: () => void; redeem?: boolean }) 
       </p>
       <Admission startOpen={redeem} />
       <SendErrors />
-      <Members />
+      <p className="small">
+        <button
+          className="linkish"
+          onClick={() => {
+            close();
+            store.openDevices();
+          }}
+        >
+          Devices and hosts, the lock, History, Prove isolation…
+        </button>
+      </p>
       <KeyboardSettings />
       <SideBarSettings />
       <Buttons>
@@ -695,7 +763,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
         if (!live.current) return mine.cancel();
         setIss(mine);
         const ch = await mine.accept();
-        const p = await issuerPending(ch, sys, await app.deviceKeys(), app.sysCall, async (s) => app.adopt(s), app.vouchMembers);
+        const p = await issuerPending(ch, sys, await app.deviceKeys(), app.sysOps, async (s) => app.adopt(s), app.vouchMembers);
         if (!live.current) return;
         setPending(p);
         setPhase("confirm");
@@ -715,10 +783,12 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
 
   const confirm = async () => {
     if (!pending) return;
+    const sys = app.get().sys;
+    if (sys?.totpPending && !(await checkTOTP(fromBase32(sys.totpPending), totp))) return setErr("That code is not right. Check the authenticator's clock, and type the code it shows now.");
     setPhase("working");
     setErr(null);
     try {
-      await pending.confirm(totp.replace(/\s/g, ""));
+      await pending.confirmFirst(totp.replace(/\s/g, ""));
       setPhase("done");
       void store.refreshHosts().catch(() => {});
     } catch (e) {
@@ -743,7 +813,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           {!iss && <p className="muted">Asking the relay for a code…</p>}
           {iss && (
             <>
-              <p className="small">{replaces ? `On ${replaces}, run one of these (it joins the system again as a new host; then remove the old entry):` : kind === "host" ? "On the machine to add, run:" : "On the new device, open this app, choose Join with a code, and type:"}</p>
+              <p className="small">{replaces ? `On ${replaces}, run one of these (it joins the system again as a new host; then remove the old entry):` : kind === "host" ? "On the machine to add, run:" : "On the new device, open this system's own address:"}</p>
               {replaces ? (
                 repairLines(iss.code, origin).map((c) => <CommandBlock key={c.line} c={c} />)
               ) : kind === "host" ? (
@@ -751,9 +821,15 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
                   {line}
                 </pre>
               ) : (
-                <p className="sysCode mono" aria-label="The code">
-                  {iss.code}
-                </p>
+                <>
+                  <p className="sysCode mono" aria-label="The address to open">
+                    {location.origin}
+                  </p>
+                  <p className="small">then choose Join with a code, and type:</p>
+                  <p className="sysCode mono" aria-label="The code">
+                    {iss.code}
+                  </p>
+                </>
               )}
               {kind === "host" && (
                 <details className="small">
@@ -774,7 +850,34 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           </Buttons>
         </>
       )}
-      {(phase === "confirm" || phase === "working") && pending && (
+      {(phase === "confirm" || phase === "working") && pending && !pending.first && (
+        <Approve
+          ask={pending.ask()}
+          action={pending.hello.kind === "host" ? "Add the host" : "Add the device"}
+          before={() => pending.admit()}
+          onCancel={() => {
+            void pending.refuse();
+            close();
+          }}
+          cancelLabel="Refuse"
+          onDone={async (r) => {
+            setPhase("working");
+            try {
+              await pending.join({ approved: r.approved, at: r.at }, r.approval);
+              setPhase("done");
+              void store.refreshHosts().catch(() => {});
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : String(e));
+              setPhase("failed");
+            }
+          }}
+        >
+          <p>
+            {pending.hello.kind === "host" ? "Host" : "Device"} <strong>{pending.hello.name}</strong> wants to join <strong>{app.get().sys?.name}</strong>.
+          </p>
+        </Approve>
+      )}
+      {(phase === "confirm" || phase === "working") && pending && pending.first && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -782,10 +885,11 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           }}
         >
           <p>
-            {pending.hello.kind === "host" ? "Host" : "Device"} <strong>{pending.hello.name}</strong> wants to join <strong>{app.get().sys?.name}</strong>.
+            Host <strong>{pending.hello.name}</strong> wants to join <strong>{app.get().sys?.name}</strong>: its first host.
           </p>
           <label htmlFor="addTotp">The authenticator's code</label>
           <input id="addTotp" className="mono" inputMode="numeric" autoComplete="one-time-code" value={totp} onChange={(e) => setTotp(e.target.value)} maxLength={8} autoFocus disabled={phase === "working"} />
+          {err && <p className="err">{err}</p>}
           <Buttons>
             <button
               type="button"
@@ -798,7 +902,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
               Refuse
             </button>
             <button className="primary" type="submit" disabled={phase === "working" || totp.replace(/\s/g, "").length !== 6}>
-              {pending.hello.kind === "host" ? "Add the host" : "Add the device"}
+              Add the host
             </button>
           </Buttons>
         </form>
@@ -810,7 +914,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           </p>
           {old && old.state !== "open" && (
             <p className="small">
-              The old entry for {replaces} is still in the system and down. Remove it (a new authenticator code: each code works once).
+              The old entry for {replaces} is still in the system and down. Remove it (approved again: each code works once).
             </p>
           )}
           <Buttons>
@@ -872,9 +976,6 @@ export function SystemNav({ done }: { done: (f: () => void) => () => void }) {
           Relay check failed: redeem an invite?
         </button>
       )}
-      <button className="navMore" onClick={done(() => app.openDialog({ kind: "system" }))} title="The system: its hosts and this device">
-        System: {sys.name}
-      </button>
       <div className="sysNavRow">
         <button className="navMore" onClick={done(() => app.openDialog({ kind: "addDevice" }))}>
           Add a device

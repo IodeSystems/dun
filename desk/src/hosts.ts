@@ -144,7 +144,7 @@ export function winSessionKey(w: Extract<Win, { kind: "session" }>): string {
  * files window's or a host window's host; New host and Debug have none (null).
  */
 export function filesHostOf(w: Win | undefined): string | null {
-  if (!w || w.kind === "newhost" || w.kind === "debug") return null;
+  if (!w || w.kind === "newhost" || w.kind === "debug" || w.kind === "devices") return null;
   return w.kind === "session" ? w.workspace : w.host;
 }
 
@@ -175,6 +175,7 @@ export function winTitle(w: Win | undefined, self: string, sessions?: Record<str
   if (!w) return "…";
   if (w.kind === "host") return w.host;
   if (w.kind === "newhost") return "New host";
+  if (w.kind === "devices") return "Devices";
   if (w.kind === "debug") return "Debug";
   if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd });
   const at = w.host && w.host !== self ? ` @ ${w.host}` : "";
@@ -198,7 +199,7 @@ export function migrateWins(wins: Record<string, any>, self: string): Record<str
     if (!w || typeof w !== "object") continue;
     let v = w;
     if (v.kind === "hosts") v = { id: v.id, kind: "host", host: self };
-    if (v.kind !== "newhost" && v.kind !== "debug" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };
+    if (v.kind !== "newhost" && v.kind !== "debug" && v.kind !== "devices" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };
     if (v.kind === "session" && (typeof v.workspace !== "string" || !v.workspace)) v = { ...v, workspace: v.host };
     out[id] = v as Win;
   }

@@ -15,9 +15,9 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fromB64 } from "./bytes";
 import { generate } from "./devkey";
-import { createSystem, issuerPending, hostsOf, type SysCall } from "./flows";
+import { createSystem, issuerPending, hostsOf, type SysOps } from "./flows";
 import { issue } from "./pair";
-import { hotp, totpCounter, verifyList } from "./system";
+import { hotp, totpCounter } from "./system";
 import { HostTunnel, RESUME_REDIAL_MS, TunnelSocket, tunnelFetch, type MsgSocket } from "./tunnel";
 import { RTCFailure } from "./rtc";
 
@@ -55,8 +55,14 @@ describe.skipIf(!goBin)("live against the Go host", () => {
     const iss = await issue(relay);
     proc.stdin!.write(JSON.stringify({ code: iss.code }) + "\n");
     const ch = await iss.accept();
-    const call: SysCall = async () => {
-      throw new Error("no hosts yet");
+    const call: SysOps = {
+      change: async () => {
+        throw new Error("no hosts yet");
+      },
+      logAt: async () => {
+        throw new Error("no hosts yet");
+      },
+      carry: async () => {},
     };
     const pending = await issuerPending(ch, sys, keys, call, async (s) => {
       sys = s;
@@ -64,10 +70,9 @@ describe.skipIf(!goBin)("live against the Go host", () => {
     expect(pending.hello.kind).toBe("host");
     expect(pending.hello.name).toBe("gohost");
     const code = await hotp(secret, totpCounter(Date.now() / 1000));
-    sys = await pending.confirm(code);
+    sys = await pending.confirm({ totp: code });
     expect(sys.totpPending).toBeUndefined();
-    const st = await verifyList(sys.entries);
-    const [host] = await hostsOf(st);
+    const [host] = await hostsOf(sys);
     expect(host.name).toBe("gohost");
 
     const ready = await nextLine();
@@ -79,9 +84,10 @@ describe.skipIf(!goBin)("live against the Go host", () => {
     const t = new HostTunnel({ url, hostDH: host.dh, device: keys.dh });
     const agents = await (await tunnelFetch(t, "/agents")).json();
     expect(agents.host).toBe("gohost");
-    const list = await (await tunnelFetch(t, "/_sys/list")).json();
-    expect(list.name).toBe("Interop");
-    expect(list.entries.length).toBe(2);
+    // The host keeps the system's log (docs/relay.md "The desk's calls"): its view names both.
+    const view = await (await tunnelFetch(t, "/_sys/state")).json();
+    expect(view.name).toBe("Interop");
+    expect(view.members.length).toBe(2);
 
     const ws = new TunnelSocket("tunnel:/echo", t, "/echo");
     ws.binaryType = "arraybuffer";

@@ -5069,16 +5069,44 @@ a model and the first session. The empty desk says first when a host's dun
 has no model.
 
 Approve comes after the machine reports, not first as in the mockup:
-today's approval is the authenticator's code on the entry that adds the
-host, which needs the host's key. The seams for the systems wiring
-(`docs/relay.md` "Several systems") are one component and one call each:
-`ApproveStep` and `usePairing().approve` in `NewHost.tsx`, and
-`MakeSystem` (ending in `app.adopt`) in `relay/ui.tsx`. The hosts run the
-membership log now (docs/relay.md "The desk's calls"); the desk still
-pairs with the list's calls (`legacy`), so moving `approve` to
-`POST /_sys/draft` → `/_sys/propose` → `/_sys/approve` (a code or a
-passkey, as `needs` says) is that call's change, and the step's place in
-the list the window's.
+the approval is of the change that adds the host, which needs the host's
+key. The first host is approved with the authenticator's code, checked in
+the desk (no host has the secret yet), and the new host approves its own
+addition to the log the desk made (`Pending.confirmFirst`). A later host
+is the **Approve** component (below): its addition is drafted, signed,
+proposed and approved at a host of the system (a passkey or the code), the
+answer's `totp_secret` and the log go to the new host (`Pending.join`),
+and the desk carries the new log to the other hosts.
+
+### Approving a change
+
+Every change to a system goes through one component,
+`desk/src/relay/Approve.tsx` (docs/relay.md "The desk, as built"):
+
+```tsx
+<Approve
+  ask={{ op: "offer", subject: "mcp.files", value: b64(json) }} // or () => Ask | null, read when approved
+  action="Offer it"            // the primary button's words (right)
+  onDone={({ approved, approval, at }) => …}  // approved: acpsys.Approved; at: the host's mailbox
+  onCancel={() => …}           // Cancel (left); cancelLabel="Refuse" to rename it
+  danger?                      // a removal
+  avoid?={mailbox}             // a host not to approve at while another is on
+  before?={async () => …}      // runs before the draft (an invite-only relay's vouch)
+  disabled?                    // a field the caller holds is not ready
+>
+  <p>What the change does, in the person's words.</p>
+</Approve>
+```
+
+`ask` is the `/_sys/draft` body (`log.ts Ask`: op add, remove, rename,
+set, offer, withdraw; kind, key, dh, name, subject, value as the op
+needs; byte values base64): a remove with a key goes to `/_sys/revoke`, a
+rename to `/_sys/rename`, the rest to `/_sys/draft`. The component shows
+the passkey as the approval where the device has one (and "Use the code
+instead"), else the code's field; a wrong code says so and keeps the
+proposal for another try; an expired (410) or stale (409) proposal is
+drafted again on the next try. Errors are in the person's words
+(`approvalWords`). Nothing else is drawn: no box, no border.
 
 What the window shows for each failure (tested in `freshuser.test.tsx` and
 `newhost.test.ts`):
@@ -5090,7 +5118,8 @@ What the window shows for each failure (tested in `freshuser.test.tsx` and
 | A wrong code was tried (CPace) | step 1 red: "…this code is now spent. If that was not you, someone is guessing." New code |
 | The install script fails on the machine | step 1 stays waiting; under the line: "If the script stops with an install.sh: line, that line says why: fix it and run the same line again while the code is good." (the script's last line is on the machine; it does not reach the app) |
 | A wrong authenticator code, first host | step 2 red, "That code is not right…"; checked here, nothing sent: type it again |
-| A wrong authenticator code, later host | step 2 red: the hosts refused it, "This pairing is spent…" New code |
+| A wrong authenticator code, later host | step 2: the Approve window says "That code is not right…"; the proposal waits: type it again |
+| Approved, but the new host did not join | step 2 red: "<why>. This pairing is spent…" New code (the log has its addition: Devices can revoke it) |
 | Refused | step 2 red: "You refused it: nothing was added." New code |
 | It joined but does not answer yet | step 3: "Waiting for <host> to answer through the system…" |
 | It has no dun | step 3: "No dun on <host>. Install it…" Install dun; with no release to install from, red: install dun there |

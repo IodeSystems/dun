@@ -30,13 +30,14 @@ import { Switcher } from "./Switcher";
 import { FilesTile } from "./tiles/FilesTile";
 import { HostWindow } from "./tiles/HostWindow";
 import { NewHost } from "./tiles/NewHost";
+import { Devices } from "./tiles/Devices";
 import { newTab } from "./term/open";
 import { SessionTile } from "./tiles/SessionTile";
 import { tabPress, TabDragLayer } from "./tiles/TabDrag";
 import { TabStrip } from "./tiles/TabStrip";
 import * as wm from "./wm";
 import * as hostless from "./relay/app";
-import { Dialogs, Onboard } from "./relay/ui";
+import { Dialogs, Locked, Onboard } from "./relay/ui";
 import { DebugTile } from "./debug/DebugTile";
 import { Prof } from "./debug/prof";
 import { Boundary } from "./debug/Boundary";
@@ -70,6 +71,7 @@ export function App() {
   const hl = hostless.useHostless((s) => s.on && s.phase);
   const popout = store.useStore((s) => s.popout);
   if (hl === "setup") return <Onboard />;
+  if (hl === "locked") return <Locked />;
   if (authed === false) return <Login />;
   if (authed === null) return <div className="center muted">{error ?? "Connecting to the gateway…"}</div>;
   return (
@@ -348,6 +350,8 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
           </Prof>
         ) : win.kind === "newhost" ? (
           <NewHost />
+        ) : win.kind === "devices" ? (
+          <Devices />
         ) : win.kind === "debug" ? (
           <DebugTile />
         ) : win.kind === "editor" ? (

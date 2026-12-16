@@ -18,7 +18,32 @@ import { buildReport, context } from "./debug/report";
 import { startShare } from "./debug/share";
 import { startErrorReports } from "./debug/reports";
 import { rtcWords } from "./relay/pathplan";
+import { b64url } from "./relay/bytes";
+import { ownOrigins, placeOf } from "./shell/origin";
+import { takeCreate } from "./shell/systems";
+import { Landing } from "./shell/Landing";
 
+// Where this page is (shell/origin.ts): an apex with no system of its own
+// is the landing page and nothing else; a system's own origin may have
+// been sent to make a new system (shell/systems.ts newSystem).
+const place = placeOf();
+void (async () => {
+  if (place.kind === "apex" && !store.popoutId && (await hostless.detect()) && !(await hostless.holdsSystem()) && (await ownOrigins(place.apex))) {
+    createRoot(document.getElementById("root")!).render(
+      <StrictMode>
+        <Landing apex={place.apex} />
+      </StrictMode>,
+    );
+    return;
+  }
+  if (place.kind === "system") {
+    const c = await takeCreate(place.label);
+    if (c) hostless.setCreate({ id: b64url(c.id), name: c.name });
+  }
+  startDesk();
+})();
+
+function startDesk() {
 startChime();
 // The dun-acp serving this desk: the app's own (hostless), else this
 // gateway's host; when it changes (an update restarted it), its desk may
@@ -68,3 +93,4 @@ createRoot(document.getElementById("root")!).render(
     </Boundary>
   </StrictMode>,
 );
+}

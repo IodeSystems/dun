@@ -15,9 +15,9 @@ import { createInterface } from "node:readline";
 import { admission, admittedBytes, checkInvite, dropBytes, normalizeInvite, pairAuthBytes, redeem, redeemBytes, redeemUserBytes, RelayRefused, seenBytes, verifyBytes, vouch, vouchBytes } from "./admit";
 import { hex, sha256 } from "./bytes";
 import { generate } from "./devkey";
-import { createSystem, hostsOf, issuerPending, type SysCall } from "./flows";
+import { createSystem, hostsOf, issuerPending, type SysOps } from "./flows";
 import { issue } from "./pair";
-import { hotp, mailboxID, relaySystemID, totpCounter, verifyList } from "./system";
+import { hotp, mailboxID, relaySystemID, totpCounter } from "./system";
 import { HostTunnel, tunnelFetch } from "./tunnel";
 import { b64 } from "./bytes";
 
@@ -67,7 +67,7 @@ describe.skipIf(!goBin)("live against an invite-only Go relay", () => {
 
     const { keys } = await generate();
     let { sys, secret } = await createSystem("Invited", "vitest", keys, relay);
-    const rsid = await relaySystemID(sys.entries[0].system);
+    const rsid = await relaySystemID(sys.id);
 
     // Not admitted: no code, as a member or not.
     await expect(issue(relay)).rejects.toThrow(/invite-only/);
@@ -93,8 +93,14 @@ describe.skipIf(!goBin)("live against an invite-only Go relay", () => {
     const iss = await issue(relay, undefined, keys.sign);
     proc.stdin!.write(JSON.stringify({ code: iss.code }) + "\n");
     const ch = await iss.accept();
-    const call: SysCall = async () => {
-      throw new Error("no hosts yet");
+    const call: SysOps = {
+      change: async () => {
+        throw new Error("no hosts yet");
+      },
+      logAt: async () => {
+        throw new Error("no hosts yet");
+      },
+      carry: async () => {},
     };
     const vouched: string[] = [];
     const pending = await issuerPending(
@@ -110,8 +116,8 @@ describe.skipIf(!goBin)("live against an invite-only Go relay", () => {
         await vouch(relay, rsid, keys.sign, members);
       },
     );
-    sys = await pending.confirm(await hotp(secret, totpCounter(Date.now() / 1000)));
-    const [host] = await hostsOf(await verifyList(sys.entries));
+    sys = await pending.confirm({ totp: await hotp(secret, totpCounter(Date.now() / 1000)) });
+    const [host] = await hostsOf(sys);
     expect(vouched).toEqual([b64(host.key)]);
     const ready = await nextLine();
     expect(ready.error).toBeUndefined();

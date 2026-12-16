@@ -12,6 +12,7 @@
 // from a table.
 
 import { act } from "react";
+import { SysError } from "../relay/syscalls";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -44,10 +45,18 @@ vi.mock("../relay/flows", async (orig) => {
   const real: any = await orig();
   return {
     ...real,
-    issuerPending: async () => ({
+    issuerPending: async (_ch: unknown, sys: { totpPending?: string }) => ({
       hello: { t: "hello", kind: "host", name: "pi5", sign: "", dh: "" },
-      confirm: (code: string, name?: string) => {
+      // The first host: no host has the secret yet (the app holds it).
+      first: !!sys.totpPending,
+      ask: (name?: string) => ({ op: "add", kind: "host", key: "a2V5", dh: "ZGg=", name: name ?? "pi5" }),
+      admit: async () => {},
+      confirmFirst: (code: string, name?: string) => {
         confirmWith.push([code, name]);
+        return confirmAnswer();
+      },
+      join: (_r: unknown, a: { totp?: string }, name?: string) => {
+        confirmWith.push([a.totp ?? "passkey", name]);
         return confirmAnswer();
       },
       refuse: async () => {},
@@ -243,16 +252,43 @@ describe("the pairing's failures", () => {
     expect(step("run").textContent).toContain("someone is guessing");
   });
 
-  it("an approval the hosts refused: the pairing is spent, a new code offered", async () => {
+  it("a later host: approved at a host of the system (a wrong code said there), then a join the host refused spends the pairing", async () => {
     app.testSet({ sys: { ...app.get().sys!, totpPending: undefined } }); // a later host: the system's hosts check the code
+    const approvals: string[] = [];
+    let wrong = true;
+    const asked: unknown[] = [];
+    vi.spyOn(app, "startChange").mockImplementation(async (ask) => {
+      asked.push(ask);
+      return {
+        summary: "add host pi5",
+        needs: ["totp"],
+        host: "desktop",
+        at: "mb-desktop",
+        done: null,
+        approve: async (how) => {
+          approvals.push(typeof how === "string" ? how : how.totp);
+          if (wrong) throw new SysError(401, "the authenticator code is not right");
+          return { approved: { hash: "h", summary: "add host pi5", method: "totp", fate: { status: "applied" }, totp_secret: "c2VjcmV0" }, approval: how as { totp: string } };
+        },
+      };
+    });
     await act(async () => ctl.accept({}));
     await flush();
+    expect(el.querySelector("#nhCode")).toBeNull(); // not the first host's form: the Approve window's
+    await act(async () => type(el.querySelector("#approveCode") as HTMLInputElement, "000000"));
+    await submit(el.querySelector("form.approve")!);
+    await until(() => expect(el.textContent).toContain("That code is not right"));
+    expect(confirmWith).toEqual([]);
+    expect(asked).toEqual([{ op: "add", kind: "host", key: "a2V5", dh: "ZGg=", name: "pi5" }]);
+    wrong = false;
     confirmAnswer = async () => {
-      throw new Error("desktop: the authenticator code is not valid");
+      throw new Error("pi5 did not join: the code is used");
     };
-    await act(async () => type(el.querySelector("#nhCode") as HTMLInputElement, "123456"));
-    await submit(el.querySelector(".nhForm")!);
+    await act(async () => type(el.querySelector("#approveCode") as HTMLInputElement, "123456"));
+    await submit(el.querySelector("form.approve")!);
     await until(() => expect(state("approve")).toBe("bad"));
+    expect(approvals).toEqual(["000000", "123456"]);
+    expect(confirmWith).toEqual([["123456", "pi5"]]);
     expect(step("approve").textContent).toContain("This pairing is spent");
     expect(button("New code")).toBeTruthy();
   });

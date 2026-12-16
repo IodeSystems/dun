@@ -1,0 +1,21 @@
+/* Devices (tiles/Devices.tsx): signals only, as the host window. */
+.dv .hwHead { align-items: center; }
+.dv .sysDot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.dvLine { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0; font-size: var(--fs-sm); color: var(--muted); }
+.dvLine.warn { color: var(--wait); }
+.dvLine .grow { flex: 1; }
+.dvLock { padding: 4px 0 2px; }
+.dvActs { display: flex; gap: 10px; }
+.dvMember .approve, .dvLock .approve, .dvH .approve, .dv > .approve { padding: 2px 0 8px 28px; }
+.dvH { padding: 3px 0 3px 2px; }
+.dvHLine { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: var(--fs-sm); }
+.dvH.superseded .hwT, .dvH.void .hwT { color: var(--faint); text-decoration: line-through; }
+.dvHFate { color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; padding-left: 2px; }
+.dvProve code { font-size: var(--fs-xs, 12px); user-select: all; }
+.dvResult { padding: 6px 0; display: flex; flex-direction: column; gap: 2px; }
+.dvResult.ok b { color: var(--ok); }
+.dvResult.bad b { color: var(--bad); }
+.approve { display: flex; flex-direction: column; gap: 6px; }
+.approve .approveCode { max-width: 14em; padding: 6px 8px; }
+.approve .sysButtons { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 2px; }
+.approve .sysButtons > :first-child:not(:last-child) { margin-right: auto; }

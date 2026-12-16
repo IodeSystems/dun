@@ -1,0 +1,16 @@
+{
+  // The app shell (src/shell/: the landing page, the switcher's list of
+  // other systems, switchTo): its own project, so it cannot import a
+  // system's code. An import of anything outside src/shell is TS6307
+  // ("not listed within the file list of project"). docs/relay.md
+  // "Isolation: proving nothing mixes".
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "outDir": "node_modules/.tsbuild/shell",
+    "tsBuildInfoFile": "node_modules/.tsbuild/shell.tsbuildinfo"
+  },
+  "include": ["src/shell"]
+}

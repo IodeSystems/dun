@@ -1,33 +1,68 @@
 // The app's system flows (docs/relay.md "The app, hostless, and adding
-// hosts"), without React: creating a system, adding a host or a device by
-// a code it shows, joining one by a code it is given. The pairing
-// messages are internal/pairing's (Hello, Join, Done).
+// hosts", "Several systems"), without React: creating a system, adding a
+// host or a device by a code it shows, joining one by a code it is given.
+// The pairing messages are internal/pairing's (Hello, Join, Done).
 //
-// The TOTP secret: made here with the system and shown once (as a QR); the
-// app keeps it only until the first host has it, then forgets it. Adding
-// a later host, the device asks an existing host to apply the change (with
-// the person's code); that host answers with the secret, which the device
-// hands to the new host inside the pairing channel and does not keep.
+// A system is the hosts' membership log (log.ts). A new one starts here as
+// the log's first entry (a create signed by this device); its first host
+// takes the log with an entry adding it, checks the authenticator code
+// against the secret this app made, and approves its own addition. Every
+// later change is drafted, signed and approved at a host of the system
+// (SysOps: app.ts, through syscalls.ts), and the host that approved a new
+// host's addition gives back the TOTP secret, which this device hands to
+// the new host inside the pairing channel and does not keep.
+//
+// A system made before the log (its list's entries) still loads: its
+// hosts turned the list into the log's first checkpoint, and the first
+// change made with the log's calls moves them to the log for good.
 
-import { b64, equal, fromB64, type Bytes } from "./bytes";
+import { b64, equal, fromB64, random, type Bytes } from "./bytes";
 import type { DeviceKeys } from "./devkey";
 import type { PairChannel } from "./pair";
-import { base32, fromBase32, genesis, mailboxID, newTOTPSecret, nextEntry, verifyList, type Entry, type SystemState } from "./system";
+import { createChange, nextChange, type Ask, type LogCopy } from "./log";
+import type { Approval, Approved } from "./syscalls";
+import { base32, fromBase32, hotp, mailboxID, newTOTPSecret, relaySystemID, totpCounter, verifyList, type Entry } from "./system";
+
+/** A member as the app keeps it: its kind, keys (base64) and name. */
+export interface MemberRec {
+  kind: "device" | "host";
+  key: string;
+  dh: string;
+  name: string;
+}
 
 /** The app's copy of its system. */
 export interface LocalSystem {
+  v: 2;
+  /** The system's id (16 bytes, base64): its origin label is relaySystemID(id). */
+  id: string;
   name: string;
   relay: string;
   deviceName: string;
-  entries: Entry[];
+  /** Who is in it, as its hosts last said (GET /_sys/state). */
+  members: MemberRec[];
+  /** The log as this device last carried it: a new system's create, a pairing's copy. */
+  log?: LogCopy;
+  /** A system from before the log: its list, until its hosts say it moved. */
+  entries?: Entry[];
   /** base32; only until the first host has it. */
   totpPending?: string;
+  /** This device's passkey's credential id (base64), to ask for it by id. */
+  passkey?: string;
   /**
    * Hosts removed while they were off, on a relay that keeps no systems
-   * (an open one): the app gives each the list that removes it when the
+   * (an open one): the app gives each the log that removes it when the
    * relay next sees it on, so it closes and stops (app.ts deliverNotices).
    */
   notices?: { name: string; key: string; dh: string; mailbox: string }[];
+}
+
+/** A member with its keys as bytes. */
+export interface Member {
+  kind: "device" | "host";
+  key: Bytes;
+  dh: Bytes;
+  name: string;
 }
 
 export interface HostRef {
@@ -37,16 +72,43 @@ export interface HostRef {
   mailbox: string;
 }
 
-export async function hostsOf(s: SystemState): Promise<HostRef[]> {
+export const membersOf = (sys: Pick<LocalSystem, "members">): Member[] => sys.members.map((m) => ({ kind: m.kind, key: fromB64(m.key), dh: fromB64(m.dh), name: m.name }));
+
+export async function hostsOf(sys: Pick<LocalSystem, "members">): Promise<HostRef[]> {
   const out: HostRef[] = [];
-  for (const m of s.members) if (m.kind === "host") out.push({ name: m.name, key: m.key, dh: m.dh, mailbox: await mailboxID(m.key) });
+  for (const m of membersOf(sys)) if (m.kind === "host") out.push({ name: m.name, key: m.key, dh: m.dh, mailbox: await mailboxID(m.key) });
   return out;
 }
 
-export async function createSystem(name: string, deviceName: string, keys: DeviceKeys, relay: string): Promise<{ sys: LocalSystem; secret: Bytes }> {
-  const g = await genesis(name, deviceName, keys.sign, keys.dh.pub);
+const rec = (m: { kind: "device" | "host"; key: Uint8Array; dh: Uint8Array; name: string }): MemberRec => ({ kind: m.kind, key: b64(m.key), dh: b64(m.dh), name: m.name });
+
+/** The record as this app kept it before the log (v1: the list's entries), made a v2 one. */
+export async function upgrade(old: any): Promise<LocalSystem> {
+  if (old?.v === 2) return old as LocalSystem;
+  const entries: Entry[] = old.entries ?? [];
+  if (!entries.length) throw new Error("a system with no entries");
+  let members: MemberRec[];
+  try {
+    members = (await verifyList(entries)).members.map(rec);
+  } catch {
+    // Before its first host the list has only this device's entry, unattested.
+    const g = entries[0];
+    members = [{ kind: "device", key: g.key, dh: g.dh, name: g.name }];
+  }
+  const out: LocalSystem = { v: 2, id: entries[0].system, name: old.name, relay: old.relay, deviceName: old.deviceName, members, entries };
+  if (old.totpPending) out.totpPending = old.totpPending;
+  if (old.notices) out.notices = old.notices;
+  return out;
+}
+
+/** A new system: its id (given, from the address the landing page chose, or new), this device, and its authenticator's secret. */
+export async function createSystem(name: string, deviceName: string, keys: DeviceKeys, relay: string, id: Bytes = random(16)): Promise<{ sys: LocalSystem; secret: Bytes }> {
+  const create = await createChange(id, name, deviceName, keys.sign, keys.dh.pub);
   const secret = newTOTPSecret();
-  return { sys: { name, relay, deviceName, entries: [g], totpPending: base32(secret) }, secret };
+  return {
+    sys: { v: 2, id: b64(id), name, relay, deviceName, members: [{ kind: "device", key: b64(keys.sign.pub), dh: b64(keys.dh.pub), name: deviceName }], log: { entries: [create] }, totpPending: base32(secret) },
+    secret,
+  };
 }
 
 /** internal/pairing.Hello */
@@ -56,172 +118,161 @@ export interface Hello {
   name: string;
   sign: string;
   dh: string;
+  /** A device's: the origin label of the page it joins from ("" none), so a code typed at another system's address is refused before anything changes. */
+  label?: string;
 }
 
-/** A host's /_sys/ calls, through its tunnel. */
-export type SysCall = (host: HostRef, path: string, body?: unknown) => Promise<any>;
+/** A change made at a host of the system (app.ts): drafted, signed, proposed and approved there. */
+export interface SysOps {
+  /** Makes ask with approval a at a host that is on; the host's answer and its mailbox. */
+  change(ask: Ask, a: Approval): Promise<{ approved: Approved; at: string }>;
+  /** The log of the host at mailbox. */
+  logAt(mailbox: string): Promise<LogCopy>;
+  /** Carries log to the system's hosts that are on. */
+  carry(log: LogCopy): Promise<void>;
+}
 
 export interface Pending {
   hello: Hello;
-  /** Confirms with the authenticator code; resolves with the system after. name renames the newcomer first (its hostname, as it said, else). */
-  confirm(code: string, name?: string): Promise<LocalSystem>;
+  /** The system has no host yet: this is its first, approved by the code this app checks (confirmFirst). */
+  first: boolean;
+  /** The change that admits it, under name (its own, as it said, else). */
+  ask(name?: string): Ask;
+  /** The first host: the code (checked here first), and its name. */
+  confirmFirst(code: string, name?: string): Promise<LocalSystem>;
+  /** A later host or a device: the change approved (by the Approve window, at mailbox at), then the join. */
+  join(done: { approved: Approved; at: string }, a: Approval, name?: string): Promise<LocalSystem>;
+  /** Admits the newcomer's key on an invite-only relay first (before its change is drafted). */
+  admit(): Promise<void>;
+  /** Both steps: makes the change with approval a, then joins it. */
+  confirm(a: Approval, name?: string): Promise<LocalSystem>;
   refuse(why?: string): Promise<void>;
 }
 
-async function applyEverywhere(sys: LocalSystem, entry: Entry, code: string, call: SysCall): Promise<{ entries: Entry[]; secret?: Bytes }> {
-  const st = await verifyList(sys.entries);
-  const hosts = await hostsOf(st);
-  let got: { entries: Entry[]; secret?: Bytes } | null = null;
-  const errors: string[] = [];
-  for (const h of hosts) {
-    try {
-      const r = await call(h, "/_sys/change", { entry, totp: code });
-      if (r.error) throw new Error(r.error);
-      if (!got) got = { entries: r.entries, secret: r.totp_secret ? fromB64(r.totp_secret) : undefined };
-    } catch (e) {
-      errors.push(`${h.name}: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
-  if (!got) throw new Error(errors.join("; ") || "no host of the system answered");
-  return got;
-}
-
 /**
- * The side that showed the code: reads who arrived and waits for the person's confirmation.
+ * The side that showed the code: reads who arrived and waits for the person's approval.
  * vouch admits the newcomer's key on an invite-only relay (admit.ts) before it is told it joined, so a new host's first dial is not refused.
  */
-export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: DeviceKeys, call: SysCall, save: (s: LocalSystem) => Promise<void>, vouch?: (members: Bytes[]) => Promise<void>): Promise<Pending> {
+export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: DeviceKeys, ops: SysOps, save: (s: LocalSystem) => Promise<void>, vouch?: (members: Bytes[]) => Promise<void>): Promise<Pending> {
   const hello = await ch.recv<Hello>();
   if (hello.t !== "hello" || (hello.kind !== "host" && hello.kind !== "device")) throw new Error("the other side said something else");
   const m = { kind: hello.kind, key: fromB64(hello.sign), dh: fromB64(hello.dh), name: hello.name };
-  return {
+  const first = !sys.members.some((x) => x.kind === "host");
+  const named = (name?: string) => (name?.trim() ? name.trim() : m.name);
+  const ask = (name?: string): Ask => ({ op: "add", kind: m.kind, key: b64(m.key), dh: b64(m.dh), name: named(name) });
+  if (hello.kind === "device" && hello.label && hello.label !== (await relaySystemID(sys.id))) {
+    await ch.send({ t: "refuse", error: "this code is for another system: open the address this device shows, then type it there" });
+    ch.close();
+    throw new Error(`${m.name} typed the code at another system's address: nothing was added. It must open this system's address.`);
+  }
+  if (sys.members.some((x) => equal(fromB64(x.key), m.key) || equal(fromB64(x.dh), m.dh))) {
+    await ch.send({ t: "refuse", error: "a member of the system already" });
+    ch.close();
+    throw new Error(`${m.name} is a member of the system already`);
+  }
+  const finish = async (log: LogCopy | undefined, name: string) => {
+    const next: LocalSystem = { ...sys, members: [...sys.members, rec({ ...m, name })] };
+    if (log) next.log = log;
+    if (m.kind === "host") delete next.totpPending; // a host has it now
+    delete next.entries;
+    await save(next);
+    return next;
+  };
+  const p: Pending = {
     hello,
+    first,
+    ask,
     async refuse(why = "the person refused it in the app") {
       await ch.send({ t: "refuse", error: why });
       ch.close();
     },
-    async confirm(code: string, name?: string) {
-      if (name?.trim()) m.name = name.trim();
+    async confirmFirst(code: string, name?: string) {
       try {
-        const entry = await nextEntry(sys.entries, "add", m, keys.sign);
-        await verifyList([...sys.entries, entry], 1);
-        // Admitted on the relay first: if the relay refuses, nothing has changed.
-        if (vouch) await vouch([m.key]);
-        let entries: Entry[];
-        let secret: Bytes | undefined;
-        const st = await verifyList(sys.entries);
-        if (st.members.some((x) => x.kind === "host")) {
-          const r = await applyEverywhere(sys, entry, code, call);
-          entries = r.entries;
-          secret = r.secret;
-        } else {
-          if (hello.kind === "device") throw new Error("add a host first: a host checks the authenticator code for every change");
-          if (!sys.totpPending) throw new Error("this app has no authenticator secret to give the host");
-          entries = [...sys.entries, entry];
-          secret = fromBase32(sys.totpPending);
-        }
-        if (hello.kind === "host") {
-          if (!secret) throw new Error("no authenticator secret for the new host");
-          await ch.send({ t: "join", entries, totp_secret: b64(secret), totp: code, relay: sys.relay });
-          secret.fill(0);
-        } else await ch.send({ t: "join", entries, relay: sys.relay });
-        const done = await ch.recv<{ t: string; entries?: Entry[]; error?: string }>();
-        if (done.t !== "done") throw new Error(done.error || "the other side could not join");
-        // A host answers with its attestation; a device with the list it took.
-        const final = hello.kind === "host" && done.entries ? done.entries : entries;
-        await verifyList(final);
-        const next: LocalSystem = { ...sys, entries: final };
-        if (hello.kind === "host") delete next.totpPending; // a host has it now
-        await save(next);
-        // Hosts that have not seen the new entry (the first host joining
-        // attested its own addition) take it by sync; in the background: a
-        // host that is offline takes it when it next serves the list.
-        const hosts = (await hostsOf(await verifyList(final))).filter((h) => !equal(h.key, m.key));
-        void Promise.allSettled(hosts.map((h) => call(h, "/_sys/sync", { entries: final })));
-        return next;
+        if (!first) throw new Error("the system has hosts: approve it at one of them");
+        if (hello.kind === "device") throw new Error("add a host first: a host checks the authenticator code for every change");
+        if (!sys.totpPending) throw new Error("this app has no authenticator secret to give the host");
+        const log: LogCopy = sys.log?.entries?.length ? sys.log : { entries: [await createChange(fromB64(sys.id), sys.name, sys.deviceName, keys.sign, keys.dh.pub)] };
+        const add = await nextChange(log, { op: "add", kind: "host", key: b64(m.key), dh: b64(m.dh), name: named(name), at: Date.now() }, keys.sign);
+        if (vouch) await vouch([m.key]); // admitted on the relay first: if the relay refuses, nothing has changed
+        const secret = fromBase32(sys.totpPending);
+        await ch.send({ t: "join", log: { checkpoint: log.checkpoint, entries: [...(log.entries ?? []), add] }, totp_secret: b64(secret), totp: code, relay: sys.relay });
+        secret.fill(0);
+        const done = await ch.recv<{ t: string; log?: LogCopy; error?: string }>();
+        if (done.t !== "done") throw new Error(done.error || "the host could not join");
+        return await finish(done.log, named(name));
       } finally {
         ch.close();
       }
     },
+    async join(made: { approved: Approved; at: string }, a: Approval, name?: string) {
+      try {
+        const log = await ops.logAt(made.at);
+        if (hello.kind === "host") {
+          const s = made.approved.totp_secret;
+          if (!s) throw new Error("the host that approved it gave no authenticator secret for the new host (update dun-acp on it)");
+          const secret = fromB64(s);
+          // The new host checks the code against the secret: the person's, or (approved with a passkey) the one it shows now.
+          const code = "totp" in a ? a.totp : await hotp(secret, totpCounter(Date.now() / 1000));
+          await ch.send({ t: "join", log, totp_secret: b64(secret), totp: code, relay: sys.relay });
+          secret.fill(0);
+        } else {
+          const members = [...sys.members, rec({ ...m, name: named(name) })];
+          await ch.send({ t: "join", log, relay: sys.relay, system: { id: sys.id, name: sys.name, members } });
+        }
+        const done = await ch.recv<{ t: string; log?: LogCopy; error?: string }>();
+        if (done.t !== "done") throw new Error(done.error || "the other side could not join");
+        // The system's other hosts learn of a new host from the log it now holds (they refuse a tunnel from a key they do not know).
+        if (hello.kind === "host" && done.log) void ops.carry(done.log).catch(() => {});
+        return await finish(done.log ?? log, named(name));
+      } finally {
+        ch.close();
+      }
+    },
+    async admit() {
+      if (vouch) await vouch([m.key]);
+    },
+    async confirm(a: Approval, name?: string) {
+      if (first) {
+        if (!("totp" in a)) throw new Error("the first host is approved with the authenticator's code");
+        return p.confirmFirst(a.totp, name);
+      }
+      await p.admit();
+      let made: { approved: Approved; at: string };
+      try {
+        made = await ops.change(ask(name), a);
+      } catch (e) {
+        ch.close();
+        throw e;
+      }
+      return p.join(made, a, name);
+    },
   };
+  return p;
 }
 
-/** No host of the system is on to check the authenticator code. */
+/** No host of the system is on to approve a change. */
 export class NoHostError extends Error {}
 
-/** A member to remove, as the list names it. */
-export interface MemberRef {
-  kind: "device" | "host";
-  key: Uint8Array;
-  dh: Uint8Array;
-  name: string;
-}
-
-/**
- * Removes a host or a device (docs/relay.md "Removing a host or a
- * device"): this device signs the remove entry; one host that is on
- * checks the authenticator code, applies and attests it (another host
- * than the one removed when one is on, so a dead host can be removed);
- * the other hosts that are on take the attested list by sync, the
- * removed host too, which then closes its tunnels and stops. A host that
- * is off takes it when it next serves the list. up: whether a host's
- * tunnel is open now. A wrong code is the host's answer, and is not tried
- * on another.
- */
-export async function removeFromSystem(sys: LocalSystem, m: MemberRef, code: string, keys: DeviceKeys, call: SysCall, up: (h: HostRef) => boolean): Promise<{ sys: LocalSystem; by: HostRef; told: HostRef[] }> {
-  const st = await verifyList(sys.entries);
-  const entry = await nextEntry(sys.entries, "remove", m, keys.sign);
-  await verifyList([...sys.entries, entry], 1); // no such member, or the last device: refused here
-  const hosts = await hostsOf(st);
-  const others = hosts.filter((h) => !equal(h.key, m.key) && up(h));
-  const self = hosts.filter((h) => equal(h.key, m.key) && up(h));
-  const order = [...others, ...self];
-  if (!order.length)
-    throw new NoHostError(
-      hosts.length <= 1 && m.kind === "host"
-        ? `${m.name} is this system's only host, and it is not on: a host checks the authenticator code for every change. Bring it back (restart dun-acp on it) to remove it, or add another host first.`
-        : "No host of this system is on to check the authenticator code: bring one back (restart dun-acp on it), then try again.",
-    );
-  let got: { entries: Entry[]; by: HostRef } | null = null;
-  const errors: string[] = [];
-  for (const h of order) {
-    let r: any;
-    try {
-      r = await call(h, "/_sys/change", { entry, totp: code });
-    } catch (e) {
-      errors.push(`${h.name}: ${e instanceof Error ? e.message : String(e)}`);
-      continue; // the tunnel broke: another host
-    }
-    if (r?.error) throw new Error(`${h.name}: ${r.error}`);
-    got = { entries: r.entries, by: h };
-    break;
-  }
-  if (!got) throw new Error(errors.join("; ") || "no host of the system answered");
-  const after = await verifyList(got.entries);
-  if (after.members.some((x) => equal(x.key, m.key))) throw new Error(`${got.by.name} answered with a list that still has ${m.name}`);
-  const next: LocalSystem = { ...sys, entries: got.entries };
-  const rest = hosts.filter((h) => h !== got!.by && up(h));
-  const told: HostRef[] = [got.by];
-  await Promise.allSettled(
-    rest.map(async (h) => {
-      const r = await call(h, "/_sys/sync", { entries: got!.entries });
-      if (!r?.error) told.push(h);
-    }),
-  );
-  return { sys: next, by: got.by, told };
-}
-
-/** The side that typed the code: a new device joining. */
-export async function joinAsDevice(ch: PairChannel, keys: DeviceKeys, deviceName: string): Promise<LocalSystem> {
+/** The side that typed the code: a new device joining. label: this origin's system label, when it has one (the system must be that one). */
+export async function joinAsDevice(ch: PairChannel, keys: DeviceKeys, deviceName: string, label?: string): Promise<LocalSystem> {
   try {
-    await ch.send({ t: "hello", kind: "device", name: deviceName, sign: b64(keys.sign.pub), dh: b64(keys.dh.pub) });
-    const j = await ch.recv<{ t: string; entries?: Entry[]; relay?: string; error?: string }>();
-    if (j.t !== "join" || !j.entries || !j.relay) throw new Error(j.error || "the other device refused");
-    const st = await verifyList(j.entries);
-    const me = st.members.find((m) => m.kind === "device" && b64(m.key) === b64(keys.sign.pub));
-    if (!me) throw new Error("the list does not include this device");
-    await ch.send({ t: "done", entries: j.entries });
-    return { name: st.name, relay: j.relay, deviceName, entries: j.entries };
+    await ch.send({ t: "hello", kind: "device", name: deviceName, sign: b64(keys.sign.pub), dh: b64(keys.dh.pub), label: label ?? "" });
+    const j = await ch.recv<{ t: string; entries?: Entry[]; log?: LogCopy; system?: { id: string; name: string; members: MemberRec[] }; relay?: string; error?: string }>();
+    if (j.t !== "join" || !j.relay || (!j.entries && !j.system)) throw new Error(j.error || "the other device refused");
+    let sys: LocalSystem;
+    if (j.system) {
+      const me = j.system.members.find((m) => m.kind === "device" && m.key === b64(keys.sign.pub) && m.dh === b64(keys.dh.pub));
+      if (!me) throw new Error("the system's members do not include this device");
+      sys = { v: 2, id: j.system.id, name: j.system.name, relay: j.relay, deviceName, members: j.system.members };
+      if (j.log) sys.log = j.log;
+    } else {
+      const st = await verifyList(j.entries!);
+      if (!st.members.some((m) => m.kind === "device" && b64(m.key) === b64(keys.sign.pub))) throw new Error("the list does not include this device");
+      sys = { ...(await upgrade({ name: st.name, relay: j.relay, deviceName, entries: j.entries })), deviceName };
+    }
+    if (label && (await relaySystemID(sys.id)) !== label) throw new Error("that code is for another system: open it at that system's own address");
+    await ch.send({ t: "done", entries: j.entries, log: j.log });
+    return sys;
   } catch (e) {
     try {
       await ch.send({ t: "error", error: String(e) });
