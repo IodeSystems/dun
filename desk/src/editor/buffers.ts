@@ -13,6 +13,7 @@ import { oneDark } from "@codemirror/theme-one-dark";
 import { vim } from "@replit/codemirror-vim";
 import { fileKey } from "../hosts";
 import * as store from "../store";
+import { isMarkdown, markdownDecorations } from "./markdown";
 import { incoming, insertedRanges, textOf } from "./merge";
 import { basename, filesURL, readFile, takeLine, writeFile, type FileText } from "./open";
 import { bump, hooks, vimOn, type BufferStatus } from "./state";
@@ -47,6 +48,12 @@ export interface Change {
   sessionId?: string;
 }
 
+/** How an editor shows its text. "rendered" hides markdown's syntax markers
+ * and styles the elements; "raw" is plain text. Both modes edit the same
+ * document — the switch is display-only, so edits survive it. Only markdown
+ * files (isMarkdown) have a mode; every other file is "raw" and offers none. */
+export type EditorMode = "rendered" | "raw";
+
 export class Buffer {
   state: EditorState | null = null;
   view: EditorView | null = null;
@@ -68,12 +75,30 @@ export class Buffer {
   private lang = new Compartment();
   private vimC = new Compartment();
   private merge = new Compartment();
+  private mdC = new Compartment();
+  private mode_: EditorMode;
 
   constructor(
     readonly host: string,
     readonly path: string,
   ) {
+    this.mode_ = isMarkdown(path) ? "rendered" : "raw";
     this.loaded = this.load();
+  }
+
+  /** The buffer's mode: markdown files open rendered, others raw. */
+  mode(): EditorMode {
+    return this.mode_;
+  }
+
+  /** Switches a markdown buffer between rendered and raw. Display-only: the
+   * document is untouched, so edits survive the switch. Not markdown: does
+   * nothing — there is no mode to offer. */
+  setMode(m: EditorMode) {
+    if (!isMarkdown(this.path) || m === this.mode_) return;
+    this.mode_ = m;
+    if (this.state) this.dispatch({ effects: this.mdC.reconfigure(m === "rendered" ? markdownDecorations() : []) });
+    bump();
   }
 
   status(): BufferStatus {
@@ -118,6 +143,7 @@ export class Buffer {
       oneDark,
       this.lang.of([]),
       this.merge.of([]),
+      this.mdC.of(this.mode_ === "rendered" ? markdownDecorations() : []),
       flashField,
       keymap.of([{ key: "Mod-s", preventDefault: true, run: () => (void this.save(), true) }]),
       EditorView.theme({ "&": { height: "100%" }, ".cm-scroller": { fontFamily: "var(--mono, ui-monospace, monospace)" } }),
