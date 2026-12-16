@@ -151,3 +151,28 @@ func TestSkillCommands_WornMarked(t *testing.T) {
 		}
 	}
 }
+
+// With the engine's /skill, a worn skill's command names /skill drop, the
+// person's way to take it off (cmd/dun/skillcmd.go).
+func TestSkillCommands_WornNamesDrop(t *testing.T) {
+	eng := &proto.Commands{Items: []proto.CommandSpec{{Name: "skill", Usage: "[<name> [text] | drop <name>]", Description: "skills"}}}
+	out := commandList(eng, nil, []proto.Skill{{Name: "tdd", Description: "test first", Worn: true}, {Name: "plain", Description: "p"}})
+	seen := 0
+	for _, c := range out {
+		switch c.Name {
+		case "tdd":
+			seen++
+			if !strings.HasPrefix(c.Description, "(worn; /skill drop tdd takes it off) ") {
+				t.Errorf("worn: %q", c.Description)
+			}
+		case "plain":
+			seen++
+			if strings.Contains(c.Description, "drop") {
+				t.Errorf("not worn: %q", c.Description)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("commands: %+v", out)
+	}
+}

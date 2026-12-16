@@ -1,7 +1,10 @@
 package harness
 
 import (
+	"fmt"
 	"strings"
+
+	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/planfile"
 )
@@ -12,7 +15,20 @@ import (
 // never a refusal.
 func (r *Harness) lint() string {
 	r = r.root()
-	lines := planfile.Lint(r.currentPlan())
+	pl := r.currentPlan()
+	lines := planfile.Lint(pl)
+	// A step's skills (planfile.MetaSkills) that its sub-agent could not
+	// wear: dunctl plan add refuses them, a file edit is warned.
+	for _, n := range pl.Nodes {
+		if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
+			continue
+		}
+		for _, k := range planfile.Skills(n) {
+			if _, err := r.wearable(k); err != nil {
+				lines = append(lines, fmt.Sprintf("step %s: skills: %s: %v; a sub-agent is not started on it until that is fixed", n.ID, k, err))
+			}
+		}
+	}
 	r.control.mu.Lock()
 	defer r.control.mu.Unlock()
 	if r.control.linted == nil {

@@ -84,7 +84,8 @@ func commandList(c *proto.Commands, dund []proto.CommandSpec, skills []proto.Ski
 	}
 	// The engine's /skill (since 2026-12-09) is the one /skill; an older
 	// engine's list has none, and the bridge offers its own.
-	if !taken["skill"] {
+	engineSkill := taken["skill"]
+	if !engineSkill {
 		out = append(out, sdk.AvailableCommand{Name: "skill", Input: hint("<name> [text]"),
 			Description: "use a skill: /skill <name> [what for]; alone, lists them"})
 		taken["skill"] = true
@@ -98,7 +99,12 @@ func commandList(c *proto.Commands, dund []proto.CommandSpec, skills []proto.Ski
 		if k.UserOnly {
 			d += " (a skill only you start)"
 		}
-		if k.Worn {
+		switch {
+		case k.Worn && engineSkill:
+			// The person takes it off with the engine's /skill drop
+			// (cmd/dun/skillcmd.go): said where the editor shows the skill.
+			d = "(worn; /skill drop " + k.Name + " takes it off) " + d
+		case k.Worn:
 			d = "(worn) " + d
 		}
 		out = append(out, sdk.AvailableCommand{Name: name, Description: d, Input: hint("[what for]")})

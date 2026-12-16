@@ -35,6 +35,7 @@ type goPick struct {
 	id, title           string
 	step                string // the step's effort as written: "2.5"
 	tier, model, effort string
+	skills              []string // the step's skills field: what its sub-agent wears
 }
 
 // goLeft is an eligible step go does not start now, and why.
@@ -170,12 +171,17 @@ func (r *Harness) goPick(n *taskgraph.Node) goPick {
 		t = tier + " (no model: child default)"
 	}
 	return goPick{id: n.ID, title: n.Title, step: n.Effort, tier: t, model: c.ModelName(orStr(r.cfg.Endpoint.Model, "the session's model")),
-		effort: orStr(c.Effort.Wanted, "inherited")}
+		effort: orStr(c.Effort.Wanted, "inherited"), skills: planfile.Skills(n)}
 }
 
-// line is the pick in one line: "step 2 · title · 2.5 → medium: m on gw, effort high".
+// line is the pick in one line: "step 2 · title · 2.5 → medium: m on gw,
+// effort high", then ", wearing <skills>" when the step names skills.
 func (p goPick) line() string {
-	return fmt.Sprintf("step %s · %s · %s → %s: %s, effort %s", p.id, p.title, p.step, p.tier, p.model, p.effort)
+	l := fmt.Sprintf("step %s · %s · %s → %s: %s, effort %s", p.id, p.title, p.step, p.tier, p.model, p.effort)
+	if len(p.skills) > 0 {
+		l += ", wearing " + strings.Join(p.skills, ", ")
+	}
+	return l
 }
 
 // planGo is `dunctl plan go`: dry, the list only; else each pick is started

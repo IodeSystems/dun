@@ -246,17 +246,19 @@ func OwnCommands(iso string) []proto.CommandSpec {
 				"/provider login [name] is /login; /provider logout <name> is /logout. /model picks a model from any of them."},
 		{Name: "logout", Usage: "<provider>", Group: "setup",
 			Description: "log out of an AI service: forget its address and key"},
-		{Name: "skill", Usage: "[<name> [text] | on|off|unset <name|glob> [--global|--project|--session] | mode listed|surfaced|unset [--scope] | drafts | show|approve|reject <draft> [--global]]", Group: "tools",
-			Choices: choices("on", "switch a skill (or a glob of them) on: on <name|glob> [--global|--project|--session]",
+		{Name: "skill", Usage: "[<name> [text] | drop <name> | on|off|unset <name|glob> [--global|--project|--session] | mode listed|surfaced|unset [--scope] | drafts | show|approve|reject <draft> [--global]]", Group: "tools",
+			Choices: choices("drop", "take off a skill the agent wears: drop <name> (the list marks the worn)",
+				"on", "switch a skill (or a glob of them) on: on <name|glob> [--global|--project|--session]",
 				"off", "switch a skill off: the model may not load it",
 				"unset", "a skill's switch at a scope, back to the one below",
 				"mode", "listed (every skill's line in every request) or surfaced (when a turn fits): mode listed|surfaced|unset [--scope]",
 				"drafts", "the skills extraction drafted, to review",
 				"show", "one draft: show <draft>", "approve", "make a draft a skill in .dun/skills (--global: ~/.dun/skills)",
 				"reject", "drop a draft"),
-			Description: "skills: alone, each one on or off, its source and the mode; <name> [text] asks the model to use one; on/off/unset and mode switch them; drafts, approve, reject review what extraction drafted",
+			Description: "skills: alone, each one on or off, its source and the mode; <name> [text] asks the model to use one; drop <name> takes off one the agent wears; on/off/unset and mode switch them; drafts, approve, reject review what extraction drafted",
 			Help: "/skill alone lists the skills (~/.dun/skills, .dun/skills, ~/.claude/skills, MCP servers): each one on or off and where that was decided, its source, and the mode. The TUI opens it as a list to filter and switch; another client gets it as text.\n" +
 				"/skill <name> [text] asks the model to use that skill, for the text; part of a name lists the matches. A skill named like a word below is used, not that word.\n" +
+				"/skill drop <name> takes off a skill the agent wears (dunctl skill use put it on): its text leaves the agent's instructions from its next turn on, and the agent is told. The list marks the worn.\n" +
 				"/skill on|off|unset <name|glob> [--global|--project|--session] switches skills (this session when no scope is given); /skill mode listed|surfaced|unset [--scope] sets how the model learns of them.\n" +
 				"/skill drafts lists what skill extraction drafted; show, approve (--global: ~/.dun/skills) and reject review one."},
 		{Name: "status", Group: "session",

@@ -637,8 +637,18 @@ func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 	if err := checkCall(d); err != nil {
 		return "", err
 	}
-	// The skills it is to wear, known before it starts or queues.
+	// The skills it is to wear, known before it starts or queues: the
+	// step's skills field (planfile.MetaSkills), then the call's --skill.
 	var skills []string
+	for _, n := range planfile.Skills(s) {
+		if slices.Contains(skills, n) {
+			continue
+		}
+		if _, err := h.wearable(n); err != nil {
+			return "", fmt.Errorf("step %s's skills: %s: %w (fix the step's skills: line, or switch the skill on)", id, n, err)
+		}
+		skills = append(skills, n)
+	}
 	for _, n := range d.skills {
 		if n = strings.TrimSpace(n); n == "" || slices.Contains(skills, n) {
 			continue

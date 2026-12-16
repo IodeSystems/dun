@@ -329,7 +329,7 @@ rev.
 ## Commands (through bash)
 
 ```
-dunctl plan add "<title>" --effort 1.0-3.9|low|medium|high|… --needs 1,2 --done-when '`<command>` <check>' [--files a.go,pkg/] [--risks "<risk>"] [--report "<what to report>"] [< body.md|--note "<text>"]
+dunctl plan add "<title>" --effort 1.0-3.9|low|medium|high|… --needs 1,2 --done-when '`<command>` <check>' [--files a.go,pkg/] [--risks "<risk>"] [--skills <name>[,<name>]] [--report "<what to report>"] [< body.md|--note "<text>"]
 dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
 dunctl plan needs N --set 1,3|none      (replace step N's needs)
 dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
@@ -422,6 +422,23 @@ The person sees a dim line per change (`◆ wearing the skill …`; the engine's
 `notification` kind `skill`), the worn ones in `/skill` and the catalog (`proto.Skill.worn`).
 `dunctl agent run --skill a,b` starts a sub-agent wearing them (`Config.WearSkills`); a
 child does not inherit its parent's. The person's `/<name>` keeps its meaning: one turn.
+
+**The person takes one off**: `/skill drop <name>` (the TUI, an ACP editor; the engine's
+`skill` control, `cmd/dun/skillcmd.go`, `harness.DropSkill`) removes it from the record and
+the system prompt from the agent's next turn on, and the agent is told with that turn (an
+aside, `[skill] The user took off the skill …`), so it does not put it back on its reading
+of the old `use` result. The answer is the person's one line; no `◆` line beside it. The
+catalog is sent again, so the worn marks follow. What is worn: `/skill`'s list (`· worn`
+per row and a `worn:` line in the engine's text), the TUI's `/skill drop ` completion
+(the worn skills only), an editor's command list.
+
+**A plan step's skills** (`skills: a, b`, docs/plan-format.md): `dunctl plan go`, conduct
+and `dunctl agent run --step N` start the step's sub-agent wearing them, the step's first,
+then the run's `--skill`; `plan go --dry` names them. `dunctl plan add --skills a,b`
+refuses a name that is not a skill in reach, off, or the user's own, and adds nothing; a
+field written into the file (an edit, `plan import`) is not refused but warned in the Plan
+check, and a dispatch of that step is refused with the same reason until it is fixed or
+the skill is on. The main agent working the step wears nothing for it.
 
 #### Skill extraction
 

@@ -39,7 +39,7 @@ effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · needs: 1,2 · files: what
 done when: <a command in backticks that fails until the step is done: ` + "`go test ./x`" + ` passes; test behaviour, not that a file exists>
 account: <for done> / reason: <for block or drop> · for [!]: blocked by: you|<a person>|step N|child N (only "you" is waiting on you) · ready when: <what unblocks it>
 
-agent: main|sub (default main: the step is yours to work; sub hands it to a sub-agent) · isolation: shared|worktree (default shared)
+agent: main|sub (default main: the step is yours to work; sub hands it to a sub-agent) · isolation: shared|worktree (default shared) · skills: <name>, <name> (its sub-agent wears them; dunctl skill ls)
 <free body: context, links, notes>
 agent: sub is the signal a step can go to a sub-agent: dunctl plan go gives the ready ones to agents, up to agents.max
 (dunctl plan set-agent-max <n>), as many at once as needs: and files: allow; dunctl agent run --step N starts one.
@@ -48,7 +48,7 @@ reopens a step. owner is dun's: never write it (parent: dun gave the step to you
 `
 
 // Form is the form a plan's problems point to.
-const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, risks, files, provides), a blank line, the body.`
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides), a blank line, the body.`
 
 // Box is a status's box character.
 func Box(s taskgraph.Status) string {
@@ -90,6 +90,14 @@ const (
 	MetaIsolation = "isolation"
 )
 
+// The skills a sub-agent on the step starts wearing (docs/plan-format.md
+// "skills"; docs/sessions.md "Skills"), a comma list: dunctl plan go and
+// dunctl agent run --step N start the step's sub-agent wearing them, as
+// agent run --skill does. The names are checked against the session's
+// skills where dun knows them (dunctl plan add refuses an unknown or off
+// one; a file edit gets a Plan check warning; a dispatch refuses).
+const MetaSkills = "skills"
+
 // A blocked step's blocker, as fields rather than words in its reason
 // (Carl 2026-12-15, i_1m9y3x3xp65t1qjcac5hfs): blocked by is who or what it
 // waits on ("you", the person; a name; "step N"; "child N"), and ready when
@@ -102,7 +110,7 @@ const (
 )
 
 // dunFields are the fields this layer reads and writes beside taskgraph's.
-var dunFields = []string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAgent, MetaIsolation, MetaRisks, MetaFiles, MetaProvides}
+var dunFields = []string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAgent, MetaIsolation, MetaSkills, MetaRisks, MetaFiles, MetaProvides}
 
 // BlockedBy is who or what the node waits on ("" none given).
 func BlockedBy(n *taskgraph.Node) string { return meta(n, MetaBlockedBy) }
@@ -162,6 +170,10 @@ func Agent(n *taskgraph.Node) string {
 	}
 	return "main"
 }
+
+// Skills is the node's skills field: the skills its sub-agent wears (nil:
+// none given).
+func Skills(n *taskgraph.Node) []string { return List(meta(n, MetaSkills)) }
 
 // Isolation is the node's isolation field ("" the step names none: the
 // session's conduct isolation applies).

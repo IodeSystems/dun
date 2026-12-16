@@ -25,7 +25,7 @@ import (
 // /skill, /login, /logout and /provider are the engine's, so an ACP editor
 // is offered them (Carl 2026-12-09).
 func TestCommandList_LoginSkill(t *testing.T) {
-	want := map[string]string{"skill": "on,off,unset,mode,drafts,show,approve,reject", "login": "", "logout": "", "provider": "list,login,logout"}
+	want := map[string]string{"skill": "drop,on,off,unset,mode,drafts,show,approve,reject", "login": "", "logout": "", "provider": "list,login,logout"}
 	for _, c := range enginecmd.CommandList(nil, "").Items {
 		w, ok := want[c.Name]
 		if !ok {
@@ -389,5 +389,44 @@ func TestEngineLoginForm_KeyStaysOut(t *testing.T) {
 		if strings.Contains(string(sess), secret) {
 			t.Errorf("the session file holds %s", secret)
 		}
+	}
+}
+
+// /skill drop <name>: the person takes off a skill the agent wears; the
+// list marks the worn and names the way off.
+func TestSkillControl_Drop(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("DUN_HOME", filepath.Join(home, ".dun"))
+	sk := filepath.Join(home, ".dun", "skills", "review")
+	if err := os.MkdirAll(sk, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sk, "SKILL.md"), []byte("---\nname: review\ndescription: review a diff\n---\nbody"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ws := t.TempDir()
+	h, err := harness.Start(context.Background(), harness.Config{Workspace: ws, NonInteractive: true,
+		SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Exec: &harness.HostShell{Dir: ws}, WearSkills: []string{"review"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	if msg, _, _ := skillControl(h, ""); !strings.Contains(msg, "review · user — review a diff · worn") || !strings.Contains(msg, "worn: review") {
+		t.Errorf("/skill: %q", msg)
+	}
+	msg, use, changed := skillControl(h, "drop review")
+	if use != "" || !changed || !strings.Contains(msg, "took off the skill review") {
+		t.Errorf("/skill drop review: %q %q %v", msg, use, changed)
+	}
+	if w := h.WornSkills(); len(w) != 0 {
+		t.Errorf("still worn: %v", w)
+	}
+	if msg, _, changed = skillControl(h, "drop review"); changed || !strings.Contains(msg, "wears no skill") {
+		t.Errorf("drop again: %q", msg)
+	}
+	if msg, _, _ = skillControl(h, ""); strings.Contains(msg, "· worn") || strings.Contains(msg, "worn: ") {
+		t.Errorf("after drop: %q", msg)
 	}
 }

@@ -16,7 +16,8 @@ import (
 // <mode|unset> [--scope], the skill switches the TUI's list changes
 // (switchesengine.go); <name> [text], the turn that uses it
 // (harness.SkillUse), sent back as a prompt event for the client to send
-// as the person's message, as an MCP prompt is. drafts, show, approve and
+// as the person's message, as an MCP prompt is; drop <name>, the person
+// takes off a skill the agent wears (harness.DropSkill). drafts, show, approve and
 // reject are the drafts' (skilldrafts, routeSlash). The TUI keeps its list
 // and its own /skill <name>.
 
@@ -40,6 +41,19 @@ func skillControl(h *harness.Harness, action string) (msg, use string, changed b
 	f := strings.Fields(action)
 	if len(f) == 0 || len(f) == 1 && (f[0] == "list" || f[0] == "info") && !has(f[0]) {
 		return skillsText(v, h.WornSkills(), h.SkippedSkills()), "", false
+	}
+	// drop <name>: the person takes off a skill the agent wears
+	// (harness.DropSkill); the catalog's worn marks follow.
+	if strings.EqualFold(f[0], "drop") && !has(f[0]) {
+		name := ""
+		if len(f) > 1 {
+			name = f[1]
+		}
+		out, err := h.DropSkill(name)
+		if err != nil {
+			return "skill: " + err.Error(), "", false
+		}
+		return out, "", true
 	}
 	if verb := strings.ToLower(f[0]); slices.Contains(skillVerbs, verb) && !has(f[0]) {
 		if len(f) < 2 {
@@ -93,7 +107,7 @@ func skillControl(h *harness.Harness, action string) (msg, use string, changed b
 }
 
 // skillUsage is /skill's usage line, the engine's.
-const skillUsage = "usage: /skill [<name> [text] | on|off|unset <name|glob> [--global|--project|--session] | mode listed|surfaced|unset [--global|--project|--session] | drafts | show|approve|reject <draft> [--global]]"
+const skillUsage = "usage: /skill [<name> [text] | drop <name> | on|off|unset <name|glob> [--global|--project|--session] | mode listed|surfaced|unset [--global|--project|--session] | drafts | show|approve|reject <draft> [--global]]"
 
 // skillsText is the bare /skill: the count on, the mode and where it came
 // from, then each skill (worn: the ones the session wears), then the
@@ -134,7 +148,10 @@ func skillsText(v harness.SwitchView, worn []string, skipped []harness.SkippedSk
 	for _, l := range harness.SkippedLines(skipped, skippedTextMax) {
 		b.WriteString("\n" + l)
 	}
-	b.WriteString("\n/<name> [text] or /skill <name> [text] uses one · on|off|unset <name|glob> [--global|--project|--session] · mode listed|surfaced|unset [--scope] · drafts")
+	if len(worn) > 0 {
+		b.WriteString("\nworn: " + strings.Join(worn, ", ") + " — in the agent's instructions until /skill drop <name>")
+	}
+	b.WriteString("\n/<name> [text] or /skill <name> [text] uses one · drop <name> takes off a worn one · on|off|unset <name|glob> [--global|--project|--session] · mode listed|surfaced|unset [--scope] · drafts")
 	return b.String()
 }
 

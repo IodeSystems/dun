@@ -80,3 +80,24 @@ func TestSkillCmd_WornNote(t *testing.T) {
 		t.Errorf("line: %q", v)
 	}
 }
+
+// /skill drop <name> is the engine's (cmd/dun/skillcmd.go): the TUI sends
+// it as the skill control; its completion offers the worn skills only.
+func TestSkillCmd_Drop(t *testing.T) {
+	m, buf := skillModel(t, 0)
+	m.skills = []catalogSkill{
+		{Name: "tdd", Description: "test first", Worn: true},
+		{Name: "review", Description: "review a diff"},
+	}
+	skillSlash(&m, []string{"drop", "tdd"})
+	if got := buf.String(); !strings.Contains(got, `"skill"`) || !strings.Contains(got, `"drop tdd"`) || strings.Contains(got, "Use the skill") {
+		t.Errorf("/skill drop tdd sent %s", got)
+	}
+	l := skillChoices(&m, "drop ")
+	if l == nil || len(l.choices) != 1 || l.choices[0].value != "drop tdd" {
+		t.Fatalf("completion: %+v", l)
+	}
+	if got := argFilled("skill", l.choices[0].value); got != "/skill drop tdd " {
+		t.Errorf("filled: %q", got)
+	}
+}
