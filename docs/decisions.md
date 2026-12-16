@@ -7812,3 +7812,69 @@ built)"). Where it said nothing:
   15 s and the Hosts window has refresh; All sessions · N is the count;
   the drawer closes by its scrim, Esc, Back and a swipe, and its top row
   is the mockup's (Switch to… and +).
+
+## Hosts share providers and MCP servers: what the issue left open (2026-12-15)
+
+Carl 2026-12-15 (aw4 `i_1m9ym2mga4x82d004myfyd`): a host exposes an MCP
+server to any of the other hosts; each receiving host chooses per edge
+the scope (host, folder, session: the same three files) and the mode
+(scripted, the default, or inline); providers the same way, running
+where they live, an offer naming hosts, models and a daily cap per host,
+the session's ZDR policy travelling with each call. Built as
+docs/multi-host.md "Sharing providers and MCP servers" and dun-acp.md
+"Sharing between hosts". Where the issue was silent:
+
+- **dund carries it, not the gateway.** The peer link is dund's, and the
+  desk's `/h/` relay is one hop from the desk's gateway only. So the
+  owner's side (checks, keys, the meter, stdio servers) runs in dund, and
+  the user's processes reach it through a loopback listener dund serves
+  (`share.json`); the gateway only names servers in its scopes and wraps
+  dund's control API. A dun engine needs nothing new: a provider is a
+  URL and a key.
+- **One wire for both: an HTTP exchange on a link stream.** A provider
+  call and an MCP exchange are each one `share.http` stream, so the
+  user's side is a dumb carrier and every decision is the owner's. The
+  streams are a new dundpeer facility (`st.*`), not the hub's `fwd.*`,
+  whose streams carry a sealed inner link and need a handshake. Each
+  stream message is counted, since a notice lost with a path would
+  otherwise leave a silent hole in an answer.
+- **The local token is not a secret copied.** The user's processes
+  authenticate to their own dund with a token of that host's; the owner's
+  key is added on the owner after the stream. A dun provider of kind peer
+  saves no URL or key; both resolve on every read.
+- **The cap is a provider's, in USD, required, on reported cost.** The
+  mockup's "$5 a day for each host". A provider offered without a cap
+  could spend without bound on another host's key, so `capUSD` is
+  required. Spend is what the provider reports (corrallm, LiteLLM and
+  OpenRouter do); a provider that reports none is counted in calls and
+  tokens and its cap is never reached (a price table per model would be
+  a guess). Calls under way when the cap is crossed finish.
+- **ZDR is the owner's vouch, per offer.** `zdr: true` says the owner
+  vouches the provider keeps no data; a call that asks for it (`/p-zdr/`
+  or `X-Dun-ZDR: 1`) is refused without. No session has a ZDR policy yet,
+  so nothing asks today; the wire is ready for it.
+- **Only model calls cross.** The owner's key opens more than a model
+  (a LiteLLM key's info, an admin route): a provider offer reaches the
+  model-call paths only.
+- **MCP stdio servers run one process per session on the owner**, which
+  speaks Streamable HTTP for them with JSON answers. The server's own
+  requests (sampling, elicitation) and out-of-band notifications are not
+  carried: a server that needs them is offered by URL, or not at all.
+- **A stdio-only agent gets no inline host-provided server.** It is a
+  remote server to the agent (an HTTP URL), as any remote server is; such
+  an agent reaches it scripted. A stdio shim would close the gap later.
+- **Offers are recorded locally until the approval wiring lands.**
+  An offer is an `acpsys.OpOffer` (subject `<kind>:<owner>:<name>`, so two
+  hosts' offers of one name never meet; value the offer's JSON). The
+  membership log's approval (TOTP or another device) is the systems-wire
+  work: until then `offers.json` holds it with `approval: "local"`, and
+  `hostshare.FromLog` reads a folded log's offers back when it is wired.
+  Offer names are lower case, as the log's subjects are.
+- **Hosts are named as the owner names its peers.** Names are each side's
+  own (dundpeer); the owner checks a call by its name for the caller's
+  key, the user names the owner by its name for it (`desktop:github`).
+- **No re-offering yet.** The issue proposes office → desktop → hz, each
+  hop an offer its owner approves; a host cannot offer what it was offered
+  (a peer provider or a `<host>:<id>` server has no definition there).
+- **Withdrawing cuts what is under way.** A streamed answer is cut, not
+  let finish, and MCP sessions end: a withdrawal is taken as "stop now".
