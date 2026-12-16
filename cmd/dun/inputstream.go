@@ -59,6 +59,10 @@ type inputStream struct {
 	// srv and ctrl, so it queues the same way.
 	agentFn      func(proto.AgentCmd)
 	agentPending []proto.AgentCmd
+	// loopFn handles dund's plan firing (LoopFire): the engine dispatches
+	// ready steps with no model call. Queued until installed, like the others.
+	loopFn      func(proto.LoopFire)
+	loopPending []proto.LoopFire
 	// peerFn handles dund's peer frames (peers.go): a reply to this engine's
 	// dun_list/dun_msg, or another session's message. Inline: a reply is
 	// what a running tool call waits on. Queued until installed, like the
@@ -168,6 +172,31 @@ func (s *inputStream) setAgentFn(fn func(proto.AgentCmd)) {
 	s.agentFn = fn
 	pending := s.agentPending
 	s.agentPending = nil
+	s.mu.Unlock()
+	for _, p := range pending {
+		fn(p)
+	}
+}
+
+// loopFireCmd runs the installed plan-firing handler, queueing until one exists.
+func (s *inputStream) loopFireCmd(lf proto.LoopFire) {
+	s.mu.Lock()
+	fn := s.loopFn
+	if fn == nil {
+		s.loopPending = append(s.loopPending, lf)
+	}
+	s.mu.Unlock()
+	if fn != nil {
+		fn(lf)
+	}
+}
+
+// setLoopFn installs the plan-firing handler and drains whatever arrived first.
+func (s *inputStream) setLoopFn(fn func(proto.LoopFire)) {
+	s.mu.Lock()
+	s.loopFn = fn
+	pending := s.loopPending
+	s.loopPending = nil
 	s.mu.Unlock()
 	for _, p := range pending {
 		fn(p)
@@ -297,6 +326,14 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				// same reason as the others: a turn may be running, and this
 				// loop is the only reader of `answer` events.
 				s.agentCmd(proto.AgentCmd{ID: ev.ID, Action: ev.Action, Content: ev.Content, Images: ev.Images})
+			case "loopfire":
+				// dund's plan firing: dispatch ready steps with no model call.
+				// Inline like the agent's: a turn may be running (a sub-agent's),
+				// and this loop is the only reader.
+				var lf proto.LoopFire
+				if json.Unmarshal([]byte(line), &lf) == nil {
+					s.loopFireCmd(lf)
+				}
 			case "user":
 				msg := userMsg{content: ev.Content, images: ev.Images}
 				if s.midTurn(msg) {

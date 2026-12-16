@@ -239,13 +239,28 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Answered{Value: p.Value})
 				e.emit(enc, &proto.Done{})
 			}
+		case *proto.AgentCmd:
+			e.sp.record("agent " + id + ": " + p.Action + " " + p.ID)
+		case *proto.LoopFire:
+			// dund's plan firing: recorded like any command, and answered
+			// the way the engine answers — a plan-alone firing starts a
+			// step (not skipped), a named step is one a child already
+			// works, so the run skips (dund counts it as gated).
+			rec := fmt.Sprintf("loopfire %s: loop %d", id, p.Loop)
+			if p.Step != "" {
+				rec += fmt.Sprintf(" step %q", p.Step)
+			}
+			e.sp.record(rec)
+			if p.Step == "" {
+				e.emit(enc, &proto.LoopFireDone{Loop: p.Loop, Started: []string{"1"}})
+			} else {
+				e.emit(enc, &proto.LoopFireDone{Loop: p.Loop, Skipped: true, Why: "step " + p.Step + " already has a sub-agent"})
+			}
 		case *proto.PeerMsg:
 			e.sp.record(fmt.Sprintf("peer %s: from %s (%s) wake=%v: %s", id, p.FromName, p.From, p.Wake, p.Text))
 			if p.Human {
 				e.sp.record("human peer " + id + ": " + p.Text)
 			}
-		case *proto.AgentCmd:
-			e.sp.record("agent " + id + ": " + p.Action + " " + p.ID)
 		case *proto.ControlCmd:
 			e.sp.record("control " + id + ": " + p.ID + " " + p.Action)
 			if p.ID == "until" && e.sp.untilRuns.Load() { // a run under way, as /until plan starts one

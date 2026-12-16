@@ -918,6 +918,14 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(&proto.AgentTold{Agent: n, Message: h.AgentContinue(n, content)})
 		}
 	})
+	// A plan firing (dund's LoopFire): dispatch the ready steps with no model
+	// call — a ready step's sub-agent starts, plan alone hands every ready
+	// agent: sub step to a child — and answer with LoopFireDone, so dund
+	// counts a skipped run as a gated one.
+	in.setLoopFn(func(lf proto.LoopFire) {
+		res := h.LoopFire(lf.Step, lf.Gate)
+		em.emit(&proto.LoopFireDone{Loop: lf.Loop, Skipped: res.Skipped, Why: res.Why, Started: res.Started})
+	})
 	// A message that arrives while a turn is running does NOT wait for it. It is
 	// buffered and lifted into the next tool result, so the model reads it inside
 	// the turn it is already running — and several of them batch. Only when no turn

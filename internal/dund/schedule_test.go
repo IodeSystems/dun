@@ -644,6 +644,65 @@ func TestSchedLoopFiringAndDefault(t *testing.T) {
 	}
 }
 
+// TestSchedPlanLoop is the dund half of a loop's plan action (F7): the
+// firing is delivered as a LoopFire command, not a user message — the
+// engine picks the work with no model call (its half is TestPlanLoopFire
+// in internal/harness/loopfire_test.go) — and a run the engine skipped
+// answers LoopFireDone saying so, which counts as a gated one of the loop.
+func TestSchedPlanLoop(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ses, _ := svc.Get(alice, a)
+	_, sub, _ := ses.log.Subscribe(ses.log.Last(), 100)
+	defer sub.Close()
+
+	// A plan alone: the firing carries no step.
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Every: time.Minute, Plan: true, Text: "plan"})
+	if rep.Error != "" {
+		t.Fatalf("add: %+v", rep)
+	}
+	id := rep.Sched.Entry.ID
+	svc.sched.fireDue()
+	waitRecord(t, sp, "loopfire "+a+": loop ")
+	for _, r := range sp.received() {
+		if strings.HasPrefix(r, "user "+a+":") && !strings.Contains(r, "peer-request") {
+			t.Errorf("a plan firing delivered a user message: %q", r)
+		}
+	}
+	// The engine started a step: the run is not a gated one.
+	ev := next(t, sub, "loopfire_done")
+	if d := ev.Payload.(*proto.LoopFireDone); d.Loop != id || d.Skipped || len(d.Started) != 1 {
+		t.Errorf("done: %+v", d)
+	}
+	if e, _ := svc.sched.get(alice, id); e.Gated != 0 || e.Iteration != 1 {
+		t.Errorf("after the firing: %+v", e)
+	}
+
+	// A named step the engine skips: the skipped run counts as gated.
+	rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Every: time.Minute, Plan: true, Step: "skip", Text: "plan skip"})
+	if rep.Error != "" {
+		t.Fatalf("add: %+v", rep)
+	}
+	id2 := rep.Sched.Entry.ID
+	svc.sched.fireDue()
+	waitRecord(t, sp, "loopfire "+a+": loop "+strconv.Itoa(id2)+" step \"skip\"")
+	ev = next(t, sub, "loopfire_done")
+	if d := ev.Payload.(*proto.LoopFireDone); !d.Skipped || d.Why == "" {
+		t.Errorf("done: %+v", d)
+	}
+	if e, _ := svc.sched.get(alice, id2); e.Gated != 1 {
+		t.Errorf("the skipped run was not counted: %+v", e)
+	}
+
+	// A step is for a plan action; a plan action is for a loop.
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Every: time.Minute, Step: "1", Text: "x"}); rep.Error == "" {
+		t.Errorf("a step without a plan action was accepted")
+	}
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Plan: true, Text: "plan"}); rep.Error == "" {
+		t.Errorf("a plan action without a pace was accepted")
+	}
+}
+
 // A message to another session by name goes there, says where it came
 // from, wakes a stopped engine, and keeps an empty session from being
 // forgotten meanwhile.

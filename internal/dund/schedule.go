@@ -767,6 +767,10 @@ func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error
 		return schedEntry{}, errors.New("an idle trigger waits a duration such as 10m, not a negative one")
 	case req.Gate != nil && strings.TrimSpace(*req.Gate) != "" && req.Every == 0 && req.Cron == "" && req.Idle == nil:
 		return schedEntry{}, errors.New("a gate is for a loop (/loop --gate)")
+	case req.Step != "" && !req.Plan:
+		return schedEntry{}, errors.New("a step is for a plan action (/loop ... plan <step>)")
+	case req.Plan && req.Every == 0 && req.Cron == "" && req.Idle == nil:
+		return schedEntry{}, errors.New("a plan action is for a loop (/loop)")
 	}
 	if req.Idle != nil {
 		req.At = time.Time{} // an idle loop has no firing time of its own
@@ -802,7 +806,8 @@ func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error
 		by = gateByPerson // /loop and schedule add are a person's commands
 	}
 	e := schedEntry{Owner: from.owner, SchedEntry: proto.SchedEntry{Session: target, At: req.At,
-		Every: req.Every, Cron: req.Cron, Idle: req.Idle, Text: req.Text, By: from.id, ByName: names[from.id], Gate: gate, GateBy: by}}
+		Every: req.Every, Cron: req.Cron, Idle: req.Idle, Text: req.Text, By: from.id, ByName: names[from.id], Gate: gate, GateBy: by,
+		Plan: req.Plan, Step: req.Step}}
 	return s.sched.add(e), nil
 }
 
@@ -871,16 +876,39 @@ func (s *Service) schedShown(owner string, es []schedEntry) []proto.SchedEntry {
 	return out
 }
 
-// deliverScheduled sends one firing to its session as a user message,
-// starting the engine if it is not running. A loop's firing is preceded by
+// deliverScheduled sends one firing to its session, starting the engine if
+// it is not running. A prompt loop's firing is a user message, preceded by
 // the loop count, so loop_ctl is in the tool set for the turn the firing
-// starts (the engine reads its stdin in order).
+// starts (the engine reads its stdin in order). A plan loop's firing is a
+// LoopFire command instead: the engine dispatches ready steps with no
+// model call, and answers with a LoopFireDone (a skipped run counts as a
+// gated one, noteSkipped).
 func (s *Service) deliverScheduled(e schedEntry) error {
 	ses, err := s.Get(e.Owner, e.Session)
 	if err != nil {
 		return err
 	}
+	if e.Plan {
+		return ses.send(proto.NewCommand("", &proto.LoopFire{Loop: e.ID, Step: e.Step, Gate: e.gateBlock}))
+	}
 	return ses.send(proto.NewCommand("", &proto.User{Content: scheduledText(e, e.Fired, e.By == e.Session)}))
+}
+
+// noteSkipped counts one of the session's plan firings the engine skipped
+// (a LoopFireDone saying so) as a gated run of that loop: nothing ready,
+// the step already running. A loop id this dund does not hold, or one that
+// is not a plan firing of this session, is ignored (the engine may be from
+// before plan loops, or the entry cancelled since the firing went).
+func (sc *scheduler) noteSkipped(session string, loop int) {
+	sc.mu.Lock()
+	e, ok := sc.entries[loop]
+	if !ok || e.Session != session || !e.Plan {
+		sc.mu.Unlock()
+		return
+	}
+	e.Gated++
+	sc.mu.Unlock()
+	sc.save()
 }
 
 // scheduledPrefix starts every message the scheduler delivers; clients

@@ -12,6 +12,8 @@ import "time"
 func init() {
 	command[SchedList]("sched_list")
 	event[SchedListing]("sched_list")
+	command[LoopFire]("loopfire")
+	event[LoopFireDone]("loopfire_done")
 }
 
 // SchedList asks dund, as a client (no session), for every scheduled
@@ -76,6 +78,15 @@ type SchedReq struct {
 	// model's loop_ctl carrying a gate for it is refused; the person's
 	// gate stands.
 	Gate *string `json:"gate,omitempty"`
+	// Plan marks an "add" whose action is a plan firing, not a prompt:
+	// dund delivers the firing to the engine as a LoopFire command, and
+	// the engine starts ready steps with no model call. With Step:
+	// plan <step> starts that step's sub-agent when the step is ready;
+	// without it (""), plan alone starts every ready step with
+	// agent: sub, up to agents.max. Text stays what the person typed
+	// ("plan 4"), for the list; the firing itself carries Step.
+	Plan bool   `json:"plan,omitempty"`
+	Step string `json:"step,omitempty"`
 }
 
 // SchedEntry is one pending message or loop, as a client lists it. Name is
@@ -118,6 +129,40 @@ type SchedEntry struct {
 	Gated    int      `json:"gated,omitempty"`
 	GateLast *GateRun `json:"gate_last,omitempty"`
 	GateBy   string   `json:"gate_by,omitempty"`
+	// Plan is a loop whose action is a plan firing (not a prompt): dund
+	// delivers each firing to the engine as a LoopFire carrying Step (""
+	// is plan alone — every ready agent: sub step), and the engine starts
+	// the steps with no model call. A firing the engine skips (nothing
+	// ready, the step running) counts in Gated like a gated run.
+	Plan bool   `json:"plan,omitempty"`
+	Step string `json:"step,omitempty"`
+}
+
+// LoopFire is dund's delivery of one plan firing to the engine: the firing
+// of loop Loop (the entry's id, so the engine's answer names it back), of
+// step Step ("": plan alone — every ready agent: sub step, up to
+// agents.max), with the gate's output Gate ("" when the loop has no gate
+// or it has not run). The engine dispatches it with no model call: a
+// ready step's sub-agent starts (dunctl agent run --step), plan alone
+// hands every ready agent: sub step to a child. The answer is a
+// LoopFireDone on the session's stream: Skipped with Why when the run
+// could not go (nothing ready, the step already running), which dund
+// counts as a gated run.
+type LoopFire struct {
+	Loop int    `json:"loop"`
+	Step string `json:"step,omitempty"`
+	Gate string `json:"gate,omitempty"`
+}
+
+// LoopFireDone is the engine's answer to a LoopFire: the run of loop
+// Loop went — Started names the steps its sub-agents started — or it
+// skipped (Skipped, Why saying why), and dund counts a skipped run as a
+// gated one.
+type LoopFireDone struct {
+	Loop    int      `json:"loop"`
+	Skipped bool     `json:"skipped,omitempty"`
+	Why     string   `json:"why,omitempty"`
+	Started []string `json:"started,omitempty"`
 }
 
 // GateRun is one run of a loop's gate: its exit code (-1: it did not start,
