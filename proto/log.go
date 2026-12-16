@@ -49,7 +49,7 @@ var (
 // of that kind: a client arriving late needs only the last of each.
 var stateTypes = map[string]bool{
 	"session": true, "workspace": true, "ready": true, "server": true,
-	"catalog": true, "agents": true, "jobs": true, "context_cost": true,
+	"catalog": true, "agents": true, "jobs": true, "agent_jobs": true, "context_cost": true,
 	"usage": true, "spend": true, "settings": true, "engine": true, "commands": true,
 	"plan": true, "request": true, "turn_state": true, "until": true,
 	"phases": true,

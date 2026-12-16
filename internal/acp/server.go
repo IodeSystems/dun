@@ -362,6 +362,7 @@ func (a *Agent) Prompt(_ context.Context, p sdk.PromptRequest) (sdk.PromptRespon
 	}
 	s.presence()   // a slash command goes as a control, which cancels nothing
 	s.heldPhases() // the start's phases that came before session/new's response (phases.go)
+	s.sendJobs()   // the jobs list, when it changed before the response (jobs.go)
 	s.resendPlan()
 	s.sayHeld()
 	s.sayUpgrade() // dund's pending upgrade, and that this prompt runs (pending.go)

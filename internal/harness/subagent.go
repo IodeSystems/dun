@@ -91,6 +91,11 @@ type subAgent struct {
 	// track is its reads, writes and usage for its step's record
 	// (conduct.go).
 	track track
+	// jobs is its background jobs as its harness last said them (hook),
+	// each with Agent and Step set, for the parent's AgentJobs. Its own
+	// lock: the child's job events come from under locks of the child's.
+	jobsMu sync.Mutex
+	jobs   []JobInfo
 
 	mu sync.Mutex
 	h  *Harness // nil for a stopped child until it is resumed
@@ -634,7 +639,8 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	cfg.OnCompacting = nil
 	cfg.OnAgents = nil
 	cfg.OnAgentEntry = nil
-	cfg.OnJobs = nil
+	cfg.OnJobs = nil // hooked to the parent's OnAgentJobs (subAgent.hook)
+	cfg.OnAgentJobs = nil
 	if cc.step != nil {
 		stepChildConfig(&cfg, *cc.step)
 	}
@@ -1749,7 +1755,25 @@ func (h *Harness) AgentHistory(id int) ([]HistoryItem, bool) {
 
 // hook forwards the child's new transcript entries to whoever watches it.
 // A new harness's store counts from zero, so the watch starts over with it.
+//
+// It also hooks the child's job list to the parent's OnAgentJobs: each
+// change of it is kept here, marked with the child and its step, and the
+// parent pushes every child's jobs.
 func (s *subAgent) hook(child *Harness) {
+	s.mu.Lock()
+	step := s.step
+	s.mu.Unlock()
+	child.cfg.OnJobs = func(js []JobInfo) {
+		mine := make([]JobInfo, len(js))
+		for i, j := range js {
+			j.Agent, j.Step = s.num, step
+			mine[i] = j
+		}
+		s.jobsMu.Lock()
+		s.jobs = mine
+		s.jobsMu.Unlock()
+		s.parent.agentJobsChanged()
+	}
 	s.watchMu.Lock()
 	s.watchFrom = 0
 	s.watchNames = s.parent.childNames()
