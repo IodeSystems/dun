@@ -4382,17 +4382,23 @@ gateway's token. Bodies and answers are JSON.
    "uses":     [Use],           // where this host uses what it is offered
    "error":    "…"}             // set when dund's part is missing (not running)
   MadeOffer = {"kind": "provider"|"mcp", "name": "corrallm",
-               "hosts": ["hz", "mac"], "models": ["…"], "capUSD": 5, "zdr": true,
+               "hosts": ["hz", "mac"], "models": ["…"], "capUSD": 5,
+               ZDRTerms,                                 // the owner's answer (below)
                "at": "<RFC 3339>", "approval": "system"|"local",
                "subject": "provider:desktop:corrallm",
                "today": {"hz": Usage, …}}            // the owner's count, by caller
   Received  = {"host": "desktop", "online": true, "path": "lan"|"public"|"overlay"|"tunnel"|"hub"|"relay",
                "latencyMs": 3.2, "error": "…",
-               "offers": [{"kind", "name", "models", "capUSD", "zdr",
+               "offers": [{"kind", "name", "models", "capUSD", ZDRTerms,
                            "today": Usage,           // this host's use today, as the owner counts it
                            "id": "desktop:corrallm",
                            "used": true}]}           // provider: in dun's config
   Usage     = {"usd": 1.21, "calls": 4, "promptTokens": 900, "completionTokens": 120, "refused": 1}
+  ZDRTerms  = {"zdr": true,                        // it honours ZDR (zdrHow set): an older reader's flag
+               "zdrHow": "openrouter"|"gateway"|"local",   // absent: it can't
+               "noZdrIds": ["remote-x"],           // its gateway's models without ZDR
+               "blessed": true,                    // the owner's person blessed the whole provider
+               "blessedIds": ["remote-x"]}         // … or these models
   Use       = {"id": "desktop:github", "kind": "mcp"|"provider", "host": "desktop", "name": "github",
                "scope": "host"|"folder"|"session", "path": "/abs/folder", "agent": "claude", "session": "<id>",
                "mode": "scripted"|"inline"|"", "on": true}
@@ -4401,7 +4407,7 @@ gateway's token. Bodies and answers are JSON.
   `received` lists every paired host, offline ones with `online: false`
   and no offers. A `mode` of `""` leaves it to the scope below.
 - `POST /shares/offers/check` with an offer `{"kind", "name", "hosts",
-  "models", "capUSD", "zdr"}` → `{"subject": "provider:desktop:corrallm",
+  "models", "capUSD"}` (no ZDR term: the owner decides) → `{"subject": "provider:desktop:corrallm",
   "value": "<base64 of the offer's JSON>", "offer": Offer}`: the host's
   draft of the system's change (its terms checked here, `at` stamped);
   `400` with the reason (no such provider or server on this host, a
@@ -4470,11 +4476,40 @@ system (no `system-log.json`) keeps the local path. dund finds the log
 where it finds the gateway's `mcp.json`: `$DUN_ACP_HOME`, else
 `$XDG_CONFIG_HOME/dun-acp`, else `~/.config/dun-acp`.
 
+### ZDR on a shared provider
+
+Carl 2026-12-16 (aw4 `i_1m9zns5vr8pqhgn00e7tph`): no vouch. The owner
+decides zero data retention for what it offers from its own config, by
+the rules a session on it would use ("The data policy"): OpenRouter, a
+ZDR gateway (with its per-model `zdr`), a plain model server on the
+person's own machines, or the person's blessing. dund's provider lookup
+(`internal/dundcli/share.go`, `zdrTerms`) computes `hostshare.ZDRTerms`
+on each call and each listing.
+
+- **The offer shows the answer**: `/shares`' offers (made and received)
+  carry `ZDRTerms` (above), and the desk says "ZDR: OpenRouter", "ZDR:
+  gateway" (", 1 model without"), "ZDR: local", "no ZDR · blessed" or
+  "no ZDR".
+- **A call asking for ZDR** (`/p-zdr/…`, or `X-Dun-ZDR: 1`) goes to a
+  model that honours it there, with OpenRouter's field `provider: {zdr,
+  data_collection: "deny"}` added for an OpenRouter or a gateway upstream
+  (it enforces it), as it is for a local one; to a model the owner's
+  person blessed, as it is (no field: the gateway serves it); anything
+  else is 403 `zdr_not_honoured` ("this session asks for zero data
+  retention, and desktop can't honour it on corrallm for <model>").
+- **A call that does not ask** (`/p/…`: the person confirmed the model
+  without ZDR on the user's host, or blessed it there) is never refused
+  for it.
+- **The user's marks**: the owner's `/models` answer through the share
+  carries, per model, `dun_zdr` (it honours ZDR there) and `dun_blessed`
+  (its person blessed it). The user's dun keeps them as the list's facts
+  (`dunconfig.ModelFacts.Shared`, `NoZDR`, `Blessed`), so its pickers mark
+  such a model "no ZDR" (asked about: "Use it without ZDR", then `/p/`)
+  or "no ZDR · blessed" (unasked, `/p/`). Only a peer provider's list may
+  bless; another endpoint's `dun_blessed` is ignored.
+
 ### Not yet
 
-- **A session's ZDR policy.** None exists yet: the wire carries it
-  (`/p-zdr/…` or `X-Dun-ZDR: 1`), the owner refuses what it cannot
-  honour, and the peer provider in dun's config uses `/p/…`.
 - **Re-offering** what a host was offered (office → desktop → hz, the
   issue's proposal): refused. A peer provider, or a server named
   `<host>:<id>`, has no definition on its user, so it cannot be offered
@@ -4493,10 +4528,22 @@ while shown, as it asks `/host`.
   the host, from `/host`'s `providers` (below). The host's own say "shared
   with hz, mac · hz $1.21 today" (the owner's count by caller; an MCP
   server's in calls) or "this host only", and after the name where it is
-  ("on this machine", "openrouter.ai", "key here") and, when shared, "ZDR
-  vouched" or "ZDR, local". One another host shares says "from desktop ·
-  its key stays there · ZDR vouched" and, on the right, the path, the
-  latency, the cap and today's spend: "peer link · 3 ms · cap $5/day".
+  ("on this machine", "openrouter.ai", "key here") and its ZDR answer:
+  "no ZDR" or "no ZDR · blessed" always (the signal), "ZDR: OpenRouter",
+  "ZDR: gateway", "ZDR: local" when shared (the offer's answer), and
+  "blessed: m1, m2" for models blessed one by one. One another host
+  shares says "from desktop · its key stays there · ZDR: gateway" (the
+  owner's answer; "blessed here" when this host blessed it) and, on the
+  right, the path, the latency, the cap and today's spend: "peer link · 3
+  ms · cap $5/day".
+- **Bless / Unbless** (on hover of a Providers row a blessing means
+  something on: one that can't honour ZDR, a gateway with per-model
+  answers, a shared one): Bless asks in the row first, "Bless corrallm:
+  its models without zero data retention run without asking, marked "no
+  ZDR · blessed"", Cancel (left) and Bless (right); Unbless goes at once
+  (it restores the normal rules) and takes back the provider's model
+  blessings too. `POST /providers/bless` (below); the row takes the
+  answer's provider.
 - **MCP servers**: the host's own say "shared with hz" or "this host
   only" (a problem still says its fix in amber, an off one "off"); another
   host's say "from desktop" and the scope, mode and latency: "every
@@ -4513,9 +4560,11 @@ while shown, as it asks `/host`.
   owner's paired hosts, from `/shares`' `received`), Models (all, or the
   ids picked), Cap (a dollar amount a day for each host, filled in with
   $5; required: Share stays disabled, with the reason, until there is
-  one), Data ("Every call asks for zero data retention; desktop refuses
-  what it can't honour", and the owner's vouch, checked by default for a
-  provider on the owner's loopback), Approve, and Stop sharing (left, on
+  one), Data (no checkbox: "Every call asks for zero data retention;
+  desktop decides it by its own config: ZDR: gateway.", or ": no ZDR. A
+  call is asked about first on the host making it ("Use it without
+  ZDR")." or ": no ZDR · blessed. Its blessed models run without ZDR,
+  unasked."; from the owner's `/host` row), Approve, and Stop sharing (left, on
   an offer), Cancel, Share (right). An MCP server's has no models, cap or
   data rows. On an owner in a system the buttons are the approval's
   (below); in no system, the Approve row says "<owner> is in no system:
@@ -4560,21 +4609,32 @@ and Stop sharing are `applyLocal`: `PUT /h/<owner>/shares/offers` (or
 `Approve`'s `ask` may be async for this (it is awaited when the person
 approves), and its `left` slot holds Stop sharing.
 
-**Two gateway additions for it.**
+**Gateway additions for it.**
 
 - `GET /host` answers `providers`: dun's providers on the host, from its
   config, with no URL and no key:
   `[{"name": "openrouter", "at": "openrouter.ai", "key": true, "active":
-  true}, {"name": "ollama", "at": "127.0.0.1", "local": true}, {"name":
-  "desktop:corrallm", "kind": "peer"}]` (`at` the endpoint's host name;
-  `local` on this machine's loopback; `key` a key is saved; `active`
-  dun's main model is on it).
+  true, "zdr": "openrouter"}, {"name": "ollama", "at": "127.0.0.1",
+  "local": true, "zdr": "local"}, {"name": "fireworks", "at":
+  "api.fireworks.ai", "key": true, "zdr": "none", "blessed": true,
+  "blessedModels": ["glm-5.3"]}, {"name": "desktop:corrallm", "kind":
+  "peer", "zdr": "shared"}]` (`at` the endpoint's host name; `local` on
+  this machine's loopback; `key` a key is saved; `active` dun's main model
+  is on it; `zdr` how it honours ZDR by dun's rules on the host,
+  `datapolicy.HowOf`, "none" it can't, absent from an older gateway;
+  `blessed`, `blessedModels` the person's blessings).
+- `POST /providers/bless {"provider": "fireworks", "model": "" | "<id>",
+  "blessed": true|false}` → `{"provider": HostProvider, "message"}`: the
+  person's blessing (model "" the whole provider), or its taking back
+  (false on the provider: every blessing of it, its models' too); `404`
+  for a provider dun does not have here. Through `ProviderOp`
+  bless/unbless, dun's one writer.
 - `POST /setup-model {"provider": "desktop:corrallm", "model": "qwen3"}`
   makes a provider dun's config has already (a shared one) and that model
   the defaults: no URL or key comes with it (`400` if one does), `404`
   for a provider not there. A peer provider's URL and key stay unsaved.
 
-Tests: `internal/acpgw/hostproviders_test.go`.
+Tests: `internal/acpgw/hostproviders_test.go`, `bless_test.go`.
 
 ## The data policy (as built)
 
@@ -4584,36 +4644,64 @@ default", then "There's no global ZDR on/off, it's always confirm
 through." agentkit v0.51.0 carries the policy (`llm.DataPolicy`,
 `Client.AccountZDR`, refusal before send: `llm.ErrDataPolicyUnsupported`);
 dun's side is `internal/datapolicy`. Decisions: decisions.md "Zero data
-retention, always asked".
+retention, always asked" and "Blessing, local again, the owner's ZDR".
 
 - **Every request asks for zero data retention**: the session's turns,
   its folds and side calls, its sub-agents', the vision describer's. There
   is no setting, option or flag a person sets to turn it off.
-- **The one exception is a pick.** A model whose provider cannot honour
+- **The exceptions are the person's: a pick, or a blessing.** A model whose provider cannot honour
   ZDR is marked; using it is the person's confirmation of that model,
   each time it is picked: the new engine runs with `--data off`, and the
   next switch to any model asks for ZDR again. The desk asks ("Use it
   without ZDR": the composer's picker, the ⋮ menu's model row and the
   phone sheet's select), and so does the TUI's /model: such a model's rows
-  say "no ZDR", and a pick of one (from the list or typed, `/model <id>`)
+  say "no ZDR" ("no ZDR · blessed" when blessed: not asked), and a pick of one (from the list or typed, `/model <id>`)
   asks on the status line, "esc cancel · enter use it"; the yes restarts
   the engine with `--data off` (the restart's args, `TuiOpts.Data`). A
   sub-agent spawn or a fallback onto such a model is asked about as a
   model approval (below), and refused without the person's yes.
-- **Who can honour it** (`datapolicy.Honours`, the gate agentkit applies):
-  a provider whose account the host vouches for (`account_zdr` on the
-  provider in `config.json`); a shared provider (`kind: peer`: its calls go
-  on the owner's `/p-zdr/` route and the owner refuses what it cannot
-  honour, its 403 read as "no ZDR route for <model>"); OpenRouter, the one
+- **Who can honour it** (`datapolicy.HowOf`, "how"; `Honours`): a
+  shared provider (`kind: peer`: its calls go on the owner's `/p-zdr/`
+  route and the owner answers by these rules on its own config: "Sharing
+  between hosts" → "ZDR on a shared provider"); OpenRouter, the one
   endpoint with a request flag (its host is openrouter.ai, or the
   provider's reasoning dialect is named openrouter); a **ZDR gateway**
-  ("gateway: serves ZDR models only"), because it enforces it; a **plain
-  model server on this machine** ("local: a model server on this
-  machine": a llama-server or ollama on loopback, `datapolicy.LocalCounts`).
-  Everything else is refused before a byte is sent. An address on the
-  person's other machines (the LAN, an overlay) no longer counts by itself:
-  a gateway there may serve a cloud model that keeps data. A plain server
-  there is `account_zdr`'s to vouch for.
+  ("gateway: serves ZDR models only"), because it enforces it, with its
+  per-model answer; a **plain model server on the person's own
+  machines** ("local: a model server on your own machines",
+  `datapolicy.LocalNoRetention`): loopback, a private, link-local,
+  overlay (100.64/10) or unique-local address, a name resolving only to
+  those (`OwnHosts`), or a host of the person's system (`SystemHost`: an
+  address a paired dund was reached at or announced, from `<dun
+  home>/dund/peers.json`), unless it is a gateway, whose per-model answer
+  applies. Everything else cannot honour it, and is refused before a
+  byte is sent unless the person confirmed or blessed the model.
+- **Blessing** (Carl 2026-12-16, aw4 `i_1m9zns5vr8pqhgn00e7tph`): the
+  person's word that a provider, or one model of it (`provider/model`),
+  may run without ZDR. A blessed model that cannot honour ZDR is still
+  marked, "no ZDR · blessed", wherever "no ZDR" shows (the desk's picker
+  and ⋮ row, the TUI's /model, the ACP option's `_meta` and description,
+  the host window's rows, the share offers), but runs without the
+  confirmation: its engine runs with `--data off` (`datapolicy.Under`, at
+  the engine's start and in every client the engine builds), so no ZDR
+  field goes (a gateway serves it: corrallm all its models), and the
+  settings say off, so the weight icon's dot shows as for a confirmed
+  pick. A model that does honour ZDR (OpenRouter's field, a gateway's
+  `zdr: true`, a local server) shows no mark and keeps ZDR, even on a
+  blessed provider. A sub-agent or a side call on a blessed model is not
+  asked about either (`HonoursData` is `datapolicy.Allowed`, by model).
+  Only the person blesses: the host window's Providers row (`POST
+  /providers/bless`), the TUI's `/model bless <provider>[/<model>]` (and
+  ctrl+b on the picker's row), the engine's `/model bless …` from any
+  client, or `ProviderOp` `{"op": "bless"|"unbless", "name": "<provider>",
+  "model": "" | "<id>"}`; never a model, a peer's offer or a fallback.
+  Unblessing the provider takes back its model blessings too: the normal
+  rules again. Saved on the provider in dun's `config.json`: `blessed`
+  (the whole provider), `blessed_models` (one by one). A sharing owner's
+  person's blessing reaches the user's host as its list's `dun_blessed`.
+  The old `account_zdr` is folded in: read as `blessed` (and saved so),
+  the `account_zdr` op and `/setup-model`'s `accountZdr` bless or
+  unbless the provider.
 - **A ZDR gateway** is an OpenAI-compatible endpoint that reads
   OpenRouter's request field `provider: {"zdr": true, "data_collection":
   "deny"}` and enforces it: corrallm serves only models that retain nothing
@@ -4635,7 +4723,7 @@ retention, always asked".
     `llm.GatewayProviderFields` will spell them; the `ProviderOp` `{"op":
     "gateway", "name": "<provider>", "gateway":
     "corrallm"|"provider-fields"|"none"}` (the engine's providers control,
-    as `account_zdr`); the gateway's `POST /setup-model` takes `gateway`
+    as `bless`); the gateway's `POST /setup-model` takes `gateway`
     (absent: keep what is saved; "" none) and answers with it. A login
     again keeps it.
 - **The field on the wire** (`internal/datapolicy/field.go`, the one seam):
@@ -4657,8 +4745,10 @@ retention, always asked".
   carry `zdr` (true or false: whether that model or lane may serve a ZDR
   request), a `zdr: false` model is marked "no ZDR" in the picker (the TUI's
   and the desk's) and asked about on a pick, as a provider that cannot
-  honour ZDR is. An older corrallm sends no `zdr`; nothing is marked, and
-  its 403 is the refusal.
+  honour ZDR is, unless the person blessed it ("no ZDR · blessed", sent
+  no field). An older corrallm sends no `zdr`; nothing is marked, the
+  field goes on every model of it, blessed or not, and its 403 is the
+  refusal.
 - **The refusal** reads "no ZDR route for <model>" wherever it surfaces: a
   turn's error (agentkit's refusal, OpenRouter's "no endpoints matching
   your data policy", a sharing owner's `zdr_not_honoured`, a gateway's
@@ -4671,33 +4761,43 @@ retention, always asked".
 - The models event's providers (`proto.ModelProvider`) carry `data`
   (`["no_train","zdr"]`: what they can honour), `noZdr` (true: they
   cannot honour ZDR), `noZdrIds` (a provider that can: the models its
-  gateway's list marks `zdr: false`; absent when it marks none),
-  `accountZdr` and `dataNote` ("this account has ZDR", "gateway: serves
-  ZDR models only", "local: a model server on this machine", "shared: its
-  owner decides", "OpenRouter: ZDR endpoints only"). An engine older than
-  these sends none, and nothing is marked. The ACP model option marks a
-  `noZdrIds` model as it does a `noZdr` provider's, and refuses a switch to
-  it without `withoutZdr`.
+  gateway's list, or a sharing owner's, marks `zdr: false`; absent when
+  it marks none), `blessed` (the whole provider blessed), `blessedIds`
+  (models blessed one by one, here or by a sharing owner's person) and
+  `dataNote` ("gateway: serves ZDR models only", "local: a model server
+  on your own machines", "shared: its owner decides", "OpenRouter: ZDR
+  endpoints only", or "blessed: runs without ZDR, without asking"). An
+  engine older than these sends none, and nothing is marked. The ACP
+  model option marks a `noZdrIds` model as it does a `noZdr` provider's,
+  and refuses a switch to it without `withoutZdr` unless it is blessed.
 - The settings event's `data`: `zdr`, or absent (off: a confirmed pick, or
   an engine older than the policy).
-- ACP: the model option's `_meta.dun.data` is `"zdr"` or `"off"`; a model
-  choice that cannot honour ZDR has `_meta.dun = {"noZdr": "no ZDR",
-  "warn": "<model> can't honour zero data retention: <provider> may keep
-  this session's data"}` and a description starting "no ZDR: " for an
-  editor that reads no `_meta`. `session/set_config_option` on the model
-  to such a choice is refused (-32602, "no ZDR route for <model>: confirm
-  this model without zero data retention to use it") unless the request
-  carries `_meta: {"dun": {"withoutZdr": true}}`. There is no `data`
+- ACP: the model option's `_meta.dun.data` is `"zdr"` or `"off"` (with
+  `"blessed": true` when off because the model in use is blessed); a
+  model choice that cannot honour ZDR has `_meta.dun = {"noZdr": "no
+  ZDR", "warn": "<model> can't honour zero data retention: <provider> may
+  keep this session's data"}` and a description starting "no ZDR: " for
+  an editor that reads no `_meta`; a blessed one `{"noZdr": "no ZDR ·
+  blessed", "blessed": true, "warn": "<model> can't honour zero data
+  retention; you blessed it, so it runs without ZDR and without asking"}`
+  and a description starting "no ZDR · blessed: ". `session/set_config_option`
+  on the model to a no-ZDR choice is refused (-32602, "no ZDR route for
+  <model>: confirm this model without zero data retention to use it")
+  unless the request carries `_meta: {"dun": {"withoutZdr": true}}`; to a
+  blessed one it goes, with `data: "off"`, unasked. There is no `data`
   option.
 - dund: `switch_model` gains `data` (`""` zero retention, `"off"` the
   confirmed pick), which sets or removes the engine's `--data` flag;
   `move_request` with a model does the same, so `/model` from any client
   is back on ZDR. `--data` is an allowed engine flag (off, no_train, zdr).
-- The host's provider setting: `ProviderOp` `{"op": "account_zdr",
-  "name": "<provider>", "account_zdr": true|false}` (the engine's
-  providers control, the TUI's writer), and the gateway's `POST
-  /setup-model` takes `accountZdr` (absent: keep what is saved; its answer
-  and `/agents`' `dun` status carry `accountZdr`).
+- The host's provider setting: `ProviderOp` `{"op": "bless"|"unbless",
+  "name": "<provider>", "model": "" | "<id>"}` (the engine's `provider`
+  control, the TUI's writer; the old `{"op": "account_zdr",
+  "account_zdr": true|false}` blesses or unblesses the provider), `POST
+  /providers/bless` ("Sharing between hosts" → "The desk"), and the
+  gateway's `POST /setup-model` takes `blessed` (old name `accountZdr`;
+  absent: keep what is saved; its answer and `/agents`' `dun` status
+  carry `blessed`).
 
 ## Model approvals (as built)
 

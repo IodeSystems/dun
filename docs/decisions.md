@@ -7938,7 +7938,9 @@ docs/multi-host.md "Sharing providers and MCP servers" and dun-acp.md
   OpenRouter do); a provider that reports none is counted in calls and
   tokens and its cap is never reached (a price table per model would be
   a guess). Calls under way when the cap is crossed finish.
-- **ZDR is the owner's vouch, per offer.** `zdr: true` says the owner
+- **ZDR is the owner's vouch, per offer** (superseded 2026-12-16: the
+  owner decides from its own config, "Blessing, local again, the owner's
+  ZDR"). `zdr: true` says the owner
   vouches the provider keeps no data; a call that asks for it (`/p-zdr/`
   or `X-Dun-ZDR: 1`) is refused without. Every session asks for it now
   ("Zero data retention, always asked").
@@ -7975,7 +7977,9 @@ aw4 issue i_1m9ym2mga4x82d004myfyd; docs/dun-acp.md "Sharing between
 hosts (as built)", "The desk (as built)". Where the issue and the mockup
 were silent:
 
-- **ZDR is always asked for; the owner's vouch is the one choice.** Carl:
+- **ZDR is always asked for; the owner's vouch is the one choice**
+  (superseded 2026-12-16: no checkbox, the owner's answer is shown;
+  "Blessing, local again, the owner's ZDR"). Carl:
   no on/off for asking (and turning ZDR off is a session's explicit
   opt-out, not the offer's). An offered provider whose owner does not
   vouch refuses every call that asks, so the Share… dialog keeps one
@@ -8085,7 +8089,9 @@ session; Carl then decided against any switch.
   addresses, and names resolving only to those. One switch,
   `datapolicy.LocalCounts`. **Narrowed the same day** (below).
 - **Narrowed: local means a plain model server on this machine; a gateway
-  counts because it enforces** (2026-12-15). A corrallm at a private
+  counts because it enforces** (2026-12-15; the local part undone
+  2026-12-16, "Blessing, local again, the owner's ZDR" below: the person's
+  own machines count again, a gateway there is still a gateway). A corrallm at a private
   address counted as local, but agentkit v0.51 sends OpenRouter's
   `provider: {"zdr": true}` only to OpenRouter, so corrallm got ordinary
   requests and could serve a remote model that keeps data. Now:
@@ -8143,6 +8149,90 @@ session; Carl then decided against any switch.
   window is then the configured or default one). The ragd embedder runs
   in its own process and does not carry the policy yet (a follow-up).
 
+
+## Blessing, local again, the owner's ZDR (Carl 2026-12-16)
+
+aw4 `i_1m9zns5vr8pqhgn00e7tph` (and its attachment bless2.md); as built:
+dun-acp.md "The data policy (as built)" → "Blessing", "Sharing between
+hosts" → "ZDR on a shared provider", "The desk (as built)".
+
+- **A blessing is the person's word, and it stays visible.** Carl first
+  chose "Bless = trust it, all run" (no mark, no confirmation, no field);
+  then, the same day: "a blessed model stays marked, 'no ZDR · blessed',
+  wherever 'no ZDR' shows … It runs without the confirmation, but it is
+  obvious it has no ZDR and was blessed. The weight icon dot shows while
+  running on it. A model that does honour ZDR shows no mark, even on a
+  blessed provider." So a blessing changes only what a model without ZDR
+  does: it runs unasked. It does not make a provider honour ZDR
+  (`Honours` and `HowOf` say what it can do; `Allowed` and `Under` add the
+  blessing), and the words never say it does.
+- **A blessed model runs exactly as a confirmed pick does**: the engine
+  under `--data off` (`datapolicy.Under`, at the engine's start and in
+  each client it builds, so a sub-agent, a side call, the vision
+  describer on a blessed model agree), no field to its gateway, the
+  shared provider's `/p/` route, and the settings' off (the dot). One
+  path, not a second policy: nothing in agentkit or the harness had to
+  learn about blessings.
+- **Per model, also on a blessed provider.** "No ZDR field sent (corrallm
+  then serves all its models)" is met model by model: a blessed provider's
+  model that honours ZDR (corrallm's `zdr: true`, OpenRouter, a local
+  server) keeps the field and its ZDR; its `zdr: false` models go without
+  it, so corrallm serves both. An older corrallm that marks no model is
+  taken as honouring ZDR on every model: the field goes, and its 403 is
+  the refusal, blessed or not (dropping the field there would send its
+  ZDR-capable models without ZDR to serve the others).
+- **Stored on the provider**, `blessed` and `blessed_models` in dun's
+  `config.json`, beside `gateway`: a rename keeps them, a logout drops
+  them, a login again keeps them. `account_zdr` folds in at load (read,
+  then saved as `blessed`); its op and `/setup-model`'s `accountZdr` are
+  bless and unbless of the provider, so an older client keeps working.
+  Unblessing a provider takes back its model blessings too ("unbless
+  restores the normal rules"); unblessing one model of a provider blessed
+  whole says the provider is still blessed.
+- **Who blesses: the person, from a person's surface.** The host window's
+  Providers row (`POST /providers/bless`, behind the gateway's token, not
+  a system change: a blessing is one host's config, as `gateway` and the
+  model are, and it takes nothing from anyone), the TUI (`/model bless`,
+  ctrl+b on the picker's row), and the engine's `/model bless` (typed by a
+  person in any client) or the `provider` control's `ProviderOp`. Not a
+  dunctl op: dunctl is the session's command line, which the model runs,
+  and the issue says never by a model.
+- **Bless asks once, in the row; Unbless does not.** Bless is a statement
+  that loosens what the person sees asked, so the row asks (Cancel left,
+  Bless right); Unbless restores the normal rules and goes at once. The
+  desk blesses a whole provider; one model is blessed from the TUI or
+  `/model bless <provider>/<model>`, and the row says "blessed: m1, m2"
+  with Unbless taking all of it back.
+- **Local counts again: the person's own machines and their system's
+  hosts.** Loopback, private, link-local, overlay (100.64/10),
+  unique-local, a name resolving only to those, or an address a paired
+  dund was reached at or announced (`peers.json`: the only list of "a
+  host of their system" a dun has without asking dund). A gateway there
+  is still a gateway: its per-model answer applies unless blessed. The
+  share listener (a peer provider, on loopback) is never "local": its
+  owner decides.
+- **The owner decides, from its config, by the same rules.** No vouch, no
+  checkbox: dund computes `ZDRTerms` on each call and listing (how it
+  honours ZDR, its gateway's models without, its person's blessings), the
+  offer says it, and the owner adds OpenRouter's field for an OpenRouter
+  or a gateway upstream (the user's dun cannot: it sees a peer, not a
+  gateway). A model the owner's person blessed is served under a ZDR ask
+  without the field: the owner's person said so for that provider, and
+  the user's host shows it "no ZDR · blessed". A call that does not ask
+  (`/p/`: confirmed off, or blessed, on the user's host) is never refused
+  for it.
+- **The owner's per-model answer rides the model list** (`dun_zdr`,
+  `dun_blessed` on each `/models` entry through the share), not a new
+  peer request: the user's dun reads every model list already, and keeps
+  gateway marks the same way. Only a peer provider's list may bless.
+- **The host window shows "no ZDR" always and "ZDR: …" when shared.**
+  Less is more: the signal is the missing ZDR (and its blessing); the
+  positive answer matters where another host relies on it, on a shared
+  provider's row and in the Share… dialog. Bless is offered only where it
+  means something (no ZDR, a gateway's models, a shared provider).
+- **`/host`'s `zdr` says "none"** rather than leaving it out when a
+  provider can't honour ZDR, so the desk tells "can't" from an older
+  gateway that does not say (and says nothing then).
 
 ## Model approvals: what the issues left open (2026-12-15)
 
