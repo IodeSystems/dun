@@ -86,7 +86,8 @@ func TestHostInfo(t *testing.T) {
 	cfg := `{"servers":[
 		{"id":"gone","command":"no-such-mcp-server-here"},
 		{"id":"quiet","command":"true","on":false},
-		{"id":"remote","url":"http://127.0.0.1:1/mcp","via":"inline"}]}`
+		{"id":"remote","url":"http://127.0.0.1:1/mcp","via":"inline"},
+		{"id":"desktop:github","on":true}]}`
 	if err := os.WriteFile(filepath.Join(s.Home, "mcp.json"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +103,9 @@ func TestHostInfo(t *testing.T) {
 	}
 	if m := ms["remote"]; m.Transport != "http" || m.Via != "inline" || m.State != "" {
 		t.Errorf("an inline remote one: its state is each session's: %+v", m)
+	}
+	if m := ms["desktop:github"]; m.Transport != "host" || m.From != "desktop" || m.State != "" {
+		t.Errorf("another host's, shared: %+v", m)
 	}
 	if err := os.WriteFile(filepath.Join(s.Home, "mcp.json"), []byte(`{"servers":`), 0o600); err != nil {
 		t.Fatal(err)

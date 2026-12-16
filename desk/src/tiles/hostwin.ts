@@ -12,7 +12,9 @@ import type { Activity } from "../recent";
 /** One of the host's MCP servers (the global scope's), as /host says. */
 export interface HostMCP {
   id: string;
-  transport: "stdio" | "http" | "podman" | "dun" | string;
+  transport: "stdio" | "http" | "podman" | "dun" | "host" | string;
+  /** A host-provided server's host: it runs there, shared with this one. */
+  from?: string;
   via: "inline" | "mcpx" | string;
   on: boolean;
   /** mcpx's state; "" not known here (an inline one runs in each session). */
@@ -235,12 +237,12 @@ export function mcpWords(m: HostMCP): { word: string; problem: boolean; fix?: st
     case "failed":
       return { word: "did not start", problem: true, fix: "check its settings" };
   }
-  return { word: m.transport === "dun" ? "dun's" : "in each session", problem: false };
+  return { word: m.transport === "dun" ? "dun's" : m.transport === "host" ? "on" : "in each session", problem: false };
 }
 
 /** The MCP row's second words: "stdio · every dun here", "http · inline". */
 export function mcpWhere(m: HostMCP): string {
-  const t = m.transport === "dun" ? "dun's own" : m.transport;
+  const t = m.transport === "dun" ? "dun's own" : m.transport === "host" ? `from ${m.from ?? "another host"}` : m.transport;
   return [t, m.via === "inline" ? "in the model's list" : ""].filter(Boolean).join(" · ");
 }
 

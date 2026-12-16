@@ -9,7 +9,7 @@ import { navModel } from "../nav/model";
 import * as wm from "../wm";
 import type { HostInfo } from "../hosts";
 import type { Logged } from "../recent";
-import { forgetKnown, hostSections, lastKnown, mcpWords, remember, sessionMeta, shortAge, toFacts, upgradeWorkLine, uptimeText } from "./hostwin";
+import { forgetKnown, hostSections, lastKnown, mcpWhere, mcpWords, remember, sessionMeta, shortAge, toFacts, upgradeWorkLine, uptimeText } from "./hostwin";
 
 const NOW = Date.parse("2026-12-15T15:00:00Z");
 const hr = 3600_000;
@@ -86,6 +86,7 @@ describe("the words", () => {
     expect(mcpWords({ id: "x", transport: "stdio", via: "mcpx", on: true, state: "missing" })).toMatchObject({ problem: true, fix: "install its command" });
     expect(mcpWords({ id: "x", transport: "stdio", via: "mcpx", on: false, state: "off" })).toEqual({ word: "off", problem: false });
     expect(mcpWords({ id: "x", transport: "http", via: "inline", on: true, state: "" }).word).toBe("in each session");
+    expect(mcpWhere({ id: "desktop:github", transport: "host", from: "desktop", via: "mcpx", on: true, state: "" })).toBe("from desktop");
   });
 
   it("says what happens to running work on an upgrade", () => {

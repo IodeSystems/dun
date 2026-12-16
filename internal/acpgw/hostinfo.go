@@ -106,8 +106,9 @@ func (s *Server) SetHidden(ctx context.Context, id string, hidden bool) error {
 // HostMCP is one of the host's MCP servers, as its window lists it.
 type HostMCP struct {
 	ID          string `json:"id"`
-	Transport   string `json:"transport"` // stdio, http, podman, dun (dun's own server of that id)
-	Via         string `json:"via"`       // inline (in the agent's list) or mcpx (dunctl mcp)
+	Transport   string `json:"transport"`      // stdio, http, podman, dun (dun's own server of that id), host (another host's, shared: From)
+	From        string `json:"from,omitempty"` // a host-provided server's host`
+	Via         string `json:"via"`            // inline (in the agent's list) or mcpx (dunctl mcp)
 	On          bool   `json:"on"`
 	State       string `json:"state"`          // mcpx's: running, stopped, starting, failed, missing, off; "" not known (an inline one runs in each session)
 	Auth        string `json:"auth,omitempty"` // needs_login when it must be signed in to again
@@ -234,12 +235,15 @@ func (s *Server) hostMCP() ([]HostMCP, error) {
 		return nil, err
 	}
 	var out []HostMCP
-	for _, r := range resolveServers(g) {
+	for _, r := range s.mcpStore.hosted(resolveServers(g)) {
 		m := HostMCP{ID: r.ID, On: r.IsOn, Via: ViaMCPX, Description: r.Description}
 		if r.Inline {
 			m.Via = ViaInline
 		}
+		hostedOn, hosted := strings.CutPrefix(r.DefScope, scopeHosted)
 		switch {
+		case hosted:
+			m.Transport, m.From = "host", hostedOn
 		case r.DefScope == "":
 			m.Transport = "dun"
 		case r.URL != "":
@@ -252,8 +256,9 @@ func (s *Server) hostMCP() ([]HostMCP, error) {
 		switch {
 		case !r.IsOn:
 			m.State = protocol.StateOff
-		case r.DefScope == "":
-			// dun's server: dund (or dun's config) has it; not probed here.
+		case r.DefScope == "" || hosted:
+			// dun's server (dund or dun's config has it), or another
+			// host's (it runs there): not probed here.
 		default:
 			sp := s.mcpx.spec(r)
 			if sp.URL == "" && sp.Command != "" {

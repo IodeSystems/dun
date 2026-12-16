@@ -7969,11 +7969,14 @@ aw4 issue i_1m9ykndjf8sfbj18z8dq9d; docs/dun-acp.md "A window per host
   gateway figure: the rows already carry each session's cost.
 - **MCP health is what the gateway knows**: an mcpx server's runner state;
   an inline server runs in each session's agent, so the window says "in
-  each session" rather than guess. A server's version is not shown: the
+  each session" rather than guess. A host-provided server
+  (`<host>:<id>`) is "from <host>": it runs there. A server's version is not shown: the
   gateway learns it only from a running server's initialize, which it
   does not keep. A 401 or 403 in a failed start reads as "sign in again".
-- **A model from another host is not offered yet**: provider sharing is
-  the routing issue's (docs/mockups/routing.html). The model step offers a
+- **A model from another host is not offered yet**: sharing landed on the
+  gateway (`/shares`, share-core) while this was built; its desk (offers,
+  uses, docs/mockups/routing.html) is its own issue's, and the model step
+  gains "use one another host shares" there. The model step offers a
   local server (loopback ports of Ollama, LM Studio, llama.cpp, vLLM) or a
   URL and key, and checks the key with the provider's `/models` before
   saving, so a refused key is said and nothing is written.

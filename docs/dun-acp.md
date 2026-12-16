@@ -5023,7 +5023,8 @@ a saved desk's old `hosts` window becomes this gateway's host window.
   said on each `/agents` row as `hidden`. The default cannot be hidden.
   A dun with no model says "needs a model", which opens the model step.
 - **MCP servers**: the global scope's (`mcp.json`: every session's on the
-  host), transport (stdio, http, podman, dun's own) and health (an mcpx
+  host), transport (stdio, http, podman, dun's own, or "from <host>" for a
+  host-provided one) and health (an mcpx
   server's from the gateway's runner; an inline one's is each session's).
   A problem is amber with its fix: "not installed", "did not start",
   "sign in again" (a 401 or 403 from the server); a row opens MCP & rules.
