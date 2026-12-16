@@ -285,14 +285,31 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .dot.disconnected { background: transparent; border: 1px solid #6b7280; }
 .dot.ended { background: var(--bad); }
 
-.hosts { padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); }
-.hosts h3 { margin: 0 0 2px; font-size: var(--fs-body); display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.hosts h3 .tbtn { margin: 0; font-weight: 500; }
+.hosts { padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-5); max-width: 980px; }
 .hostsBar { display: flex; align-items: center; gap: var(--sp-2); }
-.host.down h3 { opacity: 0.75; }
+/* The hosts window (HostsTile.tsx): a host's line, its agents' lines, a
+   quiet last line; no boxes, no borders, the signals only. */
+.host { display: flex; flex-direction: column; gap: var(--sp-2); }
+.hostHead { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.hostHead h3 { margin: 0; font-size: var(--fs-md, 15px); font-weight: 600; }
+.host.down .hostHead { opacity: 0.75; }
+.hostTools { display: inline-flex; gap: var(--sp-3); }
+.hosts .linkish { border: 0; background: transparent; padding: 2px 0; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.hosts .linkish:hover:not(:disabled) { color: var(--text); }
+.hosts .linkish:disabled { opacity: .5; cursor: default; }
+.hostLine { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding-left: 16px; }
 .hostErr { margin: var(--sp-1) 0 0; color: var(--bad); }
-.agent { display: flex; flex-direction: column; gap: 6px; padding: var(--sp-3) 0; border-bottom: 1px solid var(--line); }
-.agentHead { display: flex; gap: var(--sp-2); align-items: baseline; }
+.agList { list-style: none; margin: 0; padding: 0 0 0 16px; display: flex; flex-direction: column; }
+.agRow { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; }
+.agLine { display: flex; align-items: center; gap: var(--sp-3); min-height: 30px; }
+.agWhat { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agOn { color: var(--ok); }
+.agUpd { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--wait); }
+.agMake { visibility: hidden; }
+.agRow:hover .agMake, .agMake:focus-visible { visibility: visible; }
+.hostFootRow { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; padding-left: 16px; }
+.hostFoot { display: inline-flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.hostFoot .updAuto { color: var(--muted); }
 .agentNew { display: flex; gap: var(--sp-2); }
 .agentNew input { flex: 1; min-width: 0; }
 .agentSetup { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }

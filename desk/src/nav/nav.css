@@ -37,7 +37,7 @@
 .navFoot .sessCount:hover { background: #1c1f26; }
 .navFoot .sessClosed { padding: 0; background: none; color: var(--faint); line-height: 16px; font-size: var(--fs-sm); } /* a count, not a chip */
 .navFoot .sessPop { position: fixed; left: 256px; right: auto; top: auto; bottom: 10px; }
-.navFootBtn { padding: 1px 6px; font-size: var(--fs-sm); border-color: transparent; color: var(--muted); }
+.navFootBtn { padding: 1px 6px; font-size: var(--fs-sm); border-color: transparent; color: var(--muted); white-space: nowrap; }
 .navFootBtn:hover { color: var(--text); border-color: var(--line2); }
 .navInstall { display: inline-flex; align-items: center; gap: 6px; margin-left: -6px; }
 .navInstallHint { font-size: var(--fs-xs); }
@@ -103,8 +103,9 @@
 .navFixes { display: inline-flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-2); font-size: var(--fs-xs); white-space: nowrap; }
 .navHostErr { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-xs); color: var(--bad); overflow-wrap: anywhere; }
 .navAgent { color: var(--muted); }
-.navNew { flex: 0 0 auto; font-size: var(--fs-xs); color: var(--accent); visibility: hidden; }
-.navAgent:hover .navNew, .navAgent:focus-visible .navNew { visibility: visible; }
+/* Only on hover: hidden, it takes no room from the agent's name. */
+.navNew { flex: 0 0 auto; font-size: var(--fs-xs); color: var(--accent); display: none; }
+.navAgent:hover .navNew, .navAgent:focus-visible .navNew { display: inline; }
 /* a host's actions: on hover or focus, at the right edge in the status's place */
 .navHover { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: none; align-items: center; background: #101216; }
 .navHostHead:hover .navHover, .navHostHead:focus-within .navHover { display: inline-flex; }
@@ -135,7 +136,8 @@
    New session show beside it (no swipe or long press reaches them) */
 .pDrawer .navHover { position: static; transform: none; display: inline-flex; background: none; }
 .pDrawer .navHostHead .navEnd { visibility: visible; order: 1; }
-.pDrawer .navNew, .pDrawer .navClear { visibility: visible; }
+.pDrawer .navNew { display: inline; }
+.pDrawer .navClear { visibility: visible; }
 .pDrawer .navIconBtn { width: 44px; height: 44px; }
 .pDrawer .navIconBtn svg { width: 20px; height: 20px; }
 .pDrawer .navNew { font-size: var(--fs-md); }

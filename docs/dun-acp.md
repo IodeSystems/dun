@@ -1750,7 +1750,7 @@ resource. Proxied resources have a LRU." Decisions: docs/decisions.md
   while fresh). Every answer carries an ETag the browser revalidates, so
   a repeat view crosses a hop or the tunnel as a 304. `GET
   /h/<host>/preview/stats` gives entries, bytes, hits, misses and open
-  previews; the hosts window shows them on the host's line.
+  previews (the hosts window no longer shows them: 2026-12-15, below).
 - **Through the relay (the hostless app).** The desk reaches a host only
   from JavaScript, through the end-to-end tunnel; a frame's own requests
   would go to the relay's origin in the clear. A service worker cannot
@@ -1981,6 +1981,19 @@ the desk's; that gateway reaches the others.
     then to that host's home. A host that is down shows its error with
     New session disabled. The list is asked for again every 15s while the
     window shows, and ↻ asks at once.
+  - **Signals only** (Carl 2026-12-15: "The hosts window is horrid";
+    `desk/src/tiles/HostsTile.tsx`, `Updates.tsx`). A host is one line:
+    its dot, name, short build ("dun-acp v0.24.2 beta"; the full one, the
+    transport revision and where it is in the tooltip) and Terminal ·
+    Browser · MCP & rules as quiet text. Each agent is one line: its short
+    name ("dun v0.24.3 beta"), where, "default" in words, its state, and
+    New session…, which opens the folder picker (recent folders first;
+    no standing path field); Make default shows on hover. An update is on
+    the line it is about, and only when there is one to take, one
+    running or one that failed (dun-acp's own under the host's line); the
+    host's last line is the newest release, when it was checked, Check
+    now and the auto-update switches. No boxes, no help paragraphs: what
+    they said is in the buttons' tooltips.
   - The switcher names the host on every row: sessions, files, "Files:
     dir @ host" per workspace and directory, and "New session: agent @
     host" per agent on each reachable host. `@host` filters on the row's

@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HostInfo } from "../hosts";
 import * as store from "../store";
-import { actionLabel, hasUpdate, originWords, runWords, selfWords, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
+import { actionLabel, hasUpdate, runWords, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
 import "./updates.css";
 
 function since(iso?: string): string {
@@ -24,11 +24,13 @@ function since(iso?: string): string {
 const SLOW_MS = 60_000;
 const FAST_MS = 1_500;
 
-export function UpdatesSection({ h }: { h: HostInfo }) {
+/** A host's /updates, kept fresh while shown: the answer, its error, and an action. */
+export function useUpdates(h: HostInfo) {
   const [ans, setAns] = useState<UpdatesAnswer | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const seen = useRef<number | undefined>(undefined);
+  const on = h.reachable && h.updates !== undefined;
   const call = useCallback(
     async (action?: string, body?: unknown) => {
       try {
@@ -49,96 +51,85 @@ export function UpdatesSection({ h }: { h: HostInfo }) {
   );
   const running = !!ans?.installs.some((u) => u.run?.state === "running");
   useEffect(() => {
+    if (!on) return;
     void call();
     const t = setInterval(() => document.visibilityState === "visible" && void call(), running ? FAST_MS : SLOW_MS);
     return () => clearInterval(t);
     // Asked again when the host's own view moves: a new dun-acp (a
     // restart), a detection (an install changed), the badge's count.
-  }, [call, running, h.version, h.detected, h.updates?.available]);
+  }, [on, call, running, h.version, h.detected, h.updates?.available]);
   const act = (action: string, body?: unknown) => {
     setBusy(true);
     void call(action, body).finally(() => setBusy(false));
   };
-  if (!ans) return err ? <p className="hostErr small">Updates: {err}</p> : null;
-  return (
-    <section className="updates" aria-label={`Updates on ${h.name}`}>
-      <div className="updHead">
-        <strong>Updates</strong>
-        <span className="muted small">
-          {ans.release ? `newest release ${ans.release}` : "no release info"}
-          {ans.checked ? ` · checked ${since(ans.checked)}` : ""}
-        </span>
-        <span className="grow" />
-        <button className="tbtn" disabled={busy} onClick={() => act("check")} title="Look for a new signed release now">
-          Check now
-        </button>
-      </div>
-      {ans.error && <p className="hostErr small">{ans.release ? "The last check failed" : "No update info"}: {ans.error}</p>}
-      <SelfRow ans={ans} busy={busy} act={act} />
-      {ans.installs.map((u) => (
-        <InstallRow key={u.id} u={u} busy={busy} act={act} />
-      ))}
-      {ans.installs.length > 0 && (
-        <p className="muted small updNote">Updating a dun never stops a running session: it keeps the version it started on, and new sessions start on the new one.</p>
-      )}
-    </section>
-  );
+  return { ans: on ? ans : null, err: on ? err : "", busy, act };
 }
+export type Updates = ReturnType<typeof useUpdates>;
 
-function SelfRow({ ans, busy, act }: { ans: UpdatesAnswer; busy: boolean; act: (a: string, b?: unknown) => void }) {
-  const s = ans.self;
-  const last = s.lastLog ? `${s.lastLogAt ? since(s.lastLogAt) + ": " : ""}${s.lastLog}` : "";
+/**
+ * dun-acp's own update, under the host's name: only when there is
+ * something to say (an update to take, one running, a failure).
+ */
+export function SelfLine({ u }: { u: Updates }) {
+  const s = u.ans?.self;
+  if (!s) return null;
+  const fresh = s.lastLogAt && Date.now() - Date.parse(s.lastLogAt) < 10 * 60_000;
+  if (s.state !== "available" && !s.lastError && !fresh) return null;
   return (
-    <div className="updRow" aria-label="dun-acp">
-      <div className="updMain">
-        <span className={"updDot " + s.state} aria-hidden />
-        <span className="updText">
-          <strong>{selfWords(s)}</strong>
-          <span className="muted small">{s.auto ? `Updates automatically${s.every ? ` (${s.every})` : ""}: the update timer installs a new release and restarts dun-acp.` : s.note}</span>
-          {s.lastError && <span className="hostErr small">Last update: {s.lastError}</span>}
-          {last && !s.lastError && <span className="muted small mono updLog">{last}</span>}
-          {s.command && s.state === "available" && <CopyCommand cmd={s.command} />}
-        </span>
-        {s.canRun && s.state === "available" && (
-          <button className="primary" disabled={busy} onClick={() => act("self")} title="Run dun-acp's update timer now: it installs the release and restarts dun-acp">
-            Update now
-          </button>
-        )}
-      </div>
+    <div className="hostLine small">
+      {s.state === "available" && <span>dun-acp {s.latest} is out</span>}
+      {s.lastError && <span className="hostErr">Last update failed: {s.lastError}</span>}
+      {!s.lastError && fresh && s.state !== "available" && <span className="muted">{since(s.lastLogAt)}: {s.lastLog}</span>}
+      {s.command && s.state === "available" && !s.canRun && <CopyCommand cmd={s.command} />}
+      {s.canRun && s.state === "available" && (
+        <button className="primary" disabled={u.busy} onClick={() => u.act("self")} title={`${s.auto ? `Updates automatically${s.every ? ` (${s.every})` : ""}. ` : ""}Now: run dun-acp's update timer, which installs the release and restarts dun-acp`}>
+          Update dun-acp
+        </button>
+      )}
     </div>
   );
 }
 
-function InstallRow({ u, busy, act }: { u: InstallUpdate; busy: boolean; act: (a: string, b?: unknown) => void }) {
-  const label = actionLabel(u);
-  const run = runWords(u.run);
-  const running = u.run?.state === "running";
+/** An agent's update, on its row: only an update to take, one running, or one that failed. */
+export function InstallLine({ x, u }: { x: InstallUpdate; u: Updates }) {
+  const label = actionLabel(x);
+  const run = runWords(x.run);
+  const running = x.run?.state === "running";
+  const failed = x.run?.state === "failed";
+  if (x.state !== "available" && !running && !failed) return null;
   return (
-    <div className="updRow" aria-label={u.label}>
-      <div className="updMain">
-        <span className={"updDot " + u.state} aria-hidden />
-        <span className="updText">
-          <strong>{u.label}</strong>
-          <span className="small">
-            <span className="muted">{originWords(u.origin)} · </span>
-            {stateWords(u.state, u.current, u.latest)}
-          </span>
-          {u.note && <span className="muted small">{u.note}</span>}
-          {u.command && u.state === "available" && !label && <CopyCommand cmd={u.command} />}
-          {u.autoEligible && (
-            <label className="small updAuto">
-              <input type="checkbox" checked={!!u.auto} disabled={busy} onChange={(e) => act("auto", { id: u.id, on: e.target.checked })} /> Update automatically
-              <span className="muted"> (dun-acp's update timer runs its dun update when a new release is out)</span>
-            </label>
-          )}
-          {run && <span className={"small" + (u.run?.state === "failed" ? " hostErr" : "")}>{run}</span>}
-        </span>
-        {label && (
-          <button className="primary" disabled={busy || running} onClick={() => act("run", { id: u.id })} title={buttonTitle(u)}>
-            {running ? "Updating…" : label}
-          </button>
-        )}
-      </div>
+    <span className="agUpd small">
+      {running ? <span className="muted">{run}</span> : failed ? <span className="hostErr">{run}</span> : <span>{stateWords(x.state, x.current, x.latest)}</span>}
+      {x.command && x.state === "available" && !label && <CopyCommand cmd={x.command} />}
+      {label && !running && x.state === "available" && (
+        <button className="primary" disabled={u.busy} onClick={() => u.act("run", { id: x.id })} title={buttonTitle(x) + ". A running session keeps the version it started on; new sessions start on the new one."}>
+          {label}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** The window's last line for a host: the release, when it was checked, Check now; auto-update switches. */
+export function UpdatesFoot({ u, names }: { u: Updates; names: Record<string, string> }) {
+  const a = u.ans;
+  if (!a) return u.err ? <p className="hostErr small">Updates: {u.err}</p> : null;
+  const auto = a.installs.filter((x) => x.autoEligible);
+  return (
+    <div className="hostFoot muted small">
+      <span title={a.summary || ""}>
+        {a.release ? `Newest release ${a.release}` : "No release info"}
+        {a.checked ? ` · checked ${since(a.checked)}` : ""}
+      </span>
+      {a.error && <span className="hostErr"> · the last check failed: {a.error}</span>}
+      <button className="linkish" disabled={u.busy} onClick={() => u.act("check")} title="Look for a new signed release now">
+        Check now
+      </button>
+      {auto.map((x) => (
+        <label key={x.id} className="updAuto" title="dun-acp's update timer runs its dun update when a new release is out">
+          <input type="checkbox" checked={!!x.auto} disabled={u.busy} onChange={(e) => u.act("auto", { id: x.id, on: e.target.checked })} /> auto-update {names[x.id] ?? x.label}
+        </label>
+      ))}
     </div>
   );
 }

@@ -6,20 +6,18 @@
 
 import { useEffect, useState } from "react";
 import { openBrowser } from "../browser/open";
-import { agentsOf, connKey, modelSetupAction, type AgentInfo, type HostInfo } from "../hosts";
-import { AgentName, AgentSetupNote, Failures, InstallDun, NoAgents } from "../agents/Agents";
+import { agentLabel, agentsOf, connKey, modelSetupAction, shortBuild, splitLabel, type AgentInfo, type HostInfo } from "../hosts";
+import { AgentSetupNote, Failures, InstallDun, NoAgents } from "../agents/Agents";
 import * as store from "../store";
 import { pickFolder } from "../FolderPicker";
 import { openMCP } from "../mcp/MCPPanel";
 import { openTerminal } from "../term/open";
 import * as relayApp from "../relay/app";
-import { releaseLabel, releaseTitle } from "../version";
+import { betaOf, releaseLabel, releaseTitle } from "../version";
 import { PathBadge } from "../relay/path";
 import { HostStatusNote, openHost } from "../relay/hoststatus";
-import { UpdatesSection } from "./Updates";
-import { gwFetch } from "../net";
-import { hostPath } from "../hosts";
-import { size } from "../refs/act";
+import { InstallLine, SelfLine, UpdatesFoot, useUpdates, type Updates } from "./Updates";
+import { originWords, stateWords, type InstallUpdate } from "../updates";
 
 const REFRESH_MS = 15_000;
 
@@ -53,9 +51,6 @@ export function HostsTile() {
   return (
     <div className="pane hosts">
       <div className="hostsBar">
-        <span className="muted small">
-          {hosts.length} host{hosts.length === 1 ? "" : "s"}
-        </span>
         <span className="grow" />
         {sys && (
           <button className="tbtn" onClick={addHost}>
@@ -84,6 +79,7 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
   const broken = h.agents.filter((a) => a.error); // agents.json's that did not answer
   const detects = h.agentSetup !== undefined;
   const [busy, setBusy] = useState(false);
+  const u = useUpdates(h);
   const redetect = () => {
     setBusy(true);
     store
@@ -92,110 +88,86 @@ function HostSection({ h, conns }: { h: HostInfo; conns: Record<string, string> 
       .finally(() => setBusy(false));
   };
   const hasManaged = h.agents.some((a) => a.source === "managed");
+  const names = Object.fromEntries(agents.map((a) => [a.name, splitLabel(a)[0]]));
+  const ver = hostBuild(h.version, h.release);
   return (
     <section className={"host" + (h.reachable ? "" : " down")} aria-label={"Host " + h.name}>
-      <h3>
-        <span className={"dot " + (h.reachable ? "idle" : "disconnected")} /> {h.name} <span className="muted">· {h.self ? "this gateway" : h.url}</span>
+      {/* One line: the host, what it runs, and its tools; the rest is in
+          the version's tooltip (Carl 2026-12-15: "The hosts window is
+          horrid"; docs/dun-acp.md "The hosts window"). */}
+      <div className="hostHead">
+        <span className={"dot " + (h.reachable ? "idle" : "disconnected")} aria-hidden />
+        <h3>{h.name}</h3>
+        {h.reachable && ver && (
+          <span className={"muted small" + (h.release || betaOf(h.version) ? "" : " devBuild")} title={`${releaseLabel(h.version, h.release)}: ${releaseTitle(h.version, h.release)}${h.self ? " · this gateway" : " · " + h.url} · transport RFD ${h.rfdRevision}`}>
+            {ver}
+          </span>
+        )}
         {relayApp.active() && h.reachable && <PathBadge label={h.name} />}
         <span className="grow" />
-        <button className="tbtn" disabled={!h.reachable || !h.home} title={`A shell on ${h.name}, in ${h.home ?? "its home"}`} onClick={() => openTerminal(h.name, h.home ?? "")}>
-          Terminal
-        </button>
-        <button className="tbtn hostBrowser" disabled={!h.reachable} onClick={() => void openBrowser(h.name, "new")} title={`A browser on ${h.name}: its localhost is ${h.name}'s`}>
-          Browser
-        </button>
-        <button className="tbtn" disabled={!h.reachable} onClick={() => openMCP({ host: h.name })} title={`MCP servers and rules for every agent on ${h.name}`}>
-          MCP &amp; rules
-        </button>
-        {!h.self && (
-          <button className="tbtn" onClick={() => openHost(h.name)} title={`${h.name}: its status, when it was last seen, and its fixes (restart, pair again, remove)`}>
-            Details…
+        <span className="hostTools">
+          <button className="linkish" disabled={!h.reachable || !h.home} title={`A shell on ${h.name}, in ${h.home ?? "its home"}`} onClick={() => openTerminal(h.name, h.home ?? "")}>
+            Terminal
           </button>
-        )}
-      </h3>
+          <button className="linkish hostBrowser" disabled={!h.reachable} onClick={() => void openBrowser(h.name, "new")} title={`A browser on ${h.name}: its localhost is ${h.name}'s`}>
+            Browser
+          </button>
+          <button className="linkish" disabled={!h.reachable} onClick={() => openMCP({ host: h.name })} title={`MCP servers and rules for every agent on ${h.name}`}>
+            MCP &amp; rules
+          </button>
+          {!h.self && (
+            <button className="linkish" onClick={() => openHost(h.name)} title={`${h.name}: its status, when it was last seen, and its fixes (restart, pair again, remove)`}>
+              Details
+            </button>
+          )}
+        </span>
+      </div>
       {!h.self && <HostStatusNote name={h.name} className="hostErr small" />}
-      {h.reachable ? (
-        <div className="muted mono small">
-          {releaseLabel(h.version, h.release) && (
-            <span className={h.release ? "" : "devBuild"} title={releaseTitle(h.version, h.release)}>
-              {releaseLabel(h.version, h.release)} ·{" "}
-            </span>
-          )}
-          transport RFD {h.rfdRevision}
-          <PreviewCache host={h.name} />
-        </div>
-      ) : h.self ? (
-        <p className="hostErr small">Unreachable: {h.error || "no answer"}</p>
-      ) : null}
-      {h.reachable && detects && (
-        <div className="agHostBar">
-          {agents.length > 1 && (
-            <label className="small">
-              <span className="muted">New session starts with</span>
-              <select
-                className="agSelect"
-                value={agents.find((a) => a.default)?.name ?? agents[0].name}
-                onChange={(e) => void store.setDefaultAgent(h.name, e.target.value).catch((err) => store.toast(`Default agent: ${(err as Error).message}`))}
-                aria-label={`Default agent on ${h.name}`}
-              >
-                {agents.map((a) => (
-                  <option key={a.name} value={a.name}>
-                    {a.label || a.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <span className="grow" />
-          {agents.length > 0 && !hasManaged && <InstallDun h={h} quiet />}
-          <button className="tbtn" onClick={redetect} disabled={busy} title={`Look for ACP agents on ${h.name} again`}>
-            {busy ? "Looking…" : "Refresh agents"}
-          </button>
-        </div>
-      )}
+      {!h.reachable && h.self && <p className="hostErr small">Unreachable: {h.error || "no answer"}</p>}
+      <SelfLine u={u} />
       {h.reachable && agents.length === 0 && <NoAgents h={h} />}
-      {agents.map((a) => (
-        <AgentRow key={a.name} host={h.name} a={a} state={conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started")} home={h.home ?? ""} disabled={!h.reachable} />
-      ))}
+      {agents.length > 0 && (
+        <ul className="agList">
+          {agents.map((a) => (
+            <AgentRow
+              key={a.name}
+              host={h.name}
+              a={a}
+              state={conns[connKey(h.name, a.name)] ?? (a.running ? "running" : "not started")}
+              home={h.home ?? ""}
+              disabled={!h.reachable}
+              many={agents.length > 1}
+              upd={u.ans?.installs.find((x) => x.id === a.name)}
+              u={u}
+            />
+          ))}
+        </ul>
+      )}
       {broken.map((a) => (
         <p key={a.name} className="hostErr small">
           {a.name} (agents.json): {a.error}
         </p>
       ))}
       {agents.length > 0 && <Failures h={h} />}
-      {h.reachable && h.updates !== undefined && <UpdatesSection h={h} />}
+      {h.reachable && (
+        <div className="hostFootRow">
+          <UpdatesFoot u={u} names={names} />
+          <span className="grow" />
+          {detects && agents.length > 0 && !hasManaged && <InstallDun h={h} quiet />}
+          {detects && (
+            <button className="linkish small" onClick={redetect} disabled={busy} title={`Look for ACP agents on ${h.name} again`}>
+              {busy ? "Looking…" : "Look for agents again"}
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }
 
-/** The host's previews cache (internal/acpgw/lru.go): what it keeps of the files and pages it showed. */
-function PreviewCache({ host }: { host: string }) {
-  const [st, setSt] = useState<{ cache: { entries: number; bytes: number; maxBytes: number; hits: number; misses: number }; open: number } | null>(null);
-  useEffect(() => {
-    let live = true;
-    gwFetch(hostPath(host, "preview/stats"), { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then(
-        (j) => live && setSt(j),
-        () => {},
-      );
-    return () => {
-      live = false;
-    };
-  }, [host]);
-  if (!st) return null;
-  const c = st.cache;
-  return (
-    <span title={`Previews: ${st.open} open; the cache holds ${c.entries} answers, ${size(c.bytes)} of ${size(c.maxBytes)}; ${c.hits} hits, ${c.misses} misses`}>
-      {" "}
-      · previews: {st.open} open, {c.entries} kept ({size(c.bytes)}), {c.hits} of {c.hits + c.misses} from the cache
-    </span>
-  );
-}
-
-function AgentRow({ host, a, state, home, disabled }: { host: string; a: AgentInfo; state: string; home: string; disabled: boolean }) {
+function AgentRow({ host, a, state, home, disabled, many, upd, u }: { host: string; a: AgentInfo; state: string; home: string; disabled: boolean; many: boolean; upd?: InstallUpdate; u: Updates }) {
   const name = a.name;
-  const [cwd, setCwd] = useState(store.lastCwd(host, name) || home);
+  const [what, where] = splitLabel(a);
   // The desk's cue for "Set up a model": a dun agent whose host has no
   // model (hosts.ts modelSetupAction) — never for a configured one, never
   // for another agent.
@@ -206,12 +178,6 @@ function AgentRow({ host, a, state, home, disabled }: { host: string; a: AgentIn
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const start = () => {
-    const dir = cwd.trim();
-    if (!dir) return;
-    store.rememberCwd(host, name, dir);
-    void store.startSession(host, name, dir, "new");
-  };
   // The form is component state only: the key never enters the store or
   // localStorage, and every field — the key included — is dropped on save,
   // cancel, or failure.
@@ -235,23 +201,28 @@ function AgentRow({ host, a, state, home, disabled }: { host: string; a: AgentIn
     }
     closeSetup();
   };
-  const id = `cwd-${host}-${name}`;
+  const source = a.source === "managed" ? "installed by dun-acp" : a.source === "PATH" ? "found on PATH" : a.source ? "agents.json" : "";
+  const tip = [agentLabel(a), source, a.path, upd ? originWords(upd.origin) + " · " + stateWords(upd.state, upd.current, upd.latest) : ""].filter(Boolean).join("\n");
   return (
-    <div className="agent">
-      <div className="agentHead">
-        <strong>
-          <AgentName a={a} />
-        </strong>
-        {a.default && <span className="agDefault">default</span>}
-        <span className="muted small">{state}</span>
+    <li className="agRow">
+      <div className="agLine">
+        <span className="agWhat" title={tip}>
+          {what}
+          {where && <span className="muted"> · {where}</span>}
+        </span>
+        {a.default && many && <span className="muted small">default</span>}
+        <span className={"small " + (state === "running" || state === "open" ? "agOn" : "muted")}>{state}</span>
+        {upd && <InstallLine x={upd} u={u} />}
+        <span className="grow" />
+        {!a.default && many && (
+          <button className="linkish small agMake" onClick={() => void store.setDefaultAgent(host, name).catch((err) => store.toast(`Default agent: ${(err as Error).message}`))} title={`New sessions on ${host} start with ${what}`}>
+            Make default
+          </button>
+        )}
+        <button className="tbtn" disabled={disabled} onClick={() => pickFolder({ host, agent: name, cwd: store.lastCwd(host, name) || home })} title={`A new session with ${what}: pick its folder (recent ones first)`}>
+          New session…
+        </button>
       </div>
-      {a.source && (
-        <div className="agMeta muted small">
-          <span>{a.source === "managed" ? "installed by dun-acp" : a.source === "PATH" ? "found on PATH" : "agents.json"}</span>
-          {a.path && <span className="mono agPath">{a.path}</span>}
-          <span className="mono">{a.name}</span>
-        </div>
-      )}
       {!setup && <AgentSetupNote a={a} />}
       {setup && (
         <div className="agentSetup">
@@ -284,23 +255,17 @@ function AgentRow({ host, a, state, home, disabled }: { host: string; a: AgentIn
           )}
         </div>
       )}
-      <form
-        className="agentNew"
-        onSubmit={(e) => {
-          e.preventDefault();
-          start();
-        }}
-      >
-        <label className="sr" htmlFor={id}>
-          Working directory for {name} on {host}
-        </label>
-        <input id={id} className="mono" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="/path/to/project" />
-        <button type="button" disabled={disabled} onClick={() => pickFolder({ host, agent: name, cwd: cwd.trim() || home })} title="Pick the folder, from recent locations or by browsing (Enter in the field starts at the typed path)">
-          New session…
-        </button>
-      </form>
-    </div>
+    </li>
   );
+}
+
+/** A host's dun-acp said short: "dun-acp v0.24.2", "dun-acp v0.24.2 beta", "dun-acp v0.24.0-3-gabc dev" (the full one is its tooltip). */
+export function hostBuild(version: string | undefined, release: boolean | undefined): string {
+  if (!version) return "";
+  if (release) return `dun-acp ${version}`;
+  const b = betaOf(version);
+  if (b) return `dun-acp ${shortBuild(b.version)}`;
+  return `dun-acp ${version} dev`;
 }
 
 /** No host yet in the hostless app: the one thing to do, with its button. */
