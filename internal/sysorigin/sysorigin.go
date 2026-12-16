@@ -60,10 +60,70 @@ func Split(host string) (label, base string, ok bool) {
 
 // Errors of the checks.
 var (
+	ErrDeep        = errors.New("a system's origin is exactly <id>.<apex>: one label, no deeper names")
+	ErrUnknownID   = errors.New("no such system here")
 	ErrOtherHost   = errors.New("this request is for another system's origin")
 	ErrOtherOrigin = errors.New("a page of another system's origin may not call this one")
 	ErrNoSystem    = errors.New("this host is in no system; a system's origin names one")
 )
+
+// LocalApex is the apex every gateway serves systems under on one
+// machine: <id>.localhost:<port>.
+const LocalApex = "localhost"
+
+// Apexes are the names systems' origins hang off: each system is exactly
+// <id>.<apex>, the apex itself the landing page (docs/relay.md "One
+// origin per system"). A proxy may route every name ending in an apex
+// here (hz matches *.beta.dun.iodesystems.com by suffix), but the
+// wildcard certificate covers one label only, so a deeper name is
+// refused, never served.
+type Apexes []string
+
+// Route reads host (a Host header, with or without a port) against the
+// apexes: the apex itself is the landing page (landing true, no label);
+// <id>.<apex> is the system id (id a label's shape); a deeper name, or a
+// first label that is no id, is refused. A host under no apex (an
+// address, another name) is not theirs: ok false, no error, and the other
+// rules decide.
+func (a Apexes) Route(host string) (label string, landing, ok bool, err error) {
+	h := hostname(host)
+	for _, apex := range a {
+		apex = strings.ToLower(strings.TrimSpace(apex))
+		if apex == "" {
+			continue
+		}
+		if h == apex {
+			return "", true, true, nil
+		}
+		sub, found := strings.CutSuffix(h, "."+apex)
+		if !found {
+			continue
+		}
+		if strings.Contains(sub, ".") {
+			return "", false, true, ErrDeep
+		}
+		if !IsLabel(sub) {
+			return "", false, true, ErrUnknownID
+		}
+		return sub, false, true, nil
+	}
+	return "", false, false, nil
+}
+
+// With is the apexes with LocalApex and extra (empty ones dropped,
+// duplicates once).
+func (a Apexes) With(extra ...string) Apexes {
+	var out Apexes
+	seen := map[string]bool{}
+	for _, x := range append(append(Apexes{LocalApex}, a...), extra...) {
+		x = strings.ToLower(strings.TrimSpace(x))
+		if x != "" && !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	return out
+}
 
 // Check refuses r when its Host or its Origin names a system other than
 // own (own is this gateway's label; "" when it is in no system, which
@@ -96,11 +156,17 @@ func Check(r *http.Request, own string) error {
 	return nil
 }
 
-// Guard serves next only for requests Check passes; own is read on each
-// request (a host may join a system while it runs). A wrong Host is 421
-// (Misdirected Request), a wrong Origin 403.
-func Guard(own func() string, next http.Handler) http.Handler {
+// Guard serves next only for requests Check passes, and whose Host, when
+// it is under one of apexes, is the apex or exactly <own>.<apex> (a
+// gateway serves one system); own is read on each request (a host may
+// join a system while it runs). A wrong or deeper Host is 421 (Misdirected
+// Request), a wrong Origin 403.
+func Guard(own func() string, apexes Apexes, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, _, err := apexes.Route(r.Host); err != nil {
+			http.Error(w, err.Error(), http.StatusMisdirectedRequest)
+			return
+		}
 		if err := Check(r, own()); err != nil {
 			status := http.StatusForbidden
 			if errors.Is(err, ErrOtherHost) || errors.Is(err, ErrNoSystem) {
@@ -156,4 +222,41 @@ func contains(xs []string, x string) bool {
 		}
 	}
 	return false
+}
+
+// App routes the hostless app's requests by Host (docs/relay.md "One
+// origin per system"): under an apex, the apex is the landing page and
+// <id>.<apex> a system's origin, both served by next; a deeper name is
+// 421, a first label that is no id, or an id known says is no system
+// here, 404. GET /healthz answers "ok" on the apex and on any one-label
+// name under it, before the id is looked at (a proxy's health check
+// exercises the wildcard certificate with a fixed name), and says nothing
+// about any system. Hosts under no apex go to next as they come. known nil
+// knows every id.
+func App(apexes Apexes, known func(label string) bool, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		label, _, under, err := apexes.Route(r.Host)
+		if !under {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/healthz" && !errors.Is(err, ErrDeep) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = w.Write([]byte("ok\n"))
+			return
+		}
+		switch {
+		case errors.Is(err, ErrDeep):
+			http.Error(w, err.Error(), http.StatusMisdirectedRequest)
+			return
+		case err != nil:
+			http.Error(w, ErrUnknownID.Error(), http.StatusNotFound)
+			return
+		case label != "" && known != nil && !known(label):
+			http.Error(w, ErrUnknownID.Error(), http.StatusNotFound)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

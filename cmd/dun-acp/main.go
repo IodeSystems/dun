@@ -198,6 +198,8 @@ func serve(dir string, args []string) error {
 	logDays := fs.Int("log-days", acpgw.DefaultLogDays, "remove a session's log (logs/ in the home: full transcripts) untouched this many days, at startup; 0 keeps them")
 	var origins multi
 	fs.Var(&origins, "origin", "a page origin (scheme://host:port) allowed to connect, beside the gateway's own; repeatable")
+	var apexes multi
+	fs.Var(&apexes, "apex", "a name systems' origins hang off: each system is exactly <id>.<apex>, the apex itself the landing page; deeper names and unknown ids are refused (docs/relay.md \"One origin per system\"); repeatable (always: localhost; --hostless: also --public-url's host)")
 	var oc acpgw.OIDCConfig
 	fs.StringVar(&oc.Issuer, "oidc-issuer", "", "sign people in with this OpenID provider (e.g. https://id.iodesystems.com)")
 	fs.StringVar(&oc.ClientID, "oidc-client-id", "", "the provider's client id for this gateway: a public app with PKCE, no secret")
@@ -236,7 +238,7 @@ func serve(dir string, args []string) error {
 		if inv.mailConfig == "" {
 			inv.mailConfig = filepath.Join(inv.state, relay.MailConfigFile)
 		}
-		return serveHostless(dir, *addr, *desk, origins, *publicURL, *metricsTokenFile, inv, sink, stunOpts{addr: *stunAddr, urls: stunAdvertise})
+		return serveHostless(dir, *addr, *desk, origins, apexes, *publicURL, *metricsTokenFile, inv, sink, stunOpts{addr: *stunAddr, urls: stunAdvertise})
 	}
 	if err := oc.Check(); err != nil {
 		return err
@@ -323,7 +325,7 @@ func serve(dir string, args []string) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: sysorigin.Guard(sysHost.Label, s), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: sysorigin.Guard(sysHost.Label, sysorigin.Apexes(apexes).With(), s), ReadHeaderTimeout: 10 * time.Second}
 	nAgents := s.AgentCount()
 	log.Printf("%s: gateway %s at http://%s, %d agents (%d from %s), %d other hosts; token: dun-acp token", versionLine(), s.Name, ln.Addr(), nAgents, len(cfg.Agents), cfgPath, len(hs))
 	if nAgents == 0 {
@@ -478,7 +480,7 @@ type stunOpts struct {
 	urls []string
 }
 
-func serveHostless(dir, addr, desk string, origins []string, publicURL, metricsTokenFile string, inv inviteOpts, sink bugreport.Sink, so stunOpts) error {
+func serveHostless(dir, addr, desk string, origins, apexes []string, publicURL, metricsTokenFile string, inv inviteOpts, sink bugreport.Sink, so stunOpts) error {
 	rs := relay.New(log.Printf)
 	rs.STUN = so.urls
 	if so.addr != "" {
@@ -583,16 +585,21 @@ func serveHostless(dir, addr, desk string, origins []string, publicURL, metricsT
 		}
 		d.ServeHTTP(w, r)
 	})
+	// An origin per system: <id>.<apex> for the apexes (docs/relay.md "One
+	// origin per system"); /healthz on any one-label name under one.
+	ap := sysorigin.Apexes(apexes).With(sysorigin.Base(publicURL))
+	routed := sysorigin.App(ap, rs.KnownSystem, h)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: routed, ReadHeaderTimeout: 10 * time.Second}
 	pub := rs.PublicURL
 	if pub == "" {
 		pub = "(from each request)"
 	}
 	log.Printf("%s: hostless at http://%s, public URL %s: the desk, the relay (/relay/), /install.sh, /healthz; /metrics %s", versionLine(), ln.Addr(), pub, map[bool]string{true: "on (bearer token)", false: "off"}[rs.MetricsToken != ""])
+	log.Printf("dun-acp: systems' origins: <id>.<apex> for %s", strings.Join(ap, ", "))
 	if rs.InviteOnly() {
 		n, _ := rs.Admitted()
 		log.Printf("dun-acp: the relay is invite-only: %d invite key(s), %d system(s) admitted, admissions in %s", len(keys), n, filepath.Join(inv.state, relay.AdmitFile))

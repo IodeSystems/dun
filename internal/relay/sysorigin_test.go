@@ -53,6 +53,13 @@ func TestSystemOriginsOnTheRelay(t *testing.T) {
 	if _, resp, _ := websocket.DefaultDialer.Dial(wsURL(r.srv, "/relay/dev/"+acpsys.MailboxID(pubOf(host))), h); resp == nil || resp.StatusCode != http.StatusForbidden {
 		t.Fatal("another site's page was let in")
 	}
+	// Only admitted systems have an origin on an invite-only relay.
+	if !r.s.KnownSystem(sysA) || r.s.KnownSystem(newSys()) {
+		t.Fatal("KnownSystem")
+	}
+	if !New(nil).KnownSystem(newSys()) {
+		t.Fatal("an open relay knows every id")
+	}
 	// The app says what a system's origin looks like.
 	resp, err := http.Get(r.srv.URL + "/relay/info")
 	if err != nil {

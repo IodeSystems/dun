@@ -704,3 +704,17 @@ func (s *Server) sameSystem(r *http.Request, mb string) bool {
 	sys, known := s.adm.systemOf(mb)
 	return !known || sys == label
 }
+
+// KnownSystem says whether label (a system's origin label, its relay id)
+// is a system this relay serves: on an invite-only relay, an admitted,
+// unrevoked one; an open relay keeps no systems and knows every id.
+func (s *Server) KnownSystem(label string) bool {
+	if !s.InviteOnly() {
+		return true
+	}
+	s.adm.mu.Lock()
+	defer s.adm.mu.Unlock()
+	_, ok := s.adm.f.Systems[label]
+	_, gone := s.adm.f.RevokedSystems[label]
+	return ok && !gone
+}

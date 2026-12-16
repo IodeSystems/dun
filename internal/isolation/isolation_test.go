@@ -172,7 +172,7 @@ func (w *world) newHost(s *system, ctx context.Context) *host {
 	gw := acpgw.NewServer(acpgw.Config{}, "tok-"+s.name, s.rec.logf)
 	gw.Home = home
 	t.Cleanup(gw.Close)
-	srv := httptest.NewServer(recording(s.rec, "gateway", sysorigin.Guard(h.Label, gw)))
+	srv := httptest.NewServer(recording(s.rec, "gateway", sysorigin.Guard(h.Label, sysorigin.Apexes{}.With(), gw)))
 	t.Cleanup(srv.Close)
 	return &host{h: h, home: home, gw: srv}
 }
