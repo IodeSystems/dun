@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: the composer by icon, phone</title>
+<!-- The phone view of composer.html (Carl 2026-12-15). 390x844 frames on the
+     mobile desk's layout: header (sessions, status, name and folder, search,
+     tabs), the log, the composer with its icon row; each icon opens a sheet. -->
+<style>
+:root{--bg:#0e0c09;--panel:#151209;--bar:#1a160e;--sunken:#0b0906;--field:#120f0a;--hover:#241e14;--select:#302617;--line:#332c1c;--text:#eee5d2;--muted:#a89c85;--faint:#8d8168;--accent:#c49148;--primary:#9c6824;--wait:#dca95e;--ok:#9cb886;--bad:#d98a7a;--wash:#1b1f26;--cfield:#1c2028;--chip:#2d323c;
+--mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#070604;color:var(--text);font:14px/1.45 var(--mono);padding:32px;display:flex;flex-direction:column;gap:40px}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:400}
+p.note{margin:6px 0 0;color:var(--faint);font-size:13px;max-width:96ch}
+.row{display:flex;gap:40px;flex-wrap:wrap;align-items:flex-start}
+.tile{width:880px;background:var(--bg);position:relative}
+.phone{width:390px;background:var(--bg);position:relative}
+.log{padding:16px 20px;color:var(--muted);font-size:13px;min-height:120px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px}
+.log .me{color:var(--text)}
+.composer{background:var(--wash);padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px}
+.ph{color:#7d7f86;font-size:15px;padding:2px 2px 6px}
+.bar{display:flex;align-items:center;gap:4px;min-height:36px}
+.ic{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;color:var(--muted);position:relative;padding:0;cursor:pointer;border-radius:6px}
+.ic:hover,.ic.on{background:var(--chip);color:var(--text)}
+.ic svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ic .dot{position:absolute;top:6px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--wait)}
+.ic .n{position:absolute;bottom:3px;right:2px;font-size:10px;color:var(--wait)}
+.sel{background:var(--cfield);color:var(--text);border:0;font:inherit;font-size:13px;padding:6px 8px;border-radius:6px}
+.grow{flex:1}
+.jobs{flex:1;display:flex;justify-content:center;align-items:center;gap:14px;font-size:12px;color:var(--faint);min-width:0;overflow:hidden;white-space:nowrap}
+.jobs button{background:none;border:0;font:inherit;color:var(--faint);cursor:pointer;padding:6px 8px;border-radius:6px;display:inline-flex;gap:6px;align-items:center}
+.jobs button:hover{background:var(--chip);color:var(--text)}
+.spin{color:var(--wait)}
+.meter{font-size:12px;color:var(--faint);display:inline-flex;gap:6px;align-items:center;padding:0 6px}
+.ring{width:14px;height:14px;border-radius:50%;background:conic-gradient(var(--accent) 0 18%,var(--line) 18% 100%)}
+.send{width:36px;height:36px;border-radius:50%;background:var(--primary);border:0;color:var(--text);display:inline-flex;align-items:center;justify-content:center}
+.send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
+.pop{position:absolute;bottom:64px;background:var(--panel);padding:14px 16px;width:340px;display:flex;flex-direction:column;gap:10px;box-shadow:0 8px 28px rgba(0,0,0,.55);font-size:13px}
+.pop h3{margin:0;font-size:13px;color:var(--muted);font-weight:400}
+.opt{display:flex;justify-content:space-between;gap:12px;padding:6px 8px;margin:0 -8px;border-radius:6px}
+.opt.on{background:var(--select)}
+.opt .d{color:var(--faint)}
+.kv{display:grid;grid-template-columns:90px 1fr;row-gap:6px;column-gap:10px}
+.kv span:nth-child(odd){color:var(--muted)}
+a{color:var(--accent);text-decoration:none}
+.step{display:flex;flex-direction:column;gap:1px}.step .d{font-size:12px;color:var(--faint);padding-left:20px}
+.foot{display:flex;justify-content:space-between;color:var(--faint);font-size:12px;padding-top:4px}
+</style>
+<style>
+.ph-frame{width:390px;height:844px;background:var(--bg);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.ph-head{height:52px;background:var(--bar);display:flex;align-items:center;gap:6px;padding:0 6px}
+.ph-head .ic{width:44px;height:44px}
+.ph-id{width:16px;height:16px;background:conic-gradient(#b6c58a 0 25%,#1a160e 0 50%,#b6c58a 0 75%,#1a160e 0);display:inline-block}
+.ph-name{flex:1;display:flex;flex-direction:column;line-height:1.2;min-width:0}
+.ph-name b{font-size:14px}.ph-name span{font-size:12px;color:var(--muted)}
+.tabs{width:26px;height:26px;border:1.5px solid var(--text);border-radius:6px;font-size:12px;display:inline-flex;align-items:center;justify-content:center;margin:0 9px}
+.ph-log{flex:1;padding:16px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;font-size:14px;line-height:1.5}
+.ph-log .t{color:var(--muted);font-size:13px}
+.ph-comp{background:var(--wash);border-radius:14px 14px 0 0;padding:6px 4px 0;display:flex;flex-direction:column;gap:0}
+.ph-comp .bar{min-height:44px;gap:0}
+.ph-comp .ph{padding:6px 12px 2px!important}
+.stk{display:inline-flex;flex-direction:row;gap:3px;align-items:center;height:44px;padding:0 6px;font-size:11px;line-height:1.25;color:var(--faint);white-space:nowrap}
+.stk .pct{font-size:14px;color:var(--muted)}
+.stk .nums{display:flex;flex-direction:column;align-items:flex-end}
+.stk b{font-weight:400;color:var(--muted)}
+.lbl{font-size:11px;color:var(--faint);margin-left:4px}
+.ph-comp .ic.wide{width:auto;padding:0 8px}
+.ph-comp .ic{width:44px;height:44px}
+.ph-comp .send{width:40px;height:40px;margin:0 3px;box-shadow:0 0 0 2px var(--wash),0 0 0 4px var(--line);background:var(--primary);position:relative}
+.ph-comp .send::before{content:"";position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(var(--accent) 0 18%,transparent 18% 100%);-webkit-mask:radial-gradient(circle,transparent 21px,#000 22px);mask:radial-gradient(circle,transparent 21px,#000 22px)}
+.sheet{position:absolute;left:0;right:0;background:var(--panel);padding:10px 16px 16px;display:flex;flex-direction:column;gap:10px;font-size:14px;border-radius:14px 14px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.5)}
+.sheet .grab{align-self:center;width:40px;height:4px;border-radius:2px;background:var(--line)}
+.sheet h3{margin:0;font-size:13px;color:var(--muted);font-weight:400;display:flex;justify-content:space-between}
+.sheet .opt{min-height:44px;align-items:center}
+.dim{position:absolute;inset:0 0 78px 0;background:rgba(5,4,2,.55)}
+.cap{font-size:13px;color:var(--muted);margin:0 0 8px}
+.grid{display:grid;grid-template-columns:repeat(3,390px);gap:40px 40px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-files" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15h4.5"/></symbol>
+<symbol id="i-tools" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/></symbol>
+<symbol id="i-pc" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="1.8"/><path d="M9 20h6M12 16.5V20"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16 9.6"/></symbol>
+<symbol id="i-weight" viewBox="0 0 24 24"><path d="M9 8.5a3 3 0 1 1 6 0"/><path d="M7.2 9h9.6l2 10.5H5.2z"/></symbol>
+<symbol id="i-plan" viewBox="0 0 24 24"><path d="M4 6.5l1.5 1.5L8 5.5M11 7h9M4 12.5l1.5 1.5L8 11.5M11 13h9M5 18.5h2M11 19h9"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+</svg>
+<header><h1>The composer by icon · phone</h1><p class="note">The same icons as composer.html, at 390×844. The composer is one field and one 44 px row, flush to the bottom; the check and plan icons carry their counts (3/20 turns, 4/7 steps) so the row answers "how far along" without a tap. Context and cost sit stacked in two short lines just before Send, inside the row; the ring around Send shows how full the context is, and the model sheet has the detail. A tap opens a sheet over the dimmed log, just above the composer; tapping outside or dragging the sheet down closes it.</p></header>
+<div class="grid"><div><p class="cap">Collapsed: computer, jobs in the middle, then done when, model and plan. Amber dot: something in the plan waits on you.</p><div class="ph-frame">
+<div class="ph-head"><button class="ic" aria-label="Sessions"><svg><use href="#i-tools"/></svg></button><span style="color:var(--wait)">○</span> <span class="ph-id"></span>
+<div class="ph-name"><b>fix e2e nightly</b><span>~/src/dun</span></div>
+<button class="ic" aria-label="Search">⌕</button><span class="tabs">3</span></div>
+<div class="ph-log">
+<div><span class="t">you</span> make the scheduler test deterministic</div>
+<div>It waits on a timer that CI's slower clock sometimes beats. I'll wait on the scheduler's own event instead.</div>
+<div class="t">edit internal/dund/schedule_test.go · +12 −4</div>
+<div class="t">◐ go test ./internal/dund -count=20 · running</div>
+</div>
+<div class="ph-comp"><div class="ph" style="padding:4px 8px">Message dun…</div><div class="bar"><button class="ic" aria-label="This computer"><svg><use href="#i-pc"/></svg></button><div class="jobs"><button><span class="spin">◐</span> 2</button></div><button class="ic wide" aria-label="Done when: goal, 3 of 20 turns"><svg><use href="#i-check"/></svg><span class="lbl">3/20</span></button><button class="ic" aria-label="Model and thinking"><svg><use href="#i-weight"/></svg></button><button class="ic wide" aria-label="Plan: 4 of 7 steps done, 1 waiting on you"><svg><use href="#i-plan"/></svg><span class="dot"></span><span class="lbl">4/7</span></button><span class="stk" title="Context 47.2k of 262k (18%) · $0.31 this session" aria-label="Context 47k of 262k, 18 percent; cost $0.31"><span class="pct">18%</span><span class="nums"><b>47.2k</b><span>$0.31</span></span></span><button class="send" aria-label="Send · context 47k of 262k (18%) · $0.31" title="Context 47k / 262k (18%) · $0.31"><svg><use href="#i-up"/></svg></button></div></div>
+
+</div></div><div><p class="cap">Computer: files, terminal and browser for this folder and host. On a phone, tool calls and MCP move in here too.</p><div class="ph-frame">
+<div class="ph-head"><button class="ic" aria-label="Sessions"><svg><use href="#i-tools"/></svg></button><span style="color:var(--wait)">○</span> <span class="ph-id"></span>
+<div class="ph-name"><b>fix e2e nightly</b><span>~/src/dun</span></div>
+<button class="ic" aria-label="Search">⌕</button><span class="tabs">3</span></div>
+<div class="ph-log">
+<div><span class="t">you</span> make the scheduler test deterministic</div>
+<div>It waits on a timer that CI's slower clock sometimes beats. I'll wait on the scheduler's own event instead.</div>
+<div class="t">edit internal/dund/schedule_test.go · +12 −4</div>
+<div class="t">◐ go test ./internal/dund -count=20 · running</div>
+</div>
+<div class="ph-comp"><div class="ph" style="padding:4px 8px">Message dun…</div><div class="bar"><button class="ic on" aria-label="This computer"><svg><use href="#i-pc"/></svg></button><div class="jobs"><button><span class="spin">◐</span> 2</button></div><button class="ic wide" aria-label="Done when: goal, 3 of 20 turns"><svg><use href="#i-check"/></svg><span class="lbl">3/20</span></button><button class="ic" aria-label="Model and thinking"><svg><use href="#i-weight"/></svg></button><button class="ic wide" aria-label="Plan: 4 of 7 steps done, 1 waiting on you"><svg><use href="#i-plan"/></svg><span class="dot"></span><span class="lbl">4/7</span></button><span class="stk" title="Context 47.2k of 262k (18%) · $0.31 this session" aria-label="Context 47k of 262k, 18 percent; cost $0.31"><span class="pct">18%</span><span class="nums"><b>47.2k</b><span>$0.31</span></span></span><button class="send" aria-label="Send · context 47k of 262k (18%) · $0.31" title="Context 47k / 262k (18%) · $0.31"><svg><use href="#i-up"/></svg></button></div></div>
+<div class="dim"></div><div class="sheet" style="bottom:78px"><div class="grab"></div><h3><span>This computer · desktop</span><span>~/src/dun</span></h3>
+<div class="opt"><span>Files</span><span class="d">~/src/dun</span></div>
+<div class="opt"><span>Terminal</span><span class="d">new, in ~/src/dun</span></div>
+<div class="opt"><span>Browser</span><span class="d">the host's, 1 tab</span></div>
+<div class="opt"><span>Tool calls</span><span class="d">expand all</span></div>
+<div class="opt"><span>MCP & rules</span><span class="d">3 servers</span></div></div>
+</div></div><div><p class="cap">Jobs: tap the middle. Each job has its output and stop.</p><div class="ph-frame">
+<div class="ph-head"><button class="ic" aria-label="Sessions"><svg><use href="#i-tools"/></svg></button><span style="color:var(--wait)">○</span> <span class="ph-id"></span>
+<div class="ph-name"><b>fix e2e nightly</b><span>~/src/dun</span></div>
+<button class="ic" aria-label="Search">⌕</button><span class="tabs">3</span></div>
+<div class="ph-log">
+<div><span class="t">you</span> make the scheduler test deterministic</div>
+<div>It waits on a timer that CI's slower clock sometimes beats. I'll wait on the scheduler's own event instead.</div>
+<div class="t">edit internal/dund/schedule_test.go · +12 −4</div>
+<div class="t">◐ go test ./internal/dund -count=20 · running</div>
+</div>
+<div class="ph-comp"><div class="ph" style="padding:4px 8px">Message dun…</div><div class="bar"><button class="ic" aria-label="This computer"><svg><use href="#i-pc"/></svg></button><div class="jobs"><button style="background:var(--chip);color:var(--text)"><span class="spin">◐</span> 2</button></div><button class="ic wide" aria-label="Done when: goal, 3 of 20 turns"><svg><use href="#i-check"/></svg><span class="lbl">3/20</span></button><button class="ic" aria-label="Model and thinking"><svg><use href="#i-weight"/></svg></button><button class="ic wide" aria-label="Plan: 4 of 7 steps done, 1 waiting on you"><svg><use href="#i-plan"/></svg><span class="dot"></span><span class="lbl">4/7</span></button><span class="stk" title="Context 47.2k of 262k (18%) · $0.31 this session" aria-label="Context 47k of 262k, 18 percent; cost $0.31"><span class="pct">18%</span><span class="nums"><b>47.2k</b><span>$0.31</span></span></span><button class="send" aria-label="Send · context 47k of 262k (18%) · $0.31" title="Context 47k / 262k (18%) · $0.31"><svg><use href="#i-up"/></svg></button></div></div>
+<div class="dim"></div><div class="sheet" style="bottom:78px"><div class="grab"></div><h3><span>Background jobs · 2 running</span><a href="#">all</a></h3>
+<div class="step"><span><span class="spin">◐</span> go test ./internal/dund -count=20</span><span class="d">41s · 14 of 20 passed</span><span class="d"><a href="#">output</a> · <a href="#">stop</a></span></div>
+<div class="step"><span><span class="spin">◐</span> make e2e</span><span class="d">4m · step 4</span><span class="d"><a href="#">output</a> · <a href="#">stop</a></span></div>
+<div class="step"><span style="color:var(--faint)">✓ pnpm build · 12s · 3m ago</span></div></div>
+</div></div><div><p class="cap">Done when: Run until, the goal, the turn cap.</p><div class="ph-frame">
+<div class="ph-head"><button class="ic" aria-label="Sessions"><svg><use href="#i-tools"/></svg></button><span style="color:var(--wait)">○</span> <span class="ph-id"></span>
+<div class="ph-name"><b>fix e2e nightly</b><span>~/src/dun</span></div>
+<button class="ic" aria-label="Search">⌕</button><span class="tabs">3</span></div>
+<div class="ph-log">
+<div><span class="t">you</span> make the scheduler test deterministic</div>
+<div>It waits on a timer that CI's slower clock sometimes beats. I'll wait on the scheduler's own event instead.</div>
+<div class="t">edit internal/dund/schedule_test.go · +12 −4</div>
+<div class="t">◐ go test ./internal/dund -count=20 · running</div>
+</div>
+<div class="ph-comp"><div class="ph" style="padding:4px 8px">Message dun…</div><div class="bar"><button class="ic" aria-label="This computer"><svg><use href="#i-pc"/></svg></button><div class="jobs"><button><span class="spin">◐</span> 2</button></div><button class="ic wide on" aria-label="Done when: goal, 3 of 20 turns"><svg><use href="#i-check"/></svg><span class="lbl">3/20</span></button><button class="ic" aria-label="Model and thinking"><svg><use href="#i-weight"/></svg></button><button class="ic wide" aria-label="Plan: 4 of 7 steps done, 1 waiting on you"><svg><use href="#i-plan"/></svg><span class="dot"></span><span class="lbl">4/7</span></button><span class="stk" title="Context 47.2k of 262k (18%) · $0.31 this session" aria-label="Context 47k of 262k, 18 percent; cost $0.31"><span class="pct">18%</span><span class="nums"><b>47.2k</b><span>$0.31</span></span></span><button class="send" aria-label="Send · context 47k of 262k (18%) · $0.31" title="Context 47k / 262k (18%) · $0.31"><svg><use href="#i-up"/></svg></button></div></div>
+<div class="dim"></div><div class="sheet" style="bottom:78px"><div class="grab"></div><h3><span>Done when</span><span>3 of 20 turns</span></h3>
+<div class="opt"><span>Off</span><span class="d">one turn per message</span></div>
+<div class="opt on"><span>Goal</span><span class="d">until the goal is met</span></div>
+<div class="opt"><span>Plan</span><span class="d">until no step is ready</span></div>
+<div class="opt"><span>Goal or plan</span><span class="d">whichever first</span></div>
+<div class="kv" style="font-size:13px"><span>goal</span><span>the scheduler test passes 20 runs in a row</span><span>turn cap</span><span><a href="#">20</a></span></div></div>
+</div></div><div><p class="cap">Model: the session's model and thinking, the sub-agent tiers, the costlier-asks rule.</p><div class="ph-frame">
+<div class="ph-head"><button class="ic" aria-label="Sessions"><svg><use href="#i-tools"/></svg></button><span style="color:var(--wait)">○</span> <span class="ph-id"></span>
+<div class="ph-name"><b>fix e2e nightly</b><span>~/src/dun</span></div>
+<button class="ic" aria-label="Search">⌕</button><span class="tabs">3</span></div>
+<div class="ph-log">
+<div><span class="t">you</span> make the scheduler test deterministic</div>
+<div>It waits on a timer that CI's slower clock sometimes beats. I'll wait on the scheduler's own event instead.</div>
+<div class="t">edit internal/dund/schedule_test.go · +12 −4</div>
+<div class="t">◐ go test ./internal/dund -count=20 · running</div>
+</div>
+<div class="ph-comp"><div class="ph" style="padding:4px 8px">Message dun…</div><div class="bar"><button class="ic" aria-label="This computer"><svg><use href="#i-pc"/></svg></button><div class="jobs"><button><span class="spin">◐</span> 2</button></div><button class="ic wide" aria-label="Done when: goal, 3 of 20 turns"><svg><use href="#i-check"/></svg><span class="lbl">3/20</span></button><button class="ic on" aria-label="Model and thinking"><svg><use href="#i-weight"/></svg></button><button class="ic wide" aria-label="Plan: 4 of 7 steps done, 1 waiting on you"><svg><use href="#i-plan"/></svg><span class="dot"></span><span class="lbl">4/7</span></button><span class="stk" title="Context 47.2k of 262k (18%) · $0.31 this session" aria-label="Context 47k of 262k, 18 percent; cost $0.31"><span class="pct">18%</span><span class="nums"><b>47.2k</b><span>$0.31</span></span></span><button class="send" aria-label="Send · context 47k of 262k (18%) · $0.31" title="Context 47k / 262k (18%) · $0.31"><svg><use href="#i-up"/></svg></button></div></div>
+<div class="dim"></div><div class="sheet" style="bottom:78px"><div class="grab"></div><h3><span>Model and thinking</span><span></span></h3>
+<div class="kv" style="font-size:13px"><span>context</span><span>47k of 262k (18%) · folds at 80%</span><span>cost</span><span>$0.31 this session · $0.04 sub-agents</span></div>
+<div class="opt on"><span>local-qwen4-35b-a3b</span><span class="d">$0.02/M</span></div>
+<div class="opt"><span>Thinking</span><span class="d">medium ›</span></div>
+<div class="kv" style="font-size:13px;padding-top:4px"><span>sub-agents</span><span>low qwen · medium haiku · high sonnet</span><span>costlier</span><span>asks you first</span></div>
+<div class="foot"><span></span><a href="#">all settings</a></div></div>
+</div></div><div><p class="cap">Plan: steps with their schedule and what waits on you.</p><div class="ph-frame">
+<div class="ph-head"><button class="ic" aria-label="Sessions"><svg><use href="#i-tools"/></svg></button><span style="color:var(--wait)">○</span> <span class="ph-id"></span>
+<div class="ph-name"><b>fix e2e nightly</b><span>~/src/dun</span></div>
+<button class="ic" aria-label="Search">⌕</button><span class="tabs">3</span></div>
+<div class="ph-log">
+<div><span class="t">you</span> make the scheduler test deterministic</div>
+<div>It waits on a timer that CI's slower clock sometimes beats. I'll wait on the scheduler's own event instead.</div>
+<div class="t">edit internal/dund/schedule_test.go · +12 −4</div>
+<div class="t">◐ go test ./internal/dund -count=20 · running</div>
+</div>
+<div class="ph-comp"><div class="ph" style="padding:4px 8px">Message dun…</div><div class="bar"><button class="ic" aria-label="This computer"><svg><use href="#i-pc"/></svg></button><div class="jobs"><button><span class="spin">◐</span> 2</button></div><button class="ic wide" aria-label="Done when: goal, 3 of 20 turns"><svg><use href="#i-check"/></svg><span class="lbl">3/20</span></button><button class="ic" aria-label="Model and thinking"><svg><use href="#i-weight"/></svg></button><button class="ic wide on" aria-label="Plan: 4 of 7 steps done, 1 waiting on you"><svg><use href="#i-plan"/></svg><span class="dot"></span><span class="lbl">4/7</span></button><span class="stk" title="Context 47.2k of 262k (18%) · $0.31 this session" aria-label="Context 47k of 262k, 18 percent; cost $0.31"><span class="pct">18%</span><span class="nums"><b>47.2k</b><span>$0.31</span></span></span><button class="send" aria-label="Send · context 47k of 262k (18%) · $0.31" title="Context 47k / 262k (18%) · $0.31"><svg><use href="#i-up"/></svg></button></div></div>
+<div class="dim"></div><div class="sheet" style="bottom:78px"><div class="grab"></div><h3><span>Plan · e2e stays green</span><span>4 of 7</span></h3>
+<div class="step"><span style="color:var(--faint)">✓ 1–3 done</span></div>
+<div class="step"><span>⏲ 4 Nightly e2e</span><span class="d">cron 02:00 · bash · last exit 1</span></div>
+<div class="step"><span><span style="color:var(--wait)">●</span> 5 Fix what e2e found</span><span class="d">child 2 wants a costlier model · <a href="#">answer</a></span></div>
+<div class="step"><span>▸ 6 Make the scheduler test deterministic</span><span class="d">doing · main</span></div>
+<div class="step"><span style="color:var(--muted)">  7 Write up the root cause</span><span class="d">needs 5</span></div>
+<div class="foot"><span>run until: goal</span><a href="#">open the plan</a></div></div>
+</div></div></div>
+</body>
+</html>

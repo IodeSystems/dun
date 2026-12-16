@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: sub-agent and process details</title>
+<!-- Carl 2026-12-15: selecting a sub-agent or a process opens a detail
+     sheet on the phone; the desktop reuses the same view as a window. One
+     component, two frames: a sheet (phone) and a desk window (desktop). -->
+<style>
+:root{--bg:#0e0c09;--panel:#151209;--bar:#1a160e;--sunken:#0b0906;--field:#120f0a;--hover:#241e14;--select:#302617;--line:#332c1c;--text:#eee5d2;--muted:#a89c85;--faint:#8d8168;--accent:#c49148;--primary:#9c6824;--wait:#dca95e;--ok:#9cb886;--bad:#d98a7a;--wash:#1b1f26;--cfield:#1c2028;--chip:#2d323c;
+--mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#070604;color:var(--text);font:14px/1.45 var(--mono);padding:32px;display:flex;flex-direction:column;gap:40px}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:400}
+p.note{margin:6px 0 0;color:var(--faint);font-size:13px;max-width:96ch}
+.row{display:flex;gap:40px;flex-wrap:wrap;align-items:flex-start}
+.tile{width:880px;background:var(--bg);position:relative}
+.phone{width:390px;background:var(--bg);position:relative}
+.log{padding:16px 20px;color:var(--muted);font-size:13px;min-height:120px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px}
+.log .me{color:var(--text)}
+.composer{background:var(--wash);padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px}
+.ph{color:#7d7f86;font-size:15px;padding:2px 2px 6px}
+.bar{display:flex;align-items:center;gap:4px;min-height:36px}
+.ic{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;color:var(--muted);position:relative;padding:0;cursor:pointer;border-radius:6px}
+.ic:hover,.ic.on{background:var(--chip);color:var(--text)}
+.ic svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ic .dot{position:absolute;top:6px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--wait)}
+.ic .n{position:absolute;bottom:3px;right:2px;font-size:10px;color:var(--wait)}
+.sel{background:var(--cfield);color:var(--text);border:0;font:inherit;font-size:13px;padding:6px 8px;border-radius:6px}
+.grow{flex:1}
+.jobs{flex:1;display:flex;justify-content:center;align-items:center;gap:14px;font-size:12px;color:var(--faint);min-width:0;overflow:hidden;white-space:nowrap}
+.jobs button{background:none;border:0;font:inherit;color:var(--faint);cursor:pointer;padding:6px 8px;border-radius:6px;display:inline-flex;gap:6px;align-items:center}
+.jobs button:hover{background:var(--chip);color:var(--text)}
+.spin{color:var(--wait)}
+.meter{font-size:12px;color:var(--faint);display:inline-flex;gap:6px;align-items:center;padding:0 6px}
+.ring{width:14px;height:14px;border-radius:50%;background:conic-gradient(var(--accent) 0 18%,var(--line) 18% 100%)}
+.send{width:36px;height:36px;border-radius:50%;background:var(--primary);border:0;color:var(--text);display:inline-flex;align-items:center;justify-content:center}
+.send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
+.pop{position:absolute;bottom:64px;background:var(--panel);padding:14px 16px;width:340px;display:flex;flex-direction:column;gap:10px;box-shadow:0 8px 28px rgba(0,0,0,.55);font-size:13px}
+.pop h3{margin:0;font-size:13px;color:var(--muted);font-weight:400}
+.opt{display:flex;justify-content:space-between;gap:12px;padding:6px 8px;margin:0 -8px;border-radius:6px}
+.opt.on{background:var(--select)}
+.opt .d{color:var(--faint)}
+.kv{display:grid;grid-template-columns:90px 1fr;row-gap:6px;column-gap:10px}
+.kv span:nth-child(odd){color:var(--muted)}
+a{color:var(--accent);text-decoration:none}
+.step{display:flex;flex-direction:column;gap:1px}.step .d{font-size:12px;color:var(--faint);padding-left:20px}
+.foot{display:flex;justify-content:space-between;color:var(--faint);font-size:12px;padding-top:4px}
+</style>
+<style>
+.ph-frame{width:390px;height:844px;background:var(--bg);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.ph-head{height:52px;background:var(--bar);display:flex;align-items:center;gap:6px;padding:0 6px}
+.ph-head .ic{width:44px;height:44px}
+.ph-id{width:16px;height:16px;background:conic-gradient(#b6c58a 0 25%,#1a160e 0 50%,#b6c58a 0 75%,#1a160e 0);display:inline-block}
+.ph-name{flex:1;display:flex;flex-direction:column;line-height:1.2;min-width:0}
+.ph-name b{font-size:14px}.ph-name span{font-size:12px;color:var(--muted)}
+.tabs{width:26px;height:26px;border:1.5px solid var(--text);border-radius:6px;font-size:12px;display:inline-flex;align-items:center;justify-content:center;margin:0 9px}
+.ph-log{flex:1;padding:16px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;font-size:14px;line-height:1.5}
+.ph-log .t{color:var(--muted);font-size:13px}
+.ph-comp{background:var(--wash);border-radius:14px 14px 0 0;padding:6px 4px 0;display:flex;flex-direction:column;gap:0}
+.ph-comp .bar{min-height:44px;gap:0}
+.ph-comp .ph{padding:6px 12px 2px!important}
+.lbl{font-size:11px;color:var(--faint);margin-left:4px}
+.ph-comp .ic.wide{width:auto;padding:0 8px}
+.ph-comp .ic{width:44px;height:44px}
+.ph-comp .send{width:40px;height:40px;margin:0 3px;box-shadow:0 0 0 2px var(--wash),0 0 0 4px var(--line);background:var(--primary);position:relative}
+.ph-comp .send::before{content:"";position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(var(--accent) 0 18%,transparent 18% 100%);-webkit-mask:radial-gradient(circle,transparent 21px,#000 22px);mask:radial-gradient(circle,transparent 21px,#000 22px)}
+.sheet{position:absolute;left:0;right:0;background:var(--panel);padding:10px 16px 16px;display:flex;flex-direction:column;gap:10px;font-size:14px;border-radius:14px 14px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.5)}
+.sheet .grab{align-self:center;width:40px;height:4px;border-radius:2px;background:var(--line)}
+.sheet h3{margin:0;font-size:13px;color:var(--muted);font-weight:400;display:flex;justify-content:space-between}
+.sheet .opt{min-height:44px;align-items:center}
+.dim{position:absolute;inset:0 0 78px 0;background:rgba(5,4,2,.55)}
+.cap{font-size:13px;color:var(--muted);margin:0 0 8px}
+.grid{display:grid;grid-template-columns:repeat(3,390px);gap:40px 40px}
+</style>
+<style>
+.dv{display:flex;flex-direction:column;gap:14px;font-size:14px;min-height:0;flex:1}
+.dv .hd{display:flex;align-items:flex-start;gap:10px}
+.dv .hd .t{flex:1;display:flex;flex-direction:column;gap:2px}
+.dv .hd .t b{font-size:15px}
+.dv .hd .t span{font-size:12px;color:var(--faint)}
+.state{font-size:12px;color:var(--wait)}
+.facts{display:grid;grid-template-columns:76px 1fr;row-gap:5px;column-gap:10px;font-size:13px}
+.facts span:nth-child(odd){color:var(--muted)}
+.tail{background:var(--sunken);padding:10px 12px;font-size:12px;line-height:1.55;color:#cfc4ad;white-space:pre-wrap;overflow:hidden;flex:1;min-height:0}
+.tail .m{color:var(--faint)}
+.ask{display:flex;flex-direction:column;gap:6px;font-size:13px}
+.acts{display:flex;gap:4px;align-items:center;font-size:13px}
+.acts button{background:none;border:0;font:inherit;color:var(--muted);height:44px;padding:0 10px;cursor:pointer}
+.acts .pri{background:var(--primary);color:var(--text);padding:0 16px}
+.acts .lnk{color:var(--accent)}
+.tell{flex:1;background:var(--field);border:0;color:var(--text);font:inherit;font-size:13px;padding:0 12px;height:44px;min-width:0}
+.fsheet{position:absolute;left:0;right:0;bottom:0;top:64px;background:var(--panel);border-radius:14px 14px 0 0;padding:8px 16px 8px;display:flex;flex-direction:column;gap:12px;box-shadow:0 -10px 30px rgba(0,0,0,.5)}
+.fsheet .grab{align-self:center;width:40px;height:4px;border-radius:2px;background:var(--line)}
+.desk{width:1440px;height:860px;background:var(--bg);display:flex;gap:0;position:relative}
+.side{width:248px;background:var(--panel)}
+.win{position:absolute;background:var(--panel);display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+.wbar{height:38px;background:var(--bar);display:flex;align-items:center;gap:10px;padding:0 6px 0 14px;font-size:13px}
+.wbar .grow{flex:1}
+.wbar button{background:none;border:0;color:var(--muted);width:34px;height:34px;font:inherit}
+.wbody{padding:14px 16px 10px;display:flex;flex-direction:column;flex:1;min-height:0}
+.sec{margin:28px 0 0}
+.ta{display:flex;align-items:center;gap:8px;background:var(--field);padding:0 10px;margin:6px 0 2px}
+.ta input{flex:1;background:none;border:0;color:var(--text);font:inherit;font-size:14px;height:44px;outline:none;caret-color:var(--accent)}
+.ta .d{font-size:11px}
+.pickbtn{background:var(--cfield);padding:8px 10px;color:var(--text)}
+.pick{display:flex;flex-direction:column;gap:2px;font-size:13px}
+.pick .opt{min-height:44px;align-items:center}
+.pick .grp{font-size:12px;color:var(--faint);padding:8px 0 2px}
+.seg{display:flex;gap:0;background:var(--cfield);font-size:13px}
+.seg span{flex:1;text-align:center;padding:10px 0;color:var(--muted)}
+.seg span.on{background:var(--select);color:var(--text)}
+.row>div{width:390px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-files" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15h4.5"/></symbol>
+<symbol id="i-tools" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/></symbol>
+<symbol id="i-pc" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="1.8"/><path d="M9 20h6M12 16.5V20"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16 9.6"/></symbol>
+<symbol id="i-weight" viewBox="0 0 24 24"><path d="M9 8.5a3 3 0 1 1 6 0"/><path d="M7.2 9h9.6l2 10.5H5.2z"/></symbol>
+<symbol id="i-plan" viewBox="0 0 24 24"><path d="M4 6.5l1.5 1.5L8 5.5M11 7h9M4 12.5l1.5 1.5L8 11.5M11 13h9M5 18.5h2M11 19h9"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+</svg>
+<header><h1>Sub-agent and process details</h1><p class="note">Tapping a sub-agent (in the plan sheet, the jobs sheet or a log row) or a background job opens its detail. On the phone it's a tall sheet over the session; on the desktop the same view is a desk window, which can sit beside the session, be tiled or popped out. The content and the actions are the same in both: what it is, its state, the facts, the live tail, and its actions with the primary on the right.</p></header>
+<section class="sec"><h2>Phone · a sheet</h2>
+<div class="row">
+<div><p class="cap">A sub-agent: waiting on you, so its question comes first after the facts; the tail is its recent rounds.</p><div class="ph-frame" aria-label="Sub-agent detail">
+<div class="ph-head"><button class="ic" aria-label="Sessions"><svg><use href="#i-tools"/></svg></button><span style="color:var(--wait)">○</span> <span class="ph-id"></span>
+<div class="ph-name"><b>fix e2e nightly</b><span>~/src/dun</span></div><span class="tabs">3</span></div>
+<div class="dim" style="inset:0"></div>
+<div class="fsheet"><div class="grab"></div><div class="dv">
+<div class="hd"><div class="t"><b>child 2 · step 5 Fix what e2e found</b><span>sub-agent of fix e2e nightly · started by ⏲ step 4 at 02:06</span></div></div>
+<div class="state">● waiting on you · asks for a costlier model</div>
+<div class="facts">
+<span>model</span><span><a href="#">low: local-qwen4-35b · effort low ›</a></span>
+<span>spent</span><span>$0.04 of $2 today · 14 rounds · 1m52s</span>
+<span>context</span><span>31k of 262k (12%)</span>
+<span>files</span><span>internal/dund/schedule.go (+6 −2)</span>
+<span>brief</span><span><a href="#">step 5 + notes</a> · done when <code style="color:var(--wait)">make e2e</code></span>
+</div>
+<div class="ask"><span>Wants <b>claude-opus-5-5</b> ($15/M) for "a race in the scheduler; I can't find it at this size".</span>
+<div style="display:flex;gap:8px;align-items:center;font-size:13px"><span style="color:var(--muted)">run it on</span><a href="#" class="pickbtn">claude-opus-5-5 · high ›</a></div>
+<div class="acts"><button>Deny</button><span class="grow" style="flex:1"></span><button class="lnk">For session</button><button class="pri">Allow once</button></div></div>
+<div class="tail"><span class="m">02:07:41</span> read internal/dund/schedule.go 1-220
+<span class="m">02:07:58</span> grep "schedMaxWait" internal/dund
+<span class="m">02:08:12</span> edit schedule.go · +6 −2
+<span class="m">02:08:30</span> exec make e2e · exit 1 · 6m (job #3)
+<span class="m">02:14:44</span> "Still 1 failure: TestLoopFiresOnce. The timer and the wall clock disagree after a sleep; I can't see why."
+<span class="m">02:14:51</span> dunctl ask · costlier model</div>
+<div class="acts"><button>Stop</button><input class="tell" aria-label="Tell child 2" placeholder="Tell child 2…"><button class="pri">Tell</button></div>
+</div></div>
+</div></div>
+<div><p class="cap">Choosing: tap "run it on", or the model line of any sub-agent. Type to narrow the list (any part of the name, the provider too); ↑↓ and Enter pick. The list is split by price; picking a costlier one is the approval. Effort is chosen with it.</p><div class="ph-frame" aria-label="Model picker">
+<div class="ph-head"><button class="ic" aria-label="Sessions"><svg><use href="#i-tools"/></svg></button><span style="color:var(--wait)">○</span> <span class="ph-id"></span>
+<div class="ph-name"><b>fix e2e nightly</b><span>~/src/dun</span></div><span class="tabs">3</span></div>
+<div class="dim" style="inset:0"></div>
+<div class="fsheet" style="top:150px"><div class="grab"></div><div class="pick">
+<h3 style="margin:0;font-size:13px;color:var(--muted);font-weight:400;display:flex;justify-content:space-between"><span>Model · child 2</span><span>now: low, qwen4-35b</span></h3>
+<label class="sr" for="mq" style="position:absolute;left:-9999px">Model</label>
+<div class="ta"><input id="mq" value="cla" aria-autocomplete="list" aria-controls="ml" autocomplete="off"><span class="d">5 of 23 · ↑↓ ⏎</span></div>
+<div id="ml" role="listbox" aria-label="Models">
+<div class="grp">Same price or cheaper · applies now</div>
+<div class="d" style="padding:4px 0 6px">none match "cla" · <a href="#">clear</a></div>
+<div class="grp">Costlier · your choice here is the approval</div>
+<div class="opt" role="option"><span><b>cla</b>ude-haiku-5-5 <span class="d">(medium)</span></span><span class="d">$1/M</span></div>
+<div class="opt" role="option"><span><b>cla</b>ude-sonnet-5-5 <span class="d">(high)</span></span><span class="d">$3/M</span></div>
+<div class="opt on" role="option" aria-selected="true"><span><b>cla</b>ude-opus-5-5 <span class="d">asked for</span></span><span class="d">$15/M</span></div>
+<div class="opt" role="option"><span>openrouter/anthropic/<b>cla</b>ude-opus-5-5</span><span class="d">$15/M</span></div>
+<div class="opt" role="option"><span>bedrock/<b>cla</b>ude-sonnet-5-5</span><span class="d">$3.30/M</span></div>
+</div>
+<div class="grp">Effort</div>
+<div class="seg"><span>low</span><span>medium</span><span class="on">high</span><span>max</span></div>
+<div class="kv" style="font-size:12px;padding-top:8px"><span>at this</span><span>~$0.40 a run at its rounds so far · step cap $0.50 a run, $2 a day</span><span>takes effect</span><span>its next round; the step's own model stays as written</span></div>
+<div class="acts" style="padding-top:6px"><button>Cancel</button><span style="flex:1"></span><button class="lnk">For session</button><button class="pri">Use once</button></div>
+</div></div>
+</div></div>
+<div><p class="cap">A process: the command, what it's for, its time limit, its activity (the heartbeat's reading), and the output following live.</p><div class="ph-frame" aria-label="Process detail">
+<div class="ph-head"><button class="ic" aria-label="Sessions"><svg><use href="#i-tools"/></svg></button><span style="color:var(--wait)">○</span> <span class="ph-id"></span>
+<div class="ph-name"><b>fix e2e nightly</b><span>~/src/dun</span></div><span class="tabs">3</span></div>
+<div class="dim" style="inset:0"></div>
+<div class="fsheet"><div class="grab"></div><div class="dv">
+<div class="hd"><div class="t"><b>job #3 · make e2e</b><span>background job of child 2 · ~/src/dun · pid 48211</span></div></div>
+<div class="state" style="color:var(--wait)">◐ running · 4m12s · output 2s ago</div>
+<div class="facts">
+<span>command</span><code style="color:var(--wait)">make e2e 2&gt;&amp;1 | tee e2e.log</code>
+<span>for</span><span>step 5 · started by child 2</span>
+<span>limit</span><span>20m · 15m48s left</span>
+<span>activity</span><span>CPU 180% · writing · healthy</span>
+<span>output</span><span>12.4k lines · <a href="#">e2e.log</a></span>
+</div>
+<div class="tail">ok   github.com/iodesystems/dun/internal/dund   41.2s
+ok   github.com/iodesystems/dun/internal/acpgw  22.9s
+=== RUN   TestLoopFiresOnce
+    schedule_test.go:88: fired 2 times, want 1
+--- FAIL: TestLoopFiresOnce (3.02s)
+=== RUN   TestLoopGateSkips
+--- PASS: TestLoopGateSkips (0.41s)
+=== RUN   TestScheduleSurvivesRestart
+<span class="m">▍ following · tap to pause</span></div>
+<div class="acts"><button>Stop</button><span style="flex:1"></span><button class="lnk">Terminal here</button><button class="pri">Full output</button></div>
+</div></div>
+</div></div>
+</div></section>
+<section class="sec"><h2>Desktop · the same view as windows</h2>
+<p class="note" style="margin-bottom:12px">The model picker opens over the child's window, as the same list. Opened from the plan or the jobs list, each detail is a window beside the session. ⤢ pops it out to its own browser window; ✕ closes it. Nothing about the agent or the job changes when its window closes.</p>
+<div class="desk">
+<div class="side"></div>
+<div style="flex:1;display:flex;flex-direction:column;padding:0;position:relative">
+<div class="wbar" style="background:var(--bar)"><span>fix e2e nightly</span></div>
+<div style="flex:1;padding:20px 28px;color:var(--muted);font-size:13px">session log…</div>
+</div>
+<div class="win" style="left:600px;top:40px;width:400px;height:740px"><div class="wbar"><span>⑂ child 2 · step 5</span><span class="grow"></span><button aria-label="Pop out">⤢</button><button aria-label="Close">✕</button></div><div class="wbody"><div class="dv">
+<div class="hd"><div class="t"><b>child 2 · step 5 Fix what e2e found</b><span>sub-agent of fix e2e nightly · started by ⏲ step 4 at 02:06</span></div></div>
+<div class="state">● waiting on you · asks for a costlier model</div>
+<div class="facts">
+<span>model</span><span><a href="#">low: local-qwen4-35b · effort low ›</a></span>
+<span>spent</span><span>$0.04 of $2 today · 14 rounds · 1m52s</span>
+<span>context</span><span>31k of 262k (12%)</span>
+<span>files</span><span>internal/dund/schedule.go (+6 −2)</span>
+<span>brief</span><span><a href="#">step 5 + notes</a> · done when <code style="color:var(--wait)">make e2e</code></span>
+</div>
+<div class="ask"><span>Wants <b>claude-opus-5-5</b> ($15/M) for "a race in the scheduler; I can't find it at this size".</span>
+<div style="display:flex;gap:8px;align-items:center;font-size:13px"><span style="color:var(--muted)">run it on</span><a href="#" class="pickbtn">claude-opus-5-5 · high ›</a></div>
+<div class="acts"><button>Deny</button><span class="grow" style="flex:1"></span><button class="lnk">For session</button><button class="pri">Allow once</button></div></div>
+<div class="tail"><span class="m">02:07:41</span> read internal/dund/schedule.go 1-220
+<span class="m">02:07:58</span> grep "schedMaxWait" internal/dund
+<span class="m">02:08:12</span> edit schedule.go · +6 −2
+<span class="m">02:08:30</span> exec make e2e · exit 1 · 6m (job #3)
+<span class="m">02:14:44</span> "Still 1 failure: TestLoopFiresOnce. The timer and the wall clock disagree after a sleep; I can't see why."
+<span class="m">02:14:51</span> dunctl ask · costlier model</div>
+<div class="acts"><button>Stop</button><input class="tell" aria-label="Tell child 2" placeholder="Tell child 2…"><button class="pri">Tell</button></div>
+</div></div></div>
+<div class="win" style="left:700px;top:96px;width:380px;z-index:2;padding:14px 16px"><div class="pick">
+<h3 style="margin:0;font-size:13px;color:var(--muted);font-weight:400;display:flex;justify-content:space-between"><span>Model · child 2</span><span>now: low, qwen4-35b</span></h3>
+<label class="sr" for="mq" style="position:absolute;left:-9999px">Model</label>
+<div class="ta"><input id="mq" value="cla" aria-autocomplete="list" aria-controls="ml" autocomplete="off"><span class="d">5 of 23 · ↑↓ ⏎</span></div>
+<div id="ml" role="listbox" aria-label="Models">
+<div class="grp">Same price or cheaper · applies now</div>
+<div class="d" style="padding:4px 0 6px">none match "cla" · <a href="#">clear</a></div>
+<div class="grp">Costlier · your choice here is the approval</div>
+<div class="opt" role="option"><span><b>cla</b>ude-haiku-5-5 <span class="d">(medium)</span></span><span class="d">$1/M</span></div>
+<div class="opt" role="option"><span><b>cla</b>ude-sonnet-5-5 <span class="d">(high)</span></span><span class="d">$3/M</span></div>
+<div class="opt on" role="option" aria-selected="true"><span><b>cla</b>ude-opus-5-5 <span class="d">asked for</span></span><span class="d">$15/M</span></div>
+<div class="opt" role="option"><span>openrouter/anthropic/<b>cla</b>ude-opus-5-5</span><span class="d">$15/M</span></div>
+<div class="opt" role="option"><span>bedrock/<b>cla</b>ude-sonnet-5-5</span><span class="d">$3.30/M</span></div>
+</div>
+<div class="grp">Effort</div>
+<div class="seg"><span>low</span><span>medium</span><span class="on">high</span><span>max</span></div>
+<div class="kv" style="font-size:12px;padding-top:8px"><span>at this</span><span>~$0.40 a run at its rounds so far · step cap $0.50 a run, $2 a day</span><span>takes effect</span><span>its next round; the step's own model stays as written</span></div>
+<div class="acts" style="padding-top:6px"><button>Cancel</button><span style="flex:1"></span><button class="lnk">For session</button><button class="pri">Use once</button></div>
+</div></div>
+<div class="win" style="left:1040px;top:40px;width:380px;height:740px"><div class="wbar"><span>◐ job #3 · make e2e</span><span class="grow"></span><button aria-label="Pop out">⤢</button><button aria-label="Close">✕</button></div><div class="wbody"><div class="dv">
+<div class="hd"><div class="t"><b>job #3 · make e2e</b><span>background job of child 2 · ~/src/dun · pid 48211</span></div></div>
+<div class="state" style="color:var(--wait)">◐ running · 4m12s · output 2s ago</div>
+<div class="facts">
+<span>command</span><code style="color:var(--wait)">make e2e 2&gt;&amp;1 | tee e2e.log</code>
+<span>for</span><span>step 5 · started by child 2</span>
+<span>limit</span><span>20m · 15m48s left</span>
+<span>activity</span><span>CPU 180% · writing · healthy</span>
+<span>output</span><span>12.4k lines · <a href="#">e2e.log</a></span>
+</div>
+<div class="tail">ok   github.com/iodesystems/dun/internal/dund   41.2s
+ok   github.com/iodesystems/dun/internal/acpgw  22.9s
+=== RUN   TestLoopFiresOnce
+    schedule_test.go:88: fired 2 times, want 1
+--- FAIL: TestLoopFiresOnce (3.02s)
+=== RUN   TestLoopGateSkips
+--- PASS: TestLoopGateSkips (0.41s)
+=== RUN   TestScheduleSurvivesRestart
+<span class="m">▍ following · tap to pause</span></div>
+<div class="acts"><button>Stop</button><span style="flex:1"></span><button class="lnk">Terminal here</button><button class="pri">Full output</button></div>
+</div></div></div>
+</div>
+</section>
+</body>
+</html>

@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: the composer, by icon</title>
+<!-- A static mockup (Carl 2026-12-15): the composer's settings move into
+     icons: a check (Run until and its turn cap, the goal), a weight (model
+     and thinking), the plan; background jobs take the middle of the bar.
+     Colors and type are the desk's (desk/src/styles.css, the default theme). -->
+<style>
+:root{--bg:#0e0c09;--panel:#151209;--bar:#1a160e;--sunken:#0b0906;--field:#120f0a;--hover:#241e14;--select:#302617;--line:#332c1c;--text:#eee5d2;--muted:#a89c85;--faint:#8d8168;--accent:#c49148;--primary:#9c6824;--wait:#dca95e;--ok:#9cb886;--bad:#d98a7a;--wash:#1b1f26;--cfield:#1c2028;--chip:#2d323c;
+--mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#070604;color:var(--text);font:14px/1.45 var(--mono);padding:32px;display:flex;flex-direction:column;gap:40px}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:400}
+p.note{margin:6px 0 0;color:var(--faint);font-size:13px;max-width:96ch}
+.row{display:flex;gap:40px;flex-wrap:wrap;align-items:flex-start}
+.tile{width:880px;background:var(--bg);position:relative}
+.phone{width:390px;background:var(--bg);position:relative}
+.log{padding:16px 20px;color:var(--muted);font-size:13px;min-height:120px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px}
+.log .me{color:var(--text)}
+.composer{background:var(--wash);padding:10px 12px 2px;display:flex;flex-direction:column;gap:2px}
+.ph{color:#7d7f86;font-size:15px;padding:2px 2px 4px}
+.bar{display:flex;align-items:center;gap:4px;min-height:36px}
+.ic{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;color:var(--muted);position:relative;padding:0;cursor:pointer;border-radius:6px}
+.ic:hover,.ic.on{background:var(--chip);color:var(--text)}
+.ic svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ic .dot{position:absolute;top:6px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--wait)}
+.ic .n{position:absolute;bottom:3px;right:2px;font-size:10px;color:var(--wait)}
+.sel{background:var(--cfield);color:var(--text);border:0;font:inherit;font-size:13px;padding:6px 8px;border-radius:6px}
+.stk{display:inline-flex;flex-direction:row;gap:3px;align-items:center;height:36px;padding:0 6px;font-size:11px;line-height:1.25;color:var(--faint);white-space:nowrap}
+.stk .pct{font-size:14px;color:var(--muted)}
+.stk .nums{display:flex;flex-direction:column;align-items:flex-end}
+.stk b{font-weight:400;color:var(--muted)}
+.grow{flex:1}
+.jobs{flex:1;display:flex;justify-content:center;align-items:center;gap:14px;font-size:12px;color:var(--faint);min-width:0;overflow:hidden;white-space:nowrap}
+.jobs button{background:none;border:0;font:inherit;color:var(--faint);cursor:pointer;padding:6px 8px;border-radius:6px;display:inline-flex;gap:6px;align-items:center}
+.jobs button:hover{background:var(--chip);color:var(--text)}
+.spin{color:var(--wait)}
+.meter{font-size:12px;color:var(--faint);display:inline-flex;gap:6px;align-items:center;padding:0 6px}
+.ring{width:14px;height:14px;border-radius:50%;background:conic-gradient(var(--accent) 0 18%,var(--line) 18% 100%)}
+.send{width:36px;height:36px;border-radius:50%;background:var(--primary);border:0;color:var(--text);display:inline-flex;align-items:center;justify-content:center}
+.send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
+.pop{position:absolute;bottom:64px;background:var(--panel);padding:14px 16px;width:340px;display:flex;flex-direction:column;gap:10px;box-shadow:0 8px 28px rgba(0,0,0,.55);font-size:13px}
+.pop h3{margin:0;font-size:13px;color:var(--muted);font-weight:400}
+.opt{display:flex;justify-content:space-between;gap:12px;padding:6px 8px;margin:0 -8px;border-radius:6px}
+.opt.on{background:var(--select)}
+.opt .d{color:var(--faint)}
+.kv{display:grid;grid-template-columns:90px 1fr;row-gap:6px;column-gap:10px}
+.kv span:nth-child(odd){color:var(--muted)}
+a{color:var(--accent);text-decoration:none}
+.step{display:flex;flex-direction:column;gap:1px}.step .d{font-size:12px;color:var(--faint);padding-left:20px}
+.foot{display:flex;justify-content:space-between;color:var(--faint);font-size:12px;padding-top:4px}
+</style>
+</head>
+<body>
+<header>
+<h1>The composer, by icon</h1>
+<p class="note">Carl, 2026-12-15: "we put too much crap in it". Files and terminal go under a computer icon. The done-when settings (Run until, turn cap, the goal) go into a check icon, the model and thinking into a weight icon, the plan into its own icon, and background jobs take the middle of the bar. Nothing opens by itself; a dot says something there wants you.</p>
+</header>
+
+<!-- SVG icons, drawn once -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-files" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15h4.5"/></symbol>
+<symbol id="i-tools" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/></symbol>
+<symbol id="i-pc" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="1.8"/><path d="M9 20h6M12 16.5V20"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16 9.6"/></symbol>
+<symbol id="i-weight" viewBox="0 0 24 24"><path d="M9 8.5a3 3 0 1 1 6 0"/><path d="M7.2 9h9.6l2 10.5H5.2z"/></symbol>
+<symbol id="i-plan" viewBox="0 0 24 24"><path d="M4 6.5l1.5 1.5L8 5.5M11 7h9M4 12.5l1.5 1.5L8 11.5M11 13h9M5 18.5h2M11 19h9"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+</svg>
+
+<section>
+<h2>Today: every setting is a picker in the bar</h2>
+<div class="tile">
+<div class="log"><span class="me">you  make the scheduler test deterministic</span><span>edit internal/dund/schedule_test.go · +12 −4</span></div>
+<div class="composer">
+<div class="ph">Message dun…</div>
+<div class="bar">
+<button class="ic" aria-label="Files"><svg><use href="#i-files"/></svg></button>
+<button class="ic" aria-label="Terminal"><svg><use href="#i-term"/></svg></button>
+<button class="ic" aria-label="Tool calls"><svg><use href="#i-tools"/></svg></button>
+<button class="ic" aria-label="MCP servers and rules"><svg><use href="#i-plug"/></svg></button>
+<select class="sel" aria-label="Model"><option>local-qwen4-35b-a3b</option></select>
+<select class="sel" aria-label="Thinking"><option>Thinking: medium</option></select>
+<select class="sel" aria-label="Run until"><option>Run until: goal</option></select>
+<select class="sel" aria-label="Turn cap"><option>20 turns</option></select>
+<span class="grow"></span>
+<span class="meter"><span class="ring"></span>47k / 262k · $0.31</span>
+<button class="send" aria-label="Send"><svg><use href="#i-up"/></svg></button>
+</div>
+</div>
+</div>
+<p class="note">The pickers take the row. The background jobs aren't in the bar at all; they show only as rows in the log.</p>
+</section>
+
+<section>
+<h2>Proposed: icons on the right, background jobs in the middle</h2>
+<div class="row">
+<div class="tile">
+<div class="log"><span class="me">you  make the scheduler test deterministic</span><span>edit internal/dund/schedule_test.go · +12 −4</span></div>
+<div class="composer">
+<div class="ph">Message dun…</div>
+<div class="bar">
+<button class="ic" aria-label="This computer: files, terminal, browser" title="Files · terminal · browser in ~/src/dun"><svg><use href="#i-pc"/></svg></button>
+<button class="ic" aria-label="Tool calls"><svg><use href="#i-tools"/></svg></button>
+<button class="ic" aria-label="MCP servers and rules"><svg><use href="#i-plug"/></svg></button>
+<div class="jobs" aria-label="Background jobs">
+<button><span class="spin">◐</span> go test ./internal/dund -count=20 · 41s</button>
+<button><span class="spin">◐</span> make e2e · 4m</button>
+</div>
+<button class="ic" aria-label="Done when: run until the goal is met, 20 turns" title="Run until goal · 20 turns"><svg><use href="#i-check"/></svg></button>
+<button class="ic" aria-label="Model and thinking: local-qwen4-35b, medium" title="local-qwen4-35b · thinking medium"><svg><use href="#i-weight"/></svg></button>
+<button class="ic" aria-label="Plan: 4 of 7 done, 1 waiting on you" title="Plan 4/7 · 1 waiting on you"><svg><use href="#i-plan"/></svg><span class="dot"></span></button>
+<span class="stk" title="Context 47.2k of 262k (18%) · $0.31 this session" aria-label="Context 47k of 262k, 18 percent; cost $0.31"><span class="pct">18%</span><span class="nums"><b>47.2k</b><span>$0.31</span></span></span>
+<button class="send" aria-label="Send"><svg><use href="#i-up"/></svg></button>
+</div>
+</div>
+</div>
+</div>
+<p class="note">Collapsed. Left: where you work: the computer (files, terminal, browser), tool calls, MCP. Middle: what runs now, one quiet line per job, and nothing when no job runs. Right: how the agent runs (done when, model, plan), then context and cost (two short stacked lines, inside the row) and Send. Each icon's tooltip says its value, so hovering answers "what is it set to" without opening anything.</p>
+</section>
+
+<section>
+<h2>Each icon opened</h2>
+<div class="row">
+
+<div class="tile" style="height:330px">
+<div class="pop" style="left:6px;width:300px">
+<h3>This computer · desktop</h3>
+<div class="opt on"><span>Files</span><span class="d">~/src/dun</span></div>
+<div class="opt"><span>Terminal</span><span class="d">new, in ~/src/dun</span></div>
+<div class="opt"><span>Browser</span><span class="d">the host's, 1 tab</span></div>
+<div class="foot"><span>desktop · dun v0.24.3</span><a href="#">Hosts</a></div>
+</div>
+<div style="position:absolute;bottom:0;left:0;right:0" class="composer">
+<div class="bar"><button class="ic on" aria-label="This computer"><svg><use href="#i-pc"/></svg></button><button class="ic" aria-label="Tool calls"><svg><use href="#i-tools"/></svg></button><button class="ic" aria-label="MCP servers and rules"><svg><use href="#i-plug"/></svg></button><span class="grow"></span><button class="send" aria-label="Send"><svg><use href="#i-up"/></svg></button></div>
+</div>
+</div>
+
+<div class="tile" style="height:430px">
+<div class="pop" style="right:150px">
+<h3>Done when</h3>
+<div class="opt"><span>Off</span><span class="d">one turn per message</span></div>
+<div class="opt on"><span>Goal</span><span class="d">until the goal is met</span></div>
+<div class="opt"><span>Plan</span><span class="d">until no step is ready</span></div>
+<div class="opt"><span>Goal or plan</span><span class="d">whichever first</span></div>
+<div class="kv" style="padding-top:6px"><span>goal</span><span>the scheduler test passes 20 runs in a row</span><span>turn cap</span><span><a href="#">20</a> · 3 used</span></div>
+</div>
+<div style="position:absolute;bottom:0;left:0;right:0" class="composer">
+<div class="bar"><span class="grow"></span><button class="ic on" aria-label="Done when"><svg><use href="#i-check"/></svg></button><button class="ic" aria-label="Model"><svg><use href="#i-weight"/></svg></button><button class="ic" aria-label="Plan"><svg><use href="#i-plan"/></svg><span class="dot"></span></button><span class="stk" title="Context 47.2k of 262k (18%) · $0.31 this session" aria-label="Context 47k of 262k, 18 percent; cost $0.31"><span class="pct">18%</span><span class="nums"><b>47.2k</b><span>$0.31</span></span></span><button class="send" aria-label="Send"><svg><use href="#i-up"/></svg></button></div>
+</div>
+</div>
+
+<div class="tile" style="height:430px">
+<div class="pop" style="right:110px">
+<h3>Model and thinking</h3>
+<div class="kv"><span>model</span><span><a href="#">local-qwen4-35b-a3b</a> · $0.02/M</span><span>thinking</span><span><a href="#">medium</a></span></div>
+<h3 style="padding-top:6px">Sub-agents</h3>
+<div class="kv"><span>low</span><span>local-qwen4-35b · $0.02/M</span><span>medium</span><span>claude-haiku-5-5 · $1/M</span><span>high</span><span>claude-sonnet-5-5 · $3/M</span><span>costlier</span><span>asks you first</span></div>
+<div class="foot"><span>today $0.31 · this session</span><a href="#">all settings</a></div>
+</div>
+<div style="position:absolute;bottom:0;left:0;right:0" class="composer">
+<div class="bar"><span class="grow"></span><button class="ic" aria-label="Done when"><svg><use href="#i-check"/></svg></button><button class="ic on" aria-label="Model"><svg><use href="#i-weight"/></svg></button><button class="ic" aria-label="Plan"><svg><use href="#i-plan"/></svg><span class="dot"></span></button><span class="stk" title="Context 47.2k of 262k (18%) · $0.31 this session" aria-label="Context 47k of 262k, 18 percent; cost $0.31"><span class="pct">18%</span><span class="nums"><b>47.2k</b><span>$0.31</span></span></span><button class="send" aria-label="Send"><svg><use href="#i-up"/></svg></button></div>
+</div>
+</div>
+
+<div class="tile" style="height:470px">
+<div class="pop" style="right:70px;width:380px">
+<h3>Plan · e2e stays green · 4 of 7</h3>
+<div class="step"><span style="color:var(--faint)">✓ 1–3 done</span></div>
+<div class="step"><span>⏲ 4 Nightly e2e</span><span class="d">cron 02:00 · bash · last exit 1</span></div>
+<div class="step"><span><span style="color:var(--wait)">●</span> 5 Fix what e2e found</span><span class="d">child 2 wants a costlier model · <a href="#">answer</a></span></div>
+<div class="step"><span>▸ 6 Make the scheduler test deterministic</span><span class="d">doing · main · done when <code style="color:var(--wait)">go test -count=20</code></span></div>
+<div class="step"><span style="color:var(--muted)">  7 Write up the root cause</span><span class="d">needs 5</span></div>
+<div class="foot"><span>run until: goal</span><a href="#">open the plan</a></div>
+</div>
+<div style="position:absolute;bottom:0;left:0;right:0" class="composer">
+<div class="bar"><span class="grow"></span><button class="ic" aria-label="Done when"><svg><use href="#i-check"/></svg></button><button class="ic" aria-label="Model"><svg><use href="#i-weight"/></svg></button><button class="ic on" aria-label="Plan"><svg><use href="#i-plan"/></svg><span class="dot"></span></button><span class="stk" title="Context 47.2k of 262k (18%) · $0.31 this session" aria-label="Context 47k of 262k, 18 percent; cost $0.31"><span class="pct">18%</span><span class="nums"><b>47.2k</b><span>$0.31</span></span></span><button class="send" aria-label="Send"><svg><use href="#i-up"/></svg></button></div>
+</div>
+</div>
+
+<div class="tile" style="height:400px">
+<div class="pop" style="left:50%;transform:translateX(-50%);width:420px">
+<h3>Background jobs · 2 running</h3>
+<div class="step"><span><span class="spin">◐</span> go test ./internal/dund -count=20</span><span class="d">41s · 14 of 20 passed · <a href="#">output</a> · <a href="#">stop</a></span></div>
+<div class="step"><span><span class="spin">◐</span> make e2e</span><span class="d">4m · step 4 · <a href="#">output</a> · <a href="#">stop</a></span></div>
+<div class="step"><span style="color:var(--faint)">✓ pnpm build · 12s · 3m ago</span></div>
+<div class="foot"><span>8 at once at most</span><a href="#">all jobs</a></div>
+</div>
+<div style="position:absolute;bottom:0;left:0;right:0" class="composer">
+<div class="bar"><span class="grow"></span><div class="jobs" style="flex:0 1 auto"><button style="background:var(--chip);color:var(--text)"><span class="spin">◐</span> 2 running</button></div><span class="grow"></span><button class="send" aria-label="Send"><svg><use href="#i-up"/></svg></button></div>
+</div>
+</div>
+
+</div>
+</section>
+
+<section>
+<h2>Phone</h2>
+<div class="row">
+<div class="phone">
+<div class="log"><span class="me">you  make the scheduler test deterministic</span><span>edit schedule_test.go · +12 −4</span></div>
+<div class="composer">
+<div class="ph">Message dun…</div>
+<div class="bar">
+<button class="ic" aria-label="This computer: files, terminal, browser" title="Files · terminal · browser in ~/src/dun"><svg><use href="#i-pc"/></svg></button>
+<div class="jobs"><button><span class="spin">◐</span> 2</button></div>
+<button class="ic" aria-label="Done when"><svg><use href="#i-check"/></svg></button>
+<button class="ic" aria-label="Model"><svg><use href="#i-weight"/></svg></button>
+<button class="ic" aria-label="Plan"><svg><use href="#i-plan"/></svg><span class="dot"></span></button>
+<button class="send" aria-label="Send"><svg><use href="#i-up"/></svg></button>
+</div>
+</div>
+</div>
+<div class="phone" style="height:520px">
+<div style="position:absolute;inset:0 0 auto 0;height:150px;background:rgba(0,0,0,.5)"></div>
+<div style="position:absolute;left:0;right:0;bottom:62px;background:var(--panel);padding:14px 16px;display:flex;flex-direction:column;gap:10px;font-size:13px">
+<h3 style="margin:0;font-size:13px;color:var(--muted);font-weight:400">Model and thinking</h3>
+<div class="kv"><span>model</span><span><a href="#">local-qwen4-35b</a></span><span>thinking</span><span><a href="#">medium</a></span><span>sub-agents</span><span>low · medium · high</span><span>costlier</span><span>asks you first</span></div>
+<div class="foot"><span>today $0.31</span><a href="#">all settings</a></div>
+</div>
+<div style="position:absolute;bottom:0;left:0;right:0" class="composer">
+<div class="bar"><button class="ic" aria-label="This computer: files, terminal, browser" title="Files · terminal · browser in ~/src/dun"><svg><use href="#i-pc"/></svg></button><div class="jobs"><button><span class="spin">◐</span> 2</button></div><button class="ic" aria-label="Done when"><svg><use href="#i-check"/></svg></button><button class="ic on" aria-label="Model"><svg><use href="#i-weight"/></svg></button><button class="ic" aria-label="Plan"><svg><use href="#i-plan"/></svg><span class="dot"></span></button><button class="send" aria-label="Send"><svg><use href="#i-up"/></svg></button></div>
+</div>
+</div>
+</div>
+<p class="note">The same icons on a phone. The middle shrinks to a count, and each icon opens a sheet above the composer, not a popover.</p>
+</section>
+</body>
+</html>
