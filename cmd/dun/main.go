@@ -812,11 +812,15 @@ func main() {
 	if err != nil {
 		fatal(fmt.Errorf("--data: %w", err))
 	}
-	engineData = dataPolicy
 	mainProv, _ := fc.ProviderAt(*url)
 	if mainProv.URL == "" {
 		mainProv.URL = *url
 	}
+	// A blessed model that cannot honour ZDR runs without it, unasked, as
+	// a confirmed pick does: the settings event says off (the weight
+	// icon's dot), and no field goes to its gateway.
+	dataPolicy = datapolicy.Under(mainProv, *model, dataPolicy)
+	engineData = dataPolicy
 	client := llm.NewClient(datapolicy.RouteURL(mainProv, *url, dataPolicy), effKey, *model)
 	tuneClient(fc, client, *url) // its /effort dialect and retries; the env wins, below
 	datapolicy.Client(client, mainProv, dataPolicy)

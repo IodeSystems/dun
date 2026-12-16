@@ -572,7 +572,8 @@ runs.
   `acpsys.OpOffer` approved like any change; dund folds the gateway's
   `system-log.json`: docs/dun-acp.md "Sharing between hosts" →
   "Approval"), and on a host in no system `<home>/dund/offers.json`:
-  `{kind: provider|mcp, name, hosts, models, capUSD, zdr, at, approval}`. A provider is one in dun's
+  `{kind: provider|mcp, name, hosts, models, capUSD, at, approval}` (an
+  older offer's `zdr` vouch is read and ignored). A provider is one in dun's
   `config.json` (not a peer one); an MCP server is one defined in the
   gateway's global `mcp.json`, else dun's `mcp.json` (command, url or
   image). Nothing is offered by default. A provider needs `capUSD`.
@@ -583,7 +584,13 @@ runs.
   admin or key path the owner's key would open); its `model` is in
   `models` (none: all), and `/models` lists only those; the caller's spend
   today is under `capUSD` (else 429); a call asking for zero data
-  retention needs `zdr` (else 403). Refusals are answered as HTTP errors,
+  retention goes to a model that honours it by the owner's own config
+  (OpenRouter's field added for OpenRouter or a gateway; a plain local
+  server as it is) or one the owner's person blessed (as it is), else
+  403 `zdr_not_honoured`; a call that does not ask (the person confirmed
+  the model without ZDR on the user's host) is never refused for it
+  (docs/dun-acp.md "Sharing between hosts" → "ZDR on a shared provider").
+  Refusals are answered as HTTP errors,
   OpenAI-shaped (`{"error": {"message", "type", "code"}}`), with a reason
   that names the hosts and the terms.
 - **The key or token is added on the owner**, after the stream: a

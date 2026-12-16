@@ -163,14 +163,21 @@ type ProviderConfig struct {
 	// TitleForUser false: no title_for_user field in the tools' schemas for this
 	// endpoint (a model that misbehaves with it); unset is the config's.
 	TitleForUser *bool `json:"title_for_user,omitempty"`
-	// AccountZDR is the host vouching that this provider's account keeps
-	// no data (an OpenAI or Anthropic org with zero data retention, a
-	// Bedrock account, an OpenRouter account set to ZDR, a local
-	// gateway): agentkit's Client.AccountZDR. Without it a session whose
-	// data policy is not off is refused on every provider but OpenRouter,
-	// a shared one, a ZDR gateway (Gateway, corrallm) and a plain model
-	// server on this machine (internal/datapolicy). Set from the host's provider settings
-	// (ProviderOp account_zdr, the gateway's /setup-model).
+	// Blessed is the person's blessing of the whole provider for zero data
+	// retention (docs/dun-acp.md "The data policy"): its models that cannot
+	// honour ZDR run without the confirmation, still marked "no ZDR ·
+	// blessed", and no ZDR field goes to them; a model that does honour it
+	// keeps it. Only the person sets it (ProviderOp bless and unbless, the
+	// gateway's POST /providers/bless, the TUI's /model bless), never a
+	// model, a peer's offer or a fallback.
+	Blessed bool `json:"blessed,omitempty"`
+	// BlessedModels are the models of this provider the person blessed one
+	// by one, as Blessed blesses them all.
+	BlessedModels []string `json:"blessed_models,omitempty"`
+	// AccountZDR is the old account_zdr ("this account has zero data
+	// retention"), folded into Blessed: read, never written. LoadConfigFile
+	// moves it to Blessed, so a save writes blessed; a config built in code
+	// with it counts as blessed (datapolicy.Blessed).
 	AccountZDR bool `json:"account_zdr,omitempty"`
 	// Gateway names this endpoint as a gateway that reads OpenRouter's
 	// request fields `provider: {"zdr": true, "data_collection": "deny"}`
@@ -290,7 +297,7 @@ func (c DunConfig) FreeName(base, u string) string {
 // or /model on any client, or to a role's saved pick, from /config or the
 // TUI's roles window (reset, effort).
 type ProviderOp struct {
-	Op    string `json:"op"` // login (replaces one of the same name), logout, use, rename, reset, effort, account_zdr, gateway
+	Op    string `json:"op"` // login (replaces one of the same name), logout, use, rename, reset, effort, bless, unbless, account_zdr (old: bless or unbless the provider), gateway
 	Name  string `json:"name"`
 	Kind  string `json:"kind,omitempty"` // login: "" or "openai", the only kind so far
 	URL   string `json:"url,omitempty"`
@@ -307,12 +314,64 @@ type ProviderOp struct {
 	// NewName is rename's new name for Name (the login form fills a name in
 	// from the address; this is how it is changed).
 	NewName string `json:"new_name,omitempty"`
-	// AccountZDR is account_zdr's value for the provider Name: whether
-	// its account has zero data retention (ProviderConfig.AccountZDR).
+	// AccountZDR is the old account_zdr's value for the provider Name:
+	// true blesses it, false unblesses it (bless, unbless). bless and
+	// unbless take Model: "" the whole provider, else one of its models.
 	AccountZDR bool `json:"account_zdr,omitempty"`
 	// Gateway is gateway's value for the provider Name: "corrallm",
 	// "provider-fields", or "" none (ProviderConfig.Gateway).
 	Gateway string `json:"gateway,omitempty"`
+}
+
+// applyBless is bless and unbless on cfg: the provider name, or one of its
+// models. Unblessing the provider takes every blessing of it back, its
+// models' too: the normal rules again.
+func applyBless(cfg *DunConfig, name, model string, on bool) (string, error) {
+	if _, ok := cfg.Named(name); !ok {
+		return "", errors.New("not logged in to " + name)
+	}
+	if strings.ContainsAny(model, " \t") {
+		return "", errors.New("a model id is one word")
+	}
+	cfg.Providers = cfg.ProviderList()
+	whole := false
+	for i := range cfg.Providers {
+		p := &cfg.Providers[i]
+		if p.Name != name {
+			continue
+		}
+		if p.AccountZDR {
+			p.Blessed, p.AccountZDR = true, false
+		}
+		whole = p.Blessed
+		switch {
+		case model == "" && on:
+			p.Blessed = true
+		case model == "":
+			p.Blessed, p.BlessedModels = false, nil
+		case on:
+			if !slices.Contains(p.BlessedModels, model) {
+				p.BlessedModels = append(p.BlessedModels, model)
+				slices.Sort(p.BlessedModels)
+			}
+		default:
+			p.BlessedModels = slices.DeleteFunc(p.BlessedModels, func(m string) bool { return m == model })
+			if len(p.BlessedModels) == 0 {
+				p.BlessedModels = nil
+			}
+		}
+	}
+	what := name
+	if model != "" {
+		what = name + "/" + model
+	}
+	if !on && model != "" && whole {
+		return what + ": not blessed by itself · " + name + " is blessed whole (unbless " + name + " for the normal rules)", nil
+	}
+	if on {
+		return what + ": blessed · runs without zero data retention where it can't honour it, without asking, marked \"no ZDR · blessed\"", nil
+	}
+	return what + ": not blessed · zero data retention is asked for again, and a model without it is asked about", nil
 }
 
 // ApplyProviderOp changes the logged-in providers and says what it did. It
@@ -355,7 +414,7 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 			p.Key = old.Key
 		}
 		if exists {
-			p.AccountZDR = old.AccountZDR // a login again is the same account
+			p.Blessed, p.BlessedModels = old.Blessed, old.BlessedModels // a login again is the same account
 			p.Gateway = old.Gateway
 		}
 		_, loggedIn := cfg.Active()
@@ -400,21 +459,17 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 			p = ProviderConfig{Name: name, Kind: ProviderOpenAI, URL: u, Key: strings.TrimSpace(op.Key)}
 		}
 		return applyUse(cfg, op, p)
-	case "account_zdr":
-		if _, ok := cfg.Named(name); !ok {
-			return "", errors.New("not logged in to " + name)
+	case "bless", "unbless", "account_zdr":
+		on := op.Op == "bless" || (op.Op == "account_zdr" && op.AccountZDR)
+		model := strings.TrimSpace(op.Model)
+		if op.Op == "account_zdr" {
+			model = ""
 		}
-		cfg.Providers = cfg.ProviderList()
-		for i := range cfg.Providers {
-			if cfg.Providers[i].Name == name {
-				cfg.Providers[i].AccountZDR = op.AccountZDR
-			}
+		m, err := applyBless(&cfg, name, model, on)
+		if err != nil {
+			return "", err
 		}
-		if op.AccountZDR {
-			msg = name + ": this account has zero data retention"
-		} else {
-			msg = name + ": no zero data retention vouched for this account"
-		}
+		msg = m
 	case "gateway":
 		if _, ok := cfg.Named(name); !ok {
 			return "", errors.New("not logged in to " + name)
@@ -464,7 +519,7 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 		}
 		msg = "renamed " + name + " to " + to
 	default:
-		return "", errors.New("no provider operation " + op.Op + " (login, logout, use, rename, reset, effort, account_zdr)")
+		return "", errors.New("no provider operation " + op.Op + " (login, logout, use, rename, reset, effort, bless, unbless, gateway)")
 	}
 	if err := SaveConfig(cfg); err != nil {
 		return "", fmt.Errorf("failed to save config: %w", err)
@@ -659,7 +714,22 @@ func LoadConfigFile(path string) DunConfig {
 	c.canonTiers()      // old tier names (fast, work, think) as the new
 	c.canonMainEffort() // a legacy facets.main.effort word as a scale point (tiers.go)
 	c.resolvePeers(homeOf(path))
+	c.foldAccountZDR()
 	return c
+}
+
+// foldAccountZDR moves each provider's old account_zdr into Blessed.
+func (c *DunConfig) foldAccountZDR() {
+	for i := range c.Providers {
+		if c.Providers[i].AccountZDR {
+			c.Providers[i].Blessed, c.Providers[i].AccountZDR = true, false
+		}
+	}
+}
+
+// BlessedModel says the person blessed model on p, or all of p.
+func (p ProviderConfig) BlessedModel(model string) bool {
+	return p.Blessed || p.AccountZDR || (model != "" && slices.Contains(p.BlessedModels, model))
 }
 
 func SaveConfig(c DunConfig) error {
@@ -780,6 +850,10 @@ func decodeModels(resp *http.Response) ([]string, ModelFacts) {
 			ID      string `json:"id"`
 			OwnedBy string `json:"owned_by"`
 			ZDR     *bool  `json:"zdr"`
+			// A sharing owner's answer (hostshare): whether the model
+			// honours ZDR there, and whether its person blessed it.
+			DunZDR     *bool `json:"dun_zdr"`
+			DunBlessed bool  `json:"dun_blessed"`
 		} `json:"data"`
 	}
 	if json.NewDecoder(resp.Body).Decode(&body) != nil {
@@ -795,15 +869,28 @@ func decodeModels(resp *http.Response) ([]string, ModelFacts) {
 		if m.OwnedBy == corrallmOwner {
 			f.Gateway = true
 		}
-		if m.ZDR != nil && !*m.ZDR {
+		zdr := m.ZDR
+		if m.DunZDR != nil {
+			f.Shared, zdr = true, m.DunZDR
+		}
+		if zdr != nil && !*zdr {
 			if f.NoZDR == nil {
 				f.NoZDR = map[string]bool{}
 			}
 			f.NoZDR[m.ID] = true
 		}
+		if m.DunBlessed {
+			if f.Blessed == nil {
+				f.Blessed = map[string]bool{}
+			}
+			f.Blessed[m.ID] = true
+		}
 	}
-	if !f.Gateway {
-		f.NoZDR = nil // a per-model zdr is read from a ZDR gateway only
+	if !f.Gateway && !f.Shared {
+		f.NoZDR = nil // a per-model zdr is read from a ZDR gateway or a sharing owner only
+	}
+	if !f.Shared {
+		f.Blessed = nil // only an owner's word of its own person's blessing
 	}
 	return ids, f
 }

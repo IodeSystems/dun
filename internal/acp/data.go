@@ -21,6 +21,11 @@ import (
 // engine runs without it (proto.SwitchModel Data "off") until the next
 // switch. The model option's own _meta.dun.data says which the session
 // runs under now: "zdr", or "off" on a model the person confirmed.
+//
+// A model the person blessed (the provider, or that model: dunconfig's
+// bless) that cannot honour ZDR is still marked, "no ZDR · blessed"
+// (_meta.dun.blessed true), and a switch to it needs no confirmation: it
+// runs without ZDR (Data "off"), as a confirmed pick does.
 
 // policy is the session's data policy as the engine last said it.
 func (c config) policy() llm.DataPolicy {
@@ -63,22 +68,43 @@ func noZDR(p proto.ModelProvider, model string) bool {
 	return p.NoZDR || slices.Contains(p.NoZDRIDs, model)
 }
 
+// blessed says the person blessed model of p (Blessed, BlessedIDs).
+func blessed(p proto.ModelProvider, model string) bool {
+	return p.Blessed || slices.Contains(p.BlessedIDs, model)
+}
+
+// blessedAt says model of the provider at url cannot honour zero
+// retention and the person blessed it: a switch to it goes without ZDR,
+// unasked.
+func (c config) blessedAt(url, model string) bool {
+	mp, ok := c.providerAt(url)
+	return ok && noZDR(mp, model) && blessed(mp, model)
+}
+
 // zdrMeta is the model option's _meta.dun: the policy the session runs
 // under now.
 type zdrMeta struct {
-	Data string `json:"data"` // zdr, or off on a model the person confirmed
+	Data string `json:"data"` // zdr, or off on a model the person confirmed or blessed
+	// Blessed: off because the person blessed the model in use.
+	Blessed bool `json:"blessed,omitempty"`
 }
 
 func (c config) dataMeta() sdk.Meta {
-	b, _ := json.Marshal(zdrMeta{Data: datapolicy.Name(c.policy())})
+	m := zdrMeta{Data: datapolicy.Name(c.policy())}
+	if st := c.settings; st != nil && m.Data == datapolicy.Off {
+		m.Blessed = c.blessedAt(st.URL, st.Model)
+	}
+	b, _ := json.Marshal(m)
 	return sdk.Meta{"dun": json.RawMessage(b)}
 }
 
 // noZdrMeta is a model choice's mark when its provider cannot honour zero
 // retention: what the desk shows and asks about before using it.
 type noZdrMeta struct {
-	NoZdr string `json:"noZdr"` // "no ZDR"
-	Warn  string `json:"warn"`  // the question before using it without
+	NoZdr string `json:"noZdr"` // "no ZDR", or "no ZDR · blessed"
+	Warn  string `json:"warn"`  // the question before using it without; on a blessed one, what it means
+	// Blessed: the person blessed it, so it is used without the question.
+	Blessed bool `json:"blessed,omitempty"`
 }
 
 // noZdrWarn is the question the person answers before a model of provider
@@ -93,10 +119,14 @@ func (c config) markData(o sdk.SessionConfigSelectOption, p proto.ModelProvider)
 	if !noZDR(p, o.Name) {
 		return o
 	}
-	warn := noZdrWarn(o.Name, p.Name)
-	b, _ := json.Marshal(noZdrMeta{NoZdr: "no ZDR", Warn: warn})
+	mark := noZdrMeta{NoZdr: datapolicy.NoZDRMark, Warn: noZdrWarn(o.Name, p.Name)}
+	if blessed(p, o.Name) {
+		mark = noZdrMeta{NoZdr: datapolicy.NoZDRBlessedMark, Blessed: true,
+			Warn: o.Name + " can't honour zero data retention; you blessed it, so it runs without ZDR and without asking"}
+	}
+	b, _ := json.Marshal(mark)
 	o.Meta = sdk.Meta{"dun": json.RawMessage(b)}
-	o.Description = sdk.Ptr("no ZDR: " + warn)
+	o.Description = sdk.Ptr(mark.NoZdr + ": " + mark.Warn)
 	return o
 }
 

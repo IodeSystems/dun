@@ -7,14 +7,14 @@
 // New host model step's shared providers.
 
 import { describe, expect, it } from "vitest";
-import { edgeLabel, mapData, mcpRows, nodeLine, offerFromForm, offeredRows, ownerMeta, providerRows, shareFormOf, sharedModels, toShares, useFromForm, usageWords, withdrawAsk, type Shares } from "./shares";
+import { dataWords, edgeLabel, mapData, mcpRows, nodeLine, offerFromForm, offeredRows, ownerMeta, providerRows, shareFormOf, sharedModels, toShares, useFromForm, usageWords, withdrawAsk, zdrWords, type Shares } from "./shares";
 import type { HostMCP } from "./hostwin";
 
 // desktop owns corrallm and github; hz uses both, mac uses corrallm; office offers jira to hz.
 const desktop: Shares = toShares({
   host: "desktop",
   offers: [
-    { kind: "provider", name: "corrallm", hosts: ["hz", "mac"], capUSD: 5, zdr: true, approval: "local", today: { hz: { usd: 1.21, calls: 4 }, mac: { usd: 0, calls: 0 } } },
+    { kind: "provider", name: "corrallm", hosts: ["hz", "mac"], capUSD: 5, zdr: true, zdrHow: "local", approval: "local", today: { hz: { usd: 1.21, calls: 4 }, mac: { usd: 0, calls: 0 } } },
     { kind: "mcp", name: "github", hosts: ["hz"], today: { hz: { usd: 0, calls: 12 } } },
   ],
   received: [{ host: "office", online: true, path: "lan", latencyMs: 18.2, offers: [{ kind: "mcp", name: "jira", id: "office:jira" }] }],
@@ -31,7 +31,7 @@ const hz: Shares = toShares({
       path: "lan",
       latencyMs: 3.2,
       offers: [
-        { kind: "provider", name: "corrallm", id: "desktop:corrallm", capUSD: 5, zdr: true, used: true, today: { usd: 1.21, calls: 4 } },
+        { kind: "provider", name: "corrallm", id: "desktop:corrallm", capUSD: 5, zdr: true, zdrHow: "gateway", noZdrIds: ["remote-x"], used: true, today: { usd: 1.21, calls: 4 } },
         { kind: "mcp", name: "github", id: "desktop:github" },
         { kind: "mcp", name: "linear", id: "desktop:linear" },
       ],
@@ -59,17 +59,37 @@ describe("the owner's rows", () => {
     expect(usageWords("provider", { hz: { usd: 0.5, calls: 2, refused: 1 } })).toBe("hz $0.50 (1 refused) today");
   });
 
-  it("list the host's providers: shared with whom, ZDR vouched or local, Share… on each", () => {
+  it("list the host's providers: shared with whom, the owner's ZDR answer, Share… on each", () => {
     const rows = providerRows(
       [
-        { name: "corrallm", at: "127.0.0.1", local: true, active: true },
-        { name: "openrouter", at: "openrouter.ai", key: true },
+        { name: "corrallm", at: "127.0.0.1", local: true, active: true, zdr: "local" },
+        { name: "openrouter", at: "openrouter.ai", key: true, zdr: "openrouter" },
       ],
       desktop,
     );
     expect(rows.map((r) => [r.name, r.what, r.meta, r.share])).toEqual([
-      ["corrallm", "on this machine · ZDR, local", "shared with hz, mac · hz $1.21 today", true],
+      ["corrallm", "on this machine · ZDR: local", "shared with hz, mac · hz $1.21 today", true],
       ["openrouter", "openrouter.ai · key here", "this host only", true],
+    ]);
+  });
+
+  it("say no ZDR, or no ZDR · blessed, always, and offer Bless or Unbless where a blessing means something", () => {
+    const rows = providerRows(
+      [
+        { name: "fireworks", at: "api.fireworks.ai", key: true, zdr: "none" },
+        { name: "anthropic", at: "api.anthropic.com", key: true, zdr: "none", blessed: true },
+        { name: "corrallm", at: "192.168.1.160", zdr: "gateway", blessedModels: ["remote-x"] },
+        { name: "openrouter", at: "openrouter.ai", zdr: "openrouter" },
+        { name: "old", at: "old.example" }, // an older /host: it does not say
+      ],
+      { ...desktop, offers: [] },
+    );
+    expect(rows.map((r) => [r.name, r.what, r.bless])).toEqual([
+      ["fireworks", "api.fireworks.ai · key here · no ZDR", { provider: "fireworks", blessed: false }],
+      ["anthropic", "api.anthropic.com · key here · no ZDR · blessed", { provider: "anthropic", blessed: true }],
+      ["corrallm", "192.168.1.160 · blessed: remote-x", { provider: "corrallm", blessed: true }],
+      ["openrouter", "openrouter.ai", undefined],
+      ["old", "old.example", undefined],
     ]);
   });
 
@@ -83,7 +103,7 @@ describe("the owner's rows", () => {
 describe("the user's rows", () => {
   it("say where a provider comes from, its path, latency and cap", () => {
     const rows = providerRows([{ name: "desktop:corrallm", kind: "peer" }], hz);
-    expect(rows.map((r) => [r.name, r.what, r.meta, !!r.faint])).toEqual([["corrallm", "from desktop · its key stays there · ZDR vouched", "peer link · 3 ms · cap $5/day · $1.21 today", false]]);
+    expect(rows.map((r) => [r.name, r.what, r.meta, !!r.faint])).toEqual([["corrallm", "from desktop · its key stays there · ZDR: gateway, 1 model without", "peer link · 3 ms · cap $5/day · $1.21 today", false]]);
   });
 
   it("say the scope, mode and latency of each MCP server from another host", () => {
@@ -123,16 +143,29 @@ describe("Offered to <host>", () => {
 
 describe("the Share… form", () => {
   const base = shareFormOf("provider", "openrouter", undefined);
-  it("fills in a cap and no hosts; a local provider is vouched for ZDR by default", () => {
-    expect(base).toMatchObject({ hosts: [], allModels: true, cap: "5", zdr: false });
-    expect(shareFormOf("provider", "ollama", undefined, true).zdr).toBe(true);
-    expect(shareFormOf("provider", "corrallm", desktop.offers[0])).toMatchObject({ hosts: ["hz", "mac"], cap: "5", zdr: true });
+  it("fills in a cap and no hosts; no ZDR vouch: the owner decides", () => {
+    expect(base).toEqual({ kind: "provider", name: "openrouter", hosts: [], allModels: true, models: "", cap: "5" });
+    expect(shareFormOf("provider", "corrallm", desktop.offers[0])).toMatchObject({ hosts: ["hz", "mac"], cap: "5" });
+  });
+
+  it("says the owner's ZDR answer, decided from its own config", () => {
+    expect(zdrWords({ zdrHow: "openrouter" })).toBe("ZDR: OpenRouter");
+    expect(zdrWords({ zdrHow: "gateway" })).toBe("ZDR: gateway");
+    expect(zdrWords({ zdrHow: "local" })).toBe("ZDR: local");
+    expect(zdrWords({ blessed: true })).toBe("no ZDR · blessed");
+    expect(zdrWords({ blessedIds: ["a", "b"] })).toBe("no ZDR · blessed: a, b");
+    expect(zdrWords({})).toBe("no ZDR");
+    expect(zdrWords({ zdr: true })).toBe("ZDR"); // an older owner
+    expect(dataWords("desktop", { zdrHow: "gateway" })).toBe("Every call asks for zero data retention; desktop decides it by its own config: ZDR: gateway.");
+    expect(dataWords("desktop", {})).toContain('no ZDR. A call is asked about first on the host making it ("Use it without ZDR")');
+    expect(dataWords("desktop", { blessed: true })).toContain("no ZDR · blessed. Its blessed models run without ZDR, unasked.");
+    expect(dataWords("desktop", undefined)).toBe("Every call asks for zero data retention; desktop decides it by its own config.");
   });
 
   it("requires a host and a daily cap", () => {
     expect(offerFromForm(base)).toEqual({ error: "Pick the hosts to share it with." });
     for (const cap of ["", "0", "-1", "abc", "  "]) expect(offerFromForm({ ...base, hosts: ["hz"], cap })).toEqual({ error: "A daily cap is required: the most each host may spend a day." });
-    expect(offerFromForm({ ...base, hosts: ["mac", "hz", "hz"], cap: "$7.5" })).toEqual({ offer: { kind: "provider", name: "openrouter", hosts: ["hz", "mac"], capUSD: 7.5, zdr: false } });
+    expect(offerFromForm({ ...base, hosts: ["mac", "hz", "hz"], cap: "$7.5" })).toEqual({ offer: { kind: "provider", name: "openrouter", hosts: ["hz", "mac"], capUSD: 7.5 } });
   });
 
   it("takes all models, or the ones picked", () => {

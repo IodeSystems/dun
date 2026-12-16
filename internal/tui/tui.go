@@ -425,9 +425,14 @@ type tuiModel struct {
 	// modelNoZDRID marks, by provider then model, the models a gateway
 	// that honours ZDR lists as unable to (corrallm's per-model zdr false).
 	modelNoZDRID map[string]map[string]bool
-	modelPending int    // providers not yet answered
-	modelGen     int    // bumped per openModelPicker; fetch replies carry it
-	modelScope   string // the provider the picker lists, "" = every one (tab moves it)
+	// modelBlessed and modelBlessedID are the person's blessings, by
+	// provider (whole) and by provider then model: such a no-ZDR model is
+	// marked "no ZDR · blessed" and a pick of it is not asked about.
+	modelBlessed   map[string]bool
+	modelBlessedID map[string]map[string]bool
+	modelPending   int    // providers not yet answered
+	modelGen       int    // bumped per openModelPicker; fetch replies carry it
+	modelScope     string // the provider the picker lists, "" = every one (tab moves it)
 	// The roles window (/model): every role and its model; enter opens the
 	// picker for the role (pickFacet), esc there comes back here.
 	rolesPicking bool   // the roles window owns the keys; modelPicking is set with it

@@ -31,7 +31,10 @@ import { ModelSetup } from "./ModelSetup";
 import { addressOf, hideAgent, hostFacts, hostSections, lastKnown, mcpWhere, mcpWords, reachWords, remember, rowName, sessionMeta, upgradeHost, upgradeWorkLine, uptimeText, type AgentRow, type HostFacts } from "./hostwin";
 import type { HostInfo } from "../hosts";
 import { openShare, openUse, useShares } from "./Shares";
-import { mcpRows, offeredRows, providerRows, type ShareRow } from "./shares";
+import { bless, hostTerms, mcpRows, offeredRows, providerRows, type HostProvider, type ShareRow, type ZdrTerms } from "./shares";
+
+/** A /host provider row's ZDR answer; undefined from a /host that does not say. */
+const termsOf = (p: HostProvider | undefined): ZdrTerms | undefined => (p?.zdr ? hostTerms(p) : undefined);
 import "./hostwin.css";
 
 const REFRESH_MS = 15_000;
@@ -156,7 +159,7 @@ export function HostWindow({ host }: { host: string }) {
       kind: r.kind,
       name: r.name,
       offer: sh?.offers.find((o) => o.kind === r.kind && o.name === r.name),
-      local: !!f?.providers?.find((p) => p.name === r.name)?.local,
+      terms: termsOf(f?.providers?.find((p) => p.name === r.name)),
       peers,
       system: !!sh?.system,
       onDone: reloadShares,
@@ -215,7 +218,7 @@ export function HostWindow({ host }: { host: string }) {
         <Section name="Providers" count={prov.length} open={!phone}>
           {prov.length === 0 && <p className="hwNone">No provider for dun here.</p>}
           {prov.map((r) => (
-            <ShareLine key={r.key} r={r} host={host} disabled={down} icon={<IconModel />} onShare={() => share(r)} />
+            <ShareLine key={r.key} r={r} host={host} disabled={down} icon={<IconModel />} onShare={() => share(r)} onBless={(on) => bless(host, r.bless!.provider, on).then((p) => facts && p && setFacts({ ...facts, providers: facts.providers?.map((x) => (x.name === p.name ? p : x)) }))} />
           ))}
         </Section>
       )}
@@ -441,9 +444,53 @@ function AgentLine({ h, r, u, phone, disabled, onFacts }: { h: HostInfo; r: Agen
  * A Providers, MCP servers or Offered row: the name and its faint words,
  * the right side (shared with whom and today's use, or where it comes
  * from, its scope, mode and latency; faint while the owner is offline),
- * and on hover Share… (the owner's) or, always, Use on <host>….
+ * and on hover Share… (the owner's) or, always, Use on <host>…. A provider
+ * a blessing means something on has Bless (asked first, in the row: Cancel
+ * left, Bless right) or Unbless (at once: it restores the normal rules).
  */
-function ShareLine({ r, host, icon, disabled, onShare, onUse, onOpen }: { r: ShareRow; host: string; icon: ReactNode; disabled: boolean; onShare?: () => void; onUse?: () => void; onOpen?: () => void }) {
+function ShareLine({
+  r,
+  host,
+  icon,
+  disabled,
+  onShare,
+  onUse,
+  onOpen,
+  onBless,
+}: {
+  r: ShareRow;
+  host: string;
+  icon: ReactNode;
+  disabled: boolean;
+  onShare?: () => void;
+  onUse?: () => void;
+  onOpen?: () => void;
+  onBless?: (on: boolean) => Promise<unknown>;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [blessErr, setBlessErr] = useState("");
+  const doBless = (on: boolean) => {
+    setBlessErr("");
+    onBless?.(on)
+      .then(() => setAsking(false))
+      .catch((e) => setBlessErr((e as Error).message));
+  };
+  if (asking && r.bless)
+    return (
+      <li className="hwRow hwBlessAsk" role="alertdialog" aria-label={`Bless ${r.name}`}>
+        <span className="hwT">
+          Bless {r.name}: its models without zero data retention run without asking, marked "no ZDR · blessed".{blessErr && <i className="warn"> {blessErr}</i>}
+        </span>
+        <span className="hwActs">
+          <button type="button" className="hwShare shown" onClick={() => setAsking(false)}>
+            Cancel
+          </button>
+          <button type="button" className="hwShare shown primary" onClick={() => doBless(true)}>
+            Bless
+          </button>
+        </span>
+      </li>
+    );
   let meta = r.meta;
   let warn = false;
   let what = r.what;
@@ -478,17 +525,28 @@ function ShareLine({ r, host, icon, disabled, onShare, onUse, onOpen }: { r: Sha
           {inner}
         </div>
       )}
-      {r.share && onShare ? (
-        <button className="hwShare" disabled={disabled} onClick={onShare} aria-label={`Share ${r.name}…`}>
-          Share…
-        </button>
-      ) : r.offered && onUse ? (
-        <button className="hwShare shown" disabled={disabled} onClick={onUse}>
-          Use on {host}…
-        </button>
-      ) : (
-        <span />
-      )}
+      <span className="hwActs">
+        {r.bless && onBless && (
+          <button
+            className="hwShare"
+            disabled={disabled}
+            onClick={() => (r.bless!.blessed ? doBless(false) : setAsking(true))}
+            aria-label={`${r.bless.blessed ? "Unbless" : "Bless"} ${r.name}`}
+            title={r.bless.blessed ? "Back to the normal rules: a model without ZDR is asked about first" : "Let its models without ZDR run without asking"}
+          >
+            {r.bless.blessed ? "Unbless" : "Bless"}
+          </button>
+        )}
+        {r.share && onShare ? (
+          <button className="hwShare" disabled={disabled} onClick={onShare} aria-label={`Share ${r.name}…`}>
+            Share…
+          </button>
+        ) : r.offered && onUse ? (
+          <button className="hwShare shown" disabled={disabled} onClick={onUse}>
+            Use on {host}…
+          </button>
+        ) : null}
+      </span>
     </li>
   );
 }

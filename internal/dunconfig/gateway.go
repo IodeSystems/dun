@@ -47,6 +47,13 @@ type ModelFacts struct {
 	// NoZDR is the models a gateway's list says cannot serve a ZDR
 	// request (`"zdr": false`); nil when it says nothing.
 	NoZDR map[string]bool
+	// Blessed is the models a sharing owner's list says its person blessed
+	// (`"dun_blessed": true`, hostshare): they run without ZDR there, and
+	// here without the confirmation, marked "no ZDR · blessed".
+	Blessed map[string]bool
+	// Shared: the list is a sharing owner's, with its answer per model
+	// (`dun_zdr`): NoZDR is read from it as from a gateway's.
+	Shared bool
 	// Unanswered: no list came (GatewayAt's ask failed), so Gateway false
 	// says only "not known"; kept unansweredTTL.
 	Unanswered bool
@@ -149,6 +156,26 @@ func NoZDRModels(base string, ids []string) []string {
 	}
 	return out
 }
+
+// BlessedModels is the models the last list from base said were blessed
+// on a sharing owner (dun_blessed), sorted as listed; nil when none.
+func BlessedModels(base string, ids []string) []string {
+	f, ok := FactsAt(base)
+	if !ok || len(f.Blessed) == 0 {
+		return nil
+	}
+	var out []string
+	for _, id := range ids {
+		if f.Blessed[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// RecordFacts keeps f as what base's list said (a test's, or a list read
+// by other means).
+func RecordFacts(base string, f ModelFacts) { recordFacts(base, f) }
 
 // ForgetFacts drops what was kept about base (a test's fresh start).
 func ForgetFacts(base string) {

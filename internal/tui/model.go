@@ -15,6 +15,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/textfmt"
 	shim "github.com/iodesystems/openai-claude-api-shim"
@@ -44,6 +45,10 @@ type modelFetchMsg struct {
 	// noZDRIDs are the models its gateway's list says cannot, when the
 	// provider can (dunconfig.NoZDRModels; zdrconfirm.go).
 	noZDRIDs []string
+	// blessed: the person blessed the whole provider; blessedIDs the
+	// models blessed one by one (datapolicy.MarksOf; zdrconfirm.go).
+	blessed    bool
+	blessedIDs []string
 }
 
 // pickerProviders returns the providers /model lists: the saved ones, plus
@@ -95,6 +100,9 @@ func modelSlash(m *tuiModel, args []string) tea.Cmd {
 	persist := !slices.Contains(args, "--session")
 	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--session" })
 	switch {
+	case len(args) >= 1 && (args[0] == "bless" || args[0] == "unbless"):
+		m.blessSlash(args)
+		return nil
 	case len(args) == 1 && (args[0] == "caps" || args[0] == "probe"),
 		len(args) == 2 && args[0] == "probe" && dunconfig.IsFacet(args[1]):
 		// What the model is known to do, and the check: the engine's. With a
@@ -252,8 +260,8 @@ func (m *tuiModel) openModelPicker(query string, have ...modelFetchMsg) tea.Cmd 
 			if len(ids) == 0 {
 				return modelFetchMsg{provider: p.Name, gen: gen, err: why + " — /model use " + p.Name + " <model-id>, or /login " + p.Name + " again"}
 			}
-			nz := providerNoZDR(p)
-			return modelFetchMsg{provider: p.Name, gen: gen, ids: ids, noZDR: nz, noZDRIDs: modelsNoZDR(p, nz, ids)}
+			mk := datapolicy.MarksOf(p, ids)
+			return modelFetchMsg{provider: p.Name, gen: gen, ids: ids, noZDR: mk.NoZDR, noZDRIDs: mk.NoZDRIDs, blessed: mk.Blessed, blessedIDs: mk.BlessedIDs}
 		})
 	}
 	m.refresh()
@@ -275,6 +283,7 @@ func (m *tuiModel) addModelRows(msg modelFetchMsg) {
 	}
 	m.modelNoZDR[msg.provider] = msg.noZDR
 	m.setModelNoZDRIDs(msg.provider, msg.noZDRIDs)
+	m.setModelBlessed(msg.provider, msg.blessed, msg.blessedIDs)
 	cur, had := m.selectedModel()
 	order := map[string]int{}
 	for i, p := range m.pickerProviders() {
@@ -504,6 +513,14 @@ func (m tuiModel) updateModelPicking(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "ctrl+a":
 		return m, m.openLogin("")
+	case "ctrl+b":
+		// Bless (or unbless) the model under the cursor: the person's word
+		// that it may run without zero data retention, unasked.
+		if r, ok := m.selectedModel(); ok && !m.rolePick() {
+			m.toggleBless(r)
+			m.refresh()
+		}
+		return m, nil
 	case "enter", "alt+enter":
 		// The pick is the default for later sessions too: what a person picks
 		// is what they expect tomorrow. alt+enter is for this session only.
@@ -549,6 +566,14 @@ func (m *tuiModel) switchModel(p dunconfig.ProviderConfig, model string, persist
 		return nil
 	}
 	if m.noZDR(p) || m.modelNoZDRID[p.Name][model] {
+		if m.blessedPick(p, model) {
+			// Blessed: without ZDR, unasked, as a confirmed pick runs.
+			cmd := m.switchModelData(p, model, persist, datapolicy.Off)
+			if m.switchNote != "" {
+				m.switchNote += " · without zero data retention (blessed)"
+			}
+			return cmd
+		}
 		m.confirmNoZDR(p, model, persist)
 		return nil
 	}
@@ -674,7 +699,11 @@ func (m tuiModel) modelPanel() string {
 			}
 		}
 		if m.modelNoZDR[r.provider] || m.modelNoZDRID[r.provider][r.id] {
-			post = append(post, noZDRMark)
+			if m.rowBlessed(r) {
+				post = append(post, datapolicy.NoZDRBlessedMark)
+			} else {
+				post = append(post, noZDRMark)
+			}
 		}
 		if n := claudeNote(r.id); n != "" {
 			post = append(post, n)
@@ -727,6 +756,13 @@ func (m tuiModel) modelHint() string {
 		tail += " · ctrl+a log in"
 	} else {
 		tail += " · ctrl+a add a service"
+	}
+	if r, ok := m.selectedModel(); ok && !m.rolePick() && (m.modelNoZDR[r.provider] || m.modelNoZDRID[r.provider][r.id]) {
+		if m.modelBlessedID[r.provider][r.id] {
+			tail += " · ctrl+b unbless"
+		} else if !m.modelBlessed[r.provider] {
+			tail += " · ctrl+b bless"
+		}
 	}
 	if m.rolePick() {
 		return "model for " + m.pickFacet + "  ·  enter save · esc back to roles" + tail
@@ -937,8 +973,12 @@ func (m *tuiModel) saveProvider() tea.Cmd {
 			r.fail = f
 		}
 		lp := dunconfig.ProviderConfig{Name: op.Name, URL: op.URL, Key: key}
-		r.models.noZDR = providerNoZDR(lp)
-		r.models.noZDRIDs = modelsNoZDR(lp, r.models.noZDR, ids)
+		if saved, ok := dunconfig.LoadConfig().Named(op.Name); ok { // a login again keeps its blessings
+			lp.Blessed, lp.BlessedModels = saved.Blessed, saved.BlessedModels
+		}
+		mk := datapolicy.MarksOf(lp, ids)
+		r.models.noZDR, r.models.noZDRIDs = mk.NoZDR, mk.NoZDRIDs
+		r.models.blessed, r.models.blessedIDs = mk.Blessed, mk.BlessedIDs
 		return r
 	}
 }

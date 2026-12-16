@@ -43,7 +43,7 @@ func (h *Harness) buildClient(provider, model string) (ChildClient, error) {
 // buildClientUnder is a client for provider and model under p: refused,
 // with dun's words, when the provider cannot honour p.
 func (h *Harness) buildClientUnder(provider, model string, p llm.DataPolicy) (ChildClient, error) {
-	if !h.honours(provider, p) {
+	if !h.honours(provider, model, p) {
 		return ChildClient{}, &datapolicy.Error{Policy: p, Model: model}
 	}
 	if h.cfg.ClientForPolicy != nil {
@@ -60,13 +60,14 @@ func (h *Harness) buildClientUnder(provider, model string, p llm.DataPolicy) (Ch
 	return h.cfg.ClientFor(provider, model)
 }
 
-// honours says whether provider ("" this session's) can take a request
-// under p.
-func (h *Harness) honours(provider string, p llm.DataPolicy) bool {
+// honours says whether model on provider ("" this session's) can take a
+// request under p: it honours p, or the person blessed it (its client is
+// then built without the policy: datapolicy.Under).
+func (h *Harness) honours(provider, model string, p llm.DataPolicy) bool {
 	if p == llm.DataPolicyUnset || h.cfg.HonoursData == nil {
 		return true
 	}
-	return h.cfg.HonoursData(provider, p)
+	return h.cfg.HonoursData(provider, model, p)
 }
 
 // dataRefusal is err in dun's words when it is a data policy refusal, else

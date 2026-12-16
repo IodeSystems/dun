@@ -36,6 +36,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
@@ -150,6 +151,14 @@ type HostProvider struct {
 	Key bool `json:"key,omitempty"`
 	// Active: dun's main model is on it.
 	Active bool `json:"active,omitempty"`
+	// ZDR is how it honours zero data retention, by dun's rules on this
+	// host (datapolicy.HowOf): "openrouter", "gateway", "local", "shared"
+	// (a peer provider: its owner decides), or "none" it cannot.
+	ZDR string `json:"zdr,omitempty"`
+	// Blessed: the person blessed the whole provider; BlessedModels the
+	// models blessed one by one (POST /providers/bless).
+	Blessed       bool     `json:"blessed,omitempty"`
+	BlessedModels []string `json:"blessedModels,omitempty"`
 }
 
 // hostProviders is dun's providers, from dun's own config ($DUN_HOME).
@@ -157,17 +166,24 @@ func hostProviders() []HostProvider {
 	c := dunconfig.LoadConfig()
 	out := []HostProvider{}
 	for _, p := range c.ProviderList() {
-		h := HostProvider{Name: p.Name, Active: p.Name == c.Provider}
-		if p.Kind == dunconfig.ProviderPeer {
-			h.Kind = dunconfig.ProviderPeer
-		} else {
-			h.At = dunconfig.HostName(p.URL)
-			h.Local = isLoopbackHost(h.At)
-			h.Key = p.Key != ""
-		}
+		h := hostProvider(p, c.Provider)
 		out = append(out, h)
 	}
 	return out
+}
+
+// hostProvider is p as the host window lists it.
+func hostProvider(p dunconfig.ProviderConfig, active string) HostProvider {
+	h := HostProvider{Name: p.Name, Active: p.Name == active, ZDR: dunconfig.FirstNonEmpty(datapolicy.HowOf(p), "none"),
+		Blessed: p.Blessed || p.AccountZDR, BlessedModels: p.BlessedModels}
+	if p.Kind == dunconfig.ProviderPeer {
+		h.Kind = dunconfig.ProviderPeer
+	} else {
+		h.At = dunconfig.HostName(p.URL)
+		h.Local = isLoopbackHost(h.At)
+		h.Key = p.Key != ""
+	}
+	return h
 }
 
 // hostUpgrade is an upgrade waiting for the turns in flight to end.

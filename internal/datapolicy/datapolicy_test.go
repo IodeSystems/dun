@@ -45,6 +45,15 @@ func withResolve(t *testing.T, m map[string][]string) {
 
 // withGateways answers gatewayAt from m (an address not in it is no
 // gateway), with nothing kept from an earlier list.
+// withSystem makes addrs the person's system's hosts (paired dunds'
+// addresses), and nothing else.
+func withSystem(t *testing.T, addrs ...string) {
+	old := systemPeers
+	systemPeers = func() []string { return addrs }
+	forgetSystemHosts()
+	t.Cleanup(func() { systemPeers = old; forgetSystemHosts() })
+}
+
 func withGateways(t *testing.T, m map[string]bool) {
 	old, oldA := gatewayAt, gatewayAnswered
 	gatewayAt = func(base, _ string) bool { return m[base] }
@@ -55,10 +64,12 @@ func withGateways(t *testing.T, m map[string]bool) {
 	t.Cleanup(func() { gatewayAt, gatewayAnswered = old, oldA })
 }
 
-// Honours: a provider on this machine counts only when it is a plain
-// model server; an address on the person's other hosts no longer counts by
-// itself (LocalCounts narrowed), a ZDR gateway counts wherever it is.
+// Honours: a plain model server on the person's own machines counts
+// (loopback, the LAN, an overlay, a name resolving only there, a host of
+// their system: LocalCounts, again), a ZDR gateway counts wherever it is,
+// and a blessing is not honouring (Allowed is).
 func TestHonours(t *testing.T) {
+	withSystem(t, "hz.example.net:7600")
 	withResolve(t, map[string][]string{"llm.home.example": {"192.168.1.160"}, "api.example.com": {"203.0.113.7"}, "mixed.example": {"10.0.0.2", "203.0.113.8"}})
 	withGateways(t, map[string]bool{"http://192.168.1.161:8111/v1": true, "http://127.0.0.1:8112/v1": true})
 	p := func(url string) dunconfig.ProviderConfig { return dunconfig.ProviderConfig{Name: "p", URL: url} }
@@ -70,20 +81,21 @@ func TestHonours(t *testing.T) {
 		{p("https://openrouter.ai.evil.example/v1"), false},
 		{dunconfig.ProviderConfig{URL: "http://proxy:4000/v1", Reasoning: "openrouter"}, true},
 		{p("https://api.anthropic.com/v1"), false},
-		{dunconfig.ProviderConfig{URL: "https://api.anthropic.com/v1", AccountZDR: true}, true},
+		{dunconfig.ProviderConfig{URL: "https://api.anthropic.com/v1", AccountZDR: true}, false}, // blessed, not honouring
 		{p("https://api.openai.com/v1"), false},
-		{dunconfig.ProviderConfig{URL: "https://api.openai.com/v1", AccountZDR: true}, true},
+		{dunconfig.ProviderConfig{URL: "https://api.openai.com/v1", Blessed: true}, false},
 		{dunconfig.ProviderConfig{Name: "desktop:corrallm", Kind: dunconfig.ProviderPeer, URL: "http://127.0.0.1:9/p/desktop/corrallm"}, true},
 		{p("http://127.0.0.1:8111/v1"), true},
 		{p("http://localhost:8111/v1"), true},
 		{p("http://[::1]:8111/v1"), true},
 		{p("http://127.0.0.1:8112/v1"), true},      // corrallm on loopback: a gateway
-		{p("http://192.168.1.160:8111/v1"), false}, // the LAN: not by itself
+		{p("http://192.168.1.160:8111/v1"), true}, // a plain server on the LAN: local again
 		{p("http://192.168.1.161:8111/v1"), true},  // corrallm on the LAN
-		{p("http://100.101.1.2/v1"), false},        // an overlay's address
-		{p("https://llm.home.example/v1"), false},
+		{p("http://100.101.1.2/v1"), true},         // an overlay's address
+		{p("https://llm.home.example/v1"), true},   // a name resolving only to the LAN
+		{p("https://hz.example.net/v1"), true},     // a host of the person's system
 		{dunconfig.ProviderConfig{URL: "https://gw.example.com/v1", Gateway: "provider-fields"}, true},
-		{dunconfig.ProviderConfig{URL: "http://192.168.1.160:8111/v1", AccountZDR: true}, true},
+		{dunconfig.ProviderConfig{URL: "http://203.0.113.9:8111/v1", AccountZDR: true}, false},
 		{p("https://api.example.com/v1"), false},
 		{p("https://mixed.example/v1"), false},
 		{p("https://unknown.example/v1"), false},
@@ -108,7 +120,10 @@ func TestHonours(t *testing.T) {
 		t.Errorf("a local provider says %q", got)
 	}
 	if got := Can(p("https://api.openai.com/v1")); got != nil {
-		t.Errorf("openai without AccountZDR can %v", got)
+		t.Errorf("openai can %v", got)
+	}
+	if got := Why(p("http://192.168.1.160:8111/v1")); got != LocalNote {
+		t.Errorf("a plain server on the LAN says %q", got)
 	}
 	if got := Can(p("https://openrouter.ai/api/v1")); len(got) != 2 {
 		t.Errorf("openrouter can %v", got)

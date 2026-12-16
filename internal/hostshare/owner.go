@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/iodesystems/agentkit/llm"
+
+	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dundpeer"
 )
 
@@ -28,10 +31,24 @@ func (h *Host) listHandler(_ context.Context, l *dundpeer.Link, _ json.RawMessag
 		if !o.allows(caller) {
 			continue
 		}
-		out = append(out, listed{Kind: o.Kind, Name: o.Name, Models: o.Models, CapUSD: o.CapUSD, ZDR: o.ZDR,
+		z := h.zdrTerms(o)
+		out = append(out, listed{Kind: o.Kind, Name: o.Name, Models: o.Models, CapUSD: o.CapUSD, ZDR: z.How != "", ZDRTerms: z,
 			Today: h.meter.get(day, caller, o.Subject(self))})
 	}
 	return out, nil
+}
+
+// zdrTerms is the owner's ZDR answer for offer o: its provider's, by this
+// host's config; none for an MCP server or a provider gone.
+func (h *Host) zdrTerms(o Offer) ZDRTerms {
+	if o.Kind != KindProvider {
+		return ZDRTerms{}
+	}
+	up, ok := h.provider(o.Name)
+	if !ok {
+		return ZDRTerms{}
+	}
+	return up.ZDR
 }
 
 // errWithdrawn ends a call whose offer was taken back (or no longer names
@@ -118,10 +135,6 @@ func (h *Host) serveProvider(ctx context.Context, s *dundpeer.Stream, o Offer, h
 		return refuse(s, http.StatusForbidden, "path_not_shared", fmt.Sprintf("%s shares %s's model calls, not %s", self, o.Name, hd.Path))
 	}
 	day := dayOf(h.now())
-	if hd.ZDR && !o.ZDR {
-		h.meter.add(day, caller, subject, Use{Refused: 1})
-		return refuse(s, http.StatusForbidden, "zdr_not_honoured", fmt.Sprintf("this session asks for zero data retention, and %s does not vouch for it on %s", self, o.Name))
-	}
 	if used := h.meter.get(day, caller, subject); used.USD >= o.CapUSD {
 		h.meter.add(day, caller, subject, Use{Refused: 1})
 		return refuse(s, http.StatusTooManyRequests, "cap_reached", fmt.Sprintf("%s has used its $%.2f a day on %s's %s ($%.2f today); refused until tomorrow", caller, o.CapUSD, self, o.Name, used.USD))
@@ -139,6 +152,29 @@ func (h *Host) serveProvider(ctx context.Context, s *dundpeer.Stream, o Offer, h
 			h.meter.add(day, caller, subject, Use{Refused: 1})
 			return refuse(s, http.StatusForbidden, "model_not_shared", fmt.Sprintf("%s shares %s with %s for %s, not %s", self, o.Name, caller, strings.Join(o.Models, ", "), m.Model))
 		}
+		// Zero data retention, the owner's call by its own config: a call
+		// asking for it goes to a model that honours it here (with
+		// OpenRouter's field, for an upstream that enforces it) or one
+		// this host's person blessed (as it is, unasked); else refused. A
+		// call that does not ask (the person confirmed the model without
+		// ZDR on the user's host: its /p/ route) is never refused for it.
+		if hd.ZDR {
+			switch {
+			case up.ZDR.honours(m.Model):
+				if up.ZDR.Field {
+					if nb, ok := datapolicy.AddField(body, llm.DataPolicyZDR); ok {
+						body = nb
+					}
+				}
+			case up.ZDR.blessed(m.Model):
+			default:
+				h.meter.add(day, caller, subject, Use{Refused: 1})
+				return refuse(s, http.StatusForbidden, "zdr_not_honoured", fmt.Sprintf("this session asks for zero data retention, and %s can't honour it on %s for %s", self, o.Name, orModel(m.Model)))
+			}
+		}
+	} else if hd.ZDR && hd.Method == http.MethodPost && up.ZDR.How == "" && !up.ZDR.Blessed {
+		h.meter.add(day, caller, subject, Use{Refused: 1})
+		return refuse(s, http.StatusForbidden, "zdr_not_honoured", fmt.Sprintf("this session asks for zero data retention, and %s can't honour it on %s", self, o.Name))
 	}
 	u := strings.TrimRight(up.URL, "/") + hd.Path
 	if hd.Query != "" {
@@ -164,12 +200,12 @@ func (h *Host) serveProvider(ctx context.Context, s *dundpeer.Stream, o Offer, h
 		return refuse(s, http.StatusBadGateway, "provider_unreachable", fmt.Sprintf("%s could not reach its provider %s: %s", self, o.Name, scrub(err.Error(), up.Key)))
 	}
 	defer resp.Body.Close()
-	if hd.Path == "/models" && len(o.Models) > 0 && resp.StatusCode == http.StatusOK {
+	if hd.Path == "/models" && resp.StatusCode == http.StatusOK {
 		b, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 		if err != nil {
 			return err
 		}
-		b = filterModels(b, o.Models)
+		b = markModels(b, o.Models, up.ZDR)
 		if err := writeJSONTagged(s, tagHead, respHead{Status: resp.StatusCode, Header: map[string]string{"Content-Type": "application/json"}}); err != nil {
 			return err
 		}
@@ -220,8 +256,18 @@ func relay(s *dundpeer.Stream, resp *http.Response, tee io.Writer) error {
 	}
 }
 
-// filterModels keeps only the offered models in a /models answer.
-func filterModels(b []byte, keep []string) []byte {
+func orModel(m string) string {
+	if m == "" {
+		return "this request"
+	}
+	return m
+}
+
+// markModels keeps only the offered models in a /models answer (keep; none
+// is all) and puts the owner's ZDR answer on each: dun_zdr (the model
+// honours it here) and dun_blessed (this host's person blessed it), which
+// the user's dun reads as its marks (dunconfig ModelFacts).
+func markModels(b []byte, keep []string, z ZDRTerms) []byte {
 	var v map[string]any
 	if json.Unmarshal(b, &v) != nil {
 		return b
@@ -230,9 +276,15 @@ func filterModels(b []byte, keep []string) []byte {
 	out := []any{}
 	for _, d := range data {
 		if m, _ := d.(map[string]any); m != nil {
-			if id, _ := m["id"].(string); slices.Contains(keep, id) {
-				out = append(out, d)
+			id, _ := m["id"].(string)
+			if len(keep) > 0 && !slices.Contains(keep, id) {
+				continue
 			}
+			m["dun_zdr"] = z.honours(id)
+			if z.blessed(id) {
+				m["dun_blessed"] = true
+			}
+			out = append(out, m)
 		}
 	}
 	v["data"] = out

@@ -48,6 +48,8 @@ func pick(m tuiModel, keys ...string) tuiModel {
 			msg = map[string]tea.KeyPressMsg{"down": {Code: tea.KeyDown}, "up": {Code: tea.KeyUp},
 				"tab": {Code: tea.KeyTab}, "shift+tab": {Code: tea.KeyTab, Mod: tea.ModShift},
 				"enter": {Code: tea.KeyEnter}, "esc": {Code: tea.KeyEscape}}[k]
+		case "ctrl+b":
+			msg = tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl}
 		default:
 			msg = runesKey([]rune(k))
 		}
@@ -325,9 +327,9 @@ func TestModelSlash_ListsEveryFacetAndItsSource(t *testing.T) {
 func TestModelSlash_UsePerFacet(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	cfg := dunconfig.DunConfig{Provider: "work",
-		// account_zdr: these honour zero retention, so a switch is not asked
+		// Named gateways: these honour zero retention, so a switch is not asked
 		// about (zdrconfirm_test.go is).
-		Providers: []dunconfig.ProviderConfig{{Name: "work", URL: "http://llm/w", AccountZDR: true}, {Name: "fast", URL: "http://llm/f", AccountZDR: true}}}
+		Providers: []dunconfig.ProviderConfig{{Name: "work", URL: "http://llm/w", Gateway: "provider-fields"}, {Name: "fast", URL: "http://llm/f", Gateway: "provider-fields"}}}
 	if err := dunconfig.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}

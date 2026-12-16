@@ -34,6 +34,10 @@ vi.mock("../net", () => ({
     if (route === "shares/offers/check") return json({ subject: `${body.kind}:${host}:${body.name}`, value: btoa(JSON.stringify(body)), offer: body });
     if (route === "shares/offers") return json({ ...body, at: "2026-12-15T10:00:00Z", approval: "local", today: {} });
     if (route === "shares/use") return json({ ...body, on: method === "PUT" });
+    if (route === "providers/bless") {
+      const p = facts.providers.find((x: any) => x.name === body.provider);
+      return json({ provider: { ...p, blessed: body.blessed && !body.model, blessedModels: undefined }, message: "ok" });
+    }
     if (route === "setup-model") return json({ ok: true, provider: body.provider, model: body.model, configured: true });
     if (route === "host/local-models") return json({ servers: [] });
     if (route === "updates") return json({ self: { current: "v1", state: "current", release: true }, installs: [] });
@@ -55,7 +59,7 @@ const desktop = { name: "desktop", reachable: true, agents: [] };
 
 const hzShares = () => ({
   host: "hz",
-  offers: [{ kind: "provider", name: "ollama", hosts: ["mac"], capUSD: 3, zdr: true, today: { mac: { usd: 0.4, calls: 2 } } }],
+  offers: [{ kind: "provider", name: "ollama", hosts: ["mac"], capUSD: 3, zdr: true, zdrHow: "local", today: { mac: { usd: 0.4, calls: 2 } } }],
   received: [
     {
       host: "desktop",
@@ -63,7 +67,7 @@ const hzShares = () => ({
       path: "lan",
       latencyMs: 3.2,
       offers: [
-        { kind: "provider", name: "corrallm", id: "desktop:corrallm", capUSD: 5, zdr: true, used: true, models: ["qwen3", "glm-5.3"] },
+        { kind: "provider", name: "corrallm", id: "desktop:corrallm", capUSD: 5, zdr: true, zdrHow: "gateway", used: true, models: ["qwen3", "glm-5.3"] },
         { kind: "mcp", name: "github", id: "desktop:github" },
         { kind: "mcp", name: "linear", id: "desktop:linear" },
       ],
@@ -133,9 +137,9 @@ beforeEach(() => {
       { id: "bash", transport: "stdio", via: "mcpx", on: true, state: "stopped" },
     ],
     providers: [
-      { name: "ollama", at: "127.0.0.1", local: true },
-      { name: "openrouter", at: "openrouter.ai", key: true },
-      { name: "desktop:corrallm", kind: "peer", active: true },
+      { name: "ollama", at: "127.0.0.1", local: true, zdr: "local" },
+      { name: "openrouter", at: "openrouter.ai", key: true, zdr: "openrouter" },
+      { name: "desktop:corrallm", kind: "peer", active: true, zdr: "shared" },
     ],
   };
   shares = { hz: hzShares(), desktop: { host: "desktop", offers: [{ kind: "mcp", name: "linear", hosts: ["hz"] }], received: [], uses: [] } };
@@ -154,9 +158,9 @@ describe("a host window's sharing", () => {
 
   it("says what is shared with whom, what comes from where, and how", () => {
     expect(rows("Providers")).toEqual([
-      ["ollama · on this machine · ZDR, local", "shared with mac · mac $0.40 today"],
+      ["ollama · on this machine · ZDR: local", "shared with mac · mac $0.40 today"],
       ["openrouter · openrouter.ai · key here", "this host only"],
-      ["corrallm · from desktop · its key stays there · ZDR vouched", "peer link · 3 ms · cap $5/day"],
+      ["corrallm · from desktop · its key stays there · ZDR: gateway", "peer link · 3 ms · cap $5/day"],
     ]);
     expect(rows("MCP servers")).toEqual([
       ["github · from desktop", "every session · scripted · 3 ms"],
@@ -204,19 +208,21 @@ describe("a host window's sharing", () => {
     expect(calls).toEqual([]);
   });
 
-  it("Share…: with which hosts, a cap required, ZDR asked of every call; Cancel left, Share right; an owner in no system records it", async () => {
+  it("Share…: with which hosts, a cap required, the owner's ZDR answer (no vouch); Cancel left, Share right; an owner in no system records it", async () => {
     const openrouter = all(".hwRow", sec("Providers"))[1];
-    await click(openrouter.querySelector(".hwShare") as HTMLElement);
+    await click(openrouter.querySelector('[aria-label="Share openrouter…"]') as HTMLElement);
     const d = dialog()!;
     expect(d.querySelector("h3")!.textContent).toBe("Share openrouter from hz");
     expect(all(".shActs button", d).map((b) => b.textContent)).toEqual(["Cancel", "Share"]);
-    expect(d.textContent).toContain("Every call asks for zero data retention; hz refuses what it can't honour.");
+    expect(d.textContent).toContain("Every call asks for zero data retention; hz decides it by its own config: ZDR: OpenRouter.");
+    expect(d.textContent).not.toContain("vouch");
     expect(d.textContent).toContain("hz is in no system: the offer is recorded on hz and takes effect at once");
     expect(d.textContent).not.toContain("local approval");
     const share = button("Share", d)!;
     expect(share.disabled).toBe(true); // no host yet
     const hosts = all('.shFr input[type="checkbox"]', d).slice(0, 2) as HTMLInputElement[];
     expect(hosts.map((h) => h.parentElement!.textContent)).toEqual(["desktop", "mac"]);
+    expect(all('.shFr input[type="checkbox"]', d)).toHaveLength(2); // the hosts, and no ZDR box
     await click(hosts[0]);
     expect(share.disabled).toBe(false);
     // The cap is not optional.
@@ -227,8 +233,30 @@ describe("a host window's sharing", () => {
     expect(d.querySelector(".shProblem")!.textContent).toBe("A daily cap is required: the most each host may spend a day.");
     await type(cap, "2");
     await click(share);
-    expect(calls).toEqual([["PUT", "/h/hz/shares/offers", { kind: "provider", name: "openrouter", hosts: ["desktop"], capUSD: 2, zdr: false }]]);
+    expect(calls).toEqual([["PUT", "/h/hz/shares/offers", { kind: "provider", name: "openrouter", hosts: ["desktop"], capUSD: 2 }]]);
     expect(dialog()).toBeNull();
+  });
+
+  it("Bless is asked first in the row (Cancel left, Bless right); Unbless goes at once; a provider with ZDR has neither", async () => {
+    facts.providers.push({ name: "fireworks", at: "api.fireworks.ai", key: true, zdr: "none" });
+    act(() => root.unmount());
+    el.remove();
+    await render(<HostWindow host="hz" />);
+    const row = () => all(".hwRow", sec("Providers")).find((r) => r.textContent!.includes("fireworks"))!;
+    expect(row().textContent).toContain("fireworks · api.fireworks.ai · key here · no ZDR");
+    expect(all(".hwRow", sec("Providers"))[1].querySelector('[aria-label^="Bless"]')).toBeNull(); // openrouter honours ZDR
+    await click(row().querySelector('[aria-label="Bless fireworks"]') as HTMLElement);
+    const ask = sec("Providers")!.querySelector(".hwBlessAsk")!;
+    expect(ask.textContent).toContain('Bless fireworks: its models without zero data retention run without asking, marked "no ZDR · blessed".');
+    expect(all("button", ask).map((b) => b.textContent)).toEqual(["Cancel", "Bless"]);
+    expect(calls).toEqual([]);
+    await click(button("Bless", ask as HTMLElement));
+    expect(calls).toEqual([["POST", "/h/hz/providers/bless", { provider: "fireworks", model: "", blessed: true }]]);
+    await vi.waitFor(() => expect(row().textContent).toContain("no ZDR · blessed"));
+    calls.length = 0;
+    await click(row().querySelector('[aria-label="Unbless fireworks"]') as HTMLElement);
+    expect(calls).toEqual([["POST", "/h/hz/providers/bless", { provider: "fireworks", model: "", blessed: false }]]);
+    await vi.waitFor(() => expect(row().textContent).not.toContain("blessed"));
   });
 
   it("an MCP server's Share… asks no cap or models", async () => {
@@ -276,7 +304,7 @@ describe("an owner in a system", () => {
     await type(d.querySelector("#approveCode") as HTMLInputElement, "123456");
     await submit(d.querySelector("form.approve")!);
     await vi.waitFor(() => expect(dialog()).toBeNull());
-    const offer = { kind: "provider", name: "ollama", hosts: ["mac"], capUSD: 3, zdr: true };
+    const offer = { kind: "provider", name: "ollama", hosts: ["mac"], capUSD: 3 };
     expect(calls).toEqual([["POST", "/h/hz/shares/offers/check", offer]]); // drafted once, by the owner; nothing PUT
     expect(asked).toEqual([{ op: "offer", subject: "provider:hz:ollama", value: btoa(JSON.stringify(offer)) }]);
     expect(codes).toEqual(["000000", "123456"]);

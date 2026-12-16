@@ -32,14 +32,28 @@ export interface Usage {
 
 export type ShareKind = "provider" | "mcp";
 
+/**
+ * The owner's answer on zero data retention for a provider, by its own
+ * config (dund's ZDRTerms; docs/dun-acp.md "Sharing between hosts"): how
+ * it honours ZDR ("openrouter", "gateway", "local"; absent, it can't), the
+ * models its gateway says can't, and its person's blessings. zdr is the
+ * old flag (how is set), from an owner older than zdrHow.
+ */
+export interface ZdrTerms {
+  zdr?: boolean;
+  zdrHow?: string;
+  noZdrIds?: string[];
+  blessed?: boolean;
+  blessedIds?: string[];
+}
+
 /** What this host offers. */
-export interface MadeOffer {
+export interface MadeOffer extends ZdrTerms {
   kind: ShareKind;
   name: string;
   hosts: string[];
   models?: string[];
   capUSD?: number;
-  zdr?: boolean;
   at?: string;
   approval?: string;
   subject?: string;
@@ -48,12 +62,11 @@ export interface MadeOffer {
 }
 
 /** One thing another host offers this one. */
-export interface ReceivedOffer {
+export interface ReceivedOffer extends ZdrTerms {
   kind: ShareKind;
   name: string;
   models?: string[];
   capUSD?: number;
-  zdr?: boolean;
   /** This host's use today, as the owner counts it. */
   today?: Usage;
   id: string; // "<host>:<name>"
@@ -131,14 +144,13 @@ export async function fetchShares(host: string): Promise<Shares | null> {
   }
 }
 
-/** An offer as PUT /shares/offers takes it. */
+/** An offer as PUT /shares/offers takes it. No ZDR term: the owner decides from its own config. */
 export interface OfferBody {
   kind: ShareKind;
   name: string;
   hosts: string[];
   models?: string[];
   capUSD?: number;
-  zdr?: boolean;
 }
 
 /** PUT /shares/use's (and DELETE's) body. */
@@ -255,11 +267,45 @@ export function ownerMeta(o: MadeOffer | undefined): string {
   return [`shared with ${o.hosts.join(", ")}`, usageWords(o.kind, o.today)].filter(Boolean).join(" · ");
 }
 
-/** Whether the owner can honour a call asking for zero data retention: it vouches, or the provider is on its own machine. */
-export function zdrWords(zdr: boolean | undefined, local?: boolean): string {
-  if (!zdr) return "no ZDR";
-  return local ? "ZDR, local" : "ZDR vouched";
+/**
+ * The owner's ZDR answer in words: "ZDR: OpenRouter", "ZDR: gateway"
+ * (", 2 models without"), "ZDR: local", or, when it can't, "no ZDR" or
+ * "no ZDR · blessed" (its person blessed it: its calls run without ZDR,
+ * unasked; a few models blessed: "no ZDR · blessed: m1, m2").
+ */
+export function zdrWords(z: ZdrTerms | undefined): string {
+  const without = z?.noZdrIds?.length ? `, ${z.noZdrIds.length} model${z.noZdrIds.length === 1 ? "" : "s"} without` : "";
+  switch (z?.zdrHow) {
+    case "openrouter":
+      return "ZDR: OpenRouter";
+    case "gateway":
+      return "ZDR: gateway" + without;
+    case "local":
+      return "ZDR: local";
+    case "shared":
+      return "ZDR: its owner decides";
+  }
+  if (!z?.zdrHow && z?.zdr) return "ZDR"; // an older owner: its word, not how
+  if (z?.blessed) return "no ZDR · blessed";
+  if (z?.blessedIds?.length) return `no ZDR · blessed: ${z.blessedIds.join(", ")}`;
+  return "no ZDR";
 }
+
+/** The Share… dialog's Data row: the owner's answer, decided from its own config; no vouch. */
+export function dataWords(owner: string, z: ZdrTerms | undefined): string {
+  const head = `Every call asks for zero data retention; ${owner} decides it by its own config`;
+  if (!z) return head + ".";
+  const w = zdrWords(z);
+  if (z.zdrHow || z.zdr) return `${head}: ${w}.`;
+  if (w.startsWith("no ZDR · blessed")) return `${head}: ${w}. Its blessed models run without ZDR, unasked.`;
+  return `${head}: ${w}. A call is asked about first on the host making it ("Use it without ZDR").`;
+}
+
+/** A host's own provider's terms, from /host's row. */
+export const hostTerms = (p: HostProvider): ZdrTerms => ({ zdrHow: p.zdr === "none" ? undefined : p.zdr, blessed: p.blessed, blessedIds: p.blessedModels });
+
+/** The provider can't honour ZDR (or only some of its models can): a blessing means something there. */
+export const blessable = (p: HostProvider): boolean => p.zdr === "none" || p.zdr === "gateway" || p.zdr === "shared";
 
 /** A use's scope: "every session", "~/src/horizon", the session's name. */
 export function scopeWords(u: Pick<ShareUse, "scope" | "path" | "session">, home?: string, sessionName?: string): string {
@@ -295,6 +341,17 @@ export interface HostProvider {
   local?: boolean;
   key?: boolean;
   active?: boolean;
+  /** How it honours ZDR by dun's rules on the host: "openrouter", "gateway", "local", "shared", or "none"; absent, an older /host that does not say. */
+  zdr?: string;
+  /** The person blessed the whole provider; blessedModels, models one by one (POST /providers/bless). */
+  blessed?: boolean;
+  blessedModels?: string[];
+}
+
+/** POST /providers/bless: the person's blessing of a provider (model "" the whole of it), or unblessing (the whole provider: every blessing of it). */
+export async function bless(host: string, provider: string, blessed: boolean, model = ""): Promise<HostProvider> {
+  const j = await call(host, "providers/bless", "POST", { provider, model, blessed });
+  return j?.provider as HostProvider;
 }
 
 /** A row of Providers, MCP servers or Offered to <host>. */
@@ -314,6 +371,8 @@ export interface ShareRow {
   offered?: ReceivedOffer & { owner: string };
   /** The host's own MCP server (its /host row), for the state words. */
   mcp?: HostMCP;
+  /** A provider a blessing means something on: Bless (blessed false) or Unbless. */
+  bless?: { provider: string; blessed: boolean };
 }
 
 const splitID = (id: string): [string, string] => {
@@ -343,24 +402,34 @@ export function providerRows(providers: HostProvider[] | undefined, sh: Shares |
       const [owner, name] = splitID(p.name);
       const rec = recOf(sh, owner);
       const o = rec?.offers.find((x) => x.kind === "provider" && x.name === name);
+      const mine = p.blessed ? "blessed here" : "";
       peer.push({
         key: "p:" + p.name,
         kind: "provider",
         name,
-        what: [`from ${owner}`, "its key stays there", o ? zdrWords(o.zdr) : ""].filter(Boolean).join(" · "),
+        what: [`from ${owner}`, "its key stays there", o ? zdrWords(o) : "", mine].filter(Boolean).join(" · "),
         meta: providerUseMeta(owner, rec, o),
         faint: !!rec && (!rec.online || !o),
+        bless: { provider: p.name, blessed: !!p.blessed },
       });
       continue;
     }
     const offer = sh?.offers.find((o) => o.kind === "provider" && o.name === p.name);
+    // Its ZDR answer: a no-ZDR one always (the signal), a ZDR one when
+    // shared (the offer's answer); a blessing on a gateway's models too.
+    const t = p.zdr ? hostTerms(p) : undefined;
+    let zw = "";
+    if (t && !t.zdrHow) zw = zdrWords(t);
+    else if (offer?.hosts.length) zw = zdrWords(t ?? offer);
+    else if (t?.blessedIds?.length) zw = `blessed: ${t.blessedIds.join(", ")}`;
     own.push({
       key: "p:" + p.name,
       kind: "provider",
       name: p.name,
-      what: [p.local ? "on this machine" : p.at, p.key ? "key here" : "", offer?.hosts.length ? zdrWords(offer.zdr, p.local) : ""].filter(Boolean).join(" · "),
+      what: [p.local ? "on this machine" : p.at, p.key ? "key here" : "", zw].filter(Boolean).join(" · "),
       meta: known ? ownerMeta(offer) : "",
       share: known,
+      bless: providers && blessable(p) ? { provider: p.name, blessed: !!p.blessed || !!p.blessedModels?.length } : undefined,
     });
   }
   return [...own, ...peer];
@@ -427,7 +496,7 @@ export function offeredRows(sh: Shares | null): ShareRow[] {
       if (used) continue;
       const terms =
         o.kind === "provider"
-          ? [o.models?.length ? `${o.models.length} model${o.models.length === 1 ? "" : "s"}` : "all models", o.capUSD ? `cap ${usd(o.capUSD)}/day` : "", zdrWords(o.zdr)]
+          ? [o.models?.length ? `${o.models.length} model${o.models.length === 1 ? "" : "s"}` : "all models", o.capUSD ? `cap ${usd(o.capUSD)}/day` : "", zdrWords(o)]
           : [];
       out.push({
         key: `o:${o.id}`,
@@ -463,8 +532,6 @@ export interface ShareForm {
   models: string;
   /** The daily cap per host, in USD, as typed. Required for a provider. */
   cap: string;
-  /** The owner vouches the provider keeps no data. */
-  zdr: boolean;
 }
 
 /** The form as an offer, or why not. The cap is not optional: a provider is never shared without one. */
@@ -474,7 +541,7 @@ export function offerFromForm(f: ShareForm): { offer: OfferBody } | { error: str
   if (f.kind === "mcp") return { offer: { kind: "mcp", name: f.name, hosts } };
   const cap = Number(f.cap.trim().replace(/^\$/, ""));
   if (!f.cap.trim() || !Number.isFinite(cap) || cap <= 0) return { error: "A daily cap is required: the most each host may spend a day." };
-  const offer: OfferBody = { kind: "provider", name: f.name, hosts, capUSD: cap, zdr: f.zdr };
+  const offer: OfferBody = { kind: "provider", name: f.name, hosts, capUSD: cap };
   if (!f.allModels) {
     const models = [...new Set(f.models.split(/[\s,]+/).filter(Boolean))];
     if (models.length === 0) return { error: "Name the models to share, or share all." };
@@ -484,7 +551,7 @@ export function offerFromForm(f: ShareForm): { offer: OfferBody } | { error: str
 }
 
 /** The form an existing offer opens with (or a new one's: no hosts, all models, a $5 cap filled in). */
-export function shareFormOf(kind: ShareKind, name: string, o: MadeOffer | undefined, local = false): ShareForm {
+export function shareFormOf(kind: ShareKind, name: string, o: MadeOffer | undefined): ShareForm {
   return {
     kind,
     name,
@@ -492,7 +559,6 @@ export function shareFormOf(kind: ShareKind, name: string, o: MadeOffer | undefi
     allModels: !o?.models?.length,
     models: (o?.models ?? []).join(", "),
     cap: o?.capUSD ? String(o.capUSD) : "5",
-    zdr: o ? !!o.zdr : local,
   };
 }
 

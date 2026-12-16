@@ -76,7 +76,8 @@ var provisionalConfig = func() (*proto.Settings, []proto.ModelProvider) {
 	c := dunconfig.LoadConfig()
 	var saved []proto.ModelProvider
 	for _, p := range c.ProviderList() {
-		saved = append(saved, proto.ModelProvider{Name: p.Name, URL: p.URL, Data: datapolicy.Can(p), NoZDR: !datapolicy.Honours(p, datapolicy.Default)})
+		mk := datapolicy.MarksOf(p, nil)
+		saved = append(saved, proto.ModelProvider{Name: p.Name, URL: p.URL, Data: datapolicy.Can(p), NoZDR: mk.NoZDR, Blessed: mk.Blessed, BlessedIDs: mk.BlessedIDs})
 	}
 	r := c.Resolve(dunconfig.FacetMain, nil, os.Getenv)
 	if !r.On() {
@@ -346,7 +347,9 @@ func (s *session) setConfig(ctx context.Context, id, value string, withoutZDR bo
 		// (_meta.dun.withoutZdr), and then without it; any other switch
 		// asks for it again.
 		data := ""
-		if !cfg.honoursAt(ref.url, ref.model) {
+		if cfg.blessedAt(ref.url, ref.model) {
+			data = datapolicy.Off // blessed: without ZDR, unasked
+		} else if !cfg.honoursAt(ref.url, ref.model) {
 			if !withoutZDR {
 				return nil, invalidValue(id, value, datapolicy.Refusal(datapolicy.Default, ref.model)+
 					": confirm this model without zero data retention to use it")

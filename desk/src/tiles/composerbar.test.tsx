@@ -286,3 +286,53 @@ describe("zero data retention in the weight popover", () => {
     expect(byLabel("Model and thinking")!.querySelector(".cDot")).toBeNull();
   });
 });
+
+// A blessed model (docs/dun-acp.md "The data policy"): still marked, "no
+// ZDR · blessed", picked at once (no question), and while it runs the
+// weight icon's dot shows, as for a confirmed pick.
+const blessedModel = (data: "zdr" | "off", current = "q35") =>
+  toConfig([
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: current,
+      _meta: { dun: data === "off" ? { data, blessed: true } : { data } },
+      options: [
+        { value: "q35", name: "local-qwen4-35b-a3b" },
+        { value: "rx", name: "remote-x", _meta: { dun: { noZdr: "no ZDR · blessed", blessed: true, warn: "remote-x can't honour zero data retention; you blessed it" } } },
+      ],
+    },
+  ]);
+
+describe("a blessed model", () => {
+  it("is marked no ZDR · blessed and picked at once, with no question", () => {
+    show({ config: blessedModel("zdr") });
+    act(() => byLabel("Model and thinking")!.click());
+    const rows = [...host.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(rows[1].querySelector(".cNoZdr")!.textContent).toBe("no ZDR · blessed");
+    act(() => rows[1].click());
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(sent).toContainEqual(["session/set_config_option", { sessionId: "s1", configId: "model", value: "rx" }]);
+  });
+
+  it("in the ⋮ model row: a plain pick that keeps its mark", () => {
+    const key = show({ config: blessedModel("zdr") });
+    const o = store.get().sessions[key].config.find((x) => x.id === "model")!;
+    const row = configRow(o, key, false);
+    if (row.kind !== "sub") throw new Error("not a sub row");
+    const rx = row.rows[1];
+    if (rx.kind !== "check") throw new Error("a blessed model was asked about");
+    expect(rx.hint).toBe("no ZDR · blessed");
+  });
+
+  it("marks the weight icon while it runs, and says it was blessed", () => {
+    show({ config: blessedModel("off", "rx") });
+    const w = byLabel("Model and thinking")!;
+    expect(w.getAttribute("aria-label")).toBe("Model and thinking: remote-x · no ZDR · blessed");
+    expect(w.querySelector(".cDot")).toBeTruthy();
+    act(() => w.click());
+    expect(host.querySelector(".cPopData.off")!.textContent).toBe("Data: not zero retention, on remote-x (blessed)");
+  });
+});

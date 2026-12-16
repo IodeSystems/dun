@@ -660,6 +660,11 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 				if move != nil {
 					em.emit(move)
 				}
+				if f := strings.Fields(action); len(f) > 0 && (strings.EqualFold(f[0], "bless") || strings.EqualFold(f[0], "unbless")) {
+					providersMu.Lock() // the marks follow the blessing
+					em.emit(modelsEvent())
+					providersMu.Unlock()
+				}
 			}()
 			return
 		}

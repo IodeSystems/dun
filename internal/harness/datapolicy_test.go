@@ -43,7 +43,7 @@ func startZDRParent(t *testing.T, kid *scriptRunner, asked *[]askedUnder, honour
 			*asked = append(*asked, askedUnder{provider, model, p})
 			return ChildClient{Runner: kid, Endpoint: Endpoint{URL: "http://" + provider + ".test/v1", Model: model}}, nil
 		},
-		HonoursData: func(provider string, p llm.DataPolicy) bool {
+		HonoursData: func(provider, _ string, p llm.DataPolicy) bool {
 			if provider == "" {
 				return honoursOwn
 			}
@@ -139,7 +139,7 @@ func TestZDR_SideCallTierRefusedIsTheSession(t *testing.T) {
 			asked = append(asked, askedUnder{provider, model, p})
 			return ChildClient{Runner: &namedRunner{name: provider + "/" + model}}, nil
 		},
-		HonoursData: func(provider string, p llm.DataPolicy) bool { return provider != "free" },
+		HonoursData: func(provider, _ string, p llm.DataPolicy) bool { return provider != "free" },
 	}}
 	if got := h.sideRunnerRaw("journal", fallback); got != agent.LLMRunner(fallback) {
 		t.Errorf("journal on %v, want the session's", got)

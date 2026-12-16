@@ -139,6 +139,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/updates", s.serveUpdates)
 	s.hostRoute("/updates/", s.serveUpdatesAction) // updates.go
 	s.hostRoute("/setup-model", s.serveSetupModel) // dunmodel.go
+	s.hostRoute("/providers/bless", s.serveBless)  // bless.go
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
 	s.hostRoute("/sessions", s.serveSessions) // sessions.go

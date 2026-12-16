@@ -18,9 +18,11 @@ import (
 var engineData llm.DataPolicy
 
 // honoursData is the harness's check before it builds a client: whether
-// provider ("" the session's own, main) can take a request under p.
-func honoursData(fc dunconfig.DunConfig, main dunconfig.ProviderConfig) func(provider string, p llm.DataPolicy) bool {
-	return func(provider string, p llm.DataPolicy) bool {
+// model on provider ("" the session's own, main) can take a request under
+// p, or the person blessed it (its client is then built without it:
+// clientCachePolicy's datapolicy.Under).
+func honoursData(fc dunconfig.DunConfig, main dunconfig.ProviderConfig) func(provider, model string, p llm.DataPolicy) bool {
+	return func(provider, model string, p llm.DataPolicy) bool {
 		pc := main
 		if provider != "" {
 			named, ok := fc.Named(provider)
@@ -29,7 +31,7 @@ func honoursData(fc dunconfig.DunConfig, main dunconfig.ProviderConfig) func(pro
 			}
 			pc = named
 		}
-		return datapolicy.Honours(pc, p)
+		return datapolicy.Allowed(pc, model, p)
 	}
 }
 
