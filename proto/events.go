@@ -1637,8 +1637,12 @@ type PlanNode struct {
 	Needs    []string `json:"needs,omitempty"`
 	Owner    string   `json:"owner,omitempty"`
 	Replaces string   `json:"replaces,omitempty"`
-	Why      string   `json:"why,omitempty"`     // why it is blocked or dropped
-	Account  string   `json:"account,omitempty"` // how done_when was met
+	Why      string   `json:"why,omitempty"` // why it is blocked or dropped
+	// BlockedBy is who or what a blocked node waits on ("you": the person;
+	// a name, "step N", "child N"); ReadyWhen, what unblocks it.
+	BlockedBy string `json:"blocked_by,omitempty"`
+	ReadyWhen string `json:"ready_when,omitempty"`
+	Account   string `json:"account,omitempty"` // how done_when was met
 	// Waiting is why a todo node cannot start, from its edges.
 	Waiting []string `json:"waiting,omitempty"`
 	Ready   bool     `json:"ready,omitempty"`

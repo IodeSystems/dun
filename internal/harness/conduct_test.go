@@ -440,3 +440,56 @@ func Test_ResultClosedFromTodoIsMain(t *testing.T) {
 		t.Errorf("step 2 since_prev: %+v", sp)
 	}
 }
+
+// A step child runs its done-when check before its report goes, and is
+// sent back to the step on a failure, at most doneRetries times; then the
+// report goes with the failure in it (i_1m9y3zg98ayyyngwwbqx6k: a child
+// reported done while its check failed).
+func Test_ChildChecksBeforeDone(t *testing.T) {
+	rec := &stepRec{}
+	h, ws := harness(t, rec.opt, func(c *Config) { c.Conduct = true })
+	joined := func() bool { _, ok := rec.last(stepJoined); return ok && h.ChildrenRunning() == 0 }
+
+	// Never passes: two retries, then the report says so.
+	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `test -f nope.txt`\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "step 1's join", joined)
+	sa := h.agentByID(1)
+	report := sa.replyText()
+	if !strings.Contains(report, "[dun] Step 1's done-when check still fails after 2 tries: done when's check `test -f nope.txt` exited 1") {
+		t.Fatalf("the report: %q", report)
+	}
+	if n := sentBack(sa); n != doneRetries {
+		t.Errorf("sent back %d times, want %d", n, doneRetries)
+	}
+
+	// Passes the second time (it makes its marker the first): sent back
+	// once, and the report is the child's own.
+	h2, ws2 := harness(t, func(c *Config) { c.Conduct = true })
+	_ = ws
+	rec2 := &stepRec{}
+	h2.cfg.OnPlanStep = func(n PlanStepNote) { rec2.mu.Lock(); rec2.evs = append(rec2.evs, n); rec2.mu.Unlock() }
+	cmd := "test -f " + filepath.Join(ws2, "m") + " || { touch " + filepath.Join(ws2, "m") + "; false; }"
+	if _, err := h2.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `"+cmd+"`\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the second plan's join", func() bool { _, ok := rec2.last(stepJoined); return ok && h2.ChildrenRunning() == 0 })
+	sb := h2.agentByID(1)
+	if r := sb.replyText(); strings.Contains(r, "[dun]") {
+		t.Errorf("a check that passed on the retry left a note: %q", r)
+	}
+	if n := sentBack(sb); n != 1 {
+		t.Errorf("sent back %d times, want 1", n)
+	}
+	if j, _ := rec2.last(stepJoined); j.OK == nil || !*j.OK {
+		t.Errorf("the join: %+v", j)
+	}
+}
+
+// sentBack is how many times a child's own check sent it back, this run.
+func sentBack(sa *subAgent) int {
+	sa.mu.Lock()
+	defer sa.mu.Unlock()
+	return sa.sentBack
+}

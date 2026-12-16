@@ -284,6 +284,8 @@ type planParams struct {
 	Body      string   `json:"body"`
 	Account   string   `json:"account"`
 	Reason    string   `json:"reason"`
+	BlockedBy string   `json:"blocked_by"`
+	ReadyWhen string   `json:"ready_when"`
 	Step      string   `json:"step"`
 	Message   string   `json:"message"`
 	Question  string   `json:"question"`
@@ -330,7 +332,18 @@ func (h *Harness) handlers(srv *ctl.Server) {
 				}
 			}
 			p.ctx = ctx
+			// The plan file first: an edit not yet checked (a bash edit, its
+			// check due at the call's end) is taken in or put back now, so a
+			// dunctl plan show right after it reads the edit, not the plan
+			// before it (i_1m9y3zcy86t1bfjysv1tmp). An edit put back says so.
+			note := ph.planCheck()
 			out, err := f(ph, p)
+			if note != "" {
+				if err != nil {
+					return nil, fmt.Errorf("%s\n\n%w", note, err)
+				}
+				out = note + "\n\n" + out
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -402,7 +415,20 @@ func (h *Harness) handlers(srv *ctl.Server) {
 						return err
 					}
 				}
-				return planfile.SetStatus(pl, p.ID, to, why(p))
+				if err := planfile.SetStatus(pl, p.ID, to, why(p)); err != nil {
+					return err
+				}
+				if n := pl.Get(p.ID); n != nil {
+					// The blocker fields are a blocked step's: set with the block,
+					// cleared when it leaves blocked (i_1m9y3x3xp65t1qjcac5hfs).
+					by, rw := strings.Join(strings.Fields(p.BlockedBy), " "), strings.Join(strings.Fields(p.ReadyWhen), " ")
+					if to != taskgraph.Blocked {
+						by, rw = "", ""
+					}
+					planfile.SetMeta(n, planfile.MetaBlockedBy, by)
+					planfile.SetMeta(n, planfile.MetaReadyWhen, rw)
+				}
+				return nil
 			})
 			if err != nil {
 				return "", err

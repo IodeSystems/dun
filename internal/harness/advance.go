@@ -174,6 +174,14 @@ func (r *Harness) startByModel(id string) {
 			return planfile.SetStatus(p, mine, taskgraph.Todo, "")
 		})
 	}
+	// The model's own start: the step is no longer one dun gave it (owner
+	// parent), so its dispatch fields lock for its duration (planguard.go).
+	_ = r.planEdit(func(p *taskgraph.Graph) error {
+		if n := p.Get(id); n != nil && n.Owner == parentOwner {
+			n.Owner = ""
+		}
+		return nil
+	})
 	if n := r.currentPlan().Get(id); n != nil {
 		r.assign(n, true)
 	}

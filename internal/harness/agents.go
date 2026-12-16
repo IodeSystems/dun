@@ -282,6 +282,13 @@ func (s *subAgent) setReply(r string) {
 	s.mu.Unlock()
 }
 
+// replyText is the run's final message as kept (setReply).
+func (s *subAgent) replyText() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reply
+}
+
 // saveReport writes the child's whole report to
 // the plan dir's <step>.report.md and sets the step's result: to it (an
 // absolute path); "" when there is nothing to save.

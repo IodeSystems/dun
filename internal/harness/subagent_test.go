@@ -191,3 +191,34 @@ func TestSubAgent_QuitKeepsTheTranscriptPath(t *testing.T) {
 		t.Errorf("an in-memory child must not claim an empty path: %q", out)
 	}
 }
+
+// A quiet step child's reminder says its last action and status, not only
+// that it is quiet (i_1m9y3znfjasz3m2se7fcck): a long test and a stuck
+// child read the same without them.
+func TestSubAgent_QuietStepChildSaysItsLastAction(t *testing.T) {
+	h, sa := testAgent(t, 5, "run the pipeline tests")
+	sa.step = "24"
+	sa.mu.Lock()
+	sa.startRunLocked()
+	sa.status = "running the package tests"
+	sa.mu.Unlock()
+	sa.noteTool("bash", map[string]any{"command": "go test ./internal/pipeline/...\nmore"})
+	go sa.heartbeat()
+	defer sa.settle(agentDismissed)
+
+	var seen string
+	waitFor(t, 3*time.Second, func() bool {
+		for _, n := range h.notes() {
+			if strings.Contains(n, "step 24: child 5") {
+				seen = n
+				return true
+			}
+		}
+		return false
+	})
+	for _, want := range []string{"Its last action: bash: go test ./internal/pipeline/... more,", "ago.", "Its last status: running the package tests.", `dunctl agent tell 24 "what are you doing?"`} {
+		if !strings.Contains(seen, want) {
+			t.Errorf("the reminder lacks %q: %q", want, seen)
+		}
+	}
+}

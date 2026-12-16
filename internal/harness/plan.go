@@ -16,6 +16,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/textfmt"
 )
 
@@ -413,6 +414,8 @@ type PlanRow struct {
 	Ready bool
 	// By: who wrote it when not the agent ("suggest", an older session's), or "".
 	By string
+	// BlockedBy and ReadyWhen: a blocked step's blocker fields (planfile).
+	BlockedBy, ReadyWhen string
 }
 
 // PlanSnapshot is the plan for a screen.
@@ -440,7 +443,7 @@ func (h *Harness) Plan() PlanSnapshot {
 		ready, _ := g.CanStart(n.ID)
 		row := PlanRow{ID: n.ID, Title: n.Title, Details: n.Details, Status: string(n.Status), DoneWhen: n.DoneWhen, Owner: n.Owner,
 			Why: n.Why, Account: n.Account, Replaces: n.Replaces, Needs: n.Needs,
-			Depth: r.Depth, Repeat: r.Repeat, Ready: ready, By: by[n.ID]}
+			Depth: r.Depth, Repeat: r.Repeat, Ready: ready, By: by[n.ID], BlockedBy: planfile.BlockedBy(n), ReadyWhen: planfile.ReadyWhen(n)}
 		if n.Status == taskgraph.Todo {
 			row.Waiting = g.Waiting(n.ID)
 		}

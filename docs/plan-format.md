@@ -69,9 +69,19 @@ step+notes context modes.>
 | `replaces` | no | the id of a step this one replaces |
 | `account` | for `[x]` | how it was done |
 | `reason` | for `[!]`, `[-]` | why |
+| `blocked by` | no, for `[!]` | who or what it waits on: `you` (the person), a person's name, `step N`, `child N`. Only `you` shows it as waiting on the person; `dunctl plan block N --blocked-by …`. Also written `blocked_by` |
+| `ready when` | no, for `[!]` | what unblocks it, one line; `--ready-when`. Also written `ready_when` |
+| `agent` | no | `main` (the default: the main agent works it) or `sub` (a sub-agent: `dunctl plan go` hands it off); `dunctl plan add --agent sub` |
 
 `owner` and `result` are dun's (who works it; the report's path): leave them
-out. In a session's plan file a text that leaves out a dun value (result, a
+out. `owner: parent` is a step dun gave the main agent (auto-advance), and
+`owner: child N` one sub-agent N works. Neither says who a blocked step
+waits on: `blocked by` does, and a blocked step with none waits on the
+person unless dun gave it to the parent or a child owns it (Carl
+2026-12-15: a parent's blocked step whose reason named someone else read
+as waiting on you). A step dun gave the parent may still change its
+`agent` line, to hand it to a sub-agent; one the model started keeps its
+agent, effort and isolation until it ends. In a session's plan file a text that leaves out a dun value (result, a
 done step's account, a child's owner line, a join's "Note from step N" in a
 body) keeps it, and one that changes the result or a done step's account
 is refused (docs/sessions.md "Dun's fields").

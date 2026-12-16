@@ -302,3 +302,32 @@ func TestCanonEffort(t *testing.T) {
 		t.Error("2.7 named")
 	}
 }
+
+// A blocked step's blocker is a field, not words in its reason: blocked by
+// and ready when (also written blocked_by and ready_when, which dunctl
+// refused as unknown) are read, written back, shown by plan show, and only
+// "you" is the person (i_1m9y3x3xp65t1qjcac5hfs).
+func TestBlockerFields(t *testing.T) {
+	text := "# Plan: ship\n\n## 1 [!] review\neffort: low · done when: `true`\nreason: his review\nblocked_by: vranovaz · ready_when: he approves\n\n## 2 [!] pick a host\neffort: low · done when: `true`\nreason: which host?\nblocked by: you\n"
+	g, probs := Parse(text)
+	if len(probs) > 0 {
+		t.Fatalf("problems: %v", probs)
+	}
+	if BlockedBy(g.Get("1")) != "vranovaz" || ReadyWhen(g.Get("1")) != "he approves" || g.Get("1").Why != "his review" {
+		t.Fatalf("step 1: %+v", g.Get("1"))
+	}
+	md := Markdown(g)
+	if !strings.Contains(md, "blocked by: vranovaz\nready when: he approves") {
+		t.Fatalf("written back:\n%s", md)
+	}
+	again, probs := Parse(md)
+	if len(probs) > 0 || BlockedBy(again.Get("2")) != "you" {
+		t.Fatalf("round trip: %v %+v", probs, again.Get("2"))
+	}
+	if show := Show(g); !strings.Contains(show, "1 [!] review · effort: low · blocked by: vranovaz · ready when: he approves · reason: his review") {
+		t.Fatalf("show:\n%s", show)
+	}
+	if !OnPerson("you") || !OnPerson(" User ") || OnPerson("vranovaz") || OnPerson("step 2") || OnPerson("") {
+		t.Fatal("OnPerson")
+	}
+}

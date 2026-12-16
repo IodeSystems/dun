@@ -15,7 +15,7 @@ func planEvent(h *harness.Harness, msg string) *proto.Plan {
 	ev := &proto.Plan{Mode: s.Mode, Approved: s.Approved, Total: s.Total, Done: s.Done, Rows: []proto.PlanNode{}, Message: msg}
 	for _, r := range s.Rows {
 		ev.Rows = append(ev.Rows, proto.PlanNode{ID: r.ID, Title: r.Title, Details: r.Details, Status: r.Status, DoneWhen: r.DoneWhen,
-			Needs: r.Needs, Owner: r.Owner, Replaces: r.Replaces, Why: r.Why, Account: r.Account,
+			Needs: r.Needs, Owner: r.Owner, Replaces: r.Replaces, Why: r.Why, Account: r.Account, BlockedBy: r.BlockedBy, ReadyWhen: r.ReadyWhen,
 			Waiting: r.Waiting, Ready: r.Ready, Depth: r.Depth, Repeat: r.Repeat, By: r.By})
 	}
 	if sum := h.PlanSummaryNow(); sum.Running || sum.Text != "" || sum.Err != "" {

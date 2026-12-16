@@ -21,10 +21,25 @@ func TestPlanBlockedEntry(t *testing.T) {
 		{ID: "2", Title: "migrate", Status: "todo"},
 		{ID: "3", Title: "index", Status: "blocked", Owner: "agent:3", Why: "needs the schema"},
 		{ID: "4", Title: "ask", Status: "blocked"},
-		{ID: "5", Title: "deploy", Status: "blocked", Owner: "parent", Why: "which host?"},
+		{ID: "5", Title: "deploy", Status: "blocked", Owner: "parent", Why: "vranovaz has the creds"},
+		{ID: "6", Title: "review", Status: "blocked", Owner: "parent", BlockedBy: "vranovaz", Why: "his review"},
+		{ID: "7", Title: "pick a host", Status: "blocked", Owner: "parent", BlockedBy: "you", Why: "which host?"},
+		{ID: "8", Title: "join", Status: "blocked", BlockedBy: "step 2"},
 	}}, nil, time.Now())
-	if e[4].Content != "Waiting on you: which host? (deploy)" {
-		t.Errorf("the parent's blocked step: %+v", e[4])
+	// A step dun gave the parent is not the person's for that alone: its
+	// reason named vranovaz and it read as waiting on you
+	// (i_1m9y3ts2efmrtbcnsd87zv). The blocker field decides when given.
+	if e[4].Content != "Blocked: deploy: vranovaz has the creds" || e[4].Priority != sdk.PlanEntryPriorityMedium {
+		t.Errorf("the parent's blocked step, no blocker: %+v", e[4])
+	}
+	if e[5].Content != "Blocked on vranovaz: review: his review" || e[5].Priority != sdk.PlanEntryPriorityMedium {
+		t.Errorf("blocked by a person: %+v", e[5])
+	}
+	if e[6].Content != "Waiting on you: which host? (pick a host)" || e[6].Priority != sdk.PlanEntryPriorityHigh {
+		t.Errorf("blocked by you: %+v", e[6])
+	}
+	if e[7].Content != "Blocked on step 2: join" {
+		t.Errorf("blocked by a step: %+v", e[7])
 	}
 	if e[0].Content != "Waiting on you: postgres or sqlite? (pick a db)" || e[0].Priority != sdk.PlanEntryPriorityHigh || e[0].Status != sdk.PlanEntryStatusPending {
 		t.Errorf("blocked: %+v", e[0])

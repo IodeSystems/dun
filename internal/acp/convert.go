@@ -11,6 +11,7 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -130,17 +131,45 @@ func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) [
 
 // onPerson: a blocked node waits on the person, not on a child that owns it.
 func onPerson(r proto.PlanNode) bool {
-	_, child := childOwner(r.Owner)
-	return r.Status == "blocked" && !child
+	return r.Status == "blocked" && waitingOn(r) == "you"
+}
+
+// waitingOn is who or what a blocked node waits on: "you" (the person),
+// "child N", another name or step, or "" (not said: blocked on its own
+// work). The blocker field decides when the node has one (planfile
+// MetaBlockedBy). Without one, a child owner is that child, and a step dun
+// gave the parent (owner "parent") is not the person's: its reason named
+// someone else and it read as waiting on you (Carl 2026-12-15,
+// i_1m9y3ts2efmrtbcnsd87zv). A node with neither keeps the older meaning,
+// waiting on you.
+func waitingOn(r proto.PlanNode) string {
+	if b := strings.TrimSpace(r.BlockedBy); b != "" {
+		if planfile.OnPerson(b) {
+			return "you"
+		}
+		return b
+	}
+	if n, ok := childOwner(r.Owner); ok {
+		return "child " + strconv.Itoa(n)
+	}
+	if r.Owner == "parent" {
+		return ""
+	}
+	return "you"
 }
 
 // blockedText is a blocked node's entry text (planEntries).
 func blockedText(r proto.PlanNode) string {
+	on := waitingOn(r)
+	head := "Blocked: "
+	if on != "you" && on != "" && !strings.HasPrefix(on, "child ") {
+		head = "Blocked on " + on + ": " // a person, step or other blocker the plan names
+	}
 	switch {
-	case !onPerson(r) && r.Why != "":
-		return "Blocked: " + r.Title + ": " + r.Why
-	case !onPerson(r):
-		return "Blocked: " + r.Title
+	case on != "you" && r.Why != "":
+		return head + r.Title + ": " + r.Why
+	case on != "you":
+		return head + r.Title
 	case r.Why != "":
 		return "Waiting on you: " + r.Why + " (" + r.Title + ")"
 	}
@@ -148,19 +177,17 @@ func blockedText(r proto.PlanNode) string {
 }
 
 // blockedMeta is a blocked entry's _meta: {"dun": {"status": "blocked",
-// "waitingOn": "you" or "child N", "why": ...}}. ACP's status has no
+// "waitingOn": "you", "child N", a name or step (left out: not said),
+// "why": ..., "readyWhen": ...}}. ACP's status has no
 // blocked, so the text says it (blockedText) and this says it to an
 // editor that reads dun's _meta, without parsing the text.
 func blockedMeta(r proto.PlanNode) sdk.Meta {
-	on := "you"
-	if n, ok := childOwner(r.Owner); ok {
-		on = "child " + strconv.Itoa(n)
-	}
 	b, err := json.Marshal(struct {
 		Status    string `json:"status"`
-		WaitingOn string `json:"waitingOn"`
+		WaitingOn string `json:"waitingOn,omitempty"`
 		Why       string `json:"why,omitempty"`
-	}{"blocked", on, r.Why})
+		ReadyWhen string `json:"readyWhen,omitempty"`
+	}{"blocked", waitingOn(r), r.Why, r.ReadyWhen})
 	if err != nil {
 		return nil
 	}

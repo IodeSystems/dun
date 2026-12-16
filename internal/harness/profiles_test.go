@@ -161,7 +161,9 @@ func Test_PlanWrites(t *testing.T) {
 	if out, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "1"}); msg != "" || !strings.Contains(out, "[>] doing") {
 		t.Errorf("start: %q %q", out, msg)
 	}
-	if out, _ := ctlCall(t, h, tok, "plan.show", map[string]any{"id": "1"}); !strings.Contains(out, "## 1 [>] build\neffort: high\nowner: parent\ndone when: go build passes\n\nsee main.go") {
+	// The model's own start: no longer a step dun gave it, so no owner line
+	// (owner: parent is auto-advance's; advance.go startByModel).
+	if out, _ := ctlCall(t, h, tok, "plan.show", map[string]any{"id": "1"}); !strings.Contains(out, "## 1 [>] build\neffort: high\ndone when: go build passes\n\nsee main.go") {
 		t.Errorf("show 1: %q", out)
 	}
 	rel := h.planPath()

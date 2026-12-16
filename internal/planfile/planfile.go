@@ -37,18 +37,18 @@ const Header = `<!-- One section per step:
 ## <id> [ ] <title>        box: [ ] todo [>] doing [x] done [!] blocked [-] dropped
 effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · needs: 1,2 · files: what it touches
 done when: <a command in backticks that fails until the step is done: ` + "`go test ./x`" + ` passes; test behaviour, not that a file exists>
-account: <for done> / reason: <for block or drop>
+account: <for done> / reason: <for block or drop> · for [!]: blocked by: you|<a person>|step N|child N (only "you" is waiting on you) · ready when: <what unblocks it>
 
 agent: main|sub (default main: the step is yours to work; sub hands it to a sub-agent) · isolation: shared|worktree (default shared)
 <free body: context, links, notes>
 agent: sub is the signal a step can go to a sub-agent: dunctl plan go gives the ready ones to agents, up to agents.max
 (dunctl plan set-agent-max <n>), as many at once as needs: and files: allow; dunctl agent run --step N starts one.
 agent: main is yours: dunctl plan start N works it here. Edit this file to add, change, start [>] or block [!] steps; dunctl plan close|drop|reopen N finishes, drops or
-reopens a step. owner is dun's: never write it. Steps are dropped, never deleted. -->
+reopens a step. owner is dun's: never write it (parent: dun gave the step to you; child N: a sub-agent works it). Steps are dropped, never deleted. -->
 `
 
 // Form is the form a plan's problems point to.
-const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, replaces, rules, agent, isolation, risks, files, provides), a blank line, the body.`
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, risks, files, provides), a blank line, the body.`
 
 // Box is a status's box character.
 func Box(s taskgraph.Status) string {
@@ -90,8 +90,35 @@ const (
 	MetaIsolation = "isolation"
 )
 
+// A blocked step's blocker, as fields rather than words in its reason
+// (Carl 2026-12-15, i_1m9y3x3xp65t1qjcac5hfs): blocked by is who or what it
+// waits on ("you", the person; a name; "step N"; "child N"), and ready when
+// is what unblocks it. Only "you" makes it the person's to act on
+// (acp/convert.go onPerson); the reason stays free text. Written
+// blocked_by and ready_when too, as a model reaching for a key writes them.
+const (
+	MetaBlockedBy = "blocked by"
+	MetaReadyWhen = "ready when"
+)
+
 // dunFields are the fields this layer reads and writes beside taskgraph's.
-var dunFields = []string{MetaRules, MetaAgent, MetaIsolation, MetaRisks, MetaFiles, MetaProvides}
+var dunFields = []string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAgent, MetaIsolation, MetaRisks, MetaFiles, MetaProvides}
+
+// BlockedBy is who or what the node waits on ("" none given).
+func BlockedBy(n *taskgraph.Node) string { return meta(n, MetaBlockedBy) }
+
+// ReadyWhen is what unblocks the node ("" none given).
+func ReadyWhen(n *taskgraph.Node) string { return meta(n, MetaReadyWhen) }
+
+// OnPerson: a blocker that names the person ("you"; "person", "user" and
+// "me" as a model may write it).
+func OnPerson(blockedBy string) bool {
+	switch strings.ToLower(strings.TrimSpace(blockedBy)) {
+	case "you", "person", "the person", "user", "the user", "me":
+		return true
+	}
+	return false
+}
 
 func meta(n *taskgraph.Node, k string) string {
 	if n == nil || n.Meta == nil {
@@ -248,7 +275,7 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 			var rest []string
 			for _, part := range strings.Split(l, " · ") {
 				k, v, ok := strings.Cut(part, ":")
-				k = strings.ToLower(strings.TrimSpace(k))
+				k = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(k)), "_", " ")
 				if ok && slices.Contains(dunFields, k) {
 					v = strings.TrimSpace(v)
 					if k == MetaRules {
@@ -607,6 +634,17 @@ func Show(g *taskgraph.Graph) string {
 		}
 		if len(n.Needs) > 0 {
 			line += " · needs: " + strings.Join(n.Needs, ",")
+		}
+		if n.Status == taskgraph.Blocked {
+			if v := BlockedBy(n); v != "" {
+				line += " · blocked by: " + v
+			}
+			if v := ReadyWhen(n); v != "" {
+				line += " · ready when: " + v
+			}
+			if n.Why != "" {
+				line += " · reason: " + n.Why
+			}
 		}
 		b.WriteString(line + "\n")
 	}

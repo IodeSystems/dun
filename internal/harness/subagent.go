@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/iodesystems/dun/internal/planfile"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -127,6 +128,13 @@ type subAgent struct {
 	// a child blocked in Go (compaction that never returns, a channel read
 	// with no writer) will stop updating this while remaining agentRunning.
 	lastActivity time.Time
+	// lastTool is its last tool call in a few words ("bash: go test ./x"),
+	// for the quiet reminder (heartbeat); lastToolAt when it was made.
+	lastTool   string
+	lastToolAt time.Time
+	// sentBack counts the times its own failing done-when check sent it
+	// back to its step (checkBeforeDone), this run.
+	sentBack int
 	// closed: the parent is shutting down. A run cut by that is not the
 	// child's state, so nothing more is saved (saveState).
 	closed bool
@@ -200,11 +208,23 @@ func (s *subAgent) heartbeat() {
 			if status != "" {
 				line += "\nlast status: " + status
 			}
+			if a := s.lastAction(); a != "" && s.step == "" {
+				line += "\nlast action: " + a
+			}
 			switch {
 			case s.step != "":
-				// the dun CLI, by step (agents.go).
-				line = fmt.Sprintf("step %s: child %d %s, quiet for %s. dunctl agent tell %s \"…\" gives it more; dunctl agent stop %s ends it.",
-					s.step, s.num, what, roundDur(quiet), s.step, s.step)
+				// the dun CLI, by step (agents.go). Its last action and status
+				// say what quiet means here: a long test, or nothing.
+				line = fmt.Sprintf("step %s: child %d %s, quiet for %s.", s.step, s.num, what, roundDur(quiet))
+				if a := s.lastAction(); a != "" {
+					line += " Its last action: " + a + "."
+				} else {
+					line += " It has made no tool call yet."
+				}
+				if status != "" {
+					line += " Its last status: " + oneLine(status, 160) + "."
+				}
+				line += fmt.Sprintf(" dunctl agent tell %s \"what are you doing?\" asks it; dunctl agent stop %s ends it.", s.step, s.step)
 			case state == agentIdle:
 				line += fmt.Sprintf("\nIt is holding its context open. Give it work with "+
 					"agent({id:%d, tell:\"…\"}) or end it with agent({id:%d, dismiss:true}).", s.num, s.num)
@@ -265,6 +285,37 @@ func (s *subAgent) startRunLocked() {
 	s.started, s.ended = time.Now(), time.Time{}
 	s.lastActivity = time.Now()
 	s.done = make(chan struct{})
+}
+
+// noteTool records a tool call: a sign of life, and what it was, for the
+// quiet reminder (Carl 2026-12-15, i_1m9y3znfjasz3m2se7fcck: a quiet
+// child's reminder said only that it was quiet).
+func (s *subAgent) noteTool(tool string, args map[string]any) {
+	s.mu.Lock()
+	s.lastActivity = time.Now()
+	s.lastTool, s.lastToolAt = toolWords(tool, args), s.lastActivity
+	s.mu.Unlock()
+}
+
+// toolWords is a tool call in a few words: its name and the argument that
+// says what it does (a command, a path, a query), cut to one line.
+func toolWords(tool string, args map[string]any) string {
+	for _, k := range []string{"command", "cmd", "path", "file", "pattern", "query", "url", "id"} {
+		if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
+			return tool + ": " + oneLine(v, 100)
+		}
+	}
+	return tool
+}
+
+// lastAction is the child's last tool call and how long ago, "" for none.
+func (s *subAgent) lastAction() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastTool == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s, %s ago", s.lastTool, roundDur(time.Since(s.lastToolAt)))
 }
 
 // noteActivity records that the child showed a sign of life inside its harness.
@@ -820,8 +871,8 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// OnToolCall is the liveness probe: every tool call proves the child is
 	// not wedged. It does NOT forward to the parent's UI — it only updates
 	// sa.lastActivity, which the heartbeat checks.
-	child.cfg.OnToolCall = func(string, map[string]any, string) {
-		sa.noteActivity()
+	child.cfg.OnToolCall = func(tool string, args map[string]any, _ string) {
+		sa.noteTool(tool, args)
 	}
 
 	sa.mu.Lock()
@@ -869,11 +920,70 @@ func (s *subAgent) run(ctx context.Context, prompt string) {
 		// answered. Silence is distinguished from failure; an unreported answer
 		// is not.
 		s.setReply(res.Reply)
-		if reply := strings.TrimSpace(res.Reply); reply != "" && s.finalIsEmpty() {
+		s.checkBeforeDone(ctx, h)
+		if reply := strings.TrimSpace(s.replyText()); reply != "" && s.finalIsEmpty() {
 			s.setFinal(oneLine(reply, 2000))
 		}
 	}
 	s.settleReporting(agentIdle)
+}
+
+// doneRetries is how many times a step child is sent back to its step by
+// its own failing done-when check before its report goes anyway.
+const doneRetries = 2
+
+// checkBeforeDone runs a step child's done-when check before its report
+// goes to the parent, and on a failure sends the child back to the step
+// with the check's output, up to doneRetries times; the report then goes
+// with the failure in it. A child reported done while its check failed
+// (a package that did not exist), and another ended mid-write
+// (Carl 2026-12-15, i_1m9y3zg98ayyyngwwbqx6k). Only in the parent's tree:
+// a worktree's or docker's check is the join's, after the merge. Not for a
+// child that asked something this run (its report is the question), nor a
+// step with no command in done when.
+func (s *subAgent) checkBeforeDone(ctx context.Context, h *Harness) {
+	if s.step == "" || (s.iso.Mode != "" && s.iso.Mode != IsoNone) {
+		return
+	}
+	r := s.parent.root()
+	timeout, _ := checkTimeoutFor("")
+	s.mu.Lock()
+	s.sentBack = 0
+	s.mu.Unlock()
+	for try := 0; ; try++ {
+		s.mu.Lock()
+		asked := !s.askedAt.IsZero() && !s.askedAt.Before(s.started)
+		s.mu.Unlock()
+		n := r.currentPlan().Get(s.step)
+		if asked || ctx.Err() != nil || n == nil || planfile.CheckCommand(n.DoneWhen) == "" {
+			return
+		}
+		c := r.runDoneCheck(ctx, n, timeout)
+		if c.Problem == "" || ctx.Err() != nil {
+			return
+		}
+		out := ""
+		if c.Output != "" {
+			out = "\n" + c.Output
+		}
+		if try == doneRetries {
+			s.setReply(strings.TrimSpace(s.replyText()) + fmt.Sprintf("\n\n[dun] Step %s's done-when check still fails after %d tries: %s.%s", s.step, doneRetries, c.Problem, out))
+			return
+		}
+		prompt := fmt.Sprintf("[dun] Before your report goes to your parent, dun ran step %s's done-when check: %s.%s\n\n"+
+			"The step is not done. Fix what the check says and finish again; if it cannot pass, say why in your report.", s.step, c.Problem, out)
+		s.mu.Lock()
+		s.sentBack++
+		s.mu.Unlock()
+		res, err := s.work(ctx, h, UserInput{Text: prompt})
+		if err != nil {
+			if ctx.Err() == nil {
+				s.setFinal("FAILED: " + err.Error())
+			}
+			return
+		}
+		s.setReply(res.Reply)
+	}
 }
 
 // autoContinues bounds the turns one run takes for news nobody typed (a
@@ -1391,8 +1501,8 @@ func (h *Harness) resumeAgent(sa *subAgent) string {
 		return fmt.Sprintf("agent #%d could not be resumed: %v", sa.num, err)
 	}
 	child.self = sa
-	child.cfg.OnToolCall = func(string, map[string]any, string) {
-		sa.noteActivity()
+	child.cfg.OnToolCall = func(tool string, args map[string]any, _ string) {
+		sa.noteTool(tool, args)
 	}
 
 	sa.mu.Lock()

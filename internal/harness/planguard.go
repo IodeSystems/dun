@@ -47,7 +47,10 @@ func (h *Harness) writer() who {
 //     change; left out they are kept (planfile.Keep).
 //   - A [>] step's dispatch fields (agent, effort, isolation) are set for
 //     the step's duration: a text that changes one is refused; end the step
-//     to change them.
+//     to change them. Except agent on a step dun gave the parent (owner
+//     parent, auto-advance): plan add started a new step there at once, and
+//     the model could not hand it to a sub-agent without dropping it and
+//     adding it again (i_1m9y3z8c1dj5yz4p9czg1g).
 //   - A child changes the details of its own step and nothing else.
 func fileGuard(stored, next *taskgraph.Graph, pre, storedPre string, w who) error {
 	if stored == nil || next == nil {
@@ -88,7 +91,8 @@ func fileGuard(stored, next *taskgraph.Graph, pre, storedPre string, w who) erro
 		// the step's for its duration (left out, agent and isolation are
 		// kept, as dun's fields are; a changed one is refused). Once the
 		// step ends, the fields are changeable again.
-		if s != nil && from == taskgraph.Doing &&
+		handBack := fromOwner == parentOwner && n.Status == taskgraph.Doing && n.Effort == s.Effort && planfile.Isolation(n) == planfile.Isolation(s) // only agent changes
+		if s != nil && from == taskgraph.Doing && !handBack &&
 			(n.Effort != s.Effort || planfile.Agent(n) != planfile.Agent(s) || planfile.Isolation(n) != planfile.Isolation(s)) {
 			end := fmt.Sprintf("`dunctl plan close %s --account \"<how done when was met>\"` or `dunctl plan drop %s --reason \"<why>\"` ends it", n.ID, n.ID)
 			if strings.HasPrefix(fromOwner, "child ") {
