@@ -115,6 +115,10 @@ func TestTurnErrorRecord_StatusAndBody(t *testing.T) {
 	if r.Status != 400 || r.Payload != `{"error":"too big"}` || r.Host != "llm.example.com" {
 		t.Errorf("typed: %+v", r)
 	}
+	r = turnErrorRecord(fmt.Errorf("agent: chat: %w", &llm.DataPolicyError{Status: 403, Body: `{"error":{"reason":"zdr_unavailable"}}`, Asked: llm.DataPolicyZDR, Reason: llm.ReasonZDRUnavailable}), "p", ep, time.Now())
+	if r.Status != 403 || r.Code != llm.ReasonZDRUnavailable || !strings.Contains(r.Payload, "zdr_unavailable") {
+		t.Errorf("data policy: %+v", r)
+	}
 	r = turnErrorRecord(errors.New("agent: chat: llm: status 502: bad gateway"), "p", ep, time.Now())
 	if r.Status != 502 || r.Payload != "" {
 		t.Errorf("text: %+v", r)

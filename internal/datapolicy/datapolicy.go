@@ -279,22 +279,6 @@ func GatewayOf(p dunconfig.ProviderConfig) string {
 	return corrallmIf(OwnHosts(p.URL) && gatewayAt(p.URL, p.Key))
 }
 
-// gatewayLive is Gateway for a request about to go: a failed ask is not
-// taken for an answer (gatewayAnswered), so a corrallm that was down when
-// its client was built gets the fields once it is up.
-func gatewayLive(p dunconfig.ProviderConfig) bool {
-	if p.Kind == dunconfig.ProviderPeer || strings.Contains(p.URL, "api.anthropic.com") {
-		return false
-	}
-	if g, _ := dunconfig.ParseGateway(p.Gateway); g != "" {
-		return true
-	}
-	if f, ok := dunconfig.FactsAt(p.URL); ok && !f.Unanswered {
-		return f.Gateway
-	}
-	return OwnHosts(p.URL) && gatewayAnswered(p.URL, p.Key)
-}
-
 func corrallmIf(b bool) string {
 	if b {
 		return dunconfig.GatewayCorrallm
@@ -303,7 +287,8 @@ func corrallmIf(b bool) string {
 }
 
 // gatewayAt and gatewayAnswered ask base's model list whether it is
-// corrallm (variables for tests).
+// corrallm (variables for tests); gatewayAnswered takes no failed ask for
+// an answer (gatewayFor, a client about to be built).
 var (
 	gatewayAt       = dunconfig.GatewayAt
 	gatewayAnswered = dunconfig.GatewayAnswered
@@ -412,23 +397,19 @@ func openRouterHost(raw string) bool {
 
 // Client sets policy on c, a client for provider p: the policy every
 // request carries (Under's, for the model: off for a blessed model that
-// cannot honour it), and AccountZDR when dun vouches for the account: the
-// provider is shared (the owner's terms decide there), a ZDR gateway, a
-// plain server on the person's machines, or the person blessed the whole
-// provider (so its non-chat requests go too). A gateway's
-// requests under a policy carry the field (withField); when the field
-// cannot be put on c, a gateway is not vouched for, and agentkit refuses
-// rather than send a request that does not ask.
+// cannot honour it), the gateway p is (gatewayFor: agentkit then sends
+// the fields under a policy and the gateway enforces them), and
+// AccountZDR when dun vouches for the account itself: the provider is
+// shared (the owner's terms decide there), a plain server on the person's
+// machines, or the person blessed the whole provider (so its non-chat
+// requests go too). AccountZDR sends no fields; a gateway is not vouched
+// for by it, so its non-chat requests (tokenize, embeddings: no provider
+// object, and corrallm's passthrough skips its ZDR filter) are refused
+// under a policy.
 func Client(c *llm.Client, p dunconfig.ProviderConfig, policy llm.DataPolicy) {
 	c.DataPolicy = policy
-	fielded := setGateway(c, p)
-	// AccountZDR keeps its meaning (the account, or a plain local server,
-	// keeps nothing; no fields), with one stand-in: agentkit v0.51 has no
-	// Client.Gateway, and refuses a gateway's request without AccountZDR,
-	// so a gateway whose fields the seam puts on is vouched for here. That
-	// term goes with setGateway when agentkit's option lands.
-	c.AccountZDR = p.Blessed || p.AccountZDR || p.Kind == dunconfig.ProviderPeer || LocalNoRetention(p) ||
-		(fielded && Gateway(p))
+	c.Gateway = gatewayFor(p)
+	c.AccountZDR = p.Blessed || p.AccountZDR || p.Kind == dunconfig.ProviderPeer || LocalNoRetention(p)
 }
 
 // RouteURL is the address a client for provider p at u calls under
@@ -466,17 +447,18 @@ func Refusal(policy llm.DataPolicy, model string) string {
 }
 
 // IsRefusal says err is a data policy refusal: agentkit's before sending
-// (ErrDataPolicyUnsupported), OpenRouter's (no endpoint matches the
-// policy: *llm.DataPolicyError), a sharing owner's 403 zdr_not_honoured,
-// or a ZDR gateway's 403 zdr_unavailable (corrallm: the model cannot
-// serve a ZDR request; nothing was sent upstream).
+// (ErrDataPolicyUnsupported), the endpoint's (*llm.DataPolicyError, on a
+// stream too: StreamChunk.DataPolicy): OpenRouter's (no endpoint matches
+// the policy) or a ZDR gateway's 403 zdr_unavailable (Reason
+// llm.ReasonZDRUnavailable: corrallm has no member that can serve it;
+// nothing was sent upstream), or a sharing owner's 403 zdr_not_honoured.
 func IsRefusal(err error) bool {
 	if err == nil {
 		return false
 	}
 	var dp *llm.DataPolicyError
 	return errors.Is(err, llm.ErrDataPolicyUnsupported) || errors.As(err, &dp) ||
-		strings.Contains(err.Error(), "zdr_not_honoured") || strings.Contains(err.Error(), "zdr_unavailable")
+		strings.Contains(err.Error(), "zdr_not_honoured")
 }
 
 // Error is a data policy refusal with dun's words; Unwrap keeps

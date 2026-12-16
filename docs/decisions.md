@@ -8114,16 +8114,29 @@ session; Carl then decided against any switch.
     has shown is named with `gateway`. A failed ask is never an answer
     for a request about to go (a corrallm down at the client's build gets
     the fields once up).
-  - The field goes on in one seam, `internal/datapolicy/field.go`, a
-    wrapper on the client's HTTP transport reached by reflection (agentkit
-    keeps it unexported). Fail closed: if the seam cannot reach it, the
-    gateway is not vouched for and agentkit refuses. agentkit v0.52 has
-    the option (`Client.Gateway`); the seam is swapped for it then, and
-    the AccountZDR dun sets for a gateway (v0.51's only way past its gate,
-    set only while the seam's fields are on) goes with it.
-  - Every POST with a JSON body to a gateway carries the field, not only
-    chat: corrallm reads it on any request, and the aux requests
-    (embeddings, tokenize) carry data too.
+  - The field went on in one seam, `internal/datapolicy/field.go`: with
+    agentkit v0.51 a wrapper on the client's HTTP transport reached by
+    reflection, and an AccountZDR set for the gateway (v0.51's only way
+    past its gate). With agentkit v0.52 the seam is `Client.Gateway`
+    (`gatewayFor`): no reflection, and AccountZDR means the account (or a
+    plain local server) again, with no fields. Superseded with it:
+    every POST with a JSON body to a gateway carried the field, not only
+    chat (corrallm reads it on any request). agentkit sends it on chat
+    and the context probe only, and refuses a gateway's tokenize,
+    counting and embeddings under a policy unless AccountZDR: those
+    shapes have no `provider` object and corrallm's passthrough skips its
+    ZDR filter, so the field there promised nothing; refusing is the
+    honest answer. A blessed gateway (AccountZDR) still makes those requests.
+  - **A gateway is decided when its client is built** (agentkit v0.52's
+    `Client.Gateway` is a field, where v0.51's seam asked on each
+    request; the engine caches its clients per address, model and
+    policy, so the build's answer is the engine's). The build takes no failed ask for an answer, and a
+    provider on the person's own hosts that still does not answer is
+    named `provider-fields`: it may be a corrallm that is down, and a
+    client built now would otherwise reach it without the fields once it
+    is up. A plain server that was down then gets a `provider` object it
+    ignores; that costs nothing, and the other way round is a cloud
+    model serving a ZDR session without ZDR.
   - corrallm's per-model `zdr` (when present) marks a model "no ZDR" in
     the pickers, asked about on a pick as a no-ZDR provider's are; absent
     (an older corrallm), nothing is marked and the 403 refuses. Only a
@@ -8144,9 +8157,12 @@ session; Carl then decided against any switch.
   by the engine; no UI sets it.
 - **What agentkit gates that dun does not choose**: under a policy,
   agentkit also refuses the non-chat requests that carry data
-  (embeddings, tokenize, the context probe) unless AccountZDR, so an
-  OpenRouter provider without `account_zdr` loses those (the context
-  window is then the configured or default one). The ragd embedder runs
+  (embeddings, tokenize, token counting) unless AccountZDR, so an
+  OpenRouter provider or a gateway that is not blessed loses those. The
+  context probe (`DiscoverContext`, `/model probe`) is gated as a chat
+  request since agentkit v0.52: it goes to OpenRouter and a gateway with
+  the fields on each probe, and a refusal ends it as the turn's would
+  ("no ZDR route for <model>"). The ragd embedder runs
   in its own process and does not carry the policy yet (a follow-up).
 
 

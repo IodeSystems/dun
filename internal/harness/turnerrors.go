@@ -184,6 +184,7 @@ func turnErrorRecord(err error, provider string, ep Endpoint, at time.Time) Turn
 	var tooLarge *llm.InputTooLargeError
 	var spent *llm.BudgetSpentError
 	var cut *llm.TruncatedToolCallError
+	var dp *llm.DataPolicyError
 	var se *llm.StreamError
 	var empty *agent.EmptyReplyError
 	var stall *llm.StallError
@@ -194,6 +195,10 @@ func turnErrorRecord(err error, provider string, ep Endpoint, at time.Time) Turn
 		rec.Status, rec.Payload = spent.Status, spent.Body
 	case errors.As(err, &cut):
 		rec.Status, rec.Payload = cut.Status, cut.Body
+	case errors.As(err, &dp):
+		// a refusal by the endpoint (or a stream's: StreamChunk.DataPolicy);
+		// Reason is a gateway's (zdr_unavailable), "" OpenRouter's.
+		rec.Status, rec.Payload, rec.Code = dp.Status, dp.Body, dp.Reason
 	case errors.As(err, &se):
 		rec.Code, rec.Type = se.Code, se.Type
 		rec.Metadata = capBytes(scrubSecrets(string(se.Metadata), ep.Key), turnErrorPayloadMax)

@@ -87,8 +87,8 @@ func TestGatewayRequestCarriesField(t *testing.T) {
 	}
 	c := llm.NewClient(gw.URL, "", "local-q")
 	Client(c, p, llm.DataPolicyZDR)
-	if !c.AccountZDR {
-		t.Fatal("the gateway is not vouched for: the field could not be put on this agentkit's client")
+	if c.Gateway != llm.GatewayCorrallm || c.AccountZDR {
+		t.Fatalf("gateway %q, account %v: a gateway is named, not vouched for", c.Gateway, c.AccountZDR)
 	}
 	if err := chat(c); err != nil {
 		t.Fatalf("zdr: %v", err)
@@ -154,15 +154,17 @@ func TestNamedGatewayGetsField(t *testing.T) {
 	}
 }
 
-// corrallm's 403 zdr_unavailable is a data policy refusal, worded "no ZDR
-// route for <model>".
+// corrallm's 403 zdr_unavailable is a data policy refusal
+// (*llm.DataPolicyError, Reason zdr_unavailable), worded "no ZDR route
+// for <model>"; the same reason in a stream's error event too.
 func TestGatewayRefusalIsNoZDRRoute(t *testing.T) {
 	gw := newFakeCorrallm(t, false)
 	p := dunconfig.ProviderConfig{Name: "corrallm", URL: gw.URL}
 	c := llm.NewClient(gw.URL, "", "remote-x")
 	Client(c, p, llm.DataPolicyZDR)
 	err := chat(c)
-	if err == nil || !IsRefusal(err) {
+	var dp *llm.DataPolicyError
+	if err == nil || !IsRefusal(err) || !errors.As(err, &dp) || dp.Reason != llm.ReasonZDRUnavailable {
 		t.Fatalf("not read as a refusal: %v", err)
 	}
 	e := &Error{Policy: llm.DataPolicyZDR, Model: "remote-x", Err: err}
@@ -171,6 +173,28 @@ func TestGatewayRefusalIsNoZDRRoute(t *testing.T) {
 	}
 	if IsRefusal(errors.New("llm: status 403: key refused")) {
 		t.Error("an ordinary 403 read as a refusal")
+	}
+
+	stream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"error\":{\"message\":\"no member can serve a zero-data-retention request\",\"code\":\"zdr_unavailable\"}}\n\n")
+	}))
+	defer stream.Close()
+	sc := llm.NewClient(stream.URL, "", "remote-x")
+	Client(sc, dunconfig.ProviderConfig{Name: "gw", URL: stream.URL, Gateway: dunconfig.GatewayCorrallm}, llm.DataPolicyZDR)
+	ch, err := sc.ChatStream(context.Background(), []llm.Message{{Role: "user", Content: "hi"}}, nil, nil)
+	var serr error
+	if err == nil {
+		for chunk := range ch {
+			if e := chunk.Err(); e != nil {
+				serr = e
+			}
+		}
+	} else {
+		serr = err
+	}
+	if !IsRefusal(serr) || !errors.As(serr, &dp) || dp.Reason != llm.ReasonZDRUnavailable {
+		t.Fatalf("a stream's zdr_unavailable not read as a refusal: %v", serr)
 	}
 }
 
@@ -212,21 +236,34 @@ func TestAddField(t *testing.T) {
 }
 
 // A corrallm on loopback that did not answer when its client was built
-// (taken for a plain server then) gets the fields once it is known: the
-// request asks again rather than trust the failed ask.
+// is named a provider-fields gateway, so once it is up its requests carry
+// the fields; one that answers by the build is asked again and known.
 func TestGatewayKnownAfterBuildGetsField(t *testing.T) {
 	gw := newFakeCorrallm(t, false)
 	old, oldA := gatewayAt, gatewayAnswered
 	t.Cleanup(func() { gatewayAt, gatewayAnswered = old, oldA })
-	gatewayAt = func(string, string) bool { return false } // down at the build
-	gatewayAnswered = dunconfig.GatewayAnswered
+	down := func(base, _ string) bool {
+		dunconfig.RecordFacts(base, dunconfig.ModelFacts{Unanswered: true})
+		return false
+	}
+	gatewayAt, gatewayAnswered = down, down // down at the build
 	p := dunconfig.ProviderConfig{Name: "corrallm", URL: gw.URL}
 	c := llm.NewClient(gw.URL, "", "local-q")
 	Client(c, p, llm.DataPolicyZDR)
+	if c.Gateway != llm.GatewayProviderFields {
+		t.Fatalf("gateway %q", c.Gateway)
+	}
 	if err := chat(c); err != nil {
 		t.Fatal(err)
 	}
 	if got := gw.sent(); len(got) != 1 || got[0]["zdr"] != true {
 		t.Errorf("sent %v", got)
+	}
+
+	gatewayAnswered = dunconfig.GatewayAnswered // up: the failed ask is not the answer
+	again := llm.NewClient(gw.URL, "", "local-q")
+	Client(again, p, llm.DataPolicyZDR)
+	if again.Gateway != llm.GatewayCorrallm {
+		t.Errorf("gateway %q once up", again.Gateway)
 	}
 }
