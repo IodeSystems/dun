@@ -22,13 +22,14 @@ import { reasonLabel, type Archived, type Reason } from "./close/close";
 
 export type { AgentInfo, HostInfo } from "./hosts";
 
-// Every window but the hosts list is on a host (hosts.ts). A session has
+// Every window but New host and Debug is on a host (hosts.ts). A session has
 // two: host, where its agent runs (its ACP connection), and workspace,
 // where its files (and later terminals and browser) are: where it started.
 // They are equal today; a session moved to another agent or host keeps its
 // workspace, so anything about its files uses workspace, never host.
 export type Win =
-  | { id: string; kind: "hosts" }
+  | { id: string; kind: "host"; host: string } // tiles/HostWindow.tsx: one per host (docs/dun-acp.md "A window per host")
+  | { id: string; kind: "newhost" } // tiles/NewHost.tsx: setting up a host, the same window as a setup
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "editor"; host: string; path: string; peek?: boolean } // editor/; peek: opened from the conversation, Back closes it (phone/actions.ts goBack)
@@ -912,7 +913,7 @@ function reattach(w: Extract<Win, { kind: "session" }>) {
 export async function startSession(host: string, agent: string, cwd: string, how: wm.How = "new") {
   if (!agent) agent = defaultAgentOf(hostInfo(host))?.name ?? "";
   if (!agent) {
-    toast(`No ACP agent on ${host}: Hosts & agents offers to install dun.`);
+    toast(`No ACP agent on ${host}: its window offers to install dun.`);
     return;
   }
   const c = conn(host, agent);
@@ -1298,14 +1299,39 @@ export function toggleDebug(open = !wm.leafOf(state.layout, DEBUG_WIN)) {
 /** The debug panel's window id: one per desk. */
 export const DEBUG_WIN = "debug";
 
-export function openHosts(how: wm.How = "new") {
-  const existing = state.wins.hosts;
-  if (existing && wm.leafOf(state.layout, "hosts")) {
-    layout((l) => wm.activate(l, "hosts"));
+/** A host's window id: one per host. */
+export const hostWinId = (host: string) => "host:" + host;
+
+/** Opens host's window (tiles/HostWindow.tsx), or shows it if open. */
+export function openHostWin(host: string, how: wm.How = "new") {
+  const open = Object.values(state.wins).find((w) => w.kind === "host" && w.host === host && wm.leafOf(state.layout, w.id));
+  if (open) {
+    layout((l) => wm.activate(l, open.id));
     return;
   }
-  const hosts: Win = { id: "hosts", kind: "hosts" };
-  set((st) => ({ wins: { ...st.wins, hosts }, layout: placed(st, "hosts", how) }));
+  const id = hostWinId(host);
+  const w: Win = { id, kind: "host", host };
+  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+}
+
+/** The New host window's id: one per desk. */
+export const NEWHOST_WIN = "newhost";
+
+/** Opens the New host window (tiles/NewHost.tsx): the setup of a host. */
+export function openNewHost(how: wm.How = "new") {
+  if (state.wins[NEWHOST_WIN] && wm.leafOf(state.layout, NEWHOST_WIN)) {
+    layout((l) => wm.activate(l, NEWHOST_WIN));
+    return;
+  }
+  const w: Win = { id: NEWHOST_WIN, kind: "newhost" };
+  set((st) => ({ wins: { ...st.wins, [NEWHOST_WIN]: w }, layout: placed(st, NEWHOST_WIN, how) }));
+}
+
+/** The hosts' entry (the side bar's gear, the empty desk's Hosts): this gateway's window, else the first host's, else New host. */
+export function openHosts(how: wm.How = "new") {
+  const h = state.hosts.find((x) => x.self) ?? state.hosts[0];
+  if (h) openHostWin(h.name, how);
+  else openNewHost(how);
 }
 
 export function focusWin(id: string) {

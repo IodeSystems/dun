@@ -42,13 +42,14 @@ describe("a saved desk", () => {
       f1: { id: "f1", kind: "files", host: "", root: "/w", path: "/w" },
     };
     const wins = migrateWins(saved, "desk");
-    expect(wins.hosts).toEqual({ id: "hosts", kind: "hosts" });
+    expect(wins.hosts).toEqual({ id: "hosts", kind: "host", host: "desk" }); // the stacked window, gone: this host's
+
     expect(filesHostOf(wins.w1)).toBe("desk");
     expect(filesHostOf(wins.w2)).toBe("box");
     expect(filesHostOf(wins.e1)).toBe("box");
     expect(filesHostOf(wins.e2)).toBe("desk");
     expect(filesHostOf(wins.f1)).toBe("desk");
-    expect(filesHostOf(wins.hosts)).toBe(null);
+    expect(filesHostOf(wins.hosts)).toBe("desk");
     expect((wins.w1 as any).sessionId).toBe("s1");
     // A session saved without a workspace has its files where its agent is.
     expect((wins.w2 as any).workspace).toBe("box");

@@ -10,7 +10,7 @@ import { openBrowser } from "./browser/open";
 import { basename, openFiles, roots } from "./editor/open";
 import { setFinder } from "./editor/state";
 import { pickFolder } from "./FolderPicker";
-import { agentsOf, splitLabel, tilde } from "./hosts";
+import { agentsOf, modelSetupAction, splitLabel, tilde } from "./hosts";
 import { NoAgents } from "./agents/Agents";
 import { previousOf, useLogged } from "./recent";
 import { PreviousList, SessionList } from "./SessionList";
@@ -18,7 +18,7 @@ import { closedRows } from "./sessions";
 import * as store from "./store";
 import { openTerminal } from "./term/open";
 import * as relayApp from "./relay/app";
-import { AddFirstHost } from "./tiles/HostsTile";
+import { AddFirstHost } from "./tiles/HostWindow";
 
 const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 
@@ -52,6 +52,8 @@ export function EmptyDesk() {
   const bare = st.hosts.filter((h) => h.reachable && agentsOf(h).length === 0 && h.agentSetup);
   const hostless = !!relayApp.useHostless((s) => s.sys);
   const hostCount = st.hosts.length;
+  // A dun with no model: nothing works on its host until it has one, so it is said first.
+  const needModel = st.hosts.filter((h) => h.reachable && agentsOf(h)[0] && modelSetupAction(agentsOf(h)[0]));
   const how = st.phone ? "tab" : "new";
 
   return (
@@ -81,12 +83,20 @@ export function EmptyDesk() {
 
         <section className="edSec" aria-label="New session">
           <h2>New session</h2>
+          {needModel.map((h) => (
+            <p className="edNote" key={h.name} role="note">
+              dun on {h.name} has no model yet: nothing it starts can work until it has one.{" "}
+              <button className="primary" onClick={() => (h.self && !hostless ? store.openNewHost(how) : store.openHostWin(h.name, how))}>
+                Set up a model
+              </button>
+            </p>
+          ))}
           {agents.length === 0 && hostless && hostCount === 0 ? (
             <AddFirstHost />
           ) : agents.length === 0 && bare.length > 0 ? (
             bare.map((h) => <NoAgents key={h.name} h={h} />)
           ) : agents.length === 0 ? (
-            <p className="edNote muted">No agent answers yet. Hosts &amp; agents shows why{hostless ? "" : ", and where agents.json is"}.</p>
+            <p className="edNote muted">No agent answers yet. The host's window shows why{hostless ? "" : ", and where agents.json is"}.</p>
           ) : (
             <ul className="edAgents">
               {agents.map((a, i) => (
@@ -117,7 +127,7 @@ export function EmptyDesk() {
             <Tool icon={<IconFiles />} label="Files" sub={filesRoot ? basename(filesRoot) : "after a session starts"} disabled={!filesRoot} onClick={() => filesRoot && openFiles(st.host, filesRoot)} />
             <Tool icon={<IconTerminal />} label="Terminal" sub={self?.home ? basename(self.home) : st.host} disabled={!self?.home} onClick={() => self?.home && openTerminal(st.host, self.home, how)} />
             <Tool icon={<IconBrowser />} label="Browser" sub={st.host} disabled={!self?.reachable} onClick={() => void openBrowser(st.host, how)} />
-            <Tool icon={<IconHosts />} label="Hosts" sub={`${st.hosts.length} host${st.hosts.length === 1 ? "" : "s"}, agents`} onClick={() => store.openHosts("tab")} />
+            <Tool icon={<IconHosts />} label="Hosts" sub={`${st.hosts.length} host${st.hosts.length === 1 ? "" : "s"}`} onClick={() => store.openHosts("tab")} />
           </div>
         </section>
 

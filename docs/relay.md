@@ -177,6 +177,13 @@ agents to your existing system."
   service (systemd user unit with linger, launchd on a Mac), which dials
   the relay and completes the pairing with the waiting app. No root, no
   open port. The code in the shell's history is spent once used.
+  As built (2026-12-15): Add a host is the New host window, a host
+  window as a setup whose steps tick as the host reports (paired,
+  approved and named, dun found or installed, a model, the first
+  session); the first visit is the Welcome page's three steps. Both, and
+  each step's failure, are in docs/dun-acp.md "A window per host (as
+  built)"; the approval comes after the host's hello until the systems
+  wiring approves first.
 - **The system**: a list of device and host public keys, each entry
   signed by a device already in it. Hosts keep the list and accept a
   tunnel from any device on it; a device sees every host on it. So adding

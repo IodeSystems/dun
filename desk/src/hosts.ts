@@ -26,6 +26,9 @@ export interface AgentInfo {
   /** A dun agent's model state (gateway internal/acpgw/dunmodel.go). Never
    * carries the key — only keySet, whether one is saved. */
   dun?: DunModelStatus;
+  /** The person hid it from New session and the switcher (its host's window;
+   * internal/acpgw/hostinfo.go). Still served: its sessions stay. */
+  hidden?: boolean;
 }
 
 /** A program found on a host that did not answer as an ACP agent. */
@@ -137,11 +140,11 @@ export function winSessionKey(w: Extract<Win, { kind: "session" }>): string {
 
 /**
  * The host a window's files are on: a session's workspace (not its
- * agent's host, which may differ once sessions move), an editor's or a
- * files window's host; the hosts window has none (null).
+ * agent's host, which may differ once sessions move), an editor's, a
+ * files window's or a host window's host; New host and Debug have none (null).
  */
 export function filesHostOf(w: Win | undefined): string | null {
-  if (!w || w.kind === "hosts" || w.kind === "debug") return null;
+  if (!w || w.kind === "newhost" || w.kind === "debug") return null;
   return w.kind === "session" ? w.workspace : w.host;
 }
 
@@ -170,7 +173,8 @@ export function sessionName(s: { title?: string; cwd: string }): string {
  */
 export function winTitle(w: Win | undefined, self: string, sessions?: Record<string, { title?: string }>): string {
   if (!w) return "…";
-  if (w.kind === "hosts") return "Hosts & agents";
+  if (w.kind === "host") return w.host;
+  if (w.kind === "newhost") return "New host";
   if (w.kind === "debug") return "Debug";
   if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd });
   const at = w.host && w.host !== self ? ` @ ${w.host}` : "";
@@ -185,14 +189,16 @@ export function winTitle(w: Win | undefined, self: string, sessions?: Record<str
  * A saved desk's windows as this desk keeps them: a window saved before
  * windows named their host (a session window, or any without one) is on
  * this gateway's host, self; a session with no workspace host has its
- * files where its agent is.
+ * files where its agent is. The stacked Hosts & agents window, gone, is
+ * this gateway's host's window (a window per host).
  */
 export function migrateWins(wins: Record<string, any>, self: string): Record<string, Win> {
   const out: Record<string, Win> = {};
   for (const [id, w] of Object.entries(wins ?? {})) {
     if (!w || typeof w !== "object") continue;
     let v = w;
-    if (v.kind !== "hosts" && v.kind !== "debug" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };
+    if (v.kind === "hosts") v = { id: v.id, kind: "host", host: self };
+    if (v.kind !== "newhost" && v.kind !== "debug" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };
     if (v.kind === "session" && (typeof v.workspace !== "string" || !v.workspace)) v = { ...v, workspace: v.host };
     out[id] = v as Win;
   }
@@ -213,8 +219,13 @@ export function tilde(path: string, home?: string): string {
 
 // ---- a host's agents (docs/dun-acp.md "Agents on a host (as built)")
 
-/** A host's agents that may start a session, the default first. */
+/** A host's agents that may start a session, the default first; those the person hid left out. */
 export function agentsOf(h: HostInfo | undefined): AgentInfo[] {
+  return everyAgentOf(h).filter((a) => !a.hidden);
+}
+
+/** A host's agents that answer, hidden ones too (its window lists them), the default first. */
+export function everyAgentOf(h: HostInfo | undefined): AgentInfo[] {
   const ok = (h?.agents ?? []).filter((a) => !a.error);
   return [...ok].sort((a, b) => Number(!!b.default || b.name === h?.defaultAgent) - Number(!!a.default || a.name === h?.defaultAgent));
 }

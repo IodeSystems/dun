@@ -147,7 +147,9 @@ export function Switcher() {
     for (const w of editorWins(st)) {
       rows.push({ kind: "file", id: w.id, host: w.host, label: `${basename(w.path)} @ ${w.host}`, detail: w.path, rank: 4.5, run: (how) => openFile(w.host, w.path, { how: how === "tab" ? undefined : how }) });
     }
-    rows.push({ kind: "window", label: "Hosts & agents", detail: st.hosts.map((h) => h.name).join(", "), rank: 5, run: (how) => store.openHosts(how) });
+    // A window per host (tiles/HostWindow.tsx), and New host.
+    for (const h of st.hosts) rows.push({ kind: "window", label: `Host ${h.name}`, detail: h.reachable ? (h.self ? "this gateway: what runs, its duns, MCP, sessions" : "what runs, its duns, MCP, sessions") : "offline", rank: 5, run: (how) => store.openHostWin(h.name, how) });
+    rows.push({ kind: "window", label: "New host", detail: "set up a machine to run agents on", rank: 7.2, run: (how) => store.openNewHost(how) });
     // The hostless app's system, and the way in on an invite-only relay
     // (Carl 2026-12-11: "I cannot get to the invite"): found by name.
     const hl = relayApp.get();
@@ -157,7 +159,6 @@ export function Switcher() {
         const why = hl.admission ? (hl.admission.admitted ? "this system is admitted" : hl.admission.revoked ? "withdrawn by the relay's operator" : "this relay does not admit this system yet") : hl.admissionError ? "the relay's admission check failed" : "an invite-only relay";
         rows.push({ kind: "window", label: "Redeem an invite", detail: why, rank: hl.admission?.admitted ? 7.5 : 4.5, run: () => relayApp.openDialog({ kind: "system", redeem: true }) });
       }
-      rows.push({ kind: "window", label: "Add a host", detail: "a pairing code and the line to run on it", rank: 7.2, run: () => relayApp.openDialog({ kind: "addHost" }) });
       rows.push({ kind: "window", label: "Add a device", detail: "a pairing code for another browser", rank: 7.3, run: () => relayApp.openDialog({ kind: "addDevice" }) });
     }
     // Every other host's details: why it is down, its fixes, Remove.

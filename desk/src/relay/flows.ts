@@ -63,8 +63,8 @@ export type SysCall = (host: HostRef, path: string, body?: unknown) => Promise<a
 
 export interface Pending {
   hello: Hello;
-  /** Confirms with the authenticator code; resolves with the system after. */
-  confirm(code: string): Promise<LocalSystem>;
+  /** Confirms with the authenticator code; resolves with the system after. name renames the newcomer first (its hostname, as it said, else). */
+  confirm(code: string, name?: string): Promise<LocalSystem>;
   refuse(why?: string): Promise<void>;
 }
 
@@ -100,7 +100,8 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
       await ch.send({ t: "refuse", error: why });
       ch.close();
     },
-    async confirm(code: string) {
+    async confirm(code: string, name?: string) {
+      if (name?.trim()) m.name = name.trim();
       try {
         const entry = await nextEntry(sys.entries, "add", m, keys.sign);
         await verifyList([...sys.entries, entry], 1);
