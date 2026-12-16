@@ -7,7 +7,7 @@
 // New host model step's shared providers.
 
 import { describe, expect, it } from "vitest";
-import { edgeLabel, mapData, mcpRows, nodeLine, offerFromForm, offeredRows, ownerMeta, providerRows, shareFormOf, sharedModels, toShares, useFromForm, usageWords, type Shares } from "./shares";
+import { edgeLabel, mapData, mcpRows, nodeLine, offerFromForm, offeredRows, ownerMeta, providerRows, shareFormOf, sharedModels, toShares, useFromForm, usageWords, withdrawAsk, type Shares } from "./shares";
 import type { HostMCP } from "./hostwin";
 
 // desktop owns corrallm and github; hz uses both, mac uses corrallm; office offers jira to hz.
@@ -193,5 +193,17 @@ describe("New host's model step", () => {
     const off = { ...hz, received: [...hz.received, { host: "pi5", online: false, offers: [] }] };
     expect(sharedModels(off).map((o) => [o.owner, o.name, o.id])).toEqual([["desktop", "corrallm", "desktop:corrallm"]]);
     expect(sharedModels(null)).toEqual([]);
+  });
+});
+
+describe("the system's change", () => {
+  it("a host says whether it is in a system; an older one is not", () => {
+    expect(toShares({ host: "hz", system: true }).system).toBe(true);
+    expect(desktop.system).toBe(false);
+  });
+
+  it("withdraws by the subject its owner gave, else the owner's name", () => {
+    expect(withdrawAsk({ kind: "mcp", name: "github", subject: "mcp:desk:github" }, "desktop")).toEqual({ op: "withdraw", subject: "mcp:desk:github" });
+    expect(withdrawAsk({ kind: "provider", name: "corrallm" }, "desktop")).toEqual({ op: "withdraw", subject: "provider:desktop:corrallm" });
   });
 });

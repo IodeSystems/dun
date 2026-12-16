@@ -52,6 +52,11 @@ type Config struct {
 	Used        func() []string
 	// Podman runs an image server (default "podman"; never docker).
 	Podman string
+	// System is the system's folded log as this host has it (its offers,
+	// subject → value) and whether this host is in a system at all
+	// (system.go). Nil, or not in one: offers are this host's own
+	// (offers.json, ApprovalLocal).
+	System func() (offers map[string][]byte, in bool, err error)
 	Now    func() time.Time
 	Client *http.Client
 	Logf   func(string, ...any)
@@ -69,12 +74,15 @@ type Host struct {
 	now      func() time.Time
 	client   *http.Client
 	logf     func(string, ...any)
+	system   func() (map[string][]byte, bool, error)
 
 	store offerStore
 	meter *meter
 
 	mu     sync.Mutex
 	offers []Offer
+	inSys  bool                          // the offers are the system log's (system.go)
+	synced bool                          // SyncSystem ran once
 	live   map[string]map[*liveCall]bool // by subject: calls under way here, as owner
 	stdio  *stdioHub
 	lat    map[string]latency // by peer name
@@ -102,7 +110,7 @@ func New(c Config) (*Host, error) {
 		return nil, errors.New("hostshare: Peers and Dir are needed")
 	}
 	h := &Host{peers: c.Peers, dir: c.Dir, provider: c.Provider, mcp: c.MCP, use: c.UseProvider, used: c.Used,
-		podman: c.Podman, now: c.Now, client: c.Client, logf: c.Logf,
+		podman: c.Podman, now: c.Now, client: c.Client, logf: c.Logf, system: c.System,
 		store: offerStore{path: filepath.Join(c.Dir, "offers.json")},
 		meter: openMeter(filepath.Join(c.Dir, "share-usage.json")),
 		live:  map[string]map[*liveCall]bool{}, lat: map[string]latency{}}
@@ -130,6 +138,9 @@ func New(c Config) (*Host, error) {
 		return nil, err
 	}
 	h.offers = os_
+	if err := h.SyncSystem(); err != nil {
+		h.logf("dund: sharing: the system's log: %v", err)
+	}
 	c.Peers.Handle(ReqList, h.listHandler)
 	c.Peers.HandleStream(StreamHTTP, h.httpHandler)
 	return h, nil
@@ -177,10 +188,9 @@ func (h *Host) offer(kind, name string) (Offer, bool) {
 // maxSubject is acpsys's longest subject.
 const maxSubject = 64
 
-// Put makes (or replaces) an offer. It is recorded here and takes effect
-// at once (ApprovalLocal); see ApprovalLocal for the approval to come. A
-// host no longer named loses it at once: its calls under way are ended.
-func (h *Host) Put(o Offer) (Offer, error) {
+// prepare checks an offer as this host would make it: its terms, its
+// subject's length, and that the thing is here to offer.
+func (h *Host) prepare(o Offer) (Offer, error) {
 	if err := o.check(); err != nil {
 		return Offer{}, err
 	}
@@ -199,6 +209,23 @@ func (h *Host) Put(o Offer) (Offer, error) {
 		}
 	}
 	o.At = h.now().UTC()
+	o.Approval = ""
+	return o, nil
+}
+
+// Put makes (or replaces) an offer on a host in no system: it is recorded
+// here and takes effect at once (ApprovalLocal). A host in a system
+// refuses it (ErrInSystem): there an offer is the system's change. A
+// host no longer named loses it at once: its calls under way are ended.
+func (h *Host) Put(o Offer) (Offer, error) {
+	if h.InSystem() {
+		return Offer{}, ErrInSystem
+	}
+	o, err := h.prepare(o)
+	if err != nil {
+		return Offer{}, err
+	}
+	self := h.peers.Name()
 	o.Approval = ApprovalLocal
 	h.mu.Lock()
 	next := make([]Offer, 0, len(h.offers)+1)
@@ -218,8 +245,12 @@ func (h *Host) Put(o Offer) (Offer, error) {
 	return o, nil
 }
 
-// Withdraw takes an offer back; every call and MCP session on it ends.
+// Withdraw takes an offer back on a host in no system; every call and
+// MCP session on it ends. A host in a system refuses it (ErrInSystem).
 func (h *Host) Withdraw(kind, name string) error {
+	if h.InSystem() {
+		return ErrInSystem
+	}
 	h.mu.Lock()
 	var next []Offer
 	found := false

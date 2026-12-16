@@ -5,15 +5,18 @@
 // gateway takes, and the Map's nodes and edges. Pure, so all of it is
 // tested without a page.
 //
-// The approval seam: an offer is a change to the system (acpsys.OpOffer).
-// The Share… dialog hands its change to one function, approve(change),
-// and does nothing else with it. Today that is approveLocal: the offer is
-// PUT on the owner and recorded there ("approval": "local"), taking effect
-// at once. The system's approval (draft → propose → approve with a passkey
-// or TOTP) replaces it by setApprove, or by the dialog's approve prop.
+// An offer is a change to the system (acpsys.OpOffer; docs/dun-acp.md
+// "Sharing between hosts"). On an owner in a system the Share… dialog
+// asks the owner to draft it (offerDrafter: POST /shares/offers/check, the
+// terms checked there, the change's subject and value back) and approves
+// it with relay/Approve.tsx (a passkey or the authenticator); the owner
+// takes it from the folded log. Stop sharing is the withdrawal
+// (withdrawAsk). An owner in no system (an old single-host setup) records
+// the offer itself, at once: applyLocal.
 
 import { gwFetch } from "../net";
 import { hostPath, tilde } from "../hosts";
+import type { Ask } from "../relay/log";
 import type { HostMCP } from "./hostwin";
 
 // ---- GET /shares
@@ -84,6 +87,8 @@ export interface ShareUse {
 
 export interface Shares {
   host: string;
+  /** The host is in a system: an offer is approved there (offerDrafter, withdrawAsk); else it is recorded on the host (applyLocal). */
+  system: boolean;
   offers: MadeOffer[];
   received: Received[];
   uses: ShareUse[];
@@ -96,6 +101,7 @@ const arr = <T>(v: unknown, ok: (x: any) => boolean): T[] => (Array.isArray(v) ?
 export function toShares(j: any): Shares {
   return {
     host: typeof j?.host === "string" ? j.host : "",
+    system: j?.system === true,
     offers: arr<MadeOffer>(j?.offers, (o) => typeof o.name === "string").map((o) => ({ ...o, hosts: Array.isArray(o.hosts) ? o.hosts : [] })),
     received: arr<Received>(j?.received, (r) => typeof r.host === "string").map((r) => ({ ...r, online: !!r.online, offers: arr<ReceivedOffer>(r.offers, (o) => typeof o.name === "string") })),
     uses: arr<ShareUse>(j?.uses, (u) => typeof u.id === "string"),
@@ -159,46 +165,45 @@ export async function adoptSharedModel(host: string, id: string, model: string):
   await call(host, "setup-model", "POST", { provider: id, model });
 }
 
-// ---- the approval seam
+// ---- the approval
 
-/** A change to the system the Share… dialog asks for: an offer made (or replaced), or withdrawn. */
+/** A change the Share… dialog asks for: an offer made (or replaced), or withdrawn. */
 export type OfferChange = { op: "offer"; host: string; offer: OfferBody } | { op: "withdraw"; host: string; kind: ShareKind; name: string };
 
-/** How it was approved: "local" (recorded on the owner alone, today's), or the system's. */
-export interface Approved {
-  approval: string;
+/** An owner in no system: the offer is recorded on it and takes effect at once (dund's offers.json, "approval": "local"). */
+export async function applyLocal(c: OfferChange): Promise<void> {
+  if (c.op === "offer") await call(c.host, "shares/offers", "PUT", c.offer);
+  else await call(c.host, `shares/offers/${encodeURIComponent(c.kind)}/${encodeURIComponent(c.name)}`, "DELETE");
 }
 
-/** Approves a change and applies it; it rejects with the reason it was not. */
-export type Approve = (c: OfferChange) => Promise<Approved>;
-
-/** Today's: the owner records the offer itself and it takes effect at once (dund's offers.json, "approval": "local"). */
-export const approveLocal: Approve = async (c) => {
-  if (c.op === "offer") {
-    const o = await call(c.host, "shares/offers", "PUT", c.offer);
-    return { approval: typeof o?.approval === "string" && o.approval ? o.approval : "local" };
-  }
-  await call(c.host, `shares/offers/${encodeURIComponent(c.kind)}/${encodeURIComponent(c.name)}`, "DELETE");
-  return { approval: "local" };
-};
-
-// TODO(systems-ui): the system's approval component (draft → propose →
-// approve with a passkey or TOTP, docs/relay.md "Several systems") takes
-// this seam: setApprove(itsApprove) once, where it mounts. Its approve
-// drafts the OfferChange as acpsys.OpOffer (subject "<kind>:<host>:<name>",
-// value the OfferBody's JSON), asks for the approval in its own UI, and
-// resolves when the hosts applied it ({approval: "system"}), or rejects
-// with why. Until then an offer is local.
-let approver: Approve = approveLocal;
-
-export function setApprove(f: Approve | null) {
-  approver = f ?? approveLocal;
+/**
+ * The system's change for an offer, drafted by its owner (POST
+ * /h/<owner>/shares/offers/check: the terms checked there, a 400 says
+ * why not): {op: "offer", subject: "<kind>:<owner>:<name>", value: the
+ * offer's JSON, base64}. One draft per terms, so a wrong code's retry
+ * approves the same change.
+ */
+export function offerDrafter(host: string): (offer: OfferBody) => Promise<Ask> {
+  const drafts = new Map<string, Promise<Ask>>();
+  return (offer) => {
+    const key = JSON.stringify(offer);
+    let d = drafts.get(key);
+    if (!d) {
+      d = call(host, "shares/offers/check", "POST", offer).then((j) => {
+        if (typeof j?.subject !== "string" || typeof j?.value !== "string") throw new Error(`${host} did not draft the offer`);
+        return { op: "offer", subject: j.subject, value: j.value } as Ask;
+      });
+      d.catch(() => drafts.delete(key));
+      drafts.set(key, d);
+    }
+    return d;
+  };
 }
 
-export const approve: Approve = (c) => approver(c);
-
-/** Whether today's approval is the local one (the dialog says so). */
-export const approvalIsLocal = () => approver === approveLocal;
+/** The system's change that withdraws an offer: its subject, as its owner says it ("<kind>:<owner>:<name>"). */
+export function withdrawAsk(o: Pick<MadeOffer, "kind" | "name" | "subject">, owner: string): Ask {
+  return { op: "withdraw", subject: o.subject || `${o.kind}:${owner}:${o.name}` };
+}
 
 // ---- words
 

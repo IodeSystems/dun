@@ -281,7 +281,11 @@ type Received struct {
 
 // State is GET /share/state.
 type State struct {
-	Host     string      `json:"host"`
+	Host string `json:"host"`
+	// System: this host is in a system, so an offer is the system's
+	// change (POST /share/offers/check, then the desk's approval); false,
+	// it is recorded here (PUT /share/offers).
+	System   bool        `json:"system"`
 	Offers   []MadeOffer `json:"offers"`
 	Received []Received  `json:"received"`
 }
@@ -345,9 +349,12 @@ func (h *Host) received(ctx context.Context, p dundpeer.Status, used map[string]
 
 // State is what this host offers and is offered, now.
 func (h *Host) State(ctx context.Context) State {
+	if err := h.SyncSystem(); err != nil {
+		h.logf("dund: sharing: the system's log: %v", err)
+	}
 	self := h.peers.Name()
 	day := dayOf(h.now())
-	st := State{Host: self, Offers: []MadeOffer{}, Received: []Received{}}
+	st := State{Host: self, System: h.InSystem(), Offers: []MadeOffer{}, Received: []Received{}}
 	for _, o := range h.Offers() {
 		subj := o.Subject(self)
 		st.Offers = append(st.Offers, MadeOffer{Offer: o, Subject: subj, Today: h.meter.bySubject(day, subj)})
@@ -382,6 +389,15 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// Drafted is POST /share/offers/check: the offer as this host would make
+// it, and the system change's subject and value (bytes: base64 in JSON,
+// as the desk's /_sys/draft body takes them).
+type Drafted struct {
+	Subject string `json:"subject"`
+	Value   []byte `json:"value"`
+	Offer   Offer  `json:"offer"`
+}
+
 // serveControl is /share/…: see docs/dun-acp.md "Sharing between hosts".
 func (h *Host) serveControl(w http.ResponseWriter, r *http.Request, seg []string) {
 	what := ""
@@ -398,13 +414,38 @@ func (h *Host) serveControl(w http.ResponseWriter, r *http.Request, seg []string
 			return
 		}
 		o, err := h.Put(o)
+		if errors.Is(err, ErrInSystem) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		writeJSON(w, http.StatusOK, MadeOffer{Offer: o, Subject: o.Subject(h.peers.Name()), Today: map[string]Use{}})
+	case what == "offers" && len(seg) == 2 && seg[1] == "check" && r.Method == http.MethodPost:
+		var o Offer
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&o); err != nil {
+			http.Error(w, "the body is an offer: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		o, subj, err := h.Draft(o)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, Drafted{Subject: subj, Value: o.Value(), Offer: o})
+	case what == "system" && len(seg) == 1 && r.Method == http.MethodPost:
+		if err := h.SyncSystem(); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"system": h.InSystem(), "offers": len(h.Offers())})
 	case what == "offers" && len(seg) == 3 && r.Method == http.MethodDelete:
-		if err := h.Withdraw(seg[1], seg[2]); err != nil {
+		if err := h.Withdraw(seg[1], seg[2]); errors.Is(err, ErrInSystem) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		} else if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}

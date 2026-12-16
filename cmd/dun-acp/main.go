@@ -333,6 +333,10 @@ func serve(dir string, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// An approved offer or withdrawal (docs/dun-acp.md "Sharing between
+	// hosts") takes effect on its owner when the owner's log has it: dund
+	// folds the log again on each change.
+	sysHost.OnLogChange(func() { s.SystemChanged(ctx) })
 	if err := startLink(ctx, sysHost, *relayURL, selfURL(ln.Addr()), tok, linkOpts{directPort: *directPort, origins: origins, webrtc: *webrtc, stun: stunURLs}); err != nil {
 		return err
 	}

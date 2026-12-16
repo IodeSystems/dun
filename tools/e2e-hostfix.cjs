@@ -3,14 +3,19 @@
 // It runs its own relay (the hostless app) and two hosts on its own ports
 // and homes, and drives the app in headless Chrome:
 //
-//   1. an open relay: create a system, pair two hosts (h1, h2);
-//   2. the relay restarts invite-only: the hosts' rows say "Not admitted"
-//      with "Redeem an invite" on the row; redeemed from there, they are back;
-//   3. h2 is killed: its row says offline, last seen, and Details has the
-//      restart line;
-//   4. h2 is removed with the authenticator's code: gone from the list,
-//      the relay dropped it; restarted, h2 is refused as removed and backs
-//      off hourly; dun-acp system says so;
+//   1. an open relay: the landing page (localhost:27600) makes a system at
+//      its own origin (<label>.localhost:27600), its desk with the
+//      switcher; the New host window pairs two hosts (h1 with the code,
+//      h2 approved in the Approve window);
+//   2. the relay restarts invite-only: the hosts' rows say "offline", the
+//      tooltip "Not admitted", and "Redeem an invite" on hover; redeemed
+//      from there, they are back;
+//   3. h2 is killed: its row says offline (the tooltip: Offline), and
+//      Details has last seen and the restart line;
+//   4. h2 is removed, approved with the authenticator's code (the Approve
+//      window: a teardown): gone from the list, the relay dropped it;
+//      restarted, h2 is refused as removed and backs off hourly; dun-acp
+//      system says so;
 //   5. gateway mode: h1's own desk with a dead host in hosts.json: its
 //      status, and Remove from hosts.json.
 //
@@ -27,6 +32,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || "playwright-core");
 
 const [bin, desk, work, shots] = process.argv.slice(2).map((p) => path.resolve(p));
 const RELAY = "http://127.0.0.1:27600";
+const APEX = "http://localhost:27600"; // the landing page; each system at <label>.localhost:27600
 fs.mkdirSync(shots, { recursive: true });
 const home = (n) => {
   const d = path.join(work, n);
@@ -113,79 +119,92 @@ let failed = 0;
     }
   };
   const row = (h) => p.getByRole("group", { name: "Host " + h });
+  // A row's tooltip says why a host is down; its fixes show on hover.
+  const tip = (r) => r.locator(".navHostHead").getAttribute("title");
+  const fix = async (r, name) => {
+    await r.locator(".navHostHead").hover();
+    await r.getByRole("button", { name, exact: true }).click();
+  };
   const hosts = {};
 
-  async function addHost(name, port, homeDir) {
+  // The New host window (tiles/NewHost.tsx): the install line's code; the
+  // first host is approved with the code in its own form, a later one in
+  // the Approve window. Then the window is closed, for the next.
+  async function addHost(name, port, homeDir, first) {
     await p.getByRole("button", { name: "Add a host", exact: true }).first().click();
-    const line = await p.locator("pre.sysLine").first().textContent({ timeout: 15000 });
+    const line = await p.locator(".nhLine").first().textContent({ timeout: 15000 });
     const pairCode = /--pair (\S+)/.exec(line)[1];
     const pairing = run("pair-" + name, ["pair", pairCode, "--relay", RELAY, "--name", name], homeDir);
-    await p.locator("#addTotp").fill(await code(), { timeout: 20000 });
-    await p.getByRole("button", { name: "Add the host" }).click();
-    await p.getByText("is in the system").waitFor({ timeout: 20000 });
+    await p.locator(first ? "#nhCode" : "form.approve #approveCode").fill(await code(), { timeout: 30000 });
+    await p.getByRole("button", { name: "Add the host", exact: true }).click();
+    await p.locator('[data-step="approve"][data-state="ok"]').waitFor({ timeout: 30000 });
     await new Promise((r) => (pairing.exitCode !== null ? r() : pairing.once("exit", r)));
     if (pairing.exitCode !== 0) throw new Error("dun-acp pair: " + logs["pair-" + name]);
-    await p.getByRole("button", { name: "Done" }).click();
+    await p.locator('section.tile[data-win="newhost"] button[aria-label="Close"]').click();
     hosts[name] = run(name, ["serve", "--addr", "127.0.0.1:" + port, "--name", name, "--detect=false", "--desk", desk], homeDir);
     await until(name + " on the relay", () => /on the relay/.test(logs[name]));
   }
 
-  await step("create a system on an open relay", async () => {
-    await p.goto(RELAY + "/");
-    await p.getByRole("button", { name: "Create a system" }).click();
-    await p.locator("#sysName").fill("Personal");
+  await step("create a system on an open relay: the landing page, its own origin, the switcher", async () => {
+    await p.goto(APEX + "/");
+    await p.getByRole("button", { name: "Add a system", exact: true }).click();
+    await p.locator("#newSysName").fill("Personal");
+    await p.getByRole("button", { name: "Make it", exact: true }).click();
+    await p.waitForURL(/^http:\/\/[0-9a-f]{32}\.localhost:27600\//, { timeout: 15000 });
     await p.locator("#devName").fill("Chrome on Mac");
     await p.getByRole("button", { name: "Next" }).click();
-    await p.getByText("Can't scan it?").click();
-    secret = b32(await p.locator("code.sysSecret").textContent());
+    secret = b32(await p.locator(".sysSecret").textContent());
     await p.locator("#totp").fill(await code());
     await p.getByRole("button", { name: "Create the system" }).click();
-    await p.getByRole("button", { name: /^System: Personal/ }).waitFor({ timeout: 15000 });
+    await p.locator(".sysSwitchCur").waitFor({ timeout: 15000 });
+    const named = (await p.locator(".sysSwitchName").textContent()).trim();
+    if (named !== "Personal") throw new Error("the switcher names " + named);
   });
   await step("pair two hosts", async () => {
-    await addHost("h1", 27611, h1h);
-    await addHost("h2", 27612, h2h);
-    for (const h of ["h1", "h2"]) await until(h + "'s row up", async () => (await row(h).count()) > 0 && !(await row(h).locator(".navHostErr").count()), 40000);
+    await addHost("h1", 27611, h1h, true);
+    await addHost("h2", 27612, h2h, false);
+    for (const h of ["h1", "h2"]) await until(h + "'s row up", async () => (await row(h).locator(".navDot.up").count()) > 0, 40000);
     await shot("00-two-hosts");
   });
 
-  await step("the relay goes invite-only: each host row says Not admitted, with the invite on it", async () => {
+  await step("the relay goes invite-only: each host row says why (Not admitted), with the invite on it", async () => {
     await stop(relay);
     relay = run("relay", ["serve", "--hostless", "--addr", "127.0.0.1:27600", "--desk", desk, "--invite-key", pub], rh);
     await until("the relay again", async () => (await fetch(RELAY + "/healthz").catch(() => null))?.ok);
     await p.reload();
-    await row("h1").getByText("Not admitted").waitFor({ timeout: 30000 });
-    await row("h1").getByRole("button", { name: "Redeem an invite" }).waitFor();
+    await until("h1's row: Not admitted", async () => /Not admitted/.test((await tip(row("h1")).catch(() => "")) || ""), 30000);
+    await row("h1").locator(".navHostHead").hover();
+    await row("h1").getByRole("button", { name: "Redeem an invite", exact: true }).waitFor();
     await shot("01-not-admitted-on-the-row");
   });
   await step("redeem from the host row: the hosts come back", async () => {
     const invite = execFileSync(bin, ["relay", "invite", "--key", opKey, "--user", "carl", "--email", "carl@example.com", "--name", "Carl"], { env: { ...process.env, DUN_ACP_HOME: op } }).toString().trim().split("\n").pop();
-    await row("h1").getByRole("button", { name: "Redeem an invite" }).click();
+    await fix(row("h1"), "Redeem an invite");
     await p.locator("#redeemInvite").fill(invite);
     await shot("02-redeem-form");
     await p.getByRole("button", { name: "Redeem", exact: true }).click();
     await p.getByText("this system is admitted").waitFor({ timeout: 15000 });
     await p.getByRole("button", { name: "Done" }).click();
-    for (const h of ["h1", "h2"]) await until(h + " back", async () => !(await row(h).locator(".navHostErr").count()), 90000);
+    for (const h of ["h1", "h2"]) await until(h + " back", async () => (await row(h).locator(".navDot.up").count()) > 0, 90000);
     await shot("03-admitted-hosts-back");
   });
 
-  await step("kill h2: its row says offline with last seen; Details has the restart line", async () => {
+  await step("kill h2: its row says offline; Details has last seen and the restart line", async () => {
     await stop(hosts.h2);
-    await row("h2").getByText(/^Offline/).waitFor({ timeout: 40000 });
+    await until("h2's row: offline", async () => (await row("h2").locator(".navDot.off").count()) > 0 && /Offline/.test((await tip(row("h2"))) || ""), 40000);
     await shot("04-offline-row");
-    await row("h2").getByRole("button", { name: "Details of h2" }).click();
+    await fix(row("h2"), "Details of h2");
     const dlg = p.getByRole("dialog", { name: "Host h2" });
     await dlg.getByText(/last seen .* ago/).first().waitFor();
     await dlg.getByText("systemctl --user restart dun-acp", { exact: true }).waitFor();
     await shot("05-offline-details");
   });
-  await step("remove the dead h2 with the authenticator's code: gone, and the relay dropped it", async () => {
+  await step("remove the dead h2, approved with the authenticator's code: gone, and the relay dropped it", async () => {
     const dlg = p.getByRole("dialog", { name: "Host h2" });
     await dlg.getByRole("button", { name: "Remove host…" }).click();
-    await p.locator("#rmTotp").fill(await code());
+    await dlg.locator("form.approve #approveCode").fill(await code());
     await shot("06-remove-confirm");
-    await p.getByRole("button", { name: "Remove", exact: true }).click();
+    await dlg.getByRole("button", { name: "Remove", exact: true }).click();
     await p.getByText("The relay dropped it").waitFor({ timeout: 20000 });
     await shot("07-removed");
     await p.getByRole("button", { name: "Done" }).click();
@@ -215,9 +234,11 @@ let failed = 0;
     await g.goto("http://127.0.0.1:27611/");
     await g.locator("input").first().fill(token);
     await g.keyboard.press("Enter");
-    await g.getByRole("group", { name: "Host old" }).getByText(/^Unreachable/).waitFor({ timeout: 20000 });
+    const old = g.getByRole("group", { name: "Host old" });
+    await until("old's row: offline, unreachable", async () => (await old.locator(".navDot.off").count()) > 0 && /Unreachable/.test((await old.locator(".navHostHead").getAttribute("title").catch(() => "")) || ""), 20000);
     await g.screenshot({ path: path.join(shots, "09-gateway-dead-host.png") });
-    await g.getByRole("group", { name: "Host old" }).getByRole("button", { name: "Details of old" }).click();
+    await old.locator(".navHostHead").hover();
+    await old.getByRole("button", { name: "Details of old", exact: true }).click();
     await g.getByRole("button", { name: "Remove from hosts.json…" }).click();
     await g.screenshot({ path: path.join(shots, "10-gateway-unlist-confirm.png") });
     await g.getByRole("button", { name: "Remove", exact: true }).click();

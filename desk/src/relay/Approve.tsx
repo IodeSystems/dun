@@ -6,8 +6,9 @@
 // the host takes it into the log and gossips it on.
 //
 // One component for all of them, so another window adds a kind of change
-// with one element (share-ui's offers: <Approve ask={{ op: "offer",
-// subject, value }} action="Offer it" onDone={…} />). Cancel on the left,
+// with one element (the Share… dialog's offers: <Approve ask={() =>
+// offerAsk(owner, offer)} action="Share" onDone={…} />, the ask drafted
+// by the owner). Cancel on the left,
 // the action on the right; nothing but the code's field and the buttons.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -24,8 +25,8 @@ export interface Approved1 {
 }
 
 export interface ApproveProps {
-  /** The change, or a function that makes it when the person approves (from fields the caller holds; null: not ready). */
-  ask: Ask | (() => Ask | null);
+  /** The change, or a function that makes it when the person approves (from fields the caller holds, or asked of a host: a share's offer; null: not ready). */
+  ask: Ask | (() => Ask | null | Promise<Ask | null>);
   /** The primary button's words: "Revoke", "Rename", "Add the host". */
   action: string;
   /** What the change does, in the person's words, above the approval. */
@@ -40,6 +41,8 @@ export interface ApproveProps {
   onDone(r: Approved1): void | Promise<void>;
   onCancel?: () => void;
   cancelLabel?: string;
+  /** Another way out, first on the left (the Share… dialog's Stop sharing); Cancel then sits by the action. */
+  left?: ReactNode;
   /** The action cannot run yet (a field the caller holds is not filled in). */
   disabled?: boolean;
   /** Focus the code's field (or the action) when shown. */
@@ -66,7 +69,7 @@ export function approvalWords(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-export function Approve({ ask, action, children, danger, avoid, before, onDone, onCancel, cancelLabel = "Cancel", disabled, autoFocus = true }: ApproveProps) {
+export function Approve({ ask, action, children, danger, avoid, before, onDone, onCancel, cancelLabel = "Cancel", left, disabled, autoFocus = true }: ApproveProps) {
   const passkey = usePasskeyHere();
   const [useCode, setUseCode] = useState(false);
   const [code, setCode] = useState("");
@@ -84,11 +87,11 @@ export function Approve({ ask, action, children, danger, avoid, before, onDone, 
   const digits = code.replace(/\s/g, "");
 
   const go = async () => {
-    const a = typeof ask === "function" ? ask() : ask;
-    if (!a) return;
     setBusy(true);
     setErr(null);
     try {
+      const a = typeof ask === "function" ? await ask() : ask;
+      if (!a) return;
       const key = JSON.stringify(a);
       if (handle.current?.key !== key) {
         if (before) await before();
@@ -138,6 +141,7 @@ export function Approve({ ask, action, children, danger, avoid, before, onDone, 
         </p>
       )}
       <div className="sysButtons">
+        {left}
         {onCancel && (
           <button type="button" onClick={onCancel} disabled={busy}>
             {cancelLabel}

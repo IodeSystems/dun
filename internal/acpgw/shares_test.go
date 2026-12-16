@@ -27,12 +27,14 @@ func fakeShareDund(t *testing.T, s *Server) (*[]string, string) {
 		mu.Unlock()
 		switch {
 		case r.URL.Path == "/share/state":
-			io.WriteString(w, `{"host":"hz","offers":[],"received":[{"host":"desktop","online":true,"path":"lan","latencyMs":3.2,
+			io.WriteString(w, `{"host":"hz","system":true,"offers":[],"received":[{"host":"desktop","online":true,"path":"lan","latencyMs":3.2,
 				"offers":[{"kind":"provider","name":"corrallm","capUSD":5,"today":{"usd":1.21,"calls":4},"id":"desktop:corrallm","used":true},
 				{"kind":"mcp","name":"github","today":{"usd":0,"calls":2},"id":"desktop:github"}]}]}`)
 		case r.URL.Path == "/share/offers" && r.Method == http.MethodPut:
 			b, _ := io.ReadAll(r.Body)
 			w.Write(b)
+		case r.URL.Path == "/share/offers/check" && r.Method == http.MethodPost:
+			io.WriteString(w, `{"subject":"mcp:hz:bash","value":"e30=","offer":{"kind":"mcp","name":"bash","hosts":["mac"]}}`)
 		default:
 			io.WriteString(w, `{}`)
 		}
@@ -191,5 +193,29 @@ func TestSharesWithoutDund(t *testing.T) {
 	}
 	if st, _ := shareReq(t, hs, http.MethodPut, "/shares/offers", map[string]any{}); st != http.StatusServiceUnavailable {
 		t.Fatalf("an offer with no dund: %d", st)
+	}
+}
+
+// TestSharesInASystem: GET /shares says the host is in a system; POST
+// /shares/offers/check is dund's draft of the system's change; a change
+// to the log tells dund (POST /share/system).
+func TestSharesInASystem(t *testing.T) {
+	s, hs := mcpServer(t, nil)
+	calls, _ := fakeShareDund(t, s)
+	st, body := shareReq(t, hs, http.MethodGet, "/shares", nil)
+	var ans sharesAnswer
+	if json.Unmarshal([]byte(body), &ans) != nil || st != http.StatusOK || !ans.System {
+		t.Fatalf("GET /shares: %d %s", st, body)
+	}
+	st, body = shareReq(t, hs, http.MethodPost, "/shares/offers/check", map[string]any{"kind": "mcp", "name": "bash", "hosts": []string{"mac"}})
+	if st != http.StatusOK || !strings.Contains(body, `"subject":"mcp:hz:bash"`) {
+		t.Fatalf("check: %d %s", st, body)
+	}
+	s.SystemChanged(t.Context())
+	joined := strings.Join(*calls, "\n")
+	for _, w := range []string{"POST /share/offers/check", "POST /share/system"} {
+		if !strings.Contains(joined, w) {
+			t.Errorf("dund was not asked %q: %s", w, joined)
+		}
 	}
 }

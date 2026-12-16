@@ -4376,13 +4376,14 @@ gateway's token. Bodies and answers are JSON.
 - `GET /shares` →
   ```
   {"host": "hz",
+   "system":   true,            // in a system: an offer is approved there (below)
    "offers":   [MadeOffer],     // what this host offers
    "received": [Received],      // each paired host and what it offers this one
    "uses":     [Use],           // where this host uses what it is offered
    "error":    "…"}             // set when dund's part is missing (not running)
   MadeOffer = {"kind": "provider"|"mcp", "name": "corrallm",
                "hosts": ["hz", "mac"], "models": ["…"], "capUSD": 5, "zdr": true,
-               "at": "<RFC 3339>", "approval": "local",
+               "at": "<RFC 3339>", "approval": "system"|"local",
                "subject": "provider:desktop:corrallm",
                "today": {"hz": Usage, …}}            // the owner's count, by caller
   Received  = {"host": "desktop", "online": true, "path": "lan"|"public"|"overlay"|"tunnel"|"hub"|"relay",
@@ -4399,13 +4400,21 @@ gateway's token. Bodies and answers are JSON.
   `latencyMs` is a peer ping's round trip on the link (cached 5 s);
   `received` lists every paired host, offline ones with `online: false`
   and no offers. A `mode` of `""` leaves it to the scope below.
-- `PUT /shares/offers` with an offer `{"kind", "name", "hosts", "models",
-  "capUSD", "zdr"}` → the MadeOffer (`today` empty). Makes or replaces it;
+- `POST /shares/offers/check` with an offer `{"kind", "name", "hosts",
+  "models", "capUSD", "zdr"}` → `{"subject": "provider:desktop:corrallm",
+  "value": "<base64 of the offer's JSON>", "offer": Offer}`: the host's
+  draft of the system's change (its terms checked here, `at` stamped);
   `400` with the reason (no such provider or server on this host, a
-  provider with no `capUSD`, a name that is not lower-case, …). A host no
-  longer named loses it at once.
-- `DELETE /shares/offers/<kind>/<name>` → `{"withdrawn": true}`; `404`
-  when not offered. Calls and MCP sessions under way on it end.
+  provider with no `capUSD`, a name that is not lower-case, a subject past
+  64 characters, …). Nothing changes until the change is approved.
+- `PUT /shares/offers` with the same offer → the MadeOffer (`today`
+  empty), on a host in **no system** only (an old single-host setup):
+  makes or replaces it, recorded there (`approval: "local"`), at once; a
+  host no longer named loses it at once. A host in a system answers `409`
+  ("…is a change to the system…"); `400` as above.
+- `DELETE /shares/offers/<kind>/<name>` → `{"withdrawn": true}`, in no
+  system only (`409` in one); `404` when not offered. Calls and MCP
+  sessions under way on it end.
 - `PUT /shares/use` with `{"kind": "mcp", "id": "desktop:github", "scope":
   "host"|"folder"|"session", "path": "<abs folder>" (folder), "agent",
   "session" (session), "mode": "scripted"|"inline"}` → the Use. Writes
@@ -4425,19 +4434,44 @@ gateway's token. Bodies and answers are JSON.
 
 The gateway's endpoints wrap dund's share listener's `/share/…` (the
 same bodies; `Authorization: Bearer <share.json's token>`; a request
-with an `Origin` refused): `GET /share/state` (host, offers, received),
-`PUT /share/offers`, `DELETE /share/offers/<kind>/<name>`, `PUT|DELETE
-/share/providers/<host>/<name>`. The listener also serves `/p/…`,
-`/p-zdr/…` and `/m/…` (docs/multi-host.md).
+with an `Origin` refused): `GET /share/state` (host, system, offers,
+received), `POST /share/offers/check`, `PUT /share/offers`, `DELETE
+/share/offers/<kind>/<name>`, `PUT|DELETE /share/providers/<host>/<name>`,
+and `POST /share/system` → `{"system": true, "offers": 2}` (fold the
+system's log again: the gateway calls it on every change to its log). The
+listener also serves `/p/…`, `/p-zdr/…` and `/m/…` (docs/multi-host.md).
+
+### Approval
+
+An offer, and its withdrawal, is a change to the system (docs/relay.md
+"Every change is approved"): `acpsys.OpOffer` with subject
+`<kind>:<owner>:<name>` (`hostshare.Offer.Subject`, the owner's dund name)
+and value the offer's JSON (`Offer.Value`), or `acpsys.OpWithdraw` with
+the subject.
+
+1. The desk asks the owner to draft it (`POST /h/<owner>/shares/offers/check`).
+2. `relay/Approve.tsx` drafts the change at a host of the system that is
+   on, signs and proposes it, and approves it with this device's passkey
+   or the authenticator's code there.
+3. The host gossips it (internal/hostlink); when the owner's gateway has
+   it in its log (`system-log.json` in its home) it tells dund (`POST
+   /share/system`), and dund folds the log (`hostshare.FromLog`, the
+   offers whose subject names it) and takes them as its offers
+   (`approval: "system"`). It also folds on start and on each `GET
+   /share/state`, so a dund that was down catches up.
+4. A withdrawal is a removal in the log: it wins over a concurrent offer
+   of the same subject and needs no majority; once the owner folds it,
+   the calls and MCP sessions under way on it end. A narrowed offer ends
+   those of the hosts no longer named.
+
+While a host is in a system, dund does not read `offers.json`: its offers
+are the log's, and local `PUT`/`DELETE` are refused (`409`). A host in no
+system (no `system-log.json`) keeps the local path. dund finds the log
+where it finds the gateway's `mcp.json`: `$DUN_ACP_HOME`, else
+`$XDG_CONFIG_HOME/dun-acp`, else `~/.config/dun-acp`.
 
 ### Not yet
 
-- **Approval.** An offer is a system change (`acpsys.OpOffer`, subject
-  `<kind>:<owner>:<name>`, value the offer's JSON:
-  `hostshare.Offer.Subject`/`Value`, `hostshare.FromLog` back). Until the
-  approval wiring (TOTP or another device) lands, an offer is recorded on
-  its host (`<home>/dund/offers.json`, `approval: "local"`) and takes
-  effect at once.
 - **A session's ZDR policy.** None exists yet: the wire carries it
   (`/p-zdr/…` or `X-Dun-ZDR: 1`), the owner refuses what it cannot
   honour, and the peer provider in dun's config uses `/p/…`.
@@ -4483,7 +4517,9 @@ while shown, as it asks `/host`.
   what it can't honour", and the owner's vouch, checked by default for a
   provider on the owner's loopback), Approve, and Stop sharing (left, on
   an offer), Cancel, Share (right). An MCP server's has no models, cap or
-  data rows.
+  data rows. On an owner in a system the buttons are the approval's
+  (below); in no system, the Approve row says "<owner> is in no system:
+  the offer is recorded on <owner> and takes effect at once".
 - **Use on <host>…**: For (every session on the host, the default; one
   folder, an absolute path or one under `~`, offered from the host's
   sessions' folders; one session, from the host's sessions) and Mode
@@ -4505,23 +4541,24 @@ while shown, as it asks `/host`.
   `PUT /shares/use {kind: "provider", id}`, then `POST /setup-model
   {provider: id, model}`.
 
-**The approval seam.** An offer (or its withdrawal) is a change to the
-system. The Share… dialog hands it to one function, `approve(change)` in
-`shares.ts` (or the dialog's `approve` prop), with
-
-```
-OfferChange = {op: "offer", host: "<owner>", offer: {kind, name, hosts, models?, capUSD?, zdr?}}
-            | {op: "withdraw", host: "<owner>", kind, name}
-approve(change): Promise<{approval: string}>   // rejects with the reason
-```
-
-Today it is `approveLocal`: `PUT /h/<owner>/shares/offers` (or `DELETE
-…/offers/<kind>/<name>`), recorded on the owner with `"approval":
-"local"`, at once; the dialog says "recorded on <owner>, at once (local
-approval)". The system's approval component (draft → propose → approve
-with a passkey or TOTP) takes the seam with `setApprove(itsApprove)`:
-its function drafts the change as `acpsys.OpOffer`, asks in its own UI,
-and resolves once the hosts applied it.
+**The approval.** The Share… dialog asks the owner's `/shares` whether
+it is in a system (`system`). In one, the Approve row says "a change to
+the system: a passkey or your authenticator; it takes effect on <owner>
+once approved", and the buttons are `relay/Approve.tsx`'s: Stop sharing
+(left, on an offer), Cancel, Share (right), the code's field above them
+(or the passkey). Share asks the owner to draft the offer
+(`offerDrafter`: `POST /shares/offers/check`, once per terms, so a wrong
+code's retry approves the same change; the owner's 400 is shown and
+nothing is proposed), then approves `{op: "offer", subject, value}`. Stop
+sharing turns the dialog into "Stop sharing <name> with <hosts>: their
+calls and sessions on it end once <owner> has the change", Back (left)
+and Stop sharing (right, a removal), approving `{op: "withdraw",
+subject}` (`withdrawAsk`: the offer's `subject` from `/shares`). Approved,
+the dialog closes and the window asks `/shares` again. In no system, Share
+and Stop sharing are `applyLocal`: `PUT /h/<owner>/shares/offers` (or
+`DELETE …/offers/<kind>/<name>`), recorded on the owner, at once.
+`Approve`'s `ask` may be async for this (it is awaited when the person
+approves), and its `left` slot holds Stop sharing.
 
 **Two gateway additions for it.**
 
@@ -5356,7 +5393,7 @@ Every change to a system goes through one component,
 
 ```tsx
 <Approve
-  ask={{ op: "offer", subject: "mcp.files", value: b64(json) }} // or () => Ask | null, read when approved
+  ask={{ op: "offer", subject: "mcp:desktop:files", value: b64(json) }} // or () => Ask | null | Promise<…>, awaited when approved
   action="Offer it"            // the primary button's words (right)
   onDone={({ approved, approval, at }) => …}  // approved: acpsys.Approved; at: the host's mailbox
   onCancel={() => …}           // Cancel (left); cancelLabel="Refuse" to rename it
@@ -5364,6 +5401,7 @@ Every change to a system goes through one component,
   avoid?={mailbox}             // a host not to approve at while another is on
   before?={async () => …}      // runs before the draft (an invite-only relay's vouch)
   disabled?                    // a field the caller holds is not ready
+  left?={<button>…</button>}   // another way out, first on the left (Share…'s Stop sharing)
 >
   <p>What the change does, in the person's words.</p>
 </Approve>

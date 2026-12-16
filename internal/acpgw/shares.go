@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -54,7 +55,11 @@ type shareUse struct {
 // sharesAnswer is GET /shares: dund's state, as its control API says it
 // (host, offers, received), and the uses.
 type sharesAnswer struct {
-	Host     string          `json:"host"`
+	Host string `json:"host"`
+	// System: the host is in a system, so an offer is the system's change
+	// (POST /shares/offers/check, then the desk's approval); false, PUT
+	// /shares/offers records it on the host.
+	System   bool            `json:"system"`
 	Offers   json.RawMessage `json:"offers"`
 	Received json.RawMessage `json:"received"`
 	Uses     []shareUse      `json:"uses"`
@@ -115,12 +120,14 @@ func (s *Server) serveShares(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.sharesState(r.Context()))
 	case rest == "offers" && r.Method == http.MethodPut:
 		s.relayShare(w, r, "offers")
+	case rest == "offers/check" && r.Method == http.MethodPost:
+		s.relayShare(w, r, "offers/check")
 	case len(seg) == 3 && seg[0] == "offers" && r.Method == http.MethodDelete:
 		s.relayShare(w, r, "offers/"+url.PathEscape(seg[1])+"/"+url.PathEscape(seg[2]))
 	case rest == "use" && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
 		s.serveShareUse(w, r)
 	default:
-		http.Error(w, "GET /shares; PUT /shares/offers; DELETE /shares/offers/<kind>/<name>; PUT or DELETE /shares/use", http.StatusNotFound)
+		http.Error(w, "GET /shares; PUT /shares/offers; POST /shares/offers/check; DELETE /shares/offers/<kind>/<name>; PUT or DELETE /shares/use", http.StatusNotFound)
 	}
 }
 
@@ -136,6 +143,7 @@ func (s *Server) sharesState(ctx context.Context) sharesAnswer {
 	}
 	var d struct {
 		Host     string          `json:"host"`
+		System   bool            `json:"system"`
 		Offers   json.RawMessage `json:"offers"`
 		Received json.RawMessage `json:"received"`
 	}
@@ -143,7 +151,7 @@ func (s *Server) sharesState(ctx context.Context) sharesAnswer {
 		ans.Error = err.Error()
 		return ans
 	}
-	ans.Offers, ans.Received = d.Offers, d.Received
+	ans.System, ans.Offers, ans.Received = d.System, d.Offers, d.Received
 	// The providers this host uses: host-wide, in dun's config.
 	var rs []struct {
 		Offers []struct {
@@ -163,6 +171,16 @@ func (s *Server) sharesState(ctx context.Context) sharesAnswer {
 		}
 	}
 	return ans
+}
+
+// SystemChanged tells dund the system's log changed (POST /share/system):
+// it takes its offers from the fold again, so an approved offer or
+// withdrawal takes effect on this host as soon as the log here has it.
+// dund not running is not an error: it reads the log when it starts.
+func (s *Server) SystemChanged(ctx context.Context) {
+	if st, b, err := s.shareCall(ctx, http.MethodPost, "system", nil); err == nil && st != http.StatusOK {
+		log.Printf("dun-acp: dund did not take the system's offers: %d %s", st, strings.TrimSpace(string(b)))
+	}
 }
 
 // mcpUses is every scope's naming of a host-provided MCP server.
