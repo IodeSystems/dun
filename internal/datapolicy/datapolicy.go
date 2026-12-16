@@ -136,33 +136,63 @@ func vouched(p dunconfig.ProviderConfig) bool {
 	return p.AccountZDR || p.Kind == dunconfig.ProviderPeer || Gateway(p) || LocalNoRetention(p)
 }
 
-// Gateway says p is a gateway that takes OpenRouter's ZDR request field
-// and enforces it: marked so (zdr_field), or corrallm, known by its
-// /v1/models (owned_by "corrallm"). corrallm is known from a model list
-// this process fetched (the picker, the models event, a login's check;
-// kept five minutes), and one on the person's own hosts (OwnHosts) is
-// asked when no list is kept (gatewayAt); a cloud API is never probed with
-// its key to find out, so a gateway at a public address that no list has
-// shown yet is zdr_field's to mark. A request under a policy to a gateway
-// carries the field (Client, field.go), so it honours ZDR because it
-// enforces it, wherever it runs. A shared provider is not one here: its
-// owner's route decides.
-func Gateway(p dunconfig.ProviderConfig) bool {
+// Gateway says p is a ZDR gateway (GatewayOf).
+func Gateway(p dunconfig.ProviderConfig) bool { return GatewayOf(p) != "" }
+
+// GatewayOf is the kind of ZDR gateway p is, "" none: one that takes
+// OpenRouter's fields provider.zdr and provider.data_collection and
+// enforces them. Named on the provider (gateway: corrallm or
+// provider-fields), or corrallm known by its /v1/models (owned_by
+// "corrallm"): from a model list this process fetched (the picker, the
+// models event, a login's check; kept five minutes), or, for a provider on
+// the person's own hosts (OwnHosts) with no list kept, asked (gatewayAt).
+// A cloud API is never probed with its key to find out, so a gateway at a
+// public address no list has shown yet is the gateway setting's to name.
+// A request under a policy to a gateway carries the fields (Client,
+// field.go), so it honours ZDR because it enforces it, wherever it runs. A
+// shared provider is not one here: its owner's route decides.
+func GatewayOf(p dunconfig.ProviderConfig) string {
+	if p.Kind == dunconfig.ProviderPeer || strings.Contains(p.URL, "api.anthropic.com") {
+		return ""
+	}
+	if g, _ := dunconfig.ParseGateway(p.Gateway); g != "" {
+		return g
+	}
+	if f, ok := dunconfig.FactsAt(p.URL); ok {
+		return corrallmIf(f.Gateway)
+	}
+	return corrallmIf(OwnHosts(p.URL) && gatewayAt(p.URL, p.Key))
+}
+
+// gatewayLive is Gateway for a request about to go: a failed ask is not
+// taken for an answer (gatewayAnswered), so a corrallm that was down when
+// its client was built gets the fields once it is up.
+func gatewayLive(p dunconfig.ProviderConfig) bool {
 	if p.Kind == dunconfig.ProviderPeer || strings.Contains(p.URL, "api.anthropic.com") {
 		return false
 	}
-	if p.ZDRField {
+	if g, _ := dunconfig.ParseGateway(p.Gateway); g != "" {
 		return true
 	}
-	if f, ok := dunconfig.FactsAt(p.URL); ok {
+	if f, ok := dunconfig.FactsAt(p.URL); ok && !f.Unanswered {
 		return f.Gateway
 	}
-	return OwnHosts(p.URL) && gatewayAt(p.URL, p.Key)
+	return OwnHosts(p.URL) && gatewayAnswered(p.URL, p.Key)
 }
 
-// gatewayAt asks base's model list whether it is corrallm (a variable for
-// tests).
-var gatewayAt = dunconfig.GatewayAt
+func corrallmIf(b bool) string {
+	if b {
+		return dunconfig.GatewayCorrallm
+	}
+	return ""
+}
+
+// gatewayAt and gatewayAnswered ask base's model list whether it is
+// corrallm (variables for tests).
+var (
+	gatewayAt       = dunconfig.GatewayAt
+	gatewayAnswered = dunconfig.GatewayAnswered
+)
 
 // LocalCounts is whether a plain model server on this machine (a
 // llama-server, an ollama on loopback) counts as honouring zero retention
@@ -268,9 +298,14 @@ func openRouterHost(raw string) bool {
 // rather than send a request that does not ask.
 func Client(c *llm.Client, p dunconfig.ProviderConfig, policy llm.DataPolicy) {
 	c.DataPolicy = policy
-	fielded := withField(c, p)
-	c.AccountZDR = p.AccountZDR || p.Kind == dunconfig.ProviderPeer ||
-		(fielded && Gateway(p)) || LocalNoRetention(p)
+	fielded := setGateway(c, p)
+	// AccountZDR keeps its meaning (the account, or a plain local server,
+	// keeps nothing; no fields), with one stand-in: agentkit v0.51 has no
+	// Client.Gateway, and refuses a gateway's request without AccountZDR,
+	// so a gateway whose fields the seam puts on is vouched for here. That
+	// term goes with setGateway when agentkit's option lands.
+	c.AccountZDR = p.AccountZDR || p.Kind == dunconfig.ProviderPeer || LocalNoRetention(p) ||
+		(fielded && Gateway(p))
 }
 
 // RouteURL is the address a client for provider p at u calls under

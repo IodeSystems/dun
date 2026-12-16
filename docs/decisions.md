@@ -8095,7 +8095,8 @@ session; Carl then decided against any switch.
     off the machine). The LAN and the overlay no longer count by address:
     that is where a gateway to a cloud lives. A plain server there is the
     person's to vouch for with `account_zdr`.
-  - A ZDR gateway (corrallm, or `zdr_field: true`) counts wherever it is,
+  - A ZDR gateway (corrallm, or `gateway: "corrallm"|"provider-fields"`,
+    named as agentkit v0.52's option will be) counts wherever it is,
     because it reads the field and refuses what it cannot honour (403
     `zdr_unavailable`, read as "no ZDR route for <model>"), and dun sends
     the field on its requests under a policy, never on a confirmed off.
@@ -8104,12 +8105,16 @@ session; Carl then decided against any switch.
     `X-Corrallm-*` headers come only on a proxied reply, after the fact).
     A provider on the person's own hosts is asked when no list is kept; a
     public address is not probed with its key, so a public gateway no list
-    has shown is marked `zdr_field`.
+    has shown is named with `gateway`. A failed ask is never an answer
+    for a request about to go (a corrallm down at the client's build gets
+    the fields once up).
   - The field goes on in one seam, `internal/datapolicy/field.go`, a
     wrapper on the client's HTTP transport reached by reflection (agentkit
     keeps it unexported). Fail closed: if the seam cannot reach it, the
-    gateway is not vouched for and agentkit refuses. agentkit has been
-    asked for an option; the seam is swapped for it then.
+    gateway is not vouched for and agentkit refuses. agentkit v0.52 has
+    the option (`Client.Gateway`); the seam is swapped for it then, and
+    the AccountZDR dun sets for a gateway (v0.51's only way past its gate,
+    set only while the seam's fields are on) goes with it.
   - Every POST with a JSON body to a gateway carries the field, not only
     chat: corrallm reads it on any request, and the aux requests
     (embeddings, tokenize) carry data too.

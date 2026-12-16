@@ -110,9 +110,9 @@ func TestGatewayRequestCarriesField(t *testing.T) {
 	}
 }
 
-// A provider marked zdr_field gets the field without being corrallm, and
+// A provider named a gateway (provider-fields) gets the field without being corrallm, and
 // no training asks data_collection deny alone.
-func TestZDRFieldMarkedGateway(t *testing.T) {
+func TestNamedGatewayGetsField(t *testing.T) {
 	var mu sync.Mutex
 	var provs []map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +128,7 @@ func TestZDRFieldMarkedGateway(t *testing.T) {
 	}))
 	defer srv.Close()
 	withGateways(t, map[string]bool{srv.URL: false})
-	p := dunconfig.ProviderConfig{Name: "gw", URL: srv.URL, ZDRField: true}
+	p := dunconfig.ProviderConfig{Name: "gw", URL: srv.URL, Gateway: dunconfig.GatewayProviderFields}
 	for _, pol := range []llm.DataPolicy{llm.DataPolicyZDR, llm.DataPolicyNoTrain} {
 		c := llm.NewClient(srv.URL, "", "m")
 		Client(c, p, pol)
@@ -208,5 +208,25 @@ func TestAddField(t *testing.T) {
 	}
 	if _, ok := AddField([]byte(`{}`), llm.DataPolicyUnset); ok {
 		t.Error("off added the field")
+	}
+}
+
+// A corrallm on loopback that did not answer when its client was built
+// (taken for a plain server then) gets the fields once it is known: the
+// request asks again rather than trust the failed ask.
+func TestGatewayKnownAfterBuildGetsField(t *testing.T) {
+	gw := newFakeCorrallm(t, false)
+	old, oldA := gatewayAt, gatewayAnswered
+	t.Cleanup(func() { gatewayAt, gatewayAnswered = old, oldA })
+	gatewayAt = func(string, string) bool { return false } // down at the build
+	gatewayAnswered = dunconfig.GatewayAnswered
+	p := dunconfig.ProviderConfig{Name: "corrallm", URL: gw.URL}
+	c := llm.NewClient(gw.URL, "", "local-q")
+	Client(c, p, llm.DataPolicyZDR)
+	if err := chat(c); err != nil {
+		t.Fatal(err)
+	}
+	if got := gw.sent(); len(got) != 1 || got[0]["zdr"] != true {
+		t.Errorf("sent %v", got)
 	}
 }

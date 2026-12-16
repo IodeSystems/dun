@@ -168,18 +168,21 @@ type ProviderConfig struct {
 	// Bedrock account, an OpenRouter account set to ZDR, a local
 	// gateway): agentkit's Client.AccountZDR. Without it a session whose
 	// data policy is not off is refused on every provider but OpenRouter,
-	// a shared one, a ZDR gateway (ZDRField, corrallm) and a plain model
+	// a shared one, a ZDR gateway (Gateway, corrallm) and a plain model
 	// server on this machine (internal/datapolicy). Set from the host's provider settings
 	// (ProviderOp account_zdr, the gateway's /setup-model).
 	AccountZDR bool `json:"account_zdr,omitempty"`
-	// ZDRField says this endpoint is a gateway that reads OpenRouter's
-	// request field `provider: {"zdr": true, "data_collection": "deny"}`
-	// and enforces it (serves only models that retain nothing, refuses the
-	// rest): dun sends the field under zero retention and counts the
-	// provider as honouring it. corrallm is known without it, by its
-	// /v1/models (owned_by "corrallm"; gateway.go). Set from the host's
-	// provider settings (ProviderOp zdr_field, the gateway's /setup-model).
-	ZDRField bool `json:"zdr_field,omitempty"`
+	// Gateway names this endpoint as a gateway that reads OpenRouter's
+	// request fields `provider: {"zdr": true, "data_collection": "deny"}`
+	// and enforces them (serves only models that retain nothing, refuses
+	// the rest): "corrallm", or "provider-fields" for any other gateway
+	// enforcing the same fields (GatewayCorrallm, GatewayProviderFields:
+	// agentkit's llm.Gateway* to come). dun sends the fields under a
+	// policy and counts the provider as honouring it. "" is none said:
+	// corrallm is still known by its /v1/models (owned_by "corrallm";
+	// gateway.go). Set from the host's provider settings (ProviderOp
+	// gateway, the gateway's /setup-model).
+	Gateway string `json:"gateway,omitempty"`
 }
 
 // ProviderList returns the logged-in providers. A config from before
@@ -287,7 +290,7 @@ func (c DunConfig) FreeName(base, u string) string {
 // or /model on any client, or to a role's saved pick, from /config or the
 // TUI's roles window (reset, effort).
 type ProviderOp struct {
-	Op    string `json:"op"` // login (replaces one of the same name), logout, use, rename, reset, effort, account_zdr, zdr_field
+	Op    string `json:"op"` // login (replaces one of the same name), logout, use, rename, reset, effort, account_zdr, gateway
 	Name  string `json:"name"`
 	Kind  string `json:"kind,omitempty"` // login: "" or "openai", the only kind so far
 	URL   string `json:"url,omitempty"`
@@ -307,10 +310,9 @@ type ProviderOp struct {
 	// AccountZDR is account_zdr's value for the provider Name: whether
 	// its account has zero data retention (ProviderConfig.AccountZDR).
 	AccountZDR bool `json:"account_zdr,omitempty"`
-	// ZDRField is zdr_field's value for the provider Name: whether it is a
-	// gateway that takes and enforces the ZDR request field
-	// (ProviderConfig.ZDRField).
-	ZDRField bool `json:"zdr_field,omitempty"`
+	// Gateway is gateway's value for the provider Name: "corrallm",
+	// "provider-fields", or "" none (ProviderConfig.Gateway).
+	Gateway string `json:"gateway,omitempty"`
 }
 
 // ApplyProviderOp changes the logged-in providers and says what it did. It
@@ -354,7 +356,7 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 		}
 		if exists {
 			p.AccountZDR = old.AccountZDR // a login again is the same account
-			p.ZDRField = old.ZDRField
+			p.Gateway = old.Gateway
 		}
 		_, loggedIn := cfg.Active()
 		wasDefault := exists && cfg.ActiveName() == name
@@ -413,20 +415,24 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 		} else {
 			msg = name + ": no zero data retention vouched for this account"
 		}
-	case "zdr_field":
+	case "gateway":
 		if _, ok := cfg.Named(name); !ok {
 			return "", errors.New("not logged in to " + name)
+		}
+		g, err := ParseGateway(op.Gateway)
+		if err != nil {
+			return "", err
 		}
 		cfg.Providers = cfg.ProviderList()
 		for i := range cfg.Providers {
 			if cfg.Providers[i].Name == name {
-				cfg.Providers[i].ZDRField = op.ZDRField
+				cfg.Providers[i].Gateway = g
 			}
 		}
-		if op.ZDRField {
-			msg = name + ": a gateway that enforces zero data retention (dun sends it the ZDR field)"
+		if g != "" {
+			msg = name + ": a " + g + " gateway that enforces zero data retention (dun sends it the ZDR fields)"
 		} else {
-			msg = name + ": not marked as taking the ZDR field"
+			msg = name + ": no gateway named (corrallm is still known by its model list)"
 		}
 	case "rename":
 		p, ok := cfg.Named(name)

@@ -83,26 +83,29 @@ func TestAccountZDROp(t *testing.T) {
 	}
 }
 
-// zdr_field marks a provider a gateway that takes the ZDR field; a login
+// gateway names a provider a gateway that takes the ZDR fields; a login
 // again keeps it.
-func TestZDRFieldOp(t *testing.T) {
+func TestGatewayOp(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	if _, err := ApplyProviderOp(ProviderOp{Op: "login", Name: "gw", URL: "https://gw.example.com/v1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ApplyProviderOp(ProviderOp{Op: "zdr_field", Name: "gw", ZDRField: true}); err != nil {
+	if _, err := ApplyProviderOp(ProviderOp{Op: "gateway", Name: "gw", Gateway: "provider-fields"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ApplyProviderOp(ProviderOp{Op: "login", Name: "gw", URL: "https://gw.example.com/v1"}); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := LoadConfig().Named("gw"); !p.ZDRField {
+	if p, _ := LoadConfig().Named("gw"); p.Gateway != GatewayProviderFields {
 		t.Fatalf("not kept: %+v", p)
 	}
-	if _, err := ApplyProviderOp(ProviderOp{Op: "zdr_field", Name: "gw"}); err != nil {
+	if _, err := ApplyProviderOp(ProviderOp{Op: "gateway", Name: "gw", Gateway: "none"}); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := LoadConfig().Named("gw"); p.ZDRField {
+	if p, _ := LoadConfig().Named("gw"); p.Gateway != "" {
 		t.Fatal("not turned off")
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "gateway", Name: "gw", Gateway: "litellm"}); err == nil {
+		t.Fatal("a gateway that is none of them was taken")
 	}
 }

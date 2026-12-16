@@ -14,14 +14,17 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 )
 
-// The ZDR field on a gateway's requests (docs/dun-acp.md "The data policy
-// (as built)"). agentkit v0.51 writes OpenRouter's `provider: {"zdr":
-// true, "data_collection": "deny"}` only for OpenRouter; a gateway that
-// reads the same field and enforces it (corrallm) would get requests that
-// do not ask, and may serve a cloud model that keeps data. Until agentkit
-// has an option for it (asked for), dun puts the field on itself, here and
-// only here: withField is the one seam, swapped for agentkit's option when
-// it lands.
+// The ZDR fields on a gateway's requests (docs/dun-acp.md "The data
+// policy (as built)"). agentkit v0.51 writes OpenRouter's `provider:
+// {"zdr": true, "data_collection": "deny"}` only for OpenRouter; a gateway
+// that reads the same fields and enforces them (corrallm) would get
+// requests that do not ask, and may serve a cloud model that keeps data.
+// Until agentkit's option lands (v0.52: Client.Gateway =
+// llm.GatewayCorrallm or llm.GatewayProviderFields, the fields merged into
+// the body and the request not refused), dun puts the fields on itself,
+// here and only here: setGateway is the one seam, and maps 1:1 to
+// `c.Gateway = llm.Gateway(GatewayOf(p))` then (store:false on the openai
+// dialect is agentkit's already, under any policy with AccountZDR).
 //
 // It wraps the client's HTTP transport. agentkit keeps its *http.Client
 // unexported, so withField reaches it by reflection; a later agentkit
@@ -29,13 +32,14 @@ import (
 // not vouch for the gateway, so agentkit refuses before sending (fail
 // closed, and TestGatewayRequestCarriesField says so).
 
-// withField makes every request c sends to provider p, while c asks for a
-// policy and p is a gateway (Gateway), carry the field: zdr and
+// setGateway makes every request c sends to provider p, while c asks for
+// a policy and p is a gateway (gatewayLive), carry the fields: zdr and
 // data_collection deny under ZDR, data_collection deny under no training.
 // Both are read on each request: a client whose policy is off (the
-// person's confirmed "Use it without ZDR") sends nothing extra. It reports
-// whether the field could be put on c.
-func withField(c *llm.Client, p dunconfig.ProviderConfig) bool {
+// person's confirmed "Use it without ZDR") sends nothing extra, and a
+// gateway known only after c was built (a corrallm that was down) gets
+// them. It reports whether the fields could be put on c.
+func setGateway(c *llm.Client, p dunconfig.ProviderConfig) bool {
 	if p.Kind == dunconfig.ProviderPeer {
 		return false // its owner's /p-zdr/ route asks; not a gateway here
 	}
@@ -69,7 +73,7 @@ func clientHTTP(c *llm.Client) *http.Client {
 	return hc
 }
 
-// fieldTransport is withField's wrapper.
+// fieldTransport is setGateway's wrapper.
 type fieldTransport struct {
 	base http.RoundTripper
 	c    *llm.Client
@@ -78,7 +82,7 @@ type fieldTransport struct {
 
 func (t *fieldTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	policy := t.c.DataPolicy
-	if req.Method != http.MethodPost || req.Body == nil || policy == llm.DataPolicyUnset || !Gateway(t.p) {
+	if req.Method != http.MethodPost || req.Body == nil || policy == llm.DataPolicyUnset || !gatewayLive(t.p) {
 		return t.base.RoundTrip(req)
 	}
 	body, err := io.ReadAll(req.Body)

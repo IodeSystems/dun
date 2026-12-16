@@ -46,12 +46,13 @@ func withResolve(t *testing.T, m map[string][]string) {
 // withGateways answers gatewayAt from m (an address not in it is no
 // gateway), with nothing kept from an earlier list.
 func withGateways(t *testing.T, m map[string]bool) {
-	old := gatewayAt
+	old, oldA := gatewayAt, gatewayAnswered
 	gatewayAt = func(base, _ string) bool { return m[base] }
+	gatewayAnswered = gatewayAt
 	for u := range m {
 		dunconfig.ForgetFacts(u)
 	}
-	t.Cleanup(func() { gatewayAt = old })
+	t.Cleanup(func() { gatewayAt, gatewayAnswered = old, oldA })
 }
 
 // Honours: a provider on this machine counts only when it is a plain
@@ -76,12 +77,12 @@ func TestHonours(t *testing.T) {
 		{p("http://127.0.0.1:8111/v1"), true},
 		{p("http://localhost:8111/v1"), true},
 		{p("http://[::1]:8111/v1"), true},
-		{p("http://127.0.0.1:8112/v1"), true},    // corrallm on loopback: a gateway
+		{p("http://127.0.0.1:8112/v1"), true},      // corrallm on loopback: a gateway
 		{p("http://192.168.1.160:8111/v1"), false}, // the LAN: not by itself
 		{p("http://192.168.1.161:8111/v1"), true},  // corrallm on the LAN
 		{p("http://100.101.1.2/v1"), false},        // an overlay's address
 		{p("https://llm.home.example/v1"), false},
-		{dunconfig.ProviderConfig{URL: "https://gw.example.com/v1", ZDRField: true}, true},
+		{dunconfig.ProviderConfig{URL: "https://gw.example.com/v1", Gateway: "provider-fields"}, true},
 		{dunconfig.ProviderConfig{URL: "http://192.168.1.160:8111/v1", AccountZDR: true}, true},
 		{p("https://api.example.com/v1"), false},
 		{p("https://mixed.example/v1"), false},

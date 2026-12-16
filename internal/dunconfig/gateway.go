@@ -1,6 +1,7 @@
 package dunconfig
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -14,8 +15,27 @@ import (
 // upstream call. corrallm is one, known by its /v1/models: every entry is
 // owned_by "corrallm". Its entries may carry `zdr` (true or false: whether
 // that model, or lane, may serve a ZDR request); an older corrallm sends
-// none, and nothing is marked. Any other gateway is marked by hand
-// (ProviderConfig.ZDRField).
+// none, and nothing is marked. Any gateway may be named by hand
+// (ProviderConfig.Gateway).
+
+// The gateways a provider may be named (ProviderConfig.Gateway), as
+// agentkit's coming llm.GatewayCorrallm and llm.GatewayProviderFields.
+const (
+	GatewayCorrallm       = "corrallm"
+	GatewayProviderFields = "provider-fields"
+)
+
+// ParseGateway reads a gateway as typed: corrallm, provider-fields, or
+// "" (none, off, false) none named.
+func ParseGateway(s string) (string, error) {
+	switch v := strings.ToLower(strings.TrimSpace(s)); v {
+	case "", "none", "off", "false":
+		return "", nil
+	case GatewayCorrallm, GatewayProviderFields:
+		return v, nil
+	}
+	return "", fmt.Errorf("gateway %q: want %s, %s or none", s, GatewayCorrallm, GatewayProviderFields)
+}
 
 // corrallmOwner is corrallm's owned_by on every /v1/models entry.
 const corrallmOwner = "corrallm"
@@ -27,6 +47,9 @@ type ModelFacts struct {
 	// NoZDR is the models a gateway's list says cannot serve a ZDR
 	// request (`"zdr": false`); nil when it says nothing.
 	NoZDR map[string]bool
+	// Unanswered: no list came (GatewayAt's ask failed), so Gateway false
+	// says only "not known"; kept unansweredTTL.
+	Unanswered bool
 }
 
 type factsEntry struct {
@@ -39,8 +62,13 @@ var (
 	facts   = map[string]factsEntry{}
 )
 
-// factsTTL is how long a list's facts are kept before GatewayAt asks again.
-const factsTTL = 5 * time.Minute
+// factsTTL is how long a list's facts are kept before GatewayAt asks again;
+// unansweredTTL how long a failed ask is (a gateway that was down is asked
+// again soon, not taken for a plain server for minutes).
+const (
+	factsTTL      = 5 * time.Minute
+	unansweredTTL = 15 * time.Second
+)
 
 // factsProbeTimeout bounds GatewayAt's own ask: a gateway on the person's
 // machines answers at once.
@@ -59,7 +87,11 @@ func FactsAt(base string) (ModelFacts, bool) {
 	factsMu.Lock()
 	defer factsMu.Unlock()
 	e, ok := facts[factsKey(base)]
-	if !ok || time.Since(e.at) > factsTTL {
+	ttl := factsTTL
+	if e.f.Unanswered {
+		ttl = unansweredTTL
+	}
+	if !ok || time.Since(e.at) > ttl {
 		return ModelFacts{}, false
 	}
 	return e.f, true
@@ -67,7 +99,7 @@ func FactsAt(base string) (ModelFacts, bool) {
 
 // GatewayAt says base is corrallm: from the last model list (kept five
 // minutes), else asked now (GET /v1/models with key). An endpoint that
-// does not answer is not one, and the answer is kept as the list's.
+// does not answer is not one for now; that is kept briefly (Unanswered).
 func GatewayAt(base, key string) bool {
 	if strings.TrimSpace(base) == "" {
 		return false
@@ -75,9 +107,27 @@ func GatewayAt(base, key string) bool {
 	if f, ok := FactsAt(base); ok {
 		return f.Gateway
 	}
+	return askGateway(base, key)
+}
+
+// GatewayAnswered is GatewayAt that takes no failed ask for an answer: a
+// request about to go to base asks again (it is up, or the request fails
+// too), so a corrallm that was down is never sent a request without the
+// fields as a plain server's.
+func GatewayAnswered(base, key string) bool {
+	if strings.TrimSpace(base) == "" {
+		return false
+	}
+	if f, ok := FactsAt(base); ok && !f.Unanswered {
+		return f.Gateway
+	}
+	return askGateway(base, key)
+}
+
+func askGateway(base, key string) bool {
 	ids, _ := AskModels(&http.Client{Timeout: factsProbeTimeout}, base, key)
 	if len(ids) == 0 {
-		recordFacts(base, ModelFacts{})
+		recordFacts(base, ModelFacts{Unanswered: true})
 		return false
 	}
 	f, _ := FactsAt(base)

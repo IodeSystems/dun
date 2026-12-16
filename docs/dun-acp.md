@@ -4589,12 +4589,17 @@ retention, always asked".
     private, overlay, or a name resolving only there) is asked
     (`dunconfig.GatewayAt`, GET `/v1/models` with its key). A provider at a
     public address is never probed with its key to find out: until a list
-    has shown it, mark it.
-  - **marked by hand**: `zdr_field: true` on the provider in
-    `config.json`; the `ProviderOp` `{"op": "zdr_field", "name":
-    "<provider>", "zdr_field": true|false}` (the engine's providers
-    control, as `account_zdr`); the gateway's `POST /setup-model` takes
-    `zdrField` (absent: keep what is saved) and answers with it. A login
+    has shown it, name it. A failed ask is kept fifteen seconds and is
+    never taken for an answer by a request about to go: a corrallm that
+    was down when its client was built gets the fields once it is up.
+  - **named by hand**: `gateway: "corrallm"` or `gateway:
+    "provider-fields"` (any gateway enforcing the same fields) on the
+    provider in `config.json`, as agentkit v0.52's `llm.GatewayCorrallm` /
+    `llm.GatewayProviderFields` will spell them; the `ProviderOp` `{"op":
+    "gateway", "name": "<provider>", "gateway":
+    "corrallm"|"provider-fields"|"none"}` (the engine's providers control,
+    as `account_zdr`); the gateway's `POST /setup-model` takes `gateway`
+    (absent: keep what is saved; "" none) and answers with it. A login
     again keeps it.
 - **The field on the wire** (`internal/datapolicy/field.go`, the one seam):
   agentkit v0.51 writes the field only for OpenRouter, so dun wraps each
@@ -4607,7 +4612,10 @@ retention, always asked".
   client unexported, so the seam reaches it by reflection; if a later
   agentkit moves it, the seam says so in the log and the gateway is not
   vouched for (agentkit refuses rather than send a request that does not
-  ask). It goes when agentkit's own option for the field lands.
+  ask). `setGateway` maps 1:1 to agentkit v0.52's `Client.Gateway =
+  llm.Gateway(<kind>)`; then the AccountZDR it sets for a gateway (v0.51's
+  only way past the gate) goes, and AccountZDR means the account (or a
+  plain local server) again, with no fields.
 - **A gateway's per-model mark**: when corrallm's `/v1/models` entries
   carry `zdr` (true or false: whether that model or lane may serve a ZDR
   request), a `zdr: false` model is marked "no ZDR" in the picker (the TUI's
