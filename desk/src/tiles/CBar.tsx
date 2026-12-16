@@ -1,17 +1,20 @@
 // The composer's bar (docs/dun-acp.md, "The composer's bar"): its items
-// left of a spacer (and those marked right, after it), then the "⋮" menu
+// left of a spacer (those marked mid between two spacers, those marked
+// right after them), then the "⋮" menu
 // (it opens over the bar's width, anchored at its right)
 // holding what does not fit, then Stop and Send, which always stay. The
 // bar measures itself and each item (a ResizeObserver) and cbar.ts decides
 // what fits, with hysteresis.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { fit, shapeAt, step, stops, type BarItem, type Row, type Step, type Widths } from "./cbar";
+import { fit, hostOf, inMore, shapeAt, step, stops, type BarItem, type Row, type Step, type Widths } from "./cbar";
 
 /** Widths for an item not measured yet (it has always been in the menu). */
-const guess = (key: string) => (key.endsWith("~c") ? 44 : key.startsWith("cfg:") || key === "run" || key === "mode" ? 110 : key === "usage" ? 120 : 26);
+const guess = (key: string) => (key.endsWith("~c") ? 44 : key === "jobs" ? 160 : key === "usage" ? 80 : 34);
 
-export function CBar({ items, steps, end }: { items: (BarItem & { right?: boolean })[]; steps: Step[]; end: ReactNode }) {
+export type Placed = BarItem & { right?: boolean; mid?: boolean };
+
+export function CBar({ items, steps, end }: { items: Placed[]; steps: Step[]; end: ReactNode }) {
   const bar = useRef<HTMLDivElement>(null);
   const widths = useRef(new Map<string, number>());
   const avail = useRef(0);
@@ -28,7 +31,8 @@ export function CBar({ items, steps, end }: { items: (BarItem & { right?: boolea
       more: widths.current.get("~more") ?? 26,
       gap: parseFloat(bar.current ? getComputedStyle(bar.current).columnGap : "") || 4,
     };
-    const next = fit(avail.current, items.map((i) => i.key), steps, w, Math.min(n, steps.length));
+    const mids = items.filter((i) => i.mid).map((i) => i.key);
+    const next = fit(avail.current, items.map((i) => i.key), steps, w, Math.min(n, steps.length), mids);
     if (next !== n) setN(next);
   }, []);
 
@@ -75,21 +79,31 @@ export function CBar({ items, steps, end }: { items: (BarItem & { right?: boolea
   useLayoutEffect(decide, [sig, decide]);
 
   const shape = shapeAt(steps, Math.min(n, steps.length));
+  const more = new Set(inMore(shape));
   const part = (it: BarItem) => {
     if (shape.menu.has(it.key)) return null;
     const c = shape.compact.has(it.key) && it.compact;
     const key = c ? it.key + "~c" : it.key;
+    const draw = c ? it.compact : it.bar;
+    const extra = typeof draw === "function" ? items.filter((i) => shape.menu.has(i.key) && hostOf(shape, i.key) === it.key).flatMap((i) => i.rows) : [];
     return (
       <span key={key} className="cItem" data-ci={key} ref={watch(key)}>
-        {c ? it.compact : it.bar}
+        {typeof draw === "function" ? draw(extra) : draw}
       </span>
     );
   };
-  const rows = items.filter((i) => shape.menu.has(i.key)).flatMap((i) => i.rows);
+  const rows = items.filter((i) => more.has(i.key)).flatMap((i) => i.rows);
+  const mids = items.filter((i) => i.mid && !shape.menu.has(i.key));
   return (
     <div className="cBar" ref={barRef}>
-      {items.filter((i) => !i.right).map(part)}
+      {items.filter((i) => !i.right && !i.mid).map(part)}
       <span className="grow" />
+      {mids.length > 0 && (
+        <>
+          {mids.map(part)}
+          <span className="grow" />
+        </>
+      )}
       {items.filter((i) => i.right).map(part)}
       {rows.length > 0 && (
         <span className="cItem" data-ci="~more" ref={watch("~more")}>
@@ -120,8 +134,28 @@ type View = Row | { kind: "back"; label: string };
  *  working as it does on the bar. ↑ ↓ (Home, End) move, Enter, Space or →
  *  open a sub-list (a select's choices) or choose, ← or Esc go back out
  *  of a sub-list, Esc closes and puts the focus back on ⋮; Tab or a click
- *  away closes. */
-export function MoreMenu({ rows }: { rows: Row[] }) {
+ *  away closes. The bar's icon menus (the computer, done when) are the
+ *  same menu behind their own button: icon, label (its aria-label, the
+ *  value in it), and the menu anchored at the icon (right: its right
+ *  edge) instead of the bar's. */
+export function MoreMenu({
+  rows,
+  icon,
+  label = "More",
+  title = "More: what does not fit on the bar",
+  name,
+  badge,
+  right,
+}: {
+  rows: Row[];
+  icon?: ReactNode;
+  label?: string;
+  title?: string;
+  name?: string; // the menu's own label, when not the button's
+  badge?: ReactNode; // drawn inside the button after the icon: a count, a dot
+  right?: boolean;
+}) {
+  const own = !!icon;
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState<number[]>([]);
   const [at, setAt] = useState(-1);
@@ -220,15 +254,15 @@ export function MoreMenu({ rows }: { rows: Row[] }) {
   };
 
   return (
-    <span className="tmenuBox cMoreBox" ref={box}>
+    <span className={"tmenuBox" + (own ? "" : " cMoreBox")} ref={box}>
       <button
         ref={btn}
         type="button"
-        className="cIcon cMore"
-        aria-label="More"
+        className={"cIcon" + (own ? (badge ? " cWide" : "") : " cMore") + (open ? " on" : "")}
+        aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="More: what does not fit on the bar"
+        title={title}
         onClick={() => (open ? close(false) : openAt(false))}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -237,10 +271,12 @@ export function MoreMenu({ rows }: { rows: Row[] }) {
           }
         }}
       >
-        <IconKebab />
+        {icon ?? <IconKebab />}
+        {badge}
       </button>
+      {open && <div className="cDim" aria-hidden="true" onClick={() => close(false)} />}
       {open && (
-        <div className="tmenu cMoreMenu" role="menu" aria-label={sub ? sub.label : "More"} tabIndex={-1} ref={menu} onKeyDown={key}>
+        <div className={"tmenu " + (own ? "cPopMenu" + (right ? " cRight" : "") : "cMoreMenu")} role="menu" aria-label={sub ? sub.label : (name ?? label)} tabIndex={-1} ref={menu} onKeyDown={key}>
           {view.map((r, i) => {
             const on = { "data-i": i, tabIndex: i === at ? 0 : -1, onClick: () => choose(i), onMouseEnter: () => stopsAt.includes(i) && setAt(i) };
             switch (r.kind) {
@@ -266,6 +302,7 @@ export function MoreMenu({ rows }: { rows: Row[] }) {
                 return (
                   <button key={i} type="button" role="menuitem" disabled={r.disabled} {...on}>
                     <span className="cMoreLabel">{r.label}</span>
+                    {r.hint && <span className="cMoreHint">{r.hint}</span>}
                   </button>
                 );
               case "check":
@@ -273,6 +310,7 @@ export function MoreMenu({ rows }: { rows: Row[] }) {
                   <button key={i} type="button" role={r.radio ? "menuitemradio" : "menuitemcheckbox"} aria-checked={r.checked} disabled={r.disabled} {...on}>
                     <span className="tmenuMark">{r.radio ? (r.checked ? "●" : "○") : r.checked ? "✓" : ""}</span>
                     <span className="cMoreLabel">{r.label}</span>
+                    {r.hint && <span className="cMoreHint">{r.hint}</span>}
                   </button>
                 );
               case "info":

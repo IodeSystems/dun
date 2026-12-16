@@ -132,6 +132,41 @@ export interface Phases {
   at?: number; // when the desk got it (ms): a start that says nothing for long is not shown (phasesStatus)
 }
 
+/** A background job of the session (dun's, session_info_update's
+ *  _meta.dun.jobs): its command, state, when it started and ended, its
+ *  exit code, who started it ("main" or "child N"), the step it is at. */
+export interface Job {
+  id: number;
+  cmd: string;
+  state: "running" | "done" | "failed" | "stopped";
+  started: string; // RFC 3339
+  ended?: string;
+  exit?: number;
+  owner: string;
+  step?: string;
+}
+
+const jobStates = new Set(["running", "done", "failed", "stopped"]);
+
+/** The jobs a session_info_update carries: the whole list (running and
+ *  those ended in the last ten minutes), [] for none; undefined when it
+ *  says nothing of them (the key absent: no change). A job it cannot read
+ *  is left out. */
+export function toJobs(u: any): Job[] | undefined {
+  const list = u?._meta?.dun?.jobs;
+  if (!Array.isArray(list)) return undefined;
+  const out: Job[] = [];
+  for (const j of list) {
+    if (!j || typeof j !== "object" || typeof j.id !== "number" || typeof j.cmd !== "string" || !jobStates.has(j.state) || typeof j.started !== "string") continue;
+    const job: Job = { id: j.id, cmd: j.cmd, state: j.state, started: j.started, owner: typeof j.owner === "string" && j.owner ? j.owner : "main" };
+    if (typeof j.ended === "string" && j.ended) job.ended = j.ended;
+    if (typeof j.exit === "number") job.exit = j.exit;
+    if (typeof j.step === "string" && j.step) job.step = j.step;
+    out.push(job);
+  }
+  return out;
+}
+
 /** The phases in a session_info_update's _meta, if it carries them. */
 export function toPhases(u: any): Phases | undefined {
   const m = u?._meta?.["dun/phases"];
@@ -236,6 +271,7 @@ export interface Session {
   config: ConfigOption[]; // the session's config options (model, effort, …)
   configBusy?: string[]; // options whose set_config_option is on its way (a model switch takes a while)
   usage?: Usage; // the last usage_update: context and cost
+  jobs?: Job[]; // its background jobs (session_info_update's _meta.dun.jobs); undefined until dun sends them
   // dun's start, phase by phase, and the last turn's work before its first
   // model request (session_info_update's _meta "dun/phases"; docs/acp.md).
   startup?: Phases;
@@ -631,6 +667,8 @@ function step(d: Draft, u: any) {
       return;
     case "session_info_update": {
       d.s.title = u.title ?? d.s.title;
+      const jobs = toJobs(u);
+      if (jobs) d.s.jobs = jobs;
       const ph = toPhases(u);
       // A start that is not done, after a turn, is stale (a bridge before
       // 2026-12-11 sent the one held at session/new at the first prompt,

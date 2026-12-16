@@ -48,7 +48,6 @@
 .phone .cField textarea { min-height: 0; max-height: 30dvh; }
 .phone .cSend { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
 .phone .cSend svg, .phone .cIcon svg { width: 20px; height: 20px; }
-.phone .cMode { min-height: 36px; }
 .phone .cX { min-height: 32px; min-width: 32px; }
 .phone .askButtons button, .phone .loc { min-height: 44px; }
 .phone .loc { font-size: var(--fs-sm); }
@@ -154,3 +153,21 @@
 .phone .tfailMark, .phone .tfailStep { min-height: 44px; min-width: 44px; }
 .phone .tchip { line-height: 24px; padding: 0 10px; border-radius: 13px; }
 .phone .tmenu button { min-height: 44px; }
+
+/* The composer on the phone (docs/mockups/composer-mobile.html): one field
+   and one 44px row flush to the bottom (the home bar's inset below it).
+   The icons' menus and panels open as a sheet just above the composer,
+   over the dimmed log; a tap on the dim closes it. */
+.phone .cField { padding: 2px 4px max(0px, env(safe-area-inset-bottom)) var(--sp-3); }
+.phone .cField textarea { padding-top: 6px; }
+.phone .cBar { min-height: 44px; gap: 0; margin-left: -8px; position: static; }
+.phone .cBar .tmenuBox { position: static; }
+.phone .cIcon { width: 44px; height: 44px; }
+.phone .cIcon.cWide { width: auto; padding: 0 8px; }
+.phone .cUsage { height: 44px; }
+.phone .cJobs { min-height: 44px; }
+.phone .cDim { display: block; position: absolute; left: 0; right: 0; bottom: 100%; height: 100dvh; z-index: 19; background: rgba(5, 4, 2, .55); }
+.phone .cBar .tmenu, .phone .cBar .cPop { left: 0; right: 0; bottom: 100%; width: auto; max-width: none; transform: none; max-height: 70dvh; overflow-y: auto; border: 0; border-radius: 14px 14px 0 0; background: var(--panel); padding: 10px var(--sp-4) var(--sp-4); box-shadow: 0 -10px 30px rgba(0, 0, 0, .5); font-size: var(--fs-md); }
+.phone .cModelList li, .phone .cChoices button { min-height: 44px; align-items: center; }
+/* Send's ring: how full the context is. */
+.phone .cSend.ctx::before { content: ""; position: absolute; inset: -2px; border-radius: 50%; pointer-events: none; background: conic-gradient(var(--accent) 0 var(--ctx), var(--line2) var(--ctx) 100%); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px)); }

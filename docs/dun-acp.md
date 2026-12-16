@@ -849,10 +849,10 @@ Carl 2026-12-10: "16pt font, no armor or lame gutters and embed the send
 button. Long press on the send is file upload, also DND should work."
 
 - One field with no frame around it and a thin margin, its text 16px; it
-  grows with what is typed up to about a third of the screen. The mode
-  select sits small at its bottom left, Send (an arrow in a circle) at its
-  bottom right, with Stop to its left while the agent works (Messages
-  while the agent works, below).
+  grows with what is typed up to about a third of the screen. The row of
+  icons under it (The composer's bar, below) ends in Send (an arrow in a
+  circle) at its bottom right; while the agent works and nothing is typed
+  Stop stands in Send's place (Messages while the agent works, below).
 - **Attaching**: a long press on Send (450ms; a ring fills while held)
   opens the file picker; files dropped anywhere on the session, or pasted
   into the field, attach too. Attached files show as chips (an image's
@@ -887,65 +887,98 @@ rule is `caretOnClick` in desk/src/tiles/clickfocus.ts.
 
 Carl 2026-12-11: "on thin session views, the bottom bar gets absolutely
 overlapped with things in it, trippledot more collapse?" and "the three
-dots are vertical too".
+dots are vertical too". Carl 2026-12-15: "we put too much crap in it":
+the row goes by icon (the mockups: `docs/mockups/composer.html`, the
+desktop, and `docs/mockups/composer-mobile.html`, the phone).
+
+**The row**, left to right (`desk/src/tiles/Composer.tsx`, the pure part
+in `desk/src/tiles/composer.ts`):
+
+- **The computer** (a monitor): one menu with Files and Terminal in the
+  session's folder and the session's Browser when it holds one. On the
+  desktop the **tool calls** menu and the **MCP** plug follow as their own
+  icons; on the phone they are rows of the computer's menu.
+- **Background jobs** take the middle: one quiet line per running job
+  (`◐ make e2e · 4m`), a count (`◐ 2`) when narrow and on the phone,
+  nothing when none runs. A click lists them all (command, time, owner,
+  step, a failure's exit), the ones ended lately too. They come from
+  dun's `session_info_update` `_meta.dun.jobs` (the whole list each time;
+  the key absent: no change; `[]`: none), parsed in `session.ts` `toJobs`.
+- **Done when** (a check): Run until's choices with what each means, and
+  the turn cap a step in ("Turn cap: 20 ›"); an agent's own modes when it
+  has no mode option. The cap's turns are a small count inside the
+  button; an amber dot while a goal waits for the next message.
+- **The weight** (a kettlebell): the model as a type-ahead (a field that
+  filters by any part of a choice's name or group; ↑ ↓ move, Enter picks,
+  Esc closes), thinking as a short choice list under it, any other
+  option of the agent's after that.
+- **The plan**: its entries, `done/total` inside the button, an amber dot
+  while the agent asks the person something. Not drawn for an empty plan.
+- **Context and cost**, just before Send: the whole percent (14px), then
+  the tokens used to three digits (47.2k, 263k, 1.05M) over the cost
+  ($0.31), 11px. On the phone a thin ring round Send says how full the
+  context is too.
+- **Send** at the right; while a turn runs and nothing is typed, **Stop**
+  stands in its place (typing brings Send back, which queues; ⌘↵ / Ctrl+↵
+  is still Send now).
+
+An icon with nothing behind it is not drawn (an agent with no Run until,
+no plan, no settings). Each icon's tooltip and label say its value
+("Done when: Run until goal · 20 turns", "Model and thinking: … · medium",
+"Plan: 4 of 7 done"); nothing opens by itself. On the desktop a menu or
+panel opens above its icon; on the phone as a sheet just above the
+composer over the dimmed log, which a tap closes. The list menus (the
+computer, done when) are the ⋮ menu's (`MoreMenu`) behind their own icon,
+with its keys. The composer's padding is about 10px 12px 2px on the
+desktop; on the phone it is one field and one 44px row flush to the
+bottom (the home bar's inset under it).
 
 The bar under the field (`desk/src/tiles/CBar.tsx`, the decision in
 `desk/src/tiles/cbar.ts`) never overlaps, shrinks or wraps: each item keeps
 its own width, and what does not fit moves into a **⋮ menu** (three
 stacked dots, `aria-label="More"`, `aria-haspopup="menu"`) just left of
-Stop and Send, which always stay.
+Send, which always stays.
 
 - **Measuring**: one ResizeObserver watches the bar's width, each item,
-  the ⋮ button and the end (Stop, Send); a width is kept per item, so an
+  the ⋮ button and the end (Send or Stop); a width is kept per item, so an
   item in the menu is counted at the width it last had on the bar. Before
   the first paint and when the items change, the bar decides from what is
   measured then, so it is never drawn overflowing. A container query was
-  not enough: what fits depends on the items (a model's name, whether a
-  browser is held), not on fixed breakpoints. Below a 200px tile (a
-  desk tile is at least 400 px, so a narrow pop-out or window) a
-  container query on the session takes the composer's padding and makes Send and Stop 28px, so ⋮, Stop
-  and Send still fit down to a 120px tile.
-- **The order the bar gives things up in** (`stepsFor`): the usage meter
-  goes compact (a ring and the percentage, the rest in its tooltip); then
-  into the menu go the agent's other settings (last first), Run until,
-  the mode select, the second and later pickers (effort), the MCP plug,
-  the tool calls' menu, the usage meter, the first picker (the model), the
-  browser chip, the terminal, the files. The bar takes the fewest steps
-  that fit; the order is strict (a small item does not jump ahead of a
-  larger one), so the bar reads the same at every width. With the fake
-  agent's settings (model, thinking, Run until, a boolean): at a 900px
-  tile all of it with the usage compact; at 600 Run until and the boolean
-  in ⋮; at 420 thinking too; at 320 files, terminal and the model; at 260
-  and 200 files and terminal; at 120 files (⋮ alone while it works).
+  not enough: what fits depends on the items (a job's command, whether a
+  plan is held), not on fixed breakpoints. Below a 200px tile a container
+  query on the session takes the composer's padding and makes Send 28px.
+- **The order the bar gives things up in** (`stepsFor`): the jobs' lines
+  go to a count, the context and cost to the percent; the MCP plug and
+  the tool calls' menu move into the computer's menu (a step's `into`:
+  their rows join that menu while the computer is on the bar); then into
+  ⋮ go the plan, done when, the context and cost, the jobs, the weight,
+  and last the computer (with what it took in). The bar takes the fewest
+  steps that fit; the order is strict, so the bar reads the same at every
+  width.
 - **Hysteresis**: a step is taken back (an item comes out of the menu or
   out of its compact form) only with 24px to spare (`slack`), so a tile
   dragged across a boundary does not flicker an item in and out.
 - **The menu**: a labelled row per item given up, in the bar's order:
-  "Files in …", "Terminal in …", "Tool calls: grouped ›", "Browser: page",
-  "MCP servers & rules", "Model: … ›", "Thinking: … ›", "Run until: … ›",
-  "At most turns: … ›", a boolean as a check, "Mode: … ›", and "Usage: 82k /
-  200k (41%) · ≈ $0.25" as text. A row with › opens its choices in the
-  menu's place (a "‹ Model" row heads them), the current one focused;
-  choosing one does what the bar's control does and closes the menu.
-  Keys: ↑ ↓ Home End move (round, past text and disabled rows), Enter,
-  Space or → open or choose, ← or Esc go back out of a sub-list, Esc closes
-  and puts the focus back on ⋮, Tab or a click away closes. ↓ or ↑ on ⋮
-  opens it at the first or last row. It opens over the bar, anchored at
-  its right, never wider than the bar. It reuses the tool calls' menu's
+  "Files", "Terminal", "Browser", "Tool calls: grouped ›", "MCP servers &
+  rules", "Background jobs: 2 running ›", "Run until: … ›", "Turn cap: …
+  ›", "Model: … ›", "Thinking: … ›", "Plan: 4/7 ›", and "Usage: 82k / 200k
+  (41%) · ≈ $0.25" as text. A row with › opens its choices in the menu's
+  place (a "‹ Model" row heads them), the current one focused; choosing
+  one does what the bar's control does and closes the menu. Keys: ↑ ↓
+  Home End move (round, past text and disabled rows), Enter, Space or →
+  open or choose, ← or Esc go back out of a sub-list, Esc closes and puts
+  the focus back on its button, Tab or a click away closes. ↓ or ↑ on ⋮
+  opens it at the first or last row. It reuses the tool calls' menu's
   look (`.tmenu`).
-- **The phone** keeps its own bar (no plug, settings or usage there: the
-  session's sheet has them) and fits the same way.
-- Tests: `desk/src/tiles/cbar.test.ts` (the order, the widths a shape
-  needs, what fits, the hysteresis band, a sweep down and up that changes
-  only at boundaries), `desk/src/tiles/more.test.tsx` (the menu's button,
-  its keys, a model picked from its choices, Esc, Tab and a click away).
-  Checked in headless Chrome against a gateway with the fake agent's
-  settings and usage: a session tile at 900, 600, 420, 320, 260, 200 and
-  120px, and the phone at 390 and 320, every bar item's rect pairwise
-  without overlap and inside the bar and the tile, on one line; a sweep
-  900 → 120 → 900 two pixels at a time with no overlap and no shape seen
-  again in the same direction; the model switched and the MCP window
-  opened from ⋮ at 260; Stop and Send at 120 while the agent works.
+- Tests: `desk/src/tiles/cbar.test.ts` (the order, folding into the
+  computer, the widths a shape needs, what fits, the hysteresis band, a
+  sweep down and up), `desk/src/tiles/more.test.tsx` (the menu's keys),
+  `desk/src/tiles/composer.test.ts` (the three-digit numbers, the cost,
+  the jobs' lines and their parse, which icons a session draws and what
+  they say, the type-ahead's filter, Stop for Send) and
+  `desk/src/tiles/composerbar.test.tsx` (the row drawn in a session tile:
+  its icons and labels, the phone's computer menu, done when, Stop and
+  Send, a model picked by typing).
 
 ### A new desk build
 
@@ -1871,7 +1904,7 @@ rather than its own pixel values.
   the rail and the phone's title bar, 20px in the drawer; an agent's letter
   is 18px (24 on the empty desk) in a grey square. A tool card's kind
   (TOOL, RUN, READ, EDIT) is an 11px uppercase label with no box, and
-  "done" is `--faint`; the message bar's icons are 17px in 30px buttons.
+  "done" is `--faint`; the message bar's icons are 19px in 34px buttons.
 - **The phone** sets the scale on `.phone` — tight (person 2026-12-14, the
   phone density mockups): `--fs-body` 15px and less air around the prose;
   every input stays 16px (`--fs-input`, so iOS does not zoom); `--fs-md`
@@ -2437,10 +2470,10 @@ and `BrowserChip.tsx`.
   and "You are driving · <agent> connected" after Take over; then Give
   to… and Take over or Give back. The window's border is the owner's
   colour while it has one.
-- **The session window's chip**: in its message bar, the page its browser
-  is at, in its colour; a click shows the window (opening it beside the
-  session if this desk does not show it). None while the session holds
-  no window.
+- **The session window's row**: "Browser" and the page its browser is at,
+  in the computer menu of its message bar (The composer's bar); choosing
+  it shows the window (opening it beside the session if this desk does
+  not show it). None while the session holds no window.
 - **Tests**: `browserowner_test.go`, with two (and three) sessions of the
   fake agent on a real headless browser: each gets its own window, one's
   tools refused on the other's (navigate, read, click), a hand-over to a
@@ -3739,12 +3772,13 @@ Notes on the rows:
 
 - **Config options** (`configOptions` from `session/new` or
   `session/load`, and `config_option_update`) render by category: `model`
-  and `thought_level` as pickers in the message bar (grouped options as
-  optgroups; a value's description as its tooltip); `mode` and dun's
-  `_turn_cap` together as "Run until … · at most N turns"; the rest after
-  them, booleans as checkboxes. dun's mode shows "goal: next message"
-  while `_meta.dun.goalPending` says the goal waits for the next prompt.
-  With no `mode` option the old modes select (`session/set_mode`) stays.
+  and `thought_level` behind the message bar's weight icon (the model a
+  type-ahead, thinking a choice list; the agent's other options after
+  them); `mode` and dun's `_turn_cap` behind its done-when check (The
+  composer's bar). dun's mode shows an amber dot and "The next message
+  you send is the goal" while `_meta.dun.goalPending` says the goal waits
+  for the next prompt. With no `mode` option the old modes
+  (`session/set_mode`) are in the done-when menu.
 - **Setting** goes through `session/set_config_option`; the picker
   changes at once and shows a spinner until the answer (a model switch can
   take minutes). An error reverts that picker and shows a toast. The
@@ -3754,10 +3788,10 @@ Notes on the rows:
   desk attaching later sees them.
 - **Usage** (`usage_update {size, used, cost}`): a context meter (green,
   then amber from 70%, red from 90%) and the cost, "≈" when
-  `_meta.estimate`. On the desktop it is in the message bar (a ring and
-  the percentage on a narrow bar, then in its ⋮ menu: The composer's
-  bar); on the
-  phone, tapping the session's title opens a sheet with the usage and the
+  `_meta.estimate`. It is in the message bar just before Send (the percent
+  over the tokens and cost; the percent alone on a narrow bar, then in
+  its ⋮ menu: The composer's bar); on the phone also a ring round Send,
+  and tapping the session's title opens a sheet with the usage and the
   settings. The side bar's tooltip for a session adds the cost. Usage is
   in the log, so a reload shows it.
 

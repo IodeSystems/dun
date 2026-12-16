@@ -29,8 +29,6 @@
 .cfg.busy select { opacity: 0.6; }
 .cfgBool { font-size: var(--fs-ui); color: var(--muted); }
 .cfgName { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
-.cfgRun { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-.cfgRun .cfg select { max-width: 7em; }
 .cfgPending { font-size: var(--fs-xs); color: var(--wait); border: 1px dashed var(--wait); border-radius: 8px; padding: 0 6px; white-space: nowrap; }
 .cfgSpin { width: 10px; height: 10px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: cfgSpin 0.8s linear infinite; }
 @keyframes cfgSpin { to { transform: rotate(360deg); } }

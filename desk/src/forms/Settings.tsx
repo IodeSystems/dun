@@ -1,7 +1,7 @@
 // A session's settings (its config options: model, thinking, Run until,
-// any agent's own) and its usage (the context meter and the cost). On the
-// desktop they sit in the message bar; on the phone in the session's
-// sheet, opened from its title in the top bar.
+// any agent's own) and its usage (the context meter and the cost). In the
+// message bar they are behind its icons (tiles/Composer.tsx); on the
+// phone also all in the session's sheet, opened from its title.
 
 import { sessionName } from "../hosts";
 import { useEffect } from "react";
@@ -9,7 +9,7 @@ import type { ConfigOption, Session } from "../session";
 import * as store from "../store";
 import { costText, currentName, goalPending, grouped, layoutConfig, meter, tokens } from "./settings";
 import { openMCP } from "../mcp/MCPPanel";
-import type { BarItem, Row } from "../tiles/cbar";
+import type { Row } from "../tiles/cbar";
 import "./forms.css";
 
 function Picker({ o, skey, label }: { o: ConfigOption; skey: string; label?: boolean }) {
@@ -48,30 +48,6 @@ function Picker({ o, skey, label }: { o: ConfigOption; skey: string; label?: boo
       </select>
       {busy && <span className="cfgSpin" aria-label="switching" />}
     </label>
-  );
-}
-
-/** Run until … · at most N turns: the mode and dun's turn cap together. */
-function RunUntil({ mode, cap, skey }: { mode?: ConfigOption; cap?: ConfigOption; skey: string }) {
-  if (!mode && !cap) return null;
-  const pending = goalPending(mode);
-  return (
-    <span className="cfgRun" title={[mode?.description, cap?.description].filter(Boolean).join("\n")}>
-      {mode && (
-        <>
-          <span className="cfgName">{mode.name}</span>
-          <Picker o={mode} skey={skey} />
-          {pending && <span className="cfgPending" title="The next message you send is the goal">goal: next message</span>}
-        </>
-      )}
-      {cap && (
-        <>
-          <span className="cfgName">· at most</span>
-          <Picker o={cap} skey={skey} />
-          <span className="cfgName">turns</span>
-        </>
-      )}
-    </span>
   );
 }
 
@@ -116,25 +92,6 @@ export function configRow(o: ConfigOption, skey: string, busy: boolean, name = o
     for (const c of cs) rows.push({ kind: "check", radio: true, label: c.name, checked: c.value === o.current, onSelect: () => void store.setConfig(skey, o.id, c.value) });
   }
   return { kind: "sub", label: name, value: busy ? "switching…" : currentName(o), disabled: busy, rows };
-}
-
-/** The settings as items of the message bar (desktop), in its order: the
- *  pickers ("cfg:<id>"), Run until ("run"), the rest ("cfg:<id>"); and
- *  the pickers' ids (the bar keeps the first, the model, longest). */
-export function configItems(s: Session): { items: BarItem[]; pickers: string[] } {
-  if (s.config.length === 0) return { items: [], pickers: [] };
-  const l = layoutConfig(s.config);
-  const busy = (o: ConfigOption) => s.configBusy?.includes(o.id) ?? false;
-  const one = (o: ConfigOption): BarItem => ({ key: "cfg:" + o.id, bar: <Picker o={o} skey={s.key} />, rows: [configRow(o, s.key, busy(o))] });
-  const items = l.pickers.map(one);
-  if (l.mode || l.cap)
-    items.push({
-      key: "run",
-      bar: <RunUntil mode={l.mode} cap={l.cap} skey={s.key} />,
-      rows: [...(l.mode ? [configRow(l.mode, s.key, busy(l.mode))] : []), ...(l.cap ? [configRow(l.cap, s.key, busy(l.cap), "At most turns")] : [])],
-    });
-  items.push(...l.rest.map(one));
-  return { items, pickers: l.pickers.map((o) => o.id) };
 }
 
 /** The usage as a row of the "⋮" menu: "Usage: 12k / 262k · $0.42". */
