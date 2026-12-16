@@ -18,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -356,7 +357,7 @@ type asInfo struct {
 // server names. wwwAuthenticate is the 401's; empty probes for it.
 func (c *Client) discover(ctx context.Context, wwwAuthenticate string) (asInfo, error) {
 	if c.spec.Issuer != "" {
-		md, err := mcpauth.FetchAuthServerMetadata(ctx, c.hc, c.spec.Issuer)
+		md, err := mcpauth.FetchAuthServerMetadata(ctx, c.hc, c.spec.Issuer, reach(c.spec.Issuer, c.spec.Issuer)...)
 		if err != nil {
 			return asInfo{}, fmt.Errorf("issuer %s: %w", c.spec.Issuer, err)
 		}
@@ -380,17 +381,14 @@ func (c *Client) discover(ctx context.Context, wwwAuthenticate string) (asInfo, 
 			return asInfo{}, err
 		}
 	}
-	prm, err := mcpauth.FetchResourceMetadata(ctx, c.hc, mdURL, "")
+	prm, err := mcpauth.FetchResourceMetadata(ctx, c.hc, mdURL, c.url, reach(c.url, mdURL)...)
 	if err != nil {
 		return asInfo{}, fmt.Errorf("%s names no authorization server (%w) — set oauth.issuer to log in with a provider directly", c.id, err)
-	}
-	if prm.Resource != "" && !coversResource(prm.Resource, c.url) {
-		return asInfo{}, fmt.Errorf("%s describes resource %q, not %s — refusing to send a login for one server to another", mdURL, prm.Resource, c.url)
 	}
 	if len(prm.AuthorizationServers) == 0 {
 		return asInfo{}, fmt.Errorf("%s lists no authorization_servers — set oauth.issuer", mdURL)
 	}
-	md, err := mcpauth.FetchAuthServerMetadata(ctx, c.hc, prm.AuthorizationServers[0])
+	md, err := mcpauth.FetchAuthServerMetadata(ctx, c.hc, prm.AuthorizationServers[0], reach(c.url, prm.AuthorizationServers[0])...)
 	if err != nil {
 		return asInfo{}, err
 	}
@@ -408,13 +406,45 @@ func (c *Client) discover(ctx context.Context, wwwAuthenticate string) (asInfo, 
 	return asInfo{md: md, resource: c.resourceParam(resource), scopes: scopes}, nil
 }
 
-// coversResource: the metadata's resource is the server's URL, or a prefix of
-// it on a path boundary (a server may describe its whole origin). Trailing
-// slashes are not significant — servers disagree about them.
-func coversResource(resource, serverURL string) bool {
-	r, u := strings.TrimSuffix(resource, "/"), strings.TrimSuffix(serverURL, "/")
-	return r == u || strings.HasPrefix(u, r+"/")
+// reach is what one discovery fetch may reach beyond the public internet.
+// agentkit's discovery refuses loopback and private addresses, since a
+// server's metadata chooses the next URL fetched and could point it at any
+// service on this machine or its network. A fetch may go to loopback only
+// when the configured URL (the MCP server's, or the issuer) is loopback
+// too, and to a private address only on the configured host itself: a
+// localhost or LAN setup still logs in, and its metadata cannot pivot to
+// another port here or another host there.
+func reach(configured, fetched string) []mcpauth.Option {
+	c, f := hostOf(configured), hostOf(fetched)
+	switch {
+	case f == "" || c == "":
+		return nil
+	case loopback(f) && loopback(c):
+		return []mcpauth.Option{mcpauth.AllowLoopback()}
+	case f == c:
+		if a, err := netip.ParseAddr(f); err == nil && a.IsPrivate() {
+			return []mcpauth.Option{mcpauth.AllowPrivate()}
+		}
+	}
+	return nil
 }
+
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
+
+func loopback(h string) bool {
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	a, err := netip.ParseAddr(h)
+	return err == nil && a.IsLoopback()
+}
+
 
 // resourceParam applies the spec's resource setting to the discovered one.
 func (c *Client) resourceParam(discovered string) string {
