@@ -319,6 +319,12 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string) error {
 	}
 	defer peers.Close()
 	srv.SetPeers(PeerOps(peers))
+	// Providers and MCP servers shared between hosts (share.go).
+	if share, err := openShare(l.home, peers); err != nil {
+		fmt.Fprintf(os.Stderr, "dund: sharing: %v\n", err)
+	} else {
+		defer share.Close()
+	}
 	// The HTTP listener (web.go): web.json decides; the flag seeds it.
 	webSt, seeded, err := effectiveWeb(l.home, httpAddr)
 	if err != nil {
