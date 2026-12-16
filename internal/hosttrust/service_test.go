@@ -284,6 +284,29 @@ func TestTheOldRunsFileIsImported(t *testing.T) {
 	if runs, err := s.Runs(ctx, nil); err != nil || len(runs) != 1 {
 		t.Fatalf("after a cut-short import: %+v %v", runs, err)
 	}
+	// The retry itself is Import's nil: the store holds exactly these runs.
+	if err := s.st.Import(ctx, rs); err != nil {
+		t.Fatalf("Import again of the same runs: %v", err)
+	}
+	// A store that moved on (a run decided since) is ErrConflict; the old
+	// file is renamed all the same.
+	if err := s.Deny(ctx, v.ID, "not now", "carl"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.Import(ctx, rs); !errors.Is(err, trust.ErrConflict) {
+		t.Fatalf("Import into a store that moved on: %v", err)
+	}
+	_ = s.Close()
+	if err := writeJSON(filepath.Join(f.home, LegacyStoreFile), rs); err != nil {
+		t.Fatal(err)
+	}
+	s = f.open(t)
+	if r, _ := s.Run(ctx, v.ID, nil); r.State != trust.StateRejected {
+		t.Fatalf("the stale file was imported over a decision: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(f.home, LegacyStoreFile)); !os.IsNotExist(err) {
+		t.Fatalf("the stale file is left: %v", err)
+	}
 	if _, err := os.Stat(filepath.Join(f.home, LegacyStoreFile)); !os.IsNotExist(err) {
 		t.Fatalf("the old file is left: %v", err)
 	}

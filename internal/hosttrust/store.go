@@ -39,9 +39,11 @@ func openStore(home string) (*trust.FileStore, error) {
 // importLegacy seeds st with LegacyStoreFile's runs (trust's
 // FileStore.Import: all or none, each keeping its Version), then renames
 // the file to LegacyStoreFile+".imported" (kept, not deleted: the runs as
-// they were, should the import be questioned). A store that holds runs
-// already (ErrConflict) is an earlier import whose rename was cut short:
-// the file is renamed.
+// they were, should the import be questioned). Import is idempotent: a
+// retry after a crash between it and the rename (the store holds exactly
+// these runs) answers nil. ErrConflict is a store that has moved on since
+// (a run decided after the import): the old file is stale, and is renamed
+// all the same.
 func importLegacy(home string, st *trust.FileStore) error {
 	p := filepath.Join(home, LegacyStoreFile)
 	b, err := os.ReadFile(p)
