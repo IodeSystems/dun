@@ -129,11 +129,23 @@ export function doneWhen(l: ConfigLayout, modes: Mode[], mode: string | undefine
 
 /** A model choice's "no ZDR" mark and the question asked before it is
  *  used (dun's _meta.dun on the choice; docs/dun-acp.md "The data
- *  policy"), or null when it honours zero data retention. */
-export function noZdr(c: ConfigChoice): { mark: string; warn: string } | null {
+ *  policy"), or null when it honours zero data retention. blessed: the
+ *  person blessed it ("no ZDR · blessed"): still marked, used unasked. */
+export function noZdr(c: ConfigChoice): { mark: string; warn: string; blessed: boolean } | null {
   const d = c.meta?.dun;
   if (typeof d?.noZdr !== "string" || !d.noZdr) return null;
-  return { mark: d.noZdr, warn: typeof d.warn === "string" && d.warn ? d.warn : `${c.name} can't honour zero data retention` };
+  return { mark: d.noZdr, warn: typeof d.warn === "string" && d.warn ? d.warn : `${c.name} can't honour zero data retention`, blessed: d.blessed === true };
+}
+
+/** A pick that is asked about first: a model marked no ZDR that the person did not bless. */
+export function asksFirst(c: ConfigChoice | undefined): { mark: string; warn: string; blessed: boolean } | null {
+  const nz = c ? noZdr(c) : null;
+  return nz && !nz.blessed ? nz : null;
+}
+
+/** The session runs off ZDR because the person blessed the model in use (_meta.dun.blessed on the model option). */
+export function blessedOf(models: ConfigOption[]): boolean {
+  return models.some((o) => o.meta?.dun?.blessed === true);
 }
 
 /** The session's data state, from the model option's _meta.dun.data:
@@ -148,8 +160,8 @@ export function dataOf(models: ConfigOption[]): "zdr" | "off" | undefined {
 }
 
 /** The Data row's words. */
-export function dataLine(data: "zdr" | "off", model: string): string {
-  return data === "zdr" ? "Data: zero retention" : `Data: not zero retention, on ${model} (your choice)`;
+export function dataLine(data: "zdr" | "off", model: string, blessed = false): string {
+  return data === "zdr" ? "Data: zero retention" : `Data: not zero retention, on ${model} (${blessed ? "blessed" : "your choice"})`;
 }
 
 /** The weight: the model and thinking pickers, and any other option of
@@ -161,6 +173,8 @@ export interface Weight {
   rest: ConfigOption[];
   label: string;
   data?: "zdr" | "off";
+  /** Off because the person blessed the model in use. */
+  blessed?: boolean;
 }
 
 export function weightOf(l: ConfigLayout): Weight | null {
@@ -169,9 +183,10 @@ export function weightOf(l: ConfigLayout): Weight | null {
   if (models.length + levels.length + l.rest.length === 0) return null;
   const vals = [...models, ...levels].map(currentName);
   const data = dataOf(models);
-  if (data === "off") vals.push("no ZDR");
+  const blessed = data === "off" && blessedOf(models);
+  if (data === "off") vals.push(blessed ? "no ZDR · blessed" : "no ZDR");
   const label = (models.length ? "Model and thinking" : levels.length ? "Thinking" : "Settings") + (vals.length ? ": " + vals.join(" · ") : "");
-  return { models, levels, rest: l.rest, label, data };
+  return { models, levels, rest: l.rest, label, data, blessed };
 }
 
 /** The plan icon's count and what it says; null for an empty plan. */

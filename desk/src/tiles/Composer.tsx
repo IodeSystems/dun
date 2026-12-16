@@ -17,7 +17,7 @@ import { MoreMenu } from "./CBar";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
 import type { Row } from "./cbar";
-import { dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, running, usageNums, type DoneWhen, type Weight } from "./composer";
+import { asksFirst, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, running, usageNums, type DoneWhen, type Weight } from "./composer";
 
 const Svg = ({ children }: { children: ReactNode }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -210,7 +210,8 @@ export function CheckMenu({ s, d }: { s: Session; d: DoneWhen }) {
  *  of their name or group; ↑ ↓ move, Enter picks, Esc closes. A model
  *  marked "no ZDR" (it cannot honour zero data retention) is asked about
  *  first: Cancel, or "Use it without ZDR", the person's confirmation of
- *  that pick (docs/dun-acp.md "The data policy"). */
+ *  that pick (docs/dun-acp.md "The data policy"); one the person blessed
+ *  ("no ZDR · blessed") is used at once. */
 export function ModelPick({ o, skey, busy }: { o: ConfigOption & { type: "select" }; skey: string; busy: boolean }) {
   const [q, setQ] = useState("");
   const [ask, setAsk] = useState<{ value: string; warn: string } | null>(null);
@@ -227,7 +228,7 @@ export function ModelPick({ o, skey, busy }: { o: ConfigOption & { type: "select
   const pick = (v: string) => {
     if (busy) return;
     const c = o.choices.find((x) => x.value === v);
-    const nz = c && v !== o.current ? noZdr(c) : null;
+    const nz = v !== o.current ? asksFirst(c) : null;
     if (nz) {
       setAsk({ value: v, warn: nz.warn });
       return;
@@ -358,7 +359,7 @@ export function WeightPop({ s, w }: { s: Session; w: Weight }) {
           {[...w.levels, ...w.rest].map((o) => (
             <Choices key={o.id} o={o} skey={s.key} busy={busy(o)} />
           ))}
-          {w.data && <span className={"cPopData" + (w.data === "off" ? " off" : "")}>{dataLine(w.data, w.models[0] ? currentName(w.models[0]) : "this model")}</span>}
+          {w.data && <span className={"cPopData" + (w.data === "off" ? " off" : "")}>{dataLine(w.data, w.models[0] ? currentName(w.models[0]) : "this model", w.blessed)}</span>}
           {u && <span className="cPopFoot">{u.title}</span>}
         </>
       )}

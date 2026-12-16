@@ -10,7 +10,7 @@ import * as store from "../store";
 import { costText, currentName, goalPending, grouped, layoutConfig, meter, tokens } from "./settings";
 import { openMCP } from "../mcp/MCPPanel";
 import type { Row } from "../tiles/cbar";
-import { noZdr } from "../tiles/composer";
+import { asksFirst, noZdr } from "../tiles/composer";
 import "./forms.css";
 
 function Picker({ o, skey, label }: { o: ConfigOption; skey: string; label?: boolean }) {
@@ -30,7 +30,7 @@ function Picker({ o, skey, label }: { o: ConfigOption; skey: string; label?: boo
   const known = o.choices.some((c) => c.value === o.current);
   const pick = (v: string) => {
     const c = o.choices.find((x) => x.value === v);
-    const nz = c && v !== o.current ? noZdr(c) : null;
+    const nz = v !== o.current ? asksFirst(c) : null;
     if (nz) setAsk({ value: v, warn: nz.warn });
     else void store.setConfig(skey, o.id, v);
   };
@@ -122,7 +122,7 @@ export function configRow(o: ConfigOption, skey: string, busy: boolean, name = o
       // A model that can't honour zero data retention is asked about
       // first, as the composer's picker does: one step in, the warning,
       // then Cancel and Use it without ZDR (the primary last).
-      const nz = c.value !== o.current ? noZdr(c) : null;
+      const nz = c.value !== o.current ? asksFirst(c) : null;
       if (nz) {
         rows.push({
           kind: "sub",
@@ -136,7 +136,8 @@ export function configRow(o: ConfigOption, skey: string, busy: boolean, name = o
         });
         continue;
       }
-      rows.push({ kind: "check", radio: true, label: c.name, checked: c.value === o.current, onSelect: () => void store.setConfig(skey, o.id, c.value) });
+      // A blessed one is used at once, its mark kept ("no ZDR · blessed").
+      rows.push({ kind: "check", radio: true, label: c.name, hint: noZdr(c)?.mark, checked: c.value === o.current, onSelect: () => void store.setConfig(skey, o.id, c.value) });
     }
   }
   return { kind: "sub", label: name, value: busy ? "switching…" : currentName(o), disabled: busy, rows };

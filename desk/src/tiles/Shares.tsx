@@ -1,7 +1,7 @@
 // Sharing between hosts, drawn (docs/dun-acp.md "Sharing between hosts";
 // Carl's mockup, docs/mockups/routing.html): the Share… dialog on the
-// owner (with which hosts, the models, a daily cap per host, the ZDR
-// vouch, and, on an owner in a system, the system's approval: the owner
+// owner (with which hosts, the models, a daily cap per host, the owner's
+// ZDR answer, and, on an owner in a system, the system's approval: the owner
 // drafts the offer, relay/Approve.tsx approves it; Stop sharing is the
 // withdrawal, approved the same way), the Use
 // on <host>… dialog on the host offered it (scope: every session, one
@@ -16,6 +16,7 @@ import * as store from "../store";
 import { Approve } from "../relay/Approve";
 import {
   applyLocal,
+  dataWords,
   edgeLabel,
   fetchShares,
   mapData,
@@ -40,6 +41,7 @@ import {
   type Shares,
   type UseForm,
   type UseScope,
+  type ZdrTerms,
 } from "./shares";
 import "./shares.css";
 
@@ -71,8 +73,8 @@ export interface ShareReq {
   kind: ShareKind;
   name: string;
   offer?: MadeOffer;
-  /** The provider is on the owner's loopback. */
-  local?: boolean;
+  /** The owner's ZDR answer for the provider, by its own config (its /host row); undefined, an older host that does not say. */
+  terms?: ZdrTerms;
   /** The hosts it can be offered to: the owner's paired hosts. */
   peers: string[];
   /** The owner is in a system (its /shares says so): the offer is the system's change, approved here; else it is recorded on the owner. */
@@ -149,7 +151,8 @@ function Fr({ k, children }: { k: string; children: ReactNode }) {
 // ---- Share…
 
 function ShareDialog({ r }: { r: ShareReq }) {
-  const [f, setF] = useState<ShareForm>(() => shareFormOf(r.kind, r.name, r.offer, r.local));
+  const [f, setF] = useState<ShareForm>(() => shareFormOf(r.kind, r.name, r.offer));
+  const terms = r.terms ?? (r.offer && (r.offer.zdrHow !== undefined || r.offer.zdr !== undefined) ? r.offer : undefined);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [stopping, setStopping] = useState(false);
@@ -216,11 +219,7 @@ function ShareDialog({ r }: { r: ShareReq }) {
             </span>
           </Fr>
           <Fr k="Data">
-            <span>Every call asks for zero data retention; {r.owner} refuses what it can't honour.</span>
-            <label className="shChk">
-              <input type="checkbox" checked={f.zdr} onChange={(e) => put({ zdr: e.target.checked })} />
-              {r.owner} vouches {r.name} keeps no data{r.local ? " (it runs on this machine)" : ""}
-            </label>
+            <span>{dataWords(r.owner, terms)}</span>
           </Fr>
         </>
       )}
@@ -353,7 +352,7 @@ function UseDialog({ r }: { r: UseReq }) {
       )}
       {o.kind === "provider" && (
         <Fr k="Terms">
-          <span>{[o.models?.length ? o.models.join(", ") : "all its models", o.capUSD ? `cap ${usd(o.capUSD)}/day` : "", zdrWords(o.zdr)].filter(Boolean).join(" · ")}</span>
+          <span>{[o.models?.length ? o.models.join(", ") : "all its models", o.capUSD ? `cap ${usd(o.capUSD)}/day` : "", zdrWords(o)].filter(Boolean).join(" · ")}</span>
         </Fr>
       )}
       <Fr k="Runs">

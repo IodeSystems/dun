@@ -30,6 +30,8 @@
 .hwShare { opacity: 0; background: none; border: 0; padding: 0; font: inherit; font-size: var(--fs-sm); color: var(--accent); cursor: pointer; white-space: nowrap; }
 .hwRow:hover .hwShare, .hwShare:focus-visible { opacity: 1; }
 .hwShare.shown { opacity: 1; }
+.hwActs { display: flex; gap: 10px; align-items: center; }
+.hwBlessAsk .hwT { white-space: normal; }
 .hwRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; }
 .hwRow:hover { background: var(--hover); }
 .hwRow > .hwR:hover:not(:disabled) { background: none; }

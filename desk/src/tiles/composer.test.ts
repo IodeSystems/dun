@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { applyUpdate, newSession, toJobs, toConfig, type Job } from "../session";
 import { layoutConfig } from "../forms/settings";
-import { composerIcons, dataLine, dataOf, doneWhen, elapsed, endKind, filterChoices, jobDetail, jobLine, noZdr, planIcon, running, shortCost, sig3, usageNums, weightOf } from "./composer";
+import { asksFirst, composerIcons, dataLine, dataOf, doneWhen, elapsed, endKind, filterChoices, jobDetail, jobLine, noZdr, planIcon, running, shortCost, sig3, usageNums, weightOf } from "./composer";
 
 describe("sig3: tokens to three significant digits", () => {
   it.each([
@@ -226,7 +226,12 @@ describe("zero data retention marks", () => {
     expect(noZdr({ value: "x", name: "x", meta: { dun: { noZdr: "no ZDR", warn: "x can't honour zero data retention: p may keep this session's data" } } })).toEqual({
       mark: "no ZDR",
       warn: "x can't honour zero data retention: p may keep this session's data",
+      blessed: false,
     });
+    const b = { value: "x", name: "x", meta: { dun: { noZdr: "no ZDR · blessed", blessed: true, warn: "w" } } };
+    expect(noZdr(b)).toEqual({ mark: "no ZDR · blessed", warn: "w", blessed: true });
+    expect(asksFirst(b)).toBeNull(); // blessed: used unasked
+    expect(asksFirst({ value: "y", name: "y", meta: { dun: { noZdr: "no ZDR" } } })).not.toBeNull();
     expect(noZdr({ value: "x", name: "x", meta: { dun: { noZdr: "no ZDR" } } })!.warn).toBe("x can't honour zero data retention");
     expect(noZdr({ value: "x", name: "x" })).toBeNull();
   });
@@ -241,5 +246,10 @@ describe("zero data retention marks", () => {
   it("says the Data line", () => {
     expect(dataLine("zdr", "m")).toBe("Data: zero retention");
     expect(dataLine("off", "m")).toBe("Data: not zero retention, on m (your choice)");
+    expect(dataLine("off", "m", true)).toBe("Data: not zero retention, on m (blessed)");
+    // A blessed model in use: the weight still marks it off (the dot), and says it was blessed.
+    const blessed = toConfig([{ id: "model", name: "Model", category: "model", type: "select", currentValue: "a", _meta: { dun: { data: "off", blessed: true } }, options: [{ value: "a", name: "a" }] }]);
+    const w = weightOf(layoutConfig(blessed))!;
+    expect([w.data, w.blessed, w.label]).toEqual(["off", true, "Model and thinking: a · no ZDR · blessed"]);
   });
 });
