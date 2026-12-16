@@ -172,7 +172,7 @@ describe("a row shows signals only", () => {
     expect([...acts.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["gamma: more", "Remove gamma from the list"]);
     click(acts.querySelector("button")!);
     expect(getUi().menu?.key).toBe("box/fake/s3");
-    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "Close…", "Delete…"]);
+    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "Rename…", "Close…", "Delete…"]);
   });
 
   it("shows the line under the name as the setting says: names only, while active (the default), always", () => {
@@ -231,7 +231,7 @@ describe("the row's menu", () => {
   it("opens on a right-click with Open, Remove from list, Close…, Delete…", () => {
     act(() => root.render(<Rows />));
     act(() => void rowBtn("s3").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 })));
-    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "Close…", "Delete…"]);
+    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "Rename…", "Close…", "Delete…"]);
     expect(document.activeElement?.textContent).toBe("Open");
   });
 
@@ -239,7 +239,7 @@ describe("the row's menu", () => {
     act(() => root.render(<Rows />));
     rowBtn("s1").focus();
     key(rowBtn("s1"), "F10", true);
-    expect(items()).toEqual(["Show", "Favorite", "Remove from list", "Close…", "Delete…"]); // s1 has a window
+    expect(items()).toEqual(["Show", "Favorite", "Remove from list", "Rename…", "Close…", "Delete…"]); // s1 has a window
     key(document.activeElement!, "ArrowDown");
     expect(document.activeElement?.textContent).toBe("Favorite");
     key(document.activeElement!, "End");
@@ -371,5 +371,43 @@ describe("a finished plan's row", () => {
     expect(rowBtn("s3").querySelector(".navSnip.done")!.textContent).toBe("Plan done");
     expect(rowBtn("s3").getAttribute("aria-label")).toBe("gamma · fake @ box · closed, plan done");
     expect(rowBtn("s1").querySelector(".navDot")).toBeNull(); // idle, no plan: nothing
+  });
+});
+
+describe("renaming a session from its menu", () => {
+  it("makes its name a field: Enter renames it on its host, Esc leaves it as it was", async () => {
+    const posted: any[] = [];
+    const was = globalThis.fetch;
+    globalThis.fetch = (async (u: any, init?: RequestInit) => {
+      if (String(u).includes("sessions/rename")) {
+        posted.push(JSON.parse(String(init?.body)));
+        return new Response('{"title":"x"}', { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+    try {
+      act(() => root.render(<Rows />));
+      click(row("s3").querySelector(".navActs button")!);
+      click([...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent === "Rename…")!);
+      const field = () => row("s3").querySelector<HTMLInputElement>('input[aria-label="Rename gamma"]');
+      expect(field()).not.toBeNull();
+      expect(field()!.value).toBe("gamma");
+      key(field()!, "Escape");
+      expect(field()).toBeNull();
+      expect(posted).toEqual([]);
+
+      click(row("s3").querySelector(".navActs button")!);
+      click([...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent === "Rename…")!);
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field()!, "  Gamma work ");
+        field()!.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      key(field()!, "Enter");
+      await flush();
+      expect(posted).toEqual([{ agent: "fake", sessionId: "s3", title: "Gamma work" }]);
+      expect(field()).toBeNull();
+    } finally {
+      globalThis.fetch = was;
+    }
   });
 });

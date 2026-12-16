@@ -4234,6 +4234,17 @@ loops are the gateway's".
   - The latest title wins, whoever gave it: an agent's own title after a
     dun_rename replaces it, in titles.json as well.
   - `dun_sessions` shows a session's title as its task.
+- **The person's rename** (2026-12-15: "no obvious way to rename
+  sessions"). It is the side bar's row menu's Rename…, which makes the
+  row's name a field: Enter renames, Esc leaves it. It goes to
+  `POST /sessions/rename {agent, sessionId, title}`, with the title kept as
+  dun_rename's is.
+  - A session the gateway holds is renamed as dun_rename renames it: in
+    its log, and on every desk.
+  - A session only in the logs gets its new title in titles.json, by
+    `person`, which `/sessions` reads.
+  - It also counts as the latest title, sent again after a load. An
+    agent's own later title still replaces it.
 - **The nudge.** A new session's first turn may end with no title. Then
   the gateway sends it one prompt: "[From dun-acp, not the person] Name
   this session for the task at hand: call dun_rename with a title of 3

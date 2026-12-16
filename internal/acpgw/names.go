@@ -108,7 +108,7 @@ func (t *titleStore) set(agent, sid, title, by string) error {
 	defer t.mu.Unlock()
 	t.loadLocked()
 	k := agent + ":" + sid
-	if old, ok := t.m[k]; by != "dun_rename" && (!ok || old.Title == title) {
+	if old, ok := t.m[k]; !kept(by) && (!ok || old.Title == title) {
 		return nil
 	}
 	t.m[k] = titleEntry{Title: title, By: by, At: time.Now().UTC()}
@@ -203,10 +203,35 @@ func (a *Agent) gatewayTitle(sid string) []msg {
 		return nil
 	}
 	e, ok := a.titles.get(a.Name, sid)
-	if !ok || e.By != "dun_rename" {
+	if !ok || !kept(e.By) {
 		return nil
 	}
 	return []msg{titleUpdate(sid, e.Title)}
+}
+
+// kept: a title the gateway gave (dun_rename's or the person's), which a
+// session/load's replay lacks, as against an agent's own, in its log.
+func kept(by string) bool { return by == "dun_rename" || by == "person" }
+
+// renameByPerson is the desk's Rename (POST /sessions/rename): a held
+// session as dun_rename names it (its log, its desks), and one only in the
+// logs in titles.json, which /sessions reads.
+func (a *Agent) renameByPerson(sid, title string) error {
+	a.mu.Lock()
+	held := a.sessions[sid] != nil && a.sessions[sid].info != nil
+	a.mu.Unlock()
+	if held {
+		if err := a.rename(sid, title); err != nil {
+			return err
+		}
+	}
+	if a.titles == nil {
+		if held {
+			return nil
+		}
+		return errors.New("this gateway keeps no titles (no home)")
+	}
+	return a.titles.set(a.Name, sid, title, "person")
 }
 
 // ---- the nudge

@@ -119,7 +119,7 @@ export function Switcher() {
         detail: snip,
         cwd: s.cwd,
         home: store.homeOf(s.host, st),
-        find: `${s.cwd} ${s.agent} ${s.host}`,
+        find: `${s.cwd} ${s.agent} ${s.host} ${s.id}`, // and its id: a session found by the id a log or a link names
         status: r.status,
         rank: sessionRank[r.status],
         at: at.get(r.key),
@@ -137,7 +137,7 @@ export function Switcher() {
           dim: r.dim,
           cwd: l.cwd,
           home: store.homeOf(l.host, st),
-          find: `${l.cwd} ${l.agent} ${l.host} ${l.dund || l.listed ? sourceText(l) : ""}`,
+          find: `${l.cwd} ${l.agent} ${l.host} ${l.sessionId} ${l.dund || l.listed ? sourceText(l) : ""}`,
           rank: r.rank,
           at: Date.parse(l.updated) || 0,
           run: (how) => openPrevious(l, how), // SessionList.tsx: asks first for one open elsewhere

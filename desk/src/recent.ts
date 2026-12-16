@@ -166,6 +166,22 @@ export async function cleanUpEmpty(host: string): Promise<number> {
   return Number(j.removed) || 0;
 }
 
+/**
+ * The person's rename of a session (POST /sessions/rename): an open one's
+ * title comes back on its socket, as an agent's own; the list is read again
+ * for one only in the logs.
+ */
+export async function renameSession(host: string, agent: string, sessionId: string, title: string): Promise<void> {
+  const r = await gwFetch(hostPath(host, "sessions/rename"), {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agent, sessionId, title }),
+  });
+  if (!r.ok) throw new Error(`${r.status} ${(await r.text()).trim()}`);
+  await refreshLogged(host, true);
+}
+
 /** Asks host for the next page of dund's sessions ("More…"). */
 export async function moreDund(host: string): Promise<void> {
   dundAsk = { ...dundAsk, [host]: (dundAsk[host] ?? DUND_PAGE) + DUND_PAGE };

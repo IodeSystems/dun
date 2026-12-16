@@ -7,6 +7,7 @@
 // word for the first everywhere: Remove. The menu opens on a right-click,
 // a long press, Shift+F10 or the Menu key.
 
+import { renameSession } from "../recent";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { statusWord } from "../sessions";
 import { CloseSession } from "../close/CloseAsk";
@@ -24,6 +25,7 @@ export interface RowUi {
   ask: { key: string; kind: AskKind } | null;
   swiped: string | null; // the row slid open to show Remove
   menu: { key: string; x: number; y: number; back?: HTMLElement | null } | null;
+  renaming?: string | null; // the row whose name is a field (Rename…)
 }
 
 export type AskKind = "remove" | "close" | "delete";
@@ -221,6 +223,9 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
         </button>
       )}
       <div className="navSwipe" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
+        {u.renaming === n.key ? (
+          <RenameField n={n} />
+        ) : (
         <button
           className={"navRow navSess " + n.status + (n.current ? " on" : "") + (n.win ? "" : " closed") + (n.running ? "" : " gone")}
           onClick={() => (open ? setUi({ swiped: null }) : onOpen())}
@@ -251,6 +256,7 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
             <StatusDot status={n.status} done={done} />
           </span>
         </button>
+        )}
         <span className="navActs">
           <button
             className="navAct"
@@ -337,7 +343,65 @@ export function StatusDot({ status, done }: { status: NavSession["status"]; done
 // ---- the menu
 
 /**
- * A session's menu: Open (Show), Remove from list, Stop loop, Close…, Delete…. ↑ ↓ Home
+ * A row's name as a field (its menu's Rename…): Enter renames it on its
+ * host (recent.ts renameSession), Esc or a click away leaves it; an empty
+ * name changes nothing.
+ */
+function RenameField({ n }: { n: NavSession }) {
+  const [v, setV] = useState(n.title);
+  const [err, setErr] = useState("");
+  const done = useRef(false);
+  const leave = () => {
+    done.current = true;
+    setUi({ renaming: null });
+  };
+  const save = async () => {
+    const t = v.trim();
+    if (!t || t === n.title) return leave();
+    done.current = true;
+    try {
+      await renameSession(n.s.host, n.s.agent, n.s.id, t);
+      setUi({ renaming: null });
+    } catch (e) {
+      done.current = false;
+      setErr(String((e as Error).message ?? e));
+    }
+  };
+  return (
+    <div className="navRow navRename">
+      <input
+        aria-label={`Rename ${n.title}`}
+        autoFocus
+        autoComplete="off"
+        data-1p-ignore=""
+        data-lpignore="true"
+        maxLength={40}
+        value={v}
+        title={err || undefined}
+        aria-invalid={err ? true : undefined}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => {
+          setV(e.target.value);
+          setErr("");
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") {
+            e.preventDefault();
+            void save();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            leave();
+          }
+        }}
+        onBlur={() => !done.current && leave()}
+      />
+    </div>
+  );
+}
+
+/**
+ * A session's menu: Open (Show), Remove from list, Stop loop, Rename…, Close…, Delete…. ↑ ↓ Home
  * End move, Enter picks, Esc or Tab closes and gives the row the focus
  * back; a click outside closes it.
  */
@@ -386,6 +450,7 @@ export function SessMenu({ sessions, onOpen }: { sessions: NavSession[]; onOpen:
     ...(fi >= 0 && fi < favs.length - 1 ? [{ label: "Move down", run: pick(() => void moveFavorite(n.key, 1)) }] : []),
     ...(n.held ? [{ label: "Remove from list", run: pick(() => removeFromList(n)) }] : []),
     ...(n.held && n.s.loop ? [{ label: "Stop loop", run: pick(() => void store.stopLoop(n.key)) }] : []),
+    { label: "Rename…", run: pick(() => setUi({ renaming: n.key })) },
     { label: "Close…", run: pick(() => askIn(n, "close")) },
     { label: "Delete…", run: pick(() => askIn(n, "delete")), danger: true },
   ];

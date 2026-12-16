@@ -208,3 +208,5 @@
 @media (prefers-reduced-motion: reduce) { .navSwipe { transition: none; } }
 /* a down host in the drawer: Details… alone (its fixes are in it); its name keeps its room */
 .pDrawer .navFixes .hsLink:not(.hsMore) { display: none; }
+.navRename input { flex: 1; min-width: 0; padding: 0 2px; border: 0; border-radius: 0; background: transparent; outline: 0; box-shadow: inset 0 -1px var(--line2); }
+.navRename input[aria-invalid] { box-shadow: inset 0 -1px var(--bad, #c55); }

@@ -151,6 +151,43 @@ func (s *Server) serveSessionsCleanup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"removed": n})
 }
 
+// serveSessionsRename is the person's rename of a session: POST
+// {agent, sessionId, title}; an empty title is refused.
+func (s *Server) serveSessionsRename(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "POST", http.StatusMethodNotAllowed)
+		return
+	}
+	var b struct {
+		Agent     string `json:"agent"`
+		SessionID string `json:"sessionId"`
+		Title     string `json:"title"`
+	}
+	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b) != nil || b.SessionID == "" {
+		http.Error(w, "{agent, sessionId, title}", http.StatusBadRequest)
+		return
+	}
+	t := titleOfArg(b.Title)
+	if t == "" {
+		http.Error(w, "a title", http.StatusBadRequest)
+		return
+	}
+	a := s.agent(b.Agent)
+	if a == nil {
+		http.Error(w, "no agent "+b.Agent, http.StatusNotFound)
+		return
+	}
+	if err := a.renameByPerson(b.SessionID, t); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"title": t})
+}
+
 // loggedSessions is the logs /sessions lists, and those it leaves out as
 // empty.
 func (s *Server) loggedSessions() (out, empty []loggedSession) {

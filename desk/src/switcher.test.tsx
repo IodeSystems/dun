@@ -19,6 +19,15 @@ describe("the switcher's search", () => {
     expect(rowMatches("fake", sess)).toBe(true);
     expect(rowMatches("box", sess)).toBe(true);
   });
+  it("matches a session by its id, as a log or a link names it", () => {
+    const withId = { ...sess, find: sess.find + " 20261214-182324" };
+    expect(rowMatches("20261214-182324", withId)).toBe(true);
+    expect(rowMatches("182324", withId)).toBe(true);
+    // Both kinds of session row put the id in what is searched.
+    const src = readFileSync("src/Switcher.tsx", "utf8");
+    expect(src).toContain("${s.agent} ${s.host} ${s.id}`");
+    expect(src).toContain("${l.host} ${l.sessionId}");
+  });
   it("matches its last message by what it contains, not by scattered letters", () => {
     expect(rowMatches("idle tunnels", sess)).toBe(true);
     expect(rowMatches("zq", sess)).toBe(false);

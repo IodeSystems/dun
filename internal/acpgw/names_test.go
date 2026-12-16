@@ -3,6 +3,8 @@ package acpgw
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,6 +130,56 @@ func TestRename(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(home, "titles.json"))
 	if !strings.Contains(string(b), `"by": "agent"`) {
 		t.Fatalf("titles.json: %s", b)
+	}
+}
+
+// The person's rename (POST /sessions/rename, the desk's Rename): a held
+// session's desks see it and /sessions lists it; one only in the logs is
+// renamed in titles.json; it is kept over a restart, and an empty title
+// is refused.
+func TestRenameByThePerson(t *testing.T) {
+	home, cwd := t.TempDir(), t.TempDir()
+	env := map[string]string{fakeLoadEnv: "1"}
+	g1 := newHomeServer(t, home, env)
+	d := dial(t, g1.hs)
+	d.init()
+	sid := d.newSessionIn(cwd)
+	d.promptAll(sid, "hello")
+	rename := func(g *homeServer, title string) int {
+		code, _ := postJSON(t, g.hs.URL+"/sessions/rename", fmt.Sprintf(`{"agent":"fake","sessionId":%q,"title":%q}`, sid, title))
+		return code
+	}
+	if c := rename(g1, " Login   fix "); c != http.StatusOK {
+		t.Fatalf("rename: %d", c)
+	}
+	d.until("the title", isTitle("Login fix"))
+	if got := rowTitle(t, g1.s, sid); got != "Login fix" {
+		t.Fatalf("/sessions' title: %q", got)
+	}
+	if c := rename(g1, "  "); c != http.StatusBadRequest {
+		t.Fatalf("an empty title: %d", c)
+	}
+	g1.stop()
+
+	g2 := newHomeServer(t, home, env) // the session only in the logs now
+	if got := rowTitle(t, g2.s, sid); got != "Login fix" {
+		t.Fatalf("after a restart: %q", got)
+	}
+	if c := rename(g2, "Auth work"); c != http.StatusOK {
+		t.Fatalf("rename a logged session: %d", c)
+	}
+	if got := rowTitle(t, g2.s, sid); got != "Auth work" {
+		t.Fatalf("a logged session's title: %q", got)
+	}
+	d2 := dial(t, g2.hs)
+	d2.init()
+	_, seen := d2.load(sid, cwd)
+	found := false
+	for _, x := range seen {
+		found = found || isTitle("Auth work")(x)
+	}
+	if !found {
+		t.Fatalf("no title in the reload's replay: %+v", seen)
 	}
 }
 
