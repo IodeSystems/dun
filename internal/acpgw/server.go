@@ -155,6 +155,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/forward/", s.serveForward) // forward.go
 	s.hostRoute("/shares", s.serveShares)    // shares.go
 	s.hostRoute("/shares/", s.serveShares)   // shares.go
+	s.hostRoute("/host", s.serveHostInfo)    // hostinfo.go
+	s.hostRoute("/host/", s.serveHostInfo)
 	return s
 }
 
@@ -291,6 +293,9 @@ type AgentInfo struct {
 	// dun on this host has a model saved, and whether the desk should
 	// offer "Set up a model". Nil for other agents.
 	Dun *ModelStatus `json:"dun,omitempty"`
+	// Hidden: the person hid it from New session and the switcher
+	// (hostinfo.go); it is still served, for its sessions.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // agentsAnswer is /agents' answer.
@@ -320,6 +325,7 @@ func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 	// the agent. Read after, a "done" could come with a list taken before
 	// the agent was served (TestManagedDun failed so, 3 runs in 30).
 	inst := s.installStatus()
+	hidden := HiddenAgents(s.Home)
 	for _, a := range s.agentList() {
 		if a.isGone() {
 			continue // kept for its sessions; not offered
@@ -331,6 +337,7 @@ func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 		}
 		a.mu.Unlock()
 		info.Dun = dunModelStatus(a.cfg)
+		info.Hidden = hidden[a.Name]
 		out.Agents = append(out.Agents, info)
 	}
 	s.fillDetection(ctx, &out, inst)
