@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A session's loop in the side bar (SessRows.tsx; docs/dun-acp.md "Loops"):
-// a ↻ at the row's right edge before its status, its tooltip what the
-// loop sends and how often, and
+// the scheduled icon in the row's status column, its tooltip what the loop
+// sends and how often, and
 // Stop loop in the row's menu, which asks its gateway (_dunacp/loop/stop).
 
 import { act } from "react";
@@ -65,33 +65,30 @@ const menuOf = (id: string) => {
 };
 
 describe("a session's loop in its row", () => {
-  it("shows ↻ at the right edge, before the status, its tooltip the loop; none on a session with no loop", () => {
+  it("shows the scheduled icon, its tooltip the loop; a session with no loop is its turn's", () => {
     act(() => root.render(<Rows />));
-    const mark = row("s1").querySelector<HTMLElement>(".navLoop")!;
-    expect(mark.textContent?.trim()).toBe("↻");
-    expect(mark.title).toBe("Loops every 5m: check CI");
-    expect(row("s1").querySelector(".navLine")?.textContent).toBe("alpha"); // the name alone
-    expect(mark.parentElement?.className).toBe("navEnd");
-    expect(mark.nextElementSibling === null || mark.nextElementSibling.classList.contains("navDot")).toBe(true); // the status after it
-    expect(row("s2").querySelector(".navLoop")).toBeNull();
+    expect(row("s1").querySelector("svg.navSt")!.getAttribute("class")).toBe("navSt scheduled");
+    expect(row("s1").querySelector<HTMLElement>(".navSess")!.title).toContain("Loops every 5m: check CI");
+    expect(row("s1").querySelector(".navLabel")?.textContent).toBe("alpha"); // the name alone
+    expect(row("s2").querySelector("svg.navSt")!.getAttribute("class")).toBe("navSt your-turn");
   });
 
   it("names the gate in the tooltip", () => {
     const k = Object.keys(store.get().sessions)[0];
     store.set({ sessions: { ...store.get().sessions, [k]: { ...store.get().sessions[k], loop: { every: "5m", prompt: "check CI", gate: "make check" } } } });
     act(() => root.render(<Rows />));
-    expect(row("s1").querySelector<HTMLElement>(".navLoop")!.title).toBe("Loops every 5m, if `make check` passes: check CI");
+    expect(row("s1").querySelector<HTMLElement>(".navSess")!.title).toContain("Loops every 5m, if `make check` passes: check CI");
   });
 
   it("offers Stop loop in the menu, which asks the gateway and drops the mark", async () => {
     act(() => root.render(<Rows />));
-    expect(menuOf("s2").map((e) => e.textContent)).toEqual(["Open", "Favorite", "Remove from list", "Rename…", "Close…", "Delete…"]);
+    expect(menuOf("s2").map((e) => e.textContent)).toEqual(["Open", "Pin", "Remove from list", "Rename…", "Close…", "Delete…"]);
     act(() => setUi({ menu: null }));
     const items = menuOf("s1");
-    expect(items.map((e) => e.textContent)).toEqual(["Open", "Favorite", "Remove from list", "Stop loop", "Rename…", "Close…", "Delete…"]);
+    expect(items.map((e) => e.textContent)).toEqual(["Open", "Pin", "Remove from list", "Stop loop", "Rename…", "Close…", "Delete…"]);
     act(() => items[3].click());
     await act(async () => {});
     expect(asked).toEqual([["_dunacp/loop/stop", { sessionId: "s1" }]]);
-    expect(row("s1").querySelector(".navLoop")).toBeNull();
+    expect(row("s1").querySelector("svg.navSt")!.getAttribute("class")).toBe("navSt your-turn");
   });
 });

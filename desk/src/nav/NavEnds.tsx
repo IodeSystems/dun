@@ -1,52 +1,45 @@
-// The desktop side bar's two ends (Carl 2026-12-11: "header bar on desktop
-// (switch to, domain, session, closed) doesn't need to exist; session
-// should be full height"): what the desk's header held. At the top, the
-// side bar's own toggle and Switch to… (the palette: Alt+X, ⌘K); at the foot, small,
-// this desk's host, its sessions' count (and its list) and the signed-in
-// account. Collapsed to icons, the top keeps both as icons and the foot
-// goes (the rail's hosts stand for it).
+// The side bar's two ends (Carl 2026-12-11: "header bar on desktop (switch
+// to, domain, session, closed) doesn't need to exist; session should be
+// full height"; 2026-12-15's mockup, docs/mockups/sidebar.html): at the
+// top, the side bar's own toggle, Switch to… (the palette: Alt+X, ⌘K) and
+// +; at the foot, one line: today's spend, Theme, Debug, Report a bug.
 
 import { useEffect, useState } from "react";
-import { Sessions } from "../SessionList";
 import { install, installEnv, installOffer, onInstallChange, type Offer } from "../pwa";
 import * as store from "../store";
 import { getTheme, nextTheme, setTheme } from "../theme";
-import { IconSidebar, navKey } from "./SideNav";
+import { IconSidebar, navKey, newSession } from "./SideNav";
 import { runAction } from "../debug/actions";
 
 const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 /** The palette's key (keymap/palette.ts): ⌘K on a Mac, Alt X elsewhere (and Ctrl K outside a text box). */
 export const switchKey = mac ? "⌘K" : "Alt X";
 
-export function NavHead({ open }: { open: boolean }) {
-  const toggle = (
-    <button
-      className={"navToggle" + (open ? " on" : "")}
-      aria-label={open ? "Collapse the side bar" : "Expand the side bar"}
-      aria-expanded={open}
-      aria-controls="sidenav"
-      title={`${open ? "Collapse" : "Expand"} the side bar (${navKey})`}
-      onClick={() => store.set({ sidenav: !open })}
-    >
-      <IconSidebar />
-    </button>
-  );
-  if (!open)
-    return (
-      <div className="navHead col">
-        {toggle}
-        <button className="navToggle" aria-label={`Switch to… (${switchKey})`} title={`Switch to… (${switchKey})`} onClick={() => store.set({ switcher: true })}>
-          <IconSearch />
-        </button>
-      </div>
-    );
+/**
+ * The side bar's top row (Carl's mockup): its hide toggle (not in the
+ * phone's drawer, which closes otherwise), Switch to… with the palette's key,
+ * and + (a new session like the focused one, model.ts newSessionTarget).
+ */
+export function NavHead({ variant = "rail", onDone }: { variant?: "rail" | "drawer"; onDone?: () => void }) {
+  const how = variant === "drawer" ? "tab" : "new";
+  const done = (f: () => void) => () => {
+    f();
+    onDone?.();
+  };
   return (
     <div className="navHead">
-      {toggle}
-      <button className="navSwitch" onClick={() => store.set({ switcher: true })} title="Switch to a session, a window, a file, or start something">
+      {variant === "rail" && (
+        <button className="navToggle on" aria-label="Hide the side bar" aria-expanded aria-controls="sidenav" title={`Hide the side bar (${navKey})`} onClick={() => store.set({ sidenav: false })}>
+          <IconSidebar />
+        </button>
+      )}
+      <button className="navSwitch" onClick={done(() => store.set({ switcher: true }))} title="Switch to a session, a window, a file, or start something">
         <IconSearch />
         <span>Switch to…</span>
-        <kbd>{switchKey}</kbd>
+        {variant === "rail" && <kbd>{switchKey}</kbd>}
+      </button>
+      <button className="navToggle" aria-label="New session" title="New session" onClick={done(() => newSession(how))}>
+        <IconPlus />
       </button>
     </div>
   );
@@ -80,42 +73,23 @@ export function InstallRow({ offer, className = "navFootRow" }: { offer: Offer; 
   );
 }
 
-export function NavFoot({ open }: { open: boolean }) {
-  const host = store.useStore((s) => s.host);
+/**
+ * The side bar's last line (Carl's mockup): today's spend (model.ts
+ * todaySpend), then Theme, Debug and Report a bug; above it, only when
+ * there is one, the install offer and, signed in with OIDC, the email and
+ * Log out.
+ */
+export function NavFoot({ spent, onDone }: { spent: string; onDone?: () => void }) {
   const auth = store.useStore((s) => s.auth);
   const offer = useInstallOffer();
   const [theme, setThemeNow] = useState(getTheme);
-  if (!open) return null;
+  const done = (f: () => void) => () => {
+    f();
+    onDone?.();
+  };
   return (
     <div className="navFoot">
       <InstallRow offer={offer} />
-      <div className="navFootRow">
-        <span className="navFootHost" title={`dun-acp on ${host}`}>
-          dun-acp <span className="mono">{host}</span>
-        </span>
-        <span className="grow" />
-        <Sessions />
-      </div>
-      <div className="navFootRow">
-        <button className="navFootBtn" onClick={() => runAction("debug.toggle")} title="The debug panel: network, rendering, timings, errors (also in Ctrl K)">
-          Debug
-        </button>
-        <button
-          className="navFootBtn"
-          onClick={() => {
-            const next = nextTheme(theme);
-            setTheme(next);
-            setThemeNow(next);
-          }}
-          title={`Theme: ${theme} — the next is ${nextTheme(theme)}`}
-        >
-          Theme
-        </button>
-        <span className="grow" />
-        <button className="navFootBtn" onClick={() => runAction("debug.report")} title="Report a bug: what happened, with the debug report">
-          Report a bug
-        </button>
-      </div>
       {auth.session && (
         <div className="navFootRow">
           <span className="navFootHost" title={auth.email}>
@@ -127,7 +101,40 @@ export function NavFoot({ open }: { open: boolean }) {
           </button>
         </div>
       )}
+      <div className="navFootRow">
+        {spent && (
+          <span className="navSpent" title="Spent today: the cost so far of every session active today">
+            {spent} today
+          </span>
+        )}
+        <span className="grow" />
+        <button
+          className="navFootBtn"
+          onClick={() => {
+            const next = nextTheme(theme);
+            setTheme(next);
+            setThemeNow(next);
+          }}
+          title={`Theme: ${theme} — the next is ${nextTheme(theme)}`}
+        >
+          Theme
+        </button>
+        <button className="navFootBtn" onClick={done(() => runAction("debug.toggle"))} title="The debug panel: network, rendering, timings, errors (also in Ctrl K)">
+          Debug
+        </button>
+        <button className="navFootBtn" onClick={done(() => runAction("debug.report"))} title="Report a bug: what happened, with the debug report">
+          Report a bug
+        </button>
+      </div>
     </div>
+  );
+}
+
+function IconPlus() {
+  return (
+    <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
+      <path d="M12 5v14M5 12h14" />
+    </svg>
   );
 }
 

@@ -1,18 +1,20 @@
-/* The side navigation (nav/SideNav.tsx): the desktop's rail beside the
-   tiles, expanded or icons only, and the phone's drawer (nav/Drawer.tsx).
-   It draws signals only (docs/decisions.md "The side bar shows only
-   signals"): names, a status dot, the current one in weight. No borders,
-   boxes, chips or dividers: spacing and type group it. Names flush with
-   the headings (no gutter); status and actions share the right edge: the
-   status normally, the actions on hover or focus, in the same place
-   (status only on touch, where swipe and long press reach the actions). */
+/* The side bar (nav/SideNav.tsx; Carl's mockup, docs/mockups/sidebar.html
+   "Proposed"): the desktop's beside the tiles and the phone's drawer
+   (nav/Drawer.tsx). It draws signals only (docs/decisions.md "The side bar
+   shows only signals"): names, a status icon, a cost, a quiet line. No
+   borders, boxes, chips or dividers but the one line that drags between
+   the sessions and what is docked below: spacing and type group it.
+   Sections fold under their headings; a session's status icon sits in the
+   heading chevron's column, its second line starts at the icon's left edge;
+   its actions take its cost's place on hover or focus (on touch, the swipe
+   and the long press). */
 
 /* ---- the desktop's rail */
 .navToggle { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 30px; padding: 0; border: 0; border-radius: 7px; color: var(--muted); }
-.navToggle:hover { color: var(--text); background: #232833; }
+.navToggle:hover { color: var(--text); background: var(--hover); }
 .navToggle.on { color: var(--text-2); }
 
-.sidenav { flex: 0 0 var(--navW, 248px); width: var(--navW, 248px); min-height: 0; display: flex; flex-direction: column; background: #101216; overflow: hidden; transition: flex-basis .16s ease-out, width .16s ease-out; }
+.sidenav { flex: 0 0 var(--navW, 248px); width: var(--navW, 248px); min-height: 0; display: flex; flex-direction: column; --sidebg: var(--panel); background: var(--sidebg); overflow: hidden; transition: flex-basis .16s ease-out, width .16s ease-out; }
 .sidenav.hidden { flex-basis: 0; width: 0; }
 .sidenav.sizing { transition: none; }
 /* The side bar's edge (NavResize.tsx): a handle on its right edge, or,
@@ -22,128 +24,172 @@
 .navEdge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: transparent; transition: background .12s; }
 .navEdge:hover::after, .navEdge:active::after { background: var(--line-focus); }
 
-/* the side bar's ends (NavEnds.tsx): what the desk's header held */
-.navHead { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3); }
-.navHead.col .navToggle { width: 36px; height: 36px; border-radius: 10px; }
-.navSwitch { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 var(--sp-2); font-size: var(--fs-md); border: 0; border-radius: 8px; background: transparent; color: var(--muted); text-align: left; }
-.navSwitch:hover { background: #1c1f26; color: var(--text); }
-.navSwitch kbd { border: 0; background: transparent; color: var(--faint); }
+/* the side bar's ends (NavEnds.tsx): the top row, and the last line */
+.navHead { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; padding: var(--sp-2) 6px 6px; }
+.navSwitch { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 var(--sp-2); font-size: var(--fs-sm); border: 0; border-radius: var(--r-2); background: transparent; color: var(--faint); text-align: left; }
+.navSwitch:hover { background: var(--hover); color: var(--text); }
 .navSwitch span { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.navSwitch kbd { flex: none; font-size: var(--fs-xs); }
-.navFoot { flex: 0 0 auto; display: flex; flex-direction: column; gap: 2px; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
-.navFootRow { display: flex; align-items: center; gap: 6px; min-height: 24px; min-width: 0; }
+.navSwitch kbd { flex: none; border: 0; background: transparent; color: var(--faint); font-size: var(--fs-xs); }
+.navFoot { flex: 0 0 auto; display: flex; flex-direction: column; gap: 2px; padding: 6px 10px 8px; font-size: var(--fs-xs); color: var(--faint); }
+.navFootRow { display: flex; align-items: center; gap: 4px; min-height: 22px; min-width: 0; }
 .navFootHost { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.navFoot .sessCount { padding: 2px 6px; font-size: var(--fs-sm); gap: 6px; white-space: nowrap; border: 0; }
-.navFoot .sessCount:hover { background: #1c1f26; }
-.navFoot .sessClosed { padding: 0; background: none; color: var(--faint); line-height: 16px; font-size: var(--fs-sm); } /* a count, not a chip */
-.navFoot .sessPop { position: fixed; left: 256px; right: auto; top: auto; bottom: 10px; }
-.navFootBtn { padding: 1px 6px; font-size: var(--fs-sm); border-color: transparent; color: var(--muted); white-space: nowrap; }
-.navFootBtn:hover { color: var(--text); border-color: var(--line2); }
-.navInstall { display: inline-flex; align-items: center; gap: 6px; margin-left: -6px; }
+.navSpent { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.navFootBtn { padding: 1px 4px; font-size: var(--fs-xs); border: 0; background: transparent; color: var(--faint); white-space: nowrap; }
+.navFootBtn:hover { color: var(--text); }
+.navInstall { display: inline-flex; align-items: center; gap: 6px; margin-left: -4px; }
 .navInstallHint { font-size: var(--fs-xs); }
 
-.navBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-2) var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-md); scrollbar-width: thin; scrollbar-color: #2d313a transparent; }
-.navSec { display: flex; flex-direction: column; gap: 0; }
+/* the body: the sessions on top, scrolling; the line; the bottom, scrolling */
+.navBody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-ui); }
+.navTop, .navBottom { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+.navTop { flex: 1 1 auto; padding: 2px 0 var(--sp-2); }
+/* As tall as what it holds, half the side bar at most; dragged, its height (split.ts), the top keeping its least. */
+.navBottom { flex: 0 1 auto; max-height: 50%; padding-bottom: 2px; }
+.navBottom.sized { flex-grow: 0; flex-shrink: 0; max-height: calc(100% - 72px); }
+.navSplit { flex: 0 0 5px; position: relative; cursor: row-resize; touch-action: none; outline: none; }
+.navSplit::after { content: ""; position: absolute; left: 0; right: 0; top: 2px; height: 1px; background: var(--line); }
+.navSplit:hover::after, .navSplit:active::after, .navSplit:focus-visible::after { background: var(--line-focus); }
+
+/* a section: its heading (chevron, name, actions on hover, count), its rows */
+.navSec { display: flex; flex-direction: column; }
+.navSecHead { display: flex; align-items: center; gap: 2px; min-height: 26px; padding: 6px 10px 1px 8px; font-size: var(--fs-xs); color: var(--faint); }
+.navSecBtn { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.navSecBtn:hover { color: var(--text-2); }
+.navSecBtn:focus-visible { outline: none; color: var(--text); }
+.navChev { flex: none; transition: transform .1s; }
+.navSec.open .navChev { transform: rotate(90deg); }
+.navSec.wait .navSecHead { color: var(--wait); }
+.navSecAct { display: inline-flex; gap: 2px; opacity: 0; }
+.navSecHead:hover .navSecAct, .navSecHead:focus-within .navSecAct { opacity: 1; }
+.navSecAct .navIconBtn { width: 20px; height: 20px; }
+.navSecAct .navIconBtn svg { width: 13px; height: 13px; }
+.navSecCount { flex: none; min-width: 1.5em; text-align: right; font-variant-numeric: tabular-nums; }
+/* the older h2 headings: the Projects view's */
 .navSec h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 0 var(--sp-2); min-height: 22px; font-size: var(--fs-sm); font-weight: 600; color: var(--faint); }
-.navIconBtn { flex: 0 0 auto; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
-.navIconBtn:hover:not(:disabled) { color: var(--text); background: #232833; }
+.navBack { align-self: flex-start; margin: 4px 0 2px 4px; padding: 2px 6px; border: 0; background: transparent; font-size: var(--fs-xs); color: var(--faint); }
+.navBack:hover { color: var(--text); }
+.projBody { padding: 0 var(--sp-2); }
+.navIconBtn { flex: 0 0 auto; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); background: transparent; }
+.navIconBtn:hover:not(:disabled) { color: var(--text); background: var(--hover); }
 .navIconBtn svg { width: 15px; height: 15px; }
-.navNone { margin: 2px var(--sp-3) var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.navNone { margin: 2px 10px var(--sp-1) 26px; font-size: var(--fs-sm); color: var(--muted); }
 
 .navList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
+/* The Projects view's rows (projects/ProjectsView.tsx). */
 .navRow { position: relative; width: 100%; min-height: 26px; display: flex; align-items: center; gap: 6px; padding: 3px var(--sp-2); border: 0; border-radius: var(--r-2); text-align: left; color: var(--text); background: transparent; }
-.navRow:hover { background: #1a1d23; }
+.navRow:hover { background: var(--hover); }
 .navRow:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
-/* the current one: its name in weight and full colour, nothing drawn around it */
-.navRow.on { color: var(--text); }
-.navRow.on .navLabel { font-weight: 600; }
 .navText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh-tight); gap: 1px; }
-.navLine { display: flex; align-items: center; gap: 6px; min-width: 0; } /* the name, and room for a marker after it */
+.navLine { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .navLabel, .navSub, .navSnip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .navLabel { min-width: 0; }
-.navSubs { flex: 0 0 auto; font-size: var(--fs-sm); color: var(--muted); } /* subagents running: a count, quiet */
 .navSub { font-size: var(--fs-sm); color: var(--muted); }
-.navSnip { font-size: var(--fs-sm); color: var(--muted); }
-.navSess.waiting .navLabel { color: var(--text); }
-.navSess.waiting .navSnip { color: var(--wait); }
-.navRow.closed { color: var(--muted); }
-.navRow.ended, .navRow.gone { color: var(--faint); opacity: .6; } /* gone: a favorite that does not run; opening it resumes it */
-.railSess.gone .ident { opacity: .35; }
-
-/* the right edge (navEnd): the loop's ↻, then the one status signal, a
-   dot (SessRows.tsx StatusDot), on the name's line; nothing when idle */
-.navEnd { flex: 0 0 auto; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: calc(var(--fs-md) * var(--lh-tight)); }
+.navEnd { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; }
 .navEnd:empty { display: none; }
-.navLoop { color: var(--muted); font-size: var(--fs-sm); line-height: 1; }
-.navDot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; }
+
+/* a session's row: icon | name | cost, and under them its line from the icon's left edge */
+.navSessItem .navSess { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 6px; align-items: center; min-height: 0; padding: 4px 10px 4px 8px; border-radius: 0; line-height: var(--lh-tight); }
+.navSessItem .navSess:hover { background: var(--hover); }
+.navSessItem .navSess.on { background: var(--select); }
+.navSt { grid-row: 1; grid-column: 1; justify-self: center; width: 11px; height: 11px; color: var(--faint); }
+.navSt.waiting, .navSt.working, .navSt.plan-working { color: var(--wait); }
+.navSt.scheduled { color: var(--muted); }
+.navSt.done { color: var(--ok); }
+.navSt.stopped, .navSt.bad { color: var(--bad); }
+.navSt.working { animation: navTurn 1.6s linear infinite; }
+@keyframes navTurn { to { transform: rotate(360deg); } }
+.navName { grid-row: 1; grid-column: 2; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.navFolder { color: var(--faint); }
+.navSess.quiet .navLabel { color: var(--muted); }
+.navSess.on .navLabel { color: var(--text); }
+.navSubs { flex: 0 0 auto; font-size: var(--fs-xs); color: var(--muted); } /* subagents running: a count, quiet */
+.navCost { grid-row: 1; grid-column: 3; font-size: var(--fs-xs); color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.navSess .navSnip { grid-row: 2; grid-column: 1 / 4; font-size: var(--fs-xs); color: var(--faint); }
+.navRow.gone .navLabel, .navRow.ended .navLabel { color: var(--faint); opacity: .7; } /* gone: a pinned one that does not run; opening it resumes it */
+
+/* the bottom's rows: an icon, what it is, a quiet word at the right */
+.navB { width: 100%; display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 10px 3px 8px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; font-size: var(--fs-sm); position: relative; }
+button.navB:hover { background: var(--hover); }
+.navB.on { background: var(--select); }
+.navB:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.navB .navSt, .navB .navBi { flex: none; width: 12px; height: 12px; color: var(--faint); }
+.navB .navSt.working { color: var(--wait); }
+.navT { flex: 1 1 auto; min-width: 3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.navM { flex: 0 1 auto; min-width: 0; max-width: 55%; font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.navB.sub { padding-left: 26px; color: var(--muted); }
+.navLink { border: 0; padding: 0; background: transparent; color: var(--wait); }
+.navLink:hover { text-decoration: underline; }
+
+/* the hosts: a dot, the name, a word; a host's agents under it */
+.navDot { flex: 0 0 7px; width: 7px; height: 7px; margin: 0 2.5px; border-radius: 50%; }
+.navDot.up { background: var(--ok); }
+.navDot.upd { background: var(--wait); }
+.navDot.off { background: var(--line2); }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.navDot.waiting { background: var(--wait); box-shadow: 0 0 0 3px rgba(220, 169, 94, .18); }
-.navDot.working { background: var(--accent); animation: navPulse 1.4s ease-in-out infinite; }
-.navDot.done { background: var(--ok); } /* a finished plan: the person's turn to look */
-.navSess .navSnip.done { color: var(--muted); }
-.navDot.disconnected { box-shadow: inset 0 0 0 1.5px var(--bad); }
-@keyframes navPulse { 50% { opacity: .3; } }
+.navHost { display: flex; flex-direction: column; }
+.navHostName { color: var(--text); }
+.navHost.down .navHostName { color: var(--muted); }
+.navFixes { display: inline-flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-2); font-size: var(--fs-xs); white-space: nowrap; }
+.navHostErr { margin: 0 10px var(--sp-1) 26px; font-size: var(--fs-xs); color: var(--bad); overflow-wrap: anywhere; }
+/* Only on hover: an agent's "new session"; a host's buttons in its word's place. */
+.navNew { display: none; color: var(--accent); }
+.navAgent:hover .navNew, .navAgent:focus-visible .navNew { display: inline; }
+.navHover { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; align-items: center; background: var(--hover); }
+.navHostHead:hover, .navHostHead:focus-within { background: var(--hover); }
+.navHostHead:hover .navHover, .navHostHead:focus-within .navHover { display: inline-flex; }
+.navHostHead:hover > .navM, .navHostHead:focus-within > .navM { visibility: hidden; }
+.navHover .navIconBtn { width: 22px; height: 22px; }
+.navHover .navIconBtn svg { width: 14px; height: 14px; }
+.dot.up { background: var(--ok); }
 
 /* the projects view's states (projects/ProjectsView.tsx) */
 .navSpin { flex: 0 0 auto; width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(122, 165, 230, .25); border-top-color: var(--accent); animation: navSpin .9s linear infinite; }
 @keyframes navSpin { to { transform: rotate(360deg); } }
 .navWait { flex: 0 0 auto; width: 15px; height: 15px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--wait); color: #1b1408; font-size: var(--fs-xs); font-weight: 800; line-height: 1; }
 
-.navMore { align-self: stretch; margin-top: 2px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-3); text-align: left; font-size: var(--fs-sm); color: var(--muted); }
-.navMore:hover { color: var(--text); background: #1c1f26; }
-
-/* the hosts and their agents */
-.navHost { display: flex; flex-direction: column; gap: 1px; }
-.navHost + .navHost { margin-top: 6px; }
-.navHostHead { position: relative; display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 var(--sp-2); }
-.navHostHead .navEnd { align-self: center; }
-.navHostName { flex: 0 1 auto; min-width: 2.5em; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.navHost.down .navHostName { color: var(--muted); }
-.navOffline { flex: 0 0 auto; font-size: var(--fs-sm); color: var(--faint); } /* a down host: the word; why is the tooltip */
-.navFixes { display: inline-flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-2); font-size: var(--fs-xs); white-space: nowrap; }
-.navHostErr { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-xs); color: var(--bad); overflow-wrap: anywhere; }
-.navAgent { color: var(--muted); }
-/* Only on hover: hidden, it takes no room from the agent's name. */
-.navNew { flex: 0 0 auto; font-size: var(--fs-xs); color: var(--accent); display: none; }
-.navAgent:hover .navNew, .navAgent:focus-visible .navNew { display: inline; }
-/* a host's actions: on hover or focus, at the right edge in the status's place */
-.navHover { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: none; align-items: center; background: #101216; }
-.navHostHead:hover .navHover, .navHostHead:focus-within .navHover { display: inline-flex; }
-.navHostHead:hover .navEnd, .navHostHead:focus-within .navEnd { visibility: hidden; }
-.dot.up { background: var(--ok); }
+.navMore { align-self: stretch; display: block; width: 100%; padding: 6px 10px 4px 26px; border: 0; border-radius: 0; background: transparent; text-align: left; font-size: var(--fs-xs); color: var(--faint); }
+.navMore:hover { color: var(--text); background: var(--hover); }
 
 /* ---- the phone's drawer */
 .pMenu { margin-left: -6px; }
 .pEdge { position: absolute; left: 0; top: calc(52px + env(safe-area-inset-top)); bottom: 0; width: 14px; z-index: 30; touch-action: none; }
 .pScrim { position: absolute; inset: 0; z-index: 57; background: rgba(5, 6, 8, .6); animation: pScrimIn .2s ease-out; touch-action: pan-y; }
 .pScrim.leaving { animation: pScrimOut .18s ease-in forwards; }
-.pDrawer { position: absolute; left: 0; top: 0; bottom: 0; z-index: 58; width: min(86vw, 340px); display: flex; flex-direction: column; background: #101216; border-right: 1px solid var(--line); box-shadow: 16px 0 40px rgba(0, 0, 0, .5); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); outline: none; touch-action: pan-y; animation: pDrawerIn .2s ease-out; }
+.pDrawer { position: absolute; left: 0; top: 0; bottom: 0; z-index: 58; width: min(86vw, 340px); display: flex; flex-direction: column; --sidebg: var(--panel); background: var(--sidebg); border-right: 1px solid var(--line); box-shadow: 16px 0 40px rgba(0, 0, 0, .5); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); outline: none; touch-action: pan-y; animation: pDrawerIn .2s ease-out; }
 .pDrawer.leaving { animation: pDrawerOut .18s ease-in forwards; }
 @keyframes pDrawerIn { from { transform: translateX(-100%); } }
 @keyframes pDrawerOut { to { transform: translateX(-100%); } }
 @keyframes pScrimIn { from { opacity: 0; } }
 @keyframes pScrimOut { to { opacity: 0; } }
-.pDrawerHead { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 4px 6px 4px 16px; }
-.pDrawerMark { flex: 0 0 auto; }
-.pDrawerFoot { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 16px; }
-.pDrawer .navBody { padding: var(--sp-3) var(--sp-2) var(--sp-4); gap: var(--sp-5); }
-.pDrawer .navSec h2 { min-height: 32px; font-size: var(--fs-sm); margin-left: var(--sp-3); }
-.pDrawer .navRow { min-height: 48px; padding: var(--sp-2) var(--sp-3); gap: var(--sp-3); font-size: var(--fs-body); border-radius: var(--r-3); }
-.pDrawer .navDot { flex-basis: 8px; width: 8px; height: 8px; }
-.pDrawer .navEnd { height: calc(var(--fs-body) * var(--lh-tight)); }
-.pDrawer .navSub, .pDrawer .navSnip { font-size: var(--fs-sm); }
-/* touch has no hover: the status stays; a host's buttons and an agent's
-   New session show beside it (no swipe or long press reaches them) */
+/* the drawer: the same sections, a 13px icon, taller rows; touch has no
+   hover, so a host's buttons and an agent's "new session" show beside them */
+.pDrawer .navHead { padding: 10px 8px; gap: 4px; }
+.pDrawer .navSwitch { height: 44px; font-size: var(--fs-ui); }
+.pDrawer .navHead .navToggle { width: 44px; height: 44px; }
+.pDrawer .navBody { font-size: var(--fs-body); }
+.pDrawer .navSecHead { min-height: 36px; padding: 11px 14px 5px 10px; font-size: var(--fs-sm); }
+.pDrawer .navSessItem .navSess { grid-template-columns: 14px minmax(0, 1fr) auto; min-height: 52px; padding: 7px 14px 7px 10px; }
+.pDrawer .navSt { width: 13px; height: 13px; }
+.pDrawer .navSess .navSnip { font-size: var(--fs-sm); }
+.pDrawer .navCost { font-size: var(--fs-sm); }
+.pDrawer .navB { min-height: 40px; padding: 7px 14px 7px 10px; font-size: var(--fs-ui); }
+.pDrawer .navB.sub { padding-left: 30px; }
+.pDrawer .navB .navSt, .pDrawer .navB .navBi { width: 13px; height: 13px; }
+.pDrawer .navM { font-size: var(--fs-sm); }
 .pDrawer .navHover { position: static; transform: none; display: inline-flex; background: none; }
-.pDrawer .navHostHead .navEnd { visibility: visible; order: 1; }
+.pDrawer .navHostHead:hover, .pDrawer .navHostHead:focus-within { background: none; }
+.pDrawer .navHostHead > .navM { visibility: visible !important; }
 .pDrawer .navNew { display: inline; }
-.pDrawer .navClear { visibility: visible; }
 .pDrawer .navIconBtn { width: 44px; height: 44px; }
 .pDrawer .navIconBtn svg { width: 20px; height: 20px; }
-.pDrawer .navNew { font-size: var(--fs-md); }
-.pDrawer .navMore { min-height: 48px; font-size: var(--fs-md); padding: var(--sp-2) var(--sp-3); }
-.pDrawer .navHostHead { min-height: 44px; padding: 0 var(--sp-3); }
-.pDrawer .navRow:active { background: var(--hover); }
+.pDrawer .navSecAct { opacity: 1; }
+.pDrawer .navSecAct .navIconBtn { width: 36px; height: 36px; }
+.pDrawer .navMore { min-height: 44px; font-size: var(--fs-sm); padding: 12px 14px 8px 30px; }
+.pDrawer .navFoot { padding: 10px 16px 14px; font-size: var(--fs-sm); }
+.pDrawer .navFootBtn { font-size: var(--fs-sm); padding: 8px 6px; }
+.pDrawer .navSess:active, .pDrawer .navB:active { background: var(--hover); }
+.pDrawer .navSplit { flex-basis: 12px; }
+.pDrawer .navSplit::after { top: 5px; }
 
 /* the phone's session list, from the drawer */
 .pSheet { position: absolute; inset: 0; z-index: 59; display: flex; flex-direction: column; background: #0c0d11; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
@@ -153,7 +199,7 @@
 @media (prefers-reduced-motion: reduce) {
   .sidenav { transition: none; }
   .navSpin { animation: none; border-color: var(--accent); }
-  .navDot.working { animation: none; }
+  .navSt.working, .navChev { animation: none; transition: none; }
   .pDrawer, .pScrim, .pDrawer.leaving, .pScrim.leaving { animation: none; }
 }
 
@@ -162,38 +208,35 @@
 
 
 /* ---- removing sessions from the list (SessRows.tsx) */
-.navSessItem { position: relative; overflow: hidden; border-radius: var(--r-3); touch-action: pan-y; }
-.navSwipe { position: relative; z-index: 1; background: #101216; border-radius: var(--r-3); transition: transform .18s ease-out; }
+.navSessItem { position: relative; overflow: hidden; touch-action: pan-y; }
+.navSwipe { position: relative; z-index: 1; background: var(--sidebg, #101216); transition: transform .18s ease-out; }
 .navSessItem.dragging .navSwipe { transition: none; }
 .navSwipeAct { position: absolute; right: 0; top: 0; bottom: 0; width: 88px; z-index: 0; border: 0; border-radius: 0 var(--r-3) var(--r-3) 0; background: #2e3647; color: var(--text); font-weight: 600; }
 .navSwipeAct:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
-/* a session's actions, ⋯ (its menu) and × (Remove): on hover or focus, at
-   the right edge on the name's line, where its status was */
-.navActs { position: absolute; right: 2px; top: 1px; z-index: 2; display: none; align-items: center; gap: 2px; padding-left: 4px; background: #1a1d23; border-radius: var(--r-2); }
+/* a session's actions, pin and ⋯ (its menu): on hover or focus, at the
+   right edge on the name's line, where its cost was */
+.navActs { position: absolute; right: 6px; top: 2px; z-index: 2; display: none; align-items: center; gap: 2px; padding-left: 4px; background: var(--hover); }
 .navAct { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); background: transparent; }
-.navAct:hover { color: var(--text); background: #2b303c; }
+.navAct:hover { color: var(--text); background: var(--select); }
+.navPin.on { color: var(--text-2); }
 .navAct:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
 .navSessItem:hover .navActs, .navSessItem:focus-within .navActs { display: inline-flex; }
-.navSessItem:hover .navEnd, .navSessItem:focus-within .navEnd { visibility: hidden; }
+.navSessItem:hover .navCost, .navSessItem:focus-within .navCost { visibility: hidden; }
 .navSessItem.swiped .navActs, .navSessItem.dragging .navActs, .navSessItem.asking .navActs { display: none; }
 .navAsk { display: flex; flex-direction: column; gap: var(--sp-1); margin: 2px 0 var(--sp-1); padding: var(--sp-2) var(--sp-3); color: var(--text-2); }
 .navClear { flex: 0 0 auto; padding: 1px 7px; border: 0; border-radius: var(--r-2); background: transparent; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; visibility: hidden; }
-.navClear:hover { color: var(--text); background: #1c1f26; }
+.navClear:hover { color: var(--text); background: var(--hover); }
 .navSec:hover .navClear, .navSec:focus-within .navClear { visibility: visible; }
-.navOlder { width: 100%; display: flex; align-items: center; gap: 6px; min-height: 30px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-3); text-align: left; font-size: var(--fs-sm); color: var(--muted); }
-.navOlder:hover { color: var(--text); background: #1c1f26; }
-.navOlderCaret { width: 12px; font-size: 10px; }
 .navMenu { position: fixed; z-index: 75; min-width: 180px; padding: 4px; display: flex; flex-direction: column; background: #1d212a; border: 1px solid var(--line2); border-radius: var(--r-3); box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
 .navMenuItem { padding: 6px 10px; border: 0; border-radius: var(--r-2); text-align: left; background: transparent; color: var(--text); font-size: var(--fs-ui); }
 .navMenuItem:hover, .navMenuItem:focus { outline: none; background: #2a303c; }
 .navMenuItem.danger { color: #f0a0a6; background: transparent; font-weight: 400; border: 0; }
 .navMenuItem.danger:hover, .navMenuItem.danger:focus { background: rgba(166, 59, 67, .35); }
-.pDrawer .navSwipe { background: #101216; }
+.pDrawer .navSwipe { background: var(--sidebg); }
 .pDrawer .navActs { display: none !important; } /* touch: swipe and long press */
-.pDrawer .navSessItem .navEnd { visibility: visible; }
+.pDrawer .navSessItem .navCost { visibility: visible; }
 .pDrawer .navMenuItem { min-height: 44px; font-size: var(--fs-body); }
 .pDrawer .navClear { font-size: var(--fs-sm); padding: 6px 10px; }
-.pDrawer .navOlder { min-height: 48px; font-size: var(--fs-md); padding-left: var(--sp-3); }
 @media (prefers-reduced-motion: reduce) { .navSwipe { transition: none; } }
 /* a down host in the drawer: Details… alone (its fixes are in it); its name keeps its room */
 .pDrawer .navFixes .hsLink:not(.hsMore) { display: none; }

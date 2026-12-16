@@ -17,6 +17,7 @@ import * as wm from "../wm";
 import { navModel, type NavSession } from "./model";
 import { getUi, SessMenu, SessRow, setUi, useUi } from "./SessRows";
 import { setSnippetMode } from "./snippet";
+import { favorites, setFavoritesForTest } from "./favorites";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 // The host's list asked again after a removal (recent.ts): no gateway here.
@@ -58,6 +59,7 @@ beforeEach(() => {
   store.setConnForTest("box", "fake", fake);
   desk();
   setUi({ ask: null, swiped: null, menu: null });
+  setFavoritesForTest([]);
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -144,56 +146,78 @@ function Rows({ onOpen = () => {} }: { onOpen?: (n: NavSession) => void }) {
 
 const row = (id: string) => host.querySelector<HTMLElement>(`li[data-skey="box/fake/${id}"]`)!;
 const rowBtn = (id: string) => row(id).querySelector<HTMLButtonElement>(".navSess")!;
-const x = (id: string) => row(id).querySelector<HTMLButtonElement>(".navX")!;
+const more = (id: string) => row(id).querySelector<HTMLButtonElement>('.navActs button[aria-haspopup="menu"]')!;
 const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
 const items = () => [...(menu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].map((e) => e.textContent);
 const key = (el: Element, k: string, shift = false) => act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey: shift, bubbles: true })));
 const click = (el: Element) => act(() => (el as HTMLElement).click());
 
 describe("a row shows signals only", () => {
-  it("its name (its folder's when untitled) first, its last message under it, its status at the right edge", () => {
-    setSnippetMode("always");
+  it("its status icon, its name (its folder, then its title), its cost at the right; its last message under it", () => {
     act(() => root.render(<Rows />));
     expect(rowBtn("s3").querySelector(".navLabel")!.textContent).toBe("gamma");
-    expect(rowBtn("s1").querySelector(".navLabel")!.textContent).toBe("Alpha");
+    expect(rowBtn("s1").querySelector(".navLabel")!.textContent).toBe("alpha Alpha");
+    expect(rowBtn("s1").querySelector(".navFolder")!.textContent).toBe("alpha");
     expect(rowBtn("s3").querySelector(".navSnip")!.textContent).toBe("fix it");
-    expect(rowBtn("s2").firstElementChild!.className).toBe("navText"); // no gutter before the name
-    expect(rowBtn("s2").lastElementChild!.className).toBe("navEnd");
-    expect(rowBtn("s2").querySelector(".navEnd .navDot.working")).not.toBeNull();
-    expect(rowBtn("s3").querySelector(".navDot")).toBeNull(); // idle: nothing on the right
-    expect(rowBtn("s3").querySelector(".navSub, svg.ident, .navSpin, .navWait")).toBeNull(); // no agent · path line, no icon, no badge
-    expect(rowBtn("s3").getAttribute("aria-label")).toBe("gamma · fake @ box · closed, idle");
-    act(() => setSnippetMode("active"));
+    expect([...rowBtn("s2").children].map((e) => e.getAttribute("class"))).toEqual(["navSt working", "navName", "navCost", "navSnip"]); // the icon first, in the chevron's column
+    expect(rowBtn("s3").querySelector(".navSt")!.getAttribute("class")).toBe("navSt your-turn");
+    expect(rowBtn("s3").className).toContain("quiet");
+    expect(rowBtn("s3").querySelector(".navSub, svg.ident, .navSpin, .navWait, .navDot")).toBeNull(); // no agent · path line, no identicon, no badge
+    expect(rowBtn("s3").getAttribute("aria-label")).toBe("gamma · fake @ box · closed, your turn");
+    expect(rowBtn("s3").querySelector(".navCost")!.textContent).toBe(""); // no cost known
+    const k = "box/fake/s3";
+    act(() => store.set((st) => ({ sessions: { ...st.sessions, [k]: { ...st.sessions[k], usage: { used: 1, size: 2, cost: { amount: 0.4412, currency: "USD", estimate: true } } } } })));
+    expect(rowBtn("s3").querySelector(".navCost")!.textContent).toBe("$0.44");
+    expect(rowBtn("s3").getAttribute("aria-label")).toBe("gamma · fake @ box · closed, your turn · ≈ $0.4412 (estimated)");
   });
 
-  it("has its actions beside the status, ⋯ opening its menu and × removing it, both labelled", () => {
+  it("has pin and ⋯ in the cost's place on hover or focus, both labelled; the pin pins it", async () => {
+    let kept: unknown[] = []; // the gateway's favorites
+    const was = globalThis.fetch;
+    globalThis.fetch = (async (u: any, init?: RequestInit) => {
+      if (!String(u).endsWith("/favorites")) return new Response("", { status: 404 });
+      if (init?.method === "PUT") kept = JSON.parse(String(init.body)).favorites;
+      return new Response(JSON.stringify({ favorites: kept }), { headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
     act(() => root.render(<Rows />));
     const acts = row("s3").querySelector(".navActs")!;
-    expect([...acts.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["gamma: more", "Remove gamma from the list"]);
-    click(acts.querySelector("button")!);
+    expect([...acts.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Pin gamma", "gamma: more"]);
+    click(more("s3"));
     expect(getUi().menu?.key).toBe("box/fake/s3");
-    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "Rename…", "Close…", "Delete…"]);
+    expect(items()).toEqual(["Open", "Pin", "Remove from list", "Rename…", "Close…", "Delete…"]);
+    act(() => setUi({ menu: null }));
+    click(acts.querySelector(".navPin")!);
+    await flush();
+    expect(favorites().map((f) => f.sessionId)).toEqual(["s3"]);
+    expect(row("s3").querySelector(".navPin")!.getAttribute("aria-label")).toBe("Unpin gamma");
+    click(row("s3").querySelector(".navPin")!);
+    await flush();
+    expect(favorites()).toEqual([]);
+    globalThis.fetch = was;
   });
 
-  it("shows the line under the name as the setting says: names only, while active (the default), always", () => {
+  it("shows the line under the name as the setting says: always (the default), while active, names only", () => {
     const snips = () => ["s1", "s2", "s3"].map((id) => rowBtn(id).querySelector(".navSnip")?.textContent ?? null);
     act(() => root.render(<Rows />));
-    expect(snips()).toEqual([null, "fix it", null]); // s2 works; s1 and s3 are idle
-    act(() => setSnippetMode("always"));
     expect(snips()).toEqual(["fix it", "fix it", "fix it"]);
+    act(() => setSnippetMode("active"));
+    expect(snips()).toEqual([null, "fix it", null]); // s2 works; s1 and s3 are idle
     act(() => setSnippetMode("names"));
     expect(snips()).toEqual([null, null, null]);
     expect(localStorage.getItem("dun-acp.navSnippet")).toBe("names");
-    act(() => setSnippetMode("active"));
+    act(() => setSnippetMode("always"));
     expect(localStorage.getItem("dun-acp.navSnippet")).toBeNull(); // the default is not stored
   });
 });
 
-describe("the row's × and its question", () => {
-  it("× is labelled and removes an idle row at once", async () => {
+describe("Remove from list and its question", () => {
+  const removeVia = (id: string) => {
+    click(more(id));
+    click([...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent === "Remove from list")!);
+  };
+  it("removes an idle row at once", async () => {
     act(() => root.render(<Rows />));
-    expect(x("s3").getAttribute("aria-label")).toBe("Remove gamma from the list");
-    click(x("s3"));
+    removeVia("s3");
     await flush();
     expect(keys()).toEqual(["s1", "s2", "s4"]);
     expect(row("s3")).toBeNull();
@@ -201,7 +225,7 @@ describe("the row's × and its question", () => {
 
   it("asks first while a turn runs: Remove first, Cancel last and muted", async () => {
     act(() => root.render(<Rows />));
-    click(x("s2"));
+    removeVia("s2");
     const ask = row("s2").querySelector<HTMLElement>('[role="group"]')!;
     expect(ask.textContent).toContain("It is working. Remove it from the list? It keeps running on box");
     const opts = [...ask.querySelectorAll<HTMLElement>('[role="option"]')];
@@ -212,7 +236,7 @@ describe("the row's × and its question", () => {
     expect(keys()).toContain("s2");
     click(opts[1]);
     expect(row("s2").querySelector('[role="group"]')).toBeNull();
-    click(x("s2"));
+    removeVia("s2");
     click(row("s2").querySelectorAll<HTMLElement>('[role="option"]')[0]);
     await flush();
     expect(keys()).not.toContain("s2");
@@ -231,7 +255,7 @@ describe("the row's menu", () => {
   it("opens on a right-click with Open, Remove from list, Close…, Delete…", () => {
     act(() => root.render(<Rows />));
     act(() => void rowBtn("s3").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 })));
-    expect(items()).toEqual(["Open", "Favorite", "Remove from list", "Rename…", "Close…", "Delete…"]);
+    expect(items()).toEqual(["Open", "Pin", "Remove from list", "Rename…", "Close…", "Delete…"]);
     expect(document.activeElement?.textContent).toBe("Open");
   });
 
@@ -239,9 +263,9 @@ describe("the row's menu", () => {
     act(() => root.render(<Rows />));
     rowBtn("s1").focus();
     key(rowBtn("s1"), "F10", true);
-    expect(items()).toEqual(["Show", "Favorite", "Remove from list", "Rename…", "Close…", "Delete…"]); // s1 has a window
+    expect(items()).toEqual(["Show", "Pin", "Remove from list", "Rename…", "Close…", "Delete…"]); // s1 has a window
     key(document.activeElement!, "ArrowDown");
-    expect(document.activeElement?.textContent).toBe("Favorite");
+    expect(document.activeElement?.textContent).toBe("Pin");
     key(document.activeElement!, "End");
     expect(document.activeElement?.textContent).toBe("Delete…");
     key(document.activeElement!, "ArrowDown");
@@ -363,14 +387,14 @@ describe("the row's swipe", () => {
 });
 
 describe("a finished plan's row", () => {
-  it("has a green dot and Plan done under its name, from its state, not its status", () => {
+  it("has the done icon and a quiet name, from its state, not its status", () => {
     const k = "box/fake/s3";
     store.set((st) => ({ sessions: { ...st.sessions, [k]: { ...st.sessions[k], plan: [{ content: "a", status: "completed" }] } } }));
     act(() => root.render(<Rows />));
-    expect(rowBtn("s3").querySelector(".navEnd .navDot")!.className).toBe("navDot done");
-    expect(rowBtn("s3").querySelector(".navSnip.done")!.textContent).toBe("Plan done");
-    expect(rowBtn("s3").getAttribute("aria-label")).toBe("gamma · fake @ box · closed, plan done");
-    expect(rowBtn("s1").querySelector(".navDot")).toBeNull(); // idle, no plan: nothing
+    expect(rowBtn("s3").querySelector(".navSt")!.getAttribute("class")).toBe("navSt done");
+    expect(rowBtn("s3").className).toContain("quiet");
+    expect(rowBtn("s3").getAttribute("aria-label")).toBe("gamma · fake @ box · closed, done");
+    expect(rowBtn("s1").querySelector(".navSt")!.getAttribute("class")).toBe("navSt your-turn");
   });
 });
 
@@ -387,7 +411,7 @@ describe("renaming a session from its menu", () => {
     }) as typeof fetch;
     try {
       act(() => root.render(<Rows />));
-      click(row("s3").querySelector(".navActs button")!);
+      click(more("s3"));
       click([...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent === "Rename…")!);
       const field = () => row("s3").querySelector<HTMLInputElement>('input[aria-label="Rename gamma"]');
       expect(field()).not.toBeNull();
@@ -396,7 +420,7 @@ describe("renaming a session from its menu", () => {
       expect(field()).toBeNull();
       expect(posted).toEqual([]);
 
-      click(row("s3").querySelector(".navActs button")!);
+      click(more("s3"));
       click([...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent === "Rename…")!);
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field()!, "  Gamma work ");

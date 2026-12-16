@@ -9,12 +9,12 @@
 
 import { renameSession } from "../recent";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { statusWord } from "../sessions";
 import { CloseSession } from "../close/CloseAsk";
 import { ChoiceList } from "../forms/ChoiceList";
+import type { Activity } from "../recent";
 import { loopTip } from "../session";
 import * as store from "../store";
-import { sessionTip, type NavSession } from "./model";
+import { costShort, sessionTip, whenText, type NavSession } from "./model";
 import { showsSnippet, useSnippetMode } from "./snippet";
 import { addFavorite, favKey, favorites, moveFavorite, removeFavorite, useFavorites } from "./favorites";
 import { ACTION_W, claims, lockAxis, rowOffset, rowSettle, type Axis } from "./swipe";
@@ -184,29 +184,51 @@ function useRowTouch(key: string, swipe = true) {
 
 // ---- a row
 
+const activityWords: Record<Activity, string> = {
+  waiting: "Waiting on you",
+  working: "Working",
+  "plan-working": "Working on a plan",
+  scheduled: "Scheduled",
+  done: "Done",
+  "your-turn": "Your turn",
+  stopped: "Stopped",
+};
+
+/** What a row says under its name (snippet.ts says whether): what it asks
+ *  while it waits; its next run while scheduled; else its last tool call's
+ *  title_for_user, else its last message. */
+export function rowLine(n: NavSession, now: number): string {
+  if (n.activity === "waiting") return n.snippet || n.line;
+  const base = n.line || n.snippet;
+  if (n.activity === "scheduled" && n.next) {
+    const w = whenText(n.next, now);
+    return [w && (n.next.at ? "next run " + w : w), base].filter(Boolean).join(" · ");
+  }
+  return base;
+}
+
 /**
- * A session's row: its name, flush with the section's heading, and under
- * it as the side bar's setting says (snippet.ts) what it asks or its last
- * message; at its right edge its loop's ↻ and its status (StatusDot),
- * which its actions (⋯, the menu; ×, Remove) replace on hover or focus, in
- * the same place, so the row never grows wider (Carl 2026-12-12, variant
- * 3: "names flush with headings; status and actions share the right edge").
- * Nothing else is drawn (docs/decisions.md "The
- * side bar shows only signals"): its agent, host and folder are in its
- * tooltip and label, Remove shows on hover (and a swipe), the rest is in
- * its menu.
+ * A session's row (Carl's mockup, docs/mockups/sidebar.html "Proposed"):
+ * its status icon in the section chevron's column, its name (its folder,
+ * then its title in three words at most), its cost at the right; under it,
+ * from the icon's left edge, what it last did (rowLine). On hover or focus
+ * pin and ⋯ (its menu) take the cost's place, so the row never widens.
+ * Nothing else is drawn (docs/decisions.md "The side bar shows only
+ * signals"): its agent and host are in its tooltip and label, Remove is in
+ * its menu and its swipe.
  */
-export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void; ask: RowUi["ask"] }) {
+export function SessRow({ n, onOpen, ask, now = Date.now() }: { n: NavSession; onOpen: () => void; ask: RowUi["ask"]; now?: number }) {
   const u = useUi();
   const mode = useSnippetMode();
-  // A finished plan (session.ts sessionState) is why it is under Needs you: a green dot, and "Plan done" under its name.
-  const done = n.state === "plan-finished";
-  const snip = done ? (mode === "names" ? "" : "Plan done") : showsSnippet(mode, n.status) ? n.snippet : "";
+  useFavorites(); // the pin follows the list
+  const line = showsSnippet(mode, n.activity === "waiting" ? "waiting" : n.status) ? rowLine(n, now) : "";
   const { handlers, dx } = useRowTouch(n.key, n.held); // one the desk does not hold is not in its list to remove
   const open = u.swiped === n.key;
   const offset = dx !== null ? rowOffset(dx, open) : open ? -ACTION_W : 0;
-  const tip = sessionTip(n, done ? "plan done" : statusWord[n.status]);
+  const word = n.status === "disconnected" ? "reconnecting" : activityWords[n.activity].toLowerCase();
+  const tip = sessionTip(n, word) + (n.cost?.estimate ? " (estimated)" : "") + (n.s.loop ? " · " + loopTip(n.s.loop) : "");
   const asking = ask?.key === n.key ? ask : null;
+  const quiet = n.activity === "done" || n.activity === "your-turn";
   const li = useRef<HTMLLIElement>(null);
   // A tap anywhere else closes an open row.
   useEffect(() => {
@@ -215,6 +237,7 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
     addEventListener("pointerdown", away, true);
     return () => removeEventListener("pointerdown", away, true);
   }, [open]);
+  const pinned = favorites().some((f) => favKey(f) === n.key);
   return (
     <li ref={li} className={"navSessItem" + (open ? " swiped" : "") + (dx !== null ? " dragging" : "") + (asking ? " asking" : "")} data-skey={n.key} {...handlers}>
       {(open || offset < 0) && (
@@ -227,7 +250,7 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
           <RenameField n={n} />
         ) : (
         <button
-          className={"navRow navSess " + n.status + (n.current ? " on" : "") + (n.win ? "" : " closed") + (n.running ? "" : " gone")}
+          className={"navRow navSess " + n.status + (quiet ? " quiet" : "") + (n.current ? " on" : "") + (n.win ? "" : " closed") + (n.fav && !n.running ? " gone" : "")}
           onClick={() => (open ? setUi({ swiped: null }) : onOpen())}
           aria-current={n.current ? "true" : undefined}
           aria-label={tip}
@@ -235,34 +258,39 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
           title={tip}
           {...menuProps(n.key)}
         >
-          <span className="navText">
-            <span className="navLine">
-              <span className="navLabel">{n.title}</span>
-              {n.subagents > 0 && (
-                <span className="navSubs" role="img" aria-label={`${n.subagents} subagent${n.subagents === 1 ? "" : "s"} running`} title={`${n.subagents} subagent${n.subagents === 1 ? "" : "s"} running`}>
-                  ·{n.subagents}
-                </span>
-              )}
+          <StatusIcon activity={n.activity} bad={n.status === "disconnected"} />
+          <span className="navName">
+            <span className="navLabel">
+              <span className="navFolder">{n.folder}</span>
+              {n.short && " " + n.short}
             </span>
-            {snip && <span className={"navSnip" + (done ? " done" : "")}>{snip}</span>}
-          </span>
-          {/* The right edge: the loop's mark and the status; on hover or focus the actions take their place. */}
-          <span className="navEnd">
-            {n.s.loop && (
-              <span className="navLoop" role="img" aria-label={loopTip(n.s.loop)} title={loopTip(n.s.loop)}>
-                ↻
+            {n.subagents > 0 && (
+              <span className="navSubs" role="img" aria-label={`${n.subagents} subagent${n.subagents === 1 ? "" : "s"} running`} title={`${n.subagents} subagent${n.subagents === 1 ? "" : "s"} running`}>
+                ·{n.subagents}
               </span>
             )}
-            <StatusDot status={n.status} done={done} />
           </span>
+          <span className="navCost">{n.cost ? costShort(n.cost) : ""}</span>
+          {line && <span className="navSnip">{line}</span>}
         </button>
         )}
         <span className="navActs">
           <button
+            className={"navAct navPin" + (pinned ? " on" : "")}
+            aria-label={pinned ? `Unpin ${n.title}` : `Pin ${n.title}`}
+            aria-pressed={pinned}
+            title={pinned ? "Unpin: off the Pinned section" : "Pin: keep it in Pinned, in your order"}
+            onClick={() => void (pinned ? removeFavorite(n.key) : addFavorite({ host: n.s.host, agent: n.s.agent, sessionId: n.s.id, cwd: n.s.cwd, title: n.s.title }))}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill={pinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
+              <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />
+            </svg>
+          </button>
+          <button
             className="navAct"
             aria-label={`${n.title}: more`}
             aria-haspopup="menu"
-            title={n.held ? "More: favorite, open, remove, close, delete" : "More: favorite, open, close, delete"}
+            title={n.held ? "More: pin, open, remove, close, delete" : "More: pin, open, close, delete"}
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               openMenu(n.key, r.left, r.bottom, e.currentTarget.closest(".navSwipe")?.querySelector<HTMLElement>(".navSess"));
@@ -274,11 +302,6 @@ export function SessRow({ n, onOpen, ask }: { n: NavSession; onOpen: () => void;
               <circle cx="11" cy="7" r="1.3" fill="currentColor" />
             </svg>
           </button>
-          {n.held && <button className="navAct navX" aria-label={`Remove ${n.title} from the list`} title="Remove from the list: it stays on its host, under All sessions…" onClick={() => removeFromList(n)}>
-            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
-              <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
-          </button>}
         </span>
       </div>
       {asking && <RowAsk n={n} kind={asking.kind} />}
@@ -327,17 +350,32 @@ function RowAsk({ n, kind }: { n: NavSession; kind: AskKind }) {
 }
 
 /**
- * A session's one status signal, at its row's right edge: a dot, amber while it
- * waits on the person, pulsing blue while it works, a ring while it
- * reconnects, green when its plan is done and its turn over (done); none
- * when idle, closed or ended (an ended one's name is
- * dimmed). Its word is in the row's label, so the dot itself is hidden
- * from screen readers.
+ * A session's status, as an icon in the chevron's column (Carl's legend,
+ * docs/mockups/sidebar.html): amber ! waiting on you, an amber arc working
+ * (turning), a part-drawn ring working on a plan, a clock scheduled, a green
+ * check done, a plain ring your turn, a red × stopped; bad: a red ring while
+ * it reconnects. Its word is in the row's label, so the icon is hidden from
+ * screen readers.
  */
-export function StatusDot({ status, done }: { status: NavSession["status"]; done?: boolean }) {
-  if (done && status !== "disconnected") return <span className="navDot done" aria-hidden />;
-  if (status !== "waiting" && status !== "working" && status !== "disconnected") return null; // idle: nothing on the right
-  return <span className={"navDot " + status} aria-hidden />;
+export function StatusIcon({ activity, bad }: { activity: Activity; bad?: boolean }) {
+  const p = { className: "navSt " + (bad ? "bad" : activity), viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
+  if (bad) return <svg {...p}><circle cx="8" cy="8" r="6" /></svg>;
+  switch (activity) {
+    case "waiting":
+      return <svg {...p}><circle cx="8" cy="8" r="6" /><path d="M8 4.8v3.6M8 10.9v.3" /></svg>;
+    case "working":
+      return <svg {...p}><path d="M8 2a6 6 0 1 1-6 6" /></svg>;
+    case "plan-working":
+      return <svg {...p}><circle cx="8" cy="8" r="6" opacity=".35" /><path d="M8 2a6 6 0 0 1 5.2 9" /></svg>;
+    case "scheduled":
+      return <svg {...p}><circle cx="8" cy="8" r="6" /><path d="M8 4.8V8l2.2 1.4" /></svg>;
+    case "done":
+      return <svg {...p}><circle cx="8" cy="8" r="6" /><path d="M5.3 8.2l1.8 1.8 3.6-3.8" /></svg>;
+    case "stopped":
+      return <svg {...p}><circle cx="8" cy="8" r="6" /><path d="M6 6l4 4M10 6l-4 4" /></svg>;
+    default:
+      return <svg {...p}><circle cx="8" cy="8" r="6" /></svg>;
+  }
 }
 
 // ---- the menu
@@ -437,15 +475,15 @@ export function SessMenu({ sessions, onOpen }: { sessions: NavSession[]; onOpen:
     close(false);
     f();
   };
-  // Favorites (favorites.ts): pinned, unpinned and put in order here, the
-  // one place (no star on the rows: the Favorites heading says it).
+  // Pinned (favorites.ts): pinned and unpinned here and by the row's pin,
+  // put in order here.
   const favs = favorites();
   const fi = favs.findIndex((f) => favKey(f) === n.key);
   const items: { label: ReactNode; run: () => void; danger?: boolean }[] = [
     { label: n.win ? "Show" : "Open", run: pick(() => onOpen(n)) },
     fi < 0
-      ? { label: "Favorite", run: pick(() => void addFavorite({ host: n.s.host, agent: n.s.agent, sessionId: n.s.id, cwd: n.s.cwd, title: n.s.title })) }
-      : { label: "Unfavorite", run: pick(() => void removeFavorite(n.key)) },
+      ? { label: "Pin", run: pick(() => void addFavorite({ host: n.s.host, agent: n.s.agent, sessionId: n.s.id, cwd: n.s.cwd, title: n.s.title })) }
+      : { label: "Unpin", run: pick(() => void removeFavorite(n.key)) },
     ...(fi > 0 ? [{ label: "Move up", run: pick(() => void moveFavorite(n.key, -1)) }] : []),
     ...(fi >= 0 && fi < favs.length - 1 ? [{ label: "Move down", run: pick(() => void moveFavorite(n.key, 1)) }] : []),
     ...(n.held ? [{ label: "Remove from list", run: pick(() => removeFromList(n)) }] : []),

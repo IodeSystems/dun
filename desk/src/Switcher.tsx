@@ -15,7 +15,8 @@ import { type Status } from "./session";
 import { previousOf, sourceText, useLogged } from "./recent";
 import { openPrevious } from "./SessionList";
 import { sessionRows, sessionSnippet } from "./sessions";
-import { activityOf, loggedByKey } from "./nav/model";
+import { lastActive, loggedByKey } from "./nav/model";
+import { navMode, openProjects, setNavMode } from "./nav/modes";
 import { setSnippetMode, snippetMode, snippetModes } from "./nav/snippet";
 import * as store from "./store";
 import { terminalRows } from "./term/open";
@@ -106,7 +107,7 @@ export function Switcher() {
     // name, its last message under it, its folder cut from the left
     // (Carl 2026-12-12: "should show last message snippet, should clip dir
     // the other way"). The search matches those and its agent and host.
-    const at = activityOf(logged);
+    const at = lastActive(logged);
     const logs = loggedByKey(logged);
     for (const r of sessionRows(st, at)) {
       const s = r.s;
@@ -194,6 +195,8 @@ export function Switcher() {
     // Every key, the keyboard's and the side bar's settings: the one place
     // the desk's help is (no standing hints, Carl 2026-12-12). Found by
     // name, or by ?, without > too.
+    // The side bar's Projects view (nav/modes.tsx): the Main / Projects tabs went; found here by name.
+    rows.push({ kind: "window", label: navMode() === "projects" ? "Sessions (the side bar)" : "Projects (the side bar)", detail: navMode() === "projects" ? "back to the sessions" : "project folders and their subprojects, across the hosts", rank: 7.1, run: () => (navMode() === "projects" ? setNavMode("main") : openProjects()) });
     rows.push({ kind: "window", label: "Keyboard shortcuts", detail: "every key, and the settings", help: true, rank: 7.4, run: () => kui.openHelp() });
     cmd("Keyboard intro", () => kui.showIntro());
     // Close… where no row shows the session: the focused window's (close/CloseAsk.tsx CloseDialog).
