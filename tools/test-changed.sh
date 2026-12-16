@@ -100,6 +100,13 @@ elif [ "${#hit[@]}" -gt 0 ]; then
 	done
 fi
 
+# tools/statelint reads the packages it checks as source, imports none of
+# them, so no change picks it: run it whenever a Go file changed (it takes
+# well under a second).
+if [ "$all" = 0 ] && grep -q '\.go$' <<<"$changed"; then
+	case " ${pkgs[*]:-} " in *" $mod/tools/statelint "*) ;; *) pkgs+=("$mod/tools/statelint") ;; esac
+fi
+
 status=0
 if [ "${#pkgs[@]}" -gt 0 ]; then
 	mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | sort)

@@ -211,32 +211,23 @@ agents to your existing system."
     person's other devices and one tap there signs it, as messaging apps
     do for linking. With a single device only TOTP is possible, so the
     first device always has it.
+  - **Or a passkey** (Carl 2026-12-15: "passkeys and totp validated host
+    changes (auth or attaching more hosts)"): a WebAuthn assertion from
+    the system's passkey on this device approves a change as a code
+    does, and is preferred where the device has one. Every change needs
+    one or the other: adding a host or a device, an invite, a share or
+    offer, a rename, a TOTP reset, a removal ("Every change is
+    approved", under "Several systems").
   The relay account itself (standing, tier, deleting it) is changed by a
   device of the system signing the request; the same TOTP is asked there
   too, checked by the relay against a copy the system gives it for that
   purpose only (a separate secret, so the relay's copy opens nothing in
   the system).
 - **Several systems in one app** (Carl 2026-12-11: "two accounts on
-  app.dun, my work and my personal"). The app holds any number of
-  systems side by side, each with its own device key, TOTP, hosts,
-  relay (work may use a self-hosted relay, personal the hosted one) and
-  desk state (layout, recent folders, session list). Nothing is shared
-  between them: separate keys and separate browser storage per system,
-  so a work host never learns of a personal one and a revoked device in
-  one system keeps its place in the other.
-  - **Switching**: a system switcher at the top of the sidenav (and in
-    the phone's drawer), each system with its own name and colour
-    ("Work", "Personal"), and the desk takes on that colour so it is
-    always clear which one is in front. Ctrl/Cmd+K lists the other
-    system's sessions too, marked, and opening one switches.
-  - **Both stay live**: the systems not in front keep their tunnels, so
-    a chime, a question or a finished turn in the other system still
-    shows (a badge on the switcher, the chime); answering it switches.
-  - **One host, one system**: a host belongs to one system. To serve
-    both from one machine, it runs two gateways, each with its own home
-    and its own registration.
-  - Adding a system is the first-visit flow again ("Add a system" in the
-    switcher): a new device key, its own TOTP, its own hosts.
+  app.dun, my work and my personal"; decided 2026-12-15): each system is
+  its own origin, locked until a passkey or TOTP unlocks it, and nothing
+  of one is ever shown, kept or sent in another. "Several systems" below
+  is the design.
 - **More hosts** are added the same way from any device; the hosts of a
   system also reach each other through it (the `/h/<host>/` path), so
   one host's desk can open another's terminal or browser as today.
@@ -299,6 +290,223 @@ member device, and is not stored on devices. Each device keeps its own
 key (non-extractable) and is listed with its name and last use;
 removing one is a signed change every host applies, and closes its
 tunnels at once.
+
+## Several systems (Carl 2026-12-15)
+
+Carl: "we want multi dun systems", fully isolated, a device in two, and
+"We need a good way to prove and show that there is NO mixing, cross
+connecting, sharing ANYTHING between the two. It is preferable to make
+this a compile time error." Built in this order (Carl: "system switcher,
+the UI upgrades, multi system, passkeys and totp validated host
+changes"): this design and the membership log, then the gateway and relay
+wiring, then the UI.
+
+| Part | State |
+| --- | --- |
+| The membership log: entries, approvals, fold, conflicts, superseded archive, checkpoints, gossip merge (`internal/acpsys`: `log.go`, `fold.go`, `logbook.go`) | built, not wired: hosts still run the linear list (`list.go`) |
+| `tools/statelint`: no package-level state in the relay and a system's packages | built; checks `internal/acpsys`, `relay`, `hostlink`, `pairing` |
+| The log on hosts (`/_sys/*` carrying entries and acks, checkpoints on disk, the chain converted by `CheckpointFromList`) | planned |
+| One origin per system, the switcher, the lock, passkeys, device management, History, the canary test, "Prove isolation" | planned |
+
+### One origin per system
+
+A system is an origin. The same-origin policy then separates its storage,
+its keys (non-extractable WebCrypto keys belong to an origin), cookies,
+service state, BroadcastChannel and JS memory from every other system's,
+with no code of ours in the way. Carl: "The wildcard is a bit complex.
+But it is the right solution."
+
+- **Hosted**: `<id>.app.dun.iodesystems.com`, the id random (it names
+  nothing; not "work"). One wildcard certificate,
+  `*.app.dun.iodesystems.com`, from Let's Encrypt by DNS-01 (the only
+  challenge that issues wildcards), and a wildcard DNS record. The app is
+  static: every subdomain serves the same files; the subdomain is only the
+  boundary.
+- **On one machine**: `<id>.localhost:7477`. Browsers send `*.localhost`
+  to loopback and treat it as a secure context: no certificate, no DNS.
+- **Self-hosted**: a subdomain each (a wildcard as above), else a port
+  each as the fallback (a port is another origin too).
+- **A device in two systems** is two origins' keys, unrelated by
+  construction: two device keys, two passkeys, two tunnels.
+- **One host, one system**: a host is one gateway process with its own
+  home; two systems on one machine are two processes, two homes, two user
+  units. No code path holds two systems.
+
+### The switcher and Ctrl+K only switch
+
+Carl: "You may be able to Ctrl+K to switch to a system, but that is IT."
+The switcher (top of the side bar, the phone's drawer) and Ctrl/Cmd+K
+list this system's things plus one entry per other system, by the name
+this origin was given for it, whose only action is a plain navigation to
+that origin, carrying nothing. No session, host, file, window, count,
+badge or title of another system appears, and no search reads another
+system's data. The list of other systems is the one thing an origin
+knows of the others: kept by the person per origin, as names and URLs.
+
+### Locked until unlocked
+
+Carl: "the preference would be that a passkey or otp unlocks a system".
+
+- **Locked**, the origin shows only the system's name and Unlock: no
+  session, host, title or count, and no tunnel is open.
+- **Unlocking unwraps the device's key** for this system: by a passkey
+  (WebAuthn, preferred: its PRF output, or a largeBlob secret, wraps the
+  key), else by the system's TOTP (a host checks the code and releases
+  the wrapped key's unwrap share). A stolen, locked browser profile holds
+  nothing usable.
+- **Per system**: the passkey is per origin by construction, so a device
+  in two systems has two; unlocking one never unlocks another.
+- **It locks again** after an idle time, on Lock, and when the browser
+  closes (a setting per system, `lock.*` in the log).
+
+### Every change is approved
+
+Every change to a system (adding a host or a device, an invite, a share
+or offer, a rename, a TOTP reset, a removal) carries an approval: a TOTP
+code or a passkey assertion, checked by the host the device sends it to.
+The host's signature over the entry and the method is the approval in the
+log ("verified" set by the verifier); the assertion itself is kept with
+it, opaque to the log. A device key alone changes nothing.
+
+### A system's membership: the signed log
+
+The linear list ("The system", above) assumes one host applies each
+change in turn. With hosts cut off from each other that breaks: each side
+must keep working, and when they meet they must agree with no leader and
+no vote. So the list becomes a log of signed entries that name the hashes
+of the entries they follow (a DAG, as git), and the state is a fold of
+all of them by rules every host computes the same, in any order.
+Carl, refining "growth needs a majority": "I think we can deal with evens
+and minority joins, as long as edits are non conflicting", "And the
+conflicting data is archived as superceded."
+
+- **An entry** (`acpsys.Change`): the system id, its parents' hashes, the
+  op (create, add, remove, rename, set, offer, withdraw, ack), the member
+  or subject and value it is about, the signer's clock (shown, never
+  compared), the signer (a device; a host for ack) and its signature. Its
+  hash covers all of that and the signature. **Approvals**
+  (`acpsys.Approval`: method `totp` or `passkey`, the opaque proof, the
+  host, its signature over the hash, method and proof's hash) sit outside
+  the hash, so a host adds its approval to what a device signed, and two
+  copies of an entry merge by uniting them.
+- **Acks**: a host that holds entries signs an ack whose parents are its
+  heads. Acks change nothing; they say where each host has been, which is
+  what a side is, and when every host has a change, which is when a
+  checkpoint may cover it.
+- **Gossip**: hosts send each other (and devices carry) the entries the
+  other lacks (`Since(heads)`); an entry whose parents have not arrived
+  waits (`Pending`). Any host can relay; a device can bring a revocation
+  to a host that heard of it from no one.
+
+**The fold** (`Log.Fold`), in topological order, ties by hash:
+
+1. **Void**, never in effect, judged by the entry's own past: its signer
+   is not a member there (a device signing after its own revocation), no
+   host of the system approved it, it changes a member that is not there,
+   it re-adds a removed key (a removed key never returns: pair again as a
+   new key). Later, in the apply: its signer's addition lost, its
+   approver is no host, it would remove the last device.
+2. **Removal wins**: a removal (remove, withdraw) supersedes anything
+   concurrent about the same member or offer; and a removed member's
+   concurrent entries are superseded too (signed by it, or approved only
+   by it, for a host). Two removals never conflict, except two devices
+   removing each other: that goes to the side rule.
+3. **Two changes to the same thing** (two renames of a host, two settings
+   of one key, two offers of one server) that say different things: the
+   side with a majority of the hosts both sides had wins; with no
+   majority (an even split, two minorities), the side whose lowest host
+   id is lower (`HostID`, the hash of its key, fixed when it joins); when
+   both tie, the lower entry hash. A side is the hosts that acked or
+   approved an entry on its branch that does not follow the other.
+   Changes that say the same do not conflict.
+4. **Everything else applies**: two sides that add different devices or
+   offer different servers both keep theirs.
+
+The cost Carl accepted: a cut-off side with a device and the TOTP can add
+a member on its own; the approval is required for every addition, and the
+majority rule was not the guard against a stolen device anyway.
+
+**Superseded, not deleted**: the losing entry stays in the log marked
+superseded, with the entry that won and why (`Fate`: removal wins, signer
+removed, approver removed, majority, lower host id). It never takes
+effect; History shows it ("superseded by …"), and the person can apply it
+again as a new change, with its own approval.
+
+**Checkpoints** ("unless the whole system has it"): once every host has
+acked every change up to some heads, a host signs a checkpoint: the
+folded state, the hashes of every entry covered (its predecessors'
+included), the archive of the covered changes (hash, summary, signer,
+time, approval method, fate: superseded ones survive compaction), its
+sequence number and the previous checkpoint's hash. Covered entries are
+dropped.
+
+- **No rollback**: a host refuses a checkpoint that does not descend from
+  what it has (a lower sequence number, one that does not cover all its
+  own checkpoint covers, or, with none, its create), one signed by a key
+  that is not a host now, and, when it holds the entries newly covered,
+  one whose state is not what they fold to. An old copy of the log merged
+  in adds nothing: the merge is a union, so a revocation already here
+  stays.
+- **Late entries**: an entry that follows covered entries but arrived
+  after the checkpoint (a phone offline across it) is folded on top of
+  it, as if made after: a revoked signer's is void, a re-add of a removed
+  key is void, anything else applies. Its approval is checked when it
+  arrives, so it is a change made now in every sense that matters.
+- **Latest state alone is not enough**: it cannot tell stale from new, so
+  an offline host could bring back a revoked device, and it loses
+  concurrent changes. The covered hashes are what refuse a rollback.
+- **From the chain**: a host's linear list becomes its first checkpoint,
+  signed by the host (`CheckpointFromList`), when the wiring lands.
+
+**The bytes** (for the desk's copy, as `list.go`'s chain has
+`system.ts`): every signature covers a label then each field as a 4-byte
+big-endian length and its bytes; integers are 8-byte big-endian, lists
+an 8-byte count then each item.
+
+| Signed | Label | Fields, in order |
+| --- | --- | --- |
+| entry | `dun-system-change-v2\n` | system, parents (list, sorted), op, kind, key, dh, name, sysname, subject, value, at, by |
+| approval | `dun-system-approval-v2\n` | entry hash, method, sha256(proof) |
+| checkpoint | `dun-system-checkpoint-v2\n` | system, seq, prev, heads (list), covered (list), state, archive (count, then each: hash, op, summary, by, at, method, status, reason, superseded_by), at, by |
+
+The state's fields: id, name, members (count, then each: kind, key, dh,
+name), removed (list, sorted), settings and offers (each a count, then
+key and value, keys sorted). An entry's hash is SHA-256 of its signed
+bytes and its signature; a checkpoint's likewise. The JSON shapes are the
+structs' tags in `log.go` and `logbook.go`.
+
+### Isolation: proving nothing mixes
+
+| Layer | What it guarantees | What proves it | State |
+| --- | --- | --- | --- |
+| A process per system on hosts | no code path holds two systems | "One host, one system": a second system is a second gateway with its own home | built |
+| An origin per system in browsers | storage, keys, cookies, workers and memory are the browser's to keep apart | the same-origin policy; the switcher is a navigation | planned |
+| No package-level state in the relay and a system's Go packages | nothing in a process outlives or spans the value that owns one system | `tools/statelint`, run by `make test` and `make test-changed` | built (acpsys, relay, hostlink, pairing) |
+| The desk shell cannot import per-system code | only `switchTo(name)` crosses | a TS project reference: an import is a build error; `withSystem` gives each system a fresh type parameter so one system's `Scoped<S, T>` does not type-check in another's | planned |
+| The relay keeps mailboxes per system, no index across them | a relay holds nothing that joins two systems | review, and the canary test against the relay's state | as built: mailboxes and admissions are per system |
+| The canary test | no byte of one system reaches the other | two systems in one browser, each seeded with unique canary strings everywhere data lives (names, sessions, folders, hosts, key ids, MCP, providers); every request, WebSocket frame, storage key and value, log line and notification of each recorded; no canary of one appears in anything of the other; the switcher and Ctrl+K checked too | planned (CI) |
+| "Prove isolation" | the person sees it on their device | the canary check as a button in device management, its result shown | planned |
+
+`tools/statelint`'s rule: in a checked package's own files, a
+package-level var is a finding unless it is `_`, or unexported, never
+written (assigned, incremented, a field or element of it assigned, its
+address taken, given to delete, clear or copy, in any of the package's
+files, tests included) and of no sync or atomic type, or an exported
+sentinel error never written. Not yet checked, with findings:
+`internal/tunnel` (`HandshakeTimeout`, `Suite`, `MaxUnacked`: exported
+knobs, one swapped by a test) and `internal/acpgw` (26: test knobs, caches
+under package mutexes, exported tables). The relay's pairing TTL, which a
+test swapped, is now `relay.Server.PlateTTL`.
+
+### Device management
+
+In each system, for that system only: its devices and hosts (name, kind,
+last seen), Rename, Revoke (Cancel on the left, Revoke on the right, with
+the approval), History (every change: what, by which device, approved
+how, when; "superseded by …" on the losers, with Apply again), and Prove
+isolation. Built: the log's side of it (`LogState.Of`, `OpRename`,
+`OpRemove`, `Log.History`, `Log.Preview` for a host to check a change
+before approving it). Planned: the UI.
 
 ## Many users on one relay
 

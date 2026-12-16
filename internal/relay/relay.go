@@ -72,6 +72,9 @@ type Server struct {
 	// pingEvery: how often each WebSocket is pinged (0: the package's
 	// pingEvery); a test sets it on its own server.
 	pingEvery time.Duration
+	// PlateTTL is how long a pairing code waits for its other side (0:
+	// five minutes); a test sets it on its own server.
+	PlateTTL time.Duration
 	// Logf logs connections (never frames).
 	Logf func(string, ...any)
 	// Origins a browser page may connect from, beside the relay's own.

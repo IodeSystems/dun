@@ -326,7 +326,7 @@ func makeTOTP() totpVec {
 }
 
 func makeVectors(t *testing.T) vectors {
-	ws := sha256.Sum256([]byte(strings.Join(Words[:], "\n")))
+	ws := sha256.Sum256([]byte(strings.Join(codeWords[:], "\n")))
 	return vectors{WordsSHA256: hex.EncodeToString(ws[:]), Noise: makeNoise(t), CPace: makeCPace(t), System: makeSystem(t), TOTP: makeTOTP()}
 }
 
@@ -383,7 +383,7 @@ func TestWordsMatchDesk(t *testing.T) {
 			got = append(got, f)
 		}
 	}
-	if strings.Join(got, " ") != strings.Join(Words[:], " ") {
+	if strings.Join(got, " ") != strings.Join(codeWords[:], " ") {
 		t.Fatalf("desk/src/relay/words.ts differs from words.go (%d words)", len(got))
 	}
 }

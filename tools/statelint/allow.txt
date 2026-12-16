@@ -1,0 +1,3 @@
+# Reviewed exceptions to statelint_test.go's rule, one per line:
+#   package name   # why it is not state one system could leak to another
+# package is from the repo root, as in checked.txt.
