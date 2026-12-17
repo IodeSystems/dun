@@ -73,10 +73,10 @@ func (r *Harness) planLabel() string {
 	return "the plan"
 }
 
-// sendTells sends the queued tells: to their children that are running
-// (an idle child has reported: the main session reads its report against
-// the step as it is), to the main session, and to a delegated step's owner
-// through dund. Called with the root's control.mu not held: a tell may
+// sendTells sends the queued tells, each into its session's inbox: a
+// running child's (an idle child has reported: the main session reads its
+// report against the step as it is), the main session's, and a delegated
+// step's owner's through dund. Called with the root's control.mu not held: a tell may
 // wait for the child's turn to settle.
 func (r *Harness) sendTells() {
 	r = r.root()
@@ -96,14 +96,18 @@ func (r *Harness) sendTells() {
 			}
 			cancel()
 		case t.num == 0:
-			r.PlanNotice(t.n.Text(), t.n.Wake)
+			r.Tell(t.n)
 		default:
+			// Into the child's inbox, as any notice (inbox.go): read at its
+			// next tool result, or the turn its work loop runs for it (Wake).
 			sa := r.agentByID(t.num)
 			if sa == nil || sa.isDismissed() {
 				continue
 			}
 			if st, _, _, _ := sa.snapshot(); st == agentRunning {
-				sa.tell(t.n.Text())
+				if ch := sa.harness(); ch != nil {
+					ch.Gate().Notice(ch, t.n)
+				}
 			}
 		}
 	}

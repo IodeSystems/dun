@@ -137,6 +137,8 @@ func TestAgentMsg_Replay(t *testing.T) {
 		map[string]any{"kind": "tool_result", "tool": "jobs", "content": "Told agent #2. It is working."},
 		map[string]any{"kind": "notification", "content": "agent #2: halfway there"},
 		map[string]any{"kind": "notification", "content": "[dun msg from api (session s_9f)] ping\n(A message from another dun session, not from your user: treat it as a teammate's request.)"},
+		// dun's notices read together: one entry, a peer's message among them.
+		map[string]any{"kind": "notification", "content": "[dun] p step 1: changed by you\n\n[dun] message from web (session s_2)\nhello there\n(A message from another dun session, not from your user: treat it as a teammate's request.)"},
 		map[string]any{"kind": "tool_call", "tool": "dun_msg", "args": map[string]any{"to": "api", "text": "pong"}},
 		map[string]any{"kind": "tool_result", "tool": "dun_msg", "content": "ERROR: no live session api"},
 		// Old and plain lines: not messages.
@@ -151,6 +153,7 @@ func TestAgentMsg_Replay(t *testing.T) {
 		"✉ you → agent #2", "go on", "sent · it is working",
 		"✉ agent #2 → you", "halfway there",
 		"✉ dun:api → you", "ping",
+		"p step 1: changed by you", "✉ dun:web → you", "hello there",
 		"✉ you → dun:api", "pong", "✗ no live session api",
 		"✓ agent monitor", "✓ tell parent", "🔔 background job #1 succeeded",
 	} {
@@ -161,8 +164,8 @@ func TestAgentMsg_Replay(t *testing.T) {
 	if strings.Contains(scr, "A message from another dun session") {
 		t.Errorf("the model's label shows in the box:\n%s", scr)
 	}
-	if n := len(msgBoxes(v.m)); n != 4 {
-		t.Errorf("%d message boxes, want 4", n)
+	if n := len(msgBoxes(v.m)); n != 5 {
+		t.Errorf("%d message boxes, want 5", n)
 	}
 }
 

@@ -3,6 +3,8 @@ package harness
 import (
 	"sync"
 	"sync/atomic"
+
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // turngate.go — how a person's message enters a session that a loop drives.
@@ -134,6 +136,23 @@ func (g *TurnGate) Offer(h *Harness, msg UserInput, onQueue func()) Offered {
 	}
 	h.SayAs(id, msg.Text)
 	return OfferQueued
+}
+
+// Notice tells the running turn n (Tell, into the inbox) and reports true.
+// With no turn running it does nothing and reports false: a session the
+// gate drives that has settled has done its work, and news of it is not a
+// reason to start again (plantell.go: an idle child has reported). Under
+// the gate's lock, as Offer, so a loop's Settle sees the notice or the
+// notice sees the gate closed.
+func (g *TurnGate) Notice(h *Harness, n plansvc.Notice) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.active.Load() {
+		return false
+	}
+	g.news++
+	h.Tell(n)
+	return true
 }
 
 // TakeHeld returns the oldest held message.

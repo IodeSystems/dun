@@ -29,10 +29,8 @@ const (
 	queuedNotification queuedKind = iota // a background job finished
 	queuedUser                           // the user typed while the agent worked
 	queuedAside                          // context worth knowing, never worth a turn
-	queuedPeer                           // another dun session's dun_msg (peers.go)
-	queuedPeerQuiet                      // the same, sent with wake:false
-	queuedService                        // dund about the service itself: an upgrade coming, or done
-	queuedServiceQuiet                   // the same, sent quiet: rides a turn, starts none
+	queuedNotice                         // dun's notices, in their envelope (inbox.go): one that needs action
+	queuedNoticeQuiet                    // the same, none needing action: rides a turn, starts none
 
 	// queuedKindCount is a sentinel — keep it last. It exists so a test can
 	// walk every kind and assert it has a queuedPolicies entry, since the
@@ -79,6 +77,10 @@ type queuedPolicy struct {
 	// prefix labels the item where it is lifted into a tool result, so the
 	// model can tell the user talking from the machinery reporting.
 	prefix string
+	// enveloped: the text carries its own label, dun's envelope
+	// ("[dun] …", inbox.go), so it has no prefix and reads the same lifted
+	// as flushed.
+	enveloped bool
 	// entryKind is how it is persisted once it reaches the conversation.
 	entryKind agent.EntryKind
 	// causesTurn is whether news of this kind is worth WAKING the model for.
@@ -92,14 +94,12 @@ var queuedPolicies = map[queuedKind]queuedPolicy{
 	queuedNotification: {prefix: "[background] ", entryKind: agent.KindNotification, causesTurn: true},
 	queuedUser:         {prefix: "[user] ", entryKind: agent.KindUser, causesTurn: true},
 	queuedAside:        {prefix: "[session] ", entryKind: agent.KindNotification, causesTurn: false},
-	// A peer message carries its own label too (PeerLabel), so it reads the
-	// same flushed as lifted: never as the user.
-	queuedPeer:      {prefix: "[peer] ", entryKind: agent.KindNotification, causesTurn: true},
-	queuedPeerQuiet: {prefix: "[peer] ", entryKind: agent.KindNotification, causesTurn: false},
-	// dund's own word to the session (an upgrade), labelled so it is never
-	// read as the person's.
-	queuedService:      {prefix: "[dun] ", entryKind: agent.KindNotification, causesTurn: true},
-	queuedServiceQuiet: {prefix: "[dun] ", entryKind: agent.KindNotification, causesTurn: false},
+	// dun's notices: a plan's, a peer's message, dund's word on the service
+	// (inbox.go). The text is the envelope ("[dun] …"), so no prefix: it
+	// reads the same lifted, flushed and carried silently, never as the
+	// person's.
+	queuedNotice:      {enveloped: true, entryKind: agent.KindNotification, causesTurn: true},
+	queuedNoticeQuiet: {enveloped: true, entryKind: agent.KindNotification, causesTurn: false},
 }
 
 // policy returns the kind's entry in the table. An unregistered kind falls back
@@ -169,7 +169,9 @@ func (h *Harness) SayAs(id, text string) {
 // closedCh is a channel that is always ready.
 var closedCh = func() chan struct{} { c := make(chan struct{}); close(c); return c }()
 
-// userWaiting is ready once the user has a message waiting for the model. A
+// userWaiting is ready once the user has a message waiting for the model, or
+// a notice that needs action is in the inbox (inbox.go; any notice frees a
+// wait already started). A
 // tool that blocks adds it to its select and, when it fires, returns what it
 // has, so the message rides that result (liftQueued) instead of waiting out
 // the tool.
@@ -181,7 +183,7 @@ func (h *Harness) userWaiting() <-chan struct{} {
 	h.noteMu.Lock()
 	defer h.noteMu.Unlock()
 	for _, q := range h.queue {
-		if q.kind == queuedUser || q.kind == queuedPeer {
+		if q.kind == queuedUser || q.kind == queuedNotice {
 			return closedCh
 		}
 	}

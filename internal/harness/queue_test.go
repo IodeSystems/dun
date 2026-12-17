@@ -29,13 +29,14 @@ func TestEveryQueuedKindHasAPolicy(t *testing.T) {
 	}
 }
 
-// Each kind must render and persist as SOMETHING. An empty prefix lifts into a
+// Each kind must render and persist as SOMETHING. An empty prefix (but for
+// dun's notices, whose text is their envelope) lifts into a
 // tool result unlabelled (the model cannot tell the user from the machinery);
 // an empty entryKind persists a row whose Kind no shaper knows how to treat.
 func TestEveryQueuedKindRendersAndPersists(t *testing.T) {
 	for k := queuedKind(0); k < queuedKindCount; k++ {
 		p := queued{kind: k}.policy()
-		if p.prefix == "" {
+		if p.prefix == "" && !p.enveloped {
 			t.Errorf("kind %d has no prefix; it would lift in unlabelled", k)
 		}
 		if p.entryKind == "" {

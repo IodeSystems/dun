@@ -524,13 +524,15 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 			}
 			m.append(StDim.Render("✉ dun msg from " + textfmt.OneLine(str(ev["text"]))))
 		default:
-			// A sub-agent's tell_parent message ("agent #2: …") is a box.
-			if a := noticeMsg("", str(ev["text"])); a != nil {
-				m.addMsg(a)
-				m.refresh()
-				break
+			// A sub-agent's tell_parent message ("agent #2: …") is a box,
+			// and so is a peer's among dun's notices.
+			for _, part := range noticeParts(str(ev["text"])) {
+				if a := noticeMsg("", part); a != nil {
+					m.addMsg(a)
+					continue
+				}
+				m.convo = append(m.convo, noticeEntry(part, m.noticeW()))
 			}
-			m.convo = append(m.convo, noticeEntry(str(ev["text"]), m.noticeW()))
 			m.refresh()
 		}
 	case "ask":

@@ -866,6 +866,42 @@ and lifted into the next tool result (`liftQueued`), once each, in order;
 never in the system prompt. When the turn has ended, the wake that a finish
 always made starts the next turn with them.
 
+### The inbox
+
+(Carl 2026-12-17; `internal/harness/inbox.go`, docs/decisions.md "One
+inbox a session".) Each session has one inbox, and everything told to it
+from outside its own rounds goes there:
+
+| Sender | Enters as | Form |
+|---|---|---|
+| A plan's change (Who is told, below), a running child's step changed under it | `Tell` (`TurnGate.Notice` for a child) | `[dun] <plan> step N: <event> by <who>` and the diff |
+| Another session's `dun_msg`, `dun msg` from a shell | `PeerMessage`, from dund | `[dun] message from <name> (session <id>)`, the text, that it is not the user's |
+| dund on the service (an upgrade) or its plans | `ServiceNotice`, quiet or not | `[dun] <text>` |
+| The person, typing or steering (`_session/steering`) while a turn runs | the turn gate (`SayAs`) | their words, a user message |
+| A `/schedule` firing (`--to` included) | dund sends the person's message | `[scheduled …] <text>`, a user message |
+
+The session reads it at its boundaries only: after the next tool result of
+a running turn (dun's notices inside that result; the person's words as a
+user message right after it, docs/acp.md "When dun delivers"), and at the
+start of its next turn. A tool that waits (exec's grace, an agent wait)
+returns early when a notice arrives or the person's message waits.
+
+dun's notices that the model has not read are one message: a new one joins
+it, one identical to the last is left out. It wakes an idle session only
+if one of them needs action (`Notice.Wake`); otherwise it waits for the
+next turn that runs anyway and starts none. The session log has it once:
+in the tool result that carried it, or as one notification entry at a
+turn's start or end (the TUI shows a peer's message in it as a message
+box). Background jobs' ends and dun's asides share the inbox and its
+boundaries but keep their own labels (`[background]`, `[session]`, `[plan]`
+…): they are the session's own machinery, not a sender's word.
+
+Who may message whom is dund's (`dun_msg`: the owner's live sessions
+only); the inbox only receives. A session whose engine is not running has
+its notices kept by dund until it runs (`plansvc.Inbox`, one service
+notice then); a session the gateway runs for another ACP agent has them on
+its next prompt.
+
 Sub-agent reports (a sub-agent's, with its join under conduct, and a
 legacy agent's) share a budget per parent turn, `agents.notice_chars`
 (default 4000; `DUN_AGENTS_NOTICE_CHARS`, `/limits notice N`, 0 for none):
@@ -1023,7 +1059,7 @@ person's (a message that starts with a bracketed tag).
 
 | Event | Who is told | How |
 |---|---|---|
-| A step a child (sub-agent) works `[>]` changes, by anyone else; a need of it is reopened | the child | `tell`, at once while it runs (an idle child has reported); wakes: its contract changed |
+| A step a child (sub-agent) works `[>]` changes, by anyone else; a need of it is reopened | the child | its inbox, while it runs (an idle child has reported); wakes: its contract changed |
 | A step of the plan changes, by anyone but the session's own agent and dun (the person, a peer, a child's edit of its own step) | the plan's session agent | one notice a save; wakes for an open step it works, waits for its next turn for one a child works or one done or dropped |
 | A delegated step's title, done when or body changes (`delegate: <owner>`) | the step's owner | the diff on its step 1, its contract; wakes |
 | A plan owner reports, or its budget stops it | the originator | `plansvc.Report`; wakes |
@@ -1035,13 +1071,13 @@ Notices that need action wake an idle agent: an answer, a need met or lost,
 a contract change of a step it works, a budget event (`Notice.Wake`).
 Informational ones, such as an edit of a step it is done with, wait for its
 next turn and never start one. While a session is busy or asleep, its
-notices are kept (`plansvc.Inbox`) and are one message when they go, at
-its turn's end or its wake: the gateway holds them and sends one prompt
+notices are kept and are one message when they go, at its turn's end or
+its wake: the gateway holds them (`plansvc.Inbox`) and sends one prompt
 (an informational one rides the session's next prompt as one block);
 dund sends them as one service notice, which wakes the engine only when one
 needs action, and keeps a sleeping session's informational ones for its
-next message; dun's engine merges the notices it has not yet read into one
-(`PlanNotice`). The writer is never told its own change: a child is not
+next message; dun's engine puts them in the session's inbox (The inbox,
+above), and a child's go into the child's. The writer is never told its own change: a child is not
 told its own edit of its details, nor the `result:` line dun sets as its run
 ends; the session's agent is not told its own save.
 

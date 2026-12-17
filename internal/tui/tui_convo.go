@@ -212,13 +212,14 @@ func (m *tuiModel) replayItems(items []any) int {
 			n++
 		case "notification":
 			m.endRun()
-			if a := noticeMsg("", str(im["content"])); a != nil {
-				m.addMsg(a)
+			for _, part := range noticeParts(str(im["content"])) {
+				if a := noticeMsg("", part); a != nil {
+					m.addMsg(a)
+				} else {
+					m.convo = append(m.convo, noticeEntry(part, m.noticeW()))
+				}
 				n++
-				break
 			}
-			m.convo = append(m.convo, noticeEntry(str(im["content"]), m.noticeW()))
-			n++
 		case "reasoning":
 			m.addThought(&thinkBlock{text: str(im["content"])})
 		case "command":

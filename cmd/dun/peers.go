@@ -241,7 +241,7 @@ func peerIn(link *peerLink, h *harness.Harness, em *emitter) func(typ string, li
 				return
 			}
 			// Every client shows it, dim, naming the sender; the model reads
-			// it labelled (harness.PeerLabel).
+			// it in its inbox, in dun's envelope (harness inbox.go).
 			em.emit(&proto.Notification{Kind: "peer", Text: m.FromName + " (" + m.From + "): " + m.Text})
 			if m.Human && m.Wake && wakeHold.Load() {
 				wakePass.Store(true) // a person's message starts now, held or not

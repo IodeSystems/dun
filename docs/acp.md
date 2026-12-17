@@ -650,12 +650,16 @@ messages the model has not read, without stopping the turn: dun's control
 client's (dun has no way to take back one). Each steering message taken
 back gets `withdrawn`. Answered `{"status": "sent"}` once sent.
 
-**When dun delivers** (the engine, unchanged): a message typed mid-turn is
-buffered (`Harness.SayAs`, `internal/harness/queue.go`) and given to the
-model after the next tool round's results (`liftQueued`, then
+**When dun delivers** (the engine): a steering message, like any message
+typed mid-turn, goes into the session's one inbox (docs/sessions.md "The
+inbox"; `Harness.SayAs`, `internal/harness/inbox.go`), beside dun's own
+notices (a plan's change, a peer's `dun_msg`, dund's word), and is given to
+the model after the next tool round's results (`liftQueued`, then
 `deliverMidTurn` as its own user message). A tool that blocks (exec's
 grace, an agent wait) returns early when a message is waiting
-(`userWaiting`). If the model is writing its final text (no tool call
+(`userWaiting`). dun's notices waiting with it ride that round's tool
+result, as one `[dun] …` message; the person's words are their own user
+message after it, never inside the envelope. If the model is writing its final text (no tool call
 left), the message waits for the turn's end: `flushQueued`
 (`internal/harness/turn.go`) publishes it at once as the next turn's input,
 which starts right away. No settle delay is involved: settle

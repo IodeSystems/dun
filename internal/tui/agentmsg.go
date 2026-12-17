@@ -220,9 +220,26 @@ var (
 	childMsgRe = regexp.MustCompile(`(?s)^agent #(\d+): (.+)$`)
 	// A peer notification as the TUI gets it live: "<name> (<id>): <text>".
 	peerLiveRe = regexp.MustCompile(`(?s)^(.+?) \(([^()]*)\): (.*)$`)
-	// The same message as the session log keeps it (harness.PeerLabel).
-	peerLogRe = regexp.MustCompile(`(?s)^\[dun msg from (.+?) \(session ([^()]*)\)\] (.*?)(?:\n\(A message from another dun session.*)?$`)
+	// The same message as the session log keeps it: in dun's envelope
+	// (harness inbox.go, peerNotice), and in logs from before it.
+	peerLogRe = regexp.MustCompile(`(?s)^\[dun\] message from (.+?) \(session ([^()]*)\)\n(.*?)(?:\n\(A message from another dun session.*)?$`)
+	peerOldRe = regexp.MustCompile(`(?s)^\[dun msg from (.+?) \(session ([^()]*)\)\] (.*?)(?:\n\(A message from another dun session.*)?$`)
 )
+
+// noticeParts is a notification's text as the notices it holds: dun's
+// notices the model read together are one entry, one envelope ("[dun] ")
+// each (harness inbox.go); any other text is one part.
+func noticeParts(text string) []string {
+	const mark = "[dun] "
+	if !strings.HasPrefix(text, mark) {
+		return []string{text}
+	}
+	parts := strings.Split(text, "\n\n"+mark)
+	for i := 1; i < len(parts); i++ {
+		parts[i] = mark + parts[i]
+	}
+	return parts
+}
 
 // noticeMsg is the message a notification carries, or nil. kind is the
 // event's kind ("peer"), "" for a plain notification and in a replay.
@@ -236,8 +253,10 @@ func noticeMsg(kind, text string) *agentMsg {
 	if mm := childMsgRe.FindStringSubmatch(text); mm != nil {
 		return &agentMsg{from: "agent #" + mm[1], to: "you", text: mm[2]}
 	}
-	if mm := peerLogRe.FindStringSubmatch(text); mm != nil {
-		return &agentMsg{from: "dun:" + mm[1], to: "you", text: mm[3]}
+	for _, re := range []*regexp.Regexp{peerLogRe, peerOldRe} {
+		if mm := re.FindStringSubmatch(text); mm != nil {
+			return &agentMsg{from: "dun:" + mm[1], to: "you", text: mm[3]}
+		}
 	}
 	return nil
 }
