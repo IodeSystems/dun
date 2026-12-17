@@ -83,6 +83,9 @@ type Agent struct {
 	// sideKick says session sid's side bar row changed (sidebar.go); nil:
 	// nothing listens. It takes no agent's lock.
 	sideKick func(sid string)
+	// askKick says a question now waits on the person (push.go); nil:
+	// nothing listens. It takes no agent's lock.
+	askKick func()
 	// sessionAct answers a desk's archive, unarchive and delete; unarchive
 	// clears an archive (a session/load opens it again); markOf is a
 	// session's marks as a note, nil for none (archive.go).

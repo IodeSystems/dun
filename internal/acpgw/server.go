@@ -108,6 +108,7 @@ type Server struct {
 	previews *previewHub        // links resolved to previews (preview.go)
 	forwards *forwardHub        // ports forwarded through the desk (forward.go)
 	reports  *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
+	push     *pushHub           // Web Push to the person's devices (push.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
 	hostsMu     sync.RWMutex       // remotes and remoteNames (DELETE /hosts/<name> changes them)
@@ -140,6 +141,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.previews = newPreviewHub()
 	s.forwards = newForwardHub()
 	s.reports = s.newReports()
+	s.push = newPushHub(s)
 	s.mcpx.msg = s.msg
 	for _, n := range cfg.Names() {
 		s.addAgentLocked(n, cfg.Agents[n])
@@ -180,6 +182,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/shares/", s.serveShares)   // shares.go
 	s.hostRoute("/host", s.serveHostInfo)    // hostinfo.go
 	s.hostRoute("/host/", s.serveHostInfo)
+	s.hostRoute("/push/key", s.servePushKey)            // push.go
+	s.hostRoute("/push/subscriptions", s.servePushSubs) // push.go
 	return s
 }
 
@@ -440,6 +444,7 @@ func (s *Server) Close() {
 	s.msg.close()
 	s.loops.close()
 	s.tasks.close()
+	s.push.close()
 }
 
 // conn is one desk's WebSocket.
@@ -747,6 +752,11 @@ func (s *Server) serveDesk(w http.ResponseWriter, r *http.Request) {
 		// app"): its own type, which Go's table lacks, and revalidated, so
 		// a release's new icons or name reach an installed app.
 		w.Header().Set("Content-Type", "application/manifest+json")
+		w.Header().Set("Cache-Control", "no-cache")
+	} else if p == "sw.js" {
+		// The push-only service worker (desk/public/sw.js; docs/dun-acp.md
+		// "Notifications"): revalidated, so a release's new worker reaches
+		// every device at its next check.
 		w.Header().Set("Cache-Control", "no-cache")
 	} else if strings.HasPrefix(p, "assets/") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable") // hashed names

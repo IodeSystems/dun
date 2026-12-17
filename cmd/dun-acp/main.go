@@ -326,6 +326,7 @@ func serve(dir string, args []string) error {
 	}
 	s.SetSelfURL(selfURL(ln.Addr()))
 	s.StartLoops() // dun_loop's loops (an overdue one kept from before fires once)
+	s.StartPush()  // Web Push to the devices subscribed (push.go)
 	// One origin per system (docs/relay.md): a request naming another
 	// system's origin (its Host or its Origin, <label>.localhost:<port>) is
 	// refused. The host is the link's too: one copy of the system.
