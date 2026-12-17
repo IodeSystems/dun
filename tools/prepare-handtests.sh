@@ -64,7 +64,7 @@ pin() { [ "$have_jq" = 1 ] || return 0; jq -r --arg t "$1" --arg p "$plat" '.art
 sha_of() { [ "$have_jq" = 1 ] || return 0; jq -r --arg t "$1" --arg p "$plat" '.artifacts[$t].files[$p].sha256 // empty' "$deps" 2>/dev/null || true; }
 ver_of() { [ "$have_jq" = 1 ] || return 0; jq -r --arg t "$1" '.artifacts[$t].version // empty' "$deps" 2>/dev/null || true; }
 
-fetch() { # fetch <tool>: download and check the pinned tarball; echoes its bin path
+fetch() { # fetch <tool>: download and check the pinned tarball; echoes the binary's path in it
 	local t=$1 ver url want dir tgz
 	if [ "$have_jq" != 1 ]; then
 		echo "prepare-handtests: fetching $t reads its pin from $deps and needs jq, which is not on PATH" >&2
@@ -100,26 +100,30 @@ fetch() { # fetch <tool>: download and check the pinned tarball; echoes its bin 
 		tar -xzf "$tgz" -C "$dir" "$t" 2>/dev/null || tar -xzf "$tgz" -C "$dir"
 		chmod 0755 "$dir/$t"
 	fi
-	echo "$cache/bin/$t"
+	echo "$dir/$t"
 }
 
-report() { # report <tool> <required|optional>: one line, and PATH when fetched
+report() { # report <tool> <required|optional>: one line on stderr (stdout is for eval), and the link when fetched
 	local t=$1 kind=$2 ver
 	if command -v "$t" >/dev/null 2>&1; then
 		ver=$("$t" -V 2>/dev/null || "$t" --version 2>/dev/null || true)
-		printf '  %s %-10s on PATH (%s)\n' '✓' "$t" "${ver:-unknown version}"
+		printf '  %s %-10s on PATH (%s)\n' '✓' "$t" "${ver:-unknown version}" >&2
 		return
 	fi
 	if [ -x "$cache/bin/$t" ]; then
-		printf '  ✓ %-10s %s\n' "$t" "$cache/bin/$t"
+		printf '  ✓ %-10s %s\n' "$t" "$cache/bin/$t" >&2
 		return
 	fi
 	if url=$(pin "$t") && [ -n "$url" ]; then
 		if [ "$check_only" = 1 ]; then
-			printf '  ✗ %-10s not on PATH; pinned in deps.json (--check downloads nothing)\n' "$t"
+			printf '  ✗ %-10s not on PATH; pinned in deps.json (--check downloads nothing)\n' "$t" >&2
 		else
-			ln -sf "$(fetch "$t")" "$cache/bin/$t"
-			printf '  ✓ %-10s %s (fetched, sha256 checked)\n' "$t" "$cache/bin/$t"
+			# fetch exits only its own subshell on a failure: stop here, not
+			# on an ln with an empty target.
+			local target
+			target=$(fetch "$t") || exit 1
+			ln -sf "$target" "$cache/bin/$t"
+			printf '  ✓ %-10s %s (fetched, sha256 checked)\n' "$t" "$cache/bin/$t" >&2
 		fi
 		return
 	fi
@@ -128,10 +132,10 @@ report() { # report <tool> <required|optional>: one line, and PATH when fetched
 	local why="not pinned in release/deps.json"
 	[ "$have_jq" = 1 ] || why="not on PATH; pins not read (no jq)"
 	if [ "$check_only" = 1 ]; then
-		printf '  ✗ %-10s %s (--check reports)\n' "$t" "$why"
+		printf '  ✗ %-10s %s (--check reports)\n' "$t" "$why" >&2
 	else
 		printf '  ✗ %-10s %s (install it yourself; the checklists skip naming it)\n' \
-			"$t" "$why"
+			"$t" "$why" >&2
 		[ "$kind" = required ] && missing+=("$t")
 	fi
 	return 0
