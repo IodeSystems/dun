@@ -218,13 +218,13 @@ func TestWatcher_OutboxAndClarify(t *testing.T) {
 	testwait.Until(t, "the file shows it", 5*time.Second, func() bool { return strings.Contains(read(t, path), "blocked by: Dana") })
 }
 
-// A delegated step gets its task, its id in delegate, and the need on it.
+// A delegated step gets its owner, its id in delegate, and the need on its root.
 func TestWatcher_Delegate(t *testing.T) {
 	s := &Service{Store: &MapStore{}}
 	var made []string
 	s.Delegate = func(_ context.Context, plan string, n taskgraph.Node) (string, string, error) {
 		made = append(made, n.Title+"@"+planfile.DelegateAgent(&n))
-		return "task-1", "task-1#1", nil
+		return "owner-1", "owner-1#1", nil
 	}
 	s.Refs = refsFunc(func(_ context.Context, _ string, next *taskgraph.Graph) error {
 		for _, n := range next.Nodes {
@@ -235,17 +235,17 @@ func TestWatcher_Delegate(t *testing.T) {
 		return nil
 	})
 	_, path := watched(t, s)
-	save(t, path, "# Plan: x\n\n## 1 [ ] port it\ndelegate: task\nagent: codex\ndone when: `true` passes\n")
-	testwait.Until(t, "the task made", 5*time.Second, func() bool {
+	save(t, path, "# Plan: x\n\n## 1 [ ] port it\ndelegate: spawn\nagent: codex\ndone when: `true` passes\n")
+	testwait.Until(t, "the owner made", 5*time.Second, func() bool {
 		n := s.Plan("p", "").Stored().Get("1")
-		return n != nil && planfile.Delegate(n) == "task-1"
+		return n != nil && planfile.Delegate(n) == "owner-1"
 	})
 	if len(made) != 1 || made[0] != "port it@codex" {
 		t.Errorf("made: %v", made)
 	}
 	testwait.Until(t, "the file shows the need", 5*time.Second, func() bool {
 		got := read(t, path)
-		return strings.Contains(got, "task-1#1") && strings.Contains(got, "delegate: task-1")
+		return strings.Contains(got, "owner-1#1") && strings.Contains(got, "delegate: owner-1")
 	})
 }
 

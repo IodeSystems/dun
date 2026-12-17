@@ -18,8 +18,8 @@ import (
 // done-when check of each newly closed step runs first, and a failing one
 // leaves that step open with the check's output as a note in its body,
 // while the rest applies. Then the host's side follows: each new ask is
-// kept for the person, and each "delegate: task" step gets its task and
-// the need on it.
+// kept for the person, and each "delegate: spawn" step gets its owner
+// and the need on its root.
 
 // Applied is what applying a text came to.
 type Applied struct {

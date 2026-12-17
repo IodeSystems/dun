@@ -73,7 +73,8 @@ step+notes context modes.>
 | `ready when` | no, for `[!]` | what unblocks it, one line; `--ready-when`. Also written `ready_when` |
 | `agent` | no | `main` (the default: the main agent works it) or `sub` (a sub-agent: `dunctl plan go` hands it off); `dunctl plan add --agent sub` |
 | `ask` | for `[!]` blocked by `you` | the question for the person: dun keeps it as an ask and shows it in the desk; their answer is written into the step's body by dun (`Answer from you …`), never by an agent. With `options` (comma list: a choice; `recommend` names one), `doc` (a file in the workspace to approve), `picks` (2 to 6 images to choose from) and `why` (one line). `blocked by: you` with no `ask` is refused |
-| `delegate` | no | `task`: dun makes a task of the step (its title, done when and body) owned by a new session, and the step needs the task's step; the line then names the task. A change of the step's title, done when or body reaches the task's owner as its contract. With `agent` (the task owner's agent, on a gateway), `budget` (`$N`) and `folder` |
+| `delegate` | no | `spawn`: dun hands the step to a new session that owns it, as a plan of its own whose root is the step (its title, done when and body), and the step needs that root; the line then names the owner (`delegate: <session id>`, or `owner-N` on a gateway). A change of the step's title, done when or body reaches the owner as its contract. With `agent` (the owner's agent, on a gateway), `budget` (`$N`) and `folder`. A delegated step is tracked under its title (below). `task`, the word before tasks went, reads as `spawn` |
+| `track` | no | a short title (40 characters at most, one line): the step is listed on its own in the overview, by whose move it is. Below, "Tracked steps" |
 | `outbox` | no, for `[!]` blocked by `you` | `draft` or `text`: the step is an outbox item, something that would go out as the person (below, "Outbox items"). With `to`, `why`, and `link` and `version` (a draft) or the text as the body's first fenced block (text); `in reply to` for what it answers. No `ask` with it: the item is the question |
 | `kind` | no, with `ask` | `clarify`: the ask is an ambiguity in what was asked (below, "Clarify"). With `readings`, `recommend` and `decides` |
 | `skills` | no | comma list of skill names (`dunctl skill ls`): a sub-agent on the step starts wearing them, their text in its instructions for the run (`dunctl plan go`, conduct, `dunctl agent run --step N`, as `--skill`); `dunctl plan add --skills a,b` refuses one that is unknown, off or the user's own. Ignored when the main agent works it |
@@ -117,7 +118,7 @@ artifact: build.md · render: ./scripts/build-status.sh · on: watch, every 1h
   change.
 - `artifact: <file>`: a path relative to the session directory
   (`~/.dun/acp/<agent>-<session>/`), no `..`, no part starting with a dot,
-  not `plan.md`, `tasks.md` or `plan.mmd`. One file, one artifact.
+  not `plan.md`, `overview.md` or `plan.mmd`. One file, one artifact.
   - **scripted** (`render: <command>`): the host runs the command on its
     triggers and keeps its stdout in the file. `on: plan change` (any kept
     change of the plan; the default), `every <interval>`, `watch` (the
@@ -202,7 +203,7 @@ version. Both refuse `ask:` (the item is the question) and stay `[!]`
 - **Discuss**: the ask's fork, as for any ask.
 
 An agent never approves an outbox item: not the ask's fork (`dunctl plan
-answer`), not a task tool. The approval is recorded where the publish
+answer`), not a tool. The approval is recorded where the publish
 gate is, and only the desk's answer through the gateway makes one.
 
 ## Clarify
@@ -294,6 +295,61 @@ ready: 2 · errors: 1 · rev 4
 <!-- /dun -->
 ```
 
+## Tracked steps
+
+(Carl 2026-12-17, docs/notes/modes-plan-response.md: a conversation keeps
+one plan; independent work is tracked steps, not new plans.
+`internal/plansvc/track.go`.)
+
+```
+## 3 [ ] Fix the login redirect
+track: Login
+done when: `go test ./auth` passes
+```
+
+`track: <title>` lifts the step out: the overview lists it on its own,
+under that title, by whose move it is. A delegated step (`delegate:`) is
+tracked under its step title unless its `track:` names it. Agent work is
+orthogonal: `delegate:` gives the step an owner session, `track:` only
+lists it. The title is short (40 characters at most) and one line;
+spaces in it fold to one.
+
+Each tracked step's listing (dund's `plan_list`, the gateway's `/plans`,
+`overview.md` beside an ACP agent's plan file) carries:
+
+- its step, its track title and its status;
+- **whose move it is** (`move`), as the overview groups them:
+  - `you`: an ask is open on it, it is blocked on you, or it is blocked
+    with no one named and no child works it;
+  - `checking`: it has a `watch:`, which dun runs and wakes the owner on;
+  - `someone`: blocked by someone named, or (not delegated) waiting on
+    another plan's step;
+  - `scheduled`: open, and its worker is idle with a message or a loop
+    scheduled into it;
+  - `agent`: the rest; the plan's session, a child or the owner works it.
+  
+  None once it is done or dropped.
+- **its worker**: the session that works it (a delegated step's owner,
+  else the plan's own session), and the engine child in it (`child 2`)
+  when one works it;
+- **its parent**, for nesting, as `<session>#<step>`: in its plan, the
+  nearest tracked step that needs it (directly or through steps not
+  tracked); a top tracked step of a delegated step's owner's plan nests
+  under that delegated step. None: the top of its session's tree.
+
+## The root rule
+
+A plan someone handed over (`plan spawn`, or a step's `delegate:`) closes
+its root on the person's word: a done-when that names no command closes
+only once the person approved the owner's account (an approve ask's
+answer in the step's body), and only at the plan's root. The root is the
+step that was delegated, or for a plan spawned whole the one step no
+other step needs (a plan with several such steps has no one goal step,
+and none is held). Deeper steps close on their owner's account; a
+backticked command is the close's check at any depth. A session's own
+plan, which nobody handed it, has no root rule. (`plansvc.RootRule`; it
+was the task ratchet.)
+
 ## Needs on other plans
 
 `needs: 2, <plan>#3` makes the step wait on step 3 of another plan as
@@ -301,7 +357,7 @@ well as on its own step 2 (aw4 i_1ma15cywx7m1s1tf57ae5z;
 `internal/planfile/xneeds.go`, docs/sessions.md "Plans that need other
 plans").
 
-- `<plan>` is a task's handle: its id (a dund session id), a unique tail of
+- `<plan>` is a plan's handle: its id (a dund session id), a unique tail of
   it (4 characters or more), its name, or the slug of its title
   (`write-the-parser` for "Write the parser") when that is unique on the
   host. When the need is added the host resolves it and writes the id:

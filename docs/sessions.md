@@ -200,8 +200,9 @@ Every session's editable files are in its own directory,
 `$DUN_ACP_DIR`, else `acp` under dun's home): dun's engine sessions are
 `dun-<id>`, an ACP agent's session `<agent>-<sessionId>` (Carl,
 2026-12-17: "Perhaps in ~/.dun/acp/$sessionId and these files are allowed
-to be edited."). It holds `plan.md`, `tasks.md` (the gateway's: the open
-tasks, read-only, written again at each change) and `.store`, the path of
+to be edited."). It holds `plan.md`, `overview.md` (the gateway's: the open
+plans, their tracked steps and the asks, read-only, written again at each
+change; `tasks.md` before) and `.store`, the path of
 the plan's store, for a tool that checks an edit against it
 (DocValidator). dun writes nothing into a repository: the gateway's old
 in-folder `plan.md` mirror is gone, and a plan that was there is written
@@ -1024,8 +1025,8 @@ person's (a message that starts with a bracketed tag).
 |---|---|---|
 | A step a child (sub-agent) works `[>]` changes, by anyone else; a need of it is reopened | the child | `tell`, at once while it runs (an idle child has reported); wakes: its contract changed |
 | A step of the plan changes, by anyone but the session's own agent and dun (the person, a peer, a child's edit of its own step) | the plan's session agent | one notice a save; wakes for an open step it works, waits for its next turn for one a child works or one done or dropped |
-| A delegated step's title, done when or body changes (`delegate: <task>`, `task create --for`) | the task's owner | the diff on its task step, its contract; wakes |
-| A task's owner reports, or its budget stops it | the originator | `tasksvc.Report`; wakes |
+| A delegated step's title, done when or body changes (`delegate: <owner>`) | the step's owner | the diff on its step 1, its contract; wakes |
+| A plan owner reports, or its budget stops it | the originator | `plansvc.Report`; wakes |
 | A step another plan needs closes, is dropped or reopened after use, by anyone (its own agent's file save included) | the dependent plan's session | XNeeds: the control that records it on the step, then one notice; wakes |
 | A save leaves errors in the plan file at the turn's end | the session's agent | one notice with the errors, once for the same errors; wakes |
 | An answer, a done-when result, another plan's word on a step | — | they arrive as their own messages, not as a change |
@@ -1348,8 +1349,9 @@ steps can run at once too; a merge conflict handed back as a reopen.
 ## Spawned plan owners
 
 (Carl 2026-12-16, aw4 i_1ma0rwrba00jpkcfb2j31h: many plans, each owned by
-a session and driven to completion. The rules are `internal/tasksvc`'s, the
-task layer both hosts run (decisions.md "Tasks: one package, two hosts");
+a session and driven to completion. The rules are `internal/plansvc`'s, the
+owner layer both hosts run (decisions.md "Tasks: one package, two hosts",
+then "One plan package, no tasks");
 dund's host code is `internal/dund/planowners.go` and `planslots.go`, the
 engine's `internal/harness/planspawn.go` and `cmd/dun/planspawn.go`.) One
 plan per session stays the rule; what is new is starting a session for a
@@ -1364,8 +1366,8 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P] [--budget
   problem at once, nothing spawned) and asks dund (peer op `plan_spawn`).
   dund registers the session on a transcript of its own in `--folder`
   (default: the spawner's workspace), with no engine yet, and queues for
-  it what a person would send (`tasksvc.StartCommands`): the control
-  `plan-owner` (who spawned it, and the task's step for a task; the owner
+  it what a person would send (`plansvc.StartCommands`): the control
+  `plan-owner` (who spawned it, and its root for a delegated step; the owner
   keeps it in `<session>.owner.json`), `plan-import` (the plan), `until`
   (`plan turns N`, N = 4 a step, 20 to 200) and a one-line kickoff
   (`[plan owner] Your plan is this session's ($DUN_PLAN): carry it out to
@@ -1375,8 +1377,8 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P] [--budget
 - **Its purpose is in its system prompt**, not only in the kickoff (Carl:
   compaction must not drop it). `plan-owner` gives the session a fixed
   section, set once at the spawn so the prompt's prefix stays
-  cache-stable: `# You own this session's plan ($DUN_PLAN)` (or the task),
-  who spawned it, then `tasksvc.Instructions` (plansvc's strategies and
+  cache-stable: `# You own this session's plan ($DUN_PLAN)` (or the step handed
+  to it), who spawned it, then `plansvc.OwnerInstructions` (the strategies and
   the owner's part, the MCP server's instructions) in dunctl's words.
 - **The originator** is recorded in dund's registry (`spawned_by`,
   `SessionSummary.SpawnedBy`): the spawning session's id, or `you` when
@@ -1388,7 +1390,7 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P] [--budget
   apply. The owner closes its own steps with `dunctl plan close` when
   their checks pass, as any session does (Carl 2026-12-16, decisions.md
   "Plan owners close their own plans"): no originator confirms.
-- **It tells the originator** (`plan_report`, `tasksvc.Report` through the
+- **It tells the originator** (`plan_report`, `plansvc.Report` through the
   host's Waker), once each (keyed and kept in the sidecar, so a resumed
   engine does not repeat it): the plan done (every step done or dropped);
   a step blocked on someone (`blocked by` you, a name, anything not `step
@@ -1405,72 +1407,76 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P] [--budget
   refused, from the person's `/plan spawn` too (widening a session is the
   gateway's confirmed change, not a spawn). dund copies the spawner's
   `--docker`, `--docker-network` and `--data`, and its `--model` and
-  `--url` unless `--model` is given (`tasksvc.OwnerArgs`). A sub-agent does
+  `--url` unless `--model` is given (`plansvc.OwnerArgs`). A sub-agent does
   not spawn owners.
 - **No cap on open plans.** An owner asleep is its files, not a process;
   what is capped is the owners running at once (the queue) and their
   spend (budgets). The old `agents.owners` (2 open owners per originator)
   is gone (decisions.md "Tasks: one package, two hosts").
 
-## Tasks
+## Delegated steps and tracked steps
 
-(aw4 i_1ma11v0ca0qw7j866cyq3x. `internal/tasksvc/task.go`,
-`internal/harness/planspawn.go` TaskCreate.) A task is a one-goal plan
-owned by a new session: the same machinery as plan spawn, which stays.
+(aw4 i_1ma11v0ca0qw7j866cyq3x; Carl 2026-12-17, decisions.md "One plan
+package, no tasks". `internal/plansvc/root.go` and `track.go`,
+`internal/harness/planspawn.go` delegateSpawn.) There is no task: `dunctl
+task` and `/task` are gone, and `plan spawn` and a step's `delegate:`
+cover them.
 
-```
-dunctl task create "<title>" [--done-when "<check>"] [--context file|-] [--folder DIR] [--model M] [--budget $] [--profile P] [--worktree]
-/task new "<title>" [the same flags; --context a file]
-```
-
-- **The plan.** `# Plan: <title>`, one step `1` with the title, the
-  done-when (default: the person approves the account of what was done)
-  and the context as its body (`tasksvc.TaskPlan`). The owner may break
-  it into steps: `plan add` each and give the task their ids as its needs,
-  so it closes last.
-- **The ratchet.** The task is done only when its done-when passes. A
-  done-when with a backticked command is checked by the close, as any
-  step's. One with none is the person's to judge: the close of step 1 is
-  refused (`tasksvc.Ratchet`, in the engine's `engineHost.Refuse`, and
-  `plansvc.Service.Guard` for a gateway's plans) until the step's body
-  holds the person's approval, an approve ask's answer (`Answer from you
-  (asked …): you approved …`). The owner writes its account to a file and
-  asks: `dunctl plan ask 1 "Is this task done?" --doc account.md`.
-- **No tools.** The plan and task MCP tools are gone (the file is the
-  interface): an ACP agent reads `tasks.md` in its session directory for
-  the open tasks (`tasksvc.TasksMarkdown`), delegates a step with
-  `delegate: task` in its plan file, and the person answers in the desk.
-  dund and the gateway are TaskHosts (`CreateTask`, `ListTasks`,
-  `AnswerTask`), which dunctl and the desk call.
-
-- **For a step** (`dunctl task create … --for N`, or `delegate: task` on
-  step N in the plan file, with `agent:`, `budget:` and `folder:`): the task
-  is made, the line then names it (`delegate: <task>`), and step N of the caller's plan needs its
-  step 1 ("Plans that need other plans" below). The step is
-  checked first (it exists, it is open, the session has dund); a task
-  made whose need could not be added says so. A change of the step's
-  title, done when or body then reaches the task's owner as its contract
-  ("Who is told").
+- **A delegated step** (`delegate: spawn` on step N in the plan file, with
+  `agent:`, `budget:` and `folder:`): a new session owns the step, as a
+  plan of its own (`plansvc.DelegatedPlan`): `# Plan: <title>`, one step
+  `1` with the title, the done-when (default: the person approves the
+  account of what was done) and the body. The owner may break it into
+  steps: `plan add` each and give step 1 their ids as its needs, so it
+  closes last. The line then names the owner (`delegate: <owner>`), and
+  step N needs the owner's step 1 ("Plans that need other plans" below).
+  The step is checked first (it exists, it is open, the session has dund);
+  an owner made whose need could not be added says so. A change of the
+  step's title, done when or body then reaches the owner as its contract
+  ("Who is told"). `delegate: task`, the word before, reads the same.
+- **The root rule** (it was the task ratchet; docs/plan-format.md "The
+  root rule"). In a plan someone handed over, a done-when that names no
+  command closes on the person's approval only at the plan's root: the
+  delegated step, or for a plan spawned whole the one step no other step
+  needs. The close is refused (`plansvc.RootRule`, in the engine's
+  `engineHost.Refuse`, and `plansvc.Service.Guard` for a gateway's plans)
+  until the step's body holds the person's approval, an approve ask's
+  answer (`Answer from you (asked …): you approved …`). The owner writes
+  its account to a file and asks: `dunctl plan ask 1 "Is this done?" --doc
+  account.md`. Deeper steps close on the owner's account.
+- **Tracked steps.** A step with `track: <title>`, or a delegated one, is
+  listed on its own: `plan_list`'s `OpenPlan.Tracked`, the desk's
+  `tracked` rows on `/plans`, the gateway's `overview.md`. Each has its
+  track title, status, whose move it is (you, someone, checking,
+  scheduled, agent), its worker (the owner session, or the engine child
+  that works it) and the tracked step it nests under, a delegated step's
+  owner's under the delegated step (docs/plan-format.md "Tracked steps").
+  The desk's "Tasks" heading is these.
+- **No tools.** The plan MCP tools are gone (the file is the interface):
+  an ACP agent reads `overview.md` in its session directory for the open
+  plans, their tracked steps and the asks (`plansvc.OverviewMarkdown`),
+  delegates a step with `delegate: spawn` in its plan file, and the person
+  answers in the desk.
 
 ## Plans that need other plans
 
 (aw4 i_1ma15cywx7m1s1tf57ae5z. Carl 2026-12-17: "We also need to make sure
 that plans can depend on external plan nodes." `internal/planfile/xneeds.go`,
-`internal/tasksvc/xneeds.go`, `internal/harness/xneeds.go`, dund's
+`internal/plansvc/xneeds.go`, `internal/harness/xneeds.go`, dund's
 `planneeds.go`; the syntax in docs/plan-format.md "Needs on other plans".)
 
 - **One host, one principal.** A need names a plan of the same dund and
   the same principal; it is resolved when it is added and refused when it
   names nothing there.
 - **Met when the other step is done.** Until then the step waits on
-  `"<task title>" step 3`: not ready, never shown as waiting on the
+  `"<plan title>" step 3`: not ready, never shown as waiting on the
   person; its siblings go on (auto-advance, conduct and `/until plan` pass
   it over, and a start of it is refused). A plan with nothing else to do
   waits on it as on a blocked step: its owner's run stops with "none
   ready", and it is not a plan that stopped short.
 - **No watch, no turns while it waits.** The close is a plan event: when
   any session's plan changes, dund compares every need of that
-  principal's plans with the step it names (`tasksvc.XNeeds.Sync`), and a
+  principal's plans with the step it names (`plansvc.XNeeds.Sync`), and a
   need whose state moved is told to its plan's engine, a control
   `plan-xneed` (the engine records the state; met adds the other step's
   account as a note, the way a join's "Note from step N" does), then a
@@ -1495,18 +1501,18 @@ that plans can depend on external plan nodes." `internal/planfile/xneeds.go`,
   written and resolved after, off the lock (the command reader that runs
   an import also reads dund's answers): a bad one is taken out with a
   word. dund resolves a spawned plan's needs before it makes the owner.
-- **The other host.** The resolver is tasksvc's, over small interfaces
+- **The other host.** The resolver is plansvc's, over small interfaces
   (`Plans`, and the Writer, Waker and State it already had); `plansvc.Refs`
   is what a plansvc.Service asks, so dun-acp's gateway hosts the same code
-  over its MapStore (`tasksvc.StorePlans`).
+  over its MapStore (`plansvc.StorePlans`).
 - **The desk.** The plan view shows such a need as a link to that plan
   (`waiting on "Write the parser" step 3`, or `lost …`); the Plans list
-  says `waiting on <task>`. Plain text only.
+  says `waiting on <plan>`. Plain text only.
 
 ## The queue
 
 (Carl 2026-12-16: "collect my obligations on slack, and end up with 16
-tasks that need resolving". `tasksvc.Queue`, dund's `planslots.go`.)
+tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
 
 - **A slot is a running engine.** `plans.running` (3, docs/nudges.md)
   owners run at once, over every originator. A delivery to an owner with
@@ -1519,7 +1525,7 @@ tasks that need resolving". `tasksvc.Queue`, dund's `planslots.go`.)
 - **The folder lock.** One working owner per folder: an owner whose folder
   has another owner running waits, unless one of the two works in a git
   worktree of its own (`--worktree`).
-- **The idle rule** (`tasksvc.Activity.Idle`): an owner has nothing left
+- **The idle rule** (`plansvc.Activity.Idle`): an owner has nothing left
   to do by itself when no turn, question, job or sub-agent is under way,
   no message written to it is unread, nothing waits to reach it, and no
   `/until` run is under way (it is blocked, done, or its run stopped).
@@ -1532,7 +1538,7 @@ tasks that need resolving". `tasksvc.Queue`, dund's `planslots.go`.)
 
 ## Budgets
 
-(`tasksvc.Budget`, dund's `planslots.go` budgetTrip and budgetAnswer.)
+(`plansvc.Budget`, dund's `planslots.go` budgetTrip and budgetAnswer.)
 
 - **The budget** is `--budget` (`$2`, `2.50`, `0` none) or `plans.budget`
   ($2). The spend is the cost the gateway reports (`proto.Spend`); dun
@@ -1555,7 +1561,7 @@ tasks that need resolving". `tasksvc.Queue`, dund's `planslots.go`.)
 ## Asks on plan steps
 
 (aw4 i_1ma0rwrba00jpkcfb2j31h item 3, i_1ma0ssd3ea1nmnc05gctdc items 1
-and 3. The store and the answer's flow are `internal/tasksvc/asks.go`;
+and 3. The store and the answer's flow are `internal/plansvc/asks.go`;
 `internal/harness/planask.go`, `internal/dund/planasks.go`,
 `cmd/dun/planask.go`, `proto/planasks.go`.) A session that needs the
 person on a plan step asks on the step and keeps working; it does not hold
@@ -1671,7 +1677,7 @@ a trigger, and its output kept.
   dun`, then the on-change text, the command, and the output's tail. Its
   first run is the baseline and tells no one; a changed command is a new
   baseline. A watch on a step is the step's worker's (the plan's session
-  agent, or the delegated task's owner while the step is open); a plan's
+  agent, or the delegated step's owner while the step is open); a plan's
   own watch is the session agent's.
 - **An artifact** (`artifact: <file>`) is a file in the session
   directory. **Scripted** with `render: <command>`: the host reruns the
