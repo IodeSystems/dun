@@ -32,7 +32,7 @@ require (
 	github.com/pion/stun/v4 v4.0.1
 	github.com/pion/webrtc/v4 v4.2.29
 	github.com/spf13/cobra v1.10.2
-	go.starlark.net v0.0.0-20261021141710-4f4267fb140d
+	go.starlark.net v0.0.0-20261216210017-a2370b75088e
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.48.0
