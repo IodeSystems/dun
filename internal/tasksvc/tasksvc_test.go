@@ -690,3 +690,17 @@ func TestOwnerPrompt_IsTheInstructions(t *testing.T) {
 		t.Fatalf("%s", p)
 	}
 }
+
+// A host's ask ids start with its prefix, so two hosts' asks listed side
+// by side never share an id.
+func TestAsks_Prefix(t *testing.T) {
+	dir := t.TempDir()
+	a := OpenAsks(DirState(dir), dir)
+	if got := a.Put("", proto.StepAsk{Session: "s", Step: "1"}); got.ID != "pa1" {
+		t.Fatalf("default: %s", got.ID)
+	}
+	a.Prefix = "pag"
+	if got := a.Put("", proto.StepAsk{Session: "s", Step: "2"}); got.ID != "pag2" {
+		t.Fatalf("prefixed: %s", got.ID)
+	}
+}

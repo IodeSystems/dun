@@ -64,6 +64,9 @@ func TestTaskHost_CreateShowAnswer(t *testing.T) {
 	if _, err := tasksvc.Call(ctx, svc, alice, "task_create", json.RawMessage(`{"title":"x","folder":"`+folder+`","budget":"lots"}`)); err == nil {
 		t.Fatal("a bad budget")
 	}
+	if _, err := tasksvc.Call(ctx, svc, alice, "task_create", json.RawMessage(`{"title":"x","folder":"`+folder+`","agent":"claude"}`)); err == nil || !strings.Contains(err.Error(), "dun-acp") {
+		t.Fatalf("an ACP agent's owner from dund: %v", err)
+	}
 }
 
 // The real host types the task layer runs on: dund's engines, feed,
