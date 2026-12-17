@@ -47,6 +47,9 @@ type logHeader struct {
 	Info           json.RawMessage `json:"info,omitempty"` // session/new's result less sessionId
 	// Agent is the install the session started on (pin.go).
 	Agent *agentPin `json:"agent,omitempty"`
+	// Profile is the session's work-style profile (workstyle.go), fixed
+	// when it started; "" vanilla.
+	Profile string `json:"profile,omitempty"`
 	// FirstSeq is the first entry's sequence number (window.go): entries are
 	// numbered from it in line order, so a rewritten log's pages keep their
 	// seqs. 0 in logs written before windows: they number from 1.
@@ -175,7 +178,7 @@ func writeLog(path string, s *session, logf func(string, ...any)) (*logFile, err
 	if len(s.logSeqs) > 0 {
 		firstSeq = s.logSeqs[0]
 	}
-	hdr, _ := json.Marshal(logHeader{Version: 1, SessionID: s.id, AgentSessionID: s.agentID, Cwd: s.cwd, Info: s.info, Agent: s.pin, FirstSeq: firstSeq})
+	hdr, _ := json.Marshal(logHeader{Version: 1, SessionID: s.id, AgentSessionID: s.agentID, Cwd: s.cwd, Info: s.info, Agent: s.pin, Profile: s.profile, FirstSeq: firstSeq})
 	_, _ = lf.w.Write(append(hdr, '\n'))
 	for _, m := range s.log {
 		b := m.bytes()

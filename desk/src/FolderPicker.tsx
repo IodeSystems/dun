@@ -19,6 +19,7 @@ import { gwFetch } from "./net";
 import { markProject } from "./projects/api";
 import { NAMES, NONE, externalWords, nameOf, needsConfirm, sandboxesOf, startMeta, type Sandboxes } from "./sandbox";
 import { SandboxConfirm } from "./SandboxConfirm";
+import { HOST_DEFAULT, PROFILES, defaultProfile, profileMeta, setDefaultProfile } from "./profile";
 
 export interface PickRequest {
   host: string;
@@ -112,6 +113,11 @@ function Picker({ r }: { r: PickRequest }) {
   const [sbx, setSbx] = useState<Sandboxes | null>(null);
   const [sandbox, setSandbox] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<{ cwd: string; zdr: boolean; sandbox: boolean } | null>(null);
+  // The work-style profile (profile.ts): any agent's, fixed for the
+  // session; the person's default first. Only a host that knows profiles
+  // is sent one (sandboxesOf answered /host/sandboxes): an older one would
+  // read _meta.dun.profile as a sandbox.
+  const [profile, setProfile] = useState(defaultProfile);
   const picked1 = agentOn(info, agent);
   const isDun = picked1?.kind === "dun";
   // An agent other than dun, as its gateway marks it (noZdr: one before
@@ -181,6 +187,8 @@ function Picker({ r }: { r: PickRequest }) {
       const yes = withoutZdr || needsYes(picked1); // asked, or allowed for this session
       if (approval || yes) dun = { ...startMeta(sbx, undefined, approval), ...(yes ? { withoutZdr: true } : {}) };
     }
+    if (sbx && !sbx.old && profile !== HOST_DEFAULT) dun = { ...dun, ...profileMeta(profile) };
+    setDefaultProfile(profile);
     setBusy(true);
     store.rememberCwd(r.host, agent, dir);
     closePicker();
@@ -270,6 +278,19 @@ function Picker({ r }: { r: PickRequest }) {
                   setConfirming(null);
                 }}
               />
+            </label>
+          )}
+          {!r.mark && sbx && !sbx.old && (
+            <label className="pkAgent" title="How the agent works, fixed for the session: vanilla is the plain agent; task-driver tracks steps and hands the churn to sub-agents. Your pick is your default.">
+              <span className="sr">Profile</span>
+              <select className="agSelect" value={profile} onChange={(e) => setProfile(e.target.value)} aria-label="Profile">
+                <option value={HOST_DEFAULT}>host's default</option>
+                {PROFILES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
             </label>
           )}
           {!r.mark && isDun && sbx && (

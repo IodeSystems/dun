@@ -91,7 +91,13 @@ func TestSandboxMetaRefusesWhatIsNoSandbox(t *testing.T) {
 	if a, err := sandboxArgs(sdk.Meta{"dun": json.RawMessage(`{"profile":"secure"}`)}); err != nil || !slices.Equal(a, []string{"--sandbox", "secure"}) {
 		t.Fatalf("the old key: %q %v", a, err)
 	}
-	if a, err := sandboxArgs(sdk.Meta{"dun": json.RawMessage(`{"profile":"vanilla"}`)}); err != nil || a != nil {
+	if a, err := sandboxArgs(sdk.Meta{"dun": json.RawMessage(`{"profile":"vanilla"}`)}); err != nil || !slices.Equal(a, []string{"--profile", "vanilla"}) {
 		t.Fatalf("a work-style profile is no sandbox: %q %v", a, err)
+	}
+	if a, err := sandboxArgs(sdk.Meta{"dun": json.RawMessage(`{"sandbox":"secure","profile":"Task-Driver"}`)}); err != nil || !slices.Equal(a, []string{"--sandbox", "secure", "--profile", "task-driver"}) {
+		t.Fatalf("both: %q %v", a, err)
+	}
+	if _, err := sandboxArgs(sdk.Meta{"dun": json.RawMessage(`{"profile":"lean"}`)}); err == nil {
+		t.Fatal("lean is no profile now")
 	}
 }

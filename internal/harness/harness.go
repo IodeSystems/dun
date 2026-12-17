@@ -232,6 +232,10 @@ type Config struct {
 	// OnSkillNote tells the person a worn skill was put on or taken off
 	// (skillwear.go): a line for the transcript.
 	OnSkillNote func(msg string)
+	// Profile is the session's work-style profile (profiles.go,
+	// internal/workstyle), fixed when it started: its section is in the
+	// system prompt. "" is vanilla.
+	Profile string
 	// SystemNote is appended to the system prompt: what this run's caller
 	// expects (dun -p "task": an answer after a delimiter, answer.go).
 	SystemNote string

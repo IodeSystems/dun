@@ -133,21 +133,22 @@ func (s *Server) serveSysMCP(w http.ResponseWriter, r *http.Request) {
 }
 
 // sysInstructions are the built-in server's instructions for session b:
-// the plan file's path (watched from now), overview.md, and an owner's part.
+// the plan file's path (watched from now), overview.md, an owner's part,
+// and the session's work-style profile's section (workstyle.go).
 func (h *taskHub) sysInstructions(b mcpBinding) string {
 	if b.sid == "" || !h.enabled() {
-		return plansvc.Instructions
+		return sysProfile(plansvc.Instructions, b)
 	}
 	id := h.planOf(b.agent, b.sid)
 	p := h.ensureFile(id)
 	if p == "" {
-		return plansvc.Instructions
+		return sysProfile(plansvc.Instructions, b)
 	}
 	out := plansvc.SessionInstructions(p, h.tasksPath(id))
 	if h.owner(id) != nil {
 		out += "\n\n" + plansvc.OwnerStrategies
 	}
-	return out
+	return sysProfile(out, b)
 }
 
 // mcpAnswer answers one JSON-RPC request of the built-in server for

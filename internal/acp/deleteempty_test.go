@@ -21,7 +21,7 @@ func writeEmptySession(t *testing.T, ws, id string) []string {
 	var out []string
 	for p, body := range map[string]string{
 		file:                          "",
-		harness.MetaFile(ws, id):      `{"profile":"default","lean":true}`,
+		harness.MetaFile(ws, id):      `{"profile":"vanilla"}`,
 		harness.HarnessInfoFile(file): `{}`,
 		harness.TimingsPath(file):     "{}\n",
 		strings.TrimSuffix(file, ".jsonl") + ".plan/plan.md": "<!-- -->\n",

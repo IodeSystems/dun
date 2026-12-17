@@ -39,8 +39,8 @@ var None = Stamp{}
 func IsNone(s Stamp) bool { return s.Name == "" }
 
 // IsRef reports whether ref names one of agentkit's sandboxes ("secure",
-// "balanced@v0.50"): what tells a sandbox from the engine's tool
-// profile (default, lean) on --profile.
+// "balanced@v0.50"): what tells a sandbox from the work-style profile
+// (vanilla, task-driver) on --profile, the sandbox's flag before 2026-12-17.
 func IsRef(ref string) bool {
 	name, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(ref)), "@")
 	return slices.Contains(isolation.ProfileNames, name)

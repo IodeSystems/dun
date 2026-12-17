@@ -565,8 +565,11 @@ func LastAsk(dir, id string) string { return ReadSessionTail(dir, id).Ask }
 type SessionMeta struct {
 	WorktreePath string `json:"worktreePath,omitempty"`
 	Branch       string `json:"branch,omitempty"`
-	// Profile is the session's profile (profiles.go), fixed when it started;
-	// "" in a meta from before 2026-12-09, which ProfileFor reads as default.
+	// Profile is the session's work-style profile (profiles.go), fixed
+	// when it started: vanilla or task-driver; "default" (its name until
+	// 2026-12-17) or "" (a meta from before 2026-12-09) is vanilla. The
+	// lean and from_legacy keys an older dun wrote beside it are not read
+	// (dropped 2026-12-17: no meta needed them).
 	Profile string `json:"profile,omitempty"`
 	// Box is the session's sandbox (sandbox.go): agentkit's
 	// stamp, kept so a resumed engine runs at the same one. nil: none.

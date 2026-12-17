@@ -146,8 +146,7 @@ func writeUsage(w io.Writer, fs *flag.FlagSet, width int, all bool) {
 		fmt.Fprintln(w, head)
 		writeIndented(w, help+flagDefault(f, help), 6, width)
 	}
-	// --lean: the default profile's name until 2026-12-10, still accepted.
-	hidden := map[string]bool{"help-all": true, "lean": true}
+	hidden := map[string]bool{"help-all": true}
 	for n := range removedFlags {
 		hidden[n] = true // accepted, not listed
 	}

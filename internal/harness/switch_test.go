@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,39 +35,27 @@ func TestWorkspaceRules_Off(t *testing.T) {
 }
 
 func TestProfileWanted(t *testing.T) {
-	const d = ProfileDefault
+	const v, td = ProfileVanilla, ProfileTaskDriver
 	for _, c := range []struct {
-		name         string
-		profSet      bool
-		prof         string
-		set, on      bool
-		envProf, env string
-		want         string // the profile; "" an error
-		asked        bool
-		legacy       bool // the error is ErrLegacyRemoved
+		name          string
+		profSet       bool
+		prof          string
+		envProf, conf string
+		want          string // the profile; "" an error
+		asked         bool
 	}{
-		{name: "default", want: d},
-		{name: "DUN_LEAN=0 refused", env: "0", asked: true, legacy: true},
-		{name: "DUN_LEAN=false refused", env: "false", asked: true, legacy: true},
-		{name: "DUN_LEAN=off refused", env: "off", asked: true, legacy: true},
-		{name: "DUN_LEAN=no refused", env: "no", asked: true, legacy: true},
-		{name: "DUN_LEAN=1 is default", env: "1", want: d, asked: true},
-		{name: "DUN_PROFILE legacy refused", envProf: "legacy", asked: true, legacy: true},
-		{name: "DUN_PROFILE LEGACY refused", envProf: " LEGACY ", asked: true, legacy: true},
-		{name: "DUN_PROFILE default", envProf: "default", want: d, asked: true},
-		{name: "DUN_PROFILE lean alias", envProf: "lean", want: d, asked: true},
-		{name: "DUN_PROFILE bad", envProf: "x", asked: true},
-		{name: "DUN_PROFILE over DUN_LEAN", envProf: "lean", env: "0", want: d, asked: true},
-		{name: "--lean over DUN_PROFILE", set: true, on: true, envProf: "legacy", want: d, asked: true},
-		{name: "--lean=false refused", set: true, asked: true, legacy: true},
-		{name: "--profile legacy refused", profSet: true, prof: "legacy", asked: true, legacy: true},
-		{name: "--profile default", profSet: true, prof: "default", want: d, asked: true},
-		{name: "--profile legacy over --lean", profSet: true, prof: "legacy", set: true, on: true, asked: true, legacy: true},
-		{name: "--profile over env", profSet: true, prof: "lean", envProf: "legacy", env: "0", want: d, asked: true},
+		{name: "nothing: vanilla", want: v},
+		{name: "the person's default", conf: "task-driver", want: td},
+		{name: "a bad person's default", conf: "x"},
+		{name: "DUN_PROFILE over the default", envProf: " Vanilla ", conf: "task-driver", want: v, asked: true},
+		{name: "DUN_PROFILE default is vanilla", envProf: "default", want: v, asked: true},
+		{name: "DUN_PROFILE lean is gone", envProf: "lean", asked: true},
+		{name: "DUN_PROFILE legacy is gone", envProf: "legacy", asked: true},
+		{name: "--profile over env", profSet: true, prof: "task-driver", envProf: "vanilla", want: td, asked: true},
 		{name: "--profile bad", profSet: true, prof: "x", asked: true},
 	} {
-		got, asked, err := ProfileWanted(c.profSet, c.prof, c.set, c.on, c.envProf, c.env)
-		if (err != nil) != (c.want == "") || got != c.want || asked != c.asked || c.legacy != errors.Is(err, ErrLegacyRemoved) {
+		got, asked, err := ProfileWanted(c.profSet, c.prof, c.envProf, c.conf)
+		if (err != nil) != (c.want == "") || got != c.want || asked != c.asked {
 			t.Errorf("%s: got %q asked=%v err=%v", c.name, got, asked, err)
 		}
 	}
@@ -80,35 +67,33 @@ func TestProfileFor_FixedPerSession(t *testing.T) {
 	testHome(t)
 	root := t.TempDir()
 	file, id := NewSessionFile(root)
-	if p, note, err := ProfileFor(root, id, file, ProfileDefault, true); err != nil || p != ProfileDefault || note != "" {
+	if p, note, err := ProfileFor(root, id, file, ProfileTaskDriver, true); err != nil || p != ProfileTaskDriver || note != "" {
 		t.Fatalf("new session: %q %q %v", p, note, err)
 	}
-	if m := LoadSessionMeta(root, id); m.Profile != ProfileDefault {
+	if m := LoadSessionMeta(root, id); m.Profile != ProfileTaskDriver {
 		t.Fatalf("not saved: %+v", m)
 	}
 	if err := os.WriteFile(file, []byte(`{"x":1}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if p, note, err := ProfileFor(root, id, file, ProfileDefault, false); err != nil || p != ProfileDefault || note != "" {
+	if p, note, err := ProfileFor(root, id, file, ProfileVanilla, false); err != nil || p != ProfileTaskDriver || note != "" {
 		t.Errorf("resume, not asked: %q %q %v", p, note, err)
 	}
-	// A candidate the session did not start under is not applied.
-	profiles["cand"] = "cand"
-	t.Cleanup(func() { delete(profiles, "cand") })
-	if p, note, err := ProfileFor(root, id, file, "cand", true); err != nil || p != ProfileDefault || !strings.Contains(note, "not applied") {
+	if p, note, err := ProfileFor(root, id, file, ProfileVanilla, true); err != nil || p != ProfileTaskDriver || !strings.Contains(note, "not applied") {
 		t.Errorf("resume, other asked: %q %q %v", p, note, err)
 	}
 	// The worktree's save keeps it (main.go loads, then sets the tree).
 	meta := LoadSessionMeta(root, id)
 	meta.WorktreePath = "/x"
 	_ = SaveSessionMeta(root, id, meta)
-	if LoadSessionMeta(root, id).Profile != ProfileDefault {
+	if LoadSessionMeta(root, id).Profile != ProfileTaskDriver {
 		t.Error("lost on a worktree save")
 	}
 }
 
-// A meta from before the name (no profile) resumes under default and
-// gains the name; one whose profile has gone resumes under default, said.
+// Old metas: "default" (every meta from 2026-12-09 to 2026-12-17, with its
+// lean: true) and none (before) resume as vanilla and gain the name; one
+// whose profile has gone resumes as vanilla, said.
 func TestProfileFor_OldMetas(t *testing.T) {
 	testHome(t)
 	root := t.TempDir()
@@ -116,18 +101,38 @@ func TestProfileFor_OldMetas(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"x":1}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_ = SaveSessionMeta(root, id, SessionMeta{})
-	if p, note, err := ProfileFor(root, id, file, ProfileDefault, false); err != nil || p != ProfileDefault || note != "" {
-		t.Errorf("meta before the name: %q %q %v", p, note, err)
-	}
-	if m := LoadSessionMeta(root, id); m.Profile != ProfileDefault {
-		t.Errorf("meta before the name after: %+v", m)
+	for _, old := range []string{`{"profile":"default","lean":true}`, `{"lean":true}`, `{}`} {
+		if err := os.WriteFile(MetaFile(root, id), []byte(old), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if p, note, err := ProfileFor(root, id, file, ProfileTaskDriver, false); err != nil || p != ProfileVanilla || note != "" {
+			t.Errorf("%s: %q %q %v", old, p, note, err)
+		}
+		if b, _ := os.ReadFile(MetaFile(root, id)); string(b) != `{"profile":"vanilla"}` {
+			t.Errorf("%s after: %s", old, b)
+		}
 	}
 	_ = SaveSessionMeta(root, id, SessionMeta{Profile: "gone"})
-	if p, note, err := ProfileFor(root, id, file, ProfileDefault, false); err != nil || p != ProfileDefault || !strings.Contains(note, "gone was removed") {
+	if p, note, err := ProfileFor(root, id, file, ProfileVanilla, false); err != nil || p != ProfileVanilla || !strings.Contains(note, "gone was removed") {
 		t.Errorf("gone profile: %q %q %v", p, note, err)
 	}
-	if m := LoadSessionMeta(root, id); m.Profile != ProfileDefault {
+	if m := LoadSessionMeta(root, id); m.Profile != ProfileVanilla {
 		t.Errorf("gone profile after: %+v", m)
+	}
+}
+
+// The profile's section is in a root's system prompt, fixed; vanilla adds
+// nothing and a sub-agent's prompt has none.
+func TestProfile_SystemSection(t *testing.T) {
+	h := rulesHarness(t, t.TempDir())
+	base := h.system()
+	h.cfg.Profile = ProfileTaskDriver
+	td := h.system()
+	if td == base || !strings.Contains(td, "Work style: task-driver") || td != h.system() {
+		t.Errorf("task-driver's section:\n%s", td)
+	}
+	h.cfg.Profile = "default"
+	if h.system() != base || h.profile() != ProfileVanilla {
+		t.Error("default is vanilla: no section")
 	}
 }

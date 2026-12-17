@@ -129,7 +129,7 @@ func (h *Harness) sessionShow(ctx context.Context) string {
 	if model == "" {
 		model = "(default)"
 	}
-	lines = append(lines, fmt.Sprintf("profile %s · model %s · effort %s", ProfileDefault, model, h.Effort()))
+	lines = append(lines, fmt.Sprintf("profile %s · model %s · effort %s", h.profile(), model, h.Effort()))
 	jobs := fmt.Sprintf("background jobs: %d running (dunctl bash ls)", len(h.RunningJobs()))
 	if !h.isChild() {
 		n := 0

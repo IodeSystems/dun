@@ -185,7 +185,7 @@ func (a *Agent) NewSession(ctx context.Context, p sdk.NewSessionRequest) (sdk.Ne
 	if err := a.ready(); err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
-	extra, err := sandboxArgs(p.Meta) // sandbox.go: _meta.dun.sandbox
+	extra, err := sandboxArgs(p.Meta) // sandbox.go: _meta.dun.sandbox and .profile
 	if err != nil {
 		return sdk.NewSessionResponse{}, err
 	}

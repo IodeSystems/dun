@@ -4,78 +4,56 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/iodesystems/dun/internal/workstyle"
 )
 
-// The default profile (docs/sessions.md, docs/decisions.md "Lean mode",
-// its name until 2026-12-10): fixed at session start so the tool list and the system
-// prompt never change mid-session (the prompt cache). The tools are bash,
-// read and write; the plan is a Markdown file; plan and sub-agent operations
-// are `dunctl plan …`, `dunctl agent …` and `dunctl ask` through bash, over
-// the control socket (ctlserver.go).
-
-// Profiles (docs/sessions.md "Profiles"): a session runs under one, by name,
-// fixed when it starts (SessionMeta.Profile). default is the
-// only one; a candidate for an A/B arm is a new name in profiles, whose
-// behaviour reads the name ProfileFor returns. The legacy profile was
-// removed (docs/decisions.md "Legacy profile removed", "The legacy profile
-// is removed"): asking for it is an error.
+// Profiles (docs/sessions.md "Profiles", internal/workstyle): a session runs
+// under a work-style profile, vanilla or task-driver, by name, fixed when it
+// starts (SessionMeta.Profile) so the system prompt never changes
+// mid-session (the prompt cache). A profile changes only prompt sections,
+// nudges and defaults; every profile has every tool (bash, read and write;
+// the plan file; dunctl plan|agent|bash|ask|recap through bash). "default",
+// the one profile's name until 2026-12-17, is vanilla. The lean and legacy
+// spellings were dropped 2026-12-17 (docs/decisions.md "One meaning of
+// profile").
 const (
-	ProfileDefault = "default" // "lean", its name until 2026-12-10, is an alias
-	profileLegacy  = "legacy"  // removed; named only to refuse it
+	ProfileVanilla    = workstyle.Vanilla
+	ProfileTaskDriver = workstyle.TaskDriver
+	ProfileDefault    = workstyle.Default // vanilla
 )
 
-// profiles maps every accepted name, aliases included, to its profile.
-var profiles = map[string]string{ProfileDefault: ProfileDefault, "lean": ProfileDefault}
+// ProfileNamed is the profile name n means, case and space ignored
+// ("default" is vanilla); an unknown name is an error.
+func ProfileNamed(n string) (string, error) { return workstyle.Named(n) }
 
-// ErrLegacyRemoved is the refusal of every spelling of the legacy profile.
-var ErrLegacyRemoved = fmt.Errorf("the legacy profile was removed (2026-11-30); dun has one mode: drop the flag")
-
-// ProfileNamed is the profile name n means: an alias resolved, case and
-// space ignored. legacy is ErrLegacyRemoved; an unknown name is an error.
-func ProfileNamed(n string) (string, error) {
-	k := strings.ToLower(strings.TrimSpace(n))
-	if p, ok := profiles[k]; ok {
-		return p, nil
-	}
-	if k == profileLegacy {
-		return "", ErrLegacyRemoved
-	}
-	return "", fmt.Errorf("unknown profile %q: %s", n, ProfileDefault)
-}
-
-// ProfileWanted resolves the session's profile. Order: --profile, --lean
-// (--lean=false is refused), DUN_PROFILE, DUN_LEAN (0, false, off, no:
-// refused; anything else set: default), then the default profile. Every
-// spelling of legacy returns ErrLegacyRemoved. asked is false for the
-// default alone. The flags are passed as set-and-value pairs (flag.Visit).
-func ProfileWanted(profSet bool, prof string, set, on bool, envProfile, env string) (name string, asked bool, err error) {
+// ProfileWanted resolves the session's profile. Order: --profile,
+// DUN_PROFILE, the person's default (config.json's profile), then vanilla.
+// asked is true for the flag and the env var only: a resumed session keeps
+// its own without a note for the person's default.
+func ProfileWanted(profSet bool, prof, envProfile, configured string) (name string, asked bool, err error) {
 	switch {
 	case profSet:
 		name, err = ProfileNamed(prof)
 		return name, true, err
-	case set:
-		if !on {
-			return "", true, ErrLegacyRemoved
-		}
-		return ProfileDefault, true, nil
 	case strings.TrimSpace(envProfile) != "":
 		name, err = ProfileNamed(envProfile)
 		return name, true, err
+	case strings.TrimSpace(configured) != "":
+		name, err = ProfileNamed(configured)
+		if err != nil {
+			return "", false, fmt.Errorf("config.json profile: %w", err)
+		}
+		return name, false, nil
 	}
-	switch strings.ToLower(strings.TrimSpace(env)) {
-	case "":
-		return ProfileDefault, false, nil
-	case "0", "false", "off", "no":
-		return "", true, ErrLegacyRemoved
-	}
-	return ProfileDefault, true, nil
+	return ProfileDefault, false, nil
 }
 
 // ProfileFor is the session's profile, kept in its meta. A new session (no
 // history yet) takes want. A session with history keeps the one it started
-// under; note says so when asked named another. One whose meta names none
-// (no meta, or one from before the name, 2026-12-09) gains default. One
-// whose profile has since gone moves to default, and note says so.
+// under ("default", or none in a meta from before 2026-12-09, is vanilla);
+// note says so when asked named another. One whose profile has since gone
+// moves to vanilla, and note says so.
 func ProfileFor(root, id, sessionFile, want string, asked bool) (name, note string, err error) {
 	meta := LoadSessionMeta(root, id)
 	save := func() error { return SaveSessionMeta(root, id, meta) }
@@ -86,21 +64,34 @@ func ProfileFor(root, id, sessionFile, want string, asked bool) (name, note stri
 		}
 		return want, "", nil
 	}
-	switch {
-	case meta.Profile == "":
-		meta.Profile = ProfileDefault
-		if err := save(); err != nil {
-			return ProfileDefault, "", err
+	kept := ProfileDefault
+	if meta.Profile != "" {
+		p, perr := ProfileNamed(meta.Profile)
+		if perr != nil {
+			gone := meta.Profile
+			meta.Profile = ProfileDefault
+			return ProfileDefault, fmt.Sprintf("profile %s was removed; this session continues under %s", gone, ProfileDefault), save()
 		}
-	case profiles[meta.Profile] != meta.Profile:
-		gone := meta.Profile
-		meta.Profile = ProfileDefault
-		return ProfileDefault, fmt.Sprintf("profile %s was removed; this session continues under %s", gone, ProfileDefault), save()
+		kept = p
 	}
-	if asked && want != meta.Profile {
-		note = fmt.Sprintf("this session runs under profile %s, fixed when it started; %s is not applied", meta.Profile, want)
+	if meta.Profile != kept {
+		meta.Profile = kept
+		if err := save(); err != nil {
+			return kept, "", err
+		}
 	}
-	return meta.Profile, note, nil
+	if asked && want != kept {
+		note = fmt.Sprintf("this session runs under profile %s, fixed when it started; %s is not applied", kept, want)
+	}
+	return kept, note, nil
+}
+
+// profile is the session's profile's name ("" is vanilla).
+func (h *Harness) profile() string {
+	if p, err := ProfileNamed(h.cfg.Profile); err == nil {
+		return p
+	}
+	return ProfileDefault
 }
 
 // sessionHasHistory: the session file has an entry.
@@ -217,6 +208,12 @@ func (h *Harness) system() string {
 		sys = h.core(systemHead+flowAsk+systemTail, false)
 	}
 	sys += h.watchLines()
+	// The work-style profile's section (internal/workstyle): fixed for the
+	// session, so the prefix stays cache-stable. A sub-agent's prompt is
+	// its step's, without it.
+	if !h.isChild() {
+		sys += workstyle.Section(h.cfg.Profile)
+	}
 	// A plan or task owner's purpose and strategies: fixed from the spawn
 	// on, so the prefix stays cache-stable and a compaction cannot drop it
 	// (planspawn.go ownerSection).

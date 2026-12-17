@@ -9,6 +9,7 @@ import (
 	"github.com/iodesystems/agentkit/isolation"
 
 	"github.com/iodesystems/dun/internal/sandbox"
+	"github.com/iodesystems/dun/internal/workstyle"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -108,16 +109,25 @@ func dunMetaOf(m sdk.Meta) (sandboxRef, profile string) {
 	return v.Sandbox, v.Profile
 }
 
-// sandboxArgs is the engine flags for a session/new's _meta.dun.sandbox:
-// --sandbox <ref>, none when it names none. A name that is no sandbox is
-// refused.
+// sandboxArgs is the engine flags for a session/new's _meta.dun: --sandbox
+// <ref> for its sandbox, and --profile <name> for its work-style profile
+// (internal/workstyle; fixed for the session). A name that is no sandbox,
+// or no profile, is refused; neither given is no flags.
 func sandboxArgs(m sdk.Meta) ([]string, error) {
-	p, _ := dunMetaOf(m)
-	if p == "" {
-		return nil, nil
+	p, prof := dunMetaOf(m)
+	var out []string
+	if p != "" {
+		if _, err := sandbox.Lookup(p); err != nil {
+			return nil, sdk.NewInvalidParams(map[string]any{"error": err.Error(), "sandbox": p})
+		}
+		out = append(out, "--sandbox", p)
 	}
-	if _, err := sandbox.Lookup(p); err != nil {
-		return nil, sdk.NewInvalidParams(map[string]any{"error": err.Error(), "sandbox": p})
+	if strings.TrimSpace(prof) != "" {
+		n, err := workstyle.Named(prof)
+		if err != nil {
+			return nil, sdk.NewInvalidParams(map[string]any{"error": err.Error(), "profile": prof})
+		}
+		out = append(out, "--profile", n)
 	}
-	return []string{"--sandbox", p}, nil
+	return out, nil
 }

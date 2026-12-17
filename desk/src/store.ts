@@ -926,7 +926,7 @@ function reattach(w: Extract<Win, { kind: "session" }>) {
 export interface StartMeta {
   sandbox?: string;
   sandboxApproval?: string;
-  /** The sandbox's keys on a host from before 2026-12-17 (sandbox.ts startMeta). */
+  /** The work-style profile (profile.ts); on a host from before 2026-12-17, the sandbox's key (sandbox.ts startMeta), never both. */
   profile?: string;
   profileApproval?: string;
   withoutZdr?: boolean;

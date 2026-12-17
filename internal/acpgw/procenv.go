@@ -235,6 +235,11 @@ func (a *Agent) setupFor(sid, cwd string) setup {
 		out.inlineHash = hashOf(out.inline)
 	}
 	var parts []string
+	if s := a.sessions[sid]; sid != "" && s != nil {
+		if n := a.profileNote(s.profile); n != "" { // workstyle.go: first, as withProfile puts a new one's
+			parts = append(parts, n)
+		}
+	}
 	if a.deskClient() {
 		parts = append(parts, deskNote)
 	}

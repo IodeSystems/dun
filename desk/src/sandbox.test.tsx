@@ -161,4 +161,24 @@ describe("New session's sandbox", () => {
     expect(approveProps).toBeNull();
     expect(start).toHaveBeenCalledWith("box", "dun", "/home/c/src", "new", { sandbox: "paranoid" });
   });
+
+  it("offers the work-style profile: the host's default first, a pick sent and kept as the person's default", async () => {
+    localStorage.removeItem("dunacp.profile");
+    const start = vi.spyOn(store, "startSession").mockResolvedValue(undefined);
+    await act(async () => root.render(<picker.FolderPicker />));
+    await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
+    await flush();
+    const sel = el.querySelector('select[aria-label="Profile"]') as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.textContent)).toEqual(["host's default", "vanilla", "task-driver"]);
+    expect(sel.value).toBe("");
+    await act(async () => {
+      sel.value = "task-driver";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button("Start session here")!.click());
+    await flush();
+    expect(start).toHaveBeenCalledWith("box", "dun", "/home/c/src", "new", { sandbox: "secure", profile: "task-driver" });
+    expect(localStorage.getItem("dunacp.profile")).toBe("task-driver");
+    localStorage.removeItem("dunacp.profile");
+  });
 });
