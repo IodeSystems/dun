@@ -44,12 +44,12 @@ agent: main|sub (default main: the step is yours to work; sub hands it to a sub-
 <free body: context, links, notes>
 agent: sub is the signal a step can go to a sub-agent: dunctl plan go gives the ready ones to agents, up to agents.max
 (dunctl plan set-agent-max <n>), as many at once as needs: and files: allow; dunctl agent run --step N starts one.
-agent: main is yours: dunctl plan start N works it here. Edit this file to add, change, start [>] or block [!] steps; dunctl plan close|drop|reopen N finishes, drops or
-reopens a step. owner is dun's: never write it (parent: dun gave the step to you; child N: a sub-agent works it). Steps are dropped, never deleted. -->
+agent: main is yours. This file is the plan: edit it to add, change, start [>], close [x] (with account:; its done-when check runs, a failing one reopens the step), block [!] or drop [-] (with reason:) steps.
+On the person: [!] · blocked by: you · ask: <question> (options: a, b · recommend: a · doc: <file> · picks: a.png, b.png · why: …). delegate: task (agent: · budget: · folder:) hands it to a task. owner is dun's: never write it. Steps are dropped, never deleted. -->
 `
 
 // Form is the form a plan's problems point to.
-const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides), a blank line, the body.`
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, delegate, budget, folder), a blank line, the body.`
 
 // Box is a status's box character.
 func Box(s taskgraph.Status) string {
@@ -110,10 +110,53 @@ const (
 	MetaReadyWhen = "ready when"
 )
 
+// An ask on a step, as fields (docs/plan-format.md "Asks"; Carl
+// 2026-12-17, the file is the interface): a [!] step blocked by you holds
+// its question in ask, and an answer ask its options (a comma list), the
+// one recommended, and why it matters; an approve ask names a doc, a
+// choose ask its picks (image paths, a comma list). The host keeps the ask
+// for the person (plansvc) and writes the answer into the body.
+const (
+	MetaAsk       = "ask"
+	MetaOptions   = "options"
+	MetaRecommend = "recommend"
+	MetaDoc       = "doc"
+	MetaPicks     = "picks"
+	MetaWhy       = "why"
+)
+
+// Delegation, as fields: "delegate: task" makes the host create a task
+// for the step (its title, done when and body) and make the step need the
+// task's step; agent, budget and folder say who owns it, its spend budget
+// and where it works. Once made, the host writes the task's id in
+// delegate ("delegate: task-3"), and the need is on the needs line.
+const (
+	MetaDelegate = "delegate"
+	MetaBudget   = "budget"
+	MetaFolder   = "folder"
+)
+
+// DelegateTask is the delegate field's value that asks for a task.
+const DelegateTask = "task"
+
+// AskFields are an ask's fields, in the order the file writes them.
+var AskFields = []string{MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks, MetaWhy}
+
 // dunFields are the fields this layer reads and writes beside taskgraph's.
 // MetaXNeeds is among them: the text holds it, on the needs line
 // (xneeds.go).
-var dunFields = []string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAgent, MetaIsolation, MetaSkills, MetaRisks, MetaFiles, MetaProvides, MetaXNeeds}
+var dunFields = []string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAgent, MetaIsolation, MetaSkills, MetaRisks, MetaFiles, MetaProvides,
+	MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks, MetaWhy, MetaDelegate, MetaBudget, MetaFolder, MetaXNeeds}
+
+// Ask is the step's ask: its question ("" none).
+func Ask(n *taskgraph.Node) string { return meta(n, MetaAsk) }
+
+// Delegate is the step's delegate field ("" none; "task" asks for one;
+// else the task's id).
+func Delegate(n *taskgraph.Node) string { return meta(n, MetaDelegate) }
+
+// Meta is one of the dun fields of n ("" none).
+func Meta(n *taskgraph.Node, k string) string { return meta(n, k) }
 
 // BlockedBy is who or what the node waits on ("" none given).
 func BlockedBy(n *taskgraph.Node) string { return meta(n, MetaBlockedBy) }
@@ -166,7 +209,8 @@ func Files(n *taskgraph.Node) []string { return List(meta(n, MetaFiles)) }
 func Provides(n *taskgraph.Node) []string { return List(meta(n, MetaProvides)) }
 
 // Agent is who works the node: "sub" when the step says agent: sub, else
-// "main" — the main agent works it, the default.
+// "main" — the main agent works it, the default. On a delegated step
+// (delegate) the field is the task owner's agent instead (DelegateAgent).
 func Agent(n *taskgraph.Node) string {
 	if meta(n, MetaAgent) == "sub" {
 		return "sub"
@@ -245,13 +289,21 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 	in := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	extra = map[string]map[string]string{}
 	var kept, preamble []string
-	comment, section, fields, fenced, goal := false, false, false, false, false
+	comment, section, fields, fenced, goal, contents := false, false, false, false, false, false
 	id := ""
+	agentAt := map[string]int{}
 	for i, l := range in {
 		no := i + 1
 		t := strings.TrimSpace(l)
 		if section && !fields && strings.HasPrefix(t, "```") {
 			fenced = !fenced
+		}
+		// The contents block is the host's (contents.go): edits in it are
+		// ignored, and its lines keep their numbers.
+		if !section && (contents || strings.HasPrefix(t, ContentsOpen)) {
+			contents = !strings.Contains(t, ContentsClose)
+			kept, lines = append(kept, ""), append(lines, no)
+			continue
 		}
 		if !section && (comment || strings.HasPrefix(t, "<!--")) {
 			rest := t
@@ -322,8 +374,11 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 					if k == MetaAgent || k == MetaIsolation {
 						v = strings.ToLower(v)
 					}
-					if k == MetaAgent && v != "main" && v != "sub" {
-						probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf("agent %q: the values are \"agent: main\" or \"agent: sub\"", v)})
+					if k == MetaAgent {
+						agentAt[id] = no // checked once the step's delegate is known
+					}
+					if k == MetaDelegate {
+						v = strings.ToLower(v)
 					}
 					if k == MetaIsolation && v != "shared" && v != "worktree" {
 						probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf("isolation %q: the values are \"isolation: shared\" or \"isolation: worktree\" (copy is not built yet)", v)})
@@ -343,6 +398,12 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 		}
 		kept, lines = append(kept, l), append(lines, no)
 	}
+	for sid, no := range agentAt {
+		if v := extra[sid][MetaAgent]; extra[sid][MetaDelegate] == "" && v != "main" && v != "sub" {
+			probs = append(probs, taskgraph.Problem{Line: no, ID: sid, Msg: fmt.Sprintf("agent %q: the values are \"agent: main\" or \"agent: sub\" (on a delegated step, the task owner's agent)", v)})
+		}
+	}
+	slices.SortStableFunc(probs, func(a, b taskgraph.Problem) int { return a.Line - b.Line })
 	return strings.Join(kept, "\n"), lines, extra, strings.TrimSpace(strings.Join(preamble, "\n")), probs
 }
 
@@ -923,4 +984,13 @@ func (s Stuck) Line(who string) string {
 	}
 	return fmt.Sprintf("[plan] %s, but its need %s was reopened (%s): finish %s first, or change step %s's needs (dunctl plan needs %s --set …).",
 		on, s.Need, s.NeedStatus, s.Need, s.ID, s.ID)
+}
+
+// DelegateAgent is a delegated step's task owner's agent ("" the host's
+// default): its agent field.
+func DelegateAgent(n *taskgraph.Node) string {
+	if Delegate(n) == "" {
+		return ""
+	}
+	return meta(n, MetaAgent)
 }
