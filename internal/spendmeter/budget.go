@@ -1,6 +1,10 @@
 package spendmeter
 
-import "sort"
+import (
+	"sort"
+
+	"github.com/iodesystems/agentkit/llm"
+)
 
 // The per-model spend budget: a limit the user sets per model (/context),
 // and the reached state the engine gates on. The meter knows a model's spend
@@ -12,7 +16,10 @@ import "sort"
 // Currency-aware: the budget names a currency, and only that currency's spend
 // counts against it. A model that reported nothing in the budget's currency
 // reads as unspent, never as reached — "not reported" stays distinct from
-// zero, the meter's rule everywhere.
+// zero, the meter's rule everywhere. Dollars are one currency here: USD and
+// the USD estimate (llm.CurrencyUSDEstimate) both count against a budget in either, the
+// way tasksvc's plan budget counts them (usdCost there), so a model whose
+// costs arrive as estimates still reaches a budget the session set in USD.
 
 // ModelBudgetState is one model's budget and spend now.
 type ModelBudgetState struct {
@@ -69,7 +76,11 @@ func (m *Meter) budgetStates() []ModelBudgetState {
 	for model, b := range m.modelBudgets {
 		st := ModelBudgetState{Model: model, Currency: b.currency, Limit: b.limit}
 		if by := m.models[model]; by != nil {
-			st.Spent = by[b.currency]
+			if isUSD(b.currency) {
+				st.Spent = by[llm.CurrencyUSD] + by[llm.CurrencyUSDEstimate]
+			} else {
+				st.Spent = by[b.currency]
+			}
 		}
 		st.Reached = st.Spent+1e-9 >= b.limit
 		out = append(out, st)
@@ -77,3 +88,6 @@ func (m *Meter) budgetStates() []ModelBudgetState {
 	sort.Slice(out, func(i, j int) bool { return out[i].Model < out[j].Model })
 	return out
 }
+
+// isUSD is a dollar currency, reported or estimated.
+func isUSD(cur string) bool { return cur == llm.CurrencyUSD || cur == llm.CurrencyUSDEstimate }
