@@ -222,10 +222,6 @@ func main() {
 	tierLow := flag.String("tier-low", "", "[provider/]model of the low tier (default: $DUN_TIER_LOW, else tiers.low in config.json)")
 	tierMedium := flag.String("tier-medium", "", "[provider/]model of the medium tier (default: $DUN_TIER_MEDIUM, else tiers.medium in config.json)")
 	tierHigh := flag.String("tier-high", "", "[provider/]model of the high tier (default: $DUN_TIER_HIGH, else tiers.high in config.json)")
-	// The tiers' old names (USER 2026-12-01): still taken, the new flag wins.
-	tierFast := flag.String("tier-fast", "", "old name of --tier-low")
-	tierWork := flag.String("tier-work", "", "old name of --tier-medium")
-	tierThink := flag.String("tier-think", "", "old name of --tier-high")
 	defaultTier := flag.String("default-tier", "", "tier a sub-agent that names none runs on: low, medium, high (default: $DUN_DEFAULT_TIER, else the repo's default_tier, else config.json's, else medium)")
 	cont := flag.Bool("continue", false, "resume the most recent session for this workspace")
 	resume := flag.String("resume", "", "resume a specific session id (see --sessions)")
@@ -467,8 +463,7 @@ func main() {
 		dunconfig.FacetChild: {Provider: *childProvider, Model: *childModel, Effort: *childEffort},
 	}
 	tierFlags = dunconfig.TierFlags{
-		Picks: map[string]string{dunconfig.TierLow: dunconfig.FirstNonEmpty(*tierLow, *tierFast),
-			dunconfig.TierMedium: dunconfig.FirstNonEmpty(*tierMedium, *tierWork), dunconfig.TierHigh: dunconfig.FirstNonEmpty(*tierHigh, *tierThink)},
+		Picks:   map[string]string{dunconfig.TierLow: *tierLow, dunconfig.TierMedium: *tierMedium, dunconfig.TierHigh: *tierHigh},
 		Default: *defaultTier,
 	}
 	mainRole := fc.Resolve(dunconfig.FacetMain, modelFlags, os.Getenv)

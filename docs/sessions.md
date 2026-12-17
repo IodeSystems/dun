@@ -1187,9 +1187,7 @@ next save. On the medium tier:
 | `default` | default (kept) |
 
 The tiers were named fast, work and think before 2026-12-01; the old names
-are read everywhere a tier is named (config keys, `default_tier`,
-`side_calls`, `--tier-fast`, `DUN_TIER_FAST`, `--tier fast`) and a save
-writes the new ones.
+were read as aliases until 2026-12-17 and are not now.
 
 Carl's setup:
 

@@ -151,8 +151,7 @@ legacy, written as a decimal on save; `sessions.md`):
   logged in is warned about then; its spawns run on the child default and
   say so in the result.
 - Flags `--tier-low`/`--tier-medium`/`--tier-high` (`[provider/]model`) and
-  `--default-tier`; env `DUN_TIER_LOW`… and `DUN_DEFAULT_TIER`. The old
-  `--tier-fast`… and `DUN_TIER_FAST`… are still read; the new one wins.
+  `--default-tier`; env `DUN_TIER_LOW`… and `DUN_DEFAULT_TIER`.
 - `side_calls` maps a side call (suggest, fold, remember, rescue,
   plan_summary, journal, commit, rephrase, rules, learn, repaint, until,
   review) to a tier or `session`. The defaults keep the calls sized from the

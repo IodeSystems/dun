@@ -33,7 +33,7 @@ func TestResolveTiers(t *testing.T) {
 		t.Fatalf("default: %+v", set)
 	}
 
-	env := envOf(map[string]string{"DUN_TIER_FAST": "env-small", "DUN_TIER_WORK": "gw/env-work", "DUN_DEFAULT_TIER": "fast"})
+	env := envOf(map[string]string{"DUN_TIER_LOW": "env-small", "DUN_TIER_MEDIUM": "gw/env-work", "DUN_DEFAULT_TIER": "low"})
 	set = c.ResolveTiers(TierFlags{}, env, RepoTiers{Use: map[string]string{TierLow: "repo fast"}, Default: TierHigh})
 	fast, _ = set.Get(TierLow)
 	if fast.Model != "env-small" || fast.Source != SourceEnv || fast.Provider != "far" || fast.Use != "repo fast" {
@@ -113,7 +113,7 @@ func TestSideCallTiers(t *testing.T) {
 	if got["plan_summary"] != TierLow || got["journal"] != TierLow {
 		t.Errorf("summaries: %v", got)
 	}
-	c.SideCalls = map[string]string{"fold": "work", "suggest": "fast", "nope": "fast", "journal": "huge"}
+	c.SideCalls = map[string]string{"fold": "medium", "suggest": "low", "nope": "low", "journal": "huge"}
 	got, warn = c.SideCallTiers()
 	if got["fold"] != TierMedium || got["suggest"] != TierLow || got["journal"] != TierLow {
 		t.Errorf("overrides: %v", got)
@@ -169,53 +169,28 @@ func TestValidEffort(t *testing.T) {
 	}
 }
 
-// The old names (USER 2026-12-01: fast, work, think are low, medium, high)
-// are read wherever a tier is named; the new name wins over the old.
-func TestTierAliases(t *testing.T) {
-	for old, n := range map[string]string{"fast": TierLow, "work": TierMedium, "Think": TierHigh, " low ": TierLow} {
-		if CanonTier(old) != n || !IsTier(old) {
-			t.Errorf("CanonTier(%q) = %q", old, CanonTier(old))
+// A tier is named low, medium or high, in any case; the old names (fast,
+// work, think) went on 2026-12-17. SetTier keeps the use text; empty
+// removes.
+func TestTierNames(t *testing.T) {
+	for in, n := range map[string]string{"low": TierLow, "Medium": TierMedium, " high ": TierHigh} {
+		if CanonTier(in) != n || !IsTier(in) {
+			t.Errorf("CanonTier(%q) = %q", in, CanonTier(in))
 		}
 	}
-	if IsTier("huge") || IsTier(TierSession) {
-		t.Error("huge and session are no tiers")
+	for _, no := range []string{"huge", TierSession, "fast", "work", "think"} {
+		if IsTier(no) {
+			t.Errorf("%q is a tier", no)
+		}
 	}
 	c := facetCfg()
-	c.Tiers = map[string]Tier{"fast": {Model: "old-small", Use: "old use"}, TierLow: {Model: "new-small"}, "think": {Model: "big"}}
-	c.DefaultTier = "fast"
-	c.SideCalls = map[string]string{"journal": "work", "fold": "session"}
-	env := envOf(map[string]string{"DUN_TIER_WORK": "env-work"})
-	set := c.ResolveTiers(TierFlags{Picks: map[string]string{"think": "flag-big"}}, env, RepoTiers{Use: map[string]string{"work": "repo work"}, Default: "think"})
-	low, _ := set.Get("fast")
-	med, _ := set.Get(TierMedium)
-	high, _ := set.Get(TierHigh)
-	if low.Model != "new-small" || low.Use != "old use" || med.Model != "env-work" || med.Use != "repo work" || high.Model != "flag-big" {
-		t.Fatalf("aliases: %+v %+v %+v", low, med, high)
-	}
-	if set.Default != TierHigh || len(set.Warnings) != 0 {
-		t.Fatalf("default %q, warnings %v", set.Default, set.Warnings)
-	}
-	if _, ok := c.Tiers["fast"]; !ok {
-		t.Error("ResolveTiers must not change the caller's map")
-	}
-	sides, warn := c.SideCallTiers()
-	if sides["journal"] != TierMedium || len(warn) != 0 {
-		t.Errorf("side_calls alias: %v %v", sides, warn)
-	}
-	// A load writes the new names on the next save.
-	c.canonTiers()
-	if _, ok := c.Tiers["fast"]; ok || c.Tiers[TierLow].Model != "new-small" || c.Tiers[TierHigh].Model != "big" ||
-		c.DefaultTier != TierLow || c.SideCalls["journal"] != TierMedium || c.SideCalls["fold"] != TierSession {
-		t.Errorf("canon: %+v %q %v", c.Tiers, c.DefaultTier, c.SideCalls)
-	}
-	// SetTier keeps the use text and drops the old key; empty removes.
-	c.Tiers["work"] = Tier{Use: "u"}
-	c.SetTier("work", "gw", "m", "high")
-	if _, ok := c.Tiers["work"]; ok || c.Tiers[TierMedium] != (Tier{Provider: "gw", Model: "m", Effort: "high", Use: "u"}) {
+	c.Tiers = map[string]Tier{TierMedium: {Use: "u"}, TierLow: {Model: "small", Use: "low use"}}
+	c.SetTier(TierMedium, "gw", "m", "high")
+	if c.Tiers[TierMedium] != (Tier{Provider: "gw", Model: "m", Effort: "high", Use: "u"}) {
 		t.Errorf("SetTier: %+v", c.Tiers)
 	}
 	c.SetTier(TierLow, "", "", "")
-	if c.Tiers[TierLow] != (Tier{Use: "old use"}) {
+	if c.Tiers[TierLow] != (Tier{Use: "low use"}) {
 		t.Errorf("SetTier empty: %+v", c.Tiers)
 	}
 }
@@ -234,7 +209,7 @@ func TestTierEffortDecimal(t *testing.T) {
 		}
 	}
 	c := facetCfg()
-	c.Tiers = map[string]Tier{"fast": {Model: "s", Effort: "low"}, TierMedium: {Model: "m", Effort: "0.3"}, TierHigh: {Model: "b", Effort: "xhigh"}}
+	c.Tiers = map[string]Tier{TierLow: {Model: "s", Effort: "low"}, TierMedium: {Model: "m", Effort: "0.3"}, TierHigh: {Model: "b", Effort: "xhigh"}}
 	c.canonTiers()
 	if c.Tiers[TierLow].Effort != ".1" || c.Tiers[TierMedium].Effort != ".3" || c.Tiers[TierHigh].Effort != ".7" {
 		t.Errorf("legacy written as decimals: %+v", c.Tiers)
@@ -252,7 +227,7 @@ func TestTierEffortDecimal(t *testing.T) {
 func TestMainEffortMigration(t *testing.T) {
 	for _, tc := range []struct{ word, tier, want string }{
 		{"xhigh", TierMedium, "2.7"}, {"high", TierHigh, "3.5"}, {"none", TierLow, "1.0"},
-		{"minimal", "think", "3.1"}, {"max", "", "2.9"}, {"medium", "bogus", "2.3"},
+		{"minimal", TierHigh, "3.1"}, {"max", "", "2.9"}, {"medium", "bogus", "2.3"},
 		{"lowest", TierMedium, "2.0"}, {"low", TierMedium, "2.1"},
 	} {
 		if got, ok := MainEffortScale(tc.word, tc.tier); !ok || got != tc.want {
@@ -267,7 +242,7 @@ func TestMainEffortMigration(t *testing.T) {
 	set := TierSet{Tiers: []TierPick{{Name: TierLow, Provider: "gw", Model: "s"}, {Name: TierHigh, Model: "b"}}}
 	for _, tc := range []struct{ provider, model, def, want string }{
 		{"gw", "s", "", TierLow}, {"", "s", "", TierLow}, {"other", "s", TierHigh, TierHigh},
-		{"x", "b", "", TierHigh}, {"", "m", "", TierMedium}, {"", "", "fast", TierLow},
+		{"x", "b", "", TierHigh}, {"", "m", "", TierMedium}, {"", "", TierLow, TierLow},
 	} {
 		if got := SessionTier(set, tc.provider, tc.model, tc.def); got != tc.want {
 			t.Errorf("%+v: %s", tc, got)
