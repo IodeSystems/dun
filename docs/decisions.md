@@ -8545,6 +8545,70 @@ Still open:
 - Delegated Authorities dialing the primary host's over the system's
   links (a seam here).
 
+## The split key: agentkit's keypart in dun-acp (2026-12-16)
+
+docs/dun-acp.md "Split-key signing"; aw4 i_1m9zsy82t3cqk03tn4ctm9
+(desktrust4-7), against agentkit dev 5ea0fbc. Carl: the split key's part
+lives on the primary system host, and the trust web experience runs from
+dun-acp and is locally hosted; dun-acp only mounts keypart and implements
+its hooks, and the logic is agentkit's.
+
+- **One tap for both halves.** The two halves of an approval stay: the
+  system's change (History, the Fresh vouch) and the signature root
+  checks. keypart's `Approve` hook runs after the tap verifies and before
+  anything is signed. Its `ref` is the hash of the change the device
+  proposed at the primary, bound into the challenge, so the one tap
+  provably covers both. The log keeps keypart's challenge and assertion
+  as the approval's proof and does not verify them again
+  (`acpsys.ApproveVerified`): keypart's `Used` already moved the counter,
+  so a second check would refuse it. The other hosts check the host's
+  signature over the approval, as for every approval.
+- **The change must say what is signed.** The hook refuses a tap whose
+  change is not the run's approval for that request and grant sha256, or,
+  for a split's proof, the `trust.keypart` setting naming this host and
+  this key. A split key here signs root runs and its own proof only; the
+  other kinds (product signatures, key lists, proposals) are refused until
+  dun needs them.
+- **The passkeys stay the log's.** keypart reads them through a
+  `PasskeySource` over the log's settings. There is no `PasskeyRegistry`,
+  so registering a passkey stays the log's TOTP-approved flow. dun's
+  passkey is one per device, named "passkey".
+- **The primary is named in the log.** It is the `trust.keypart` setting,
+  approved by the split's own proof tap, so the key is in the log before it
+  signs. Other hosts learn the split key's public key from that setting
+  and hold it as an external signer. They reload their keys when it
+  changes. Only the primary serves the ceremonies; another host's run is
+  signed through `/draft/begin` there.
+- **Root pins the split key alone, at a re-link.** A split key alongside
+  the device pins would let one device sign by itself, which is what the
+  split is meant to prevent. So a link after a split pins only the split
+  key, with the same run scope. Until root is re-linked, devices keep
+  signing with their own keys. The gateway re-reads `trust.json` at each
+  draft, so a re-link counts without a restart.
+- **The origin the desk claims is the origin.** A tunnel stream has no
+  browser-set Origin. keypart checks that the tap's signed origin maps to
+  the same RP ID, so a false claim fails the tap and cannot widen it.
+- **The keypart calls are not recorded.** The isolation test's recorder
+  sees every other `/_sys/` body. A split carries part 1, and an unlock
+  carries a wrap.
+- **History is dun's.** keypart keeps no history, so each event goes to
+  `trust-events.jsonl` and to the desk's push. A tap whose round never
+  signed reads "approved, not signed": the log has the approval, and trust
+  needs both halves, so nothing ran.
+- **userHandle is dropped by the desk.** dun's passkeys were created with
+  the device's key as their WebAuthn user ID, but keypart asks
+  go-webauthn to match `UserID(sub)`. A tap that sends its handle is
+  refused ("User handle and User ID do not match"). The handle is
+  optional, and the allowed credential already names the person, so the
+  desk drops it, as it drops the PRF results. This is reported to agentkit
+  (a `Passkey` user ID).
+
+Not built yet, in the desk: setting up the split, sealing part 2 under
+the PRF, offering part 3, and approving a split-key run end to end. The
+Go side for all of these is built and tested. Secrets exposure has
+nothing to show here: a run is given no secret, and agentkit reports no
+exposures.
+
 ## RAG behind one interface: a port or raglit (Carl 2026-12-16)
 
 aw4 i_1m9zsz14f2en8y9cd72xqg (RAG as a system service). Carl: port
@@ -8698,10 +8762,12 @@ read "claude-sonnet" everywhere.
   ZDR's narrowing (`X-Corrallm-Zdr`) is corrallm's concern; dun knows
   what it asked for.
 
-agentkit gap (for the agentkit session; dun reads `Route.Served` around it):
-`Usage.ServedModel` is stamped from the response headers only, so on a
-stream the late `: x-corrallm-served:` comment (lateServed into
-`obs.served`) reaches `Route.Served` but not `ServedModel`.
+An agentkit gap, now closed: `Usage.ServedModel` was stamped from the
+response headers only, so the late `: x-corrallm-served:` comment on a
+stream reached `Route.Served` but not `ServedModel`. agentkit e5160f0 (in
+v0.53) stamps it from the late comment too. dun's code stays as it is: it
+reads `Route.Served` first, and `ServedModel` only when it differs from the
+body's model, which now also agrees on a stream.
 
 ## Agents other than dun: no profile, a pick without ZDR (Carl 2026-12-16)
 

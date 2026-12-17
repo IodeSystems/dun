@@ -5703,7 +5703,9 @@ asks for. `trust-setup.sh` (`internal/hosttrust/scripts/`):
    and checked with `Validate(ExecValidation{Hostname, RequireQueue:
    true})` before it is printed). That config pins every device in the system, each for
    root runs on this host only, with no secrets, for at most 15 minutes,
-   and names the queue (`"queue"`). It goes to `/etc/trust/exec-link.json`
+   and names the queue (`"queue"`). Once the system has a split key
+   ("Split-key signing" below), a link pins that key alone, with the same
+   scope. It goes to `/etc/trust/exec-link.json`
    (0600). A device added to the system later is pinned by linking again
    (`trust-setup.sh --link-only`). `trust exec --init --json` makes trust
    exec's own key and prints one `trust.ExecInit` line, and `dun-acp
@@ -5770,6 +5772,96 @@ renamed `.imported` (kept, not deleted).
    script's sha256, and runs the script in a clean environment. Then it
    reports the result, which the run shows. A restart is delayed 10 s
    (`systemd-run --on-active=10`) so the report goes out first.
+
+### Split-key signing
+
+The system's split key (agentkit's `trust/keypart`, dev 5ea0fbc, a nested
+module; aw4 i_1m9zsy82t3cqk03tn4ctm9): FROST-ED25519-SHA512-v1, 2 of 3.
+Part 1 is on the system's **primary host**, part 2 on the person's device
+(sealed under its passkey's PRF), part 3 is the backup. Root runs are
+signed by it once root pins it; then no device signs one alone, and a
+host alone signs nothing.
+
+The ceremony's logic is keypart's. dun-acp mounts it and implements its
+hooks (`internal/trustkp`):
+
+- **Store**: `keypart.json` in the gateway's home (part 1 and the wraps,
+  0600, flocked).
+- **Passkeys**: the devices' passkeys from the system log
+  (`passkey.<device id>`), with the log's counters. Each tap's counter is
+  a compare-and-swap (`acpsys.Host.PasskeyUsed`). There is no Registry:
+  a passkey is registered by the log's own flow, so keypart's
+  `/passkeys/register/*` and `/passkeys/remove` answer 404.
+- **Approve**: every Begin's `ref` is the hash of a change the device
+  proposed at the primary. The tap approves that change, and the
+  ceremony's challenge and assertion become the log's proof
+  (`acpsys.Host.ApproveVerified`). The proof is not checked again, since
+  keypart already moved the counter. So one tap is both the History
+  entry and the signature. The change must say what is signed: a run's
+  `trust.<host>` approval names the request and the grant's sha256, and
+  the split's proof names the `trust.keypart` setting (this host, this
+  key). Anything else is refused at the tap.
+- **RP.Check**: the log's own origin check (sysorigin).
+- **Notify**: each event is kept in `trust-events.jsonl` and pushed to the
+  desks as `_dunacp/trust` `{host, event}`.
+- **Host**: this host's id.
+
+A device calls keypart through its tunnel to the primary:
+
+```
+POST /_sys/keypart/<route>  {"method": "GET"|"POST", "origin": "<the page's>", "in": {…keypart's body…}}
+```
+
+The answer is keypart's own status and JSON. `GET /history` is dun's: the
+host's records, newest first, and whether it is the primary. The person is
+`Person{Sub: the device's id, Name, Owner: a device of the system, Recent:
+unlocked here, Origin: the origin the desk claims}`. A tunnel stream
+carries no Origin a browser set. The claim is safe because keypart checks
+that the tap's own origin (in the signed clientDataJSON) maps to the same
+RP ID. A wrong claim fails the tap; it cannot widen what the tap allows.
+Neither the bodies nor the answers are recorded: a split carries part 1,
+and an unlock carries a wrap.
+
+- **The primary** is the host the `trust.keypart` setting names
+  (`{host, key_id, group}`). Before a split, it is whichever host the desk
+  splits at. The split's proof tap approves that setting, so the log names
+  the key before the key signs anything. Another host answers its
+  ceremonies 409 `not_primary`, naming the primary.
+- **A run on another host** is drafted there; its grant names the split
+  key (`DraftView.split`). The desk proposes the run's approval at the
+  primary and begins `POST /draft/begin` there with the draft's domain,
+  canon and key, and with the proposal's hash as `ref`. After the tap and
+  the round, it delivers the signature to that host's `/host/trust/approve`
+  (with the approving device). That host checks that its log has the
+  approval, which arrives by gossip. Its Authority has the split key from
+  the log's setting, as an external signer, and reloads its keys when the
+  setting changes (`trustkp.Watch`). A refused reload is kept as
+  `key.reload_failed`.
+- **Root's pin.** Moving root runs to the split key is a re-link
+  (`trust-setup.sh --link-only`). It writes `trust.json`'s `split` and an
+  `exec-link.json` that pins the split key alone. The gateway reads
+  `trust.json` at each draft, so a re-link counts at once. Until then,
+  devices sign with their own keys, as before.
+- **The desk's client** is `desk/src/relay/keypart.ts`. It recomputes the
+  challenge and refuses a tap over other bytes. The challenge is
+  SHA-256 of the domain, the ceremony, the kind, SHA-256 of the message,
+  SHA-256 of the comment, SHA-256 of the ref, the host's commitment and
+  the nonce; an empty comment or ref hashes as SHA-256(""). The client
+  signs the device's FROST round with `@noble/curves`, and drops the PRF
+  results and the `userHandle` before Unlock. dun's passkeys carry the
+  device's key as their WebAuthn user ID, not keypart's `UserID(sub)`, and
+  go-webauthn refuses a differing handle. It is checked against keypart's
+  `client_vectors.json`, copied to `desk/src/relay/testdata/`. New
+  passkeys ask for PRF at creation (`extensions: {prf: {}}`).
+- **Security → Trust** says whether root runs here are the split key's,
+  that a run is given no secret, and the split key's History. A tap whose
+  round never signed reads "approved, not signed".
+
+Not built in the desk yet: setting up the split (deal on the device,
+seal part 2, offer part 3, the proof), and approving a split-key run
+(propose at the primary, `/draft/begin`, the round, the delivery).
+Secrets exposure has nothing to show: a run here is given no secret, and
+agentkit's API reports no other exposure.
 
 ### The scripts (sha-pinned, shipped)
 
@@ -5858,8 +5950,8 @@ answers 400. With no system approval, a bad signature or a stale draft,
 Not built: moving a host that runs as its person to a separate user in
 place (aw4 i_1m9zv41wdeactx7wd5x3jw: today it is installing again with `--user`);
 pinning a device added after the link without linking again (key lists);
-the split key and the Trust window (aw4
-i_1m9zsy82t3cqk03tn4ctm9); Delegated Authorities on other hosts.
+the desk's split setup and split-key approval ("Split-key signing"
+above, aw4 i_1m9zsy82t3cqk03tn4ctm9); Delegated Authorities on other hosts.
 docs/decisions.md "Trust, the one elevation: what was left open" has the
 reasons.
 
