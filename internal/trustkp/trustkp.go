@@ -47,6 +47,7 @@ import (
 	"github.com/iodesystems/agentkit/trust"
 	"github.com/iodesystems/agentkit/trust/keypart"
 	"github.com/iodesystems/dun/internal/acpsys"
+	"github.com/iodesystems/dun/internal/hostlink"
 	"github.com/iodesystems/dun/internal/hosttrust"
 	"github.com/iodesystems/dun/internal/webauthn"
 )
@@ -82,6 +83,9 @@ type Proof struct {
 	Assertion  json.RawMessage `json:"assertion"`
 	Credential []byte          `json:"credential"`
 }
+
+// Service is what the host's link serves at /_sys/keypart/.
+var _ hostlink.Keypart = (*Service)(nil)
 
 // Service is the host's keypart.
 type Service struct {
