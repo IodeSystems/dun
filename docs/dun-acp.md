@@ -1253,6 +1253,17 @@ whole (`session.ts` `ToolPart`: text, diff, terminal) and the agent's
   diff or the command, so an edit is approved having seen it.
 - An agent's terminal (`terminal/*`) shows its output live in the card
   (Terminals as built, below).
+- **The tool window** (Carl 2026-12-17: "we should be able to open a
+  toolcall in a window"; `tools/ToolWin.tsx`, `store.openTool`): ↗ on a
+  call's line or card, quiet until pointed at, opens the call in a window
+  of its own (on the phone, full screen). It shows the tool's name and
+  title, status, start and time; its whole input (the command, else its
+  arguments as JSON) and output, any diff unfolded; and the ACP updates
+  that made it, folded under "ACP updates (N)" (the last 30, `ToolCall.raw`).
+  A call with a live ask has the ask's card, answerable there (this
+  desk's copy, else the gateway's from Waiting on you). A running
+  `ask_user` with none says "No question is open for this call: the agent
+  is not waiting on an answer from the desk." and offers Stop turn.
 - Tests: `diff.test.ts`, `toolcard.test.ts`; the fake agent's `tools`
   prompt (a command with 30 lines of output, an edit) checked in headless
   Chrome at both sizes, including the cards' height (a flex log had

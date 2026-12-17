@@ -41,6 +41,7 @@ import "./phone.css";
 import { DebugTile } from "../debug/DebugTile";
 import { PlansWin } from "../plans/PlansWin";
 import { ChildTile } from "../agents/ChildTile";
+import { ToolWin } from "../tools/ToolWin";
 
 const EditorTile = lazy(() => import("../editor/EditorTile"));
 const TerminalTile = lazy(() => import("../term/TerminalTile"));
@@ -71,6 +72,7 @@ function look(st: store.State, id: string): Look {
   if (w.kind === "terminal") return { title, sub: w.cwd, dot: "none" };
   if (w.kind === "browser") return { title, sub: w.host, dot: "none" };
   if (w.kind === "agent") return { title, sub: "In its owner's session · " + w.cwd, dot: "none" };
+  if (w.kind === "tool") return { title, sub: "A tool call · " + w.cwd, dot: "none" };
   if (w.kind === "preview") return { title, sub: w.port ? `localhost:${w.port}${w.urlPath ?? "/"} · ${w.host}` : (w.path ?? ""), dot: "none" };
   const s = st.sessions[winSessionKey(w)];
   return { title, sub: w.cwd, dot: s ? status(s) : "disconnected" };
@@ -319,6 +321,8 @@ export function Phone() {
               <PlansWin view={win.view} />
             ) : win.kind === "agent" ? (
               <ChildTile key={win.id} win={win} />
+            ) : win.kind === "tool" ? (
+              <ToolWin key={win.id} win={win} />
             ) : (
               <SessionTile skey={winSessionKey(win)} />
             )}

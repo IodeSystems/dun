@@ -191,6 +191,17 @@ export function plansWinTitle(view: Extract<Win, { kind: "plans" }>["view"]): st
   return planTitle(view.host, view.session) || "Plan";
 }
 
+/** How a tool window is named (tools/ToolWin.tsx sets it: it knows the calls; hosts.ts does not import the store). */
+let toolTitle: (w: Extract<Win, { kind: "tool" }>) => string | undefined = () => undefined;
+export function setToolTitle(f: typeof toolTitle) {
+  toolTitle = f;
+}
+
+/** A tool window's title: the call's title, else "Tool call", then its session's folder. */
+export function toolWinTitle(w: Extract<Win, { kind: "tool" }>): string {
+  return (toolTitle(w) || "Tool call") + " · " + (folderName(w.cwd) || "session");
+}
+
 /**
  * A window's title. A session's is its name (sessionName: its title from
  * sessions, else its folder's name); a file or a files window names its
@@ -206,6 +217,7 @@ export function winTitle(w: Win | undefined, self: string, sessions?: Record<str
   if (w.kind === "debug") return "Debug";
   if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd });
   if (w.kind === "agent") return `${folderName(w.cwd) || "session"}: sub-agent ${w.child}`;
+  if (w.kind === "tool") return toolWinTitle(w);
   const at = w.host && w.host !== self ? ` @ ${w.host}` : "";
   if (w.kind === "editor") return base(w.path) + at;
   if (w.kind === "terminal") return "Terminal: " + (w.title || base(w.cwd) || "/") + at;

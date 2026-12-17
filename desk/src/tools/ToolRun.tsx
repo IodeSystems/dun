@@ -32,7 +32,9 @@ import * as fold from "./fold";
 import { nearestTop, showIn, useHold } from "./hold";
 import { thinkHeadline } from "./think";
 import { ScrollBox, Think, useTick } from "./Think";
-import { commandOf, kindLabel, statusLabel, ToolCard } from "./ToolCard";
+import { commandOf, kindLabel, OpenInWindow, statusLabel, ToolCard } from "./ToolCard";
+import * as store from "../store";
+import "./toolwin.css";
 
 /** A run's entries: its calls, and the thoughts among them (thoughts are items). */
 export type Thought = { at: number; thought: string; started?: number; ended?: number };
@@ -275,8 +277,9 @@ function CallLine({ skey, e, cwd, host, live, askId, inRun, focused }: RunProps 
   const imgs = itemImages({ kind: "tool", id: t.id } as Item, t, cwd, host, e.at);
   const [viewing, setViewing] = useState(false);
   const toggle = () => fold.setOpen(skey, "call:" + t.id, !open);
+  const openWin = () => store.openTool(skey, t.id);
   if (open) {
-    const card = <ToolCard t={t} cwd={cwd} host={host} onFold={waiting ? undefined : toggle} waiting={waiting} focused={focused} />;
+    const card = <ToolCard t={t} cwd={cwd} host={host} onFold={waiting ? undefined : toggle} onOpen={openWin} waiting={waiting} focused={focused} />;
     return imgs.length ? <ImageSet.Provider value={imgs}>{card}</ImageSet.Provider> : card;
   }
   const k = kindOf(t);
@@ -313,6 +316,7 @@ function CallLine({ skey, e, cwd, host, live, askId, inRun, focused }: RunProps 
           </button>
         )}
         {ms !== undefined && <span className="tdur">{durText(ms)}</span>}
+        <OpenInWindow onOpen={openWin} />
         {run && live ? (
           <span className="tspin" aria-label="running" />
         ) : bad ? (
