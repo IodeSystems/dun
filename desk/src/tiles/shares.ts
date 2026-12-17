@@ -354,6 +354,12 @@ export async function bless(host: string, provider: string, blessed: boolean, mo
   return j?.provider as HostProvider;
 }
 
+/** POST /providers/bless {agent}: the person's blessing of an agent other than dun (its starts go unasked, "no ZDR · blessed"), or unblessing it (agents/zdr.ts). */
+export async function blessAgent(host: string, agent: string, blessed: boolean): Promise<{ name: string; noZdr: string; blessed: boolean }> {
+  const j = await call(host, "providers/bless", "POST", { agent, blessed });
+  return j?.agent;
+}
+
 /** A row of Providers, MCP servers or Offered to <host>. */
 export interface ShareRow {
   key: string;

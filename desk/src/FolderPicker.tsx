@@ -9,14 +9,15 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { agentOn, agentsOf, defaultAgentOf, hostPath, tilde } from "./hosts";
-import { AgentChoice, AgentSetupNote, NoAgents } from "./agents/Agents";
+import { AgentChoice, AgentSetupNote, AgentZdrAsk, NoAgents } from "./agents/Agents";
+import { agentNoZdr, allowForSession, needsYes, startAsks } from "./agents/zdr";
 import { ago, localLocations, recentLocations, useLogged } from "./recent";
 import * as store from "./store";
 import { crumbs, filterEntries, sortEntries } from "./tiles/files";
 import type { DirEntry } from "./editor/open";
 import { gwFetch } from "./net";
 import { markProject } from "./projects/api";
-import { NAMES, NONE, nameOf, needsConfirm, profilesOf, type Profiles } from "./profiles";
+import { NAMES, NONE, externalWords, nameOf, needsConfirm, profilesOf, type Profiles } from "./profiles";
 import { ProfileConfirm } from "./ProfileConfirm";
 
 export interface PickRequest {
@@ -37,6 +38,10 @@ export function pickFolder(r: PickRequest) {
   store.set({ switcher: false, mode: null });
   for (const f of subs) f();
 }
+
+// A start from a place with no question of its own (the switcher, a
+// project) that needs the person: asked here (store.startSession).
+store.onConfirmStart((x) => pickFolder({ host: x.host, agent: x.agent, cwd: x.cwd, how: x.how }));
 
 export function closePicker() {
   req = null;
@@ -100,11 +105,15 @@ function Picker({ r }: { r: PickRequest }) {
   const [sel, setSel] = useState(0);
   const [busy, setBusy] = useState(false);
   // The isolation profile (profiles.ts): dun's sessions only; the host's
-  // minimum by default; one below it is confirmed before the start.
+  // minimum by default; one below it is confirmed before the start. An
+  // agent other than dun carries none: under a minimum its start is
+  // confirmed so too, and it is asked about without zero data retention
+  // (agents/zdr.ts) unless blessed; both at once are one approval.
   const [prof, setProf] = useState<Profiles | null>(null);
   const [profile, setProfile] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const isDun = agentOn(info, agent)?.kind === "dun";
+  const [confirming, setConfirming] = useState<{ cwd: string; zdr: boolean; profile: boolean } | null>(null);
+  const picked1 = agentOn(info, agent);
+  const isDun = picked1?.kind === "dun";
   const filterInput = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -148,13 +157,26 @@ function Picker({ r }: { r: PickRequest }) {
     setSel(0);
     box.current?.focus();
   };
-  const start = async (cwd: string, approval?: string) => {
+  const start = async (cwd: string, ok: { approval?: string; withoutZdr?: boolean } = {}) => {
     const dir = cwd.trim();
     if (!dir || busy || !agent) return;
-    const dun = isDun && prof ? { profile: chosen, ...(approval ? { profileApproval: approval } : {}) } : undefined;
-    if (dun && !approval && needsConfirm(prof, chosen)) {
-      setConfirming(dir); // the person confirms it first (ProfileConfirm)
-      return;
+    const { approval, withoutZdr } = ok;
+    let dun: { profile?: string; profileApproval?: string; withoutZdr?: boolean } | undefined;
+    if (isDun) {
+      dun = prof ? { profile: chosen, ...(approval ? { profileApproval: approval } : {}) } : undefined;
+      if (dun && !approval && needsConfirm(prof, chosen)) {
+        setConfirming({ cwd: dir, zdr: false, profile: true }); // the person confirms it first (ProfileConfirm)
+        return;
+      }
+    } else {
+      const zdr = !withoutZdr && startAsks(r.host, picked1);
+      const pr = !approval && needsConfirm(prof, NONE);
+      if (zdr || pr) {
+        setConfirming({ cwd: dir, zdr, profile: pr });
+        return;
+      }
+      const yes = withoutZdr || needsYes(picked1); // asked, or allowed for this session
+      if (approval || yes) dun = { ...(approval ? { profileApproval: approval } : {}), ...(yes ? { withoutZdr: true } : {}) };
     }
     setBusy(true);
     store.rememberCwd(r.host, agent, dir);
@@ -237,7 +259,14 @@ function Picker({ r }: { r: PickRequest }) {
           {!r.mark && (
             <label className="pkAgent">
               <span className="sr">Agent</span>
-              <AgentChoice h={info} value={agent} onChange={setAgent} />
+              <AgentChoice
+                h={info}
+                value={agent}
+                onChange={(n) => {
+                  setAgent(n);
+                  setConfirming(null);
+                }}
+              />
             </label>
           )}
           {!r.mark && isDun && prof && (
@@ -264,8 +293,28 @@ function Picker({ r }: { r: PickRequest }) {
         </div>
         {!r.mark && none && info && <NoAgents h={info} />}
         {!r.mark && <AgentSetupNote a={agentOn(info, agent)} />}
-        {confirming && prof && (
-          <ProfileConfirm host={r.host} agent={agent} name={chosen} p={prof} onCancel={() => setConfirming(null)} onConfirmed={(req) => void start(confirming, req)} />
+        {confirming && confirming.profile && prof && (
+          <ProfileConfirm
+            host={r.host}
+            agent={agent}
+            name={isDun ? chosen : NONE}
+            p={prof}
+            onCancel={() => setConfirming(null)}
+            onConfirmed={(req) => void start(confirming.cwd, { approval: req, withoutZdr: confirming.zdr || undefined })}
+            {...(isDun ? {} : { words: externalWords(picked1?.title || agent, nameOf(prof.effective), confirming.zdr ? agentNoZdr(picked1)?.warn : undefined), action: confirming.zdr ? "Start without ZDR or a profile" : "Start with no profile" })}
+          />
+        )}
+        {confirming && confirming.zdr && !confirming.profile && (
+          <AgentZdrAsk
+            warn={agentNoZdr(picked1)?.warn ?? `${agent} can't honour zero data retention`}
+            onAnswer={(a) => {
+              const c = confirming;
+              setConfirming(null);
+              if (a === "deny") return;
+              if (a === "session") allowForSession(r.host, agent);
+              void start(c.cwd, { withoutZdr: true });
+            }}
+          />
         )}
         <form
           className="pkPath"

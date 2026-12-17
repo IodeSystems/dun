@@ -4,7 +4,8 @@
 
 import { useSyncExternalStore } from "react";
 import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
-import { connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, sessionName, type AgentInfo, type HostInfo } from "./hosts";
+import { agentOn, connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, sessionName, type AgentInfo, type HostInfo } from "./hosts";
+import { sessionYes, startAsks } from "./agents/zdr";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
 import { applySessionsNote, dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
@@ -916,12 +917,41 @@ function reattach(w: Extract<Win, { kind: "session" }>) {
 }
 
 /** Starts a session; dun is its _meta.dun (an isolation profile and the person's confirmation of it: profiles.ts). */
-export async function startSession(host: string, agent: string, cwd: string, how: wm.How = "new", dun?: { profile?: string; profileApproval?: string }) {
+/** What a session/new carries in its _meta.dun: the isolation profile and its confirmation (profiles.ts), and the person's yes to an agent without zero data retention (agents/zdr.ts). */
+export interface StartMeta {
+  profile?: string;
+  profileApproval?: string;
+  withoutZdr?: boolean;
+}
+
+// A start that needs the person (an agent asked about without ZDR, or one
+// below the minimum) from a place with no question of its own (the
+// switcher, a project): the folder picker asks it (FolderPicker.tsx sets
+// this).
+let confirmStart: ((r: { host: string; agent: string; cwd: string; how: wm.How }) => void) | null = null;
+export function onConfirmStart(f: typeof confirmStart) {
+  confirmStart = f;
+}
+
+// The gateway's refusals of a start that needs the person
+// (internal/acpgw/profiles.go, externalagent.go).
+const CODE_PROFILE_CONFIRM = -32051;
+const CODE_AGENT_ZDR = -32052;
+
+/** Starts a session; its id, or undefined when it did not start (refused, or handed to the folder picker to confirm). */
+export async function startSession(host: string, agent: string, cwd: string, how: wm.How = "new", dun?: StartMeta): Promise<string | undefined> {
   if (!agent) agent = defaultAgentOf(hostInfo(host))?.name ?? "";
   if (!agent) {
     toast(`No ACP agent on ${host}: its window offers to install dun.`);
     return;
   }
+  const asked = !!dun?.withoutZdr || !!dun?.profileApproval;
+  const a = agentOn(hostInfo(host), agent);
+  if (!asked && confirmStart && startAsks(host, a)) {
+    confirmStart({ host, agent, cwd, how });
+    return;
+  }
+  if (!dun?.withoutZdr && sessionYes(host, a)) dun = { ...dun, withoutZdr: true }; // the person's Allow for this session
   const c = conn(host, agent);
   await whenOpen(c);
   let res: any;
@@ -929,6 +959,11 @@ export async function startSession(host: string, agent: string, cwd: string, how
   try {
     res = await c.request("session/new", dun ? { cwd, mcpServers: [], _meta: { dun } } : { cwd, mcpServers: [] });
   } catch (e) {
+    const code = e instanceof AcpError ? e.rpc.code : 0;
+    if (!asked && confirmStart && (code === CODE_PROFILE_CONFIRM || code === CODE_AGENT_ZDR)) {
+      confirmStart({ host, agent, cwd, how });
+      return;
+    }
     toast(`${agent} @ ${host}: ${(e as Error).message}`);
     return;
   }
@@ -942,6 +977,7 @@ export async function startSession(host: string, agent: string, cwd: string, how
     wins: { ...st.wins, [win.id]: win },
     layout: placed(st, win.id, how),
   }));
+  return sid;
 }
 
 /** What an agent takes in a prompt besides text (its initialize answer). */

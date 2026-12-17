@@ -263,7 +263,8 @@ export function Switcher() {
     const h = (at && st.hosts.find((x) => x.reachable && !!defaultAgentOf(x) && matchHost(at[1], x.name))) || store.hostInfo(st.host, st);
     const a = defaultAgentOf(h)?.name;
     if (!text || !h || !a) return;
-    void store.startSession(h.name, a, store.lastCwd(h.name, a) || h.home || "", keys.takeSplit(how)).then(() => {
+    void store.startSession(h.name, a, store.lastCwd(h.name, a) || h.home || "", keys.takeSplit(how)).then((sid) => {
+      if (!sid) return; // not started, or asked about first (the folder picker)
       const w = keys.focusedWin();
       const win = w ? store.get().wins[w] : undefined;
       if (win?.kind === "session") store.send(winSessionKey(win), text);
