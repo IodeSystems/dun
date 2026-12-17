@@ -42,6 +42,7 @@ import (
 	mcpxcli "github.com/iodesystems/dun/internal/mcpx/cli"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 	mcpxserve "github.com/iodesystems/dun/internal/mcpx/serve"
+	"github.com/iodesystems/dun/internal/outbox"
 )
 
 // mcpxBinding is what one token names: an agent's session (sid "" until
@@ -72,6 +73,9 @@ type mcpxHub struct {
 	closed bool
 
 	runner *mcpRunner
+	// outbox is the publish gate every call passes (outbox.go); nil: none
+	// (tests).
+	outbox *outboxHub
 
 	// dund finds dund's mcp socket and its token; nil: none (tests).
 	dund func() (path, token string, ok bool)
@@ -440,7 +444,52 @@ func (sb *sessionBackend) Tools(ctx context.Context, _ string, server string) (m
 	return mcpxserve.Listing{Tools: wireTools(sb.h.runner.tools(key)), Off: map[string]bool{}}, nil
 }
 
+// Call is one tool call, through the publish gate (outbox.go): a call
+// that publishes as the person goes on only with an approved outbox item
+// it matches, the item's id taken out of its arguments; refused, the
+// agent is told, as the tool's error, to make an outbox item.
 func (sb *sessionBackend) Call(ctx context.Context, _ string, server, tool string, args map[string]any) (mcpxserve.Raw, error) {
+	if sb.h.outbox == nil {
+		return sb.call(ctx, server, tool, args)
+	}
+	var marks outbox.Marked
+	if r, _, err := sb.find(server); err == nil {
+		marks = r.Outbox
+	}
+	read := func(ctx context.Context, tool string, args map[string]any) (json.RawMessage, []string, error) {
+		raw, err := sb.call(ctx, server, tool, args)
+		if err != nil {
+			return nil, nil, err
+		}
+		var texts []string
+		for _, c := range raw.Content {
+			var b struct {
+				Type, Text string
+			}
+			if json.Unmarshal(c, &b) == nil && b.Type == "text" {
+				texts = append(texts, b.Text)
+			}
+		}
+		if raw.IsError {
+			return nil, nil, fmt.Errorf("%s", strings.Join(texts, " "))
+		}
+		return raw.Structured, texts, nil
+	}
+	fwd, done, err := sb.h.outbox.get().Check(ctx, server, tool, args, marks, read)
+	if err != nil {
+		if outbox.IsRefusal(err) {
+			sb.h.logf("dun-acp: outbox: refused %s %s: %v", server, tool, err)
+		}
+		msg, _ := json.Marshal(map[string]string{"type": "text", "text": err.Error()})
+		return mcpxserve.Raw{IsError: true, Content: []json.RawMessage{msg}}, nil
+	}
+	out, err := sb.call(ctx, server, tool, fwd)
+	done(err == nil && !out.IsError)
+	return out, err
+}
+
+// call is one tool call, past the gate.
+func (sb *sessionBackend) call(ctx context.Context, server, tool string, args map[string]any) (mcpxserve.Raw, error) {
 	viaDund, sp, cwd, err := sb.target(ctx, server)
 	if err != nil {
 		return mcpxserve.Raw{}, err

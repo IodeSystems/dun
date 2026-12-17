@@ -72,6 +72,11 @@ type ServerEntry struct {
 	On          *bool  `json:"on,omitempty"`
 	Disabled    bool   `json:"disabled,omitempty"` // dun's word for off
 	Via         string `json:"via,omitempty"`
+	// Outbox marks the server's tools that publish as the person, beside
+	// the gate's rules (internal/outbox rules.json): a tool's name, "*"
+	// every tool, "!name" one the rules gate that this server does not
+	// (docs/dun-acp.md "Outbox"). The nearest scope that sets it decides.
+	Outbox []string `json:"outbox,omitempty"`
 }
 
 // defines reports whether e is a definition, not only switches.
@@ -192,6 +197,9 @@ func resolveServers(layers ...*ScopeConfig) []Resolved {
 				r.DefScope = scope
 			} else if e.Description != "" {
 				r.Description = e.Description
+			}
+			if len(e.Outbox) > 0 {
+				r.Outbox = e.Outbox
 			}
 			if e.On != nil || e.Disabled {
 				r.IsOn = e.On != nil && *e.On && !e.Disabled

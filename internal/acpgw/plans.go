@@ -14,6 +14,7 @@ package acpgw
 //	GET  /plans                    {host, dund, plans, asks}
 //	POST /plans/answer             {id, choice?, pick?, approve?, note?} → {sent}; 404 when the ask is gone
 //	GET  /plans/image?ask=ID&n=I   a choose ask's image I, from its session's folder or plan dir only
+//	POST /plans/revise             {id, text} → {rev}: an outbox text item's words, edited (outbox.go)
 
 import (
 	"context"
@@ -126,6 +127,12 @@ type askRow struct {
 	// Budget: the plan's spend reached its budget and its owner is paused
 	// (dund's own ask): the desk's notifications call it a budget pause.
 	Budget bool `json:"budget,omitempty"`
+	// Outbox is an outbox ask's item (outbox.go); Decides, DecidesWhy and
+	// InReplyTo a clarify ask's: whose call it is and why, and the request.
+	Outbox     *outboxRow `json:"outbox,omitempty"`
+	Decides    string     `json:"decides,omitempty"`
+	DecidesWhy string     `json:"decidesWhy,omitempty"`
+	InReplyTo  string     `json:"inReplyTo,omitempty"`
 }
 
 // noForkWhy is why a gateway owner's ask has no discussion.
@@ -239,7 +246,8 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		askSeen[a.ID] = true
 		row := askRow{ID: a.ID, Session: a.Session, Step: a.Step, StepTitle: a.StepTitle, Goal: a.Goal, Kind: a.Kind,
 			Question: a.Question, Recommend: a.Recommend, Doc: a.Doc, DocText: a.DocText, DocFormat: a.DocFormat, Picks: a.Picks, At: a.At,
-			Why: a.Why, Rev: a.Rev, Original: a.Original, OriginalPicks: a.OriginalPicks, Work: a.Work, Budget: a.Budget}
+			Why: a.Why, Rev: a.Rev, Original: a.Original, OriginalPicks: a.OriginalPicks, Work: a.Work, Budget: a.Budget,
+			Decides: a.Decides, DecidesWhy: a.DecidesWhy, InReplyTo: a.InReplyTo}
 		if a.Fork != "" {
 			f := open(a.Fork, "", a.Work)
 			row.Fork = &f
@@ -255,6 +263,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		} else {
 			row.planSession = open(a.Session, "", "")
 		}
+		s.outboxRow(&row, a)
 		asks = append(asks, row)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "asks": asks})
@@ -273,11 +282,22 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	var b proto.PlanAnswer
 	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&b) != nil || b.ID == "" {
-		http.Error(w, "{id, choice?, pick?, approve?, note?}", http.StatusBadRequest)
+		http.Error(w, "{id, choice?, pick?, approve?, reject?, ask?, note?}", http.StatusBadRequest)
 		return
+	}
+	told, err := s.outboxAnswer(r.Context(), &b) // an outbox approval: recorded here, where the gate is
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	settle := func(ok bool) {
+		if told != nil {
+			told(ok)
+		}
 	}
 	if s.tasks.hasAsk(b.ID) { // the gateway's own (tasks.go)
 		got, err := s.tasks.answer(b)
+		settle(err == nil)
 		if err != nil {
 			code := http.StatusBadRequest
 			switch {
@@ -294,6 +314,7 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	sock := s.msg.dund()
 	if sock == "" {
+		settle(false)
 		http.Error(w, "dund is not running on this host", http.StatusServiceUnavailable)
 		return
 	}
@@ -301,6 +322,7 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	ev, err := dundAsk(ctx, sock, &b)
+	settle(err == nil)
 	if err != nil {
 		code := http.StatusBadRequest
 		switch {

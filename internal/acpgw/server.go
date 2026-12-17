@@ -112,6 +112,7 @@ type Server struct {
 	forwards *forwardHub        // ports forwarded through the desk (forward.go)
 	reports  *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
 	push     *pushHub           // Web Push to the person's devices (push.go)
+	outbox   *outboxHub         // the publish gate and its approvals (outbox.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
 	hostsMu     sync.RWMutex       // remotes and remoteNames (DELETE /hosts/<name> changes them)
@@ -134,6 +135,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	home := func() string { return s.Home }
 	s.mcpStore = newMCPStore(home)
 	s.mcpx = newMCPXHub(s.mcpStore, home, logf)
+	s.outbox = newOutboxHub(home)
+	s.mcpx.outbox = s.outbox
 	s.tools = &toolsDir{home: home}
 	s.msg = newMsgHub(s)
 	s.projects = newProjectHub(home)
@@ -171,6 +174,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/plans/answer", s.servePlansAnswer)
 	s.hostRoute("/plans/image", s.servePlansImage)
 	s.hostRoute("/plans/fork", s.servePlansFork)
+	s.hostRoute("/plans/revise", s.servePlansRevise) // outbox.go
 	s.hostRoute("/term/", s.serveTerm)
 	s.hostRoute("/browser/", s.serveBrowser) // browserhttp.go
 	s.hostRoute("/mcp/", s.serveMCPConfig)
