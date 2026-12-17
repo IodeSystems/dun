@@ -542,6 +542,13 @@ func TestParse_GroupDefault(t *testing.T) {
 	if v, p, _, _, err := Parse([]string{"loop", "gate", ""}); err != nil || v.Method != "loop.gate" || p["gate"] != "" {
 		t.Errorf("loop gate '' (removes it): %s %v %v", v.Method, p, err)
 	}
+	// `dunctl loop set` is real: the model's own new loop.
+	if v, p, _, _, err := Parse([]string{"loop", "set", "check the deploy", "--every", "15m", "--reason", "build"}); err != nil || v.Method != "loop.set" || p["text"] != "check the deploy" || p["every"] != "15m" || p["reason"] != "build" {
+		t.Errorf("loop set: %s %v %v", v.Method, p, err)
+	}
+	if _, _, _, _, err := Parse([]string{"loop", "set"}); err == nil || !strings.Contains(err.Error(), "missing <prompt>") {
+		t.Errorf("loop set alone: %v", err)
+	}
 	// A --gate flag on the other loop verbs is still refused, saying where
 	// the gate rides and that a person's stands.
 	for _, args := range [][]string{{"loop", "next", "5m", "--gate", "make check"}, {"loop", "--gate=x"}} {
