@@ -28,12 +28,14 @@ func withContentsForTest(text string, g *taskgraph.Graph) string {
 // session directory under a temp root.
 func watched(t *testing.T, s *Service) (*Watcher, string) {
 	t.Helper()
+	// The temp dir first: its removal is a cleanup too, and cleanups run
+	// last first, so the watcher closes (its writes done) before it goes.
+	path := filepath.Join(SessionDir(t.TempDir(), "claude", "s1"), PlanName)
 	w, err := NewWatcher(s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(w.Close)
-	path := filepath.Join(SessionDir(t.TempDir(), "claude", "s1"), PlanName)
 	if err := w.Watch("p", path, "agent"); err != nil {
 		t.Fatal(err)
 	}
@@ -107,11 +109,8 @@ func TestWatcher_SaveAppliesOrErrors(t *testing.T) {
 	if st := s.Plan("p", "").Stored().Get("2").Needs; len(st) != 1 || st[0] != "1" {
 		t.Errorf("the invalid edit applied: %v", st)
 	}
-	mu.Lock()
-	if len(told) != 1 {
-		t.Errorf("the host was told %v", told)
-	}
-	mu.Unlock()
+	// The host is told after the block is written: wait for it.
+	testwait.Until(t, "the host told the error", 5*time.Second, func() bool { mu.Lock(); defer mu.Unlock(); return len(told) == 1 })
 }
 
 // Closes run their checks: a passing one closes, a failing one leaves the
@@ -129,7 +128,12 @@ func TestWatcher_CloseRunsChecks(t *testing.T) {
 	save(t, path, text)
 	_ = w
 	testwait.Until(t, "step 1 closed", 5*time.Second, func() bool { return s.Plan("p", "").Stored().Get("1").Status == taskgraph.Done })
-	testwait.Until(t, "step 2's note in the file", 5*time.Second, func() bool { return strings.Contains(read(t, path), "Note from step 2 (done-when check)") })
+	// The note is in the file as the apply's change writes it, before the
+	// look writes the block with the check's error: wait for both.
+	testwait.Until(t, "step 2's note and its error in the file", 5*time.Second, func() bool {
+		got := read(t, path)
+		return strings.Contains(got, "Note from step 2 (done-when check)") && strings.Contains(got, "errors: 1")
+	})
 	n := s.Plan("p", "").Stored().Get("2")
 	if n.Status != taskgraph.Doing && n.Status != taskgraph.Todo || !strings.Contains(n.Details, "broken") {
 		t.Errorf("step 2: %s %q", n.Status, n.Details)
