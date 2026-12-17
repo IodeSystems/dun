@@ -162,7 +162,7 @@ func TestOldDunChannels(t *testing.T) {
 	if err := os.WriteFile(update.StateFile(dunHome), []byte(`{"channel":"beta"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for v, want := range map[string]string{"v0.26.0": update.ChannelUnstable, "v0.26.1-beta.40.gabc": update.ChannelUnstable} {
+	for v, want := range map[string]string{"v0.25.0": update.ChannelUnstable, "v0.26.0-rc.1": update.ChannelUnstable, "v0.26.1-beta.40.gabc": update.ChannelUnstable} {
 		if ch := installChannel(Detected{Version: v}, nil, dunHome); ch != want {
 			t.Errorf("%s: %q, want %q", v, ch, want)
 		}
@@ -170,16 +170,19 @@ func TestOldDunChannels(t *testing.T) {
 	if b, _ := os.ReadFile(update.StateFile(dunHome)); string(b) != `{"channel":"beta"}` {
 		t.Fatalf("another dun's update.json rewritten: %s", b)
 	}
-	if ch := installChannel(Detected{Version: "v0.26.0-rc.1"}, nil, t.TempDir()); ch != update.ChannelRelease {
-		t.Errorf("an old rc: %q", ch)
+	if ch := installChannel(Detected{Version: "v0.25.0"}, nil, t.TempDir()); ch != update.ChannelRelease {
+		t.Errorf("an old release: %q", ch)
 	}
-	if ch := installChannel(Detected{Version: "v0.27.0-rc.1"}, nil, t.TempDir()); ch != update.ChannelBeta {
+	if ch := installChannel(Detected{Version: "v0.26.0-rc.2"}, nil, t.TempDir()); ch != update.ChannelBeta {
 		t.Errorf("a new rc: %q", ch)
 	}
 	for _, c := range []struct{ v, ch, arg, err string }{
-		{"v0.26.0", update.ChannelUnstable, "beta", ""},
-		{"v0.26.0", update.ChannelRelease, "release", ""},
-		{"v0.26.0", update.ChannelBeta, "", "predates the beta channel"},
+		{"v0.25.0", update.ChannelUnstable, "beta", ""},
+		{"v0.26.0-rc.1", update.ChannelUnstable, "beta", ""},
+		{"v0.25.0", update.ChannelRelease, "release", ""},
+		{"v0.26.0-rc.1", update.ChannelBeta, "", "predates the beta channel"},
+		{"v0.26.0-rc.2", update.ChannelUnstable, "unstable", ""},
+		{"v0.26.0", update.ChannelBeta, "beta", ""},
 		{"v0.26.1-beta.40.gabc", update.ChannelUnstable, "beta", ""},
 		{"v0.27.0", update.ChannelBeta, "beta", ""},
 		{"v0.27.0-rc.1", update.ChannelUnstable, "unstable", ""},

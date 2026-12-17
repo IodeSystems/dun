@@ -1825,11 +1825,16 @@ only (the self-hosted runner; its guard admits only a push of
 IodeSystems/dun, and the job's `if` says refs/heads/dev, so no pull
 request's code reaches it). It:
 
-1. names the build `tools/unstable-version.sh RUN SHA`: the newest
-   release's next patch, the run number and the commit,
-   `v0.20.4-dev.512.g1a2b3c4` after v0.20.3. The run number only grows,
-   pre-releases compare by semver's rule (dev.9 < dev.10), and the next
-   release (and its rcs) are above every dev build before it;
+1. names the build `tools/unstable-version.sh RUN SHA`: dev carries the
+   newest release line (Carl 2026-12-17: "dev should always match the
+   latest release branch"), the highest vX.Y among the vX.Y.x branches and
+   the tags, at the patch after that line's newest final (0 before its
+   first): `v0.26.0-dev.512.g1a2b3c4` with v0.26.x cut and only rcs,
+   `v0.26.1-dev.…` after v0.26.0. The run number only grows, pre-releases
+   compare by semver's rule (dev.9 < dev.10, dev < rc), so the line's next
+   rc and final are above every dev build before them, and moving to
+   unstable from beta or release is a channel move (it installs even if
+   lower);
 2. builds `make dist-unstable UNSTABLE_VERSION=… UNSTABLE_COMMIT=…`: the
    release builds' recipe for `UNSTABLE_TARGETS`, the desk and the web app
    embedded, `-tags release`, stamped `main.version=<version>

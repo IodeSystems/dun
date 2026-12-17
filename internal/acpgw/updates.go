@@ -316,17 +316,16 @@ func installChannel(r Detected, m *Managed, dunHome string) string {
 // ThreeChannelsSince is the first dun release whose dun update knows three
 // channels (release, beta = rcs, unstable = dev builds). Before it, its
 // --channel took release or beta, and beta named the dev builds.
-const ThreeChannelsSince = "v0.27.0"
+const ThreeChannelsSince = "v0.26.0-rc.2"
 
 // threeChannels: the dun at version has a dun update that knows three
-// channels: an unstable build of now (vX.Y.Z-dev.N), or a release (or rc)
-// of ThreeChannelsSince or later.
+// channels: an unstable build of now (vX.Y.Z-dev.N), or a release or rc of
+// ThreeChannelsSince or later (v0.26.0-rc.1 predates them; rc.2 has them).
 func threeChannels(version string) bool {
 	if update.IsUnstable(version) {
 		return !update.IsLegacyUnstable(version)
 	}
-	core, _, _ := strings.Cut(version, "-")
-	return update.Compare(core, ThreeChannelsSince) != "available"
+	return update.Compare(version, ThreeChannelsSince) != "available"
 }
 
 // dunChannelArg is dun update's --channel for a switch of the dun at

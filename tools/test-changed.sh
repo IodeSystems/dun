@@ -126,6 +126,10 @@ if grep -qE '^tools/(sign-release|sign-release-test)\.sh$' <<<"$changed"; then
 	shellonly=1
 fi
 # ci.yml's unstable publishing (both tags), with a fake gh.
+if grep -qE '^tools/(unstable-version|unstable-version-test)\.sh$' <<<"$changed"; then
+	echo "test-changed: tools/unstable-version-test.sh"
+	[ -n "${LIST:-}" ] || tools/unstable-version-test.sh || status=$?
+fi
 if grep -qE '^tools/(publish-unstable|publish-unstable-test)\.sh$' <<<"$changed"; then
 	echo "test-changed: tools/publish-unstable-test.sh"
 	[ -n "${LIST:-}" ] || tools/publish-unstable-test.sh || status=$?

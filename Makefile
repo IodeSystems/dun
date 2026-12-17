@@ -127,7 +127,7 @@ test-fixtures: ## make the binaries the tests run in DUN_TEST_FIXTURES (default 
 test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), the two-worktree guard, make tag's checks
 	@$(FIXTURES_MARK)
 	tools/parallel.sh '$(FIXTURES_BUILD)' 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
-	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh
+	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/unstable-version-test.sh
 
 # make test in three parts, one after another, for CI: each is a step of its
 # own there, with its own time and log, and the build fills the cache the
@@ -142,7 +142,7 @@ test-vet: ## make test's vets: Linux, macOS (CLI-14) and the recorder
 	tools/parallel.sh 'go vet ./...' 'GOOS=darwin go vet ./...' 'cd tools/ttyrec && go vet ./...'
 
 test-go: ## make test's tests: go test (sharded), the recorder's, the two-worktree guard, make tag's checks (after make test-build)
-	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh
+	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/unstable-version-test.sh
 
 # make test-pinned: the tests that can reach the tools release/deps.json pins,
 # against those pins, not the ones on this box. tools/pinned-tools.sh downloads
@@ -295,7 +295,7 @@ dist: desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dis
 # main.version=$(UNSTABLE_VERSION) main.channel=unstable, and an UNSIGNED
 # dun-unstable-manifest.json ("channel": "unstable", the commit) for the
 # rolling prerelease tagged unstable. UNSTABLE_VERSION is
-# vX.Y.Z-dev.N.g<sha> (tools/unstable-version.sh: the newest release's next
+# vX.Y.Z-dev.N.g<sha> (tools/unstable-version.sh: the newest release line, its next patch; was the newest release's next
 # patch, the run number, the commit). Nothing here signs or uploads;
 # tools/publish-unstable.sh does the upload, in CI. An unstable build is
 # never a release: no release client reads it. (The beta channel is the
