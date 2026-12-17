@@ -39,8 +39,8 @@ func dispatchFile(t *testing.T, h *Harness, name, args string) string {
 }
 
 // dun's read and write are the file tools; a files config that turns
-// them off leaves bash alone, and read only keeps write listed (it refuses,
-// TestFileTools_ReadOnlyRefuses).
+// them off leaves bash and the built-in signal_state alone, and read only
+// keeps write listed (it refuses, TestFileTools_ReadOnlyRefuses).
 func TestFileTools_Config(t *testing.T) {
 	yes, no := true, false
 	cases := []struct {
@@ -48,11 +48,11 @@ func TestFileTools_Config(t *testing.T) {
 		files *mcpserver.FilesConfig
 		want  []string
 	}{
-		{"defaults", nil, []string{"bash", "read", "write"}},
-		{"off", &mcpserver.FilesConfig{Tools: []string{}}, []string{"bash"}},
-		{"read-only", &mcpserver.FilesConfig{ReadOnly: &yes}, []string{"bash", "read", "write"}},
-		{"read-only false", &mcpserver.FilesConfig{ReadOnly: &no}, []string{"bash", "read", "write"}},
-		{"unknown tool: off", &mcpserver.FilesConfig{Tools: []string{"chmod"}}, []string{"bash"}},
+		{"defaults", nil, []string{"bash", "read", "signal_state", "write"}},
+		{"off", &mcpserver.FilesConfig{Tools: []string{}}, []string{"bash", "signal_state"}},
+		{"read-only", &mcpserver.FilesConfig{ReadOnly: &yes}, []string{"bash", "read", "signal_state", "write"}},
+		{"read-only false", &mcpserver.FilesConfig{ReadOnly: &no}, []string{"bash", "read", "signal_state", "write"}},
+		{"unknown tool: off", &mcpserver.FilesConfig{Tools: []string{"chmod"}}, []string{"bash", "signal_state"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

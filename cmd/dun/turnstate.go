@@ -134,7 +134,9 @@ func cloneTurnState(s proto.TurnState) proto.TurnState {
 func turnStateEqual(a, b proto.TurnState) bool {
 	if a.Phase != b.Phase || a.Since != b.Since || a.Tool != b.Tool || a.CallID != b.CallID ||
 		a.Ask != b.Ask || a.Mount != b.Mount || a.Retry != b.Retry || a.Discard != b.Discard ||
-		a.NotesWaiting != b.NotesWaiting || !netWaitEqual(a.NetWait, b.NetWait) || len(a.Queued) != len(b.Queued) {
+		a.Signaled != b.Signaled || a.NotesWaiting != b.NotesWaiting ||
+		!netWaitEqual(a.NetWait, b.NetWait) ||
+		len(a.Queued) != len(b.Queued) {
 		return false
 	}
 	for i := range a.Queued {

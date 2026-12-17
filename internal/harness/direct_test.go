@@ -33,8 +33,9 @@ func toolsHash(t *testing.T, h *Harness) string {
 // it was before direct mode (commit 80094cc7), with write's plan go
 // sentence, bash's heartbeat (2026-12-01), outline's grep clause and bash's
 // jobs dir named from the temp dir, not /tmp (2026-12-07: macOS's is
-// /var/folders/…/T).
-const toolsGolden = "12952c6fa0beeba945270036f86390b76c673979300eb27c6e564e25a2d1faec"
+// /var/folders/…/T), and the built-in interactivity tool signal_state
+// (signal.go) in the list.
+const toolsGolden = "85c942ac8ae93d3bc5faa1ad77213f3c0f5881aa3cc92e78c22bcf651287e530"
 
 // With no direct server the tool list is what it was, byte for byte.
 func TestDirect_NoDirectUnchanged(t *testing.T) {
@@ -51,13 +52,13 @@ func TestDirect_ToolsJoinAndRoute(t *testing.T) {
 	h, _ := mcpxHarness(t)
 	ctx := context.Background()
 	before := toolsHash(t, h)
-	if got := strings.Join(listedTools(h), ","); got != "bash,read,write" {
+	if got := strings.Join(listedTools(h), ","); got != "bash,read,write,signal_state" {
 		t.Fatalf("scripted: %s", got)
 	}
 	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeSession, mcpserver.ViaDirect); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := strings.Join(listedTools(h), ","), "bash,read,write,fake__change,fake__echo,fake__fail,fake__image,fake__sum"; got != want {
+	if got, want := strings.Join(listedTools(h), ","), "bash,read,write,signal_state,fake__change,fake__echo,fake__fail,fake__image,fake__sum"; got != want {
 		t.Fatalf("direct: %s\nwant %s", got, want)
 	}
 	if got := strings.Join(h.ToolNames(), ","); !strings.Contains(got, "fake__echo") || strings.Contains(got, "hidden") {
@@ -95,7 +96,7 @@ func TestDirectModeAddsToolsToModelList(t *testing.T) {
 	ctx := context.Background()
 
 	// Scripted (the default): the server's tools are absent.
-	if got, want := strings.Join(listedTools(h), ","), "bash,read,write"; got != want {
+	if got, want := strings.Join(listedTools(h), ","), "bash,read,write,signal_state"; got != want {
 		t.Fatalf("scripted: %s, want %s", got, want)
 	}
 
@@ -105,7 +106,7 @@ func TestDirectModeAddsToolsToModelList(t *testing.T) {
 	}
 	h.control.announcing.Wait()
 	h.notes()
-	if got, want := strings.Join(listedTools(h), ","), "bash,read,write,fake__change,fake__echo,fake__fail,fake__image,fake__sum"; got != want {
+	if got, want := strings.Join(listedTools(h), ","), "bash,read,write,signal_state,fake__change,fake__echo,fake__fail,fake__image,fake__sum"; got != want {
 		t.Fatalf("direct: %s, want %s", got, want)
 	}
 
@@ -118,7 +119,7 @@ func TestDirectModeAddsToolsToModelList(t *testing.T) {
 	if _, err := h.SetServerVia(ctx, "fake", mcpserver.ScopeSession, mcpserver.ViaScripted); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(listedTools(h), ","); got != "bash,read,write" {
+	if got := strings.Join(listedTools(h), ","); got != "bash,read,write,signal_state" {
 		t.Fatalf("back to scripted: %s", got)
 	}
 	if out := fileCall(t, h, "bash", map[string]any{"command": `dunctl mcp fake echo --x 7`, "timeout": 60}); !strings.Contains(out, "x=7") {
@@ -150,7 +151,7 @@ func TestDirectModeBuiltInBareNames(t *testing.T) {
 	ctx := context.Background()
 
 	// Scripted: the built-in's tools are absent from the model's list.
-	if got, want := strings.Join(listedTools(h), ","), "bash,read,write"; got != want {
+	if got, want := strings.Join(listedTools(h), ","), "bash,read,write,signal_state"; got != want {
 		t.Fatalf("scripted: %s, want %s", got, want)
 	}
 

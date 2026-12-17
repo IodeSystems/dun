@@ -32,8 +32,8 @@ func byHand(ctx context.Context) bool { return ctx.Value(byHandKey{}) != nil }
 
 var byHandSeq atomic.Int64
 
-// HandTools are dun's own tools (bash, read, write), as the model is
-// offered them.
+// HandTools are dun's own tools (bash, read, write, signal_state), as the
+// model is offered them.
 func (h *Harness) HandTools() []llm.ToolDef {
 	h.builtinMu.Lock()
 	defer h.builtinMu.Unlock()

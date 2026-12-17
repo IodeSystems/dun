@@ -55,7 +55,7 @@ func ctlCall(t *testing.T, h *Harness, token, method string, params map[string]a
 
 func Test_ToolsAndPrompt(t *testing.T) {
 	h, ws := harness(t)
-	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,write" {
+	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,signal_state,write" {
 		t.Fatalf("tools: %s", got)
 	}
 	// None of the default servers starts on its own, and none is listed in
@@ -248,7 +248,7 @@ func Test_SocketSecurity(t *testing.T) {
 	if child == nil || child.control.token == "" || child.control.token == h.control.token || child.control.sock != h.control.sock {
 		t.Fatalf("child token/sock: %+v", child)
 	}
-	if got := strings.Join(child.ToolNames(), ","); got != "bash,read,write" || !strings.HasPrefix(child.Session.System, systemChild) {
+	if got := strings.Join(child.ToolNames(), ","); got != "bash,read,signal_state,write" || !strings.HasPrefix(child.Session.System, systemChild) {
 		t.Errorf("child tools %s, prompt %q", got, child.Session.System)
 	}
 	if !child.cfg.NoWorkspaceRules || !child.cfg.NoUserRules || child.cfg.Step != "1" {

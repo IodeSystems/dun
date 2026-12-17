@@ -79,6 +79,8 @@ func (h *Harness) turnBegin(o turnOrigin) {
 	h.auto.mu.Unlock()
 	h.tdTurn(o == originPerson) // the task-driver nudges' turn (taskdriver.go)
 	h.idle.reset()
+	// A new turn begins with nothing signaled (signal.go).
+	h.signal.reset()
 	if h.store != nil { // a reply from before the turn is not this turn's (textcall.go)
 		if e, ok := h.store.lastRoundEntry(); ok {
 			h.idle.textCallSeen(e.ID)

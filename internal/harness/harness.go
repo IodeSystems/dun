@@ -572,6 +572,7 @@ type Harness struct {
 	turnRounds turnRounds    // this turn's tool-call rounds, for the turn limit
 	deadline   deadlineState // the wall-time deadline's warnings said (deadline.go)
 	idle       idleState     // changes since this turn's last check (idlecheck.go)
+	signal     signalState   // this turn's signaled state (signal.go)
 	mid        midReply      // the reply a mid-turn message is owed (midreply.go)
 	settle     settleState   // the delayed end-of-turn report (settle.go)
 	until      untilState    // the stop conditions and their run (until.go)

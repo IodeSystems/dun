@@ -710,7 +710,7 @@ func TestMCP_PromptSection(t *testing.T) {
 	if strings.Contains(h.Session.System, "offline") || strings.Contains(h.Session.System, "echo") {
 		t.Errorf("an off server or a tool name in the prompt:\n%s", h.Session.System)
 	}
-	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,write" {
+	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,signal_state,write" {
 		t.Errorf("tools: %s", got)
 	}
 }

@@ -33,7 +33,7 @@ func TestMCPModeDefaultScripted(t *testing.T) {
 	}
 
 	// Its tools are not in the model's tool list.
-	if got := strings.Join(listedTools(h), ","); got != "bash,read,write" {
+	if got := strings.Join(listedTools(h), ","); got != "bash,read,write,signal_state" {
 		t.Errorf("a scripted server's tools are in the model's list: %s", got)
 	}
 

@@ -24,7 +24,7 @@ func TestCallByHand_SameResultNotTheModels(t *testing.T) {
 	for _, d := range h.HandTools() {
 		names = append(names, d.Function.Name)
 	}
-	if strings.Join(names, " ") != "bash read write" {
+	if strings.Join(names, " ") != "bash read write signal_state" {
 		t.Fatalf("hand tools: %v", names)
 	}
 

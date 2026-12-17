@@ -133,7 +133,8 @@ func TestLegacyHistory_WireEveryDialect(t *testing.T) {
 
 // checkChatBody: every legacy call is in the body under its own name, each
 // assistant tool call has a tool message with its id after it, and the
-// tools are bash, read, write.
+// tools are bash, read, write (this test's own wireTools, not the
+// harness's list).
 func checkChatBody(t *testing.T, body map[string]any) {
 	t.Helper()
 	if got := wireToolNames(body, func(tl map[string]any) string { return wireStr(tl["function"], "name") }); got != "bash,read,write" {
