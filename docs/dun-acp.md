@@ -3802,9 +3802,12 @@ docs/decisions.md "the desk installs as an app".
   `apple-mobile-web-app-title` and `application-name` "dun" (Safari's
   Add to Dock names the app from these, not from the page's title, which
   changes).
-- **No service worker.** Nothing about the API, websockets, `/h/`,
-  `/preview/`, the relay or the loopback path changes: no request of the
-  desk goes through one. A new desk is still found by `version.ts`.
+- **No service worker for the app.** Nothing about the API, websockets,
+  `/h/`, `/preview/`, the relay or the loopback path changes: no request
+  of the desk goes through one. A new desk is still found by
+  `version.ts`. The one worker there is (`/sw.js`) is push only,
+  registered when the person turns notifications on, at scopes no page
+  is at ("Notifications" below).
 - **The install offer**, in the side bar's foot (the phone: the
   drawer's foot), never a banner: where the browser fires
   `beforeinstallprompt` (Chrome, Edge, Android) the desk keeps the event
@@ -3868,6 +3871,115 @@ docs/decisions.md "the desk installs as an app".
   `PWA` CDP domain, so installing and an installed window's pop-out were
   not driven; the pop-out's app window is Chrome's documented handling
   of a `popup` window.open from an app window.
+
+## Notifications (as built)
+
+Carl 2026-12-17: "Yep, go" (aw4 i_1ma15smpf3dcs4z8ee8smn, push.md).
+The desk tells the person when something new waits on them, on two
+levels; off until they turn it on. Code: `desk/src/notify.ts` (tested in
+`notify.test.ts`), the row in `desk/src/nav/NotifySettings.tsx`, the
+worker `desk/public/sw.js`, the gateway's `internal/acpgw/push.go` and
+`internal/webpush`. Why: docs/decisions.md "Desk notifications".
+
+- **The setting**: one row, **Notifications**, in the settings (the
+  keyboard dialog's settings, and the hostless app's system panel): Off,
+  **On (this device)** on the right, and **Show titles** under it once
+  on. The browser's permission is asked from On's click, never on load.
+  Kept in this browser (`dun-acp.notify`). Where it cannot work, one
+  line says why: iOS not installed, a browser with no notifications, a
+  site the browser blocks.
+- **What waits on the person** (`KINDS`, one list on each side; the
+  outbox, when it exists, is one more kind): an **ask** (a plan ask from
+  `/plans`), a **budget** pause (a budget ask: `/plans`' ask rows say
+  `budget`), and a **permission** (a session a permission or a form
+  waits on: the desk's own sessions, and the side bar's rows that say
+  `waiting` for those it does not hold). A session whose open ask is why
+  it waits is the ask, not a second item.
+- **The badge** counts the same: sessions waiting plus open asks, a
+  session once when its ask is the reason (`badgeCount`).
+
+### Level 1, while a desk runs
+
+- A new item shows a system notification: "Waiting on you", its kind
+  (and host, with more than one), or its title with Show titles; several
+  at once are one notification ("3 things wait on you", "2 asks, 1
+  budget pause").
+- **Once**: the keys shown are kept in localStorage (`dun-acp.notify.seen`)
+  and changed under a Web Lock, so a reload or a second desk window does
+  not show one again; a notification's tag is its item's key, so a race
+  replaces rather than doubles it. A key is forgotten when the desk knows
+  the item no longer waits (its host's data read), so it is news if it
+  waits again; and after 30 days. Pop-outs show none. While on, the
+  hosts' asks and rows are read every 30 s even with no list showing.
+- **A click** focuses the desk and opens the item: an ask full screen
+  (`openAskFull`), a waiting session's window.
+- Turning on marks what waits already as seen: no burst.
+
+### Level 2, Web Push
+
+- **Keys**: the gateway makes a VAPID P-256 key pair the first time it is
+  asked, in its home: `push.key` (mode 0600, JSON with the private
+  scalar), as it does `host.key`. No account and no registration with any
+  push service: a subscription made with this public key is the contract.
+- **Routes** (host routes: bare, at `/h/<host>/…`, through the hop and
+  the relay's tunnels; gated like the rest):
+
+      GET    /push/key             {key}: the public key, base64url
+      POST   /push/subscriptions   {endpoint, keys: {p256dh, auth}, host, titles} → 204 (again: replaces it)
+      DELETE /push/subscriptions   {endpoint} → 204
+
+  Subscriptions are kept in `push/subscriptions.json` (0600, at most 64,
+  the oldest goes), one per device and host; `host` is the gateway's name
+  as that desk knows it, which the push names. An endpoint must be https.
+- **Sending**: the gateway reads what waits every 10 s while a device is
+  subscribed, and at once when a permission is asked. A new item is sent
+  once (`push/seen.json` keeps what was, across restarts; the first read
+  ever sends nothing), coalesced over 3 s into one push per device:
+  RFC 8291 aes128gcm, a VAPID JWT (RFC 8292, ES256, `aud` the push
+  service's origin, `exp` 12 h, `sub` dun's site), `TTL` one day,
+  `Urgency: normal`, `Topic: waiting` (a newer push replaces one not yet
+  delivered), a 10 s timeout. A 404 or 410 drops the device. dund not
+  answering forgets nothing (its asks are not news again when it is back).
+- **The payload**: `{host, counts: {ask: 2, budget: 1}, kind, open,
+  waiting}`: counts and kinds of the new items, the newest to open
+  (`ask:<id>`, `wait:<agent>/<sessionId>`), and how many wait in all (the
+  badge). With Show titles, up to three titles (120 characters each).
+- **What the push services see** (Google's FCM for Chrome, Mozilla's
+  autopush, Apple's for Safari): when a push is sent, its size (one
+  record, padded only by its own length, under 4 KiB) and the device's
+  endpoint; never its content (encrypted to the device's key) and never
+  the gateway's address beyond its IP. Off Show titles, the device's own
+  notification says only counts and kinds, which is what a lock screen
+  shows.
+- **The worker** (`/sw.js`): push and notificationclick only, no fetch
+  handler, no cache. A push shows a notification tagged as level 1 tags
+  it and sets the badge; a click focuses a desk window (not a pop-out)
+  and posts it the item to open, else opens `/?open=<host>\n<item>`,
+  which the desk opens once its hosts are back. The gateway serves it
+  `no-cache` (`serveDesk`), as the hostless app does (`DeskHandler`,
+  the same files): every origin the desk is opened on serves its own
+  worker, at its root.
+- **One registration per host.** A subscription is bound to one VAPID
+  key, and a registration holds one subscription; each gateway has its
+  own key. So On registers `/sw.js` once per reachable host, at scope
+  `/push/<host>/`: a path no page of the desk's is at, so the worker
+  controls no page (nothing of `/h/…`, `/preview/`, `/relay/` or the API
+  can pass through it, and it has no fetch handler anyway). Each host's
+  key and subscription calls go to `/h/<host>/push/…`: on a gateway's
+  desk through its hop to that host, in the hostless app through the
+  host's tunnel. The pushes go from each host's gateway to the push
+  service directly, never through the relay. A host added later is
+  subscribed when the desk next sees it (where the browser allows a
+  subscription without a click: not Safari, where turning On again does
+  it). A host this device is subscribed on is left to its pushes: level
+  1 does not show its items too.
+- **Platforms**: Chrome and Edge (desktop and Android) and Firefox: both
+  levels, in a tab or installed (Chrome on Android shows level 1 only
+  through a worker, so there it needs push on). Safari 16+ on macOS: both
+  levels, in Safari or the Dock app. iOS and iPadOS 16.4+: only in the
+  installed app (Share → Add to Home Screen), both levels; in Safari the
+  row says so in one line. The badge where the Badging API is (Chrome,
+  Edge, Safari's installed apps once they may notify; not Firefox).
 
 ## Forms and session settings (as built)
 
