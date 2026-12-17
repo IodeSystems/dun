@@ -114,6 +114,9 @@ function Picker({ r }: { r: PickRequest }) {
   const [confirming, setConfirming] = useState<{ cwd: string; zdr: boolean; profile: boolean } | null>(null);
   const picked1 = agentOn(info, agent);
   const isDun = picked1?.kind === "dun";
+  // An agent other than dun, as its gateway marks it (noZdr: one before
+  // the mark checks neither).
+  const external = !isDun && !!agentNoZdr(picked1);
   const filterInput = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -168,7 +171,7 @@ function Picker({ r }: { r: PickRequest }) {
         setConfirming({ cwd: dir, zdr: false, profile: true }); // the person confirms it first (ProfileConfirm)
         return;
       }
-    } else {
+    } else if (external) {
       const zdr = !withoutZdr && startAsks(r.host, picked1);
       const pr = !approval && needsConfirm(prof, NONE);
       if (zdr || pr) {
