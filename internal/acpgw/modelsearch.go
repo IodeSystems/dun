@@ -21,11 +21,15 @@ import (
 
 // modelSearchRequest is POST /models' body: the provider info the setup
 // form has entered, and the search. Query is optional: without it every
-// model the provider lists comes back.
+// model the provider lists comes back. Provider, instead of URL and Key,
+// names a provider dun's config has already (its own, or one another host
+// shares): the search runs against its saved URL and key, which the desk
+// never has (the desk's model-config edit picks a model for it).
 type modelSearchRequest struct {
-	URL   string `json:"url"`
-	Key   string `json:"key,omitempty"`
-	Query string `json:"query,omitempty"`
+	URL      string `json:"url"`
+	Key      string `json:"key,omitempty"`
+	Query    string `json:"query,omitempty"`
+	Provider string `json:"provider,omitempty"`
 }
 
 // modelSearchAnswer is what the route replies: the models matching the
@@ -61,6 +65,19 @@ func (s *Server) serveModelSearch(w http.ResponseWriter, r *http.Request) {
 	req.URL = strings.TrimSpace(req.URL)
 	req.Key = strings.TrimSpace(req.Key)
 	req.Query = strings.TrimSpace(req.Query)
+	req.Provider = strings.TrimSpace(req.Provider)
+	if req.Provider != "" {
+		if req.URL != "" || req.Key != "" {
+			http.Error(w, "provider names a saved provider: no url or key with it", http.StatusBadRequest)
+			return
+		}
+		p, ok := dunconfig.LoadConfig().Named(req.Provider)
+		if !ok {
+			http.Error(w, "dun has no provider "+req.Provider+" on this host", http.StatusNotFound)
+			return
+		}
+		req.URL, req.Key = p.URL, p.Key
+	}
 	if req.URL == "" || !validEndpointURL(req.URL) {
 		http.Error(w, "url is required (the provider's, an http(s) endpoint)", http.StatusBadRequest)
 		return

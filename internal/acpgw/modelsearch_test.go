@@ -15,6 +15,9 @@ package acpgw
 //     model configures the dun, and /agents then says configured with
 //     that model and no setup flag.
 //   - the key never appears in a gateway log line or the answer.
+//   - after the setup, a search by provider name (the desk's model-config
+//     edit, which has no key) runs with the saved URL and key; a provider
+//     with a url, or one dun has not, is refused.
 import (
 	"encoding/json"
 	"fmt"
@@ -32,7 +35,12 @@ func TestModelSearchDuringSetup(t *testing.T) {
 	const searchKey = "sk-search-secret-77-do-not-log"
 
 	// A provider that lists four models, OpenAI-shaped.
+	var authMu sync.Mutex
+	var lastAuth string
 	prov := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authMu.Lock()
+		lastAuth = r.Header.Get("Authorization")
+		authMu.Unlock()
 		if r.URL.Path != "/v1/models" {
 			http.NotFound(w, r)
 			return
@@ -173,6 +181,34 @@ func TestModelSearchDuringSetup(t *testing.T) {
 	})
 	if code != http.StatusOK {
 		t.Fatalf("setup with a searched model: want 200, got %d (%s)", code, body)
+	}
+	var set setupModelAnswer
+	if err := json.Unmarshal([]byte(body), &set); err != nil || set.Provider == "" {
+		t.Fatalf("setup answer: %v (%s)", err, body)
+	}
+
+	// 4. A search by the saved provider's name uses its saved URL and key.
+	code, body = post("/models", "tok", map[string]string{"provider": set.Provider, "query": "mini"})
+	a = answer(code, body)
+	if strings.Join(a.Models, ",") != "gpt-4o-mini" {
+		t.Fatalf("search by provider: want gpt-4o-mini, got %+v", a)
+	}
+	authMu.Lock()
+	got := lastAuth
+	authMu.Unlock()
+	if got != "Bearer "+searchKey {
+		t.Fatalf("search by provider: the provider got Authorization %q, want the saved key", got)
+	}
+	if strings.Contains(body, searchKey) {
+		t.Fatal("the search-by-provider answer echoed the key")
+	}
+	code, _ = post("/models", "tok", map[string]string{"provider": set.Provider, "url": deadURL})
+	if code != http.StatusBadRequest {
+		t.Fatalf("search by provider with a url: want 400, got %d", code)
+	}
+	code, _ = post("/models", "tok", map[string]string{"provider": "nobody"})
+	if code != http.StatusNotFound {
+		t.Fatalf("search by an unknown provider: want 404, got %d", code)
 	}
 	req, _ = http.NewRequest(http.MethodGet, hs.URL+"/agents", nil)
 	req.Header.Set("Authorization", "Bearer tok")
