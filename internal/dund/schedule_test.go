@@ -13,6 +13,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/dun/internal/trigger"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -330,7 +331,7 @@ func newSched(t *testing.T) (*scheduler, *fakeClock, *[]schedEntry) {
 }
 
 func msg(owner, session string, at time.Time, text string) schedEntry {
-	return schedEntry{Owner: owner, SchedEntry: proto.SchedEntry{Session: session, At: at, Text: text}}
+	return schedEntry{Owner: owner, Entry: trigger.Entry{At: at}, Session: session, Text: text}
 }
 
 func texts(es []schedEntry) string {
@@ -793,7 +794,7 @@ func TestStopMidTurnIsNotBusy(t *testing.T) {
 
 func TestScheduledText(t *testing.T) {
 	now := time.Date(2026, 10, 27, 15, 0, 0, 0, time.Local)
-	e := schedEntry{SchedEntry: proto.SchedEntry{ID: 3, Session: "s1", By: "s1", Created: now.Add(-time.Hour), At: now, Text: "go"}}
+	e := schedEntry{ID: 3, Session: "s1", By: "s1", Created: now.Add(-time.Hour), Entry: trigger.Entry{At: now}, Text: "go"}
 	if got := scheduledText(e, now, true); got != "[scheduled 14:00 for 15:00] go" {
 		t.Errorf("here: %q", got)
 	}

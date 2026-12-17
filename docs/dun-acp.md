@@ -5633,11 +5633,18 @@ loops are the gateway's".
   each firing (`internal/acpgw/loopgate.go`).
   - The loop fires only when the gate exits 0. Any other exit skips that
     firing quietly, and the next one is scheduled as usual.
-  - The loop's info counts the skips and keeps the last exit code, for
-    the tooltip. A skip is logged only with `DUN_ACP_DEBUG` set.
-  - The gate runs in a process group of its own, for at most 60 s
-    (`gateTimeout`). Past that the whole group is killed, and the timeout
-    counts as a failing exit (-1). The output kept is capped at 4 KB.
+  - The loop's info counts the skips since it last fired and keeps the
+    gate's last exit code, for the tooltip (dund's `Gated` and
+    `GateLast`: the loops run on dund's trigger engine,
+    docs/scheduling.md "One engine"). A skip is logged only with
+    `DUN_ACP_DEBUG` set.
+  - The gate runs off the engine's look, in a process group of its own,
+    for at most 60 s (`gateTimeout`) and under half the interval (a 1m
+    loop's gets 30 s). Past that the whole group is killed, and the
+    timeout counts as a failing exit (-1). The output kept is capped at
+    4 KB. A pass fires at the engine's next look, after the session is
+    checked again: a turn begun meanwhile defers it, and the gate runs
+    again then.
   - A failing gate skips without bringing back a session the gateway
     does not hold.
   - **The person allows every gate.** The gateway runs a gate on the

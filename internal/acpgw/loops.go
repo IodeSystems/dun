@@ -6,8 +6,9 @@ package acpgw
 //
 //   - One loop per session; a new dun_loop replaces it, dun_loop_stop ends
 //     it, and count ends it after that many firings.
-//   - A firing that comes due while the session's turn runs waits for the
-//     turn's end; at most one waits (Pending), however long the turn.
+//   - The clock is internal/trigger's engine, dund's /loop's: a firing
+//     that comes due while the session's turn runs waits for the turn's
+//     end; at most one waits (Pending), however long the turn.
 //   - Loops are kept in <home>/loops.json. After a restart an overdue loop
 //     fires once and goes on from then: Next is always from the firing, not
 //     from the last Next.
@@ -29,6 +30,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/trigger"
+	"github.com/iodesystems/dun/proto"
 )
 
 const (
@@ -40,36 +45,74 @@ const (
 	methodLoopStop = "_dunacp/loop/stop"
 )
 
-// loopMin is the shortest every; loopIdle, how long the scheduler sleeps
-// with nothing due (it is kicked on a change).
+// loopMin is the shortest every; loopWait, the longest the engine sleeps
+// before it reads the wall clock again.
 var (
 	loopMin  = time.Minute
-	loopIdle = time.Hour
+	loopWait = time.Minute
 )
 
-// loopEntry is one session's loop, as loops.json keeps it.
+// loopEntry is one session's loop: its trigger (internal/trigger's: the
+// same engine as dund's /loop), and what it asks of which session.
+// loops.json keeps it as it always has (MarshalJSON).
 type loopEntry struct {
-	Agent  string    `json:"agent"`
-	SID    string    `json:"sessionId"`
-	Prompt string    `json:"prompt"`
-	Every  string    `json:"every"`          // as given: "5m"
-	Left   int       `json:"left,omitempty"` // firings left; 0: until stopped
-	Next   time.Time `json:"next"`
-	// Pending: it came due while a turn ran; it fires at the turn's end.
-	Pending bool `json:"pending,omitempty"`
-	// Gate is a bash command run in Cwd before each firing, which fires
-	// only when it exits 0 (loopgate.go); the person allowed it. Skips
-	// counts the firings it held back, LastExit is its last exit code.
-	Gate     string `json:"gate,omitempty"`
-	Cwd      string `json:"cwd,omitempty"`
-	Skips    int    `json:"skips,omitempty"`
-	LastExit *int   `json:"lastExit,omitempty"`
+	trigger.Entry
+	Agent  string
+	SID    string
+	Prompt string
+	Left   int // firings left; 0: until stopped
+	// Cwd is where its gate runs (loopgate.go); the person allowed it.
+	Cwd string
 }
 
-func (e *loopEntry) every() time.Duration {
-	d, _ := time.ParseDuration(e.Every)
-	return max(d, loopMin)
+// Trig is the entry's trigger, for the engine.
+func (e *loopEntry) Trig() *trigger.Entry { return &e.Entry }
+
+// loopFile is a loop as loops.json keeps it: the shape from before the
+// engine, every as a person writes it, next for at, skips for gated.
+type loopFile struct {
+	Agent     string         `json:"agent"`
+	SID       string         `json:"sessionId"`
+	Prompt    string         `json:"prompt"`
+	Every     string         `json:"every"`
+	Left      int            `json:"left,omitempty"`
+	Next      time.Time      `json:"next"`
+	Pending   bool           `json:"pending,omitempty"`
+	Gate      string         `json:"gate,omitempty"`
+	Cwd       string         `json:"cwd,omitempty"`
+	Skips     int            `json:"skips,omitempty"`
+	LastExit  *int           `json:"lastExit,omitempty"`
+	Fired     time.Time      `json:"fired,omitzero"`
+	Iteration int            `json:"iteration,omitempty"`
+	GateLast  *proto.GateRun `json:"gateLast,omitempty"`
 }
+
+func (e loopEntry) MarshalJSON() ([]byte, error) {
+	f := loopFile{Agent: e.Agent, SID: e.SID, Prompt: e.Prompt, Every: shortDuration(e.Every), Left: e.Left, Next: e.At,
+		Pending: e.Pending, Gate: e.Gate, Cwd: e.Cwd, Skips: e.Gated, Fired: e.Fired, Iteration: e.Iteration, GateLast: e.GateLast}
+	if e.GateLast != nil {
+		x := e.GateLast.Exit
+		f.LastExit = &x
+	}
+	return json.Marshal(f)
+}
+
+func (e *loopEntry) UnmarshalJSON(b []byte) error {
+	var f loopFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		return err
+	}
+	d, _ := time.ParseDuration(f.Every)
+	*e = loopEntry{Agent: f.Agent, SID: f.SID, Prompt: f.Prompt, Left: f.Left, Cwd: f.Cwd,
+		Entry: trigger.Entry{Every: max(d, loopMin), At: f.Next, Pending: f.Pending, Gate: f.Gate, Gated: f.Skips,
+			Fired: f.Fired, Iteration: f.Iteration, GateLast: f.GateLast}}
+	if e.GateLast == nil && f.LastExit != nil {
+		e.GateLast = &proto.GateRun{Exit: *f.LastExit}
+	}
+	return nil
+}
+
+func (e *loopEntry) key() string { return e.Agent + ":" + e.SID }
 
 // loopInfo is a loop as the desks see it.
 type loopInfo struct {
@@ -83,67 +126,74 @@ type loopInfo struct {
 }
 
 func (e *loopEntry) info() *loopInfo {
-	return &loopInfo{Every: e.Every, Prompt: e.Prompt, Next: e.Next, Left: e.Left, Gate: e.Gate, Skips: e.Skips, LastExit: e.LastExit}
+	in := &loopInfo{Every: shortDuration(e.Every), Prompt: e.Prompt, Next: e.At, Left: e.Left, Gate: e.Gate, Skips: e.Gated}
+	if e.GateLast != nil {
+		x := e.GateLast.Exit
+		in.LastExit = &x
+	}
+	return in
 }
 
 type loopHub struct {
 	s    *Server
 	home func() string
 	now  func() time.Time // the tests' clock
-	mu   sync.Mutex
-	m    map[string]*loopEntry // "agent:sid"; nil until loaded
-	busy map[string]bool       // firing now: a second firing of it waits
-	kick chan struct{}
-	stop chan struct{}
-	once sync.Once
+	eng  *trigger.Engine[string, loopEntry, *loopEntry]
+	load sync.Once
 	run  sync.Once
 }
 
 func newLoopHub(s *Server, home func() string) *loopHub {
-	return &loopHub{s: s, home: home, now: time.Now, kick: make(chan struct{}, 1), stop: make(chan struct{})}
+	h := &loopHub{s: s, home: home, now: time.Now}
+	h.eng = &trigger.Engine[string, loopEntry, *loopEntry]{
+		Now:          func() time.Time { return h.now() },
+		MaxWait:      loopWait,
+		Burst:        4,
+		Stagger:      15 * time.Second,
+		IdleCooldown: time.Minute,
+		Ready:        func(_ string, e loopEntry) trigger.Readiness { return h.ready(e) },
+		Gate: func(f trigger.Firing[string, loopEntry], timeout time.Duration) trigger.Result {
+			return trigger.Result{Run: runGate(f.E.Cwd, f.E.Gate, timeout)}
+		},
+		GateTimeout: func(e *trigger.Entry) time.Duration { return trigger.HalfPace(e, gateTimeout) },
+		Act:         func(f trigger.Firing[string, loopEntry]) trigger.Outcome { return h.send(f.E) },
+		Retry:       func(e *trigger.Entry, _ time.Time) time.Duration { return e.Every },
+		BusyRetry:   func(e *trigger.Entry) time.Duration { return e.Every },
+		Ended: func(_ string, e *loopEntry) bool {
+			if e.Left > 0 {
+				e.Left--
+				return e.Left == 0
+			}
+			return false
+		},
+		Moved: func(_ string, e loopEntry, gone bool) {
+			if gone {
+				h.tell(e.Agent, e.SID, nil)
+				return
+			}
+			h.tell(e.Agent, e.SID, e.info())
+		},
+		Changed: h.save,
+		Logf:    s.Logf,
+	}
+	return h
 }
 
-func (h *loopHub) close() { h.once.Do(func() { close(h.stop) }) }
+func (h *loopHub) close() { h.eng.Close(5 * time.Second) }
 
 // StartLoops runs the loops (dun-acp serve): those loops.json kept fire
 // from now, an overdue one once.
 func (s *Server) StartLoops() {
-	s.loops.run.Do(func() { go s.loops.loop() })
+	s.loops.run.Do(func() {
+		s.loops.loaded()
+		s.loops.eng.Start()
+	})
 }
 
-func (h *loopHub) loop() {
-	for {
-		t := time.NewTimer(h.untilNext())
-		select {
-		case <-t.C:
-			h.tick()
-		case <-h.kick:
-			t.Stop()
-		case <-h.stop:
-			t.Stop()
-			return
-		}
-	}
-}
-
-func (h *loopHub) poke() {
-	select {
-	case h.kick <- struct{}{}:
-	default:
-	}
-}
-
-// untilNext is how long until the next loop is due.
-func (h *loopHub) untilNext() time.Duration {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.loadLocked()
-	d := loopIdle
-	now := h.now()
-	for _, e := range h.m {
-		d = min(d, max(0, e.Next.Sub(now)))
-	}
-	return d
+// tick is one look: the loops due fire.
+func (h *loopHub) tick() {
+	h.loaded()
+	h.eng.Look()
 }
 
 func (h *loopHub) file() string {
@@ -153,52 +203,47 @@ func (h *loopHub) file() string {
 	return filepath.Join(h.home(), "loops.json")
 }
 
-// loadLocked reads loops.json once. h.mu is held.
-func (h *loopHub) loadLocked() {
-	if h.m != nil {
-		return
-	}
-	h.m = map[string]*loopEntry{}
-	p := h.file()
-	if p == "" {
-		return
-	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return
-	}
-	var es []*loopEntry
-	_ = json.Unmarshal(b, &es)
-	for _, e := range es {
-		if e.Agent != "" && e.SID != "" && e.Prompt != "" {
-			h.m[e.Agent+":"+e.SID] = e
+// loaded reads loops.json once.
+func (h *loopHub) loaded() *trigger.Engine[string, loopEntry, *loopEntry] {
+	h.load.Do(func() {
+		p := h.file()
+		if p == "" {
+			return
 		}
-	}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return
+		}
+		var es []*loopEntry
+		_ = json.Unmarshal(b, &es)
+		sort.Slice(es, func(i, j int) bool { return es[i].key() < es[j].key() })
+		saved := h.eng.Changed
+		h.eng.Changed = nil // loading is not a change
+		for _, e := range es {
+			if e.Agent != "" && e.SID != "" && e.Prompt != "" {
+				h.eng.Put(e.key(), *e)
+			}
+		}
+		h.eng.Changed = saved
+	})
+	return h.eng
 }
 
-// saveLocked writes loops.json. h.mu is held.
-func (h *loopHub) saveLocked() {
+// save writes loops.json.
+func (h *loopHub) save() {
 	h.s.sideMarkLoops() // the side bar's Scheduled section (sidebar.go)
 	p := h.file()
 	if p == "" {
 		return
 	}
-	es := make([]*loopEntry, 0, len(h.m))
-	for _, e := range h.m {
-		es = append(es, e)
-	}
-	sort.Slice(es, func(i, j int) bool { return es[i].Agent+es[i].SID < es[j].Agent+es[j].SID })
+	es := h.eng.All()
+	sort.Slice(es, func(i, j int) bool { return es[i].key() < es[j].key() })
 	b, _ := json.MarshalIndent(es, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		h.s.Logf("dun-acp: loops: %v", err)
 		return
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		h.s.Logf("dun-acp: loops: %v", err)
-		return
-	}
-	if err := os.Rename(tmp, p); err != nil {
+	if err := fsutil.WriteAtomic(p, append(b, '\n'), 0o600); err != nil {
 		h.s.Logf("dun-acp: loops: %v", err)
 	}
 }
@@ -228,40 +273,30 @@ func newLoop(agent, sid, prompt, every string, count int) (*loopEntry, error) {
 	if count < 0 {
 		return nil, errors.New("count: 0 (until stopped) or more")
 	}
-	return &loopEntry{Agent: agent, SID: sid, Prompt: prompt, Every: shortDuration(d), Left: count}, nil
+	return &loopEntry{Agent: agent, SID: sid, Prompt: prompt, Entry: trigger.Entry{Every: d}, Left: count}, nil
 }
 
-// install starts e, replacing the session's loop: its first firing is
-// every from now.
+// install starts e, replacing the session's loop (one per session): its
+// first firing is every from now.
 func (h *loopHub) install(e *loopEntry) *loopInfo {
-	h.mu.Lock()
-	h.loadLocked()
-	e.Next = h.now().Add(e.every())
-	h.m[e.Agent+":"+e.SID] = e
-	h.saveLocked()
+	e.At = h.now().Add(e.Every)
+	h.loaded().Put(e.key(), *e)
 	info := e.info()
-	h.mu.Unlock()
 	h.tell(e.Agent, e.SID, info)
-	h.poke()
 	return info
 }
 
 // setGate sets (or, with "", clears) the gate of session (agent, sid)'s
 // loop; false when it has none.
 func (h *loopHub) setGate(agent, sid, gate, cwd string) bool {
-	h.mu.Lock()
-	h.loadLocked()
-	e := h.m[agent+":"+sid]
-	if e == nil {
-		h.mu.Unlock()
-		return false
+	e, found, _ := h.loaded().Update(agent+":"+sid, func(e *loopEntry) (bool, error) {
+		e.Gate, e.Cwd, e.Gated, e.GateLast = gate, cwd, 0, nil
+		return true, nil
+	})
+	if found {
+		h.tell(agent, sid, e.info())
 	}
-	e.Gate, e.Cwd, e.Skips, e.LastExit = gate, cwd, 0, nil
-	h.saveLocked()
-	info := e.info()
-	h.mu.Unlock()
-	h.tell(agent, sid, info)
-	return true
+	return found
 }
 
 // shortDuration is d as a person writes it: 5m, 1h, 1h30m, 90s.
@@ -278,40 +313,23 @@ func shortDuration(d time.Duration) string {
 
 // stopLoop ends session (agent, sid)'s loop; false when it had none.
 func (h *loopHub) stopLoop(agent, sid string) bool {
-	h.mu.Lock()
-	h.loadLocked()
-	_, ok := h.m[agent+":"+sid]
-	if ok {
-		delete(h.m, agent+":"+sid)
-		h.saveLocked()
-	}
-	h.mu.Unlock()
+	_, ok := h.loaded().Remove(agent + ":" + sid)
 	if ok {
 		h.tell(agent, sid, nil)
-		h.poke()
 	}
 	return ok
 }
 
 // all is every loop, by agent and session.
 func (h *loopHub) all() []loopEntry {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.loadLocked()
-	out := make([]loopEntry, 0, len(h.m))
-	for _, e := range h.m {
-		out = append(out, *e)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Agent+":"+out[i].SID < out[j].Agent+":"+out[j].SID })
+	out := h.loaded().All()
+	sort.Slice(out, func(i, j int) bool { return out[i].key() < out[j].key() })
 	return out
 }
 
 // info is session (agent, sid)'s loop, nil for none.
 func (h *loopHub) info(agent, sid string) *loopInfo {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.loadLocked()
-	if e := h.m[agent+":"+sid]; e != nil {
+	if e, ok := h.loaded().Get(agent + ":" + sid); ok {
 		return e.info()
 	}
 	return nil
@@ -332,7 +350,7 @@ func loopNoteOf(sid string, in *loopInfo) msg {
 }
 
 // tell records the session's loop in its log and sends it to its desks.
-// h.mu is not held (a.mu is taken).
+// The engine's lock is not held (a.mu is taken).
 func (h *loopHub) tell(agent, sid string, in *loopInfo) {
 	a := h.s.agent(agent)
 	if a == nil {
@@ -347,169 +365,88 @@ func (h *loopHub) tell(agent, sid string, in *loopInfo) {
 	}
 }
 
-// What a firing found.
-const (
-	loopFired   = iota
-	loopBusy    // a turn runs: it waits for the end
-	loopGone    // no such session any more
-	loopSkipped // its gate exited non-zero
-)
-
-// tick fires the loops that are due.
-func (h *loopHub) tick() {
-	now := h.now()
-	h.mu.Lock()
-	h.loadLocked()
-	var due []loopEntry
-	for _, e := range h.m {
-		if !e.Next.After(now) {
-			due = append(due, *e)
-		}
-	}
-	h.mu.Unlock()
-	for _, e := range due {
-		h.fire(e, now)
-	}
-}
-
 // turnEnded fires session (agent, sid)'s loop if it waited for the turn.
 func (h *loopHub) turnEnded(agent, sid string) {
-	h.mu.Lock()
-	h.loadLocked()
-	e := h.m[agent+":"+sid]
-	var c loopEntry
-	if e != nil {
-		c = *e
-	}
-	h.mu.Unlock()
-	if e != nil && c.Pending {
-		h.fire(c, h.now())
-	}
-}
-
-// fire sends e's prompt and moves it on: Next is from now (an overdue loop
-// fires once), Left counts down, a gone session's loop is dropped.
-func (h *loopHub) fire(e loopEntry, now time.Time) {
-	k := e.Agent + ":" + e.SID
-	h.mu.Lock()
-	if h.busy[k] {
-		h.mu.Unlock()
-		return // a tick and a turn's end at once: one fires
-	}
-	if h.busy == nil {
-		h.busy = map[string]bool{}
-	}
-	h.busy[k] = true
-	h.mu.Unlock()
-	r, code := h.send(e)
-	h.mu.Lock()
-	delete(h.busy, k)
-	cur := h.m[k]
-	if cur == nil || cur.Prompt != e.Prompt || cur.Every != e.Every || cur.Gate != e.Gate || !cur.Next.Equal(e.Next) {
-		h.mu.Unlock()
-		return // replaced or stopped meanwhile
-	}
-	var tell *loopInfo
-	ended := false
-	switch r {
-	case loopGone:
-		delete(h.m, k)
-		h.s.Logf("dun-acp: loop of %s %s dropped: the session is gone", e.Agent, e.SID)
-	case loopBusy:
-		cur.Pending = true
-		if !cur.Next.After(now) {
-			cur.Next = now.Add(cur.every())
-		}
-	case loopSkipped: // its gate did not pass: the next one as usual
-		cur.Pending = false
-		cur.Next = now.Add(cur.every())
-		cur.Skips++
-		cur.LastExit = &code
-		tell = cur.info()
-		if loopDebug {
-			h.s.Logf("dun-acp: loop of %s %s skipped: its gate exited %d", e.Agent, e.SID, code)
-		}
-	default:
-		cur.Pending = false
-		cur.Next = now.Add(cur.every())
-		if cur.Left > 0 {
-			cur.Left--
-			if cur.Left == 0 {
-				delete(h.m, k)
-				ended = true
-			}
-		}
-		if !ended {
-			tell = cur.info()
-		}
-	}
-	h.saveLocked()
-	h.mu.Unlock()
-	if r == loopFired || r == loopSkipped {
-		h.tell(e.Agent, e.SID, tell)
-	} else if ended {
-		h.tell(e.Agent, e.SID, nil)
+	k := agent + ":" + sid
+	if h.loaded().Wake(func(key string, _ loopEntry) bool { return key == k }) > 0 {
+		h.eng.Look()
 	}
 }
 
 // loopBlock is a loop's prompt as a block, marked for the desks.
 func loopBlock(e loopEntry) json.RawMessage {
 	b, _ := json.Marshal(map[string]any{"type": "text", "text": e.Prompt,
-		"_meta": map[string]any{metaLoop: map[string]string{"every": e.Every}}})
+		"_meta": map[string]any{metaLoop: map[string]string{"every": shortDuration(e.Every)}}})
 	return b
 }
 
-// send gives e's session its prompt as a turn, now, if no turn runs and
-// its gate (if any) exits 0; the exit code with loopSkipped.
-func (h *loopHub) send(e loopEntry) (int, int) {
+// session is where e's session is: held and idle, held and busy (a turn,
+// a restore), or not held (absent).
+const (
+	sessIdle = iota
+	sessBusy
+	sessAbsent
+)
+
+// look is e's session's state; with prompt, an idle one is given e's
+// prompt as a turn, now.
+func (h *loopHub) look(a *Agent, e loopEntry, prompt bool) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.sessions[e.SID]
+	switch {
+	case s != nil && s.info != nil:
+		if s.prompting || s.steerTurn != "" || len(s.held) > 0 || s.waking {
+			return sessBusy
+		}
+		if prompt {
+			a.promptAs(&msgWaiter{id: "loop-" + newConnID(), wake: make(chan struct{}, 1)}, e.SID, []json.RawMessage{loopBlock(e)})
+		}
+		return sessIdle
+	case s != nil && s.restoring != nil:
+		return sessBusy
+	}
+	return sessAbsent
+}
+
+// ready is whether e may fire, before its gate: a turn running waits for
+// its end (Pending); a session with no log (ended) drops the loop.
+func (h *loopHub) ready(e loopEntry) trigger.Readiness {
 	a := h.s.agent(e.Agent)
 	if a == nil {
-		return loopGone, 0
+		return trigger.Gone
 	}
-	const absent = -1
-	// try prompts it when it is held and idle; with prompt false it only looks.
-	try := func(prompt bool) int {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		s := a.sessions[e.SID]
-		switch {
-		case s != nil && s.info != nil:
-			if s.prompting || s.steerTurn != "" || len(s.held) > 0 || s.waking {
-				return loopBusy
-			}
-			if prompt {
-				a.promptAs(&msgWaiter{id: "loop-" + newConnID(), wake: make(chan struct{}, 1)}, e.SID, []json.RawMessage{loopBlock(e)})
-			}
-			return loopFired
-		case s != nil && s.restoring != nil:
-			return loopBusy
-		}
-		return absent
-	}
-	r := try(false)
-	if r == loopBusy {
-		return loopBusy, 0
-	}
-	if r == absent && !a.logs.exists(e.SID) {
-		return loopGone, 0
-	}
-	if e.Gate != "" {
-		if code, _ := runGate(e.Cwd, e.Gate); code != 0 {
-			return loopSkipped, code
+	switch h.look(a, e, false) {
+	case sessBusy:
+		return trigger.Busy
+	case sessAbsent:
+		if !a.logs.exists(e.SID) {
+			h.s.Logf("dun-acp: loop of %s %s dropped: the session is gone", e.Agent, e.SID)
+			return trigger.Gone
 		}
 	}
-	if r == absent {
+	return trigger.Go
+}
+
+// send gives e's session its prompt as a turn, bringing it back from its
+// log when the gateway does not hold it (a restart).
+func (h *loopHub) send(e loopEntry) trigger.Outcome {
+	a := h.s.agent(e.Agent)
+	if a == nil {
+		return trigger.Drop
+	}
+	if h.look(a, e, false) == sessAbsent {
 		ctx, cancel := context.WithTimeout(context.Background(), initTimeout+time.Minute)
 		defer cancel()
 		if err := a.bringBack(ctx, e.SID); err != nil {
 			h.s.Logf("dun-acp: loop of %s %s: %v", e.Agent, e.SID, err)
-			return loopBusy, 0 // tried again when it is next due
+			return trigger.Deferred // tried again when it is next due
 		}
 	}
-	if r = try(true); r == absent {
-		return loopBusy, 0
+	if h.look(a, e, true) != sessIdle {
+		return trigger.Deferred // a turn started meanwhile: its end runs the gate again
 	}
-	return r, 0 // busy: a turn started meanwhile; its end runs the gate again
+	return trigger.Ran
 }
 
 // bringBack brings back a session the gateway does not hold from its log,

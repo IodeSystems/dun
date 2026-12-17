@@ -440,7 +440,7 @@ func (s *Server) nextOf(agent, sid string, dund map[string]*sideNext, ids ...str
 func (s *Server) sideLoops(ctx context.Context) ([]sideLoop, map[string]*sideNext) {
 	out := []sideLoop{}
 	for _, e := range s.loops.all() {
-		out = append(out, sideLoop{sideNext: sideNext{From: "gateway", At: e.Next.UTC(), Every: e.Every, Gate: e.Gate, Prompt: e.Prompt},
+		out = append(out, sideLoop{sideNext: sideNext{From: "gateway", At: e.At.UTC(), Every: shortDuration(e.Every), Gate: e.Gate, Prompt: e.Prompt},
 			Agent: e.Agent, SessionID: e.SID, Left: e.Left})
 	}
 	soonest := map[string]*sideNext{}

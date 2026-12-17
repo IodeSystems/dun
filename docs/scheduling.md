@@ -1,10 +1,59 @@
 # Scheduled messages and loops
 
 Why `/schedule`, `/loop` and `dunctl loop` are built the way they are. Code:
-`internal/dund/schedule.go` (the scheduler), `cmd/dun/schedule.go` (the
-commands, the time parser), `internal/harness/loop.go` (`dunctl loop`),
-`internal/harness/loopctl.go` (the link to dund; the legacy tool is gone),
-`proto/schedule.go` (the wire types).
+`internal/trigger` (the engine: the clock, gates, the runner),
+`internal/dund/schedule.go` (dund's store and rules on it),
+`cmd/dun/schedule.go` (the commands, the time parser),
+`internal/harness/loop.go` (`dunctl loop`), `internal/harness/loopctl.go`
+(the link to dund; the legacy tool is gone), `proto/schedule.go` (the wire
+types).
+
+## One engine
+
+Request (Carl, 2026-12-17, the simplification pass): one trigger engine,
+hosted the same way in dund and the gateway. "A watch is a loop with a
+gate. A living artifact is a watch whose output is a file."
+
+- **An entry is a when, an optional gate, and an action**
+  (`trigger.Entry`, embedded in each host's entry type). The when is an
+  interval, a cron expression, an idle trigger, self-paced, one instant (a
+  message for later), or the host's word only (`Events`: a plan's
+  change, a poke). The gate is a command; the action is the host's.
+- **What is an entry:**
+
+  | host | entries | gate | action | store |
+  |---|---|---|---|---|
+  | dund | `/schedule`, `/loop`, `dunctl loop set` | `--gate` (where it runs follows who set it) | a user message, or a plan firing (`LoopFire`) | schedule.json |
+  | gateway | `dun_loop` | `gate` (the person allows it) | a turn (`promptAs`) | loops.json |
+  | dund, gateway | a plan's watches, scripted artifacts, plan.mmd (`plansvc.Live`) | the watch's or render's command | tell the step's worker / write the file | `.runs/<key>/` |
+
+- **The engine keeps** (`trigger.Engine`): one goroutine, one timer on
+  the earliest entry, never past a minute (below); one run of an entry at
+  once, a trigger during it making one more after; `Ready` before the
+  gate (a busy session defers a loop, `Pending`, and the turn's end wakes
+  it: `Wake`); a burst staggered; a gate off the look, its result filed
+  only for the entry as it was, a pass going at the next look; a closed
+  gate counted (`Gated`) and moved on by the pace, a failed one (a
+  watch's) backing off; a run that could not go put back as if it never
+  went; the cron, idle and self-paced arithmetic. **The hosts keep** their
+  stores (each file loads as it did: the entry's JSON is the old one,
+  field for field) and their rules: who may change what, what a firing
+  says, where a gate runs.
+- **One runner** (`trigger.Shell`): bash in its own session and process
+  group, killed with the group past its time and once it exits, streams
+  apart (a render's stdout is its file) or one pipe in order (a gate's).
+  dund's gates, the gateway's gates and done-when checks, and plansvc's
+  `ShellRunner` all run on it.
+- **An instance per store**, not one per host: dund runs two (its
+  schedule and its Live), as does the gateway (its loops and its Live).
+  An instance is one entry type, so the engine is typed (generic) and a
+  host's tests drive its own clock; the two in a host share nothing to
+  coordinate.
+- **Where a stop condition plugs in**: `Engine.Ended`, asked after each
+  run that went, may end the entry; the gateway's `count` is one.
+  `/until` (`internal/harness/until.go`) stays the engine-side turn
+  budget for now; the single budget replacing it would end a loop
+  through `Ended`, not through a second clock.
 
 Request (USER, 2026-10-27): "managers might need to push scheduled events or
 change messaging if needed" → "Push the send date, alter message"; "same
@@ -24,9 +73,9 @@ with /loop (like claude it installs a loop_ctl() tool)".
   a dund restart. A session with an entry scheduled into it is not forgotten
   for being empty (`dropIfEmpty`, `New`): that message is what will be asked
   in it. Forgetting a session drops its entries.
-- **One goroutine, one timer on the earliest entry**, and every operation a
-  scan. Entries are typed by a person one at a time; an index would be a
-  second thing to keep right.
+- **One goroutine, one timer on the earliest entry** (the engine's), and
+  every operation a scan. Entries are typed by a person one at a time; an
+  index would be a second thing to keep right.
 - **The timer is never trusted past a minute** (`schedMaxWait`). A monotonic
   timer does not count time a laptop slept, and does not see the wall clock
   move (NTP, DST). Waking once a minute to read the wall clock makes "15:00"
@@ -100,9 +149,12 @@ with /loop (like claude it installs a loop_ctl() tool)".
 - The first run is at once (as Claude Code's `/loop`). The next is counted
   from when a run actually went, so a dund that was down for an hour fires
   one late run, not a burst.
-- **A loop run waits while its session is in a turn** (rechecked a minute
-  later): a loop prompt stacked on its own previous run, still going, is the
-  one message nobody wants. A one-shot message goes anyway; it is news.
+- **A loop run waits while its session is in a turn**: a loop prompt
+  stacked on its own previous run, still going, is the one message nobody
+  wants. It is `Pending`, and the turn's end (`loopTurnEnded` →
+  `Engine.Wake`) makes it due at once, as the gateway's always did; it is
+  rechecked a minute later besides, should no end be seen. A one-shot
+  message goes anyway; it is news.
 - **Self-paced**: a run leaves the entry with no time (`Awaiting`) until the
   session's turn ends (dund sees `done`/`error` in the event reader). If the
   model ran `dunctl loop next` in that turn, its time is set already; if not, the
@@ -141,9 +193,10 @@ otherwise, it supplies the output as a part of the llm trigger". Code:
   /dev/null, stdout and stderr into one buffer in order, as exec captures
   them (8 MiB kept in memory). Where a model's gate runs is below.
 - **Its time limit** is 5m (`gateTimeoutMax`), and for a fixed loop under
-  half its interval (a 1m loop's gate gets 30s): a gate that ran into the
-  next run's time would stack runs. A timed-out gate's process group is
-  killed (`proc.KillGroup`) and counts as closed.
+  half its interval (a 1m loop's gate gets 30s; `trigger.HalfPace`, the
+  gateway's rule too): a gate that ran into the next run's time would
+  stack runs. A timed-out gate's process group is killed
+  (`trigger.Shell`) and counts as closed.
 - **Exit 0 fires; anything else skips the run.** No message: the entry
   moves on by its interval, a self-paced one by the last `dunctl loop next`
   interval (`schedEntry.Pace`), else `selfPaceDefault` (20m) — the model's

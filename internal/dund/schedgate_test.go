@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/dun/internal/trigger"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -205,7 +206,7 @@ func addGated(t *testing.T, svc *Service, sp *fakeSpawner, a, gate string) int {
 	if rep.Error != "" {
 		t.Fatal(rep.Error)
 	}
-	svc.sched.poke()
+	svc.sched.eng.Poke()
 	return rep.Sched.Entry.ID
 }
 
@@ -272,7 +273,7 @@ func TestGateSpills(t *testing.T) {
 	}
 
 	// one long line: page by offset, not grep.
-	block := gateBlock(schedEntry{SchedEntry: proto.SchedEntry{ID: 9, Gate: "cat blob"}}, strings.Repeat("x", 30000), harness.SessionFile(ws, a))
+	block := gateBlock(schedEntry{ID: 9, Entry: trigger.Entry{Gate: "cat blob"}}, strings.Repeat("x", 30000), harness.SessionFile(ws, a))
 	if !strings.Contains(block, "ONE long line") || !strings.Contains(block, "gate-9-1.out") {
 		t.Errorf("long line:\n%.300s", block)
 	}
@@ -327,23 +328,23 @@ func TestGateTimeout(t *testing.T) {
 		t.Errorf("took %s", d)
 	}
 	gateTimeoutMax = 5 * time.Minute
-	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Every: time.Minute}}); d != 30*time.Second {
+	if d := gateTimeout(schedEntry{Entry: trigger.Entry{Every: time.Minute}}); d != 30*time.Second {
 		t.Errorf("1m loop's bound %s", d)
 	}
-	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Every: 4 * time.Minute}}); d != 2*time.Minute {
+	if d := gateTimeout(schedEntry{Entry: trigger.Entry{Every: 4 * time.Minute}}); d != 2*time.Minute {
 		t.Errorf("4m loop's bound %s, want half", d)
 	}
-	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Every: proto.SelfPaced}}); d != 5*time.Minute {
+	if d := gateTimeout(schedEntry{Entry: trigger.Entry{Every: proto.SelfPaced}}); d != 5*time.Minute {
 		t.Errorf("self-paced bound %s", d)
 	}
 	// A cron loop's bound is under half its pace to the next named minute:
 	// a per-minute expression gets 30s, so a slow gate cannot eat the runs
 	// between; a daily one is far enough out that the max applies.
 	at := time.Date(2026, 10, 27, 14, 0, 0, 0, time.Local)
-	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Cron: "* * * * *", At: at}}); d != 30*time.Second {
+	if d := gateTimeout(schedEntry{Entry: trigger.Entry{Cron: "* * * * *", At: at}}); d != 30*time.Second {
 		t.Errorf("per-minute cron bound %s, want half of 1m", d)
 	}
-	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Cron: "0 2 * * *", At: at}}); d != 5*time.Minute {
+	if d := gateTimeout(schedEntry{Entry: trigger.Entry{Cron: "0 2 * * *", At: at}}); d != 5*time.Minute {
 		t.Errorf("daily cron bound %s, want the max (next named minute is 12h out)", d)
 	}
 }
@@ -357,7 +358,7 @@ func addModelGated(t *testing.T, svc *Service, a, g string) int {
 	e := msg(alice, a, time.Now(), "look")
 	e.Every, e.Gate, e.GateBy = 10*time.Minute, g, gateByModel
 	l := svc.sched.add(e)
-	svc.sched.poke()
+	svc.sched.eng.Poke()
 	return l.ID
 }
 
@@ -510,7 +511,7 @@ func TestModelGateBoundedAsPersonGate(t *testing.T) {
 		{4 * time.Minute, 2 * time.Minute},
 		{proto.SelfPaced, 5 * time.Minute},
 	} {
-		e := schedEntry{SchedEntry: proto.SchedEntry{Every: c.every, GateBy: gateByModel}}
+		e := schedEntry{Entry: trigger.Entry{Every: c.every, GateBy: gateByModel}}
 		if d := gateTimeout(e); d != c.want {
 			t.Errorf("%v loop's bound %s, want %s", c.every, d, c.want)
 		}

@@ -9343,6 +9343,45 @@ it the users purview? Do they need to delegate it to someone external?"
   with why. Every route is offered whoever's call it is; deciding the
   requester's question yourself is said in the answer the owner gets.
 
+## One trigger engine (Carl 2026-12-17)
+
+The simplification pass: "A watch is a loop with a gate. A living
+artifact is a watch whose output is a file." Three clocks did the same
+work: dund's scheduler (`/schedule`, `/loop`), the gateway's `dun_loop`
+hub, and `plansvc.Live`'s per-item timers. Now `internal/trigger` is the
+one (docs/scheduling.md "One engine").
+
+- **An entry is a when, an optional gate, and an action.** The engine
+  keeps the clock and its guarantees (the wall clock read every minute,
+  the cron DST rules, one run at a time, a busy session's loop pending
+  until the turn's end, a burst staggered, a pass re-checked before it
+  fires, a failed delivery put back); the host keeps the store, the rules
+  of who may do what, and the action.
+- **The guarantees stay with whoever owns them.** The person's gate and
+  loop standing against the model, and one model-set loop per session,
+  are dund's rules on its store, not the engine's. The gateway's person
+  approving a model's gate, and read-only watches running with none, are
+  the hosts' too. Idle not firing on restart is dund's idle predicate.
+  The engine cannot weaken what it never decides.
+- **Stores stay as they were.** schedule.json, loops.json and
+  `.runs/<key>/state.json` load unchanged: a store is a person's data,
+  and a migration buys nothing the engine needs. An entry type embeds
+  `trigger.Entry`, whose JSON is schedule.json's.
+- **An instance per store, one type each** (generic), rather than one per
+  host holding everything: a host's tests drive its own clock, and nothing
+  in a host coordinates its loops with its watches.
+- **The gateway takes dund's semantics where they differed**: a gate runs
+  off the look (it blocked the tick), its limit is under half the
+  interval too, a pass fires at the next look after the session is
+  checked again, and its skips count since the loop last fired. dund
+  takes the gateway's: a loop deferred for a turn fires at its end.
+- **One runner**, `trigger.Shell`, for gates, watches, renders and
+  done-when checks; it keeps a gate's stdout and stderr in one pipe, in
+  order, and a render's apart.
+- **Not here**: `/until` (a stop condition, replaced elsewhere by one
+  budget); it would plug in as `Engine.Ended`, which the gateway's count
+  already uses.
+
 ## A model's spend budget is the engine's, beside the plan budget (rescue review 2026-12-16)
 
 (`/context config --budget`; `spendmeter/budget.go`, `cmd/dun/spend.go`

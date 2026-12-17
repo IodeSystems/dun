@@ -363,7 +363,7 @@ func (s *Service) failUpgrade(err error) {
 			log.Printf("dund: registry: %v", err)
 		}
 	}
-	s.sched.poke() // the held firings go now (schedule.go)
+	s.sched.eng.Poke() // the held firings go now (schedule.go)
 }
 
 // holdEngines tells every running engine that an upgrade is pending (on)

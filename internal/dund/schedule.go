@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/iodesystems/dun/internal/cron"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/textfmt"
+	"github.com/iodesystems/dun/internal/trigger"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -29,17 +29,18 @@ import (
 // session waiting for 9:00 tomorrow is). dund outlives both, and is what
 // starts an engine again on a command, so firing is just a command: a user
 // message through session.send, which resumes a stopped engine on the same
-// conversation. A busy session takes it the way it takes a message typed
+// conversation. A busy session takes a message the way it takes one typed
 // mid-turn — the engine queues it into the running turn — because that is
 // what a message is; dund adds no queue of its own.
 //
-// ONE goroutine, ONE timer, on the earliest entry. Entries are few (a person
-// types each one), so every operation is a scan; an index would be a second
-// thing to keep right. The timer is never trusted past schedMaxWait: a
-// monotonic timer does not count time a laptop spent asleep, and a wall
-// clock moved by NTP or a DST change is not seen by it either. Waking once
-// a minute to read the wall clock costs nothing and makes "fires at 15:00"
-// mean the wall clock's 15:00.
+// The clock is internal/trigger's engine, the one the gateway's dun_loop
+// and every host's watches run on: one goroutine, one timer on the
+// earliest entry, never trusted past schedMaxWait (the wall clock is read
+// again, so "fires at 15:00" means the wall clock's 15:00 across a sleep, an
+// NTP step or a DST change). What is dund's here is the store
+// (schedule.json), who may do what (the person's loop and gate stand
+// against the model's; one model-set loop per session), and what a firing
+// says.
 //
 // A loop is a repeating entry, not another mechanism. Fixed loops (Every >
 // 0) move At on by Every each firing; a self-paced loop (proto.SelfPaced)
@@ -56,8 +57,8 @@ import (
 // firing starts a turn, or adds to one, and that delays the restart the
 // upgrade waits for. A held entry keeps its At, so it is due the moment the
 // hold ends — in the next dund, which loads it due from schedule.json, or in
-// this one when the upgrade fails (poke) — and fires once however many runs
-// it missed, as after any downtime.
+// this one when the upgrade fails — and fires once however many runs it
+// missed, as after any downtime.
 
 // Variables so tests can shorten them.
 var (
@@ -66,8 +67,8 @@ var (
 	selfPaceDefault = 20 * time.Minute
 	// schedRetry is how long a firing waits when it cannot go now: a loop
 	// whose session is in a turn (a loop prompt stacked on its own previous
-	// run, still going, is the one message nobody wants), or an engine that
-	// would not start.
+	// run, still going, is the one message nobody wants; the turn's end
+	// wakes it sooner), or an engine that would not start.
 	schedRetry = time.Minute
 	// schedMaxWait bounds one sleep of the scheduler (see above).
 	schedMaxWait = time.Minute
@@ -93,23 +94,34 @@ const (
 	loopMax = 24 * time.Hour
 )
 
-// schedEntry is an entry as stored: what clients see, and the owner (whose
-// entries a principal may touch) and when it last fired (which loop a
-// loop_ctl call means).
+// schedEntry is an entry as stored: its trigger (the engine's part: when,
+// gate, state), what it sends and to whom, and the owner whose entries a
+// principal may touch. Its JSON is schedule.json's from before the engine,
+// field for field.
 type schedEntry struct {
-	proto.SchedEntry
-	Owner string    `json:"owner"`
-	Fired time.Time `json:"fired,omitzero"`
-	// Pace is a self-paced loop's last loop_ctl next_in: a closed gate
-	// tries again after it (else selfPaceDefault).
-	Pace time.Duration `json:"pace,omitempty"`
+	trigger.Entry
+	ID      int       `json:"id"`
+	Session string    `json:"session"`
+	Text    string    `json:"text"`
+	By      string    `json:"by,omitempty"`
+	ByName  string    `json:"by_name,omitempty"`
+	Created time.Time `json:"created"`
+	SetBy   string    `json:"set_by,omitempty"`
+	Plan    bool      `json:"plan,omitempty"`
+	Step    string    `json:"step,omitempty"`
+	Owner   string    `json:"owner"`
 	// gateBlock is a gated firing's gate output, as the message carries it.
 	gateBlock string
-	// hold: a firing put back because its session is not in the registry.
-	hold bool
-	// prevFired is the entry's Fired before this firing: a firing that
-	// could not be delivered did not run, and puts it back.
-	prevFired time.Time
+}
+
+// Trig is the entry's trigger, for the engine.
+func (e *schedEntry) Trig() *trigger.Entry { return &e.Entry }
+
+// wire is the entry as a client lists it, name its target's.
+func (e schedEntry) wire(name string) proto.SchedEntry {
+	return proto.SchedEntry{ID: e.ID, Session: e.Session, Name: name, At: e.At, Every: e.Every, Cron: e.Cron, Idle: e.Idle,
+		Text: e.Text, By: e.By, ByName: e.ByName, Created: e.Created, Iteration: e.Iteration, Awaiting: e.Awaiting,
+		Gate: e.Gate, Gated: e.Gated, GateLast: e.GateLast, GateBy: e.GateBy, SetBy: e.SetBy, Plan: e.Plan, Step: e.Step}
 }
 
 type schedFile struct {
@@ -117,9 +129,9 @@ type schedFile struct {
 	Entries []*schedEntry `json:"entries"`
 }
 
-// scheduler holds the entries and fires them. It takes no other lock while
-// holding its own: busy and deliver reach into sessions, and are only ever
-// called with mu released.
+// scheduler is dund's store of entries over the trigger engine. The
+// engine's lock guards the entries; busy, idle, deliver and gate reach into
+// sessions and are only ever called with it released.
 type scheduler struct {
 	path string
 	now  func() time.Time
@@ -140,35 +152,55 @@ type scheduler struct {
 	spawn func(func())
 
 	saveMu sync.Mutex // orders writes, as Service.saveMu does
-	// wg: run and the gates spawn started; Service.Close waits for them, so
-	// nothing writes the schedule after it returns.
-	wg sync.WaitGroup
+	idMu   sync.Mutex
+	next   int
 
-	mu      sync.Mutex
-	next    int
-	entries map[int]*schedEntry
-	kick    chan struct{}
-	// gating: entries whose gate is running, not due meanwhile; passed:
-	// entries whose gate let them through, fired at the next look. Not
-	// kept: a dund restart runs the gate again.
-	gating map[int]bool
-	passed map[int]gateResult
+	eng *trigger.Engine[int, schedEntry, *schedEntry]
 }
 
 func loadScheduler(path string, now func() time.Time) (*scheduler, error) {
-	sc := &scheduler{path: path, now: now, entries: map[int]*schedEntry{}, kick: make(chan struct{}, 1),
+	sc := &scheduler{path: path, now: now,
 		busy: func(string) bool { return false }, idle: func(string, time.Duration, time.Time) bool { return false },
 		deliver: func(schedEntry) error { return nil },
 		held:    func() bool { return false },
-		gate:    func(schedEntry, time.Duration) gateResult { return gateResult{} },
-		gating:  map[int]bool{}, passed: map[int]gateResult{}}
-	sc.spawn = func(f func()) {
-		sc.wg.Add(1)
-		go func() {
-			defer sc.wg.Done()
-			f()
-		}()
+		gate:    func(schedEntry, time.Duration) gateResult { return gateResult{} }}
+	sc.eng = &trigger.Engine[int, schedEntry, *schedEntry]{
+		Now:          func() time.Time { return sc.now() },
+		MaxWait:      schedMaxWait,
+		Burst:        schedBurst,
+		Stagger:      schedStagger,
+		IdleCooldown: schedRetry,
+		Held:         func() bool { return sc.held() },
+		Ready: func(_ int, e schedEntry) trigger.Readiness {
+			// A loop run waits while its session is in a turn; a one-shot
+			// goes anyway: it is news, and the engine queues it.
+			if e.Loop() && sc.busy(e.Session) {
+				return trigger.Busy
+			}
+			return trigger.Go
+		},
+		Idle: func(_ int, e schedEntry) bool {
+			// A prompt loop's firing starts a turn: the loop waits for that
+			// turn's end, not only the cooldown. A plan firing starts none.
+			var endedAfter time.Time
+			if !e.Plan {
+				endedAfter = e.Fired
+			}
+			return sc.idle(e.Session, *e.Idle, endedAfter)
+		},
+		Gate: func(f trigger.Firing[int, schedEntry], timeout time.Duration) trigger.Result {
+			r := sc.gate(f.E, timeout)
+			return trigger.Result{Run: r.run, Out: r.block}
+		},
+		GateTimeout: func(e *trigger.Entry) time.Duration { return trigger.HalfPace(e, gateTimeoutMax) },
+		Retry:       gateRetry,
+		BusyRetry:   func(*trigger.Entry) time.Duration { return schedRetry },
+		Act:         sc.act,
+		Changed:     sc.save,
+		Logf:        log.Printf,
 	}
+	sc.spawn = sc.eng.Go // tests: inline
+	sc.eng.Spawn = func(f func()) { sc.spawn(f) }
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return sc, nil
@@ -181,6 +213,9 @@ func loadScheduler(path string, now func() time.Time) (*scheduler, error) {
 		return nil, fmt.Errorf("dund: schedule %s: %w", path, err)
 	}
 	sc.next = f.Next
+	sort.Slice(f.Entries, func(i, j int) bool { return f.Entries[i].ID < f.Entries[j].ID })
+	saved := sc.eng.Changed
+	sc.eng.Changed = nil // loading is not a change
 	for _, e := range f.Entries {
 		// A self-paced loop that was waiting for its turn to end will not see
 		// that end: the dund that started the turn is gone. Its default
@@ -188,24 +223,50 @@ func loadScheduler(path string, now func() time.Time) (*scheduler, error) {
 		if e.Awaiting {
 			e.Awaiting, e.At = false, now().Add(selfPaceDefault)
 		}
-		sc.entries[e.ID] = e
+		sc.eng.Put(e.ID, *e)
 		sc.next = max(sc.next, e.ID)
 	}
+	sc.eng.Changed = saved
 	return sc, nil
+}
+
+// act carries out one firing: the session's deliver.
+func (sc *scheduler) act(f trigger.Firing[int, schedEntry]) trigger.Outcome {
+	e := f.E
+	if f.Gate != nil {
+		e.gateBlock = f.Gate.Out
+	}
+	err := sc.deliver(e)
+	switch {
+	case err == nil:
+		return trigger.Ran
+	case errors.Is(err, ErrNoSession):
+		// Not dropped: a session dund's registry lacks may come back (a
+		// registry moved aside and restored, 2026-12-11). A person cancels
+		// the entry; a forget drops it.
+		log.Printf("dund: schedule: entry %d: session %s is not in dund's registry; held, again in %s (dun schedule cancel %d drops it)",
+			e.ID, e.Session, schedHold, e.ID)
+		return trigger.Retry(schedHold)
+	default:
+		log.Printf("dund: schedule: entry %d to %s: %v; again in %s", e.ID, e.Session, err, schedRetry)
+		return trigger.Retry(schedRetry)
+	}
 }
 
 // save writes every entry, whole file to a temp and a rename.
 func (sc *scheduler) save() {
 	sc.saveMu.Lock()
 	defer sc.saveMu.Unlock()
-	sc.mu.Lock()
-	f := schedFile{Next: sc.next, Entries: make([]*schedEntry, 0, len(sc.entries))}
-	for _, e := range sc.entries {
-		c := *e
-		c.Name = "" // a display field, computed when listed
+	sc.idMu.Lock()
+	f := schedFile{Next: sc.next}
+	sc.idMu.Unlock()
+	for _, e := range sc.eng.All() {
+		c := e
 		f.Entries = append(f.Entries, &c)
 	}
-	sc.mu.Unlock()
+	if f.Entries == nil {
+		f.Entries = []*schedEntry{}
+	}
 	sort.Slice(f.Entries, func(i, j int) bool { return f.Entries[i].ID < f.Entries[j].ID })
 	b, err := json.MarshalIndent(f, "", "  ")
 	if err == nil {
@@ -216,279 +277,52 @@ func (sc *scheduler) save() {
 	}
 }
 
-// poke wakes the loop to look at the earliest entry again.
-func (sc *scheduler) poke() {
-	select {
-	case sc.kick <- struct{}{}:
-	default:
-	}
-}
-
-// changed saves and pokes: every operation that moves or removes an entry.
-func (sc *scheduler) changed() {
-	sc.save()
-	sc.poke()
-}
-
-// run fires entries as they fall due, until done closes.
 // start runs the scheduler until done closes; wait waits for it to stop.
 func (sc *scheduler) start(done <-chan struct{}) {
-	sc.wg.Add(1)
+	sc.eng.Start()
 	go func() {
-		defer sc.wg.Done()
-		sc.run(done)
+		<-done
+		sc.eng.Stop()
 	}()
 }
 
-// wait waits for run and the gates it spawned, at most d.
-func (sc *scheduler) wait(d time.Duration) {
-	ch := make(chan struct{})
-	go func() { sc.wg.Wait(); close(ch) }()
-	select {
-	case <-ch:
-	case <-time.After(d):
-	}
-}
+// wait waits for run and the gates it spawned, at most d: Service.Close
+// waits, so nothing writes the schedule after it returns.
+func (sc *scheduler) wait(d time.Duration) { sc.eng.Close(d) }
 
-func (sc *scheduler) run(done <-chan struct{}) {
-	for {
-		sc.fireDue()
-		wait := schedMaxWait
-		// Held, a due entry stays due: waiting for it would spin. The hold
-		// ends with a poke (or the next dund).
-		if at, ok := sc.earliest(); ok && !sc.held() {
-			wait = min(wait, max(0, at.Sub(sc.now())))
-		}
-		t := time.NewTimer(wait)
-		select {
-		case <-done:
-			t.Stop()
-			return
-		case <-sc.kick:
-		case <-t.C:
-		}
-		t.Stop()
-	}
-}
-
-// earliest is the soonest time any entry fires. An idle loop has no time
-// of its own — its At is only a cooldown after a fire or a retry — so it
-// is not here: the scheduler wakes on schedMaxWait and fireDue asks the
-// idle predicate then.
-func (sc *scheduler) earliest() (time.Time, bool) {
-	sc.mu.Lock()
-	defer sc.mu.Unlock()
-	var at time.Time
-	for _, e := range sc.entries {
-		if e.Idle == nil && !e.At.IsZero() && !sc.gating[e.ID] && (at.IsZero() || e.At.Before(at)) {
-			at = e.At
-		}
-	}
-	return at, !at.IsZero()
-}
+// earliest is the soonest time any entry fires (engine.Earliest).
+func (sc *scheduler) earliest() (time.Time, bool) { return sc.eng.Earliest() }
 
 // fireDue fires every entry due now, earliest first (ties by id, which is
 // the order they were made), and returns what it fired. Held, it fires
 // nothing and moves nothing.
 func (sc *scheduler) fireDue() []schedEntry {
-	if sc.held() {
-		return nil
+	var out []schedEntry
+	for _, f := range sc.eng.Look() {
+		e := f.E
+		if f.Gate != nil {
+			e.gateBlock = f.Gate.Out
+		}
+		out = append(out, e)
 	}
-	now := sc.now()
-	sc.mu.Lock()
-	var due, idleCand []schedEntry
-	for _, e := range sc.entries {
-		if sc.gating[e.ID] {
-			continue
-		}
-		if e.Idle != nil {
-			// An idle loop has no time of its own: At, when set, is
-			// only the cooldown after a fire or a retry. Its turn comes
-			// from the predicate, asked below with the lock released.
-			if e.At.IsZero() || !e.At.After(now) {
-				idleCand = append(idleCand, *e)
-			}
-			continue
-		}
-		if !e.At.IsZero() && !e.At.After(now) {
-			due = append(due, *e)
-		}
-	}
-	sc.mu.Unlock()
-	// Asked with mu released, as busy is: idle reaches into the session.
-	for _, e := range idleCand {
-		// A prompt loop's firing starts a turn: the loop waits for that
-		// turn's end, not only the cooldown. A plan firing starts none.
-		var endedAfter time.Time
-		if !e.Plan {
-			endedAfter = e.Fired
-		}
-		if sc.idle(e.Session, *e.Idle, endedAfter) {
-			due = append(due, e)
-		}
-	}
-	if len(due) == 0 {
-		return nil
-	}
-	sort.Slice(due, func(i, j int) bool {
-		if !due[i].At.Equal(due[j].At) {
-			return due[i].At.Before(due[j].At)
-		}
-		return due[i].ID < due[j].ID
-	})
-	// Asked with the lock released: busy takes the session's.
-	busy := map[string]bool{}
-	for _, d := range due {
-		if d.Loop() {
-			if _, ok := busy[d.Session]; !ok {
-				busy[d.Session] = sc.busy(d.Session)
-			}
-		}
-	}
-	var fired, gates []schedEntry
-	taken := 0
-	sc.mu.Lock()
-	for _, d := range due {
-		e, ok := sc.entries[d.ID]
-		if !ok || !e.At.Equal(d.At) { // cancelled or pushed meanwhile
-			continue
-		}
-		if e.Loop() && busy[e.Session] {
-			// A gate that passed is run again when the turn is over: its
-			// output would be stale.
-			e.At = now.Add(schedRetry)
-			delete(sc.passed, e.ID)
-			continue
-		}
-		if taken >= schedBurst {
-			e.At = now.Add(schedStagger * time.Duration((taken-schedBurst)/schedBurst+1))
-			taken++
-			continue
-		}
-		taken++
-		f := *e
-		if e.Loop() && e.Gate != "" {
-			r, ok := sc.passed[e.ID]
-			if !ok {
-				sc.gating[e.ID] = true
-				gates = append(gates, *e)
-				continue
-			}
-			delete(sc.passed, e.ID)
-			f.gateBlock, e.Gated = r.block, 0
-		}
-		f.prevFired, f.Fired = e.Fired, now
-		switch {
-		case e.Cron != "":
-			// A cron loop's next instant comes from the expression, not
-			// an interval: the first minute it names strictly after this
-			// run, in this zone. That is what keeps the expression's
-			// wall-clock minutes across a sleep and a DST change — the
-			// recomputation reads the wall clock afresh each run.
-			e.Iteration++
-			next := cronNext(e.Cron, now)
-			if next.IsZero() {
-				log.Printf("dund: schedule: entry %d: cron %q names no next instant; dropped", e.ID, e.Cron)
-				delete(sc.entries, e.ID)
-				continue
-			}
-			e.At, e.Fired = next, now
-			f.Iteration = e.Iteration
-		case e.Idle != nil:
-			// An idle loop keeps no firing time: At is the cooldown,
-			// when its idleness is next looked at, and the predicate —
-			// asked again then — is what fires it. The turn this firing
-			// starts is what keeps it from firing again straight away.
-			e.Iteration++
-			e.At, e.Fired = now.Add(schedRetry), now
-			f.Iteration = e.Iteration
-		case e.Every == 0:
-			delete(sc.entries, e.ID)
-		case e.Every == proto.SelfPaced:
-			e.Iteration++
-			e.At, e.Awaiting, e.Fired = time.Time{}, true, now
-			f.Iteration = e.Iteration
-		default:
-			e.Iteration++
-			e.At, e.Fired = now.Add(e.Every), now
-			f.Iteration = e.Iteration
-		}
-		fired = append(fired, f)
-	}
-	sc.mu.Unlock()
-	for _, g := range gates {
-		sc.spawn(func() { sc.runGate(g) })
-	}
-	sc.save()
-	var retry []schedEntry
-	for _, f := range fired {
-		err := sc.deliver(f)
-		switch {
-		case err == nil:
-		case errors.Is(err, ErrNoSession):
-			// Not dropped: a session dund's registry lacks may come back
-			// (a registry moved aside and restored, 2026-12-11). A person
-			// cancels the entry; a forget drops it.
-			log.Printf("dund: schedule: entry %d: session %s is not in dund's registry; held, again in %s (dun schedule cancel %d drops it)",
-				f.ID, f.Session, schedHold, f.ID)
-			f.hold = true
-			retry = append(retry, f)
-		default:
-			log.Printf("dund: schedule: entry %d to %s: %v; again in %s", f.ID, f.Session, err, schedRetry)
-			retry = append(retry, f)
-		}
-	}
-	if len(retry) > 0 {
-		sc.mu.Lock()
-		for _, f := range retry {
-			wait := schedRetry
-			if f.hold {
-				wait = schedHold
-			}
-			f.hold = false
-			f.At, f.Awaiting, f.gateBlock = now.Add(wait), false, ""
-			if f.Loop() {
-				f.Iteration-- // it did not run
-				f.Fired = f.prevFired
-			}
-			c := f
-			sc.entries[f.ID] = &c
-		}
-		sc.mu.Unlock()
-	}
-	sc.save()
-	return fired
-}
-
-// cronNext is the first instant expr (a 5-field cron expression) names
-// strictly after t, in t's location: the zero time when expr is bad or
-// names nothing within 8 years. schedAdd refuses such an expression, so
-// this only meets one from a save it did not check — fireDue then drops
-// the entry with a log line, gateRetry falls back to the default pace.
-func cronNext(expr string, t time.Time) time.Time {
-	s, err := cron.Parse(expr)
-	if err != nil {
-		return time.Time{}
-	}
-	return s.Next(t)
+	return out
 }
 
 // turnEnded is a turn's end in session: a self-paced loop of it still
-// waiting gets selfPaceDefault. It returns those, for the person to be told.
+// waiting gets selfPaceDefault, and a loop deferred for the turn is due at
+// once. It returns the self-paced ones, for the person to be told.
 func (sc *scheduler) turnEnded(session string) []schedEntry {
 	now := sc.now()
 	var out []schedEntry
-	sc.mu.Lock()
-	for _, e := range sc.entries {
+	sc.eng.Each(func(_ int, e *schedEntry) (bool, bool) {
 		if e.Session == session && e.Awaiting {
 			e.Awaiting, e.At = false, now.Add(selfPaceDefault)
 			out = append(out, *e)
+			return true, true
 		}
-	}
-	sc.mu.Unlock()
-	if len(out) > 0 {
-		sc.changed()
-	}
+		return true, false
+	})
+	sc.eng.Wake(func(_ int, e schedEntry) bool { return e.Session == session })
 	return out
 }
 
@@ -496,15 +330,17 @@ var errNoEntry = errors.New("no such scheduled entry")
 
 func noEntry(id int) error { return fmt.Errorf("%w: %d (/schedule lists them)", errNoEntry, id) }
 
+func (sc *scheduler) newID() int {
+	sc.idMu.Lock()
+	defer sc.idMu.Unlock()
+	sc.next++
+	return sc.next
+}
+
 // add stores e (its ID and Created are set here) and returns it.
 func (sc *scheduler) add(e schedEntry) schedEntry {
-	sc.mu.Lock()
-	sc.next++
-	e.ID, e.Created = sc.next, sc.now()
-	c := e
-	sc.entries[e.ID] = &c
-	sc.mu.Unlock()
-	sc.changed()
+	e.ID, e.Created = sc.newID(), sc.now()
+	sc.eng.Put(e.ID, e)
 	return e
 }
 
@@ -513,21 +349,15 @@ func (sc *scheduler) add(e schedEntry) schedEntry {
 // session, as the gateway's dun_loop keeps one per session. The person's
 // loops stand beside it. It answers the new entry and the ids replaced.
 func (sc *scheduler) setModelLoop(e schedEntry) (schedEntry, []int) {
-	sc.mu.Lock()
 	var gone []int
-	for id, o := range sc.entries {
+	sc.eng.Each(func(id int, o *schedEntry) (bool, bool) {
 		if o.Owner == e.Owner && o.Session == e.Session && o.Loop() && o.SetBy == setByModel {
-			delete(sc.entries, id)
-			delete(sc.passed, id)
 			gone = append(gone, id)
+			return false, true
 		}
-	}
-	sc.next++
-	e.ID, e.Created = sc.next, sc.now()
-	c := e
-	sc.entries[e.ID] = &c
-	sc.mu.Unlock()
-	sc.changed()
+		return true, false
+	})
+	e = sc.add(e)
 	slices.Sort(gone)
 	return e, gone
 }
@@ -535,14 +365,12 @@ func (sc *scheduler) setModelLoop(e schedEntry) (schedEntry, []int) {
 // list is owner's entries by when they fire; a waiting self-paced loop,
 // which has no time yet, last.
 func (sc *scheduler) list(owner string) []schedEntry {
-	sc.mu.Lock()
 	var out []schedEntry
-	for _, e := range sc.entries {
+	for _, e := range sc.eng.All() {
 		if e.Owner == owner {
-			out = append(out, *e)
+			out = append(out, e)
 		}
 	}
-	sc.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if a.At.IsZero() != b.At.IsZero() {
@@ -559,38 +387,32 @@ func (sc *scheduler) list(owner string) []schedEntry {
 // update runs f on owner's entry id under the lock, then saves; f returning
 // false removes the entry. It returns the entry as f left it.
 func (sc *scheduler) update(owner string, id int, f func(e *schedEntry) (keep bool, err error)) (schedEntry, error) {
-	sc.mu.Lock()
-	e, ok := sc.entries[id]
-	if !ok || e.Owner != owner {
-		sc.mu.Unlock()
+	out, found, err := sc.eng.Update(id, func(e *schedEntry) (bool, error) {
+		if e.Owner != owner {
+			return true, noEntry(id)
+		}
+		return f(e)
+	})
+	if !found {
 		return schedEntry{}, noEntry(id)
 	}
-	keep, err := f(e)
 	if err != nil {
-		sc.mu.Unlock()
 		return schedEntry{}, err
 	}
-	out := *e
-	if !keep {
-		delete(sc.entries, id)
-	}
-	sc.mu.Unlock()
-	sc.changed()
 	return out, nil
 }
 
 func (sc *scheduler) get(owner string, id int) (schedEntry, error) {
-	sc.mu.Lock()
-	defer sc.mu.Unlock()
-	e, ok := sc.entries[id]
+	e, ok := sc.eng.Get(id)
 	if !ok || e.Owner != owner {
 		return schedEntry{}, noEntry(id)
 	}
-	return *e, nil
+	return e, nil
 }
 
 // push moves entry id to at, or by shift past its current time (from now
-// when it has none: a self-paced loop waiting for its turn).
+// when it has none: a self-paced loop waiting for its turn). The gate runs
+// again at the new time.
 func (sc *scheduler) push(owner string, id int, at time.Time, shift time.Duration) (schedEntry, error) {
 	now := sc.now()
 	return sc.update(owner, id, func(e *schedEntry) (bool, error) {
@@ -605,7 +427,6 @@ func (sc *scheduler) push(owner string, id int, at time.Time, shift time.Duratio
 			return false, errors.New("push needs a time")
 		}
 		e.At, e.Awaiting = at, false
-		delete(sc.passed, e.ID) // the gate runs again at the new time
 		return true, nil
 	})
 }
@@ -650,7 +471,6 @@ func (sc *scheduler) edit(owner string, id int, text string, gate *string) (sche
 				if e.Gate != "" {
 					e.GateBy = gateByPerson // /schedule edit is a person's command
 				}
-				delete(sc.passed, e.ID)
 			}
 		}
 		if strings.TrimSpace(text) != "" {
@@ -672,15 +492,14 @@ func (sc *scheduler) cancel(owner string, id int) (schedEntry, error) {
 // the model's on its own loop: a gate the person set stands, and is left
 // as it is (errGateModel).
 func (sc *scheduler) loopCtl(owner, session string, nextIn time.Duration, stop bool, gate *string) (schedEntry, error) {
-	sc.mu.Lock()
 	var pick *schedEntry
-	for _, e := range sc.entries {
+	for _, e := range sc.eng.All() {
 		if e.Owner == owner && e.Session == session && e.Loop() &&
 			(pick == nil || e.Fired.After(pick.Fired) || e.Fired.Equal(pick.Fired) && e.ID > pick.ID) {
-			pick = e
+			c := e
+			pick = &c
 		}
 	}
-	sc.mu.Unlock()
 	if pick == nil {
 		return schedEntry{}, errors.New("this session has no loop")
 	}
@@ -716,7 +535,6 @@ func (sc *scheduler) loopCtl(owner, session string, nextIn time.Duration, stop b
 				if g != "" {
 					e.GateBy = gateByModel
 				}
-				delete(sc.passed, e.ID)
 			}
 		}
 		return true, nil
@@ -725,10 +543,8 @@ func (sc *scheduler) loopCtl(owner, session string, nextIn time.Duration, stop b
 
 // loops is how many loops session has.
 func (sc *scheduler) loops(session string) int {
-	sc.mu.Lock()
-	defer sc.mu.Unlock()
 	n := 0
-	for _, e := range sc.entries {
+	for _, e := range sc.eng.All() {
 		if e.Session == session && e.Loop() {
 			n++
 		}
@@ -739,9 +555,7 @@ func (sc *scheduler) loops(session string) int {
 // has reports whether anything is scheduled into session: a session that
 // is waiting for a message must not be forgotten for having none yet.
 func (sc *scheduler) has(session string) bool {
-	sc.mu.Lock()
-	defer sc.mu.Unlock()
-	for _, e := range sc.entries {
+	for _, e := range sc.eng.All() {
 		if e.Session == session {
 			return true
 		}
@@ -751,18 +565,7 @@ func (sc *scheduler) has(session string) bool {
 
 // dropSession removes every entry into session (it was forgotten).
 func (sc *scheduler) dropSession(session string) {
-	sc.mu.Lock()
-	n := len(sc.entries)
-	for id, e := range sc.entries {
-		if e.Session == session {
-			delete(sc.entries, id)
-		}
-	}
-	changed := len(sc.entries) != n
-	sc.mu.Unlock()
-	if changed {
-		sc.changed()
-	}
+	sc.eng.Each(func(_ int, e *schedEntry) (bool, bool) { return e.Session != session, false })
 }
 
 // --- the Service's half: who may do what, and what a firing says ---
@@ -817,7 +620,7 @@ func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error
 	if err := checkAdd(req); err != nil {
 		return schedEntry{}, err
 	}
-	at, err := firstCron(req, req.At)
+	at, err := firstAt(req)
 	if err != nil {
 		return schedEntry{}, err
 	}
@@ -842,9 +645,8 @@ func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error
 	if req.Every != 0 || req.Cron != "" || req.Idle != nil {
 		setBy = setByPerson // /loop and schedule add are a person's commands
 	}
-	e := schedEntry{Owner: from.owner, SchedEntry: proto.SchedEntry{Session: target, At: at,
-		Every: req.Every, Cron: req.Cron, Idle: req.Idle, Text: req.Text, By: from.id, ByName: names[from.id], Gate: gate, GateBy: by,
-		SetBy: setBy, Plan: req.Plan, Step: req.Step}}
+	e := schedEntry{Owner: from.owner, Entry: trigger.Entry{At: at, Every: req.Every, Cron: req.Cron, Idle: req.Idle, Gate: gate, GateBy: by},
+		Session: target, Text: req.Text, By: from.id, ByName: names[from.id], SetBy: setBy, Plan: req.Plan, Step: req.Step}
 	return s.sched.add(e), nil
 }
 
@@ -862,7 +664,7 @@ func (s *Service) schedLoopSet(from *session, req proto.SchedReq) (schedEntry, e
 	if err := checkAdd(req); err != nil {
 		return schedEntry{}, err
 	}
-	at, err := firstCron(req, req.At)
+	at, err := firstAt(req)
 	if err != nil {
 		return schedEntry{}, err
 	}
@@ -874,10 +676,8 @@ func (s *Service) schedLoopSet(from *session, req proto.SchedReq) (schedEntry, e
 	if gate != "" {
 		by = gateByModel // dunctl loop set is the model's command
 	}
-	e := schedEntry{Owner: from.owner, SchedEntry: proto.SchedEntry{Session: from.id, At: at,
-		Every: req.Every, Cron: req.Cron, Idle: req.Idle, Text: req.Text, By: from.id,
-		ByName: s.sessionNames(from.owner)[from.id], Gate: gate, GateBy: by,
-		SetBy: setByModel, Plan: req.Plan, Step: req.Step}}
+	e := schedEntry{Owner: from.owner, Entry: trigger.Entry{At: at, Every: req.Every, Cron: req.Cron, Idle: req.Idle, Gate: gate, GateBy: by},
+		Session: from.id, Text: req.Text, By: from.id, ByName: s.sessionNames(from.owner)[from.id], SetBy: setByModel, Plan: req.Plan, Step: req.Step}
 	e, gone := s.sched.setModelLoop(e)
 	for _, id := range gone {
 		log.Printf("dund: schedule: session %s: the model's loop %d replaced by its new loop %d", from.id, id, e.ID)
@@ -887,27 +687,25 @@ func (s *Service) schedLoopSet(from *session, req proto.SchedReq) (schedEntry, e
 
 // checkAdd is the shape both adds share: what a message or a loop may
 // carry. The caller settles At: an idle loop has none of its own, a cron
-// loop's is the first instant the expression names (firstCron), and any
+// loop's is the first instant the expression names (firstAt), and any
 // other entry's is the At it is given.
 func checkAdd(req proto.SchedReq) error {
+	w := trigger.Entry{Every: req.Every, Cron: req.Cron, Idle: req.Idle}
 	switch {
 	case strings.TrimSpace(req.Text) == "":
 		return errors.New("nothing to send: the message is empty")
 	case req.At.IsZero() && req.Idle == nil:
 		return errors.New("no time to send it at")
-	case req.Every != 0 && req.Every != proto.SelfPaced && (req.Every < loopMin || req.Every > loopMax):
-		return fmt.Errorf("a loop's interval is %s to %s", loopMin, loopMax)
-	case req.Cron != "" && req.Every != 0:
-		return errors.New("a loop is an interval or a cron expression, not both (/loop)")
-	case req.Idle != nil && (req.Every != 0 || req.Cron != ""):
-		return errors.New("a loop is an interval, a cron expression or an idle trigger, not two (/loop)")
-	case req.Idle != nil && *req.Idle < 0:
-		return errors.New("an idle trigger waits a duration such as 10m, not a negative one")
-	case req.Gate != nil && strings.TrimSpace(*req.Gate) != "" && req.Every == 0 && req.Cron == "" && req.Idle == nil:
+	}
+	if err := w.Check(loopMin, loopMax); err != nil {
+		return err
+	}
+	switch {
+	case req.Gate != nil && strings.TrimSpace(*req.Gate) != "" && !w.Loop():
 		return errors.New("a gate is for a loop (/loop --gate)")
 	case req.Step != "" && !req.Plan:
 		return errors.New("a step is for a plan action (/loop ... plan <step>)")
-	case req.Plan && req.Every == 0 && req.Cron == "" && req.Idle == nil:
+	case req.Plan && !w.Loop():
 		return errors.New("a plan action is for a loop (/loop)")
 	case req.Plan && req.Every == proto.SelfPaced:
 		// Self-paced waits for the model's loop next, and a plan firing
@@ -917,26 +715,13 @@ func checkAdd(req proto.SchedReq) error {
 	return nil
 }
 
-// firstCron is the entry's first firing time: an idle loop has none of its
-// own, a cron loop's is the first instant its expression names after from
-// (the expression names minutes in dund's zone), and any other entry's is
-// the At it is given.
-func firstCron(req proto.SchedReq, from time.Time) (time.Time, error) {
-	if req.Idle != nil {
-		return time.Time{}, nil
-	}
-	if req.Cron == "" {
-		return from, nil
-	}
-	s, err := cron.Parse(req.Cron)
-	if err != nil {
-		return time.Time{}, err
-	}
-	at := s.Next(from.In(time.Local))
-	if at.IsZero() {
-		return time.Time{}, fmt.Errorf("cron %q names no instant to fire at", req.Cron)
-	}
-	return at, nil
+// firstAt is the entry's first firing time (trigger.Entry.First): an idle
+// loop has none of its own, a cron loop's is the first instant its
+// expression names after req.At (the expression names minutes in dund's
+// zone), and any other entry's is req.At.
+func firstAt(req proto.SchedReq) (time.Time, error) {
+	w := trigger.Entry{Cron: req.Cron, Idle: req.Idle}
+	return w.First(req.At)
 }
 
 // sessionNames is every session of principal's by id → its name, as
@@ -995,11 +780,7 @@ func (s *Service) schedShown(owner string, es []schedEntry) []proto.SchedEntry {
 	names := s.sessionNames(owner)
 	out := make([]proto.SchedEntry, len(es))
 	for i, e := range es {
-		out[i] = e.SchedEntry
-		out[i].Name = names[e.Session]
-		if out[i].Name == "" {
-			out[i].Name = e.Session
-		}
+		out[i] = e.wire(nameOr(names[e.Session], e.Session))
 	}
 	return out
 }
@@ -1026,30 +807,24 @@ func (s *Service) deliverScheduled(e schedEntry) error {
 // is not a plan firing of this session, is ignored (the engine may be from
 // before plan loops, or the entry cancelled since the firing went).
 func (sc *scheduler) noteSkipped(session string, loop int) {
-	sc.mu.Lock()
-	e, ok := sc.entries[loop]
-	if !ok || e.Session != session || !e.Plan {
-		sc.mu.Unlock()
-		return
-	}
-	e.Gated++
-	sc.mu.Unlock()
-	sc.save()
+	_, _, _ = sc.eng.Update(loop, func(e *schedEntry) (bool, error) {
+		if e.Session == session && e.Plan {
+			e.Gated++
+		}
+		return true, nil
+	})
 }
 
 // noteRan is a plan firing the engine carried out (a LoopFireDone with
 // steps started): the run went, so the loop's count of runs held back
 // since it last went starts again, as a passed gate's does.
 func (sc *scheduler) noteRan(session string, loop int) {
-	sc.mu.Lock()
-	e, ok := sc.entries[loop]
-	if !ok || e.Session != session || !e.Plan || e.Gated == 0 {
-		sc.mu.Unlock()
-		return
-	}
-	e.Gated = 0
-	sc.mu.Unlock()
-	sc.save()
+	_, _, _ = sc.eng.Update(loop, func(e *schedEntry) (bool, error) {
+		if e.Session == session && e.Plan {
+			e.Gated = 0
+		}
+		return true, nil
+	})
 }
 
 // scheduledPrefix starts every message the scheduler delivers; clients
