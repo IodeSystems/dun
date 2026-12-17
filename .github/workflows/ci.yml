@@ -86,8 +86,10 @@ jobs:
     if: github.event_name == 'push' && github.repository == 'IodeSystems/dun'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # A badge is never why a run fails: make tag reads this run's result.
+    continue-on-error: true
     permissions:
-      contents: write # the ci-status prerelease's badge files
+      contents: write # the badges branch's files
     env:
       GH_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
@@ -101,8 +103,10 @@ jobs:
     if: always() && github.event_name == 'push' && github.repository == 'IodeSystems/dun' && (needs.test.result == 'success' || needs.test.result == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # A badge is never why a run fails: make tag reads this run's result.
+    continue-on-error: true
     permissions:
-      contents: write # the ci-status prerelease's badge files
+      contents: write # the badges branch's files
     env:
       GH_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
