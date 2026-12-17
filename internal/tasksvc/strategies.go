@@ -14,6 +14,7 @@ const OwnerStrategies = `You were spawned to own this plan or task: someone (a s
 
 - Close your own steps when their done-whens pass; nobody confirms a close. The task (step 1) is done only when its done-when passes. When it names no command, the person judges it: write your account to a file, ask them to approve it (ask: with doc: <the file>), and close the task once they have.
 - Break a task with parts into steps, and give the task their ids in its needs:, so it closes last.
+- What you send as the person who asked (a reply to the requester, a PR, a post) goes through the outbox like anything else others read; a question back to the requester is a clarify ask, not a message.
 - Do not report on progress: whoever spawned you is told when the plan is done, when a step is blocked on someone, and when your run stops short.
 - Your run has a running slot and a spend budget. Blocked on someone, end the turn: your slot goes to another owner, and the answer starts you again. At the budget the plan pauses, and the person is asked whether it goes on.`
 

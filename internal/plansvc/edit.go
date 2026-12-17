@@ -292,6 +292,9 @@ func guard(stored, next, parsed *taskgraph.Graph, heads map[string]int, o EditOp
 func askGuard(s, n *taskgraph.Node, add func(id, format string, a ...any)) {
 	q := planfile.Ask(n)
 	onYou := n.Status == taskgraph.Blocked && (planfile.BlockedBy(n) == "" || planfile.OnPerson(planfile.BlockedBy(n)))
+	if planfile.Outbox(n) != "" {
+		return // an outbox item is its own ask, on any step; its fields are planfile's to check (OutboxProblems)
+	}
 	if q == "" {
 		for _, k := range planfile.AskFields[1:] {
 			if planfile.Meta(n, k) != "" {
@@ -320,7 +323,7 @@ func askGuard(s, n *taskgraph.Node, add func(id, format string, a ...any)) {
 		if msg := CheckChoice(q, opts, nil, false, r); msg != "" {
 			add(n.ID, "step %s: %s", n.ID, fieldWording.Replace(msg))
 		}
-	} else if rec != "" {
+	} else if rec != "" && planfile.Meta(n, planfile.MetaKind) != planfile.KindClarify {
 		add(n.ID, "step %s: recommend: names one of the options:, and the step has none", n.ID)
 	}
 	if planfile.Meta(n, planfile.MetaDoc) != "" && len(opts) > 0 {

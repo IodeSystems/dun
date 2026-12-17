@@ -273,6 +273,10 @@ func (r *Harness) runMoves() string {
 		switch {
 		case m.Why == delegateMove:
 			res, err = r.delegateStep(m.ID)
+		case m.Why == askMove:
+			if res = r.planFileAsk(m.ID); res == "" {
+				continue
+			}
 		case m.To == taskgraph.Done || m.To == taskgraph.Dropped:
 			res, err = r.planVerbs().SetStatus(context.Background(), plansvc.StatusArgs{ID: m.ID, To: m.To, Why: m.Why, CheckTimeout: ctl.DefaultCheckTimeout})
 		default: // a reopen
@@ -419,12 +423,46 @@ func (r *Harness) fileCheck(stored *taskgraph.Graph, text string, w who) (*taskg
 				moves = append(moves, plansvc.Move{ID: n.ID, From: n.Status, To: n.Status, Why: delegateMove})
 			}
 		}
+		// An ask written in the file (ask:, an outbox item), new or changed on
+		// a step blocked by you: kept by dund once the save is (runMoves).
+		if k := planfile.AskKey(n); k != "" && plansvc.AsksPerson(n) && !w.child {
+			if s := stored.Get(n.ID); s == nil || planfile.AskKey(s) != k || !plansvc.AsksPerson(s) {
+				moves = append(moves, plansvc.Move{ID: n.ID, From: n.Status, To: n.Status, Why: askMove})
+			}
+		}
 	}
 	return g, ck.Preamble, moves, nil
 }
 
-// delegateMove marks a Move that is a step's delegate: task (runMoves).
-const delegateMove = "\x00delegate"
+// delegateMove marks a Move that is a step's delegate: task (runMoves);
+// askMove one that is an ask written in the file (planFileAsk).
+const (
+	delegateMove = "\x00delegate"
+	askMove      = "\x00ask"
+)
+
+// planFileAsk hands the ask written on step id's fields (an ask: line, an
+// outbox item) to dund, as dunctl plan ask does; "" when it was kept.
+func (r *Harness) planFileAsk(id string) string {
+	cur := r.currentPlan()
+	n := cur.Get(id)
+	if n == nil || !plansvc.AsksPerson(n) {
+		return "" // moved on since
+	}
+	link, _ := r.cfg.Peers.(PlanAskLink)
+	if link == nil {
+		return fmt.Sprintf("[plan] step %s's ask reaches nobody: this session runs without dund, so nothing keeps it. Ask with dunctl ask, or block the step on someone else", id)
+	}
+	ask, err := plansvc.StepAsk(n, r.cfg.Workspace, r.planAskRoots())
+	if err != nil {
+		return fmt.Sprintf("[plan] step %s's ask was not kept: %v", id, err)
+	}
+	ask.Goal = cur.Goal
+	if _, err := link.AskPerson(context.Background(), ask); err != nil {
+		return fmt.Sprintf("[plan] step %s's ask was not kept (dund: %v): save the step again to retry", id, err)
+	}
+	return ""
+}
 
 // planCheck looks at the plan file: a change that validates is kept; one
 // that does not is put back from the store, and the notice says what was

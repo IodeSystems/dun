@@ -129,8 +129,8 @@ func AskForkBrief(st proto.AskForkState, question string) string {
 		"Your folder is the ask's working copy (" + st.Work + "): the document or the images the person is shown. " +
 		"When they want a change, edit the file there with the write tool (for images, add or replace a variant file); they see each revision at once. " +
 		"You never change the owner's files, and you do not answer the ask: the person answers it in their view. " +
-		"Only when they tell you their answer in so many words, run `dunctl plan answer` with it (--approve, --changes, --choice, --pick N, --note \"…\"): " +
-		"it shows them what would be sent and sends it only when they confirm."
+		"Only when they tell you their answer in so many words, run `dunctl plan answer` with it (--approve, --reject, --choice, --pick N, --note \"…\"; a rejection's reason is its note, optional): " +
+		"it shows them what would be sent and sends it only when they confirm. An outbox item is never approved here: the person approves it in their Outbox."
 }
 
 // planAnswerParams are dunctl plan answer's.
@@ -138,7 +138,8 @@ type planAnswerParams struct {
 	Choice  string `json:"choice"`
 	Pick    string `json:"pick"`
 	Approve bool   `json:"approve"`
-	Changes bool   `json:"changes"`
+	Changes bool   `json:"changes"` // the old word for reject
+	Reject  bool   `json:"reject"`
 	Note    string `json:"note"`
 }
 
@@ -162,9 +163,10 @@ func (h *Harness) planAnswerFork(ctx context.Context, p planAnswerParams) (strin
 		return "", errors.New("not in this round: dun started it, not the person. Only the person's own word answers the ask; they answer it in their view")
 	}
 	a := proto.PlanAnswer{ID: st.Ask, Choice: strings.TrimSpace(p.Choice), Note: strings.TrimSpace(p.Note), Dry: true}
+	p.Changes = p.Changes || p.Reject
 	switch {
 	case p.Approve && p.Changes:
-		return "", errors.New("--approve or --changes, not both")
+		return "", errors.New("--approve or --reject, not both")
 	case p.Approve:
 		t := true
 		a.Approve = &t

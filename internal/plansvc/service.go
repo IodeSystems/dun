@@ -9,6 +9,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/proto"
 )
 
 // Service is the planning system for a host that keeps plans by id in a
@@ -263,12 +264,19 @@ func (s *Service) Ask(ctx context.Context, id, by string, o AskOpts) (string, er
 // Answer records the person's answer line on step of plan id, and
 // unblocks the step when it is still blocked.
 func (s *Service) Answer(ctx context.Context, id, step, line string) (string, error) {
-	step, line = strings.TrimSpace(step), strings.TrimSpace(line)
+	return s.AnswerCtl(ctx, id, proto.PlanAnswerCtl{Step: step, Line: line})
+}
+
+// AnswerCtl is Answer for the control plan-answer c (AnswerStepCtl: a
+// clarify asked of someone keeps its step blocked by them).
+func (s *Service) AnswerCtl(ctx context.Context, id string, c proto.PlanAnswerCtl) (string, error) {
+	step, line := strings.TrimSpace(c.Step), strings.TrimSpace(c.Line)
 	if step == "" || line == "" {
 		return "", errors.New("plan-answer: a step and the answer")
 	}
+	c.Step, c.Line = step, line
 	unblocked := false
-	if err := s.Verbs(id, "", "answer").Plan.Edit(ctx, AnswerStep(step, line, &unblocked)); err != nil {
+	if err := s.Verbs(id, "", "answer").Plan.Edit(ctx, AnswerStepCtl(c, &unblocked)); err != nil {
 		return "", fmt.Errorf("plan-answer: %w", err)
 	}
 	if unblocked {

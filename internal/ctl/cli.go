@@ -257,10 +257,11 @@ var Verbs = []Verb{
 		"send it to the owner. It shows the person what would be sent and sends it only on their confirmation; the answer is on the working copy as it is now.",
 		Params: Schema{
 			{Name: "approve", Type: "boolean", Desc: "they approve the document as it is now", Show: ""},
-			{Name: "changes", Type: "boolean", Desc: "they ask for changes (say which in --note)", Show: ""},
+			{Name: "reject", Type: "boolean", Desc: "they reject it (the reason, if they gave one, in --note); not for approving an outbox item, which only they do, in their Outbox", Show: ""},
+			{Name: "changes", Type: "boolean", Desc: "the old word for --reject", Show: ""},
 			{Name: "choice", Type: "string", Desc: "the option they chose, as written", Show: `"<option>"`},
 			{Name: "pick", Type: "string", Desc: "the image they chose, 1 for the first", Show: "N"},
-			{Name: "note", Type: "string", Desc: "their words: the changes, or what goes with the answer", Show: `"<their words>"`},
+			{Name: "note", Type: "string", Desc: "their words: the reason for a rejection, or what goes with the answer", Show: `"<their words>"`},
 		},
 		Example: `dunctl plan answer --approve --note "send it Monday"`, Timeout: AskWait},
 	{Group: "plan", Name: "drop", Method: "plan.drop", Help: "Mark a step [-] dropped, with why. Steps are dropped, never deleted.",
