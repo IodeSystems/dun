@@ -300,6 +300,21 @@ type planParams struct {
 	Skills    []string `json:"skills"` // plan add: the step's skills field
 	Dry       bool     `json:"dry"`
 	Folder    string   `json:"folder"` // plan spawn: the owner's folder
+	// plan ask (planask.go): the options and their details, the one
+	// recommended, the document, the images, the kind.
+	Options   []string `json:"options"`
+	Details   []string `json:"details"`
+	Recommend string   `json:"recommend"`
+	Doc       string   `json:"doc"`
+	Picks     []string `json:"picks"`
+	Kind      string   `json:"kind"`
+	Why       string   `json:"why"`
+	// plan answer (askfork.go): an ask's discussion answering for the person.
+	Choice  string `json:"choice"`
+	Pick    string `json:"pick"`
+	Approve bool   `json:"approve"`
+	Changes bool   `json:"changes"`
+	Note    string `json:"note"`
 	// CheckTimeout bounds plan.close's done-when check (a Go duration or seconds).
 	CheckTimeout string `json:"check_timeout"`
 	// ctx is the request's: it ends when the client goes (not from JSON).
@@ -528,6 +543,21 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		// The model's: the originator is this session (planspawn.go).
 		return h.PlanSpawn(p.ctx, PlanSpawnOpts{Text: p.Text, Path: p.Path, Folder: p.Folder, Model: p.Model, Profile: p.Profile})
 	}))
+	planAsk := plan(func(h *Harness, p planParams) (string, error) {
+		// The person's answer comes later, as a message: the turn goes on (planask.go).
+		return h.PlanAsk(p.ctx, PlanAskOpts{Step: p.ID, Question: p.Question, Options: p.Options, Details: p.Details,
+			Recommend: p.Recommend, Doc: p.Doc, Picks: p.Picks, Kind: p.Kind, Why: p.Why})
+	})
+	srv.Handle("plan.answer", plan(func(h *Harness, p planParams) (string, error) {
+		raw, _ := json.Marshal(planAnswerParams{Choice: p.Choice, Pick: p.Pick, Approve: p.Approve, Changes: p.Changes, Note: p.Note})
+		return h.planAnswerHandler(p.ctx, raw)
+	}))
+	srv.Handle("plan.ask", func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
+		if c.Role == ctl.RoleChild {
+			return nil, errPlanAskChild // its own words, not parentOnly's (planask.go)
+		}
+		return planAsk(ctx, c, raw)
+	})
 	srv.Handle("plan.result", plan(func(h *Harness, p planParams) (string, error) {
 		path, err := h.WriteResult("command", p.Path)
 		if err != nil {

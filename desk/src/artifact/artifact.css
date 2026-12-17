@@ -1,0 +1,36 @@
+/* A document beside its conversation (artifact/): the document large, its
+   context quiet, the chat beside it; stacked on a phone. No boxes. */
+
+.artView { height: 100%; display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); grid-template-rows: minmax(0, 1fr) auto; color: var(--text); }
+.artView.stacked { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(60vh, auto) auto; height: auto; }
+.artDoc { min-height: 0; overflow: auto; padding: var(--sp-4) var(--sp-5); }
+.artChat { min-height: 0; display: flex; flex-direction: column; }
+.artView:not(.stacked) .artChat { border-left: 1px solid var(--line); }
+.artBar { grid-column: 1 / -1; padding: var(--sp-2) var(--sp-5) var(--sp-3); }
+.artContext { margin-top: var(--sp-5); font-size: var(--fs-sm); color: var(--muted); max-width: var(--measure); }
+
+.docPane { max-width: var(--measure); }
+.docHead { display: flex; align-items: baseline; gap: var(--sp-3); margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
+.docName { color: var(--faint); }
+.docRev { color: var(--wait); }
+.docLink { border: 0; padding: 0; background: transparent; color: var(--accent); font-size: var(--fs-sm); cursor: pointer; }
+.docLink:hover { background: transparent; text-decoration: underline; }
+.docBody { font-size: var(--fs-body); line-height: var(--lh-prose); }
+.docText { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--font-ui); background: transparent; color: var(--text); }
+.docChanges { margin: 0 0 var(--sp-4); font-size: var(--fs-sm); color: var(--muted); }
+.docChanges p { margin: 0 0 var(--sp-1); }
+.docDiff { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono); font-size: var(--fs-sm); background: transparent; }
+.dl.add, .docAdd { color: var(--ok); }
+.dl.del, .docDel { color: var(--bad-quiet); }
+.dl.same { color: var(--faint); }
+.docImgs { display: flex; gap: var(--sp-4); flex-wrap: wrap; }
+.docImg { flex: 1 1 240px; max-width: 520px; display: flex; flex-direction: column; gap: var(--sp-1); padding: 3px; border: 0; border-radius: var(--r-2); outline: 2px solid transparent; background: transparent; text-align: left; }
+.docImg.on { outline-color: var(--accent); }
+.docImg img { width: 100%; border-radius: var(--r-1); }
+.docImgName { font-size: var(--fs-xs); color: var(--muted); }
+.docImgWait { display: block; width: 100%; aspect-ratio: 16 / 10; background: var(--sunken); border-radius: var(--r-1); }
+.docImgBad { display: block; font-size: var(--fs-xs); color: var(--bad-quiet); }
+
+.chatPane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.chatPane > * { flex: 1 1 auto; min-height: 0; }
+.chatWait { padding: var(--sp-4); }

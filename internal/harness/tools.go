@@ -227,6 +227,7 @@ func (h *Harness) rebuild() {
 		// write's node, as a whole write (outlinewrite.go)
 		dispatch = withNodeWrite(dispatch, h, ft)
 	}
+	dispatch = withAskFork(dispatch, h, mcpNames) // an ask's discussion is confined (askfork.go)
 	dispatch = withToolEvents(dispatch, h)
 	dispatch = withLedger(dispatch, h)
 	dispatch = withCallInfo(dispatch, h)

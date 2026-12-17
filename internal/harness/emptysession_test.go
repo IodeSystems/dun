@@ -17,10 +17,10 @@ func newEmptySession(t *testing.T, ws, id string) string {
 	dir := RootDir(ws)
 	file := SessionFile(ws, id)
 	for p, body := range map[string]string{
-		file:                                      "",
-		MetaFile(ws, id):                          `{"profile":"default","lean":true}`,
-		HarnessInfoFile(file):                     `{}`,
-		TimingsPath(file):                         `{"scope":"startup"}` + "\n",
+		file:                  "",
+		MetaFile(ws, id):      `{"profile":"default","lean":true}`,
+		HarnessInfoFile(file): `{}`,
+		TimingsPath(file):     `{"scope":"startup"}` + "\n",
 		filepath.Join(dir, id+".plan", "plan.md"): "<!-- One section per step -->\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {

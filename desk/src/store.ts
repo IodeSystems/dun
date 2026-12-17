@@ -33,6 +33,7 @@ export type Win =
   | { id: string; kind: "newhost" } // tiles/NewHost.tsx: setting up a host, the same window as a setup
   | { id: string; kind: "hostsec"; host: string } // tiles/HostSecurity.tsx: a host's user, folders, sandbox and trust runs
   | { id: string; kind: "devices" } // tiles/Devices.tsx: the system's devices, the lock, History, Prove isolation
+  | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, or one plan (one window per desk)
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "editor"; host: string; path: string; peek?: boolean } // editor/; peek: opened from the conversation, Back closes it (phone/actions.ts goBack)
@@ -1387,6 +1388,35 @@ export function openNewHost(how: wm.How = "new") {
   set((st) => ({ wins: { ...st.wins, [NEWHOST_WIN]: w }, layout: placed(st, NEWHOST_WIN, how) }));
 }
 
+/** What the Plans window shows: the Asks inbox, or the plan of host's dund session. */
+export type PlansView = "asks" | { host: string; session: string } | { host: string; ask: string };
+
+/** The Plans window's id: one per desk (plans/PlansWin.tsx). */
+export const PLANS_WIN = "plans";
+
+/** Opens the Plans window on view, or turns the open one to it. */
+export function openPlans(view: PlansView, how: wm.How = "new") {
+  const w: Win = { id: PLANS_WIN, kind: "plans", view };
+  if (state.wins[PLANS_WIN] && wm.leafOf(state.layout, PLANS_WIN)) {
+    set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: w } }));
+    layout((l) => wm.activate(l, PLANS_WIN));
+    return;
+  }
+  set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: w }, layout: placed(st, PLANS_WIN, how) }));
+}
+
+/** One ask full screen (plans/AskFullView.tsx): its document beside the discussion with its fork; the Plans window, zoomed. */
+export function openAskFull(host: string, ask: string) {
+  openPlans({ host, ask }, "new");
+  if (!state.phone) layout((l) => ({ ...wm.focus(l, PLANS_WIN), zoom: PLANS_WIN })); // the phone's window is the whole screen already
+}
+
+/** The Asks inbox: everything waiting on the person across the plans. */
+export const openAsks = (how: wm.How = "new") => openPlans("asks", how);
+
+/** One plan: its steps, its owner and originator, its open asks. */
+export const openPlan = (host: string, session: string, how: wm.How = "new") => openPlans({ host, session }, how);
+
 /** The Devices window's id: one per desk. */
 export const DEVICES_WIN = "devices";
 
@@ -1421,6 +1451,13 @@ export function reopenSession(key: string, how: wm.How = "new") {
  * session/load reattaches a live one, and brings back an earlier one
  * (reloaded by its agent, or rebuilt from the log by the gateway).
  */
+/** Holds a session without a window of its own (a view that draws it inside, plans/AskFullView.tsx): loaded as resumeSession loads it. Its key. */
+export function attachSession(host: string, agent: string, sessionId: string, cwd: string): string {
+  const key = sessionKey(host, agent, sessionId);
+  if (!state.sessions[key]) void load(host, agent, sessionId, cwd, false, host, undefined, true);
+  return key;
+}
+
 export function resumeSession(host: string, agent: string, sessionId: string, cwd: string, how: wm.How = "new") {
   const key = sessionKey(host, agent, sessionId);
   if (!state.sessions[key]) void load(host, agent, sessionId, cwd, false, host, undefined, true);

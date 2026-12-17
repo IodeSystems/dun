@@ -1347,9 +1347,93 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P]   the mod
   bounds the open owners of one originator: an owner counts while its plan
   has a step not closed (or none imported yet). dund counts and creates
   under one lock; past it the spawn is refused with how to free a place.
-- **Not yet** (the issue's items 2 and 4): the desk's Plans list across
-  sessions (dund's list carries `spawned_by` already), and scheduled plan
-  checks.
+- **Not yet** (the issue's item 4): scheduled plan checks, and watches.
+  The desk's Plans list is built (docs/dun-acp.md "Plans and asks in the
+  desk").
+
+## Asks on plan steps
+
+(aw4 i_1ma0rwrba00jpkcfb2j31h item 3, i_1ma0ssd3ea1nmnc05gctdc items 1
+and 3. `internal/harness/planask.go`, `internal/dund/planasks.go`,
+`cmd/dun/planask.go`, `proto/planasks.go`.) A session that needs the
+person on a plan step asks on the step and keeps working; it does not hold
+its turn as `dunctl ask` does.
+
+```
+dunctl plan ask <step> "<question>" [--option X [--detail …]]… [--recommend X]
+        [--doc FILE] [--pick a.png,b.png] [--kind answer|approve|choose|text] [--why "…"]
+```
+
+- **Kinds**, inferred when `--kind` is not given: `choose` (`--pick`, 2 to
+  8 images, each one a real image), `approve` (`--doc`, markdown or plain
+  text, at most 256 KiB, read at the ask: the person approves or asks for
+  changes), `answer` (`--option`s, `--recommend` one of them; the person
+  may also answer in their own words), else `text`. `--why` is what the
+  model weighed and what it recommends, shown with the ask so the person
+  can judge it without the chat (the help tells the model to always give
+  it). The files must be under the session's workspace or its plan dir;
+  dund checks again against what it knows of the session.
+- **The step** goes `[!]` with `blocked by: you` and `ready when: you
+  answer the ask`, its reason the question; the call returns at once
+  ("do not wait"). When dund cannot keep the ask the step is put back.
+- **dund keeps it** (`<dund dir>/plan-asks.json`, one ask per session and
+  step, a new one replacing the old), with a copy of the session's
+  transcript as it was at the ask (`asks/<id>.transcript.jsonl`, for a
+  discussion, below). It lives while its step waits on it: the listing
+  drops an ask whose session is gone or whose step is no longer `[!]`
+  (closed, dropped, started again); forgetting the session drops its asks.
+- **The answer** (the desk: `plan_answer`) is the person's, once: dund
+  sends the owner the control `plan-answer` (the engine appends `Answer
+  from you (asked "…"): you chose "B".` to the step's notes, kept as dun's
+  own paragraph, and sets the step back to `[ ]` when it is still `[!]`),
+  then the message `[plan ask] step N ("…"): you chose "B". Step N is
+  unblocked ([ ] todo): carry on with it.` through `session.send`, which
+  starts an engine that is asleep. When either cannot be sent the ask is
+  kept to answer again. Approve's "Ask for changes" says to make them and
+  ask again.
+- **A sub-agent's ask is refused**, saying so: the step and the person
+  are its parent's. It reports the question in its result instead.
+
+### Discussing an ask
+
+(Carl 2026-12-16: "we should be able to chat with the ask (fork
+conversation)"; "it's controlled document and chat with the forked
+session".) The desk's full view of an ask opens its discussion: a session
+forked from the owner at the moment of the ask, made on the first opening
+and reopened after (`plan_fork`).
+
+- **The fork** is a new dund session whose folder is the ask's **working
+  copy**, `<dund dir>/asks/<id>/`: the document (as asked) and the images,
+  copied. Its transcript is the owner's at the ask, a result given to each
+  call left open (the `plan ask` call itself) and a brief as dun's
+  notification last. dun has no session fork of its own; this is built
+  from the transcript and `Create`. It runs at the owner's `--model`,
+  `--url` and `--data`.
+- **Revisions.** The fork revises the working copy (an image set: adds or
+  replaces a variant file). dund lists the ask with what is there now; a
+  change since it was last seen is a new revision (`rev`), with the
+  original beside it for the desk's diff.
+- **The answer is on the version shown**: dund copies it into the owner's
+  plan dir (`answers/<ask>-r<rev>-<name>`), and the owner is told "you
+  approved revision 3 of mail.md (the version answered: <path>)", with an
+  approved text inline up to 16 KiB. The fork stays open and is told,
+  quietly, that the ask is closed.
+- **Confinement**, in dun's own dispatch (`internal/harness/askfork.go`),
+  from the fork's sidecar (`<session>.askfork.json`, written by dund
+  before its engine starts; it has no control to change it):
+  - bash runs only a plain `dunctl ask`, `dunctl plan answer`, `dunctl
+    plan show` or `dunctl help` (no pipe, substitution or `;`: the words
+    `dunctl ask` parses); anything else is refused unrun;
+  - a write outside its folder is refused without asking the person
+    (`accessOne`): the working copy is the only place it writes;
+  - direct MCP tools are refused (they could write anywhere).
+  Isolation profiles are not enforced on exec yet, so the guard is dun's.
+- **The fork cannot answer on its own.** `dunctl plan answer [--approve |
+  --changes | --choice X | --pick N] [--note …]` works only in a fork, not
+  in a round dun started and not without a person: it asks dund what would
+  be sent (a dry run), shows it in the person's ask panel with the closed
+  choices "Send it" and "Don't send", and sends only on "Send it". dund
+  takes a fork's answer only for that fork's own ask.
 
 ## Effort per request
 

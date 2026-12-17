@@ -446,6 +446,27 @@ func (c *conn) handle(cmd proto.Command) {
 		c.reply(cmd, "", &proto.SessionList{Items: svc.List(c.who)})
 	case *proto.SchedList:
 		c.reply(cmd, "", &proto.SchedListing{Entries: svc.SchedList(c.who)})
+	case *proto.PlanList:
+		l := svc.PlanList(c.who)
+		c.reply(cmd, "", &l)
+	case *proto.PlanFork:
+		go func() { // an engine starts
+			r, err := svc.PlanFork(c.who, p.ID)
+			if err != nil {
+				c.ack(cmd, "", err)
+				return
+			}
+			c.reply(cmd, "", &r)
+		}()
+	case *proto.PlanAnswer:
+		go func() { // the answer may start the session's engine
+			r, err := svc.PlanAnswer(c.who, *p)
+			if err != nil {
+				c.ack(cmd, "", err)
+				return
+			}
+			c.reply(cmd, "", &r)
+		}()
 	case *proto.MsgWho:
 		c.reply(cmd, "", &proto.MsgWhoList{Sessions: svc.Peers(c.who, ""), Listeners: svc.Listeners(c.who)})
 	case *proto.MsgSend:

@@ -151,7 +151,7 @@ export function winSessionKey(w: Extract<Win, { kind: "session" }>): string {
  * files window's or a host window's host; New host and Debug have none (null).
  */
 export function filesHostOf(w: Win | undefined): string | null {
-  if (!w || w.kind === "newhost" || w.kind === "debug" || w.kind === "devices") return null;
+  if (!w || w.kind === "newhost" || w.kind === "debug" || w.kind === "devices" || w.kind === "plans") return null;
   return w.kind === "session" ? w.workspace : w.host;
 }
 
@@ -173,6 +173,21 @@ export function sessionName(s: { title?: string; cwd: string }): string {
   return s.title?.trim() || folderName(s.cwd) || "session";
 }
 
+/** How the Plans window names a plan (plans/plans.ts sets it: it knows the plans; hosts.ts does not import it). */
+let planTitle: (host: string, session: string) => string | undefined = () => undefined;
+let askTitle: (host: string, ask: string) => string | undefined = () => undefined;
+export function setPlanTitle(f: typeof planTitle, g?: typeof askTitle) {
+  planTitle = f;
+  if (g) askTitle = g;
+}
+
+/** The Plans window's title: "Asks", or the plan's name (its folder, then its goal's first words). */
+export function plansWinTitle(view: Extract<Win, { kind: "plans" }>["view"]): string {
+  if (view === "asks") return "Asks";
+  if ("ask" in view) return askTitle(view.host, view.ask) || "Ask";
+  return planTitle(view.host, view.session) || "Plan";
+}
+
 /**
  * A window's title. A session's is its name (sessionName: its title from
  * sessions, else its folder's name); a file or a files window names its
@@ -184,6 +199,7 @@ export function winTitle(w: Win | undefined, self: string, sessions?: Record<str
   if (w.kind === "newhost") return "New host";
   if (w.kind === "hostsec") return `Security: ${w.host}`;
   if (w.kind === "devices") return "Devices";
+  if (w.kind === "plans") return plansWinTitle(w.view);
   if (w.kind === "debug") return "Debug";
   if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd });
   const at = w.host && w.host !== self ? ` @ ${w.host}` : "";
@@ -207,7 +223,8 @@ export function migrateWins(wins: Record<string, any>, self: string): Record<str
     if (!w || typeof w !== "object") continue;
     let v = w;
     if (v.kind === "hosts") v = { id: v.id, kind: "host", host: self };
-    if (v.kind !== "newhost" && v.kind !== "debug" && v.kind !== "devices" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };
+    if (v.kind === "plans" && v.view !== "asks" && (typeof v.view?.host !== "string" || (typeof v.view?.session !== "string" && typeof v.view?.ask !== "string"))) v = { ...v, view: "asks" };
+    if (v.kind !== "newhost" && v.kind !== "debug" && v.kind !== "devices" && v.kind !== "plans" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };
     if (v.kind === "session" && (typeof v.workspace !== "string" || !v.workspace)) v = { ...v, workspace: v.host };
     out[id] = v as Win;
   }

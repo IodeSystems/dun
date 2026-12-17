@@ -75,6 +75,8 @@ type Service struct {
 
 	// sched holds and fires the scheduled messages and loops (schedule.go).
 	sched *scheduler
+	// asks keeps the open asks on plan steps (planasks.go).
+	asks *askStore
 	// procs samples running jobs' process groups for job_usage (jobusage.go).
 	procs procstat.Sampler
 
@@ -118,6 +120,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 		return nil, err
 	}
 	s.sched = sched
+	s.asks = loadAsks(dir)
 	sched.busy = func(id string) bool {
 		s.mu.Lock()
 		ses := s.sessions[id]
@@ -698,6 +701,7 @@ func (s *Service) Forget(principal, id string) error {
 	delete(s.sessions, id)
 	s.mu.Unlock()
 	s.sched.dropSession(id)
+	s.asks.dropSession(id)
 	if err := os.RemoveAll(filepath.Join(s.dir, "ui", id)); err != nil {
 		return err
 	}
@@ -752,6 +756,7 @@ func (s *Service) DeleteEmpty(principal, id string) ([]string, error) {
 	}
 	s.mu.Unlock()
 	s.sched.dropSession(id)
+	s.asks.dropSession(id)
 	_ = os.RemoveAll(filepath.Join(s.dir, "ui", id))
 	if err := s.saveRegistry(); err != nil && rmErr == nil {
 		rmErr = err

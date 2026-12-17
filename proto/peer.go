@@ -44,6 +44,12 @@ type PeerRequest struct {
 	// a plan (docs/sessions.md "Spawned plan owners"). Op "plan_report"
 	// carries Text alone: the owner's word for whoever spawned it.
 	Spawn *PlanSpawnReq `json:"spawn,omitempty"`
+	// Ask is the operation for Op "plan_ask": an ask on a step of the
+	// asking session's plan, for the person (planasks.go).
+	Ask *StepAsk `json:"ask,omitempty"`
+	// Answer is the operation for Op "plan_answer": a discussion fork's
+	// answer to its ask, which the person confirmed (dunctl plan answer).
+	Answer *PlanAnswer `json:"answer,omitempty"`
 }
 
 // PlanSpawnReq is a plan owner to start: the plan's text (checked by the
@@ -87,6 +93,8 @@ type PeerReply struct {
 	Sched   *SchedReply  `json:"sched,omitempty"`
 	OAuth   *OAuthResult `json:"oauth,omitempty"`
 	Share   *McpShareRep `json:"share,omitempty"`
+	// Sent is, for "plan_answer", what the answer said (or would say, Dry).
+	Sent string `json:"sent,omitempty"`
 }
 
 // McpShareReq asks dund's gateway for a shared server's endpoint: Request

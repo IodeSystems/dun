@@ -99,8 +99,8 @@ const askOwnWords = "the person's own words (none of your options): "
 
 // askBlockHow is what to do with a question no one may be there to answer:
 // the file tools' refusal (fileaccess.go) ends with it.
-const askBlockHow = "Block the plan step it is about with the question (dunctl plan block N --reason \"<the question>\" --blocked-by you) " +
-	"and go on with what needs no answer. The user sees the question in the plan."
+const askBlockHow = "Ask it on the plan step it is about (dunctl plan ask N \"<the question>\": the step waits on the user, the call does not) " +
+	"and go on with what needs no answer. The user answers in their Asks, and the answer arrives as a message."
 
 // autoRound reports whether the round running now is one dun added: after
 // the turn-end check. The main agent only.
