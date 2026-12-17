@@ -60,6 +60,15 @@ type planRow struct {
 	Origin    *planSession  `json:"origin,omitempty"`
 	At        string        `json:"at,omitempty"`
 	Steps     []planStepRow `json:"steps"`
+	// Its owner's run (tasksvc, dund's planslots.go): queued for a running
+	// slot, paused at its budget ("budget") or stopped there ("stopped"),
+	// its spend as the gateway reported it against its budget, and spend
+	// unknown (no call reported a cost).
+	Queued       bool     `json:"queued,omitempty"`
+	Paused       string   `json:"paused,omitempty"`
+	Spend        *float64 `json:"spend,omitempty"`
+	Budget       float64  `json:"budget,omitempty"`
+	SpendUnknown bool     `json:"spendUnknown,omitempty"`
 }
 
 type askOptionRow struct {
@@ -146,7 +155,8 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 	bySession := map[string]*planRow{}
 	for _, p := range l.Plans {
 		row := planRow{Session: p.Session, planSession: open(p.Session, p.Name, p.Workspace), Goal: p.Goal, Closed: p.Closed,
-			Total: p.Total, Asks: p.Asks, SpawnedBy: p.SpawnedBy, At: p.At, Steps: []planStepRow{}}
+			Total: p.Total, Asks: p.Asks, SpawnedBy: p.SpawnedBy, At: p.At, Steps: []planStepRow{},
+			Queued: p.Queued, Paused: p.Paused, Spend: p.Spend, Budget: p.Budget, SpendUnknown: p.SpendUnknown}
 		if p.SpawnedBy != "" && p.SpawnedBy != proto.PlanOwnerOf && p.SpawnedByName != "" {
 			o := open(p.SpawnedBy, p.SpawnedByName, p.SpawnedByWorkspace)
 			row.Origin = &o

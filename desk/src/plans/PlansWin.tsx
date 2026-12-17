@@ -12,7 +12,7 @@ import { DocumentPane } from "../artifact/DocumentPane";
 import { askCopy, askHead } from "./askcopy";
 import { AskAnswerBar } from "./AskAnswerBar";
 import { AskFullView } from "./AskFullView";
-import { asksOf, MARK_GLYPH, markOf, planName, stateOf, usePlans, type Plan, type PlanAsk, type PlanSession } from "./plans";
+import { asksOf, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, type Plan, type PlanAsk, type PlanSession } from "./plans";
 import "./plans.css";
 
 /** Opens a plan's session: the desk's window when it holds it, else a session/load of it on its host. */
@@ -56,12 +56,14 @@ function SessionLink({ host, s, label }: { host: string; s: PlanSession; label?:
 
 function PlanView({ p, asks }: { p: Plan; asks: PlanAsk[] }) {
   const n = planName(p);
+  const run = runText(p);
   return (
     <div className="pane plansWin" aria-label={"Plan " + p.goal}>
       <h2 className="plHead">{p.goal || "(no goal line)"}</h2>
       <p className="plMeta">
         {n.folder} · {p.closed} of {p.total} steps · owner <SessionLink host={p.host} s={p} /> · from{" "}
         {p.spawnedBy === "you" ? "you" : p.origin ? <SessionLink host={p.host} s={p.origin} /> : p.spawnedBy ? "a session gone" : "its own session"}
+        {run && <span title={spendText(p) || undefined}> · {run}</span>}
       </p>
       <ol className="plSteps" aria-label="Steps">
         {p.steps.map((s) => {
