@@ -495,6 +495,12 @@ func WorkCopy(r Rec, work string) error {
 // ForkTranscript writes to dst the owner's transcript as it was at the
 // ask (src, whole lines), each call left without a result (the plan ask's
 // own bash call) given one, and the fork's brief as a notification last.
+// AskForkTag tags the brief an ask's fork starts from: the fork point. A
+// client replaying the fork shows what follows it, the owner's
+// conversation before it behind one line (acp.replayItems sends it as a
+// session_info_update with _meta "dun/forkPoint").
+const AskForkTag = "askfork"
+
 func ForkTranscript(src, dst, brief string) error {
 	b, err := os.ReadFile(src)
 	if err != nil {
@@ -535,7 +541,7 @@ func ForkTranscript(src, dst, brief string) error {
 				Content: "The ask was made here, and the person now has it. This conversation is forked from this point to discuss it."})
 		}
 	}
-	add(agent.Entry{ID: "askfork-brief", Kind: agent.KindNotification, Content: brief})
+	add(agent.Entry{ID: "askfork-brief", Kind: agent.KindNotification, Tag: AskForkTag, Content: brief})
 	return os.WriteFile(dst, out.Bytes(), 0o600)
 }
 

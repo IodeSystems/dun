@@ -42,6 +42,8 @@ type HistoryItem struct {
 	// TitleForUser: a tool_call's line for the person watching, taken out of
 	// its arguments as the live event's is (titleforuser.go).
 	TitleForUser string `json:"title_for_user,omitempty"`
+	// Tag: a notification's entry tag (an ask fork's brief: "askfork").
+	Tag string `json:"tag,omitempty"`
 }
 
 // History returns the loaded conversation as replayable items in chronological
@@ -215,7 +217,7 @@ func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
 				continue
 			}
 			content := e.Content
-			out = append(out, HistoryItem{Kind: "notification", Content: content, Agent: NoticeAgent(content)})
+			out = append(out, HistoryItem{Kind: "notification", Content: content, Agent: NoticeAgent(content), Tag: e.Tag})
 		case kindCommand:
 			out = append(out, HistoryItem{Kind: "command", Content: e.Content})
 		}

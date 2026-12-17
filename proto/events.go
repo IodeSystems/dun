@@ -722,6 +722,9 @@ type HistoryItem struct {
 	Edits []FileEdit `json:"edits,omitempty"`
 	// TitleForUser: a tool_call's, as the live tool_call carries it.
 	TitleForUser string `json:"title_for_user,omitempty"`
+	// Tag: a notification's entry tag ("askfork": an ask fork's brief,
+	// the point it was forked at).
+	Tag string `json:"tag,omitempty"`
 }
 
 // Workspace is the worktree the session runs in.
