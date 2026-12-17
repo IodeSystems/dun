@@ -125,12 +125,18 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 		defer func() { t.req.end(ctx.Err() != nil) }()
 		defer call.close()
 		var lastU *llm.Usage
+		var priced bool
+		// price is idempotent: the round is priced before its held chunks
+		// reach the reader (below), and this defer only covers the paths
+		// that return without a flush.
+		price := func() {
+			if t.usage != nil && lastU != nil && !priced {
+				priced = true
+				t.usage(*lastU)
+			}
+		}
 		if t.usage != nil {
-			defer func() {
-				if lastU != nil {
-					t.usage(*lastU)
-				}
-			}()
+			defer price()
 		}
 		sawDone := false
 		var held []llm.StreamChunk
@@ -148,12 +154,11 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 			}
 			sawDone = sawDone || c.Done
 			if c.Done {
-				// The client's usage hook (spend, round stats) runs when the
-				// stream ends, after this chunk. A reader that stops at Done
-				// would close the turn before the round is priced, so the
-				// final chunk waits for the stream's close. Every one: a
+				// The final chunk waits for the stream's close. Every one: a
 				// stream can end twice (the finish chunk with the usage, then
-				// [DONE]), and the reader takes the usage from the first.
+				// [DONE]), and the reader takes the usage from the first. The
+				// round is priced before these held chunks are delivered
+				// below, so a reader that stops at Done finds it priced.
 				held = append(held, c)
 				continue
 			}
@@ -188,6 +193,10 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 				break
 			}
 		}
+		// Price the round before the flush below: a reader that stops at Done
+		// ends the turn and snapshots the run's cost, which would race the
+		// deferred pricing for track.mu.
+		price()
 		t.req.end(ctx.Err() != nil) // after the usage hook, before the reader sees Done
 		call.close()                // so the round's stats are written before the turn ends
 		if len(held) > 0 {

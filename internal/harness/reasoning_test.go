@@ -167,6 +167,66 @@ func TestReasoningTee_DoneWaitsForUsageHook(t *testing.T) {
 	}
 }
 
+// The round is priced before the reader can see Done, not merely before
+// the stream closes: a reader that stops at Done ends the turn and
+// snapshots the run's cost (conduct.go), which races the tee's own pricing
+// note for track.mu. The hook holds itself open until the test releases
+// it, so a Done chunk that reaches the reader while the hook has not run
+// — the ordering at fault — fails the test deterministically, and so does
+// a second call to the hook (the pricing must happen once).
+func TestReasoningTee_CostPricedBeforeDone(t *testing.T) {
+	src := make(chan llm.StreamChunk)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	var calls int32
+	var got llm.Usage
+	r := &reasoningTee{
+		LLMRunner: chanRunner(src),
+		on:        func(string) {},
+		usage: func(u llm.Usage) {
+			atomic.AddInt32(&calls, 1)
+			once.Do(func() { close(started) })
+			got = u
+			<-release
+		},
+	}
+	out, err := r.ChatStream(context.Background(), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		src <- llm.StreamChunk{Done: true, Usage: &llm.Usage{PromptTokens: 5, CompletionTokens: 3,
+			Cost: llm.Cost{Amount: 0.0123, Currency: llm.CurrencyUSD, Reported: true}}}
+		close(src) // the stream closes right after the Done chunk
+	}()
+	select {
+	case <-started:
+		// Priced before the flush: let the hook finish, then Done follows.
+		close(release)
+	case c := <-out:
+		close(release) // let the tee's goroutine finish before failing
+		t.Fatalf("the reader saw %+v before the round was priced", c)
+	}
+	var outChunks []llm.StreamChunk
+	for c := range out {
+		outChunks = append(outChunks, c)
+	}
+	want := []llm.StreamChunk{
+		{Done: true, Usage: &llm.Usage{PromptTokens: 5, CompletionTokens: 3,
+			Cost: llm.Cost{Amount: 0.0123, Currency: llm.CurrencyUSD, Reported: true}}},
+	}
+	if !reflect.DeepEqual(outChunks, want) {
+		t.Errorf("chunks changed in transit:\n got %+v\nwant %+v", outChunks, want)
+	}
+	if n := atomic.LoadInt32(&calls); n != 1 {
+		t.Errorf("the usage hook ran %d times, want once", n)
+	}
+	if got.PromptTokens != 5 || got.CompletionTokens != 3 || !got.Cost.Reported || got.Cost.Amount != 0.0123 {
+		t.Errorf("priced %+v, want the round's reported usage", got)
+	}
+}
+
 // A stream that ends twice (the finish chunk with the usage, then [DONE])
 // reaches the reader whole: holding only the last Done dropped the round's
 // usage, and agentkit's tally read 0 (e2e, 2026-11-14).
