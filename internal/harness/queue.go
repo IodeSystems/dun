@@ -13,6 +13,8 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/mcpmgr"
+
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // queuedKind is what a buffered item IS, which decides how much it is worth.
@@ -77,9 +79,9 @@ type queuedPolicy struct {
 	// prefix labels the item where it is lifted into a tool result, so the
 	// model can tell the user talking from the machinery reporting.
 	prefix string
-	// enveloped: the text carries its own label, dun's envelope
-	// ("[dun] …", inbox.go), so it has no prefix and reads the same lifted
-	// as flushed.
+	// enveloped: the text starts with the prefix already, dun's envelope
+	// ("[dun] …", inbox.go), so it reads the same lifted as flushed; the
+	// lift does not write the prefix again.
 	enveloped bool
 	// entryKind is how it is persisted once it reaches the conversation.
 	entryKind agent.EntryKind
@@ -95,11 +97,11 @@ var queuedPolicies = map[queuedKind]queuedPolicy{
 	queuedUser:         {prefix: "[user] ", entryKind: agent.KindUser, causesTurn: true},
 	queuedAside:        {prefix: "[session] ", entryKind: agent.KindNotification, causesTurn: false},
 	// dun's notices: a plan's, a peer's message, dund's word on the service
-	// (inbox.go). The text is the envelope ("[dun] …"), so no prefix: it
+	// (inbox.go). The text is the envelope ("[dun] …"), its prefix: it
 	// reads the same lifted, flushed and carried silently, never as the
 	// person's.
-	queuedNotice:      {enveloped: true, entryKind: agent.KindNotification, causesTurn: true},
-	queuedNoticeQuiet: {enveloped: true, entryKind: agent.KindNotification, causesTurn: false},
+	queuedNotice:      {prefix: plansvc.NoticeMark, enveloped: true, entryKind: agent.KindNotification, causesTurn: true},
+	queuedNoticeQuiet: {prefix: plansvc.NoticeMark, enveloped: true, entryKind: agent.KindNotification, causesTurn: false},
 }
 
 // policy returns the kind's entry in the table. An unregistered kind falls back
@@ -285,7 +287,9 @@ func (h *Harness) liftQueued(result string) string {
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
 		}
-		b.WriteString(q.policy().prefix)
+		if p := q.policy(); !p.enveloped {
+			b.WriteString(p.prefix)
+		}
 		b.WriteString(q.text)
 	}
 	return b.String()
