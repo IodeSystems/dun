@@ -65,6 +65,9 @@ type loggedSession struct {
 	Status  string   `json:"status,omitempty"`
 	State   string   `json:"state,omitempty"`
 	Clients []string `json:"clients,omitempty"`
+	// Parent is a sub-agent's hosting session, by dund's id (its own id is
+	// <parent>.<n>): the desk nests its row under its parent's.
+	Parent string `json:"parent,omitempty"`
 	// An agent's own sessions (listed.go): Listed marks one its session/list
 	// gave; InUse, one that looks open in another client (Claude Code's
 	// registry holds it, or it changed within two minutes): the desk offers

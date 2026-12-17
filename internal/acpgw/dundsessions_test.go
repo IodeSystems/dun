@@ -128,10 +128,11 @@ func TestDundSessions(t *testing.T) {
 		{"id": "idle-1", "workspace": ws, "status": "running", "last_active": at(time.Hour), "last_request": "tests", "state": "idle", "origin": map[string]any{"kind": "tui"}},
 		{"id": "saved-1", "workspace": ws, "status": "saved", "last_active": at(48 * time.Hour), "last_request": "old work"},
 		{"id": "busy-1", "workspace": ws, "status": "saved", "last_active": at(72 * time.Hour)},
+		{"id": "live-1.2", "workspace": ws, "status": "running", "last_active": at(73 * time.Hour), "parent": "live-1", "title": "Write the\nparser"},
 	})
 
 	a := getSessions(t, hs, "")
-	if a.Dund == nil || !a.Dund.Up || a.Dund.Agent != "fake" || a.Dund.Total != 5 || a.Dund.Shown != 4 || a.Dund.Asked != dundListN {
+	if a.Dund == nil || !a.Dund.Up || a.Dund.Agent != "fake" || a.Dund.Total != 6 || a.Dund.Shown != 5 || a.Dund.Asked != dundListN {
 		t.Fatalf("dund: %+v", a.Dund)
 	}
 	if r, ok := rowOf(a, "live-1"); !ok || !r.Dund || r.Agent != "fake" || r.Status != "live" || r.State != "busy" || r.Source != "IntelliJ IDEA" ||
@@ -141,8 +142,12 @@ func TestDundSessions(t *testing.T) {
 	if r, _ := rowOf(a, "idle-1"); r.Status != "idle" || r.Source != "terminal" {
 		t.Errorf("idle: %+v", r)
 	}
-	if r, _ := rowOf(a, "saved-1"); r.Status != "saved" || r.Source != "dun" || len(r.Clients) != 0 {
+	if r, _ := rowOf(a, "saved-1"); r.Status != "saved" || r.Source != "dun" || len(r.Clients) != 0 || r.Parent != "" {
 		t.Errorf("saved: %+v", r)
+	}
+	// A sub-agent's row says its parent, and its brief's first line is its title.
+	if r, _ := rowOf(a, "live-1.2"); r.Parent != "live-1" || r.Title != "Write the parser" {
+		t.Errorf("sub-agent: %+v", r)
 	}
 	n := 0
 	for _, r := range a.Sessions {
@@ -164,7 +169,7 @@ func TestDundSessions(t *testing.T) {
 
 	// Pagination: "More…" asks for more.
 	a = getSessions(t, hs, "?dund=2")
-	if a.Dund.Asked != 2 || a.Dund.Total != 5 || a.Dund.Shown != 1 { // live-1, and mine deduped
+	if a.Dund.Asked != 2 || a.Dund.Total != 6 || a.Dund.Shown != 1 { // live-1, and mine deduped
 		t.Errorf("two: %+v", a.Dund)
 	}
 	if a = getSessions(t, hs, "?dund=0"); a.Dund != nil {

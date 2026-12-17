@@ -51,6 +51,11 @@ type Row struct {
 	// Origin is the client the session started from, as dund keeps it
 	// (proto.SessionSummary.Origin); nil when dund does not know.
 	Origin *proto.ClientState `json:"origin,omitempty"`
+	// Parent is the session a sub-agent's session is hosted by, and Title
+	// its brief's first line (proto.SessionSummary.Parent, Title): the
+	// desk nests the row under its parent's. "" for any other session.
+	Parent string `json:"parent,omitempty"`
+	Title  string `json:"title,omitempty"`
 }
 
 // Live fills r's live columns from dund's summary of the session.
@@ -63,6 +68,7 @@ func (r *Row) Live(s proto.SessionSummary, now time.Time) {
 	}
 	r.Spinning = s.Spinning(now)
 	r.Origin = s.Origin
+	r.Parent, r.Title = s.Parent, s.Title
 }
 
 // StatusText is the status shown: the engine's state while it runs
