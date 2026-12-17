@@ -3,19 +3,19 @@
 // waiting on the person across the plans, each answered in place; the
 // Outbox, what would go out as the person, by destination; or one plan:
 // its steps with their marks (a step being worked opens whoever works it),
-// its owner and originator, its open asks. Signals only: no boxes, nothing
-// opens by itself; the primary action on the right. On a phone the inbox
-// and the Outbox are compact rows, each opening its ask full screen in
-// place of the list (Back returns).
+// its owner and originator, its open asks. Every ask is the one card
+// (AskCard.tsx), the live ones (an agent's permission or form held open
+// now) among them. Signals only: no boxes, nothing opens by itself; the
+// primary action on the right. On a phone the inbox and the Outbox are
+// compact rows, each opening its ask full screen in place of the list
+// (Back returns); a live one opens its session, where it is answered.
 
-import { Fragment, useRef, useState } from "react";
-import { folderName, sessionKey } from "../hosts";
+import { Fragment } from "react";
+import { folderName } from "../hosts";
 import * as store from "../store";
-import { DocumentPane } from "../artifact/DocumentPane";
-import { askCopy, askHead, kindWords } from "./askcopy";
-import { OutboxDoc } from "./OutboxDoc";
+import { kindWords } from "./askcopy";
 import { AllDun } from "./AllDun";
-import { AskAnswerBar } from "./AskAnswerBar";
+import { AskCard, openAsker } from "./AskCard";
 import { AskFullView } from "./AskFullView";
 import { useLiving, watchOf } from "./living";
 import { PlanArtifacts, StepWatch } from "./Living";
@@ -23,11 +23,7 @@ import { asksOf, isOutbox, MARK_GLYPH, markOf, outboxGroups, planName, runText, 
 import "./plans.css";
 
 /** Opens a plan's session: the desk's window when it holds it, else a session/load of it on its host. */
-export function openPlanSession(host: string, s: PlanSession, how: "new" | "tab" = "new") {
-  const key = sessionKey(host, s.agent, s.sessionId);
-  if (store.get().sessions[key]) store.reopenSession(key, how);
-  else store.resumeSession(host, s.agent, s.sessionId, s.cwd, how);
-}
+export const openPlanSession = openAsker;
 
 export function PlansWin({ view }: { view: store.PlansView }) {
   const st = store.useStore((s) => s);
@@ -59,11 +55,11 @@ function AsksInbox({ asks, plans, phone }: { asks: PlanAsk[]; plans: Plan[]; pho
   );
 }
 
-/** One ask as a phone's row: its question, its kind and its plan; a tap opens it full screen. */
+/** One ask as a phone's row: its question, its kind and its plan; a tap opens it full screen (a live one, its session). */
 export function AskRow({ a }: { a: PlanAsk }) {
   return (
     <li>
-      <button type="button" className="plRow" onClick={() => store.openAskFull(a.host, a.id)}>
+      <button type="button" className="plRow" onClick={() => (a.live ? openAsker(a.host, a, "tab") : store.openAskFull(a.host, a.id))}>
         <span className="plRowQ">{a.question || a.stepTitle}</span>
         <span className="plRowM">
           {kindWords(a)} · {a.goal || folderName(a.cwd)}
@@ -92,28 +88,12 @@ function OutboxList({ asks, phone }: { asks: PlanAsk[]; phone: boolean }) {
                 ))}
               </ul>
             ) : (
-              g.items.map((a) => <OutboxCard key={a.host + "\n" + a.id} a={a} />)
+              g.items.map((a) => <AskCard key={a.host + "\n" + a.id} a={a} />)
             )}
           </section>
         ))
       )}
     </div>
-  );
-}
-
-/** One outbox item, reviewed in place: what it answers, the draft's link or the editable text, why; Reject and Discuss on the left, Approve and send on the right. */
-export function OutboxCard({ a }: { a: PlanAsk }) {
-  const [said, setSaid] = useState("");
-  const saveRef = useRef<(() => Promise<void>) | undefined>(undefined);
-  const head = askHead(a);
-  return (
-    <section className={"plAsk" + (said ? " done" : "")} aria-label={head}>
-      <button type="button" className="plAskHead" onClick={() => store.openAskFull(a.host, a.id)} title="Open it full screen">
-        {head}
-      </button>
-      {!said && <OutboxDoc a={a} saveRef={saveRef} />}
-      <AskAnswerBar a={a} onSent={setSaid} onDiscuss={a.noFork ? undefined : () => store.openAskFull(a.host, a.id)} beforeApprove={() => saveRef.current?.() ?? Promise.resolve()} />
-    </section>
   );
 }
 
@@ -206,29 +186,6 @@ export function stepOpens(p: Plan, s: { status: string; owner?: string }): { ope
     tip: child ? `sub-agent ${child} works it, in the owner's session: open it` : "the owner works it: open its session",
   };
 }
-
-/** One ask, answered in place; its header opens it full screen, with the discussion beside it. */
-export function AskCard({ a }: { a: PlanAsk }) {
-  const [pick, setPick] = useState<number | undefined>();
-  const [said, setSaid] = useState("");
-  const head = askHead(a);
-  const copy = askCopy(a);
-  return (
-    <section className={"plAsk" + (said ? " done" : "")} aria-label={head}>
-      <button type="button" className="plAskHead" onClick={() => store.openAskFull(a.host, a.id)} title={a.noFork ? "Open it full screen. " + a.noFork : "Open it full screen, with a discussion beside it"}>
-        {head}
-      </button>
-      {!said && (
-        <>
-          <p className="plQ">{a.question}</p>
-          {copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={a.kind === "choose" ? setPick : undefined} />}
-        </>
-      )}
-      <AskAnswerBar a={a} pick={pick} onSent={setSaid} />
-    </section>
-  );
-}
-
 
 /** Above an originator's composer: one quiet line when plans it spawned wait on the person; one ask opens full screen, more the Asks. */
 export function OriginAsks({ asks }: { asks: PlanAsk[] }) {

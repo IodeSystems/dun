@@ -1,17 +1,15 @@
 // An ask full screen (Carl 2026-12-16: "Opening up the ask, it's
-// controlled document and chat with the forked session"): its working
-// copy large beside the discussion with the ask's fork, a session the
-// owner's plan forked to revise it; the step's context quiet under the
-// document; the answer along the bottom. The fork is made only when the
-// person asks to discuss (Discuss, the phone's Chat tab or its first
-// message; POST /plans/fork): opening an ask makes no session. One it
-// already has is shown at once. The document follows the fork's
-// revisions: /plans is read every LIVE_MS while it shows. An ask with no
-// discussion (noFork: its owner is not dun) says why where the chat would be.
+// controlled document and chat"): its document large beside the chat of
+// the session that asked (docs/decisions.md "One ask": discussing an ask
+// is talking to its session, no fork); the step's context quiet under the
+// document; the answer along the bottom. The session's chat is loaded
+// only when the person asks to discuss (Discuss, the phone's Chat tab or
+// its first message). /plans is read every LIVE_MS while it shows: an
+// answer elsewhere closes it here, and an outbox item's revisions show.
 //
 // On a phone (Carl 2026-12-17): the Artifact and Chat tabs
 // (ArtifactView); a tap on a passage quotes it into the one composer; Send
-// goes to the discussion with the quote, its anchor (file, revision,
+// goes to the asking session with the quote, its anchor (file, revision,
 // lines) in the message's _meta "dun/anchor", and turns to Chat. The
 // quoted passages keep a quiet marker, outdated once a revision changes them.
 
@@ -26,12 +24,12 @@ import * as store from "../store";
 import { AskAnswerBar } from "./AskAnswerBar";
 import { askCopy, askHead } from "./askcopy";
 import { OutboxDoc } from "./OutboxDoc";
-import { filePath, forkAsk, isOutbox, MARK_GLYPH, markOf, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
+import { filePath, isOutbox, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
 
-/** How often the open view reads /plans again: the fork's revisions show at this pace. */
+/** How often the open view reads /plans again: an answer elsewhere, or a revision, shows at this pace. */
 export const LIVE_MS = 3_000;
 
-/** A passage quoted into an ask's discussion: where it was, and its words then. */
+/** A passage quoted into the asking session's chat: where it was, and its words then. */
 export interface Anchor {
   file: string;
   rev: number;
@@ -63,7 +61,6 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
   const [pick, setPick] = useState<number | undefined>();
   const [said, setSaid] = useState("");
   const [skey, setSkey] = useState<string | undefined>();
-  const [forkErr, setForkErr] = useState("");
   const [tab, setTab] = useState<ArtifactTab>("artifact");
   const [draft, setDraft] = useState("");
   const [quote, setQuote] = useState<Passage | undefined>();
@@ -80,21 +77,15 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
     return () => clearInterval(t);
   }, [host]);
 
-  // The discussion: the ask's fork, made (or reopened) only when asked for.
+  // The discussion: the asking session's chat, loaded only when asked for.
   const discuss = useCallback(() => {
     const x = last.current;
-    if (forked.current || !x || x.noFork) return;
+    if (forked.current || !x) return;
     forked.current = true;
     setAsked(true);
-    const attach = (f: { agent: string; sessionId: string; cwd: string }) => setSkey(store.attachSession(host, f.agent, f.sessionId, f.cwd));
-    if (x.fork) attach(x.fork);
-    else forkAsk(host, id).then(attach, (e) => setForkErr(String(e.message || e)));
-  }, [host, id]);
-  // One the ask has already is shown beside it at once: no session is made.
-  useEffect(() => {
-    if (!phone && a?.fork) discuss();
-  }, [phone, a?.fork, discuss]);
-  // A message written before the fork was there goes once it is.
+    setSkey(store.attachSession(host, x.agent, x.sessionId, x.cwd));
+  }, [host]);
+  // A message written before the session was loaded goes once it is.
   useEffect(() => {
     if (pending && skey && held) {
       store.send(skey, "", [pending]);
@@ -118,7 +109,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
     if (t === "chat") discuss();
   };
   const submit = () => {
-    if (!draft.trim() || a.noFork) return;
+    if (!draft.trim()) return;
     const anchor = quote && copy && copy.kind !== "images" ? { file, rev: copy.rev, from: quote.from, to: quote.to, quote: quote.text } : undefined;
     if (anchor) anchors.set(akey, [...(anchors.get(akey) ?? []), anchor]);
     const block = quoteBlock(draft, anchor);
@@ -139,7 +130,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
   ) : copy ? (
     <>
       {phone && <p className="plBigQ">{a.question}</p>}
-      <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={a.kind === "choose" && !closed ? setPick : undefined} onQuote={onQuote} marks={marks} />
+      <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) && !closed ? setPick : undefined} onQuote={onQuote} marks={marks} />
     </>
   ) : (
     <p className="plBigQ">{a.question}</p>
@@ -150,10 +141,10 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
       {!phone && copy && !isOutbox(a) && <p className="plQ">{a.question}</p>}
       {closed ? (
         <p className="plSaid" role="status">
-          This ask is closed{said ? ": " + said : ""}. The discussion stays open.
+          This ask is closed{said ? ": " + said : ""}. Its session's chat stays open.
         </p>
       ) : (
-        <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={a.noFork ? undefined : () => (phone ? openTab("chat") : discuss())} beforeApprove={() => saveRef.current?.() ?? Promise.resolve()} />
+        <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={() => (phone ? openTab("chat") : discuss())} beforeApprove={() => saveRef.current?.() ?? Promise.resolve()} />
       )}
     </div>
   );
@@ -175,17 +166,16 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
       )}
       <div className="artComposeRow">
         <label className="sr" htmlFor={"aq-" + a.id}>
-          {quote ? "Reply about this passage" : "Message the discussion"}
+          {quote ? "Reply about this passage" : "Message the session that asked"}
         </label>
         <textarea
           id={"aq-" + a.id}
           rows={1}
           value={draft}
-          disabled={!!a.noFork}
-          placeholder={a.noFork ? "No discussion here" : quote ? "Reply about this passage…" : "Talk it over…"}
+          placeholder={quote ? "Reply about this passage…" : "Talk it over…"}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button type="submit" className="artSend" aria-label="Send to the discussion" disabled={!draft.trim() || !!a.noFork}>
+        <button type="submit" className="artSend" aria-label="Send to the session that asked" disabled={!draft.trim()}>
           ↑
         </button>
       </div>
@@ -200,8 +190,8 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
         <ChatPane
           skey={skey}
           bare={phone}
-          waiting={a.noFork || forkErr || "Opening the discussion…"}
-          onStart={!phone && !a.noFork && !asked && !forkErr ? discuss : undefined}
+          waiting="Opening the session that asked…"
+          onStart={!phone && !asked ? discuss : undefined}
         />
       }
       bar={bar}

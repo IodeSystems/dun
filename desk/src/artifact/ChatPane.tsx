@@ -1,10 +1,10 @@
 // A session's conversation drawn inside another view as its discussion (an
-// ask's full screen, artifact/ArtifactView.tsx): the desk's own session
-// rendering (tiles/SessionTile.tsx) in its discussion mode, part of the
-// view and not a window in it: no plan line, no composer's bar, the
-// conversation it was forked from folded. bare: no composer (the phone's
-// view has its own, one for both tabs). Before there is a session: start,
-// when the view offers it (the fork is made only then), or a word why not.
+// ask's full screen, artifact/ArtifactView.tsx: the session that asked):
+// the desk's own session rendering (tiles/SessionTile.tsx) in its
+// discussion mode, part of the view and not a window in it: no plan line,
+// no composer's bar. bare: no composer (the phone's view has its own, one
+// for both tabs). Before it is loaded: start, when the view offers it (it
+// is loaded only then), or a word why not.
 
 import * as store from "../store";
 import { SessionTile } from "../tiles/SessionTile";
@@ -17,12 +17,12 @@ export function ChatPane({ skey, waiting, bare, onStart }: { skey?: string; wait
         <SessionTile skey={skey} discussion bare={bare} />
       ) : onStart ? (
         <p className="chatWait">
-          <button type="button" className="docLink chatStart" onClick={onStart} title="Talk it over with a copy of its owner, forked at the ask">
+          <button type="button" className="docLink chatStart" onClick={onStart} title="Talk it over with the session that asked">
             Discuss
           </button>
         </p>
       ) : (
-        <p className="chatWait muted">{waiting ?? "Opening the discussion…"}</p>
+        <p className="chatWait muted">{waiting ?? "Opening the session…"}</p>
       )}
     </div>
   );
