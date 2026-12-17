@@ -88,14 +88,17 @@ internal/harness/agentlimits.go; docs/sessions.md "One level, and limits".
   runs at once, over every originator. A delivery to an owner past it (its
   kickoff, an answered ask, a scheduled message) waits in dund's queue, and
   the owner starts when a slot frees, oldest first (docs/sessions.md
-  "Running plan owners"). The person's own sessions are never queued, nor
-  is the person's own message to an owner. Open plans have no cap: an
-  owner asleep is files, not a process (Carl 2026-12-16; it replaced
-  `agents.owners`, decisions.md "Plan capacity"). Read by dund, from the
+  "The queue"). One owner works in a folder at a time unless `--worktree`.
+  The person's own sessions are never queued, nor is the person's own
+  message to an owner. Open plans have no cap: an owner asleep is files,
+  not a process (Carl 2026-12-16; it replaced `agents.owners`,
+  decisions.md "Tasks: one package, two hosts"). Read by dund, from the
   file and dund's env, at each start: `dun nudges set plans.running 6`
-  takes effect at the next owner start, no restart.
+  takes effect at the next owner start, no restart. The rules are
+  `internal/tasksvc`'s; the default is `tasksvc.DefaultRunning`.
 - `plans.budget` (200 cents, `DUN_PLANS_BUDGET`, 0 none): a spawned plan's
-  spend budget when `dunctl plan spawn` gives no `--budget`. $2: modest, a
+  or task's spend budget when `dunctl plan spawn` or `dunctl task create`
+  gives no `--budget` (docs/sessions.md "Budgets"). $2: modest, a
   few hours of a mid-priced model's work on a small plan. The spend is the
   cost the gateway reports, which dun meters (internal/spendmeter); dun
   prices nothing itself, so a model that reports no cost cannot trip it
@@ -164,7 +167,7 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 | `plan-advance` | off | [plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step | a plan change leaves the parent with no [>] step and one is ready | `handoff` 1 (`DUN_PLAN_HANDOFF`; 0 drops the hand-off sentence) (`DUN_PLAN_ADVANCE=0` off) | advance.go |
 | `conduct` | off | [conduct] a step's report with dun's join of it (check, files, deviations) and how to close or reopen; every step closed: verify the goal | --conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends | `max` 1 agents (`DUN_CONDUCT_MAX`; clamped to `agents.max`; in a shared tree only steps whose `files:` do not overlap run at once) (`DUN_CONDUCT=1` on) | conduct.go |
 | `agents` | limit | queued: N running (limit M), the queued start; K more sub-agents finished: dunctl agent ls; the budget refusal | a sub-agent spawn (dunctl agent run, the agent tool, the conductor); a parent turn's sub-agent notices | `max` 2 agents (`DUN_AGENTS_MAX`), `notice_chars` 4000 chars (`DUN_AGENTS_NOTICE_CHARS`), `budget` 0 tokens (`DUN_AGENTS_BUDGET`), `heartbeat` 5 minutes (`DUN_AGENTS_HEARTBEAT`, 1 to 60), `idle_open` 120 seconds (`DUN_AGENTS_IDLE_OPEN`, 0 off) | agentlimits.go, childmon.go |
-| `plans` | limit | (no model text) a plan owner past `running`, or in a folder another owner works in, is queued (the desk's plan row: queued) and starts when a slot frees; a plan whose spend reaches its budget pauses and asks you | a plan owner's first message, an answered ask, a scheduled message; its reported spend reaching its budget | `running` 3 sessions (`DUN_PLANS_RUNNING`, 0 read as 1), `budget` 200 cents (`DUN_PLANS_BUDGET`, 0 none) | dund planslots.go, planspawn.go |
+| `plans` | limit | (no model text) a plan owner past `running`, or in a folder another owner works in, is queued (the desk's plan row: queued) and starts when a slot frees; a plan whose spend reaches its budget pauses and asks you | a plan owner's first message, an answered ask, a scheduled message; its reported spend reaching its budget | `running` 3 sessions (`DUN_PLANS_RUNNING`, 0 read as 1), `budget` 200 cents (`DUN_PLANS_BUDGET`, 0 none) | tasksvc (queue.go, budget.go), dund planslots.go, planspawn.go |
 | `jobs` | limit | [jobs] it stayed in the foreground past its wait: N background jobs were running | a command outlives its wait at the limit | `max` 8 jobs (`DUN_JOBS_MAX`), `heartbeat` 5 minutes (`DUN_JOBS_HEARTBEAT`, 1 to 60) | agentlimits.go, childmon.go |
 | `memory-trigger` | off | (no model text) runs the memory fork; the person sees a line | a turn's words call for memory | - | memtrigger.go |
 | `overflow-hint` | fixed | your last response was cut off: the request ran out of context, or the response reached the output token cap (agentkit's finish reason and `MaxTokens` pick which) | a response cut for length; the retry carries it | - | overflow.go |

@@ -1293,25 +1293,36 @@ steps can run at once too; a merge conflict handed back as a reopen.
 ## Spawned plan owners
 
 (Carl 2026-12-16, aw4 i_1ma0rwrba00jpkcfb2j31h: many plans, each owned by
-a session and driven to completion. `internal/harness/planspawn.go`,
-`internal/dund/planowners.go`, `cmd/dun/planspawn.go`.) One plan per
-session stays the rule; what is new is starting a session for a plan.
+a session and driven to completion. The rules are `internal/tasksvc`'s, the
+task layer both hosts run (decisions.md "Tasks: one package, two hosts");
+dund's host code is `internal/dund/planowners.go` and `planslots.go`, the
+engine's `internal/harness/planspawn.go` and `cmd/dun/planspawn.go`.) One
+plan per session stays the rule; what is new is starting a session for a
+plan.
 
 ```
-dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P]   the model's
-/plan spawn <plan.md> [--folder DIR] [--model M] [--profile P]          the person's (any client: TUI, desk)
+dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P] [--budget $] [--worktree]   the model's
+/plan spawn <plan.md> [--folder DIR] [--model M] [--profile P] [--budget $] [--worktree]          the person's (any client: TUI, desk)
 ```
 
 - **The spawn.** The engine checks the plan as `plan import` does (every
   problem at once, nothing spawned) and asks dund (peer op `plan_spawn`).
-  dund creates the session with the `Create` every new session takes, in
-  `--folder` (default: the spawner's workspace), then sends it what a
-  person would: the control `plan-owner` (who spawned it; the owner keeps
-  it in `<session>.owner.json`), `plan-import` (the plan), `until` (`plan
-  turns N`, N = 4 a step, 20 to 200) and a kickoff message (`[plan owner]
-  You own this session's plan …`). No `--plan` flag: it stays in the
-  registry's args, and a restart would import it again into a session
-  whose plan has steps.
+  dund registers the session on a transcript of its own in `--folder`
+  (default: the spawner's workspace), with no engine yet, and queues for
+  it what a person would send (`tasksvc.StartCommands`): the control
+  `plan-owner` (who spawned it, and the task's step for a task; the owner
+  keeps it in `<session>.owner.json`), `plan-import` (the plan), `until`
+  (`plan turns N`, N = 4 a step, 20 to 200) and a one-line kickoff
+  (`[plan owner] Your plan is this session's ($DUN_PLAN): carry it out to
+  completion.`). They go when it has a running slot (The queue, below).
+  Spawning 16 at once is 16 registrations. No `--plan` flag: it stays in
+  the registry's args, and a restart would import it again.
+- **Its purpose is in its system prompt**, not only in the kickoff (Carl:
+  compaction must not drop it). `plan-owner` gives the session a fixed
+  section, set once at the spawn so the prompt's prefix stays
+  cache-stable: `# You own this session's plan ($DUN_PLAN)` (or the task),
+  who spawned it, then `tasksvc.Instructions` (plansvc's strategies and
+  the owner's part, the MCP server's instructions) in dunctl's words.
 - **The originator** is recorded in dund's registry (`spawned_by`,
   `SessionSummary.SpawnedBy`): the spawning session's id, or `you` when
   the person typed `/plan spawn`. `dunctl plan spawn` is always the
@@ -1322,39 +1333,114 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P]   the mod
   apply. The owner closes its own steps with `dunctl plan close` when
   their checks pass, as any session does (Carl 2026-12-16, decisions.md
   "Plan owners close their own plans"): no originator confirms.
-- **It tells the originator** (`plan_report`), once each (keyed and kept
-  in the sidecar, so a resumed engine does not repeat it): the plan done
-  (every step done or dropped); a step blocked on someone (`blocked by`
-  you, a name, anything not `step N` or `child N`; none given waits on the
-  person unless a child owns the step); and its `/until` run stopped short
-  (stall, turn cap, a failed turn; an interrupt is the person's, who is
-  there). The plan-change hook (`planChanged`) finds the first two, the
-  engine's until step the third. The delivery is dund's scheduler, an
-  entry due now `--to` the originator: the message `[scheduled 14:02 from
-  session <owner> for 14:02] [plan] done: <goal> · 5 of 5 steps closed`
-  wakes an originator the idle reaper stopped, as `/schedule --to` would.
-  No new channel. For the person nothing is sent: the owner's session
-  shows the line (a `plan` notification), and the desk's Plans list (to
-  come) shows "blocked on you".
+- **It tells the originator** (`plan_report`, `tasksvc.Report` through the
+  host's Waker), once each (keyed and kept in the sidecar, so a resumed
+  engine does not repeat it): the plan done (every step done or dropped);
+  a step blocked on someone (`blocked by` you, a name, anything not `step
+  N` or `child N`; none given waits on the person unless a child owns the
+  step); and its `/until` run stopped short (stall, turn cap, a failed
+  turn; an interrupt is the person's, who is there). The delivery is
+  dund's scheduler, an entry due now `--to` the originator: the message
+  `[scheduled 14:02 from session <owner> for 14:02] [plan] done: <goal> ·
+  5 of 5 steps closed` wakes an originator the idle reaper stopped, as
+  `/schedule --to` would. No new channel. For the person nothing is sent:
+  the owner's session shows the line, and the desk's Plans list shows it.
 - **Confinement.** The owner runs at the spawner's isolation profile
   (`internal/isoprofile`) or a stricter `--profile`; a looser one is
   refused, from the person's `/plan spawn` too (widening a session is the
   gateway's confirmed change, not a spawn). dund copies the spawner's
   `--docker`, `--docker-network` and `--data`, and its `--model` and
-  `--url` unless `--model` is given. A sub-agent does not spawn owners.
-- **The cap.** `agents.max` is per session (sub-agents) and sessions had
-  no cap, so `agents.owners` (default 2, `DUN_AGENTS_OWNERS`; docs/nudges.md)
-  bounds the open owners of one originator: an owner counts while its plan
-  has a step not closed (or none imported yet). dund counts and creates
-  under one lock; past it the spawn is refused with how to free a place.
-- **Not yet** (the issue's item 4): scheduled plan checks, and watches.
-  The desk's Plans list is built (docs/dun-acp.md "Plans and asks in the
-  desk").
+  `--url` unless `--model` is given (`tasksvc.OwnerArgs`). A sub-agent does
+  not spawn owners.
+- **No cap on open plans.** An owner asleep is its files, not a process;
+  what is capped is the owners running at once (the queue) and their
+  spend (budgets). The old `agents.owners` (2 open owners per originator)
+  is gone (decisions.md "Tasks: one package, two hosts").
+
+## Tasks
+
+(aw4 i_1ma11v0ca0qw7j866cyq3x. `internal/tasksvc/task.go`,
+`internal/harness/planspawn.go` TaskCreate.) A task is a one-goal plan
+owned by a new session: the same machinery as plan spawn, which stays.
+
+```
+dunctl task create "<title>" [--done-when "<check>"] [--context file|-] [--folder DIR] [--model M] [--budget $] [--profile P] [--worktree]
+/task new "<title>" [the same flags; --context a file]
+```
+
+- **The plan.** `# Plan: <title>`, one step `1` with the title, the
+  done-when (default: the person approves the account of what was done)
+  and the context as its body (`tasksvc.TaskPlan`). The owner may break
+  it into steps: `plan add` each and give the task their ids as its needs,
+  so it closes last.
+- **The ratchet.** The task is done only when its done-when passes. A
+  done-when with a backticked command is checked by the close, as any
+  step's. One with none is the person's to judge: the close of step 1 is
+  refused (`tasksvc.Ratchet`, in the engine's `engineHost.Refuse`, and
+  `plansvc.Service.Guard` for a gateway's plans) until the step's body
+  holds the person's approval, an approve ask's answer (`Answer from you
+  (asked …): you approved …`). The owner writes its account to a file and
+  asks: `dunctl plan ask 1 "Is this task done?" --doc account.md`.
+- **The tools.** `task_create`, `task_show` and `task_answer` are defined
+  in the package beside plansvc's plan tools (`tasksvc.Tools`, `Call` on a
+  `TaskHost`), with one instructions text, so dund's MCP socket and
+  dun-acp mount the same definitions. dund is a TaskHost (`CreateTask` as
+  the person, `ListTasks`, `AnswerTask`).
+
+## The queue
+
+(Carl 2026-12-16: "collect my obligations on slack, and end up with 16
+tasks that need resolving". `tasksvc.Queue`, dund's `planslots.go`.)
+
+- **A slot is a running engine.** `plans.running` (3, docs/nudges.md)
+  owners run at once, over every originator. A delivery to an owner with
+  no running engine (its first commands, an answered ask, a scheduled or a
+  peer's message) is kept in the session's queued commands, in the
+  registry, and the owner waits; when a slot frees the waiting owners
+  start oldest first, and each one's queued commands go in order. The
+  person's own word to an owner (a client's message) is never queued, nor
+  is a session that is not an owner.
+- **The folder lock.** One working owner per folder: an owner whose folder
+  has another owner running waits, unless one of the two works in a git
+  worktree of its own (`--worktree`).
+- **The idle rule** (`tasksvc.Activity.Idle`): an owner has nothing left
+  to do by itself when no turn, question, job or sub-agent is under way,
+  no message written to it is unread, nothing waits to reach it, and no
+  `/until` run is under way (it is blocked, done, or its run stopped).
+- **The yield rule.** An idle owner gives its slot back at once when
+  another waits (dund stops its engine; the next delivery starts it
+  again); with nobody waiting it runs on until the idle reaper, as any
+  session. A paused owner always gives it back once idle.
+- A restart finds the owners that were waiting (work queued, or a run
+  owed its next turn) and queues them again, oldest session first.
+
+## Budgets
+
+(`tasksvc.Budget`, dund's `planslots.go` budgetTrip and budgetAnswer.)
+
+- **The budget** is `--budget` (`$2`, `2.50`, `0` none) or `plans.budget`
+  ($2). The spend is the cost the gateway reports (`proto.Spend`); dun
+  prices nothing itself.
+- **It trips only on reported spend.** At the budget the plan pauses: its
+  `/until` run is turned off (the turn in flight ends as usual), its
+  deliveries wait, its engine gives its slot back once idle, and an ask
+  goes to the person. A model that reports no cost cannot trip it: the
+  plan's row says "spend unknown".
+- **The ask** (dund's own, not a step's: `Budget`, step `budget`; no
+  discussion) has three options: **Add $X** (the budget it was spawned
+  with: the budget grows by it and the plan goes on), **Stop the plan** (it
+  does no more work, its run ends, its steps stay as they are, and its
+  originator is told), **Keep going this once** (it goes on until it next
+  gives its slot back; past the budget, its next start asks again).
+- **The desk** shows a plan row's run in plain words after its progress:
+  "queued", "paused" (or "stopped"), "spend unknown"; the spend against
+  the budget in its tooltip.
 
 ## Asks on plan steps
 
 (aw4 i_1ma0rwrba00jpkcfb2j31h item 3, i_1ma0ssd3ea1nmnc05gctdc items 1
-and 3. `internal/harness/planask.go`, `internal/dund/planasks.go`,
+and 3. The store and the answer's flow are `internal/tasksvc/asks.go`;
+`internal/harness/planask.go`, `internal/dund/planasks.go`,
 `cmd/dun/planask.go`, `proto/planasks.go`.) A session that needs the
 person on a plan step asks on the step and keeps working; it does not hold
 its turn as `dunctl ask` does.

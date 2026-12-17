@@ -8836,3 +8836,53 @@ implementation (no copy pasta)".
   watches, the running queue, budgets, the folder lock), a sibling package
   over plansvc, so that dund's planowners.go and planasks.go become host
   code over it.
+
+## Tasks: one package, two hosts (Carl 2026-12-17)
+
+aw4 i_1ma11v0ca0qw7j866cyq3x, step 2. Carl: "Dund would have this
+functionality, but it would also be imported into dun-acp so it can be
+exposed to other harnesses -- it would be nice if it was the same
+implementation (no copy pasta)." So the task layer is one package,
+internal/tasksvc, over plansvc, and nothing moves out of dund: dund is its
+first host, and dun-acp hosts the same code next, for ACP agents.
+
+- **What is the package's**: plan owners (the spawn's checks and args,
+  their first commands, the report), the durable ask store and the
+  answer's flow (Asks, behind plansvc.AskKeeper; the fork's data side),
+  the running queue (the held and waiting owners, oldest first; admission
+  under `plans.running` and the folder lock, an owner in its own worktree
+  exempt; the yield and idle rules), the budget (the trip on reported
+  cost only, "spend unknown" otherwise, the three-option ask and what each
+  option does), tasks and their ratchet, and the task tools with the one
+  instructions text.
+- **What stays the host's**: dund's engine start and stop, the reaper,
+  the registry, its config knobs, delivery through its scheduler, and the
+  fork's session creation. The host interfaces are small and named for
+  what the package asks, so dun-acp can give them with no dund present:
+  Engines (StartOwner, StopOwner), Writer (WriteCommands), Feed
+  (OwnersNow), Waker (WakeSession), Approver (AskPerson), State
+  (ReadState, WriteState), plansvc's Runner; TaskHost for the tools.
+- **The cap of 2 open plans was a builder default, not Carl's decision.**
+  `agents.owners` (2 per originator, refused past it) came in with plan
+  spawn because sessions had no cap; Carl's use case is the other way:
+  "collect my obligations on slack, and end up with 16 tasks that need
+  resolving". So open plans have no cap (an owner asleep is files), and
+  what is bounded is the owners running at once (`plans.running`, 3,
+  queued past it) and their spend (`plans.budget`, $2). This replaces the
+  "A cap, because sessions had none" point of "Plan owners close their
+  own plans" above.
+- **The purpose is in the system prompt.** Carl wants an owner's purpose
+  and strategies where compaction cannot drop them: a fixed section of
+  dun's system prompt for a session that owns a plan or a task, the same
+  text as the MCP instructions (`tasksvc.Instructions`: plansvc.Strategies
+  and the owner's part), set once at the spawn so the prefix stays
+  cache-stable. The kickoff is one line.
+- **A task is a one-goal plan** owned by a new session, the same machinery
+  as plan spawn, and the owner may break it into steps. **The ratchet**: it
+  is done only when its done-when passes; with no command in it, the
+  person approves the account through an approve ask, and the close is
+  refused until they have.
+- **The budget asks, it does not kill.** At the budget the plan pauses and
+  the person chooses: add to it, stop the plan, or keep going this once.
+  A cost dun cannot see (a local model) never trips it; the desk says
+  "spend unknown" so the person knows the budget does not hold there.

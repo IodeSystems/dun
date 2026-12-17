@@ -56,8 +56,8 @@ done when: ` + "`true`" + `
 
 // dunctl plan spawn: the plan is checked here, the owner runs in this
 // session's folder at this session's isolation profile (or a stricter one,
-// never a looser one), under /until plan, and agents.owners is the cap
-// dund holds it to. The person's /plan spawn says so (Person).
+// never a looser one), under /until plan; open plans have no cap. The
+// person's /plan spawn says so (Person).
 func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
 	balanced, err := isoprofile.Lookup("balanced")
 	if err != nil {
