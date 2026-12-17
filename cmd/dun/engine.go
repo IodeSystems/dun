@@ -50,7 +50,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 	in.setInterrupt(interruptCmd)
 	startup := startupDone(cc.sessionFile, em.emit, os.Stderr) // the ledger: log, session file, clients (timings.go)
 	em.emit(&proto.Ready{Version: buildinfo.Version, Tools: h.ToolNames(), Servers: enginecmd.ServersProto(h.Servers()),
-		Hint: withToolWarnings(enginecmd.ServerHint(h.Servers())), Startup: startup})
+		Hint: withToolWarnings(enginecmd.ServerHint(h.Servers())), Startup: startup, HostsAgents: h.HostsChildren()})
 	em.emit(catalogEvent(h))
 	em.emit(settingsEvent())
 	em.emit(commandsEvent(h))

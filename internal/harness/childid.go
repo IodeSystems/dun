@@ -172,3 +172,7 @@ func (h *Harness) AgentInterrupt(n int) bool {
 	sa.mu.Unlock()
 	return ch.Interrupt("")
 }
+
+// HostsChildren: this session's sub-agents are sessions of their own
+// (Config.Host), for the engine's ready (proto.Ready.HostsAgents).
+func (h *Harness) HostsChildren() bool { return h.cfg.Host != nil }

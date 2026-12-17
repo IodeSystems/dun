@@ -158,7 +158,7 @@ func TestPlanList_TrackedSteps(t *testing.T) {
 	}
 	owned, ok := openPlan(svc, rep.ID)
 	if !ok || !slices.Equal(owned.Tracked, []proto.TrackedStep{
-		{Step: "2", Title: "Draft", Status: "doing", Move: proto.MoveAgent, Worker: rep.ID, Child: "child 1", Parent: from.id + "#2"}}) {
+		{Step: "2", Title: "Draft", Status: "doing", Move: proto.MoveAgent, Worker: rep.ID + ".1", Parent: from.id + "#2"}}) {
 		t.Fatalf("owner's: %+v", owned.Tracked)
 	}
 

@@ -72,6 +72,7 @@ func (s *session) adopt(eng Engine, h proto.LinkHello, build string) {
 	}
 	s.actMu.Lock()
 	s.stale, s.live, s.moving = why, false, false
+	s.hostsAgents = build == "" || h.Version == build // of its own build, it hosts its sub-agents' sessions
 	s.actMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()

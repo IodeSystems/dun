@@ -2,6 +2,7 @@ package plansvc
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -87,7 +88,7 @@ func StepMove(n *taskgraph.Node, ask string, scheduled bool) string {
 
 // Tracked is g's tracked steps, in its order (TrackedStep): each one's
 // track title, status, move, worker (a delegated step's owner, else
-// o.Plan; Child when an engine child works it) and its parent in g (the
+// o.Plan, or <o.Plan>.<n> when its sub-agent n works it) and its parent in g (the
 // nearest tracked step that needs it, through steps not tracked).
 func Tracked(g *taskgraph.Graph, o TrackOpts) []proto.TrackedStep {
 	if g == nil {
@@ -142,8 +143,13 @@ func Tracked(g *taskgraph.Graph, o TrackOpts) []proto.TrackedStep {
 		sched := o.Scheduled != nil && worker != "" && o.Scheduled(worker)
 		t := proto.TrackedStep{Step: n.ID, Title: planfile.TrackTitle(n), Status: StepStatus(n.Status),
 			Move: StepMove(n, o.Asks[n.ID], sched), Worker: worker, Parent: parent(n.ID)}
-		if worker == o.Plan {
-			t.Child = childOwner(n.Owner)
+		if worker == o.Plan && o.Plan != "" {
+			// A sub-agent works it: its own session, <plan>.<n>.
+			if c := childOwner(n.Owner); c != "" {
+				if k, err := strconv.Atoi(strings.TrimPrefix(c, "child ")); err == nil && k > 0 {
+					t.Worker = proto.ChildSession(o.Plan, k)
+				}
+			}
 		}
 		out = append(out, t)
 	}

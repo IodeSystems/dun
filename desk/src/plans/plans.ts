@@ -76,9 +76,8 @@ export interface TrackedStep {
   status: StepStatus;
   move?: Move;
   worker?: string;
+  /** A sub-agent's is its own session, "<session>.<n>". */
   workerSession?: PlanSession;
-  /** "child 2": the engine child in worker's session that works it. */
-  child?: string;
   parent?: string;
 }
 

@@ -489,7 +489,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	}))
 	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) {
 		d := stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort, skills: p.Skill, profile: p.Profile}
-		if b, err := tasksvc.ParseBudget(p.Budget); err != nil {
+		if b, err := plansvc.ParseBudget(p.Budget); err != nil {
 			return "", err
 		} else if b != nil {
 			d.budget = *b

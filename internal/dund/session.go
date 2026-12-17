@@ -144,6 +144,10 @@ type session struct {
 	// follow it alone. Until then (an engine from before turn_state) they
 	// are inferred from turn, done, error, ask, mount and answered.
 	turnStated bool
+	// hostsAgents: the engine takes commands for its sub-agents' sessions
+	// (proto.Ready.HostsAgents; hosted.go). One dund spawned is of its
+	// build; an adopted one says so in its ready, or by its build. actMu.
+	hostsAgents bool
 	// ask is the open ask_user question (nil for a mount question): a
 	// restart does not wait for it, it is saved and shown again (restored).
 	ask *proto.Ask
@@ -239,6 +243,7 @@ func (s *session) track(ev proto.Event) {
 		if p.Version != "" {
 			s.engBuild = p.Version
 		}
+		s.hostsAgents = p.HostsAgents
 	case *proto.TurnState:
 		s.turnStated = true
 		s.inTurn = p.Phase != proto.PhaseIdle
@@ -982,6 +987,9 @@ func (s *session) attach(eng Engine, sc *bufio.Scanner) {
 	s.running, s.stopping, s.gaveUp = true, false, false
 	s.svc.planHeld(s, true) // a plan owner's engine holds a running slot
 	s.setEngBuild(eng)
+	s.actMu.Lock()
+	s.hostsAgents = true // of dund's own build; its ready says it again
+	s.actMu.Unlock()
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "started"}))
 	go s.readEvents(eng, s.engDone, sc, s.historyReason())
 	if _, linked := eng.(*linkEngine); linked {
