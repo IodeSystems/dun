@@ -37,6 +37,11 @@ type State struct {
 	// Channels is 3 when Channel was written with three channels; a "beta"
 	// without it is from before them, and means unstable (normalize).
 	Channels int `json:"channels,omitempty"`
+	// FromOldBeta: Channel came from the old "beta" (the dev builds), and
+	// nothing has chosen a channel since (SetChannel clears it): an old
+	// update unit's --channel beta is still its word for unstable
+	// (OldBetaUnit). For the transition; dropped with the old beta tag.
+	FromOldBeta bool `json:"from_old_beta,omitempty"`
 	// The newest unstable manifest seen, and the newest beta-channel (rc)
 	// manifest, each kept apart from the release's: neither raises the
 	// release's replay floor, nor the release theirs.
@@ -72,7 +77,7 @@ func loadRawState(path string) State {
 // unstable one. Nothing is written; the next save writes it so.
 func normalize(s State) State {
 	if s.Channel == legacyUnstableChannel && s.Channels != channelsScheme {
-		s.Channel = ChannelUnstable
+		s.Channel, s.FromOldBeta = ChannelUnstable, true
 	}
 	if s.LegacyBetaVersion != "" {
 		if s.UnstableVersion == "" {

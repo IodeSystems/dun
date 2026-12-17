@@ -6,4 +6,4 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 EnvironmentFile=%h/staging/app.env
-ExecStart=%h/app/bin/dun-acp update --channel unstable --restart systemd --unit dun-beta-app
+ExecStart=%h/app/bin/dun-acp update --restart systemd --unit dun-beta-app

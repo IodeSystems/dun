@@ -18,6 +18,7 @@ import (
 	"github.com/iodesystems/dun/internal/buildinfo"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/update"
+	"golang.org/x/term"
 )
 
 // dun-acp update: a release build installs the newest signed release of
@@ -100,6 +101,14 @@ func updateCmd(dir string, args []string) error {
 	}
 	if *channelFlag != "" && !update.ValidChannel(*channelFlag) {
 		return fmt.Errorf("--channel %q: release, beta or unstable", *channelFlag)
+	}
+	if *channelFlag == update.ChannelBeta && !fromTerminal() && update.OldBetaUnit(dir) {
+		// An update unit from before three channels (--channel beta
+		// --restart …, as tools/hz/staging's were; no terminal): its beta
+		// is the dev builds, unstable now. Typed in a terminal, beta is the
+		// release candidates. It follows the channel kept (unstable), and
+		// stays marked so, for its next run.
+		*channelFlag = ""
 	}
 
 	exe, err := buildinfo.SelfExe()
@@ -217,6 +226,10 @@ func updateCmd(dir string, args []string) error {
 		autoUpdates(ctx, dir)
 	}
 }
+
+// fromTerminal: dun-acp update was typed in a terminal, not run by a unit
+// or a timer (a variable for the tests).
+var fromTerminal = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 
 // channelWords says what following a channel means.
 func channelWords(ch string) string {

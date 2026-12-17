@@ -214,12 +214,41 @@ export function selfWords(s: SelfStatus): string {
   return `dun-acp ${s.current} · ${stateWords(s.state, s.current, s.latest)}`;
 }
 
-/** host's /updates; action posts (check, run, auto, self). */
-export async function updatesCall(host: string, action?: string, body?: unknown): Promise<UpdatesAnswer> {
+/** How long a call to a host's /updates may take before the desk stops waiting (a gateway restarting mid-call, a tunnel that dropped it). */
+export const CALL_MS = 45_000;
+
+/** NO_ANSWER is what a call that got no answer says. */
+export const NO_ANSWER = "no answer from the host: check again";
+
+/** host's /updates; action posts (check, run, auto, self, channel). A call with no answer within CALL_MS fails (NO_ANSWER), so no press waits for ever. */
+export async function updatesCall(host: string, action?: string, body?: unknown, ms = CALL_MS): Promise<UpdatesAnswer> {
   const init: RequestInit = action
     ? { method: "POST", body: JSON.stringify(body ?? {}), headers: { "Content-Type": "application/json" }, credentials: "same-origin" }
     : { credentials: "same-origin" };
-  const r = await gwFetch(hostPath(host, action ? `updates/${action}` : "updates"), init);
-  if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
-  return r.json();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(NO_ANSWER)), ms);
+  });
+  try {
+    return await Promise.race([
+      (async () => {
+        const r = await gwFetch(hostPath(host, action ? `updates/${action}` : "updates"), init);
+        if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
+        return (await r.json()) as UpdatesAnswer;
+      })(),
+      late,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** How long a run may say running before the desk stops believing it: the gateway gives one 15 minutes, and a gateway that restarted forgets it. */
+export const RUN_STALE_MS = 16 * 60_000;
+
+/** A run that says running, but for longer than any run lasts: its gateway lost it (a restart). */
+export function staleRun(r: UpdateRun | undefined, now = Date.now()): boolean {
+  if (!r || r.state !== "running" || !r.at) return false;
+  const t = Date.parse(r.at);
+  return !Number.isNaN(t) && now - t > RUN_STALE_MS;
 }

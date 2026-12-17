@@ -125,6 +125,12 @@ if grep -qE '^tools/(sign-release|sign-release-test)\.sh$' <<<"$changed"; then
 	[ -n "${LIST:-}" ] || tools/sign-release-test.sh || status=$?
 	shellonly=1
 fi
+# ci.yml's unstable publishing (both tags), with a fake gh.
+if grep -qE '^tools/(publish-unstable|publish-unstable-test)\.sh$' <<<"$changed"; then
+	echo "test-changed: tools/publish-unstable-test.sh"
+	[ -n "${LIST:-}" ] || tools/publish-unstable-test.sh || status=$?
+	shellonly=1
+fi
 if [ "${#pkgs[@]}" -gt 0 ]; then
 	mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | sort)
 	echo "test-changed: ${#pkgs[@]} package(s) vs $BASE"

@@ -123,8 +123,10 @@ jobs:
   # linux/amd64 and darwin/arm64, dun-acp with the desk embedded), stamped
   # main.version=vX.Y.Z-dev.<run>.g<sha> main.channel=unstable, and
   # published UNSIGNED with dun-unstable-manifest.json to the prerelease
-  # tagged unstable, which is moved to this commit. (The old prerelease
-  # tagged beta, dun-beta-manifest.json, is no longer updated.) No key is here and nothing is signed;
+  # tagged unstable, which is moved to this commit; for the transition the
+  # same archives also go to the old prerelease tagged beta, with
+  # dun-beta-manifest.json, which v0.25/v0.26 installs read (drop after
+  # v0.27.0 has been out a while). No key is here and nothing is signed;
   # each archive gets GitHub's build provenance (actions/attest: Sigstore,
   # through this job's OIDC token), which `gh attestation verify` checks.
   # It runs on the self-hosted runner, as the test job does for a push: the
@@ -139,7 +141,7 @@ jobs:
     runs-on: [self-hosted, dun]
     timeout-minutes: 30
     permissions:
-      contents: write # move the unstable tag, replace the prerelease's assets
+      contents: write # move the unstable and old beta tags, replace the prereleases' assets
       id-token: write # actions/attest: the OIDC token Sigstore certifies
       attestations: write # actions/attest: store the provenance
     # A newer push cancels this run (the concurrency group above) and

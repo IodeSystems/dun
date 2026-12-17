@@ -172,8 +172,18 @@ func SetChannel(home, channel string) error {
 	}
 	sf := StateFile(home)
 	st := loadState(sf)
-	st.Channel = channel
+	st.Channel, st.FromOldBeta = channel, false
 	return saveState(sf, st)
+}
+
+// OldBetaUnit: home followed the old "beta" (the dev builds, before three
+// channels) and nothing has chosen a channel since, so an update unit
+// written then, which runs dun-acp update --channel beta --restart …,
+// still means unstable by it, not the release candidates: such a unit
+// keeps working as it is (docs/relay.md "Channels"). Dropped with the old
+// beta tag, after v0.27.0 has been out a while.
+func OldBetaUnit(home string) bool {
+	return loadState(StateFile(home)).FromOldBeta
 }
 
 // ParseUnstable reads the unstable manifest fetched from url. Nothing signs

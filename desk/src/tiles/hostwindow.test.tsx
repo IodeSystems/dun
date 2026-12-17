@@ -15,6 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const NOW = Date.now();
 let posts: [string, any][] = [];
 let facts: any;
+let updates: any = null;
+let onChannel: (() => any) | null = null;
+let hostsList: any[] = [];
 vi.mock("../net", () => ({
   gwSocket: () => {
     throw new Error("no sockets here");
@@ -26,10 +29,12 @@ vi.mock("../net", () => ({
     if (path === "/h/box/host") return json(facts);
     if (path === "/h/box/host/hide") return json({ ...facts, hidden: body.hidden ? [body.id] : [] });
     if (path === "/h/box/host/upgrade") return json({ ...facts, upgrade: { state: "waiting", since: new Date().toISOString() } });
+    if (path === "/h/box/updates/channel" && onChannel) return json(await onChannel());
+    if (path === "/h/box/updates" && updates) return json(updates);
     if (path === "/h/box/updates")
       return json({ release: "v0.24.3", summary: "Faster tunnels.", self: { current: "v0.24.2", latest: "v0.24.3", state: "available", release: true, auto: true, canRun: true }, installs: [], available: 1 });
     if (path === "/h/box/agents/default") return json({ agents: [] });
-    if (path.startsWith("/hosts")) return json({ self: "box", hosts: [] });
+    if (path.startsWith("/hosts")) return json({ self: "box", hosts: hostsList });
     return new Response("not here", { status: 404 });
   },
 }));
@@ -62,6 +67,9 @@ const sec = (name: string) => el.querySelector(`section[aria-label="${name}"]`) 
 
 beforeEach(async () => {
   posts = [];
+  updates = null;
+  onChannel = null;
+  hostsList = [];
   forgetKnown();
   facts = {
     host: "box",
@@ -161,5 +169,134 @@ describe("a host's window", () => {
     expect([...off.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Forget", "Try now"]);
     expect(sec("dun versions").querySelectorAll(".hwAg").length).toBe(2); // what it had
     expect(sec("MCP servers").querySelectorAll(".hwR").length).toBe(2);
+  });
+
+  // Carl 2026-12-17, on his Mac: a switch of a release dun whose dun update
+  // has no --channel failed on the gateway, and the desk hung. The press
+  // ends with the failure on the row, and the choice is usable again.
+  it("ends a channel switch that failed: the failure on the row, the choice usable again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const rel = { id: "dun.local-bin", label: "dun", origin: "release", current: "v0.24.2", latest: "v0.24.3", state: "available", action: "self-update", channel: "release", canChannel: true };
+      const base = { release: "v0.24.3", unstable: "v0.24.4-dev.9.gabc", self: { current: "v0.24.2", state: "current", release: true, auto: false }, available: 2 };
+      const at = () => new Date().toISOString();
+      updates = { ...base, installs: [rel] };
+      onChannel = () => {
+        // The gateway's answer to the press: its run started.
+        updates = { ...base, installs: [{ ...rel, run: { state: "running", channel: "unstable", at: at() } }] };
+        const answer = updates;
+        // It fails at once, as an old dun update refuses --channel.
+        updates = { ...base, installs: [{ ...rel, run: { state: "failed", channel: "unstable", at: at(), error: "this dun's dun update has no --channel: update it first, then switch" } }] };
+        return answer;
+      };
+      hostsList = [{ ...box, updates: { available: 2 }, agents: [...box.agents, { name: "dun.local-bin", running: false, kind: "dun", label: "dun v0.24.2 · /usr/local/bin" }] }];
+      store.set({ hosts: hostsList });
+      await act(async () => root.render(<HostWindow host="box" />));
+      await flush();
+      const row = () => [...sec("dun versions").querySelectorAll(".hwAg")].find((li) => li.textContent?.includes("/usr/local/bin") && li.querySelector(".updChan"))!;
+      const linkIn = (t: string) => [...row().querySelectorAll("button")].find((b) => b.textContent === t) as HTMLButtonElement;
+      expect(row()).toBeTruthy();
+      await act(async () => linkIn("Unstable").click());
+      await act(async () => linkIn("Switch").click());
+      await flush();
+      expect(posts).toContainEqual(["/h/box/updates/channel", { id: "dun.local-bin", channel: "unstable" }]);
+      await act(async () => {
+        vi.advanceTimersByTime(2_000);
+      });
+      await flush();
+      expect(row().textContent).toContain("Update failed: this dun's dun update has no --channel");
+      expect(row().querySelector("[role=alertdialog]")).toBeNull();
+      expect(linkIn("Unstable").disabled).toBe(false);
+      expect(linkIn("Beta").disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Carl's Mac's update.log, the same minute: dun-acp switched and
+  // restarted, then the dun's switch. A press whose call the restart drops
+  // (no answer, ever) ends after a bound; the window keeps asking, and the
+  // new gateway's answer is what the row shows. A run that says running
+  // for longer than any run lasts (its gateway lost it) is no answer, with
+  // a way to ask again.
+  it("ends a press the gateway's restart dropped, and a run its gateway lost", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { CALL_MS, RUN_STALE_MS } = await import("../updates");
+      const rel = { id: "dun.local-bin", label: "dun", origin: "release", current: "v0.24.2", latest: "v0.24.3", state: "available", action: "self-update", channel: "release", canChannel: true };
+      const base = { release: "v0.24.3", self: { current: "v0.24.2", state: "current", release: true, auto: false }, available: 3 };
+      updates = { ...base, installs: [rel] };
+      onChannel = () => new Promise(() => {}); // the restart dropped it: no answer
+      const toasts: string[] = [];
+      const off = store.subscribe(() => {
+        const t = store.get().toast;
+        if (t) toasts.push(t);
+      });
+      hostsList = [{ ...box, updates: { available: 3 }, agents: [...box.agents, { name: "dun.local-bin", running: false, kind: "dun", label: "dun v0.24.2 · /usr/local/bin" }] }];
+      store.set({ hosts: hostsList });
+      await act(async () => root.render(<HostWindow host="box" />));
+      await flush();
+      const row = () => [...sec("dun versions").querySelectorAll(".hwAg")].find((li) => li.textContent?.includes("/usr/local/bin") && li.querySelector(".updChan"))!;
+      const linkIn = (t: string) => [...row().querySelectorAll("button")].find((b) => b.textContent === t) as HTMLButtonElement;
+      await act(async () => linkIn("Beta").click());
+      await act(async () => linkIn("Switch").click());
+      await flush();
+      expect(linkIn("Beta").disabled).toBe(true); // the press is out
+      // The new gateway: its answer, the run it never had a failure on.
+      updates = { ...base, installs: [{ ...rel, run: { state: "failed", channel: "beta", at: new Date().toISOString(), error: "this dun's dun update has no --channel: update it first, then switch" } }] };
+      await act(async () => {
+        vi.advanceTimersByTime(CALL_MS + 1_000);
+      });
+      await flush();
+      expect(linkIn("Beta").disabled).toBe(false);
+      expect(row().textContent).toContain("Update failed: this dun's dun update has no --channel");
+      expect(toasts).toContainEqual("Updates on box: no answer from the host: check again");
+
+      // A run its gateway lost: no answer, and Check again.
+      updates = { ...base, installs: [{ ...rel, run: { state: "running", channel: "beta", at: new Date(Date.now() - RUN_STALE_MS - 60_000).toISOString() } }] };
+      await act(async () => {
+        vi.advanceTimersByTime(2_000);
+      });
+      await flush();
+      expect(row().textContent).toContain("No answer from the host about this update.");
+      expect(row().textContent).not.toContain("Updating");
+      updates = { ...base, installs: [rel] };
+      await act(async () => linkIn("Check again").click());
+      await flush();
+      expect(row().textContent).not.toContain("No answer");
+      off();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // dun-acp's own switch restarts the gateway: the window asks the new one
+  // (often, for a while after the press), not keep what the old one said.
+  it("asks again after dun-acp's own switch, which restarts the gateway", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const self = { current: "v0.24.2", state: "current", release: true, auto: true, canChannel: true, channel: "release" };
+      const base = { release: "v0.24.3", installs: [], available: 4 };
+      updates = { ...base, self };
+      onChannel = () => ({ ...base, self }); // the old process answers before it restarts
+      hostsList = [{ ...box, updates: { available: 4 } }];
+      store.set({ hosts: hostsList });
+      await act(async () => root.render(<HostWindow host="box" />));
+      await flush();
+      const acp = () => el.querySelector(".hwAcp")!;
+      const linkIn = (t: string) => [...acp().querySelectorAll("button")].find((b) => b.textContent === t) as HTMLButtonElement;
+      await act(async () => linkIn("Beta").click());
+      await act(async () => linkIn("Switch").click());
+      await flush();
+      expect(acp().querySelector("[aria-current]")?.textContent).toBe("Release");
+      updates = { ...base, self: { ...self, channel: "beta" } }; // the new process
+      await act(async () => {
+        vi.advanceTimersByTime(2_000);
+      });
+      await flush();
+      expect(acp().querySelector("[aria-current]")?.textContent).toBe("Beta");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

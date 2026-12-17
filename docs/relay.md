@@ -1611,6 +1611,17 @@ windows/amd64"), the desk shows Unstable disabled with it, and the route,
 `dun update --channel unstable` and `dun-acp update --channel unstable`
 refuse, recording nothing (`noBeta` likewise, should an rc lack one).
 
+**No press waits for ever** (Carl 2026-12-17, on his Mac: dun-acp's own
+switch restarted the gateway, and the dun's switch a few seconds later
+"HUNG"). A press may restart the gateway (dun-acp's switch or update), so
+an answer may never come, and the new process remembers no run it did not
+end. The desk stops waiting for any `/updates` call after 45 s ("no answer
+from the host: check again", the controls usable again); for 2 minutes
+after a press it asks `/updates` every 1.5 s, so what the row shows is the
+new gateway's; and a run that says running for longer than any run lasts
+(the gateway gives one 15 minutes) is shown as "No answer from the host
+about this update" with Check again, never as Updating… for ever.
+
 **A dun installed again is seen at its new version** (Carl, 2026-12-11:
 his v0.19.0 at `~/.local/bin`, reinstalled with install.sh, said v0.20.3
 to `dun --version` while the desk still showed v0.19.0 with "update
@@ -1847,15 +1858,28 @@ than release is refused even if signed.
 
 **From two channels to three (one release).** The v0.26 builds know
 "beta" as the dev builds: `dun-beta-manifest.json` on the tag `beta`,
-`vX.Y.Z-beta.N` versions, `"channel": "beta"`. CI no longer updates that
-tag (the old prerelease stays; it can be deleted after the next release).
-For one release:
+`vX.Y.Z-beta.N` versions, `"channel": "beta"`. So that none of them is
+stranded, CI publishes each dev build there too (tools/publish-unstable.sh,
+checked by tools/publish-unstable-test.sh): the same archives, uploaded
+to the tag `beta`, and `dun-beta-manifest.json` naming them there (same
+sha256 and size), with the run's version said `vX.Y.Z-beta.N.g<sha>`,
+since an old client takes only a beta manifest with beta versions. An
+old install updates to it; the binary it gets is the new one
+(`vX.Y.Z-dev.N`, above every `-beta.N` of its X.Y.Z), which follows the
+unstable tag from then on. TODO: drop the old tag's publishing, the
+`from_old_beta` reading below and the old tag itself after v0.27.0 has
+been out a while. For that while:
 
 - an `update.json` "channel": "beta" without `"channels": 3` beside it
   was written before three channels and means unstable; its owner's first
   read (`update.ChannelOf`) rewrites it "unstable" (and `beta_version`
   becomes `unstable_version`). dun-acp reads a release dun's update.json
   without rewriting it (`update.ReadChannel`): that dun may be older;
+- such a home is marked `"from_old_beta": true` until a channel is chosen
+  (`update.SetChannel`), and `dun-acp update --channel beta` run by a unit
+  on it (no terminal; the staging units' old `--channel beta --restart
+  systemd`) follows unstable, not the release candidates: units written
+  then keep working as they are. Typed in a terminal it is the rcs;
 - a `-beta.N` version is an unstable build's (below every `-dev.N` of the
   same X.Y.Z: "beta" < "dev");
 - when the unstable manifest is not there (404), the old one is read
@@ -1866,10 +1890,9 @@ For one release:
   release candidates: update it, then switch"), and reads its rc builds
   as following release.
 
-A v0.26 install on the old beta reads only the old tag, so it stays on the
-last old build until it is switched (`--channel release`, which installs
-the newest final, then `--channel unstable` on the new build) or
-installed again (the staging box: tools/hz/staging/README.md).
+A v0.26 gateway driving a dun built after three channels says beta for
+the dev builds; it updates itself to the new build first, which says
+unstable.
 
 **The managed dun follows the gateway's channel** (`update.json` in its
 home, else `update.BuildChannel` of the gateway's version): `agents

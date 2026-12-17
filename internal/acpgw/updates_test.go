@@ -191,6 +191,25 @@ func TestUpdatesRoutes(t *testing.T) {
 		t.Fatalf("last run not kept: %+v", st)
 	}
 
+	// A switch of channel on a dun whose dun update has no --channel (Carl
+	// 2026-12-17, on his Mac: the gateway logged the failure, the desk hung):
+	// the run ends, failed, on the row, and the next press is taken.
+	_ = os.WriteFile(relDun+".nochannel", nil, 0o644)
+	for i := 0; i < 2; i++ {
+		if _, code, raw := upd("POST", "/updates/channel", `{"id":"`+r.ID+`","channel":"release"}`); code != 200 {
+			t.Fatalf("switch %d: %d %s", i, code, raw)
+		}
+		testwait.Until(t, "the switch's end", 0, func() bool {
+			ans, _, _ = upd("GET", "/updates", "")
+			r = byOrigin(ans)[OriginRelease]
+			return r.Run != nil && r.Run.State != "running"
+		})
+		if r.Run.State != "failed" || !strings.Contains(r.Run.Error, "has no --channel") || r.Run.Channel != update.ChannelRelease {
+			t.Fatalf("switch %d: %+v", i, r.Run)
+		}
+	}
+	_ = os.Remove(relDun + ".nochannel")
+
 	// The managed dun: dun-acp's own install, the same as the timer's.
 	if _, code, raw := upd("POST", "/updates/run", `{"id":"`+ins[OriginManaged].ID+`"}`); code != 200 {
 		t.Fatalf("run managed: %d %s", code, raw)

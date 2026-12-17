@@ -167,6 +167,11 @@ func TestChannelOf_Migrates(t *testing.T) {
 			raw.LegacyBetaVersion != "" || raw.Version != "v0.26.0" {
 			t.Fatalf("%s: migrated to %+v", v, raw)
 		}
+		// An old update unit's --channel beta still means unstable here,
+		// until a channel is chosen.
+		if !raw.FromOldBeta || !OldBetaUnit(home) {
+			t.Fatalf("%s: not marked from the old beta: %+v", v, raw)
+		}
 		// Once migrated, a "beta" set now is the rc channel and stays so.
 		if err := SetChannel(home, ChannelBeta); err != nil {
 			t.Fatal(err)
@@ -174,6 +179,15 @@ func TestChannelOf_Migrates(t *testing.T) {
 		if c := ChannelOf(home, v); c != ChannelBeta {
 			t.Fatalf("%s: beta after migration: %q", v, c)
 		}
+		if OldBetaUnit(home) {
+			t.Fatalf("%s: still the old beta after a choice", v)
+		}
+	}
+	// A home from three channels' days is never the old beta's.
+	home := t.TempDir()
+	_ = SetChannel(home, ChannelUnstable)
+	if OldBetaUnit(home) {
+		t.Fatal("a fresh unstable home is the old beta's")
 	}
 }
 

@@ -10183,8 +10183,9 @@ design is docs/relay.md "Channels"; the code internal/update/channels.go.
   the same X.Y.Z, and the dev builds count from the newest final's next
   patch).
 - **Why semver's order is enough.** dev < rc < final for one X.Y.Z, and
-  the old `-beta.N` < `-dev.N` ("beta" < "dev"), so the first new build is
-  newer than every old one of the same version.
+  the old `-beta.N` < `-dev.N` ("beta" < "dev", in v0.25's comparePre as
+  in this one), so the first new build is newer than every old one of the
+  same version.
 - **Each channel has its own replay record** (`rc_version`,
   `unstable_version` beside `version`): a signed rc manifest stays valid
   for ever, as a release's does, and no channel may raise another's
@@ -10197,10 +10198,20 @@ design is docs/relay.md "Channels"; the code internal/update/channels.go.
   is missing (404). dun-acp speaks an old dun's words when it switches it
   (unstable is its "beta"; beta is refused until it is updated), by
   version (`ThreeChannelsSince`, v0.27.0: the first release cut from a dev
-  with this). CI stops updating the old `beta` tag, so a v0.26 install on
-  the old beta stays on its last build until it is switched or installed
-  again; the old prerelease stays for now and can be deleted after the
-  next release.
+  with this).
+- **Nobody is stranded: the old tag keeps getting the dev builds** for the
+  transition (the coordinator for Carl, 2026-12-17: his Mac, his Linux
+  desktop and the staging box all followed the old beta on v0.25/v0.26
+  code). CI uploads each build's archives to the tag `beta` too, with a
+  `dun-beta-manifest.json` naming them there, its version said
+  `vX.Y.Z-beta.N` (the old ParseBeta takes only beta versions; checked
+  against v0.26's code). The binary inside is the `-dev.N` one, which
+  sorts above every `-beta.N` of its X.Y.Z, so the old client installs it
+  once and the new binary follows the unstable tag. An old update unit
+  (`--channel beta --restart …`) keeps working: on a home marked
+  `from_old_beta` (the migration sets it, any channel choice clears it),
+  `dun-acp update --channel beta` with no terminal follows unstable. All
+  of it goes after v0.27.0 has been out a while.
 - **An rc build follows beta by default** (`update.BuildChannel`): who
   installs an rc wants the rcs.
 

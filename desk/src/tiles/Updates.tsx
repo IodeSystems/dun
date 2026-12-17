@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HostInfo } from "../hosts";
 import * as store from "../store";
-import { actionLabel, CHANNELS, channelAsk, channelBlocked, freshResult, hasUpdate, newestWord, runWords, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
+import { actionLabel, CHANNELS, channelAsk, channelBlocked, freshResult, hasUpdate, newestWord, runWords, staleRun, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
 import "./updates.css";
 
 function since(iso?: string): string {
@@ -23,12 +23,15 @@ function since(iso?: string): string {
 
 const SLOW_MS = 60_000;
 const FAST_MS = 1_500;
+/** How long after a press the window keeps asking often: a press may restart the gateway (dun-acp's own switch or update), and what it did is read from the new one. */
+export const FOLLOW_MS = 2 * 60_000;
 
 /** A host's /updates, kept fresh while shown: the answer, its error, and an action. */
 export function useUpdates(h: HostInfo) {
   const [ans, setAns] = useState<UpdatesAnswer | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [follow, setFollow] = useState(0);
   const seen = useRef<number | undefined>(undefined);
   const on = h.reachable && h.updates !== undefined;
   const call = useCallback(
@@ -49,20 +52,30 @@ export function useUpdates(h: HostInfo) {
     },
     [h.name],
   );
-  const running = !!ans?.installs.some((u) => u.run?.state === "running");
+  const running = !!ans?.installs.some((u) => u.run?.state === "running" && !staleRun(u.run));
+  // A press is followed for FOLLOW_MS whatever its answer: it may restart
+  // the gateway, whose answers then come from a new process.
+  useEffect(() => {
+    if (!follow) return;
+    const t = setTimeout(() => setFollow(0), FOLLOW_MS);
+    return () => clearTimeout(t);
+  }, [follow]);
+  const fast = running || follow > 0;
   useEffect(() => {
     if (!on) return;
     void call();
-    const t = setInterval(() => document.visibilityState === "visible" && void call(), running ? FAST_MS : SLOW_MS);
+    const t = setInterval(() => document.visibilityState === "visible" && void call(), fast ? FAST_MS : SLOW_MS);
     return () => clearInterval(t);
     // Asked again when the host's own view moves: a new dun-acp (a
     // restart), a detection (an install changed), the badge's count.
-  }, [on, call, running, h.version, h.detected, h.updates?.available]);
+  }, [on, call, fast, h.version, h.detected, h.updates?.available]);
   const act = (action: string, body?: unknown) => {
     setBusy(true);
+    setFollow(Date.now());
     void call(action, body).finally(() => setBusy(false));
   };
-  return { ans: on ? ans : null, err: on ? err : "", busy, act };
+  const refresh = () => void call();
+  return { ans: on ? ans : null, err: on ? err : "", busy, act, refresh };
 }
 export type Updates = ReturnType<typeof useUpdates>;
 
@@ -93,9 +106,12 @@ export function SelfLine({ u }: { u: Updates }) {
 /** An agent's update, on its row: only an update to take, one running, one that failed, or what a run just found. */
 export function InstallLine({ x, u }: { x: InstallUpdate; u: Updates }) {
   const label = actionLabel(x);
-  const run = runWords(x.run);
-  const running = x.run?.state === "running";
-  const failed = x.run?.state === "failed";
+  // A run that says running for longer than any lasts was lost by its
+  // gateway (a restart): no answer, and a way to ask again.
+  const lost = staleRun(x.run);
+  const run = lost ? "No answer from the host about this update." : runWords(x.run);
+  const running = x.run?.state === "running" && !lost;
+  const failed = x.run?.state === "failed" || lost;
   const ended = freshResult(x.run);
   if (x.state !== "available" && !running && !failed && !ended) return null;
   // A press that just found nothing newer is not offered again until the next check says otherwise.
@@ -103,6 +119,11 @@ export function InstallLine({ x, u }: { x: InstallUpdate; u: Updates }) {
   return (
     <span className="agUpd small">
       {running ? <span className="muted">{run}</span> : failed ? <span className="hostErr">{run}</span> : ended ? <span className="muted">{run}</span> : <span>{stateWords(x.state, x.current, x.latest, x.channel)}</span>}
+      {lost && (
+        <button className="linkish" disabled={u.busy} onClick={() => u.refresh?.()}>
+          Check again
+        </button>
+      )}
       {x.command && x.state === "available" && !label && <CopyCommand cmd={x.command} />}
       {label && !running && offer && (
         <button className="primary" disabled={u.busy} onClick={() => u.act("run", { id: x.id })} title={buttonTitle(x) + ". A running session keeps the version it started on; new sessions start on the new one."}>

@@ -246,6 +246,24 @@ func TestUpdateChannelPersists(t *testing.T) {
 	if c := update.ChannelOf(dir, version); c != update.ChannelUnstable {
 		t.Fatalf("channel %q after --channel unstable", c)
 	}
+
+	// A home on the old beta (the dev builds, before three channels), run
+	// by its old update unit (--channel beta --restart …, tools/hz/staging's;
+	// no terminal): it stays on unstable. Typed in a terminal, beta is the rcs.
+	defer func(f func() bool) { fromTerminal = f }(fromTerminal)
+	fromTerminal = func() bool { return false }
+	old := t.TempDir()
+	t.Setenv("DUN_ACP_HOME", old)
+	_ = os.WriteFile(update.StateFile(old), []byte(`{"channel":"beta"}`), 0o600)
+	_ = updateCmd(old, []string{"--channel", "beta", "--restart", "systemd", "--unit", "dun-beta-host"})
+	if c := update.ChannelOf(old, version); c != update.ChannelUnstable || !update.OldBetaUnit(old) {
+		t.Fatalf("an old unit's --channel beta: %q", c)
+	}
+	fromTerminal = func() bool { return true }
+	_ = updateCmd(old, []string{"--channel", "beta", "--restart", "systemd", "--unit", "dun-beta-host"})
+	if c := update.ChannelOf(old, version); c != update.ChannelBeta || update.OldBetaUnit(old) {
+		t.Fatalf("--channel beta in a terminal: %q", c)
+	}
 }
 
 // dun-acp update run by hand restarts the unit service install made for

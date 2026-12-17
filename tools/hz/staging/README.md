@@ -9,13 +9,15 @@ it: `beta.dun.iodesystems.com`, public (no VPN), on hz (192.168.1.160).
 The box keeps its name (beta.dun, the `dun-beta` user and units); what it
 follows is the unstable channel.
 
-**Moving it from the old beta builds (once).** Builds from before three
-channels (`vX.Y.Z-beta.N`) read only the old prerelease tagged beta, which
-CI no longer updates, so they never reach the new builds on their own.
-Install the new one over each instance with `first-install.sh` (step 3),
-copy the updated units (`--channel unstable`) and `systemctl --user
-daemon-reload`; the new build reads the old update.json's "beta" as
-unstable.
+**From the old beta builds.** Nothing to do. Builds from before three
+channels (`vX.Y.Z-beta.N`) read the old prerelease tagged beta, and CI
+publishes each dev build there too for the transition (docs/relay.md
+"Channels"), so they update to the new builds on their own; the new build
+reads the old update.json's "beta" as unstable, and the units installed
+then (`--channel beta`) keep working: run by a unit, `--channel beta` on
+a home that came from the old beta still means unstable. The units here
+name no channel (each home's update.json keeps it); copy them in at the
+next convenient moment.
 
 It is app.dun's layout again, with nothing shared:
 
@@ -172,8 +174,11 @@ DUN_ACP_HOME=~/app/home ~/app/bin/dun-acp update --check    # this build and the
   release candidate (`--channel release`: the newest signed release),
   though its version is lower than the unstable build's, and the managed
   dun's too; the timer then follows that channel. `--channel unstable`
-  goes back. (The units say `--channel unstable`: edit them too, or the
-  next timer run switches back.)
+  goes back. (Typed in a terminal, `--channel beta` is the release
+  candidates even on a home from the old beta. The units here name no
+  channel, so the timer keeps what was chosen; an old unit's `--channel
+  beta` would set the release candidates at its next run: copy the units
+  first.)
 
 ## Routes for the homelab-horizon owner
 
