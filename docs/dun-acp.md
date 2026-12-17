@@ -6325,6 +6325,22 @@ asks for. `trust-setup.sh` (`internal/hosttrust/scripts/`):
    `visudo -cf`. The dun user has no sudo, and its service has
    `NoNewPrivileges`.
 
+### Moving a paired host in place
+
+`trust-setup.sh --move-home DIR` — what `install.sh --user dun --move-home
+DIR` runs, and what the Security window offers a host as its own user — moves
+a host that is already paired and installed as its person's own user to the
+separate user, with no new pairing. The one elevation does what it does for a
+fresh install (the user, the build, the link, the service, the queue's units,
+the sudoers line), except where the pairing goes: `DIR`, the person's
+DUN_ACP_HOME, is moved to the user's home (`/var/lib/dun/.config/dun-acp`) and
+chowned to the user — the pairing's system keys, the host's log and the
+sessions move with it — and trust links again from where it landed, reusing
+those keys. `--pair` beside `--move-home` is refused before anything changes:
+the host keeps its pairing, its name and its label. The person's own units are
+not stopped by the elevation; the move is complete when they are (the rest of
+i_1m9zv41wdeactx7wd5x3jw).
+
 ### A run
 
 The gateway embeds a trust **Authority** (`internal/hosttrust`
@@ -6572,9 +6588,14 @@ answers 400. With no system approval, a bad signature or a stale draft,
   granted; your own user is "less isolated"), dun, the model, the first
   session.
 
-Not built: moving a host that runs as its person to a separate user in
-place (aw4 i_1m9zv41wdeactx7wd5x3jw: today it is installing again with `--user`);
-pinning a device added after the link without linking again (key lists);
+Moving a host that runs as its person to a separate user in place is the
+move elevation (`trust-setup.sh --move-home`, `install.sh --move-home`, the
+Security window's move line): the person's DUN_ACP_HOME moves to the user's
+home, is chowned to it, and nothing pairs again — the host keeps its pairing,
+its name and its label, and its sessions go with the home. What remains of
+moving the host — stopping the person's own units, offering the sessions'
+folders as approved runs — is the rest of aw4 i_1m9zv41wdeactx7wd5x3jw.
+Not built: pinning a device added after the link without linking again (key lists);
 the desk's split setup and split-key approval ("Split-key signing"
 above, aw4 i_1m9zsy82t3cqk03tn4ctm9); Delegated Authorities on other hosts.
 docs/decisions.md "Trust, the one elevation: what was left open" has the

@@ -45,13 +45,20 @@
 #                       everything your account can). docs/dun-acp.md
 #                       "Trust: the one elevation".
 #   --trust PATH        with --binary: the trust binary to install
+#   --move-home DIR     with --user: move a host that is already paired
+#                       and runs as you, in place, to the separate user:
+#                       DIR (your DUN_ACP_HOME, default ~/.config/dun-acp)
+#                       is moved to the user's home and chowned to it, the
+#                       system keys go with it, and nothing pairs again
+#                       (--pair is left out). The host keeps its name and
+#                       label. docs/dun-acp.md "Trust: the one elevation".
 #
 # DUN_ACP_HOME sets the gateway's home (default ~/.config/dun-acp).
 set -eu
 
 dir=${DUN_INSTALL_DIR:-$HOME/.local/bin}
 release=https://github.com/IodeSystems/dun/releases/latest/download
-code= relay= name= binary= service=1 updates=1 user= trustbin=
+code= relay= name= binary= service=1 updates=1 user= trustbin= movehome=
 # dun's release keys (minisign public keys, base64), filled in by the
 # dun-acp that serves this script; more than one while a key rotates.
 keys='__DUN_RELEASE_KEYS__'
@@ -69,10 +76,19 @@ while [ $# -gt 0 ]; do
     --no-update) updates=0; shift ;;
     --user) [ $# -ge 2 ] || fail "--user needs a name"; user=$2; shift 2 ;;
     --trust) [ $# -ge 2 ] || fail "--trust needs a path"; trustbin=$2; shift 2 ;;
+    --move-home) [ $# -ge 2 ] || fail "--move-home needs the folder"; movehome=$2; shift 2 ;;
     *) fail "unknown option $1 (see the top of this script)" ;;
   esac
 done
-[ -n "$code" ] || fail "--pair CODE is required: the app shows it under Add a host"
+if [ -n "$movehome" ]; then
+  [ -n "$user" ] || fail "--move-home needs --user NAME: it moves the host to the separate user"
+  [ -z "$code" ] || fail "--move-home pairs nothing: the host keeps its pairing (leave --pair out)"
+  case $movehome in
+    *[!A-Za-z0-9._/-]* | */ | */.. | */../* | */./* | *//* | [!/]*) fail "--move-home: an absolute plain path (DIR, the person's DUN_ACP_HOME)" ;;
+  esac
+else
+  [ -n "$code" ] || fail "--pair CODE is required: the app shows it under Add a host"
+fi
 [ -n "$relay" ] || fail "--relay URL is required"
 case $code in
   *[!a-z0-9-]*) fail "a code is a number and words joined by '-', e.g. 7-guitar-orbit-velvet" ;;
@@ -265,11 +281,17 @@ if [ -n "$user" ]; then
   fi
   chmod 755 "$tmp/dun-acp" "$tmp/trust"
   "$tmp/dun-acp" trust scripts "$tmp/scripts"
-  set -- --person "$(id -un)" --user "$user" --trust "$tmp/trust" --dun-acp "$tmp/dun-acp" --scripts "$tmp/scripts" --pair "$code" --relay "$relay"
-  if [ -n "$name" ]; then set -- "$@" --name "$name"; fi
+  set -- --person "$(id -un)" --user "$user" --trust "$tmp/trust" --dun-acp "$tmp/dun-acp" --scripts "$tmp/scripts"
+  if [ -n "$movehome" ]; then
+    # The in-place move: no --pair, no --name — the host keeps its pairing.
+    set -- "$@" --move-home "$movehome"
+  else
+    set -- "$@" --pair "$code" --relay "$relay"
+    if [ -n "$name" ]; then set -- "$@" --name "$name"; fi
+  fi
   if [ "$updates" = 0 ]; then set -- "$@" --updates 0; fi
   set -- "$@" -- serve --relay "$relay"
-  if [ -n "$name" ]; then set -- "$@" --name "$name"; fi
+  if [ -n "$name" ] && [ -z "$movehome" ]; then set -- "$@" --name "$name"; fi
   echo "dun-acp will run as $user: asking for root once ($elev), to create $user and set up trust"
   # shellcheck disable=SC2086 # elev is one word or none
   $elev sh "$tmp/scripts/trust-setup.sh" "$@"

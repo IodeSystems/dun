@@ -17,6 +17,8 @@ import { approvalAsk, approveRun, approveSplitRun, askRun, denyRun, hardeningLin
 import { setUpSplit, type Made } from "../relay/keypartflow";
 import type { KPRecord } from "../relay/keypart";
 import { NAMES, NONE, nameOf, minimumAsk, type Sandboxes } from "../sandbox";
+import { relayURL } from "../relay/ui";
+import { moveLine, SEPARATE_USER } from "./newhost";
 import "./hostwin.css";
 
 const RUNS = 8;
@@ -148,6 +150,12 @@ export function HostSecurity({ host }: { host: string }) {
       <SandboxesSection host={host} p={t.sandboxes} onSet={reload} />
       {!iso.separate && (
         <div className="nhForm">
+          <p className="hwNote">
+            Move this host in place: its gateway home — the system keys, the pairing, the sessions — moves to {SEPARATE_USER}'s home and
+            is chowned to {SEPARATE_USER}, and nothing pairs again: the host keeps its name and its pairing. Your MCP logins and provider
+            keys stay yours; the window above says what to log in again.
+          </p>
+          <CopyCommand cmd={moveLine(relayURL())} />
           <span className="msButtons">
             <button className="primary" onClick={() => store.openNewHost()}>
               Set up a separate user…

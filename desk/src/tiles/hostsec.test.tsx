@@ -287,6 +287,11 @@ describe("a host's Security window", () => {
     expect(el.querySelector(".hwHead .hwM")!.textContent).toBe("runs as c, your own user · less isolated");
     expect(el.querySelector(".hwNote")!.textContent).toContain("can reach everything c can");
     expect(sec("Can reach")).toBeNull();
+    // The in-place move is offered beside the new host's setup: the line
+    // moves the host with no pairing code — it keeps its pairing.
+    expect(el.textContent).toContain("Move this host in place");
+    expect(el.textContent).toContain("--user dun --move-home ~/.config/dun-acp");
+    expect(el.textContent).not.toContain("--pair");
     await act(async () => button("Set up a separate user…")!.click());
     expect(Object.keys(store.get().wins)).toContain("newhost");
   });

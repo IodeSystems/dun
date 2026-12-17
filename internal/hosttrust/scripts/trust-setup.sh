@@ -9,6 +9,14 @@
 #                  [--unit dun-acp] [--updates 0|1] [--every SECONDS]
 #                  [--pair CODE --relay URL [--name NAME]] -- serve ARGS...
 #   trust-setup.sh --link-only --person P --user U [--unit dun-acp]
+#   trust-setup.sh --move-home DIR --person P --user U --trust BIN
+#                  --dun-acp BIN --scripts DIR [--unit dun-acp] -- serve ARGS...
+#
+# --move-home DIR moves a host that is already paired and runs as its
+# person to the separate user, in place: DIR (the person's DUN_ACP_HOME)
+# is moved to the user's home and chowned to it, the system keys go with
+# it, and nothing pairs again (no --pair with --move-home: the host keeps
+# its pairing, its name and its label).
 #
 # It installs `trust` (/usr/local/bin/trust), creates U, puts dun-acp in
 # U's home, pairs it as U, links trust (/etc/trust/exec-link.json: the
@@ -21,7 +29,7 @@
 set -eu
 R=${DUN_ROOT:-}
 fail() { echo "trust-setup: $*" >&2; exit 2; }
-person= user= trustbin= dunacp= dir= unit=dun-acp updates=1 every=3600 code= relay= name= linkonly=0
+person= user= trustbin= dunacp= dir= unit=dun-acp updates=1 every=3600 code= relay= name= linkonly=0 movehome=
 while [ $# -gt 0 ]; do
   case $1 in
     --person) person=$2; shift 2 ;;
@@ -36,6 +44,7 @@ while [ $# -gt 0 ]; do
     --relay) relay=$2; shift 2 ;;
     --name) name=$2; shift 2 ;;
     --link-only) linkonly=1; shift ;;
+    --move-home) [ $# -ge 2 ] || fail "--move-home needs the folder"; movehome=$2; shift 2 ;;
     --) shift; break ;;
     *) fail "unknown option $1" ;;
   esac
@@ -55,6 +64,21 @@ esac
 gateway=$home/.config/dun-acp
 exe=$home/.local/bin/dun-acp
 host=$(hostname -s 2>/dev/null || hostname)
+
+if [ -n "$movehome" ]; then
+  case $movehome in
+    /?*) ;;
+    *) fail "--move-home: an absolute path, the person's DUN_ACP_HOME" ;;
+  esac
+  case $movehome in
+    */ | */../* | */.. | */./* | *//*) fail "--move-home: $movehome" ;;
+    *[!A-Za-z0-9._/-]*) fail "--move-home: $movehome: plain path characters only" ;;
+  esac
+  [ -z "$code" ] || fail "--move-home pairs nothing: the host keeps its pairing (leave --pair out)"
+  [ -z "$name" ] || fail "--move-home names nothing: the host keeps its name (leave --name out)"
+  [ "$linkonly" = 0 ] || fail "--move-home is the whole elevation, not --link-only"
+  [ "$movehome" != "$gateway" ] || fail "--move-home is already the user's home"
+fi
 
 as_user() {
   case $os in
@@ -96,7 +120,15 @@ install -o "$user" -g "$user" -m 0755 "$dunacp" "$R$exe"
 install -d -m 0755 "$R${queue%/*}"
 install -d -o root -g "$user" -m 1730 "$R$queue"
 
-if [ -n "$code" ]; then
+if [ -n "$movehome" ]; then
+  # The in-place move: the person's gateway home — the pairing's keys,
+  # the system log, the sessions — moves to the separate user's home and
+  # is chowned to it. Nothing pairs again: the host keeps its identity.
+  [ -d "$R$movehome" ] || fail "--move-home: $movehome is not a folder on this machine"
+  install -d -o "$user" -g "$user" -m 0755 "$R$home/.config"
+  mv "$R$movehome" "$R$gateway"
+  chown -R "$user:$user" "$R$gateway"
+elif [ -n "$code" ]; then
   if [ -n "$name" ]; then as_user pair "$code" --relay "$relay" --name "$name"; else as_user pair "$code" --relay "$relay"; fi
 fi
 link

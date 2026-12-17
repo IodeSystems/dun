@@ -467,6 +467,82 @@ func TestTheSetupDoesTheOneElevationsSteps(t *testing.T) {
 	}
 }
 
+// The in-place move (docs/dun-acp.md "Trust: the one elevation"): a host
+// already paired and running as its person moves to the separate user
+// with no new pairing — its DUN_ACP_HOME (the pairing's keys, the
+// system log, the sessions) is moved to the user's home, chowned to it,
+// and trust links again from where it landed, reusing the moved keys.
+func TestTheMoveReusesTheSystemsKeysAndNeedsNoNewPairing(t *testing.T) {
+	r := newRig(t, "Linux")
+	r.mkdir("/etc/sudoers.d")
+	bin := t.TempDir()
+	for _, n := range []string{"trust", "dun-acp"} {
+		if err := os.WriteFile(filepath.Join(bin, n), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scripts := t.TempDir()
+	if err := WriteScripts(scripts); err != nil {
+		t.Fatal(err)
+	}
+	key := strings.Repeat("ab", 32)
+	init := `{"host_key":"/etc/trust/host.key","host":"box","names":["box"],"link_key":"` + key + `","fingerprint":"f"}`
+	r.shim("trust", `[ "$*" = "exec --init --json" ] && echo '`+init+`'`)
+	r.shim("runuser", `case "$*" in *" trust link "*) echo '{"url":"unix:///var/lib/dun/.config/dun-acp/trust.sock"}' ;; esac`)
+	// The host, paired, runs as its person: its gateway home holds the
+	// system's keys and what the pairing and the sessions left there.
+	r.write("/home/carl/.config/dun-acp/hosts.json", `{"box":{"name":"box"}}`)
+	r.write("/home/carl/.config/dun-acp/agents.json", `{"dun":1}`)
+	r.write("/home/carl/.config/dun-acp/trust-link.key", strings.Repeat("cd", 32)+"\n")
+	r.write("/home/carl/.config/dun-acp/sessions/s1/log.jsonl", "{\"seq\":1}\n")
+
+	args := []string{"--person", "carl", "--user", "dun", "--trust", filepath.Join(bin, "trust"),
+		"--dun-acp", filepath.Join(bin, "dun-acp"), "--scripts", scripts}
+	out, ok := r.run(filepath.Join(scripts, "trust-setup.sh"), append(append([]string{}, args...),
+		"--move-home", "/home/carl/.config/dun-acp", "--", "serve", "--relay", "https://app.example")...)
+	if !ok {
+		t.Fatal(out)
+	}
+	c := r.calls()
+	// No new pairing: the host keeps its identity.
+	for _, w := range c {
+		if strings.Contains(w, " pair ") {
+			t.Errorf("paired again: %s", w)
+		}
+	}
+	// The home moved to the user's home — moved, not copied — and is the
+	// user's: the moved home is chowned to it.
+	if _, err := os.Stat(r.path("/home/carl/.config/dun-acp")); err == nil {
+		t.Error("the person's DUN_ACP_HOME is still there: it was copied, not moved")
+	}
+	for _, f := range []string{"hosts.json", "agents.json", "trust-link.key", "sessions/s1/log.jsonl"} {
+		if _, err := os.Stat(r.path("/var/lib/dun/.config/dun-acp/" + f)); err != nil {
+			t.Errorf("%s did not move: %v", f, err)
+		}
+	}
+	if got := r.read("/var/lib/dun/.config/dun-acp/trust-link.key"); got != strings.Repeat("cd", 32)+"\n" {
+		t.Errorf("the link key did not move as it was: %q", got)
+	}
+	if !has(c, "chown -R dun:dun /var/lib/dun/.config/dun-acp") {
+		t.Errorf("the moved home was not chowned to the user: %q", c)
+	}
+	// Trust links again from the moved home: the link reuses the keys
+	// that moved (runuser's DUN_ACP_HOME is the new gateway).
+	as := "runuser -u dun -- env HOME=/var/lib/dun DUN_ACP_HOME=/var/lib/dun/.config/dun-acp /var/lib/dun/.local/bin/dun-acp "
+	if !has(c, as+"trust link --host box --queue /var/lib/dun-acp-trust/queue --person carl --unit dun-acp") {
+		t.Errorf("no link from the moved home in\n%s", strings.Join(c, "\n"))
+	}
+	if got := r.read("/etc/trust/exec-link.json"); !strings.Contains(got, "trust.sock") {
+		t.Errorf("exec-link.json %q", got)
+	}
+	// A move that pairs is refused before anything changes: the
+	// elevation keeps its pairing, so --pair has no place beside it.
+	if out, ok := r.run(filepath.Join(scripts, "trust-setup.sh"), append(append([]string{}, args...),
+		"--move-home", "/home/carl/.config/dun-acp", "--pair", "7-a-b-c", "--relay", "https://app.example")...); ok || !strings.Contains(out, "pairs nothing") {
+		t.Errorf("a move beside --pair was not refused: %v %s", ok, out)
+	}
+}
+
 // On a Mac the queue's claimer is a LaunchDaemon on QueueDirectories
 // running trust exec --drain itself.
 func TestOnAMacTheQueueIsDrainedByTrustExec(t *testing.T) {

@@ -302,6 +302,57 @@ func TestInfoReportsVersion(t *testing.T) {
 	}
 }
 
+// --move-home: the in-place move — the host keeps its pairing, so no code
+// is given, and the elevation takes the folder to move to the user.
+func TestInstallScriptMoveHome(t *testing.T) {
+	bin := t.TempDir()
+	logf := filepath.Join(t.TempDir(), "sudo.log")
+	write := func(name, body string) string {
+		p := filepath.Join(bin, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	write("sudo", `printf '%s\n' "$*" >> "`+logf+`"`)
+	acp := write("dun-acp", `case "$1 $2" in "trust scripts") mkdir -p "$3" && : > "$3/trust-setup.sh" ;; "version "*) echo test ;; esac`)
+	tr := write("trust", "")
+	home := t.TempDir()
+	sh := filepath.Join(t.TempDir(), "install.sh")
+	if err := os.WriteFile(sh, InstallScript(nil), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command("sh", append([]string{sh, "--relay", "http://127.0.0.1:1", "--no-service"}, args...)...)
+		cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":" + os.Getenv("PATH"), "DUN_INSTALL_DIR=" + filepath.Join(home, "bin")}
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	out, err := run("--binary", acp, "--trust", tr, "--user", "dun", "--move-home", "/home/carl/.config/dun-acp")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	b, _ := os.ReadFile(logf)
+	got := strings.TrimSpace(string(b))
+	if strings.Count(got, "\n") != 0 {
+		t.Fatalf("root asked more than once:\n%s", got)
+	}
+	if !strings.Contains(got, " --move-home /home/carl/.config/dun-acp -- serve --relay http://127.0.0.1:1") {
+		t.Fatalf("sudo %q has no move", got)
+	}
+	if strings.Contains(got, "--pair") {
+		t.Fatalf("the move pairs again: %s", got)
+	}
+	// A move beside a code is refused: the host keeps its pairing.
+	if out, err := run("--binary", acp, "--trust", tr, "--user", "dun", "--pair", "7-x-y", "--move-home", "/home/carl/.config/dun-acp"); err == nil || !strings.Contains(out, "pairs nothing") {
+		t.Fatalf("a move beside --pair: %v\n%s", err, out)
+	}
+	// A move without --user is refused: it moves to the separate user.
+	if out, err := run("--binary", acp, "--move-home", "/home/carl/.config/dun-acp"); err == nil || !strings.Contains(out, "--user") {
+		t.Fatalf("a move without --user: %v\n%s", err, out)
+	}
+}
+
 // --user: the one elevation, asked once, with everything the setup needs;
 // the build and trust handed over from the verified download (here a
 // --binary for testing). Nothing is run as root: sudo is a shim.
