@@ -63,7 +63,19 @@ func fakeDundPlans(t *testing.T, l proto.PlanListing, answers *[]proto.PlanAnswe
 					case p.Op == proto.LiveRaw:
 						ev = proto.NewEvent(&proto.Ack{Error: "the file changed since you opened it"})
 					default:
-						ev = proto.NewEvent(&proto.PlanLived{JSON: []byte(`{"items":[{"key":"plan.mmd","kind":"artifact","mode":"derived"}]}`)})
+						// The listing's first plan session rides along under
+						// "plan", so a test can tell one host's dund from
+						// another's (TestPlansRouteIsHostScopedAndRelayed);
+						// an empty listing carries no field.
+						out := struct {
+							Items []map[string]string `json:"items"`
+							Plan  string              `json:"plan,omitempty"`
+						}{Items: []map[string]string{{"key": "plan.mmd", "kind": "artifact", "mode": "derived"}}}
+						if len(l.Plans) > 0 {
+							out.Plan = l.Plans[0].Session
+						}
+						b, _ := json.Marshal(out)
+						ev = proto.NewEvent(&proto.PlanLived{JSON: b})
 					}
 				default:
 					ev = proto.NewEvent(&proto.Ack{Error: cmd.Type + " needs a session"})
@@ -158,5 +170,78 @@ func TestPlansRoutes(t *testing.T) {
 	}
 	if c, _, _ := getImage(t, hs.URL+"/plans/image?ask=pa1&n=5"); c == 200 {
 		t.Fatal("no such image, served")
+	}
+}
+
+// The plans routes are host-scoped and relayed, not merely served: this
+// host's at /h/<this host>/, another host's at /h/<host>/ answered by
+// THAT host's dund — its listing, its answers — the relay carrying the
+// body and the query, and the absences: an unknown host 404, a request
+// already relayed refused (one hop). Two gateways, each with its own fake
+// dund carrying a different plan, so a crossed wire fails.
+func TestPlansRouteIsHostScopedAndRelayed(t *testing.T) {
+	desk, deskHS, remoteSrv, _, _ := twoHosts(t)
+	var mu sync.Mutex
+	var deskAnswers, remoteAnswers []proto.PlanAnswer
+	desk.msg.dund = func() string {
+		return fakeDundPlans(t, proto.PlanListing{Plans: []proto.OpenPlan{{Session: "d-own", Name: "desk · hero", Workspace: "/w", Goal: "ship the desk"}}}, &deskAnswers, &mu)
+	}
+	remoteSrv.msg.dund = func() string {
+		return fakeDundPlans(t, proto.PlanListing{Plans: []proto.OpenPlan{{Session: "r-own", Name: "remote · hero", Workspace: "/w", Goal: "ship the remote"}}}, &remoteAnswers, &mu)
+	}
+	plan := func(t *testing.T, path, wantHost string) planRow {
+		t.Helper()
+		c, out := call(t, deskHS, "GET", path, nil)
+		b, _ := json.Marshal(out)
+		var got struct {
+			Host  string    `json:"host"`
+			Dund  bool      `json:"dund"`
+			Plans []planRow `json:"plans"`
+		}
+		if c != 200 || json.Unmarshal(b, &got) != nil || got.Host != wantHost || !got.Dund || len(got.Plans) != 1 {
+			t.Fatalf("%s: %d %s", path, c, b)
+		}
+		return got.Plans[0]
+	}
+	// This host's own, bare and at /h/<this host>/: its dund's plan.
+	for _, p := range []string{"/plans", "/h/desk/plans"} {
+		if row := plan(t, p, "desk"); row.Session != "d-own" || row.Goal != "ship the desk" {
+			t.Fatalf("%s: %+v", p, row)
+		}
+	}
+	// Another host's: relayed there, answered by ITS dund — the remote's
+	// plan, not this host's, so a crossed wire fails.
+	if row := plan(t, "/h/remote/plans", "remote"); row.Session != "r-own" || row.Goal != "ship the remote" {
+		t.Fatalf("/h/remote/plans: %+v", row)
+	}
+	// The body crosses too: the answer arrives at the remote's dund, and
+	// not at this host's.
+	if c, out := call(t, deskHS, "POST", "/h/remote/plans/answer", map[string]any{"id": "pa1", "choice": "A"}); c != 200 {
+		t.Fatalf("the answer through the relay: %d %v", c, out)
+	}
+	mu.Lock()
+	if len(remoteAnswers) != 1 || remoteAnswers[0].ID != "pa1" || remoteAnswers[0].Choice != "A" {
+		t.Fatalf("the remote's dund got: %+v", remoteAnswers)
+	}
+	if len(deskAnswers) != 0 {
+		t.Fatalf("this host's dund got an answer meant for the remote: %+v", deskAnswers)
+	}
+	mu.Unlock()
+	// The absences: an unknown host, and a request already relayed (one
+	// hop only, hosts.go).
+	if c, _, _ := get(t, deskHS, "/h/nosuchhost/plans", nil); c != http.StatusNotFound {
+		t.Errorf("an unknown host: %d", c)
+	}
+	if c, _, _ := get(t, deskHS, "/h/desk/plans", http.Header{RelayHeader: {"somewhere"}}); c != http.StatusForbidden {
+		t.Errorf("an already-relayed request: %d", c)
+	}
+	// The last check lives in /plans/living (living.go), host-scoped and
+	// relayed the same way: each host's dund answers from its own listing
+	// — the plan session it marks is which one answered.
+	for _, host := range []struct{ path, want string }{{"/h/desk/", "d-own"}, {"/h/remote/", "r-own"}} {
+		c, out := call(t, deskHS, "GET", host.path+"plans/living?session=d-own", nil)
+		if c != 200 || out["plan"] != host.want {
+			t.Errorf("%splans/living: %d %v", host.path, c, out)
+		}
 	}
 }
