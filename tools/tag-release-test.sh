@@ -52,7 +52,7 @@ expect NO "is running" env CI_STATUS=running "$tag" v0.26.0-rc.1
 expect NO "carries no rc" env CI_STATUS=success "$tag" v0.26.0
 out=$(cd "$t/w" && CI_STATUS=success "$tag" v0.26.0-rc.1 2>&1)
 grep -qF "dry run: git push origin refs/tags/v0.26.0-rc.1" <<<"$out" || { echo "FAIL: rc tag: $out"; fail=1; }
-grep -qF "dry run: gh workflow run release.yml -f version=v0.26.0-rc.1" <<<"$out" || { echo "FAIL: rc release.yml: $out"; fail=1; }
+grep -qF "dry run: gh workflow run release.yml --ref v0.26.x -f version=v0.26.0-rc.1" <<<"$out" || { echo "FAIL: rc release.yml: $out"; fail=1; }
 ! grep -q ":refs/heads/main" <<<"$out" || { echo "FAIL: an rc moved main: $out"; fail=1; }
 
 # A commit not pushed, and a dirty tree.
