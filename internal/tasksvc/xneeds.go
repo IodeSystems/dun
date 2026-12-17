@@ -180,7 +180,7 @@ type refsFor struct {
 	principal string
 }
 
-var _ plansvc.Refs = refsFor{}
+var _ plansvc.Refs = (*refsFor)(nil)
 
 func (r refsFor) ResolveNeeds(_ context.Context, plan string, next *taskgraph.Graph) error {
 	return r.x.Resolve(r.principal, plan, next)
@@ -578,7 +578,7 @@ type StorePlans struct {
 	Names func(id string) string
 }
 
-var _ Plans = StorePlans{}
+var _ Plans = (*StorePlans)(nil)
 
 // PlansOf is every plan the store keeps (principal is the host's one).
 func (s StorePlans) PlansOf(string) []PlanNow {

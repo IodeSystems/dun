@@ -248,3 +248,19 @@ func TestXNeeds_Find(t *testing.T) {
 		t.Fatal(WaitingOn(g))
 	}
 }
+
+// refsFor, the plansvc.Refs XNeeds gives a Service, resolves as Resolve
+// does for its principal.
+func TestXNeeds_RefsForResolves(t *testing.T) {
+	plans := fixedPlans{{ID: "20261217-150405", Graph: &taskgraph.Graph{Goal: "Write the parser",
+		Nodes: []*taskgraph.Node{{ID: "1", Title: "Lex", Status: taskgraph.Done, Account: "it lexes"}}}}}
+	var r plansvc.Refs = refsFor{&XNeeds{Plans: plans}, "carl"}
+	g := &taskgraph.Graph{Goal: "Summary", Nodes: []*taskgraph.Node{{ID: "1", Title: "Sum", Status: taskgraph.Todo, DoneWhen: "x"}}}
+	planfile.SetXNeeds(g.Nodes[0], []string{"write-the-parser#1"})
+	if err := r.ResolveNeeds(context.Background(), "me", g); err != nil {
+		t.Fatal(err)
+	}
+	if st, ok := planfile.XStateOf(g.Nodes[0], "20261217-150405#1"); !ok || st.State != planfile.XMet {
+		t.Fatalf("%+v", g.Nodes[0].Meta)
+	}
+}

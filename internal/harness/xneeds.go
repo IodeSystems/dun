@@ -58,7 +58,7 @@ func (h *Harness) planRefs() plansvc.Refs {
 
 type engineRefs struct{ link PlanRefsLink }
 
-var _ plansvc.Refs = engineRefs{}
+var _ plansvc.Refs = (*engineRefs)(nil)
 
 // ResolveNeeds asks dund to resolve next, and takes its answer into next.
 func (e engineRefs) ResolveNeeds(ctx context.Context, _ string, next *taskgraph.Graph) error {

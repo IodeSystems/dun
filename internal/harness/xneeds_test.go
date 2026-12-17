@@ -13,6 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/internal/testwait"
 )
@@ -249,5 +250,20 @@ func TestXNeeds_AdvancePassesItOver(t *testing.T) {
 	h.PlanXNeedCmd(`{"step":"1","ref":"20261217-150405#2","title":"Write the parser","state":"met","why":"it parses"}`)
 	if n := h.currentPlan().Get("1"); n.Status != taskgraph.Doing || n.Owner != parentOwner {
 		t.Fatalf("not given once met: %s", planfile.Show(h.currentPlan()))
+	}
+}
+
+// engineRefs, the engine's plansvc.Refs, asks dund's link and takes its
+// answer into the plan: the handle made the id, its state, the note.
+func TestXNeeds_EngineRefsAdopts(t *testing.T) {
+	link := &refsLink{plans: []tasksvc.PlanNow{otherPlan(t, true)}}
+	var r plansvc.Refs = engineRefs{link}
+	g := &taskgraph.Graph{Goal: "Summary", Nodes: []*taskgraph.Node{{ID: "1", Title: "Sum", Status: taskgraph.Todo, DoneWhen: "x"}}}
+	planfile.SetXNeeds(g.Nodes[0], []string{"write-the-parser#2"})
+	if err := r.ResolveNeeds(context.Background(), "", g); err != nil {
+		t.Fatal(err)
+	}
+	if got := planfile.XNeeds(g.Nodes[0]); !slices.Equal(got, []string{"20261217-150405#2"}) || !strings.Contains(g.Nodes[0].Details, "it parses") {
+		t.Fatalf("%v %q", got, g.Nodes[0].Details)
 	}
 }
