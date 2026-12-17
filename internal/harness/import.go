@@ -2,7 +2,6 @@ package harness
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +10,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
-	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // Plan hand-off (docs/plan-format.md, Carl 2026-11-28): a plan written
@@ -38,15 +37,9 @@ func (h *Harness) PlanImport(text, path string, replace bool) (string, error) {
 // tells the model itself: legacyresume.go).
 func (h *Harness) planImport(text, path string, replace, quiet bool) (string, error) {
 	r := h.root()
-	if strings.TrimSpace(text) == "" {
-		return "", errors.New("plan import: the plan is empty")
-	}
-	g, pre, probs := planfile.ParsePreamble(text)
-	if len(probs) > 0 {
-		return "", fmt.Errorf("plan import: %d problem(s), nothing imported:\n%w", len(probs), planfile.Problems(probs))
-	}
-	if len(g.Nodes) == 0 {
-		return "", errors.New("plan import: the plan has no steps (\"## <id> [ ] <title>\" starts one)\n" + planfile.Form)
+	next, pre, err := plansvc.ParseImport(text)
+	if err != nil {
+		return "", err
 	}
 	if path != "" {
 		if abs, err := filepath.Abs(path); err == nil {
@@ -55,9 +48,9 @@ func (h *Harness) planImport(text, path string, replace, quiet bool) (string, er
 	}
 	r.control.mu.Lock()
 	stored := r.stored()
-	if n := len(stored.Nodes); n > 0 && !replace {
+	if err := plansvc.CheckReplace(stored, replace); err != nil {
 		r.control.mu.Unlock()
-		return "", fmt.Errorf("this session's plan has %d step(s) already; --replace replaces it (dunctl plan import <file> --replace)", n)
+		return "", err
 	}
 	r.control.mu.Unlock()
 	if replace {
@@ -67,10 +60,9 @@ func (h *Harness) planImport(text, path string, replace, quiet bool) (string, er
 			}
 		}
 	}
-	next := planfile.Merge(nil, g)
 	r.control.mu.Lock()
 	r.setPreamble(pre)
-	err := r.save(next, "")
+	err = r.save(next, "")
 	if err == nil {
 		r.control.importPath = path
 		r.control.stats, r.control.finished, r.control.endWritten = nil, false, false

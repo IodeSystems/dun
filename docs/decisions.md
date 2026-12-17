@@ -8797,3 +8797,42 @@ aw4 i_1ma0rwrba00jpkcfb2j31h item 3, i_1ma0ssd3ea1nmnc05gctdc; docs/sessions.md
   their own ask panel; never from a round dun started. It goes to the
   owner, on the version shown, a copy kept in the owner's plan dir.
 
+
+## The planning system is a package: internal/plansvc (Carl 2026-12-17)
+
+aw4 i_1ma11v0ca0qw7j866cyq3x, step 1. dun exports its planning system so
+the ACP gateway can give it to every agent (Claude Code, Codex, dun), and
+so the task layer is built on the same code: "Dund would have this
+functionality, but it would also be imported into dun-acp ... the same
+implementation (no copy pasta)".
+
+- **One package, no host in it.** internal/plansvc imports taskgraph,
+  planfile, fsutil and proto, never harness, dund or acpgw. The store
+  (Store: FileStore in the `<session>.plan.json` format, so an existing
+  session's plan loads; MapStore; Mem for one plan in memory), the verbs
+  (Verbs: show, add, start, close, block, needs, drop, reopen; import's
+  parse and replace check; an ask's step side), the done-when check
+  (RunCheck, Flights, CloseCheck on a Runner), the events (StepChanges,
+  StatusChanges, Event, Sink) and the MCP tools (Tools, Service.Call,
+  Instructions) are its.
+- **A host plugs in through small interfaces**: Plan (one plan's stored
+  graph and its edit path), Host (what the host adds around a verb),
+  Runner (where a check runs), Sink (where events go), AskKeeper (who
+  keeps an ask). Service is the host-neutral host, over a Store, for dund
+  and the gateway; dun's engine is a host of Verbs with its own Plan (the
+  plan file, planEdit) and Host (conduct, sub-agents, the step's runs).
+- **The ratchet is the package's.** Close needs an account and a passing
+  backticked done-when (a Service with no Runner refuses such a close
+  rather than let it through); reopen needs a reason and is capped
+  (MaxReopens), then blocks. A capped reopen of a done step goes through
+  todo first (it failed with a transitions error before).
+- **The MCP surface is written once.** The answers are dunctl's words
+  (planfile's are too); Call puts them in the tools' (ToolWords), so one
+  set of messages serves both.
+- **Strategies is one constant**: the MCP server's instructions, and later
+  the task owner's part of dun's system prompt. It says "when available"
+  of watch, clarify and reply, which come in later steps.
+- **Not in it yet: the task layer** (plan owners, the durable ask store,
+  watches, the running queue, budgets, the folder lock), a sibling package
+  over plansvc, so that dund's planowners.go and planasks.go become host
+  code over it.

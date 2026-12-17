@@ -7,6 +7,8 @@ import (
 	"sync"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // idlecheck.go — what dun says when the model is about to end a turn
@@ -140,7 +142,7 @@ func (h *Harness) idleNote(rounds int) (string, planRev) {
 	var rev planRev
 	if !h.isChild() {
 		p := h.planNow()
-		rev = planRev{p.store, p.store.revNow()}
+		rev = planRev{p.store, p.store.Rev()}
 		if rev != h.idle.lastPlan() {
 			if open := h.idleOpenNodes(); open != "" {
 				if note != "" {
@@ -155,7 +157,7 @@ func (h *Harness) idleNote(rounds int) (string, planRev) {
 
 // planRev is a plan store and its revision: the plan as a check read it.
 type planRev struct {
-	store *planMemStore
+	store *plansvc.Mem
 	rev   int
 }
 

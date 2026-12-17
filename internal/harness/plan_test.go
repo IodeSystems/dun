@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -203,27 +202,6 @@ func TestPlan_SnapshotIsTheTree(t *testing.T) {
 	}
 }
 
-// The store is dun's (agentkit ships none): a failed save undoes the change
-// and the tool says so.
-func TestPlan_MemStoreFailedSaveUndoes(t *testing.T) {
-	fail := false
-	st := &planMemStore{save: func(taskgraph.Graph) error {
-		if fail {
-			return errors.New("disk full")
-		}
-		return nil
-	}}
-	handle := taskgraph.New(st, "").Dispatch
-	handle(context.Background(), "plan_add", `{"title":"a","done_when":"x"}`)
-	fail = true
-	if out := handle(context.Background(), "plan_add", `{"title":"b","done_when":"x"}`); !strings.Contains(out, "disk full") {
-		t.Errorf("save failure: %s", out)
-	}
-	if g, _ := st.View(context.Background()); len(g.Nodes) != 1 {
-		t.Errorf("nodes after a failed save: %d", len(g.Nodes))
-	}
-}
-
 // The model's own change to its own node is told to no one: it already has
 // the tool's answer.
 func TestPlan_ModelsOwnChangeIsNotAnAside(t *testing.T) {
@@ -298,7 +276,7 @@ func TestPlan_OldSidecarRowsBecomeDetails(t *testing.T) {
 func planFinished(t *testing.T, h *Harness, needs string) {
 	t.Helper()
 	planCall(t, h, "plan_add", `{"title":"n","done_when":"x"`+needs+`}`)
-	id := fmt.Sprint(len(h.planNow().store.g.Nodes))
+	id := fmt.Sprint(len(h.planNow().store.Full().Nodes))
 	planCall(t, h, "plan_update", `{"id":"`+id+`","status":"doing"}`)
 	planCall(t, h, "plan_close", `{"outcome":"done","id":"`+id+`","account":"ok"}`)
 }

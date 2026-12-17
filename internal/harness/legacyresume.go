@@ -106,7 +106,7 @@ func legacyToolsUsed(entries []agent.Entry) []string {
 // the old engine) open again and unowned. "" with no open plan.
 func (h *Harness) legacyPlanImport() (string, error) {
 	p := h.planNow()
-	g := p.store.full()
+	g := p.store.Full()
 	h.planMu.Lock()
 	archived := slices.Clone(p.archived)
 	h.planMu.Unlock()

@@ -3,9 +3,8 @@ package harness
 import (
 	"context"
 	"errors"
-	"slices"
-	"strconv"
-	"strings"
+
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // Human-in-the-loop: `dunctl ask` (askctl.go). The turn PAUSES at that
@@ -23,42 +22,15 @@ type AskFunc func(ctx context.Context, question string, options []string, multi 
 
 // askMinOptions: a question with fewer choices pushes all the work onto the
 // user. USER 2026-10-21: an ask with no options or recommendation is invalid.
-const askMinOptions = 2
+const askMinOptions = plansvc.ChoiceMinOptions
 
 // checkAsk is why an ask_user call is not fit to show, or "". One
 // recommendation at most (Carl 2026-12-12, the desk's one choice list: the
 // recommended row starts highlighted): exactly one for a single choice,
-// none or one for multi. details line up with options.
+// none or one for multi. details line up with options. A plan ask checks
+// its options the same way (plansvc.CheckChoice).
 func checkAsk(question string, options, details []string, multi bool, recommended []string) string {
-	if strings.TrimSpace(question) == "" {
-		return "ask_user requires a question"
-	}
-	n := 0
-	for _, o := range options {
-		if strings.TrimSpace(o) != "" {
-			n++
-		}
-	}
-	if n < askMinOptions {
-		return "ask_user needs at least two concrete options (the user can still type their own answer) " +
-			"and the one you recommend in `recommended` — ask again"
-	}
-	if len(details) > len(options) {
-		return "ask_user has more `details` than options: one per option, in their order — ask again"
-	}
-	switch {
-	case len(recommended) > 1:
-		return "ask_user `recommended` names " + strconv.Itoa(len(recommended)) + " options: recommend one, " +
-			"the one you would pick — ask again"
-	case !multi && len(recommended) == 0:
-		return "ask_user needs the one option you recommend in `recommended` — ask again"
-	}
-	for _, r := range recommended {
-		if !slices.Contains(options, r) {
-			return "ask_user `recommended` must name options exactly as written — ask again"
-		}
-	}
-	return ""
+	return plansvc.CheckChoice(question, options, details, multi, recommended)
 }
 
 // AskExtra is what a question carries beyond AskFunc's arguments, on its

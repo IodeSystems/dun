@@ -2,21 +2,17 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"maps"
-	"os"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/iodesystems/agentkit/taskgraph"
-	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/textfmt"
 )
 
@@ -36,89 +32,19 @@ import (
 //   - Plan mode (/plan mode on) went with the legacy profile; /plan mode
 //     says so (PlanCmd).
 
-// PlanFile is the session's plan sidecar.
-func PlanFile(sessionFile string) string {
-	return strings.TrimSuffix(sessionFile, ".jsonl") + ".plan.json"
-}
+// PlanFile is the session's plan sidecar (plansvc.SessionFile).
+func PlanFile(sessionFile string) string { return plansvc.SessionFile(sessionFile) }
 
-// planFileData is the sidecar's content: the graph, the host's two flags, and
-// the ids of archived nodes (/plan clear): finished trees the graph keeps, so
-// edges stay valid, and every view of the plan leaves out (hideArchived).
-// By is who wrote a node when it was not the agent: an older session's done
-// nodes the idle suggestion call recorded ("suggest"). taskgraph's node has
-// no such field, so the host keeps it beside the graph, as Archived.
-type planFileData struct {
-	Graph    taskgraph.Graph   `json:"graph"`
-	Mode     bool              `json:"mode,omitempty"`
-	Approved bool              `json:"approved,omitempty"`
-	Archived []string          `json:"archived,omitempty"`
-	By       map[string]string `json:"by,omitempty"`
-}
+// planFileData is the sidecar's content (plansvc.Data: the graph, the
+// host's two flags, the archived ids, who wrote a node).
+type planFileData = plansvc.Data
 
-// hideArchived takes the archived nodes out of g. A component with a node
-// shown is shown whole: a node reopened, or made after the archive with a
-// need on an archived node, brings its archived neighbours back, so no edge
-// dangles and nothing open hides. The ids stay archived: when the component
-// finishes again, the next clear or user turn archives it again.
-func hideArchived(g *taskgraph.Graph, archived []string) {
-	if len(archived) == 0 {
-		return
-	}
-	hid := map[string]bool{}
-	for _, id := range archived {
-		hid[id] = true
-	}
-	for _, n := range g.Nodes {
-		if hid[n.ID] && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
-			delete(hid, n.ID)
-		}
-	}
-	for changed := true; changed; {
-		changed = false
-		for _, n := range g.Nodes {
-			for _, d := range n.Needs {
-				if hid[n.ID] != hid[d] && g.Get(d) != nil {
-					delete(hid, n.ID)
-					delete(hid, d)
-					changed = true
-				}
-			}
-		}
-	}
-	g.Nodes = slices.DeleteFunc(g.Nodes, func(n *taskgraph.Node) bool { return hid[n.ID] })
-}
-
-// UnmarshalJSON reads a sidecar written before agentkit's plan node became
-// title, details, done_when and needs: a node's goal and notes become its
-// details (goal, a blank line, notes; an empty part is skipped), and its
-// files are dropped. A node that already has details keeps them.
-func (d *planFileData) UnmarshalJSON(b []byte) error {
-	type plain planFileData
-	if err := json.Unmarshal(b, (*plain)(d)); err != nil {
-		return err
-	}
-	var old struct {
-		Graph struct {
-			Nodes []struct {
-				Goal  string `json:"goal"`
-				Notes string `json:"notes"`
-			} `json:"nodes"`
-		} `json:"graph"`
-	}
-	if json.Unmarshal(b, &old) != nil || len(old.Graph.Nodes) != len(d.Graph.Nodes) {
-		return nil
-	}
-	for i, o := range old.Graph.Nodes {
-		if n := d.Graph.Nodes[i]; n != nil && n.Details == "" {
-			n.Details = strings.Join(slices.DeleteFunc([]string{o.Goal, o.Notes}, func(s string) bool { return s == "" }), "\n\n")
-		}
-	}
-	return nil
-}
+// hideArchived takes the archived nodes out of g (plansvc.HideArchived).
+func hideArchived(g *taskgraph.Graph, archived []string) { plansvc.HideArchived(g, archived) }
 
 // planState is the session's plan in memory.
 type planState struct {
-	store *planMemStore
+	store *plansvc.Mem
 	file  string // the session file it was read for
 	// mode and approved: plan mode, and whether the person approved the
 	// plan. Guarded by Harness.planMu.
@@ -140,20 +66,17 @@ func (h *Harness) planNow() *planState {
 	p := &planState{file: h.cfg.SessionFile}
 	var g taskgraph.Graph
 	if p.file != "" {
-		if b, err := os.ReadFile(PlanFile(p.file)); err == nil {
-			var d planFileData
-			if json.Unmarshal(b, &d) == nil {
-				g, p.mode, p.approved, p.archived, p.by = d.Graph, d.Mode, d.Approved, d.Archived, d.By
-			}
+		if d, ok := plansvc.ReadFile(PlanFile(p.file)); ok {
+			g, p.mode, p.approved, p.archived, p.by = d.Graph, d.Mode, d.Approved, d.Archived, d.By
 		}
 	}
-	p.store = &planMemStore{g: g, save: func(g taskgraph.Graph) error { return h.savePlan(p, g) },
-		hide: func(g *taskgraph.Graph) {
+	p.store = plansvc.NewMem(g, func(g taskgraph.Graph) error { return h.savePlan(p, g) },
+		func(g *taskgraph.Graph) {
 			h.planMu.Lock()
 			a := slices.Clone(p.archived)
 			h.planMu.Unlock()
 			hideArchived(g, a)
-		}}
+		})
 	h.plan = p
 	return p
 }
@@ -166,70 +89,7 @@ func (h *Harness) savePlan(p *planState, g taskgraph.Graph) error {
 	h.planMu.Lock()
 	d := planFileData{Graph: g, Mode: p.mode, Approved: p.approved, Archived: slices.Clone(p.archived), By: maps.Clone(p.by)}
 	h.planMu.Unlock()
-	b, err := json.MarshalIndent(d, "", " ")
-	if err != nil {
-		return err
-	}
-	return fsutil.WriteAtomic(PlanFile(p.file), append(b, '\n'), 0o600)
-}
-
-// planMemStore keeps a plan in memory, and hands it to save after each kept
-// change (nil save: a session with no file). agentkit's taskgraph ships no
-// store: the host provides it. One per session's plan, shared by every caller.
-type planMemStore struct {
-	mu sync.Mutex
-	g  taskgraph.Graph
-	// save writes the plan out. If it fails the change is undone.
-	save func(g taskgraph.Graph) error
-	// hide takes the archived nodes out of a copy View hands out; Update's
-	// function still sees the whole graph. Nil: nothing is archived.
-	hide func(g *taskgraph.Graph)
-	// rev counts the kept changes that changed the graph (an archive changes
-	// only the host's list, not the graph): the idle check's revision.
-	rev int
-}
-
-// revNow is the store's revision.
-func (s *planMemStore) revNow() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.rev
-}
-
-func (s *planMemStore) View(context.Context) (taskgraph.Graph, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	g := s.g.Clone()
-	if s.hide != nil {
-		s.hide(&g)
-	}
-	return g, nil
-}
-
-func (s *planMemStore) Update(_ context.Context, fn func(g *taskgraph.Graph) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	next := s.g.Clone()
-	if err := fn(&next); err != nil {
-		return err
-	}
-	if s.save != nil {
-		if err := s.save(next); err != nil {
-			return err
-		}
-	}
-	if !reflect.DeepEqual(s.g, next) {
-		s.rev++
-	}
-	s.g = next
-	return nil
-}
-
-// full is the whole graph, archived nodes too.
-func (s *planMemStore) full() taskgraph.Graph {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.g.Clone()
+	return plansvc.WriteFile(PlanFile(p.file), d)
 }
 
 // planStore is the tool's Store: the session's plan, wherever the session
@@ -341,18 +201,7 @@ func (h *Harness) planOpen() string {
 
 // PlanBrief is a session's plan brief read from its sidecar, for dund's peer
 // list (what another session is doing); "" with no plan.
-func PlanBrief(sessionFile string) string {
-	b, err := os.ReadFile(PlanFile(sessionFile))
-	if err != nil {
-		return ""
-	}
-	var d planFileData
-	if json.Unmarshal(b, &d) != nil {
-		return ""
-	}
-	hideArchived(&d.Graph, d.Archived)
-	return d.Graph.Brief("")
-}
+func PlanBrief(sessionFile string) string { return plansvc.Brief(PlanFile(sessionFile)) }
 
 func (h *Harness) planTurnLine() {
 	if h.isChild() {

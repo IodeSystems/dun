@@ -67,7 +67,7 @@ func (r *Harness) setPreamble(pre string) {
 
 // stored is the stored plan, archived steps too.
 func (h *Harness) stored() *taskgraph.Graph {
-	g := h.root().planNow().store.full()
+	g := h.root().planNow().store.Full()
 	return &g
 }
 
