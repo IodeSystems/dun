@@ -122,6 +122,10 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	ws := t.TempDir()
 	gate, openGate := fakeToolsGate(t)
 	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate, fakeIndexEnv+"=ready")
+	// Last (cleanups run in reverse): the session closed, the gate open
+	// (a failure before the goroutine below opens it), every fake gone.
+	t.Cleanup(func() { fakesGone(t, log) })
+	t.Cleanup(openGate)
 	const timeout = 60 // the old start's, in seconds
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{},
@@ -131,7 +135,7 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer h.Close()
+	t.Cleanup(h.Close)
 	ctx := context.Background()
 	// The window: running, tools not listed (the in-flight start is in
 	// waitServerTools, and stays there while the gate is shut).
