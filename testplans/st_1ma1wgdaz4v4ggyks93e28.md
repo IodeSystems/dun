@@ -21,3 +21,12 @@ echo "go test exit code: $RC"
 grep -E '^(--- (FAIL|PASS)|ok  |FAIL|panic)' "$LOG" || true
 exit $RC
 ```
+
+The tree is gofmt-clean: `gofmt -l` on the three packages this change touches prints nothing, so the block fails if any of them drifts (the two test files added here once lacked a trailing newline and drifted; this is the check that caught it). The log also records the last bytes of each added file, so the trailing newline is visible.
+
+```sh produces=gofmt-diff.log inputs=internal/outbox/store_told_test.go,internal/acpgw/outbox_approval_test.go
+set -e
+DRIFT=$(gofmt -l internal/acpgw internal/outbox internal/plansvc)
+{ echo "gofmt -l on the changed packages: [${DRIFT}]"; tail -c 16 internal/outbox/store_told_test.go | od -c; tail -c 16 internal/acpgw/outbox_approval_test.go | od -c; } > "$OUT/gofmt-diff.log" 2>&1
+test -z "$DRIFT"
+```

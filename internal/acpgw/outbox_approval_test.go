@@ -135,8 +135,8 @@ func TestOutbox_ApprovalToldCycle(t *testing.T) {
 		t.Fatalf("usable at the approved text: %v", err)
 	}
 
-	// The host did not take it: the approval is dropped, its id goes
-	// nowhere, and the ask is still open for another answer.
+	// The host did not take it: the approval is dropped and its id goes
+	// nowhere, so a call at that id is refused as an unknown id is.
 	failSeen := make(chan proto.PlanAnswer, 4)
 	srv.msg.dund = func() string { return fakeDundGate(t, l, failSeen, nil, "dund did not reach the owner") }
 	if c, _ := call(t, hs, "POST", "/plans/answer", map[string]any{"id": "pa1", "approve": true}); c != 502 {
