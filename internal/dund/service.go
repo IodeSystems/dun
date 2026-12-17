@@ -201,7 +201,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 	go s.reapIdle()
 	s.planLoad() // the plan owners that wait for a slot, oldest first
 	go s.plans.Loop(s.done)
-	s.planXSyncAll() // a need whose other step moved while dund was down
+	s.planXSyncAll()   // a need whose other step moved while dund was down
 	go s.liveLoadAll() // their watches and artifacts (live.go)
 	go func() {
 		defer close(s.resumed)
