@@ -98,8 +98,12 @@ or running work is always visible.
     refuses an unapproved call. Approval goes through `propose` (below).
   - It is per person or profile, because some people don't care. A
     rejected item stays unpublished, and there is nothing to count.
-- **`propose`: approval of an artifact and its use (Carl 2026-12-17).** The
-  outbox is not its own kind of ask. It is an approve with an artifact
+- **`propose`: approval of an artifact and its use (Carl 2026-12-17).** A
+  generic feature: propose an artifact for a use. It knows nothing of
+  publishing. The outbox is only a toggleable prompt rule (an AGENTS.md-like
+  append) on how to use it: what publishes as the person is proposed first,
+  the use naming where and in reply to what. The outbox is not its own kind
+  of ask. It is an approve with an artifact
   attached, and the agent makes it with one tool call, not plan syntax:
   `propose(artifact: {link, version} | {text}, use, why)` returns
   `{id, status: "pending"}` at once.
