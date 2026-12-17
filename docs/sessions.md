@@ -29,54 +29,29 @@ the same way from the environment.
 
 The mechanism stays for A/B testing (Carl 2026-12-09): a candidate profile is
 a new name in `profiles` (`internal/harness/profiles.go`) and the code that reads
-it. The profile is kept in the session's meta (`<id>.meta.json`, `profile`;
-`lean: true` beside it, so an older dun does not read the session as
-legacy). `harness.ProfileFor` decides at start:
+it. The profile is kept in the session's meta (`<id>.meta.json`,
+`profile`). `harness.ProfileFor` decides at start:
 
 - a new session (no history) takes the profile asked for, or `default`;
 - a resumed one keeps its own; asking for another prints `dun: this session
   runs under profile X, fixed when it started; Y is not applied` on stderr;
-- a meta with `lean` and no `profile` (2026-11-28 to 2026-12-09) is
+- a meta with no `profile` (none, or from before 2026-12-09) is
   `default`, and gains the name;
 - a meta whose profile has since been removed resumes under `default`, said
-  on stderr;
-- a legacy meta (`lean` false, no `profile`) resumes under `default`, below.
+  on stderr.
 
 The TUI passes `--profile` to its engine only when something asked for one.
 
 ### Resuming an old session
 
-No switch: a session started under the removed legacy profile, with
-history, always resumes under `default` (`harness.ProfileFor`).
-
-On that resume (`harness/legacyresume.go`), once:
-
-- the meta is rewritten (`profile: default`, `lean: true`, and
-  `from_legacy: true` until the engine has done the rest);
-- the legacy plan (`<id>.plan.json`, owners `agent:N`) becomes the plan
-  file through the plan-import path (`PlanImport`, replace): archived
-  steps are left out, a step a sub-agent owned loses its owner and a doing
-  one is todo again (the child's process is gone), and a closed step with
-  no account or reason gets one ("closed in the legacy session"); a plan
-  the import refuses stays as it was, and the note and the line say why;
-- one note for the model, appended to the session at once (a
-  notification entry, `[profile] …`; a later replay shows it as a notice):
-  the session continued under the default profile, the older tools its
-  earlier calls used (by name, in order of first use), the plan line, and
-  the stopped sub-agents;
-- one UI line: a `notification` event of kind `profile` (stderr without
-  `-p`); the TUI draws it dim (`↻ …`);
-- the legacy sub-agents come back stopped, also in a session that
-  persists (their transcripts use the old tools), and the old children
-  note (it names the `agent` tool) is not sent.
-
-The history is not rewritten. agentkit sends calls to tools the request
-does not declare unchanged, and the body stays valid by each dialect's
-rules (llamacpp, openai, openrouter, anthropic-compat, the Messages API:
-`TestLegacyHistory_WireEveryDialect`, a fake provider; not run against a
-live provider). Clients draw the old calls with their legacy renderers
-(TUI, web, ACP kinds). The first request after the move misses the prompt
-cache (the tools and the system prompt changed), once.
+A meta with no `profile` (no meta, or one from before 2026-12-09) resumes
+under `default` and gains the name. The legacy profile's own resume path
+(its plan import, the model's note, the `profile` UI line, its sub-agents
+kept stopped) was removed on 2026-12-17: no session on disk had started
+under legacy (docs/decisions.md, "Compatibility shims removed"). An old
+session's history is not rewritten: agentkit sends calls to tools the
+request does not declare unchanged, and the body stays valid by each
+dialect's rules (`TestLegacyHistory_WireEveryDialect`).
 
 Harbor: `examples/harbor/dun_agent.py` defaults no profile; runs are default,
 with only dunctl's dir on the model's PATH (`old_mode`; before 2026-12-09 a

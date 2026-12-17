@@ -630,8 +630,7 @@ func main() {
 	// with no id reads it (sessioninfo.go).
 	_ = os.Setenv("DUN_SESSION_ID", sessionID)
 	// The profile (harness/profiles.go): a legacy spelling is refused; the
-	// session's meta records it, and a legacy session's move to default
-	// (legacyresume.go).
+	// session's meta records it.
 	profWant, profAsked, perr := wantedProfile(*profileAliasFlag, *profileFlag)
 	if perr != nil {
 		fatal(perr)
@@ -1375,15 +1374,6 @@ func main() {
 		fmt.Fprintf(os.Stderr, "dun: resumed session %s (%d entries)\n", sessionID, h.Resumed())
 	} else {
 		fmt.Fprintf(os.Stderr, "dun: session %s\n", sessionID)
-	}
-	// A legacy session moved to the default profile (
-	// harness/legacyresume.go): one line, after the scrollback.
-	if n := h.ResumeNote(); n != "" {
-		if *prog {
-			em.emit(&proto.Notification{Kind: "profile", Text: n})
-		} else {
-			fmt.Fprintln(os.Stderr, "dun: "+n)
-		}
 	}
 
 	if wt != nil && wt.Branch != "" {

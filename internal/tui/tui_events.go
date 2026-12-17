@@ -502,10 +502,6 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 		case "skill":
 			// A skill worn or taken off (harness/skillwear.go): dim.
 			m.append(StDim.Render("◆ " + textfmt.OneLine(str(ev["text"]))))
-		case "profile":
-			// The session moved to another profile on resume
-			// (harness/legacyresume.go): the machinery, dim.
-			m.append(StDim.Render("↻ " + textfmt.OneLine(str(ev["text"]))))
 		case "dund_peer":
 			// Another dund asks to pair with this one (dundpeer): dund's
 			// word to every client, no session.

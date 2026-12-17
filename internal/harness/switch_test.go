@@ -83,7 +83,7 @@ func TestProfileFor_FixedPerSession(t *testing.T) {
 	if p, note, err := ProfileFor(root, id, file, ProfileDefault, true); err != nil || p != ProfileDefault || note != "" {
 		t.Fatalf("new session: %q %q %v", p, note, err)
 	}
-	if m := LoadSessionMeta(root, id); m.Profile != ProfileDefault || !m.NotLegacy {
+	if m := LoadSessionMeta(root, id); m.Profile != ProfileDefault {
 		t.Fatalf("not saved: %+v", m)
 	}
 	if err := os.WriteFile(file, []byte(`{"x":1}`+"\n"), 0o600); err != nil {
@@ -116,14 +116,14 @@ func TestProfileFor_OldMetas(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"x":1}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_ = SaveSessionMeta(root, id, SessionMeta{NotLegacy: true})
+	_ = SaveSessionMeta(root, id, SessionMeta{})
 	if p, note, err := ProfileFor(root, id, file, ProfileDefault, false); err != nil || p != ProfileDefault || note != "" {
 		t.Errorf("meta before the name: %q %q %v", p, note, err)
 	}
-	if m := LoadSessionMeta(root, id); m.Profile != ProfileDefault || m.FromLegacy {
+	if m := LoadSessionMeta(root, id); m.Profile != ProfileDefault {
 		t.Errorf("meta before the name after: %+v", m)
 	}
-	_ = SaveSessionMeta(root, id, SessionMeta{Profile: "gone", NotLegacy: true})
+	_ = SaveSessionMeta(root, id, SessionMeta{Profile: "gone"})
 	if p, note, err := ProfileFor(root, id, file, ProfileDefault, false); err != nil || p != ProfileDefault || !strings.Contains(note, "gone was removed") {
 		t.Errorf("gone profile: %q %q %v", p, note, err)
 	}
