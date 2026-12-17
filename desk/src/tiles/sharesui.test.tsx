@@ -40,6 +40,12 @@ vi.mock("../net", () => ({
     }
     if (route === "setup-model") return json({ ok: true, provider: body.provider, model: body.model, configured: true });
     if (route === "host/local-models") return json({ servers: [] });
+    if (route === "models") {
+      if (body.url === "https://dead.example/v1") return json({ ok: true, models: [], why: "status 401: bad key" });
+      const all = ["gpt-4o", "gpt-4o-mini", "claude-sonnet-4"];
+      return json({ ok: true, models: all.filter((x) => x.includes((body.query ?? "").toLowerCase())) });
+    }
+    if (route === "host/model-check") return json({ ok: true, models: ["gpt-4o", "gpt-4o-mini", "claude-sonnet-4"] });
     if (route === "updates") return json({ self: { current: "v1", state: "current", release: true }, installs: [] });
     if (path.startsWith("/hosts")) return json({ self: "hz", hosts: [] });
     return new Response("not here", { status: 404 });
@@ -379,5 +385,45 @@ describe("New host's model step", () => {
     await render(<ModelSetup host="hz" />);
     expect(document.querySelector('[aria-label="Models other hosts share with hz"]')).toBeNull();
     expect(document.querySelector('input[placeholder="https://provider/v1"]')).toBeTruthy(); // the URL and key, as before
+  });
+
+  const field = (ph: string) => document.querySelector(`input[placeholder="${ph}"]`) as HTMLInputElement;
+  const foundList = () => document.querySelector('[aria-label="Models on hz"]') as HTMLElement | null;
+
+  it("Search lists the provider's models matching what is typed, and picking one completes the setup — no terminal on the host", async () => {
+    shares = {};
+    await render(<ModelSetup host="hz" />);
+    // Search waits for the URL: the provider is reached through it.
+    expect((button("Search") as HTMLButtonElement).disabled).toBe(true);
+    await type(field("https://provider/v1"), "https://prov.example/v1");
+    await type(field("key (stays on this host)"), "sk-test");
+    await type(field("model (or part of one, then Search)"), "gpt");
+    await click(button("Search"));
+    expect([...foundList()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["gpt-4o", "gpt-4o-mini"]);
+    expect(calls).toEqual([["POST", "/h/hz/models", { url: "https://prov.example/v1", key: "sk-test", query: "gpt" }]]);
+    // The pick completes the setup through the existing save: the key is checked
+    // with the provider, then the picked model is saved — the form clears, as on
+    // any save, and the key never outlives it.
+    await click(button("gpt-4o-mini", foundList()!));
+    expect(calls.slice(1)).toEqual([
+      ["POST", "/h/hz/host/model-check", { url: "https://prov.example/v1", key: "sk-test" }],
+      ["POST", "/h/hz/setup-model", { url: "https://prov.example/v1", key: "sk-test", model: "gpt-4o-mini" }],
+    ]);
+    expect(foundList()).toBeNull(); // the pick used the results and closed them
+    expect(field("key (stays on this host)").value).toBe("");
+  });
+
+  it("says when nothing matched, and what the provider said when it did not answer", async () => {
+    shares = {};
+    await render(<ModelSetup host="hz" />);
+    await type(field("https://provider/v1"), "https://prov.example/v1");
+    await type(field("model (or part of one, then Search)"), "nomatch");
+    await click(button("Search"));
+    expect(foundList()!.textContent).toContain("No model on hz matches nomatch.");
+    expect(calls).toEqual([["POST", "/h/hz/models", { url: "https://prov.example/v1", query: "nomatch" }]]);
+    await type(field("https://provider/v1"), "https://dead.example/v1");
+    await type(field("model (or part of one, then Search)"), "");
+    await click(button("Search"));
+    expect(foundList()!.textContent).toContain("hz listed none: status 401: bad key");
   });
 });
