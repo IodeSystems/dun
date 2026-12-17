@@ -192,7 +192,7 @@ function Picker({ r }: { r: PickRequest }) {
       if (approval || yes) dun = { ...startMeta(sbx, undefined, approval), ...(yes ? { withoutZdr: true } : {}) };
     }
     if (sbx && !sbx.old && profile !== HOST_DEFAULT) dun = { ...dun, ...profileMeta(profile) };
-    if (sbx && !sbx.old) dun = { ...dun, ...outboxMeta(outbox) };
+    if (sbx && !sbx.old && outbox !== HOST_DEFAULT) dun = { ...dun, ...outboxMeta(outbox) };
     setDefaultProfile(profile);
     setDefaultOutbox(outbox);
     setBusy(true);
