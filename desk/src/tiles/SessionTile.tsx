@@ -57,6 +57,9 @@ const Row = memo(function Row(p: RowProps) {
   return imgs && imgs.length > 0 ? <ImageSet.Provider value={imgs}>{row}</ImageSet.Provider> : row;
 });
 
+/** One log row as a session draws it, for another log of a session's items (agents/ChildTile.tsx). */
+export const LogRow = Row;
+
 function RowBody({ it, t, cwd, host, at, skey, live, active }: RowProps) {
   switch (it.kind) {
     case "user":

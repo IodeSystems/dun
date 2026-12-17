@@ -99,6 +99,12 @@ type session struct {
 	// agents event sends the plan again (planEntries).
 	lastPlan *proto.Plan
 	agents   map[int]proto.AgentInfo
+	// views counts the client's open views of each child (childview.go).
+	views map[int]int
+	// spawns are the agent tool's spawning calls' title_for_user lines by
+	// call id, and childTitle each child's, once its result named it.
+	spawns     map[string]string
+	childTitle map[int]string
 	// jobsOwn and jobsChildren are the last jobs and agent_jobs events'
 	// lists; jobsSent the _meta.dun the editor last got (jobs.go), under
 	// jobsMu's order of sends.
@@ -402,6 +408,7 @@ func (s *session) connect() (*link, *errDund) {
 	s.mu.Unlock()
 	s.relinkUpgrade(l.upgrade, b) // a restarted dund has none pending
 	s.reportClient(true)          // a new connection: dund knows nothing of this one
+	go s.reopenViews()            // nor of its views of children (childview.go); off this goroutine, which the read loop waits for
 	return l, nil
 }
 
@@ -522,10 +529,12 @@ func (s *session) handle(ev proto.Event) {
 			s.text(p.Content)
 		}
 	case *proto.ToolCall:
+		s.noteSpawn(p.Tool, p.CallID, p.Agent, p.TitleForUser) // childview.go
 		if p.CallID != "" {
 			s.update(startCall(p, s.cwd))
 		}
 	case *proto.ToolResult:
+		s.noteSpawned(p.CallID, p.Agent)
 		if p.CallID != "" {
 			s.update(endCall(p))
 		}
@@ -547,6 +556,12 @@ func (s *session) handle(ev proto.Event) {
 		s.slashView(func(c string) bool { return c == "suggest" }, func() string { return suggestionsText(p) })
 	case *proto.Agents:
 		s.onAgents(p)
+	case *proto.AgentHistory:
+		s.onAgentHistory(p) // childview.go
+	case *proto.AgentEntry:
+		s.onAgentEntry(p)
+	case *proto.AgentTold:
+		s.onAgentTold(p)
 	case *proto.Jobs:
 		s.onJobs(p.Jobs, nil)
 	case *proto.AgentJobs:
@@ -641,7 +656,8 @@ func (s *session) handle(ev proto.Event) {
 		s.onUpgrade(p) // said in the editor (pending.go)
 	case *proto.EngineState:
 		if p.State == "started" {
-			go s.sendOffer() // a new engine has none
+			go s.sendOffer()   // a new engine has none
+			go s.reopenViews() // nor watches any child (childview.go)
 		}
 		if p.State == "stopped" || p.State == "restarting" || p.State == "gave_up" {
 			s.clearJobs() // the engine is gone, its jobs with it (jobs.go)
@@ -691,6 +707,7 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 	}
 	replay := first && s.replay
 	s.mu.Unlock()
+	s.noteSpawns(sn.Items) // childview.go
 	if replay {
 		for _, u := range replayItems(sn.Items, s.cwd) {
 			s.update(u)

@@ -1265,6 +1265,10 @@ func (a *Agent) agentNote(p *process, m msg) {
 		a.onSteering(s, m) // steer.go
 		return
 	}
+	if m.method() == noteAgentView {
+		s.broadcast(m, nil) // a sub-agent's view: live only, never logged
+		return
+	}
 	if m.method() == "session/update" {
 		s.configUpdated(m) // forms.go
 		a.noteTitle(s, m)  // names.go

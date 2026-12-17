@@ -1551,6 +1551,28 @@ built in the desk for it: the prompt goes to the engine as control
   confirmed change ("Isolation profiles (as built)").
 - Its plan and its asks show in the desk's Plans and Asks (below).
 
+### A sub-agent's chat
+
+`store.openAgent(host, id)` opens whoever works something: an owner
+session's dund id opens its session; `<dund id>#N` (`store.agentId(session,
+owner)`, from a step's `owner: child N`) opens child N of it: a tab on the
+phone, a window on the desktop, one per child. The child's window
+(`agents/ChildTile.tsx`) holds its owner session attached, asks the bridge
+for the child's view while it shows (docs/acp.md, "A sub-agent's view"),
+and draws the child's conversation with a session's rows: its messages,
+thinking and tool calls. Its title line is the spawning call's
+`title_for_user`, else the brief's first line. Its message bar tells the
+child (its next input), Send on the right; the engine's answer (told,
+queued, or why not) is one quiet line. A child asks nothing of its own:
+a question or approval open in the owner's session is said in one line
+with the way to it. The window stays openable after the child ends (its
+transcript), while the owner session exists.
+
+What a child still lacks beside an owner session (2026-12-17): no session
+id of its own in dund, so no session/load, no list row, no fork; its
+questions and approvals are its owner's; no plan, usage or jobs of its own
+in its window; images in a message are not sent.
+
 ### Plans and asks in the desk
 
 (aw4 i_1ma0rwrba00jpkcfb2j31h, i_1ma0ssd3ea1nmnc05gctdc; docs/sessions.md
@@ -1576,8 +1598,8 @@ across hosts as it does sessions.
   "N asks" in the wait colour. A plan opens its view: the steps with their
   marks (✓ → ! … ○), the owner and the originator as links; a step being
   worked opens its owner's session (a sub-agent's step, `owner: child N`,
-  says so in its tooltip: the desk has no view of one sub-agent, only the
-  owner's whole session). "Asks" with its count opens the inbox, each ask
+  says so in its tooltip; `store.openAgent` opens one sub-agent's chat,
+  below, for the step to use). "Asks" with its count opens the inbox, each ask
   answered in place (compact rows on a phone, each opening the ask in
   place of the list; Back returns); "Outbox" the outbox items, below. A
   session with an ask waiting shows one quiet line above its composer, a

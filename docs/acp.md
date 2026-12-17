@@ -689,6 +689,35 @@ result of the question's call: it was answered while the bridge was away,
 and nothing asks it again. Code: `turns.go` (`onDone`), `ask.go`
 (`onAsk`), `session.go` (`afterGap`).
 
+### A sub-agent's view (`_dun/agent/*`)
+
+dun's engine children (`child N` of a session) have no ACP session of
+their own. The bridge offers the engine's `agent {id, action}` command (the
+TUI's agent scope) as three extension requests, advertised in
+`agentCapabilities._meta["dun/agentView"]`:
+
+- `_dun/agent/view {sessionId, agent}`: the engine sends the child's
+  history, then each new entry while the view is open. The bridge says the
+  history as `_dun/agent {sessionId, agent, history: true, prompt, title?,
+  updates}`, each entry as `_dun/agent {sessionId, agent, updates}`.
+  `updates` are the session/update `update`s session/load would stream
+  for the same items (`replayItems`); `prompt` is the child's brief;
+  `title` is the `title_for_user` of the agent call that spawned it, when
+  the bridge saw that call live or in the snapshot's history.
+- `_dun/agent/leave {sessionId, agent}`: ends one view (a count, as dund's
+  and the engine's are).
+- `_dun/agent/tell {sessionId, agent, text}`: a message to the child, its
+  next input (queued while it runs); the parent is told in an aside. The
+  engine's answer is `_dun/agent {sessionId, agent, told}`.
+
+The bridge passes a child's events on only while the client has a view of
+it open, and asks again for every open view on a new link to dund and on a
+new engine, since neither watches anything. A view of a child that ended
+is its transcript; dund starts a stopped engine for it. A child has no
+questions or permissions of its own: they are its owner session's. The
+gateway sends `_dun/agent` to the session's desks and does not log it.
+Code: `childview.go`.
+
 ### session/cancel
 
 Prompts dun has not taken yet are answered `cancelled` at once. Queued ones
