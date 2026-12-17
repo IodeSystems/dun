@@ -20,6 +20,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // Conductor mode and the step sub-agents' measures (docs/plan-format.md,
@@ -65,7 +66,7 @@ const (
 )
 
 // maxReopens is how often a step is sent back before it is blocked.
-const maxReopens = 2
+const maxReopens = plansvc.MaxReopens
 
 // The kinds of a PlanStepNote.
 const (
@@ -1128,51 +1129,15 @@ func joinConform(jc *joinCtx) {
 	}
 }
 
-// doneCheck is the result of done when's command.
-type doneCheck struct {
-	Command string // "": done when names no command
-	Exit    *int
-	Output  string
-	Problem string // "": it passed
-	// TimedOut: the deadline ended it (the step stays open).
-	TimedOut bool
-}
+// doneCheck is the result of done when's command (plansvc.CheckResult).
+type doneCheck = plansvc.CheckResult
 
 // runDoneCheck runs the command in node n's done when (if it has one), for
-// a conductor join and for the main session's own close. ctx ends it (its
-// process group is killed); timeout bounds it.
+// a conductor join and for the main session's own close, on the session's
+// check runner (plansvc.RunCheck). ctx ends it (its process group is
+// killed); timeout bounds it.
 func (h *Harness) runDoneCheck(ctx context.Context, n *taskgraph.Node, timeout time.Duration) doneCheck {
-	cmd := planfile.CheckCommand(n.DoneWhen)
-	if cmd == "" {
-		return doneCheck{}
-	}
-	c := doneCheck{Command: cmd}
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	res := h.checkBackend().Run(ctx, cmd, nil)
-	cause := ctx.Err()
-	cancel()
-	code := res.Code
-	c.Exit = &code
-	out := strings.TrimSpace(res.Output)
-	if len(out) > 1200 {
-		out = "… " + safeCutFront(out[len(out)-1200:])
-	}
-	c.Output = out
-	switch {
-	case errors.Is(cause, context.DeadlineExceeded):
-		c.Problem = fmt.Sprintf("done when's check `%s` timed out after %s (limit %s) and was killed", cmd, time.Since(start).Round(time.Second), timeout)
-		c.TimedOut = true
-	case errors.Is(cause, context.Canceled):
-		c.Problem = fmt.Sprintf("done when's check `%s` was cancelled after %s and killed", cmd, time.Since(start).Round(time.Second))
-	case res.Failed():
-		why := fmt.Sprintf("exited %d", code)
-		if res.Err != "" {
-			why = res.Err
-		}
-		c.Problem = fmt.Sprintf("done when's check `%s` %s", cmd, why)
-	}
-	return c
+	return plansvc.RunCheck(ctx, h.checkRunner(), n, timeout)
 }
 
 // closeRuns reports whether closing n runs its done-when check here
@@ -1194,36 +1159,13 @@ func (h *Harness) closeCheck(ctx context.Context, id string, timeout time.Durati
 	if !h.closeRuns(n) {
 		return false, nil
 	}
-	c, attached := h.flightCheck(ctx, n, timeout)
-	if c.Command == "" {
-		return false, nil
-	}
-	if c.Problem != "" && ctx.Err() != nil {
-		return true, errors.New(c.Problem) // the client left: nobody reads it, nothing recorded
-	}
-	ok := c.Problem == ""
-	if attached && ok {
-		return true, nil // the check's starter records it
-	}
-	var problems []string
-	if !ok {
-		problems = []string{c.Problem}
-	}
-	h.control.mu.Lock()
-	h.stat(id).check = &stepCheck{Command: c.Command, Exit: c.Exit, Output: c.Output, OK: ok, Problems: problems, At: time.Now().UTC()}
-	h.control.mu.Unlock()
-	h.stepNote(PlanStepNote{Kind: stepJoined, Step: id, Command: c.Command, Exit: c.Exit, Output: c.Output, OK: &ok, Problems: problems})
-	if ok {
-		return true, nil
-	}
-	msg := fmt.Sprintf("step %s stays open: %s", id, c.Problem)
-	if c.Output != "" {
-		msg += "\n" + oneLineTail(c.Output, 400)
-	}
-	if c.TimedOut {
-		return true, errors.New(msg + fmt.Sprintf("\nThe step stays open. Close again with `dunctl plan close %s --check-timeout 10m --account \"…\"`, or make done when's command faster or narrower (a single package, -run). Do not wrap close in `timeout`: dun bounds it.", id))
-	}
-	return true, errors.New(msg + fmt.Sprintf("\nFix it and close again, or dunctl plan block %s --reason \"…\" if the check cannot pass.", id))
+	return plansvc.CloseCheck(ctx, &h.control.checks, id, h.checkRunner(), n, timeout,
+		func(id string, c plansvc.CheckResult, ok bool, problems []string) {
+			h.control.mu.Lock()
+			h.stat(id).check = &stepCheck{Command: c.Command, Exit: c.Exit, Output: c.Output, OK: ok, Problems: problems, At: time.Now().UTC()}
+			h.control.mu.Unlock()
+			h.stepNote(PlanStepNote{Kind: stepJoined, Step: id, Command: c.Command, Exit: c.Exit, Output: c.Output, OK: &ok, Problems: problems})
+		})
 }
 
 // checkBackend runs a join's check: the session's backend, but never its
@@ -1333,82 +1275,4 @@ func (jc *joinCtx) notice() string {
 }
 
 // oneLineTail is s's last max chars on one line.
-func oneLineTail(s string, max int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if len(s) <= max {
-		return s
-	}
-	return "… " + safeCutFront(s[len(s)-max:])
-}
-
-// reopen is `dunctl plan reopen N --reason`: the step goes back to a
-// sub-agent with the reason and the previous report; past maxReopens it
-// is blocked instead, and the main session decides.
-func (h *Harness) reopen(id, reason string) (string, error) {
-	reason = strings.TrimSpace(reason)
-	if reason == "" {
-		return "", errors.New(`a reason: dunctl plan reopen N --reason "<what is wrong>"`)
-	}
-	n := h.currentPlan().Get(id)
-	if n == nil {
-		return "", fmt.Errorf("no step %s: dunctl plan show lists them", id)
-	}
-	h.control.mu.Lock()
-	st := h.stat(id)
-	var prev string
-	if len(st.runs) > 0 {
-		prev = st.runs[len(st.runs)-1].reportText
-	}
-	runs, count := len(st.runs), len(st.reopens)
-	h.control.mu.Unlock()
-	if runs == 0 {
-		return "", fmt.Errorf("step %s has no sub-agent's report to send back: dunctl agent run --step %s gives it to one", id, id)
-	}
-	switch n.Status {
-	case taskgraph.Dropped:
-		return "", fmt.Errorf("step %s is dropped", id)
-	case taskgraph.Blocked:
-		return "", fmt.Errorf("step %s is blocked: dunctl agent run --step %s gives it to a sub-agent again", id, id)
-	}
-	if h.stepHasChild(id) {
-		if sa, err := h.agentOn(id); err == nil {
-			sa.quit()
-		}
-		h.stepEnded(id)
-	}
-	if count >= maxReopens {
-		why := fmt.Sprintf("sent back %d times; the last reason: %s", count, reason)
-		err := h.planEdit(func(p *taskgraph.Graph) error {
-			return planfile.SetStatus(p, id, taskgraph.Blocked, why)
-		})
-		if err != nil {
-			return "", err
-		}
-		h.stepNote(PlanStepNote{Kind: stepBlocked, Step: id, Reason: why})
-		h.settlePlan()
-		return fmt.Sprintf("Step %s is [!] blocked: %s. It is yours to decide: dunctl agent run --step %s (a sub-agent again), "+
-			"dunctl plan start %s (work it here), or dunctl plan drop %s --reason \"…\".", id, why, id, id, id), nil
-	}
-	if n.Status == taskgraph.Done {
-		if err := h.planEdit(func(p *taskgraph.Graph) error { return planfile.SetStatus(p, id, taskgraph.Todo, "") }); err != nil {
-			return "", err
-		}
-	}
-	d := stepDispatch{reason: reason, prev: prev}
-	h.control.mu.Lock()
-	st.reopens = append(st.reopens, reason)
-	st.pending = &d
-	h.control.finished = false
-	h.control.mu.Unlock()
-	if h.conductOn() {
-		h.settlePlan() // the tick dispatches it
-		return fmt.Sprintf("Step %s is sent back (reopen %d of %d): a sub-agent gets it with your reason and the previous report.",
-			id, count+1, maxReopens), nil
-	}
-	out, err := h.agentRunWith(id, d)
-	if err != nil {
-		return "", err
-	}
-	h.settlePlan()
-	return fmt.Sprintf("Step %s is sent back (reopen %d of %d). ", id, count+1, maxReopens) + out, nil
-}
+func oneLineTail(s string, max int) string { return plansvc.OneLineTail(s, max) }

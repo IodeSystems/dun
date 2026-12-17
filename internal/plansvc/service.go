@@ -1,0 +1,255 @@
+package plansvc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/planfile"
+)
+
+// Service is the planning system for a host that keeps plans by id in a
+// Store: dund for its sessions' plans, the ACP gateway for any agent's.
+// The verbs, the check, the asks' step side and the MCP surface (mcp.go)
+// are this package's; the host gives where plans live (Store), where a
+// check runs (Runner), where events go (Sink) and who keeps asks
+// (AskKeeper).
+//
+// dun's engine is a host of the verbs too (Verbs with its own Plan and
+// Host): its plan is the plan file over the session's sidecar, and its
+// steps go to sub-agents.
+type Service struct {
+	Store Store
+	// Runner runs done-when checks. Nil: a close of a step whose done when
+	// names a command is refused (nothing could check it).
+	Runner Runner
+	// Sink receives each kept change's event (nil: none).
+	Sink Sink
+	// Asks keeps plan asks (nil: plan ask is refused).
+	Asks AskKeeper
+	// CheckTimeout bounds a check (0: DefaultCheckTimeout).
+	CheckTimeout time.Duration
+	// Workspace is plan id's folder: an ask's files are read from it (nil
+	// or "": an ask shows no files).
+	Workspace func(plan string) string
+
+	flights Flights
+}
+
+// AskKeeper keeps an ask durably, so the person can answer it while its
+// asker sleeps; the answer comes back through Service.Answer.
+type AskKeeper interface {
+	KeepAsk(ctx context.Context, plan string, ask Ask) (id string, err error)
+}
+
+// storePlan is plan id in s's store, as a Plan: Edit validates, stamps the
+// revs and saves; a kept change goes to the sink.
+type storePlan struct {
+	s      *Service
+	id, by string
+	verb   string
+}
+
+var _ Plan = storePlan{}
+
+func (p storePlan) Stored() *taskgraph.Graph {
+	d, _ := p.s.Store.Load(context.Background(), p.id)
+	g := d.Graph.Clone()
+	return &g
+}
+
+func (p storePlan) Edit(ctx context.Context, f func(*taskgraph.Graph) error) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var ev Event
+	err := p.s.Store.Update(ctx, p.id, func(d *Data) error {
+		cur := d.Graph.Clone()
+		next := cur.Clone()
+		if err := f(&next); err != nil {
+			return err
+		}
+		if probs := taskgraph.Validate(&cur, &next); len(probs) > 0 {
+			return planfile.Problems(probs)
+		}
+		planfile.Stamp(&cur, &next)
+		ev = p.event(&cur, &next)
+		d.Graph = next
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	p.s.emit(ev)
+	return nil
+}
+
+// event is the change from cur to next as its event: the owner who made
+// it is not told its own change.
+func (p storePlan) event(cur, next *taskgraph.Graph) Event {
+	ev := Event{Plan: p.id, By: p.by, Verb: p.verb, Status: StatusChanges(cur, next)}
+	for _, c := range StepChanges(cur, next, "") {
+		if p.by == "" || c.Owner != p.by {
+			ev.Changes = append(ev.Changes, c)
+		}
+	}
+	return ev
+}
+
+func (s *Service) emit(ev Event) {
+	if s.Sink != nil && (len(ev.Status) > 0 || len(ev.Changes) > 0 || ev.Reopen != "") {
+		s.Sink.PlanEvent(ev)
+	}
+}
+
+// Plan is plan id as a Plan, changed by by (who is not told their own
+// changes).
+func (s *Service) Plan(id, by string) Plan { return storePlan{s: s, id: id, by: by} }
+
+// Verbs are the verbs on plan id for by; verb names the change in its
+// events.
+func (s *Service) Verbs(id, by, verb string) Verbs {
+	return Verbs{Plan: storePlan{s: s, id: id, by: by, verb: verb}, Host: serviceHost{s: s, id: id, by: by}}
+}
+
+// serviceHost is a Service's Host: no sub-agents, nothing refused; a
+// check runs on the Runner, and reopens are kept in the store.
+type serviceHost struct {
+	s      *Service
+	id, by string
+}
+
+var _ Host = serviceHost{}
+
+func (h serviceHost) base() Base {
+	return Base{Runner: h.s.Runner, Flights: &h.s.flights, Plan: h.id}
+}
+
+func (serviceHost) Refuse(*taskgraph.Node, taskgraph.Status) error { return nil }
+func (serviceHost) Take(*taskgraph.Node, taskgraph.Status) bool    { return false }
+func (serviceHost) CloseTodo(*taskgraph.Node) error                { return nil }
+func (serviceHost) Ended(string, taskgraph.Status) string          { return "" }
+func (serviceHost) Settled()                                       {}
+func (serviceHost) ReopenCheck(*taskgraph.Node) error              { return nil }
+func (serviceHost) ReopenStop(string)                              {}
+func (h serviceHost) ReopenBlocked(id string) error                { return h.base().ReopenBlocked(id) }
+func (h serviceHost) ReopenCapped(id, why string) string           { return h.base().ReopenCapped(id, why) }
+
+func (h serviceHost) CloseCheck(ctx context.Context, n *taskgraph.Node, timeout time.Duration) (bool, error) {
+	if n != nil && n.Status != taskgraph.Done && h.s.Runner == nil && planfile.CheckCommand(n.DoneWhen) != "" {
+		return false, fmt.Errorf("step %s stays open: this host runs no done-when checks, so `%s` cannot be checked; "+
+			"close it where the check runs, or block it", n.ID, planfile.CheckCommand(n.DoneWhen))
+	}
+	return h.base().CloseCheck(ctx, n, timeout)
+}
+
+func (h serviceHost) Reopens(id string) int {
+	d, _ := h.s.Store.Load(context.Background(), h.id)
+	return len(d.Reopens[id])
+}
+
+func (h serviceHost) ReopenSend(ctx context.Context, id, reason string, count int) (string, error) {
+	err := h.s.Store.Update(ctx, h.id, func(d *Data) error {
+		if d.Reopens == nil {
+			d.Reopens = map[string][]string{}
+		}
+		d.Reopens[id] = append(d.Reopens[id], reason)
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	h.s.emit(Event{Plan: h.id, By: h.by, Verb: "reopen", Reopen: reason,
+		Status: []StatusChange{{Step: id, To: taskgraph.Todo, Why: reason}}})
+	return h.base().ReopenSend(ctx, id, reason, count)
+}
+
+func (s *Service) timeout() time.Duration {
+	if s.CheckTimeout > 0 {
+		return s.CheckTimeout
+	}
+	return DefaultCheckTimeout
+}
+
+// Ask asks the person on step o.Step of plan id without holding the
+// caller's turn: the step is blocked by you, the AskKeeper keeps the ask,
+// and the answer comes later (Answer).
+func (s *Service) Ask(ctx context.Context, id, by string, o AskOpts) (string, error) {
+	if s.Asks == nil {
+		return "", errors.New("plan ask needs an ask store, and this host has none: block the step instead: " +
+			"dunctl plan block N --reason \"<question>\" --blocked-by you")
+	}
+	step := strings.TrimSpace(o.Step)
+	q := strings.Join(strings.Fields(o.Question), " ")
+	if q == "" {
+		return "", errors.New(`a question: dunctl plan ask N "<question>"`)
+	}
+	ws := ""
+	if s.Workspace != nil {
+		ws = s.Workspace(id)
+	}
+	ask, err := BuildAsk(o, q, ws, AskRoots(ws))
+	if err != nil {
+		return "", err
+	}
+	v := s.Verbs(id, by, "ask")
+	cur := v.Plan.Stored()
+	n, err := AskStep(cur, step)
+	if err != nil {
+		return "", err
+	}
+	ask.Step, ask.StepTitle, ask.Goal = step, n.Title, cur.Goal
+	prev := *n
+	if err := v.Plan.Edit(ctx, AskBlock(step, q)); err != nil {
+		return "", err
+	}
+	if _, err := s.Asks.KeepAsk(ctx, id, ask); err != nil {
+		_ = v.Plan.Edit(context.Background(), AskUnblock(prev)) // nothing keeps the ask: the step is as it was
+		return "", fmt.Errorf("plan ask: the ask was not kept, the step is as it was: %w", err)
+	}
+	return AskedText(ask, step) + v.ReadyLine(), nil
+}
+
+// Answer records the person's answer line on step of plan id, and
+// unblocks the step when it is still blocked.
+func (s *Service) Answer(ctx context.Context, id, step, line string) (string, error) {
+	step, line = strings.TrimSpace(step), strings.TrimSpace(line)
+	if step == "" || line == "" {
+		return "", errors.New("plan-answer: a step and the answer")
+	}
+	unblocked := false
+	if err := s.Verbs(id, "", "answer").Plan.Edit(ctx, AnswerStep(step, line, &unblocked)); err != nil {
+		return "", fmt.Errorf("plan-answer: %w", err)
+	}
+	if unblocked {
+		return "plan-answer: step " + step + " answered and unblocked", nil
+	}
+	return "plan-answer: step " + step + " answered", nil
+}
+
+// Import makes text plan id: every problem at once, nothing imported on
+// any; a plan with steps is kept unless replace.
+func (s *Service) Import(ctx context.Context, id, by, text string, replace bool) (string, error) {
+	next, pre, err := ParseImport(text)
+	if err != nil {
+		return "", err
+	}
+	var ev Event
+	err = s.Store.Update(ctx, id, func(d *Data) error {
+		if err := CheckReplace(&d.Graph, replace); err != nil {
+			return err
+		}
+		cur := d.Graph.Clone()
+		ev = storePlan{s: s, id: id, by: by, verb: "import"}.event(&cur, next)
+		*d = Data{Graph: *next, Preamble: pre}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	s.emit(ev)
+	return fmt.Sprintf("Imported %d step(s) as plan %s.", len(next.Nodes), id) + ReadyLine(next), nil
+}

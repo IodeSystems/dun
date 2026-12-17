@@ -74,7 +74,7 @@ func Test_CloseCheckClientGone(t *testing.T) {
 	waitUntil(t, "the flight gone", func() bool {
 		h.control.mu.Lock()
 		defer h.control.mu.Unlock()
-		return len(h.control.checks) == 0
+		return h.control.checks.Len() == 0
 	})
 }
 

@@ -1,0 +1,273 @@
+package plansvc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+)
+
+// shRunner runs a check with sh, as a host's sandbox would.
+var shRunner = RunnerFunc(func(ctx context.Context, cmd string) ExecResult {
+	out, err := exec.CommandContext(ctx, "sh", "-c", cmd).CombinedOutput()
+	code := 0
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		code = ee.ExitCode()
+	} else if err != nil {
+		return ExecResult{Output: string(out), Code: -1, Err: err.Error(), Failed: true}
+	}
+	return ExecResult{Output: string(out), Code: code, Failed: code != 0}
+})
+
+type events struct {
+	mu sync.Mutex
+	ev []Event
+}
+
+func (e *events) PlanEvent(ev Event) { e.mu.Lock(); e.ev = append(e.ev, ev); e.mu.Unlock() }
+
+func (e *events) all() []Event {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]Event(nil), e.ev...)
+}
+
+func call(t *testing.T, s *Service, plan, name string, args map[string]any) (string, error) {
+	t.Helper()
+	b, _ := json.Marshal(args)
+	return s.Call(context.Background(), plan, "agent", name, b)
+}
+
+func mustCall(t *testing.T, s *Service, plan, name string, args map[string]any) string {
+	t.Helper()
+	out, err := call(t, s, plan, name, args)
+	if err != nil {
+		t.Fatalf("%s %v: %v", name, args, err)
+	}
+	return out
+}
+
+// The verbs through the MCP surface, on a file store: add, start, close
+// with a passing check, a failing check refused, the ratchet's account.
+func TestService_CloseRatchet(t *testing.T) {
+	dir := t.TempDir()
+	s := &Service{Store: DirStore(dir), Runner: shRunner}
+	if out := mustCall(t, s, "p", "plan_add", map[string]any{"title": "pass", "done_when": "`true` exits 0"}); !strings.Contains(out, "Added step 1 [ ] pass.") {
+		t.Errorf("add: %q", out)
+	}
+	mustCall(t, s, "p", "plan_add", map[string]any{"title": "fail", "done_when": "`echo nope; exit 1` exits 0", "needs": []string{"1"}})
+	if _, err := call(t, s, "p", "plan_close", map[string]any{"id": "1"}); err == nil {
+		t.Error("closed with no account")
+	}
+	if out := mustCall(t, s, "p", "plan_close", map[string]any{"id": "1", "account": "true passed"}); !strings.Contains(out, "Step 1 is [x] done.") ||
+		!strings.Contains(out, "Ready: 2.") {
+		t.Errorf("close: %q", out)
+	}
+	_, err := call(t, s, "p", "plan_close", map[string]any{"id": "2", "account": "it does"})
+	if err == nil || !strings.Contains(err.Error(), "step 2 stays open") || !strings.Contains(err.Error(), "nope") ||
+		!strings.Contains(err.Error(), "plan_block 2 reason=") || strings.Contains(err.Error(), "dunctl") {
+		t.Errorf("a failing check: %v", err)
+	}
+	d, ok := ReadFile(filepath.Join(dir, "p.plan.json"))
+	if !ok || d.Graph.Get("1").Status != taskgraph.Done || d.Graph.Get("2").Status == taskgraph.Done {
+		t.Errorf("stored: %+v", d.Graph)
+	}
+}
+
+// With no runner a step whose done when names a command is not closed:
+// nothing could check it.
+func TestService_NoRunnerNoClose(t *testing.T) {
+	s := &Service{Store: &MapStore{}}
+	mustCall(t, s, "p", "plan_add", map[string]any{"title": "a", "done_when": "`true` exits 0"})
+	if _, err := call(t, s, "p", "plan_close", map[string]any{"id": "1", "account": "x"}); err == nil || !strings.Contains(err.Error(), "runs no done-when checks") {
+		t.Errorf("closed unchecked: %v", err)
+	}
+	mustCall(t, s, "p", "plan_add", map[string]any{"title": "b", "done_when": "the person says so"})
+	mustCall(t, s, "p", "plan_close", map[string]any{"id": "2", "account": "they did"})
+}
+
+// Reopen needs a reason, sends a done step back to todo, and past
+// MaxReopens blocks it; the count is kept in the store.
+func TestService_ReopenCapped(t *testing.T) {
+	s := &Service{Store: DirStore(t.TempDir()), Runner: shRunner}
+	mustCall(t, s, "p", "plan_add", map[string]any{"title": "a", "done_when": "`true` exits 0"})
+	if _, err := call(t, s, "p", "plan_reopen", map[string]any{"id": "1"}); err == nil || !strings.Contains(err.Error(), "a reason") {
+		t.Errorf("no reason: %v", err)
+	}
+	for i := range MaxReopens {
+		mustCall(t, s, "p", "plan_close", map[string]any{"id": "1", "account": "ok"})
+		if out := mustCall(t, s, "p", "plan_reopen", map[string]any{"id": "1", "reason": "wrong"}); !strings.Contains(out, "sent back") {
+			t.Errorf("reopen %d: %q", i, out)
+		}
+		if st := s.Plan("p", "").Stored().Get("1").Status; st != taskgraph.Todo {
+			t.Errorf("reopen %d: %s", i, st)
+		}
+	}
+	mustCall(t, s, "p", "plan_close", map[string]any{"id": "1", "account": "ok"})
+	if out := mustCall(t, s, "p", "plan_reopen", map[string]any{"id": "1", "reason": "still wrong"}); !strings.Contains(out, "[!] blocked") {
+		t.Errorf("capped: %q", out)
+	}
+	n := s.Plan("p", "").Stored().Get("1")
+	if n.Status != taskgraph.Blocked || !strings.Contains(n.Why, "sent back 2 times") {
+		t.Errorf("capped step: %s %q", n.Status, n.Why)
+	}
+}
+
+// Block takes blocked by and ready when; a start clears them. Needs
+// replaces; a cycle is refused.
+func TestService_BlockAndNeeds(t *testing.T) {
+	s := &Service{Store: &MapStore{}}
+	mustCall(t, s, "p", "plan_add", map[string]any{"title": "a", "done_when": "x"})
+	mustCall(t, s, "p", "plan_add", map[string]any{"title": "b", "done_when": "x"})
+	mustCall(t, s, "p", "plan_block", map[string]any{"id": "2", "reason": "the deploy", "blocked_by": "ci", "ready_when": "`gh run view` says success"})
+	if sec := mustCall(t, s, "p", "plan_show", map[string]any{"id": "2"}); !strings.Contains(sec, "blocked by: ci") || !strings.Contains(sec, "ready when:") {
+		t.Errorf("blocked section: %q", sec)
+	}
+	mustCall(t, s, "p", "plan_start", map[string]any{"id": "2"})
+	if sec := mustCall(t, s, "p", "plan_show", map[string]any{"id": "2"}); strings.Contains(sec, "blocked by") {
+		t.Errorf("started section keeps the blocker: %q", sec)
+	}
+	mustCall(t, s, "p", "plan_needs", map[string]any{"id": "1", "needs": []string{"2"}})
+	if _, err := call(t, s, "p", "plan_needs", map[string]any{"id": "2", "needs": []string{"1"}}); err == nil {
+		t.Error("a cycle was kept")
+	}
+	if out := mustCall(t, s, "p", "plan_needs", map[string]any{"id": "1", "needs": []string{"none"}}); !strings.Contains(out, "needs: none") {
+		t.Errorf("needs none: %q", out)
+	}
+}
+
+// Events: a status change names the step, and the owner of a [>] step
+// hears another's edit of it but not its own.
+func TestService_Events(t *testing.T) {
+	ev := &events{}
+	s := &Service{Store: &MapStore{}, Sink: ev}
+	mustCall(t, s, "p", "plan_add", map[string]any{"title": "a", "done_when": "x"})
+	mustCall(t, s, "p", "plan_start", map[string]any{"id": "1"})
+	all := ev.all()
+	if len(all) != 2 || all[1].Verb != "start" || len(all[1].Status) != 1 || all[1].Status[0].To != taskgraph.Doing {
+		t.Fatalf("events: %+v", all)
+	}
+	_ = s.Plan("p", "").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Owner = "worker"; return nil })
+	_ = s.Plan("p", "worker").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "mine"; return nil })
+	if last := ev.all()[len(ev.all())-1]; len(last.Changes) != 0 {
+		t.Errorf("the owner heard its own edit: %+v", last)
+	}
+	_ = s.Plan("p", "boss").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "theirs"; return nil })
+	last := ev.all()[len(ev.all())-1]
+	if len(last.Changes) != 1 || last.Changes[0].Owner != "worker" || !strings.Contains(last.Changes[0].Message(), "+ theirs") {
+		t.Errorf("the owner's change: %+v", last)
+	}
+}
+
+type keeper struct {
+	asks []Ask
+	err  error
+}
+
+func (k *keeper) KeepAsk(_ context.Context, _ string, a Ask) (string, error) {
+	k.asks = append(k.asks, a)
+	return "a1", k.err
+}
+
+// An ask blocks its step by you; a refused one puts it back; the answer
+// unblocks it and is recorded in its body.
+func TestService_AskAndAnswer(t *testing.T) {
+	k := &keeper{}
+	s := &Service{Store: &MapStore{}, Asks: k}
+	mustCall(t, s, "p", "plan_add", map[string]any{"title": "a", "done_when": "x"})
+	if _, err := call(t, s, "p", "plan_ask", map[string]any{"id": "1", "question": "which?", "options": []string{"x", "y"}}); err == nil ||
+		!strings.Contains(err.Error(), "recommend") {
+		t.Errorf("no recommendation: %v", err)
+	}
+	out := mustCall(t, s, "p", "plan_ask", map[string]any{"id": "1", "question": "which?", "options": []string{"x", "y"}, "recommend": "x"})
+	if !strings.Contains(out, "Asked the person on step 1") || len(k.asks) != 1 || k.asks[0].Kind != AskAnswer || k.asks[0].StepTitle != "a" {
+		t.Errorf("ask: %q %+v", out, k.asks)
+	}
+	n := s.Plan("p", "").Stored().Get("1")
+	if n.Status != taskgraph.Blocked || n.Why != "which?" {
+		t.Errorf("asked step: %s %q", n.Status, n.Why)
+	}
+	if out, err := s.Answer(context.Background(), "p", "1", "x"); err != nil || !strings.Contains(out, "unblocked") {
+		t.Errorf("answer: %q %v", out, err)
+	}
+	if n := s.Plan("p", "").Stored().Get("1"); n.Status != taskgraph.Todo || !strings.Contains(n.Details, "x") {
+		t.Errorf("answered step: %s %q", n.Status, n.Details)
+	}
+	k.err = errors.New("down")
+	if _, err := call(t, s, "p", "plan_ask", map[string]any{"id": "1", "question": "really?"}); err == nil {
+		t.Error("a refused ask")
+	}
+	if n := s.Plan("p", "").Stored().Get("1"); n.Status != taskgraph.Todo {
+		t.Errorf("after a refused ask: %s", n.Status)
+	}
+}
+
+// Import: every problem at once, nothing imported; a plan with steps is
+// kept unless replace.
+func TestService_Import(t *testing.T) {
+	s := &Service{Store: &MapStore{}}
+	if _, err := call(t, s, "p", "plan_import", map[string]any{"text": "# Plan: x\n\n## 1 [?] bad\n"}); err == nil || !strings.Contains(err.Error(), "nothing imported") {
+		t.Errorf("bad plan: %v", err)
+	}
+	text := "# Plan: ship\n\n## 1 [ ] build\ndone when: `true` exits 0\n\n## 2 [ ] test\nneeds: 1\ndone when: it passes\n"
+	if out := mustCall(t, s, "p", "plan_import", map[string]any{"text": text}); !strings.Contains(out, "Imported 2 step(s)") || !strings.Contains(out, "Ready: 1.") {
+		t.Errorf("import: %q", out)
+	}
+	if _, err := call(t, s, "p", "plan_import", map[string]any{"text": text}); err == nil || !strings.Contains(err.Error(), "replace=true") {
+		t.Errorf("over a plan: %v", err)
+	}
+	mustCall(t, s, "p", "plan_import", map[string]any{"text": text, "replace": true})
+}
+
+// A sidecar dun wrote loads: the old goal and notes fields become
+// details, and the archived steps are hidden from the view.
+func TestFileStore_LoadsDunSidecars(t *testing.T) {
+	dir := t.TempDir()
+	sess := filepath.Join(dir, "s1.jsonl")
+	old := `{"graph":{"nodes":[{"id":"1","title":"t","goal":"the goal","notes":"n","status":"done","account":"ok"},{"id":"2","title":"u","status":"todo"}]},"archived":["1"]}`
+	if err := os.WriteFile(SessionFile(sess), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fs := &FileStore{}
+	d, err := fs.Load(context.Background(), sess)
+	if err != nil || len(d.Graph.Nodes) != 2 || d.Graph.Get("1").Details != "the goal\n\nn" {
+		t.Fatalf("load: %+v %v", d, err)
+	}
+	if v := d.Visible(); len(v.Nodes) != 1 || v.Nodes[0].ID != "2" {
+		t.Errorf("visible: %+v", v.Nodes)
+	}
+	if !strings.Contains(Brief(SessionFile(sess)), "u") {
+		t.Errorf("brief: %q", Brief(SessionFile(sess)))
+	}
+}
+
+// The surface: every verb a tool, each schema an object, an unknown name
+// refused.
+func TestTools_Surface(t *testing.T) {
+	want := []string{"plan_show", "plan_add", "plan_start", "plan_close", "plan_block", "plan_needs", "plan_drop", "plan_reopen", "plan_ask", "plan_import"}
+	if got := strings.Join(ToolNames(), ","); got != strings.Join(want, ",") {
+		t.Errorf("tools: %s", got)
+	}
+	for _, tl := range Tools() {
+		var sch struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(tl.InputSchema, &sch) != nil || sch.Type != "object" || tl.Description == "" {
+			t.Errorf("%s: %s", tl.Name, tl.InputSchema)
+		}
+	}
+	if _, err := (&Service{Store: &MapStore{}}).Call(context.Background(), "p", "", "plan_nope", nil); !errors.Is(err, ErrNoTool) {
+		t.Errorf("unknown: %v", err)
+	}
+	if !strings.Contains(Instructions, "done-when") || !strings.Contains(Instructions, "when available") {
+		t.Error("instructions")
+	}
+}

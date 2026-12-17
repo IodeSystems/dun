@@ -1,12 +1,11 @@
 package harness
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
-	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // A sub-agent hears a change of the step it works (docs/sessions.md "A changed
@@ -34,42 +33,14 @@ func ownerNum(owner string) (int, bool) {
 	return k, err == nil && k > 0
 }
 
-// tellMax bounds a tell's diff lines.
-const tellMax = 20
-
 // queueTells puts in control.tells what changed, from stored to g, of each
 // [>] step a child owns in both, but skip's (the step whose child made the
-// change). Caller holds the root's control.mu.
+// change; plansvc.StepChanges). Caller holds the root's control.mu.
 func (r *Harness) queueTells(stored, g *taskgraph.Graph, skip string) {
-	for _, n := range g.Nodes {
-		num, ok := ownerNum(n.Owner)
-		s := stored.Get(n.ID)
-		if !ok || n.ID == skip || s == nil || n.Status != taskgraph.Doing || s.Status != taskgraph.Doing || s.Owner != n.Owner {
-			continue
+	for _, c := range plansvc.StepChanges(stored, g, skip) {
+		if num, ok := ownerNum(c.Owner); ok {
+			r.control.tells = append(r.control.tells, tell{num: num, msg: c.Message()})
 		}
-		var lines []string
-		a, b := *s, *n
-		a.Result, b.Result = "", "" // the report's path: dun's, set as the run ends
-		for _, d := range planfile.LineDiff(planfile.Section(&taskgraph.Graph{Nodes: []*taskgraph.Node{&a}}, n.ID),
-			planfile.Section(&taskgraph.Graph{Nodes: []*taskgraph.Node{&b}}, n.ID)) {
-			if len(lines) == tellMax {
-				lines = append(lines, "…")
-				break
-			}
-			lines = append(lines, d)
-		}
-		for _, id := range n.Needs {
-			was, now := stored.Get(id), g.Get(id)
-			if was != nil && now != nil && was.Status == taskgraph.Done && now.Status != taskgraph.Done {
-				lines = append(lines, fmt.Sprintf("step %s, which your step needs, was reopened (it is %s now): what you build on it may change", id, now.Status))
-			}
-		}
-		if len(lines) == 0 {
-			continue
-		}
-		r.control.tells = append(r.control.tells, tell{num: num, msg: fmt.Sprintf(
-			"[plan] Step %s, which you work, changed in the plan while you work it (- before, + now):\n%s\n"+
-				"Work to the step as it is now ($DUN_PLAN has it); your report is checked against it.", n.ID, strings.Join(lines, "\n"))})
 	}
 }
 

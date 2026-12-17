@@ -10,12 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // The session's control socket (docs/sessions.md "Control socket"): the
@@ -45,7 +45,7 @@ type controlState struct {
 
 	mu sync.Mutex
 	// checks are the done-when checks running, by step (check.go).
-	checks map[string]*checkFlight
+	checks plansvc.Flights
 	// lastText is the plan file's text as dun last wrote or kept it
 	// (planfile.go); the plan itself is the session's plan store.
 	lastText string
@@ -370,134 +370,45 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		}
 	}
 	srv.Handle("plan.add", plan(func(h *Harness, p planParams) (string, error) {
-		var added *taskgraph.Node
 		// The skills its sub-agent will wear: each one in reach and on
 		// now, or the step is not added (planfile.MetaSkills).
 		skills, err := h.stepSkills(planfile.List(strings.Join(p.Skills, ",")))
 		if err != nil {
 			return "", err
 		}
-		err = h.planEdit(func(pl *taskgraph.Graph) error {
-			s, err := planfile.Add(pl, p.Title, p.Effort, p.Needs, p.DoneWhen, p.Report, p.Body)
-			if err == nil {
-				planfile.SetMeta(s, planfile.MetaAgent, strings.ToLower(strings.TrimSpace(p.Agent)))
-				planfile.SetMeta(s, planfile.MetaIsolation, strings.ToLower(strings.TrimSpace(p.Isolation)))
-				planfile.SetMeta(s, planfile.MetaFiles, strings.Join(planfile.List(strings.Join(p.Files, ",")), ", "))
-				planfile.SetMeta(s, planfile.MetaRisks, strings.Join(strings.Fields(p.Risks), " "))
-				planfile.SetMeta(s, planfile.MetaSkills, strings.Join(skills, ", "))
-			}
-			added = s
-			return err
-		})
+		_, out, err := h.planVerbs().Add(p.ctx, plansvc.AddArgs{Title: p.Title, Effort: p.Effort, Needs: p.Needs, DoneWhen: p.DoneWhen,
+			Report: p.Report, Body: p.Body, Agent: p.Agent, Isolation: p.Isolation, Files: p.Files, Risks: p.Risks, Skills: skills})
 		if err != nil {
 			return "", err
 		}
-		h.settlePlan() // the first ready step is the parent's (advance.go)
-		return fmt.Sprintf("Added step %s [ ] %s.", added.ID, added.Title) + h.lint(), nil
+		return out + h.lint(), nil
 	}))
-	status := func(to taskgraph.Status, why func(planParams) string, done string) ctl.Handler {
+	// start, close, block and drop are plansvc's status verb, the engine its
+	// host (planverbs.go).
+	status := func(to taskgraph.Status, why func(planParams) string) ctl.Handler {
 		return plan(func(h *Harness, p planParams) (string, error) {
-			// Starting the parent's own [>] step (one dun gave it) is taking it.
-			// Under conduct the main session does not work steps: a blocked
-			// one is its to decide, and that one it may start.
-			if n := h.currentPlan().Get(p.ID); to == taskgraph.Doing && n != nil && n.Status == taskgraph.Todo && h.conductOn() {
-				return "", fmt.Errorf("conductor mode: dun gives ready steps to sub-agents and the main session does not work them; "+
-					"a step is yours to start only when it is blocked (dunctl agent run --step %s gives it to a sub-agent now)", p.ID)
-			}
-			if n := h.currentPlan().Get(p.ID); to == taskgraph.Doing && n != nil && n.Status == taskgraph.Doing &&
-				!childOwned(n) && !h.stepHasChild(p.ID) {
-				h.startByModel(p.ID)
-				return fmt.Sprintf("Step %s is %s.", p.ID, done), nil
-			}
-			ran := false
+			a := plansvc.StatusArgs{ID: p.ID, To: to, Why: why(p), BlockedBy: p.BlockedBy, ReadyWhen: p.ReadyWhen}
 			if to == taskgraph.Done {
 				timeout, err := checkTimeoutFor(p.CheckTimeout)
 				if err != nil {
 					return "", err
 				}
-				if p.ctx == nil {
-					p.ctx = context.Background()
-				}
-				ran, err = h.closeCheck(p.ctx, p.ID, timeout)
-				if err != nil {
-					return "", err
-				}
+				a.CheckTimeout = timeout
 			}
-			// Another close that waited on the same check may apply it first:
-			// the step is closed by that check, and this close succeeded too.
-			already := false
-			err := h.planEdit(func(pl *taskgraph.Graph) error {
-				if n := pl.Get(p.ID); ran && n != nil && n.Status == taskgraph.Done {
-					already = true
-					return nil
-				}
-				// Closing a todo step starts it first (the pilot's model closed
-				// todo steps 5 times in 3 of 5 trials); a child's is refused.
-				if n := pl.Get(p.ID); n != nil && to == taskgraph.Done && n.Status == taskgraph.Todo {
-					if strings.HasPrefix(n.Owner, "child ") {
-						return fmt.Errorf("step %s is %s's; its report arrives as a notice", p.ID, n.Owner)
-					}
-					if err := planfile.SetStatus(pl, p.ID, taskgraph.Doing, ""); err != nil {
-						return err
-					}
-				}
-				if err := planfile.SetStatus(pl, p.ID, to, why(p)); err != nil {
-					return err
-				}
-				if n := pl.Get(p.ID); n != nil {
-					// The blocker fields are a blocked step's: set with the block,
-					// cleared when it leaves blocked (i_1m9y3x3xp65t1qjcac5hfs).
-					by, rw := strings.Join(strings.Fields(p.BlockedBy), " "), strings.Join(strings.Fields(p.ReadyWhen), " ")
-					if to != taskgraph.Blocked {
-						by, rw = "", ""
-					}
-					planfile.SetMeta(n, planfile.MetaBlockedBy, by)
-					planfile.SetMeta(n, planfile.MetaReadyWhen, rw)
-				}
-				return nil
-			})
-			if err != nil {
-				return "", err
+			ctx := p.ctx
+			if ctx == nil {
+				ctx = context.Background()
 			}
-			if already {
-				return fmt.Sprintf("Step %s is %s.", p.ID, done) + h.readyLine(), nil
-			}
-			released := ""
-			if to == taskgraph.Done || to == taskgraph.Dropped {
-				released = h.stepRelease(p.ID) // its child is dismissed (agentlimits.go)
-			}
-			if to == taskgraph.Done {
-				h.markStepClosed(p.ID)
-			}
-			if to == taskgraph.Doing {
-				h.startByModel(p.ID) // the model's choice wins
-			}
-			h.settlePlan()
-			return fmt.Sprintf("Step %s is %s.", p.ID, done) + released + h.readyLine(), nil
+			return h.planVerbs().SetStatus(ctx, a)
 		})
 	}
 	none := func(planParams) string { return "" }
-	srv.Handle("plan.start", status(taskgraph.Doing, none, "[>] doing"))
-	srv.Handle("plan.close", status(taskgraph.Done, func(p planParams) string { return p.Account }, "[x] done"))
-	srv.Handle("plan.block", status(taskgraph.Blocked, func(p planParams) string { return p.Reason }, "[!] blocked"))
-	srv.Handle("plan.drop", status(taskgraph.Dropped, func(p planParams) string { return p.Reason }, "[-] dropped"))
+	srv.Handle("plan.start", status(taskgraph.Doing, none))
+	srv.Handle("plan.close", status(taskgraph.Done, func(p planParams) string { return p.Account }))
+	srv.Handle("plan.block", status(taskgraph.Blocked, func(p planParams) string { return p.Reason }))
+	srv.Handle("plan.drop", status(taskgraph.Dropped, func(p planParams) string { return p.Reason }))
 	srv.Handle("plan.needs", plan(func(h *Harness, p planParams) (string, error) {
-		needs := p.Set
-		if len(needs) == 1 && strings.EqualFold(needs[0], "none") {
-			needs = nil
-		}
-		err := h.planEdit(func(pl *taskgraph.Graph) error {
-			return planfile.SetNeeds(pl, p.ID, needs)
-		})
-		if err != nil {
-			return "", err
-		}
-		h.settlePlan()
-		list := "none"
-		if len(needs) > 0 {
-			list = strings.Join(needs, ",")
-		}
-		return fmt.Sprintf("Step %s needs: %s.", p.ID, list) + h.readyLine(), nil
+		return h.planVerbs().Needs(p.ctx, p.ID, p.Set)
 	}))
 	// What a close of step N is about to run, for dunctl to say on stderr
 	// before the close (ctl.Verb.Announce): a close ran its check for
@@ -506,35 +417,17 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	// runs no check.
 	srv.Handle("plan.check_command", plan(func(h *Harness, p planParams) (string, error) {
 		n := h.currentPlan().Get(p.ID)
-		if !h.closeRuns(n) {
-			return "", nil
-		}
-		cmd := planfile.CheckCommand(n.DoneWhen)
-		if cmd == "" {
+		if !h.closeRuns(n) || planfile.CheckCommand(n.DoneWhen) == "" {
 			return "", nil
 		}
 		timeout, err := checkTimeoutFor(p.CheckTimeout)
 		if err != nil {
 			return "", err
 		}
-		h.control.mu.Lock()
-		f := h.control.checks[p.ID]
-		h.control.mu.Unlock()
-		if f != nil {
-			return fmt.Sprintf("waiting on step %s's done-when check, running %s: `%s` (do not run it yourself too)",
-				p.ID, time.Since(f.start).Round(time.Second), cmd), nil
-		}
-		return fmt.Sprintf("running step %s's done-when: `%s` (up to %s; do not run it yourself too)", p.ID, cmd, timeout), nil
+		return plansvc.CheckNote(&h.control.checks, p.ID, n, timeout), nil
 	}))
 	srv.Handle("plan.show", plan(func(h *Harness, p planParams) (string, error) {
-		pl := h.currentPlan()
-		if p.ID == "" {
-			return planfile.Show(pl), nil
-		}
-		if pl.Get(p.ID) == nil {
-			return "", fmt.Errorf("no step %s", p.ID)
-		}
-		return planfile.Section(pl, p.ID), nil
+		return h.planVerbs().Show(p.ID)
 	}))
 	srv.Handle("plan.import", plan(func(h *Harness, p planParams) (string, error) {
 		return h.PlanImport(p.Text, p.Path, p.Replace)
@@ -616,10 +509,4 @@ func (h *Harness) handlers(srv *ctl.Server) {
 }
 
 // readyLine is " Ready: 3, 4." after a change, "" for none.
-func (h *Harness) readyLine() string {
-	ready := planfile.Ready(h.currentPlan())
-	if len(ready) == 0 {
-		return ""
-	}
-	return " Ready: " + strings.Join(ready, ", ") + "."
-}
+func (h *Harness) readyLine() string { return plansvc.ReadyLine(h.currentPlan()) }
