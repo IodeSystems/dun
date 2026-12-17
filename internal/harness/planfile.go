@@ -104,6 +104,9 @@ func (r *Harness) save(g *taskgraph.Graph, text string) error { return r.saveAs(
 // ("" none): that child is not told of its own change.
 func (r *Harness) saveAs(g *taskgraph.Graph, text, skip string) error {
 	stored := r.stored()
+	if err := r.noRefs(stored, g); err != nil { // a need on another plan, and no dund (xneeds.go)
+		return err
+	}
 	planfile.Stamp(stored, g)
 	wrote := text == ""
 	if wrote {
@@ -129,6 +132,9 @@ func (r *Harness) saveAs(g *taskgraph.Graph, text, skip string) error {
 	r.control.lastText = text
 	r.skillStepsDone(stored, g) // task-mode skill extraction (skillextract.go)
 	r.queueTells(stored, g, skip)
+	if len(planfile.Unresolved(g)) > 0 {
+		go r.resolveLater() // off the lock (xneeds.go)
+	}
 	return nil
 }
 

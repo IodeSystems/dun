@@ -31,7 +31,7 @@ var DunctlWords = strings.NewReplacer(
 	"plan_close", "`dunctl plan close`", "plan_block", "`dunctl plan block`", "plan_needs", "`dunctl plan needs`",
 	"plan_drop", "`dunctl plan drop`", "plan_reopen", "`dunctl plan reopen`", "plan_ask", "`dunctl plan ask`",
 	"plan_import", "`dunctl plan import`", "task_create", "`dunctl task create`",
-	"blocked_by", "--blocked-by", "ready_when", "--ready-when", "with doc", "with --doc",
+	"blocked_by", "--blocked-by", "ready_when", "--ready-when", "with doc", "with --doc", "with on", "with --on", "with for", "with --for",
 )
 
 // OwnerPrompt is the fixed section of dun's system prompt for a session

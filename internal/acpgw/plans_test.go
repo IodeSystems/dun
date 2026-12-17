@@ -87,8 +87,9 @@ func TestPlansRoutes(t *testing.T) {
 	spent := 0.5
 	l := proto.PlanListing{
 		Plans: []proto.OpenPlan{{Session: "d-own", Name: "site · hero", Workspace: root, Goal: "launch", Closed: 1, Total: 3, Asks: 1,
-			Queued: true, Paused: "budget", Spend: &spent, Budget: 2, SpendUnknown: true,
-			Steps: []proto.OpenPlanStep{{ID: "1", Title: "Hero", Status: "blocked", BlockedBy: "you", Ask: proto.AskChoose, DoneWhen: "`true`", Files: []string{"a.png"}}}}},
+			Queued: true, Paused: "budget", Spend: &spent, Budget: 2, SpendUnknown: true, WaitingOn: "Write the parser",
+			Steps: []proto.OpenPlanStep{{ID: "1", Title: "Hero", Status: "blocked", BlockedBy: "you", Ask: proto.AskChoose, DoneWhen: "`true`", Files: []string{"a.png"},
+				XNeeds: []proto.OpenPlanXNeed{{Plan: "d-parser", Step: "2", Title: "Write the parser", StepTitle: "Parse", State: "waiting"}}}}}},
 		Asks: []proto.StepAsk{
 			{ID: "pa1", Session: "d-own", Step: "1", Kind: proto.AskChoose, Question: "Which?", Why: "a is calmer", Picks: []string{img, outside}, Roots: []string{root},
 				Rev: 2, OriginalPicks: []string{"a.png"}, Fork: "d-fork", Work: "/dund/asks/pa1"},
@@ -114,6 +115,10 @@ func TestPlansRoutes(t *testing.T) {
 	}
 	if len(got.Plans) != 1 || got.Plans[0].Steps[0].DoneWhen != "`true`" || len(got.Plans[0].Steps[0].Files) != 1 {
 		t.Fatalf("plans: %s", b)
+	}
+	// A need on another plan's step passes through, and what it waits on.
+	if p := got.Plans[0]; p.WaitingOn != "Write the parser" || len(p.Steps[0].XNeeds) != 1 || p.Steps[0].XNeeds[0] != (planXNeedRow{Plan: "d-parser", Step: "2", Title: "Write the parser", StepTitle: "Parse", State: "waiting"}) {
+		t.Fatalf("needs on other plans: %s", b)
 	}
 	// The owner's run passes through: queued, paused, the spend.
 	if p := got.Plans[0]; !p.Queued || p.Paused != "budget" || p.Spend == nil || *p.Spend != 0.5 || p.Budget != 2 || !p.SpendUnknown {

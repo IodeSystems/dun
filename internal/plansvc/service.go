@@ -38,6 +38,9 @@ type Service struct {
 	// Guard refuses moving step n of plan to to, before anything runs
 	// (nil: nothing refused): the task layer's ratchet (tasksvc.Guard).
 	Guard func(plan string, n *taskgraph.Node, to taskgraph.Status) error
+	// Refs resolves needs on other plans' steps ("<plan>#<step>"; refs.go):
+	// the task layer's (tasksvc.XNeeds.For). Nil: such a need is refused.
+	Refs Refs
 
 	flights Flights
 }
@@ -77,6 +80,9 @@ func (p storePlan) Edit(ctx context.Context, f func(*taskgraph.Graph) error) err
 		}
 		if probs := taskgraph.Validate(&cur, &next); len(probs) > 0 {
 			return planfile.Problems(probs)
+		}
+		if err := CheckRefs(ctx, p.s.Refs, p.id, &cur, &next); err != nil {
+			return err
 		}
 		planfile.Stamp(&cur, &next)
 		ev = p.event(&cur, &next)
@@ -251,6 +257,9 @@ func (s *Service) Import(ctx context.Context, id, by, text string, replace bool)
 			return err
 		}
 		cur := d.Graph.Clone()
+		if err := CheckRefs(ctx, s.Refs, id, &taskgraph.Graph{}, next); err != nil {
+			return err
+		}
 		ev = storePlan{s: s, id: id, by: by, verb: "import"}.event(&cur, next)
 		*d = Data{Graph: *next, Preamble: pre}
 		return nil

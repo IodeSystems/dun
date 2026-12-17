@@ -290,12 +290,12 @@ func (h *Harness) Plan() PlanSnapshot {
 	}
 	for _, r := range g.Tree() {
 		n := r.Node
-		ready, _ := g.CanStart(n.ID)
+		ready, _ := planfile.CanStart(&g, n.ID)
 		row := PlanRow{ID: n.ID, Title: n.Title, Details: n.Details, Status: string(n.Status), DoneWhen: n.DoneWhen, Owner: n.Owner,
 			Why: n.Why, Account: n.Account, Replaces: n.Replaces, Needs: n.Needs,
 			Depth: r.Depth, Repeat: r.Repeat, Ready: ready, By: by[n.ID], BlockedBy: planfile.BlockedBy(n), ReadyWhen: planfile.ReadyWhen(n)}
 		if n.Status == taskgraph.Todo {
-			row.Waiting = g.Waiting(n.ID)
+			row.Waiting = planfile.Waiting(&g, n.ID)
 		}
 		s.Rows = append(s.Rows, row)
 	}

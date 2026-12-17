@@ -63,6 +63,7 @@ type toolArgs struct {
 	Why          string   `json:"why"`
 	Text         string   `json:"text"`
 	Replace      bool     `json:"replace"`
+	On           []string `json:"on"`
 }
 
 var idParam = param{"id", "string", "the step's id", true}
@@ -102,7 +103,7 @@ var tools = []toolSpec{
 	{name: "plan_add", desc: "Add a step, as todo. Give it a done-when that proves it: a backticked command (`go test ./parser` passes) that plan_close runs.",
 		params: []param{{"title", "string", "the step's title", true},
 			{"done_when", "string", "how it is known done: a backticked command that must pass", true},
-			{"needs", "array", "the ids of the steps it waits on", false},
+			{"needs", "array", "the ids of the steps it waits on; another plan's step as <plan>#<step> (a task's id or title slug)", false},
 			{"effort", "string", "how hard: low, medium or high", false},
 			{"body", "string", "the step's context: links, notes, what to do", false},
 			{"report", "string", "what its report must contain", false},
@@ -119,10 +120,21 @@ var tools = []toolSpec{
 	statusTool("plan_block", "Mark a step [!] blocked on something outside the plan, with why. blocked_by says who or what it waits on (you: the person); ready_when, the event that frees it. plan_start takes it back.",
 		taskgraph.Blocked, "reason", param{"blocked_by", "string", "who or what it waits on: you (the person), a name, step N", false},
 		param{"ready_when", "string", "what frees it: the event, or a command whose output changes when it happens", false}),
-	{name: "plan_needs", desc: "Set the steps a step waits on, replacing its needs (an empty list or [\"none\"]: none).",
-		params: []param{idParam, {"needs", "array", "the ids of the steps it waits on", true}},
+	{name: "plan_needs", desc: "Set the steps a step waits on, replacing its needs (an empty list or [\"none\"]: none); or, with on, add steps of other plans it waits on. " +
+		"Another plan's step is <plan>#<step>: the plan is a task's id or a slug of its title. The step starts only once that step is done; you are woken then, with its account. No polling, no watch.",
+		params: []param{idParam, {"needs", "array", "the steps it waits on, replacing its needs: ids of this plan's, <plan>#<step> of another's", false},
+			{"on", "array", "steps of other plans to add to its needs, <plan>#<step> each", false}},
 		call: func(ctx context.Context, s *Service, plan, by string, a toolArgs) (string, error) {
-			return s.Verbs(plan, by, "needs").Needs(ctx, a.ID, a.Needs)
+			v := s.Verbs(plan, by, "needs")
+			switch {
+			case len(a.On) > 0 && a.Needs != nil:
+				return "", errors.New("plan_needs: needs (replace) or on (add), not both")
+			case len(a.On) > 0:
+				return v.NeedsOn(ctx, a.ID, a.On)
+			case a.Needs == nil:
+				return "", errors.New("plan_needs: needs (the steps it waits on, replacing them) or on (other plans' steps to add)")
+			}
+			return v.Needs(ctx, a.ID, a.Needs)
 		}},
 	statusTool("plan_drop", "Mark a step [-] dropped, with why. Steps are dropped, never deleted.", taskgraph.Dropped, "reason"),
 	{name: "plan_reopen", desc: "Send a step back, with what is wrong: a done step is todo again. After 2 reopens the step is blocked instead, for a decision.",
@@ -219,7 +231,7 @@ var ToolWords = strings.NewReplacer(
 	"dunctl plan drop", "plan_drop", "dunctl plan reopen", "plan_reopen", "dunctl plan ask", "plan_ask",
 	"dunctl plan import", "plan_import",
 	"--account ", "account=", "--reason ", "reason=", "--check-timeout ", "check_timeout=", "--blocked-by ", "blocked_by=",
-	"--ready-when ", "ready_when=", "--replace", "replace=true", "--effort ", "effort=", "--done-when ", "done_when=",
+	"--ready-when ", "ready_when=", "--replace", "replace=true", "--set ", "needs=", "--on ", "on=", "--effort ", "effort=", "--done-when ", "done_when=",
 	"--recommend", "recommend", "--detail", "details", "--doc", "doc", "--pick", "picks", "--kind", "kind",
 	"$DUN_PLAN", "plan_show",
 )

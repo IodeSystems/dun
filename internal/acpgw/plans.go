@@ -47,6 +47,17 @@ type planStepRow struct {
 	Body      string   `json:"body,omitempty"`
 	Files     []string `json:"files,omitempty"`
 	Result    string   `json:"result,omitempty"`
+	// XNeeds are its needs on other plans' steps: the plan (dund's session
+	// id, a plan row's session), its step, their titles, and the state.
+	XNeeds []planXNeedRow `json:"xneeds,omitempty"`
+}
+
+type planXNeedRow struct {
+	Plan      string `json:"plan"`
+	Step      string `json:"step"`
+	Title     string `json:"title,omitempty"`
+	StepTitle string `json:"stepTitle,omitempty"`
+	State     string `json:"state,omitempty"`
 }
 
 type planRow struct {
@@ -69,6 +80,9 @@ type planRow struct {
 	Spend        *float64 `json:"spend,omitempty"`
 	Budget       float64  `json:"budget,omitempty"`
 	SpendUnknown bool     `json:"spendUnknown,omitempty"`
+	// WaitingOn: the title of the plan it waits on, a need of an open step
+	// on another plan's step not done ("" none).
+	WaitingOn string `json:"waitingOn,omitempty"`
 }
 
 type askOptionRow struct {
@@ -156,15 +170,19 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 	for _, p := range l.Plans {
 		row := planRow{Session: p.Session, planSession: open(p.Session, p.Name, p.Workspace), Goal: p.Goal, Closed: p.Closed,
 			Total: p.Total, Asks: p.Asks, SpawnedBy: p.SpawnedBy, At: p.At, Steps: []planStepRow{},
-			Queued: p.Queued, Paused: p.Paused, Spend: p.Spend, Budget: p.Budget, SpendUnknown: p.SpendUnknown}
+			Queued: p.Queued, Paused: p.Paused, Spend: p.Spend, Budget: p.Budget, SpendUnknown: p.SpendUnknown, WaitingOn: p.WaitingOn}
 		if p.SpawnedBy != "" && p.SpawnedBy != proto.PlanOwnerOf && p.SpawnedByName != "" {
 			o := open(p.SpawnedBy, p.SpawnedByName, p.SpawnedByWorkspace)
 			row.Origin = &o
 		}
 		for _, st := range p.Steps {
-			row.Steps = append(row.Steps, planStepRow{ID: st.ID, Title: st.Title, Status: st.Status, BlockedBy: st.BlockedBy,
+			sr := planStepRow{ID: st.ID, Title: st.Title, Status: st.Status, BlockedBy: st.BlockedBy,
 				ReadyWhen: st.ReadyWhen, Reason: st.Reason, Needs: st.Needs, Owner: st.Owner, Ask: st.Ask,
-				DoneWhen: st.DoneWhen, Body: st.Body, Files: st.Files, Result: st.Result})
+				DoneWhen: st.DoneWhen, Body: st.Body, Files: st.Files, Result: st.Result}
+			for _, x := range st.XNeeds {
+				sr.XNeeds = append(sr.XNeeds, planXNeedRow{Plan: x.Plan, Step: x.Step, Title: x.Title, StepTitle: x.StepTitle, State: x.State})
+			}
+			row.Steps = append(row.Steps, sr)
 		}
 		plans = append(plans, row)
 	}

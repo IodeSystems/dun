@@ -8983,3 +8983,30 @@ first host, and dun-acp hosts the same code next, for ACP agents.
   the person chooses: add to it, stop the plan, or keep going this once.
   A cost dun cannot see (a local model) never trips it; the desk says
   "spend unknown" so the person knows the budget does not hold there.
+
+## Plans can need other plans' steps (Carl 2026-12-17)
+
+aw4 i_1ma15cywx7m1s1tf57ae5z. Carl: "We also need to make sure that plans
+can depend on external plan nodes." So a step's `needs` takes
+`<plan>#<step>` beside its own step ids (docs/plan-format.md "Needs on
+other plans", docs/sessions.md "Plans that need other plans").
+
+- **Kept out of the graph's needs.** agentkit's taskgraph validates,
+  starts and waits on local ids only; an external need is a Meta field
+  (`xneeds`, its state in `xneeds state`), and dun's planfile.CanStart and
+  Waiting add it. Nothing in agentkit changed. agentkit could carry it
+  natively: a node's external needs, met or not, in CanStart and Waiting.
+- **The host resolves, the engine waits.** The engine sees one plan, so
+  resolution, the cycle check on the union graph and the moves are the
+  host's (tasksvc.XNeeds, not dund-specific: dun-acp hosts it too). Each
+  move is pushed to the dependent's engine as a control and wakes it
+  through the scheduler and the running queue: no watch and no turns while
+  it waits.
+- **Never on the person.** A step waiting on another plan says what it
+  waits on; it is not an ask and the person is not shown as the blocker.
+  A lost need blocks the step for its owner's decision, with the reason.
+- **No peer call under the plan's lock or on the command reader.** The
+  reader that runs dund's controls (an import, an answer) also receives
+  dund's replies, so a call from it would wait forever. The verbs resolve
+  before they lock; every other edit resolves after, and a refused need is
+  taken out with a word rather than refusing the edit.

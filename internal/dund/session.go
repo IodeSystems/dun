@@ -255,6 +255,10 @@ func (s *session) track(ev proto.Event) {
 		s.act.Until(p.Running, p.Paused)
 	case *proto.Spend:
 		s.noteSpend(p)
+	case *proto.Plan:
+		// The plan changed: a need on one of its steps may be met now,
+		// or lost (planneeds.go).
+		s.svc.planXSync(s.owner)
 	case *proto.Done, *proto.Error:
 		s.act.Work(false)
 		// A question the turn asked ends with it, however it ended (an

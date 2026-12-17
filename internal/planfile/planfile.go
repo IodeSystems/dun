@@ -21,6 +21,7 @@
 package planfile
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -35,7 +36,7 @@ import (
 // that edits the file by hand.
 const Header = `<!-- One section per step:
 ## <id> [ ] <title>        box: [ ] todo [>] doing [x] done [!] blocked [-] dropped
-effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · needs: 1,2 · files: what it touches
+effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · needs: 1,2 (another plan's step: <plan>#<step>) · files: what it touches
 done when: <a command in backticks that fails until the step is done: ` + "`go test ./x`" + ` passes; test behaviour, not that a file exists>
 account: <for done> / reason: <for block or drop> · for [!]: blocked by: you|<a person>|step N|child N (only "you" is waiting on you) · ready when: <what unblocks it>
 
@@ -110,7 +111,9 @@ const (
 )
 
 // dunFields are the fields this layer reads and writes beside taskgraph's.
-var dunFields = []string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAgent, MetaIsolation, MetaSkills, MetaRisks, MetaFiles, MetaProvides}
+// MetaXNeeds is among them: the text holds it, on the needs line
+// (xneeds.go).
+var dunFields = []string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAgent, MetaIsolation, MetaSkills, MetaRisks, MetaFiles, MetaProvides, MetaXNeeds}
 
 // BlockedBy is who or what the node waits on ("" none given).
 func BlockedBy(n *taskgraph.Node) string { return meta(n, MetaBlockedBy) }
@@ -288,6 +291,27 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 			for _, part := range strings.Split(l, " · ") {
 				k, v, ok := strings.Cut(part, ":")
 				k = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(k)), "_", " ")
+				if ok && k == "needs" {
+					// Another plan's steps are this layer's (xneeds.go):
+					// taskgraph reads the plan's own.
+					own, refs := SplitNeeds([]string{v})
+					if len(refs) > 0 {
+						for _, r := range refs {
+							if p := checkRef(r); p != "" {
+								probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: p})
+							}
+						}
+						if extra[id] == nil {
+							extra[id] = map[string]string{}
+						}
+						_, all := SplitNeeds(append(List(extra[id][MetaXNeeds]), refs...))
+						extra[id][MetaXNeeds] = strings.Join(all, ", ")
+						if len(own) == 0 {
+							continue
+						}
+						part = "needs: " + strings.Join(own, ", ")
+					}
+				}
 				if ok && slices.Contains(dunFields, k) {
 					v = strings.TrimSpace(v)
 					if k == MetaRules {
@@ -484,6 +508,9 @@ func Merge(stored, next *taskgraph.Graph) *taskgraph.Graph {
 		if len(kept) > 0 {
 			n.Meta = kept
 		}
+		if _, ok := n.Meta[MetaXState]; ok {
+			SetXNeeds(n, XNeeds(n)) // a need the text took out takes its state with it
+		}
 	}
 	return &out
 }
@@ -513,16 +540,23 @@ func MarkdownWith(g *taskgraph.Graph, preamble string) string {
 	}
 	lines := strings.Split(text, "\n")
 	var out []string
-	id, fields, fenced := "", false, false
+	id, fields, fenced, needsLine := "", false, false, false
 	flush := func() {
 		if fields {
 			for _, k := range dunFields {
-				if v := meta(g.Get(id), k); v != "" {
+				v := meta(g.Get(id), k)
+				if k == MetaXNeeds { // on the needs line (xneeds.go)
+					if v != "" && !needsLine {
+						out = append(out, "needs: "+v)
+					}
+					continue
+				}
+				if v != "" {
 					out = append(out, k+": "+v)
 				}
 			}
 		}
-		fields = false
+		fields, needsLine = false, false
 	}
 	for _, l := range lines {
 		if !fields && strings.HasPrefix(strings.TrimSpace(l), "```") {
@@ -537,6 +571,12 @@ func MarkdownWith(g *taskgraph.Graph, preamble string) string {
 		}
 		if fields && strings.TrimSpace(l) == "" {
 			flush()
+		}
+		if fields && strings.HasPrefix(l, "needs: ") {
+			needsLine = true
+			if v := meta(g.Get(id), MetaXNeeds); v != "" {
+				l += ", " + v
+			}
 		}
 		out = append(out, l)
 	}
@@ -575,7 +615,7 @@ func Doing(g *taskgraph.Graph) []*taskgraph.Node {
 func Ready(g *taskgraph.Graph) []string {
 	var out []string
 	for _, n := range g.Nodes {
-		if ok, _ := g.CanStart(n.ID); ok {
+		if ok, _ := CanStart(g, n.ID); ok {
 			out = append(out, n.ID)
 		}
 	}
@@ -595,28 +635,79 @@ func SetStatus(g *taskgraph.Graph, id string, to taskgraph.Status, why string) e
 			return stepErr(err)
 		}
 	}
+	// Another plan's step it needs, not done yet: it cannot start, nor be
+	// closed (taskgraph knows only this plan's).
+	if w := xWaiting(n); len(w) > 0 && n.Status == taskgraph.Todo && (to == taskgraph.Doing || to == taskgraph.Done) {
+		return fmt.Errorf("step %s cannot start: %s", id, strings.Join(w, "; "))
+	}
 	return stepErr(g.SetStatus(id, to, why))
 }
 
 // Add adds a todo step, in the plan's words on an error. report is what
 // its report must contain ("" the default).
+//
+// A need with a "#" is another plan's step (xneeds.go): kept beside the
+// plan's own, unresolved until the host resolves it.
 func Add(g *taskgraph.Graph, title, effort string, needs []string, doneWhen, report, body string) (*taskgraph.Node, error) {
-	n, err := g.Add(taskgraph.Node{Title: title, Effort: strings.ToLower(strings.TrimSpace(effort)), Needs: needs,
+	own, refs := SplitNeeds(needs)
+	for _, r := range refs {
+		if p := checkRef(r); p != "" {
+			return nil, errors.New(p)
+		}
+	}
+	n, err := g.Add(taskgraph.Node{Title: title, Effort: strings.ToLower(strings.TrimSpace(effort)), Needs: own,
 		DoneWhen: doneWhen, Report: strings.Join(strings.Fields(report), " "), Details: body})
+	if err == nil && len(refs) > 0 {
+		SetXNeeds(n, refs)
+	}
 	return n, stepErr(err)
 }
 
 // SetNeeds replaces step id's needs (empty: none), in the plan's words on
 // an error (a missing step, itself, a cycle).
+//
+// A need with a "#" is another plan's step: needs replaces both kinds.
 func SetNeeds(g *taskgraph.Graph, id string, needs []string) error {
-	if g.Get(id) == nil {
+	n := g.Get(id)
+	if n == nil {
 		return fmt.Errorf("no step %s (steps: %s)", id, ids(g))
 	}
-	needs = slices.Clone(needs)
-	if needs == nil {
-		needs = []string{}
+	own, refs := SplitNeeds(needs)
+	for _, r := range refs {
+		if p := checkRef(r); p != "" {
+			return errors.New(p)
+		}
 	}
-	return stepErr(g.Update(id, taskgraph.Patch{Needs: &needs}))
+	if own == nil {
+		own = []string{}
+	}
+	if err := g.Update(id, taskgraph.Patch{Needs: &own}); err != nil {
+		return stepErr(err)
+	}
+	SetXNeeds(n, refs)
+	return nil
+}
+
+// AddXNeeds adds other plans' steps to step id's needs (its own stay).
+func AddXNeeds(g *taskgraph.Graph, id string, refs []string) error {
+	n := g.Get(id)
+	if n == nil {
+		return fmt.Errorf("no step %s (steps: %s)", id, ids(g))
+	}
+	own, refs := SplitNeeds(refs)
+	if len(own) > 0 {
+		return fmt.Errorf("--on %s: another plan's step is written <plan>#<step>; a step of this plan goes in --set", strings.Join(own, ","))
+	}
+	if len(refs) == 0 {
+		return errors.New("--on: another plan's step, <plan>#<step>")
+	}
+	for _, r := range refs {
+		if p := checkRef(r); p != "" {
+			return errors.New(p)
+		}
+	}
+	SetXNeeds(n, append(XNeeds(n), refs...))
+	return nil
 }
 
 func stepErr(err error) error {
@@ -654,8 +745,8 @@ func Show(g *taskgraph.Graph) string {
 		if n.Effort != "" {
 			line += " · effort: " + n.Effort
 		}
-		if len(n.Needs) > 0 {
-			line += " · needs: " + strings.Join(n.Needs, ",")
+		if len(n.Needs) > 0 || len(XNeeds(n)) > 0 {
+			line += " · needs: " + showNeeds(n)
 		}
 		if n.Status == taskgraph.Blocked {
 			if v := BlockedBy(n); v != "" {
@@ -700,7 +791,7 @@ func Next(g *taskgraph.Graph) *taskgraph.Node {
 		if strings.HasPrefix(n.Owner, "child ") {
 			continue
 		}
-		if ok, _ := g.CanStart(n.ID); ok {
+		if ok, _ := CanStart(g, n.ID); ok {
 			return n
 		}
 	}

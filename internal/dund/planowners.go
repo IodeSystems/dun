@@ -55,6 +55,9 @@ func (s *Service) spawnOwner(principal, by string, spawnerArgs []string, req *pr
 	if err != nil {
 		return proto.PeerReply{}, err
 	}
+	if err := s.spawnRefs(principal, req.Text); err != nil {
+		return proto.PeerReply{}, err
+	}
 	if s.isClosing() {
 		return proto.PeerReply{}, errors.New("service is shutting down")
 	}
@@ -143,7 +146,15 @@ var _ tasksvc.TaskHost = (*Service)(nil)
 // CreateTask makes a task for principal, as the person (the task tools:
 // an MCP caller speaks for the person): a one-goal plan owned by a new
 // session in o.Folder.
+//
+// dund's task tools speak for the person, who has no plan here: a task
+// for a step (o.For) is made from that step's session (dunctl task create
+// --for N), whose plan it is.
 func (s *Service) CreateTask(_ context.Context, principal string, o tasksvc.CreateOpts) (string, error) {
+	if strings.TrimSpace(o.For) != "" {
+		return "", errors.New("task create: for names a step of the caller's plan, and these tools have no plan of yours: " +
+			"create it from the session whose step needs it (dunctl task create --for N)")
+	}
 	text, err := tasksvc.TaskPlan(o.TaskSpec)
 	if err != nil {
 		return "", err

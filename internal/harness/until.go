@@ -16,6 +16,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -600,7 +601,7 @@ func (h *Harness) untilPlanCounts(ctx context.Context) (open, ready int) {
 		switch n.Status {
 		case taskgraph.Todo, taskgraph.Blocked:
 			open++
-			if ok, _ := g.CanStart(n.ID); ok && n.Status == taskgraph.Todo {
+			if ok, _ := planfile.CanStart(&g, n.ID); ok && n.Status == taskgraph.Todo {
 				ready++
 			}
 		case taskgraph.Doing:

@@ -1387,6 +1387,64 @@ dunctl task create "<title>" [--done-when "<check>"] [--context file|-] [--folde
   dun-acp mount the same definitions. dund is a TaskHost (`CreateTask` as
   the person, `ListTasks`, `AnswerTask`).
 
+- **For a step** (`dunctl task create … --for N`, the MCP `task_create`
+  with `for`): the task is made and step N of the caller's plan needs its
+  step 1 ("Plans that need other plans" below). The step is
+  checked first (it exists, it is open, the session has dund); a task
+  made whose need could not be added says so. dund's own task tools (the
+  person's) have no plan, so they refuse `for`.
+
+## Plans that need other plans
+
+(aw4 i_1ma15cywx7m1s1tf57ae5z. Carl 2026-12-17: "We also need to make sure
+that plans can depend on external plan nodes." `internal/planfile/xneeds.go`,
+`internal/tasksvc/xneeds.go`, `internal/harness/xneeds.go`, dund's
+`planneeds.go`; the syntax in docs/plan-format.md "Needs on other plans".)
+
+- **One host, one principal.** A need names a plan of the same dund and
+  the same principal; it is resolved when it is added and refused when it
+  names nothing there.
+- **Met when the other step is done.** Until then the step waits on
+  `"<task title>" step 3`: not ready, never shown as waiting on the
+  person; its siblings go on (auto-advance, conduct and `/until plan` pass
+  it over, and a start of it is refused). A plan with nothing else to do
+  waits on it as on a blocked step: its owner's run stops with "none
+  ready", and it is not a plan that stopped short.
+- **No watch, no turns while it waits.** The close is a plan event: when
+  any session's plan changes, dund compares every need of that
+  principal's plans with the step it names (`tasksvc.XNeeds.Sync`), and a
+  need whose state moved is told to its plan's engine, a control
+  `plan-xneed` (the engine records the state; met adds the other step's
+  account as a note, the way a join's "Note from step N" does), then a
+  word through the scheduler, so the running queue admits the owner as
+  for any delivery. Each move is delivered once (`plan-xneeds.json` in
+  dund's dir). dund checks them all at start, for a move while it was
+  down.
+- **The ratchet.** The other step dropped, or its plan closed or deleted
+  without it: the need is lost and the dependent step is blocked for a
+  decision (`blocked by` the need, with the reason), its owner told: change
+  its needs (`dunctl plan needs N --set …`) or drop it. The other step
+  reopened after the dependent used it: the need waits again, the owner is
+  told, its own done steps stay done, and it decides. A met need stays met
+  when its plan is deleted after.
+- **Cycles** are checked on the union of the plans' graphs, when a need is
+  added (`plan add`, `plan needs`), imported or spawned, and refused with
+  the cycle named.
+- **Where it is resolved.** The engine has no view of other plans; it asks
+  dund (the peer op `plan_refs`, `harness.PlanRefsLink`). A verb asks
+  before it takes the plan's lock, so its answer refuses a bad need. A
+  need written in the file, by bash, or in an imported plan is kept as
+  written and resolved after, off the lock (the command reader that runs
+  an import also reads dund's answers): a bad one is taken out with a
+  word. dund resolves a spawned plan's needs before it makes the owner.
+- **The other host.** The resolver is tasksvc's, over small interfaces
+  (`Plans`, and the Writer, Waker and State it already had); `plansvc.Refs`
+  is what a plansvc.Service asks, so dun-acp's gateway hosts the same code
+  over its MapStore (`tasksvc.StorePlans`).
+- **The desk.** The plan view shows such a need as a link to that plan
+  (`waiting on "Write the parser" step 3`, or `lost …`); the Plans list
+  says `waiting on <task>`. Plain text only.
+
 ## The queue
 
 (Carl 2026-12-16: "collect my obligations on slack, and end up with 16

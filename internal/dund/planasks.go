@@ -183,6 +183,7 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 				st.BlockedBy, st.ReadyWhen, st.Reason = planfile.BlockedBy(n), planfile.ReadyWhen(n), n.Why
 			}
 			st.DoneWhen, st.Body, st.Files, st.Result = n.DoneWhen, n.Details, planfile.Files(n), n.Result
+			st.XNeeds = openXNeeds(n)
 			if !strings.HasPrefix(st.Owner, "child ") {
 				st.Owner = "" // the parent's own marks are bookkeeping
 			}
@@ -191,6 +192,7 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 		if op.Closed == op.Total {
 			continue // done: not an open plan
 		}
+		op.WaitingOn = tasksvc.WaitingOn(&p.g)
 		out.Plans = append(out.Plans, op)
 	}
 	sort.SliceStable(out.Plans, func(i, j int) bool {

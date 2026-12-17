@@ -204,7 +204,7 @@ var Verbs = []Verb{
 		Params: Schema{
 			{Name: "title", Type: "string", Desc: "the step's title", Required: true, Pos: true, Show: `"<title>"`},
 			{Name: "effort", Type: "string", Desc: "how hard the step is, on the scale N.F (1.0-3.9): N the tier its sub-agent runs on (1 low, 2 medium, 3 high), F the thinking level on that tier's model (.0 lowest, .9 highest); words are points: lowest 1.0, low 1.5, medium 2.5, high 3.5, highest 3.9, <tier>-low N.0, <tier>-medium N.5, <tier>-high N.9; a bare 1, 2 or 3 is the tier at its default effort", Show: "1.0-3.9|low|medium|high|…"},
-			{Name: "needs", Type: "array", Desc: "the steps it waits on", Show: "1,2"},
+			{Name: "needs", Type: "array", Desc: "the steps it waits on; another plan's step as <plan>#<step> (a task's id or title slug)", Show: "1,2"},
 			{Name: "done_when", Type: "string", Desc: "the check that says it is done: a `command` in backticks that fails until the step is done (single-quote the flag in bash); dun runs it on close", Required: true, Show: `'<check>'`},
 			{Name: "report", Type: "string", Desc: "what a sub-agent's report on it must contain (default: files changed, how done when was checked, what is left)", Show: `"<what to report>"`},
 			{Name: "files", Type: "array", Desc: "the paths it may touch (a dir/, a glob): a change outside them is a deviation", Show: "a.go,pkg/"},
@@ -266,9 +266,13 @@ var Verbs = []Verb{
 	{Group: "plan", Name: "drop", Method: "plan.drop", Help: "Mark a step [-] dropped, with why. Steps are dropped, never deleted.",
 		Params: Schema{stepArg("id", "the step"),
 			{Name: "reason", Type: "string", Desc: "why it is not needed", Required: true, Show: `"<why>"`}}},
-	{Group: "plan", Name: "needs", Method: "plan.needs", Help: "Set the steps step N waits on, replacing its needs (a dropped or blocked need holds a step forever).",
+	{Group: "plan", Name: "needs", Method: "plan.needs", Help: "Set the steps step N waits on, replacing its needs (a dropped or blocked need holds a step forever); or, with --on, add another plan's step to them. " +
+		"Another plan's step is <plan>#<step>: the plan is a task's id (or its last digits) or a slug of its title. Step N starts only once that step is done: this session is woken then, with the step's account. No polling, no watch. " +
+		"A cycle through the plans, or a plan or step dund does not know, is refused.",
 		Params: Schema{stepArg("id", "the step"),
-			{Name: "set", Type: "array", Desc: "the steps it waits on now; none for none", Required: true, Show: "1,3|none"}}},
+			{Name: "set", Type: "array", Desc: "the steps it waits on now, replacing its needs (another plan's as <plan>#<step>); none for none", Show: "1,3|none"},
+			{Name: "on", Type: "array", Desc: "another plan's step to add to its needs, <plan>#<step>", Show: "<plan>#<step>"}},
+		Example: "dunctl plan needs 4 --on write-the-parser#1"},
 	{Group: "plan", Name: "import", Method: "plan.import", Help: "Make a plan file the session's plan (docs/plan-format.md). Every problem is reported at once, with its line, and nothing is imported. A plan that has steps already is kept unless --replace. The result file goes beside the file (<name>.result.json).",
 		Params: Schema{
 			{Name: "path", Type: "string", Desc: "the plan file (- or none: stdin)", Pos: true, Show: "<file>"},
@@ -302,6 +306,7 @@ var Verbs = []Verb{
 			{Name: "budget", Type: "string", Desc: "its spend budget in USD, as the gateway reports cost (default: plans.budget, $2; 0: none)", Show: "<$>"},
 			{Name: "profile", Type: "string", Desc: "its isolation profile: this session's (the default) or a stricter one", Show: "<profile>"},
 			{Name: "worktree", Type: "boolean", Desc: "it works in a git worktree of its own, so it need not wait for another owner in its folder", Show: ""},
+			{Name: "for", Type: "string", Desc: "a step of this plan that is to need the task: it starts once the task is done, and this session is woken then with its account", Show: "N"},
 			{Name: "context_text", Type: "string", Desc: "the context's text (the file's, or stdin)", StdinOnly: true},
 		}, Stdin: "context_text", ReadFile: "context", ReadInto: "context_text", Timeout: 3 * time.Minute,
 		Example: "dunctl task create \"Answer the vendor's contract email\" --done-when \"`test -f reply.md`\""},
