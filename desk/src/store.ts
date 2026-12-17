@@ -929,6 +929,8 @@ export interface StartMeta {
   /** The work-style profile (profile.ts); on a host from before 2026-12-17, the sandbox's key (sandbox.ts startMeta), never both. */
   profile?: string;
   profileApproval?: string;
+  /** The outbox on or off for the session (outboxSetting.ts); none: the host's default. */
+  outbox?: boolean;
   withoutZdr?: boolean;
 }
 

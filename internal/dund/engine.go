@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/outbox"
 	"github.com/iodesystems/dun/internal/sandbox"
 )
 
@@ -99,11 +100,12 @@ var allowedFlags = map[string]bool{
 	"--lsp": true, "--rephrase": true, "--no-suggest": true, "--no-dir": true,
 	"--no-tools": true, "--settle-delay": true, "--worker": true,
 	"--profile": true, "--sandbox": true, "--plan": true, "--conduct": true, "--data": true,
+	"--outbox": true,
 }
 
 // takesValue are the allowed flags whose value may be the next argument.
 var takesValue = map[string]bool{"--model": true, "--url": true, "--docker": true, "--settle-delay": true,
-	"--profile": true, "--sandbox": true, "--plan": true, "--data": true}
+	"--profile": true, "--sandbox": true, "--plan": true, "--data": true, "--outbox": true}
 
 // minSettleDelay: a worker's settle self-prompt is a paid turn; a client may
 // turn it off or leave it at least this long, not make it frequent.
@@ -155,6 +157,11 @@ func checkArgs(args []string) error {
 				}
 			} else if _, err := harness.ProfileNamed(val); err != nil {
 				return fmt.Errorf("engine flag --profile: %w", err)
+			}
+		}
+		if name == "--outbox" {
+			if _, ok := outbox.Parse(val); !ok {
+				return fmt.Errorf("engine flag --outbox: %q is not on or off", val)
 			}
 		}
 		if name == "--data" {

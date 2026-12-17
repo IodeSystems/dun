@@ -137,6 +137,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.mcpx = newMCPXHub(s.mcpStore, home, logf)
 	s.outbox = newOutboxHub(home)
 	s.mcpx.outbox = s.outbox
+	s.mcpx.outboxFor = s.sessionOutbox // outboxtoggle.go
 	s.tools = &toolsDir{home: home}
 	s.msg = newMsgHub(s)
 	s.projects = newProjectHub(home)
@@ -180,6 +181,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/mcp/", s.serveMCPConfig)
 	s.hostRoute("/msg/mcp", s.serveMsgMCP)    // msg.go   // mcphttp.go
 	s.hostRoute("/sys/mcp", s.serveSysMCP)    // sysmcp.go
+	s.hostRoute(gatedPath, s.serveGatedMCP)   // outboxproxy.go
 	s.hostRoute("/projects", s.serveProjects) // projects.go
 	s.hostRoute("/projects/", s.serveProjects)
 	s.hostRoute("/resolve", s.serveResolve)  // preview.go

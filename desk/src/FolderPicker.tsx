@@ -20,6 +20,7 @@ import { markProject } from "./projects/api";
 import { NAMES, NONE, externalWords, nameOf, needsConfirm, sandboxesOf, startMeta, type Sandboxes } from "./sandbox";
 import { SandboxConfirm } from "./SandboxConfirm";
 import { HOST_DEFAULT, PROFILES, defaultProfile, profileMeta, setDefaultProfile } from "./profile";
+import { OUTBOX, defaultOutbox, outboxMeta, setDefaultOutbox } from "./outboxSetting";
 
 export interface PickRequest {
   host: string;
@@ -118,6 +119,9 @@ function Picker({ r }: { r: PickRequest }) {
   // is sent one (sandboxesOf answered /host/sandboxes): an older one would
   // read _meta.dun.profile as a sandbox.
   const [profile, setProfile] = useState(defaultProfile);
+  // The outbox (outboxSetting.ts): on or off for the session, beside its
+  // profile; the person's default first.
+  const [outbox, setOutbox] = useState(defaultOutbox);
   const picked1 = agentOn(info, agent);
   const isDun = picked1?.kind === "dun";
   // An agent other than dun, as its gateway marks it (noZdr: one before
@@ -188,7 +192,9 @@ function Picker({ r }: { r: PickRequest }) {
       if (approval || yes) dun = { ...startMeta(sbx, undefined, approval), ...(yes ? { withoutZdr: true } : {}) };
     }
     if (sbx && !sbx.old && profile !== HOST_DEFAULT) dun = { ...dun, ...profileMeta(profile) };
+    if (sbx && !sbx.old) dun = { ...dun, ...outboxMeta(outbox) };
     setDefaultProfile(profile);
+    setDefaultOutbox(outbox);
     setBusy(true);
     store.rememberCwd(r.host, agent, dir);
     closePicker();
@@ -288,6 +294,19 @@ function Picker({ r }: { r: PickRequest }) {
                 {PROFILES.map((p) => (
                   <option key={p} value={p}>
                     {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!r.mark && sbx && !sbx.old && (
+            <label className="pkAgent" title="The outbox, fixed for the session: on, what publishes as you (a message, a mail, a comment, a PR) waits for your approval in the Outbox; off, it goes out as the agent sends it. Your pick is your default.">
+              <span className="sr">Outbox</span>
+              <select className="agSelect" value={outbox} onChange={(e) => setOutbox(e.target.value)} aria-label="Outbox">
+                <option value={HOST_DEFAULT}>outbox: host's default</option>
+                {OUTBOX.map((v) => (
+                  <option key={v} value={v}>
+                    outbox {v}
                   </option>
                 ))}
               </select>

@@ -92,6 +92,12 @@ type DunConfig struct {
 	// (vanilla or task-driver; docs/sessions.md "Profiles"): below
 	// --profile and DUN_PROFILE, above vanilla.
 	Profile string `json:"profile,omitempty"`
+	// Outbox is the person's outbox setting (docs/modes-plan.md "What the
+	// harness enforces"; internal/outbox): true on, false off, unset the
+	// default (off for a new install; dun-acp's gateway keeps it on for a
+	// person whose record shows they used it). Below --outbox and
+	// DUN_OUTBOX; a desk's pick per session overrides it.
+	Outbox *bool `json:"outbox,omitempty"`
 	// Nudges is each nudge's on and knob values, by the registry's name
 	// (harness/nudges.go, docs/nudges.md). A flag or env var wins over it.
 	Nudges map[string]NudgeSetting `json:"nudges,omitempty"`

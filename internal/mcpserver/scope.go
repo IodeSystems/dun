@@ -180,7 +180,7 @@ type catalogEntry struct {
 func specOf(s Server) Spec {
 	auto := s.Autostart
 	return Spec{ID: s.ID, Command: s.Command, Args: s.Args, URL: s.URL, Headers: s.Headers, Bearer: s.Bearer,
-		TokenCmd: s.TokenCmd, Description: s.Description, Env: s.Env, Timeout: s.Timeout, Autostart: &auto, Disable: s.Disable, Via: s.Via, Instance: s.Instance, OAuth: s.OAuth}
+		TokenCmd: s.TokenCmd, Description: s.Description, Outbox: s.Outbox, Env: s.Env, Timeout: s.Timeout, Autostart: &auto, Disable: s.Disable, Via: s.Via, Instance: s.Instance, OAuth: s.OAuth}
 }
 
 // loadCatalog merges base (the built-ins, or a caller's Go-level servers),
@@ -332,6 +332,7 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 		Bearer:         s.Bearer,
 		TokenCmd:       s.TokenCmd,
 		Description:    s.Description,
+		Outbox:         s.Outbox,
 		OAuth:          s.OAuth,
 		Scopes:         sc,
 		Attach:         effectiveIndexes(sc, true),

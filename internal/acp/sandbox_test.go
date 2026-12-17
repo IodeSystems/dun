@@ -101,3 +101,20 @@ func TestSandboxMetaRefusesWhatIsNoSandbox(t *testing.T) {
 		t.Fatal("lean is no profile now")
 	}
 }
+
+// _meta.dun.outbox is the session's --outbox, beside its profile; none
+// adds no flag.
+func TestOutboxMetaIsTheFlag(t *testing.T) {
+	for raw, want := range map[string][]string{
+		`{"outbox":true}`:                         {"--outbox=on"},
+		`{"outbox":false}`:                        {"--outbox=off"},
+		`{"outbox":"on"}`:                         {"--outbox=on"},
+		`{"profile":"vanilla","outbox":true}`:     {"--profile", "vanilla", "--outbox=on"},
+		`{"profile":"task-driver"}`:               {"--profile", "task-driver"},
+		`{"outbox":null,"profile":"task-driver"}`: {"--profile", "task-driver"},
+	} {
+		if a, err := sandboxArgs(sdk.Meta{"dun": json.RawMessage(raw)}); err != nil || !slices.Equal(a, want) {
+			t.Errorf("%s: %q %v, want %q", raw, a, err, want)
+		}
+	}
+}

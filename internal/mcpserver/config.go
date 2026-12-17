@@ -151,6 +151,12 @@ type Spec struct {
 	// Description is the person's one line on what the server is for: a
 	// session's prompt lists it beside the id (harness/mcpctl.go).
 	Description string `json:"description,omitempty"`
+	// Outbox marks the server's tools that publish as the person, beside
+	// internal/outbox's rules: a tool's name, "*" every tool, "!tool" not
+	// that one. The publish gate refuses a marked tool's call without an
+	// approved outbox item while the session's outbox is on
+	// (harness/outbox.go; docs/dun-acp.md "Outbox").
+	Outbox []string `json:"outbox,omitempty"`
 	// Attach names indexes the server's search role reads ("project:index")
 	// and Detach ones it does not, at this scope; the nearest scope that
 	// names an index decides it (harness/attach.go).
@@ -603,6 +609,9 @@ func mergeSpec(prev, next Spec) Spec {
 	}
 	if next.Description != "" {
 		out.Description = next.Description
+	}
+	if next.Outbox != nil {
+		out.Outbox = next.Outbox
 	}
 	if next.Headers != nil {
 		out.Headers = next.Headers
