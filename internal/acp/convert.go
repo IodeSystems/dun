@@ -408,10 +408,7 @@ func availableCommands(c *proto.Commands) []sdk.AvailableCommand {
 // with its result. Notifications and command lines are dun's own and are
 // left out. A result with no edits recorded (a session from before the
 // edits sidecar, or one an engine with no client wrote) has its diff made
-// from its call's arguments (argEdits). An ask fork's brief (a notification
-// tagged askForkTag) is the one notification passed on: as a
-// session_info_update with _meta forkPointKey, so a client shows what
-// follows the fork point and folds the owner's conversation before it.
+// from its call's arguments (argEdits).
 func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 	var out []sdk.SessionUpdate
 	args := map[string]map[string]any{}
@@ -435,22 +432,10 @@ func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 			out = append(out, startCall(&proto.ToolCall{CallID: it.CallID, Tool: it.Tool, Args: it.Args, TitleForUser: it.TitleForUser}, cwd))
 		case "tool_result":
 			out = append(out, endCall(&proto.ToolResult{CallID: it.CallID, Tool: it.Tool, Result: it.Content, IsError: it.IsError, Edits: it.Edits}))
-		case "notification":
-			if it.Tag == askForkTag {
-				b, _ := json.Marshal(map[string]string{"brief": it.Content})
-				out = append(out, sdk.SessionUpdate{SessionInfoUpdate: &sdk.SessionSessionInfoUpdate{Meta: sdk.PatchSet(sdk.Meta{forkPointKey: json.RawMessage(b)})}})
-			}
 		}
 	}
 	return out
 }
-
-// askForkTag is plansvc.AskForkTag (an ask fork's brief); forkPointKey the
-// _meta key the desk reads it by (desk/src/session.ts forkPoint).
-const (
-	askForkTag   = "askfork"
-	forkPointKey = "dun/forkPoint"
-)
 
 // argEdits are the edits a file tool's arguments say it made: each {old,
 // new} of file_edit (edits[], or old and new; dun's write with old and

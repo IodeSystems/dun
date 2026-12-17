@@ -13,7 +13,7 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// fakeDundPlans serves plan_list, plan_answer and plan_fork on a unix
+// fakeDundPlans serves plan_list and plan_answer on a unix
 // socket as dund does: the listing l, an answer to ask "pa1" only (kept in
 // answers), a fork of it.
 func fakeDundPlans(t *testing.T, l proto.PlanListing, answers *[]proto.PlanAnswer, mu *sync.Mutex) string {
@@ -54,12 +54,6 @@ func fakeDundPlans(t *testing.T, l proto.PlanListing, answers *[]proto.PlanAnswe
 					*answers = append(*answers, *p)
 					mu.Unlock()
 					ev = proto.NewEvent(&proto.PlanAnswered{Sent: `step 1: you chose "B"`})
-				case *proto.PlanFork:
-					if p.ID != "pa1" {
-						ev = proto.NewEvent(&proto.Ack{Error: "no such ask: answered, or its step moved on"})
-						break
-					}
-					ev = proto.NewEvent(&proto.PlanForked{Session: "d-fork", Name: "hero · discuss", Workspace: "/dund/asks/pa1"})
 				case *proto.PlanLive: // living_test.go
 					switch {
 					case p.Session != "d-own":
@@ -83,8 +77,9 @@ func fakeDundPlans(t *testing.T, l proto.PlanListing, answers *[]proto.PlanAnswe
 }
 
 // /plans lists dund's plans and asks for the desk, its sessions named as
-// the desk opens them; /plans/answer and /plans/fork reach dund (a gone
-// ask is a 404); /plans/image serves an ask's image only from its roots.
+// the desk opens them; /plans/answer reaches dund (a gone ask is a 404),
+// and there is no /plans/fork (discussing an ask is its session's chat);
+// /plans/image serves an ask's image only from its roots.
 func TestPlansRoutes(t *testing.T) {
 	root := t.TempDir()
 	img := filepath.Join(root, "a.png")
@@ -102,8 +97,7 @@ func TestPlansRoutes(t *testing.T) {
 			Steps: []proto.OpenPlanStep{{ID: "1", Title: "Hero", Status: "blocked", BlockedBy: "you", Ask: proto.AskChoose, DoneWhen: "`true`", Files: []string{"a.png"},
 				XNeeds: []proto.OpenPlanXNeed{{Plan: "d-parser", Step: "2", Title: "Write the parser", StepTitle: "Parse", State: "waiting"}}}}}},
 		Asks: []proto.StepAsk{
-			{ID: "pa1", Session: "d-own", Step: "1", Kind: proto.AskChoose, Question: "Which?", Why: "a is calmer", Picks: []string{img, outside}, Roots: []string{root},
-				Rev: 2, OriginalPicks: []string{"a.png"}, Fork: "d-fork", Work: "/dund/asks/pa1"},
+			{ID: "pa1", Session: "d-own", Step: "1", Kind: proto.AskChoose, Question: "Which?", Why: "a is calmer", Picks: []string{img, outside}, Roots: []string{root}},
 		},
 	}
 	var mu sync.Mutex
@@ -136,7 +130,7 @@ func TestPlansRoutes(t *testing.T) {
 		t.Fatalf("the run: %s", b)
 	}
 	a := got.Asks[0]
-	if a.Why != "a is calmer" || a.Rev != 2 || len(a.OriginalPicks) != 1 || a.Fork == nil || a.Fork.SessionID != "d-fork" || a.Fork.Cwd != "/dund/asks/pa1" {
+	if a.Why != "a is calmer" || a.Kind != proto.AskChoose || a.SessionID != "d-own" || a.Live != nil {
 		t.Fatalf("ask: %s", b)
 	}
 
@@ -152,11 +146,8 @@ func TestPlansRoutes(t *testing.T) {
 		t.Fatalf("a gone ask: %d", c)
 	}
 
-	if c, out := call(t, hs, "POST", "/plans/fork", map[string]any{"id": "pa1"}); c != 200 || out["sessionId"] != "d-fork" || out["cwd"] != "/dund/asks/pa1" {
-		t.Fatalf("fork: %d %v", c, out)
-	}
-	if c, _ := call(t, hs, "POST", "/plans/fork", map[string]any{"id": "pa9"}); c != http.StatusNotFound {
-		t.Fatalf("fork of a gone ask: %d", c)
+	if c, _ := call(t, hs, "POST", "/plans/fork", map[string]any{"id": "pa1"}); c == 200 {
+		t.Fatal("an ask forked")
 	}
 
 	if c, _, body := getImage(t, hs.URL+"/plans/image?ask=pa1&n=0"); c != 200 || len(body) != len(tinyPNG) {

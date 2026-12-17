@@ -1581,18 +1581,37 @@ own beside them (its ACP agents' plans and delegated steps' owners:
 "System tools: the built-in dun MCP server, plan owners without dund"), and the desk merges them
 across hosts as it does sessions.
 
+- **One ask** (docs/decisions.md "One ask"): every ask is one object of
+  four kinds, `choose` (options, or images), `approve` (a document, or an
+  agent's request to allow), `clarify` (readings and routes, or the
+  person's words), `outbox`. It is the session's that asked and shows as
+  a card in that session's chat (`plans/AskCard.tsx`), in the Asks and on
+  the phone, one card component with the kind's content; answered on any
+  of them, it is gone from all. The old kind words (`answer`, `text`)
+  read as `choose` and a plain `clarify`.
+- **Live asks** (`internal/acpgw/liveasks.go`): an agent's request held
+  open on a session now, a `session/request_permission` (a tool, dun's
+  file access, a loop's gate: `approve`) or an `elicitation/create` form
+  (dun's questions: `clarify`), is listed beside the kept asks, its id
+  `live:<agent>:<request id>`, its row's `live` the request (`{method,
+  params}`). It is answered by the same route with the request's
+  `result` (or `approve`/`reject`, which pick its allow or reject
+  option, or decline a form): the gateway answers the agent as a desk
+  would (`fromDesk`), and withdraws it from every desk that has it
+  (`$/cancel_request`). It lives as long as the request: the agent waits
+  on it in its turn, so it is not kept across a restart.
 - **Routes** (`internal/acpgw/plans.go`, each also at `/h/<host>/…`):
-  `GET /plans` (open plans and the asks, sessions named as the desk opens
-  them; `dund: false` when dund is not running; each plan's `tracked`
-  rows, below), `POST /plans/answer {id,
-  choice | pick | approve | reject | ask, note}` (404 when the ask is
-  gone; `reject` on any kind, `note` its optional reason; `ask` a clarify
-  route, whom to ask), `POST /plans/revise {id, text}` (an outbox text
-  item's edit, kept as its next revision: `{rev}`), `POST
-  /plans/fork {id}` (the ask's discussion, made or reopened: `{agent,
-  sessionId, name, cwd}`), `GET /plans/image?ask=&n=` (image n, only from
-  the ask's roots: the session's workspace, its plan dir, the working
-  copy).
+  `GET /plans` (open plans and the asks, kept and live, sessions named as
+  the desk opens them; `dund: false` when dund is not running; each plan's `tracked`
+  rows, below), `POST
+  /plans/answer {id, choice | pick | approve | reject | ask | result,
+  note}` (404 when the ask is gone; `reject` on any kind, `note` its
+  optional reason; `ask` a clarify route, whom to ask; `result` a live
+  ask's), `POST /plans/revise {id, text}` (an outbox text item's edit,
+  kept as its next revision: `{rev}`), `GET /plans/image?ask=&n=` (image
+  n, only from the ask's roots: the session's workspace and its plan
+  dir). There is no `/plans/fork` (since 2026-12-17: discussing an ask is
+  its session's chat).
 - **Tracked rows.** Each plan row has `tracked`, its tracked steps
   (docs/plan-format.md "Tracked steps"), in the plan's order, nested
   across all the plans the response has (`plansvc.NestTracked`):
@@ -1618,45 +1637,51 @@ across hosts as it does sessions.
   says so in its tooltip; `store.openAgent` opens one sub-agent's chat,
   below, for the step to use). "Asks" with its count opens the inbox, each ask
   answered in place (compact rows on a phone, each opening the ask in
-  place of the list; Back returns); "Outbox" the outbox items, below. A
-  session with an ask waiting shows one quiet line above its composer, a
-  card per ask on a phone. An empty Asks or Outbox says "All dun!", the
+  place of the list, a live one its session; Back returns); "Outbox" the
+  outbox items, below. A session's own asks are cards in its chat (no
+  Discuss there: it is the discussion); a session whose spawned plans have
+  asks waiting shows one quiet line above its composer, a card per ask on
+  a phone. An empty Asks or Outbox says "All dun!", the
   sessions under it (the working ones first, then by last activity) with
   the switcher's search, focused on the desktop when the view opens.
 - **Reject** with an optional reason is on every kind, left of the
-  primary action. An answer ask's own words are behind "Other…"; a
+  primary action, and Discuss beside it (the session that asked; not in
+  its own chat). A live permission's reject is its reject option, and
+  "Reject, and tell the agent…" sends the words as the session's next
+  message (from the Asks, into its composer when this desk does not hold
+  it). A choose's own words are behind "Other…"; a
   clarify ask shows its readings (each with what it would do), the
   recommendation, whose call it is and why, and the routes: a reading or
   "Other…", "Ask <the requester>", "Ask someone else…".
 - **An ask in full** (`desk/src/plans/AskFullView.tsx`): the document on
-  one side, the discussion's chat on the other, the
-  step's context under the document (goal, step, done when, the owner's
-  why, the body, what it needs and what waits on it, its files and
-  report), the answer bar at the bottom, the primary action on the right.
-  The view re-reads `/plans` while open; a revision shows a quiet
-  "revised" mark and a diff from the original, shut until asked. After
-  the answer the bar says the ask is closed; the chat stays. Opening it
-  makes no session: the fork is made at Discuss (or on the phone, Chat or
-  the first message), and one the ask has already is shown at once. The
-  chat is part of the view (SessionTile's discussion mode: no plan line,
-  no composer's bar), and the owner's conversation the fork copied, above
-  its fork point (`_meta "dun/forkPoint"`), is one closed line, "Earlier:
-  the owner's conversation (N messages)".
+  one side, the chat of the session that asked on the other, the step's
+  context under the document (goal, step, done when, the owner's why,
+  the body, what it needs and what waits on it, its files and report),
+  the answer bar at the bottom, the primary action on the right. The view
+  re-reads `/plans` while open; an outbox text item's revision shows a
+  quiet "revised" mark and a diff from the original, shut until asked.
+  After the answer the bar says the ask is closed; the chat stays.
+  Opening it loads nothing: the session's chat is loaded at Discuss (or
+  on the phone, Chat or the first message). The chat is part of the view
+  (SessionTile's discussion mode: no plan line, no composer's bar, no
+  card of the ask again).
 - **On a phone** (Carl 2026-12-17, his mockup's D): two tabs, Artifact
   (the landing view) and Chat. Artifact is the question, the document,
   the context as one closed "Context" line, and pinned at its foot the
   one row of actions and the composer, the one both tabs share (a draft
-  survives the switch; each tab keeps its scroll). A tap on a passage
-  quotes it into the composer; Send goes to Chat with the passage quoted
+  survives the switch; each tab keeps its scroll). Chat is the asking
+  session's. A tap on a passage quotes it into the composer; Send goes to
+  Chat with the passage quoted
   and its anchor in the message's `_meta "dun/anchor"` (`{file, rev,
   lines: [from, to]}`), and the keyboard goes. The quoted passage keeps a
   quiet marker, outdated once a later revision changed those lines. No
   sheet or dialog opens over an ask.
 - **Parts**, so the view can serve another artifact later:
-  `artifact/DocumentPane` (a working copy: markdown, text or an image
-  set, with revisions, the revised mark and the diff), `artifact/ChatPane`
-  (a session's chat by key), `artifact/ArtifactView` (the layout), and
-  `plans/AskAnswerBar` on top.
+  `artifact/DocumentPane` (a document: markdown, text or an image set,
+  with revisions, the revised mark and the diff), `artifact/ChatPane` (a
+  session's chat by key), `artifact/ArtifactView` (the layout), and
+  `plans/AskAnswerBar` on top; `plans/AskCard` is the card every list
+  and chat shows.
 
 ### Watches and artifacts in the desk
 
@@ -1707,15 +1732,18 @@ through text review"; docs/plan-format.md "Outbox items".)
   place: each saved edit is a revision, `POST /plans/revise`, and an
   unsaved one is saved before Approve and send), the owner's why, and
   what of its session's MCP calls the gate cannot see. Reject and Discuss
-  on the left, "Approve and send" on the right.
+  (the session that asked) on the left, "Approve and send" on the right.
+  An item is an ask like any other (the one card, the one route).
 - **The approval** is recorded in the gateway (`internal/outbox` Store,
   `<home>/outbox.json`): `POST /plans/answer` with approve on an outbox
   ask records a pending approval of the last revision (or the draft's
   version), gives the owner's host the item's id (`ob-<ask>-<hex>`) and
   the approved text, and makes it usable once the host took the answer
   (it is dropped if not). An id from the client is ignored. A host
-  refuses an outbox approval with no id, so one made anywhere else
-  (`dunctl plan answer`, a tool) cannot be.
+  refuses an outbox approval with no id, so one made anywhere else (a
+  tool, a client of dund's socket) cannot be. The gate's record
+  stays the gateway's, apart from the ask store, because the gate is
+  where the calls are.
 - **The publish gate** (`internal/outbox` Gate, in `sessionBackend.Call`,
   `internal/acpgw/mcpx.go`): every mcpx call passes it. A gated call goes
   on only with an approved item's id in its `_outbox` argument, which the
@@ -4852,12 +4880,9 @@ close reaches the delegating session as a notice (XNeeds: need met).
   `owner-N` until it has started).
 - `/plans/answer` goes to the host whose ask it is: the gateway's own for
   `pag…`, dund for the rest.
-- **No discussion for a non-dun owner's ask.** A discussion is a dun
-  session forked from a dun owner's transcript, whose confinement is dun's
-  (the fork's sidecar, harness/askfork.go); a non-dun owner's ACP log is
-  not that transcript, and no dund need be there. Its row carries
-  `noFork` with the reason, `/plans/fork` answers 409, and the full view
-  says why where the chat would be.
+- **A gateway owner's ask is discussed like any other**: in its
+  session's chat (since 2026-12-17 there is no fork, so no ask lacks a
+  discussion).
 
 ### Tests
 
@@ -4870,13 +4895,16 @@ close reaches the delegating session as a notice (XNeeds: need met).
   words, plan.md mirrored outside a repository, the turn bound's stall
   stop, a second owner queued at `plans.running` 1 and started when the first
   yields, "spend unknown" (`TestTasks_CreateQueueAndTurnBound`); an ask
-  listed with no discussion, fork refused, answered through `/plans/answer`
-  and delivered (`TestTasks_AskAnswerThroughDesk`); the budget ask, the
+  listed as a choose of the owner's session, answered through
+  `/plans/answer` and delivered (`TestTasks_AskAnswerThroughDesk`); the budget ask, the
   Waker, the check runner, the mirror's rule, and the real host type
   (`TestTaskHub_RealTypes`); the tracked rows on `/plans`, an owner's
   nested under its delegated step (`TestPlans_TrackedRows`).
-- `desk/src/plans/plans.test.tsx`: an ask with `noFork` makes no fork and
-  says why.
+- `desk/src/plans/plans.test.tsx`: an ask is a card in its session's
+  chat and only there; Discuss opens the asking session; a live
+  permission listed in the Asks answers through the route.
+- `internal/acpgw/liveasks_test.go`: a permission held open is listed,
+  answered from the route, withdrawn from the chat's desk, and gone.
 
 ## Sharing between hosts (as built)
 

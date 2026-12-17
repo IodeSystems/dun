@@ -49,9 +49,6 @@ type PeerRequest struct {
 	// Ask is the operation for Op "plan_ask": an ask on a step of the
 	// asking session's plan, for the person (planasks.go).
 	Ask *StepAsk `json:"ask,omitempty"`
-	// Answer is the operation for Op "plan_answer": a discussion fork's
-	// answer to its ask, which the person confirmed (dunctl plan answer).
-	Answer *PlanAnswer `json:"answer,omitempty"`
 	// Refs is the operation for Op "plan_refs": the asking session's plan,
 	// its needs on other plans' steps to resolve (PlanRefsReq).
 	Refs *PlanRefsReq `json:"refs,omitempty"`
@@ -104,8 +101,8 @@ type PeerReply struct {
 	Sched   *SchedReply  `json:"sched,omitempty"`
 	OAuth   *OAuthResult `json:"oauth,omitempty"`
 	Share   *McpShareRep `json:"share,omitempty"`
-	// Sent is, for "plan_answer", what the answer said (or would say, Dry);
-	// for "plan_spawn", dund's word on the owner's run (queued, its budget).
+	// Sent is, for "plan_spawn", dund's word on the owner's run (queued,
+	// its budget).
 	Sent string `json:"sent,omitempty"`
 	// Graph is, for "plan_refs", the plan with its needs on other plans
 	// resolved (the taskgraph graph as JSON).

@@ -1,9 +1,6 @@
 package dund
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -22,9 +19,9 @@ import (
 // (Asks): each open ask, keyed by session and step, in <dir>/plan-asks.json,
 // outliving the engine, dropped once its step moves on (plansvc.StillOpen)
 // as dund lists, or with its forgotten session. dund gives the plans (read
-// from each session's sidecar), the delivery (session.send, which starts an
-// engine asleep: planHost.WriteCommands), and the discussion's session
-// (PlanFork: Create on the forked transcript).
+// from each session's sidecar) and the delivery (session.send, which starts
+// an engine asleep: planHost.WriteCommands). Discussing an ask is talking
+// to the session that asked: it has no session of its own.
 
 // errNoAsk: the ask was answered or cancelled already.
 var errNoAsk = plansvc.ErrNoAsk
@@ -40,16 +37,13 @@ func askRoots(workspace, id string) []string {
 	return plansvc.Roots(workspace, planDirOf(workspace, id))
 }
 
-// planAsk keeps an engine's ask on a step of its session's plan, and the
-// conversation at it (its discussion is forked from there).
+// planAsk keeps an engine's ask on a step of its session's plan.
 func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, error) {
 	a, err := plansvc.Engine(ask, from.id, askRoots(from.workspace, from.id), time.Now())
 	if err != nil {
 		return proto.PeerReply{}, err
 	}
-	kept := s.asks.Put(from.owner, a)
-	s.asks.KeepTranscript(kept.ID, harness.SessionFile(from.workspace, from.id))
-	return proto.PeerReply{ID: kept.ID}, nil
+	return proto.PeerReply{ID: s.asks.Put(from.owner, a).ID}, nil
 }
 
 // queuedPlan is the plan waiting in an owner's queue (its plan-import,
@@ -120,7 +114,7 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 	src := &dundListing{s: s}
 	for _, r := range s.asks.All() {
 		if r.Owner == principal && plans[r.Session] != nil {
-			src.asks = append(src.asks, s.asks.Shown(r))
+			src.asks = append(src.asks, r.StepAsk)
 		}
 	}
 	for _, ses := range mine {
@@ -176,66 +170,12 @@ func (s *Service) scheduledIdle(id string) bool {
 	return !ses.occupied()
 }
 
-// ── the discussion: a fork of the owner at the ask ───────────────────
-
-// PlanFork is the discussion of principal's ask id: the session forked
-// from its owner at the ask, working in the ask's working copy, made on
-// first asking. The working copy and the forked transcript are
-// plansvc's; the session is dund's to create. dund confines nothing
-// itself: it writes the fork's sidecar (proto.AskForkState), and the
-// fork's engine holds it to its folder and to the person's word
-// (harness/askfork.go).
-func (s *Service) PlanFork(principal, id string) (proto.PlanForked, error) {
-	s.PlanList(principal) // drops an ask whose step moved on
-	r, ok := s.asks.Get(principal, id)
-	if !ok {
-		return proto.PlanForked{}, errNoAsk
-	}
-	if err := plansvc.Forkable(r); err != nil {
-		return proto.PlanForked{}, err
-	}
-	names := s.sessionNames(principal)
-	if r.Fork != "" {
-		if f, err := s.Get(principal, r.Fork); err == nil {
-			return proto.PlanForked{Session: f.id, Name: names[f.id], Workspace: f.workspace}, nil
-		}
-	}
-	owner, err := s.Get(principal, r.Session)
-	if err != nil {
-		return proto.PlanForked{}, errNoAsk
-	}
-	work := s.asks.WorkDir(r.ID)
-	if err := plansvc.WorkCopy(r, work); err != nil {
-		return proto.PlanForked{}, fmt.Errorf("the ask's working copy: %w", err)
-	}
-	file, fid := harness.NewSessionFile(work)
-	st := proto.AskForkState{Ask: r.ID, Owner: r.Session, Step: r.Step, Work: work}
-	if err := plansvc.ForkTranscript(s.asks.Transcript(r.ID), file, harness.AskForkBrief(st, r.Question)); err != nil {
-		_ = os.Remove(file)
-		return proto.PlanForked{}, fmt.Errorf("forking the conversation: %w", err)
-	}
-	b, _ := json.MarshalIndent(st, "", "  ")
-	if err := writeFileAtomic(harness.AskForkFile(file), b); err != nil {
-		return proto.PlanForked{}, err
-	}
-	var args []string
-	for _, name := range []string{"--model", "--url", "--data"} {
-		args = append(args, copyFlag(owner.args, name)...)
-	}
-	sid, err := s.Create(principal, work, args, fid)
-	if err != nil {
-		return proto.PlanForked{}, err
-	}
-	s.asks.Forked(r.ID, sid, work)
-	return proto.PlanForked{Session: sid, Name: s.sessionNames(principal)[sid], Workspace: work}, nil
-}
-
 // ── the answer ─────────────────────────────────────────────────────────
 
 // PlanAnswer delivers the person's answer to their ask p.ID (plansvc's
 // Asks.Answer): the control that records it and unblocks the step, then
 // the message that tells the model, through send. A budget ask's answer is
-// dund's to act on (budgetAnswer). Dry: what it would send, nothing sent.
+// dund's to act on (budgetAnswer).
 func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer) (proto.PlanAnswered, error) {
 	s.PlanList(principal) // the step must still wait on it: PlanList drops what does not
 	r, ok := s.asks.Get(principal, p.ID)
@@ -257,49 +197,5 @@ func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer) (proto.PlanAn
 			return ""
 		},
 		Name: func(id string) string { return s.sessionNames(principal)[id] },
-		TellFork: func(fork, text string) {
-			if f, err := s.Get(principal, fork); err == nil {
-				_ = f.sendIfRunning(proto.NewCommand("", &proto.ServiceNotice{Quiet: true, Text: text}))
-			}
-		},
 	})
-}
-
-// planAnswerPeer is a discussion fork's answer (dunctl plan answer, which
-// the person confirmed in the fork): it answers the fork's own ask only.
-func (s *Service) planAnswerPeer(from *session, p *proto.PlanAnswer) (proto.PeerReply, error) {
-	if p == nil {
-		return proto.PeerReply{}, errors.New("plan_answer: no answer")
-	}
-	if r, ok := s.asks.OfFork(from.owner, from.id); ok {
-		if err := ForkMayAnswer(r.StepAsk, *p); err != nil {
-			return proto.PeerReply{}, err
-		}
-		a := *p
-		a.ID = r.ID
-		got, err := s.PlanAnswer(from.owner, a)
-		return proto.PeerReply{Sent: got.Sent}, err
-	}
-	return proto.PeerReply{}, errors.New("the ask is closed: it was answered, or its step moved on. Nothing to send")
-}
-
-// errAgentApproves refuses an agent's approval of an outbox item: what goes
-// out as the person is approved by the person, in the desk, never on an
-// agent's word, not even one the person confirmed in a discussion (the
-// approval is also what the publish gate checks, and only the gateway
-// records it).
-var errAgentApproves = errors.New("an outbox item is approved by the person, in the desk's Outbox, never from a discussion: " +
-	"revise it here if they want a change, and they approve it there")
-
-// ForkMayAnswer refuses what a discussion fork may not send for its ask:
-// an outbox item's approval (a rejection is the fork's to pass on, on the
-// person's word).
-func ForkMayAnswer(a proto.StepAsk, p proto.PlanAnswer) error {
-	if a.Kind == proto.AskOutbox && !plansvc.Rejected(p) {
-		return errAgentApproves
-	}
-	if p.Item != "" || p.Text != "" {
-		return errAgentApproves // an approval's fields are the gate's to set
-	}
-	return nil
 }

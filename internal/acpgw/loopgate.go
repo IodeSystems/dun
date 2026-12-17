@@ -104,7 +104,7 @@ func (a *Agent) askPerson(sid string, toolCall map[string]any, meta map[string]a
 			map[string]any{"optionId": "reject", "name": "Reject", "kind": "reject_once"},
 			map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
 		}, "_meta": meta}).withID(id)
-	r := &inReq{sid: sid, m: m, answer: func(m msg) {
+	r := &inReq{sid: sid, m: m, at: time.Now(), answer: func(m msg) {
 		var res struct {
 			Outcome struct {
 				Outcome  string `json:"outcome"`

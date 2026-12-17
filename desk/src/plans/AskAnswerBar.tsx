@@ -1,19 +1,21 @@
 // An ask's answer controls (plans.ts answerBody; POST /plans/answer), one
 // row of actions with the primary on the right, Reject on the left of
 // every kind (its reason optional: with one, the owner revises and the
-// ask returns; with none, the owner drops it or finds another way):
-// - answer: the options as large targets; the person's own words behind
-//   "Other…", not always shown;
-// - clarify: the readings, each with what it would do, and the routes: a
+// ask returns; with none, the owner drops it or finds another way), and
+// Discuss beside it, which opens the session that asked (its chat):
+// - choose, of options: the options as large targets; the person's own
+//   words behind "Other…", not always shown; of images: Choose (the pick
+//   is the document pane's);
+// - clarify, with readings: each with what it would do, and the routes: a
 //   reading or "Other…" decides it here; "Ask <the requester>" or "Ask
-//   someone else…" (a name) has it asked, an outbox item to them;
-// - approve, choose: Approve, Choose (the pick is the document pane's);
-// - text: the answer's words;
-// - outbox: Discuss beside Reject, "Approve and send" on the right.
-// Once sent, the gateway's word ("step 8: you approved revision 3 of mail.txt").
+//   someone else…" (a name) has it asked, an outbox item to them; with
+//   none, the answer's words;
+// - approve: Approve;
+// - outbox: "Approve and send" on the right.
+// Once sent, the gateway's word ("step 8: you approved mail.txt").
 
 import { useState } from "react";
-import { answerAsk, answerBody, AnswerError, type AnswerInput, type PlanAsk } from "./plans";
+import { answerAsk, answerBody, AnswerError, hasReadings, picksImages, type AnswerInput, type PlanAsk } from "./plans";
 
 const OTHER = "\u0000other";
 const ASK_REQ = "\u0000requester";
@@ -101,8 +103,8 @@ export function AskAnswerBar({ a, pick, onSent, onDiscuss, beforeApprove }: { a:
         ),
       )}
       {opt(OTHER, "Other…")}
-      {a.kind === "clarify" && opt(ASK_REQ, "Ask " + requesterOf(a), "an outbox item to them; the step waits on their reply")}
-      {a.kind === "clarify" && opt(ASK_ELSE, "Ask someone else…")}
+      {hasReadings(a) && opt(ASK_REQ, "Ask " + requesterOf(a), "an outbox item to them; the step waits on their reply")}
+      {hasReadings(a) && opt(ASK_ELSE, "Ask someone else…")}
     </ul>
   );
   // What the chosen option sends.
@@ -125,7 +127,7 @@ export function AskAnswerBar({ a, pick, onSent, onDiscuss, beforeApprove }: { a:
           {a.decidesWhy ? " · " + a.decidesWhy : ""}
         </p>
       )}
-      {(a.kind === "answer" || a.kind === "clarify") && options(a.kind === "clarify" ? "Readings and routes" : "Options")}
+      {((a.kind === "choose" && !picksImages(a)) || hasReadings(a)) && options(a.kind === "clarify" ? "Readings and routes" : "Options")}
       {choice === OTHER && field(a.kind === "clarify" ? "Your own reading" : "Your own words", note, setNote)}
       {choice === ASK_ELSE && (
         <label className="plNote">
@@ -133,30 +135,30 @@ export function AskAnswerBar({ a, pick, onSent, onDiscuss, beforeApprove }: { a:
           <input type="text" placeholder="Who to ask" value={who} onChange={(e) => setWho(e.target.value)} disabled={busy} />
         </label>
       )}
-      {a.kind === "text" && field("Your answer", note, setNote, 3)}
+      {a.kind === "clarify" && !hasReadings(a) && field("Your answer", note, setNote, 3)}
       <div className="plActs">
         {err && <span className="plErr">{err}</span>}
         {reject}
-        {a.kind === "outbox" && onDiscuss && (
-          <button type="button" onClick={onDiscuss} disabled={busy} title="Talk it over before it goes">
+        {onDiscuss && (
+          <button type="button" onClick={onDiscuss} disabled={busy} title="Talk it over with the session that asked">
             Discuss
           </button>
         )}
         <span className="plGap" />
         {a.kind === "approve" ? (
-          <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy} title={a.rev > 0 ? `Approve revision ${a.rev}, as shown` : "Approve it as shown"}>
+          <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy} title="Approve it as shown">
             Approve
           </button>
         ) : a.kind === "outbox" ? (
           <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy} title={a.outbox?.mode === "draft" ? "Its owner publishes the draft at this version, and nothing else" : "Its owner sends exactly these words"}>
             Approve and send
           </button>
-        ) : a.kind === "choose" ? (
+        ) : picksImages(a) ? (
           <button type="button" className="primary" onClick={() => void send({ pick })} disabled={busy}>
             Choose
           </button>
         ) : (
-          <button type="button" className="primary" onClick={() => void send(a.kind === "text" ? { note } : picked())} disabled={busy}>
+          <button type="button" className="primary" onClick={() => void send(a.kind === "clarify" && !hasReadings(a) ? { note } : picked())} disabled={busy}>
             Send
           </button>
         )}

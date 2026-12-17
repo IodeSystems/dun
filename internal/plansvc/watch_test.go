@@ -156,7 +156,7 @@ func TestWatcher_AskAndAnswer(t *testing.T) {
 	k.mu.Lock()
 	a := k.asks[0]
 	k.mu.Unlock()
-	if a.Kind != AskAnswer || len(a.Options) != 2 || a.Recommend != "blue" {
+	if a.Kind != AskChoose || len(a.Options) != 2 || a.Recommend != "blue" {
 		t.Errorf("ask: %+v", a)
 	}
 	w.Look("p") // nothing new: the ask is not kept twice

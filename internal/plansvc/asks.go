@@ -1,26 +1,19 @@
 package plansvc
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/proto"
@@ -39,10 +32,10 @@ import (
 // side), then the message that tells the model ("[plan ask] step 5 …: you
 // chose …").
 //
-// The discussion of an ask (its fork) is the owner's conversation at the
-// ask, continued in a working copy: this package keeps the data (the
-// transcript as it was, the working copy, its revisions); the fork's
-// session is the host's to create.
+// This is the one ask store (docs/decisions.md "One ask"): every ask the
+// person answers later, of any of the four kinds, is a Rec here, on dund
+// for its sessions and on the gateway for its own. Discussing an ask is
+// talking to the session that asked, in its chat: there is no fork.
 
 // ErrNoAsk: the ask was answered or cancelled already.
 var ErrNoAsk = errors.New("no such ask: it was answered, or its step is no longer blocked on you")
@@ -50,12 +43,9 @@ var ErrNoAsk = errors.New("no such ask: it was answered, or its step is no longe
 // AsksState is the asks' index's name in State.
 const AsksState = "plan-asks.json"
 
-// Rec is a kept ask and whose it is (the principal). RevHash is the
-// working copy's material as last seen (Shown counts a change as a
-// revision).
+// Rec is a kept ask and whose it is (the principal).
 type Rec struct {
-	Owner   string `json:"owner"`
-	RevHash string `json:"rev_hash,omitempty"`
+	Owner string `json:"owner"`
 	proto.StepAsk
 }
 
@@ -85,10 +75,13 @@ var (
 	_ AskKeeper = (*Asks)(nil)
 )
 
-// OpenAsks reads the asks kept in st; dir holds their files (the owner's
-// conversation at each ask, the working copies). An index that does not
-// read is kept aside (.bad) and the store starts empty: an ask is the
-// person's to answer, not the host's to stop starting for.
+// OpenAsks reads the asks kept in st. An index that does not read is kept
+// aside (.bad) and the store starts empty: an ask is the person's to
+// answer, not the host's to stop starting for. An ask kept before the four
+// kinds reads as its kind now (proto.AskKind); what its discussion kept
+// (a fork, a working copy, their revisions) is no longer read. The files
+// a fork left under dir/asks stay: a fork was a session, and its folder
+// is its own.
 func OpenAsks(st State, dir string) *Asks {
 	a := &Asks{st: st, dir: dir}
 	b, err := st.ReadState(AsksState)
@@ -102,20 +95,12 @@ func OpenAsks(st State, dir string) *Asks {
 		_ = st.WriteState(AsksState, nil)
 		return a
 	}
+	for i := range f.Asks {
+		f.Asks[i].Kind = proto.AskKind(f.Asks[i].Kind)
+	}
 	a.next, a.asks = f.Next, f.Asks
 	return a
 }
-
-// Dir is where the asks' files are.
-func (a *Asks) Dir() string { return a.dir }
-
-// Transcript is where the owner's conversation at ask id is kept.
-func (a *Asks) Transcript(id string) string {
-	return filepath.Join(a.dir, "asks", id+".transcript.jsonl")
-}
-
-// WorkDir is ask id's working copy.
-func (a *Asks) WorkDir(id string) string { return filepath.Join(a.dir, "asks", id) }
 
 func (a *Asks) saveLocked() {
 	b, err := json.MarshalIndent(askFile{Next: a.next, Asks: a.asks}, "", "  ")
@@ -138,6 +123,7 @@ func (a *Asks) Put(owner string, ask proto.StepAsk) proto.StepAsk {
 		prefix = "pa"
 	}
 	ask.ID = prefix + strconv.Itoa(a.next)
+	ask.Kind = proto.AskKind(ask.Kind)
 	a.asks = slices.DeleteFunc(a.asks, func(r Rec) bool { return r.Session == ask.Session && r.Step == ask.Step })
 	a.asks = append(a.asks, Rec{Owner: owner, StepAsk: ask})
 	a.saveLocked()
@@ -189,19 +175,12 @@ func (a *Asks) Restore(r Rec) {
 	a.saveLocked()
 }
 
-// Drop removes every ask gone says is gone, and its kept conversation;
-// whether any went.
+// Drop removes every ask gone says is gone; whether any went.
 func (a *Asks) Drop(gone func(Rec) bool) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	n := len(a.asks)
-	a.asks = slices.DeleteFunc(a.asks, func(r Rec) bool {
-		if !gone(r) {
-			return false
-		}
-		_ = os.Remove(a.Transcript(r.ID))
-		return true
-	})
+	a.asks = slices.DeleteFunc(a.asks, gone)
 	if len(a.asks) == n {
 		return false
 	}
@@ -236,16 +215,6 @@ func (a *Asks) All() []Rec {
 func (a *Asks) Get(owner, id string) (Rec, bool) {
 	for _, r := range a.All() {
 		if r.ID == id && r.Owner == owner {
-			return r, true
-		}
-	}
-	return Rec{}, false
-}
-
-// OfFork is the ask whose discussion is session fork, of owner.
-func (a *Asks) OfFork(owner, fork string) (Rec, bool) {
-	for _, r := range a.All() {
-		if r.Fork == fork && r.Owner == owner {
 			return r, true
 		}
 	}
@@ -291,6 +260,7 @@ func Engine(ask *proto.StepAsk, session string, roots []string, at time.Time) (p
 	a := *ask
 	a.Session, a.At = session, at.UTC().Format(time.RFC3339)
 	a.Roots = roots
+	a.Kind = proto.AskKind(a.Kind) // an engine from before the four kinds
 	if a.Doc != "" && !Under(a.Roots, a.Doc) {
 		return proto.StepAsk{}, fmt.Errorf("plan_ask: the document %s is outside the session's folder and plan dir", a.Doc)
 	}
@@ -299,21 +269,8 @@ func Engine(ask *proto.StepAsk, session string, roots []string, at time.Time) (p
 			return proto.StepAsk{}, fmt.Errorf("plan_ask: the image %s is outside the session's folder and plan dir", p)
 		}
 	}
-	a.Fork, a.Work, a.Rev, a.Original, a.OriginalPicks, a.Budget = "", "", 0, "", nil, false
+	a.Budget = false
 	return a, nil
-}
-
-// KeepTranscript keeps the owner's conversation (file) at ask id: its
-// discussion is forked from there, however the owner's transcript changes
-// after (a recap rewrites it).
-func (a *Asks) KeepTranscript(id, file string) {
-	b, err := os.ReadFile(file)
-	if err != nil {
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(a.Transcript(id)), 0o700); err == nil {
-		_ = os.WriteFile(a.Transcript(id), b, 0o600)
-	}
 }
 
 // Roots are where a session's ask files may be (its folder and its plan
@@ -339,216 +296,10 @@ func Under(roots []string, p string) bool {
 	return false
 }
 
-// ── the working copy and its revisions ────────────────────────────────
-
-// Material is what the person is shown now: the document's text and the
-// images, the working copy's once the ask has one (its fork), and the
-// hash of it.
-type Material struct {
-	Text  string
-	Picks []string
-	Hash  string
-}
-
-// MaterialOf is r's material now.
-func MaterialOf(r Rec) Material {
-	if r.Work == "" {
-		return Material{Text: r.DocText, Picks: r.Picks}
-	}
-	m := Material{}
-	h := sha256.New()
-	if r.Doc != "" {
-		if b, err := os.ReadFile(filepath.Join(r.Work, filepath.Base(r.Doc))); err == nil && len(b) <= AskDocMax {
-			m.Text = string(b)
-		}
-		h.Write([]byte(m.Text))
-	}
-	if r.Kind == proto.AskChoose {
-		m.Picks = WorkImages(r.Work)
-		for _, p := range m.Picks {
-			b, _ := os.ReadFile(p)
-			h.Write([]byte(filepath.Base(p) + "\x00"))
-			h.Write(b)
-		}
-	}
-	m.Hash = hex.EncodeToString(h.Sum(nil))
-	return m
-}
-
-// WorkImages are the images in a working copy, by name: the variants.
-func WorkImages(dir string) []string {
-	ents, _ := os.ReadDir(dir)
-	var out []string
-	for _, e := range ents {
-		if !e.Type().IsRegular() || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		p := filepath.Join(dir, e.Name())
-		if imageFile(p) {
-			out = append(out, p)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-func imageFile(p string) bool {
-	f, err := os.Open(p)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	head := make([]byte, 512)
-	n, _ := io.ReadFull(f, head)
-	head = head[:n]
-	return strings.HasPrefix(http.DetectContentType(head), "image/") ||
-		strings.EqualFold(filepath.Ext(p), ".svg") && strings.Contains(strings.ToLower(string(head)), "<svg")
-}
-
-// Shown is r as the clients see it: its material now, counted as a
-// revision when it changed since last seen.
-func (a *Asks) Shown(r Rec) proto.StepAsk {
-	s := r.StepAsk
-	if r.Work == "" {
-		return s
-	}
-	m := MaterialOf(r)
-	if m.Hash != r.RevHash {
-		a.Update(r.ID, func(x *Rec) { x.RevHash, x.Rev = m.Hash, x.Rev+1 })
-		s.Rev = r.Rev + 1
-	}
-	s.Roots = append(slices.Clone(s.Roots), r.Work)
-	if s.Rev > 0 {
-		s.Original = r.DocText
-		for _, p := range r.Picks {
-			s.OriginalPicks = append(s.OriginalPicks, filepath.Base(p))
-		}
-		s.DocText, s.Picks = m.Text, m.Picks
-	}
-	return s
-}
-
-// ── the discussion's data: a fork of the owner at the ask ─────────────
-
-// Forkable refuses a fork of an ask that has no discussion.
-func Forkable(r Rec) error {
-	if r.Budget {
-		return errors.New("a budget ask has no discussion: it is dun's, about the plan's spend")
-	}
-	return nil
-}
-
-// Forked records that ask id's discussion is session fork, working in
-// work: its material as it starts is the revision seen.
-func (a *Asks) Forked(id, fork, work string) {
-	r, _ := a.byID(id)
-	m := MaterialOf(Rec{StepAsk: proto.StepAsk{Work: work, Doc: r.Doc, Kind: r.Kind}})
-	a.Update(id, func(x *Rec) { x.Fork, x.Work, x.RevHash = fork, work, m.Hash })
-}
-
-func (a *Asks) byID(id string) (Rec, bool) {
-	for _, r := range a.All() {
-		if r.ID == id {
-			return r, true
-		}
-	}
-	return Rec{}, false
-}
-
-// WorkCopy makes the ask's working copy in work: the document as asked,
-// and the images (a name taken twice gets its number in front).
-func WorkCopy(r Rec, work string) error {
-	if err := os.MkdirAll(work, 0o700); err != nil {
-		return err
-	}
-	if r.Doc != "" {
-		dst := filepath.Join(work, filepath.Base(r.Doc))
-		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
-			if err := os.WriteFile(dst, []byte(r.DocText), 0o600); err != nil {
-				return err
-			}
-		}
-	}
-	seen := map[string]bool{}
-	for i, p := range r.Picks {
-		name := filepath.Base(p)
-		if seen[name] {
-			name = strconv.Itoa(i+1) + "-" + name
-		}
-		seen[name] = true
-		dst := filepath.Join(work, name)
-		if _, err := os.Stat(dst); err == nil {
-			continue
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(dst, b, 0o600); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// ForkTranscript writes to dst the owner's transcript as it was at the
-// ask (src, whole lines), each call left without a result (the plan ask's
-// own bash call) given one, and the fork's brief as a notification last.
-// AskForkTag tags the brief an ask's fork starts from: the fork point. A
-// client replaying the fork shows what follows it, the owner's
-// conversation before it behind one line (acp.replayItems sends it as a
-// session_info_update with _meta "dun/forkPoint").
-const AskForkTag = "askfork"
-
-func ForkTranscript(src, dst, brief string) error {
-	b, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	if i := bytes.LastIndexByte(b, '\n'); i >= 0 {
-		b = b[:i+1]
-	} else {
-		b = nil
-	}
-	open := map[string]agent.Entry{}
-	var order []string
-	for _, line := range bytes.Split(b, []byte("\n")) {
-		var e agent.Entry
-		if json.Unmarshal(line, &e) != nil {
-			continue
-		}
-		switch e.Kind {
-		case agent.KindToolCall:
-			if e.ToolCallID != "" {
-				open[e.ToolCallID] = e
-				order = append(order, e.ToolCallID)
-			}
-		case agent.KindToolResult:
-			delete(open, e.ToolCallID)
-		}
-	}
-	out := bytes.NewBuffer(slices.Clone(b))
-	now := time.Now().UnixNano()
-	add := func(e agent.Entry) {
-		e.CreatedAt = now
-		line, _ := json.Marshal(e)
-		out.Write(append(line, '\n'))
-	}
-	for _, id := range order {
-		if c, ok := open[id]; ok {
-			add(agent.Entry{ID: "askfork-" + id, Kind: agent.KindToolResult, ToolCallID: id, ToolName: c.ToolName,
-				Content: "The ask was made here, and the person now has it. This conversation is forked from this point to discuss it."})
-		}
-	}
-	add(agent.Entry{ID: "askfork-brief", Kind: agent.KindNotification, Tag: AskForkTag, Content: brief})
-	return os.WriteFile(dst, out.Bytes(), 0o600)
-}
-
 // ── the answer ─────────────────────────────────────────────────────────
 
 // AnswerWords is what the person said, as the owner is told it ("you
-// chose \"B\""), or why the answer does not fit the ask. a is the ask as
-// shown: a revised one is named by its revision.
+// chose \"B\""), or why the answer does not fit the ask.
 func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 	note := strings.TrimSpace(p.Note)
 	with := func(s string) string {
@@ -558,9 +309,6 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 		return s + ", and wrote: " + note
 	}
 	doc := filepath.Base(a.Doc)
-	if a.Rev > 0 {
-		doc = fmt.Sprintf("revision %d of %s", a.Rev, doc)
-	}
 	if Rejected(p) {
 		what := "it"
 		switch a.Kind {
@@ -575,7 +323,14 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 		return RejectedWords + what + ": " + note, nil
 	}
 	switch a.Kind {
-	case proto.AskAnswer:
+	case proto.AskChoose:
+		if len(a.Picks) > 0 {
+			if p.Pick == nil || *p.Pick < 0 || *p.Pick >= len(a.Picks) {
+				return "", errors.New("pick one of the images")
+			}
+			i := *p.Pick
+			return with(fmt.Sprintf("you chose image %d of %d, %s", i+1, len(a.Picks), filepath.Base(a.Picks[i]))), nil
+		}
 		choice := strings.TrimSpace(p.Choice)
 		switch {
 		case choice != "" && !slices.ContainsFunc(a.Options, func(o proto.StepAskOption) bool { return o.Label == choice }):
@@ -594,16 +349,6 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 			return ApprovedWords + doc + ", with a note: " + note, nil
 		}
 		return ApprovedWords + doc, nil
-	case proto.AskChoose:
-		if p.Pick == nil || *p.Pick < 0 || *p.Pick >= len(a.Picks) {
-			return "", errors.New("pick one of the images")
-		}
-		i := *p.Pick
-		rev := ""
-		if a.Rev > 0 {
-			rev = fmt.Sprintf(" (revision %d)", a.Rev)
-		}
-		return with(fmt.Sprintf("you chose image %d of %d%s, %s", i+1, len(a.Picks), rev, filepath.Base(a.Picks[i]))), nil
 	case proto.AskOutbox:
 		if p.Approve == nil || !*p.Approve {
 			return "", errors.New("approve and send, reject (a reason is optional), or discuss it")
@@ -622,6 +367,12 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 		}
 		return what, nil
 	case proto.AskClarify:
+		if len(a.Options) == 0 && a.Decides == "" { // a plain question: the person's words
+			if note == "" {
+				return "", errors.New("write your answer")
+			}
+			return "you answered: " + note, nil
+		}
 		if who := strings.TrimSpace(p.Ask); who != "" {
 			if note != "" {
 				return fmt.Sprintf("you want %s asked, in your words: %s", who, note), nil
@@ -643,10 +394,7 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 		}
 		return "", errors.New("pick a reading, write your own, or ask the requester or someone else")
 	}
-	if note == "" {
-		return "", errors.New("write your answer")
-	}
-	return "you answered: " + note, nil
+	return "", fmt.Errorf("an ask of kind %q: choose, approve, clarify or outbox", a.Kind)
 }
 
 // Rejected: answer p rejects the ask (Reject, or an approve's false).
@@ -673,9 +421,10 @@ const RejectedWords = "you rejected "
 const OutboxArg = "_outbox"
 
 // AnswerCopy puts the version answered into the owner's plan dir
-// (answers/<ask>-r<rev>-<name>), and says where; for an approved document
-// its text goes in the message too (at most 16 KiB), so the owner uses it
-// as given.
+// (answers/<ask>-r0-<name>), and says where; for an approved document its
+// text goes in the message too (at most 16 KiB), so the owner uses it as
+// given. The version answered is the one shown: the document's text as it
+// was at the ask, not the file now.
 func AnswerCopy(a proto.StepAsk, planDir string, p proto.PlanAnswer) (where, extra string) {
 	if Rejected(p) {
 		return "", ""
@@ -683,17 +432,19 @@ func AnswerCopy(a proto.StepAsk, planDir string, p proto.PlanAnswer) (where, ext
 	var src string
 	switch {
 	case a.Kind == proto.AskApprove && a.Doc != "":
-		src = filepath.Join(a.Work, filepath.Base(a.Doc))
-	case a.Kind == proto.AskChoose && p.Pick != nil && *p.Pick < len(a.Picks):
+		src = a.Doc
+	case a.Kind == proto.AskChoose && p.Pick != nil && *p.Pick >= 0 && *p.Pick < len(a.Picks):
 		src = a.Picks[*p.Pick]
 	default:
 		return "", ""
 	}
 	dir := filepath.Join(planDir, "answers")
-	dst := filepath.Join(dir, fmt.Sprintf("%s-r%d-%s", a.ID, a.Rev, filepath.Base(src)))
-	b, _ := os.ReadFile(src)
+	dst := filepath.Join(dir, fmt.Sprintf("%s-r0-%s", a.ID, filepath.Base(src)))
+	var b []byte
 	if a.Kind == proto.AskApprove {
-		b = []byte(a.DocText) // the text shown: as asked, or the working copy's now
+		b = []byte(a.DocText) // the text shown, as asked
+	} else {
+		b, _ = os.ReadFile(src)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil || os.WriteFile(dst, b, 0o600) != nil {
 		return "", ""
@@ -736,7 +487,7 @@ func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Comma
 			"and the question as its text%s. Their reply unblocks this step; read it, and ask again if it is still ambiguous.", who, map[bool]string{true: " (the person's words)", false: ""}[note != ""])
 	case r.Kind == proto.AskClarify && r.Decides != "" && r.Decides != "you":
 		next = fmt.Sprintf("carry on with it; say in the step's account that the person decided it themselves, though it was %s's call.", r.Decides)
-	case r.Kind == proto.AskApprove || r.Kind == proto.AskChoose:
+	case r.Kind == proto.AskApprove || r.Kind == proto.AskChoose && len(r.Picks) > 0:
 		next = "use the version given, as given, and carry on with it."
 	}
 	ctl, _ := json.Marshal(c)
@@ -748,30 +499,26 @@ func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Comma
 }
 
 // AnswerTo is where an answer goes: the Writer that delivers it, the
-// owner's plan dir (the version answered is copied there), a session's
-// name for an error, and the ask's discussion told it is closed (nil:
-// nothing told).
+// owner's plan dir (the version answered is copied there), and a
+// session's name for an error.
 type AnswerTo struct {
-	Writer   Writer
-	PlanDir  func(session string) string
-	Name     func(session string) string
-	TellFork func(fork, text string)
+	Writer  Writer
+	PlanDir func(session string) string
+	Name    func(session string) string
 }
 
 // Answer delivers the person's answer to their ask p.ID, whose record is
 // r (found, still open): the control and the message, through the
-// Writer. The answer is on the version shown: with a working copy, its
-// current revision, a copy of which goes into the owner's plan dir. The
-// ask is gone once both went; when they could not, it is kept. Dry: what
-// it would send, nothing sent.
+// Writer. This is every surface's one answer path: the chat's card, the
+// Asks and the phone all post the same answer, and the first to arrive
+// takes the ask (Take); the others find it gone (ErrNoAsk). The answer is
+// on the version shown, a copy of which goes into the owner's plan dir.
+// The ask is gone once both went; when they could not, it is kept.
 func (a *Asks) Answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo) (proto.PlanAnswered, error) {
-	shown := a.Shown(r)
+	shown := r.StepAsk
 	what, err := AnswerWords(shown, p)
 	if err != nil {
 		return proto.PlanAnswered{}, err
-	}
-	if p.Dry {
-		return proto.PlanAnswered{Sent: "step " + r.Step + ": " + what}, nil
 	}
 	r, ok := a.Take(principal, p.ID)
 	if !ok {
@@ -794,10 +541,5 @@ func (a *Asks) Answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo) 
 		}
 		return proto.PlanAnswered{}, fmt.Errorf("the answer did not reach session %s (kept, answer again): %w", name, err)
 	}
-	sent := "step " + r.Step + ": " + what
-	_ = os.Remove(a.Transcript(r.ID)) // no fork is made of an answered ask
-	if r.Fork != "" && to.TellFork != nil {
-		to.TellFork(r.Fork, "[ask discussion] The ask is closed: "+sent+". This conversation stays open; nothing here answers it now, and dunctl plan answer says so.")
-	}
-	return proto.PlanAnswered{Sent: sent}, nil
+	return proto.PlanAnswered{Sent: "step " + r.Step + ": " + what}, nil
 }

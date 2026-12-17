@@ -200,10 +200,9 @@ version. Both refuse `ask:` (the item is the question) and stay `[!]`
 - **Reject**, with a reason or none: with one the owner revises and the
   item comes back (a changed item is a new ask); with none it drops it or
   finds another way.
-- **Discuss**: the ask's fork, as for any ask.
+- **Discuss**: the session that asked, its chat, as for any ask.
 
-An agent never approves an outbox item: not the ask's fork (`dunctl plan
-answer`), not a tool. The approval is recorded where the publish
+An agent never approves an outbox item: not the owner, not a tool. The approval is recorded where the publish
 gate is, and only the desk's answer through the gateway makes one.
 
 ## Clarify

@@ -7,6 +7,15 @@
 // the step and wakes the owner. Kept like recent.ts's lists: read on
 // mount and when the hosts change, then every POLL_MS while the page
 // shows, and again after an answer.
+//
+// An ask is one object of four kinds (docs/decisions.md "One ask"):
+// choose (options, or images), approve (a document, or an agent's request
+// to allow), clarify (readings, or the person's words), outbox. It is the
+// session's that asked, shows as a card in that session's chat
+// (plans/AskCard.tsx) as in the Asks and on the phone, and is answered by
+// one route (POST /plans/answer), so an answer anywhere clears it
+// everywhere. A live one (live: an agent's request held open now, a
+// permission or a form) is answered with the request's result.
 
 import { useEffect, useSyncExternalStore } from "react";
 import { folderName, hostPath, sessionKey, setPlanTitle } from "../hosts";
@@ -14,9 +23,16 @@ import { gwFetch } from "../net";
 import type { State } from "../store";
 
 export type StepStatus = "todo" | "doing" | "done" | "blocked" | "dropped";
-export type AskKind = "answer" | "approve" | "choose" | "text" | "outbox" | "clarify";
+export type AskKind = "choose" | "approve" | "clarify" | "outbox";
 const STATUSES: readonly StepStatus[] = ["todo", "doing", "done", "blocked", "dropped"];
-const KINDS: readonly AskKind[] = ["answer", "approve", "choose", "text", "outbox", "clarify"];
+const KINDS: readonly AskKind[] = ["choose", "approve", "clarify", "outbox"];
+
+/** A kind as a host names it: the old words (answer: options, a choose; text: words, a clarify) read as the four; anything else is undefined. */
+export function kindOf(k: unknown): AskKind | undefined {
+  if (k === "answer") return "choose";
+  if (k === "text") return "clarify";
+  return KINDS.includes(k as AskKind) ? (k as AskKind) : undefined;
+}
 
 /** A session as the desk opens it: the agent and id the gateway maps dund's id to. */
 export interface PlanSession {
@@ -119,6 +135,7 @@ export interface PlanAsk extends PlanSession {
   host: string;
   id: string;
   session: string;
+  /** Its plan step ("" none: a live ask). */
   step: string;
   stepTitle: string;
   goal: string;
@@ -135,18 +152,6 @@ export interface PlanAsk extends PlanSession {
   origin?: PlanSession;
   /** The owner's reasoning and recommendation. */
   why?: string;
-  /** The working copy's revision: 0 the original. docText and picks are the current ones. */
-  rev: number;
-  /** The original text, when rev > 0. */
-  original?: string;
-  /** The original images' file names, when rev > 0. */
-  originalPicks?: string[];
-  /** The session the person discusses the ask with, once it has one. */
-  fork?: PlanSession;
-  /** The working copy's folder. */
-  work?: string;
-  /** The ask has no discussion, and why (its owner is not dun: dun-acp hosts it). */
-  noFork?: string;
   /** dund's own ask: the plan's spend reached its budget and its owner is paused (notify.ts: a budget pause). */
   budget?: boolean;
   /** An outbox item (kind "outbox"): what would go out as the person (docs/plan-format.md "Outbox items"). */
@@ -156,6 +161,14 @@ export interface PlanAsk extends PlanSession {
   decidesWhy?: string;
   /** What the ask answers: the original message, in the owner's words. */
   inReplyTo?: string;
+  /** A live ask: the agent's request held open now (session/request_permission or elicitation/create), answered with its result. */
+  live?: LiveRequest;
+}
+
+/** An agent's request as the desk got it. */
+export interface LiveRequest {
+  method: string;
+  params: any;
 }
 
 /** An outbox item as the gateway shows it (internal/acpgw/outbox.go outboxRow). */
@@ -186,6 +199,8 @@ export interface AnswerBody {
   reject?: boolean;
   /** A clarify ask's route: whom to ask (the requester, or someone named). */
   ask?: string;
+  /** A live ask's: the request's result (a permission's outcome, a form's action and content). */
+  result?: unknown;
 }
 
 /** What the person did with an ask, before answerBody checks it. */
@@ -278,27 +293,24 @@ export function spendText(p: Pick<Plan, "spend" | "budget">): string {
 /** A /plans ask row of host's, checked; undefined when it lacks what answering needs. */
 export function toAsk(host: string, r: any): PlanAsk | undefined {
   const s = toSession(r);
-  if (!s || !str(r.id) || !str(r.session) || !str(r.step)) return undefined;
+  const live = r?.live && str(r.live.method) ? { method: r.live.method as string, params: r.live.params ?? {} } : undefined;
+  if (!s || !str(r.id) || !str(r.session) || (!str(r.step) && !live)) return undefined;
   const a: PlanAsk = {
     ...s,
     host,
     id: r.id,
     session: r.session,
-    step: r.step,
+    step: str(r.step) ?? "",
     stepTitle: str(r.stepTitle) ?? "",
     goal: str(r.goal) ?? "",
-    kind: KINDS.includes(r.kind) ? r.kind : "text",
+    kind: kindOf(r.kind) ?? "clarify",
     question: str(r.question) ?? "",
     options: (Array.isArray(r.options) ? r.options : []).filter((o: any) => o && str(o.label)).map((o: any) => (str(o.detail) ? { label: o.label, detail: o.detail } : { label: o.label })),
     picks: strs(r.picks),
     spawnedBy: str(r.spawnedBy) ?? "",
-    rev: 0,
   };
-  for (const k of ["recommend", "doc", "docText", "at", "why", "original", "work", "noFork"] as const) if (str(r[k])) a[k] = r[k];
-  a.rev = num(r.rev);
-  if (a.rev > 0 && Array.isArray(r.originalPicks)) a.originalPicks = strs(r.originalPicks);
-  const f = toSession(r.fork);
-  if (f) a.fork = f;
+  for (const k of ["recommend", "doc", "docText", "at", "why"] as const) if (str(r[k])) a[k] = r[k];
+  if (live) a.live = live;
   if (r.budget === true) a.budget = true;
   if (r.docFormat === "markdown" || r.docFormat === "text") a.docFormat = r.docFormat;
   const o = toSession(r.origin);
@@ -311,6 +323,28 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
   }
   return a;
 }
+
+/** The asks of session skey (host/agent/sessionId): its cards in its chat. */
+export function asksOfSession(asks: PlanAsk[], skey: string): PlanAsk[] {
+  return asks.filter((a) => sessionKey(a.host, a.agent, a.sessionId) === skey);
+}
+
+/** A session's open request (its chat's) as the live ask it is: what the Asks list has of it, from the chat's side. */
+export function liveAskOf(s: { host: string; agent: string; id: string; cwd: string }, r: { method: string; params: any; rid?: string }): PlanAsk {
+  const perm = r.method !== "elicitation/create";
+  const q = perm ? r.params?.toolCall?.title : r.params?.message;
+  return {
+    host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd, session: s.id, id: "live:" + (r.rid ?? ""), step: "", stepTitle: "", goal: "",
+    kind: perm ? "approve" : "clarify", question: typeof q === "string" && q ? q : "The agent asks", options: [], picks: [], spawnedBy: "",
+    live: { method: r.method, params: r.params },
+  };
+}
+
+/** A choose of images (picked by index), not of options. */
+export const picksImages = (a: Pick<PlanAsk, "kind"> & { picks?: string[] }) => a.kind === "choose" && (a.picks?.length ?? 0) > 0;
+
+/** A clarify with readings (and routes), not a plain question. */
+export const hasReadings = (a: Pick<PlanAsk, "kind"> & { options?: AskOption[]; decides?: string }) => a.kind === "clarify" && ((a.options?.length ?? 0) > 0 || !!a.decides);
 
 /** An outbox item: kind outbox, its row read. */
 export const isOutbox = (a: PlanAsk): a is PlanAsk & { outbox: OutboxView } => a.kind === "outbox" && !!a.outbox;
@@ -407,7 +441,7 @@ export function asksOf(asks: PlanAsk[], p: Pick<Plan, "host" | "session">): Plan
 }
 
 /** The body an ask's answer posts, or why it cannot go yet. */
-export function answerBody(a: Pick<PlanAsk, "id" | "kind">, v: AnswerInput): AnswerBody | string {
+export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAsk, "picks" | "options" | "decides">>, v: AnswerInput): AnswerBody | string {
   const note = v.note?.trim() || undefined;
   const b: AnswerBody = { id: a.id };
   if (note) b.note = note;
@@ -416,7 +450,12 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind">, v: AnswerInput): Ans
   // another way).
   if (v.reject) return { ...b, reject: true };
   switch (a.kind) {
-    case "answer":
+    case "choose":
+      if (picksImages(a)) {
+        if (v.pick === undefined || v.pick < 0) return "Pick one";
+        b.pick = v.pick;
+        return b;
+      }
       if (!v.choice && !note) return "Pick an option, or write your own words";
       if (v.choice) b.choice = v.choice;
       return b;
@@ -425,6 +464,10 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind">, v: AnswerInput): Ans
       b.approve = true;
       return b;
     case "clarify": {
+      if (!hasReadings(a)) {
+        if (!note) return "Write your answer";
+        return b;
+      }
       const who = v.ask?.trim();
       if (v.ask !== undefined) {
         if (!who) return "Name who to ask";
@@ -435,13 +478,6 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind">, v: AnswerInput): Ans
       if (v.choice) b.choice = v.choice;
       return b;
     }
-    case "choose":
-      if (v.pick === undefined || v.pick < 0) return "Pick one";
-      b.pick = v.pick;
-      return b;
-    case "text":
-      if (!note) return "Write your answer";
-      return b;
   }
 }
 
@@ -584,23 +620,6 @@ export async function reviseAsk(host: string, id: string, text: string): Promise
   return rev;
 }
 
-/** Opens (or reopens) the session the person discusses ask id with (POST /plans/fork): its agent, id, name and folder. */
-export async function forkAsk(host: string, id: string): Promise<PlanSession> {
-  const r = await gwFetch(hostPath(host, "plans/fork"), {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id }),
-  });
-  if (!r.ok) {
-    const why = (await r.text().catch(() => "")).trim();
-    throw new AnswerError(r.status === 404 ? "This ask is answered or cancelled." : why || `the host answered ${r.status}`, r.status === 404);
-  }
-  const s = toSession(await r.json().catch(() => null));
-  if (!s) throw new AnswerError("the host answered without a session", false);
-  return s;
-}
-
 /** The plan an ask is on, and its step. */
 export function stepOfAsk(plans: Plan[], a: Pick<PlanAsk, "host" | "session" | "step">): { plan?: Plan; step?: PlanStep } {
   const plan = plans.find((p) => p.host === a.host && p.session === a.session);
@@ -630,7 +649,7 @@ setPlanTitle((host, session) => {
   return [n.folder, n.short].filter(Boolean).join(" ");
 }, (host, id) => {
   const a = snap.asks.find((x) => x.host === host && x.id === id);
-  return a ? `${folderName(a.cwd)} step ${a.step}` : undefined;
+  return a ? (a.step ? `${folderName(a.cwd)} step ${a.step}` : folderName(a.cwd)) : undefined;
 });
 
 /** For tests: host's plans and asks, as a /plans answer would set them. */

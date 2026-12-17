@@ -1,18 +1,21 @@
 package acpgw
 
 // Plans and asks in the desk (docs/dun-acp.md "Plans and asks in the
-// desk"; docs/sessions.md "Asks on plan steps"). Two hosts keep plans and
-// asks: dund, for dun's sessions, which the gateway asks on its socket
-// (plan_list, plan_answer), as it asks for the Scheduled section
-// (sidebar.go dundSched); and the gateway itself, for its ACP agents'
-// sessions and task owners (tasks.go). /plans lists both, merged, each
-// session once; an answer goes to the host whose ask it is (the gateway's
-// ids start "pag"). Each session is named the way the desk opens it: the
-// gateway's own (agent, sessionId) for a dun session it holds, else dund's
-// id on the host's dun agent (a session/load attaches to it).
+// desk"; docs/sessions.md "Asks on plan steps"; docs/decisions.md "One
+// ask"). Two hosts keep plans and asks: dund, for dun's sessions, which
+// the gateway asks on its socket (plan_list, plan_answer), as it asks for
+// the Scheduled section (sidebar.go dundSched); and the gateway itself,
+// for its ACP agents' sessions and task owners (tasks.go). Beside them are
+// the live asks (liveasks.go): an agent's request held open now on a
+// session (a permission, a form). /plans lists all three, merged, each
+// session once; an answer goes to whoever holds the ask (the gateway's
+// ids start "pag", a live one's "live:"), the one answer path every
+// surface takes. Each session is named the way the desk opens it: the
+// gateway's own (agent, sessionId) for a dun session it holds, else
+// dund's id on the host's dun agent (a session/load attaches to it).
 //
 //	GET  /plans                    {host, dund, plans, asks}
-//	POST /plans/answer             {id, choice?, pick?, approve?, note?} → {sent}; 404 when the ask is gone
+//	POST /plans/answer             {id, choice?, pick?, approve?, reject?, ask?, note?, result?} → {sent}; 404 when the ask is gone
 //	GET  /plans/image?ask=ID&n=I   a choose ask's image I, from its session's folder or plan dir only
 //	POST /plans/revise             {id, text} → {rev}: an outbox text item's words, edited (outbox.go)
 
@@ -132,17 +135,8 @@ type askRow struct {
 	At        string         `json:"at,omitempty"`
 	SpawnedBy string         `json:"spawnedBy,omitempty"`
 	Origin    *planSession   `json:"origin,omitempty"`
-	// The full view's (docs/dun-acp.md "An ask in full"): the owner's
-	// reasoning, the working copy's revision and the original, the fork.
-	Why           string       `json:"why,omitempty"`
-	Rev           int          `json:"rev,omitempty"`
-	Original      string       `json:"original,omitempty"`
-	OriginalPicks []string     `json:"originalPicks,omitempty"`
-	Fork          *planSession `json:"fork,omitempty"`
-	Work          string       `json:"work,omitempty"`
-	// NoFork: the ask has no discussion, and why (an owner that is not
-	// dun: its conversation is not dun's to fork).
-	NoFork string `json:"noFork,omitempty"`
+	// Why is the owner's reasoning, for the full view.
+	Why string `json:"why,omitempty"`
 	// Budget: the plan's spend reached its budget and its owner is paused
 	// (dund's own ask): the desk's notifications call it a budget pause.
 	Budget bool `json:"budget,omitempty"`
@@ -152,10 +146,10 @@ type askRow struct {
 	Decides    string     `json:"decides,omitempty"`
 	DecidesWhy string     `json:"decidesWhy,omitempty"`
 	InReplyTo  string     `json:"inReplyTo,omitempty"`
+	// Live is a live ask's request (liveasks.go): an agent's
+	// session/request_permission or elicitation/create, held open now.
+	Live *liveRow `json:"live,omitempty"`
 }
-
-// noForkWhy is why a gateway owner's ask has no discussion.
-const noForkWhy = "No discussion here: a discussion is a dun session forked from a dun owner's conversation, and this ask's owner is another agent. Answer it, or open its session."
 
 // dundPlans is dund's plan_list; ok false when dund is not used or does
 // not answer (or is older than plan_list).
@@ -279,15 +273,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		askSeen[a.ID] = true
 		row := askRow{ID: a.ID, Session: a.Session, Step: a.Step, StepTitle: a.StepTitle, Goal: a.Goal, Kind: a.Kind,
 			Question: a.Question, Recommend: a.Recommend, Doc: a.Doc, DocText: a.DocText, DocFormat: a.DocFormat, Picks: a.Picks, At: a.At,
-			Why: a.Why, Rev: a.Rev, Original: a.Original, OriginalPicks: a.OriginalPicks, Work: a.Work, Budget: a.Budget,
-			Decides: a.Decides, DecidesWhy: a.DecidesWhy, InReplyTo: a.InReplyTo}
-		if a.Fork != "" {
-			f := open(a.Fork, "", a.Work)
-			row.Fork = &f
-		}
-		if mine[a.Session] && !a.Budget {
-			row.NoFork = noForkWhy
-		}
+			Why: a.Why, Budget: a.Budget, Decides: a.Decides, DecidesWhy: a.DecidesWhy, InReplyTo: a.InReplyTo}
 		for _, o := range a.Options {
 			row.Options = append(row.Options, askOptionRow{Label: o.Label, Detail: o.Detail})
 		}
@@ -299,6 +285,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		s.outboxRow(&row, a)
 		asks = append(asks, row)
 	}
+	asks = append(asks, s.liveAsks()...)
 	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "asks": asks})
 }
 
@@ -313,11 +300,29 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST", http.StatusMethodNotAllowed)
 		return
 	}
-	var b proto.PlanAnswer
+	var b liveAnswer
 	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&b) != nil || b.ID == "" {
-		http.Error(w, "{id, choice?, pick?, approve?, reject?, ask?, note?}", http.StatusBadRequest)
+		http.Error(w, "{id, choice?, pick?, approve?, reject?, ask?, note?, result?}", http.StatusBadRequest)
 		return
 	}
+	if isLive(b.ID) { // an agent's request held open (liveasks.go)
+		sent, err := s.answerLive(b)
+		if err != nil {
+			code := http.StatusBadRequest
+			if errors.Is(err, plansvc.ErrNoAsk) {
+				code = http.StatusNotFound
+			}
+			http.Error(w, err.Error(), code)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sent": sent})
+		return
+	}
+	s.answerKept(w, r, b.PlanAnswer)
+}
+
+// answerKept answers a kept ask (dund's or the gateway's own).
+func (s *Server) answerKept(w http.ResponseWriter, r *http.Request, b proto.PlanAnswer) {
 	told, err := s.outboxAnswer(r.Context(), &b) // an outbox approval: recorded here, where the gate is
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -372,50 +377,6 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 		sent = a.Sent
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sent": sent})
-}
-
-// servePlansFork serves POST /plans/fork {id}: the ask's discussion, a
-// session forked from its owner at the ask (made, or the one it has).
-func (s *Server) servePlansFork(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.gate(w, r); !ok {
-		return
-	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		http.Error(w, "POST", http.StatusMethodNotAllowed)
-		return
-	}
-	var b proto.PlanFork
-	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b) != nil || b.ID == "" {
-		http.Error(w, "{id}", http.StatusBadRequest)
-		return
-	}
-	if s.tasks.hasAsk(b.ID) { // a gateway owner's: no discussion
-		http.Error(w, noForkWhy, http.StatusConflict)
-		return
-	}
-	sock := s.msg.dund()
-	if sock == "" {
-		http.Error(w, "dund is not running on this host", http.StatusServiceUnavailable)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute) // an engine starts
-	defer cancel()
-	ev, err := dundAsk(ctx, sock, &b)
-	if err != nil {
-		code := http.StatusBadGateway
-		if strings.HasPrefix(err.Error(), "no such ask") {
-			code = http.StatusNotFound
-		}
-		http.Error(w, err.Error(), code)
-		return
-	}
-	f, ok := ev.Payload.(*proto.PlanForked)
-	if !ok {
-		http.Error(w, "dund answered without the fork (an older dund?)", http.StatusBadGateway)
-		return
-	}
-	writeJSON(w, http.StatusOK, s.planOpener(r.Context())(f.Session, f.Name, f.Workspace))
 }
 
 // servePlansImage serves GET /plans/image?ask=ID&n=I: image I of a choose

@@ -41,12 +41,12 @@ func TestListing(t *testing.T) {
 	done := parse("# Plan: Old\n\n## 1 [x] All\naccount: yes\ndone when: x\n")
 	done.Session = "s0"
 	l := Listing(fakeListing{plans: []ListedPlan{owner, done, coord},
-		asks: []proto.StepAsk{{ID: "pa1", Session: "s1", Step: "1", Kind: proto.AskAnswer, At: "2026-12-17T00:00:00Z"}}})
+		asks: []proto.StepAsk{{ID: "pa1", Session: "s1", Step: "1", Kind: proto.AskChoose, At: "2026-12-17T00:00:00Z"}}})
 	if len(l.Plans) != 2 || l.Plans[0].Session != "s1" || l.Plans[1].Session != "o1" || len(l.Asks) != 1 {
 		t.Fatalf("%+v", l.Plans)
 	}
 	c, o := l.Plans[0], l.Plans[1]
-	if c.Asks != 1 || c.Closed != 1 || c.Total != 3 || c.Steps[0].Ask != proto.AskAnswer || c.Steps[0].BlockedBy != "you" ||
+	if c.Asks != 1 || c.Closed != 1 || c.Total != 3 || c.Steps[0].Ask != proto.AskChoose || c.Steps[0].BlockedBy != "you" ||
 		c.Steps[1].Owner != "" || len(c.Steps[1].XNeeds) != 1 || c.Steps[1].XNeeds[0].Plan != "o1" || c.At != "1970-01-01T00:01:40Z" {
 		t.Fatalf("coordinator: %+v", c)
 	}

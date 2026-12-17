@@ -15,8 +15,8 @@ import { itemImages, markdownImages, sessionImages } from "../images/set";
 import { RefStrip } from "../refs/RefStrip";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { caretOnClick } from "./clickfocus";
-import { phasesStatus, STARTUP_STALE_MS, startupLive, status, toolPart, type Ask, type Phases, type Item, type ToolCall, type ToolPart } from "../session";
-import { commandOf, ToolCard, ToolParts } from "../tools/ToolCard";
+import { phasesStatus, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
+import { ToolCard } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { Think } from "../tools/Think";
 import { PlanLine } from "../tools/PlanLine";
@@ -40,7 +40,8 @@ import { openMCP } from "../mcp/MCPPanel";
 import type { Session } from "../session";
 import "../agents/agents.css";
 import { OriginAsks } from "../plans/PlansWin";
-import { asksFrom, usePlans } from "../plans/plans";
+import { AskCard } from "../plans/AskCard";
+import { asksFrom, asksOfSession, liveAskOf, usePlans } from "../plans/plans";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** The Send now keys' name: ⌘↵ on a Mac, Ctrl+↵ elsewhere. */
@@ -160,15 +161,17 @@ const kept = new Map<string, Kept>();
 // skey is the session's key (hosts.ts sessionKey): its host, agent and id.
 /**
  * A session's conversation and composer. discussion: drawn inside another
- * view as its discussion (plans/AskFullView.tsx, an ask's fork): no plan
- * line, no originator's asks, no composer's bar but Send; the owner's
- * conversation the fork was copied from (before s.forkAt) folded behind
- * one line. bare: no composer at all (the view's own sends).
+ * view as its discussion (plans/AskFullView.tsx: the asking session's
+ * chat beside its ask): no plan line, no asks as cards (the view has the
+ * ask), no composer's bar but Send. bare: no composer at all (the view's
+ * own sends).
  */
 export function SessionTile({ skey, discussion, bare }: { skey: string; discussion?: boolean; bare?: boolean }) {
   const s = store.useStore((st) => st.sessions[skey]);
   const hosts = store.useStore((st) => st.hosts);
-  const originAsks = asksFrom(usePlans({ hosts }).asks, skey); // the asks of the plans this session spawned (plans/plans.ts)
+  const allAsks = usePlans({ hosts }).asks;
+  const originAsks = asksFrom(allAsks, skey); // the asks of the plans this session spawned (plans/plans.ts)
+  const ownAsks = asksOfSession(allAsks, skey).filter((a) => !a.live); // this session's own, as cards in its chat (its live one is s.ask)
   const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
   const [was] = useState(() => kept.get(skey));
   const [text, setText] = useState(() => was?.text ?? drafts.draftText(skey)); // a reload keeps the draft (drafts.ts)
@@ -242,9 +245,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
   win.current = { ...win.current, len, from: winFrom };
   // What came before dun's last /clear stays folded until asked for.
   const [preClear, setPreClear] = useState<number | undefined>(was?.preClear);
-  // In a discussion, the fork point folds as a /clear does.
-  const foldAt = discussion && s?.forkAt ? s.forkAt : s?.clearedAt;
-  const forkFold = discussion && !!s?.forkAt && foldAt === s.forkAt;
+  const foldAt = s?.clearedAt;
   const cleared = foldAt !== undefined && preClear !== foldAt ? foldAt : 0;
   const from = Math.max(winFrom, Math.min(cleared, len));
   const foldedByClear = cleared > 0 && from === cleared;
@@ -572,8 +573,9 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
             (s.ask.method === "elicitation/create" ? (
               <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${sessionName(s)} (${s.agent} @ ${s.host})`} />
             ) : (
-              <AskCard key={s.ask.rid} ask={s.ask} cwd={s.cwd} host={s.workspace} skey={skey} />
+              <AskCard key={s.ask.rid} a={liveAskOf(s, s.ask)} ask={s.ask} chat />
             ))}
+          {!discussion && ownAsks.map((a) => <AskCard key={a.host + "\n" + a.id} a={a} chat />)}
           {!discussion && <PlanLine skey={skey} plan={s.plan} live={s.working && !s.ended} />}
           {(() => {
             // The turn running now: its blocks are held (tools/hold.ts), no bounce.
@@ -611,11 +613,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
           })()}
           {(from > 0 || s.hasOlder) && (
             <div ref={top} className="earlier">
-              {foldedByClear && from > 0 && forkFold ? (
-                <button type="button" className="linkish earlierOwner" onClick={() => setPreClear(foldAt)}>
-                  Earlier: the owner's conversation ({messagesIn(s.items, from)} {messagesIn(s.items, from) === 1 ? "message" : "messages"})
-                </button>
-              ) : foldedByClear && from > 0 ? (
+              {foldedByClear && from > 0 ? (
                 <button type="button" className="linkish" onClick={() => setPreClear(s.clearedAt)}>
                   {from} before /clear (the agent no longer sees them)
                 </button>
@@ -856,13 +854,6 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
   );
 }
 
-/** The messages (the person's and the agent's) among items' first n. */
-function messagesIn(items: Item[], n: number): number {
-  let k = 0;
-  for (let i = 0; i < n && i < items.length; i++) if (items[i].kind === "user" || items[i].kind === "agent") k++;
-  return k;
-}
-
 /** The composer's bar (CBar.tsx, Composer.tsx; docs/dun-acp.md, "The
  *  composer's bar"): the computer (files, terminal, browser), then on
  *  the desktop the tool calls and MCP; the background jobs in the middle;
@@ -904,63 +895,6 @@ function ComposerBar({ s, phone, end, bare }: { s: Session; phone: boolean; end:
   const keys = items.map((i) => i.key);
   const steps = useMemo(() => stepsFor(keys), [keys.join()]);
   return <CBar items={items} steps={steps} end={end} />;
-}
-
-// Permission options as a choice list (forms/ChoiceList.tsx): the
-// narrowest allow first and highlighted, then the broader allow, then the
-// refusals in muted text, and last "Reject, and tell the agent…", which
-// rejects and sends the words as the next message.
-const order: Record<string, number> = { allow_once: 0, allow_always: 1, reject_once: 2, reject_always: 3 };
-
-/** A permission's options in the list's order. */
-export function permissionOrder<T extends { kind: string }>(opts: T[]): T[] {
-  return [...opts].sort((a, b) => (order[a.kind] ?? 1.5) - (order[b.kind] ?? 1.5));
-}
-
-export function AskCard({ ask, cwd, host, skey }: { ask: Ask; cwd: string; host: string; skey: string }) {
-  const p = ask.params;
-  const opts: { optionId: string; name: string; kind: string }[] = permissionOrder(p.options ?? []);
-  const title = p.toolCall?.title ?? "The agent asks";
-  const cmd = commandOf({ kind: p.toolCall?.kind, rawInput: p.toolCall?.rawInput });
-  const [words, setWords] = useState("");
-  const answer = (o: { optionId: string; name: string; kind: string }) => {
-    store.noteAnswered(skey, { kind: "answered", question: title, answer: o.name, no: o.kind.startsWith("reject"), detail: cmd ? "$ " + cmd : undefined });
-    ask.answer({ outcome: { outcome: "selected", optionId: o.optionId } });
-  };
-  const reject = opts.find((o) => o.kind === "reject_once") ?? opts.find((o) => o.kind.startsWith("reject"));
-  return (
-    <ChoiceList
-      label="The agent asks"
-      question={title}
-      context={
-        <>
-          {/* What is asked for: the edit as a diff, the command, its text. */}
-          {cmd && <div className="tcmd mono">$ {cmd}</div>}
-          <ToolParts parts={(p.toolCall?.content ?? []).map(toolPart).filter((x: ToolPart | null): x is ToolPart => !!x)} cwd={cwd} host={host} />
-        </>
-      }
-      choices={opts.map((o) => ({ id: o.optionId, label: o.name, muted: o.kind.startsWith("reject") }))}
-      onPick={(id) => {
-        const o = opts.find((x) => x.optionId === id);
-        if (o) answer(o);
-      }}
-      autoFocus={!document.activeElement || document.activeElement === document.body}
-      text={
-        reject
-          ? {
-              label: "Reject, and tell the agent…",
-              row: true,
-              value: words,
-              onChange: setWords,
-              onSubmit: (t) => {
-                answer(reject);
-                store.send(skey, t); // the next message: queued for the turn, or sent
-              },
-            }
-          : undefined
-      }
-    />
-  );
 }
 
 /**

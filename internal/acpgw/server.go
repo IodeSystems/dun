@@ -173,7 +173,6 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/plans", s.servePlans)                    // plans.go
 	s.hostRoute("/plans/answer", s.servePlansAnswer)
 	s.hostRoute("/plans/image", s.servePlansImage)
-	s.hostRoute("/plans/fork", s.servePlansFork)
 	s.liveRoutes()                                   // living.go
 	s.hostRoute("/plans/revise", s.servePlansRevise) // outbox.go
 	s.hostRoute("/term/", s.serveTerm)

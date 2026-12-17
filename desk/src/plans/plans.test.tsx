@@ -19,7 +19,7 @@ import { SessionTile } from "../tiles/SessionTile";
 import { PlansWin } from "./PlansWin";
 import { quoteBlock } from "./AskFullView";
 import { lineDiff, setDiff } from "../artifact/diff";
-import { answerBody, asksFrom, filePath, markOf, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, type PlanStep } from "./plans";
+import { answerBody, asksFrom, kindOf, filePath, markOf, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, type PlanStep } from "./plans";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,7 +30,6 @@ let gets = 0;
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   if (init?.method === "POST") {
     posts.push({ url, body: JSON.parse(String(init.body)) });
-    if (String(url).endsWith("/plans/fork")) return new Response(JSON.stringify({ agent: "dun", sessionId: "f1", name: "fork", cwd: "/w/site" }), { status: 200 });
     return new Response(answer.body, { status: answer.status });
   }
   if (String(url).endsWith("/plans")) {
@@ -143,24 +142,36 @@ describe("the steps", () => {
     expect(sortPlans([q, p]).map((x) => x.session)).toEqual(["d1", "d2"]);
     const a = toAsk("hz", askRow("answer", { options: [{ label: "A" }, { nope: 1 }, { label: "B", detail: "b" }] }))!;
     expect(a.options).toEqual([{ label: "A" }, { label: "B", detail: "b" }]);
+    // The old words read as the four kinds: answer a choose, text a clarify.
+    expect(a.kind).toBe("choose");
+    expect(toAsk("hz", askRow("text"))!.kind).toBe("clarify");
+    expect(kindOf("nope")).toBeUndefined();
+    // A live ask (an agent's request held open) has no step.
+    const l = toAsk("hz", { ...askRow("approve"), step: undefined, id: "live:dun:g1", live: { method: "session/request_permission", params: { toolCall: { title: "Run ls" } } } })!;
+    expect(l.live?.method).toBe("session/request_permission");
+    expect(toAsk("hz", { ...askRow("approve"), step: undefined })).toBeUndefined();
     expect(asksFrom([a], "hz/dun/d0")).toHaveLength(1);
     expect(asksFrom([a], "hz/dun/d1")).toHaveLength(0);
   });
 
   it("builds the answer's body by kind, or says what is missing", () => {
-    expect(answerBody({ id: "a", kind: "answer" }, {})).toMatch(/Pick an option/);
-    expect(answerBody({ id: "a", kind: "answer" }, { choice: "B", note: " also x " })).toEqual({ id: "a", choice: "B", note: "also x" });
+    expect(answerBody({ id: "a", kind: "choose" }, {})).toMatch(/Pick an option/);
+    expect(answerBody({ id: "a", kind: "choose" }, { choice: "B", note: " also x " })).toEqual({ id: "a", choice: "B", note: "also x" });
     expect(answerBody({ id: "a", kind: "approve" }, { approve: true })).toEqual({ id: "a", approve: true });
     // Reject, on every kind, its reason optional.
     expect(answerBody({ id: "a", kind: "approve" }, { reject: true })).toEqual({ id: "a", reject: true });
     expect(answerBody({ id: "a", kind: "choose" }, { reject: true, note: " too dark " })).toEqual({ id: "a", reject: true, note: "too dark" });
     expect(answerBody({ id: "a", kind: "outbox" }, { approve: true })).toEqual({ id: "a", approve: true });
-    expect(answerBody({ id: "a", kind: "clarify" }, { choice: "A" })).toEqual({ id: "a", choice: "A" });
-    expect(answerBody({ id: "a", kind: "clarify" }, { ask: "Dana" })).toEqual({ id: "a", ask: "Dana" });
-    expect(answerBody({ id: "a", kind: "clarify" }, { ask: " " })).toMatch(/who to ask/);
-    expect(answerBody({ id: "a", kind: "clarify" }, {})).toMatch(/reading/);
-    expect(answerBody({ id: "a", kind: "choose" }, { pick: 1 })).toEqual({ id: "a", pick: 1 });
-    expect(answerBody({ id: "a", kind: "text" }, { note: "" })).toMatch(/Write/);
+    const cl = { id: "a", kind: "clarify" as const, options: [{ label: "A" }, { label: "B" }], decides: "requester" };
+    expect(answerBody(cl, { choice: "A" })).toEqual({ id: "a", choice: "A" });
+    expect(answerBody(cl, { ask: "Dana" })).toEqual({ id: "a", ask: "Dana" });
+    expect(answerBody(cl, { ask: " " })).toMatch(/who to ask/);
+    expect(answerBody(cl, {})).toMatch(/reading/);
+    expect(answerBody({ id: "a", kind: "choose", picks: ["/a.png", "/b.png"] }, { pick: 1 })).toEqual({ id: "a", pick: 1 });
+    expect(answerBody({ id: "a", kind: "choose", picks: ["/a.png", "/b.png"] }, {})).toMatch(/Pick one/);
+    // A clarify with no readings is a plain question: the words.
+    expect(answerBody({ id: "a", kind: "clarify" }, { note: "" })).toMatch(/Write/);
+    expect(answerBody({ id: "a", kind: "clarify" }, { note: "Tuesday" })).toEqual({ id: "a", note: "Tuesday" });
   });
 });
 
@@ -303,9 +314,9 @@ describe("the Asks inbox", () => {
     act(() => root.render(<PlansWin view="asks" />));
   };
 
-  it("answer: an option, marked recommended, sent as the choice", async () => {
+  it("choose (an old answer ask): an option, marked recommended, sent as the choice", async () => {
     show(askRow("answer", { options: [{ label: "Yes", detail: "runs without asking" }, { label: "No" }], recommend: "Yes" }));
-    expect(card().querySelector(".plAskHead")!.textContent).toBe("Launch the beta site · step 5 · answer");
+    expect(card().querySelector(".plAskHead")!.textContent).toBe("Launch the beta site · step 5 · choose");
     expect(card().querySelector(".plOpt")!.textContent).toBe("Yes (Recommended)runs without asking");
     act(() => card().querySelector<HTMLButtonElement>(".plOpt")!.click());
     await act(async () => btn("Send").click());
@@ -314,11 +325,11 @@ describe("the Asks inbox", () => {
     expect(host.querySelector(".plSaid")!.textContent).toBe("Sent: step 5: you chose B");
   });
 
-  it("approve: the document rendered, Reject on the left of Approve, its reason optional", async () => {
+  it("approve: the document rendered, Reject and Discuss on the left of Approve, its reason optional", async () => {
     show(askRow("approve", { doc: "/w/site/mail.txt", docText: "Hi, the beta desk is ready.", docFormat: "text" }));
     expect(card().querySelector(".docText")!.textContent).toBe("Hi, the beta desk is ready.");
     const acts = [...card().querySelectorAll(".plActs button")].map((b) => b.textContent);
-    expect(acts).toEqual(["Reject", "Approve"]);
+    expect(acts).toEqual(["Reject", "Discuss", "Approve"]);
     expect(card().querySelector(".plActs button.primary")!.textContent).toBe("Approve");
     expect(card().querySelector("textarea")).toBeNull(); // no note field until Reject
     act(() => btn("Reject").click());
@@ -463,11 +474,11 @@ describe("an ask full screen", () => {
       { id: "9", title: "Open sign-ups", status: "todo", needs: ["8"] },
     ],
   };
-  const open = (a: object, more: { fork?: boolean } = {}) => {
+  const open = (a: object, more: { held?: boolean } = {}) => {
     listed = { plans: [plan8], asks: [a] };
     setPlansForTest("hz", listed);
-    if (more.fork) {
-      const f = applyNotes(newSession("f1", "dun", "/w/site", "hz"), [], 0);
+    if (more.held) {
+      const f = applyNotes(newSession("d1", "dun", "/w/site", "hz"), [], 0); // the session that asked
       store.set((st) => ({ sessions: { ...st.sessions, [f.key]: f } }));
     }
     act(() => store.openAskFull("hz", (a as any).id));
@@ -476,27 +487,20 @@ describe("an ask full screen", () => {
     act(() => root.render(<PlansWin view={(w as any).view} />));
   };
 
-  it("makes no fork on opening: Discuss makes it, and says so while it starts", async () => {
-    open(mail());
+  it("shows no chat on opening: Discuss shows the asking session's; there is no fork", async () => {
+    open(mail(), { held: true });
     await flush();
-    expect(posts.some((p) => p.url.endsWith("/plans/fork"))).toBe(false);
+    expect(host.querySelector(".artChat .composer")).toBeNull();
     act(() => host.querySelector<HTMLButtonElement>(".chatStart")!.click());
-    expect(host.querySelector(".chatWait")!.textContent).toBe("Opening the discussion…");
-    await flush();
-    expect(posts.find((p) => p.url === "/h/hz/plans/fork")?.body).toEqual({ id: "pa_approve" });
-  });
-
-  it("makes no fork of an ask that has no discussion, and says why where the chat would be", async () => {
-    open(mail({ noFork: "No discussion here: its owner is another agent." }));
+    expect(host.querySelector(".artChat .composer")).toBeTruthy();
     await flush();
     expect(posts.some((p) => p.url.endsWith("/plans/fork"))).toBe(false);
-    expect(host.querySelector(".chatWait")!.textContent).toBe("No discussion here: its owner is another agent.");
   });
 
-  it("puts the document beside the fork's conversation, the step's context under it, the answer at the bottom", async () => {
-    open(mail({ fork: { agent: "dun", sessionId: "f1", cwd: "/w/site" } }), { fork: true });
+  it("puts the document beside the asking session's chat, the step's context under it, the answer at the bottom", async () => {
+    open(mail(), { held: true });
     await flush();
-    expect(posts.some((p) => p.url.endsWith("/plans/fork"))).toBe(false); // it has one: reopened, not made
+    act(() => host.querySelector<HTMLButtonElement>(".chatStart")!.click());
     expect(host.querySelector(".artDoc .docText")!.textContent).toBe("Hi,\nthe beta is open.");
     expect(host.querySelector(".artChat .composer")).toBeTruthy(); // the desk's own session rendering
     const ctx = host.querySelector(".plCtx")!;
@@ -505,38 +509,23 @@ describe("an ask full screen", () => {
     expect(ctx.querySelector(".plCtxWhy strong")!.textContent).toBe("two lines");
     expect([...ctx.querySelectorAll(".plCtxList li")].map((li) => li.textContent)).toEqual(["✓ 7 TLS and smoke test done", "○ 9 Open sign-ups needs 8"]);
     expect([...ctx.querySelectorAll(".plCtxFiles .plLink")].map((b) => b.getAttribute("title"))).toEqual(["/w/site/mail.txt", "/home/x/.dun/r8.md"]);
-    expect([...host.querySelectorAll(".artBar .plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Approve"]);
-    // The discussion is part of the view: no plan line, no composer's bar, no window in a window.
+    expect([...host.querySelectorAll(".artBar .plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
+    // The chat is part of the view: no plan line, no composer's bar, no card of the ask again, no window in a window.
     expect(host.querySelector(".artChat .cBarBare")).toBeTruthy();
-    expect(host.querySelector(".artChat .plOrigin")).toBeNull();
+    expect(host.querySelector(".artChat .plOrigin, .artChat .plAsk")).toBeNull();
     expect(host.querySelector("dialog[open], [role=dialog]")).toBeNull();
   });
 
-  it("follows the fork's revisions: marked revised, what changed on asking, and closed once answered", async () => {
-    open(mail({ fork: { agent: "dun", sessionId: "f1", cwd: "/w/site" } }), { fork: true });
-    expect(host.querySelector(".docRev")).toBeNull();
-    listed = { plans: [plan8], asks: [mail({ fork: { agent: "dun", sessionId: "f1", cwd: "/w/site" }, rev: 2, original: "Hi,\nthe beta is open.", docText: "Hi,\nthe beta desk is open." })] };
-    await act(async () => void (await import("./plans")).refreshPlans("hz", true));
-    await flush();
-    expect(host.querySelector(".docRev")!.textContent).toBe("revised · revision 2");
-    expect(host.querySelector(".docChanges")).toBeNull(); // nothing opens by itself
-    act(() => host.querySelector<HTMLButtonElement>(".docLink")!.click());
-    expect([...host.querySelectorAll(".docDiff .dl")].map((l) => l.className + ":" + l.textContent!.trim())).toEqual(["dl same:Hi,", "dl add:+ the beta desk is open.", "dl del:- the beta is open."]);
-    answer = { status: 200, body: '{"sent":"step 8: you approved revision 2 of mail.txt"}' };
+  it("closes once answered, here or anywhere: the chat stays", async () => {
+    open(mail(), { held: true });
+    act(() => host.querySelector<HTMLButtonElement>(".chatStart")!.click());
+    answer = { status: 200, body: '{"sent":"step 8: you approved mail.txt"}' };
     const approve = [...host.querySelectorAll<HTMLButtonElement>(".artBar button")].find((b) => b.textContent === "Approve")!;
     await act(async () => approve.click());
     await flush();
     expect(posts.at(-1)!.body).toEqual({ id: "pa_approve", approve: true });
-    expect(host.querySelector(".artBar .plSaid")!.textContent).toBe("This ask is closed: step 8: you approved revision 2 of mail.txt. The discussion stays open.");
+    expect(host.querySelector(".artBar .plSaid")!.textContent).toBe("This ask is closed: step 8: you approved mail.txt. Its session's chat stays open.");
     expect(host.querySelector(".artChat .composer")).toBeTruthy();
-  });
-
-  it("marks an image set's new variants, and lists the new and the removed", () => {
-    open(askRow("choose", { picks: ["/w/site/a.png", "/w/site/c.png"], rev: 1, originalPicks: ["a.png", "b.png"], fork: { agent: "dun", sessionId: "f1", cwd: "/w/site" } }), { fork: true });
-    expect([...host.querySelectorAll(".docImgName")].map((e) => e.textContent)).toEqual(["a.png", "c.png new"]);
-    act(() => host.querySelector<HTMLButtonElement>(".docLink")!.click());
-    expect(host.querySelector(".docAdd")!.textContent).toBe("new: c.png");
-    expect(host.querySelector(".docDel")!.textContent).toBe("removed: b.png");
   });
 
   it("opens from the line above the originator's composer when one ask waits", () => {
@@ -683,7 +672,7 @@ describe("on a phone", () => {
     const rows = [...host.querySelectorAll<HTMLButtonElement>(".plRow")];
     expect(rows.map((r) => [r.querySelector(".plRowQ")!.textContent, r.querySelector(".plRowM")!.textContent])).toEqual([
       ["Q approve", "approve · Launch the beta site"],
-      ["Q text", "text · Launch the beta site"],
+      ["Q text", "clarify · Launch the beta site"],
     ]);
     expect(host.querySelector(".docPane, .plActs, textarea")).toBeNull();
     act(() => rows[0].click());
@@ -694,7 +683,7 @@ describe("on a phone", () => {
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: "asks" });
   });
 
-  it("opens on Artifact: the question large, the context one closed line, the actions and the composer pinned; no fork yet", async () => {
+  it("opens on Artifact: the question large, the context one closed line, the actions and the composer pinned", async () => {
     full(mail());
     await flush();
     expect([...host.querySelectorAll(".artTab")].map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([
@@ -704,27 +693,26 @@ describe("on a phone", () => {
     expect(host.querySelector(".artDoc .plBigQ")!.textContent).toBe("Q approve");
     expect(host.querySelector(".artCtxLine")!.getAttribute("aria-expanded")).toBe("false");
     expect(host.querySelector(".artContext")).toBeNull();
-    expect([...host.querySelectorAll(".artFoot .plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Approve"]);
+    expect([...host.querySelectorAll(".artFoot .plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
     expect(host.querySelectorAll("textarea")).toHaveLength(1); // the one composer
-    expect(posts.some((p) => p.url.endsWith("/plans/fork"))).toBe(false);
     act(() => host.querySelector<HTMLButtonElement>(".artCtxLine")!.click());
     expect(host.querySelector(".artContext .plCtxStep")).toBeTruthy();
   });
 
-  it("Chat makes the fork; Discussing says where to answer; the actions stay on Artifact", async () => {
+  it("Chat is the asking session's; Discussing says where to answer; the actions stay on Artifact", async () => {
     full(mail());
     act(() => tab("Chat").click());
     await flush();
-    expect(posts.find((p) => p.url.endsWith("/plans/fork"))?.body).toEqual({ id: "pa_approve" });
+    expect(posts.some((p) => p.url.endsWith("/plans/fork"))).toBe(false);
     expect(host.querySelector(".artChat:not(.off) .artChatNote")!.textContent).toBe("Discussing. Answer on Artifact.");
     expect(host.querySelector(".artFoot .plActs")).toBeNull();
     expect(host.querySelectorAll("textarea")).toHaveLength(1);
   });
 
   it("a tap on a passage quotes it; Send goes to Chat with the quote and its anchor, and the draft and quote clear", async () => {
-    const f = applyNotes(newSession("f1", "dun", "/w/site", "hz"), [], 0);
+    const f = applyNotes(newSession("d1", "dun", "/w/site", "hz"), [], 0); // the session that asked
     store.set((st) => ({ sessions: { ...st.sessions, [f.key]: { ...f, connected: true } } }));
-    full(mail({ fork: { agent: "dun", sessionId: "f1", cwd: "/w/site" }, rev: 1, original: "x" }));
+    full(mail());
     const passages = [...host.querySelectorAll<HTMLElement>(".docPassage")];
     expect(passages.map((p) => p.textContent)).toEqual(["Hi,\nthe beta is open.", "See you there."]);
     act(() => passages[1].click());
@@ -763,20 +751,45 @@ describe("on a phone", () => {
   });
 });
 
-describe("an ask's discussion", () => {
-  it("folds the owner's conversation the fork was copied from behind one line, opened in place", () => {
-    const up = (u: object) => ({ method: "session/update", params: { update: u } });
-    const msg = (who: string, text: string) => up({ sessionUpdate: who === "user" ? "user_message_chunk" : "agent_message_chunk", content: { type: "text", text } });
-    let f = applyNotes(newSession("f1", "dun", "/w/site", "hz"), [msg("user", "owner one"), msg("agent", "owner two"), up({ sessionUpdate: "session_info_update", _meta: { "dun/forkPoint": { brief: "[ask discussion] …" } } }), msg("user", "why this?")], 0);
-    f = { ...f, connected: true };
-    store.set((st) => ({ sessions: { ...st.sessions, [f.key]: f } }));
-    expect(f.forkAt).toBe(2);
-    act(() => root.render(<SessionTile skey={f.key} discussion />));
-    const line = host.querySelector<HTMLButtonElement>(".earlierOwner")!;
-    expect(line.textContent).toBe("Earlier: the owner's conversation (2 messages)");
-    expect(host.textContent).not.toContain("owner one");
-    expect(host.textContent).toContain("why this?");
-    act(() => line.click());
-    expect(host.textContent).toContain("owner one");
+describe("an ask in its session's chat", () => {
+  it("is a card in the chat of the session that asked, and only there; a live one too, once", () => {
+    setPlansForTest("hz", {
+      plans: [planRow],
+      asks: [
+        askRow("answer", { options: [{ label: "Yes" }, { label: "No" }], sessionId: "d0", agent: "dun" }),
+        { ...askRow("approve"), id: "live:dun:g1", step: undefined, sessionId: "d0", live: { method: "session/request_permission", params: { toolCall: { title: "Run ls" } } } },
+      ],
+    });
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    const cards = [...host.querySelectorAll(".plAsk")];
+    expect(cards).toHaveLength(1); // the live one is the chat's own request (none open here)
+    expect(cards[0].querySelector(".plQ")!.textContent).toBe("Q answer");
+    // In its own chat there is no Discuss: this is the discussion.
+    expect([...cards[0].querySelectorAll(".plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Send"]);
+    act(() => root.render(<SessionTile skey="hz/dun/d9" />));
+    expect(host.querySelector(".plAsk")).toBeNull();
+  });
+
+  it("answers from the Asks: the same route, and Discuss opens the asking session", async () => {
+    const d1 = applyNotes(newSession("d1", "dun", "/w/site", "hz"), [], 0); // the session that asked, held by this desk
+    store.set((st) => ({ sessions: { ...st.sessions, [d1.key]: d1 } }));
+    setPlansForTest("hz", { plans: [planRow], asks: [askRow("answer", { options: [{ label: "Yes" }, { label: "No" }] })] });
+    act(() => root.render(<PlansWin view="asks" />));
+    const discuss = [...host.querySelectorAll<HTMLButtonElement>(".plActs button")].find((b) => b.textContent === "Discuss")!;
+    act(() => discuss.click());
+    expect(Object.values(store.get().wins).some((w) => w.kind === "session" && w.sessionId === "d1")).toBe(true);
+  });
+
+  it("lists a live permission in the Asks and answers it through the route", async () => {
+    setPlansForTest("hz", {
+      plans: [],
+      asks: [{ ...askRow("approve"), id: "live:dun:g1", step: undefined, live: { method: "session/request_permission", params: { sessionId: "d1", toolCall: { title: "Run ls" }, options: [{ optionId: "a", name: "Allow", kind: "allow_once" }, { optionId: "r", name: "Reject", kind: "reject_once" }] } } }],
+    });
+    act(() => root.render(<PlansWin view="asks" />));
+    expect(host.querySelector(".chQ")!.textContent).toBe("Run ls");
+    const allow = [...host.querySelectorAll<HTMLElement>('[role="option"]')].find((r) => r.textContent?.includes("Allow"))!;
+    await act(async () => allow.querySelector<HTMLElement>("button, .chLabel")!.click());
+    await flush();
+    expect(posts.at(-1)).toEqual({ url: "/h/hz/plans/answer", body: { id: "live:dun:g1", result: { outcome: { outcome: "selected", optionId: "a" } } } });
   });
 });

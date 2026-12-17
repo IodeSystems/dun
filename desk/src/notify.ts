@@ -85,6 +85,8 @@ export function badgeCount(asks: PlanAsk[], waiting: Waiting[]): number {
 export function itemsOf(asks: PlanAsk[], waiting: Waiting[]): Item[] {
   const owners = new Set(asks.map(askOwner));
   const out: Item[] = asks.map((a) => {
+    // A live ask (an agent's request held open) is its session's wait, as the push names it.
+    if (a.live) return { key: itemKey(a.host, `wait:${a.agent}/${a.sessionId}`), kind: "permission", host: a.host, title: a.question, open: `wait:${a.agent}/${a.sessionId}` };
     const open = `ask:${a.id}`;
     return { key: itemKey(a.host, open), kind: a.budget ? "budget" : a.kind === "outbox" ? "outbox" : "ask", host: a.host, title: a.question || a.stepTitle, open };
   });

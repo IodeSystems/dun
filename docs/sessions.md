@@ -703,6 +703,10 @@ With no `--timeout` the client waits a week (`ctl.AskWait`). A
 non-interactive session has no one to ask: exit 1, decide yourself. A
 round dun added (`autoRound`) refuses it, as it refused ask_user.
 
+In the desk an open question is also a live ask (docs/dun-acp.md "Plans
+and asks in the desk"): a card in its session's chat and a row in the
+Asks, answered from either, the first answer the one.
+
 Two paths, one behaviour while dun runs:
 
 - A bash command that is only `dunctl ask …` (no pipe, list, redirect,
@@ -1605,14 +1609,20 @@ its turn as `dunctl ask` does.
 
 ```
 dunctl plan ask <step> "<question>" [--option X [--detail …]]… [--recommend X]
-        [--doc FILE] [--pick a.png,b.png] [--kind answer|approve|choose|text] [--why "…"]
+        [--doc FILE] [--pick a.png,b.png] [--kind choose|approve|clarify] [--why "…"]
 ```
 
-- **Kinds**, inferred when `--kind` is not given: `choose` (`--pick`, 2 to
-  8 images, each one a real image), `approve` (`--doc`, markdown or plain
-  text, at most 256 KiB, read at the ask: the person approves or asks for
-  changes), `answer` (`--option`s, `--recommend` one of them; the person
-  may also answer in their own words), else `text`. `--why` is what the
+- **Kinds**: the one ask's four (docs/decisions.md "One ask"), inferred
+  when `--kind` is not given: `choose` (`--option`s, `--recommend` one of
+  them, and the person may also answer in their own words; or `--pick`,
+  2 to 8 images, each one a real image; not both), `approve` (`--doc`,
+  markdown or plain text, at most 256 KiB, read at the ask: the person
+  approves or rejects it), else `clarify` (with no readings, the person's
+  words only; with readings, below). `outbox` comes from a step's
+  `outbox:` field. The words of before 2026-12-17 still read: `answer` is
+  a choose, `text` a plain clarify (`proto.AskKind`), as `--kind`, in a
+  plan's `kind:` field, from an older engine, and in a stored ask, which
+  loads and answers as it did. `--why` is what the
   model weighed and what it recommends, shown with the ask so the person
   can judge it without the chat (the help tells the model to always give
   it). The files must be under the session's workspace or its plan dir;
@@ -1626,7 +1636,11 @@ dunctl plan ask <step> "<question>" [--option X [--detail …]]… [--recommend 
   discussion, below). It lives while its step waits on it: the listing
   drops an ask whose session is gone or whose step is no longer `[!]`
   (closed, dropped, started again); forgetting the session drops its asks.
-- **The answer** (the desk: `plan_answer`) is the person's, once: dund
+  It is the session's that asked: a card in that session's chat, and in
+  the desk's Asks and on the phone, one ask on all three.
+- **The answer** (the desk: `plan_answer`) is the person's, once, from
+  whichever surface: they all post the same answer, the first takes the
+  ask, and a second finds it gone (404), so it clears everywhere. dund
   sends the owner the control `plan-answer` (the engine appends `Answer
   from you (asked "…"): you chose "B".` to the step's notes, kept as dun's
   own paragraph, and sets the step back to `[ ]` when it is still `[!]`),
@@ -1641,8 +1655,8 @@ dunctl plan ask <step> "<question>" [--option X [--detail …]]… [--recommend 
   shown in the desk's Outbox, not its Asks. Its approval is made only by
   the desk's answer through the gateway, which records it beside its
   publish gate and gives the owner the item's id and the approved text or
-  version; dund refuses one from anywhere else (no item id), and a fork's
-  `dunctl plan answer` never approves one (`ForkMayAnswer`).
+  version; dund refuses one from anywhere else (no item id). No engine
+  answers an ask: there is no peer op for it.
 - **Clarify** asks (`kind: clarify`) are answered with a reading, the
   person's own words, or a route: asking the requester or someone named
   keeps the step blocked by them (`blocked by`, `ready when` their reply)
@@ -1652,49 +1666,21 @@ dunctl plan ask <step> "<question>" [--option X [--detail …]]… [--recommend 
 
 ### Discussing an ask
 
-(Carl 2026-12-16: "we should be able to chat with the ask (fork
-conversation)"; "it's controlled document and chat with the forked
-session".) The desk's full view of an ask opens its discussion: a session
-forked from the owner at the moment of the ask, made the first time the
-person asks to discuss it (Discuss, the phone's Chat tab or its first
-message; opening the ask makes no session) and reopened after
-(`plan_fork`). Its transcript's brief is tagged `askfork`: session/load
-replays it as a `session_info_update` with `_meta "dun/forkPoint"`, and
-the desk folds the owner's conversation above it behind one line.
+(Carl 2026-12-17, the simplification pass: one ask, docs/decisions.md
+"One ask".) Discussing an ask is talking to the session that asked, in
+its own chat: the desk's Discuss opens it (the full view shows it beside
+the document; the phone's Chat tab is it). The owner revises in its own
+folder and asks again, which replaces the ask on that step: a new
+version is a new ask, answered on what it shows.
 
-- **The fork** is a new dund session whose folder is the ask's **working
-  copy**, `<dund dir>/asks/<id>/`: the document (as asked) and the images,
-  copied. Its transcript is the owner's at the ask, a result given to each
-  call left open (the `plan ask` call itself) and a brief as dun's
-  notification last. dun has no session fork of its own; this is built
-  from the transcript and `Create`. It runs at the owner's `--model`,
-  `--url` and `--data`.
-- **Revisions.** The fork revises the working copy (an image set: adds or
-  replaces a variant file). dund lists the ask with what is there now; a
-  change since it was last seen is a new revision (`rev`), with the
-  original beside it for the desk's diff.
-- **The answer is on the version shown**: dund copies it into the owner's
-  plan dir (`answers/<ask>-r<rev>-<name>`), and the owner is told "you
-  approved revision 3 of mail.md (the version answered: <path>)", with an
-  approved text inline up to 16 KiB. The fork stays open and is told,
-  quietly, that the ask is closed.
-- **Confinement**, in dun's own dispatch (`internal/harness/askfork.go`),
-  from the fork's sidecar (`<session>.askfork.json`, written by dund
-  before its engine starts; it has no control to change it):
-  - bash runs only a plain `dunctl ask`, `dunctl plan answer`, `dunctl
-    plan show` or `dunctl help` (no pipe, substitution or `;`: the words
-    `dunctl ask` parses); anything else is refused unrun;
-  - a write outside its folder is refused without asking the person
-    (`accessOne`): the working copy is the only place it writes;
-  - direct MCP tools are refused (they could write anywhere).
-  Isolation profiles are not enforced on exec yet, so the guard is dun's.
-- **The fork cannot answer on its own.** `dunctl plan answer [--approve |
-  --reject | --choice X | --pick N] [--note …]` (`--changes`, the old word
-  for `--reject`, still works) works only in a fork, not
-  in a round dun started and not without a person: it asks dund what would
-  be sent (a dry run), shows it in the person's ask panel with the closed
-  choices "Send it" and "Don't send", and sends only on "Send it". dund
-  takes a fork's answer only for that fork's own ask.
+There was a fork for this until 2026-12-17 (`plan_fork`: a session
+forked from the owner's transcript at the ask, in a working copy, with
+its own confinement and its own `dunctl plan answer`). It went with the
+simplification: the owner's chat already is the conversation about the
+ask, and the fork was a second session to keep, confine and answer
+through. Its files under `<dund dir>/asks/` are left where they are (each
+was a session's folder); dund no longer reads them, and a stored ask's
+fork fields are ignored.
 
 ## Watches and artifacts
 

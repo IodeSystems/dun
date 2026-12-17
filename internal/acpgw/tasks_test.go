@@ -257,8 +257,8 @@ func TestTasks_CreateQueueAndTurnBound(t *testing.T) {
 }
 
 // An ask on an owner's step, through the desk: /plans lists it beside its
-// plan with no discussion (the owner is not dun), /plans/fork refuses it,
-// /plans/answer delivers the answer to the owner's session, the step is unblocked with the answer in its body.
+// plan, a choose of the owner's session (discussing it is that session's
+// chat), /plans/answer delivers the answer to the owner's session, the step is unblocked with the answer in its body.
 func TestTasks_AskAnswerThroughDesk(t *testing.T) {
 	s, hs := tasksServer(t, 1)
 	h := s.tasks
@@ -297,7 +297,7 @@ func TestTasks_AskAnswerThroughDesk(t *testing.T) {
 		return rows
 	}
 	rows := get()
-	if len(rows.Asks) != 1 || rows.Asks[0].ID != "pag1" || rows.Asks[0].NoFork == "" || rows.Asks[0].Agent != "fake" || rows.Asks[0].SessionID != h.owner("owner-1").SID {
+	if len(rows.Asks) != 1 || rows.Asks[0].ID != "pag1" || rows.Asks[0].Kind != proto.AskChoose || rows.Asks[0].Agent != "fake" || rows.Asks[0].SessionID != h.owner("owner-1").SID {
 		t.Fatalf("asks: %+v", rows.Asks)
 	}
 	if len(rows.Plans) != 1 || rows.Plans[0].Session != "owner-1" || rows.Plans[0].Asks != 1 {
@@ -313,9 +313,6 @@ func TestTasks_AskAnswerThroughDesk(t *testing.T) {
 		}
 		res.Body.Close()
 		return res.StatusCode
-	}
-	if code := post("/plans/fork", map[string]string{"id": "pag1"}); code != http.StatusConflict {
-		t.Fatalf("fork: %d", code)
 	}
 	if code := post("/plans/answer", map[string]any{"id": "pag1", "choice": "Gamma"}); code != http.StatusBadRequest {
 		t.Fatalf("an option that is not one: %d", code)
@@ -478,8 +475,8 @@ func TestPlansRoutes_BothHosts(t *testing.T) {
 	s, hs := tasksServer(t, 3)
 	l := proto.PlanListing{
 		Plans: []proto.OpenPlan{{Session: "d-own", Name: "site · hero", Workspace: "/w", Goal: "launch", Closed: 0, Total: 1, Asks: 1,
-			Steps: []proto.OpenPlanStep{{ID: "1", Title: "Hero", Status: "blocked", BlockedBy: "you", Ask: proto.AskAnswer}}}},
-		Asks: []proto.StepAsk{{ID: "pa1", Session: "d-own", Step: "1", Kind: proto.AskAnswer, Question: "Which?",
+			Steps: []proto.OpenPlanStep{{ID: "1", Title: "Hero", Status: "blocked", BlockedBy: "you", Ask: proto.AskChoose}}}},
+		Asks: []proto.StepAsk{{ID: "pa1", Session: "d-own", Step: "1", Kind: proto.AskChoose, Question: "Which?",
 			Options: []proto.StepAskOption{{Label: "A"}, {Label: "B"}}}},
 	}
 	var mu sync.Mutex
@@ -509,13 +506,10 @@ func TestPlansRoutes_BothHosts(t *testing.T) {
 	for _, a := range got.Asks {
 		switch a.ID {
 		case "pag1":
-			if a.Agent != "fake" || a.SessionID != sid || a.NoFork == "" {
+			if a.Agent != "fake" || a.SessionID != sid {
 				t.Fatalf("the gateway's ask: %+v", a)
 			}
 		case "pa1":
-			if a.NoFork != "" {
-				t.Fatalf("dund's ask: %+v", a)
-			}
 		default:
 			t.Fatalf("an ask: %+v", a)
 		}

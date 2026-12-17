@@ -561,7 +561,6 @@ type Harness struct {
 	settle     settleState   // the delayed end-of-turn report (settle.go)
 	until      untilState    // the stop conditions and their run (until.go)
 	owner      planOwnerMem  // a spawned plan owner's originator and words sent (planspawn.go)
-	askForkMem askForkMem    // an ask's discussion: its ask, read once (askfork.go)
 	pending    pendingState  // the question a restart asks again (replay.go)
 	auto       autoState     // turn origins and the automatic-turn budget (autoturn.go)
 	netWait    netWaitState  // waiting for the network after a turn gave up (netwait.go)

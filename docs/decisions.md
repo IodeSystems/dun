@@ -8892,8 +8892,10 @@ aw4 i_1ma0rwrba00jpkcfb2j31h item 3, i_1ma0ssd3ea1nmnc05gctdc; docs/sessions.md
   again, the step no longer waits, and the ask goes; no separate cancel.
 - **A sub-agent's ask is refused.** The plan and the person are the
   parent's; a child that needs the person says so in its result.
-- **The discussion is a fork with a working copy**, never the owner's
-  files: Carl's "the fork edits a working copy that belongs to the ask".
+- **The discussion is a fork with a working copy** (superseded
+  2026-12-17 by "One ask": the discussion is the asking session's chat),
+  never the owner's files: Carl's "the fork edits a working copy that
+  belongs to the ask".
   Confined by dun's own dispatch (bash only to its dunctl verbs, writes
   only in its folder, no MCP tools), since isolation profiles do not yet
   confine exec.
@@ -9034,7 +9036,8 @@ Tasks must work on a host running dun-acp with no dund.
   folder only when the folder is in no git repository, and never over a
   plan.md the gateway did not write; otherwise the owner reads its plan
   with plan_show, and the file stays in the gateway's home.
-- **An ask's discussion stays dun's.** Its fork is a dun session made from
+- **An ask's discussion stays dun's** (superseded 2026-12-17 by "One
+  ask": no fork, every ask is discussed in its session). Its fork is a dun session made from
   a dun owner's transcript, which is dun's confinement. A non-dun owner's
   ACP log is not that transcript, and no dund may be there to run the
   fork, so its asks have no discussion: the desk says why, and they are
@@ -9321,7 +9324,7 @@ it the users purview? Do they need to delegate it to someone external?"
 - **Plan fields, not a new store**: an outbox item is a `[!]` step
   blocked by you with `outbox: draft|text` (docs/plan-format.md), so it
   is an ask like the others: the same desk, the same answer path, the
-  same fork to discuss it. Reject with an optional reason replaces "Ask
+  same discussion (its session's chat, since "One ask"). Reject with an optional reason replaces "Ask
   for changes" on every kind.
 - **The gate is where the calls are**: the gateway's mcpx path carries
   every MCP call an ACP agent's bash makes, and the desk's answers pass
@@ -9420,3 +9423,66 @@ hosts" above; its other points stand.
   session waits on a schedule (`ScheduledIdle`). The gateway's rows gain
   what dund's had (needs on other plans, a child's owner line, waiting
   on, plans with asks first).
+
+## One ask: four kinds, one store, one answer path (Carl 2026-12-17)
+
+The simplification pass (docs/modes-plan.md). dun had grown six ways to
+ask the person something, each with its own store, card and route: a
+tool's permission prompt, file-access approval, the outbox's approval,
+plan `ask:` steps, clarify asks, and the plan budget's ask. (A watch has
+no approval: it runs unconfined, docs/sessions.md "Watches and
+artifacts"; a loop's gate is a permission prompt the gateway asks of its
+own.) Now:
+
+- **One object, four kinds.** `proto.StepAsk`, of kind `choose` (options
+  and the person's own words, or images), `approve` (a document, or an
+  agent's request to allow), `clarify` (readings with whose call it is, or
+  a plain question), `outbox`. The old six became these: `answer` is a
+  choose of options, `choose` of images is a choose of images, `text` is a
+  clarify with no readings, the budget ask is a choose, a permission or
+  file-access prompt is an approve, a form an agent asks is a clarify.
+  Each kind keeps what it did: the answer words and the owner's message
+  are the same per variant (`plansvc.AnswerWords`, `AnswerCommands`).
+- **It belongs to the session that asked** and is a card in that
+  session's chat, as in the Asks and on the phone. One card component
+  (`desk/src/plans/AskCard.tsx`) with the kind's content; one answer bar.
+- **One answer path.** A kept ask (dund's or the gateway's store,
+  `plansvc.Asks`: the same code on both hosts) is answered by
+  `POST /plans/answer`, whichever surface sends it; the first answer
+  takes it and the rest get 404. A live ask (an agent's request held open
+  now: a permission, a form) is listed by the same route and answered by
+  it with the request's result, through the gateway's one first-answer
+  path (`fromDesk`), which withdraws it from every other desk.
+- **Reject with an optional reason on every kind**, live ones included
+  (a permission's reject option; a form's decline).
+- **Discuss is the asking session's chat.** The fork-to-discuss path
+  (dund's `plan_fork`, its working copy and revisions, the fork's
+  confinement in `harness/askfork.go`, `dunctl plan answer`, the
+  `plan_answer` peer op, `PlanAnswer.Dry`, the replay's fork point,
+  `/plans/fork`) is removed. Its users were the desk's full view (Discuss,
+  the phone's Chat tab and its first message), the Outbox's Discuss, and
+  the fork session itself (`dunctl plan answer`, the confinement and the
+  replay's fold); nothing else. Why: the owner's chat already is the
+  conversation about the ask, and the fork was a second session to make,
+  confine, keep in step and answer through. A revision is now the owner
+  asking again, which replaces the ask on its step.
+- **Migration.** A stored ask of the old words loads as its kind now
+  (`proto.AskKind`, in `OpenAsks`, `Put` and `Engine`) and answers as it
+  did; its fork fields are ignored; the files a fork left are not deleted
+  (each was a session's folder). `--kind answer|text` and a plan's
+  `kind:` still read.
+- **Kept separate, and why.**
+  - *Live asks are not stored.* The agent waits on the request in its
+    turn; it dies with the process, so keeping it would list an ask
+    nobody can answer. It is listed and answered like a kept one.
+  - *The outbox's approvals and text revisions* stay in the gateway
+    (`internal/outbox` Store): it is the publish gate's record (the item
+    id, the approved text or version, used once), and the gate is where
+    the calls are. The gate still checks the approved item's id and its
+    text or version.
+  - *Forms keep their renderer* (`forms/FormCard.tsx`) inside the one
+    card: a form is an agent's schema, and its answer is the form's
+    values.
+  - *`dunctl ask` in the turn* still holds the turn (it is a live ask);
+    a step's ask does not.
+

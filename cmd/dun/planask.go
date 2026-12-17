@@ -17,18 +17,6 @@ import (
 // method goes away.
 var _ harness.PlanAskLink = (*peerLink)(nil)
 
-var _ harness.AskAnswerLink = (*peerLink)(nil)
-
-// AnswerAsk sends an ask's discussion's answer (the person confirmed it)
-// to dund, which delivers it to the owner; with a.Dry, what it would say.
-func (p *peerLink) AnswerAsk(ctx context.Context, a proto.PlanAnswer) (string, error) {
-	rep, err := p.callFor(ctx, proto.PeerRequest{Op: "plan_answer", Answer: &a}, spawnTimeout) // the answer may start the owner
-	if err != nil {
-		return "", err
-	}
-	return rep.Sent, nil
-}
-
 // AskPerson hands an ask on a step to dund, which keeps it for the person.
 func (p *peerLink) AskPerson(ctx context.Context, ask proto.StepAsk) (string, error) {
 	rep, err := p.call(ctx, proto.PeerRequest{Op: "plan_ask", Ask: &ask})

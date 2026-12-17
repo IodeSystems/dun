@@ -383,10 +383,6 @@ func (s *Service) budgetAnswer(principal string, r plansvc.Rec, p proto.PlanAnsw
 	ses.actMu.Lock()
 	b := ses.spend
 	ses.actMu.Unlock()
-	if p.Dry {
-		sent, err := b.DryAnswer(p.Choice)
-		return proto.PlanAnswered{Sent: sent}, err
-	}
 	if err := b.CheckChoice(p.Choice); err != nil {
 		return proto.PlanAnswered{}, err
 	}

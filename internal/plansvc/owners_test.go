@@ -273,9 +273,6 @@ func TestBudget_TripAskAndAnswers(t *testing.T) {
 	if err := b.CheckChoice("more"); err == nil {
 		t.Fatal("not a choice")
 	}
-	if s, err := b.DryAnswer("Add $1"); err != nil || !strings.Contains(s, `you chose "Add $1"`) || b.Paused != PausedBudget {
-		t.Fatalf("dry: %q %v %+v", s, err, b)
-	}
 	add := b
 	out, err := add.Answer("Add $1")
 	if err != nil || out.Stop || add.Limit != 2 || add.Paused != "" || !strings.Contains(out.Message, "the budget is $2 now") {
@@ -324,16 +321,16 @@ func TestParseBudget(t *testing.T) {
 func TestAsks_StoreOutlivesARestart(t *testing.T) {
 	dir := t.TempDir()
 	a := OpenAsks(DirState(dir), dir)
-	k := a.Put("alice", proto.StepAsk{Session: "s1", Step: "2", Kind: proto.AskText, Question: "why?"})
+	k := a.Put("alice", proto.StepAsk{Session: "s1", Step: "2", Kind: proto.AskClarify, Question: "why?"})
 	if k.ID != "pa1" {
 		t.Fatalf("id %q", k.ID)
 	}
-	again := a.Put("alice", proto.StepAsk{Session: "s1", Step: "2", Kind: proto.AskText, Question: "why now?"})
+	again := a.Put("alice", proto.StepAsk{Session: "s1", Step: "2", Kind: proto.AskClarify, Question: "why now?"})
 	if len(a.All()) != 1 || again.ID != "pa2" {
 		t.Fatalf("one ask a step: %+v", a.All())
 	}
 	a.PrincipalOf = func(string) string { return "bob" }
-	id, err := a.KeepAsk(context.Background(), "s9", Ask{Step: "1", Kind: proto.AskText, Question: "q"})
+	id, err := a.KeepAsk(context.Background(), "s9", Ask{Step: "1", Kind: proto.AskClarify, Question: "q"})
 	if err != nil || id != "pa3" {
 		t.Fatalf("keep: %q %v", id, err)
 	}
@@ -398,7 +395,7 @@ type writerFunc func(string, ...proto.Command) error
 func (f writerFunc) WriteCommands(s string, c ...proto.Command) error { return f(s, c...) }
 
 // The answer: the control and the message, through the Writer; kept when
-// they do not go; the version answered copied; the fork told.
+// they do not go; the version answered copied.
 func TestAsks_Answer(t *testing.T) {
 	dir := t.TempDir()
 	a := OpenAsks(DirState(dir), dir)
@@ -416,18 +413,14 @@ func TestAsks_Answer(t *testing.T) {
 	if _, ok := a.Get("alice", k.ID); !ok {
 		t.Fatal("kept")
 	}
-	if got, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes, Dry: true}, AnswerTo{Writer: fail}); err != nil || got.Sent != "step 3: you approved draft.md" {
-		t.Fatalf("dry: %+v %v", got, err)
-	}
 	var sent []proto.Command
-	var told string
-	r.Fork = "f1"
-	a.Update(k.ID, func(x *Rec) { x.Fork = "f1" })
 	planDir := filepath.Join(dir, "s1.plan")
+	if err := os.WriteFile(doc, []byte("v2, edited after the ask"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	got, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{
-		Writer:   writerFunc(func(s string, c ...proto.Command) error { sent = append(sent, c...); return nil }),
-		PlanDir:  func(string) string { return planDir },
-		TellFork: func(fork, text string) { told = fork + ": " + text },
+		Writer:  writerFunc(func(s string, c ...proto.Command) error { sent = append(sent, c...); return nil }),
+		PlanDir: func(string) string { return planDir },
 	})
 	if err != nil || !strings.HasPrefix(got.Sent, "step 3: you approved draft.md (the version answered: ") {
 		t.Fatalf("answered: %+v %v", got, err)
@@ -443,19 +436,20 @@ func TestAsks_Answer(t *testing.T) {
 	if u := sent[1].Payload.(*proto.User); !strings.Contains(u.Content, "[plan ask] step 3") || !strings.Contains(u.Content, "The text as the person saw it:\n\nv1") {
 		t.Fatalf("message: %q", u.Content)
 	}
-	if !strings.HasPrefix(told, "f1: [ask discussion] The ask is closed") {
-		t.Fatalf("fork: %q", told)
-	}
 	if _, ok := a.Get("alice", k.ID); ok {
 		t.Fatal("gone once answered")
 	}
-	if _, err := os.Stat(filepath.Join(planDir, "answers", k.ID+"-r0-draft.md")); err != nil {
-		t.Fatal(err)
+	if b, err := os.ReadFile(filepath.Join(planDir, "answers", k.ID+"-r0-draft.md")); err != nil || string(b) != "v1" {
+		t.Fatalf("the version answered is the one shown: %q %v", b, err) // not the file as it is now
+	}
+	// A second answer, from another surface, finds it gone.
+	if _, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{Writer: fail}); !errors.Is(err, ErrNoAsk) {
+		t.Fatalf("answered twice: %v", err)
 	}
 }
 
 func TestAnswerWords(t *testing.T) {
-	ans := proto.StepAsk{Kind: proto.AskAnswer, Options: []proto.StepAskOption{{Label: "A"}, {Label: "B"}}}
+	ans := proto.StepAsk{Kind: proto.AskChoose, Options: []proto.StepAskOption{{Label: "A"}, {Label: "B"}}}
 	if w, err := AnswerWords(ans, proto.PlanAnswer{Choice: "B", Note: "fine"}); err != nil || w != `you chose "B", and wrote: fine` {
 		t.Fatalf("%q %v", w, err)
 	}
@@ -470,9 +464,59 @@ func TestAnswerWords(t *testing.T) {
 	if w, _ := AnswerWords(ans, proto.PlanAnswer{Reject: true, Note: "neither"}); w != "you rejected it: neither" {
 		t.Fatalf("reject with a reason: %q", w)
 	}
+	// A choose of images is picked by index; of options, by label.
 	p := 1
-	if w, _ := AnswerWords(proto.StepAsk{Kind: proto.AskChoose, Picks: []string{"/a.png", "/b.png"}, Rev: 2}, proto.PlanAnswer{Pick: &p}); w != "you chose image 2 of 2 (revision 2), b.png" {
+	imgs := proto.StepAsk{Kind: proto.AskChoose, Picks: []string{"/a.png", "/b.png"}}
+	if w, _ := AnswerWords(imgs, proto.PlanAnswer{Pick: &p}); w != "you chose image 2 of 2, b.png" {
 		t.Fatalf("%q", w)
+	}
+	if _, err := AnswerWords(imgs, proto.PlanAnswer{Choice: "A"}); err == nil {
+		t.Fatal("images are picked, not named")
+	}
+	if m := AnswerCommands(Rec{StepAsk: imgs}, "w", "", proto.PlanAnswer{Pick: &p})[1].Payload.(*proto.User).Content; !strings.Contains(m, "use the version given") {
+		t.Fatalf("an image's: %s", m)
+	}
+	if m := AnswerCommands(Rec{StepAsk: ans}, "w", "", proto.PlanAnswer{Choice: "A"})[1].Payload.(*proto.User).Content; !strings.HasSuffix(m, "carry on with it.") {
+		t.Fatalf("an option's: %s", m)
+	}
+	// A clarify with no readings is a plain question: the person's words.
+	plain := proto.StepAsk{Kind: proto.AskClarify}
+	if w, err := AnswerWords(plain, proto.PlanAnswer{Note: "Tuesday"}); err != nil || w != "you answered: Tuesday" {
+		t.Fatalf("%q %v", w, err)
+	}
+	if _, err := AnswerWords(plain, proto.PlanAnswer{}); err == nil {
+		t.Fatal("no words")
+	}
+}
+
+// An ask kept before the four kinds (answer, text; a fork's fields) still
+// loads, reads as its kind now, and answers as it did.
+func TestAsks_OldKindsMigrate(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"next": 2, "asks": [
+	  {"owner": "alice", "rev_hash": "abc", "id": "pa1", "session": "s1", "step": "1", "kind": "answer", "question": "Which?",
+	   "options": [{"label": "A"}, {"label": "B"}], "recommend": "B", "fork": "f9", "work": "/x/asks/pa1", "rev": 2},
+	  {"owner": "alice", "id": "pa2", "session": "s1", "step": "2", "kind": "text", "question": "Why?"}
+	]}`
+	if err := os.WriteFile(filepath.Join(dir, AsksState), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := OpenAsks(DirState(dir), dir)
+	r1, ok1 := a.Get("alice", "pa1")
+	r2, ok2 := a.Get("alice", "pa2")
+	if !ok1 || !ok2 || r1.Kind != proto.AskChoose || r2.Kind != proto.AskClarify {
+		t.Fatalf("kinds: %+v %+v", r1, r2)
+	}
+	var sent []proto.Command
+	to := AnswerTo{Writer: writerFunc(func(_ string, c ...proto.Command) error { sent = append(sent, c...); return nil })}
+	if got, err := a.Answer("alice", r1, proto.PlanAnswer{ID: "pa1", Choice: "B"}, to); err != nil || got.Sent != `step 1: you chose "B"` {
+		t.Fatalf("the old answer ask: %+v %v", got, err)
+	}
+	if got, err := a.Answer("alice", r2, proto.PlanAnswer{ID: "pa2", Note: "because"}, to); err != nil || got.Sent != "step 2: you answered: because" {
+		t.Fatalf("the old text ask: %+v %v", got, err)
+	}
+	if len(sent) != 4 || a.Put("alice", proto.StepAsk{Session: "s1", Step: "3", Kind: "answer", Question: "q"}).Kind != proto.AskChoose {
+		t.Fatalf("sent %d", len(sent))
 	}
 }
 
@@ -691,12 +735,12 @@ func TestOverviewMarkdown(t *testing.T) {
 				{Step: "2", Title: "Copy", Status: "todo", Move: proto.MoveSomeone, Worker: "s7", Parent: "s1#1"}}},
 		{Session: "s2", Name: "b", Goal: "mail", Total: 1, Paused: PausedBudget, Spend: &sp, Budget: 2, Asks: 1},
 		{Session: "s3", Name: "c", Goal: "local", Total: 1, SpendUnknown: true},
-	}, Asks: []proto.StepAsk{{ID: "pa1", Session: "s2", Step: proto.BudgetStep, Kind: proto.AskAnswer, Question: "go on?",
+	}, Asks: []proto.StepAsk{{ID: "pa1", Session: "s2", Step: proto.BudgetStep, Kind: proto.AskChoose, Question: "go on?",
 		Options: []proto.StepAskOption{{Label: "Add $2"}}}}}
 	md := OverviewMarkdown(l)
 	if !strings.Contains(md, "## s1 a\nship · 0 of 2 steps closed · queued") || !strings.Contains(md, "- 1 [todo] Build") ||
 		!strings.Contains(md, "paused · $0.50 of $2") || !strings.Contains(md, "local · 0 of 1 steps closed · spend unknown") ||
-		!strings.Contains(md, "- pa1 (s2 step budget, answer): go on?") || strings.Contains(strings.ToLower(md), "task") ||
+		!strings.Contains(md, "- pa1 (s2 step budget, choose): go on?") || strings.Contains(strings.ToLower(md), "task") ||
 		!strings.Contains(md, "Tracked:\n- Build it (step 1, todo): agent's move · worked by child 2\n- Copy (step 2, todo): someone's move · worked by s7 · under s1#1\n") {
 		t.Fatalf("%s", md)
 	}

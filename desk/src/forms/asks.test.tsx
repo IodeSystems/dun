@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyNotes, newSession, type Ask } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
-import { AskCard, permissionOrder } from "../tiles/SessionTile";
+import { PermissionCard as AskCard, permissionOrder } from "../plans/AskCard";
 import { FormCard, singleChoice } from "./FormCard";
 import { Answered } from "./ChoiceList";
 import { formOf } from "./form";
