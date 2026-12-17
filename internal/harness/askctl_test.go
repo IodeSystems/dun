@@ -2,15 +2,18 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/iodesystems/agentkit/agent"
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
@@ -361,5 +364,80 @@ func TestAsk_ToldAsAskUser(t *testing.T) {
 	if len(items) != 4 || items[0].Tool != "ask_user" || items[0].Args["question"] != "Which db?" ||
 		items[1].Tool != "ask_user" || items[2].Tool != "exec" || items[3].Tool != "exec" {
 		t.Errorf("history: %+v", items)
+	}
+}
+
+// carlAsk is the call Carl's session stood on (2026-12-17): --detail per
+// option, --recommend, commas inside the quotes.
+const carlAsk = `dunctl ask "Which repos should get a Makefile and bin/doctor so an Ubuntu Docker image with Go installed can bring them up?" --option "samapi, tileapi and chromeapi" --detail "pros: all three get make doctor / make dev; cons: three repos to write and verify; risk: none." --option "samapi only" --detail "pros: smallest change; cons: tileapi and chromeapi stay without a Makefile." --recommend "samapi, tileapi and chromeapi"`
+
+// Carl's call is plain dunctl ask: answered in this process (no socket),
+// asked with its details and recommendation, and told to clients as
+// ask_user; over the socket (dunctl inside a longer command) the same
+// params ask the same question.
+func TestAsk_CarlsCall(t *testing.T) {
+	w, ok := askWords(carlAsk)
+	if !ok || len(w) != 13 || w[4] != "samapi, tileapi and chromeapi" || w[12] != "samapi, tileapi and chromeapi" {
+		t.Fatalf("words %q %v", w, ok)
+	}
+	h, got := askHarness(t, "samapi only")
+	if out := fileCall(t, h, "bash", map[string]any{"command": carlAsk}); out != "samapi only\n" {
+		t.Errorf("in-process output %q", out)
+	}
+	opts := []string{"samapi, tileapi and chromeapi", "samapi only"}
+	if len(*got) != 1 || !reflect.DeepEqual((*got)[0].opts, opts) || !reflect.DeepEqual((*got)[0].rec, opts[:1]) ||
+		len((*got)[0].extra.Details) != 2 || !strings.HasPrefix((*got)[0].extra.Details[1], "pros: smallest change;") {
+		t.Fatalf("asked %+v", *got)
+	}
+	args, ok := h.askClient("bash", `{"command":`+strconv.Quote(carlAsk)+`}`)
+	if !ok || !reflect.DeepEqual(args["options"], opts) || len(args["details"].([]string)) != 2 {
+		t.Errorf("told as %v %v", args, ok)
+	}
+	_, params, _, _, err := ctl.Parse(w[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, msg := ctlCall(t, h, h.control.token, "ask", params); msg != "" || out != "samapi only" || len(*got) != 2 {
+		t.Errorf("socket: %q %q %+v", out, msg, *got)
+	}
+}
+
+// dund's snapshot reads history from the file (SessionHistory, no
+// harness): a lone dunctl ask in flight is told as ask_user there too, as
+// the live event told it; one that asked no one stays bash.
+func TestAsk_FileHistoryAsAskUser(t *testing.T) {
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	st, err := openSessionStore(sf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(id, cmd string) agent.Entry {
+		b, _ := json.Marshal(map[string]any{"command": cmd})
+		return agent.Entry{ID: "e" + id, Kind: agent.KindToolCall, ToolName: "bash", ToolCallID: id, Content: string(b), CreatedAt: int64(len(id))}
+	}
+	for _, e := range []agent.Entry{
+		{ID: "u", Kind: agent.KindUser, Content: "go", CreatedAt: 0},
+		call("c1", `dunctl ask "Which?" --option a --option b --recommend a`),
+		{ID: "r1", Kind: agent.KindToolResult, ToolName: "bash", ToolCallID: "c1", Content: "dunctl ask: no one to ask: …\n[exit: status 1]", CreatedAt: 3},
+		call("c22", carlAsk), // in flight: no result
+	} {
+		if err := st.Append(context.Background(), "dun", e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items := SessionHistory(sf)
+	var tools []string
+	for _, it := range items {
+		if it.Kind == "tool_call" {
+			tools = append(tools, it.Tool)
+		}
+	}
+	if !reflect.DeepEqual(tools, []string{"exec", "ask_user"}) {
+		t.Fatalf("calls told as %v: %+v", tools, items)
+	}
+	last := items[len(items)-1]
+	if last.Args["question"] != "Which repos should get a Makefile and bin/doctor so an Ubuntu Docker image with Go installed can bring them up?" ||
+		!reflect.DeepEqual(last.Args["recommended"], []string{"samapi, tileapi and chromeapi"}) {
+		t.Errorf("args %+v", last.Args)
 	}
 }

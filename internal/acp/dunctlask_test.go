@@ -2,6 +2,7 @@ package acp
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,5 +99,40 @@ func TestDunctlAsk_Elicitation(t *testing.T) {
 		if a := answerSent(t, r); a.Value != want || a.AskID != "a1" {
 			t.Fatalf("multi=%v answer %+v", multi, a)
 		}
+	}
+}
+
+// Carl's dunctl ask (2026-12-17; harness TestAsk_CarlsCall): options with
+// commas, a detail each, one recommended. The form has the options as
+// they are, the recommended one its default, the details in _meta and in
+// the field's description; the pick goes back whole, comma and all.
+func TestDunctlAsk_CarlsCall(t *testing.T) {
+	r := newRigCaps(t, formCaps)
+	opts := []string{"samapi, tileapi and chromeapi", "samapi only"}
+	r.ed.elicit = accept(map[string]sdk.ElicitationContentValue{fieldAnswer: strVal(opts[0])})
+	r.ed.elicited = make(chan sdk.CreateElicitationRequest, 1)
+	q := "Which repos should get a Makefile and bin/doctor so an Ubuntu Docker image with Go installed can bring them up?"
+	ask := &proto.Ask{AskID: "a1", CallID: "c1", Question: q, Options: opts, Recommended: opts[0], RecommendedAll: opts[:1], Skip: true,
+		Details: []string{"pros: all three get make doctor / make dev; cons: three repos to write and verify; risk: none.",
+			"pros: smallest change; cons: tileapi and chromeapi stay without a Makefile."}}
+	tc := &proto.ToolCall{CallID: "c1", Tool: "ask_user", Args: map[string]any{"question": q, "options": opts}}
+	sid := r.newSession()
+	r.prompt(sid, "go")
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "go"}, &proto.Turn{Kind: "user"}, tc,
+		ask, &proto.TurnState{Phase: proto.PhaseWaitingAnswer, Ask: ask})
+	var got sdk.CreateElicitationRequest
+	select {
+	case got = <-r.ed.elicited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no elicitation/create")
+	}
+	s := got.Form.RequestedSchema.Properties[fieldAnswer].String
+	if s == nil || !slices.Equal(s.Enum, opts) || s.Default == nil || *s.Default != opts[0] ||
+		s.Description == nil || !strings.Contains(*s.Description, "samapi only: pros: smallest change;") {
+		t.Fatalf("field %+v", s)
+	}
+	if a := answerSent(t, r); a.Value != opts[0] || a.AskID != "a1" {
+		t.Fatalf("answer %+v", a)
 	}
 }

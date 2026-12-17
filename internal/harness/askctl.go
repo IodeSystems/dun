@@ -241,7 +241,7 @@ func (h *Harness) askHandler(srv *ctl.Server) {
 		}
 		ch.self.asked()
 		ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dunctl agent tell %s \"…\"", ch.cfg.Step, ch.self.num, q, ch.cfg.Step))
-		return text("Asked. End your turn now: the answer arrives as your next message."), nil
+		return text(askedParent + ": the answer arrives as your next message."), nil
 	})
 }
 
@@ -319,7 +319,18 @@ func askCall(args string) ([]string, bool) {
 // plain `dunctl ask`, that asks nothing (help, a parse error, a question
 // checkAsk refuses, no one to ask), or a child's.
 func (h *Harness) askClient(tool, rawArgs string) (map[string]any, bool) {
-	if clientToolName(tool, nil, "") != "exec" || h.isChild() || h.askFunc() == nil || h.autoRound() {
+	if h.isChild() || h.askFunc() == nil || h.autoRound() {
+		return nil, false
+	}
+	return askArgs(tool, rawArgs)
+}
+
+// askArgs is askClient's reading of the call alone, for a history read
+// with no harness (SessionHistory: dund's snapshot) or after the fact: a
+// plain `dunctl ask` fit to show, as ask_user's args. Who could be asked
+// then is told by the call's result (askRefused).
+func askArgs(tool, rawArgs string) (map[string]any, bool) {
+	if clientToolName(tool, nil, "") != "exec" {
 		return nil, false
 	}
 	words, ok := askCall(rawArgs)
@@ -354,6 +365,18 @@ func (h *Harness) askClient(tool, rawArgs string) (map[string]any, bool) {
 	}
 	return args, true
 }
+
+// askRefused reports whether a lone `dunctl ask` call's result says it
+// asked no one: askRun's refusal (no one to ask, a round dun added) or a
+// sub-agent's question sent to its parent. Such a call stays bash in
+// history, as it was live.
+func askRefused(result string) bool {
+	r := strings.TrimSpace(result)
+	return strings.HasPrefix(r, ctl.Cmd+" ask: ") || strings.HasPrefix(r, askedParent)
+}
+
+// askedParent starts a sub-agent's `dunctl ask` result.
+const askedParent = "Asked. End your turn now"
 
 // askWords splits a command into words as sh would, for a plain
 // command only: single and double quotes and backslash escapes. Anything
