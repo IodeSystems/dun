@@ -26,12 +26,13 @@ import { navModel, type NavSession } from "../nav/model";
 import { StatusIcon } from "../nav/SessRows";
 import { jobTime } from "./composer";
 import { InstallDun } from "../agents/Agents";
+import { agentNoZdr } from "../agents/zdr";
 import { CopyCommand, InstallLine, useUpdates, type Updates } from "./Updates";
 import { ModelSetup } from "./ModelSetup";
 import { addressOf, hideAgent, hostFacts, hostSections, lastKnown, mcpWhere, mcpWords, reachWords, remember, rowName, sessionMeta, upgradeHost, upgradeWorkLine, uptimeText, type AgentRow, type HostFacts } from "./hostwin";
 import type { HostInfo } from "../hosts";
 import { openShare, openUse, useShares } from "./Shares";
-import { bless, hostTerms, mcpRows, offeredRows, providerRows, type HostProvider, type ShareRow, type ZdrTerms } from "./shares";
+import { bless, blessAgent, hostTerms, mcpRows, offeredRows, providerRows, type HostProvider, type ShareRow, type ZdrTerms } from "./shares";
 import { isolationLine, isolationWords, type Isolation } from "./hostsec";
 
 /** A /host provider row's ZDR answer; undefined from a /host that does not say. */
@@ -420,13 +421,42 @@ function AgentLine({ h, r, u, phone, disabled, onFacts }: { h: HostInfo; r: Agen
       .finally(() => setBusy(false));
   };
   const shown = !r.hidden;
+  // An agent other than dun: its no-ZDR mark, and Bless (asked first, in
+  // the row: Cancel left, Bless right) or Unbless (at once).
+  const z = agentNoZdr(r.a);
+  const [asking, setAsking] = useState(false);
+  const doBless = (on: boolean) => {
+    setBusy(true);
+    blessAgent(h.name, r.a.name, on)
+      .then(() => {
+        setAsking(false);
+        return store.refreshHosts();
+      })
+      .catch((e) => store.toast(`${r.what} on ${h.name}: ${(e as Error).message}`))
+      .finally(() => setBusy(false));
+  };
+  if (asking && z)
+    return (
+      <li className="hwRow hwBlessAsk" role="alertdialog" aria-label={`Bless ${r.what}`}>
+        <span className="hwT">Bless {r.what}: it starts without asking, without zero data retention, marked "no ZDR · blessed".</span>
+        <span className="hwActs">
+          <button type="button" className="hwShare shown" onClick={() => setAsking(false)}>
+            Cancel
+          </button>
+          <button type="button" className="hwShare shown primary" disabled={busy} onClick={() => doBless(true)}>
+            Bless
+          </button>
+        </span>
+      </li>
+    );
   return (
     <li className={"hwAg" + (r.hidden ? " off" : "")}>
       <div className="hwR">
         <IconAgent />
         <span className="hwT" title={[r.a.label, r.a.path].filter(Boolean).join("\n")}>
           {phone ? r.what.replace(/^dun /, "") : r.what}
-          {!phone && (r.where || r.hidden) && <i> · {[r.where, r.hidden && "hidden"].filter(Boolean).join(" · ")}</i>}{" "}
+          {!phone && (r.where || r.hidden) && <i> · {[r.where, r.hidden && "hidden"].filter(Boolean).join(" · ")}</i>}
+          {z && <span className="cNoZdr"> · {z.mark}</span>}{" "}
           <button className={"hwStar" + (r.default ? " on" : "")} disabled={disabled || busy || r.hidden} onClick={star} aria-pressed={r.default} aria-label={r.default ? `${r.what}: New session starts with it` : `Make ${r.what} the default`} title={r.default ? "New session starts with it" : r.hidden ? "Show it first" : "Make it the default"}>
             ★
           </button>
@@ -440,6 +470,17 @@ function AgentLine({ h, r, u, phone, disabled, onFacts }: { h: HostInfo; r: Agen
             !phone && r.sessions > 0 && `${r.sessions} session${r.sessions === 1 ? "" : "s"}`
           )}
         </span>
+        {z && (
+          <button
+            className="hwShare"
+            disabled={disabled || busy}
+            onClick={() => (z.blessed ? doBless(false) : setAsking(true))}
+            aria-label={`${z.blessed ? "Unbless" : "Bless"} ${r.what}`}
+            title={z.blessed ? "Back to the normal rules: each start is asked about first" : "Let it start without asking, without ZDR"}
+          >
+            {z.blessed ? "Unbless" : "Bless"}
+          </button>
+        )}
         <button className={"hwTg" + (shown ? " on" : "")} role="switch" aria-checked={shown} disabled={disabled || busy || (r.default && shown)} onClick={flip} aria-label={`${r.what} in New session`} title={shown ? (r.default ? "The default is always offered: star another to hide it" : "Shown: New session offers it") : "Hidden: New session does not offer it; its sessions stay"} />
       </div>
       {upd && <InstallLine x={upd} u={u} />}

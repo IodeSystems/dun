@@ -234,7 +234,7 @@ function ProfilesSection({ host, p, onSet }: { host: string; p: Profiles; onSet:
         <li key={r.agent + "/" + r.session} className="hwRunRow">
           <span className="hwT">{r.title || r.session}</span>
           <span className="hwM">
-            {r.profile}
+            {r.external ? `${r.agent} · no profile` : r.profile}
             {r.below ? " · below the minimum" : " · widened"}
             {r.by ? ` · confirmed by ${r.by}${r.method ? ` (${r.method})` : ""}` : " · not confirmed: started before the minimum"}
           </span>

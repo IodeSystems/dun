@@ -3,7 +3,9 @@
 // below the host's minimum, or a running session widened. One Approve
 // (the passkey or the code), at the session's host; its request goes with
 // the session/new or the set_config_option. Cancel on the left, the action
-// on the right.
+// on the right. An agent other than dun carries no profile: its start under
+// a minimum is a loosening to none (externalWords), and when it is asked
+// about without ZDR too, this one approval answers both (FolderPicker).
 
 import { useMemo } from "react";
 import { Approve } from "./relay/Approve";
@@ -19,6 +21,8 @@ export function ProfileConfirm({
   p,
   onConfirmed,
   onCancel,
+  words: said,
+  action,
 }: {
   host: string;
   agent: string;
@@ -30,6 +34,10 @@ export function ProfileConfirm({
   p: Profiles;
   onConfirmed: (request: string) => void;
   onCancel: () => void;
+  /** What the person reads, in place of loosenWords' (an agent other than dun, which carries no profile). */
+  words?: string;
+  /** The primary button's words, in place of "Start at …". */
+  action?: string;
 }) {
   const request = useMemo(newRequest, [host, agent, session, name]);
   if (!p.system) {
@@ -39,11 +47,11 @@ export function ProfileConfirm({
   const min = nameOf(p.effective);
   const { ref, hash } = refOf(p, name);
   const fromRef = from ? refOf(p, from).ref : "";
-  const words = loosenWords(name, min, from);
+  const words = said ?? loosenWords(name, min, from);
   return (
     <Approve
       ask={loosenAsk(p, { request, agent, session, profile: ref, hash, from: fromRef || undefined, minimum: refOf(p, min).ref || undefined, summary: words })}
-      action={session ? `Widen to ${name}` : `Start at ${name}`}
+      action={action ?? (session ? `Widen to ${name}` : `Start at ${name}`)}
       at={at}
       onCancel={onCancel}
       onDone={() => onConfirmed(request)}

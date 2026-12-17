@@ -81,6 +81,10 @@ type Server struct {
 	// profiles is the isolation profiles' minimum and confirmations
 	// (profiles.go); nil: none (EnableProfiles).
 	profiles *profileGate
+	// agentBlessed says whether the person blessed an agent other than
+	// dun for starting without zero data retention (externalagent.go);
+	// nil: no check (EnableAgentData).
+	agentBlessed func(id string) bool
 	// TrustRoot is where the machine's unit files are read from ("" is
 	// /): tests point it at a fake root.
 	TrustRoot string
@@ -308,6 +312,12 @@ type AgentInfo struct {
 	// Hidden: the person hid it from New session and the switcher
 	// (hostinfo.go); it is still served, for its sessions.
 	Hidden bool `json:"hidden,omitempty"`
+	// NoZDR is an agent other than dun's mark (externalagent.go): "no
+	// ZDR" (a start is asked about first) or "no ZDR · blessed" (Blessed:
+	// it starts unasked). Warn is what the question says.
+	NoZDR   string `json:"noZdr,omitempty"`
+	Blessed bool   `json:"blessed,omitempty"`
+	Warn    string `json:"warn,omitempty"`
 }
 
 // agentsAnswer is /agents' answer.
@@ -346,6 +356,9 @@ func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 		info := AgentInfo{Name: a.Name, Running: len(a.procs) > 0}
 		if a.initRes != nil {
 			info.Init = withLoadSession(a.initRes)
+		}
+		if info.NoZDR, info.Blessed = a.noZDROf(); info.NoZDR != "" { // externalagent.go
+			info.Warn = agentZDRWarn(a.titleOf())
 		}
 		a.mu.Unlock()
 		info.Dun = dunModelStatus(a.cfg)

@@ -95,6 +95,18 @@ type DunConfig struct {
 	// schema (harness/titleforuser.go); unset is on. A provider's own
 	// title_for_user wins over it; DUN_TITLE_FOR_USER=0 or 1 over both.
 	TitleForUser *bool `json:"title_for_user,omitempty"`
+	// BlessedAgents are the ACP agents other than dun (Claude Code, Codex,
+	// any agent dun-acp starts), by dun-acp's id for them (its
+	// /a/<id>/acp), that the person blessed: starting one is a model pick
+	// that cannot honour zero data retention (docs/dun-acp.md "The data
+	// policy"), and a blessed one starts without asking, marked "no ZDR ·
+	// blessed". blessed_models' list, for agents.
+	BlessedAgents []string `json:"blessed_agents,omitempty"`
+}
+
+// AgentBlessed says the person blessed the ACP agent id (BlessedAgents).
+func (c DunConfig) AgentBlessed(id string) bool {
+	return id != "" && slices.Contains(c.BlessedAgents, id)
 }
 
 // Facet is one model role: the saved provider (ProviderConfig.Name) that
@@ -190,6 +202,20 @@ type ProviderConfig struct {
 	// gateway.go). Set from the host's provider settings (ProviderOp
 	// gateway, the gateway's /setup-model).
 	Gateway string `json:"gateway,omitempty"`
+}
+
+// applyBlessAgent is bless and unbless of an ACP agent other than dun.
+func applyBlessAgent(cfg *DunConfig, id string, on bool) string {
+	cfg.BlessedAgents = slices.DeleteFunc(cfg.BlessedAgents, func(a string) bool { return a == id })
+	if on {
+		cfg.BlessedAgents = append(cfg.BlessedAgents, id)
+		slices.Sort(cfg.BlessedAgents)
+		return id + ": blessed · starts without asking, without zero data retention, marked \"no ZDR · blessed\""
+	}
+	if len(cfg.BlessedAgents) == 0 {
+		cfg.BlessedAgents = nil
+	}
+	return id + ": not blessed · each start of it is asked about first (it can't honour zero data retention)"
 }
 
 // ProviderList returns the logged-in providers. A config from before
@@ -321,6 +347,9 @@ type ProviderOp struct {
 	// Gateway is gateway's value for the provider Name: "corrallm",
 	// "provider-fields", or "" none (ProviderConfig.Gateway).
 	Gateway string `json:"gateway,omitempty"`
+	// Agent is bless's and unbless's ACP agent, by dun-acp's id for it,
+	// in place of a provider (Name is then empty): BlessedAgents.
+	Agent string `json:"agent,omitempty"`
 }
 
 // applyBless is bless and unbless on cfg: the provider name, or one of its
@@ -394,6 +423,19 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 		return applyReset(cfg, op.Facet)
 	case op.Op == "effort":
 		return applyTierEffort(cfg, op.Facet, op.Effort)
+	case (op.Op == "bless" || op.Op == "unbless") && strings.TrimSpace(op.Agent) != "":
+		id := strings.TrimSpace(op.Agent)
+		if name != "" {
+			return "", errors.New("bless a provider (name) or an agent (agent), not both")
+		}
+		if strings.ContainsAny(id, " \t/") {
+			return "", errors.New("an agent id is one word")
+		}
+		msg := applyBlessAgent(&cfg, id, op.Op == "bless")
+		if err := SaveConfig(cfg); err != nil {
+			return "", fmt.Errorf("failed to save config: %w", err)
+		}
+		return msg, nil
 	}
 	if name == "" || strings.ContainsAny(name, " \t") {
 		return "", errors.New("a provider name is one word")

@@ -7,6 +7,7 @@
 
 import { agentLabel, agentsOf, progressText, splitLabel, type AgentInfo, type HostInfo } from "../hosts";
 import * as store from "../store";
+import { agentNoZdr, withMark } from "./zdr";
 import "./agents.css";
 
 /** The agent picker: every agent on the host, the default first, each with its label. */
@@ -17,6 +18,7 @@ export function AgentChoice({ h, value, onChange, id }: { h: HostInfo | undefine
     return (
       <span className="agChosen" title={agents[0].path ?? agents[0].name}>
         <AgentName a={agents[0]} /> <span className="muted">@ {h?.name}</span>
+        {agentNoZdr(agents[0]) && <span className="cNoZdr small">{agentNoZdr(agents[0])!.mark}</span>}
       </span>
     );
   }
@@ -24,7 +26,7 @@ export function AgentChoice({ h, value, onChange, id }: { h: HostInfo | undefine
     <select id={id} className="agSelect" value={value} onChange={(e) => onChange(e.target.value)} aria-label={`Agent on ${h?.name}`}>
       {agents.map((a) => (
         <option key={a.name} value={a.name} title={a.path}>
-          {agentLabel(a)}
+          {withMark(agentLabel(a), a)}
           {a.default ? " — default" : ""}
         </option>
       ))}
@@ -135,5 +137,25 @@ export function Failures({ h }: { h: HostInfo }) {
         ))}
       </ul>
     </details>
+  );
+}
+
+/** The question before an agent without zero data retention starts (zdr.ts): its warning, then Deny on the left and Allow for this session, Allow once (the primary) on the right, as a model approval's. */
+export function AgentZdrAsk({ warn, onAnswer }: { warn: string; onAnswer: (a: "deny" | "once" | "session") => void }) {
+  return (
+    <div className="approve" role="alertdialog" aria-label="Without zero data retention">
+      <p>{warn}. Start it?</p>
+      <div className="sysButtons">
+        <button type="button" onClick={() => onAnswer("deny")}>
+          Deny
+        </button>
+        <button type="button" onClick={() => onAnswer("session")}>
+          Allow for this session
+        </button>
+        <button type="button" className="primary" autoFocus onClick={() => onAnswer("once")}>
+          Allow once
+        </button>
+      </div>
+    </div>
   );
 }

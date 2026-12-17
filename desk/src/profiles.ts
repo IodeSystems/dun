@@ -26,6 +26,8 @@ export interface ProfileRow {
   title?: string;
   profile: string;
   below: boolean;
+  /** An agent other than dun: it carries no profile. */
+  external?: boolean;
   by?: string;
   method?: string;
   at?: string;
@@ -130,6 +132,12 @@ export function minimumAsk(p: Profiles, which: "system" | "host", name: string):
 export function loosenWords(name: string, min: string, from?: string): string {
   if (from) return `Widen this session from ${from} to ${name}. Its commands and sub-agents get what ${name} allows.`;
   return `Start this session at ${name}, below this host's minimum (${min}). It goes to History.`;
+}
+
+/** The words of starting an agent other than dun under a minimum (it carries no profile), and of its start without zero data retention too when zdrWarn is given: one approval answers both. */
+export function externalWords(agent: string, min: string, zdrWarn?: string): string {
+  const head = `Start ${agent} with no isolation profile, below this host's minimum (${min}): an agent other than dun carries none.`;
+  return zdrWarn ? `${head} ${zdrWarn}. Your approval answers both, for this start. It goes to History.` : `${head} It goes to History.`;
 }
 
 /** The session's profile option (dun's, category _profile). */

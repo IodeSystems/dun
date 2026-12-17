@@ -29,6 +29,13 @@ export interface AgentInfo {
   /** The person hid it from New session and the switcher (its host's window;
    * internal/acpgw/hostinfo.go). Still served: its sessions stay. */
   hidden?: boolean;
+  /** An agent other than dun (Claude Code, Codex): "no ZDR", or "no ZDR ·
+   * blessed" (blessed: it starts unasked). Its start is a pick without zero
+   * data retention (internal/acpgw/externalagent.go; agents/zdr.ts). warn
+   * is what the question says. */
+  noZdr?: string;
+  blessed?: boolean;
+  warn?: string;
 }
 
 /** A program found on a host that did not answer as an ACP agent. */

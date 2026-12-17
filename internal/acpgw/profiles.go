@@ -19,7 +19,9 @@ package acpgw
 // "<request>"}; a session/set_config_option of configId "profile" carries
 // the approval in its _meta.dun.profileApproval. Without one, a loosening
 // is refused with codeProfileConfirm and data saying what to confirm.
-// Another agent's sessions carry no profile: the gate is dun's.
+// Another agent's sessions (Claude Code, Codex: externalagent.go) carry
+// no profile, the loosest: under a minimum, starting one is a loosening to
+// none, confirmed the same way, and listed the same way.
 
 import (
 	"bufio"
@@ -225,8 +227,12 @@ func (s *session) profileOf() isoprofile.Stamp {
 // session a change is of. a.mu is held.
 func (a *Agent) gateProfile(c peer, m msg, s *session) (msg, *isoprofile.Confirmed, bool) {
 	g := a.profiles
-	if g == nil || !(a.isDun() || isDunAgent(a.cfg)) {
+	if g == nil {
 		return m, nil, true
+	}
+	external := a.external() // externalagent.go: its profile is none
+	if external && m.method() != "session/new" {
+		return m, nil, true // it has no profile option to change
 	}
 	p, d := dunMeta(m["params"])
 	min := g.minimum()
@@ -237,7 +243,9 @@ func (a *Agent) gateProfile(c peer, m msg, s *session) (msg, *isoprofile.Confirm
 	switch m.method() {
 	case "session/new":
 		ref := rawStr(d["profile"])
-		if ref == "" {
+		if external {
+			want = isoprofile.None // whatever it was asked: it runs at none
+		} else if ref == "" {
 			want = min.Effective() // new sessions start at the minimum
 			if !isoprofile.IsNone(want) {
 				d["profile"], _ = json.Marshal(isoprofile.Ref(want))
@@ -290,6 +298,9 @@ func (a *Agent) gateProfile(c peer, m msg, s *session) (msg, *isoprofile.Confirm
 		if sid != "" && !min.Needs(want) {
 			what = "wider than the session's " + isoprofile.Name(from)
 		}
+		if external {
+			return refuse(fmt.Sprintf("%s carries no isolation profile, %s: confirm it (a passkey or the code) to start it", a.Name, what))
+		}
 		return refuse(fmt.Sprintf("isolation profile %s is %s: confirm it (a passkey or the code) to run this session at it", isoprofile.Name(want), what))
 	}
 	if !g.take(want1.Request) {
@@ -305,6 +316,8 @@ type profileRow struct {
 	Session string `json:"session"`
 	Title   string `json:"title,omitempty"`
 	Profile string `json:"profile"` // a name, or none
+	// External: an agent other than dun, which carries no profile.
+	External bool `json:"external,omitempty"`
 	// Below: looser than the minimum now.
 	Below bool `json:"below"`
 	// By, Method, At: the last confirmation taken for it ("" none: it ran
@@ -357,11 +370,11 @@ func (s *Server) profilesState() profilesAnswer {
 			}
 			p := ses.profileOf()
 			l, confirmed := last[a.Name+"\x00"+sid]
-			below := out.Minimum.Needs(p) && (a.isDun() || isDunAgent(a.cfg))
+			below := out.Minimum.Needs(p)
 			if !below && !confirmed {
 				continue
 			}
-			r := profileRow{Agent: a.Name, Session: sid, Title: ses.title, Profile: isoprofile.Name(p), Below: below}
+			r := profileRow{Agent: a.Name, Session: sid, Title: ses.title, Profile: isoprofile.Name(p), Below: below, External: a.external()}
 			if confirmed {
 				r.By, r.Method, r.At = l.By, l.Method, l.Taken
 			}
