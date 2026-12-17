@@ -105,6 +105,8 @@ export interface PlanAsk extends PlanSession {
   fork?: PlanSession;
   /** The working copy's folder. */
   work?: string;
+  /** The ask has no discussion, and why (its owner is not dun: dun-acp hosts it). */
+  noFork?: string;
 }
 
 /** An answer as POST /plans/answer takes it. */
@@ -187,7 +189,7 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
     spawnedBy: str(r.spawnedBy) ?? "",
     rev: 0,
   };
-  for (const k of ["recommend", "doc", "docText", "at", "why", "original", "work"] as const) if (str(r[k])) a[k] = r[k];
+  for (const k of ["recommend", "doc", "docText", "at", "why", "original", "work", "noFork"] as const) if (str(r[k])) a[k] = r[k];
   a.rev = num(r.rev);
   if (a.rev > 0 && Array.isArray(r.originalPicks)) a.originalPicks = strs(r.originalPicks);
   const f = toSession(r.fork);

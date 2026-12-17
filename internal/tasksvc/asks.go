@@ -71,6 +71,10 @@ type Asks struct {
 	dir string
 	// PrincipalOf is whose plan id is, for KeepAsk (nil: "").
 	PrincipalOf func(plan string) string
+	// Prefix starts each ask's id ("" is "pa"): a host whose asks are
+	// listed beside another's gives its own, so the ids do not meet
+	// (dun-acp's are "pag1", dund's "pa1").
+	Prefix string
 
 	mu   sync.Mutex
 	next int
@@ -130,7 +134,11 @@ func (a *Asks) Put(owner string, ask proto.StepAsk) proto.StepAsk {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.next++
-	ask.ID = "pa" + strconv.Itoa(a.next)
+	prefix := a.Prefix
+	if prefix == "" {
+		prefix = "pa"
+	}
+	ask.ID = prefix + strconv.Itoa(a.next)
 	a.asks = slices.DeleteFunc(a.asks, func(r Rec) bool { return r.Session == ask.Session && r.Step == ask.Step })
 	a.asks = append(a.asks, Rec{Owner: owner, StepAsk: ask})
 	a.saveLocked()

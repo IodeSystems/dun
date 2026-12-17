@@ -102,6 +102,7 @@ type Server struct {
 	projects *projectHub        // project folders and their subprojects (projects.go)
 	titles   *titleStore        // dun_rename's titles (names.go)
 	loops    *loopHub           // dun_loop's loops (loops.go)
+	tasks    *taskHub           // plans and tasks for ACP agents, the built-in dun MCP server (tasks.go, sysmcp.go)
 	side     sideHub            // the side bar's rows and loops, pushed (sidebar.go)
 	marks    *markStore         // archived sessions and reviews (archive.go)
 	previews *previewHub        // links resolved to previews (preview.go)
@@ -134,6 +135,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.projects = newProjectHub(home)
 	s.titles = &titleStore{home: home}
 	s.loops = newLoopHub(s, home)
+	s.tasks = newTaskHub(s)
 	s.marks = &markStore{home: home}
 	s.previews = newPreviewHub()
 	s.forwards = newForwardHub()
@@ -168,6 +170,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/browser/", s.serveBrowser) // browserhttp.go
 	s.hostRoute("/mcp/", s.serveMCPConfig)
 	s.hostRoute("/msg/mcp", s.serveMsgMCP)    // msg.go   // mcphttp.go
+	s.hostRoute("/sys/mcp", s.serveSysMCP)    // sysmcp.go
 	s.hostRoute("/projects", s.serveProjects) // projects.go
 	s.hostRoute("/projects/", s.serveProjects)
 	s.hostRoute("/resolve", s.serveResolve)  // preview.go
@@ -436,6 +439,7 @@ func (s *Server) Close() {
 	s.mcpx.close()
 	s.msg.close()
 	s.loops.close()
+	s.tasks.close()
 }
 
 // conn is one desk's WebSocket.

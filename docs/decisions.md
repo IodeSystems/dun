@@ -8983,3 +8983,51 @@ first host, and dun-acp hosts the same code next, for ACP agents.
   the person chooses: add to it, stop the plan, or keep going this once.
   A cost dun cannot see (a local model) never trips it; the desk says
   "spend unknown" so the person knows the budget does not hold there.
+
+## dun-acp gives every agent dun's system tools, and hosts tasks with no dund (Carl 2026-12-17)
+
+aw4 i_1ma11v0ca0qw7j866cyq3x, step 3. Carl: "dun-acp needs to expose the
+base system tools to the acp agent and that includes mcpx and these
+planning tools, it would be good if dun could export it's planning system
+to expose it to the other agents and allow it to be used for the task
+system as well." And: "Dund would have this functionality, but it would
+also be imported into dun-acp so it can be exposed to other harnesses --
+it would be nice if it was the same implementation (no copy pasta)."
+Tasks must work on a host running dun-acp with no dund.
+
+- **One built-in server, "dun", for every agent but dun.** It carries
+  plansvc's plan tools on the session's own plan and tasksvc's task tools,
+  with tasksvc.Instructions as its instructions (Claude Code puts them in
+  its system prompt, where compaction does not reach). The definitions and
+  the dispatch are the packages'; the gateway's file is the transport.
+- **The transport is the one the gateway's own servers use**: HTTP at
+  /sys/mcp with the session's secret as the bearer, the stdio mcp-shim for
+  an agent that takes stdio only, the same secret as dun-acp-browser and
+  dun-acp-msg. Nothing new to secure: the secret is per session, made at
+  session/new, and opens only that session's server; the gateway's token
+  does not open it. A `dun-acp mcp system --session` subcommand would have
+  needed its own way back to the gateway and its own proof of the session.
+- **mcpx is not in it.** The gateway's mcpx surface is already every
+  session's, from its bash (`dunctl mcp`, the note in its instructions);
+  MCP tools in front of it would put into the model's tool list what mcpx
+  exists to keep out of it.
+- **dun is offered nothing.** dun has the plan tools natively, and its task
+  tools through dund (`dunctl task create`), which `dun acp` always runs
+  beside it. A plan of dun's stays dun's, so the desk never sees one plan
+  twice.
+- **The gateway hosts tasksvc** for its agents: owners are ACP sessions of
+  the caller's agent (or one named), queued for plans.running slots,
+  stopped to give a slot back; plans are kept in the gateway's home,
+  edited through the tools only. dun's controls mean something only to
+  dun, so the gateway does them itself: plan-import and plan-answer on its
+  store, until as its own turn bound (an owner is sent on while its plan is
+  open, and stops after two turns that change nothing).
+- **Nothing is written into a repo.** A task's plan.md is mirrored into its
+  folder only when the folder is in no git repository, and never over a
+  plan.md the gateway did not write; otherwise the owner reads its plan
+  with plan_show, and the file stays in the gateway's home.
+- **An ask's discussion stays dun's.** Its fork is a dun session made from
+  a dun owner's transcript, which is dun's confinement. A non-dun owner's
+  ACP log is not that transcript, and no dund may be there to run the
+  fork, so its asks have no discussion: the desk says why, and they are
+  answered in place.

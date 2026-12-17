@@ -958,46 +958,7 @@ func (s *Server) serveMsgMCP(w http.ResponseWriter, r *http.Request) {
 // beside the browser's, with the same secret (bound by bindMCP). a.mu is
 // held.
 func (a *Agent) offerMsg(m msg, secret string) msg {
-	if secret == "" || a.browser == nil {
-		return m
-	}
-	a.browser.mu.Lock()
-	self, exe := a.browser.selfURL, a.browser.shimExe
-	a.browser.mu.Unlock()
-	var params map[string]json.RawMessage
-	if json.Unmarshal(m["params"], &params) != nil || params == nil {
-		return m
-	}
-	var servers []json.RawMessage
-	_ = json.Unmarshal(params["mcpServers"], &servers)
-	for _, s := range servers {
-		var x struct {
-			Name string `json:"name"`
-		}
-		if json.Unmarshal(s, &x) == nil && x.Name == msgServerName {
-			return m
-		}
-	}
-	endpoint := self + "/msg/mcp"
-	var server any
-	if mcpHTTP(a.initRes) {
-		server = map[string]any{"type": "http", "name": msgServerName, "url": endpoint,
-			"headers": []any{map[string]string{"name": "Authorization", "value": "Bearer " + secret}}}
-	} else {
-		if exe == "" {
-			exe, _ = os.Executable()
-		}
-		if exe == "" {
-			return m
-		}
-		server = map[string]any{"name": msgServerName, "command": exe, "args": []string{"mcp-shim"},
-			"env": []any{map[string]string{"name": envMCPURL, "value": endpoint}, map[string]string{"name": envMCPSecret, "value": secret}}}
-	}
-	b, _ := json.Marshal(server)
-	params["mcpServers"], _ = json.Marshal(append(servers, b))
-	out := m.withID(m["id"])
-	out["params"], _ = json.Marshal(params)
-	return out
+	return a.offerServer(m, secret, msgServerName, "/msg/mcp") // sysmcp.go
 }
 
 // ---- msg.who and msg.send on the mcpx socket (`dun msg` in a session)

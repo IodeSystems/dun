@@ -114,6 +114,9 @@ func (c *ScopeConfig) check(scope string) error {
 		} else if !serverIDRe.MatchString(e.ID) {
 			return fmt.Errorf("%s: server id %q: letters, digits, '.', '_' and '-', up to 64", scope, e.ID)
 		}
+		if e.ID == sysServerName && (e.defines() || len(e.Env) > 0 || e.Bearer != "" || len(e.Headers) > 0 || e.Via != "") {
+			return fmt.Errorf("%s: server %q is dun-acp's built-in server (plans and tasks): only switched here, {\"id\": %q, \"on\": false}", scope, e.ID, e.ID)
+		}
 		if seen[e.ID] {
 			return fmt.Errorf("%s: server %q twice", scope, e.ID)
 		}

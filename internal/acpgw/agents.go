@@ -79,9 +79,12 @@ func (s *Server) addAgentLocked(name string, cfg AgentConfig) *Agent {
 	a.sessionAct = func(c peer, m msg) { go s.sessionAct(a, c, m) }    // archive.go
 	a.unarchive = func(sid string) { s.marks.unarchive(name, sid) }    // opening an archived session
 	a.markOf = func(sid string) msg { return s.markNoteOf(name, sid) } // archive.go
+	a.sys = s.tasks
+	a.procStopped = func(sid string) { s.tasks.stopped(name, sid) } // tasks.go
 	a.turnEnd = func(sid string) {
 		s.projects.turnEnded(name, sid)               // projectsrun.go
 		s.loops.turnEnded(name, sid)                  // loops.go
+		s.tasks.turnEnded(name, sid)                  // tasks.go
 		a.nudgeAfterTurn(sid, s.browsers.hasMsgTools) // names.go
 	}
 	s.agents[name] = a

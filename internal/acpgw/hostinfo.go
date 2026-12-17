@@ -297,6 +297,9 @@ func (s *Server) hostMCP() ([]HostMCP, error) {
 	}
 	var out []HostMCP
 	for _, r := range s.mcpStore.hosted(resolveServers(g)) {
+		if r.ID == sysServerName {
+			continue // the built-in server's switch (sysmcp.go): not a server to offer
+		}
 		m := HostMCP{ID: r.ID, On: r.IsOn, Via: ViaMCPX, Description: r.Description}
 		if r.Inline {
 			m.Via = ViaInline

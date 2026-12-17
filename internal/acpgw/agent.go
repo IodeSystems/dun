@@ -60,8 +60,13 @@ type Agent struct {
 	logf  func(string, ...any)
 	logs  *logStore // its sessions' logs on disk (logs.go); nil keeps none
 	files *fileHub  // answers the agent's fs/* (fsagent.go)
-	// turnEnd is told a session's turn ended with nothing more to run.
-	turnEnd func(sid string)
+	// turnEnd is told a session's turn ended with nothing more to run;
+	// procStopped, that a session's own process is gone (stopped or died).
+	turnEnd     func(sid string)
+	procStopped func(sid string)
+	// sys is the gateway's task host, for the built-in "dun" MCP server
+	// (sysmcp.go); nil: not offered.
+	sys     *taskHub
 	terms   *termHub      // answers its terminal/* (term.go)
 	browser *browserHub   // the browser offered to its sessions (browsermcp.go)
 	store   *mcpStore     // MCP servers and rules (mcpconfig.go); nil: none
@@ -625,6 +630,9 @@ func (a *Agent) exited(p *process) {
 	}
 	if !p.stopping {
 		a.logf("%s: exited (%v)", a.Name, p.cmd.ProcessState)
+	}
+	if p.sess != nil && a.procStopped != nil {
+		go a.procStopped(p.sess.id) // a task owner's slot goes back (tasks.go)
 	}
 	a.procReady(p, fmt.Errorf("agent %s exited before answering initialize", a.Name))
 	if a.proc == p {

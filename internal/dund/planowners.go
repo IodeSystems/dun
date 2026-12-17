@@ -144,6 +144,9 @@ var _ tasksvc.TaskHost = (*Service)(nil)
 // an MCP caller speaks for the person): a one-goal plan owned by a new
 // session in o.Folder.
 func (s *Service) CreateTask(_ context.Context, principal string, o tasksvc.CreateOpts) (string, error) {
+	if a := strings.TrimSpace(o.Agent); a != "" && a != "dun" {
+		return "", fmt.Errorf("task create: dund's task owners are dun sessions; agent %q is an ACP agent, whose owners dun-acp runs (task_create from a session under dun-acp)", a)
+	}
 	text, err := tasksvc.TaskPlan(o.TaskSpec)
 	if err != nil {
 		return "", err

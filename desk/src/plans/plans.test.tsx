@@ -358,6 +358,13 @@ describe("an ask full screen", () => {
     expect(posts.find((p) => p.url === "/h/hz/plans/fork")?.body).toEqual({ id: "pa_approve" });
   });
 
+  it("makes no fork of an ask that has no discussion, and says why where the chat would be", async () => {
+    open(mail({ noFork: "No discussion here: its owner is another agent." }));
+    await flush();
+    expect(posts.some((p) => p.url.endsWith("/plans/fork"))).toBe(false);
+    expect(host.querySelector(".chatWait")!.textContent).toBe("No discussion here: its owner is another agent.");
+  });
+
   it("puts the document beside the fork's conversation, the step's context under it, the answer at the bottom", async () => {
     open(mail({ fork: { agent: "dun", sessionId: "f1", cwd: "/w/site" } }), { fork: true });
     await flush();

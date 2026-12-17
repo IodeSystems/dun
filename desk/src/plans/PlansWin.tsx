@@ -100,7 +100,7 @@ export function AskCard({ a }: { a: PlanAsk }) {
   const copy = askCopy(a);
   return (
     <section className={"plAsk" + (said ? " done" : "")} aria-label={head}>
-      <button type="button" className="plAskHead" onClick={() => store.openAskFull(a.host, a.id)} title="Open it full screen, with a discussion beside it">
+      <button type="button" className="plAskHead" onClick={() => store.openAskFull(a.host, a.id)} title={a.noFork ? "Open it full screen. " + a.noFork : "Open it full screen, with a discussion beside it"}>
         {head}
       </button>
       {!said && (

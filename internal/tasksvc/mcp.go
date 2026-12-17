@@ -26,18 +26,21 @@ type TaskHost interface {
 	AnswerTask(ctx context.Context, caller string, p proto.PlanAnswer) (proto.PlanAnswered, error)
 }
 
-// CreateOpts is one task create: the task, and its owner's folder, model,
-// budget ("$2"; "" the default), isolation profile and worktree.
+// CreateOpts is one task create: the task, and its owner's agent (dun-acp:
+// one of the host's ACP agents; "" the caller's; dund's owners are dun),
+// folder, model, budget ("$2"; "" the default), isolation profile and
+// worktree.
 type CreateOpts struct {
 	TaskSpec
-	Folder, Model, Budget, Profile string
-	Worktree                       bool
+	Agent, Folder, Model, Budget, Profile string
+	Worktree                              bool
 }
 
 type taskArgs struct {
 	Title    string `json:"title"`
 	DoneWhen string `json:"done_when"`
 	Context  string `json:"context"`
+	Agent    string `json:"agent"`
 	Folder   string `json:"folder"`
 	Model    string `json:"model"`
 	Budget   string `json:"budget"`
@@ -68,14 +71,15 @@ var taskTools = []taskTool{
 		params: []taskParam{{"title", "string", "the task, one line", true},
 			{"done_when", "string", "how it is known done: a backticked command that must pass (default: the person approves the account)", false},
 			{"context", "string", "what the owner needs to know: links, notes, what to do", false},
-			{"folder", "string", "the folder it works in", false},
+			{"agent", "string", "the agent that owns it, where the host runs several (dun-acp: claude, codex, …; default: yours)", false},
+			{"folder", "string", "the folder it works in (default: yours, where the host knows it)", false},
 			{"model", "string", "its model", false},
 			{"budget", "string", "its spend budget in USD, as $2 (0: none; default plans.budget)", false},
 			{"profile", "string", "its isolation profile", false},
 			{"worktree", "boolean", "it works in a git worktree of its own", false}},
 		call: func(ctx context.Context, h TaskHost, caller string, a taskArgs) (string, error) {
 			return h.CreateTask(ctx, caller, CreateOpts{TaskSpec: TaskSpec{Title: a.Title, DoneWhen: a.DoneWhen, Context: a.Context},
-				Folder: a.Folder, Model: a.Model, Budget: a.Budget, Profile: a.Profile, Worktree: a.Worktree})
+				Agent: a.Agent, Folder: a.Folder, Model: a.Model, Budget: a.Budget, Profile: a.Profile, Worktree: a.Worktree})
 		}},
 	{name: "task_show", desc: "Show the open tasks and plans: one line each (queued, paused, spend), then the asks waiting on the person; with id (a task's session), its steps and its asks.",
 		params: []taskParam{{"id", "string", "a task's session id (default: all)", false}},
