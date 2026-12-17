@@ -541,6 +541,19 @@ func TestTheMoveReusesTheSystemsKeysAndNeedsNoNewPairing(t *testing.T) {
 		"--move-home", "/home/carl/.config/dun-acp", "--pair", "7-a-b-c", "--relay", "https://app.example")...); ok || !strings.Contains(out, "pairs nothing") {
 		t.Errorf("a move beside --pair was not refused: %v %s", ok, out)
 	}
+	// A move onto a user that already has a gateway home is refused before
+	// anything changes: mv would nest the person's home inside it.
+	r.write("/home/carl/.config/dun-acp/hosts.json", `{"again":1}`)
+	if out, ok := r.run(filepath.Join(scripts, "trust-setup.sh"), append(append([]string{}, args...),
+		"--move-home", "/home/carl/.config/dun-acp", "--", "serve")...); ok || !strings.Contains(out, "already exists") {
+		t.Errorf("a move onto an existing gateway home was not refused: %v %s", ok, out)
+	}
+	if got := r.read("/home/carl/.config/dun-acp/hosts.json"); got != `{"again":1}` {
+		t.Errorf("the refused move changed the person's home: %q", got)
+	}
+	if _, err := os.Stat(r.path("/var/lib/dun/.config/dun-acp/dun-acp")); err == nil {
+		t.Error("the refused move nested the person's home in the user's")
+	}
 }
 
 // On a Mac the queue's claimer is a LaunchDaemon on QueueDirectories

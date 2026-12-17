@@ -31,6 +31,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/iodesystems/dun/internal/dunconfig"
 )
 
 func TestDeskModelSetupComposition(t *testing.T) {
@@ -418,6 +420,43 @@ func TestDeskModelEditComposition(t *testing.T) {
 	}
 	if strings.Contains(string(raw), firstKey) {
 		t.Fatal("the old key is still in dun's config")
+	}
+
+	// 3b. A url change without a key is refused (the saved key would go to
+	// the new url); the config keeps the old url. With a key it lands.
+	code, body = post("/edit-model", "tok", map[string]string{"provider": "provider.example", "url": "https://elsewhere.example/v1", "model": keydModel})
+	if code != http.StatusBadRequest || !strings.Contains(body, "key") {
+		t.Fatalf("url change without a key: want 400 naming the key, got %d (%s)", code, body)
+	}
+	if a := agentRow("dun"); a.Dun == nil || a.Dun.URL != "https://provider.example/v1" {
+		t.Fatalf("a refused url change moved the provider: %+v", a.Dun)
+	}
+	code, body = post("/edit-model", "tok", map[string]string{"provider": "provider.example", "url": "https://provider.example/v1/", "model": keydModel})
+	if code != http.StatusOK {
+		t.Fatalf("the same url (a trailing slash) with no key: want 200, got %d (%s)", code, body)
+	}
+	code, body = post("/edit-model", "tok", map[string]string{"provider": "provider.example", "url": "https://elsewhere.example/v1", "key": newKey, "model": keydModel})
+	if code != http.StatusOK {
+		t.Fatalf("url change with a key: want 200, got %d (%s)", code, body)
+	}
+	if a := agentRow("dun"); a.Dun == nil || a.Dun.URL != "https://elsewhere.example/v1" || !a.Dun.KeySet {
+		t.Fatalf("url change with a key: want the new url, got %+v", a.Dun)
+	}
+
+	// 3c. A shared provider's url and key are not the edit's: refused.
+	c := dunconfig.LoadConfig()
+	c.Providers = append(c.Providers, dunconfig.PeerProvider("desktop", "corrallm"))
+	if err := dunconfig.SaveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range []map[string]string{
+		{"provider": "desktop:corrallm", "url": "https://elsewhere.example/v1", "key": newKey, "model": "m"},
+		{"provider": "desktop:corrallm", "key": newKey, "model": "m"},
+		{"provider": "desktop:corrallm", "url": "https://elsewhere.example/v1", "model": "m"},
+	} {
+		if code, body = post("/edit-model", "tok", edit); code != http.StatusBadRequest || !strings.Contains(body, "shared") {
+			t.Fatalf("url/key edit of a shared provider %v: want 400, got %d (%s)", edit, code, body)
+		}
 	}
 
 	// 4. The refusals: a provider the config does not have, no provider,

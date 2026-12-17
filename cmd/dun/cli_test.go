@@ -60,12 +60,11 @@ func TestHeadlessTask(t *testing.T) {
 }
 
 // testDun is this tree's dun, static (CGO_ENABLED=0), as
-// tools/testfixtures built it. A host that runs these tests without
-// fixtures (no make test-build, nothing building) skips them instead of
-// failing them, saying to run make test-fixtures.
+// tools/testfixtures built it. A missing, stale or failed build fails the
+// test: it is this tree's own fixture, not the environment's.
 func testDun(t *testing.T) string {
 	t.Helper()
-	return testfixture.PathSkip(t, "dun")
+	return testfixture.Path(t, "dun")
 }
 
 // runDun runs the built dun in a temp workspace with no provider, stdin from
