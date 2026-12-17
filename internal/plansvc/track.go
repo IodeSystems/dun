@@ -160,12 +160,26 @@ func Tracked(g *taskgraph.Graph, o TrackOpts) []proto.TrackedStep {
 // plan under that delegated step: a tracked step with no parent in its own
 // plan gets, as its parent, the tracked step whose worker its plan's
 // session is (another plan's). plans is every plan the listing has.
+//
+// And a delegated step's row follows its owner (CurrentTracked): the owner
+// may retarget its own plan's watch and rename its root, never the
+// delegating plan's step, so the row takes the owner's. Twice over the
+// same plans (dund's listing, then the gateway's merge) is once.
 func NestTracked(plans []proto.OpenPlan) {
+	bySession := map[string]*proto.OpenPlan{}
+	for i := range plans {
+		bySession[plans[i].Session] = &plans[i]
+	}
 	under := map[string]string{} // worker session -> the delegated step's ref
-	for _, p := range plans {
-		for _, t := range p.Tracked {
+	for i := range plans {
+		p := &plans[i]
+		for j := range p.Tracked {
+			t := &p.Tracked[j]
 			if t.Worker != "" && t.Worker != p.Session {
 				under[t.Worker] = planfile.Ref(p.Session, t.Step)
+				if o := bySession[t.Worker]; o != nil && !strings.HasPrefix(t.Worker, p.Session+".") {
+					CurrentTracked(t, stepOf(p.Steps, t.Step), o)
+				}
 			}
 		}
 	}
@@ -181,6 +195,39 @@ func NestTracked(plans []proto.OpenPlan) {
 		}
 	}
 }
+
+// CurrentTracked brings delegated step t (step its step in the delegating
+// plan, nil unknown) in line with owner, the plan its owner works: when the
+// owner's root (DelegatedStep) is titled otherwise than step, t's title is
+// the root's and Was the title it was tracked by; its watch is the root's,
+// else the first open step's that has one, with that watch's retarget.
+func CurrentTracked(t *proto.TrackedStep, step *proto.OpenPlanStep, owner *proto.OpenPlan) {
+	root := stepOf(owner.Steps, DelegatedStep)
+	if root == nil {
+		return
+	}
+	if step != nil && fold(root.Title) != "" && fold(root.Title) != fold(step.Title) {
+		if t.Was == "" {
+			t.Was = t.Title
+		}
+		t.Title = foldCut(root.Title, planfile.TrackMax)
+	}
+	w := root
+	if w.Watch == "" {
+		w = nil
+		for i := range owner.Steps {
+			if s := &owner.Steps[i]; s.Watch != "" && s.Status != "done" && s.Status != "dropped" {
+				w = s
+				break
+			}
+		}
+	}
+	if w != nil {
+		t.Watch, t.Retargeted = w.Watch, w.Retargeted
+	}
+}
+
+func fold(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // StepStatus is a step's status as the listings name it: todo, doing,
 // done, blocked, dropped.

@@ -31,13 +31,13 @@ func TestSection(t *testing.T) {
 }
 
 // The section fits the 2048 characters some clients keep of instructions,
-// and names the eight principles and the mode verb.
+// and names the nine principles and the mode verb.
 func TestSectionSize(t *testing.T) {
 	s := Section(TaskDriver)
 	if n := len(s); n > 2048 {
 		t.Errorf("task-driver's section is %d characters, over 2048", n)
 	}
-	for _, w := range []string{"dunctl mode", "probe", "plan that?", "smallest useful slice", "just do it", "Irreversible", "plan's owner", "working assumption"} {
+	for _, w := range []string{"dunctl mode", "probe", "plan that?", "smallest useful slice", "just do it", "Irreversible", "plan's owner", "working assumption", "retarget the watch"} {
 		if !strings.Contains(s, w) {
 			t.Errorf("the section lacks %q", w)
 		}

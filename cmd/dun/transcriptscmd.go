@@ -41,7 +41,7 @@ const transcriptsHelp = `dun transcripts — check finished sessions against tas
 
 check reads each session's transcript (its file and its sub-agents'
 <id>.subN files) in compact windows of a few turns and asks a cheap model,
-per window, which of task-driver's eight principles (dun sessions: docs/
+per window, which of task-driver's nine principles (dun sessions: docs/
 modes-plan.md) a turn broke, if any. It prints the findings and writes one
 case per finding to $DUN_HOME/transcript-cases/<session>-<turn>.json: the
 window, the verdict and the principle. By default it checks finished

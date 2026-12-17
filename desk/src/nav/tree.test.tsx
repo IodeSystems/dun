@@ -95,6 +95,16 @@ describe("sessionTree", () => {
     expect([moveWord(hero), moveWord(parser), moveWord(domain), moveWord(parser.children[0])]).toEqual(["", "someone", "you", ""]);
   });
 
+  it("carries a delegated step's old title and its watch's retarget, the old target short", () => {
+    const long = "gh pr view 212 --repo iodesystems/dun --json state,mergedAt";
+    const p = plan("d2", [tr("1", "Fix landed via PR 230", { worker: "d8", move: "checking", was: "PR 212", watch: "gh pr view 230", retargeted: { from: long, to: "gh pr view 230", at: "2026-12-17T09:30:00Z", note: "split" } })]);
+    expect(p.tracked[0]).toMatchObject({ was: "PR 212", watch: "gh pr view 230", retargeted: { from: long, at: "2026-12-17T09:30:00Z", note: "split" } });
+    const [it] = sessionTree("hz", new Set(["d2"]), [p]);
+    expect(it).toMatchObject({ title: "Fix landed via", was: "PR 212", retargeted: "gh pr view 212 --repo iodesystems/dun -…" });
+    expect(it.retargeted!.length).toBe(40);
+    expect(sessionTree("hz", new Set(["d1"]), plans)[0].retargeted).toBeUndefined();
+  });
+
   it("reads a sub-agent's session id", () => {
     expect(subParent("d1.2")).toBe("d1");
     expect(subParent("20261217-010203.12")).toBe("20261217-010203");
@@ -200,6 +210,16 @@ describe("the side bar's tree", () => {
     expect(treeRows().map((b) => b.querySelector(".navT")!.textContent)).toEqual(["Hero copy for", "Pricing table", "Draft three headlines", "Parser", "Pick a domain"]);
     act(() => btn.click());
     expect(treeRows()).toEqual([]);
+  });
+
+  it("shows a retargeted step's old target as a quiet line under its row, its old title in the tip", () => {
+    setPlansForTest("hz", { plans: [planRow("d1", [tr("4", "Fix landed via PR 230", { worker: "d7", move: "checking", was: "PR 212", retargeted: { from: "gh pr view 212", to: "gh pr view 230", at: "2026-12-17T09:30:00Z" } }), tr("5", "Pick a domain")])], asks: [] });
+    act(() => root.render(<SideNav variant="rail" />));
+    act(() => sessItem().querySelector<HTMLButtonElement>(".navTreeBtn")!.click());
+    const notes = [...host.querySelectorAll('[data-sec="today"] .navTreeNote')].map((n) => n.textContent);
+    expect(notes).toEqual(["retargeted from gh pr view 212"]); // the other step has none
+    expect(treeRows()[0].title).toContain("was PR 212");
+    expect(treeRows()[0].title).toContain("retargeted from gh pr view 212");
   });
 
   it("opens the chat of the sub-agent working an item, and a step nobody works in its plan", () => {

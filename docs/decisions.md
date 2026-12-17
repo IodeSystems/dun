@@ -10083,3 +10083,45 @@ The procedure with the exact commands is the release skill
   dev was created at that commit).
 - The self-hosted runner's guard (`/var/lib/gh-runner/guard.sh`) must admit
   pushes to dev and `v*.x`, not only main: ci.yml runs every push there.
+
+## A watch follows the outcome (Carl 2026-12-17)
+
+(docs/plan-format.md "Watches and artifacts", "Tracked steps".) Carl
+tracks some twenty external things as tracked steps, many with a `watch:`
+and a hosted owner (`delegate: spawn`), and a watch must change as the
+thing's state is learned: a PR is superseded by another. Carl's call: the
+step names the OUTCOME; the watch is only the current way of checking it.
+
+- **Same outcome, new thing** (rebased, split, reopened): the owner
+  retargets the watch, notes it in the step's body and goes on; a one-line
+  FYI to the person, no ask.
+- **The replacement changes the outcome** (another approach, scope or
+  owner): an ask, the step blocked by you, with the choice: track the new
+  one, or stop.
+- **Abandoned, no successor**: the step is dropped with an account.
+
+It is a prompt rule, twice: task-driver's ninth principle
+(internal/workstyle), and a sentence of the strategies every plan owner
+hears (plansvc.Strategies), so a vanilla agent using watches has it too.
+
+What dun adds is visibility, not a gate:
+
+- **The history is kept beside the plan, not in it.** plansvc.Live sees
+  each save; a change of a step's watch command (not every: or on change:,
+  which do not change what is watched) is appended to
+  `.runs/step-<id>/retargets.json` in the session directory, the last 10,
+  with the step body's last paragraph as the note (the rule asks for that
+  note; dun does not parse it). One place for both hosts, as the runs are.
+  After a restart, the last good run's command stands for the one before;
+  the same change seen twice is kept once.
+- **The listing says it.** A tracked step's row carries its `watch` and
+  its latest `retargeted` (only while that is the watch now); the desk
+  shows "retargeted from <old command, cut>" quietly under the row.
+- **A delegated step's title follows its owner.** The owner may rename its
+  own root but cannot edit the delegating plan (owners never write their
+  parent's plan), so the row would still say "PR 212". The listing, where
+  both plans are known (NestTracked, which both hosts run, and the
+  gateway again over the merge), takes the owner's root title when it
+  differs from the delegated step's, and keeps the old one as `was`.
+  Rejected: letting the owner edit the parent's step, or a notice that
+  asks the parent to rename it (a turn spent on bookkeeping).

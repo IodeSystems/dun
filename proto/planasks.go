@@ -252,13 +252,35 @@ const (
 // needs it (directly or through steps not tracked); for a top one in a
 // delegated step's owner's plan, that delegated step ("" none: the top of
 // its session's tree).
+//
+// A watch follows the outcome (docs/decisions.md "A watch follows the
+// outcome"): Watch is the step's watch: command now ("" none); for a
+// delegated step, its owner's root's (or, with none there, the first open
+// step's that has one). Title is then the owner's root's title when the
+// owner renamed it, and Was the title the delegating plan still has ("" the
+// same). Retargeted is the watch's latest change of command, as kept beside
+// the plan (plansvc.Retargets; nil none).
 type TrackedStep struct {
-	Step   string `json:"step"`
-	Title  string `json:"title"`
-	Status string `json:"status"`
-	Move   string `json:"move,omitempty"`
-	Worker string `json:"worker,omitempty"`
-	Parent string `json:"parent,omitempty"`
+	Step       string    `json:"step"`
+	Title      string    `json:"title"`
+	Was        string    `json:"was,omitempty"`
+	Status     string    `json:"status"`
+	Move       string    `json:"move,omitempty"`
+	Worker     string    `json:"worker,omitempty"`
+	Parent     string    `json:"parent,omitempty"`
+	Watch      string    `json:"watch,omitempty"`
+	Retargeted *Retarget `json:"retargeted,omitempty"`
+}
+
+// Retarget is one change of a step's watch: command, as a save made it:
+// the command before (From) and after (To), when it was seen (At, RFC3339
+// UTC), and the step body's last paragraph then (Note: the account of why,
+// as the rule asks the owner to write it; "" no body).
+type Retarget struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	At   string `json:"at"`
+	Note string `json:"note,omitempty"`
 }
 
 // OpenOpenPlanStep is a step as a plan's summary shows it. Ask is the kind of
@@ -281,6 +303,11 @@ type OpenPlanStep struct {
 	Result   string   `json:"result,omitempty"`
 	// XNeeds are its needs on other plans' steps ("<plan>#<step>").
 	XNeeds []OpenPlanXNeed `json:"xneeds,omitempty"`
+	// Watch is its watch: command ("" none), and Retargeted that watch's
+	// latest change of command (TrackedStep): what a delegated step's
+	// tracked row takes from its owner's plan (plansvc.NestTracked).
+	Watch      string    `json:"watch,omitempty"`
+	Retargeted *Retarget `json:"retargeted,omitempty"`
 }
 
 // OpenPlanXNeed is a step's need on another plan's step: that plan (a

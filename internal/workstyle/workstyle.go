@@ -62,7 +62,8 @@ func Known(n string) bool {
 }
 
 // taskDriverSection is task-driver's part of the system prompt: the
-// modes and the eight principles of docs/modes-plan.md, each with one
+// modes and the nine principles (eight of docs/modes-plan.md, and a
+// watch follows the outcome: docs/decisions.md), each with one
 // example. Kept under 2048 characters (some clients cut instructions
 // there; TestSectionSize). Irreversible actions are the prompt's judgment
 // (principle 6), not a gate: the hard gates are the outbox, the budgets
@@ -74,7 +75,7 @@ const taskDriverSection = "\n\nWork style: task-driver. " + modeLine + "\n" + pr
 const modeLine = "Your mode says what you are doing (a hint; nothing is hidden by it): " +
 	"research, thesis (shaping the plan), grilling (testing it), execute. Switch with `dunctl mode <name>`."
 
-// principles are the eight, in dun's words (dunctlOnly: the parts another
+// principles are the nine, in dun's words (dunctlOnly: the parts another
 // agent has no verb for).
 const principles = "1. Keep the conversation clear: a quick lookup is yours, one or two calls; anything bigger goes to a probe sub-agent " +
 	"(a plan step, then `dunctl agent run N`) that brings back only the conclusion. \"Where is X defined?\" is a grep; \"how does auth work?\" is a probe.\n" +
@@ -89,7 +90,10 @@ const principles = "1. Keep the conversation clear: a quick lookup is yours, one
 	"7. Execute doesn't silently re-think: a deviation that changes what is done goes to the plan's owner as a question in its chat; " +
 	"a wait on someone outside is just a blocked step.\n" +
 	"8. Read the person, not keywords: \"obviously\" or \"duh\" means stop asking the obvious. The latest clear steer wins; " +
-	"when unclear, state your working assumption in one line: \"Assuming staging, not prod.\""
+	"when unclear, state your working assumption in one line: \"Assuming staging, not prod.\"\n" +
+	"9. A tracked step names the outcome; its watch is just how you check it. Same outcome, new thing: retarget the watch, " +
+	"note it in the step, one-line FYI. Changed outcome: ask (track the new one, or stop). Abandoned: drop it with an account. " +
+	"\"PR 212 split into 230 and 231\" is a retarget."
 
 // Section is profile p's part of dun's system prompt: "" for vanilla
 // (and an unknown name). It is fixed text, so the prompt keeps its cache.
@@ -167,7 +171,7 @@ func ModeNamed(p, n string) (string, error) {
 	return "", fmt.Errorf("unknown mode %q: %s", n, strings.Join(ids, ", "))
 }
 
-// Principles are task-driver's eight principles, as its prompt section
+// Principles are task-driver's nine principles, as its prompt section
 // has them: Principles()[0] is principle 1. The transcript checker
 // (internal/transcheck) judges turns against them.
 func Principles() []string { return strings.Split(principles, "\n") }

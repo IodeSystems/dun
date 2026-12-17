@@ -1351,7 +1351,7 @@ func (l gwListing) ListedPlans() []plansvc.ListedPlan {
 		if err != nil || len(d.Graph.Nodes) == 0 || !h.live(id) {
 			continue // its session is closed, or its log pruned
 		}
-		lp := plansvc.ListedPlan{Session: id, Workspace: h.folder(id), Graph: d.Graph}
+		lp := plansvc.ListedPlan{Session: id, Workspace: h.folder(id), Graph: d.Graph, Dir: h.sessionDir(id)}
 		if st, err := os.Stat(h.planFile(id)); err == nil {
 			lp.At = st.ModTime()
 		}

@@ -76,6 +76,9 @@ func OverviewMarkdown(l proto.PlanListing) string {
 		}
 		for _, t := range p.Tracked {
 			fmt.Fprintf(&b, "- %s (step %s, %s)", t.Title, t.Step, t.Status)
+			if t.Was != "" {
+				b.WriteString(" · was " + t.Was)
+			}
 			if t.Move != "" {
 				b.WriteString(": " + t.Move + "'s move")
 			}
@@ -84,6 +87,12 @@ func OverviewMarkdown(l proto.PlanListing) string {
 			}
 			if t.Parent != "" {
 				b.WriteString(" · under " + t.Parent)
+			}
+			if t.Watch != "" {
+				b.WriteString(" · watch: `" + ShortTarget(t.Watch) + "`")
+			}
+			if r := t.Retargeted; r != nil {
+				b.WriteString(" · retargeted from `" + ShortTarget(r.From) + "` " + r.At)
 			}
 			b.WriteString("\n")
 		}

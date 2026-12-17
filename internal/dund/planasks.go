@@ -125,7 +125,8 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 		ses.actMu.Lock()
 		by, spend := ses.spawnedBy, ses.spend
 		ses.actMu.Unlock()
-		lp := plansvc.ListedPlan{Session: ses.id, Name: names[ses.id], Workspace: ses.workspace, Graph: p.g, At: p.at, SpawnedBy: by}
+		lp := plansvc.ListedPlan{Session: ses.id, Name: names[ses.id], Workspace: ses.workspace, Graph: p.g, At: p.at, SpawnedBy: by,
+			Dir: plansvc.DunSessionDir("", ses.id)}
 		if by != "" && by != proto.PlanOwnerOf {
 			lp.SpawnedByName = names[by]
 			if o := plans[by]; o != nil {
