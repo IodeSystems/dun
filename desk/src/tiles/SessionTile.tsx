@@ -39,6 +39,8 @@ import { IconPlug } from "../EmptyDesk";
 import { openMCP } from "../mcp/MCPPanel";
 import type { Session } from "../session";
 import "../agents/agents.css";
+import { OriginAsks } from "../plans/PlansWin";
+import { asksFrom, usePlans } from "../plans/plans";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** The Send now keys' name: ⌘↵ on a Mac, Ctrl+↵ elsewhere. */
@@ -155,6 +157,8 @@ const kept = new Map<string, Kept>();
 // skey is the session's key (hosts.ts sessionKey): its host, agent and id.
 export function SessionTile({ skey }: { skey: string }) {
   const s = store.useStore((st) => st.sessions[skey]);
+  const hosts = store.useStore((st) => st.hosts);
+  const originAsks = asksFrom(usePlans({ hosts }).asks, skey); // the asks of the plans this session spawned (plans/plans.ts)
   const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
   const [was] = useState(() => kept.get(skey));
   const [text, setText] = useState(() => was?.text ?? drafts.draftText(skey)); // a reload keeps the draft (drafts.ts)
@@ -639,6 +643,7 @@ export function SessionTile({ skey }: { skey: string }) {
           })}
         </ul>
       )}
+      <OriginAsks asks={originAsks} />
       <form
         className="composer"
         onMouseDown={(e) => {

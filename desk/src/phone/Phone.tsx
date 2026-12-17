@@ -39,6 +39,7 @@ import { closeOnPhone, go, goBack, hasHistory, visited } from "./actions";
 import { cards, focusedOf, step } from "./model";
 import "./phone.css";
 import { DebugTile } from "../debug/DebugTile";
+import { PlansWin } from "../plans/PlansWin";
 
 const EditorTile = lazy(() => import("../editor/EditorTile"));
 const TerminalTile = lazy(() => import("../term/TerminalTile"));
@@ -63,6 +64,7 @@ function look(st: store.State, id: string): Look {
   if (w.kind === "hostsec") return { title, sub: "Its user, folders and privileged changes", dot: "none" };
   if (w.kind === "devices") return { title, sub: "The system's devices and hosts", dot: "none" };
   if (w.kind === "debug") return { title, sub: "Network, rendering, timings, errors", dot: "none" };
+  if (w.kind === "plans") return { title, sub: w.view === "asks" ? "Waiting on you, across the plans" : "A plan's steps", dot: "none" };
   if (w.kind === "editor") return { title, sub: w.path, dot: editor.hooks.status?.(w.host, w.path) ?? "none" };
   if (w.kind === "files") return { title, sub: w.path, dot: "none" };
   if (w.kind === "terminal") return { title, sub: w.cwd, dot: "none" };
@@ -311,6 +313,8 @@ export function Phone() {
               <BrowserTile key={win.id} win={win} focused={!overview && !dialog && !drawer} />
             ) : win.kind === "preview" ? (
               <PreviewTile key={win.id} win={win} />
+            ) : win.kind === "plans" ? (
+              <PlansWin view={win.view} />
             ) : (
               <SessionTile skey={winSessionKey(win)} />
             )}

@@ -1,0 +1,442 @@
+// Plans and asks across the system's hosts (docs/dun-acp.md "Plans and
+// asks in the desk"; aw4 i_1ma0rwrba00jpkcfb2j31h item 3,
+// i_1ma0ssd3ea1nmnc05gctdc items 1 and 3). Each host's gateway lists what
+// its dund knows (GET /h/<host>/plans): every session with an open plan,
+// its steps, and the asks waiting on the person (`dunctl plan ask`). The
+// person answers one in place (POST /plans/answer); dund records it on
+// the step and wakes the owner. Kept like recent.ts's lists: read on
+// mount and when the hosts change, then every POLL_MS while the page
+// shows, and again after an answer.
+
+import { useEffect, useSyncExternalStore } from "react";
+import { folderName, hostPath, sessionKey, setPlanTitle } from "../hosts";
+import { gwFetch } from "../net";
+import type { State } from "../store";
+
+export type StepStatus = "todo" | "doing" | "done" | "blocked" | "dropped";
+export type AskKind = "answer" | "approve" | "choose" | "text";
+const STATUSES: readonly StepStatus[] = ["todo", "doing", "done", "blocked", "dropped"];
+const KINDS: readonly AskKind[] = ["answer", "approve", "choose", "text"];
+
+/** A session as the desk opens it: the agent and id the gateway maps dund's id to. */
+export interface PlanSession {
+  agent: string;
+  sessionId: string;
+  name?: string;
+  cwd: string;
+}
+
+export interface PlanStep {
+  id: string;
+  title: string;
+  status: StepStatus;
+  blockedBy?: string;
+  readyWhen?: string;
+  reason?: string;
+  needs: string[];
+  owner?: string;
+  /** The kind of the open ask on it. */
+  ask?: AskKind;
+  doneWhen?: string;
+  /** Its free Markdown body. */
+  body?: string;
+  /** Its files: field, as written (relative to the plan's folder; globs allowed). */
+  files: string[];
+  /** Its report's absolute path, once a report came. */
+  result?: string;
+}
+
+export interface Plan extends PlanSession {
+  host: string;
+  /** dund's id of the owner session. */
+  session: string;
+  goal: string;
+  closed: number;
+  total: number;
+  asks: number;
+  /** "you", a dund session id, or "" (a session's own plan). */
+  spawnedBy: string;
+  /** The originator, when it is a session dund still has. */
+  origin?: PlanSession;
+  steps: PlanStep[];
+}
+
+export interface AskOption {
+  label: string;
+  detail?: string;
+}
+
+export interface PlanAsk extends PlanSession {
+  host: string;
+  id: string;
+  session: string;
+  step: string;
+  stepTitle: string;
+  goal: string;
+  kind: AskKind;
+  question: string;
+  options: AskOption[];
+  recommend?: string;
+  doc?: string;
+  docText?: string;
+  docFormat?: "markdown" | "text";
+  picks: string[];
+  at?: string;
+  spawnedBy: string;
+  origin?: PlanSession;
+  /** The owner's reasoning and recommendation. */
+  why?: string;
+  /** The working copy's revision: 0 the original. docText and picks are the current ones. */
+  rev: number;
+  /** The original text, when rev > 0. */
+  original?: string;
+  /** The original images' file names, when rev > 0. */
+  originalPicks?: string[];
+  /** The session the person discusses the ask with, once it has one. */
+  fork?: PlanSession;
+  /** The working copy's folder. */
+  work?: string;
+}
+
+/** An answer as POST /plans/answer takes it. */
+export interface AnswerBody {
+  id: string;
+  choice?: string;
+  pick?: number;
+  approve?: boolean;
+  note?: string;
+}
+
+const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x) : []);
+
+function toSession(r: any): PlanSession | undefined {
+  if (!r || typeof r !== "object" || !str(r.agent) || !str(r.sessionId)) return undefined;
+  const s: PlanSession = { agent: r.agent, sessionId: r.sessionId, cwd: str(r.cwd) ?? "" };
+  if (str(r.name)) s.name = r.name;
+  return s;
+}
+
+function toStep(r: any): PlanStep | undefined {
+  if (!r || typeof r !== "object" || !str(r.id)) return undefined;
+  const s: PlanStep = { id: r.id, title: str(r.title) ?? "", status: STATUSES.includes(r.status) ? r.status : "todo", needs: strs(r.needs), files: strs(r.files) };
+  for (const k of ["blockedBy", "readyWhen", "reason", "owner", "doneWhen", "body", "result"] as const) if (str(r[k])) s[k] = r[k];
+  if (KINDS.includes(r.ask)) s.ask = r.ask;
+  return s;
+}
+
+/** A /plans plan row of host's, checked; undefined when it names no session. */
+export function toPlan(host: string, r: any): Plan | undefined {
+  const s = toSession(r);
+  if (!s || !str(r.session)) return undefined;
+  const steps = (Array.isArray(r.steps) ? r.steps : []).map(toStep).filter((x: PlanStep | undefined): x is PlanStep => !!x);
+  const p: Plan = { ...s, host, session: r.session, goal: str(r.goal) ?? "", closed: num(r.closed), total: num(r.total) || steps.length, asks: num(r.asks), spawnedBy: str(r.spawnedBy) ?? "", steps };
+  const o = toSession(r.origin);
+  if (o) p.origin = o;
+  return p;
+}
+
+/** A /plans ask row of host's, checked; undefined when it lacks what answering needs. */
+export function toAsk(host: string, r: any): PlanAsk | undefined {
+  const s = toSession(r);
+  if (!s || !str(r.id) || !str(r.session) || !str(r.step)) return undefined;
+  const a: PlanAsk = {
+    ...s,
+    host,
+    id: r.id,
+    session: r.session,
+    step: r.step,
+    stepTitle: str(r.stepTitle) ?? "",
+    goal: str(r.goal) ?? "",
+    kind: KINDS.includes(r.kind) ? r.kind : "text",
+    question: str(r.question) ?? "",
+    options: (Array.isArray(r.options) ? r.options : []).filter((o: any) => o && str(o.label)).map((o: any) => (str(o.detail) ? { label: o.label, detail: o.detail } : { label: o.label })),
+    picks: strs(r.picks),
+    spawnedBy: str(r.spawnedBy) ?? "",
+    rev: 0,
+  };
+  for (const k of ["recommend", "doc", "docText", "at", "why", "original", "work"] as const) if (str(r[k])) a[k] = r[k];
+  a.rev = num(r.rev);
+  if (a.rev > 0 && Array.isArray(r.originalPicks)) a.originalPicks = strs(r.originalPicks);
+  const f = toSession(r.fork);
+  if (f) a.fork = f;
+  if (r.docFormat === "markdown" || r.docFormat === "text") a.docFormat = r.docFormat;
+  const o = toSession(r.origin);
+  if (o) a.origin = o;
+  return a;
+}
+
+// ---- the marks and states (pure)
+
+export type Mark = "done" | "doing" | "you" | "other" | "todo" | "dropped";
+
+/** Who a step waits on is the person ("you", as planfile.OnPerson reads it). */
+export function onPerson(by: string | undefined): boolean {
+  return ["you", "person", "the person", "user", "the user", "me"].includes((by ?? "").trim().toLowerCase());
+}
+
+/** A step's kind of mark: blocked on the person (or with an ask, or with no one named) is "you". */
+export function markOf(s: PlanStep): Mark {
+  switch (s.status) {
+    case "done":
+      return "done";
+    case "doing":
+      return "doing";
+    case "dropped":
+      return "dropped";
+    case "blocked":
+      return s.ask || onPerson(s.blockedBy) || (!s.blockedBy && !s.owner?.startsWith("child ")) ? "you" : "other";
+  }
+  return "todo";
+}
+
+export const MARK_GLYPH: Record<Mark, string> = { done: "✓", doing: "→", you: "!", other: "…", todo: "○", dropped: "–" };
+
+/** A step's short state, as the plan view shows it beside the title. */
+export function stateOf(s: PlanStep, steps: PlanStep[]): string {
+  const m = markOf(s);
+  if (m === "done") return "done";
+  if (m === "dropped") return "dropped";
+  if (m === "doing") return s.owner?.startsWith("child ") ? s.owner : "doing";
+  if (m === "you") return s.ask ? `waiting on you: ${s.ask}` : "waiting on you";
+  if (m === "other") return `waiting on ${s.blockedBy ?? "others"}`;
+  const open = s.needs.filter((n) => {
+    const d = steps.find((x) => x.id === n);
+    return !d || (d.status !== "done" && d.status !== "dropped");
+  });
+  return open.length ? `needs ${open.join(", ")}` : "ready";
+}
+
+/** "4/9". */
+export const progressText = (p: Pick<Plan, "closed" | "total">) => `${p.closed}/${p.total}`;
+
+/** "1 ask", "2 asks". */
+export const asksText = (n: number) => `${n} ask${n === 1 ? "" : "s"}`;
+
+/** A goal cut to its first three words (the names rule: folder, then a title of 3 words or fewer). */
+export function shortGoal(goal: string): string {
+  return goal.trim().split(/\s+/).slice(0, 3).join(" ");
+}
+
+/** A plan's name: its folder, then its goal's first three words. */
+export function planName(p: Pick<Plan, "cwd" | "goal" | "name">): { folder: string; short: string } {
+  return { folder: folderName(p.cwd) || p.name || "plan", short: shortGoal(p.goal) };
+}
+
+/** The plans, those with asks first (most asks first), then the least done. */
+export function sortPlans(ps: Plan[]): Plan[] {
+  const left = (p: Plan) => p.total - p.closed;
+  return [...ps].sort((a, b) => (b.asks > 0 ? 1 : 0) - (a.asks > 0 ? 1 : 0) || b.asks - a.asks || left(b) - left(a) || a.goal.localeCompare(b.goal));
+}
+
+/** The asks, newest first. */
+export function sortAsks(as: PlanAsk[]): PlanAsk[] {
+  const t = (a: PlanAsk) => (a.at ? Date.parse(a.at) || 0 : 0);
+  return [...as].sort((a, b) => t(b) - t(a));
+}
+
+/** The open asks of the plans session skey (host/agent/sessionId) spawned. */
+export function asksFrom(asks: PlanAsk[], skey: string): PlanAsk[] {
+  return asks.filter((a) => a.origin && sessionKey(a.host, a.origin.agent, a.origin.sessionId) === skey);
+}
+
+/** A plan's open asks. */
+export function asksOf(asks: PlanAsk[], p: Pick<Plan, "host" | "session">): PlanAsk[] {
+  return asks.filter((a) => a.host === p.host && a.session === p.session);
+}
+
+/** The body an ask's answer posts, or why it cannot go yet. */
+export function answerBody(a: Pick<PlanAsk, "id" | "kind">, v: { choice?: string; pick?: number; approve?: boolean; note?: string }): AnswerBody | string {
+  const note = v.note?.trim() || undefined;
+  const b: AnswerBody = { id: a.id };
+  if (note) b.note = note;
+  switch (a.kind) {
+    case "answer":
+      if (!v.choice && !note) return "Pick an option, or write your own words";
+      if (v.choice) b.choice = v.choice;
+      return b;
+    case "approve":
+      if (v.approve === false && !note) return "Say what to change";
+      b.approve = v.approve !== false;
+      return b;
+    case "choose":
+      if (v.pick === undefined || v.pick < 0) return "Pick one";
+      b.pick = v.pick;
+      return b;
+    case "text":
+      if (!note) return "Write your answer";
+      return b;
+  }
+}
+
+// ---- the hosts' plans, kept for the page
+
+let plans: Record<string, Plan[]> = {}; // by host
+let asks: Record<string, PlanAsk[]> = {}; // by host
+let fetched: Record<string, number> = {};
+let snap = { plans: [] as Plan[], asks: [] as PlanAsk[] };
+const subs = new Set<() => void>();
+const FRESH_MS = 20_000;
+const POLL_MS = 30_000;
+/** How long an answered card shows what was sent before the list is read again. */
+const SENT_SHOW_MS = 2_500;
+
+function emit() {
+  snap = { plans: sortPlans(Object.values(plans).flat()), asks: sortAsks(Object.values(asks).flat()) };
+  for (const f of subs) f();
+}
+
+/** Asks host's gateway for its plans and asks (again, once a while old). */
+export async function refreshPlans(host: string, force = false): Promise<void> {
+  if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return;
+  fetched = { ...fetched, [host]: Date.now() };
+  try {
+    const r = await gwFetch(hostPath(host, "plans"), { credentials: "same-origin" });
+    if (!r.ok) {
+      if (r.status === 404 && (plans[host] || asks[host])) {
+        // an older gateway: nothing to show
+        delete plans[host];
+        delete asks[host];
+        emit();
+      }
+      return;
+    }
+    const j = await r.json();
+    plans = { ...plans, [host]: (Array.isArray(j?.plans) ? j.plans : []).map((x: unknown) => toPlan(host, x)).filter((x: Plan | undefined): x is Plan => !!x) };
+    asks = { ...asks, [host]: (Array.isArray(j?.asks) ? j.asks : []).map((x: unknown) => toAsk(host, x)).filter((x: PlanAsk | undefined): x is PlanAsk => !!x) };
+    emit();
+  } catch {
+    /* unreachable: as it was */
+  }
+}
+
+function subscribe(f: () => void) {
+  subs.add(f);
+  return () => subs.delete(f);
+}
+
+/** Every reachable host's plans and asks, read as needed and every POLL_MS while the page shows. */
+export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[] } {
+  const v = useSyncExternalStore(subscribe, () => snap);
+  const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
+  useEffect(() => {
+    const all = (force: boolean) => {
+      for (const h of names.split("\n")) if (h) void refreshPlans(h, force);
+    };
+    all(false);
+    const t = setInterval(() => document.visibilityState === "visible" && all(false), POLL_MS); // FRESH_MS < POLL_MS: every user of it shares one read
+    return () => clearInterval(t);
+  }, [names]);
+  return v;
+}
+
+/** What is known now, without reading again (a window that only shows it). */
+export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[] } {
+  return useSyncExternalStore(subscribe, () => snap);
+}
+
+/** An error a POST /plans/answer answered with. */
+export class AnswerError extends Error {
+  constructor(
+    msg: string,
+    readonly gone: boolean,
+  ) {
+    super(msg);
+  }
+}
+
+function dropAsk(host: string, id: string) {
+  const l = asks[host];
+  if (!l?.some((a) => a.id === id)) return;
+  asks = { ...asks, [host]: l.filter((a) => a.id !== id) };
+  plans = { ...plans, [host]: (plans[host] ?? []).map((p) => (l.some((a) => a.id === id && a.session === p.session) ? { ...p, asks: Math.max(0, p.asks - 1) } : p)) };
+  emit();
+}
+
+/** Sends an answer: the gateway's word ("step 5: you chose B"). A gone ask (answered or cancelled elsewhere) is dropped at once. */
+export async function answerAsk(host: string, body: AnswerBody): Promise<string> {
+  const r = await gwFetch(hostPath(host, "plans/answer"), {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) {
+    const why = (await r.text().catch(() => "")).trim();
+    if (r.status === 404) {
+      dropAsk(host, body.id);
+      void refreshPlans(host, true);
+      throw new AnswerError(why || "already answered or cancelled", true);
+    }
+    throw new AnswerError(why || `the host answered ${r.status}`, false);
+  }
+  const j = await r.json().catch(() => ({}));
+  // The card says what was sent for a moment; the next read, which no longer has the ask, takes it away.
+  setTimeout(() => void refreshPlans(host, true), SENT_SHOW_MS);
+  return typeof j?.sent === "string" ? j.sent : "sent";
+}
+
+/** Opens (or reopens) the session the person discusses ask id with (POST /plans/fork): its agent, id, name and folder. */
+export async function forkAsk(host: string, id: string): Promise<PlanSession> {
+  const r = await gwFetch(hostPath(host, "plans/fork"), {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  if (!r.ok) {
+    const why = (await r.text().catch(() => "")).trim();
+    throw new AnswerError(r.status === 404 ? "This ask is answered or cancelled." : why || `the host answered ${r.status}`, r.status === 404);
+  }
+  const s = toSession(await r.json().catch(() => null));
+  if (!s) throw new AnswerError("the host answered without a session", false);
+  return s;
+}
+
+/** The plan an ask is on, and its step. */
+export function stepOfAsk(plans: Plan[], a: Pick<PlanAsk, "host" | "session" | "step">): { plan?: Plan; step?: PlanStep } {
+  const plan = plans.find((p) => p.host === a.host && p.session === a.session);
+  return { plan, step: plan?.steps.find((s) => s.id === a.step) };
+}
+
+/** The steps that wait on step id (their needs name it). */
+export function waitingOn(steps: PlanStep[], id: string): PlanStep[] {
+  return steps.filter((s) => s.needs.includes(id));
+}
+
+/** A step's file as an absolute path on its host: relative ones against the plan's folder; a glob is no file (undefined). */
+export function filePath(cwd: string, f: string): string | undefined {
+  if (/[*?[\]{}]/.test(f)) return undefined;
+  if (f.startsWith("/")) return f;
+  const base = cwd.replace(/\/+$/, "");
+  return base ? `${base}/${f.replace(/^\.\//, "")}` : undefined;
+}
+
+/** The route of an ask's n-th image on host. */
+export const pickURL = (host: string, id: string, n: number) => hostPath(host, `plans/image?ask=${encodeURIComponent(id)}&n=${n}`);
+
+setPlanTitle((host, session) => {
+  const p = snap.plans.find((x) => x.host === host && x.session === session);
+  if (!p) return undefined;
+  const n = planName(p);
+  return [n.folder, n.short].filter(Boolean).join(" ");
+}, (host, id) => {
+  const a = snap.asks.find((x) => x.host === host && x.id === id);
+  return a ? `${folderName(a.cwd)} step ${a.step}` : undefined;
+});
+
+/** For tests: host's plans and asks, as a /plans answer would set them. */
+export function setPlansForTest(host: string, j: { plans?: unknown[]; asks?: unknown[] }) {
+  plans = { ...plans, [host]: (j.plans ?? []).map((x) => toPlan(host, x)).filter((x): x is Plan => !!x) };
+  asks = { ...asks, [host]: (j.asks ?? []).map((x) => toAsk(host, x)).filter((x): x is PlanAsk => !!x) };
+  fetched = { ...fetched, [host]: Date.now() };
+  emit();
+}
+
+export function resetPlansForTest() {
+  plans = {};
+  asks = {};
+  fetched = {};
+  emit();
+}

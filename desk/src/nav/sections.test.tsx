@@ -24,9 +24,9 @@ globalThis.fetch = async () => new Response("", { status: 404 });
 describe("folding", () => {
   beforeEach(() => resetFolds());
 
-  it("starts as the mockup opens: Waiting, Pinned, Today, Background jobs and Hosts open; Earlier, Scheduled and Windows shut", () => {
+  it("starts as the mockup opens: Asks, Plans, Waiting, Pinned, Today, Background jobs and Hosts open; Earlier, Scheduled and Windows shut", () => {
     const open = (Object.keys(FOLD_DEFAULTS) as (keyof typeof FOLD_DEFAULTS)[]).filter((id) => isOpen({}, id));
-    expect(open).toEqual(["waiting", "pinned", "today", "jobs", "hosts"]);
+    expect(open).toEqual(["asks", "plans", "waiting", "pinned", "today", "jobs", "hosts"]);
   });
 
   it("remembers each section's open or shut, in this browser, apart from the others", () => {

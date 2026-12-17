@@ -45,6 +45,7 @@ import { Prof } from "./debug/prof";
 import { Boundary } from "./debug/Boundary";
 import { BugDialog } from "./debug/BugDialog";
 import { HostDetailDialog } from "./relay/hoststatus";
+import { PlansWin } from "./plans/PlansWin";
 
 const EditorTile = lazy(() => import("./editor/EditorTile")); // CodeMirror loads with the first editor
 const TerminalTile = lazy(() => import("./term/TerminalTile")); // xterm, with the first terminal
@@ -373,6 +374,8 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
           <BrowserTile key={win.id} win={win} focused={focused} />
         ) : win.kind === "preview" ? (
           <PreviewTile key={win.id} win={win} />
+        ) : win.kind === "plans" ? (
+          <PlansWin view={win.view} />
         ) : (
           <Prof id="session">
             <SessionTile key={win.id} skey={winSessionKey(win)} />

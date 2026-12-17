@@ -1,0 +1,74 @@
+/* The Plans window and the side bar's Asks and Plans (plans/; Carl's mockup
+   "Desk: plans and asks"): signals only, no borders, chips or boxes. */
+
+.plansWin { padding: var(--sp-4) var(--sp-5); color: var(--text); max-width: var(--measure); }
+.plHead { margin: 0 0 var(--sp-1); font-size: var(--fs-lg); font-weight: 600; }
+.plSub { margin: var(--sp-5) 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 600; color: var(--wait); }
+.plMeta { margin: 0 0 var(--sp-4); font-size: var(--fs-sm); color: var(--muted); }
+.plLink { border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; }
+.plLink:hover { background: transparent; text-decoration: underline; }
+
+.plSteps { list-style: none; margin: 0; padding: 0; }
+.plStep { display: grid; grid-template-columns: 16px 2.5ch minmax(0, 1fr) auto; column-gap: var(--sp-2); align-items: baseline; padding: 3px 0; font-size: var(--fs-md); }
+.plMark { text-align: center; color: var(--faint); }
+.plId { color: var(--faint); font-size: var(--fs-sm); }
+.plState { font-size: var(--fs-sm); color: var(--faint); }
+.plStep.done .plMark { color: var(--ok); }
+.plStep.done .plTitle { color: var(--muted); }
+.plStep.doing .plMark, .plStep.doing .plState { color: var(--accent); }
+.plStep.you .plMark, .plStep.you .plState { color: var(--wait); }
+.plStep.other .plMark, .plStep.other .plState { color: var(--muted); }
+.plStep.dropped .plTitle { color: var(--faint); text-decoration: line-through; }
+
+.plAsk { margin: var(--sp-4) 0 var(--sp-5); }
+.plAskHead { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.plQ { margin: 2px 0 var(--sp-2); font-size: var(--fs-body); }
+.plSaid { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+
+.plOpts { list-style: none; margin: 0 0 var(--sp-2); padding: 0; }
+.plOpt { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: 0; text-align: left; }
+.plOpt.on { background: var(--select); }
+.plOptDetail { font-size: var(--fs-sm); color: var(--muted); }
+.plRec { color: var(--muted); }
+
+.plDocName { margin: 0 0 var(--sp-1); font-size: var(--fs-xs); color: var(--faint); }
+.plDoc { margin: 0 0 var(--sp-2); padding-left: var(--sp-3); }
+.plDocText { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--font-ui); font-size: var(--fs-md); line-height: var(--lh-prose); color: var(--text); background: transparent; }
+
+.plPicks { display: flex; gap: var(--sp-3); flex-wrap: wrap; margin: 0 0 var(--sp-2); }
+.plPick { flex: 1 1 160px; max-width: 280px; display: flex; flex-direction: column; gap: var(--sp-1); padding: 3px; border: 0; border-radius: var(--r-2); outline: 2px solid transparent; }
+.plPick.on { outline-color: var(--accent); background: transparent; }
+.plPick img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: var(--r-1); }
+.plPickName { font-size: var(--fs-xs); color: var(--muted); text-align: left; }
+.plPickWait { display: block; width: 100%; aspect-ratio: 16 / 10; background: var(--sunken); border-radius: var(--r-1); }
+.plPickBad { display: block; font-size: var(--fs-xs); color: var(--bad-quiet); }
+
+.plNote { display: block; margin: 0 0 var(--sp-2); }
+.plNote textarea { width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-1); background: var(--field); color: var(--text); font: inherit; resize: vertical; }
+.plActs { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-2); }
+.plErr { margin-right: auto; font-size: var(--fs-sm); color: var(--wait); }
+
+/* above an originator's composer */
+.plOrigin { padding: 2px var(--sp-3); }
+.plOriginBtn { border: 0; padding: 0; background: transparent; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
+.plOriginBtn:hover { background: transparent; color: var(--text); }
+.plOriginN { color: var(--wait); }
+
+/* the side bar */
+.navM .navAsks, .navAsksN { color: var(--wait); }
+
+/* an ask full screen (AskFullView.tsx) */
+.plBigQ { margin: 0; font-size: var(--fs-xl); line-height: var(--lh-ui); max-width: var(--measure); }
+.plFullBar { max-width: none; }
+.plFullBar .plQ { margin: 0 0 var(--sp-1); font-size: var(--fs-md); }
+button.plAskHead { border: 0; padding: 0; background: transparent; text-align: left; cursor: pointer; }
+button.plAskHead:hover { background: transparent; color: var(--text); }
+.plCtx p { margin: 0 0 var(--sp-2); }
+.plCtxGoal { color: var(--text-2); }
+.plCtxStep { color: var(--text); }
+.plCtxLabel { margin: var(--sp-3) 0 var(--sp-1) !important; color: var(--faint); }
+.plCtxList { list-style: none; margin: 0; padding: 0; }
+.plCtxList .plMark.done { color: var(--ok); }
+.plCtxList .plMark.you { color: var(--wait); }
+.plCtxFiles { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.plCtxBody, .plCtxWhy { font-size: var(--fs-sm); }

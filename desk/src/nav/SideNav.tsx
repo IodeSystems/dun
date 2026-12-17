@@ -33,6 +33,8 @@ import { setNavMode, useNavMode } from "./modes";
 import { NavFoot } from "./NavEnds";
 import { ProjectsView } from "../projects/ProjectsView";
 import "./nav.css";
+import { asksText, planName, progressText, usePlans, type Plan } from "../plans/plans";
+import "../plans/plans.css";
 import "../projects/projects.css";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
@@ -99,6 +101,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const jobsOn = Object.values(st.sessions).some((s) => s.jobs?.some((j) => j.state === "running"));
   const now = useNow(jobsOn);
   const m = navModel(st, logged, favs, loops, now);
+  const plans = usePlans(st); // every reachable host's open plans and asks (plans/plans.ts)
   const ui = useUi();
   const folds = useFolds();
   const how: How = variant === "drawer" ? "tab" : "new";
@@ -139,6 +142,33 @@ export function SideNav({ variant, onDone }: SideNavProps) {
           </>
         ) : (
           <>
+            {plans.asks.length > 0 &&
+              sec(
+                "asks",
+                "Asks",
+                plans.asks.length,
+                <ul className="navList">
+                  <li>
+                    <button className="navB" onClick={done(() => store.openAsks(how))} title="Everything your plans wait on you for, answered in place">
+                      <span className="navT">Waiting on you</span>
+                      <span className="navM navAsksN">{plans.asks.length}</span>
+                    </button>
+                  </li>
+                </ul>,
+                undefined,
+                " wait",
+              )}
+            {plans.plans.length > 0 &&
+              sec(
+                "plans",
+                "Plans",
+                plans.plans.length,
+                <ul className="navList">
+                  {plans.plans.map((p) => (
+                    <PlanRow key={p.host + "\n" + p.session} p={p} onOpen={done(() => store.openPlan(p.host, p.session, how))} />
+                  ))}
+                </ul>,
+              )}
             {m.waiting.length > 0 && sec("waiting", "Waiting on you", m.waiting.length, rows(m.waiting), undefined, " wait")}
             {m.pinned.length > 0 && sec("pinned", "Pinned", m.pinned.length, rows(m.pinned))}
             {sec("today", "Today", m.today.length, m.all === 0 ? <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p> : rows(m.today), plus)}
@@ -281,6 +311,26 @@ function Row({ icon, text, meta, tip, onClick, cls = "", label }: { icon: ReactN
           {inner}
         </div>
       )}
+    </li>
+  );
+}
+
+/** A plan: its folder and its goal's first words, its progress, and its open asks in the wait colour. */
+function PlanRow({ p, onOpen }: { p: Plan; onOpen: () => void }) {
+  const n = planName(p);
+  const tip = [p.goal, `${p.closed} of ${p.total} steps`, p.asks ? asksText(p.asks) + " waiting on you" : "", p.host].filter(Boolean).join(" · ");
+  return (
+    <li>
+      <button className="navB navPlan" onClick={onOpen} title={tip}>
+        <span className="navT">
+          <span className="navFolder">{n.folder}</span>
+          {n.short && " " + n.short}
+        </span>
+        <span className="navM">
+          {progressText(p)}
+          {p.asks > 0 && <span className="navAsks"> · {asksText(p.asks)}</span>}
+        </span>
+      </button>
     </li>
   );
 }
