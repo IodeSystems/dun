@@ -143,7 +143,10 @@ func savedEffortRaw() (string, bool) {
 
 // MigrateSavedEffort rewrites a legacy level word in effort.json as its
 // point on tier (the session's: dunconfig.SessionTier): xhigh on medium is
-// 2.7. It returns the word and the point when it rewrote one.
+// 2.7. It returns the word and the point when it rewrote one. Kept
+// 2026-12-17: every release since 2026-12-01 runs it at session start, so a
+// supported dun's file is numbers already; it goes with the next change to
+// effort.json's form.
 func MigrateSavedEffort(tier string) (from, to string, ok bool) {
 	raw, saved := savedEffortRaw()
 	if !saved {
