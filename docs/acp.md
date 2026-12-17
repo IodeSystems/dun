@@ -570,6 +570,35 @@ names a message only when it takes it. The SDK cancels a prompt's context
 when a newer prompt of the session arrives; the bridge ignores that
 context, so the earlier prompt still waits for its turn.
 
+**The queue is said to the client** (2026-12-17): a message the person
+sends while a turn runs must render in the conversation where it was
+sent, above the composer, in the order it was queued, and sending it
+must move no row. Before, dun took the queue to itself: the echo of a
+queued message matched its prompt and was said to no one, and delivery
+was silent, so no client could draw the waiting message — the desk drew
+it below the composer from its own bookkeeping. Now the bridge says the
+queue with the extension notification **`_dun/queue`**
+`{sessionId, id, text, state, callId?}`, one per queued message, in the
+order dun queued them:
+
+- `queued`: dun took the message into the running turn (its `user` echo
+  carries `queued`); `id` is dun's id for the message, `text` its
+  content;
+- `delivered`: the model has it — `callId` is the tool call whose result
+  took it, absent when the next turn took the message as its input;
+- `withdrawn`: taken back before the model read it (control `unqueue`:
+  `session/cancel`, `_session/unsteer`, another client's unqueue).
+
+An extension notification and not a `user_message_chunk`, as
+`_dun/steering` is: a client that shows its own message would show it
+twice, and unknown notifications are ignored. initialize says it in
+`agentCapabilities._meta["dun/queue"]`: `{"notifications": true}`. An
+echo with no id (an engine older than ids) is said not at all: delivery
+and withdrawal match on the id, and a row said now would never settle. A
+steering message is said by `_dun/steering` alone (below), not here: one
+announcement per message. Code: `turns.go` (`onEcho`, `onDelivered`,
+`onWithdrawn`); test `TestQueuedPrompt_AnouncedToTheClientOnce`.
+
 **Every prompt is answered exactly once.** A merged prompt is answered when
 the turn that took it ends, not at once: its stop reason is that turn's.
 When no turn will end it, dun's engine going idle does (`settle`,

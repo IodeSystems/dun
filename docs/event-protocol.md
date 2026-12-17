@@ -96,6 +96,11 @@ engine later sends `delivered {ids}` or `withdrawn {ids}` for it
 The TUI draws a queued message below everything the turn shows, the reply
 still streaming included, and delivered makes it a user row at the end of the
 conversation, where it already was (`internal/tui/tui_scroll.go` drawOrder).
+An ACP bridge says the same three to its client as `_dun/queue`
+notifications — queued (id and text, in order), delivered (with the call
+that took it), withdrawn — so a client draws the message in the
+conversation where it was sent and settles the row without drawing
+another (docs/acp.md "Prompts while a turn runs").
 
 ### Editor fs (`editor_fs`)
 
