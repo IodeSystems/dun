@@ -79,11 +79,25 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
     send({ t: "resize", w: Math.floor(el.clientWidth), h: Math.floor(el.clientHeight), dpr: Math.min(window.devicePixelRatio || 1, 2), mobile: store.get().phone });
   };
 
+  // The picture the img holds, as assigned: a frame whose picture is the
+  // same one is not assigned again, so a still page that keeps producing
+  // frames (caret blink, compositor churn) does not repaint and flicker.
+  // The metadata still updates; only the picture is held back.
+  const lastFrame = useRef<{ text?: string; jpeg?: Uint8Array } | null>(null);
+
+  const sameJpeg = (a: Uint8Array | undefined, b: Uint8Array) => {
+    if (!a || a.length !== b.length) return false;
+    for (let i = 0; i < b.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  };
+
   // A screencast frame, shown in the img; each frame's URL is let go once
   // the next has loaded.
   const showJpeg = (jpeg: Uint8Array) => {
     const el = img.current;
     if (!el) return;
+    if (lastFrame.current?.jpeg && sameJpeg(lastFrame.current.jpeg, jpeg)) return;
+    lastFrame.current = { jpeg: jpeg.slice() };
     const u = URL.createObjectURL(new Blob([jpeg as BlobPart], { type: "image/jpeg" }));
     jpegURL.current.push(u);
     el.onload = () => {
@@ -142,6 +156,7 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
     setFramed(false);
     setMode("img");
     meta.current = null;
+    lastFrame.current = null; // a reconnected window shows its first frame again
     const connect = () => {
       const w = gwSocket(wsURL(hostPath(win.host, `browser/windows/${encodeURIComponent(win.browser)}/ws`)));
       w.binaryType = "arraybuffer";
@@ -186,8 +201,13 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
           if (m.gone) setGone(m.gone);
         } else if (m.t === "frame") {
           meta.current = m.meta;
-          if (img.current) img.current.src = "data:image/jpeg;base64," + m.data;
-          setFramed(true);
+          // The same picture twice is not assigned twice: a still page
+          // that keeps sending frames does not repaint.
+          if (img.current && m.data !== lastFrame.current?.text) {
+            lastFrame.current = { text: m.data };
+            img.current.src = "data:image/jpeg;base64," + m.data;
+            setFramed(true);
+          }
         } else if (m.t === "error") flash(m.message);
       };
       w.onclose = async () => {
