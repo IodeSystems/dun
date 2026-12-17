@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -451,4 +452,66 @@ func TestTaskHub_RealTypes(t *testing.T) {
 		t.Fatal("no such ask")
 	}
 	testwait.Until(t, "its turns over", 0, func() bool { o := hub.owner("task-1"); return !o.turning && !o.UntilOn })
+}
+
+// /plans with both hosts: dund's plans and asks and the gateway's, each
+// once; an answer goes to the host whose ask it is.
+func TestPlansRoutes_BothHosts(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	l := proto.PlanListing{
+		Plans: []proto.OpenPlan{{Session: "d-own", Name: "site · hero", Workspace: "/w", Goal: "launch", Closed: 0, Total: 1, Asks: 1,
+			Steps: []proto.OpenPlanStep{{ID: "1", Title: "Hero", Status: "blocked", BlockedBy: "you", Ask: proto.AskAnswer}}}},
+		Asks: []proto.StepAsk{{ID: "pa1", Session: "d-own", Step: "1", Kind: proto.AskAnswer, Question: "Which?",
+			Options: []proto.StepAskOption{{Label: "A"}, {Label: "B"}}}},
+	}
+	var mu sync.Mutex
+	var answers []proto.PlanAnswer
+	sock := fakeDundPlans(t, l, &answers, &mu)
+	s.msg.dund = func() string { return sock }
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(t.TempDir())
+	id := "fake:" + sid
+	ctx := context.Background()
+	if _, err := s.tasks.service(id).Import(ctx, id, "", "# Plan: notes\n\n## 1 [ ] Name it\ndone when: `true`\n", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.tasks.service(id).Call(ctx, id, id, "plan_ask", json.RawMessage(`{"id":"1","question":"Which name?","options":["X","Y"],"recommend":"Y"}`)); err != nil {
+		t.Fatal(err)
+	}
+	c, out := call(t, hs, "GET", "/plans", nil)
+	b, _ := json.Marshal(out)
+	var got struct {
+		Plans []planRow `json:"plans"`
+		Asks  []askRow  `json:"asks"`
+	}
+	if c != 200 || json.Unmarshal(b, &got) != nil || len(got.Plans) != 2 || len(got.Asks) != 2 {
+		t.Fatalf("/plans: %d %s", c, b)
+	}
+	for _, a := range got.Asks {
+		switch a.ID {
+		case "pag1":
+			if a.Agent != "fake" || a.SessionID != sid || a.NoFork == "" {
+				t.Fatalf("the gateway's ask: %+v", a)
+			}
+		case "pa1":
+			if a.NoFork != "" {
+				t.Fatalf("dund's ask: %+v", a)
+			}
+		default:
+			t.Fatalf("an ask: %+v", a)
+		}
+	}
+	if c, _ := call(t, hs, "POST", "/plans/answer", map[string]any{"id": "pag1", "choice": "Y"}); c != 200 {
+		t.Fatalf("the gateway's answer: %d", c)
+	}
+	testwait.Until(t, "the answer in the session", 0, func() bool { return logHas(s, sid, `you chose \"Y\"`) })
+	if c, _ := call(t, hs, "POST", "/plans/answer", map[string]any{"id": "pa1", "choice": "A"}); c != 200 {
+		t.Fatalf("dund's answer: %d", c)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(answers) != 1 || answers[0].ID != "pa1" {
+		t.Fatalf("dund got: %+v", answers)
+	}
 }
