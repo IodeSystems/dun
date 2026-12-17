@@ -21,8 +21,11 @@ A separate binary, `dun-acp`, in this repo (`cmd/dun-acp`). It serves a web
 desktop in which every window is a session with an ACP agent on some host:
 dun (`dun acp`), Claude Code's ACP adapter, Gemini CLI, Codex, Qwen Code, or
 any other. It speaks only ACP. It does not need dund, and dund does not need
-it. Views particular to dun (the plan, sub-agents, jobs) are shown only for
-an agent that sends them, in ACP's `_meta` extensions.
+it: with no dund, every agent but dun still has plans and tasks, from the
+gateway's built-in `dun` MCP server ("System tools: the built-in dun MCP
+server, tasks without dund"); dund adds dun's own sessions. Views
+particular to dun (the plan, sub-agents, jobs) are shown only for an agent
+that sends them, in ACP's `_meta` extensions.
 
 ## ACP's transports
 
@@ -1530,8 +1533,10 @@ built in the desk for it: the prompt goes to the engine as control
 ### Plans and asks in the desk
 
 (aw4 i_1ma0rwrba00jpkcfb2j31h, i_1ma0ssd3ea1nmnc05gctdc; docs/sessions.md
-"Asks on plan steps".) The gateway serves dund's plans per host, and the
-desk merges them across hosts as it does sessions.
+"Asks on plan steps".) The gateway serves dund's plans per host, with its
+own beside them (its ACP agents' plans and tasks: "System tools: the
+built-in dun MCP server, tasks without dund"), and the desk merges them
+across hosts as it does sessions.
 
 - **Routes** (`internal/acpgw/plans.go`, each also at `/h/<host>/…`):
   `GET /plans` (open plans and the asks, sessions named as the desk opens
@@ -4395,6 +4400,160 @@ it differs:
 - No other ACP agent (Claude's adapter, Codex, Gemini) was installed on
   the test host, so their routes are read from source only.
 
+
+## System tools: the built-in dun MCP server, tasks without dund
+
+(aw4 i_1ma11v0ca0qw7j866cyq3x, step 3; decisions.md "dun-acp gives every
+agent dun's system tools, and hosts tasks with no dund".) Carl 2026-12-17:
+"dun-acp needs to expose the base system tools to the acp agent and that
+includes mcpx and these planning tools". The planning system
+(`internal/plansvc`) and the task layer (`internal/tasksvc`) are the same
+packages dund runs; the gateway is their second host.
+
+### The server
+
+- **Offered** in `session/new` and `session/load` to every agent's session
+  but dun's, as `dun`, beside `dun-acp-browser` and `dun-acp-msg`
+  (`internal/acpgw/sysmcp.go`).
+- **Transport**: the one the gateway's own servers use. Streamable HTTP at
+  `/sys/mcp` with the session's secret as the bearer when the agent's
+  `mcpCapabilities.http` says so, else `dun-acp mcp-shim` on stdio carrying
+  each line there. The secret is the browser's and the messaging server's,
+  made per session and bound at the session's answer; the gateway's token
+  does not open the server.
+- **Tools**: `plansvc.Tools()` (plan_show, plan_add, plan_start,
+  plan_close, plan_block, plan_needs, plan_drop, plan_reopen, plan_ask,
+  plan_import) on the session's own plan, and `tasksvc.Tools()`
+  (task_create, task_show, task_answer). The definitions, the dispatch and
+  the answers' words are the packages'.
+- **Instructions**: `tasksvc.Instructions` (the plan strategies and the
+  owner's part), in `initialize`. Claude Code puts a server's instructions
+  in its system prompt.
+- **Not in it: mcpx.** It is already every session's from its bash
+  (`dunctl mcp` on the mcpx socket, and the note in the instructions); MCP
+  tools in front of it would put back into the model's tool list what mcpx
+  keeps out.
+- **Off at a scope** like any server: `{"id": "dun", "on": false}` in
+  `mcp.json`, a project's file or a session's. A switch reloads a live
+  session, as a change of its inline servers does. An entry that defines
+  `dun` (a command, a url, env) is refused: the server is the gateway's.
+- **With no home** (a gateway that keeps nothing) it is not offered.
+
+### What each agent gets
+
+| agent | plan tools | task tools | where its plan is |
+|---|---|---|---|
+| dun | its own (`dunctl plan`, natively) | its own (`dunctl task create`, through dund) | dun's sidecar, dund's lists |
+| Claude Code, Codex, Gemini, any other | the `dun` server, on its session's plan | the `dun` server, hosted by the gateway | the gateway's home |
+
+dun is offered nothing here: its plan tools are native, and `dun acp`
+always runs dund beside it, so its tasks are dund's. A plan is never in
+both stores.
+
+### Plans in the gateway
+
+- **Store** (`internal/acpgw/tasks.go`): `<home>/tasks/plans/<id>.plan.json`
+  in dun's sidecar format, `<id>` URL-escaped. A session's own plan is
+  `<agent>:<session>`; a task's is `task-N`, which its owner's session
+  maps to once it has started.
+- **Markdown**: each plan is rendered beside its file as `<id>.plan.md`.
+  An owner's is mirrored to `plan.md` in its folder only when the folder is
+  in no git repository (dun writes nothing into repos) and its `plan.md`
+  is absent or the gateway's own (its first line says so). Otherwise the
+  owner reads its plan with plan_show. A non-dun agent changes its plan
+  through the tools only.
+- **Checks**: a done-when's backticked command runs with bash in the plan's
+  folder, in a process group of its own, killed at its timeout (5 minutes
+  unless `check_timeout`), as a loop's gate runs. **Not confined**:
+  isolation profiles are not enforced on checks yet
+  (i_1ma0752xe41bskdabrzvcm).
+
+### Tasks without dund
+
+`task_create` from a session makes a task: a one-goal plan
+(`tasksvc.TaskPlan`) owned by a new ACP session. The gateway is
+`tasksvc`'s host:
+
+- **Engines.** The owner is a session of the caller's agent (or the one
+  `agent` names; dun is refused: a dun owner is dund's) in the caller's
+  folder (or `folder`). It starts on a running slot (`plans.running`, 3
+  by default; `DUN_PLANS_RUNNING` or dun's `plans` nudge), as the gateway's
+  own client starts any session (`startPrompted`), with its kickoff as its
+  first prompt. To give the slot back its process is stopped: the session
+  sleeps, and its next prompt wakes it (`session/load`, or a rebuild from
+  the log).
+- **Writer.** What dund sends an owner as commands, the gateway does:
+  `plan-import` and `plan-answer` change the plan in its store;
+  `plan-owner` is recorded at the create; `until` is the gateway's turn
+  bound (below). The rest goes as one prompt, `$DUN_PLAN` and dunctl's
+  verbs put in the tools' words (`plansvc.ToolWords`); the kickoff says the
+  plan is the gateway's and where its markdown is.
+- **The turn bound** (dun's `/until plan`): at the end of each turn with
+  its plan still open (a step todo or doing), the owner is sent one line to
+  carry on, up to `tasksvc.OwnerTurns`. Two turns in a row that change
+  nothing in the plan stop the run, as do a step blocked on someone and no
+  step left to do.
+- **Feed.** The owner's session as the gateway holds it: its process, a
+  turn under way, messages held for the turn's end. An idle owner gives
+  its slot back when another waits; one paused at its budget always does.
+  One working owner per folder.
+- **Spend.** The session's last `usage_update` cost. An agent that reports
+  none leaves the plan at "spend unknown", where its budget (`plans.budget`,
+  $2) cannot trip. At the budget the plan pauses and the person gets the
+  three-option ask (add, stop, once).
+- **Waker.** A prompt to the session (woken, or brought back from its log).
+- **Approver and the asks.** `tasksvc.Asks` in `<home>/tasks/plan-asks.json`,
+  ids `pag1`, `pag2`, … so they never meet dund's `pa…`.
+- **State.** `tasksvc.DirState` in `<home>/tasks`: `owners.json` (each
+  owner's agent, session, folder, budget, turn bound and queued prompts)
+  and the asks. A restart finds the owners that were owed work and queues
+  them again.
+- **Not applied yet**: `model` (the agent's own), `profile` (isolation
+  profiles for ACP owners) and `worktree` (refused: a worktree of its own
+  is dun's).
+
+**How a Claude Code owner runs.** A Claude Code session calls
+`task_create {title, done_when}`. The gateway writes `task-1`'s plan, and
+queues its kickoff. When a slot is free it starts a new Claude Code
+session in the folder, offered the `dun` server (bound, once the session
+answers, to `task-1`'s plan) and prompted with the kickoff. It works with
+plan_show and plan_close; at each turn's end with the plan open the
+gateway sends it on. Blocked on the person, it asks (plan_ask) and ends the
+turn; idle, it gives its slot to the next waiting owner (its process is
+stopped). The person's answer is a prompt to it: the gateway wakes the
+session (`session/load` in a new process) and sends it.
+
+### In the desk
+
+- `/plans` lists the gateway's plans and asks beside dund's, each session
+  and each ask once. A gateway owner opens as its agent's session (its
+  `task-N` until it has started).
+- `/plans/answer` goes to the host whose ask it is: the gateway's own for
+  `pag…`, dund for the rest.
+- **No discussion for a non-dun owner's ask.** A discussion is a dun
+  session forked from a dun owner's transcript, whose confinement is dun's
+  (the fork's sidecar, harness/askfork.go); a non-dun owner's ACP log is
+  not that transcript, and no dund need be there. Its row carries
+  `noFork` with the reason, `/plans/fork` answers 409, and the full view
+  says why where the chat would be.
+
+### Tests
+
+- `internal/acpgw/tasks_test.go`: the server offered with the packages'
+  tools and instructions, a check run in the session's folder, the plan
+  and its markdown in the home and not in the folder
+  (`TestSysServer_OfferedWithPlanTools`), switched off at a scope and a
+  definition refused, not offered to dun (`TestSysServer_NotForDun`);
+  a task created, its owner started with its kickoff in the tools' words,
+  plan.md mirrored outside a repository, the turn bound's stall stop, a
+  second task queued at `plans.running` 1 and started when the first
+  yields, "spend unknown" (`TestTasks_CreateQueueAndTurnBound`); an ask
+  listed with no discussion, fork refused, answered through `/plans/answer`
+  and delivered (`TestTasks_AskAnswerThroughDesk`); the budget ask, the
+  Waker, the check runner, the mirror's rule, and the real host type
+  (`TestTaskHub_RealTypes`).
+- `desk/src/plans/plans.test.tsx`: an ask with `noFork` makes no fork and
+  says why.
 
 ## Sharing between hosts (as built)
 
