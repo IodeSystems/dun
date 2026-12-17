@@ -1525,10 +1525,41 @@ built in the desk for it: the prompt goes to the engine as control
 - The isolation profile is the session's or stricter: a looser
   `--profile` is refused here too; widening a session stays the gateway's
   confirmed change ("Isolation profiles (as built)").
-- To come (the issue's item 2): a Plans section in the side bar, one row
-  per open plan across the person's sessions (goal, n of m, "blocked on
-  you", the owner; a second action opens the originator), fed by dund's
-  session list, which carries `spawned_by` now, through the gateway.
+- Its plan and its asks show in the desk's Plans and Asks (below).
+
+### Plans and asks in the desk
+
+(aw4 i_1ma0rwrba00jpkcfb2j31h, i_1ma0ssd3ea1nmnc05gctdc; docs/sessions.md
+"Asks on plan steps".) The gateway serves dund's plans per host, and the
+desk merges them across hosts as it does sessions.
+
+- **Routes** (`internal/acpgw/plans.go`, each also at `/h/<host>/…`):
+  `GET /plans` (open plans and the asks, sessions named as the desk opens
+  them; `dund: false` when dund is not running), `POST /plans/answer {id,
+  choice | pick | approve, note}` (404 when the ask is gone), `POST
+  /plans/fork {id}` (the ask's discussion, made or reopened: `{agent,
+  sessionId, name, cwd}`), `GET /plans/image?ask=&n=` (image n, only from
+  the ask's roots: the session's workspace, its plan dir, the working
+  copy).
+- **Nav.** "Plans" lists each open plan: the folder and a short title,
+  "4/9", and "N asks" in the wait colour. A plan opens its view: the
+  steps with their marks (✓ → ! … ○), the owner and the originator as
+  links. "Asks" with its count opens the inbox, each ask answered in
+  place; a session with an ask waiting shows one quiet line above its
+  composer.
+- **An ask in full** (`desk/src/plans/AskFullView.tsx`): the document on
+  one side, the discussion's chat on the other (stacked on a phone), the
+  step's context under the document (goal, step, done when, the owner's
+  why, the body, what it needs and what waits on it, its files and
+  report), the answer bar at the bottom, the primary action on the right.
+  The view re-reads `/plans` while open; a revision shows a quiet
+  "revised" mark and a diff from the original, shut until asked. After
+  the answer the bar says the ask is closed; the chat stays.
+- **Parts**, so the view can serve another artifact later:
+  `artifact/DocumentPane` (a working copy: markdown, text or an image
+  set, with revisions, the revised mark and the diff), `artifact/ChatPane`
+  (a session's chat by key), `artifact/ArtifactView` (the layout), and
+  `plans/AskAnswerBar` on top.
 
 ### Diagrams and highlighting
 

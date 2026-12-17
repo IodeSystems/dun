@@ -142,6 +142,7 @@ func ownerKickoff(by, byName string) string {
 	return "[plan owner] You own this session's plan ($DUN_PLAN; dunctl plan show), spawned by " + who + ". " +
 		"Carry it out to completion: work each step, and close it yourself with `dunctl plan close N --account \"…\"` once its done-when check passes; nobody confirms a close. " +
 		"A step that waits on someone: `dunctl plan block N --blocked-by <who> --reason \"…\"`. " +
+		"A question for the person (a choice, a document to approve, images to pick from): `dunctl plan ask N \"…\"`; it does not hold your turn, so go on with the other steps, and the answer arrives as a message. " +
 		"dun tells " + who + " when the plan is done, when a step is blocked on someone, and when your run stops short: you need not message it."
 }
 

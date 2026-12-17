@@ -87,6 +87,12 @@ func (s *Server) fsImage(w http.ResponseWriter, p string) {
 		fileError(w, err)
 		return
 	}
+	serveImage(w, real)
+}
+
+// serveImage writes the image at real (resolved and confined by the
+// caller), with the headers every image the desk shows gets.
+func serveImage(w http.ResponseWriter, real string) {
 	f, err := os.Open(real)
 	if err != nil {
 		fileError(w, err)

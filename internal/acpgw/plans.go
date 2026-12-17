@@ -1,0 +1,300 @@
+package acpgw
+
+// Plans and asks in the desk (docs/dun-acp.md "Plans and asks in the
+// desk"; docs/sessions.md "Asks on plan steps"). dund keeps the plans'
+// summaries and the open asks on plan steps; the gateway asks it on its
+// socket (plan_list, plan_answer), as it asks for the Scheduled section
+// (sidebar.go dundSched), and names each session the way the desk opens
+// it: the gateway's own (agent, sessionId) for a dun session it holds,
+// else dund's id on the host's dun agent (a session/load attaches to it).
+//
+//	GET  /plans                    {host, dund, plans, asks}
+//	POST /plans/answer             {id, choice?, pick?, approve?, note?} → {sent}; 404 when the ask is gone
+//	GET  /plans/image?ask=ID&n=I   a choose ask's image I, from its session's folder or plan dir only
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/iodesystems/dun/proto"
+)
+
+// planSession is a session as the desk opens it.
+type planSession struct {
+	Agent     string `json:"agent"`
+	SessionID string `json:"sessionId"`
+	Name      string `json:"name,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+}
+
+type planStepRow struct {
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	Status    string   `json:"status"`
+	BlockedBy string   `json:"blockedBy,omitempty"`
+	ReadyWhen string   `json:"readyWhen,omitempty"`
+	Reason    string   `json:"reason,omitempty"`
+	Needs     []string `json:"needs,omitempty"`
+	Owner     string   `json:"owner,omitempty"`
+	Ask       string   `json:"ask,omitempty"`
+	DoneWhen  string   `json:"doneWhen,omitempty"`
+	Body      string   `json:"body,omitempty"`
+	Files     []string `json:"files,omitempty"`
+	Result    string   `json:"result,omitempty"`
+}
+
+type planRow struct {
+	Session string `json:"session"`
+	planSession
+	Goal      string        `json:"goal,omitempty"`
+	Closed    int           `json:"closed"`
+	Total     int           `json:"total"`
+	Asks      int           `json:"asks"`
+	SpawnedBy string        `json:"spawnedBy,omitempty"`
+	Origin    *planSession  `json:"origin,omitempty"`
+	At        string        `json:"at,omitempty"`
+	Steps     []planStepRow `json:"steps"`
+}
+
+type askOptionRow struct {
+	Label  string `json:"label"`
+	Detail string `json:"detail,omitempty"`
+}
+
+type askRow struct {
+	ID      string `json:"id"`
+	Session string `json:"session"`
+	planSession
+	Step      string         `json:"step"`
+	StepTitle string         `json:"stepTitle,omitempty"`
+	Goal      string         `json:"goal,omitempty"`
+	Kind      string         `json:"kind"`
+	Question  string         `json:"question"`
+	Options   []askOptionRow `json:"options,omitempty"`
+	Recommend string         `json:"recommend,omitempty"`
+	Doc       string         `json:"doc,omitempty"`
+	DocText   string         `json:"docText,omitempty"`
+	DocFormat string         `json:"docFormat,omitempty"`
+	Picks     []string       `json:"picks,omitempty"`
+	At        string         `json:"at,omitempty"`
+	SpawnedBy string         `json:"spawnedBy,omitempty"`
+	Origin    *planSession   `json:"origin,omitempty"`
+	// The full view's (docs/dun-acp.md "An ask in full"): the owner's
+	// reasoning, the working copy's revision and the original, the fork.
+	Why           string       `json:"why,omitempty"`
+	Rev           int          `json:"rev,omitempty"`
+	Original      string       `json:"original,omitempty"`
+	OriginalPicks []string     `json:"originalPicks,omitempty"`
+	Fork          *planSession `json:"fork,omitempty"`
+	Work          string       `json:"work,omitempty"`
+}
+
+// dundPlans is dund's plan_list; ok false when dund is not used or does
+// not answer (or is older than plan_list).
+func (s *Server) dundPlans(ctx context.Context) (proto.PlanListing, bool) {
+	sock := s.msg.dund()
+	if sock == "" {
+		return proto.PlanListing{}, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	ev, err := dundAsk(ctx, sock, &proto.PlanList{})
+	if err != nil {
+		return proto.PlanListing{}, false
+	}
+	l, ok := ev.Payload.(*proto.PlanListing)
+	if !ok {
+		return proto.PlanListing{}, false
+	}
+	return *l, true
+}
+
+// planOpener names dund session ids as the desk opens them.
+func (s *Server) planOpener(ctx context.Context) func(id, name, cwd string) planSession {
+	held := s.dundHeld()
+	agent := ""
+	if a := s.dunAgent(ctx); a != nil {
+		agent = a.Name
+	}
+	return func(id, name, cwd string) planSession {
+		if k, ok := held[id]; ok {
+			return planSession{Agent: k[0], SessionID: k[1], Name: name, Cwd: cwd}
+		}
+		return planSession{Agent: agent, SessionID: id, Name: name, Cwd: cwd}
+	}
+}
+
+// servePlans serves GET /plans.
+func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "GET", http.StatusMethodNotAllowed)
+		return
+	}
+	l, up := s.dundPlans(r.Context())
+	open := s.planOpener(r.Context())
+	plans := []planRow{}
+	bySession := map[string]*planRow{}
+	for _, p := range l.Plans {
+		row := planRow{Session: p.Session, planSession: open(p.Session, p.Name, p.Workspace), Goal: p.Goal, Closed: p.Closed,
+			Total: p.Total, Asks: p.Asks, SpawnedBy: p.SpawnedBy, At: p.At, Steps: []planStepRow{}}
+		if p.SpawnedBy != "" && p.SpawnedBy != proto.PlanOwnerOf && p.SpawnedByName != "" {
+			o := open(p.SpawnedBy, p.SpawnedByName, p.SpawnedByWorkspace)
+			row.Origin = &o
+		}
+		for _, st := range p.Steps {
+			row.Steps = append(row.Steps, planStepRow{ID: st.ID, Title: st.Title, Status: st.Status, BlockedBy: st.BlockedBy,
+				ReadyWhen: st.ReadyWhen, Reason: st.Reason, Needs: st.Needs, Owner: st.Owner, Ask: st.Ask,
+				DoneWhen: st.DoneWhen, Body: st.Body, Files: st.Files, Result: st.Result})
+		}
+		plans = append(plans, row)
+	}
+	for i := range plans {
+		bySession[plans[i].Session] = &plans[i]
+	}
+	asks := []askRow{}
+	for _, a := range l.Asks {
+		row := askRow{ID: a.ID, Session: a.Session, Step: a.Step, StepTitle: a.StepTitle, Goal: a.Goal, Kind: a.Kind,
+			Question: a.Question, Recommend: a.Recommend, Doc: a.Doc, DocText: a.DocText, DocFormat: a.DocFormat, Picks: a.Picks, At: a.At,
+			Why: a.Why, Rev: a.Rev, Original: a.Original, OriginalPicks: a.OriginalPicks, Work: a.Work}
+		if a.Fork != "" {
+			f := open(a.Fork, "", a.Work)
+			row.Fork = &f
+		}
+		for _, o := range a.Options {
+			row.Options = append(row.Options, askOptionRow{Label: o.Label, Detail: o.Detail})
+		}
+		if p := bySession[a.Session]; p != nil {
+			row.planSession, row.SpawnedBy, row.Origin = p.planSession, p.SpawnedBy, p.Origin
+		} else {
+			row.planSession = open(a.Session, "", "")
+		}
+		asks = append(asks, row)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "asks": asks})
+}
+
+// servePlansAnswer serves POST /plans/answer: the person's answer to an
+// ask, for dund to deliver.
+func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "POST", http.StatusMethodNotAllowed)
+		return
+	}
+	var b proto.PlanAnswer
+	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&b) != nil || b.ID == "" {
+		http.Error(w, "{id, choice?, pick?, approve?, note?}", http.StatusBadRequest)
+		return
+	}
+	sock := s.msg.dund()
+	if sock == "" {
+		http.Error(w, "dund is not running on this host", http.StatusServiceUnavailable)
+		return
+	}
+	// The answer may start the session's engine: dund waits for it.
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	ev, err := dundAsk(ctx, sock, &b)
+	if err != nil {
+		code := http.StatusBadRequest
+		switch {
+		case strings.HasPrefix(err.Error(), "no such ask"):
+			code = http.StatusNotFound
+		case strings.Contains(err.Error(), "did not reach"), errors.Is(err, context.DeadlineExceeded):
+			code = http.StatusBadGateway
+		}
+		http.Error(w, err.Error(), code)
+		return
+	}
+	sent := ""
+	if a, ok := ev.Payload.(*proto.PlanAnswered); ok {
+		sent = a.Sent
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sent": sent})
+}
+
+// servePlansFork serves POST /plans/fork {id}: the ask's discussion, a
+// session forked from its owner at the ask (made, or the one it has).
+func (s *Server) servePlansFork(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "POST", http.StatusMethodNotAllowed)
+		return
+	}
+	var b proto.PlanFork
+	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b) != nil || b.ID == "" {
+		http.Error(w, "{id}", http.StatusBadRequest)
+		return
+	}
+	sock := s.msg.dund()
+	if sock == "" {
+		http.Error(w, "dund is not running on this host", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute) // an engine starts
+	defer cancel()
+	ev, err := dundAsk(ctx, sock, &b)
+	if err != nil {
+		code := http.StatusBadGateway
+		if strings.HasPrefix(err.Error(), "no such ask") {
+			code = http.StatusNotFound
+		}
+		http.Error(w, err.Error(), code)
+		return
+	}
+	f, ok := ev.Payload.(*proto.PlanForked)
+	if !ok {
+		http.Error(w, "dund answered without the fork (an older dund?)", http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.planOpener(r.Context())(f.Session, f.Name, f.Workspace))
+}
+
+// servePlansImage serves GET /plans/image?ask=ID&n=I: image I of a choose
+// ask, only from under the ask's roots (its session's folder and plan dir,
+// as dund knows them), and only an image.
+func (s *Server) servePlansImage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	id := r.URL.Query().Get("ask")
+	n, err := strconv.Atoi(r.URL.Query().Get("n"))
+	if id == "" || err != nil || n < 0 {
+		http.Error(w, "?ask=<id>&n=<index>", http.StatusBadRequest)
+		return
+	}
+	l, _ := s.dundPlans(r.Context())
+	for _, a := range l.Asks {
+		if a.ID != id {
+			continue
+		}
+		if n >= len(a.Picks) {
+			http.NotFound(w, r)
+			return
+		}
+		real, err := confine(a.Picks[n], a.Roots)
+		if err != nil {
+			fileError(w, err)
+			return
+		}
+		serveImage(w, real)
+		return
+	}
+	http.Error(w, "no such ask: it was answered or cancelled", http.StatusNotFound)
+}

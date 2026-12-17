@@ -1,0 +1,183 @@
+package proto
+
+// Asks attached to a plan step (docs/sessions.md "Asks on plan steps"; aw4
+// i_1ma0ssd3ea1nmnc05gctdc). `dunctl plan ask <step> "<question>"` blocks
+// the step on the person and hands the ask to dund (peer op "plan_ask"),
+// which keeps it, keyed by session and step, until the person answers it
+// from a client (PlanAnswer) or it is cancelled: its step leaves [!]
+// (closed, dropped, unblocked) or the session is forgotten. The call does
+// not hold the turn: the session goes on with its other ready steps, and
+// the answer reaches it as a message, which wakes an engine asleep.
+
+func init() {
+	command[PlanList]("plan_list")
+	event[PlanListing]("plan_list")
+	command[PlanAnswer]("plan_answer")
+	event[PlanAnswered]("plan_answered")
+	command[PlanFork]("plan_fork")
+	event[PlanForked]("plan_forked")
+}
+
+// The kinds of a plan ask.
+const (
+	AskAnswer  = "answer"  // options, and the person's own words
+	AskApprove = "approve" // a document to read: approve it, or ask for changes with a note
+	AskChoose  = "choose"  // images side by side: pick one
+	AskText    = "text"    // the person's words only
+)
+
+// StepAskOption is one option of an answer ask: its label, as the answer
+// names it, and its tradeoff.
+type StepAskOption struct {
+	Label  string `json:"label"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// StepAsk is one open ask on a plan step. The engine fills the question
+// and its material; dund fills ID, Session and At as it keeps it.
+//
+// Doc is the document's path and DocText its text as it was when asked
+// (what the person approves is what was shown, not a later edit); DocFormat
+// is "markdown" or "text" (a mail draft, a plain file). Picks are the
+// images' absolute paths, each in the session's folder or its plan dir
+// (Roots): a client fetches them through its gateway, which serves only
+// what is under Roots.
+type StepAsk struct {
+	ID        string          `json:"id"`
+	Session   string          `json:"session"`
+	Step      string          `json:"step"`
+	StepTitle string          `json:"step_title,omitempty"`
+	Goal      string          `json:"goal,omitempty"`
+	Kind      string          `json:"kind"`
+	Question  string          `json:"question"`
+	Options   []StepAskOption `json:"options,omitempty"`
+	Recommend string          `json:"recommend,omitempty"`
+	Doc       string          `json:"doc,omitempty"`
+	DocText   string          `json:"doc_text,omitempty"`
+	DocFormat string          `json:"doc_format,omitempty"`
+	Picks     []string        `json:"picks,omitempty"`
+	Roots     []string        `json:"roots,omitempty"`
+	At        string          `json:"at,omitempty"` // RFC3339, UTC
+	// Why is the owner's reasoning: what it weighed, and what it recommends.
+	Why string `json:"why,omitempty"`
+
+	// The ask's discussion (PlanFork): Fork is the session forked from the
+	// owner at the ask, Work the ask's working copy (that session's folder:
+	// the document and the images, which the fork may revise). Rev counts
+	// the revisions (0: as asked); with Rev > 0, DocText and Picks are the
+	// working copy's, Original the document as asked and OriginalPicks the
+	// images' names as asked. An answer is on the version shown.
+	Fork          string   `json:"fork,omitempty"`
+	Work          string   `json:"work,omitempty"`
+	Rev           int      `json:"rev,omitempty"`
+	Original      string   `json:"original,omitempty"`
+	OriginalPicks []string `json:"original_picks,omitempty"`
+}
+
+// PlanList asks dund, as a client, for the plans of the caller's
+// sessions: every session whose plan has a step not closed, with its
+// steps, who spawned it, and the open asks. dun-acp asks it for the desk's
+// Plans and Asks (internal/acpgw/plans.go).
+type PlanList struct{}
+
+// PlanListing answers PlanList.
+type PlanListing struct {
+	Plans []OpenPlan `json:"plans"`
+	Asks  []StepAsk  `json:"asks"`
+}
+
+// OpenPlan is one session's open plan: its goal, its steps, how many
+// are closed (done or dropped), the open asks on it, and who spawned the
+// session to own it (SessionSummary.SpawnedBy).
+type OpenPlan struct {
+	Session       string `json:"session"`
+	Name          string `json:"name,omitempty"`
+	Workspace     string `json:"workspace"`
+	SpawnedBy     string `json:"spawned_by,omitempty"`
+	SpawnedByName string `json:"spawned_by_name,omitempty"`
+	// SpawnedByWorkspace is the originator session's folder, when dund has it.
+	SpawnedByWorkspace string         `json:"spawned_by_workspace,omitempty"`
+	Goal               string         `json:"goal,omitempty"`
+	Closed             int            `json:"closed"`
+	Total              int            `json:"total"`
+	Asks               int            `json:"asks,omitempty"`
+	Steps              []OpenPlanStep `json:"steps"`
+	At                 string         `json:"at,omitempty"` // the plan's last change, RFC3339 UTC
+}
+
+// OpenOpenPlanStep is a step as a plan's summary shows it. Ask is the kind of
+// the open ask on it ("" none).
+type OpenPlanStep struct {
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	Status    string   `json:"status"` // todo, doing, done, blocked, dropped
+	BlockedBy string   `json:"blocked_by,omitempty"`
+	ReadyWhen string   `json:"ready_when,omitempty"`
+	Reason    string   `json:"reason,omitempty"`
+	Needs     []string `json:"needs,omitempty"`
+	Owner     string   `json:"owner,omitempty"`
+	Ask       string   `json:"ask,omitempty"`
+	// What a full view of an ask shows beside it: the check, the body, the
+	// files it may touch (as written), the report's path.
+	DoneWhen string   `json:"done_when,omitempty"`
+	Body     string   `json:"body,omitempty"`
+	Files    []string `json:"files,omitempty"`
+	Result   string   `json:"result,omitempty"`
+}
+
+// PlanAnswer is the person's answer to the open ask ID, from a client.
+// By kind: answer, Choice (an option's label) or Note (their own words),
+// or both; approve, Approve true (a Note optional) or false with a Note
+// (the changes asked for); choose, Pick (an index into Picks), a Note
+// optional; text, Note. dund records it on the step through the engine,
+// sends the session the answer as a message (which wakes it), and the ask
+// is gone.
+type PlanAnswer struct {
+	ID      string `json:"id"`
+	Choice  string `json:"choice,omitempty"`
+	Pick    *int   `json:"pick,omitempty"`
+	Approve *bool  `json:"approve,omitempty"`
+	Note    string `json:"note,omitempty"`
+	// Dry: say what the answer would send, send nothing (the fork's dunctl
+	// plan answer shows it to the person to confirm first).
+	Dry bool `json:"dry,omitempty"`
+}
+
+// PlanFork asks dund for the discussion of ask ID: a session forked from
+// the owner's conversation at the moment of the ask, working in the ask's
+// working copy. One per ask: asked again, the same session.
+type PlanFork struct {
+	ID string `json:"id"`
+}
+
+// PlanForked answers PlanFork.
+type PlanForked struct {
+	Session   string `json:"fork"` // "session" is the envelope's
+	Name      string `json:"name,omitempty"`
+	Workspace string `json:"workspace"`
+}
+
+// AskForkState is the fork's sidecar (<session>.askfork.json), written by
+// dund before its engine starts: which ask it discusses, for whom. Its
+// engine confines it (harness/askfork.go): bash runs only some dunctl
+// verbs, writes stay in its folder (the working copy), and dunctl plan
+// answer goes to the person to confirm.
+type AskForkState struct {
+	Ask   string `json:"ask"`
+	Owner string `json:"owner"` // the owner session's id
+	Step  string `json:"step"`
+	Work  string `json:"work"`
+}
+
+// PlanAnswered answers PlanAnswer: the line the session was sent.
+type PlanAnswered struct {
+	Sent string `json:"sent"`
+}
+
+// PlanAnswerCtl is the control "plan-answer" dund sends the engine with
+// an answer, ahead of the message that tells the model: the step it
+// unblocks and the line it records in the step's body.
+type PlanAnswerCtl struct {
+	Step string `json:"step"`
+	Line string `json:"line"`
+}

@@ -160,6 +160,10 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/sessions", s.serveSessions) // sessions.go
 	s.hostRoute("/sessions/cleanup", s.serveSessionsCleanup)
 	s.hostRoute("/sessions/rename", s.serveSessionsRename) // names.go
+	s.hostRoute("/plans", s.servePlans)                    // plans.go
+	s.hostRoute("/plans/answer", s.servePlansAnswer)
+	s.hostRoute("/plans/image", s.servePlansImage)
+	s.hostRoute("/plans/fork", s.servePlansFork)
 	s.hostRoute("/term/", s.serveTerm)
 	s.hostRoute("/browser/", s.serveBrowser) // browserhttp.go
 	s.hostRoute("/mcp/", s.serveMCPConfig)

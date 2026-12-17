@@ -8773,3 +8773,27 @@ docs/sessions.md "Spawned plan owners").
 - **A cap, because sessions had none.** `agents.owners` (2) open owners per
   originator, refused past it rather than queued: a queued session would
   start with nobody watching when it does.
+
+## Asks on plan steps: what was decided (Carl 2026-12-16)
+
+aw4 i_1ma0rwrba00jpkcfb2j31h item 3, i_1ma0ssd3ea1nmnc05gctdc; docs/sessions.md
+"Asks on plan steps".
+
+- **An ask does not hold the turn.** The step goes `[!]` blocked by you
+  and the session goes on with other steps; the answer arrives as a
+  message, which wakes an engine asleep. `dunctl ask` stays for the
+  question the turn cannot go on without.
+- **It lives while its step waits on it.** Closed, dropped or started
+  again, the step no longer waits, and the ask goes; no separate cancel.
+- **A sub-agent's ask is refused.** The plan and the person are the
+  parent's; a child that needs the person says so in its result.
+- **The discussion is a fork with a working copy**, never the owner's
+  files: Carl's "the fork edits a working copy that belongs to the ask".
+  Confined by dun's own dispatch (bash only to its dunctl verbs, writes
+  only in its folder, no MCP tools), since isolation profiles do not yet
+  confine exec.
+- **The answer is the person's.** From the full view, or from the fork's
+  `dunctl plan answer` only once the person confirmed the exact words in
+  their own ask panel; never from a round dun started. It goes to the
+  owner, on the version shown, a copy kept in the owner's plan dir.
+

@@ -391,6 +391,16 @@ func CheckPreamble(stored *taskgraph.Graph, text string) (*taskgraph.Graph, stri
 // "Note from step 2 (child 1): …"): one paragraph, kept by Keep.
 const NotePrefix = "Note from step "
 
+// AnswerPrefix starts the paragraph dun puts in a step's body when the
+// person answers an ask on it (dunctl plan ask; harness/planask.go): "Answer
+// from you (…): you chose B". Kept by Keep as a note is.
+const AnswerPrefix = "Answer from you "
+
+// dunNote: paragraph p is one of dun's in a step's body.
+func dunNote(p string) bool {
+	return strings.HasPrefix(p, NotePrefix) || strings.HasPrefix(p, AnswerPrefix)
+}
+
 // Keep puts back into next, by id, the dun-owned values a text left out
 // (docs/sessions.md "Dun's fields"): the result (the report's path), the
 // account of a step done in both, the owner line of a step a child owns
@@ -419,7 +429,7 @@ func Keep(stored, next *taskgraph.Graph) bool {
 			n.Owner, kept = s.Owner, true
 		}
 		for _, p := range strings.Split(s.Details, "\n\n") {
-			if p = strings.TrimSpace(p); strings.HasPrefix(p, NotePrefix) && !strings.Contains(n.Details, p) {
+			if p = strings.TrimSpace(p); dunNote(p) && !strings.Contains(n.Details, p) {
 				n.Details, kept = strings.TrimSpace(n.Details+"\n\n"+p), true
 			}
 		}

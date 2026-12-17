@@ -95,6 +95,18 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 			rep.Error = err.Error()
 		}
 		rep.ID, rep.Name = r.ID, r.Name
+	case "plan_ask":
+		r, err := s.planAsk(from, req.Ask)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.ID = r.ID
+	case "plan_answer":
+		r, err := s.planAnswerPeer(from, req.Answer)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.Sent = r.Sent
 	case "plan_report":
 		r, err := s.planReport(from, req.Text)
 		if err != nil {

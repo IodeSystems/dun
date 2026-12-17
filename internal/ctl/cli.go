@@ -234,6 +234,35 @@ var Verbs = []Verb{
 			{Name: "blocked_by", Type: "string", Desc: "who or what it waits on: you, a person's name, step N, child N", Show: "you|<name>|step N"},
 			{Name: "ready_when", Type: "string", Desc: "what unblocks it", Show: `"<condition>"`}},
 		FlagAliases: map[string]string{"by": "blocked_by", "blocker": "blocked_by", "waiting_on": "blocked_by", "until": "ready_when"}},
+	{Group: "plan", Name: "ask", Method: "plan.ask", Help: "Ask the person something a step waits on, WITHOUT holding your turn: the step goes [!] blocked by you with the ask attached, " +
+		"the person answers it in their Asks inbox (the desk) when they can, and the call returns at once. Go on with the other ready steps; " +
+		"the answer arrives as a message (\"[plan ask] step N: …\"), is recorded in the step's body, and the step is unblocked. " +
+		"Kinds: answer (--option, at least two, a --detail after each, --recommend one; the person may answer in their own words), " +
+		"approve (--doc: a file in this folder or the plan dir, shown rendered; they approve it or ask for changes with a note), " +
+		"choose (--pick: two or more images side by side, pick one), text (their words only). The kind is inferred from what you give. " +
+		"Always give --why: what you weighed and what you recommend, so the person can judge the ask without the chat.",
+		Params: Schema{stepArg("id", "the step it waits on"),
+			{Name: "question", Type: "string", Desc: "the question, one line", Required: true, Pos: true, Show: `"<question>"`},
+			{Name: "options", Type: "array", Flag: "option", Repeat: true, Desc: "an answer to offer (kind answer); once per option, at least two", Show: `"<choice>"`},
+			{Name: "details", Type: "array", Flag: "detail", Repeat: true, Follows: "options", Desc: "right after an --option: its tradeoff, one short line", Show: `"<tradeoff>"`},
+			{Name: "recommend", Type: "string", Desc: "the option you would pick, as written", Show: `"<choice>"`},
+			{Name: "doc", Type: "string", Desc: "a document to approve (kind approve): markdown (.md) is rendered, anything else shown as plain text (a mail draft)", Show: "<file>"},
+			{Name: "picks", Type: "array", Flag: "pick", Desc: "images to choose from (kind choose), a comma list", Show: "<a.png,b.png>"},
+			{Name: "kind", Type: "string", Desc: "answer, approve, choose or text (default: inferred)", Enum: []string{"answer", "approve", "choose", "text"}, Show: "answer|approve|choose|text"},
+			{Name: "why", Type: "string", Desc: "why you ask: what you weighed, and what you recommend and why (shown with the ask, so the person can judge it)", Show: `"<what you weighed; your recommendation>"`},
+		},
+		FlagAliases: map[string]string{"opt": "options", "rec": "recommend", "recommended": "recommend", "desc": "details", "image": "picks", "images": "picks", "document": "doc"},
+		Example:     `dunctl plan ask 5 "Landing hero: pick one" --pick hero-a.png,hero-b.png,hero-c.png`},
+	{Group: "plan", Name: "answer", Method: "plan.answer", Help: "Only in an ask's discussion (a session forked from an ask on a plan step), and only once the person has told you their answer in so many words: " +
+		"send it to the owner. It shows the person what would be sent and sends it only on their confirmation; the answer is on the working copy as it is now.",
+		Params: Schema{
+			{Name: "approve", Type: "boolean", Desc: "they approve the document as it is now", Show: ""},
+			{Name: "changes", Type: "boolean", Desc: "they ask for changes (say which in --note)", Show: ""},
+			{Name: "choice", Type: "string", Desc: "the option they chose, as written", Show: `"<option>"`},
+			{Name: "pick", Type: "string", Desc: "the image they chose, 1 for the first", Show: "N"},
+			{Name: "note", Type: "string", Desc: "their words: the changes, or what goes with the answer", Show: `"<their words>"`},
+		},
+		Example: `dunctl plan answer --approve --note "send it Monday"`, Timeout: AskWait},
 	{Group: "plan", Name: "drop", Method: "plan.drop", Help: "Mark a step [-] dropped, with why. Steps are dropped, never deleted.",
 		Params: Schema{stepArg("id", "the step"),
 			{Name: "reason", Type: "string", Desc: "why it is not needed", Required: true, Show: `"<why>"`}}},
