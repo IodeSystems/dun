@@ -15,7 +15,9 @@ import (
 )
 
 // An outbox text item through the desk: the person's edit is a revision,
-// /plans shows it beside the owner's words and what the gate cannot see;
+// /plans shows it beside the owner's words, and nothing the gate cannot
+// see (a dun session's engine gates its own calls; the revision is the
+// person's use, so this home's default is on);
 // the approval is recorded here before the answer goes to dund, which gets
 // the item's id and the approved revision, and is usable once dund took
 // it. A rejection carries no id.
@@ -44,7 +46,7 @@ func TestOutbox_ApproveThroughDesk(t *testing.T) {
 	if len(got.Asks) != 1 || got.Asks[0].Outbox == nil {
 		t.Fatalf("/plans: %s", b)
 	}
-	if o := got.Asks[0].Outbox; o.Text != "Friday, at noon." || o.Rev != 1 || o.Original != "Friday." || o.InReplyTo == "" || len(o.Ungated) == 0 {
+	if o := got.Asks[0].Outbox; o.Text != "Friday, at noon." || o.Rev != 1 || o.Original != "Friday." || o.InReplyTo == "" || len(o.Ungated) != 0 {
 		t.Fatalf("the item: %+v", o)
 	}
 	// A forged id from the client is not the gate's: cleared.
