@@ -9324,6 +9324,9 @@ one, but a raw one is editable".
 
 ## The outbox: what goes out as the person, approved first (Carl 2026-12-17)
 
+(Superseded in part: the outbox item and the publish gate went; see
+"propose: the approval is the protected step", below.)
+
 Carl: "I call it outbox. Io. Outbox is for anything that will be public as
 me (linkable drafts are okay, emails, confluence, draft prs, anything that
 is a draft with the review cycle is okay, but should be linked for the
@@ -9484,7 +9487,8 @@ no approval: it runs unconfined, docs/sessions.md "Watches and
 artifacts"; a loop's gate is a permission prompt the gateway asks of its
 own.) Now:
 
-- **One object, four kinds.** `proto.StepAsk`, of kind `choose` (options
+- **One object, four kinds** (three since `propose`: the outbox kind
+  folded into approve, below). `proto.StepAsk`, of kind `choose` (options
   and the person's own words, or images), `approve` (a document, or an
   agent's request to allow), `clarify` (readings with whose call it is, or
   a plain question), `outbox`. The old six became these: `answer` is a
@@ -9792,6 +9796,9 @@ only prompt sections, nudges and defaults; no profile disables a feature.
 
 ## The outbox is a toggle, and its gate is in every host (Carl 2026-12-17)
 
+(Superseded in part: the toggle stays, as a prompt rule only; the gate
+went. See "propose: the approval is the protected step", below.)
+
 (docs/modes-plan.md "What the harness enforces"; docs/sessions.md "The
 outbox"; docs/dun-acp.md "Outbox"; aw4 i_1ma1egeqn3xy0v8dwv8mm9.) The
 outbox covers only what is published as the person (Slack, email, PRs,
@@ -9989,3 +9996,44 @@ of the CLI, without the credential, can do nothing that needs one.
   user and can take the token. A gated tool sets its sandbox minimum the
   way systems and hosts do, and the gateway refuses the gate, saying why,
   in a session below it rather than claiming a gate it cannot hold.
+
+## propose: the approval is the protected step (Carl 2026-12-17)
+
+(docs/modes-plan.md "What the harness enforces"; docs/plan-format.md
+"Proposals".) Carl: "propose an artifact for a use", and then: no hard
+publish gate. The outbox item, its ask kind, its plan fields, the publish
+gate (`internal/outbox` Gate and Store, the engine's dispatch check, the
+gated `/gx/mcp/<id>` proxy, the `_outbox` argument, the publish-like-name
+nudge) all went. What stays:
+
+- **One generic tool.** `propose(artifacts, use, why)` (`dunctl propose`;
+  the built-in server's `propose` for an ACP agent) asks the person to
+  approve one or more artifacts, a link at its version or a text, for a
+  use. It knows nothing of publishing. The outbox is a prompt rule on when
+  to use it.
+- **Its step, its ask.** The proposal is a step dun writes on the
+  session's plan, `[!]` blocked by you, kept by the host as an approve ask
+  with the artifacts; a plan with no steps gets the goal "Proposals". The
+  answer closes the step: done when approved, dropped when rejected.
+- **The approval cannot be made from inside a session.** The host keeps
+  the person's answer (dund's `plan-asks.json` `decided`, the gateway's
+  own store for its sessions) and tells the proposing session only its
+  status, binding the artifacts as proposed: a link's version (a short
+  sha of 7 or more matches by prefix), a text's hash (line ends and
+  trailing space aside). A file edit cannot make, change, close or answer
+  a proposal's step (`plansvc` `proposalGuard`, for the agent's edits and
+  the person's file edits both: the answer is the desk's). A sub-agent
+  cannot propose. No engine has a peer op to answer. dund refuses an
+  answer to a proposal from a client whose process, or an ancestor, has a
+  session's control in its environment (SO_PEERCRED's pid, `/proc`).
+- **The message is not the record.** The approved message comes through
+  the session's inbox and could be imitated by a peer's message or a
+  tool's output, so the rule says to check `--status` before use; only the
+  status says approved.
+- **What it does not stop.** A process of the agent's that leaves its
+  session's environment and parents (a double fork, `env -i`) can reach
+  dund's socket as the same user; the gateway's HTTP token is a file the
+  same user can read. Both are the same user's reach, which a sandbox
+  narrows; a hard gate for them is the opt-in one above.
+- **No plan migration.** There is none in dun; the old `outbox:` field is
+  not read.

@@ -1,0 +1,159 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/proto"
+)
+
+// `dunctl propose` (plansvc propose.go; docs/plan-format.md "Proposals"):
+// the approval of artifacts for a use, in one call that does not wait.
+// The proposal is a step of its own on the session's plan ($DUN_PLAN, the
+// first step of a plan with none), [!] blocked by you, which dund keeps
+// as an approve ask with the artifacts (PlanAskLink); the call prints
+// {"id", "status": "pending"} at once. The answer arrives as a message:
+// approved (the step done), rejected (the step dropped), or the person
+// opens this chat to discuss it. `dunctl propose --status <id>` asks dund,
+// which keeps the person's answer, for the proposal's status: the
+// message can be imitated, dund's record cannot be written from here.
+//
+// A sub-agent cannot propose: what it would propose goes in its report,
+// and its parent proposes it.
+
+// ProposalLink is a PeerLink that answers for a proposal's status from
+// dund's record (cmd/dun's peerLink).
+type ProposalLink interface {
+	ProposalStatus(ctx context.Context, q proto.ProposalQuery) (proto.ProposalStatus, error)
+}
+
+// proposeParams are `dunctl propose`'s params (ctl.Verbs "propose"): the
+// artifacts as JSON ([{link, version} | {text, name?}, …]), or one of
+// each kind by its flags; or --status with the proposal's id (and the
+// artifacts as they are now, to check they are the ones approved).
+type proposeParams struct {
+	Artifacts string `json:"artifacts"`
+	Link      string `json:"link"`
+	Version   string `json:"version"`
+	Text      string `json:"text"`
+	Name      string `json:"name"`
+	Use       string `json:"use"`
+	Why       string `json:"why"`
+	Status    string `json:"status"`
+}
+
+// artifacts are p's artifacts: --artifacts' JSON list, then --link and
+// --version, then --text (with --name).
+func (p proposeParams) artifacts() ([]proto.Artifact, error) {
+	var out []proto.Artifact
+	if s := strings.TrimSpace(p.Artifacts); s != "" {
+		if err := json.Unmarshal([]byte(s), &out); err != nil {
+			return nil, fmt.Errorf("--artifacts is a JSON list of {link, version} or {text, name}: %w", err)
+		}
+	}
+	if strings.TrimSpace(p.Link) != "" || strings.TrimSpace(p.Version) != "" {
+		out = append(out, proto.Artifact{Link: strings.TrimSpace(p.Link), Version: strings.TrimSpace(p.Version)})
+	}
+	if strings.TrimSpace(p.Text) != "" {
+		out = append(out, proto.Artifact{Name: strings.TrimSpace(p.Name), Text: p.Text})
+	}
+	return out, nil
+}
+
+// errChildPropose is a sub-agent's propose.
+var errChildPropose = errors.New("a sub-agent cannot propose: put what should be approved in your report (the artifacts, their use and why); your parent proposes it")
+
+// propose keeps proposal o on the root's plan and with dund: its id and
+// pending.
+func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Proposed, error) {
+	if h.isChild() {
+		return proto.Proposed{}, errChildPropose
+	}
+	r := h.root()
+	if err := o.Check(); err != nil {
+		return proto.Proposed{}, err
+	}
+	link, _ := r.cfg.Peers.(PlanAskLink)
+	if link == nil {
+		return proto.Proposed{}, errors.New("propose reaches nobody: this session runs without dund, so nothing keeps the proposal for the person")
+	}
+	var step string
+	edit := plansvc.ProposalStep(o, &step)
+	if err := r.planEdit(func(g *taskgraph.Graph) error {
+		if g.Goal == "" {
+			g.Goal = "Proposals"
+		}
+		return edit(g)
+	}); err != nil {
+		return proto.Proposed{}, err
+	}
+	r.settlePlan()
+	cur := r.currentPlan()
+	n := cur.Get(step)
+	if n == nil {
+		return proto.Proposed{}, fmt.Errorf("propose: step %s went before it was kept", step)
+	}
+	ask, err := plansvc.StepAsk(n, r.cfg.Workspace, r.planAskRoots())
+	id := ""
+	if err == nil {
+		ask.Goal = cur.Goal
+		id, err = link.AskPerson(ctx, ask)
+	}
+	if err != nil {
+		_ = r.planEdit(func(g *taskgraph.Graph) error {
+			return planfile.SetStatus(g, step, taskgraph.Dropped, "the proposal was not kept")
+		})
+		r.settlePlan()
+		return proto.Proposed{}, fmt.Errorf("propose: the proposal was not kept (step %s dropped): %w", step, err)
+	}
+	return proto.Proposed{ID: id, Status: proto.ProposalPending}, nil
+}
+
+// proposalStatus is proposal id's status as dund keeps it (a sub-agent
+// asks its root session's).
+func (h *Harness) proposalStatus(ctx context.Context, id string, now []proto.Artifact) (proto.ProposalStatus, error) {
+	link, _ := h.root().cfg.Peers.(ProposalLink)
+	if link == nil {
+		return proto.ProposalStatus{}, errors.New("this session runs without dund, so no proposal of it is kept")
+	}
+	return link.ProposalStatus(ctx, proto.ProposalQuery{ID: strings.TrimSpace(id), Artifacts: now})
+}
+
+// proposeHandler is `dunctl propose`.
+func (h *Harness) proposeHandler(srv *ctl.Server) {
+	srv.Handle("propose", func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
+		ch, _ := c.Ref.(*Harness)
+		if ch == nil {
+			return nil, errors.New("no session for this token")
+		}
+		var p proposeParams
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, err
+		}
+		as, err := p.artifacts()
+		if err != nil {
+			return nil, err
+		}
+		if id := strings.TrimSpace(p.Status); id != "" {
+			st, err := ch.proposalStatus(ctx, id, as)
+			if err != nil {
+				return nil, err
+			}
+			b, _ := json.Marshal(map[string]any{"id": st.ID, "status": st.Status, "uncovered": st.Uncovered})
+			return text(string(b) + "\n" + plansvc.StatusText(st)), nil
+		}
+		got, err := ch.propose(ctx, plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why})
+		if err != nil {
+			return nil, err
+		}
+		b, _ := json.Marshal(got)
+		return text(string(b) + "\nThe person approves, rejects or discusses it; the answer arrives as a message. Do not wait for it; before using it, check `dunctl propose --status " + got.ID + "`."), nil
+	})
+}

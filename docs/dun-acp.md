@@ -1591,9 +1591,9 @@ own beside them (its ACP agents' plans and delegated steps' owners:
 across hosts as it does sessions.
 
 - **One ask** (docs/decisions.md "One ask"): every ask is one object of
-  four kinds, `choose` (options, or images), `approve` (a document, or an
-  agent's request to allow), `clarify` (readings and routes, or the
-  person's words), `outbox`. It is the session's that asked and shows as
+  three kinds, `choose` (options, or images), `approve` (a document, an
+  agent's request to allow, or a proposal: artifacts for a use), `clarify`
+  (readings and routes, or the person's words). It is the session's that asked and shows as
   a card in that session's chat (`plans/AskCard.tsx`), in the Asks and on
   the phone, one card component with the kind's content; answered on any
   of them, it is gone from all. The old kind words (`answer`, `text`)
@@ -1616,8 +1616,7 @@ across hosts as it does sessions.
   /plans/answer {id, choice | pick | approve | reject | ask | result,
   note}` (404 when the ask is gone; `reject` on any kind, `note` its
   optional reason; `ask` a clarify route, whom to ask; `result` a live
-  ask's), `POST /plans/revise {id, text}` (an outbox text item's edit,
-  kept as its next revision: `{rev}`), `GET /plans/image?ask=&n=` (image
+  ask's), `GET /plans/image?ask=&n=` (image
   n, only from the ask's roots: the session's workspace and its plan
   dir). There is no `/plans/fork` (since 2026-12-17: discussing an ask is
   its session's chat).
@@ -1668,7 +1667,7 @@ across hosts as it does sessions.
   asks, plus the tracked steps whose move is `you` that no ask counts
   already. A click opens the Tasks view (the Plans window's "tasks"): the
   summary, then each plan's row with its tracked work under its count.
-- **Nav.** "Asks", "Outbox" and "Tasks" always show (Carl 2026-12-17:
+- **Nav.** "Asks", "Proposals" and "Tasks" always show (Carl 2026-12-17:
   hidden when empty, nothing said they exist), a line each when empty.
   "Tasks" lists each open plan: the folder and a short title, "4/9", and
   "N asks" in the wait colour. A plan opens its view: the steps with their
@@ -1677,11 +1676,11 @@ across hosts as it does sessions.
   says so in its tooltip; `store.openAgent` opens one sub-agent's chat,
   below, for the step to use). "Asks" with its count opens the inbox, each ask
   answered in place (compact rows on a phone, each opening the ask in
-  place of the list, a live one its session; Back returns); "Outbox" the
-  outbox items, below. A session's own asks are cards in its chat (no
+  place of the list, a live one its session; Back returns); "Proposals" the
+  proposals, below. A session's own asks are cards in its chat (no
   Discuss there: it is the discussion); a session whose spawned plans have
   asks waiting shows one quiet line above its composer, a card per ask on
-  a phone. An empty Asks or Outbox says "All dun!", the
+  a phone. An empty Asks or Proposals says "All dun!", the
   sessions under it (the working ones first, then by last activity) with
   the switcher's search, focused on the desktop when the view opens.
 - **Reject** with an optional reason is on every kind, left of the
@@ -1698,8 +1697,7 @@ across hosts as it does sessions.
   context under the document (goal, step, done when, the owner's why,
   the body, what it needs and what waits on it, its files and report),
   the answer bar at the bottom, the primary action on the right. The view
-  re-reads `/plans` while open; an outbox text item's revision shows a
-  quiet "revised" mark and a diff from the original, shut until asked.
+  re-reads `/plans` while open.
   After the answer the bar says the ask is closed; the chat stays.
   Opening it loads nothing: the session's chat is loaded at Discuss (or
   on the phone, Chat or the first message). The chat is part of the view
@@ -1758,100 +1756,54 @@ across hosts as it does sessions.
   raw save sends the version it was read at; a conflict says to open it
   again.
 
-### Outbox
+### Outbox and proposals
 
-(Carl 2026-12-17: "Outbox is for anything that will be public as me
-(linkable drafts are okay, emails, confluence, draft prs, anything that
-is a draft with the review cycle is okay, but should be linked for the
-outbox approval) anything without a draft like a slack message, goes
-through text review"; docs/plan-format.md "Outbox items".)
+(Carl 2026-12-17: "Outbox is for anything that will be public as me";
+"propose an artifact for a use"; no hard publish gate. docs/plan-format.md
+"Proposals".)
 
-- **A toggle** (Carl 2026-12-17: a toggleable rules append, "some people
+- **The outbox is a toggle** (a toggleable rules append, "some people
   don't care"; docs/modes-plan.md "What the harness enforces",
-  `acpgw/outboxtoggle.go`, `internal/outbox/toggle.go`). It covers only
-  what is published as the person, and is not a general
-  irreversible-action gate. On, the session's instructions carry the
-  outbox section (`plansvc.OutboxSection`, after the built-in server's
-  strategies) and the publish gate refuses an unapproved publishing call;
-  off, neither, and a call goes on with any `_outbox` taken out. A desk's
-  session/new names it in `_meta.dun.outbox` (true or false), beside the
-  profile; a start naming none gets the gateway's default: dun's
-  config.json `outbox` when set, else on when `<home>/outbox.json` holds
-  an approval or a revision (the person used the outbox before the
-  toggle), else off. It is fixed for the session (the log's header keeps
-  it) and combines with either profile. dun is passed the setting in
-  `_meta.dun.outbox` (its bridge's `--outbox=on|off`), so its engine
-  applies the same one. `GET /host` says the default (`outbox`); the
-  picker offers host's default, on and off, the last pick kept as the
-  desk's default (`outboxSetting.ts`).
-- **The desk's Outbox** (`plans/PlansWin.tsx` OutboxList, `OutboxDoc.tsx`):
-  the outbox items newest first, grouped by destination. Each shows what
-  it answers, the draft's link at its version or the text (editable in
-  place: each saved edit is a revision, `POST /plans/revise`, and an
-  unsaved one is saved before Approve and send), the owner's why, and
-  what of its session's MCP calls the gate cannot see. Reject and Discuss
-  (the session that asked) on the left, "Approve and send" on the right.
-  An item is an ask like any other (the one card, the one route).
-- **The approval** is recorded in the gateway (`internal/outbox` Store,
-  `<home>/outbox.json`): `POST /plans/answer` with approve on an outbox
-  ask records a pending approval of the last revision (or the draft's
-  version), gives the owner's host the item's id (`ob-<ask>-<hex>`) and
-  the approved text, and makes it usable once the host took the answer
-  (it is dropped if not). An id from the client is ignored. A host
-  refuses an outbox approval with no id, so one made anywhere else (a
-  tool, a client of dund's socket) cannot be. The gate's record
-  stays the gateway's, apart from the ask store, because the gate is
-  where the calls are.
-- **The publish gate** (`internal/outbox` Gate; `mcpxHub.gatedCall`,
-  `internal/acpgw/mcpx.go`): while the session's outbox is on, every
-  mcpx call passes it. A gated call goes
-  on only with an approved item's id in its `_outbox` argument, which the
-  gate takes out before the call is sent; a text item's text must equal
-  the call's text argument (line ends and trailing space aside), a draft
-  item's link must name the call's target and its version the call's (an
-  argument, put in when the call has none; or read from the server
-  before the call, a commit at least 7 characters long matching by
-  prefix). An approval publishes once. A refusal is the tool's error,
-  saying to make an outbox item. The id is an argument, not `_meta`:
-  `dunctl mcp call` passes arguments and no `_meta`, and an agent writes
-  it as it writes the rest of the call.
-- **Inline servers, through the gated proxy** (`acpgw/outboxproxy.go`):
-  while the outbox is on, each of a session's inline servers is handed to
-  the agent as `POST /gx/mcp/<id>` on this gateway (HTTP when the agent
-  takes it, else the stdio shim), bound by the session's MCP secret, by
-  the server's own name. The gateway runs the server (as an mcpx one) and
-  passes each `tools/call` through the same gate. dun is not proxied: its
-  engine gates its own calls.
-- **dun's own engine** (`harness/outbox.go`): the same rules, in the
-  engine's dispatch (the model's direct tools, `gatedCaller`) and on its
-  session socket's `mcp.call` (`dunctl mcp call`, `mcpxBackend.Call`).
-  The approval reaches it in the answer: `PlanAnswerCtl.Outbox` (the id
-  the gateway made, the item, a text item's approved text and revision),
-  which it keeps in `<plan dir>/outbox.json`; the gate checks the id, the
-  text or version, publishes once, and strips `_outbox`. This covers
-  dund's sessions and the gateway's dun sessions (both are dund's
-  engines). Built-in servers (code, docs) are never gated.
-- **What is gated** (`internal/outbox/rules.json`, data): Slack's post,
-  reply, send, schedule and add-message tools; Gmail's send, reply, reply
-  all, forward and send-draft (a draft send is refused: the gate cannot
-  read a draft's text); GitHub's PR create (not `draft: true`), ready
-  (`update_pull_request` with `draft: false`), merge, issue and review
-  comments and review submits; Confluence's page create and update (not
-  `status: draft`) and comments. Draft tools are not gated. A server's
-  MCP entry adds marks: `"outbox": ["tool", "*", "!tool"]` (gate a tool,
-  all of them, or not that one); dun's own mcp.json takes the same key.
-- **A nudge, not a refusal** (`Gate.Nudge`): a tool no rule names, on a
-  server with no marks, whose name reads as publishing (a word of it is
-  send, post, publish, comment, reply, forward, submit, share…, and it
-  does not start with get, list, read, search…) goes on, its result
-  carrying one line: it may have published, it should have been an
-  outbox item, and the server's entry can mark it.
-- **What cannot be gated**: an ACP agent's own MCP servers (its own
-  config, not the gateway's scopes) never pass the gateway; an outbox
-  item's row says so, and the desk shows it. A session with its outbox
-  off has nothing gated, and its items say that. A server the gateway
-  hands dun inline loses its marks on the way (ACP's McpServer has no
-  field for them); the rules by name still apply in dun's engine.
+  `acpgw/outboxtoggle.go`, `internal/outbox/toggle.go`). On, the session's
+  instructions carry the outbox section (`plansvc.OutboxSection`, after
+  the built-in server's strategies): what publishes as the person is
+  proposed first with the built-in server's `propose` tool, checked with
+  `proposal_status` before use, and published exactly as approved. Off, no
+  section. Nothing refuses a call: there is no publish gate, no `_outbox`
+  argument and no gated proxy (inline servers go to the agent as they
+  are). A desk's session/new names it in `_meta.dun.outbox` (true or
+  false), beside the profile; a start naming none gets the gateway's
+  default: dun's config.json `outbox` when set, else off. It is fixed for
+  the session (the log's header keeps it) and combines with either
+  profile. dun is passed the setting in `_meta.dun.outbox` (its bridge's
+  `--outbox=on|off`), so its engine applies the same rule. `GET /host`
+  says the default (`outbox`); the picker offers host's default, on and
+  off, the last pick kept as the desk's default (`outboxSetting.ts`).
+- **The tools** (`acpgw/sysmcp.go`): `propose {artifacts: [{link,
+  version} | {text, name?}, …], use, why}` writes the proposal as a step
+  of the session's plan (a plan with no steps gets the goal "Proposals")
+  and keeps it as an approve ask in the gateway's ask store; it answers at
+  once, `{id, status: "pending"}`. `proposal_status {id, artifacts?}` is
+  the gateway's record of the person's answer, for the session that
+  proposed it: pending, approved, rejected, or changed when an artifact
+  given is not the one approved. dun's own engine has the same as
+  `dunctl propose` (dund keeps its record).
+- **The desk's Proposals** (`plans/PlansWin.tsx` ProposalList,
+  `ProposalDoc.tsx`): newest first; each a list of its artifacts, a link
+  at its version, a text shut until opened; then what it is for and why,
+  once; Reject and Discuss on the left, Approve on the right, one answer
+  for the whole. A proposal is an ask like any other (the one card, the
+  one route, `POST /plans/answer`); its row has `artifacts` (`label`,
+  `name`, `link`, `version`, `text`) and `use`.
+- **Only the person approves.** An answer comes through `/plans/answer`
+  (the desk, with the gateway's token) and reaches the host that keeps the
+  ask; the agent's own tools have no way to answer. For dund's sessions,
+  dund refuses an answer to a proposal from a process run inside a
+  session (docs/sessions.md "Plan asks"). The approved message can be
+  imitated, so the rule says to check the status.
+- **Not yet**: an ACP client sees a proposal only in the desk (and the
+  agent's chat when it says so); the `session/request_permission` mapping
+  (approve / reject, discuss falling back to chat) is to come.
 
 ### Diagrams and highlighting
 
@@ -4194,8 +4146,8 @@ worker `desk/public/sw.js`, the gateway's `internal/acpgw/push.go` and
   Kept in this browser (`dun-acp.notify`). Where it cannot work, one
   line says why: iOS not installed, a browser with no notifications, a
   site the browser blocks.
-- **What waits on the person** (`KINDS`, one list on each side; the
-  outbox, when it exists, is one more kind): an **ask** (a plan ask from
+- **What waits on the person** (`KINDS`, one list on each side): an
+  **ask** (a plan ask from
   `/plans`), a **budget** pause (a budget ask: `/plans`' ask rows say
   `budget`), and a **permission** (a session a permission or a form
   waits on: the desk's own sessions, and the side bar's rows that say

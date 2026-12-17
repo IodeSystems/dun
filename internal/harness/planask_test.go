@@ -233,21 +233,18 @@ func TestPlanAsk_NeedsDund(t *testing.T) {
 	}
 }
 
-// An ask written in the plan file reaches dund:
-// an outbox item (its own ask) and a clarify ask, once each; a save that
-// leaves them as they are asks nothing again.
-func TestPlanFileAsk_OutboxAndClarifyReachDund(t *testing.T) {
+// A clarify ask written in the plan file reaches dund once; a save that
+// leaves it as it is asks nothing again. A proposal written in the file is
+// refused: it is made with propose.
+func TestPlanFileAsk_ClarifyReachesDund(t *testing.T) {
 	h, _, link := stepAskHarness(t)
 	path := h.planPath()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := strings.Replace(string(b), "## 2 [ ] Announcement mail\n", "## 2 [!] Announcement mail\n"+
-		"reason: the reply goes out as you\nblocked by: you · outbox: text · to: #beta · in reply to: Dana in #beta: \"when does it open?\" · why: she asked\n", 1)
-	text = strings.Replace(text, "## 1 [ ] Hero image\n", "## 1 [!] Hero image\n"+
+	text := strings.Replace(string(b), "## 1 [ ] Hero image\n", "## 1 [!] Hero image\n"+
 		"reason: the brief is ambiguous\nblocked by: you · ask: Which hero? · kind: clarify · readings: dark: the night shot; light: the day shot · recommend: dark · decides: you: it is the look of the page\n", 1)
-	text = strings.Replace(text, "## 3 [ ]", "Sign-ups open Friday.\n\n```text\nIt opens Friday.\n```\n\n## 3 [ ]", 1)
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -255,22 +252,17 @@ func TestPlanFileAsk_OutboxAndClarifyReachDund(t *testing.T) {
 		t.Fatalf("refused: %s", out)
 	}
 	asks := link.got()
-	if len(asks) != 2 {
-		t.Fatalf("asks: %+v", asks)
-	}
-	byStep := map[string]proto.StepAsk{asks[0].Step: asks[0], asks[1].Step: asks[1]}
-	if a := byStep["2"]; a.Kind != proto.AskOutbox || a.Outbox == nil || a.Outbox.Text != "It opens Friday." || a.Outbox.To != "#beta" || a.Why != "she asked" {
-		t.Fatalf("outbox ask: %+v %+v", a, a.Outbox)
-	}
-	if a := byStep["1"]; a.Kind != proto.AskClarify || len(a.Options) != 2 || a.Options[0].Detail != "the night shot" || a.Decides != "you" {
-		t.Fatalf("clarify ask: %+v", a)
-	}
-	cur, _ := os.ReadFile(path)
-	if err := os.WriteFile(path, []byte(strings.Replace(string(cur), "Sign-ups open Friday.", "Sign-ups open Friday, at noon.", 1)), 0o644); err != nil {
-		t.Fatal(err)
+	if len(asks) != 1 || asks[0].Kind != proto.AskClarify || len(asks[0].Options) != 2 || asks[0].Options[0].Detail != "the night shot" || asks[0].Decides != "you" {
+		t.Fatalf("clarify ask: %+v", asks)
 	}
 	h.planCheck()
-	if n := len(link.got()); n != 2 {
-		t.Fatalf("the same asks were asked again: %d", n)
+	if n := len(link.got()); n != 1 {
+		t.Fatalf("the same ask was asked again: %d", n)
+	}
+	cur, _ := os.ReadFile(path)
+	forged := strings.Replace(string(cur), "## 2 [ ] Announcement mail\n", "## 2 [!] Announcement mail\nreason: r\n"+
+		"blocked by: you · propose: text · use: reply in #beta · why: she asked\n\n```text\nIt opens Friday.\n```\n", 1)
+	if err := h.planWrite(forged); err == nil || !strings.Contains(err.Error(), "propose tool") {
+		t.Fatalf("a proposal written in the file: %v", err)
 	}
 }

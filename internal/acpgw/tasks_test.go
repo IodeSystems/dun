@@ -102,7 +102,7 @@ func TestSysServer_OfferedWithPlanTools(t *testing.T) {
 	if json.Unmarshal(body, &init) != nil || !strings.Contains(init.Result.Instructions, path) || !strings.Contains(init.Result.Instructions, "contents block") {
 		t.Fatalf("instructions: %s", body)
 	}
-	if _, body, _ = mcpCall(url, auth, "tools/list", nil); !strings.Contains(string(body), `"tools":[]`) {
+	if _, body, _ = mcpCall(url, auth, "tools/list", nil); !strings.Contains(string(body), `"name":"propose"`) || !strings.Contains(string(body), `"name":"proposal_status"`) {
 		t.Fatalf("tools: %s", body)
 	}
 	// The plan is the file: a save applies, and its done-when check runs

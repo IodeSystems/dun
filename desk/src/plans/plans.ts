@@ -8,9 +8,10 @@
 // mount and when the hosts change, then every POLL_MS while the page
 // shows, and again after an answer.
 //
-// An ask is one object of four kinds (docs/decisions.md "One ask"):
-// choose (options, or images), approve (a document, or an agent's request
-// to allow), clarify (readings, or the person's words), outbox. It is the
+// An ask is one object of three kinds (docs/decisions.md "One ask"):
+// choose (options, or images), approve (a document, an agent's request to
+// allow, or a proposal: artifacts for a use), clarify (readings, or the
+// person's words). It is the
 // session's that asked, shows as a card in that session's chat
 // (plans/AskCard.tsx) as in the Asks and on the phone, and is answered by
 // one route (POST /plans/answer), so an answer anywhere clears it
@@ -23,11 +24,11 @@ import { gwFetch } from "../net";
 import type { State } from "../store";
 
 export type StepStatus = "todo" | "doing" | "done" | "blocked" | "dropped";
-export type AskKind = "choose" | "approve" | "clarify" | "outbox";
+export type AskKind = "choose" | "approve" | "clarify";
 const STATUSES: readonly StepStatus[] = ["todo", "doing", "done", "blocked", "dropped"];
-const KINDS: readonly AskKind[] = ["choose", "approve", "clarify", "outbox"];
+const KINDS: readonly AskKind[] = ["choose", "approve", "clarify"];
 
-/** A kind as a host names it: the old words (answer: options, a choose; text: words, a clarify) read as the four; anything else is undefined. */
+/** A kind as a host names it: the old words (answer: options, a choose; text: words, a clarify) read as the three; anything else is undefined. */
 export function kindOf(k: unknown): AskKind | undefined {
   if (k === "answer") return "choose";
   if (k === "text") return "clarify";
@@ -153,8 +154,9 @@ export interface PlanAsk extends PlanSession {
   why?: string;
   /** dund's own ask: the plan's spend reached its budget and its owner is paused (notify.ts: a budget pause). */
   budget?: boolean;
-  /** An outbox item (kind "outbox"): what would go out as the person (docs/plan-format.md "Outbox items"). */
-  outbox?: OutboxView;
+  /** A proposal's artifacts (an approve ask; docs/plan-format.md "Proposals") and what they are for. */
+  artifacts?: ArtifactView[];
+  use?: string;
   /** A clarify ask's whose call it is ("you", "requester", a name) and why, in one line. */
   decides?: string;
   decidesWhy?: string;
@@ -170,21 +172,13 @@ export interface LiveRequest {
   params: any;
 }
 
-/** An outbox item as the gateway shows it (internal/acpgw/outbox.go outboxRow). */
-export interface OutboxView {
-  mode: "draft" | "text";
-  to: string;
-  inReplyTo?: string;
-  /** A draft's link and version: the draft is reviewed where it lives. */
+/** One artifact of a proposal as the gateway shows it (internal/acpgw/plans.go artifactRow): a link at its version, or a text. */
+export interface ArtifactView {
+  label: string;
+  name?: string;
   link?: string;
   version?: string;
-  /** A text item's words: the person's last revision, or the owner's. */
   text?: string;
-  /** The person's revision shown, 0 the owner's words; original is the owner's when rev > 0. */
-  rev: number;
-  original?: string;
-  /** What of its session's MCP calls the publish gate cannot see, in words. */
-  ungated: string[];
 }
 
 /** An answer as POST /plans/answer takes it. */
@@ -315,10 +309,14 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
   const o = toSession(r.origin);
   if (o) a.origin = o;
   for (const k of ["decides", "decidesWhy", "inReplyTo"] as const) if (str(r[k])) a[k] = r[k];
-  const ob = r.outbox;
-  if (a.kind === "outbox" && ob && (ob.mode === "draft" || ob.mode === "text")) {
-    a.outbox = { mode: ob.mode, to: str(ob.to) ?? "", rev: num(ob.rev), ungated: strs(ob.ungated) };
-    for (const k of ["inReplyTo", "link", "version", "text", "original"] as const) if (str(ob[k])) a.outbox[k] = ob[k];
+  if (str(r.use)) a.use = r.use;
+  const arts = (Array.isArray(r.artifacts) ? r.artifacts : []).filter((x: any) => x && (str(x.link) || typeof x.text === "string"));
+  if (arts.length > 0) {
+    a.artifacts = arts.map((x: any, i: number) => {
+      const v: ArtifactView = { label: str(x.label) ?? str(x.name) ?? str(x.link) ?? "text " + (i + 1) };
+      for (const k of ["name", "link", "version", "text"] as const) if (typeof x[k] === "string" && x[k] !== "") v[k] = x[k];
+      return v;
+    });
   }
   return a;
 }
@@ -345,18 +343,11 @@ export const picksImages = (a: Pick<PlanAsk, "kind"> & { picks?: string[] }) => 
 /** A clarify with readings (and routes), not a plain question. */
 export const hasReadings = (a: Pick<PlanAsk, "kind"> & { options?: AskOption[]; decides?: string }) => a.kind === "clarify" && ((a.options?.length ?? 0) > 0 || !!a.decides);
 
-/** An outbox item: kind outbox, its row read. */
-export const isOutbox = (a: PlanAsk): a is PlanAsk & { outbox: OutboxView } => a.kind === "outbox" && !!a.outbox;
+/** A proposal: an approve ask with its artifacts. */
+export const isProposal = (a: PlanAsk): a is PlanAsk & { artifacts: ArtifactView[] } => a.kind === "approve" && (a.artifacts?.length ?? 0) > 0;
 
-/** The Outbox's groups: by destination, the newest item's group first, each newest first. */
-export function outboxGroups(asks: PlanAsk[]): { to: string; items: PlanAsk[] }[] {
-  const groups = new Map<string, PlanAsk[]>();
-  for (const a of sortAsks(asks.filter(isOutbox))) {
-    const to = a.outbox!.to || "(nowhere named)";
-    groups.set(to, [...(groups.get(to) ?? []), a]);
-  }
-  return [...groups].map(([to, items]) => ({ to, items }));
-}
+/** The Proposals: newest first. */
+export const proposalsOf = (asks: PlanAsk[]): PlanAsk[] => sortAsks(asks.filter(isProposal));
 
 // ---- the marks and states (pure)
 
@@ -459,7 +450,6 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAs
       if (v.choice) b.choice = v.choice;
       return b;
     case "approve":
-    case "outbox":
       b.approve = true;
       return b;
     case "clarify": {
@@ -594,29 +584,6 @@ export async function answerAsk(host: string, body: AnswerBody): Promise<string>
   // The card says what was sent for a moment; the next read, which no longer has the ask, takes it away.
   setTimeout(() => void refreshPlans(host, true), SENT_SHOW_MS);
   return typeof j?.sent === "string" ? j.sent : "sent";
-}
-
-/** Keeps the person's edit of an outbox text item as its next revision (POST /plans/revise): the revision's number. */
-export async function reviseAsk(host: string, id: string, text: string): Promise<number> {
-  const r = await gwFetch(hostPath(host, "plans/revise"), {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, text }),
-  });
-  if (!r.ok) {
-    const why = (await r.text().catch(() => "")).trim();
-    if (r.status === 404) dropAsk(host, id);
-    throw new AnswerError(why || `the host answered ${r.status}`, r.status === 404);
-  }
-  const j = await r.json().catch(() => ({}));
-  const rev = num(j?.rev);
-  const l = asks[host];
-  if (l) {
-    asks = { ...asks, [host]: l.map((a) => (a.id === id && a.outbox ? { ...a, outbox: { ...a.outbox, text, rev, original: a.outbox.original ?? a.outbox.text } } : a)) };
-    emit();
-  }
-  return rev;
 }
 
 /** The plan an ask is on, and its step. */

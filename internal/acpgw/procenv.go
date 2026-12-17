@@ -184,10 +184,9 @@ func (a *Agent) deskClient() bool {
 // setup is what a session's process and its session/new or session/load
 // carry: its inline servers and its instructions.
 type setup struct {
-	inline     []any    // ACP McpServer objects
-	inlineHash string   // of the configured set (the browser's is not in it)
-	inlineIDs  []string // the configured inline servers' ids, in inline's order
-	instr      string   // the instructions, "" none
+	inline     []any  // ACP McpServer objects
+	inlineHash string // of the configured set (the browser's is not in it)
+	instr      string // the instructions, "" none
 }
 
 func hashOf(v any) string {
@@ -213,7 +212,6 @@ func (a *Agent) setupFor(sid, cwd string) setup {
 	}
 	rs := a.store.hosted(resolveServers(g, p, s))
 	http := mcpHTTP(a.initRes)
-	var names []string
 	var mcpx []Resolved
 	for _, r := range rs {
 		if !r.IsOn || r.ID == sysServerName { // the built-in server's switch, not a server (sysmcp.go)
@@ -222,7 +220,6 @@ func (a *Agent) setupFor(sid, cwd string) setup {
 		if r.Inline || dun { // dun decides for itself what to do with a session's server
 			if v, ok := inlineServer(r, http, ""); ok {
 				out.inline = append(out.inline, v)
-				names = append(names, r.ID)
 			} else {
 				a.logf("dun-acp: %s: %s is a remote server and the agent takes stdio servers only; not offered inline", a.Name, r.ID)
 			}
@@ -230,7 +227,6 @@ func (a *Agent) setupFor(sid, cwd string) setup {
 		}
 		mcpx = append(mcpx, r)
 	}
-	out.inlineIDs = names
 	if a.sysWanted(sid, cwd) { // a switch of the built-in server reloads, as a changed inline set does
 		out.inlineHash = hashOf(append(append([]any(nil), out.inline...), sysServerName))
 	} else {

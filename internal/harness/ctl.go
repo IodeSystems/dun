@@ -431,6 +431,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	h.loopHandlers(srv)    // loop.* (loop.go)
 	h.sessionHandlers(srv) // session.*, sessions (sessionctl.go)
 	h.modeHandler(srv)     // mode (mode.go)
+	h.proposeHandler(srv)  // propose (propose.go)
 }
 
 // readyLine is " Ready: 3, 4." after a change, "" for none.

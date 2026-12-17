@@ -1,7 +1,7 @@
 // A session's outbox setting (docs/sessions.md "The outbox";
-// internal/outbox): on, what publishes as the person (a message, a mail,
-// a comment, a PR, a page) goes out only as an outbox item they approved,
-// and the host's publish gate refuses any other such call; off, neither.
+// internal/outbox): on, a rule in the session's prompt: what publishes as
+// the person (a message, a mail, a comment, a PR, a page) is proposed
+// first and published only as they approved it; off, no such rule.
 // Picked for a new session beside its profile, any agent's, and fixed for
 // the session. The person's default is a setting: the desk's own
 // (localStorage "dunacp.outbox", the last one picked), else the host's

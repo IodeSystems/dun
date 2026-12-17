@@ -1,4 +1,4 @@
-// The Asks' and the Outbox's empty state (Carl 2026-12-17: "the message
+// The Asks' and the Proposals' empty state (Carl 2026-12-17: "the message
 // should be a cutesy all dun! And then a list of sessions that are
 // actively working, or by last activity", "With a search loaded so I can
 // just type to search"): a heading, then the sessions as the side bar

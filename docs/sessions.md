@@ -105,27 +105,17 @@ The outbox is a toggle beside the profile, combinable with either (Carl
 side in `docs/dun-acp.md` "Outbox"). It covers only what is published as
 the person: a message, a mail, a PR, a page, a comment. On:
 
-- the system prompt carries the outbox section
-  (`plansvc.OutboxSection` in `$DUN_PLAN`'s words; an owner's line too for
-  an owner; a sub-agent gets one line: it cannot make an outbox item, so
-  what should go out goes in its report);
-- every MCP call the engine makes passes the publish gate
-  (`internal/harness/outbox.go`): the model's direct tools and
-  `dunctl mcp call`, with the rules the gateway uses
-  (`internal/outbox/rules.json`, and an mcp.json entry's `"outbox"`
-  marks). A gated call goes on only with an approved item's id in its
-  `_outbox` argument (taken out before the call is sent) and the
-  approved text, or the draft at the approved version; each approval
-  publishes once. Refused, the model reads why as the tool's error. A
-  tool no rule names whose name reads as publishing gets a one-line
-  nudge in its result, never a refusal. Built-in servers are not gated.
+the system prompt carries the outbox section (`plansvc.OutboxSection`):
+what publishes as the person is proposed first (`dunctl propose`,
+docs/plan-format.md "Proposals"), the use naming where and in reply to
+what; before using an approval the agent checks `dunctl propose --status
+<id>`, and it publishes exactly what was approved, once. An owner gets one
+line more; a sub-agent gets one line: it cannot propose, so what should go
+out goes in its report. Off, no section.
 
-Off, neither: no section, and calls go on with any `_outbox` taken out.
-
-The approval is made in the desk (the gateway records it) and reaches the
-engine with the answer: the control plan-answer carries it
-(`PlanAnswerCtl.Outbox`), and the engine keeps it in `<plan dir>/
-outbox.json`, so a resumed session still has it.
+Nothing refuses a call (Carl 2026-12-17: no hard publish gate). What is
+protected is the approval: only the person gives it, and dund keeps it
+(below, "Plan asks").
 
 Resolution, first that is set wins: `--outbox on|off`, `DUN_OUTBOX`, the
 person's setting (`outbox` in `$DUN_HOME/config.json`, true or false),
@@ -1771,8 +1761,9 @@ blocked by: you · ask: Landing hero: pick one · picks: hero-a.png, hero-b.png 
   them, and the person may also answer in their own words; or `picks:`,
   2 to 8 images, each one a real image; not both), `approve` (`doc:`,
   markdown or plain text, at most 256 KiB, read at the ask: the person
-  approves or rejects it), else `clarify` (the person's words). `outbox`
-  comes from a step's `outbox:` field. The words of before 2026-12-17
+  approves or rejects it), else `clarify` (the person's words). A proposal
+  is an approve with artifacts, made by `dunctl propose`, never written in
+  the file. The words of before 2026-12-17
   still read: `answer` is a choose, `text` a plain clarify
   (`proto.AskKind`), in a plan's `kind:` field, from an older engine, and
   in a stored ask, which loads and answers as it did. `why:` is what the
@@ -1806,17 +1797,20 @@ blocked by: you · ask: Landing hero: pick one · picks: hero-a.png, hero-b.png 
   kept to answer again. Reject, on every kind, takes an optional reason:
   with one the owner revises and asks again; with none it drops the step's
   ask or finds another way (`you rejected …, with no reason`).
-- **The outbox** (docs/plan-format.md "Outbox items"; docs/dun-acp.md
-  "Outbox"): a step with `outbox: draft|text` is an ask of kind outbox,
-  shown in the desk's Outbox, not its Asks. Its approval is made only by
-  the desk's answer through the gateway, which records it beside its
-  publish gate and gives the owner the item's id and the approved text or
-  version; dund refuses one from anywhere else (no item id). No engine
-  answers an ask: there is no peer op for it.
+- **A proposal** (docs/plan-format.md "Proposals"): `dunctl propose`
+  writes its step and dund keeps it as an approve ask with its artifacts,
+  shown in the desk's Proposals, not its Asks. dund keeps the person's
+  answer (`plan-asks.json` `decided`, 30 days) and answers the peer op
+  `proposal_status` for the session that proposed it only; the approval
+  binds the artifacts as proposed (a link's version, a text's hash). dund
+  refuses an answer to a proposal from a client whose process, or an
+  ancestor of it, has `DUN_SESSION_TOKEN` or `DUN_CTL` in its environment
+  (SO_PEERCRED's pid, then `/proc`; on another OS it cannot tell). No
+  engine answers an ask: there is no peer op for it.
 - **Clarify** asks (`kind: clarify`) are answered with a reading, the
   person's own words, or a route: asking the requester or someone named
   keeps the step blocked by them (`blocked by`, `ready when` their reply)
-  and tells the owner to make the outbox text item to them.
+  and tells the owner to ask them where they will read it.
 - **A sub-agent writes no ask**: it edits only its own step's details, and
   the step and the person are its parent's. It asks its parent
   (`dunctl ask`) or reports the question in its result.

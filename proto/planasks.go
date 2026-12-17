@@ -18,16 +18,15 @@ func init() {
 	event[PlanAnswered]("plan_answered")
 }
 
-// The kinds of an ask (docs/decisions.md "One ask"): four, whatever asks.
+// The kinds of an ask (docs/decisions.md "One ask"): three, whatever asks.
 // Any kind may be rejected, with a reason or none.
 const (
 	AskChoose  = "choose"  // options (the person's own words too), or images side by side: pick one
-	AskApprove = "approve" // a document to read, or an action to allow: approve it, or reject it
+	AskApprove = "approve" // a document to read, an action to allow, or a proposal (an artifact for a use): approve it, or reject it
 	AskClarify = "clarify" // the person's words: an ambiguity's readings and whose call it is, or a plain question
-	AskOutbox  = "outbox"  // an outbox item: something that goes out as the person (approve, reject, discuss)
 )
 
-// AskKind is kind in the four: the words of asks kept before 2026-12-17
+// AskKind is kind in the three: the words of asks kept before 2026-12-17
 // ("answer", options: a choose; "text", the person's words: a clarify
 // with no readings) read as what they are now, so an old ask loads and
 // answers. Anything else is kept as it is (and refused where it is
@@ -42,18 +41,78 @@ func AskKind(kind string) string {
 	return kind
 }
 
-// OutboxItem is what an outbox ask sends out (docs/sessions.md "The
-// outbox"): a draft the system keeps (Mode "draft": its Link and its
-// Version there) or a text with no draft (Mode "text": Text, sent as
-// approved); To is where it goes, InReplyTo the original it answers (who
-// and where, quoted).
-type OutboxItem struct {
-	Mode      string `json:"mode"`
-	To        string `json:"to"`
-	InReplyTo string `json:"in_reply_to,omitempty"`
-	Link      string `json:"link,omitempty"`
-	Version   string `json:"version,omitempty"`
-	Text      string `json:"text,omitempty"`
+// Artifact is one of what a proposal asks approval of (docs/plan-format.md
+// "Proposals"): a real draft, by its Link and its Version there (a PR's
+// head sha, a page's version, a hash of a mail draft), or inline Text,
+// with an optional Name. One of Link and Text is set.
+type Artifact struct {
+	Name    string `json:"name,omitempty"`
+	Link    string `json:"link,omitempty"`
+	Version string `json:"version,omitempty"`
+	Text    string `json:"text,omitempty"`
+}
+
+// Label is artifact i (0-based) of a proposal as a person reads it: its
+// name, its link, or "text N".
+func (a Artifact) Label(i int) string {
+	switch {
+	case a.Name != "":
+		return a.Name
+	case a.Link != "":
+		return a.Link
+	}
+	return "text " + itoa(i+1)
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for ; n > 0; n /= 10 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+	}
+	return string(b)
+}
+
+// Proposed is the propose tool's answer: the proposal's id (its ask's)
+// and its status, pending until the person answers; the answer arrives
+// as a message, like any ask's.
+type Proposed struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+// A proposal's status (ProposalStatus): pending until the person
+// answers; approved or rejected after; changed, approved but an artifact
+// asked about is not one approved (changed since proposed); unknown, no
+// proposal of the asking session has the id.
+const (
+	ProposalPending  = "pending"
+	ProposalApproved = "approved"
+	ProposalRejected = "rejected"
+	ProposalChanged  = "changed"
+	ProposalUnknown  = "unknown"
+)
+
+// ProposalQuery asks the host for proposal ID's status (peer op
+// "proposal_status"), and whether Artifacts, the artifacts as they are
+// now (none: not asked), are the ones approved.
+type ProposalQuery struct {
+	ID        string     `json:"id"`
+	Artifacts []Artifact `json:"artifacts,omitempty"`
+}
+
+// ProposalStatus is the host's record of a proposal: its status, the
+// person's note, the artifacts as asked or approved, and the labels of
+// the artifacts asked about that the approval does not cover.
+type ProposalStatus struct {
+	ID        string     `json:"id"`
+	Status    string     `json:"status"`
+	Note      string     `json:"note,omitempty"`
+	Use       string     `json:"use,omitempty"`
+	Artifacts []Artifact `json:"artifacts,omitempty"`
+	Uncovered []string   `json:"uncovered,omitempty"`
 }
 
 // StepAskOption is one option of an answer ask: its label, as the answer
@@ -64,7 +123,7 @@ type StepAskOption struct {
 }
 
 // StepAsk is the one ask object (docs/decisions.md "One ask"): a question
-// for the person, of one of the four kinds, that belongs to the session
+// for the person, of one of the three kinds, that belongs to the session
 // that asked (Session) and shows as a card in its chat, in the Asks and on
 // the phone; an answer on any of them clears it on all. A plan's ask is on
 // a step (Step); a budget ask is on the plan (BudgetStep). The engine fills
@@ -96,8 +155,12 @@ type StepAsk struct {
 	// Why is the owner's reasoning: what it weighed, and what it recommends.
 	Why string `json:"why,omitempty"`
 
-	// Outbox: an outbox ask's item (Kind AskOutbox).
-	Outbox *OutboxItem `json:"outbox,omitempty"`
+	// A proposal's (Kind AskApprove): the artifacts to approve (one or
+	// more, in order: each one's index is its place), and its use, what
+	// will be done with them (free text: where, and in reply to what). The
+	// ask's id is the proposal's, and one answer covers it whole.
+	Artifacts []Artifact `json:"artifacts,omitempty"`
+	Use       string     `json:"use,omitempty"`
 	// A clarify ask's (Kind AskClarify; its readings are Options, each
 	// Detail what it would do): whose call it is (findable, you,
 	// requester, or a name), the owner's one line of why, and the original
@@ -234,7 +297,7 @@ type OpenPlanXNeed struct {
 // PlanAnswer is the person's answer to the open ask ID, from a client.
 // By kind: choose, Choice (an option's label) or Note (their own words),
 // or both, or for images Pick (an index into Picks), a Note optional;
-// approve, Approve true (a Note optional); outbox, Approve true; clarify,
+// approve, Approve true (a Note optional); clarify,
 // Choice (a reading) or Note (their own), or Ask (someone to ask: the
 // requester, or a name); one with no readings, Note. Any kind may be
 // rejected instead: Reject (or Approve false), with a Note for the reason
@@ -252,12 +315,6 @@ type PlanAnswer struct {
 	// Ask: a clarify ask's route to someone: whom to ask (the requester's
 	// name, or another's). The step is then blocked by them.
 	Ask string `json:"ask,omitempty"`
-	// An outbox approval's, set by the gateway that keeps it (acpgw
-	// outbox.go): Item is the approved item's id, which the publishing
-	// call carries; Text and Rev the text item's approved revision.
-	Item string `json:"item,omitempty"`
-	Text string `json:"text,omitempty"`
-	Rev  int    `json:"rev,omitempty"`
 }
 
 // PlanAnswered answers PlanAnswer: the line the session was sent.
@@ -275,20 +332,9 @@ type PlanAnswerCtl struct {
 	// of someone), and ReadyWhen is what unblocks it.
 	BlockedBy string `json:"blocked_by,omitempty"`
 	ReadyWhen string `json:"ready_when,omitempty"`
-	// Outbox is an outbox approval the answer carries (the gateway made
-	// it: PlanAnswer.Item): the engine keeps it for its own publish gate
-	// (harness/outbox.go), which checks its calls as the gateway's checks
-	// an ACP agent's. nil on any other answer.
-	Outbox *OutboxApproved `json:"outbox,omitempty"`
-}
-
-// OutboxApproved is an approved outbox item as its owner's engine keeps
-// it: the id the publishing call carries, and what that call must match
-// (the item, a text item's text as approved, Rev its revision).
-type OutboxApproved struct {
-	ID string `json:"id"`
-	OutboxItem
-	Rev int `json:"rev,omitempty"`
+	// Closes: the answer closes the step, "done" (a proposal approved) or
+	// "dropped" (rejected); "" unblocks it.
+	Closes string `json:"closes,omitempty"`
 }
 
 // PlanXNeedCtl is the control "plan-xneed" the task layer sends a plan's

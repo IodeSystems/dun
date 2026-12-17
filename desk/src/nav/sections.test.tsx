@@ -26,7 +26,7 @@ describe("folding", () => {
 
   it("starts as the mockup opens: Asks, Plans, Waiting, Pinned, Today, Background jobs and Hosts open; Earlier, Scheduled and Windows shut", () => {
     const open = (Object.keys(FOLD_DEFAULTS) as (keyof typeof FOLD_DEFAULTS)[]).filter((id) => isOpen({}, id));
-    expect(open).toEqual(["asks", "outbox", "plans", "waiting", "pinned", "today", "jobs", "hosts"]);
+    expect(open).toEqual(["asks", "proposals", "plans", "waiting", "pinned", "today", "jobs", "hosts"]);
   });
 
   it("remembers each section's open or shut, in this browser, apart from the others", () => {

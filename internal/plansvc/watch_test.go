@@ -2,6 +2,7 @@ package plansvc
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -178,8 +179,10 @@ func TestWatcher_AskAndAnswer(t *testing.T) {
 
 // An outbox item written as fields is its own ask, kept once; approved,
 // the step is unblocked with its item's fields kept (the owner publishes
-// what was approved); a clarify asked of someone stays blocked by them.
-func TestWatcher_OutboxAndClarify(t *testing.T) {
+// A clarify written in the file is kept as its ask, once; asked of
+// someone it stays blocked by them. A proposal is not made in the file:
+// the edit is refused.
+func TestWatcher_ClarifyAndNoFileProposal(t *testing.T) {
 	k := &keeper{}
 	s := &Service{Store: &MapStore{}, Asks: k}
 	ctx := context.Background()
@@ -187,39 +190,33 @@ func TestWatcher_OutboxAndClarify(t *testing.T) {
 		t.Fatal(err)
 	}
 	w, path := watched(t, s)
-	text := strings.Replace(read(t, path), "## 1 [ ] reply\ndone when: sent\n", "## 1 [!] reply\ndone when: sent\nreason: it goes out as you\n"+
-		"blocked by: you · outbox: text · to: #eng · why: Dana asked\n\n```\nFriday.\n```\n", 1)
-	text = strings.Replace(text, "## 2 [ ] which\ndone when: known\n", "## 2 [!] which\ndone when: known\nreason: ambiguous\n"+
+	text := strings.Replace(read(t, path), "## 2 [ ] which\ndone when: known\n", "## 2 [!] which\ndone when: known\nreason: ambiguous\n"+
 		"blocked by: you · ask: Which archive? · kind: clarify · readings: delete: drops rows; cold: moves rows · recommend: cold · decides: requester: only Dana knows\n", 1)
 	save(t, path, text)
-	testwait.Until(t, "the asks kept", 5*time.Second, func() bool { return len(w.Problems("p")) == 0 && k.count() == 2 })
+	testwait.Until(t, "the ask kept", 5*time.Second, func() bool { return len(w.Problems("p")) == 0 && k.count() == 1 })
 	k.mu.Lock()
-	ob, cl := k.asks[0], k.asks[1]
+	cl := k.asks[0]
 	k.mu.Unlock()
-	if ob.Kind != AskOutbox || ob.Outbox == nil || ob.Outbox.Text != "Friday." || ob.Question != "Send to #eng?" {
-		t.Errorf("outbox ask: %+v", ob)
-	}
 	if cl.Kind != AskClarify || cl.Decides != "requester" || cl.DecidesWhy != "only Dana knows" || cl.Recommend != "cold" {
 		t.Errorf("clarify ask: %+v", cl)
 	}
 	w.Look("p")
-	if k.count() != 2 {
+	if k.count() != 1 {
 		t.Errorf("asks: %d", k.count())
-	}
-	if _, err := s.Answer(ctx, "p", "1", "you approved outbox item ob-a1 for #eng"); err != nil {
-		t.Fatal(err)
 	}
 	if _, err := s.AnswerCtl(ctx, "p", proto.PlanAnswerCtl{Step: "2", Line: "you want Dana asked", BlockedBy: "Dana", ReadyWhen: "Dana answers the question"}); err != nil {
 		t.Fatal(err)
 	}
 	d, _ := s.Store.Load(ctx, "p")
-	if n := d.Graph.Get("1"); n.Status != taskgraph.Todo || planfile.Outbox(n) != "text" || planfile.Meta(n, planfile.MetaWhy) != "Dana asked" {
-		t.Errorf("approved step: %s %+v", n.Status, n.Meta)
-	}
 	if n := d.Graph.Get("2"); n.Status != taskgraph.Blocked || planfile.BlockedBy(n) != "Dana" || planfile.Ask(n) != "" || planfile.Meta(n, planfile.MetaKind) != "" {
 		t.Errorf("asked of Dana: %s %+v", n.Status, n.Meta)
 	}
 	testwait.Until(t, "the file shows it", 5*time.Second, func() bool { return strings.Contains(read(t, path), "blocked by: Dana") })
+	res := s.ApplyText(ctx, "p", "", strings.Replace(read(t, path), "## 1 [ ] reply\ndone when: sent\n", "## 1 [!] reply\ndone when: sent\nreason: r\n"+
+		"blocked by: you · propose: text · use: reply in #eng · why: w\n\n```text\nhi\n```\n", 1), false)
+	if !strings.Contains(fmt.Sprint(res.All()), "made with the propose tool") || k.count() != 1 {
+		t.Errorf("a proposal written in the file: %v (asks %d)", res.All(), k.count())
+	}
 }
 
 // A delegated step gets its owner, its id in delegate, and the need on its root.

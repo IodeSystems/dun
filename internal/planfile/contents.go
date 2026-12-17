@@ -219,8 +219,8 @@ func WaitingOn(g *taskgraph.Graph, n *taskgraph.Node) string {
 			by = "you"
 		}
 		switch {
-		case Outbox(n) != "":
-			by += " (outbox)"
+		case IsProposal(n):
+			by += " (proposal)"
 		case Ask(n) != "":
 			by += " (ask)"
 		}

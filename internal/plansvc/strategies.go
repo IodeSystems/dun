@@ -25,29 +25,41 @@ const Strategies = `You own a plan: the file plan.md, steps each with a done whe
 // enforces"): a rules append, off for a person who does not use it.
 const Instructions = Strategies
 
-// OutboxStrategy is the outbox's rule, as a strategies bullet: in the
-// prompt only while the outbox is on, when the publish gate refuses a
-// publishing call that carries no approved item.
-const OutboxStrategy = `- Anything others will read goes out through the outbox: a message, a mail, a comment, a PR, a page, a commit message pushed. Never publish it yourself first. Drafts are fine to make (a draft PR, a mail draft, a page draft), but link each as an outbox item: [!] with reason:, blocked by: you, outbox: draft, link:, version: (its version there: a PR's head sha, a page's version, a hash of a mail draft's text), to:, why:. With no draft (a chat message), outbox: text, to:, in reply to: (who and where, quoted), why:, and the text as the step's first fenced block. The person approves, rejects (with a reason: revise it and block the step again; with none: drop it or find another way) or discusses it. Approved, you are told the item's id: publish exactly what was approved, passing the id as the _outbox argument of the publishing tool. A publishing tool refuses a call without one.`
+// The outbox (docs/modes-plan.md "What the harness enforces"): only a
+// rule in the prompt, appended while the session's outbox is on: what
+// publishes as the person is proposed first (the propose tool, generic:
+// artifacts for a use) and published as approved. Nothing refuses a
+// call; the approval is what is protected (propose.go).
+
+// OutboxStrategy is the outbox's rule, as a strategies bullet; propose
+// and status name the tools as the session calls them.
+func OutboxStrategy(propose, status string) string {
+	return "- What publishes as the person (a message, a mail, a comment, a PR, a page, a commit pushed) is proposed first: " + propose +
+		" with the artifacts (each a draft's link and its version there: a PR's head sha, a page's version, a hash of a mail draft's text; or, with no draft, the text itself), " +
+		"the use (where it goes, and what it answers: who and where, quoted) and why. Making a draft is fine; publishing is not, until approved. " +
+		"It returns at once with the proposal's id; the answer arrives as a message. Before you publish, check " + status +
+		" with the artifacts as they are now: only approved means go, and a changed one is a new proposal. Publish exactly what was approved, once. " +
+		"Rejected: revise it and propose again, or let it go."
+}
 
 // OwnerOutboxStrategy is an owner's line on the outbox (OwnerStrategies'
 // part while the outbox is on).
-const OwnerOutboxStrategy = "- What you send as the person who asked (a reply to the requester, a PR, a post) goes through the outbox like anything else others read; a question back to the requester is a clarify ask, not a message."
+const OwnerOutboxStrategy = "- What you send as the person who asked (a reply to the requester, a PR, a post) is proposed like anything else that publishes as them; a question back to the requester is a clarify ask, not a message."
 
-// OutboxSection is the outbox's section of a session's instructions, in
-// the plan file's words (the gateway's built-in server; dun's engine puts
-// it in DunctlWords): the rule, and an owner's line when owner.
-func OutboxSection(owner bool) string {
-	s := "The outbox is on for this session: what publishes as the person (a message, a mail, a comment, a PR, a page) goes out only once they approved it.\n" + OutboxStrategy
+// OutboxSection is the outbox's section of a session's instructions:
+// the rule, with the tools as the session calls them, and an owner's line
+// when owner.
+func OutboxSection(owner bool, propose, status string) string {
+	s := "The outbox is on for this session: what publishes as the person goes out only as they approved it.\n" + OutboxStrategy(propose, status)
 	if owner {
 		s += "\n" + OwnerOutboxStrategy
 	}
 	return s
 }
 
-// OutboxChildLine is a sub-agent's: it writes no asks, so it publishes
+// OutboxChildLine is a sub-agent's: it cannot propose, so it publishes
 // nothing as the person itself.
-const OutboxChildLine = "\n\nThe outbox is on: a tool call that publishes as the person (a message, a mail, a comment, a PR, a page) is refused without an approved outbox item, and a sub-agent cannot make one. Put what should go out in your report; your parent sends it through its outbox."
+const OutboxChildLine = "\n\nThe outbox is on: what publishes as the person (a message, a mail, a comment, a PR, a page) goes out only as an approved proposal, and a sub-agent cannot propose. Put what should go out in your report; your parent proposes it."
 
 // SessionInstructions are Instructions for one session, naming its plan
 // file (path) and, beside it, overview.md.

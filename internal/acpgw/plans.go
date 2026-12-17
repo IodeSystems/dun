@@ -17,7 +17,6 @@ package acpgw
 //	GET  /plans                    {host, dund, plans, asks}
 //	POST /plans/answer             {id, choice?, pick?, approve?, reject?, ask?, note?, result?} → {sent}; 404 when the ask is gone
 //	GET  /plans/image?ask=ID&n=I   a choose ask's image I, from its session's folder or plan dir only
-//	POST /plans/revise             {id, text} → {rev}: an outbox text item's words, edited (outbox.go)
 
 import (
 	"context"
@@ -139,15 +138,27 @@ type askRow struct {
 	// Budget: the plan's spend reached its budget and its owner is paused
 	// (dund's own ask): the desk's notifications call it a budget pause.
 	Budget bool `json:"budget,omitempty"`
-	// Outbox is an outbox ask's item (outbox.go); Decides, DecidesWhy and
-	// InReplyTo a clarify ask's: whose call it is and why, and the request.
-	Outbox     *outboxRow `json:"outbox,omitempty"`
-	Decides    string     `json:"decides,omitempty"`
-	DecidesWhy string     `json:"decidesWhy,omitempty"`
-	InReplyTo  string     `json:"inReplyTo,omitempty"`
+	// Artifacts and Use are a proposal's (plansvc propose.go): what it
+	// asks to approve, and what will be done with it. Decides, DecidesWhy
+	// and InReplyTo a clarify ask's: whose call it is and why, and the
+	// request.
+	Artifacts  []artifactRow `json:"artifacts,omitempty"`
+	Use        string        `json:"use,omitempty"`
+	Decides    string        `json:"decides,omitempty"`
+	DecidesWhy string        `json:"decidesWhy,omitempty"`
+	InReplyTo  string        `json:"inReplyTo,omitempty"`
 	// Live is a live ask's request (liveasks.go): an agent's
 	// session/request_permission or elicitation/create, held open now.
 	Live *liveRow `json:"live,omitempty"`
+}
+
+// artifactRow is one artifact of a proposal, as the desk shows it.
+type artifactRow struct {
+	Label   string `json:"label"`
+	Name    string `json:"name,omitempty"`
+	Link    string `json:"link,omitempty"`
+	Version string `json:"version,omitempty"`
+	Text    string `json:"text,omitempty"`
 }
 
 // dundPlans is dund's plan_list; ok false when dund is not used or does
@@ -281,7 +292,10 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		} else {
 			row.planSession = open(a.Session, "", "")
 		}
-		s.outboxRow(&row, a)
+		row.Use = a.Use
+		for i, x := range a.Artifacts {
+			row.Artifacts = append(row.Artifacts, artifactRow{Label: x.Label(i), Name: x.Name, Link: x.Link, Version: x.Version, Text: x.Text})
+		}
 		asks = append(asks, row)
 	}
 	asks = append(asks, s.liveAsks()...)
@@ -322,19 +336,8 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 
 // answerKept answers a kept ask (dund's or the gateway's own).
 func (s *Server) answerKept(w http.ResponseWriter, r *http.Request, b proto.PlanAnswer) {
-	told, err := s.outboxAnswer(r.Context(), &b) // an outbox approval: recorded here, where the gate is
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	settle := func(ok bool) {
-		if told != nil {
-			told(ok)
-		}
-	}
 	if s.tasks.hasAsk(b.ID) { // the gateway's own (tasks.go)
 		got, err := s.tasks.answer(b)
-		settle(err == nil)
 		if err != nil {
 			code := http.StatusBadRequest
 			switch {
@@ -351,7 +354,6 @@ func (s *Server) answerKept(w http.ResponseWriter, r *http.Request, b proto.Plan
 	}
 	sock := s.msg.dund()
 	if sock == "" {
-		settle(false)
 		http.Error(w, "dund is not running on this host", http.StatusServiceUnavailable)
 		return
 	}
@@ -359,7 +361,6 @@ func (s *Server) answerKept(w http.ResponseWriter, r *http.Request, b proto.Plan
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	ev, err := dundAsk(ctx, sock, &b)
-	settle(err == nil)
 	if err != nil {
 		code := http.StatusBadRequest
 		switch {

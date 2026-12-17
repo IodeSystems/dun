@@ -300,7 +300,7 @@ function Picker({ r }: { r: PickRequest }) {
             </label>
           )}
           {!r.mark && sbx && !sbx.old && (
-            <label className="pkAgent" title="The outbox, fixed for the session: on, what publishes as you (a message, a mail, a comment, a PR) waits for your approval in the Outbox; off, it goes out as the agent sends it. Your pick is your default.">
+            <label className="pkAgent" title="The outbox, fixed for the session: on, the agent is told to propose what publishes as you (a message, a mail, a comment, a PR) and to publish only what you approved; off, no such rule. Your pick is your default.">
               <span className="sr">Outbox</span>
               <select className="agSelect" value={outbox} onChange={(e) => setOutbox(e.target.value)} aria-label="Outbox">
                 <option value={HOST_DEFAULT}>outbox: host's default</option>

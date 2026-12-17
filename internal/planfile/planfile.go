@@ -45,11 +45,11 @@ agent: main|sub (default main: the step is yours to work; sub hands it to a sub-
 agent: sub is the signal a step can go to a sub-agent: dunctl plan go gives the ready ones to agents, up to agents.max
 (dunctl plan set-agent-max <n>), as many at once as needs: and files: allow; dunctl agent run --step N starts one.
 agent: main is yours. This file is the plan: edit it to add, change, start [>], close [x] (with account:; its done-when check runs, a failing one reopens the step), block [!] or drop [-] (with reason:) steps, or reopen a done one [ ] (with reason:).
-On the person: [!] · blocked by: you · ask: <question> (options: a, b · recommend: a · doc: <file> · picks: a.png, b.png · why: …). delegate: spawn (agent: · budget: · folder:) hands it to a new owner. track: <short title> lists it in the overview (a delegated step is tracked by its title). owner is dun's: never write it. Steps are dropped, never deleted. Watch: watch: <command> · every: 10m · on change: <what to do> (you are woken with it when the output changes). Artifact: artifact: <file here> · render: <command> · on: plan change|every 10m|watch (scripted: dun keeps the output) or no render (raw: you and the person edit it). The plan's own: one such line before the first step. An outbox item (what others will read, approved by the person before it goes out), on a [!] step blocked by you: outbox: draft · link: <url> · version: <sha|version|hash> · to: <where> · why: … (the draft stays a draft until approved), or outbox: text · to: <where> · in reply to: <who, where: "the original"> · why: … with the text in the step's first fenced block. Ambiguous? ask: … · kind: clarify · readings: a: what a does; b: what b does · recommend: a · decides: you|requester|<name>: <why>. -->
+On the person: [!] · blocked by: you · ask: <question> (options: a, b · recommend: a · doc: <file> · picks: a.png, b.png · why: …). delegate: spawn (agent: · budget: · folder:) hands it to a new owner. track: <short title> lists it in the overview (a delegated step is tracked by its title). owner is dun's: never write it. Steps are dropped, never deleted. Watch: watch: <command> · every: 10m · on change: <what to do> (you are woken with it when the output changes). Artifact: artifact: <file here> · render: <command> · on: plan change|every 10m|watch (scripted: dun keeps the output) or no render (raw: you and the person edit it). The plan's own: one such line before the first step. Ambiguous? ask: … · kind: clarify · readings: a: what a does; b: what b does · recommend: a · decides: you|requester|<name>: <why>. -->
 `
 
 // Form is the form a plan's problems point to.
-const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, track, delegate, budget, folder, watch, every, on change, artifact, render, on, outbox, to, in reply to, link, version, kind, readings, decides), a blank line, the body.`
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, track, delegate, budget, folder, watch, every, on change, artifact, render, on, propose, use, in reply to, kind, readings, decides), a blank line, the body.`
 
 // Box is a status's box character.
 func Box(s taskgraph.Status) string {
@@ -192,7 +192,7 @@ var AskFields = []string{MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks
 // MetaXNeeds is among them: the text holds it, on the needs line
 // (xneeds.go).
 var dunFields = append([]string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAgent, MetaIsolation, MetaSkills, MetaRisks, MetaFiles, MetaProvides,
-	MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks, MetaWhy, MetaTrack, MetaDelegate, MetaBudget, MetaFolder, MetaXNeeds}, OutboxFields...)
+	MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks, MetaWhy, MetaTrack, MetaDelegate, MetaBudget, MetaFolder, MetaXNeeds}, MoreAskFields...)
 
 // Ask is the step's ask: its question ("" none).
 func Ask(n *taskgraph.Node) string { return meta(n, MetaAsk) }
@@ -423,7 +423,7 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 					if k == MetaAgent {
 						agentAt[id] = no // checked once the step's delegate is known
 					}
-					if k == MetaDelegate || k == MetaOutbox || k == MetaKind {
+					if k == MetaDelegate || k == MetaKind {
 						v = strings.ToLower(v)
 					}
 					if k == MetaTrack {
@@ -487,17 +487,17 @@ func ParsePreamble(text string) (*taskgraph.Graph, string, []taskgraph.Problem) 
 			}
 		}
 	}
-	probs = append(probs, outboxProblems(g, text)...)
+	probs = append(probs, moreAskProblems(g, text)...)
 	return g, pre, probs
 }
 
-// outboxProblems are the outbox and clarify fields' problems (outbox.go),
-// each at its step's heading.
-func outboxProblems(g *taskgraph.Graph, text string) []taskgraph.Problem {
+// moreAskProblems are the proposal and clarify fields' problems
+// (askmore.go), each at its step's heading.
+func moreAskProblems(g *taskgraph.Graph, text string) []taskgraph.Problem {
 	var out []taskgraph.Problem
 	var heads map[string]int
 	for _, n := range g.Nodes {
-		ps := OutboxProblems(n)
+		ps := MoreAskProblems(n)
 		if len(ps) == 0 {
 			continue
 		}

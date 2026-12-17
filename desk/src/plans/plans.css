@@ -119,13 +119,12 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .plRowM { font-size: var(--fs-sm); color: var(--muted); }
 .plOriginCards { list-style: none; margin: 0; padding: 0 var(--sp-3); }
 
-/* the Outbox (OutboxDoc.tsx) */
-.obGroup { margin: 0 0 var(--sp-4); }
-.obReply, .obWhy { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
-.obDraft { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
-.obUngated { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--wait); }
-.obEditBtn { margin: var(--sp-1) 0 var(--sp-2); }
-.obEditActs { display: flex; gap: var(--sp-4); justify-content: flex-end; margin: 0 0 var(--sp-2); }
+/* a proposal (ProposalDoc.tsx): its artifacts as plain lines, a text opened only when asked */
+.obArts { list-style: none; margin: 0 0 var(--sp-2); padding: 0; }
+.obArt { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
+.obArt summary { cursor: pointer; }
+.obText { margin: var(--sp-1) 0 var(--sp-2); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.obUse, .obReply, .obWhy { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 
 /* All dun! (AllDun.tsx) */
 .allDunHead { font-size: var(--fs-xl); }

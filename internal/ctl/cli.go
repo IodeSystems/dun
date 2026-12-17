@@ -353,6 +353,22 @@ var Verbs = []Verb{
 			{Name: "keep", Type: "array", Desc: "results to keep word for word, by a phrase from the call", Show: `"<phrase>,…"`},
 			{Name: "drop", Type: "array", Desc: "calls to remove with no stub, named as for keep", Show: `"<phrase>,…"`},
 		}, Stdin: "summary", StdinShow: "[< summary.md]"},
+	{Name: "propose", Method: "propose", Help: "Propose artifacts for a use, for the person to approve: one or more real drafts (--link and --version: a PR's head sha, a page's version, a hash of a mail draft's text) " +
+		"or texts (--text, or stdin; --name optional), or several with --artifacts '[{\"link\":…,\"version\":…},{\"text\":…,\"name\":…}]'; --use says what will be done with them (where, in reply to what), --why why. " +
+		"Prints {\"id\", \"status\": \"pending\"} at once and does not wait: the answer arrives as a message (approved, rejected with or without a reason, or the person talks it through with you). " +
+		"--status <id> prints the proposal's status from dun's record (pending, approved, rejected; changed when an artifact given with it is not the one approved): check it before using an approval. " +
+		"A sub-agent cannot propose: its parent does.",
+		Params: Schema{
+			{Name: "link", Type: "string", Desc: "a draft's link", Show: "<url>"},
+			{Name: "version", Type: "string", Desc: "the draft's version there", Show: "<sha|version|hash>"},
+			{Name: "text", Type: "string", Desc: "a text artifact (or on stdin)", Show: `"<text>"`},
+			{Name: "name", Type: "string", Desc: "the text's name, a few words", Show: `"<name>"`},
+			{Name: "artifacts", Type: "string", Desc: "several artifacts, a JSON list of {link, version} or {text, name}", Show: "'[…]'"},
+			{Name: "use", Type: "string", Desc: "what will be done with them: where, in reply to what", Show: `"<use>"`},
+			{Name: "why", Type: "string", Desc: "why, one line", Show: `"<why>"`},
+			{Name: "status", Type: "string", Desc: "the proposal whose status to print (with the artifacts as they are now, to check them)", Show: "<id>"},
+		}, Stdin: "text", StdinShow: "[< text]",
+		Example: `dunctl propose --link https://github.com/o/r/pull/12 --version 3f2a9c1 --use "mark it ready for review" --why "the fix is done"`},
 	{Name: "mode", Method: "mode", Help: "Say which mode you are in: research, thesis (shaping the plan), grilling (testing it) or execute. " +
 		"Switch when what you are doing changes; the person sees it and can switch it too. A hint: it hides nothing and changes nothing you may do. " +
 		"Bare, the mode now and the others. Only a task-driver session has modes.",

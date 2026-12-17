@@ -172,6 +172,15 @@ func (s *Service) scheduledIdle(id string) bool {
 
 // ── the answer ─────────────────────────────────────────────────────────
 
+// PlanAnswerFrom is PlanAnswer for a client whose process is pid: an
+// answer to a proposal from inside a session is refused (insession.go).
+func (s *Service) PlanAnswerFrom(principal string, pid int, p proto.PlanAnswer) (proto.PlanAnswered, error) {
+	if r, ok := s.asks.Get(principal, p.ID); ok && len(r.Artifacts) > 0 && pid > 0 && inSession(pid) {
+		return proto.PlanAnswered{}, errInSession
+	}
+	return s.PlanAnswer(principal, p)
+}
+
 // PlanAnswer delivers the person's answer to their ask p.ID (plansvc's
 // Asks.Answer): the control that records it and unblocks the step, then
 // the message that tells the model, through send. A budget ask's answer is

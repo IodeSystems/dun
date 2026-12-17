@@ -161,7 +161,6 @@ describe("the steps", () => {
     // Reject, on every kind, its reason optional.
     expect(answerBody({ id: "a", kind: "approve" }, { reject: true })).toEqual({ id: "a", reject: true });
     expect(answerBody({ id: "a", kind: "choose" }, { reject: true, note: " too dark " })).toEqual({ id: "a", reject: true, note: "too dark" });
-    expect(answerBody({ id: "a", kind: "outbox" }, { approve: true })).toEqual({ id: "a", approve: true });
     const cl = { id: "a", kind: "clarify" as const, options: [{ label: "A" }, { label: "B" }], decides: "requester" };
     expect(answerBody(cl, { choice: "A" })).toEqual({ id: "a", choice: "A" });
     expect(answerBody(cl, { ask: "Dana" })).toEqual({ id: "a", ask: "Dana" });
@@ -234,21 +233,21 @@ describe("the side bar", () => {
     expect(row.getAttribute("title")).toContain("waiting on Write the parser for the config");
   });
 
-  it("shows Asks, Outbox and Tasks with no plans, a line each", () => {
+  it("shows Asks, Proposals and Tasks with no plans, a line each", () => {
     act(() => root.render(<SideNav variant="rail" />));
     expect(host.querySelector('[data-sec="asks"] .navNone')!.textContent).toBe("Nothing waits on you.");
-    expect(host.querySelector('[data-sec="outbox"] .navNone')!.textContent).toBe("Nothing to send.");
+    expect(host.querySelector('[data-sec="proposals"] .navNone')!.textContent).toBe("No proposal waits.");
     expect(host.querySelector('[data-sec="plans"] .navNone')!.textContent).toBe("No tasks running.");
     expect(host.querySelector('[data-sec="plans"] .navSecBtn')!.textContent).toBe("Tasks");
-    act(() => host.querySelector<HTMLButtonElement>('[data-sec="outbox"] .navNone')!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: "outbox" });
+    act(() => host.querySelector<HTMLButtonElement>('[data-sec="proposals"] .navNone')!.click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: "proposals" });
   });
 
-  it("counts outbox items under Outbox, not under Asks", () => {
-    setPlansForTest("hz", { plans: [planRow], asks: [askRow("text"), askRow("outbox", { id: "pa_o", outbox: { mode: "text", to: "#eng", text: "hi" } })] });
+  it("counts proposals under Proposals, not under Asks", () => {
+    setPlansForTest("hz", { plans: [planRow], asks: [askRow("text"), askRow("approve", { id: "pa_o", use: "reply in #eng", artifacts: [{ label: "reply", text: "hi" }] })] });
     act(() => root.render(<SideNav variant="rail" />));
     expect(host.querySelector('[data-sec="asks"] .navAsksN')!.textContent).toBe("1");
-    expect(host.querySelector('[data-sec="outbox"] .navAsksN')!.textContent).toBe("1");
+    expect(host.querySelector('[data-sec="proposals"] .navAsksN')!.textContent).toBe("1");
   });
 });
 
@@ -393,8 +392,8 @@ describe("the Asks inbox", () => {
     expect(posts[0].body).toEqual({ id: "pa_clarify", choice: "B" });
   });
 
-  it("leaves outbox items to the Outbox", () => {
-    show(askRow("outbox", { outbox: { mode: "text", to: "#eng", text: "hi" } }));
+  it("leaves proposals to the Proposals", () => {
+    show(askRow("approve", { use: "reply in #eng", artifacts: [{ label: "reply", text: "hi" }] }));
     expect(host.querySelector(".plAsk")).toBeNull();
     expect(host.querySelector(".allDunHead")!.textContent).toBe("All dun!");
   });
@@ -536,56 +535,56 @@ describe("an ask full screen", () => {
   });
 });
 
-describe("the Outbox", () => {
-  const item = (id: string, to: string, at: string, more: object = {}) =>
-    askRow("outbox", { id, at, question: "Send to " + to + "?", why: "Dana asked when", outbox: { mode: "text", to, inReplyTo: 'Dana: "when?"', text: "Friday.", ungated: ["the agent's own MCP servers"] }, ...more });
+describe("the Proposals", () => {
+  const item = (id: string, at: string, artifacts: object[], more: object = {}) =>
+    askRow("approve", { id, at, question: "reply to Dana in #eng", use: "reply to Dana in #eng", why: "Dana asked when", artifacts, ...more });
+  const pr = { label: "https://github.com/x/y/pull/12", link: "https://github.com/x/y/pull/12", version: "abc1234" };
 
-  it("groups the items by destination, the newest first; each shows what it answers, its text, why, and what the gate cannot see", () => {
-    setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "#eng", "2026-12-16T10:00:00Z"), item("o2", "#ops", "2026-12-16T12:00:00Z"), item("o3", "#eng", "2026-12-16T11:00:00Z"), askRow("text")] });
-    act(() => root.render(<PlansWin view="outbox" />));
-    expect([...host.querySelectorAll(".obGroup .plSub")].map((h) => h.textContent)).toEqual(["To #ops", "To #eng"]);
-    const eng = host.querySelectorAll(".obGroup")[1];
-    expect([...eng.querySelectorAll(".plAsk")].map((c) => c.getAttribute("aria-label"))).toHaveLength(2);
+  it("one artifact: a text, shut until opened; use and why once; Reject, Discuss, then Approve on the right", () => {
+    setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [{ label: "reply", name: "reply", text: "Friday." }]), askRow("text")] });
+    act(() => root.render(<PlansWin view="proposals" />));
     const c = host.querySelector(".plAsk")!;
-    expect(c.querySelector(".obReply")!.textContent).toBe('In reply to Dana: "when?"');
-    expect(c.querySelector(".docText")!.textContent).toBe("Friday.");
-    expect(c.querySelector(".obWhy")!.textContent).toBe("Why: Dana asked when");
-    expect(c.querySelector(".obUngated")!.textContent).toBe("The publish gate does not see the agent's own MCP servers.");
-    expect([...c.querySelectorAll(".plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve and send"]);
-    expect(c.querySelector(".plActs button.primary")!.textContent).toBe("Approve and send");
+    expect(host.querySelectorAll(".plAsk")).toHaveLength(1);
+    expect(c.querySelector(".plAskHead")!.textContent).toContain("proposal");
+    const d = c.querySelector<HTMLDetailsElement>(".obArt details")!;
+    expect(d.open).toBe(false);
+    expect(d.querySelector("summary")!.textContent).toBe("reply");
+    expect(d.querySelector(".obText")!.textContent).toBe("Friday.");
+    expect(c.querySelectorAll(".obUse")).toHaveLength(1);
+    expect(c.querySelector(".obUse")!.textContent).toBe("For: reply to Dana in #eng");
+    expect(c.querySelectorAll(".obWhy")).toHaveLength(1);
+    expect([...c.querySelectorAll(".plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
+    expect(c.querySelector(".plActs button.primary")!.textContent).toBe("Approve");
   });
 
-  it("a draft shows its link at its version, nothing to edit", () => {
-    setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "PR #12", "2026-12-16T10:00:00Z", { outbox: { mode: "draft", to: "PR #12", link: "https://github.com/x/y/pull/12", version: "abc1234" } })] });
-    act(() => root.render(<PlansWin view="outbox" />));
-    expect(host.querySelector(".obDraft a")!.getAttribute("href")).toBe("https://github.com/x/y/pull/12");
-    expect(host.querySelector(".obDraft")!.textContent).toContain("at version abc1234");
-    expect(host.querySelector(".obEditBtn")).toBeNull();
-  });
-
-  it("an edit is saved as a revision before Approve and send", async () => {
-    setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "#eng", "2026-12-16T10:00:00Z")] });
-    act(() => root.render(<PlansWin view="outbox" />));
-    answer = { status: 200, body: '{"rev":1}' };
-    act(() => host.querySelector<HTMLButtonElement>(".obEditBtn")!.click());
-    const ta = host.querySelector<HTMLTextAreaElement>(".obEdit textarea")!;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "Friday, at noon.");
-      ta.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const send = [...host.querySelectorAll<HTMLButtonElement>(".plActs button")].find((b) => b.textContent === "Approve and send")!;
-    await act(async () => send.click());
+  it("several artifacts, a link and texts: each a line, the link at its version, no text open; one answer for all", async () => {
+    setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [pr, { label: "reply", name: "reply", text: "Friday." }, { label: "text 3", text: "PS" }])] });
+    act(() => root.render(<PlansWin view="proposals" />));
+    const arts = host.querySelectorAll(".obArt");
+    expect(arts).toHaveLength(3);
+    expect(arts[0].querySelector("a")!.getAttribute("href")).toBe("https://github.com/x/y/pull/12");
+    expect(arts[0].textContent).toContain("at version abc1234");
+    expect([...host.querySelectorAll(".obArt summary")].map((s) => s.textContent)).toEqual(["reply", "text 3"]);
+    expect([...host.querySelectorAll<HTMLDetailsElement>(".obArt details")].some((d) => d.open)).toBe(false);
+    expect(host.querySelectorAll(".plActs")).toHaveLength(1);
+    expect(host.querySelectorAll(".obUse")).toHaveLength(1);
+    const approve = host.querySelector<HTMLButtonElement>(".plActs button.primary")!;
+    await act(async () => approve.click());
     await flush();
-    expect(posts.map((p) => [p.url, p.body])).toEqual([
-      ["/h/hz/plans/revise", { id: "o1", text: "Friday, at noon." }],
-      ["/h/hz/plans/answer", { id: "o1", approve: true }],
-    ]);
+    expect(posts.map((p) => [p.url, p.body])).toEqual([["/h/hz/plans/answer", { id: "o1", approve: true }]]);
+  });
+
+  it("lists the newest first", () => {
+    setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [pr]), item("o2", "2026-12-16T12:00:00Z", [pr], { question: "second" })] });
+    act(() => root.render(<PlansWin view="proposals" />));
+    expect([...host.querySelectorAll(".plAsk")]).toHaveLength(2);
+    expect(host.querySelector(".plAsk .obUse")).not.toBeNull();
   });
 
   it("is All dun! when empty", () => {
-    act(() => root.render(<PlansWin view="outbox" />));
+    act(() => root.render(<PlansWin view="proposals" />));
     expect(host.querySelector(".allDunHead")!.textContent).toBe("All dun!");
-    expect(host.querySelector(".allDunLine")!.textContent).toBe("Nothing waits to go out as you.");
+    expect(host.querySelector(".allDunLine")!.textContent).toBe("No proposal waits on you.");
   });
 });
 

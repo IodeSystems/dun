@@ -2,34 +2,26 @@ package acpgw
 
 import (
 	"encoding/json"
-	"path/filepath"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/outbox"
 )
 
-// The outbox's toggle for the gateway's sessions (internal/outbox
-// toggle.go; docs/dun-acp.md "Outbox"). A desk's session/new names it in
+// The outbox's toggle for the gateway's sessions (internal/outbox;
+// docs/dun-acp.md "Outbox"). A desk's session/new names it in
 // _meta.dun.outbox (true or false, beside the profile); a start naming
-// none gets the gateway's default (outboxHub.defaultOn): dun's config.json
-// outbox when set, else on when this gateway's record (<home>/outbox.json)
-// shows the person used the outbox before the toggle, else off. It is
-// fixed for the session (its log's header keeps it).
+// none gets the gateway's default (outboxDefaultOn): dun's config.json
+// outbox when set, else off. It is fixed for the session (its log's
+// header keeps it).
 //
 // On: the outbox section is in the session's instructions (the built-in
-// server's, sysInstructions), its mcpx calls pass the publish gate, and
-// its inline servers are offered through the gateway's gated proxy
-// (outboxproxy.go). Off: none of it, and calls pass with the item's id
-// taken out. dun is given the setting as _meta.dun.outbox, so its engine
-// applies it to its own calls (harness/outbox.go).
+// server's, sysInstructions): what publishes as the person is proposed
+// first. dun is given the setting as _meta.dun.outbox, so its engine puts
+// the same rule in its own prompt (harness/outbox.go).
 
-// defaultOn is the gateway's default for a session that names none.
-func (h *outboxHub) defaultOn() bool {
-	p := ""
-	if home := h.home(); home != "" {
-		p = filepath.Join(home, "outbox.json")
-	}
-	return outbox.Default(dunconfig.LoadConfigFile(dunconfig.ConfigPath()).Outbox, p)
+// outboxDefaultOn is the gateway's default for a session that names none.
+func outboxDefaultOn() bool {
+	return outbox.Default(dunconfig.LoadConfigFile(dunconfig.ConfigPath()).Outbox)
 }
 
 // newOutbox is what a session/new's _meta.dun.outbox names: ok false for
@@ -47,12 +39,13 @@ func newOutbox(m msg) (on, ok bool) {
 	return outbox.Parse(rawStr(raw))
 }
 
-// outboxDefault is the gateway's default (off with no gate: tests).
+// outboxDefault is the gateway's default (off for an agent of no
+// gateway: tests).
 func (a *Agent) outboxDefault() bool {
-	if a.mcpx == nil || a.mcpx.outbox == nil {
+	if a.mcpx == nil {
 		return false
 	}
-	return a.mcpx.outbox.defaultOn()
+	return outboxDefaultOn()
 }
 
 // outboxFor is session sid's outbox when the gateway holds the session,
@@ -81,21 +74,6 @@ func (a *Agent) withOutboxMeta(m msg, on bool) msg {
 	}
 	d["outbox"], _ = json.Marshal(on)
 	return withDunMeta(m, p, d)
-}
-
-// sessionOutbox is whether agent's session sid has the outbox on: the
-// session's when the gateway holds it, else the default.
-func (s *Server) sessionOutbox(agent, sid string) bool {
-	a := s.agent(agent)
-	if a == nil {
-		return s.outbox.defaultOn()
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if ses := a.sessions[sid]; sid != "" && ses != nil {
-		return ses.outbox
-	}
-	return a.outboxDefault()
 }
 
 // sessionCwd is session sid's folder when the gateway holds it, else

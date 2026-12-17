@@ -1,12 +1,12 @@
 // The Plans window (plans.ts; docs/dun-acp.md "Plans and asks in the
 // desk"; Carl's mockup "Desk: plans and asks"): the Asks inbox, everything
 // waiting on the person across the plans, each answered in place; the
-// Outbox, what would go out as the person, by destination; or one plan:
+// Proposals, artifacts for a use waiting on the person's approval; or one plan:
 // its steps with their marks (a step being worked opens whoever works it),
 // its owner and originator, its open asks. Every ask is the one card
 // (AskCard.tsx), the live ones (an agent's permission or form held open
 // now) among them. Signals only: no boxes, nothing opens by itself; the
-// primary action on the right. On a phone the inbox and the Outbox are
+// primary action on the right. On a phone the inbox and the Proposals are
 // compact rows, each opening its ask full screen in place of the list
 // (Back returns); a live one opens its session, where it is answered.
 
@@ -19,7 +19,7 @@ import { AskCard, openAsker } from "./AskCard";
 import { AskFullView } from "./AskFullView";
 import { useLiving, watchOf } from "./living";
 import { PlanArtifacts, StepWatch } from "./Living";
-import { asksOf, isOutbox, MARK_GLYPH, markOf, outboxGroups, planName, runText, spendText, stateOf, usePlans, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
+import { asksOf, isProposal, MARK_GLYPH, markOf, proposalsOf, planName, runText, spendText, stateOf, usePlans, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
 import "./plans.css";
 import { TasksView } from "./TasksView";
 
@@ -29,8 +29,8 @@ export const openPlanSession = openAsker;
 export function PlansWin({ view }: { view: store.PlansView }) {
   const st = store.useStore((s) => s);
   const { plans, asks } = usePlans(st);
-  if (view === "asks") return <AsksInbox asks={asks.filter((a) => !isOutbox(a))} plans={plans} phone={st.phone} />;
-  if (view === "outbox") return <OutboxList asks={asks} phone={st.phone} />;
+  if (view === "asks") return <AsksInbox asks={asks.filter((a) => !isProposal(a))} plans={plans} phone={st.phone} />;
+  if (view === "proposals") return <ProposalList asks={asks} phone={st.phone} />;
   if (view === "tasks") return <TasksView plans={plans} asks={asks} />;
   if ("ask" in view) return <AskFullView host={view.host} id={view.ask} />;
   const p = plans.find((x) => x.host === view.host && x.session === view.session);
@@ -71,29 +71,22 @@ export function AskRow({ a }: { a: PlanAsk }) {
   );
 }
 
-/** The Outbox: the items newest first, grouped by where they would go. */
-function OutboxList({ asks, phone }: { asks: PlanAsk[]; phone: boolean }) {
-  const groups = outboxGroups(asks);
+/** The Proposals: newest first, each its artifacts, use and why. */
+function ProposalList({ asks, phone }: { asks: PlanAsk[]; phone: boolean }) {
+  const items = proposalsOf(asks);
   return (
-    <div className="pane plansWin" aria-label="Outbox">
-      {groups.length > 0 && <h2 className="plHead">Outbox</h2>}
-      {groups.length === 0 ? (
-        <AllDun line="Nothing waits to go out as you." />
+    <div className="pane plansWin" aria-label="Proposals">
+      {items.length > 0 && <h2 className="plHead">Proposals</h2>}
+      {items.length === 0 ? (
+        <AllDun line="No proposal waits on you." />
+      ) : phone ? (
+        <ul className="plRows">
+          {items.map((a) => (
+            <AskRow key={a.host + "\n" + a.id} a={a} />
+          ))}
+        </ul>
       ) : (
-        groups.map((g) => (
-          <section key={g.to} className="obGroup" aria-label={"To " + g.to}>
-            <h3 className="plSub">To {g.to}</h3>
-            {phone ? (
-              <ul className="plRows">
-                {g.items.map((a) => (
-                  <AskRow key={a.host + "\n" + a.id} a={a} />
-                ))}
-              </ul>
-            ) : (
-              g.items.map((a) => <AskCard key={a.host + "\n" + a.id} a={a} />)
-            )}
-          </section>
-        ))
+        items.map((a) => <AskCard key={a.host + "\n" + a.id} a={a} />)
       )}
     </div>
   );
