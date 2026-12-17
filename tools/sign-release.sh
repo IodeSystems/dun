@@ -62,7 +62,9 @@ echo "signed; the signature verifies with the tag's release/minisign.pub"
 # Latest: a final release that is the newest final. An rc, or a patch to an
 # older vN.x line (v0.25.1 after v0.26.0), is not: releases/latest stays on
 # the newest line.
-git fetch -q --tags origin
+# --force: the rolling beta tag moves with every dev beta (ci.yml), and a
+# plain fetch refuses to move a local copy of it ("would clobber").
+git fetch -q --tags --force origin
 newest=$( (git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; echo "${version%-rc.*}") | sort -V | tail -n1)
 case "$version" in
 *-rc.*) latest=(--prerelease --latest=false); as="a prerelease (not latest)" ;;
