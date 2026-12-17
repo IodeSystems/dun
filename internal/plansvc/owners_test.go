@@ -778,3 +778,52 @@ func TestAsks_Prefix(t *testing.T) {
 		t.Fatalf("prefixed: %s", got.ID)
 	}
 }
+
+// gatedHost is fakeHost whose starts wait for release.
+type gatedHost struct {
+	*fakeHost
+	entered chan string
+	release chan struct{}
+}
+
+func (g gatedHost) StartOwner(id string) error {
+	g.entered <- id
+	<-g.release
+	return g.fakeHost.StartOwner(id)
+}
+
+// Stop waits for the starts under way, and nothing starts after it: the
+// host closes behind it with no engine starting past its stops
+// (i_1ma14cjed9pg41rrvaxzef).
+func TestQueue_StopWaitsForStartsAndStartsNoMore(t *testing.T) {
+	f := newFakeHost()
+	g := gatedHost{fakeHost: f, entered: make(chan string, 4), release: make(chan struct{})}
+	q := &Queue{Feed: f, Engines: g, Running: func() int { return 1 }, NoYieldWait: true}
+	f.add("a", "/a", false)
+	f.add("b", "/b", false)
+	q.Load([]string{"a", "b"})
+	q.Kick()
+	if id := <-g.entered; id != "a" {
+		t.Fatalf("started %s first", id)
+	}
+	stopped := make(chan struct{})
+	go func() { q.Stop(); close(stopped) }()
+	testwait.Never(t, "Stop returned with a start under way", 100*time.Millisecond, func() bool {
+		select {
+		case <-stopped:
+			return true
+		default:
+			return false
+		}
+	})
+	close(g.release)
+	<-stopped
+	if got := f.startedNow(); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("started %v", got)
+	}
+	q.Running = func() int { return 6 }
+	q.Kick()
+	if len(g.entered) != 0 || !slices.Equal(f.startedNow(), []string{"a"}) {
+		t.Fatalf("a Kick after Stop started %v", f.startedNow())
+	}
+}

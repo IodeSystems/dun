@@ -53,6 +53,7 @@ type Watcher struct {
 	hooked map[*Service]bool
 	closed bool
 	done   chan struct{}
+	looks  sync.WaitGroup // a debounced look under way (Close waits)
 }
 
 // wfile is one watched file.
@@ -113,6 +114,7 @@ func (w *Watcher) Close() {
 	w.mu.Unlock()
 	_ = w.fw.Close()
 	<-w.done
+	w.looks.Wait() // a look past its timer's Stop: its writes land first
 }
 
 // Watch keeps plan's file at path, for by (its owner, not told its own
@@ -222,8 +224,12 @@ func (w *Watcher) loop() {
 						w.mu.Lock()
 						delete(w.timers, plan)
 						closed := w.closed
+						if !closed {
+							w.looks.Add(1)
+						}
 						w.mu.Unlock()
 						if !closed {
+							defer w.looks.Done()
 							w.Look(plan)
 						}
 					})

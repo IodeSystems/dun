@@ -6,6 +6,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/iodesystems/dun/internal/bgwork"
 )
 
 // The running queue (docs/sessions.md "The queue"; Carl 2026-12-16:
@@ -66,7 +68,8 @@ type Queue struct {
 	wait     map[string]time.Time // owner ids waiting for a slot, since
 	yielding map[string]bool      // held owners being stopped to give their slot back
 	poke     chan struct{}
-	kick     sync.Mutex // one Kick at a time
+	kick     sync.Mutex   // one Kick at a time
+	starts   bgwork.Group // the starts and stops a Kick began (Stop waits)
 }
 
 func (q *Queue) init() {
@@ -103,6 +106,11 @@ func (q *Queue) Loop(done <-chan struct{}) {
 		q.Kick()
 	}
 }
+
+// Stop starts and stops no owner from here, and waits for the starts and
+// stops under way: the host closes after it, with no agent starting
+// behind its back.
+func (q *Queue) Stop() { q.starts.Close() }
 
 // Load marks the owners a restart found waiting, in order (oldest first).
 func (q *Queue) Load(ids []string) {
@@ -298,7 +306,7 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 func (q *Queue) Kick() {
 	q.kick.Lock()
 	defer q.kick.Unlock()
-	if q.Hold != nil && q.Hold() {
+	if q.starts.Closed() || (q.Hold != nil && q.Hold()) {
 		return
 	}
 	owners := map[string]*OwnerNow{}
@@ -313,10 +321,10 @@ func (q *Queue) Kick() {
 	d := q.decide(owners)
 	q.mu.Unlock()
 	for _, id := range d.Start {
-		go q.start(id)
+		q.starts.Go(func() { q.start(id) })
 	}
 	for id, why := range d.Yield {
-		go q.Engines.StopOwner(id, why)
+		q.starts.Go(func() { q.Engines.StopOwner(id, why) })
 	}
 	if d.Later > 0 {
 		time.AfterFunc(d.Later, q.Poke)
