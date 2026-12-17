@@ -7538,6 +7538,10 @@ docs/relay.md "The beta channel"; the box is tools/hz/staging/.
   managed one, which follows the gateway's channel; a standalone dun's
   self-update (its daily check, /upgrade's channel switch, dund's move)
   would need its own beta path for no user yet.
+  Superseded 2026-12-17 (Carl: "There's no easy way to change the update
+  channel of acp/dun"): `dun update --channel release|beta` records it in
+  dun's update.json and the desk switches it (docs/relay.md "Switching
+  channels"); the TUI's daily check still follows releases only.
 
 ## The web client, dund's remote access and the native app are removed (Carl 2026-12-12)
 

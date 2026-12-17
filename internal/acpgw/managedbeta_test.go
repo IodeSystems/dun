@@ -14,7 +14,7 @@ import (
 	"github.com/iodesystems/dun/internal/update"
 )
 
-// publishBeta puts an unsigned beta of a fake dun at version beside
+// publishBeta puts an unsigned beta of a fake dun (and a dun-acp entry) at version beside
 // /download/beta/dun-beta-manifest.json, as ci.yml's beta job does.
 func (r *release) publishBeta(version string) {
 	exe, _ := os.Executable()
@@ -23,7 +23,11 @@ func (r *release) publishBeta(version string) {
 	sum := sha256.Sum256(tb)
 	arch := "/download/beta/dun_" + plat + ".tar.gz"
 	m := update.Manifest{Schema: update.Schema, Version: version, Channel: update.ChannelBeta, Published: time.Now().UTC().Format(time.RFC3339),
-		Artifacts: map[string]update.Artifact{"dun": {Version: version, Files: map[string]update.File{plat: {URL: r.srv.URL + arch, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(tb))}}}}}
+		Artifacts: map[string]update.Artifact{
+			"dun": {Version: version, Files: map[string]update.File{plat: {URL: r.srv.URL + arch, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(tb))}}},
+			// dun-acp's, for the self row (never downloaded here).
+			"dun-acp": {Version: version, Files: map[string]update.File{plat: {URL: r.srv.URL + "/download/beta/dun-acp_" + plat + ".tar.gz", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(tb))}}},
+		}}
 	body, _ := json.MarshalIndent(m, "", "  ")
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -120,6 +120,8 @@ type InstallStatus struct {
 	Done    int64  `json:"done,omitempty"` // bytes downloaded
 	Total   int64  `json:"total,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// At is when it ended (zero while running).
+	At time.Time `json:"at,omitzero"`
 }
 
 // EnableDetection turns on detection with d (and the managed dun's
@@ -567,7 +569,7 @@ func (s *Server) runInstall() {
 	}
 	res, err := s.managed.Install(ctx, progress)
 	s.dmu.Lock()
-	st := InstallStatus{Kind: "dun", State: "done", Version: res.To, Done: s.det.install.Done, Total: s.det.install.Total}
+	st := InstallStatus{Kind: "dun", State: "done", Version: res.To, Done: s.det.install.Done, Total: s.det.install.Total, At: time.Now().UTC()}
 	s.dmu.Unlock()
 	switch {
 	case err != nil:

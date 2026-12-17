@@ -1568,6 +1568,42 @@ is installed, else the desk shows `dun-acp update`) answer with the new
 state. `serve --unit` names the gateway's service when it is not dun-acp.
 `dun-acp update --check` prints the same per install.
 
+**Each install against its own channel** (Carl 2026-12-17: on a beta
+dun-acp the desk offered a beta dun v0.25.0, the newest release, and Update
+did nothing visible: the install looked at the beta, found itself the
+newest, and the row went on offering the release). Each row's `channel`
+says which it follows and its state is against that channel's newest dun:
+the managed dun follows the gateway's channel (`update.json`, else its
+build's); any other dun what its `dun update` follows (dun's own
+`update.json` in `DUN_HOME` or `~/.dun`, else its build's: a beta's version
+beta, else release); dun-acp's own row follows its channel. On release it
+is the signed release, as above; on beta the beta manifest
+(`update.Checker` with `BetaURL`: the compiled-in URL, checked as the beta
+updater checks it, the beta the timer saw as its replay floor), and
+`/updates`' `beta` names it. A newer release never makes a beta
+"available", and no row is moved off its channel but by a switch. A
+press's result stays on its row for 10 minutes after it ends: "Already the
+newest beta" (or release), the version it updated to, or why it failed; a
+press that found nothing newer is not offered again until a check says
+otherwise.
+
+**Switching channels** (Carl 2026-12-17: "There's no easy way to change the
+update channel of acp/dun"). The hosts window shows Release · Beta on
+dun-acp's line and on each release dun's row, the one followed marked; a
+switch says once what it means (Beta: unsigned builds of dev that passed
+CI; back to Release: the newest signed release installs even if its
+version is lower, the one downgrade allowed), Cancel left, Switch right.
+`POST /updates/channel {"id": "self" | <install id>, "channel"}`: for
+dun-acp, its `update.json` records it (as `dun-acp update --channel` does)
+and its update timer runs, when installed; for a release dun, its own `dun
+update --channel X --json` (a dun older than `--channel` says to update it
+first). The managed dun follows dun-acp's and says so; it is not switched
+alone. The beta is built for linux/amd64 only (Makefile `BETA_TARGETS`):
+where the beta manifest has no build for the host's platform, `/updates`'
+`noBeta` says so ("no beta build for darwin/arm64"), the desk shows Beta
+disabled with it, and the route, `dun update --channel beta` and `dun-acp
+update --channel beta` refuse, recording nothing.
+
 **A dun installed again is seen at its new version** (Carl, 2026-12-11:
 his v0.19.0 at `~/.local/bin`, reinstalled with install.sh, said v0.20.3
 to `dun --version` while the desk still showed v0.19.0 with "update
@@ -1782,20 +1818,23 @@ https://github.com/IodeSystems/dun/releases/download/beta/dun-beta-manifest.json
 - **The managed dun follows the gateway's channel** (`Managed.Stamp`, the
   gateway's build, and `update.json` in its home): `agents install dun`
   and the timer install the beta's dun on beta and go back to the release
-  on release. (The desk's row compares it with the release's dun, so a
-  beta dun reads "newer" and offers no Update now.) Release duns the person installed
+  on release. (The desk's row compares it with the newest beta's dun:
+  "What the desk is told", each install against its own channel.) Release duns the person installed
   (Update automatically, release-install) stay on signed releases.
 - A release build may follow beta too, by `--channel beta` on that box:
   a person's explicit choice, recorded in its `update.json`.
-- `dun update --channel beta` is not built (docs/decisions.md).
+- `dun update --channel release|beta` (Carl 2026-12-17, superseding
+  docs/decisions.md's "not added") records the channel in dun's own
+  `update.json` and updates now; a beta build's `dun update` follows it.
+  The TUI's daily check stays a release build's, on release.
 
 **What the desk shows.** A beta's version reads as the beta and its
 commit: "dun-acp beta v0.20.4-beta.512 · 1a2b3c4" in the hosts window, the
 System dialog and the path dialog, and `/updates`' self line adds
 "channel beta" (its `channel` field). The release check (update.Checker,
-`/relay/info`'s `latest`) stays on signed releases, so a beta's self row
-says its state is unknown and the timer installs the next beta; the
-managed dun's row compares with the release's dun.
+`/relay/info`'s `latest`) stays on signed releases; the self row and the
+managed dun's row on beta compare with the newest beta (the beta check),
+and the timer installs it.
 
 **Staging.** tools/hz/staging/README.md: the `dun-beta` user, its user
 units (`dun-beta-app` on 192.168.1.160:7491 with its own state and

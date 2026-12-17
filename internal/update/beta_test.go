@@ -296,3 +296,19 @@ func TestInstallNew_Beta(t *testing.T) {
 		t.Fatalf("leaving beta: %+v %v", res, err)
 	}
 }
+
+// A switch to beta asks first whether the beta has a build here.
+func TestCheckBeta(t *testing.T) {
+	srv, _, _, _ := setup(t)
+	betaRelease(t, srv, "v0.20.4-beta.9.gabc", betaDay, nil) // linux_amd64 only
+	ctx := context.Background()
+	if err := CheckBeta(ctx, fetch, srv.URL+betaPath, "dun", "linux_amd64"); err != nil {
+		t.Fatalf("linux: %v", err)
+	}
+	if err := CheckBeta(ctx, fetch, srv.URL+betaPath, "dun-acp", "darwin_arm64"); err == nil || err.Error() != "no beta build for darwin/arm64" {
+		t.Fatalf("darwin: %v", err)
+	}
+	if err := CheckBeta(ctx, fetch, "", "dun", "linux_amd64"); err == nil {
+		t.Fatal("no beta URL")
+	}
+}

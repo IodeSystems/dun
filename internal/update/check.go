@@ -19,9 +19,15 @@ import (
 // A check whose manifest does not verify (a bad signature, another
 // product's, a replay) forgets the manifest it had: no answer rather than a
 // wrong one. One the network did not answer keeps it, with the error.
+//
+// With BetaURL set it is the beta channel's look instead (beta.go): the
+// unsigned beta manifest at BetaURL, checked as ParseBeta checks it, and
+// refused when older than a beta the update timer saw (beta_version);
+// ManifestURL and Keys are not used.
 type Checker struct {
 	ManifestURL string
 	Keys        []PublicKey
+	BetaURL     string
 	Home        string // StateFile's folder: next keys endorsed, the newest manifest seen
 	Fetch       *Fetcher
 	Every       time.Duration // DefaultCheckEvery when 0
@@ -164,12 +170,15 @@ func (c *Checker) run(ctx context.Context, force bool) Checked {
 // fetch is Latest, and the replay refusal against what the update timer
 // has seen (StateFile), which it does not record.
 func (c *Checker) fetch(ctx context.Context) (*Manifest, error) {
-	if len(c.Keys) == 0 || c.ManifestURL == "" {
-		return nil, ErrNoKey
-	}
 	f := c.Fetch
 	if f == nil {
 		f = &Fetcher{}
+	}
+	if c.BetaURL != "" {
+		return c.fetchBeta(ctx, f)
+	}
+	if len(c.Keys) == 0 || c.ManifestURL == "" {
+		return nil, ErrNoKey
 	}
 	m, err := Latest(ctx, f, c.ManifestURL, c.Keys, c.Home)
 	if err != nil {
@@ -179,6 +188,25 @@ func (c *Checker) fetch(ctx context.Context) (*Manifest, error) {
 	mv, _ := ParseVersion(m.Version)
 	if prev, err := ParseVersion(st.Version); err == nil && mv.Compare(prev) < 0 {
 		return nil, &VerifyError{fmt.Sprintf("the manifest is %s, older than %s seen before (a replay?)", m.Version, st.Version)}
+	}
+	return m, nil
+}
+
+// fetchBeta is the beta manifest, checked (ParseBeta), and refused when
+// older than the beta the update timer saw; it records nothing.
+func (c *Checker) fetchBeta(ctx context.Context, f *Fetcher) (*Manifest, error) {
+	body, err := f.Small(ctx, c.BetaURL, MaxManifest)
+	if err != nil {
+		return nil, err
+	}
+	m, err := ParseBeta(body, c.BetaURL)
+	if err != nil {
+		return nil, err
+	}
+	st := loadState(StateFile(c.Home))
+	mv, _ := ParseVersion(m.Version)
+	if prev, err := ParseVersion(st.BetaVersion); err == nil && mv.Compare(prev) < 0 {
+		return nil, &VerifyError{fmt.Sprintf("the beta manifest is %s, older than %s seen before", m.Version, st.BetaVersion)}
 	}
 	return m, nil
 }

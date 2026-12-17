@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionLabel, hasUpdate, originWords, runWords, selfWords, stateWords, type InstallUpdate } from "./updates";
+import { actionLabel, betaBlocked, channelAsk, freshResult, hasUpdate, originWords, RUN_SHOWN_MS, runWords, selfWords, stateWords, type InstallUpdate } from "./updates";
 
 describe("updates", () => {
   it("says where an install stands", () => {
@@ -33,7 +33,35 @@ describe("updates", () => {
     expect(runWords(undefined)).toBe("");
   });
 
-  it("badges a host with an update", () => {
+  it("says which channel's newest a run found", () => {
+    expect(runWords({ state: "current" })).toBe("Already the newest release.");
+    expect(runWords({ state: "current", channel: "release" })).toBe("Already the newest release.");
+    expect(runWords({ state: "current", channel: "beta" })).toBe("Already the newest beta.");
+    expect(stateWords("newer", "v0.24.3-beta.470", "v0.24.3-beta.459", "beta")).toBe("newer than the beta (v0.24.3-beta.459)");
+  });
+
+  it("keeps a run's result on its row for a while after it ends", () => {
+    const now = Date.parse("2026-12-17T12:00:00Z");
+    const at = (ms: number) => new Date(now - ms).toISOString();
+    expect(freshResult({ state: "current", at: at(1000) }, now)).toBe(true);
+    expect(freshResult({ state: "done", at: at(1000) }, now)).toBe(true);
+    expect(freshResult({ state: "current", at: at(RUN_SHOWN_MS + 1) }, now)).toBe(false);
+    expect(freshResult({ state: "current" }, now)).toBe(false);
+    expect(freshResult({ state: "running", at: at(1000) }, now)).toBe(false);
+    expect(freshResult({ state: "failed", at: at(1000) }, now)).toBe(false);
+    expect(freshResult(undefined, now)).toBe(false);
+  });
+
+  it("says what a channel switch means, and when Beta cannot be chosen", () => {
+    expect(channelAsk("beta", "dun")).toBe("dun on Beta: unsigned builds of dev that passed CI.");
+    expect(channelAsk("release", "dun")).toBe("dun back on Release: the newest signed release installs, even if its version is lower than this beta.");
+    expect(betaBlocked(null)).toBe("no beta info");
+    expect(betaBlocked({ installs: [], available: 0, self: { current: "", state: "", release: true, auto: false } })).toBe("no beta info");
+    expect(betaBlocked({ beta: "v1-beta.1", noBeta: "no beta build for darwin/arm64", installs: [], available: 0, self: { current: "", state: "", release: true, auto: false } })).toBe("no beta build for darwin/arm64");
+    expect(betaBlocked({ beta: "v1-beta.1", installs: [], available: 0, self: { current: "", state: "", release: true, auto: false } })).toBe("");
+  });
+
+    it("badges a host with an update", () => {
     expect(hasUpdate({ available: 1 })).toBe(true);
     expect(hasUpdate({ available: 0 })).toBe(false);
     expect(hasUpdate(undefined)).toBe(false);

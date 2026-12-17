@@ -139,3 +139,33 @@ func TestCompare(t *testing.T) {
 		}
 	}
 }
+
+// The beta channel's check (BetaURL): the unsigned beta manifest, checked
+// as ParseBeta checks it, a beta older than one the timer saw refused, and
+// nothing recorded.
+func TestChecker_Beta(t *testing.T) {
+	srv, _, _, home := setup(t)
+	betaRelease(t, srv, "v0.20.4-beta.9.gabc", betaDay, nil)
+	now := time.Now()
+	c := &Checker{BetaURL: srv.URL + betaPath, Home: home, Fetch: fetch, Now: func() time.Time { return now }}
+	got := c.Get(context.Background())
+	if got.Err != nil || got.Manifest == nil || got.Manifest.Version != "v0.20.4-beta.9.gabc" {
+		t.Fatalf("beta: %+v", got)
+	}
+	if LoadState(StateFile(home)).BetaVersion != "" {
+		t.Fatal("the checker records nothing")
+	}
+	if err := saveState(StateFile(home), State{BetaVersion: "v0.20.4-beta.10.gdef"}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(7 * time.Hour)
+	if got := c.Get(context.Background()); got.Manifest != nil || !IsVerify(got.Err) {
+		t.Fatalf("an older beta: %+v", got)
+	}
+	// A beta manifest that does not say so is refused.
+	betaRelease(t, srv, "v0.20.4-beta.11.g123", betaDay, func(m *Manifest) { m.Channel = "" })
+	now = now.Add(7 * time.Hour)
+	if got := c.Get(context.Background()); got.Manifest != nil || !IsVerify(got.Err) {
+		t.Fatalf("not marked beta: %+v", got)
+	}
+}
