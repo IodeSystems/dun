@@ -310,15 +310,18 @@ func (l *rulesLoader) homeName(p string) string {
 // then the workspace's unless NoWorkspaceRules, then the files /rules add
 // made root files, then the session's own instruction text (SetRuleText)
 // after them — the session's wins where it disagrees with the files' rules,
-// and text identical to a root's is not copied. A child has its parent's
-// Config, so the same, except a sub-agent (profiles.go: rules off unless
-// its step says rules: workspace).
+// and text identical to a root's that is switched on is not copied (a root
+// switched off does not take the session's text with it). A child has its
+// parent's Config, so the same files, except a sub-agent (profiles.go:
+// rules off unless its step says rules: workspace); the instruction text
+// is the session's own, so a child, with its own session, has none.
 func (h *Harness) loadRules() rulesSet {
 	set := loadRulesAdded(h.Workspace(), !h.cfg.NoUserRules, !h.cfg.NoWorkspaceRules, h.rulesAdds())
-	if text := h.ruleText(); text != "" {
+	if text := strings.TrimSpace(h.ruleText()); text != "" {
+		sw := h.switchSet(rulesKind)
 		same := false
 		for _, d := range set.Roots {
-			if d.Text == text {
+			if on, _, _ := sw.on(d.Name); on && strings.TrimSpace(d.Text) == text {
 				same = true
 				break
 			}

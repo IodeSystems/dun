@@ -77,3 +77,41 @@ func TestRulesText_SurvivesCompaction(t *testing.T) {
 		t.Errorf("cleared text still rendered:\n%s", b)
 	}
 }
+
+// The session's text is not copied when a root file switched on says the
+// same (whitespace aside), and it stands on its own once that root is
+// switched off: switching a file off never takes the session's text with
+// it.
+func TestRulesText_DuplicateOfARootFile(t *testing.T) {
+	userHome(t)
+	ws := t.TempDir()
+	writeRule(t, filepath.Join(ws, "AGENTS.md"), "project rules\n")
+	h := rulesHarness(t, ws)
+	h.cfg.SessionFile = filepath.Join(t.TempDir(), "s.jsonl")
+	if err := h.SetRuleText("project rules"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _, _ := h.rulesBlock(false); strings.Contains(b, "## Session rules") {
+		t.Fatalf("text the same as a root file's was copied:\n%s", b)
+	}
+	var root string
+	for _, d := range h.loadRules().Roots {
+		if !d.Session {
+			root = d.Name
+		}
+	}
+	if root == "" {
+		t.Fatal("no root file loaded")
+	}
+	if err := h.editSwitchFile(rulesKind, mcpserver.ScopeSession, func(f *SwitchFile) {
+		if f.On == nil {
+			f.On = map[string]bool{}
+		}
+		f.On[root] = false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _, _ := h.rulesBlock(false); !strings.Contains(b, "## Session rules") || !strings.Contains(b, "project rules") {
+		t.Fatalf("the root switched off took the session's text with it:\n%s", b)
+	}
+}
