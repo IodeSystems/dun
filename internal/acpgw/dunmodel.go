@@ -208,6 +208,12 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, URL: req.URL, Model: req.Model, KeySet: p.Key != "", Configured: true, Blessed: p.Blessed, Gateway: p.Gateway})
 }
 
+// sameEndpoint reports whether a and b name the same endpoint, a trailing
+// slash aside.
+func sameEndpoint(a, b string) bool {
+	return strings.TrimRight(a, "/") == strings.TrimRight(b, "/")
+}
+
 // validEndpointURL reports whether u is an http(s) URL naming a host.
 func validEndpointURL(u string) bool {
 	pu, err := url.Parse(u)
@@ -294,6 +300,18 @@ func (s *Server) serveEditModel(w http.ResponseWriter, r *http.Request) {
 			what = req.URL
 		}
 		http.Error(w, "dun has no provider "+what+" on this host (set one up with POST /setup-model first)", http.StatusNotFound)
+		return
+	}
+	// A shared provider's URL and key are the share listener's, resolved
+	// on every read (setupSavedProvider): an edit sets neither.
+	if p.Kind == dunconfig.ProviderPeer && (req.URL != "" || req.Key != "") {
+		http.Error(w, "provider "+p.Name+" is shared by another host: its url and key are not edited here", http.StatusBadRequest)
+		return
+	}
+	// A new URL with no key in the same request would send the saved key
+	// to an endpoint it was never given to.
+	if req.URL != "" && req.Key == "" && p.Key != "" && !sameEndpoint(req.URL, p.URL) {
+		http.Error(w, "a url change needs the key for the new url in the same edit (the saved key is not sent to a new url)", http.StatusBadRequest)
 		return
 	}
 	if req.Key != "" {
