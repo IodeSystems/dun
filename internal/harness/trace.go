@@ -44,8 +44,10 @@ type traceHub struct {
 	mu     sync.Mutex
 	open   int // traced streams in flight
 	parked []*parkedRound
-	// streams are the goroutines watching a reply, pending the parked
-	// rounds' timers: close waits for both, so no round is written after.
+	// streams are the traced requests in flight (open, to their close or
+	// failed: the reply's reader may have the turn over before its round
+	// is written), pending the parked rounds' timers: close waits for
+	// both, so no round is written after.
 	streams, pending sync.WaitGroup
 }
 
@@ -147,6 +149,7 @@ func (t *tracer) open(role string, opts *llm.ChatOpts) (*llm.ChatOpts, *traceCal
 		t.last.Store(id)
 	}
 	t.hub.begin()
+	t.hub.streams.Add(1) // to its close or failed
 	return sent, &traceCall{t: t, id: id, role: role}
 }
 
@@ -169,6 +172,7 @@ func (c *traceCall) failed(err error) {
 		return
 	}
 	c.t.hub.end()
+	c.t.hub.streams.Done()
 	log.Printf("dun: trace %s %s: %v", c.id, c.role, err)
 }
 
@@ -181,6 +185,7 @@ func (c *traceCall) close() {
 	}
 	c.closed = true
 	c.t.hub.end()
+	defer c.t.hub.streams.Done() // its round is written by now
 	if c.u == nil {
 		log.Printf("dun: trace %s %s: no usage%s", c.id, c.role, errSuffix(c.errText))
 		return
@@ -203,9 +208,7 @@ func (t *tracer) send(ctx context.Context, role string, r agent.LLMRunner, msgs 
 		return in, err
 	}
 	out := make(chan llm.StreamChunk, cap(in)+1)
-	t.hub.streams.Add(1)
 	go func() {
-		defer t.hub.streams.Done()
 		defer close(out)
 		defer call.close()
 		for c := range in {
