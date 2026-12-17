@@ -617,3 +617,35 @@ func TestYAMLStream(t *testing.T) {
 		t.Errorf("delete [1]: %q %v", out, err)
 	}
 }
+
+// Deleting any node, or putting a copy of an element or a section after
+// itself, leaves a file that parses (or is refused before anything is
+// made). A copy of a key is a duplicate key, which TOML and YAML refuse.
+func TestEveryNodeDeleteAndCopyParse(t *testing.T) {
+	for name, src := range docs {
+		d := parse(t, name)
+		var visit func(n *Node)
+		visit = func(n *Node) {
+			for _, c := range n.Children {
+				visit(c)
+				if c.NoRange != "" {
+					continue
+				}
+				edits := []Edit{{Op: OpDelete}}
+				if c.Index >= 0 || c.style == Markdown {
+					edits = append(edits, Edit{Op: OpAfter, Text: src[c.Start:c.End]})
+				}
+				for _, e := range edits {
+					out, err := d.Apply(c, e)
+					if err != nil {
+						continue
+					}
+					if _, err := ParseAs(d.Format, name, out); err != nil {
+						t.Errorf("%s#%s %s: %v\n%s", name, PathOf(c), e.Op, err, out)
+					}
+				}
+			}
+		}
+		visit(d.Root)
+	}
+}
