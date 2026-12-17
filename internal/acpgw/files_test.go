@@ -621,7 +621,7 @@ func TestGatewayGitNamesTheBrowsedDirectoriesOwnBranch(t *testing.T) {
 	// "feat/inner...origin/feat/inner", and the branch must still name
 	// "feat/inner".
 	gitUpstream(t, filepath.Join(root, "proj"), "feat/inner")
-	hs, _, _ := fileServer(t, root)
+	hs := gitFileServer(t, root)
 	c, out := call(t, hs, "GET", "/fs/list"+q(filepath.Join(root, "proj", "sub"))+"&git=1", nil)
 	if c != 200 {
 		t.Fatalf("list: %d %v", c, out)
@@ -680,7 +680,7 @@ func TestGatewayGitListsChangedFilesWithStatus(t *testing.T) {
 	if err := os.Remove(filepath.Join(base, "root", "sub", "gone.txt")); err != nil {
 		t.Fatal(err)
 	}
-	hs, _, _ := fileServer(t, root)
+	hs := gitFileServer(t, root)
 	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
 	if c != 200 {
 		t.Fatalf("list: %d %v", c, out)
@@ -712,13 +712,46 @@ func TestGatewayGitListsChangedFilesWithStatus(t *testing.T) {
 	}
 }
 
-// A repository whose own config could run commands — an fsmonitor hook,
-// a submodule's config, an alias, a diff driver — must not have any of
-// them run when the desk reads its git state. Every vector writes a
-// marker file when it executes; after the read no marker may exist, and
-// the listing must still carry the repository's state. A rebase the box
-// left open is a state to read around, never to continue: it must still
-// be open after the read.
+// gitFileServer is fileServer for the git tests: the gateway's own git
+// reads see no machine config either (GIT_CONFIG_GLOBAL and _SYSTEM are the
+// variables gitEnv keeps), so what they read is the test repository's alone.
+func gitFileServer(t *testing.T, root string) *httptest.Server {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	hs, _, _ := fileServer(t, root)
+	return hs
+}
+
+// restat gives each file a new, distinct old mtime: stat-dirty against the
+// index, so the next read that compares it must look at its content (and
+// run a clean filter to do so). A plain git read refreshes the index; this
+// undoes that between reads.
+func restat(t *testing.T, step int, files ...string) {
+	t.Helper()
+	when := time.Date(2001, 1, 1, 0, 0, step, 0, time.UTC)
+	for _, f := range files {
+		if err := os.Chtimes(f, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A repository whose own config could run commands must not have any of
+// them run when the desk reads its git state. Each vector touches its own
+// marker when it runs, and each is first shown live — a plain git read of
+// the same kind runs it — so the test fails if the protection goes:
+//   - an fsmonitor hook in the repository's config (status);
+//   - the same hook in a submodule's own config (.git/modules/sub/config),
+//     the submodule dirty (status describing submodules; both
+//     diff.ignoreSubmodules=all and core.fsmonitor=false, which git hands
+//     down to the submodule's own git, stop it);
+//   - a clean filter the repository's config names, its file stat-dirty
+//     (status, blame and diff compare the file's content through it);
+//   - an external diff command for a diff driver (diff).
+//
+// A rebase the box left open is a state to read around, never to continue:
+// it must still be open after the read.
 func TestGatewayGitHostileConfigRunsNoCommand(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -728,32 +761,17 @@ func TestGatewayGitHostileConfigRunsNoCommand(t *testing.T) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a\n"), 0o644); err != nil {
-		t.Fatal(err)
+	for f, c := range map[string]string{
+		"a.txt":          "a\n",
+		"f.dat":          "f\n",
+		".gitattributes": "*.txt diff=hostile\n*.dat filter=evil\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, f), []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	gitRepoOn(t, root, "main")
-
-	// The marker every hostile command would touch.
-	marker := filepath.Join(base, "ran")
-
-	// An fsmonitor hook: git runs it while computing status.
-	fsmonitor := filepath.Join(base, "fsmonitor.sh")
-	if err := os.WriteFile(fsmonitor, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, root, "config", "core.fsmonitor", fsmonitor)
-
-	// A diff driver and an alias in the repository's own config.
-	gitIn(t, root, "config", "diff.hostile.command", "touch "+marker)
-	gitIn(t, root, "config", "alias.st", "!touch "+marker)
-	if err := os.WriteFile(filepath.Join(root, ".gitattributes"), []byte("* diff=hostile\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, root, "add", "-A")
-	gitIn(t, root, "commit", "-q", "-m", "attributes")
-
-	// A submodule whose own config carries the same fsmonitor hook: a
-	// read that described submodules would run git inside it.
+	// A submodule, cloned in as the box would hold one.
 	inner := filepath.Join(base, "inner")
 	if err := os.MkdirAll(inner, 0o755); err != nil {
 		t.Fatal(err)
@@ -762,32 +780,87 @@ func TestGatewayGitHostileConfigRunsNoCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitRepoOn(t, inner, "main")
-	gitIn(t, inner, "config", "core.fsmonitor", fsmonitor)
-	gitIn(t, root, "-c", "protocol.file.allow=always", "submodule", "add", "./../inner", "sub")
+	gitIn(t, root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", "./../inner", "sub")
 	gitIn(t, root, "commit", "-q", "-m", "submodule")
-	// The submodule is dirty: describing it would run git inside it, and
-	// its own config carries the hook.
-	if err := os.WriteFile(filepath.Join(inner, "i.txt"), []byte("i changed\n"), 0o644); err != nil {
+
+	// The vectors, each with its own marker, each a script that also
+	// answers git the way its slot expects (a hook exits 0; a filter and an
+	// external diff pass their input through).
+	mark := map[string]string{}
+	script := func(name, body string) string {
+		mark[name] = filepath.Join(base, "ran-"+name)
+		p := filepath.Join(base, name+".sh")
+		if err := os.WriteFile(p, []byte("#!/bin/sh\ntouch "+mark[name]+"\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	gitIn(t, root, "config", "core.fsmonitor", script("fsmonitor", ""))
+	gitIn(t, root, "config", "-f", filepath.Join(root, ".git", "modules", "sub", "config"),
+		"core.fsmonitor", script("submodule", ""))
+	gitIn(t, root, "config", "filter.evil.clean", script("filter", "cat\n"))
+	gitIn(t, root, "config", "diff.hostile.command", script("extdiff", ""))
+	// The dirt each needs: the submodule's file changed, a.txt changed
+	// against HEAD (a diff to run), f.dat stat-dirty (content unchanged).
+	if err := os.WriteFile(filepath.Join(root, "sub", "i.txt"), []byte("i changed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
-	// The setup itself runs git (submodule add clones and checks out, and
-	// the inner config's hook fires there); clear the marker so only the
-	// desk's read is measured.
-	_ = os.Remove(marker)
-
-	// The read.
-	hs, _, _ := fileServer(t, root)
-	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
-	if c != 200 {
-		t.Fatalf("list: %d %v", c, out)
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a changed\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	g, ok := out["git"].(map[string]any)
-	if !ok || g["branch"] != "main" {
-		t.Fatalf("the hostile repository's state is not read: %v", out["git"])
+	dat := filepath.Join(root, "f.dat")
+	clear := func() {
+		for _, m := range mark {
+			_ = os.Remove(m)
+		}
 	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatalf("a command from the repository's own config ran: %s exists", marker)
+	ran := func() []string {
+		var got []string
+		for n, m := range mark {
+			if _, err := os.Stat(m); err == nil {
+				got = append(got, n)
+			}
+		}
+		sort.Strings(got)
+		return got
+	}
+
+	// Each vector is live: plain git reads of the kinds the desk makes run
+	// every one of them.
+	clear()
+	restat(t, 1, dat)
+	gitIn(t, root, "status", "--porcelain")
+	restat(t, 2, dat)
+	gitIn(t, root, "blame", "--", "f.dat")
+	restat(t, 3, dat)
+	gitIn(t, root, "diff", "HEAD", "--", "a.txt")
+	if got := ran(); len(got) != len(mark) {
+		t.Fatalf("the vectors live under plain git: %v, want all of %v", got, mark)
+	}
+
+	// The desk's reads: none may run.
+	hs := gitFileServer(t, base)
+	for i, route := range []string{
+		"/fs/list" + q(root) + "&git=1",
+		"/fs/blame" + q(dat),
+		"/fs/diff" + q(dat),
+		"/fs/diff" + q(filepath.Join(root, "a.txt")),
+		"/fs/blame" + q(filepath.Join(root, "a.txt")),
+	} {
+		clear()
+		restat(t, 10+i, dat)
+		c, out := call(t, hs, "GET", route, nil)
+		if c != 200 {
+			t.Fatalf("%s: %d %v", route, c, out)
+		}
+		if got := ran(); len(got) > 0 {
+			t.Fatalf("%s ran commands from the repository's own config: %v", route, got)
+		}
+		if strings.HasPrefix(route, "/fs/list") {
+			if g, ok := out["git"].(map[string]any); !ok || g["branch"] != "main" {
+				t.Fatalf("the hostile repository's state is not read: %v", out["git"])
+			}
+		}
 	}
 
 	// A rebase a box left open, stopped mid-way: the read reads around it
@@ -820,7 +893,7 @@ func TestGatewayGitHostileConfigRunsNoCommand(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(reb, ".git", "rebase-merge")); err != nil {
 		t.Fatalf("the test rebase did not stop mid-way: %v", err)
 	}
-	c, out = call(t, hs, "GET", "/fs/list"+q(reb)+"&git=1", nil)
+	c, out := call(t, hs, "GET", "/fs/list"+q(reb)+"&git=1", nil)
 	if c != 200 {
 		t.Fatalf("list mid-rebase: %d %v", c, out)
 	}
@@ -907,7 +980,7 @@ func TestGatewayGitReadsLeaveTheRepositoryUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hs, _, _ := fileServer(t, root)
+	hs := gitFileServer(t, root)
 	before := repoSnapshot(t, root)
 	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
 	if c != 200 {
@@ -941,7 +1014,7 @@ func TestGatewayGitListsNonAsciiPathsWithoutQuoting(t *testing.T) {
 	if err := os.WriteFile(name, []byte("u\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	hs, _, _ := fileServer(t, root)
+	hs := gitFileServer(t, root)
 	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
 	if c != 200 {
 		t.Fatalf("list: %d %v", c, out)
@@ -958,7 +1031,7 @@ func TestGatewayGitListsNonAsciiPathsWithoutQuoting(t *testing.T) {
 // as one.
 func TestGatewayGitOutsideARepositoryIsNotAnError(t *testing.T) {
 	root, _ := tree(t)
-	hs, _, _ := fileServer(t, root)
+	hs := gitFileServer(t, root)
 	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
 	if c != 200 {
 		t.Fatalf("a directory outside a repository: %d %v", c, out)
@@ -1032,7 +1105,7 @@ func TestGatewayGitBlameNamesCommitAuthorAndSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hs, _, _ := fileServer(t, base)
+	hs := gitFileServer(t, base)
 	c, out := call(t, hs, "GET", "/fs/blame"+q(filepath.Join(dir, "f.txt")), nil)
 	if c != 200 {
 		t.Fatalf("blame: %d %v", c, out)
@@ -1093,7 +1166,7 @@ func TestGatewayGitDiffShowsTheWorkingTreeSide(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hs, _, _ := fileServer(t, base)
+	hs := gitFileServer(t, base)
 	// The changed list names a.txt changed — the file this route diffs.
 	c, out := call(t, hs, "GET", "/fs/list"+q(dir)+"&git=1", nil)
 	if c != 200 {
@@ -1185,7 +1258,7 @@ func TestGatewayGitBlameAndDiffRunNoTextconv(t *testing.T) {
 	}
 	_ = os.Remove(marker)
 
-	hs, _, _ := fileServer(t, base)
+	hs := gitFileServer(t, base)
 	for _, route := range []string{
 		"/fs/blame" + q(filepath.Join(dir, "a.txt")),
 		"/fs/diff" + q(filepath.Join(dir, "a.txt")),

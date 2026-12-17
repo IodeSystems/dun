@@ -330,34 +330,105 @@ const maxGitChanged = 2000
 // submodules never described, so a repository's own config cannot have git
 // run commands (a fsmonitor hook, a submodule's diff) on `git status`;
 // --no-optional-locks keeps the read from refreshing the index, so a read
-// changes nothing; quotePath off so porcelain prints paths raw — C-quoting
-// them would hand parsePorcelain a mangled name. The reads that diff
-// (blame, diff) add --no-textconv and --no-ext-diff for the diff drivers.
-// What this does not reach: a clean filter (filter.<name>.clean) that the
-// repository's own .git/config names, which git runs to compare a
-// stat-dirty file; a cloned repository cannot carry one, its config is
-// not cloned.
+// changes nothing; quotePath off so non-ASCII paths come raw. The reads that
+// diff (blame, diff) add --no-textconv and --no-ext-diff for the diff
+// drivers. The clean and process filters the repository's config names are
+// neutralised per read (filterOff): git runs a clean filter to compare a
+// stat-dirty file, on status, blame and diff alike, and a repository that
+// arrived as a tarball or a copied folder carries its .git/config with it.
 var gitSafe = []string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.ignoreSubmodules=all", "-c", "core.quotePath=false"}
 
 // gitTimeout bounds every git read: a slow or huge repository degrades to
 // no answer rather than holding the request.
 const gitTimeout = 15 * time.Second
 
-// gitExec runs one git read in dir with gitSafe and no prompt. Exit status
-// 1 is an answer when tolerate1 (--no-index's "differences found"); any
-// other non-zero status is an error carrying git's own message.
-func gitExec(dir string, tolerate1 bool, args ...string) (string, error) {
+// gitKeepEnv are the GIT_* variables a read keeps from the gateway's own
+// environment: where the person's own config lives. Every other GIT_*
+// variable (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_EXTERNAL_DIFF,
+// GIT_CONFIG_PARAMETERS, ...) would point the read at another repository or
+// have it run something, so it is dropped.
+var gitKeepEnv = map[string]bool{"GIT_CONFIG_GLOBAL": true, "GIT_CONFIG_SYSTEM": true, "GIT_CONFIG_NOSYSTEM": true}
+
+// gitEnv is the environment a read runs in: the gateway's own, GIT_*
+// scrubbed (gitKeepEnv aside), no prompt, C messages, and no lazy fetch — a
+// partial clone would otherwise fetch a missing blob over the remote's
+// transport (core.sshCommand, credential helpers) to blame or diff it.
+func gitEnv() []string {
+	env := []string{}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "GIT_") && !gitKeepEnv[k] {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C")
+}
+
+// capWriter keeps the first max bytes written to it; past that it notes the
+// overflow and cancels the read, so a huge output is never held whole.
+type capWriter struct {
+	buf    bytes.Buffer
+	max    int
+	over   bool
+	cancel func()
+}
+
+func (c *capWriter) Write(p []byte) (int, error) {
+	if room := c.max - c.buf.Len(); len(p) > room {
+		c.buf.Write(p[:max(room, 0)])
+		if !c.over {
+			c.over = true
+			c.cancel()
+		}
+		return len(p), nil
+	}
+	return c.buf.Write(p)
+}
+
+// gitOpts are one read's: tolerate1 takes exit status 1 as an answer
+// (--no-index's "differences found"); limit bounds the output kept
+// (maxGitOut when 0).
+type gitOpts struct {
+	tolerate1 bool
+	limit     int
+}
+
+// gitReadWith runs one git read in dir with gitSafe, the filters off and the
+// scrubbed environment. Output past the limit stops the read: what was read
+// comes back with errTooLarge. Any other failure is an error carrying git's
+// own message.
+func gitReadWith(dir string, o gitOpts, args ...string) (string, error) {
+	pre, err := filterOff(dir)
+	if err != nil {
+		return "", err
+	}
+	return gitRaw(dir, o, append(pre, args...)...)
+}
+
+// gitRaw is gitReadWith without the filter overrides: the config read that finds
+// the filters, which runs nothing itself.
+func gitRaw(dir string, o gitOpts, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
+	limit := o.limit
+	if limit <= 0 {
+		limit = maxGitOut
+	}
+	stdout := &capWriter{max: limit, cancel: cancel}
+	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "git", append(append([]string{}, gitSafe...), args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	cmd.Env = gitEnv()
+	cmd.Stdout, cmd.Stderr = stdout, &stderr
+	err := cmd.Run()
+	if stdout.over {
+		return stdout.buf.String(), errTooLarge
+	}
+	if err != nil {
 		var ee *exec.ExitError
-		if tolerate1 && errors.As(err, &ee) && ee.ExitCode() == 1 {
-			return stdout.String(), nil
+		if o.tolerate1 && errors.As(err, &ee) && ee.ExitCode() == 1 {
+			return stdout.buf.String(), nil
 		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
@@ -365,7 +436,41 @@ func gitExec(dir string, tolerate1 bool, args ...string) (string, error) {
 		}
 		return "", fmt.Errorf("git %s: %s", args[0], msg)
 	}
-	return stdout.String(), nil
+	return stdout.buf.String(), nil
+}
+
+// filterOff is the -c overrides that switch off every filter driver the
+// repository's config (its includes too) names: clean and process emptied,
+// required off, so git compares the file's bytes as they are. Reading the
+// config runs nothing; no filter is no overrides (git config exits 1).
+func filterOff(dir string) ([]string, error) {
+	out, err := gitRaw(dir, gitOpts{tolerate1: true}, "config", "-z", "--name-only", "--get-regexp", `^filter\.`)
+	if err != nil {
+		// Not a repository (or no config git can read): the read itself
+		// answers that, with git's own message.
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	var pre []string
+	for _, key := range strings.Split(out, "\x00") {
+		i := strings.LastIndex(key, ".")
+		if i <= len("filter.") {
+			continue
+		}
+		name := key[len("filter."):i]
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		f := "filter." + name
+		pre = append(pre, "-c", f+".clean=", "-c", f+".process=", "-c", f+".required=false")
+	}
+	return pre, nil
+}
+
+// gitExec runs one git read; exit status 1 is an answer when tolerate1.
+func gitExec(dir string, tolerate1 bool, args ...string) (string, error) {
+	return gitReadWith(dir, gitOpts{tolerate1: tolerate1}, args...)
 }
 
 // gitRead is gitExec for a read whose every non-zero exit is a failure.
@@ -549,22 +654,25 @@ func (s *Server) fsBlame(w http.ResponseWriter, p string) {
 		fileError(w, err)
 		return
 	}
+	// A file over maxFile is refused before git runs: blame's porcelain
+	// repeats a commit's metadata on every line, many times the file's own
+	// size, and the file API refuses such a file as well.
+	if fi, err := os.Stat(real); err == nil && fi.Size() > maxFile {
+		fileError(w, errTooLarge)
+		return
+	}
 	out, err := gitBlame(top, filepath.ToSlash(rel))
 	if err != nil {
 		fileError(w, err)
 		return
 	}
-	if len(out) > maxGitOut {
-		fileError(w, errTooLarge)
-		return
-	}
 	writeJSON(w, 200, map[string]any{"path": p, "lines": parseBlame(out)})
 }
 
-// maxGitOut bounds git's own output for the blame and diff reads: the
-// porcelain text and the diff ride one JSON response, and a file whose
-// blame or diff is larger than this is refused as too large, as the file
-// API refuses a file larger than maxFile.
+// maxGitOut bounds git's own output for every read: the porcelain text and
+// the diff ride one JSON response, and gitReadWith stops a read whose output
+// passes it (errTooLarge), as the file API refuses a file larger than
+// maxFile. A listing's status past it is the changed list truncated.
 const maxGitOut = 8 * maxFile
 
 // fsDiff answers GET /fs/diff?path=FILE: the file's diff against HEAD,
@@ -608,10 +716,6 @@ func (s *Server) fsDiff(w http.ResponseWriter, p string) {
 				return
 			}
 		}
-	}
-	if len(out) > maxGitOut {
-		fileError(w, errTooLarge)
-		return
 	}
 	writeJSON(w, 200, map[string]string{"path": p, "diff": out})
 }
