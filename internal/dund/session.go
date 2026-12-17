@@ -414,11 +414,15 @@ func (s *session) noteTurnEnd() {
 
 // loopIdle reports whether an idle loop of this session may fire: the
 // session is out of a turn — no turn running, no question open, and no
-// child of it running or waiting on its jobs — for at least after. The
-// clock runs from the last turn's end; a session that never had a turn is
-// out of one from its last engine event, and one with no event at all is
-// out of one however long after asks.
-func (s *session) loopIdle(after time.Duration) bool {
+// child of it running or waiting on its jobs — for at least after, and,
+// when endedAfter is set (a prompt loop's last firing), a turn has ended
+// since then: the turn that firing started, so a slow engine start
+// cannot fire the loop twice before its turn begins. The clock runs from
+// the last turn's end, else from the session's last engine event. A
+// session with neither — every session a restarted dund loads — starts
+// the clock at the first look and is not idle at it: a restart is not a
+// turn ending, and would otherwise fire every idle loop at once.
+func (s *session) loopIdle(after time.Duration, endedAfter time.Time) bool {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
 	if s.inTurn || s.asking {
@@ -433,7 +437,14 @@ func (s *session) loopIdle(after time.Duration) bool {
 	if since.IsZero() {
 		since = s.lastActive
 	}
-	return since.IsZero() || time.Since(since) >= after
+	if since.IsZero() {
+		s.turnEndedAt = time.Now() // the clock starts now
+		return false
+	}
+	if !endedAfter.IsZero() && !s.turnEndedAt.After(endedAfter) {
+		return false // the last firing's turn has not ended yet
+	}
+	return time.Since(since) >= after
 }
 
 // waiting is what a pending upgrade waits for in this session, one entry

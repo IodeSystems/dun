@@ -107,6 +107,9 @@ type schedEntry struct {
 	gateBlock string
 	// hold: a firing put back because its session is not in the registry.
 	hold bool
+	// prevFired is the entry's Fired before this firing: a firing that
+	// could not be delivered did not run, and puts it back.
+	prevFired time.Time
 }
 
 type schedFile struct {
@@ -124,9 +127,10 @@ type scheduler struct {
 	// An error from deliver puts the firing back schedRetry later, or
 	// schedHold later for ErrNoSession (the session is not in the registry).
 	// idle reports whether a session is idle for an idle loop: out of a
-	// turn for at least after, and with no child of it running or waiting.
+	// turn for at least after, with no child of it running or waiting,
+	// and (endedAfter set) a turn ended since then.
 	busy    func(session string) bool
-	idle    func(session string, after time.Duration) bool
+	idle    func(session string, after time.Duration, endedAfter time.Time) bool
 	deliver func(e schedEntry) error
 	// held reports that nothing may fire now (an upgrade is pending).
 	held func() bool
@@ -153,7 +157,7 @@ type scheduler struct {
 
 func loadScheduler(path string, now func() time.Time) (*scheduler, error) {
 	sc := &scheduler{path: path, now: now, entries: map[int]*schedEntry{}, kick: make(chan struct{}, 1),
-		busy: func(string) bool { return false }, idle: func(string, time.Duration) bool { return false },
+		busy: func(string) bool { return false }, idle: func(string, time.Duration, time.Time) bool { return false },
 		deliver: func(schedEntry) error { return nil },
 		held:    func() bool { return false },
 		gate:    func(schedEntry, time.Duration) gateResult { return gateResult{} },
@@ -313,7 +317,13 @@ func (sc *scheduler) fireDue() []schedEntry {
 	sc.mu.Unlock()
 	// Asked with mu released, as busy is: idle reaches into the session.
 	for _, e := range idleCand {
-		if sc.idle(e.Session, *e.Idle) {
+		// A prompt loop's firing starts a turn: the loop waits for that
+		// turn's end, not only the cooldown. A plan firing starts none.
+		var endedAfter time.Time
+		if !e.Plan {
+			endedAfter = e.Fired
+		}
+		if sc.idle(e.Session, *e.Idle, endedAfter) {
 			due = append(due, e)
 		}
 	}
@@ -367,7 +377,7 @@ func (sc *scheduler) fireDue() []schedEntry {
 			delete(sc.passed, e.ID)
 			f.gateBlock, e.Gated = r.block, 0
 		}
-		f.Fired = now
+		f.prevFired, f.Fired = e.Fired, now
 		switch {
 		case e.Cron != "":
 			// A cron loop's next instant comes from the expression, not
@@ -439,6 +449,7 @@ func (sc *scheduler) fireDue() []schedEntry {
 			f.At, f.Awaiting, f.gateBlock = now.Add(wait), false, ""
 			if f.Loop() {
 				f.Iteration-- // it did not run
+				f.Fired = f.prevFired
 			}
 			c := f
 			sc.entries[f.ID] = &c

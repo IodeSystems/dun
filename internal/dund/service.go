@@ -141,11 +141,11 @@ func New(dir string, spawner Spawner) (*Service, error) {
 	// An idle loop's trigger, asked on the minute tick: the session out of
 	// a turn for its after, and with no child of it running or waiting
 	// (session.loopIdle).
-	sched.idle = func(id string, after time.Duration) bool {
+	sched.idle = func(id string, after time.Duration, endedAfter time.Time) bool {
 		s.mu.Lock()
 		ses := s.sessions[id]
 		s.mu.Unlock()
-		return ses != nil && ses.loopIdle(after)
+		return ses != nil && ses.loopIdle(after, endedAfter)
 	}
 	sched.deliver = s.deliverScheduled
 	sched.gate = s.runGate

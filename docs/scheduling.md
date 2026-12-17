@@ -86,13 +86,17 @@ with /loop (like claude it installs a loop_ctl() tool)".
   minute tick asks the session's idle predicate (`session.loopIdle`, wired
   in `service.New` beside `busy`): out of a turn for `after` (default 0: as
   soon as a turn ends — the clock runs from the last turn's end, `noteTurnEnd`,
-  and from a session that never had a turn is out of one however long after
-  asks) and with no child of it running or waiting (`proto.AgentBusy`) —
+  else from the session's last engine event; a session with neither, which
+  is every session a restarted dund loads, starts the clock at the first
+  look and is not idle at it, so a restart does not fire every idle loop at
+  once) and with no child of it running or waiting (`proto.AgentBusy`) —
   the measurement covers the session and its children, because the purpose
   is to follow the work, not the clock, and a plan firing while children run
   would over-dispatch. A firing moves the entry to the `schedRetry`
-  cooldown; the turn the firing starts is what keeps it from firing again
-  straight away. An interval, a cron expression and an idle trigger are
+  cooldown, and a prompt loop then waits for a turn to end after its
+  firing (the turn the firing starts), so an engine slow to start cannot
+  fire it twice; a plan firing starts no turn and keeps the cooldown alone.
+  A firing that could not be delivered puts its `Fired` back. An interval, a cron expression and an idle trigger are
   never two at once, and a negative `after` is refused.
 - The first run is at once (as Claude Code's `/loop`). The next is counted
   from when a run actually went, so a dund that was down for an hour fires

@@ -144,41 +144,59 @@ func TestSchedCronLoop(t *testing.T) {
 func TestSchedIdleLoop(t *testing.T) {
 	// --- the predicate: the session's own idleness ---
 	ses := &session{turnEndedAt: time.Now().Add(-5 * time.Minute)}
-	if !ses.loopIdle(0) {
+	if !ses.loopIdle(0, time.Time{}) {
 		t.Error("a session out of a turn is idle at after 0")
 	}
-	if ses.loopIdle(10 * time.Minute) {
+	if ses.loopIdle(10*time.Minute, time.Time{}) {
 		t.Error("idle at after 10m, 5m out of a turn")
 	}
-	if !ses.loopIdle(5 * time.Minute) { // at, not past
+	if !ses.loopIdle(5*time.Minute, time.Time{}) { // at, not past
 		t.Error("not idle at exactly the after")
 	}
 	ses.inTurn = true
-	if ses.loopIdle(0) {
+	if ses.loopIdle(0, time.Time{}) {
 		t.Error("idle in a turn")
 	}
 	ses.inTurn, ses.asking = false, true
-	if ses.loopIdle(0) {
+	if ses.loopIdle(0, time.Time{}) {
 		t.Error("idle with a question open")
 	}
 	ses.asking = false
 	ses.agents = []proto.AgentInfo{{ID: 2, State: "running", Prompt: "fix the build"}}
-	if ses.loopIdle(0) {
+	if ses.loopIdle(0, time.Time{}) {
 		t.Error("idle with a child running")
 	}
 	ses.agents = []proto.AgentInfo{{ID: 2, State: proto.AgentWaitingJob, Prompt: "fix the build"}}
-	if ses.loopIdle(0) {
+	if ses.loopIdle(0, time.Time{}) {
 		t.Error("idle with a child waiting on its jobs")
 	}
 	ses.agents = []proto.AgentInfo{{ID: 2, State: "idle", Prompt: "fix the build"}}
-	if !ses.loopIdle(0) {
+	if !ses.loopIdle(0, time.Time{}) {
 		t.Error("not idle with a child that settled")
 	}
-	// A session that never had a turn is out of one from its last engine
-	// event; one with no event at all is out of one however long after asks.
+	// A prompt loop's last firing started a turn: until a turn has ended
+	// since that firing, the loop is not idle, however long ago the last
+	// one ended (a slow engine start must not fire it twice).
+	if ses.loopIdle(0, time.Now()) {
+		t.Error("idle before the last firing's turn ended")
+	}
+	if !ses.loopIdle(0, time.Now().Add(-10*time.Minute)) {
+		t.Error("not idle with a turn ended since the last firing")
+	}
+	// A session with no turn and no event — every session a restarted
+	// dund loads — is not idle at the first look: the clock starts there.
 	fresh := &session{}
-	if !fresh.loopIdle(time.Hour) {
-		t.Error("a session with no turn and no event is not idle")
+	if fresh.loopIdle(0, time.Time{}) {
+		t.Error("a freshly loaded session is idle at once: a restart fires every idle loop")
+	}
+	if fresh.turnEndedAt.IsZero() {
+		t.Error("the first look started no clock")
+	}
+	if !fresh.loopIdle(0, time.Time{}) {
+		t.Error("not idle once the clock has started, at after 0")
+	}
+	if fresh.loopIdle(time.Hour, time.Time{}) {
+		t.Error("idle at after 1h, the clock just started")
 	}
 
 	// --- the tick: the predicate, the gate, the cooldown ---
@@ -186,7 +204,12 @@ func TestSchedIdleLoop(t *testing.T) {
 	after := 10 * time.Minute
 	idle := false
 	var asked []time.Duration
-	sc.idle = func(_ string, a time.Duration) bool { asked = append(asked, a); return idle }
+	var endedAfter time.Time
+	sc.idle = func(_ string, a time.Duration, ea time.Time) bool {
+		asked = append(asked, a)
+		endedAfter = ea
+		return idle
+	}
 	pass := false
 	runs := 0
 	sc.spawn = func(f func()) { f() }
@@ -249,6 +272,9 @@ func TestSchedIdleLoop(t *testing.T) {
 	}
 	clk.add(schedRetry)
 	sc.fireDue() // the gate runs again
+	if !endedAfter.Equal(f0.Fired) {
+		t.Errorf("a prompt loop's look after a firing asks for a turn ended after it (%v), got %v", f0.Fired, endedAfter)
+	}
 	sc.fireDue() // and the firing goes
 	if len(*got) != 2 || (*got)[1].Iteration != 2 {
 		t.Fatalf("after the cooldown: %d", len(*got))
