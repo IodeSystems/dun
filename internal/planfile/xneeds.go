@@ -70,7 +70,7 @@ func Ref(plan, step string) string { return plan + "#" + step }
 // checkRef is a bad ref's problem, "" none.
 func checkRef(ref string) string {
 	if _, _, ok := ParseRef(ref); !ok {
-		return fmt.Sprintf("needs %q: another plan's step is written <plan>#<step> (a task's id or title slug, then its step)", ref)
+		return fmt.Sprintf("needs %q: another plan's step is written <plan>#<step> (a plan's id or title slug, then its step)", ref)
 	}
 	return ""
 }

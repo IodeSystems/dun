@@ -49,7 +49,7 @@ On the person: [!] · blocked by: you · ask: <question> (options: a, b · recom
 `
 
 // Form is the form a plan's problems point to.
-const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, delegate, budget, folder, watch, every, on change, artifact, render, on, outbox, to, in reply to, link, version, kind, readings, decides), a blank line, the body.`
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, track, delegate, budget, folder, watch, every, on change, artifact, render, on, outbox, to, in reply to, link, version, kind, readings, decides), a blank line, the body.`
 
 // Box is a status's box character.
 func Box(s taskgraph.Status) string {
@@ -138,6 +138,36 @@ const (
 	MetaFolder   = "folder"
 )
 
+// Tracking (Carl 2026-12-17, docs/notes/modes-plan-response.md): "track:
+// <title>" lifts a step out as its own item in the overview, under that
+// short title (TrackMax runes at most, one line), by whose move it is. A
+// delegated step is tracked under its title by default; its track: line
+// names it otherwise. Agent work is orthogonal: delegate: still gives the
+// step an owner, and track: only lists it.
+const MetaTrack = "track"
+
+// TrackMax is the most runes a track title has.
+const TrackMax = 40
+
+// Track is the step's track field ("" none).
+func Track(n *taskgraph.Node) string { return meta(n, MetaTrack) }
+
+// TrackTitle is the title step n is tracked under ("" not tracked): its
+// track:, else a delegated step's title (cut to TrackMax).
+func TrackTitle(n *taskgraph.Node) string {
+	if t := Track(n); t != "" {
+		return t
+	}
+	if n == nil || Delegate(n) == "" {
+		return ""
+	}
+	t := strings.Join(strings.Fields(n.Title), " ")
+	if r := []rune(t); len(r) > TrackMax {
+		t = strings.TrimSpace(string(r[:TrackMax-1])) + "…"
+	}
+	return t
+}
+
 // DelegateSpawn is the delegate field's value that asks for a new owner.
 // "task", its word before tasks went (Carl 2026-12-17), reads the same.
 const DelegateSpawn = "spawn"
@@ -162,7 +192,7 @@ var AskFields = []string{MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks
 // MetaXNeeds is among them: the text holds it, on the needs line
 // (xneeds.go).
 var dunFields = append([]string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAgent, MetaIsolation, MetaSkills, MetaRisks, MetaFiles, MetaProvides,
-	MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks, MetaWhy, MetaDelegate, MetaBudget, MetaFolder, MetaXNeeds}, OutboxFields...)
+	MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks, MetaWhy, MetaTrack, MetaDelegate, MetaBudget, MetaFolder, MetaXNeeds}, OutboxFields...)
 
 // Ask is the step's ask: its question ("" none).
 func Ask(n *taskgraph.Node) string { return meta(n, MetaAsk) }
@@ -396,6 +426,15 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 					if k == MetaDelegate || k == MetaOutbox || k == MetaKind {
 						v = strings.ToLower(v)
 					}
+					if k == MetaTrack {
+						v = strings.Join(strings.Fields(v), " ")
+						switch n := len([]rune(v)); {
+						case n == 0:
+							probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: "track: a short title, one line, as the overview lists the step (track: Fix login)"})
+						case n > TrackMax:
+							probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf("track %q: %d characters; a track title is short, %d at most", v, n, TrackMax)})
+						}
+					}
 					if k == MetaIsolation && v != "shared" && v != "worktree" {
 						probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf("isolation %q: the values are \"isolation: shared\" or \"isolation: worktree\" (copy is not built yet)", v)})
 					}
@@ -416,7 +455,7 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 	}
 	for sid, no := range agentAt {
 		if v := extra[sid][MetaAgent]; extra[sid][MetaDelegate] == "" && v != "main" && v != "sub" {
-			probs = append(probs, taskgraph.Problem{Line: no, ID: sid, Msg: fmt.Sprintf("agent %q: the values are \"agent: main\" or \"agent: sub\" (on a delegated step, the task owner's agent)", v)})
+			probs = append(probs, taskgraph.Problem{Line: no, ID: sid, Msg: fmt.Sprintf("agent %q: the values are \"agent: main\" or \"agent: sub\" (on a delegated step, its owner's agent)", v)})
 		}
 	}
 	slices.SortStableFunc(probs, func(a, b taskgraph.Problem) int { return a.Line - b.Line })

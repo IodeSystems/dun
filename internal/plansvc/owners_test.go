@@ -686,7 +686,9 @@ func TestRootRule_SpawnedPlanRoot(t *testing.T) {
 func TestOverviewMarkdown(t *testing.T) {
 	sp := 0.5
 	l := proto.PlanListing{Plans: []proto.OpenPlan{
-		{Session: "s1", Name: "a", Goal: "ship", Total: 2, Queued: true, Steps: []proto.OpenPlanStep{{ID: "1", Status: "todo", Title: "Build", DoneWhen: "`true`"}}},
+		{Session: "s1", Name: "a", Goal: "ship", Total: 2, Queued: true, Steps: []proto.OpenPlanStep{{ID: "1", Status: "todo", Title: "Build", DoneWhen: "`true`"}},
+			Tracked: []proto.TrackedStep{{Step: "1", Title: "Build it", Status: "todo", Move: proto.MoveAgent, Worker: "s1", Child: "child 2"},
+				{Step: "2", Title: "Copy", Status: "todo", Move: proto.MoveSomeone, Worker: "s7", Parent: "s1#1"}}},
 		{Session: "s2", Name: "b", Goal: "mail", Total: 1, Paused: PausedBudget, Spend: &sp, Budget: 2, Asks: 1},
 		{Session: "s3", Name: "c", Goal: "local", Total: 1, SpendUnknown: true},
 	}, Asks: []proto.StepAsk{{ID: "pa1", Session: "s2", Step: proto.BudgetStep, Kind: proto.AskAnswer, Question: "go on?",
@@ -694,7 +696,8 @@ func TestOverviewMarkdown(t *testing.T) {
 	md := OverviewMarkdown(l)
 	if !strings.Contains(md, "## s1 a\nship · 0 of 2 steps closed · queued") || !strings.Contains(md, "- 1 [todo] Build") ||
 		!strings.Contains(md, "paused · $0.50 of $2") || !strings.Contains(md, "local · 0 of 1 steps closed · spend unknown") ||
-		!strings.Contains(md, "- pa1 (s2 step budget, answer): go on?") || strings.Contains(strings.ToLower(md), "task") {
+		!strings.Contains(md, "- pa1 (s2 step budget, answer): go on?") || strings.Contains(strings.ToLower(md), "task") ||
+		!strings.Contains(md, "Tracked:\n- Build it (step 1, todo): agent's move · worked by child 2\n- Copy (step 2, todo): someone's move · worked by s7 · under s1#1\n") {
 		t.Fatalf("%s", md)
 	}
 	if md := OverviewMarkdown(proto.PlanListing{}); !strings.Contains(md, "No open plans.") {

@@ -1381,11 +1381,23 @@ func (h *taskHub) listing() proto.PlanListing {
 		if op.Closed == op.Total {
 			continue
 		}
+		op.Tracked = plansvc.Tracked(&g, plansvc.TrackOpts{Plan: id, Asks: byStep[id], Scheduled: h.scheduledIdle})
 		out.Plans = append(out.Plans, op)
 	}
+	plansvc.NestTracked(out.Plans)
 	sort.SliceStable(out.Plans, func(i, j int) bool { return out.Plans[i].At > out.Plans[j].At })
 	sort.SliceStable(out.Asks, func(i, j int) bool { return out.Asks[i].At > out.Asks[j].At })
 	return out
+}
+
+// scheduledIdle reports whether plan id's session has a loop (dun_loop)
+// and is not in a turn: a tracked step it works waits on the loop then.
+func (h *taskHub) scheduledIdle(id string) bool {
+	agent, sid, ok := h.sessionOf(id)
+	if !ok || h.s.loops == nil || h.s.loops.info(agent, sid) == nil {
+		return false
+	}
+	return !h.turning(id)
 }
 
 // live reports whether plan id's session can still be opened: an owner's

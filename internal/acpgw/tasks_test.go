@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/agentkit/taskgraph"
+
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
@@ -545,4 +548,57 @@ func createJSON(ctx context.Context, h *taskHub, caller, args string) (string, e
 	o.Worktree, _ = raw["worktree"].(bool)
 	_, out, err := h.delegateSpawn(ctx, caller, plansvc.DelegateOpts{Title: o.Title, DoneWhen: o.DoneWhen, Agent: o.Agent, Budget: o.Budget, Worktree: o.Worktree})
 	return out, err
+}
+
+// /plans lists each plan's tracked steps: a step with track:, and a
+// delegated one under its title with its owner as its worker (opened as
+// the desk opens it); the owner's own tracked steps nest under it.
+func TestPlans_TrackedRows(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	h := s.tasks
+	d := dial(t, hs)
+	d.init()
+	caller := "fake:" + d.newSessionIn(t.TempDir())
+	ctx := context.Background()
+	if _, err := createJSON(ctx, h, caller, `{"title":"Write the hero copy","done_when":"`+"`true`"+` passes"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.service(caller).Import(ctx, caller, "", "# Plan: site\n\n## 1 [!] Fix the login redirect\ntrack: Login\nblocked by: you\nreason: which page?\ndone when: `true`\n\n"+
+		"## 2 [ ] Write the hero copy\ndelegate: owner-1\ndone when: `true`\n", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.service("owner-1").Plan("owner-1", "").Edit(ctx, func(g *taskgraph.Graph) error {
+		planfile.SetMeta(g.Get("1"), planfile.MetaTrack, "Hero")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest("GET", hs.URL+"/plans", nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var rows struct {
+		Plans []planRow `json:"plans"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&rows); err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]planRow{}
+	for _, p := range rows.Plans {
+		by[p.Session] = p
+	}
+	mine := by[caller].Tracked
+	if len(mine) != 2 || mine[0] != (trackedRow{Step: "1", Title: "Login", Status: "blocked", Move: "you", Worker: caller, WorkerSession: mine[0].WorkerSession}) ||
+		mine[0].WorkerSession == nil || mine[0].WorkerSession.Agent != "fake" {
+		t.Fatalf("caller's: %+v", mine)
+	}
+	if w := mine[1]; w.Step != "2" || w.Title != "Write the hero copy" || w.Move != "agent" || w.Worker != "owner-1" || w.WorkerSession == nil || w.WorkerSession.Agent != "fake" {
+		t.Fatalf("the delegated step: %+v", w)
+	}
+	if o := by["owner-1"].Tracked; len(o) != 1 || o[0].Title != "Hero" || o[0].Parent != caller+"#2" || o[0].Worker != "owner-1" {
+		t.Fatalf("the owner's: %+v", o)
+	}
 }

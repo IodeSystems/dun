@@ -57,6 +57,31 @@ export interface XNeed {
   state: string;
 }
 
+/** Whose move a tracked step is (proto.Move*): the person's, someone named (or another plan), dun's detector (a watch), a schedule, or an agent's. */
+export type Move = "you" | "someone" | "checking" | "scheduled" | "agent";
+const MOVES: readonly Move[] = ["you", "someone", "checking", "scheduled", "agent"];
+
+/**
+ * A tracked step (a step with track:, or a delegated one; docs/plan-format.md
+ * "Tracked steps"): its step in the plan it is listed under, the title it is
+ * tracked by, its status, whose move it is (none once closed), the session
+ * that works it (a plan row's session: a delegated step's owner, else the
+ * plan's own) and that session as the desk opens it, the engine child in it
+ * that works it, and the tracked step it nests under ("<session>#<step>";
+ * none: the top of its session's tree). No desk UI reads it yet.
+ */
+export interface TrackedStep {
+  step: string;
+  title: string;
+  status: StepStatus;
+  move?: Move;
+  worker?: string;
+  workerSession?: PlanSession;
+  /** "child 2": the engine child in worker's session that works it. */
+  child?: string;
+  parent?: string;
+}
+
 export interface Plan extends PlanSession {
   host: string;
   /** dund's id of the owner session. */
@@ -81,6 +106,8 @@ export interface Plan extends PlanSession {
   spendUnknown?: boolean;
   /** The title of the plan it waits on (an open step's need on another plan's step not done). */
   waitingOn?: string;
+  /** Its tracked steps, in the plan's order. */
+  tracked: TrackedStep[];
 }
 
 export interface AskOption {
@@ -194,6 +221,16 @@ function toStep(r: any): PlanStep | undefined {
   return s;
 }
 
+function toTracked(r: any): TrackedStep | undefined {
+  if (!r || typeof r !== "object" || !str(r.step) || !str(r.title)) return undefined;
+  const t: TrackedStep = { step: r.step, title: r.title, status: STATUSES.includes(r.status) ? r.status : "todo" };
+  if (MOVES.includes(r.move)) t.move = r.move;
+  for (const k of ["worker", "child", "parent"] as const) if (str(r[k])) t[k] = r[k];
+  const w = toSession(r.workerSession);
+  if (w) t.workerSession = w;
+  return t;
+}
+
 /** An external need in words: "Write the parser" step 3. */
 export const xLabel = (x: XNeed) => `"${x.title}" step ${x.step}`;
 
@@ -208,7 +245,8 @@ export function toPlan(host: string, r: any): Plan | undefined {
   const s = toSession(r);
   if (!s || !str(r.session)) return undefined;
   const steps = (Array.isArray(r.steps) ? r.steps : []).map(toStep).filter((x: PlanStep | undefined): x is PlanStep => !!x);
-  const p: Plan = { ...s, host, session: r.session, goal: str(r.goal) ?? "", closed: num(r.closed), total: num(r.total) || steps.length, asks: num(r.asks), spawnedBy: str(r.spawnedBy) ?? "", steps };
+  const p: Plan = { ...s, host, session: r.session, goal: str(r.goal) ?? "", closed: num(r.closed), total: num(r.total) || steps.length, asks: num(r.asks), spawnedBy: str(r.spawnedBy) ?? "", steps,
+    tracked: (Array.isArray(r.tracked) ? r.tracked : []).map(toTracked).filter((x: TrackedStep | undefined): x is TrackedStep => !!x) };
   const o = toSession(r.origin);
   if (o) p.origin = o;
   if (r.queued === true) p.queued = true;

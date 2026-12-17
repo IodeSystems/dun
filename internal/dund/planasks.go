@@ -193,8 +193,10 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 			continue // done: not an open plan
 		}
 		op.WaitingOn = plansvc.WaitingOn(&p.g)
+		op.Tracked = plansvc.Tracked(&p.g, plansvc.TrackOpts{Plan: ses.id, Asks: byStep[ses.id], Scheduled: s.scheduledIdle})
 		out.Plans = append(out.Plans, op)
 	}
+	plansvc.NestTracked(out.Plans)
 	sort.SliceStable(out.Plans, func(i, j int) bool {
 		a, b := out.Plans[i], out.Plans[j]
 		if (a.Asks > 0) != (b.Asks > 0) {
@@ -204,6 +206,22 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 	})
 	sort.SliceStable(out.Asks, func(i, j int) bool { return out.Asks[i].At > out.Asks[j].At })
 	return out
+}
+
+// scheduledIdle reports whether session id waits on something scheduled
+// into it (a message or a loop) with nothing running: a tracked step it
+// works is the schedule's move then (proto.MoveScheduled).
+func (s *Service) scheduledIdle(id string) bool {
+	if s.sched == nil || !s.sched.has(id) {
+		return false
+	}
+	ses := s.byID(id)
+	if ses == nil {
+		return false
+	}
+	ses.actMu.Lock()
+	defer ses.actMu.Unlock()
+	return !ses.occupied()
 }
 
 // ── the discussion: a fork of the owner at the ask ───────────────────

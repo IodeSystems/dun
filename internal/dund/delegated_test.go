@@ -1,11 +1,14 @@
 package dund
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
@@ -109,5 +112,61 @@ func TestPlanHost_RealTypes(t *testing.T) {
 	}
 	if b, err := st.ReadState("none.json"); err != nil || b != nil {
 		t.Fatalf("missing: %q %v", b, err)
+	}
+}
+
+// writePlanJSON writes session id's plan sidecar as js, as its engine does.
+func writePlanJSON(t *testing.T, ws, id, js string) {
+	t.Helper()
+	f := harness.PlanFile(harness.SessionFile(ws, id))
+	if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f, []byte(js), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// plan_list's tracked steps: a step with track:, and a delegated one under
+// its title, each with whose move it is and its worker; the delegated
+// step's owner's tracked steps nest under it; a session with a message
+// scheduled into it, idle, has its open tracked step on the schedule.
+func TestPlanList_TrackedSteps(t *testing.T) {
+	planCaps(t, 3, 0)
+	svc, _, from := planSvc(t)
+	folder := t.TempDir()
+	rep := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: folder})
+	writePlanJSON(t, from.workspace, from.id, `{"graph":{"goal":"Site","nodes":[`+
+		`{"id":"1","title":"Fix the login redirect","status":"blocked","meta":{"track":"Login","blocked by":"Dana"}},`+
+		`{"id":"2","title":"Write the hero copy","status":"todo","meta":{"delegate":"`+rep.ID+`"}},`+
+		`{"id":"3","title":"Glue","status":"todo"}]}}`)
+	writePlanJSON(t, folder, rep.ID, `{"graph":{"goal":"Write the hero copy","nodes":[`+
+		`{"id":"1","title":"Write the hero copy","status":"todo","needs":["2"]},`+
+		`{"id":"2","title":"Draft","status":"doing","owner":"child 1","meta":{"track":"Draft"}}]}}`)
+	svc.sched.add(msg(alice, from.id, time.Now().Add(time.Hour), "check the deploy"))
+
+	mine, ok := openPlan(svc, from.id)
+	if !ok {
+		t.Fatal("no plan")
+	}
+	want := []proto.TrackedStep{
+		{Step: "1", Title: "Login", Status: "blocked", Move: proto.MoveSomeone, Worker: from.id},
+		{Step: "2", Title: "Write the hero copy", Status: "todo", Move: proto.MoveAgent, Worker: rep.ID},
+	}
+	if !slices.Equal(mine.Tracked, want) {
+		t.Fatalf("tracked:\n%+v\nwant\n%+v", mine.Tracked, want)
+	}
+	owned, ok := openPlan(svc, rep.ID)
+	if !ok || !slices.Equal(owned.Tracked, []proto.TrackedStep{
+		{Step: "2", Title: "Draft", Status: "doing", Move: proto.MoveAgent, Worker: rep.ID, Child: "child 1", Parent: from.id + "#2"}}) {
+		t.Fatalf("owner's: %+v", owned.Tracked)
+	}
+
+	// The schedule's move: an open tracked step of a session that waits on
+	// a message scheduled into it.
+	writePlanJSON(t, from.workspace, from.id, `{"graph":{"goal":"Site","nodes":[`+
+		`{"id":"1","title":"Deploy","status":"todo","meta":{"track":"Deploy"}}]}}`)
+	if p, _ := openPlan(svc, from.id); len(p.Tracked) != 1 || p.Tracked[0].Move != proto.MoveScheduled {
+		t.Fatalf("scheduled: %+v", p.Tracked)
 	}
 }

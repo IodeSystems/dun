@@ -53,7 +53,8 @@ func PlanState(p proto.OpenPlan) string {
 }
 
 // OverviewMarkdown is overview.md: the open plans, one line each, with
-// their steps, then the asks waiting on the person. Read-only: the host
+// their steps and their tracked steps (whose move each is, who works it),
+// then the asks waiting on the person. Read-only: the host
 // writes it again as they change.
 func OverviewMarkdown(l proto.PlanListing) string {
 	var b strings.Builder
@@ -69,6 +70,25 @@ func OverviewMarkdown(l proto.PlanListing) string {
 		b.WriteString("\n\n")
 		for _, s := range p.Steps {
 			fmt.Fprintf(&b, "- %s [%s] %s\n", s.ID, s.Status, s.Title)
+		}
+		if len(p.Tracked) > 0 {
+			b.WriteString("\nTracked:\n")
+		}
+		for _, t := range p.Tracked {
+			fmt.Fprintf(&b, "- %s (step %s, %s)", t.Title, t.Step, t.Status)
+			if t.Move != "" {
+				b.WriteString(": " + t.Move + "'s move")
+			}
+			switch {
+			case t.Worker != "" && t.Worker != p.Session:
+				b.WriteString(" · worked by " + t.Worker)
+			case t.Child != "":
+				b.WriteString(" · worked by " + t.Child)
+			}
+			if t.Parent != "" {
+				b.WriteString(" · under " + t.Parent)
+			}
+			b.WriteString("\n")
 		}
 		b.WriteString("\n")
 	}
