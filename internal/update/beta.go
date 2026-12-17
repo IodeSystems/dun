@@ -8,7 +8,7 @@ import (
 )
 
 // The beta channel (Carl 2026-12-12, docs/relay.md "The beta channel",
-// docs/decisions.md): every main that passes CI is built and published,
+// docs/decisions.md): every dev that passes CI is built and published,
 // unsigned, to a rolling GitHub prerelease (tag beta) with its own manifest,
 // dun-beta-manifest.json, for the staging box beta.dun. A client follows it
 // only when its channel is beta:

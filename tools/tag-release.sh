@@ -1,31 +1,104 @@
 #!/bin/sh
-# make tag VERSION=vX.Y.Z: tag HEAD as a release, only once ci.yml has
-# passed on it (Carl 2026-12-11: "ci clean => tag => release off of ci
-# commit"). HEAD must be pushed to origin/main and the tree clean. Waits
-# for a ci run still going; refuses a failed one. Then pushes the tag and
-# starts release.yml, which builds the draft from this commit (it checks
-# ci again and runs no tests of its own). Signing is make release's.
+# make tag VERSION=vX.Y.Z-rc.N | vX.Y.Z: tag HEAD on its release branch,
+# only once ci.yml has passed on it (Carl 2026-12-11: "ci clean => tag =>
+# release off of ci commit"; the branch model, Carl 2026-12-17,
+# docs/decisions.md "Branches: dev, vN.x release branches, RC tags").
+#
+#   - HEAD is the branch vMAJOR.MINOR.x of the version (v0.26.0-rc.1 and
+#     v0.26.0 on v0.26.x), pushed: HEAD is on origin/vMAJOR.MINOR.x; the
+#     tree is clean; the tag does not exist yet.
+#   - vX.Y.Z-rc.N: a release candidate, built by release.yml as a GitHub
+#     prerelease (never "latest", so no release client reads it). Refused
+#     once vX.Y.Z exists.
+#   - vX.Y.Z: the final release, on the commit an rc of the same version
+#     already carries (the tested commit; nothing else is tagged final).
+#     After the tag, main is fast-forwarded to it when it is the newest
+#     release (git push origin SHA:main, refused if not a fast-forward); a
+#     patch to an older vN.x leaves main where it is.
+#   - ci.yml passed on the commit: waits for a run still going, refuses a
+#     failed one.
+# Then pushes the tag and starts release.yml, which builds the draft from
+# this commit (it checks ci again and runs no tests of its own). Signing
+# and publishing are make release's.
+#
+# DRY_RUN=1 checks everything and prints the pushes, the tag and the
+# workflow start instead of doing them; with DRY_RUN=1 only, CI_STATUS=
+# success|failed|running|none stands in for ci.yml's runs (the tests in
+# tools/tag-release_test.sh; never honoured outside a dry run).
 set -eu
-v=${1:?usage: tools/tag-release.sh vX.Y.Z}
-echo "$v" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not vX.Y.Z: $v" >&2; exit 1; }
+v=${1:?usage: tools/tag-release.sh vX.Y.Z-rc.N | vX.Y.Z}
+dry=${DRY_RUN:-}
+run() {
+	if [ -n "$dry" ]; then echo "dry run: $*"; else "$@"; fi
+}
+
+if echo "$v" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$'; then
+	kind=rc
+	final=${v%-rc.*}
+elif echo "$v" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+	kind=final
+	final=$v
+else
+	echo "not vX.Y.Z-rc.N or vX.Y.Z: $v" >&2; exit 1
+fi
+branch=$(echo "$final" | sed 's/^\(v[0-9]*\.[0-9]*\)\.[0-9]*$/\1.x/')
+
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "the tree has changes: commit or stash them" >&2; exit 1; }
-git fetch -q origin
+cur=$(git symbolic-ref -q --short HEAD || echo "(detached)")
+[ "$cur" = "$branch" ] || { echo "$v is tagged on $branch, and HEAD is on $cur (git checkout $branch)" >&2; exit 1; }
+git fetch -q --tags origin
 sha=$(git rev-parse HEAD)
-git merge-base --is-ancestor "$sha" origin/main || { echo "$sha is not on origin/main: push it first" >&2; exit 1; }
+git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null || { echo "origin has no $branch: push it first (make rc-branch VERSION=${branch%.x})" >&2; exit 1; }
+git merge-base --is-ancestor "$sha" "origin/$branch" || { echo "$sha is not on origin/$branch: push it first" >&2; exit 1; }
 if git rev-parse -q --verify "refs/tags/$v" >/dev/null; then echo "$v exists already" >&2; exit 1; fi
-repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+if [ "$kind" = rc ]; then
+	if git rev-parse -q --verify "refs/tags/$final" >/dev/null; then echo "$final is released already: an rc of it is too late (the next patch's rc instead)" >&2; exit 1; fi
+else
+	rc=$(git tag --points-at "$sha" | grep -E "^$(echo "$final" | sed 's/\./\\./g')-rc\.[0-9]+\$" | sort -V | tail -n1 || true)
+	[ -n "$rc" ] || { echo "$sha carries no rc of $final: tag $final-rc.N here first, and tag $final only on the rc that held up" >&2; exit 1; }
+	echo "$final goes on $rc's commit $sha"
+fi
+
+if [ -n "$dry" ] && [ -n "${CI_STATUS:-}" ]; then
+	ci() { echo "$CI_STATUS"; }
+else
+	repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+	ci() {
+		gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$sha" --jq '[.workflow_runs[] | {status, conclusion}] | (map(select(.conclusion == "success")) | length) as $ok | (map(select(.status != "completed")) | length) as $going | if $ok > 0 then "success" elif $going > 0 then "running" elif length > 0 then "failed" else "none" end'
+	}
+fi
 echo "waiting for ci.yml on $sha…"
 while :; do
-	st=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$sha" --jq '[.workflow_runs[] | {status, conclusion}] | (map(select(.conclusion == "success")) | length) as $ok | (map(select(.status != "completed")) | length) as $going | if $ok > 0 then "success" elif $going > 0 then "running" elif length > 0 then "failed" else "none" end')
+	st=$(ci)
 	case $st in
 	success) break ;;
-	failed) echo "ci.yml failed on $sha: fix, push, and tag the commit it passes on" >&2; exit 1 ;;
-	none) echo "ci.yml has no run on $sha (was it pushed to main?)" >&2; exit 1 ;;
+	failed) echo "ci.yml failed on $sha: fix on $branch, push, and tag the commit it passes on" >&2; exit 1 ;;
+	none) echo "ci.yml has no run on $sha (was $branch pushed?)" >&2; exit 1 ;;
 	esac
+	[ -z "$dry" ] || { echo "dry run: ci.yml is $st on $sha" >&2; exit 1; }
 	sleep 20
 done
 echo "ci.yml passed on $sha"
-git tag -a "$v" -m "dun $v" "$sha"
-git push origin "$v"
-gh workflow run release.yml -f version="$v"
+
+# Main is the latest release: it moves to a final tag only, and only when
+# that is the newest final (a patch to an older vN.x does not move it).
+ffmain=
+if [ "$kind" = final ]; then
+	newest=$( (git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; echo "$final") | sort -V | tail -n1)
+	if [ "$newest" = "$final" ]; then
+		git merge-base --is-ancestor origin/main "$sha" || { echo "main cannot fast-forward to $sha (origin/main is not its ancestor): nothing tagged" >&2; exit 1; }
+		ffmain=1
+	else
+		echo "$final is a patch to an older line ($newest is newer): main stays"
+	fi
+fi
+
+run git tag -a "$v" -m "dun $v" "$sha"
+run git push origin "refs/tags/$v"
+if [ -n "$ffmain" ]; then
+	# No --force: the push itself refuses a non-fast-forward too.
+	run git push origin "$sha:refs/heads/main"
+	echo "main is at $v ($sha)"
+fi
+run gh workflow run release.yml -f version="$v"
 echo "tagged $v at $sha; release.yml is building the draft (gh run list --workflow release.yml)"

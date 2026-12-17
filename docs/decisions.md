@@ -10037,3 +10037,49 @@ nudge) all went. What stays:
   narrows; a hard gate for them is the opt-in one above.
 - **No plan migration.** There is none in dun; the old `outbox:` field is
   not read.
+
+## Branches: dev, vN.x release branches, RC tags (Carl 2026-12-17)
+
+Carl 2026-12-17: "responsible sdlc". It supersedes the 2026-11-09 rule
+("pick a system and keep it": main the development line, no dev, a release
+a tag on main, a patch branch `release/vX.Y` cut from a tag when needed).
+The procedure with the exact commands is the release skill
+(`.claude/skills/release/SKILL.md`, sections 0 and 5).
+
+- **`dev` is the development line.** Builders, aw4 and the lead's merges
+  land there; nothing is merged to main by hand. ci.yml tests every push
+  to dev, and a dev that passes is the beta (docs/relay.md "The beta
+  channel"; it followed main until now). `make test-changed`'s BASE is
+  origin/dev.
+- **A release is cut as the branch `vX.Y.x`** from origin/dev when one is
+  due (`make rc-branch VERSION=vX.Y`, `tools/rc-branch.sh`). Release
+  candidates `vX.Y.Z-rc.N` are tagged there (`make tag`,
+  `tools/tag-release.sh`, which refuses a tag off its `vX.Y.x`, on a commit
+  not pushed there, or on one ci.yml has not passed).
+- **An rc is an installable prerelease, never seen by a release client.**
+  release.yml drafts it as a GitHub prerelease; `make release` publishes it
+  `--prerelease --latest=false`. Release clients read
+  `releases/latest/download/dun-manifest.json` (`release.ManifestURL`),
+  and GitHub's releases/latest never names a prerelease, so an rc cannot
+  reach them; the client code (internal/update) needs no channel for it.
+  It is signed like a release (its manifest says "dun vX.Y.Z-rc.N
+  manifest"), so someone who installs it from its tag's URL gets a
+  checked build; such a build updates to the final, which is newer
+  (semver: v0.26.0-rc.2 < v0.26.0), and never back to an older release.
+- **Hardening fixes go on `vX.Y.x`** and are merged back into dev right
+  away; a fix after an rc means a new rc (`-rc.N+1`).
+- **The final `vX.Y.Z` is tagged on the commit of the rc that held up**,
+  on `vX.Y.x`: `make tag` refuses a final whose commit carries no
+  `vX.Y.Z-rc.N`, so what is released is the tested commit (release.yml
+  builds it again with the final version stamped; the code is the same).
+  Then `make tag` fast-forwards main to it (`git push origin SHA:main`,
+  no force; it refuses before tagging if main is not an ancestor): **main
+  is the latest release**, nothing else.
+- **A patch to a past release** goes on its `vX.Y.x`, rc first, tagged
+  `vX.Y.Z+1`, and is merged back into dev. When it is not the newest
+  final (v0.25.1 after v0.26.0), main stays where it is and `make release`
+  does not mark it latest, so releases/latest stays on the newest line.
+- **v0.25.0 was the last release cut from main** (its tag is at 58f12751;
+  dev was created at that commit).
+- The self-hosted runner's guard (`/var/lib/gh-runner/guard.sh`) must admit
+  pushes to dev and `v*.x`, not only main: ci.yml runs every push there.

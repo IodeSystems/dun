@@ -3,7 +3,13 @@
 # draft). Any machine with gh, go and this repo will do: only the manifest is
 # signed, and it names every archive by its sha256.
 #
-#   make release VERSION=vX.Y.Z      (YES=1: publish without asking)
+#   make release VERSION=vX.Y.Z | vX.Y.Z-rc.N      (YES=1: publish without asking)
+#
+# An rc is published as a prerelease and never "latest": releases/latest,
+# which every release client reads (release.ManifestURL), skips it, so only
+# someone who installs from its own tag's URL gets it. A final release is
+# published as latest. (The branch model: docs/decisions.md "Branches: dev,
+# vN.x release branches, RC tags".)
 #
 # 1. The release must be a draft (clients never see drafts: releases/latest
 #    skips them).
@@ -20,7 +26,8 @@
 set -euo pipefail
 
 version=${1:-}
-echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "usage: make release VERSION=vX.Y.Z" >&2; exit 2; }
+echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$' || { echo "usage: make release VERSION=vX.Y.Z|vX.Y.Z-rc.N" >&2; exit 2; }
+
 repo=IodeSystems/dun
 for c in gh go git; do command -v "$c" >/dev/null || { echo "release: $c is not installed" >&2; exit 1; }; done
 cd "$(git rev-parse --show-toplevel)"
@@ -52,10 +59,22 @@ go run ./tools/checkrelease -version "$version" -dir "$work/assets" -keys "$work
 	-sig "$work/assets/dun-manifest.json.minisig"
 echo "signed; the signature verifies with the tag's release/minisign.pub"
 
+# Latest: a final release that is the newest final. An rc, or a patch to an
+# older vN.x line (v0.25.1 after v0.26.0), is not: releases/latest stays on
+# the newest line.
+git fetch -q --tags origin
+newest=$( (git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; echo "${version%-rc.*}") | sort -V | tail -n1)
+case "$version" in
+*-rc.*) latest=(--prerelease --latest=false); as="a prerelease (not latest)" ;;
+"$newest") latest=(--prerelease=false --latest); as="the latest release" ;;
+*) latest=(--prerelease=false --latest=false); as="a release, not latest ($newest is newer)" ;;
+esac
+echo "$version is published as $as"
+
 if [ "${YES:-}" != 1 ]; then
 	read -r -p "publish dun $version? [y/N] " ok
 	case "$ok" in y|Y|yes) ;; *) echo "not published: the draft is as it was"; exit 1;; esac
 fi
 gh release upload "$version" -R "$repo" --clobber "$work/assets/dun-manifest.json.minisig"
-gh release edit "$version" -R "$repo" --draft=false --latest
+gh release edit "$version" -R "$repo" --draft=false "${latest[@]}"
 echo "published https://github.com/$repo/releases/tag/$version"
