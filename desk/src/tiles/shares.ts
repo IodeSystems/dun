@@ -177,6 +177,31 @@ export async function adoptSharedModel(host: string, id: string, model: string):
   await call(host, "setup-model", "POST", { provider: id, model });
 }
 
+/**
+ * POST /models: the models a provider lists, matching query (case
+ * ignored; "" every one). By provider, a saved one's URL and key are used
+ * on the host (the desk never has the key); by url, the provider being
+ * set up or the new URL of an edit, with the key typed for it. why is the
+ * provider's own answer when it gave none (a status, a network error).
+ */
+export async function searchModels(host: string, q: { provider: string } | { url: string; key?: string }, query: string): Promise<{ models: string[]; why?: string }> {
+  const j = await call(host, "models", "POST", { ...q, query });
+  return { models: j?.models ?? [], why: j?.why || undefined };
+}
+
+/** POST /edit-model's body: the saved provider, its model, and a new URL or key (absent: kept). A peer provider takes neither. */
+export interface ModelEdit {
+  provider: string;
+  model: string;
+  url?: string;
+  key?: string;
+}
+
+/** POST /edit-model: a saved provider's model, URL or key, made dun's model on host. A refusal throws the gateway's words. The reply echoes no key. */
+export async function editModel(host: string, e: ModelEdit): Promise<{ provider: string; model: string; keySet: boolean }> {
+  return call(host, "edit-model", "POST", e);
+}
+
 // ---- the approval
 
 /** A change the Share… dialog asks for: an offer made (or replaced), or withdrawn. */
@@ -379,6 +404,8 @@ export interface ShareRow {
   mcp?: HostMCP;
   /** A provider a blessing means something on: Bless (blessed false) or Unbless. */
   bless?: { provider: string; blessed: boolean };
+  /** A saved provider of dun's on the host (/host lists it): Edit… its model; its URL and key too unless it is another host's (peer). key: one is saved. */
+  edit?: { provider: string; peer: boolean; key: boolean; active: boolean };
 }
 
 const splitID = (id: string): [string, string] => {
@@ -417,6 +444,7 @@ export function providerRows(providers: HostProvider[] | undefined, sh: Shares |
         meta: providerUseMeta(owner, rec, o),
         faint: !!rec && (!rec.online || !o),
         bless: { provider: p.name, blessed: !!p.blessed },
+        edit: providers ? { provider: p.name, peer: true, key: false, active: !!p.active } : undefined,
       });
       continue;
     }
@@ -436,6 +464,7 @@ export function providerRows(providers: HostProvider[] | undefined, sh: Shares |
       meta: known ? ownerMeta(offer) : "",
       share: known,
       bless: providers && blessable(p) ? { provider: p.name, blessed: !!p.blessed || !!p.blessedModels?.length } : undefined,
+      edit: providers ? { provider: p.name, peer: false, key: !!p.key, active: !!p.active } : undefined,
     });
   }
   return [...own, ...peer];

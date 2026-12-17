@@ -11,7 +11,7 @@
 // as a screen, its sections folded to counts. Signals only: no borders,
 // no chips; nothing opens by itself.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { openBrowser } from "../browser/open";
 import { IconBrowser, IconTerminal } from "../EmptyDesk";
 import { openMCP } from "../mcp/MCPPanel";
@@ -29,6 +29,7 @@ import { InstallDun } from "../agents/Agents";
 import { agentNoZdr } from "../agents/zdr";
 import { CopyCommand, InstallLine, useUpdates, type Updates } from "./Updates";
 import { ModelSetup } from "./ModelSetup";
+import { ModelEdit } from "./ModelEdit";
 import { addressOf, hideAgent, hostFacts, hostSections, lastKnown, mcpWhere, mcpWords, reachWords, remember, rowName, sessionMeta, upgradeHost, upgradeWorkLine, uptimeText, type AgentRow, type HostFacts } from "./hostwin";
 import type { HostInfo } from "../hosts";
 import { openShare, openUse, useShares } from "./Shares";
@@ -128,6 +129,8 @@ export function HostWindow({ host }: { host: string }) {
   const path = relayApp.useHostless((s) => s.hosts.find((x) => x.label === host)?.path);
   const status = useHostStatus(host);
   const u = useUpdates(live ?? { name: host, reachable: false, agents: [] });
+  // The provider row whose Edit… is open (its key), else "": one at a time, opened only by a click.
+  const [editing, setEditing] = useState("");
   useEffect(() => {
     if (live) remember(live, facts);
   }, [live, facts]);
@@ -152,6 +155,15 @@ export function HostWindow({ host }: { host: string }) {
   const mine = [...sec.running, ...sec.rest];
   const names = new Map(mine.map((n) => [`${n.s.agent}/${n.s.id}`, rowName(n)]));
   const prov = providerRows(f?.providers, sh);
+  // dun's model now (the active provider's), to start its edit from.
+  const dunNow = h.agents.find((a) => a.dun?.configured)?.dun;
+  const edited = () => {
+    setEditing("");
+    void hostFacts(host)
+      .then((x) => x && setFacts(x))
+      .catch(() => {});
+    void store.refreshHosts().catch(() => {});
+  };
   const mcp = f ? mcpRows(f.mcp, sh, h.home, (a, id) => names.get(`${a}/${id}`)) : [];
   const offered = offeredRows(sh);
   const peers = sh ? sh.received.map((r) => r.host) : st.hosts.map((x) => x.name);
@@ -221,7 +233,31 @@ export function HostWindow({ host }: { host: string }) {
         <Section name="Providers" count={prov.length} open={!phone}>
           {prov.length === 0 && <p className="hwNone">No provider for dun here.</p>}
           {prov.map((r) => (
-            <ShareLine key={r.key} r={r} host={host} disabled={down} icon={<IconModel />} onShare={() => share(r)} onBless={(on) => bless(host, r.bless!.provider, on).then((p) => facts && p && setFacts({ ...facts, providers: facts.providers?.map((x) => (x.name === p.name ? p : x)) }))} />
+            <Fragment key={r.key}>
+              <ShareLine
+                r={r}
+                host={host}
+                disabled={down}
+                icon={<IconModel />}
+                onShare={() => share(r)}
+                onBless={(on) => bless(host, r.bless!.provider, on).then((p) => facts && p && setFacts({ ...facts, providers: facts.providers?.map((x) => (x.name === p.name ? p : x)) }))}
+                onEdit={r.edit && editing !== r.key ? () => setEditing(r.key) : undefined}
+              />
+              {r.edit && editing === r.key && !down && (
+                <li className="hwEdit">
+                  <ModelEdit
+                    host={host}
+                    provider={r.edit.provider}
+                    label={r.name}
+                    peer={r.edit.peer}
+                    keySet={r.edit.key}
+                    model={r.edit.active && dunNow?.provider === r.edit.provider ? dunNow.model : undefined}
+                    onDone={edited}
+                    onCancel={() => setEditing("")}
+                  />
+                </li>
+              )}
+            </Fragment>
           ))}
         </Section>
       )}
@@ -501,6 +537,8 @@ function AgentLine({ h, r, u, phone, disabled, onFacts }: { h: HostInfo; r: Agen
  * and on hover Share… (the owner's) or, always, Use on <host>…. A provider
  * a blessing means something on has Bless (asked first, in the row: Cancel
  * left, Bless right) or Unbless (at once: it restores the normal rules).
+ * A provider of dun's has Edit…: its model, URL or key (ModelEdit.tsx, in
+ * a line under the row; another host's: its model only).
  */
 function ShareLine({
   r,
@@ -511,6 +549,7 @@ function ShareLine({
   onUse,
   onOpen,
   onBless,
+  onEdit,
 }: {
   r: ShareRow;
   host: string;
@@ -520,6 +559,7 @@ function ShareLine({
   onUse?: () => void;
   onOpen?: () => void;
   onBless?: (on: boolean) => Promise<unknown>;
+  onEdit?: () => void;
 }) {
   const [asking, setAsking] = useState(false);
   const [blessErr, setBlessErr] = useState("");
@@ -600,6 +640,11 @@ function ShareLine({
             Use on {host}…
           </button>
         ) : null}
+        {onEdit && (
+          <button className="hwShare" disabled={disabled} onClick={onEdit} aria-label={`Edit ${r.name}…`} title={r.edit?.peer ? "Its model: the URL and key are its owner's" : "Its model, URL or key"}>
+            Edit…
+          </button>
+        )}
       </span>
     </li>
   );
