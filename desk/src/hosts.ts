@@ -83,6 +83,8 @@ export interface DunModelStatus {
    * to offer a runnable "Set up a model" action. */
   setup: boolean;
   provider?: string;
+  /** The active provider's URL (never its key). */
+  url?: string;
   model?: string;
   keySet?: boolean;
 }
