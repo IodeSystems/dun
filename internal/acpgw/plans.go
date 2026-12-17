@@ -1,12 +1,15 @@
 package acpgw
 
 // Plans and asks in the desk (docs/dun-acp.md "Plans and asks in the
-// desk"; docs/sessions.md "Asks on plan steps"). dund keeps the plans'
-// summaries and the open asks on plan steps; the gateway asks it on its
-// socket (plan_list, plan_answer), as it asks for the Scheduled section
-// (sidebar.go dundSched), and names each session the way the desk opens
-// it: the gateway's own (agent, sessionId) for a dun session it holds,
-// else dund's id on the host's dun agent (a session/load attaches to it).
+// desk"; docs/sessions.md "Asks on plan steps"). Two hosts keep plans and
+// asks: dund, for dun's sessions, which the gateway asks on its socket
+// (plan_list, plan_answer), as it asks for the Scheduled section
+// (sidebar.go dundSched); and the gateway itself, for its ACP agents'
+// sessions and task owners (tasks.go). /plans lists both, merged, each
+// session once; an answer goes to the host whose ask it is (the gateway's
+// ids start "pag"). Each session is named the way the desk opens it: the
+// gateway's own (agent, sessionId) for a dun session it holds, else dund's
+// id on the host's dun agent (a session/load attaches to it).
 //
 //	GET  /plans                    {host, dund, plans, asks}
 //	POST /plans/answer             {id, choice?, pick?, approve?, note?} → {sent}; 404 when the ask is gone
@@ -22,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -102,7 +106,13 @@ type askRow struct {
 	OriginalPicks []string     `json:"originalPicks,omitempty"`
 	Fork          *planSession `json:"fork,omitempty"`
 	Work          string       `json:"work,omitempty"`
+	// NoFork: the ask has no discussion, and why (an owner that is not
+	// dun: its conversation is not dun's to fork).
+	NoFork string `json:"noFork,omitempty"`
 }
+
+// noForkWhy is why a gateway owner's ask has no discussion.
+const noForkWhy = "No discussion here: a discussion is a dun session forked from a dun owner's conversation, and this ask's owner is another agent. Answer it, or open its session."
 
 // dundPlans is dund's plan_list; ok false when dund is not used or does
 // not answer (or is older than plan_list).
@@ -150,10 +160,38 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l, up := s.dundPlans(r.Context())
-	open := s.planOpener(r.Context())
+	dundOpen := s.planOpener(r.Context())
+	gw := s.tasks.listing() // tasks.go: the gateway's own
+	mine := map[string]bool{}
+	for _, p := range gw.Plans {
+		mine[p.Session] = true
+	}
+	for _, a := range gw.Asks {
+		mine[a.Session] = true
+	}
+	open := func(id, name, cwd string) planSession {
+		if mine[id] {
+			p := s.tasks.opener(id)
+			if name != "" {
+				p.Name = name
+			}
+			return p
+		}
+		return dundOpen(id, name, cwd)
+	}
 	plans := []planRow{}
 	bySession := map[string]*planRow{}
-	for _, p := range l.Plans {
+	seen := map[string]bool{}
+	var all []proto.OpenPlan
+	for _, p := range append(gw.Plans, l.Plans...) {
+		k := open(p.Session, p.Name, p.Workspace)
+		if seen[p.Session] || seen[k.Agent+"\x00"+k.SessionID] {
+			continue // each session once
+		}
+		seen[p.Session], seen[k.Agent+"\x00"+k.SessionID] = true, true
+		all = append(all, p)
+	}
+	for _, p := range all {
 		row := planRow{Session: p.Session, planSession: open(p.Session, p.Name, p.Workspace), Goal: p.Goal, Closed: p.Closed,
 			Total: p.Total, Asks: p.Asks, SpawnedBy: p.SpawnedBy, At: p.At, Steps: []planStepRow{},
 			Queued: p.Queued, Paused: p.Paused, Spend: p.Spend, Budget: p.Budget, SpendUnknown: p.SpendUnknown}
@@ -172,13 +210,21 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		bySession[plans[i].Session] = &plans[i]
 	}
 	asks := []askRow{}
-	for _, a := range l.Asks {
+	askSeen := map[string]bool{}
+	for _, a := range append(gw.Asks, l.Asks...) {
+		if askSeen[a.ID] {
+			continue
+		}
+		askSeen[a.ID] = true
 		row := askRow{ID: a.ID, Session: a.Session, Step: a.Step, StepTitle: a.StepTitle, Goal: a.Goal, Kind: a.Kind,
 			Question: a.Question, Recommend: a.Recommend, Doc: a.Doc, DocText: a.DocText, DocFormat: a.DocFormat, Picks: a.Picks, At: a.At,
 			Why: a.Why, Rev: a.Rev, Original: a.Original, OriginalPicks: a.OriginalPicks, Work: a.Work}
 		if a.Fork != "" {
 			f := open(a.Fork, "", a.Work)
 			row.Fork = &f
+		}
+		if mine[a.Session] && !a.Budget {
+			row.NoFork = noForkWhy
 		}
 		for _, o := range a.Options {
 			row.Options = append(row.Options, askOptionRow{Label: o.Label, Detail: o.Detail})
@@ -207,6 +253,22 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 	var b proto.PlanAnswer
 	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&b) != nil || b.ID == "" {
 		http.Error(w, "{id, choice?, pick?, approve?, note?}", http.StatusBadRequest)
+		return
+	}
+	if s.tasks.hasAsk(b.ID) { // the gateway's own (tasks.go)
+		got, err := s.tasks.answer(b)
+		if err != nil {
+			code := http.StatusBadRequest
+			switch {
+			case errors.Is(err, tasksvc.ErrNoAsk):
+				code = http.StatusNotFound
+			case strings.Contains(err.Error(), "did not reach"):
+				code = http.StatusBadGateway
+			}
+			http.Error(w, err.Error(), code)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sent": got.Sent})
 		return
 	}
 	sock := s.msg.dund()
@@ -252,6 +314,10 @@ func (s *Server) servePlansFork(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "{id}", http.StatusBadRequest)
 		return
 	}
+	if s.tasks.hasAsk(b.ID) { // a gateway owner's: no discussion
+		http.Error(w, noForkWhy, http.StatusConflict)
+		return
+	}
 	sock := s.msg.dund()
 	if sock == "" {
 		http.Error(w, "dund is not running on this host", http.StatusServiceUnavailable)
@@ -290,7 +356,7 @@ func (s *Server) servePlansImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l, _ := s.dundPlans(r.Context())
-	for _, a := range l.Asks {
+	for _, a := range append(s.tasks.listing().Asks, l.Asks...) {
 		if a.ID != id {
 			continue
 		}

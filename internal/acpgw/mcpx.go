@@ -224,7 +224,7 @@ func (h *mcpxHub) mcpxServers(agent, sid, cwd string) ([]Resolved, error) {
 	}
 	var out []Resolved
 	for _, r := range h.store.hosted(resolveServers(g, p, s)) {
-		if !r.Inline {
+		if !r.Inline && r.ID != sysServerName { // the built-in server's switch (sysmcp.go)
 			out = append(out, r)
 		}
 	}

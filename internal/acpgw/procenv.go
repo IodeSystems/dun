@@ -215,7 +215,7 @@ func (a *Agent) setupFor(sid, cwd string) setup {
 	var names []string
 	var mcpx []Resolved
 	for _, r := range rs {
-		if !r.IsOn {
+		if !r.IsOn || r.ID == sysServerName { // the built-in server's switch, not a server (sysmcp.go)
 			continue
 		}
 		if r.Inline || dun { // dun decides for itself what to do with a session's server
@@ -229,7 +229,11 @@ func (a *Agent) setupFor(sid, cwd string) setup {
 		}
 		mcpx = append(mcpx, r)
 	}
-	out.inlineHash = hashOf(out.inline)
+	if a.sysWanted(sid, cwd) { // a switch of the built-in server reloads, as a changed inline set does
+		out.inlineHash = hashOf(append(append([]any(nil), out.inline...), sysServerName))
+	} else {
+		out.inlineHash = hashOf(out.inline)
+	}
 	var parts []string
 	if a.deskClient() {
 		parts = append(parts, deskNote)
