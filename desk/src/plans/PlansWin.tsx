@@ -5,13 +5,15 @@
 // asks. Signals only: no boxes, nothing opens by itself; the primary
 // action on the right.
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { folderName, sessionKey } from "../hosts";
 import * as store from "../store";
 import { DocumentPane } from "../artifact/DocumentPane";
 import { askCopy, askHead } from "./askcopy";
 import { AskAnswerBar } from "./AskAnswerBar";
 import { AskFullView } from "./AskFullView";
+import { useLiving, watchOf } from "./living";
+import { PlanArtifacts, StepWatch } from "./Living";
 import { asksOf, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
 import "./plans.css";
 
@@ -57,6 +59,8 @@ function SessionLink({ host, s, label }: { host: string; s: PlanSession; label?:
 function PlanView({ p, asks }: { p: Plan; asks: PlanAsk[] }) {
   const n = planName(p);
   const run = runText(p);
+  const live = useLiving(p.host, p.session);
+  const items = live.items ?? [];
   return (
     <div className="pane plansWin" aria-label={"Plan " + p.goal}>
       <h2 className="plHead">{p.goal || "(no goal line)"}</h2>
@@ -69,8 +73,10 @@ function PlanView({ p, asks }: { p: Plan; asks: PlanAsk[] }) {
         {p.steps.map((s) => {
           const m = markOf(s);
           const x = m === "todo" || (m === "other" && s.blockedBy?.startsWith('"')) ? xWaiting(s) : undefined;
+          const w = watchOf(items, s.id);
           return (
-            <li key={s.id} className={"plStep " + m} title={[s.reason, s.readyWhen && "ready when " + s.readyWhen].filter(Boolean).join(" · ") || undefined}>
+            <Fragment key={s.id}>
+            <li className={"plStep " + m} title={[s.reason, s.readyWhen && "ready when " + s.readyWhen].filter(Boolean).join(" · ") || undefined}>
               <span className="plMark" aria-label={m}>
                 {MARK_GLYPH[m]}
               </span>
@@ -89,9 +95,12 @@ function PlanView({ p, asks }: { p: Plan; asks: PlanAsk[] }) {
                 )}
               </span>
             </li>
+            {w && <StepWatch p={p} it={w} again={live.again} />}
+            </Fragment>
           );
         })}
       </ol>
+      <PlanArtifacts p={p} items={items} again={live.again} />
       {asks.length > 0 && (
         <>
           <h3 className="plSub">Waiting on you</h3>

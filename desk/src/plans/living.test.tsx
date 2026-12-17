@@ -1,0 +1,189 @@
+// @vitest-environment happy-dom
+// Watches and living artifacts in the plan view (living.ts, Living.tsx;
+// docs/dun-acp.md "Watches and artifacts in the desk"): a line each and
+// nothing open by itself; opened, an artifact renders and its controls
+// end with the primary on the right; a scripted one says it is its
+// script's; a raw one is edited in place from its version; pinned, it
+// shows open; a step's watch is a line under the step with Check now.
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as store from "../store";
+import * as wm from "../wm";
+import { PlansWin } from "./PlansWin";
+import { resetPlansForTest, setPlansForTest } from "./plans";
+import { agoOf, artifactsOf, isPinned, modeWord, runWord, setPinned, stateWords, toItem, toRun, type LiveItem } from "./living";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const NOW = Date.parse("2026-12-17T12:00:00Z");
+const items = [
+  { key: "status.md", kind: "artifact", mode: "scripted", file: "status.md", format: "markdown", command: "./status.sh", script: "status.sh", on: "plan change", fields: ["artifact: status.md", "render: ./status.sh", "on: plan change"], fails: 0, version: "v1", last: { n: 3, kind: "run", by: "dun", at: "2026-12-17T11:58:00Z", ms: 40, exit: 0, bytes: 9, changed: true } },
+  { key: "notes.md", kind: "artifact", mode: "raw", step: "1", file: "notes.md", format: "markdown", fields: ["artifact: notes.md"], fails: 0, version: "n1", changed: "2026-12-17T10:00:00Z" },
+  { key: "step-1", kind: "watch", mode: "watch", step: "1", command: "gh run list", every: "5m", onChange: "close it when green", fields: ["watch: gh run list", "every: 5m"], fails: 0, checked: "2026-12-17T11:57:00Z", changed: "2026-12-17T10:00:00Z", last: { n: 2, kind: "run", by: "dun", at: "2026-12-17T11:57:00Z", ms: 5, exit: 0, bytes: 6 } },
+  { key: "plan.mmd", kind: "artifact", mode: "derived", file: "plan.mmd", format: "mermaid", on: "plan change", fields: [], fails: 0, version: "m1" },
+];
+
+let posts: { url: string; body: any }[] = [];
+let gets: string[] = [];
+let rawStatus = 200;
+globalThis.fetch = (async (url: string, init?: RequestInit) => {
+  const u = String(url);
+  if (init?.method === "POST") {
+    const body = JSON.parse(String(init.body));
+    posts.push({ url: u, body });
+    if (u.includes("/plans/living/raw") && rawStatus !== 200) return new Response("the file changed since you opened it", { status: rawStatus });
+    return new Response(JSON.stringify(items.find((x) => x.key === body.key)), { status: 200 });
+  }
+  gets.push(u);
+  if (u.includes("/plans/living/file") && u.includes("key=status.md")) return new Response("# All green\n", { status: 200 });
+  if (u.includes("/plans/living/file") && u.includes("key=notes.md")) return new Response("my notes\n", { status: 200 });
+  if (u.includes("/plans/living/runs")) return new Response(JSON.stringify({ runs: [items[0].last, { n: 2, kind: "script", by: "you", at: "2026-12-17T11:00:00Z", ms: 0, bytes: 20 }] }), { status: 200 });
+  if (u.includes("/plans/living/script")) return new Response(JSON.stringify({ key: "status.md", field: "render", command: "./status.sh", file: "status.sh", text: "echo '# All green'\n" }), { status: 200 });
+  if (u.includes("/plans/living?")) return new Response(JSON.stringify({ items }), { status: 200 });
+  return new Response("", { status: 404 });
+}) as any;
+
+const planRow = { session: "d1", agent: "dun", sessionId: "d1", name: "ship", cwd: "/w/site", goal: "Ship it", closed: 0, total: 1, asks: 0, spawnedBy: "", steps: [{ id: "1", title: "Wait for CI", status: "blocked", blockedBy: "CI" }] };
+
+let host: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  posts = [];
+  gets = [];
+  rawStatus = 200;
+  localStorage.clear();
+  resetPlansForTest();
+  store.set({ host: "hz", hosts: [{ name: "hz", self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any], conns: {}, sessions: {}, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
+  setPlansForTest("hz", { plans: [planRow], asks: [] });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+const button = (text: string, within: ParentNode = host) => [...within.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+const click = (b: HTMLElement | undefined) => act(() => b!.click());
+const render = async () => {
+  act(() => root.render(<PlansWin view={{ host: "hz", session: "d1" }} />));
+  await flush();
+  await flush();
+};
+
+describe("the items, read", () => {
+  it("reads rows defensively and words their state", () => {
+    expect(toItem({ kind: "artifact" })).toBeUndefined();
+    const all = items.map(toItem) as LiveItem[];
+    expect(all.map((x) => x.mode)).toEqual(["scripted", "raw", "watch", "derived"]);
+    expect(stateWords(all[2], NOW)).toBe("checked 3 min ago · changed 2 h ago");
+    expect(stateWords(all[0], NOW)).toBe("rendered 2 min ago");
+    expect(stateWords({ ...all[0], running: true }, NOW)).toBe("running…");
+    expect(stateWords({ ...all[0], paused: true, fails: 3, last: { ...all[0].last!, exit: 1, error: "exited 1" } }, NOW)).toBe("paused · failing 3× · rendered 2 min ago");
+    expect(all.map(modeWord)).toEqual(["kept by its script", "edited by hand", "watch", "kept by dun"]);
+    expect(runWord(toRun({ n: 1, kind: "edit", by: "owner" })!)).toBe("edited by the owner");
+    expect(runWord(toRun({ n: 1, kind: "run", by: "dun", error: "timed out after 1m0s and was killed" })!)).toBe("timed out after 1m0s and was killed");
+    expect(agoOf("nope")).toBe("");
+    // The plan's list: the step's watch stays on its step; pinned first, dun's diagram last.
+    expect(artifactsOf(all, (k) => k === "notes.md").map((x) => x.key)).toEqual(["notes.md", "status.md", "plan.mmd"]);
+    setPinned("hz", "d1", "status.md", true);
+    expect(isPinned("hz", "d1", "status.md")).toBe(true);
+    setPinned("hz", "d1", "status.md", false);
+    expect(isPinned("hz", "d1", "status.md")).toBe(false);
+  });
+});
+
+describe("the plan view", () => {
+  it("shows a line each, nothing open, the step's watch under its step", async () => {
+    await render();
+    const names = [...host.querySelectorAll(".lvItem .lvName")].map((b) => b.textContent);
+    expect(names).toEqual(["status.md", "notes.md", "plan.mmd"]);
+    expect(host.querySelector(".lvOpen")).toBeNull();
+    expect(gets.some((u) => u.includes("/plans/living/file"))).toBe(false);
+    const w = host.querySelector(".plWatch")!;
+    expect(w.previousElementSibling!.className).toContain("plStep");
+    expect(w.querySelector(".lvState")!.textContent).toMatch(/^checked .* · changed /);
+    click(button("Check now", w));
+    expect(posts).toEqual([{ url: "/h/hz/plans/living/poke", body: { session: "d1", key: "step-1" } }]);
+  });
+
+  it("opens a scripted artifact: rendered, its script's, Run now on the right; its definition and history", async () => {
+    await render();
+    click(button("status.md"));
+    await flush();
+    const open = host.querySelector(".lvOpen")!;
+    expect(open.querySelector(".md h1")!.textContent).toBe("All green");
+    expect(open.querySelector(".lvNote")!.textContent).toContain("Its script writes this file");
+    const acts = [...open.querySelector(".lvActs")!.querySelectorAll("button")].map((b) => b.textContent);
+    expect(acts).toEqual(["Definition", "Edit script", "Pause", "Discuss", "Pin", "Run now"]);
+    expect(open.querySelector(".lvActs button:last-child")!.className).toBe("primary");
+    click(button("Run now", open));
+    await flush();
+    expect(posts.at(-1)).toEqual({ url: "/h/hz/plans/living/poke", body: { session: "d1", key: "status.md" } });
+    click(button("Pause", open));
+    await flush();
+    expect(posts.at(-1)!.body).toEqual({ session: "d1", key: "status.md", paused: true });
+    click(button("Definition", open));
+    await flush();
+    const def = open.querySelector(".lvDef")!;
+    expect(def.querySelector(".lvFields")!.textContent).toBe("artifact: status.md\nrender: ./status.sh\non: plan change");
+    expect(def.textContent).toContain("status.sh");
+    expect(def.textContent).toContain("echo '# All green'");
+    const hist = [...def.querySelectorAll(".lvRuns li")].map((li) => li.textContent);
+    expect(hist).toHaveLength(2);
+    expect(hist[1]).toContain("script edited by you");
+  });
+
+  it("edits a script in place, Save on the right", async () => {
+    await render();
+    click(button("status.md"));
+    await flush();
+    click(button("Edit script"));
+    await flush();
+    const ta = host.querySelector(".lvEdit textarea") as HTMLTextAreaElement;
+    expect(ta.value).toBe("echo '# All green'\n");
+    expect([...host.querySelectorAll(".lvEdit .plActs button")].map((b) => b.textContent)).toEqual(["Cancel", "Save"]);
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    act(() => {
+      set.call(ta, "echo '# Red'\n");
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    click(button("Save"));
+    await flush();
+    expect(posts.at(-1)).toEqual({ url: "/h/hz/plans/living/script", body: { session: "d1", key: "status.md", text: "echo '# Red'\n" } });
+    expect(host.querySelector(".lvEdit")).toBeNull();
+  });
+
+  it("edits a raw artifact from its version, and says when it moved on", async () => {
+    await render();
+    click(button("notes.md"));
+    await flush();
+    const open = host.querySelector(".lvOpen")!;
+    expect([...open.querySelectorAll(".lvActs button")].map((b) => b.textContent)).toEqual(["Definition", "Discuss", "Pin", "Edit"]);
+    click(button("Edit", open));
+    await flush();
+    const ta = host.querySelector(".lvEdit textarea") as HTMLTextAreaElement;
+    expect(ta.value).toBe("my notes\n");
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    act(() => {
+      set.call(ta, "my notes, and yours\n");
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    rawStatus = 409;
+    click(button("Save"));
+    await flush();
+    expect(posts.at(-1)).toEqual({ url: "/h/hz/plans/living/raw", body: { session: "d1", key: "notes.md", text: "my notes, and yours\n", version: "n1" } });
+    expect(host.querySelector(".lvEdit .plErr")!.textContent).toContain("It changed while you edited it");
+  });
+
+  it("shows a pinned one open", async () => {
+    setPinned("hz", "d1", "notes.md", true);
+    await render();
+    expect(host.querySelector(".lvItem .lvName")!.textContent).toBe("notes.md");
+    expect(host.querySelectorAll(".lvOpen")).toHaveLength(1);
+    expect(button("Unpin")).toBeTruthy();
+  });
+});
