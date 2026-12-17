@@ -1339,3 +1339,64 @@ func TestGatewayGitBlameAndDiffRunNoTextconv(t *testing.T) {
 		}
 	}
 }
+
+// A repository with no commits yet has no HEAD: its files, untracked or
+// staged, diff as all additions against nothing — the listing already
+// names them changed, so the diff must answer, not fail on HEAD.
+func TestGatewayGitDiffWithNoCommits(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "init", "-q", ".")
+	for _, f := range []string{"untracked.txt", "staged.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("new "+f+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, dir, "add", "staged.txt")
+	hs := gitFileServer(t, base)
+	for _, f := range []string{"untracked.txt", "staged.txt"} {
+		c, out := call(t, hs, "GET", "/fs/diff"+q(filepath.Join(dir, f)), nil)
+		if c != 200 {
+			t.Fatalf("%s: %d %v", f, c, out)
+		}
+		if d, _ := out["diff"].(string); !strings.Contains(d, "+new "+f) || !strings.Contains(d, "/dev/null") {
+			t.Errorf("%s does not diff as all additions:\n%s", f, d)
+		}
+	}
+}
+
+// A SHA-256 repository's blame headers carry 64-character hashes: the
+// lines must still come back, each naming its commit.
+func TestGatewayGitBlameInASha256Repository(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "init", "-q", "--object-format=sha256", ".")
+	commitAs(t, dir, "carl", "one\ntwo\n", "first")
+	hs := gitFileServer(t, base)
+	c, out := call(t, hs, "GET", "/fs/blame"+q(filepath.Join(dir, "f.txt")), nil)
+	if c != 200 {
+		t.Fatalf("blame: %d %v", c, out)
+	}
+	list, _ := out["lines"].([]any)
+	if len(list) != 2 {
+		t.Fatalf("blame = %d lines, want 2: %v", len(list), out["lines"])
+	}
+	for _, l := range list {
+		e := l.(map[string]any)
+		if h, _ := e["commit"].(string); len(h) != 64 || e["author"] != "Carl Dev" {
+			t.Errorf("line %v: want a 64-character commit by Carl Dev", e)
+		}
+	}
+}

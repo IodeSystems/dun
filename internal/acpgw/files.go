@@ -646,9 +646,10 @@ func parseBlame(out string) []blameLine {
 	return lines
 }
 
-// isHash reports whether s is a full git object hash: 40 hex characters.
+// isHash reports whether s is a full git object hash: 40 hex characters
+// (SHA-1), or 64 in a SHA-256 repository.
 func isHash(s string) bool {
-	if len(s) != 40 {
+	if len(s) != 40 && len(s) != 64 {
 		return false
 	}
 	for _, c := range s {
@@ -725,6 +726,20 @@ func (s *Server) fsDiff(w http.ResponseWriter, p string) {
 	// A literal pathspec: a file whose name holds glob characters is the
 	// file, not a pattern.
 	lit := ":(literal)" + rel
+	addAll := func() (string, error) {
+		return gitExec(top, true, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--", "/dev/null", rel)
+	}
+	// A repository with no commits has no HEAD to diff against: every file
+	// in it, staged or not, is all additions against nothing.
+	if _, herr := gitRead(top, "rev-parse", "--verify", "-q", "HEAD"); herr != nil {
+		out, err := addAll()
+		if err != nil {
+			fileError(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]string{"path": p, "diff": out})
+		return
+	}
 	out, err := gitExec(top, false, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--", lit)
 	if err != nil {
 		fileError(w, err)
@@ -735,7 +750,7 @@ func (s *Server) fsDiff(w http.ResponseWriter, p string) {
 		// diff, said as such) or untracked (every line an addition
 		// against nothing).
 		if _, terr := gitRead(top, "ls-files", "--error-unmatch", "--", lit); terr != nil {
-			out, err = gitExec(top, true, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--", "/dev/null", rel)
+			out, err = addAll()
 			if err != nil {
 				fileError(w, err)
 				return
