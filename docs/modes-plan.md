@@ -95,9 +95,35 @@ or running work is always visible.
   - When a service has a real draft, the item links to it. Otherwise the
     outbox simulates one, with approve / reject with reason / discuss.
   - With the outbox on, the prompt section is added and the publish gate
-    refuses an unapproved call.
+    refuses an unapproved call. Approval goes through `propose` (below).
   - It is per person or profile, because some people don't care. A
     rejected item stays unpublished, and there is nothing to count.
+- **`propose`: approval of an artifact and its use (Carl 2026-12-17).** The
+  outbox is not its own kind of ask. It is an approve with an artifact
+  attached, and the agent makes it with one tool call, not plan syntax:
+  `propose(artifact: {link, version} | {text}, use, why)` returns
+  `{id, status: "pending"}` at once.
+  - The artifact is a real draft (its link and version there: a PR's head
+    sha, a page's version, a hash of a mail draft) or inline text. The use is
+    what will be done with it, where, and in reply to what.
+  - It does not block. The answer comes through the session's inbox like
+    any ask: approved (with the id), rejected (with or without a reason), or
+    discuss, which opens the asking session's chat.
+  - The tool writes the same ask object, a waiting step on the plan, so it
+    shows in "waiting on you", the side bar tree and the desk. A session
+    without a plan (vanilla) can propose too.
+  - Ask kinds are choose, approve and clarify. An approve may carry an
+    artifact; the `outbox` kind and its plan meta lines go (one rewrite of
+    existing plan files, no reader for the old spelling).
+  - Any approval may carry an artifact; when to ask stays the prompt's
+    judgment. Only publishing as the person is gated: with the outbox on,
+    a publishing call must cite an approved id whose artifact version
+    matches what is sent.
+  - Through dun-acp an ACP client sees a proposal as
+    `session/request_permission` (approve / reject); discuss falls back to
+    chat. The desk shows it as today.
+  - Later, maybe: `choose` and `clarify` as tools the same way, retiring
+    the plan-file ask syntax.
 - **Budget.** Turns, wall time and cost, per plan and per session. When it
   is reached, the run stops and reports back. This replaces
   `until plan turns N` and the separate per-model spend budget.
@@ -138,3 +164,4 @@ Built: `dun transcripts check` and `dun transcripts replay`
 4. The outbox toggle and gate for dun's own sessions.
 5. Modes as ACP session modes, the principles, the nudges and one budget.
 6. The transcript checker.
+7. `propose`, and the outbox kind folded into approve (building).
