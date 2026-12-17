@@ -101,29 +101,23 @@ is the plan file (below), allowed by its path and by the name `$DUN_PLAN`.
 ## The plan file
 
 With `--plan FILE` (default `$DUN_PLAN`), edits of the session's plan file
-must pass `plansvc.DocValidator`: the text is a plan in dun's format
-(planfile), valid against the stored plan (`<session>.plan.json` beside the
-plan directory, else the plan the old text holds), with every status
-change one the verbs would make (planfile.Transitions), and not stale (an
-older rev line that would undo a change, planfile.Stale). That is the
-engine's file check (harness `fileCheck`) less `fileGuard`, the rules on who
-may change what (dun's own fields, a child's step, the preamble), which need
-the session. The engine still checks the file after the call and as a turn
-begins, as it does a bash edit, and puts back what it refuses.
+must pass `plansvc.DocValidator`, which is `plansvc.CheckText`: the plan
+file's one ratchet, the same one the gateway's watcher runs on a save and
+dun's engine runs in its write tool and on a bash edit (docs/plan-format.md
+"What a save may do"). It checks against the stored plan (the store the
+session directory's `.store` names, else `<session>.plan.json` beside a
+`<session>.plan/`, else the plan the old text holds): the format, a
+deleted step, a close with no account, a done account edited, a reopen
+past the cap, a step blocked by you with no ask, an answer written by an
+agent, dun's own fields, and every status change one the verbs would make.
+It knows no writer, so it checks as an agent's edit.
 
-Not checked yet, and what a full check would need from plansvc:
-
-- **The ratchet a verb runs**: a step marked `[x]` in the file does not run
-  its done-when command, and the task layer's Guard (owner approvals) is not
-  asked. plansvc would need a check that takes the stored and new graphs
-  and runs, per changed step, what SetStatus runs (CloseCheck on a Runner,
-  then Guard) — a diff of the two graphs into verb calls.
-- **fileGuard**: moved out of harness into plansvc (it reads only the two
-  graphs, the preamble and who is writing), with "who" given by the host.
-- **The store**: the server checks the edit but does not write the store;
-  the engine's next plan check merges the file. A host with no engine
-  (the gateway) would need the validator to apply the merge through
-  plansvc's Store.
+What needs the host runs when the host applies the save, not here: a
+closed step's done-when command (a failing one reopens the step with the
+output as a note), a cycle through other plans (Refs), the task layer's
+Guard, an ask's files, a sub-agent's own-step rule. The server writes the
+file only; the host's watcher (the gateway) or its next plan check (dun's
+engine) applies it, and its contents block reports what it refused.
 
 ## Built in
 
