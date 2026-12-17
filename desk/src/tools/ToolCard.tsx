@@ -56,8 +56,8 @@ export function readPath(t: Pick<ToolCall, "kind" | "locations" | "rawInput">, c
   return typeof p === "string" && p ? absolute(p, cwd) : null;
 }
 
-/** onFold: the card was opened from its line in a run (ToolRun.tsx); its head folds it back. */
-export function ToolCard({ t, cwd, host, onFold, waiting, focused }: { t: ToolCall; cwd: string; host: string; onFold?: () => void; waiting?: boolean; focused?: boolean }) {
+/** onFold: the card was opened from its line in a run (ToolRun.tsx); its head folds it back. onOpen: opens the call in a window (ToolWin.tsx). */
+export function ToolCard({ t, cwd, host, onFold, onOpen, waiting, focused }: { t: ToolCall; cwd: string; host: string; onFold?: () => void; onOpen?: () => void; waiting?: boolean; focused?: boolean }) {
   const cmd = commandOf(t);
   // An edit's file is named by its diff; its location would say it twice.
   const diffPaths = new Set(t.content.filter((p) => p.type === "diff").map((p) => (p as { path: string }).path));
@@ -68,17 +68,21 @@ export function ToolCard({ t, cwd, host, onFold, waiting, focused }: { t: ToolCa
   return (
     <div className={"tool " + t.status + (bad && t.status !== "failed" ? " failed" : "") + (waiting ? " waiting" : "") + (focused ? " tfocus" : "")} data-call={t.id}>
       {onFold ? (
-        <button type="button" className="toolHead foldable" aria-expanded="true" title="Fold to one line" onClick={onFold}>
-          <span className="tchev" aria-hidden="true">▾</span>
-          <span className={"tkind " + (t.kind ?? "other")}>{kindLabel[t.kind ?? "other"] ?? t.kind}</span>
-          <span className="ttitle">{t.title}</span>
-          <span className={statCls}>{stat}</span>
-        </button>
+        <div className="toolHeadWrap">
+          <button type="button" className="toolHead foldable" aria-expanded="true" title="Fold to one line" onClick={onFold}>
+            <span className="tchev" aria-hidden="true">▾</span>
+            <span className={"tkind " + (t.kind ?? "other")}>{kindLabel[t.kind ?? "other"] ?? t.kind}</span>
+            <span className="ttitle">{t.title}</span>
+            <span className={statCls}>{stat}</span>
+          </button>
+          {onOpen && <OpenInWindow onOpen={onOpen} />}
+        </div>
       ) : (
         <div className="toolHead">
           <span className={"tkind " + (t.kind ?? "other")}>{kindLabel[t.kind ?? "other"] ?? t.kind}</span>
           <span className="ttitle">{t.title}</span>
           <span className={statCls}>{stat}</span>
+          {onOpen && <OpenInWindow onOpen={onOpen} />}
         </div>
       )}
       {cmd && cmd !== t.title && <div className="tcmd mono">$ {cmd}</div>}
@@ -97,10 +101,19 @@ export function ToolCard({ t, cwd, host, onFold, waiting, focused }: { t: ToolCa
   );
 }
 
+/** A call's way to its own window (ToolWin.tsx): quiet until its line is pointed at. */
+export function OpenInWindow({ onOpen }: { onOpen: () => void }) {
+  return (
+    <button type="button" className="topen" aria-label="Open in a window" title="Open this call in a window" onClick={onOpen}>
+      ↗
+    </button>
+  );
+}
+
 export { toolImages } from "../images/set";
 
-/** Text parts are a file's text when path is given (a read), coloured by its language; else plain. */
-export function ToolParts({ parts, cwd, host, shown = [], path = null }: { parts: ToolPart[]; cwd: string; host: string; shown?: string[]; path?: string | null }) {
+/** Text parts are a file's text when path is given (a read), coloured by its language; else plain. whole: shown unfolded (the tool window). */
+export function ToolParts({ parts, cwd, host, shown = [], path = null, whole = false }: { parts: ToolPart[]; cwd: string; host: string; shown?: string[]; path?: string | null; whole?: boolean }) {
   const imgs = useMemo(() => {
     const t = toolImages(parts);
     return { blocks: t.blocks, all: [...t.blocks, ...t.paths] }; // one grid: the blocks, then the paths guessed (quiet)
@@ -111,9 +124,9 @@ export function ToolParts({ parts, cwd, host, shown = [], path = null }: { parts
     <>
       {parts.map((p, i) =>
         p.type === "diff" ? (
-          <Diff key={i} part={p} cwd={cwd} host={host} />
+          <Diff key={i} part={p} cwd={cwd} host={host} whole={whole} />
         ) : p.type === "text" ? (
-          <Output key={i} text={p.text} path={path} />
+          <Output key={i} text={p.text} path={path} whole={whole} />
         ) : p.type === "image" ? null : (
           <AgentTerm key={i} host={host} id={p.terminalId} shown={shown} />
         ),
@@ -144,8 +157,8 @@ function useColoured(code: string | null, path: string | null): Piece[][] | null
   return got && got.code === code && got.path === path ? got.lines : null;
 }
 
-function Output({ text, path }: { text: string; path: string | null }) {
-  const [all, setAll] = useState(false);
+function Output({ text, path, whole }: { text: string; path: string | null; whole?: boolean }) {
+  const [all, setAll] = useState(!!whole);
   const ls = text.replace(/\n+$/, "").split("\n");
   const r = useMemo(() => (path ? readout(text) : null), [text, path]);
   const coloured = useColoured(r?.code ?? null, path);
@@ -192,8 +205,8 @@ function Output({ text, path }: { text: string; path: string | null }) {
   );
 }
 
-function Diff({ part, cwd, host }: { part: Extract<ToolPart, { type: "diff" }>; cwd: string; host: string }) {
-  const [all, setAll] = useState(false);
+function Diff({ part, cwd, host, whole }: { part: Extract<ToolPart, { type: "diff" }>; cwd: string; host: string; whole?: boolean }) {
+  const [all, setAll] = useState(!!whole);
   const e = editRows(part.oldText, part.newText);
   const fold = !all && e.rows.length > FOLD_ROWS + 5;
   const rows = fold ? e.rows.slice(0, FOLD_ROWS) : e.rows;

@@ -10,6 +10,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/dun/proto"
 )
 
 // fakeForms is the fake agent's forms and config options; forms carry
@@ -509,8 +512,12 @@ func TestFormWithdrawnByAgent(t *testing.T) {
 	}
 }
 
-// A desk that cannot show a form (an error) leaves it to another; the
-// last desk's error goes to the agent.
+// A desk that cannot show a form (an error) leaves it to another. The
+// last desk's error does not reach the agent (Carl 2026-12-17: an
+// ask_user shown running, nothing in Waiting on you): dun parks a failed
+// form as text, and the turn waited on a question no desk held. The form
+// stays a live ask, in /plans, answered there or by a desk that loads the
+// session.
 func TestFormErrorWaitsForAnotherDesk(t *testing.T) {
 	_, hs := newTestServer(t)
 	d1, d2 := dial(t, hs), dial(t, hs)
@@ -539,11 +546,32 @@ func TestFormErrorWaitsForAnotherDesk(t *testing.T) {
 	q2, _ = d2.until("the form", isMethod(methodElicit))
 	refuse(d1, q1.ID)
 	refuse(d2, q2.ID)
-	if done := doneOf(t, firstOf(d2, noteFormDone)); done.Action != "error" {
-		t.Fatalf("form_done: %+v", done)
+	var asks []askRow
+	testwait.Until(t, "the refused form listed as a live ask", 5*time.Second, func() bool {
+		_, out := call(t, hs, "GET", "/plans", nil)
+		b, _ := json.Marshal(out)
+		var got struct {
+			Asks []askRow `json:"asks"`
+		}
+		_ = json.Unmarshal(b, &got)
+		asks = got.Asks
+		return len(asks) == 1
+	})
+	if !isLive(asks[0].ID) || asks[0].SessionID != sid || asks[0].Kind != proto.AskClarify {
+		t.Fatalf("the live ask: %+v", asks)
 	}
-	c, _ = d2.until("the agent's answer", isMethod("session/update"))
-	if chunkText(c) != "agent_message_chunk:form:error no forms here" {
+	d3 := dial(t, hs)
+	d3.init()
+	d3.load(sid, "/tmp")
+	q3, _ := d3.until("the form, again, on a desk that loads the session", isMethod(methodElicit))
+	if string(q3.ID) != string(q1.ID) {
+		t.Fatalf("another request: %s, was %s", q3.ID, q1.ID)
+	}
+	if c, out := call(t, hs, "POST", "/plans/answer", map[string]any{"id": asks[0].ID, "result": accept(map[string]any{"answer": "Red"})}); c != 200 {
+		t.Fatalf("answer: %d %v", c, out)
+	}
+	c, _ = d3.until("the agent's answer", isMethod("session/update"))
+	if chunkText(c) != `agent_message_chunk:form:accept answer="Red"` {
 		t.Fatalf("the agent got: %s", chunkText(c))
 	}
 }

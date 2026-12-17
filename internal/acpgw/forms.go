@@ -80,13 +80,18 @@ func (a *Agent) live(r *inReq, except peer) bool {
 // fromDesk takes a desk's answer to an agent's request. The first answer
 // goes to the agent and the request is withdrawn from the other desks. An
 // error (a desk that cannot show it) waits for another desk while one
-// still has it.
+// still has it. A live ask's (a session's permission or form,
+// liveasks.go) waits even when none does: it stays in the Asks, answered
+// there or by the next desk that loads the session (reattach). Sent to
+// the agent, the error ended nothing: dun parks a failed form as text, and
+// the turn waited on a question no desk held (Carl 2026-12-17: ask_user
+// shown running, Waiting on you 0).
 func (a *Agent) fromDesk(c peer, m msg) {
 	r := a.in[idKey(m["id"])]
 	if r == nil {
 		return // answered already, by another desk, or withdrawn
 	}
-	if _, failed := m["error"]; failed && a.live(r, c) {
+	if _, failed := m["error"]; failed && (a.live(r, c) || r.isLiveAsk()) {
 		delete(r.sentTo, c)
 		return
 	}

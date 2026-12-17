@@ -1,0 +1,22 @@
+/* One tool call in a window (ToolWin.tsx): lines, not boxes. */
+.toolWin { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+.twHead { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.twName { color: var(--muted); font-size: calc(var(--fs-mono) - 1px); }
+.twTitle { min-width: 0; overflow-wrap: anywhere; }
+.twMeta { display: flex; gap: var(--sp-3); font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.twSec { margin-top: var(--sp-2); font-size: var(--fs-xs); color: var(--faint); }
+.twPre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-mono); }
+.twRaw { color: var(--text-2); }
+.twNoAsk { display: flex; align-items: baseline; gap: var(--sp-3); color: var(--text-2); }
+.twNoAsk span { flex: 1 1 auto; }
+.twStop { flex: none; margin-left: auto; }
+.twRawBtn { align-self: flex-start; margin-top: var(--sp-2); border: 0; background: transparent; padding: 0; color: var(--muted); font-size: var(--fs-xs); cursor: pointer; }
+.twRawBtn:hover { color: var(--text); }
+/* A call's line's way to its window: quiet until the line is pointed at. */
+.topen { flex: none; border: 0; background: transparent; padding: 0 2px; color: var(--faint); font-size: var(--fs-xs); cursor: pointer; opacity: 0; }
+.tlineHead:hover .topen, .toolHead:hover .topen, .topen:focus-visible { opacity: 1; }
+.topen:hover { color: var(--text); }
+@media (hover: none) { .topen { opacity: 1; } }
+.toolHeadWrap { display: flex; align-items: center; min-width: 0; }
+.toolHeadWrap > .toolHead { flex: 1 1 auto; min-width: 0; }
+.toolHeadWrap:hover .topen { opacity: 1; }

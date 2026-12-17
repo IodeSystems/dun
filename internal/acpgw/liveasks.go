@@ -46,6 +46,24 @@ type liveAnswer struct {
 
 func isLive(id string) bool { return strings.HasPrefix(id, livePrefix) }
 
+// isLiveAsk reports whether r is shown as a live ask: a session's
+// permission or form.
+func (r *inReq) isLiveAsk() bool {
+	m := r.m.method()
+	return r.sid != "" && (m == methodPermission || m == methodElicit)
+}
+
+// asksOpen reports whether session sid holds a live ask open. a.mu is
+// held.
+func (a *Agent) asksOpen(sid string) bool {
+	for _, r := range a.in {
+		if r.sid == sid && r.isLiveAsk() {
+			return true
+		}
+	}
+	return false
+}
+
 // liveAsks are the requests the agents hold open on a session now, as ask
 // rows, the oldest first.
 func (s *Server) liveAsks() []askRow {

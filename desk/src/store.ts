@@ -38,6 +38,7 @@ export type Win =
   | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, the Proposals, or one plan (one window per desk)
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
+  | { id: string; kind: "tool"; host: string; agent: string; sessionId: string; cwd: string; call: string } // tools/ToolWin.tsx: one tool call of a session, whole
   | { id: string; kind: "agent"; host: string; agent: string; sessionId: string; cwd: string; child: number } // agents/ChildTile.tsx: sub-agent child of the owner session sessionId
   | { id: string; kind: "editor"; host: string; path: string; peek?: boolean } // editor/; peek: opened from the conversation, Back closes it (phone/actions.ts goBack)
   | { id: string; kind: "files"; host: string; root: string; path: string; peek?: boolean } // tiles/FilesTile.tsx; peek as above
@@ -514,6 +515,11 @@ export function handleNotifyForTest(host: string, agent: string, method: string,
   onNotify(host, agent, method, p);
 }
 
+/** Takes a gateway's request as a connection would (tests): what the desk answers. */
+export function handleRequestForTest(host: string, agent: string, method: string, p: any, rid = ""): Promise<unknown> {
+  return onRequest(host, agent, method, p, rid);
+}
+
 export function setConnForTest(host: string, agent: string, c: Pick<AcpConn, "state" | "request"> | null) {
   if (c) conns.set(connKey(host, agent), c as AcpConn);
   else conns.delete(connKey(host, agent));
@@ -747,7 +753,16 @@ const pendingAsks = new Map<string, { key: string; reject: (e: Error) => void }>
 
 function onRequest(host: string, agent: string, method: string, p: any, rid = ""): Promise<unknown> {
   const key = p?.sessionId ? sessionKey(host, agent, p.sessionId) : "";
-  if ((method === "session/request_permission" || method === "elicitation/create") && key && state.sessions[key]) {
+  const isAsk = method === "session/request_permission" || method === "elicitation/create";
+  if (isAsk && key && !state.sessions[key]) {
+    // A session this desk does not hold (closed, or not loaded yet): not
+    // answered. A gateway up to v0.25.0 failed the request on the last
+    // desk's error, and dun then parked its question as text:
+    // the ask_user ran on with nothing in Waiting on you (Carl
+    // 2026-12-17). Left open, it stays a live ask, answered from the Asks.
+    return new Promise(() => {});
+  }
+  if (isAsk && key && state.sessions[key]) {
     const pk = connKey(host, agent) + " " + rid;
     // Sent again after a session/load: the desk shows it already.
     if (rid && pendingAsks.has(pk) && state.sessions[key].ask?.rid === rid) return new Promise(() => {});
@@ -1511,6 +1526,19 @@ export function openAgent(host: string, id: string): boolean {
   const how: wm.How = state.phone ? "tab" : "new";
   resumeSession(h, s.agent, a.parent ? a.session : s.sessionId, s.cwd, how);
   return true;
+}
+
+/** Opens tool call call of session skey in a window of its own (tools/ToolWin.tsx), or brings its window up. */
+export function openTool(skey: string, call: string, how: wm.How = state.phone ? "tab" : "new") {
+  const s = state.sessions[skey];
+  if (!s) return;
+  const id = "tool:" + skey + ":" + call;
+  if (state.wins[id] && wm.leafOf(state.layout, id)) {
+    layout((l) => wm.activate(l, id));
+    return;
+  }
+  const w: Win = { id, kind: "tool", host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd, call };
+  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
 }
 
 /** Opens child n of the owner session s: its window, else a new one. */

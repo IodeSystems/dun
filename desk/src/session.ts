@@ -38,7 +38,15 @@ export interface ToolCall {
   // replayed log carries no times, so its calls have none.
   started?: number;
   ended?: number;
+  name?: string; // the agent's own name for the tool (dun's ask_user, bash), when it says one
+  // The ACP updates that made it (tool_call, tool_call_update), as sent,
+  // the last RAW_KEPT: the tool window's debugging view (tools/ToolWin.tsx).
+  raw?: any[];
 }
+
+/** How many of a call's ACP updates it keeps (ToolCall.raw). */
+export const RAW_KEPT = 30;
+const withRaw = (old: any[] | undefined, u: any): any[] => [...(old ?? []), u].slice(-RAW_KEPT);
 
 /** A command's exit code from a tool call's rawOutput, if it says one. */
 export function exitOf(r: any): number | undefined {
@@ -648,6 +656,8 @@ function step(d: Draft, u: any) {
         locations: u.locations ?? [],
         rawInput: u.rawInput,
         exit: exitOf(u.rawOutput),
+        name: typeof u.name === "string" && u.name ? u.name : undefined,
+        raw: withRaw(d.s.tools[u.toolCallId]?.raw, u),
       };
       const seen = d.s.tools[t.id];
       timed(t, seen, d.now);
@@ -666,6 +676,7 @@ function step(d: Draft, u: any) {
         locations: u.locations ?? old.locations,
         rawInput: u.rawInput ?? old.rawInput,
         exit: exitOf(u.rawOutput) ?? old.exit,
+        raw: withRaw(old.raw, u),
       };
       const seen = d.s.tools[t.id];
       timed(t, seen, d.now);

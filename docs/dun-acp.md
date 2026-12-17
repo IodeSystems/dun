@@ -1272,6 +1272,17 @@ whole (`session.ts` `ToolPart`: text, diff, terminal) and the agent's
   diff or the command, so an edit is approved having seen it.
 - An agent's terminal (`terminal/*`) shows its output live in the card
   (Terminals as built, below).
+- **The tool window** (Carl 2026-12-17: "we should be able to open a
+  toolcall in a window"; `tools/ToolWin.tsx`, `store.openTool`): ↗ on a
+  call's line or card, quiet until pointed at, opens the call in a window
+  of its own (on the phone, full screen). It shows the tool's name and
+  title, status, start and time; its whole input (the command, else its
+  arguments as JSON) and output, any diff unfolded; and the ACP updates
+  that made it, folded under "ACP updates (N)" (the last 30, `ToolCall.raw`).
+  A call with a live ask has the ask's card, answerable there (this
+  desk's copy, else the gateway's from Waiting on you). A running
+  `ask_user` with none says "No question is open for this call: the agent
+  is not waiting on an answer from the desk." and offers Stop turn.
 - Tests: `diff.test.ts`, `toolcard.test.ts`; the fake agent's `tools`
   prompt (a command with 30 lines of output, an edit) checked in headless
   Chrome at both sizes, including the cards' height (a flex log had
@@ -1628,6 +1639,19 @@ across hosts as it does sessions.
   would (`fromDesk`), and withdraws it from every desk that has it
   (`$/cancel_request`). It lives as long as the request: the agent waits
   on it in its turn, so it is not kept across a restart.
+- **A live ask is never lost under a waiting turn** (Carl 2026-12-17: an
+  `ask_user` row ran on, and Waiting on you said 0). Two paths dropped
+  the request while dun's engine, in dund, still waited on it. A desk's
+  error (one that does not hold the session) was the request's answer
+  once no other desk had it; dun's bridge then parked the question as
+  text, and no ask was left. Now a live ask waits on any error
+  (`fromDesk`): it stays in the Asks, answered there or by the next desk
+  that loads the session; the desk does not answer a question for a
+  session it does not hold. And a task owner with a question open counted
+  as idle (`OwnersNow`): the yield stopped its process, the request went
+  with it, and the session slept. An open live ask is busy now
+  (`asksOpen`). The tool window (Tool calls, below) says so plainly when
+  a running call has no question open.
 - **Routes** (`internal/acpgw/plans.go`, each also at `/h/<host>/…`):
   `GET /plans` (open plans and the asks, kept and live, sessions named as
   the desk opens them; `dund: false` when dund is not running; each plan's `tracked`
