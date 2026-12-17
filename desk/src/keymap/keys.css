@@ -29,3 +29,9 @@
 .kbDots span.on { background: var(--accent); }
 .linkish { padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
 
+.notifyRow { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-ui); }
+.notifyLine { display: flex; align-items: center; gap: var(--sp-3); }
+.notifyLine > span { color: var(--muted); margin-right: auto; }
+.notifyRow label { display: flex; align-items: center; gap: var(--sp-2); }
+.notifySub { padding-left: var(--sp-3); }
+.notifyRow p { margin: 0; }
