@@ -61,6 +61,9 @@ type Server struct {
 	TokenCmd string
 	// Description is the person's line for it (Spec.Description).
 	Description string
+	// Outbox are its outbox marks (Spec.Outbox), the nearest scope that
+	// sets them deciding.
+	Outbox []string
 	// OAuth, when set, logs in to the server and sends the token it gets
 	// (internal/oauth/mcpoauth.go) instead of a fixed Bearer.
 	OAuth *oauth.Spec

@@ -181,4 +181,31 @@ describe("New session's sandbox", () => {
     expect(localStorage.getItem("dunacp.profile")).toBe("task-driver");
     localStorage.removeItem("dunacp.profile");
   });
+
+  it("offers the outbox beside the profile: the host's default first, a pick sent and kept as the person's default", async () => {
+    localStorage.removeItem("dunacp.outbox");
+    const start = vi.spyOn(store, "startSession").mockResolvedValue(undefined);
+    await act(async () => root.render(<picker.FolderPicker />));
+    await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
+    await flush();
+    const sel = el.querySelector('select[aria-label="Outbox"]') as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.textContent)).toEqual(["outbox: host's default", "outbox on", "outbox off"]);
+    expect(sel.value).toBe("");
+    await act(async () => button("Start session here")!.click());
+    await flush();
+    expect(start).toHaveBeenLastCalledWith("box", "dun", "/home/c/src", "new", { sandbox: "secure" });
+    expect(localStorage.getItem("dunacp.outbox")).toBeNull();
+    await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
+    await flush();
+    const sel2 = el.querySelector('select[aria-label="Outbox"]') as HTMLSelectElement;
+    await act(async () => {
+      sel2.value = "on";
+      sel2.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button("Start session here")!.click());
+    await flush();
+    expect(start).toHaveBeenLastCalledWith("box", "dun", "/home/c/src", "new", { sandbox: "secure", outbox: true });
+    expect(localStorage.getItem("dunacp.outbox")).toBe("on");
+    localStorage.removeItem("dunacp.outbox");
+  });
 });

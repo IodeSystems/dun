@@ -53,6 +53,7 @@ func (h *Harness) PlanAnswered(c proto.PlanAnswerCtl) (string, error) {
 	}
 	unblocked := false
 	c.Step, c.Line = id, line
+	h.root().outboxRecord(c.Outbox) // an outbox approval, for the engine's own gate (outbox.go)
 	err := h.root().planEdit(plansvc.AnswerStepCtl(c, &unblocked))
 	if err != nil {
 		return "", fmt.Errorf("plan-answer: %w", err)

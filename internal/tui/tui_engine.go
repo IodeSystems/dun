@@ -238,6 +238,9 @@ func ProcArgs(o TuiOpts, mode string) []string {
 	if o.Profile != "" {
 		args = append(args, "--profile", o.Profile)
 	}
+	if o.Outbox != "" {
+		args = append(args, "--outbox="+o.Outbox)
+	}
 	if o.Sandbox != "" {
 		args = append(args, "--sandbox", o.Sandbox)
 	}

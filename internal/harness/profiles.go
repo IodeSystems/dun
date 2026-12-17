@@ -214,6 +214,9 @@ func (h *Harness) system() string {
 	if !h.isChild() {
 		sys += workstyle.Section(h.cfg.Profile)
 	}
+	// The outbox's section while it is on (outbox.go): fixed for the
+	// session, as the profile is.
+	sys += h.outboxSection()
 	// A plan or task owner's purpose and strategies: fixed from the spawn
 	// on, so the prefix stays cache-stable and a compaction cannot drop it
 	// (planspawn.go ownerSection).

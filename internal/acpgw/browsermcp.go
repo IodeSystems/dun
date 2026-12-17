@@ -44,6 +44,10 @@ type mcpBinding struct {
 	agent   string
 	sid     string // "" until session/new answers
 	profile string // the session's work-style profile (workstyle.go)
+	// outbox: the session's outbox is on (outboxtoggle.go); cwd its
+	// folder, for the servers the gated proxy serves (outboxproxy.go).
+	outbox bool
+	cwd    string
 }
 
 func newSecret() string {
@@ -112,9 +116,10 @@ func (a *Agent) offerBrowser(m msg, sid string) (msg, string) {
 	}
 	out["params"], _ = json.Marshal(params)
 	h.mu.Lock()
-	h.mcp[secret] = &mcpBinding{agent: a.Name, sid: sid, profile: a.profileFor(sid, m)}
+	h.mcp[secret] = &mcpBinding{agent: a.Name, sid: sid, profile: a.profileFor(sid, m), outbox: a.outboxFor(sid, m), cwd: a.sessionCwd(sid, m)}
 	h.mu.Unlock()
-	return a.offerSys(a.offerMsg(out, secret), secret, sid), secret // msg.go, sysmcp.go
+	out = a.offerGated(out, secret, sid, a.setupFor(sid, a.sessionCwd(sid, m)).inlineIDs) // outboxproxy.go
+	return a.offerSys(a.offerMsg(out, secret), secret, sid), secret                       // msg.go, sysmcp.go
 }
 
 // mcpHTTP reports whether an initialize answer says the agent takes MCP

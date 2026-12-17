@@ -24,9 +24,10 @@ import (
 const Person = proto.PlanOwnerOf
 
 // InheritedFlags are the spawner's engine flags an owner keeps: where its
-// commands run (--docker, --docker-network) and the data policy (--data).
+// commands run (--docker, --docker-network), the data policy (--data) and
+// the outbox (--outbox: a spawned owner publishes through the same gate).
 // A spawn is never a way out of the spawner's confinement.
-var InheritedFlags = []string{"--docker", "--docker-network", "--data"}
+var InheritedFlags = []string{"--docker", "--docker-network", "--data", "--outbox"}
 
 // CheckSpawn refuses a spawn request that cannot make an owner.
 func CheckSpawn(req *proto.PlanSpawnReq) error {

@@ -541,6 +541,11 @@ func TestAnswerWords_OutboxAndClarify(t *testing.T) {
 	if !strings.Contains(msg, `_outbox: "ob-pa1-abc"`) || !strings.HasSuffix(msg, "word for word:\n\nhi all") {
 		t.Fatalf("the owner's message: %s", msg)
 	}
+	var oc proto.PlanAnswerCtl
+	_ = json.Unmarshal([]byte(cmds[0].Payload.(*proto.ControlCmd).Action), &oc)
+	if oc.Outbox == nil || oc.Outbox.ID != "ob-pa1-abc" || oc.Outbox.Text != "hi all" || oc.Outbox.Rev != 1 || oc.Outbox.To != "#eng" {
+		t.Fatalf("the control carries the approval for the engine's gate: %+v", oc.Outbox)
+	}
 	cl := proto.StepAsk{Kind: proto.AskClarify, Step: "4", Question: "Which archive?", Decides: "requester",
 		Options: []proto.StepAskOption{{Label: "delete", Detail: "drops rows"}, {Label: "cold", Detail: "moves them"}}}
 	if w, _ := AnswerWords(cl, proto.PlanAnswer{Choice: "cold"}); w != `you chose the reading "cold" (the call was requester's, you judged: you decided it yourself)` {

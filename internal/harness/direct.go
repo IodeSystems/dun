@@ -62,6 +62,7 @@ func (h *Harness) mCPDispatch(tools []mcpmgr.MCPTool, report func(string, map[st
 	if h.ownMgr != nil {
 		caller = childCaller{h}
 	}
+	caller = gatedCaller{h: h, inner: caller} // the publish gate (outbox.go)
 	return mcpDispatcher(caller, tools, report, h.regain)
 }
 

@@ -22,10 +22,13 @@ package acpgw
 // argument is what every agent can send on that path. The server never
 // sees it.
 //
-// What the gate cannot see it cannot gate: a server the agent reaches
-// itself (an inline server, the agent's own MCP config) and dun's own
-// sessions, whose engine calls its servers through dund. An outbox ask's
-// row says so (ungated), and the desk shows it on the item.
+// The gate applies while the session's outbox is on (outboxtoggle.go).
+// An inline server is then handed to the agent through the gateway's
+// gated proxy (outboxproxy.go); dun's engine runs the same gate on its
+// own calls (harness/outbox.go), given the approval in the answer. What
+// the gate still cannot see is the servers an ACP agent's own MCP config
+// holds: an outbox ask's row says so (ungated), and the desk shows it on
+// the item.
 
 import (
 	"context"
@@ -185,23 +188,22 @@ type outboxRow struct {
 	Ungated []string `json:"ungated,omitempty"`
 }
 
-// ungated is what the gate does not see of session p's calls: dun's
-// engine (a dund session) calls its servers itself; an ACP agent reaches
-// its inline servers itself, and whatever its own MCP config holds.
+// ungated is what the gate does not see of session p's calls, in words
+// (outboxtoggle.go, outboxproxy.go): with its outbox off, nothing is
+// gated; dun's engine gates its own calls (harness/outbox.go), and a
+// session of the gateway's own (gateways) has its mcpx calls and its
+// inline servers gated here; what an ACP agent's own MCP config holds
+// it reaches itself.
 func (s *Server) ungated(p planSession, gateways bool) []string {
+	if !s.sessionOutbox(p.Agent, p.SessionID) {
+		return []string{"this session's calls: its outbox is off"}
+	}
 	a := s.agent(p.Agent)
-	if !gateways || a == nil || a.isDun() {
-		return []string{"dun's engine calls its MCP servers itself: its publishing calls do not pass this gateway's gate"}
+	if a == nil || a.isDun() {
+		return nil // dun's engine runs the gate on its own calls
 	}
-	out := []string{}
-	if s.mcpStore != nil {
-		if g, pr, ss, err := s.mcpStore.layers(p.Agent, p.SessionID, p.Cwd); err == nil {
-			for _, r := range resolveServers(g, pr, ss) {
-				if r.IsOn && r.Inline && r.ID != sysServerName {
-					out = append(out, r.ID+" (inline: the agent reaches it itself)")
-				}
-			}
-		}
+	if !gateways {
+		return []string{"a session this gateway does not host: its calls do not pass this gateway's gate"}
 	}
-	return append(out, "the agent's own MCP servers (its own config)")
+	return []string{"the agent's own MCP servers (its own config): it reaches them itself"}
 }

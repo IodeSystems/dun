@@ -184,9 +184,10 @@ func (a *Agent) deskClient() bool {
 // setup is what a session's process and its session/new or session/load
 // carry: its inline servers and its instructions.
 type setup struct {
-	inline     []any  // ACP McpServer objects
-	inlineHash string // of the configured set (the browser's is not in it)
-	instr      string // the instructions, "" none
+	inline     []any    // ACP McpServer objects
+	inlineHash string   // of the configured set (the browser's is not in it)
+	inlineIDs  []string // the configured inline servers' ids, in inline's order
+	instr      string   // the instructions, "" none
 }
 
 func hashOf(v any) string {
@@ -229,6 +230,7 @@ func (a *Agent) setupFor(sid, cwd string) setup {
 		}
 		mcpx = append(mcpx, r)
 	}
+	out.inlineIDs = names
 	if a.sysWanted(sid, cwd) { // a switch of the built-in server reloads, as a changed inline set does
 		out.inlineHash = hashOf(append(append([]any(nil), out.inline...), sysServerName))
 	} else {

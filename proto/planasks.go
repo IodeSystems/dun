@@ -275,6 +275,20 @@ type PlanAnswerCtl struct {
 	// of someone), and ReadyWhen is what unblocks it.
 	BlockedBy string `json:"blocked_by,omitempty"`
 	ReadyWhen string `json:"ready_when,omitempty"`
+	// Outbox is an outbox approval the answer carries (the gateway made
+	// it: PlanAnswer.Item): the engine keeps it for its own publish gate
+	// (harness/outbox.go), which checks its calls as the gateway's checks
+	// an ACP agent's. nil on any other answer.
+	Outbox *OutboxApproved `json:"outbox,omitempty"`
+}
+
+// OutboxApproved is an approved outbox item as its owner's engine keeps
+// it: the id the publishing call carries, and what that call must match
+// (the item, a text item's text as approved, Rev its revision).
+type OutboxApproved struct {
+	ID string `json:"id"`
+	OutboxItem
+	Rev int `json:"rev,omitempty"`
 }
 
 // PlanXNeedCtl is the control "plan-xneed" the task layer sends a plan's

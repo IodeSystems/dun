@@ -152,7 +152,15 @@ func (b mcpxBackend) Call(ctx context.Context, _, server, tool string, args map[
 	if err != nil {
 		return serve.Raw{}, err
 	}
-	res, err := b.h.mcpxOwner(s.ID).mgrFor(s.ID).CallToolRaw(ctx, s.ID, tool, args)
+	// The publish gate (outbox.go): refused, the model reads why as the
+	// tool's error; a tool that reads as publishing gets a nudge line.
+	fwd, done, refusal, nudge := b.h.outboxCheck(ctx, s.ID, tool, args)
+	if refusal != "" {
+		msg, _ := json.Marshal(map[string]string{"type": "text", "text": refusal})
+		return serve.Raw{IsError: true, Content: []json.RawMessage{msg}}, nil
+	}
+	res, err := b.h.mcpxOwner(s.ID).mgrFor(s.ID).CallToolRaw(ctx, s.ID, tool, fwd)
+	done(err == nil && !res.IsError)
 	if err != nil {
 		return serve.Raw{}, mcpxCallErr(ctx, s, err)
 	}
@@ -164,6 +172,10 @@ func (b mcpxBackend) Call(ctx context.Context, _, server, tool string, args map[
 		if raw := bytes.TrimSpace(c.Raw); len(raw) > 0 && raw[0] == '{' {
 			out.Content = append(out.Content, c.Raw)
 		}
+	}
+	if nudge != "" {
+		msg, _ := json.Marshal(map[string]string{"type": "text", "text": nudge})
+		out.Content = append(out.Content, msg)
 	}
 	return out, nil
 }

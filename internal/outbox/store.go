@@ -242,3 +242,27 @@ func Hash(text string) string {
 	sum := sha256.Sum256([]byte(norm(text)))
 	return hex.EncodeToString(sum[:])
 }
+
+// Record keeps an approval made elsewhere, usable at once: the gateway
+// approved it (its id, and what was approved) and the owner's host was
+// told, in the answer it delivered (a dun engine's plan-answer control).
+// An id already kept is left as it is, so a repeated answer never makes
+// a used approval usable again.
+func (s *Store) Record(a Approval) {
+	if strings.TrimSpace(a.ID) == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.f.Approvals {
+		if x.ID == a.ID {
+			return
+		}
+	}
+	if a.At == "" {
+		a.At = time.Now().UTC().Format(time.RFC3339)
+	}
+	a.Pending, a.Used = false, false
+	s.f.Approvals = append(s.f.Approvals, a)
+	s.saveLocked()
+}

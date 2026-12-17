@@ -236,6 +236,10 @@ type Config struct {
 	// internal/workstyle), fixed when it started: its section is in the
 	// system prompt. "" is vanilla.
 	Profile string
+	// Outbox: the outbox is on for the session (outbox.go,
+	// internal/outbox), fixed when it started: the outbox section is in
+	// the system prompt and the publish gate checks every MCP call.
+	Outbox bool
 	// SystemNote is appended to the system prompt: what this run's caller
 	// expects (dun -p "task": an answer after a delimiter, answer.go).
 	SystemNote string
@@ -569,6 +573,7 @@ type Harness struct {
 	settle     settleState   // the delayed end-of-turn report (settle.go)
 	until      untilState    // the stop conditions and their run (until.go)
 	owner      planOwnerMem  // a spawned plan owner's originator and words sent (planspawn.go)
+	outbox     outboxMem     // the publish gate's approvals, the root's (outbox.go)
 	pending    pendingState  // the question a restart asks again (replay.go)
 	auto       autoState     // turn origins and the automatic-turn budget (autoturn.go)
 	netWait    netWaitState  // waiting for the network after a turn gave up (netwait.go)

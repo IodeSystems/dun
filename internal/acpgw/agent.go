@@ -156,6 +156,9 @@ type outReq struct {
 	// profile is a session/new's work-style profile (workstyle.go), the
 	// session's once the agent answers.
 	profile string
+	// outbox is a session/new's outbox setting (outboxtoggle.go), the
+	// session's once the agent answers.
+	outbox bool
 	// done, when set, takes the agent's answer (or the gateway's error
 	// when the process exits first) in place of the usual handling: a
 	// request the gateway makes of its own for a desk's (closeempty.go).
@@ -237,6 +240,9 @@ type session struct {
 	// profile is its work-style profile (workstyle.go), fixed when it
 	// started: "" vanilla.
 	profile string
+	// outbox: the outbox is on for it (outboxtoggle.go), fixed when it
+	// started.
+	outbox bool
 	// The side bar's (sidebar.go): side is what its messages say of it,
 	// seeded once from its log window (sideSeeded); kick says its row
 	// changed (nil: nothing listens).
@@ -935,6 +941,9 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		if s := a.sessions[sid]; s != nil && s.cwd != "" {
 			cwd = s.cwd
 		}
+		if sid == "" {
+			m = a.withOutboxMeta(m, a.outboxFor("", m)) // outboxtoggle.go
+		}
 		st = a.setupFor(sid, cwd)
 		if sid == "" {
 			st = a.withProfile(st, a.profileFor("", m)) // workstyle.go
@@ -946,6 +955,7 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 	o := &outReq{from: c, id: m["id"], method: method, sid: sid, cwd: paramCwd(m), mcp: mcp, proc: p, setup: st, loosened: loosened}
 	if method == "session/new" {
 		o.profile = a.profileFor("", m)
+		o.outbox = a.outboxFor("", m)
 	}
 	if method == methodSteering && sid != "" {
 		o.steer, o.steerID = steeringBlocks(m["params"]), steeringID(m["params"])
@@ -992,11 +1002,12 @@ func (a *Agent) newSession(c peer, m msg, loosened *sandbox.Confirmed) {
 			return
 		}
 		prof := a.profileFor("", m) // workstyle.go
+		ob := a.outboxFor("", m)    // outboxtoggle.go
 		st := a.withProfile(a.setupFor("", cwd), prof)
-		nm := a.offerSetup(m, st)
+		nm := a.offerSetup(a.withOutboxMeta(m, ob), st)
 		nm, mcp := a.offerBrowser(nm, "")
 		id := a.gid()
-		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/new", cwd: cwd, mcp: mcp, proc: p, setup: st, loosened: loosened, profile: prof}
+		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/new", cwd: cwd, mcp: mcp, proc: p, setup: st, loosened: loosened, profile: prof, outbox: ob}
 		if err := a.send(p, nm.withID(id)); err != nil {
 			delete(a.out, idKey(id))
 			c.send(errorResponse(m["id"], codeInternal, err.Error()))
@@ -1381,6 +1392,7 @@ func (a *Agent) answered(o *outReq, m msg) {
 			s.instrPending = true
 			s.fresh = true // names.go: its first turn's end may nudge it
 			s.profile = o.profile
+			s.outbox = o.outbox
 		}
 		if s.pin == nil {
 			s.pin = a.pinOf(o.proc) // pin.go

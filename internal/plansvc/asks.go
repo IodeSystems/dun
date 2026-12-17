@@ -474,6 +474,15 @@ func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Comma
 	case r.Kind == proto.AskOutbox:
 		next = fmt.Sprintf("publish exactly what was approved, once: the publishing tool's call carries the argument %s: %q, and is refused without it or with anything else. "+
 			"Then close the step.", OutboxArg, p.Item)
+		if it := r.Outbox; it != nil && strings.TrimSpace(p.Item) != "" {
+			// The approval for the engine's own gate (harness/outbox.go):
+			// the item as asked, a text item's text as approved.
+			ap := &proto.OutboxApproved{ID: p.Item, OutboxItem: *it, Rev: p.Rev}
+			if it.Mode != "draft" && p.Text != "" {
+				ap.Text = p.Text
+			}
+			c.Outbox = ap
+		}
 		if r.Outbox != nil && r.Outbox.Mode == "draft" {
 			next += fmt.Sprintf(" The draft must still be at version %s: a newer one is a new item.", r.Outbox.Version)
 		} else if p.Text != "" {

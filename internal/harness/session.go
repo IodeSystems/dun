@@ -571,6 +571,10 @@ type SessionMeta struct {
 	// lean and from_legacy keys an older dun wrote beside it are not read
 	// (dropped 2026-12-17: no meta needed them).
 	Profile string `json:"profile,omitempty"`
+	// Outbox is whether the outbox was on when the session started
+	// (outbox.go), fixed for it as its profile is; nil in a meta from
+	// before 2026-12-17, which OutboxFor fills in.
+	Outbox *bool `json:"outbox,omitempty"`
 	// Box is the session's sandbox (sandbox.go): agentkit's
 	// stamp, kept so a resumed engine runs at the same one. nil: none.
 	Box *sandbox.Stamp `json:"box,omitempty"`

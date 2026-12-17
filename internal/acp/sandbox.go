@@ -8,6 +8,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 	"github.com/iodesystems/agentkit/isolation"
 
+	"github.com/iodesystems/dun/internal/outbox"
 	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/internal/workstyle"
 	"github.com/iodesystems/dun/proto"
@@ -110,8 +111,9 @@ func dunMetaOf(m sdk.Meta) (sandboxRef, profile string) {
 }
 
 // sandboxArgs is the engine flags for a session/new's _meta.dun: --sandbox
-// <ref> for its sandbox, and --profile <name> for its work-style profile
-// (internal/workstyle; fixed for the session). A name that is no sandbox,
+// <ref> for its sandbox, --profile <name> for its work-style profile
+// (internal/workstyle; fixed for the session) and --outbox=on|off for its
+// outbox (internal/outbox). A name that is no sandbox,
 // or no profile, is refused; neither given is no flags.
 func sandboxArgs(m sdk.Meta) ([]string, error) {
 	p, prof := dunMetaOf(m)
@@ -129,5 +131,32 @@ func sandboxArgs(m sdk.Meta) ([]string, error) {
 		}
 		out = append(out, "--profile", n)
 	}
+	if on, ok := dunOutboxOf(m); ok {
+		out = append(out, "--outbox="+outbox.Word(on)) // fixed for the session (harness/outbox.go)
+	}
 	return out, nil
+}
+
+// dunOutboxOf is a request's _meta.dun.outbox: the outbox on or off for
+// the session (a bool, or "on"/"off"); ok false when it names none.
+func dunOutboxOf(m sdk.Meta) (on, ok bool) {
+	raw, has := m["dun"]
+	if !has {
+		return false, false
+	}
+	var v struct {
+		Outbox json.RawMessage `json:"outbox"`
+	}
+	if json.Unmarshal(raw, &v) != nil || len(v.Outbox) == 0 || string(v.Outbox) == "null" {
+		return false, false
+	}
+	var b bool
+	if json.Unmarshal(v.Outbox, &b) == nil {
+		return b, true
+	}
+	var w string
+	if json.Unmarshal(v.Outbox, &w) == nil {
+		return outbox.Parse(w)
+	}
+	return false, false
 }

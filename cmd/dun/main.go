@@ -33,6 +33,7 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/openurl"
+	"github.com/iodesystems/dun/internal/outbox"
 	"github.com/iodesystems/dun/internal/project"
 	"github.com/iodesystems/dun/internal/psview"
 	"github.com/iodesystems/dun/internal/spendmeter"
@@ -281,6 +282,7 @@ func main() {
 	sandboxFlag := flag.String("sandbox", "", "the session's sandbox, one of agentkit's: open, loose, balanced, secure, paranoid (name@revision pins one: secure@v0.51), or none; kept for the session, its sub-agents at it or stricter")
 	profileFlag := flag.String("profile", "", "the session's work-style profile: vanilla (the plain agent) or task-driver (tracked steps, sub-agents doing the churn); every profile has every tool (docs/sessions.md \"Profiles\"). Also DUN_PROFILE; else config.json's profile; else vanilla. Fixed for a session. "+
 		"A sandbox's name here is read as --sandbox (deprecated: its flag before 2026-12-17)")
+	outboxFlag := flag.String("outbox", "", "the outbox, on or off: on, what publishes as the person (a message, a mail, a comment, a PR, a page) goes out only as an outbox item the person approved, and the publish gate refuses any other such MCP call; off, neither (docs/sessions.md \"The outbox\"). Also DUN_OUTBOX; else config.json's outbox; else off. Fixed for a session")
 	planFlag := flag.String("plan", "", "start the session with this plan `file` (docs/plan-format.md): it is checked, every problem reported with its line, and becomes the session's plan; its result is written beside it (<name>.result.json, or DUN_PLAN_RESULT) when the session ends. With -p and no task, the task is to carry it out")
 	conductFlag := flag.Bool("conduct", false, "conductor mode: every ready step goes to a sub-agent, the main session joins their reports and closes or reopens each step. Also DUN_CONDUCT=1; DUN_CONDUCT_MAX (1, clamped to DUN_AGENTS_MAX), DUN_SUB_CONTEXT (step|step+notes|step+notes+files)")
 	var media mediaFlag
@@ -558,7 +560,7 @@ func main() {
 	// one mode you had to ask for. `dun -p "task"` runs headless: that is the
 	// scripting path and scripts must not suddenly open a UI.
 	if *tuiFlag || (firstTask == "" && !*prog) {
-		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileFlag), Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
+		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileFlag), Outbox: tuiOutbox(*outboxFlag), Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
 			Plan: *planFlag, Conduct: *conductFlag}); err != nil {
 			fatal(err)
 		}
@@ -613,6 +615,18 @@ func main() {
 		fatal(perr)
 	} else if pnote != "" {
 		fmt.Fprintln(os.Stderr, "dun: "+pnote)
+	}
+	// The outbox (harness/outbox.go): the session's meta records it,
+	// fixed for the session.
+	obWant, obAsked, oerr := wantedOutbox(*outboxFlag)
+	if oerr != nil {
+		fatal(oerr)
+	}
+	sessionOutbox, onote, oerr := harness.OutboxFor(absWS, sessionID, sessionFile, obWant, obAsked)
+	if oerr != nil {
+		fatal(oerr)
+	} else if onote != "" {
+		fmt.Fprintln(os.Stderr, "dun: "+onote)
 	}
 	// The sandbox (harness/sandbox.go): --sandbox (or a --profile that
 	// names one, deprecated), else the one the session's meta keeps.
@@ -887,7 +901,9 @@ func main() {
 		// What the harness tool and dun session info say (dun/harnessinfo.go).
 		Version: buildinfo.Version, Provider: engineProvider,
 		// The work-style profile, fixed for the session (harness/profiles.go).
-		Profile:   sessionProfile,
+		Profile: sessionProfile,
+		// The outbox, fixed for the session (harness/outbox.go).
+		Outbox:    sessionOutbox,
 		Workspace: effWS,
 		Client:    runner,
 		// Sub-agents may run on a different model than their parent, and only
@@ -1560,6 +1576,28 @@ func wantedProfile(profile string) (name string, asked bool, err error) {
 		profSet = false // a sandbox (sandboxRef, deprecated), not the tool profile
 	}
 	return harness.ProfileWanted(profSet, profile, os.Getenv("DUN_PROFILE"), dunconfig.LoadConfigFile(dunconfig.ConfigPath()).Profile)
+}
+
+// wantedOutbox resolves --outbox, DUN_OUTBOX and config.json's outbox
+// (harness.OutboxWanted): on or off, and whether the flag or the env var
+// asked.
+func wantedOutbox(v string) (on, asked bool, err error) {
+	var set bool
+	flag.Visit(func(f *flag.Flag) { set = set || f.Name == "outbox" })
+	return harness.OutboxWanted(set, v, os.Getenv("DUN_OUTBOX"), harness.OutboxConfigured())
+}
+
+// tuiOutbox is the TUI engine's --outbox value when something asked for
+// one, "" otherwise.
+func tuiOutbox(v string) string {
+	on, asked, err := wantedOutbox(v)
+	if err != nil {
+		fatal(err)
+	}
+	if !asked {
+		return ""
+	}
+	return outbox.Word(on)
 }
 
 // tuiProfile is the profile name for the TUI's engine when something asked

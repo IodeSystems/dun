@@ -137,6 +137,9 @@ type hostAnswer struct {
 	// Isolation is which user the gateway runs as (trust.go): the host
 	// window's line, the security overview's first.
 	Isolation Isolation `json:"isolation"`
+	// Outbox is the host's outbox default for a session that names none
+	// (outboxtoggle.go): the picker's "host's default" says which.
+	Outbox bool `json:"outbox"`
 }
 
 // HostProvider is one of dun's providers on this host, as its window
@@ -273,6 +276,7 @@ func (s *Server) hostAnswer() hostAnswer {
 	upgradeMu.Unlock()
 	ans.Providers = hostProviders()
 	ans.Isolation = s.isolation()
+	ans.Outbox = s.outbox.defaultOn()
 	ms, err := s.hostMCP()
 	if err != nil {
 		ans.MCPError = err.Error()

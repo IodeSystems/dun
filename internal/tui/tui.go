@@ -78,6 +78,9 @@ type TuiOpts struct {
 	// says (harness profiles.go): passed to the engine. "" leaves it to the
 	// engine (the default, or the resumed session's own).
 	Profile string
+	// Outbox is --outbox / DUN_OUTBOX ("on" or "off") when one of them
+	// asked; "" leaves it to the engine (config.json's outbox, else off).
+	Outbox string
 	// Sandbox is --sandbox (or a --profile naming one): passed to the
 	// engine as --sandbox; "" leaves it to the engine (the session's own).
 	Sandbox string
