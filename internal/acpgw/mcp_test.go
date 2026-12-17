@@ -110,7 +110,11 @@ func fakeMCPServer() {
 			res = map[string]any{"tools": []any{map[string]any{"name": "echo", "description": "Echoes its text.",
 				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}, "required": []any{"text"}}}}}
 		case "tools/call":
-			res = map[string]any{"content": []any{map[string]any{"type": "text", "text": fmt.Sprintf("echo: %v", m.Params.Arguments["text"])}}}
+			// Every argument the server was called with, not only "text", so
+			// a test can tell what the caller's gateway forwarded (its
+			// outbox_draft_test.go asserts the forwarded map exactly).
+			args, _ := json.Marshal(m.Params.Arguments)
+			res = map[string]any{"content": []any{map[string]any{"type": "text", "text": fmt.Sprintf("echo: %v args=%s", m.Params.Arguments["text"], args)}}}
 		default:
 			_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32601, "message": "no " + m.Method}})
 			continue
