@@ -467,9 +467,23 @@ func livingProblems(text string) []taskgraph.Problem {
 func Livings(g *taskgraph.Graph, preamble string) []Living {
 	text := LivingText(g, preamble)
 	ls, _ := livingOf(text)
+	// A done or dropped step's watch has nothing left to watch for: it
+	// stops when the step closes (Carl 2026-12-17: "until it's merged and
+	// then the watch goes away"). Reopening the step starts it again.
+	closed := map[string]bool{}
+	if g != nil {
+		for _, n := range g.Nodes {
+			if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
+				closed[n.ID] = true
+			}
+		}
+	}
 	var out []Living
 	for _, l := range ls {
 		if l.Kind == KindWatch && l.Command == "" || l.Kind == KindArtifact && CheckArtifactFile(l.File) != "" {
+			continue
+		}
+		if l.Kind == KindWatch && l.Step != "" && closed[l.Step] {
 			continue
 		}
 		out = append(out, l)

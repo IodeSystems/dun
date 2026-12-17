@@ -157,3 +157,24 @@ func TestScriptFile(t *testing.T) {
 		}
 	}
 }
+
+// A closed step's watch stops: done or dropped, it is not run.
+func TestLivings_ClosedStepsWatchStops(t *testing.T) {
+	plan := "# Plan: watch a PR\n\n" +
+		"## 1 [x] PR 212\ndone when: merged\naccount: merged at 14:02\nwatch: gh pr view 212 --json state\n\n" +
+		"## 2 [-] PR 213\ndone when: merged\nreason: superseded by 230\nwatch: gh pr view 213 --json state\n\n" +
+		"## 3 [ ] PR 230\ndone when: merged\nwatch: gh pr view 230 --json state\n"
+	g, pre, probs := ParsePreamble(plan)
+	if len(probs) > 0 {
+		t.Fatalf("problems: %v", Problems(probs))
+	}
+	var watched []string
+	for _, l := range Livings(g, pre) {
+		if l.Kind == KindWatch {
+			watched = append(watched, l.Step)
+		}
+	}
+	if strings.Join(watched, " ") != "3" {
+		t.Fatalf("watched steps %q, want only the open one, 3", watched)
+	}
+}
