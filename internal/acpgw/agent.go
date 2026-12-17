@@ -950,7 +950,6 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		}
 		m = a.offerSetup(m, st)
 		m, mcp = a.offerBrowser(m, sid)
-		m = a.offerGated(m, mcp, sid, st) // outboxproxy.go
 	}
 	id := a.gid()
 	o := &outReq{from: c, id: m["id"], method: method, sid: sid, cwd: paramCwd(m), mcp: mcp, proc: p, setup: st, loosened: loosened}
@@ -1007,7 +1006,6 @@ func (a *Agent) newSession(c peer, m msg, loosened *sandbox.Confirmed) {
 		st := a.withProfile(a.setupFor("", cwd), prof)
 		nm := a.offerSetup(a.withOutboxMeta(m, ob), st)
 		nm, mcp := a.offerBrowser(nm, "")
-		nm = a.offerGated(nm, mcp, "", st) // outboxproxy.go
 		id := a.gid()
 		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/new", cwd: cwd, mcp: mcp, proc: p, setup: st, loosened: loosened, profile: prof, outbox: ob}
 		if err := a.send(p, nm.withID(id)); err != nil {

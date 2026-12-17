@@ -29,11 +29,14 @@ import (
 // gatedPath is the proxy's route.
 const gatedPath = "/gx/mcp/"
 
-// offerGated is a session/new or session/load with each of st's inline
-// servers replaced by the gated proxy's endpoint for it, bound by secret,
-// while the session's outbox is on; m as it is otherwise. a.mu is held.
-func (a *Agent) offerGated(m msg, secret, sid string, st setup) msg {
-	if secret == "" || len(st.inlineIDs) == 0 || a.isDun() || a.browser == nil || !a.outboxFor(sid, m) {
+// offerGated is a session/new or session/load with each of the inline
+// servers ids names (the session's configured ones) replaced by the gated
+// proxy's endpoint for it, bound by secret, while the session's outbox is
+// on; m as it is otherwise. offerBrowser calls it with the secret it
+// made, so every route that offers a session its servers (new, load, a
+// reload, a restore) proxies the same. a.mu is held.
+func (a *Agent) offerGated(m msg, secret, sid string, ids []string) msg {
+	if secret == "" || len(ids) == 0 || a.isDun() || a.browser == nil || !a.outboxFor(sid, m) {
 		return m
 	}
 	a.browser.mu.Lock()
@@ -59,7 +62,7 @@ func (a *Agent) offerGated(m msg, secret, sid string, st setup) msg {
 		var x struct {
 			Name string `json:"name"`
 		}
-		if json.Unmarshal(raw, &x) != nil || !slices.Contains(st.inlineIDs, x.Name) {
+		if json.Unmarshal(raw, &x) != nil || !slices.Contains(ids, x.Name) {
 			continue
 		}
 		endpoint := self + gatedPath + x.Name

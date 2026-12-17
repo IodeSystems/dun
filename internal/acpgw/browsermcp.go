@@ -118,7 +118,8 @@ func (a *Agent) offerBrowser(m msg, sid string) (msg, string) {
 	h.mu.Lock()
 	h.mcp[secret] = &mcpBinding{agent: a.Name, sid: sid, profile: a.profileFor(sid, m), outbox: a.outboxFor(sid, m), cwd: a.sessionCwd(sid, m)}
 	h.mu.Unlock()
-	return a.offerSys(a.offerMsg(out, secret), secret, sid), secret // msg.go, sysmcp.go
+	out = a.offerGated(out, secret, sid, a.setupFor(sid, a.sessionCwd(sid, m)).inlineIDs) // outboxproxy.go
+	return a.offerSys(a.offerMsg(out, secret), secret, sid), secret                       // msg.go, sysmcp.go
 }
 
 // mcpHTTP reports whether an initialize answer says the agent takes MCP
