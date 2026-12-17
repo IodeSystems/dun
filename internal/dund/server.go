@@ -449,15 +449,6 @@ func (c *conn) handle(cmd proto.Command) {
 	case *proto.PlanList:
 		l := svc.PlanList(c.who)
 		c.reply(cmd, "", &l)
-	case *proto.PlanFork:
-		go func() { // an engine starts
-			r, err := svc.PlanFork(c.who, p.ID)
-			if err != nil {
-				c.ack(cmd, "", err)
-				return
-			}
-			c.reply(cmd, "", &r)
-		}()
 	case *proto.PlanLive:
 		go func() { // a poke or an edit may run a command (live.go)
 			r, err := svc.PlanLive(c.who, *p)

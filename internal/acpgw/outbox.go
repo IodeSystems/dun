@@ -106,7 +106,7 @@ func (s *Server) outboxApprove(a proto.StepAsk, b *proto.PlanAnswer) (told func(
 // cleared on anything else.
 func (s *Server) outboxAnswer(ctx context.Context, b *proto.PlanAnswer) (told func(ok bool), err error) {
 	b.Item, b.Text, b.Rev = "", "", 0
-	if b.Dry || b.Reject || b.Approve == nil || !*b.Approve {
+	if b.Reject || b.Approve == nil || !*b.Approve {
 		return nil, nil
 	}
 	a, ok := s.askNamed(ctx, b.ID)

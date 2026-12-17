@@ -1295,10 +1295,6 @@ func (h *taskHub) budgetAnswer(r plansvc.Rec, p proto.PlanAnswer) (proto.PlanAns
 	if o == nil {
 		return proto.PlanAnswered{}, plansvc.ErrNoAsk
 	}
-	if p.Dry {
-		sent, err := o.Budget.DryAnswer(p.Choice)
-		return proto.PlanAnswered{Sent: sent}, err
-	}
 	if err := o.Budget.CheckChoice(p.Choice); err != nil {
 		return proto.PlanAnswered{}, err
 	}
@@ -1370,7 +1366,7 @@ func (l gwListing) ListedPlans() []plansvc.ListedPlan {
 func (l gwListing) ListedAsks() []proto.StepAsk {
 	var out []proto.StepAsk
 	for _, r := range l.h.asks.All() {
-		out = append(out, l.h.asks.Shown(r))
+		out = append(out, r.StepAsk)
 	}
 	return out
 }

@@ -262,9 +262,6 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 	}
 	args = withPath(args, key, abs)
 	writes := writesFiles(ts, name)
-	if writes && h.askFork() != nil {
-		return args, askForkWriteRefused(abs), "" // an ask's discussion writes only its working copy (askfork.go)
-	}
 	e := h.coveringEntry(abs)
 	if e != nil && (e.Write || !writes) {
 		return args, "", ""

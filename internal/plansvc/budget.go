@@ -121,7 +121,7 @@ func Money(v float64) string {
 func (b Budget) Ask(session, goal string, at time.Time) proto.StepAsk {
 	add := b.add()
 	return proto.StepAsk{Session: session, Step: proto.BudgetStep, StepTitle: "its spend budget", Goal: goal,
-		Kind: proto.AskAnswer, Budget: true, At: at.UTC().Format(time.RFC3339),
+		Kind: proto.AskChoose, Budget: true, At: at.UTC().Format(time.RFC3339),
 		Question: fmt.Sprintf("This plan has spent $%s of its $%s budget, as the gateway reports it. It is paused: go on?", Money(b.spent()), Money(b.Limit)),
 		Options: []proto.StepAskOption{
 			{Label: BudgetAddLabel(add), Detail: fmt.Sprintf("the budget becomes $%s, and the plan goes on", Money(b.Limit+add))},
@@ -174,14 +174,6 @@ func (b *Budget) Answer(choice string) (BudgetOutcome, error) {
 		out.Message = fmt.Sprintf("[plan budget] The plan reached its $%s budget ($%s spent) and was paused; the person added $%s (the budget is $%s now). Carry on with the plan.", Money(limit), Money(spent), Money(add), Money(b.Limit))
 	}
 	return out, nil
-}
-
-// DryAnswer is what Answer would send, nothing changed.
-func (b Budget) DryAnswer(choice string) (string, error) {
-	if err := b.CheckChoice(choice); err != nil {
-		return "", err
-	}
-	return budgetSent(choice), nil
 }
 
 // ParseBudget reads a budget in USD: "$2", "2", "2.50"; "0", "none" or

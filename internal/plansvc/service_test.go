@@ -247,7 +247,7 @@ func TestService_AskAndAnswer(t *testing.T) {
 		t.Errorf("no recommendation: %v", err)
 	}
 	out := mustCall(t, s, "p", "plan_ask", map[string]any{"id": "1", "question": "which?", "options": []string{"x", "y"}, "recommend": "x"})
-	if !strings.Contains(out, "Asked the person on step 1") || len(k.asks) != 1 || k.asks[0].Kind != AskAnswer || k.asks[0].StepTitle != "a" {
+	if !strings.Contains(out, "Asked the person on step 1") || len(k.asks) != 1 || k.asks[0].Kind != AskChoose || k.asks[0].StepTitle != "a" {
 		t.Errorf("ask: %q %+v", out, k.asks)
 	}
 	n := s.Plan("p", "").Stored().Get("1")

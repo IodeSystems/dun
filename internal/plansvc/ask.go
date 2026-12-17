@@ -29,17 +29,15 @@ import (
 // client shows it: the wire type.
 type Ask = proto.StepAsk
 
-// AskOption is one option of an answer ask.
+// AskOption is one option of a choose ask (or a clarify's reading).
 type AskOption = proto.StepAskOption
 
-// The ask kinds.
+// The ask kinds: the four (proto.AskKind reads the old words).
 const (
-	AskAnswer  = proto.AskAnswer
-	AskApprove = proto.AskApprove
 	AskChoose  = proto.AskChoose
-	AskText    = proto.AskText
-	AskOutbox  = proto.AskOutbox
+	AskApprove = proto.AskApprove
 	AskClarify = proto.AskClarify
+	AskOutbox  = proto.AskOutbox
 )
 
 // AskOpts is one plan ask, as its caller gives it.
@@ -114,18 +112,16 @@ func CheckChoice(question string, options, details []string, multi bool, recomme
 // one of roots (AskRoots).
 func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 	ask := Ask{Question: q, Roots: roots, Why: strings.TrimSpace(o.Why)}
-	kind := strings.ToLower(strings.TrimSpace(o.Kind))
+	kind := proto.AskKind(strings.ToLower(strings.TrimSpace(o.Kind))) // answer and text: the old words
 	picks := planfile.List(strings.Join(o.Picks, ","))
 	switch {
 	case kind != "":
-	case len(picks) > 0:
+	case len(picks) > 0, len(o.Options) > 0:
 		kind = AskChoose
 	case strings.TrimSpace(o.Doc) != "":
 		kind = AskApprove
-	case len(o.Options) > 0:
-		kind = AskAnswer
 	default:
-		kind = AskText
+		kind = AskClarify
 	}
 	ask.Kind = kind
 	extra := func(what string, given bool) error {
@@ -135,8 +131,8 @@ func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 		return nil
 	}
 	var errs []error
-	switch kind {
-	case AskAnswer:
+	switch {
+	case kind == AskChoose && len(picks) == 0:
 		var rec []string
 		if r := strings.TrimSpace(o.Recommend); r != "" {
 			rec = []string{r}
@@ -152,8 +148,8 @@ func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 			ask.Options = append(ask.Options, AskOption{Label: op, Detail: d})
 		}
 		ask.Recommend = strings.TrimSpace(o.Recommend)
-		errs = append(errs, extra("doc", o.Doc != ""), extra("pick", len(picks) > 0))
-	case AskApprove:
+		errs = append(errs, extra("doc", o.Doc != ""))
+	case kind == AskApprove:
 		if strings.TrimSpace(o.Doc) == "" {
 			return ask, errors.New("an approve ask shows a document: --doc <file> (markdown is rendered, anything else is shown as plain text)")
 		}
@@ -174,7 +170,10 @@ func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 			ask.DocFormat = "markdown"
 		}
 		errs = append(errs, extra("option", len(o.Options) > 0), extra("pick", len(picks) > 0))
-	case AskChoose:
+	case kind == AskChoose:
+		if len(o.Options) > 0 {
+			return ask, errors.New("a choose ask offers options (--option) or images (--pick), not both")
+		}
 		if len(picks) < 2 || len(picks) > AskPicksMax {
 			return ask, fmt.Errorf("a choose ask shows %d to %d images side by side: --pick a.png,b.png (it has %d)", 2, AskPicksMax, len(picks))
 		}
@@ -189,9 +188,10 @@ func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 			ask.Picks = append(ask.Picks, p)
 		}
 		errs = append(errs, extra("option", len(o.Options) > 0), extra("doc", o.Doc != ""))
-	case AskText:
+	case kind == AskClarify && len(o.Readings) == 0 && strings.TrimSpace(o.Decides) == "":
+		// A plain question: the person's words (the old kind text).
 		errs = append(errs, extra("option", len(o.Options) > 0), extra("doc", o.Doc != ""), extra("pick", len(picks) > 0))
-	case AskClarify:
+	case kind == AskClarify:
 		if len(o.Readings) < 2 {
 			return ask, errors.New("a clarify ask has two or more readings, each with what it would do")
 		}
@@ -212,7 +212,7 @@ func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 		ask.Recommend, ask.Decides, ask.DecidesWhy, ask.InReplyTo = rec, who, why, strings.TrimSpace(o.InReplyTo)
 		errs = append(errs, extra("option", len(o.Options) > 0), extra("doc", o.Doc != ""), extra("pick", len(picks) > 0))
 	default:
-		return ask, fmt.Errorf("--kind %s: answer, approve, choose, text or clarify", kind)
+		return ask, fmt.Errorf("--kind %s: choose, approve or clarify", kind)
 	}
 	if err := errors.Join(errs...); err != nil {
 		return ask, err
@@ -431,9 +431,14 @@ func collapseBlank(s string) string {
 
 // AskedText is a kept ask's answer to its asker.
 func AskedText(ask Ask, id string) string {
-	what := map[string]string{AskAnswer: fmt.Sprintf("%d options", len(ask.Options)), AskApprove: "a document to approve",
-		AskChoose: fmt.Sprintf("%d images to choose from", len(ask.Picks)), AskText: "their words",
+	what := map[string]string{AskChoose: fmt.Sprintf("%d options", len(ask.Options)), AskApprove: "a document to approve",
 		AskOutbox: "an outbox item to approve", AskClarify: fmt.Sprintf("%d readings", len(ask.Options))}[ask.Kind]
+	switch {
+	case ask.Kind == AskChoose && len(ask.Picks) > 0:
+		what = fmt.Sprintf("%d images to choose from", len(ask.Picks))
+	case ask.Kind == AskClarify && len(ask.Options) == 0:
+		what = "their words"
+	}
 	return fmt.Sprintf("Asked the person on step %s (%s: %s). Step %s is [!] blocked by you until they answer; the ask waits in their Asks inbox, so do not wait for it. "+
 		"Go on with the other ready steps. The answer arrives as a message (\"[plan ask] step %s: …\"), is recorded in the step's body, and the step is unblocked then.",
 		id, ask.Kind, what, id, id)

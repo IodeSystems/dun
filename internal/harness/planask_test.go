@@ -99,7 +99,7 @@ func TestPlanAsk_BlocksAndInfersTheKind(t *testing.T) {
 		{map[string]any{"id": "1", "question": "Pick", "picks": []string{"a.png", "mail.txt"}}, "not an image"},
 		{map[string]any{"id": "2", "question": "OK?", "doc": "a.png"}, "not text"},
 		{map[string]any{"id": "2", "question": "OK?", "kind": "approve"}, "--doc <file>"},
-		{map[string]any{"id": "2", "question": "Words?", "kind": "text", "options": []string{"A", "B"}}, "--option is not for a text ask"},
+		{map[string]any{"id": "2", "question": "Words?", "kind": "text", "options": []string{"A", "B"}}, "--option is not for a clarify ask"},
 	} {
 		if _, msg := ctlCall(t, h, tok, "plan.ask", c.params); !strings.Contains(msg, c.want) {
 			t.Errorf("%v: %q, want %q", c.params, msg, c.want)
@@ -165,7 +165,7 @@ func TestPlanAsk_OptionsAndARefusal(t *testing.T) {
 		t.Fatal(msg)
 	}
 	a := link.got()[0]
-	if a.Kind != proto.AskAnswer || a.Recommend != "Yes, bless it" || a.Why != "it runs unattended; I recommend blessing it" ||
+	if a.Kind != proto.AskChoose || a.Recommend != "Yes, bless it" || a.Why != "it runs unattended; I recommend blessing it" ||
 		!slices.Equal(a.Options, []proto.StepAskOption{{Label: "Yes, bless it", Detail: "runs without asking"}, {Label: "No, confirm per pick", Detail: "each pick asks"}}) {
 		t.Fatalf("answer ask: %+v", a)
 	}

@@ -248,7 +248,7 @@ func TestPlanSlots_BudgetPausesAndAsks(t *testing.T) {
 		}
 		return false
 	})
-	if ask.Kind != proto.AskAnswer || ask.Step != proto.BudgetStep || len(ask.Options) != 3 || ask.Options[0].Label != "Add $1" ||
+	if ask.Kind != proto.AskChoose || ask.Step != proto.BudgetStep || len(ask.Options) != 3 || ask.Options[0].Label != "Add $1" ||
 		ask.Options[1].Label != plansvc.BudgetStop || ask.Options[2].Label != plansvc.BudgetOnce || !strings.Contains(ask.Question, "spent $1.50 of its $1 budget") {
 		t.Fatalf("the ask: %+v", ask)
 	}

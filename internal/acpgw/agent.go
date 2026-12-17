@@ -174,6 +174,8 @@ type inReq struct {
 	// own (askPerson: a loop's gate), in place of an agent; it is run on
 	// its own goroutine.
 	answer func(msg)
+	// at is when it was asked: the Asks list's order (liveasks.go).
+	at time.Time
 }
 
 type session struct {
@@ -1224,7 +1226,7 @@ func (a *Agent) fromAgent(p *process, m msg) {
 			return
 		}
 		id := a.gid()
-		r := &inReq{agentID: m["id"], sid: m.sessionID(), proc: p, m: m.withID(id)}
+		r := &inReq{agentID: m["id"], sid: m.sessionID(), proc: p, m: m.withID(id), at: time.Now()}
 		a.in[idKey(id)] = r
 		a.noteAsked(r) // forms.go: a form, in the session's log
 		a.ask(r)

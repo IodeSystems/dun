@@ -16,19 +16,31 @@ func init() {
 	event[PlanListing]("plan_list")
 	command[PlanAnswer]("plan_answer")
 	event[PlanAnswered]("plan_answered")
-	command[PlanFork]("plan_fork")
-	event[PlanForked]("plan_forked")
 }
 
-// The kinds of a plan ask.
+// The kinds of an ask (docs/decisions.md "One ask"): four, whatever asks.
+// Any kind may be rejected, with a reason or none.
 const (
-	AskAnswer  = "answer"  // options, and the person's own words
-	AskApprove = "approve" // a document to read: approve it, or ask for changes with a note
-	AskChoose  = "choose"  // images side by side: pick one
-	AskText    = "text"    // the person's words only
+	AskChoose  = "choose"  // options (the person's own words too), or images side by side: pick one
+	AskApprove = "approve" // a document to read, or an action to allow: approve it, or reject it
+	AskClarify = "clarify" // the person's words: an ambiguity's readings and whose call it is, or a plain question
 	AskOutbox  = "outbox"  // an outbox item: something that goes out as the person (approve, reject, discuss)
-	AskClarify = "clarify" // an ambiguity: its readings, the one recommended, and whose call it is
 )
+
+// AskKind is kind in the four: the words of asks kept before 2026-12-17
+// ("answer", options: a choose; "text", the person's words: a clarify
+// with no readings) read as what they are now, so an old ask loads and
+// answers. Anything else is kept as it is (and refused where it is
+// checked).
+func AskKind(kind string) string {
+	switch kind {
+	case "answer":
+		return AskChoose
+	case "text":
+		return AskClarify
+	}
+	return kind
+}
 
 // OutboxItem is what an outbox ask sends out (docs/sessions.md "The
 // outbox"): a draft the system keeps (Mode "draft": its Link and its
@@ -51,8 +63,13 @@ type StepAskOption struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// StepAsk is one open ask on a plan step. The engine fills the question
-// and its material; dund fills ID, Session and At as it keeps it.
+// StepAsk is the one ask object (docs/decisions.md "One ask"): a question
+// for the person, of one of the four kinds, that belongs to the session
+// that asked (Session) and shows as a card in its chat, in the Asks and on
+// the phone; an answer on any of them clears it on all. A plan's ask is on
+// a step (Step); a budget ask is on the plan (BudgetStep). The engine fills
+// the question and its material; the host fills ID, Session and At as it
+// keeps it.
 //
 // Doc is the document's path and DocText its text as it was when asked
 // (what the person approves is what was shown, not a later edit); DocFormat
@@ -78,18 +95,6 @@ type StepAsk struct {
 	At        string          `json:"at,omitempty"` // RFC3339, UTC
 	// Why is the owner's reasoning: what it weighed, and what it recommends.
 	Why string `json:"why,omitempty"`
-
-	// The ask's discussion (PlanFork): Fork is the session forked from the
-	// owner at the ask, Work the ask's working copy (that session's folder:
-	// the document and the images, which the fork may revise). Rev counts
-	// the revisions (0: as asked); with Rev > 0, DocText and Picks are the
-	// working copy's, Original the document as asked and OriginalPicks the
-	// images' names as asked. An answer is on the version shown.
-	Fork          string   `json:"fork,omitempty"`
-	Work          string   `json:"work,omitempty"`
-	Rev           int      `json:"rev,omitempty"`
-	Original      string   `json:"original,omitempty"`
-	OriginalPicks []string `json:"original_picks,omitempty"`
 
 	// Outbox: an outbox ask's item (Kind AskOutbox).
 	Outbox *OutboxItem `json:"outbox,omitempty"`
@@ -228,14 +233,14 @@ type OpenPlanXNeed struct {
 }
 
 // PlanAnswer is the person's answer to the open ask ID, from a client.
-// By kind: answer, Choice (an option's label) or Note (their own words),
-// or both; approve, Approve true (a Note optional); choose, Pick (an index
-// into Picks), a Note optional; text, Note; outbox, Approve true; clarify,
+// By kind: choose, Choice (an option's label) or Note (their own words),
+// or both, or for images Pick (an index into Picks), a Note optional;
+// approve, Approve true (a Note optional); outbox, Approve true; clarify,
 // Choice (a reading) or Note (their own), or Ask (someone to ask: the
-// requester, or a name). Any kind may be rejected instead: Reject (or
-// Approve false), with a Note for the reason or none. dund records it on
-// the step through the engine, sends the session the answer as a message
-// (which wakes it), and the ask is gone.
+// requester, or a name); one with no readings, Note. Any kind may be
+// rejected instead: Reject (or Approve false), with a Note for the reason
+// or none. The host records it on the step through the engine, sends the
+// session the answer as a message (which wakes it), and the ask is gone.
 type PlanAnswer struct {
 	ID      string `json:"id"`
 	Choice  string `json:"choice,omitempty"`
@@ -254,35 +259,6 @@ type PlanAnswer struct {
 	Item string `json:"item,omitempty"`
 	Text string `json:"text,omitempty"`
 	Rev  int    `json:"rev,omitempty"`
-	// Dry: say what the answer would send, send nothing (the fork's dunctl
-	// plan answer shows it to the person to confirm first).
-	Dry bool `json:"dry,omitempty"`
-}
-
-// PlanFork asks dund for the discussion of ask ID: a session forked from
-// the owner's conversation at the moment of the ask, working in the ask's
-// working copy. One per ask: asked again, the same session.
-type PlanFork struct {
-	ID string `json:"id"`
-}
-
-// PlanForked answers PlanFork.
-type PlanForked struct {
-	Session   string `json:"fork"` // "session" is the envelope's
-	Name      string `json:"name,omitempty"`
-	Workspace string `json:"workspace"`
-}
-
-// AskForkState is the fork's sidecar (<session>.askfork.json), written by
-// dund before its engine starts: which ask it discusses, for whom. Its
-// engine confines it (harness/askfork.go): bash runs only some dunctl
-// verbs, writes stay in its folder (the working copy), and dunctl plan
-// answer goes to the person to confirm.
-type AskForkState struct {
-	Ask   string `json:"ask"`
-	Owner string `json:"owner"` // the owner session's id
-	Step  string `json:"step"`
-	Work  string `json:"work"`
 }
 
 // PlanAnswered answers PlanAnswer: the line the session was sent.

@@ -326,12 +326,6 @@ type planParams struct {
 	Picks     []string `json:"picks"`
 	Kind      string   `json:"kind"`
 	Why       string   `json:"why"`
-	// plan answer (askfork.go): an ask's discussion answering for the person.
-	Choice  string `json:"choice"`
-	Pick    string `json:"pick"`
-	Approve bool   `json:"approve"`
-	Changes bool   `json:"changes"`
-	Note    string `json:"note"`
 	// CheckTimeout bounds plan.close's done-when check (a Go duration or seconds).
 	CheckTimeout string `json:"check_timeout"`
 	// ctx is the request's: it ends when the client goes (not from JSON).
@@ -467,10 +461,6 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		return h.PlanAsk(p.ctx, PlanAskOpts{Step: p.ID, Question: p.Question, Options: p.Options, Details: p.Details,
 			Recommend: p.Recommend, Doc: p.Doc, Picks: p.Picks, Kind: p.Kind, Why: p.Why})
 	})
-	srv.Handle("plan.answer", plan(func(h *Harness, p planParams) (string, error) {
-		raw, _ := json.Marshal(planAnswerParams{Choice: p.Choice, Pick: p.Pick, Approve: p.Approve, Changes: p.Changes, Note: p.Note})
-		return h.planAnswerHandler(p.ctx, raw)
-	}))
 	srv.Handle("plan.ask", func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
 		if c.Role == ctl.RoleChild {
 			return nil, errPlanAskChild // its own words, not parentOnly's (planask.go)

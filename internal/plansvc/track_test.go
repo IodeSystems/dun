@@ -24,7 +24,7 @@ func TestStepMove(t *testing.T) {
 		{"done", node(taskgraph.Done, nil, ""), "", false, ""},
 		{"dropped", node(taskgraph.Dropped, nil, ""), "", false, ""},
 		{"an ask", node(taskgraph.Blocked, map[string]string{planfile.MetaBlockedBy: "you"}, ""), proto.AskApprove, false, proto.MoveYou},
-		{"an ask on an open step", node(taskgraph.Todo, nil, ""), proto.AskAnswer, true, proto.MoveYou},
+		{"an ask on an open step", node(taskgraph.Todo, nil, ""), proto.AskChoose, true, proto.MoveYou},
 		{"blocked on you", node(taskgraph.Blocked, map[string]string{planfile.MetaBlockedBy: "the person"}, ""), "", false, proto.MoveYou},
 		{"blocked, no one named", node(taskgraph.Blocked, nil, ""), "", false, proto.MoveYou},
 		{"blocked, a child's", node(taskgraph.Blocked, nil, "child 2"), "", false, proto.MoveAgent},
