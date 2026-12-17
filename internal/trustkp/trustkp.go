@@ -14,8 +14,8 @@
 //	          tap as its proof (acpsys.ApproveVerified), so one tap is the
 //	          log's entry (History) and the signature
 //	RP.Check  the system's origins (sysorigin), the log's own check
-//	Notify    trust-events.jsonl (the desk's History of the split key)
-//	          and the desk's push
+//	Notify    keypart's events as they are, in trust-events.jsonl (the
+//	          desk's History of the split key), and the desk's push
 //	Host      this host's id (GET /keys names where part 1 is)
 //
 // Only the primary host serves the ceremonies: the one the system's
@@ -62,19 +62,6 @@ const (
 // SettingSplit.
 func Setting(h *acpsys.Host) *hosttrust.SplitSetting { return hosttrust.SplitOf(h.LogState()) }
 
-// Record is an event of the split key as History shows it: keypart's
-// Event, and the reload failures of this host's own keys.
-type Record struct {
-	At       time.Time `json:"at"`
-	Kind     string    `json:"kind"`
-	Ceremony string    `json:"ceremony,omitempty"`
-	Sub      string    `json:"sub,omitempty"`
-	Name     string    `json:"name,omitempty"`
-	KeyID    string    `json:"key_id,omitempty"`
-	Request  string    `json:"request,omitempty"`
-	Detail   string    `json:"detail,omitempty"`
-}
-
 // Proof is what the log keeps as a tap's approval (Approval.Proof).
 type Proof struct {
 	Keypart    string          `json:"keypart"` // the ceremony
@@ -94,8 +81,8 @@ type Service struct {
 	h    *acpsys.Host
 	home string
 	me   string
-	// Push, set, is given each Record as it is kept (the desk's push).
-	Push func(Record)
+	// Push, set, is given each event as it is kept (the desk's push).
+	Push func(keypart.Event)
 	mu   sync.Mutex // the events file's appends
 }
 
@@ -191,10 +178,12 @@ func (l logKeys) Signing() []trust.SigningKey {
 	return out
 }
 
-// Watch reloads a's keys whenever the system's split key changes (another
-// host split, or the setting came by gossip), and keeps a refused reload
-// as key.reload_failed.
-func (s *Service) Watch(ctx context.Context, a *trust.Authority) {
+// Watch reloads the attached Authority's keys whenever the system's split
+// key changes (another host split, or the setting came by gossip):
+// keypart's Reload, which reports a refused reload as key.reload_failed
+// through Notify. Before an Authority is attached there is nothing to
+// reload (ErrNotAttached), and nothing is reported.
+func (s *Service) Watch(ctx context.Context) {
 	var mu sync.Mutex
 	last := settingBytes(s.h)
 	s.h.OnLogChange(func() {
@@ -208,14 +197,7 @@ func (s *Service) Watch(ctx context.Context, a *trust.Authority) {
 			return
 		}
 		last = now
-		if err := a.ReloadKeys(ctx); err != nil {
-			k := Setting(s.h)
-			r := Record{Kind: keypart.EventReloadFailed, Detail: err.Error()}
-			if k != nil {
-				r.KeyID = k.KeyID
-			}
-			s.keep(r)
-		}
+		_ = s.kp.Reload(ctx) // refused: Notify has key.reload_failed; ErrNotAttached: no Authority here
 	})
 }
 
@@ -248,7 +230,7 @@ var ErrNotPrimary = errors.New("the system's split key is held by another host: 
 
 // Serve serves keypart's route (relative to its mount: /begin,
 // /draft/begin, …) for the device peer, at origin. GET /history is dun's
-// own: this host's Records, newest first, whether it is the primary, and
+// own: this host's events, newest first, whether it is the primary, and
 // the system's split key (hosttrust.SplitSetting) when it has one.
 func (s *Service) Serve(ctx context.Context, peer []byte, origin, method, route string, body []byte) (int, any) {
 	who, err := s.Person(peer, origin)
@@ -325,16 +307,13 @@ func (s *Service) says(c acpsys.Change, a keypart.Approval) error {
 	return fmt.Errorf("%w: a split key here signs root runs and its own proof only, not a %s", keypart.ErrForbidden, a.Kind)
 }
 
+// notify is Config.Notify: the event appended to the events file, as
+// keypart's JSON has it, and pushed.
 func (s *Service) notify(e keypart.Event) {
-	s.keep(Record{At: e.At, Kind: e.Kind, Ceremony: e.Ceremony, Sub: e.Sub, Name: e.Name, KeyID: e.KeyID, Request: e.Request, Detail: e.Detail})
-}
-
-// keep appends r to the events file and pushes it.
-func (s *Service) keep(r Record) {
-	if r.At.IsZero() {
-		r.At = time.Now()
+	if e.At.IsZero() {
+		e.At = time.Now()
 	}
-	b, _ := json.Marshal(r)
+	b, _ := json.Marshal(e)
 	s.mu.Lock()
 	if f, err := os.OpenFile(filepath.Join(s.home, EventsFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 		_, _ = f.Write(append(b, '\n'))
@@ -342,33 +321,33 @@ func (s *Service) keep(r Record) {
 	}
 	s.mu.Unlock()
 	if s.Push != nil {
-		s.Push(r)
+		s.Push(e)
 	}
 }
 
 // maxHistory bounds History's answer.
 const maxHistory = 500
 
-// History is the kept Records, newest first.
-func (s *Service) History() ([]Record, error) {
+// History is the kept events, newest first.
+func (s *Service) History() ([]keypart.Event, error) {
 	f, err := os.Open(filepath.Join(s.home, EventsFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return []Record{}, nil
+		return []keypart.Event{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	var all []Record
+	var all []keypart.Event
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for sc.Scan() {
-		var r Record
+		var r keypart.Event
 		if json.Unmarshal(sc.Bytes(), &r) == nil {
 			all = append(all, r)
 		}
 	}
-	out := make([]Record, 0, min(len(all), maxHistory))
+	out := make([]keypart.Event, 0, min(len(all), maxHistory))
 	for i := len(all) - 1; i >= 0 && len(out) < maxHistory; i-- {
 		out = append(out, all[i])
 	}
@@ -380,7 +359,7 @@ func (s *Service) History() ([]Record, error) {
 type passkeys struct{ h *acpsys.Host }
 
 func (p passkeys) Passkeys(_ context.Context, sub string) ([]keypart.Passkey, error) {
-	_, cred, n, ok := p.h.DevicePasskey(sub)
+	m, cred, n, ok := p.h.DevicePasskey(sub)
 	if !ok || cred == nil {
 		return []keypart.Passkey{}, nil
 	}
@@ -388,7 +367,10 @@ func (p passkeys) Passkeys(_ context.Context, sub string) ([]keypart.Passkey, er
 	if err != nil {
 		return nil, err
 	}
-	return []keypart.Passkey{{Name: "passkey", CredentialID: cred.ID, Key: key, SignCount: n}}, nil
+	// UserID: the desk registers each passkey with the device's Ed25519
+	// key as its WebAuthn user ID (passkey.ts makePasskey), not keypart's
+	// UserID(sub): the handle a tap sends is that key.
+	return []keypart.Passkey{{Name: "passkey", CredentialID: cred.ID, Key: key, SignCount: n, UserID: m.Key}}, nil
 }
 
 func (p passkeys) Used(_ context.Context, sub string, credID []byte, count uint32, _ time.Time) error {

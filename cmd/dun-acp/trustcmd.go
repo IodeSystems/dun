@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/user"
 
+	"github.com/iodesystems/agentkit/trust/keypart"
 	"github.com/iodesystems/dun/internal/acpgw"
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/hosttrust"
@@ -106,7 +107,7 @@ func enableKeypart(ctx context.Context, dir string, s *acpgw.Server, h *acpsys.H
 		return nil
 	}
 	context.AfterFunc(ctx, func() { _ = kp.Close() })
-	kp.Push = func(r trustkp.Record) { s.PushTrust(r) }
+	kp.Push = func(e keypart.Event) { s.PushTrust(e) }
 	return kp
 }
 
@@ -127,7 +128,7 @@ func enableTrust(ctx context.Context, dir string, s *acpgw.Server, h *acpsys.Hos
 	context.AfterFunc(ctx, func() { _ = svc.Close() })
 	if kp != nil {
 		kp.Keypart().Attach(svc.Authority())
-		kp.Watch(ctx, svc.Authority())
+		kp.Watch(ctx)
 	}
 	subject := hosttrust.Subject(h.Keys.SignPub())
 	svc.Approved = func(id, sha string, device []byte) bool {

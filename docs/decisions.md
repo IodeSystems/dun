@@ -8548,7 +8548,7 @@ Still open:
 ## The split key: agentkit's keypart in dun-acp (2026-12-16)
 
 docs/dun-acp.md "Split-key signing"; aw4 i_1m9zsy82t3cqk03tn4ctm9
-(desktrust4-7), against agentkit dev 5ea0fbc. Carl: the split key's part
+(desktrust4-7), against agentkit dev 5ea0fbc, then 8050edc. Carl: the split key's part
 lives on the primary system host, and the trust web experience runs from
 dun-acp and is locally hosted; dun-acp only mounts keypart and implements
 its hooks, and the logic is agentkit's.
@@ -8592,22 +8592,35 @@ its hooks, and the logic is agentkit's.
   sees every other `/_sys/` body. A split carries part 1, and an unlock
   carries a wrap.
 - **History is dun's.** keypart keeps no history, so each event goes to
-  `trust-events.jsonl` and to the desk's push. A tap whose round never
+  `trust-events.jsonl`, as keypart's `Event` JSON is (8050edc tags it), and
+  to the desk's push. The History's words need nothing Event does not
+  carry. A tap whose round never
   signed reads "approved, not signed": the log has the approval, and trust
   needs both halves, so nothing ran.
-- **userHandle is dropped by the desk.** dun's passkeys were created with
-  the device's key as their WebAuthn user ID, but keypart asks
-  go-webauthn to match `UserID(sub)`. A tap that sends its handle is
-  refused ("User handle and User ID do not match"). The handle is
-  optional, and the allowed credential already names the person, so the
-  desk drops it, as it drops the PRF results. This is reported to agentkit
-  (a `Passkey` user ID).
+- **The passkey's user ID is the device's key.** dun's passkeys were
+  created with the device's key as their WebAuthn user ID, not keypart's
+  `UserID(sub)`. At 5ea0fbc that refused every tap that sent its handle,
+  and the desk dropped it. agentkit 8050edc added `Passkey.UserID`; dun's
+  PasskeySource sets it, and the handle goes as the passkey gives it.
+- **Reloads are keypart's.** `trustkp.Watch` calls `kp.Reload` when the
+  log's setting changes, so a refused reload is keypart's own
+  `key.reload_failed`. Before an Authority is attached (`ErrNotAttached`),
+  there is nothing to reload, and nothing is reported.
+- **Part 2 on the device is PRF-sealed only.** It uses keypart's device
+  record v1, mode `prf`. Mode `device` keeps a browser key that a copy of
+  the profile carries, so it is not offered. A passkey without PRF keeps
+  part 2 in the person's password manager, like part 3, and each approval
+  asks for it.
+- **Part 3 is shown once, as text.** A password manager, the downloaded
+  file, or a printout: whatever the person keeps off this device. keypart
+  defines the text (`trust-part-v1.`) and nothing more. dun stores no copy.
+- **Delivery waits out the gossip.** The approval is approved at the
+  primary, and the owning host checks its own log, so the desk retries
+  `/host/trust/approve` while it answers "no approval" (up to five tries,
+  waiting 1 to 4 seconds).
 
-Not built yet, in the desk: setting up the split, sealing part 2 under
-the PRF, offering part 3, and approving a split-key run end to end. The
-Go side for all of these is built and tested. Secrets exposure has
-nothing to show here: a run is given no secret, and agentkit reports no
-exposures.
+Secrets exposure has nothing to show here: a run is given no secret, and
+agentkit reports no exposures.
 
 ## RAG behind one interface: a port or raglit (Carl 2026-12-16)
 

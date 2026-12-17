@@ -26,10 +26,9 @@ import (
 
 type fixture struct {
 	t *testing.T
-	// userID is the passkey's WebAuthn user ID (default keypart's
-	// UserID(sub)); strip drops the assertion's userHandle (the desk's).
+	// userID, set, is the passkey's WebAuthn user ID instead of dun's
+	// (the device's key, as the desk's makePasskey registers it).
 	userID []byte
-	strip  bool
 	now    time.Time
 	secret []byte
 	sign   ed25519.PrivateKey
@@ -108,9 +107,9 @@ func newFixture(t *testing.T, opts ...func(*fixture)) *fixture {
 	label := h.Label()
 	f.origin = "http://" + label + ".localhost:7477"
 	f.auth = keyparttest.New(label+".localhost", f.origin)
-	uid := keypart.UserID(acpsys.HostID(pub))
+	uid := []byte(pub) // the desk's makePasskey: user.id is the device's key
 	if f.userID != nil {
-		uid = pub // the desk's makePasskey: user.id is the device's key
+		uid = f.userID
 	}
 	cid, key, err := f.auth.NewCredential(uid)
 	if err != nil {
@@ -140,12 +139,6 @@ func (s serve) call(route string, in, out any) error {
 }
 
 func (s serve) Unlock(in keypart.UnlockIn) (o keypart.UnlockOut, err error) {
-	if s.f.strip {
-		var a map[string]any
-		_ = json.Unmarshal(in.Assertion, &a)
-		delete(a["response"].(map[string]any), "userHandle")
-		in.Assertion, _ = json.Marshal(a)
-	}
 	return o, s.call("/unlock", in, &o)
 }
 
@@ -323,28 +316,30 @@ func TestAnotherHostsSplitIsLearnedFromTheLog(t *testing.T) {
 	}
 }
 
-// dun's passkeys carry the device's key as their WebAuthn user ID, not
-// keypart's UserID(sub): a tap that sends its userHandle is refused, so
-// the desk drops it (it is optional: the allowed credential names the
-// person).
-func TestADunPasskeyTapsWithoutItsUserHandle(t *testing.T) {
-	f := newFixture(t, func(f *fixture) { f.userID = []byte{1} })
-	pub, host, parts, _ := keypart.Deal(nil, [8]byte{7})
-	v, _ := json.Marshal(hosttrust.SplitSetting{Host: acpsys.HostID(f.h.Keys.SignPub()), KeyID: pub.KeyID(), Group: pub.Group})
-	begin := func() keypart.BeginOut {
+// dun's passkeys carry the device's key as their WebAuthn user ID
+// (Passkey.UserID): the tap sends that handle and it is taken; a handle
+// that is not the device's key is refused.
+func TestADunPasskeyTapsWithItsUserHandle(t *testing.T) {
+	split := func(f *fixture) error {
+		pub, host, parts, _ := keypart.Deal(nil, [8]byte{7})
+		v, _ := json.Marshal(hosttrust.SplitSetting{Host: acpsys.HostID(f.h.Keys.SignPub()), KeyID: pub.KeyID(), Group: pub.Group})
 		ref := hex.EncodeToString(f.propose(acpsys.DraftRequest{Op: acpsys.OpSet, Subject: hosttrust.SettingSplit, Value: v}))
 		var out keypart.BeginOut
 		if err := (serve{f}).call("/split", keypart.SplitIn{Mode: keypart.ModeGenerate, Public: pub, Part1: host.Secret(), Ref: ref}, &out); err != nil {
 			t.Fatal(err)
 		}
-		return out
+		if !strings.Contains(string(out.Assertion), "allowCredentials") {
+			t.Fatalf("options %s", out.Assertion)
+		}
+		dev := keyparttest.Device{Auth: f.auth, Part: parts[0]}
+		_, err := dev.Finish(serve{f}, out)
+		return err
 	}
-	dev := keyparttest.Device{Auth: f.auth, Part: parts[0]}
-	if _, err := dev.Finish(serve{f}, begin()); err == nil || !strings.Contains(err.Error(), "User handle") {
-		t.Fatalf("with its userHandle: %v", err)
+	if err := split(newFixture(t)); err != nil {
+		t.Fatalf("with the device key's handle: %v", err)
 	}
-	f.strip = true
-	if done, err := dev.Finish(serve{f}, begin()); err != nil || done.State != keypart.StateTested {
-		t.Fatalf("without: %+v %v", done, err)
+	f := newFixture(t, func(f *fixture) { f.userID = keypart.UserID(acpsys.HostID(f.sign.Public().(ed25519.PublicKey))) })
+	if err := split(f); err == nil || !strings.Contains(err.Error(), "User handle") {
+		t.Fatalf("with another handle: %v", err)
 	}
 }

@@ -84,14 +84,14 @@ describe("keypart's ceremony client", () => {
     expect(ed25519.verify(sig, msg, fromB64(d.public.commitments[0]))).toBe(true);
   });
 
-  it("Unlock's assertion carries no PRF results and no userHandle", () => {
+  it("Unlock's assertion carries no PRF results, and the userHandle as the passkey gave it", () => {
     const a = forUnlock({
       id: "abc",
       rawId: "abc",
       type: "public-key",
       response: { clientDataJSON: "cd", authenticatorData: "ad", signature: "sig", userHandle: "dev" },
     });
-    expect(a).toEqual({ id: "abc", rawId: "abc", type: "public-key", response: { clientDataJSON: "cd", authenticatorData: "ad", signature: "sig" }, clientExtensionResults: {} });
+    expect(a).toEqual({ id: "abc", rawId: "abc", type: "public-key", response: { clientDataJSON: "cd", authenticatorData: "ad", signature: "sig", userHandle: "dev" }, clientExtensionResults: {} });
   });
 });
 

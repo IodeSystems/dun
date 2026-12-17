@@ -46,7 +46,8 @@ function fakeHost() {
         return begin("draft", concat(utf8(body.domain), fromB64(body.canon)), body.ref, { domain: body.domain, canon: body.canon });
       case "/unlock": {
         const c = h.cers.get(body.ceremony);
-        if (body.assertion.response.userHandle || body.assertion.clientExtensionResults?.prf) throw new Error("strip the prf results");
+        if (body.assertion.clientExtensionResults?.prf) throw new Error("strip the prf results");
+        if (body.assertion.response.userHandle !== "ZGV2aWNl") throw new Error("User handle and User ID do not match");
         c.unlocked = true;
         const made = !h.wrapMade;
         h.wrapMade = true;
@@ -73,7 +74,7 @@ function fakeHost() {
 /** A software passkey's tap: checks the challenge binds what was begun, answers the PRF when asked. */
 const softTap = (prf: boolean) => async (out: BeginOut, ask?: boolean) => {
   expect(out.assertion.publicKey.challenge).toBe(b64url(await challengeOf(out)));
-  return { assertion: { id: "Y3JlZA", rawId: "Y3JlZA", type: "public-key", response: { clientDataJSON: "", authenticatorData: "", signature: "" }, clientExtensionResults: {} }, prf: prf && ask ? PRF : undefined };
+  return { assertion: { id: "Y3JlZA", rawId: "Y3JlZA", type: "public-key", response: { clientDataJSON: "", authenticatorData: "", signature: "", userHandle: "ZGV2aWNl" }, clientExtensionResults: {} }, prf: prf && ask ? PRF : undefined };
 };
 
 function deps(h: any, prf = true): FlowDeps {

@@ -149,14 +149,14 @@ export function signRound(part: Part, pub: PublicJSON, host: Commitment, msg: Ui
 }
 
 /**
- * The assertion as Unlock takes it: WebAuthn's JSON form (base64url),
- * with the PRF results REMOVED (the PRF output never leaves the device)
- * and the userHandle dropped (dun's passkeys carry the device's key as
- * their user ID, not keypart's: the allowed credential names the person).
+ * The assertion as Unlock takes it: WebAuthn's JSON form (base64url), with
+ * the PRF results REMOVED (the PRF output never leaves the device). The
+ * userHandle goes as the passkey gave it: the device's key, which the host
+ * registered it with (keypart's Passkey.UserID).
  */
 export function forUnlock(c: { id: string; rawId: string; type: string; response: Record<string, string> }): any {
   const response: Record<string, string> = {};
-  for (const k of ["clientDataJSON", "authenticatorData", "signature"]) response[k] = c.response[k];
+  for (const k of ["clientDataJSON", "authenticatorData", "signature", "userHandle"]) if (c.response[k]) response[k] = c.response[k];
   return { id: c.id, rawId: c.rawId, type: c.type, response, clientExtensionResults: {} };
 }
 
@@ -183,7 +183,12 @@ export async function tap(out: BeginOut, prf = false): Promise<{ assertion: any;
       id: c.id,
       rawId: b64url(new Uint8Array(c.rawId)),
       type: c.type,
-      response: { clientDataJSON: b64url(new Uint8Array(r.clientDataJSON)), authenticatorData: b64url(new Uint8Array(r.authenticatorData)), signature: b64url(new Uint8Array(r.signature)) },
+      response: {
+        clientDataJSON: b64url(new Uint8Array(r.clientDataJSON)),
+        authenticatorData: b64url(new Uint8Array(r.authenticatorData)),
+        signature: b64url(new Uint8Array(r.signature)),
+        userHandle: r.userHandle ? b64url(new Uint8Array(r.userHandle)) : "",
+      },
     }),
     prf: first ? own(new Uint8Array(first)) : undefined,
   };

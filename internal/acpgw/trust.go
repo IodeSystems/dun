@@ -210,7 +210,7 @@ func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// noteTrust is the split key's push: {host, event} (trustkp.Record), to
+// noteTrust is the split key's push: {host, event} (keypart.Event), to
 // the desks that asked for the pushes (as noteSessions).
 const noteTrust = "_dunacp/trust"
 

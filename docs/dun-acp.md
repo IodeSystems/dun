@@ -5775,7 +5775,7 @@ renamed `.imported` (kept, not deleted).
 
 ### Split-key signing
 
-The system's split key (agentkit's `trust/keypart`, dev 5ea0fbc, a nested
+The system's split key (agentkit's `trust/keypart`, dev 8050edc, a nested
 module; aw4 i_1m9zsy82t3cqk03tn4ctm9): FROST-ED25519-SHA512-v1, 2 of 3.
 Part 1 is on the system's **primary host**, part 2 on the person's device
 (sealed under its passkey's PRF), part 3 is the backup. Root runs are
@@ -5802,7 +5802,8 @@ hooks (`internal/trustkp`):
   the split's proof names the `trust.keypart` setting (this host, this
   key). Anything else is refused at the tap.
 - **RP.Check**: the log's own origin check (sysorigin).
-- **Notify**: each event is kept in `trust-events.jsonl` and pushed to the
+- **Notify**: each event is kept in `trust-events.jsonl`, as keypart's
+  `Event` JSON is, and pushed to the
   desks as `_dunacp/trust` `{host, event}`.
 - **Host**: this host's id.
 
@@ -5835,8 +5836,8 @@ and an unlock carries a wrap.
   (with the approving device). That host checks that its log has the
   approval, which arrives by gossip. Its Authority has the split key from
   the log's setting, as an external signer, and reloads its keys when the
-  setting changes (`trustkp.Watch`). A refused reload is kept as
-  `key.reload_failed`.
+  setting changes (`trustkp.Watch`, keypart's `Reload`). A refused
+  reload is keypart's `key.reload_failed`, through Notify.
 - **Root's pin.** Moving root runs to the split key is a re-link
   (`trust-setup.sh --link-only`). It writes `trust.json`'s `split` and an
   `exec-link.json` that pins the split key alone. The gateway reads
@@ -5848,18 +5849,40 @@ and an unlock carries a wrap.
   SHA-256 of the comment, SHA-256 of the ref, the host's commitment and
   the nonce; an empty comment or ref hashes as SHA-256(""). The client
   signs the device's FROST round with `@noble/curves`, and drops the PRF
-  results and the `userHandle` before Unlock. dun's passkeys carry the
-  device's key as their WebAuthn user ID, not keypart's `UserID(sub)`, and
-  go-webauthn refuses a differing handle. It is checked against keypart's
+  results before Unlock. dun's passkeys carry the device's key as their
+  WebAuthn user ID, which the PasskeySource gives keypart
+  (`Passkey.UserID`), so the tap's `userHandle` goes as it is. It is
+  checked against keypart's
   `client_vectors.json`, copied to `desk/src/relay/testdata/`. New
   passkeys ask for PRF at creation (`extensions: {prf: {}}`).
 - **Security → Trust** says whether root runs here are the split key's,
   that a run is given no secret, and the split key's History. A tap whose
   round never signed reads "approved, not signed".
+- **Setting up the split** (`relay/keypartflow.ts` `setUpSplit`): while
+  the system has none, Trust offers "Set up the split key…" (Cancel,
+  Split). The device deals 2-of-3, proposes the `trust.keypart` setting
+  at this host (which becomes the primary), hands it part 1 (`/split`,
+  ref the proposal), and runs the proof. The one tap approves the
+  setting and seals part 2 here: keypart's device record v1 (trust's
+  device.mjs), mode `prf`, AES-256-GCM under HKDF-SHA256(the passkey's
+  PRF output ‖ the host's wrap), in localStorage
+  `dun.keypart.part.<minisign id>`. Part 3, as its `trust-part-v1.` text,
+  is shown once, to keep off this device: in a password manager, or the
+  downloaded file kept somewhere safe or printed (Done, Download part 3).
+  A passkey with no PRF keeps nothing here; part 2 is then shown too, to
+  keep the same way. The device-key fallback (mode `device`) is not
+  offered.
+- **Approving a split-key run** (`approveWithSplit`): the window shows the
+  run with Refuse and Approve. One tap: the run's approval is proposed at
+  the primary, `/draft/begin` starts with the proposal as ref, and the
+  device checks that the ceremony is that draft. The tap opens the sealed
+  part. With no copy here, the window asks for part 2 or 3 pasted from
+  the backup, and seals it for next time. The round is signed, and the
+  signature is delivered to the owning host's `/host/trust/approve`,
+  retried while gossip brings the approval (409, up to five tries).
+- **Re-linking.** A host whose root is not pinned to the split key yet
+  shows the system's key and the re-link command with Copy.
 
-Not built in the desk yet: setting up the split (deal on the device,
-seal part 2, offer part 3, the proof), and approving a split-key run
-(propose at the primary, `/draft/begin`, the round, the delivery).
 Secrets exposure has nothing to show: a run here is given no secret, and
 agentkit's API reports no other exposure.
 
