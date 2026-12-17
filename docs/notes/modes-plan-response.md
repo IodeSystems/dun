@@ -32,3 +32,24 @@ watches and the outbox landed, so some of its citations are out of date.
 - **One budget.** Turns, wall time and cost in one budget per plan and per
   session. It replaces `until plan turns N` and the per-model spend budget
   from the aw4 rescue.
+
+## Carl's calls (2026-12-17)
+
+- **tasksvc folds into plansvc.** One package for both hosts, one
+  vocabulary. dunctl task, /task and the word "task" as a kind go.
+- **A step lifts out with `track: <title>`.** The step shows as its own
+  tracked item in the overview, under that short title, by whose it is:
+  yours, someone's, checking, scheduled or the agent's. Agent work is
+  orthogonal: `delegate:` still gives the step an owner session, and a
+  delegated step is tracked by default under its step title. A
+  conversation keeps one plan; independent work is tracked steps, not new
+  plans.
+- **Tracked steps nest under their session in the side bar.** The session
+  row gets a collapsible tree of its tracked steps, with a nested step's
+  own tracked steps under it. It starts closed, per the desk rule that
+  nothing auto-expands; a count on the row shows what is inside.
+  - Clicking a tracked item opens the chat of the sub-agent that works it
+    (its owner session, or the engine child's stream when it is one).
+  - A step nobody works opens its place in the plan.
+  - This needs the desk to view one child's stream. Today the desk shows
+    an owner's session whole.
