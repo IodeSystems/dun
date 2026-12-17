@@ -152,6 +152,61 @@ func TestGatewayOp(t *testing.T) {
 	}
 }
 
+// TestGlobalConfigFallback is the composition test for the no-own-config
+// fallback: a global model config set on the host governs a dun whose own
+// config names no model; a dun with a model of its own never consults it;
+// no global file changes nothing.
+func TestGlobalConfigFallback(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+
+	g := GlobalModel{URL: "https://gw.example.com/v1", Key: "sk-global", Model: "global-model"}
+	if err := SaveGlobalModel(g); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(GlobalPath()); err != nil {
+		t.Fatal(err)
+	} else if perm := st.Mode().Perm(); perm != 0o600 {
+		t.Errorf("global-model perms = %v, want 0600", perm)
+	}
+
+	// A dun with no config of its own runs under the global one.
+	c := LoadConfig()
+	if c.Model != g.Model || c.URL != g.URL || c.Key != g.Key {
+		t.Fatalf("no-own-config dun did not adopt the global config: %+v", c)
+	}
+	if r := c.Resolve(FacetMain, nil, nil); !r.On() || r.Model != g.Model || r.URL != g.URL || r.Key != g.Key {
+		t.Fatalf("main role not on the global provider: %+v", r)
+	}
+
+	// A dun with a model of its own never consults the global config.
+	own := DunConfig{Model: "own-model", URL: "https://own.example.com/v1", Key: "sk-own"}
+	if err := SaveConfig(own); err != nil {
+		t.Fatal(err)
+	}
+	if c := LoadConfig(); c.Model != own.Model || c.URL != own.URL || c.Key != own.Key {
+		t.Fatalf("own config consulted the global one: %+v", c)
+	}
+
+	// No global file changes nothing.
+	if err := os.Remove(GlobalPath()); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveConfig(DunConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	if c := LoadConfig(); !reflect.DeepEqual(c, DunConfig{}) {
+		t.Fatalf("no global file changed the config: %+v", c)
+	}
+
+	// A corrupt global file is ignored, not fatal.
+	if err := os.WriteFile(GlobalPath(), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c := LoadConfig(); !reflect.DeepEqual(c, DunConfig{}) {
+		t.Fatalf("corrupt global file changed the config: %+v", c)
+	}
+}
+
 // A sharing owner's model list carries its answer per model (dun_zdr,
 // dun_blessed): kept as the list's facts, as a gateway's zdr is.
 func TestOwnersModelListMarks(t *testing.T) {

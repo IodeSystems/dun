@@ -742,12 +742,89 @@ func ConfigPath() string { return filepath.Join(DunHome(), "config.json") }
 // LoadConfig reads the saved config; a missing/corrupt file yields a zero config.
 func LoadConfig() DunConfig { return LoadConfigFile(ConfigPath()) }
 
+// GlobalModel is the host's model config set from the desk: the provider
+// every dun on this host runs under when its own config names no model of
+// its own. It holds no provider list or facets — only the one endpoint and
+// the model to run on it.
+type GlobalModel struct {
+	URL   string `json:"url,omitempty"`
+	Key   string `json:"key,omitempty"`
+	Model string `json:"model,omitempty"`
+}
+
+// GlobalPath is $DUN_HOME/global-model.json, beside config.json and held to
+// the same discipline: 0600, the key is secret.
+func GlobalPath() string { return filepath.Join(DunHome(), "global-model.json") }
+
+func globalModelPathOf(home string) string { return filepath.Join(home, "global-model.json") }
+
+// SaveGlobalModel writes the host's global model config, 0600 (a WriteFile
+// mode is for a new file only, so an older one is chmodded too — the same
+// note as SaveConfig).
+func SaveGlobalModel(g GlobalModel) error {
+	if err := os.MkdirAll(DunHome(), 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(g, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(GlobalPath(), append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(GlobalPath(), 0o600)
+}
+
+// LoadGlobalModel reads the host's global model config. No file (or one
+// that names no model) is no global config, and never an error: the
+// fallback changes nothing when there is nothing to fall back to.
+func LoadGlobalModel() GlobalModel {
+	g, _ := loadGlobalModel(GlobalPath())
+	return g
+}
+
+func loadGlobalModel(path string) (GlobalModel, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return GlobalModel{}, false
+	}
+	var g GlobalModel
+	if json.Unmarshal(b, &g) != nil {
+		return GlobalModel{}, false
+	}
+	if strings.TrimSpace(g.Model) == "" {
+		return GlobalModel{}, false
+	}
+	return g, true
+}
+
+// adoptGlobalModel is the no-own-config fallback: a config with no model of
+// its own (the predicate dunModelStatus already uses — a trimmed c.Model)
+// runs under the host's global model config instead. A config with its own
+// model never consults it; no global file changes nothing. The read is in
+// the one place every dun consumer goes through, so this is true for duns
+// the gateway did not spawn too.
+func (c *DunConfig) adoptGlobalModel(home string) {
+	if strings.TrimSpace(c.Model) != "" {
+		return
+	}
+	g, ok := loadGlobalModel(globalModelPathOf(home))
+	if !ok {
+		return
+	}
+	c.URL = strings.TrimRight(g.URL, "/")
+	c.Key = g.Key
+	c.Model = g.Model
+	c.Provider = HostName(g.URL)
+}
+
 // LoadConfigFile is LoadConfig for the config at path (dund serve --home).
 func LoadConfigFile(path string) DunConfig {
 	var c DunConfig
 	if b, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(b, &c)
 	}
+	c.adoptGlobalModel(homeOf(path))
 	c.canonTiers()      // old tier names (fast, work, think) as the new
 	c.canonMainEffort() // a legacy facets.main.effort word as a scale point (tiers.go)
 	c.resolvePeers(homeOf(path))
