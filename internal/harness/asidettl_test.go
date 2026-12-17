@@ -39,13 +39,15 @@ func TestAside_KeyReplaces(t *testing.T) {
 // the driver: an agent asleep on a silent job is woken to decide.
 func TestAside_EscalatesAndWakes(t *testing.T) {
 	h := newNoteHarness(t)
-	h.AsideWith("exec #1 quiet for 5m", AsideOpts{Key: "job:1:quiet", EscalateAfter: 20 * time.Millisecond})
+	// 500ms, not 20: the check below must run before the escalation, and on
+	// a loaded CI runner 20ms passed first (dev c791ae98, 2026-12-17).
+	h.AsideWith("exec #1 quiet for 5m", AsideOpts{Key: "job:1:quiet", EscalateAfter: 500 * time.Millisecond})
 	if h.Pending() != 0 {
 		t.Fatal("an aside counted as pending before it escalated")
 	}
 	select {
 	case <-h.wake:
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("the escalated aside did not wake the driver")
 	}
 	if _, n := kinds(h); len(n) != 1 || h.Pending() != 1 {
