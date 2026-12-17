@@ -72,3 +72,30 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .plCtxList .plMark.you { color: var(--wait); }
 .plCtxFiles { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .plCtxBody, .plCtxWhy { font-size: var(--fs-sm); }
+
+/* watches and living artifacts (Living.tsx): a line each, opened in place */
+.plSubQuiet { color: var(--muted); }
+.lvList { list-style: none; margin: 0; padding: 0; }
+.lvItem { padding: 3px 0; }
+.lvLine { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; font-size: var(--fs-md); }
+.lvName { border: 0; padding: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lvName:hover { background: transparent; color: var(--accent); }
+.lvMode, .lvState { font-size: var(--fs-sm); color: var(--faint); white-space: nowrap; }
+.lvItem.bad .lvState, .lvNote.bad, .plLink.bad { color: var(--wait); }
+.lvOpen { margin: var(--sp-2) 0 var(--sp-4) var(--sp-3); }
+.lvNote { margin: var(--sp-1) 0; font-size: var(--fs-sm); color: var(--muted); }
+.lvLabel { display: block; margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-xs); color: var(--faint); }
+.lvText { margin: 0 0 var(--sp-2); padding: 0; white-space: pre-wrap; word-break: break-word; font-size: var(--fs-sm); color: var(--text-2); background: transparent; max-height: 28em; overflow: auto; }
+.lvErr { color: var(--wait); }
+.lvFields { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); color: var(--text-2); background: transparent; white-space: pre-wrap; }
+.lvDoc { max-height: 40em; overflow: auto; }
+.lvImg { max-width: 100%; max-height: 32em; }
+.lvRuns { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); }
+.lvRuns .plLink { color: var(--text-2); }
+.lvActs { margin-top: var(--sp-2); }
+.lvQuiet { border: 0; background: transparent; color: var(--muted); padding: var(--sp-1) var(--sp-1); }
+.lvQuiet:hover { background: transparent; color: var(--text); }
+.lvEdit textarea { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.plWatch { list-style: none; padding: 0 0 3px calc(16px + 2.5ch + 2 * var(--sp-2)); }
+.plWatch .lvName { color: var(--muted); font-size: var(--fs-sm); }
+.plWatch .plLink { font-size: var(--fs-sm); }

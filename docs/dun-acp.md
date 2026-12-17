@@ -1566,6 +1566,41 @@ across hosts as it does sessions.
   (a session's chat by key), `artifact/ArtifactView` (the layout), and
   `plans/AskAnswerBar` on top.
 
+### Watches and artifacts in the desk
+
+(aw4 i_1ma185xtk7tts6v1s18sft; docs/sessions.md "Watches and artifacts";
+`desk/src/plans/living.ts`, `Living.tsx`.)
+
+- **Routes** (`internal/acpgw/living.go`, each also at `/h/<host>/…`; a
+  dund session's go to dund as `plan_live`): `GET /plans/living?session=`
+  (the plan's items), `GET /plans/living/item?session=&key=`, `GET
+  /plans/living/file?session=&key=` (the artifact's file: an image by its
+  type, else text, sandboxed), `POST /plans/living/poke {session, key}`
+  (run it now), `GET /plans/living/runs` (the history), `GET
+  /plans/living/run?…&n=` (entry n's output), `GET /plans/living/script`
+  (the script's text) and `POST` the same `{session, key, text}` (the
+  person's edit), `POST /plans/living/pause {session, key, paused}`, `POST
+  /plans/living/raw {session, key, text, version}` (409 when the file
+  moved on from version). The key is a step's watch `step-N`, a plan's
+  `watch-N`, an artifact's file name.
+- **The plan view** lists the artifacts under the steps under "Kept
+  current", one line each: the name, what keeps it (its script, dun, by
+  hand), and when it last ran or changed. Nothing opens by itself. A
+  pinned one shows open, first. A step's watch is a quiet line under its
+  step: when it was checked, when it last changed, Check now.
+- **Opened**, an artifact renders (markdown, a mermaid diagram, an image,
+  text) and is read again when its version moves; the view polls every
+  5 s, every second while one runs. Under it: Definition, Edit script,
+  Pause or Resume, Discuss (the owner's session), Pin, and on the right
+  Run now (a watch: Check now; a raw one: Edit). A scripted one says that
+  its script writes it, and says so louder when it was edited by hand.
+- **Definition**: its fields as written, its script's text, its triggers
+  and the next run, the last run (time, exit, error, stderr), and the
+  history; an entry shows the artifact as it was then, with Back to now.
+- **Edit script** and a raw **Edit** open in place, Cancel then Save. A
+  raw save sends the version it was read at; a conflict says to open it
+  again.
+
 ### Diagrams and highlighting
 
 Carl 2026-12-11: "Mermaid diagrams, code snippet hilighting?"

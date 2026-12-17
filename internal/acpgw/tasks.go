@@ -143,6 +143,8 @@ type taskHub struct {
 	// end) or for its next prompt (one that needs no action): one message
 	// each time (Tell).
 	notices plansvc.Inbox
+	// live runs the plans' watches and artifacts (living.go).
+	lives *plansvc.Live
 
 	mu     sync.Mutex
 	svcs   map[string]*plansvc.Service
@@ -192,6 +194,7 @@ func (h *taskHub) open() {
 		h.watch = w
 		w.Errors = h.planErrors
 	}
+	h.lives = h.newLive() // living.go
 	h.asks = tasksvc.OpenAsks(h.state, h.dir)
 	h.asks.Prefix = askPrefix
 	knobs := h.knobs
@@ -232,14 +235,19 @@ func (h *taskHub) close() {
 		return
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	closing := false
 	select {
 	case <-h.stop:
 	default:
 		close(h.stop)
+		closing = true
 		if h.watch != nil {
 			go h.watch.Close()
 		}
+	}
+	h.mu.Unlock()
+	if closing && h.lives != nil {
+		h.lives.Close() // its runs killed and ended: nothing is written after (a run tells through h.mu)
 	}
 }
 
@@ -334,6 +342,9 @@ func (h *taskHub) ensureFile(id string) string {
 	}
 	_ = plansvc.WriteStorePointer(filepath.Dir(p), h.planFile(id))
 	h.writeTasks(id)
+	if h.lives != nil {
+		go h.lives.Load(id)
+	}
 	return p
 }
 
@@ -499,6 +510,11 @@ func (h *taskHub) service(id string) *plansvc.Service {
 	s.Delegate = func(ctx context.Context, plan string, n taskgraph.Node) (string, string, error) {
 		return h.delegate(ctx, plan, n)
 	}
+	s.Changed = func(plan string, _, _ *taskgraph.Graph) { // its watches and artifacts (living.go)
+		if h.lives != nil && !h.isClosed() {
+			go h.lives.Sync(plan)
+		}
+	}
 	h.svcs[id] = s
 	return s
 }
@@ -552,19 +568,27 @@ func (h *taskHub) planChanged(ev plansvc.Event) {
 		log.Printf("dun-acp: tasks: %v", err)
 	}
 	for _, n := range ev.Notices {
-		to := ev.Plan
-		switch {
-		case n.To == plansvc.ToSession:
-		case strings.HasPrefix(n.To, plansvc.ToTask):
-			to = strings.TrimPrefix(n.To, plansvc.ToTask)
-			n.Plan, n.Step = h.noticePlan(to), tasksvc.TaskStep
+		h.route(ev.Plan, n)
+	}
+}
+
+// route delivers notice n of plan to whoever its To names: the plan's
+// session agent, or a delegated step's task (its contract).
+func (h *taskHub) route(plan string, n plansvc.Notice) {
+	to := plan
+	switch {
+	case n.To == plansvc.ToSession:
+	case strings.HasPrefix(n.To, plansvc.ToTask):
+		to = strings.TrimPrefix(n.To, plansvc.ToTask)
+		n.Plan, n.Step = h.noticePlan(to), tasksvc.TaskStep
+		if n.Event == "contract changed" {
 			n.Body = append(n.Body, "Step "+tasksvc.TaskStep+" of your plan is that step's task: this is its contract now. Work to it, and bring your step in line with it.")
-		default:
-			continue // a child: dun's engine has them, this host none
 		}
-		if err := h.Tell("", to, ev.Plan, n); err != nil {
-			log.Printf("dun-acp: tasks: plan %s: %v", to, err)
-		}
+	default:
+		return // a child: dun's engine has them, this host none
+	}
+	if err := h.Tell("", to, plan, n); err != nil {
+		log.Printf("dun-acp: tasks: plan %s: %v", to, err)
 	}
 }
 

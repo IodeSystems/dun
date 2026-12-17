@@ -9221,3 +9221,29 @@ action.
   now yours`, `nothing is ready`, `can go to sub-agents`): they are the
   engine's word to its own model about its turn, not a notice of another's
   change.
+
+## Watches and living artifacts: one piece, scripted or raw (Carl 2026-12-17)
+
+aw4 i_1ma185xtk7tts6v1s18sft. Carl: living artifacts, "a visible mermaid
+diagram", kept up to date as things change; "you could poke an artifact,
+view it's definition, and edit its script"; "We just defined a scripted
+one, but a raw one is editable".
+
+- **One piece**: a watch and an artifact are a command, a trigger and its
+  output kept (`plansvc.Live`), run by dund and the gateway alike with no
+  copy; the fields are the plan's (`watch:`, `artifact:`, `render:`,
+  `on:`), so the owner writes them where it writes the rest.
+- **Scripted or raw.** With `render:` the host keeps the file and the
+  desk says it is the script's; without, the owner and the person both
+  edit it, and each edit is a notice to the other side. A host-derived
+  view (`plan.mmd`) is scripted, with dun's own script.
+- **Plan-level items are lines in the plan's notes** (`artifact: x ·
+  render: …`), one per line, not a new block: the notes are already the
+  plan's free text above its steps, and the fields read as they do on a
+  step.
+- **Runs start no model turn.** Only a watch's change wakes its owner;
+  renders, pokes and failures are records, so a 10-minute watch costs
+  nothing until something happens.
+- **Unconfined for now**: they run with no approval until isolation
+  profiles are enforced (i_1ma0752xe41bskdabrzvcm); docs/sessions.md
+  "Watches and artifacts" says why.

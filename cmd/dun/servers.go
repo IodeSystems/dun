@@ -655,6 +655,8 @@ func runControlCmd(ctx context.Context, h *harness.Harness, id, action string) s
 		return h.PlanAnswerCmd(action) // the person answered an ask on a step (harness/planask.go)
 	case "plan-xneed":
 		return h.PlanXNeedCmd(action) // another plan's step a step needs moved (harness/xneeds.go)
+	case "plan-field":
+		return h.PlanFieldCmd(action) // the person edited an inline watch or render command (harness/livefield.go)
 	default:
 		return "unknown control target " + strconv.Quote(id) + " — try /isolate or /worktree"
 	}

@@ -60,6 +60,17 @@ func fakeDundPlans(t *testing.T, l proto.PlanListing, answers *[]proto.PlanAnswe
 						break
 					}
 					ev = proto.NewEvent(&proto.PlanForked{Session: "d-fork", Name: "hero · discuss", Workspace: "/dund/asks/pa1"})
+				case *proto.PlanLive: // living_test.go
+					switch {
+					case p.Session != "d-own":
+						ev = proto.NewEvent(&proto.Ack{Error: "no such session " + p.Session})
+					case p.Op == proto.LiveFile:
+						ev = proto.NewEvent(&proto.PlanLived{Data: []byte("flowchart TD\n"), Name: "plan.mmd"})
+					case p.Op == proto.LiveRaw:
+						ev = proto.NewEvent(&proto.Ack{Error: "the file changed since you opened it"})
+					default:
+						ev = proto.NewEvent(&proto.PlanLived{JSON: []byte(`{"items":[{"key":"plan.mmd","kind":"artifact","mode":"derived"}]}`)})
+					}
 				default:
 					ev = proto.NewEvent(&proto.Ack{Error: cmd.Type + " needs a session"})
 				}

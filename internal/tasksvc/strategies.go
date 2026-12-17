@@ -15,6 +15,7 @@ const OwnerStrategies = `You were spawned to own this plan or task: someone (a s
 - Close your own steps when their done-whens pass; nobody confirms a close. The task (step 1) is done only when its done-when passes. When it names no command, the person judges it: write your account to a file, ask them to approve it (ask: with doc: <the file>), and close the task once they have.
 - Break a task with parts into steps, and give the task their ids in its needs:, so it closes last.
 - Do not report on progress: whoever spawned you is told when the plan is done, when a step is blocked on someone, and when your run stops short.
+- A step that waits on something outside (a build, a review, a deploy) gets a detector: watch: <command> on it, with on change: what to do. End the turn; its change wakes you. Show your progress as a scripted artifact (artifact: with render:) rather than in messages.
 - Your run has a running slot and a spend budget. Blocked on someone, end the turn: your slot goes to another owner, and the answer starts you again. At the budget the plan pauses, and the person is asked whether it goes on.`
 
 // Instructions are the built-in server's instructions for an owner:

@@ -458,6 +458,15 @@ func (c *conn) handle(cmd proto.Command) {
 			}
 			c.reply(cmd, "", &r)
 		}()
+	case *proto.PlanLive:
+		go func() { // a poke or an edit may run a command (live.go)
+			r, err := svc.PlanLive(c.who, *p)
+			if err != nil {
+				c.ack(cmd, "", err)
+				return
+			}
+			c.reply(cmd, "", &r)
+		}()
 	case *proto.PlanAnswer:
 		go func() { // the answer may start the session's engine
 			r, err := svc.PlanAnswer(c.who, *p)

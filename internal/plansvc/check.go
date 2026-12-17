@@ -46,6 +46,10 @@ type ExecResult struct {
 	Err string
 	// Failed: it did not pass (a non-zero code, an Err, or killed).
 	Failed bool
+	// Streams: Stdout and Stderr are set, each apart (ShellRunner); a
+	// living artifact keeps stdout only. Else only Output is.
+	Streams        bool
+	Stdout, Stderr string
 }
 
 // CheckResult is the result of done when's command.

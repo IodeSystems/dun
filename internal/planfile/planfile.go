@@ -45,11 +45,11 @@ agent: main|sub (default main: the step is yours to work; sub hands it to a sub-
 agent: sub is the signal a step can go to a sub-agent: dunctl plan go gives the ready ones to agents, up to agents.max
 (dunctl plan set-agent-max <n>), as many at once as needs: and files: allow; dunctl agent run --step N starts one.
 agent: main is yours. This file is the plan: edit it to add, change, start [>], close [x] (with account:; its done-when check runs, a failing one reopens the step), block [!] or drop [-] (with reason:) steps.
-On the person: [!] · blocked by: you · ask: <question> (options: a, b · recommend: a · doc: <file> · picks: a.png, b.png · why: …). delegate: task (agent: · budget: · folder:) hands it to a task. owner is dun's: never write it. Steps are dropped, never deleted. -->
+On the person: [!] · blocked by: you · ask: <question> (options: a, b · recommend: a · doc: <file> · picks: a.png, b.png · why: …). delegate: task (agent: · budget: · folder:) hands it to a task. owner is dun's: never write it. Steps are dropped, never deleted. Watch: watch: <command> · every: 10m · on change: <what to do> (you are woken with it when the output changes). Artifact: artifact: <file here> · render: <command> · on: plan change|every 10m|watch (scripted: dun keeps the output) or no render (raw: you and the person edit it). The plan's own: one such line before the first step. -->
 `
 
 // Form is the form a plan's problems point to.
-const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, delegate, budget, folder), a blank line, the body.`
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, delegate, budget, folder, watch, every, on change, artifact, render, on), a blank line, the body.`
 
 // Box is a status's box character.
 func Box(s taskgraph.Status) string {
@@ -417,6 +417,7 @@ func Parse(text string) (*taskgraph.Graph, []taskgraph.Problem) {
 // ParsePreamble is Parse, and the text's preamble ("" none).
 func ParsePreamble(text string) (*taskgraph.Graph, string, []taskgraph.Problem) {
 	clean, lines, extra, pre, probs := strip(text)
+	probs = append(probs, livingProblems(text)...) // living.go
 	g, tp := taskgraph.ParseMarkdown(clean)
 	for _, p := range tp {
 		if p.Line > 0 && p.Line <= len(lines) {
