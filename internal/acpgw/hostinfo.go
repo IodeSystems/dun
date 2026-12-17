@@ -178,7 +178,7 @@ func hostProviders() []HostProvider {
 // hostProvider is p as the host window lists it.
 func hostProvider(p dunconfig.ProviderConfig, active string) HostProvider {
 	h := HostProvider{Name: p.Name, Active: p.Name == active, ZDR: dunconfig.FirstNonEmpty(datapolicy.HowOf(p), "none"),
-		Blessed: p.Blessed || p.AccountZDR, BlessedModels: p.BlessedModels}
+		Blessed: p.Blessed, BlessedModels: p.BlessedModels}
 	if p.Kind == dunconfig.ProviderPeer {
 		h.Kind = dunconfig.ProviderPeer
 	} else {

@@ -81,7 +81,7 @@ func TestHonours(t *testing.T) {
 		{p("https://openrouter.ai.evil.example/v1"), false},
 		{dunconfig.ProviderConfig{URL: "http://proxy:4000/v1", Reasoning: "openrouter"}, true},
 		{p("https://api.anthropic.com/v1"), false},
-		{dunconfig.ProviderConfig{URL: "https://api.anthropic.com/v1", AccountZDR: true}, false}, // blessed, not honouring
+		{dunconfig.ProviderConfig{URL: "https://api.anthropic.com/v1", Blessed: true}, false}, // blessed, not honouring
 		{p("https://api.openai.com/v1"), false},
 		{dunconfig.ProviderConfig{URL: "https://api.openai.com/v1", Blessed: true}, false},
 		{dunconfig.ProviderConfig{Name: "desktop:corrallm", Kind: dunconfig.ProviderPeer, URL: "http://127.0.0.1:9/p/desktop/corrallm"}, true},
@@ -95,7 +95,7 @@ func TestHonours(t *testing.T) {
 		{p("https://llm.home.example/v1"), true},  // a name resolving only to the LAN
 		{p("https://hz.example.net/v1"), true},    // a host of the person's system
 		{dunconfig.ProviderConfig{URL: "https://gw.example.com/v1", Gateway: "provider-fields"}, true},
-		{dunconfig.ProviderConfig{URL: "http://203.0.113.9:8111/v1", AccountZDR: true}, false},
+		{dunconfig.ProviderConfig{URL: "http://203.0.113.9:8111/v1", Blessed: true}, false},
 		{p("https://api.example.com/v1"), false},
 		{p("https://mixed.example/v1"), false},
 		{p("https://unknown.example/v1"), false},

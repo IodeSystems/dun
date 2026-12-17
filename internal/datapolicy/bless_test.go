@@ -39,11 +39,6 @@ func TestBlessProviderAndModel(t *testing.T) {
 	if Allowed(one, "other", llm.DataPolicyZDR) || Under(one, "other", llm.DataPolicyZDR) != llm.DataPolicyZDR {
 		t.Error("blessing one model blessed another")
 	}
-	old := cloud
-	old.AccountZDR = true // the old account_zdr: blessed
-	if !Allowed(old, "m", llm.DataPolicyZDR) {
-		t.Error("account_zdr is not a blessing")
-	}
 	if mk := MarksOf(one, []string{"m", "other"}); !mk.NoZDR || mk.Blessed || !slices.Equal(mk.BlessedIDs, []string{"m"}) {
 		t.Errorf("marks: %+v", mk)
 	}
