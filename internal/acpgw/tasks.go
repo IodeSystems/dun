@@ -1344,7 +1344,7 @@ func (h *taskHub) listing() proto.PlanListing {
 // owners' runs, its asks, and its sessions' loops.
 type gwListing struct{ h *taskHub }
 
-var _ plansvc.ListingSource = gwListing{}
+var _ plansvc.ListingSource = (*gwListing)(nil)
 
 func (l gwListing) ListedPlans() []plansvc.ListedPlan {
 	h := l.h

@@ -601,4 +601,17 @@ func TestPlans_TrackedRows(t *testing.T) {
 	if o := by["owner-1"].Tracked; len(o) != 1 || o[0].Title != "Hero" || o[0].Parent != caller+"#2" || o[0].Worker != "owner-1" {
 		t.Fatalf("the owner's: %+v", o)
 	}
+	// The gateway's side of the listing, the real type: its plans with
+	// their sessions, the owner's run, no asks, no loop.
+	var src plansvc.ListingSource = &gwListing{h}
+	var owned *plansvc.ListedPlan
+	for _, p := range src.ListedPlans() {
+		if p.Session == "owner-1" {
+			owned = &p
+		}
+	}
+	if owned == nil || !owned.Owner || owned.Name != "Write the hero copy" || owned.SpawnedBy != plansvc.Person ||
+		len(src.ListedAsks()) != 0 || src.ScheduledIdle(caller) {
+		t.Fatalf("source: %+v", owned)
+	}
 }

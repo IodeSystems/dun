@@ -162,6 +162,12 @@ func TestPlanList_TrackedSteps(t *testing.T) {
 		t.Fatalf("owner's: %+v", owned.Tracked)
 	}
 
+	// dund's side of the listing, the real type: the schedule is its.
+	var src plansvc.ListingSource = &dundListing{s: svc}
+	if !src.ScheduledIdle(from.id) || src.ScheduledIdle(rep.ID) || len(src.ListedPlans()) != 0 {
+		t.Fatal("dund's listing source")
+	}
+
 	// The schedule's move: an open tracked step of a session that waits on
 	// a message scheduled into it.
 	writePlanJSON(t, from.workspace, from.id, `{"graph":{"goal":"Site","nodes":[`+
