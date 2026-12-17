@@ -6336,7 +6336,8 @@ asks for. `trust-setup.sh` (`internal/hosttrust/scripts/`):
 ### Moving a paired host in place
 
 `trust-setup.sh --move-home DIR` — what `install.sh --user dun --move-home
-DIR` runs, and what the Security window offers a host as its own user — moves
+DIR` runs; the Security window does not offer it until the move stops the
+person's own units — moves
 a host that is already paired and installed as its person's own user to the
 separate user, with no new pairing. The one elevation does what it does for a
 fresh install (the user, the build, the link, the service, the queue's units,
@@ -6345,7 +6346,8 @@ DUN_ACP_HOME, is moved to the user's home (`/var/lib/dun/.config/dun-acp`) and
 chowned to the user — the pairing's system keys, the host's log and the
 sessions move with it — and trust links again from where it landed, reusing
 those keys. `--pair` beside `--move-home` is refused before anything changes:
-the host keeps its pairing, its name and its label. The person's own units are
+the host keeps its pairing, its name and its label. So is a move onto a user
+that already has a gateway home (`mv` would nest DIR inside it). The person's own units are
 not stopped by the elevation; the move is complete when they are (the rest of
 i_1m9zv41wdeactx7wd5x3jw).
 

@@ -78,6 +78,8 @@ if [ -n "$movehome" ]; then
   [ -z "$name" ] || fail "--move-home names nothing: the host keeps its name (leave --name out)"
   [ "$linkonly" = 0 ] || fail "--move-home is the whole elevation, not --link-only"
   [ "$movehome" != "$gateway" ] || fail "--move-home is already the user's home"
+  # mv onto an existing folder would nest the home inside it.
+  [ ! -e "$R$gateway" ] && [ ! -L "$R$gateway" ] || fail "--move-home: $gateway already exists: the user has a gateway home (move or remove it first)"
 fi
 
 as_user() {
