@@ -112,7 +112,8 @@ func (h *Harness) PlanAnswered(c proto.PlanAnswerCtl) (string, error) {
 		return "", errors.New("plan-answer: a step and the answer")
 	}
 	unblocked := false
-	err := h.root().planEdit(plansvc.AnswerStep(id, line, &unblocked))
+	c.Step, c.Line = id, line
+	err := h.root().planEdit(plansvc.AnswerStepCtl(c, &unblocked))
 	if err != nil {
 		return "", fmt.Errorf("plan-answer: %w", err)
 	}

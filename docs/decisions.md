@@ -9247,3 +9247,35 @@ one, but a raw one is editable".
 - **Unconfined for now**: they run with no approval until isolation
   profiles are enforced (i_1ma0752xe41bskdabrzvcm); docs/sessions.md
   "Watches and artifacts" says why.
+
+## The outbox: what goes out as the person, approved first (Carl 2026-12-17)
+
+Carl: "I call it outbox. Io. Outbox is for anything that will be public as
+me (linkable drafts are okay, emails, confluence, draft prs, anything that
+is a draft with the review cycle is okay, but should be linked for the
+outbox approval) anything without a draft like a slack message, goes
+through text review." And: "It covers things that are published that
+others will read." On clarifying: "Clarify can mean different things - is
+it the users purview? Do they need to delegate it to someone external?"
+
+- **Plan fields, not a new store**: an outbox item is a `[!]` step
+  blocked by you with `outbox: draft|text` (docs/plan-format.md), so it
+  is an ask like the others: the same desk, the same answer path, the
+  same fork to discuss it. Reject with an optional reason replaces "Ask
+  for changes" on every kind.
+- **The gate is where the calls are**: the gateway's mcpx path carries
+  every MCP call an ACP agent's bash makes, and the desk's answers pass
+  the gateway too, so the approval is recorded there and matched to the
+  call (the text equal, the draft at its version). It fails closed: an
+  approval made elsewhere has no id and is refused by the host. An agent
+  never approves one.
+- **The id is an argument** (`_outbox`, taken out before the call goes):
+  `dunctl mcp call` has no `_meta`, and an argument is what an agent
+  already writes.
+- **What it cannot see is said, not hidden**: an agent's own MCP config,
+  inline servers and dun engine sessions call their servers themselves;
+  the item's row lists them. Gating those is the next step (aw4).
+- **Clarify** is an ask with `kind: clarify`: findable means do not ask;
+  else the readings, a recommendation and whose call it is (`decides`)
+  with why. Every route is offered whoever's call it is; deciding the
+  requester's question yourself is said in the answer the owner gets.

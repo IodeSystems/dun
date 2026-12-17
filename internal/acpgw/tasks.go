@@ -873,7 +873,7 @@ func (h *taskHub) WriteCommands(id string, cmds ...proto.Command) error {
 				if err := json.Unmarshal([]byte(p.Action), &x); err != nil {
 					return fmt.Errorf("plan-answer: %w", err)
 				}
-				if _, err := h.service(id).Answer(ctx, id, x.Step, x.Line); err != nil {
+				if _, err := h.service(id).AnswerCtl(ctx, id, x); err != nil {
 					return err
 				}
 			case "plan-xneed":

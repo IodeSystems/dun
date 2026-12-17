@@ -495,6 +495,12 @@ func WorkCopy(r Rec, work string) error {
 // ForkTranscript writes to dst the owner's transcript as it was at the
 // ask (src, whole lines), each call left without a result (the plan ask's
 // own bash call) given one, and the fork's brief as a notification last.
+// AskForkTag tags the brief an ask's fork starts from: the fork point. A
+// client replaying the fork shows what follows it, the owner's
+// conversation before it behind one line (acp.replayItems sends it as a
+// session_info_update with _meta "dun/forkPoint").
+const AskForkTag = "askfork"
+
 func ForkTranscript(src, dst, brief string) error {
 	b, err := os.ReadFile(src)
 	if err != nil {
@@ -535,7 +541,7 @@ func ForkTranscript(src, dst, brief string) error {
 				Content: "The ask was made here, and the person now has it. This conversation is forked from this point to discuss it."})
 		}
 	}
-	add(agent.Entry{ID: "askfork-brief", Kind: agent.KindNotification, Content: brief})
+	add(agent.Entry{ID: "askfork-brief", Kind: agent.KindNotification, Tag: AskForkTag, Content: brief})
 	return os.WriteFile(dst, out.Bytes(), 0o600)
 }
 
@@ -556,6 +562,19 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 	if a.Rev > 0 {
 		doc = fmt.Sprintf("revision %d of %s", a.Rev, doc)
 	}
+	if Rejected(p) {
+		what := "it"
+		switch a.Kind {
+		case proto.AskApprove:
+			what = doc
+		case proto.AskOutbox:
+			what = "the outbox item for " + outboxTo(a)
+		}
+		if note == "" {
+			return RejectedWords + what + ", with no reason", nil
+		}
+		return RejectedWords + what + ": " + note, nil
+	}
 	switch a.Kind {
 	case proto.AskAnswer:
 		choice := strings.TrimSpace(p.Choice)
@@ -569,18 +588,13 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 		}
 		return "", errors.New("pick an option, or write your answer")
 	case proto.AskApprove:
-		switch {
-		case p.Approve == nil:
-			return "", errors.New("approve, or ask for changes with a note")
-		case *p.Approve:
-			if note != "" {
-				return ApprovedWords + doc + ", with a note: " + note, nil
-			}
-			return ApprovedWords + doc, nil
-		case note == "":
-			return "", errors.New("say what to change: a note goes with Ask for changes")
+		if p.Approve == nil {
+			return "", errors.New("approve, or reject (a reason is optional)")
 		}
-		return "you asked for changes to " + doc + ": " + note, nil
+		if note != "" {
+			return ApprovedWords + doc + ", with a note: " + note, nil
+		}
+		return ApprovedWords + doc, nil
 	case proto.AskChoose:
 		if p.Pick == nil || *p.Pick < 0 || *p.Pick >= len(a.Picks) {
 			return "", errors.New("pick one of the images")
@@ -591,6 +605,44 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 			rev = fmt.Sprintf(" (revision %d)", a.Rev)
 		}
 		return with(fmt.Sprintf("you chose image %d of %d%s, %s", i+1, len(a.Picks), rev, filepath.Base(a.Picks[i]))), nil
+	case proto.AskOutbox:
+		if p.Approve == nil || !*p.Approve {
+			return "", errors.New("approve and send, reject (a reason is optional), or discuss it")
+		}
+		if strings.TrimSpace(p.Item) == "" {
+			return "", errors.New("an outbox item is approved where its publish gate is (the desk, through dun-acp): nothing else can give the publishing call its id")
+		}
+		what := ApprovedWords + "outbox item " + p.Item + " for " + outboxTo(a)
+		if a.Outbox != nil && a.Outbox.Mode == "draft" {
+			what += ", the draft " + a.Outbox.Link + " at version " + a.Outbox.Version
+		} else if p.Rev > 0 {
+			what += fmt.Sprintf(", revision %d of its text (the person's edit)", p.Rev)
+		}
+		if note != "" {
+			what += ", with a note: " + note
+		}
+		return what, nil
+	case proto.AskClarify:
+		if who := strings.TrimSpace(p.Ask); who != "" {
+			if note != "" {
+				return fmt.Sprintf("you want %s asked, in your words: %s", who, note), nil
+			}
+			return fmt.Sprintf("you want %s asked", who), nil
+		}
+		theirs := ""
+		if a.Decides != "" && a.Decides != "you" {
+			theirs = fmt.Sprintf(" (the call was %s's, you judged: you decided it yourself)", a.Decides)
+		}
+		choice := strings.TrimSpace(p.Choice)
+		switch {
+		case choice != "" && !slices.ContainsFunc(a.Options, func(o proto.StepAskOption) bool { return o.Label == choice }):
+			return "", fmt.Errorf("%q is not one of the readings", choice)
+		case choice != "":
+			return with(fmt.Sprintf("you chose the reading %q", choice)) + theirs, nil
+		case note != "":
+			return "you decided in your own words (none of the readings): " + note + theirs, nil
+		}
+		return "", errors.New("pick a reading, write your own, or ask the requester or someone else")
 	}
 	if note == "" {
 		return "", errors.New("write your answer")
@@ -598,15 +650,37 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 	return "you answered: " + note, nil
 }
 
+// Rejected: answer p rejects the ask (Reject, or an approve's false).
+func Rejected(p proto.PlanAnswer) bool { return p.Reject || p.Approve != nil && !*p.Approve }
+
+// outboxTo is where an outbox ask's item goes, in words.
+func outboxTo(a proto.StepAsk) string {
+	if a.Outbox == nil || a.Outbox.To == "" {
+		return "its destination"
+	}
+	return a.Outbox.To
+}
+
 // ApprovedWords start an approval's words: a task's ratchet reads them in
 // the step's body (Ratchet).
 const ApprovedWords = "you approved "
+
+// RejectedWords start a rejection's.
+const RejectedWords = "you rejected "
+
+// OutboxArg is the argument a publishing call carries the approved item's
+// id in; the gateway takes it out before the call goes on (acpgw
+// outbox.go).
+const OutboxArg = "_outbox"
 
 // AnswerCopy puts the version answered into the owner's plan dir
 // (answers/<ask>-r<rev>-<name>), and says where; for an approved document
 // its text goes in the message too (at most 16 KiB), so the owner uses it
 // as given.
 func AnswerCopy(a proto.StepAsk, planDir string, p proto.PlanAnswer) (where, extra string) {
+	if Rejected(p) {
+		return "", ""
+	}
 	var src string
 	switch {
 	case a.Kind == proto.AskApprove && a.Doc != "":
@@ -636,15 +710,38 @@ func AnswerCopy(a proto.StepAsk, planDir string, p proto.PlanAnswer) (where, ext
 // records what (the answer's words) in the step's body and unblocks it,
 // then the message that tells the model.
 func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Command {
-	ctl, _ := json.Marshal(proto.PlanAnswerCtl{Step: r.Step, Line: fmt.Sprintf("(asked %q): %s.", r.Question, what)})
+	c := proto.PlanAnswerCtl{Step: r.Step, Line: fmt.Sprintf("(asked %q): %s.", r.Question, what)}
+	state := fmt.Sprintf("Step %s is unblocked ([ ] todo)", r.Step)
 	next := "carry on with it."
+	note := strings.TrimSpace(p.Note)
 	switch {
-	case r.Kind == proto.AskApprove && p.Approve != nil && !*p.Approve:
-		next = "make the changes, then ask again (dunctl plan ask " + r.Step + " …) for the new version."
+	case Rejected(p) && note == "":
+		next = "the person gave no reason: drop the step ([-] with reason:) or find another way."
+	case Rejected(p) && r.Kind == proto.AskOutbox:
+		next = "revise the item as asked (its text, or the draft and its new version), then block the step again ([!] blocked by: you): it comes back as a new outbox item."
+	case Rejected(p):
+		next = "revise it as asked, then block the step again with the ask, for the new version."
+	case r.Kind == proto.AskOutbox:
+		next = fmt.Sprintf("publish exactly what was approved, once: the publishing tool's call carries the argument %s: %q, and is refused without it or with anything else. "+
+			"Then close the step.", OutboxArg, p.Item)
+		if r.Outbox != nil && r.Outbox.Mode == "draft" {
+			next += fmt.Sprintf(" The draft must still be at version %s: a newer one is a new item.", r.Outbox.Version)
+		} else if p.Text != "" {
+			extra += "\n\nThe text as approved, to send word for word:\n\n" + p.Text
+		}
+	case r.Kind == proto.AskClarify && strings.TrimSpace(p.Ask) != "":
+		who := strings.TrimSpace(p.Ask)
+		c.BlockedBy, c.ReadyWhen = who, who+" answers the question"
+		state = fmt.Sprintf("Step %s stays blocked, by %s", r.Step, who)
+		next = fmt.Sprintf("ask them through the outbox: a new step, [!] blocked by: you, outbox: text, to: (where %s will read it), in reply to: (the request), why:, "+
+			"and the question as its text%s. Their reply unblocks this step; read it, and ask again if it is still ambiguous.", who, map[bool]string{true: " (the person's words)", false: ""}[note != ""])
+	case r.Kind == proto.AskClarify && r.Decides != "" && r.Decides != "you":
+		next = fmt.Sprintf("carry on with it; say in the step's account that the person decided it themselves, though it was %s's call.", r.Decides)
 	case r.Kind == proto.AskApprove || r.Kind == proto.AskChoose:
 		next = "use the version given, as given, and carry on with it."
 	}
-	msg := fmt.Sprintf("[plan ask] step %s (%q): %s. Step %s is unblocked ([ ] todo): %s%s", r.Step, r.Question, what, r.Step, next, extra)
+	ctl, _ := json.Marshal(c)
+	msg := fmt.Sprintf("[plan ask] step %s (%q): %s. %s: %s%s", r.Step, r.Question, what, state, next, extra)
 	return []proto.Command{
 		proto.NewCommand("", &proto.ControlCmd{ID: "plan-answer", Action: string(ctl)}),
 		proto.NewCommand("", &proto.User{Content: msg}),

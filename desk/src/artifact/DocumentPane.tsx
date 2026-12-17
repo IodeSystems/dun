@@ -32,9 +32,42 @@ export interface DocumentPaneProps {
   /** An image set's pick: which one is chosen, and choosing one. */
   selected?: number;
   onSelect?: (n: number) => void;
+  /** A tap on a passage of a text or Markdown document quotes it (the phone's artifact view). */
+  onQuote?: (p: Passage) => void;
+  /** The passages quoted into the discussion: a quiet marker on each; outdated once a later revision changed it. */
+  marks?: { from: number; to: number; outdated: boolean }[];
 }
 
-export function DocumentPane({ doc, host, cwd, selected, onSelect }: DocumentPaneProps) {
+/** A passage of a document: its lines (1-based, inclusive) and its text. */
+export interface Passage {
+  from: number;
+  to: number;
+  text: string;
+}
+
+/** A document's passages: runs of lines between blank lines, a fenced block whole. */
+export function passagesOf(text: string): Passage[] {
+  const lines = text.split("\n");
+  const out: Passage[] = [];
+  let start = -1;
+  let fence = false;
+  const end = (i: number) => {
+    if (start >= 0) out.push({ from: start + 1, to: i, text: lines.slice(start, i).join("\n") });
+    start = -1;
+  };
+  lines.forEach((l, i) => {
+    if (/^\s*(```|~~~)/.test(l)) fence = !fence;
+    if (!fence && l.trim() === "" && !/^\s*(```|~~~)/.test(l)) return end(i);
+    if (start < 0) start = i;
+  });
+  end(lines.length);
+  return out;
+}
+
+/** The lines from..to of text (1-based, inclusive). */
+export const linesOf = (text: string, from: number, to: number) => text.split("\n").slice(from - 1, to).join("\n");
+
+export function DocumentPane({ doc, host, cwd, selected, onSelect, onQuote, marks }: DocumentPaneProps) {
   const [changes, setChanges] = useState(false);
   return (
     <div className="docPane" aria-label={doc.name ? "Document " + doc.name : "Document"}>
@@ -72,6 +105,25 @@ export function DocumentPane({ doc, host, cwd, selected, onSelect }: DocumentPan
             ) : (
               <div key={p} className="docImg" title={p}>
                 {inner}
+              </div>
+            );
+          })}
+        </div>
+      ) : onQuote ? (
+        <div className={"docBody docPassages" + (doc.kind === "text" ? " docText" : "")}>
+          {passagesOf(doc.text).map((p) => {
+            const m = marks?.find((k) => k.from <= p.to && k.to >= p.from);
+            return (
+              <div
+                key={p.from}
+                role="button"
+                tabIndex={0}
+                className={"docPassage" + (m ? (m.outdated ? " quoted outdated" : " quoted") : "")}
+                title={m ? (m.outdated ? "Quoted in the discussion; changed since" : "Quoted in the discussion") : "Tap to quote it"}
+                onClick={() => onQuote(p)}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onQuote(p))}
+              >
+                {doc.kind === "markdown" ? <Markdown text={p.text} cwd={cwd} host={host} /> : p.text}
               </div>
             );
           })}

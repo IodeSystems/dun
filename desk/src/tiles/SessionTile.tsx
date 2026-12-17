@@ -155,7 +155,14 @@ interface Kept {
 const kept = new Map<string, Kept>();
 
 // skey is the session's key (hosts.ts sessionKey): its host, agent and id.
-export function SessionTile({ skey }: { skey: string }) {
+/**
+ * A session's conversation and composer. discussion: drawn inside another
+ * view as its discussion (plans/AskFullView.tsx, an ask's fork): no plan
+ * line, no originator's asks, no composer's bar but Send; the owner's
+ * conversation the fork was copied from (before s.forkAt) folded behind
+ * one line. bare: no composer at all (the view's own sends).
+ */
+export function SessionTile({ skey, discussion, bare }: { skey: string; discussion?: boolean; bare?: boolean }) {
   const s = store.useStore((st) => st.sessions[skey]);
   const hosts = store.useStore((st) => st.hosts);
   const originAsks = asksFrom(usePlans({ hosts }).asks, skey); // the asks of the plans this session spawned (plans/plans.ts)
@@ -232,7 +239,10 @@ export function SessionTile({ skey }: { skey: string }) {
   win.current = { ...win.current, len, from: winFrom };
   // What came before dun's last /clear stays folded until asked for.
   const [preClear, setPreClear] = useState<number | undefined>(was?.preClear);
-  const cleared = s?.clearedAt !== undefined && preClear !== s.clearedAt ? s.clearedAt : 0;
+  // In a discussion, the fork point folds as a /clear does.
+  const foldAt = discussion && s?.forkAt ? s.forkAt : s?.clearedAt;
+  const forkFold = discussion && !!s?.forkAt && foldAt === s.forkAt;
+  const cleared = foldAt !== undefined && preClear !== foldAt ? foldAt : 0;
   const from = Math.max(winFrom, Math.min(cleared, len));
   const foldedByClear = cleared > 0 && from === cleared;
   // Runs of tool calls (tools/groups.ts), worked out from the last step's:
@@ -561,7 +571,7 @@ export function SessionTile({ skey }: { skey: string }) {
             ) : (
               <AskCard key={s.ask.rid} ask={s.ask} cwd={s.cwd} host={s.workspace} skey={skey} />
             ))}
-          <PlanLine skey={skey} plan={s.plan} live={s.working && !s.ended} />
+          {!discussion && <PlanLine skey={skey} plan={s.plan} live={s.working && !s.ended} />}
           {(() => {
             // The turn running now: its blocks are held (tools/hold.ts), no bounce.
             // Rendered newest first: the log is column-reverse.
@@ -598,7 +608,11 @@ export function SessionTile({ skey }: { skey: string }) {
           })()}
           {(from > 0 || s.hasOlder) && (
             <div ref={top} className="earlier">
-              {foldedByClear && from > 0 ? (
+              {foldedByClear && from > 0 && forkFold ? (
+                <button type="button" className="linkish earlierOwner" onClick={() => setPreClear(foldAt)}>
+                  Earlier: the owner's conversation ({messagesIn(s.items, from)} {messagesIn(s.items, from) === 1 ? "message" : "messages"})
+                </button>
+              ) : foldedByClear && from > 0 ? (
                 <button type="button" className="linkish" onClick={() => setPreClear(s.clearedAt)}>
                   {from} before /clear (the agent no longer sees them)
                 </button>
@@ -643,7 +657,8 @@ export function SessionTile({ skey }: { skey: string }) {
           })}
         </ul>
       )}
-      <OriginAsks asks={originAsks} />
+      {!discussion && <OriginAsks asks={originAsks} />}
+      {!bare && (
       <form
         className="composer"
         onMouseDown={(e) => {
@@ -787,6 +802,7 @@ export function SessionTile({ skey }: { skey: string }) {
           <ComposerBar
             s={s}
             phone={phone}
+            bare={discussion}
             end={
               endKind(working, canSend) === "stop" ? (
                 <button type="button" className="cSend stop" aria-label="Stop" title={s.stopping ? "Stopping…" : "Stop the turn (type to queue a message instead)"} disabled={s.stopping} onClick={() => store.cancel(skey)}>
@@ -832,8 +848,16 @@ export function SessionTile({ skey }: { skey: string }) {
           }}
         />
       </form>
+      )}
     </div>
   );
+}
+
+/** The messages (the person's and the agent's) among items' first n. */
+function messagesIn(items: Item[], n: number): number {
+  let k = 0;
+  for (let i = 0; i < n && i < items.length; i++) if (items[i].kind === "user" || items[i].kind === "agent") k++;
+  return k;
 }
 
 /** The composer's bar (CBar.tsx, Composer.tsx; docs/dun-acp.md, "The
@@ -842,9 +866,10 @@ export function SessionTile({ skey }: { skey: string }) {
  *  done when, the model's weight, the plan, the context and cost on the
  *  right. An icon with nothing behind it is not drawn. What does not fit
  *  folds in the order cbar.ts gives. */
-function ComposerBar({ s, phone, end }: { s: Session; phone: boolean; end: React.ReactNode }) {
+function ComposerBar({ s, phone, end, bare }: { s: Session; phone: boolean; end: React.ReactNode; bare?: boolean }) {
   fold.useFolds(); // the tool calls' rows read the view
   const browser = useBrowserRow(s);
+  if (bare) return <div className="cBarBare">{end}</div>; // bare is fixed for a tile: the hooks below never change order
   const skey = s.key;
   const l = layoutConfig(s.config);
   const mcp = () => openMCP({ host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd });

@@ -288,6 +288,11 @@ export interface Session {
   connected: boolean;
   ended?: string;
   clearedAt?: number; // items before this index predate the last /clear
+  // An ask's fork (plans/AskFullView.tsx): items before this index are the
+  // owner's conversation it was copied from; its brief, the fork point,
+  // came as a session_info_update with _meta "dun/forkPoint"
+  // (internal/acp/convert.go replayItems).
+  forkAt?: number;
   stopped?: number; // times its agent stopped since the desk last reached it; reattach retries
   // A windowed load (the gateway's _dun/window, internal/acpgw/window.go):
   // the newest window's first seq and whether older entries lie below it.
@@ -671,6 +676,11 @@ function step(d: Draft, u: any) {
       d.s.usage = toUsage(u) ?? d.s.usage;
       return;
     case "session_info_update": {
+      if (u?._meta?.["dun/forkPoint"]) {
+        d.s.turnEnded = true; // what follows is a message of its own
+        d.s.forkAt = d.items().length;
+        return;
+      }
       d.s.title = u.title ?? d.s.title;
       const jobs = toJobs(u);
       if (jobs) d.s.jobs = jobs;

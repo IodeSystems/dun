@@ -68,7 +68,7 @@ func (s *Service) ApplyText(ctx context.Context, id, by, text string, person boo
 	var out Applied
 	var ev Event
 	var before, after taskgraph.Graph
-	var asks []Ask
+	var asks []askKeyed
 	var delegates []taskgraph.Node
 	err = s.Store.Update(ctx, id, func(cur *Data) error {
 		if !reflect.DeepEqual(cur.Graph, d.Graph) { // changed while the checks ran: check again on it
@@ -112,15 +112,16 @@ func (s *Service) ApplyText(ctx context.Context, id, by, text string, person boo
 			}
 		}
 		for _, n := range next.Nodes {
-			q := planfile.Ask(n)
+			q := planfile.AskKey(n)
 			if q == "" {
 				delete(cur.Asked, n.ID)
 				continue
 			}
-			if cur.Asked[n.ID] != q && n.Status == taskgraph.Blocked {
+			if cur.Asked[n.ID] != q && AsksPerson(n) {
 				a, err := s.buildAsk(id, n)
 				if err == nil {
 					a.Step, a.StepTitle, a.Goal = n.ID, n.Title, next.Goal
+					a.Key = q
 					asks = append(asks, a)
 				}
 			}
@@ -149,7 +150,7 @@ func (s *Service) ApplyText(ctx context.Context, id, by, text string, person boo
 			out.Errors = append(out.Errors, Problem{Step: a.Step, Msg: "step " + a.Step + ": this host keeps no asks for the person; block the step on someone else"})
 			continue
 		}
-		if _, err := s.Asks.KeepAsk(ctx, id, a); err != nil {
+		if _, err := s.Asks.KeepAsk(ctx, id, a.Ask); err != nil {
 			out.Errors = append(out.Errors, Problem{Step: a.Step, Msg: "step " + a.Step + ": the ask was not kept: " + err.Error()})
 			continue
 		}
@@ -157,7 +158,7 @@ func (s *Service) ApplyText(ctx context.Context, id, by, text string, person boo
 			if d.Asked == nil {
 				d.Asked = map[string]string{}
 			}
-			d.Asked[a.Step] = a.Question
+			d.Asked[a.Step] = a.Key
 			return nil
 		})
 	}
@@ -200,7 +201,7 @@ func (s *Service) check(ctx context.Context, id string, d *Data, text string, pe
 		}
 	}
 	for _, n := range ck.Graph.Nodes {
-		if q := planfile.Ask(n); q != "" && d.Asked[n.ID] != q {
+		if q := planfile.AskKey(n); q != "" && d.Asked[n.ID] != q && AsksPerson(n) {
 			if _, err := s.buildAsk(id, n); err != nil {
 				probs = append(probs, Problem{Line: heads[n.ID], Step: n.ID, Msg: "step " + n.ID + "'s ask: " + err.Error()})
 			}
@@ -213,15 +214,27 @@ func (s *Service) check(ctx context.Context, id string, d *Data, text string, pe
 }
 
 // buildAsk is step n's ask fields as the ask the person is shown.
-func (s *Service) buildAsk(id string, n *taskgraph.Node) (Ask, error) {
+func (s *Service) buildAsk(id string, n *taskgraph.Node) (askKeyed, error) {
 	ws := ""
 	if s.Workspace != nil {
 		ws = s.Workspace(id)
 	}
-	o := AskOpts{Step: n.ID, Question: planfile.Ask(n), Options: planfile.List(planfile.Meta(n, planfile.MetaOptions)),
-		Recommend: planfile.Meta(n, planfile.MetaRecommend), Doc: planfile.Meta(n, planfile.MetaDoc),
-		Picks: planfile.List(planfile.Meta(n, planfile.MetaPicks)), Why: planfile.Meta(n, planfile.MetaWhy)}
-	return BuildAsk(o, strings.Join(strings.Fields(o.Question), " "), ws, AskRoots(ws))
+	a, err := StepAsk(n, ws, AskRoots(ws))
+	return askKeyed{Ask: a}, err
+}
+
+// askKeyed is an ask and its step's AskKey (planfile.AskKey), kept in
+// Data.Asked so the same ask is not kept twice.
+type askKeyed struct {
+	Ask
+	Key string
+}
+
+// AsksPerson: step n's ask goes to the person now: it is [!] blocked by
+// you (or by no one named).
+func AsksPerson(n *taskgraph.Node) bool {
+	by := planfile.BlockedBy(n)
+	return n.Status == taskgraph.Blocked && (by == "" || planfile.OnPerson(by))
 }
 
 // delegate makes step n's task and puts the need on it in the step's

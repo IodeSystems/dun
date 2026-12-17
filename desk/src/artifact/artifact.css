@@ -1,8 +1,7 @@
 /* A document beside its conversation (artifact/): the document large, its
-   context quiet, the chat beside it; stacked on a phone. No boxes. */
+   context quiet, the chat beside it; on a phone, two tabs. No boxes. */
 
 .artView { height: 100%; display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); grid-template-rows: minmax(0, 1fr) auto; color: var(--text); }
-.artView.stacked { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(60vh, auto) auto; height: auto; }
 .artDoc { min-height: 0; overflow: auto; padding: var(--sp-4) var(--sp-5); }
 .artChat { min-height: 0; display: flex; flex-direction: column; }
 .artView:not(.stacked) .artChat { border-left: 1px solid var(--line); }
@@ -34,3 +33,33 @@
 .chatPane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .chatPane > * { flex: 1 1 auto; min-height: 0; }
 .chatWait { padding: var(--sp-4); }
+
+/* the phone (ArtifactView PhoneArtifact): two tabs, one column, the foot pinned */
+.artView.phone { height: 100%; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+.artTabs { display: flex; gap: var(--sp-4); padding: 0 var(--sp-3); flex: 0 0 auto; }
+.artTab { min-height: 44px; border: 0; border-radius: 0; padding: 0 var(--sp-1); background: transparent; color: var(--muted); font-size: var(--fs-md); }
+.artTab.on { color: var(--text); font-weight: 600; }
+.artView.phone .artPane { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-x: hidden; }
+.artView.phone .artPane.off { display: none; }
+.artView.phone .artDoc { padding: var(--sp-3); }
+.artView.phone .artChat { display: flex; flex-direction: column; }
+.artChatNote { margin: 0; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); color: var(--faint); }
+.artCtx { margin-top: var(--sp-4); }
+.artCtxLine { min-height: 44px; border: 0; padding: 0; background: transparent; color: var(--muted); font-size: var(--fs-sm); }
+.artFoot { flex: 0 0 auto; padding: var(--sp-1) var(--sp-3) calc(var(--sp-2) + env(safe-area-inset-bottom, 0px)); background: var(--bg); }
+.artView.phone .artBar { padding: 0 0 var(--sp-1); }
+.artCompose { margin: 0; }
+.artComposeRow { display: flex; align-items: flex-end; gap: var(--sp-2); }
+.artCompose textarea { flex: 1 1 auto; min-width: 0; min-height: 44px; max-height: 30dvh; box-sizing: border-box; padding: var(--sp-2); border: 0; border-radius: var(--r-2); background: var(--field); color: var(--text); font: inherit; resize: none; }
+.artSend { min-width: 44px; min-height: 44px; border: 0; border-radius: var(--r-2); }
+.artQuote { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.artQuoteText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artQuoteX { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--muted); }
+.docPassage { cursor: pointer; border-radius: var(--r-1); }
+.docPassage:active { background: var(--hover); }
+.docPassage + .docPassage { margin-top: var(--sp-3); }
+.docPassage { position: relative; }
+.docPassage.quoted::before { content: "›"; position: absolute; left: -0.9em; top: 0; color: var(--accent); }
+.docPassage.quoted.outdated::before { color: var(--faint); }
+.chatStart { font-size: var(--fs-md); }
+.cBarBare { display: flex; justify-content: flex-end; }

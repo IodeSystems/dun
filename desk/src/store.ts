@@ -33,7 +33,7 @@ export type Win =
   | { id: string; kind: "newhost" } // tiles/NewHost.tsx: setting up a host, the same window as a setup
   | { id: string; kind: "hostsec"; host: string } // tiles/HostSecurity.tsx: a host's user, folders, sandbox and trust runs
   | { id: string; kind: "devices" } // tiles/Devices.tsx: the system's devices, the lock, History, Prove isolation
-  | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, or one plan (one window per desk)
+  | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, the Outbox, or one plan (one window per desk)
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "editor"; host: string; path: string; peek?: boolean } // editor/; peek: opened from the conversation, Back closes it (phone/actions.ts goBack)
@@ -1389,14 +1389,30 @@ export function openNewHost(how: wm.How = "new") {
 }
 
 /** What the Plans window shows: the Asks inbox, or the plan of host's dund session. */
-export type PlansView = "asks" | { host: string; session: string } | { host: string; ask: string };
+export type PlansView = "asks" | "outbox" | { host: string; session: string } | { host: string; ask: string };
 
 /** The Plans window's id: one per desk (plans/PlansWin.tsx). */
 export const PLANS_WIN = "plans";
 
+// The phone's views of the Plans window before this one, for Back
+// (phone/actions.ts goBack): an ask opened from the inbox replaces it in
+// place, and Back returns to the inbox.
+let plansHist: PlansView[] = [];
+
+/** Back within the Plans window on the phone: true when it turned to the view before. */
+export function plansBack(): boolean {
+  const v = plansHist.pop();
+  const w = state.wins[PLANS_WIN];
+  if (!v || !w || w.kind !== "plans") return false;
+  set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: { id: PLANS_WIN, kind: "plans", view: v } } }));
+  return true;
+}
+
 /** Opens the Plans window on view, or turns the open one to it. */
 export function openPlans(view: PlansView, how: wm.How = "new") {
   const w: Win = { id: PLANS_WIN, kind: "plans", view };
+  const was = state.wins[PLANS_WIN];
+  if (state.phone && was?.kind === "plans" && JSON.stringify(was.view) !== JSON.stringify(view)) plansHist = [...plansHist.slice(-20), was.view];
   if (state.wins[PLANS_WIN] && wm.leafOf(state.layout, PLANS_WIN)) {
     set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: w } }));
     layout((l) => wm.activate(l, PLANS_WIN));
@@ -1413,6 +1429,9 @@ export function openAskFull(host: string, ask: string) {
 
 /** The Asks inbox: everything waiting on the person across the plans. */
 export const openAsks = (how: wm.How = "new") => openPlans("asks", how);
+
+/** The Outbox: what the plans would publish as the person, waiting on approval. */
+export const openOutbox = (how: wm.How = "new") => openPlans("outbox", how);
 
 /** One plan: its steps, its owner and originator, its open asks. */
 export const openPlan = (host: string, session: string, how: wm.How = "new") => openPlans({ host, session }, how);

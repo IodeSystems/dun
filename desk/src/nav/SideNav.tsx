@@ -33,7 +33,7 @@ import { setNavMode, useNavMode } from "./modes";
 import { NavFoot } from "./NavEnds";
 import { ProjectsView } from "../projects/ProjectsView";
 import "./nav.css";
-import { asksText, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
+import { asksText, isOutbox, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
 import "../plans/plans.css";
 import "../projects/projects.css";
 import * as hostless from "../relay/app";
@@ -59,7 +59,7 @@ export const navKey = mac ? "⌘B" : "Ctrl B";
  * client has it open); a favorite no host lists any more is asked for all
  * the same, by its id and folder.
  */
-function openNav(n: NavSession, how: How) {
+export function openNav(n: NavSession, how: How) {
   if (n.held) store.reopenSession(n.key, how);
   else if (n.l) openPrevious(n.l, how);
   else store.resumeSession(n.s.host, n.s.agent, n.s.id, n.s.cwd, how);
@@ -102,6 +102,8 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const now = useNow(jobsOn);
   const m = navModel(st, logged, favs, loops, now);
   const plans = usePlans(st); // every reachable host's open plans and asks (plans/plans.ts)
+  const outboxN = plans.asks.filter(isOutbox).length;
+  const asksN = plans.asks.length - outboxN;
   const ui = useUi();
   const folds = useFolds();
   const how: How = variant === "drawer" ? "tab" : "new";
@@ -142,33 +144,64 @@ export function SideNav({ variant, onDone }: SideNavProps) {
           </>
         ) : (
           <>
-            {plans.asks.length > 0 &&
-              sec(
-                "asks",
-                "Asks",
-                plans.asks.length,
+            {/* Asks, Outbox and Tasks always show (Carl 2026-12-17: hidden
+                when empty, nothing said they exist), each a line when empty. */}
+            {sec(
+              "asks",
+              "Asks",
+              asksN,
+              asksN > 0 ? (
                 <ul className="navList">
                   <li>
                     <button className="navB" onClick={done(() => store.openAsks(how))} title="Everything your plans wait on you for, answered in place">
                       <span className="navT">Waiting on you</span>
-                      <span className="navM navAsksN">{plans.asks.length}</span>
+                      <span className="navM navAsksN">{asksN}</span>
                     </button>
                   </li>
-                </ul>,
-                undefined,
-                " wait",
-              )}
-            {plans.plans.length > 0 &&
-              sec(
-                "plans",
-                "Plans",
-                plans.plans.length,
+                </ul>
+              ) : (
+                <button className="navNone navNoneBtn" onClick={done(() => store.openAsks(how))} title="Open the Asks">
+                  Nothing waits on you.
+                </button>
+              ),
+              undefined,
+              asksN > 0 ? " wait" : "",
+            )}
+            {sec(
+              "outbox",
+              "Outbox",
+              outboxN,
+              outboxN > 0 ? (
+                <ul className="navList">
+                  <li>
+                    <button className="navB" onClick={done(() => store.openOutbox(how))} title="What your plans would publish as you, waiting on your approval">
+                      <span className="navT">To approve</span>
+                      <span className="navM navAsksN">{outboxN}</span>
+                    </button>
+                  </li>
+                </ul>
+              ) : (
+                <button className="navNone navNoneBtn" onClick={done(() => store.openOutbox(how))} title="Open the Outbox">
+                  Nothing to send.
+                </button>
+              ),
+              undefined,
+              outboxN > 0 ? " wait" : "",
+            )}
+            {sec(
+              "plans",
+              "Tasks",
+              plans.plans.length,
+              plans.plans.length > 0 ? (
                 <ul className="navList">
                   {plans.plans.map((p) => (
                     <PlanRow key={p.host + "\n" + p.session} p={p} onOpen={done(() => store.openPlan(p.host, p.session, how))} />
                   ))}
-                </ul>,
-              )}
+                </ul>
+              ) : (
+                <p className="navNone">No tasks running.</p>
+              ),
+            )}
             {m.waiting.length > 0 && sec("waiting", "Waiting on you", m.waiting.length, rows(m.waiting), undefined, " wait")}
             {m.pinned.length > 0 && sec("pinned", "Pinned", m.pinned.length, rows(m.pinned))}
             {sec("today", "Today", m.today.length, m.all === 0 ? <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p> : rows(m.today), plus)}

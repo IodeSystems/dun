@@ -99,3 +99,42 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .plWatch { list-style: none; padding: 0 0 3px calc(16px + 2.5ch + 2 * var(--sp-2)); }
 .plWatch .lvName { color: var(--muted); font-size: var(--fs-sm); }
 .plWatch .plLink { font-size: var(--fs-sm); }
+
+/* every kind: Reject and the rest on the left, the primary on the right */
+.plGap { flex: 1 1 auto; }
+.plActs .plErr { margin-right: 0; }
+.plDecides { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.plNote input { width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-1); background: var(--field); color: var(--text); font: inherit; }
+
+/* a step being worked opens whoever works it: plain text, underlined on hover */
+.plStep.go { cursor: pointer; }
+.plStep.go:hover .plTitle { text-decoration: underline; }
+
+/* the phone's compact rows: the question, its kind and plan; a tap opens it */
+.plRows { list-style: none; margin: 0; padding: 0; }
+.plRow { width: 100%; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-2) 0; border: 0; border-radius: 0; background: transparent; text-align: left; color: var(--text); cursor: pointer; }
+.plRow:hover { background: transparent; }
+.plRowQ { font-size: var(--fs-body); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.plRowM { font-size: var(--fs-sm); color: var(--muted); }
+.plOriginCards { list-style: none; margin: 0; padding: 0 var(--sp-3); }
+
+/* the Outbox (OutboxDoc.tsx) */
+.obGroup { margin: 0 0 var(--sp-4); }
+.obReply, .obWhy { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.obDraft { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
+.obUngated { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--wait); }
+.obEditBtn { margin: var(--sp-1) 0 var(--sp-2); }
+.obEditActs { display: flex; gap: var(--sp-4); justify-content: flex-end; margin: 0 0 var(--sp-2); }
+
+/* All dun! (AllDun.tsx) */
+.allDunHead { font-size: var(--fs-xl); }
+.allDunLine { margin: 0 0 var(--sp-3); }
+.allDunSearch { width: 100%; box-sizing: border-box; margin: 0 0 var(--sp-2); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-1); background: var(--field); color: var(--text); font: inherit; }
+.allDunRows { margin: 0; padding: 0; }
+
+/* the phone: 44px targets, inputs at --fs-input, nothing wider than the screen */
+.phone .plansWin { padding: var(--sp-3); max-width: 100%; box-sizing: border-box; overflow-x: hidden; }
+.phone .plOpt { min-height: 44px; padding: var(--sp-2) var(--sp-2); }
+.phone .plActs button { min-height: 44px; }
+.phone .plNote textarea, .phone .plNote input, .phone .allDunSearch, .phone .artCompose textarea { font-size: var(--fs-input); }
+.phone .plStep { min-height: 44px; align-items: center; }

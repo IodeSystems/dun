@@ -248,3 +248,23 @@ func TestPlanFork_WorkingCopyAndRevisions(t *testing.T) {
 		t.Fatalf("after the answer: %+v", r)
 	}
 }
+
+// A discussion fork never approves an outbox item, even on the person's
+// word there (it may pass on a rejection), and never sets an approval's
+// fields on any ask.
+func TestForkMayAnswer_NoOutboxApproval(t *testing.T) {
+	yes := true
+	ob := proto.StepAsk{Kind: proto.AskOutbox}
+	if err := ForkMayAnswer(ob, proto.PlanAnswer{Approve: &yes, Dry: true}); err == nil {
+		t.Fatal("a fork approved an outbox item")
+	}
+	if err := ForkMayAnswer(ob, proto.PlanAnswer{Reject: true, Note: "too long"}); err != nil {
+		t.Fatalf("a rejection: %v", err)
+	}
+	if err := ForkMayAnswer(proto.StepAsk{Kind: proto.AskApprove}, proto.PlanAnswer{Approve: &yes, Item: "ob-x"}); err == nil {
+		t.Fatal("a fork set an outbox item id")
+	}
+	if err := ForkMayAnswer(proto.StepAsk{Kind: proto.AskApprove}, proto.PlanAnswer{Approve: &yes}); err != nil {
+		t.Fatalf("an approve ask: %v", err)
+	}
+}

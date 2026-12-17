@@ -5,7 +5,7 @@ package acpgw
 // gateway makes its own VAPID key pair in its home the first time it is
 // asked for it (push.key, mode 0600, as host.key), keeps each device's
 // subscription (push/subscriptions.json), and when a new item waits on
-// the person (an ask, a budget pause, a session's permission) sends every
+// the person (an ask, an outbox item, a budget pause, a session's permission) sends every
 // subscription one RFC 8291 push, coalesced over a few seconds. No push
 // service account: the subscription was made with this key, which is the
 // whole contract (internal/webpush).
@@ -34,17 +34,19 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/webpush"
+	"github.com/iodesystems/dun/proto"
 )
 
-// The item kinds, in the order a payload names them. The outbox, when it
-// exists, is one more kind here and in the desk's notify.ts KINDS.
+// The item kinds, in the order a payload names them; the desk's notify.ts
+// KINDS are the same.
 const (
 	kindAsk        = "ask"
+	kindOutbox     = "outbox"
 	kindBudget     = "budget"
 	kindPermission = "permission"
 )
 
-var pushKinds = []string{kindAsk, kindBudget, kindPermission}
+var pushKinds = []string{kindAsk, kindOutbox, kindBudget, kindPermission}
 
 var (
 	// pushPoll is how often the waiting items are read while any device
@@ -303,8 +305,11 @@ func (s *Server) waitingItems(ctx context.Context) ([]waitItem, bool) {
 		}
 		seen[a.ID] = true
 		k := kindAsk
-		if a.Budget {
+		switch {
+		case a.Budget:
 			k = kindBudget
+		case a.Kind == proto.AskOutbox:
+			k = kindOutbox
 		}
 		t := a.Question
 		if t == "" {

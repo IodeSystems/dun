@@ -302,10 +302,34 @@ func (s *Service) planAnswerPeer(from *session, p *proto.PlanAnswer) (proto.Peer
 		return proto.PeerReply{}, errors.New("plan_answer: no answer")
 	}
 	if r, ok := s.asks.OfFork(from.owner, from.id); ok {
+		if err := ForkMayAnswer(r.StepAsk, *p); err != nil {
+			return proto.PeerReply{}, err
+		}
 		a := *p
 		a.ID = r.ID
 		got, err := s.PlanAnswer(from.owner, a)
 		return proto.PeerReply{Sent: got.Sent}, err
 	}
 	return proto.PeerReply{}, errors.New("the ask is closed: it was answered, or its step moved on. Nothing to send")
+}
+
+// errAgentApproves refuses an agent's approval of an outbox item: what goes
+// out as the person is approved by the person, in the desk, never on an
+// agent's word, not even one the person confirmed in a discussion (the
+// approval is also what the publish gate checks, and only the gateway
+// records it).
+var errAgentApproves = errors.New("an outbox item is approved by the person, in the desk's Outbox, never from a discussion: " +
+	"revise it here if they want a change, and they approve it there")
+
+// ForkMayAnswer refuses what a discussion fork may not send for its ask:
+// an outbox item's approval (a rejection is the fork's to pass on, on the
+// person's word).
+func ForkMayAnswer(a proto.StepAsk, p proto.PlanAnswer) error {
+	if a.Kind == proto.AskOutbox && !tasksvc.Rejected(p) {
+		return errAgentApproves
+	}
+	if p.Item != "" || p.Text != "" {
+		return errAgentApproves // an approval's fields are the gate's to set
+	}
+	return nil
 }

@@ -462,13 +462,53 @@ func TestAnswerWords(t *testing.T) {
 	if _, err := AnswerWords(ans, proto.PlanAnswer{Choice: "C"}); err == nil {
 		t.Fatal("not an option")
 	}
+	// Reject replaces "changes", on every kind: a reason is optional.
 	no := false
-	if _, err := AnswerWords(proto.StepAsk{Kind: proto.AskApprove, Doc: "d.md"}, proto.PlanAnswer{Approve: &no}); err == nil {
-		t.Fatal("changes need a note")
+	if w, err := AnswerWords(proto.StepAsk{Kind: proto.AskApprove, Doc: "d.md"}, proto.PlanAnswer{Approve: &no}); err != nil || w != "you rejected d.md, with no reason" {
+		t.Fatalf("reject, no reason: %q %v", w, err)
+	}
+	if w, _ := AnswerWords(ans, proto.PlanAnswer{Reject: true, Note: "neither"}); w != "you rejected it: neither" {
+		t.Fatalf("reject with a reason: %q", w)
 	}
 	p := 1
 	if w, _ := AnswerWords(proto.StepAsk{Kind: proto.AskChoose, Picks: []string{"/a.png", "/b.png"}, Rev: 2}, proto.PlanAnswer{Pick: &p}); w != "you chose image 2 of 2 (revision 2), b.png" {
 		t.Fatalf("%q", w)
+	}
+}
+
+// An outbox approval names the item the publishing call carries, and the
+// owner is told to publish exactly the approved text; without the item (a
+// client that is not the gate) it is refused. A clarify's routes: a
+// reading, the person's own, or someone asked, which keeps the step
+// blocked by them; deciding someone else's call is said so.
+func TestAnswerWords_OutboxAndClarify(t *testing.T) {
+	yes := true
+	ob := proto.StepAsk{Kind: proto.AskOutbox, Step: "3", Question: "Send to #eng?", Outbox: &proto.OutboxItem{Mode: "text", To: "#eng", Text: "hi"}}
+	if _, err := AnswerWords(ob, proto.PlanAnswer{Approve: &yes}); err == nil {
+		t.Fatal("approved with no item id")
+	}
+	p := proto.PlanAnswer{Approve: &yes, Item: "ob-pa1-abc", Text: "hi all", Rev: 1}
+	w, err := AnswerWords(ob, p)
+	if err != nil || w != "you approved outbox item ob-pa1-abc for #eng, revision 1 of its text (the person's edit)" {
+		t.Fatalf("%q %v", w, err)
+	}
+	cmds := AnswerCommands(Rec{StepAsk: ob}, w, "", p)
+	msg := cmds[1].Payload.(*proto.User).Content
+	if !strings.Contains(msg, `_outbox: "ob-pa1-abc"`) || !strings.HasSuffix(msg, "word for word:\n\nhi all") {
+		t.Fatalf("the owner's message: %s", msg)
+	}
+	cl := proto.StepAsk{Kind: proto.AskClarify, Step: "4", Question: "Which archive?", Decides: "requester",
+		Options: []proto.StepAskOption{{Label: "delete", Detail: "drops rows"}, {Label: "cold", Detail: "moves them"}}}
+	if w, _ := AnswerWords(cl, proto.PlanAnswer{Choice: "cold"}); w != `you chose the reading "cold" (the call was requester's, you judged: you decided it yourself)` {
+		t.Fatalf("%q", w)
+	}
+	a := proto.PlanAnswer{Ask: "Dana"}
+	w, _ = AnswerWords(cl, a)
+	cmds = AnswerCommands(Rec{StepAsk: cl}, w, "", a)
+	var ctl proto.PlanAnswerCtl
+	_ = json.Unmarshal([]byte(cmds[0].Payload.(*proto.ControlCmd).Action), &ctl)
+	if ctl.BlockedBy != "Dana" || !strings.Contains(cmds[1].Payload.(*proto.User).Content, "outbox: text") {
+		t.Fatalf("asked of Dana: %+v %s", ctl, cmds[1].Payload.(*proto.User).Content)
 	}
 }
 

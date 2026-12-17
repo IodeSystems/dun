@@ -38,12 +38,19 @@ const (
 	AskApprove = proto.AskApprove
 	AskChoose  = proto.AskChoose
 	AskText    = proto.AskText
+	AskOutbox  = proto.AskOutbox
+	AskClarify = proto.AskClarify
 )
 
 // AskOpts is one plan ask, as its caller gives it.
 type AskOpts struct {
 	Step, Question, Recommend, Doc, Kind, Why string
 	Options, Details, Picks                   []string
+	// A clarify ask's: its readings (each with what it would do), whose
+	// call it is (planfile.Decides' form: "<who>: <why>"), and the request
+	// it is about.
+	Readings           []planfile.Reading
+	Decides, InReplyTo string
 }
 
 // The ask's bounds: a document shown whole, and a choice the person can
@@ -184,8 +191,28 @@ func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 		errs = append(errs, extra("option", len(o.Options) > 0), extra("doc", o.Doc != ""))
 	case AskText:
 		errs = append(errs, extra("option", len(o.Options) > 0), extra("doc", o.Doc != ""), extra("pick", len(picks) > 0))
+	case AskClarify:
+		if len(o.Readings) < 2 {
+			return ask, errors.New("a clarify ask has two or more readings, each with what it would do")
+		}
+		rec := strings.TrimSpace(o.Recommend)
+		for _, r := range o.Readings {
+			ask.Options = append(ask.Options, AskOption{Label: r.Label, Detail: strings.Join(strings.Fields(r.Does), " ")})
+		}
+		if !slices.ContainsFunc(ask.Options, func(op AskOption) bool { return op.Label == rec }) {
+			return ask, errors.New("a clarify ask recommends one of its readings, named exactly")
+		}
+		who, why := planfile.Decides(o.Decides)
+		if who == "" || why == "" {
+			return ask, errors.New("a clarify ask says whose call it is and why: decides: you|requester|<name>: <why>")
+		}
+		if who == planfile.DecidesFindable {
+			return ask, errors.New("decides: findable: the answer is in the code, the docs, the history or the thread: look it up, do not ask")
+		}
+		ask.Recommend, ask.Decides, ask.DecidesWhy, ask.InReplyTo = rec, who, why, strings.TrimSpace(o.InReplyTo)
+		errs = append(errs, extra("option", len(o.Options) > 0), extra("doc", o.Doc != ""), extra("pick", len(picks) > 0))
 	default:
-		return ask, fmt.Errorf("--kind %s: answer, approve, choose or text", kind)
+		return ask, fmt.Errorf("--kind %s: answer, approve, choose, text or clarify", kind)
 	}
 	if err := errors.Join(errs...); err != nil {
 		return ask, err
@@ -338,7 +365,19 @@ func AskUnblock(prev taskgraph.Node) func(*taskgraph.Graph) error {
 // dun's paragraph in its body (append-only, as a join's notes are), and a
 // step still blocked unblocked to todo (*unblocked set).
 func AnswerStep(id, line string, unblocked *bool) func(*taskgraph.Graph) error {
-	para := planfile.AnswerPrefix + collapseBlank(line)
+	return AnswerStepCtl(proto.PlanAnswerCtl{Step: id, Line: line}, unblocked)
+}
+
+// AnswerStepCtl is AnswerStep for the control plan-answer c: with
+// c.BlockedBy (a clarify asked of someone), the step stays blocked, now by
+// them, its ready when c.ReadyWhen.
+//
+// The ask's fields go with the answer; an outbox item's stay (its why
+// too): the owner publishes what was approved, or revises it and blocks
+// the step again, which makes a new item.
+func AnswerStepCtl(c proto.PlanAnswerCtl, unblocked *bool) func(*taskgraph.Graph) error {
+	id := c.Step
+	para := planfile.AnswerPrefix + collapseBlank(c.Line)
 	return func(pl *taskgraph.Graph) error {
 		*unblocked = false
 		n := pl.Get(id)
@@ -348,10 +387,24 @@ func AnswerStep(id, line string, unblocked *bool) func(*taskgraph.Graph) error {
 		if !strings.Contains(n.Details, para) {
 			n.Details = strings.TrimSpace(strings.TrimSpace(n.Details) + "\n\n" + para)
 		}
+		outbox := planfile.Outbox(n) != ""
 		for _, k := range planfile.AskFields { // answered: the ask is done, its answer in the body
-			planfile.SetMeta(n, k, "")
+			if !(outbox && k == planfile.MetaWhy) {
+				planfile.SetMeta(n, k, "")
+			}
+		}
+		if !outbox { // a clarify's
+			for _, k := range []string{planfile.MetaKind, planfile.MetaReadings, planfile.MetaDecides, planfile.MetaInReplyTo} {
+				planfile.SetMeta(n, k, "")
+			}
 		}
 		if n.Status != taskgraph.Blocked {
+			return nil
+		}
+		if by := strings.TrimSpace(c.BlockedBy); by != "" {
+			planfile.SetMeta(n, planfile.MetaBlockedBy, by)
+			planfile.SetMeta(n, planfile.MetaReadyWhen, strings.TrimSpace(c.ReadyWhen))
+			n.Why = "waiting on " + by + "'s answer"
 			return nil
 		}
 		if err := planfile.SetStatus(pl, id, taskgraph.Todo, ""); err != nil {
@@ -379,8 +432,53 @@ func collapseBlank(s string) string {
 // AskedText is a kept ask's answer to its asker.
 func AskedText(ask Ask, id string) string {
 	what := map[string]string{AskAnswer: fmt.Sprintf("%d options", len(ask.Options)), AskApprove: "a document to approve",
-		AskChoose: fmt.Sprintf("%d images to choose from", len(ask.Picks)), AskText: "their words"}[ask.Kind]
+		AskChoose: fmt.Sprintf("%d images to choose from", len(ask.Picks)), AskText: "their words",
+		AskOutbox: "an outbox item to approve", AskClarify: fmt.Sprintf("%d readings", len(ask.Options))}[ask.Kind]
 	return fmt.Sprintf("Asked the person on step %s (%s: %s). Step %s is [!] blocked by you until they answer; the ask waits in their Asks inbox, so do not wait for it. "+
 		"Go on with the other ready steps. The answer arrives as a message (\"[plan ask] step %s: …\"), is recorded in the step's body, and the step is unblocked then.",
 		id, ask.Kind, what, id, id)
+}
+
+// StepAsk is step n's ask as its fields hold it (an ask: line, or an
+// outbox item), as the person is shown it; ws is the plan's folder (a
+// relative doc or pick is its), roots where the files may be.
+func StepAsk(n *taskgraph.Node, ws string, roots []string) (Ask, error) {
+	var a Ask
+	var err error
+	if mode := planfile.Outbox(n); mode != "" {
+		a, err = OutboxAsk(n)
+	} else {
+		o := AskOpts{Step: n.ID, Question: planfile.Ask(n), Options: planfile.List(planfile.Meta(n, planfile.MetaOptions)),
+			Recommend: planfile.Meta(n, planfile.MetaRecommend), Doc: planfile.Meta(n, planfile.MetaDoc),
+			Picks: planfile.List(planfile.Meta(n, planfile.MetaPicks)), Why: planfile.Meta(n, planfile.MetaWhy),
+			Kind: planfile.Meta(n, planfile.MetaKind), Readings: planfile.Readings(planfile.Meta(n, planfile.MetaReadings)),
+			Decides: planfile.Meta(n, planfile.MetaDecides), InReplyTo: planfile.Meta(n, planfile.MetaInReplyTo)}
+		a, err = BuildAsk(o, strings.Join(strings.Fields(o.Question), " "), ws, roots)
+	}
+	if err == nil {
+		a.Step, a.StepTitle = n.ID, n.Title
+	}
+	return a, err
+}
+
+// OutboxAsk is step n's outbox item as its ask: the item, its why, and
+// a question in plain words ("Send to #eng?", "Publish <link> to
+// github o/r?").
+func OutboxAsk(n *taskgraph.Node) (Ask, error) {
+	if ps := planfile.OutboxProblems(n); len(ps) > 0 {
+		return Ask{}, errors.New(ps[0])
+	}
+	it := &proto.OutboxItem{Mode: planfile.Outbox(n), To: planfile.Meta(n, planfile.MetaTo), InReplyTo: planfile.Meta(n, planfile.MetaInReplyTo),
+		Link: planfile.Meta(n, planfile.MetaLink), Version: planfile.Meta(n, planfile.MetaVersion)}
+	q := "Send to " + it.To + "?"
+	if it.Mode == planfile.ModeText {
+		it.Text, _ = planfile.OutboxText(n)
+		it.Text = strings.TrimSpace(it.Text)
+	} else {
+		q = "Publish " + it.Link + " to " + it.To + "?"
+	}
+	if len(it.Text) > AskDocMax {
+		return Ask{}, fmt.Errorf("the outbox text is larger than %d KiB", AskDocMax>>10)
+	}
+	return Ask{Kind: AskOutbox, Question: q, Why: planfile.Meta(n, planfile.MetaWhy), Outbox: it}, nil
 }

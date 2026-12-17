@@ -258,3 +258,5 @@ button.navB:hover { background: var(--hover); }
 .sysSwitchRow.quiet { color: var(--muted); font-size: var(--fs-sm); }
 .sysSwitchRow:hover { color: var(--text); background: var(--hover); }
 .sysSwitchAdd { padding: 4px 0; font-size: var(--fs-sm); }
+.navNoneBtn { display: block; border: 0; padding: 0; background: transparent; text-align: left; cursor: pointer; }
+.navNoneBtn:hover { background: transparent; color: var(--text); }

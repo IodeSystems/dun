@@ -26,7 +26,23 @@ const (
 	AskApprove = "approve" // a document to read: approve it, or ask for changes with a note
 	AskChoose  = "choose"  // images side by side: pick one
 	AskText    = "text"    // the person's words only
+	AskOutbox  = "outbox"  // an outbox item: something that goes out as the person (approve, reject, discuss)
+	AskClarify = "clarify" // an ambiguity: its readings, the one recommended, and whose call it is
 )
+
+// OutboxItem is what an outbox ask sends out (docs/sessions.md "The
+// outbox"): a draft the system keeps (Mode "draft": its Link and its
+// Version there) or a text with no draft (Mode "text": Text, sent as
+// approved); To is where it goes, InReplyTo the original it answers (who
+// and where, quoted).
+type OutboxItem struct {
+	Mode      string `json:"mode"`
+	To        string `json:"to"`
+	InReplyTo string `json:"in_reply_to,omitempty"`
+	Link      string `json:"link,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Text      string `json:"text,omitempty"`
+}
 
 // StepAskOption is one option of an answer ask: its label, as the answer
 // names it, and its tradeoff.
@@ -74,6 +90,16 @@ type StepAsk struct {
 	Rev           int      `json:"rev,omitempty"`
 	Original      string   `json:"original,omitempty"`
 	OriginalPicks []string `json:"original_picks,omitempty"`
+
+	// Outbox: an outbox ask's item (Kind AskOutbox).
+	Outbox *OutboxItem `json:"outbox,omitempty"`
+	// A clarify ask's (Kind AskClarify; its readings are Options, each
+	// Detail what it would do): whose call it is (findable, you,
+	// requester, or a name), the owner's one line of why, and the original
+	// request it is about (who and where, quoted).
+	Decides    string `json:"decides,omitempty"`
+	DecidesWhy string `json:"decides_why,omitempty"`
+	InReplyTo  string `json:"in_reply_to,omitempty"`
 
 	// Budget: dund's own ask, not the owner's: the plan's spend reached
 	// its budget and the owner is paused (Step is BudgetStep). Its answer
@@ -168,17 +194,31 @@ type OpenPlanXNeed struct {
 
 // PlanAnswer is the person's answer to the open ask ID, from a client.
 // By kind: answer, Choice (an option's label) or Note (their own words),
-// or both; approve, Approve true (a Note optional) or false with a Note
-// (the changes asked for); choose, Pick (an index into Picks), a Note
-// optional; text, Note. dund records it on the step through the engine,
-// sends the session the answer as a message (which wakes it), and the ask
-// is gone.
+// or both; approve, Approve true (a Note optional); choose, Pick (an index
+// into Picks), a Note optional; text, Note; outbox, Approve true; clarify,
+// Choice (a reading) or Note (their own), or Ask (someone to ask: the
+// requester, or a name). Any kind may be rejected instead: Reject (or
+// Approve false), with a Note for the reason or none. dund records it on
+// the step through the engine, sends the session the answer as a message
+// (which wakes it), and the ask is gone.
 type PlanAnswer struct {
 	ID      string `json:"id"`
 	Choice  string `json:"choice,omitempty"`
 	Pick    *int   `json:"pick,omitempty"`
 	Approve *bool  `json:"approve,omitempty"`
 	Note    string `json:"note,omitempty"`
+	// Reject: the person rejects it; Note is the reason ("" none: the
+	// owner drops it or finds another way).
+	Reject bool `json:"reject,omitempty"`
+	// Ask: a clarify ask's route to someone: whom to ask (the requester's
+	// name, or another's). The step is then blocked by them.
+	Ask string `json:"ask,omitempty"`
+	// An outbox approval's, set by the gateway that keeps it (acpgw
+	// outbox.go): Item is the approved item's id, which the publishing
+	// call carries; Text and Rev the text item's approved revision.
+	Item string `json:"item,omitempty"`
+	Text string `json:"text,omitempty"`
+	Rev  int    `json:"rev,omitempty"`
 	// Dry: say what the answer would send, send nothing (the fork's dunctl
 	// plan answer shows it to the person to confirm first).
 	Dry bool `json:"dry,omitempty"`
@@ -221,6 +261,10 @@ type PlanAnswered struct {
 type PlanAnswerCtl struct {
 	Step string `json:"step"`
 	Line string `json:"line"`
+	// BlockedBy: the step stays blocked, now by this one (a clarify asked
+	// of someone), and ReadyWhen is what unblocks it.
+	BlockedBy string `json:"blocked_by,omitempty"`
+	ReadyWhen string `json:"ready_when,omitempty"`
 }
 
 // PlanXNeedCtl is the control "plan-xneed" the task layer sends a plan's
