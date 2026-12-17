@@ -41,8 +41,22 @@ type Service struct {
 	// Refs resolves needs on other plans' steps ("<plan>#<step>"; refs.go):
 	// the task layer's (tasksvc.XNeeds.For). Nil: such a need is refused.
 	Refs Refs
+	// Delegate makes a task for step n of plan (its delegate: task line;
+	// apply.go): the task's id, and the need on its step the step gets
+	// ("task-3#1"). Nil: a delegated step is refused.
+	Delegate func(ctx context.Context, plan string, n taskgraph.Node) (task, ref string, err error)
+	// Changed is told each kept change of a plan, before and after (the
+	// file watcher writes the steps that changed into the plan file). Nil:
+	// nobody.
+	Changed func(plan string, before, after *taskgraph.Graph)
 
 	flights Flights
+}
+
+func (s *Service) changed(id string, before, after *taskgraph.Graph) {
+	if s.Changed != nil && before != nil && after != nil {
+		s.Changed(id, before, after)
+	}
 }
 
 // AskKeeper keeps an ask durably, so the person can answer it while its
@@ -72,6 +86,7 @@ func (p storePlan) Edit(ctx context.Context, f func(*taskgraph.Graph) error) err
 		ctx = context.Background()
 	}
 	var ev Event
+	var before, after taskgraph.Graph
 	err := p.s.Store.Update(ctx, p.id, func(d *Data) error {
 		cur := d.Graph.Clone()
 		next := cur.Clone()
@@ -87,12 +102,14 @@ func (p storePlan) Edit(ctx context.Context, f func(*taskgraph.Graph) error) err
 		planfile.Stamp(&cur, &next)
 		ev = p.event(&cur, &next)
 		d.Graph = next
+		before, after = cur, next.Clone()
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	p.s.emit(ev)
+	p.s.changed(p.id, &before, &after)
 	return nil
 }
 
@@ -252,11 +269,12 @@ func (s *Service) Import(ctx context.Context, id, by, text string, replace bool)
 		return "", err
 	}
 	var ev Event
+	var cur taskgraph.Graph
 	err = s.Store.Update(ctx, id, func(d *Data) error {
 		if err := CheckReplace(&d.Graph, replace); err != nil {
 			return err
 		}
-		cur := d.Graph.Clone()
+		cur = d.Graph.Clone()
 		if err := CheckRefs(ctx, s.Refs, id, &taskgraph.Graph{}, next); err != nil {
 			return err
 		}
@@ -268,5 +286,6 @@ func (s *Service) Import(ctx context.Context, id, by, text string, replace bool)
 		return "", err
 	}
 	s.emit(ev)
+	s.changed(id, &cur, next)
 	return fmt.Sprintf("Imported %d step(s) as plan %s.", len(next.Nodes), id) + ReadyLine(next), nil
 }

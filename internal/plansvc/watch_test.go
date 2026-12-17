@@ -1,0 +1,232 @@
+package plansvc
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/testwait"
+)
+
+func parseForTest(text string) (*taskgraph.Graph, string, []taskgraph.Problem) {
+	return planfile.ParsePreamble(text)
+}
+
+func withContentsForTest(text string, g *taskgraph.Graph) string {
+	return planfile.WithContents(text, g, nil)
+}
+
+// watched is a Watcher on a fresh file store with one plan file, p, in a
+// session directory under a temp root.
+func watched(t *testing.T, s *Service) (*Watcher, string) {
+	t.Helper()
+	w, err := NewWatcher(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(w.Close)
+	path := filepath.Join(SessionDir(t.TempDir(), "claude", "s1"), PlanName)
+	if err := w.Watch("p", path, "agent"); err != nil {
+		t.Fatal(err)
+	}
+	return w, path
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func save(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const watchPlan = `# Plan: ship
+
+## 1 [ ] build
+done when: ` + "`true`" + ` passes
+
+## 2 [ ] test
+needs: 1
+done when: ` + "`echo broken; exit 1`" + ` passes
+`
+
+// A save applies: the store has it, the block shows it; an invalid save
+// applies nothing, stays as written, and the block lists its error with
+// its line; the errors reach the host.
+func TestWatcher_SaveAppliesOrErrors(t *testing.T) {
+	s := &Service{Store: &MapStore{}, Runner: shRunner}
+	w, path := watched(t, s)
+	var mu sync.Mutex
+	var told []Problem
+	w.Errors = func(_ string, ps []Problem) { mu.Lock(); told = ps; mu.Unlock() }
+	if got := read(t, path); !strings.HasPrefix(got, planfile.ContentsOpen) {
+		t.Fatalf("a new plan's file: %q", got)
+	}
+	save(t, path, watchPlan)
+	testwait.Until(t, "the save applied", 5*time.Second, func() bool { return len(s.Plan("p", "").Stored().Nodes) == 2 })
+	testwait.Until(t, "the block written", 5*time.Second, func() bool { return strings.Contains(read(t, path), "| 2 | todo | test | 1 |") })
+	if got := read(t, path); !strings.Contains(got, "ready: 1 · errors: 0") {
+		t.Errorf("block: %s", got)
+	}
+
+	bad := strings.Replace(read(t, path), "needs: 1\ndone when: `echo", "needs: 9\ndone when: `echo", 1)
+	save(t, path, bad)
+	testwait.Until(t, "the error listed", 5*time.Second, func() bool { return strings.Contains(read(t, path), "errors: 1") })
+	got := read(t, path)
+	if !strings.Contains(got, "needs: 9") {
+		t.Errorf("the invalid text was not kept as written: %s", got)
+	}
+	// The error's line is the file's: the step's heading.
+	lines := strings.Split(got, "\n")
+	var errLine string
+	for _, l := range lines {
+		if strings.HasPrefix(l, "- line ") {
+			errLine = l
+		}
+	}
+	n, _ := strconv.Atoi(strings.TrimPrefix(strings.SplitN(errLine, ":", 2)[0], "- line "))
+	if n < 1 || n > len(lines) || !strings.HasPrefix(lines[n-1], "## 2") && !strings.HasPrefix(lines[n-1], "needs: 9") {
+		t.Errorf("error line %q does not point at step 2:\n%s", errLine, got)
+	}
+	if st := s.Plan("p", "").Stored().Get("2").Needs; len(st) != 1 || st[0] != "1" {
+		t.Errorf("the invalid edit applied: %v", st)
+	}
+	mu.Lock()
+	if len(told) != 1 {
+		t.Errorf("the host was told %v", told)
+	}
+	mu.Unlock()
+}
+
+// Closes run their checks: a passing one closes, a failing one leaves the
+// step open with the output as a note, and the rest applies.
+func TestWatcher_CloseRunsChecks(t *testing.T) {
+	s := &Service{Store: &MapStore{}, Runner: shRunner}
+	ctx := context.Background()
+	if _, err := s.Import(ctx, "p", "", watchPlan, false); err != nil {
+		t.Fatal(err)
+	}
+	w, path := watched(t, s)
+	text := read(t, path)
+	text = strings.Replace(text, "## 1 [ ] build\n", "## 1 [x] build\naccount: true passed\n", 1)
+	text = strings.Replace(text, "## 2 [ ] test\n", "## 2 [x] test\naccount: it passes\n", 1)
+	save(t, path, text)
+	_ = w
+	testwait.Until(t, "step 1 closed", 5*time.Second, func() bool { return s.Plan("p", "").Stored().Get("1").Status == taskgraph.Done })
+	testwait.Until(t, "step 2's note in the file", 5*time.Second, func() bool { return strings.Contains(read(t, path), "Note from step 2 (done-when check)") })
+	n := s.Plan("p", "").Stored().Get("2")
+	if n.Status != taskgraph.Doing && n.Status != taskgraph.Todo || !strings.Contains(n.Details, "broken") {
+		t.Errorf("step 2: %s %q", n.Status, n.Details)
+	}
+	got := read(t, path)
+	if !strings.Contains(got, "## 2 [ ] test") || !strings.Contains(got, "errors: 1") {
+		t.Errorf("file: %s", got)
+	}
+}
+
+// An ask written as fields is kept for the person once; the answer is
+// written into the step's section and unblocks it.
+func TestWatcher_AskAndAnswer(t *testing.T) {
+	k := &keeper{}
+	s := &Service{Store: &MapStore{}, Asks: k}
+	ctx := context.Background()
+	if _, err := s.Import(ctx, "p", "", "# Plan: x\n\n## 1 [ ] pick\ndone when: chosen\n", false); err != nil {
+		t.Fatal(err)
+	}
+	w, path := watched(t, s)
+	text := strings.Replace(read(t, path), "## 1 [ ] pick\n", "## 1 [!] pick\nreason: which color?\nblocked by: you\nask: which color?\noptions: red, blue\nrecommend: blue\n", 1)
+	save(t, path, text)
+	testwait.Until(t, "the ask kept", 5*time.Second, func() bool { return len(w.Problems("p")) == 0 && k.count() == 1 })
+	k.mu.Lock()
+	a := k.asks[0]
+	k.mu.Unlock()
+	if a.Kind != AskAnswer || len(a.Options) != 2 || a.Recommend != "blue" {
+		t.Errorf("ask: %+v", a)
+	}
+	w.Look("p") // nothing new: the ask is not kept twice
+	if k.count() != 1 {
+		t.Errorf("asks: %d", len(k.asks))
+	}
+	if _, err := s.Answer(ctx, "p", "1", "blue"); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, path)
+	if !strings.Contains(got, "## 1 [ ] pick") || !strings.Contains(got, planfile.AnswerPrefix) || strings.Contains(got, "ask: which") {
+		t.Errorf("answered file: %s", got)
+	}
+}
+
+// A delegated step gets its task, its id in delegate, and the need on it.
+func TestWatcher_Delegate(t *testing.T) {
+	s := &Service{Store: &MapStore{}}
+	var made []string
+	s.Delegate = func(_ context.Context, plan string, n taskgraph.Node) (string, string, error) {
+		made = append(made, n.Title+"@"+planfile.DelegateAgent(&n))
+		return "task-1", "task-1#1", nil
+	}
+	s.Refs = refsFunc(func(_ context.Context, _ string, next *taskgraph.Graph) error {
+		for _, n := range next.Nodes {
+			for _, r := range planfile.XNeeds(n) {
+				planfile.SetXState(n, r, planfile.XState{State: planfile.XWaiting})
+			}
+		}
+		return nil
+	})
+	_, path := watched(t, s)
+	save(t, path, "# Plan: x\n\n## 1 [ ] port it\ndelegate: task\nagent: codex\ndone when: `true` passes\n")
+	testwait.Until(t, "the task made", 5*time.Second, func() bool {
+		n := s.Plan("p", "").Stored().Get("1")
+		return n != nil && planfile.Delegate(n) == "task-1"
+	})
+	if len(made) != 1 || made[0] != "port it@codex" {
+		t.Errorf("made: %v", made)
+	}
+	testwait.Until(t, "the file shows the need", 5*time.Second, func() bool {
+		got := read(t, path)
+		return strings.Contains(got, "task-1#1") && strings.Contains(got, "delegate: task-1")
+	})
+}
+
+type refsFunc func(ctx context.Context, plan string, next *taskgraph.Graph) error
+
+func (f refsFunc) ResolveNeeds(ctx context.Context, plan string, next *taskgraph.Graph) error {
+	return f(ctx, plan, next)
+}
+
+// Paths: under the root, the agent's name and the session's id; a
+// containment test resolves symlinks.
+func TestSessionDir(t *testing.T) {
+	root := t.TempDir()
+	d := SessionDir(root, "claude", "../x")
+	if filepath.Dir(d) != root || filepath.Base(d) != "claude-_x" {
+		t.Errorf("dir: %s", d)
+	}
+	if err := os.MkdirAll(d, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if !InSessionDir(d, filepath.Join(d, "plan.md")) || InSessionDir(d, filepath.Join(root, "other", "plan.md")) || InSessionDir(d, d+"/../y") {
+		t.Error("containment")
+	}
+	link := filepath.Join(d, "out")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	if InSessionDir(d, filepath.Join(link, "escape.md")) {
+		t.Error("a symlink out of the dir was let through")
+	}
+}

@@ -32,6 +32,10 @@ type Data struct {
 	Archived []string            `json:"archived,omitempty"`
 	By       map[string]string   `json:"by,omitempty"`
 	Reopens  map[string][]string `json:"reopens,omitempty"`
+	// Asked: the question of each step's ask the host has kept for the
+	// person (a step's ask: field, applied from the plan file), so the
+	// same ask is kept once.
+	Asked map[string]string `json:"asked,omitempty"`
 	// Preamble: the plan text's free text between "# Plan:" and the first
 	// step, for a host that keeps it here (dun's engine keeps preamble.md).
 	Preamble string `json:"preamble,omitempty"`
@@ -74,6 +78,12 @@ func (d Data) Clone() Data {
 		c.By = make(map[string]string, len(d.By))
 		for k, v := range d.By {
 			c.By[k] = v
+		}
+	}
+	if d.Asked != nil {
+		c.Asked = make(map[string]string, len(d.Asked))
+		for k, v := range d.Asked {
+			c.Asked[k] = v
 		}
 	}
 	if d.Reopens != nil {

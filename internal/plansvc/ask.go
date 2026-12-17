@@ -303,6 +303,9 @@ func AskBlock(id, q string) func(*taskgraph.Graph) error {
 		n = pl.Get(id)
 		planfile.SetMeta(n, planfile.MetaBlockedBy, proto.PlanOwnerOf)
 		planfile.SetMeta(n, planfile.MetaReadyWhen, AskReadyWhen)
+		if planfile.Ask(n) == "" {
+			planfile.SetMeta(n, planfile.MetaAsk, q) // the file shows the question as the ask
+		}
 		return nil
 	}
 }
@@ -322,6 +325,9 @@ func AskUnblock(prev taskgraph.Node) func(*taskgraph.Graph) error {
 			n = pl.Get(prev.ID)
 		}
 		n.Why = prev.Why
+		for _, k := range planfile.AskFields {
+			planfile.SetMeta(n, k, planfile.Meta(&prev, k))
+		}
 		planfile.SetMeta(n, planfile.MetaBlockedBy, planfile.BlockedBy(&prev))
 		planfile.SetMeta(n, planfile.MetaReadyWhen, planfile.ReadyWhen(&prev))
 		return nil
@@ -341,6 +347,9 @@ func AnswerStep(id, line string, unblocked *bool) func(*taskgraph.Graph) error {
 		}
 		if !strings.Contains(n.Details, para) {
 			n.Details = strings.TrimSpace(strings.TrimSpace(n.Details) + "\n\n" + para)
+		}
+		for _, k := range planfile.AskFields { // answered: the ask is done, its answer in the body
+			planfile.SetMeta(n, k, "")
 		}
 		if n.Status != taskgraph.Blocked {
 			return nil
