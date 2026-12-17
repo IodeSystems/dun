@@ -5,7 +5,7 @@
 // the next turn's input, and says so), else held here and sent as the next
 // prompt when the turn ends. Pure, so it can be tested.
 
-import type { Note } from "./session";
+import type { Item, Note } from "./session";
 
 export interface Queued {
   id: string;
@@ -71,6 +71,17 @@ export function merged(qs: { text: string; atts: any[] }[]): { text: string; att
 /** The ones the desk holds for the turn's end. */
 export function held(qs: Queued[]): Queued[] {
   return qs.filter((q) => q.state === "queued");
+}
+
+/** The ones the log does not have: a message is delivered once an item
+ *  carries its id (its qid), whichever way that item came (the live
+ *  steered echo, a reload's replay of the gateway's log, the next prompt).
+ *  The same array when none is, so a render keeps it. */
+export function undelivered(qs: Queued[], items: Item[]): Queued[] {
+  if (qs.length === 0) return qs;
+  const ids = new Set(items.flatMap((it) => (it.kind === "user" && it.qid ? [it.qid] : [])));
+  const left = qs.filter((q) => !ids.has(q.id));
+  return left.length === qs.length ? qs : left;
 }
 
 export function without(qs: Queued[], id: string): Queued[] {

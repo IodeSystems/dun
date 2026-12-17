@@ -20,6 +20,8 @@ let host: HTMLDivElement;
 let root: Root;
 let calls: string[];
 let key: string;
+// The gateway's replay for a session/load: sent as the load runs, before its answer.
+let replay: any[] = [];
 
 const note = (update: any) => ({ method: "session/update", params: { sessionId: "s1", update } });
 
@@ -41,10 +43,12 @@ const qrow = (text: string) => rows().find((r) => r.classList.contains("queued")
 beforeEach(() => {
   localStorage.clear();
   calls = [];
+  replay = [];
   store.setConnForTest("box", "fake", {
     state: "open",
     request: async (m: string) => {
       calls.push(m);
+      if (m === "session/load") for (const n of replay) store.handleNotifyForTest("box", "fake", n.method, n.params);
       return {} as any;
     },
     notify: (m: string) => void calls.push(m),
@@ -61,6 +65,9 @@ afterEach(() => {
 
 const q1: Queued = { id: "q-1", text: "first", atts: [], state: "steered" };
 const q2: Queued = { id: "q-2", text: "second", atts: [], state: "queued" };
+const tick = async () => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
 
 describe("a queued message", () => {
   it("is the person's message after the last item, in queue order, with its state", () => {
@@ -116,5 +123,51 @@ describe("a queued message", () => {
     expect(calls).toContain("session/cancel");
     expect(sess().stopping).toBe(true);
     expect(qrow("first").querySelector(".qNow")).toBeNull(); // stopping: nothing more to do now
+  });
+
+  // Carl 2026-12-17 (dun-acp v0.26.0-rc.1): the agent answered two messages
+  // sent during its turn, yet both still read "queued", the older last. The
+  // desk had been away (a reconnect): the replay of session/load has them
+  // delivered, but the queue was kept as it was, so each was drawn twice
+  // under one key, its queued row winning.
+  it("drops its mark when a reload's replay has it delivered, and keeps send order", async () => {
+    const a: Queued = { id: "q-a", text: "apply it and push it", atts: [], state: "steered" };
+    const b: Queued = { id: "q-b", text: "what was the original ask?", atts: [], state: "steered" };
+    setUp([a, b]);
+    expect(texts()).toEqual(["start", "on it", a.text, b.text]);
+    const start = note({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "start" } });
+    const reply = (t: string) => ({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } } } });
+    replay = [start, reply("on it"), ...steeredNotes("s1", [{ type: "text", text: a.text }], a.id), reply("pushed"), ...steeredNotes("s1", [{ type: "text", text: b.text }], b.id), reply("it was: fix it")];
+    act(() => store.connStateForTest("box", "fake", "closed"));
+    await act(async () => {
+      store.connStateForTest("box", "fake", "open");
+      await tick();
+    });
+    expect(calls).toContain("session/load");
+    expect(sess().connected).toBe(true);
+    expect(sess().queued).toEqual([]);
+    expect(texts()).toEqual(["start", "on it", a.text, "pushed", b.text, "it was: fix it"]);
+    expect(host.querySelector(".queued")).toBeNull();
+  });
+
+  it("is never drawn beside the item it became", () => {
+    // Should the queue still hold one the log has (any path), the log's row is the one.
+    setUp([q1, q2]);
+    update((s) => ({ ...applyNotes({ ...s, queued: [] }, steeredNotes(s.id, [{ type: "text", text: "first" }], q1.id)), queued: s.queued }));
+    expect(texts()).toEqual(["start", "on it", "first", "second"]);
+    expect(qrow("second")).toBeDefined();
+    expect(rows().filter((r) => r.classList.contains("queued")).length).toBe(1);
+  });
+
+  it("hears dun take one back while a reload runs", async () => {
+    // _dun/steering is not in the gateway's log: kept for the replay, it was never heard.
+    setUp([q1]);
+    replay = [{ method: "_dun/steering", params: { sessionId: "s1", id: q1.id, text: "first", state: "withdrawn" } }];
+    act(() => store.connStateForTest("box", "fake", "closed"));
+    await act(async () => {
+      store.connStateForTest("box", "fake", "open");
+      await tick();
+    });
+    expect(calls).toEqual(["session/load", "_session/steering"]); // still in the turn: sent into it again
   });
 });

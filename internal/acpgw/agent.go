@@ -146,7 +146,10 @@ type outReq struct {
 	setup   setup             // the servers and instructions it carried
 	steer   []json.RawMessage // a _session/steering's message (steer.go)
 	steerID string            // and the desk's id for it
-	modeID  string            // a session/set_mode's (forms.go settingAnswered)
+	// steerLogged: the agent said it delivered before it answered (steer.go
+	// onSteering): logged then, not again on the answer.
+	steerLogged bool
+	modeID      string // a session/set_mode's (forms.go settingAnswered)
 	// forked: a session/load that follows a desk's session/fork on the
 	// fork's process (forkSession); its answer is the fork's, with its id.
 	forked bool

@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -53,6 +54,9 @@ type prompt struct {
 	// steerID is the client's id for it (params._meta["dun/steeringId"]).
 	steer   bool
 	steerID string
+	// answers is the call of the question this prompt answered (cmd is an
+	// Answer): the model has it as that call's result.
+	answers string
 }
 
 type outcome struct {
@@ -136,6 +140,7 @@ func (s *session) submitWith(text string, mark func(*prompt), imgs ...proto.Imag
 		// The question the turn waits on: this prompt is its answer, and the
 		// turn that goes on with it answers the prompt.
 		p.inTurn, p.ran = true, true
+		p.answers = cmp.Or(ask.CallID, ask.AskID, "ask")
 		cmd = &proto.Answer{Value: text, AskID: ask.AskID}
 	default:
 		p.text = text
@@ -335,9 +340,16 @@ func (s *session) onEcho(u *proto.UserEcho) {
 		// it, so a row said now would never settle.
 		say = u.Queued && !mine.steer && u.ID != ""
 	}
+	// A steered message dund did not queue started a turn as its input
+	// (its engine was idle: the turn the client saw had just ended). dund
+	// says no delivered of it, so the bridge does.
+	started := mine != nil && mine.steer && !u.Queued
 	s.mu.Unlock()
 	if say {
 		s.queueNote(mine, queueQueued, "")
+	}
+	if started {
+		s.steering(mine, steerDelivered, "", "")
 	}
 	if mine == nil {
 		s.update(sdk.UpdateUserMessageText(u.Content))

@@ -666,6 +666,14 @@ stopReason?}`:
   with no `callId` this is the only end the client hears of that turn: no
   prompt started it.
 
+dun's engine says `delivered` only of a message it queued. Two more are
+the model's at once, and the bridge says `delivered` of them itself
+(2026-12-17: a client showed them queued for good): one dund took while
+its engine was idle (the turn the client saw running had just ended), the
+input of the turn it starts (no `callId`); and one that answered the
+question the turn waits on (asked as text), with that question's call as
+`callId`. `delivered` may come before the request's answer.
+
 `id` is the client's own, from the request's `_meta["dun/steeringId"]`.
 An extension notification and not a `user_message_chunk` at the delivery
 point: a client that shows its own steering message (Air) would show it

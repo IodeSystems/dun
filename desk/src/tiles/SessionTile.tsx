@@ -31,7 +31,7 @@ import * as store from "../store";
 import * as drafts from "../drafts";
 import { commandIn, matchCommands, slashQuery } from "../slash";
 import { grown, nextFrom, type Win } from "../logwin";
-import { blocksOf, preview, type Queued } from "../queue";
+import { blocksOf, preview, undelivered, type Queued } from "../queue";
 import { FormCard } from "../forms/FormCard";
 import { Answered, ChoiceList } from "../forms/ChoiceList";
 import { configRow, usageRow } from "../forms/Settings";
@@ -402,7 +402,12 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
   );
 
   // Each queued message as the item its prompt will make (session.ts queuedItem).
-  const qItems = useMemo(() => (queued ?? []).map((q) => ({ q, it: queuedItem(q.id, blocksOf(q.text, q.atts)) ?? ({ kind: "user", text: preview(q) } as Item) })), [queued]);
+  const qAll = useMemo(() => (queued ?? []).map((q) => ({ q, it: queuedItem(q.id, blocksOf(q.text, q.atts)) ?? ({ kind: "user", text: preview(q) } as Item) })), [queued]);
+  // One the log has is drawn there only (queue.ts undelivered): one row per key.
+  const qItems = useMemo(() => {
+    const left = undelivered(queued ?? [], items ?? []);
+    return left === queued ? qAll : qAll.filter(({ q }) => left.includes(q));
+  }, [qAll, queued, items]);
 
   if (!s) return <div className="pane muted">Reattaching…</div>;
   const caps = store.steerCapsOf(skey);

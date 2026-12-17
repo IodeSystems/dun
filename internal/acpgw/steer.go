@@ -93,7 +93,7 @@ func (a *Agent) steerNotes() bool {
 // logged now, and the desk that sent it shows it on the answer.
 func (a *Agent) steerTaken(o *outReq) {
 	s := a.sessions[o.sid]
-	if s == nil || len(o.steer) == 0 {
+	if s == nil || len(o.steer) == 0 || o.steerLogged {
 		return
 	}
 	if o.steerID != "" && a.steerNotes() {
@@ -131,6 +131,17 @@ func (s *session) logSteered(blocks []json.RawMessage, id string, except peer) {
 	}
 }
 
+// steerPending is the desk's steering request for session sid with id
+// that the agent has not answered yet, or nil.
+func (a *Agent) steerPending(sid, id string) *outReq {
+	for _, o := range a.out {
+		if o.method == methodSteering && o.sid == sid && o.steerID == id && len(o.steer) > 0 {
+			return o
+		}
+	}
+	return nil
+}
+
 // onSteering handles dun's _dun/steering for s.
 func (a *Agent) onSteering(s *session, m msg) {
 	var p struct {
@@ -144,6 +155,14 @@ func (a *Agent) onSteering(s *session, m msg) {
 	switch p.State {
 	case "delivered":
 		blocks, ok := s.steers[p.ID]
+		if !ok && p.ID != "" {
+			// Said before the agent answered the request (dun's events
+			// and its answer race): the request still waits here.
+			if o := a.steerPending(s.id, p.ID); o != nil {
+				blocks, ok = o.steer, true
+				o.steerLogged = true
+			}
+		}
 		if !ok {
 			if p.ID != "" || p.Text == "" {
 				return // a desk's not sent through here; or nothing to show
@@ -170,6 +189,13 @@ func (a *Agent) onSteering(s *session, m msg) {
 		delete(s.steers, p.ID)
 		s.broadcast(m, nil) // a desk shows it queued again
 	case "done":
+		// The turn that took it ended: dun says done only of a message the
+		// model had. One whose delivery was never said is logged now, so no
+		// desk shows it waiting.
+		if blocks, ok := s.steers[p.ID]; ok && p.ID != "" {
+			delete(s.steers, p.ID)
+			s.logSteered(blocks, p.ID, nil)
+		}
 		if s.steerTurn == "" || (s.steerTurn != p.ID && s.steerTurn != "-") {
 			return
 		}

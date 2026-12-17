@@ -103,6 +103,51 @@ func TestSteering(t *testing.T) {
 	}
 }
 
+// dun's delivered can come before its answer to the steering request
+// (Carl 2026-12-17: messages the agent answered still read "queued"). It is
+// logged then, with the desk's id, once.
+func TestSteeringDeliveredBeforeAnswer(t *testing.T) {
+	h := newHomeServer(t, t.TempDir(), nil)
+	d1, d2 := dial(t, h.hs), dial(t, h.hs)
+	d1.init()
+	d2.init()
+	sid := d1.newSession()
+	d2.load(sid, "/tmp")
+	pid := d1.request("session/prompt", prompt(sid, "slow 1"))
+	d1.until("a tick", func(g got) bool { return strings.HasPrefix(chunkText(g), "agent_message_chunk:tick") })
+	d1.request(methodSteering, steerParams(sid, "q1", "early go"))
+	_, seen := d1.until("the prompt's answer", isResponse(pid))
+	if s := summary(seen); strings.Count(s, "steered 0/q1 user_message_chunk:early go") != 1 {
+		t.Fatalf("the desk that steered saw\n%s", s)
+	}
+	d3 := dial(t, h.hs)
+	d3.init()
+	_, replay := d3.load(sid, "/tmp")
+	if s := summary(replay); strings.Count(s, "steered 0/q1 user_message_chunk:early go") != 1 {
+		t.Fatalf("replay %s", s)
+	}
+}
+
+// One whose delivery dun never said is logged when the turn that took it
+// ends (its done): no desk is left showing it queued.
+func TestSteeringDoneWithoutDelivered(t *testing.T) {
+	h := newHomeServer(t, t.TempDir(), nil)
+	d1 := dial(t, h.hs)
+	d1.init()
+	sid := d1.newSession()
+	pid := d1.request("session/prompt", prompt(sid, "slow 1"))
+	d1.until("a tick", func(g got) bool { return strings.HasPrefix(chunkText(g), "agent_message_chunk:tick") })
+	d1.request(methodSteering, steerParams(sid, "q1", "unsaid go"))
+	d1.until("the prompt's answer", isResponse(pid))
+	d1.until("the steered message", func(g got) bool { return steeredMark(g) == "0/q1" })
+	d3 := dial(t, h.hs)
+	d3.init()
+	_, replay := d3.load(sid, "/tmp")
+	if s := summary(replay); strings.Count(s, "steered 0/q1 user_message_chunk:unsaid go") != 1 {
+		t.Fatalf("replay %s", s)
+	}
+}
+
 // A steering message no running turn takes starts a turn of its own (dun:
 // the message the turn ended before is the next turn's input); the gateway
 // follows it as a prompt's turn: started, then done at its end.
