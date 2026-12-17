@@ -508,7 +508,9 @@ func (s *Service) List(principal string) []proto.SessionSummary {
 	}
 	s.mu.Unlock()
 	out := listSummaries(mine) // bounded: a session whose lock is held does not hold the list
-	out = append(out, s.hostedRows(mine)...)
+	for _, ses := range mine {
+		out = append(out, ses.lastKids()...) // its sub-agents' sessions (hosted.go), taken with its summary
+	}
 	for _, r := range out {
 		have[r.Workspace+"\x00"+r.ID] = true
 	}

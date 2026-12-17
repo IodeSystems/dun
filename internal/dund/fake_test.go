@@ -112,7 +112,7 @@ func (e *fakeEngine) run(id string) {
 	if e.resumed {
 		e.emit(enc, &proto.History{Items: []proto.HistoryItem{{Kind: "user", Content: "earlier"}}})
 	}
-	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready})
+	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready, HostsAgents: true})
 	sc := bufio.NewScanner(e.in)
 	slow, asking := false, false
 	for sc.Scan() {

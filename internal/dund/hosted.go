@@ -105,28 +105,28 @@ func (s *session) hasAgent(n int) bool {
 	return false
 }
 
-// hostedRows are the list rows of the sub-agents of the sessions in list:
-// each child its parent's engine last said, as a session with Parent set.
-// A child whose parent is not running is its transcript's row (the
-// parent's agents are known while its engine runs).
-func (svc *Service) hostedRows(mine []*session) []proto.SessionSummary {
+// hostedRows are the list rows of p's sub-agents: each child its engine
+// last said, as a session with Parent set. Taken with p's summary, in the
+// background (startSummary): its locks held do not hold the list. A
+// child whose parent is not running is its transcript's row (the parent's
+// agents are known while its engine runs).
+func (svc *Service) hostedRows(p *session, running bool) []proto.SessionSummary {
+	if p.host != nil {
+		return nil
+	}
+	p.actMu.Lock()
+	agents := slices.Clone(p.agentList)
+	p.actMu.Unlock()
 	var out []proto.SessionSummary
-	for _, p := range mine {
-		p.actMu.Lock()
-		agents := slices.Clone(p.agentList)
-		p.actMu.Unlock()
-		for _, a := range agents {
-			c := svc.hostedFor(p, a.ID)
-			sum := c.hostedSummary(a)
-			out = append(out, sum)
-		}
+	for _, a := range agents {
+		out = append(out, svc.hostedFor(p, a.ID).hostedSummary(a, running))
 	}
 	return out
 }
 
 // hostedSummary is a sub-agent session's row: its parent's running engine
 // is its own, its state the agent's.
-func (s *session) hostedSummary(a proto.AgentInfo) proto.SessionSummary {
+func (s *session) hostedSummary(a proto.AgentInfo, running bool) proto.SessionSummary {
 	s.actMu.Lock()
 	lastEv, lastEvAt := s.lastEv, s.lastEvAt
 	s.actMu.Unlock()
@@ -134,9 +134,6 @@ func (s *session) hostedSummary(a proto.AgentInfo) proto.SessionSummary {
 	if mt, ok := transcriptTime(s.workspace, s.id); ok {
 		last = mt
 	}
-	s.host.mu.Lock()
-	running := s.host.running
-	s.host.mu.Unlock()
 	sum := proto.SessionSummary{ID: s.id, Workspace: s.workspace, Owner: s.owner, Members: slices.Clone(s.members),
 		Running: running, LastSeq: s.log.Last(), Epoch: s.log.Epoch(), Attached: s.log.Subscribers(),
 		LastActive: rfc3339(last), LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt),
@@ -162,10 +159,7 @@ func (s *session) writeHosted(child *session, c proto.Command) error {
 	if err := s.ensureRunning(); err != nil {
 		return err
 	}
-	s.actMu.Lock()
-	hosts := s.hostsAgents
-	s.actMu.Unlock()
-	if !hosts {
+	if !s.hostsAgents.Load() {
 		// It would read the command as its own: a sub-agent's message
 		// would be the parent's.
 		return fmt.Errorf("session %s's engine is from before sub-agents were sessions: "+
