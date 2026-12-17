@@ -91,7 +91,7 @@ func updateCmd(dir string, args []string) error {
 	mode := fs.String("restart", "auto", "after installing: auto, systemd, launchd, exit (code 75 for a supervisor), or none")
 	unit := fs.String("unit", "dun-acp", "the gateway's service: the systemd user unit (dun-acp.service) or launchd agent (com.iodesystems.dun-acp)")
 	rollback := fs.Bool("rollback", false, "put back the build the last update replaced (dun-acp.prev), and restart onto it")
-	channelFlag := fs.String("channel", "", "follow this channel from now on, kept in update.json for the timer: release (signed releases) or beta (each main CI passed, unsigned: staging); with --check, only look at it")
+	channelFlag := fs.String("channel", "", "follow this channel from now on, kept in update.json for the timer: release (signed releases) or beta (unsigned builds of dev that passed CI: staging; refused where the beta has no build for this platform); with --check, only look at it")
 	_ = fs.Parse(joinWatch(args))
 	unitSet := false
 	fs.Visit(func(f *flag.Flag) { unitSet = unitSet || f.Name == "unit" })
@@ -118,6 +118,14 @@ func updateCmd(dir string, args []string) error {
 		}
 		note(dir, "rolled back %s to the previous build (kept: the one rolled back from, at %s%s); an update timer installs the newest release again on its next run", exe, exe, update.PrevSuffix)
 		return rs.after(dir, *mode, *unit)
+	}
+	if *channelFlag == update.ChannelBeta {
+		// Never a channel that can never install: the beta is built for some
+		// platforms only (Makefile BETA_TARGETS).
+		_, _, allowHTTP := updateSource()
+		if err := update.CheckBeta(ctx, &update.Fetcher{AllowHTTP: allowHTTP}, betaSource(), "dun-acp", update.Platform(runtime.GOOS, runtime.GOARCH)); err != nil {
+			return fmt.Errorf("channel beta refused: %w", err)
+		}
 	}
 	if *channelFlag != "" && !*check {
 		was := update.ChannelOf(dir, channel)
@@ -212,7 +220,7 @@ func updateCmd(dir string, args []string) error {
 // channelWords says what following a channel means.
 func channelWords(ch string) string {
 	if ch == update.ChannelBeta {
-		return ": each main CI passed, unsigned (" + betaSource() + ")"
+		return ": unsigned builds of dev that passed CI (" + betaSource() + ")"
 	}
 	return ": signed releases; the next update installs the newest, even if older than this beta"
 }

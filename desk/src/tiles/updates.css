@@ -16,3 +16,5 @@
 .updNote { margin: 2px 0 0; }
 .updBadge { border: 0; padding: 0 2px; background: transparent; color: var(--wait); font-size: 10px; line-height: 1; }
 .updBadge:hover { background: transparent; color: #ffc36b; }
+.updChan { display: inline-flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.updChan [aria-current] { font-weight: 600; }

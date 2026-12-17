@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HostInfo } from "../hosts";
 import * as store from "../store";
-import { actionLabel, freshResult, hasUpdate, runWords, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
+import { actionLabel, betaBlocked, channelAsk, freshResult, hasUpdate, runWords, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
 import "./updates.css";
 
 function since(iso?: string): string {
@@ -109,6 +109,59 @@ export function InstallLine({ x, u }: { x: InstallUpdate; u: Updates }) {
           {label}
         </button>
       )}
+    </span>
+  );
+}
+
+const CHANNELS = [
+  ["release", "Release"],
+  ["beta", "Beta"],
+] as const;
+
+/**
+ * Release · Beta for dun-acp (id "self") or a release dun: the one followed
+ * marked, the other a quiet link; a switch says once what it means, in
+ * place (Cancel left, Switch right). Beta is not offered where the host has
+ * no beta build.
+ */
+export function ChannelChoice({ id, what, channel, u }: { id: string; what: string; channel?: string; u: Updates }) {
+  const [ask, setAsk] = useState("");
+  const cur = channel === "beta" ? "beta" : "release";
+  const blocked = betaBlocked(u.ans);
+  if (ask)
+    return (
+      <span className="updChan small" role="alertdialog" aria-label={`${what}: switch channel`}>
+        <span>{channelAsk(ask, what)}</span>
+        <button className="linkish" onClick={() => setAsk("")}>
+          Cancel
+        </button>
+        <button
+          className="primary"
+          disabled={u.busy}
+          onClick={() => {
+            u.act("channel", { id, channel: ask });
+            setAsk("");
+          }}
+        >
+          Switch
+        </button>
+      </span>
+    );
+  return (
+    <span className="updChan small">
+      {CHANNELS.map(([c, label], i) => (
+        <span key={c}>
+          {i > 0 && <span className="hwFaint"> · </span>}
+          {c === cur ? (
+            <span aria-current="true">{label}</span>
+          ) : (
+            <button className="linkish" disabled={u.busy || (c === "beta" && !!blocked)} title={c === "beta" && blocked ? blocked : `Follow ${label}`} onClick={() => setAsk(c)}>
+              {label}
+            </button>
+          )}
+        </span>
+      ))}
+      {cur !== "beta" && blocked && blocked !== "no beta info" && <span className="hwFaint"> ({blocked})</span>}
     </span>
   );
 }

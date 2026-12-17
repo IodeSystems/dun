@@ -30,6 +30,8 @@ export interface SelfStatus {
   release: boolean;
   /** The channel dun-acp update follows: release, or beta (docs/relay.md "The beta channel"). */
   channel?: string;
+  /** POST /updates/channel {"id": "self"} switches it */
+  canChannel?: boolean;
   auto: boolean;
   every?: string;
   lastCheck?: string;
@@ -54,6 +56,8 @@ export interface InstallUpdate {
   state: "current" | "available" | "newer" | "unknown" | "source" | string;
   /** The channel it follows, which state is against: release, or beta (a beta build; the managed dun follows dun-acp's). */
   channel?: string;
+  /** POST /updates/channel switches it (a release dun; the managed dun follows dun-acp's) */
+  canChannel?: boolean;
   /** install: the managed dun; self-update: its dun update; release-install: dun-acp installs the release over it (a release from before dun update) */
   action?: "install" | "self-update" | "release-install" | string;
   command?: string;
@@ -70,6 +74,8 @@ export interface UpdatesAnswer {
   release?: string;
   /** the newest beta's version, when something on the host is on beta */
   beta?: string;
+  /** why Beta cannot be chosen on this host ("no beta build for darwin/arm64") */
+  noBeta?: string;
   summary?: string;
   self: SelfStatus;
   installs: InstallUpdate[];
@@ -143,6 +149,19 @@ export function freshResult(r: UpdateRun | undefined, now = Date.now()): boolean
   if (!r || (r.state !== "current" && r.state !== "done") || !r.at) return false;
   const t = Date.parse(r.at);
   return !Number.isNaN(t) && now - t < RUN_SHOWN_MS;
+}
+
+/** What a switch of channel means, said once before it is made. */
+export function channelAsk(to: string, what: string): string {
+  return to === "beta"
+    ? `${what} on Beta: unsigned builds of dev that passed CI.`
+    : `${what} back on Release: the newest signed release installs, even if its version is lower than this beta.`;
+}
+
+/** Why Beta cannot be chosen on a host, "" when it can. */
+export function betaBlocked(a: UpdatesAnswer | null): string {
+  if (!a) return "no beta info";
+  return a.noBeta || (a.beta ? "" : "no beta info");
 }
 
 /** The button an install's row offers, if any: its label. */

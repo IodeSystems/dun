@@ -59,7 +59,7 @@ func gatewayUpdates(dir, unit string, env []string) *acpgw.Updates {
 		return nil
 	}
 	r := newRestarter()
-	u := &acpgw.Updates{Checker: c, Beta: betaChecker(dir), Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Env: env,
+	u := &acpgw.Updates{Checker: c, Beta: betaChecker(dir), DunHome: acpgw.DunHomeOf(env), Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Env: env,
 		AskDund: acpgw.AskDundUpgrade}
 	u.Timer = func() (bool, string) { return r.timer(unit) }
 	if on, _ := r.timer(unit); on {

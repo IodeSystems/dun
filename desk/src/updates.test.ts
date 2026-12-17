@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionLabel, freshResult, hasUpdate, originWords, RUN_SHOWN_MS, runWords, selfWords, stateWords, type InstallUpdate } from "./updates";
+import { actionLabel, betaBlocked, channelAsk, freshResult, hasUpdate, originWords, RUN_SHOWN_MS, runWords, selfWords, stateWords, type InstallUpdate } from "./updates";
 
 describe("updates", () => {
   it("says where an install stands", () => {
@@ -52,7 +52,16 @@ describe("updates", () => {
     expect(freshResult(undefined, now)).toBe(false);
   });
 
-  it("badges a host with an update", () => {
+  it("says what a channel switch means, and when Beta cannot be chosen", () => {
+    expect(channelAsk("beta", "dun")).toBe("dun on Beta: unsigned builds of dev that passed CI.");
+    expect(channelAsk("release", "dun")).toBe("dun back on Release: the newest signed release installs, even if its version is lower than this beta.");
+    expect(betaBlocked(null)).toBe("no beta info");
+    expect(betaBlocked({ installs: [], available: 0, self: { current: "", state: "", release: true, auto: false } })).toBe("no beta info");
+    expect(betaBlocked({ beta: "v1-beta.1", noBeta: "no beta build for darwin/arm64", installs: [], available: 0, self: { current: "", state: "", release: true, auto: false } })).toBe("no beta build for darwin/arm64");
+    expect(betaBlocked({ beta: "v1-beta.1", installs: [], available: 0, self: { current: "", state: "", release: true, auto: false } })).toBe("");
+  });
+
+    it("badges a host with an update", () => {
     expect(hasUpdate({ available: 1 })).toBe(true);
     expect(hasUpdate({ available: 0 })).toBe(false);
     expect(hasUpdate(undefined)).toBe(false);

@@ -162,3 +162,31 @@ func (u *Updater) latestBeta(ctx context.Context) (*Manifest, error) {
 	}
 	return ParseBeta(body, u.BetaURL)
 }
+
+// NoBetaFor is why channel beta cannot be followed by artifact on plat:
+// the beta m names no build of it there (CI builds the beta for some
+// platforms only: Makefile BETA_TARGETS). nil when it does.
+func NoBetaFor(m *Manifest, artifact, plat string) error {
+	if _, _, ok := m.File(artifact, plat); ok {
+		return nil
+	}
+	return fmt.Errorf("no beta build for %s", strings.Replace(plat, "_", "/", 1))
+}
+
+// CheckBeta fetches the beta manifest at url, checks it (ParseBeta) and
+// says whether it has artifact for plat: what a switch to channel beta asks
+// first, so that no client follows a channel that can never install.
+func CheckBeta(ctx context.Context, f *Fetcher, url, artifact, plat string) error {
+	if url == "" {
+		return fmt.Errorf("this build has no beta channel")
+	}
+	body, err := f.Small(ctx, url, MaxManifest)
+	if err != nil {
+		return fmt.Errorf("the beta manifest: %w", err)
+	}
+	m, err := ParseBeta(body, url)
+	if err != nil {
+		return err
+	}
+	return NoBetaFor(m, artifact, plat)
+}

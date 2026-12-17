@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -105,5 +107,83 @@ func TestUpdateCmd_NotRelease(t *testing.T) {
 	}
 	if code, _, _ := runUpdate("--bogus"); code != 2 {
 		t.Errorf("usage: %d", code)
+	}
+}
+
+// putBeta serves an unsigned beta of dun for plat beside the beta
+// manifest, as ci.yml's beta job does; it returns the manifest's URL.
+func putBeta(srv *updatetest.Server, version, plat string, bin []byte) string {
+	tb := updatetest.Tarball(map[string][]byte{"dun": bin, "LICENSE": []byte("MIT")})
+	url := srv.Put("/download/beta/dun_"+plat+".tar.gz", tb)
+	h := sha256.Sum256(tb)
+	m := update.Manifest{Schema: update.Schema, Version: version, Channel: update.ChannelBeta, Published: "2026-12-17T00:00:00Z",
+		Artifacts: map[string]update.Artifact{"dun": {Version: version, Files: map[string]update.File{plat: {URL: url, SHA256: hex.EncodeToString(h[:]), Size: int64(len(tb))}}}}}
+	b, _ := json.Marshal(m)
+	return srv.Put("/download/beta/"+update.BetaManifestName, b)
+}
+
+// dun update --channel: beta records the channel and installs the beta;
+// refused (nothing recorded) where the beta has no build; release goes
+// back to the newest signed release, lower though it is.
+func TestUpdateCmd_Channel(t *testing.T) {
+	srv := updatetest.NewServer()
+	defer srv.Close()
+	key := updatetest.NewKey()
+	exe := filepath.Join(t.TempDir(), "dun")
+	_ = os.WriteFile(exe, []byte("old dun"), 0o755)
+	home := t.TempDir()
+	const beta = "v0.20.1-beta.7.g1a2b3c4"
+	betaURL := putBeta(srv, beta, "linux_amd64", []byte("beta dun"))
+	plat := "darwin_arm64"
+	nu := func(target string) (*update.Updater, error) {
+		return &update.Updater{ManifestURL: srv.ManifestURL(), Keys: []update.PublicKey{key.Pub}, Current: buildinfo.Version, Exe: target,
+			Home: home, Platform: plat, Fetch: &update.Fetcher{AllowHTTP: true}, BetaURL: betaURL}, nil
+	}
+	var dund []string
+	withUpdateWorld(t, true, update.Origin{Kind: update.Release}, exe, nu, &dund)
+	ib, st := updIsBeta, updStamp
+	t.Cleanup(func() { updIsBeta, updStamp = ib, st })
+	updStamp = func() string { return "release" }
+	updatetest.Release{Version: "v0.20.0", Binaries: map[string][]byte{"dun": []byte("old dun")}}.Publish(srv, key)
+
+	// No beta for this platform: refused, the channel not recorded.
+	if code, r, out := runUpdate("--channel", "beta", "--json"); code != 1 || !strings.Contains(r.Error, "no beta build for darwin/arm64") || r.Updated {
+		t.Fatalf("darwin: %d %s", code, out)
+	}
+	if update.ChannelOf(home, "release") != update.ChannelRelease {
+		t.Fatal("the refused channel was recorded")
+	}
+	if code, _, out := runUpdate("--channel", "bogus"); code != 2 {
+		t.Fatalf("bogus: %d %s", code, out)
+	}
+
+	// On linux/amd64: recorded, and the beta installed.
+	plat = "linux_amd64"
+	code, r, out := runUpdate("--channel=beta", "--json")
+	if code != 0 || !r.Updated || r.To != beta || r.Channel != update.ChannelBeta {
+		t.Fatalf("to beta: %d %s", code, out)
+	}
+	if update.ChannelOf(home, "release") != update.ChannelBeta {
+		t.Fatal("channel beta not recorded")
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "beta dun" {
+		t.Fatalf("exe: %q", b)
+	}
+	// Now the beta build: a plain dun update follows beta, and is current.
+	buildinfo.Version = beta
+	updIsRelease, updIsBeta, updStamp = func() bool { return false }, func() bool { return true }, func() string { return "beta" }
+	if code, r, out := runUpdate("--json"); code != 0 || r.Updated || r.Channel != update.ChannelBeta {
+		t.Fatalf("beta, current: %d %s", code, out)
+	}
+	if code, _, out := runUpdate(); code != 0 || !strings.Contains(out, "is the newest beta") {
+		t.Fatalf("beta, current, said: %d %s", code, out)
+	}
+	// Back to release: the newest signed release, though lower.
+	code, r, out = runUpdate("--channel", "release", "--json")
+	if code != 0 || !r.Updated || r.To != "v0.20.0" || r.Channel != update.ChannelRelease || update.ChannelOf(home, "beta") != update.ChannelRelease {
+		t.Fatalf("back to release: %d %s", code, out)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "old dun" {
+		t.Fatalf("exe: %q", b)
 	}
 }

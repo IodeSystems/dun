@@ -288,22 +288,33 @@ func TestRunDunUpdateOld(t *testing.T) {
 func TestInstallUpdateChannels(t *testing.T) {
 	rel := fakeDun(t, "rel", filepath.Join(t.TempDir(), "dun"))
 	const b1, b2 = "v0.24.3-beta.459.g1a2b3c4", "v0.24.3-beta.470.gdef5678"
-	if ch := installChannel(Detected{Version: b1}, nil); ch != update.ChannelBeta {
+	if ch := installChannel(Detected{Version: b1}, nil, ""); ch != update.ChannelBeta {
 		t.Fatalf("a beta build's channel: %q", ch)
 	}
-	if ch := installChannel(Detected{Version: "v0.24.2"}, nil); ch != update.ChannelRelease {
+	if ch := installChannel(Detected{Version: "v0.24.2"}, nil, ""); ch != update.ChannelRelease {
 		t.Fatalf("a release build's channel: %q", ch)
+	}
+	// dun update --channel recorded in dun's home: what both follow.
+	dunHome := t.TempDir()
+	if err := update.SetChannel(dunHome, update.ChannelBeta); err != nil {
+		t.Fatal(err)
+	}
+	if ch := installChannel(Detected{Version: "v0.24.2"}, nil, dunHome); ch != update.ChannelBeta {
+		t.Fatalf("a release build switched to beta: %q", ch)
+	}
+	_ = update.SetChannel(dunHome, update.ChannelRelease)
+	if ch := installChannel(Detected{Version: b1}, nil, dunHome); ch != update.ChannelRelease {
+		t.Fatalf("a beta build switched to release: %q", ch)
 	}
 	for _, c := range []struct {
 		id, version, channel, latest, source string
 		state, action                        string
 		eligible                             bool
 	}{
-		// A beta dun is offered the newer beta, with no button: dun update
-		// does not update a beta, and dun-acp puts no release over it.
-		{id: "beta-behind", version: b1, channel: update.ChannelBeta, latest: b2, state: "available"},
+		// A beta dun is offered the newer beta: its dun update follows beta.
+		{id: "beta-behind", version: b1, channel: update.ChannelBeta, latest: b2, state: "available", action: "self-update"},
 		// The newest beta is current, though a release (v0.25.0) is newer.
-		{id: "beta-newest", version: b2, channel: update.ChannelBeta, latest: b2, state: "current"},
+		{id: "beta-newest", version: b2, channel: update.ChannelBeta, latest: b2, state: "current", action: "self-update"},
 		// The managed dun on a beta gateway: its install, against the beta.
 		{id: "managed-beta", version: b1, channel: update.ChannelBeta, latest: b2, source: SourceManaged, state: "available", action: "install"},
 		{id: "managed-beta-newest", version: b2, channel: update.ChannelBeta, latest: b2, source: SourceManaged, state: "current", action: "install"},
@@ -383,7 +394,7 @@ func TestUpdatesBetaChannel(t *testing.T) {
 	if mu := ins[OriginManaged]; mu.Channel != update.ChannelBeta || mu.State != "current" || mu.Latest != b1 {
 		t.Fatalf("managed: %+v", mu)
 	}
-	if bu := ins[OriginRelease]; bu.Channel != update.ChannelBeta || bu.State != "current" || bu.Action != "" || bu.AutoEligible {
+	if bu := ins[OriginRelease]; bu.Channel != update.ChannelBeta || bu.State != "current" || bu.Action != "self-update" || !bu.CanChannel || bu.AutoEligible {
 		t.Fatalf("beta dun: %+v", bu)
 	}
 	if s := ans.Self; s.Channel != update.ChannelBeta || s.Latest != b1 || s.State != "current" {
@@ -398,15 +409,72 @@ func TestUpdatesBetaChannel(t *testing.T) {
 		t.Fatalf("the press: %s", raw)
 	}
 
-	// A new beta: offered to all three; the beta dun with no button.
+	// A new beta: offered to all three.
 	rel.publishBeta(b2)
 	later := func() time.Time { return time.Now().Add(update.MinForced) } // Force waits a minute between checks
 	c.Now, bc.Now = later, later
 	ans, raw = upd("POST", "/updates/check", "")
 	ins = byOrigin(ans)
 	if ans.Beta != b2 || ins[OriginManaged].State != "available" || ins[OriginManaged].Latest != b2 ||
-		ins[OriginRelease].State != "available" || ins[OriginRelease].Action != "" ||
-		ans.Self.State != "available" || ans.Self.Latest != b2 || ans.Available != 2 {
+		ins[OriginRelease].State != "available" ||
+		ans.Self.State != "available" || ans.Self.Latest != b2 || ans.Available != 3 {
 		t.Fatalf("a new beta: %s", raw)
+	}
+
+	// Switching channels. The managed dun is not switched alone.
+	post := func(body string) (int, string) {
+		t.Helper()
+		_, code, raw := g.do(t, "POST", "/updates/channel", body)
+		return code, raw
+	}
+	if code, raw := post(`{"id":"` + ins[OriginManaged].ID + `","channel":"release"}`); code != 409 || !strings.Contains(raw, "follows dun-acp's channel") {
+		t.Fatalf("managed: %d %s", code, raw)
+	}
+	if code, raw := post(`{"id":"self","channel":"stable"}`); code != 409 || !strings.Contains(raw, "release or beta") {
+		t.Fatalf("bogus channel: %d %s", code, raw)
+	}
+	// A release dun: its own dun update --channel.
+	if code, raw := post(`{"id":"` + ins[OriginRelease].ID + `","channel":"release"}`); code != 200 {
+		t.Fatalf("dun to release: %d %s", code, raw)
+	}
+	var r InstallUpdate
+	testwait.Until(t, "the switch's run", 0, func() bool {
+		ans, _ = upd("GET", "/updates", "")
+		r = byOrigin(ans)[OriginRelease]
+		return r.Run != nil && r.Run.State != "running"
+	})
+	if r.Run.State != "current" || r.Run.Channel != update.ChannelRelease {
+		t.Fatalf("dun's switch: %+v", r.Run)
+	}
+	if b, _ := os.ReadFile(betaDun + ".runs"); !strings.Contains(string(b), "update --channel release --json") {
+		t.Fatalf("invoked as %q", b)
+	}
+	// dun-acp: recorded in its update.json (no timer here, so nothing runs).
+	if code, raw := post(`{"id":"self","channel":"release"}`); code != 200 {
+		t.Fatalf("self to release: %d %s", code, raw)
+	}
+	if ch := update.ChannelOf(home, update.ChannelBeta); ch != update.ChannelRelease {
+		t.Fatalf("self's channel: %s", ch)
+	}
+	if l, _ := os.ReadFile(filepath.Join(home, "update.log")); !strings.Contains(string(l), "following channel release from now on (was beta)") {
+		t.Fatalf("update.log: %s", l)
+	}
+	if ans, raw = upd("GET", "/updates", ""); ans.Self.Channel != update.ChannelRelease || !ans.Self.CanChannel || ans.NoBeta != "" {
+		t.Fatalf("self after: %s", raw)
+	}
+	// A platform the beta has no build for: Beta is not offered, and refused.
+	g.s.EnableUpdates(&Updates{Checker: c, Beta: bc, Platform: "plan9_amd64", Env: cleanEnv(os.Environ())})
+	testwait.Until(t, "the beta seen", 0, func() bool {
+		ans, raw = upd("GET", "/updates", "")
+		return ans.Beta != ""
+	})
+	if ans.NoBeta != "no beta build for plan9/amd64" {
+		t.Fatalf("noBeta: %s", raw)
+	}
+	if code, raw := post(`{"id":"self","channel":"beta"}`); code != 409 || !strings.Contains(raw, "no beta build for plan9/amd64") {
+		t.Fatalf("self to beta on plan9: %d %s", code, raw)
+	}
+	if ch := update.ChannelOf(home, update.ChannelBeta); ch != update.ChannelRelease {
+		t.Fatalf("refused, yet recorded: %s", ch)
 	}
 }
