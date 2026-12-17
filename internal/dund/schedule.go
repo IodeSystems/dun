@@ -613,8 +613,7 @@ func (sc *scheduler) push(owner string, id int, at time.Time, shift time.Duratio
 // Gate provenance (SchedEntry.GateBy): who set a loop's gate. A person's
 // (/loop, /schedule edit) stands against the model's loop_ctl; loop_ctl
 // (dunctl loop gate) records the asking session's own gate as the model's.
-// Empty with a gate set: a save from before provenance, which reads as the
-// person's — the safe reading.
+// Every check compares with gateByModel: anything else is the person's.
 const (
 	gateByPerson = "person"
 	gateByModel  = "model"
@@ -624,8 +623,8 @@ const (
 // /schedule add) stands against the model's loop_ctl — stop and next on it
 // are refused (errLoopStands), and its gate stands against the model's gate
 // change (errGateModel) — while a model-set loop (loop_set, dunctl loop
-// set) is the model's to pace, stop and gate. Empty: a save from before
-// SetBy existed, which reads as the person's — the safe reading.
+// set) is the model's to pace, stop and gate. Every check compares with
+// setByModel: anything else is the person's.
 const (
 	setByPerson = "person"
 	setByModel  = "model"
@@ -694,8 +693,7 @@ func (sc *scheduler) loopCtl(owner, session string, nextIn time.Duration, stop b
 	// A loop the person set stands against the model's hand: stop and next
 	// on it are refused, and the loop fires on as it is. A self-paced loop
 	// is the exception — the person makes it for the model to pace (its
-	// trigger is "no trigger: the model paces it"). An empty SetBy reads
-	// as the person's — a save from before SetBy existed.
+	// trigger is "no trigger: the model paces it").
 	if (stop || nextIn > 0) && pick.SetBy != setByModel && pick.Every != proto.SelfPaced {
 		return schedEntry{}, errLoopStands
 	}
@@ -1007,10 +1005,8 @@ func (s *Service) schedShown(owner string, es []schedEntry) []proto.SchedEntry {
 }
 
 // deliverScheduled sends one firing to its session, starting the engine if
-// it is not running. A prompt loop's firing is a user message, preceded by
-// the loop count, so loop_ctl is in the tool set for the turn the firing
-// starts (the engine reads its stdin in order). A plan loop's firing is a
-// LoopFire command instead: the engine dispatches ready steps with no
+// it is not running. A prompt loop's firing is a user message; a plan
+// loop's is a LoopFire command: the engine dispatches ready steps with no
 // model call, and answers with a LoopFireDone (a skipped run counts as a
 // gated one, noteSkipped).
 func (s *Service) deliverScheduled(e schedEntry) error {
@@ -1067,7 +1063,7 @@ const loopPrefix = "[loop"
 // scheduledText is what a firing says. One short bracket ahead of the
 // person's text, because every first request is measured and a loop pays
 // it each run: that it was set earlier (when, and from where if not here),
-// and for a loop which run this is and that loop_ctl paces it. A firing
+// and for a loop which run this is and that dunctl loop paces it. A firing
 // more than a minute late says when it was due: the model should not take
 // "the deploy at 15:00" to be now. A gated loop's says the gate passed and
 // how many runs it held back, and its output follows the prompt.
@@ -1098,9 +1094,9 @@ func scheduledText(e schedEntry, sent time.Time, here bool) string {
 			b.WriteString(")")
 		}
 		if e.Every == proto.SelfPaced {
-			fmt.Fprintf(&b, ": loop_ctl sets the next run (else %s) or stops it]", textfmt.ShortDur(selfPaceDefault))
+			fmt.Fprintf(&b, ": `dunctl loop next <interval>` sets the next run (else %s), `dunctl loop stop` ends it]", textfmt.ShortDur(selfPaceDefault))
 		} else {
-			b.WriteString(": loop_ctl can stop it]")
+			b.WriteString(": `dunctl loop stop` ends it]")
 		}
 		b.WriteString(" " + e.Text)
 		if e.gateBlock != "" {

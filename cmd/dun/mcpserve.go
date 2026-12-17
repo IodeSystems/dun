@@ -79,7 +79,7 @@ Tools:
 
 dun_start sessions run in worker mode (--worker) for their whole life, also
 when a person attaches: no reply formatting and no dun_list, dun_msg or
-loop_ctl. A standalone "dun --resume <id>" gets the full prompt.
+dunctl loop. A standalone "dun --resume <id>" gets the full prompt.
 
 A reply ends one of four ways: done (the reply), asking (a question and
 its options: answer with dun_answer), error, or still working when the

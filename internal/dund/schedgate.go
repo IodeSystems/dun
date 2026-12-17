@@ -28,8 +28,7 @@ import (
 // the loop moves on by its pace. The person sets it (/loop, /schedule edit)
 // or the model on its own loop (loop_ctl, dunctl loop gate), and the entry
 // keeps who set it (SchedEntry.GateBy): a gate the person set stands
-// against the model's loop_ctl (errGateModel), and a save from before
-// provenance reads as the person's.
+// against the model's loop_ctl (errGateModel).
 
 var (
 	// gateTimeoutMax bounds one gate run; a loop's bound is also under half
