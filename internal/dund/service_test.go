@@ -476,14 +476,14 @@ func TestSetFlag(t *testing.T) {
 		want []string
 	}{
 		{nil, []string{"--model", "m"}},
-		{[]string{"--model", "x", "--pr"}, []string{"--pr", "--model", "m"}},
+		{[]string{"--model", "x", "--worktree"}, []string{"--worktree", "--model", "m"}},
 		{[]string{"--model=x"}, []string{"--model", "m"}},
 	} {
 		if got := setFlag(tc.in, "--model", "m"); !slices.Equal(got, tc.want) {
 			t.Errorf("%v: %v", tc.in, got)
 		}
 	}
-	if got := setFlag([]string{"--model", "x", "--pr"}, "--model", ""); !slices.Equal(got, []string{"--pr"}) {
+	if got := setFlag([]string{"--model", "x", "--worktree"}, "--model", ""); !slices.Equal(got, []string{"--worktree"}) {
 		t.Errorf("remove: %v", got)
 	}
 }

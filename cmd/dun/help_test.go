@@ -28,7 +28,7 @@ func TestHelp_WidthGroupsAndDefaults(t *testing.T) {
 					t.Errorf("%s at %d: a line of %d: %q", name, width, utf8.RuneCountInString(l), l)
 				}
 			}
-			for _, bad := range []string{"(default 0)", "(default [])", "(default true)", "(default false)", "\n  --no-rag", "\n  --no-lsp", "--ship", "--help-all\n      "} {
+			for _, bad := range []string{"(default 0)", "(default [])", "(default true)", "(default false)", "\n  --no-rag", "\n  --no-lsp", "--web-tui", "--help-all\n      "} {
 				if strings.Contains(out, bad) {
 					t.Errorf("%s at %d: has %q", name, width, bad)
 				}

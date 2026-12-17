@@ -144,8 +144,8 @@ owner's call before work starts.
   `/worktree new` kept as aliases, out of the list. Open: not driven in a
   live TUI with a real Docker.
 - [~] `/ship` removed (owner, 2026-10-27): repos state their own shipping
-  rules. `--ship`, `--pr`, `--no-ship` are accepted and do nothing; a
-  `ship` section in dun.json is ignored.
+  rules. `--ship`, `--pr`, `--no-ship` were accepted and did nothing until
+  2026-12-17, when they went; a `ship` section in dun.json is ignored.
 - [~] `/file add|remove <path>`, `/file`: a file or directory outside the
   workspace becomes readable and editable by dun's file tools for the
   session; refused one, the model is told to ask for `/file add <path>`.
