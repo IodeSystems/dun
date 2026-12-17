@@ -81,6 +81,9 @@ type Meter struct {
 	// modelBudgets is the user-set per-model spend budget (budget.go),
 	// keyed by model name.
 	modelBudgets map[string]modelBudget
+	// sessionBudget is the session's cost budget in USD (budget.go;
+	// internal/budget's cost): every model's spend counts. 0 none.
+	sessionBudget float64
 }
 
 type modelBudget struct {

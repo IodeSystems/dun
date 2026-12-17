@@ -101,6 +101,16 @@ type budgetStop struct {
 func (b *budgetStop) reached(m *spendmeter.Meter, model string) (st spendmeter.ModelBudgetState, ok, first bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.reported == nil {
+		b.reported = map[string]float64{}
+	}
+	// The session's cost budget (Model ""; harness sessionbudget.go): every
+	// model's spend counts.
+	if st, ok := m.SessionBudget(); ok && st.Reached {
+		at, said := b.reported[""]
+		b.reported[""] = st.Limit
+		return st, true, !said || at != st.Limit
+	}
 	for _, st := range m.ModelBudgets() {
 		if st.Model != model || !st.Reached {
 			continue

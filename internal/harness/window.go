@@ -424,38 +424,25 @@ func (h *Harness) ContextStatus() string {
 // ModelBudget is the per-model spend budget in force, 0 = not set.
 func (h *Harness) ModelBudget() float64 { return modelBudget() }
 
-// applyModelBudget puts the budget in force on the spend meter, whose
-// reached state gates the run (spendmeter/budget.go: cmd/dun reads it to
-// stop and report the budget as the reason). The budget counts the model's
-// spend in the meter's currency; with no cost reported yet the meter has no
-// currency, so the budget stays saved for the next start or change.
-func (h *Harness) applyModelBudget() {
+// applyModelBudget puts the cost budget in force on the spend meter: the
+// model's saved budget is the session budget's cost when the session sets
+// none (sessionbudget.go; folded in 2026-12-17, docs/decisions.md "One
+// budget"). Its reached state gates the run: cmd/dun reads it to stop and
+// report the budget as the reason.
+func (h *Harness) applyModelBudget() { h.applyCostBudget() }
+
+// ApplyPendingModelBudget puts the cost budget on the meter. The budget is
+// in USD, so it needs no currency from a first cost (the per-model budget
+// waited for one); cmd/dun still calls it after seeding and at each usage
+// note, which is cheap.
+func (h *Harness) ApplyPendingModelBudget() {
 	if h.cfg.Spend == nil {
 		return
 	}
-	cur := h.cfg.Spend.Snapshot().Currency
-	if cur == "" {
+	if st, ok := h.cfg.Spend.SessionBudget(); ok && st.Limit == h.costBudget() {
 		return
 	}
-	h.cfg.Spend.SetModelBudget(h.cfg.Endpoint.Model, cur, modelBudget())
-}
-
-// ApplyPendingModelBudget puts a budget that is set but not yet on the
-// meter onto it, once the meter knows its currency: a budget set before the
-// first cost was reported (a fresh home, no ledger) would otherwise not gate
-// until the next start or /context config. cmd/dun calls it after each usage
-// note, before reading the reached state; with no budget, or one already on
-// the meter, it does nothing.
-func (h *Harness) ApplyPendingModelBudget() {
-	if h.cfg.Spend == nil || modelBudget() <= 0 {
-		return
-	}
-	for _, st := range h.cfg.Spend.ModelBudgets() {
-		if st.Model == h.cfg.Endpoint.Model {
-			return
-		}
-	}
-	h.applyModelBudget()
+	h.applyCostBudget()
 }
 
 // ErrBudgetReached refuses a turn: the model's spend budget (/context
@@ -472,6 +459,9 @@ var ErrBudgetReached = errors.New("spend budget reached")
 func (h *Harness) budgetRefusal() error {
 	if h.cfg.Spend == nil {
 		return nil
+	}
+	if st, ok := h.cfg.Spend.SessionBudget(); ok && st.Reached {
+		return fmt.Errorf("%w: %s", ErrBudgetReached, spendmeter.BudgetReason(st))
 	}
 	for _, st := range h.cfg.Spend.ModelBudgets() {
 		if st.Model == h.cfg.Endpoint.Model && st.Reached {

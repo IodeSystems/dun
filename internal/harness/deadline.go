@@ -270,6 +270,7 @@ func (h *Harness) DeadlineCmd(arg string) (string, error) {
 	}
 	d.fired.Store(0) // the warnings are said again for the new clock
 	d.resetTurn()
+	r.budgetSave() // the session budget's wall time (sessionbudget.go)
 	return "deadline " + r.deadlineLine(), nil
 }
 

@@ -1686,11 +1686,50 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
 
 ## Budgets
 
-(`plansvc.Budget`, dund's `planslots.go` budgetTrip and budgetAnswer.)
+One budget (`internal/budget`; decisions.md "One budget"): **turns, wall
+time and cost**, the same three for a session and for a plan. When one is
+reached the run stops and reports back. A zero is no limit.
 
-- **The budget** is `--budget` (`$2`, `2.50`, `0` none) or `plans.budget`
-  ($2). The spend is the cost the gateway reports (`proto.Spend`); dun
-  prices nothing itself.
+**A session's** is `/budget turns 20 time 45m cost $2` (any of them; `cost
+off` clears one, `off` all; bare, each against what is used), kept in
+`<session>.budget.json` (`harness/sessionbudget.go`). Each limit stops
+the run through the path that did before, so each keeps what it did:
+
+- **turns** caps a run dun drives itself: an `/until` run. `/until … turns
+  N` is the same limit (an alias: `/budget turns` changes it, `turns off`
+  drops it); an `/until` with no turns is capped by the budget's, else 20.
+  Reached, the run stops with the turns as its reason.
+- **time** is the session's deadline: `/limits deadline`, `--deadline` and
+  `DUN_DEADLINE` are aliases. The model is told it, warned at 50/75/90%,
+  and at it writes a status while calls stop running. Kept as a time, so a
+  restarted engine (a plan owner dund starts again with the same
+  `--deadline`) does not count it from zero.
+- **cost** is the session's spend in USD as the gateway reports it, every
+  model's: its sub-agents and side calls too (reported and estimated USD
+  count together). A cost that crosses it stops the run, the budget the
+  reason, said once per budget (a new budget re-arms it); every turn checks
+  it before its first request. A resumed session's meter is seeded from
+  the ledger, so its spend so far counts. `/context config --budget`, the
+  per-model budget it folds in, is the cost of a session that sets none
+  (saved with the model, as before).
+
+**A plan's** is its spawn's `--budget` (or a delegated step's `budget:`):
+a bare amount is the cost, as before (`$2`, `2.50`, `0` none), or `turns
+40 time 2h cost $3`, any of them. Its cost is dund's plan budget (below);
+its turns the owner's run's cap (`plan turns N`, else 4 a step, 20 to
+200); its time the owner's `--deadline`.
+
+**A sub-agent's** comes from its spawn: `dunctl agent run N --budget "time
+20m cost $1"` (a bare amount is the cost). At its cost it is stopped; its
+time is the sooner of its own and its parent's left less 10%. What it
+spends counts toward its parent session's cost, and so its plan's. A
+sub-agent has no turns budget: it runs until its step is done.
+
+The plan's cost (`plansvc.Budget`, dund's `planslots.go` budgetTrip and
+budgetAnswer):
+
+- **The cost** is `--budget` or `plans.budget` ($2). The spend is the cost
+  the gateway reports (`proto.Spend`); dun prices nothing itself.
 - **It trips only on reported spend.** At the budget the plan pauses: its
   `/until` run is turned off (the turn in flight ends as usual), its
   deliveries wait, its engine gives its slot back once idle, and an ask

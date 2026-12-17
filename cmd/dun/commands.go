@@ -438,7 +438,7 @@ func routeSlash(line string, r slashRoutes) {
 		default:
 			r.reply("usage: /file [add|remove <path>]")
 		}
-	case "media", "limits":
+	case "media", "limits", "budget":
 		r.control(name, strings.Join(args, " "))
 	case "retry":
 		r.control(name, strings.Join(args, " "))

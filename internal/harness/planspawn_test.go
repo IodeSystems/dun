@@ -125,6 +125,32 @@ func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
 	}
 }
 
+// A plan's budget in the one budget's words: its cost is dund's (the
+// pause and ask), its turns its owner's run's cap, its time its owner's
+// deadline; a bare amount is the cost, as before.
+func TestPlanSpawn_TheOneBudget(t *testing.T) {
+	link := &ownerLink{}
+	h, _ := harness(t, func(c *Config) { c.Peers = link })
+	tok := h.control.token
+	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "budget": "turns 40 time 2h cost $3"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "budget": "time 30m"}); msg != "" {
+		t.Fatal(msg)
+	}
+	spawns, _ := link.got()
+	if len(spawns) != 2 {
+		t.Fatalf("spawns %+v", spawns)
+	}
+	a, b := spawns[0], spawns[1]
+	if a.Until != "plan turns 40" || a.Budget == nil || *a.Budget != 3 || !slices.Equal(a.Args[len(a.Args)-2:], []string{"--deadline", "2h0m0s"}) {
+		t.Fatalf("full: %+v", a)
+	}
+	if b.Until != "plan turns 20" || b.Budget != nil || !slices.Contains(b.Args, "30m0s") {
+		t.Fatalf("time only: %+v", b)
+	}
+}
+
 // No dund, no spawn.
 func TestPlanSpawn_NeedsDund(t *testing.T) {
 	h, _ := harness(t)

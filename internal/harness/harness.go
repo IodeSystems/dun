@@ -576,6 +576,7 @@ type Harness struct {
 	settle     settleState   // the delayed end-of-turn report (settle.go)
 	until      untilState    // the stop conditions and their run (until.go)
 	mode       modeState     // the session's mode, a hint (mode.go)
+	sbud       sessionBudget // the session's budget: turns, time, cost (sessionbudget.go)
 	td         tdState       // the task-driver nudges (taskdriver.go)
 	owner      planOwnerMem  // a spawned plan owner's originator and words sent (planspawn.go)
 	outbox     outboxMem     // the publish gate's approvals, the root's (outbox.go)
@@ -1091,6 +1092,10 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	h.markTriggerScan()
 	h.settleResume() // a settle owed when the session stopped (settle.go)
 	h.untilResume()  // stop conditions, and a run under way (until.go)
+	if cfg.Parent == nil {
+		h.budgetLoad()      // the session budget, and a deadline it set (sessionbudget.go)
+		h.applyCostBudget() // its cost on the meter
+	}
 	h.untilWrapAsk()
 	h.pendingWrapAsk() // a question asked again after a restart (replay.go)
 	// Saved output readable by path again, after a reboot wiped /tmp (isotmp.go).

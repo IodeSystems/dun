@@ -82,3 +82,32 @@ func TestBudgetStopUnbudgeted(t *testing.T) {
 		t.Fatalf("unbudgeted model stopped: %v", halted)
 	}
 }
+
+// The session's cost budget (/budget cost): every model's spend counts;
+// reached, the run stops with the session's budget as the reason, said
+// once; a new budget re-arms it.
+func TestBudgetStopSession(t *testing.T) {
+	m := spendmeter.NewMeter()
+	m.SetSessionBudget(0.5)
+	var reasons, halted []string
+	stop := &budgetStop{}
+	small := gateUsage(m.NoteAs(spendmeter.Source{Provider: "p", Key: "k", Model: "small"}), stop, m, "small",
+		func(why string) { reasons = append(reasons, why) }, func(why string) { halted = append(halted, why) })
+	small(usdCost(0.3))
+	if len(halted) != 0 {
+		t.Fatalf("stopped below: %v", halted)
+	}
+	small(usdCost(0.3))
+	if len(reasons) != 1 || len(halted) != 1 || !strings.Contains(reasons[0], "this session") {
+		t.Fatalf("reach: %v %v", reasons, halted)
+	}
+	small(usdCost(0.1))
+	if len(reasons) != 1 || len(halted) != 2 {
+		t.Fatalf("over: %v %v", reasons, halted)
+	}
+	m.SetSessionBudget(2)
+	small(usdCost(0.1))
+	if len(halted) != 2 {
+		t.Fatalf("under the raised budget: %v", halted)
+	}
+}

@@ -94,9 +94,67 @@ func (m *Meter) budgetStates() []ModelBudgetState {
 // BudgetReason is a reached budget, in words: the reason a run is stopped
 // or a turn refused.
 func BudgetReason(st ModelBudgetState) string {
+	if st.Model == "" {
+		return fmt.Sprintf("this session reached its spend budget: %s of %s (raise it: /budget cost <amount>)",
+			numfmt.MoneyOf(st.Spent, st.Currency), numfmt.MoneyOf(st.Limit, st.Currency))
+	}
 	return fmt.Sprintf("model %s reached its spend budget: %s of %s (raise it: /context config --budget)",
 		st.Model, numfmt.MoneyOf(st.Spent, st.Currency), numfmt.MoneyOf(st.Limit, st.Currency))
 }
 
 // isUSD is a dollar currency, reported or estimated.
 func isUSD(cur string) bool { return cur == llm.CurrencyUSD || cur == llm.CurrencyUSDEstimate }
+
+// SetSessionBudget sets the session's cost budget (internal/budget's
+// cost): every model's spend in USD (reported and estimated) counts
+// against limit, the session's sub-agents and side calls too. limit <= 0
+// clears it. Safe for concurrent use.
+func (m *Meter) SetSessionBudget(limit float64) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.sessionBudget = max(limit, 0)
+	m.mu.Unlock()
+}
+
+// SessionSpendUSD is every model's spend in USD so far (seeded from the
+// ledger on a resume), and whether any was reported.
+func (m *Meter) SessionSpendUSD() (float64, bool) {
+	if m == nil {
+		return 0, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.usdLocked()
+}
+
+func (m *Meter) usdLocked() (float64, bool) {
+	var v float64
+	known := false
+	for _, by := range m.models {
+		for cur, amt := range by {
+			if isUSD(cur) {
+				v += amt
+				known = true
+			}
+		}
+	}
+	return v, known
+}
+
+// SessionBudget is the session's cost budget and its spend (Model ""), ok
+// false with none set. Reached is the spend at or over it; a session
+// whose models reported no cost in USD reads unspent.
+func (m *Meter) SessionBudget() (ModelBudgetState, bool) {
+	if m == nil {
+		return ModelBudgetState{}, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sessionBudget <= 0 {
+		return ModelBudgetState{}, false
+	}
+	spent, _ := m.usdLocked()
+	return ModelBudgetState{Currency: llm.CurrencyUSD, Limit: m.sessionBudget, Spent: spent, Reached: spent+1e-9 >= m.sessionBudget}, true
+}

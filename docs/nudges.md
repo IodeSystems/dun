@@ -97,8 +97,9 @@ internal/harness/agentlimits.go; docs/sessions.md "One level, and limits".
   takes effect at the next owner start, no restart. The rules are
   `internal/plansvc`'s; the default is `plansvc.DefaultRunning`.
 - `plans.budget` (200 cents, `DUN_PLANS_BUDGET`, 0 none): a spawned plan's
-  or delegated step's spend budget when `dunctl plan spawn` gives no
-  `--budget` or the step no `budget:` (docs/sessions.md "Budgets"). $2: modest, a
+  or delegated step's spend budget (the one budget's cost) when `dunctl
+  plan spawn` gives no `--budget` cost or the step no `budget:`
+  (docs/sessions.md "Budgets"). $2: modest, a
   few hours of a mid-priced model's work on a small plan. The spend is the
   cost the gateway reports, which dun meters (internal/spendmeter); dun
   prices nothing itself, so a model that reports no cost cannot trip it
@@ -216,10 +217,12 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 
 Notes:
 
-- `deadline` is the person's wall-time budget, beside the turn limit, in
-  effect only when set: `--deadline <RFC3339|duration>`, `DUN_DEADLINE` (a
-  duration counts from session start; `0` is off) or `/limits deadline
-  <45m|RFC3339|off|default>` (above the flag; `/limits` shows it). Warnings
+- `deadline` is the one budget's wall time (docs/sessions.md "Budgets"),
+  beside the turn limit, in effect only when set: `/budget time 45m`,
+  `--deadline <RFC3339|duration>`, `DUN_DEADLINE` (a duration counts from
+  session start; `0` is off) or `/limits deadline
+  <45m|RFC3339|off|default>` (above the flag; `/limits` and `/budget` show
+  it). Kept beside the session from when it is first set. Warnings
   come at round boundaries like the turn limit's. At the deadline the call
   running finishes, the next round carries one notice (write the status:
   done, left), and calls after that are not run; a model that keeps calling

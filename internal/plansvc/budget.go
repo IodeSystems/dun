@@ -9,6 +9,8 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 
+	"github.com/iodesystems/dun/internal/budget"
+
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -176,22 +178,49 @@ func (b *Budget) Answer(choice string) (BudgetOutcome, error) {
 	return out, nil
 }
 
-// ParseBudget reads a budget in USD: "$2", "2", "2.50"; "0", "none" or
-// "off" is no budget. "" is nil: the default.
+// ParseBudget reads a budget's cost in USD: "$2", "2", "2.50"; "0",
+// "none" or "off" is no budget. "" is nil: the default. The whole form
+// ("turns 40 time 2h cost $2", internal/budget) is ParseLimits'; here a
+// form that names no cost is nil, the default cost.
 func ParseBudget(s string) (*float64, error) {
-	s = strings.TrimSpace(s)
-	switch strings.ToLower(s) {
-	case "":
+	l, err := ParseLimits(s)
+	if err != nil || l == nil {
+		return nil, err
+	}
+	return l.Cost, nil
+}
+
+// Limits is a plan's or a spawn's budget as given (internal/budget): each
+// field nil when not named (the default).
+type Limits struct {
+	Turns *int
+	Wall  *time.Duration
+	Cost  *float64
+}
+
+// ParseLimits reads a spawn's --budget: a bare amount is the cost (its
+// form before 2026-12-17), or any of turns <N>, time <45m>, cost <$2>
+// (docs/sessions.md "Budgets"); "off" or "none" is no budget at all. ""
+// is nil: the defaults.
+func ParseLimits(s string) (*Limits, error) {
+	if strings.TrimSpace(s) == "" {
 		return nil, nil
-	case "none", "off":
-		z := 0.0
-		return &z, nil
 	}
-	v, err := strconv.ParseFloat(strings.TrimPrefix(s, "$"), 64)
-	if err != nil || !ValidBudget(v) {
-		return nil, fmt.Errorf("--budget %q: an amount in USD, as $2 or 2.50 (0: none)", s)
+	l, set, err := budget.Parse(s)
+	if err != nil {
+		return nil, fmt.Errorf("--budget %q: %v", s, err)
 	}
-	return &v, nil
+	out := &Limits{}
+	if set.Turns {
+		out.Turns = &l.Turns
+	}
+	if set.Wall {
+		out.Wall = &l.Wall
+	}
+	if set.Cost {
+		out.Cost = &l.Cost
+	}
+	return out, nil
 }
 
 // ValidBudget: v is an amount a budget can be (0 or more, finite).

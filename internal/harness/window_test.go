@@ -98,10 +98,10 @@ func TestSetWindow(t *testing.T) {
 	}
 }
 
-// --budget sets a per-model spend budget, shown in the status, saved for the
-// model, and put on the spend meter (whose reached state gates the run).
-// With no cost reported yet the meter has no currency, so the budget stays
-// saved but off the meter until one arrives.
+// --budget sets the model's spend budget, shown in the status, saved for
+// the model, and put on the spend meter as the session budget's cost
+// (sessionbudget.go: folded in 2026-12-17), whose reached state gates the
+// run. It is in USD, so it is on the meter before any cost is reported.
 func TestContextBudget_PerModelSpendBudget(t *testing.T) {
 	e := Endpoint{URL: "https://litellm.corp/v1", Model: "budget-model"}
 	h := NewTestHarness(e)
@@ -111,8 +111,6 @@ func TestContextBudget_PerModelSpendBudget(t *testing.T) {
 	m := spendmeter.NewMeter()
 	h.cfg.Spend = m
 
-	// No cost reported yet: the budget is in force and saved, but the meter
-	// has no currency, so nothing is set on it.
 	if _, err := h.ConfigureContext(context.Background(), map[string]float64{"budget": 20}); err != nil {
 		t.Fatal(err)
 	}
@@ -125,23 +123,15 @@ func TestContextBudget_PerModelSpendBudget(t *testing.T) {
 	if c := savedContext(e); c.Budget != 20 {
 		t.Errorf("saved budget = %v", c.Budget)
 	}
-	if states := m.ModelBudgets(); states != nil {
-		t.Errorf("budget set on a meter with no currency: %+v", states)
+	if st, ok := m.SessionBudget(); !ok || st.Limit != 20 || st.Reached {
+		t.Errorf("the session budget's cost: %+v %v", st, ok)
 	}
-	// The settings a client reads carry it too.
+	// The settings a client reads carry it too, and /budget names it.
 	if _, _, _, _, _, _, _, budget := h.ContextSettings(); budget != 20 {
 		t.Errorf("ContextSettings budget = %v", budget)
 	}
-
-	// A cost arrives: the meter names a currency, and the next apply puts the
-	// budget on it — the model it gates.
-	m.NoteAs(spendmeter.Source{Provider: "p", Key: "fp", Model: e.Model})(llm.Usage{Cost: llm.Cost{Amount: 0.5, Currency: "USD", Reported: true}})
-	if _, err := h.ConfigureContext(context.Background(), map[string]float64{"budget": 20}); err != nil {
-		t.Fatal(err)
-	}
-	states := m.ModelBudgets()
-	if len(states) != 1 || states[0].Model != e.Model || states[0].Currency != "USD" || states[0].Limit != 20 {
-		t.Fatalf("meter budgets = %+v", states)
+	if h.Budget().Cost != 20 || !strings.Contains(h.budgetStatus(), "the model's") {
+		t.Errorf("budget %+v: %q", h.Budget(), h.budgetStatus())
 	}
 
 	// Setting 0 clears it, everywhere.
@@ -154,8 +144,8 @@ func TestContextBudget_PerModelSpendBudget(t *testing.T) {
 	if !strings.Contains(h.ContextStatus(), "budget unset") {
 		t.Errorf("status after clear = %q", h.ContextStatus())
 	}
-	if states := m.ModelBudgets(); states != nil {
-		t.Errorf("cleared budget still gates: %+v", states)
+	if st, ok := m.SessionBudget(); ok {
+		t.Errorf("cleared budget still gates: %+v", st)
 	}
 
 	// A negative budget is refused, and so is an unknown key.
@@ -167,8 +157,8 @@ func TestContextBudget_PerModelSpendBudget(t *testing.T) {
 	}
 }
 
-// A budget set before any cost was reported goes on the meter at the first
-// usage note (ApplyPendingModelBudget), not only at the next start.
+// The model's budget counts the session's spend, every model's: a cost
+// past it reads reached at once (ApplyPendingModelBudget is a no-op then).
 func TestContextBudget_PendingBudgetAppliesAtFirstCost(t *testing.T) {
 	e := Endpoint{URL: "https://litellm.corp/v1", Model: "pending-model"}
 	h := NewTestHarness(e)
@@ -179,14 +169,9 @@ func TestContextBudget_PendingBudgetAppliesAtFirstCost(t *testing.T) {
 	if _, err := h.ConfigureContext(context.Background(), map[string]float64{"budget": 1}); err != nil {
 		t.Fatal(err)
 	}
-	h.ApplyPendingModelBudget() // no currency yet: still nothing on the meter
-	if states := m.ModelBudgets(); states != nil {
-		t.Fatalf("budget on a meter with no currency: %+v", states)
-	}
-	m.NoteAs(spendmeter.Source{Provider: "p", Key: "fp", Model: e.Model})(llm.Usage{Cost: llm.Cost{Amount: 1.5, Currency: "USD", Reported: true}})
+	m.NoteAs(spendmeter.Source{Provider: "p", Key: "fp", Model: "another"})(llm.Usage{Cost: llm.Cost{Amount: 1.5, Currency: "USD", Reported: true}})
 	h.ApplyPendingModelBudget()
-	states := m.ModelBudgets()
-	if len(states) != 1 || states[0].Limit != 1 || !states[0].Reached {
-		t.Fatalf("meter budgets after the first cost = %+v, want one reached", states)
+	if st, ok := m.SessionBudget(); !ok || st.Limit != 1 || !st.Reached {
+		t.Fatalf("the session budget after the first cost = %+v, want reached", st)
 	}
 }

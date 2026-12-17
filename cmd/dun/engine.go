@@ -192,6 +192,17 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
 			return
 		}
+		// /budget: the session's one budget, turns, time and cost
+		// (harness/sessionbudget.go).
+		if id == "budget" {
+			msg, err := h.BudgetCmd(action)
+			if err != nil {
+				msg = "budget: " + err.Error()
+			}
+			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+			em.emit(untilEvent(h)) // the run's cap may have moved
+			return
+		}
 		// /limits: sub-agent and job limits for this session (harness/agentlimits.go).
 		if id == "limits" {
 			msg, err := h.LimitsCmd(action)
