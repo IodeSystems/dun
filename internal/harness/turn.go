@@ -42,7 +42,7 @@ type HistoryItem struct {
 	// TitleForUser: a tool_call's line for the person watching, taken out of
 	// its arguments as the live event's is (titleforuser.go).
 	TitleForUser string `json:"title_for_user,omitempty"`
-	// Tag: a notification's entry tag (an ask fork's brief: "askfork").
+	// Tag: a notification's entry tag.
 	Tag string `json:"tag,omitempty"`
 }
 

@@ -13,7 +13,7 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// fakeDundPlans serves plan_list, plan_answer and plan_fork on a unix
+// fakeDundPlans serves plan_list and plan_answer on a unix
 // socket as dund does: the listing l, an answer to ask "pa1" only (kept in
 // answers), a fork of it.
 func fakeDundPlans(t *testing.T, l proto.PlanListing, answers *[]proto.PlanAnswer, mu *sync.Mutex) string {
