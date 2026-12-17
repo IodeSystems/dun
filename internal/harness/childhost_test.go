@@ -258,7 +258,9 @@ func TestChildHost_BudgetStops(t *testing.T) {
 		st, _, _, _ := sa.snapshot()
 		return st == agentDismissed
 	})
-	if rec := loadAgentState(sa.transcript()); rec.Stop != StopBudget {
-		t.Errorf("stop %q, want %q", rec.Stop, StopBudget)
+	// The sidecar is written after the state turns (settleThen): wait for
+	// it, not the moment the state is seen.
+	if !testwait.Within(10*time.Second, func() bool { return loadAgentState(sa.transcript()).Stop == StopBudget }) {
+		t.Errorf("stop %q, want %q", loadAgentState(sa.transcript()).Stop, StopBudget)
 	}
 }
