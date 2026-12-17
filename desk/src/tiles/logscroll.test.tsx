@@ -41,6 +41,12 @@ const msgs = (n: number, from = 0) =>
     { method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `a${from + i}` } } } },
   ]).flat();
 
+// A windowed load's replay (internal/acpgw/window.go): the newest window's
+// entries as session/update notifications, and the note that says the
+// window's seq range, sent before the load's answer.
+const windowNotes = (n: number, from: number) =>
+  msgs(n, from).map((e) => ({ ...e, params: { ...e.params, sessionId: "s1" } }));
+
 let host: HTMLDivElement;
 let root: Root;
 let windows: any[];
@@ -51,8 +57,21 @@ beforeEach(() => {
   store.setConnForTest("box", "fake", {
     state: "open",
     request: async (method: string, p: any) => {
+      if (method === "session/load") {
+        // The windowed load's answer: the newest window's replay, then the
+        // seq-range note, then the info (window.go: the note goes before
+        // the load's answer).
+        for (const n of windowNotes(5, 41)) store.handleNotifyForTest("box", "fake", n.method, n.params);
+        store.handleNotifyForTest("box", "fake", "_dunacp/window", { sessionId: "s1", first: 41, last: 50, hasOlder: true });
+        return {};
+      }
       if (method === "_dun/session_window") {
         windows.push(p);
+        // The page's items land above the view: in a browser the log
+        // shifts under the person; happy-dom has no layout to shift it, so
+        // the shift is set here and SessionTile's restore (the anchor taken
+        // when "older" was asked for, put back on pageLanded) must undo it.
+        log().scrollTop = 0;
         return { entries: msgs(2, 100 + windows.length * 2), first: p.before - 4, hasOlder: true };
       }
       return {};
@@ -111,5 +130,37 @@ describe("the log", () => {
     await act(async () => {});
     expect(windows.length).toBe(2);
     expect(windows[1].before).toBe(46);
+  });
+
+  it("a windowed load pages older entries at the top, keeping the view", async () => {
+    // The session arrives through a windowed load, not built by hand: the
+    // connection drops and comes back, the desk reattaches the session its
+    // window shows (session/load with _dun/window), and the gateway answers
+    // with the newest window and its seq range (window.go).
+    const wa: store.Win = { id: "wa", kind: "session", host: "box", workspace: "box", agent: "fake", sessionId: "s1", cwd: "/w" };
+    const st = store.get();
+    act(() => {
+      store.set({
+        sessions: { ...st.sessions, [skey]: newSession("s1", "fake", "/w", "box") },
+        wins: { ...st.wins, wa },
+        layout: wm.open(wm.empty, "wa"),
+      });
+      store.connStateForTest("box", "fake", "closed");
+      store.connStateForTest("box", "fake", "open");
+    });
+    await act(async () => {}); // the session/load and its window land
+    const s = store.get().sessions[skey];
+    expect(s.firstSeq).toBe(41); // the windowed load's seq range, folded from its note
+    expect(s.hasOlder).toBe(true);
+    expect(s.items.length).toBe(10); // the newest window's five questions and answers
+    expect(s.connected).toBe(true);
+
+    scrollTo(-600); // the person scrolls up
+    topInView(); // the log's top sentinel comes into view
+    await act(async () => {}); // the older page is asked for and lands
+    expect(windows.length).toBe(1);
+    expect(windows[0]).toMatchObject({ sessionId: "s1", before: 41 }); // paged from the window load's first seq
+    expect(store.get().sessions[skey].items.length).toBe(14); // the page folded above
+    expect(log().scrollTop).toBe(-600); // the view kept where it was while the page landed
   });
 });
