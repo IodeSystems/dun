@@ -783,13 +783,18 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 			}
 			if d, ok := ev.Payload.(*proto.LoopFireDone); ok {
 				// The engine's answer to one of dund's plan firings: it goes
-				// to the log like any event, and a run the engine skipped
-				// counts as a gated one of that loop.
+				// to the log like any event; a run the engine skipped
+				// counts as a gated one of that loop, and one it carried
+				// out starts that count again.
 				s.track(ev)
 				s.log.Append(ev)
 				s.checkStale()
-				if d.Skipped && s.svc.sched != nil {
-					s.svc.sched.noteSkipped(s.id, d.Loop)
+				if s.svc.sched != nil {
+					if d.Skipped {
+						s.svc.sched.noteSkipped(s.id, d.Loop)
+					} else {
+						s.svc.sched.noteRan(s.id, d.Loop)
+					}
 				}
 				continue
 			}

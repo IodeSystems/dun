@@ -567,8 +567,10 @@ func TestParse_GroupDefault(t *testing.T) {
 	if v, p, _, _, err := Parse([]string{"loop", "set", "check the deploy", "--every", "15m", "--reason", "build"}); err != nil || v.Method != "loop.set" || p["text"] != "check the deploy" || p["every"] != "15m" || p["reason"] != "build" {
 		t.Errorf("loop set: %s %v %v", v.Method, p, err)
 	}
-	if _, _, _, _, err := Parse([]string{"loop", "set"}); err == nil || !strings.Contains(err.Error(), "missing <prompt>") {
-		t.Errorf("loop set alone: %v", err)
+	// A plan firing takes no prompt (the engine refuses a prompt loop
+	// without one: TestLoop_Set).
+	if v, p, _, _, err := Parse([]string{"loop", "set", "--plan", "--step", "4", "--every", "15m"}); err != nil || v.Method != "loop.set" || p["plan"] != true || p["step"] != "4" {
+		t.Errorf("loop set --plan: %s %v %v", v.Method, p, err)
 	}
 	// A --gate flag on the other loop verbs is still refused, saying where
 	// the gate rides and that a person's stands.

@@ -132,8 +132,13 @@ func TestLoop_Set(t *testing.T) {
 	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"every": "15m", "text": "poll", "gate": g}); msg != "" || f.calls[2] != "15m0s||make check|poll|" {
 		t.Errorf("gate: %q %v", msg, f.calls)
 	}
-	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"plan": true, "step": "3", "text": "plan 3"}); msg != "" || f.calls[3] != "-1ns||<nil>|plan 3|" {
+	// A plan firing needs no prompt, and a trigger: it starts no turn, so a
+	// self-paced one would never be paced.
+	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"every": "15m", "plan": true, "step": "3"}); msg != "" || f.calls[3] != "15m0s||<nil>|plan 3|" {
 		t.Errorf("plan: %q %v", msg, f.calls)
+	}
+	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"plan": true, "step": "3"}); !strings.Contains(msg, "needs a trigger") || len(f.calls) != 4 {
+		t.Errorf("self-paced plan: %q %v", msg, f.calls)
 	}
 	// One trigger only, and the prompt is required.
 	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"every": "15m", "idle": "5m", "text": "x"}); !strings.Contains(msg, "one trigger") {

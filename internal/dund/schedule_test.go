@@ -727,6 +727,21 @@ func TestSchedPlanLoop(t *testing.T) {
 	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Plan: true, Text: "plan"}); rep.Error == "" {
 		t.Errorf("a plan action without a pace was accepted")
 	}
+	// Self-paced waits for the model's loop next, which a plan firing
+	// (no turn) never brings: refused.
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Every: proto.SelfPaced, Plan: true, Text: "plan"}); !strings.Contains(rep.Error, "needs a trigger") {
+		t.Errorf("a self-paced plan action: %+v", rep)
+	}
+	// A run the engine carried out starts the held-back count again, as a
+	// passed gate does; one with none held back is left as it is.
+	svc.sched.noteSkipped(a, id2)
+	if e, _ := svc.sched.get(alice, id2); e.Gated != 2 {
+		t.Fatalf("skips: %+v", e)
+	}
+	svc.sched.noteRan(a, id2)
+	if e, _ := svc.sched.get(alice, id2); e.Gated != 0 {
+		t.Errorf("a run that went kept its held-back count: %+v", e)
+	}
 }
 
 // A message to another session by name goes there, says where it came
@@ -951,6 +966,31 @@ func TestModelLoopRecordedAgainstSession(t *testing.T) {
 	// The person's loop is untouched by all of it.
 	if cur, _ := svc.sched.get(alice, pid); cur.Text != "the user's poll" {
 		t.Errorf("the person's loop moved: %+v", cur)
+	}
+
+	// One model-set loop per session: a second loop_set replaces the
+	// model's first, never the person's.
+	r1 := schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_set", Every: 10 * time.Minute, Text: "first"})
+	r2 := schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_set", Every: 20 * time.Minute, Text: "second"})
+	if r1.Error != "" || r2.Error != "" {
+		t.Fatalf("loop_set: %q %q", r1.Error, r2.Error)
+	}
+	if _, err := svc.sched.get(alice, r1.Sched.Entry.ID); err == nil {
+		t.Error("the model's first loop stands beside its second: the model can set loops without bound")
+	}
+	if cur, err := svc.sched.get(alice, r2.Sched.Entry.ID); err != nil || cur.Text != "second" {
+		t.Errorf("the model's second loop: %+v %v", cur, err)
+	}
+	if cur, _ := svc.sched.get(alice, pid); cur.Text != "the user's poll" {
+		t.Errorf("the person's loop was replaced: %+v", cur)
+	}
+	if n := svc.sched.loops(a); n != 2 {
+		t.Errorf("%d loops, want the person's and the model's one", n)
+	}
+	// loop_set makes a loop: no trigger at all (not even self-paced) is
+	// refused, not stored as a one-shot message.
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_set", Text: "once"}); !strings.Contains(rep.Error, "makes a loop") {
+		t.Errorf("loop_set with no trigger: %+v", rep)
 	}
 }
 

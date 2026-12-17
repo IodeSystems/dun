@@ -24,7 +24,7 @@ import (
 const (
 	schedUsage = "usage: /schedule <when> [--to <session>] <text> | list | push <id> <when>|+<dur> | edit <id> [--gate '<cmd>'] [text] | cancel <id>" +
 		" — when: 10m, 2h30m, 15:00, tomorrow 9:00, or an RFC3339 time"
-	loopUsage = "usage: /loop [interval | cron \"<expr>\" | idle [after]] [--gate '<cmd>'] <prompt | plan [<step>]> | /loop (lists) | /loop stop [id] — no trigger: the model paces it (dunctl loop next);" +
+	loopUsage = "usage: /loop [interval | cron \"<expr>\" | idle [after]] [--gate '<cmd>'] <prompt | plan [<step>]> | /loop (lists) | /loop stop [id] — no trigger: the model paces it (dunctl loop next), a prompt loop only;" +
 		" cron: a 5-field expression in the local zone, firing at each minute it names;" +
 		" idle: fires once the session has been out of a turn for after (default 0) and no child is running or waiting;" +
 		" --gate: a bash command run first, in the workspace; the run goes only when it exits 0, with its output;" +
@@ -377,12 +377,14 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 	// firing to the engine as a LoopFire, and the engine starts ready steps
 	// with no model call — plan <step> that step's sub-agent when the step
 	// is ready, plan alone every ready agent: sub step up to agents.max.
-	// The typed action stays as the loop's text, for the list.
+	// The typed action stays as the loop's text, for the list. Only the
+	// whole action is a plan one — "plan", or "plan" and one step id (a step
+	// id has no spaces): "plan the next release" stays a prompt.
 	plan, planStep := false, ""
-	if f, r := textfmt.CutFields(text, 1); len(f) > 0 && strings.EqualFold(f[0], "plan") {
+	if f := strings.Fields(text); (len(f) == 1 || len(f) == 2) && strings.EqualFold(f[0], "plan") {
 		plan = true
-		if g, _ := textfmt.CutFields(r, 1); len(g) > 0 {
-			planStep = g[0]
+		if len(f) == 2 {
+			planStep = f[1]
 		}
 		text = "plan"
 		if planStep != "" {
@@ -391,6 +393,11 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 	}
 	if strings.TrimSpace(text) == "" {
 		return "loop: what should it run?\n" + loopUsage
+	}
+	if plan && cronExpr == "" && !idleSet && every == proto.SelfPaced {
+		// Self-paced waits for the model's dunctl loop next, and a plan
+		// firing starts no turn: nothing would ever pace it.
+		return "loop: a plan action needs a trigger — an interval, cron \"<expr>\" or idle [after] (a plan firing starts no turn, so nothing would pace it)\n" + loopUsage
 	}
 	req := proto.SchedReq{Action: "add", At: now, Text: text, Gate: gate, Plan: plan, Step: planStep}
 	switch {
@@ -407,7 +414,7 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 	}
 	e := rep.Entry
 	if plan {
-		pace := "self-paced: the model sets each next run (dunctl loop next)"
+		pace := "every " + textfmt.ShortDur(every) // a plan loop has a trigger (refused above otherwise)
 		switch {
 		case cronExpr != "":
 			pace = fmt.Sprintf("at each minute %q names in the local zone", cronExpr)
@@ -416,8 +423,6 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 			if idleAfter > 0 {
 				pace = "once its session has been out of a turn for " + textfmt.ShortDur(idleAfter)
 			}
-		case every > 0:
-			pace = "every " + textfmt.ShortDur(every)
 		}
 		what := "every ready agent: sub step, up to agents.max"
 		if planStep != "" {

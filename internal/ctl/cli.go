@@ -411,11 +411,11 @@ var Verbs = []Verb{
 		Example: `dunctl loop gate "make check"`},
 	{Group: "loop", Name: "set", Method: "loop.set", Help: "Set a new loop of this session, recorded against it as yours (the model's): one trigger — " +
 		"--every <interval> (1m to 24h), --cron \"<expr>\" (5 fields, the local zone) or --idle <after> (none: you pace it with `dunctl loop next`) — " +
-		"and the action: the <prompt>, or --plan [step] (a plan firing: starts ready steps with no model call). " +
-		"It never replaces a loop the user set, and the user's own loops stand against `dunctl loop stop`, `next` and `gate`; " +
+		"and the action: the <prompt>, or --plan [--step N] (a plan firing: starts ready steps with no model call; it needs a trigger). " +
+		"You keep one: a new `dunctl loop set` replaces your last. It never replaces a loop the user set, and the user's own loops stand against `dunctl loop stop`, `next` and `gate`; " +
 		"a loop you set you may pace, stop and gate.",
 		Params: Schema{
-			{Name: "text", Type: "string", Desc: "what the loop runs: the prompt", Required: true, Pos: true, Show: "<prompt>"},
+			{Name: "text", Type: "string", Desc: "what the loop runs: the prompt (none with --plan)", Pos: true, Show: "<prompt>"},
 			{Name: "every", Type: "string", Desc: "the interval, e.g. 15m; with no trigger you pace it with `dunctl loop next`", Show: "<interval>"},
 			{Name: "cron", Type: "string", Desc: "a 5-field cron expression in the local zone, firing at each minute it names", Show: `"<expr>"`},
 			{Name: "idle", Type: "string", Desc: "fire once the session has been out of a turn this long (0s: as soon as a turn ends)", Show: "<after>"},

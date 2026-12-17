@@ -217,8 +217,8 @@ model call at all: the firing picks the work in dund's engine and starts
 the steps.
 
 ```
-/loop cron "0 2 * * *" --if 'make check' plan 4   (step 4's sub-agent, when it is ready)
-/loop idle 10m --if 'test -s queue.txt' plan      (every ready agent: sub step)
+/loop cron "0 2 * * *" --gate 'make check' plan 4   (step 4's sub-agent, when it is ready)
+/loop idle 10m --gate 'test -s queue.txt' plan      (every ready agent: sub step)
 ```
 
 - **The firing is a command, not a message.** A plan loop delivers each
@@ -245,10 +245,22 @@ the steps.
   `SchedEntry.Plan`/`.Step`, the two new payloads), so an old
   schedule.json loads unchanged. A step is only for a plan action and a
   plan action is only for a loop; both are refused at add otherwise.
-- **The gate's output riding the step's brief, and a loop bound to a
-  step ending when the step is done**, are promises of their own
-  (sibling subtask); this one delivers the firing, starts the steps, and
-  counts the skips.
+- **The gate's output rides the step's brief** ("Gate output", `briefFor`),
+  as a prompt firing's rides its message, and **a loop bound to a step
+  ends when the step's done-when passes after its join** (`BindPlanLoop`,
+  `loopStepDone`), skipped runs and all.
+- **The action is the whole of it**: `plan`, or `plan` and one step id. A
+  prompt that only starts with the word (`/loop 30m plan the next
+  release`) stays a prompt.
+- **A plan loop needs a trigger.** Self-paced waits for the model's
+  `dunctl loop next`, and a plan firing starts no turn, so nothing would
+  pace it: refused at add, in `/loop` and in `dunctl loop set`.
+- **Nobody is there to answer a firing.** The engine runs it off its
+  input loop, one at a time, and a step whose sub-agent needs a move the
+  person must approve (a costlier model, one without zero retention) is
+  refused, not asked, and the run is skipped with why. A firing checks
+  the plan file first, as a `dunctl plan` call does. A run that started
+  steps clears the entry's held-back count, as a passed gate does.
 
 ## dunctl loop
 
@@ -260,7 +272,15 @@ dunctl loop [ls]                          this session's loops: id, pace, runs, 
 dunctl loop next <interval> [--reason …]  the loop that fired last runs next <interval> from now (clamped 1m..24h)
 dunctl loop stop [--reason …]             the loop that fired last ends
 dunctl loop gate '<cmd>' [--reason …]     the loop that fired last carries this gate; '' removes its own
+dunctl loop set [trigger] <prompt>        the model's own loop (--every, --cron, --idle; --plan [--step N])
 ```
+
+- `loop set` (`loop_set` in `SchedReq`) records the loop as the model's
+  (`SetBy`), which the model may pace, stop and gate; a loop the person set
+  stands against `next`, `stop` and `gate`. A session keeps one model-set
+  loop: a new `loop set` replaces the model's last (as the gateway's
+  `dun_loop` keeps one per session), never a person's. It must make a loop
+  (no trigger is self-paced; a plan loop needs one).
 
 - Same link (`Config.Loops`, the engine's peer link) and the same dund
   operation as loop_ctl (`loop_ctl` in `SchedReq`): next and stop act on the

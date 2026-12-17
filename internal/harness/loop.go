@@ -213,12 +213,17 @@ func setSpec(p loopParams) (LoopSpec, error) {
 	}
 	switch n {
 	case 0:
+		if p.Plan {
+			// A self-paced loop waits for the model's dunctl loop next, and
+			// a plan firing starts no turn: nothing would ever pace it.
+			return s, errors.New("a --plan loop needs a trigger: --every, --cron or --idle (a plan firing starts no turn, so nothing would pace it)")
+		}
 		s.Every = proto.SelfPaced // no trigger: the model paces it with dunctl loop next
 	case 1:
 	default:
 		return s, errors.New("one trigger: an --interval, a --cron expression or an --idle after, not several")
 	}
-	if strings.TrimSpace(p.Text) == "" {
+	if strings.TrimSpace(p.Text) == "" && !p.Plan {
 		return s, errors.New(`dunctl loop set needs what the loop runs: dunctl loop set --every 15m "check the deploy" (or --plan [step])`)
 	}
 	s.Text = strings.TrimSpace(p.Text)

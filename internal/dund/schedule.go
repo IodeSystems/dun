@@ -508,6 +508,30 @@ func (sc *scheduler) add(e schedEntry) schedEntry {
 	return e
 }
 
+// setModelLoop stores e, the model's loop of e.Session (loop_set), in
+// place of any loop the model set there before: one model-set loop per
+// session, as the gateway's dun_loop keeps one per session. The person's
+// loops stand beside it. It answers the new entry and the ids replaced.
+func (sc *scheduler) setModelLoop(e schedEntry) (schedEntry, []int) {
+	sc.mu.Lock()
+	var gone []int
+	for id, o := range sc.entries {
+		if o.Owner == e.Owner && o.Session == e.Session && o.Loop() && o.SetBy == setByModel {
+			delete(sc.entries, id)
+			delete(sc.passed, id)
+			gone = append(gone, id)
+		}
+	}
+	sc.next++
+	e.ID, e.Created = sc.next, sc.now()
+	c := e
+	sc.entries[e.ID] = &c
+	sc.mu.Unlock()
+	sc.changed()
+	slices.Sort(gone)
+	return e, gone
+}
+
 // list is owner's entries by when they fire; a waiting self-paced loop,
 // which has no time yet, last.
 func (sc *scheduler) list(owner string) []schedEntry {
@@ -826,13 +850,17 @@ func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error
 	return s.sched.add(e), nil
 }
 
-// schedLoopSet is loop_set: a new loop of the asking session's own, set by
-// the model (dunctl loop set). It is an add — the person's loops stand, and
-// a model-set loop never replaces one — recorded against the session with
-// SetBy the model's and its gate as the model's, its first run now (a cron
-// loop's at the first instant the expression names).
+// schedLoopSet is loop_set: the asking session's own loop, set by the
+// model (dunctl loop set), recorded against the session with SetBy the
+// model's and its gate as the model's, its first run now (a cron loop's at
+// the first instant the expression names). The session keeps one: a new
+// loop_set replaces the model's last (setModelLoop), never a loop the
+// person set, which stands beside it.
 func (s *Service) schedLoopSet(from *session, req proto.SchedReq) (schedEntry, error) {
 	req.At = s.sched.now() // the first run is now, as /loop's is
+	if req.Every == 0 && req.Cron == "" && req.Idle == nil {
+		return schedEntry{}, errors.New("loop_set makes a loop: give it an interval, a cron expression, an idle trigger, or self-paced")
+	}
 	if err := checkAdd(req); err != nil {
 		return schedEntry{}, err
 	}
@@ -852,7 +880,11 @@ func (s *Service) schedLoopSet(from *session, req proto.SchedReq) (schedEntry, e
 		Every: req.Every, Cron: req.Cron, Idle: req.Idle, Text: req.Text, By: from.id,
 		ByName: s.sessionNames(from.owner)[from.id], Gate: gate, GateBy: by,
 		SetBy: setByModel, Plan: req.Plan, Step: req.Step}}
-	return s.sched.add(e), nil
+	e, gone := s.sched.setModelLoop(e)
+	for _, id := range gone {
+		log.Printf("dund: schedule: session %s: the model's loop %d replaced by its new loop %d", from.id, id, e.ID)
+	}
+	return e, nil
 }
 
 // checkAdd is the shape both adds share: what a message or a loop may
@@ -879,6 +911,10 @@ func checkAdd(req proto.SchedReq) error {
 		return errors.New("a step is for a plan action (/loop ... plan <step>)")
 	case req.Plan && req.Every == 0 && req.Cron == "" && req.Idle == nil:
 		return errors.New("a plan action is for a loop (/loop)")
+	case req.Plan && req.Every == proto.SelfPaced:
+		// Self-paced waits for the model's loop next, and a plan firing
+		// starts no turn: nothing would ever pace it.
+		return errors.New("a plan action needs a trigger: an interval, a cron expression or idle (a plan firing starts no turn, so nothing would pace it)")
 	}
 	return nil
 }
@@ -1001,6 +1037,21 @@ func (sc *scheduler) noteSkipped(session string, loop int) {
 		return
 	}
 	e.Gated++
+	sc.mu.Unlock()
+	sc.save()
+}
+
+// noteRan is a plan firing the engine carried out (a LoopFireDone with
+// steps started): the run went, so the loop's count of runs held back
+// since it last went starts again, as a passed gate's does.
+func (sc *scheduler) noteRan(session string, loop int) {
+	sc.mu.Lock()
+	e, ok := sc.entries[loop]
+	if !ok || e.Session != session || !e.Plan || e.Gated == 0 {
+		sc.mu.Unlock()
+		return
+	}
+	e.Gated = 0
 	sc.mu.Unlock()
 	sc.save()
 }

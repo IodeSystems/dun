@@ -273,12 +273,14 @@ func TestLoopPlanCommand(t *testing.T) {
 	if !strings.Contains(msg, "every ready agent: sub step") || !strings.Contains(msg, "exits 0") {
 		t.Errorf("gated plan add said %q", msg)
 	}
-	msg = run("plan")
-	if r := last(); !r.Plan || r.Every != proto.SelfPaced {
-		t.Errorf("self-paced plan: %+v", r)
+	n := len(f.reqs)
+	msg = run("plan") // no trigger: self-paced, which a plan firing (no turn) never paces
+	if len(f.reqs) != n || !strings.Contains(msg, "needs a trigger") {
+		t.Errorf("self-paced plan: asked %d, said %q", len(f.reqs)-n, msg)
 	}
-	if !strings.Contains(msg, "self-paced") {
-		t.Errorf("self-paced plan said %q", msg)
+	run("30m plan the next release") // "plan" first, but not the whole action: a prompt
+	if r := last(); r.Plan || r.Step != "" || r.Text != "plan the next release" {
+		t.Errorf("a prompt starting with the word plan: %+v", r)
 	}
 	run("watch the plan") // "plan" not the first word: a prompt
 	if r := last(); r.Plan || r.Step != "" || r.Text != "watch the plan" {
