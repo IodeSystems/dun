@@ -217,6 +217,8 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 			b.JobsDir = h.jobsDir()
 			b.PlanDir = h.planDir()
 			_ = os.MkdirAll(b.PlanDir, 0o755) // a missing volume source is made by the daemon, as root
+			b.SessionDir = h.sessionDir()
+			_ = os.MkdirAll(b.SessionDir, 0o700)
 		}
 		return b
 	}

@@ -2,7 +2,6 @@ package dund
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -13,17 +12,17 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// The task tools on dund, the real host (Service as tasksvc.TaskHost): a
-// task create registers an owner of a one-goal plan as the person's, its
-// first commands with the task's step in plan-owner and the task's
-// kickoff; task_show lists it from PlanList; task_answer is PlanAnswer.
+// The task host on dund (Service as tasksvc.TaskHost): a task create
+// registers an owner of a one-goal plan as the person's, its first
+// commands with the task's step in plan-owner and the task's kickoff;
+// ListTasks lists it from PlanList (tasks.md's, ShowTasks'); AnswerTask is
+// PlanAnswer.
 func TestTaskHost_CreateShowAnswer(t *testing.T) {
 	planCaps(t, 3, 2)
 	svc, sp, _ := planSvc(t)
 	ctx := context.Background()
 	folder := t.TempDir()
-	args, _ := json.Marshal(map[string]any{"title": "Answer the vendor", "folder": folder, "budget": "$1.50"})
-	out, err := tasksvc.Call(ctx, svc, alice, "task_create", args)
+	out, err := svc.CreateTask(ctx, alice, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: "Answer the vendor"}, Folder: folder, Budget: "$1.50"})
 	if err != nil || !strings.Contains(out, `Created the task "Answer the vendor"`) || !strings.Contains(out, "Its spend budget is $1.50") {
 		t.Fatalf("%q %v", out, err)
 	}
@@ -54,17 +53,21 @@ func TestTaskHost_CreateShowAnswer(t *testing.T) {
 		t.Fatalf("summary: %+v", sum)
 	}
 	planOpen(t, folder, id)
-	show, err := tasksvc.Call(ctx, svc, alice, "task_show", json.RawMessage(`{"id":"`+id+`"}`))
+	l, err := svc.ListTasks(ctx, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	show, err := tasksvc.ShowTasks(l, id)
 	if err != nil || !strings.Contains(show, id) || !strings.Contains(show, "1 [todo] Build") {
 		t.Fatalf("%q %v", show, err)
 	}
-	if _, err := tasksvc.Call(ctx, svc, alice, "task_answer", json.RawMessage(`{"id":"pa99","choice":"x"}`)); err == nil {
+	if _, err := svc.AnswerTask(ctx, alice, proto.PlanAnswer{ID: "pa99", Choice: "x"}); err == nil {
 		t.Fatal("no such ask")
 	}
-	if _, err := tasksvc.Call(ctx, svc, alice, "task_create", json.RawMessage(`{"title":"x","folder":"`+folder+`","budget":"lots"}`)); err == nil {
+	if _, err := svc.CreateTask(ctx, alice, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: "x"}, Folder: folder, Budget: "lots"}); err == nil {
 		t.Fatal("a bad budget")
 	}
-	if _, err := tasksvc.Call(ctx, svc, alice, "task_create", json.RawMessage(`{"title":"x","folder":"`+folder+`","agent":"claude"}`)); err == nil || !strings.Contains(err.Error(), "dun-acp") {
+	if _, err := svc.CreateTask(ctx, alice, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: "x"}, Folder: folder, Agent: "claude"}); err == nil || !strings.Contains(err.Error(), "dun-acp") {
 		t.Fatalf("an ACP agent's owner from dund: %v", err)
 	}
 }

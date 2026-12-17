@@ -63,7 +63,7 @@ func Test_DunFieldsKeptFromRewrite(t *testing.T) {
 		t.Fatal(msg)
 	}
 	b, _ = os.ReadFile(path)
-	if out := fileCall(t, h, "write", map[string]any{"path": path, "content": strings.Replace(string(b), "account: it passed", "account: it did not", 1)}); !strings.Contains(out, "account of a done step") {
+	if out := fileCall(t, h, "write", map[string]any{"path": path, "content": strings.Replace(string(b), "account: it passed", "account: it did not", 1)}); !strings.Contains(out, "account stays as it was") {
 		t.Errorf("changed account: %s", out)
 	}
 	if out := fileCall(t, h, "write", map[string]any{"path": path, "content": strings.Replace(string(b), "account: it passed\n", "", 1)}); strings.HasPrefix(out, "ERROR") {

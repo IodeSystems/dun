@@ -21,7 +21,8 @@ var ErrSessionAsked = errors.New("the session has a message in it")
 //	<id>.meta.json      its profile
 //	<id>.harness.json   the harness record
 //	<id>.timings.jsonl  the start's phases
-//	<id>.plan/          the plan file's directory, plan.md unwritten
+//	<id>.plan/          the plan's reports and records
+//	acp/dun-<id>/       the session's directory, plan.md unwritten
 //
 // and the rest forgetSession knows (stats, the turn count, sidecars, saved
 // output), which an unasked session has none of but which go the same way.
@@ -46,7 +47,7 @@ func RemoveUnaskedSession(root, id string) ([]string, error) {
 	file := SessionFile(root, id)
 	var removed []string
 	for _, p := range []string{file, MetaFile(root, id), HarnessInfoFile(file), TimingsPath(file),
-		StatsFile(root, id), turnsFile(file), strings.TrimSuffix(file, ".jsonl") + ".plan"} {
+		StatsFile(root, id), turnsFile(file), strings.TrimSuffix(file, ".jsonl") + ".plan", filepath.Dir(planFileOf(file))} {
 		if _, err := os.Lstat(p); err != nil {
 			continue
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -87,12 +88,12 @@ func Test_ToolsAndPrompt(t *testing.T) {
 	}
 	// The plan file, made at start with the header.
 	b, err := os.ReadFile(h.planPath())
-	if err != nil || !strings.HasPrefix(string(b), planfile.Header) {
+	if rest, _, _ := planfile.SplitContents(string(b)); err != nil || !strings.HasPrefix(string(b), planfile.ContentsOpen) || !strings.HasPrefix(rest, planfile.Header) {
 		t.Errorf("plan file: %v\n%s", err, b)
 	}
-	// Out of the workspace, beside the session; $DUN_PLAN in bash, and as
-	// read's path.
-	if want := strings.TrimSuffix(h.cfg.SessionFile, ".jsonl") + ".plan/plan.md"; h.planPath() != want {
+	// Out of the workspace, in the session's directory; $DUN_PLAN in bash,
+	// and as read's path.
+	if want := filepath.Join(plansvc.DunSessionDir("", h.SessionID()), "plan.md"); h.planPath() != want {
 		t.Errorf("plan path %s, want %s", h.planPath(), want)
 	}
 	if _, err := os.Stat(filepath.Join(ws, ".dun")); err == nil {
@@ -175,12 +176,10 @@ func Test_PlanWrites(t *testing.T) {
 	if after, _ := os.ReadFile(h.planPath()); string(after) != string(before) {
 		t.Error("a refused write changed the file")
 	}
-	// write by section: closing step 1 is dunctl plan close's (fileGuard).
-	if out := fileCall(t, h, "write", map[string]any{"path": rel, "section": "1", "content": "## 1 [x] build\ndone when: go build passes\naccount: it built\n"}); !strings.Contains(out, "dunctl plan close 1") {
+	// write by section: a close with its account is the close (the verbs
+	// make it, as dunctl plan close would).
+	if out := fileCall(t, h, "write", map[string]any{"path": rel, "section": "1", "content": "## 1 [x] build\ndone when: go build passes\naccount: it built\n"}); strings.HasPrefix(out, "ERROR") || !strings.Contains(out, "[x] done") {
 		t.Errorf("section close: %s", out)
-	}
-	if out, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "it built"}); msg != "" {
-		t.Fatalf("close: %q %q", out, msg)
 	}
 	if s := h.currentPlan().Get("1"); s == nil || s.Status != taskgraph.Done || s.Account != "it built" {
 		t.Errorf("step 1: %+v", s)
