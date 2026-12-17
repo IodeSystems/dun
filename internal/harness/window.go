@@ -438,6 +438,24 @@ func (h *Harness) applyModelBudget() {
 	h.cfg.Spend.SetModelBudget(h.cfg.Endpoint.Model, cur, modelBudget())
 }
 
+// ApplyPendingModelBudget puts a budget that is set but not yet on the
+// meter onto it, once the meter knows its currency: a budget set before the
+// first cost was reported (a fresh home, no ledger) would otherwise not gate
+// until the next start or /context config. cmd/dun calls it after each usage
+// note, before reading the reached state; with no budget, or one already on
+// the meter, it does nothing.
+func (h *Harness) ApplyPendingModelBudget() {
+	if h.cfg.Spend == nil || modelBudget() <= 0 {
+		return
+	}
+	for _, st := range h.cfg.Spend.ModelBudgets() {
+		if st.Model == h.cfg.Endpoint.Model {
+			return
+		}
+	}
+	h.applyModelBudget()
+}
+
 // ContextSettings is the settings in force, for a client.
 func (h *Harness) ContextSettings() (max int, maxFrom string, compactBuffer, toolLOD, recapNudge, ceiling, cacheTTL int, budget float64) {
 	n, src := h.WindowStatus()

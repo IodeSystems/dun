@@ -854,7 +854,15 @@ func main() {
 	// reported as the reason, the way the turn budget's marks do below.
 	stopBudgets := &budgetStop{}
 	usageFor := func(u, k, model, role string) func(llm.Usage) {
-		note := spend.NoteAs(spendmeter.Source{Provider: providerLabel(fc, u), Key: spendmeter.KeyFingerprint(k), Model: model, Role: role})
+		noteAs := spend.NoteAs(spendmeter.Source{Provider: providerLabel(fc, u), Key: spendmeter.KeyFingerprint(k), Model: model, Role: role})
+		note := func(u llm.Usage) {
+			noteAs(u)
+			// A budget set before the meter knew its currency goes on it
+			// now, so the first cost already counts against it.
+			if h, ok := started.Load().(*harness.Harness); ok {
+				h.ApplyPendingModelBudget()
+			}
+		}
 		return gateUsage(note, stopBudgets, spend, model,
 			func(why string) {
 				if em != nil {

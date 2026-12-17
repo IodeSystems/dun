@@ -166,3 +166,27 @@ func TestContextBudget_PerModelSpendBudget(t *testing.T) {
 		t.Error("unknown key accepted")
 	}
 }
+
+// A budget set before any cost was reported goes on the meter at the first
+// usage note (ApplyPendingModelBudget), not only at the next start.
+func TestContextBudget_PendingBudgetAppliesAtFirstCost(t *testing.T) {
+	e := Endpoint{URL: "https://litellm.corp/v1", Model: "pending-model"}
+	h := NewTestHarness(e)
+	testHome(t)
+	t.Cleanup(func() { applyContextConfig(ContextConfig{}) })
+	m := spendmeter.NewMeter()
+	h.cfg.Spend = m
+	if _, err := h.ConfigureContext(context.Background(), map[string]float64{"budget": 1}); err != nil {
+		t.Fatal(err)
+	}
+	h.ApplyPendingModelBudget() // no currency yet: still nothing on the meter
+	if states := m.ModelBudgets(); states != nil {
+		t.Fatalf("budget on a meter with no currency: %+v", states)
+	}
+	m.NoteAs(spendmeter.Source{Provider: "p", Key: "fp", Model: e.Model})(llm.Usage{Cost: llm.Cost{Amount: 1.5, Currency: "USD", Reported: true}})
+	h.ApplyPendingModelBudget()
+	states := m.ModelBudgets()
+	if len(states) != 1 || states[0].Limit != 1 || !states[0].Reached {
+		t.Fatalf("meter budgets after the first cost = %+v, want one reached", states)
+	}
+}
