@@ -501,7 +501,7 @@ func TestOwners_SpawnPieces(t *testing.T) {
 			ids = append(ids, p.Content)
 		}
 	}
-	if !slices.Equal(ids, []string{"plan-owner", "plan-import", "until", Kickoff(true)}) || !strings.Contains(ids[3], "[task owner]") {
+	if !slices.Equal(ids, []string{"plan-owner", "plan-import", "until", Kickoff(true)}) || !IsKickoff(ids[3]) || !strings.HasPrefix(ids[3], "[dun] your plan step 1: your task by its originator\nYour task is step 1") {
 		t.Fatalf("%q", ids)
 	}
 	if text, ok := QueuedPlan(cmds); !ok || text != "# Plan: x\n" {
@@ -516,7 +516,12 @@ func ptr[T any](v T) *T { return &v }
 
 type wakeFunc func(principal, to, from, text string) error
 
-func (f wakeFunc) WakeSession(p, to, from, text string) error { return f(p, to, from, text) }
+func (f wakeFunc) Tell(p, to, from string, n plansvc.Notice) error {
+	if !n.Wake {
+		return f(p, to, from, "(quiet) "+n.Text())
+	}
+	return f(p, to, from, n.Text())
+}
 
 func TestReport(t *testing.T) {
 	var got string
@@ -530,7 +535,7 @@ func TestReport(t *testing.T) {
 	if to, err := Report(w, "alice", "o1", Person, "done"); err != nil || to != Person || got != "" {
 		t.Fatalf("the person: %q %v %q", to, err, got)
 	}
-	if to, err := Report(w, "alice", "o1", "s1", "done"); err != nil || to != "s1" || got != "alice s1 o1 done" {
+	if to, err := Report(w, "alice", "o1", "s1", "done"); err != nil || to != "s1" || got != "alice s1 o1 [dun] o1: report by its owner\ndone" {
 		t.Fatalf("a session: %q %v %q", to, err, got)
 	}
 }

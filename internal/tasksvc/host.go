@@ -2,6 +2,7 @@ package tasksvc
 
 import (
 	"errors"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -40,11 +41,14 @@ type Feed interface {
 	OwnersNow() []OwnerNow
 }
 
-// Waker delivers text to session to, for principal, from session from: a
-// message that wakes the session when it is asleep (dund: its scheduler,
-// due now, as `/schedule --to` would).
+// Waker tells session to's agent notice n, for principal, from session
+// from ("" the host). A notice that needs action (n.Wake) wakes the
+// session when it is idle or asleep (dund: its scheduler, due now, as
+// `/schedule --to` would); one that does not waits for its next turn and
+// starts none. Notices for a busy or sleeping session are one message when
+// they are delivered (plansvc.Inbox): one a turn's end or wake.
 type Waker interface {
-	WakeSession(principal, to, from, text string) error
+	Tell(principal, to, from string, n plansvc.Notice) error
 }
 
 // Approver puts an ask to the person and keeps it until they answer
