@@ -13,7 +13,8 @@ import { CopyCommand } from "./Updates";
 import { Section } from "./HostWindow";
 import { hostFacts, type HostFacts } from "./hostwin";
 import { b64 } from "../relay/bytes";
-import { approvalAsk, approveRun, askRun, denyRun, hardeningLines, heldBy, isolationWords, removeHelperCommand, runWords, trustState, type TrustAnswer, type TrustRun } from "./hostsec";
+import { approvalAsk, approveRun, askRun, denyRun, hardeningLines, heldBy, isolationWords, keypartLines, removeHelperCommand, runWords, trustState, type TrustAnswer, type TrustRun } from "./hostsec";
+import type { KPRecord } from "../relay/keypart";
 import { NAMES, NONE, nameOf, minimumAsk, type Profiles } from "../profiles";
 import "./hostwin.css";
 
@@ -23,7 +24,16 @@ export function HostSecurity({ host }: { host: string }) {
   const [t, setT] = useState<TrustAnswer | null | undefined>(undefined);
   const [facts, setFacts] = useState<HostFacts | null>(null);
   const [err, setErr] = useState("");
+  const [kp, setKp] = useState<KPRecord[]>([]);
+  const lines = keypartLines(kp);
   const reload = useCallback(() => {
+    // The split key's History, kept by the host that holds part 1.
+    const mb = relayApp.hostByLabel(host)?.ref.mailbox;
+    if (mb)
+      relayApp
+        .keypartHistory(mb)
+        .then((h) => setKp(h.history ?? []))
+        .catch(() => setKp([]));
     // Drafts for this device's key: any device of the system may approve.
     relayApp
       .deviceKeys()
@@ -104,6 +114,17 @@ export function HostSecurity({ host }: { host: string }) {
           {t.scripts.map((s) => (
             <li key={s.name} className="mono hwM" title={s.sha256}>
               {s.name} {s.sha256.slice(0, 12)}
+            </li>
+          ))}
+          <li className="hwM">
+            {t.split
+              ? `Root runs here are signed by the split key ${t.split}: part 1 on the system's primary host, part 2 on your device under its passkey, part 3 your backup. Any device of the system approves; none signs alone.`
+              : "No split key: each device signs root runs with its own key."}
+          </li>
+          <li className="hwM">A run here is given no secret: trust's secrets are refused to every run on this host.</li>
+          {lines.map((l, i) => (
+            <li key={i} className="hwM">
+              {l.words}
             </li>
           ))}
           <li className="hwM">Remove the helper: root's, so it is a command, run on {host}.</li>

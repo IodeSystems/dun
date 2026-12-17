@@ -59,7 +59,7 @@ vi.mock("../relay/app", async (orig) => ({
 
 const store = await import("../store");
 const { HostSecurity } = await import("./HostSecurity");
-const { approvalAsk, isolationLine, runWords, signedBytes } = await import("./hostsec");
+const { approvalAsk, isolationLine, keypartLines, runWords, signedBytes } = await import("./hostsec");
 const { fromB64 } = await import("../relay/bytes");
 
 const canon = btoa("{\"grant\":1}");
@@ -138,6 +138,8 @@ describe("a host's Security window", () => {
     await open("Trust");
     expect(sec("Trust").textContent).toContain("folder-grant.sh abababababab");
     expect(sec("Trust").textContent).toContain("Remove the helper");
+    expect(sec("Trust").textContent).toContain("No split key: each device signs root runs with its own key");
+    expect(sec("Trust").textContent).toContain("A run here is given no secret");
   });
 
   it("lists the profiles, the minimum and the sessions below it with who confirmed them; a minimum is set as an approved system change", async () => {
@@ -214,6 +216,13 @@ describe("a host's Security window", () => {
     expect(posts).toContainEqual(["/h/box/host/trust/ask", { step: "revoke", arg: "/home/c/src/dun" }]);
   });
 
+  it("says when root runs are the split key's", async () => {
+    trust = { ...separate(), split: "ed25519:0011223344556677" };
+    await show();
+    await open("Trust");
+    expect(sec("Trust").textContent).toContain("signed by the split key ed25519:0011223344556677");
+  });
+
   it("labels your own user less isolated, and offers the separate user's setup", async () => {
     trust = { ...separate(), isolation: { user: "c", separate: false, folders: 0 }, linked: false, runs: [], scripts: [] };
     await show();
@@ -226,6 +235,25 @@ describe("a host's Security window", () => {
 });
 
 describe("hostsec's words", () => {
+  it("says the split key's History: approved, not signed, where a tap never signed", () => {
+    const at = "2026-12-16T12:00:00Z";
+    const lines = keypartLines([
+      { at, kind: "ceremony.unlocked", ceremony: "c3", name: "phone" },
+      { at, kind: "ceremony.failed", ceremony: "c3", detail: "the share does not verify" },
+      { at, kind: "draft.signed", ceremony: "c2", name: "phone", request: "0123456789abcdef00" },
+      { at, kind: "ceremony.unlocked", ceremony: "c2", name: "phone" },
+      { at, kind: "ceremony.failed", ceremony: "c1", detail: "another run or grant" },
+      { at, kind: "ceremony.begun", ceremony: "c1" },
+      { at, kind: "key.reload_failed", detail: "pins lag" },
+    ]).map((l) => l.words);
+    expect(lines).toEqual([
+      "approved, not signed by phone: the share does not verify",
+      "signed run 0123456789ab by phone",
+      "not approved: another run or grant",
+      "trust did not take the split key: pins lag",
+    ]);
+  });
+
   it("says the host window's line and a run's state", () => {
     expect(isolationLine({ user: "dun", separate: true, folders: 1 })).toBe("runs as dun · 1 folder");
     expect(isolationLine({ user: "c", separate: false, folders: 0 })).toBe("runs as c, your user");

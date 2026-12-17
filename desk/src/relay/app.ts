@@ -17,7 +17,8 @@ import { relaySystemID } from "./system";
 import { headsOf, settingText, type Ask, type LogCopy } from "./log";
 import * as calls from "./syscalls";
 import { SysError, type Answer, type Approval, type Approved, type HostLink, type SystemView, type Ticket } from "./syscalls";
-import { scope, withSystem, type Scoped, type Sys } from "./sysscope";
+import { own as ownBy, scope, withSystem, type Scoped, type Sys } from "./sysscope";
+import { kpCall, type KPRecord } from "./keypart";
 import { usePasskey } from "./passkey";
 import { isSealed, open as openSealed, seal, vaultKey } from "./vault";
 import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelCause, type TunnelPath, type TunnelState } from "./tunnel";
@@ -1130,6 +1131,15 @@ export async function fetchHistory(): Promise<calls.HistoryItem[]> {
         last = e;
       }
     throw last;
+  });
+}
+
+/** The split key's events at host (its mailbox), and whether it is the primary (GET /_sys/keypart/history). */
+export async function keypartHistory(mailbox: string): Promise<{ history: KPRecord[]; primary: boolean; host: string }> {
+  return withSys(async (sys, hosts) => {
+    const h = hosts.find((x) => x.mailbox === mailbox);
+    if (!h) throw new Error("that host is not in this system");
+    return kpCall(ownBy(sys, h))("/history", undefined, "GET");
   });
 }
 
