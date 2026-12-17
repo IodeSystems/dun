@@ -147,6 +147,18 @@ type subAgent struct {
 	// closed: the parent is shutting down. A run cut by that is not the
 	// child's state, so nothing more is saved (saveState).
 	closed bool
+	// stopWhy is how its last run ended (StopDone, StopStopped, …; childid.go),
+	// "" while it runs: kept in its sidecar, what its parent's restart reads
+	// (restoreAgents). Under mu.
+	stopWhy string
+	// continued: restoreAgents already told it to go on with a run its
+	// parent's end cut, so dund's continue for the same cut is not a second
+	// one (AgentContinue). Under mu.
+	continued bool
+	// budget is its spend budget from its spawn (dunctl agent run --budget),
+	// in the currency its responses report; 0 none. At it the run is
+	// stopped, StopBudget (budgetCheck).
+	budget float64
 
 	// jobWait is when the run began waiting on its background jobs with no
 	// turn running (waiting-job); zero when it is not. jobsLeft is the hung
@@ -290,6 +302,7 @@ func (s *subAgent) startRunLocked() {
 		s.h.Gate().Begin()
 	}
 	s.state = agentRunning
+	s.stopWhy = ""
 	s.idleOpenStopLocked()
 	s.started, s.ended = time.Now(), time.Time{}
 	s.lastActivity = time.Now()
@@ -364,6 +377,15 @@ func (s *subAgent) settleThen(state agentState, before func()) {
 	s.state = state
 	if s.ended.IsZero() {
 		s.ended = time.Now()
+	}
+	switch {
+	case s.stopWhy != "": // set by who stopped it (quit, budgetCheck)
+	case state == agentDismissed:
+		s.stopWhy = StopStopped
+	case state == agentIdle && strings.HasPrefix(s.final, "FAILED"):
+		s.stopWhy = StopFailed
+	case state == agentIdle:
+		s.stopWhy = StopDone
 	}
 	closed, final := s.closed, s.final
 	s.mu.Unlock()
@@ -653,6 +675,16 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	// The parent's worn skills are its own; a child wears what its run
 	// names (dunctl agent run --skill), and its parent says so.
 	cfg.WearSkills, cfg.OnSkillNote = nil, nil
+	// A hosted child is a session (childid.go): its own callbacks, by its
+	// id <parent>.<n>, carry its turns to its clients. One level: it hosts
+	// nothing.
+	host := cfg.Host
+	cfg.Host = nil
+	if host != nil {
+		if pid := parent.SessionID(); pid != "" {
+			host.Wire(ChildSessionID(pid, num), &cfg)
+		}
+	}
 	if cc.step != nil {
 		stepChildConfig(&cfg, *cc.step)
 	}
@@ -947,7 +979,11 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	if run.step != nil {
 		noted = run.step.noted
 	}
-	sa := &subAgent{step: stepOf(run), noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
+	budget := 0.0
+	if run.step != nil {
+		budget = run.step.budget
+	}
+	sa := &subAgent{budget: budget, step: stepOf(run), noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
 
 	// Start on a background context: a child outlives the TURN that spawned it
 	// (that is the whole point of an async spawn), so tying it to the caller's
@@ -1132,13 +1168,13 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 				autos++
 			}
 			mark = g.News()
-			keep(h.Continue(ctx))
+			keep(s.cont(ctx, h))
 			continue
 		}
 		if owed := s.owed(); err == nil && len(owed) > 0 && !reminded {
 			reminded = true
 			var next agent.TurnResult
-			if next, err = h.Ask(ctx, "[control/plan] Before you stop: you have not published plan node(s) "+
+			if next, err = s.askText(ctx, h, "[control/plan] Before you stop: you have not published plan node(s) "+
 				strings.Join(owed, ", ")+". For each, plan_close it done with an account of what you found or made, "+
 				"or drop it with why. If one cannot be finished, drop it with why, "+
 				"or leave it and say why in your reply."); err == nil && strings.TrimSpace(next.Reply) != "" {
@@ -1171,7 +1207,7 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 		if len(h.QueuedUser()) > 0 {
 			g.Begin()
 			mark = g.News()
-			keep(h.Continue(ctx))
+			keep(s.cont(ctx, h))
 			continue
 		}
 		if h.BackgroundRunning() == 0 {
@@ -1183,7 +1219,7 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 			}
 			g.Begin()
 			mark = g.News()
-			keep(h.Continue(ctx))
+			keep(s.cont(ctx, h))
 			continue
 		}
 		if hung := h.jobsAllStuck(); hung != "" {
@@ -1211,7 +1247,7 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 			continue
 		}
 		var next agent.TurnResult
-		if next, err = h.Continue(ctx); err == nil && strings.TrimSpace(next.Reply) != "" {
+		if next, err = s.cont(ctx, h); err == nil && strings.TrimSpace(next.Reply) != "" {
 			res = next
 		}
 	}
@@ -1225,10 +1261,36 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 // ask is one message's turn, with its images as the session takes them
 // (AskImages; images.go).
 func (s *subAgent) ask(ctx context.Context, h *Harness, m UserInput) (agent.TurnResult, error) {
-	if len(m.Images) > 0 {
-		return h.AskImages(ctx, m.Text, m.Images)
+	return s.hostTurn(m.Text, func() (agent.TurnResult, error) {
+		if len(m.Images) > 0 {
+			return h.AskImages(ctx, m.Text, m.Images)
+		}
+		return h.Ask(ctx, m.Text)
+	})
+}
+
+// askText is a turn on dun's own message text.
+func (s *subAgent) askText(ctx context.Context, h *Harness, text string) (agent.TurnResult, error) {
+	return s.hostTurn(text, func() (agent.TurnResult, error) { return h.Ask(ctx, text) })
+}
+
+// cont is a turn on what is queued for the child (its news, a tell).
+func (s *subAgent) cont(ctx context.Context, h *Harness) (agent.TurnResult, error) {
+	return s.hostTurn("", func() (agent.TurnResult, error) { return h.Continue(ctx) })
+}
+
+// hostTurn runs one turn, said to the child's session when it is hosted
+// (Config.Host): its clients see the turn begin and end, as a session's.
+func (s *subAgent) hostTurn(text string, turn func() (agent.TurnResult, error)) (agent.TurnResult, error) {
+	id := s.hostedID()
+	if id == "" {
+		return turn()
 	}
-	return h.Ask(ctx, m.Text)
+	host := s.parent.cfg.Host
+	host.TurnBegan(id, text)
+	res, err := turn()
+	host.TurnEnded(id, res, err)
+	return res, err
 }
 
 // owed is the ids and titles of the plan nodes this child has not published.
@@ -1350,6 +1412,9 @@ func (s *subAgent) quit() string {
 	}
 	s.h = nil
 	s.idleOpenStopLocked()
+	if s.stopWhy != StopBudget {
+		s.stopWhy = StopStopped // the person's or the parent's decision; budgetCheck sets its own first
+	}
 	s.mu.Unlock()
 	s.stop()
 	killed := ""
@@ -1388,7 +1453,7 @@ func (h *Harness) restoreAgents() (resumed []*subAgent, cut map[int]bool) {
 	matches, _ := filepath.Glob(strings.TrimSuffix(base, ".jsonl") + ".sub*.jsonl")
 	sort.Strings(matches)
 	cut = map[int]bool{}
-	var wake []*subAgent
+	var wake, carry []*subAgent
 	live := false
 	h.agMu.Lock()
 	if h.agents == nil {
@@ -1403,7 +1468,7 @@ func (h *Harness) restoreAgents() (resumed []*subAgent, cut map[int]bool) {
 		sa := &subAgent{
 			num: num, parent: h, state: agentStopped, restore: path,
 			prompt: rec.Prompt, iso: loadIsolation(path), tier: rec.Tier, model: rec.Model, provider: rec.Provider, effort: loadedEffort(rec.Effort), data: llm.DataPolicy(rec.Data),
-			callID: rec.CallID, cleared: rec.Cleared,
+			callID: rec.CallID, cleared: rec.Cleared, stopWhy: rec.Stop,
 		}
 		if sa.prompt == "" {
 			sa.prompt = firstUserEntry(path)
@@ -1414,7 +1479,17 @@ func (h *Harness) restoreAgents() (resumed []*subAgent, cut map[int]bool) {
 		case agentRunning, agentIdle:
 			// A session moved from legacy: its children's transcripts use the
 			// old tools, so they stay stopped (legacyresume.go).
-			if h.cfg.Persist && !h.fromLegacy {
+			switch {
+			case h.fromLegacy:
+			case h.cfg.Host != nil && agentState(rec.State) == agentRunning && rec.Stop == "":
+				// A hosted sub-agent's life follows its session (Carl
+				// 2026-12-17): one its parent's end cut (a restart, a
+				// crash, a resume) restarts with it, and goes on with its
+				// task. Done, failed, stopped and budget-stopped stay.
+				wake = append(wake, sa)
+				cut[num] = true
+				carry = append(carry, sa)
+			case h.cfg.Persist:
 				wake = append(wake, sa)
 				cut[num] = agentState(rec.State) == agentRunning
 			}
@@ -1431,6 +1506,15 @@ func (h *Harness) restoreAgents() (resumed []*subAgent, cut map[int]bool) {
 		if sa.harness() != nil {
 			resumed = append(resumed, sa)
 		}
+	}
+	for _, sa := range carry {
+		if sa.harness() == nil {
+			continue
+		}
+		sa.mu.Lock()
+		sa.continued = true
+		sa.mu.Unlock()
+		sa.tell(childCarryOn)
 	}
 	if !h.isChild() {
 		h.planReleaseOrphans()
@@ -1454,6 +1538,10 @@ type agentRecord struct {
 	// Cleared: its row was cleared from the UI list (ClearDoneAgents); a
 	// resume of the session keeps it hidden. Resuming the child resets it.
 	Cleared bool `json:"cleared,omitempty"`
+	// Stop is how its last run ended (childid.go: done, failed, stopped,
+	// budget); "" a run its parent's end cut, or a record from before stop
+	// reasons. A restart of its parent restarts the cut ones (restoreAgents).
+	Stop string `json:"stop,omitempty"`
 }
 
 func agentFile(sessionFile string) string {
@@ -1468,7 +1556,7 @@ func agentFile(sessionFile string) string {
 // a child that was running then must resume as one that was.
 func (s *subAgent) saveState() {
 	s.mu.Lock()
-	rec, closed := agentRecord{State: string(s.state), Model: s.model, Provider: s.provider, Tier: s.tier, Effort: s.effort, Data: string(s.data), Prompt: s.prompt, CallID: s.callID, Cleared: s.cleared}, s.closed
+	rec, closed := agentRecord{State: string(s.state), Model: s.model, Provider: s.provider, Tier: s.tier, Effort: s.effort, Data: string(s.data), Prompt: s.prompt, CallID: s.callID, Cleared: s.cleared, Stop: s.stopWhy}, s.closed
 	path := s.restore
 	if s.h != nil {
 		path = s.h.cfg.SessionFile
@@ -1502,6 +1590,11 @@ func agentSpawns(sessionFile string) map[string]int {
 	}
 	return out
 }
+
+// childCarryOn is what a hosted sub-agent is told when its parent's
+// restart restarts it (restoreAgents): its run was cut, not finished.
+const childCarryOn = "[dun] Your session was restarted while you were working, and your run was cut off at the point above. " +
+	"Continue your task from there; check what a cut tool call did before you run it again."
 
 // noticeAgentRe is the head every notice from or about a child starts with,
 // as this file and plan.go write them: its message ("agent #N: …"), its
@@ -1969,6 +2062,15 @@ func (h *Harness) AgentContinue(id int, text string) string {
 	}
 	if state, _, _, _ := sa.snapshot(); state == agentDismissed {
 		return fmt.Sprintf("agent #%d was dismissed", id)
+	}
+	sa.mu.Lock()
+	again := sa.continued
+	sa.continued = false
+	sa.mu.Unlock()
+	if again {
+		// Its parent's start already restarted it with its task
+		// (restoreAgents): one continue per cut.
+		return fmt.Sprintf("agent #%d was restarted with its session and goes on with its task.", id)
 	}
 	if sa.harness() == nil {
 		if out := h.resumeAgent(sa); sa.harness() == nil {

@@ -963,8 +963,8 @@ func (s *Service) sessionNames(principal string) map[string]string {
 // or sessionNames gives it).
 func (s *Service) resolveSession(principal, to string) (string, error) {
 	to = strings.TrimSpace(to)
-	if _, err := s.Get(principal, to); err == nil {
-		return to, nil
+	if ses, err := s.Get(principal, to); err == nil {
+		return ses.id, nil // an address (proto.ParseAddress) is its session's id
 	}
 	var hit []string
 	names := s.sessionNames(principal)

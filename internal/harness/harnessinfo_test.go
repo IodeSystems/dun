@@ -142,8 +142,9 @@ func TestHarnessInfo_ChildCommandsNameTheChild(t *testing.T) {
 		t.Errorf("parent's commands: $DUN_SESSION_ID = %q, want s", got)
 	}
 	got := say(sa.h.cfg.Exec)
-	if got != "s.sub1" {
-		t.Fatalf("child's commands: $DUN_SESSION_ID = %q, want s.sub1", got)
+	// Its session id, <parent>.<n> (childid.go); its transcript s.sub1.jsonl.
+	if got != "s.1" {
+		t.Fatalf("child's commands: $DUN_SESSION_ID = %q, want s.1", got)
 	}
 	var in HarnessInfo
 	b, err := os.ReadFile(HarnessInfoFile(sa.h.cfg.SessionFile))

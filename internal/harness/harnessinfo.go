@@ -74,6 +74,9 @@ func (h *Harness) SessionID() string {
 	if h.cfg.SessionFile == "" {
 		return ""
 	}
+	if id := h.childID(); id != "" {
+		return id // a sub-agent's: <parent>.<n> (childid.go)
+	}
 	return strings.TrimSuffix(filepath.Base(h.cfg.SessionFile), ".jsonl")
 }
 

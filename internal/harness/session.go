@@ -221,7 +221,7 @@ func SessionAsked(root, id string) bool { return SessionAskedIn(RootDir(root), i
 
 // SessionAskedIn is SessionAsked for a session directory already resolved.
 func SessionAskedIn(dir, id string) bool {
-	files := []string{filepath.Join(dir, id+".jsonl")}
+	files := []string{filepath.Join(dir, sessionFileName(id))}
 	for _, pat := range []string{".cleared.*.jsonl", ".recap*.jsonl"} {
 		m, _ := filepath.Glob(filepath.Join(dir, id+pat))
 		files = append(files, m...)
@@ -340,8 +340,9 @@ func lineAsked(line []byte) bool {
 }
 
 // SessionFile is the path for a specific session id under root.
+// A sub-agent's id (<parent>.<n>) is its transcript beside its parent's.
 func SessionFile(root, id string) string {
-	return filepath.Join(RootDir(root), id+".jsonl")
+	return filepath.Join(RootDir(root), sessionFileName(id))
 }
 
 // LatestSession returns the most recent session id for root, or "" if none.
@@ -480,7 +481,9 @@ type SessionTail struct {
 }
 
 // ReadSessionTail is SessionTail of session id in session directory dir.
-func ReadSessionTail(dir, id string) SessionTail { return readTail(filepath.Join(dir, id+".jsonl")) }
+func ReadSessionTail(dir, id string) SessionTail {
+	return readTail(filepath.Join(dir, sessionFileName(id)))
+}
 
 func readTail(path string) SessionTail {
 	var t SessionTail

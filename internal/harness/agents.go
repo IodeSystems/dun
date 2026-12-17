@@ -28,6 +28,8 @@ type stepSpawn struct {
 	// profile is the isolation profile the call narrows it to (dunctl agent
 	// run --profile): "" the session's (boxprofile.go).
 	profile string
+	// budget is its spend budget (dunctl agent run --budget); 0 none.
+	budget float64
 	// noted closes once the parent has recorded and announced the dispatch
 	// (agentRunWith); the child's done waits for it, so a fast child never
 	// reports before its run is on record. Nil: no wait.

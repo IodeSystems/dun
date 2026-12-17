@@ -396,6 +396,15 @@ type SessionSummary struct {
 	// spawn, /plan spawn): the spawning session's id, or PlanOwnerOf ("you")
 	// when the person did. "" for any other session.
 	SpawnedBy string `json:"spawned_by,omitempty"`
+	// Parent is the session a sub-agent's session is hosted by: its id is
+	// <parent>.<agent> (docs/sessions.md "Sub-agents are sessions"), its
+	// engine its parent's. "" for any other session. Title is its brief's
+	// first line, AgentState its state as its parent's agents event said
+	// it (running, waiting-job, waiting-on-ask, idle, stopped, dismissed).
+	Parent     string `json:"parent,omitempty"`
+	Agent      int    `json:"agent,omitempty"`
+	Title      string `json:"title,omitempty"`
+	AgentState string `json:"agent_state,omitempty"`
 }
 
 // Session states (SessionSummary.State).

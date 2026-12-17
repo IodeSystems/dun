@@ -120,6 +120,26 @@ func (e *fakeEngine) run(id string) {
 		if json.Unmarshal(sc.Bytes(), &c) != nil {
 			continue
 		}
+		if c.Session != "" { // a hosted sub-agent's session's command (hosted.go): answered in its session
+			child := func(p any) {
+				ev := proto.NewEvent(p)
+				ev.TS, ev.Session = time.Now(), c.Session
+				_ = enc.Encode(ev)
+			}
+			switch p := c.Payload.(type) {
+			case *proto.User:
+				e.sp.record("child " + c.Session + ": " + p.Content)
+				child(&proto.UserEcho{Content: p.Content})
+				child(&proto.Turn{Kind: "user"})
+				child(&proto.Message{Role: "assistant", Content: "child re: " + p.Content})
+				child(&proto.Done{})
+			case *proto.Answer:
+				e.sp.record("child answer " + c.Session + ": " + p.Value)
+			default:
+				e.sp.record("child " + c.Session + ": " + c.Type)
+			}
+			continue
+		}
 		switch p := c.Payload.(type) {
 		case *proto.User:
 			e.sp.record("user " + id + ": " + p.Content)

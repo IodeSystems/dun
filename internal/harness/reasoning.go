@@ -63,6 +63,7 @@ func (h *Harness) teeTurn(r agent.LLMRunner, on func(string)) agent.LLMRunner {
 		usage: func(u llm.Usage) {
 			if h.self != nil {
 				h.self.track.noteCost(u)
+				h.self.budgetCheck()
 			}
 		}}
 }

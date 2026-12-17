@@ -488,7 +488,13 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		return h.reopen(p.ID, p.Reason)
 	}))
 	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) {
-		out, err := h.agentRunWith(p.Step, stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort, skills: p.Skill, profile: p.Profile})
+		d := stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort, skills: p.Skill, profile: p.Profile}
+		if b, err := tasksvc.ParseBudget(p.Budget); err != nil {
+			return "", err
+		} else if b != nil {
+			d.budget = *b
+		}
+		out, err := h.agentRunWith(p.Step, d)
 		if err == nil {
 			h.settlePlan() // the parent's own step handed off: its level back, the next step
 		}

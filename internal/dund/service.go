@@ -66,8 +66,11 @@ type Service struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
-	closing  bool
-	done     chan struct{} // closed by Close
+	// hosted are the sub-agent sessions dund has made (hosted.go), by id
+	// <parent>.<n>: in no registry, their parent's.
+	hosted  map[string]*session
+	closing bool
+	done    chan struct{} // closed by Close
 
 	up upgrader // a pending restart into a new build (upgrade.go)
 	// stopWhy is a planned stop's reason, once PrepareStop began (until it
@@ -457,11 +460,20 @@ func (s *Service) CreateOrReuse(principal, workspace string, args []string) (id 
 
 // Get is a session principal may use.
 func (s *Service) Get(principal, id string) (*session, error) {
+	if strings.ContainsAny(id, "#@") {
+		// An address, [dun#]<session>[.<sub>][@<host>] (proto.ParseAddress),
+		// or the old <owner>#N for a sub-agent: this host's dun sessions.
+		a, ok := proto.ParseAddress(id)
+		if !ok || a.Agent != "" || (a.Host != "" && a.Host != localHostName()) {
+			return nil, ErrNoSession
+		}
+		id = a.Session
+	}
 	s.mu.Lock()
 	ses, ok := s.sessions[id]
 	s.mu.Unlock()
 	if !ok {
-		return nil, ErrNoSession
+		return s.getHosted(principal, id) // a sub-agent's (hosted.go)
 	}
 	if !ses.isMember(principal) {
 		// Not found, not forbidden: whether a session exists is itself only
@@ -496,6 +508,10 @@ func (s *Service) List(principal string) []proto.SessionSummary {
 	}
 	s.mu.Unlock()
 	out := listSummaries(mine) // bounded: a session whose lock is held does not hold the list
+	out = append(out, s.hostedRows(mine)...)
+	for _, r := range out {
+		have[r.Workspace+"\x00"+r.ID] = true
+	}
 	for _, ws := range wss {
 		// Newest id first, asked-in only (harness.SessionAsked), no sidecars.
 		// Registry sessions are skipped after the limit: they count toward it.

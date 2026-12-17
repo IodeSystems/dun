@@ -1,0 +1,264 @@
+package harness
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/agentkit/agent"
+	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
+)
+
+// A sub-agent is a hosted session (childid.go; docs/sessions.md "Sub-agents
+// are sessions"): its id is <parent>.<n>, its host is told its turns, and
+// its life follows its parent's session.
+
+// fakeHost records what a ChildHost is told.
+type fakeHost struct {
+	mu    sync.Mutex
+	wired []string
+	began []string // "<id> <text>"
+	ended []string // "<id> <reply>"
+}
+
+func (f *fakeHost) Wire(id string, _ *Config) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.wired = append(f.wired, id)
+}
+
+func (f *fakeHost) TurnBegan(id, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.began = append(f.began, id+" "+text)
+}
+
+func (f *fakeHost) TurnEnded(id string, res agent.TurnResult, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ended = append(f.ended, id+" "+res.Reply)
+}
+
+func (f *fakeHost) snapshot() (wired, began, ended []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.wired...), append([]string(nil), f.began...), append([]string(nil), f.ended...)
+}
+
+func startHosted(t *testing.T, ws, sessionFile string, runners map[string]*scriptRunner, host ChildHost) *Harness {
+	t.Helper()
+	var mu sync.Mutex
+	h, err := Start(context.Background(), Config{
+		Workspace: ws, Servers: []mcpserver.Server{}, Client: &scriptRunner{}, Exec: &HostShell{Dir: ws},
+		ClientFor: func(_, model string) (ChildClient, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return ChildClient{Runner: runners[model]}, nil
+		},
+		SessionFile: sessionFile, Host: host,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestChildID_Address(t *testing.T) {
+	if got := ChildSessionID("20261217-010203", 5); got != "20261217-010203.5" {
+		t.Errorf("ChildSessionID = %q", got)
+	}
+	for _, c := range []struct {
+		id     string
+		parent string
+		n      int
+		ok     bool
+	}{
+		{"20261217-010203.5", "20261217-010203", 5, true},
+		{"20261217-010203-2.12", "20261217-010203-2", 12, true},
+		{"20261217-010203", "", 0, false},
+		{"20261217-010203.0", "", 0, false},    // children count from 1
+		{"a.1.2", "", 0, false},                // one level
+		{"dun#3.5", "", 0, false},              // an address, not a session id (proto.ParseAddress)
+		{"20261217-010203#5", "", 0, false},    // the old alias is the address parser's
+		{"20261217-010203.sub5", "", 0, false}, // the file's name, not the id
+	} {
+		p, n, ok := ParseChildID(c.id)
+		if p != c.parent || n != c.n || ok != c.ok {
+			t.Errorf("ParseChildID(%q) = %q %d %v, want %q %d %v", c.id, p, n, ok, c.parent, c.n, c.ok)
+		}
+	}
+	// A child's transcript is the file children have always had.
+	if got := filepath.Base(SessionFile(t.TempDir(), "s.3")); got != "s.sub3.jsonl" {
+		t.Errorf("SessionFile(s.3) = %q, want s.sub3.jsonl", got)
+	}
+}
+
+// Its host is told who it is and each turn it takes.
+func TestChildHost_WiredAndTurns(t *testing.T) {
+	testHome(t)
+	ws := t.TempDir()
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	runners := map[string]*scriptRunner{"a": {rounds: []roundFn{textRound("found it")}}}
+	host := &fakeHost{}
+	h := startHosted(t, ws, sf, runners, host)
+	defer h.Close()
+	sa := spawnKidOn(t, h, "find the config", "a")
+	waitIdle(t, sa)
+	if got := sa.harness().SessionID(); got != "s.1" {
+		t.Errorf("the child's session id = %q, want s.1", got)
+	}
+	wired, began, ended := host.snapshot()
+	if len(wired) != 1 || wired[0] != "s.1" {
+		t.Errorf("wired %v, want [s.1]", wired)
+	}
+	if len(began) == 0 || !strings.HasPrefix(began[0], "s.1 find the config") {
+		t.Errorf("turns began %v", began)
+	}
+	if len(ended) == 0 || ended[len(ended)-1] != "s.1 found it" {
+		t.Errorf("turns ended %v", ended)
+	}
+	if rec := loadAgentState(sa.transcript()); rec.Stop != StopDone {
+		t.Errorf("a child that reported: stop %q, want %q", rec.Stop, StopDone)
+	}
+}
+
+// A hosted sub-agent's life follows its session (Carl 2026-12-17): the
+// parent's restart restarts the one its end cut, and leaves the one that
+// was done and the one that was stopped as they were.
+func TestChildHost_ParentRestart_DoneRunningStopped(t *testing.T) {
+	testHome(t)
+	ws := t.TempDir()
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	runners := map[string]*scriptRunner{
+		"a": {rounds: []roundFn{textRound("done it")}},
+		"b": {rounds: []roundFn{textRound("half")}},
+		"c": {rounds: []roundFn{cancellableBlock}},
+	}
+	h := startHosted(t, ws, sf, runners, &fakeHost{})
+	done := spawnKidOn(t, h, "write the parser", "a")
+	waitIdle(t, done)
+	stopped := spawnKidOn(t, h, "count the lines", "b")
+	waitIdle(t, stopped)
+	stopped.quit() // the parent's (or the person's) decision
+	running := spawnKidOn(t, h, "read the whole log", "c")
+	waitRunning(t, runners["c"])
+	h.Close() // the parent's engine ends: an upgrade, a crash, a stop
+
+	for path, want := range map[string]string{done.transcript(): StopDone, stopped.transcript(): StopStopped, running.transcript(): ""} {
+		if rec := loadAgentState(path); rec.Stop != want {
+			t.Errorf("%s: stop %q, want %q", filepath.Base(path), rec.Stop, want)
+		}
+	}
+
+	host := &fakeHost{}
+	h2 := startHosted(t, ws, sf, runners, host)
+	defer h2.Close()
+	one, two, three := h2.agentByID(1), h2.agentByID(2), h2.agentByID(3)
+	if one.harness() != nil {
+		t.Error("#1 was done: it must not restart")
+	}
+	if st, _, _, _ := two.snapshot(); st != agentDismissed || two.harness() != nil {
+		t.Errorf("#2 was stopped: it stays parked, is %s", st)
+	}
+	if three.harness() == nil {
+		t.Fatal("#3 was cut by its parent's end: it restarts with it")
+	}
+	waitIdle(t, three)
+	sent := runners["c"].sent[len(runners["c"].sent)-1]
+	if !strings.Contains(llmText(sent), "Your session was restarted while you were working") {
+		t.Errorf("#3 was not told to go on: %s", llmText(sent))
+	}
+	if wired, _, _ := host.snapshot(); !slices.Contains(wired, "s.3") || slices.Contains(wired, "s.1") || slices.Contains(wired, "s.2") {
+		t.Errorf("hosted again: %v, want s.3 alone", wired)
+	}
+	// dund's own continue for the same cut is not a second one.
+	if out := h2.AgentContinue(3, "go on"); !strings.Contains(out, "restarted with its session") {
+		t.Errorf("a second continue: %s", out)
+	}
+	// A message to the done one's session starts it again, in its conversation.
+	runners["a"].rounds = append(runners["a"].rounds, textRound("again"))
+	if out := h2.AgentMessage(1, "once more", nil); !strings.Contains(out, "Told agent #1") {
+		t.Fatalf("message to #1: %s", out)
+	}
+	waitIdle(t, one)
+	if last := runners["a"].sent[len(runners["a"].sent)-1]; !strings.Contains(llmText(last), "write the parser") {
+		t.Errorf("#1 lost its conversation: %s", llmText(last))
+	}
+}
+
+// Without a host (no dund) nothing restarts on its own, as before.
+func TestChildHost_NoHostNoRestart(t *testing.T) {
+	testHome(t)
+	ws := t.TempDir()
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	runners := map[string]*scriptRunner{"c": {rounds: []roundFn{cancellableBlock}}}
+	h := startWith(t, ws, sf, runners, false)
+	spawnKidOn(t, h, "read the whole log", "c")
+	waitRunning(t, runners["c"])
+	h.Close()
+	h2 := startWith(t, ws, sf, runners, false)
+	defer h2.Close()
+	if st, _, _, _ := h2.agentByID(1).snapshot(); st != agentStopped {
+		t.Errorf("no host: the cut child comes back stopped, is %s", st)
+	}
+}
+
+// An interrupt in its session ends its turn as stopped by the person, and
+// keeps it: its next message goes on in the same conversation.
+func TestChildHost_InterruptParks(t *testing.T) {
+	testHome(t)
+	ws := t.TempDir()
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	runners := map[string]*scriptRunner{"c": {rounds: []roundFn{cancellableBlock}}}
+	h := startHosted(t, ws, sf, runners, &fakeHost{})
+	defer h.Close()
+	sa := spawnKidOn(t, h, "read the whole log", "c")
+	waitRunning(t, runners["c"])
+	testwait.Until(t, "the child's turn to be interruptible", 10*time.Second, func() bool { return h.AgentInterrupt(1) })
+	waitIdle(t, sa)
+	if rec := loadAgentState(sa.transcript()); rec.Stop != StopStopped {
+		t.Errorf("interrupted: stop %q, want %q", rec.Stop, StopStopped)
+	}
+	if sa.harness() == nil {
+		t.Error("an interrupt keeps the child's harness")
+	}
+}
+
+// A sub-agent's spawn is refused with the way on: a sub-plan.
+func TestChildHost_SpawnRefusedSaysSubPlan(t *testing.T) {
+	if r := depthRefusal(); !strings.Contains(r, "does not launch sub-agents") || !strings.Contains(r, "Write a sub-plan instead") {
+		t.Errorf("refusal: %s", r)
+	}
+}
+
+// Its spawn's budget stops it, budget-stopped: parked like a stop.
+func TestChildHost_BudgetStops(t *testing.T) {
+	testHome(t)
+	ws := t.TempDir()
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	costly := func(ctx context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
+		out <- llm.StreamChunk{Content: "spent"}
+		out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{Cost: llm.Cost{Reported: true, Amount: 0.5, Currency: "USD"}}}
+	}
+	runners := map[string]*scriptRunner{"a": {rounds: []roundFn{costly, cancellableBlock}}}
+	h := startHosted(t, ws, sf, runners, &fakeHost{})
+	defer h.Close()
+	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{budget: 0.25})
+	sa, err := h.spawnAgentFor(ctx, "spend it", "", "", "a", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the budget to stop it", 10*time.Second, func() bool {
+		st, _, _, _ := sa.snapshot()
+		return st == agentDismissed
+	})
+	if rec := loadAgentState(sa.transcript()); rec.Stop != StopBudget {
+		t.Errorf("stop %q, want %q", rec.Stop, StopBudget)
+	}
+}

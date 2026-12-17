@@ -382,6 +382,10 @@ type Config struct {
 	// — no dund on the other end of the engine's stdio — leaves dun_list and
 	// dun_msg out of the tool set.
 	Peers PeerLink
+	// Host carries this session's sub-agents as sessions of their own
+	// (childid.go ChildHost): cmd/dun's engine under dund. nil: they are
+	// children with no session id of their own (no dund).
+	Host ChildHost
 	// Loops reaches dund's scheduler, for loop_ctl (loopctl.go). nil with
 	// Peers: no dund, no loops.
 	Loops LoopLink
