@@ -1,0 +1,103 @@
+package plansvc_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/structdoc"
+)
+
+var _ structdoc.Validator = (*plansvc.DocValidator)(nil)
+
+func TestSidecarOf(t *testing.T) {
+	if got := plansvc.SidecarOf("/h/s1.plan/plan.md"); got != "/h/s1.plan.json" {
+		t.Errorf("got %q", got)
+	}
+	if got := plansvc.SidecarOf("/w/plan.md"); got != "" {
+		t.Errorf("not a session's plan: %q", got)
+	}
+}
+
+// The plan file, edited through the structure server's Docs with the real
+// validator: a move the verbs would refuse, and a broken step, are refused
+// with the file unchanged; a good edit lands.
+func TestDocValidator_PlanFile(t *testing.T) {
+	home := t.TempDir()
+	g := &taskgraph.Graph{Goal: "g"}
+	for _, s := range []struct{ title, need string }{{"one", ""}, {"two", "1"}} {
+		var needs []string
+		if s.need != "" {
+			needs = []string{s.need}
+		}
+		if _, err := planfile.Add(g, s.title, "low", needs, "it works", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	planPath := filepath.Join(home, "s1.plan", "plan.md")
+	if err := os.MkdirAll(filepath.Dir(planPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	text := planfile.Markdown(g)
+	if err := os.WriteFile(planPath, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := plansvc.WriteFile(plansvc.SidecarOf(planPath), plansvc.Data{Graph: *g}); err != nil {
+		t.Fatal(err)
+	}
+
+	docs, err := structdoc.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, err := docs.Allow("$DUN_PLAN", planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs.Register(func(p string) bool { return p == real }, &plansvc.DocValidator{Sidecar: plansvc.SidecarOf(planPath)})
+
+	for _, tc := range []struct{ old, new, want string }{
+		{"## 2 [ ] two", "## 2 [>] two", "step 2 cannot start: needs 1 (todo)"},
+		{"## 2 [ ] two", "## 2 [x] two", "step 2 is done and needs an account"},
+	} {
+		_, err := docs.Edit(structdoc.EditArgs{Address: "$DUN_PLAN", Edit: structdoc.Edit{OldText: tc.old, NewText: tc.new}})
+		if err == nil || !strings.Contains(err.Error(), "refused by $DUN_PLAN's validator") || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", tc.new, err, tc.want)
+		}
+		if b, _ := os.ReadFile(planPath); string(b) != text {
+			t.Errorf("%s: the plan changed:\n%s", tc.new, b)
+		}
+	}
+	if _, err := docs.Edit(structdoc.EditArgs{Address: "$DUN_PLAN", Edit: structdoc.Edit{OldText: "## 1 [ ] one", NewText: "## 1 [>] one"}}); err != nil {
+		t.Fatalf("starting step 1: %v", err)
+	}
+	if b, _ := os.ReadFile(planPath); !strings.Contains(string(b), "## 1 [>] one") {
+		t.Errorf("the plan:\n%s", b)
+	}
+}
+
+// With no store, the old text's plan stands for it.
+func TestDocValidator_NoSidecar(t *testing.T) {
+	g := &taskgraph.Graph{Goal: "g"}
+	for _, title := range []string{"one", "two"} {
+		var needs []string
+		if title == "two" {
+			needs = []string{"1"}
+		}
+		if _, err := planfile.Add(g, title, "low", needs, "it works", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := planfile.Markdown(g)
+	v := &plansvc.DocValidator{}
+	if probs := v.Validate("plan.md", []byte(old), []byte(strings.Replace(old, "## 2 [ ] two", "## 2 [>] two", 1))); len(probs) == 0 {
+		t.Error("started a step whose need is open")
+	}
+	if probs := v.Validate("plan.md", []byte(old), []byte(strings.Replace(old, "## 1 [ ] one", "## 1 [>] one", 1))); len(probs) != 0 {
+		t.Errorf("a good start: %v", probs)
+	}
+}

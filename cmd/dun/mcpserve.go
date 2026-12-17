@@ -44,6 +44,9 @@ Your own MCP servers from a shell are dun mcp's verbs (dun mcp <verb> --help):
   add | remove | enable | disable  at --global (default), --project or --session
   login | logout <server>          an OAuth server's login
 
+dun mcp structure [--root DIR] is another server: Markdown, JSON, YAML and
+TOML files by address (dun mcp structure --help).
+
 Another agent (Claude Code, or any MCP client) starts dun sessions, gives
 them work and reads the replies. The work runs on the dun session's model
 and provider, so a costly agent can hand the long, cheap part of a job to
@@ -113,6 +116,10 @@ func mcpCmd(args []string, in io.Reader, out, errw io.Writer) int {
 	// verb, is this stdio server.
 	if len(args) > 0 && mcpCLIVerbs[args[0]] {
 		return runMCPCLI(newMCPCLI(in, out, errw), args)
+	}
+	// dun mcp structure: structured documents by address (mcpstructure.go).
+	if len(args) > 0 && args[0] == "structure" {
+		return mcpStructureCmd(args[1:], in, out, errw)
 	}
 	if len(args) > 0 && args[0] == "serve" {
 		args = args[1:]
