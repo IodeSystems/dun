@@ -9941,3 +9941,40 @@ outlives the call. Nothing is gated unless configured, so there is no new
 prompt on ordinary writes. It reuses the host system's passkeys and
 authenticator (docs/dun-acp.md, the system log) rather than a second
 enrolment.
+
+The gate cannot be a script beside the agent, and hiding its code is not
+the point; three things must be out of the agent's reach:
+
+- **The verifier's secret.** A passkey's private key never leaves the
+  person's device: the gate keeps only the public key and its counter, so
+  reading the gate gives nothing. A TOTP seed must stay secret on the
+  machine, which is why the code is the weaker form.
+- **The gate's integrity.** The agent must not be able to edit the gate,
+  add its own key to the trust store or reset a counter.
+- **The credential behind the tool.** An agent that can read the gated
+  service's token can call the service directly and the gate never runs.
+
+**The shape: a CLI exposed as an MCP tool by dun-acp, with protected
+argument patterns layered over it** (Carl 2026-12-17). The gateway runs the
+CLI (`gh`, `git push`, a cloud CLI) with credentials only it holds, and
+matches each call's argv against patterns: a call matching a protected
+pattern carries the proof; the rest run as they are. The agent's own copy
+of the CLI, without the credential, can do nothing that needs one.
+
+- Patterns match the parsed argv, never a command string: the gateway
+  execs argv directly, with no shell, so `;`, `&&` and quoting cannot
+  slip a second command past a pattern.
+- The CLI runs with a config and environment the gateway controls (no
+  agent-written aliases, config files or `PATH` entries), since a CLI
+  alias is another way around a pattern.
+- A passkey's challenge covers the argv and stdin. File arguments a
+  protected call reads (`--body-file`) are hashed into it too, or the
+  pattern refuses them.
+- An argv no pattern names is gated by default: a list of what to protect
+  always misses something, so the person lists what passes freely.
+- **It holds only in a sandbox** that keeps the gateway's home and the
+  CLI's credentials out of the session (agentkit's `balanced` or stricter,
+  or a separate OS user). With no sandbox the agent is the gateway's
+  user and can take the token. A gated tool sets its sandbox minimum the
+  way systems and hosts do, and the gateway refuses the gate, saying why,
+  in a session below it rather than claiming a gate it cannot hold.
