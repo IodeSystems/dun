@@ -5,13 +5,13 @@ go 1.27.5
 require (
 	charm.land/bubbles/v2 v2.2.1
 	charm.land/bubbletea/v2 v2.1.1
-	charm.land/glamour/v2 v2.0.1
+	charm.land/glamour/v2 v2.1.0
 	charm.land/lipgloss/v2 v2.1.1
 	filippo.io/cpace v0.0.0-20210101143347-24d601e2e469
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/charmbracelet/colorprofile v0.4.3
-	github.com/charmbracelet/x/ansi v0.11.9
+	github.com/charmbracelet/x/ansi v0.11.10
 	github.com/charmbracelet/x/cellbuf v0.0.15
 	github.com/coder/acp-go-sdk v0.20.0
 	github.com/coreos/go-oidc/v3 v3.21.0
@@ -50,6 +50,7 @@ require (
 	github.com/AlexanderGrooff/mermaid-ascii v0.0.0-20261117200642-e7a2d2f81cdb // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
+	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/bytemare/ecc v0.10.0 // indirect
 	github.com/bytemare/frost v0.0.0-20260616005703-316cadd937fd // indirect
 	github.com/bytemare/hash v0.6.3 // indirect
@@ -105,6 +106,8 @@ require (
 	github.com/sirupsen/logrus v1.9.0 // indirect
 	github.com/smacker/go-tree-sitter v0.0.0-20240827094217-dd81d9e9be82 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
+	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c // indirect
+	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef // indirect
 	github.com/tinylib/msgp v1.6.4 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
