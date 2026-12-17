@@ -389,14 +389,14 @@ func (h *Harness) planOwnerCheck() {
 	if st == nil {
 		return
 	}
-	go func() {
+	h.offCaller(func() {
 		defer RecoverSide("plan_owner_check")
 		g, err := planStore{h}.View(context.Background())
 		if err != nil {
 			return
 		}
 		h.ownerSend(ownerWords(g))
-	}()
+	})
 }
 
 // PlanOwnerStopped is the owner's /until run stopping with why: when the
@@ -451,7 +451,7 @@ func (h *Harness) ownerSend(words []ownerWord) {
 	if link == nil {
 		return
 	}
-	go func() {
+	h.offCaller(func() {
 		defer RecoverSide("plan_owner_report")
 		for _, w := range fresh {
 			if _, err := link.ReportOwner(context.Background(), w.text); err != nil {
@@ -464,7 +464,15 @@ func (h *Harness) ownerSend(words []ownerWord) {
 				h.owner.mu.Unlock()
 			}
 		}
-	}()
+	})
+}
+
+// offCaller runs f off the caller's goroutine, in h.bg (Close waits for
+// it); once Close has begun, on the caller's: what f owes is still done.
+func (h *Harness) offCaller(f func()) {
+	if !h.bg.Go(f) {
+		f()
+	}
 }
 
 // ownerWords is what g says to an originator: done, or each step blocked
