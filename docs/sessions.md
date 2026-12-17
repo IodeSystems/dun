@@ -1637,6 +1637,59 @@ and reopened after (`plan_fork`).
   choices "Send it" and "Don't send", and sends only on "Send it". dund
   takes a fork's answer only for that fork's own ask.
 
+## Watches and artifacts
+
+(aw4 i_1ma185xtk7tts6v1s18sft. `internal/planfile/living.go` for the
+fields, `internal/plansvc/live.go` for the host's part, which dund
+(`internal/dund/live.go`) and the gateway (`internal/acpgw/living.go`)
+both run with no copy; docs/plan-format.md "Watches and artifacts" for
+the syntax.) A watch and a living artifact are the same thing: a command,
+a trigger, and its output kept.
+
+- **A watch** (`watch: <command>`, `every:`, `on change:`) is a detector
+  for something outside the plan: CI, a reply, a deploy. The host runs it
+  every interval (10m unless given; 10s at the least). Its output (stdout
+  of a run that exits 0) is compared with the last; when it differs, the
+  step's worker is told and woken: `[dun] <plan> step N: watch changed by
+  dun`, then the on-change text, the command, and the output's tail. Its
+  first run is the baseline and tells no one; a changed command is a new
+  baseline. A watch on a step is the step's worker's (the plan's session
+  agent, or the delegated task's owner while the step is open); a plan's
+  own watch is the session agent's.
+- **An artifact** (`artifact: <file>`) is a file in the session
+  directory. **Scripted** with `render: <command>`: the host reruns the
+  command on its triggers (`on: plan change`, `every 10m`, `watch`, joined
+  with commas) and writes its stdout to the file; the desk says the file
+  is the script's and not edited by hand. **Raw** without render: the
+  owner and the person both edit it. An edit by the person is a notice to
+  the owner with the diff (a wake when the step is open); an edit by the
+  owner is kept in the history as the owner's.
+- **plan.mmd** is dun's own scripted artifact on every plan: a mermaid
+  flowchart of the steps and their needs, cross-plan needs included,
+  coloured by whom each waits on, drawn again at each plan change.
+- **Runs** (`plansvc.ShellRunner`): `bash -c` in the plan's folder (the
+  session's workspace), 60 s, then the process group is killed; output
+  capped at 256 KiB (marked cut). Runs start no model turn; only a watch's
+  change wakes its owner. The last 20 runs and edits are kept under
+  `.runs/<key>/` in the session directory (`<n>.json`: when, how long, the
+  exit, the error, stderr's tail, by whom and why; `<n>.out`: the output
+  or the script then), with `state.json` (paused, failures, the last
+  hash). Two failures in a row back the automatic triggers off (1m, 2m,
+  4m … at most 6h; an interval never runs sooner than it is set); a
+  success resets it. Pause stops the triggers; Poke runs it anyway.
+- **They run unconfined, for now.** A watch or render runs as the
+  session's user in its folder, with no approval asked, like a done-when
+  check. The person's approval would come at every interval and teach
+  them to click through it; the commands are read-only by intent and are
+  written by the plan's owner, which can already run what it likes in its
+  turn. Isolation profiles (i_1ma0752xe41bskdabrzvcm) will confine them
+  once enforced; until then, a watch is as trusted as its owner.
+- **The person's edit of a script** (the desk's Edit script) writes the
+  script's file when the command runs one in the folder (`./x.sh`, `bash
+  tools/a.py`); else it edits the field in the plan. Either is recorded as
+  the person's in the history and is a notice to the owner. In dund, the
+  plan's edit reaches the engine as the control `plan-field`.
+
 ## Effort per request
 
 The main role's effort is the parent's own `[>]` step's (the step it was
