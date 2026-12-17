@@ -1541,30 +1541,114 @@ across hosts as it does sessions.
 - **Routes** (`internal/acpgw/plans.go`, each also at `/h/<host>/…`):
   `GET /plans` (open plans and the asks, sessions named as the desk opens
   them; `dund: false` when dund is not running), `POST /plans/answer {id,
-  choice | pick | approve, note}` (404 when the ask is gone), `POST
+  choice | pick | approve | reject | ask, note}` (404 when the ask is
+  gone; `reject` on any kind, `note` its optional reason; `ask` a clarify
+  route, whom to ask), `POST /plans/revise {id, text}` (an outbox text
+  item's edit, kept as its next revision: `{rev}`), `POST
   /plans/fork {id}` (the ask's discussion, made or reopened: `{agent,
   sessionId, name, cwd}`), `GET /plans/image?ask=&n=` (image n, only from
   the ask's roots: the session's workspace, its plan dir, the working
   copy).
-- **Nav.** "Plans" lists each open plan: the folder and a short title,
-  "4/9", and "N asks" in the wait colour. A plan opens its view: the
-  steps with their marks (✓ → ! … ○), the owner and the originator as
-  links. "Asks" with its count opens the inbox, each ask answered in
-  place; a session with an ask waiting shows one quiet line above its
-  composer.
+- **Nav.** "Asks", "Outbox" and "Tasks" always show (Carl 2026-12-17:
+  hidden when empty, nothing said they exist), a line each when empty.
+  "Tasks" lists each open plan: the folder and a short title, "4/9", and
+  "N asks" in the wait colour. A plan opens its view: the steps with their
+  marks (✓ → ! … ○), the owner and the originator as links; a step being
+  worked opens its owner's session (a sub-agent's step, `owner: child N`,
+  says so in its tooltip: the desk has no view of one sub-agent, only the
+  owner's whole session). "Asks" with its count opens the inbox, each ask
+  answered in place (compact rows on a phone, each opening the ask in
+  place of the list; Back returns); "Outbox" the outbox items, below. A
+  session with an ask waiting shows one quiet line above its composer, a
+  card per ask on a phone. An empty Asks or Outbox says "All dun!", the
+  sessions under it (the working ones first, then by last activity) with
+  the switcher's search, focused on the desktop when the view opens.
+- **Reject** with an optional reason is on every kind, left of the
+  primary action. An answer ask's own words are behind "Other…"; a
+  clarify ask shows its readings (each with what it would do), the
+  recommendation, whose call it is and why, and the routes: a reading or
+  "Other…", "Ask <the requester>", "Ask someone else…".
 - **An ask in full** (`desk/src/plans/AskFullView.tsx`): the document on
-  one side, the discussion's chat on the other (stacked on a phone), the
+  one side, the discussion's chat on the other, the
   step's context under the document (goal, step, done when, the owner's
   why, the body, what it needs and what waits on it, its files and
   report), the answer bar at the bottom, the primary action on the right.
   The view re-reads `/plans` while open; a revision shows a quiet
   "revised" mark and a diff from the original, shut until asked. After
-  the answer the bar says the ask is closed; the chat stays.
+  the answer the bar says the ask is closed; the chat stays. Opening it
+  makes no session: the fork is made at Discuss (or on the phone, Chat or
+  the first message), and one the ask has already is shown at once. The
+  chat is part of the view (SessionTile's discussion mode: no plan line,
+  no composer's bar), and the owner's conversation the fork copied, above
+  its fork point (`_meta "dun/forkPoint"`), is one closed line, "Earlier:
+  the owner's conversation (N messages)".
+- **On a phone** (Carl 2026-12-17, his mockup's D): two tabs, Artifact
+  (the landing view) and Chat. Artifact is the question, the document,
+  the context as one closed "Context" line, and pinned at its foot the
+  one row of actions and the composer, the one both tabs share (a draft
+  survives the switch; each tab keeps its scroll). A tap on a passage
+  quotes it into the composer; Send goes to Chat with the passage quoted
+  and its anchor in the message's `_meta "dun/anchor"` (`{file, rev,
+  lines: [from, to]}`), and the keyboard goes. The quoted passage keeps a
+  quiet marker, outdated once a later revision changed those lines. No
+  sheet or dialog opens over an ask.
 - **Parts**, so the view can serve another artifact later:
   `artifact/DocumentPane` (a working copy: markdown, text or an image
   set, with revisions, the revised mark and the diff), `artifact/ChatPane`
   (a session's chat by key), `artifact/ArtifactView` (the layout), and
   `plans/AskAnswerBar` on top.
+
+### Outbox
+
+(Carl 2026-12-17: "Outbox is for anything that will be public as me
+(linkable drafts are okay, emails, confluence, draft prs, anything that
+is a draft with the review cycle is okay, but should be linked for the
+outbox approval) anything without a draft like a slack message, goes
+through text review"; docs/plan-format.md "Outbox items".)
+
+- **The desk's Outbox** (`plans/PlansWin.tsx` OutboxList, `OutboxDoc.tsx`):
+  the outbox items newest first, grouped by destination. Each shows what
+  it answers, the draft's link at its version or the text (editable in
+  place: each saved edit is a revision, `POST /plans/revise`, and an
+  unsaved one is saved before Approve and send), the owner's why, and
+  what of its session's MCP calls the gate cannot see. Reject and Discuss
+  on the left, "Approve and send" on the right.
+- **The approval** is recorded in the gateway (`internal/outbox` Store,
+  `<home>/outbox.json`): `POST /plans/answer` with approve on an outbox
+  ask records a pending approval of the last revision (or the draft's
+  version), gives the owner's host the item's id (`ob-<ask>-<hex>`) and
+  the approved text, and makes it usable once the host took the answer
+  (it is dropped if not). An id from the client is ignored. A host
+  refuses an outbox approval with no id, so one made anywhere else
+  (`dunctl plan answer`, a task tool) cannot be.
+- **The publish gate** (`internal/outbox` Gate, in `sessionBackend.Call`,
+  `internal/acpgw/mcpx.go`): every mcpx call passes it. A gated call goes
+  on only with an approved item's id in its `_outbox` argument, which the
+  gate takes out before the call is sent; a text item's text must equal
+  the call's text argument (line ends and trailing space aside), a draft
+  item's link must name the call's target and its version the call's (an
+  argument, put in when the call has none; or read from the server
+  before the call, a commit at least 7 characters long matching by
+  prefix). An approval publishes once. A refusal is the tool's error,
+  saying to make an outbox item. The id is an argument, not `_meta`:
+  `dunctl mcp call` passes arguments and no `_meta`, and an agent writes
+  it as it writes the rest of the call.
+- **What is gated** (`internal/outbox/rules.json`, data): Slack's post,
+  reply, send, schedule and add-message tools; Gmail's send, reply, reply
+  all, forward and send-draft (a draft send is refused: the gate cannot
+  read a draft's text); GitHub's PR create (not `draft: true`), ready
+  (`update_pull_request` with `draft: false`), merge, issue and review
+  comments and review submits; Confluence's page create and update (not
+  `status: draft`) and comments. Draft tools are not gated. A server's
+  MCP entry adds marks: `"outbox": ["tool", "*", "!tool"]` (gate a tool,
+  all of them, or not that one).
+- **What cannot be gated**: only calls through the gateway's mcpx pass
+  it. An ACP agent's own MCP servers (its own config) and the servers the
+  gateway hands it inline, and every MCP call of a dun engine session
+  (dund's, and a gateway dun session's: the engine calls its servers
+  itself) are not seen; an outbox item's row says so, and the desk shows
+  it. A tool the rules do not name, on a server with no marks, is not
+  gated.
 
 ### Diagrams and highlighting
 

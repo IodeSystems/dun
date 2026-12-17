@@ -1591,8 +1591,20 @@ dunctl plan ask <step> "<question>" [--option X [--detail …]]… [--recommend 
   then the message `[plan ask] step N ("…"): you chose "B". Step N is
   unblocked ([ ] todo): carry on with it.` through `session.send`, which
   starts an engine that is asleep. When either cannot be sent the ask is
-  kept to answer again. Approve's "Ask for changes" says to make them and
-  ask again.
+  kept to answer again. Reject, on every kind, takes an optional reason:
+  with one the owner revises and asks again; with none it drops the step's
+  ask or finds another way (`you rejected …, with no reason`).
+- **The outbox** (docs/plan-format.md "Outbox items"; docs/dun-acp.md
+  "Outbox"): a step with `outbox: draft|text` is an ask of kind outbox,
+  shown in the desk's Outbox, not its Asks. Its approval is made only by
+  the desk's answer through the gateway, which records it beside its
+  publish gate and gives the owner the item's id and the approved text or
+  version; dund refuses one from anywhere else (no item id), and a fork's
+  `dunctl plan answer` never approves one (`ForkMayAnswer`).
+- **Clarify** asks (`kind: clarify`) are answered with a reading, the
+  person's own words, or a route: asking the requester or someone named
+  keeps the step blocked by them (`blocked by`, `ready when` their reply)
+  and tells the owner to make the outbox text item to them.
 - **A sub-agent's ask is refused**, saying so: the step and the person
   are its parent's. It reports the question in its result instead.
 
@@ -1601,8 +1613,12 @@ dunctl plan ask <step> "<question>" [--option X [--detail …]]… [--recommend 
 (Carl 2026-12-16: "we should be able to chat with the ask (fork
 conversation)"; "it's controlled document and chat with the forked
 session".) The desk's full view of an ask opens its discussion: a session
-forked from the owner at the moment of the ask, made on the first opening
-and reopened after (`plan_fork`).
+forked from the owner at the moment of the ask, made the first time the
+person asks to discuss it (Discuss, the phone's Chat tab or its first
+message; opening the ask makes no session) and reopened after
+(`plan_fork`). Its transcript's brief is tagged `askfork`: session/load
+replays it as a `session_info_update` with `_meta "dun/forkPoint"`, and
+the desk folds the owner's conversation above it behind one line.
 
 - **The fork** is a new dund session whose folder is the ask's **working
   copy**, `<dund dir>/asks/<id>/`: the document (as asked) and the images,
@@ -1631,7 +1647,8 @@ and reopened after (`plan_fork`).
   - direct MCP tools are refused (they could write anywhere).
   Isolation profiles are not enforced on exec yet, so the guard is dun's.
 - **The fork cannot answer on its own.** `dunctl plan answer [--approve |
-  --changes | --choice X | --pick N] [--note …]` works only in a fork, not
+  --reject | --choice X | --pick N] [--note …]` (`--changes`, the old word
+  for `--reject`, still works) works only in a fork, not
   in a round dun started and not without a person: it asks dund what would
   be sent (a dry run), shows it in the person's ask panel with the closed
   choices "Send it" and "Don't send", and sends only on "Send it". dund

@@ -74,6 +74,8 @@ step+notes context modes.>
 | `agent` | no | `main` (the default: the main agent works it) or `sub` (a sub-agent: `dunctl plan go` hands it off); `dunctl plan add --agent sub` |
 | `ask` | for `[!]` blocked by `you` | the question for the person: dun keeps it as an ask and shows it in the desk; their answer is written into the step's body by dun (`Answer from you …`), never by an agent. With `options` (comma list: a choice; `recommend` names one), `doc` (a file in the workspace to approve), `picks` (2 to 6 images to choose from) and `why` (one line). `blocked by: you` with no `ask` is refused |
 | `delegate` | no | `task`: dun makes a task of the step (its title, done when and body) owned by a new session, and the step needs the task's step; the line then names the task. A change of the step's title, done when or body reaches the task's owner as its contract. With `agent` (the task owner's agent, on a gateway), `budget` (`$N`) and `folder` |
+| `outbox` | no, for `[!]` blocked by `you` | `draft` or `text`: the step is an outbox item, something that would go out as the person (below, "Outbox items"). With `to`, `why`, and `link` and `version` (a draft) or the text as the body's first fenced block (text); `in reply to` for what it answers. No `ask` with it: the item is the question |
+| `kind` | no, with `ask` | `clarify`: the ask is an ambiguity in what was asked (below, "Clarify"). With `readings`, `recommend` and `decides` |
 | `skills` | no | comma list of skill names (`dunctl skill ls`): a sub-agent on the step starts wearing them, their text in its instructions for the run (`dunctl plan go`, conduct, `dunctl agent run --step N`, as `--skill`); `dunctl plan add --skills a,b` refuses one that is unknown, off or the user's own. Ignored when the main agent works it |
 
 `owner` and `result` are dun's (who works it; the report's path): leave them
@@ -88,6 +90,84 @@ agent, effort and isolation until it ends. In a session's plan file a text that 
 done step's account, a child's owner line, a join's "Note from step N" in a
 body) keeps it, and one that changes the result or a done step's account
 is refused (docs/sessions.md "Dun's fields").
+
+## Outbox items
+
+(Carl 2026-12-17: "Outbox is for anything that will be public as me";
+"It covers things that are published that others will read".) Anything
+another person will read as the person's (a channel or chat message, an
+email, a ticket or PR or issue comment, a wiki page, a calendar invite, a
+pushed commit message) goes through the person first. Private notes,
+scratch and unpublished drafts do not. A thing with a draft that has its
+own review (a draft PR, a draft email, a draft page) is made as a draft,
+which is not gated, and linked; anything without one is reviewed as text.
+
+```
+## 4 [!] Answer Dana in #eng
+reason: the reply goes out as you
+blocked by: you
+outbox: text
+to: #eng (Slack)
+in reply to: Dana: "when does the beta open?"
+why: she asked in the channel; Friday is in the launch plan
+done when: the reply is in the thread
+
+````text
+Friday at noon, with the sign-ups the same day.
+````
+```
+
+A draft is `outbox: draft` with `link:` (http or https) and `version:` (the
+draft's commit, revision or version number), `to:` and `why:`. A text item
+needs `to:`, `why:` and a fenced block in the body; it has no link or
+version. Both refuse `ask:` (the item is the question) and stay `[!]`
+`blocked by: you` until the person answers in the desk's Outbox:
+
+- **Approve and send.** The owner is woken with the item's id and the
+  approved text (its last revision: the person may edit the text in place,
+  each saved edit a revision) or the draft's version, and must publish
+  exactly that, passing the id as the publishing call's `_outbox`
+  argument. The gateway's publish gate refuses the call otherwise
+  (docs/dun-acp.md "Outbox").
+- **Reject**, with a reason or none: with one the owner revises and the
+  item comes back (a changed item is a new ask); with none it drops it or
+  finds another way.
+- **Discuss**: the ask's fork, as for any ask.
+
+An agent never approves an outbox item: not the ask's fork (`dunctl plan
+answer`), not a task tool. The approval is recorded where the publish
+gate is, and only the desk's answer through the gateway makes one.
+
+## Clarify
+
+(Carl 2026-12-17: "Clarify can mean different things - is it the users
+purview? Do they need to delegate it to someone external?") An ambiguity
+in what was asked is first findable or not. Findable (in the code, the
+docs, the history) means do not ask: find it. Otherwise it is an ask
+with `kind: clarify`:
+
+```
+## 2 [!] Which flag
+reason: "the flag" could be either
+blocked by: you
+ask: Rename --json, or add a second flag?
+kind: clarify
+readings: rename: --json becomes --format=json; add: --format beside --json
+recommend: rename
+decides: requester: Dana asked for it and owns the CLI
+done when: the flag is settled
+```
+
+`readings` is `label: what it would do` items apart by `;` (two at least);
+`recommend` names one; `decides` is whose call it is, `you`,
+`requester` or a name, then one line of why. `decides: findable` is
+refused. The desk offers every route whoever's call it is: decide it
+yourself (a reading, or your own words), ask the requester, or ask
+someone else (a name). Asking keeps the step blocked by them, with
+`ready when` their reply, and the owner makes an outbox text item to
+them. Deciding yourself a question that was the requester's is recorded
+in the answer the owner gets ("the call was Dana's, you judged: you
+decided it yourself").
 
 ## Validation
 
