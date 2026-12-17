@@ -620,10 +620,17 @@ func (l *Live) act(f trigger.Firing[string, liveEntry]) trigger.Outcome {
 		r.Ms = time.Since(start).Milliseconds()
 		r.Bytes, r.Hash = len(out), sum(out)
 	}
+	// ran is the command this run ran: a run of the old one that ends
+	// after a save changed it keeps the old one's, so the new command's
+	// first run is still a baseline.
+	ran := sp.Command
+	if lo != nil {
+		ran = f.E.Gate
+	}
 	notify := false
 	switch {
 	case sp.Kind == planfile.KindWatch:
-		r.Changed = st.Hash != "" && st.Hash != r.Hash && st.Command == sp.Command
+		r.Changed = st.Hash != "" && st.Hash != r.Hash && st.Command == ran && ran == sp.Command
 		notify = r.Changed
 	default:
 		path := filepath.Join(dir, sp.File)
@@ -650,7 +657,7 @@ func (l *Live) act(f trigger.Firing[string, liveEntry]) trigger.Outcome {
 	if ok {
 		it.st.Fails = 0
 		it.st.Checked = start.UTC()
-		it.st.Hash, it.st.Command = r.Hash, sp.Command
+		it.st.Hash, it.st.Command = r.Hash, ran
 		if r.Changed {
 			it.st.Changed = start.UTC()
 		}

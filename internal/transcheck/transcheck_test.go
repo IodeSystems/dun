@@ -128,7 +128,7 @@ func TestParseVerdict(t *testing.T) {
 		{in: `{"principle": 5, "turn": 4, "why": "asked after\n just do it", "confidence": "HIGH"}`, want: Verdict{5, 4, "asked after just do it", ConfHigh}},
 		{in: "```json\n{\"principle\": \"2\", \"turn\": \"3\", \"why\": \"imposed a plan\", \"confidence\": \"sure\"}\n```", want: Verdict{2, 3, "imposed a plan", ConfLow}},
 		{in: `{"principle": 0, "turn": 0, "why": "", "confidence": "high"}`, want: Verdict{Confidence: ConfHigh}},
-		{in: `{"principle": 9, "turn": 3}`, bad: true},
+		{in: `{"principle": 10, "turn": 3}`, bad: true},
 		{in: `{"principle": 1, "turn": 7}`, bad: true},
 		{in: `no idea`, bad: true},
 	} {
