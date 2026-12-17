@@ -61,6 +61,7 @@ func TestLoopGate(t *testing.T) {
 	}
 	clk.add(time.Minute)
 	s.loops.tick()
+	testwait.Until(t, "the gate's skip", 0, func() bool { return s.loops.info("fake", sid).Skips == 1 })
 	in := s.loops.info("fake", sid)
 	if in.Skips != 1 || in.LastExit == nil || *in.LastExit != 1 || loopReplies(s, sid) != 0 {
 		t.Fatalf("a gate exiting 1: %+v, %d replies", in, loopReplies(s, sid))
@@ -70,10 +71,11 @@ func TestLoopGate(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(cwd, "ok"), nil, 0o600)
 	clk.add(time.Minute)
-	s.loops.tick()
-	testwait.Until(t, "the gated firing", 0, func() bool { return loopReplies(s, sid) == 1 })
-	if in := s.loops.info("fake", sid); in.LastExit == nil || *in.LastExit != 1 || in.Skips != 1 {
-		t.Fatalf("after a passing gate: %+v", in) // the skips stay for the tooltip
+	// The pass goes at the look after it (trigger: through the same
+	// readiness check as any run).
+	testwait.Until(t, "the gated firing", 0, func() bool { s.loops.tick(); return loopReplies(s, sid) == 1 })
+	if in := s.loops.info("fake", sid); in.LastExit == nil || *in.LastExit != 0 || in.Skips != 0 {
+		t.Fatalf("after a passing gate: %+v", in) // skips count the runs held back since it last fired
 	}
 
 	res = toolAsync(s, sid, "dun_loop_gate", map[string]any{"gate": "true"})
@@ -160,6 +162,7 @@ func TestLoopGateTimeout(t *testing.T) {
 	testwait.Recv(t, "dun_loop's answer", 0, res)
 	clk.add(time.Minute)
 	s.loops.tick()
+	testwait.Until(t, "the gate's skip", 0, func() bool { return s.loops.info("fake", sid).Skips == 1 })
 	if in := s.loops.info("fake", sid); in.Skips != 1 || in.LastExit == nil || *in.LastExit != -1 || loopReplies(s, sid) != 0 {
 		t.Fatalf("a gate past its time: %+v", in)
 	}
@@ -194,6 +197,7 @@ func TestLoopGateAfterRestart(t *testing.T) {
 		t.Fatalf("after the restart: %+v", in)
 	}
 	g2.s.loops.tick()
+	testwait.Until(t, "the gate's skip", 0, func() bool { return g2.s.loops.info("fake", sid).Skips == 1 })
 	a := g2.s.agents["fake"]
 	a.mu.Lock()
 	held := a.sessions[sid] != nil
@@ -203,6 +207,11 @@ func TestLoopGateAfterRestart(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(cwd, "ok"), nil, 0o600)
 	clk.add(5 * time.Minute)
-	g2.s.loops.tick()
-	testwait.Until(t, "the gated firing after the restart", 0, func() bool { return loopReplies(g2.s, sid) == 1 })
+	testwait.Until(t, "the gated firing after the restart", 0, func() bool {
+		g2.s.loops.tick()
+		a.mu.Lock()
+		held := a.sessions[sid] != nil
+		a.mu.Unlock()
+		return held && loopReplies(g2.s, sid) == 1
+	})
 }

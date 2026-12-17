@@ -61,7 +61,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/iodesystems/agentkit/llm"
@@ -70,6 +69,7 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/trigger"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -531,39 +531,13 @@ func (h *taskHub) service(id string) *plansvc.Service {
 	return s
 }
 
-// runCheck runs a done-when check with bash in dir, in a process group of
-// its own that ctx's end kills, as a loop's gate runs (loopgate.go). It is
-// not confined (i_1ma0752xe41bskdabrzvcm: isolation is not enforced on
-// checks yet).
+// runCheck runs a done-when check with bash in dir (trigger.Shell, the
+// runner of the loops' gates and the watches: a process group of its own
+// that ctx's end kills). It is not confined (i_1ma0752xe41bskdabrzvcm:
+// isolation is not enforced on checks yet).
 func runCheck(ctx context.Context, dir, command string) plansvc.ExecResult {
-	cmd := exec.Command("bash", "-c", command)
-	cmd.Dir = dir
-	cmd.SysProcAttr = groupAttr() // term.go
-	out := &cappedBuffer{n: 1 << 20}
-	cmd.Stdout, cmd.Stderr = out, out
-	cmd.WaitDelay = time.Second
-	if err := cmd.Start(); err != nil {
-		return plansvc.ExecResult{Code: -1, Err: err.Error(), Failed: true}
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	var err error
-	select {
-	case err = <-done:
-		killGroup(cmd, syscall.SIGKILL) // what it left behind
-	case <-ctx.Done():
-		killGroup(cmd, syscall.SIGKILL)
-		<-done
-		return plansvc.ExecResult{Output: out.b.String(), Code: -1, Failed: true}
-	}
-	var ee *exec.ExitError
-	switch {
-	case errors.As(err, &ee):
-		return plansvc.ExecResult{Output: out.b.String(), Code: ee.ExitCode(), Failed: true}
-	case err != nil:
-		return plansvc.ExecResult{Output: out.b.String(), Code: -1, Err: err.Error(), Failed: true}
-	}
-	return plansvc.ExecResult{Output: out.b.String()}
+	r := trigger.Shell(ctx, dir, command, trigger.ShellOpts{Max: cappedOut, Prep: func(c *exec.Cmd) { dieWithParent(c.SysProcAttr) }})
+	return plansvc.ExecResult{Output: r.Output, Code: r.Code, Err: r.Err, Failed: !r.Passed()}
 }
 
 // planChanged is after a kept change of a plan: overview.md again, the

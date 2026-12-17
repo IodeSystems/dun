@@ -13,15 +13,17 @@ package acpgw
 // asks nothing.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
-	"syscall"
+	"strings"
 	"time"
+
+	"github.com/iodesystems/dun/internal/trigger"
+	"github.com/iodesystems/dun/proto"
 )
 
 // metaGate marks the gateway's gate question: {command, cwd}.
@@ -33,6 +35,8 @@ var (
 	gateTimeout = 60 * time.Second
 	// gateOutMax caps the gate's output kept (for the debug log).
 	gateOutMax = 4 << 10
+	// cappedOut caps a done-when check's output (tasks.go).
+	cappedOut = 1 << 20
 	// gateAskWait is how long dun_loop waits for the person's answer when
 	// a desk shows the question; past it the tool says it still waits.
 	gateAskWait = 5 * time.Minute
@@ -40,55 +44,34 @@ var (
 	loopDebug = os.Getenv("DUN_ACP_DEBUG") != ""
 )
 
-// cappedBuffer keeps the first n bytes written to it.
-type cappedBuffer struct {
-	b bytes.Buffer
-	n int
-}
-
-func (c *cappedBuffer) Write(p []byte) (int, error) {
-	if room := c.n - c.b.Len(); room > 0 {
-		c.b.Write(p[:min(len(p), room)])
-	}
-	return len(p), nil
-}
-
-// runGate runs gate with bash in cwd, in a process group of its own, and
-// answers its exit code (-1: it did not start, or ran past gateTimeout and
-// its group was killed) and the start of its output.
-func runGate(cwd, gate string) (int, string) {
-	ctx, cancel := context.WithTimeout(context.Background(), gateTimeout)
+// runGate runs gate with bash in cwd (trigger.Shell: its own process
+// group, killed past timeout and once it exits), and answers its run: the
+// exit code (-1: it did not start, or ran past timeout and its group was
+// killed) and the start of its output.
+func runGate(cwd, gate string, timeout time.Duration) proto.GateRun {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.Command("bash", "-c", gate)
-	cmd.Dir = cwd
-	cmd.SysProcAttr = groupAttr() // term.go
-	out := &cappedBuffer{n: gateOutMax}
-	cmd.Stdout, cmd.Stderr = out, out
-	cmd.WaitDelay = time.Second
-	if err := cmd.Start(); err != nil {
-		return -1, err.Error()
+	r := trigger.Shell(ctx, cwd, gate, trigger.ShellOpts{Max: gateOutMax, Prep: func(c *exec.Cmd) { dieWithParent(c.SysProcAttr) }})
+	run := proto.GateRun{At: time.Now(), Exit: r.Code, First: gateFirst(r.Output)}
+	switch {
+	case r.Killed:
+		run.Exit, run.TimedOut, run.First = -1, true, "timed out after "+timeout.String()
+	case r.Err != "":
+		run.Exit, run.First = -1, r.Err
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err := <-done:
-		killGroup(cmd, syscall.SIGKILL) // what it left behind
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			if c := ee.ExitCode(); c >= 0 {
-				return c, out.b.String()
-			}
-			return -1, out.b.String()
-		}
-		if err != nil {
-			return -1, err.Error()
-		}
-		return 0, out.b.String()
-	case <-ctx.Done():
-		killGroup(cmd, syscall.SIGKILL)
-		<-done
-		return -1, out.b.String() + "\n[timed out after " + gateTimeout.String() + "]"
+	if loopDebug && !run.Passed() {
+		log.Printf("dun-acp: gate %q in %s: exit %d: %s", gate, cwd, run.Exit, r.Output)
 	}
+	return run
+}
+
+// gateFirst is s's first line, clipped.
+func gateFirst(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	if len(s) > 120 {
+		s = s[:120]
+	}
+	return s
 }
 
 // askPerson asks session sid's desks a question of the gateway's own, as

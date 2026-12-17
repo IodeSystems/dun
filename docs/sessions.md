@@ -1667,7 +1667,11 @@ fields, `internal/plansvc/live.go` for the host's part, which dund
 (`internal/dund/live.go`) and the gateway (`internal/acpgw/living.go`)
 both run with no copy; docs/plan-format.md "Watches and artifacts" for
 the syntax.) A watch and a living artifact are the same thing: a command,
-a trigger, and its output kept.
+a trigger, and its output kept. Each is an entry of the one trigger
+engine (`internal/trigger`, docs/scheduling.md "One engine"), dund's and
+the gateway's loops' own: a watch is a loop whose gate is its command and
+whose action tells its worker; an artifact is a watch whose action
+writes its file.
 
 - **A watch** (`watch: <command>`, `every:`, `on change:`) is a detector
   for something outside the plan: CI, a reply, a deploy. The host runs it
@@ -1699,7 +1703,10 @@ a trigger, and its output kept.
   or the script then), with `state.json` (paused, failures, the last
   hash). Two failures in a row back the automatic triggers off (1m, 2m,
   4m … at most 6h; an interval never runs sooner than it is set); a
-  success resets it. Pause stops the triggers; Poke runs it anyway.
+  success resets it. Pause stops the triggers; Poke runs it anyway. The
+  clock, the backoff, pause and one run at a time (a trigger during a run
+  makes one more after it) are the engine's; the runner is
+  `trigger.Shell`, the loops' gates' own.
 - **They run unconfined, for now.** A watch or render runs as the
   session's user in its folder, with no approval asked, like a done-when
   check. The person's approval would come at every interval and teach

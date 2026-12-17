@@ -3,11 +3,9 @@ package dund
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -17,7 +15,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
-	dunproc "github.com/iodesystems/dun/internal/proc"
+	"github.com/iodesystems/dun/internal/trigger"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -188,63 +186,19 @@ type gateResult struct {
 // gateTimeout is e's gate's time limit: under half the pace to the next
 // run, so a slow gate cannot eat it — half the interval for a fixed loop,
 // half the distance to the next named minute for a cron one.
-func gateTimeout(e schedEntry) time.Duration {
-	if e.Every > 0 {
-		return min(gateTimeoutMax, e.Every/2)
-	}
-	if e.Cron != "" && !e.At.IsZero() {
-		if next := cronNext(e.Cron, e.At); !next.IsZero() {
-			return min(gateTimeoutMax, next.Sub(e.At)/2)
-		}
-	}
-	return gateTimeoutMax
-}
-
-// runGate runs e's gate (off the scheduler goroutine) and files the result.
-func (sc *scheduler) runGate(e schedEntry) {
-	r := sc.gate(e, gateTimeout(e))
-	if r.run.At.IsZero() {
-		r.run.At = sc.now()
-	}
-	sc.gateDone(e, r)
-}
-
-// gateDone files a gate result for e as it was when the gate started: a
-// pass is fired at the next look; a fail moves the loop on by its pace.
-// An entry cancelled, pushed or re-gated meanwhile ignores the result.
-func (sc *scheduler) gateDone(started schedEntry, r gateResult) {
-	now := sc.now()
-	sc.mu.Lock()
-	delete(sc.gating, started.ID)
-	e, ok := sc.entries[started.ID]
-	if !ok || !e.At.Equal(started.At) || e.Gate != started.Gate {
-		sc.mu.Unlock()
-		sc.poke()
-		return
-	}
-	run := r.run
-	e.GateLast = &run
-	if run.Passed() {
-		sc.passed[e.ID] = r
-	} else {
-		e.Gated++
-		e.At = now.Add(gateRetry(e, now))
-	}
-	sc.mu.Unlock()
-	sc.changed()
-}
+func gateTimeout(e schedEntry) time.Duration { return trigger.HalfPace(&e.Entry, gateTimeoutMax) }
 
 // gateRetry is when a loop whose gate failed tries again: its interval, a
 // cron loop's next named minute (the gate runs at each one the expression
 // names), a self-paced loop's last loop_ctl pace, else selfPaceDefault.
 // A cron expression naming no future instant falls to selfPaceDefault;
-// fireDue drops such an entry at its next tick instead.
-func gateRetry(e *schedEntry, now time.Time) time.Duration {
+// the engine drops such an entry at its next run instead.
+func gateRetry(e *trigger.Entry, now time.Time) time.Duration {
 	switch {
 	case e.Every > 0:
 		return e.Every
 	case e.Cron != "":
-		if next := cronNext(e.Cron, now); !next.IsZero() {
+		if next := trigger.CronNext(e.Cron, now); !next.IsZero() {
 			return next.Sub(now)
 		}
 	case e.Pace > 0:
@@ -284,23 +238,18 @@ func (s *Service) runGate(e schedEntry, timeout time.Duration) gateResult {
 func execGate(cmd, dir string, timeout time.Duration) (string, proto.GateRun) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	c := dunproc.KillGroup(dunproc.Detach(exec.CommandContext(ctx, "bash", "-c", cmd)))
-	c.Dir = dir
-	var buf capBuf
-	buf.max = gateOutMax
-	c.Stdout, c.Stderr = &buf, &buf // one writer: in order, as exec does
-	err := c.Run()
-	out := buf.String()
-	run := proto.GateRun{First: firstLine(out)}
-	var ee *exec.ExitError
+	res := trigger.Shell(ctx, dir, cmd, trigger.ShellOpts{Max: gateOutMax})
+	out := res.Output
+	if res.Dropped > 0 {
+		out += fmt.Sprintf("\n[gate output past %d bytes dropped: %d bytes]\n", gateOutMax, res.Dropped)
+	}
+	run := proto.GateRun{First: firstLine(out), Exit: res.Code}
 	switch {
-	case ctx.Err() == context.DeadlineExceeded:
+	case res.Killed:
 		run.Exit, run.TimedOut = -1, true
 		run.First = "timed out after " + timeout.String()
-	case errors.As(err, &ee):
-		run.Exit = ee.ExitCode()
-	case err != nil:
-		run.Exit, run.First = -1, err.Error()
+	case res.Err != "":
+		run.Exit, run.First = -1, res.Err
 	}
 	return out, run
 }

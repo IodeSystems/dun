@@ -18,6 +18,8 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/trigger"
+	"github.com/iodesystems/dun/proto"
 )
 
 // Watches and living artifacts, run (docs/sessions.md "Watches and
@@ -83,29 +85,41 @@ type LiveHost struct {
 	Keep    int
 }
 
-// Live runs the watches and artifacts of a host's plans.
+// Live runs the watches and artifacts of a host's plans. Their clock is
+// internal/trigger's engine, the one dund's and the gateway's loops run on:
+// each watch, scripted artifact and plan.mmd is an entry whose gate is its
+// command (a run that exits 0 passes; anything else fails, and an interval
+// backs off), and whose action is the watch's tell or the artifact's file.
+// Its events are the host's: a plan's change, a watch's change, a person's
+// poke.
 type Live struct {
 	H LiveHost
 
 	mu     sync.Mutex
 	plans  map[string]map[string]*litem // by plan, by key
+	eng    *trigger.Engine[string, liveEntry, *liveEntry]
 	ctx    context.Context
 	cancel context.CancelFunc
-	wg     sync.WaitGroup
 	closed bool
 }
 
-// litem is one item, its state kept in .runs/<key>/state.json.
+// liveEntry is an item as the engine runs it: its trigger, and which.
+type liveEntry struct {
+	trigger.Entry
+	Plan, Key string
+}
+
+func (e *liveEntry) Trig() *trigger.Entry { return &e.Entry }
+
+func ekey(plan, key string) string { return plan + "\x00" + key }
+
+// litem is one item: its fields, and what its runs left (kept in
+// .runs/<key>/state.json with the engine's Fails, Paused and Fired).
 type litem struct {
 	plan string
 	spec planfile.Living
 	st   liveState
-
-	timer   *time.Timer
-	running bool
-	again   string // a trigger that came during a run, and by whom
-	againBy string
-	pending []chan LiveRun // told the run after the one under way
+	last LiveRun // its last run, for a poke that waits
 }
 
 // liveState is an item's state, kept between runs and restarts.
@@ -181,13 +195,22 @@ type LiveItem struct {
 	Last       *LiveRun `json:"last,omitempty"`
 }
 
-// NewLive is a Live for h.
+// NewLive is a Live for h, its engine started.
 func NewLive(h LiveHost) *Live {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Live{H: h, plans: map[string]map[string]*litem{}, ctx: ctx, cancel: cancel}
+	l := &Live{H: h, plans: map[string]map[string]*litem{}, ctx: ctx, cancel: cancel}
+	l.eng = &trigger.Engine[string, liveEntry, *liveEntry]{
+		MaxWait:     time.Minute,
+		Gate:        l.gate,
+		GateTimeout: func(*trigger.Entry) time.Duration { return l.timeout() },
+		Act:         l.act,
+		Moved:       func(_ string, e liveEntry, gone bool) { l.moved(e, gone) },
+	}
+	l.eng.Start()
+	return l
 }
 
-// Close stops every timer and run, and waits for the runs to end.
+// Close stops every trigger and run, and waits for the runs to end.
 func (l *Live) Close() {
 	l.mu.Lock()
 	if l.closed {
@@ -195,16 +218,10 @@ func (l *Live) Close() {
 		return
 	}
 	l.closed = true
-	for _, items := range l.plans {
-		for _, it := range items {
-			if it.timer != nil {
-				it.timer.Stop()
-			}
-		}
-	}
 	l.mu.Unlock()
+	l.eng.Stop()
 	l.cancel()
-	l.wg.Wait()
+	l.eng.Close(0)
 }
 
 // Load is plan id first known (the host's start): each item runs that
@@ -216,16 +233,15 @@ func (l *Live) Load(id string) { l.sync(id, "start") }
 // each scripted artifact with on: plan change renders.
 func (l *Live) Sync(id string) { l.sync(id, "plan change") }
 
-// Drop forgets plan id (gone): its timers stop; its files stay.
+// Drop forgets plan id (gone): its triggers stop; its files stay.
 func (l *Live) Drop(id string) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, it := range l.plans[id] {
-		if it.timer != nil {
-			it.timer.Stop()
-		}
-	}
+	items := l.plans[id]
 	delete(l.plans, id)
+	l.mu.Unlock()
+	for k := range items {
+		l.eng.Remove(ekey(id, k))
+	}
 }
 
 func (l *Live) dir(id string) string {
@@ -235,9 +251,40 @@ func (l *Live) dir(id string) string {
 	return l.H.Dir(id)
 }
 
+func (l *Live) timeout() time.Duration {
+	if l.H.Timeout > 0 {
+		return l.H.Timeout
+	}
+	return DefaultLiveTimeout
+}
+
 // runsDir is item key's runs' folder in dir.
 func runsDir(dir, key string) string {
 	return filepath.Join(dir, RunsDir, strings.ReplaceAll(key, "/", "_"))
+}
+
+// interval is sp's schedule (0 none).
+func interval(sp planfile.Living) time.Duration {
+	switch {
+	case sp.Kind == planfile.KindWatch:
+		return sp.Every
+	case sp.Scripted() && !sp.Derived:
+		return sp.On.Every
+	}
+	return 0
+}
+
+// trig is the engine's entry for an item of sp with state st: its command
+// is its gate, its interval its clock, and events fire it besides.
+func trig(sp planfile.Living, st liveState) trigger.Entry {
+	e := trigger.Entry{Gate: sp.Command, Every: interval(sp), Events: true, Fails: st.Fails, Paused: st.Paused, Fired: st.Ran}
+	if e.Every > 0 {
+		e.At = time.Now()
+		if !st.Ran.IsZero() {
+			e.At = st.Ran.Add(trigger.Backoff(e.Every, st.Fails))
+		}
+	}
+	return e
 }
 
 func (l *Live) sync(id, why string) {
@@ -262,8 +309,13 @@ func (l *Live) sync(id, why string) {
 		l.plans[id] = items
 	}
 	seen := map[string]bool{}
-	var fire []*litem
-	var fireWhy []string
+	type fire struct {
+		it  *litem
+		why string
+	}
+	var fires []fire
+	var puts []liveEntry
+	var moves []planfile.Living
 	for _, sp := range specs {
 		seen[sp.Key] = true
 		it := items[sp.Key]
@@ -275,34 +327,69 @@ func (l *Live) sync(id, why string) {
 		}
 		changed := !fresh && strings.Join(it.spec.Fields(), "\n") != strings.Join(sp.Fields(), "\n")
 		it.spec = sp
+		if sp.Raw() {
+			continue // nothing runs; an edit of the file is seen (seeRaw)
+		}
+		ran, cmd := it.st.Ran, it.st.Command
+		running := !fresh && l.eng.InFlight(ekey(id, sp.Key))
+		n := len(fires)
 		switch {
 		case sp.Derived:
-			fire, fireWhy = append(fire, it), append(fireWhy, why)
-		case sp.Raw():
-			// nothing runs; an edit of the file is seen (seeRaw)
-		case sp.Kind == planfile.KindArtifact && (why == "start" && !it.running && (it.st.Ran.IsZero() || it.st.Command != sp.Command) || changed):
-			fire, fireWhy = append(fire, it), append(fireWhy, firstNon(why, "start", "plan change"))
+			fires = append(fires, fire{it, why})
+		case sp.Kind == planfile.KindArtifact && (why == "start" && !running && (ran.IsZero() || cmd != sp.Command) || changed):
+			fires = append(fires, fire{it, firstNon(why, "start", "plan change")})
 		case sp.Kind == planfile.KindArtifact && why == "plan change" && sp.On.Plan:
-			fire, fireWhy = append(fire, it), append(fireWhy, why)
-		case sp.Kind == planfile.KindWatch && (changed || !it.running && (it.st.Ran.IsZero() || it.st.Command != sp.Command)):
-			fire, fireWhy = append(fire, it), append(fireWhy, firstNon(why, "start", "plan change"))
+			fires = append(fires, fire{it, why})
+		case sp.Kind == planfile.KindWatch && (changed || !running && (ran.IsZero() || cmd != sp.Command)):
+			fires = append(fires, fire{it, firstNon(why, "start", "plan change")})
 		}
-		l.scheduleLocked(it)
+		if fresh {
+			e := liveEntry{Entry: trig(sp, it.st), Plan: id, Key: sp.Key}
+			if len(fires) > n {
+				e.At = time.Time{} // the event below is its first run, not the clock too
+			}
+			puts = append(puts, e)
+		} else if changed {
+			moves = append(moves, sp)
+		}
+	}
+	var gone []string
+	for k := range items {
+		if !seen[k] {
+			delete(items, k)
+			gone = append(gone, k)
+		}
 	}
 	for k, it := range items {
-		if !seen[k] {
-			if it.timer != nil {
-				it.timer.Stop()
-			}
-			delete(items, k)
+		if it.spec.Raw() {
+			gone = append(gone, k) // a render removed: it runs no more
 		}
 	}
 	l.mu.Unlock()
+	for _, e := range puts {
+		l.eng.Put(ekey(id, e.Key), e)
+	}
+	for _, sp := range moves {
+		every := interval(sp)
+		l.eng.Update(ekey(id, sp.Key), func(e *liveEntry) (bool, error) {
+			if e.Every != every {
+				e.Every, e.At = every, time.Time{}
+				if every > 0 {
+					e.At = e.Fired.Add(trigger.Backoff(every, e.Fails))
+				}
+			}
+			e.Gate = sp.Command
+			return true, nil
+		})
+	}
+	for _, k := range gone {
+		l.eng.Remove(ekey(id, k))
+	}
 	for _, it := range l.rawItems(id) {
 		l.seeRaw(it)
 	}
-	for i, it := range fire {
-		l.fire(it, fireWhy[i], "dun", false)
+	for _, f := range fires {
+		l.fire(f.it, f.why, "dun", false)
 	}
 }
 
@@ -326,121 +413,40 @@ func (l *Live) rawItems(id string) []*litem {
 	return out
 }
 
-// interval is it's schedule (0 none).
-func (it *litem) interval() time.Duration {
-	switch {
-	case it.spec.Kind == planfile.KindWatch:
-		return it.spec.Every
-	case it.spec.Scripted() && !it.spec.Derived:
-		return it.spec.On.Every
-	}
-	return 0
-}
-
 // Backoff is the wait before an item runs again after fails failures in
-// a row, from base: base for up to one, then doubling, at most 6h (or
-// base, when that is longer).
-func Backoff(base time.Duration, fails int) time.Duration {
-	if fails < 2 {
-		return base
-	}
-	d := base << min(fails-1, 12)
-	return min(d, max(base, 6*time.Hour))
-}
-
-// failWait is how long after a failed run an automatic trigger waits
-// (backoff from a minute), 0 none.
-func (it *litem) failWait() time.Duration {
-	if it.st.Fails < 2 {
-		return 0
-	}
-	return Backoff(time.Minute, it.st.Fails)
-}
-
-// scheduleLocked sets it's timer for its next scheduled run. l.mu held.
-func (l *Live) scheduleLocked(it *litem) {
-	if it.timer != nil {
-		it.timer.Stop()
-		it.timer = nil
-	}
-	every := it.interval()
-	if every <= 0 || it.st.Paused || l.closed {
-		return
-	}
-	next := it.nextAt()
-	d := max(time.Until(next), time.Second)
-	it.timer = time.AfterFunc(d, func() { l.fire(it, "every", "dun", false) })
-}
-
-// nextAt is when it runs next on its schedule.
-func (it *litem) nextAt() time.Time {
-	last := it.st.Ran
-	if last.IsZero() {
-		return time.Now()
-	}
-	return last.Add(Backoff(it.interval(), it.st.Fails))
-}
+// a row (trigger.Backoff).
+func Backoff(base time.Duration, fails int) time.Duration { return trigger.Backoff(base, fails) }
 
 // fire runs it on trigger why, by who. poke: the person asked; a paused
 // or backed-off item runs anyway. A run under way takes it as one more
 // after it. wait: a channel told the run's entry (nil none).
 func (l *Live) fire(it *litem, why, by string, poke bool, wait ...chan LiveRun) {
 	l.mu.Lock()
-	if l.closed {
-		l.mu.Unlock()
-		return
-	}
-	if !poke && it.st.Paused {
-		l.mu.Unlock()
-		return
-	}
-	if !poke && why != "every" && !it.spec.Derived {
-		if w := it.failWait(); w > 0 && time.Since(it.st.Ran) < w {
-			l.mu.Unlock()
-			return // backing off: its schedule, or a poke, runs it
-		}
-	}
-	if it.running {
-		// one more run after this one, for these waiters
-		it.pending = append(it.pending, wait...)
-		if poke || it.again == "" {
-			it.again, it.againBy = why, by
-		}
-		l.mu.Unlock()
-		return
-	}
-	it.running = true
-	ws := wait
-	l.wg.Add(1)
+	closed, sp := l.closed, it.spec
 	l.mu.Unlock()
-	go func() {
-		defer l.wg.Done()
-		for {
-			run := l.run(it, why, by)
-			l.mu.Lock()
-			next, nextBy := it.again, it.againBy
-			it.again, it.againBy = "", ""
-			key := it.spec.Key
-			stop := next == "" || l.closed
-			if stop {
-				it.running = false
+	if closed {
+		return
+	}
+	k := ekey(it.plan, sp.Key)
+	if !poke && why != "every" && !sp.Derived {
+		if e, ok := l.eng.Get(k); ok {
+			if w := e.FailWait(); w > 0 && time.Since(e.Fired) < w {
+				return // backing off: its schedule, or a poke, runs it
 			}
-			nextWs := it.pending
-			it.pending = nil
-			l.scheduleLocked(it)
-			l.mu.Unlock()
-			for _, w := range ws {
-				w <- run
-			}
-			if l.H.Changed != nil {
-				l.H.Changed(it.plan, key)
-			}
-			if stop {
-				return
-			}
-			why, by, ws = next, nextBy, nextWs
 		}
-	}()
+	}
+	ev := trigger.Event{Why: why, By: by, Force: poke}
+	if len(wait) > 0 {
+		ev.Done = func() {
+			l.mu.Lock()
+			r := it.last
+			l.mu.Unlock()
+			for _, w := range wait {
+				w <- r
+			}
+		}
+	}
+	l.eng.Fire(k, ev)
 }
 
 func sum(b []byte) string {
@@ -448,99 +454,163 @@ func sum(b []byte) string {
 	return hex.EncodeToString(h[:12])
 }
 
-// run runs it once: its command (or, dun's own, the plan's diagram), its
-// output kept and its entry in the history.
-func (l *Live) run(it *litem, why, by string) LiveRun {
+// liveOut is a gate's run, as the action takes it on.
+type liveOut struct {
+	r     LiveRun
+	out   []byte
+	start time.Time
+}
+
+// itemOf is the item of e, nil when it is gone.
+func (l *Live) itemOf(plan, key string) *litem {
 	l.mu.Lock()
-	sp, st := it.spec, it.st
-	l.mu.Unlock()
-	dir := l.dir(it.plan)
+	defer l.mu.Unlock()
+	return l.plans[plan][key]
+}
+
+// why is a firing's trigger and who: the clock's is "every", by dun.
+func why(f trigger.Firing[string, liveEntry]) (string, string) {
+	w, by := f.Why, f.By
+	if w == "" {
+		w = "every"
+	}
+	if by == "" {
+		by = "dun"
+	}
+	return w, by
+}
+
+// gate runs an item's command (its gate) in the plan's folder: its output
+// kept for the action on a pass; a failed run kept in its history here.
+func (l *Live) gate(f trigger.Firing[string, liveEntry], timeout time.Duration) trigger.Result {
+	w, by := why(f)
 	start := time.Now()
-	r := LiveRun{Kind: "run", By: by, Trigger: why, At: start.UTC()}
-	var out []byte
+	r := LiveRun{Kind: "run", By: by, Trigger: w, At: start.UTC()}
+	var runner Runner
+	if l.H.Runner != nil {
+		runner = l.H.Runner(f.E.Plan)
+	}
+	if runner == nil {
+		folder := ""
+		if l.H.Folder != nil {
+			folder = l.H.Folder(f.E.Plan)
+		}
+		runner = ShellRunner(folder)
+	}
+	ctx, cancel := context.WithTimeout(l.ctx, timeout)
+	res := runner.Run(ctx, f.E.Gate)
+	cause := ctx.Err()
+	cancel()
+	code := res.Code
+	r.Exit = &code
+	stdout := res.Output
+	if res.Streams {
+		stdout = res.Stdout
+		r.Stderr = tail(res.Stderr, liveTail)
+	}
+	out := []byte(stdout)
 	ok := false
-	if sp.Derived {
-		g, _, found := l.H.Plan(it.plan)
-		if !found {
-			return r
-		}
-		out = []byte(PlanMermaid(g))
-		zero := 0
-		r.Exit, ok = &zero, true
-	} else {
-		timeout := l.H.Timeout
-		if timeout <= 0 {
-			timeout = DefaultLiveTimeout
-		}
-		var runner Runner
-		if l.H.Runner != nil {
-			runner = l.H.Runner(it.plan)
-		}
-		if runner == nil {
-			folder := ""
-			if l.H.Folder != nil {
-				folder = l.H.Folder(it.plan)
-			}
-			runner = ShellRunner(folder)
-		}
-		ctx, cancel := context.WithTimeout(l.ctx, timeout)
-		res := runner.Run(ctx, sp.Command)
-		cause := ctx.Err()
-		cancel()
-		code := res.Code
-		r.Exit = &code
-		stdout := res.Output
-		if res.Streams {
-			stdout = res.Stdout
-			r.Stderr = tail(res.Stderr, liveTail)
-		}
-		out = []byte(stdout)
-		switch {
-		case errors.Is(cause, context.DeadlineExceeded):
-			r.Error = fmt.Sprintf("timed out after %s and was killed", timeout)
-		case errors.Is(cause, context.Canceled):
-			r.Error = "stopped: the host closed"
-		case res.Err != "":
-			r.Error = res.Err
-		case res.Failed:
-			r.Error = fmt.Sprintf("exited %d", code)
-		default:
-			ok = true
-		}
-		if !ok && !res.Streams {
-			r.Stderr = tail(res.Output, liveTail)
-		}
+	switch {
+	case errors.Is(cause, context.DeadlineExceeded):
+		r.Error = fmt.Sprintf("timed out after %s and was killed", timeout)
+	case errors.Is(cause, context.Canceled):
+		r.Error = "stopped: the host closed"
+	case res.Err != "":
+		r.Error = res.Err
+	case res.Failed:
+		r.Error = fmt.Sprintf("exited %d", code)
+	default:
+		ok = true
+	}
+	if !ok && !res.Streams {
+		r.Stderr = tail(res.Output, liveTail)
 	}
 	if max := l.outMax(); len(out) > max {
 		out, r.Truncated = out[:max], true
 	}
 	r.Ms = time.Since(start).Milliseconds()
 	r.Bytes, r.Hash = len(out), sum(out)
-	notify := false
+	run := trigger.Result{Run: proto.GateRun{At: start, Exit: code, First: r.Error}, Fail: !ok, Data: &liveOut{r: r, out: out, start: start}}
 	if ok {
-		switch {
-		case sp.Kind == planfile.KindWatch:
-			r.Changed = st.Hash != "" && st.Hash != r.Hash && st.Command == sp.Command
-			notify = r.Changed
-		default:
-			path := filepath.Join(dir, sp.File)
-			cur, err := os.ReadFile(path)
-			if err != nil || sum(cur) != r.Hash {
-				if dir != "" {
-					if err := fsutil.WriteAtomic(path, out, 0o644); err != nil {
-						r.Error, ok = "the file was not written: "+err.Error(), false
-					}
+		run.Run.Exit = 0
+		return run
+	}
+	if it := l.itemOf(f.E.Plan, f.E.Key); it != nil {
+		l.mu.Lock()
+		it.st.Ran = start.UTC()
+		it.st.Fails = f.E.Fails + 1
+		it.st.Seq++
+		r.N = it.st.Seq
+		it.last = r
+		st, sp := it.st, it.spec
+		l.mu.Unlock()
+		l.keep(l.dir(f.E.Plan), sp.Key, st, r, out)
+	}
+	return run
+}
+
+// act is a run that passed (or dun's own, which has no command): a
+// watch's output compared, its owner told when it changed; an artifact's
+// file written; the run kept in its history.
+func (l *Live) act(f trigger.Firing[string, liveEntry]) trigger.Outcome {
+	it := l.itemOf(f.E.Plan, f.E.Key)
+	if it == nil {
+		return trigger.Drop
+	}
+	l.mu.Lock()
+	sp, st := it.spec, it.st
+	l.mu.Unlock()
+	dir := l.dir(it.plan)
+	var r LiveRun
+	var out []byte
+	start := time.Now()
+	ok := true
+	var lo *liveOut
+	if f.Gate != nil {
+		lo, _ = f.Gate.Data.(*liveOut)
+	}
+	if lo != nil {
+		r, out, start = lo.r, lo.out, lo.start
+	} else {
+		w, by := why(f)
+		r = LiveRun{Kind: "run", By: by, Trigger: w, At: start.UTC()}
+		if !sp.Derived {
+			return trigger.Ran // a command it no longer has
+		}
+		g, _, found := l.H.Plan(it.plan)
+		if !found {
+			return trigger.Ran
+		}
+		out = []byte(PlanMermaid(g))
+		zero := 0
+		r.Exit = &zero
+		r.Ms = time.Since(start).Milliseconds()
+		r.Bytes, r.Hash = len(out), sum(out)
+	}
+	notify := false
+	switch {
+	case sp.Kind == planfile.KindWatch:
+		r.Changed = st.Hash != "" && st.Hash != r.Hash && st.Command == sp.Command
+		notify = r.Changed
+	default:
+		path := filepath.Join(dir, sp.File)
+		cur, err := os.ReadFile(path)
+		if err != nil || sum(cur) != r.Hash {
+			if dir != "" {
+				if err := fsutil.WriteAtomic(path, out, 0o644); err != nil {
+					r.Error, ok = "the file was not written: "+err.Error(), false
 				}
-				r.Changed = ok
 			}
+			r.Changed = ok
 		}
 	}
 	if sp.Derived && !r.Changed {
 		// plan.mmd as it was: nothing to keep in its history
 		l.mu.Lock()
 		it.st.Ran = start.UTC()
+		it.last = r
 		l.mu.Unlock()
-		return r
+		return trigger.Ran
 	}
 	l.mu.Lock()
 	it.st.Ran = start.UTC()
@@ -552,10 +622,11 @@ func (l *Live) run(it *litem, why, by string) LiveRun {
 			it.st.Changed = start.UTC()
 		}
 	} else {
-		it.st.Fails++
+		it.st.Fails = f.E.Fails + 1
 	}
 	it.st.Seq++
 	r.N = it.st.Seq
+	it.last = r
 	st = it.st
 	l.mu.Unlock()
 	l.keep(dir, sp.Key, st, r, out)
@@ -563,7 +634,17 @@ func (l *Live) run(it *litem, why, by string) LiveRun {
 		l.tellChange(it, sp, string(out))
 		l.fireWatchers(it)
 	}
-	return r
+	if !ok {
+		return trigger.Failed
+	}
+	return trigger.Ran
+}
+
+// moved is told after a run: the desk's live view.
+func (l *Live) moved(e liveEntry, _ bool) {
+	if l.H.Changed != nil {
+		l.H.Changed(e.Plan, e.Key)
+	}
 }
 
 func (l *Live) outMax() int {
@@ -778,11 +859,12 @@ func stamp(t time.Time) string {
 
 func (l *Live) view(dir string, it *litem) LiveItem {
 	l.mu.Lock()
-	sp, st, running := it.spec, it.st, it.running
-	every, next := it.interval(), it.nextAt()
+	sp, st := it.spec, it.st
 	l.mu.Unlock()
+	e, _ := l.eng.Get(ekey(it.plan, sp.Key))
+	running := l.eng.InFlight(ekey(it.plan, sp.Key))
 	v := LiveItem{Key: sp.Key, Kind: sp.Kind, Step: sp.Step, File: sp.File, Command: sp.Command, Fields: sp.Fields(),
-		Paused: st.Paused, Running: running, Fails: st.Fails, Checked: stamp(st.Checked), Changed: stamp(st.Changed)}
+		Paused: e.Paused, Running: running, Fails: e.Fails, Checked: stamp(st.Checked), Changed: stamp(st.Changed)}
 	switch {
 	case sp.Kind == planfile.KindWatch:
 		v.Mode, v.Every, v.OnChange = "watch", planfile.ShortDuration(sp.Every), sp.OnChange
@@ -796,8 +878,8 @@ func (l *Live) view(dir string, it *litem) LiveItem {
 	if sp.Command != "" {
 		v.Script = planfile.ScriptFile(sp.Command)
 	}
-	if every > 0 && !st.Paused {
-		v.Next = stamp(next)
+	if e.Every > 0 && !e.Paused {
+		v.Next = stamp(e.At)
 	}
 	if sp.Kind == planfile.KindArtifact {
 		v.Format = Format(sp.File)
@@ -875,13 +957,19 @@ func (l *Live) Pause(id, key string, paused bool) error {
 	if sp := l.specOf(it); sp.Raw() || sp.Derived {
 		return fmt.Errorf("%s runs nothing to pause", key)
 	}
+	e, _, _ := l.eng.Update(ekey(id, key), func(e *liveEntry) (bool, error) {
+		e.Paused = paused
+		if !paused {
+			e.Fails = 0 // a resume starts the backoff again
+			if e.Every > 0 {
+				e.At = e.Fired.Add(e.Every)
+			}
+		}
+		return true, nil
+	})
 	l.mu.Lock()
-	it.st.Paused = paused
-	if !paused {
-		it.st.Fails = 0 // a resume starts the backoff again
-	}
+	it.st.Paused, it.st.Fails = e.Paused, e.Fails
 	st := it.st
-	l.scheduleLocked(it)
 	l.mu.Unlock()
 	writeState(l.dir(id), key, st)
 	if l.H.Changed != nil {
