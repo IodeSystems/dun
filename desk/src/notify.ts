@@ -300,6 +300,7 @@ export async function turnOn(): Promise<void> {
   }
   note = "";
   await withSeen((seen) => step(seen, currentItems(), () => false, Date.now()).seen); // what waits now is not news
+  lastSig = "";
   savePrefs({ ...prefs, on: true });
   await subscribeAll(true);
 }
@@ -372,9 +373,22 @@ function show(items: Item[]) {
 
 let checking = false;
 let again = false;
-/** Compares what waits with what was shown, and shows what is new. */
+let lastSig = "";
+/** Compares what waits with what was shown, and shows what is new (only when what waits, or what the desk has read, changed: the store changes often). */
 async function check() {
   if (!prefs.on || env().permission !== "granted") return;
+  const sig = [
+    currentItems()
+      .map((i) => i.key)
+      .join(" "),
+    Object.keys(loggedNow()).join(" "),
+    store
+      .get()
+      .hosts.map((h) => h.name + (plansLoaded(h.name) ? "+" : ""))
+      .join(" "),
+  ].join("|");
+  if (sig === lastSig) return;
+  lastSig = sig;
   if (checking) {
     again = true;
     return;
@@ -393,6 +407,7 @@ async function check() {
     checking = false;
     if (again) {
       again = false;
+      lastSig = ""; // what changed while it ran is read now
       void check();
     }
   }
