@@ -23,7 +23,7 @@ this overrides the global Planning rule.
   `make test-fixtures` first; the make targets build them. No time.Sleep
   and no go tool in a test (tools/testlint fails on both; wait with
   internal/testwait). Timings: docs/notes/test-times.md.
-- Branches (Carl 2026-12-17): development lands on `dev` (never on main).
+- Branches (Carl 2026-12-17; AGENTS.md has them for any agent): development lands on `dev` (never on main).
   A release is cut as the branch `vX.Y.x` from dev (`make rc-branch
   VERSION=vX.Y`); hardening fixes go there and are merged back into dev at
   once. A release: CI clean, then tag, then release from CI's commit. On
