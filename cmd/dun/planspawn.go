@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -60,7 +60,7 @@ func (p *peerLink) ReportOwner(ctx context.Context, text string) (string, error)
 // planOwnerCmd is the control command plan-owner, dund's as it spawns
 // the session: {"by": "<session id|you>", "by_name": "<name>"}.
 func planOwnerCmd(h *harness.Harness, action string) string {
-	var p tasksvc.OwnerControl
+	var p plansvc.OwnerControl
 	if err := json.Unmarshal([]byte(action), &p); err != nil {
 		return "plan-owner: the action is not JSON: " + err.Error()
 	}

@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -76,7 +76,7 @@ type planRow struct {
 	Origin    *planSession  `json:"origin,omitempty"`
 	At        string        `json:"at,omitempty"`
 	Steps     []planStepRow `json:"steps"`
-	// Its owner's run (tasksvc, dund's planslots.go): queued for a running
+	// Its owner's run (plansvc, dund's planslots.go): queued for a running
 	// slot, paused at its budget ("budget") or stopped there ("stopped"),
 	// its spend as the gateway reported it against its budget, and spend
 	// unknown (no call reported a cost).
@@ -301,7 +301,7 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			code := http.StatusBadRequest
 			switch {
-			case errors.Is(err, tasksvc.ErrNoAsk):
+			case errors.Is(err, plansvc.ErrNoAsk):
 				code = http.StatusNotFound
 			case strings.Contains(err.Error(), "did not reach"):
 				code = http.StatusBadGateway

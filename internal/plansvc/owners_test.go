@@ -1,4 +1,4 @@
-package tasksvc
+package plansvc
 
 import (
 	"context"
@@ -14,7 +14,6 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
-	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
@@ -333,7 +332,7 @@ func TestAsks_StoreOutlivesARestart(t *testing.T) {
 		t.Fatalf("one ask a step: %+v", a.All())
 	}
 	a.PrincipalOf = func(string) string { return "bob" }
-	id, err := a.KeepAsk(context.Background(), "s9", plansvc.Ask{Step: "1", Kind: proto.AskText, Question: "q"})
+	id, err := a.KeepAsk(context.Background(), "s9", Ask{Step: "1", Kind: proto.AskText, Question: "q"})
 	if err != nil || id != "pa3" {
 		t.Fatalf("keep: %q %v", id, err)
 	}
@@ -556,7 +555,7 @@ func ptr[T any](v T) *T { return &v }
 
 type wakeFunc func(principal, to, from, text string) error
 
-func (f wakeFunc) Tell(p, to, from string, n plansvc.Notice) error {
+func (f wakeFunc) Tell(p, to, from string, n Notice) error {
 	if !n.Wake {
 		return f(p, to, from, "(quiet) "+n.Text())
 	}
@@ -580,7 +579,7 @@ func TestReport(t *testing.T) {
 	}
 }
 
-// A task's plan, and its ratchet on a real plansvc.Service: a done-when
+// A task's plan, and its ratchet on a real Service: a done-when
 // with a command is the close's check; one with none closes only once the
 // person approved.
 func TestTask_PlanAndRatchet(t *testing.T) {
@@ -591,7 +590,7 @@ func TestTask_PlanAndRatchet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := &plansvc.Service{Store: &plansvc.MapStore{}, Guard: Guard(func(plan string) string {
+	svc := &Service{Store: &MapStore{}, Guard: Guard(func(plan string) string {
 		if plan == "t1" {
 			return TaskStep
 		}
@@ -607,7 +606,7 @@ func TestTask_PlanAndRatchet(t *testing.T) {
 		t.Fatalf("plan: %+v %+v", d.Graph, n)
 	}
 	close := func() error {
-		_, err := svc.Verbs("t1", "owner", "close").SetStatus(ctx, plansvc.StatusArgs{ID: TaskStep, To: taskgraph.Done, Why: "replied"})
+		_, err := svc.Verbs("t1", "owner", "close").SetStatus(ctx, StatusArgs{ID: TaskStep, To: taskgraph.Done, Why: "replied"})
 		return err
 	}
 	if err := close(); err == nil || !strings.Contains(err.Error(), "the person judges it") {
@@ -630,7 +629,7 @@ func TestTask_PlanAndRatchet(t *testing.T) {
 	if _, err := svc.Import(ctx, "p1", "owner", text, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Verbs("p1", "owner", "close").SetStatus(ctx, plansvc.StatusArgs{ID: TaskStep, To: taskgraph.Done, Why: "x"}); err != nil {
+	if _, err := svc.Verbs("p1", "owner", "close").SetStatus(ctx, StatusArgs{ID: TaskStep, To: taskgraph.Done, Why: "x"}); err != nil {
 		t.Fatalf("not a task: %v", err)
 	}
 	// A done-when with a command: the ratchet leaves it to the check.
@@ -702,12 +701,12 @@ func TestShowTasks_AndTasksMarkdown(t *testing.T) {
 // One text: the MCP instructions are plansvc's strategies and the owner's
 // part; the system prompt's section is the same text in dunctl's words.
 func TestOwnerPrompt_IsTheInstructions(t *testing.T) {
-	if !strings.HasPrefix(Instructions, plansvc.Strategies) || !strings.HasSuffix(Instructions, OwnerStrategies) {
+	if !strings.HasPrefix(OwnerInstructions, Strategies) || !strings.HasSuffix(OwnerInstructions, OwnerStrategies) {
 		t.Fatal("instructions")
 	}
 	p := OwnerPrompt("s1", "dun:1", TaskStep)
 	if !strings.Contains(p, "# You own the task that is step 1") || !strings.Contains(p, "Spawned by session dun:1 (s1).") ||
-		!strings.Contains(p, DunctlWords.Replace(Instructions)) || strings.Contains(p, "plan_close") || !strings.Contains(p, "$DUN_PLAN") {
+		!strings.Contains(p, DunctlWords.Replace(OwnerInstructions)) || strings.Contains(p, "plan_close") || !strings.Contains(p, "$DUN_PLAN") {
 		t.Fatalf("%s", p)
 	}
 	if p := OwnerPrompt(proto.PlanOwnerOf, "", ""); !strings.Contains(p, "Spawned by the person.") || !strings.Contains(p, "# You own this session's plan") {

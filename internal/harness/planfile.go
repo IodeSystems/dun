@@ -12,7 +12,6 @@ import (
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/tasksvc"
 )
 
 // The plan file, plan.md in the session's directory, ~/.dun/acp/dun-<id>/
@@ -304,15 +303,15 @@ func (r *Harness) delegateStep(id string) (string, error) {
 	if n == nil {
 		return "", fmt.Errorf("no step %s", id)
 	}
-	out, err := r.TaskCreate(context.Background(), TaskCreateOpts{CreateOpts: tasksvc.CreateOpts{
-		TaskSpec: tasksvc.TaskSpec{Title: n.Title, DoneWhen: n.DoneWhen, Context: n.Details},
+	out, err := r.TaskCreate(context.Background(), TaskCreateOpts{CreateOpts: plansvc.CreateOpts{
+		TaskSpec: plansvc.TaskSpec{Title: n.Title, DoneWhen: n.DoneWhen, Context: n.Details},
 		Folder:   planfile.Meta(n, planfile.MetaFolder), Budget: planfile.Meta(n, planfile.MetaBudget), For: id}})
 	if err != nil {
 		return "", err
 	}
 	task := ""
 	for _, ref := range planfile.XNeeds(r.currentPlan().Get(id)) {
-		if t, step, ok := planfile.ParseRef(ref); ok && step == tasksvc.TaskStep && strings.Contains(out, t) {
+		if t, step, ok := planfile.ParseRef(ref); ok && step == plansvc.TaskStep && strings.Contains(out, t) {
 			task = t
 		}
 	}

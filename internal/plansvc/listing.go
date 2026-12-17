@@ -1,4 +1,4 @@
-package tasksvc
+package plansvc
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 
 // The task layer's host surface, with no tools (Carl 2026-12-17: the plan
 // file is the interface): a task is made by a step's "delegate: task"
-// (plansvc.Service.Delegate, which a host gives as CreateTask), and the
+// (Service.Delegate, which a host gives as CreateTask), and the
 // tasks and asks are read from tasks.md, which the host writes beside the
 // plan file (TasksMarkdown); the person answers asks in the desk.
 
@@ -29,7 +29,7 @@ type TaskHost interface {
 // worktree. For is a step of the caller's plan that is to need the task's
 // step (TaskRef: the delegation, a step owned by a task as a child owns
 // one; "" none): the host knows the caller's plan, and adds the need once
-// the task is made (plansvc.Verbs.NeedsOn).
+// the task is made (Verbs.NeedsOn).
 type CreateOpts struct {
 	TaskSpec
 	Agent, Folder, Model, Budget, Profile string

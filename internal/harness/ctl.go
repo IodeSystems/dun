@@ -17,7 +17,6 @@ import (
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/tasksvc"
 )
 
 // The session's control socket (docs/sessions.md "Control socket"): the
@@ -463,8 +462,8 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	srv.Handle("task.create", plan(func(h *Harness, p planParams) (string, error) {
 		// The model's: the originator is this session; the context file
 		// was read on the caller's side (ReadFile).
-		return h.TaskCreate(p.ctx, TaskCreateOpts{CreateOpts: tasksvc.CreateOpts{
-			TaskSpec: tasksvc.TaskSpec{Title: p.Title, DoneWhen: p.DoneWhen, Context: p.ContextText},
+		return h.TaskCreate(p.ctx, TaskCreateOpts{CreateOpts: plansvc.CreateOpts{
+			TaskSpec: plansvc.TaskSpec{Title: p.Title, DoneWhen: p.DoneWhen, Context: p.ContextText},
 			Folder:   p.Folder, Model: p.Model, Budget: p.Budget, Profile: p.Profile, Worktree: p.Worktree, For: p.For}})
 	}))
 	planAsk := plan(func(h *Harness, p planParams) (string, error) {

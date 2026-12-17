@@ -1,4 +1,4 @@
-package tasksvc
+package plansvc
 
 import (
 	"context"
@@ -10,14 +10,13 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/planfile"
-	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
-// xHost is a host of plans in a plansvc.MapStore, as the gateway keeps
+// xHost is a host of plans in a MapStore, as the gateway keeps
 // them: its Plans (StorePlans), and the deliveries it was asked to make.
 type xHost struct {
-	store *plansvc.MapStore
+	store *MapStore
 	mu    sync.Mutex
 	ctls  []string // "<plan> <state> <step> <ref>"
 	wakes []string // "<to> from <from>: <text>"
@@ -35,7 +34,7 @@ func (h *xHost) WriteCommands(plan string, cmds ...proto.Command) error {
 	return nil
 }
 
-func (h *xHost) Tell(_, to, from string, n plansvc.Notice) error {
+func (h *xHost) Tell(_, to, from string, n Notice) error {
 	text := n.Text()
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -56,11 +55,11 @@ const summaryPlan = "# Plan: Summary\n\n## 1 [ ] Gather\ndone when: it is gather
 
 // xSetup is a Service over a MapStore with two plans, "20261217-150405"
 // (Write the parser) and "20261217-160000" (Summary), linked by XNeeds.
-func xSetup(t *testing.T) (*plansvc.Service, *XNeeds, *xHost) {
+func xSetup(t *testing.T) (*Service, *XNeeds, *xHost) {
 	t.Helper()
-	h := &xHost{store: &plansvc.MapStore{}}
+	h := &xHost{store: &MapStore{}}
 	x := &XNeeds{Plans: StorePlans{Store: h.store, IDs: h.store.IDs}, Writer: h, Waker: h}
-	svc := &plansvc.Service{Store: h.store, Refs: x.For("carl")}
+	svc := &Service{Store: h.store, Refs: x.For("carl")}
 	ctx := context.Background()
 	for id, text := range map[string]string{"20261217-150405": parserPlan, "20261217-160000": summaryPlan} {
 		if _, err := svc.Import(ctx, id, "", text, false); err != nil {
@@ -107,15 +106,15 @@ func TestXNeeds_ResolveAndRefuse(t *testing.T) {
 	if _, err := pv.NeedsOn(ctx, "1", []string{"summary#2"}); err == nil || !strings.Contains(err.Error(), "a cycle through the plans: step 1 needs \"Summary\" step 2 needs") {
 		t.Fatalf("cycle: %v", err)
 	}
-	if _, err := pv.SetStatus(ctx, plansvc.StatusArgs{ID: "1", To: taskgraph.Dropped, Why: "not needed"}); err != nil {
+	if _, err := pv.SetStatus(ctx, StatusArgs{ID: "1", To: taskgraph.Dropped, Why: "not needed"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.Verbs("20261217-160000", "", "add").Add(ctx, plansvc.AddArgs{Title: "x", DoneWhen: "true", Needs: []string{"write-the-parser#1"}}); err == nil ||
+	if _, _, err := svc.Verbs("20261217-160000", "", "add").Add(ctx, AddArgs{Title: "x", DoneWhen: "true", Needs: []string{"write-the-parser#1"}}); err == nil ||
 		!strings.Contains(err.Error(), "is dropped (not needed)") {
 		t.Fatalf("dropped: %v", err)
 	}
 	// A host with no Refs refuses the need.
-	bare := &plansvc.Service{Store: &plansvc.MapStore{}}
+	bare := &Service{Store: &MapStore{}}
 	if _, err := bare.Import(ctx, "p", "", summaryPlan, false); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +142,7 @@ func TestXNeeds_SyncDeliversOnce(t *testing.T) {
 		t.Fatalf("nothing moved, nothing said: %v %v", c, w)
 	}
 	parser := svc.Verbs("20261217-150405", "", "close")
-	if _, err := parser.SetStatus(ctx, plansvc.StatusArgs{ID: "1", To: taskgraph.Done, Why: "the lexer passes its tests"}); err != nil {
+	if _, err := parser.SetStatus(ctx, StatusArgs{ID: "1", To: taskgraph.Done, Why: "the lexer passes its tests"}); err != nil {
 		t.Fatal(err)
 	}
 	x.Sync("carl")
@@ -182,7 +181,7 @@ func TestXNeeds_SyncDeliversOnce(t *testing.T) {
 	}
 	apply("20261217-160000", "2", "20261217-150405#1", planfile.XState{Title: "Write the parser", StepTitle: "Lex", State: planfile.XWaiting, Why: "it was reopened (todo)"})
 	// Dropped: lost.
-	if _, err := parser.SetStatus(ctx, plansvc.StatusArgs{ID: "1", To: taskgraph.Dropped, Why: "out of scope"}); err != nil {
+	if _, err := parser.SetStatus(ctx, StatusArgs{ID: "1", To: taskgraph.Dropped, Why: "out of scope"}); err != nil {
 		t.Fatal(err)
 	}
 	x.Sync("carl")
@@ -250,12 +249,12 @@ func TestXNeeds_Find(t *testing.T) {
 	}
 }
 
-// refsFor, the plansvc.Refs XNeeds gives a Service, resolves as Resolve
+// refsFor, the Refs XNeeds gives a Service, resolves as Resolve
 // does for its principal.
 func TestXNeeds_RefsForResolves(t *testing.T) {
 	plans := fixedPlans{{ID: "20261217-150405", Graph: &taskgraph.Graph{Goal: "Write the parser",
 		Nodes: []*taskgraph.Node{{ID: "1", Title: "Lex", Status: taskgraph.Done, Account: "it lexes"}}}}}
-	var r plansvc.Refs = refsFor{&XNeeds{Plans: plans}, "carl"}
+	var r Refs = refsFor{&XNeeds{Plans: plans}, "carl"}
 	g := &taskgraph.Graph{Goal: "Summary", Nodes: []*taskgraph.Node{{ID: "1", Title: "Sum", Status: taskgraph.Todo, DoneWhen: "x"}}}
 	planfile.SetXNeeds(g.Nodes[0], []string{"write-the-parser#1"})
 	if err := r.ResolveNeeds(context.Background(), "me", g); err != nil {

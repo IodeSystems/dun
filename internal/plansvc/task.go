@@ -1,4 +1,4 @@
-package tasksvc
+package plansvc
 
 import (
 	"errors"
@@ -81,7 +81,7 @@ func Ratchet(n *taskgraph.Node) error {
 		"once they approve, close it with that account", n.ID, n.DoneWhen, n.ID)
 }
 
-// Guard is the ratchet for a host whose plans plansvc.Service keeps:
+// Guard is the ratchet for a host whose plans Service keeps:
 // taskStep says plan's task step ("" not a task).
 func Guard(taskStep func(plan string) string) func(plan string, n *taskgraph.Node, to taskgraph.Status) error {
 	return func(plan string, n *taskgraph.Node, to taskgraph.Status) error {

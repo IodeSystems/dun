@@ -1,4 +1,4 @@
-package tasksvc
+package plansvc
 
 import (
 	"fmt"

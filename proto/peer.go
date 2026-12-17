@@ -74,7 +74,7 @@ type PlanSpawnReq struct {
 	Budget *float64 `json:"budget,omitempty"`
 	Person bool     `json:"person,omitempty"`
 	// Task is the task's step when the owner owns a task (dunctl task
-	// create; tasksvc.TaskStep): its close is held to the task's ratchet.
+	// create; plansvc.TaskStep): its close is held to the task's ratchet.
 	Task string `json:"task,omitempty"`
 }
 

@@ -12,12 +12,11 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/proto"
 )
 
 // Running plan owners, dund's host side (docs/sessions.md "The queue";
-// the rules are tasksvc's: the held and waiting owners, admission under
+// the rules are plansvc's: the held and waiting owners, admission under
 // plans.running and the folder lock, the yield and idle rules, the
 // budget's trip and its ask). dund gives what is its own:
 //
@@ -25,7 +24,7 @@ import (
 //     delivery to an owner with no running engine (its kickoff and the
 //     controls before it, an answered ask, a scheduled message, a peer's
 //     message) is kept in the session's queued commands (in the registry),
-//     and the owner waits (tasksvc.Queue.Wait). When the queue starts it
+//     and the owner waits (plansvc.Queue.Wait). When the queue starts it
 //     (StartOwner), its queued commands go in order (flushQueued). The
 //     person's own word to an owner (a client's message, sendPerson) is
 //     never queued, nor is a session that is not an owner.
@@ -39,8 +38,8 @@ import (
 // The kick reads each session first (OwnersNow).
 
 // planYieldIdle is how long an idle owner keeps its slot while another
-// waits (tasksvc.DefaultYieldIdle). Tests set it to 0: at once.
-var planYieldIdle = tasksvc.DefaultYieldIdle
+// waits (plansvc.DefaultYieldIdle). Tests set it to 0: at once.
+var planYieldIdle = plansvc.DefaultYieldIdle
 
 // planKnobs is plans.running and plans.budget (USD) in force: the config
 // file's nudges and the env (harness.PlanKnobs), read at each use. Tests
@@ -54,21 +53,21 @@ var planKnobs = func() (running int, budget float64) {
 type planHost struct{ s *Service }
 
 var (
-	_ tasksvc.Engines = (*planHost)(nil)
-	_ tasksvc.Feed    = (*planHost)(nil)
-	_ tasksvc.Writer  = (*planHost)(nil)
-	_ tasksvc.Waker   = (*planHost)(nil)
+	_ plansvc.Engines = (*planHost)(nil)
+	_ plansvc.Feed    = (*planHost)(nil)
+	_ plansvc.Writer  = (*planHost)(nil)
+	_ plansvc.Waker   = (*planHost)(nil)
 )
 
 // initPlans sets up the queue and the asks.
 func (s *Service) initPlans() {
 	h := planHost{s}
-	s.plans = &tasksvc.Queue{Feed: h, Engines: h,
+	s.plans = &plansvc.Queue{Feed: h, Engines: h,
 		Running:   func() int { r, _ := planKnobs(); return r },
 		Hold:      func() bool { return s.isClosing() || s.UpgradeStatus() != nil },
 		YieldIdle: planYieldIdle, NoYieldWait: planYieldIdle == 0}
-	s.asks = tasksvc.OpenAsks(dundState{s.dir}, s.dir)
-	s.xneeds = &tasksvc.XNeeds{Plans: dundPlans{s}, Writer: h, Waker: h, State: dundState{s.dir}}
+	s.asks = plansvc.OpenAsks(dundState{s.dir}, s.dir)
+	s.xneeds = &plansvc.XNeeds{Plans: dundPlans{s}, Writer: h, Waker: h, State: dundState{s.dir}}
 	s.live = s.newLive() // live.go
 }
 
@@ -76,10 +75,10 @@ func (s *Service) initPlans() {
 // written as the registry is.
 type dundState struct{ dir string }
 
-var _ tasksvc.State = (*dundState)(nil)
+var _ plansvc.State = (*dundState)(nil)
 
 func (d dundState) ReadState(name string) ([]byte, error) {
-	return tasksvc.DirState(d.dir).ReadState(name)
+	return plansvc.DirState(d.dir).ReadState(name)
 }
 
 func (d dundState) WriteState(name string, b []byte) error {
@@ -214,9 +213,9 @@ func (ses *session) flushQueued() {
 	}
 }
 
-// OwnersNow is every plan owner as dund sees it now (tasksvc.Feed).
-func (h planHost) OwnersNow() []tasksvc.OwnerNow {
-	var out []tasksvc.OwnerNow
+// OwnersNow is every plan owner as dund sees it now (plansvc.Feed).
+func (h planHost) OwnersNow() []plansvc.OwnerNow {
+	var out []plansvc.OwnerNow
 	for _, ses := range h.s.all() {
 		if o, ok := ses.ownerNow(); ok {
 			out = append(out, o)
@@ -225,22 +224,22 @@ func (h planHost) OwnersNow() []tasksvc.OwnerNow {
 	return out
 }
 
-func (ses *session) ownerNow() (tasksvc.OwnerNow, bool) {
-	o := tasksvc.OwnerNow{ID: ses.id, Folder: filepath.Clean(ses.workspace), Worktree: ses.ownWT, Loaded: ses.loaded()}
+func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
+	o := plansvc.OwnerNow{ID: ses.id, Folder: filepath.Clean(ses.workspace), Worktree: ses.ownWT, Loaded: ses.loaded()}
 	ses.actMu.Lock()
 	defer ses.actMu.Unlock()
 	if ses.spawnedBy == "" {
 		return o, false
 	}
 	o.Paused = ses.spend.Paused != ""
-	o.Idle = ses.act.Idle(tasksvc.IdleInputs{Occupied: ses.occupied(), Flushing: ses.flushing, Tripping: ses.tripping,
+	o.Idle = ses.act.Idle(plansvc.IdleInputs{Occupied: ses.occupied(), Flushing: ses.flushing, Tripping: ses.tripping,
 		Queued: len(ses.queued), Paused: o.Paused})
 	o.IdleFor = time.Since(ses.lastActive)
 	return o, true
 }
 
 // StartOwner starts an owner given a slot, and sends what waited for it
-// (tasksvc.Engines).
+// (plansvc.Engines).
 func (h planHost) StartOwner(id string) error {
 	ses := h.s.byID(id)
 	if ses == nil {
@@ -281,7 +280,7 @@ func (h planHost) WriteCommands(id string, cmds ...proto.Command) error {
 	return nil
 }
 
-// Tell delivers notice n to session to (tasksvc.Waker) as a service
+// Tell delivers notice n to session to (plansvc.Waker) as a service
 // notice, which the engine shows as dun's own line ("[dun] …"), not the
 // person's: one that needs action wakes the session (an owner waiting for
 // a slot gets it with its slot, planGate); one that does not reaches a
@@ -374,12 +373,12 @@ func (s *Service) budgetTrip(ses *session) {
 }
 
 // budgetAnswer is the person's answer to a budget ask: the choice is
-// tasksvc's to apply; dund ends the run, or starts it again and tells the
+// plansvc's to apply; dund ends the run, or starts it again and tells the
 // owner.
-func (s *Service) budgetAnswer(principal string, r tasksvc.Rec, p proto.PlanAnswer) (proto.PlanAnswered, error) {
+func (s *Service) budgetAnswer(principal string, r plansvc.Rec, p proto.PlanAnswer) (proto.PlanAnswered, error) {
 	ses, err := s.Get(principal, r.Session)
 	if err != nil {
-		return proto.PlanAnswered{}, tasksvc.ErrNoAsk
+		return proto.PlanAnswered{}, plansvc.ErrNoAsk
 	}
 	ses.actMu.Lock()
 	b := ses.spend
@@ -392,7 +391,7 @@ func (s *Service) budgetAnswer(principal string, r tasksvc.Rec, p proto.PlanAnsw
 		return proto.PlanAnswered{}, err
 	}
 	if _, ok := s.asks.Take(principal, r.ID); !ok {
-		return proto.PlanAnswered{}, tasksvc.ErrNoAsk
+		return proto.PlanAnswered{}, plansvc.ErrNoAsk
 	}
 	ses.actMu.Lock()
 	out, _ := ses.spend.Answer(p.Choice)
@@ -427,7 +426,7 @@ func (s *Service) budgetAnswer(principal string, r tasksvc.Rec, p proto.PlanAnsw
 }
 
 // budgetTell tells an owner's originator, when it is a session, as the
-// owner's own word goes (tasksvc.Report: the scheduler, due now).
+// owner's own word goes (plansvc.Report: the scheduler, due now).
 func (s *Service) budgetTell(ses *session, text string) {
 	ses.actMu.Lock()
 	by := ses.spawnedBy
@@ -436,7 +435,7 @@ func (s *Service) budgetTell(ses *session, text string) {
 		sum := harness.PlanCountsIn(g)
 		text += " · " + nameOr(g.Goal, "the plan") + " · " + sum.Progress()
 	}
-	if _, err := tasksvc.Report(planHost{s}, ses.owner, ses.id, by, text); err != nil {
+	if _, err := plansvc.Report(planHost{s}, ses.owner, ses.id, by, text); err != nil {
 		log.Printf("dund: plan owner %s: %v", ses.id, err)
 	}
 }

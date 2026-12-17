@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
@@ -179,7 +178,7 @@ func TestSysOn(t *testing.T) {
 	}
 }
 
-// A task on the gateway, the real host (taskHub as tasksvc's Engines,
+// A task on the gateway, the real host (taskHub as plansvc's Engines,
 // Feed, Writer, Waker and TaskHost): task_create from a session makes an
 // owner of the caller's agent in the caller's folder, its plan in the
 // gateway's store; the owner's session starts on a running slot with its
@@ -337,8 +336,8 @@ func TestTasks_BudgetAnswer(t *testing.T) {
 	s, _ := tasksServer(t, 3)
 	h := s.tasks
 	h.mu.Lock()
-	h.owners["task-9"] = &gwOwner{ID: "task-9", Agent: "fake", Folder: t.TempDir(), By: tasksvc.Person, Task: "1",
-		Budget: tasksvc.Budget{Limit: 1, Add: 1, Paused: tasksvc.PausedBudget}}
+	h.owners["task-9"] = &gwOwner{ID: "task-9", Agent: "fake", Folder: t.TempDir(), By: plansvc.Person, Task: "1",
+		Budget: plansvc.Budget{Limit: 1, Add: 1, Paused: plansvc.PausedBudget}}
 	h.mu.Unlock()
 	if _, err := h.service("task-9").Import(context.Background(), "task-9", "", "# Plan: x\n\n## 1 [ ] x\ndone when: `true`\n", false); err != nil {
 		t.Fatal(err)
@@ -348,12 +347,12 @@ func TestTasks_BudgetAnswer(t *testing.T) {
 	if _, err := h.answer(proto.PlanAnswer{ID: ask.ID, Choice: "Spend more"}); err == nil {
 		t.Fatal("a choice that is not one")
 	}
-	got, err := h.answer(proto.PlanAnswer{ID: ask.ID, Choice: tasksvc.BudgetStop})
-	if err != nil || !strings.Contains(got.Sent, "Stop the plan") || h.owner("task-9").Paused != tasksvc.PausedStopped {
+	got, err := h.answer(proto.PlanAnswer{ID: ask.ID, Choice: plansvc.BudgetStop})
+	if err != nil || !strings.Contains(got.Sent, "Stop the plan") || h.owner("task-9").Paused != plansvc.PausedStopped {
 		t.Fatalf("%+v %v %+v", got, err, h.owner("task-9"))
 	}
 	for _, p := range h.listing().Plans {
-		if p.Session == "task-9" && p.Paused != tasksvc.PausedStopped {
+		if p.Session == "task-9" && p.Paused != plansvc.PausedStopped {
 			t.Fatalf("listing: %+v", p)
 		}
 	}
@@ -369,7 +368,7 @@ func TestTasks_Tell(t *testing.T) {
 	d.init()
 	sid := d.newSessionIn(t.TempDir())
 	id := "fake:" + sid
-	if err := s.tasks.Tell("", id, "task-1", tasksvc.ReportNotice("task-1", "[plan] done")); err != nil {
+	if err := s.tasks.Tell("", id, "task-1", plansvc.ReportNotice("task-1", "[plan] done")); err != nil {
 		t.Fatal(err)
 	}
 	testwait.Until(t, "the word", 0, func() bool { return logHas(s, sid, `[dun] task-1: report by its owner\ndone`) })
@@ -419,22 +418,22 @@ func TestRunCheck(t *testing.T) {
 }
 
 // The real host types the task layer runs on in the gateway: taskHub as
-// tasksvc's Engines, Feed, Writer, Waker and TaskHost.
+// plansvc's Engines, Feed, Writer, Waker and TaskHost.
 func TestTaskHub_RealTypes(t *testing.T) {
 	s, hs := tasksServer(t, 3)
 	var hub *taskHub = s.tasks
 	var (
-		eng  tasksvc.Engines  = hub
-		feed tasksvc.Feed     = hub
-		wr   tasksvc.Writer   = hub
-		wake tasksvc.Waker    = hub
-		th   tasksvc.TaskHost = hub
+		eng  plansvc.Engines  = hub
+		feed plansvc.Feed     = hub
+		wr   plansvc.Writer   = hub
+		wake plansvc.Waker    = hub
+		th   plansvc.TaskHost = hub
 	)
 	d := dial(t, hs)
 	d.init()
 	folder := t.TempDir()
 	caller := "fake:" + d.newSessionIn(folder)
-	if _, err := th.CreateTask(context.Background(), caller, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: "One"}}); err != nil {
+	if _, err := th.CreateTask(context.Background(), caller, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: "One"}}); err != nil {
 		t.Fatal(err)
 	}
 	testwait.Until(t, "the owner in the feed, started", 0, func() bool {
@@ -451,7 +450,7 @@ func TestTaskHub_RealTypes(t *testing.T) {
 	}
 	sid := hub.owner("task-1").SID
 	testwait.Until(t, "the written prompt", 0, func() bool { return logHas(s, sid, "echo written") })
-	eng.StopOwner("task-1", tasksvc.YieldQueued)
+	eng.StopOwner("task-1", plansvc.YieldQueued)
 	testwait.Until(t, "the slot given back", 0, func() bool { return !hub.owner("task-1").running })
 	if err := eng.StartOwner("task-1"); err != nil {
 		t.Fatal(err)
@@ -459,7 +458,7 @@ func TestTaskHub_RealTypes(t *testing.T) {
 	if err := eng.StartOwner("task-99"); err == nil {
 		t.Fatal("no such owner")
 	}
-	if err := wake.Tell("", caller, "task-1", tasksvc.ReportNotice("task-1", "hello")); err != nil {
+	if err := wake.Tell("", caller, "task-1", plansvc.ReportNotice("task-1", "hello")); err != nil {
 		t.Fatal(err)
 	}
 	if l, err := th.ListTasks(context.Background(), caller); err != nil || len(l.Plans) != 1 {
@@ -545,5 +544,5 @@ func createJSON(ctx context.Context, h *taskHub, caller, args string) (string, e
 	o.Agent, _ = raw["agent"].(string)
 	o.Budget, _ = raw["budget"].(string)
 	o.Worktree, _ = raw["worktree"].(bool)
-	return h.CreateTask(ctx, caller, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: o.Title, DoneWhen: o.DoneWhen}, Agent: o.Agent, Budget: o.Budget, Worktree: o.Worktree})
+	return h.CreateTask(ctx, caller, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: o.Title, DoneWhen: o.DoneWhen}, Agent: o.Agent, Budget: o.Budget, Worktree: o.Worktree})
 }

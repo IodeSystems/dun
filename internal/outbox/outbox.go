@@ -24,7 +24,7 @@ import (
 )
 
 // Arg is the argument a publishing call carries the approved item's id
-// in (tasksvc.OutboxArg): taken out before the call goes on.
+// in (plansvc.OutboxArg): taken out before the call goes on.
 const Arg = "_outbox"
 
 //go:embed rules.json

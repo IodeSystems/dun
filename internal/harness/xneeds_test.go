@@ -14,21 +14,20 @@ import (
 
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // refsLink is a PeerLink that resolves needs on other plans and starts
-// owners, as dund does: tasksvc.XNeeds over a fixed set of other plans
+// owners, as dund does: plansvc.XNeeds over a fixed set of other plans
 // (the task it spawns joins them).
 type refsLink struct {
 	ownerLink
 	mu    sync.Mutex
-	plans []tasksvc.PlanNow
+	plans []plansvc.PlanNow
 	calls int
 }
 
-func (l *refsLink) PlansOf(string) []tasksvc.PlanNow {
+func (l *refsLink) PlansOf(string) []plansvc.PlanNow {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.plans)
@@ -41,7 +40,7 @@ func (l *refsLink) ResolveRefs(_ context.Context, g *taskgraph.Graph) (*taskgrap
 	b, _ := json.Marshal(g)
 	var c taskgraph.Graph
 	_ = json.Unmarshal(b, &c)
-	x := &tasksvc.XNeeds{Plans: l}
+	x := &plansvc.XNeeds{Plans: l}
 	if err := x.Resolve("carl", "me", &c); err != nil {
 		return nil, err
 	}
@@ -52,14 +51,14 @@ func (l *refsLink) SpawnOwner(ctx context.Context, req PlanSpawnRequest) (PlanSp
 	got, err := l.ownerLink.SpawnOwner(ctx, req)
 	g, _, _ := planfile.ParsePreamble(req.Text)
 	l.mu.Lock()
-	l.plans = append(l.plans, tasksvc.PlanNow{ID: got.ID, Graph: planfile.Merge(nil, g)})
+	l.plans = append(l.plans, plansvc.PlanNow{ID: got.ID, Graph: planfile.Merge(nil, g)})
 	l.mu.Unlock()
 	return got, err
 }
 
 const xPlanOther = "# Plan: Write the parser\n\n## 1 [ ] Lex\ndone when: `true`\n\n## 2 [ ] Parse\ndone when: `true`\n"
 
-func otherPlan(t *testing.T, done bool) tasksvc.PlanNow {
+func otherPlan(t *testing.T, done bool) plansvc.PlanNow {
 	t.Helper()
 	g, _, probs := planfile.ParsePreamble(xPlanOther)
 	if len(probs) > 0 {
@@ -71,7 +70,7 @@ func otherPlan(t *testing.T, done bool) tasksvc.PlanNow {
 			t.Fatal(err)
 		}
 	}
-	return tasksvc.PlanNow{ID: "20261217-150405", Name: "dun:150405", Graph: g}
+	return plansvc.PlanNow{ID: "20261217-150405", Name: "dun:150405", Graph: g}
 }
 
 const xOwnPlan = "# Plan: Summary\n\n## 1 [ ] Gather\nagent: main\ndone when: `true`\n\n## 2 [ ] Sum it up\ndone when: `true`\n"
@@ -82,7 +81,7 @@ const xOwnPlan = "# Plan: Summary\n\n## 1 [ ] Gather\nagent: main\ndone when: `t
 // makes it ready, its account a note in its body. Lost: blocked, not on
 // the person.
 func TestXNeeds_EngineWaitsAndWakes(t *testing.T) {
-	link := &refsLink{plans: []tasksvc.PlanNow{otherPlan(t, false)}}
+	link := &refsLink{plans: []plansvc.PlanNow{otherPlan(t, false)}}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
 	tok := h.control.token
 	if _, err := h.PlanImport(xOwnPlan, "", false); err != nil {
@@ -156,7 +155,7 @@ func TestXNeeds_NoDundRefuses(t *testing.T) {
 // done already is met at once, its account a note. A bad one is taken
 // out, with a word.
 func TestXNeeds_FileEditResolvedAfter(t *testing.T) {
-	link := &refsLink{plans: []tasksvc.PlanNow{otherPlan(t, true)}}
+	link := &refsLink{plans: []plansvc.PlanNow{otherPlan(t, true)}}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
 	text := strings.Replace(xOwnPlan, "## 2 [ ] Sum it up\n", "## 2 [ ] Sum it up\nneeds: 1, write-the-parser#2\n", 1)
 	if _, err := h.PlanImport(text, "", false); err != nil {
@@ -227,7 +226,7 @@ func TestXNeeds_TaskCreateFor(t *testing.T) {
 // Auto-advance passes a step waiting on another plan over, and gives the
 // parent its sibling; once the need is met, the step is the parent's next.
 func TestXNeeds_AdvancePassesItOver(t *testing.T) {
-	link := &refsLink{plans: []tasksvc.PlanNow{otherPlan(t, false)}}
+	link := &refsLink{plans: []plansvc.PlanNow{otherPlan(t, false)}}
 	h, _ := harness(t, func(c *Config) { c.Peers = link })
 	text := "# Plan: Summary\n\n## 1 [ ] Sum it up\nneeds: write-the-parser#2\ndone when: `true`\n\n## 2 [ ] Gather\ndone when: `true`\n"
 	if _, err := h.PlanImport(text, "", false); err != nil {
@@ -256,7 +255,7 @@ func TestXNeeds_AdvancePassesItOver(t *testing.T) {
 // engineRefs, the engine's plansvc.Refs, asks dund's link and takes its
 // answer into the plan: the handle made the id, its state, the note.
 func TestXNeeds_EngineRefsAdopts(t *testing.T) {
-	link := &refsLink{plans: []tasksvc.PlanNow{otherPlan(t, true)}}
+	link := &refsLink{plans: []plansvc.PlanNow{otherPlan(t, true)}}
 	var r plansvc.Refs = engineRefs{link}
 	g := &taskgraph.Graph{Goal: "Summary", Nodes: []*taskgraph.Node{{ID: "1", Title: "Sum", Status: taskgraph.Todo, DoneWhen: "x"}}}
 	planfile.SetXNeeds(g.Nodes[0], []string{"write-the-parser#2"})

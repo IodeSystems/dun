@@ -1,4 +1,4 @@
-package tasksvc
+package plansvc
 
 import (
 	"encoding/json"
@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -140,17 +139,17 @@ func StartCommands(o OwnerControl, planText, until string) []proto.Command {
 // the spawn so a compaction cannot drop them.
 func Kickoff(task bool) string {
 	if task {
-		return plansvc.Notice{Plan: "your plan", Step: TaskStep, Event: "your task", By: "its originator", Wake: true,
+		return Notice{Plan: "your plan", Step: TaskStep, Event: "your task", By: "its originator", Wake: true,
 			Body: []string{"Your task is step " + TaskStep + " of this session's plan ($DUN_PLAN): carry it out to completion."}}.Text()
 	}
-	return plansvc.Notice{Plan: "your plan", Event: "yours", By: "its originator", Wake: true,
+	return Notice{Plan: "your plan", Event: "yours", By: "its originator", Wake: true,
 		Body: []string{"Your plan is this session's ($DUN_PLAN): carry it out to completion."}}.Text()
 }
 
 // IsKickoff reports whether text is an owner's kickoff (Kickoff).
 func IsKickoff(text string) bool {
-	return strings.HasPrefix(text, plansvc.NoticeMark+"your plan step "+TaskStep+": your task by") ||
-		strings.HasPrefix(text, plansvc.NoticeMark+"your plan: yours by")
+	return strings.HasPrefix(text, NoticeMark+"your plan step "+TaskStep+": your task by") ||
+		strings.HasPrefix(text, NoticeMark+"your plan: yours by")
 }
 
 // QueuedPlan is the plan text waiting in an owner's queue (its
@@ -201,9 +200,9 @@ func Report(w Waker, principal, owner, by, text string) (to string, err error) {
 
 // ReportNotice is an owner's word as the notice its originator gets: it
 // needs action (a report, or its budget).
-func ReportNotice(owner, text string) plansvc.Notice {
+func ReportNotice(owner, text string) Notice {
 	text = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "[plan] "))
-	return plansvc.Notice{Plan: owner, Event: "report", By: "its owner", Body: []string{text}, Wake: true}
+	return Notice{Plan: owner, Event: "report", By: "its owner", Body: []string{text}, Wake: true}
 }
 
 // An owner's /until turns: untilPerStep a step, at least untilMin (dun's

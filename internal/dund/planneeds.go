@@ -12,12 +12,11 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/proto"
 )
 
 // Needs on other plans' steps, dund's half (docs/sessions.md "Plans that
-// need other plans"; the rules are tasksvc.XNeeds'). dund gives the plans
+// need other plans"; the rules are plansvc.XNeeds'). dund gives the plans
 // (each session's sidecar, or the plan queued for an owner not started
 // yet: dundPlans), the delivery (planHost: the Writer queues the control
 // plan-xneed for an owner without a running slot, and the Waker's message
@@ -27,21 +26,21 @@ import (
 // the peer op plan_refs; a spawn whose plan holds one is resolved before
 // the owner is made, so a bad need refuses the spawn.
 
-// dundPlans is dund's sessions' plans, for the task layer (tasksvc.Plans).
+// dundPlans is dund's sessions' plans, for the task layer (plansvc.Plans).
 type dundPlans struct{ s *Service }
 
-var _ tasksvc.Plans = (*dundPlans)(nil)
+var _ plansvc.Plans = (*dundPlans)(nil)
 
 // PlansOf is principal's sessions' plans: each one's whole graph from its
 // sidecar, or the plan waiting in an owner's queue.
-func (p dundPlans) PlansOf(principal string) []tasksvc.PlanNow {
+func (p dundPlans) PlansOf(principal string) []plansvc.PlanNow {
 	names := p.s.sessionNames(principal)
-	var out []tasksvc.PlanNow
+	var out []plansvc.PlanNow
 	for _, ses := range p.s.all() {
 		if !ses.isMember(principal) {
 			continue
 		}
-		pn := tasksvc.PlanNow{ID: ses.id, Name: names[ses.id]}
+		pn := plansvc.PlanNow{ID: ses.id, Name: names[ses.id]}
 		if d, ok := plansvc.ReadFile(harness.PlanFile(harness.SessionFile(ses.workspace, ses.id))); ok {
 			g := d.Graph.Clone()
 			pn.Graph = &g
@@ -93,7 +92,7 @@ type xsyncs struct {
 }
 
 // planXSync syncs principal's needs on other plans' steps
-// (tasksvc.XNeeds.Sync), off the caller's goroutine.
+// (plansvc.XNeeds.Sync), off the caller's goroutine.
 func (s *Service) planXSync(principal string) {
 	x := &s.xsync
 	x.mu.Lock()

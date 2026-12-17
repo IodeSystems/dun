@@ -268,7 +268,7 @@ type PlanAnswerCtl struct {
 }
 
 // PlanXNeedCtl is the control "plan-xneed" the task layer sends a plan's
-// engine when another plan's step its step needs moved (tasksvc.XNeeds):
+// engine when another plan's step its step needs moved (plansvc.XNeeds):
 // the step, the need ("<plan>#<step>"), and the need's state now (met,
 // with the other step's account in Why; lost, with what happened;
 // waiting, reopened). The engine records it (planfile.ApplyX); a message
@@ -284,7 +284,7 @@ type PlanXNeedCtl struct {
 
 // PlanRefsReq is the operation of the peer op "plan_refs": the asking
 // session's plan as it is to be kept, for dund to resolve its needs on
-// other plans' steps (tasksvc.XNeeds.Resolve). The reply's Graph is that
+// other plans' steps (plansvc.XNeeds.Resolve). The reply's Graph is that
 // plan with each need made the plan's id and each need's state set.
 type PlanRefsReq struct {
 	Graph json.RawMessage `json:"graph"`

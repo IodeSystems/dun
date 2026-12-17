@@ -7,7 +7,6 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/tasksvc"
 )
 
 // Who hears a change of the plan (docs/sessions.md "Who is told";
@@ -56,7 +55,7 @@ func (r *Harness) queueTells(stored, g *taskgraph.Graph, skip string) {
 		case n.To == plansvc.ToSession:
 			r.control.tells = append(r.control.tells, tell{n: n})
 		case strings.HasPrefix(n.To, plansvc.ToTask):
-			n.Body = append(n.Body, "This is your task's contract: work to it (your step "+tasksvc.TaskStep+").")
+			n.Body = append(n.Body, "This is your task's contract: work to it (your step "+plansvc.TaskStep+").")
 			r.control.tells = append(r.control.tells, tell{task: strings.TrimPrefix(n.To, plansvc.ToTask), n: n})
 		default:
 			if num, ok := ownerNum(n.To); ok {

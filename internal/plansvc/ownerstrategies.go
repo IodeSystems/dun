@@ -1,9 +1,8 @@
-package tasksvc
+package plansvc
 
 import (
 	"strings"
 
-	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -19,18 +18,18 @@ const OwnerStrategies = `You were spawned to own this plan or task: someone (a s
 - A step that waits on something outside (a build, a review, a deploy) gets a detector: watch: <command> on it, with on change: what to do. End the turn; its change wakes you. Show your progress as a scripted artifact (artifact: with render:) rather than in messages.
 - Your run has a running slot and a spend budget. Blocked on someone, end the turn: your slot goes to another owner, and the answer starts you again. At the budget the plan pauses, and the person is asked whether it goes on.`
 
-// Instructions are the built-in server's instructions for an owner:
+// OwnerInstructions are the built-in server's instructions for an owner:
 // plansvc's strategies, then the owner's part. One text, so every agent
 // hears the same rules: dun's system prompt for an owner is this text too
 // (OwnerPrompt).
-const Instructions = plansvc.Strategies + "\n\n" + OwnerStrategies
+const OwnerInstructions = Strategies + "\n\n" + OwnerStrategies
 
-// DunctlWords puts Instructions in the words of dun's engine, whose plan
+// DunctlWords puts OwnerInstructions in the words of dun's engine, whose plan
 // file is $DUN_PLAN.
 var DunctlWords = strings.NewReplacer("the file plan.md,", "the file $DUN_PLAN,", "plan.md", "$DUN_PLAN")
 
 // OwnerPrompt is the fixed section of dun's system prompt for a session
-// that owns a plan or a task: who spawned it, then Instructions in
+// that owns a plan or a task: who spawned it, then OwnerInstructions in
 // dunctl's words. It is set once, at the spawn (the control plan-owner),
 // so the prompt's prefix stays the same for the session's life and a
 // compaction cannot drop it.
@@ -46,5 +45,5 @@ func OwnerPrompt(by, byName, task string) string {
 	if task != "" {
 		what = "the task that is step " + task + " of this session's plan ($DUN_PLAN)"
 	}
-	return "\n\n# You own " + what + "\n\nSpawned by " + who + ".\n\n" + DunctlWords.Replace(Instructions)
+	return "\n\n# You own " + what + "\n\nSpawned by " + who + ".\n\n" + DunctlWords.Replace(OwnerInstructions)
 }

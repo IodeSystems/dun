@@ -8,12 +8,11 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
-// The task host on dund (Service as tasksvc.TaskHost): a task create
+// The task host on dund (Service as plansvc.TaskHost): a task create
 // registers an owner of a one-goal plan as the person's, its first
 // commands with the task's step in plan-owner and the task's kickoff;
 // ListTasks lists it from PlanList (tasks.md's, ShowTasks'); AnswerTask is
@@ -23,7 +22,7 @@ func TestTaskHost_CreateShowAnswer(t *testing.T) {
 	svc, sp, _ := planSvc(t)
 	ctx := context.Background()
 	folder := t.TempDir()
-	out, err := svc.CreateTask(ctx, alice, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: "Answer the vendor"}, Folder: folder, Budget: "$1.50"})
+	out, err := svc.CreateTask(ctx, alice, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: "Answer the vendor"}, Folder: folder, Budget: "$1.50"})
 	if err != nil || !strings.Contains(out, `Created the task "Answer the vendor"`) || !strings.Contains(out, "Its spend budget is $1.50") {
 		t.Fatalf("%q %v", out, err)
 	}
@@ -58,17 +57,17 @@ func TestTaskHost_CreateShowAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	show, err := tasksvc.ShowTasks(l, id)
+	show, err := plansvc.ShowTasks(l, id)
 	if err != nil || !strings.Contains(show, id) || !strings.Contains(show, "1 [todo] Build") {
 		t.Fatalf("%q %v", show, err)
 	}
 	if _, err := svc.AnswerTask(ctx, alice, proto.PlanAnswer{ID: "pa99", Choice: "x"}); err == nil {
 		t.Fatal("no such ask")
 	}
-	if _, err := svc.CreateTask(ctx, alice, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: "x"}, Folder: folder, Budget: "lots"}); err == nil {
+	if _, err := svc.CreateTask(ctx, alice, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: "x"}, Folder: folder, Budget: "lots"}); err == nil {
 		t.Fatal("a bad budget")
 	}
-	if _, err := svc.CreateTask(ctx, alice, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: "x"}, Folder: folder, Agent: "claude"}); err == nil || !strings.Contains(err.Error(), "dun-acp") {
+	if _, err := svc.CreateTask(ctx, alice, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: "x"}, Folder: folder, Agent: "claude"}); err == nil || !strings.Contains(err.Error(), "dun-acp") {
 		t.Fatalf("an ACP agent's owner from dund: %v", err)
 	}
 }
@@ -109,7 +108,7 @@ func TestPlanHost_RealTypes(t *testing.T) {
 	if err := h.Tell(alice, "gone", rep.ID, plansvc.Notice{Event: "x"}); err == nil {
 		t.Fatal("a session that is gone")
 	}
-	h.StopOwner(rep.ID, tasksvc.YieldQueued)
+	h.StopOwner(rep.ID, plansvc.YieldQueued)
 	if !testwait.Within(10*time.Second, func() bool { ses, _ := svc.Get(alice, rep.ID); return !ses.loaded() }) {
 		t.Fatal("not stopped")
 	}

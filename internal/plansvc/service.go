@@ -37,10 +37,10 @@ type Service struct {
 	// or "": an ask shows no files).
 	Workspace func(plan string) string
 	// Guard refuses moving step n of plan to to, before anything runs
-	// (nil: nothing refused): the task layer's ratchet (tasksvc.Guard).
+	// (nil: nothing refused): the task layer's ratchet (plansvc.Guard).
 	Guard func(plan string, n *taskgraph.Node, to taskgraph.Status) error
 	// Refs resolves needs on other plans' steps ("<plan>#<step>"; refs.go):
-	// the task layer's (tasksvc.XNeeds.For). Nil: such a need is refused.
+	// the task layer's (plansvc.XNeeds.For). Nil: such a need is refused.
 	Refs Refs
 	// Delegate makes a task for step n of plan (its delegate: task line;
 	// apply.go): the task's id, and the need on its step the step gets

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -12,13 +12,13 @@ import (
 // session_info_update the desk folds the owner's conversation above; any
 // other notification stays out.
 func TestReplay_ForkPoint(t *testing.T) {
-	if askForkTag != tasksvc.AskForkTag {
-		t.Fatalf("the tag: %q, tasksvc's %q", askForkTag, tasksvc.AskForkTag)
+	if askForkTag != plansvc.AskForkTag {
+		t.Fatalf("the tag: %q, plansvc's %q", askForkTag, plansvc.AskForkTag)
 	}
 	out := replayItems([]proto.HistoryItem{
 		{Kind: "user", Content: "the owner's"},
 		{Kind: "notification", Content: "[background] done"},
-		{Kind: "notification", Content: "[ask discussion] brief", Tag: tasksvc.AskForkTag},
+		{Kind: "notification", Content: "[ask discussion] brief", Tag: plansvc.AskForkTag},
 		{Kind: "user", Content: "why?"},
 	}, "/w")
 	if len(out) != 3 || out[1].SessionInfoUpdate == nil {

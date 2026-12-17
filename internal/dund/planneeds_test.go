@@ -14,7 +14,6 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
@@ -104,7 +103,7 @@ func TestPlanNeeds_ResolveAndWake(t *testing.T) {
 	}
 	svc.planXSync(alice)
 	if !testwait.Within(5*time.Second, func() bool {
-		b, _ := svc.xneeds.State.ReadState(tasksvc.XNeedsState)
+		b, _ := svc.xneeds.State.ReadState(plansvc.XNeedsState)
 		return strings.Contains(string(b), "met")
 	}) {
 		t.Fatal("the delivery is not kept")
@@ -130,7 +129,7 @@ func TestPlanNeeds_SpawnRefusesAnUnknownNeed(t *testing.T) {
 	if r := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &req}); !strings.Contains(r.Error, `no plan "nope"`) {
 		t.Fatalf("%+v", r)
 	}
-	if _, err := svc.CreateTask(t.Context(), alice, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: "x"}, Folder: t.TempDir(), For: "2"}); err == nil ||
+	if _, err := svc.CreateTask(t.Context(), alice, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: "x"}, Folder: t.TempDir(), For: "2"}); err == nil ||
 		!strings.Contains(err.Error(), "--for N") {
 		t.Fatalf("for, from the person's tools: %v", err)
 	}

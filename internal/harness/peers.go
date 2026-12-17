@@ -100,7 +100,7 @@ func (h *Harness) PeerMessageAs(fromID, fromName, text string, wake, human bool)
 // upgrade.go). It reaches a running turn in the next tool result, and wakes
 // an idle session for a turn of its own.
 func (h *Harness) ServiceNotice(text string) {
-	if plansvc.IsNotice(text) { // a plan's notice, from dund (tasksvc.Waker)
+	if plansvc.IsNotice(text) { // a plan's notice, from dund (plansvc.Waker)
 		h.PlanNotice(text, true)
 		return
 	}

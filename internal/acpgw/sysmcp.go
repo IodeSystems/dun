@@ -34,7 +34,6 @@ import (
 	"os"
 
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/tasksvc"
 )
 
 // sysServerName is the built-in server's name in mcpServers, and its id in
@@ -145,7 +144,7 @@ func (h *taskHub) sysInstructions(b mcpBinding) string {
 	}
 	out := plansvc.SessionInstructions(p, h.tasksPath(id))
 	if h.owner(id) != nil {
-		out += "\n\n" + tasksvc.OwnerStrategies
+		out += "\n\n" + plansvc.OwnerStrategies
 	}
 	return out
 }

@@ -12,7 +12,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/isoprofile"
-	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -213,7 +213,7 @@ func TestPlanOwner_StoppedShort(t *testing.T) {
 }
 
 // The plans limit as dund reads it: running at least 1, the budget in
-// cents read as USD (tasksvc.ParseBudget reads a flag's).
+// cents read as USD (plansvc.ParseBudget reads a flag's).
 func TestPlanKnobs(t *testing.T) {
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 	if r, b := PlanKnobs(nil, env(nil)); r != defaultPlansRunning || b != 2 {
@@ -255,11 +255,11 @@ func TestTaskOwner_SpawnPromptAndRatchet(t *testing.T) {
 		t.Fatalf("spawns: %+v", spawns)
 	}
 	first, second := spawns[0], spawns[1]
-	if first.Task != tasksvc.TaskStep || !first.Person || first.Budget == nil || *first.Budget != 1 || first.Until != "plan turns 20" ||
+	if first.Task != plansvc.TaskStep || !first.Person || first.Budget == nil || *first.Budget != 1 || first.Until != "plan turns 20" ||
 		!strings.Contains(first.Text, "# Plan: Answer the vendor") || !strings.Contains(first.Text, "done when: it is sent") || !strings.Contains(first.Text, "mail.txt") {
 		t.Fatalf("first: %+v", first)
 	}
-	if second.Task != tasksvc.TaskStep || second.Person || !strings.Contains(second.Text, "from stdin") {
+	if second.Task != plansvc.TaskStep || second.Person || !strings.Contains(second.Text, "from stdin") {
 		t.Fatalf("second: %+v", second)
 	}
 
@@ -270,10 +270,10 @@ func TestTaskOwner_SpawnPromptAndRatchet(t *testing.T) {
 	if _, err := h.PlanImport(first.Text, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SetPlanOwner("you", "", tasksvc.TaskStep); err != nil {
+	if err := h.SetPlanOwner("you", "", plansvc.TaskStep); err != nil {
 		t.Fatal(err)
 	}
-	want := tasksvc.OwnerPrompt("you", "", tasksvc.TaskStep)
+	want := plansvc.OwnerPrompt("you", "", plansvc.TaskStep)
 	if !strings.Contains(h.system(), want) {
 		t.Fatalf("the owner's section is not in the prompt:\n%s", h.system())
 	}
