@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -56,7 +57,7 @@ type session struct {
 	log       *proto.Log
 	// ownWT: started with --worktree, it works in a git worktree of its
 	// own, so another plan owner in its folder need not wait for it
-	// (planslots.go). Set at creation.
+	// (tasksvc's folder lock). Set at creation.
 	ownWT bool
 	// flushMu orders flushQueued's runs.
 	flushMu sync.Mutex
@@ -116,28 +117,18 @@ type session struct {
 	// (SessionSummary.SpawnedBy; planowners.go): a session id, or
 	// proto.PlanOwnerOf. Kept in the registry.
 	spawnedBy string
-	// A plan owner's run and spend (planslots.go). planUntil is its /until
-	// line, to start its run again after a budget pause; budget its spend
-	// budget in USD (0 none), budgetAdd what "Add $X" adds (the budget it
-	// was spawned with), budgetOnce: the person said go on this once, until
-	// it next gives its slot back; planPaused "budget" (the ask is open) or
-	// "stopped" (the person stopped it). spent is the spend its engine last
-	// reported (nil: none reported), spendUnknown: calls made, none costed.
-	// All kept in the registry.
-	planUntil    string
-	budget       float64
-	budgetAdd    float64
-	budgetOnce   bool
-	planPaused   string
-	spent        *float64
-	spendUnknown bool
-	// untilOn: its engine said its /until run is under way and not paused
-	// (it starts its next turn itself); userPending: a message was written
-	// and no turn has ended since (sawWork: one began); flushing: its
-	// queued commands are being sent (flushQueued), so a new one queues
-	// behind them; tripping: its budget tripped and its run is not yet
-	// turned off (budgetTrip), so it keeps its engine until it is.
-	untilOn, userPending, sawWork, flushing, tripping bool
+	// A plan owner's run and spend (planslots.go; tasksvc). planUntil is
+	// its /until line, to start its run again after a budget pause; spend
+	// its budget and what its engine reported (tasksvc.Budget), kept in the
+	// registry. act is what its events say of its work, for the idle rule
+	// (tasksvc.Activity); flushing: its queued commands are being sent
+	// (flushQueued), so a new one queues behind them; tripping: its budget
+	// tripped and its run is not yet turned off (budgetTrip), so it keeps
+	// its engine until it is.
+	planUntil          string
+	spend              tasksvc.Budget
+	act                tasksvc.Activity
+	flushing, tripping bool
 
 	inTurn bool
 	asking bool
@@ -243,7 +234,7 @@ func (s *session) track(ev proto.Event) {
 	case *proto.TurnState:
 		s.turnStated = true
 		s.inTurn = p.Phase != proto.PhaseIdle
-		s.noteWork(p.Phase != proto.PhaseIdle)
+		s.act.Work(p.Phase != proto.PhaseIdle)
 		s.notes = p.NotesWaiting
 		s.netSince = 0
 		if p.NetWait != nil {
@@ -259,13 +250,13 @@ func (s *session) track(ev proto.Event) {
 		if !s.turnStated { // fallback: an engine without turn_state
 			s.inTurn = true
 		}
-		s.noteWork(true)
+		s.act.Work(true)
 	case *proto.Until:
-		s.untilOn = p.Running && !p.Paused
+		s.act.Until(p.Running, p.Paused)
 	case *proto.Spend:
 		s.noteSpend(p)
 	case *proto.Done, *proto.Error:
-		s.noteWork(false)
+		s.act.Work(false)
 		// A question the turn asked ends with it, however it ended (an
 		// interrupted ask_user sends no answered), as the clients take it.
 		if !s.turnStated { // fallback: an engine without turn_state
@@ -340,7 +331,7 @@ func (s *session) track(ev proto.Event) {
 			s.inTurn, s.asking, s.ask, s.jobs, s.agents, s.turnStated = false, false, nil, nil, nil, false
 			s.agentDirs, s.agentList = nil, nil
 			s.calls = nil
-			s.untilOn, s.userPending, s.sawWork = false, false, false
+			s.act.Reset()
 		}
 	}
 	if s.spawnedBy != "" {
@@ -1020,13 +1011,13 @@ func (s *session) write(c proto.Command) error {
 	if user {
 		// Before the write: the engine's turn may begin before it returns.
 		s.actMu.Lock()
-		s.userPending, s.sawWork = true, false
+		s.act.Wrote(true)
 		s.actMu.Unlock()
 	}
 	if _, err := s.eng.Stdin().Write(append(b, '\n')); err != nil {
 		if user {
 			s.actMu.Lock()
-			s.userPending = false
+			s.act.Wrote(false)
 			s.actMu.Unlock()
 		}
 		return fmt.Errorf("send to engine: %w", err)

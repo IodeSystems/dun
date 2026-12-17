@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
@@ -107,14 +108,12 @@ func TestPlanSlots_SixteenOwnersRunThreeAtOnce(t *testing.T) {
 		}
 		return true
 	}) {
-		svc.plans.mu.Lock()
-		t.Logf("%s held %v wait %v yielding %v", svc.dir, svc.plans.held, svc.plans.wait, svc.plans.yielding)
-		svc.plans.mu.Unlock()
+		t.Logf("%s %s", svc.dir, svc.plans)
 		for _, id := range ids {
 			ses, _ := svc.Get(alice, id)
-			o, _ := svc.ownerNow(ses)
+			o, _ := ses.ownerNow()
 			ses.actMu.Lock()
-			t.Logf("%s kicked=%v loaded=%v idle=%v pend=%v saw=%v until=%v q=%d fl=%v occ=%v", id, kickedOff(sp, id), o.loaded, o.idle, ses.userPending, ses.sawWork, ses.untilOn, len(ses.queued), ses.flushing, ses.occupied())
+			t.Logf("%s kicked=%v loaded=%v idle=%v act=%+v q=%d fl=%v occ=%v", id, kickedOff(sp, id), o.Loaded, o.Idle, ses.act, len(ses.queued), ses.flushing, ses.occupied())
 			ses.actMu.Unlock()
 		}
 		t.Fatal("not every owner got its kickoff")
@@ -250,7 +249,7 @@ func TestPlanSlots_BudgetPausesAndAsks(t *testing.T) {
 		return false
 	})
 	if ask.Kind != proto.AskAnswer || ask.Step != proto.BudgetStep || len(ask.Options) != 3 || ask.Options[0].Label != "Add $1" ||
-		ask.Options[1].Label != budgetStop || ask.Options[2].Label != budgetOnce || !strings.Contains(ask.Question, "spent $1.50 of its $1 budget") {
+		ask.Options[1].Label != tasksvc.BudgetStop || ask.Options[2].Label != tasksvc.BudgetOnce || !strings.Contains(ask.Question, "spent $1.50 of its $1 budget") {
 		t.Fatalf("the ask: %+v", ask)
 	}
 	if p, _ := openPlan(svc, id); p.Paused != "budget" || p.Spend == nil || *p.Spend != 1.5 || p.Budget != 1 || p.Asks != 1 {
@@ -292,7 +291,7 @@ func TestPlanSlots_BudgetPausesAndAsks(t *testing.T) {
 		}
 		return false
 	})
-	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: ask.ID, Choice: budgetStop}); err != nil {
+	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: ask.ID, Choice: tasksvc.BudgetStop}); err != nil {
 		t.Fatal(err)
 	}
 	if got := waitRecord(t, sp, "user "+from.id+": [scheduled"); !strings.Contains(got, "[plan] stopped by the person at its budget ($2.50 of $2 spent) · ship it") {
@@ -344,7 +343,7 @@ func TestPlanSlots_BudgetOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask := budgetAsk("")
-	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: ask.ID, Choice: budgetOnce}); err != nil {
+	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: ask.ID, Choice: tasksvc.BudgetOnce}); err != nil {
 		t.Fatal(err)
 	}
 	waitRecord(t, sp, "user "+id+": [plan budget]")

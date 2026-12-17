@@ -30,6 +30,7 @@ import (
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/isoprofile"
+	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -75,8 +76,8 @@ type Service struct {
 
 	// sched holds and fires the scheduled messages and loops (schedule.go).
 	sched *scheduler
-	// asks keeps the open asks on plan steps (planasks.go).
-	asks *askStore
+	// asks keeps the open asks on plan steps (tasksvc; planasks.go).
+	asks *tasksvc.Asks
 	// procs samples running jobs' process groups for job_usage (jobusage.go).
 	procs procstat.Sampler
 
@@ -101,8 +102,8 @@ type Service struct {
 	// waits on it before it says a session was not woken.
 	resumed chan struct{}
 	// plans are the plan owners' running slots and their queue
-	// (planslots.go).
-	plans planSlots
+	// (tasksvc.Queue; planslots.go).
+	plans *tasksvc.Queue
 }
 
 // New opens the registry in dir, loading the sessions it lists. Their engines
@@ -115,13 +116,12 @@ func New(dir string, spawner Spawner) (*Service, error) {
 		starts:   make(chan struct{}, maxEngineStarts),
 		peerDone: loadPeerDone(dir), boxes: loadBoxes(dir, time.Now())}
 	s.up.init()
-	s.plans.init()
+	s.initPlans()
 	sched, err := loadScheduler(filepath.Join(dir, "schedule.json"), time.Now)
 	if err != nil {
 		return nil, err
 	}
 	s.sched = sched
-	s.asks = loadAsks(dir)
 	sched.busy = func(id string) bool {
 		s.mu.Lock()
 		ses := s.sessions[id]
@@ -149,8 +149,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 			ses.origin = *r.Origin
 		}
 		ses.spawnedBy = r.SpawnedBy
-		ses.planUntil, ses.budget, ses.budgetAdd, ses.budgetOnce = r.PlanUntil, r.Budget, r.BudgetAdd, r.BudgetOnce
-		ses.planPaused, ses.spent, ses.spendUnknown = r.PlanPaused, r.Spent, r.SpendUnknown
+		ses.planUntil, ses.spend = r.PlanUntil, r.Budget
 		ses.ownWT = hasFlag(r.Args, "--worktree")
 		// A session nothing was ever asked in is not kept (USER 2026-10-22);
 		// no engine runs yet, so it can simply be left out. One with a
@@ -191,7 +190,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 	}
 	go s.reapIdle()
 	s.planLoad() // the plan owners that wait for a slot, oldest first
-	go s.planLoop()
+	go s.plans.Loop(s.done)
 	go func() {
 		defer close(s.resumed)
 		s.resumeFlagged()
@@ -711,7 +710,8 @@ func (s *Service) Forget(principal, id string) error {
 	delete(s.sessions, id)
 	s.mu.Unlock()
 	s.sched.dropSession(id)
-	s.asks.dropSession(id)
+	s.asks.DropSession(id)
+	s.plans.Forget(id)
 	if err := os.RemoveAll(filepath.Join(s.dir, "ui", id)); err != nil {
 		return err
 	}
@@ -766,7 +766,8 @@ func (s *Service) DeleteEmpty(principal, id string) ([]string, error) {
 	}
 	s.mu.Unlock()
 	s.sched.dropSession(id)
-	s.asks.dropSession(id)
+	s.asks.DropSession(id)
+	s.plans.Forget(id)
 	_ = os.RemoveAll(filepath.Join(s.dir, "ui", id))
 	if err := s.saveRegistry(); err != nil && rmErr == nil {
 		rmErr = err
@@ -1128,14 +1129,10 @@ type record struct {
 	Origin *proto.ClientState `json:"origin,omitempty"`
 	// SpawnedBy is who spawned the session to own a plan (session.spawnedBy).
 	SpawnedBy string `json:"spawned_by,omitempty"`
-	// A plan owner's run and spend (session.planUntil …; planslots.go).
-	PlanUntil    string   `json:"plan_until,omitempty"`
-	Budget       float64  `json:"budget,omitempty"`
-	BudgetAdd    float64  `json:"budget_add,omitempty"`
-	BudgetOnce   bool     `json:"budget_once,omitempty"`
-	PlanPaused   string   `json:"plan_paused,omitempty"`
-	Spent        *float64 `json:"spent,omitempty"`
-	SpendUnknown bool     `json:"spend_unknown,omitempty"`
+	// A plan owner's run and spend (session.planUntil, session.spend;
+	// planslots.go): the budget's fields are flat in the record.
+	PlanUntil string `json:"plan_until,omitempty"`
+	tasksvc.Budget
 }
 
 func (s *Service) registryPath() string { return filepath.Join(s.dir, "sessions.json") }
@@ -1188,8 +1185,7 @@ func (s *Service) saveRegistry() error {
 		r.Queued, r.Held = queuedOut(ses.queued)
 		r.Fallback = ses.fallback
 		r.SpawnedBy = ses.spawnedBy
-		r.PlanUntil, r.Budget, r.BudgetAdd, r.BudgetOnce = ses.planUntil, ses.budget, ses.budgetAdd, ses.budgetOnce
-		r.PlanPaused, r.Spent, r.SpendUnknown = ses.planPaused, ses.spent, ses.spendUnknown
+		r.PlanUntil, r.Budget = ses.planUntil, ses.spend
 		if ses.origin.Kind != "" {
 			o := ses.origin
 			r.Origin = &o
