@@ -204,13 +204,16 @@ const tagDocs = "docs"
 
 // tagIdleCheck is agentkit's tag on the turn-end check's notification
 // (Session.OnIdle, agent/session.go). It is addressed to the model: no
-// onNotify ping, and not in the history the UI shows.
+// onNotify ping, and no transcript row in the history the UI shows — the
+// history carries it as a meta_note item, a minor chip that opens to it.
 const tagIdleCheck = "idle_check"
 
 // modelsNote reports whether a notification is addressed to the model only:
 // agentkit's turn-end check, and its empty-reply repair note ("Your last
 // reply was empty … Reply again.", agent.EmptyReplyTag). No onNotify ping,
-// not in the history shown; the transcript and the model input keep them.
+// and never a transcript row: the history carries them as meta_note items,
+// which clients show as a minor chip; the transcript and the model input
+// keep them.
 //
 // agent.MalformedCallTag is the same kind: the repair note for a round the
 // provider ended with MALFORMED_FUNCTION_CALL and no text or call.

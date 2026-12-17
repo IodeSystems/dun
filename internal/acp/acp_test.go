@@ -141,6 +141,63 @@ func TestQueuedPrompt(t *testing.T) {
 	}
 }
 
+// A message queued while a turn runs is said once — queued, with dun's id
+// and its text, in the order dun queued them — and its delivery says the
+// same id, so a client draws the row where the message rendered and
+// settles it without drawing a second one. The bridge draws no
+// conversation row of its own for it, and the prompt that started the
+// turn — not queued — is said not at all.
+func TestQueuedPrompt_AnouncedToTheClientOnce(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	first := r.prompt(sid, "one")
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "one"}, &proto.Turn{Kind: "user"})
+	second := r.prompt(sid, "two")
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m2", Content: "two", Queued: true})
+	third := r.prompt(sid, "three")
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m3", Content: "three", Queued: true})
+	got := r.ed.waitExt(t, 2)
+	// Both queued notes are with the editor, and the bridge handles dund's
+	// events in order, so every echo before them has been handled: a
+	// conversation row drawn for any of them would be among the updates.
+	if u := r.ed.take(); slices.ContainsFunc(u, func(u sdk.SessionUpdate) bool { return u.UserMessageChunk != nil }) {
+		t.Fatalf("a queued message drawn as a conversation row: %+v", u)
+	}
+	if want := noteQueue + ` {"id":"m2","sessionId":"` + string(sid) + `","state":"queued","text":"two"}`; got[0] != want {
+		t.Fatalf("queued two:\n%s\nwant\n%s", got[0], want)
+	}
+	if want := noteQueue + ` {"id":"m3","sessionId":"` + string(sid) + `","state":"queued","text":"three"}`; got[1] != want {
+		t.Fatalf("queued three:\n%s\nwant\n%s", got[1], want)
+	}
+	r.d.emit(&proto.ToolCall{CallID: "c1", Tool: "exec"}, &proto.ToolResult{CallID: "c1", Tool: "exec"},
+		&proto.Delivered{IDs: []string{"m2"}, CallID: "c1"})
+	got = r.ed.waitExt(t, 1)
+	if want := noteQueue + ` {"callId":"c1","id":"m2","sessionId":"` + string(sid) + `","state":"delivered","text":"two"}`; got[0] != want {
+		t.Fatalf("delivered:\n%s\nwant\n%s", got[0], want)
+	}
+	r.d.emit(&proto.Withdrawn{IDs: []string{"m3"}})
+	got = r.ed.waitExt(t, 1)
+	if want := noteQueue + ` {"id":"m3","sessionId":"` + string(sid) + `","state":"withdrawn","text":"three"}`; got[0] != want {
+		t.Fatalf("withdrawn:\n%s\nwant\n%s", got[0], want)
+	}
+	if res := waitPrompt(t, third); res.stop != sdk.StopReasonCancelled {
+		t.Fatalf("withdrawn: %+v", res)
+	}
+	r.d.emit(&proto.Done{})
+	for _, ch := range []chan promptResult{first, second} {
+		if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+			t.Fatalf("prompt: %+v", res)
+		}
+	}
+	r.barrier() // any notification after the turn's end is with the editor
+	if x := r.ed.takeExt(); len(x) != 0 {
+		t.Fatalf("more: %q (delivery and withdrawal announce no second row)", x)
+	}
+}
+
 // session/load streams the conversation before it answers.
 func TestLoadReplay(t *testing.T) {
 	r := newRig(t)

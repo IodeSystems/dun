@@ -221,6 +221,44 @@ func addGutter(block, marker string, style lipgloss.Style) string {
 	return strings.Join(lines, "\n")
 }
 
+// metaNoteEntry is a model-only meta note (the turn-end check, an empty-reply
+// or malformed-call repair) as a minor chip: one dim line saying a meta note
+// occurred — and which kind, when the item carries a tag. Enter or → opens it
+// to the note's text. It is not a transcript row: the note is the model's, so
+// it takes no message's space until the person opens it.
+func metaNoteEntry(tag, content string) convoEntry {
+	chip := "◇ meta note"
+	if kind := metaNoteKind(tag); kind != "" {
+		chip += " · " + kind
+	}
+	e := convoEntry{collapsed: StDim.Render(chip)}
+	body := strings.TrimSpace(content)
+	if body == "" {
+		return e
+	}
+	full := []string{StDim.Render(chip)}
+	for _, ln := range strings.Split(body, "\n") {
+		full = append(full, "  "+stSecondary.Render(ln))
+	}
+	e.full = strings.Join(full, "\n")
+	return e
+}
+
+// metaNoteKind names a model-note tag for the chip; "" for one it does not
+// know (the chip then says only that a meta note occurred). The tags are
+// harness modelsNote's: agentkit's idle-check and repair notifications.
+func metaNoteKind(tag string) string {
+	switch tag {
+	case "idle_check":
+		return "idle check"
+	case "empty-reply":
+		return "empty reply"
+	case "malformed-call":
+		return "malformed call"
+	}
+	return ""
+}
+
 // ── model ──────────────────────────────────────────────────────────
 
 // Focus is which pane keys drive — tmux-style: Tab toggles, and the divider's

@@ -561,6 +561,27 @@ func TestAnswerWords_OutboxAndClarify(t *testing.T) {
 	}
 }
 
+// A draft item's words: the owner is told which draft at which version
+// (there is no approved text to send word for word), and that the draft
+// must still be at that version when it publishes.
+func TestAnswerWords_OutboxDraft(t *testing.T) {
+	yes := true
+	dr := proto.StepAsk{Kind: proto.AskOutbox, Step: "5", Question: "Merge it?",
+		Outbox: &proto.OutboxItem{Mode: "draft", To: "github o/r", Link: "https://github.com/o/r/pull/12", Version: "3f2a9c1d00"}}
+	p := proto.PlanAnswer{Approve: &yes, Item: "ob-pa1-abc"}
+	w, err := AnswerWords(dr, p)
+	if err != nil || w != "you approved outbox item ob-pa1-abc for github o/r, the draft https://github.com/o/r/pull/12 at version 3f2a9c1d00" {
+		t.Fatalf("%q %v", w, err)
+	}
+	msg := AnswerCommands(Rec{StepAsk: dr}, w, "", p)[1].Payload.(*proto.User).Content
+	if !strings.Contains(msg, `_outbox: "ob-pa1-abc"`) || !strings.Contains(msg, "The draft must still be at version 3f2a9c1d00: a newer one is a new item.") {
+		t.Fatalf("the owner's message: %s", msg)
+	}
+	if strings.Contains(msg, "The text as approved") {
+		t.Fatal("a draft's message promises text to send word for word")
+	}
+}
+
 // ── owners and tasks ───────────────────────────────────────────────────
 
 func TestOwners_SpawnPieces(t *testing.T) {

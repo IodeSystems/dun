@@ -5228,6 +5228,17 @@ the design's CDP-first order (the proxied iframe is later):
   replaced by a newer one, not queued. Every frame is acked (the browser
   keeps two in flight and stalls on a lost ack). With no one watching the
   screencast stops.
+- **An identical frame is dropped where it arrives, and acked at once.**
+  A frame whose JPEG bytes and CDP metadata both equal the last accepted
+  one is sent to no desk; one differing in any byte or field goes out at
+  once — no coalescing, no pixel tolerance, since a tolerant comparison
+  can hide a real change and a timer holds one back. The last accepted
+  picture is kept, so a desk joining late still gets a real one; a drop
+  does not move the frame counter the desks' cursors read. Dropping at
+  arrival, acking straight away, is where the latency win comes from: a
+  still page (caret blink, compositor churn) used to re-encode and flood
+  every desk ("the image is sending LOTS of updates, but it doesn't need
+  to"). `castFrames` counts every frame; `castDupes` the dropped ones.
 - **The page is the size of the tile that last said its size.** Several
   desks of different sizes watch one page; each shows it scaled to fit.
 - **Only http, https and about:blank load**, from the URL bar and the

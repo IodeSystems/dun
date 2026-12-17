@@ -277,9 +277,42 @@ func (s *session) onImageRefused(r *proto.ImageRefused) {
 	}
 }
 
+// The queue a message waits in is said to the client (docs/acp.md,
+// "Prompts while a turn runs"): a message queued while a turn runs renders
+// in the conversation where it was sent, above the composer, in the order
+// it was queued, and sending it moves no row. So the bridge says the
+// queue: one _dun/queue note per message — queued, with dun's id and its
+// text, in the order dun queued them — then its delivery (callId of the
+// result that took it) or its withdrawal, so a client draws the row where
+// the message rendered and settles it without drawing another. An
+// extension notification and not a user_message_chunk, as _dun/steering
+// is (steer.go): a client that shows its own message would show it twice,
+// and unknown notifications are ignored.
+const noteQueue = "_dun/queue"
+
+// The states of a queued message in noteQueue: queued (dun took it into
+// the running turn), delivered (the model has it), withdrawn (taken back
+// before the model read it: control unqueue).
+const (
+	queueQueued    = "queued"
+	queueDelivered = "delivered"
+	queueWithdrawn = "withdrawn"
+)
+
+// queueNote sends one noteQueue for p.
+func (s *session) queueNote(p *prompt, state, callID string) {
+	n := map[string]any{"sessionId": s.id, "id": p.id, "text": p.text, "state": state}
+	if callID != "" {
+		n["callId"] = callID
+	}
+	if err := s.peer.NotifyExtension(s.ctx, noteQueue, n); err != nil {
+		s.log.Debug("acp: "+noteQueue, "session", s.id, "err", err)
+	}
+}
+
 // onEcho: dun took a message. The oldest prompt of that text not yet
 // matched is its sender; a message from another client is shown as the
-// user's.
+// user's. One dun queued for the running turn is said once, queued.
 func (s *session) onEcho(u *proto.UserEcho) {
 	s.mu.Lock()
 	var mine *prompt
@@ -289,13 +322,22 @@ func (s *session) onEcho(u *proto.UserEcho) {
 			break
 		}
 	}
+	say := false
 	if mine != nil {
 		mine.echoed, mine.id = true, u.ID
 		if !u.Queued {
 			mine.inTurn = true
 		}
+		// A steered message is said by _dun/steering alone: one
+		// announcement for it, not two. An echo with no id (an engine
+		// older than ids) names nothing: delivered and withdrawn match on
+		// it, so a row said now would never settle.
+		say = u.Queued && !mine.steer && u.ID != ""
 	}
 	s.mu.Unlock()
+	if say {
+		s.queueNote(mine, queueQueued, "")
+	}
 	if mine == nil {
 		s.update(sdk.UpdateUserMessageText(u.Content))
 	}
@@ -306,7 +348,7 @@ func (s *session) onEcho(u *proto.UserEcho) {
 // the turn that takes them as input (its turn event) does.
 func (s *session) onDelivered(d *proto.Delivered) {
 	s.mu.Lock()
-	var steered []*prompt
+	var steered, plain []*prompt
 	for _, p := range s.prompts {
 		if p.id != "" && slices.Contains(d.IDs, p.id) {
 			p.inTurn = true
@@ -315,6 +357,8 @@ func (s *session) onDelivered(d *proto.Delivered) {
 			}
 			if p.steer {
 				steered = append(steered, p)
+			} else {
+				plain = append(plain, p)
 			}
 		}
 	}
@@ -322,19 +366,29 @@ func (s *session) onDelivered(d *proto.Delivered) {
 	for _, p := range steered {
 		s.steering(p, steerDelivered, d.CallID, "")
 	}
+	for _, p := range plain {
+		s.queueNote(p, queueDelivered, d.CallID)
+	}
 }
 
 func (s *session) onWithdrawn(ids []string) {
 	s.mu.Lock()
-	var steered []*prompt
+	var steered, plain []*prompt
 	for _, p := range s.prompts {
-		if p.steer && p.id != "" && slices.Contains(ids, p.id) {
-			steered = append(steered, p)
+		if p.id != "" && slices.Contains(ids, p.id) {
+			if p.steer {
+				steered = append(steered, p)
+			} else {
+				plain = append(plain, p)
+			}
 		}
 	}
 	s.mu.Unlock()
 	for _, p := range steered {
 		s.steering(p, steerWithdrawn, "", "")
+	}
+	for _, p := range plain {
+		s.queueNote(p, queueWithdrawn, "")
 	}
 	s.finish(outcome{stop: sdk.StopReasonCancelled}, func(p *prompt) bool { return p.id != "" && slices.Contains(ids, p.id) })
 }

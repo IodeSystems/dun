@@ -9,9 +9,11 @@ package acpgw
 // the last one. The size is the page's in device pixels, the tile's.
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"reflect"
 	"time"
 )
 
@@ -64,6 +66,25 @@ func (w *bwin) castFrame(params json.RawMessage) {
 		return
 	}
 	w.cast.echo = 0
+	// The identity gate: a picture identical to the last accepted one —
+	// every byte of its JPEG and every field of its metadata — is
+	// dropped, so a still page costs the desks nothing and the picture
+	// they hold stays the one they have. The drop is acked at once, so
+	// the browser's pipe never waits on a desk with nothing to receive
+	// (the slowest-desk rule stays for the frames actually sent). It
+	// does not move frameSeq, which the desks' cursors and the lag
+	// check read, and w.frame keeps the last accepted picture, so a
+	// desk joining late still gets a real one. Exact identity, no pixel
+	// tolerance and no coalescing timer: either could hide or hold
+	// back a real change.
+	if w.frame != nil && bytes.Equal(jpg, w.frame) && sameMeta(p.Metadata, w.meta) {
+		w.stats.CastFrames++
+		w.stats.CastDupes++
+		w.ackIDs = append(w.ackIDs, p.SessionID)
+		w.mu.Unlock()
+		w.ackFrame()
+		return
+	}
 	lag := false
 	for v := range w.viewers {
 		if !v.video && w.frame != nil && v.sentFrame < w.frameSeq {
@@ -113,6 +134,17 @@ func (w *bwin) castFrame(params json.RawMessage) {
 			_ = w.startCast(ctx)
 		}()
 	}
+}
+
+// sameMeta reports whether two screencast frames' CDP metadata are
+// identical field for field; metadata that will not parse compares as
+// its bytes.
+func sameMeta(a, b json.RawMessage) bool {
+	var ma, mb map[string]any
+	if json.Unmarshal(a, &ma) != nil || json.Unmarshal(b, &mb) != nil {
+		return bytes.Equal(a, b)
+	}
+	return reflect.DeepEqual(ma, mb)
 }
 
 // lagLocked counts a frame a desk missed, or was slow to take; past
@@ -280,7 +312,8 @@ func (w *bwin) refreshScale() {
 // winStats counts what a window sent its desks, for measuring the
 // transports (GET /browser/windows/<id>/stats).
 type winStats struct {
-	CastFrames  int64 `json:"castFrames"`  // screencast frames from the browser
+	CastFrames  int64 `json:"castFrames"`  // screencast frames from the browser, the sharp frame's echo apart
+	CastDupes   int64 `json:"castDupes"`   // identical to the last accepted picture: dropped, acked at once
 	CastDrops   int64 `json:"castDrops"`   // frames replaced before the slowest desk sent them
 	SharpFrames int64 `json:"sharpFrames"` // sharp frames once the page was still
 	CastSent    int64 `json:"castSent"`    // frames sent to desks

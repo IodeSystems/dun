@@ -58,6 +58,28 @@ func approved(t *testing.T, s *Store, it proto.OutboxItem, rev int) string {
 	return a.ID
 }
 
+// A gateway that keeps no approvals (no home) refuses every gated call:
+// one carrying an item id is told the gateway keeps no approvals, one
+// carrying none the make-one refusal (the carried check comes first,
+// gate.go). Nothing that publishes as the person can go out through it.
+func TestGate_NoHomeKeepsNoApprovals(t *testing.T) {
+	g := &Gate{Rules: Defaults(), Store: nil}
+	ctx := context.Background()
+	if _, _, err := g.Check(ctx, "slack", "slack_post_message", map[string]any{"text": "hi", Arg: "ob-x"}, nil, nil); !IsRefusal(err) || !strings.Contains(err.Error(), "keeps no approvals") {
+		t.Fatalf("no home: %v", err)
+	}
+	// A gated call with no item at all is told to make one, not about the
+	// missing home: the no-item refusal comes before the no-store one.
+	if _, _, err := g.Check(ctx, "slack", "slack_post_message", map[string]any{"text": "hi"}, nil, nil); !IsRefusal(err) || !strings.Contains(err.Error(), "Make an outbox item") {
+		t.Fatalf("no item: %v", err)
+	}
+	// An ungated call still goes on: the refusal is only for gated ones.
+	fwd, _, err := g.Check(ctx, "slack", "slack_list_channels", map[string]any{"limit": 5.0}, nil, nil)
+	if err != nil || len(fwd) != 1 {
+		t.Fatalf("an ungated call: %v %v", fwd, err)
+	}
+}
+
 // A gated call is refused without an approved item, or with one whose
 // text it does not carry; the item's id goes no further; an approval
 // publishes once, and a call that failed frees it.

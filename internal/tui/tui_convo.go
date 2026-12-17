@@ -220,6 +220,13 @@ func (m *tuiModel) replayItems(items []any) int {
 				}
 				n++
 			}
+		case "meta_note":
+			// A model-only note (an idle check, a repair note): a minor
+			// chip, not a transcript row — enter or → opens it to the
+			// note's text (metaNoteEntry).
+			m.endRun()
+			m.convo = append(m.convo, metaNoteEntry(str(im["tag"]), str(im["content"])))
+			n++
 		case "reasoning":
 			m.addThought(&thinkBlock{text: str(im["content"])})
 		case "command":

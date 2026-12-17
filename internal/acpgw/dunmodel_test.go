@@ -253,3 +253,217 @@ func assertNoSecretInLogs(t *testing.T, gwHome, secret string) {
 		t.Error("no session log was written for the session that ran before setup; the scan proved nothing")
 	}
 }
+
+// TestDeskModelEditComposition is the proof sp_1m9yy2pcecpm4vgdfmh6s5 is
+// judged by (DMC "A dun's model-config edited from the desk"): a dun
+// dun-acp has on the host, its model-config edited from the desk, the edit
+// landing in that dun's own config on its host, and the desk reading the
+// updated config back through /agents.
+//
+// Each half can fail on its own: the edit's refusals (a provider the
+// config does not have, a missing model, no token, a non-POST method),
+// the url /agents now carries for the desk's pre-fill, the re-read after
+// the edit, and the absences — the key never in the gateway's config,
+// the session log, or a gateway log line, and the old key gone once a
+// new one is saved.
+func TestDeskModelEditComposition(t *testing.T) {
+	const (
+		firstKey  = "sk-edit-first-4242-do-not-log"
+		newKey    = "sk-edit-second-9090-do-not-log"
+		oldModel  = "model-one"
+		newModel  = "model-two"
+		keydModel = "model-three"
+	)
+
+	dunHome := t.TempDir()
+	t.Setenv("DUN_HOME", dunHome)
+	gwHome := t.TempDir()
+
+	acpDir := t.TempDir()
+	agentsPath := filepath.Join(acpDir, "agents.json")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentsJSON := fmt.Sprintf(`{"agent_servers":{"fake":{"command":%q,"env":{%q:"1"}},"dun":{"command":"dun","args":["acp"]}}}`, exe, fakeAgentEnv)
+	if err := os.WriteFile(agentsPath, []byte(agentsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(agentsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var logLines []string
+	logf := func(f string, a ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		logLines = append(logLines, fmt.Sprintf(f, a...))
+	}
+	cfg, err := LoadConfig(agentsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(cfg, "tok", logf)
+	s.Home = gwHome
+	hs := httptest.NewServer(s)
+	defer func() { hs.Close(); s.Close() }()
+
+	agentRow := func(name string) AgentInfo {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, hs.URL+"/agents", nil)
+		req.Header.Set("Authorization", "Bearer tok")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out agentsAnswer
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range out.Agents {
+			if a.Name == name {
+				return a
+			}
+		}
+		t.Fatalf("no agent %q in /agents", name)
+		return AgentInfo{}
+	}
+
+	// A session on the fake agent, so a session log exists for the scan.
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(gwHome)
+	promptID := d.request("session/prompt", prompt(sid, "hello"))
+	d.until("prompt answer", isResponse(promptID))
+
+	post := func(path, tok string, body any) (int, string) {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		req, _ := http.NewRequest(http.MethodPost, hs.URL+path, bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		got, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(got)
+	}
+
+	// 1. The dun is set up first (POST /setup-model): the edit has
+	// something to edit.
+	code, body := post("/setup-model", "tok", map[string]string{
+		"url": "https://provider.example/v1", "key": firstKey, "model": oldModel,
+	})
+	if code != http.StatusOK {
+		t.Fatalf("setup: want 200, got %d (%s)", code, body)
+	}
+	// /agents carries the provider, the model, and the provider's URL
+	// (the desk's pre-fill for the edit form).
+	if a := agentRow("dun"); a.Dun == nil || !a.Dun.Configured || a.Dun.Model != oldModel ||
+		a.Dun.Provider != "provider.example" || a.Dun.URL != "https://provider.example/v1" || !a.Dun.KeySet {
+		t.Fatalf("after setup: want configured provider.example with the url, got %+v", a.Dun)
+	}
+
+	// 2. The edit lands in that dun's own config on its host.
+	code, body = post("/edit-model", "tok", map[string]string{"provider": "provider.example", "model": newModel})
+	if code != http.StatusOK {
+		t.Fatalf("edit: want 200, got %d (%s)", code, body)
+	}
+	var ans setupModelAnswer
+	if err := json.Unmarshal([]byte(body), &ans); err != nil {
+		t.Fatalf("edit answer: %v (%s)", err, body)
+	}
+	if !ans.OK || ans.Provider != "provider.example" || ans.Model != newModel || !ans.KeySet || !ans.Configured {
+		t.Fatalf("edit answer: %+v", ans)
+	}
+	raw, err := os.ReadFile(filepath.Join(dunHome, "config.json"))
+	if err != nil {
+		t.Fatalf("dun config not written: %v", err)
+	}
+	var dc map[string]any
+	if err := json.Unmarshal(raw, &dc); err != nil {
+		t.Fatalf("dun config: %v", err)
+	}
+	if dc["model"] != newModel || dc["key"] != firstKey {
+		t.Fatalf("dun config after the model edit: %s", raw)
+	}
+
+	// The desk reads the updated config back.
+	if a := agentRow("dun"); a.Dun == nil || a.Dun.Model != newModel || a.Dun.Provider != "provider.example" {
+		t.Fatalf("re-read after the edit: want the new model, got %+v", a.Dun)
+	}
+
+	// 3. A key edit replaces the saved key: the old key is gone, the new
+	// one is saved, and neither ever appears anywhere it must not.
+	code, body = post("/edit-model", "tok", map[string]string{"provider": "provider.example", "key": newKey, "model": keydModel})
+	if code != http.StatusOK {
+		t.Fatalf("key edit: want 200, got %d (%s)", code, body)
+	}
+	if strings.Contains(body, newKey) || strings.Contains(body, firstKey) {
+		t.Fatal("the edit answer echoed a key")
+	}
+	raw, _ = os.ReadFile(filepath.Join(dunHome, "config.json"))
+	if err := json.Unmarshal(raw, &dc); err != nil {
+		t.Fatalf("dun config: %v", err)
+	}
+	if dc["model"] != keydModel || dc["key"] != newKey {
+		t.Fatalf("dun config after the key edit: %s", raw)
+	}
+	if strings.Contains(string(raw), firstKey) {
+		t.Fatal("the old key is still in dun's config")
+	}
+
+	// 4. The refusals: a provider the config does not have, no provider,
+	// no model, no token, and a non-POST method.
+	code, _ = post("/edit-model", "tok", map[string]string{"provider": "no-such", "model": "m"})
+	if code != http.StatusNotFound {
+		t.Fatalf("edit of an unsaved provider: want 404, got %d", code)
+	}
+	code, _ = post("/edit-model", "tok", map[string]string{"model": "m"})
+	if code != http.StatusBadRequest {
+		t.Fatalf("edit with no provider or url: want 400, got %d", code)
+	}
+	code, _ = post("/edit-model", "tok", map[string]string{"provider": "provider.example"})
+	if code != http.StatusBadRequest {
+		t.Fatalf("edit with no model: want 400, got %d", code)
+	}
+	code, _ = post("/edit-model", "", map[string]string{"provider": "provider.example", "model": "m"})
+	if code != http.StatusUnauthorized {
+		t.Fatalf("edit with no token: want 401, got %d", code)
+	}
+	req, _ := http.NewRequest(http.MethodGet, hs.URL+"/edit-model", nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /edit-model: want 405, got %d", resp.StatusCode)
+	}
+
+	// 5. The absences: the gateway's config is untouched, nothing under
+	// the gateway's home holds a key, and no log line or session log
+	// carries one.
+	after, _ := os.ReadFile(agentsPath)
+	if !bytes.Equal(before, after) {
+		t.Fatalf("gateway config changed:\nbefore %s\nafter  %s", before, after)
+	}
+	assertNoFileUnder(t, gwHome, firstKey)
+	assertNoFileUnder(t, gwHome, newKey)
+	assertNoSecretInLogs(t, gwHome, firstKey)
+	assertNoSecretInLogs(t, gwHome, newKey)
+	mu.Lock()
+	joined := strings.Join(logLines, "\n")
+	mu.Unlock()
+	if strings.Contains(joined, firstKey) || strings.Contains(joined, newKey) {
+		t.Fatalf("gateway logged a key:\n%s", joined)
+	}
+}

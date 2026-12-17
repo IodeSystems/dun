@@ -9,7 +9,10 @@ package acpgw
 // POST /setup-model carries `dun --setup`'s steps — provider URL, key
 // (optional), model — over plain HTTP, host-routed like every other
 // route, and saves through internal/dunconfig's save path into
-// $DUN_HOME/config.json. The key never enters the gateway's config, a
+// $DUN_HOME/config.json. After setup, POST /edit-model edits what is
+// saved (the same form, applied to a provider the config already has),
+// and POST /models searches a provider's models during setup
+// (modelsearch.go). The key never enters the gateway's config, a
 // session log, or any log line: the route logs the URL and the model and
 // whether a key was saved, never the key (dunconfig.MaskKey keeps even
 // its tail out of the log). Design: docs/dun-acp.md "Agents on a host
@@ -59,6 +62,9 @@ type ModelStatus struct {
 	Setup bool `json:"setup"`
 	// Provider is the saved provider's name, once one is saved.
 	Provider string `json:"provider,omitempty"`
+	// URL is the active provider's URL, once one is saved: the desk
+	// pre-fills its model-config edit form with it. Never the key.
+	URL string `json:"url,omitempty"`
 	// Model is the saved model, once one is saved.
 	Model string `json:"model,omitempty"`
 	// KeySet says the active provider's key is saved. The key itself is
@@ -81,6 +87,7 @@ func dunModelStatus(a AgentConfig) *ModelStatus {
 	st := &ModelStatus{Provider: c.Provider, KeySet: c.Key != ""}
 	if p, ok := c.Active(); ok {
 		st.Blessed = p.Blessed
+		st.URL = p.URL
 	}
 	if m := strings.TrimSpace(c.Model); m != "" {
 		st.Model, st.Configured = m, true
@@ -235,4 +242,90 @@ func (s *Server) setupSavedProvider(w http.ResponseWriter, req setupModelRequest
 	}
 	s.Logf("dun-acp: model setup from a desk: %s (provider %s, model %s)", dunconfig.ConfigPath(), p.Name, req.Model)
 	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, Model: req.Model, KeySet: p.Key != "", Configured: true})
+}
+
+// serveEditModel edits the host's saved dun config from the desk (DMC: "A
+// dun's model-config edited from the desk"): the edit lands in that dun's
+// own config on its host, through the same save path as /setup-model
+// (dunconfig.SaveConfig — $DUN_HOME/config.json, mode 0600), with the same
+// discipline: the key never enters the gateway's config, a session log, or
+// any log line, and the gateway's config is untouched. The provider edited
+// must be one the config already has — named by provider, else found by
+// url — because a provider that does not exist yet is a setup, not an
+// edit.
+func (s *Server) serveEditModel(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "POST the edit form {provider|url, key, model}", http.StatusMethodNotAllowed)
+		return
+	}
+	var req setupModelRequest
+	r.Body = http.MaxBytesReader(w, r.Body, setupModelMaxBody)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "the body must be JSON {provider|url, key, model}", http.StatusBadRequest)
+		return
+	}
+	req.URL = strings.TrimSpace(req.URL)
+	req.Key = strings.TrimSpace(req.Key)
+	req.Model = strings.TrimSpace(req.Model)
+	req.Provider = strings.TrimSpace(req.Provider)
+	switch {
+	case req.Provider == "" && req.URL == "":
+		http.Error(w, "provider or url must name the provider to edit", http.StatusBadRequest)
+		return
+	case req.Model == "" || strings.ContainsAny(req.Model, " \t"):
+		http.Error(w, "model is required (one word)", http.StatusBadRequest)
+		return
+	case req.URL != "" && !validEndpointURL(req.URL):
+		http.Error(w, "url must be an http(s) endpoint", http.StatusBadRequest)
+		return
+	}
+	c := dunconfig.LoadConfig()
+	p, ok := c.Named(req.Provider)
+	if !ok && req.Provider == "" {
+		p, ok = c.ProviderAt(req.URL)
+	}
+	if !ok {
+		what := req.Provider
+		if what == "" {
+			what = req.URL
+		}
+		http.Error(w, "dun has no provider "+what+" on this host (set one up with POST /setup-model first)", http.StatusNotFound)
+		return
+	}
+	if req.Key != "" {
+		p.Key = req.Key
+	}
+	if req.URL != "" {
+		p.URL = req.URL
+	}
+	if req.Blessed != nil {
+		p.Blessed = *req.Blessed
+		if !p.Blessed {
+			p.BlessedModels = nil // unblessed: the normal rules again
+		}
+	}
+	if req.Gateway != nil {
+		g, err := dunconfig.ParseGateway(*req.Gateway)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		p.Gateway = g
+	}
+	c.Use(p, req.Model)
+	if err := dunconfig.SaveConfig(c); err != nil {
+		http.Error(w, "failed to save dun's config: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	// The log says what was edited, never the key.
+	keys := "no key"
+	if req.Key != "" {
+		keys = "key saved"
+	}
+	s.Logf("dun-acp: model-config edit from a desk: %s (provider %s, model %s, %s)", dunconfig.ConfigPath(), p.Name, req.Model, keys)
+	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, URL: p.URL, Model: req.Model, KeySet: p.Key != "", Configured: true, Blessed: p.Blessed, Gateway: p.Gateway})
 }

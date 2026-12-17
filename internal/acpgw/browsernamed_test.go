@@ -37,12 +37,15 @@ func needChrome(t *testing.T) {
 	if _, err := os.Stat(googleChrome); err != nil {
 		t.Skipf("no Google Chrome at %s for the chrome engine's tests", googleChrome)
 	}
+	if err := probeBrowser(googleChrome); err != nil {
+		t.Skipf("the Google Chrome at %s cannot run here (%v): the chrome engine's tests run it sandboxed", googleChrome, err)
+	}
 }
 
 // engineConfig is both engines, each with its sandbox where it can run.
 func engineConfig(t *testing.T) BrowserConfig {
 	shell := EngineConfig{Command: sandboxedShell}
-	if _, err := os.Stat(sandboxedShell); err != nil {
+	if probeBrowser(sandboxedShell) != nil {
 		yes := true
 		shell = EngineConfig{Command: needBrowser(t), NoSandbox: &yes}
 	}

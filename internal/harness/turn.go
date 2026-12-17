@@ -24,7 +24,7 @@ func (h *Harness) NonInteractive() bool { return h != nil && h.cfg.NonInteractiv
 // without re-running any turn. A tool_call and its result share a CallID so the
 // client folds them into one block.
 type HistoryItem struct {
-	Kind    string         `json:"kind"`               // user|assistant|tool_call|tool_result|notification|reasoning|command
+	Kind    string         `json:"kind"`               // user|assistant|tool_call|tool_result|notification|meta_note|reasoning|command
 	ID      string         `json:"id,omitempty"`       // a user message's id (the user event's, delivery.go); a reply's (the message event's)
 	Queued  bool           `json:"queued,omitempty"`   // a user message a tool result carried mid-turn
 	IsError bool           `json:"is_error,omitempty"` // a tool_result that failed (ToolFailed)
@@ -51,7 +51,9 @@ type HistoryItem struct {
 // session. Compaction markers are dropped (a resumed client shows the surviving
 // entries, not the fold marker) and empty assistant turns are skipped;
 // tool-call arguments are decoded from the stored JSON so the client renders
-// them like a live call.
+// them like a live call. A model-only note (the turn-end check, a repair
+// note) goes out as a meta_note item: a client shows it as a minor chip that
+// opens to the note, never as a transcript row.
 func (h *Harness) History() []HistoryItem {
 	spawns := map[string]int{}
 	for _, sa := range h.agentList() {
@@ -210,10 +212,13 @@ func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
 			out = append(out, HistoryItem{Kind: "tool_result", Tool: tool, CallID: e.ToolCallID, Content: withMediaLabels(content, e.Parts),
 				IsError: ToolFailed(tool, e.Content), Agent: byCall[e.ToolCallID]})
 		case agent.KindNotification:
-			// The model's own turn-end check and empty-reply repair, not
-			// news for the person; the model still reads them
+			// The model's own turn-end check and empty-reply repair: not
+			// news for the person, and never a transcript row. They go out
+			// as meta_note items, which a client shows as a minor chip
+			// that opens to the note; the model still reads them
 			// (docs/decisions.md "The person's message ends the prompt").
 			if modelsNote(e.Tag) {
+				out = append(out, HistoryItem{Kind: "meta_note", Tag: e.Tag, Content: e.Content})
 				continue
 			}
 			content := e.Content
