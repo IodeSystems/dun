@@ -4,7 +4,8 @@
 // owner's plan forked to revise it; the step's context quiet under the
 // document; the answer along the bottom. Opening it makes the fork, or
 // reopens it (POST /plans/fork). The document follows the fork's
-// revisions: /plans is read every LIVE_MS while it shows.
+// revisions: /plans is read every LIVE_MS while it shows. An ask with no
+// discussion (noFork: its owner is not dun) says why where the chat would be.
 
 import { useEffect, useRef, useState } from "react";
 import { ArtifactView } from "../artifact/ArtifactView";
@@ -42,7 +43,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
 
   // The discussion: the ask's fork, made or reopened once per view.
   useEffect(() => {
-    if (forked.current || !a) return;
+    if (forked.current || !a || a.noFork) return;
     forked.current = true;
     const attach = (f: { agent: string; sessionId: string; cwd: string }) => setSkey(store.attachSession(host, f.agent, f.sessionId, f.cwd));
     if (a.fork) attach(a.fork);
@@ -77,7 +78,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
       label={askHead(a)}
       doc={doc}
       context={<AskContext a={a} plan={plan} step={step} />}
-      chat={<ChatPane skey={skey} waiting={forkErr || "Opening the discussion…"} />}
+      chat={<ChatPane skey={skey} waiting={a.noFork || forkErr || "Opening the discussion…"} />}
       bar={bar}
     />
   );
