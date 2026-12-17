@@ -168,10 +168,10 @@ func spawnBox(spawner isoprofile.Stamp, asked string) (isoprofile.Stamp, error) 
 	if err != nil {
 		return spawner, fmt.Errorf("plan spawn: --profile: %w", err)
 	}
-	if isoprofile.Direction(spawner, s) == isoprofile.Loosen {
-		return spawner, fmt.Errorf("plan spawn: isolation profile %s refused: this session runs at %s, and a plan owner only narrows it. "+
+	if isoprofile.Loosens(spawner, s) {
+		return spawner, fmt.Errorf("plan spawn: isolation profile %s refused: this session runs at %s, and a plan owner only narrows it (%s would widen %s). "+
 			"Leave --profile out to run it at %s; only the person widens a session's profile",
-			isoprofile.Name(s), isoprofile.Name(spawner), isoprofile.Name(spawner))
+			isoprofile.Name(s), isoprofile.Name(spawner), isoprofile.Name(s), widensWords(isoprofile.Widens(spawner, s)), isoprofile.Name(spawner))
 	}
 	return s, nil
 }
