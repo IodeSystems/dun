@@ -140,7 +140,29 @@ asked.
 
 ## Tools
 
-`bash`, `read`, `write`; nothing else (`internal/harness/tools.go`).
+`bash`, `read`, `write`, and the built-in interactivity tool `signal_state`;
+nothing else (`internal/harness/tools.go`, `internal/harness/signal.go`).
+
+- **signal_state** is how the model declares the state its turn ends in:
+  `{state: done | waiting_on_other, note?}`. The turn state records it
+  (`TurnState.Signaled`), and the idle decision keys on it: a turn that ends
+  on a bare stop with `waiting_on_other` signaled reports the phase
+  `waiting_other`, not idle (`proto/turnstate.go`).
+
+  dund's session bookkeeping keys `inTurn` on `phase != idle`
+  (internal/dund/session.go), so a `waiting_other` session reports busy —
+  which is the promise (it is not to be reported idle), and the cost is that
+  the machinery behind `inTurn` (occupied, adopt, plan slots, loopIdle,
+  upgrade hold) treats it as a turn in flight. Accepted, not a defect: a
+  `waiting_other` session is one the model says is waiting on something
+  else, and reporting it idle would strand it. A message is not stranded
+  by the phase either: one sent while a turn runs is queued and delivered
+  inside that turn (the mid-turn queue does not read the phase —
+  cmd/dun/signal_test.go's waiting-other test), and one sent after the
+  turn ended starts a turn of its own (the gate refuses when no turn
+  runs). The ACP bridge answers a turn's prompts at its done, phase-blind;
+  the idle-keyed settle and gap paths are the fallback for turns that
+  never end, and a `waiting_other` turn does end.
 
 - **bash** is exec: the same job hand-off, cap and spill, `cd` nudge.
   Parameters `command`, `timeout` (default 30 s, at most 300), `stdin`.

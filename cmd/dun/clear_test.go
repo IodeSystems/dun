@@ -79,6 +79,11 @@ func newEngineRig(t *testing.T, r agent.LLMRunner, opts ...func(*harness.Config)
 		SessionFile: filepath.Join(home, "s.jsonl"),
 		OnToken:     func(s string) { em.emit(&proto.Token{Text: s}) },
 		OnDelivered: func(d harness.Delivery) { em.emit(&proto.Delivered{IDs: d.IDs, CallID: d.CallID}) },
+		// The engine's own wiring (main.go): a tool call's event carries
+		// its args, so the turn tracker sees them (signal_test.go).
+		OnToolStart: func(c harness.ToolStart) {
+			em.emit(&proto.ToolCall{CallID: c.CallID, Tool: c.Tool, Args: c.Args, Agent: c.Agent, TitleForUser: c.TitleForUser})
+		},
 	}
 	for _, o := range opts {
 		o(&cfg)
