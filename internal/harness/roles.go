@@ -38,7 +38,7 @@ func ChildRole(t string) string { return "child:" + canonTier(t) }
 // does not read the config).
 var SideCallKinds = []string{
 	"suggest", "fold", "remember", "rescue", "plan_summary", "journal",
-	"commit", "rephrase", "rules", "learn", "repaint", "until", "review",
+	"commit", "rephrase", "rules", "learn", "repaint", "until", "review", "transcripts",
 }
 
 // windowSideCalls send input sized from the session's window (the session's

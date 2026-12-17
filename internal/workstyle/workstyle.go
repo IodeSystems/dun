@@ -166,3 +166,8 @@ func ModeNamed(p, n string) (string, error) {
 	}
 	return "", fmt.Errorf("unknown mode %q: %s", n, strings.Join(ids, ", "))
 }
+
+// Principles are task-driver's eight principles, as its prompt section
+// has them: Principles()[0] is principle 1. The transcript checker
+// (internal/transcheck) judges turns against them.
+func Principles() []string { return strings.Split(principles, "\n") }

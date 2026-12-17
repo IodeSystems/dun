@@ -190,6 +190,11 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "nudges" {
 		os.Exit(nudgesCmd(os.Args[2:], os.Getenv, os.Stdout, os.Stderr))
 	}
+	// `dun transcripts check|replay`: finished sessions checked against
+	// task-driver's principles, and the cases replayed (transcriptscmd.go).
+	if len(os.Args) > 1 && os.Args[1] == "transcripts" {
+		os.Exit(transcriptsCmd(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	// `dun trace <id>`: where a request's trace id was logged (tracecmd.go).
 	if len(os.Args) > 1 && os.Args[1] == "trace" {
 		os.Exit(traceCmd(os.Args[2:], os.Stdout, os.Stderr))

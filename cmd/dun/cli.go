@@ -31,6 +31,7 @@ var subcommands = []subcommand{
 	{"errors", "the turn errors dun kept, for a report"},
 	{"nudges", "every cue dun gives the model, and its settings"},
 	{"trace", "find a request by its trace id"},
+	{"transcripts", "check finished sessions against task-driver's principles; replay the cases"},
 	{"ps", "every process dun runs, by session: CPU, memory, IO"},
 	{"sessions", "saved and live sessions: id, directory, status, last request"},
 	{"project", "the project registry: list, relink, group, forget"},
