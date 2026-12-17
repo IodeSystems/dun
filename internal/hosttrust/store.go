@@ -2,7 +2,6 @@ package hosttrust
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,8 +18,7 @@ var ErrStoreBusy = errors.New("another gateway has this home's trust store open"
 
 // openStore is the runs' Store: trust.NewFileStore on StoreFile (every
 // change saved before it returns; one process per file, by a flock held
-// until Close). Runs kept by dun's own store before it (LegacyStoreFile,
-// a JSON list) are imported once.
+// until Close).
 func openStore(home string) (*trust.FileStore, error) {
 	st, err := trust.NewFileStore(filepath.Join(home, StoreFile))
 	if errors.Is(err, trust.ErrStoreBusy) {
@@ -29,38 +27,7 @@ func openStore(home string) (*trust.FileStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := importLegacy(home, st); err != nil {
-		_ = st.Close()
-		return nil, err
-	}
 	return st, nil
-}
-
-// importLegacy seeds st with LegacyStoreFile's runs (trust's
-// FileStore.Import: all or none, each keeping its Version), then renames
-// the file to LegacyStoreFile+".imported" (kept, not deleted: the runs as
-// they were, should the import be questioned). Import is idempotent: a
-// retry after a crash between it and the rename (the store holds exactly
-// these runs) answers nil. ErrConflict is a store that has moved on since
-// (a run decided after the import): the old file is stale, and is renamed
-// all the same.
-func importLegacy(home string, st *trust.FileStore) error {
-	p := filepath.Join(home, LegacyStoreFile)
-	b, err := os.ReadFile(p)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var rs []trust.Request
-	if err := json.Unmarshal(b, &rs); err != nil {
-		return fmt.Errorf("%s: %w", LegacyStoreFile, err)
-	}
-	if err := st.Import(context.Background(), rs); err != nil && !errors.Is(err, trust.ErrConflict) {
-		return fmt.Errorf("%s: %w", LegacyStoreFile, err)
-	}
-	return os.Rename(p, p+".imported")
 }
 
 // ReadRuns are the runs as the gateway last saved them, newest first,

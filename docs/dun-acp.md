@@ -6209,10 +6209,7 @@ dial it, Delegated, which is a seam). Its socket is
 per file by a flock on `trust-store.json.lock`; a second gateway on the
 home is told "another gateway has this home's trust store open"), and its
 audit in `trust-audit.jsonl`. `dun-acp trust status` reads the runs
-beside a running gateway (`trust.OpenFileStoreReadOnly`, no lock). The
-runs of an older gateway (`trust-runs.json`, a list) are imported once
-(`FileStore.Import`, all or none, each keeping its version) and the file
-renamed `.imported` (kept, not deleted).
+beside a running gateway (`trust.OpenFileStoreReadOnly`, no lock).
 
 1. **Ask**: the desk's `POST /host/trust/ask {"step", "arg"}`. The step
    is grant, revoke, restart, remove-service or remove-user (and
