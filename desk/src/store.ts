@@ -42,7 +42,7 @@ export type Win =
   | { id: string; kind: "editor"; host: string; path: string; peek?: boolean } // editor/; peek: opened from the conversation, Back closes it (phone/actions.ts goBack)
   | { id: string; kind: "files"; host: string; root: string; path: string; peek?: boolean } // tiles/FilesTile.tsx; peek as above
   | { id: string; kind: "terminal"; host: string; cwd: string; shell?: string; title?: string } // term/: shell is the gateway's id once started; title, what the shell names itself (OSC 0/2)
-  | { id: string; kind: "browser"; host: string; browser: string; agent?: string; sessionId?: string; profile?: string; engine?: string } // browser/ ("" browser: not opened yet, the chooser)
+  | { id: string; kind: "browser"; host: string; browser: string; agent?: string; sessionId?: string; named?: string; engine?: string } // browser/ (named: the named browser it is in; profile in a layout before 2026-12-17) ("" browser: not opened yet, the chooser)
   | { id: string; kind: "preview"; host: string; path?: string; port?: number; urlPath?: string; peek?: boolean }; // preview/: an HTML file's folder, or a loopback port, on host; peek as above
 
 export type Mode = null | "window" | "resize";

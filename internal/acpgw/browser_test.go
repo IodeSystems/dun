@@ -360,10 +360,10 @@ func fakeMCPPrompt(text string, servers json.RawMessage) (string, bool) {
 		"beval":  func() (string, map[string]any) { return "browser_eval", map[string]any{"script": arg} },
 		"bshot":  func() (string, map[string]any) { return "browser_screenshot", map[string]any{} },
 		"bread":  func() (string, map[string]any) { return "browser_read", map[string]any{} },
-		// "pbrowse PROFILE URL": navigate in a window of that profile.
+		// "pbrowse BROWSER URL": navigate in a window of that named browser.
 		"pbrowse": func() (string, map[string]any) {
 			p, u, _ := strings.Cut(arg, " ")
-			return "browser_navigate", map[string]any{"url": u, "profile": p}
+			return "browser_navigate", map[string]any{"url": u, "browser": p}
 		},
 		// "btype SELECTOR TEXT": type into a field.
 		"btype": func() (string, map[string]any) {

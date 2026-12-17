@@ -72,17 +72,17 @@ func (h *browserHub) takeNotice(agent, sid string) (ownerNotice, bool) {
 	return n, ok
 }
 
-// acquire is the window b's session acts on. Asked for no profile (want
+// acquire is the window b's session acts on. Asked for no named browser (want
 // nil): the one it owns; else an unowned window someone watches, if the
 // person there allows; else a new throwaway one of its own. Asked for one
-// (*want, a profile's name; "" is throwaway): the one it owns if it is in
-// that profile; else an unowned one there someone watches, if the person
-// allows; else a new one there, which in a profile its agent is not
+// (*want, a named browser's name; "" is throwaway): the one it owns if it is in
+// that named browser; else an unowned one there someone watches, if the person
+// allows; else a new one there, which in a named browser its agent is not
 // allowed in only if the person says so. A window it owned elsewhere is
 // let go then (unowned, so the person keeps it): a session holds one
 // window.
 func (h *browserHub) acquire(ctx context.Context, b mcpBinding, want *string) (w *bwin, created bool, err error) {
-	fits := func(w *bwin) bool { return want == nil || w.profile == *want }
+	fits := func(w *bwin) bool { return want == nil || w.named == *want }
 	if w := h.sessionWindow(b.agent, b.sid); w != nil && fits(w) {
 		return w, false, nil
 	}
@@ -95,11 +95,11 @@ func (h *browserHub) acquire(ctx context.Context, b mcpBinding, want *string) (w
 	}
 	spec := winSpec{}
 	if want != nil {
-		spec.Profile = *want
+		spec.Browser = *want
 	}
-	if spec.Profile != "" {
-		if _, err := h.profile(spec.Profile); err != nil {
-			return nil, false, h.noProfile(err)
+	if spec.Browser != "" {
+		if _, err := h.named(spec.Browser); err != nil {
+			return nil, false, h.noNamed(err)
 		}
 	}
 	w, refused := h.claim(ctx, b, want)
@@ -108,10 +108,10 @@ func (h *browserHub) acquire(ctx context.Context, b mcpBinding, want *string) (w
 		return w, false, nil
 	}
 	if refused != "" && want != nil {
-		return nil, false, fmt.Errorf("the person refused to let this session use browser profile %s (this action was not done)", refused)
+		return nil, false, fmt.Errorf("the person refused to let this session use browser %s (this action was not done)", refused)
 	}
-	if spec.Profile != "" && !h.profileAllows(spec.Profile, b.agent) {
-		if w, err = h.askProfile(ctx, b, spec.Profile); err != nil {
+	if spec.Browser != "" && !h.namedAllows(spec.Browser, b.agent) {
+		if w, err = h.askNamed(ctx, b, spec.Browser); err != nil {
 			return nil, false, err
 		}
 	} else {
@@ -132,28 +132,28 @@ func (h *browserHub) acquire(ctx context.Context, b mcpBinding, want *string) (w
 	return w, true, nil
 }
 
-// noProfile is a tool's answer for a profile that is not there: it names
+// noNamed is a tool's answer for a named browser that is not there: it names
 // the ones that are.
-func (h *browserHub) noProfile(err error) error {
-	ps, _ := h.profiles()
+func (h *browserHub) noNamed(err error) error {
+	ps, _ := h.namedList()
 	names := make([]string, 0, len(ps))
 	for _, p := range ps {
 		names = append(names, p.Name)
 	}
 	if len(names) == 0 {
-		return fmt.Errorf("%v: this host has no browser profiles (the person makes them, in a browser window)", err)
+		return fmt.Errorf("%v: this host has no named browsers (the person makes them, in a browser window)", err)
 	}
-	return fmt.Errorf("%v (profiles: %s)", err, strings.Join(names, ", "))
+	return fmt.Errorf("%v (browsers: %s)", err, strings.Join(names, ", "))
 }
 
-// askProfile opens a window in profile, unowned and kept from other
+// askNamed opens a window in named browser, unowned and kept from other
 // sessions, and asks the person there whether b's session may use the
-// profile: once (this window), always (its agent joins the profile's
+// named browser: once (this window), always (its agent joins the named browser's
 // allowed agents), or not (the window closes). The session's desks are
 // told, so a desk not showing the window opens it.
-func (h *browserHub) askProfile(ctx context.Context, b mcpBinding, profile string) (*bwin, error) {
+func (h *browserHub) askNamed(ctx context.Context, b mcpBinding, profile string) (*bwin, error) {
 	h.openMu.Lock()
-	w, _, err := h.openLocked(ctx, "", "", winSpec{Profile: profile})
+	w, _, err := h.openLocked(ctx, "", "", winSpec{Browser: profile})
 	h.openMu.Unlock()
 	if err != nil {
 		return nil, err
@@ -163,24 +163,24 @@ func (h *browserHub) askProfile(ctx context.Context, b mcpBinding, profile strin
 	w.mu.Unlock()
 	actx, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
-	choice := w.askAs(actx, "profile", "", profileAskDetail(profile), b.agent, b.sid)
+	choice := w.askAs(actx, "browser", "", namedAskDetail(profile), b.agent, b.sid)
 	switch choice {
 	case "always":
 		if err := h.allowAgent(profile, b.agent); err != nil {
-			h.logf("dun-acp: profile %s: %v", profile, err)
+			h.logf("dun-acp: browser %s: %v", profile, err)
 		}
 	case "once":
 	default:
 		h.close(w)
-		return nil, fmt.Errorf("the person refused to let this session use browser profile %s (this action was not done)", profile)
+		return nil, fmt.Errorf("the person refused to let this session use browser %s (this action was not done)", profile)
 	}
 	return w, nil
 }
 
-// profileAskDetail is what the person is told when an agent asks for a
-// profile.
-func profileAskDetail(profile string) string {
-	return "Browser profile " + profile + " holds its own logins (cookies, saved sessions). The agent would act as you on the sites it is signed in to."
+// namedAskDetail is what the person is told when an agent asks for a
+// named browser.
+func namedAskDetail(profile string) string {
+	return "Browser " + profile + " holds its own logins (cookies, saved sessions). The agent would act as you on the sites it is signed in to."
 }
 
 // letGo releases w (a session's old window) to the person: unowned, its
@@ -214,9 +214,9 @@ func (h *browserHub) claimable(b mcpBinding, want *string) []*bwin {
 	var out []*bwin
 	for _, w := range ws {
 		w.mu.Lock()
-		ok := w.agent == "" && w.reserved == "" && w.gone == "" && len(w.viewers) > 0 && !w.declined[ownerKey(b.agent, b.sid)] && (want == nil || w.profile == *want)
+		ok := w.agent == "" && w.reserved == "" && w.gone == "" && len(w.viewers) > 0 && !w.declined[ownerKey(b.agent, b.sid)] && (want == nil || w.named == *want)
 		for _, a := range w.asks {
-			ok = ok && a.Kind != "claim" && a.Kind != "profile" // one session asks at a time
+			ok = ok && a.Kind != "claim" && a.Kind != "browser" // one session asks at a time
 		}
 		w.mu.Unlock()
 		if ok {
@@ -229,8 +229,8 @@ func (h *browserHub) claimable(b mcpBinding, want *string) []*bwin {
 
 // claim asks the person in the newest unowned window they watch whether
 // b's session may use it; yes binds it to the session. A window in a
-// profile whose agents do not include b's is asked about as the profile
-// (once, always, refuse); refused names that profile.
+// named browser whose agents do not include b's is asked about as the named browser
+// (once, always, refuse); refused names that named browser.
 func (h *browserHub) claim(ctx context.Context, b mcpBinding, want *string) (*bwin, string) {
 	ws := h.claimable(b, want)
 	if len(ws) == 0 {
@@ -240,14 +240,14 @@ func (h *browserHub) claim(ctx context.Context, b mcpBinding, want *string) (*bw
 	cctx, cancel := context.WithTimeout(ctx, claimTimeout)
 	defer cancel()
 	w.mu.Lock()
-	prof := w.profile
+	prof := w.named
 	w.mu.Unlock()
 	var choice string
-	if prof != "" && !h.profileAllows(prof, b.agent) {
-		choice = w.askAs(cctx, "profile", "", profileAskDetail(prof), b.agent, b.sid)
+	if prof != "" && !h.namedAllows(prof, b.agent) {
+		choice = w.askAs(cctx, "browser", "", namedAskDetail(prof), b.agent, b.sid)
 		if choice == "always" {
 			if err := h.allowAgent(prof, b.agent); err != nil {
-				h.logf("dun-acp: profile %s: %v", prof, err)
+				h.logf("dun-acp: browser %s: %v", prof, err)
 			}
 		}
 	} else {

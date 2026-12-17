@@ -4,11 +4,11 @@ package acpgw
 // CDP (cdp.go), shown to desks as a screencast or a video
 // (browservideo.go) and used by agents through MCP tools (browsermcp.go,
 // browsertools.go). A window is throwaway (its own browser context in its
-// engine's browser, browserengine.go) or in a profile (that profile's own
-// browser, browserprofile.go); each browser process starts on first use.
+// engine's browser, browserengine.go) or in a named browser (that named browser's own
+// browser, browsernamed.go); each browser process starts on first use.
 // Every desk watching a window sees the same page; the window says who is
 // driving, the agent or the person, and the person can take over. Design:
-// docs/dun-acp.md "Cobrowsing as built", "Browser engines and profiles".
+// docs/dun-acp.md "Cobrowsing as built", "Browser engines and named browsers".
 
 import (
 	"context"
@@ -28,8 +28,8 @@ type browserHub struct {
 	s    *Server
 	logf func(string, ...any)
 
-	openMu sync.Mutex // one window opened at a time (a session's is made once)
-	profMu sync.Mutex // profile.json files (browserprofile.go)
+	openMu  sync.Mutex // one window opened at a time (a session's is made once)
+	namedMu sync.Mutex // profile.json files (browsernamed.go)
 
 	mu        sync.Mutex
 	cfg       *BrowserConfig          // nil: browser.json, read when a browser starts
@@ -85,11 +85,23 @@ func (h *browserHub) config() (BrowserConfig, error) {
 	return LoadBrowserConfig(filepath.Join(h.s.Home, "browser.json"))
 }
 
-// winSpec is where a window opens: in a profile, or throwaway in an
+// winSpec is where a window opens: in a named browser, or throwaway in an
 // engine's browser ("" the default engine).
 type winSpec struct {
-	Profile string `json:"profile,omitempty"`
-	Engine  string `json:"engine,omitempty"`
+	Browser string `json:"browser,omitempty"`
+	// OldBrowser is Browser's key before 2026-12-17 ("profile"), read when
+	// browser is unset (normal). Deprecated: send browser.
+	OldBrowser string `json:"profile,omitempty"`
+	Engine     string `json:"engine,omitempty"`
+}
+
+// normal is s with OldBrowser read into Browser.
+func (s winSpec) normal() winSpec {
+	if s.Browser == "" {
+		s.Browser = s.OldBrowser
+	}
+	s.OldBrowser = ""
+	return s
 }
 
 // proc is the running browser for spec, started (or attached to) on
@@ -100,13 +112,13 @@ func (h *browserHub) proc(ctx context.Context, spec winSpec) (*browserProc, erro
 		return nil, err
 	}
 	var key string
-	var prof Profile
+	var prof NamedBrowser
 	switch {
-	case spec.Profile != "":
+	case spec.Browser != "":
 		if cfg.CDPURL != "" {
-			return nil, errors.New("browser.json attaches to a running browser (cdp_url): profiles are not offered")
+			return nil, errors.New("browser.json attaches to a running browser (cdp_url): named browsers are not offered")
 		}
-		if prof, err = h.profile(spec.Profile); err != nil {
+		if prof, err = h.named(spec.Browser); err != nil {
 			return nil, err
 		}
 		key = "p:" + prof.Name
@@ -153,18 +165,18 @@ func (h *browserHub) proc(ctx context.Context, spec winSpec) (*browserProc, erro
 	case prof.Name != "":
 		name := prof.Engine
 		if name == "" {
-			name = cfg.profileEngine()
+			name = cfg.namedEngine()
 		}
 		e, fell, eerr := cfg.engineFor(name)
 		if eerr != nil {
 			return nil, eerr
 		}
 		if fell {
-			h.logf("dun-acp: profile %s: engine %s is not on this host; using %s", prof.Name, name, e.Name)
+			h.logf("dun-acp: browser %s: engine %s is not on this host; using %s", prof.Name, name, e.Name)
 		}
-		dir, _ := h.profileDir(prof.Name)
+		dir, _ := h.browserDir(prof.Name)
 		if p, err = launchBrowser(e, filepath.Join(dir, "chrome"), true, h.logf); err == nil {
-			p.profile = prof.Name
+			p.named = prof.Name
 			h.loadCapture(ctx, p)
 			h.loadExtensions(ctx, p, prof)
 		}
@@ -239,11 +251,11 @@ func (h *browserHub) gone(p *browserProc) {
 	p.stopCapture()
 }
 
-// retire closes a profile's browser once it shows no window: Chrome locks
+// retire closes a named browser's browser once it shows no window: Chrome locks
 // its directory while it runs, and closing it cleanly writes out its
 // cookies. Throwaway windows' browsers stay up for the next window.
 func (h *browserHub) retire(p *browserProc) {
-	if p.profile == "" {
+	if p.named == "" {
 		return
 	}
 	l := h.launchLock(p.key)
@@ -378,7 +390,7 @@ func (h *browserHub) openLocked(ctx context.Context, agent, sid string, spec win
 	}
 	c := p.conn
 	var bctx string
-	if !p.attached && p.profile == "" {
+	if !p.attached && p.named == "" {
 		var r struct {
 			ID string `json:"browserContextId"`
 		}
@@ -391,7 +403,7 @@ func (h *browserHub) openLocked(ctx context.Context, agent, sid string, spec win
 	if bctx != "" {
 		params["browserContextId"] = bctx
 	}
-	if p.profile != "" {
+	if p.named != "" {
 		// A window of its own, so its page is the one shown there (a
 		// background tab would not be painted, nor captured).
 		params["newWindow"] = true
@@ -413,7 +425,7 @@ func (h *browserHub) openLocked(ctx context.Context, agent, sid string, spec win
 	}
 	w = &bwin{
 		h: h, b: p, ID: newBrowserID(), ctxID: bctx, targetID: t.TargetID, sess: a.SessionID,
-		profile: p.profile, engine: p.engine,
+		named: p.named, engine: p.engine,
 		url: "about:blank", driver: "person", agent: agent, sid: sid,
 		visited: map[string]bool{}, scriptOK: map[string]bool{}, viewers: map[*bviewer]bool{}, declined: map[string]bool{}, born: time.Now(),
 		vw: defaultViewW, vh: defaultViewH, dpr: 1, pageScale: 1, cast: castState{q: castQuality},
@@ -458,7 +470,7 @@ func (h *browserHub) disposeContext(p *browserProc, bctx string) {
 }
 
 // close closes a window: its page and its context, nothing else (and a
-// profile's browser when it was its last window).
+// named browser's browser when it was its last window).
 func (h *browserHub) close(w *bwin) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -492,7 +504,7 @@ func (h *browserHub) drop(w *bwin, why string) {
 }
 
 // closeAll ends every window and browser: nothing outlives the gateway. A
-// profile's browser is closed cleanly, so its cookies are written out.
+// named browser's browser is closed cleanly, so its cookies are written out.
 func (h *browserHub) closeAll() {
 	h.mu.Lock()
 	h.closed = true
@@ -520,7 +532,7 @@ func (h *browserHub) closeAll() {
 		go func() {
 			defer wg.Done()
 			p.stopCapture()
-			if p.profile != "" {
+			if p.named != "" {
 				p.shutdown()
 			} else {
 				p.kill()
@@ -533,7 +545,7 @@ func (h *browserHub) closeAll() {
 func newBrowserID() string { return "b" + newConnID()[:10] }
 
 // bwin is one browser window: a page in its own context (throwaway) or in
-// a profile's browser.
+// a named browser's browser.
 type bwin struct {
 	h        *browserHub
 	b        *browserProc
@@ -554,7 +566,7 @@ type bwin struct {
 	acts     int64           // the owner's tool calls on it, for the desks' "driving"
 	acting   int             // its tool calls running now
 	declined map[string]bool // sessions the person would not let use it (ownerKey)
-	reserved string          // a session being asked about this window's profile (ownerKey): no other claims it
+	reserved string          // a session being asked about this window's named browser (ownerKey): no other claims it
 	born     time.Time
 	visited  map[string]bool // origins its main frame has been at (or allowed to post to)
 	scriptOK map[string]bool // origins the person let the agent run script on
@@ -573,7 +585,7 @@ type bwin struct {
 	// pageScale is the page's zoom (a phone's page with no viewport meta
 	// is shown zoomed out), for desks mapping a video's points.
 	pageScale float64
-	profile   string     // the profile it is in; "" throwaway
+	named     string     // the named browser it is in; "" throwaway
 	engine    string     // the engine it runs in
 	cast      castState  // the screencast's quality (browsercast.go)
 	vid       videoState // its video (browservideo.go)
@@ -589,7 +601,7 @@ type bwin struct {
 // script, or posting to a site the window has not been to.
 type bask struct {
 	ID     string `json:"id"`
-	Kind   string `json:"kind"` // "script", "post", "claim" (a session asks to use the window) or "profile" (to use a profile)
+	Kind   string `json:"kind"` // "script", "post", "claim" (a session asks to use the window) or "browser" (to use a named browser; "profile" before 2026-12-17)
 	Origin string `json:"origin"`
 	Detail string `json:"detail"`
 	// Agent and SessionID are the session asking.
@@ -620,9 +632,9 @@ type winInfo struct {
 	Width     int     `json:"width"`
 	Height    int     `json:"height"`
 	Gone      string  `json:"gone,omitempty"`
-	Profile   string  `json:"profile,omitempty"` // the profile it is in; "" throwaway
+	Browser   string  `json:"browser,omitempty"` // the named browser it is in; "" throwaway
 	Engine    string  `json:"engine,omitempty"`
-	Video     bool    `json:"video"`     // it can be shown as video (a profile in Chrome)
+	Video     bool    `json:"video"`     // it can be shown as video (a named browser in Chrome)
 	PageScale float64 `json:"pageScale"` // the page's zoom
 }
 
@@ -633,7 +645,7 @@ func (w *bwin) infoLocked() winInfo {
 	}
 	return winInfo{ID: w.ID, URL: w.url, Title: w.title, Loading: w.loading, CanBack: w.canBack, CanFwd: w.canFwd,
 		Driver: w.driver, Agent: w.agent, SessionID: w.sid, Asks: asks, Acts: w.acts, Acting: w.acting > 0, Width: w.vw, Height: w.vh, Gone: w.gone,
-		Profile: w.profile, Engine: w.engine, Video: w.videoOKLocked(), PageScale: w.pageScale}
+		Browser: w.named, Engine: w.engine, Video: w.videoOKLocked(), PageScale: w.pageScale}
 }
 
 func (w *bwin) info() winInfo {
@@ -863,7 +875,7 @@ func (w *bwin) askAs(ctx context.Context, kind, origin, detail, agent, sid strin
 	w.asks = append(w.asks, a)
 	w.mu.Unlock()
 	w.changed()
-	if kind == "profile" {
+	if kind == "browser" {
 		w.h.announceTo(agent, sid, w.ID, "ask") // the window is not the session's yet
 	} else {
 		w.h.announce(w, "ask")
@@ -889,7 +901,7 @@ func (w *bwin) askAs(ctx context.Context, kind, origin, detail, agent, sid strin
 }
 
 // answer is the person's answer to a question: "once", "site" (script
-// and posts: for this site), "always" (a profile: for this agent) or
+// and posts: for this site), "always" (a named browser: for this agent) or
 // anything else, refused.
 func (w *bwin) answer(id, choice string) {
 	if choice != "once" && choice != "site" && choice != "always" {

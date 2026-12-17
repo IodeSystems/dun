@@ -1,21 +1,21 @@
 // Opening a browser window: throwaway (nothing kept) or in one of the
-// host's browser profiles, which keep their logins; and a small manager
-// for the profiles (rename, delete, the agents allowed in each). Shown in
+// host's browsers, which keep their logins; and a small manager for them
+// (rename, delete, the agents allowed in each). Shown in
 // a browser window that has no page yet (BrowserTile), so every way of
 // opening a browser, on a desk or a phone, offers the same choice.
 
 import { ChoiceList } from "../forms/ChoiceList";
 import { useEffect, useState } from "react";
 import * as store from "../store";
-import { agentChoices, createProfile, deleteProfile, listProfiles, patchProfile, profileNameError, type ProfileInfo, type ProfilesAnswer } from "./profiles";
+import { agentChoices, createBrowser, deleteBrowser, listBrowsers, patchBrowser, browserNameError, type NamedBrowser, type BrowsersAnswer } from "./browsers";
 
 export interface OpenSpec {
-  profile?: string;
+  browser?: string;
   engine?: string;
 }
 
 export function BrowserChooser({ host, onPick }: { host: string; onPick: (spec: OpenSpec) => void }) {
-  const [list, setList] = useState<ProfilesAnswer | null>(null);
+  const [list, setList] = useState<BrowsersAnswer | null>(null);
   const [err, setErr] = useState("");
   const [naming, setNaming] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
@@ -23,7 +23,7 @@ export function BrowserChooser({ host, onPick }: { host: string; onPick: (spec: 
 
   const load = async () => {
     try {
-      setList(await listProfiles(host));
+      setList(await listBrowsers(host));
       setErr("");
     } catch (e) {
       setErr((e as Error).message);
@@ -36,13 +36,13 @@ export function BrowserChooser({ host, onPick }: { host: string; onPick: (spec: 
   const chrome = list?.engines.find((e) => e.name === "chrome")?.found;
   const create = async () => {
     if (naming === null) return;
-    const bad = profileNameError(naming);
+    const bad = browserNameError(naming);
     if (bad) return setErr(bad);
     setBusy(true);
     try {
-      const p = await createProfile(host, naming);
+      const p = await createBrowser(host, naming);
       setNaming(null);
-      onPick({ profile: p.name });
+      onPick({ browser: p.name });
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -64,23 +64,23 @@ export function BrowserChooser({ host, onPick }: { host: string; onPick: (spec: 
         </button>
       )}
       <div className="bChooseHead">
-        <span>Profiles</span>
+        <span>Browsers</span>
         <span className="muted small">keep their logins on {host}</span>
         <span className="grow" />
-        {list && list.profiles.length > 0 && (
+        {list && list.browsers.length > 0 && (
           <button className="tbtn" onClick={() => setManaging((m) => !m)} aria-expanded={managing}>
             {managing ? "Done" : "Manage…"}
           </button>
         )}
       </div>
-      {list && !list.profilesOK && <div className="muted small">This host's gateway keeps no profiles.</div>}
-      {list && list.profilesOK && !managing && (
-        <div className="bProfiles">
-          {list.profiles.map((p) => (
-            <button key={p.name} className="bChoice" onClick={() => onPick({ profile: p.name })}>
+      {list && !list.browsersOK && <div className="muted small">This host's gateway keeps no browsers.</div>}
+      {list && list.browsersOK && !managing && (
+        <div className="bNamedList">
+          {list.browsers.map((p) => (
+            <button key={p.name} className="bChoice" onClick={() => onPick({ browser: p.name })}>
               <strong>{p.name}</strong>
               <span>
-                {p.engine || list.profileDefault}
+                {p.engine || list.browserDefault}
                 {p.agents.length ? ` · agents: ${p.agents.join(", ")}` : " · agents ask first"}
                 {p.windows ? ` · ${p.windows} open` : ""}
               </span>
@@ -88,8 +88,8 @@ export function BrowserChooser({ host, onPick }: { host: string; onPick: (spec: 
           ))}
           {naming === null ? (
             <button className="bChoice bNew" onClick={() => setNaming("")}>
-              <strong>New profile…</strong>
-              <span>A browser that remembers its logins, in {list.profileDefault}.</span>
+              <strong>New browser…</strong>
+              <span>A browser that remembers its logins, in {list.browserDefault}.</span>
             </button>
           ) : (
             <form
@@ -99,7 +99,7 @@ export function BrowserChooser({ host, onPick }: { host: string; onPick: (spec: 
                 void create();
               }}
             >
-              <input aria-label="The new profile's name" placeholder="Name, e.g. work" autoFocus value={naming} onChange={(e) => setNaming(e.target.value)} />
+              <input aria-label="The new browser's name" placeholder="Name, e.g. work" autoFocus value={naming} onChange={(e) => setNaming(e.target.value)} />
               <button type="button" onClick={() => setNaming(null)}>
                 Cancel
               </button>
@@ -110,21 +110,21 @@ export function BrowserChooser({ host, onPick }: { host: string; onPick: (spec: 
           )}
         </div>
       )}
-      {list && managing && <ProfileManager host={host} profiles={list.profiles} reload={load} />}
+      {list && managing && <BrowserManager host={host} browsers={list.browsers} reload={load} />}
       {err && (
         <div className="bChooseErr" role="alert">
           {err}
         </div>
       )}
       <p className="muted small bPrivacy">
-        A profile is kept on {host}'s disk under the gateway's home and is private to you: it holds live logins. With no OS keyring there, its cookies are stored readable by
+        A browser is kept on {host}'s disk under the gateway's home and is private to you: it holds live logins. With no OS keyring there, its cookies are stored readable by
         anyone who can read that directory.
       </p>
     </div>
   );
 }
 
-function ProfileManager({ host, profiles, reload }: { host: string; profiles: ProfileInfo[]; reload: () => Promise<void> }) {
+function BrowserManager({ host, browsers, reload }: { host: string; browsers: NamedBrowser[]; reload: () => Promise<void> }) {
   const hostInfo = store.useStore((s) => s.hosts.find((h) => h.name === host)); // (a new array each time would render forever)
   const hostAgents = hostInfo?.agents.map((a) => a.name) ?? [];
   const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null);
@@ -140,8 +140,8 @@ function ProfileManager({ host, profiles, reload }: { host: string; profiles: Pr
     }
   };
   return (
-    <div className="bManage" aria-label="Manage profiles">
-      {profiles.map((p) => (
+    <div className="bManage" aria-label="Manage browsers">
+      {browsers.map((p) => (
         <div key={p.name} className="bManRow">
           <div className="bManHead">
             {renaming?.from === p.name ? (
@@ -149,9 +149,9 @@ function ProfileManager({ host, profiles, reload }: { host: string; profiles: Pr
                 className="bNewForm"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const bad = profileNameError(renaming.to);
+                  const bad = browserNameError(renaming.to);
                   if (bad) return setErr(bad);
-                  void act(() => patchProfile(host, p.name, { name: renaming.to.trim() })).then(() => setRenaming(null));
+                  void act(() => patchBrowser(host, p.name, { name: renaming.to.trim() })).then(() => setRenaming(null));
                 }}
               >
                 <input aria-label={`New name for ${p.name}`} autoFocus value={renaming.to} onChange={(e) => setRenaming({ from: p.name, to: e.target.value })} />
@@ -182,7 +182,7 @@ function ProfileManager({ host, profiles, reload }: { host: string; profiles: Pr
           {deleting === p.name && (
             <div className="bAsk bInline" role="alertdialog" aria-label={`Delete ${p.name}?`}>
               <ChoiceList
-                question={`Delete profile ${p.name}?`}
+                question={`Delete browser ${p.name}?`}
                 context={
                   <span className="muted small">
                     Its logins, cookies and storage are deleted from {host}
@@ -193,7 +193,7 @@ function ProfileManager({ host, profiles, reload }: { host: string; profiles: Pr
                   { id: "delete", label: `Delete ${p.name}` },
                   { id: "keep", label: "Keep it", muted: true },
                 ]}
-                onPick={(id) => (id === "keep" ? setDeleting(null) : void act(() => deleteProfile(host, p.name)).then(() => setDeleting(null)))}
+                onPick={(id) => (id === "keep" ? setDeleting(null) : void act(() => deleteBrowser(host, p.name)).then(() => setDeleting(null)))}
                 onCancel={() => setDeleting(null)}
               />
             </div>
@@ -206,7 +206,7 @@ function ProfileManager({ host, profiles, reload }: { host: string; profiles: Pr
                   type="checkbox"
                   checked={a.allowed}
                   onChange={(e) =>
-                    void act(() => patchProfile(host, p.name, { agents: e.target.checked ? [...p.agents, a.name] : p.agents.filter((x) => x !== a.name) }))
+                    void act(() => patchBrowser(host, p.name, { agents: e.target.checked ? [...p.agents, a.name] : p.agents.filter((x) => x !== a.name) }))
                   }
                 />
                 {a.name}
@@ -225,15 +225,15 @@ function ProfileManager({ host, profiles, reload }: { host: string; profiles: Pr
   );
 }
 
-/** An agent asking to use a profile its agent is not allowed in: the person's answer. */
-export function ProfileAsk({ ask, profile, send, who }: { ask: { id: string; detail: string }; profile?: string; who: React.ReactNode; send: (m: object) => void }) {
+/** An agent asking to use a browser its agent is not allowed in: the person's answer. */
+export function BrowserAsk({ ask, browser, send, who }: { ask: { id: string; detail: string }; browser?: string; who: React.ReactNode; send: (m: object) => void }) {
   return (
-    <div className="bAsk claim" role="alertdialog" aria-label="An agent asks to use this profile">
+    <div className="bAsk claim" role="alertdialog" aria-label="An agent asks to use this browser">
       <ChoiceList
         question={
           <span className="bClaimHead">
             {who}
-            <span> wants to use browser profile {profile ?? "?"}</span>
+            <span> wants to use browser {browser ?? "?"}</span>
           </span>
         }
         context={<span className="muted small">{ask.detail}</span>}
