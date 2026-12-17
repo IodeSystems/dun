@@ -42,7 +42,8 @@ vi.mock("../net", () => ({
   gwSocket: (url: string) => new FakeWS(url),
   gwFetch: async () => new Response("", { status: 404 }),
 }));
-vi.mock("../hosts", () => ({
+vi.mock("../hosts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../hosts")>()),
   hostPath: (host: string, route: string) => `/h/${host}/${route}`,
   wsURL: (path: string) => `wss://desk.test${path}`,
   sessionKey: (host: string, agent: string, sid: string) => `${host}/${agent}/${sid}`,
