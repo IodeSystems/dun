@@ -9365,3 +9365,81 @@ hosts" above; its other points stand.
   session waits on a schedule (`ScheduledIdle`). The gateway's rows gain
   what dund's had (needs on other plans, a child's owner line, waiting
   on, plans with asks first).
+
+## Compatibility shims removed (Carl 2026-12-17)
+
+The simplification pass: compatibility code kept for things that no longer
+exist goes, unless a supported client or data on disk still uses it. The
+evidence was Carl's stores, read without writing (`~/.dun`,
+`~/.config/dun-acp`, `~/.config/dun-acp-beta`), the release tags (stable is
+v0.24.x; v0.23.0 of 2026-12-12 the one before) and main's history. A shim
+whose data or sender exists nowhere we can see, and that no tagged release
+wrote, goes; one that a release wrote, or that an installed unit or a
+person's habit on another machine may still send, stays with a dated
+comment naming what lets it go.
+
+Removed:
+
+- **The legacy-session resume** (`harness/legacyresume.go`, `FromLegacy`,
+  the meta's `lean` flag, the `profile` UI line and its TUI case, the rule
+  that a moved session's children stay stopped). Every one of the 43 metas
+  in `~/.dun/sessions` names its profile; none carries `from_legacy`. A
+  meta with no profile (none, or from before 2026-12-09) resumes under
+  `default` and gains the name, as a meta-less session already did.
+  `TestLegacyHistory_WireEveryDialect` stays: it guards any history whose
+  calls name tools gone since.
+- **The "loop_ctl (legacy profile)" section** of `scheduling.md` (a tool
+  listed while a loop existed, fed by a `loops` count command nothing sends
+  now), and the stale comments that described that command. dund's firing
+  bracket names `dunctl loop` itself.
+- **"A save from before provenance"** for loop gates (`GateBy`) and loops
+  (`SetBy`): it was comments only. Every check compares with `model`, and
+  `~/.dun/dund/schedule.json` holds no entry.
+- **`account_zdr`** (config field, `ProviderOp` op, `/setup-model`'s
+  `accountZdr`): its name for one day on main (2026-12-15 to -16), in no
+  tag; no config holds it and no client sends it. agentkit's
+  `Client.AccountZDR` is a different field and stays.
+- **`--ship`, `--pr`, `--no-ship`** (inert since 2026-10-27, kept "because
+  an older TUI or dund passes them"): neither v0.24.0 nor main passes them,
+  and no session in `~/.dun/dund/sessions.json` carries them. dund's
+  allowed engine flags lose them too.
+- **The tier names fast, work and think** (renamed 2026-12-01): every
+  release since writes the new names and LoadConfigFile renamed old keys
+  on load; no config, plan or session under `~/.dun` names one, and no
+  environment sets `DUN_TIER_FAST` and the like. `--tier-fast`,
+  `--tier-work` and `--tier-think` go with them.
+- **The `trust-runs.json` import** (hosttrust): that store lived a few hours
+  on main on 2026-12-16, in no tag; no such file exists on the machine.
+
+Kept, with a dated comment:
+
+- **The engine's rewrite of loop_ctl's words** (`harness/loop.go`
+  `loopWording`): engines outlive dund's restart, so a new engine can run
+  under a dund of an earlier build. It goes once no dund before 2026-12-17
+  runs: the next stable release after it.
+- **`--web-tui` and `--addr`** (refused, naming dun-acp; removed
+  2026-12-12): a person's habit. Until the next stable release.
+- **dund serve's `--http` and the flags removed on 2026-12-12**: a unit
+  installed by an older dun may pass them, and a dund that refuses its
+  unit's flags does not start. v0.23.0 still took them.
+- **`MigrateSavedEffort`**: every release since 2026-12-01 runs it, so a
+  supported dun's `effort.json` is numbers already; it goes with the next
+  change to that file's form.
+
+Kept, not a shim or still read:
+
+- The top-level `model`/`provider` of `config.json` (`SourceOld`): Carl's
+  config has them.
+- `migrateLegacySessions` (path-keyed to id-keyed sessions) and memory's
+  `migrateFrom`: they run whenever an unregistered workspace is
+  registered, not once.
+- `effort off` as `none`: a word a person types.
+- The wire action `loop_ctl` in `SchedReq`: engine and dund of different
+  builds speak it; renaming it would need the alias this pass removes.
+- The `lean` prompt-file and env names (`oldPromptNames`) and the
+  `lean`/legacy profile spellings: the one-profile branch's.
+- "plan item N" comments: they cite measurements, and CLAUDE.md maps them
+  to `git show cb0e5bd:plan/plan.md`.
+- The built-in tool groups in `/mcp` (`harness/builtins.go`) name the
+  legacy profile's tools (exec, file_*, agent, loop_ctl): dead in the
+  default profile, but a feature's removal, not a shim's; an aw4 issue.
