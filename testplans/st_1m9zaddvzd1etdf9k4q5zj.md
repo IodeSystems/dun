@@ -37,3 +37,27 @@ for p in $(jobs -p); do wait "$p" || rc=1; done
 echo "concurrent exit=$rc"
 exit 0
 ```
+
+Reproduce the landing refusal's internal/dund failure: four concurrent `go test ./internal/dund/` runs stand in for the landing harness's CPU contention (it ran 3204 tests side by side). The block fails when a run fails under load, naming the failing tests.
+
+```sh produces=summary.txt inputs=internal/dund/schedule.go,internal/dund/schedule_test.go
+mkdir -p "$OUT"
+pids=""
+for i in 1 2 3 4; do
+  go test -count=1 -timeout 5m ./internal/dund/ > "$OUT/dund-load-$i.log" 2>&1 &
+  pids="$pids $!"
+done
+status=0
+for pid in $pids; do
+  wait "$pid" || status=1
+done
+grep -h -- '--- FAIL' "$OUT"/dund-load-*.log > "$OUT/flakes.txt" 2>/dev/null || true
+[ -s "$OUT/flakes.txt" ] && status=1
+if [ "$status" -ne 0 ]; then
+  { echo "FAILURES under 4-way concurrent load:"; cat "$OUT/flakes.txt"; } > "$OUT/summary.txt"
+else
+  echo "no failures under 4-way concurrent load" > "$OUT/summary.txt"
+fi
+cat "$OUT/summary.txt"
+exit "$status"
+```
