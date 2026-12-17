@@ -38,6 +38,7 @@ func TestExtensionsDoNotShadowCommands(t *testing.T) {
 		}
 	}
 	type call struct{ kind, a, b string }
+	const planUsage = "usage: /plan [mode on|off | approve | tell <id> <text> | clear | unarchive | summary | spawn <plan.md> [--folder <dir>] [--model <m>] [--profile <p>]] (the plan's content changes in its file, $DUN_PLAN)"
 	var calls []call
 	r := slashRoutes{exts: exts,
 		server:  func(a, b string) { calls = append(calls, call{"server", a, b}) },
@@ -52,9 +53,9 @@ func TestExtensionsDoNotShadowCommands(t *testing.T) {
 		"plan":                             {"control", "plan", "view"},
 		"plan mode ON":                     {"control", "plan", "mode ON"},
 		"plan approve":                     {"control", "plan", "approve"},
-		"plan edit 2 title Fix The Parser": {"control", "plan", "edit 2 title Fix The Parser"},
-		"plan drop 3 not needed":           {"control", "plan", "drop 3 not needed"},
-		"plan frob":                        {"reply", "usage: /plan [mode on|off | approve | edit <id> title|details <text> | drop <id> [why] | clear | unarchive | summary | spawn <plan.md> [--folder <dir>] [--model <m>] [--profile <p>]]", ""},
+		"plan tell 2 Fix The Parser first": {"control", "plan", "tell 2 Fix The Parser first"},
+		"plan edit 2 title Fix The Parser": {"reply", planUsage, ""},
+		"plan frob":                        {"reply", planUsage, ""},
 		"plan summary":                     {"control", "plan", "summary"},
 		"plan spawn Site/Plan.md --folder ../Site": {"control", "plan", "spawn Site/Plan.md --folder ../Site"},
 		"journal":        {"control", "journal", ""},

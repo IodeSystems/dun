@@ -12,13 +12,12 @@ import (
 // an import, once per unchanged step.
 func Test_PlanCheckWarns(t *testing.T) {
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
-	tok := h.control.token
-	out, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "a", "done_when": "go test ./parser passes"})
+	out, msg := planDo(t, h, "plan.add", map[string]any{"title": "a", "done_when": "go test ./parser passes"})
 	if msg != "" || !strings.Contains(out, "Plan check") || !strings.Contains(out, "write `go test ./parser` in backticks") {
 		t.Errorf("add: %q %q", out, msg)
 	}
 	// a backticked command is quiet
-	if out, _ := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "b", "done_when": "`go test ./x` passes"}); strings.Contains(out, "Plan check") {
+	if out, _ := planDo(t, h, "plan.add", map[string]any{"title": "b", "done_when": "`go test ./x` passes"}); strings.Contains(out, "Plan check") {
 		t.Errorf("good check warned: %q", out)
 	}
 	// the same unchanged step is not warned about again; a changed one is
@@ -43,7 +42,7 @@ func Test_PlanCheckImport(t *testing.T) {
 
 func Test_PlanAddFilesRisks(t *testing.T) {
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "a", "done_when": "`go test`", "files": []string{"a.go", " pkg/"}, "risks": "slow  build"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "a", "done_when": "`go test`", "files": []string{"a.go", " pkg/"}, "risks": "slow  build"}); msg != "" {
 		t.Fatal(msg)
 	}
 	n := h.currentPlan().Get("1")

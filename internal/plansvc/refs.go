@@ -29,7 +29,7 @@ type Refs interface {
 
 // ErrNoRefs refuses a need on another plan where nothing knows other plans.
 var ErrNoRefs = errors.New("a need on another plan's step needs a host that knows the other plans (dund, or the ACP gateway's task service), and this one has none: " +
-	"block the step instead (dunctl plan block N --reason \"…\" --blocked-by \"<what it waits on>\")")
+	"block the step instead ([!] with reason: and blocked by: <what it waits on>)")
 
 // CheckRefs is a change from stored to next as refs sees it: when a need
 // changed, or one on another plan is not resolved yet, refs resolves next
@@ -54,7 +54,7 @@ func CheckRefs(ctx context.Context, refs Refs, plan string, stored, next *taskgr
 }
 
 // NeedsOn adds needs on other plans' steps to step id ("<plan>#<step>"
-// each; its own needs stay): `dunctl plan needs N --on <plan>#<step>`.
+// each; its own needs stay): a task create --for.
 func (v Verbs) NeedsOn(ctx context.Context, id string, on []string) (string, error) {
 	err := v.Plan.Edit(ctx, func(pl *taskgraph.Graph) error {
 		return planfile.AddXNeeds(pl, id, on)

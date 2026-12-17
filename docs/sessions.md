@@ -214,11 +214,25 @@ them (the gateway: one notice, once for the same errors; dun's engine
 refuses its own write tool's edit at once, with the lines, and puts back a
 bad bash edit with the problems in the call's result).
 
-Who uses what: the model adds, changes, starts (`[ ]` to `[>]`), blocks
-(`[!]`), closes (`[x]`), drops (`[-]`) and reopens steps by editing the
-file; dun's engine makes a close, drop or reopen through the verbs once the
-rest of the edit is kept, so their checks and records are the verbs' own
-(`dunctl plan close|drop|reopen` stay as shortcuts). Sub-agents start only
+Editing the file is the one way to change a plan's content (Carl,
+2026-12-17, docs/decisions.md "One way to change a plan"): the model adds,
+changes, starts (`[ ]` to `[>]`), blocks (`[!]`), closes (`[x]`), drops
+(`[-]`), reopens (`[x]` to `[ ]` with `reason:`), sets needs and asks the
+person (`ask:` on a step blocked by you) by editing it. There is no
+`dunctl plan add|start|close|block|drop|needs|reopen|ask`, no `/plan
+edit|drop`, and no tool that changes a step. dun's engine makes a close,
+drop or reopen through plansvc's verbs once the rest of the edit is kept
+(`runMoves`), so their checks and records are the verbs' own: a close runs
+its done-when check (up to `DUN_CHECK_TIMEOUT`, default 5m, killed when the
+call that made the edit ends) and a failing one leaves the step open, said
+in the call's result; an owned plan's root waits on the root rule; a closed step's
+child is released; a reopen goes back to a sub-agent with its previous
+report. A start is the model's own step (`startByModel`: a step dun gave it
+goes back to todo); under conduct a start of a todo step is refused
+(`EditOpts.NoStart`). An ask's material (its options, document, images) is
+checked before the save is kept, and dund keeps the ask after. What is left
+of `dunctl plan` does what an edit cannot: show, import, spawn, result,
+go, set-agent-max, and an ask's discussion's answer. Sub-agents start only
 with `dunctl plan go` or `dunctl agent run --step N`. `owner:` is dun's (a
 file edit may not write `owner: child N`), and `effort:` picks a child's
 tier when a child starts: writing either starts nothing.
@@ -252,19 +266,19 @@ step, account on done, reason on blocked and dropped, a step never deleted
 (dropped instead), replaces names another step, effort one of the three, a
 heading or a field in the format.
 
-Every write through `write` or `dunctl plan` is checked against the last valid
+Every write through `write` is checked against the last valid
 plan before it is saved (CheckText); a refused one leaves the file as it was. A change
 made around them (bash, a job, a child) is checked after each tool call and
 as each turn begins: one that validates is the plan; one that does not is put
 back to the last valid plan, and the call's result (or the turn's aside) says
 so with the problems.
 
-A text's status changes are held to the same moves as `dunctl plan`
+A text's status changes are held to the verbs' moves
 (`planfile.Transitions`): taskgraph's `Validate` checks a text's shape only,
 so dun replays each changed step through `SetStatus` on a copy of the plan.
 A `[>]` or `[x]` on a step whose needs are open is refused with the CLI's
 words ("step 2 cannot start: needs 1 (todo)"); todo to `[x]` starts the step
-first, as `dunctl plan close` does; done to `[>]` has no edge. The order of
+first; done to `[>]` has no edge. The order of
 the steps in the text does not matter.
 
 The form, the parser, the canonical text and the rules are agentkit's
@@ -288,8 +302,15 @@ lists the errors in its contents block), when `plansvc.CheckText` finds:
 - a step blocked by you (`blocked by: you`) with no `ask:`, an ask's fields
   on a step that is not, or options that make no choice;
 - an answer (`Answer from you …`) written by anyone but the person;
+- an ask whose material is wrong (one option, a `recommend:` naming none,
+  `picks:` of one image or a non-image, a `doc:` that is not text or is
+  outside the folder and plan dir), checked before the save is kept;
+- under conductor mode, the main session's `[>]` on a todo step
+  (`EditOpts.NoStart`; a blocked one it may start);
 - a change of the status or the `owner:` line of a `[>]` step a sub-agent
-  works (`owner: child N`), an `owner: child N` line dun did not set, or a
+  works (`owner: child N`), but for the main session's close, drop or
+  send-back (`[ ]` with `reason:`), which the verbs then make; an
+  `owner: child N` line dun did not set, or a
   change of a `[>]` step's agent, effort or isolation (close or drop it
   first);
 - a sub-agent's edit of anything but the details (the text under the
@@ -298,11 +319,14 @@ lists the errors in its contents block), when `plansvc.CheckText` finds:
 - a change of one of dun's fields (below): a `result:` line, or the account
   of a done step.
 
+A step that leaves `[!]` in a save drops its `blocked by:`, `ready when:`
+and ask fields (the editor need not delete them), and the file is written
+from the plan.
+
 ### Dun's fields
 
 Some values in the file are dun's: `result:` (the path of a sub-agent's
-report, set when it is saved), the `account:` of a done step (`dunctl plan
-close`), `owner: child N` (the conductor, `dunctl agent`), and the notes a
+report, set when it is saved), the `account:` of a done step (its close), `owner: child N` (the conductor, `dunctl agent`), and the notes a
 join puts in a dependent step's body (a paragraph starting "Note from step
 N"). ClosedAt and ClosedBy are not in the file and are kept from the store.
 A text that leaves one of them out keeps it (`planfile.Keep`, before the
@@ -320,7 +344,7 @@ cannot save an older text over a newer store.
 
 Each step has a rev in the store (`Node.Meta["rev"]`, not in the file): the
 plan's rev at which its section last changed, by any writer (write, bash,
-`dunctl plan`, a join's note, a report's result line). The plan's rev is the
+dun's own edits, a join's note, a report's result line). The plan's rev is the
 largest step rev; the file shows it in one comment line after the header,
 `<!-- rev 7: … -->` (one line for the plan, not one per step: less noise in
 a file the model reads whole). dun sets that line on every save, so a text
@@ -341,10 +365,7 @@ rev.
 ## Commands (through bash)
 
 ```
-dunctl plan add "<title>" --effort 1.0-3.9|low|medium|high|… --needs 1,2 --done-when '`<command>` <check>' [--files a.go,pkg/] [--risks "<risk>"] [--skills <name>[,<name>]] [--report "<what to report>"] [< body.md|--note "<text>"]
-dunctl plan start N | close N --account "…" | block N --reason "…" | drop N --reason "…" | show [N]
-dunctl plan needs N --set 1,3|none      (replace step N's needs)
-dunctl plan import [<file>] [--replace] | result [--path <file>] | reopen N --reason "…"
+dunctl plan show [N] | import [<file>] [--replace] | result [--path <file>]
 dunctl plan go [--dry]                  (every step that can go, to a sub-agent; --dry: the list only)
 dunctl plan set-agent-max [n]           (agents.max for this session, as /limits agents; no n: show it)
 dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-3.9|low|medium|high|…] [--skill <name>[,<name>]] | tell N "<msg>" | stop N | ls
@@ -359,23 +380,12 @@ dunctl ask "<question>" --option A [--detail "<tradeoff>"] --option B [--detail 
 dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
 ```
 
-`close N` on a todo step starts it, then closes it (its needs must be
-done, and it still takes `--account`); a step a child owns is refused.
-`close N` runs done when's command and bounds it: 5 minutes by default
-(`--check-timeout 10m` or `DUN_CHECK_TIMEOUT` for one close or all), then
-the check is killed, the step stays open, and the refusal names the command
-and the time. A check runs under the call: the client leaving kills it, and
-a second close of a step whose check is running waits on that one. Do not
-wrap close in `timeout`; it prints a line to stderr every 30s while it waits.
-Before the check it says on stderr what it runs (`running step N's
-done-when: `<command>` (up to 5m; do not run it yourself too)`, from
-`plan.check_command`): a close once ran a check for minutes with no word of
-it, and the agent ran the same command beside it, a server on one fixed
-port. A close killed by a signal (`timeout`'s TERM, ^C) says so and exits
-143: the check is killed and the step stays open, where it once exited 0
-with nothing printed. The plan board (`[plan] plan: …`) is not queued again
-when it says what the last one said: one turn got nine identical boards.
-`block N` works from todo as from doing.
+A close is a `[x]` with `account:` in the plan file ("The file is the
+interface" above); a check runs under the call that made the edit, and a
+second close of a step whose check is running waits on that one (single
+flight). `[!]` works from todo as from doing. A model that runs a removed
+verb (`dunctl plan add`) gets `dunctl plan --help`, which starts with the
+file's forms (`ctl.PlanFileNote`).
 
 `dunctl` is dun's binary run by that name (argv[0]'s base name): then it
 is these commands only, and the root `dun` command has none of them.
@@ -446,10 +456,9 @@ per row and a `worn:` line in the engine's text), the TUI's `/skill drop ` compl
 
 **A plan step's skills** (`skills: a, b`, docs/plan-format.md): `dunctl plan go`, conduct
 and `dunctl agent run --step N` start the step's sub-agent wearing them, the step's first,
-then the run's `--skill`; `plan go --dry` names them. `dunctl plan add --skills a,b`
-refuses a name that is not a skill in reach, off, or the user's own, and adds nothing; a
-field written into the file (an edit, `plan import`) is not refused but warned in the Plan
-check, and a dispatch of that step is refused with the same reason until it is fixed or
+then the run's `--skill`; `plan go --dry` names them. A name that is not a skill in
+reach, off, or the user's own, written into the file (an edit, `plan import`), is not
+refused but warned in the Plan check, and a dispatch of that step is refused with the same reason until it is fixed or
 the skill is on. The main agent working the step wears nothing for it.
 
 #### Skill extraction
@@ -1051,11 +1060,11 @@ instead. Off with `DUN_PLAN_HANDOFF=0`.
 "One level of sub-agents; limits with defaults".)
 
 - **One level.** A child does not start children or add steps. Its
-  `dunctl agent run` and `dunctl plan add` (every parent verb) are refused:
-  "a sub-agent does not launch sub-agents … Write a sub-plan instead: break
-  your step into steps in its details … Work that needs another agent goes in
-  your report as proposed plan steps (a title, effort and done when for each);
-  your parent adds them (dunctl plan add …) and runs them." Checked on the socket, in the default-profile run and in every
+  `dunctl agent run` and every parent verb are refused, and its plan file
+  edit may change only its own step's details:
+  "sub-agents are one level: … Propose the split as plan steps in your result
+  (a title, effort and done when for each); your parent adds them to its
+  plan file and runs them." Checked on the socket, in the default-profile run and in every
   spawn (`spawnAgentFor`, the legacy agent call), not only by the child's
   tool set. A child edits only the details of its own step (Refused edits).
 - **agents.max** (default 2; `DUN_AGENTS_MAX`, config `nudges.agents.max`,
@@ -1132,8 +1141,7 @@ level on that tier's model: `.0` thinking off (Carl 2026-12-09), `.1` its
 lowest level and `.9` its highest. A model that cannot turn thinking off
 takes `.0` as its lowest level, and `/effort`'s rows say so (`.0: low on m
 (it cannot turn thinking off: .0 is its lowest level)`). It is the only
-effort language of a step's `effort:`, `dunctl plan add
---effort`, `dunctl agent run --effort`, plan go and conduct. Words are named
+effort language of a step's `effort:`, `dunctl agent run --effort`, plan go and conduct. Words are named
 points on it:
 
 | word | point | word | point |
@@ -1307,7 +1315,7 @@ change (an add, a status change, a hand-off, a stop, a kept write or bash
 edit of the file), when the parent has no `[>]` step of its own, dun gives it
 the next ready step: the first in plan order that is todo, has its needs
 done and is not a child's (`planfile.Next`). It is marked `[>]` with `owner:
-parent` through the same validated path as `dunctl plan start`, and the model
+parent` through the same validated path as a `[>]` written in the file, and the model
 hears it once, with its next tool result:
 
 ```
@@ -1325,16 +1333,14 @@ and the parent closes their steps; dun never closes a step.
 
 Stuck steps (`planfile.StuckSteps`), said once per change after every plan
 change: a step whose need is dropped or blocked can never be ready —
-`[plan] step N waits on dropped step M: change its needs (dunctl plan needs N
---set …) or drop it.`; a `[>]` step whose need was reopened (done to todo,
+`[plan] step N waits on dropped step M: change step N's needs: or drop it.`; a `[>]` step whose need was reopened (done to todo,
 which taskgraph allows) — `[plan] child K works step N, but its need M was
 reopened (todo): …`. With nothing ready and no child working, the notice is
 `[plan] nothing is ready.` followed by those lines.
 
-The model's choice wins: `dunctl plan start M` takes M, and a step dun gave
-goes back to todo; a step the model started (or marked `[>]` by hand) is
-never moved off. `dunctl plan start` on the step dun gave is taking it (no
-error). A hand-off (`dunctl agent run --step N` of the parent's step) frees
+The model's choice wins: a `[>]` on M in the file takes M, and a step dun
+gave goes back to todo; a step the model started is never moved off. The
+step dun gave is the model's to work as it is. A hand-off (`dunctl agent run --step N` of the parent's step) frees
 the parent, which then advances to the next ready step that does not need
 the child's.
 
@@ -1346,22 +1352,22 @@ recommends `here` (a control arm in which the main session executes every
 step). Conduct is unaffected.
 
 The plan check (planfile.Lint, docs/plan-format.md "Warnings") warns, never
-refuses, at `plan add`, plan file writes and import: no done when, prose only,
+refuses, at plan file writes and import: no done when, prose only,
 vague, existence-only, marker or self-attested checks; each once per unchanged
 step.
 
 Done when is a `command` in backticks (single-quoted in bash, else the shell
-runs it): the examples in the prompt and in `dunctl plan add --help` show it,
+runs it): the examples in the plan file's header show it,
 and one prompt line says "a command in backticks that fails until the step is
 done; test behaviour, not that a file exists". Self-written plans had none
 (0 of 52 done-whens), so no close was ever checked.
 
-When the main session closes a step (`dunctl plan close N`) and its done when
+When the main session closes a step (`[x]` in the file) and its done when
 has a `command`, dun runs it as a conductor join does, records it (the step's
 `check`, a `plan_step` `join` event with exit, ok and output tail), and a
 failing check refuses the close: the step stays open and the answer says why
 and to fix and close again, or block it. (Refused, not just warned: the
-close is the model's claim that done when holds. `dunctl plan block` is the
+close is the model's claim that done when holds. A block (`[!]`) is the
 way out of a check that cannot pass.) A step with no command, or with conduct
 on (its join ran), is not checked again. Events: `plan_advance {step, recommend: handoff|here, text}` on
 every assignment.
@@ -1382,8 +1388,8 @@ closing JSON block (`files_changed`, `deviations`).
 Conductor (`--conduct`, `DUN_CONDUCT=1`; the `conduct` entry of the nudge
 registry, its knob `max` = `DUN_CONDUCT_MAX`): auto-advance gives no step to
 the parent; every ready step goes to a sub-agent (the `agent run --step`
-path), and `dunctl plan start` of a todo step is refused (a blocked one is
-the parent's to decide). A run's end is joined in stages (merge,
+path), and a `[>]` written on a todo step is refused (`EditOpts.NoStart`;
+a blocked one is the parent's to decide). A run's end is joined in stages (merge,
 conformance, deviations), and the report reaches the parent with the join;
 the parent closes or reopens. A join in flight counts as a child working
 for a driver with no person (`ChildrenRunning`). The prompt has one more
@@ -1458,7 +1464,7 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P] [--budget
   command is the person's, the model has only dunctl.
 - **It runs to completion.** `/until plan` keeps it starting turns until
   no step is ready or under way; the stall stop and the turn cap still
-  apply. The owner closes its own steps with `dunctl plan close` when
+  apply. The owner closes its own steps (`[x]` in its plan file) when
   their checks pass, as any session does (Carl 2026-12-16, decisions.md
   "Plan owners close their own plans"): no originator confirms.
 - **It tells the originator** (`plan_report`, `plansvc.Report` through the
@@ -1498,8 +1504,8 @@ cover them.
   plan of its own (`plansvc.DelegatedPlan`): `# Plan: <title>`, one step
   `1` with the title, the done-when (default: the person approves the
   account of what was done) and the body. The owner may break it into
-  steps: `plan add` each and give step 1 their ids as its needs, so it
-  closes last. The line then names the owner (`delegate: <owner>`), and
+  steps (new sections in its plan file) and give step 1 their ids as
+  its needs, so it closes last. The line then names the owner (`delegate: <owner>`), and
   step N needs the owner's step 1 ("Plans that need other plans" below).
   The step is checked first (it exists, it is open, the session has dund);
   an owner made whose need could not be added says so. A change of the
@@ -1513,8 +1519,8 @@ cover them.
   `engineHost.Refuse`, and `plansvc.Service.Guard` for a gateway's plans)
   until the step's body holds the person's approval, an approve ask's
   answer (`Answer from you (asked …): you approved …`). The owner writes
-  its account to a file and asks: `dunctl plan ask 1 "Is this done?" --doc
-  account.md`. Deeper steps close on the owner's account.
+  its account to a file and asks on step 1: `[!]`, `blocked by: you`, `ask: Is this done?`,
+  `doc: account.md`. Deeper steps close on the owner's account.
 - **Tracked steps.** A step with `track: <title>`, or a delegated one, is
   listed on its own: `plan_list`'s `OpenPlan.Tracked`, the desk's
   `tracked` rows on `/plans`, the gateway's `overview.md`. Each has its
@@ -1558,16 +1564,17 @@ that plans can depend on external plan nodes." `internal/planfile/xneeds.go`,
 - **The ratchet.** The other step dropped, or its plan closed or deleted
   without it: the need is lost and the dependent step is blocked for a
   decision (`blocked by` the need, with the reason), its owner told: change
-  its needs (`dunctl plan needs N --set …`) or drop it. The other step
+  its `needs:` or drop it. The other step
   reopened after the dependent used it: the need waits again, the owner is
   told, its own done steps stay done, and it decides. A met need stays met
   when its plan is deleted after.
 - **Cycles** are checked on the union of the plans' graphs, when a need is
-  added (`plan add`, `plan needs`), imported or spawned, and refused with
+  written in a plan file, imported or spawned, and refused with
   the cycle named.
 - **Where it is resolved.** The engine has no view of other plans; it asks
-  dund (the peer op `plan_refs`, `harness.PlanRefsLink`). A verb asks
-  before it takes the plan's lock, so its answer refuses a bad need. A
+  dund (the peer op `plan_refs`, `harness.PlanRefsLink`). dun's own edit
+  (`task create --for`) asks before it takes the plan's lock, so its
+  answer refuses a bad need. A
   need written in the file, by bash, or in an imported plan is kept as
   written and resolved after, off the lock (the command reader that runs
   an import also reads dund's answers): a bad one is taken out with a
@@ -1635,32 +1642,36 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
 and 3. The store and the answer's flow are `internal/plansvc/asks.go`;
 `internal/harness/planask.go`, `internal/dund/planasks.go`,
 `cmd/dun/planask.go`, `proto/planasks.go`.) A session that needs the
-person on a plan step asks on the step and keeps working; it does not hold
-its turn as `dunctl ask` does.
+person on a plan step asks on the step, in the plan file, and keeps
+working; it does not hold its turn as `dunctl ask` does. There is no
+`dunctl plan ask` (docs/decisions.md "One way to change a plan"):
 
 ```
-dunctl plan ask <step> "<question>" [--option X [--detail …]]… [--recommend X]
-        [--doc FILE] [--pick a.png,b.png] [--kind choose|approve|clarify] [--why "…"]
+## 5 [!] Landing hero
+reason: which hero
+blocked by: you · ask: Landing hero: pick one · picks: hero-a.png, hero-b.png · why: …
 ```
 
 - **Kinds**: the one ask's four (docs/decisions.md "One ask"), inferred
-  when `--kind` is not given: `choose` (`--option`s, `--recommend` one of
-  them, and the person may also answer in their own words; or `--pick`,
-  2 to 8 images, each one a real image; not both), `approve` (`--doc`,
+  when `kind:` is not given: `choose` (`options:`, `recommend:` one of
+  them, and the person may also answer in their own words; or `picks:`,
+  2 to 8 images, each one a real image; not both), `approve` (`doc:`,
   markdown or plain text, at most 256 KiB, read at the ask: the person
-  approves or rejects it), else `clarify` (with no readings, the person's
-  words only; with readings, below). `outbox` comes from a step's
-  `outbox:` field. The words of before 2026-12-17 still read: `answer` is
-  a choose, `text` a plain clarify (`proto.AskKind`), as `--kind`, in a
-  plan's `kind:` field, from an older engine, and in a stored ask, which
-  loads and answers as it did. `--why` is what the
+  approves or rejects it), else `clarify` (the person's words). `outbox`
+  comes from a step's `outbox:` field. The words of before 2026-12-17
+  still read: `answer` is a choose, `text` a plain clarify
+  (`proto.AskKind`), in a plan's `kind:` field, from an older engine, and
+  in a stored ask, which loads and answers as it did. `why:` is what the
   model weighed and what it recommends, shown with the ask so the person
-  can judge it without the chat (the help tells the model to always give
-  it). The files must be under the session's workspace or its plan dir;
-  dund checks again against what it knows of the session.
-- **The step** goes `[!]` with `blocked by: you` and `ready when: you
-  answer the ask`, its reason the question; the call returns at once
-  ("do not wait"). When dund cannot keep the ask the step is put back.
+  can judge it without the chat. The files must be under the session's
+  workspace or its plan dir; dund checks again against what it knows of
+  the session.
+- **The save** is checked first: an ask whose material is wrong (one
+  option, a recommend: that names none, a picks: of one image or a
+  non-image, a doc: that is not text or is outside the folder) refuses
+  the whole save, with the line, as the gateway's does. Once kept, dund
+  keeps the ask (`planFileAsk`); when dund cannot keep it, the write's
+  result says so and the step stays as written (saving it again retries).
 - **dund keeps it** (`<dund dir>/plan-asks.json`, one ask per session and
   step, a new one replacing the old), with a copy of the session's
   transcript as it was at the ask (`asks/<id>.transcript.jsonl`, for a
@@ -1692,8 +1703,9 @@ dunctl plan ask <step> "<question>" [--option X [--detail …]]… [--recommend 
   person's own words, or a route: asking the requester or someone named
   keeps the step blocked by them (`blocked by`, `ready when` their reply)
   and tells the owner to make the outbox text item to them.
-- **A sub-agent's ask is refused**, saying so: the step and the person
-  are its parent's. It reports the question in its result instead.
+- **A sub-agent writes no ask**: it edits only its own step's details, and
+  the step and the person are its parent's. It asks its parent
+  (`dunctl ask`) or reports the question in its result.
 
 ### Discussing an ask
 
@@ -1933,7 +1945,7 @@ against the default prompt's 2024 of the same config; tool definitions
 then about 3830 bytes against 13055, with no tool servers on either
 side); the plan rule
 (2026-12-01: edit the file, close/drop/reopen by verb, `dunctl plan go`,
-owner is dun's) added 132; the recap clause (below) 240. It and write's
+owner is dun's; 2026-12-17: the verbs went, the file is the one way) added 132; the recap clause (below) 240. It and write's
 description say that output is capped per reply, so a large file is a
 skeleton then `{old, new}` fills (Carl, 2026-11-27: a pilot write was cut
 at the cap after 312 s).

@@ -268,9 +268,9 @@ func CloseCheck(ctx context.Context, f *Flights, key string, r Runner, n *taskgr
 		msg += "\n" + OneLineTail(c.Output, 400)
 	}
 	if c.TimedOut {
-		return true, errors.New(msg + fmt.Sprintf("\nThe step stays open. Close again with `dunctl plan close %s --check-timeout 10m --account \"…\"`, or make done when's command faster or narrower (a single package, -run). Do not wrap close in `timeout`: dun bounds it.", id))
+		return true, errors.New(msg + "\nMake done when's command faster or narrower (a single package, -run), then close the step again.")
 	}
-	return true, errors.New(msg + fmt.Sprintf("\nFix it and close again, or dunctl plan block %s --reason \"…\" if the check cannot pass.", id))
+	return true, errors.New(msg + fmt.Sprintf("\nFix it and close it again, or block step %s ([!] with reason:) if the check cannot pass.", id))
 }
 
 // OneLineTail is s's last max bytes on one line.

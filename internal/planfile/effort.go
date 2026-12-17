@@ -71,7 +71,7 @@ func IsScaleWord(s string) bool {
 // scaleEfforts are every value ParseEffort takes but "": the words, the
 // integers and the 30 decimals. taskgraph checks a node's effort against
 // its Efforts list; dun widens it to the scale, so the plan file, plan_add
-// and dunctl plan add all take it.
+// and the plan file all take it.
 func scaleEfforts() []string {
 	out := []string{"lowest", "highest"}
 	for _, t := range scaleTiers {

@@ -107,7 +107,7 @@ func TestSkillWear_AgentRunSkill(t *testing.T) {
 	var notes []string
 	h, _ := harness(t, func(c *Config) { c.OnSkillNote = func(m string) { notes = append(notes, m) } })
 	tok := h.control.token
-	ctlCall(t, h, tok, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok"})
+	planDo(t, h, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok"})
 	if _, msg := ctlCall(t, h, tok, "agent.run", map[string]any{"step": "1", "skill": []string{"nope"}}); !strings.Contains(msg, `--skill nope: no skill "nope"`) {
 		t.Fatalf("unknown skill: %q", msg)
 	}
@@ -194,17 +194,8 @@ func TestSkillWear_PlanStepSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 	add := func(skills ...string) string {
-		_, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok", "skills": skills})
+		_, msg := planDo(t, h, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok", "skills": skills})
 		return msg
-	}
-	if msg := add("nope"); !strings.Contains(msg, `skills: no skill "nope"`) {
-		t.Errorf("unknown: %q", msg)
-	}
-	if msg := add("hidden"); !strings.Contains(msg, "skills: the skill hidden is switched off") {
-		t.Errorf("off: %q", msg)
-	}
-	if n := len(h.currentPlan().Nodes); n != 0 {
-		t.Fatalf("a refused step was added: %d", n)
 	}
 	if msg := add("tdd", " tdd"); msg != "" {
 		t.Fatalf("add: %q", msg)

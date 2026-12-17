@@ -113,7 +113,7 @@ func RootRule(n *taskgraph.Node) error {
 	}
 	return fmt.Errorf("step %s is your plan's root and stays open: its done when (%s) names no command, so the person judges it. "+
 		"Write your account of what was done to a file in your plan dir, then ask them to approve it: "+
-		"dunctl plan ask %s \"Is this done?\" --doc <file>. The step is blocked on them meanwhile; "+
+		"on step %s in $DUN_PLAN, [!] with blocked by: you, ask: Is this done?, doc: <file>. The step is blocked on them meanwhile; "+
 		"once they approve, close it with that account. Deeper steps close on your own account", n.ID, n.DoneWhen, n.ID)
 }
 

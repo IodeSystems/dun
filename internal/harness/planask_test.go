@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -65,11 +66,36 @@ func stepAskHarness(t *testing.T) (*Harness, string, *askLink) {
 	return h, ws, link
 }
 
-// dunctl plan ask blocks the step on the person and returns at once; the
-// kind follows from what is given, and the material is checked here.
+// askOn writes an ask on step id in the plan file, as the model does:
+// the step [!] blocked by you with ask: q and fields (more field lines,
+// "" none), through the write tool's path. The write's refusal, else what
+// its moves said.
+func askOn(t *testing.T, h *Harness, id, q, fields string) (string, error) {
+	t.Helper()
+	b, err := os.ReadFile(h.planPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := regexp.MustCompile(`(?m)^## ` + regexp.QuoteMeta(id) + ` \[.\] (.*)\n`)
+	m := head.FindStringSubmatch(string(b))
+	if m == nil {
+		t.Fatalf("no step %s in:\n%s", id, b)
+	}
+	lines := "## " + id + " [!] " + m[1] + "\nreason: " + q + "\nblocked by: you\nask: " + q + "\n"
+	if fields != "" {
+		lines += fields + "\n"
+	}
+	if err := h.planWrite(strings.Replace(string(b), m[0], lines, 1)); err != nil {
+		return "", err
+	}
+	return h.takeMoveNote(), nil
+}
+
+// An ask written in the plan file blocks the step on the person and the
+// write returns at once; the kind follows from the fields, and the
+// material is checked before the save is kept: a bad one refuses it.
 func TestPlanAsk_BlocksAndInfersTheKind(t *testing.T) {
 	h, ws, link := stepAskHarness(t)
-	tok := h.control.token
 	for _, f := range []string{"a.png", "b.png"} {
 		if err := os.WriteFile(filepath.Join(ws, f), pngBytes, 0o644); err != nil {
 			t.Fatal(err)
@@ -87,22 +113,18 @@ func TestPlanAsk_BlocksAndInfersTheKind(t *testing.T) {
 	}
 
 	for _, c := range []struct {
-		params map[string]any
-		want   string
+		id, q, fields string
+		want          string
 	}{
-		{map[string]any{"id": "1", "question": " "}, "a question"},
-		{map[string]any{"id": "9", "question": "q?"}, "no step 9"},
-		{map[string]any{"id": "1", "question": "Which?", "options": []string{"A"}, "recommend": "A"}, "at least two"},
-		{map[string]any{"id": "1", "question": "Which?", "options": []string{"A", "B"}}, "--recommend"},
-		{map[string]any{"id": "1", "question": "Pick", "picks": []string{"a.png"}}, "2 to 8 images"},
-		{map[string]any{"id": "1", "question": "Pick", "picks": []string{"a.png", outside}}, "outside this session's folder"},
-		{map[string]any{"id": "1", "question": "Pick", "picks": []string{"a.png", "mail.txt"}}, "not an image"},
-		{map[string]any{"id": "2", "question": "OK?", "doc": "a.png"}, "not text"},
-		{map[string]any{"id": "2", "question": "OK?", "kind": "approve"}, "--doc <file>"},
-		{map[string]any{"id": "2", "question": "Words?", "kind": "text", "options": []string{"A", "B"}}, "--option is not for a clarify ask"},
+		{"1", "Which?", "options: A\nrecommend: A", "at least two"},
+		{"1", "Which?", "options: A, B", "recommend:"},
+		{"1", "Pick", "picks: a.png", "2 to 8 images"},
+		{"1", "Pick", "picks: a.png, " + outside, "outside this session's folder"},
+		{"1", "Pick", "picks: a.png, mail.txt", "not an image"},
+		{"2", "OK?", "doc: a.png", "not text"},
 	} {
-		if _, msg := ctlCall(t, h, tok, "plan.ask", c.params); !strings.Contains(msg, c.want) {
-			t.Errorf("%v: %q, want %q", c.params, msg, c.want)
+		if _, err := askOn(t, h, c.id, c.q, c.fields); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s %q: %v, want %q", c.id, c.fields, err, c.want)
 		}
 	}
 	if n := len(link.got()); n != 0 {
@@ -112,19 +134,18 @@ func TestPlanAsk_BlocksAndInfersTheKind(t *testing.T) {
 		t.Fatalf("a refused ask blocked the step: %s", n.Status)
 	}
 
-	out, msg := ctlCall(t, h, tok, "plan.ask", map[string]any{"id": "1", "question": "Landing hero: pick one", "picks": []string{"a.png,b.png"}})
-	if msg != "" || !strings.Contains(out, "step 1 (choose: 2 images") || !strings.Contains(out, "do not wait") {
-		t.Fatalf("choose: %q %q", out, msg)
+	if out, err := askOn(t, h, "1", "Landing hero: pick one", "picks: a.png, b.png"); err != nil || out != "" {
+		t.Fatalf("choose: %q %v", out, err)
 	}
 	n := h.currentPlan().Get("1")
-	if n.Status != taskgraph.Blocked || n.Why != "Landing hero: pick one" || planfile.BlockedBy(n) != "you" || planfile.ReadyWhen(n) != planAskReadyWhen {
-		t.Fatalf("step 1: %s %q %q %q", n.Status, n.Why, planfile.BlockedBy(n), planfile.ReadyWhen(n))
+	if n.Status != taskgraph.Blocked || n.Why != "Landing hero: pick one" || planfile.BlockedBy(n) != "you" {
+		t.Fatalf("step 1: %s %q %q", n.Status, n.Why, planfile.BlockedBy(n))
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.ask", map[string]any{"id": "2", "question": "Send this?", "doc": "mail.txt"}); msg != "" {
-		t.Fatal(msg)
+	if _, err := askOn(t, h, "2", "Send this?", "doc: mail.txt"); err != nil {
+		t.Fatal(err)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.ask", map[string]any{"id": "3", "question": "Read these?", "doc": "notes.md"}); msg != "" {
-		t.Fatal(msg)
+	if _, err := askOn(t, h, "3", "Read these?", "doc: notes.md"); err != nil {
+		t.Fatal(err)
 	}
 	asks := link.got()
 	if len(asks) != 3 {
@@ -141,43 +162,26 @@ func TestPlanAsk_BlocksAndInfersTheKind(t *testing.T) {
 	if a := asks[2]; a.DocFormat != "markdown" {
 		t.Fatalf("a markdown doc: %+v", a)
 	}
-
-	// Closed, nothing waits on an answer.
-	if _, msg := ctlCall(t, h, tok, "plan.drop", map[string]any{"id": "3", "reason": "later"}); msg != "" {
-		t.Fatal(msg)
-	}
-	if _, msg := ctlCall(t, h, tok, "plan.ask", map[string]any{"id": "3", "question": "q?"}); !strings.Contains(msg, "is closed") {
-		t.Fatalf("closed: %q", msg)
-	}
 }
 
-// An answer ask carries its options, details and why; a text ask none. dund's
-// refusal leaves the step as it was.
+// An answer ask carries its options and why. dund's refusal is said, and
+// the step stays as written: the next save of it asks again.
 func TestPlanAsk_OptionsAndARefusal(t *testing.T) {
 	h, _, link := stepAskHarness(t)
-	tok := h.control.token
-	if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "2"}); msg != "" {
-		t.Fatal(msg)
-	}
-	if _, msg := ctlCall(t, h, tok, "plan.ask", map[string]any{"id": "1", "question": "Bless corrallm on hz?",
-		"options": []string{"Yes, bless it", "No, confirm per pick"}, "details": []string{"runs without asking", "each pick asks"},
-		"recommend": "Yes, bless it", "why": "  it runs unattended; I recommend blessing it "}); msg != "" {
-		t.Fatal(msg)
+	if _, err := askOn(t, h, "1", "Bless corrallm on hz?", "options: Yes bless it, No confirm per pick\nrecommend: Yes bless it\nwhy: it runs unattended; I recommend blessing it"); err != nil {
+		t.Fatal(err)
 	}
 	a := link.got()[0]
-	if a.Kind != proto.AskChoose || a.Recommend != "Yes, bless it" || a.Why != "it runs unattended; I recommend blessing it" ||
-		!slices.Equal(a.Options, []proto.StepAskOption{{Label: "Yes, bless it", Detail: "runs without asking"}, {Label: "No, confirm per pick", Detail: "each pick asks"}}) {
+	if a.Kind != proto.AskChoose || a.Recommend != "Yes bless it" || a.Why != "it runs unattended; I recommend blessing it" ||
+		!slices.Equal(a.Options, []proto.StepAskOption{{Label: "Yes bless it"}, {Label: "No confirm per pick"}}) {
 		t.Fatalf("answer ask: %+v", a)
 	}
 
 	link.mu.Lock()
 	link.err = errors.New("dund is gone")
 	link.mu.Unlock()
-	if _, msg := ctlCall(t, h, tok, "plan.ask", map[string]any{"id": "2", "question": "Words for the mail?"}); !strings.Contains(msg, "the step is as it was") {
-		t.Fatalf("refused: %q", msg)
-	}
-	if n := h.currentPlan().Get("2"); n.Status != taskgraph.Doing || planfile.BlockedBy(n) != "" {
-		t.Fatalf("step 2 after the refusal: %s %q", n.Status, planfile.BlockedBy(n))
+	if out, err := askOn(t, h, "2", "Words for the mail?", ""); err != nil || !strings.Contains(out, "was not kept (dund: dund is gone)") {
+		t.Fatalf("refused: %q %v", out, err)
 	}
 }
 
@@ -185,9 +189,8 @@ func TestPlanAsk_OptionsAndARefusal(t *testing.T) {
 // step's body and unblocks it; a text that drops the answer gets it back.
 func TestPlanAnswered_RecordsAndUnblocks(t *testing.T) {
 	h, _, _ := stepAskHarness(t)
-	tok := h.control.token
-	if _, msg := ctlCall(t, h, tok, "plan.ask", map[string]any{"id": "1", "question": "Which hero?"}); msg != "" {
-		t.Fatal(msg)
+	if _, err := askOn(t, h, "1", "Which hero?", ""); err != nil {
+		t.Fatal(err)
 	}
 	out := h.PlanAnswerCmd(`{"step":"1","line":"(asked \"Which hero?\"): you answered: the dark one."}`)
 	if out != "plan-answer: step 1 answered and unblocked" {
@@ -219,18 +222,18 @@ func TestPlanAnswered_RecordsAndUnblocks(t *testing.T) {
 	}
 }
 
-// No dund, no plan ask: it says what to do instead.
+// No dund: the ask is kept in the file, and the write says nothing keeps it.
 func TestPlanAsk_NeedsDund(t *testing.T) {
 	h, _ := harness(t)
 	if _, err := h.PlanImport(askPlan, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, msg := ctlCall(t, h, h.control.token, "plan.ask", map[string]any{"id": "1", "question": "q?"}); !strings.Contains(msg, "needs dund") {
-		t.Fatalf("%q", msg)
+	if out, err := askOn(t, h, "1", "q?", ""); err != nil || !strings.Contains(out, "this session runs without dund") {
+		t.Fatalf("%q %v", out, err)
 	}
 }
 
-// An ask written in the plan file reaches dund as dunctl plan ask's does:
+// An ask written in the plan file reaches dund:
 // an outbox item (its own ask) and a clarify ask, once each; a save that
 // leaves them as they are asks nothing again.
 func TestPlanFileAsk_OutboxAndClarifyReachDund(t *testing.T) {

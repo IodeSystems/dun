@@ -359,7 +359,7 @@ func (s *subAgent) stepReport(step string) string {
 // reportTail is how to close the step after a report (conduct says it
 // after the join instead).
 func reportTail(step string) string {
-	return "\nCheck it against done when, then close the step: dunctl plan close " + step + " --account \"…\" " +
+	return "\nCheck it against done when, then close the step: [x] with account: on step " + step + " in $DUN_PLAN " +
 		"(or dunctl agent tell " + step + " \"…\" for more; dunctl agent stop " + step + " ends the child)."
 }
 

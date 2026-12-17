@@ -24,7 +24,7 @@ func loopFireHarness(t *testing.T) (*Harness, *gateRunner) {
 func addSubStep(t *testing.T, h *Harness, title, files string) {
 	t.Helper()
 	p := map[string]any{"title": title, "effort": "low", "agent": "sub", "files": []string{files}, "done_when": "`true`"}
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", p); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", p); msg != "" {
 		t.Fatal(msg)
 	}
 }
@@ -66,7 +66,7 @@ func TestPlanLoopFire(t *testing.T) {
 	// --- plan <step>: that step's sub-agent, when the step is ready ---
 	h2, _ := loopFireHarness(t)
 	addSubStep(t, h2, "one", "a/")
-	if _, msg := ctlCall(t, h2, h2.control.token, "plan.add", map[string]any{
+	if _, msg := planDo(t, h2, "plan.add", map[string]any{
 		"title": "two", "effort": "low", "agent": "sub", "needs": []string{"1"}, "done_when": "`true`",
 	}); msg != "" {
 		t.Fatal(msg)
@@ -94,7 +94,7 @@ func TestPlanLoopFire(t *testing.T) {
 	if res := h2.LoopFire("9", ""); !res.Skipped || !strings.Contains(res.Why, "no step 9") {
 		t.Errorf("unknown step: %+v", res)
 	}
-	if _, msg := ctlCall(t, h2, h2.control.token, "plan.add", map[string]any{"title": "main", "done_when": "`true`"}); msg != "" {
+	if _, msg := planDo(t, h2, "plan.add", map[string]any{"title": "main", "done_when": "`true`"}); msg != "" {
 		t.Fatal(msg)
 	}
 	h2.notes()
@@ -293,7 +293,7 @@ func TestPlanLoopFire_MoveRefusedNotAsked(t *testing.T) {
 	a := &gateAsker{answer: modelperm.AllowOnce} // a yes, were it asked
 	h := gateParent(t, &built, a)
 	h.cfg.Tiers = []Tier{{Name: TierHigh, Provider: "local", Model: "big"}}
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{
+	if _, msg := planDo(t, h, "plan.add", map[string]any{
 		"title": "costly", "effort": "3", "agent": "sub", "files": []string{"a/"}, "done_when": "`true`",
 	}); msg != "" {
 		t.Fatal(msg)

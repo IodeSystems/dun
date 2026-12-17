@@ -12,7 +12,7 @@ import (
 func Test_PlanCheckNoLostSave(t *testing.T) {
 	h, _ := harness(t)
 	for _, ti := range []string{"one", "two"} {
-		ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": ti, "effort": "low", "done_when": "ok"})
+		planDo(t, h, "plan.add", map[string]any{"title": ti, "effort": "low", "done_when": "ok"})
 	}
 	var wg sync.WaitGroup
 	const n = 30

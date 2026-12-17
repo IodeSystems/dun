@@ -66,7 +66,7 @@ func depthRefusal() string {
 	return "a sub-agent does not launch sub-agents (one level: it is a session of its own, with a parent). " +
 		"Write a sub-plan instead: break your step into steps in its details (the text under its fields in $DUN_PLAN) and work them yourself. " +
 		"Work that needs another agent goes in your report as proposed plan steps (a title, effort and done when for each); " +
-		"your parent adds them (dunctl plan add …) and runs them"
+		"your parent adds them to its plan file and runs them"
 }
 
 // sessionLimits are /limits's values for this session, by "<entry>.<knob>"
@@ -172,7 +172,7 @@ func (h *Harness) heldLocked() (running, idle, held int) {
 func (h *Harness) heldRefusal(running, idle, held int) error {
 	return fmt.Errorf("agents.max: this session holds %d sub-agents (%d running, %d idle, %d queued or starting), the most it holds "+
 		"(2 × agents.max %d); an idle one keeps its context until it is ended. No new sub-agent starts or queues until one ends: "+
-		"close or drop a finished step (dunctl plan close N, or dunctl plan drop N --reason \"…\"; its child is dismissed), "+
+		"close or drop a finished step ([x] with account:, or [-] with reason:, on the step in $DUN_PLAN; its child is dismissed), "+
 		"or dunctl agent stop N ends a step's child. Or do the work here; the user can raise the limit (/limits agents <n>)",
 		held, running, idle, held-running-idle, h.agentsMax())
 }

@@ -3,7 +3,7 @@ package proto
 import "encoding/json"
 
 // Asks attached to a plan step (docs/sessions.md "Asks on plan steps"; aw4
-// i_1ma0ssd3ea1nmnc05gctdc). `dunctl plan ask <step> "<question>"` blocks
+// i_1ma0ssd3ea1nmnc05gctdc). An ask: on a step of the plan file blocks
 // the step on the person and hands the ask to dund (peer op "plan_ask"),
 // which keeps it, keyed by session and step, until the person answers it
 // from a client (PlanAnswer) or it is cancelled: its step leaves [!]

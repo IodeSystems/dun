@@ -15,7 +15,7 @@ import (
 func guardPlan(t *testing.T) *Harness {
 	h, _ := harness(t)
 	for _, ti := range []string{"one", "two"} {
-		if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": ti, "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
+		if _, msg := planDo(t, h, "plan.add", map[string]any{"title": ti, "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -53,7 +53,7 @@ func status(h *Harness, id string) taskgraph.Status { return h.currentPlan().Get
 func Test_FileEditStatusByVerbs(t *testing.T) {
 	h := guardPlan(t)
 	path := h.planPath()
-	ctlCall(t, h, h.control.token, "plan.start", map[string]any{"id": "1"})
+	planDo(t, h, "plan.start", map[string]any{"id": "1"})
 	// write: whole file, a close with its account and a rename.
 	b, _ := os.ReadFile(path)
 	text := strings.Replace(string(b), "## 1 [>] one", "## 1 [x] one\naccount: done", 1)
@@ -80,7 +80,7 @@ func Test_FileEditStatusByVerbs(t *testing.T) {
 		t.Errorf("step 1 %s", status(h, "1"))
 	}
 	// bash: a close of a new step, made by the verbs after the edit.
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "three", "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "three", "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
 	out := bash(t, h, "sed -i 's/^## 3 \\[.\\] three/## 3 [x] three\\naccount: ok/' "+path, "Step 3 is [x] done")
@@ -108,7 +108,8 @@ func childOn(t *testing.T, h *Harness) *Harness {
 	return sa.h
 }
 
-// S2: a [>] step a child owns: status and owner are dun's.
+// S2: a [>] step a child owns: status and owner are dun's, but for a
+// close, a drop or a send-back with a reason (plansvc's guard).
 func Test_ChildOwnedStepFileEditRefused(t *testing.T) {
 	h := guardPlan(t)
 	childOn(t, h)
@@ -118,11 +119,11 @@ func Test_ChildOwnedStepFileEditRefused(t *testing.T) {
 	}
 	for name, edit := range map[string][2]string{
 		"owner":  {"owner: child 1", "owner: parent"},
-		"status": {"## 1 [>] one", "## 1 [-] one\nreason: x"},
+		"status": {"## 1 [>] one", "## 1 [!] one\nreason: x"},
 		"todo":   {"## 1 [>] one", "## 1 [ ] one"},
 	} {
 		out := fileCall(t, h, "write", map[string]any{"path": path, "old": edit[0], "new": edit[1]})
-		if !strings.Contains(out, "child 1 works it") && !strings.Contains(out, "dunctl plan drop") {
+		if !strings.Contains(out, "child 1 works it") {
 			t.Errorf("%s: %s", name, out)
 		}
 	}
@@ -207,7 +208,7 @@ func Test_PendingFileEditAttributed(t *testing.T) {
 	}
 	// the root's edit, then a dunctl plan change: the edit is kept.
 	edit(two(h), two(h)+" b")
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "three", "effort": "low", "done_when": "ok"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "three", "effort": "low", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if ti := h.currentPlan().Get("2").Title; ti != "two b" {

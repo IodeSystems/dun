@@ -27,7 +27,7 @@ func runningChild(t *testing.T) (h *Harness, release chan struct{}, second *[]ll
 	}}
 	h, _ = harness(t, func(c *Config) { c.Client = client })
 	for _, ti := range []string{"one", "two"} {
-		if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": ti, "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
+		if _, msg := planDo(t, h, "plan.add", map[string]any{"title": ti, "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -163,7 +163,7 @@ func Test_PlanTellReachesChild(t *testing.T) {
 func Test_DelegatedContractToldToTask(t *testing.T) {
 	link := &fakePeers{}
 	h, _ := harness(t, func(c *Config) { c.Peers = link })
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "hero", "effort": "low", "done_when": "ok"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "hero", "effort": "low", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if err := h.planEdit(func(g *taskgraph.Graph) error {

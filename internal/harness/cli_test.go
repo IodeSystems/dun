@@ -46,17 +46,21 @@ func withDun(t *testing.T) func(*Config) {
 func Test_CLIThroughBash_Host(t *testing.T) {
 	parallel(t)
 	h, _ := harness(t, withDun(t))
-	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl plan add "build it" --effort low --done-when "make passes" && ` +
-		`dunctl plan start 1 && dunctl plan show && dunctl plan --help | head -2 && dunctl plan close 1 --account "it passed" && dunctl plan show 1`})
-	for _, want := range []string{"Added step 1 [ ] build it.", "Step 1 is [>] doing.", "1 [>] build it · effort: low",
-		"The plan is the file $DUN_PLAN", "dunctl plan add \"<title>\"", "Step 1 is [x] done.", "account: it passed"} {
+	// The plan changes in the file (a bash edit, checked as the call ends or
+	// as dunctl runs); dunctl shows it, and a removed verb answers with the
+	// file's forms.
+	out := fileCall(t, h, "bash", map[string]any{"command": `printf '\n## 1 [ ] build it\neffort: low\ndone when: make passes\n' >> "$DUN_PLAN" && ` +
+		`dunctl plan show && dunctl plan --help | head -2; dunctl plan add "two"; echo code=$?; ` +
+		`sed -i 's/^## 1 \[.\] build it$/## 1 [x] build it\naccount: it passed/' "$DUN_PLAN" && dunctl plan show 1`})
+	for _, want := range []string{"1 [>] build it · effort: low", "The plan is the file $DUN_PLAN", `no verb "add"`, "code=2",
+		"Step 1 is [x] done.", "account: it passed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
 	}
-	out = fileCall(t, h, "bash", map[string]any{"command": `echo "the body" | dunctl plan add "two" --needs 1 --done-when x; dunctl plan show 2; dunctl ask "q"; echo code=$?`})
-	if !strings.Contains(out, "the body") || !strings.Contains(out, "non-interactive") || !strings.Contains(out, "code=1") {
-		t.Errorf("body from stdin, ask from the root:\n%s", out)
+	out = fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q"; echo code=$?`})
+	if !strings.Contains(out, "non-interactive") || !strings.Contains(out, "code=1") {
+		t.Errorf("ask from the root:\n%s", out)
 	}
 	out = fileCall(t, h, "bash", map[string]any{"command": `DUN_SESSION_TOKEN=nope dunctl plan show; echo code=$?`})
 	if !strings.Contains(out, "not allowed") || !strings.Contains(out, "code=1") {
@@ -90,8 +94,8 @@ func Test_CLIThroughBash_Docker(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	out := fileCall(t, h, "bash", map[string]any{"command": `id -u; test -S "$DUN_CTL" && echo sock; test -w "$DUN_PLAN" && echo planw; dunctl plan add "in a box" --done-when "it runs" && dunctl plan show`, "timeout": 60})
-	if !strings.Contains(out, strconv.Itoa(os.Getuid())) || !strings.Contains(out, "sock") || !strings.Contains(out, "Added step 1 [ ] in a box.") ||
+	out := fileCall(t, h, "bash", map[string]any{"command": `id -u; test -S "$DUN_CTL" && echo sock; test -w "$DUN_PLAN" && echo planw; printf '\n## 1 [ ] in a box\ndone when: it runs\n' >> "$DUN_PLAN" && dunctl plan show`, "timeout": 60})
+	if !strings.Contains(out, strconv.Itoa(os.Getuid())) || !strings.Contains(out, "sock") ||
 		!strings.Contains(out, "planw") || !strings.Contains(out, "1 [>] in a box") {
 		t.Errorf("in the container:\n%s", out)
 	}

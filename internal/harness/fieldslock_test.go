@@ -14,14 +14,16 @@ import (
 )
 
 func TestPlanFields_LockedWhileDoing(t *testing.T) {
-	h, _ := harness(t)
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{
+	// The model's own start (a [>] it writes) locks the fields; a step dun
+	// gave it (owner: parent) does not, so no auto-advance here.
+	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
+	if _, msg := planDo(t, h, "plan.add", map[string]any{
 		"title": "the lock", "effort": "high", "agent": "sub", "isolation": "worktree", "done_when": "ok",
 	}); msg != "" {
 		t.Fatal(msg)
 	}
 	path := h.planPath()
-	if _, msg := ctlCall(t, h, h.control.token, "plan.start", map[string]any{"id": "1"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if status(h, "1") != taskgraph.Doing {
@@ -61,7 +63,7 @@ func TestPlanFields_LockedWhileDoing(t *testing.T) {
 
 	// Once the step ends, the fields are changeable again: the step is
 	// dropped, and the same edit is kept.
-	if _, msg := ctlCall(t, h, h.control.token, "plan.drop", map[string]any{"id": "1", "reason": "tested"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.drop", map[string]any{"id": "1", "reason": "tested"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if status(h, "1") != taskgraph.Dropped {

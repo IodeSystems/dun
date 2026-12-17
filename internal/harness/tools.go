@@ -384,7 +384,7 @@ func withWatch(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 		if err == nil {
 			note := ""
 			if h.parent == nil {
-				note = h.planCheck()
+				note = h.planCheckCtx(ctx)
 			} else {
 				note = h.planCheckChild()
 			}
@@ -464,7 +464,7 @@ func withWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset) ag
 				}
 				return replaceSection(cur, *a.Section, *a.Content)
 			}
-			if err := h.planWriteEdit(build); err != nil {
+			if err := h.planWriteEdit(ctx, build); err != nil {
 				return llm.TextResult("ERROR: write: the plan was not changed:\n" + err.Error()), nil
 			}
 			return llm.TextResult(strings.TrimRight("Wrote the plan "+a.Path+"."+h.readyLine()+h.lint()+"\n"+h.takeMoveNote(), "\n")), nil
@@ -488,7 +488,7 @@ func withWrite(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset) ag
 			// dun writes the plan, not the file tools: its edit is recorded
 			// here, as withEdits records theirs.
 			before := snapFile(abs)
-			if err := h.planWrite(whole); err != nil {
+			if err := h.planWriteCtx(ctx, whole); err != nil {
 				return llm.TextResult("ERROR: write: the plan was not changed:\n" + err.Error()), nil
 			}
 			if e, ok := diffSnap(abs, before, snapFile(abs)); ok {

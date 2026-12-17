@@ -69,15 +69,15 @@ step+notes context modes.>
 | `replaces` | no | the id of a step this one replaces |
 | `account` | for `[x]` | how it was done |
 | `reason` | for `[!]`, `[-]` | why |
-| `blocked by` | no, for `[!]` | who or what it waits on: `you` (the person), a person's name, `step N`, `child N`. Only `you` shows it as waiting on the person; `dunctl plan block N --blocked-by …`. Also written `blocked_by` |
-| `ready when` | no, for `[!]` | what unblocks it, one line; `--ready-when`. Also written `ready_when` |
-| `agent` | no | `main` (the default: the main agent works it) or `sub` (a sub-agent: `dunctl plan go` hands it off); `dunctl plan add --agent sub` |
+| `blocked by` | no, for `[!]` | who or what it waits on: `you` (the person), a person's name, `step N`, `child N`. Only `you` shows it as waiting on the person. Also written `blocked_by` |
+| `ready when` | no, for `[!]` | what unblocks it, one line. Also written `ready_when` |
+| `agent` | no | `main` (the default: the main agent works it) or `sub` (a sub-agent: `dunctl plan go` hands it off) |
 | `ask` | for `[!]` blocked by `you` | the question for the person: dun keeps it as an ask and shows it in the desk; their answer is written into the step's body by dun (`Answer from you …`), never by an agent. With `options` (comma list: a choice; `recommend` names one), `doc` (a file in the workspace to approve), `picks` (2 to 6 images to choose from) and `why` (one line). `blocked by: you` with no `ask` is refused |
 | `delegate` | no | `spawn`: dun hands the step to a new session that owns it, as a plan of its own whose root is the step (its title, done when and body), and the step needs that root; the line then names the owner (`delegate: <session id>`, or `owner-N` on a gateway). A change of the step's title, done when or body reaches the owner as its contract. With `agent` (the owner's agent, on a gateway), `budget` (`$N`) and `folder`. A delegated step is tracked under its title (below). `task`, the word before tasks went, reads as `spawn` |
 | `track` | no | a short title (40 characters at most, one line): the step is listed on its own in the overview, by whose move it is. Below, "Tracked steps" |
 | `outbox` | no, for `[!]` blocked by `you` | `draft` or `text`: the step is an outbox item, something that would go out as the person (below, "Outbox items"). With `to`, `why`, and `link` and `version` (a draft) or the text as the body's first fenced block (text); `in reply to` for what it answers. No `ask` with it: the item is the question |
 | `kind` | no, with `ask` | `clarify`: the ask is an ambiguity in what was asked (below, "Clarify"). With `readings`, `recommend` and `decides` |
-| `skills` | no | comma list of skill names (`dunctl skill ls`): a sub-agent on the step starts wearing them, their text in its instructions for the run (`dunctl plan go`, conduct, `dunctl agent run --step N`, as `--skill`); `dunctl plan add --skills a,b` refuses one that is unknown, off or the user's own. Ignored when the main agent works it |
+| `skills` | no | comma list of skill names (`dunctl skill ls`): a sub-agent on the step starts wearing them, their text in its instructions for the run (`dunctl plan go`, conduct, `dunctl agent run --step N`, as `--skill`); one that is unknown, off or the user's own is warned of, and a dispatch of the step is refused. Ignored when the main agent works it |
 | `watch` | no | a command whose output changes when what it watches does; with `every` (an interval, `10m` by default, at least `10s`) and `on change` (what to do then: the owner is woken with it and the new output). Below, "Watches and artifacts" |
 | `artifact` | no | a file in the session directory the step keeps: with `render` (a command whose output is the file) and `on` (`plan change`, `every <interval>`, `watch`, a comma list; `plan change` by default) it is scripted, else raw. Below |
 
@@ -247,8 +247,8 @@ without "account:" — …`):
   well formed (the host checks the rest, below);
 - `effort` is low, medium or high; `rules` is `workspace`;
 - `skills` are not checked here (the parser does not know the session's
-  skills): `dunctl plan add` refuses a bad one, a Plan check warns of one
-  in the file, and a dispatch of its step is refused;
+  skills): a Plan check warns of a bad one in the file, and a dispatch of
+  its step is refused;
 - done has an account, blocked and dropped a reason; `replaces` names a step;
 - a heading or a field line not in this form.
 
@@ -258,12 +258,17 @@ In a session's plan file every save is checked by one implementation,
 `plansvc.CheckText` (`plansvc.CheckEdit(old, new []byte) []Problem` for a
 tool with no session), the same one wherever the save comes from: the
 gateway's watcher, dun's engine (its write tool, a bash edit), the
-structure server (`plansvc.DocValidator`) and dunctl. A save applies whole
+structure server (`plansvc.DocValidator`). Editing the file is the one way
+to change a plan's content: there is no verb, slash form or tool that adds,
+starts, closes, blocks, drops, reopens, re-needs or asks on a step
+(docs/decisions.md "One way to change a plan"). A save applies whole
 or not at all. Beyond the validation above it refuses: a close with no
 account, an edit of a done step's account, a step deleted rather than
 dropped, a dropped step brought back, a reopen past the cap, a cycle
 (through other plans too), a step blocked by you with no `ask`, an answer
-written by anyone but the person, and the changes that are dun's or a
+written by anyone but the person, an ask whose material is wrong (its
+options, its document, its images), under conductor mode a start of a todo
+step by the main session, and the changes that are dun's or a
 sub-agent's to make (docs/sessions.md "Refused edits"). A close (`[x]`
 with `account:`) runs the step's done-when check when the save applies: a
 failing one leaves the step open, with the output as a note in its body,
@@ -363,9 +368,8 @@ plans").
   `needs: 2, 20261217-150405#3`. A handle that names no plan, or two, a
   step it does not have, a dropped step, the plan itself, or a cycle
   through the plans is refused, the cycle named.
-- `dunctl plan needs N --on <plan>#<step>` adds one (repeat `--on` for
-  more; `--set` replaces the whole list, both kinds); the MCP `plan_needs`
-  takes `on` the same way; `plan add --needs` takes both kinds.
+- `needs:` in the file takes both kinds; `dunctl task create --for N`
+  adds the task's step to step N's.
 - Its state is dun's, hidden from the text (`xneeds state` in the
   sidecar): waiting, met (the other step is done: its account comes as a
   `Note from step <plan>#<step> ("<title>", done): …` in the body) or
@@ -399,13 +403,9 @@ effort: low · needs: 2 · files: README.md
 done when: README.md shows a --json example
 ```
 
-`dunctl plan add` sets `files`, `risks` and `skills` with `--files a.go,pkg/`,
-`--risks "<one line>"` and `--skills a,b` (`--note` is the body; `--file`, `--risk`, `--desc`,
-`--summary` are accepted).
-
 ## Warnings
 
-`dunctl plan add`, a write to the plan file and `plan import` end with a
+A write to the plan file and `plan import` end with a
 "Plan check" list of warnings, one line per problem, for each open step. Never
 a refusal. Each line is said once: a step whose done when did not change is
 not warned about again.
@@ -425,11 +425,11 @@ not warned about again.
 `--conduct` or `DUN_CONDUCT=1` (docs/sessions.md "Conductor"): dun gives every
 ready step (todo, each need done) to a sub-agent, at most `DUN_CONDUCT_MAX`
 (default 1) at once. The main session does not work steps; it reads each
-report with dun's join of it and closes the step (`dunctl plan close N
---account …`) or sends it back (`dunctl plan reopen N --reason …`: a new
-sub-agent with the reason and the previous report). After 2 reopens a
-reopen blocks the step, and the main session decides (`dunctl agent run
---step N`, `dunctl plan start N`, `dunctl plan drop N`). When every step is
+report with dun's join of it and closes the step (`[x]` with `account:` in
+the plan file) or sends it back (`[ ]` with `reason:`: a new sub-agent with
+the reason and the previous report). After 2 reopens a reopen blocks the
+step, and the main session decides (`dunctl agent run --step N`, `[>]` on
+it, or `[-]` with `reason:`). A `[>]` it writes on a todo step is refused. When every step is
 closed it verifies the goal.
 
 The join, in order: **merge** (nothing in a shared tree), **conformance**
@@ -533,7 +533,7 @@ else `<session>.plan/plan.result.json` in `$DUN_HOME`.
   (it was never doing); `since_prev` holds the work done before the close.
   `tokens` and `rounds` count only while the step was doing.
 - `check` is the last check of done when's command: a conductor join's, or the
-  run when the main session closed the step (`dunctl plan close`); absent when
+  run when the main session closed the step (`[x]` in the file); absent when
   done when names no command. A run's `check_exit` and `check_ok` are its
   join's (absent: no command, or no join).
 - `reads` and `rereads` (a run's): read calls, and those of a path it had

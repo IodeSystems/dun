@@ -67,7 +67,7 @@ var askWording = strings.NewReplacer("ask_user", "dunctl ask", "`recommended`", 
 
 // askAutoRefused is dunctl ask's answer in a round dun added (autoRound).
 const askAutoRefused = "not available in this round: dun started it, not the user, so no one may be there to answer. " +
-	"Do not wait for an answer: ask it on the step it is about (dunctl plan ask N \"<question>\": the step waits on the user, the call returns at once, and the answer arrives as a message) " +
+	"Do not wait for an answer: ask it on the step it is about ([!] with blocked by: you and ask: <question> on the step in $DUN_PLAN: the step waits on the user, your turn goes on, and the answer arrives as a message) " +
 	"and go on with what needs no answer."
 
 // askUser asks the user (root): the answer as dunctl prints it.

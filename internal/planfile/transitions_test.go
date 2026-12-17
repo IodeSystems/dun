@@ -49,7 +49,7 @@ func TestCheck_RefusesCloseWithOpenNeed(t *testing.T) {
 	}
 }
 
-// todo → done in one edit is what `dunctl plan close` does on a todo step
+// todo → done in one edit is what a close of a todo step does
 // (it starts it first): allowed when the needs are done.
 func TestCheck_TodoToDoneLikeTheCLI(t *testing.T) {
 	stored := three(t)
@@ -124,7 +124,7 @@ func TestStuckSteps(t *testing.T) {
 	if len(s) != 1 || s[0].ID != "2" || s[0].Need != "1" {
 		t.Fatalf("stuck: %+v", s)
 	}
-	want := "[plan] step 2 waits on dropped step 1: change its needs (dunctl plan needs 2 --set …) or drop it."
+	want := "[plan] step 2 waits on dropped step 1: change step 2's needs: or drop it."
 	if got := s[0].Line(""); got != want {
 		t.Errorf("line:\n got %q\nwant %q", got, want)
 	}

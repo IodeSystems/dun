@@ -2,7 +2,7 @@
 // asks in the desk"; aw4 i_1ma0rwrba00jpkcfb2j31h item 3,
 // i_1ma0ssd3ea1nmnc05gctdc items 1 and 3). Each host's gateway lists what
 // its dund knows (GET /h/<host>/plans): every session with an open plan,
-// its steps, and the asks waiting on the person (`dunctl plan ask`). The
+// its steps, and the asks waiting on the person (an `ask:` on a plan step). The
 // person answers one in place (POST /plans/answer); dund records it on
 // the step and wakes the owner. Kept like recent.ts's lists: read on
 // mount and when the hosts change, then every POLL_MS while the page

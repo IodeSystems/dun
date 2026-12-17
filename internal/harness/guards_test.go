@@ -18,7 +18,7 @@ func Test_PlanGuards(t *testing.T) {
 	tok := h.control.token
 	call := func(method string, p map[string]any) (string, string) {
 		t.Helper()
-		return ctlCall(t, h, tok, method, p)
+		return planOrCtl(t, h, tok, method, p)
 	}
 	for _, s := range []map[string]any{
 		{"title": "a", "done_when": "ok"},
@@ -66,14 +66,14 @@ func Test_PlanGuards(t *testing.T) {
 	if _, msg := call("plan.drop", map[string]any{"id": "1", "reason": "not needed"}); msg != "" {
 		t.Fatal(msg)
 	}
-	want := "[plan] step 2 waits on dropped step 1: change its needs (dunctl plan needs 2 --set …) or drop it."
+	want := "[plan] step 2 waits on dropped step 1: change step 2's needs: or drop it."
 	if note := h.liftQueued(""); !strings.Contains(note, want) {
 		t.Errorf("stuck notice: %q", note)
 	}
 	if _, msg := call("plan.needs", map[string]any{"id": "2", "set": []string{"2"}}); !strings.Contains(msg, "cannot need itself") {
 		t.Errorf("needs itself: %q", msg)
 	}
-	if out, msg := call("plan.needs", map[string]any{"id": "2", "set": []string{"none"}}); msg != "" || !strings.Contains(out, "Step 2 needs: none.") || !strings.Contains(out, "Ready: 2") {
+	if out, msg := call("plan.needs", map[string]any{"id": "2", "set": []string{"none"}}); msg != "" || !strings.Contains(out, "Ready: 2") {
 		t.Errorf("needs none: %q %q", out, msg)
 	}
 	if s := h.currentPlan().Get("2"); len(s.Needs) != 0 {
@@ -84,18 +84,17 @@ func Test_PlanGuards(t *testing.T) {
 // Auto-advance with nothing ready names the stuck steps.
 func Test_NothingReadyNamesStuck(t *testing.T) {
 	h, _ := harness(t)
-	tok := h.control.token
 	for _, s := range []map[string]any{
 		{"title": "a", "done_when": "ok"},
 		{"title": "b", "needs": []string{"1"}, "done_when": "ok"},
 	} {
-		if _, msg := ctlCall(t, h, tok, "plan.add", s); msg != "" {
+		if _, msg := planDo(t, h, "plan.add", s); msg != "" {
 			t.Fatal(msg)
 		}
 	}
 	h.liftQueued("")
 	// 1 is the parent's (auto-advance); it blocks it, and nothing is ready.
-	if _, msg := ctlCall(t, h, tok, "plan.block", map[string]any{"id": "1", "reason": "waits on a key"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.block", map[string]any{"id": "1", "reason": "waits on a key"}); msg != "" {
 		t.Fatal(msg)
 	}
 	note := h.liftQueued("")
@@ -109,19 +108,18 @@ func Test_NothingReadyNamesStuck(t *testing.T) {
 // told.
 func Test_ReopenedNeedNotice(t *testing.T) {
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
-	tok := h.control.token
 	for _, s := range []map[string]any{
 		{"title": "a", "done_when": "ok"},
 		{"title": "b", "needs": []string{"1"}, "done_when": "ok"},
 	} {
-		if _, msg := ctlCall(t, h, tok, "plan.add", s); msg != "" {
+		if _, msg := planDo(t, h, "plan.add", s); msg != "" {
 			t.Fatal(msg)
 		}
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "did it"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "did it"}); msg != "" {
 		t.Fatal(msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "2"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "2"}); msg != "" {
 		t.Fatal(msg)
 	}
 	h.liftQueued("")

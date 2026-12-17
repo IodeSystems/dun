@@ -501,47 +501,6 @@ func TestSettle_OwedAcrossResume(t *testing.T) {
 	}
 }
 
-// Two edits of one node leave one queued board ("plan", the latest state) and
-// one queued event note (the user's latest edit), not a pile of either.
-func TestPlanBoard_OneKeyedAside(t *testing.T) {
-	h := planHarness(t, false)
-	planCall(t, h, "plan_add", `{"title":"parse the file","done_when":"x"}`)
-	ctx := context.Background()
-	h.queue = nil
-	if _, err := h.PlanCmd(ctx, "edit 1 title Parse it"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.PlanCmd(ctx, "edit 1 title Parse it fast"); err != nil {
-		t.Fatal(err)
-	}
-	q := queuedTexts(h)
-	if len(q) != 2 || !strings.HasPrefix(q[0], "[plan] ") || !strings.Contains(q[0], "Parse it fast") {
-		t.Fatalf("queued: %q", q)
-	}
-	if h.queue[0].key != "plan" || h.queue[0].kind != queuedAside {
-		t.Errorf("the board is not a keyed aside: %+v", h.queue[0])
-	}
-	if !strings.Contains(q[1], "The user changed node 1's title to: Parse it fast") || h.queue[1].kind != queuedAside {
-		t.Errorf("the user's edit is not said, or not the latest: %q", q[1])
-	}
-}
-
-// A drop is an event the board cannot show (the node just disappears from
-// it): the main agent is told, with what waits on the dropped node.
-func TestPlanBoard_DropSaysWhatWaits(t *testing.T) {
-	h := planHarness(t, false)
-	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
-	planCall(t, h, "plan_add", `{"title":"b","done_when":"x","needs":["1"]}`)
-	h.queue = nil
-	if _, err := h.PlanCmd(context.Background(), "drop 1 wrong way"); err != nil {
-		t.Fatal(err)
-	}
-	q := strings.Join(queuedTexts(h), "\n")
-	if !strings.Contains(q, "The user dropped node 1 (wrong way). 1 node(s) wait on it") {
-		t.Errorf("the drop and what waits on it are not said: %q", q)
-	}
-}
-
 // A tool turn that leaves nothing open arms no settle (Carl 2026-12-09):
 // no plan, then a plan whose nodes are all closed.
 func TestSettle_NothingOpenArmsNothing(t *testing.T) {

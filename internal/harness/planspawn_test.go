@@ -139,11 +139,10 @@ func TestPlanSpawn_NeedsDund(t *testing.T) {
 func TestPlanOwner_ReportsBlockedAndDone(t *testing.T) {
 	link := &ownerLink{}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
-	tok := h.control.token
 	if _, err := h.PlanImport(spawnPlan, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.block", map[string]any{"id": "1", "reason": "waits on 2's stub", "blocked_by": "step 2"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.block", map[string]any{"id": "1", "reason": "waits on 2's stub", "blocked_by": "step 2"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if _, reports := link.got(); len(reports) != 0 {
@@ -156,10 +155,10 @@ func TestPlanOwner_ReportsBlockedAndDone(t *testing.T) {
 	if by, name := h.PlanOwnerOf(); by != "20261216-110000" || name != "dun:110000" {
 		t.Fatalf("owner of: %q %q", by, name)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "1"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.block", map[string]any{"id": "1", "reason": "needs the DNS key", "blocked_by": "you", "ready_when": "the key is in .env"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.block", map[string]any{"id": "1", "reason": "needs the DNS key", "blocked_by": "you", "ready_when": "the key is in .env", "ask": "The DNS key?"}); msg != "" {
 		t.Fatal(msg)
 	}
 	testwait.Until(t, "the blocked word", 5*time.Second, func() bool { _, r := link.got(); return len(r) == 1 })
@@ -169,13 +168,13 @@ func TestPlanOwner_ReportsBlockedAndDone(t *testing.T) {
 		t.Fatalf("blocked: %q", reports[0])
 	}
 	// Another change with the step still blocked: not said again.
-	if _, msg := ctlCall(t, h, tok, "plan.drop", map[string]any{"id": "2", "reason": "published by hand"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.drop", map[string]any{"id": "2", "reason": "published by hand"}); msg != "" {
 		t.Fatal(msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "1"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "built"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "built"}); msg != "" {
 		t.Fatal(msg)
 	}
 	testwait.Until(t, "the done word", 5*time.Second, func() bool { _, r := link.got(); return len(r) == 2 })
@@ -280,13 +279,13 @@ func TestDelegatedOwner_SpawnPromptAndRootRule(t *testing.T) {
 		defer h.turnMu.Unlock()
 		return strings.Contains(h.Session.System, want)
 	})
-	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "sent it"}); !strings.Contains(msg, "the person judges it") {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "sent it"}); !strings.Contains(msg, "the person judges it") {
 		t.Fatalf("unapproved close: %q", msg)
 	}
 	if out := h.PlanAnswerCmd(`{"step":"1","line":"(asked \"done?\"): you approved account.md."}`); !strings.Contains(out, "answered") {
 		t.Fatalf("answer: %q", out)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "sent it"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "sent it"}); msg != "" {
 		t.Fatalf("approved close: %q", msg)
 	}
 }
@@ -297,17 +296,16 @@ func TestDelegatedOwner_SpawnPromptAndRootRule(t *testing.T) {
 func TestSpawnedOwner_RootRuleAtTheGoalStepOnly(t *testing.T) {
 	const text = "# Plan: Ship\n\n## 1 [ ] Build\ndone when: it builds\n\n## 2 [ ] Ship it\nneeds: 1\ndone when: the person is happy\n"
 	h, _ := harness(t, func(c *Config) { c.Peers = &ownerLink{}; c.NoPlanAdvance = true })
-	tok := h.control.token
 	if _, err := h.PlanImport(text, "", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.SetPlanOwner("s9", "dun:9", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "built"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "built"}); msg != "" {
 		t.Fatalf("a deeper step: %q", msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "2", "account": "shipped"}); !strings.Contains(msg, "the person judges it") {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "2", "account": "shipped"}); !strings.Contains(msg, "the person judges it") {
 		t.Fatalf("the root: %q", msg)
 	}
 
@@ -316,7 +314,7 @@ func TestSpawnedOwner_RootRuleAtTheGoalStepOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"1", "2"} {
-		if _, msg := ctlCall(t, mine, mine.control.token, "plan.close", map[string]any{"id": id, "account": "done"}); msg != "" {
+		if _, msg := planDo(t, mine, "plan.close", map[string]any{"id": id, "account": "done"}); msg != "" {
 			t.Fatalf("not an owner, step %s: %q", id, msg)
 		}
 	}

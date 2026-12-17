@@ -10,15 +10,16 @@ import (
 	"github.com/iodesystems/dun/internal/plansvc"
 )
 
-// The plan's verbs are plansvc's (dunctl plan add, start, close, block,
-// drop, needs, show, reopen: ctl.go); the engine is their host. Its plan
-// is the plan file over the session's sidecar (enginePlan: planEdit
+// A file edit's closes, drops and reopens are made through plansvc's
+// verbs (planfile.go runMoves), and the engine is their host. Its plan is
+// the plan file over the session's sidecar (enginePlan: planEdit
 // validates, saves, writes the file and tells the children), and its host
-// (engineHost) is what the engine adds: conduct refuses the main session's
-// start, a [>] step dun gave the parent is taken by a start, a close's
-// check runs on the session's backend and is recorded with the step's
-// runs, a closed step's child is released, and a reopened step goes back
-// to a sub-agent with its previous report.
+// (engineHost) is what the engine adds: a task's close waits on its
+// ratchet, a close's check runs on the session's backend and is recorded
+// with the step's runs, a closed step's child is released, and a reopened
+// step goes back to a sub-agent with its previous report. A start is the
+// file's alone (fileCheck refuses one under conduct, runMoves makes it the
+// model's).
 
 // enginePlan is the session's plan as plansvc's verbs see it.
 type enginePlan struct{ h *Harness }
@@ -60,8 +61,8 @@ func (h *Harness) planVerbs() plansvc.Verbs {
 	return plansvc.Verbs{Plan: enginePlan{h}, Host: &engineHost{h: h}}
 }
 
-// Refuse: under conduct the main session does not work steps; a blocked
-// one is its to decide, and that one it may start.
+// Refuse: a task's ratchet: its step closes only when its done-when
+// passes, or, with no command in it, once the person approved (tasksvc).
 func (e *engineHost) Refuse(n *taskgraph.Node, to taskgraph.Status) error {
 	// The root rule: an owned plan's root closes only when its done-when
 	// passes, or, with no command in it, once the person approved
@@ -73,21 +74,11 @@ func (e *engineHost) Refuse(n *taskgraph.Node, to taskgraph.Status) error {
 			}
 		}
 	}
-	if to == taskgraph.Doing && n != nil && n.Status == taskgraph.Todo && e.h.conductOn() {
-		return fmt.Errorf("conductor mode: dun gives ready steps to sub-agents and the main session does not work them; "+
-			"a step is yours to start only when it is blocked (dunctl agent run --step %s gives it to a sub-agent now)", n.ID)
-	}
 	return nil
 }
 
-// Take: starting the parent's own [>] step (one dun gave it) is taking it.
-func (e *engineHost) Take(n *taskgraph.Node, to taskgraph.Status) bool {
-	if to == taskgraph.Doing && n != nil && n.Status == taskgraph.Doing && !childOwned(n) && !e.h.stepHasChild(n.ID) {
-		e.h.startByModel(n.ID)
-		return true
-	}
-	return false
-}
+// Take: no start goes through the verbs here (a start is the file's).
+func (e *engineHost) Take(*taskgraph.Node, taskgraph.Status) bool { return false }
 
 // CloseCheck is closeCheck: run here only when the main session closes its
 // own open step with conduct off.
@@ -107,8 +98,8 @@ func (e *engineHost) CloseTodo(n *taskgraph.Node) error {
 	return nil
 }
 
-// Ended: a closed or dropped step's child is dismissed, a closed step
-// recorded, and a start is the model's choice.
+// Ended: a closed or dropped step's child is dismissed, and a closed step
+// recorded.
 func (e *engineHost) Ended(id string, to taskgraph.Status) string {
 	released := ""
 	if to == taskgraph.Done || to == taskgraph.Dropped {
@@ -116,9 +107,6 @@ func (e *engineHost) Ended(id string, to taskgraph.Status) string {
 	}
 	if to == taskgraph.Done {
 		e.h.markStepClosed(id)
-	}
-	if to == taskgraph.Doing {
-		e.h.startByModel(id) // the model's choice wins
 	}
 	return released
 }
@@ -167,7 +155,7 @@ func (e *engineHost) ReopenCapped(id, why string) string {
 	e.h.stepNote(PlanStepNote{Kind: stepBlocked, Step: id, Reason: why})
 	e.h.settlePlan()
 	return fmt.Sprintf("Step %s is [!] blocked: %s. It is yours to decide: dunctl agent run --step %s (a sub-agent again), "+
-		"dunctl plan start %s (work it here), or dunctl plan drop %s --reason \"…\".", id, why, id, id, id)
+		"[>] on step %s in $DUN_PLAN (work it here), or [-] with reason: (drop it).", id, why, id, id)
 }
 
 // ReopenSend gives the step to a sub-agent with the reason and the
@@ -194,7 +182,8 @@ func (e *engineHost) ReopenSend(_ context.Context, id, reason string, count int)
 	return fmt.Sprintf("Step %s is sent back (reopen %d of %d). ", id, count+1, maxReopens) + out, nil
 }
 
-// reopen is `dunctl plan reopen N --reason`: the step goes back to a
+// reopen is a done step set back to [ ] in the plan file, with a reason
+// (runMoves): the step goes back to a
 // sub-agent with the reason and the previous report; past maxReopens it
 // is blocked instead, and the main session decides (plansvc's Reopen).
 func (h *Harness) reopen(id, reason string) (string, error) {

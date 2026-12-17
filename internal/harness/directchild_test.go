@@ -10,7 +10,7 @@ import (
 // spawnChild starts a sub-agent on a new step and returns its harness.
 func spawnChild(t *testing.T, h *Harness) *Harness {
 	t.Helper()
-	ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok"})
+	planDo(t, h, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok"})
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}

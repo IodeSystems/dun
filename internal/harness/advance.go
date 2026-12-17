@@ -155,7 +155,8 @@ func (r *Harness) release() {
 	}
 }
 
-// startByModel is `dunctl plan start id`: the model's choice wins. A step
+// startByModel is the model's [>] on step id in the plan file (runMoves):
+// the model's choice wins. A step
 // dun gave the parent goes back to todo (a step the model started is never
 // moved off); id becomes the parent's.
 func (r *Harness) startByModel(id string) {
