@@ -53,10 +53,10 @@ var planKnobs = func() (running int, budget float64) {
 type planHost struct{ s *Service }
 
 var (
-	_ tasksvc.Engines = planHost{}
-	_ tasksvc.Feed    = planHost{}
-	_ tasksvc.Writer  = planHost{}
-	_ tasksvc.Waker   = planHost{}
+	_ tasksvc.Engines = (*planHost)(nil)
+	_ tasksvc.Feed    = (*planHost)(nil)
+	_ tasksvc.Writer  = (*planHost)(nil)
+	_ tasksvc.Waker   = (*planHost)(nil)
 )
 
 // initPlans sets up the queue and the asks.
@@ -73,7 +73,7 @@ func (s *Service) initPlans() {
 // written as the registry is.
 type dundState struct{ dir string }
 
-var _ tasksvc.State = dundState{}
+var _ tasksvc.State = (*dundState)(nil)
 
 func (d dundState) ReadState(name string) ([]byte, error) {
 	return tasksvc.DirState(d.dir).ReadState(name)
