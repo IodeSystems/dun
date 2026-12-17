@@ -881,7 +881,8 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 			}
 		}
 		if method == "session/prompt" {
-			m = withHeld(s, m) // msg.go
+			m = withHeld(s, m)      // msg.go
+			m = a.withNotices(s, m) // tasks.go: the plan's notices that waited for this prompt
 			a.notePrompt(c, s, m)
 			m = a.withContext(s, m)
 			m = a.withInstructions(s, m)

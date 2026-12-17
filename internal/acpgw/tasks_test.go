@@ -200,7 +200,7 @@ func TestTasks_CreateQueueAndTurnBound(t *testing.T) {
 	}
 	var sid1 string
 	testwait.Until(t, "task-1's session", 0, func() bool { sid1 = h.owner("task-1").SID; return sid1 != "" })
-	testwait.Until(t, "task-1's kickoff", 0, func() bool { return logHas(s, sid1, "[task owner] Your task is step 1") })
+	testwait.Until(t, "task-1's kickoff", 0, func() bool { return logHas(s, sid1, "[dun] your plan step 1: your task by its originator") })
 	owned := filepath.Join(plansvc.SessionDir(s.SessionRoot, "fake", "task-1"), plansvc.PlanName)
 	if logHas(s, sid1, "$DUN_PLAN") || !logHas(s, sid1, owned) {
 		t.Fatal("the kickoff does not name the plan file")
@@ -235,7 +235,7 @@ func TestTasks_CreateQueueAndTurnBound(t *testing.T) {
 	}
 	testwait.Until(t, "task-2's kickoff", 0, func() bool {
 		o := h.owner("task-2")
-		return o.SID != "" && logHas(s, o.SID, "[task owner]")
+		return o.SID != "" && logHas(s, o.SID, "[dun] your plan step 1: your task")
 	})
 	o := h.owner("task-1")
 	if o.running || !o.SpendUnknown {
@@ -358,17 +358,45 @@ func TestTasks_BudgetAnswer(t *testing.T) {
 	}
 }
 
-// The Waker: a prompt to the originator's session.
-func TestTasks_WakeSession(t *testing.T) {
+// The Waker and the plans' notices (Tell): one that needs action is a
+// prompt to an idle session at once; one that does not waits for the
+// session's next prompt and rides it; what comes in a busy turn is one
+// message at its end.
+func TestTasks_Tell(t *testing.T) {
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
 	sid := d.newSessionIn(t.TempDir())
-	if err := s.tasks.WakeSession("", "fake:"+sid, "task-1", "[plan] done"); err != nil {
+	id := "fake:" + sid
+	if err := s.tasks.Tell("", id, "task-1", tasksvc.ReportNotice("task-1", "[plan] done")); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the word", 0, func() bool { return logHas(s, sid, "[from task owner task-1] [plan] done") })
-	if err := s.tasks.WakeSession("", "fake:nobody", "task-1", "x"); err == nil {
+	testwait.Until(t, "the word", 0, func() bool { return logHas(s, sid, `[dun] task-1: report by its owner\ndone`) })
+	// Quiet: not sent until the next prompt, which it rides.
+	if err := s.tasks.Tell("", id, "", plansvc.Notice{Plan: "p", Step: "1", Event: "changed", By: "you"}); err != nil {
+		t.Fatal(err)
+	}
+	if logHas(s, sid, "[dun] p step 1: changed by you") {
+		t.Fatal("a notice that needs no action started a turn")
+	}
+	pid := d.request("session/prompt", prompt(sid, "hello"))
+	d.until("the answer", isResponse(pid))
+	if !logHas(s, sid, "[dun] p step 1: changed by you") {
+		t.Fatal("the quiet notice did not ride the prompt")
+	}
+	// Busy: two that need action, one message at the turn's end.
+	pid = d.request("session/prompt", prompt(sid, "slow 1"))
+	testwait.Until(t, "the turn", 0, func() bool { return s.tasks.turning(id) })
+	for _, step := range []string{"3", "4"} {
+		if err := s.tasks.Tell("", id, "", plansvc.Notice{Plan: "p", Step: step, Event: "need met", By: "q", Wake: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.until("the slow turn's end", isResponse(pid))
+	testwait.Until(t, "one message", 0, func() bool {
+		return logHas(s, sid, `[dun] p step 3: need met by q\n\n[dun] p step 4: need met by q`)
+	})
+	if err := s.tasks.Tell("", "nobody", "task-1", plansvc.Notice{Event: "x"}); err == nil {
 		t.Fatal("a session that is gone")
 	}
 }
@@ -430,7 +458,7 @@ func TestTaskHub_RealTypes(t *testing.T) {
 	if err := eng.StartOwner("task-99"); err == nil {
 		t.Fatal("no such owner")
 	}
-	if err := wake.WakeSession("", caller, "task-1", "hello"); err != nil {
+	if err := wake.Tell("", caller, "task-1", tasksvc.ReportNotice("task-1", "hello")); err != nil {
 		t.Fatal(err)
 	}
 	if l, err := th.ListTasks(context.Background(), caller); err != nil || len(l.Plans) != 1 {

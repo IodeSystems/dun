@@ -569,6 +569,28 @@ func withHeld(s *session, m msg) msg {
 	return out
 }
 
+// withNotices puts the notices that wait for s's next prompt (its plan's,
+// taskHub.Tell) before that prompt's blocks, as one block. a.mu is held.
+func (a *Agent) withNotices(s *session, m msg) msg {
+	if a.sys == nil {
+		return m
+	}
+	text := a.sys.noticesFor(a.Name, s.id)
+	if text == "" {
+		return m
+	}
+	var p map[string]json.RawMessage
+	if json.Unmarshal(m["params"], &p) != nil || p == nil {
+		return m
+	}
+	var blocks []json.RawMessage
+	_ = json.Unmarshal(p["prompt"], &blocks)
+	p["prompt"], _ = json.Marshal(append([]json.RawMessage{textBlock(text)}, blocks...))
+	out := m.withID(m["id"])
+	out["params"], _ = json.Marshal(p)
+	return out
+}
+
 // ---- dund
 
 // dundAsk sends one command on a new connection to dund's socket and

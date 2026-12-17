@@ -139,6 +139,10 @@ type taskHub struct {
 	xneeds *tasksvc.XNeeds
 	// told is the errors a session was last woken with, by plan.
 	told map[string]string
+	// notices wait here, by plan, for a session that is busy (its turn's
+	// end) or for its next prompt (one that needs no action): one message
+	// each time (Tell).
+	notices plansvc.Inbox
 
 	mu     sync.Mutex
 	svcs   map[string]*plansvc.Service
@@ -490,8 +494,8 @@ func (h *taskHub) service(id string) *plansvc.Service {
 		Runner: plansvc.RunnerFunc(func(ctx context.Context, command string) plansvc.ExecResult {
 			return runCheck(ctx, h.folder(id), command)
 		}),
-		Sink:  plansvc.SinkFunc(func(ev plansvc.Event) { go h.planChanged(ev.Plan) }),
-		Guard: tasksvc.Guard(h.taskStep), Refs: h.xneeds.For("")}
+		Sink:  plansvc.SinkFunc(func(ev plansvc.Event) { go h.planChanged(ev) }),
+		Guard: tasksvc.Guard(h.taskStep), Refs: h.xneeds.For(""), Name: h.noticePlan, Who: h.noticeWho}
 	s.Delegate = func(ctx context.Context, plan string, n taskgraph.Node) (string, string, error) {
 		return h.delegate(ctx, plan, n)
 	}
@@ -534,9 +538,12 @@ func runCheck(ctx context.Context, dir, command string) plansvc.ExecResult {
 	return plansvc.ExecResult{Output: out.b.String()}
 }
 
-// planChanged is after a kept change of plan id: tasks.md again, and the
-// needs on its steps told to the plans that hold them.
-func (h *taskHub) planChanged(id string) {
+// planChanged is after a kept change of a plan: tasks.md again, the
+// needs on its steps told to the plans that hold them (a close by the
+// session's own agent too: XNeeds), and its notices to whoever works its
+// changed steps (plansvc.Route): the plan's session agent, a delegated
+// step's task.
+func (h *taskHub) planChanged(ev plansvc.Event) {
 	if !h.enabled() || h.isClosed() {
 		return
 	}
@@ -544,6 +551,99 @@ func (h *taskHub) planChanged(id string) {
 	for _, err := range h.xneeds.Sync("") {
 		log.Printf("dun-acp: tasks: %v", err)
 	}
+	for _, n := range ev.Notices {
+		to := ev.Plan
+		switch {
+		case n.To == plansvc.ToSession:
+		case strings.HasPrefix(n.To, plansvc.ToTask):
+			to = strings.TrimPrefix(n.To, plansvc.ToTask)
+			n.Plan, n.Step = h.noticePlan(to), tasksvc.TaskStep
+			n.Body = append(n.Body, "Step "+tasksvc.TaskStep+" of your plan is that step's task: this is its contract now. Work to it, and bring your step in line with it.")
+		default:
+			continue // a child: dun's engine has them, this host none
+		}
+		if err := h.Tell("", to, ev.Plan, n); err != nil {
+			log.Printf("dun-acp: tasks: plan %s: %v", to, err)
+		}
+	}
+}
+
+// noticePlan is plan id as its notices name it: its owner's title, else
+// the id ("<agent>:<session>"). It takes no agent's lock: a plan's event
+// is made under its store's.
+func (h *taskHub) noticePlan(id string) string {
+	if n := h.planName(id); n != "" {
+		return n
+	}
+	return id
+}
+
+// noticeWho is a writer as a notice says it: the person, dun, or the
+// plan a session edits from.
+func (h *taskHub) noticeWho(by string) string {
+	switch by {
+	case tasksvc.Person:
+		return "you"
+	case "":
+		return "dun"
+	}
+	return h.noticePlan(by)
+}
+
+// Tell delivers notice n to plan to's session (tasksvc.Waker, and the
+// plans' own notices): one that needs action wakes it — at once when it
+// is idle, at its turn's end when it is busy; one that does not rides its
+// next prompt and starts none. What waits is one message when it goes.
+func (h *taskHub) Tell(_, to, _ string, n plansvc.Notice) error {
+	if _, _, ok := h.sessionOf(to); !ok && h.owner(to) == nil {
+		return fmt.Errorf("no session for plan %s", to)
+	}
+	if n.Plan == to {
+		n.Plan = h.noticePlan(to)
+	}
+	h.notices.Put(to, n)
+	if !n.Wake || h.turning(to) {
+		return nil
+	}
+	return h.flushNotices(to)
+}
+
+// flushNotices sends what waits for plan id as one prompt.
+func (h *taskHub) flushNotices(id string) error {
+	text, _ := h.notices.Take(id)
+	if text == "" {
+		return nil
+	}
+	return h.deliver(context.Background(), id, []string{text})
+}
+
+// turning reports whether plan id's session is in a turn.
+func (h *taskHub) turning(id string) bool {
+	if o := h.owner(id); o != nil {
+		return o.turning
+	}
+	agent, sid, ok := h.sessionOf(id)
+	if !ok {
+		return false
+	}
+	a := h.s.agent(agent)
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	ss := a.sessions[sid]
+	return ss != nil && (ss.prompting || ss.steerTurn != "")
+}
+
+// noticesFor is what waits for session (agent, sid)'s next prompt, as a
+// block before it ("" none): its plan's notices.
+func (h *taskHub) noticesFor(agent, sid string) string {
+	if !h.enabled() || h.isClosed() {
+		return ""
+	}
+	text, _ := h.notices.Take(h.planOf(agent, sid))
+	return text
 }
 
 // delegate makes step n of plan's task (its delegate: task line): a task
@@ -787,7 +887,7 @@ func (h *taskHub) WriteCommands(id string, cmds ...proto.Command) error {
 // words, and adds to an owner's kickoff where its plan is.
 func (h *taskHub) translate(id, text string) string {
 	out := plansvc.FileWords.Replace(text)
-	if strings.HasPrefix(text, "[task owner]") || strings.HasPrefix(text, "[plan owner]") {
+	if tasksvc.IsKickoff(text) {
 		p := h.ensureFile(id)
 		out = strings.ReplaceAll(out, "plan.md", p)
 		out += "\n\nYour plan is the file " + p + ": read its contents block first, then the sections you need by their lines, and edit it with your own tools. " +
@@ -889,16 +989,6 @@ func textBlocks(texts []string) []json.RawMessage {
 	return out
 }
 
-// WakeSession delivers text to plan to's session, for the originator of
-// an owner (tasksvc.Waker): a prompt, which wakes it.
-func (h *taskHub) WakeSession(_, to, from, text string) error {
-	agent, sid, ok := h.sessionOf(to)
-	if !ok || sid == "" {
-		return fmt.Errorf("the session that spawned this one (%s) is gone", to)
-	}
-	return h.prompt(context.Background(), agent, sid, []string{"[from task owner " + from + "] " + text})
-}
-
 // ── a turn's end: spend, the budget, the turn bound ───────────────────
 
 // continueText is the turn bound's word to an owner whose plan is open.
@@ -910,8 +1000,9 @@ func (h *taskHub) continueText(id string) string {
 			closed++
 		}
 	}
-	return fmt.Sprintf("[task owner] Your plan is still open (%d of %d steps closed): carry on with it (%s, its contents block first). "+
-		"Blocked on someone? [!] with blocked by: (and ask: for the person), and end the turn.", closed, len(d.Graph.Nodes), h.planPath(id))
+	return plansvc.Notice{Plan: h.noticePlan(id), Event: "still open", By: "dun", Wake: true, Body: []string{fmt.Sprintf(
+		"Your plan is still open (%d of %d steps closed): carry on with it (%s, its contents block first). "+
+			"Blocked on someone? [!] with blocked by: (and ask: for the person), and end the turn.", closed, len(d.Graph.Nodes), h.planPath(id))}}.Text()
 }
 
 // turnEnded is session (agent, sid)'s turn over: for an owner, its spend
@@ -922,6 +1013,13 @@ func (h *taskHub) turnEnded(agent, sid string) {
 		return
 	}
 	h.wakeWithErrors(agent, sid)
+	if p := h.planOf(agent, sid); p != "" && h.notices.Wakes(p) {
+		go func() { // what came in the turn, as one message (Tell)
+			if err := h.flushNotices(p); err != nil {
+				log.Printf("dun-acp: tasks: plan %s: %v", p, err)
+			}
+		}()
+	}
 	id := h.ownerBySession(agent, sid)
 	if id == "" {
 		return
@@ -1010,10 +1108,11 @@ func (h *taskHub) wakeWithErrors(agent, sid string) {
 	if same {
 		return
 	}
-	msg := fmt.Sprintf("[plan] %s has %d error(s), listed in its contents block; your last edit of it did not apply where it was refused:\n%s\nFix the file, then read the block again.",
-		h.planPath(id), len(errs), text)
+	n := plansvc.Notice{Plan: h.noticePlan(id), Event: fmt.Sprintf("%d error(s) in the plan file", len(errs)), By: "dun", Wake: true,
+		Body: []string{fmt.Sprintf("%s lists them in its contents block; your last edit of it did not apply where it was refused:", h.planPath(id)),
+			text, "Fix the file, then read the block again."}}
 	go func() {
-		if err := h.deliver(context.Background(), id, []string{msg}); err != nil {
+		if err := h.Tell("", id, "", n); err != nil {
 			log.Printf("dun-acp: tasks: plan %s: %v", id, err)
 		}
 	}()
