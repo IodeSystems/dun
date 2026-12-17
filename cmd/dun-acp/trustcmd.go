@@ -10,9 +10,11 @@ import (
 	"os"
 	"os/user"
 
+	"github.com/iodesystems/agentkit/trust/keypart"
 	"github.com/iodesystems/dun/internal/acpgw"
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/hosttrust"
+	"github.com/iodesystems/dun/internal/trustkp"
 )
 
 // dun-acp trust: the separate user's half of trust's setup (docs/dun-acp.md
@@ -22,9 +24,10 @@ import (
 //	dun-acp trust link --host H --queue Q --person P [--unit U]
 //	                                records the setup in this gateway's home
 //	                                and prints exec-link.json for root
-//	dun-acp trust host-key HEX      trust exec's link key (trust exec --init)
+//	dun-acp trust host-key INIT     trust exec's link key: trust exec --init
+//	                                --json's line (or the key in hex)
 //	dun-acp trust status            what is set up, granted and run
-const trustUsage = "usage: dun-acp trust scripts DIR | link --host H --queue Q --person P [--unit U] | host-key HEX | status"
+const trustUsage = "usage: dun-acp trust scripts DIR | link --host H --queue Q --person P [--unit U] | host-key INIT-JSON|HEX | status"
 
 func trustCmd(dir string, args []string) error {
 	if len(args) == 0 {
@@ -80,12 +83,13 @@ func trustCmd(dir string, args []string) error {
 			fmt.Println("not set up: this host runs as its person's own user (install.sh --user dun sets up a separate one)")
 			return nil
 		}
-		svc, err := hosttrust.Open(dir)
+		out := map[string]any{"setup": st, "machine": hosttrust.ReadMachine("", st.Unit)}
+		// The runs read beside the gateway (no lock): it may be running.
+		runs, err := hosttrust.ReadRuns(context.Background(), dir)
 		if err != nil {
 			return err
 		}
-		runs, _ := svc.Runs(context.Background())
-		out := map[string]any{"setup": st, "machine": hosttrust.ReadMachine("", st.Unit), "runs": runs}
+		out["runs"] = runs
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Println(string(b))
 		return nil
@@ -93,13 +97,38 @@ func trustCmd(dir string, args []string) error {
 	return errors.New(trustUsage)
 }
 
+// enableKeypart opens the home's split-key ceremonies (internal/trustkp),
+// served to the devices through the host's link at /_sys/keypart/, their
+// events pushed to the desks; nil when its store cannot be opened.
+func enableKeypart(ctx context.Context, dir string, s *acpgw.Server, h *acpsys.Host) *trustkp.Service {
+	kp, err := trustkp.Open(dir, h)
+	if err != nil {
+		log.Printf("dun-acp: the split key's ceremonies are off: %v", err)
+		return nil
+	}
+	context.AfterFunc(ctx, func() { _ = kp.Close() })
+	kp.Push = func(e keypart.Event) { s.PushTrust(e) }
+	return kp
+}
+
 // enableTrust embeds the trust Authority in the gateway when this home is
 // set up for it: the run approvals are checked against h's log, and trust
-// exec's claims are served on the home's socket until ctx ends.
-func enableTrust(ctx context.Context, dir string, s *acpgw.Server, h *acpsys.Host) error {
-	svc, err := hosttrust.Open(dir)
+// exec's claims are served on the home's socket until ctx ends. With kp,
+// the system's split key is among the Authority's keys (and reloaded when
+// the log's setting changes), and kp records approvals in it.
+func enableTrust(ctx context.Context, dir string, s *acpgw.Server, h *acpsys.Host, kp *trustkp.Service) error {
+	var o hosttrust.Options
+	if kp != nil {
+		o = hosttrust.Options{Keys: kp.Keys, Split: kp.Split}
+	}
+	svc, err := hosttrust.OpenWith(dir, o)
 	if err != nil || svc == nil {
 		return err
+	}
+	context.AfterFunc(ctx, func() { _ = svc.Close() })
+	if kp != nil {
+		kp.Keypart().Attach(svc.Authority())
+		kp.Watch(ctx)
 	}
 	subject := hosttrust.Subject(h.Keys.SignPub())
 	svc.Approved = func(id, sha string, device []byte) bool {

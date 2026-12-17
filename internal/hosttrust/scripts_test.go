@@ -399,28 +399,9 @@ func TestABuildInstallsOnlyWithTheApprovedSHA(t *testing.T) {
 	}
 }
 
-// The drain hands trust exec nothing but a plain id.
-func TestTheDrainRunsTrustExecForPlainIDsOnly(t *testing.T) {
-	r := newRig(t, "Linux")
-	r.mkdir("/q")
-	for _, n := range []string{"0123abcd", "bad;name", "-rf"} {
-		r.write("/q/"+n, "")
-	}
-	if out, ok := r.run("trust-drain.sh", "/q"); !ok {
-		t.Fatal(out)
-	}
-	c := r.calls()
-	if len(c) != 1 || !has(c, "trust exec 0123abcd") {
-		t.Errorf("calls %q", c)
-	}
-	es, _ := os.ReadDir(r.path("/q"))
-	if len(es) != 0 {
-		t.Errorf("left %v", es)
-	}
-}
-
 // The one elevation, whole: trust installed, the user, the build, the
-// link, the host key, the service, the drain's units, the sudoers line.
+// link, the host key (trust exec --init --json), the service, the queue's
+// units (trust exec --drain, root's claimer), the sudoers line.
 func TestTheSetupDoesTheOneElevationsSteps(t *testing.T) {
 	r := newRig(t, "Linux")
 	r.mkdir("/etc/sudoers.d")
@@ -435,7 +416,8 @@ func TestTheSetupDoesTheOneElevationsSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := strings.Repeat("ab", 32)
-	r.shim("trust", `echo "host key /etc/trust/host.key"; echo "host box, link key `+key+`"`)
+	init := `{"host_key":"/etc/trust/host.key","host":"box","names":["box"],"link_key":"` + key + `","fingerprint":"f"}`
+	r.shim("trust", `[ "$*" = "exec --init --json" ] && echo '`+init+`'`)
 	r.shim("runuser", `case "$*" in *" trust link "*) echo '{"url":"unix:///var/lib/dun/.config/dun-acp/trust.sock"}' ;; esac`)
 	out, ok := r.run(filepath.Join(scripts, "trust-setup.sh"), "--person", "carl", "--user", "dun", "--trust", filepath.Join(bin, "trust"),
 		"--dun-acp", filepath.Join(bin, "dun-acp"), "--scripts", scripts, "--pair", "7-a-b-c", "--relay", "https://app.example", "--", "serve", "--relay", "https://app.example")
@@ -448,8 +430,8 @@ func TestTheSetupDoesTheOneElevationsSteps(t *testing.T) {
 		"useradd --system --create-home --home-dir /var/lib/dun --shell /usr/sbin/nologin --user-group --comment dun-acp dun",
 		as + "pair 7-a-b-c --relay https://app.example",
 		as + "trust link --host box --queue /var/lib/dun-acp-trust/queue --person carl --unit dun-acp",
-		"trust exec --init",
-		as + "trust host-key " + key,
+		"trust exec --init --json",
+		as + "trust host-key " + init,
 		"systemctl enable --now dun-acp-trust.path",
 	} {
 		if !has(c, w) {
@@ -468,8 +450,11 @@ func TestTheSetupDoesTheOneElevationsSteps(t *testing.T) {
 	if got := r.read("/etc/systemd/system/dun-acp-trust.path"); !strings.Contains(got, "DirectoryNotEmpty=/var/lib/dun-acp-trust/queue\n") {
 		t.Errorf("trust.path %q", got)
 	}
-	if got := r.read("/etc/systemd/system/dun-acp-trust.service"); !strings.Contains(got, "ExecStart=/usr/local/libexec/dun-acp-trust-drain /var/lib/dun-acp-trust/queue\n") {
+	if got := r.read("/etc/systemd/system/dun-acp-trust.service"); !strings.Contains(got, "ExecStart=/usr/local/bin/trust exec --drain /var/lib/dun-acp-trust/queue\n") {
 		t.Errorf("trust.service %q", got)
+	}
+	if _, err := os.Stat(r.path("/usr/local/libexec/dun-acp-trust-drain")); err == nil {
+		t.Error("a drain script installed: trust exec --drain is the drain")
 	}
 	if !strings.Contains(r.read("/etc/systemd/system/dun-acp.service"), "NoNewPrivileges=yes\n") {
 		t.Error("the service is not hardened")
@@ -478,6 +463,37 @@ func TestTheSetupDoesTheOneElevationsSteps(t *testing.T) {
 	for _, bad := range [][]string{{"--person", "root", "--user", "dun"}, {"--person", "carl", "--user", "carl"}} {
 		if _, ok := r.run(filepath.Join(scripts, "trust-setup.sh"), append(bad, "--trust", "x", "--dun-acp", "x", "--scripts", scripts)...); ok {
 			t.Errorf("%q set up", bad)
+		}
+	}
+}
+
+// On a Mac the queue's claimer is a LaunchDaemon on QueueDirectories
+// running trust exec --drain itself.
+func TestOnAMacTheQueueIsDrainedByTrustExec(t *testing.T) {
+	r := newRig(t, "Darwin")
+	bin := t.TempDir()
+	for _, n := range []string{"trust", "dun-acp"} {
+		if err := os.WriteFile(filepath.Join(bin, n), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scripts := t.TempDir()
+	if err := WriteScripts(scripts); err != nil {
+		t.Fatal(err)
+	}
+	r.shim("sudo", `case "$*" in *" trust link "*) echo '{"url":"unix:///var/dun/.config/dun-acp/trust.sock"}' ;; esac`)
+	r.shim("trust", `[ "$*" = "exec --init --json" ] && echo '{"link_key":"`+strings.Repeat("ab", 32)+`"}'`)
+	if out, ok := r.run(filepath.Join(scripts, "trust-setup.sh"), "--person", "carl", "--user", "dun", "--trust", filepath.Join(bin, "trust"),
+		"--dun-acp", filepath.Join(bin, "dun-acp"), "--scripts", scripts, "--", "serve"); !ok {
+		t.Fatal(out)
+	}
+	got := r.read("/Library/LaunchDaemons/com.iodesystems.dun-acp-trust.plist")
+	for _, w := range []string{
+		"<key>ProgramArguments</key><array><string>/usr/local/bin/trust</string><string>exec</string><string>--drain</string><string>/var/db/dun-acp-trust/queue</string></array>",
+		"<key>QueueDirectories</key><array><string>/var/db/dun-acp-trust/queue</string></array>",
+	} {
+		if !strings.Contains(got, w) {
+			t.Errorf("no %q in\n%s", w, got)
 		}
 	}
 }

@@ -2,6 +2,8 @@ package isoprofile
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/iodesystems/agentkit/isolation"
@@ -35,26 +37,66 @@ func TestLookupIsAgentkitsStamp(t *testing.T) {
 	}
 }
 
-func TestDirectionFollowsTheLadder(t *testing.T) {
+// A loosening is agentkit's CompareProfiles, by content: what the new
+// profile allows that the old denies, on any dimension. None (no profile)
+// denies nothing.
+func TestALooseningIsByContent(t *testing.T) {
 	open, bal, sec := must(t, "open"), must(t, "balanced"), must(t, "secure")
 	old := must(t, "balanced@v0.50")
 	for _, c := range []struct {
 		from, to Stamp
-		want     string
+		loosens  bool
 	}{
-		{bal, sec, Tighten}, {sec, bal, Loosen}, {bal, bal, Same},
-		{None, open, Tighten}, {open, None, Loosen}, {None, None, Same},
-		{bal, old, Loosen}, {old, bal, Loosen}, // revisions are not ordered: asked
+		{bal, sec, false}, {sec, bal, true}, {bal, bal, false},
+		{None, open, false}, {open, None, true}, {None, None, false},
+		// Two revisions of one name whose tables allow the same: no
+		// loosening either way (the old rule asked of any revision change).
+		{bal, old, false}, {old, bal, false},
 	} {
-		if got := Direction(c.from, c.to); got != c.want {
-			t.Errorf("Direction(%s, %s) = %s, want %s", Name(c.from), Ref(c.to), got, c.want)
+		if got := Loosens(c.from, c.to); got != c.loosens {
+			t.Errorf("Loosens(%s, %s) = %v, want %v", Name(c.from), Ref(c.to), got, c.loosens)
 		}
 	}
-	if Stricter(bal, sec) != sec || Stricter(sec, None) != sec || Stricter(None, None) != None {
+	if w := Widens(sec, bal); len(w) == 0 || !slices.Contains(isolation.ProfileDimensions, w[0]) {
+		t.Fatalf("Widens(secure, balanced) = %v", w)
+	}
+	if w := Widens(bal, sec); len(w) != 0 {
+		t.Fatalf("a tightening widens nothing: %v", w)
+	}
+	// No profile: from balanced up it widens every dimension; from open
+	// only what a profiled box always carries (agentkit, by content).
+	if w := Widens(bal, None); !slices.Equal(w, isolation.ProfileDimensions) {
+		t.Fatalf("balanced to none widens every dimension: %v", w)
+	}
+	if w := Widens(open, None); !slices.Equal(w, []string{isolation.DimFilesystem, isolation.DimSyscalls, isolation.DimSecrets}) {
+		t.Fatalf("open to none: %v", w)
+	}
+	if _, err := Compare(Stamp{Name: "secure"}, bal); err == nil {
+		t.Fatal("a partly set stamp is an error")
+	}
+	// Every minimum binds: a breach each, naming its minimum.
+	m := Minimum{System: open, Host: sec}
+	if b := m.Breaches(None); len(b) != 2 || b[0].Minimum != open || b[1].Minimum != sec || !slices.Equal(b[0].Dimensions, Widens(open, None)) {
+		t.Fatalf("breaches %+v", b)
+	}
+	if b := m.Breaches(must(t, "paranoid")); len(b) != 0 {
+		t.Fatalf("paranoid breaches nothing: %+v", b)
+	}
+	forged := bal
+	forged.Hash = "0000000000000000"
+	var he *isolation.ProfileHashError
+	if _, err := Compare(bal, forged); !errors.As(err, &he) || !Loosens(bal, forged) {
+		t.Fatalf("a stamp this release cannot verify is a loosening (asked): %v", err)
+	}
+	var re *isolation.ProfileRefError
+	if err := Verify(Stamp{Name: "secure"}); !errors.As(err, &re) {
+		t.Fatalf("a stamp with no revision is refused: %v", err)
+	}
+	if Stricter(bal, sec) != sec || Stricter(sec, bal) != sec || Stricter(sec, None) != sec || Stricter(None, None) != None {
 		t.Fatal("Stricter")
 	}
 	if Stricter(old, bal) != bal || Stricter(bal, old) != bal {
-		t.Fatal("the later revision of one name is the stricter minimum")
+		t.Fatal("two revisions of the same tables: the later is shown")
 	}
 }
 

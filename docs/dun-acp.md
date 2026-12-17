@@ -5690,23 +5690,32 @@ asks for. `trust-setup.sh` (`internal/hosttrust/scripts/`):
 
 1. checks that it is root, that the person is not root, and that the user
    is not the person;
-2. installs `/usr/local/bin/trust` and the queue's drain
-   (`/usr/local/libexec/dun-acp-trust-drain`);
+2. installs `/usr/local/bin/trust` (agentkit's; it is also the queue's
+   drain, `trust exec --drain`);
 3. creates the user (`user-create.sh`: `useradd --system`, no shell; on a
    Mac, `dscl` with a uid in 400–499);
 4. installs dun-acp in `$home/.local/bin`, and the queue
    `/var/lib/dun-acp-trust/queue` (`root:dun 1730`);
 5. pairs as the user (`runuser -u dun -- dun-acp pair …`);
 6. links trust. As the user, `dun-acp trust link` writes the gateway's
-   `trust.json` and its link key, and prints the exec config. That config
-   is pinned to the system's first device, for root runs on this host
-   only, with no secrets, for at most 15 minutes. It goes to
-   `/etc/trust/exec-link.json` (0600). `trust exec --init` makes trust
-   exec's own key, and `dun-acp trust host-key` tells the gateway that
-   key;
+   `trust.json` and its link key, and prints the exec config
+   (`trust.ExecConfig`; its bytes are read back with `ParseExecConfig`
+   and checked with `Validate(ExecValidation{Hostname, RequireQueue:
+   true})` before it is printed). That config pins every device in the system, each for
+   root runs on this host only, with no secrets, for at most 15 minutes,
+   and names the queue (`"queue"`). Once the system has a split key
+   ("Split-key signing" below), a link pins that key alone, with the same
+   scope. It goes to `/etc/trust/exec-link.json`
+   (0600). A device added to the system later is pinned by linking again
+   (`trust-setup.sh --link-only`). `trust exec --init --json` makes trust
+   exec's own key and prints one `trust.ExecInit` line, and `dun-acp
+   trust host-key` takes that line (its `link_key`, once its `names`
+   include the host and its `queue`, when given, is the setup's);
 7. installs the hardened service (`service-install.sh`), the queue's path
-   unit (`dun-acp-trust.path`, `DirectoryNotEmpty=`, which runs the
-   drain), and a sudoers line for the person only:
+   unit (`dun-acp-trust.path`, `DirectoryNotEmpty=`, whose service is
+   `trust exec --drain QUEUE`; on a Mac a LaunchDaemon on
+   `QueueDirectories` with the same arguments), and a sudoers line for
+   the person only:
    `carl ALL=(root) NOPASSWD: /usr/local/bin/trust exec *`, checked with
    `visudo -cf`. The dun user has no sudo, and its service has
    `NoNewPrivileges`.
@@ -5716,8 +5725,15 @@ asks for. `trust-setup.sh` (`internal/hosttrust/scripts/`):
 The gateway embeds a trust **Authority** (`internal/hosttrust`
 `Service`; Embedded, on the system's primary host: other hosts would
 dial it, Delegated, which is a seam). Its socket is
-`$DUN_ACP_HOME/trust.sock`, and its runs are kept in `trust-runs.json`
-and its audit in `trust-audit.jsonl`.
+`$DUN_ACP_HOME/trust.sock`, its runs are kept in `trust-store.json`
+(`trust.NewFileStore`: every change saved before it returns, one process
+per file by a flock on `trust-store.json.lock`; a second gateway on the
+home is told "another gateway has this home's trust store open"), and its
+audit in `trust-audit.jsonl`. `dun-acp trust status` reads the runs
+beside a running gateway (`trust.OpenFileStoreReadOnly`, no lock). The
+runs of an older gateway (`trust-runs.json`, a list) are imported once
+(`FileStore.Import`, all or none, each keeping its version) and the file
+renamed `.imported` (kept, not deleted).
 
 1. **Ask**: the desk's `POST /host/trust/ask {"step", "arg"}`. The step
    is grant, revoke, restart, remove-service or remove-user (and
@@ -5727,25 +5743,148 @@ and its audit in `trust-audit.jsonl`.
    comes back before anything is approved. The policy accepts only a run
    of a shipped script, on this host, as root, with no secrets. It
    answers the run, pending, with its draft: the grant's canonical bytes,
-   the domain, and the key that must sign.
+   the domain, and the key that must sign. The draft is the asking
+   device's: the desk names its own key (`?device=` on `GET /host/trust`,
+   `"device"` in the ask and the approve), the gateway passes its key id
+   as `trust.Decision.Key` to both `Draft` and `ApproveSigned`, and the
+   grant names that key. Any pinned device can approve; with no device
+   named it is the first pinned.
 2. **The system's approval**: the desk proposes a system change, op
    `set`, subject `trust.<HostID[:16]>`, value
    `{"request", "grant": sha256(canon), "step", "summary"}`, approved at
    that host with the passkey or the authenticator's code (Approve with
    `at`). History has it. This is the run's Fresh vouch:
    `hosttrust.ApprovedIn` requires that change, approved, by the device
-   the grant is pinned to, naming this request and this grant.
+   that signs the grant, naming this request and this grant.
 3. **The device's signature**: the desk signs domain ‖ canon with this
    device's key (`relayApp.deviceSign`, the system's Ed25519 device key,
-   the pinned ExternalSigner), then sends `POST /host/trust/approve
-   {"id", "canon", "sig"}`. The Authority checks it (`ApproveSigned`) and
-   hands the run to the queue, as a file named by its id.
-4. **Root runs it**: the path unit's drain runs `trust exec ID` for each
-   plain id. trust exec claims the run over the gateway's link, checks
+   one of the pinned ExternalSigners), then sends `POST /host/trust/approve
+   {"id", "canon", "sig", "device"}`. The Authority checks it
+   (`ApproveSigned`) and hands the run to the queue, as an empty file
+   named by its id (a grant id, `trust.GrantIDRE`; the queue refuses
+   any other).
+4. **Root runs it**: the path unit runs `trust exec --drain QUEUE`, which
+   checks each entry (its name a grant id, a regular file of at most 128
+   bytes, not a link), removes it and runs it as `trust exec ID` would
+   (docs/trust.md "The queue" in agentkit). trust exec claims the run
+   over the gateway's link, checks
    the grant against its pins (the device's key, the scope), checks the
    script's sha256, and runs the script in a clean environment. Then it
    reports the result, which the run shows. A restart is delayed 10 s
    (`systemd-run --on-active=10`) so the report goes out first.
+
+### Split-key signing
+
+The system's split key (agentkit's `trust/keypart`, dev 8050edc, a nested
+module; aw4 i_1m9zsy82t3cqk03tn4ctm9): FROST-ED25519-SHA512-v1, 2 of 3.
+Part 1 is on the system's **primary host**, part 2 on the person's device
+(sealed under its passkey's PRF), part 3 is the backup. Root runs are
+signed by it once root pins it; then no device signs one alone, and a
+host alone signs nothing.
+
+The ceremony's logic is keypart's. dun-acp mounts it and implements its
+hooks (`internal/trustkp`):
+
+- **Store**: `keypart.json` in the gateway's home (part 1 and the wraps,
+  0600, flocked).
+- **Passkeys**: the devices' passkeys from the system log
+  (`passkey.<device id>`), with the log's counters. Each tap's counter is
+  a compare-and-swap (`acpsys.Host.PasskeyUsed`). There is no Registry:
+  a passkey is registered by the log's own flow, so keypart's
+  `/passkeys/register/*` and `/passkeys/remove` answer 404.
+- **Approve**: every Begin's `ref` is the hash of a change the device
+  proposed at the primary. The tap approves that change, and the
+  ceremony's challenge and assertion become the log's proof
+  (`acpsys.Host.ApproveVerified`). The proof is not checked again, since
+  keypart already moved the counter. So one tap is both the History
+  entry and the signature. The change must say what is signed: a run's
+  `trust.<host>` approval names the request and the grant's sha256, and
+  the split's proof names the `trust.keypart` setting (this host, this
+  key). Anything else is refused at the tap.
+- **RP.Check**: the log's own origin check (sysorigin).
+- **Notify**: each event is kept in `trust-events.jsonl`, as keypart's
+  `Event` JSON is, and pushed to the
+  desks as `_dunacp/trust` `{host, event}`.
+- **Host**: this host's id.
+
+A device calls keypart through its tunnel to the primary:
+
+```
+POST /_sys/keypart/<route>  {"method": "GET"|"POST", "origin": "<the page's>", "in": {…keypart's body…}}
+```
+
+The answer is keypart's own status and JSON. `GET /history` is dun's: the
+host's records, newest first, and whether it is the primary. The person is
+`Person{Sub: the device's id, Name, Owner: a device of the system, Recent:
+unlocked here, Origin: the origin the desk claims}`. A tunnel stream
+carries no Origin a browser set. The claim is safe because keypart checks
+that the tap's own origin (in the signed clientDataJSON) maps to the same
+RP ID. A wrong claim fails the tap; it cannot widen what the tap allows.
+Neither the bodies nor the answers are recorded: a split carries part 1,
+and an unlock carries a wrap.
+
+- **The primary** is the host the `trust.keypart` setting names
+  (`{host, key_id, group}`). Before a split, it is whichever host the desk
+  splits at. The split's proof tap approves that setting, so the log names
+  the key before the key signs anything. Another host answers its
+  ceremonies 409 `not_primary`, naming the primary.
+- **A run on another host** is drafted there; its grant names the split
+  key (`DraftView.split`). The desk proposes the run's approval at the
+  primary and begins `POST /draft/begin` there with the draft's domain,
+  canon and key, and with the proposal's hash as `ref`. After the tap and
+  the round, it delivers the signature to that host's `/host/trust/approve`
+  (with the approving device). That host checks that its log has the
+  approval, which arrives by gossip. Its Authority has the split key from
+  the log's setting, as an external signer, and reloads its keys when the
+  setting changes (`trustkp.Watch`, keypart's `Reload`). A refused
+  reload is keypart's `key.reload_failed`, through Notify.
+- **Root's pin.** Moving root runs to the split key is a re-link
+  (`trust-setup.sh --link-only`). It writes `trust.json`'s `split` and an
+  `exec-link.json` that pins the split key alone. The gateway reads
+  `trust.json` at each draft, so a re-link counts at once. Until then,
+  devices sign with their own keys, as before.
+- **The desk's client** is `desk/src/relay/keypart.ts`. It recomputes the
+  challenge and refuses a tap over other bytes. The challenge is
+  SHA-256 of the domain, the ceremony, the kind, SHA-256 of the message,
+  SHA-256 of the comment, SHA-256 of the ref, the host's commitment and
+  the nonce; an empty comment or ref hashes as SHA-256(""). The client
+  signs the device's FROST round with `@noble/curves`, and drops the PRF
+  results before Unlock. dun's passkeys carry the device's key as their
+  WebAuthn user ID, which the PasskeySource gives keypart
+  (`Passkey.UserID`), so the tap's `userHandle` goes as it is. It is
+  checked against keypart's
+  `client_vectors.json`, copied to `desk/src/relay/testdata/`. New
+  passkeys ask for PRF at creation (`extensions: {prf: {}}`).
+- **Security → Trust** says whether root runs here are the split key's,
+  that a run is given no secret, and the split key's History. A tap whose
+  round never signed reads "approved, not signed".
+- **Setting up the split** (`relay/keypartflow.ts` `setUpSplit`): while
+  the system has none, Trust offers "Set up the split key…" (Cancel,
+  Split). The device deals 2-of-3, proposes the `trust.keypart` setting
+  at this host (which becomes the primary), hands it part 1 (`/split`,
+  ref the proposal), and runs the proof. The one tap approves the
+  setting and seals part 2 here: keypart's device record v1 (trust's
+  device.mjs), mode `prf`, AES-256-GCM under HKDF-SHA256(the passkey's
+  PRF output ‖ the host's wrap), in localStorage
+  `dun.keypart.part.<minisign id>`. Part 3, as its `trust-part-v1.` text,
+  is shown once, to keep off this device: in a password manager, or the
+  downloaded file kept somewhere safe or printed (Done, Download part 3).
+  A passkey with no PRF keeps nothing here; part 2 is then shown too, to
+  keep the same way. The device-key fallback (mode `device`) is not
+  offered.
+- **Approving a split-key run** (`approveWithSplit`): the window shows the
+  run with Refuse and Approve. One tap: the run's approval is proposed at
+  the primary, `/draft/begin` starts with the proposal as ref, and the
+  device checks that the ceremony is that draft. The tap opens the sealed
+  part. With no copy here, the window asks for part 2 or 3 pasted from
+  the backup, and seals it for next time. The round is signed, and the
+  signature is delivered to the owning host's `/host/trust/approve`,
+  retried while gossip brings the approval (409, up to five tries).
+- **Re-linking.** A host whose root is not pinned to the split key yet
+  shows the system's key and the re-link command with Copy.
+
+Secrets exposure has nothing to show: a run here is given no secret, and
+agentkit's API reports no other exposure.
 
 ### The scripts (sha-pinned, shipped)
 
@@ -5775,8 +5914,8 @@ root and command shims in `scripts_test.go`.
   `user-remove.sh` (refused while its service is there; its home is
   kept), `build-install.sh` (a release archive in the user's home, by its
   approved sha256).
-- `trust-setup.sh` and `trust-drain.sh` are not runs: the one elevation,
-  and root's drain.
+- `trust-setup.sh` is not a run: it is the one elevation. The drain is
+  agentkit's `trust exec --drain`, not a script of dun's.
 
 ### The routes
 
@@ -5786,18 +5925,21 @@ root and command shims in `scripts_test.go`.
 ```json
 {"isolation": {"user": "dun", "separate": true, "person": "carl", "folders": 1},
  "linked": true, "hostKey": true, "host": "box", "unit": "dun-acp",
- "subject": "trust.0123456789abcdef", "device": "<base64>",
+ "subject": "trust.0123456789abcdef", "devices": ["<base64>", …], "device": "<base64: the first>",
  "steps": ["grant", "revoke", "restart", "remove-service", "remove-user"],
  "scripts": [{"name": "folder-grant.sh", "sha256": "…", "run": true}],
  "machine": {"folders": ["/home/carl/src/dun"], "hardening": ["User=dun", "NoNewPrivileges=yes"], "installed": true},
  "runs": [{"id", "state", "script", "sha256", "args", "summary", "created",
-           "decided", "ended", "draft": {"key", "domain", "canon", "sha256"},
+           "decided", "ended", "draft": {"device", "key", "domain", "canon", "sha256"},
            "result": {"exit_code", "stdout", "stderr", "error"}}],
  "profiles": {…GET /host/profiles' answer…}}
 ```
 
-`POST /host/trust/ask {"step", "arg"}`, `/approve {"id", "canon", "sig"}`
-(base64) and `/deny {"id", "reason"}` answer the run. A host as its
+`POST /host/trust/ask {"step", "arg", "device"}`, `/approve {"id", "canon",
+"sig", "device"}` (base64; `device` the approving device's key, which
+`GET /host/trust?device=` drafts for) and `/deny {"id", "reason"}` answer
+the run. A reason trust refuses as key-like (`reason_secret`) answers 400
+"this looks like a key or token: rephrase or drop it". A host as its
 person's own user answers 409 to these; a step the scripts refuse
 answers 400. With no system approval, a bad signature or a stale draft,
 `/approve` answers 409. `profiles` is the sessions' isolation profiles
@@ -5830,8 +5972,9 @@ answers 400. With no system approval, a bad signature or a stale draft,
 
 Not built: moving a host that runs as its person to a separate user in
 place (aw4 i_1m9zv41wdeactx7wd5x3jw: today it is installing again with `--user`);
-more than one device pinned; the split key and the Trust window (aw4
-i_1m9zsy82t3cqk03tn4ctm9); Delegated Authorities on other hosts.
+pinning a device added after the link without linking again (key lists);
+the desk's split setup and split-key approval ("Split-key signing"
+above, aw4 i_1m9zsy82t3cqk03tn4ctm9); Delegated Authorities on other hosts.
 docs/decisions.md "Trust, the one elevation: what was left open" has the
 reasons.
 
@@ -5860,17 +6003,34 @@ says so.
   `lean`), an editor's `session/new` with `_meta: {"dun": {"profile":
   "secure"}}` (the bridge adds `--profile` to the engine's flags). It is
   kept in the session's meta (`SessionMeta.box`), so a resumed engine
-  runs at it; a kept stamp whose hash this release does not give is
-  refused (start it again with `--profile`).
+  runs at it; a kept stamp this release does not verify
+  (`isolation.VerifyStamp`: an unknown or empty revision, another hash)
+  is refused (start it again with `--profile`).
+- **What a loosening is.** agentkit's `isolation.CompareProfiles` judges
+  one stamp against another by content, per dimension: a loosening is
+  anything the new profile allows that the old denies, on any dimension
+  (`Loosens`), whatever the names or revisions. So `balanced@v0.50` to
+  `balanced@v0.51` is the same, not asked. No profile (`none`, agentkit's
+  zero stamp) is the loosest, judged by content too: moving from it
+  loosens nothing; moving to it loosens every dimension from `balanced`
+  up, and from `open` only `filesystem`, `syscalls` and `secrets` (the
+  rules a profiled box always carries; `open` allows the rest). A stamp
+  this release cannot verify counts as a loosening (asked). The ladder
+  (`ProfileNames`) only orders profiles for display.
 - **Sub-agents and plan steps** run at the session's profile, or a
   stricter one (`dunctl agent run --step N --profile paranoid`); a looser
-  one is refused, saying only the person widens it. A model, a sub-agent
+  one is refused, saying only the person widens it and which dimensions
+  it would widen. A model, a sub-agent
   or a fallback never loosens: it can only ask.
 - **The minimum.** The system and each host may set one: approved system
   settings (op `set`), `profile.minimum` (the system's) and
   `profile.minimum.<host id[:16]>` (the host's), each a stamp in JSON
-  (empty: none). The stricter applies, and a new dun session that names
-  no profile starts at it (the gateway fills in `_meta.dun.profile`). A
+  (empty: none). Both apply: a profile that loosens either is asked
+  (`Minimum.Breaches`: one per minimum it is looser than, with the
+  dimensions, the shape of agentkit's `ProfileFloorBreach`). A
+  new dun session that names no profile starts at the stricter (the
+  gateway fills in `_meta.dun.profile`; when neither loosens the other,
+  the ladder picks, the later revision). A
   setting this release cannot read (an unknown revision, another hash)
   fails closed: every start is asked.
 - **Tightening is free; loosening is confirmed.** A start below the
@@ -5889,7 +6049,10 @@ says so.
   before; it records each in `profile-loosenings.jsonl` in its home.
   Without one the request is refused, JSON-RPC code -32051, data
   `{"need": "profile_confirmation", "subject", "agent", "session",
-  "profile", "hash", "from", "minimum"}`. A host in no system has no
+  "profile", "hash", "from", "minimum", "widens"}`; `widens` (and the
+  message's "it widens network, filesystem") is agentkit's
+  `LoosenedDimensions()`: past the minimum, or past the session's
+  profile. Each record in `profile-loosenings.jsonl` keeps its `widens`. A host in no system has no
   minimum and cannot confirm: a running session is not widened there
   (start a new one).
 - **Mid-session** a change is the `profile` config option (docs/acp.md
@@ -5907,6 +6070,15 @@ says so.
   confirmed it. Such an agent's start is also asked about without ZDR
   ("The data policy"); the gateway checks that first, so its refusal
   spends no confirmation.
+- **The minimums move to agentkit when exec runs in boxes.** agentkit's
+  `HostPolicy.MinimumProfiles` (a list; a box must meet every entry)
+  refuses any box looser than one of them (at Acquire and Resolve,
+  UpdateProfile and UpdateSyscalls; no grant passes it), with a
+  `*ProfileFloorError` listing each breach and its dimensions. dun does
+  not set it yet: there is no box to apply it to. When exec runs in a box
+  (aw4 i_1ma0752xe41bskdabrzvcm), the system's and the host's minimums
+  both go into `MinimumProfiles`, and the gateway's gate stays for the
+  person's confirmation.
 
 ### On the wire
 

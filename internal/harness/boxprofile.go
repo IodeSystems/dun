@@ -2,6 +2,7 @@ package harness
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/iodesystems/dun/internal/isoprofile"
 )
@@ -56,10 +57,18 @@ func childBox(parent isoprofile.Stamp, asked string) (isoprofile.Stamp, error) {
 	if err != nil {
 		return parent, err
 	}
-	if isoprofile.Direction(parent, s) == isoprofile.Loosen {
-		return parent, fmt.Errorf("a sub-agent at isolation profile %s refused: this session runs at %s, and a sub-agent only narrows it. "+
+	if isoprofile.Loosens(parent, s) {
+		return parent, fmt.Errorf("a sub-agent at isolation profile %s refused: this session runs at %s, and a sub-agent only narrows it (%s would widen %s). "+
 			"Leave --profile out to run at %s; only the person widens the session's profile",
-			isoprofile.Name(s), isoprofile.Name(parent), isoprofile.Name(parent))
+			isoprofile.Name(s), isoprofile.Name(parent), isoprofile.Name(s), widensWords(isoprofile.Widens(parent, s)), isoprofile.Name(parent))
 	}
 	return s, nil
+}
+
+// widensWords is the dimensions a loosening widens, in words.
+func widensWords(dims []string) string {
+	if len(dims) == 0 {
+		return "what this release cannot compare"
+	}
+	return strings.Join(dims, ", ")
 }

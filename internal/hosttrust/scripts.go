@@ -32,13 +32,13 @@ type Script struct {
 	Name   string `json:"name"`
 	Text   string `json:"-"`
 	SHA256 string `json:"sha256"`
-	// Run: a trust run may run it (the setup and the drain are run by the
-	// one elevation and by the drain's unit, never as a run).
+	// Run: a trust run may run it (the setup is the one elevation's, never
+	// a run).
 	Run bool `json:"run"`
 }
 
 // notRuns are the scripts no trust run runs.
-var notRuns = map[string]bool{"trust-setup.sh": true, "trust-drain.sh": true}
+var notRuns = map[string]bool{"trust-setup.sh": true}
 
 // Scripts are the shipped scripts, by name.
 func Scripts() []Script {

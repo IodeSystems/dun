@@ -71,6 +71,9 @@ type Link struct {
 	// answer, and the gossip this host sends and gets: the isolation
 	// test's recorder.
 	Record func(kind string, body []byte)
+	// Keypart, set, serves the split key's ceremonies to the system's
+	// devices at /_sys/keypart/… (keypart.go; internal/trustkp).
+	Keypart Keypart
 
 	srv       *tunnel.Server
 	direct    *direct
@@ -373,6 +376,10 @@ func (l *Link) serveSys(st *tunnel.Stream, peer []byte) {
 		return
 	}
 	path := st.Open.Path
+	if strings.HasPrefix(path, keypartPrefix) && l.Keypart != nil {
+		l.serveKeypart(st, peer, body) // not recorded: a split's part 1, a wrap
+		return
+	}
 	l.record("sys in "+path, body)
 	reply := func(status int, v any) {
 		b, _ := json.Marshal(v)

@@ -279,6 +279,7 @@ describe("an owner in a system", () => {
     vi.spyOn(app, "startChange").mockImplementation(async (ask) => {
       asked.push(ask);
       return {
+        hash: "",
         summary: "offer",
         needs: ["totp"],
         host: "hz",

@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/iodesystems/agentkit/securelink"
@@ -18,11 +20,15 @@ import (
 
 // Files in the gateway's home.
 const (
-	SetupFile = "trust.json"     // Setup
-	LinkKey   = "trust-link.key" // the Authority's securelink key (X25519, hex), 0600
-	StoreFile = "trust-runs.json"
+	SetupFile = "trust.json"       // Setup
+	LinkKey   = "trust-link.key"   // the Authority's securelink key (X25519, hex), 0600
+	StoreFile = "trust-store.json" // the runs: trust.NewFileStore's file (and its .lock)
 	AuditFile = "trust-audit.jsonl"
 	Socket    = "trust.sock" // the Authority's link: trust exec dials it
+	// LegacyStoreFile is the runs as dun kept them before trust's
+	// FileStore (a JSON list of trust.Request): imported once, then
+	// renamed to LegacyStoreFile+".imported".
+	LegacyStoreFile = "trust-runs.json"
 )
 
 // GrantTTL is the longest a run's grant is valid: what the pin's scope
@@ -43,14 +49,44 @@ type Setup struct {
 	Gateway    string `json:"gateway"` // this gateway's home
 	Unit       string `json:"unit"`
 	Queue      string `json:"queue"` // the drain's queue
-	// Device is the key root runs are pinned to: the person's device
-	// (its Ed25519 key in the system). Its signature over a grant is the
-	// approval exec checks.
+	// Devices are the keys root runs are pinned to: every device in the
+	// system at the link (each its Ed25519 key). The approving device's
+	// signature over a grant is the approval exec checks; it names its
+	// own key (trust.Decision.Key), so any of them can approve.
+	Devices [][]byte `json:"devices,omitempty"`
+	// Device is the first of Devices, the one pinned before trust let
+	// the approver name its key: a setup linked then has only this.
 	Device []byte `json:"device"`
+	// Split is the system's split key (its Ed25519 public key) when the
+	// host was linked after one was set up (SettingSplit): then root runs
+	// are pinned to it alone, and no device key signs one by itself.
+	Split []byte `json:"split,omitempty"`
 	// HostKey is trust exec's link key on this machine (hex, from trust
 	// exec --init): the one host the Authority lets claim runs.
 	HostKey string `json:"host_key,omitempty"`
 	Linked  int64  `json:"linked"` // unix ms
+}
+
+// Pinned are the device keys root runs are pinned to (Devices, or Device
+// for a setup linked before Devices).
+func (s Setup) Pinned() [][]byte {
+	if len(s.Devices) > 0 {
+		return s.Devices
+	}
+	if len(s.Device) > 0 {
+		return [][]byte{s.Device}
+	}
+	return nil
+}
+
+// IsPinned reports whether dev is one of the pinned device keys.
+func (s Setup) IsPinned(dev []byte) bool {
+	for _, d := range s.Pinned() {
+		if bytes.Equal(d, dev) {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadSetup is the gateway's trust.json (nil, nil: not set up: a host
@@ -122,40 +158,32 @@ func RunScope(host string) trust.Scope {
 	return trust.Scope{Allow: []trust.Rule{{Kind: trust.ScopeRun, RunAs: []string{"root"}, Hosts: []string{host}, Secrets: []string{}, MaxTTL: GrantTTL}}}
 }
 
-// ExecLink is /etc/trust/exec-link.json as `trust exec` reads it (its
-// ExecConfig: cmd/trust is a main package, so the shape is kept here and
-// tested against it by TestExecLinkParsesAsTrustReadsIt).
-type ExecLink struct {
-	URL       string      `json:"url"`
-	TrustLink string      `json:"trust_link"`
-	Keys      *trust.Pins `json:"keys"`
-	Names     []string    `json:"names"`
-	Allow     struct {
-		RunAs        []string `json:"run_as"`
-		Secrets      []string `json:"secrets,omitempty"`
-		MaxGrantLife string   `json:"max_grant_life"`
-	} `json:"allow"`
-}
-
 // ErrNoDevice: the system has no device to pin.
 var ErrNoDevice = errors.New("the system has no device to approve root runs: pair this host into your system first")
 
 // Link records the setup in the gateway's home and returns exec-link.json
-// for root to write: the gateway's link, and the device pinned to root runs
-// on this host. The device is the system's first (the one that made it,
-// usually the person's): trust picks one external key per run (Draft), so
-// one is pinned; another device approves once it is pinned instead
-// (Repin), until trust lets the approver name the key (docs/dun-acp.md).
+// for root to write: the gateway's link, and every device in the system
+// pinned to root runs on this host (the approving device names its own key
+// in the Draft and in ApproveSigned, trust.Decision.Key). A device added
+// to the system later is pinned when the host is linked again
+// (trust-setup.sh --link-only): exec-link.json is root's.
 func Link(s Setup, ls *acpsys.LogState) ([]byte, error) {
 	if ls == nil {
 		return nil, ErrNoDevice
 	}
-	devs := ls.Of(acpsys.KindDevice)
-	if len(devs) == 0 {
+	s.Devices, s.Device = nil, nil
+	for _, m := range ls.Of(acpsys.KindDevice) {
+		if len(m.Key) == ed25519.PublicKeySize && !s.IsPinned(m.Key) {
+			s.Devices = append(s.Devices, m.Key)
+		}
+	}
+	if len(s.Devices) == 0 {
 		return nil, ErrNoDevice
 	}
-	if len(s.Device) == 0 {
-		s.Device = devs[0].Key
+	s.Device = s.Devices[0]
+	s.Split = nil
+	if sp := SplitOf(ls); sp != nil {
+		s.Split = sp.Group
 	}
 	if !trust.ValidHostName(s.Host) {
 		return nil, fmt.Errorf("--host %q is not a host name", s.Host)
@@ -174,35 +202,98 @@ func Link(s Setup, ls *acpsys.LogState) ([]byte, error) {
 	return ExecLinkJSON(s, k.Public)
 }
 
-// ExecLinkJSON is exec-link.json for s and the Authority's link key.
-func ExecLinkJSON(s Setup, linkPub []byte) ([]byte, error) {
-	pins := trust.Pins{{Pub: ed25519.PublicKey(s.Device), Scope: RunScope(s.Host)}}
-	if err := pins.Validate(); err != nil {
-		return nil, err
+// ExecConfig is exec-link.json for s and the Authority's link key, as
+// trust exec reads it (trust.ExecConfig): the system's split key, or with
+// none every pinned device, for root runs here; the gateway's link, the
+// drain's queue, and the host's own allow (root, 15 minutes).
+// ExecLinkJSON checks it as written.
+func ExecConfig(s Setup, linkPub []byte) (trust.ExecConfig, error) {
+	var pins trust.Pins
+	if len(s.Split) == ed25519.PublicKeySize {
+		pins = append(pins, trust.Pin{Pub: ed25519.PublicKey(s.Split), Scope: RunScope(s.Host)})
+	} else {
+		for _, d := range s.Pinned() {
+			pins = append(pins, trust.Pin{Pub: ed25519.PublicKey(d), Scope: RunScope(s.Host)})
+		}
 	}
-	var l ExecLink
-	l.URL = "unix://" + filepath.Join(s.Gateway, Socket)
-	l.TrustLink = hex.EncodeToString(linkPub)
-	l.Keys = &pins
-	l.Names = []string{s.Host}
-	l.Allow.RunAs = []string{"root"}
-	l.Allow.MaxGrantLife = GrantTTL.String()
-	b, err := json.MarshalIndent(l, "", " ")
-	return append(b, '\n'), err
+	if err := pins.Validate(); err != nil {
+		return trust.ExecConfig{}, err
+	}
+	c := trust.ExecConfig{
+		URL:       "unix://" + filepath.Join(s.Gateway, Socket),
+		TrustLink: hex.EncodeToString(linkPub),
+		Keys:      &pins,
+		Names:     []string{s.Host},
+		Queue:     s.Queue,
+		Allow:     trust.ExecAllow{RunAs: []string{"root"}, MaxGrantLife: GrantTTL.String()},
+	}
+	return c, nil
 }
 
-// SetHostKey records trust exec's link key (hex) in the setup.
-func SetHostKey(gateway, key string) error {
-	b, err := hex.DecodeString(key)
-	if err != nil || len(b) != 32 {
-		return errors.New("a host key is 64 hex (trust exec --init's link key)")
+// ExecLinkJSON is exec-link.json for s and the Authority's link key, checked
+// as exec reads it before root is handed it: its bytes parsed strictly
+// (trust.ParseExecConfig), then validated for s.Host with the queue
+// required (the drain refuses a config with none).
+func ExecLinkJSON(s Setup, linkPub []byte) ([]byte, error) {
+	c, err := ExecConfig(s, linkPub)
+	if err != nil {
+		return nil, err
 	}
+	b, err := json.MarshalIndent(c, "", " ")
+	if err != nil {
+		return nil, err
+	}
+	back, err := trust.ParseExecConfig(b)
+	if err == nil {
+		err = back.Validate(trust.ExecValidation{Hostname: s.Host, RequireQueue: true})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("exec-link.json: %w", err)
+	}
+	return append(b, '\n'), nil
+}
+
+// HostKeyOf is trust exec's link key (hex) in what `trust exec --init
+// --json` printed: one trust.ExecInit object. Its names must include the
+// setup's host (the name the grants name), or the claims would not be this
+// host's, and its queue (when it reports one) must be the setup's, or the
+// drain reads another folder than the gateway writes. A bare 64-hex key is
+// taken too (by hand, or an older setup).
+func HostKeyOf(out string, s Setup) (string, error) {
+	host := s.Host
+	out = strings.TrimSpace(out)
+	if !strings.HasPrefix(out, "{") {
+		return out, nil
+	}
+	var in trust.ExecInit
+	if err := json.Unmarshal([]byte(out), &in); err != nil {
+		return "", fmt.Errorf("trust exec --init --json: %w", err)
+	}
+	if host != "" && !slices.Contains(in.Names, host) {
+		return "", fmt.Errorf("trust exec answers to %s, not %s: exec-link.json's names", strings.Join(in.Names, ", "), host)
+	}
+	if in.Queue != "" && s.Queue != "" && in.Queue != s.Queue {
+		return "", fmt.Errorf("trust exec drains %s, not %s: exec-link.json's queue", in.Queue, s.Queue)
+	}
+	return in.LinkKey, nil
+}
+
+// SetHostKey records trust exec's link key in the setup: init is `trust
+// exec --init --json`'s line (HostKeyOf), or the key in hex.
+func SetHostKey(gateway, init string) error {
 	s, err := ReadSetup(gateway)
 	if err != nil {
 		return err
 	}
 	if s == nil {
 		return errors.New("not linked: dun-acp trust link first")
+	}
+	key, err := HostKeyOf(init, *s)
+	if err != nil {
+		return err
+	}
+	if b, err := hex.DecodeString(key); err != nil || len(b) != 32 {
+		return errors.New("a host key is 64 hex (trust exec --init --json's link_key)")
 	}
 	s.HostKey = key
 	return writeJSON(filepath.Join(gateway, SetupFile), s)

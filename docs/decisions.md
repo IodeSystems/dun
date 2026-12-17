@@ -8475,8 +8475,9 @@ helper is used.
   gateway would let a compromised gateway (the very user being confined)
   sign its own root runs. The device's Ed25519 key never reaches the
   host. Its scope is narrow: root runs on this host, no secrets, at most
-  15 minutes. Only the system's first device is pinned (Draft picks the
-  first external key that covers the run: agentkit gap below). Carl's
+  15 minutes. Every device in the system at the link is pinned, and the
+  approving device names its own key (`trust.Decision.Key`, the same in
+  the Draft and in ApproveSigned; below). Carl's
   split key (part on the primary host, part on the device under the
   passkey) is the next build, i_1m9zsy82t3cqk03tn4ctm9.
 - **Two halves to an approval, on purpose.** The system's change (passkey
@@ -8515,24 +8516,111 @@ helper is used.
   migration of sessions, keys and the pairing, so it is a follow-up
   issue (aw4 i_1m9zv41wdeactx7wd5x3jw). Today, install again with `--user`.
 
-agentkit gaps, which this build does not work around (for the agentkit
-session):
+agentkit gaps this build had, and what agentkit v0.53 (trust gaps 1-5,
+7) gave for them; dun uses each (aw4 i_1ma07aq02921tzfqsq4vy9):
 
-- choosing the external key a Draft is for (`Authority.DraftWith(ctx, id,
-  d, keyID)`, or `Decision.Key`), so more than one device can be pinned;
-- a file-backed `Store` (`trust.NewFileStore(path)`), where dun wraps
-  `MemStore` and saves the JSON;
-- `ExecConfig` exported from package trust with `ParseExecConfig`/
-  `Validate`, where dun mirrors its JSON in `hosttrust.ExecLink`;
-- `trust exec --init --json`, where the setup parses "host …, link key
-  …";
-- a root-side claimer that needs no sudo caller (`trust exec --serve`, or
-  `--watch DIR`), where dun uses a queue directory, a path unit and a
-  drain script;
-- adding a device's key to the pins after setup, through key lists, for
-  a second device;
+- choosing the external key a Draft is for: `Decision.Key`. Every device
+  is pinned; the desk names its key (`?device=`, `"device"`), and the
+  gateway passes its key id to Draft and ApproveSigned alike;
+- a file-backed `Store`: `trust.NewFileStore(path)` on `trust-store.json`.
+  dun's own store's list is seeded with `FileStore.Import` once, and the
+  old file renamed `.imported`, not deleted (the runs as they were, should
+  the import be questioned). `ErrStoreBusy` is "another gateway has this
+  home's trust store open"; `dun-acp trust status` reads beside the
+  gateway with `OpenFileStoreReadOnly`;
+- `ExecConfig` in package trust: `hosttrust.ExecConfig` builds a
+  `trust.ExecConfig`; the bytes written are parsed back
+  (`ParseExecConfig`) and checked with `Validate(ExecValidation{Hostname:
+  host, RequireQueue: true})`; the file names the queue;
+- `trust exec --init --json`: the setup hands its `trust.ExecInit` line to
+  `dun-acp trust host-key`;
+- a root-side claimer that needs no sudo caller: `trust exec --drain
+  QUEUE` is the path unit's service (and the LaunchDaemon's arguments);
+  `trust-drain.sh` is gone.
+
+Still open:
+
+- adding a device's key to the pins after setup, through key lists (today:
+  link again, as root);
 - Delegated Authorities dialing the primary host's over the system's
   links (a seam here).
+
+## The split key: agentkit's keypart in dun-acp (2026-12-16)
+
+docs/dun-acp.md "Split-key signing"; aw4 i_1m9zsy82t3cqk03tn4ctm9
+(desktrust4-7), against agentkit dev 5ea0fbc, then 8050edc. Carl: the split key's part
+lives on the primary system host, and the trust web experience runs from
+dun-acp and is locally hosted; dun-acp only mounts keypart and implements
+its hooks, and the logic is agentkit's.
+
+- **One tap for both halves.** The two halves of an approval stay: the
+  system's change (History, the Fresh vouch) and the signature root
+  checks. keypart's `Approve` hook runs after the tap verifies and before
+  anything is signed. Its `ref` is the hash of the change the device
+  proposed at the primary, bound into the challenge, so the one tap
+  provably covers both. The log keeps keypart's challenge and assertion
+  as the approval's proof and does not verify them again
+  (`acpsys.ApproveVerified`): keypart's `Used` already moved the counter,
+  so a second check would refuse it. The other hosts check the host's
+  signature over the approval, as for every approval.
+- **The change must say what is signed.** The hook refuses a tap whose
+  change is not the run's approval for that request and grant sha256, or,
+  for a split's proof, the `trust.keypart` setting naming this host and
+  this key. A split key here signs root runs and its own proof only; the
+  other kinds (product signatures, key lists, proposals) are refused until
+  dun needs them.
+- **The passkeys stay the log's.** keypart reads them through a
+  `PasskeySource` over the log's settings. There is no `PasskeyRegistry`,
+  so registering a passkey stays the log's TOTP-approved flow. dun's
+  passkey is one per device, named "passkey".
+- **The primary is named in the log.** It is the `trust.keypart` setting,
+  approved by the split's own proof tap, so the key is in the log before it
+  signs. Other hosts learn the split key's public key from that setting
+  and hold it as an external signer. They reload their keys when it
+  changes. Only the primary serves the ceremonies; another host's run is
+  signed through `/draft/begin` there.
+- **Root pins the split key alone, at a re-link.** A split key alongside
+  the device pins would let one device sign by itself, which is what the
+  split is meant to prevent. So a link after a split pins only the split
+  key, with the same run scope. Until root is re-linked, devices keep
+  signing with their own keys. The gateway re-reads `trust.json` at each
+  draft, so a re-link counts without a restart.
+- **The origin the desk claims is the origin.** A tunnel stream has no
+  browser-set Origin. keypart checks that the tap's signed origin maps to
+  the same RP ID, so a false claim fails the tap and cannot widen it.
+- **The keypart calls are not recorded.** The isolation test's recorder
+  sees every other `/_sys/` body. A split carries part 1, and an unlock
+  carries a wrap.
+- **History is dun's.** keypart keeps no history, so each event goes to
+  `trust-events.jsonl`, as keypart's `Event` JSON is (8050edc tags it), and
+  to the desk's push. The History's words need nothing Event does not
+  carry. A tap whose round never
+  signed reads "approved, not signed": the log has the approval, and trust
+  needs both halves, so nothing ran.
+- **The passkey's user ID is the device's key.** dun's passkeys were
+  created with the device's key as their WebAuthn user ID, not keypart's
+  `UserID(sub)`. At 5ea0fbc that refused every tap that sent its handle,
+  and the desk dropped it. agentkit 8050edc added `Passkey.UserID`; dun's
+  PasskeySource sets it, and the handle goes as the passkey gives it.
+- **Reloads are keypart's.** `trustkp.Watch` calls `kp.Reload` when the
+  log's setting changes, so a refused reload is keypart's own
+  `key.reload_failed`. Before an Authority is attached (`ErrNotAttached`),
+  there is nothing to reload, and nothing is reported.
+- **Part 2 on the device is PRF-sealed only.** It uses keypart's device
+  record v1, mode `prf`. Mode `device` keeps a browser key that a copy of
+  the profile carries, so it is not offered. A passkey without PRF keeps
+  part 2 in the person's password manager, like part 3, and each approval
+  asks for it.
+- **Part 3 is shown once, as text.** A password manager, the downloaded
+  file, or a printout: whatever the person keeps off this device. keypart
+  defines the text (`trust-part-v1.`) and nothing more. dun stores no copy.
+- **Delivery waits out the gossip.** The approval is approved at the
+  primary, and the owning host checks its own log, so the desk retries
+  `/host/trust/approve` while it answers "no approval" (up to five tries,
+  waiting 1 to 4 seconds).
+
+Secrets exposure has nothing to show here: a run is given no secret, and
+agentkit reports no exposures.
 
 ## RAG behind one interface: a port or raglit (Carl 2026-12-16)
 
@@ -8585,13 +8673,20 @@ plumbing".
   stamp, and is checked against this release's hash when read: a
   mismatch refuses the session's start or fails the minimum closed. dun
   never reads a bare name as the tables it meant months ago.
-- **Order is agentkit's ladder.** Its docs guarantee that each stronger
-  profile denies everything a weaker one denies, dimension by dimension,
-  so a whole-profile comparison is the place in `ProfileNames`. Two
-  revisions of one name are not ordered by anything agentkit exports, so
-  moving between them counts as a loosening (asked) and the later
-  revision is the stricter minimum. That is a gap for agentkit (below),
-  not a rule dun invents.
+- **A loosening is agentkit's content comparison, not the ladder.** The
+  first build ordered by `ProfileNames` and counted any move between two
+  revisions of one name as a loosening, as nothing agentkit exported
+  could order them. agentkit v0.53's `CompareProfiles(a, b)` judges the
+  tables per dimension, so `isoprofile.Loosens` is its `Loosens` (a
+  revision that changed nothing is the same; one that allows what its
+  predecessor denied is a loosening), and what dun shows and records as
+  widened is its `LoosenedDimensions()`. None is agentkit's zero stamp,
+  judged by content as well (from `open` to none widens only
+  `filesystem`, `syscalls` and `secrets`), so dun has no rule of its own
+  for it. A stamp this release cannot verify is asked. Both minimums apply (a profile loosening either is asked); the
+  stricter is only what is shown and what a new session starts at, and
+  the ladder (the later revision on a tie) only picks it when neither
+  loosens the other.
 - **Recorded, gated, reported; not enforced yet.** dun's exec runs on
   the host shell or in docker, not in an agentkit box, so the profile
   confines nothing yet. Wiring an `isolation.LocalHost` under exec (tree
@@ -8632,18 +8727,18 @@ plumbing".
   ("No header bar", 2026-12-11): the composer's weight icon's label says
   "profile secure", and its pop holds the choice.
 
-agentkit gaps (for the agentkit session; dun does not work around them):
+agentkit gaps, and what agentkit v0.53 gave (dun uses the first two):
 
-- an exported comparison of two stamps (`isolation.CompareProfiles(a, b
-  ProfileStamp) map[string]string`, per dimension, as `profile.<dim>`
-  labels say for an update), so a minimum and a pick of different
-  revisions can be ordered, rather than treated as a loosening;
-- `isolation.ProfileRef(stamp)` / `ProfileStamp.Ref()` (`name@revision`),
-  and a `VerifyStamp(stamp) error` that says whether this release's
-  tables have that hash, which dun spells itself;
-- a box-less check of a minimum against a Spec's profile (a
-  `HostPolicy.MinimumProfile` that refuses an Acquire below it unless a
-  grant allows), so the minimum is agentkit's when exec moves to boxes.
+- a comparison of two stamps: `isolation.CompareProfiles`, per dimension
+  (`isoprofile.Compare`, `Loosens`, `Widens`);
+- `ProfileStamp.Ref()` and `VerifyStamp` (typed `*ProfileRefError`,
+  `*ProfileHashError`; an empty revision refused): `isoprofile.Ref` and
+  `Verify` are now these;
+- the host's floor: `HostPolicy.MinimumProfiles`, every entry binding,
+  no grant past it (`*ProfileFloorError` with a breach per minimum). Not
+  set by dun: there is no box yet. When exec runs in boxes (aw4
+  i_1ma0752xe41bskdabrzvcm), the system's and the host's minimums both go
+  there; `Minimum.Breaches` already has that shape.
 
 ## Answered by: the model that answered, when it is not the one asked (Carl 2026-12-16)
 
@@ -8680,10 +8775,12 @@ read "claude-sonnet" everywhere.
   ZDR's narrowing (`X-Corrallm-Zdr`) is corrallm's concern; dun knows
   what it asked for.
 
-agentkit gap (for the agentkit session; dun reads `Route.Served` around it):
-`Usage.ServedModel` is stamped from the response headers only, so on a
-stream the late `: x-corrallm-served:` comment (lateServed into
-`obs.served`) reaches `Route.Served` but not `ServedModel`.
+An agentkit gap, now closed: `Usage.ServedModel` was stamped from the
+response headers only, so the late `: x-corrallm-served:` comment on a
+stream reached `Route.Served` but not `ServedModel`. agentkit e5160f0 (in
+v0.53) stamps it from the late comment too. dun's code stays as it is: it
+reads `Route.Served` first, and `ServedModel` only when it differs from the
+body's model, which now also agrees on a stream.
 
 ## Agents other than dun: no profile, a pick without ZDR (Carl 2026-12-16)
 

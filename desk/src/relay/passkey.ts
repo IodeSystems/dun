@@ -34,6 +34,10 @@ export async function makePasskey(challenge: string, rps: string[], device: { ke
       authenticatorSelection: { userVerification: "required", residentKey: "preferred" },
       attestation: "none",
       timeout: 120_000,
+      // PRF, asked for at creation: a security key gives it only to a
+      // credential made with it, and the split key's part 2 is sealed
+      // under its output (keypart.ts).
+      extensions: { prf: {} } as AuthenticationExtensionsClientInputs,
     },
   })) as PublicKeyCredential | null;
   if (!c) throw new Error("no passkey was made");

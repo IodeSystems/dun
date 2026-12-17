@@ -1,6 +1,7 @@
 package hosttrust
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -25,10 +26,13 @@ import (
 // the run, then the device's signature over the grant), and serves trust
 // exec's claim and report on Socket. Every hook is dun's:
 //
-//	Keys      the link key (trust-link.key); one signing key, EXTERNAL: the
-//	          person's device (Setup.Device), scoped to root runs here
+//	Keys      the link key (trust-link.key); a signing key per pinned
+//	          device (Setup.Pinned), each EXTERNAL, scoped to root runs
+//	          here; the approving device names its own (Decision.Key);
+//	          and, through Options.Keys, the system's split key: once
+//	          root pins it (Setup.Split), every run's grant names it
 //	Hosts     the one host that may claim: trust exec on this machine
-//	Store     trust-runs.json (fileStore)
+//	Store     trust-store.json (trust.NewFileStore)
 //	Policy    only the shipped run scripts, on this host, as root, with no
 //	          secrets; every approval needs fresh proof (the system's)
 //	Approver  the desk: it polls GET /host/trust (Notify records nothing)
@@ -38,6 +42,7 @@ import (
 type Service struct {
 	Setup Setup
 	a     *trust.Authority
+	st    *trust.FileStore
 	me    trust.Requester
 	home  string
 	mu    sync.Mutex // the audit file's appends
@@ -46,11 +51,25 @@ type Service struct {
 	// the code). The gateway checks its system log (acpgw); nil refuses
 	// every approval.
 	Approved func(id, grantSHA string, device []byte) bool
+	opts     Options
+}
+
+// Options are what Open takes from the split key's mount (internal/trustkp).
+type Options struct {
+	// Keys wraps the Authority's keys: the system's split key added
+	// (keypart's Keys, and the log's setting on a host without part 1).
+	Keys func(base trust.Keys, scope trust.Scope) trust.Keys
+	// Split is the system's split key now: its trust key ID and public
+	// key ("", nil: none).
+	Split func() (keyID string, pub []byte)
 }
 
 // Open is the gateway's Service (nil, nil when it is not set up for trust:
 // a host running as its person's own user).
-func Open(home string) (*Service, error) {
+func Open(home string) (*Service, error) { return OpenWith(home, Options{}) }
+
+// OpenWith is Open with the split key's hooks.
+func OpenWith(home string, o Options) (*Service, error) {
 	s0, err := ReadSetup(home)
 	if err != nil || s0 == nil {
 		return nil, err
@@ -59,7 +78,15 @@ func Open(home string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := openFileStore(filepath.Join(home, StoreFile))
+	pinned := s0.Pinned()
+	if len(pinned) == 0 {
+		return nil, ErrNoDevice
+	}
+	signing := make([]trust.SigningKey, 0, len(pinned))
+	for _, d := range pinned {
+		signing = append(signing, trust.SigningKey{Signer: trust.ExternalSigner(ed25519.PublicKey(d)), Scope: RunScope(s0.Host)})
+	}
+	st, err := openStore(home)
 	if err != nil {
 		return nil, err
 	}
@@ -69,13 +96,18 @@ func Open(home string) (*Service, error) {
 		copy(pub[:], b)
 		hosts = append(hosts, trust.HostRecord{Name: s0.Host, Pub: pub})
 	}
-	s := &Service{Setup: *s0, home: home}
+	s := &Service{Setup: *s0, home: home, st: st, opts: o}
 	s.me, err = trust.TokenRequester(trust.ViaSession, "dun-acp", "dun-acp on "+s0.Host)
 	if err != nil {
+		_ = st.Close()
 		return nil, err
 	}
+	var keys trust.Keys = trust.StaticKeys(k, signing...)
+	if o.Keys != nil {
+		keys = o.Keys(keys, RunScope(s0.Host))
+	}
 	h := trust.Hooks{
-		Keys:       trust.StaticKeys(k, trust.SigningKey{Signer: trust.ExternalSigner(ed25519.PublicKey(s0.Device)), Scope: RunScope(s0.Host)}),
+		Keys:       keys,
 		Hosts:      trust.NewMemHosts(hosts...),
 		Store:      st,
 		Policy:     policy{s},
@@ -87,10 +119,15 @@ func Open(home string) (*Service, error) {
 		PendingTTL: 30 * time.Minute,
 	}
 	if s.a, err = trust.NewAuthority(h); err != nil {
+		_ = st.Close()
 		return nil, err
 	}
 	return s, nil
 }
+
+// Close releases the store (its lock): another Open of this home may then
+// have it.
+func (s *Service) Close() error { return s.st.Close() }
 
 // Authority is the embedded Authority (a seam: the trust web experience,
 // aw4 i_1m9zsy82t3cqk03tn4ctm9, builds on it).
@@ -146,6 +183,10 @@ func (noSecrets) Get(context.Context, string, trust.Requester, string) (map[stri
 type queue struct{ dir string }
 
 func (q queue) Submit(_ context.Context, r trust.Request) (string, error) {
+	// trust exec --drain takes an entry named by a grant id only.
+	if !trust.GrantIDRE.MatchString(r.ID) {
+		return "", fmt.Errorf("run id %q: not a grant id the drain takes", r.ID)
+	}
 	if q.dir == "" {
 		return r.ID, nil
 	}
@@ -225,6 +266,8 @@ type RunView struct {
 	Ended   time.Time   `json:"ended,omitzero"`
 	// Draft is what the device signs to approve it (pending only): the
 	// key, the domain, the canonical grant (base64 in JSON) and its sha256.
+	// It is the asking device's (its key names the grant), or with no
+	// device named the first pinned one's.
 	Draft *DraftView `json:"draft,omitempty"`
 	// Result is what trust exec reported.
 	Result *trust.LiftResult `json:"result,omitempty"`
@@ -232,7 +275,12 @@ type RunView struct {
 
 // DraftView is a pending run's draft.
 type DraftView struct {
+	Device []byte `json:"device,omitempty"` // the device that signs it (base64 in JSON)
 	Key    string `json:"key"`
+	// Split: Key is the system's split key, signed by its ceremony at the
+	// primary host (POST /_sys/keypart/draft/begin there), not by the
+	// device alone.
+	Split  bool   `json:"split,omitempty"`
 	Domain string `json:"domain"`
 	Canon  []byte `json:"canon"`
 	SHA256 string `json:"sha256"`
@@ -249,9 +297,9 @@ func view(r trust.Request) RunView {
 	return v
 }
 
-// Ask asks for step's run and drafts its grant: the run, pending, with
-// the bytes the device signs.
-func (s *Service) Ask(ctx context.Context, st Step) (RunView, error) {
+// Ask asks for step's run and drafts its grant for device (nil: the first
+// pinned): the run, pending, with the bytes the device signs.
+func (s *Service) Ask(ctx context.Context, st Step, device []byte) (RunView, error) {
 	sc, ok := ByName(st.Script)
 	if !ok || !sc.Run {
 		return RunView{}, fmt.Errorf("no run script %s", st.Script)
@@ -261,44 +309,107 @@ func (s *Service) Ask(ctx context.Context, st Step) (RunView, error) {
 	if err != nil {
 		return RunView{}, err
 	}
-	return s.withDraft(ctx, r)
+	return s.withDraft(ctx, r, device)
 }
 
-func (s *Service) withDraft(ctx context.Context, r trust.Request) (RunView, error) {
+// ErrNotPinned: the device named is not one root runs here are pinned to.
+var ErrNotPinned = errors.New("this device is not pinned for root runs on this host: link it again (trust-setup.sh --link-only) to pin the system's devices")
+
+// SplitKey is the split key root runs here are signed with: the system's
+// (Options.Split), once root pins it (trust.json's Split, read now: a
+// re-link while the gateway runs counts at once). "" for none: each
+// device signs with its own key.
+func (s *Service) SplitKey() string {
+	if s.opts.Split == nil {
+		return ""
+	}
+	id, pub := s.opts.Split()
+	if id == "" {
+		return ""
+	}
+	if now, err := ReadSetup(s.home); err != nil || now == nil || !bytes.Equal(now.Split, pub) {
+		return ""
+	}
+	return id
+}
+
+// ErrNoApprover: with a split key, the approving device is named.
+var ErrNoApprover = errors.New("name the device that approved the run (its key)")
+
+// approval is the Decision device approves with: it names the split key
+// when root runs are pinned to one (any device of the system approves:
+// the log's change says which), else device's own key, so the Draft and
+// ApproveSigned agree (nil: the first pinned device).
+func (s *Service) approval(device []byte, by string) ([]byte, trust.Decision, error) {
+	if id := s.SplitKey(); id != "" {
+		return device, trust.Decision{Verdict: trust.Approve, Fresh: true, By: by, Key: id}, nil
+	}
+	if len(device) == 0 {
+		device = s.Setup.Pinned()[0]
+	}
+	if !s.Setup.IsPinned(device) {
+		return nil, trust.Decision{}, ErrNotPinned
+	}
+	return device, trust.Decision{Verdict: trust.Approve, Fresh: true, By: by, Key: trust.KeyID(ed25519.PublicKey(device))}, nil
+}
+
+func (s *Service) withDraft(ctx context.Context, r trust.Request, device []byte) (RunView, error) {
 	v := view(r)
 	if r.State != trust.StatePending {
 		return v, nil
 	}
-	d, err := s.a.Draft(ctx, r.ID, trust.Decision{Verdict: trust.Approve, Fresh: true})
+	dev, dec, err := s.approval(device, "")
+	if err != nil {
+		return v, err
+	}
+	d, err := s.a.Draft(ctx, r.ID, dec)
 	if err != nil {
 		return v, err
 	}
 	h := sha256.Sum256(d.Canon)
-	v.Draft = &DraftView{Key: d.Key, Domain: d.Domain, Canon: d.Canon, SHA256: hex.EncodeToString(h[:])}
+	v.Draft = &DraftView{Device: dev, Key: d.Key, Split: dec.Key == s.SplitKey() && dec.Key != "", Domain: d.Domain, Canon: d.Canon, SHA256: hex.EncodeToString(h[:])}
 	return v, nil
 }
 
 // ErrNotApproved: the system has no approval of this run by the device.
 var ErrNotApproved = errors.New("the system has no approval of this run: approve it with your passkey or the code first")
 
-// Approve takes the device's signature over the run's draft, once the
-// system has its approval (Approved): trust checks the signature by the
-// pinned key and scope, and the run goes to root's drain.
-func (s *Service) Approve(ctx context.Context, id string, canon, sig []byte, by string) error {
+// Approve takes device's signature over the run's draft (device nil: the
+// first pinned), once the system has its approval by that device
+// (Approved): trust checks the signature by that pinned key and scope, and
+// the run goes to root's drain.
+func (s *Service) Approve(ctx context.Context, id string, canon, sig, device []byte, by string) error {
+	dev, dec, err := s.approval(device, by)
+	if err != nil {
+		return err
+	}
+	if len(dev) == 0 {
+		return ErrNoApprover
+	}
 	h := sha256.Sum256(canon)
-	if s.Approved == nil || !s.Approved(id, hex.EncodeToString(h[:]), s.Setup.Device) {
+	if s.Approved == nil || !s.Approved(id, hex.EncodeToString(h[:]), dev) {
 		return ErrNotApproved
 	}
-	return s.a.ApproveSigned(ctx, id, trust.Decision{Verdict: trust.Approve, Fresh: true, By: by}, canon, sig)
+	return s.a.ApproveSigned(ctx, id, dec, canon, sig)
 }
+
+// ErrReasonSecret: a refusal's reason trust would not record, as it reads
+// like a key or a token (trust.ErrReasonSecret; it goes to the requester
+// word for word).
+var ErrReasonSecret = errors.New("this looks like a key or token: rephrase or drop it")
 
 // Deny refuses a pending run.
 func (s *Service) Deny(ctx context.Context, id, reason, by string) error {
-	return s.a.Decide(ctx, id, trust.Decision{Verdict: trust.Deny, Reason: reason, By: by})
+	err := s.a.Decide(ctx, id, trust.Decision{Verdict: trust.Deny, Reason: reason, By: by})
+	if errors.Is(err, trust.ErrReasonSecret) {
+		return ErrReasonSecret
+	}
+	return err
 }
 
-// Runs are the runs, newest first; a pending one carries its draft.
-func (s *Service) Runs(ctx context.Context) ([]RunView, error) {
+// Runs are the runs, newest first; a pending one carries its draft for
+// device (nil: the first pinned).
+func (s *Service) Runs(ctx context.Context, device []byte) ([]RunView, error) {
 	rs, err := s.a.List(ctx, trust.Filter{Kind: trust.KindRun})
 	if err != nil {
 		return nil, err
@@ -306,7 +417,7 @@ func (s *Service) Runs(ctx context.Context) ([]RunView, error) {
 	sort.Slice(rs, func(i, j int) bool { return rs[i].Created.After(rs[j].Created) })
 	out := make([]RunView, 0, len(rs))
 	for _, r := range rs {
-		v, err := s.withDraft(ctx, r)
+		v, err := s.withDraft(ctx, r, device)
 		if err != nil {
 			v = view(r)
 		}
@@ -315,11 +426,11 @@ func (s *Service) Runs(ctx context.Context) ([]RunView, error) {
 	return out, nil
 }
 
-// Run is one run.
-func (s *Service) Run(ctx context.Context, id string) (RunView, error) {
+// Run is one run, a pending one with its draft for device.
+func (s *Service) Run(ctx context.Context, id string, device []byte) (RunView, error) {
 	r, err := s.a.Get(ctx, id)
 	if err != nil {
 		return RunView{}, err
 	}
-	return s.withDraft(ctx, r)
+	return s.withDraft(ctx, r, device)
 }

@@ -8,6 +8,8 @@
 // signed by this device (the grant trust exec checks) and sent (POST
 // approve). Pure but the calls, so the window's words are tested.
 
+import type { KPRecord } from "../relay/keypart";
+import { approveWithSplit, type FlowDeps } from "../relay/keypartflow";
 import { gwFetch } from "../net";
 import { hostPath } from "../hosts";
 import { b64, fromB64, utf8 } from "../relay/bytes";
@@ -25,7 +27,11 @@ export interface Isolation {
 }
 
 export interface TrustDraft {
+  /** base64: the device whose key signs it (the draft names that key). */
+  device?: string;
   key: string;
+  /** The key is the system's split key (its ceremony signs it, at the primary host). */
+  split?: boolean;
   domain: string;
   /** base64: the grant's canonical bytes the device signs (after domain). */
   canon: string;
@@ -53,7 +59,10 @@ export interface TrustAnswer {
   host?: string;
   unit?: string;
   subject?: string;
-  device?: string;
+  /** base64: the devices root runs are pinned to (any of them approves). */
+  devices: string[];
+  /** The split key's id when root runs here are pinned to it (signed by its ceremony at the primary host). */
+  split?: string;
   steps: string[];
   scripts: { name: string; sha256: string; run: boolean }[];
   machine: { folders: string[]; hardening: string[]; installed: boolean };
@@ -76,7 +85,8 @@ export function toTrust(j: any): TrustAnswer {
     host: j?.host || undefined,
     unit: j?.unit || undefined,
     subject: j?.subject || undefined,
-    device: j?.device || undefined,
+    devices: arr(j?.devices).filter((d: unknown) => typeof d === "string"),
+    split: typeof j?.split === "string" && j.split ? j.split : undefined,
     steps: arr(j?.steps).filter((s: unknown) => typeof s === "string"),
     scripts: arr(j?.scripts).filter((s: any) => s && typeof s.name === "string"),
     machine: { folders: arr(j?.machine?.folders), hardening: arr(j?.machine?.hardening), installed: !!j?.machine?.installed },
@@ -93,9 +103,9 @@ async function call(host: string, route: string, body?: unknown): Promise<any> {
   return r.json();
 }
 
-/** GET /host/trust; null from a dun-acp before it. */
-export async function trustState(host: string): Promise<TrustAnswer | null> {
-  const j = await call(host, "host/trust");
+/** GET /host/trust, each pending run's draft for device (base64: this device's key); null from a dun-acp before it. */
+export async function trustState(host: string, device?: string): Promise<TrustAnswer | null> {
+  const j = await call(host, device ? `host/trust?device=${encodeURIComponent(device)}` : "host/trust");
   return j ? toTrust(j) : null;
 }
 
@@ -128,11 +138,13 @@ export function signedBytes(d: TrustDraft): Uint8Array {
   return out;
 }
 
-/** The device's half: its signature over the draft, sent; the run goes to root. */
-export async function approveRun(host: string, run: TrustRun, sign: (msg: Uint8Array) => Promise<Uint8Array>): Promise<TrustRun> {
+/** The device's half (a split key's draft is approveSplitRun's instead): its signature over the draft, sent with its key (the one the draft names); the run goes to root. */
+export async function approveRun(host: string, run: TrustRun, sign: (msg: Uint8Array) => Promise<{ pub: string; sig: Uint8Array }>): Promise<TrustRun> {
   if (!run.draft) throw new Error("this run has no draft to sign");
-  const sig = await sign(signedBytes(run.draft));
-  return (await call(host, "host/trust/approve", { id: run.id, canon: run.draft.canon, sig: b64(sig) })) as TrustRun;
+  const { pub, sig } = await sign(signedBytes(run.draft));
+  const body: Record<string, string> = { id: run.id, canon: run.draft.canon, sig: b64(sig) };
+  if (pub) body.device = pub;
+  return (await call(host, "host/trust/approve", body)) as TrustRun;
 }
 
 /** The host window's one line: "runs as dun · 3 folders" or "runs as carl, your user". */
@@ -195,4 +207,70 @@ export function heldBy(f: HostFacts | null | undefined): { mcp: string[]; provid
 /** The command that removes the helper (shown, not run: it is root's). */
 export function removeHelperCommand(unit = "dun-acp"): string {
   return `sudo sh -c 'systemctl disable --now ${unit}-trust.path; rm -f /etc/sudoers.d/trust-exec /etc/trust/exec-link.json /usr/local/bin/trust /usr/local/libexec/dun-acp-trust-drain'`;
+}
+
+/** The split key's History, newest first, in words: one line per ceremony
+ *  (a tap whose round never signed says "approved, not signed": the
+ *  system logged the approval at the tap, nothing was signed; one refused
+ *  before the tap, "not approved"), and the key's own events. */
+export function keypartLines(rs: KPRecord[]): { at: string; words: string; ceremony?: string }[] {
+  const done = new Set(rs.filter((r) => ["draft.signed", "request.approved", "product.signed", "keys.published", "key.split"].includes(r.kind)).map((r) => r.ceremony));
+  const failed = new Map(rs.filter((r) => r.kind === "ceremony.failed").map((r) => [r.ceremony, r.detail ?? "failed"]));
+  const tapped = new Set(rs.filter((r) => r.kind === "ceremony.unlocked").map((r) => r.ceremony));
+  const by = (r: KPRecord) => (r.name ? ` by ${r.name}` : "");
+  const out: { at: string; words: string; ceremony?: string }[] = [];
+  for (const r of rs) {
+    let w = "";
+    switch (r.kind) {
+      case "draft.signed":
+      case "request.approved":
+        w = `signed${r.request ? " run " + r.request.slice(0, 12) : ""}${by(r)}`;
+        break;
+      case "key.split":
+        w = `split key ${r.key_id ?? ""} made${by(r)}: part 1 on this host, part 2 on the device, part 3 the backup`;
+        break;
+      case "key.pending":
+        w = `split key ${r.key_id ?? ""} waits for its proof`;
+        break;
+      case "key.reload_failed":
+        w = `trust did not take the split key: ${r.detail ?? ""}`;
+        break;
+      case "ceremony.failed": // refused before the approval: nothing logged
+        if (!tapped.has(r.ceremony)) w = `not approved: ${r.detail ?? "failed"}`;
+        break;
+      case "ceremony.unlocked": // the system logged the approval at the tap
+        if (!done.has(r.ceremony)) w = `approved, not signed${by(r)}${failed.has(r.ceremony) ? ": " + failed.get(r.ceremony) : ""}`;
+        break;
+    }
+    if (w) out.push({ at: r.at, words: w, ceremony: r.ceremony });
+  }
+  return out;
+}
+
+/** Delivers the split key's signature over run's draft to its host, with the approving device; waits out the gossip that brings the primary's approval (409, a few tries). */
+export async function deliverSigned(host: string, run: TrustRun, sig: string, device: string, wait = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<TrustRun> {
+  if (!run.draft) throw new Error("this run has no draft to sign");
+  for (let i = 0; ; i++) {
+    try {
+      return (await call(host, "host/trust/approve", { id: run.id, canon: run.draft.canon, sig, device })) as TrustRun;
+    } catch (e) {
+      if (i >= 4 || !/no approval/.test((e as Error).message)) throw e;
+      await wait(1000 * (i + 1));
+    }
+  }
+}
+
+/**
+ * Approves a split-key run: its approval (approvalAsk) proposed at the
+ * primary, the draft's ceremony there with the proposal as its ref, one
+ * tap, the round, and the signature delivered to host (keypartflow.ts).
+ */
+export async function approveSplitRun(host: string, subject: string, run: TrustRun, deps: FlowDeps, device: string, askPart?: (minisign: string) => Promise<string>): Promise<TrustRun> {
+  if (!run.draft?.split) throw new Error("this run is not the split key's");
+  return approveWithSplit(deps, run.id, run.draft, approvalAsk(subject, run), (sig) => deliverSigned(host, run, sig, device), askPart);
+}
+
+/** The command that moves root runs here to the split key: root links again (shown, not run). */
+export function relinkCommand(person: string, user: string): string {
+  return `dun-acp trust scripts /tmp/dun-trust && sudo sh /tmp/dun-trust/trust-setup.sh --link-only --person ${person} --user ${user}`;
 }

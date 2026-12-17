@@ -5,10 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/iodesystems/agentkit/isolation"
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/isoprofile"
 )
@@ -118,6 +120,9 @@ func TestProfileMinimumAndConfirmation(t *testing.T) {
 		ask.Profile != isoprofile.Ref(stamp(t, "open")) || ask.Minimum != isoprofile.Ref(stamp(t, "secure")) {
 		t.Fatalf("below the minimum, unconfirmed: %d %+v", code, ask)
 	}
+	if want := isoprofile.Widens(stamp(t, "secure"), stamp(t, "open")); len(ask.Widens) == 0 || !slices.Equal(ask.Widens, want) {
+		t.Fatalf("what the loosening widens: %v, want %v", ask.Widens, want)
+	}
 	if g := newAt(map[string]any{"profile": "paranoid"}); g.Error != nil {
 		t.Fatalf("tightening is free: %s", g.Error)
 	}
@@ -203,4 +208,28 @@ func texts(gs []got) []string {
 		out = append(out, chunkText(g))
 	}
 	return out
+}
+
+// open to none widens only what a profiled box always carries (agentkit's
+// CompareProfiles, by content): the refusal's widens and its words say
+// those dimensions.
+func TestNoProfileBelowOpenWidensWhatOpenDenies(t *testing.T) {
+	_, hs, log, hostKey := profileServer(t)
+	log.set(isoprofile.HostSubject(acpsys.HostID(hostKey)), stamp(t, "open"))
+	d := dial(t, hs)
+	d.init()
+	id := d.request("session/new", map[string]any{"cwd": "/tmp", "mcpServers": []any{}, "_meta": map[string]any{"dun": map[string]any{"profile": "none"}}})
+	g, _ := d.until("session/new answer", isResponse(id))
+	code, ask := refusal(t, g)
+	want := isoprofile.Widens(stamp(t, "open"), isoprofile.None)
+	if code != codeProfileConfirm || len(want) == 0 || !slices.Equal(ask.Widens, want) || slices.Equal(want, isolation.ProfileDimensions) {
+		t.Fatalf("open to none: %d widens %v, want %v", code, ask.Widens, want)
+	}
+	var e struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(g.Error, &e)
+	if !strings.Contains(e.Message, "it widens "+strings.Join(want, ", ")) {
+		t.Fatalf("the words: %s", e.Message)
+	}
 }

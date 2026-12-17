@@ -31,6 +31,7 @@ import (
 	"github.com/iodesystems/dun/internal/relay"
 	"github.com/iodesystems/dun/internal/rtcpath"
 	"github.com/iodesystems/dun/internal/sysorigin"
+	"github.com/iodesystems/dun/internal/trustkp"
 	"github.com/iodesystems/dun/internal/update"
 )
 
@@ -348,10 +349,11 @@ func serve(dir string, args []string) error {
 	// An agent other than dun starts as a pick without ZDR, unless the
 	// person blessed it (acpgw/externalagent.go; dun's blessed_agents).
 	s.EnableAgentData(func(id string) bool { return dunconfig.LoadConfig().AgentBlessed(id) })
-	if err := enableTrust(ctx, dir, s, sysHost); err != nil {
+	kp := enableKeypart(ctx, dir, s, sysHost)
+	if err := enableTrust(ctx, dir, s, sysHost, kp); err != nil {
 		log.Printf("dun-acp: trust: %v (the host's privileged steps are off)", err)
 	}
-	if err := startLink(ctx, sysHost, *relayURL, selfURL(ln.Addr()), tok, linkOpts{directPort: *directPort, origins: origins, webrtc: *webrtc, stun: stunURLs}); err != nil {
+	if err := startLink(ctx, sysHost, *relayURL, selfURL(ln.Addr()), tok, linkOpts{directPort: *directPort, origins: origins, webrtc: *webrtc, stun: stunURLs, keypart: kp}); err != nil {
 		return err
 	}
 	errc := make(chan error, 1)
@@ -428,6 +430,7 @@ type linkOpts struct {
 	origins    []string
 	webrtc     bool
 	stun       []string
+	keypart    *trustkp.Service // the split key's ceremonies (nil: off)
 }
 
 func startLink(ctx context.Context, h *acpsys.Host, relayURL, self, token string, o linkOpts) error {
@@ -450,6 +453,9 @@ func startLink(ctx context.Context, h *acpsys.Host, relayURL, self, token string
 	}
 	l := &hostlink.Link{Host: h, Relay: relayURL, Gateway: self, Token: token, Logf: log.Printf,
 		DirectPort: o.directPort, Origins: o.origins, NoWebRTC: !o.webrtc, STUN: o.stun, Version: version, Release: released()}
+	if o.keypart != nil {
+		l.Keypart = o.keypart
+	}
 	go func() { _ = l.Run(ctx) }()
 	return nil
 }

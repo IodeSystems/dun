@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 let posts: [string, any][] = [];
+let gets: string[] = [];
 let trust: any;
 let approveProps: any;
 vi.mock("../net", () => ({
@@ -22,7 +23,10 @@ vi.mock("../net", () => ({
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (init?.method === "POST") posts.push([path, body]);
     const json = (j: unknown, status = 200) => new Response(JSON.stringify(j), { status });
-    if (path === "/h/box/host/trust") return json(trust);
+    if (path === "/h/box/host/trust" || path.startsWith("/h/box/host/trust?")) {
+      gets.push(path);
+      return json(trust);
+    }
     if (path === "/h/box/host") return json({ host: "box", hidden: [], turns: 0, mcp: [{ id: "github", transport: "http", auth: "ok" }, { id: "bash", transport: "stdio" }], providers: [{ name: "anthropic" }] });
     if (path === "/h/box/host/trust/ask") {
       if (body.arg.includes(".ssh")) return new Response("folder-grant.sh: /home/c/.ssh is a secret folder", { status: 400 });
@@ -48,13 +52,28 @@ vi.mock("../relay/Approve", () => ({
 }));
 vi.mock("../relay/app", async (orig) => ({
   ...(await orig<any>()),
-  deviceSign: async (m: Uint8Array) => ({ pub: "", sig: new Uint8Array(64).fill(m.length % 256) }),
+  deviceKeys: async () => ({ sign: { pub: new Uint8Array(32).fill(7) } }),
+  deviceSign: async (m: Uint8Array) => ({ pub: "devpub", sig: new Uint8Array(64).fill(m.length % 256) }),
   hostByLabel: () => ({ ref: { mailbox: "mbox-box" } }),
+  keypartHistory: async () => kpAnswer,
+  keypartAt: (mb: string) => ({ at: mb }),
+}));
+let kpAnswer: any = { history: [], primary: true, host: "mbox-box" };
+let flowCalls: any[] = [];
+vi.mock("../relay/keypartflow", () => ({
+  setUpSplit: async (deps: any, primary: string) => {
+    flowCalls.push(["setup", deps.at, primary]);
+    return { keyId: "ed25519:0011223344556677", minisign: "00AA", part3: "trust-part-v1.part3text" };
+  },
+  approveWithSplit: async (deps: any, id: string, draft: any, ask: any, deliver: (s: string) => Promise<any>) => {
+    flowCalls.push(["approve", deps.at, id, draft.key, ask.subject]);
+    return deliver("c2ln");
+  },
 }));
 
 const store = await import("../store");
 const { HostSecurity } = await import("./HostSecurity");
-const { approvalAsk, isolationLine, runWords, signedBytes } = await import("./hostsec");
+const { approvalAsk, deliverSigned, isolationLine, keypartLines, runWords, signedBytes } = await import("./hostsec");
 const { fromB64 } = await import("../relay/bytes");
 
 const canon = btoa("{\"grant\":1}");
@@ -98,7 +117,10 @@ const show = async () => {
 };
 
 beforeEach(() => {
+  kpAnswer = { history: [], primary: true, host: "mbox-box" };
+  flowCalls = [];
   posts = [];
+  gets = [];
   approveProps = null;
   trust = separate();
   store.set({ host: "box", hosts: [{ name: "box", reachable: true, agents: [] } as any], sessions: {}, wins: {}, phone: false, conns: {} });
@@ -132,6 +154,8 @@ describe("a host's Security window", () => {
     await open("Trust");
     expect(sec("Trust").textContent).toContain("folder-grant.sh abababababab");
     expect(sec("Trust").textContent).toContain("Remove the helper");
+    expect(sec("Trust").textContent).toContain("No split key: each device signs root runs with its own key");
+    expect(sec("Trust").textContent).toContain("A run here is given no secret");
   });
 
   it("lists the profiles, the minimum and the sessions below it with who confirmed them; a minimum is set as an approved system change", async () => {
@@ -189,6 +213,8 @@ describe("a host's Security window", () => {
     await flush();
     const sent = posts.find((p) => p[0] === "/h/box/host/trust/approve")![1];
     expect(sent.id).toBe("r1");
+    expect(sent.device).toBe("devpub"); // the key the draft names: this device's
+    expect(gets.at(-1)).toBe(`/h/box/host/trust?device=${encodeURIComponent(btoa(String.fromCharCode(...new Uint8Array(32).fill(7))))}`);
     expect(sent.canon).toBe(canon);
     expect(fromB64(sent.sig)[0]).toBe(("trust-grant-v1\n".length + fromB64(canon).length) % 256);
   });
@@ -206,6 +232,55 @@ describe("a host's Security window", () => {
     expect(posts).toContainEqual(["/h/box/host/trust/ask", { step: "revoke", arg: "/home/c/src/dun" }]);
   });
 
+  it("says when root runs are the split key's", async () => {
+    trust = { ...separate(), split: "ed25519:0011223344556677" };
+    await show();
+    await open("Trust");
+    expect(sec("Trust").textContent).toContain("signed by the split key ed25519:0011223344556677");
+  });
+
+  it("sets the split key up here in one tap, then offers part 3 to keep off this device", async () => {
+    await show();
+    await open("Trust");
+    await act(async () => button("Set up the split key…")!.click());
+    const f = el.querySelector('[aria-label="Set up the split key"]')!;
+    expect(f.textContent).toContain("part 1 stays on this host, part 2 on this device under your passkey, part 3 is your backup");
+    expect([...f.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancel", "Split"]); // the action on the right
+    await act(async () => button("Split")!.click());
+    await flush();
+    expect(flowCalls).toEqual([["setup", "mbox-box", "mbox-box"]]);
+    const p3 = el.querySelector('[aria-label="Part 3"]')!;
+    expect((p3.querySelector("textarea") as HTMLTextAreaElement).value).toBe("trust-part-v1.part3text");
+    expect(p3.textContent).toContain("keep it off this device, in a password manager, or download it");
+    expect([...p3.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Done", "Download part 3"]);
+  });
+
+  it("with a split key elsewhere, shows the re-link that moves root runs to it, and no setup", async () => {
+    kpAnswer = { history: [], primary: false, host: "mbox-box", split: { host: "mbox-pi", key_id: "ed25519:aa", group: "" } };
+    await show();
+    await open("Trust");
+    expect(sec("Trust").textContent).toContain("The system's split key is ed25519:aa");
+    expect(sec("Trust").textContent).toContain("trust-setup.sh --link-only --person c --user dun");
+    expect(button("Set up the split key…")).toBeUndefined();
+  });
+
+  it("approves a split-key run with one tap at the primary and delivers the signature here", async () => {
+    kpAnswer = { history: [], primary: false, host: "mbox-box", split: { host: "mbox-pi", key_id: "ed25519:aa", group: "" } };
+    const r = pendingRun("Grant dun /home/c/x") as any;
+    r.draft.split = true;
+    r.draft.key = "ed25519:aa";
+    trust.runs = [r];
+    await show();
+    const w = el.querySelector('[aria-label="A privileged change waits"]')!;
+    expect(w.textContent).toContain("One tap approves it and signs it with the split key");
+    expect([...w.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Refuse", "Approve"]);
+    await act(async () => button("Approve")!.click());
+    await flush();
+    expect(flowCalls).toEqual([["approve", "mbox-pi", "r1", "ed25519:aa", "trust.0123456789abcdef"]]);
+    const sent = posts.find((p) => p[0] === "/h/box/host/trust/approve")![1];
+    expect(sent).toEqual({ id: "r1", canon, sig: "c2ln", device: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))) });
+  });
+
   it("labels your own user less isolated, and offers the separate user's setup", async () => {
     trust = { ...separate(), isolation: { user: "c", separate: false, folders: 0 }, linked: false, runs: [], scripts: [] };
     await show();
@@ -218,6 +293,46 @@ describe("a host's Security window", () => {
 });
 
 describe("hostsec's words", () => {
+  it("delivers a split signature once the host's log has the primary's approval (gossip)", async () => {
+    const r = pendingRun("x") as any;
+    let n = 0;
+    const waits: number[] = [];
+    const real = posts;
+    const mod = await import("../net");
+    const spy = vi.spyOn(mod, "gwFetch").mockImplementation(async (path: string, init?: RequestInit) => {
+      n++;
+      if (n <= 2) return new Response("the system has no approval of this run: approve it with your passkey or the code first", { status: 409 });
+      real.push([path, JSON.parse(String(init!.body))]);
+      return new Response(JSON.stringify({ ...r, state: "approved" }));
+    });
+    try {
+      const got = await deliverSigned("box", r, "c2ln", "dev", async (ms) => void waits.push(ms));
+      expect(got.state).toBe("approved");
+      expect(waits).toEqual([1000, 2000]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("says the split key's History: approved, not signed, where a tap never signed", () => {
+    const at = "2026-12-16T12:00:00Z";
+    const lines = keypartLines([
+      { at, kind: "ceremony.unlocked", ceremony: "c3", name: "phone" },
+      { at, kind: "ceremony.failed", ceremony: "c3", detail: "the share does not verify" },
+      { at, kind: "draft.signed", ceremony: "c2", name: "phone", request: "0123456789abcdef00" },
+      { at, kind: "ceremony.unlocked", ceremony: "c2", name: "phone" },
+      { at, kind: "ceremony.failed", ceremony: "c1", detail: "another run or grant" },
+      { at, kind: "ceremony.begun", ceremony: "c1" },
+      { at, kind: "key.reload_failed", detail: "pins lag" },
+    ]).map((l) => l.words);
+    expect(lines).toEqual([
+      "approved, not signed by phone: the share does not verify",
+      "signed run 0123456789ab by phone",
+      "not approved: another run or grant",
+      "trust did not take the split key: pins lag",
+    ]);
+  });
+
   it("says the host window's line and a run's state", () => {
     expect(isolationLine({ user: "dun", separate: true, folders: 1 })).toBe("runs as dun · 1 folder");
     expect(isolationLine({ user: "c", separate: false, folders: 0 })).toBe("runs as c, your user");

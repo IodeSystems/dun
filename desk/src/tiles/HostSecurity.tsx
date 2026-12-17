@@ -12,7 +12,10 @@ import { Approve } from "../relay/Approve";
 import { CopyCommand } from "./Updates";
 import { Section } from "./HostWindow";
 import { hostFacts, type HostFacts } from "./hostwin";
-import { approvalAsk, approveRun, askRun, denyRun, hardeningLines, heldBy, isolationWords, removeHelperCommand, runWords, trustState, type TrustAnswer, type TrustRun } from "./hostsec";
+import { b64 } from "../relay/bytes";
+import { approvalAsk, approveRun, approveSplitRun, askRun, denyRun, hardeningLines, heldBy, isolationWords, keypartLines, relinkCommand, removeHelperCommand, runWords, trustState, type TrustAnswer, type TrustRun } from "./hostsec";
+import { setUpSplit, type Made } from "../relay/keypartflow";
+import type { KPRecord } from "../relay/keypart";
 import { NAMES, NONE, nameOf, minimumAsk, type Profiles } from "../profiles";
 import "./hostwin.css";
 
@@ -22,8 +25,29 @@ export function HostSecurity({ host }: { host: string }) {
   const [t, setT] = useState<TrustAnswer | null | undefined>(undefined);
   const [facts, setFacts] = useState<HostFacts | null>(null);
   const [err, setErr] = useState("");
+  const [kp, setKp] = useState<KPRecord[]>([]);
+  const [split, setSplit] = useState<{ host: string; key_id: string } | null>(null);
+  const lines = keypartLines(kp);
+  const mailbox = relayApp.hostByLabel(host)?.ref.mailbox;
   const reload = useCallback(() => {
-    trustState(host)
+    // The split key's History, kept by the host that holds part 1.
+    const mb = relayApp.hostByLabel(host)?.ref.mailbox;
+    if (mb)
+      relayApp
+        .keypartHistory(mb)
+        .then((h) => {
+          setKp(h.history ?? []);
+          setSplit(h.split ?? null);
+        })
+        .catch(() => setKp([]));
+    // Drafts for this device's key: any device of the system may approve.
+    relayApp
+      .deviceKeys()
+      .then(
+        (k) => b64(k.sign.pub),
+        () => undefined,
+      )
+      .then((dev) => trustState(host, dev))
       .then((a) => {
         setT(a);
         setErr("");
@@ -53,7 +77,8 @@ export function HostSecurity({ host }: { host: string }) {
       </div>
       <p className="hwNote">{isolationWords(iso)}</p>
       {err && <p className="hostErr small">{err}</p>}
-      {pending && t.subject && <ApproveRun host={host} subject={t.subject} run={pending} onDone={reload} />}
+      {pending && t.subject && !pending.draft?.split && <ApproveRun host={host} subject={t.subject} run={pending} onDone={reload} />}
+      {pending && t.subject && pending.draft?.split && split && <SplitApproveRun host={host} subject={t.subject} run={pending} primary={split.host} onDone={reload} />}
       {iso.separate && <Folders host={host} t={t} busy={!!pending} onAsked={reload} />}
       {iso.separate && (
         <Section name="Sandbox" count={hard.length} open={false}>
@@ -96,6 +121,24 @@ export function HostSecurity({ host }: { host: string }) {
           {t.scripts.map((s) => (
             <li key={s.name} className="mono hwM" title={s.sha256}>
               {s.name} {s.sha256.slice(0, 12)}
+            </li>
+          ))}
+          <li className="hwM">
+            {t.split
+              ? `Root runs here are signed by the split key ${t.split}: part 1 on the system's primary host, part 2 on your device under its passkey, part 3 your backup. Any device of the system approves; none signs alone.`
+              : "No split key: each device signs root runs with its own key."}
+          </li>
+          {!t.split && split && (
+            <li className="hwM">
+              The system's split key is {split.key_id}. Root runs here move to it when root links again, on {host}:
+              <CopyCommand cmd={relinkCommand(iso.person || "you", iso.user)} />
+            </li>
+          )}
+          {!split && mailbox && <SplitSetup primary={mailbox} onDone={reload} />}
+          <li className="hwM">A run here is given no secret: trust's secrets are refused to every run on this host.</li>
+          {lines.map((l, i) => (
+            <li key={i} className="hwM">
+              {l.words}
             </li>
           ))}
           <li className="hwM">Remove the helper: root's, so it is a command, run on {host}.</li>
@@ -189,7 +232,7 @@ export function ApproveRun({ host, subject, run, onDone }: { host: string; subje
         cancelLabel="Refuse"
         onDone={async () => {
           try {
-            await approveRun(host, run, async (m) => (await relayApp.deviceSign(m)).sig);
+            await approveRun(host, run, relayApp.deviceSign);
           } catch (e) {
             store.toast(`${host}: ${(e as Error).message}`);
           }
@@ -272,5 +315,120 @@ function ProfilesSection({ host, p, onSet }: { host: string; p: Profiles; onSet:
         </span>
       )}
     </Section>
+  );
+}
+
+/** A run the split key signs: one tap approves it in the system and signs it with the device's part, at the primary host. */
+export function SplitApproveRun({ host, subject, run, primary, onDone }: { host: string; subject: string; run: TrustRun; primary: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [need, setNeed] = useState(false);
+  const [part, setPart] = useState("");
+  const approve = async () => {
+    setBusy(true);
+    try {
+      const dev = b64((await relayApp.deviceKeys()).sign.pub);
+      await approveSplitRun(host, subject, run, relayApp.keypartAt(primary), dev, need ? async () => part : undefined);
+      onDone();
+    } catch (e) {
+      const m = (e as Error).message;
+      if (/keeps no part/.test(m)) setNeed(true);
+      else store.toast(`${host}: ${m}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="nhForm" aria-label="A privileged change waits">
+      <p>
+        <b>{run.summary}</b>
+      </p>
+      <p className="hwM">
+        root runs <span className="mono">{run.script}</span> ({run.sha256.slice(0, 12)}), as shipped in the release. One tap approves it and signs it with the split key. It goes to History.
+      </p>
+      {need && (
+        <textarea aria-label="Part 2 or 3" className="mono small" placeholder="This device keeps no part of the key: paste part 2 or 3 from your backup (trust-part-v1.…)" value={part} onChange={(e) => setPart(e.target.value)} />
+      )}
+      <span className="msButtons">
+        <button className="hwQuiet" disabled={busy} onClick={() => void denyRun(host, run.id, "refused in the desk").finally(onDone)}>
+          Refuse
+        </button>
+        <button className="primary" disabled={busy || (need && !part.trim())} onClick={() => void approve()}>
+          Approve
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** Setting the split up at this host (it becomes the primary): one tap, then part 3 to keep off this device. */
+export function SplitSetup({ primary, onDone }: { primary: string; onDone: () => void }) {
+  const [step, setStep] = useState<"off" | "ask" | "busy">("off");
+  const [made, setMade] = useState<Made | null>(null);
+  const [err, setErr] = useState("");
+  if (made) {
+    const download = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([made.part3 + "\n"], { type: "text/plain" }));
+      a.download = `split-key-${made.minisign}-part3.txt`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+    return (
+      <li className="nhForm" aria-label="Part 3">
+        <p className="hwM">
+          The split key {made.keyId} is made. Part 3 is your backup: keep it off this device, in a password manager, or download it and keep the file (or a printout) somewhere safe. It is shown only now.
+        </p>
+        <textarea readOnly aria-label="Part 3 of the split key" className="mono small" value={made.part3} />
+        {made.part2 && (
+          <>
+            <p className="hwM">This passkey gives no PRF, so part 2 is not kept on this device: keep it in your password manager too. Each approval asks for it.</p>
+            <textarea readOnly aria-label="Part 2 of the split key" className="mono small" value={made.part2} />
+          </>
+        )}
+        {made.notice && <p className="hwM">{made.notice}</p>}
+        <span className="msButtons">
+          <button className="hwQuiet" onClick={onDone}>
+            Done
+          </button>
+          <button className="primary" onClick={download}>
+            Download part 3
+          </button>
+        </span>
+      </li>
+    );
+  }
+  if (step === "off")
+    return (
+      <li>
+        <span className="msButtons">
+          <button className="hwQuiet" onClick={() => setStep("ask")}>
+            Set up the split key…
+          </button>
+        </span>
+      </li>
+    );
+  const split = async () => {
+    setStep("busy");
+    setErr("");
+    try {
+      setMade(await setUpSplit(relayApp.keypartAt(primary), primary));
+    } catch (e) {
+      setErr((e as Error).message);
+      setStep("ask");
+    }
+  };
+  return (
+    <li className="nhForm" aria-label="Set up the split key">
+      <p className="hwM">A new key in three parts, any two of which sign: part 1 stays on this host, part 2 on this device under your passkey, part 3 is your backup. One passkey tap.</p>
+      {err && <p className="hostErr small">{err}</p>}
+      <span className="msButtons">
+        <button className="hwQuiet" disabled={step === "busy"} onClick={() => setStep("off")}>
+          Cancel
+        </button>
+        <button className="primary" disabled={step === "busy"} onClick={() => void split()}>
+          Split
+        </button>
+      </span>
+    </li>
   );
 }
