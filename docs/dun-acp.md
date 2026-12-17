@@ -4704,6 +4704,27 @@ retention, always asked" and "Blessing, local again, the owner's ZDR".
   The old `account_zdr` is folded in: read as `blessed` (and saved so),
   the `account_zdr` op and `/setup-model`'s `accountZdr` bless or
   unbless the provider.
+- **An agent other than dun is a model pick without ZDR** (Carl
+  2026-12-16: "isn't this a model selection problem?"; decisions.md
+  "Agents other than dun: no profile, a pick without ZDR";
+  `internal/acpgw/externalagent.go`, `desk/src/agents/zdr.ts`). Whether
+  Claude Code, Codex or another ACP agent keeps data is the person's
+  account with it (Claude Code Enterprise can be ZDR; other plans are
+  not), which nothing can detect, so it counts as no ZDR. It is marked
+  "no ZDR" where the desk picks an agent (New session's agent select, as
+  a model's row is marked), and starting one asks first: the warning,
+  then Deny on the left, Allow for this session, and Allow once
+  (primary) on the right. Allow once is that start; Allow for this
+  session lasts the desk's session (later starts of it on that host go
+  unasked until the page loads again). The gateway refuses a
+  `session/new` without the yes, so a start nobody is there to confirm
+  (a subproject started from a prompt) is refused. **Blessing** it, once,
+  from its row in the host window (Bless, asked in the row; Unbless at
+  once), marks it "no ZDR · blessed" and it starts unasked. A start from
+  the switcher or a project that needs the person opens New session's
+  folder picker to ask. Under a minimum isolation profile its start is
+  also a loosening ("Isolation profiles", below); both at once are one
+  approval.
 - **A ZDR gateway** is an OpenAI-compatible endpoint that reads
   OpenRouter's request field `provider: {"zdr": true, "data_collection":
   "deny"}` and enforces it: corrallm serves only models that retain nothing
@@ -4796,6 +4817,18 @@ retention, always asked" and "Blessing, local again, the owner's ZDR".
   unless the request carries `_meta: {"dun": {"withoutZdr": true}}`; to a
   blessed one it goes, with `data: "off"`, unasked. There is no `data`
   option.
+- An agent other than dun: `/agents`' row carries `noZdr` (`"no ZDR"`, or
+  `"no ZDR · blessed"`), `blessed` and `warn` (the question's words);
+  dun's rows carry none, nor does a gateway with the check off. Its
+  `session/new` goes when the agent is blessed or the request carries
+  `_meta: {"dun": {"withoutZdr": true}}`; else it is refused before the
+  agent starts, JSON-RPC code -32052, data `{"need":
+  "zdr_confirmation", "agent", "noZdr", "warn"}`. The blessing is dun's
+  `config.json` `blessed_agents` (dun-acp's agent ids, `/a/<id>/acp`),
+  written by `ProviderOp` `{"op": "bless"|"unbless", "agent": "<id>"}`
+  or `POST /providers/bless {"agent": "<id>", "blessed": true|false}`
+  (answers `{"agent": {"name", "noZdr", "blessed"}, "message"}`; 404 for
+  an agent not served, 400 for dun).
 - dund: `switch_model` gains `data` (`""` zero retention, `"off"` the
   confirmed pick), which sets or removes the engine's `--data` flag;
   `move_request` with a model does the same, so `/model` from any client
@@ -5259,7 +5292,9 @@ agents here", Install dun (its progress, its error) and links to the
 Claude, Codex and Gemini adapters' setup. The Hosts window shows each
 agent's source, path, id and what it needs, what failed and why, the
 default selector, Install dun when there is no managed dun, and Refresh
-agents.
+agents. An agent other than dun is marked "no ZDR" in the picker and its
+host-window row (Bless / Unbless there), and its start is asked about
+first ("The data policy"; under a minimum, "Isolation profiles").
 
 ### Updates of the duns found
 
@@ -5800,8 +5835,18 @@ says so.
 - **Mid-session** a change is the `profile` config option (docs/acp.md
   "Config options"): dund's `switch_profile` restarts the engine at it,
   the same conversation, as a model switch does.
-- **Another agent's sessions** (Claude Code, Codex) carry no profile; the
-  gate and the minimum are dun's.
+- **Another agent's sessions** (Claude Code, Codex, any ACP agent other
+  than dun) carry no profile: they run at none, the loosest (Carl
+  2026-12-16; decisions.md "Agents other than dun: no profile, a pick
+  without ZDR"). With no minimum nothing is asked. Under a minimum,
+  starting one is a loosening to none, confirmed exactly as a dun
+  session's is (the same subject and value, `profile` and `hash` empty,
+  used once, recorded in `profile-loosenings.jsonl`), whatever
+  `_meta.dun.profile` the request names; the Security window lists the
+  session, "<agent> · no profile · below the minimum", with who
+  confirmed it. Such an agent's start is also asked about without ZDR
+  ("The data policy"); the gateway checks that first, so its refusal
+  spends no confirmation.
 
 ### On the wire
 
@@ -5819,14 +5864,22 @@ says so.
  "subjects": {"system": "profile.minimum", "host": "profile.minimum.0123…", "loosen": "profile.loosen.0123…"},
  "system": true,
  "sessions": [{"agent", "session", "title", "profile": "open", "below": true,
-               "by": "laptop", "method": "passkey", "at": "…"}]}
+               "external": false, "by": "laptop", "method": "passkey", "at": "…"}]}
 ```
+
+A session row's `external` is an agent other than dun (`profile` is then
+`none`).
 
 ### The desk
 
 - **New session**: the profile select beside the agent ("secure —
   minimum"); a pick below the minimum shows the confirmation under the
-  header (Cancel left, "Start at open" right), then starts.
+  header (Cancel left, "Start at open" right), then starts. An agent
+  other than dun has no select; under a minimum its start shows the same
+  confirmation ("Start with no profile"), and when it is asked about
+  without ZDR too, that one approval answers both: its words name both,
+  "Start without ZDR or a profile", and the start carries the
+  `profileApproval` and `withoutZdr`. No second prompt.
 - **The session**: the weight's label says "profile secure", and its pop
   lists the profiles; a stricter one goes at once, a looser one shows the
   confirmation ("Widen to open") first.

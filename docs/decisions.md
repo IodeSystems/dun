@@ -8626,6 +8626,8 @@ plumbing".
 - **Only dun's sessions.** Another agent ignores `_meta.dun`, so it
   carries no profile and the gate skips it. Whether a minimum should
   refuse non-dun agents outright is an open question for Carl.
+  (Answered: "Agents other than dun: no profile, a pick without ZDR",
+  below.)
 - **"The session header" is the weight.** The desk has no header bar
   ("No header bar", 2026-12-11): the composer's weight icon's label says
   "profile secure", and its pop holds the choice.
@@ -8682,3 +8684,63 @@ agentkit gap (for the agentkit session; dun reads `Route.Served` around it):
 `Usage.ServedModel` is stamped from the response headers only, so on a
 stream the late `: x-corrallm-served:` comment (lateServed into
 `obs.served`) reaches `Route.Served` but not `ServedModel`.
+
+## Agents other than dun: no profile, a pick without ZDR (Carl 2026-12-16)
+
+For the agents the desk runs that are not dun (Claude Code, Codex, any
+other ACP agent dun-acp starts). docs/dun-acp.md "The data policy" and
+"Isolation profiles"; code `internal/acpgw/externalagent.go`,
+`desk/src/agents/zdr.ts`.
+
+Carl's two decisions:
+
+1. **Isolation profile.** "These agents carry no profile, so they count
+   as 'no profile'. That is the loosest setting": moving to none loosens
+   every dimension. Under a minimum (the system's or the host's),
+   starting one needs the confirmation a loosening of a dun session
+   needs: an approved system change by passkey or code, used once,
+   recorded in `profile-loosenings.jsonl`. With no minimum, nothing
+   changes. The Security window lists them, with who confirmed each.
+2. **ZDR.** Whether Claude Code keeps data depends on the person's
+   Anthropic account (Claude Code Enterprise can be ZDR; other plans are
+   not), and nothing can detect it. Carl: "isn't this a model selection
+   problem?" Yes: picking such an agent is a model pick in the existing
+   ZDR flow. By default it counts as no ZDR, so the person confirms per
+   pick (Allow once, Allow for this session, Deny) and an unattended
+   start is refused; the person can bless the agent once, and then it
+   shows "no ZDR · blessed" and runs without asking.
+
+What was left to choose:
+
+- **One path each, reused.** The profile check is `gateProfile`'s, with
+  the agent's profile fixed at none whatever `_meta.dun.profile` says;
+  the confirmation, its subject, its single use and its record are a dun
+  session's. The ZDR yes is the model switch's `_meta.dun.withoutZdr`, on
+  `session/new`.
+- **Blessed by the agent's id**, as `blessed_models` keys a model by its
+  id under its provider: dun's `config.json` `blessed_agents`, a list of
+  dun-acp's agent ids (`/a/<id>/acp`). Written by the one writer
+  (`ProviderOp` `{"op": "bless"|"unbless", "agent": "<id>"}`), from the
+  host window's agent row (`POST /providers/bless {"agent", "blessed"}`).
+  An id is per install (`claude-agent-acp.local-bin`): a second install
+  of the same agent is blessed on its own, as a second provider would be.
+- **"Allow for this session" lasts the desk's session.** At a pick there
+  is no agent session yet, and the gateway asks only at a start (a
+  reattach, a reopen and a wake are no new pick, and a reconnect must not
+  ask), so "this session" is the desk's: later starts of that agent on
+  that host go unasked, carrying the yes, until the page loads again.
+  Allow once is this start.
+- **Both at once is one approval.** The passkey or code is the stronger
+  word, so when both apply the desk shows only it, its words naming both
+  ("… with no isolation profile, below this host's minimum (secure) …
+  can't honour zero data retention …"), and its yes is the ZDR yes for
+  that start. The gateway still checks each on its own; the ZDR check goes
+  first, so its refusal never spends a profile confirmation.
+- **Refusals the desk can read**: the ZDR one is -32052 with data
+  `{"need": "zdr_confirmation", "agent", "noZdr", "warn"}`, as the
+  profile's -32051 is. A start from the switcher or a project that needs
+  the person opens New session's folder picker to ask; a subproject the
+  gateway starts from a prompt has nobody to ask, and is refused.
+- **Not asked:** `session/fork` of such a session (its data went at the
+  start) and the gateway's own rebuild of an ended one.
+
