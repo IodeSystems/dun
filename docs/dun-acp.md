@@ -656,21 +656,25 @@ in Terminals as built, below.
   - `GET /fs/roots`; `GET /fs/list?path=` (a directory's entries);
     with `&git=1` also a `git` section when the directory is in a
     repository: `{branch, root, changed: [{path, status}], truncated?}`,
-    the branch checked out ("" detached) and `git status --porcelain`
-    against HEAD, untracked files each listed, up to 2,000. Only asked
-    for, as it runs git. The git reads run with fsmonitor off, submodules
-    ignored, no optional locks and raw paths, under 15s, so a
-    repository's own config runs no command and a read changes nothing;
+    the branch checked out ("" detached) and `git status --porcelain=v2
+    -z` against HEAD (statuses in v1's two letters), untracked files each
+    listed, up to 2,000. Only asked for, as it runs git. The git reads run
+    with fsmonitor off, submodules ignored, every filter driver the
+    repository's config names switched off (clean and process emptied),
+    no optional locks, no lazy fetch, the gateway's own `GIT_*` variables
+    dropped (bar where the config lives), under 15s and 64 MiB of output,
+    so a repository's own config runs no command — a repository can come
+    as a tarball or a copied folder, its `.git/config` with it — and a
+    read changes nothing;
   - `GET /fs/blame?path=` → `{path, lines: [{line, commit, author,
     summary}]}`, each line's last change (`git blame --line-porcelain`;
     a line not committed has the all-zero hash), and `GET /fs/diff?path=`
     → `{path, diff}`, the file's `git diff HEAD` with the working tree's
-    copy as the changed side (an untracked file against `/dev/null`, a
-    file equal to HEAD the empty string). Outside a repository both are
-    400. They add `--no-textconv` and `--no-ext-diff` to the git reads'
-    settings, so no diff driver runs; a clean filter the repository's own
-    `.git/config` names is the one command these settings do not stop (a
-    cloned repository cannot carry one);
+    copy as the changed side (an untracked file, or any file in a
+    repository with no commits, against `/dev/null`; a file equal to HEAD
+    the empty string). Outside a repository both are 400; blame of a file
+    over 8 MiB is 413. They add `--no-textconv` and `--no-ext-diff` to the
+    git reads' settings, so no diff driver runs;
   - `GET /fs/file?path=` → `{path, content, version}`: text only (no NUL,
     valid UTF-8), up to 8 MiB. The version is the content's SHA-256 (128
     bits), not the mtime, so a write the same second is still seen;
