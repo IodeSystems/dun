@@ -247,6 +247,17 @@ var Verbs = []Verb{
 			{Name: "text", Type: "string", Desc: "the plan's text (the file's, or stdin)", StdinOnly: true},
 		}, Stdin: "text", ReadFile: "path", ReadInto: "text",
 		Example: "dunctl plan import plan.md"},
+	{Group: "plan", Name: "spawn", Method: "plan.spawn", Help: "Start a NEW session that owns a plan file (docs/plan-format.md) and carries it out to completion (/until plan): it closes its own steps as their checks pass, " +
+		"and tells this session when the plan is done, when a step is blocked on someone, or when its run stops short (a [scheduled … from session …] message). " +
+		"It runs at this session's isolation profile or a stricter one; at most agents.owners owners of this session are open at once.",
+		Params: Schema{
+			{Name: "path", Type: "string", Desc: "the plan file (- or none: stdin)", Pos: true, Show: "<plan.md|->"},
+			{Name: "folder", Type: "string", Desc: "the folder it works in (default: this session's)", Show: "<dir>"},
+			{Name: "model", Type: "string", Desc: "its model (default: dun's default)", Show: "<model>"},
+			{Name: "profile", Type: "string", Desc: "its isolation profile: this session's (the default) or a stricter one", Show: "<profile>"},
+			{Name: "text", Type: "string", Desc: "the plan's text (the file's, or stdin)", StdinOnly: true},
+		}, Stdin: "text", ReadFile: "path", ReadInto: "text", Timeout: 3 * time.Minute,
+		Example: "dunctl plan spawn release.md --folder ../site"},
 	{Group: "plan", Name: "result", Method: "plan.result", Help: "Write the plan's result file now: per step its status, report, check, tokens, rounds and reopens, and totals (docs/plan-format.md). The session's end writes it too.",
 		Params: Schema{{Name: "path", Type: "string", Desc: "where (default: DUN_PLAN_RESULT, else beside the imported plan, else the plan dir)", Show: "<file>"}}},
 	{Group: "plan", Name: "reopen", Method: "plan.reopen", Help: "Send step N back to a sub-agent with why, and its previous report. After 2 reopens the step is blocked instead, and it is yours to decide.",

@@ -649,6 +649,8 @@ func runControlCmd(ctx context.Context, h *harness.Harness, id, action string) s
 		return runWorktreeCmd(ctx, h, action)
 	case "plan-import":
 		return planImportCmd(h, action)
+	case "plan-owner":
+		return planOwnerCmd(h, action)
 	default:
 		return "unknown control target " + strconv.Quote(id) + " — try /isolate or /worktree"
 	}

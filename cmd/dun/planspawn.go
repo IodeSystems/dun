@@ -1,0 +1,77 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/proto"
+)
+
+// The engine's half of spawned plan owners (harness/planspawn.go,
+// docs/sessions.md "Spawned plan owners"): dund starts the owner (peer op
+// plan_spawn) and carries the owner's word to its originator (plan_report,
+// through its scheduler).
+
+// The production link starts owners: the assertion fails to compile if a
+// method below goes away.
+var _ harness.PlanOwnerLink = (*peerLink)(nil)
+
+// spawnTimeout bounds dund's start of an owner: an engine start, which
+// waits its turn behind others (maxEngineStarts) and its own handshake.
+var spawnTimeout = 2 * time.Minute
+
+// SpawnOwner asks dund for a session that owns req's plan.
+func (p *peerLink) SpawnOwner(ctx context.Context, req harness.PlanSpawnRequest) (harness.PlanSpawned, error) {
+	rep, err := p.callFor(ctx, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{
+		Text: req.Text, Folder: req.Folder, Args: req.Args, Until: req.Until, Max: req.Max, Person: req.Person}}, spawnTimeout)
+	if err != nil {
+		return harness.PlanSpawned{}, err
+	}
+	if rep.ID == "" {
+		return harness.PlanSpawned{}, errors.New("dund answered without a session (an older dund? restart it: /upgrade)")
+	}
+	p.em.emit(&proto.Notification{Kind: "plan", Text: "plan: spawned " + rep.Name + " to own a plan"})
+	return harness.PlanSpawned{ID: rep.ID, Name: rep.Name}, nil
+}
+
+// ReportOwner sends text to the session that spawned this one, through
+// dund; for the person (who spawned it by hand) nothing is sent, and the
+// line is this session's to show.
+func (p *peerLink) ReportOwner(ctx context.Context, text string) (string, error) {
+	rep, err := p.call(ctx, proto.PeerRequest{Op: "plan_report", Text: text})
+	if err != nil {
+		return "", err
+	}
+	to := rep.Name
+	if rep.ID == proto.PlanOwnerOf {
+		to = proto.PlanOwnerOf
+		p.em.emit(&proto.Notification{Kind: "plan", Text: strings.TrimPrefix(text, "[plan] ")})
+	} else {
+		p.em.emit(&proto.Notification{Kind: "plan", Text: "plan: told " + to + ": " + strings.TrimPrefix(text, "[plan] ")})
+	}
+	return to, nil
+}
+
+// planOwnerCmd is the control command plan-owner, dund's as it spawns
+// the session: {"by": "<session id|you>", "by_name": "<name>"}.
+func planOwnerCmd(h *harness.Harness, action string) string {
+	var p struct {
+		By     string `json:"by"`
+		ByName string `json:"by_name"`
+	}
+	if err := json.Unmarshal([]byte(action), &p); err != nil {
+		return "plan-owner: the action is not JSON: " + err.Error()
+	}
+	if err := h.SetPlanOwner(p.By, p.ByName); err != nil {
+		return err.Error()
+	}
+	who := p.ByName
+	if who == "" {
+		who = p.By
+	}
+	return "plan-owner: this session owns its plan for " + who
+}

@@ -89,6 +89,18 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 			rep.Error = err.Error()
 		}
 		rep.Sched = &r
+	case "plan_spawn":
+		r, err := s.planSpawn(from, req.Spawn)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.ID, rep.Name = r.ID, r.Name
+	case "plan_report":
+		r, err := s.planReport(from, req.Text)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.ID, rep.Name = r.ID, r.Name
 	case "servers":
 		s.announceServers(from)
 	case "oauth":

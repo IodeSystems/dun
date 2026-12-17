@@ -253,6 +253,7 @@ func (h *Harness) planChanged() {
 	if h.cfg.OnPlan != nil {
 		h.cfg.OnPlan()
 	}
+	h.planOwnerCheck() // a spawned owner tells its originator (planspawn.go)
 	// A child's row says when a node it owns is blocked (AgentInfo.Blocked),
 	// so the list goes out again with the plan.
 	if h.cfg.OnAgents != nil && len(h.agentList()) > 0 {

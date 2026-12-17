@@ -8744,3 +8744,33 @@ What was left to choose:
 - **Not asked:** `session/fork` of such a session (its data went at the
   start) and the gateway's own rebuild of an ended one.
 
+
+## Plan owners close their own plans (Carl 2026-12-16)
+
+aw4 i_1ma0rwrba00jpkcfb2j31h: Carl wants many plans, each owned by a
+session and driven to completion, and a desk view of them. A session
+spawns another to own a plan (`dunctl plan spawn`, `/plan spawn`;
+docs/sessions.md "Spawned plan owners").
+
+- **Carl, 2026-12-16: an owner closes its plan itself when its checks
+  pass, as steps close today, and then reports to the originator. No
+  confirmation is needed.** So the owner's `dunctl plan close` is the
+  same close as anywhere (its done-when command runs and a failing one
+  refuses it), and the originator hears of a finished plan after the
+  fact; it is not asked first.
+- **One plan per session stays.** Owning a plan is being the session
+  whose plan it is; the spawn is a new session, through dund's `Create`
+  and the existing import, `/until plan` and the kickoff message.
+- **The report rides the scheduler.** An entry due now `--to` the
+  originator, so the "from session" bracket says who, and an originator
+  stopped for being idle is woken; `dun_msg` reaches only loaded
+  sessions. No new channel.
+- **What is told:** done, a step blocked on someone, a run that stopped
+  short; once each. Steps closing one by one are the owner's to show, not
+  news for the originator.
+- **Only narrower.** The owner's isolation profile is the spawner's or
+  stricter, from the person's `/plan spawn` too, and dund carries over the
+  spawner's docker and data flags: spawning is never a way out.
+- **A cap, because sessions had none.** `agents.owners` (2) open owners per
+  originator, refused past it rather than queued: a queued session would
+  start with nobody watching when it does.

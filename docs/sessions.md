@@ -1290,6 +1290,67 @@ Phase 2 (not built): `worktree` and `copy` isolation per dispatch (the
 hook: `stepDispatch.iso`, `conductSpawnMode`, `joinMerge`), so overlapping
 steps can run at once too; a merge conflict handed back as a reopen.
 
+## Spawned plan owners
+
+(Carl 2026-12-16, aw4 i_1ma0rwrba00jpkcfb2j31h: many plans, each owned by
+a session and driven to completion. `internal/harness/planspawn.go`,
+`internal/dund/planowners.go`, `cmd/dun/planspawn.go`.) One plan per
+session stays the rule; what is new is starting a session for a plan.
+
+```
+dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P]   the model's
+/plan spawn <plan.md> [--folder DIR] [--model M] [--profile P]          the person's (any client: TUI, desk)
+```
+
+- **The spawn.** The engine checks the plan as `plan import` does (every
+  problem at once, nothing spawned) and asks dund (peer op `plan_spawn`).
+  dund creates the session with the `Create` every new session takes, in
+  `--folder` (default: the spawner's workspace), then sends it what a
+  person would: the control `plan-owner` (who spawned it; the owner keeps
+  it in `<session>.owner.json`), `plan-import` (the plan), `until` (`plan
+  turns N`, N = 4 a step, 20 to 200) and a kickoff message (`[plan owner]
+  You own this session's plan …`). No `--plan` flag: it stays in the
+  registry's args, and a restart would import it again into a session
+  whose plan has steps.
+- **The originator** is recorded in dund's registry (`spawned_by`,
+  `SessionSummary.SpawnedBy`): the spawning session's id, or `you` when
+  the person typed `/plan spawn`. `dunctl plan spawn` is always the
+  session's, `/plan spawn` always the person's: a client's control
+  command is the person's, the model has only dunctl.
+- **It runs to completion.** `/until plan` keeps it starting turns until
+  no step is ready or under way; the stall stop and the turn cap still
+  apply. The owner closes its own steps with `dunctl plan close` when
+  their checks pass, as any session does (Carl 2026-12-16, decisions.md
+  "Plan owners close their own plans"): no originator confirms.
+- **It tells the originator** (`plan_report`), once each (keyed and kept
+  in the sidecar, so a resumed engine does not repeat it): the plan done
+  (every step done or dropped); a step blocked on someone (`blocked by`
+  you, a name, anything not `step N` or `child N`; none given waits on the
+  person unless a child owns the step); and its `/until` run stopped short
+  (stall, turn cap, a failed turn; an interrupt is the person's, who is
+  there). The plan-change hook (`planChanged`) finds the first two, the
+  engine's until step the third. The delivery is dund's scheduler, an
+  entry due now `--to` the originator: the message `[scheduled 14:02 from
+  session <owner> for 14:02] [plan] done: <goal> · 5 of 5 steps closed`
+  wakes an originator the idle reaper stopped, as `/schedule --to` would.
+  No new channel. For the person nothing is sent: the owner's session
+  shows the line (a `plan` notification), and the desk's Plans list (to
+  come) shows "blocked on you".
+- **Confinement.** The owner runs at the spawner's isolation profile
+  (`internal/isoprofile`) or a stricter `--profile`; a looser one is
+  refused, from the person's `/plan spawn` too (widening a session is the
+  gateway's confirmed change, not a spawn). dund copies the spawner's
+  `--docker`, `--docker-network` and `--data`, and its `--model` and
+  `--url` unless `--model` is given. A sub-agent does not spawn owners.
+- **The cap.** `agents.max` is per session (sub-agents) and sessions had
+  no cap, so `agents.owners` (default 2, `DUN_AGENTS_OWNERS`; docs/nudges.md)
+  bounds the open owners of one originator: an owner counts while its plan
+  has a step not closed (or none imported yet). dund counts and creates
+  under one lock; past it the spawn is refused with how to free a place.
+- **Not yet** (the issue's items 2 and 4): the desk's Plans list across
+  sessions (dund's list carries `spawned_by` already), and scheduled plan
+  checks.
+
 ## Effort per request
 
 The main role's effort is the parent's own `[>]` step's (the step it was

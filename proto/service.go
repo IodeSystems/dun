@@ -392,6 +392,10 @@ type SessionSummary struct {
 	// nil when no client said (a session from before origins, or a
 	// headless one).
 	Origin *ClientState `json:"origin,omitempty"`
+	// SpawnedBy is who spawned the session to own a plan (dunctl plan
+	// spawn, /plan spawn): the spawning session's id, or PlanOwnerOf ("you")
+	// when the person did. "" for any other session.
+	SpawnedBy string `json:"spawned_by,omitempty"`
 }
 
 // Session states (SessionSummary.State).

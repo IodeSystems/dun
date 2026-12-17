@@ -1501,6 +1501,35 @@ same, and it's large, floats high, and is not possible to get rid of".
   open and shut, × until the steps change, gone when all done after the
   turn and when cleared, held while the turn runs).
 
+### A plan's owner, from the desk
+
+(aw4 i_1ma0rwrba00jpkcfb2j31h; docs/sessions.md "Spawned plan owners".)
+The desk starts a session that owns a plan the way it runs any of dun's
+commands: `/plan spawn <plan.md> [--folder DIR] [--model M] [--profile P]`
+typed in a session's composer, the slash menu offering it from the
+engine's published commands (`spawn` among `/plan`'s choices). Nothing is
+built in the desk for it: the prompt goes to the engine as control
+`slash` (`internal/acp/turns.go`), which routes it as the TUI's would.
+
+- The originator is **you**: a line typed in a client is the person's,
+  never the model's (the model spawns with `dunctl plan spawn`, and then
+  the originator is its session).
+- The answer is the command's reply line (the owner's name, folder,
+  profile and turn bound); the new session joins the side bar as any new
+  session on that host does, from the host's session list.
+- What an owner has for the person (done, a step blocked on you, a run
+  stopped short) is a `plan` notification in the owner's own session:
+  nothing is sent to another session, and nothing opens. A session's
+  owner words for another session arrive there as a `[scheduled … from
+  session …]` message.
+- The isolation profile is the session's or stricter: a looser
+  `--profile` is refused here too; widening a session stays the gateway's
+  confirmed change ("Isolation profiles (as built)").
+- To come (the issue's item 2): a Plans section in the side bar, one row
+  per open plan across the person's sessions (goal, n of m, "blocked on
+  you", the owner; a second action opens the originator), fed by dund's
+  session list, which carries `spawned_by` now, through the gateway.
+
 ### Diagrams and highlighting
 
 Carl 2026-12-11: "Mermaid diagrams, code snippet hilighting?"

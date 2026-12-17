@@ -98,6 +98,9 @@ type Service struct {
 	// resumed is closed when the start's resumeFlagged has run: a test
 	// waits on it before it says a session was not woken.
 	resumed chan struct{}
+	// ownersMu orders plan spawns (planowners.go): the cap's count and the
+	// create are one step.
+	ownersMu sync.Mutex
 }
 
 // New opens the registry in dir, loading the sessions it lists. Their engines
@@ -141,6 +144,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 		if r.Origin != nil {
 			ses.origin = *r.Origin
 		}
+		ses.spawnedBy = r.SpawnedBy
 		// A session nothing was ever asked in is not kept (USER 2026-10-22);
 		// no engine runs yet, so it can simply be left out. One with a
 		// message queued for now is: that message is its first.
@@ -1103,6 +1107,8 @@ type record struct {
 	Fallback *fallbackRec `json:"fallback,omitempty"`
 	// Origin is the client the session started from (session.origin).
 	Origin *proto.ClientState `json:"origin,omitempty"`
+	// SpawnedBy is who spawned the session to own a plan (session.spawnedBy).
+	SpawnedBy string `json:"spawned_by,omitempty"`
 }
 
 func (s *Service) registryPath() string { return filepath.Join(s.dir, "sessions.json") }
@@ -1153,6 +1159,7 @@ func (s *Service) saveRegistry() error {
 		r.Resume, r.Ask, r.ResumeQuiet, r.Continued = ses.resume, ses.restored, ses.resumeQuiet, ses.continued
 		r.Agents, r.Queued = slices.Clone(ses.cutAgents), slices.Clone(ses.queued)
 		r.Fallback = ses.fallback
+		r.SpawnedBy = ses.spawnedBy
 		if ses.origin.Kind != "" {
 			o := ses.origin
 			r.Origin = &o

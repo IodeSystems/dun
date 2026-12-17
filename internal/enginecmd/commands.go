@@ -285,11 +285,12 @@ func OwnCommands(iso string) []proto.CommandSpec {
 				"Then one model call reads those facts and the transcript around them and writes the breakdown: each thrash or churn episode with its turns and root cause, what would prevent it (a skill, a rules line, a harness fix, a prompt change), and what to keep.\n" +
 				"The review is shown here and saved beside the session (<session>.reviewN.md). /session-review <id> reviews another session of this project (an id or its prefix).\n" +
 				"/session-review extract <n>|all hands the review's skill items to skill extraction: a draft each, which /skill drafts lists and /skill approve makes a skill. Nothing is drafted until you ask."},
-		{Name: "plan", Usage: "[mode on|off | approve | edit <id> title|details <text> | drop <id> [why] | clear | unarchive | summary]", Group: "session",
+		{Name: "plan", Usage: "[mode on|off | approve | edit <id> title|details <text> | drop <id> [why] | clear | unarchive | summary | spawn <plan.md> [--folder <dir>] [--model <m>] [--profile <p>]]", Group: "session",
 			Choices: choices("mode", "on or off: while on, the model's tools that change files or run commands are refused until you approve",
 				"approve", "let the model change things in plan mode", "edit", "change a node's title or details", "drop", "drop a node, with a reason",
 				"clear", "archive every finished tree: out of the view and the model's plan, kept in the file", "unarchive", "bring the archived trees back",
-				"summary", "the model says Done / Doing / Next from the plan and the recent session: one side call, beside the turn"),
+				"summary", "the model says Done / Doing / Next from the plan and the recent session: one side call, beside the turn",
+				"spawn", "start a new session that owns a plan file and carries it out (/until plan); it tells you when it is done or blocked on you"),
 			Description: "the task plan the model keeps: alone, the graph as a tree to review, edit, drop and approve; the model is told what you change"},
 		{Name: "effort", Usage: "[1.0-3.9|lowest|low|medium|high|highest|<tier>-low|-medium|-high|default]", Group: "session",
 			Choices: effortChoices(),
