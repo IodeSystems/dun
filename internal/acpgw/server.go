@@ -441,6 +441,7 @@ func newConnID() string {
 
 // Close stops every agent.
 func (s *Server) Close() {
+	s.tasks.hold() // no task owner starts past the agents' stops
 	for _, a := range s.agentList() {
 		a.Stop()
 	}

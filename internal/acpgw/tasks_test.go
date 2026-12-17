@@ -61,7 +61,6 @@ func tasksServer(t *testing.T, running int) (*Server, *httptest.Server) {
 	if !s.tasks.enabled() {
 		t.Fatal("no task host")
 	}
-	t.Cleanup(s.tasks.lives.Close) // before SessionRoot goes: its runs write there
 	return s, hs
 }
 
