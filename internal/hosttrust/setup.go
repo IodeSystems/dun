@@ -57,6 +57,10 @@ type Setup struct {
 	// Device is the first of Devices, the one pinned before trust let
 	// the approver name its key: a setup linked then has only this.
 	Device []byte `json:"device"`
+	// Split is the system's split key (its Ed25519 public key) when the
+	// host was linked after one was set up (SettingSplit): then root runs
+	// are pinned to it alone, and no device key signs one by itself.
+	Split []byte `json:"split,omitempty"`
 	// HostKey is trust exec's link key on this machine (hex, from trust
 	// exec --init): the one host the Authority lets claim runs.
 	HostKey string `json:"host_key,omitempty"`
@@ -177,6 +181,10 @@ func Link(s Setup, ls *acpsys.LogState) ([]byte, error) {
 		return nil, ErrNoDevice
 	}
 	s.Device = s.Devices[0]
+	s.Split = nil
+	if sp := SplitOf(ls); sp != nil {
+		s.Split = sp.Group
+	}
 	if !trust.ValidHostName(s.Host) {
 		return nil, fmt.Errorf("--host %q is not a host name", s.Host)
 	}
@@ -195,13 +203,18 @@ func Link(s Setup, ls *acpsys.LogState) ([]byte, error) {
 }
 
 // ExecConfig is exec-link.json for s and the Authority's link key, as
-// trust exec reads it (trust.ExecConfig): every pinned device for root
-// runs here, the gateway's link, the drain's queue, and the host's own
-// allow (root, 15 minutes). ExecLinkJSON checks it as written.
+// trust exec reads it (trust.ExecConfig): the system's split key, or with
+// none every pinned device, for root runs here; the gateway's link, the
+// drain's queue, and the host's own allow (root, 15 minutes).
+// ExecLinkJSON checks it as written.
 func ExecConfig(s Setup, linkPub []byte) (trust.ExecConfig, error) {
 	var pins trust.Pins
-	for _, d := range s.Pinned() {
-		pins = append(pins, trust.Pin{Pub: ed25519.PublicKey(d), Scope: RunScope(s.Host)})
+	if len(s.Split) == ed25519.PublicKeySize {
+		pins = append(pins, trust.Pin{Pub: ed25519.PublicKey(s.Split), Scope: RunScope(s.Host)})
+	} else {
+		for _, d := range s.Pinned() {
+			pins = append(pins, trust.Pin{Pub: ed25519.PublicKey(d), Scope: RunScope(s.Host)})
+		}
 	}
 	if err := pins.Validate(); err != nil {
 		return trust.ExecConfig{}, err

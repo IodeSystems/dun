@@ -1,6 +1,7 @@
 package hosttrust
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -27,7 +28,9 @@ import (
 //
 //	Keys      the link key (trust-link.key); a signing key per pinned
 //	          device (Setup.Pinned), each EXTERNAL, scoped to root runs
-//	          here; the approving device names its own (Decision.Key)
+//	          here; the approving device names its own (Decision.Key);
+//	          and, through Options.Keys, the system's split key: once
+//	          root pins it (Setup.Split), every run's grant names it
 //	Hosts     the one host that may claim: trust exec on this machine
 //	Store     trust-store.json (trust.NewFileStore)
 //	Policy    only the shipped run scripts, on this host, as root, with no
@@ -48,11 +51,25 @@ type Service struct {
 	// the code). The gateway checks its system log (acpgw); nil refuses
 	// every approval.
 	Approved func(id, grantSHA string, device []byte) bool
+	opts     Options
+}
+
+// Options are what Open takes from the split key's mount (internal/trustkp).
+type Options struct {
+	// Keys wraps the Authority's keys: the system's split key added
+	// (keypart's Keys, and the log's setting on a host without part 1).
+	Keys func(base trust.Keys, scope trust.Scope) trust.Keys
+	// Split is the system's split key now: its trust key ID and public
+	// key ("", nil: none).
+	Split func() (keyID string, pub []byte)
 }
 
 // Open is the gateway's Service (nil, nil when it is not set up for trust:
 // a host running as its person's own user).
-func Open(home string) (*Service, error) {
+func Open(home string) (*Service, error) { return OpenWith(home, Options{}) }
+
+// OpenWith is Open with the split key's hooks.
+func OpenWith(home string, o Options) (*Service, error) {
 	s0, err := ReadSetup(home)
 	if err != nil || s0 == nil {
 		return nil, err
@@ -79,14 +96,18 @@ func Open(home string) (*Service, error) {
 		copy(pub[:], b)
 		hosts = append(hosts, trust.HostRecord{Name: s0.Host, Pub: pub})
 	}
-	s := &Service{Setup: *s0, home: home, st: st}
+	s := &Service{Setup: *s0, home: home, st: st, opts: o}
 	s.me, err = trust.TokenRequester(trust.ViaSession, "dun-acp", "dun-acp on "+s0.Host)
 	if err != nil {
 		_ = st.Close()
 		return nil, err
 	}
+	var keys trust.Keys = trust.StaticKeys(k, signing...)
+	if o.Keys != nil {
+		keys = o.Keys(keys, RunScope(s0.Host))
+	}
 	h := trust.Hooks{
-		Keys:       trust.StaticKeys(k, signing...),
+		Keys:       keys,
 		Hosts:      trust.NewMemHosts(hosts...),
 		Store:      st,
 		Policy:     policy{s},
@@ -256,6 +277,10 @@ type RunView struct {
 type DraftView struct {
 	Device []byte `json:"device,omitempty"` // the device that signs it (base64 in JSON)
 	Key    string `json:"key"`
+	// Split: Key is the system's split key, signed by its ceremony at the
+	// primary host (POST /_sys/keypart/draft/begin there), not by the
+	// device alone.
+	Split  bool   `json:"split,omitempty"`
 	Domain string `json:"domain"`
 	Canon  []byte `json:"canon"`
 	SHA256 string `json:"sha256"`
@@ -290,9 +315,35 @@ func (s *Service) Ask(ctx context.Context, st Step, device []byte) (RunView, err
 // ErrNotPinned: the device named is not one root runs here are pinned to.
 var ErrNotPinned = errors.New("this device is not pinned for root runs on this host: link it again (trust-setup.sh --link-only) to pin the system's devices")
 
-// approval is the Decision device approves with: it names device's key, so
-// the Draft and ApproveSigned agree (nil: the first pinned device).
+// SplitKey is the split key root runs here are signed with: the system's
+// (Options.Split), once root pins it (trust.json's Split, read now: a
+// re-link while the gateway runs counts at once). "" for none: each
+// device signs with its own key.
+func (s *Service) SplitKey() string {
+	if s.opts.Split == nil {
+		return ""
+	}
+	id, pub := s.opts.Split()
+	if id == "" {
+		return ""
+	}
+	if now, err := ReadSetup(s.home); err != nil || now == nil || !bytes.Equal(now.Split, pub) {
+		return ""
+	}
+	return id
+}
+
+// ErrNoApprover: with a split key, the approving device is named.
+var ErrNoApprover = errors.New("name the device that approved the run (its key)")
+
+// approval is the Decision device approves with: it names the split key
+// when root runs are pinned to one (any device of the system approves:
+// the log's change says which), else device's own key, so the Draft and
+// ApproveSigned agree (nil: the first pinned device).
 func (s *Service) approval(device []byte, by string) ([]byte, trust.Decision, error) {
+	if id := s.SplitKey(); id != "" {
+		return device, trust.Decision{Verdict: trust.Approve, Fresh: true, By: by, Key: id}, nil
+	}
 	if len(device) == 0 {
 		device = s.Setup.Pinned()[0]
 	}
@@ -316,7 +367,7 @@ func (s *Service) withDraft(ctx context.Context, r trust.Request, device []byte)
 		return v, err
 	}
 	h := sha256.Sum256(d.Canon)
-	v.Draft = &DraftView{Device: dev, Key: d.Key, Domain: d.Domain, Canon: d.Canon, SHA256: hex.EncodeToString(h[:])}
+	v.Draft = &DraftView{Device: dev, Key: d.Key, Split: dec.Key == s.SplitKey() && dec.Key != "", Domain: d.Domain, Canon: d.Canon, SHA256: hex.EncodeToString(h[:])}
 	return v, nil
 }
 
@@ -331,6 +382,9 @@ func (s *Service) Approve(ctx context.Context, id string, canon, sig, device []b
 	dev, dec, err := s.approval(device, by)
 	if err != nil {
 		return err
+	}
+	if len(dev) == 0 {
+		return ErrNoApprover
 	}
 	h := sha256.Sum256(canon)
 	if s.Approved == nil || !s.Approved(id, hex.EncodeToString(h[:]), dev) {
