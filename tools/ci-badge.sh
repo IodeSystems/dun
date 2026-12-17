@@ -19,11 +19,13 @@ name="ci-${branch//\//-}.json"
 case "$state" in building | passing | failing) ;; *) echo "ci-badge: state is building, passing or failing, not '$state'" >&2; exit 2 ;; esac
 api="repos/$repo/contents/$name"
 
-sha=$(gh api "$api?ref=badges" -q .sha 2>/dev/null || true)
-last=""
-if [ "$state" = building ] && [ -n "$sha" ]; then
-	last=$(gh api "$api?ref=badges" -q .content | base64 -d | sed -n 's/.*"message":"\(passing\|failing\).*/\1/p')
+# The file now, if there is one: a 404 (a branch's first run) is no file.
+sha="" last=""
+if cur=$(gh api "$api?ref=badges" 2>/dev/null); then
+	sha=$(printf '%s' "$cur" | jq -r '.sha // empty')
+	last=$(printf '%s' "$cur" | jq -r '.content // empty' | base64 -d 2>/dev/null | sed -n 's/.*"message":"\(passing\|failing\).*/\1/p')
 fi
+[ "$state" = building ] || last=""
 case "$state" in
 passing) msg=passing color=brightgreen ;;
 failing) msg=failing color=red ;;
