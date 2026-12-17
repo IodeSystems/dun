@@ -132,7 +132,7 @@ run_checks() {
 			fi
 		fi
 	fi
-	if needed desk dun-acp test-desk dist dist-beta notices; then
+	if needed desk dun-acp test-desk dist dist-unstable notices; then
 		# node -e runs the binary: a broken dylib fails here, as it would
 		# under vite.
 		check node "desk, dun-acp, dist (the desk's build)" "$(brewfix node "make doctor FIX=1 (node $NODE_MAJOR from nodejs.org into /usr/local/node)")" \

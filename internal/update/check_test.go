@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -140,32 +141,63 @@ func TestCompare(t *testing.T) {
 	}
 }
 
-// The beta channel's check (BetaURL): the unsigned beta manifest, checked
-// as ParseBeta checks it, a beta older than one the timer saw refused, and
+// The unstable channel's check: the unsigned manifest, checked as
+// ParseUnstable checks it, one older than the timer saw refused, and
 // nothing recorded.
-func TestChecker_Beta(t *testing.T) {
+func TestChecker_Unstable(t *testing.T) {
 	srv, _, _, home := setup(t)
-	betaRelease(t, srv, "v0.20.4-beta.9.gabc", betaDay, nil)
+	unstableRelease(t, srv, "v0.20.4-dev.9.gabc", unstableDay, nil)
 	now := time.Now()
-	c := &Checker{BetaURL: srv.URL + betaPath, Home: home, Fetch: fetch, Now: func() time.Time { return now }}
+	c := &Checker{Channel: ChannelUnstable, UnstableURL: srv.URL + unstablePath, Home: home, Fetch: fetch, Now: func() time.Time { return now }}
 	got := c.Get(context.Background())
-	if got.Err != nil || got.Manifest == nil || got.Manifest.Version != "v0.20.4-beta.9.gabc" {
-		t.Fatalf("beta: %+v", got)
+	if got.Err != nil || got.Manifest == nil || got.Manifest.Version != "v0.20.4-dev.9.gabc" {
+		t.Fatalf("unstable: %+v", got)
 	}
-	if LoadState(StateFile(home)).BetaVersion != "" {
+	if LoadState(StateFile(home)).UnstableVersion != "" {
 		t.Fatal("the checker records nothing")
 	}
-	if err := saveState(StateFile(home), State{BetaVersion: "v0.20.4-beta.10.gdef"}); err != nil {
+	if err := saveState(StateFile(home), State{UnstableVersion: "v0.20.4-dev.10.gdef"}); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(7 * time.Hour)
 	if got := c.Get(context.Background()); got.Manifest != nil || !IsVerify(got.Err) {
-		t.Fatalf("an older beta: %+v", got)
+		t.Fatalf("an older one: %+v", got)
 	}
-	// A beta manifest that does not say so is refused.
-	betaRelease(t, srv, "v0.20.4-beta.11.g123", betaDay, func(m *Manifest) { m.Channel = "" })
+	// A manifest that does not say unstable is refused.
+	unstableRelease(t, srv, "v0.20.4-dev.11.g123", unstableDay, func(m *Manifest) { m.Channel = "" })
 	now = now.Add(7 * time.Hour)
 	if got := c.Get(context.Background()); got.Manifest != nil || !IsVerify(got.Err) {
-		t.Fatalf("not marked beta: %+v", got)
+		t.Fatalf("not marked unstable: %+v", got)
+	}
+}
+
+// The beta channel's check: the signed rc manifest, verified as a
+// release's, one older than the timer saw (rc_version) refused; the
+// release's check refuses an rc at its URL.
+func TestChecker_Beta(t *testing.T) {
+	srv, key, _, home := setup(t)
+	rcRelease(t, srv, key, "v0.21.0-rc.2", unstableDay, nil)
+	now := time.Now()
+	c := &Checker{Channel: ChannelBeta, RCURL: srv.URL + rcPath, Keys: []PublicKey{key.pub}, Home: home, Fetch: fetch, Now: func() time.Time { return now }}
+	got := c.Get(context.Background())
+	if got.Err != nil || got.Manifest == nil || got.Manifest.Version != "v0.21.0-rc.2" {
+		t.Fatalf("beta: %+v", got)
+	}
+	if err := saveState(StateFile(home), State{RCVersion: "v0.21.0-rc.3"}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(7 * time.Hour)
+	if got := c.Get(context.Background()); got.Manifest != nil || !IsVerify(got.Err) {
+		t.Fatalf("an older rc: %+v", got)
+	}
+	other := newKey(t)
+	c = &Checker{Channel: ChannelBeta, RCURL: srv.URL + rcPath, Keys: []PublicKey{other.pub}, Home: t.TempDir(), Fetch: fetch}
+	if got := c.Get(context.Background()); got.Manifest != nil || !IsVerify(got.Err) {
+		t.Fatalf("signed with another key: %+v", got)
+	}
+	acpRelease(t, srv, key, "v0.21.0-rc.2", nil)
+	r := &Checker{ManifestURL: srv.URL + "/latest/dun-manifest.json", Keys: []PublicKey{key.pub}, Home: t.TempDir(), Fetch: fetch}
+	if got := r.Get(context.Background()); got.Manifest != nil || got.Err == nil || !strings.Contains(got.Err.Error(), "not a release's") {
+		t.Fatalf("an rc at the release URL: %+v", got)
 	}
 }

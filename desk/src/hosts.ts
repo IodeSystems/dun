@@ -293,11 +293,12 @@ export function splitLabel(a: AgentInfo): [string, string] {
 }
 
 /**
- * A beta's version said short: "dun v0.24.3-beta.394.ga723f97" is "dun
- * v0.24.3 beta" (the full one is the label's, in its tooltip).
+ * An unstable build's version said short: "dun v0.24.3-dev.394.ga723f97"
+ * (or the old -beta.394) is "dun v0.24.3 unstable" (the full one is the
+ * label's, in its tooltip).
  */
 export function shortBuild(what: string): string {
-  return what.replace(/\b(v\d+\.\d+\.\d+)-beta\.\d+(?:\.g[0-9a-f]{4,40})?\b/, "$1 beta");
+  return what.replace(/\b(v\d+\.\d+\.\d+)-(?:dev|beta)\.\d+(?:\.g[0-9a-f]{4,40})?\b/, "$1 unstable");
 }
 
 /** The agent called name on h, if h offers it. */

@@ -28,6 +28,7 @@ import { jobTime } from "./composer";
 import { InstallDun } from "../agents/Agents";
 import { agentNoZdr } from "../agents/zdr";
 import { ChannelChoice, CopyCommand, InstallLine, useUpdates, type Updates } from "./Updates";
+import { CHANNELS, newestWord } from "../updates";
 import { ModelSetup } from "./ModelSetup";
 import { ModelEdit } from "./ModelEdit";
 import { addressOf, hideAgent, hostFacts, hostSections, lastKnown, mcpWhere, mcpWords, reachWords, remember, rowName, sessionMeta, upgradeHost, upgradeWorkLine, uptimeText, type AgentRow, type HostFacts } from "./hostwin";
@@ -303,7 +304,7 @@ function AcpLine({ h, u, facts, setFacts }: { h: HostInfo; u: Updates; facts: Ho
   const s = u.ans?.self;
   const ver = s?.current || h.version || "";
   if (!s || s.state !== "available") {
-    const word = !s ? "" : s.state === "current" ? "up to date" : s.state === "newer" ? `newer than the ${s.channel === "beta" ? "beta" : "release"}` : !s.release && s.channel !== "beta" ? "a development build" : "";
+    const word = !s ? "" : s.state === "current" ? "up to date" : s.state === "newer" ? `newer than the ${newestWord(s.channel)}` : !s.release && s.channel !== "unstable" ? "a development build" : "";
     return (
       <div className="hwAcp">
         dun-acp {ver.replace(/^dun-acp /, "")}
@@ -527,7 +528,7 @@ function AgentLine({ h, r, u, phone, disabled, onFacts }: { h: HostInfo; r: Agen
       </div>
       {upd && <InstallLine x={upd} u={u} />}
       {upd?.canChannel && <ChannelChoice id={upd.id} what={r.what} channel={upd.channel} u={u} />}
-      {upd?.origin === "managed" && <span className="hwFaint small">follows dun-acp's channel ({upd.channel === "beta" ? "Beta" : "Release"})</span>}
+      {upd?.origin === "managed" && <span className="hwFaint small">follows dun-acp's channel ({CHANNELS.find(([c]) => c === upd.channel)?.[1] ?? "Release"})</span>}
       {setup && r.needsModel && (
         <>
           <p className="hwNote">dun has no model on {h.name}: nothing it starts can work until it has one.</p>

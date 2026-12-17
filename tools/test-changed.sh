@@ -119,6 +119,12 @@ if grep -qE '^tools/(tag-release|tag-release-test|rc-branch)\.sh$' <<<"$changed"
 	[ -n "${LIST:-}" ] || tools/tag-release-test.sh || status=$?
 	shellonly=1
 fi
+# make release's publishing (the beta channel's upload), with a fake gh.
+if grep -qE '^tools/(sign-release|sign-release-test)\.sh$' <<<"$changed"; then
+	echo "test-changed: tools/sign-release-test.sh"
+	[ -n "${LIST:-}" ] || tools/sign-release-test.sh || status=$?
+	shellonly=1
+fi
 if [ "${#pkgs[@]}" -gt 0 ]; then
 	mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | sort)
 	echo "test-changed: ${#pkgs[@]} package(s) vs $BASE"

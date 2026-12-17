@@ -31,22 +31,23 @@ import (
 // Any other build installs nothing and says how it updates (exit 3): a go
 // install build with go install, a source build by rebuilding its checkout.
 //
-// The channel (docs/relay.md "The beta channel"): dun update follows the
-// one dun's update.json records, else the build's own (a beta build beta,
-// a release build release). --channel release|beta records it first, as
-// dun-acp update --channel does for dun-acp, so the desk's Updates can
-// switch an install: beta is CI's unsigned build of each dev that passed;
-// back on release the newest signed release installs even when its version
-// is lower than the beta's (the one downgrade allowed). A switch to beta is
-// refused, and nothing recorded, when the beta has no build for this
-// platform.
+// The channel (docs/relay.md "Channels"): dun update follows the one dun's
+// update.json records, else the build's own (an unstable build unstable,
+// an rc beta, a release release). --channel release|beta|unstable records
+// it first, as dun-acp update --channel does for dun-acp, so the desk's
+// Updates can switch an install: release is the newest signed release,
+// beta signed release candidates, unstable CI's unsigned build of each dev
+// that passed. On a more stable channel the channel's newest installs even
+// when its version is lower than this build's (the one downgrade allowed).
+// A switch is refused, and nothing recorded, when the channel has no build
+// for this platform (or its manifest does not verify).
 
 // updateCmdHelp is dun update --help. dun-acp looks for no marker in it; it
 // knows dun update by the version that added it (internal/acpgw/updates.go).
 const updateCmdHelp = `dun update — install the newest signed release over this dun (a release build)
 
   --check            say this version and the newest's; install nothing
-  --channel CHANNEL  follow release (signed releases) or beta (unsigned builds of dev that passed CI) from now on, then update; with --check, only look at it
+  --channel CHANNEL  follow release (the newest signed release), beta (signed release candidates) or unstable (unsigned builds of dev that passed CI) from now on, then update; with --check, only look at it
   --json             one JSON object: origin, channel, current, latest, available, updated, to, path, dund, how, note, error
 
 Exit: 0 done (or nothing newer), 1 failed or refused, 2 usage, 3 not a release build (how says how it updates).
@@ -55,7 +56,7 @@ Exit: 0 done (or nothing newer), 1 failed or refused, 2 usage, 3 not a release b
 // updateResult is dun update --json's answer.
 type updateResult struct {
 	Origin    string `json:"origin"`            // release, go install, checkout, go build
-	Channel   string `json:"channel,omitempty"` // the channel followed: release or beta
+	Channel   string `json:"channel,omitempty"` // the channel followed: release, beta or unstable
 	Current   string `json:"current"`
 	Latest    string `json:"latest,omitempty"`
 	Available bool   `json:"available"`
@@ -71,9 +72,10 @@ type updateResult struct {
 // The world dun update acts on; tests replace it.
 var (
 	updIsRelease  = buildinfo.IsRelease
-	updIsBeta     = buildinfo.IsBeta
-	updStamp      = func() string { return buildinfo.Channel }
-	updBetaURL    = release.BetaManifestURL
+	updIsUnstable = buildinfo.IsUnstable
+	updVersion    = func() string { return buildinfo.Version }
+	updRCURL      = release.RCManifestURL
+	updUnstURL    = release.UnstableManifestURL
 	updOrigin     = buildinfo.SelfOrigin
 	updExe        = buildinfo.SelfExe
 	updNewUpdater = relswitch.NewSwitcher
@@ -107,7 +109,7 @@ func updateCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if channel != "" && !update.ValidChannel(channel) {
-		fmt.Fprintf(stderr, "dun update: --channel %q: release or beta\n", channel)
+		fmt.Fprintf(stderr, "dun update: --channel %q: release, beta or unstable\n", channel)
 		return 2
 	}
 	o := updOrigin()
@@ -132,6 +134,8 @@ func updateCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(w, "this: dun %s\nnewest: dun %s (dun update installs it)\n", res.Current, res.Latest)
 		case res.Channel == update.ChannelBeta:
 			fmt.Fprintf(w, "dun %s is the newest beta\n", res.Current)
+		case res.Channel == update.ChannelUnstable:
+			fmt.Fprintf(w, "dun %s is the newest unstable build\n", res.Current)
 		default:
 			fmt.Fprintf(w, "dun %s is the newest release\n", res.Current)
 		}
@@ -140,7 +144,7 @@ func updateCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		return code
 	}
-	if !updIsRelease() && !updIsBeta() {
+	if !updIsRelease() && !updIsUnstable() {
 		res.How = howToUpdate(o)
 		return out(3)
 	}
@@ -159,16 +163,17 @@ func updateCmd(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	if u.BetaURL == "" {
-		u.BetaURL = updBetaURL
+	if u.RCURL == "" {
+		u.RCURL = updRCURL
 	}
-	u.Channel = update.ChannelOf(u.Home, updStamp())
+	if u.UnstableURL == "" {
+		u.UnstableURL = updUnstURL
+	}
+	u.Channel = update.ChannelOf(u.Home, updVersion())
 	if channel != "" {
-		if channel == update.ChannelBeta {
-			if err := update.CheckBeta(ctx, u.Fetch, u.BetaURL, "dun", u.Platform); err != nil {
-				res.Channel, res.Error = u.Channel, "channel beta refused: "+err.Error()
-				return out(1)
-			}
+		if err := u.CheckChannel(ctx, channel); err != nil {
+			res.Channel, res.Error = u.Channel, "channel "+channel+" refused: "+err.Error()
+			return out(1)
 		}
 		if !check {
 			if err := update.SetChannel(u.Home, channel); err != nil {

@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# Publish make dist-beta's dist/beta to the rolling prerelease tagged beta
-# (ci.yml's beta job; docs/relay.md "The beta channel"):
+# Publish make dist-unstable's dist/unstable to the rolling prerelease
+# tagged unstable (ci.yml's unstable job; docs/relay.md "Channels"):
 #
-#   tools/publish-beta.sh DIR SHA          (DRY_RUN=1: print the gh calls)
+#   tools/publish-unstable.sh DIR SHA      (DRY_RUN=1: print the gh calls)
 #
-# The tag beta is moved to SHA (made, with the release, the first time). The
+# The tag unstable is moved to SHA (made, with the release, the first time). The
 # release stays a prerelease and never "latest": releases/latest, which every
 # release client reads, never names it, and its manifest has its own name
-# (dun-beta-manifest.json), so no release client can read a beta. The
+# (dun-unstable-manifest.json), so no release client can read one. The
 # archives go up first and the manifest last, so a client never reads a
 # manifest whose archives are not there yet; a client that reads one while
 # the next run replaces its archives meets a sha256 mismatch, refuses, and
 # tries again at its next check. Assets the new run does not have are
 # deleted after. Nothing is signed: no key is in CI.
 set -euo pipefail
-dir=${1:?usage: publish-beta.sh DIR SHA} sha=${2:?usage: publish-beta.sh DIR SHA}
+dir=${1:?usage: publish-unstable.sh DIR SHA} sha=${2:?usage: publish-unstable.sh DIR SHA}
 repo=${GITHUB_REPOSITORY:-IodeSystems/dun}
-tag=beta
-manifest=$dir/dun-beta-manifest.json
-[[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "publish-beta: SHA is a full commit id, not '$sha'" >&2; exit 2; }
-[ -f "$manifest" ] || { echo "publish-beta: no $manifest (make dist-beta)" >&2; exit 1; }
+tag=unstable
+manifest=$dir/dun-unstable-manifest.json
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "publish-unstable: SHA is a full commit id, not '$sha'" >&2; exit 2; }
+[ -f "$manifest" ] || { echo "publish-unstable: no $manifest (make dist-unstable)" >&2; exit 1; }
 version=$(jq -r .version "$manifest")
-[ "$(jq -r .channel "$manifest")" = beta ] || { echo "publish-beta: $manifest is not a beta manifest" >&2; exit 1; }
-[ "$(jq -r .commit "$manifest")" = "$sha" ] || { echo "publish-beta: $manifest is of $(jq -r .commit "$manifest"), not $sha" >&2; exit 1; }
+[ "$(jq -r .channel "$manifest")" = unstable ] || { echo "publish-unstable: $manifest is not an unstable manifest" >&2; exit 1; }
+[ "$(jq -r .commit "$manifest")" = "$sha" ] || { echo "publish-unstable: $manifest is of $(jq -r .commit "$manifest"), not $sha" >&2; exit 1; }
 
 gh() {
 	if [ -n "${DRY_RUN:-}" ]; then
@@ -33,8 +33,8 @@ gh() {
 	command gh "$@"
 }
 
-title="dun beta (rolling: dev)"
-notes="The beta channel: CI's build of dev at $sha, $version. UNSIGNED, for the staging box (beta.dun); not a release. A release client never reads it. docs/relay.md \"The beta channel\"."
+title="dun unstable (rolling: dev)"
+notes="The unstable channel: CI's build of dev at $sha, $version. UNSIGNED; not a release. A release client never reads it. docs/relay.md \"Channels\"."
 
 if gh release view "$tag" -R "$repo" --json tagName >/dev/null 2>&1; then
 	gh api -X PATCH "repos/$repo/git/refs/tags/$tag" -f sha="$sha" -F force=true >/dev/null
@@ -56,4 +56,4 @@ if [ -z "${DRY_RUN:-}" ]; then
 		case "$keep" in *" $a "*) ;; *) gh release delete-asset "$tag" "$a" -R "$repo" -y ;; esac
 	done
 fi
-echo "published $version ($sha) to the $tag prerelease: https://github.com/$repo/releases/download/$tag/dun-beta-manifest.json"
+echo "published $version ($sha) to the $tag prerelease: https://github.com/$repo/releases/download/$tag/dun-unstable-manifest.json"

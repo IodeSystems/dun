@@ -19,7 +19,7 @@ const box: HostInfo = {
   self: true,
   reachable: true,
   agents: [
-    { name: "dun.managed", running: true, kind: "dun", label: "dun v0.24.3-beta.394.ga723f97 · managed", default: true },
+    { name: "dun.managed", running: true, kind: "dun", label: "dun v0.24.3-dev.394.ga723f97 · managed", default: true },
     { name: "dun.path", running: false, kind: "dun", label: "dun v0.19.0-27 · ~/.local/bin (source build)" },
     { name: "dun.old", running: false, kind: "dun", label: "dun v0.18.2 · /usr/local/bin", hidden: true },
   ],
@@ -60,7 +60,7 @@ describe("a host's sections", () => {
   it("lists every dun, hidden ones too, the star the default, with the sessions using each", () => {
     expect(s.allDun).toBe(true);
     expect(s.agents.map((r) => [r.what, r.default, r.hidden, r.sessions])).toEqual([
-      ["dun v0.24.3 beta", true, false, 4],
+      ["dun v0.24.3 unstable", true, false, 4],
       ["dun v0.19.0-27", false, false, 1],
       ["dun v0.18.2", false, true, 0],
     ]);

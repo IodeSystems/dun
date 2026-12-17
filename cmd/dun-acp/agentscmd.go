@@ -34,7 +34,8 @@ func managedDun(dir string) *acpgw.Managed {
 		m.Keys, m.ManifestURL = keys, manifestURL
 	}
 	m.Fetch = &update.Fetcher{AllowHTTP: allowHTTP}
-	m.BetaURL, m.Stamp = betaSource(), channel
+	m.RCURL, m.UnstableURL = channelSources()
+	m.Version = version
 	return m
 }
 
@@ -214,7 +215,7 @@ func updateManaged(ctx context.Context, dir, ch string, check bool) {
 	}
 	if check {
 		u := &update.Updater{ManifestURL: m.ManifestURL, Keys: m.Keys, Current: cur, Home: dir, Platform: m.Platform, Fetch: m.Fetch, Artifact: "dun",
-			Channel: ch, BetaURL: m.BetaURL}
+			Channel: ch, RCURL: m.RCURL, UnstableURL: m.UnstableURL}
 		v, newer, err := u.Available(ctx)
 		switch {
 		case err != nil:
@@ -232,10 +233,6 @@ func updateManaged(ctx context.Context, dir, ch string, check bool) {
 	case err != nil:
 		note(dir, "the managed dun: update refused or failed: %v", err)
 	case res.Staged:
-		how := "signed manifest verified, sha256 matched"
-		if ch == update.ChannelBeta {
-			how = "channel beta: unsigned manifest from the beta release, sha256 and size matched"
-		}
-		note(dir, "installed the managed dun %s at %s (%s); %s is kept for a rollback and for the sessions that started on it", res.To, m.DunPath(res.To), how, res.From)
+		note(dir, "installed the managed dun %s at %s (%s); %s is kept for a rollback and for the sessions that started on it", res.To, m.DunPath(res.To), installedHow(ch), res.From)
 	}
 }

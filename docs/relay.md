@@ -1571,38 +1571,45 @@ state. `serve --unit` names the gateway's service when it is not dun-acp.
 **Each install against its own channel** (Carl 2026-12-17: on a beta
 dun-acp the desk offered a beta dun v0.25.0, the newest release, and Update
 did nothing visible: the install looked at the beta, found itself the
-newest, and the row went on offering the release). Each row's `channel`
-says which it follows and its state is against that channel's newest dun:
-the managed dun follows the gateway's channel (`update.json`, else its
-build's); any other dun what its `dun update` follows (dun's own
-`update.json` in `DUN_HOME` or `~/.dun`, else its build's: a beta's version
-beta, else release); dun-acp's own row follows its channel. On release it
-is the signed release, as above; on beta the beta manifest
-(`update.Checker` with `BetaURL`: the compiled-in URL, checked as the beta
-updater checks it, the beta the timer saw as its replay floor), and
-`/updates`' `beta` names it. A newer release never makes a beta
-"available", and no row is moved off its channel but by a switch. A
+newest, and the row went on offering the release; "beta" then named the
+dev builds, now the unstable channel). Each row's `channel` says which of
+release, beta and unstable ("Channels") it follows, and its state is
+against that channel's newest dun: the managed dun follows the gateway's
+channel (`update.json`, else its build's); any other dun what its `dun
+update` follows (dun's own `update.json` in `DUN_HOME` or `~/.dun`, read
+and never rewritten, else its build's); dun-acp's own row follows its
+channel. On release it is the signed release, as above; on beta the
+signed rc manifest (`update.Checker` with Channel beta: verified as a
+release's, the rc the timer saw as its replay floor), fetched only once
+something follows beta (with the same caching as the others); on unstable
+the unsigned manifest (Channel unstable), looked at whenever `/updates`
+is, to say whether unstable may be chosen here. `/updates`' `beta` and
+`unstable` name their newest. A newer release never makes an rc or a dev
+build "available", and no row is moved off its channel but by a switch. A
 press's result stays on its row for 10 minutes after it ends: "Already the
-newest beta" (or release), the version it updated to, or why it failed; a
-press that found nothing newer is not offered again until a check says
-otherwise.
+newest beta" (or release, or unstable build), the version it updated to,
+or why it failed; a press that found nothing newer is not offered again
+until a check says otherwise.
 
 **Switching channels** (Carl 2026-12-17: "There's no easy way to change the
-update channel of acp/dun"). The hosts window shows Release · Beta on
-dun-acp's line and on each release dun's row, the one followed marked; a
-switch says once what it means (Beta: unsigned builds of dev that passed
-CI; back to Release: the newest signed release installs even if its
-version is lower, the one downgrade allowed), Cancel left, Switch right.
-`POST /updates/channel {"id": "self" | <install id>, "channel"}`: for
-dun-acp, its `update.json` records it (as `dun-acp update --channel` does)
-and its update timer runs, when installed; for a release dun, its own `dun
-update --channel X --json` (a dun older than `--channel` says to update it
-first). The managed dun follows dun-acp's and says so; it is not switched
-alone. The beta is built for linux/amd64 only (Makefile `BETA_TARGETS`):
-where the beta manifest has no build for the host's platform, `/updates`'
-`noBeta` says so ("no beta build for darwin/arm64"), the desk shows Beta
-disabled with it, and the route, `dun update --channel beta` and `dun-acp
-update --channel beta` refuse, recording nothing.
+update channel of acp/dun"). The hosts window shows Release · Beta ·
+Unstable on dun-acp's line and on each release dun's row, the one followed
+marked; a switch says once what it means (Release: the newest signed
+release; Beta: signed release candidates; Unstable: unsigned builds of dev
+that passed CI; to a more stable channel the newest there installs even if
+its version is lower), Cancel left, Switch right. `POST /updates/channel
+{"id": "self" | <install id>, "channel"}`: for dun-acp, its `update.json`
+records it (as `dun-acp update --channel` does) and its update timer runs,
+when installed; for a release dun, its own `dun update --channel X --json`
+(a dun older than `--channel` says to update it first; one from before
+three channels gets its own words, "Channels"). The managed dun follows
+dun-acp's and says so; it is not switched alone. Beta is built wherever a
+release is; unstable for `UNSTABLE_TARGETS` only (linux/amd64,
+darwin/arm64): where the unstable manifest has no build for the host's
+platform, `/updates`' `noUnstable` says so ("no unstable build for
+windows/amd64"), the desk shows Unstable disabled with it, and the route,
+`dun update --channel unstable` and `dun-acp update --channel unstable`
+refuse, recording nothing (`noBeta` likewise, should an rc lack one).
 
 **A dun installed again is seen at its new version** (Carl, 2026-12-11:
 his v0.19.0 at `~/.local/bin`, reinstalled with install.sh, said v0.20.3
@@ -1743,106 +1750,149 @@ box and clears sudo after. hz's own configuration (its service entry, DNS,
 public exposure) is the hz CLI's, with an hz-admin TOTP code; the hz admin
 token is never handed to a session.
 
-### The beta channel
+### Channels
 
-Carl 2026-12-12: "I need a staging environment - non-vpn, think of it like
-the beta channel where you can publish a beta and I can try it out before
-we release". Every dev that passes CI is the beta (main until the branch
-model of 2026-12-17, docs/decisions.md "Branches: dev, vN.x release
-branches, RC tags"): built, published
-unsigned, and installed by the staging box, beta.dun.iodesystems.com on
-hz, within about 10 minutes. Releases are unchanged: release.yml, `make
-tag`, `make release` and the signed `dun-manifest.json` work as before.
-Why unsigned is acceptable: docs/decisions.md, "Green main goes to
-staging, unsigned".
+Three update channels (Carl 2026-12-17, docs/decisions.md "Three
+channels: unstable, beta, release"), one per step of the branch model
+(dev → vX.Y.x rc tags → final tags):
 
-**What CI publishes.** ci.yml's `beta` job runs after `test` on a push to
-dev only (the self-hosted runner; its guard admits only a push of
+| channel | what | signed | platforms | manifest |
+| --- | --- | --- | --- | --- |
+| release | the newest final tag (releases/latest) | yes | every release platform | `releases/latest/download/dun-manifest.json` (`release.ManifestURL`) |
+| beta | the newest rc tag, or the newest final when it is newer than every rc | yes, as a release | every release platform | `releases/download/beta-channel/dun-manifest.json` (`release.RCManifestURL`) |
+| unstable | every dev that passes CI | no | `UNSTABLE_TARGETS` (linux/amd64, darwin/arm64) | `releases/download/unstable/dun-unstable-manifest.json` (`release.UnstableManifestURL`) |
+
+(all under https://github.com/IodeSystems/dun/). Versions order dev < rc <
+final for the same X.Y.Z (semver: `v0.27.0-dev.9 < v0.27.0-rc.1 <
+v0.27.0`). Until 2026-12-17 "beta" named the dev builds; they are the
+unstable channel now, and beta is the rcs.
+
+The client is `internal/update/channels.go`. The channel followed is
+`update.json`'s `"channel"` when set, else the build's own
+(`update.BuildChannel`): a dev build (`-dev.N`) follows unstable, an rc
+build beta, anything else release. `dun-acp update --channel
+release|beta|unstable` and `dun update --channel …` record it and update
+now; the timer's plain `dun-acp update` and `--watch` follow it from then
+on (`--watch` reads it again each round). With `--check` they only look.
+A switch is refused, and nothing recorded, when the channel's newest has
+no build for this platform ("no unstable build for linux/arm64") or
+does not verify.
+
+**No downgrade within a channel.** A build the channel does not publish
+is replaced by the channel's newest whatever its version
+(`update.Publishes`): an rc or a dev build on release installs the newest
+final, a dev build on beta the newest rc or final, an rc or a release on
+unstable the newest dev build. That is what a switch asks for; beta →
+release installs the newest final even when it is older than the rc, as
+unstable → release did before. Each channel keeps its own replay record in
+`update.json` (`version`/`published` for release, `rc_version`/
+`rc_published` for beta, `unstable_version`/`unstable_published`), so no
+channel raises another's floor.
+
+**release** is unchanged ("Updating" above). Its client also refuses a
+manifest at its URL whose version is an rc's or a dev build's, signed or
+not (releases/latest never names one).
+
+**beta.** `make release VERSION=vX.Y.Z-rc.N` (tools/sign-release.sh)
+publishes the rc as a prerelease, never latest, as before; and when the
+release it publishes is the newest of every rc and final tag (an rc newer
+than every release, or a final newer than every rc), it also uploads the
+signed `dun-manifest.json` and its `.minisig` to the rolling prerelease
+tagged `beta-channel` (made the first time, never latest). The archives
+stay in that release's own folder; the manifest names them by URL, sha256
+and size. So the beta never lags the release and never goes back: an rc
+of an older line (v0.25.2-rc.1 after v0.26.0-rc.2) leaves it where it is.
+The tag is `beta-channel`, not `beta`: `beta` is the old dev builds'
+rolling tag, which v0.26 clients still read (below). A beta client
+verifies the manifest exactly as a release's: minisign with the key
+compiled in (and a key_next endorsed before), the trusted comment `dun
+<version> manifest`, the product, sha256 and size. tools/sign-release-test.sh
+checks the upload rule with a fake gh.
+
+**unstable.** ci.yml's `unstable` job runs after `test` on a push to dev
+only (the self-hosted runner; its guard admits only a push of
 IodeSystems/dun, and the job's `if` says refs/heads/dev, so no pull
 request's code reaches it). It:
 
-1. names the beta `tools/beta-version.sh RUN SHA`: the newest release's
-   next patch, the run number and the commit, `v0.20.4-beta.512.g1a2b3c4`
-   after v0.20.3. The run number only grows, pre-releases compare by
-   semver's rule (beta.9 < beta.10), and the next release is above every
-   beta before it;
-2. builds `make dist-beta BETA_VERSION=… BETA_COMMIT=…`: the release
-   builds' recipe for linux/amd64 (`BETA_TARGETS`), the desk and the web
-   app embedded, `-tags release`, stamped `main.version=<beta>
-   main.channel=beta`, and `tools/mkmanifest -channel beta -commit SHA`'s
-   `dun-beta-manifest.json`: the same schema as `dun-manifest.json`
-   (version, artifacts with url, sha256 and size) plus `"channel": "beta"`
-   and `"commit"`, and no `key_next`;
+1. names the build `tools/unstable-version.sh RUN SHA`: the newest
+   release's next patch, the run number and the commit,
+   `v0.20.4-dev.512.g1a2b3c4` after v0.20.3. The run number only grows,
+   pre-releases compare by semver's rule (dev.9 < dev.10), and the next
+   release (and its rcs) are above every dev build before it;
+2. builds `make dist-unstable UNSTABLE_VERSION=… UNSTABLE_COMMIT=…`: the
+   release builds' recipe for `UNSTABLE_TARGETS`, the desk and the web app
+   embedded, `-tags release`, stamped `main.version=<version>
+   main.channel=unstable`, and `tools/mkmanifest -channel unstable -commit
+   SHA`'s `dun-unstable-manifest.json`: the same schema as
+   `dun-manifest.json` plus `"channel": "unstable"` and `"commit"`, and no
+   `key_next`;
 3. adds GitHub build provenance to each archive (`actions/attest`:
    Sigstore through the job's OIDC token), which `gh attestation verify
    <archive> -R IodeSystems/dun` checks;
-4. publishes them (`tools/publish-beta.sh`): the tag `beta` is moved to
-   the commit, the prerelease "dun beta (rolling: dev)" stays a
-   prerelease and never latest, the archives are replaced and the manifest
-   goes last; assets the run did not make are deleted.
+4. publishes them (`tools/publish-unstable.sh`): the tag `unstable` is
+   moved to the commit, the prerelease "dun unstable (rolling: dev)" stays
+   a prerelease and never latest, the archives are replaced and the
+   manifest goes last; assets the run did not make are deleted.
 
-The job's permissions: `contents: write` (the tag and the assets),
-`id-token: write` and `attestations: write` (the provenance). No key is in
-CI; nothing is signed. The manifest is at
+The job's permissions: `contents: write`, `id-token: write`,
+`attestations: write`. No key is in CI; nothing is signed. Why unsigned is
+acceptable: docs/decisions.md, "Green main goes to staging, unsigned". The
+client fetches only the compiled-in URL (TLS to GitHub; the updatetest
+build reads `DUN_ACP_TEST_UNSTABLE_MANIFEST_URL`, and
+`DUN_ACP_TEST_RC_MANIFEST_URL` for beta), with no signature, and takes the
+manifest only if it says `"channel": "unstable"`, is dun's, carries dev
+versions and a publication time, and names its dun and dun-acp archives
+beside itself. A manifest at the release URL that says a channel other
+than release is refused even if signed.
 
-```
-https://github.com/IodeSystems/dun/releases/download/beta/dun-beta-manifest.json
-```
+**From two channels to three (one release).** The v0.26 builds know
+"beta" as the dev builds: `dun-beta-manifest.json` on the tag `beta`,
+`vX.Y.Z-beta.N` versions, `"channel": "beta"`. CI no longer updates that
+tag (the old prerelease stays; it can be deleted after the next release).
+For one release:
 
-(`release.BetaManifestURL`, compiled into every build).
+- an `update.json` "channel": "beta" without `"channels": 3` beside it
+  was written before three channels and means unstable; its owner's first
+  read (`update.ChannelOf`) rewrites it "unstable" (and `beta_version`
+  becomes `unstable_version`). dun-acp reads a release dun's update.json
+  without rewriting it (`update.ReadChannel`): that dun may be older;
+- a `-beta.N` version is an unstable build's (below every `-dev.N` of the
+  same X.Y.Z: "beta" < "dev");
+- when the unstable manifest is not there (404), the old one is read
+  instead, as an unstable manifest only;
+- dun-acp switching a dun from before three channels (a release before
+  `ThreeChannelsSince`, v0.27.0, or a `-beta.N` build) says unstable as
+  that dun's `--channel beta`, refuses beta ("predates the beta channel of
+  release candidates: update it, then switch"), and reads its rc builds
+  as following release.
 
-**The client.** `internal/update/beta.go`. The channel followed is
-`update.json`'s `"channel"` when set, else the build's own: a beta build
-(`main.channel=beta`) follows beta, anything else release.
+A v0.26 install on the old beta reads only the old tag, so it stays on the
+last old build until it is switched (`--channel release`, which installs
+the newest final, then `--channel unstable` on the new build) or
+installed again (the staging box: tools/hz/staging/README.md).
 
-- `dun-acp update --channel beta|release` records it and updates now; the
-  timer's plain `dun-acp update` and `--watch` follow it from then on
-  (`--watch` reads it again each round). With `--check` it only looks.
-  `--update-every` (service install) and `--watch DURATION` set the
-  period; staging uses 10 min.
-- On beta it fetches only the compiled-in beta URL (TLS to GitHub; the
-  updatetest build reads `DUN_ACP_TEST_BETA_MANIFEST_URL`), with no
-  signature, and takes the manifest only if it says `"channel": "beta"`,
-  is dun's, carries beta versions and a publication time, and names its
-  dun and dun-acp archives beside itself (the same release's downloads).
-  Each archive's sha256 and size are checked as for a release. A beta
-  older than one seen before, or than this build, is refused. The betas
-  seen are recorded apart from the releases (`beta_version`,
-  `beta_published`), so a beta never raises the release's replay floor.
-- On release it never fetches the beta URL, and a manifest at the release
-  URL that says `"channel": "beta"` is refused even if signed.
-- **Leaving beta**: on channel release a beta build installs the newest
-  release, though its version is lower (v0.20.3 under
-  v0.20.4-beta.512): the one downgrade allowed, since the release is
-  signed and its replay checks stay. A release build is never downgraded.
-- **The managed dun follows the gateway's channel** (`Managed.Stamp`, the
-  gateway's build, and `update.json` in its home): `agents install dun`
-  and the timer install the beta's dun on beta and go back to the release
-  on release. (The desk's row compares it with the newest beta's dun:
-  "What the desk is told", each install against its own channel.) Release duns the person installed
-  (Update automatically, release-install) stay on signed releases.
-- A release build may follow beta too, by `--channel beta` on that box:
-  a person's explicit choice, recorded in its `update.json`.
-- `dun update --channel release|beta` (Carl 2026-12-17, superseding
-  docs/decisions.md's "not added") records the channel in dun's own
-  `update.json` and updates now; a beta build's `dun update` follows it.
-  The TUI's daily check stays a release build's, on release.
+**The managed dun follows the gateway's channel** (`update.json` in its
+home, else `update.BuildChannel` of the gateway's version): `agents
+install dun` and the timer install that channel's dun. Release duns the
+person installed (Update automatically, release-install) are compared
+with the release for Update automatically; their own `dun update` follows
+their channel.
 
-**What the desk shows.** A beta's version reads as the beta and its
-commit: "dun-acp beta v0.20.4-beta.512 · 1a2b3c4" in the hosts window, the
-System dialog and the path dialog, and `/updates`' self line adds
-"channel beta" (its `channel` field). The release check (update.Checker,
-`/relay/info`'s `latest`) stays on signed releases; the self row and the
-managed dun's row on beta compare with the newest beta (the beta check),
-and the timer installs it.
+**What the desk shows.** An unstable build's version reads as such and
+its commit ("dun-acp unstable v0.20.4-dev.512 · 1a2b3c4") in the hosts
+window, the System dialog and the path dialog, and `/updates`' self line
+adds its channel. The release check (update.Checker, `/relay/info`'s
+`latest`) stays on signed releases; each row compares with its channel's
+newest ("What the desk is told").
 
-**Staging.** tools/hz/staging/README.md: the `dun-beta` user, its user
-units (`dun-beta-app` on 192.168.1.160:7491 with its own state and
-operator key; `dun-beta-host` paired to the beta relay only, its projects
-in `/home/dun-beta/projects`), the update timers on channel beta every
-10 min, the first install from the beta manifest, and the route for
+**Staging.** tools/hz/staging/README.md: beta.dun (the box keeps its
+name) follows the unstable channel: the `dun-beta` user, its user units
+(`dun-beta-app` on 192.168.1.160:7491 with its own state and operator key;
+`dun-beta-host` paired to the beta relay only, its projects in
+`/home/dun-beta/projects`), the update timers on channel unstable every 10
+min, the first install from the unstable manifest, and the route for
 beta.dun. Nothing there touches app.dun's user, port, state or key. The
-beta relay's `/install.sh` installs the newest release, not the beta.
+beta relay's `/install.sh` installs the newest release.
 
 ## When a host is down (Carl 2026-12-11)
 

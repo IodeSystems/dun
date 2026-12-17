@@ -23,7 +23,7 @@ tags".
 
 - **`dev` is the development line.** All work lands there: builders, aw4
   (which lands on origin/dev and never pushes main), the lead's merges.
-  ci.yml tests every push to dev; a dev that passes is the beta.
+  ci.yml tests every push to dev; a dev that passes is the unstable channel's newest (an rc is the beta channel's: `make release` of an rc, or of a final newer than every rc, also uploads its signed manifest to the rolling `beta-channel` prerelease; docs/relay.md "Channels").
 - **Work not yet committed to** goes on one short-lived topic branch per
   piece, named for the work (`ragcore`, `fix-dead-server`), never for a
   stage. It is merged into dev or deleted; delete a merged branch and its

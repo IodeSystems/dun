@@ -220,18 +220,18 @@ func TestDevBuildDoesNotUpdate(t *testing.T) {
 // itself. An unknown channel is refused.
 func TestUpdateChannelPersists(t *testing.T) {
 	if updatable() {
-		t.Skip("a test binary is never a release or a beta")
+		t.Skip("a test binary is never a release or an unstable build")
 	}
 	dir := t.TempDir()
 	t.Setenv("DUN_ACP_HOME", dir)
-	if err := updateCmd(dir, []string{"--channel", "nightly"}); err == nil || !strings.Contains(err.Error(), "release or beta") {
+	if err := updateCmd(dir, []string{"--channel", "nightly"}); err == nil || !strings.Contains(err.Error(), "release, beta or unstable") {
 		t.Fatalf("an unknown channel: %v", err)
 	}
 	err := updateCmd(dir, []string{"--channel", "beta", "--restart", "none"})
 	if err == nil || !strings.Contains(err.Error(), "development build") {
 		t.Fatalf("%v", err)
 	}
-	if c := update.ChannelOf(dir, channel); c != update.ChannelBeta {
+	if c := update.ChannelOf(dir, version); c != update.ChannelBeta {
 		t.Fatalf("channel %q after --channel beta", c)
 	}
 	log, _ := os.ReadFile(filepath.Join(dir, "update.log"))
@@ -239,8 +239,12 @@ func TestUpdateChannelPersists(t *testing.T) {
 		t.Fatalf("update.log: %s", log)
 	}
 	_ = updateCmd(dir, []string{"--channel", "release", "--restart", "none"})
-	if c := update.ChannelOf(dir, channel); c != update.ChannelRelease {
+	if c := update.ChannelOf(dir, version); c != update.ChannelRelease {
 		t.Fatalf("channel %q after --channel release", c)
+	}
+	_ = updateCmd(dir, []string{"--channel", "unstable", "--restart", "none"})
+	if c := update.ChannelOf(dir, version); c != update.ChannelUnstable {
+		t.Fatalf("channel %q after --channel unstable", c)
 	}
 }
 

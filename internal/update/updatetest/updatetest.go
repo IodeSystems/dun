@@ -153,3 +153,15 @@ func (r Release) Publish(s *Server, k Key) []byte {
 	s.Put("/latest/dun-manifest.json.minisig", []byte(update.Sign(k.Priv, k.Pub.ID, b, "dun "+r.Version+" manifest")))
 	return b
 }
+
+// RCPath is where PublishRC serves the beta channel's manifest (as
+// sign-release.sh puts it on the rolling prerelease tagged beta-channel).
+const RCPath = "/download/beta-channel/dun-manifest.json"
+
+// PublishRC serves the release's manifest at RCPath, signed with k: the
+// beta channel's newest.
+func (r Release) PublishRC(s *Server, k Key) string {
+	b := r.Manifest(s)
+	s.Put(RCPath+".minisig", []byte(update.Sign(k.Priv, k.Pub.ID, b, "dun "+r.Version+" manifest")))
+	return s.Put(RCPath, b)
+}

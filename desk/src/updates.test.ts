@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionLabel, betaBlocked, channelAsk, freshResult, hasUpdate, originWords, RUN_SHOWN_MS, runWords, selfWords, stateWords, type InstallUpdate } from "./updates";
+import { actionLabel, channelAsk, channelBlocked, freshResult, hasUpdate, originWords, RUN_SHOWN_MS, runWords, selfWords, stateWords, type InstallUpdate } from "./updates";
 
 describe("updates", () => {
   it("says where an install stands", () => {
@@ -37,7 +37,9 @@ describe("updates", () => {
     expect(runWords({ state: "current" })).toBe("Already the newest release.");
     expect(runWords({ state: "current", channel: "release" })).toBe("Already the newest release.");
     expect(runWords({ state: "current", channel: "beta" })).toBe("Already the newest beta.");
-    expect(stateWords("newer", "v0.24.3-beta.470", "v0.24.3-beta.459", "beta")).toBe("newer than the beta (v0.24.3-beta.459)");
+    expect(runWords({ state: "current", channel: "unstable" })).toBe("Already the newest unstable build.");
+    expect(stateWords("newer", "v0.24.3-dev.470", "v0.24.3-dev.459", "unstable")).toBe("newer than the unstable build (v0.24.3-dev.459)");
+    expect(stateWords("newer", "v0.25.0", "v0.25.0-rc.2", "beta")).toBe("newer than the beta (v0.25.0-rc.2)");
   });
 
   it("keeps a run's result on its row for a while after it ends", () => {
@@ -52,13 +54,21 @@ describe("updates", () => {
     expect(freshResult(undefined, now)).toBe(false);
   });
 
-  it("says what a channel switch means, and when Beta cannot be chosen", () => {
-    expect(channelAsk("beta", "dun")).toBe("dun on Beta: unsigned builds of dev that passed CI.");
-    expect(channelAsk("release", "dun")).toBe("dun back on Release: the newest signed release installs, even if its version is lower than this beta.");
-    expect(betaBlocked(null)).toBe("no beta info");
-    expect(betaBlocked({ installs: [], available: 0, self: { current: "", state: "", release: true, auto: false } })).toBe("no beta info");
-    expect(betaBlocked({ beta: "v1-beta.1", noBeta: "no beta build for darwin/arm64", installs: [], available: 0, self: { current: "", state: "", release: true, auto: false } })).toBe("no beta build for darwin/arm64");
-    expect(betaBlocked({ beta: "v1-beta.1", installs: [], available: 0, self: { current: "", state: "", release: true, auto: false } })).toBe("");
+  it("says what a channel switch means, and when one cannot be chosen", () => {
+    expect(channelAsk("beta", "dun")).toBe("dun on Beta: signed release candidates.");
+    expect(channelAsk("unstable", "dun")).toBe("dun on Unstable: unsigned builds of dev that passed CI.");
+    expect(channelAsk("release", "dun", "beta")).toBe("dun on Release: the newest signed release. It installs now, even if its version is lower than this one.");
+    expect(channelAsk("beta", "dun", "unstable")).toBe("dun on Beta: signed release candidates. It installs now, even if its version is lower than this one.");
+    expect(channelAsk("unstable", "dun", "beta")).toBe("dun on Unstable: unsigned builds of dev that passed CI.");
+    const self = { current: "", state: "", release: true, auto: false };
+    expect(channelBlocked(null, "unstable")).toBe("no unstable info");
+    expect(channelBlocked({ installs: [], available: 0, self }, "unstable")).toBe("no unstable info");
+    expect(channelBlocked({ unstable: "v1.0.0-dev.1", noUnstable: "no unstable build for linux/arm64", installs: [], available: 0, self }, "unstable")).toBe("no unstable build for linux/arm64");
+    expect(channelBlocked({ unstable: "v1.0.0-dev.1", installs: [], available: 0, self }, "unstable")).toBe("");
+    // Beta is built wherever a release is: offered before anything is known of it.
+    expect(channelBlocked(null, "beta")).toBe("");
+    expect(channelBlocked({ installs: [], available: 0, self }, "beta")).toBe("");
+    expect(channelBlocked(null, "release")).toBe("");
   });
 
     it("badges a host with an update", () => {
@@ -70,7 +80,8 @@ describe("updates", () => {
   it("names dun-acp's own state", () => {
     expect(selfWords({ current: "v0.20.0", latest: "v0.21.0", state: "available", release: true, auto: true })).toBe("dun-acp v0.20.0 · update available: v0.21.0");
     expect(selfWords({ current: "v0.19.0-3-gabc", state: "unknown", release: false, auto: false })).toBe("dun-acp v0.19.0-3-gabc · development build");
-    expect(selfWords({ current: "v0.20.4-beta.12.g1a2b3c4", state: "unknown", release: false, channel: "beta", auto: true })).toBe("dun-acp beta v0.20.4-beta.12 · 1a2b3c4 · channel beta");
+    expect(selfWords({ current: "v0.20.4-dev.12.g1a2b3c4", state: "unknown", release: false, channel: "unstable", auto: true })).toBe("dun-acp unstable v0.20.4-dev.12 · 1a2b3c4 · channel unstable");
+    expect(selfWords({ current: "v0.21.0-rc.1", state: "unknown", release: true, channel: "unstable", auto: true })).toBe("dun-acp v0.21.0-rc.1 · channel unstable");
     expect(selfWords({ current: "v0.20.3", state: "unknown", release: true, channel: "beta", auto: true })).toBe("dun-acp v0.20.3 · channel beta");
   });
 });

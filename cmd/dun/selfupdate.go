@@ -323,7 +323,7 @@ func buildInput(name string) bool {
 
 // gitDescribe returns a version stamp for the rebuild; "dev" if git is absent.
 func gitDescribe(dir string) string {
-	cmd := exec.Command("git", "describe", "--tags", "--match", "v[0-9]*", "--always", "--dirty") // never the rolling "beta" tag
+	cmd := exec.Command("git", "describe", "--tags", "--match", "v[0-9]*", "--always", "--dirty") // never a rolling tag (unstable, beta-channel, the old beta)
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {

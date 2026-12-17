@@ -25,8 +25,9 @@
 # which installs the newest release over it (docs/decisions.md).
 
 SRCDIR  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
-# --match: only a release tag names a version, never the rolling "beta" tag
-# ci.yml moves to each dev it publishes (docs/relay.md "The beta channel").
+# --match: only a release tag names a version, never the rolling tags
+# (unstable, which ci.yml moves to each dev it publishes; beta-channel;
+# the old beta: docs/relay.md "Channels").
 VERSION := $(shell git -C $(SRCDIR) describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION) -X main.srcDir=$(SRCDIR)
 # The toolchains `make doctor FIX=1` installs come first, ahead of a distro
@@ -48,7 +49,7 @@ BINDIR  := $(HOME)/.local/bin
 # Where the launcher keeps the binary it builds. Must match tools/dun.sh.
 DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 
-.PHONY: doctor setup fresh-build build install install-launcher run test test-build test-vet test-go test-fixtures test-clients test-desk e2e-systems test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-beta rc-branch tag stage release sign-release site site-push
+.PHONY: doctor setup fresh-build build install install-launcher run test test-build test-vet test-go test-fixtures test-clients test-desk e2e-systems test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-unstable rc-branch tag stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -119,11 +120,13 @@ test-fixtures: ## make the binaries the tests run in DUN_TEST_FIXTURES (default 
 # tools/two-worktrees.sh is the D4 guard (two worktrees run a package's
 # tests at once and both pass): it runs go test, so it is a step here, not a
 # test (docs/notes/two-worktree-suite-guard.md). tools/tag-release-test.sh
-# checks make tag's and make rc-branch's refusals in a throwaway repository.
+# checks make tag's and make rc-branch's refusals in a throwaway repository;
+# tools/sign-release-test.sh make release's publishing (the beta channel's
+# upload), with a fake gh.
 test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), the two-worktree guard, make tag's checks
 	@$(FIXTURES_MARK)
 	tools/parallel.sh '$(FIXTURES_BUILD)' 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
-	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh
+	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh
 
 # make test in three parts, one after another, for CI: each is a step of its
 # own there, with its own time and log, and the build fills the cache the
@@ -138,7 +141,7 @@ test-vet: ## make test's vets: Linux, macOS (CLI-14) and the recorder
 	tools/parallel.sh 'go vet ./...' 'GOOS=darwin go vet ./...' 'cd tools/ttyrec && go vet ./...'
 
 test-go: ## make test's tests: go test (sharded), the recorder's, the two-worktree guard, make tag's checks (after make test-build)
-	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh
+	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh
 
 # make test-pinned: the tests that can reach the tools release/deps.json pins,
 # against those pins, not the ones on this box. tools/pinned-tools.sh downloads
@@ -284,30 +287,33 @@ dist: desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dis
 		-summary "$(RELEASE_SUMMARY)" -o $(RELEASE_DIR)/dun-manifest.json
 	@ls -l $(RELEASE_DIR)
 
-# make dist-beta: the beta channel's builds (docs/relay.md "The beta
-# channel"), what ci.yml's beta job publishes for every dev that passes CI:
-# the release builds' recipe for BETA_TARGETS (linux/amd64: the staging
-# box; darwin/arm64: Carl's Mac, 2026-12-17), stamped main.version=$(BETA_VERSION) main.channel=beta, and an
-# UNSIGNED dun-beta-manifest.json ("channel": "beta", the commit) for the
-# rolling prerelease tagged beta. BETA_VERSION is vX.Y.Z-beta.N.g<sha>
-# (tools/beta-version.sh: the newest release's next patch, the run number,
-# the commit). Nothing here signs or uploads; tools/publish-beta.sh does the
-# upload, in CI. A beta is never a release: no release client reads it.
-BETA_VERSION ?=
-BETA_COMMIT  ?= $(shell git -C $(SRCDIR) rev-parse HEAD 2>/dev/null)
-BETA_TARGETS ?= linux/amd64 darwin/arm64
-BETA_DIR     := dist/beta
-BETA_URL     := https://github.com/IodeSystems/dun/releases/download/beta
-BETA_LDFLAGS  = -s -w -X main.version=$(BETA_VERSION) -X main.channel=beta
+# make dist-unstable: the unstable channel's builds (docs/relay.md
+# "Channels"), what ci.yml's unstable job publishes for every dev that
+# passes CI: the release builds' recipe for UNSTABLE_TARGETS (linux/amd64:
+# the staging box; darwin/arm64: Carl's Mac, 2026-12-17), stamped
+# main.version=$(UNSTABLE_VERSION) main.channel=unstable, and an UNSIGNED
+# dun-unstable-manifest.json ("channel": "unstable", the commit) for the
+# rolling prerelease tagged unstable. UNSTABLE_VERSION is
+# vX.Y.Z-dev.N.g<sha> (tools/unstable-version.sh: the newest release's next
+# patch, the run number, the commit). Nothing here signs or uploads;
+# tools/publish-unstable.sh does the upload, in CI. An unstable build is
+# never a release: no release client reads it. (The beta channel is the
+# signed rcs: make release, tools/sign-release.sh.)
+UNSTABLE_VERSION ?=
+UNSTABLE_COMMIT  ?= $(shell git -C $(SRCDIR) rev-parse HEAD 2>/dev/null)
+UNSTABLE_TARGETS ?= linux/amd64 darwin/arm64
+UNSTABLE_DIR     := dist/unstable
+UNSTABLE_URL     := https://github.com/IodeSystems/dun/releases/download/unstable
+UNSTABLE_LDFLAGS  = -s -w -X main.version=$(UNSTABLE_VERSION) -X main.channel=unstable
 
-dist-beta: desk ## the beta channel's builds + unsigned dun-beta-manifest.json → dist/beta/ (BETA_VERSION=vX.Y.Z-beta.N.g<sha>; ci.yml)
-	@case "$(BETA_VERSION)" in v[0-9]*.[0-9]*.[0-9]*-beta.[0-9]*) ;; *) echo "make dist-beta: BETA_VERSION=vX.Y.Z-beta.N.g<sha> (tools/beta-version.sh), not '$(BETA_VERSION)'"; exit 1;; esac
-	rm -rf $(BETA_DIR) && mkdir -p $(BETA_DIR)
-	GOWORK=off go run ./tools/notices -o $(BETA_DIR)/THIRD_PARTY_NOTICES.md
-	$(call archives,$(BETA_DIR),$(BETA_TARGETS),$(BETA_LDFLAGS))
-	go run ./tools/mkmanifest -channel beta -commit "$(BETA_COMMIT)" -version $(BETA_VERSION) -dist $(BETA_DIR) -url $(BETA_URL) \
-		-summary "dev at $(BETA_COMMIT)" -o $(BETA_DIR)/dun-beta-manifest.json
-	@ls -l $(BETA_DIR)
+dist-unstable: desk ## the unstable channel's builds + unsigned dun-unstable-manifest.json → dist/unstable/ (UNSTABLE_VERSION=vX.Y.Z-dev.N.g<sha>; ci.yml)
+	@case "$(UNSTABLE_VERSION)" in v[0-9]*.[0-9]*.[0-9]*-dev.[0-9]*) ;; *) echo "make dist-unstable: UNSTABLE_VERSION=vX.Y.Z-dev.N.g<sha> (tools/unstable-version.sh), not '$(UNSTABLE_VERSION)'"; exit 1;; esac
+	rm -rf $(UNSTABLE_DIR) && mkdir -p $(UNSTABLE_DIR)
+	GOWORK=off go run ./tools/notices -o $(UNSTABLE_DIR)/THIRD_PARTY_NOTICES.md
+	$(call archives,$(UNSTABLE_DIR),$(UNSTABLE_TARGETS),$(UNSTABLE_LDFLAGS))
+	go run ./tools/mkmanifest -channel unstable -commit "$(UNSTABLE_COMMIT)" -version $(UNSTABLE_VERSION) -dist $(UNSTABLE_DIR) -url $(UNSTABLE_URL) \
+		-summary "dev at $(UNSTABLE_COMMIT)" -o $(UNSTABLE_DIR)/dun-unstable-manifest.json
+	@ls -l $(UNSTABLE_DIR)
 
 # The branch model (Carl 2026-12-17; docs/decisions.md "Branches: dev, vN.x
 # release branches, RC tags"; .claude/skills/release): make rc-branch

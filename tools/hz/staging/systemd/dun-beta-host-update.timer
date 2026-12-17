@@ -1,5 +1,5 @@
 [Unit]
-Description=Check for a new dun-acp and dun beta every 10 min (the beta gateway host)
+Description=Check for a new dun-acp and dun unstable build every 10 min (the beta gateway host)
 
 [Timer]
 OnBootSec=3min

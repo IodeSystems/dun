@@ -46,8 +46,9 @@ branch=$(echo "$final" | sed 's/^\(v[0-9]*\.[0-9]*\)\.[0-9]*$/\1.x/')
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "the tree has changes: commit or stash them" >&2; exit 1; }
 cur=$(git symbolic-ref -q --short HEAD || echo "(detached)")
 [ "$cur" = "$branch" ] || { echo "$v is tagged on $branch, and HEAD is on $cur (git checkout $branch)" >&2; exit 1; }
-# --force: the rolling beta tag moves with every dev beta (ci.yml), and a
-# plain fetch refuses to move a local copy of it ("would clobber").
+# --force: the rolling tags move (unstable with every dev ci.yml publishes,
+# beta-channel with each rc), and a plain fetch refuses to move a local copy
+# of one ("would clobber").
 git fetch -q --tags --force origin
 sha=$(git rev-parse HEAD)
 git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null || { echo "origin has no $branch: push it first (make rc-branch VERSION=${branch%.x})" >&2; exit 1; }

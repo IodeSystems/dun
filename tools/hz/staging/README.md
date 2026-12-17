@@ -1,10 +1,21 @@
 # beta.dun on hz: the staging environment
 
 Carl 2026-12-12: "think of it like the beta channel where you can publish a
-beta and I can try it out before we release". Every main that passes CI is
-published, unsigned, as the beta (docs/relay.md "The beta channel"); this
-folder is the staging box that runs it: `beta.dun.iodesystems.com`, public
-(no VPN), on hz (192.168.1.160).
+beta and I can try it out before we release". Every dev that passes CI is
+published, unsigned, to the **unstable** channel (docs/relay.md
+"Channels"; it was called beta until beta became the signed release
+candidates, Carl 2026-12-17); this folder is the staging box that runs
+it: `beta.dun.iodesystems.com`, public (no VPN), on hz (192.168.1.160).
+The box keeps its name (beta.dun, the `dun-beta` user and units); what it
+follows is the unstable channel.
+
+**Moving it from the old beta builds (once).** Builds from before three
+channels (`vX.Y.Z-beta.N`) read only the old prerelease tagged beta, which
+CI no longer updates, so they never reach the new builds on their own.
+Install the new one over each instance with `first-install.sh` (step 3),
+copy the updated units (`--channel unstable`) and `systemctl --user
+daemon-reload`; the new build reads the old update.json's "beta" as
+unstable.
 
 It is app.dun's layout again, with nothing shared:
 
@@ -15,7 +26,7 @@ It is app.dun's layout again, with nothing shared:
 | its state | /var/lib/dun-app/state | /home/dun-beta/app/home (relay/ in it) |
 | operator (invite) key | Carl's prod key, off hz | a beta key of its own, off hz |
 | gateway host | Carl's own hosts | `dun-beta-host.service` (hz-beta), loopback 127.0.0.1:7497, projects in /home/dun-beta/projects |
-| updates | signed releases, hourly | channel beta, every 10 min |
+| updates | signed releases, hourly | channel unstable, every 10 min |
 
 The two relays never share a port, a user, a file or a key, and a host
 paired to one is never a host of the other. The beta system made at
@@ -52,12 +63,12 @@ cp ~/src/tools/hz/staging/systemd/* ~/.config/systemd/user/
 head -c 32 /dev/urandom | base64 > ~/app/metrics.token && chmod 600 ~/app/metrics.token
 ```
 
-**3. The first install from the beta manifest.** On a dev machine first,
-check that the archive is what CI built from main (GitHub's build
-provenance; nothing signs a beta):
+**3. The first install from the unstable manifest.** On a dev machine
+first, check that the archive is what CI built from dev (GitHub's build
+provenance; nothing signs an unstable build):
 
 ```sh
-curl -fsSLO https://github.com/IodeSystems/dun/releases/download/beta/dun-acp_linux_amd64.tar.gz
+curl -fsSLO https://github.com/IodeSystems/dun/releases/download/unstable/dun-acp_linux_amd64.tar.gz
 gh attestation verify dun-acp_linux_amd64.tar.gz -R IodeSystems/dun
 ```
 
@@ -69,7 +80,7 @@ sh ~/src/tools/hz/staging/first-install.sh ~/app
 sh ~/src/tools/hz/staging/first-install.sh ~/host
 ```
 
-Each prints `dun-acp vX.Y.Z-beta.N.g<sha> (beta: built by CI from main,
+Each prints `dun-acp vX.Y.Z-dev.N.g<sha> (unstable: built by CI from dev,
 unsigned)`.
 
 **4. The beta operator key** (on Carl's machine, never on hz). A key of
@@ -122,7 +133,7 @@ code. On hz, as dun-beta, within the code's lifetime:
 set -a; . ~/staging/host.env; set +a
 ~/host/bin/dun-acp pair <CODE> --relay https://beta.dun.iodesystems.com --name hz-beta
 systemctl --user enable --now dun-beta-host.service dun-beta-host-update.timer
-~/host/bin/dun-acp agents install dun     # the managed dun, from the beta channel
+~/host/bin/dun-acp agents install dun     # the managed dun, from the unstable channel
 ```
 
 The app vouches for the host when it pairs, so the host needs no invite.
@@ -133,7 +144,7 @@ The app vouches for the host when it pairs, so the host needs no invite.
 throwaway repositories in `~/projects`. A session's files are reachable
 only inside its working folder.
 
-From then on each green main is on beta.dun within about 10 minutes of CI
+From then on each green dev is on beta.dun within about 10 minutes of CI
 publishing it: the relay and app, the host's dun-acp and its managed dun.
 
 ## Day to day
@@ -146,20 +157,23 @@ As dun-beta on hz. Each instance's commands need its home: `app` is
 systemctl --user list-timers 'dun-beta-*'
 journalctl --user -u dun-beta-app-update -u dun-beta-host-update -n 50
 tail ~/app/home/update.log ~/host/home/update.log
-DUN_ACP_HOME=~/app/home ~/app/bin/dun-acp update --check    # this beta and the newest
+DUN_ACP_HOME=~/app/home ~/app/bin/dun-acp update --check    # this build and the newest
 ```
 
-- **Hold a beta**: `systemctl --user disable --now dun-beta-app-update.timer`
+- **Hold a build**: `systemctl --user disable --now dun-beta-app-update.timer`
   (or `-host-`); `enable --now` to follow again.
 - **Roll back** one instance: `DUN_ACP_HOME=~/app/home ~/app/bin/dun-acp
   update --rollback --restart systemd --unit dun-beta-app` (disable its
   timer first to stay back). The managed dun, with host.env loaded:
   `~/host/bin/dun-acp agents rollback dun`.
-- **Leave the beta** on an instance (try the release there), with
-  host.env loaded: `~/host/bin/dun-acp update --channel release --restart
-  systemd --unit dun-beta-host` installs the newest signed release, though
-  its version is lower than the beta's, and the managed dun's too; the
-  timer then follows releases. `--channel beta` goes back.
+- **Leave unstable** on an instance (try the rc or the release there),
+  with host.env loaded: `~/host/bin/dun-acp update --channel beta
+  --restart systemd --unit dun-beta-host` installs the newest signed
+  release candidate (`--channel release`: the newest signed release),
+  though its version is lower than the unstable build's, and the managed
+  dun's too; the timer then follows that channel. `--channel unstable`
+  goes back. (The units say `--channel unstable`: edit them too, or the
+  next timer run switches back.)
 
 ## Routes for the homelab-horizon owner
 
@@ -180,7 +194,7 @@ beta.dun.iodesystems.com, the same shape as app.dun's route:
 
 ## What staging is (and is not)
 
-Whatever lands on main runs here, on a public box, within minutes and
+Whatever lands on dev runs here, on a public box, within minutes and
 unsigned (docs/decisions.md, 2026-12-12). What keeps that acceptable: the
 `dun-beta` user holds no prod state and no prod key, the relay's invite
 key is staging's own and stays off hz, the commit is one CI passed, and
@@ -188,5 +202,5 @@ releases stay signed by Carl. Do not pair a host with real work to
 beta.dun, and do not give its dun keys that matter.
 
 The beta relay's `/install.sh` installs the newest **release**, not the
-beta: hosts set up with it follow releases. The beta host is set up by
+unstable build: hosts set up with it follow releases. The beta host is set up by
 hand (step 7).

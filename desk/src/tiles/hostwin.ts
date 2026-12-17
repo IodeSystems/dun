@@ -5,7 +5,7 @@
 
 import { gwFetch } from "../net";
 import { everyAgentOf, hostPath, shortBuild, splitLabel, type AgentInfo, type HostInfo } from "../hosts";
-import { betaOf } from "../version";
+import { unstableOf } from "../version";
 import { costShort, todaySpend, todayStart, type NavJob, type NavModel, type NavSession } from "../nav/model";
 import type { Activity } from "../recent";
 import type { HostProvider } from "./shares";
@@ -114,11 +114,11 @@ export async function localModels(host: string): Promise<LocalModel[]> {
 
 // ---- words
 
-/** A host's dun-acp said short: "dun-acp v0.24.2", "dun-acp v0.24.2 beta", "dun-acp v0.24.0-3-gabc dev" (the full one is its tooltip). */
+/** A host's dun-acp said short: "dun-acp v0.24.2", "dun-acp v0.24.2 unstable", "dun-acp v0.24.0-3-gabc dev" (the full one is its tooltip). */
 export function hostBuild(version: string | undefined, release: boolean | undefined): string {
   if (!version) return "";
   if (release) return `dun-acp ${version}`;
-  const b = betaOf(version);
+  const b = unstableOf(version);
   if (b) return `dun-acp ${shortBuild(b.version)}`;
   return `dun-acp ${version} dev`;
 }
@@ -183,7 +183,7 @@ export const isRunning = (n: NavSession) => RUNNING.has(n.activity);
 /** One of the host's agents, as the dun versions section lists it. */
 export interface AgentRow {
   a: AgentInfo;
-  what: string; // "dun v0.24.3 beta"
+  what: string; // "dun v0.24.3 unstable"
   where: string; // "managed", "~/.local/bin (source build)"
   default: boolean; // the star: New session starts with it
   hidden: boolean; // the switch is off: New session and the switcher leave it out
