@@ -214,6 +214,8 @@ func (e *fakeEngine) run(id string) {
 			}
 		case *proto.AgentCmd:
 			e.sp.record("agent " + id + ": " + p.Action + " " + p.ID)
+		case *proto.ControlCmd:
+			e.sp.record("control " + id + ": " + p.ID + " " + p.Action)
 		case *proto.UpgradeHold:
 			e.sp.record(fmt.Sprintf("hold %s: %v gen %d", id, p.On, p.Gen))
 		case *proto.ServersChanged:

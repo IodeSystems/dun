@@ -299,6 +299,7 @@ type planParams struct {
 	Skill     []string `json:"skill"`
 	Skills    []string `json:"skills"` // plan add: the step's skills field
 	Dry       bool     `json:"dry"`
+	Folder    string   `json:"folder"` // plan spawn: the owner's folder
 	// CheckTimeout bounds plan.close's done-when check (a Go duration or seconds).
 	CheckTimeout string `json:"check_timeout"`
 	// ctx is the request's: it ends when the client goes (not from JSON).
@@ -522,6 +523,10 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	}))
 	srv.Handle("plan.import", plan(func(h *Harness, p planParams) (string, error) {
 		return h.PlanImport(p.Text, p.Path, p.Replace)
+	}))
+	srv.Handle("plan.spawn", plan(func(h *Harness, p planParams) (string, error) {
+		// The model's: the originator is this session (planspawn.go).
+		return h.PlanSpawn(p.ctx, PlanSpawnOpts{Text: p.Text, Path: p.Path, Folder: p.Folder, Model: p.Model, Profile: p.Profile})
 	}))
 	srv.Handle("plan.result", plan(func(h *Harness, p planParams) (string, error) {
 		path, err := h.WriteResult("command", p.Path)

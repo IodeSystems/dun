@@ -31,6 +31,7 @@ func untilStep(ctx context.Context, h *harness.Harness, em *emitter) (ran, ok bo
 	st := h.UntilNext(ctx)
 	if st.Stopped != "" {
 		em.emit(&proto.Notification{Kind: "until", Text: "until: stopped · " + st.Stopped})
+		h.PlanOwnerStopped(st.Stopped) // a spawned owner tells its originator (harness/planspawn.go)
 		return false, true
 	}
 	if !st.Continue || !mayWake() {

@@ -40,7 +40,31 @@ type PeerRequest struct {
 	// Share is the operation for Op "mcp_share" (an endpoint of dund's MCP
 	// gateway, dun/gateway.go) and "mcp_release" (a client given back).
 	Share *McpShareReq `json:"share,omitempty"`
+	// Spawn is the operation for Op "plan_spawn": a new session that owns
+	// a plan (docs/sessions.md "Spawned plan owners"). Op "plan_report"
+	// carries Text alone: the owner's word for whoever spawned it.
+	Spawn *PlanSpawnReq `json:"spawn,omitempty"`
 }
+
+// PlanSpawnReq is a plan owner to start: the plan's text (checked by the
+// engine that asks), the folder it works in, the engine flags it gets
+// (--model, --profile: the spawner's isolation profile or a stricter one),
+// its /until conditions, and the cap: at most Max owners of the same
+// originator open at once (agents.owners). dund writes the kickoff
+// message. Person: the person typed it (/plan spawn), so the originator is
+// "you", not the asking session.
+type PlanSpawnReq struct {
+	Text   string   `json:"text"`
+	Folder string   `json:"folder"`
+	Args   []string `json:"args,omitempty"`
+	Until  string   `json:"until"`
+	Max    int      `json:"max"`
+	Person bool     `json:"person,omitempty"`
+}
+
+// PlanOwnerOf is how SessionSummary.SpawnedBy and the plan-owner control
+// name the person as a plan's originator.
+const PlanOwnerOf = "you"
 
 // PeerReply answers a PeerRequest. Error is set when it failed. For "list",
 // Sessions; for "msg", ID and Name are the target's, and Busy and Started

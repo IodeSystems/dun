@@ -47,6 +47,10 @@ const (
 	defaultAgentsMax   = 2
 	defaultNoticeChars = 4000
 	defaultJobsMax     = 8
+	// defaultOwnersMax: plan owners (planspawn.go) one originator has open
+	// at once. Sessions have no cap of their own; a spawned owner is a whole
+	// session, its own sub-agents included, so the default is modest.
+	defaultOwnersMax = 2
 )
 
 // depthRefusal is what a sub-agent's spawn, or its plan change, is answered

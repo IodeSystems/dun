@@ -544,6 +544,18 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 				em.emit(planEvent(h, ""))
 				return
 			}
+			// spawn: a new session that owns a plan (harness/planspawn.go),
+			// detached: dund's reply comes in on this reader goroutine.
+			if rest, ok := strings.CutPrefix(strings.TrimSpace(action), "spawn"); ok && (rest == "" || rest[0] == ' ') {
+				go func() {
+					msg, err := h.PlanSpawnCmd(ctx, rest)
+					if err != nil {
+						msg = "plan: " + err.Error()
+					}
+					em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+				}()
+				return
+			}
 			// summary: one side call, detached, beside any turn
 			// (dun/plansummary.go). The plan events it sends carry
 			// "summarizing…" and then the summary; the reply is the text,

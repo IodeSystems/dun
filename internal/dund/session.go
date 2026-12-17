@@ -106,6 +106,11 @@ type session struct {
 	// origin is the client the session started from (SessionSummary.Origin):
 	// the first client_state it got, or web (setOrigin). Kept in the registry.
 	origin proto.ClientState
+	// spawnedBy is who spawned the session to own a plan
+	// (SessionSummary.SpawnedBy; planowners.go): a session id, or
+	// proto.PlanOwnerOf. Kept in the registry.
+	spawnedBy string
+
 	inTurn bool
 	asking bool
 	// turnStated: this engine sends turn_state, and inTurn, asking and ask
@@ -506,7 +511,7 @@ func (s *session) summary() proto.SessionSummary {
 	case s.inTurn:
 		state = proto.SessionBusy
 	}
-	lastEv, lastEvAt, engBuild, origin := s.lastEv, s.lastEvAt, s.engBuild, s.origin
+	lastEv, lastEvAt, engBuild, origin, spawnedBy := s.lastEv, s.lastEvAt, s.engBuild, s.origin, s.spawnedBy
 	clients := make([]proto.ClientState, 0, len(s.clients))
 	conns := make([]*conn, 0, len(s.clients))
 	for c, st := range s.clients {
@@ -536,7 +541,7 @@ func (s *session) summary() proto.SessionSummary {
 	}
 	sum := proto.SessionSummary{LastActive: rfc3339(last), ID: s.id, Workspace: s.workspace, Owner: s.owner,
 		Members: slices.Clone(s.members), Running: s.running, LastSeq: s.log.Last(), Epoch: s.log.Epoch(), Persist: s.persist,
-		Attached: attached, LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt)}
+		Attached: attached, LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt), SpawnedBy: spawnedBy}
 	if s.running {
 		sum.State, sum.Engine = state, engBuild
 	}

@@ -51,7 +51,9 @@ func loadPeerDone(dir string) *peerDone {
 // mutating: ops whose repeat would do a thing twice. list, oauth and the
 // gateway's share are asked again freely (a share is re-granted on the new
 // dund's gateway, which is what an engine needs after a restart).
-func mutating(op string) bool { return op == "msg" || op == "sched" }
+func mutating(op string) bool {
+	return op == "msg" || op == "sched" || op == "plan_spawn" || op == "plan_report"
+}
 
 // once runs do for req, from session ses, unless it was taken before: then
 // the first answer, or an error that says it may have been done.
