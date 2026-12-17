@@ -105,9 +105,12 @@ or running work is always visible.
   the use naming where and in reply to what. The outbox is not its own kind
   of ask. It is an approve with an artifact
   attached, and the agent makes it with one tool call, not plan syntax:
-  `propose(artifact: {link, version} | {text}, use, why)` returns
+  `propose(artifacts: [{link, version} | {text}, …], use, why)` returns
   `{id, status: "pending"}` at once.
-  - The artifact is a real draft (its link and version there: a PR's head
+  - A proposal carries one or more artifacts, approved together under one
+    id; the desk lists them, text collapsed, with one approve / reject /
+    discuss for the whole.
+  - Each artifact is a real draft (its link and version there: a PR's head
     sha, a page's version, a hash of a mail draft) or inline text. The use is
     what will be done with it, where, and in reply to what.
   - It does not block. The answer comes through the session's inbox like
