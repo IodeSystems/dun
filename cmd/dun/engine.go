@@ -171,6 +171,14 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			interruptCmd("")
 			return
 		}
+		// End call (harness toolend.go; the ACP bridge's _dun/tool/end):
+		// one running call ends with an error result, the turn goes on.
+		// The answer's action is the call id, its message "ended" or why
+		// not.
+		if id == "tool-end" {
+			em.emit(toolEndCmd(h, action))
+			return
+		}
 		// The ACP bridge's own messages (editor.go): no reply event, so no
 		// slash prompt of the editor's takes one for its answer.
 		if id == "editor" {
@@ -1561,4 +1569,21 @@ func effortSaid(h *harness.Harness, v string) string {
 		said += " (" + n + ")"
 	}
 	return said + " — " + h.EffortWords(v)
+}
+
+// toolEndCmd ends the call the tool-end action names ({"call", "reason"}):
+// the answer the bridge waits for.
+func toolEndCmd(h *harness.Harness, action string) *proto.ControlEvent {
+	var a struct {
+		Call   string `json:"call"`
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal([]byte(action), &a) != nil || a.Call == "" {
+		return &proto.ControlEvent{ID: "tool-end", Message: "tool-end: a call id is required"}
+	}
+	ev := &proto.ControlEvent{ID: "tool-end", Action: a.Call, Message: "ended"}
+	if err := h.EndCall(a.Call, a.Reason); err != nil {
+		ev.Message = err.Error()
+	}
+	return ev
 }

@@ -594,6 +594,8 @@ type Harness struct {
 	lifted []queued
 	// toolCur is the dispatched call's shown result (toolevents.go).
 	toolCur toolCur
+	// liveCalls are the calls running now, each one endable (toolend.go).
+	liveCalls liveCalls
 	// userWaitCh is closed by Say, so a tool sitting in a wait can stop and let
 	// the message reach the model now. Guarded by noteMu; see userWaiting.
 	userWaitCh chan struct{}

@@ -78,6 +78,9 @@ type session struct {
 	// rulesAns gets the engine's answer to rules-text while open waits
 	// for it (holdRules, server.go).
 	rulesAns chan proto.ControlEvent
+	// toolEnds get the engine's answers to _dun/tool/end, by call id
+	// (toolend.go).
+	toolEnds map[string]chan proto.ControlEvent
 	ready    chan struct{}
 	closed   bool
 
@@ -637,6 +640,10 @@ func (s *session) handle(ev proto.Event) {
 			break
 		}
 		if p.ID == "interrupt" && s.cancelIdle() {
+			break
+		}
+		if p.ID == "tool-end" { // End call's answer (toolend.go)
+			s.toolEndReply(p)
 			break
 		}
 		if p.ID == "rules-text" { // the session's instructions, held (server.go holdRules)

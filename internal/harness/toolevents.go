@@ -59,7 +59,7 @@ func ToolFailed(tool, result string) bool {
 			return true
 		}
 	}
-	return strings.HasPrefix(r, "ERROR") || strings.HasPrefix(r, "error:")
+	return strings.HasPrefix(r, "ERROR") || strings.HasPrefix(r, "error:") || strings.HasPrefix(r, endedPrefix)
 }
 
 // toolCur holds the calls being dispatched, one frame each: what the
@@ -121,6 +121,28 @@ func (c *toolCur) appendShown(id, text string) {
 	if f := c.frameLocked(func(f *toolFrame) bool { return f.id == id }); f != nil && f.has {
 		f.reported += text
 	}
+}
+
+// setShown makes text call id's shown result: an ended call's
+// (toolend.go), whatever a reporter gave.
+func (c *toolCur) setShown(id, text string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if f := c.frameLocked(func(f *toolFrame) bool { return f.id == id }); f != nil {
+		f.reported, f.has = text, true
+	}
+}
+
+// agentOf is the sub-agent call id started or acted on, or 0.
+func (c *toolCur) agentOf(id string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, f := range c.frames {
+		if f.id == id {
+			return f.agent
+		}
+	}
+	return 0
 }
 
 // noteShown appends text to the result the model reads and to call id's

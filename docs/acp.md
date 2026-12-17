@@ -751,6 +751,30 @@ questions or permissions of its own: they are its owner session's. The
 gateway sends `_dun/agent` to the session's desks and does not log it.
 Code: `childview.go`.
 
+### Ending one tool call (`_dun/tool/end`)
+
+End call (Carl 2026-12-17): the client ends one running tool call, not the
+turn. Advertised in initialize's
+`agentCapabilities._meta["dun/toolEnd"] = {"method": "_dun/tool/end"}`; a
+client shows End call only when it is there (else only Stop turn,
+`session/cancel`).
+
+    → _dun/tool/end {sessionId, toolCallId, reason?}
+    ← {ended: true}   or an error: the call is not running (it ended already)
+
+The bridge sends the engine control `tool-end` (`{"call", "reason"}`) and
+waits for its answer (15 s at most). The engine cancels that call's own
+context (harness `toolend.go`): a bash command's process group is killed
+(and the call waits for it to go, as `/jobs kill` does), a question is
+withdrawn (`answered` with `by: "ended"`, so every client closes it), an MCP
+request is cancelled, a sub-agent the call started is stopped. The call's
+result is `The user ended this call: <reason>` (`The user ended this call.`
+with none; a bash command's output so far follows it), which the model
+reads; its tool_call_update is the usual one, status `failed` with that
+text. The turn goes on: the model takes the result and continues. A second
+end, or one for a call that ended, is refused and changes nothing. A
+sub-agent's hosted session takes no `tool-end` yet.
+
 ### session/cancel
 
 Prompts dun has not taken yet are answered `cancelled` at once. Queued ones

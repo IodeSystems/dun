@@ -212,6 +212,18 @@ goes through the parent's connection, or the child's own with instance
 plan_* tools, agent, ask_user, asks, memory, skill. A call to one of dun's
 own names (`exec`, `file_edit`) is refused.
 
+### Ending one tool call
+
+The person may end one running tool call (the desk's End call, ACP
+`_dun/tool/end`, docs/acp.md): that call alone finishes with the error
+result `The user ended this call: <reason>`, and the turn goes on, the
+model reading it as any failed call. A bash command is killed with
+everything it started (a background job it already became is not this
+call: `/jobs kill`); a `dunctl ask` or a file-access question is withdrawn;
+an MCP request is cancelled; a sub-agent the call started is stopped. An
+ended call is not replayed after a restart. A call that already ended is
+refused, harmlessly.
+
 ## MCP servers
 
 The prompt ends with one line per server on for the session, as it was when
