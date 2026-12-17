@@ -8,17 +8,19 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/proto"
 )
 
 const ownerPlan = "# Plan: ship it\n\n## 1 [ ] Build\ndone when: `true`\n"
 
-// plan_spawn: a new session through Create, at the spawner's confinement
-// (its --docker and --data, its model unless one is named), started with
-// plan-owner, plan-import, until and the kickoff in that order, and
-// recorded as spawned by the session (or "you"). agents.owners holds: an
-// owner whose plan is open counts; one whose plan is done does not.
-func TestPlanSpawn_StartsAnOwnerUnderTheCap(t *testing.T) {
+// plan_spawn: a new session registered on a transcript of its own, at the
+// spawner's confinement (its --docker and --data, its model unless one is
+// named), its engine started on it (--resume) with plan-owner,
+// plan-import, until and the kickoff in that order, and recorded as
+// spawned by the session (or "you"). Open plans have no cap: a third, a
+// fourth spawn of one originator is taken.
+func TestPlanSpawn_StartsAnOwner(t *testing.T) {
 	sp := &fakeSpawner{}
 	svc, err := New(t.TempDir(), sp)
 	if err != nil {
@@ -31,21 +33,29 @@ func TestPlanSpawn_StartsAnOwnerUnderTheCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	from, _ := svc.Get(alice, a1)
-	spawn := func(person bool, max int) proto.PeerReply {
+	spawn := func(person bool, folder string) proto.PeerReply {
 		return svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{
-			Text: ownerPlan, Folder: folder, Args: []string{"--profile", "secure"}, Until: "plan turns 20", Max: max, Person: person}})
+			Text: ownerPlan, Folder: folder, Args: []string{"--profile", "secure"}, Until: "plan turns 20", Person: person}})
 	}
-	rep := spawn(false, 1)
+	rep := spawn(false, folder)
 	if rep.Error != "" || rep.ID == "" || rep.Name == "" {
 		t.Fatalf("spawn: %+v", rep)
 	}
-	args := sp.spawnArgs()[len(sp.spawnArgs())-1]
+	if !strings.Contains(rep.Sent, "Its spend budget is $2") {
+		t.Fatalf("the spawn's note: %q", rep.Sent)
+	}
+	waitRecord(t, sp, "user "+rep.ID+": [plan owner]")
+	var args []string
+	for _, a := range sp.spawnArgs() {
+		if i := slices.Index(a, "--resume"); i >= 0 && a[i+1] == rep.ID {
+			args = a
+		}
+	}
 	for _, want := range [][]string{{"--profile", "secure"}, {"--docker", "img:1"}, {"--data", "zdr"}, {"--model", "m1"}} {
 		if i := slices.Index(args, want[0]); i < 0 || args[i+1] != want[1] {
 			t.Fatalf("args %q: want %q", args, want)
 		}
 	}
-	waitRecord(t, sp, "user "+rep.ID+": [plan owner]")
 	var got []string
 	for _, r := range sp.received() {
 		if strings.HasPrefix(r, "control "+rep.ID+":") || strings.HasPrefix(r, "user "+rep.ID+":") {
@@ -53,28 +63,22 @@ func TestPlanSpawn_StartsAnOwnerUnderTheCap(t *testing.T) {
 		}
 	}
 	if len(got) != 4 || !strings.Contains(got[0], `plan-owner {"by":"`+a1+`"`) || !strings.Contains(got[1], "plan-import {\"text\":\"# Plan: ship it") ||
-		got[2] != "control "+rep.ID+": until plan turns 20" || !strings.Contains(got[3], "spawned by session ") || !strings.Contains(got[3], "nobody confirms a close") {
+		got[2] != "control "+rep.ID+": until plan turns 20" || got[3] != "user "+rep.ID+": "+tasksvc.Kickoff(false) {
 		t.Fatalf("the owner got:\n%s", strings.Join(got, "\n"))
 	}
 	if sum := summaryOf(t, svc, rep.ID); sum.SpawnedBy != a1 {
 		t.Fatalf("summary: %+v", sum)
 	}
-
-	// The cap: its plan is open (not even imported here: the fake engine
-	// keeps none), so a second is refused.
-	if r := spawn(false, 1); !strings.Contains(r.Error, "agents.owners: 1 plan owners spawned by this session are open") {
-		t.Fatalf("over the cap: %+v", r)
+	// No cap on open plans: more of the same originator are taken.
+	for range 3 {
+		if r := spawn(false, t.TempDir()); r.Error != "" {
+			t.Fatalf("another: %+v", r)
+		}
 	}
-	// The person's are counted apart.
-	if r := spawn(true, 1); r.Error != "" {
+	if r := spawn(true, t.TempDir()); r.Error != "" {
 		t.Fatalf("the person's: %+v", r)
 	} else if sum := summaryOf(t, svc, r.ID); sum.SpawnedBy != proto.PlanOwnerOf {
 		t.Fatalf("the person's summary: %+v", sum)
-	}
-	// The first owner's plan done: a place is free.
-	planDone(t, folder, rep.ID)
-	if r := spawn(false, 1); r.Error != "" {
-		t.Fatalf("after one finished: %+v", r)
 	}
 
 	// Kept across a restart of dund.
@@ -106,7 +110,7 @@ func TestPlanReport_ThroughTheScheduler(t *testing.T) {
 	if r := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_report", Text: "x"}); !strings.Contains(r.Error, "not spawned") {
 		t.Fatalf("not an owner: %+v", r)
 	}
-	rep := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{Text: ownerPlan, Folder: t.TempDir(), Until: "plan", Max: 2}})
+	rep := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{Text: ownerPlan, Folder: t.TempDir(), Until: "plan"}})
 	if rep.Error != "" {
 		t.Fatal(rep.Error)
 	}
@@ -120,7 +124,7 @@ func TestPlanReport_ThroughTheScheduler(t *testing.T) {
 		t.Fatalf("delivered: %q", got)
 	}
 
-	mine := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{Text: ownerPlan, Folder: t.TempDir(), Until: "plan", Max: 2, Person: true}})
+	mine := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{Text: ownerPlan, Folder: t.TempDir(), Until: "plan", Person: true}})
 	ses, _ := svc.Get(alice, mine.ID)
 	if r := svc.peerOp(ses, nil, proto.PeerRequest{Op: "plan_report", Text: "[plan] done"}); r.Error != "" || r.ID != proto.PlanOwnerOf {
 		t.Fatalf("the person's: %+v", r)

@@ -1,0 +1,419 @@
+package dund
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"time"
+
+	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/proto"
+)
+
+// Running plan owners, dund's host side (docs/sessions.md "The queue";
+// the rules are tasksvc's: the held and waiting owners, admission under
+// plans.running and the folder lock, the yield and idle rules, the
+// budget's trip and its ask). dund gives what is its own:
+//
+//   - The queue of commands is dund's existing delivery path: send. A
+//     delivery to an owner with no running engine (its kickoff and the
+//     controls before it, an answered ask, a scheduled message, a peer's
+//     message) is kept in the session's queued commands (in the registry),
+//     and the owner waits (tasksvc.Queue.Wait). When the queue starts it
+//     (StartOwner), its queued commands go in order (flushQueued). The
+//     person's own word to an owner (a client's message, sendPerson) is
+//     never queued, nor is a session that is not an owner.
+//   - A slot is a running engine: attach and adopt take it, the engine's
+//     exit gives it back (planHeld). An owner that yields is stopped
+//     (StopOwner); its files stay, and the next delivery starts it again.
+//   - The knobs are dund's config file's nudges and its env, read at each
+//     use (planKnobs).
+//
+// Lock order: a session's mu, then the queue's, then a session's actMu.
+// The kick reads each session first (OwnersNow).
+
+// planYieldIdle is how long an idle owner keeps its slot while another
+// waits (tasksvc.DefaultYieldIdle). Tests set it to 0: at once.
+var planYieldIdle = tasksvc.DefaultYieldIdle
+
+// planKnobs is plans.running and plans.budget (USD) in force: the config
+// file's nudges and the env (harness.PlanKnobs), read at each use. Tests
+// swap it.
+var planKnobs = func() (running int, budget float64) {
+	return harness.PlanKnobs(dunconfig.LoadConfig().Nudges, os.Getenv)
+}
+
+// planHost is the Service as the task layer's host: its engines, its
+// delivery, and what it sees of its owners.
+type planHost struct{ s *Service }
+
+var (
+	_ tasksvc.Engines = (*planHost)(nil)
+	_ tasksvc.Feed    = (*planHost)(nil)
+	_ tasksvc.Writer  = (*planHost)(nil)
+	_ tasksvc.Waker   = (*planHost)(nil)
+)
+
+// initPlans sets up the queue and the asks.
+func (s *Service) initPlans() {
+	h := planHost{s}
+	s.plans = &tasksvc.Queue{Feed: h, Engines: h,
+		Running:   func() int { r, _ := planKnobs(); return r },
+		Hold:      func() bool { return s.isClosing() || s.UpgradeStatus() != nil },
+		YieldIdle: planYieldIdle, NoYieldWait: planYieldIdle == 0}
+	s.asks = tasksvc.OpenAsks(dundState{s.dir}, s.dir)
+}
+
+// dundState is dund's State for the task layer: files in its directory,
+// written as the registry is.
+type dundState struct{ dir string }
+
+var _ tasksvc.State = (*dundState)(nil)
+
+func (d dundState) ReadState(name string) ([]byte, error) {
+	return tasksvc.DirState(d.dir).ReadState(name)
+}
+
+func (d dundState) WriteState(name string, b []byte) error {
+	return writeFileAtomic(filepath.Join(d.dir, name), b)
+}
+
+// planOwner: the session was spawned to own a plan.
+func (ses *session) planOwner() bool {
+	ses.actMu.Lock()
+	defer ses.actMu.Unlock()
+	return ses.spawnedBy != ""
+}
+
+// planPoke asks the queue to look at the slots again.
+func (s *Service) planPoke() { s.plans.Poke() }
+
+// planLoad marks the owners a restart found waiting: work queued, or a
+// /until run under way (owed its next turn), oldest session first.
+func (s *Service) planLoad() {
+	var ids []string
+	for _, ses := range s.all() {
+		ses.actMu.Lock()
+		owner, paused, n := ses.spawnedBy != "", ses.spend.Paused != "", len(ses.queued)
+		ses.actMu.Unlock()
+		if owner && !paused && (n > 0 || harness.UntilOwedOf(harness.SessionFile(ses.workspace, ses.id))) {
+			ids = append(ids, ses.id)
+		}
+	}
+	sort.Strings(ids)
+	s.plans.Load(ids)
+}
+
+// planHeld notes that ses's engine started (it holds a slot) or is gone
+// (it gives it back). An owner gone with work still queued, or a /until
+// run still owed, waits again; "this once" past its budget ends with it.
+func (s *Service) planHeld(ses *session, on bool) {
+	ses.actMu.Lock()
+	owner, paused := ses.spawnedBy != "", ses.spend.Paused != ""
+	again := len(ses.queued) > 0 && !paused
+	if !on && owner {
+		ses.spend.Released()
+	}
+	ses.actMu.Unlock()
+	if !owner {
+		return
+	}
+	if on && again {
+		// Started some other way (the person opened it): what waited goes.
+		go ses.flushQueued()
+	}
+	if !on && !again && !paused {
+		again = harness.UntilOwedOf(harness.SessionFile(ses.workspace, ses.id))
+	}
+	s.plans.Held(ses.id, on, again)
+}
+
+// planGate is send's look at a plan owner: c is queued when the owner has
+// no running engine, is paused at its budget, or has commands queued
+// ahead of it. queued false: send delivers c now (not an owner, or one
+// running with nothing ahead, or a command that is not a delivery).
+func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err error) {
+	switch c.Payload.(type) {
+	case *proto.User, *proto.ControlCmd, *proto.PeerMsg, *proto.ServiceNotice:
+	default:
+		return false, nil
+	}
+	ses.actMu.Lock()
+	if ses.spawnedBy == "" {
+		ses.actMu.Unlock()
+		return false, nil
+	}
+	paused := ses.spend.Paused != ""
+	ahead := ses.flushing || len(ses.queued) > 0
+	ses.actMu.Unlock()
+	loaded := ses.loaded()
+	if loaded && !paused && !ahead {
+		return false, nil
+	}
+	ses.actMu.Lock()
+	ses.queued = append(ses.queued, c)
+	ses.actMu.Unlock()
+	if !loaded {
+		s.plans.Wait(ses.id)
+	}
+	if err := s.saveRegistry(); err != nil {
+		ses.actMu.Lock()
+		if i := len(ses.queued) - 1; i >= 0 {
+			ses.queued = ses.queued[:i]
+		}
+		ses.actMu.Unlock()
+		return true, fmt.Errorf("the plan owner waits for a running slot, and the message could not be kept for it: %w", err)
+	}
+	if loaded && !paused {
+		go ses.flushQueued()
+	}
+	s.planPoke()
+	return true, nil
+}
+
+// flushQueued sends ses's queued commands in order, each once; one that
+// does not go stays first, for the next start. A plan paused at its
+// budget keeps them.
+func (ses *session) flushQueued() {
+	ses.flushMu.Lock()
+	defer ses.flushMu.Unlock()
+	sent := false
+	for {
+		ses.actMu.Lock()
+		if len(ses.queued) == 0 || ses.spend.Paused != "" {
+			ses.flushing = false
+			ses.actMu.Unlock()
+			break
+		}
+		c := ses.queued[0]
+		ses.queued = slices.Clone(ses.queued[1:])
+		ses.flushing = true
+		ses.actMu.Unlock()
+		if err := ses.sendNow(c); err != nil {
+			ses.actMu.Lock()
+			ses.queued = append([]proto.Command{c}, ses.queued...)
+			ses.flushing = false
+			ses.actMu.Unlock()
+			log.Printf("dund: plan owner %s: a queued command did not go: %v", ses.id, err)
+			break
+		}
+		sent = true
+	}
+	if sent {
+		if err := ses.svc.saveRegistry(); err != nil {
+			log.Printf("dund: registry: %v", err)
+		}
+	}
+}
+
+// OwnersNow is every plan owner as dund sees it now (tasksvc.Feed).
+func (h planHost) OwnersNow() []tasksvc.OwnerNow {
+	var out []tasksvc.OwnerNow
+	for _, ses := range h.s.all() {
+		if o, ok := ses.ownerNow(); ok {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func (ses *session) ownerNow() (tasksvc.OwnerNow, bool) {
+	o := tasksvc.OwnerNow{ID: ses.id, Folder: filepath.Clean(ses.workspace), Worktree: ses.ownWT, Loaded: ses.loaded()}
+	ses.actMu.Lock()
+	defer ses.actMu.Unlock()
+	if ses.spawnedBy == "" {
+		return o, false
+	}
+	o.Paused = ses.spend.Paused != ""
+	o.Idle = ses.act.Idle(tasksvc.IdleInputs{Occupied: ses.occupied(), Flushing: ses.flushing, Tripping: ses.tripping,
+		Queued: len(ses.queued), Paused: o.Paused})
+	o.IdleFor = time.Since(ses.lastActive)
+	return o, true
+}
+
+// StartOwner starts an owner given a slot, and sends what waited for it
+// (tasksvc.Engines).
+func (h planHost) StartOwner(id string) error {
+	ses := h.s.byID(id)
+	if ses == nil {
+		return fmt.Errorf("no session %s", id)
+	}
+	if err := ses.ensureRunning(); err != nil {
+		log.Printf("dund: plan owner %s did not start: %v", ses.id, err)
+		ses.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: err.Error()}))
+		return err
+	}
+	ses.flushQueued()
+	return nil
+}
+
+// StopOwner stops an owner's engine: its slot frees as the engine exits
+// (planHeld), and its files stay; the next delivery starts it again.
+func (h planHost) StopOwner(id, why string) {
+	ses := h.s.byID(id)
+	if ses == nil {
+		return
+	}
+	ses.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: why}))
+	ses.stop()
+}
+
+// WriteCommands delivers cmds to session id, in order, through send (an
+// owner waiting for a slot has them queued; an engine asleep is started).
+func (h planHost) WriteCommands(id string, cmds ...proto.Command) error {
+	ses := h.s.byID(id)
+	if ses == nil {
+		return fmt.Errorf("no session %s", id)
+	}
+	for _, c := range cmds {
+		if err := ses.send(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// WakeSession delivers text to session to through the scheduler, due now,
+// as `/schedule --to <to>` would (tasksvc.Waker).
+func (h planHost) WakeSession(principal, to, from, text string) error {
+	s := h.s
+	if s.sched == nil {
+		return fmt.Errorf("dund has no scheduler")
+	}
+	if _, err := s.Get(principal, to); err != nil {
+		return fmt.Errorf("the session that spawned this one (%s) is gone", to)
+	}
+	names := s.sessionNames(principal)
+	s.sched.add(schedEntry{Owner: principal, SchedEntry: proto.SchedEntry{Session: to, At: s.sched.now(),
+		Text: text, By: from, ByName: names[from]}})
+	return nil
+}
+
+// byID is the session id, of any principal (nil: none).
+func (s *Service) byID(id string) *session {
+	for _, ses := range s.all() {
+		if ses.id == id {
+			return ses
+		}
+	}
+	return nil
+}
+
+// planQueued reports whether owner id waits for a slot.
+func (s *Service) planQueued(id string) bool { return s.plans.Queued(id) }
+
+// planWaitNote is the spawn's word on a new owner's run: started, or
+// queued and why.
+func (s *Service) planWaitNote(ses *session) string { return s.plans.WaitNote(ses.id, ses.workspace) }
+
+// ── the budget ─────────────────────────────────────────────────────────
+
+// noteSpend keeps an owner's spend from its engine's spend event, and
+// trips its budget. Called by track, actMu held.
+func (ses *session) noteSpend(p *proto.Spend) {
+	if ses.spawnedBy == "" {
+		return
+	}
+	if ses.spend.Note(p) {
+		ses.tripping = true
+		go ses.svc.budgetTrip(ses)
+	}
+}
+
+// budgetTrip pauses a plan at its budget: the run is turned off (the turn
+// in flight ends as usual), the engine gives its slot back once idle
+// (the queue's yield rule), and the person is asked.
+func (s *Service) budgetTrip(ses *session) {
+	if err := ses.sendIfRunning(proto.NewCommand("", &proto.ControlCmd{ID: "until", Action: "off"})); err != nil {
+		// Gone already: its run ends on disk, so no start goes on with it.
+		if err := harness.UntilEnd(harness.SessionFile(ses.workspace, ses.id)); err != nil {
+			log.Printf("dund: plan owner %s: %v", ses.id, err)
+		}
+	}
+	ses.actMu.Lock()
+	ses.tripping = false
+	b := ses.spend
+	ses.actMu.Unlock()
+	goal := ""
+	if g, ok := harness.PlanOf(harness.SessionFile(ses.workspace, ses.id)); ok {
+		goal = g.Goal
+	}
+	s.asks.AskPerson(ses.owner, b.Ask(ses.id, goal, time.Now()))
+	if err := s.saveRegistry(); err != nil {
+		log.Printf("dund: registry: %v", err)
+	}
+	s.planPoke()
+}
+
+// budgetAnswer is the person's answer to a budget ask: the choice is
+// tasksvc's to apply; dund ends the run, or starts it again and tells the
+// owner.
+func (s *Service) budgetAnswer(principal string, r tasksvc.Rec, p proto.PlanAnswer) (proto.PlanAnswered, error) {
+	ses, err := s.Get(principal, r.Session)
+	if err != nil {
+		return proto.PlanAnswered{}, tasksvc.ErrNoAsk
+	}
+	ses.actMu.Lock()
+	b := ses.spend
+	ses.actMu.Unlock()
+	if p.Dry {
+		sent, err := b.DryAnswer(p.Choice)
+		return proto.PlanAnswered{Sent: sent}, err
+	}
+	if err := b.CheckChoice(p.Choice); err != nil {
+		return proto.PlanAnswered{}, err
+	}
+	if _, ok := s.asks.Take(principal, r.ID); !ok {
+		return proto.PlanAnswered{}, tasksvc.ErrNoAsk
+	}
+	ses.actMu.Lock()
+	out, _ := ses.spend.Answer(p.Choice)
+	until := ses.planUntil
+	ses.actMu.Unlock()
+	if out.Stop {
+		if err := harness.UntilEnd(harness.SessionFile(ses.workspace, ses.id)); err != nil {
+			log.Printf("dund: plan owner %s: %v", ses.id, err)
+		}
+		if err := s.saveRegistry(); err != nil {
+			log.Printf("dund: registry: %v", err)
+		}
+		s.budgetTell(ses, out.StopWord)
+		s.planPoke()
+		return proto.PlanAnswered{Sent: out.Sent}, nil
+	}
+	var cmds []any
+	if until != "" {
+		cmds = append(cmds, &proto.ControlCmd{ID: "until", Action: until})
+	}
+	cmds = append(cmds, &proto.User{Content: out.Message})
+	for _, c := range cmds {
+		if err := ses.send(proto.NewCommand("", c)); err != nil {
+			s.asks.Restore(r)
+			return proto.PlanAnswered{}, fmt.Errorf("the answer did not reach session %s (kept, answer again): %w", ses.id, err)
+		}
+	}
+	if err := s.saveRegistry(); err != nil {
+		log.Printf("dund: registry: %v", err)
+	}
+	return proto.PlanAnswered{Sent: out.Sent}, nil
+}
+
+// budgetTell tells an owner's originator, when it is a session, as the
+// owner's own word goes (tasksvc.Report: the scheduler, due now).
+func (s *Service) budgetTell(ses *session, text string) {
+	ses.actMu.Lock()
+	by := ses.spawnedBy
+	ses.actMu.Unlock()
+	if g, ok := harness.PlanOf(harness.SessionFile(ses.workspace, ses.id)); ok {
+		sum := harness.PlanCountsIn(g)
+		text += " · " + nameOr(g.Goal, "the plan") + " · " + sum.Progress()
+	}
+	if _, err := tasksvc.Report(planHost{s}, ses.owner, ses.id, by, text); err != nil {
+		log.Printf("dund: plan owner %s: %v", ses.id, err)
+	}
+}

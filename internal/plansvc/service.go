@@ -35,6 +35,9 @@ type Service struct {
 	// Workspace is plan id's folder: an ask's files are read from it (nil
 	// or "": an ask shows no files).
 	Workspace func(plan string) string
+	// Guard refuses moving step n of plan to to, before anything runs
+	// (nil: nothing refused): the task layer's ratchet (tasksvc.Guard).
+	Guard func(plan string, n *taskgraph.Node, to taskgraph.Status) error
 
 	flights Flights
 }
@@ -128,15 +131,20 @@ func (h serviceHost) base() Base {
 	return Base{Runner: h.s.Runner, Flights: &h.s.flights, Plan: h.id}
 }
 
-func (serviceHost) Refuse(*taskgraph.Node, taskgraph.Status) error { return nil }
-func (serviceHost) Take(*taskgraph.Node, taskgraph.Status) bool    { return false }
-func (serviceHost) CloseTodo(*taskgraph.Node) error                { return nil }
-func (serviceHost) Ended(string, taskgraph.Status) string          { return "" }
-func (serviceHost) Settled()                                       {}
-func (serviceHost) ReopenCheck(*taskgraph.Node) error              { return nil }
-func (serviceHost) ReopenStop(string)                              {}
-func (h serviceHost) ReopenBlocked(id string) error                { return h.base().ReopenBlocked(id) }
-func (h serviceHost) ReopenCapped(id, why string) string           { return h.base().ReopenCapped(id, why) }
+func (h serviceHost) Refuse(n *taskgraph.Node, to taskgraph.Status) error {
+	if h.s.Guard != nil {
+		return h.s.Guard(h.id, n, to)
+	}
+	return nil
+}
+func (serviceHost) Take(*taskgraph.Node, taskgraph.Status) bool { return false }
+func (serviceHost) CloseTodo(*taskgraph.Node) error             { return nil }
+func (serviceHost) Ended(string, taskgraph.Status) string       { return "" }
+func (serviceHost) Settled()                                    {}
+func (serviceHost) ReopenCheck(*taskgraph.Node) error           { return nil }
+func (serviceHost) ReopenStop(string)                           {}
+func (h serviceHost) ReopenBlocked(id string) error             { return h.base().ReopenBlocked(id) }
+func (h serviceHost) ReopenCapped(id, why string) string        { return h.base().ReopenCapped(id, why) }
 
 func (h serviceHost) CloseCheck(ctx context.Context, n *taskgraph.Node, timeout time.Duration) (bool, error) {
 	if n != nil && n.Status != taskgraph.Done && h.s.Runner == nil && planfile.CheckCommand(n.DoneWhen) != "" {

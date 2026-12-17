@@ -1,0 +1,692 @@
+package tasksvc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/dun/proto"
+)
+
+// ── the queue ──────────────────────────────────────────────────────────
+
+// fakeHost is a host's engines and feed in memory.
+type fakeHost struct {
+	mu      sync.Mutex
+	owners  map[string]*OwnerNow
+	started []string
+	stopped map[string]string
+	fail    map[string]bool
+}
+
+func newFakeHost() *fakeHost {
+	return &fakeHost{owners: map[string]*OwnerNow{}, stopped: map[string]string{}, fail: map[string]bool{}}
+}
+
+func (f *fakeHost) OwnersNow() []OwnerNow {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []OwnerNow
+	for _, o := range f.owners {
+		out = append(out, *o)
+	}
+	return out
+}
+
+func (f *fakeHost) StartOwner(id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail[id] {
+		return errors.New("no engine")
+	}
+	f.started = append(f.started, id)
+	f.owners[id].Loaded = true
+	return nil
+}
+
+func (f *fakeHost) StopOwner(id, why string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped[id] = why
+}
+
+func (f *fakeHost) add(id, folder string, wt bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.owners[id] = &OwnerNow{ID: id, Folder: folder, Worktree: wt}
+}
+
+func (f *fakeHost) set(id string, fn func(o *OwnerNow)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f.owners[id])
+}
+
+func (f *fakeHost) startedNow() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.started)
+}
+
+func (f *fakeHost) stoppedNow(id string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.stopped[id]
+}
+
+func newQueue(f *fakeHost, running int) *Queue {
+	return &Queue{Feed: f, Engines: f, Running: func() int { return running }, NoYieldWait: true}
+}
+
+// Admission: at most plans.running start, oldest first; one owner per
+// folder, unless one of the two is in a worktree of its own.
+func TestQueue_AdmitsOldestFirstUnderTheCapAndTheFolderLock(t *testing.T) {
+	f := newFakeHost()
+	q := newQueue(f, 2)
+	for i, id := range []string{"a", "b", "c", "d"} {
+		f.add(id, "/w"+string(rune('0'+i)), false)
+	}
+	f.add("e", "/w0", false) // a's folder
+	f.add("g", "/w0", true)  // a's folder, in a worktree of its own
+	q.Load([]string{"a", "b", "c", "d", "e", "g"})
+	q.Kick()
+	if !testwait.Within(5*time.Second, func() bool { return len(f.startedNow()) == 2 }) {
+		t.Fatalf("started %v", f.startedNow())
+	}
+	got := f.startedNow()
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"a", "b"}) || !q.Queued("c") || q.Queued("a") {
+		t.Fatalf("started %v; %s", got, q)
+	}
+	if n := q.WaitNote("c", "/w2"); !strings.Contains(n, "2 plan owners are running (plans.running 2)") {
+		t.Fatalf("note: %q", n)
+	}
+
+	// Room for more: c and d start; e waits on a's folder, g does not.
+	q.Running = func() int { return 6 }
+	q.Kick()
+	if !testwait.Within(5*time.Second, func() bool { return len(f.startedNow()) == 5 }) {
+		t.Fatalf("started %v; %s", f.startedNow(), q)
+	}
+	if !q.Queued("e") || q.Queued("g") || !strings.Contains(q.WaitNote("e", "/w0"), "another plan owner works in /w0") {
+		t.Fatalf("%s", q)
+	}
+
+	// a's engine exits: e takes the folder.
+	f.set("a", func(o *OwnerNow) { o.Loaded = false })
+	q.Held("a", false, false)
+	q.Kick()
+	if !testwait.Within(5*time.Second, func() bool { return slices.Contains(f.startedNow(), "e") }) {
+		t.Fatalf("e did not start: %s", q)
+	}
+}
+
+// The yield rule: an idle owner gives its slot back at once when another
+// waits; with nobody waiting it keeps it, unless it is paused.
+func TestQueue_YieldRule(t *testing.T) {
+	f := newFakeHost()
+	q := newQueue(f, 1)
+	f.add("a", "/a", false)
+	f.add("b", "/b", false)
+	q.Load([]string{"a"})
+	q.Kick()
+	if !testwait.Within(5*time.Second, func() bool { return len(f.startedNow()) == 1 }) {
+		t.Fatal("a did not start")
+	}
+	// a idle, nobody waits: it keeps its slot.
+	f.set("a", func(o *OwnerNow) { o.Idle = true })
+	q.Kick()
+	if f.stoppedNow("a") != "" {
+		t.Fatal("a yielded with nobody waiting")
+	}
+	// b waits: a yields.
+	q.Wait("b")
+	q.Kick()
+	if !testwait.Within(5*time.Second, func() bool { return f.stoppedNow("a") == YieldQueued }) {
+		t.Fatalf("a did not yield: %q", f.stoppedNow("a"))
+	}
+
+	// Paused: it yields with nobody waiting.
+	g := newFakeHost()
+	p := newQueue(g, 3)
+	g.add("c", "/c", false)
+	p.Load([]string{"c"})
+	p.Kick()
+	if !testwait.Within(5*time.Second, func() bool { return len(g.startedNow()) == 1 }) {
+		t.Fatal("c did not start")
+	}
+	g.set("c", func(o *OwnerNow) { o.Idle, o.Paused = true, true })
+	p.Kick()
+	if !testwait.Within(5*time.Second, func() bool { return g.stoppedNow("c") == YieldPaused }) {
+		t.Fatalf("paused c did not yield: %q", g.stoppedNow("c"))
+	}
+
+	// Idle not long enough: it keeps its slot for now, and the queue
+	// looks again then.
+	h := newFakeHost()
+	r := &Queue{Feed: h, Engines: h, Running: func() int { return 1 }, YieldIdle: time.Hour}
+	h.add("d", "/d", false)
+	h.add("e", "/e", false)
+	r.Load([]string{"d"})
+	r.Kick()
+	if !testwait.Within(5*time.Second, func() bool { return len(h.startedNow()) == 1 }) {
+		t.Fatal("d did not start")
+	}
+	h.set("d", func(o *OwnerNow) { o.Idle, o.IdleFor = true, time.Minute })
+	r.Wait("e")
+	r.mu.Lock()
+	dec := r.decide(map[string]*OwnerNow{"d": h.owners["d"], "e": h.owners["e"]})
+	r.mu.Unlock()
+	if len(dec.Yield) != 0 || dec.Later != time.Hour-time.Minute {
+		t.Fatalf("decision: %+v", dec)
+	}
+}
+
+// A paused owner waiting is not started; one that does not start gives
+// its slot back.
+func TestQueue_PausedWaitsAndAFailedStartFrees(t *testing.T) {
+	f := newFakeHost()
+	q := newQueue(f, 1)
+	f.add("a", "/a", false)
+	f.add("b", "/b", false)
+	f.set("a", func(o *OwnerNow) { o.Paused = true })
+	f.fail["b"] = true
+	q.Load([]string{"a", "b"})
+	q.Kick()
+	if !testwait.Within(5*time.Second, func() bool {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		return len(q.held) == 0 && !q.held["b"]
+	}) {
+		t.Fatalf("%s", q)
+	}
+	if !q.Queued("a") || len(f.startedNow()) != 0 {
+		t.Fatalf("%s; started %v", q, f.startedNow())
+	}
+}
+
+// The idle rule, and what the events say of the work.
+func TestActivity_IdleRule(t *testing.T) {
+	var a Activity
+	if !a.Idle(IdleInputs{}) {
+		t.Fatal("nothing at all: idle")
+	}
+	a.Wrote(true)
+	if a.Idle(IdleInputs{}) {
+		t.Fatal("a message unread: not idle")
+	}
+	a.Work(true)
+	a.Work(false)
+	if !a.Idle(IdleInputs{}) {
+		t.Fatal("a turn read it: idle")
+	}
+	a.Until(true, false)
+	if a.Idle(IdleInputs{}) || !a.Idle(IdleInputs{Paused: true}) {
+		t.Fatal("a run under way: idle only when paused")
+	}
+	for _, in := range []IdleInputs{{Occupied: true}, {Flushing: true}, {Tripping: true}, {Queued: 1}} {
+		if (Activity{}).Idle(in) {
+			t.Fatalf("%+v: not idle", in)
+		}
+	}
+	a.Reset()
+	if a != (Activity{}) {
+		t.Fatalf("reset: %+v", a)
+	}
+}
+
+// ── the budget ─────────────────────────────────────────────────────────
+
+func usd(v float64) *proto.Spend {
+	return &proto.Spend{Session: &v, Currency: "USD", Calls: 2, CostedCalls: 2}
+}
+
+// The trip only on reported cost; spend unknown otherwise; the three
+// options and what each does.
+func TestBudget_TripAskAndAnswers(t *testing.T) {
+	b := NewBudget(1)
+	if b.Note(&proto.Spend{Calls: 3}) || !b.SpendUnknown {
+		t.Fatalf("no cost reported: %+v", b)
+	}
+	if b.Note(usd(0.5)) || b.SpendUnknown || b.Paused != "" {
+		t.Fatalf("under: %+v", b)
+	}
+	if !b.Note(usd(1.5)) || b.Paused != PausedBudget || b.Note(usd(1.5)) {
+		t.Fatalf("at the budget: one trip: %+v", b)
+	}
+	ask := b.Ask("s1", "ship it", time.Now())
+	if !ask.Budget || ask.Step != proto.BudgetStep || len(ask.Options) != 3 || ask.Options[0].Label != "Add $1" ||
+		ask.Options[1].Label != BudgetStop || ask.Options[2].Label != BudgetOnce || !strings.Contains(ask.Question, "spent $1.50 of its $1 budget") {
+		t.Fatalf("ask: %+v", ask)
+	}
+	if err := b.CheckChoice("more"); err == nil {
+		t.Fatal("not a choice")
+	}
+	if s, err := b.DryAnswer("Add $1"); err != nil || !strings.Contains(s, `you chose "Add $1"`) || b.Paused != PausedBudget {
+		t.Fatalf("dry: %q %v %+v", s, err, b)
+	}
+	add := b
+	out, err := add.Answer("Add $1")
+	if err != nil || out.Stop || add.Limit != 2 || add.Paused != "" || !strings.Contains(out.Message, "the budget is $2 now") {
+		t.Fatalf("add: %+v %v %+v", out, err, add)
+	}
+	once := b
+	out, _ = once.Answer(BudgetOnce)
+	if out.Stop || !once.Once || once.Paused != "" || once.Note(usd(3)) {
+		t.Fatalf("once: %+v %+v", out, once)
+	}
+	once.Released()
+	if !once.Note(usd(3)) {
+		t.Fatal("once ends as it gives its slot back: the next spend trips it")
+	}
+	stop := b
+	out, _ = stop.Answer(BudgetStop)
+	if !out.Stop || stop.Paused != PausedStopped || !strings.Contains(out.StopWord, "stopped by the person at its budget ($1.50 of $1 spent)") {
+		t.Fatalf("stop: %+v %+v", out, stop)
+	}
+	if nb := NewBudget(0); nb.Note(usd(100)) {
+		t.Fatal("no budget: no trip")
+	}
+}
+
+func TestParseBudget(t *testing.T) {
+	for in, want := range map[string]float64{"$2": 2, "2.50": 2.5, "0": 0, "none": 0, "off": 0} {
+		if v, err := ParseBudget(in); err != nil || v == nil || *v != want {
+			t.Fatalf("ParseBudget(%q): %v %v", in, v, err)
+		}
+	}
+	if v, err := ParseBudget(""); v != nil || err != nil {
+		t.Fatalf("empty: %v %v", v, err)
+	}
+	for _, bad := range []string{"-1", "lots", "NaN", "Inf"} {
+		if _, err := ParseBudget(bad); err == nil {
+			t.Fatalf("%q", bad)
+		}
+	}
+	if Money(2) != "2" || Money(0.425) != "0.42" && Money(0.425) != "0.43" {
+		t.Fatalf("money: %s %s", Money(2), Money(0.425))
+	}
+}
+
+// ── the asks ───────────────────────────────────────────────────────────
+
+func TestAsks_StoreOutlivesARestart(t *testing.T) {
+	dir := t.TempDir()
+	a := OpenAsks(DirState(dir), dir)
+	k := a.Put("alice", proto.StepAsk{Session: "s1", Step: "2", Kind: proto.AskText, Question: "why?"})
+	if k.ID != "pa1" {
+		t.Fatalf("id %q", k.ID)
+	}
+	again := a.Put("alice", proto.StepAsk{Session: "s1", Step: "2", Kind: proto.AskText, Question: "why now?"})
+	if len(a.All()) != 1 || again.ID != "pa2" {
+		t.Fatalf("one ask a step: %+v", a.All())
+	}
+	a.PrincipalOf = func(string) string { return "bob" }
+	id, err := a.KeepAsk(context.Background(), "s9", plansvc.Ask{Step: "1", Kind: proto.AskText, Question: "q"})
+	if err != nil || id != "pa3" {
+		t.Fatalf("keep: %q %v", id, err)
+	}
+	b := OpenAsks(DirState(dir), dir)
+	if r, ok := b.Get("bob", "pa3"); !ok || r.Session != "s9" || r.At == "" {
+		t.Fatalf("after a restart: %+v %v", r, ok)
+	}
+	if _, ok := b.Get("alice", "pa3"); ok {
+		t.Fatal("another principal's ask")
+	}
+	r, ok := b.Take("alice", "pa2")
+	if !ok {
+		t.Fatal("take")
+	}
+	b.Restore(r)
+	if _, ok := b.Get("alice", "pa2"); !ok {
+		t.Fatal("restored")
+	}
+	b.DropSession("s1")
+	if _, ok := b.Get("alice", "pa2"); ok || len(b.All()) != 1 {
+		t.Fatalf("dropped: %+v", b.All())
+	}
+
+	// An index that does not read is kept aside, and the store starts empty.
+	if err := os.WriteFile(filepath.Join(dir, AsksState), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c := OpenAsks(DirState(dir), dir); len(c.All()) != 0 {
+		t.Fatal("a bad index")
+	}
+	if _, err := os.Stat(filepath.Join(dir, AsksState+".bad")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStillOpen(t *testing.T) {
+	g := &taskgraph.Graph{Nodes: []*taskgraph.Node{{ID: "1", Status: taskgraph.Blocked}, {ID: "2", Status: taskgraph.Todo}}}
+	step := func(s string) Rec { return Rec{StepAsk: proto.StepAsk{Step: s}} }
+	budget := Rec{StepAsk: proto.StepAsk{Step: proto.BudgetStep, Budget: true}}
+	for _, c := range []struct {
+		r    Rec
+		v    PlanView
+		want bool
+	}{
+		{step("1"), PlanView{}, false},
+		{step("1"), PlanView{Known: true}, true}, // another principal's
+		{step("1"), PlanView{Known: true, Mine: true, Graph: g}, true},
+		{step("2"), PlanView{Known: true, Mine: true, Graph: g}, false},
+		{step("1"), PlanView{Known: true, Mine: true}, false},
+		{budget, PlanView{Known: true, Mine: true, Paused: PausedBudget}, true},
+		{budget, PlanView{Known: true, Mine: true}, false},
+	} {
+		if got := StillOpen(c.r, c.v); got != c.want {
+			t.Fatalf("%+v %+v: %v", c.r, c.v, got)
+		}
+	}
+}
+
+// writerFunc is a Writer.
+type writerFunc func(string, ...proto.Command) error
+
+func (f writerFunc) WriteCommands(s string, c ...proto.Command) error { return f(s, c...) }
+
+// The answer: the control and the message, through the Writer; kept when
+// they do not go; the version answered copied; the fork told.
+func TestAsks_Answer(t *testing.T) {
+	dir := t.TempDir()
+	a := OpenAsks(DirState(dir), dir)
+	doc := filepath.Join(dir, "draft.md")
+	if err := os.WriteFile(doc, []byte("v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := a.Put("alice", proto.StepAsk{Session: "s1", Step: "3", Kind: proto.AskApprove, Question: "ok?", Doc: doc, DocText: "v1"})
+	r, _ := a.Get("alice", k.ID)
+	yes := true
+	fail := writerFunc(func(string, ...proto.Command) error { return errors.New("gone") })
+	if _, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{Writer: fail}); err == nil || !strings.Contains(err.Error(), "kept, answer again") {
+		t.Fatalf("not delivered: %v", err)
+	}
+	if _, ok := a.Get("alice", k.ID); !ok {
+		t.Fatal("kept")
+	}
+	if got, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes, Dry: true}, AnswerTo{Writer: fail}); err != nil || got.Sent != "step 3: you approved draft.md" {
+		t.Fatalf("dry: %+v %v", got, err)
+	}
+	var sent []proto.Command
+	var told string
+	r.Fork = "f1"
+	a.Update(k.ID, func(x *Rec) { x.Fork = "f1" })
+	planDir := filepath.Join(dir, "s1.plan")
+	got, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{
+		Writer:   writerFunc(func(s string, c ...proto.Command) error { sent = append(sent, c...); return nil }),
+		PlanDir:  func(string) string { return planDir },
+		TellFork: func(fork, text string) { told = fork + ": " + text },
+	})
+	if err != nil || !strings.HasPrefix(got.Sent, "step 3: you approved draft.md (the version answered: ") {
+		t.Fatalf("answered: %+v %v", got, err)
+	}
+	if len(sent) != 2 {
+		t.Fatalf("sent %d", len(sent))
+	}
+	ctl := sent[0].Payload.(*proto.ControlCmd)
+	var pa proto.PlanAnswerCtl
+	if ctl.ID != "plan-answer" || json.Unmarshal([]byte(ctl.Action), &pa) != nil || pa.Step != "3" || !strings.Contains(pa.Line, "): you approved draft.md") {
+		t.Fatalf("control: %+v", ctl)
+	}
+	if u := sent[1].Payload.(*proto.User); !strings.Contains(u.Content, "[plan ask] step 3") || !strings.Contains(u.Content, "The text as the person saw it:\n\nv1") {
+		t.Fatalf("message: %q", u.Content)
+	}
+	if !strings.HasPrefix(told, "f1: [ask discussion] The ask is closed") {
+		t.Fatalf("fork: %q", told)
+	}
+	if _, ok := a.Get("alice", k.ID); ok {
+		t.Fatal("gone once answered")
+	}
+	if _, err := os.Stat(filepath.Join(planDir, "answers", k.ID+"-r0-draft.md")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnswerWords(t *testing.T) {
+	ans := proto.StepAsk{Kind: proto.AskAnswer, Options: []proto.StepAskOption{{Label: "A"}, {Label: "B"}}}
+	if w, err := AnswerWords(ans, proto.PlanAnswer{Choice: "B", Note: "fine"}); err != nil || w != `you chose "B", and wrote: fine` {
+		t.Fatalf("%q %v", w, err)
+	}
+	if _, err := AnswerWords(ans, proto.PlanAnswer{Choice: "C"}); err == nil {
+		t.Fatal("not an option")
+	}
+	no := false
+	if _, err := AnswerWords(proto.StepAsk{Kind: proto.AskApprove, Doc: "d.md"}, proto.PlanAnswer{Approve: &no}); err == nil {
+		t.Fatal("changes need a note")
+	}
+	p := 1
+	if w, _ := AnswerWords(proto.StepAsk{Kind: proto.AskChoose, Picks: []string{"/a.png", "/b.png"}, Rev: 2}, proto.PlanAnswer{Pick: &p}); w != "you chose image 2 of 2 (revision 2), b.png" {
+		t.Fatalf("%q", w)
+	}
+}
+
+// ── owners and tasks ───────────────────────────────────────────────────
+
+func TestOwners_SpawnPieces(t *testing.T) {
+	tv := func(n string) bool { return n == "--model" || n == "--docker" }
+	args := OwnerArgs([]string{"--docker", "img:1", "--data=zdr", "--model", "m1", "--url=u"}, []string{"--profile", "secure"}, tv)
+	if !slices.Equal(args, []string{"--profile", "secure", "--docker", "img:1", "--data=zdr", "--model", "m1", "--url=u"}) {
+		t.Fatalf("args %q", args)
+	}
+	if a := OwnerArgs([]string{"--model", "m1"}, []string{"--model", "m2"}, tv); !slices.Equal(a, []string{"--model", "m2"}) {
+		t.Fatalf("named model: %q", a)
+	}
+	if !Worktree([]string{"--worktree"}) || Worktree(nil) {
+		t.Fatal("worktree")
+	}
+	for _, bad := range []*proto.PlanSpawnReq{nil, {Folder: "/x"}, {Text: "x"}, {Text: "x", Folder: "/x", Budget: ptr(-1.0)}} {
+		if CheckSpawn(bad) == nil {
+			t.Fatalf("%+v", bad)
+		}
+	}
+	cmds := StartCommands(OwnerControl{By: "s1", ByName: "dun:1", Task: TaskStep}, "# Plan: x\n", "plan turns 20")
+	var ids []string
+	for _, c := range cmds {
+		switch p := c.Payload.(type) {
+		case *proto.ControlCmd:
+			ids = append(ids, p.ID)
+		case *proto.User:
+			ids = append(ids, p.Content)
+		}
+	}
+	if !slices.Equal(ids, []string{"plan-owner", "plan-import", "until", Kickoff(true)}) || !strings.Contains(ids[3], "[task owner]") {
+		t.Fatalf("%q", ids)
+	}
+	if text, ok := QueuedPlan(cmds); !ok || text != "# Plan: x\n" {
+		t.Fatalf("queued plan %q", text)
+	}
+	if OwnerTurns(1) != 20 || OwnerTurns(12) != 48 || OwnerTurns(100) != 200 {
+		t.Fatal("turns")
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+type wakeFunc func(principal, to, from, text string) error
+
+func (f wakeFunc) WakeSession(p, to, from, text string) error { return f(p, to, from, text) }
+
+func TestReport(t *testing.T) {
+	var got string
+	w := wakeFunc(func(p, to, from, text string) error { got = p + " " + to + " " + from + " " + text; return nil })
+	if _, err := Report(w, "alice", "o1", "", "x"); err == nil || !strings.Contains(err.Error(), "not spawned") {
+		t.Fatalf("%v", err)
+	}
+	if _, err := Report(w, "alice", "o1", "s1", " "); err == nil {
+		t.Fatal("nothing to say")
+	}
+	if to, err := Report(w, "alice", "o1", Person, "done"); err != nil || to != Person || got != "" {
+		t.Fatalf("the person: %q %v %q", to, err, got)
+	}
+	if to, err := Report(w, "alice", "o1", "s1", "done"); err != nil || to != "s1" || got != "alice s1 o1 done" {
+		t.Fatalf("a session: %q %v %q", to, err, got)
+	}
+}
+
+// A task's plan, and its ratchet on a real plansvc.Service: a done-when
+// with a command is the close's check; one with none closes only once the
+// person approved.
+func TestTask_PlanAndRatchet(t *testing.T) {
+	if _, err := TaskPlan(TaskSpec{}); err == nil {
+		t.Fatal("no title")
+	}
+	text, err := TaskPlan(TaskSpec{Title: "Answer the vendor", Context: "Their email is in mail.txt."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &plansvc.Service{Store: &plansvc.MapStore{}, Guard: Guard(func(plan string) string {
+		if plan == "t1" {
+			return TaskStep
+		}
+		return ""
+	})}
+	ctx := context.Background()
+	if _, err := svc.Import(ctx, "t1", "owner", text, false); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := svc.Store.Load(ctx, "t1")
+	n := d.Graph.Get(TaskStep)
+	if d.Graph.Goal != "Answer the vendor" || n == nil || n.DoneWhen != DefaultDoneWhen || !strings.Contains(n.Details, "mail.txt") {
+		t.Fatalf("plan: %+v %+v", d.Graph, n)
+	}
+	close := func() error {
+		_, err := svc.Verbs("t1", "owner", "close").SetStatus(ctx, plansvc.StatusArgs{ID: TaskStep, To: taskgraph.Done, Why: "replied"})
+		return err
+	}
+	if err := close(); err == nil || !strings.Contains(err.Error(), "the person judges it") {
+		t.Fatalf("unapproved: %v", err)
+	}
+	// Asked for changes: still not approved.
+	if _, err := svc.Answer(ctx, "t1", TaskStep, `(asked "done?"): you asked for changes to account.md: shorter.`); err != nil {
+		t.Fatal(err)
+	}
+	if err := close(); err == nil {
+		t.Fatal("changes asked: not approved")
+	}
+	if _, err := svc.Answer(ctx, "t1", TaskStep, `(asked "done?"): you approved account.md.`); err != nil {
+		t.Fatal(err)
+	}
+	if err := close(); err != nil {
+		t.Fatalf("approved: %v", err)
+	}
+	// Another plan is not a task.
+	if _, err := svc.Import(ctx, "p1", "owner", text, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Verbs("p1", "owner", "close").SetStatus(ctx, plansvc.StatusArgs{ID: TaskStep, To: taskgraph.Done, Why: "x"}); err != nil {
+		t.Fatalf("not a task: %v", err)
+	}
+	// A done-when with a command: the ratchet leaves it to the check.
+	if Ratchet(&taskgraph.Node{ID: "1", DoneWhen: "`true` passes"}) != nil {
+		t.Fatal("a command's ratchet is the check")
+	}
+}
+
+func TestParseTaskNew(t *testing.T) {
+	o, ctx, err := ParseTaskNew([]string{"new", "Fix", "login", "--done-when", "`go test ./auth` passes", "--context=notes.md", "--budget", "$3", "--worktree"})
+	if err != nil || o.Title != "Fix login" || o.DoneWhen != "`go test ./auth` passes" || ctx != "notes.md" || o.Budget != "$3" || !o.Worktree {
+		t.Fatalf("%+v %q %v", o, ctx, err)
+	}
+	for _, bad := range [][]string{nil, {"old", "x"}, {"new"}, {"new", "x", "--nope"}, {"new", "x", "--folder"}} {
+		if _, _, err := ParseTaskNew(bad); err == nil {
+			t.Fatalf("%q", bad)
+		}
+	}
+}
+
+// ── the MCP surface and the prompt ─────────────────────────────────────
+
+type fakeTasks struct {
+	created CreateOpts
+	answer  proto.PlanAnswer
+}
+
+func (f *fakeTasks) CreateTask(_ context.Context, caller string, o CreateOpts) (string, error) {
+	f.created = o
+	return "created by " + caller, nil
+}
+
+func (f *fakeTasks) ListTasks(context.Context, string) (proto.PlanListing, error) {
+	sp := 0.5
+	return proto.PlanListing{Plans: []proto.OpenPlan{
+		{Session: "s1", Name: "a", Goal: "ship", Total: 2, Queued: true, Steps: []proto.OpenPlanStep{{ID: "1", Status: "todo", Title: "Build", DoneWhen: "`true`"}}},
+		{Session: "s2", Name: "b", Goal: "mail", Total: 1, Paused: PausedBudget, Spend: &sp, Budget: 2, Asks: 1},
+		{Session: "s3", Name: "c", Goal: "local", Total: 1, SpendUnknown: true},
+	}, Asks: []proto.StepAsk{{ID: "pa1", Session: "s2", Step: proto.BudgetStep, Kind: proto.AskAnswer, Question: "go on?",
+		Options: []proto.StepAskOption{{Label: "Add $2"}}}}}, nil
+}
+
+func (f *fakeTasks) AnswerTask(_ context.Context, _ string, p proto.PlanAnswer) (proto.PlanAnswered, error) {
+	f.answer = p
+	return proto.PlanAnswered{Sent: "the plan's budget: you chose \"Add $2\""}, nil
+}
+
+func TestMCP_TaskTools(t *testing.T) {
+	names := map[string]bool{}
+	for _, tl := range append(plansvc.Tools(), Tools()...) {
+		if names[tl.Name] {
+			t.Fatalf("two tools named %s", tl.Name)
+		}
+		names[tl.Name] = true
+		var schema map[string]any
+		if json.Unmarshal(tl.InputSchema, &schema) != nil || schema["type"] != "object" {
+			t.Fatalf("%s: %s", tl.Name, tl.InputSchema)
+		}
+	}
+	for _, n := range []string{"task_create", "task_show", "task_answer"} {
+		if !names[n] {
+			t.Fatalf("no %s", n)
+		}
+	}
+	h := &fakeTasks{}
+	ctx := context.Background()
+	if out, err := Call(ctx, h, "alice", "task_create", json.RawMessage(`{"title":"x","budget":"$1","worktree":true}`)); err != nil || out != "created by alice" ||
+		h.created.Title != "x" || h.created.Budget != "$1" || !h.created.Worktree {
+		t.Fatalf("%q %v %+v", out, err, h.created)
+	}
+	out, err := Call(ctx, h, "alice", "task_show", nil)
+	if err != nil || !strings.Contains(out, "s1 a: ship · 0 of 2 steps closed · queued") || !strings.Contains(out, "paused · $0.50 of $2 · 1 ask(s)") ||
+		!strings.Contains(out, "c: local · 0 of 1 steps closed · spend unknown") || !strings.Contains(out, "pa1 (step budget, answer): go on?") {
+		t.Fatalf("%s %v", out, err)
+	}
+	if out, err := Call(ctx, h, "alice", "task_show", json.RawMessage(`{"id":"s1"}`)); err != nil || !strings.Contains(out, "1 [todo] Build · done when: `true`") {
+		t.Fatalf("%s %v", out, err)
+	}
+	if _, err := Call(ctx, h, "alice", "task_show", json.RawMessage(`{"id":"zz"}`)); err == nil {
+		t.Fatal("no such task")
+	}
+	if out, err := Call(ctx, h, "alice", "task_answer", json.RawMessage(`{"id":"pa1","choice":"Add $2"}`)); err != nil || !strings.HasPrefix(out, "Sent: ") || h.answer.Choice != "Add $2" {
+		t.Fatalf("%q %v", out, err)
+	}
+	if _, err := Call(ctx, h, "alice", "plan_show", nil); !errors.Is(err, ErrNoTool) {
+		t.Fatalf("%v", err)
+	}
+}
+
+// One text: the MCP instructions are plansvc's strategies and the owner's
+// part; the system prompt's section is the same text in dunctl's words.
+func TestOwnerPrompt_IsTheInstructions(t *testing.T) {
+	if !strings.HasPrefix(Instructions, plansvc.Strategies) || !strings.HasSuffix(Instructions, OwnerStrategies) {
+		t.Fatal("instructions")
+	}
+	p := OwnerPrompt("s1", "dun:1", TaskStep)
+	if !strings.Contains(p, "# You own the task that is step 1") || !strings.Contains(p, "Spawned by session dun:1 (s1).") ||
+		!strings.Contains(p, DunctlWords.Replace(Instructions)) || strings.Contains(p, "plan_close") || !strings.Contains(p, "`dunctl plan close`") {
+		t.Fatalf("%s", p)
+	}
+	if p := OwnerPrompt(proto.PlanOwnerOf, "", ""); !strings.Contains(p, "Spawned by the person.") || !strings.Contains(p, "# You own this session's plan") {
+		t.Fatalf("%s", p)
+	}
+}

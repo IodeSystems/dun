@@ -33,7 +33,7 @@ import { setNavMode, useNavMode } from "./modes";
 import { NavFoot } from "./NavEnds";
 import { ProjectsView } from "../projects/ProjectsView";
 import "./nav.css";
-import { asksText, planName, progressText, usePlans, type Plan } from "../plans/plans";
+import { asksText, planName, progressText, runText, spendText, usePlans, type Plan } from "../plans/plans";
 import "../plans/plans.css";
 import "../projects/projects.css";
 import * as hostless from "../relay/app";
@@ -318,7 +318,8 @@ function Row({ icon, text, meta, tip, onClick, cls = "", label }: { icon: ReactN
 /** A plan: its folder and its goal's first words, its progress, and its open asks in the wait colour. */
 function PlanRow({ p, onOpen }: { p: Plan; onOpen: () => void }) {
   const n = planName(p);
-  const tip = [p.goal, `${p.closed} of ${p.total} steps`, p.asks ? asksText(p.asks) + " waiting on you" : "", p.host].filter(Boolean).join(" · ");
+  const run = runText(p);
+  const tip = [p.goal, `${p.closed} of ${p.total} steps`, run, spendText(p), p.asks ? asksText(p.asks) + " waiting on you" : "", p.host].filter(Boolean).join(" · ");
   return (
     <li>
       <button className="navB navPlan" onClick={onOpen} title={tip}>
@@ -328,6 +329,7 @@ function PlanRow({ p, onOpen }: { p: Plan; onOpen: () => void }) {
         </span>
         <span className="navM">
           {progressText(p)}
+          {run && " · " + run}
           {p.asks > 0 && <span className="navAsks"> · {asksText(p.asks)}</span>}
         </span>
       </button>

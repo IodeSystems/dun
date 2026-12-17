@@ -712,7 +712,11 @@ func (c *conn) handle(cmd proto.Command) {
 				return
 			}
 			ses.personEnded(cmd)
-			err = ses.send(stampAnswer(cmd, c.who))
+			if u, ok := cmd.Payload.(*proto.User); ok && automatic(u) {
+				err = ses.send(cmd) // a program's: a plan owner may queue it
+			} else {
+				err = ses.sendPerson(stampAnswer(cmd, c.who))
+			}
 		}
 		if a, ok := p.(*proto.AgentCmd); ok && err == nil {
 			c.countView(cmd.Session, a)

@@ -16,6 +16,7 @@ import (
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/tasksvc"
 )
 
 // The session's control socket (docs/sessions.md "Control socket"): the
@@ -300,6 +301,11 @@ type planParams struct {
 	Skills    []string `json:"skills"` // plan add: the step's skills field
 	Dry       bool     `json:"dry"`
 	Folder    string   `json:"folder"` // plan spawn: the owner's folder
+	Budget    string   `json:"budget"` // plan spawn: its spend budget ("$2"; 0 none)
+	Worktree  bool     `json:"worktree"`
+	// task create: its context's file, and its text (the file's, or stdin).
+	Context     string `json:"context"`
+	ContextText string `json:"context_text"`
 	// plan ask (planask.go): the options and their details, the one
 	// recommended, the document, the images, the kind.
 	Options   []string `json:"options"`
@@ -434,7 +440,15 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	}))
 	srv.Handle("plan.spawn", plan(func(h *Harness, p planParams) (string, error) {
 		// The model's: the originator is this session (planspawn.go).
-		return h.PlanSpawn(p.ctx, PlanSpawnOpts{Text: p.Text, Path: p.Path, Folder: p.Folder, Model: p.Model, Profile: p.Profile})
+		return h.PlanSpawn(p.ctx, PlanSpawnOpts{Text: p.Text, Path: p.Path, Folder: p.Folder, Model: p.Model, Profile: p.Profile,
+			Budget: p.Budget, Worktree: p.Worktree})
+	}))
+	srv.Handle("task.create", plan(func(h *Harness, p planParams) (string, error) {
+		// The model's: the originator is this session; the context file
+		// was read on the caller's side (ReadFile).
+		return h.TaskCreate(p.ctx, TaskCreateOpts{CreateOpts: tasksvc.CreateOpts{
+			TaskSpec: tasksvc.TaskSpec{Title: p.Title, DoneWhen: p.DoneWhen, Context: p.ContextText},
+			Folder:   p.Folder, Model: p.Model, Budget: p.Budget, Profile: p.Profile, Worktree: p.Worktree}})
 	}))
 	planAsk := plan(func(h *Harness, p planParams) (string, error) {
 		// The person's answer comes later, as a message: the turn goes on (planask.go).

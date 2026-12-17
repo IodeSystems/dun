@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -27,7 +28,7 @@ var spawnTimeout = 2 * time.Minute
 // SpawnOwner asks dund for a session that owns req's plan.
 func (p *peerLink) SpawnOwner(ctx context.Context, req harness.PlanSpawnRequest) (harness.PlanSpawned, error) {
 	rep, err := p.callFor(ctx, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{
-		Text: req.Text, Folder: req.Folder, Args: req.Args, Until: req.Until, Max: req.Max, Person: req.Person}}, spawnTimeout)
+		Text: req.Text, Folder: req.Folder, Args: req.Args, Until: req.Until, Budget: req.Budget, Person: req.Person, Task: req.Task}}, spawnTimeout)
 	if err != nil {
 		return harness.PlanSpawned{}, err
 	}
@@ -35,7 +36,7 @@ func (p *peerLink) SpawnOwner(ctx context.Context, req harness.PlanSpawnRequest)
 		return harness.PlanSpawned{}, errors.New("dund answered without a session (an older dund? restart it: /upgrade)")
 	}
 	p.em.emit(&proto.Notification{Kind: "plan", Text: "plan: spawned " + rep.Name + " to own a plan"})
-	return harness.PlanSpawned{ID: rep.ID, Name: rep.Name}, nil
+	return harness.PlanSpawned{ID: rep.ID, Name: rep.Name, Note: rep.Sent}, nil
 }
 
 // ReportOwner sends text to the session that spawned this one, through
@@ -59,14 +60,11 @@ func (p *peerLink) ReportOwner(ctx context.Context, text string) (string, error)
 // planOwnerCmd is the control command plan-owner, dund's as it spawns
 // the session: {"by": "<session id|you>", "by_name": "<name>"}.
 func planOwnerCmd(h *harness.Harness, action string) string {
-	var p struct {
-		By     string `json:"by"`
-		ByName string `json:"by_name"`
-	}
+	var p tasksvc.OwnerControl
 	if err := json.Unmarshal([]byte(action), &p); err != nil {
 		return "plan-owner: the action is not JSON: " + err.Error()
 	}
-	if err := h.SetPlanOwner(p.By, p.ByName); err != nil {
+	if err := h.SetPlanOwner(p.By, p.ByName, p.Task); err != nil {
 		return err.Error()
 	}
 	who := p.ByName

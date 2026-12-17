@@ -388,9 +388,9 @@ func (s *Service) holdGen() (bool, int64) {
 
 // deliverQueued sends the held automatic messages in order and returns the
 // ones not delivered, from the first that failed: kept for the next try.
-func (s *session) deliverQueued(queued []string) []string {
-	for i, m := range queued {
-		if err := s.send(proto.NewCommand("", &proto.User{Content: m, Auto: true})); err != nil {
+func (s *session) deliverQueued(queued []proto.Command) []proto.Command {
+	for i, c := range queued {
+		if err := s.send(c); err != nil {
 			log.Printf("dund: could not deliver a held message to %s: %v", s.id, err)
 			return queued[i:]
 		}
@@ -398,8 +398,30 @@ func (s *session) deliverQueued(queued []string) []string {
 	return nil
 }
 
+// queuedOut is the queue as the registry keeps it: as Queued when it is
+// only automatic messages (what an older dund reads), else as Held.
+func queuedOut(cs []proto.Command) (msgs []string, held []proto.Command) {
+	for _, c := range cs {
+		u, ok := c.Payload.(*proto.User)
+		if !ok || !u.Auto || len(u.Images) > 0 {
+			return nil, slices.Clone(cs)
+		}
+		msgs = append(msgs, u.Content)
+	}
+	return msgs, nil
+}
+
+// queuedIn is the queue from the registry's Queued and Held.
+func queuedIn(msgs []string, held []proto.Command) []proto.Command {
+	var out []proto.Command
+	for _, m := range msgs {
+		out = append(out, proto.NewCommand("", &proto.User{Content: m, Auto: true}))
+	}
+	return append(out, held...)
+}
+
 // keepQueued puts undelivered messages back ahead of any queued since.
-func (s *session) keepQueued(left []string) {
+func (s *session) keepQueued(left []proto.Command) {
 	s.actMu.Lock()
 	s.queued = append(slices.Clone(left), s.queued...)
 	s.actMu.Unlock()
@@ -419,7 +441,7 @@ func (s *Service) queueIfUpgrading(ses *session, c proto.Command) (bool, error) 
 		return false, nil
 	}
 	ses.actMu.Lock()
-	ses.queued = append(ses.queued, u.Content)
+	ses.queued = append(ses.queued, proto.NewCommand("", &proto.User{Content: u.Content, Auto: true}))
 	ses.actMu.Unlock()
 	if err := s.saveRegistry(); err != nil {
 		ses.actMu.Lock()

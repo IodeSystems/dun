@@ -14,9 +14,12 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -38,21 +41,27 @@ import (
 // The spawn is the spawner's: the owner runs at the spawner's isolation
 // profile or a stricter one, never a looser one (a model action can only
 // narrow; the person widens a session through the gateway's confirmation,
-// not here), and at most agents.owners owners of one originator are open
-// at once.
+// not here). Open plans have no cap: dund runs at most plans.running
+// owners at once and queues the rest (dund planslots.go), and pauses a plan
+// whose spend reaches its budget (--budget, else plans.budget).
 
 // PlanSpawnRequest is what the engine asks dund for (proto.PlanSpawnReq).
 type PlanSpawnRequest struct {
 	Text, Folder string
 	Args         []string
 	Until        string
-	Max          int
-	Person       bool
+	// Budget is the plan's spend budget in USD: nil, dund's plans.budget;
+	// 0, none.
+	Budget *float64
+	Person bool
+	// Task is the task's step when the owner owns a task (TaskCreate).
+	Task string
 }
 
-// PlanSpawned is the owner dund started.
+// PlanSpawned is the owner dund started; Note is dund's word on its run
+// ("queued: 3 plan owners are running (plans.running 3)"; the budget).
 type PlanSpawned struct {
-	ID, Name string
+	ID, Name, Note string
 }
 
 // PlanOwnerLink is a PeerLink that starts plan owners and carries an
@@ -66,20 +75,17 @@ type PlanOwnerLink interface {
 }
 
 // PlanSpawnOpts is one spawn: the plan (Text, or Path read here), and
-// the owner's folder, model and isolation profile. Person: the person
-// typed it (/plan spawn).
+// the owner's folder, model and isolation profile; Budget its spend budget
+// as written ("$2", "2.50", "0" none; "" dund's default); Worktree: it
+// works in a git worktree of its own (--worktree), so another owner in
+// its folder does not wait for it. Person: the person typed it (/plan
+// spawn).
 type PlanSpawnOpts struct {
-	Text, Path, Folder, Model, Profile string
-	Person                             bool
+	Text, Path, Folder, Model, Profile, Budget string
+	Worktree, Person                           bool
+	// Task: the plan is a task's (TaskCreate), its step this one.
+	Task string
 }
-
-// untilPerStep is the /until turns an owner gets per step (at least
-// untilDefaultCap, at most untilOwnerMax): a plan of 12 steps needs more
-// than 20 turns, and the stall stop ends a run that goes nowhere first.
-const (
-	untilPerStep  = 4
-	untilOwnerMax = 200
-)
 
 // PlanSpawn starts a session that owns the plan.
 func (h *Harness) PlanSpawn(ctx context.Context, o PlanSpawnOpts) (string, error) {
@@ -135,9 +141,16 @@ func (h *Harness) PlanSpawn(ctx context.Context, o PlanSpawnOpts) (string, error
 	if !isoprofile.IsNone(box) {
 		args = append(args, "--profile", isoprofile.Ref(box))
 	}
-	turns := min(max(untilDefaultCap, untilPerStep*len(g.Nodes)), untilOwnerMax)
+	if o.Worktree {
+		args = append(args, "--worktree")
+	}
+	budget, err := tasksvc.ParseBudget(o.Budget)
+	if err != nil {
+		return "", fmt.Errorf("plan spawn: %w", err)
+	}
+	turns := tasksvc.OwnerTurns(len(g.Nodes))
 	got, err := link.SpawnOwner(ctx, PlanSpawnRequest{Text: text, Folder: folder, Args: args,
-		Until: fmt.Sprintf("plan turns %d", turns), Max: h.ownersMax(), Person: o.Person})
+		Until: tasksvc.OwnerUntil(len(g.Nodes)), Budget: budget, Person: o.Person, Task: o.Task})
 	if err != nil {
 		return "", fmt.Errorf("plan spawn: %w", err)
 	}
@@ -149,13 +162,76 @@ func (h *Harness) PlanSpawn(ctx context.Context, o PlanSpawnOpts) (string, error
 	if o.Person {
 		who = "you"
 	}
-	return fmt.Sprintf("Spawned session %s (%s) in %s to own the plan %q (%d steps), isolation profile %s, running /until plan (up to %d turns). "+
+	if o.Task != "" {
+		return tasksvc.CreatedText(got.Name, got.ID, folder, goal, who, got.Note), nil
+	}
+	out := fmt.Sprintf("Spawned session %s (%s) in %s to own the plan %q (%d steps), isolation profile %s, running /until plan (up to %d turns). "+
 		"It closes its own steps as their checks pass, and tells %s when the plan is done, when a step is blocked on someone, or when its run stops short.",
-		got.Name, got.ID, folder, goal, len(g.Nodes), isoprofile.Name(box), turns, who), nil
+		got.Name, got.ID, folder, goal, len(g.Nodes), isoprofile.Name(box), turns, who)
+	if got.Note != "" {
+		out += " " + got.Note
+	}
+	return out, nil
 }
 
-// ownersMax is agents.owners: plan owners of one originator open at once.
-func (h *Harness) ownersMax() int { return max(h.nudgeKnob(nudgeAgents, "owners"), 1) }
+// PlanKnobs is the plans limit as dund reads it (dund planslots.go): the
+// owners run at once (at least 1) and the default budget in USD (0 none),
+// from config.json's nudges and the env.
+func PlanKnobs(file map[string]dunconfig.NudgeSetting, getenv func(string) string) (running int, budget float64) {
+	d, _ := nudgeDef(nudgePlans)
+	st := ResolveNudge(d, NudgeInput{File: file, Getenv: getenv})
+	return max(st.Knob("running"), 1), float64(st.Knob("budget")) / 100
+}
+
+// TaskCreateOpts is one task create: the task and its owner's options
+// (tasksvc.CreateOpts), the context's file (read here, relative to the
+// workspace; its text goes into the step's body), and Person: the person
+// typed it (/task new).
+type TaskCreateOpts struct {
+	tasksvc.CreateOpts
+	ContextPath string
+	Person      bool
+}
+
+// TaskCreate starts a session that owns a task: a one-goal plan
+// (tasksvc.TaskPlan) spawned as PlanSpawn spawns one, its step the task.
+func (h *Harness) TaskCreate(ctx context.Context, o TaskCreateOpts) (string, error) {
+	if p := strings.TrimSpace(o.ContextPath); p != "" && p != "-" {
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(h.cfg.Workspace, p)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return "", fmt.Errorf("task create: --context: %w", err)
+		}
+		o.Context = string(b)
+	}
+	text, err := tasksvc.TaskPlan(o.TaskSpec)
+	if err != nil {
+		return "", err
+	}
+	out, err := h.PlanSpawn(ctx, PlanSpawnOpts{Text: text, Folder: o.Folder, Model: o.Model, Profile: o.Profile,
+		Budget: o.Budget, Worktree: o.Worktree, Person: o.Person, Task: tasksvc.TaskStep})
+	if err != nil {
+		return "", errors.New(strings.Replace(err.Error(), "plan spawn:", "task create:", 1))
+	}
+	return out, nil
+}
+
+// TaskCmd is the person's `/task new "<title>" [--done-when …] [--context
+// <file>] [--folder <dir>] [--model <m>] [--budget <$>] [--profile <p>]
+// [--worktree]`: the originator is the person ("you").
+func (h *Harness) TaskCmd(ctx context.Context, args string) (string, error) {
+	words, err := textfmt.SplitWords(args)
+	if err != nil {
+		return "", fmt.Errorf("%v\n%s", err, tasksvc.TaskUsage)
+	}
+	o, ctxFile, err := tasksvc.ParseTaskNew(words)
+	if err != nil {
+		return "", err
+	}
+	return h.TaskCreate(ctx, TaskCreateOpts{CreateOpts: o, ContextPath: ctxFile, Person: true})
+}
 
 // spawnBox is the owner's isolation profile: the spawner's, or asked when
 // that is stricter. A looser one is refused: spawning is never a way to
@@ -181,8 +257,11 @@ func spawnBox(spawner isoprofile.Stamp, asked string) (isoprofile.Stamp, error) 
 // planOwnerState is the owner's sidecar (<session>.owner.json): who
 // spawned it, and the words already sent, by key.
 type planOwnerState struct {
-	By       string   `json:"by"`
-	ByName   string   `json:"by_name,omitempty"`
+	By     string `json:"by"`
+	ByName string `json:"by_name,omitempty"`
+	// Task is the task's step when it owns a task (tasksvc.TaskStep): its
+	// close is held to the task's ratchet (tasksvc.Ratchet).
+	Task     string   `json:"task,omitempty"`
 	Reported []string `json:"reported,omitempty"`
 }
 
@@ -228,24 +307,57 @@ func (h *Harness) ownerSaveLocked() {
 }
 
 // SetPlanOwner records that this session owns its plan for by (a session
-// id, or proto.PlanOwnerOf for the person), named byName: dund's control
-// plan-owner, sent once as it spawns the session.
-func (h *Harness) SetPlanOwner(by, byName string) error {
+// id, or proto.PlanOwnerOf for the person), named byName, and the task's
+// step when it owns a task: dund's control plan-owner, sent once as it
+// spawns the session. The system prompt gets the owner's section then
+// (ownerSection), once: the same control again changes nothing.
+func (h *Harness) SetPlanOwner(by, byName, task string) error {
 	by = strings.TrimSpace(by)
 	if by == "" {
 		return errors.New("plan-owner: no originator")
 	}
 	r := h.root()
 	r.owner.mu.Lock()
-	defer r.owner.mu.Unlock()
 	st := r.ownerLocked()
+	changed := st == nil || st.By != by || st.ByName != byName || st.Task != task
 	if st == nil || st.By != by {
 		st = &planOwnerState{By: by}
 		r.owner.st = st
 	}
-	st.ByName = byName
+	st.ByName, st.Task = byName, task
 	r.ownerSaveLocked()
+	r.owner.mu.Unlock()
+	if changed {
+		r.applyTools() // the prompt's owner section (profiles.go system)
+	}
 	return nil
+}
+
+// ownerSection is the system prompt's section for a session that owns a
+// plan or a task (tasksvc.OwnerPrompt: the MCP instructions' text), ""
+// for any other. Root only.
+func (h *Harness) ownerSection() string {
+	if h.isChild() {
+		return ""
+	}
+	h.owner.mu.Lock()
+	defer h.owner.mu.Unlock()
+	st := h.ownerLocked()
+	if st == nil {
+		return ""
+	}
+	return tasksvc.OwnerPrompt(st.By, st.ByName, st.Task)
+}
+
+// ownerTask is the task's step when this session owns a task ("" none).
+func (h *Harness) ownerTask() string {
+	r := h.root()
+	r.owner.mu.Lock()
+	defer r.owner.mu.Unlock()
+	if st := r.ownerLocked(); st != nil {
+		return st.Task
+	}
+	return ""
 }
 
 // PlanOwnerOf is who spawned this session to own its plan ("" none), and
@@ -488,6 +600,11 @@ func (h *Harness) PlanSpawnCmd(ctx context.Context, args string) (string, error)
 		name, val, eq := strings.Cut(f[i], "=")
 		var dst *string
 		switch name {
+		case "--worktree":
+			o.Worktree = true
+			continue
+		case "--budget":
+			dst = &o.Budget
 		case "--folder":
 			dst = &o.Folder
 		case "--model":
@@ -516,4 +633,4 @@ func (h *Harness) PlanSpawnCmd(ctx context.Context, args string) (string, error)
 	return h.PlanSpawn(ctx, o)
 }
 
-const planSpawnUsage = "usage: /plan spawn <plan.md> [--folder <dir>] [--model <model>] [--profile <isolation profile>]"
+const planSpawnUsage = "usage: /plan spawn <plan.md> [--folder <dir>] [--model <model>] [--profile <isolation profile>] [--budget <$>] [--worktree]"

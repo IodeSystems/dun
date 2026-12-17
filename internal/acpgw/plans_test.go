@@ -84,8 +84,10 @@ func TestPlansRoutes(t *testing.T) {
 	if err := os.WriteFile(outside, tinyPNG, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	spent := 0.5
 	l := proto.PlanListing{
 		Plans: []proto.OpenPlan{{Session: "d-own", Name: "site · hero", Workspace: root, Goal: "launch", Closed: 1, Total: 3, Asks: 1,
+			Queued: true, Paused: "budget", Spend: &spent, Budget: 2, SpendUnknown: true,
 			Steps: []proto.OpenPlanStep{{ID: "1", Title: "Hero", Status: "blocked", BlockedBy: "you", Ask: proto.AskChoose, DoneWhen: "`true`", Files: []string{"a.png"}}}}},
 		Asks: []proto.StepAsk{
 			{ID: "pa1", Session: "d-own", Step: "1", Kind: proto.AskChoose, Question: "Which?", Why: "a is calmer", Picks: []string{img, outside}, Roots: []string{root},
@@ -112,6 +114,10 @@ func TestPlansRoutes(t *testing.T) {
 	}
 	if len(got.Plans) != 1 || got.Plans[0].Steps[0].DoneWhen != "`true`" || len(got.Plans[0].Steps[0].Files) != 1 {
 		t.Fatalf("plans: %s", b)
+	}
+	// The owner's run passes through: queued, paused, the spend.
+	if p := got.Plans[0]; !p.Queued || p.Paused != "budget" || p.Spend == nil || *p.Spend != 0.5 || p.Budget != 2 || !p.SpendUnknown {
+		t.Fatalf("the run: %s", b)
 	}
 	a := got.Asks[0]
 	if a.Why != "a is calmer" || a.Rev != 2 || len(a.OriginalPicks) != 1 || a.Fork == nil || a.Fork.SessionID != "d-fork" || a.Fork.Cwd != "/dund/asks/pa1" {

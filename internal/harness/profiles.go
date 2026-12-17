@@ -223,6 +223,10 @@ func (h *Harness) system() string {
 		sys = h.core(systemHead+flowAsk+systemTail, false)
 	}
 	sys += h.watchLines()
+	// A plan or task owner's purpose and strategies: fixed from the spawn
+	// on, so the prefix stays cache-stable and a compaction cannot drop it
+	// (planspawn.go ownerSection).
+	sys += h.ownerSection()
 	if h.conductOn() {
 		sys += systemConduct
 	}

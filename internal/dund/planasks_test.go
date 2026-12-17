@@ -129,7 +129,7 @@ func TestPlanAsk_KeptListedAnswered(t *testing.T) {
 	if err := svc2.Forget(alice, a1); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(svc2.asks.all()); n != 0 {
+	if n := len(svc2.asks.All()); n != 0 {
 		t.Fatalf("a forgotten session's asks: %d", n)
 	}
 }

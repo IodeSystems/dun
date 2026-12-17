@@ -59,6 +59,15 @@ export interface Plan extends PlanSession {
   /** The originator, when it is a session dund still has. */
   origin?: PlanSession;
   steps: PlanStep[];
+  /** Its owner waits for a running slot (plans.running), or for another owner in its folder. */
+  queued?: boolean;
+  /** "budget": paused at its spend budget, an ask open; "stopped": the person stopped it there. */
+  paused?: string;
+  /** Its spend in USD as the gateway reported it, against its budget (0: none). */
+  spend?: number;
+  budget?: number;
+  /** Calls were made and none reported a cost: the budget cannot trip. */
+  spendUnknown?: boolean;
 }
 
 export interface AskOption {
@@ -134,7 +143,29 @@ export function toPlan(host: string, r: any): Plan | undefined {
   const p: Plan = { ...s, host, session: r.session, goal: str(r.goal) ?? "", closed: num(r.closed), total: num(r.total) || steps.length, asks: num(r.asks), spawnedBy: str(r.spawnedBy) ?? "", steps };
   const o = toSession(r.origin);
   if (o) p.origin = o;
+  if (r.queued === true) p.queued = true;
+  if (str(r.paused)) p.paused = r.paused;
+  if (typeof r.spend === "number" && Number.isFinite(r.spend)) p.spend = r.spend;
+  if (num(r.budget) > 0) p.budget = num(r.budget);
+  if (r.spendUnknown === true) p.spendUnknown = true;
   return p;
+}
+
+/** A plan's run in plain words: "queued", "paused" (or "stopped"), "spend unknown"; "" running with nothing to say. */
+export function runText(p: Pick<Plan, "queued" | "paused" | "spend" | "spendUnknown">): string {
+  const w: string[] = [];
+  if (p.paused === "stopped") w.push("stopped");
+  else if (p.paused) w.push("paused");
+  else if (p.queued) w.push("queued");
+  if (p.spendUnknown && p.spend === undefined) w.push("spend unknown");
+  return w.join(" · ");
+}
+
+/** A plan's spend against its budget, for a tooltip: "$0.42 of $2"; "" none reported. */
+export function spendText(p: Pick<Plan, "spend" | "budget">): string {
+  if (p.spend === undefined) return "";
+  const usd = (v: number) => "$" + (Number.isInteger(v) ? String(v) : v.toFixed(2));
+  return p.budget ? `${usd(p.spend)} of ${usd(p.budget)}` : usd(p.spend);
 }
 
 /** A /plans ask row of host's, checked; undefined when it lacks what answering needs. */

@@ -18,7 +18,7 @@ import { setFavoritesForTest } from "../nav/favorites";
 import { SessionTile } from "../tiles/SessionTile";
 import { PlansWin } from "./PlansWin";
 import { lineDiff, setDiff } from "../artifact/diff";
-import { answerBody, asksFrom, filePath, markOf, progressText, resetPlansForTest, setPlansForTest, sortPlans, stateOf, toAsk, toPlan, type PlanStep } from "./plans";
+import { answerBody, asksFrom, filePath, markOf, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, type PlanStep } from "./plans";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -102,6 +102,17 @@ describe("the steps", () => {
     expect(stateOf(step("3", "doing", { owner: "child 2" }), steps)).toBe("child 2");
   });
 
+  it("reads the run's fields, and words them", () => {
+    const p = toPlan("hz", { ...planRow, queued: true, paused: "", spend: 0.42, budget: 2, spendUnknown: false })!;
+    expect([p.queued, p.paused, p.spend, p.budget, p.spendUnknown]).toEqual([true, undefined, 0.42, 2, undefined]);
+    expect(runText(p)).toBe("queued");
+    expect(spendText(p)).toBe("$0.42 of $2");
+    expect(runText({ paused: "stopped", queued: true })).toBe("stopped");
+    expect(runText({ spendUnknown: true })).toBe("spend unknown");
+    expect(runText({ spendUnknown: true, spend: 1 })).toBe("");
+    expect(spendText({})).toBe("");
+  });
+
   it("reads rows defensively, and sorts plans with asks first", () => {
     expect(toPlan("hz", { goal: "x" })).toBeUndefined();
     expect(toAsk("hz", { id: "a" })).toBeUndefined();
@@ -169,6 +180,14 @@ describe("the side bar", () => {
     expect(winTitle(w, "hz")).toBe("site Launch the beta");
   });
 
+  it("says a plan's run in plain words: queued, paused, spend unknown", () => {
+    setPlansForTest("hz", { plans: [{ ...planRow, asks: 0, queued: true, spendUnknown: true }], asks: [] });
+    act(() => root.render(<SideNav variant="rail" />));
+    const row = host.querySelector('[data-sec="plans"] .navPlan')!;
+    expect(row.querySelector(".navM")!.textContent).toBe("4/9 · queued · spend unknown");
+    expect(row.querySelector(".navAsks")).toBeNull();
+  });
+
   it("shows neither section with no plans", () => {
     act(() => root.render(<SideNav variant="rail" />));
     expect(host.querySelector('[data-sec="asks"]')).toBeNull();
@@ -189,6 +208,13 @@ describe("the plan view", () => {
       ["…", "waiting on hz admin"],
       ["○", "needs 6"],
     ]);
+  });
+
+  it("says the run after the originator, the spend in its tooltip", () => {
+    setPlansForTest("hz", { plans: [{ ...planRow, paused: "budget", spend: 2.5, budget: 2 }], asks: [] });
+    act(() => root.render(<PlansWin view={{ host: "hz", session: "d1" }} />));
+    expect(host.querySelector(".plMeta")!.textContent).toMatch(/· from dun · coordinator · paused$/);
+    expect(host.querySelector(".plMeta span[title]")!.getAttribute("title")).toBe("$2.50 of $2");
   });
 
   it("says you when the person spawned it", () => {
