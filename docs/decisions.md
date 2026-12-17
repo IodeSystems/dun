@@ -8744,7 +8744,6 @@ What was left to choose:
 - **Not asked:** `session/fork` of such a session (its data went at the
   start) and the gateway's own rebuild of an ended one.
 
-
 ## Plan owners close their own plans (Carl 2026-12-16)
 
 aw4 i_1ma0rwrba00jpkcfb2j31h: Carl wants many plans, each owned by a
