@@ -1,0 +1,68 @@
+package acpgw
+
+// Restarting a dun session's engine from the desk (Carl 2026-12-17: a
+// turn stuck on a lost question, and the only way out was ps and kill;
+// docs/dun-acp.md "Restarting a session's engine").
+//
+//	→ _dunacp/session/restart_engine {sessionId}
+//	← {restarted: true}   or an error: why not
+//
+// The gateway runs the host's `dun session <id> restart` with the agent's
+// command and environment, as it runs `dun sessions` (dundsessions.go): it
+// links none of dun's session code. dund stops the engine with the
+// engine's own stop (an open question is suspended, and the new engine
+// asks it again with the same ask id), kills one that does not stop after
+// a bound, and starts it again on the same conversation. The session's
+// `dun acp` stays attached to dund through it; the desk reloads the
+// session when the answer comes.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+const methodRestartEngine = "_dunacp/session/restart_engine"
+
+// restartTimeout bounds the restart: dund's stop waits for the engine,
+// then kills it.
+var restartTimeout = 90 * time.Second
+
+// restartEngine answers _dunacp/session/restart_engine for desk c. It
+// takes a.mu itself.
+func (s *Server) restartEngine(a *Agent, c peer, id json.RawMessage, sid string) {
+	if !s.isDunAgent(a) {
+		c.send(errorResponse(id, codeInvalidParams, a.Name+" is not dun: only a dun session's engine is restarted here"))
+		return
+	}
+	a.mu.Lock()
+	as := sid
+	if gs := a.sessions[sid]; gs != nil && gs.agentID != "" {
+		as = gs.agentID
+	}
+	command := a.cfg.Command
+	env := cleanEnv(os.Environ())
+	for k, v := range a.cfg.Env {
+		env = append(env, k+"="+v)
+	}
+	a.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), restartTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, command, "session", as, "restart")
+	cmd.Env, cmd.Dir = env, "/"
+	if _, err := cmd.Output(); err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
+			err = errors.New(strings.TrimSpace(lastLine(strings.TrimSpace(string(ee.Stderr)))))
+		}
+		s.Logf("dun-acp: %s: restart of %s: %v", a.Name, as, err)
+		c.send(errorResponse(id, codeInvalidParams, err.Error()))
+		return
+	}
+	s.Logf("dun-acp: %s: restarted the engine of %s", a.Name, as)
+	c.send(response(id, map[string]bool{"restarted": true}))
+}

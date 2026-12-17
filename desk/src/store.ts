@@ -1835,6 +1835,34 @@ export async function closeSession(key: string, reason: Reason, note: string, re
   return true;
 }
 
+/** Whether session s runs on dun, whose engine Restart engine restarts (its host's agent says). */
+export function onDun(s: Pick<Session, "host" | "agent">, st = state): boolean {
+  return agentOn(hostInfo(s.host, st), s.agent)?.kind === "dun";
+}
+
+/**
+ * Restarts session key's engine (Restart engine…): the gateway runs the
+ * host's `dun session <id> restart` (internal/acpgw/restartengine.go); dund
+ * stops the engine, an open question suspended, and starts it again on the
+ * same conversation. Then the desk loads the session again. The error's
+ * words, or null.
+ */
+export async function restartEngine(key: string, stand?: Session): Promise<string | null> {
+  const s = state.sessions[key] ?? stand;
+  if (!s) return "The session is gone.";
+  try {
+    await conn(s.host, s.agent).request("_dunacp/session/restart_engine", { sessionId: s.id });
+  } catch (e) {
+    return (e as Error).message || "The engine did not restart.";
+  }
+  // Loaded again: the gateway replays it, and the new engine's state comes after.
+  if (state.sessions[key]) {
+    setSession(key, (v) => ({ ...v, connected: false }));
+    retryNow(key);
+  }
+  return null;
+}
+
 /**
  * Deletes session key for good (Delete…): its gateway removes its log and
  * its title, loop and archive, and ends it; the agent's own files (Claude

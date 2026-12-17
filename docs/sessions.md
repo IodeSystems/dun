@@ -747,6 +747,69 @@ different than agents here". Read only (`sessionctl.go`):
 Without dund there is no name, state or session list. None of it is in
 the system prompt; `dunctl --help` lists it.
 
+### Stopping, restarting, archiving and deleting sessions
+
+Carl (2026-12-17): a session was wedged on a lost `dunctl ask`, and the
+way out was grep, ps and kill; then "So many idle": some thirty engines
+nobody followed, and "why can't we control them with dun sessions?". One
+grammar: select sessions, then act (`cmd/dun/sessionsact.go`). Engines are
+stopped through dund, never by pid.
+
+A selection is session ids, unique id prefixes or "title words" (every
+word in its title or last request; several matches list the candidates
+and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
+
+- `dun session <sel> restart`: dund stops the engine with the engine's
+  own `stop` (`proto.RestartEngine`), kills it if it has not exited after
+  `stopGrace` (10s), and starts it again at once on the same flags and
+  conversation, whatever it was doing. A question open in a replayable
+  call (ask_user, an in-process `dunctl ask`) is suspended by the stop
+  and asked again by the new engine with the same ask id (`replay.go`);
+  its answer is the call's result. Clients stay attached: the log is the
+  session's, and the new engine's history comes as `HistoryRestart`. A
+  sub-agent's session runs in its parent's engine and is refused.
+- `dun session <sel> stop` (`proto.StopEngine`): the same stop; the
+  conversation is kept and the question is asked when it next starts.
+- `dun sessions stop <sel>`: those engines. `--idle`: every engine nothing
+  needs (`session.needs`: a client following it, a turn, question, job or
+  sub-agent, an /until run, a scheduled message, a plan it owns, persist),
+  every folder unless `--here`; dund decides, looking again at each
+  (`proto.PruneEngines`). `--here` or `--all` alone: every engine there,
+  busy and asking ones kept unless named. With no selection it refuses:
+  it never stops the machine by accident. `--prune` or `--archive` then
+  takes the same sessions.
+- `dun sessions prune <sel>`: deletes saved sessions (no engine): every
+  file named `<id>.*` beside the transcript, its saved output, its plan
+  directory (`harness.SessionPaths`), and dund's record (`forget`).
+  Without ids, `--older 30d` unless given. It cannot be undone.
+- `dun sessions archive <sel>`: moves the same files to
+  `~/.dun/sessions-archive/<date>/<project>/<id>/` with a `manifest.json`
+  of where each came from; dund forgets it. `dun sessions restore <id>`
+  puts them back (refused if a path exists again). `dun prune` lists the
+  archive by day (sessions, size, their dates), asks, deletes it; it never
+  touches anything outside the archive.
+- A session with a question waiting or plan steps open is pruned or
+  archived only when named, and the list says what is open. A session's
+  own worktree goes with it only when clean and its branch merged
+  (`WorktreeInfo.HoldsWork`); else it is kept and said.
+- A terminal gets y/N ("deletes N sessions; this cannot be undone");
+  `--yes` answers it and is needed off a terminal; `--dry-run` lists.
+
+`dun sessions` shows busy, asking, running (an engine, idle) and saved (no
+engine: dund's "stopped" and a file only are one to a person; `--json`
+keeps them apart), and ends with a count of this folder's and every
+folder's sessions and engines: "here: 3 (1 engine: 1 idle) · everywhere:
+145 sessions, 31 engines running (1 busy, 30 idle) — dun sessions --all".
+
+Why so many idle engines: an upgrade's restart leaves engines on the link
+running and the next dund adopts them; one of the old build was moved to a
+new engine at its next idle (`checkStale`), followed or not, so each update
+started a fresh engine for every idle session the old dund had and gave it
+a new idle clock (`idleStop`, 30 minutes). Now an adopted engine of
+another build that nothing needs is stopped instead; its next client
+starts it on the new build. A move a person asked for (`/upgrade now`, a
+model move) still moves.
+
 ### Asking the user
 
 `dunctl ask` (`internal/harness/askctl.go`) is ask_user's question from

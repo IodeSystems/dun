@@ -3902,6 +3902,25 @@ them (the grouping is its own change); the gateway gives what it needs:
   under `~/.claude`, and dun's session files, belong to the agent; the
   agent's own session list may still show the session.
 
+### Restarting a session's engine
+
+Carl (2026-12-17): a turn stuck on a lost question, and the only way out
+was ps and kill. In a dun session's ⋯ menu, **Restart engine…**, with a
+confirm in the row: "Stops this session's engine and starts it again; the
+conversation is kept, an open question is asked again." Cancel on the
+left, Restart on the right. Only a dun session has it (its host's agent
+says `kind: dun`).
+
+- `_dunacp/session/restart_engine {sessionId}` → `{restarted: true}` or an
+  error in dun's words, which stays in the row. The gateway runs the
+  host's `dun session <id> restart` with the agent's command and
+  environment, as it runs `dun sessions` (`restartengine.go`); dund does
+  the restart (docs/sessions.md "Stopping, restarting, archiving and
+  deleting sessions").
+- The session's `dun acp` stays attached to dund through it. When the
+  answer comes, the desk loads the session again (a reattach), and the
+  re-asked question shows as any open question does.
+
 ### The session review
 
 When Close… is ticked for review, the gateway starts a new session with

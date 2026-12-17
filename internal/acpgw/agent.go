@@ -860,7 +860,7 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		a.sessionWindow(c, m) // window.go: a page of the session's log
 		return
 	}
-	if (method == methodArchive || method == methodUnarchive || method == methodDelete) && a.sessionAct != nil {
+	if (method == methodArchive || method == methodUnarchive || method == methodDelete || method == methodRestartEngine) && a.sessionAct != nil {
 		a.sessionAct(c, m) // archive.go; on its own goroutine
 		return
 	}

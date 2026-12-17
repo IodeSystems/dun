@@ -228,6 +228,9 @@ button.navB:hover { background: var(--hover); }
 .navSessItem:hover .navCost, .navSessItem:focus-within .navCost { visibility: hidden; }
 .navSessItem.swiped .navActs, .navSessItem.dragging .navActs, .navSessItem.asking .navActs { display: none; }
 .navAsk { display: flex; flex-direction: column; gap: var(--sp-1); margin: 2px 0 var(--sp-1); padding: var(--sp-2) var(--sp-3); color: var(--text-2); }
+.navAskQ, .navAskErr { margin: 0; }
+.navAskErr { color: var(--bad); }
+.navAskBtns { display: flex; justify-content: space-between; gap: var(--sp-2); }
 .navClear { flex: 0 0 auto; padding: 1px 7px; border: 0; border-radius: var(--r-2); background: transparent; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; visibility: hidden; }
 .navClear:hover { color: var(--text); background: var(--hover); }
 .navSec:hover .navClear, .navSec:focus-within .navClear { visibility: visible; }
