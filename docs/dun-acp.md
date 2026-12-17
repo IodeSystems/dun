@@ -1609,6 +1609,19 @@ across hosts as it does sessions.
   would (`fromDesk`), and withdraws it from every desk that has it
   (`$/cancel_request`). It lives as long as the request: the agent waits
   on it in its turn, so it is not kept across a restart.
+- **A live ask is never lost under a waiting turn** (Carl 2026-12-17: an
+  `ask_user` row ran on, and Waiting on you said 0). Two paths dropped
+  the request while dun's engine, in dund, still waited on it. A desk's
+  error (one that does not hold the session) was the request's answer
+  once no other desk had it; dun's bridge then parked the question as
+  text, and no ask was left. Now a live ask waits on any error
+  (`fromDesk`): it stays in the Asks, answered there or by the next desk
+  that loads the session; the desk does not answer a question for a
+  session it does not hold. And a task owner with a question open counted
+  as idle (`OwnersNow`): the yield stopped its process, the request went
+  with it, and the session slept. An open live ask is busy now
+  (`asksOpen`). The tool window (Tool calls, below) says so plainly when
+  a running call has no question open.
 - **Routes** (`internal/acpgw/plans.go`, each also at `/h/<host>/…`):
   `GET /plans` (open plans and the asks, kept and live, sessions named as
   the desk opens them; `dund: false` when dund is not running; each plan's `tracked`

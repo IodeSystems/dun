@@ -748,6 +748,11 @@ func (h *taskHub) OwnersNow() []plansvc.OwnerNow {
 			if ss := a.sessions[o.SID]; ss != nil {
 				live = ss.proc != nil || ss.waking
 				busy = ss.prompting || ss.steerTurn != "" || len(ss.held) > 0 || ss.waking || ss.restoring != nil
+				// A question open on it (a live ask) is not idle: a yield
+				// stopped the process, withdrew the question with it, and
+				// the session slept with the turn waiting on it (Carl
+				// 2026-12-17: ask_user running, nothing in Waiting on you).
+				busy = busy || a.asksOpen(ss.id)
 			}
 			a.mu.Unlock()
 		}

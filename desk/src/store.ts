@@ -514,6 +514,11 @@ export function handleNotifyForTest(host: string, agent: string, method: string,
   onNotify(host, agent, method, p);
 }
 
+/** Takes a gateway's request as a connection would (tests): what the desk answers. */
+export function handleRequestForTest(host: string, agent: string, method: string, p: any, rid = ""): Promise<unknown> {
+  return onRequest(host, agent, method, p, rid);
+}
+
 export function setConnForTest(host: string, agent: string, c: Pick<AcpConn, "state" | "request"> | null) {
   if (c) conns.set(connKey(host, agent), c as AcpConn);
   else conns.delete(connKey(host, agent));
@@ -747,7 +752,16 @@ const pendingAsks = new Map<string, { key: string; reject: (e: Error) => void }>
 
 function onRequest(host: string, agent: string, method: string, p: any, rid = ""): Promise<unknown> {
   const key = p?.sessionId ? sessionKey(host, agent, p.sessionId) : "";
-  if ((method === "session/request_permission" || method === "elicitation/create") && key && state.sessions[key]) {
+  const isAsk = method === "session/request_permission" || method === "elicitation/create";
+  if (isAsk && key && !state.sessions[key]) {
+    // A session this desk does not hold (closed, or not loaded yet): not
+    // answered. A gateway up to v0.25.0 failed the request on the last
+    // desk's error, and dun then parked its question as text:
+    // the ask_user ran on with nothing in Waiting on you (Carl
+    // 2026-12-17). Left open, it stays a live ask, answered from the Asks.
+    return new Promise(() => {});
+  }
+  if (isAsk && key && state.sessions[key]) {
     const pk = connKey(host, agent) + " " + rid;
     // Sent again after a session/load: the desk shows it already.
     if (rid && pendingAsks.has(pk) && state.sessions[key].ask?.rid === rid) return new Promise(() => {});

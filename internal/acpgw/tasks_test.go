@@ -608,3 +608,39 @@ func TestPlans_TrackedRows(t *testing.T) {
 		t.Fatalf("source: %+v", owned)
 	}
 }
+
+// A task owner whose session holds a question open (a live ask) is not
+// idle: the yield rule stopped its process to give the slot back, the
+// question was withdrawn with it, and nothing asked it again (Carl
+// 2026-12-17: an ask_user shown running, nothing in Waiting on you).
+func TestTaskHub_OwnerWithLiveAskIsNotIdle(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	hub := s.tasks
+	d := dial(t, hs)
+	d.init()
+	caller := "fake:" + d.newSessionIn(t.TempDir())
+	if _, _, err := hub.delegateSpawn(context.Background(), caller, plansvc.DelegateOpts{Title: "One"}); err != nil {
+		t.Fatal(err)
+	}
+	idle := func() (bool, bool) {
+		for _, o := range hub.OwnersNow() {
+			if o.ID == "owner-1" {
+				return o.Loaded, o.Idle
+			}
+		}
+		return false, false
+	}
+	testwait.Until(t, "the owner started and idle", 0, func() bool {
+		loaded, idle := idle()
+		return loaded && idle && !hub.owner("owner-1").turning && !hub.owner("owner-1").UntilOn
+	})
+	o := hub.owner("owner-1")
+	a := s.agent(o.Agent)
+	a.mu.Lock()
+	m := msg{"jsonrpc": rawString("2.0"), "id": json.RawMessage(`"q1"`), "method": rawString(methodElicit), "params": json.RawMessage(`{"sessionId":"` + o.SID + `","message":"which?"}`)}
+	a.in[idKey(m["id"])] = &inReq{sid: o.SID, m: m, at: time.Now()}
+	a.mu.Unlock()
+	if _, idle := idle(); idle {
+		t.Fatal("an owner with a question open is idle: its process would be stopped under it")
+	}
+}
