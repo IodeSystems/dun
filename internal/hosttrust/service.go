@@ -272,19 +272,19 @@ func (s *Service) BuildStep(version, sha, archive string) Step {
 
 // RunView is a run as the desk shows it.
 type RunView struct {
-	ID      string      `json:"id"`
-	State   trust.State `json:"state"`
-	Script  string      `json:"script"`
-	SHA256  string      `json:"sha256"`
+	ID     string      `json:"id"`
+	State  trust.State `json:"state"`
+	Script string      `json:"script"`
+	SHA256 string      `json:"sha256"`
 	// Host and RunAs are where it ran (the run's spec): the desk shows
 	// each run with its script sha, host, run user and result.
-	Host    string      `json:"host,omitempty"`
-	RunAs   string      `json:"runAs,omitempty"`
-	Args    []string    `json:"args"`
-	Summary string      `json:"summary"`
-	Created time.Time   `json:"created"`
-	Decided time.Time   `json:"decided,omitzero"`
-	Ended   time.Time   `json:"ended,omitzero"`
+	Host    string    `json:"host,omitempty"`
+	RunAs   string    `json:"runAs,omitempty"`
+	Args    []string  `json:"args"`
+	Summary string    `json:"summary"`
+	Created time.Time `json:"created"`
+	Decided time.Time `json:"decided,omitzero"`
+	Ended   time.Time `json:"ended,omitzero"`
 	// Draft is what the device signs to approve it (pending only): the
 	// key, the domain, the canonical grant (base64 in JSON) and its sha256.
 	// It is the asking device's (its key names the grant), or with no

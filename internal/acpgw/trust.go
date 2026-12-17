@@ -86,7 +86,7 @@ type trustAnswer struct {
 	// their sha256.
 	Steps   []string            `json:"steps"`
 	Scripts []hosttrust.Script  `json:"scripts"`
-	Machine hosttrust.Machine `json:"machine"`
+	Machine hosttrust.Machine   `json:"machine"`
 	Runs    []hosttrust.RunView `json:"runs"`
 	// Signed is the host's signed items — product and release signatures
 	// and profile grants (hosttrust.SignedView), newest first — which the
