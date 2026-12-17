@@ -1,26 +1,30 @@
 package harness
 
 import (
+	"context"
 	"strconv"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/tasksvc"
 )
 
-// A sub-agent hears a change of the step it works (docs/sessions.md "A changed
-// step"): its brief is the step's section as it was when it started, so an
-// edit of that step by anyone else (the main session's write, bash or
-// dunctl plan, a join's note) or a need of it reopened would leave it
-// working an old contract, and its report would be judged against the new
-// one. Each save (save) puts the changes of a [>] step that a child owns
-// in control.tells; they are sent through the child's tell once the root's
+// Who hears a change of the plan (docs/sessions.md "Who is told";
+// plansvc.Route, the one rule every host routes by): whoever works each
+// changed step, except the writer. A child working a [>] step hears an
+// edit of it by anyone else, or a need of it reopened (its brief is the
+// step as it was when it started); the main session hears a child's edit;
+// a delegated step's task hears a change of its contract. Each save
+// (saveAs) puts them in control.tells; they are sent once the root's
 // control.mu is let go (sendTells).
 
-// tell is a message for the child num.
+// tell is a notice for the child num, the main session (num 0), or a
+// task's session (task).
 type tell struct {
-	num int
-	msg string
+	num  int
+	task string
+	n    plansvc.Notice
 }
 
 // ownerNum is the child an owner line names ("child N").
@@ -33,20 +37,47 @@ func ownerNum(owner string) (int, bool) {
 	return k, err == nil && k > 0
 }
 
-// queueTells puts in control.tells what changed, from stored to g, of each
-// [>] step a child owns in both, but skip's (the step whose child made the
-// change; plansvc.StepChanges). Caller holds the root's control.mu.
+// selfBy is the main session as a writer of its plan (dun's own edits are
+// its too: they arrive as their own messages).
+const selfBy = "main"
+
+// queueTells puts in control.tells who hears what of the change from
+// stored to g, made by the child working step skip ("" the main session
+// or dun). Caller holds the root's control.mu.
 func (r *Harness) queueTells(stored, g *taskgraph.Graph, skip string) {
-	for _, c := range plansvc.StepChanges(stored, g, skip) {
-		if num, ok := ownerNum(c.Owner); ok {
-			r.control.tells = append(r.control.tells, tell{num: num, msg: c.Message()})
+	by := selfBy
+	if skip != "" {
+		if n := g.Get(skip); n != nil && n.Owner != "" {
+			by = n.Owner
+		}
+	}
+	for _, n := range plansvc.Route(stored, g, plansvc.RouteOpts{Plan: r.planLabel(), By: by, Self: selfBy, Skip: skip}) {
+		switch {
+		case n.To == plansvc.ToSession:
+			r.control.tells = append(r.control.tells, tell{n: n})
+		case strings.HasPrefix(n.To, plansvc.ToTask):
+			n.Body = append(n.Body, "This is your task's contract: work to it (your step "+tasksvc.TaskStep+").")
+			r.control.tells = append(r.control.tells, tell{task: strings.TrimPrefix(n.To, plansvc.ToTask), n: n})
+		default:
+			if num, ok := ownerNum(n.To); ok {
+				r.control.tells = append(r.control.tells, tell{num: num, n: n})
+			}
 		}
 	}
 }
 
-// sendTells sends the queued tells to their children that are running
+// planLabel is the plan as notices name it.
+func (r *Harness) planLabel() string {
+	if id := r.root().SessionID(); id != "" {
+		return id
+	}
+	return "the plan"
+}
+
+// sendTells sends the queued tells: to their children that are running
 // (an idle child has reported: the main session reads its report against
-// the step as it is). Called with the root's control.mu not held: a tell may
+// the step as it is), to the main session, and to a task's session
+// through dund. Called with the root's control.mu not held: a tell may
 // wait for the child's turn to settle.
 func (r *Harness) sendTells() {
 	r = r.root()
@@ -55,12 +86,26 @@ func (r *Harness) sendTells() {
 	r.control.tells = nil
 	r.control.mu.Unlock()
 	for _, t := range ts {
-		sa := r.agentByID(t.num)
-		if sa == nil || sa.isDismissed() {
-			continue
-		}
-		if st, _, _, _ := sa.snapshot(); st == agentRunning {
-			sa.tell(t.msg)
+		switch {
+		case t.task != "":
+			if r.cfg.Peers == nil {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), refsTimeout)
+			if _, err := r.cfg.Peers.Send(ctx, t.task, t.n.Text(), t.n.Wake); err != nil {
+				r.AsideWith("[plan] the task "+t.task+" was not told of its step's change: "+err.Error(), AsideOpts{Key: "plan-task-tell", Tag: "plan"})
+			}
+			cancel()
+		case t.num == 0:
+			r.PlanNotice(t.n.Text(), t.n.Wake)
+		default:
+			sa := r.agentByID(t.num)
+			if sa == nil || sa.isDismissed() {
+				continue
+			}
+			if st, _, _, _ := sa.snapshot(); st == agentRunning {
+				sa.tell(t.n.Text())
+			}
 		}
 	}
 }

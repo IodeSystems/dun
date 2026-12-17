@@ -8,10 +8,11 @@ import (
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
-	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/tasksvc"
 )
 
 // The plan file, plan.md in the session's directory, ~/.dun/acp/dun-<id>/
@@ -270,6 +271,8 @@ func (r *Harness) runMoves() string {
 		var res string
 		var err error
 		switch {
+		case m.Why == delegateMove:
+			res, err = r.delegateStep(m.ID)
 		case m.To == taskgraph.Done || m.To == taskgraph.Dropped:
 			res, err = r.planVerbs().SetStatus(context.Background(), plansvc.StatusArgs{ID: m.ID, To: m.To, Why: m.Why, CheckTimeout: ctl.DefaultCheckTimeout})
 		default: // a reopen
@@ -279,12 +282,43 @@ func (r *Harness) runMoves() string {
 			}
 			res, err = r.reopen(m.ID, why)
 		}
-		if err != nil {
+		if err != nil && m.Why == delegateMove {
+			res = fmt.Sprintf("[plan] step %s's task was not made: %v", m.ID, err)
+		} else if err != nil {
 			res = fmt.Sprintf("[plan] step %s stays %s: %v", m.ID, m.From, err)
 		}
 		out = append(out, res)
 	}
 	return strings.Join(out, "\n")
+}
+
+// delegateStep makes step id's task (its delegate: task line): a task of
+// its title, done when and body, in its folder with its budget, that the
+// step needs (TaskCreate --for); the line then names the task.
+func (r *Harness) delegateStep(id string) (string, error) {
+	n := r.currentPlan().Get(id)
+	if n == nil {
+		return "", fmt.Errorf("no step %s", id)
+	}
+	out, err := r.TaskCreate(context.Background(), TaskCreateOpts{CreateOpts: tasksvc.CreateOpts{
+		TaskSpec: tasksvc.TaskSpec{Title: n.Title, DoneWhen: n.DoneWhen, Context: n.Details},
+		Folder:   planfile.Meta(n, planfile.MetaFolder), Budget: planfile.Meta(n, planfile.MetaBudget), For: id}})
+	if err != nil {
+		return "", err
+	}
+	task := ""
+	for _, ref := range planfile.XNeeds(r.currentPlan().Get(id)) {
+		if t, step, ok := planfile.ParseRef(ref); ok && step == tasksvc.TaskStep && strings.Contains(out, t) {
+			task = t
+		}
+	}
+	if task != "" {
+		_ = r.planEdit(func(g *taskgraph.Graph) error {
+			planfile.SetMeta(g.Get(id), planfile.MetaDelegate, task)
+			return nil
+		})
+	}
+	return "[plan] step " + id + ": " + out, nil
 }
 
 // verbMove: a move a file edit makes through the verbs (runMoves), not
@@ -379,8 +413,18 @@ func (r *Harness) fileCheck(stored *taskgraph.Graph, text string, w who) (*taskg
 		return nil, "", nil, plansvc.ProblemsError(probs)
 	}
 	g, moves := heldBack(stored, ck.Graph, ck.Moves)
+	for _, n := range g.Nodes { // delegate: task, new: made once the save is kept (runMoves)
+		if planfile.Delegate(n) == planfile.DelegateTask && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
+			if s := stored.Get(n.ID); s == nil || planfile.Delegate(s) != planfile.DelegateTask {
+				moves = append(moves, plansvc.Move{ID: n.ID, From: n.Status, To: n.Status, Why: delegateMove})
+			}
+		}
+	}
 	return g, ck.Preamble, moves, nil
 }
+
+// delegateMove marks a Move that is a step's delegate: task (runMoves).
+const delegateMove = "\x00delegate"
 
 // planCheck looks at the plan file: a change that validates is kept; one
 // that does not is put back from the store, and the notice says what was
