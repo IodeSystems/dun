@@ -224,7 +224,7 @@ function toTracked(r: any): TrackedStep | undefined {
   if (!r || typeof r !== "object" || !str(r.step) || !str(r.title)) return undefined;
   const t: TrackedStep = { step: r.step, title: r.title, status: STATUSES.includes(r.status) ? r.status : "todo" };
   if (MOVES.includes(r.move)) t.move = r.move;
-  for (const k of ["worker", "child", "parent"] as const) if (str(r[k])) t[k] = r[k];
+  for (const k of ["worker", "parent"] as const) if (str(r[k])) t[k] = r[k];
   const w = toSession(r.workerSession);
   if (w) t.workerSession = w;
   return t;

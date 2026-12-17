@@ -119,7 +119,7 @@ describe("the steps", () => {
       ...planRow,
       tracked: [
         { step: "1", title: "Login", status: "blocked", move: "you", worker: "d1", workerSession: { agent: "dun", sessionId: "d1", cwd: "/w" } },
-        { step: "4", title: "Hero copy", status: "doing", move: "agent", worker: "d9", child: "child 2", parent: "d1#1" },
+        { step: "4", title: "Hero copy", status: "doing", move: "agent", worker: "d9.2", parent: "d1#1" },
         { step: "5", title: "Odd", status: "nope", move: "nobody" },
         { title: "no step" },
         "junk",
@@ -127,7 +127,7 @@ describe("the steps", () => {
     })!;
     expect(p.tracked).toEqual([
       { step: "1", title: "Login", status: "blocked", move: "you", worker: "d1", workerSession: { agent: "dun", sessionId: "d1", cwd: "/w" } },
-      { step: "4", title: "Hero copy", status: "doing", move: "agent", worker: "d9", child: "child 2", parent: "d1#1" },
+      { step: "4", title: "Hero copy", status: "doing", move: "agent", worker: "d9.2", parent: "d1#1" },
       { step: "5", title: "Odd", status: "todo" },
     ]);
     expect(toPlan("hz", planRow)!.tracked).toEqual([]);

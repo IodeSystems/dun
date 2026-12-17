@@ -131,7 +131,7 @@ describe("store.openAgent", () => {
     expect(store.openAgent("box", "s1.2")).toBe(true);
     expect(wins()).toHaveLength(1);
     expect(store.openAgent("box", "s1")).toBe(true);
-    expect(wins().map((w) => w.sessionId).sort()).toEqual(["s1", "s1.2"]);
+    expect(wins().map((w) => (w.kind === "session" ? w.sessionId : "")).sort()).toEqual(["s1", "s1.2"]);
   });
 
   it("reads an address, and the old <owner>#<n>", () => {
