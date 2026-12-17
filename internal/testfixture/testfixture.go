@@ -10,11 +10,13 @@
 // test-build; a release that could not be fetched because the environment
 // is offline (DUN_TEST_OFFLINE=1) skips it instead (Release).
 //
-// The Skip variants (PathSkip, ReleaseSkip, ReleaseTarballSkip, CopySkip)
-// are for a test whose fixture the environment provides rather than this
-// tree's build: where the fixture is not there and nothing is building it,
-// is stale and no build is running, or its build failed (.err), they skip
-// the test saying what to run instead of failing it.
+// The Skip variants (ReleaseSkip, ReleaseTarballSkip) are for a pinned
+// release, which the environment provides (fetched from the network)
+// rather than this tree's build: where it is not there and nothing is
+// fetching it, or its fetch failed (.err), they skip the test saying what
+// to run instead of failing it. This tree's own fixtures (dun, built by
+// make test-fixtures) have no Skip variant: a missing, stale or failed
+// build fails the test, so a broken build cannot pass as skips.
 //
 // go test caches a test's result on the files the test opened or stat'ed
 // (their size and mtime). tools/testfixtures leaves a fixture and its .ok
@@ -110,13 +112,6 @@ func Dir(t testing.TB) string {
 func Path(t testing.TB, name string) string {
 	t.Helper()
 	return find(t, name, failMissing)
-}
-
-// PathSkip is Path with the Skip semantics: a fixture that is not there
-// and nothing is building it skips the test instead of failing it.
-func PathSkip(t testing.TB, name string) string {
-	t.Helper()
-	return find(t, name, skipBuild)
 }
 
 // ReleaseTarballSkip is ReleaseTarball with ReleaseSkip's skip.
@@ -242,13 +237,6 @@ func fact(b []byte, key string) string {
 func Copy(t testing.TB, name, dst string) string {
 	t.Helper()
 	return copyFixture(t, Path(t, name), dst)
-}
-
-// CopySkip is Copy with PathSkip's skip semantics: a fixture that is not
-// there and nothing is building it skips the test instead of failing it.
-func CopySkip(t testing.TB, name, dst string) string {
-	t.Helper()
-	return copyFixture(t, find(t, name, skipBuild), dst)
 }
 
 func copyFixture(t testing.TB, src, dst string) string {

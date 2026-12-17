@@ -117,7 +117,7 @@ func TestPolyLspSwitchSequenceUnderRealDund(t *testing.T) {
 	// testing's own cleanup races them and fails on "directory not empty".
 	// The session is killed first (Start's cleanup, registered later, runs
 	// first); this then retries the removal until the writers are gone.
-	dunFixture := testfixture.PathSkip(t, "dun")
+	dunFixture := testfixture.Path(t, "dun")
 	scratch, err := os.MkdirTemp("", "polylsp-f4")
 	if err != nil {
 		t.Fatal(err)

@@ -100,16 +100,16 @@ func adoptAcrossRestart(t *testing.T, viaManager, from string) {
 	v1, v2 := filepath.Join(bins, "v1", "dun"), filepath.Join(bins, "v2", "dun")
 	// The old build is the release as published, the new one this tree's
 	// (tools/testfixtures fetched and built them). Each test copies them: a
-	// handover writes the new build over the unit's binary. The fixtures
-	// are the environment's: a host that never built or fetched them skips
-	// (skip variants) rather than failing on the missing fixture.
+	// handover writes the new build over the unit's binary. The release is
+	// the environment's (a host that never fetched it skips); this tree's
+	// dun is its own build, so a missing or failed one fails.
 	testfixture.ReleaseSkip(t, from)
-	testfixture.CopySkip(t, testfixture.ReleaseName(from), v1)
-	testfixture.CopySkip(t, "dun", v2)
+	testfixture.Copy(t, testfixture.ReleaseName(from), v1)
+	testfixture.Copy(t, "dun", v2)
 	// The build the new one says it is, asked of the fixture, not of the
 	// copy just written: an exec of a file this process has just written
 	// can meet ETXTBSY while a parallel test forks (golang/go#22315).
-	oldBuild, newBuild := from, buildOf(t, testfixture.PathSkip(t, "dun"))
+	oldBuild, newBuild := from, buildOf(t, testfixture.Path(t, "dun"))
 	if newBuild == oldBuild {
 		t.Fatalf("this tree's dun says it is %s, the release it upgrades from", newBuild)
 	}

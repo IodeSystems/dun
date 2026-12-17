@@ -613,7 +613,7 @@ func TestOfFile_RealBinaries(t *testing.T) {
 	if s := o.String(); s != "release v0.22.0" {
 		t.Errorf("release v0.22.0 says %q", s)
 	}
-	if o, err = OfFile(testfixture.PathSkip(t, "dun")); err != nil {
+	if o, err = OfFile(testfixture.Path(t, "dun")); err != nil {
 		t.Fatal(err)
 	}
 	root, err := testfixture.ModuleRoot()
