@@ -1397,7 +1397,7 @@ export function openNewHost(how: wm.How = "new") {
   set((st) => ({ wins: { ...st.wins, [NEWHOST_WIN]: w }, layout: placed(st, NEWHOST_WIN, how) }));
 }
 
-/** What the Plans window shows: the Asks inbox, the Proposals, the Tasks (every open plan), or the plan of host's dund session (at one of its steps). */
+/** What the Plans window shows: Waiting on you ("asks"; "proposals" is it with only the proposals shown), the Tasks (every open plan), or the plan of host's dund session (at one of its steps). */
 export type PlansView = "asks" | "proposals" | "tasks" | { host: string; session: string; step?: string } | { host: string; ask: string };
 
 /** The Plans window's id: one per desk (plans/PlansWin.tsx). */
@@ -1436,13 +1436,13 @@ export function openAskFull(host: string, ask: string) {
   if (!state.phone) layout((l) => ({ ...wm.focus(l, PLANS_WIN), zoom: PLANS_WIN })); // the phone's window is the whole screen already
 }
 
-/** The Asks inbox: everything waiting on the person across the plans. */
+/** Waiting on you: the asks and proposals, everything a session cannot finish without the person. */
 export const openAsks = (how: wm.How = "new") => openPlans("asks", how);
 
 /** The Tasks: every open plan with its tracked work, the summary at the top. */
 export const openTasks = (how: wm.How = "new") => openPlans("tasks", how);
 
-/** The Proposals: artifacts for a use, waiting on the person's approval. */
+/** Waiting on you showing only the proposals (artifacts for a use, waiting on the person's approval): where a link or a notification of a proposal lands. */
 export const openProposals = (how: wm.How = "new") => openPlans("proposals", how);
 
 // ---- a sub-agent's chat (agents/child.ts, agents/ChildTile.tsx)

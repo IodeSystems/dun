@@ -65,7 +65,7 @@ function look(st: store.State, id: string): Look {
   if (w.kind === "hostsec") return { title, sub: "Its user, folders and privileged changes", dot: "none" };
   if (w.kind === "devices") return { title, sub: "The system's devices and hosts", dot: "none" };
   if (w.kind === "debug") return { title, sub: "Network, rendering, timings, errors", dot: "none" };
-  if (w.kind === "plans") return { title, sub: w.view === "asks" ? "Waiting on you, across the plans" : w.view === "proposals" ? "What your sessions propose" : w.view === "tasks" ? "Every plan and its tracked work" : "ask" in w.view ? "An ask" : "A plan's steps", dot: "none" };
+  if (w.kind === "plans") return { title, sub: w.view === "asks" || w.view === "proposals" ? "Asks and proposals" : w.view === "tasks" ? "Every plan and its tracked work" : "ask" in w.view ? "An ask" : "A plan's steps", dot: "none" };
   if (w.kind === "editor") return { title, sub: w.path, dot: editor.hooks.status?.(w.host, w.path) ?? "none" };
   if (w.kind === "files") return { title, sub: w.path, dot: "none" };
   if (w.kind === "terminal") return { title, sub: w.cwd, dot: "none" };

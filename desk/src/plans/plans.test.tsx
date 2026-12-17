@@ -199,13 +199,17 @@ afterEach(() => {
   host.remove();
 });
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+/** Opens every row of Waiting on you on the desktop: a row opens its card below it, nothing opens by itself. */
+const openRows = () => act(() => host.querySelectorAll<HTMLButtonElement>(".plWait .plRow").forEach((b) => b.click()));
 
 describe("the side bar", () => {
   it("shows Waiting on you with the count, and a row per plan: folder, short goal, 4/9 · 2 asks", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("choose", { picks: ["/w/site/a.png"] }), askRow("text", { id: "pa_t" })] });
     act(() => root.render(<SideNav variant="rail" />));
     const asks = host.querySelector('[data-sec="asks"]')!;
-    expect(asks.querySelector(".navT")!.textContent).toBe("Waiting on you");
+    expect(asks.querySelector(".navSecBtn")!.textContent).toBe("Waiting on you");
+    expect(asks.querySelector(".navSecCount")!.textContent).toBe("2");
+    expect(asks.querySelector(".navT")!.textContent).toBe("Asks and proposals");
     expect(asks.querySelector(".navAsksN")!.textContent).toBe("2");
     const row = host.querySelector('[data-sec="plans"] .navPlan')!;
     expect(row.querySelector(".navT")!.textContent).toBe("site Launch the beta");
@@ -233,21 +237,27 @@ describe("the side bar", () => {
     expect(row.getAttribute("title")).toContain("waiting on Write the parser for the config");
   });
 
-  it("shows Asks, Proposals and Tasks with no plans, a line each", () => {
+  it("shows Waiting on you and Tasks with no plans: Waiting on you its heading and a 0, no sentence", () => {
     act(() => root.render(<SideNav variant="rail" />));
-    expect(host.querySelector('[data-sec="asks"] .navNone')!.textContent).toBe("Nothing waits on you.");
-    expect(host.querySelector('[data-sec="proposals"] .navNone')!.textContent).toBe("No proposal waits.");
+    const w = host.querySelector('[data-sec="asks"]')!;
+    expect(w.querySelector(".navSecHead")!.textContent).toBe("Waiting on you0");
+    expect(w.querySelector(".navSecBody")).toBeNull(); // nothing under it
+    expect(w.classList.contains("wait")).toBe(false); // the 0 in the heading's quiet colour
+    expect(host.querySelector('[data-sec="proposals"]')).toBeNull();
+    expect(host.textContent).not.toMatch(/waits on you|No proposal/);
     expect(host.querySelector('[data-sec="plans"] .navNone')!.textContent).toBe("No tasks running.");
     expect(host.querySelector('[data-sec="plans"] .navSecBtn')!.textContent).toBe("Tasks");
-    act(() => host.querySelector<HTMLButtonElement>('[data-sec="proposals"] .navNone')!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: "proposals" });
   });
 
-  it("counts proposals under Proposals, not under Asks", () => {
+  it("counts asks and proposals as one, a proposal once, and opens the one view", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("text"), askRow("approve", { id: "pa_o", use: "reply in #eng", artifacts: [{ label: "reply", text: "hi" }] })] });
     act(() => root.render(<SideNav variant="rail" />));
-    expect(host.querySelector('[data-sec="asks"] .navAsksN')!.textContent).toBe("1");
-    expect(host.querySelector('[data-sec="proposals"] .navAsksN')!.textContent).toBe("1");
+    expect([...host.querySelectorAll(".navSecBtn")].map((b) => b.textContent)).not.toContain("Proposals");
+    expect(host.querySelector('[data-sec="asks"] .navSecCount')!.textContent).toBe("2");
+    expect(host.querySelector('[data-sec="asks"] .navAsksN')!.textContent).toBe("2");
+    act(() => host.querySelector<HTMLButtonElement>('[data-sec="asks"] .navB')!.click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: "asks" });
+    expect(winTitle(store.get().wins[store.PLANS_WIN], "hz")).toBe("Waiting on you");
   });
 });
 
@@ -311,6 +321,7 @@ describe("the Asks inbox", () => {
   const show = (a: object) => {
     setPlansForTest("hz", { plans: [planRow], asks: [a] });
     act(() => root.render(<PlansWin view="asks" />));
+    openRows();
   };
 
   it("choose (an old answer ask): an option, marked recommended, sent as the choice", async () => {
@@ -392,10 +403,10 @@ describe("the Asks inbox", () => {
     expect(posts[0].body).toEqual({ id: "pa_clarify", choice: "B" });
   });
 
-  it("leaves proposals to the Proposals", () => {
+  it("lists proposals with the asks: a proposal's card from its row", () => {
     show(askRow("approve", { use: "reply in #eng", artifacts: [{ label: "reply", text: "hi" }] }));
-    expect(host.querySelector(".plAsk")).toBeNull();
-    expect(host.querySelector(".allDunHead")!.textContent).toBe("All dun!");
+    expect(host.querySelector(".plRowQ")!.textContent).toBe("site proposes: Q approve");
+    expect(host.querySelector(".plAsk .obUse")!.textContent).toBe("For: reply in #eng");
   });
 
   it("approve: a markdown document is rendered as markdown", () => {
@@ -535,7 +546,7 @@ describe("an ask full screen", () => {
   });
 });
 
-describe("the Proposals", () => {
+describe("the proposals in Waiting on you", () => {
   const item = (id: string, at: string, artifacts: object[], more: object = {}) =>
     askRow("approve", { id, at, question: "reply to Dana in #eng", use: "reply to Dana in #eng", why: "Dana asked when", artifacts, ...more });
   const pr = { label: "https://github.com/x/y/pull/12", link: "https://github.com/x/y/pull/12", version: "abc1234" };
@@ -543,6 +554,7 @@ describe("the Proposals", () => {
   it("one artifact: a text, shut until opened; use and why once; Reject, Discuss, then Approve on the right", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [{ label: "reply", name: "reply", text: "Friday." }]), askRow("text")] });
     act(() => root.render(<PlansWin view="proposals" />));
+    openRows();
     const c = host.querySelector(".plAsk")!;
     expect(host.querySelectorAll(".plAsk")).toHaveLength(1);
     expect(c.querySelector(".plAskHead")!.textContent).toContain("proposal");
@@ -560,6 +572,7 @@ describe("the Proposals", () => {
   it("several artifacts, a link and texts: each a line, the link at its version, no text open; one answer for all", async () => {
     setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [pr, { label: "reply", name: "reply", text: "Friday." }, { label: "text 3", text: "PS" }])] });
     act(() => root.render(<PlansWin view="proposals" />));
+    openRows();
     const arts = host.querySelectorAll(".obArt");
     expect(arts).toHaveLength(3);
     expect(arts[0].querySelector("a")!.getAttribute("href")).toBe("https://github.com/x/y/pull/12");
@@ -574,17 +587,72 @@ describe("the Proposals", () => {
     expect(posts.map((p) => [p.url, p.body])).toEqual([["/h/hz/plans/answer", { id: "o1", approve: true }]]);
   });
 
-  it("lists the newest first", () => {
-    setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [pr]), item("o2", "2026-12-16T12:00:00Z", [pr], { question: "second" })] });
-    act(() => root.render(<PlansWin view="proposals" />));
-    expect([...host.querySelectorAll(".plAsk")]).toHaveLength(2);
-    expect(host.querySelector(".plAsk .obUse")).not.toBeNull();
+  it("lists the oldest waiting first, asks and proposals mixed, each row its verb; a row opens its card, nothing by itself", () => {
+    const asks = [
+      item("o2", "2026-12-16T12:00:00Z", [pr], { question: "the release notes", cwd: "/w/docs" }),
+      askRow("text", { id: "pa_new", at: "2026-12-16T13:00:00Z", question: "Which port?" }),
+      askRow("text", { id: "pa_old", at: "2026-12-16T09:00:00Z", question: "Ship on Friday?", cwd: "/w/api" }),
+      item("o1", "2026-12-16T10:00:00Z", [pr]),
+      askRow("text", { id: "pa_none", at: undefined, question: "No time" }),
+    ];
+    setPlansForTest("hz", { plans: [planRow], asks });
+    act(() => root.render(<PlansWin view="asks" />));
+    expect([...host.querySelectorAll(".plWait .plRowQ")].map((r) => r.textContent)).toEqual([
+      "api asks: Ship on Friday?",
+      "site proposes: reply to Dana in #eng",
+      "docs proposes: the release notes",
+      "site asks: Which port?",
+      "site asks: No time",
+    ]);
+    expect(host.querySelector(".plAsk")).toBeNull(); // nothing opens by itself
+    const row = host.querySelectorAll<HTMLButtonElement>(".plWait .plRow")[1];
+    act(() => row.click());
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelectorAll(".plAsk")).toHaveLength(1);
+    expect(host.querySelector(".plAsk .obUse")!.textContent).toBe("For: reply to Dana in #eng");
+    act(() => row.click());
+    expect(host.querySelector(".plAsk")).toBeNull();
   });
 
-  it("is All dun! when empty", () => {
-    act(() => root.render(<PlansWin view="proposals" />));
-    expect(host.querySelector(".allDunHead")!.textContent).toBe("All dun!");
-    expect(host.querySelector(".allDunLine")!.textContent).toBe("No proposal waits on you.");
+  it("has a quiet filter, off by default: only the proposals, only the asks, or both", () => {
+    setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [pr]), askRow("text")] });
+    act(() => root.render(<PlansWin view="asks" />));
+    const f = (t: string) => [...host.querySelectorAll<HTMLButtonElement>(".plFilterBtn")].find((b) => b.textContent!.startsWith(t))!;
+    const rows = () => [...host.querySelectorAll(".plWait .plRowQ")].map((r) => r.textContent);
+    expect([...host.querySelectorAll(".plFilterBtn")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+      ["Asks 1", "false"],
+      ["Proposals 1", "false"],
+    ]);
+    expect(rows()).toHaveLength(2);
+    act(() => f("Proposals").click());
+    expect(rows()).toEqual(["site proposes: reply to Dana in #eng"]);
+    act(() => f("Asks").click());
+    expect(rows()).toEqual(["site asks: Q text"]);
+    expect(f("Proposals").getAttribute("aria-pressed")).toBe("false");
+    act(() => f("Asks").click());
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("store.openProposals opens Waiting on you on the proposals", () => {
+    setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [pr]), askRow("text")] });
+    act(() => store.openProposals());
+    const w = store.get().wins[store.PLANS_WIN] as Extract<store.Win, { kind: "plans" }>;
+    expect(w.view).toBe("proposals");
+    expect(winTitle(w, "hz")).toBe("Waiting on you");
+    act(() => root.render(<PlansWin view={w.view} />));
+    expect(host.querySelector(".plHead")!.textContent).toBe("Waiting on you");
+    expect([...host.querySelectorAll(".plWait .plRowQ")].map((r) => r.textContent)).toEqual(["site proposes: reply to Dana in #eng"]);
+    expect(host.querySelector('.plFilterBtn[aria-pressed="true"]')!.textContent).toBe("Proposals 1");
+  });
+
+  it("empty, it has no sentence: All dun! and the sessions", () => {
+    for (const v of ["asks", "proposals"] as const) {
+      act(() => root.render(<PlansWin view={v} />));
+      expect(host.querySelector(".allDunHead")!.textContent).toBe("All dun!");
+      expect(host.querySelector(".allDunLine, .plFilter, .plWait")).toBeNull();
+      expect(host.textContent).not.toMatch(/waits on you|needs you|No proposal/);
+      act(() => root.render(<div />));
+    }
   });
 });
 
@@ -670,8 +738,8 @@ describe("on a phone", () => {
     act(() => root.render(<PlansWin view="asks" />));
     const rows = [...host.querySelectorAll<HTMLButtonElement>(".plRow")];
     expect(rows.map((r) => [r.querySelector(".plRowQ")!.textContent, r.querySelector(".plRowM")!.textContent])).toEqual([
-      ["Q approve", "approve · Launch the beta site"],
-      ["Q text", "clarify · Launch the beta site"],
+      ["site asks: Q approve", "Launch the beta site"],
+      ["site asks: Q text", "Launch the beta site"],
     ]);
     expect(host.querySelector(".docPane, .plActs, textarea")).toBeNull();
     act(() => rows[0].click());
@@ -774,6 +842,7 @@ describe("an ask in its session's chat", () => {
     store.set((st) => ({ sessions: { ...st.sessions, [d1.key]: d1 } }));
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("answer", { options: [{ label: "Yes" }, { label: "No" }] })] });
     act(() => root.render(<PlansWin view="asks" />));
+    openRows();
     const discuss = [...host.querySelectorAll<HTMLButtonElement>(".plActs button")].find((b) => b.textContent === "Discuss")!;
     act(() => discuss.click());
     expect(Object.values(store.get().wins).some((w) => w.kind === "session" && w.sessionId === "d1")).toBe(true);
@@ -785,6 +854,7 @@ describe("an ask in its session's chat", () => {
       asks: [{ ...askRow("approve"), id: "live:dun:g1", step: undefined, live: { method: "session/request_permission", params: { sessionId: "d1", toolCall: { title: "Run ls" }, options: [{ optionId: "a", name: "Allow", kind: "allow_once" }, { optionId: "r", name: "Reject", kind: "reject_once" }] } } }],
     });
     act(() => root.render(<PlansWin view="asks" />));
+    openRows();
     expect(host.querySelector(".chQ")!.textContent).toBe("Run ls");
     const allow = [...host.querySelectorAll<HTMLElement>('[role="option"]')].find((r) => r.textContent?.includes("Allow"))!;
     await act(async () => allow.querySelector<HTMLElement>("button, .chLabel")!.click());

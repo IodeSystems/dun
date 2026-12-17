@@ -183,10 +183,9 @@ export function setPlanTitle(f: typeof planTitle, g?: typeof askTitle) {
   if (g) askTitle = g;
 }
 
-/** The Plans window's title: "Asks", or the plan's name (its folder, then its goal's first words). */
+/** The Plans window's title: "Waiting on you", or the plan's name (its folder, then its goal's first words). */
 export function plansWinTitle(view: Extract<Win, { kind: "plans" }>["view"]): string {
-  if (view === "asks") return "Asks";
-  if (view === "proposals") return "Proposals";
+  if (view === "asks" || view === "proposals") return "Waiting on you";
   if (view === "tasks") return "Tasks";
   if ("ask" in view) return askTitle(view.host, view.ask) || "Ask";
   return planTitle(view.host, view.session) || "Plan";

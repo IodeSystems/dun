@@ -1,7 +1,8 @@
-// The Asks' and the Proposals' empty state (Carl 2026-12-17: "the message
-// should be a cutesy all dun! And then a list of sessions that are
-// actively working, or by last activity", "With a search loaded so I can
-// just type to search"): a heading, then the sessions as the side bar
+// Waiting on you's empty state (Carl 2026-12-17: "the message should be a
+// cutesy all dun! And then a list of sessions that are actively working,
+// or by last activity", "With a search loaded so I can just type to
+// search"; and no sentence under it: '"Nothing waits on you" is dumb,
+// very llm-ese'): the heading, then the sessions as the side bar
 // rows them (nav/SessRows.tsx), the working ones first, then the rest by
 // their last activity; a search above them, the switcher's own match
 // (Switcher.tsx rowMatches: name, folder, agent, host, the last message),
@@ -38,7 +39,7 @@ function typingElsewhere(): boolean {
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
 }
 
-export function AllDun({ line }: { line: string }) {
+export function AllDun() {
   const st = store.useStore((s) => s);
   const logged = useLogged(st);
   const loops = useHostLoops();
@@ -56,7 +57,6 @@ export function AllDun({ line }: { line: string }) {
   return (
     <div className="allDun">
       <h2 className="plHead allDunHead">All dun!</h2>
-      <p className="muted allDunLine">{line}</p>
       <label className="sr" htmlFor="allDunSearch">
         Search the sessions
       </label>

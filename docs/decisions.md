@@ -10125,3 +10125,21 @@ What dun adds is visibility, not a gate:
   differs from the delegated step's, and keeps the old one as `was`.
   Rejected: letting the owner edit the parent's step, or a notice that
   asks the parent to rename it (a turn spent on bookkeeping).
+
+## Asks and proposals are one list (Carl 2026-12-17)
+
+An ask ("I can't proceed without input or a decision") and a proposal
+("I have these things and I'm going to do this with them: approve, or
+discuss") are one category: things a session cannot finish without the
+person. The desk had two side-bar sections, "Asks" ("Waiting on you · N")
+and "Proposals" ("To approve · N"), each opening its own view, and a
+third, "Waiting on you", for the sessions a question waits on. Now there
+is one section, "Waiting on you", with one count (the asks, a proposal
+once among them, and the waiting sessions no ask accounts for, as the
+badge counts), and one view: the oldest waiting first, both kinds mixed,
+each row naming its kind as a verb ("<session> asks: …", "<session>
+proposes: …") and opening its own card. A quiet filter shows only one
+kind, off by default; `store.openProposals` opens the view with it on.
+Empty, the section is its heading and a 0, and the view has no sentence
+(Carl: '"Nothing waits on you" is dumb, very llm-ese'). Rejected: keeping
+Proposals as its own section (two places to look for one kind of thing).

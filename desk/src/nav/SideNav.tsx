@@ -1,7 +1,8 @@
 // The side bar (docs/dun-acp.md "The side bar (as built)"; Carl's mockup,
 // docs/mockups/sidebar.html "Proposed"): named sections that fold, as
-// IntelliJ's do. At the top the sessions: Waiting on you, Pinned, Today,
-// Earlier; under a line that drags (split.ts), docked, Scheduled,
+// IntelliJ's do. At the top Waiting on you (the asks and proposals as one
+// row, then the sessions waiting on the person) and Tasks; then the
+// sessions: Pinned, Today, Earlier; under a line that drags (split.ts), docked, Scheduled,
 // Background jobs, Windows and Hosts; then the last line, today's spend,
 // Theme, Debug and Report a bug (NavEnds.tsx NavFoot). Each section's open
 // or shut is remembered (fold.ts); nothing opens by itself. One component
@@ -35,7 +36,7 @@ import { dundIds, sessionTree, summaryText, tasksOf, type TreeItem } from "./tre
 import { openItem, SessTree, TreeToggle } from "./TreeRows";
 import { ProjectsView } from "../projects/ProjectsView";
 import "./nav.css";
-import { asksText, isProposal, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
+import { asksOfSession, asksText, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
 import "../plans/plans.css";
 import "../projects/projects.css";
 import * as hostless from "../relay/app";
@@ -104,8 +105,12 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const now = useNow(jobsOn);
   const m = navModel(st, logged, favs, loops, now);
   const plans = usePlans(st); // every reachable host's open plans and asks (plans/plans.ts)
-  const proposalsN = plans.asks.filter(isProposal).length;
-  const asksN = plans.asks.length - proposalsN;
+  // Waiting on you's count (Carl 2026-12-17: asks and proposals are one
+  // list): the open asks, proposals among them, plus the sessions waiting
+  // on the person none of those asks is the reason for (as the badge
+  // counts, notify.ts badgeCount).
+  const asksN = plans.asks.length;
+  const waitN = asksN + m.waiting.filter((n) => asksOfSession(plans.asks, n.key).length === 0).length;
   const ui = useUi();
   const folds = useFolds();
   const how: How = variant === "drawer" ? "tab" : "new";
@@ -157,49 +162,30 @@ export function SideNav({ variant, onDone }: SideNavProps) {
           </>
         ) : (
           <>
-            {/* Asks, Proposals and Tasks always show (Carl 2026-12-17: hidden
-                when empty, nothing said they exist), each a line when empty. */}
+            {/* Waiting on you and Tasks always show (Carl 2026-12-17: hidden
+                when empty, nothing said they exist); Waiting on you empty is
+                its heading and a 0, no sentence. */}
             {sec(
               "asks",
-              "Asks",
-              asksN,
-              asksN > 0 ? (
-                <ul className="navList">
-                  <li>
-                    <button className="navB" onClick={done(() => store.openAsks(how))} title="Everything your plans wait on you for, answered in place">
-                      <span className="navT">Waiting on you</span>
-                      <span className="navM navAsksN">{asksN}</span>
-                    </button>
-                  </li>
-                </ul>
-              ) : (
-                <button className="navNone navNoneBtn" onClick={done(() => store.openAsks(how))} title="Open the Asks">
-                  Nothing waits on you.
-                </button>
-              ),
+              "Waiting on you",
+              waitN,
+              waitN > 0 ? (
+                <>
+                  {asksN > 0 && (
+                    <ul className="navList">
+                      <li>
+                        <button className="navB" onClick={done(() => store.openAsks(how))} title="What your sessions ask and propose, oldest first">
+                          <span className="navT">Asks and proposals</span>
+                          <span className="navM navAsksN">{asksN}</span>
+                        </button>
+                      </li>
+                    </ul>
+                  )}
+                  {m.waiting.length > 0 && rows(m.waiting)}
+                </>
+              ) : null,
               undefined,
-              asksN > 0 ? " wait" : "",
-            )}
-            {sec(
-              "proposals",
-              "Proposals",
-              proposalsN,
-              proposalsN > 0 ? (
-                <ul className="navList">
-                  <li>
-                    <button className="navB" onClick={done(() => store.openProposals(how))} title="What your sessions propose, waiting on your approval">
-                      <span className="navT">To approve</span>
-                      <span className="navM navAsksN">{proposalsN}</span>
-                    </button>
-                  </li>
-                </ul>
-              ) : (
-                <button className="navNone navNoneBtn" onClick={done(() => store.openProposals(how))} title="Open the Proposals">
-                  No proposal waits.
-                </button>
-              ),
-              undefined,
-              proposalsN > 0 ? " wait" : "",
+              waitN > 0 ? " wait" : "",
             )}
             {sec(
               "plans",
@@ -220,7 +206,6 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                 <p className="navNone">No tasks running.</p>
               ),
             )}
-            {m.waiting.length > 0 && sec("waiting", "Waiting on you", m.waiting.length, rows(m.waiting), undefined, " wait")}
             {m.pinned.length > 0 && sec("pinned", "Pinned", m.pinned.length, rows(m.pinned))}
             {sec("today", "Today", m.today.length, m.all === 0 ? <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p> : rows(m.today), plus)}
             {m.all > 0 &&
@@ -261,7 +246,7 @@ function Section({ id, name, count, open, act, cls, children }: { id: SectionId;
           {count}
         </span>
       </div>
-      {open && (
+      {open && children != null && (
         <div className="navSecBody" id={"navSecBody-" + id}>
           {children}
         </div>

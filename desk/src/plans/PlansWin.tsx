@@ -1,25 +1,25 @@
 // The Plans window (plans.ts; docs/dun-acp.md "Plans and asks in the
-// desk"; Carl's mockup "Desk: plans and asks"): the Asks inbox, everything
-// waiting on the person across the plans, each answered in place; the
-// Proposals, artifacts for a use waiting on the person's approval; or one plan:
-// its steps with their marks (a step being worked opens whoever works it),
-// its owner and originator, its open asks. Every ask is the one card
-// (AskCard.tsx), the live ones (an agent's permission or form held open
-// now) among them. Signals only: no boxes, nothing opens by itself; the
-// primary action on the right. On a phone the inbox and the Proposals are
-// compact rows, each opening its ask full screen in place of the list
-// (Back returns); a live one opens its session, where it is answered.
+// desk"; Carl's mockup "Desk: plans and asks"): Waiting on you, everything
+// a session cannot finish without the person, asks and proposals in one
+// list (Carl 2026-12-17: both wait on you), oldest waiting first, each row
+// "<session> asks: <question>" or "<session> proposes: <title>", a quiet
+// filter to show only the one kind; or one plan: its steps with their
+// marks (a step being worked opens whoever works it), its owner and
+// originator, its open asks. Every ask is the one card (AskCard.tsx), the
+// live ones (an agent's permission or form held open now) among them; a
+// row opens its card below it on the desktop, and full screen on a phone in
+// place of the list (Back returns; a live one opens its session). Signals
+// only: no boxes, nothing opens by itself; the primary action on the right.
 
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { folderName } from "../hosts";
 import * as store from "../store";
-import { kindWords } from "./askcopy";
 import { AllDun } from "./AllDun";
 import { AskCard, openAsker } from "./AskCard";
 import { AskFullView } from "./AskFullView";
 import { useLiving, watchOf } from "./living";
 import { PlanArtifacts, StepWatch } from "./Living";
-import { asksOf, isProposal, MARK_GLYPH, markOf, proposalsOf, planName, runText, spendText, stateOf, usePlans, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
+import { asksOf, isProposal, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
 import "./plans.css";
 import { TasksView } from "./TasksView";
 
@@ -29,8 +29,7 @@ export const openPlanSession = openAsker;
 export function PlansWin({ view }: { view: store.PlansView }) {
   const st = store.useStore((s) => s);
   const { plans, asks } = usePlans(st);
-  if (view === "asks") return <AsksInbox asks={asks.filter((a) => !isProposal(a))} plans={plans} phone={st.phone} />;
-  if (view === "proposals") return <ProposalList asks={asks} phone={st.phone} />;
+  if (view === "asks" || view === "proposals") return <WaitingList asks={asks} phone={st.phone} only={view === "proposals" ? "proposals" : ""} />;
   if (view === "tasks") return <TasksView plans={plans} asks={asks} />;
   if ("ask" in view) return <AskFullView host={view.host} id={view.ask} />;
   const p = plans.find((x) => x.host === view.host && x.session === view.session);
@@ -38,57 +37,81 @@ export function PlansWin({ view }: { view: store.PlansView }) {
   return <PlanView p={p} asks={asksOf(asks, p)} at={view.step} />;
 }
 
-function AsksInbox({ asks, plans, phone }: { asks: PlanAsk[]; plans: Plan[]; phone: boolean }) {
+/** Waiting on you shown whole, or only its asks or only its proposals. */
+export type WaitFilter = "" | "asks" | "proposals";
+
+/** A row's words: "<session> proposes: <title>", "<session> asks: <question>". */
+export function waitLabel(a: PlanAsk): string {
+  const who = folderName(a.cwd) || a.name || "A session";
+  return isProposal(a) ? `${who} proposes: ${a.question || a.use || a.artifacts[0]?.label || ""}` : `${who} asks: ${a.question || a.stepTitle}`;
+}
+
+/** Waiting on you's order: the longest waiting first; one with no time last. */
+export function oldestFirst(as: PlanAsk[]): PlanAsk[] {
+  const t = (a: PlanAsk) => (a.at ? Date.parse(a.at) || Infinity : Infinity);
+  return [...as].sort((a, b) => t(a) - t(b));
+}
+
+/** The kinds' filter: off by default, a pressed one shows only its kind, pressed again shows both. */
+function WaitFilterBar({ f, set, asks, proposals }: { f: WaitFilter; set: (f: WaitFilter) => void; asks: number; proposals: number }) {
+  const one = (k: Exclude<WaitFilter, "">, name: string, n: number) => (
+    <button type="button" className="plFilterBtn" aria-pressed={f === k} onClick={() => set(f === k ? "" : k)} title={f === k ? "Show both" : `Show only the ${name.toLowerCase()}`}>
+      {name} {n}
+    </button>
+  );
   return (
-    <div className="pane plansWin" aria-label="Asks">
-      {asks.length > 0 && <h2 className="plHead">Waiting on you</h2>}
-      {asks.length === 0 ? (
-        <AllDun line={plans.length ? "Nothing needs you right now: the plans carry on." : "Nothing needs you right now."} />
-      ) : phone ? (
-        <ul className="plRows">
-          {asks.map((a) => (
-            <AskRow key={a.host + "\n" + a.id} a={a} />
-          ))}
-        </ul>
+    <p className="plFilter" role="group" aria-label="Show only">
+      {one("asks", "Asks", asks)}
+      {one("proposals", "Proposals", proposals)}
+    </p>
+  );
+}
+
+function WaitingList({ asks, phone, only }: { asks: PlanAsk[]; phone: boolean; only: WaitFilter }) {
+  const [f, setF] = useState<WaitFilter>(only);
+  useEffect(() => setF(only), [only]); // store.openProposals turns an open one to the proposals
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const all = oldestFirst(asks);
+  const proposals = all.filter(isProposal).length;
+  const shown = f ? all.filter((a) => isProposal(a) === (f === "proposals")) : all;
+  const key = (a: PlanAsk) => a.host + "\n" + a.id;
+  const toggle = (k: string) => setOpen((o) => (o.has(k) ? new Set([...o].filter((x) => x !== k)) : new Set([...o, k])));
+  return (
+    <div className="pane plansWin" aria-label="Waiting on you">
+      {all.length > 0 && <h2 className="plHead">Waiting on you</h2>}
+      {all.length > 0 && <WaitFilterBar f={f} set={setF} asks={all.length - proposals} proposals={proposals} />}
+      {all.length === 0 ? (
+        <AllDun />
       ) : (
-        asks.map((a) => <AskCard key={a.host + "\n" + a.id} a={a} />)
+        <ul className="plRows plWait">
+          {shown.map((a) =>
+            phone ? (
+              <AskRow key={key(a)} a={a} />
+            ) : (
+              <li key={key(a)}>
+                <button type="button" className="plRow" aria-expanded={open.has(key(a))} onClick={() => toggle(key(a))}>
+                  <span className="plRowQ">{waitLabel(a)}</span>
+                  {a.goal && <span className="plRowM">{a.goal}</span>}
+                </button>
+                {open.has(key(a)) && <AskCard a={a} />}
+              </li>
+            ),
+          )}
+        </ul>
       )}
     </div>
   );
 }
 
-/** One ask as a phone's row: its question, its kind and its plan; a tap opens it full screen (a live one, its session). */
+/** One ask as a phone's row: who waits and on what, its plan; a tap opens it full screen (a live one, its session). */
 export function AskRow({ a }: { a: PlanAsk }) {
   return (
     <li>
       <button type="button" className="plRow" onClick={() => (a.live ? openAsker(a.host, a, "tab") : store.openAskFull(a.host, a.id))}>
-        <span className="plRowQ">{a.question || a.stepTitle}</span>
-        <span className="plRowM">
-          {kindWords(a)} · {a.goal || folderName(a.cwd)}
-        </span>
+        <span className="plRowQ">{waitLabel(a)}</span>
+        {a.goal && <span className="plRowM">{a.goal}</span>}
       </button>
     </li>
-  );
-}
-
-/** The Proposals: newest first, each its artifacts, use and why. */
-function ProposalList({ asks, phone }: { asks: PlanAsk[]; phone: boolean }) {
-  const items = proposalsOf(asks);
-  return (
-    <div className="pane plansWin" aria-label="Proposals">
-      {items.length > 0 && <h2 className="plHead">Proposals</h2>}
-      {items.length === 0 ? (
-        <AllDun line="No proposal waits on you." />
-      ) : phone ? (
-        <ul className="plRows">
-          {items.map((a) => (
-            <AskRow key={a.host + "\n" + a.id} a={a} />
-          ))}
-        </ul>
-      ) : (
-        items.map((a) => <AskCard key={a.host + "\n" + a.id} a={a} />)
-      )}
-    </div>
   );
 }
 
@@ -191,7 +214,7 @@ export function stepOpens(p: Plan, s: { status: string; owner?: string }): { ope
   };
 }
 
-/** Above an originator's composer: one quiet line when plans it spawned wait on the person; one ask opens full screen, more the Asks. */
+/** Above an originator's composer: one quiet line when plans it spawned wait on the person; one ask opens full screen, more Waiting on you. */
 export function OriginAsks({ asks }: { asks: PlanAsk[] }) {
   const phone = store.useStore((s) => s.phone);
   const count = asks.length;
@@ -208,7 +231,7 @@ export function OriginAsks({ asks }: { asks: PlanAsk[] }) {
     );
   return (
     <div className="plOrigin">
-      <button type="button" className="plOriginBtn" onClick={() => (count === 1 ? store.openAskFull(asks[0].host, asks[0].id) : store.openAsks())} title={count === 1 ? "Open it full screen" : "Open the Asks: what your plans wait on you for"}>
+      <button type="button" className="plOriginBtn" onClick={() => (count === 1 ? store.openAskFull(asks[0].host, asks[0].id) : store.openAsks())} title={count === 1 ? "Open it full screen" : "Open Waiting on you"}>
         <span className="plOriginN">{count}</span> {count === 1 ? "ask" : "asks"} from your plans
       </button>
     </div>

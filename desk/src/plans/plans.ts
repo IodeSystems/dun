@@ -371,9 +371,6 @@ export const hasReadings = (a: Pick<PlanAsk, "kind"> & { options?: AskOption[]; 
 /** A proposal: an approve ask with its artifacts. */
 export const isProposal = (a: PlanAsk): a is PlanAsk & { artifacts: ArtifactView[] } => a.kind === "approve" && (a.artifacts?.length ?? 0) > 0;
 
-/** The Proposals: newest first. */
-export const proposalsOf = (asks: PlanAsk[]): PlanAsk[] => sortAsks(asks.filter(isProposal));
-
 // ---- the marks and states (pure)
 
 export type Mark = "done" | "doing" | "you" | "other" | "todo" | "dropped";
