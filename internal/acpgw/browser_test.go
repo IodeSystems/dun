@@ -58,7 +58,8 @@ var probed sync.Map // bin -> error
 // and engineConfig) instead of failing them.
 func probeBrowser(bin string) error {
 	if v, ok := probed.Load(bin); ok {
-		return v.(error)
+		err, _ := v.(error) // a nil answer is stored as nil: the browser started
+		return err
 	}
 	dir, err := os.MkdirTemp("", "browserprobe")
 	if err != nil {
