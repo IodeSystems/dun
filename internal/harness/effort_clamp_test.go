@@ -183,7 +183,7 @@ func TestEffortMap_StepAndStepUpCeiling(t *testing.T) {
 	rec := &advanceRec{}
 	c := levelsClient([]string{"low", "medium", "xhigh"})
 	h, _ := harness(t, rec.opt, func(cfg *Config) { cfg.Client = capsRunner{scriptRunner: &scriptRunner{}, client: c} })
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "hard", "effort": "high-high", "done_when": "it works"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "hard", "effort": "high-high", "done_when": "it works"}); msg != "" {
 		t.Fatal(msg)
 	}
 	notes := rec.notes()
@@ -225,7 +225,7 @@ func Test_TemplateRefusalLearnedThenStepHighIsXHigh(t *testing.T) {
 	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
 	rec := &advanceRec{}
 	h, _ := harness(t, rec.opt, func(cfg *Config) { cfg.Client = srv.client() })
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "hard", "effort": "3.6", "done_when": "it works"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "hard", "effort": "3.6", "done_when": "it works"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if n := rec.notes(); len(n) != 1 || n[0].Level != "high" || n[0].Asked != "3.6" {

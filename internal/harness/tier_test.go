@@ -29,7 +29,7 @@ func tierHarness(t *testing.T, tiers []Tier) (*Harness, *[]askedFor, *sync.Mutex
 
 func runStep(t *testing.T, h *Harness, effort string, extra map[string]any) {
 	t.Helper()
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "s", "effort": effort, "agent": "sub", "done_when": "ok"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "s", "effort": effort, "agent": "sub", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
 	params := map[string]any{"step": "1"}
@@ -112,7 +112,7 @@ func TestTier_Precedence(t *testing.T) {
 func TestTier_BadCallRefused(t *testing.T) {
 	h, _, _ := tierHarness(t, tierSet())
 	// agent: sub so the refusal under test is the call's, not the gate's.
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "s", "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "s", "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
 	for _, p := range []map[string]any{{"step": "1", "tier": "huge"}, {"step": "1", "effort": "loud"}, {"step": "1", "effort": "4.2"}, {"step": "1", "effort": "2.55"}, {"step": "1", "effort": "0.5"}, {"step": "1", "effort": "xhigh"}, {"step": "1", "effort": "minimal"}} {

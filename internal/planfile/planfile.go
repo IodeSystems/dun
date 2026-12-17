@@ -44,7 +44,7 @@ agent: main|sub (default main: the step is yours to work; sub hands it to a sub-
 <free body: context, links, notes>
 agent: sub is the signal a step can go to a sub-agent: dunctl plan go gives the ready ones to agents, up to agents.max
 (dunctl plan set-agent-max <n>), as many at once as needs: and files: allow; dunctl agent run --step N starts one.
-agent: main is yours. This file is the plan: edit it to add, change, start [>], close [x] (with account:; its done-when check runs, a failing one reopens the step), block [!] or drop [-] (with reason:) steps.
+agent: main is yours. This file is the plan: edit it to add, change, start [>], close [x] (with account:; its done-when check runs, a failing one reopens the step), block [!] or drop [-] (with reason:) steps, or reopen a done one [ ] (with reason:).
 On the person: [!] · blocked by: you · ask: <question> (options: a, b · recommend: a · doc: <file> · picks: a.png, b.png · why: …). delegate: spawn (agent: · budget: · folder:) hands it to a new owner. track: <short title> lists it in the overview (a delegated step is tracked by its title). owner is dun's: never write it. Steps are dropped, never deleted. Watch: watch: <command> · every: 10m · on change: <what to do> (you are woken with it when the output changes). Artifact: artifact: <file here> · render: <command> · on: plan change|every 10m|watch (scripted: dun keeps the output) or no render (raw: you and the person edit it). The plan's own: one such line before the first step. Anything others will read goes out through the outbox, on a [!] step blocked by you: outbox: draft · link: <url> · version: <sha|version|hash> · to: <where> · why: … (the draft stays a draft until approved), or outbox: text · to: <where> · in reply to: <who, where: "the original"> · why: … with the text in the step's first fenced block. Ambiguous? ask: … · kind: clarify · readings: a: what a does; b: what b does · recommend: a · decides: you|requester|<name>: <why>. -->
 `
 
@@ -95,7 +95,7 @@ const (
 // "skills"; docs/sessions.md "Skills"), a comma list: dunctl plan go and
 // dunctl agent run --step N start the step's sub-agent wearing them, as
 // agent run --skill does. The names are checked against the session's
-// skills where dun knows them (dunctl plan add refuses an unknown or off
+// skills where dun knows them (agent run refuses an unknown or off
 // one; a file edit gets a Plan check warning; a dispatch refuses).
 const MetaSkills = "skills"
 
@@ -559,7 +559,7 @@ func CheckPreamble(stored *taskgraph.Graph, text string) (*taskgraph.Graph, stri
 const NotePrefix = "Note from step "
 
 // AnswerPrefix starts the paragraph dun puts in a step's body when the
-// person answers an ask on it (dunctl plan ask; harness/planask.go): "Answer
+// person answers an ask on it (an ask: line; harness/planask.go): "Answer
 // from you (…): you chose B". Kept by Keep as a note is.
 const AnswerPrefix = "Answer from you "
 
@@ -880,7 +880,7 @@ func Show(g *taskgraph.Graph) string {
 		b.WriteString("Plan: " + g.Goal + "\n")
 	}
 	if len(g.Nodes) == 0 {
-		b.WriteString("No steps yet. Add one: dunctl plan add \"<title>\" --effort low|medium|high --done-when \"<check>\"\n")
+		b.WriteString("No steps yet. Add one: a \"## 1 [ ] <title>\" section with done when: <check> in the plan file\n")
 		return b.String()
 	}
 	for _, n := range g.Nodes {
@@ -948,7 +948,7 @@ func Next(g *taskgraph.Graph) *taskgraph.Node {
 // a copy of next with the changed steps put back to their stored status,
 // in passes until none moves (so the order of the steps in the file does
 // not matter: 1 [x] and 2 [>] in one edit is fine when 2 needs 1). A todo
-// step closed in the text starts first, as `dunctl plan close` does; a
+// step closed in the text starts first, as a close of a todo step does; a
 // child's is refused, as there. A new step starts from todo.
 func Transitions(stored, next *taskgraph.Graph) []taskgraph.Problem {
 	if stored == nil || next == nil {
@@ -1057,15 +1057,15 @@ func StuckSteps(g *taskgraph.Graph) []Stuck {
 // "" for the parent).
 func (s Stuck) Line(who string) string {
 	if s.NeedStatus == taskgraph.Dropped || s.NeedStatus == taskgraph.Blocked {
-		return fmt.Sprintf("[plan] step %s waits on %s step %s: change its needs (dunctl plan needs %s --set …) or drop it.",
+		return fmt.Sprintf("[plan] step %s waits on %s step %s: change step %s's needs: or drop it.",
 			s.ID, s.NeedStatus, s.Need, s.ID)
 	}
 	on := "step " + s.ID + " is [>]"
 	if who != "" {
 		on = who + " works step " + s.ID
 	}
-	return fmt.Sprintf("[plan] %s, but its need %s was reopened (%s): finish %s first, or change step %s's needs (dunctl plan needs %s --set …).",
-		on, s.Need, s.NeedStatus, s.Need, s.ID, s.ID)
+	return fmt.Sprintf("[plan] %s, but its need %s was reopened (%s): finish %s first, or change step %s's needs:.",
+		on, s.Need, s.NeedStatus, s.Need, s.ID)
 }
 
 // DelegateAgent is a delegated step's task owner's agent ("" the host's

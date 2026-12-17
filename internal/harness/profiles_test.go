@@ -147,19 +147,19 @@ func Test_WriteModes(t *testing.T) {
 	}
 }
 
-// The plan through the socket, through write (validated, refused whole)
+// The plan through the file: planDo, write (validated, refused whole)
 // and through bash (reverted, with a notice).
 func Test_PlanWrites(t *testing.T) {
-	h, _ := harness(t)
+	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	tok := h.control.token
-	out, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "build", "effort": "high", "done_when": "go build passes", "body": "see main.go"})
-	if msg != "" || !strings.Contains(out, "Added step 1") {
+	out, msg := planDo(t, h, "plan.add", map[string]any{"title": "build", "effort": "high", "done_when": "go build passes", "body": "see main.go"})
+	if msg != "" || h.currentPlan().Get("1") == nil {
 		t.Fatalf("add: %q %q", out, msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "x", "needs": []string{"9"}, "done_when": "y"}); !strings.Contains(msg, "no step 9") {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "x", "needs": []string{"9"}, "done_when": "y"}); !strings.Contains(msg, "no step 9") {
 		t.Errorf("bad need: %q", msg)
 	}
-	if out, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "1"}); msg != "" || !strings.Contains(out, "[>] doing") {
+	if out, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" || h.currentPlan().Get("1").Status != taskgraph.Doing {
 		t.Errorf("start: %q %q", out, msg)
 	}
 	// The model's own start: no longer a step dun gave it, so no owner line
@@ -177,7 +177,7 @@ func Test_PlanWrites(t *testing.T) {
 		t.Error("a refused write changed the file")
 	}
 	// write by section: a close with its account is the close (the verbs
-	// make it, as dunctl plan close would).
+	// make it once the rest of the edit is kept).
 	if out := fileCall(t, h, "write", map[string]any{"path": rel, "section": "1", "content": "## 1 [x] build\ndone when: go build passes\naccount: it built\n"}); strings.HasPrefix(out, "ERROR") || !strings.Contains(out, "[x] done") {
 		t.Errorf("section close: %s", out)
 	}
@@ -225,7 +225,7 @@ func Test_SocketSecurity(t *testing.T) {
 	if _, msg := ctlCall(t, h, h.control.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "non-interactive") {
 		t.Errorf("ask from a non-interactive root: %q", msg)
 	}
-	ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "it says ok", "report": "the word it said"})
+	planDo(t, h, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "it says ok", "report": "the word it said"})
 	out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"})
 	if msg != "" || !strings.Contains(out, "Started child 1 on step 1") {
 		t.Fatalf("agent run: %q %q", out, msg)
@@ -254,7 +254,7 @@ func Test_SocketSecurity(t *testing.T) {
 	if !child.cfg.NoWorkspaceRules || !child.cfg.NoUserRules || child.cfg.Step != "1" {
 		t.Errorf("child rules/step: %v %v %q", child.cfg.NoWorkspaceRules, child.cfg.NoUserRules, child.cfg.Step)
 	}
-	for _, m := range []string{"plan.add", "plan.close", "agent.run", "agent.tell"} {
+	for _, m := range []string{"plan.show", "plan.go", "agent.run", "agent.tell"} {
 		if _, msg := ctlCall(t, h, child.control.token, m, map[string]any{"id": "1", "step": "1", "title": "x", "done_when": "y", "account": "z", "message": "m"}); !strings.Contains(msg, "not allowed") {
 			t.Errorf("child token on %s: %q", m, msg)
 		}
@@ -269,7 +269,7 @@ func Test_SocketSecurity(t *testing.T) {
 		return strings.Contains(queued, "step 1: child 1 done")
 	})
 	if !strings.Contains(queued, "step 1: child 1 asks: which db?") || !strings.Contains(queued, "step 1: child 1 done after") ||
-		!strings.Contains(queued, "done when: it says ok") || !strings.Contains(queued, "dunctl plan close 1") {
+		!strings.Contains(queued, "done when: it says ok") || !strings.Contains(queued, "[x] with account: on step 1 in $DUN_PLAN") {
 		t.Errorf("notices:\n%s", queued)
 	}
 	if s := h.currentPlan().Get("1"); s.Status != taskgraph.Doing {

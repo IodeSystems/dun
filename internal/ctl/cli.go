@@ -3,16 +3,13 @@ package ctl
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -116,23 +113,9 @@ type Verb struct {
 	// WaitParam names a duration param that, when given, is the call's own
 	// wait (the client waits that and a margin more).
 	WaitParam string
-	// WaitEnv names an env var holding the wait when WaitParam is not given
-	// (a duration or seconds); it too gets the margin.
-	WaitEnv string
-	// Progress: while waiting, print a line to stderr every ProgressEvery
-	// (the call has no streamed reply; this only shows the client is alive).
-	// A signal (timeout(1)'s TERM, ^C) during the call is said, not silent.
-	Progress bool
-	// Announce names a method called with the same params before the call:
-	// its text, when not "", goes to stderr first (plan close: the done-when
-	// command it is about to run).
-	Announce string
 }
 
-// ProgressEvery is how often a Progress verb says it still waits.
-const ProgressEvery = 30 * time.Second
-
-// DefaultCheckTimeout bounds a done-when check (plan close, a conductor join).
+// DefaultCheckTimeout bounds a done-when check (a close in the plan file, a conductor join).
 const DefaultCheckTimeout = 5 * time.Minute
 
 // DefaultTimeout is a verb's wait when it names none.
@@ -169,11 +152,6 @@ func (v Verb) WaitFor(params map[string]any, getenv func(string) string) time.Du
 			}
 		}
 	}
-	if v.WaitEnv != "" {
-		if d, err := ParseWait(getenv(v.WaitEnv)); err == nil {
-			return d + waitMargin
-		}
-	}
 	return v.Wait(getenv)
 }
 
@@ -200,69 +178,6 @@ func stepArg(name, desc string) Param {
 
 // Verbs is every command.
 var Verbs = []Verb{
-	{Group: "plan", Name: "add", Method: "plan.add", Help: "Add a step, as todo. The step's body (context, links, notes) is read from stdin when stdin is a file or a pipe.",
-		Params: Schema{
-			{Name: "title", Type: "string", Desc: "the step's title", Required: true, Pos: true, Show: `"<title>"`},
-			{Name: "effort", Type: "string", Desc: "how hard the step is, on the scale N.F (1.0-3.9): N the tier its sub-agent runs on (1 low, 2 medium, 3 high), F the thinking level on that tier's model (.0 lowest, .9 highest); words are points: lowest 1.0, low 1.5, medium 2.5, high 3.5, highest 3.9, <tier>-low N.0, <tier>-medium N.5, <tier>-high N.9; a bare 1, 2 or 3 is the tier at its default effort", Show: "1.0-3.9|low|medium|high|…"},
-			{Name: "needs", Type: "array", Desc: "the steps it waits on; another plan's step as <plan>#<step> (a task's id or title slug)", Show: "1,2"},
-			{Name: "done_when", Type: "string", Desc: "the check that says it is done: a `command` in backticks that fails until the step is done (single-quote the flag in bash); dun runs it on close", Required: true, Show: `'<check>'`},
-			{Name: "report", Type: "string", Desc: "what a sub-agent's report on it must contain (default: files changed, how done when was checked, what is left)", Show: `"<what to report>"`},
-			{Name: "files", Type: "array", Desc: "the paths it may touch (a dir/, a glob): a change outside them is a deviation", Show: "a.go,pkg/"},
-			{Name: "risks", Type: "string", Desc: "what could go wrong, one line", Show: `"<risk>"`},
-			{Name: "agent", Type: "string", Desc: "who works it: main (you, the default) or sub (a sub-agent: dunctl plan go hands it off)", Show: "main|sub"},
-			{Name: "isolation", Type: "string", Desc: "where a sub-agent works it: shared (the default) or worktree", Show: "shared|worktree"},
-			{Name: "skills", Type: "array", Desc: "skills a sub-agent on it starts wearing (as agent run --skill): each must be one dunctl skill ls lists", Show: "<name>[,<name>]"},
-			{Name: "body", Type: "string", Desc: "the step's body: context, links, notes (--note)", StdinOnly: true},
-		}, Stdin: "body", StdinShow: "[< body.md]",
-		FlagAliases: map[string]string{"desc": "body", "description": "body", "summary": "body", "details": "body", "note": "body", "notes": "body",
-			"done": "done_when", "check": "done_when", "risk": "risks", "file": "files", "skill": "skills"},
-		Example: "dunctl plan add \"Fix the parser\" --effort medium --done-when '`go test ./parser` passes'"},
-	{Group: "plan", Name: "start", Method: "plan.start", Help: "Mark a step [>] doing. Every step it needs must be done.",
-		Params: Schema{stepArg("id", "the step")}},
-	{Group: "plan", Name: "close", Aliases: []string{"done"}, Method: "plan.close", Help: "Mark a step [x] done, with an account of how its done-when check was met. " +
-		"dun first runs the step's done-when command (up to --check-timeout, default 5m), says so on stderr, and closes the step only if it passes. " +
-		"Do not run that command yourself beside it, and do not wrap close in timeout: a killed close kills the check and the step stays open.",
-		Params: Schema{stepArg("id", "the step"),
-			{Name: "account", Type: "string", Desc: "how the check was met", Required: true, Show: `"<what was done>"`},
-			{Name: "check_timeout", Type: "string", Desc: "how long the done-when check may run (default 5m, DUN_CHECK_TIMEOUT); dun bounds it: do not wrap close in timeout", Show: "5m"}},
-		Timeout: DefaultCheckTimeout + waitMargin, WaitParam: "check_timeout", WaitEnv: "DUN_CHECK_TIMEOUT", Progress: true, Announce: "plan.check_command",
-		FlagAliases: map[string]string{"why": "account", "summary": "account", "result": "account"},
-		Example:     `dunctl plan close 1 --account "go test ./parser passes"`},
-	{Group: "plan", Name: "block", Method: "plan.block", Help: "Mark a step [!] blocked, with why. start takes it back. --blocked-by says who or what it waits on: you (the person: it shows as waiting on them), a name, step N or child N.",
-		Params: Schema{stepArg("id", "the step"),
-			{Name: "reason", Type: "string", Desc: "what it waits on", Required: true, Show: `"<why>"`},
-			{Name: "blocked_by", Type: "string", Desc: "who or what it waits on: you, a person's name, step N, child N", Show: "you|<name>|step N"},
-			{Name: "ready_when", Type: "string", Desc: "what unblocks it", Show: `"<condition>"`}},
-		FlagAliases: map[string]string{"by": "blocked_by", "blocker": "blocked_by", "waiting_on": "blocked_by", "until": "ready_when"}},
-	{Group: "plan", Name: "ask", Method: "plan.ask", Help: "Ask the person something a step waits on, WITHOUT holding your turn: the step goes [!] blocked by you with the ask attached, " +
-		"the person answers it in their Asks inbox (the desk) when they can, and the call returns at once. Go on with the other ready steps; " +
-		"the answer arrives as a message (\"[plan ask] step N: …\"), is recorded in the step's body, and the step is unblocked. " +
-		"Kinds: choose (--option, at least two, a --detail after each, --recommend one, and the person may answer in their own words; or --pick: two or more images side by side, pick one), " +
-		"approve (--doc: a file in this folder or the plan dir, shown rendered; they approve it or reject it, with a reason or none), " +
-		"clarify (with neither: their words). The kind is inferred from what you give. " +
-		"Always give --why: what you weighed and what you recommend, so the person can judge the ask without the chat.",
-		Params: Schema{stepArg("id", "the step it waits on"),
-			{Name: "question", Type: "string", Desc: "the question, one line", Required: true, Pos: true, Show: `"<question>"`},
-			{Name: "options", Type: "array", Flag: "option", Repeat: true, Desc: "an answer to offer (kind choose); once per option, at least two", Show: `"<choice>"`},
-			{Name: "details", Type: "array", Flag: "detail", Repeat: true, Follows: "options", Desc: "right after an --option: its tradeoff, one short line", Show: `"<tradeoff>"`},
-			{Name: "recommend", Type: "string", Desc: "the option you would pick, as written", Show: `"<choice>"`},
-			{Name: "doc", Type: "string", Desc: "a document to approve (kind approve): markdown (.md) is rendered, anything else shown as plain text (a mail draft)", Show: "<file>"},
-			{Name: "picks", Type: "array", Flag: "pick", Desc: "images to choose from (kind choose), a comma list", Show: "<a.png,b.png>"},
-			{Name: "kind", Type: "string", Desc: "choose, approve or clarify (default: inferred; answer and text, the old words, still read)", Enum: []string{"choose", "approve", "clarify", "answer", "text"}, Show: "choose|approve|clarify"},
-			{Name: "why", Type: "string", Desc: "why you ask: what you weighed, and what you recommend and why (shown with the ask, so the person can judge it)", Show: `"<what you weighed; your recommendation>"`},
-		},
-		FlagAliases: map[string]string{"opt": "options", "rec": "recommend", "recommended": "recommend", "desc": "details", "image": "picks", "images": "picks", "document": "doc"},
-		Example:     `dunctl plan ask 5 "Landing hero: pick one" --pick hero-a.png,hero-b.png,hero-c.png`},
-	{Group: "plan", Name: "drop", Method: "plan.drop", Help: "Mark a step [-] dropped, with why. Steps are dropped, never deleted.",
-		Params: Schema{stepArg("id", "the step"),
-			{Name: "reason", Type: "string", Desc: "why it is not needed", Required: true, Show: `"<why>"`}}},
-	{Group: "plan", Name: "needs", Method: "plan.needs", Help: "Set the steps step N waits on, replacing its needs (a dropped or blocked need holds a step forever); or, with --on, add another plan's step to them. " +
-		"Another plan's step is <plan>#<step>: the plan is a task's id (or its last digits) or a slug of its title. Step N starts only once that step is done: this session is woken then, with the step's account. No polling, no watch. " +
-		"A cycle through the plans, or a plan or step dund does not know, is refused.",
-		Params: Schema{stepArg("id", "the step"),
-			{Name: "set", Type: "array", Desc: "the steps it waits on now, replacing its needs (another plan's as <plan>#<step>); none for none", Show: "1,3|none"},
-			{Name: "on", Type: "array", Desc: "another plan's step to add to its needs, <plan>#<step>", Show: "<plan>#<step>"}},
-		Example: "dunctl plan needs 4 --on write-the-parser#1"},
 	{Group: "plan", Name: "import", Method: "plan.import", Help: "Make a plan file the session's plan (docs/plan-format.md). Every problem is reported at once, with its line, and nothing is imported. A plan that has steps already is kept unless --replace. The result file goes beside the file (<name>.result.json).",
 		Params: Schema{
 			{Name: "path", Type: "string", Desc: "the plan file (- or none: stdin)", Pos: true, Show: "<file>"},
@@ -286,11 +201,6 @@ var Verbs = []Verb{
 		Example: "dunctl plan spawn release.md --folder ../site"},
 	{Group: "plan", Name: "result", Method: "plan.result", Help: "Write the plan's result file now: per step its status, report, check, tokens, rounds and reopens, and totals (docs/plan-format.md). The session's end writes it too.",
 		Params: Schema{{Name: "path", Type: "string", Desc: "where (default: DUN_PLAN_RESULT, else beside the imported plan, else the plan dir)", Show: "<file>"}}},
-	{Group: "plan", Name: "reopen", Method: "plan.reopen", Help: "Send step N back to a sub-agent with why, and its previous report. After 2 reopens the step is blocked instead, and it is yours to decide.",
-		Params: Schema{stepArg("id", "the step"),
-			{Name: "reason", Type: "string", Desc: "what is wrong with the work", Required: true, Show: `"<why>"`}},
-		FlagAliases: map[string]string{"why": "reason"},
-		Example:     `dunctl plan reopen 2 --reason "go test ./parser fails: TestEmpty"`},
 	{Group: "plan", Name: "show", Method: "plan.show", Help: "Print the plan (one line per step, then what is ready), or step N's whole section.",
 		Params: Schema{{Name: "id", Type: "string", Desc: "the step (default: the whole plan)", Pos: true, Show: "N"}}},
 	{Group: "plan", Name: "go", Method: "plan.go", Help: "Start a sub-agent on every step that can go now: ready (todo, needs done) or the [>] step dun just gave you, with an effort, and no sub-agent on it. " +
@@ -493,10 +403,13 @@ func (v Verb) HelpText() string {
 	return b.String()
 }
 
-// PlanFileNote heads `dunctl plan --help`: the file is the edit surface,
-// the verbs are for what the file may not do (docs/sessions.md "Plan file").
-const PlanFileNote = "The plan is the file $DUN_PLAN: edit it to add, change, start [>] or block [!] steps. " +
-	"close, drop and reopen are verbs only; go (or agent run --step N) starts sub-agents."
+// PlanFileNote heads `dunctl plan --help` (and a verb it does not have):
+// the file is the one way to change a plan's content; the verbs are for
+// what an edit cannot do (docs/sessions.md "Plan file").
+const PlanFileNote = "The plan is the file $DUN_PLAN: edit it to change the plan; each save applies whole or not at all. " +
+	"A new \"## N [ ] <title>\" section adds a step; [>] starts it; [x] with account: closes it (dun runs its done when first); " +
+	"[!] with reason: blocks it; [-] with reason: drops it; [ ] with reason: on a done step reopens it; needs: is what it waits on; " +
+	"[!] with blocked by: you and ask: asks the person. The verbs below do what an edit cannot."
 
 // GroupHelp is a group's --help: each verb's usage and help.
 func GroupHelp(group string) string {
@@ -782,37 +695,10 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 		return 1
 	}
 	raw, _ := json.Marshal(params)
-	if v.Announce != "" {
-		actx, acancel := context.WithTimeout(context.Background(), 5*time.Second)
-		rep, err := Call(actx, env.Sock, Request{ID: 1, Method: v.Announce, Token: env.Token, Session: env.Session, Params: raw})
-		acancel()
-		var t Text
-		if err == nil && rep.Error == nil && json.Unmarshal(rep.Result, &t) == nil && strings.TrimSpace(t.Text) != "" {
-			fmt.Fprintf(stderr, "%s: %s\n", v.full(), strings.TrimSpace(t.Text))
-		}
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), v.WaitFor(params, getenv))
 	defer cancel()
-	var sig chan os.Signal
-	if v.Progress {
-		stop := progress(v, params, stderr)
-		defer stop()
-		sig = make(chan os.Signal, 1)
-		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-		defer signal.Stop(sig)
-		go func() {
-			if _, ok := <-sig; ok {
-				cancel()
-			}
-		}()
-	}
 	rep, err := Call(ctx, env.Sock, Request{ID: 1, Method: v.Method, Token: env.Token, Session: env.Session, Params: raw})
 	if err != nil {
-		if sig != nil && errors.Is(ctx.Err(), context.Canceled) {
-			// timeout(1) or ^C: said, so a killed close does not read as a quiet success.
-			fmt.Fprintf(stderr, "%s: stopped by a signal before dun answered: what it was running was killed, and nothing was changed\n", v.full())
-			return 143
-		}
 		fmt.Fprintf(stderr, "%s: %v\n", v.full(), err)
 		return 1
 	}
@@ -829,25 +715,4 @@ func Run(args []string, getenv func(string) string, stdin io.Reader, stdinData b
 		fmt.Fprint(stdout, strings.TrimRight(t.Text, "\n")+"\n")
 	}
 	return 0
-}
-
-// progress prints a line to stderr every ProgressEvery until stop: a long
-// call (a close's check) is seen to be alive.
-func progress(v Verb, params map[string]any, stderr io.Writer) (stop func()) {
-	done := make(chan struct{})
-	id, _ := params["id"].(string)
-	go func() {
-		t := time.NewTicker(ProgressEvery)
-		defer t.Stop()
-		start := time.Now()
-		for {
-			select {
-			case <-done:
-				return
-			case <-t.C:
-				fmt.Fprintf(stderr, "%s %s: still checking (%ds); dun bounds the check, do not wrap this in timeout\n", v.full(), id, int(time.Since(start).Seconds()))
-			}
-		}
-	}()
-	return func() { close(done) }
 }

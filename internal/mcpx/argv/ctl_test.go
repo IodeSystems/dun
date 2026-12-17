@@ -54,10 +54,10 @@ func TestCtlVerbsAsSchemaSource(t *testing.T) {
 		line  []string
 		words int // how many of line name the verb
 	}{
-		{[]string{"plan", "add", "Fix the parser", "--done-when", "tests pass", "--needs", "1, 2", "--effort", "low", "--session", "s2"}, 2},
-		{[]string{"plan", "add", "t", "--done_when=ok", "--report", "files"}, 2},
-		{[]string{"plan", "start", "3"}, 2},
-		{[]string{"plan", "close", "3", "--account", "done: go test passed"}, 2},
+		{[]string{"agent", "run", "--step", "2", "--tier", "low", "--skill", "a, b", "--session", "s2"}, 2},
+		{[]string{"memory", "add", "deploys go through make", "--tags=deploy,site"}, 2},
+		{[]string{"agent", "stop", "3"}, 2},
+		{[]string{"plan", "import", "seed.md", "--replace"}, 2},
 		{[]string{"plan", "show"}, 2},
 		{[]string{"plan", "show", "4"}, 2},
 		{[]string{"agent", "run", "--step", "2"}, 2},
@@ -68,10 +68,10 @@ func TestCtlVerbsAsSchemaSource(t *testing.T) {
 		{[]string{"ask", "why is the sky blue?"}, 1},
 		{[]string{"recap", "--summary", "x", "--keep", "a,b", "--drop", "c d"}, 1},
 		// refusals
-		{[]string{"plan", "add", "t"}, 2},                        // --done-when required
-		{[]string{"plan", "start"}, 2},                           // N missing
-		{[]string{"plan", "start", "1", "2"}, 2},                 // too many
-		{[]string{"plan", "close", "1", "--nope", "x"}, 2},       // unknown flag
+		{[]string{"agent", "run"}, 2},                            // --step required
+		{[]string{"agent", "stop"}, 2},                           // N missing
+		{[]string{"agent", "stop", "1", "2"}, 2},                 // too many
+		{[]string{"agent", "stop", "1", "--nope", "x"}, 2},       // unknown flag
 		{[]string{"bash", "monitor", "1", "--mute", "maybe"}, 2}, // argv: not in the enum; ctl: takes it
 	}
 	for _, c := range cases {
@@ -110,14 +110,14 @@ func TestCtlVerbsAsSchemaSource(t *testing.T) {
 }
 
 func TestCtlStdinParam(t *testing.T) {
-	d, o := ctlSource(t, ctlVerb(t, "plan", "add"))
-	got, err := ParseWith(d, []string{"title", "--done-when", "x"}, strings.NewReader("## context\nlinks\n"), o)
-	if err != nil || !strings.Contains(string(got.Args), `"body":"## context\nlinks\n"`) {
+	d, o := ctlSource(t, ctlVerb(t, "plan", "import"))
+	got, err := ParseWith(d, []string{"-"}, strings.NewReader("# Plan: x\n"), o)
+	if err != nil || !strings.Contains(string(got.Args), `"text":"# Plan: x\n"`) {
 		t.Fatalf("%s %v", got.Args, err)
 	}
-	// body has no flag
-	if _, err := ParseWith(d, []string{"title", "--done-when", "x", "--body", "b"}, nil, o); err == nil {
-		t.Error("--body took a value; it is stdin only")
+	// text has no flag
+	if _, err := ParseWith(d, []string{"-", "--text", "b"}, nil, o); err == nil {
+		t.Error("--text took a value; it is stdin only")
 	}
 	// blank stdin sets nothing; stdin with data wins over the flag
 	r, ro := ctlSource(t, ctlVerb(t, "recap"))
@@ -132,15 +132,15 @@ func TestCtlStdinParam(t *testing.T) {
 }
 
 func TestCtlHelp(t *testing.T) {
-	d, o := ctlSource(t, ctlVerb(t, "plan", "add"))
+	d, o := ctlSource(t, ctlVerb(t, "plan", "import"))
 	h := HelpWith(d, o)
-	for _, want := range []string{"dunctl plan add <title> --done-when <string> [< body] [flags]", "--needs <string,…>", "--session <id>", `fills "body"`, "[or argument 1]"} {
+	for _, want := range []string{"dunctl plan import", "[< text]", "--replace", "--session <id>", `fills "text"`, "[or argument 1]"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("help lacks %q:\n%s", want, h)
 		}
 	}
-	if strings.Contains(h, "--body") {
-		t.Errorf("help shows --body:\n%s", h)
+	if strings.Contains(h, "--text") {
+		t.Errorf("help shows --text:\n%s", h)
 	}
 }
 

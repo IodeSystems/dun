@@ -9665,3 +9665,52 @@ address: `dun#3.5@host` is session 3's sub-agent 5 on host.
   session id as its own: dund refuses commands for its sub-agents until it
   moves to a new engine, and the desk's child view (`_dun/agent`) is what
   reaches them meanwhile.
+
+## One way to change a plan: edit its file (Carl 2026-12-17)
+
+The simplification pass. The watched plan file is the source of truth
+(Carl: "It should be a watched file"), and three things changed it: the
+file, the `dunctl plan` verbs and `/plan` slash forms, and the structure
+server's doc_edit (which is the file). Two ways that do the same thing
+drift: the verbs had checks the file did not (a start refused under
+conduct, an ask's material checked before anything changed), the file had
+forms the verbs did not (delegate, outbox, watch), and the person's
+`/plan edit|drop` wrote the store past the ratchet altogether.
+
+- **Removed, as edits the file expresses**: `dunctl plan add`, `start`,
+  `close` (and its alias `done`), `block`, `drop`, `needs`, `reopen` and
+  `ask`; the socket's `plan.check_command`, which only served close's
+  stderr line; ctl's `Announce`, `Progress` and `WaitEnv`, which only
+  close used; the person's `/plan edit` and `/plan drop` and the TUI's
+  e, m, d keys that sent them (they answer that the plan is the file now;
+  `t` tells the step's owner what to change).
+- **Kept, as what an edit cannot do**: `plan show` (reading, beside the
+  contents block), `import` (a whole plan from elsewhere, with
+  `--replace`), `spawn` (starting an owner), `result`, `go` and
+  `set-agent-max` (starting sub-agents, the running limit); `/plan tell`,
+  `clear`, `unarchive`, `summary`, `spawn`.
+- **What the verbs did beyond the edit moved into the file path**, so
+  nothing is lost: under conduct a `[>]` on a todo step is refused
+  (`EditOpts.NoStart` in `plansvc.CheckText`); a start the model writes is
+  its own step (`startByModel`: a step dun gave goes back to todo); an
+  ask's options, document and images are checked before the save is kept,
+  a bad one refusing it (as the gateway already did); a close's check runs
+  under the call that made the edit, so the call's end kills it, and its
+  bound is `DUN_CHECK_TIMEOUT` (no per-close flag). Closes, drops and
+  reopens still go through plansvc's `SetStatus` and `Reopen` (the root
+  rule, the check's record, the child's release, the reopen's report).
+- **Not moved**: `plan add --skills` refused a skill not in reach; the
+  file warns of it in the Plan check and `agent run` refuses the step,
+  which is where it matters. Skills, risks and files are kept as written
+  (the verb tidied them).
+- **Two guards widened for it.** A step a child works stays dun's, but
+  the parent may now close it, drop it or send it back (`[ ]` with
+  `reason:`) in the file, as the verbs let it: the verbs still make the
+  move (the child released, or given the step again). A step that leaves
+  `[!]` drops its blocked by, ready when and ask fields (`clearUnblocked`,
+  as the verbs' unblock did), and the file is written from the plan.
+- **Every message that named a removed verb names the file's form**
+  (`[x] with account: on step N in $DUN_PLAN`), so the gateway's
+  `FileWords` shrinks to the path and the read-only verbs; a model that
+  runs a removed verb gets `dunctl plan --help`, which opens with the
+  forms (`ctl.PlanFileNote`).

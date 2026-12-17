@@ -13,9 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
-	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 )
 
@@ -285,52 +283,25 @@ func (h *Harness) binDir() string {
 func text(s string) ctl.Text { return ctl.Text{Text: s} }
 
 type planParams struct {
-	ID        string   `json:"id"`
-	Title     string   `json:"title"`
-	Effort    string   `json:"effort"`
-	Agent     string   `json:"agent"`
-	Isolation string   `json:"isolation"`
-	Needs     []string `json:"needs"`
-	DoneWhen  string   `json:"done_when"`
-	Report    string   `json:"report"`
-	Files     []string `json:"files"`
-	Risks     string   `json:"risks"`
-	Body      string   `json:"body"`
-	Account   string   `json:"account"`
-	Reason    string   `json:"reason"`
-	BlockedBy string   `json:"blocked_by"`
-	ReadyWhen string   `json:"ready_when"`
-	Step      string   `json:"step"`
-	Message   string   `json:"message"`
-	Question  string   `json:"question"`
-	Set       []string `json:"set"`
-	On        []string `json:"on"` // plan needs: other plans' steps to add
-	Text      string   `json:"text"`
-	Path      string   `json:"path"`
-	Replace   bool     `json:"replace"`
-	Tier      string   `json:"tier"`
-	Profile   string   `json:"profile"` // agent run: its isolation profile, the session's or stricter
-	Model     string   `json:"model"`
-	Skill     []string `json:"skill"`
-	Skills    []string `json:"skills"` // plan add: the step's skills field
-	Dry       bool     `json:"dry"`
-	Folder    string   `json:"folder"` // plan spawn: the owner's folder
-	Budget    string   `json:"budget"` // plan spawn: its spend budget ("$2"; 0 none)
-	Worktree  bool     `json:"worktree"`
-	// plan ask (planask.go): the options and their details, the one
-	// recommended, the document, the images, the kind.
-	Options   []string `json:"options"`
-	Details   []string `json:"details"`
-	Recommend string   `json:"recommend"`
-	Doc       string   `json:"doc"`
-	Picks     []string `json:"picks"`
-	Kind      string   `json:"kind"`
-	Why       string   `json:"why"`
-	// CheckTimeout bounds plan.close's done-when check (a Go duration or seconds).
-	CheckTimeout string `json:"check_timeout"`
-	// ctx is the request's: it ends when the client goes (not from JSON).
-	ctx context.Context
-	N   string `json:"n"`
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	Effort   string   `json:"effort"`
+	DoneWhen string   `json:"done_when"`
+	Step     string   `json:"step"`
+	Message  string   `json:"message"`
+	Text     string   `json:"text"`
+	Path     string   `json:"path"`
+	Replace  bool     `json:"replace"`
+	Tier     string   `json:"tier"`
+	Profile  string   `json:"profile"` // agent run: its isolation profile, the session's or stricter
+	Model    string   `json:"model"`
+	Skill    []string `json:"skill"`
+	Dry      bool     `json:"dry"`
+	Folder   string   `json:"folder"`   // plan spawn: the owner's folder
+	Budget   string   `json:"budget"`   // plan spawn: its spend budget ("$2"; 0 none)
+	Worktree bool     `json:"worktree"` // ctx is the request's: it ends when the client goes (not from JSON).
+	ctx      context.Context
+	N        string `json:"n"`
 }
 
 // parentOnly refuses a child's token on a parent's operation.
@@ -380,71 +351,6 @@ func (h *Harness) handlers(srv *ctl.Server) {
 			return text(out), nil
 		}
 	}
-	srv.Handle("plan.add", plan(func(h *Harness, p planParams) (string, error) {
-		// The skills its sub-agent will wear: each one in reach and on
-		// now, or the step is not added (planfile.MetaSkills).
-		skills, err := h.stepSkills(planfile.List(strings.Join(p.Skills, ",")))
-		if err != nil {
-			return "", err
-		}
-		_, out, err := h.planVerbs().Add(p.ctx, plansvc.AddArgs{Title: p.Title, Effort: p.Effort, Needs: p.Needs, DoneWhen: p.DoneWhen,
-			Report: p.Report, Body: p.Body, Agent: p.Agent, Isolation: p.Isolation, Files: p.Files, Risks: p.Risks, Skills: skills})
-		if err != nil {
-			return "", err
-		}
-		return out + h.lint(), nil
-	}))
-	// start, close, block and drop are plansvc's status verb, the engine its
-	// host (planverbs.go).
-	status := func(to taskgraph.Status, why func(planParams) string) ctl.Handler {
-		return plan(func(h *Harness, p planParams) (string, error) {
-			a := plansvc.StatusArgs{ID: p.ID, To: to, Why: why(p), BlockedBy: p.BlockedBy, ReadyWhen: p.ReadyWhen}
-			if to == taskgraph.Done {
-				timeout, err := checkTimeoutFor(p.CheckTimeout)
-				if err != nil {
-					return "", err
-				}
-				a.CheckTimeout = timeout
-			}
-			ctx := p.ctx
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			return h.planVerbs().SetStatus(ctx, a)
-		})
-	}
-	none := func(planParams) string { return "" }
-	srv.Handle("plan.start", status(taskgraph.Doing, none))
-	srv.Handle("plan.close", status(taskgraph.Done, func(p planParams) string { return p.Account }))
-	srv.Handle("plan.block", status(taskgraph.Blocked, func(p planParams) string { return p.Reason }))
-	srv.Handle("plan.drop", status(taskgraph.Dropped, func(p planParams) string { return p.Reason }))
-	srv.Handle("plan.needs", plan(func(h *Harness, p planParams) (string, error) {
-		switch {
-		case len(p.On) > 0 && p.Set != nil:
-			return "", errors.New("--set (replace its needs) or --on (add another plan's step), not both")
-		case len(p.On) > 0:
-			return h.planVerbs().NeedsOn(p.ctx, p.ID, p.On)
-		case p.Set == nil:
-			return "", errors.New("a need: --set 1,3 (replacing its needs; none for none) or --on <plan>#<step> (another plan's step, added)")
-		}
-		return h.planVerbs().Needs(p.ctx, p.ID, p.Set)
-	}))
-	// What a close of step N is about to run, for dunctl to say on stderr
-	// before the close (ctl.Verb.Announce): a close ran its check for
-	// minutes with no word that it ran anything, and the agent ran the same
-	// command beside it (a server on one fixed port). "" when the close
-	// runs no check.
-	srv.Handle("plan.check_command", plan(func(h *Harness, p planParams) (string, error) {
-		n := h.currentPlan().Get(p.ID)
-		if !h.closeRuns(n) || planfile.CheckCommand(n.DoneWhen) == "" {
-			return "", nil
-		}
-		timeout, err := checkTimeoutFor(p.CheckTimeout)
-		if err != nil {
-			return "", err
-		}
-		return plansvc.CheckNote(&h.control.checks, p.ID, n, timeout), nil
-	}))
 	srv.Handle("plan.show", plan(func(h *Harness, p planParams) (string, error) {
 		return h.planVerbs().Show(p.ID)
 	}))
@@ -456,26 +362,12 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		return h.PlanSpawn(p.ctx, PlanSpawnOpts{Text: p.Text, Path: p.Path, Folder: p.Folder, Model: p.Model, Profile: p.Profile,
 			Budget: p.Budget, Worktree: p.Worktree})
 	}))
-	planAsk := plan(func(h *Harness, p planParams) (string, error) {
-		// The person's answer comes later, as a message: the turn goes on (planask.go).
-		return h.PlanAsk(p.ctx, PlanAskOpts{Step: p.ID, Question: p.Question, Options: p.Options, Details: p.Details,
-			Recommend: p.Recommend, Doc: p.Doc, Picks: p.Picks, Kind: p.Kind, Why: p.Why})
-	})
-	srv.Handle("plan.ask", func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
-		if c.Role == ctl.RoleChild {
-			return nil, errPlanAskChild // its own words, not parentOnly's (planask.go)
-		}
-		return planAsk(ctx, c, raw)
-	})
 	srv.Handle("plan.result", plan(func(h *Harness, p planParams) (string, error) {
 		path, err := h.WriteResult("command", p.Path)
 		if err != nil {
 			return "", err
 		}
 		return "Wrote " + path + ".", nil
-	}))
-	srv.Handle("plan.reopen", plan(func(h *Harness, p planParams) (string, error) {
-		return h.reopen(p.ID, p.Reason)
 	}))
 	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) {
 		d := stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort, skills: p.Skill, profile: p.Profile}

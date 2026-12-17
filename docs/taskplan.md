@@ -99,12 +99,10 @@ it needs under it (the edges reversed for display: roots are the nodes nothing n
 **flat** is one row per node, live first. A node reached twice shows again, marked
 "again" (outline and order). Finished trees fold into one row in every view; `c` on that
 row sends `/plan clear`. The views are client-side: `PlanNode` carries `needs`, and `depth`
-and `repeat` stay the graph's order view for other clients. From it a person can approve the plan, edit
-a node's title or details, or drop a node. Re-ordering is not built: order is the edges,
-and the screen does not edit them (not built). `e`, `m` and `d` fill the composer with
-`/plan edit|drop …` to finish, so a drop is typed, not a keystroke; sending the line,
-or esc, brings the screen back on the same node (or its row, when the node folded
-away), so several drops are `d`, enter each. What the person
+and `repeat` stay the graph's order view for other clients. From it a person can approve the plan, or tell a node's owner what
+to change (`t`, `/plan tell`); the plan's content changes in its file alone ($DUN_PLAN; the
+`/plan edit|drop` forms and the `e`, `m`, `d` keys went 2026-12-17, docs/decisions.md "One way
+to change a plan"). What the person
 changes reaches the model as a note: an approval as a notification that wakes it,
 the rest as asides that ride its next turn. The engine sends the graph as a `plan`
 event (control `plan` `view`, then again on every change by anyone); the screen
@@ -207,8 +205,8 @@ resolved, main agent can reassign to newly unblocked or create new agents for th
   and that no tool result carried (`/plan tell` to a running child).
 - A publish WAKES the main agent (a notification): which nodes, and what became
   ready. Other child edits ride its next turn as an aside.
-- A change someone else makes to a child's node (the person's `/plan edit|drop`, the
-  main agent) is told to that child, as a notification it reads in its turn.
+- A change someone else makes to a child's node (a file edit by the
+  main agent or the person) is told to that child, as a notification it reads in its turn.
 - The child's plan tools: the parent's graph, as actor `agent:N`, `WithMayChange`
   allowing only that owner's nodes (`childPlanTool`). It is in the child's tool set
   while it owns nodes; `planAssign` rebuilds the child's tools (`applyTools`).

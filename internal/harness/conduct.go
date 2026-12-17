@@ -39,7 +39,7 @@ import (
 // merge, conformance (done when's command, files within the step's scope,
 // provides present), deviations (recorded, and noted on every dependent
 // step's body). The main session reads the join with the report and closes
-// the step or reopens it (dunctl plan reopen N --reason): a reopen sends it
+// the step or reopens it ([ ] with reason: in the plan file): a reopen sends it
 // back to a new sub-agent with the reason and the previous report, at most
 // maxReopens times; then the step is blocked and the main session
 // decides. When every step is closed it does the final verification.
@@ -215,7 +215,7 @@ type stepStat struct {
 	// main is the parent's own tokens and rounds while the step was its.
 	main       StepTokens
 	mainRounds int
-	// closedMain: the main session closed it (dunctl plan close). sincePrev
+	// closedMain: the main session closed it ([x] in the plan file). sincePrev
 	// is the root's tokens and rounds since the previous close, or the import.
 	closedMain      bool
 	sincePrev       StepTokens
@@ -623,10 +623,10 @@ func (r *Harness) conductState() {
 		}
 		r.stepNote(PlanStepNote{Kind: stepFinished})
 		r.notifyEnded("[conduct] every step is closed. Do the final verification of the goal: run its checks against each requirement; " +
-			"if one fails, add or reopen a step (dunctl plan reopen N --reason \"…\"). Then end your turn. The result file: " + where)
+			"if one fails, add a step or reopen one ([ ] with reason: in $DUN_PLAN). Then end your turn. The result file: " + where)
 	case open > 0 && len(blocked) > 0 && len(planfile.Ready(pl)) == 0:
 		r.notice(fmt.Sprintf("[conduct] nothing can be dispatched: blocked %s. You decide: dunctl agent run --step N gives it to a "+
-			"sub-agent again, dunctl plan start N works it here, dunctl plan drop N --reason \"…\" drops it.", strings.Join(blocked, ", ")))
+			"sub-agent again, [>] on it in $DUN_PLAN works it here, [-] with reason: drops it.", strings.Join(blocked, ", ")))
 	}
 }
 
@@ -647,10 +647,10 @@ func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 		return "", fmt.Errorf("step %s is [%s]: nothing to work", id, planfile.Box(s.Status))
 	}
 	// The gate is the step's field (F17): only "agent: sub" steps go to a
-	// sub-agent. A main step belongs to the main session: dunctl plan start
-	// works it here, and conduct skips it (conductNext).
+	// sub-agent. A main step belongs to the main session: [>] in the plan
+	// file works it here, and conduct skips it (conductNext).
 	if planfile.Agent(s) != "sub" {
-		return "", fmt.Errorf("step %s is agent: %s (the default): only \"agent: sub\" steps go to a sub-agent; the main agent works it here (dunctl plan start %s)", id, planfile.Agent(s), id)
+		return "", fmt.Errorf("step %s is agent: %s (the default): only \"agent: sub\" steps go to a sub-agent; the main agent works it here ([>] on step %s in $DUN_PLAN)", id, planfile.Agent(s), id)
 	}
 	if err := checkCall(d); err != nil {
 		return "", err
@@ -805,7 +805,7 @@ func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
 		return fmt.Sprintf("Started child %d on step %s%s (attempt %d). Its report and dun's check of it arrive as a notice.", sa.num, id, eff, d.attempt), nil
 	}
 	return fmt.Sprintf("Started child %d on step %s%s. Its report arrives as a notice; then check it and close the step "+
-		"(dunctl plan close %s --account \"…\"). Meanwhile do other work, or end your turn: its report wakes you.", sa.num, id, eff, id), nil
+		"([x] with account: on step %s in $DUN_PLAN). Meanwhile do other work, or end your turn: its report wakes you.", sa.num, id, eff, id), nil
 }
 
 // conductSpawnMode is the agent spawn's isolation for a dispatch's.
@@ -1119,9 +1119,8 @@ func joinMerge(jc *joinCtx) {
 	}
 }
 
-// checkTimeout is the default bound of a done-when check (a join's, and
-// dunctl plan close's unless --check-timeout or DUN_CHECK_TIMEOUT says
-// otherwise). The ctl client waits this and a margin (internal/ctl).
+// checkTimeout is the default bound of a join's done-when check (a close
+// in the plan file runs its check up to DUN_CHECK_TIMEOUT, else this).
 const checkTimeout = ctl.DefaultCheckTimeout
 
 // joinConform checks the run against the step's contract: done when's
@@ -1182,7 +1181,7 @@ func (h *Harness) closeRuns(n *taskgraph.Node) bool {
 }
 
 // closeCheck is the check of a step the main session closes itself
-// (dunctl plan close N): done when's command runs as a conductor join's
+// ([x] in the plan file): done when's command runs as a conductor join's
 // does, the result is recorded (the step's check, the plan_step join event),
 // and a failing check refuses the close, so the step stays open. Like
 // reopen's refusals it names why and the next move. A step with no command,
@@ -1296,10 +1295,10 @@ func (jc *joinCtx) notice() string {
 		}
 	}
 	if len(jc.problems) == 0 {
-		b.WriteString("\nIt conforms. Close it: dunctl plan close " + jc.step + " --account \"…\"")
+		b.WriteString("\nIt conforms. Close it: [x] with account: on step " + jc.step + " in $DUN_PLAN")
 	} else {
 		b.WriteString("\nIt does not conform:\n- " + strings.Join(jc.problems, "\n- "))
-		b.WriteString("\nSend it back: dunctl plan reopen " + jc.step + " --reason \"…\"")
+		b.WriteString("\nSend it back: [ ] with reason: on step " + jc.step + " in $DUN_PLAN")
 	}
 	jc.r.control.mu.Lock()
 	left := maxReopens - len(jc.r.stat(jc.step).reopens)

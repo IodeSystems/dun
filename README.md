@@ -605,12 +605,13 @@ the session.
 
 | | |
 |---|---|
-| `/plan` | the graph as a tree; a node with several parents shows under each. `a` approves, `e`/`m` edit a title/details, `d` drops (the composer is filled in to finish), enter shows a node |
+| `/plan` | the graph as a tree; a node with several parents shows under each. `a` approves, `t` tells a node's owner what to change, enter shows a node |
 | `/plan mode on\|off` | plan mode, off by default. On, `exec`, `file_edit`/`file_write`/`file_delete`/`file_move`, `agent`, `mount`, `loop_ctl`, `dun_msg`, the shell server's tools and MCP tools named for a write are refused until the plan is approved; reading, searching and `plan` work |
 | `/plan approve` | lets the model change things in plan mode (an edit to the plan afterwards keeps it) |
-| `/plan edit <id> title\|details <text>`, `/plan drop <id> [why]` | what the screen's keys send |
+| `/plan tell <id> <text>` | what the screen's `t` sends: the node's owner changes the plan to match |
 
-What you change reaches the model as a note. Marking a node done is the model's.
+The plan's content changes in its file (`$DUN_PLAN`) alone: edit it, or tell the
+owner. Marking a node done is the model's.
 
 ## Loop detection
 

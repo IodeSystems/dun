@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,28 +12,29 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
-	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/planfile"
 )
 
 func closeCheckStep(t *testing.T, h *Harness, doneWhen string) {
 	t.Helper()
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "a", "done_when": doneWhen}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "a", "done_when": doneWhen}); msg != "" {
 		t.Fatal(msg)
 	}
 }
 
-// A check past its limit is killed; the answer names the command and the
-// elapsed time, the step stays open, the hint says what to do.
+// A check past its limit (DUN_CHECK_TIMEOUT) is killed; the answer names
+// the command and the elapsed time, the step stays open, the hint says
+// what to do.
 func Test_CloseCheckTimeout(t *testing.T) {
-	parallel(t)
+	t.Setenv("DUN_CHECK_TIMEOUT", "1s")
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	closeCheckStep(t, h, "`sleep 20` exits 0")
 	start := time.Now()
-	_, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "x", "check_timeout": "1s"})
+	_, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "x"})
 	if time.Since(start) > 10*time.Second {
 		t.Errorf("took %s", time.Since(start))
 	}
-	for _, want := range []string{"`sleep 20`", "timed out after 1s", "stays open", "--check-timeout 10m"} {
+	for _, want := range []string{"`sleep 20`", "timed out after 1s", "stays open", "faster or narrower"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("missing %q in %q", want, msg)
 		}
@@ -42,25 +42,24 @@ func Test_CloseCheckTimeout(t *testing.T) {
 	if s := h.currentPlan().Get("1"); s.Status == taskgraph.Done {
 		t.Error("step closed")
 	}
-	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "x", "check_timeout": "nope"}); !strings.Contains(msg, "check-timeout") {
-		t.Errorf("bad duration: %q", msg)
-	}
 }
 
 func pidAlive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 
-// The client going away kills the check's process group, and a retry runs
-// a fresh check.
+// The call that closed the step ending (its context) kills the check's
+// process group.
 func Test_CloseCheckClientGone(t *testing.T) {
 	h, ws := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	pidf := filepath.Join(ws, "pid")
 	closeCheckStep(t, h, "`sh -c 'echo $$ > "+pidf+"; sleep 60'` exits 0")
 	ctx, cancel := context.WithCancel(context.Background())
-	raw, _ := json.Marshal(map[string]any{"id": "1", "account": "x"})
+	g := h.currentPlan().Clone()
+	g.Get("1").Status, g.Get("1").Account = taskgraph.Done, "x"
+	text := planfile.MarkdownWith(&g, "")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = ctl.Call(ctx, h.control.sock, ctl.Request{Method: "plan.close", Token: h.control.token, Params: raw})
+		_ = h.planWriteCtx(ctx, text)
 	}()
 	var pid int
 	waitUntil(t, "the check's pid", func() bool {
@@ -90,7 +89,7 @@ func Test_CloseCheckSingleFlight(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, msgs[i] = ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "x"})
+			_, msgs[i] = planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "x"})
 		}()
 		if i == 0 {
 			waitUntil(t, "first check start", func() bool { _, err := os.Stat(count); return err == nil })
@@ -108,46 +107,5 @@ func Test_CloseCheckSingleFlight(t *testing.T) {
 	}
 	if s := h.currentPlan().Get("1"); s.Status != taskgraph.Done {
 		t.Errorf("status %v", s.Status)
-	}
-}
-
-// What a close is about to run, said before it (dunctl's Announce): the
-// command and its bound; nothing for a step whose done when names none.
-func Test_CloseCheckCommand(t *testing.T) {
-	parallel(t)
-	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
-	closeCheckStep(t, h, "`go test ./parser` passes")
-	closeCheckStep(t, h, "the parser is fixed")
-	out, msg := ctlCall(t, h, h.control.token, "plan.check_command", map[string]any{"id": "1", "check_timeout": "2m"})
-	if msg != "" || !strings.Contains(out, "running step 1's done-when: `go test ./parser`") || !strings.Contains(out, "up to 2m0s") ||
-		!strings.Contains(out, "do not run it yourself") {
-		t.Errorf("step 1: %q %q", out, msg)
-	}
-	if out, msg := ctlCall(t, h, h.control.token, "plan.check_command", map[string]any{"id": "2"}); msg != "" || out != "" {
-		t.Errorf("step 2: %q %q", out, msg)
-	}
-}
-
-// The plan board is not queued again when it says what the last one said:
-// a turn got nine identical boards, one per plan write (2026-12-10).
-func TestPlanBoard_SaysAChangeOnce(t *testing.T) {
-	parallel(t)
-	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
-	closeCheckStep(t, h, "`true` exits 0")
-	h.liftQueued("")
-	h.planBoard()
-	if got := h.liftQueued(""); !strings.Contains(got, "[plan] ") {
-		t.Fatalf("first board: %q", got)
-	}
-	h.planBoard()
-	if got := h.liftQueued(""); strings.Contains(got, "[plan] ") {
-		t.Errorf("the same board again: %q", got)
-	}
-	closeCheckStep(t, h, "`true` exits 0")
-	h.liftQueued("")
-	h.planBoard()
-	h.planBoard()
-	if got := h.liftQueued(""); strings.Count(got, "[plan] ") > 1 {
-		t.Errorf("after a change: %q", got)
 	}
 }

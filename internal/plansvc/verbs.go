@@ -11,11 +11,13 @@ import (
 	"github.com/iodesystems/dun/internal/planfile"
 )
 
-// The verbs (docs/sessions.md "Plan file"): show, add, start, close,
-// block, drop, needs, reopen, import, and an ask's step side (ask.go). Each
-// changes a plan through its Plan's Edit, which validates the result
-// against the stored plan (taskgraph's rules and planfile's transitions
-// table) and saves it. The ratchet: close needs an account and, when done
+// The verbs (docs/sessions.md "Plan file"): show and import, and the
+// status moves a file edit makes through them, close, drop and reopen
+// (SetStatus, Reopen; dun's engine, planfile.go runMoves), and an ask's
+// step side (ask.go). A plan's content is changed by editing its file;
+// these are what a host runs for an edit's moves. Each changes a plan
+// through its Plan's Edit, which validates the result against the stored
+// plan (taskgraph's rules and planfile's transitions table) and saves it. The ratchet: close needs an account and, when done
 // when names a backticked command, that command passing; reopen needs a
 // reason and is capped (MaxReopens), then the step is blocked for a
 // decision.
@@ -129,12 +131,12 @@ func (b Base) Reopens(id string) int {
 }
 
 func (Base) ReopenBlocked(id string) error {
-	return fmt.Errorf("step %s is blocked: dunctl plan start %s takes it back", id, id)
+	return fmt.Errorf("step %s is blocked: [>] on step %s in $DUN_PLAN takes it back", id, id)
 }
 
 func (Base) ReopenCapped(id, why string) string {
-	return fmt.Sprintf("Step %s is [!] blocked: %s. It is yours to decide: dunctl plan start %s (work it again), "+
-		"or dunctl plan drop %s --reason \"…\".", id, why, id, id)
+	return fmt.Sprintf("Step %s is [!] blocked: %s. It is yours to decide: [>] on step %s in $DUN_PLAN (work it again), "+
+		"or [-] with reason: (drop it).", id, why, id)
 }
 
 func (Base) ReopenSend(_ context.Context, id, _ string, count int) (string, error) {
@@ -177,44 +179,6 @@ func (v Verbs) Show(id string) (string, error) {
 		return "", fmt.Errorf("no step %s", id)
 	}
 	return planfile.Section(pl, id) + planfile.XShow(pl.Get(id)), nil
-}
-
-// AddArgs is one plan add: the step's fields. Effort, agent and isolation
-// are lower-cased; files and skills are lists (comma separated or not).
-type AddArgs struct {
-	Title, Effort, DoneWhen, Report, Body string
-	Needs                                 []string
-	Agent, Isolation, Risks               string
-	Files, Skills                         []string
-}
-
-// AddStep adds a's step to pl, as todo.
-func AddStep(pl *taskgraph.Graph, a AddArgs) (*taskgraph.Node, error) {
-	s, err := planfile.Add(pl, a.Title, a.Effort, a.Needs, a.DoneWhen, a.Report, a.Body)
-	if err != nil {
-		return s, err
-	}
-	planfile.SetMeta(s, planfile.MetaAgent, strings.ToLower(strings.TrimSpace(a.Agent)))
-	planfile.SetMeta(s, planfile.MetaIsolation, strings.ToLower(strings.TrimSpace(a.Isolation)))
-	planfile.SetMeta(s, planfile.MetaFiles, strings.Join(planfile.List(strings.Join(a.Files, ",")), ", "))
-	planfile.SetMeta(s, planfile.MetaRisks, strings.Join(strings.Fields(a.Risks), " "))
-	planfile.SetMeta(s, planfile.MetaSkills, strings.Join(planfile.List(strings.Join(a.Skills, ",")), ", "))
-	return s, nil
-}
-
-// Add adds a step, as todo: the answer ("Added step 3 [ ] Fix it.").
-func (v Verbs) Add(ctx context.Context, a AddArgs) (*taskgraph.Node, string, error) {
-	var added *taskgraph.Node
-	err := v.Plan.Edit(ctx, func(pl *taskgraph.Graph) error {
-		s, err := AddStep(pl, a)
-		added = s
-		return err
-	})
-	if err != nil {
-		return nil, "", err
-	}
-	v.host().Settled()
-	return added, fmt.Sprintf("Added step %s [ ] %s.", added.ID, added.Title), nil
 }
 
 // StatusArgs is one start, close, block or drop.
@@ -322,22 +286,6 @@ func (v Verbs) SetStatus(ctx context.Context, a StatusArgs) (string, error) {
 	return fmt.Sprintf("Step %s is %s.", a.ID, done) + extra + v.ReadyLine(), nil
 }
 
-// Needs sets the steps step id waits on, replacing its needs; ["none"] or
-// none clears them.
-func (v Verbs) Needs(ctx context.Context, id string, needs []string) (string, error) {
-	if len(needs) == 1 && strings.EqualFold(needs[0], "none") {
-		needs = nil
-	}
-	err := v.Plan.Edit(ctx, func(pl *taskgraph.Graph) error {
-		return planfile.SetNeeds(pl, id, needs)
-	})
-	if err != nil {
-		return "", err
-	}
-	v.host().Settled()
-	return fmt.Sprintf("Step %s needs: %s.", id, needsWords(v.Plan.Stored().Get(id))) + v.ReadyLine(), nil
-}
-
 // Reopen sends step id back with reason: a done step goes to todo again,
 // and the host hands it to its worker (Host.ReopenSend). Past MaxReopens it
 // is blocked instead, and its owner decides.
@@ -345,11 +293,11 @@ func (v Verbs) Reopen(ctx context.Context, id, reason string) (string, error) {
 	h := v.host()
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
-		return "", errors.New(`a reason: dunctl plan reopen N --reason "<what is wrong>"`)
+		return "", errors.New(`a reason: [ ] with reason: <what is wrong> on the step in $DUN_PLAN`)
 	}
 	n := v.Plan.Stored().Get(id)
 	if n == nil {
-		return "", fmt.Errorf("no step %s: dunctl plan show lists them", id)
+		return "", fmt.Errorf("no step %s: $DUN_PLAN's contents block lists them", id)
 	}
 	count := h.Reopens(id)
 	if err := h.ReopenCheck(n); err != nil {

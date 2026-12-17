@@ -17,7 +17,7 @@ func Test_PlanPreamble(t *testing.T) {
 	if out := fileCall(t, h, "write", map[string]any{"path": rel, "content": text}); strings.HasPrefix(out, "ERROR") {
 		t.Fatalf("write with a preamble: %s", out)
 	}
-	if out, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "fix", "done_when": "go test -race passes"}); msg != "" {
+	if out, msg := planDo(t, h, "plan.add", map[string]any{"title": "fix", "done_when": "go test -race passes"}); msg != "" {
 		t.Fatalf("add: %q %q", out, msg)
 	}
 	b, _ := os.ReadFile(h.planPath())

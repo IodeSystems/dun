@@ -147,35 +147,6 @@ func (h *Harness) planBlockedByAgent(n int) map[int]string {
 	return out
 }
 
-// planTellKeyed tells the owners of the changed nodes, the event note keyed: a later edit of the same
-// node and field replaces the queued one instead of piling on it.
-func (h *Harness) planTellKeyed(cs []taskgraph.Change, who, note, key string) {
-	main, kids := false, map[int][]string{}
-	for _, c := range cs {
-		for _, o := range c.Tell {
-			if o == "" {
-				main = true
-			} else if k, _, ok := planChildNum(o); ok && !slices.Contains(kids[k], c.ID) {
-				kids[k] = append(kids[k], c.ID)
-			}
-		}
-	}
-	if main {
-		h.planBoard()
-		if note != "" {
-			h.AsideWith(note, AsideOpts{Key: key})
-		}
-	}
-	for k, ids := range kids {
-		if sa := h.agentByID(k); sa != nil {
-			if child := sa.harness(); child != nil {
-				child.Say(fmt.Sprintf("[control/plan] %s changed plan node(s) %s, which you own. "+
-					"$DUN_PLAN has them as they are now; carry on to match.", who, strings.Join(ids, ", ")))
-			}
-		}
-	}
-}
-
 // ── the turn's line ─────────────────────────────────────────────────────
 
 // planTurnLine puts the plan's brief in the conversation as the next turn
@@ -212,36 +183,8 @@ func (h *Harness) planTurnLine() {
 	}
 	if line := h.planOpen(); line != "" {
 		h.fired(nudgePlanLine)
-		h.noteMu.Lock()
-		h.planSaid = line
-		h.noteMu.Unlock()
 		h.AsideWith("[plan] "+line, AsideOpts{Key: "plan"})
 	}
-}
-
-// planBoard queues the current board for the main agent, replacing the one
-// still queued. With nothing open it says so: a board that silently kept the
-// earlier text would show nodes that are done.
-func (h *Harness) planBoard() {
-	if !h.nudgeOn(nudgePlanLine) {
-		return
-	}
-	line := h.planOpen()
-	if line == "" {
-		line = "no open items."
-	}
-	// A board the same as the last one said is not said again: a turn got
-	// nine identical boards, one per plan write that changed nothing open
-	// (2026-12-10). The turn's own line (planTurnLine) always goes.
-	h.noteMu.Lock()
-	same := line == h.planSaid
-	h.planSaid = line
-	h.noteMu.Unlock()
-	if same {
-		return
-	}
-	h.fired(nudgePlanLine)
-	h.AsideWith("[plan] "+line, AsideOpts{Key: "plan"})
 }
 
 // ── plan mode ───────────────────────────────────────────────────────────
@@ -303,9 +246,9 @@ func (h *Harness) Plan() PlanSnapshot {
 }
 
 // PlanCmd runs a /plan action other than the screen: "" (the plan as text),
-// "edit <id> title|details <text>", "drop <id> [why]". What the person
-// changes reaches the model as a note at its next turn. "mode" and
-// "approve" (plan mode) answer that it was removed.
+// "tell <id> <text>", "clear", "unarchive". The plan's content changes in
+// its file alone ($DUN_PLAN), so "edit" and "drop" answer that they were
+// removed, as "mode" and "approve" (plan mode) do.
 func (h *Harness) PlanCmd(ctx context.Context, action string) (string, error) {
 	verb, rest, _ := strings.Cut(strings.TrimSpace(action), " ")
 	rest = strings.TrimSpace(rest)
@@ -316,52 +259,8 @@ func (h *Harness) PlanCmd(ctx context.Context, action string) (string, error) {
 		return g.List(), nil
 	case "mode", "approve":
 		return "plan mode was removed with the legacy profile: the plan is $DUN_PLAN, and the model asks before external effects", nil
-	case "edit":
-		id, tail, _ := strings.Cut(rest, " ")
-		field, text, _ := strings.Cut(strings.TrimSpace(tail), " ")
-		text = strings.TrimSpace(text)
-		if id == "" || text == "" || (field != "title" && field != "details") {
-			return "", fmt.Errorf("usage: /plan edit <id> title|details <text>")
-		}
-		patch := taskgraph.Patch{}
-		if field == "title" {
-			patch.Title = &text
-		} else {
-			patch.Details = &text
-		}
-		cs, err := taskgraph.Apply(ctx, p.store, planActorUser, func(g *taskgraph.Graph) error { return g.Update(id, patch) })
-		if err != nil {
-			return "", err
-		}
-		h.planChanged()
-		h.planTellKeyed(cs, "the user", fmt.Sprintf("[control/plan] The user changed node %s's %s to: %s", id, field, text), "plan-edit:"+id+":"+field)
-		return fmt.Sprintf("node %s: %s set", id, field), nil
-	case "drop":
-		id, why, _ := strings.Cut(rest, " ")
-		if id == "" {
-			return "", fmt.Errorf("usage: /plan drop <id> [why]")
-		}
-		if why = strings.TrimSpace(why); why == "" {
-			why = "dropped by the user"
-		}
-		var waiting int
-		cs, err := taskgraph.Apply(ctx, p.store, planActorUser, func(g *taskgraph.Graph) error {
-			if err := g.SetStatus(id, taskgraph.Dropped, why); err != nil {
-				return err
-			}
-			waiting = len(g.Dependents(id))
-			return nil
-		})
-		if err != nil {
-			return "", err
-		}
-		h.planChanged()
-		note := "[control/plan] The user dropped node " + id + " (" + why + ")."
-		if waiting > 0 {
-			note += " " + strconv.Itoa(waiting) + " node(s) wait on it: replace it (a node with replaces " + id + ") and update their needs."
-		}
-		h.planTellKeyed(cs, "the user", note, "plan-drop:"+id)
-		return "node " + id + " dropped", nil
+	case "edit", "drop":
+		return "", fmt.Errorf("/plan %s was removed: the plan is the file $DUN_PLAN (%s); edit it, or tell the step's owner (/plan tell <id> <text>)", verb, h.planPath())
 	case "clear":
 		return h.planClear(ctx)
 	case "unarchive":
@@ -388,7 +287,7 @@ func (h *Harness) PlanCmd(ctx context.Context, action string) (string, error) {
 		}
 		return h.planTellOwner(id, strings.TrimSpace(text))
 	}
-	return "", fmt.Errorf("usage: /plan [edit <id> title|details <text> | drop <id> [why] | tell <id> <text> | clear | unarchive]")
+	return "", fmt.Errorf("usage: /plan [tell <id> <text> | clear | unarchive]")
 }
 
 // planClear archives every finished tree: a connected component of the graph
@@ -558,10 +457,6 @@ func (h *Harness) planTellOwner(id, text string) (string, error) {
 	}
 	return fmt.Sprintf("told agent #%d about node %s", k, id), nil
 }
-
-// planActorUser is the person, as an actor in taskgraph.Apply: never an owner,
-// so a change they make is told to every owner it touches.
-const planActorUser = "user"
 
 // ── nodes a child works ─────────────────────────────────────────────────
 

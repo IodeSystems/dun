@@ -3,6 +3,7 @@ package plansvc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/planfile"
 )
 
 // shRunner runs a check with sh, as a host's sandbox would.
@@ -54,8 +56,17 @@ func call(t *testing.T, s *Service, plan, name string, args map[string]any) (str
 	case "plan_show":
 		return v.Show(str("id"))
 	case "plan_add":
-		_, out, err := v.Add(ctx, AddArgs{Title: str("title"), DoneWhen: str("done_when"), Needs: list("needs")})
-		return out, err
+		// A step added as an edit adds it (the plan file's new section).
+		var added *taskgraph.Node
+		err := v.Plan.Edit(ctx, func(g *taskgraph.Graph) error {
+			n, err := planfile.Add(g, str("title"), "", list("needs"), str("done_when"), "", "")
+			added = n
+			return err
+		})
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Added step %s [ ] %s.", added.ID, added.Title), nil
 	case "plan_start":
 		return status(taskgraph.Doing, "")
 	case "plan_close":
@@ -65,7 +76,8 @@ func call(t *testing.T, s *Service, plan, name string, args map[string]any) (str
 	case "plan_drop":
 		return status(taskgraph.Dropped, "reason")
 	case "plan_needs":
-		return v.Needs(ctx, str("id"), list("needs"))
+		err := v.Plan.Edit(ctx, func(g *taskgraph.Graph) error { return planfile.SetNeeds(g, str("id"), list("needs")) })
+		return "", err
 	case "plan_reopen":
 		return v.Reopen(ctx, str("id"), str("reason"))
 	case "plan_ask":
@@ -105,7 +117,7 @@ func TestService_CloseRatchet(t *testing.T) {
 	}
 	_, err := call(t, s, "p", "plan_close", map[string]any{"id": "2", "account": "it does"})
 	if err == nil || !strings.Contains(err.Error(), "step 2 stays open") || !strings.Contains(err.Error(), "nope") ||
-		!strings.Contains(err.Error(), "dunctl plan block 2") {
+		!strings.Contains(err.Error(), "block step 2 ([!] with reason:)") {
 		t.Errorf("a failing check: %v", err)
 	}
 	d, ok := ReadFile(filepath.Join(dir, "p.plan.json"))
@@ -171,7 +183,8 @@ func TestService_BlockAndNeeds(t *testing.T) {
 	if _, err := call(t, s, "p", "plan_needs", map[string]any{"id": "2", "needs": []string{"1"}}); err == nil {
 		t.Error("a cycle was kept")
 	}
-	if out := mustCall(t, s, "p", "plan_needs", map[string]any{"id": "1", "needs": []string{"none"}}); !strings.Contains(out, "needs: none") {
+	mustCall(t, s, "p", "plan_needs", map[string]any{"id": "1", "needs": []string{}})
+	if out := mustCall(t, s, "p", "plan_show", map[string]any{"id": "1"}); strings.Contains(out, "needs:") {
 		t.Errorf("needs none: %q", out)
 	}
 }

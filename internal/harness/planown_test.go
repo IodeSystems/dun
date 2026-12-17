@@ -59,7 +59,7 @@ func Test_DunFieldsKeptFromRewrite(t *testing.T) {
 		}
 	}
 	// a done step's account: dropped is kept, changed is refused.
-	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "it passed"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "it passed"}); msg != "" {
 		t.Fatal(msg)
 	}
 	b, _ = os.ReadFile(path)

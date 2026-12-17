@@ -97,7 +97,6 @@ func TestRoundOpts_StepBudget(t *testing.T) {
 	c := srv.client()
 	SetReasoningDialect(c, llm.DialectOpenAI)
 	h, _ := harness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true })
-	tok := h.control.token
 	build := func() *llm.ChatOpts {
 		t.Helper()
 		opts := &llm.ChatOpts{}
@@ -111,7 +110,7 @@ func TestRoundOpts_StepBudget(t *testing.T) {
 		t.Errorf("planning: budget %d max %d sent %d %v", budgetOf(o), o.MaxTokens, h.sentBudget.Load(), h.sentPhase.Load())
 	}
 	for _, s := range []struct{ effort string }{{"low"}, {"medium"}, {"high"}} {
-		if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": s.effort, "effort": s.effort, "done_when": "ok"}); msg != "" {
+		if _, msg := planDo(t, h, "plan.add", map[string]any{"title": s.effort, "effort": s.effort, "done_when": "ok"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -120,14 +119,14 @@ func TestRoundOpts_StepBudget(t *testing.T) {
 		t.Errorf("planned, not started: %d %v", budgetOf(o), h.sentPhase.Load())
 	}
 	for id, want := range map[string]int{"1": 2048, "2": 6144, "3": tbHigh} {
-		if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": id}); msg != "" {
+		if _, msg := planDo(t, h, "plan.start", map[string]any{"id": id}); msg != "" {
 			t.Fatal(msg)
 		}
 		o := build()
 		if budgetOf(o) != want || o.ReasoningBudgetMessage != llm.DefaultBudgetMessage || h.sentBudget.Load() != int64(want) || h.sentPhase.Load() != "step" {
 			t.Errorf("step %s: budget %d msg %q sent %d, want %d", id, budgetOf(o), o.ReasoningBudgetMessage, h.sentBudget.Load(), want)
 		}
-		if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": id, "account": "ok"}); msg != "" {
+		if _, msg := planDo(t, h, "plan.close", map[string]any{"id": id, "account": "ok"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -142,10 +141,10 @@ func TestRoundOpts_StepBudget(t *testing.T) {
 	}
 	t.Setenv("DUN_THINK_BUDGET", "")
 	// Step-up: a low step after two failed results is one word up.
-	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "again", "effort": "low", "done_when": "ok"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "again", "effort": "low", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "4"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "4"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if o := build(); budgetOf(o) != 2048 {
@@ -167,7 +166,6 @@ func Test_ThinkBudgetOnTheWire(t *testing.T) {
 	c := srv.client()
 	SetReasoningDialect(c, llm.DialectOpenAI)
 	h, _ := harness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true })
-	tok := h.control.token
 	send := func() map[string]any {
 		t.Helper()
 		opts := &llm.ChatOpts{}
@@ -191,7 +189,7 @@ func Test_ThinkBudgetOnTheWire(t *testing.T) {
 		t.Errorf("planning: %v", b)
 	}
 	for _, e := range []string{"low", "medium", "high"} {
-		if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": e, "effort": e, "done_when": "ok"}); msg != "" {
+		if _, msg := planDo(t, h, "plan.add", map[string]any{"title": e, "effort": e, "done_when": "ok"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -199,14 +197,14 @@ func Test_ThinkBudgetOnTheWire(t *testing.T) {
 		id     string
 		budget int
 	}{{"1", 2048}, {"2", 6144}, {"3", tbHigh}} {
-		if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": s.id}); msg != "" {
+		if _, msg := planDo(t, h, "plan.start", map[string]any{"id": s.id}); msg != "" {
 			t.Fatal(msg)
 		}
 		b := send()
 		if budget(b) != s.budget || b["reasoning_budget_message"] != llm.DefaultBudgetMessage || b["max_tokens"] != float64(defaultMaxOutputTokens) {
 			t.Errorf("step %s: budget %v msg %v max %v, want %d", s.id, b["reasoning_budget_tokens"], b["reasoning_budget_message"], b["max_tokens"], s.budget)
 		}
-		if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": s.id, "account": "ok"}); msg != "" {
+		if _, msg := planDo(t, h, "plan.close", map[string]any{"id": s.id, "account": "ok"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -300,7 +298,6 @@ func TestRoundOpts_UnwordedStepBudget(t *testing.T) {
 	c := srv.client()
 	SetReasoningDialect(c, llm.DialectOpenAI)
 	h, _ := harness(t, func(cfg *Config) { cfg.Client = c; cfg.NoPlanAdvance = true; cfg.Effort = "medium" })
-	tok := h.control.token
 	build := func() int {
 		t.Helper()
 		opts := &llm.ChatOpts{}
@@ -309,10 +306,10 @@ func TestRoundOpts_UnwordedStepBudget(t *testing.T) {
 		}
 		return budgetOf(opts)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "mine", "done_when": "ok"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "mine", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "1"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if n := build(); n != 6144 || h.sentPhase.Load() != "step" {

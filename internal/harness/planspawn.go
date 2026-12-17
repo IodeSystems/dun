@@ -221,7 +221,7 @@ func (h *Harness) delegateSpawn(ctx context.Context, o plansvc.DelegateOpts) (st
 	if forStep != "" {
 		need, err := h.planVerbs().NeedsOn(ctx, forStep, []string{plansvc.DelegatedRef(got.ID)})
 		if err != nil {
-			return out + fmt.Sprintf(" Step %s does not need it: %v (dunctl plan needs %s --on %s).", forStep, err, forStep, plansvc.DelegatedRef(got.ID)), nil
+			return out + fmt.Sprintf(" Step %s does not need it: %v (add %s to its needs: in $DUN_PLAN).", forStep, err, plansvc.DelegatedRef(got.ID)), nil
 		}
 		out += " " + need
 	}

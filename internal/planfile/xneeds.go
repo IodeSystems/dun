@@ -329,7 +329,7 @@ func ApplyX(g *taskgraph.Graph, id, ref string, s XState) (XEffect, error) {
 				return eff, err
 			}
 			SetMeta(n, MetaBlockedBy, label)
-			SetMeta(n, MetaReadyWhen, fmt.Sprintf("its needs no longer name %s (dunctl plan needs %s --set …), or it is dropped", ref, id))
+			SetMeta(n, MetaReadyWhen, fmt.Sprintf("its needs: no longer name %s (step %s), or it is dropped", ref, id))
 			eff.Blocked = true
 		}
 	}

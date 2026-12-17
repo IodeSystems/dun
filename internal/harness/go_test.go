@@ -50,7 +50,7 @@ func Test_GoEligible(t *testing.T) {
 		t.Errorf("after the parent's rounds: %s", got)
 	}
 	// The model starts 4: it is the parent's, and 1 goes back to todo (ready).
-	if _, msg := ctlCall(t, h, h.control.token, "plan.start", map[string]any{"id": "4"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "4"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if got := goIDs(h.goEligible(h.currentPlan(), false)); got != "1,5" {
@@ -194,7 +194,7 @@ func Test_GoNotice(t *testing.T) {
 		if effort != "" {
 			p["effort"] = effort
 		}
-		if _, msg := ctlCall(t, h, h.control.token, "plan.add", p); msg != "" {
+		if _, msg := planDo(t, h, "plan.add", p); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -214,7 +214,7 @@ func Test_GoNotice(t *testing.T) {
 	if note := h.liftQueued(""); !strings.Contains(note, "[plan] steps 2, 4 can go to sub-agents") {
 		t.Errorf("new step: %q", note)
 	}
-	if _, msg := ctlCall(t, h, h.control.token, "plan.drop", map[string]any{"id": "4", "reason": "not needed"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.drop", map[string]any{"id": "4", "reason": "not needed"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if note := h.liftQueued(""); strings.Contains(note, "can go") {

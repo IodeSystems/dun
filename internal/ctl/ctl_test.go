@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -90,22 +89,24 @@ func TestListen_TooLongFallsBack(t *testing.T) {
 }
 
 func TestParse(t *testing.T) {
-	v, p, sess, help, err := Parse([]string{"plan", "add", "fix it", "--effort", "high", "--needs", "1, 2", "--done-when=tests pass", "--session", "x"})
-	if err != nil || help != "" || v.Method != "plan.add" || sess != "x" {
+	v, p, sess, help, err := Parse([]string{"agent", "run", "--step", "3", "--tier=low", "--skill", "a, b", "--session", "x"})
+	if err != nil || help != "" || v.Method != "agent.run" || sess != "x" {
 		t.Fatalf("%v %q %v", v, help, err)
 	}
-	if p["title"] != "fix it" || p["effort"] != "high" || p["done_when"] != "tests pass" || strings.Join(p["needs"].([]string), ",") != "1,2" {
+	if p["step"] != "3" || p["tier"] != "low" || strings.Join(p["skill"].([]string), ",") != "a,b" {
 		t.Errorf("params %v", p)
 	}
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"plan", "add", "x"}, "--done-when is required"},
-		{[]string{"plan", "close", "3"}, "--account is required"},
-		{[]string{"plan", "start"}, "missing N"},
+		{[]string{"agent", "run"}, "--step is required"},
+		{[]string{"agent", "stop"}, "missing N"},
 		{[]string{"plan", "frob"}, `no verb "frob"`},
-		{[]string{"plan", "start", "1", "2"}, "too many arguments"},
+		{[]string{"agent", "stop", "1", "2"}, "too many arguments"},
+		// A removed verb: the plan is its file, and the help says how.
+		{[]string{"plan", "add", "x"}, `no verb "add"`},
+		{[]string{"plan", "close", "1"}, "[x] with account: closes it"},
 		{[]string{"agent", "run", "--bogus", "1"}, "unknown flag --bogus"},
 	} {
 		if _, _, _, _, err := Parse(c.args); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -136,7 +137,7 @@ func TestParse(t *testing.T) {
 	if _, _, _, _, err := Parse([]string{"frob"}); err == nil || !strings.Contains(err.Error(), `no command "frob"`) {
 		t.Errorf("unknown command: %v", err)
 	}
-	if _, _, _, _, err := Parse(nil); err == nil || !strings.Contains(err.Error(), "dunctl plan add") {
+	if _, _, _, _, err := Parse(nil); err == nil || !strings.Contains(err.Error(), "dunctl plan show") {
 		t.Errorf("no command: %v", err)
 	}
 }
@@ -182,10 +183,10 @@ func TestVerbSchemas(t *testing.T) {
 			}
 		}
 	}
-	add, _ := find("plan", "add")
-	b, _ := json.Marshal(add.Params)
-	if !strings.Contains(string(b), `"required":["title","done_when"]`) {
-		t.Errorf("plan.add required: %s", b)
+	run, _ := find("agent", "run")
+	b, _ := json.Marshal(run.Params)
+	if !strings.Contains(string(b), `"required":["step"]`) {
+		t.Errorf("agent.run required: %s", b)
 	}
 }
 
@@ -209,32 +210,6 @@ func TestRun_EndToEnd(t *testing.T) {
 	}
 }
 
-// plan close says what it runs before the close (Announce), and a signal
-// while it waits is said and exits 143, not a quiet 0 (2026-12-10: a
-// close under timeout 25 printed nothing and the step stayed open).
-func TestRun_CloseAnnouncesAndSaysASignal(t *testing.T) {
-	s, tok := testServer(t)
-	s.Handle("plan.check_command", func(_ context.Context, c Caller, p json.RawMessage) (any, error) {
-		return Text{Text: "running step 2's done-when: `make check`"}, nil
-	})
-	s.Handle("plan.close", func(ctx context.Context, c Caller, p json.RawMessage) (any, error) {
-		_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
-		<-ctx.Done()
-		return nil, ctx.Err()
-	})
-	env := map[string]string{"DUN_CTL": s.Path(), "DUN_SESSION_TOKEN": tok, "DUN_SESSION": "s1"}
-	var out, errb bytes.Buffer
-	code := Run([]string{"plan", "close", "2", "--account", "x"}, func(k string) string { return env[k] }, nil, false, &out, &errb)
-	e := errb.String()
-	if code != 143 || !strings.HasPrefix(e, "dunctl plan close: running step 2's done-when: `make check`\n") ||
-		!strings.Contains(e, "stopped by a signal") {
-		t.Fatalf("code %d stderr %q", code, e)
-	}
-	if !strings.Contains(Help(), "--check-timeout 5m") || strings.Contains(Help(), "--check-timeout 10m") {
-		t.Errorf("help shows the default: %s", Help())
-	}
-}
-
 func TestSockPaths(t *testing.T) {
 	p := SockPaths("20260101-000000.sub3", "/h")
 	if len(p) != 2 || !strings.HasSuffix(p[0], "dun-20260101-000000/ctl.sock") || p[1] != "/h/run/20260101-000000.sock" {
@@ -242,26 +217,18 @@ func TestSockPaths(t *testing.T) {
 	}
 }
 
-// Flags and verbs models guess: --title, --desc, --summary, `plan done`; a
-// missing --done-when shows a whole command.
+// Flags and verbs models guess: --text, --note for a note, `skill wear`;
+// a missing param shows a whole command.
 func TestParse_GuessedSpellings(t *testing.T) {
-	v, p, _, _, err := Parse([]string{"plan", "add", "--title", "fix it", "--desc", "context", "--effort", "low", "--done-when", "ok"})
-	if err != nil || v.Method != "plan.add" || p["title"] != "fix it" || p["body"] != "context" || p["done_when"] != "ok" {
+	v, p, _, _, err := Parse([]string{"memory", "add", "--text", "deploys go through make", "--tag", "deploy"})
+	if err != nil || v.Method != "memory.add" || p["content"] != "deploys go through make" {
 		t.Errorf("%v %v %v", v.Method, p, err)
 	}
-	if _, p, _, _, err := Parse([]string{"plan", "add", "t", "--summary", "s", "--done-when", "ok"}); err != nil || p["body"] != "s" || p["title"] != "t" {
-		t.Errorf("%v %v", p, err)
+	if v, p, _, _, err = Parse([]string{"skill", "wear", "code-review"}); err != nil || v.Method != "skill.use" || p["name"] != "code-review" {
+		t.Errorf("wear: %v %v %v", v.Method, p, err)
 	}
-	v, p, _, _, err = Parse([]string{"plan", "done", "2", "--account", "x"})
-	if err != nil || v.Method != "plan.close" || p["id"] != "2" {
-		t.Errorf("done: %v %v %v", v.Method, p, err)
-	}
-	_, _, _, _, err = Parse([]string{"plan", "add", "t"})
-	if err == nil || !strings.Contains(err.Error(), "Example: dunctl plan add") || !strings.Contains(err.Error(), "--done-when") {
+	if _, _, _, _, err = Parse([]string{"memory", "add"}); err == nil || !strings.Contains(err.Error(), "Example: dunctl memory add") {
 		t.Errorf("no example: %v", err)
-	}
-	if _, _, _, _, err = Parse([]string{"plan", "add", "--effort", "low", "--done-when", "x"}); err == nil || !strings.Contains(err.Error(), "missing") {
-		t.Errorf("no title: %v", err)
 	}
 }
 
@@ -273,9 +240,6 @@ func TestParse_PlanImport(t *testing.T) {
 	}
 	if _, p, _, _, err := Parse([]string{"plan", "import", "--replace=false", "x.md"}); err != nil || p["replace"] != false || p["path"] != "x.md" {
 		t.Errorf("--replace=false: %v %v", p, err)
-	}
-	if _, p, _, _, err := Parse([]string{"plan", "reopen", "2", "--reason", "fails"}); err != nil || p["id"] != "2" || p["reason"] != "fails" {
-		t.Errorf("reopen: %v %v", p, err)
 	}
 	if !strings.Contains(Help(), "dunctl plan import [<file>] [--replace]") {
 		t.Errorf("help:\n%s", Help())
@@ -522,20 +486,6 @@ func TestParse_Ask(t *testing.T) {
 	}
 }
 
-// plan add takes --files, --risks and --note (aliases: --risk, --file).
-func TestParse_PlanAddContract(t *testing.T) {
-	_, p, _, _, err := Parse([]string{"plan", "add", "--title", "t", "--note", "ctx", "--risks", "slow", "--files", "a.go,pkg/", "--done-when", "`go test`"})
-	if err != nil || p["body"] != "ctx" || p["risks"] != "slow" || p["title"] != "t" {
-		t.Fatalf("%v %v", p, err)
-	}
-	if f, _ := p["files"].([]string); len(f) != 2 || f[0] != "a.go" {
-		t.Errorf("files: %#v", p["files"])
-	}
-	if _, p, _, _, err = Parse([]string{"plan", "add", "t", "--risk", "r", "--file", "x.go", "--done-when", "ok"}); err != nil || p["risks"] != "r" {
-		t.Errorf("aliases: %v %v", p, err)
-	}
-}
-
 // A group with a Default verb runs it when no verb is named (`dunctl
 // loop`); --help is still the group's, and a group without one still asks
 // for a verb.
@@ -584,7 +534,7 @@ func TestParse_GroupDefault(t *testing.T) {
 			t.Errorf("%s: %s %v", line, v.Method, err)
 		}
 	}
-	if _, _, _, help, err := Parse([]string{"plan"}); err != nil || !strings.Contains(help, "dunctl plan add") {
+	if _, _, _, help, err := Parse([]string{"plan"}); err != nil || !strings.HasPrefix(help, PlanFileNote) || !strings.Contains(help, "dunctl plan show") {
 		t.Errorf("plan alone: %q %v", help, err)
 	}
 	if _, _, _, _, err := Parse([]string{"plan", "--id", "1"}); err == nil || !strings.Contains(err.Error(), `no verb "--id"`) {

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/agentkit/taskgraph"
 )
 
 // agentnode_test.go: dispatch follows the step's fields (F17). A step
@@ -18,19 +20,19 @@ import (
 func TestAgentNode_NoAgentFieldMainDispatchUnchanged(t *testing.T) {
 	parallel(t)
 	h, _ := harness(t)
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add",
+	if _, msg := planDo(t, h, "plan.add",
 		map[string]any{"title": "write the lexer", "done_when": "tests pass"}); msg != "" {
 		t.Fatal(msg)
 	}
 	out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"})
-	if out != "" || !strings.Contains(msg, `step 1 is agent: main (the default)`) || !strings.Contains(msg, "dunctl plan start 1") {
+	if out != "" || !strings.Contains(msg, `step 1 is agent: main (the default)`) || !strings.Contains(msg, "[>] on step 1 in $DUN_PLAN") {
 		t.Fatalf("agent.run on a step with no agent field: out %q, err %q", out, msg)
 	}
 	if sa := h.agentByID(1); sa != nil {
 		t.Fatalf("a child %d was spawned on a main step", sa.num)
 	}
 	// The main agent can still take the step: it is untouched by the refusal.
-	if out, msg := ctlCall(t, h, h.control.token, "plan.start", map[string]any{"id": "1"}); msg != "" || !strings.Contains(out, "[>] doing") {
+	if out, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" || h.currentPlan().Get("1").Status != taskgraph.Doing {
 		t.Errorf("the step is not the main agent's to start: out %q, err %q", out, msg)
 	}
 }
@@ -42,7 +44,7 @@ func TestAgentNode_SubStepSpawnsWithStepBrief(t *testing.T) {
 	parallel(t)
 	h, _ := harness(t)
 	run := h.cfg.Client.(*scriptRunner)
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{
+	if _, msg := planDo(t, h, "plan.add", map[string]any{
 		"title": "Write the parser", "done_when": "parser tests pass",
 		"body": "Parse the tokens into an AST.", "agent": "sub",
 	}); msg != "" {
@@ -85,7 +87,7 @@ func TestAgentNode_EffortFieldSetsChildLevel(t *testing.T) {
 			return ChildClient{Runner: &scriptRunner{rounds: []roundFn{textRound("done")}}, Endpoint: Endpoint{URL: "http://x.test/v1", Model: model}}, nil
 		}
 	})
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add",
+	if _, msg := planDo(t, h, "plan.add",
 		map[string]any{"title": "design the wire format", "effort": "high", "agent": "sub", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
@@ -125,7 +127,7 @@ func TestAgentNode_IsolationWorktreeFromStepField(t *testing.T) {
 	}
 	gitT(t, ws, "add", ".")
 	gitT(t, ws, "commit", "-qm", "base")
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add",
+	if _, msg := planDo(t, h, "plan.add",
 		map[string]any{"title": "edit a.txt", "isolation": "worktree", "agent": "sub", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
@@ -162,7 +164,7 @@ func TestAgentNode_AdHocFallbackStillAvailable(t *testing.T) {
 	run := h.cfg.Client.(*scriptRunner)
 
 	// Ad-hoc work: a step added outside the plan the session started with.
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add",
+	if _, msg := planDo(t, h, "plan.add",
 		map[string]any{"title": "fix the flaky test", "agent": "sub", "done_when": "green"}); msg != "" {
 		t.Fatal(msg)
 	}

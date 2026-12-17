@@ -18,7 +18,7 @@ func (r *Harness) lint() string {
 	pl := r.currentPlan()
 	lines := planfile.Lint(pl)
 	// A step's skills (planfile.MetaSkills) that its sub-agent could not
-	// wear: dunctl plan add refuses them, a file edit is warned.
+	// wear: a file edit is warned, and agent run refuses the step.
 	for _, n := range pl.Nodes {
 		if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
 			continue

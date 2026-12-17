@@ -228,12 +228,12 @@ func (s *Service) timeout() time.Duration {
 func (s *Service) Ask(ctx context.Context, id, by string, o AskOpts) (string, error) {
 	if s.Asks == nil {
 		return "", errors.New("plan ask needs an ask store, and this host has none: block the step instead: " +
-			"dunctl plan block N --reason \"<question>\" --blocked-by you")
+			"[!] with reason: <question> and blocked by: you")
 	}
 	step := strings.TrimSpace(o.Step)
 	q := strings.Join(strings.Fields(o.Question), " ")
 	if q == "" {
-		return "", errors.New(`a question: dunctl plan ask N "<question>"`)
+		return "", errors.New(`a question: ask: <question> on the step`)
 	}
 	ws := ""
 	if s.Workspace != nil {

@@ -150,7 +150,7 @@ func Test_ConductDispatchJoin(t *testing.T) {
 		t.Errorf("brief:\n%s", brief)
 	}
 	// The main session may not start a todo step under conduct.
-	if _, msg := ctlCall(t, h, h.control.token, "plan.start", map[string]any{"id": "2"}); !strings.Contains(msg, "conductor mode") {
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "2"}); !strings.Contains(msg, "conductor mode") {
 		t.Errorf("start under conduct: %q", msg)
 	}
 	waitUntil(t, "the join's notice", func() bool { return h.ChildrenRunning() == 0 })
@@ -158,12 +158,12 @@ func Test_ConductDispatchJoin(t *testing.T) {
 	if !strings.Contains(note, "[conduct] dun's join of step 1") || !strings.Contains(note, "It conforms") {
 		t.Errorf("notice: %q", note)
 	}
-	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "checked"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "checked"}); msg != "" {
 		t.Fatal(msg)
 	}
 	waitUntil(t, "step 2's join", func() bool { j, _ := rec.last(stepJoined); return j.Step == "2" })
 	waitUntil(t, "joins", func() bool { return h.ChildrenRunning() == 0 })
-	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "2", "account": "checked"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "2", "account": "checked"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if _, ok := rec.last(stepFinished); !ok {
@@ -205,11 +205,11 @@ func Test_ConductReopenLimit(t *testing.T) {
 		}
 	}
 	waitUntil(t, "join 1", joined(1))
-	if note := h.liftQueued(""); !strings.Contains(note, "It does not conform") || !strings.Contains(note, "dunctl plan reopen 1") {
+	if note := h.liftQueued(""); !strings.Contains(note, "It does not conform") || !strings.Contains(note, "[ ] with reason: on step 1 in $DUN_PLAN") {
 		t.Errorf("notice: %q", note)
 	}
 	for i := 1; i <= maxReopens; i++ {
-		out, msg := ctlCall(t, h, h.control.token, "plan.reopen", map[string]any{"id": "1", "reason": "nope.txt is missing"})
+		out, msg := planDo(t, h, "plan.reopen", map[string]any{"id": "1", "reason": "nope.txt is missing"})
 		if msg != "" || !strings.Contains(out, "sent back") {
 			t.Fatalf("reopen %d: %q %q", i, out, msg)
 		}
@@ -226,7 +226,7 @@ func Test_ConductReopenLimit(t *testing.T) {
 	if !strings.Contains(brief, "This step was sent back (attempt 3): nope.txt is missing") || !strings.Contains(brief, "The previous attempt's report:\nok") {
 		t.Errorf("reopen brief:\n%s", brief)
 	}
-	out, msg := ctlCall(t, h, h.control.token, "plan.reopen", map[string]any{"id": "1", "reason": "still missing"})
+	out, msg := planDo(t, h, "plan.reopen", map[string]any{"id": "1", "reason": "still missing"})
 	if msg != "" || !strings.Contains(out, "blocked") {
 		t.Fatalf("third reopen: %q %q", out, msg)
 	}
@@ -368,7 +368,7 @@ func Test_MainCloseRunsCheck(t *testing.T) {
 	if _, err := h.PlanImport(plan, "", false); err != nil {
 		t.Fatal(err)
 	}
-	_, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "done"})
+	_, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "done"})
 	if !strings.Contains(msg, "step 1 stays open") || !strings.Contains(msg, "exited") {
 		t.Fatalf("failing close: %q", msg)
 	}
@@ -382,7 +382,7 @@ func Test_MainCloseRunsCheck(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.Workspace(), "here.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "done"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "done"}); msg != "" {
 		t.Fatalf("passing close: %q", msg)
 	}
 	if s := h.currentPlan().Get("1"); s.Status != taskgraph.Done {
@@ -398,7 +398,7 @@ func Test_MainCloseRunsCheck(t *testing.T) {
 	}
 	// No command: no check, no event.
 	n := len(rec.kinds())
-	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "2", "account": "ok"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "2", "account": "ok"}); msg != "" {
 		t.Fatalf("close 2: %q", msg)
 	}
 	if len(rec.kinds()) != n {
@@ -416,11 +416,11 @@ func Test_ResultClosedFromTodoIsMain(t *testing.T) {
 	}
 	h.noteStepRound(agent.TokenUsage{Processed: 100, Generated: 10})
 	h.noteStepRound(agent.TokenUsage{Processed: 250, Generated: 30})
-	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "ok"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
 	h.noteStepRound(agent.TokenUsage{Processed: 300, Generated: 35})
-	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "2", "account": "ok"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "2", "account": "ok"}); msg != "" {
 		t.Fatal(msg)
 	}
 	res := h.PlanResult("command")

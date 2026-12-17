@@ -10,16 +10,16 @@ import (
 	"github.com/iodesystems/dun/internal/plansvc"
 )
 
-// dunctl plan block takes the blocker as fields (blocked_by, ready_when),
-// not words stuffed into the reason, and a step that leaves blocked loses
-// them (i_1m9y3x3xp65t1qjcac5hfs).
+// A block in the plan file takes the blocker as fields (blocked by, ready
+// when), not words stuffed into the reason, and a step its editor moves on
+// from blocked without them has none (i_1m9y3x3xp65t1qjcac5hfs).
 func Test_BlockWithBlocker(t *testing.T) {
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	tok := h.control.token
-	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "review", "done_when": "`true`"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "review", "done_when": "`true`"}); msg != "" {
 		t.Fatal(msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.block", map[string]any{"id": "1", "reason": "his review", "blocked_by": " vranovaz ", "ready_when": "he approves"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.block", map[string]any{"id": "1", "reason": "his review", "blocked_by": " vranovaz ", "ready_when": "he approves"}); msg != "" {
 		t.Fatal(msg)
 	}
 	n := h.currentPlan().Get("1")
@@ -32,7 +32,7 @@ func Test_BlockWithBlocker(t *testing.T) {
 	if out, msg := ctlCall(t, h, tok, "plan.show", map[string]any{}); msg != "" || !strings.Contains(out, "blocked by: vranovaz") {
 		t.Fatalf("show: %q %q", out, msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "1"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if n := h.currentPlan().Get("1"); planfile.BlockedBy(n) != "" || planfile.ReadyWhen(n) != "" {
@@ -47,14 +47,13 @@ func Test_BlockWithBlocker(t *testing.T) {
 // keeps its dispatch fields for its duration, as before.
 func Test_AddAgentAndHandBack(t *testing.T) {
 	h, _ := harness(t)
-	tok := h.control.token
-	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "a", "done_when": "`true`", "agent": "Sub"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "a", "done_when": "`true`", "agent": "Sub"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if n := h.currentPlan().Get("1"); planfile.Agent(n) != "sub" {
 		t.Fatalf("plan add --agent sub: %+v", n.Meta)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "b", "done_when": "`true`"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "b", "done_when": "`true`"}); msg != "" {
 		t.Fatal(msg)
 	}
 	stored := h.currentPlan()
@@ -97,10 +96,10 @@ func Test_AddAgentAndHandBack(t *testing.T) {
 func Test_PlanCommandsReadTheFileFirst(t *testing.T) {
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	tok := h.control.token
-	if _, msg := ctlCall(t, h, tok, "plan.add", map[string]any{"title": "review", "done_when": "`true`"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "review", "done_when": "`true`"}); msg != "" {
 		t.Fatal(msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.block", map[string]any{"id": "1", "reason": "old reason"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.block", map[string]any{"id": "1", "reason": "old reason"}); msg != "" {
 		t.Fatal(msg)
 	}
 	path := h.planPath()

@@ -47,7 +47,7 @@ func (g *gateRunner) open(n int) {
 func addSteps(t *testing.T, h *Harness, titles ...string) {
 	t.Helper()
 	for _, s := range titles {
-		if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": s, "effort": "low", "agent": "sub", "done_when": "it is"}); msg != "" {
+		if _, msg := planDo(t, h, "plan.add", map[string]any{"title": s, "effort": "low", "agent": "sub", "done_when": "it is"}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -284,7 +284,7 @@ func TestConduct_SharedParallelByFiles(t *testing.T) {
 			if c.want == 1 {
 				g.open(1) // the first ends; the second waits for its close
 				waitUntil(t, "the join", func() bool { return h.ChildrenRunning() == 0 })
-				if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "checked"}); msg != "" {
+				if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "checked"}); msg != "" {
 					t.Fatal(msg)
 				}
 				waitUntil(t, "the second dispatch", func() bool { return g.calls.Load() == 2 })
@@ -355,7 +355,7 @@ func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
 	}
 	_, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "5"})
 	for _, want := range []string{"agents.max: this session holds 4 sub-agents (2 running, 0 idle, 2 queued or starting)",
-		"(2 × agents.max 2)", "dunctl plan close N", "dunctl agent stop N", "/limits agents"} {
+		"(2 × agents.max 2)", "[x] with account:", "dunctl agent stop N", "/limits agents"} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("fifth: want %q in %q", want, msg)
 		}
@@ -396,7 +396,7 @@ func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
 	if idle == nil {
 		t.Fatal("no idle child on step 1")
 	}
-	out, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "checked"})
+	out, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "checked"})
 	if msg != "" || !strings.Contains(out, "Dismissed agent #") {
 		t.Fatalf("close: %q %q", out, msg)
 	}
@@ -419,7 +419,7 @@ func TestAgentsHeld_DropUnqueues(t *testing.T) {
 	if !h.spawnQueuedFor("3") {
 		t.Fatal("step 3 not queued")
 	}
-	out, msg := ctlCall(t, h, h.control.token, "plan.drop", map[string]any{"id": "3", "reason": "not needed"})
+	out, msg := planDo(t, h, "plan.drop", map[string]any{"id": "3", "reason": "not needed"})
 	if msg != "" || !strings.Contains(out, "queued sub-agent will not start") {
 		t.Fatalf("drop: %q %q", out, msg)
 	}

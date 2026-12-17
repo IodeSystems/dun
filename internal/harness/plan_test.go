@@ -115,65 +115,27 @@ func TestPlan_TurnLine(t *testing.T) {
 	}
 }
 
-func TestPlan_PersonsChangesReachTheModel(t *testing.T) {
+// The person's /plan edit and /plan drop are gone: the plan's content
+// changes in its file alone, so they answer that, change nothing and tell
+// the model nothing.
+func TestPlan_PersonsEditAndDropRemoved(t *testing.T) {
 	h := planHarness(t, false)
 	ctx := context.Background()
 	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
-	planCall(t, h, "plan_add", `{"title":"b","done_when":"x","needs":["1"]}`)
-	changed := 0
-	h.cfg.OnPlan = func() { changed++ }
-	for _, tc := range []struct {
-		cmd, want string
-		wakes     bool
-	}{
-		// The person's change is an event the model is told, beside the
-		// board (docs/attention.md): what they changed, and for a drop what
-		// waits on it, which the board cannot show.
-		{"edit 1 title Parse it", "changed node 1's title to: Parse it", false},
-		{"edit 1 details Read the file", "details to: Read the file", false},
-		{"drop 1 wrong way", "dropped node 1 (wrong way). 1 node(s) wait on it", false},
-	} {
-		h.queue = nil
-		if _, err := h.PlanCmd(ctx, tc.cmd); err != nil {
-			t.Fatalf("%s: %v", tc.cmd, err)
-		}
-		q := queuedTexts(h)
-		if tc.want == "" {
-			if len(q) != 0 {
-				t.Errorf("%s: echoed %v", tc.cmd, q)
-			}
-			continue
-		}
-		said := false
-		for _, x := range q {
-			if strings.HasPrefix(x, "[control/plan] ") && strings.Contains(x, tc.want) {
-				said = true
-			}
-		}
-		if !said {
-			t.Errorf("%s: %v", tc.cmd, q)
-		}
-		if (h.Pending() > 0) != tc.wakes {
-			t.Errorf("%s: wakes %v", tc.cmd, !tc.wakes)
+	h.queue = nil
+	for _, cmd := range []string{"edit 1 title Parse it", "drop 1 wrong way"} {
+		if _, err := h.PlanCmd(ctx, cmd); err == nil || !strings.Contains(err.Error(), "was removed") || !strings.Contains(err.Error(), "$DUN_PLAN") {
+			t.Errorf("%s: %v", cmd, err)
 		}
 	}
-	if changed != 3 {
-		t.Errorf("OnPlan fired %d times", changed)
+	if n := h.currentPlan().Get("1"); n.Title != "a" || n.Status != taskgraph.Todo {
+		t.Errorf("changed: %+v", n)
 	}
-	for _, bad := range []string{"edit", "edit 1 title", "edit 1 colour red", "edit 9 title x", "drop", "drop 9", "frob"} {
-		h.queue = nil
-		if _, err := h.PlanCmd(ctx, bad); err == nil {
-			t.Errorf("%q was accepted", bad)
-		}
-		if q := queuedTexts(h); len(q) != 0 {
-			t.Errorf("%q: a refused command told the model: %v", bad, q)
-		}
+	if q := queuedTexts(h); len(q) != 0 {
+		t.Errorf("told the model: %v", q)
 	}
-	// The tool's own changes tell the UI too, and the model nothing.
-	h.queue, changed = nil, 0
-	planCall(t, h, "plan_add", `{"title":"c","done_when":"x"}`)
-	if changed != 1 || len(queuedTexts(h)) != 0 {
-		t.Errorf("tool change: %d, %v", changed, queuedTexts(h))
+	if _, err := h.PlanCmd(ctx, "frob"); err == nil {
+		t.Error("frob was accepted")
 	}
 }
 

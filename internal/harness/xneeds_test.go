@@ -75,7 +75,7 @@ func otherPlan(t *testing.T, done bool) plansvc.PlanNow {
 
 const xOwnPlan = "# Plan: Summary\n\n## 1 [ ] Gather\nagent: main\ndone when: `true`\n\n## 2 [ ] Sum it up\ndone when: `true`\n"
 
-// dunctl plan needs N --on <plan>#<step>: dund resolves it (the handle
+// A needs: on <plan>#<step> written in the file: dund resolves it (the handle
 // made the plan's id), the step is not ready while its sibling is, and
 // auto-advance gives the parent the sibling. The control plan-xneed met
 // makes it ready, its account a note in its body. Lost: blocked, not on
@@ -87,14 +87,32 @@ func TestXNeeds_EngineWaitsAndWakes(t *testing.T) {
 	if _, err := h.PlanImport(xOwnPlan, "", false); err != nil {
 		t.Fatal(err)
 	}
-	out, msg := ctlCall(t, h, tok, "plan.needs", map[string]any{"id": "2", "on": []string{"write-the-parser#2"}})
-	if msg != "" || !strings.Contains(out, `20261217-150405#2 ("Write the parser" step 2, waiting)`) || !strings.Contains(out, "Ready: 1.") {
-		t.Fatalf("%q %q", out, msg)
+	resolved := func() bool { return len(planfile.Unresolved(h.currentPlan())) == 0 }
+	if _, msg := planDo(t, h, "plan.needs", map[string]any{"id": "2", "on": []string{"write-the-parser#2"}}); msg != "" {
+		t.Fatal(msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.needs", map[string]any{"id": "2", "on": []string{"nope#1"}}); !strings.Contains(msg, `no plan "nope"`) {
-		t.Fatalf("an unknown plan: %q", msg)
+	testwait.Until(t, "the need resolved", 10*time.Second, resolved)
+	if n := h.currentPlan().Get("2"); !slices.Equal(planfile.XNeeds(n), []string{"20261217-150405#2"}) {
+		t.Fatalf("needs: %v", planfile.XNeeds(n))
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.start", map[string]any{"id": "2"}); !strings.Contains(msg, "cannot start") || !strings.Contains(msg, "waiting") {
+	if r := planfile.Ready(h.currentPlan()); !slices.Equal(r, []string{"1"}) {
+		t.Fatalf("ready: %v", r)
+	}
+	// A need on a plan dund does not know is taken out once it says so.
+	h.liftQueued("")
+	if _, msg := planDo(t, h, "plan.needs", map[string]any{"id": "2", "on": []string{"nope#1"}}); msg != "" {
+		t.Fatal(msg)
+	}
+	testwait.Until(t, "the unknown need taken out", 10*time.Second, resolved)
+	if n := h.currentPlan().Get("2"); !slices.Equal(planfile.XNeeds(n), []string{"20261217-150405#2"}) {
+		t.Fatalf("needs after an unknown plan: %v", planfile.XNeeds(n))
+	}
+	var said string // the aside may follow the need's removal
+	testwait.Until(t, "the unknown plan said", 10*time.Second, func() bool {
+		said += h.liftQueued("")
+		return strings.Contains(said, `no plan "nope"`)
+	})
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "2"}); !strings.Contains(msg, "step 2 cannot start: needs 20261217-150405#2") {
 		t.Fatalf("a start while it waits: %q", msg)
 	}
 	if b, _ := os.ReadFile(h.planPath()); !strings.Contains(string(b), "needs: 20261217-150405#2\n") {
@@ -109,7 +127,7 @@ func TestXNeeds_EngineWaitsAndWakes(t *testing.T) {
 		t.Fatal("waits on plans")
 	}
 
-	out = h.PlanXNeedCmd(`{"step":"2","ref":"20261217-150405#2","title":"Write the parser","step_title":"Parse","state":"met","why":"go test ./parser passes"}`)
+	out := h.PlanXNeedCmd(`{"step":"2","ref":"20261217-150405#2","title":"Write the parser","step_title":"Parse","state":"met","why":"go test ./parser passes"}`)
 	if !strings.Contains(out, "is met") {
 		t.Fatal(out)
 	}
@@ -138,14 +156,11 @@ func TestXNeeds_NoDundRefuses(t *testing.T) {
 	if _, err := h.PlanImport(xOwnPlan, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, msg := ctlCall(t, h, h.control.token, "plan.needs", map[string]any{"id": "2", "on": []string{"parser#2"}}); !strings.Contains(msg, "knows the other plans") {
+	if _, msg := planDo(t, h, "plan.needs", map[string]any{"id": "2", "on": []string{"parser#2"}}); !strings.Contains(msg, "knows the other plans") {
 		t.Fatalf("%q", msg)
 	}
 	if _, err := h.PlanImport(strings.Replace(xOwnPlan, "## 2 [ ] Sum it up\n", "## 2 [ ] Sum it up\nneeds: parser#2\n", 1), "", true); err == nil {
 		t.Fatal("an import with a need on another plan, and no dund")
-	}
-	if _, msg := ctlCall(t, h, h.control.token, "plan.needs", map[string]any{"id": "2"}); !strings.Contains(msg, "--set") {
-		t.Fatalf("no need given: %q", msg)
 	}
 }
 
@@ -245,7 +260,7 @@ func TestXNeeds_AdvancePassesItOver(t *testing.T) {
 	if h.currentPlan().Get("1").Status != taskgraph.Todo {
 		t.Fatalf("the waiting step moved: %s", planfile.Show(h.currentPlan()))
 	}
-	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "2", "account": "gathered"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "2", "account": "gathered"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if h.currentPlan().Get("1").Status != taskgraph.Todo {

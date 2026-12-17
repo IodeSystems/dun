@@ -87,7 +87,7 @@ func Test_PlanAdvance(t *testing.T) {
 	tok := h.control.token
 	call := func(method string, p map[string]any) string {
 		t.Helper()
-		out, msg := ctlCall(t, h, tok, method, p)
+		out, msg := planOrCtl(t, h, tok, method, p)
 		if msg != "" {
 			t.Fatalf("%s %v: %s", method, p, msg)
 		}
@@ -192,7 +192,7 @@ func Test_PlanAdvance(t *testing.T) {
 func Test_PlanAdvanceOff(t *testing.T) {
 	rec := &advanceRec{}
 	h, _ := harness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
-	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "a", "effort": "low", "done_when": "x"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "a", "effort": "low", "done_when": "x"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if s := h.currentPlan().Get("1"); s.Status != taskgraph.Todo {
@@ -201,7 +201,7 @@ func Test_PlanAdvanceOff(t *testing.T) {
 	if eff, adv := rec.take(); len(eff)+len(adv) != 0 {
 		t.Errorf("events: %v %v", eff, adv)
 	}
-	if _, msg := ctlCall(t, h, h.control.token, "plan.start", map[string]any{"id": "1"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
 	if eff, adv := rec.take(); !eqs(eff, "step:1") || len(adv) != 0 {

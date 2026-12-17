@@ -1079,7 +1079,7 @@ func (s *subAgent) checkBeforeDone(ctx context.Context, h *Harness) {
 		return
 	}
 	r := s.parent.root()
-	timeout, _ := checkTimeoutFor("")
+	timeout := checkTimeoutDefault()
 	s.mu.Lock()
 	s.sentBack = 0
 	s.mu.Unlock()

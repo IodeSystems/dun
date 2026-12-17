@@ -2,9 +2,7 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"github.com/iodesystems/dun/internal/ctl"
 	"os"
 	"path/filepath"
 	"strings"
@@ -159,7 +157,7 @@ func TestUntil_PlanDrained(t *testing.T) {
 	defer h.Close()
 	addSteps(t, h, "one", "two")
 	for _, id := range []string{"1", "2"} {
-		if _, msg := ctlCall(t, h, h.control.token, "plan.start", map[string]any{"id": id}); msg != "" {
+		if _, msg := planDo(t, h, "plan.start", map[string]any{"id": id}); msg != "" {
 			t.Fatal(msg)
 		}
 	}
@@ -167,9 +165,8 @@ func TestUntil_PlanDrained(t *testing.T) {
 		if k > 2 {
 			return nil
 		}
-		// The model's dunctl plan close, as the turn's round runs.
-		raw, _ := json.Marshal(map[string]any{"id": string(rune('0' + k)), "account": "done it"})
-		_, _ = ctl.Call(context.Background(), h.control.sock, ctl.Request{Method: "plan.close", Token: h.control.token, Params: raw})
+		// The model's close in the plan file, as the turn's round runs.
+		planDo(t, h, "plan.close", map[string]any{"id": string(rune('0' + k)), "account": "done it"})
 		return untilExec(k, "true")
 	}
 	untilSet(t, h, "plan")

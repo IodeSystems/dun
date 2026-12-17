@@ -93,6 +93,10 @@ type EditOpts struct {
 	// NoChecks: the host runs no done-when checks, so a close of a step
 	// whose done when names a command is refused.
 	NoChecks bool
+	// NoStart: the host gives every todo step to a sub-agent (dun's
+	// conductor mode), so the editor's start of a todo step ([ ] to [>]) is
+	// refused; a blocked one is its to decide, and that one it may start.
+	NoStart bool
 }
 
 // Move is one step's status changing in an edit.
@@ -162,7 +166,16 @@ func CheckText(stored *taskgraph.Graph, text string, o EditOpts) (CheckedEdit, [
 			probs = append(probs, Problem{Line: line, Step: p.ID, Msg: planfile.Problem(p)})
 		}
 	}
+	clearUnblocked(stored, merged)
 	guard(stored, merged, g0, heads, o, add)
+	if o.NoStart && !o.Child {
+		for _, n := range merged.Nodes {
+			if s := stored.Get(n.ID); n.Status == taskgraph.Doing && (s == nil || s.Status == taskgraph.Todo) {
+				add(n.ID, "step %s cannot start here: conductor mode gives ready steps to sub-agents and the main session does not work them; "+
+					"a step is yours to start only when it is blocked (dunctl agent run --step %s gives it to a sub-agent now)", n.ID, n.ID)
+			}
+		}
+	}
 	if o.Child {
 		if err := childGuard(stored, merged, pre, o.Preamble, o.Step); err != nil {
 			probs = append(probs, Problem{Msg: err.Error()})
@@ -172,7 +185,37 @@ func CheckText(stored *taskgraph.Graph, text string, o EditOpts) (CheckedEdit, [
 	if len(probs) > 0 {
 		return CheckedEdit{}, probs
 	}
+	clearUnblocked(stored, next)
 	return CheckedEdit{Graph: next, Preamble: pre, Moves: moves(stored, next)}, nil
+}
+
+// clearUnblocked: a step that leaves [!] in the edit drops its blocker
+// fields (blocked by, ready when) and its ask's, as a block's end always
+// did: they are a blocked step's, and the editor need not delete them.
+func clearUnblocked(stored, g *taskgraph.Graph) {
+	if g == nil {
+		return
+	}
+	for _, n := range g.Nodes {
+		if s := stored.Get(n.ID); s == nil || s.Status != taskgraph.Blocked || n.Status == taskgraph.Blocked {
+			continue
+		}
+		for _, k := range append([]string{planfile.MetaBlockedBy, planfile.MetaReadyWhen}, planfile.AskFields...) {
+			planfile.SetMeta(n, k, "")
+		}
+	}
+}
+
+// Unblocked reports whether a step stored has [!] is not [!] in g: the
+// edit dropped its blocker fields (clearUnblocked), so the file is written
+// from the plan.
+func Unblocked(stored, g *taskgraph.Graph) bool {
+	for _, n := range g.Nodes {
+		if s := stored.Get(n.ID); s != nil && s.Status == taskgraph.Blocked && n.Status != taskgraph.Blocked {
+			return true
+		}
+	}
+	return false
 }
 
 // moves is every status change from stored to next, in next's order.
@@ -221,10 +264,15 @@ func guard(stored, next, parsed *taskgraph.Graph, heads map[string]int, o EditOp
 		if s != nil {
 			from, fromOwner = s.Status, s.Owner
 		}
+		// The parent may close, drop or send back (todo with a reason) a
+		// step a child works: the host's verbs release the child or give it
+		// the step again. Any other change to it is dun's.
+		ends := !o.Child && n.Owner == fromOwner && (n.Status == taskgraph.Done || n.Status == taskgraph.Dropped ||
+			(n.Status == taskgraph.Todo && strings.TrimSpace(n.Why) != ""))
 		if s != nil && from == taskgraph.Doing && strings.HasPrefix(fromOwner, "child ") &&
-			(n.Status != from || n.Owner != fromOwner) {
+			(n.Status != from || n.Owner != fromOwner) && !ends {
 			add(n.ID, "step %s is [>] and %s works it: its status and owner are dun's to change, "+
-				"not a file edit's (dunctl agent stop %s ends the child's work)", n.ID, fromOwner, n.ID)
+				"not a file edit's: [x] with account: closes it, [-] with reason: drops it, [ ] with reason: sends it back (dunctl agent stop %s ends the child's work)", n.ID, fromOwner, n.ID)
 			continue
 		}
 		if strings.HasPrefix(n.Owner, "child ") && n.Owner != fromOwner {

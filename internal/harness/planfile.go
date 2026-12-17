@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
-	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
@@ -221,21 +220,29 @@ func (h *Harness) planEdit(f func(*taskgraph.Graph) error) error {
 
 // planWrite is a whole new text for the plan file (the write tool): the
 // problems, or nil once it is kept (the file as written).
-func (h *Harness) planWrite(text string) error { return h.planWriteWith(text, nil) }
+func (h *Harness) planWrite(text string) error {
+	return h.planWriteWith(context.Background(), text, nil)
+}
+
+// planWriteCtx is planWrite for a call: its closes' checks run under ctx,
+// so the call's end kills them.
+func (h *Harness) planWriteCtx(ctx context.Context, text string) error {
+	return h.planWriteWith(ctx, text, nil)
+}
 
 // planWriteEdit is a write of one part of the plan file (write's old/new
 // and section): build makes the whole text from the file as it is, under the
 // root's control.mu, so a change made since the model read the file (a step
 // rev'd since) is kept.
-func (h *Harness) planWriteEdit(build func(cur string) (string, error)) error {
-	return h.planWriteWith("", build)
+func (h *Harness) planWriteEdit(ctx context.Context, build func(cur string) (string, error)) error {
+	return h.planWriteWith(ctx, "", build)
 }
 
-func (h *Harness) planWriteWith(text string, build func(string) (string, error)) error {
+func (h *Harness) planWriteWith(ctx context.Context, text string, build func(string) (string, error)) error {
 	err := h.planWriteOnce(text, build, h.writer())
 	if err == nil {
 		h.root().settlePlan()
-		if note := h.root().runMoves(); note != "" {
+		if note := h.root().runMoves(ctx); note != "" {
 			h.root().control.mu.Lock()
 			h.root().control.moveNote = note
 			h.root().control.mu.Unlock()
@@ -255,12 +262,13 @@ func (h *Harness) takeMoveNote() string {
 	return n
 }
 
-// runMoves makes a file edit's closes, drops and reopens with the verbs,
-// as dunctl plan close|drop|reopen makes them: the done-when check runs,
-// the records are kept, a reopened step goes back to its worker. A
-// refused one leaves its step as it was, and says why. The root's;
-// control.mu is not held.
-func (r *Harness) runMoves() string {
+// runMoves makes a file edit's closes, drops and reopens with the verbs
+// (plansvc's SetStatus and Reopen): the done-when check runs, the records
+// are kept, a reopened step goes back to its worker. A refused one leaves
+// its step as it was, and says why. A start becomes the model's own step.
+// A close's check runs under ctx (the call that made the edit). The
+// root's; control.mu is not held.
+func (r *Harness) runMoves(ctx context.Context) string {
 	r.control.mu.Lock()
 	moves := r.control.moves
 	r.control.moves = nil
@@ -276,8 +284,16 @@ func (r *Harness) runMoves() string {
 			if res = r.planFileAsk(m.ID); res == "" {
 				continue
 			}
+		case m.Why == startMove:
+			// The model's start: a step dun gave it goes back to todo, and
+			// this one is its own (advance.go).
+			if n := r.currentPlan().Get(m.ID); n != nil && n.Status == taskgraph.Doing && !childOwned(n) && !r.stepHasChild(m.ID) {
+				r.startByModel(m.ID)
+				r.settlePlan()
+			}
+			continue
 		case m.To == taskgraph.Done || m.To == taskgraph.Dropped:
-			res, err = r.planVerbs().SetStatus(context.Background(), plansvc.StatusArgs{ID: m.ID, To: m.To, Why: m.Why, CheckTimeout: ctl.DefaultCheckTimeout})
+			res, err = r.planVerbs().SetStatus(ctx, plansvc.StatusArgs{ID: m.ID, To: m.To, Why: m.Why, CheckTimeout: checkTimeoutDefault()})
 		default: // a reopen
 			why := m.Why
 			if why == "" {
@@ -325,9 +341,14 @@ func (r *Harness) delegateStep(id string) (string, error) {
 }
 
 // verbMove: a move a file edit makes through the verbs (runMoves), not
-// by itself: a close, a drop, a reopen.
-func verbMove(m plansvc.Move) bool {
-	return m.To == taskgraph.Done || m.To == taskgraph.Dropped || m.From == taskgraph.Done
+// by itself: a close, a drop, a reopen (of a done step, or of one a child
+// works sent back with a reason).
+func verbMove(stored *taskgraph.Graph, m plansvc.Move) bool {
+	if m.To == taskgraph.Done || m.To == taskgraph.Dropped || m.From == taskgraph.Done {
+		return true
+	}
+	s := stored.Get(m.ID)
+	return m.From == taskgraph.Doing && m.To == taskgraph.Todo && s != nil && childOwned(s)
 }
 
 // heldBack is g with the verb moves' steps as stored has them: the edit
@@ -335,7 +356,7 @@ func verbMove(m plansvc.Move) bool {
 func heldBack(stored, g *taskgraph.Graph, moves []plansvc.Move) (*taskgraph.Graph, []plansvc.Move) {
 	var held []plansvc.Move
 	for _, m := range moves {
-		if !verbMove(m) {
+		if !verbMove(stored, m) {
 			continue
 		}
 		n, s := g.Get(m.ID), stored.Get(m.ID)
@@ -381,8 +402,8 @@ func (h *Harness) planWriteOnce(text string, build func(string) (string, error),
 		return err
 	}
 	save := keptText(stored, text)
-	if len(moves) > 0 {
-		save = "" // the held-back steps as they are: written from the plan
+	if len(moves) > 0 || plansvc.Unblocked(stored, g) {
+		save = "" // the held-back steps as they are, a block's fields gone: written from the plan
 	}
 	r.control.moves = append(r.control.moves, moves...)
 	if save != "" {
@@ -411,11 +432,17 @@ func keptText(stored *taskgraph.Graph, text string) string {
 // the root's control.mu.
 func (r *Harness) fileCheck(stored *taskgraph.Graph, text string, w who) (*taskgraph.Graph, string, []plansvc.Move, error) {
 	ck, probs := plansvc.CheckText(stored, text, plansvc.EditOpts{Preamble: r.control.preamble, Child: w.child, Step: w.step,
-		Reopens: func(id string) int { return len(r.stat(id).reopens) }})
+		Reopens: func(id string) int { return len(r.stat(id).reopens) }, NoStart: r.conductOn()})
 	if len(probs) > 0 {
 		return nil, "", nil, plansvc.ProblemsError(probs)
 	}
 	g, moves := heldBack(stored, ck.Graph, ck.Moves)
+	for _, m := range ck.Moves { // a start: the model's choice wins (runMoves)
+		if m.To == taskgraph.Doing && !verbMove(stored, m) && !w.child {
+			moves = append(moves, plansvc.Move{ID: m.ID, From: m.From, To: m.To, Why: startMove})
+		}
+	}
+	var bad []plansvc.Problem
 	for _, n := range g.Nodes { // delegate: spawn, new: made once the save is kept (runMoves)
 		if planfile.Delegated(n) && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
 			if s := stored.Get(n.ID); s == nil || !planfile.Delegated(s) {
@@ -424,24 +451,44 @@ func (r *Harness) fileCheck(stored *taskgraph.Graph, text string, w who) (*taskg
 		}
 		// An ask written in the file (ask:, an outbox item), new or changed on
 		// a step blocked by you: kept by dund once the save is (runMoves).
+		// What the person is shown (the options, the document, the images)
+		// is checked first: a bad one refuses the save, as the gateway's
+		// does (plansvc's Service.check).
 		if k := planfile.AskKey(n); k != "" && plansvc.AsksPerson(n) && !w.child {
 			if s := stored.Get(n.ID); s == nil || planfile.AskKey(s) != k || !plansvc.AsksPerson(s) {
+				if _, err := plansvc.StepAsk(n, r.cfg.Workspace, r.planAskRoots()); err != nil {
+					bad = append(bad, plansvc.Problem{Step: n.ID, Msg: "step " + n.ID + "'s ask: " + err.Error()})
+					continue
+				}
 				moves = append(moves, plansvc.Move{ID: n.ID, From: n.Status, To: n.Status, Why: askMove})
 			}
 		}
+	}
+	if len(bad) > 0 {
+		for i, p := range bad {
+			for _, sp := range planfile.Spans(text) {
+				if sp.ID == p.Step {
+					bad[i].Line = sp.Start
+					break
+				}
+			}
+		}
+		return nil, "", nil, plansvc.ProblemsError(bad)
 	}
 	return g, ck.Preamble, moves, nil
 }
 
 // delegateMove marks a Move that is a step's delegate: spawn (runMoves);
-// askMove one that is an ask written in the file (planFileAsk).
+// askMove one that is an ask written in the file (planFileAsk); startMove
+// a start the model wrote (startByModel).
 const (
 	delegateMove = "\x00delegate"
 	askMove      = "\x00ask"
+	startMove    = "\x00start"
 )
 
 // planFileAsk hands the ask written on step id's fields (an ask: line, an
-// outbox item) to dund, as dunctl plan ask does; "" when it was kept.
+// outbox item) to dund; "" when it was kept.
 func (r *Harness) planFileAsk(id string) string {
 	cur := r.currentPlan()
 	n := cur.Get(id)
@@ -466,7 +513,10 @@ func (r *Harness) planFileAsk(id string) string {
 // planCheck looks at the plan file: a change that validates is kept; one
 // that does not is put back from the store, and the notice says what was
 // wrong. "" when nothing changed.
-func (h *Harness) planCheck() string {
+func (h *Harness) planCheck() string { return h.planCheckCtx(context.Background()) }
+
+// planCheckCtx is planCheck after a call: a close's check runs under ctx.
+func (h *Harness) planCheckCtx(ctx context.Context) string {
 	r := h.root()
 	note, kept := r.planCheckOnce(r)
 	if kept {
@@ -475,7 +525,7 @@ func (h *Harness) planCheck() string {
 			note = strings.TrimSpace(r.lint())
 		}
 	}
-	if m := r.runMoves(); m != "" {
+	if m := r.runMoves(ctx); m != "" {
 		note = strings.TrimSpace(note + "\n" + m)
 	}
 	return note

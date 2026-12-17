@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -20,18 +19,6 @@ func checkTimeoutDefault() time.Duration {
 		}
 	}
 	return ctl.DefaultCheckTimeout
-}
-
-// checkTimeoutFor is plan close's --check-timeout over the default.
-func checkTimeoutFor(s string) (time.Duration, error) {
-	if strings.TrimSpace(s) == "" {
-		return checkTimeoutDefault(), nil
-	}
-	d, err := ctl.ParseWait(s)
-	if err != nil {
-		return 0, fmt.Errorf("--check-timeout: %w", err)
-	}
-	return d, nil
 }
 
 // execRunner is an ExecBackend as the plan's check runner

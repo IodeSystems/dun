@@ -109,7 +109,10 @@ func TestXNeeds_ResolveAndRefuse(t *testing.T) {
 	if _, err := pv.SetStatus(ctx, StatusArgs{ID: "1", To: taskgraph.Dropped, Why: "not needed"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.Verbs("20261217-160000", "", "add").Add(ctx, AddArgs{Title: "x", DoneWhen: "true", Needs: []string{"write-the-parser#1"}}); err == nil ||
+	if err := svc.Plan("20261217-160000", "").Edit(ctx, func(g *taskgraph.Graph) error {
+		_, err := planfile.Add(g, "x", "", []string{"write-the-parser#1"}, "true", "", "")
+		return err
+	}); err == nil ||
 		!strings.Contains(err.Error(), "is dropped (not needed)") {
 		t.Fatalf("dropped: %v", err)
 	}

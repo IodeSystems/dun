@@ -541,16 +541,16 @@ func XWord(plan string, n *taskgraph.Node, ref string, was, now planfile.XState)
 	case planfile.XLost:
 		w.Event = "need lost"
 		w.Body = []string{fmt.Sprintf("%s, which your step %s needs (%s), %s. Step %s is blocked for your decision: "+
-			"change its needs (dunctl plan needs %s --set …) or drop it (dunctl plan drop %s --reason …).",
-			label, n.ID, ref, strings.TrimSpace(now.Why), n.ID, n.ID, n.ID)}
+			"change its needs: or drop it ([-] with reason:).",
+			label, n.ID, ref, strings.TrimSpace(now.Why), n.ID)}
 	case planfile.XWaiting:
 		if was.State != planfile.XMet {
 			return Notice{}, false
 		}
 		w.Event = "need reopened"
 		w.Body = []string{fmt.Sprintf("%s, which your step %s needs (%s), was reopened after you used it: %s. "+
-			"Step %s stays %s; decide whether what you built on it still holds (dunctl plan reopen %s --reason …, or go on).",
-			label, n.ID, ref, strings.TrimPrefix(now.Why, "it "), n.ID, n.Status, n.ID)}
+			"Step %s stays %s; decide whether what you built on it still holds ([ ] with reason: reopens it, or go on).",
+			label, n.ID, ref, strings.TrimPrefix(now.Why, "it "), n.ID, n.Status)}
 	default:
 		return Notice{}, false
 	}

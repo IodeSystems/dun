@@ -63,10 +63,6 @@ const (
 // open: the model reading the plan sees what it waits for.
 const AskReadyWhen = "you answer the ask (the desk's Asks)"
 
-// askWording puts a choice's refusal (CheckChoice, in ask_user's words)
-// in plan ask's.
-var askWording = strings.NewReplacer("ask_user", "dunctl plan ask", "`recommended`", "--recommend", "`details`", "--detail")
-
 // ChoiceMinOptions is the fewest options a choice offers.
 const ChoiceMinOptions = 2
 
@@ -126,7 +122,7 @@ func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 	ask.Kind = kind
 	extra := func(what string, given bool) error {
 		if given {
-			return fmt.Errorf("--%s is not for a %s ask", what, kind)
+			return fmt.Errorf("%s: is not for a %s ask", what, kind)
 		}
 		return nil
 	}
@@ -138,7 +134,7 @@ func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 			rec = []string{r}
 		}
 		if msg := CheckChoice(q, o.Options, o.Details, false, rec); msg != "" {
-			return ask, errors.New(askWording.Replace(msg))
+			return ask, errors.New(fieldWording.Replace(msg))
 		}
 		for i, op := range o.Options {
 			d := ""
@@ -151,31 +147,31 @@ func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 		errs = append(errs, extra("doc", o.Doc != ""))
 	case kind == AskApprove:
 		if strings.TrimSpace(o.Doc) == "" {
-			return ask, errors.New("an approve ask shows a document: --doc <file> (markdown is rendered, anything else is shown as plain text)")
+			return ask, errors.New("an approve ask shows a document: doc: <file> (markdown is rendered, anything else is shown as plain text)")
 		}
 		p, err := AskPath(o.Doc, workspace, ask.Roots)
 		if err != nil {
-			return ask, fmt.Errorf("--doc: %w", err)
+			return ask, fmt.Errorf("doc: %w", err)
 		}
 		b, err := readCapped(p, AskDocMax)
 		switch {
 		case err != nil:
-			return ask, fmt.Errorf("--doc: %w", err)
+			return ask, fmt.Errorf("doc: %w", err)
 		case !utf8.Valid(b) || slices.Contains(b, 0):
-			return ask, fmt.Errorf("--doc %s is not text: an approve ask shows a document to read (an image to pick is --pick)", o.Doc)
+			return ask, fmt.Errorf("doc: %s is not text: an approve ask shows a document to read (an image to pick is picks:)", o.Doc)
 		}
 		ask.Doc, ask.DocText, ask.DocFormat = p, string(b), "text"
 		switch strings.ToLower(filepath.Ext(p)) {
 		case ".md", ".markdown", ".mdx":
 			ask.DocFormat = "markdown"
 		}
-		errs = append(errs, extra("option", len(o.Options) > 0), extra("pick", len(picks) > 0))
+		errs = append(errs, extra("options", len(o.Options) > 0), extra("picks", len(picks) > 0))
 	case kind == AskChoose:
 		if len(o.Options) > 0 {
-			return ask, errors.New("a choose ask offers options (--option) or images (--pick), not both")
+			return ask, errors.New("a choose ask offers options: or picks:, not both")
 		}
 		if len(picks) < 2 || len(picks) > AskPicksMax {
-			return ask, fmt.Errorf("a choose ask shows %d to %d images side by side: --pick a.png,b.png (it has %d)", 2, AskPicksMax, len(picks))
+			return ask, fmt.Errorf("a choose ask shows %d to %d images side by side: picks: a.png, b.png (it has %d)", 2, AskPicksMax, len(picks))
 		}
 		for _, pk := range picks {
 			p, err := AskPath(pk, workspace, ask.Roots)
@@ -183,14 +179,14 @@ func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 				err = isImage(p)
 			}
 			if err != nil {
-				return ask, fmt.Errorf("--pick: %w", err)
+				return ask, fmt.Errorf("picks: %w", err)
 			}
 			ask.Picks = append(ask.Picks, p)
 		}
-		errs = append(errs, extra("option", len(o.Options) > 0), extra("doc", o.Doc != ""))
+		errs = append(errs, extra("options", len(o.Options) > 0), extra("doc", o.Doc != ""))
 	case kind == AskClarify && len(o.Readings) == 0 && strings.TrimSpace(o.Decides) == "":
 		// A plain question: the person's words (the old kind text).
-		errs = append(errs, extra("option", len(o.Options) > 0), extra("doc", o.Doc != ""), extra("pick", len(picks) > 0))
+		errs = append(errs, extra("options", len(o.Options) > 0), extra("doc", o.Doc != ""), extra("picks", len(picks) > 0))
 	case kind == AskClarify:
 		if len(o.Readings) < 2 {
 			return ask, errors.New("a clarify ask has two or more readings, each with what it would do")
@@ -210,9 +206,9 @@ func BuildAsk(o AskOpts, q, workspace string, roots []string) (Ask, error) {
 			return ask, errors.New("decides: findable: the answer is in the code, the docs, the history or the thread: look it up, do not ask")
 		}
 		ask.Recommend, ask.Decides, ask.DecidesWhy, ask.InReplyTo = rec, who, why, strings.TrimSpace(o.InReplyTo)
-		errs = append(errs, extra("option", len(o.Options) > 0), extra("doc", o.Doc != ""), extra("pick", len(picks) > 0))
+		errs = append(errs, extra("options", len(o.Options) > 0), extra("doc", o.Doc != ""), extra("picks", len(picks) > 0))
 	default:
-		return ask, fmt.Errorf("--kind %s: choose, approve or clarify", kind)
+		return ask, fmt.Errorf("kind: %s: choose, approve or clarify", kind)
 	}
 	if err := errors.Join(errs...); err != nil {
 		return ask, err

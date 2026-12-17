@@ -122,7 +122,7 @@ func TestChildMon_IdleOpenNudgeThenParent(t *testing.T) {
 	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.Waits.IdleOpen = 150 * time.Millisecond })
 	run := h.cfg.Client.(*scriptRunner)
-	ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
+	planDo(t, h, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
@@ -160,7 +160,7 @@ func TestChildMon_ClosedStepNotNudged(t *testing.T) {
 	// The clock never ends by itself here: the test ends it, after the close.
 	h, _ := harness(t, func(c *Config) { c.Waits.IdleOpen = time.Hour })
 	run := h.cfg.Client.(*scriptRunner)
-	ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
+	planDo(t, h, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
@@ -171,7 +171,7 @@ func TestChildMon_ClosedStepNotNudged(t *testing.T) {
 		defer sa.mu.Unlock()
 		return sa.idleTimer != nil
 	})
-	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "x held"}); msg != "" {
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "x held"}); msg != "" {
 		t.Fatal(msg)
 	}
 	// The clock's end, as a timer that ran out (or escaped the close's
