@@ -24,7 +24,7 @@ import { openShareMap } from "../tiles/Shares";
 import { NoAgents } from "../agents/Agents";
 import { jobTime } from "../tiles/composer";
 import { hasUpdate } from "../updates";
-import { navModel, newSessionTarget, whenText, type NavHost, type NavJob, type NavLoop, type NavSession, type NavWin } from "./model";
+import { navModel, newSessionTarget, paceText, whenText, type NavHost, type NavJob, type NavLoop, type NavSession, type NavWin } from "./model";
 import { SessMenu, SessRow, StatusIcon, useUi } from "./SessRows";
 import { loadFavorites, useFavorites } from "./favorites";
 import { isOpen, toggle, useFolds, type SectionId } from "./fold";
@@ -340,7 +340,7 @@ function PlanRow({ p, onOpen }: { p: Plan; onOpen: () => void }) {
 
 function LoopRow({ r, now, onOpen }: { r: NavLoop; now: number; onOpen?: () => void }) {
   const w = whenText(r.loop, now);
-  const tip = [r.loop.prompt, r.loop.every && r.loop.every !== "self" ? `every ${r.loop.every}` : r.loop.every === "self" ? "self-paced" : "once", r.loop.gate && `if \`${r.loop.gate}\` passes`, r.host].filter(Boolean).join(" · ");
+  const tip = [r.loop.prompt, paceText(r.loop.every), r.loop.gate && `if \`${r.loop.gate}\` passes`, r.host].filter(Boolean).join(" · ");
   return <Row icon={<StatusIcon activity="scheduled" />} text={r.name} meta={w} tip={tip} onClick={onOpen} label={`${r.name}: ${w}`} />;
 }
 

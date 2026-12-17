@@ -286,21 +286,42 @@ func fakeDundSched(t *testing.T, es []proto.SchedEntry) string {
 // dund's entries (/loop, /schedule) are the host's loops too, and mark
 // the dund session they belong to; a self-paced one is idle.
 func TestSideDundLoops(t *testing.T) {
+	tenMin := 10 * time.Minute
 	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: "/bin/false"}}}, "tok", t.Logf)
 	s.Home = t.TempDir()
 	at := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	sock := fakeDundSched(t, []proto.SchedEntry{
 		{ID: 2, Session: "d-watch", Name: "watch CI", Every: proto.SelfPaced, Text: "watch CI", Gate: "gh run list | grep -q failure", Awaiting: true},
 		{ID: 1, Session: "d-notes", Name: "release notes", At: at, Every: 24 * time.Hour, Text: "draft the notes", Iteration: 3},
+		{ID: 3, Session: "d-nightly", Name: "nightly", At: at.Add(time.Hour), Cron: "0 2 * * *", Text: "plan 4", Plan: true, Step: "4"},
+		{ID: 4, Session: "d-queue", Name: "queue", At: time.Now().Add(-time.Minute).UTC(), Idle: &tenMin, Text: "check the queue"},
 	})
 	s.msg.dund = func() string { return sock }
 	rows := []loggedSession{{Agent: "dun", SessionID: "d-notes", Dund: true, State: "idle"}, {Agent: "dun", SessionID: "d-busy", Dund: true, State: "busy"}}
 	loops := s.sideRows(t.Context(), rows)
-	if len(loops) != 2 || loops[0].ID != 1 || !loops[0].At.Equal(at) || loops[0].Every != "24h" || loops[0].Runs != 3 || loops[0].Name != "release notes" {
+	if len(loops) != 4 || loops[0].ID != 1 || !loops[0].At.Equal(at) || loops[0].Every != "24h" || loops[0].Runs != 3 || loops[0].Name != "release notes" {
 		t.Fatalf("loops: %+v", loops)
 	}
-	if w := loops[1]; !w.Idle || !w.At.IsZero() || w.Every != "self" || w.Gate == "" || w.From != "dund" {
+	// A cron loop shows its expression as its pace, not as a one-off.
+	if c := loops[1]; c.ID != 3 || c.Every != "cron 0 2 * * *" || c.Prompt != "plan 4" {
+		t.Errorf("the cron one: %+v", c)
+	}
+	// An idle loop's At is a cooldown, not a firing: it shows idle, with
+	// its after, sorted with the untimed ones (never as a past one-off).
+	var self, idle *sideLoop
+	for i := range loops[2:] {
+		switch loops[2+i].ID {
+		case 2:
+			self = &loops[2+i]
+		case 4:
+			idle = &loops[2+i]
+		}
+	}
+	if w := self; w == nil || !w.Idle || !w.At.IsZero() || w.Every != "self" || w.Gate == "" || w.From != "dund" {
 		t.Errorf("the self-paced one: %+v", w)
+	}
+	if w := idle; w == nil || !w.Idle || !w.At.IsZero() || w.Every != "idle 10m" {
+		t.Errorf("the idle one: %+v", w)
 	}
 	if rows[0].Activity != actScheduled || rows[0].Next == nil || !rows[0].Next.At.Equal(at) {
 		t.Errorf("a dund row with a loop: %+v", rows[0])

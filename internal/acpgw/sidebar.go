@@ -84,8 +84,9 @@ type sideCost struct {
 
 // sideNext is a session's next scheduled firing, or one loop of the
 // host's. At is when; zero with Idle, a self-paced loop that fires when
-// the session's turn ends ("idle"). Every is the loop's pace ("5m"), ""
-// for a message scheduled once. Gate is the command that must exit 0
+// the session's turn ends, or an idle loop that fires when it goes quiet.
+// Every is the loop's pace: "5m", "self", "cron <expr>", "idle [after]";
+// "" for a message scheduled once. Gate is the command that must exit 0
 // first ("idle, if gh run fails"). From says whose: "gateway" (dun_loop,
 // loops.go) or "dund" (/loop and /schedule, dund's scheduler).
 type sideNext struct {
@@ -453,6 +454,15 @@ func (s *Server) sideLoops(ctx context.Context) ([]sideLoop, map[string]*sideNex
 		for _, e := range es {
 			n := sideNext{From: "dund", At: e.At.UTC(), Idle: e.At.IsZero(), Gate: e.Gate, Prompt: e.Text}
 			switch {
+			case e.Cron != "":
+				n.Every = "cron " + e.Cron
+			case e.Idle != nil:
+				// An idle loop has no firing time: its At is only the
+				// cooldown after a run. It fires when the session goes quiet.
+				n.At, n.Idle, n.Every = time.Time{}, true, "idle"
+				if *e.Idle > 0 {
+					n.Every += " " + shortDuration(*e.Idle)
+				}
 			case e.Every == proto.SelfPaced:
 				n.Every = "self"
 			case e.Every > 0:

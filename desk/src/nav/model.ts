@@ -164,6 +164,17 @@ export function whenText(n: Pick<SideNext, "at" | "idle" | "gate">, now: number)
   return w + gate;
 }
 
+/**
+ * A loop's pace in words, for its tip: "every 5m" for an interval,
+ * "self-paced", the pace itself for one that is not an interval
+ * ("cron 0 2 * * *", "idle 10m"), "once" for a message scheduled once.
+ */
+export function paceText(every: string | undefined): string {
+  if (!every) return "once";
+  if (every === "self") return "self-paced";
+  return /^\d/.test(every) ? `every ${every}` : every;
+}
+
 /** Local midnight before now (ms): where Today starts. */
 export function todayStart(now: number): number {
   const d = new Date(now);
