@@ -274,10 +274,10 @@ func (s *session) track(ev proto.Event) {
 		// The plan changed: a need on one of its steps may be met now,
 		// or lost (planneeds.go).
 		s.svc.planXSync(s.owner)
-		go s.svc.live.Sync(s.id) // its watches and artifacts (live.go)
+		s.svc.bg.Go(func() { s.svc.live.Sync(s.id) }) // its watches and artifacts (live.go)
 	case *proto.ControlEvent:
 		if p.ID == "plan-field" { // an inline command the person edited, made (live.go)
-			go s.svc.live.Sync(s.id)
+			s.svc.bg.Go(func() { s.svc.live.Sync(s.id) })
 		}
 	case *proto.Done, *proto.Error:
 		s.act.Work(false)
@@ -799,7 +799,11 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 				}
 			}
 			if req, ok := ev.Payload.(*proto.PeerRequest); ok {
-				go s.svc.handlePeer(s, eng, *req)
+				if req.Op == "oauth" {
+					go s.svc.handlePeer(s, eng, *req) // it waits on a person: not Close's to wait for
+				} else {
+					s.svc.bg.Go(func() { s.svc.handlePeer(s, eng, *req) })
+				}
 				continue
 			}
 			if _, ok := ev.Payload.(*proto.WakeHeld); ok { // dund's, not the clients'

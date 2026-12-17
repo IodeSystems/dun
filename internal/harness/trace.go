@@ -44,6 +44,11 @@ type traceHub struct {
 	mu     sync.Mutex
 	open   int // traced streams in flight
 	parked []*parkedRound
+	// streams are the traced requests in flight (open, to their close or
+	// failed: the reply's reader may have the turn over before its round
+	// is written), pending the parked rounds' timers: close waits for
+	// both, so no round is written after.
+	streams, pending sync.WaitGroup
 }
 
 // tracer names one harness's requests.
@@ -144,6 +149,7 @@ func (t *tracer) open(role string, opts *llm.ChatOpts) (*llm.ChatOpts, *traceCal
 		t.last.Store(id)
 	}
 	t.hub.begin()
+	t.hub.streams.Add(1) // to its close or failed
 	return sent, &traceCall{t: t, id: id, role: role}
 }
 
@@ -166,6 +172,7 @@ func (c *traceCall) failed(err error) {
 		return
 	}
 	c.t.hub.end()
+	c.t.hub.streams.Done()
 	log.Printf("dun: trace %s %s: %v", c.id, c.role, err)
 }
 
@@ -178,6 +185,7 @@ func (c *traceCall) close() {
 	}
 	c.closed = true
 	c.t.hub.end()
+	defer c.t.hub.streams.Done() // its round is written by now
 	if c.u == nil {
 		log.Printf("dun: trace %s %s: no usage%s", c.id, c.role, errSuffix(c.errText))
 		return
@@ -271,6 +279,7 @@ type parkedRound struct {
 	r     RoundStat
 	write func(RoundStat)
 	done  bool
+	timer *time.Timer // writes it unclaimed at parkFor
 }
 
 const parkFor = 2 * time.Second
@@ -299,15 +308,48 @@ func (hub *traceHub) park(k roundKey, r RoundStat, write func(RoundStat)) bool {
 		return false
 	}
 	p := &parkedRound{key: k, r: r, write: write}
-	hub.parked = append(hub.parked, p)
-	hub.mu.Unlock()
-	time.AfterFunc(parkFor, func() {
+	hub.pending.Add(1)
+	p.timer = time.AfterFunc(parkFor, func() {
+		defer hub.pending.Done()
 		if hub.take(p) {
 			p.write(p.r)
 		}
 	})
+	hub.parked = append(hub.parked, p)
+	hub.mu.Unlock()
 	return true
 }
+
+// disarm stops p's timer, taken by another: its wait is over.
+func (hub *traceHub) disarm(p *parkedRound) {
+	if p.timer.Stop() {
+		hub.pending.Done()
+	}
+}
+
+// close waits for the replays in flight (streamGrace at most: a stream is
+// its request's, ended by its context) and writes the rounds still parked
+// now, unclaimed; a timer firing meanwhile is waited for. Nothing is
+// written after it returns (a test's temp dir is removed then).
+func (hub *traceHub) close() {
+	if hub == nil {
+		return
+	}
+	waitGrace(&hub.streams, streamGrace)
+	hub.mu.Lock()
+	parked := append([]*parkedRound(nil), hub.parked...)
+	hub.mu.Unlock()
+	for _, p := range parked {
+		if hub.take(p) {
+			hub.disarm(p)
+			p.write(p.r)
+		}
+	}
+	hub.pending.Wait()
+}
+
+// streamGrace bounds close's wait for a traced reply still streaming.
+const streamGrace = 5 * time.Second
 
 // take removes p; false when it was already claimed.
 func (hub *traceHub) take(p *parkedRound) bool {
@@ -338,6 +380,7 @@ func (hub *traceHub) claim(k roundKey, id string) {
 	}
 	hub.mu.Unlock()
 	if p != nil && hub.take(p) {
+		hub.disarm(p)
 		p.r.Trace = id
 		p.write(p.r)
 	}

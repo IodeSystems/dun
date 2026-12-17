@@ -66,6 +66,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
 
+	"github.com/iodesystems/dun/internal/bgwork"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
@@ -147,6 +148,11 @@ type taskHub struct {
 	notices plansvc.Inbox
 	// live runs the plans' watches and artifacts (living.go).
 	lives *plansvc.Live
+	// bg is the work run off its caller's goroutine (a plan change's
+	// writes and notices, a plan file's first write, a live sync): close
+	// waits for it, so nothing is written after.
+	bg        bgwork.Group
+	closeOnce sync.Once // close's waits, once
 
 	mu     sync.Mutex
 	svcs   map[string]*plansvc.Service
@@ -224,16 +230,20 @@ func (h *taskHub) open() {
 	// Each plan's file, in its session's directory: an existing plan's is
 	// written from its store there (the move from the gateway's home and
 	// from the mirror in an owner's folder).
-	go func() { // off the once: ensureFile lists the plans (enabled)
+	h.bg.Go(func() { // off the once: ensureFile lists the plans (enabled)
 		for _, id := range h.planIDs() {
 			h.ensureFile(id)
 		}
-	}()
+	})
 }
 
-func (h *taskHub) close() {
+// hold is close's first half, before the agents stop: nothing more is
+// written or started (isClosed), and the owner starts under way end, so
+// none starts an agent behind the stops. It reports whether this call
+// closed the hub.
+func (h *taskHub) hold() bool {
 	if h == nil {
-		return
+		return false
 	}
 	h.mu.Lock()
 	closing := false
@@ -242,14 +252,31 @@ func (h *taskHub) close() {
 	default:
 		close(h.stop)
 		closing = true
-		if h.watch != nil {
-			go h.watch.Close()
-		}
 	}
 	h.mu.Unlock()
-	if closing && h.lives != nil {
-		h.lives.Close() // its runs killed and ended: nothing is written after (a run tells through h.mu)
+	if closing && h.q != nil {
+		h.q.Stop()
 	}
+	return closing
+}
+
+// close holds the hub (hold) and waits for what it runs: the work off its
+// callers' goroutines, the plan files' watcher, the live runs. Nothing is
+// written after it returns.
+func (h *taskHub) close() {
+	if h == nil {
+		return
+	}
+	h.hold()
+	h.bg.Close()
+	h.closeOnce.Do(func() {
+		if h.watch != nil {
+			h.watch.Close()
+		}
+		if h.lives != nil {
+			h.lives.Close() // its runs killed and ended: nothing is written after (a run tells through h.mu)
+		}
+	})
 }
 
 // isClosed: the gateway closed; nothing more is written.
@@ -344,7 +371,7 @@ func (h *taskHub) ensureFile(id string) string {
 	_ = plansvc.WriteStorePointer(filepath.Dir(p), h.planFile(id))
 	h.writeTasks(id)
 	if h.lives != nil {
-		go h.lives.Load(id)
+		h.bg.Go(func() { h.lives.Load(id) })
 	}
 	return p
 }
@@ -517,14 +544,14 @@ func (h *taskHub) service(id string) *plansvc.Service {
 		Runner: plansvc.RunnerFunc(func(ctx context.Context, command string) plansvc.ExecResult {
 			return runCheck(ctx, h.folder(id), command)
 		}),
-		Sink:  plansvc.SinkFunc(func(ev plansvc.Event) { go h.planChanged(ev) }),
+		Sink:  plansvc.SinkFunc(func(ev plansvc.Event) { h.bg.Go(func() { h.planChanged(ev) }) }),
 		Guard: plansvc.Guard(h.rootStep), Refs: h.xneeds.For(""), Name: h.noticePlan, Who: h.noticeWho}
 	s.Delegate = func(ctx context.Context, plan string, n taskgraph.Node) (string, string, error) {
 		return h.delegate(ctx, plan, n)
 	}
 	s.Changed = func(plan string, _, _ *taskgraph.Graph) { // its watches and artifacts (living.go)
 		if h.lives != nil && !h.isClosed() {
-			go h.lives.Sync(plan)
+			h.bg.Go(func() { h.lives.Sync(plan) })
 		}
 	}
 	h.svcs[id] = s
@@ -1024,11 +1051,11 @@ func (h *taskHub) turnEnded(agent, sid string) {
 	}
 	h.wakeWithErrors(agent, sid)
 	if p := h.planOf(agent, sid); p != "" && h.notices.Wakes(p) {
-		go func() { // what came in the turn, as one message (Tell)
+		h.bg.Go(func() { // what came in the turn, as one message (Tell)
 			if err := h.flushNotices(p); err != nil {
 				log.Printf("dun-acp: tasks: plan %s: %v", p, err)
 			}
-		}()
+		})
 	}
 	id := h.ownerBySession(agent, sid)
 	if id == "" {
@@ -1121,11 +1148,11 @@ func (h *taskHub) wakeWithErrors(agent, sid string) {
 	n := plansvc.Notice{Plan: h.noticePlan(id), Event: fmt.Sprintf("%d error(s) in the plan file", len(errs)), By: "dun", Wake: true,
 		Body: []string{fmt.Sprintf("%s lists them in its contents block; your last edit of it did not apply where it was refused:", h.planPath(id)),
 			text, "Fix the file, then read the block again."}}
-	go func() {
+	h.bg.Go(func() {
 		if err := h.Tell("", id, "", n); err != nil {
 			log.Printf("dun-acp: tasks: plan %s: %v", id, err)
 		}
-	}()
+	})
 }
 
 // ── delegated steps' owners ─────────────────────────────────────────

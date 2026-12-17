@@ -51,6 +51,7 @@ func traceHarness(t *testing.T, c *llm.Client) (*Harness, string) {
 	h := newNoteHarness(t)
 	h.cfg.SessionFile = filepath.Join(dir, "20261120-150405.jsonl")
 	h.trace = newTracer(sessionOfFile(h.cfg.SessionFile))
+	t.Cleanup(h.trace.hub.close) // a round still parked is written before dir goes
 	h.rounds.ledger = NewStatsLedger(dir)
 	m := spendmeter.NewMeter()
 	m.SetRoundHook(h.noteRound)

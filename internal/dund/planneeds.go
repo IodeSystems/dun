@@ -106,7 +106,7 @@ func (s *Service) planXSync(principal string) {
 	}
 	x.running[principal] = true
 	x.mu.Unlock()
-	go func() {
+	started := s.bg.Go(func() {
 		for {
 			for _, err := range s.xneeds.Sync(principal) {
 				log.Printf("dund: %v", err)
@@ -120,7 +120,12 @@ func (s *Service) planXSync(principal string) {
 			delete(x.again, principal)
 			x.mu.Unlock()
 		}
-	}()
+	})
+	if !started { // dund is closing: the next start syncs (planXSyncAll)
+		x.mu.Lock()
+		delete(x.running, principal)
+		x.mu.Unlock()
+	}
 }
 
 // planXSyncAll syncs every principal's needs (dund's start).

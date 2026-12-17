@@ -143,13 +143,16 @@ func (r *Harness) resolveLater() {
 	if !r.control.resolving.CompareAndSwap(false, true) {
 		return
 	}
-	go func() {
+	started := r.bg.Go(func() {
 		defer RecoverSide("plan_refs")
 		defer r.control.resolving.Store(false)
 		if err := r.resolveNow(context.Background()); err != nil {
 			r.AsideWith("[plan] "+err.Error(), AsideOpts{Key: "plan-refs", Tag: "plan"})
 		}
-	}()
+	})
+	if !started { // closing: the next start resolves them
+		r.control.resolving.Store(false)
+	}
 }
 
 // resolveNow resolves the needs on other plans the plan holds unresolved:

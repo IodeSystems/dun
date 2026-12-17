@@ -28,6 +28,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/iodesystems/dun/internal/bgwork"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/isoprofile"
@@ -47,6 +48,10 @@ var (
 type Service struct {
 	dir     string // registry and UI state live here
 	spawner Spawner
+
+	// bg is the work run off its caller's goroutine that writes (the
+	// registry, a session's log, a plan's state): Close waits for it.
+	bg bgwork.Group
 
 	// starts are the engine starts under way (engineSlot): at most
 	// maxEngineStarts at once.
@@ -209,16 +214,16 @@ func New(dir string, spawner Spawner) (*Service, error) {
 			return nil, err
 		}
 	}
-	go s.reapIdle()
+	s.bg.Go(s.reapIdle)
 	s.planLoad() // the plan owners that wait for a slot, oldest first
-	go s.plans.Loop(s.done)
-	s.planXSyncAll()   // a need whose other step moved while dund was down
-	go s.liveLoadAll() // their watches and artifacts (live.go)
-	go func() {
+	s.bg.Go(func() { s.plans.Loop(s.done) })
+	s.planXSyncAll()       // a need whose other step moved while dund was down
+	s.bg.Go(s.liveLoadAll) // their watches and artifacts (live.go)
+	s.bg.Go(func() {
 		defer close(s.resumed)
 		s.resumeFlagged()
 		s.planPoke()
-	}()
+	})
 	sched.start(s.done)
 	return s, nil
 }
@@ -1106,21 +1111,29 @@ func (s *Service) Close() {
 		close(s.done)
 	}
 	s.closing = true
-	all := make([]*session, 0, len(s.sessions))
-	for _, ses := range s.sessions {
-		all = append(all, ses)
-	}
 	s.mu.Unlock()
+	// No plan owner starts from here; the starts under way end first, so
+	// none starts an engine past the stops below.
+	if s.plans != nil {
+		s.plans.Stop()
+	}
+	all := s.all()
 	var wg sync.WaitGroup
 	for _, ses := range all {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			ses.stop()
-			ses.log.Close()
 		}()
 	}
 	wg.Wait()
+	// What runs off its caller's (a queued delivery, a budget's trip, a
+	// peer request) ends with the engines gone; its last writes land
+	// before the logs close and Close returns.
+	s.bg.Close()
+	for _, ses := range all {
+		ses.log.Close()
+	}
 	// The scheduler stops at done; its last save may follow the sessions'.
 	if s.sched != nil {
 		s.sched.wait(5 * time.Second)

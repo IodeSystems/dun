@@ -23,6 +23,7 @@ import (
 	filetools "github.com/iodesystems/agentkit/files"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/mcpmgr"
+	"github.com/iodesystems/dun/internal/bgwork"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -544,6 +545,9 @@ type Harness struct {
 
 	// trace names each model request (trace.go). nil in a bare test harness.
 	trace *tracer
+	// bg is the work a plan change starts off its caller's goroutine (the
+	// word to the originator, its needs resolved): Close waits for it.
+	bg bgwork.Group
 
 	// rounds is what each model round cost, the open turn's totals and the
 	// endpoint's prefill speed (roundstats.go). The root session's only.
@@ -1468,6 +1472,13 @@ func (h *Harness) Close() {
 	h.spawnQueueClose() // nothing queued starts now (agentlimits.go)
 	h.closeAgents()
 	h.close() // the control socket (ctl.go)
+	// What a plan change started off its caller's ends here, and the
+	// rounds still waiting for their trace id are written: nothing of this
+	// session's is written after Close.
+	h.bg.Close()
+	if !h.isChild() && h.trace != nil {
+		h.trace.hub.close()
+	}
 	// A sync of folded history in flight gets a moment, so a one-shot run
 	// that folded does not exit before its spans reach dund.
 	if !h.isChild() && h.sessIdx != nil {

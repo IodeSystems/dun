@@ -22,12 +22,14 @@ func testHarness(t *testing.T) *Harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Harness{
+	h := &Harness{
 		store: st,
 		wake:  make(chan struct{}, 1),
 		cfg:   Config{SessionFile: testSessionFile(t, t.TempDir())},
 		procs: &procstat.Sampler{},
 	}
+	t.Cleanup(h.bg.Close) // no Close here: what it started off a caller's ends before the temp dirs go
+	return h
 }
 
 // testJob is a job built the way production builds one, with the id and the
@@ -395,12 +397,17 @@ func TestBgJob_HeartbeatRespectsMute(t *testing.T) {
 	h := testHarness(t)
 	j := testJob(h, 8, "sleep 300")
 	j.mon = bgMonitor{Mute: true}
-	hb, step := steppedHeartbeat()
+	hb, step, stepUntil := steppedHeartbeat()
 	j.hb = hb
-	go j.heartbeat()
+	stopped := make(chan struct{})
+	go func() { j.heartbeat(); close(stopped) }()
 	t.Cleanup(func() {
 		j.finish(ExecResult{})
-		step() // its last wait ends; it sees the job done and returns
+		// Its last wait ends and it sees the job done; or it was still in
+		// the last step's turn, saw done there and returned without
+		// another wait, which a bare step() would wait on forever (the
+		// 5m package timeout under load, i_1ma17rjcva27ker7hn7x26).
+		stepUntil(stopped)
 	})
 
 	// Thirteen steps of the clock: when the loop has taken the thirteenth,
@@ -427,11 +434,13 @@ func fastHeartbeat() *heartbeat.Beat {
 // ends one wait, a whole interval later, so the loop's turn (a reminder
 // due) runs. step returns once the loop has taken it; the loop is then
 // in that turn or the next wait, and the turn before it is done.
-func steppedHeartbeat() (*heartbeat.Beat, func()) {
+// stepUntil steps until stopped closes: for the loop's end, which may
+// come with no wait left to take a step.
+func steppedHeartbeat() (b *heartbeat.Beat, step func(), stepUntil func(stopped <-chan struct{})) {
 	var mu sync.Mutex
 	now := time.Now()
 	steps := make(chan struct{})
-	b := &heartbeat.Beat{Every: 10 * time.Millisecond, Last: now}
+	b = &heartbeat.Beat{Every: 10 * time.Millisecond, Last: now}
 	b.Now = func() time.Time {
 		mu.Lock()
 		defer mu.Unlock()
@@ -443,7 +452,16 @@ func steppedHeartbeat() (*heartbeat.Beat, func()) {
 		now = now.Add(d)
 		mu.Unlock()
 	}
-	return b, func() { steps <- struct{}{} }
+	stepUntil = func(stopped <-chan struct{}) {
+		for {
+			select {
+			case steps <- struct{}{}:
+			case <-stopped:
+				return
+			}
+		}
+	}
+	return b, func() { steps <- struct{}{} }, stepUntil
 }
 
 func waitFor(t *testing.T, limit time.Duration, ok func() bool) {

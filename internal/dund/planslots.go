@@ -127,7 +127,7 @@ func (s *Service) planHeld(ses *session, on bool) {
 	}
 	if on && again {
 		// Started some other way (the person opened it): what waited goes.
-		go ses.flushQueued()
+		s.bg.Go(ses.flushQueued)
 	}
 	if !on && !again && !paused {
 		again = harness.UntilOwedOf(harness.SessionFile(ses.workspace, ses.id))
@@ -172,7 +172,7 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 		return true, fmt.Errorf("the plan owner waits for a running slot, and the message could not be kept for it: %w", err)
 	}
 	if loaded && !paused {
-		go ses.flushQueued()
+		s.bg.Go(ses.flushQueued)
 	}
 	s.planPoke()
 	return true, nil
@@ -343,7 +343,9 @@ func (ses *session) noteSpend(p *proto.Spend) {
 	}
 	if ses.spend.Note(p) {
 		ses.tripping = true
-		go ses.svc.budgetTrip(ses)
+		if !ses.svc.bg.Go(func() { ses.svc.budgetTrip(ses) }) {
+			ses.tripping = false // dund is closing: the trip is the next start's
+		}
 	}
 }
 
