@@ -1,8 +1,14 @@
 # A release of dun. It runs only when started by hand (workflow_dispatch),
 # never on a push or a tag. The flow (Carl 2026-12-11: "ci clean => tag =>
-# release off of ci commit"): push to main; ci.yml passes on that commit;
-# tag that commit vX.Y.Z (make tag VERSION=vX.Y.Z checks ci first); then
-#   gh workflow run release.yml -f version=vX.Y.Z
+# release off of ci commit"; the branch model, Carl 2026-12-17,
+# docs/decisions.md "Branches: dev, vN.x release branches, RC tags"): push
+# the release branch vX.Y.x; ci.yml passes on that commit; make tag
+# VERSION=vX.Y.Z-rc.N (or vX.Y.Z, on an rc's commit) checks ci, tags, and
+#   gh workflow run release.yml -f version=<the tag>
+# An rc (vX.Y.Z-rc.N) is drafted as a GitHub PRERELEASE: published, it is
+# installable from its own tag's URL, and never "latest", so
+# releases/latest/download/dun-manifest.json, which every release client
+# reads (release.ManifestURL), never names it.
 # This workflow runs no tests of its own: it refuses a tag whose commit
 # ci.yml has not passed, and builds from that commit.
 # It builds and leaves a DRAFT release with an unsigned dun-manifest.json:
@@ -18,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "the tag to release, vX.Y.Z (it must exist)"
+        description: "the tag to release, vX.Y.Z or vX.Y.Z-rc.N (it must exist)"
         required: true
 
 permissions:
@@ -34,7 +40,7 @@ jobs:
     steps:
       - name: the version
         run: |
-          echo "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not vX.Y.Z: $VERSION"; exit 1; }
+          echo "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$' || { echo "not vX.Y.Z or vX.Y.Z-rc.N: $VERSION"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.version }}
@@ -57,7 +63,7 @@ jobs:
           sha=$(git rev-parse HEAD)
           n=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&status=success" --jq '.total_count')
           if [ "${n:-0}" -lt 1 ]; then
-            echo "ci.yml has not passed on $sha ($VERSION): push it to main, wait for ci to pass, then tag that commit"
+            echo "ci.yml has not passed on $sha ($VERSION): push it to its vX.Y.x branch, wait for ci to pass, then tag that commit"
             exit 1
           fi
           echo "ci.yml passed on $sha"
@@ -75,4 +81,9 @@ jobs:
       - name: the draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$VERSION" --draft --verify-tag --title "dun $VERSION" "dist/$VERSION"/*
+        # An rc is a prerelease (never latest); a final release is marked
+        # latest when make release publishes it.
+        run: |
+          pre=
+          case "$VERSION" in *-rc.*) pre=--prerelease ;; esac
+          gh release create "$VERSION" --draft $pre --verify-tag --title "dun $VERSION" "dist/$VERSION"/*

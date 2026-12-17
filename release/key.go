@@ -26,7 +26,7 @@ const RegistryURL = "https://dun.iodesystems.com/registry/v1/index.json"
 const ManifestURL = "https://github.com/IodeSystems/dun/releases/latest/download/dun-manifest.json"
 
 // BetaManifestURL is the beta channel's manifest (docs/relay.md "The beta
-// channel"): ci.yml publishes every main that passes CI to the rolling
+// channel"): ci.yml publishes every dev that passes CI to the rolling
 // prerelease tagged beta, unsigned, with this manifest. A client reads it
 // only when it follows channel beta (internal/update/beta.go); it is not a
 // release, and releases/latest never names a prerelease.

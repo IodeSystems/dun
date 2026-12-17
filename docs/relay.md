@@ -1711,7 +1711,9 @@ token is never handed to a session.
 
 Carl 2026-12-12: "I need a staging environment - non-vpn, think of it like
 the beta channel where you can publish a beta and I can try it out before
-we release". Every main that passes CI is the beta: built, published
+we release". Every dev that passes CI is the beta (main until the branch
+model of 2026-12-17, docs/decisions.md "Branches: dev, vN.x release
+branches, RC tags"): built, published
 unsigned, and installed by the staging box, beta.dun.iodesystems.com on
 hz, within about 10 minutes. Releases are unchanged: release.yml, `make
 tag`, `make release` and the signed `dun-manifest.json` work as before.
@@ -1719,9 +1721,9 @@ Why unsigned is acceptable: docs/decisions.md, "Green main goes to
 staging, unsigned".
 
 **What CI publishes.** ci.yml's `beta` job runs after `test` on a push to
-main only (the self-hosted runner; its guard admits only a push to
-refs/heads/main of IodeSystems/dun, and the job's `if` says the same, so
-no pull request's code reaches it). It:
+dev only (the self-hosted runner; its guard admits only a push of
+IodeSystems/dun, and the job's `if` says refs/heads/dev, so no pull
+request's code reaches it). It:
 
 1. names the beta `tools/beta-version.sh RUN SHA`: the newest release's
    next patch, the run number and the commit, `v0.20.4-beta.512.g1a2b3c4`
@@ -1739,7 +1741,7 @@ no pull request's code reaches it). It:
    Sigstore through the job's OIDC token), which `gh attestation verify
    <archive> -R IodeSystems/dun` checks;
 4. publishes them (`tools/publish-beta.sh`): the tag `beta` is moved to
-   the commit, the prerelease "dun beta (rolling: main)" stays a
+   the commit, the prerelease "dun beta (rolling: dev)" stays a
    prerelease and never latest, the archives are replaced and the manifest
    goes last; assets the run did not make are deleted.
 

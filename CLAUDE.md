@@ -12,20 +12,29 @@ this overrides the global Planning rule.
   docs/design.md, docs/decisions.md and the topic files beside them;
   docs/notes/ holds short answered questions.
 - Testing: while working, run `make test-changed` (the packages changed
-  vs main, BASE=… for another base, and the packages that import them;
+  vs origin/dev, BASE=… for another base, e.g. BASE=origin/v0.26.x on a
+  release branch, and the packages that import them;
   then the new or changed tests again with -count=5) or
   `make test-pkg P=./internal/tui/...`. The local gate before a merge is
   `make test-changed` and `make test-pinned` (the packages that reach
   release/deps.json's tools, against those pins); the full suite is CI's
-  run on main's commit before a tag (`make test` locally only when a change is
+  run on the release branch's commit before a tag (`make test` locally only when a change is
   wide). A plain `go test` of a package that runs a built binary needs
   `make test-fixtures` first; the make targets build them. No time.Sleep
   and no go tool in a test (tools/testlint fails on both; wait with
   internal/testwait). Timings: docs/notes/test-times.md.
-- A release: CI clean, then tag, then release from CI's commit. Push main,
-  let ci.yml pass on that commit, then `make tag VERSION=vX.Y.Z` (it waits
-  for and checks ci.yml, tags, starts release.yml, which builds from that
-  commit and runs no tests). Never tag a commit CI has not passed. The
-  release skill (.claude/skills/release) has the rest.
+- Branches (Carl 2026-12-17): development lands on `dev` (never on main).
+  A release is cut as the branch `vX.Y.x` from dev (`make rc-branch
+  VERSION=vX.Y`); hardening fixes go there and are merged back into dev at
+  once. A release: CI clean, then tag, then release from CI's commit. On
+  vX.Y.x, let ci.yml pass on the commit, then `make tag
+  VERSION=vX.Y.Z-rc.N` (a GitHub prerelease, never "latest"); when the rc
+  holds up, `make tag VERSION=vX.Y.Z` on that same commit, which also
+  fast-forwards main to it (main = the latest release). make tag waits for
+  and checks ci.yml, tags, starts release.yml, which builds from that
+  commit and runs no tests. Never tag a commit CI has not passed. A patch
+  to a past release goes on its vX.Y.x, rc first, merged back to dev. The
+  release skill (.claude/skills/release) has the rest;
+  docs/decisions.md "Branches: dev, vN.x release branches, RC tags".
 - Code comments that say "item N" or "plan item N" refer to the removed plan:
   `git show cb0e5bd:plan/plan.md` (and `plan/done.md`) has the text.

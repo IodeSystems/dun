@@ -33,8 +33,8 @@ gh() {
 	command gh "$@"
 }
 
-title="dun beta (rolling: main)"
-notes="The beta channel: CI's build of main at $sha, $version. UNSIGNED, for the staging box (beta.dun); not a release. A release client never reads it. docs/relay.md \"The beta channel\"."
+title="dun beta (rolling: dev)"
+notes="The beta channel: CI's build of dev at $sha, $version. UNSIGNED, for the staging box (beta.dun); not a release. A release client never reads it. docs/relay.md \"The beta channel\"."
 
 if gh release view "$tag" -R "$repo" --json tagName >/dev/null 2>&1; then
 	gh api -X PATCH "repos/$repo/git/refs/tags/$tag" -f sha="$sha" -F force=true >/dev/null

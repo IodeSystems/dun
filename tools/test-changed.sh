@@ -5,7 +5,9 @@
 # directory with no Go package of its own: testdata/, embedded files), or when
 # it imports such a package, directly or not, in its code or its tests. A
 # change to go.mod or go.sum picks every package. "Changed" is everything that
-# differs from the merge base with $BASE (default main): commits, staged and
+# differs from the merge base with $BASE (default origin/dev: development
+# lands on dev, docs/decisions.md "Branches: dev, vN.x release branches, RC
+# tags"; on a release branch BASE=origin/vN.x): commits, staged and
 # unstaged edits, and untracked files.
 #
 # The flags are make test's: none. Extra arguments go to go test
@@ -15,12 +17,12 @@
 # Then the tests the change adds or edits (a top-level Test func in a changed
 # _test.go file whose lines the diff touches, or any in a new file) run again
 # with -count=$REPEAT (default 5; REPEAT=0 skips it): a flake is met here,
-# before main, and not on CI's run of the tagged commit, the last check now
+# before dev, and not on CI's run of the tagged commit, the last check now
 # that the local gate does not run the whole suite (docs/notes/test-times.md).
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-BASE="${BASE:-main}"
+BASE="${BASE:-origin/dev}"
 base=$(git merge-base "$BASE" HEAD)
 
 changed=$({
@@ -111,6 +113,12 @@ if [ "$all" = 0 ] && grep -q '\.go$' <<<"$changed"; then
 fi
 
 status=0
+# make tag's and make rc-branch's checks are a shell test of their own.
+if grep -qE '^tools/(tag-release|tag-release-test|rc-branch)\.sh$' <<<"$changed"; then
+	echo "test-changed: tools/tag-release-test.sh"
+	[ -n "${LIST:-}" ] || tools/tag-release-test.sh || status=$?
+	shellonly=1
+fi
 if [ "${#pkgs[@]}" -gt 0 ]; then
 	mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | sort)
 	echo "test-changed: ${#pkgs[@]} package(s) vs $BASE"
@@ -153,7 +161,7 @@ if [ -z "${LIST:-}" ] && [ "${REPEAT:-5}" != 0 ]; then
 		go test "$@" -count="${REPEAT:-5}" -run "^(${rerun[$d]})\$" "$d" || status=$?
 	done
 fi
-if [ "${#pkgs[@]}" -eq 0 ] && [ "${#other[@]}" -eq 0 ]; then
+if [ "${#pkgs[@]}" -eq 0 ] && [ "${#other[@]}" -eq 0 ] && [ -z "${shellonly:-}" ]; then
 	# A gate that runs nothing reads as green. With a .go file in the diff,
 	# picking no package is the script's bug, not a pass
 	# (i_1m8amyr4edkcp5z1n66534, 2026-12-07).

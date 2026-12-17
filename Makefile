@@ -26,7 +26,7 @@
 
 SRCDIR  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 # --match: only a release tag names a version, never the rolling "beta" tag
-# ci.yml moves to each main it publishes (docs/relay.md "The beta channel").
+# ci.yml moves to each dev it publishes (docs/relay.md "The beta channel").
 VERSION := $(shell git -C $(SRCDIR) describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION) -X main.srcDir=$(SRCDIR)
 # The toolchains `make doctor FIX=1` installs come first, ahead of a distro
@@ -48,7 +48,7 @@ BINDIR  := $(HOME)/.local/bin
 # Where the launcher keeps the binary it builds. Must match tools/dun.sh.
 DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 
-.PHONY: doctor setup fresh-build build install install-launcher run test test-build test-vet test-go test-fixtures test-clients test-desk e2e-systems test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-beta tag stage release sign-release site site-push
+.PHONY: doctor setup fresh-build build install install-launcher run test test-build test-vet test-go test-fixtures test-clients test-desk e2e-systems test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-beta rc-branch tag stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -118,11 +118,12 @@ test-fixtures: ## make the binaries the tests run in DUN_TEST_FIXTURES (default 
 # docs/notes/test-times.md has the timings and the reasons.
 # tools/two-worktrees.sh is the D4 guard (two worktrees run a package's
 # tests at once and both pass): it runs go test, so it is a step here, not a
-# test (docs/notes/two-worktree-suite-guard.md).
-test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), and the two-worktree guard
+# test (docs/notes/two-worktree-suite-guard.md). tools/tag-release-test.sh
+# checks make tag's and make rc-branch's refusals in a throwaway repository.
+test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), the two-worktree guard, make tag's checks
 	@$(FIXTURES_MARK)
 	tools/parallel.sh '$(FIXTURES_BUILD)' 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
-	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh
+	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh
 
 # make test in three parts, one after another, for CI: each is a step of its
 # own there, with its own time and log, and the build fills the cache the
@@ -136,8 +137,8 @@ test-build: ## make test's builds: the test fixtures (this tree's dun, the pinne
 test-vet: ## make test's vets: Linux, macOS (CLI-14) and the recorder
 	tools/parallel.sh 'go vet ./...' 'GOOS=darwin go vet ./...' 'cd tools/ttyrec && go vet ./...'
 
-test-go: ## make test's tests: go test (sharded), the recorder's, the two-worktree guard (after make test-build)
-	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh
+test-go: ## make test's tests: go test (sharded), the recorder's, the two-worktree guard, make tag's checks (after make test-build)
+	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh
 
 # make test-pinned: the tests that can reach the tools release/deps.json pins,
 # against those pins, not the ones on this box. tools/pinned-tools.sh downloads
@@ -183,13 +184,15 @@ e2e-systems: ## several systems, one origin each, in one browser: switch, lock, 
 
 # While working, and as the local gate before a merge (with make test-pinned):
 # test only what a change touches (tools/test-changed.sh), then the tests the
-# change adds or edits again with -count=5, to meet a flake before main does.
+# change adds or edits again with -count=5, to meet a flake before dev does.
 # The full make test is CI's, on the tagged commit (docs/notes/test-times.md).
 # tools/statelint (no package-level state in the relay and a system's code,
 # docs/relay.md "Isolation") runs whenever a Go file changed; make test runs
 # it with the rest, like tools/testlint.
-BASE ?= main
-test-changed: ## test the packages changed vs BASE (default main) and the packages that import them; new or changed tests -count=5
+# BASE is dev, where development lands (docs/decisions.md "Branches: dev,
+# vN.x release branches, RC tags"); on a vN.x release branch, BASE=origin/vN.x.
+BASE ?= origin/dev
+test-changed: ## test the packages changed vs BASE (default origin/dev) and the packages that import them; new or changed tests -count=5
 	@$(FIXTURES_MARK)
 	tools/parallel.sh '$(FIXTURES_BUILD)' 'BASE=$(BASE) tools/test-changed.sh'
 
@@ -271,8 +274,8 @@ define archives
 	done
 endef
 
-dist: desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dist/<version>/ (RELEASE_VERSION=vX.Y.Z)
-	@case "$(RELEASE_VERSION)" in v[0-9]*.[0-9]*.[0-9]*-*|*-dirty|*-g*) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z (tag a clean commit, or RELEASE_VERSION=vX.Y.Z)"; exit 1;; esac
+dist: desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dist/<version>/ (RELEASE_VERSION=vX.Y.Z or vX.Y.Z-rc.N)
+	@case "$(RELEASE_VERSION)" in *-dirty|*-g*|*-rc.*[!0-9]*) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z or vX.Y.Z-rc.N (tag a clean commit, or RELEASE_VERSION=…)"; exit 1;; v[0-9]*.[0-9]*.[0-9]*-rc.[1-9]*) ;; v[0-9]*.[0-9]*.[0-9]*-*) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z or vX.Y.Z-rc.N (tag a clean commit, or RELEASE_VERSION=…)"; exit 1;; v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "make dist: $(RELEASE_VERSION) is not vX.Y.Z or vX.Y.Z-rc.N (tag a clean commit, or RELEASE_VERSION=…)"; exit 1;; esac
 	@if grep -q PLACEHOLDER release/minisign.pub; then echo; echo "WARNING: release/minisign.pub is the PLACEHOLDER: these builds can never update (aw4 issue i_1m5r9bx5a53x000taq6xar)"; echo; fi
 	rm -rf $(RELEASE_DIR) && mkdir -p $(RELEASE_DIR)
 	GOWORK=off go run ./tools/notices -o $(RELEASE_DIR)/THIRD_PARTY_NOTICES.md
@@ -282,7 +285,7 @@ dist: desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dis
 	@ls -l $(RELEASE_DIR)
 
 # make dist-beta: the beta channel's builds (docs/relay.md "The beta
-# channel"), what ci.yml's beta job publishes for every main that passes CI:
+# channel"), what ci.yml's beta job publishes for every dev that passes CI:
 # the release builds' recipe for BETA_TARGETS (linux/amd64: the staging
 # box), stamped main.version=$(BETA_VERSION) main.channel=beta, and an
 # UNSIGNED dun-beta-manifest.json ("channel": "beta", the commit) for the
@@ -303,16 +306,26 @@ dist-beta: desk ## the beta channel's builds + unsigned dun-beta-manifest.json �
 	GOWORK=off go run ./tools/notices -o $(BETA_DIR)/THIRD_PARTY_NOTICES.md
 	$(call archives,$(BETA_DIR),$(BETA_TARGETS),$(BETA_LDFLAGS))
 	go run ./tools/mkmanifest -channel beta -commit "$(BETA_COMMIT)" -version $(BETA_VERSION) -dist $(BETA_DIR) -url $(BETA_URL) \
-		-summary "main at $(BETA_COMMIT)" -o $(BETA_DIR)/dun-beta-manifest.json
+		-summary "dev at $(BETA_COMMIT)" -o $(BETA_DIR)/dun-beta-manifest.json
 	@ls -l $(BETA_DIR)
 
-# make stage VERSION=vX.Y.Z: the release builds, uploaded as a DRAFT release
-# (clients never see a draft). VERSION must be a pushed tag on HEAD, with a
-# clean tree. Again for the same version replaces the draft's files.
-tag: ## tag HEAD vX.Y.Z once ci.yml passed on it, push the tag, start release.yml (VERSION=vX.Y.Z)
+# The branch model (Carl 2026-12-17; docs/decisions.md "Branches: dev, vN.x
+# release branches, RC tags"; .claude/skills/release): make rc-branch
+# VERSION=vX.Y cuts vX.Y.x from origin/dev and pushes it; make tag, on vX.Y.x,
+# tags vX.Y.Z-rc.N (a prerelease) or vX.Y.Z (on an rc's commit; main is
+# fast-forwarded to it) once ci.yml passed there. DRY_RUN=1: check, push nothing.
+rc-branch: ## cut the release branch vX.Y.x from origin/dev and push it (VERSION=vX.Y)
+	tools/rc-branch.sh "$(VERSION)"
+
+tag: ## on vX.Y.x, tag HEAD vX.Y.Z-rc.N or vX.Y.Z (an rc's commit; main fast-forwards) once ci.yml passed, push, start release.yml (VERSION=…)
 	tools/tag-release.sh "$(VERSION)"
 
-stage: ## build vX.Y.Z and upload it as a draft release (VERSION=vX.Y.Z, a pushed tag at HEAD; gh)
+# make stage VERSION=vX.Y.Z[-rc.N]: the release builds, uploaded as a DRAFT
+# release (clients never see a draft; an rc's is a prerelease). VERSION must
+# be a pushed tag on HEAD, with a clean tree. Again for the same version
+# replaces the draft's files.
+
+stage: ## build vX.Y.Z[-rc.N] and upload it as a draft release (VERSION=vX.Y.Z[-rc.N], a pushed tag at HEAD; gh)
 	tools/stage-release.sh "$(VERSION)"
 
 # make release VERSION=vX.Y.Z: check the staged draft, have its manifest
