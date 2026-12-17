@@ -1329,66 +1329,53 @@ func (h *taskHub) budgetAnswer(r plansvc.Rec, p proto.PlanAnswer) (proto.PlanAns
 }
 
 // listing is every open plan the gateway keeps, and the open asks
-// (proto.PlanListing, as dund's plan_list): a plan with a step not closed.
+// (proto.PlanListing, as dund's plan_list): plansvc.Listing over the
+// gateway's side (gwListing).
 func (h *taskHub) listing() proto.PlanListing {
-	out := proto.PlanListing{Plans: []proto.OpenPlan{}, Asks: []proto.StepAsk{}}
 	if !h.enabled() {
-		return out
+		return proto.PlanListing{Plans: []proto.OpenPlan{}, Asks: []proto.StepAsk{}}
 	}
 	h.prune()
-	byStep := map[string]map[string]string{}
-	for _, r := range h.asks.All() {
-		if byStep[r.Session] == nil {
-			byStep[r.Session] = map[string]string{}
-		}
-		byStep[r.Session][r.Step] = r.Kind
-		out.Asks = append(out.Asks, h.asks.Shown(r))
-	}
+	return plansvc.Listing(gwListing{h})
+}
+
+// gwListing is the gateway's side of a listing (plansvc.ListingSource):
+// the plans its store keeps whose sessions can still be opened, their
+// owners' runs, its asks, and its sessions' loops.
+type gwListing struct{ h *taskHub }
+
+var _ plansvc.ListingSource = gwListing{}
+
+func (l gwListing) ListedPlans() []plansvc.ListedPlan {
+	h := l.h
+	var out []plansvc.ListedPlan
 	for _, id := range h.planIDs() {
 		d, err := h.store.Load(context.Background(), id)
-		if err != nil || len(d.Graph.Nodes) == 0 {
-			continue
-		}
-		if !h.live(id) {
+		if err != nil || len(d.Graph.Nodes) == 0 || !h.live(id) {
 			continue // its session is closed, or its log pruned
 		}
-		g := d.Graph
-		op := proto.OpenPlan{Session: id, Workspace: h.folder(id), Goal: g.Goal, Total: len(g.Nodes), Asks: len(byStep[id])}
+		lp := plansvc.ListedPlan{Session: id, Workspace: h.folder(id), Graph: d.Graph}
 		if st, err := os.Stat(h.planFile(id)); err == nil {
-			op.At = st.ModTime().UTC().Format(time.RFC3339)
+			lp.At = st.ModTime()
 		}
 		if o := h.owner(id); o != nil {
-			op.Name, op.SpawnedBy = o.Title, o.By
-			b := o.Budget
-			op.Paused, op.Budget, op.SpendUnknown = b.Paused, b.Limit, b.SpendUnknown
-			if b.Spent != nil {
-				v := *b.Spent
-				op.Spend = &v
-			}
-			op.Queued = op.Paused == "" && h.q.Queued(id)
+			lp.Name, lp.SpawnedBy = o.Title, o.By
+			lp.Owner, lp.Budget, lp.Queued = true, o.Budget, h.q.Queued(id)
 		}
-		for _, n := range g.Nodes {
-			if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
-				op.Closed++
-			}
-			st := proto.OpenPlanStep{ID: n.ID, Title: n.Title, Status: stepWord(n.Status), Needs: slices.Clone(n.Needs), Ask: byStep[id][n.ID],
-				DoneWhen: n.DoneWhen, Body: n.Details, Files: planfile.Files(n), Result: n.Result}
-			if n.Status == taskgraph.Blocked {
-				st.BlockedBy, st.ReadyWhen, st.Reason = planfile.BlockedBy(n), planfile.ReadyWhen(n), n.Why
-			}
-			op.Steps = append(op.Steps, st)
-		}
-		if op.Closed == op.Total {
-			continue
-		}
-		op.Tracked = plansvc.Tracked(&g, plansvc.TrackOpts{Plan: id, Asks: byStep[id], Scheduled: h.scheduledIdle})
-		out.Plans = append(out.Plans, op)
+		out = append(out, lp)
 	}
-	plansvc.NestTracked(out.Plans)
-	sort.SliceStable(out.Plans, func(i, j int) bool { return out.Plans[i].At > out.Plans[j].At })
-	sort.SliceStable(out.Asks, func(i, j int) bool { return out.Asks[i].At > out.Asks[j].At })
 	return out
 }
+
+func (l gwListing) ListedAsks() []proto.StepAsk {
+	var out []proto.StepAsk
+	for _, r := range l.h.asks.All() {
+		out = append(out, l.h.asks.Shown(r))
+	}
+	return out
+}
+
+func (l gwListing) ScheduledIdle(id string) bool { return l.h.scheduledIdle(id) }
 
 // scheduledIdle reports whether plan id's session has a loop (dun_loop)
 // and is not in a turn: a tracked step it works waits on the loop then.
@@ -1410,21 +1397,6 @@ func (h *taskHub) live(id string) bool {
 	agent, sid, ok := h.sessionOf(id)
 	a := h.s.agent(agent)
 	return ok && a != nil && (a.holds(sid) || a.logs != nil && a.logs.exists(sid))
-}
-
-// stepWord is a step's status as the clients name it.
-func stepWord(st taskgraph.Status) string {
-	switch st {
-	case taskgraph.Doing:
-		return "doing"
-	case taskgraph.Done:
-		return "done"
-	case taskgraph.Blocked:
-		return "blocked"
-	case taskgraph.Dropped:
-		return "dropped"
-	}
-	return "todo"
 }
 
 // opener is plan id's session as the desk opens it: the owner's agent and

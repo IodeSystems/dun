@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -53,21 +52,6 @@ func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, e
 	return proto.PeerReply{ID: kept.ID}, nil
 }
 
-// statusWord is a step's status as the clients name it.
-func statusWord(st taskgraph.Status) string {
-	switch st {
-	case taskgraph.Doing:
-		return "doing"
-	case taskgraph.Done:
-		return "done"
-	case taskgraph.Blocked:
-		return "blocked"
-	case taskgraph.Dropped:
-		return "dropped"
-	}
-	return "todo"
-}
-
 // queuedPlan is the plan waiting in an owner's queue (its plan-import,
 // not yet sent): what the plan list shows of an owner queued from its
 // spawn.
@@ -85,10 +69,11 @@ func (ses *session) queuedPlan() (taskgraph.Graph, bool) {
 	return taskgraph.Graph{}, false
 }
 
-// PlanList is principal's open plans and their open asks (proto.PlanList).
-// An ask no longer open (plansvc.StillOpen) is dropped here.
+// PlanList is principal's open plans and their open asks (proto.PlanList),
+// as plansvc.Listing builds it for both hosts; dund gives its sessions and
+// asks (dundListing). An ask no longer open (plansvc.StillOpen) is dropped
+// here.
 func (s *Service) PlanList(principal string) proto.PlanListing {
-	out := proto.PlanListing{Plans: []proto.OpenPlan{}, Asks: []proto.StepAsk{}}
 	names := s.sessionNames(principal)
 	type planOf struct {
 		ses    *session
@@ -132,81 +117,48 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 		}
 		return !plansvc.StillOpen(r, v)
 	})
-	byStep := map[string]map[string]string{} // session -> step -> kind
+	src := &dundListing{s: s}
 	for _, r := range s.asks.All() {
-		if r.Owner != principal || plans[r.Session] == nil {
-			continue
+		if r.Owner == principal && plans[r.Session] != nil {
+			src.asks = append(src.asks, s.asks.Shown(r))
 		}
-		if byStep[r.Session] == nil {
-			byStep[r.Session] = map[string]string{}
-		}
-		byStep[r.Session][r.Step] = r.Kind
-		out.Asks = append(out.Asks, s.asks.Shown(r))
 	}
 	for _, ses := range mine {
 		p := plans[ses.id]
-		if !p.ok || len(p.g.Nodes) == 0 {
+		if !p.ok {
 			continue
 		}
 		ses.actMu.Lock()
-		by := ses.spawnedBy
+		by, spend := ses.spawnedBy, ses.spend
 		ses.actMu.Unlock()
-		op := proto.OpenPlan{Session: ses.id, Name: names[ses.id], Workspace: ses.workspace, SpawnedBy: by, Goal: p.g.Goal,
-			Total: len(p.g.Nodes), Asks: len(byStep[ses.id])}
+		lp := plansvc.ListedPlan{Session: ses.id, Name: names[ses.id], Workspace: ses.workspace, Graph: p.g, At: p.at, SpawnedBy: by}
 		if by != "" && by != proto.PlanOwnerOf {
-			op.SpawnedByName = names[by]
+			lp.SpawnedByName = names[by]
 			if o := plans[by]; o != nil {
-				op.SpawnedByWorkspace = o.ses.workspace
+				lp.SpawnedByWorkspace = o.ses.workspace
 			}
-		}
-		if !p.at.IsZero() {
-			op.At = p.at.UTC().Format(time.RFC3339)
 		}
 		if by != "" {
-			ses.actMu.Lock()
-			b := ses.spend
-			ses.actMu.Unlock()
-			op.Paused, op.Budget, op.SpendUnknown = b.Paused, b.Limit, b.SpendUnknown
-			if b.Spent != nil {
-				v := *b.Spent
-				op.Spend = &v
-			}
-			op.Queued = op.Paused == "" && s.planQueued(ses.id)
+			lp.Owner, lp.Budget, lp.Queued = true, spend, s.planQueued(ses.id)
 		}
-		for _, n := range p.g.Nodes {
-			if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
-				op.Closed++
-			}
-			st := proto.OpenPlanStep{ID: n.ID, Title: n.Title, Status: statusWord(n.Status), Needs: slices.Clone(n.Needs),
-				Owner: n.Owner, Ask: byStep[ses.id][n.ID]}
-			if n.Status == taskgraph.Blocked {
-				st.BlockedBy, st.ReadyWhen, st.Reason = planfile.BlockedBy(n), planfile.ReadyWhen(n), n.Why
-			}
-			st.DoneWhen, st.Body, st.Files, st.Result = n.DoneWhen, n.Details, planfile.Files(n), n.Result
-			st.XNeeds = openXNeeds(n)
-			if !strings.HasPrefix(st.Owner, "child ") {
-				st.Owner = "" // the parent's own marks are bookkeeping
-			}
-			op.Steps = append(op.Steps, st)
-		}
-		if op.Closed == op.Total {
-			continue // done: not an open plan
-		}
-		op.WaitingOn = plansvc.WaitingOn(&p.g)
-		op.Tracked = plansvc.Tracked(&p.g, plansvc.TrackOpts{Plan: ses.id, Asks: byStep[ses.id], Scheduled: s.scheduledIdle})
-		out.Plans = append(out.Plans, op)
+		src.plans = append(src.plans, lp)
 	}
-	plansvc.NestTracked(out.Plans)
-	sort.SliceStable(out.Plans, func(i, j int) bool {
-		a, b := out.Plans[i], out.Plans[j]
-		if (a.Asks > 0) != (b.Asks > 0) {
-			return a.Asks > 0
-		}
-		return a.At > b.At
-	})
-	sort.SliceStable(out.Asks, func(i, j int) bool { return out.Asks[i].At > out.Asks[j].At })
-	return out
+	return plansvc.Listing(src)
 }
+
+// dundListing is dund's side of a listing (plansvc.ListingSource): one
+// principal's sessions' plans and asks, gathered by PlanList.
+type dundListing struct {
+	s     *Service
+	plans []plansvc.ListedPlan
+	asks  []proto.StepAsk
+}
+
+var _ plansvc.ListingSource = (*dundListing)(nil)
+
+func (l *dundListing) ListedPlans() []plansvc.ListedPlan { return l.plans }
+func (l *dundListing) ListedAsks() []proto.StepAsk       { return l.asks }
+func (l *dundListing) ScheduledIdle(id string) bool      { return l.s.scheduledIdle(id) }
 
 // scheduledIdle reports whether session id waits on something scheduled
 // into it (a message or a loop) with nothing running: a tracked step it

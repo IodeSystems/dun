@@ -133,16 +133,3 @@ func (s *Service) planXSyncAll() {
 		}
 	}
 }
-
-// openXNeeds is step n's needs on other plans' steps as the plan list
-// shows them.
-func openXNeeds(n *taskgraph.Node) []proto.OpenPlanXNeed {
-	st := planfile.XStates(n)
-	var out []proto.OpenPlanXNeed
-	for _, r := range planfile.XNeeds(n) {
-		plan, step, _ := planfile.ParseRef(r)
-		s := st[r]
-		out = append(out, proto.OpenPlanXNeed{Plan: plan, Step: step, Title: s.Title, StepTitle: s.StepTitle, State: s.State})
-	}
-	return out
-}

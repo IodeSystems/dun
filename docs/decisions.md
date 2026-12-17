@@ -9331,3 +9331,11 @@ hosts" above; its other points stand.
   delegation across plans (an owner's top tracked steps under the step
   delegated to it), so the side bar can hang a tree under each session.
   The desk's "Tasks" heading is these; its view is a later step.
+- **One listing.** dund's plan_list and the gateway's listing were two
+  builds of the same rows; both are `plansvc.Listing` now. A host gives
+  only what it alone knows through `ListingSource`: its sessions' plans
+  with their owners' runs (`ListedPlans`), the asks still open on them
+  (`ListedAsks`, the host dropping the stale ones first), and whether a
+  session waits on a schedule (`ScheduledIdle`). The gateway's rows gain
+  what dund's had (needs on other plans, a child's owner line, waiting
+  on, plans with asks first).
