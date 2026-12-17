@@ -99,15 +99,21 @@ type planRow struct {
 // worker is a plan row's session (dund's id, or the gateway's), and
 // workerSession that session as the desk opens it; child the engine child
 // in it that works the step ("child 2"); parent "<session>#<step>" of the
-// tracked step it nests under ("" the top of its session's tree).
+// tracked step it nests under ("" the top of its session's tree). Was,
+// watch and retargeted are proto.TrackedStep's: the title the delegating
+// plan still has when its owner renamed its root, the watch now, and the
+// watch's latest change of command.
 type trackedRow struct {
-	Step          string       `json:"step"`
-	Title         string       `json:"title"`
-	Status        string       `json:"status"`
-	Move          string       `json:"move,omitempty"`
-	Worker        string       `json:"worker,omitempty"`
-	WorkerSession *planSession `json:"workerSession,omitempty"`
-	Parent        string       `json:"parent,omitempty"`
+	Step          string          `json:"step"`
+	Title         string          `json:"title"`
+	Was           string          `json:"was,omitempty"`
+	Status        string          `json:"status"`
+	Move          string          `json:"move,omitempty"`
+	Worker        string          `json:"worker,omitempty"`
+	WorkerSession *planSession    `json:"workerSession,omitempty"`
+	Parent        string          `json:"parent,omitempty"`
+	Watch         string          `json:"watch,omitempty"`
+	Retargeted    *proto.Retarget `json:"retargeted,omitempty"`
 }
 
 type askOptionRow struct {
@@ -261,7 +267,8 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 			row.Steps = append(row.Steps, sr)
 		}
 		for _, t := range p.Tracked {
-			tr := trackedRow{Step: t.Step, Title: t.Title, Status: t.Status, Move: t.Move, Worker: t.Worker, Parent: t.Parent}
+			tr := trackedRow{Step: t.Step, Title: t.Title, Was: t.Was, Status: t.Status, Move: t.Move, Worker: t.Worker, Parent: t.Parent,
+				Watch: t.Watch, Retargeted: t.Retargeted}
 			if t.Worker != "" {
 				w := names[t.Worker]
 				o := open(t.Worker, w.Name, w.Workspace)

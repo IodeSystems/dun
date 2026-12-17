@@ -77,6 +77,9 @@ type LiveHost struct {
 	// Changed is told after an item of plan id ran or was edited (the
 	// desk's live view). Nil: nobody.
 	Changed func(id, key string)
+	// Now is the clock a watch's retarget is stamped by (retarget.go;
+	// nil: time.Now).
+	Now func() time.Time
 	// Timeout bounds a run (0: DefaultLiveTimeout); Output caps the output
 	// kept (0: DefaultLiveOutput); Keep is how many runs are kept (0:
 	// DefaultLiveKeep).
@@ -251,6 +254,13 @@ func (l *Live) dir(id string) string {
 	return l.H.Dir(id)
 }
 
+func (l *Live) now() time.Time {
+	if l.H.Now != nil {
+		return l.H.Now()
+	}
+	return time.Now()
+}
+
 func (l *Live) timeout() time.Duration {
 	if l.H.Timeout > 0 {
 		return l.H.Timeout
@@ -316,6 +326,11 @@ func (l *Live) sync(id, why string) {
 	var fires []fire
 	var puts []liveEntry
 	var moves []planfile.Living
+	type retarget struct {
+		step string
+		r    proto.Retarget
+	}
+	var retargets []retarget
 	for _, sp := range specs {
 		seen[sp.Key] = true
 		it := items[sp.Key]
@@ -324,6 +339,21 @@ func (l *Live) sync(id, why string) {
 			it = &litem{plan: id, spec: sp}
 			it.st = readState(dir, sp.Key)
 			items[sp.Key] = it
+		}
+		if sp.Kind == planfile.KindWatch && sp.Step != "" {
+			// A step's watch retargeted: its command before is the last
+			// spec seen, or (first seen since a start) the last good run's.
+			old := it.spec.Command
+			if fresh {
+				old = it.st.Command
+			}
+			if old != "" && old != sp.Command {
+				body := ""
+				if n := g.Get(sp.Step); n != nil {
+					body = n.Details
+				}
+				retargets = append(retargets, retarget{sp.Step, retargetOf(old, sp.Command, body, l.now())})
+			}
 		}
 		changed := !fresh && strings.Join(it.spec.Fields(), "\n") != strings.Join(sp.Fields(), "\n")
 		it.spec = sp
@@ -366,6 +396,9 @@ func (l *Live) sync(id, why string) {
 		}
 	}
 	l.mu.Unlock()
+	for _, r := range retargets {
+		recordRetarget(dir, r.step, r.r)
+	}
 	for _, e := range puts {
 		l.eng.Put(ekey(id, e.Key), e)
 	}

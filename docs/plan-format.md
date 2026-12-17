@@ -138,6 +138,18 @@ artifact: build.md · render: ./scripts/build-status.sh · on: watch, every 1h
 - **dun's own**: `plan.mmd`, the plan as a mermaid flowchart, is kept in
   every session directory with no field (below).
 
+**A watch follows the outcome** (docs/decisions.md "A watch follows the
+outcome"). The step names what is wanted; its `watch:` is only the current
+way of checking it. When the thing watched is replaced for the same outcome
+(a rebased, split or reopened PR), the owner changes the command, notes why
+in the step's body and tells the person in one line; a replacement that
+changes the outcome is an ask (track the new one, or stop); one abandoned
+with no successor is dropped with an account. Each change of a step's
+watch command a save makes is kept beside the plan, not in it:
+`.runs/step-<id>/retargets.json` in the session directory, the last 10
+(from, to, when, and the step body's last paragraph then as the note).
+The listing shows the latest (`retargeted`, below).
+
 Problems are reported with the other fields' (`line 7: step 3 every
 "soon" is not an interval …`): `every` or `on change` without `watch`,
 `render` or `on` without `artifact`, `on` on a raw artifact, a trigger not
@@ -345,7 +357,19 @@ Each tracked step's listing (dund's `plan_list`, the gateway's `/plans`,
 - **its parent**, for nesting, as `<session>#<step>`: in its plan, the
   nearest tracked step that needs it (directly or through steps not
   tracked); a top tracked step of a delegated step's owner's plan nests
-  under that delegated step. None: the top of its session's tree.
+  under that delegated step. None: the top of its session's tree;
+- **its watch** (`watch`), the command now, and **its retarget**
+  (`retargeted: {from, to, at, note}`), that watch's latest change of
+  command, when it made the watch it is now. overview.md says
+  "retargeted from `<old command, cut to 40>`"; the desk shows the same as
+  a quiet line under the step's row.
+
+A delegated step's owner may retarget its own plan's watch and rename its
+root, but never edits the delegating plan, so its row follows the owner
+(`plansvc.NestTracked`): when the owner's root (step 1) is titled otherwise
+than the delegated step, `title` is the root's and `was` the title the row
+was tracked by; `watch` and `retargeted` are the root's watch, or with none
+there the first open step's that has one.
 
 ## The root rule
 

@@ -96,7 +96,7 @@ function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (
   const go = treeOpens(it);
   const tkey = "item:" + it.host + "\n" + it.key;
   const whose = !go ? "" : "agent" in go ? (it.kind === "agent" ? "opens its chat" : "opens the chat of whoever works it") : "opens its place in the plan";
-  const tip = [it.full, it.kind === "agent" ? "sub-agent" : it.status, word && moveTips[word], whose].filter(Boolean).join(" · ");
+  const tip = [it.full, it.was && "was " + it.was, it.kind === "agent" ? "sub-agent" : it.status, word && moveTips[word], it.retargeted && "retargeted from " + it.retargeted, whose].filter(Boolean).join(" · ");
   return (
     <li className="navTreeItem" style={{ ["--depth" as string]: depth }}>
       <div className="navTreeLine">
@@ -105,6 +105,7 @@ function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (
           <span className="navT">{it.title}</span>
           {word && <span className={"navM" + (it.move === "you" ? " navAsks" : "")}>{word}</span>}
         </button>
+        {it.retargeted && <div className="navTreeNote">retargeted from {it.retargeted}</div>}
         <TreeToggle tkey={tkey} items={it.children} name={it.title} />
       </div>
       <TreeList tkey={tkey} items={it.children} depth={depth + 1} onOpen={onOpen} />

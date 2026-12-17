@@ -9,7 +9,7 @@
 
 import { sessionKey } from "../hosts";
 import type { Activity } from "../recent";
-import type { Move, Plan, PlanAsk, StepStatus, TrackedStep } from "../plans/plans";
+import { shortTarget, type Move, type Plan, type PlanAsk, type StepStatus, type TrackedStep } from "../plans/plans";
 import type { NavModel, NavSession } from "./model";
 
 /** One item of a session's tree: a tracked step, or a sub-agent that works none. */
@@ -30,6 +30,10 @@ export interface TreeItem {
   step?: string;
   /** A sub-agent's: where its session stands. */
   activity?: Activity;
+  /** A step's: the title its plan still has when its owner renamed it. */
+  was?: string;
+  /** A step's: its watch's command before the latest retarget, short (shortTarget). */
+  retargeted?: string;
   children: TreeItem[];
 }
 
@@ -74,6 +78,8 @@ export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs:
     const it: TreeItem = { key, kind: "step", host, title: threeWords(t.title), full: t.title, status: t.status, plan: p.session, step: t.step, children: [] };
     if (t.move) it.move = t.move;
     if (t.worker) it.worker = t.worker;
+    if (t.was) it.was = t.was;
+    if (t.retargeted) it.retargeted = shortTarget(t.retargeted.from);
     it.children = (under.get(key) ?? []).map((c) => stepItem(c.p, c.t)).filter((x): x is TreeItem => !!x);
     return it;
   };

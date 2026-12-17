@@ -277,6 +277,8 @@ button.navB:hover { background: var(--hover); }
 .navTreeRow:disabled { cursor: default; }
 .navTreeRow.quiet .navT { color: var(--muted); }
 .navTreeRow .navSt { width: 10px; height: 10px; }
+/* A step's retarget: a quiet line under its row, its text aligned with the title. */
+.navTreeNote { padding: 0 8px 3px calc(8px + var(--depth, 1) * 12px + 16px); font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .navSummary .navT { color: var(--muted); white-space: normal; } /* the whole summary, on two lines when the rail is narrow */
 .navSummary:hover .navT { color: var(--text); }
 .tkPlan { list-style: none; }

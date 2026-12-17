@@ -34,6 +34,9 @@ type ListedPlan struct {
 	Owner                                        bool
 	Budget                                       Budget
 	Queued                                       bool
+	// Dir is its session directory, where its watches' retargets are
+	// kept (retarget.go; "" none).
+	Dir string
 }
 
 // ListingSource is the host's side of a listing.
@@ -95,6 +98,11 @@ func Listing(src ListingSource) proto.PlanListing {
 			if strings.HasPrefix(n.Owner, "child ") {
 				st.Owner = n.Owner
 			}
+			if st.Watch = planfile.Meta(n, planfile.MetaWatch); st.Watch != "" {
+				if r := LatestRetarget(p.Dir, n.ID); r != nil && r.To == st.Watch {
+					st.Retargeted = r // the change that made the watch it is now
+				}
+			}
 			op.Steps = append(op.Steps, st)
 		}
 		if op.Closed == op.Total {
@@ -102,6 +110,11 @@ func Listing(src ListingSource) proto.PlanListing {
 		}
 		op.WaitingOn = WaitingOn(&g)
 		op.Tracked = Tracked(&g, TrackOpts{Plan: p.Session, Asks: byStep[p.Session], Scheduled: src.ScheduledIdle})
+		for i := range op.Tracked {
+			if st := stepOf(op.Steps, op.Tracked[i].Step); st != nil {
+				op.Tracked[i].Watch, op.Tracked[i].Retargeted = st.Watch, st.Retargeted
+			}
+		}
 		out.Plans = append(out.Plans, op)
 	}
 	NestTracked(out.Plans)
@@ -127,4 +140,14 @@ func OpenXNeeds(n *taskgraph.Node) []proto.OpenPlanXNeed {
 		out = append(out, proto.OpenPlanXNeed{Plan: plan, Step: step, Title: s.Title, StepTitle: s.StepTitle, State: s.State})
 	}
 	return out
+}
+
+// stepOf is step id of steps (nil none).
+func stepOf(steps []proto.OpenPlanStep, id string) *proto.OpenPlanStep {
+	for i := range steps {
+		if steps[i].ID == id {
+			return &steps[i]
+		}
+	}
+	return nil
 }

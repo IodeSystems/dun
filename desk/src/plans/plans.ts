@@ -85,17 +85,37 @@ const MOVES: readonly Move[] = ["you", "someone", "checking", "scheduled", "agen
  * that works it (a plan row's session: a delegated step's owner, else the
  * plan's own) and that session as the desk opens it, the engine child in it
  * that works it, and the tracked step it nests under ("<session>#<step>";
- * none: the top of its session's tree). No desk UI reads it yet.
+ * none: the top of its session's tree). A watch follows the outcome
+ * (docs/decisions.md): was is the title the delegating plan still has when
+ * the owner renamed its root (title is then the owner's), watch the watch
+ * now, retargeted its latest change of command.
  */
 export interface TrackedStep {
   step: string;
   title: string;
+  was?: string;
   status: StepStatus;
   move?: Move;
   worker?: string;
   /** A sub-agent's is its own session, "<session>.<n>". */
   workerSession?: PlanSession;
   parent?: string;
+  watch?: string;
+  retargeted?: Retarget;
+}
+
+/** A change of a step's watch: command (proto.Retarget): before, after, when (RFC3339), and the step body's note then. */
+export interface Retarget {
+  from: string;
+  to: string;
+  at: string;
+  note?: string;
+}
+
+/** A watch command as a row names it: its space folded, cut to 40 characters (plansvc.ShortTarget). */
+export function shortTarget(cmd: string): string {
+  const s = cmd.trim().split(/\s+/).join(" ");
+  return s.length > 40 ? s.slice(0, 39).trimEnd() + "…" : s;
 }
 
 export interface Plan extends PlanSession {
@@ -233,9 +253,14 @@ function toTracked(r: any): TrackedStep | undefined {
   if (!r || typeof r !== "object" || !str(r.step) || !str(r.title)) return undefined;
   const t: TrackedStep = { step: r.step, title: r.title, status: STATUSES.includes(r.status) ? r.status : "todo" };
   if (MOVES.includes(r.move)) t.move = r.move;
-  for (const k of ["worker", "parent"] as const) if (str(r[k])) t[k] = r[k];
+  for (const k of ["worker", "parent", "was", "watch"] as const) if (str(r[k])) t[k] = r[k];
   const w = toSession(r.workerSession);
   if (w) t.workerSession = w;
+  const rt = r.retargeted;
+  if (rt && typeof rt === "object" && str(rt.from) && str(rt.to)) {
+    t.retargeted = { from: rt.from, to: rt.to, at: str(rt.at) ? rt.at : "" };
+    if (str(rt.note)) t.retargeted.note = rt.note;
+  }
   return t;
 }
 
