@@ -7,7 +7,7 @@ import (
 )
 
 // TaskUsage is /task's usage.
-const TaskUsage = `usage: /task new "<title>" [--done-when "<check>"] [--context <file>] [--folder <dir>] [--model <model>] [--budget <$>] [--profile <isolation profile>] [--worktree]`
+const TaskUsage = `usage: /task new "<title>" [--done-when "<check>"] [--context <file>] [--folder <dir>] [--model <model>] [--budget <$>] [--profile <isolation profile>] [--worktree] [--for <step>]`
 
 // ParseTaskNew reads `/task new …` as words (split as a shell splits
 // them): "new", the title (the words before the first flag, joined), and
@@ -42,6 +42,8 @@ func ParseTaskNew(words []string) (o CreateOpts, contextFile string, err error) 
 			dst = &o.Budget
 		case "--profile":
 			dst = &o.Profile
+		case "--for":
+			dst = &o.For
 		default:
 			return CreateOpts{}, "", fmt.Errorf("%s: not a flag of /task new\n%s", name, TaskUsage)
 		}

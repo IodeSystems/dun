@@ -653,6 +653,8 @@ func runControlCmd(ctx context.Context, h *harness.Harness, id, action string) s
 		return planOwnerCmd(h, action)
 	case "plan-answer":
 		return h.PlanAnswerCmd(action) // the person answered an ask on a step (harness/planask.go)
+	case "plan-xneed":
+		return h.PlanXNeedCmd(action) // another plan's step a step needs moved (harness/xneeds.go)
 	default:
 		return "unknown control target " + strconv.Quote(id) + " — try /isolate or /worktree"
 	}

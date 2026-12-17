@@ -1,5 +1,7 @@
 package proto
 
+import "encoding/json"
+
 // Asks attached to a plan step (docs/sessions.md "Asks on plan steps"; aw4
 // i_1ma0ssd3ea1nmnc05gctdc). `dunctl plan ask <step> "<question>"` blocks
 // the step on the person and hands the ask to dund (peer op "plan_ask"),
@@ -125,6 +127,10 @@ type OpenPlan struct {
 	Spend        *float64 `json:"spend,omitempty"`
 	SpendUnknown bool     `json:"spend_unknown,omitempty"`
 	Budget       float64  `json:"budget,omitempty"`
+	// WaitingOn is what the plan waits on in other plans: the title of the
+	// first plan an open step needs a step of that is not done ("" none;
+	// docs/sessions.md "Plans that need other plans").
+	WaitingOn string `json:"waiting_on,omitempty"`
 }
 
 // OpenOpenPlanStep is a step as a plan's summary shows it. Ask is the kind of
@@ -145,6 +151,19 @@ type OpenPlanStep struct {
 	Body     string   `json:"body,omitempty"`
 	Files    []string `json:"files,omitempty"`
 	Result   string   `json:"result,omitempty"`
+	// XNeeds are its needs on other plans' steps ("<plan>#<step>").
+	XNeeds []OpenPlanXNeed `json:"xneeds,omitempty"`
+}
+
+// OpenPlanXNeed is a step's need on another plan's step: that plan (a
+// session id), its step, their titles, and the need's state (waiting,
+// met, lost; "" not resolved).
+type OpenPlanXNeed struct {
+	Plan      string `json:"plan"`
+	Step      string `json:"step"`
+	Title     string `json:"title,omitempty"`
+	StepTitle string `json:"step_title,omitempty"`
+	State     string `json:"state,omitempty"`
 }
 
 // PlanAnswer is the person's answer to the open ask ID, from a client.
@@ -202,4 +221,27 @@ type PlanAnswered struct {
 type PlanAnswerCtl struct {
 	Step string `json:"step"`
 	Line string `json:"line"`
+}
+
+// PlanXNeedCtl is the control "plan-xneed" the task layer sends a plan's
+// engine when another plan's step its step needs moved (tasksvc.XNeeds):
+// the step, the need ("<plan>#<step>"), and the need's state now (met,
+// with the other step's account in Why; lost, with what happened;
+// waiting, reopened). The engine records it (planfile.ApplyX); a message
+// that wakes the session follows, but for waiting from nothing.
+type PlanXNeedCtl struct {
+	Step      string `json:"step"`
+	Ref       string `json:"ref"`
+	Title     string `json:"title,omitempty"`
+	StepTitle string `json:"step_title,omitempty"`
+	State     string `json:"state"`
+	Why       string `json:"why,omitempty"`
+}
+
+// PlanRefsReq is the operation of the peer op "plan_refs": the asking
+// session's plan as it is to be kept, for dund to resolve its needs on
+// other plans' steps (tasksvc.XNeeds.Resolve). The reply's Graph is that
+// plan with each need made the plan's id and each need's state set.
+type PlanRefsReq struct {
+	Graph json.RawMessage `json:"graph"`
 }

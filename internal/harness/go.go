@@ -55,7 +55,7 @@ func (r *Harness) goEligible(pl *taskgraph.Graph, todoOnly bool) []*taskgraph.No
 		}
 		switch n.Status {
 		case taskgraph.Todo:
-			if ok, _ := pl.CanStart(n.ID); ok {
+			if ok, _ := planfile.CanStart(pl, n.ID); ok {
 				out = append(out, n)
 			}
 		case taskgraph.Doing:

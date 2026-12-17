@@ -12,7 +12,7 @@ import { DocumentPane } from "../artifact/DocumentPane";
 import { askCopy, askHead } from "./askcopy";
 import { AskAnswerBar } from "./AskAnswerBar";
 import { AskFullView } from "./AskFullView";
-import { asksOf, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, type Plan, type PlanAsk, type PlanSession } from "./plans";
+import { asksOf, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
 import "./plans.css";
 
 /** Opens a plan's session: the desk's window when it holds it, else a session/load of it on its host. */
@@ -68,6 +68,7 @@ function PlanView({ p, asks }: { p: Plan; asks: PlanAsk[] }) {
       <ol className="plSteps" aria-label="Steps">
         {p.steps.map((s) => {
           const m = markOf(s);
+          const x = m === "todo" || (m === "other" && s.blockedBy?.startsWith('"')) ? xWaiting(s) : undefined;
           return (
             <li key={s.id} className={"plStep " + m} title={[s.reason, s.readyWhen && "ready when " + s.readyWhen].filter(Boolean).join(" · ") || undefined}>
               <span className="plMark" aria-label={m}>
@@ -75,7 +76,18 @@ function PlanView({ p, asks }: { p: Plan; asks: PlanAsk[] }) {
               </span>
               <span className="plId">{s.id}</span>
               <span className="plTitle">{s.title}</span>
-              <span className="plState">{stateOf(s, p.steps)}</span>
+              <span className="plState">
+                {x ? (
+                  <>
+                    {x.state === "lost" ? "lost " : "waiting on "}
+                    <button type="button" className="plLink" onClick={() => store.openPlan(p.host, x.plan)} title={x.stepTitle ? `${xLabel(x)}: ${x.stepTitle}` : xLabel(x)}>
+                      {xLabel(x)}
+                    </button>
+                  </>
+                ) : (
+                  stateOf(s, p.steps)
+                )}
+              </span>
             </li>
           );
         })}

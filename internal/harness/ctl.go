@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -85,6 +86,8 @@ type controlState struct {
 	// lastStuck is the last stuck-steps notice (stuckText), said once
 	// per change.
 	lastStuck string
+	// resolving: a resolve of needs on other plans runs (xneeds.go).
+	resolving atomic.Bool
 	// The steps' records (conduct.go, root): each step's runs, reopens
 	// and join; the root's last usage (its rounds count toward its own
 	// step); joins in flight; whether every step closed was said.
@@ -291,6 +294,8 @@ type planParams struct {
 	Message   string   `json:"message"`
 	Question  string   `json:"question"`
 	Set       []string `json:"set"`
+	On        []string `json:"on"`  // plan needs: other plans' steps to add
+	For       string   `json:"for"` // task create: the step that is to need the task
 	Text      string   `json:"text"`
 	Path      string   `json:"path"`
 	Replace   bool     `json:"replace"`
@@ -414,6 +419,14 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	srv.Handle("plan.block", status(taskgraph.Blocked, func(p planParams) string { return p.Reason }))
 	srv.Handle("plan.drop", status(taskgraph.Dropped, func(p planParams) string { return p.Reason }))
 	srv.Handle("plan.needs", plan(func(h *Harness, p planParams) (string, error) {
+		switch {
+		case len(p.On) > 0 && p.Set != nil:
+			return "", errors.New("--set (replace its needs) or --on (add another plan's step), not both")
+		case len(p.On) > 0:
+			return h.planVerbs().NeedsOn(p.ctx, p.ID, p.On)
+		case p.Set == nil:
+			return "", errors.New("a need: --set 1,3 (replacing its needs; none for none) or --on <plan>#<step> (another plan's step, added)")
+		}
 		return h.planVerbs().Needs(p.ctx, p.ID, p.Set)
 	}))
 	// What a close of step N is about to run, for dunctl to say on stderr
@@ -448,7 +461,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		// was read on the caller's side (ReadFile).
 		return h.TaskCreate(p.ctx, TaskCreateOpts{CreateOpts: tasksvc.CreateOpts{
 			TaskSpec: tasksvc.TaskSpec{Title: p.Title, DoneWhen: p.DoneWhen, Context: p.ContextText},
-			Folder:   p.Folder, Model: p.Model, Budget: p.Budget, Profile: p.Profile, Worktree: p.Worktree}})
+			Folder:   p.Folder, Model: p.Model, Budget: p.Budget, Profile: p.Profile, Worktree: p.Worktree, For: p.For}})
 	}))
 	planAsk := plan(func(h *Harness, p planParams) (string, error) {
 		// The person's answer comes later, as a message: the turn goes on (planask.go).

@@ -107,6 +107,12 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 			rep.Error = err.Error()
 		}
 		rep.Sent = r.Sent
+	case "plan_refs":
+		g, err := s.planRefs(from, req.Refs)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.Graph = g
 	case "plan_report":
 		r, err := s.planReport(from, req.Text)
 		if err != nil {

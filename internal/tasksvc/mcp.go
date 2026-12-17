@@ -29,11 +29,15 @@ type TaskHost interface {
 // CreateOpts is one task create: the task, and its owner's agent (dun-acp:
 // one of the host's ACP agents; "" the caller's; dund's owners are dun),
 // folder, model, budget ("$2"; "" the default), isolation profile and
-// worktree.
+// worktree. For is a step of the caller's plan that is to need the task's
+// step (TaskRef: the delegation, a step owned by a task as a child owns
+// one; "" none): the host knows the caller's plan, and adds the need once
+// the task is made (plansvc.Verbs.NeedsOn).
 type CreateOpts struct {
 	TaskSpec
 	Agent, Folder, Model, Budget, Profile string
 	Worktree                              bool
+	For                                   string
 }
 
 type taskArgs struct {
@@ -46,6 +50,7 @@ type taskArgs struct {
 	Budget   string `json:"budget"`
 	Profile  string `json:"profile"`
 	Worktree bool   `json:"worktree"`
+	For      string `json:"for"`
 	ID       string `json:"id"`
 	Choice   string `json:"choice"`
 	Pick     *int   `json:"pick"`
@@ -76,10 +81,11 @@ var taskTools = []taskTool{
 			{"model", "string", "its model", false},
 			{"budget", "string", "its spend budget in USD, as $2 (0: none; default plans.budget)", false},
 			{"profile", "string", "its isolation profile", false},
-			{"worktree", "boolean", "it works in a git worktree of its own", false}},
+			{"worktree", "boolean", "it works in a git worktree of its own", false},
+			{"for", "string", "a step of your plan that is to need the task: it starts once the task is done, and you are woken then with its account", false}},
 		call: func(ctx context.Context, h TaskHost, caller string, a taskArgs) (string, error) {
 			return h.CreateTask(ctx, caller, CreateOpts{TaskSpec: TaskSpec{Title: a.Title, DoneWhen: a.DoneWhen, Context: a.Context},
-				Agent: a.Agent, Folder: a.Folder, Model: a.Model, Budget: a.Budget, Profile: a.Profile, Worktree: a.Worktree})
+				Agent: a.Agent, Folder: a.Folder, Model: a.Model, Budget: a.Budget, Profile: a.Profile, Worktree: a.Worktree, For: strings.TrimSpace(a.For)})
 		}},
 	{name: "task_show", desc: "Show the open tasks and plans: one line each (queued, paused, spend), then the asks waiting on the person; with id (a task's session), its steps and its asks.",
 		params: []taskParam{{"id", "string", "a task's session id (default: all)", false}},

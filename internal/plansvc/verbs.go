@@ -176,7 +176,7 @@ func (v Verbs) Show(id string) (string, error) {
 	if pl.Get(id) == nil {
 		return "", fmt.Errorf("no step %s", id)
 	}
-	return planfile.Section(pl, id), nil
+	return planfile.Section(pl, id) + planfile.XShow(pl.Get(id)), nil
 }
 
 // AddArgs is one plan add: the step's fields. Effort, agent and isolation
@@ -335,11 +335,7 @@ func (v Verbs) Needs(ctx context.Context, id string, needs []string) (string, er
 		return "", err
 	}
 	v.host().Settled()
-	list := "none"
-	if len(needs) > 0 {
-		list = strings.Join(needs, ",")
-	}
-	return fmt.Sprintf("Step %s needs: %s.", id, list) + v.ReadyLine(), nil
+	return fmt.Sprintf("Step %s needs: %s.", id, needsWords(v.Plan.Stored().Get(id))) + v.ReadyLine(), nil
 }
 
 // Reopen sends step id back with reason: a done step goes to todo again,

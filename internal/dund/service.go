@@ -104,6 +104,10 @@ type Service struct {
 	// plans are the plan owners' running slots and their queue
 	// (tasksvc.Queue; planslots.go).
 	plans *tasksvc.Queue
+	// xneeds resolves and delivers the needs between its sessions' plans
+	// (tasksvc.XNeeds; planneeds.go), xsync coalesces its syncs.
+	xneeds *tasksvc.XNeeds
+	xsync  xsyncs
 }
 
 // New opens the registry in dir, loading the sessions it lists. Their engines
@@ -191,6 +195,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 	go s.reapIdle()
 	s.planLoad() // the plan owners that wait for a slot, oldest first
 	go s.plans.Loop(s.done)
+	s.planXSyncAll() // a need whose other step moved while dund was down
 	go func() {
 		defer close(s.resumed)
 		s.resumeFlagged()
@@ -712,6 +717,7 @@ func (s *Service) Forget(principal, id string) error {
 	s.sched.dropSession(id)
 	s.asks.DropSession(id)
 	s.plans.Forget(id)
+	s.planXSync(principal) // a plan that needed its steps hears it is gone
 	if err := os.RemoveAll(filepath.Join(s.dir, "ui", id)); err != nil {
 		return err
 	}
@@ -768,6 +774,7 @@ func (s *Service) DeleteEmpty(principal, id string) ([]string, error) {
 	s.sched.dropSession(id)
 	s.asks.DropSession(id)
 	s.plans.Forget(id)
+	s.planXSync(principal)
 	_ = os.RemoveAll(filepath.Join(s.dir, "ui", id))
 	if err := s.saveRegistry(); err != nil && rmErr == nil {
 		rmErr = err

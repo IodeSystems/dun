@@ -97,9 +97,12 @@ func (s *FileStore) Update(_ context.Context, id string, fn func(*Data) error) e
 }
 
 // MapStore keeps plans in memory: a host with nothing to persist, and tests.
+// An Update holds its plan only, so fn may Load another (a Refs resolving
+// needs on other plans does).
 type MapStore struct {
-	mu sync.Mutex
-	m  map[string]Data
+	mu    sync.Mutex
+	m     map[string]Data
+	locks map[string]*sync.Mutex
 }
 
 var _ Store = (*MapStore)(nil)
@@ -114,14 +117,39 @@ func (s *MapStore) Load(_ context.Context, id string) (Data, error) {
 // Update changes plan id with fn.
 func (s *MapStore) Update(_ context.Context, id string, fn func(*Data) error) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	if s.locks == nil {
+		s.locks = map[string]*sync.Mutex{}
+	}
+	l := s.locks[id]
+	if l == nil {
+		l = &sync.Mutex{}
+		s.locks[id] = l
+	}
+	s.mu.Unlock()
+	l.Lock()
+	defer l.Unlock()
+	s.mu.Lock()
 	d := s.m[id].Clone()
+	s.mu.Unlock()
 	if err := fn(&d); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.m == nil {
 		s.m = map[string]Data{}
 	}
 	s.m[id] = d
 	return nil
+}
+
+// IDs is the plans kept, in no order: a host listing them for its Refs.
+func (s *MapStore) IDs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.m))
+	for id := range s.m {
+		out = append(out, id)
+	}
+	return out
 }

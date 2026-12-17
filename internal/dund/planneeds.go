@@ -1,0 +1,149 @@
+package dund
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"strings"
+	"sync"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+
+	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/proto"
+)
+
+// Needs on other plans' steps, dund's half (docs/sessions.md "Plans that
+// need other plans"; the rules are tasksvc.XNeeds'). dund gives the plans
+// (each session's sidecar, or the plan queued for an owner not started
+// yet: dundPlans), the delivery (planHost: the Writer queues the control
+// plan-xneed for an owner without a running slot, and the Waker's message
+// is the scheduler's), and the trigger: each plan event of a session's
+// engine (track) syncs its principal's needs, as do dund's start and a
+// session forgotten. An engine asks dund to resolve its plan's needs with
+// the peer op plan_refs; a spawn whose plan holds one is resolved before
+// the owner is made, so a bad need refuses the spawn.
+
+// dundPlans is dund's sessions' plans, for the task layer (tasksvc.Plans).
+type dundPlans struct{ s *Service }
+
+var _ tasksvc.Plans = (*dundPlans)(nil)
+
+// PlansOf is principal's sessions' plans: each one's whole graph from its
+// sidecar, or the plan waiting in an owner's queue.
+func (p dundPlans) PlansOf(principal string) []tasksvc.PlanNow {
+	names := p.s.sessionNames(principal)
+	var out []tasksvc.PlanNow
+	for _, ses := range p.s.all() {
+		if !ses.isMember(principal) {
+			continue
+		}
+		pn := tasksvc.PlanNow{ID: ses.id, Name: names[ses.id]}
+		if d, ok := plansvc.ReadFile(harness.PlanFile(harness.SessionFile(ses.workspace, ses.id))); ok {
+			g := d.Graph.Clone()
+			pn.Graph = &g
+		} else if g, ok := ses.queuedPlan(); ok {
+			m := planfile.Merge(nil, &g)
+			pn.Graph = m
+		}
+		out = append(out, pn)
+	}
+	return out
+}
+
+// planRefs resolves the asking engine's plan's needs on other plans
+// (peer op plan_refs): the plan back, resolved, or why not.
+func (s *Service) planRefs(from *session, req *proto.PlanRefsReq) (json.RawMessage, error) {
+	if req == nil || len(req.Graph) == 0 {
+		return nil, errors.New("plan_refs: no plan")
+	}
+	var g taskgraph.Graph
+	if err := json.Unmarshal(req.Graph, &g); err != nil {
+		return nil, errors.New("plan_refs: " + err.Error())
+	}
+	if err := s.xneeds.Resolve(from.owner, from.id, &g); err != nil {
+		return nil, err
+	}
+	return json.Marshal(g)
+}
+
+// spawnRefs refuses a spawn whose plan holds a need on another plan's
+// step that dund cannot resolve (an unknown plan or step, a cycle): the
+// owner's engine resolves it again as its plan lands.
+func (s *Service) spawnRefs(principal, text string) error {
+	g, _, probs := planfile.ParsePreamble(text)
+	if len(probs) > 0 || g == nil || !planfile.HasXNeeds(g) {
+		return nil // the spawner checked the plan; its engine refuses what is wrong
+	}
+	if err := s.xneeds.Resolve(principal, "", planfile.Merge(nil, g)); err != nil {
+		return errors.New("plan_spawn: " + strings.ReplaceAll(err.Error(), "\n", "; "))
+	}
+	return nil
+}
+
+// xsyncs coalesces the syncs of each principal's needs: one at a time,
+// and a change during one makes one more after it.
+type xsyncs struct {
+	mu      sync.Mutex
+	running map[string]bool
+	again   map[string]bool
+}
+
+// planXSync syncs principal's needs on other plans' steps
+// (tasksvc.XNeeds.Sync), off the caller's goroutine.
+func (s *Service) planXSync(principal string) {
+	x := &s.xsync
+	x.mu.Lock()
+	if x.running == nil {
+		x.running, x.again = map[string]bool{}, map[string]bool{}
+	}
+	if x.running[principal] {
+		x.again[principal] = true
+		x.mu.Unlock()
+		return
+	}
+	x.running[principal] = true
+	x.mu.Unlock()
+	go func() {
+		for {
+			for _, err := range s.xneeds.Sync(principal) {
+				log.Printf("dund: %v", err)
+			}
+			x.mu.Lock()
+			if !x.again[principal] {
+				delete(x.running, principal)
+				x.mu.Unlock()
+				return
+			}
+			delete(x.again, principal)
+			x.mu.Unlock()
+		}
+	}()
+}
+
+// planXSyncAll syncs every principal's needs (dund's start).
+func (s *Service) planXSyncAll() {
+	seen := map[string]bool{}
+	for _, ses := range s.all() {
+		if !seen[ses.owner] {
+			seen[ses.owner] = true
+			s.planXSync(ses.owner)
+		}
+	}
+}
+
+// openXNeeds is step n's needs on other plans' steps as the plan list
+// shows them.
+func openXNeeds(n *taskgraph.Node) []proto.OpenPlanXNeed {
+	st := planfile.XStates(n)
+	var out []proto.OpenPlanXNeed
+	for _, r := range planfile.XNeeds(n) {
+		plan, step, _ := planfile.ParseRef(r)
+		s := st[r]
+		out = append(out, proto.OpenPlanXNeed{Plan: plan, Step: step, Title: s.Title, StepTitle: s.StepTitle, State: s.State})
+	}
+	return out
+}

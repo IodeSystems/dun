@@ -29,9 +29,22 @@ var _ plansvc.Plan = (*enginePlan)(nil)
 // Stored is the stored plan (currentPlan).
 func (p enginePlan) Stored() *taskgraph.Graph { return p.h.currentPlan() }
 
-// Edit is planEdit.
-func (p enginePlan) Edit(_ context.Context, f func(*taskgraph.Graph) error) error {
-	return p.h.planEdit(f)
+// Edit is planEdit, a change of needs on other plans resolved by dund
+// first, off the lock (xneeds.go): a bad one refuses the change.
+func (p enginePlan) Edit(ctx context.Context, f func(*taskgraph.Graph) error) error {
+	before, after, err := p.h.refsChecked(ctx, f)
+	if err != nil {
+		return err
+	}
+	return p.h.planEdit(func(g *taskgraph.Graph) error {
+		if err := f(g); err != nil {
+			return err
+		}
+		if after != nil {
+			adoptRefs(g, before, after)
+		}
+		return nil
+	})
 }
 
 // engineHost is the engine as the verbs' host. prev is a reopen's previous

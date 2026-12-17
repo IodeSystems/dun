@@ -188,6 +188,14 @@ describe("the side bar", () => {
     expect(row.querySelector(".navAsks")).toBeNull();
   });
 
+  it("says what a plan waits on in another plan", () => {
+    setPlansForTest("hz", { plans: [{ ...planRow, asks: 0, waitingOn: "Write the parser for the config" }], asks: [] });
+    act(() => root.render(<SideNav variant="rail" />));
+    const row = host.querySelector('[data-sec="plans"] .navPlan')!;
+    expect(row.querySelector(".navM")!.textContent).toBe("4/9 · waiting on Write the parser");
+    expect(row.getAttribute("title")).toContain("waiting on Write the parser for the config");
+  });
+
   it("shows neither section with no plans", () => {
     act(() => root.render(<SideNav variant="rail" />));
     expect(host.querySelector('[data-sec="asks"]')).toBeNull();
@@ -215,6 +223,26 @@ describe("the plan view", () => {
     act(() => root.render(<PlansWin view={{ host: "hz", session: "d1" }} />));
     expect(host.querySelector(".plMeta")!.textContent).toMatch(/· from dun · coordinator · paused$/);
     expect(host.querySelector(".plMeta span[title]")!.getAttribute("title")).toBe("$2.50 of $2");
+  });
+
+  it("shows a need on another plan's step as a link to that plan; lost when it is gone", () => {
+    const x = (state: string) => ({ plan: "d7", step: "3", title: "Write the parser", stepTitle: "Parse", state });
+    const steps = [
+      { id: "1", title: "Sum up", status: "todo", xneeds: [x("waiting")] },
+      { id: "2", title: "Ship", status: "blocked", blockedBy: '"Write the parser" step 3', xneeds: [x("lost")] },
+      { id: "3", title: "Tidy", status: "todo", xneeds: [x("met")] },
+    ];
+    setPlansForTest("hz", { plans: [{ ...planRow, steps }, { ...planRow, session: "d7", goal: "Write the parser", steps: [] }], asks: [] });
+    act(() => root.render(<PlansWin view={{ host: "hz", session: "d1" }} />));
+    const states = [...host.querySelectorAll(".plStep .plState")].map((e) => e.textContent);
+    expect(states).toEqual(['waiting on "Write the parser" step 3', 'lost "Write the parser" step 3', "ready"]);
+    const link = host.querySelector(".plStep .plState .plLink") as HTMLButtonElement;
+    expect(link.getAttribute("title")).toBe('"Write the parser" step 3: Parse');
+    act(() => link.click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", session: "d7" } });
+    const s = toPlan("hz", { ...planRow, steps: [{ id: "1", xneeds: [{ plan: "d7" }, { step: "2" }, x("waiting")] }] })!.steps[0];
+    expect(s.xneeds).toHaveLength(1);
+    expect(stateOf(s, [s])).toBe('waiting on "Write the parser" step 3');
   });
 
   it("says you when the person spawned it", () => {

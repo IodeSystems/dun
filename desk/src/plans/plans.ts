@@ -44,6 +44,17 @@ export interface PlanStep {
   files: string[];
   /** Its report's absolute path, once a report came. */
   result?: string;
+  /** Its needs on other plans' steps (docs/sessions.md "Plans that need other plans"). */
+  xneeds?: XNeed[];
+}
+
+/** A step's need on another plan's step: that plan's session (a plan row's session on the same host), its step, their titles, and "waiting", "met" or "lost". */
+export interface XNeed {
+  plan: string;
+  step: string;
+  title: string;
+  stepTitle: string;
+  state: string;
 }
 
 export interface Plan extends PlanSession {
@@ -68,6 +79,8 @@ export interface Plan extends PlanSession {
   budget?: number;
   /** Calls were made and none reported a cost: the budget cannot trip. */
   spendUnknown?: boolean;
+  /** The title of the plan it waits on (an open step's need on another plan's step not done). */
+  waitingOn?: string;
 }
 
 export interface AskOption {
@@ -134,7 +147,20 @@ function toStep(r: any): PlanStep | undefined {
   const s: PlanStep = { id: r.id, title: str(r.title) ?? "", status: STATUSES.includes(r.status) ? r.status : "todo", needs: strs(r.needs), files: strs(r.files) };
   for (const k of ["blockedBy", "readyWhen", "reason", "owner", "doneWhen", "body", "result"] as const) if (str(r[k])) s[k] = r[k];
   if (KINDS.includes(r.ask)) s.ask = r.ask;
+  const xs = (Array.isArray(r.xneeds) ? r.xneeds : [])
+    .filter((x: any) => x && str(x.plan) && str(x.step))
+    .map((x: any): XNeed => ({ plan: x.plan, step: x.step, title: str(x.title) ?? x.plan, stepTitle: str(x.stepTitle) ?? "", state: str(x.state) ?? "waiting" }));
+  if (xs.length) s.xneeds = xs;
   return s;
+}
+
+/** An external need in words: "Write the parser" step 3. */
+export const xLabel = (x: XNeed) => `"${x.title}" step ${x.step}`;
+
+/** The need on another plan a step waits on: its first not met (undefined: none, or the step is closed). */
+export function xWaiting(s: PlanStep): XNeed | undefined {
+  if (s.status === "done" || s.status === "dropped") return undefined;
+  return s.xneeds?.find((x) => x.state !== "met");
 }
 
 /** A /plans plan row of host's, checked; undefined when it names no session. */
@@ -150,6 +176,7 @@ export function toPlan(host: string, r: any): Plan | undefined {
   if (typeof r.spend === "number" && Number.isFinite(r.spend)) p.spend = r.spend;
   if (num(r.budget) > 0) p.budget = num(r.budget);
   if (r.spendUnknown === true) p.spendUnknown = true;
+  if (str(r.waitingOn)) p.waitingOn = r.waitingOn;
   return p;
 }
 
@@ -234,6 +261,8 @@ export function stateOf(s: PlanStep, steps: PlanStep[]): string {
   if (m === "doing") return s.owner?.startsWith("child ") ? s.owner : "doing";
   if (m === "you") return s.ask ? `waiting on you: ${s.ask}` : "waiting on you";
   if (m === "other") return `waiting on ${s.blockedBy ?? "others"}`;
+  const x = xWaiting(s);
+  if (x) return `waiting on ${xLabel(x)}`;
   const open = s.needs.filter((n) => {
     const d = steps.find((x) => x.id === n);
     return !d || (d.status !== "done" && d.status !== "dropped");

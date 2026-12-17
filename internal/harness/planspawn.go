@@ -18,6 +18,7 @@ import (
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
@@ -89,12 +90,18 @@ type PlanSpawnOpts struct {
 
 // PlanSpawn starts a session that owns the plan.
 func (h *Harness) PlanSpawn(ctx context.Context, o PlanSpawnOpts) (string, error) {
+	out, _, err := h.planSpawn(ctx, o)
+	return out, err
+}
+
+// planSpawn is PlanSpawn, and the owner dund made.
+func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanSpawned, error) {
 	if h.isChild() {
-		return "", errors.New("a sub-agent does not spawn plan owners: propose it in your result; your parent runs dunctl plan spawn")
+		return "", PlanSpawned{}, errors.New("a sub-agent does not spawn plan owners: propose it in your result; your parent runs dunctl plan spawn")
 	}
 	link, _ := h.cfg.Peers.(PlanOwnerLink)
 	if link == nil {
-		return "", errors.New("plan spawn needs dund: this session runs without it, so it cannot start another session")
+		return "", PlanSpawned{}, errors.New("plan spawn needs dund: this session runs without it, so it cannot start another session")
 	}
 	ws := h.cfg.Workspace
 	text := o.Text
@@ -105,23 +112,23 @@ func (h *Harness) PlanSpawn(ctx context.Context, o PlanSpawnOpts) (string, error
 		}
 		b, err := os.ReadFile(p)
 		if err != nil {
-			return "", fmt.Errorf("plan spawn: %w", err)
+			return "", PlanSpawned{}, fmt.Errorf("plan spawn: %w", err)
 		}
 		text = string(b)
 	}
 	if strings.TrimSpace(text) == "" {
-		return "", errors.New("plan spawn: the plan is empty (a file, or - for stdin)")
+		return "", PlanSpawned{}, errors.New("plan spawn: the plan is empty (a file, or - for stdin)")
 	}
 	g, _, probs := planfile.ParsePreamble(text)
 	if len(probs) > 0 {
-		return "", fmt.Errorf("plan spawn: %d problem(s), nothing spawned:\n%w", len(probs), planfile.Problems(probs))
+		return "", PlanSpawned{}, fmt.Errorf("plan spawn: %d problem(s), nothing spawned:\n%w", len(probs), planfile.Problems(probs))
 	}
 	if len(g.Nodes) == 0 {
-		return "", errors.New("plan spawn: the plan has no steps (\"## <id> [ ] <title>\" starts one)\n" + planfile.Form)
+		return "", PlanSpawned{}, errors.New("plan spawn: the plan has no steps (\"## <id> [ ] <title>\" starts one)\n" + planfile.Form)
 	}
 	box, err := spawnBox(h.cfg.BoxProfile, o.Profile)
 	if err != nil {
-		return "", err
+		return "", PlanSpawned{}, err
 	}
 	folder := strings.TrimSpace(o.Folder)
 	switch {
@@ -132,7 +139,7 @@ func (h *Harness) PlanSpawn(ctx context.Context, o PlanSpawnOpts) (string, error
 	}
 	folder = filepath.Clean(folder)
 	if st, err := os.Stat(folder); err != nil || !st.IsDir() {
-		return "", fmt.Errorf("plan spawn: --folder %s is not a directory", folder)
+		return "", PlanSpawned{}, fmt.Errorf("plan spawn: --folder %s is not a directory", folder)
 	}
 	var args []string
 	if m := strings.TrimSpace(o.Model); m != "" {
@@ -146,13 +153,13 @@ func (h *Harness) PlanSpawn(ctx context.Context, o PlanSpawnOpts) (string, error
 	}
 	budget, err := tasksvc.ParseBudget(o.Budget)
 	if err != nil {
-		return "", fmt.Errorf("plan spawn: %w", err)
+		return "", PlanSpawned{}, fmt.Errorf("plan spawn: %w", err)
 	}
 	turns := tasksvc.OwnerTurns(len(g.Nodes))
 	got, err := link.SpawnOwner(ctx, PlanSpawnRequest{Text: text, Folder: folder, Args: args,
 		Until: tasksvc.OwnerUntil(len(g.Nodes)), Budget: budget, Person: o.Person, Task: o.Task})
 	if err != nil {
-		return "", fmt.Errorf("plan spawn: %w", err)
+		return "", PlanSpawned{}, fmt.Errorf("plan spawn: %w", err)
 	}
 	goal := g.Goal
 	if goal == "" {
@@ -163,7 +170,7 @@ func (h *Harness) PlanSpawn(ctx context.Context, o PlanSpawnOpts) (string, error
 		who = "you"
 	}
 	if o.Task != "" {
-		return tasksvc.CreatedText(got.Name, got.ID, folder, goal, who, got.Note), nil
+		return tasksvc.CreatedText(got.Name, got.ID, folder, goal, who, got.Note), got, nil
 	}
 	out := fmt.Sprintf("Spawned session %s (%s) in %s to own the plan %q (%d steps), isolation profile %s, running /until plan (up to %d turns). "+
 		"It closes its own steps as their checks pass, and tells %s when the plan is done, when a step is blocked on someone, or when its run stops short.",
@@ -171,7 +178,7 @@ func (h *Harness) PlanSpawn(ctx context.Context, o PlanSpawnOpts) (string, error
 	if got.Note != "" {
 		out += " " + got.Note
 	}
-	return out, nil
+	return out, got, nil
 }
 
 // PlanKnobs is the plans limit as dund reads it (dund planslots.go): the
@@ -210,10 +217,33 @@ func (h *Harness) TaskCreate(ctx context.Context, o TaskCreateOpts) (string, err
 	if err != nil {
 		return "", err
 	}
-	out, err := h.PlanSpawn(ctx, PlanSpawnOpts{Text: text, Folder: o.Folder, Model: o.Model, Profile: o.Profile,
+	// --for N: step N of this plan is to need the task's step; checked
+	// before the task is made.
+	forStep := strings.TrimSpace(o.For)
+	if forStep != "" {
+		n := h.currentPlan().Get(forStep)
+		switch {
+		case h.isChild():
+			return "", errors.New("task create --for: the plan is your parent's; ask it to create the task")
+		case n == nil:
+			return "", fmt.Errorf("task create --for %s: no step %s in this plan", forStep, forStep)
+		case n.Status == taskgraph.Done || n.Status == taskgraph.Dropped:
+			return "", fmt.Errorf("task create --for %s: step %s is %s", forStep, forStep, n.Status)
+		case h.planRefs() == nil:
+			return "", fmt.Errorf("task create --for: %w", plansvc.ErrNoRefs)
+		}
+	}
+	out, got, err := h.planSpawn(ctx, PlanSpawnOpts{Text: text, Folder: o.Folder, Model: o.Model, Profile: o.Profile,
 		Budget: o.Budget, Worktree: o.Worktree, Person: o.Person, Task: tasksvc.TaskStep})
 	if err != nil {
 		return "", errors.New(strings.Replace(err.Error(), "plan spawn:", "task create:", 1))
+	}
+	if forStep != "" {
+		need, err := h.planVerbs().NeedsOn(ctx, forStep, []string{tasksvc.TaskRef(got.ID)})
+		if err != nil {
+			return out + fmt.Sprintf(" Step %s does not need it: %v (dunctl plan needs %s --on %s).", forStep, err, forStep, tasksvc.TaskRef(got.ID)), nil
+		}
+		out += " " + need
 	}
 	return out, nil
 }
@@ -418,7 +448,9 @@ func (h *Harness) PlanOwnerStopped(why string) {
 		return
 	}
 	sum := PlanCountsIn(g)
-	if sum.Steps == 0 || sum.Closed == sum.Steps || len(blockedOnSomeone(g)) > 0 {
+	// A step waiting on another plan's step is not stopped short: the
+	// other step's close wakes this session (xneeds.go).
+	if sum.Steps == 0 || sum.Closed == sum.Steps || len(blockedOnSomeone(g)) > 0 || waitsOnPlans(&g) {
 		return
 	}
 	h.ownerSend([]ownerWord{{key: "stopped:" + planKeyOf(g), text: fmt.Sprintf(

@@ -1,5 +1,7 @@
 package proto
 
+import "encoding/json"
+
 // dun↔dun messaging (dun_list, dun_msg): one session's model sees and
 // messages the other live sessions of the same owner on the same dund. The
 // engine has one channel to dund, its stdio, so the request rides it:
@@ -50,6 +52,9 @@ type PeerRequest struct {
 	// Answer is the operation for Op "plan_answer": a discussion fork's
 	// answer to its ask, which the person confirmed (dunctl plan answer).
 	Answer *PlanAnswer `json:"answer,omitempty"`
+	// Refs is the operation for Op "plan_refs": the asking session's plan,
+	// its needs on other plans' steps to resolve (PlanRefsReq).
+	Refs *PlanRefsReq `json:"refs,omitempty"`
 }
 
 // PlanSpawnReq is a plan owner to start: the plan's text (checked by the
@@ -101,6 +106,9 @@ type PeerReply struct {
 	// Sent is, for "plan_answer", what the answer said (or would say, Dry);
 	// for "plan_spawn", dund's word on the owner's run (queued, its budget).
 	Sent string `json:"sent,omitempty"`
+	// Graph is, for "plan_refs", the plan with its needs on other plans
+	// resolved (the taskgraph graph as JSON).
+	Graph json.RawMessage `json:"graph,omitempty"`
 }
 
 // McpShareReq asks dund's gateway for a shared server's endpoint: Request

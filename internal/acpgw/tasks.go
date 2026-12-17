@@ -903,6 +903,11 @@ func (h *taskHub) CreateTask(ctx context.Context, caller string, o tasksvc.Creat
 	if dun {
 		return "", errors.New("task create: a dun owner is dund's: from a dun session, `dunctl task create` makes one, with dun's own plan tools")
 	}
+	if strings.TrimSpace(o.For) != "" {
+		// Needs on other plans (tasksvc.XNeeds) are dund's so far: the
+		// gateway's plan service has no Refs, so it could not add the need.
+		return "", errors.New("task create: for (a step of yours that needs the task) is not kept by dun-acp's tasks yet; create the task, then note it in your step")
+	}
 	folder := strings.TrimSpace(o.Folder)
 	if folder == "" {
 		folder = h.folder(caller)

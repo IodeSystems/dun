@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -214,7 +215,7 @@ func (h *Harness) settleOpen() string {
 				blocked = append(blocked, n.ID)
 				continue
 			case taskgraph.Todo:
-				if ok, _ := g.CanStart(n.ID); !ok {
+				if ok, _ := planfile.CanStart(&g, n.ID); !ok {
 					continue // what it waits on is counted
 				}
 			case taskgraph.Doing:
