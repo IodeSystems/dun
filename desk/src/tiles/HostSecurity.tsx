@@ -13,7 +13,7 @@ import { CopyCommand } from "./Updates";
 import { Section } from "./HostWindow";
 import { hostFacts, type HostFacts } from "./hostwin";
 import { b64 } from "../relay/bytes";
-import { approvalAsk, approveRun, approveSplitRun, askRun, denyRun, hardeningLines, heldBy, isolationWords, keypartLines, relinkCommand, removeHelperCommand, runWords, trustState, type TrustAnswer, type TrustRun } from "./hostsec";
+import { approvalAsk, approveRun, approveSplitRun, askRun, denyRun, hardeningLines, heldBy, isolationWords, keypartLines, relinkCommand, removeHelperCommand, runDetail, runWords, signedWords, trustState, type TrustAnswer, type TrustRun } from "./hostsec";
 import { setUpSplit, type Made } from "../relay/keypartflow";
 import type { KPRecord } from "../relay/keypart";
 import { NAMES, NONE, nameOf, minimumAsk, type Sandboxes } from "../sandbox";
@@ -98,7 +98,21 @@ export function HostSecurity({ host }: { host: string }) {
           {t.runs.slice(0, RUNS).map((r) => (
             <li key={r.id} className="hwRunRow">
               <span className="hwT">{r.summary || r.script}</span>
-              <span className="hwM">{runWords(r, Date.now())}</span>
+              <span className="hwM" title={r.sha256}>
+                {[runWords(r, Date.now()), runDetail(r)].filter(Boolean).join(" · ")}
+              </span>
+            </li>
+          ))}
+        </Section>
+      )}
+      {iso.separate && (
+        <Section name="Signed items" count={t.signed.length} open={false}>
+          {/* products, releases and grants this host has signed */}
+          {t.signed.length === 0 && <p className="hwNone">None yet.</p>}
+          {t.signed.slice(0, RUNS).map((s) => (
+            <li key={s.id} className="hwRunRow">
+              <span className="hwT">{signedWords(s, Date.now())}</span>
+              <span className="hwM">{s.kind === "grant" ? "grant" : s.version ? "release" : "product"}</span>
             </li>
           ))}
         </Section>

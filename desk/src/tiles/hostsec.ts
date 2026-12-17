@@ -43,6 +43,9 @@ export interface TrustRun {
   state: string; // pending, approved, ok, failed, rejected, expired, …
   script: string;
   sha256: string;
+  /** Where it ran: the host, and the user root ran it as. */
+  host?: string;
+  runAs?: string;
   args: string[];
   summary: string;
   created: string;
@@ -50,6 +53,26 @@ export interface TrustRun {
   ended?: string;
   draft?: TrustDraft;
   result?: { exit_code?: number; error?: string; stdout?: string; stderr?: string };
+}
+
+/** A signed item: a product or release signature (kind "sign"), or a profile grant ("grant"). */
+export interface TrustSigned {
+  id: string;
+  kind: string;
+  state: string; // pending, approved, rejected, …
+  /** The sign's: the product, its version (a release), the artifact's name, its BLAKE2b-512 prehash, the key, the signature (base64, once approved). */
+  product?: string;
+  version?: string;
+  file?: string;
+  prehash?: string;
+  keyId?: string;
+  signature?: string;
+  /** The grant's: what was asked, what was approved, and how long it lasts (ns). */
+  diff?: { dimension: string; kind: string; ask: string; approved?: string }[];
+  granted?: { dimension: string; kind: string; ask: string; approved?: string }[];
+  expiry?: number;
+  created: string;
+  decided?: string;
 }
 
 export interface TrustAnswer {
@@ -67,6 +90,8 @@ export interface TrustAnswer {
   scripts: { name: string; sha256: string; run: boolean }[];
   machine: { folders: string[]; hardening: string[]; installed: boolean };
   runs: TrustRun[];
+  /** The host's signed items: product and release signatures, and profile grants. */
+  signed: TrustSigned[];
   /** The sessions' sandboxes (sandbox.ts): the minimum, and the sessions looser than it. */
   sandboxes: Sandboxes;
 }
@@ -91,6 +116,7 @@ export function toTrust(j: any): TrustAnswer {
     scripts: arr(j?.scripts).filter((s: any) => s && typeof s.name === "string"),
     machine: { folders: arr(j?.machine?.folders), hardening: arr(j?.machine?.hardening), installed: !!j?.machine?.installed },
     runs: arr(j?.runs).filter((r: any) => r && typeof r.id === "string"),
+    signed: arr(j?.signed).filter((s: any) => s && typeof s.id === "string"),
     sandboxes: toSandboxes(j?.sandboxes ?? j?.profiles), // profiles: a host from before 2026-12-17
   };
 }
@@ -188,6 +214,39 @@ function agoWords(ms: number): string {
   const h = Math.floor(m / 60);
   if (h < 48) return `${h} h ago`;
   return `${Math.floor(h / 24)} days ago`;
+}
+
+/** The run's row detail: where it ran (host, as whom), its script's sha (short), and its exit code when it finished. */
+export function runDetail(r: TrustRun): string {
+  const out: string[] = [];
+  if (r.host) out.push(r.runAs ? `${r.host} as ${r.runAs}` : r.host);
+  if (r.sha256) out.push(r.sha256.slice(0, 8));
+  if (r.state === "ok" && r.result?.exit_code != null) out.push(`exit ${r.result.exit_code}`);
+  return out.join(" · ");
+}
+
+/** A signed item in words: what it is, its state, its time. */
+export function signedWords(s: TrustSigned, now: number): string {
+  const t = s.decided || s.created;
+  const ago = t ? agoWords(now - Date.parse(t)) : "";
+  const state = s.state === "approved" ? "signed" : s.state === "pending" ? "waiting for your approval" : s.state === "rejected" ? "refused" : s.state;
+  const what =
+    s.kind === "grant"
+      ? [s.diff?.map((c) => c.dimension).join(", ") || "grant", s.expiry ? durWords(s.expiry) : ""].filter(Boolean).join(" · ")
+      : s.product
+        ? s.version
+          ? `${s.product} ${s.version}`
+          : [s.product, s.file, s.prehash ? s.prehash.slice(0, 8) : ""].filter(Boolean).join(" ")
+        : s.id;
+  return [what, state, ago].filter(Boolean).join(" · ");
+}
+
+function durWords(ns: number): string {
+  if (!(ns > 0)) return "";
+  const h = Math.round(ns / 3.6e12);
+  if (h >= 1) return `${h} h`;
+  const m = Math.round(ns / 6e10);
+  return m >= 1 ? `${m} min` : `${Math.round(ns / 1e9)} s`;
 }
 
 /** The sandbox lines worth naming, in the order the unit has them. */

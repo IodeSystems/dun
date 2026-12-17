@@ -73,7 +73,7 @@ vi.mock("../relay/keypartflow", () => ({
 
 const store = await import("../store");
 const { HostSecurity } = await import("./HostSecurity");
-const { approvalAsk, deliverSigned, isolationLine, keypartLines, runWords, signedBytes } = await import("./hostsec");
+const { approvalAsk, deliverSigned, isolationLine, keypartLines, runDetail, runWords, signedBytes, signedWords } = await import("./hostsec");
 const { fromB64 } = await import("../relay/bytes");
 
 const canon = btoa("{\"grant\":1}");
@@ -90,7 +90,12 @@ const separate = () => ({
   steps: ["grant", "revoke", "restart", "remove-service", "remove-user"],
   scripts: [{ name: "folder-grant.sh", sha256: "ab".repeat(32), run: true }],
   machine: { folders: ["/home/c/src/dun"], hardening: ["User=dun", "NoNewPrivileges=yes", "ProtectSystem=strict"], installed: true },
-  runs: [{ id: "r0", state: "ok", script: "folder-grant.sh", sha256: "ab".repeat(32), args: [], summary: "Grant dun /home/c/src/dun", created: new Date(Date.now() - 3 * 3600_000).toISOString() }],
+  runs: [{ id: "r0", state: "ok", script: "folder-grant.sh", sha256: "ab".repeat(32), host: "box", runAs: "root", args: [], summary: "Grant dun /home/c/src/dun", created: new Date(Date.now() - 3 * 3600_000).toISOString(), result: { exit_code: 0 } }],
+  signed: [
+    { id: "s1", kind: "sign", state: "approved", product: "dun", file: "dun-1.0.0.tar.gz", prehash: "cd".repeat(64), keyId: "ed25519:dun", signature: "c2ln", created: new Date(Date.now() - 3 * 3600_000).toISOString(), decided: new Date(Date.now() - 3 * 3600_000).toISOString() },
+    { id: "s2", kind: "sign", state: "approved", product: "dun", version: "v1.2.3", prehash: "cd".repeat(64), keyId: "ed25519:dun", signature: "c2ln", created: new Date(Date.now() - 3600_000).toISOString(), decided: new Date(Date.now() - 3600_000).toISOString() },
+    { id: "s3", kind: "grant", state: "approved", diff: [{ dimension: "net.domains", kind: "subset", ask: "example.com" }], granted: [{ dimension: "net.domains", kind: "subset", ask: "example.com", approved: "example.com" }], expiry: 3600e9, created: new Date(Date.now() - 60_000).toISOString(), decided: new Date(Date.now() - 60_000).toISOString() },
+  ],
   sandboxes: {
     sandboxes: ["open", "loose", "balanced", "secure", "paranoid"].map((name) => ({ name, revision: "v0.51", hash: name + "-hash" })),
     minimum: { system: { name: "balanced", revision: "v0.51", hash: "balanced-hash" }, host: { name: "secure", revision: "v0.51", hash: "secure-hash" } },
@@ -139,13 +144,25 @@ describe("a host's Security window", () => {
     expect(el.querySelector(".hwHead .hwM")!.textContent).toBe("runs as dun, a separate user");
     expect(el.querySelector(".hwNote")!.textContent).toContain("only the folders granted to dun");
     expect([...sec("Can reach").querySelectorAll(".hwT")].map((t) => t.textContent)).toEqual(["/home/c/src/dun"]);
-    for (const s of ["Sandbox", "Privileged changes", "Held by dun", "Trust"]) expect(sec(s).querySelector("ul")).toBeNull();
+    for (const s of ["Sandbox", "Privileged changes", "Signed items", "Held by dun", "Trust"]) expect(sec(s).querySelector("ul")).toBeNull();
     await open("Sandbox");
     expect(sec("Sandbox").textContent).toContain("NoNewPrivileges=yes");
     expect(sec("Sandbox").textContent).not.toContain("User=dun");
     await open("Privileged changes");
     expect(sec("Privileged changes").textContent).toContain("Grant dun /home/c/src/dun");
     expect(sec("Privileged changes").textContent).toContain("done · 3 h ago");
+    // The run's host, run user, script sha and result ride the row.
+    expect(sec("Privileged changes").textContent).toContain("box as root");
+    expect(sec("Privileged changes").textContent).toContain("abababab");
+    expect(sec("Privileged changes").textContent).toContain("exit 0");
+    await open("Signed items");
+    const signed = sec("Signed items").textContent!;
+    expect(signed).toContain("dun dun-1.0.0.tar.gz cdcdcdcd · signed · 3 h ago");
+    expect(signed).toContain("dun v1.2.3 · signed · 1 h ago");
+    expect(signed).toContain("net.domains · 1 h · signed · 1 min ago");
+    expect(signed).toContain("product");
+    expect(signed).toContain("release");
+    expect(signed).toContain("grant");
     await open("Held by dun");
     expect(sec("Held by dun").textContent).toContain("github MCP login");
     expect(sec("Held by dun").textContent).not.toContain("bash");
@@ -156,6 +173,15 @@ describe("a host's Security window", () => {
     expect(sec("Trust").textContent).toContain("Remove the helper");
     expect(sec("Trust").textContent).toContain("No split key: each device signs root runs with its own key");
     expect(sec("Trust").textContent).toContain("A run here is given no secret");
+  });
+
+  it("says none yet for a host with no runs and no signed items", async () => {
+    trust = { ...separate(), runs: [], signed: [] };
+    await show();
+    await open("Privileged changes");
+    expect(sec("Privileged changes").textContent).toContain("None yet.");
+    await open("Signed items");
+    expect(sec("Signed items").textContent).toContain("None yet.");
   });
 
   it("lists the sandboxes, the minimum and the sessions below it with who confirmed them; a minimum is set as an approved system change", async () => {
@@ -346,6 +372,11 @@ describe("hostsec's words", () => {
     expect(runWords(r, Date.now())).toBe("waiting for your approval · just now");
     expect(runWords({ ...r, state: "failed", result: { exit_code: 2 } }, Date.now())).toBe("failed (exit 2) · just now");
     expect(runWords({ ...r, state: "error", result: { error: "trust exec: no grant" } }, Date.now())).toContain("failed: trust exec: no grant");
+    expect(runDetail({ ...r, host: "box", runAs: "root", state: "ok", result: { exit_code: 0 } })).toBe("box as root · " + "ab".repeat(32).slice(0, 8) + " · exit 0");
+    expect(runDetail(r)).toBe("abababab"); // no host, not finished: the script's sha alone
+    const now = Date.now();
+    expect(signedWords({ id: "s", kind: "sign", state: "approved", product: "dun", version: "v1.2.3", created: new Date(now - 3600_000).toISOString(), decided: new Date(now - 3600_000).toISOString() }, now)).toBe("dun v1.2.3 · signed · 1 h ago");
+    expect(signedWords({ id: "s", kind: "grant", state: "pending", diff: [{ dimension: "net.domains", kind: "subset", ask: "example.com" }], expiry: 3600e9, created: new Date(now).toISOString() }, now)).toBe("net.domains · 1 h · waiting for your approval · just now");
   });
 
   it("signs the draft's domain, then its canonical bytes; approves the request and the grant's sha256", () => {

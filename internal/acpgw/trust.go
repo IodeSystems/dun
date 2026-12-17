@@ -86,8 +86,12 @@ type trustAnswer struct {
 	// their sha256.
 	Steps   []string            `json:"steps"`
 	Scripts []hosttrust.Script  `json:"scripts"`
-	Machine hosttrust.Machine   `json:"machine"`
+	Machine hosttrust.Machine `json:"machine"`
 	Runs    []hosttrust.RunView `json:"runs"`
+	// Signed is the host's signed items — product and release signatures
+	// and profile grants (hosttrust.SignedView), newest first — which the
+	// desk lists beside the run history.
+	Signed []hosttrust.SignedView `json:"signed"`
 	// Sandboxes is the sessions' sandboxes (sandbox.go): the
 	// minimum, and the sessions running looser than it.
 	Sandboxes sandboxesAnswer `json:"sandboxes"`
@@ -106,7 +110,7 @@ func queryDevice(r *http.Request) ([]byte, error) {
 }
 
 func (s *Server) trustState(r *http.Request, device []byte) trustAnswer {
-	a := trustAnswer{Isolation: s.isolation(), Steps: []string{}, Scripts: []hosttrust.Script{}, Runs: []hosttrust.RunView{}, Sandboxes: s.sandboxesState()}
+	a := trustAnswer{Isolation: s.isolation(), Steps: []string{}, Scripts: []hosttrust.Script{}, Runs: []hosttrust.RunView{}, Signed: []hosttrust.SignedView{}, Sandboxes: s.sandboxesState()}
 	if s.trust == nil {
 		a.Machine = hosttrust.Machine{Folders: []string{}, Hardening: []string{}}
 		return a
@@ -126,6 +130,9 @@ func (s *Server) trustState(r *http.Request, device []byte) trustAnswer {
 	a.Machine = hosttrust.ReadMachine(s.TrustRoot, st.Unit)
 	if runs, err := s.trust.Runs(r.Context(), device); err == nil {
 		a.Runs = runs
+	}
+	if signed, err := s.trust.Signed(r.Context()); err == nil {
+		a.Signed = signed
 	}
 	return a
 }

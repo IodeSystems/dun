@@ -2,10 +2,13 @@ package acpgw
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/agentkit/trust"
 	"github.com/iodesystems/dun/internal/acpsys"
@@ -127,5 +131,202 @@ func TestHostTrust(t *testing.T) {
 	}
 	if c, b := do("GET", "/host", ""); c != 200 || !strings.Contains(b, `"separate":true`) {
 		t.Fatalf("/host's isolation: %d %s", c, b)
+	}
+}
+
+// productSigners is a product's signing key for the test: one key for
+// every product, the signature a label of what was signed.
+type productSigners struct{}
+
+func (productSigners) Check(_ context.Context, _ trust.Requester, s trust.SignSpec) (string, error) {
+	if s.Product != "dun" {
+		return "", fmt.Errorf("no key for product %q", s.Product)
+	}
+	return "ed25519:dun", nil
+}
+
+func (productSigners) SignProduct(_ context.Context, s trust.SignSpec, _ []byte) ([]byte, error) {
+	return []byte("signature of " + s.Product + " " + s.Version + ": " + s.Comment), nil
+}
+
+func (productSigners) Public(_ context.Context, _ trust.SignSpec) (string, []byte, error) {
+	return "ed25519:dun", []byte("the dun product key"), nil
+}
+
+// The desk's history of trusted commands and its signed items, as GET
+// /host/trust answers them: a finished run's row carries its script sha,
+// host, run user and result; the signed-items listing shows a product, a
+// release and a grant; a host with neither answers empty lists, no error.
+func TestTrust_HistoryShowsRunsAndSignedItems(t *testing.T) {
+	ctx := context.Background()
+	s, hs := newTestServer(t)
+	do := func(method, path, body string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer tok")
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r.StatusCode, strings.TrimSpace(string(b))
+	}
+	state := func() trustAnswer {
+		t.Helper()
+		c, b := do("GET", "/host/trust", "")
+		if c != 200 {
+			t.Fatalf("/host/trust: %d %s", c, b)
+		}
+		var a trustAnswer
+		if err := json.Unmarshal([]byte(b), &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+
+	// A host set up as a separate user. Its Authority holds a product
+	// signer (Options.Signers) and a server-held key that may sign profile
+	// grants: a grant is signed at its claim, by a server-held key, and
+	// dun's own keys are all external, scoped to root runs.
+	home, root := t.TempDir(), t.TempDir()
+	_, dev, _ := ed25519.GenerateKey(rand.Reader) // the system's device, which approves the run
+	devPub := dev.Public().(ed25519.PublicKey)
+	hostKey, _, _ := ed25519.GenerateKey(rand.Reader) // trust exec's host key
+	_, srv, _ := ed25519.GenerateKey(rand.Reader)     // the server-held profile key
+	ls := &acpsys.LogState{Members: []acpsys.Member{{Kind: acpsys.KindDevice, Key: devPub}}}
+	if _, err := hosttrust.Link(hosttrust.Setup{Host: "box", User: "dun", Person: "carl", PersonHome: "/home/carl", Home: home, Gateway: home, Unit: "dun-acp", Queue: t.TempDir()}, ls); err != nil {
+		t.Fatal(err)
+	}
+	if err := hosttrust.SetHostKey(home, hex.EncodeToString(hostKey)); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := hosttrust.OpenWith(home, hosttrust.Options{
+		Keys: func(base trust.Keys, _ trust.Scope) trust.Keys {
+			return trust.StaticKeys(base.X25519(), append(base.Signing(), trust.SigningKey{Signer: srv, Scope: trust.KindScope(trust.ScopeProfile)})...)
+		},
+		Signers: productSigners{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	s.EnableTrust(svc, "trust.0123456789abcdef")
+	s.TrustRoot = root
+	d := filepath.Join(root, "etc/systemd/system")
+	_ = os.MkdirAll(d, 0o755)
+	_ = os.WriteFile(filepath.Join(d, "dun-acp.service"), []byte("[Service]\nUser=dun\nExecStart=/x serve\n"), 0o644)
+
+	// A host with no runs and no signed items: empty lists, no error.
+	if a := state(); len(a.Runs) != 0 || len(a.Signed) != 0 {
+		t.Fatalf("nothing asked yet: runs %+v signed %+v", a.Runs, a.Signed)
+	}
+
+	// A run, asked, approved by the system and signed by the device, then
+	// claimed and reported by trust exec: finished, with its result.
+	c, b := do("POST", "/host/trust/ask", `{"step":"grant","arg":"/home/carl/src/dun"}`)
+	var v hosttrust.RunView
+	if c != 200 || json.Unmarshal([]byte(b), &v) != nil || v.State != "pending" || v.Draft == nil {
+		t.Fatalf("ask: %d %s", c, b)
+	}
+	svc.Approved = func(id, sha string, device []byte) bool {
+		return id == v.ID && sha == v.Draft.SHA256 && bytes.Equal(device, devPub)
+	}
+	sig := ed25519.Sign(dev, append([]byte(v.Draft.Domain), v.Draft.Canon...))
+	body, _ := json.Marshal(map[string]any{"id": v.ID, "canon": v.Draft.Canon, "sig": sig, "device": devPub})
+	if c, b := do("POST", "/host/trust/approve", string(body)); c != 200 {
+		t.Fatalf("approve: %d %s", c, b)
+	}
+	var pub [32]byte
+	copy(pub[:], hostKey)
+	rec := trust.HostRecord{Name: "box", Pub: pub}
+	claim, err := svc.Authority().ClaimRun(ctx, rec, v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Authority().ReportRun(ctx, rec, v.ID, claim.ResultToken, trust.LiftResult{ExitCode: 0, Stdout: "granted"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A product and a release signed, and a profile grant approved.
+	me, _ := trust.TokenRequester(trust.ViaSession, "release", "the release job on box")
+	prehash := strings.Repeat("cd", 64)
+	for _, q := range []trust.SignAsk{
+		{Product: "dun", File: "dun-1.0.0.tar.gz", Prehash: prehash, Comment: "dun 1.0.0 for linux/amd64", Ctx: trust.Context{Name: "the release job on box"}},
+		{Product: "dun", Version: "v1.2.3", Prehash: prehash, Comment: "dun v1.2.3", Ctx: trust.Context{Name: "the release job on box"}},
+	} {
+		_, p, err := svc.Authority().AskSign(ctx, me, q, "")
+		if err != nil || p.ID == "" {
+			t.Fatalf("ask sign %q %q: %+v %v", q.Product, q.Version, p, err)
+		}
+		if err := svc.Authority().Decide(ctx, p.ID, trust.Decision{Verdict: trust.Approve, Fresh: true, By: "carl"}); err != nil {
+			t.Fatalf("decide %s: %v", p.ID, err)
+		}
+	}
+	_, p, err := svc.Authority().AskGrant(ctx, me, trust.GrantAsk{Diff: []trust.Change{{Dimension: "net.domains", Kind: trust.Subset, Ask: "example.com"}}, Expiry: time.Hour, Ctx: trust.Context{Name: "an agent on box", Box: "box-1"}}, "")
+	if err != nil || p.ID == "" {
+		t.Fatalf("ask grant: %+v %v", p, err)
+	}
+	if err := svc.Authority().Decide(ctx, p.ID, trust.Decision{Verdict: trust.Approve, Fresh: true, By: "carl"}); err != nil {
+		t.Fatalf("decide grant: %v", err)
+	}
+
+	// GET /host/trust: the finished run's row, and the signed items.
+	a := state()
+	if len(a.Runs) != 1 {
+		t.Fatalf("runs: %+v", a.Runs)
+	}
+	r := a.Runs[0]
+	if r.State != trust.StateOK || r.Result == nil || r.Result.ExitCode != 0 || r.Result.Stdout != "granted" {
+		t.Fatalf("the finished run: %+v", r)
+	}
+	if r.Host != "box" || r.RunAs != "root" {
+		t.Fatalf("the run's host and user: %+v", r)
+	}
+	var scriptSHA string
+	for _, sc := range a.Scripts {
+		if sc.Name == "folder-grant.sh" {
+			scriptSHA = sc.SHA256
+		}
+	}
+	if r.SHA256 == "" || r.SHA256 != scriptSHA {
+		t.Fatalf("the run's script sha %q, the script's %q", r.SHA256, scriptSHA)
+	}
+	var product, release, grant *hosttrust.SignedView
+	for i := range a.Signed {
+		it := &a.Signed[i]
+		switch {
+		case it.Kind == "grant":
+			grant = it
+		case it.Product == "dun" && it.Version == "":
+			product = it
+		case it.Product == "dun" && it.Version == "v1.2.3":
+			release = it
+		}
+	}
+	for name, it := range map[string]*hosttrust.SignedView{"a product": product, "a release": release, "a grant": grant} {
+		if it == nil {
+			t.Fatalf("no %s among %+v", name, a.Signed)
+		}
+	}
+	if product.File != "dun-1.0.0.tar.gz" || product.Prehash != prehash || len(product.Signature) == 0 || product.KeyID != "ed25519:dun" || product.State != trust.StateApproved {
+		t.Fatalf("the product: %+v", product)
+	}
+	if release.Version != "v1.2.3" || len(release.Signature) == 0 {
+		t.Fatalf("the release: %+v", release)
+	}
+	if len(grant.Diff) != 1 || grant.Diff[0].Dimension != "net.domains" || grant.State != trust.StateApproved {
+		t.Fatalf("the grant: %+v", grant)
+	}
+	// What was approved: the asked dimension (the ttl dimension rides
+	// along with the expiry).
+	var grantedNet bool
+	for _, ch := range grant.Granted {
+		if ch.Dimension == "net.domains" && ch.Approved == "example.com" {
+			grantedNet = true
+		}
+	}
+	if !grantedNet {
+		t.Fatalf("the grant's approved change: %+v", grant.Granted)
 	}
 }

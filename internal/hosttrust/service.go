@@ -62,6 +62,9 @@ type Options struct {
 	// Split is the system's split key now: its trust key ID and public
 	// key ("", nil: none).
 	Split func() (keyID string, pub []byte)
+	// Signers holds the product signing keys (Hooks.Signers): nil, every
+	// sign ask is refused (trust's own refusal), as before.
+	Signers trust.ProductSigners
 }
 
 // Open is the gateway's Service (nil, nil when it is not set up for trust:
@@ -115,6 +118,7 @@ func OpenWith(home string, o Options) (*Service, error) {
 		Secrets:    noSecrets{},
 		Runner:     queue{dir: s0.Queue},
 		Audit:      audit{s},
+		Signers:    o.Signers,
 		GrantTTL:   GrantTTL,
 		PendingTTL: 30 * time.Minute,
 	}
@@ -154,7 +158,20 @@ func (p policy) Standing(context.Context, trust.Request) (trust.Decision, bool) 
 }
 
 func (p policy) Askable(_ context.Context, r trust.Request) error {
-	if r.Kind != trust.KindRun || r.Run == nil {
+	// Sign and grant asks are held too: the desk lists the host's signed
+	// items (products, releases, grants), and Askable is the only gate at
+	// ask time. A sign ask is refused already when no product key is
+	// wired (Hooks.Signers, Options.Signers); a grant is signed at its
+	// claim, by a server-held key. Approving either still takes the
+	// person's fresh approval (NeedsFresh).
+	switch r.Kind {
+	case trust.KindSign, trust.KindGrant:
+		return nil
+	case trust.KindRun:
+	default:
+		return fmt.Errorf("%w: only runs of dun-acp's scripts are asked here", trust.ErrForbidden)
+	}
+	if r.Run == nil {
 		return fmt.Errorf("%w: only runs of dun-acp's scripts are asked here", trust.ErrForbidden)
 	}
 	if _, ok := RunScriptBySHA(r.Run.ScriptSHA256); !ok {
@@ -259,6 +276,10 @@ type RunView struct {
 	State   trust.State `json:"state"`
 	Script  string      `json:"script"`
 	SHA256  string      `json:"sha256"`
+	// Host and RunAs are where it ran (the run's spec): the desk shows
+	// each run with its script sha, host, run user and result.
+	Host    string      `json:"host,omitempty"`
+	RunAs   string      `json:"runAs,omitempty"`
 	Args    []string    `json:"args"`
 	Summary string      `json:"summary"`
 	Created time.Time   `json:"created"`
@@ -289,7 +310,7 @@ type DraftView struct {
 func view(r trust.Request) RunView {
 	v := RunView{ID: r.ID, State: r.State, Summary: r.Reason, Created: r.Created, Decided: r.Decided, Ended: r.Ended, Result: r.Result}
 	if r.Run != nil {
-		v.SHA256, v.Args = r.Run.ScriptSHA256, r.Run.Args
+		v.SHA256, v.Args, v.Host, v.RunAs = r.Run.ScriptSHA256, r.Run.Args, r.Run.Host, r.Run.RunAs
 		if sc, ok := RunScriptBySHA(r.Run.ScriptSHA256); ok {
 			v.Script = sc.Name
 		}
@@ -433,4 +454,58 @@ func (s *Service) Run(ctx context.Context, id string, device []byte) (RunView, e
 		return RunView{}, err
 	}
 	return s.withDraft(ctx, r, device)
+}
+
+// SignedView is a signed item as the desk shows it: a product or release
+// signature (KindSign), or a profile grant (KindGrant).
+type SignedView struct {
+	ID    string      `json:"id"`
+	Kind  string      `json:"kind"` // sign, grant
+	State trust.State `json:"state"`
+	// The sign's (KindSign): the product, its version (a release when
+	// set), the artifact's name and BLAKE2b-512 prehash (the artifact is
+	// named by its hash, never sent), the signing key's id and the
+	// signature (base64 in JSON, once approved).
+	Product   string `json:"product,omitempty"`
+	Version   string `json:"version,omitempty"`
+	File      string `json:"file,omitempty"`
+	Prehash   string `json:"prehash,omitempty"`
+	KeyID     string `json:"keyId,omitempty"`
+	Signature []byte `json:"signature,omitempty"`
+	// The grant's (KindGrant): what was asked and what was approved, and
+	// how long it lasts.
+	Diff    []trust.Change `json:"diff,omitempty"`
+	Granted []trust.Change `json:"granted,omitempty"`
+	Expiry  time.Duration  `json:"expiry,omitempty"`
+	Created time.Time      `json:"created"`
+	Decided time.Time      `json:"decided,omitzero"`
+}
+
+// Signed lists the host's signed items — product and release signatures
+// and profile grants (KindSign, KindGrant), newest first — for the desk.
+func (s *Service) Signed(ctx context.Context) ([]SignedView, error) {
+	var out []SignedView
+	for _, k := range []trust.Kind{trust.KindSign, trust.KindGrant} {
+		rs, err := s.a.List(ctx, trust.Filter{Kind: k})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rs {
+			out = append(out, signedView(r))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Created.After(out[j].Created) })
+	return out, nil
+}
+
+func signedView(r trust.Request) SignedView {
+	v := SignedView{ID: r.ID, Kind: string(r.Kind), State: r.State, Created: r.Created, Decided: r.Decided}
+	switch {
+	case r.Sign != nil:
+		v.Product, v.Version, v.File, v.Prehash = r.Sign.Product, r.Sign.Version, r.Sign.File, r.Sign.Prehash
+		v.KeyID, v.Signature = r.Sign.KeyID, r.Sign.Signature
+	case r.Kind == trust.KindGrant:
+		v.Diff, v.Granted, v.Expiry = r.Diff, r.Granted, r.Expiry
+	}
+	return v
 }
