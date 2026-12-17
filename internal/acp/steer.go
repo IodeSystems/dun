@@ -109,6 +109,10 @@ func (a *Agent) HandleExtensionMethod(ctx context.Context, method string, params
 		return nil, err
 	}
 	if pr.steer { // a user message, not the bridge's own answer
+		if pr.answers != "" {
+			// The answer to the open question: the model has it now.
+			s.steering(&prompt{text: text, steerID: pr.steerID}, steerDelivered, pr.answers, "")
+		}
 		go s.steeringDone(pr)
 	}
 	return map[string]string{"status": "queued"}, nil

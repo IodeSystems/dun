@@ -14,7 +14,7 @@ import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
 import { attachFirst, keptOf, reopened, type Kept } from "./sessions";
 import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTurn, newSession, queuedMeta, type Item, type Note, type PinIssue, type Session } from "./session";
-import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, withState, without, type Queued, type SteerCaps } from "./queue";
+import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, undelivered, withState, without, type Queued, type SteerCaps } from "./queue";
 import * as wm from "./wm";
 import { gwFetch } from "./net";
 import * as timings from "./debug/timings";
@@ -642,6 +642,9 @@ function onNotify(host: string, agent: string, method: string, p: any) {
   if (method === "_dunacp/browser") return onBrowserNote(host, agent, p); // the agent used its browser
   const key = sessionKey(host, agent, p.sessionId);
   if (method === "_dun/agent") return child.onNote(key, p); // a sub-agent's view: live only (agents/child.ts)
+  // Not logged, so not in a replay: what dun says of a queued message is
+  // taken as it comes, a load running or not.
+  if (method === "_dun/steering") return onSteering(key, p);
   // A replay (session/load) is folded in at once when it is answered.
   const replay = replays.get(key);
   if (replay) {
@@ -649,7 +652,6 @@ function onNotify(host: string, agent: string, method: string, p: any) {
     return;
   }
   if (!state.sessions[key]) return;
-  if (method === "_dun/steering") return onSteering(key, p);
   // Another desk closed or deleted it (internal/acpgw/archive.go): this one lets it go too.
   if (method === "_dunacp/session_mark" && (p.archived || p.deleted)) return dropSession(key);
   setSession(key, (s) => applyNotes(s, [{ method, params: p }], Date.now()));
@@ -897,7 +899,12 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
       // changed since) win over session/new's. An open question stays.
       // replacedAt: the log was replaced wholesale (a reattach's windowed
       // replay), so the tile knows to keep the person's view (SessionTile).
-      setSession(key, (s) => ({ ...applyNotes(applyInfo(fresh(), info), notes), queued: s.queued, ask: s.ask, connected: true, pin: undefined, replacedAt: Date.now() }));
+      // What is queued stays, but for what the replay has delivered: the
+      // agent took it while the desk was away (or as the load ran).
+      setSession(key, (s) => {
+        const v = applyNotes(applyInfo(fresh(), info), notes);
+        return { ...v, queued: undelivered(s.queued, v.items), ask: s.ask, connected: true, pin: undefined, replacedAt: Date.now() };
+      });
       asked.delete(key);
       const r = retries.get(key);
       if (r) clearTimeout(r.t);
@@ -913,7 +920,7 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
         const r = retries.get(key);
         if (r) clearTimeout(r.t);
         retries.delete(key);
-        setSession(key, (s) => ({ ...(notes.length ? applyNotes(fresh(), notes) : s), queued: s.queued, connected: false, retry: undefined, pin }));
+        setSession(key, (s) => ({ ...replayed(s, notes.length ? applyNotes(fresh(), notes) : s), connected: false, retry: undefined, pin }));
         return;
       }
       if (meta) {
@@ -922,7 +929,7 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
       }
       // Not the end: the host may be restarting, or the agent slow to come
       // back. Shown as reconnecting, retried; the person can end it.
-      setSession(key, (s) => ({ ...(notes.length ? applyNotes(fresh(), notes) : s), queued: s.queued, connected: false, retry: (e as Error).message }));
+      setSession(key, (s) => ({ ...replayed(s, notes.length ? applyNotes(fresh(), notes) : s), connected: false, retry: (e as Error).message }));
       retryLoad(key);
     }
   } finally {
@@ -1003,6 +1010,12 @@ export async function startSession(host: string, agent: string, cwd: string, how
     layout: placed(st, win.id, how),
   }));
   return sid;
+}
+
+/** A session rebuilt from a replay, with what was queued but for what the
+ *  replay has delivered. */
+function replayed(s: Session, v: Session): Session {
+  return { ...v, queued: undelivered(s.queued, v.items) };
 }
 
 /** What an agent takes in a prompt besides text (its initialize answer). */

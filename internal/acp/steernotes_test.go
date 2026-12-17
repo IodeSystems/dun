@@ -90,3 +90,54 @@ func TestSteeringCaps(t *testing.T) {
 		t.Fatalf("agentCapabilities._meta: %v", res.AgentCapabilities.Meta)
 	}
 }
+
+// steerCall sends a steering message with the client's id, and returns
+// what the bridge sent dund for it.
+func (r *rig) steerCall(t *testing.T, sid sdk.SessionId, text, id string) proto.Command {
+	t.Helper()
+	if _, err := r.cc.CallExtension(context.Background(), methodSteering, map[string]any{
+		"sessionId": sid, "_meta": map[string]any{steerIDKey: id}, "prompt": []map[string]string{{"type": "text", "text": text}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return r.d.next()
+}
+
+// A steering message dund takes while its engine is idle (its turn ended
+// before the message came: the client still saw it running) starts a turn
+// with it, not queued, and dund says no delivered of it: the bridge says
+// delivered, with no call (the input of that turn), then done. Before
+// 2026-12-17 nothing was said, and the client showed it queued for good.
+func TestSteeringIdleIsDelivered(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	r.steerCall(t, sid, "and push it", "q1")
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "and push it"}, &proto.Turn{Kind: "user"}, &proto.Done{})
+	got := r.ed.waitExt(t, 2)
+	if want := noteSteering + ` {"id":"q1","sessionId":"` + string(sid) + `","state":"delivered","text":"and push it"}`; got[0] != want {
+		t.Fatalf("delivered:\n%s\nwant\n%s", got[0], want)
+	}
+	if !strings.Contains(got[1], `"state":"done"`) || !strings.Contains(got[1], `"id":"q1"`) {
+		t.Fatalf("done: %s", got[1])
+	}
+}
+
+// One that answers the question the turn waits on (asked as text) is the
+// model's at once, as that call's result: said delivered with its call.
+func TestSteeringAnswerIsDelivered(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	first := r.prompt(sid, "fix it")
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "fix it"}, &proto.Turn{Kind: "user"}, &proto.Ask{AskID: "a1", CallID: "c9", Question: "Which branch?"})
+	r.barrier()
+	if c := r.steerCall(t, sid, "dev", "q1"); c.Type != "answer" {
+		t.Fatalf("sent %s %+v", c.Type, c.Payload)
+	}
+	got := r.ed.waitExt(t, 1)
+	if want := noteSteering + ` {"callId":"c9","id":"q1","sessionId":"` + string(sid) + `","state":"delivered","text":"dev"}`; got[0] != want {
+		t.Fatalf("delivered:\n%s\nwant\n%s", got[0], want)
+	}
+	r.d.emit(&proto.Done{})
+	waitPrompt(t, first)
+}

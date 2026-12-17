@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -30,6 +31,7 @@ type steerMsg struct{ id, text string }
 
 type slowTurn struct {
 	pending, delivered []steerMsg
+	unsaid             []steerMsg // taken with no delivered said: done at the end
 	cancel             chan struct{}
 }
 
@@ -100,7 +102,10 @@ func (f *fakeSlow) start(id json.RawMessage, sid string, secs int) {
 			}
 		}
 		f.send(map[string]any{"id": id, "result": map[string]any{"stopReason": reason}})
-		for _, m := range t.delivered {
+		f.mu.Lock()
+		said := append(t.delivered, t.unsaid...)
+		f.mu.Unlock()
+		for _, m := range said {
 			f.note(sid, m, "done", map[string]any{"stopReason": reason})
 		}
 		if reason != "cancelled" && len(left) > 0 {
@@ -131,6 +136,24 @@ func (f *fakeSlow) steer(mid json.RawMessage, params json.RawMessage) {
 	m.id, _ = p.Meta[steerIDKey].(string)
 	if len(p.Prompt) > 0 {
 		m.text = p.Prompt[0].Text
+	}
+	if strings.HasPrefix(m.text, "early ") {
+		// dun's events can beat its answer: delivered, then the answer.
+		f.note(p.SessionID, m, "delivered", map[string]any{"callId": "early"})
+		f.update(p.SessionID, "steered: "+m.text+". ")
+		f.send(map[string]any{"id": mid, "result": map[string]any{"status": "queued"}})
+		return
+	}
+	if strings.HasPrefix(m.text, "unsaid ") {
+		// Delivered without saying so (dun's model had it, but its
+		// delivered was never sent): only the turn's done says it.
+		f.send(map[string]any{"id": mid, "result": map[string]any{"status": "queued"}})
+		f.mu.Lock()
+		if t := f.turns[p.SessionID]; t != nil {
+			t.unsaid = append(t.unsaid, m)
+		}
+		f.mu.Unlock()
+		return
 	}
 	f.send(map[string]any{"id": mid, "result": map[string]any{"status": "queued"}})
 	f.mu.Lock()

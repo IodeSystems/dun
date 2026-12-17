@@ -1141,6 +1141,26 @@ usable and Send queues; Stop sits beside it.
   input starts a turn no prompt did: the gateway follows it as a prompt's
   (`_dunacp/prompt_started`, then `_dunacp/prompt_done` on dun's `done`),
   so the desk shows the agent working and Stop works.
+- **A delivered message never stays marked** (Carl 2026-12-17, dun-acp
+  v0.26.0-rc.1: two messages the agent had answered still read "queued",
+  the older last). The causes, each with a test:
+  - a reload (`session/load` on a reconnect) rebuilt the log from the
+    gateway's replay, delivered messages and all, but kept the queue as
+    it was: each was then drawn twice under one React key, the queued row
+    winning, in no set order. Now the queue keeps only what no item
+    carries the id of (`queue.ts` `undelivered`, in `store.ts` `load` and
+    in `SessionTile.tsx`, so a queued row is never drawn beside the item
+    it became); `_dun/steering` (not logged) is heard while a load runs
+    instead of kept for its replay (`queuedrow.test.tsx`);
+  - dun said `delivered` before it answered the request: the gateway, not
+    yet holding the message, dropped it. It now takes it from the request
+    still waiting (`steer.go` `steerPending`);
+  - one whose `delivered` never came is logged at its `done` (dun says
+    done only of a message a turn took);
+  - dun said nothing of one its engine took while idle (the turn had just
+    ended: a turn of its own, not queued) or that answered the question
+    the turn waits on: the bridge says `delivered` of both (docs/acp.md,
+    "Steering").
 - Other desks do not see a desk's held messages, and they last as long
   as the tab.
 - **When it reaches the model**: with dun's next tool round, or at the
