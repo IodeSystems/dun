@@ -12,6 +12,6 @@
 // the graph is agentkit's taskgraph.
 //
 // Not here, by design: the task layer (plan owners, the durable ask
-// store, watches, the running queue, budgets, the folder lock), a sibling
-// to come over this package.
+// store, the running queue, budgets, the folder lock, tasks), its sibling
+// over this package (internal/tasksvc); its ratchet plugs in as Guard.
 package plansvc

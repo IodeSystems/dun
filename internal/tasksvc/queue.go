@@ -1,0 +1,393 @@
+package tasksvc
+
+import (
+	"fmt"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+)
+
+// The running queue (docs/sessions.md "The queue"; Carl 2026-12-16:
+// "collect my obligations on slack, and end up with 16 tasks that need
+// resolving"). Open plans have no cap: an owner asleep is its files, not
+// a process. What is capped is the owners whose agents run at once
+// (plans.running, default 3), over every originator, and one working
+// owner per folder.
+//
+//   - A delivery to an owner with no slot waits in the host's queue for it
+//     (Writer), and the owner waits here (Wait). When a slot frees, the
+//     waiting owners start oldest first (Engines.StartOwner).
+//   - A slot is a running agent (Held: a start takes it, the agent's exit
+//     gives it back). An idle owner (Activity.Idle) gives its slot back at
+//     once when another owner waits, after YieldIdle; with nobody waiting
+//     it runs on until the host's own idle reaper. A paused owner (its
+//     budget) always gives it back once idle.
+//   - One working owner per folder: an owner whose folder has another
+//     owner running waits, unless one of the two works in a git worktree
+//     of its own (--worktree).
+//
+// The person's own word to an owner is never queued: that is the host's
+// (it writes past the Writer).
+
+// DefaultYieldIdle is how long an idle owner waits before it gives its
+// slot to a queued one: the gap between a turn's end and the next one its
+// run or a pending message starts.
+const DefaultYieldIdle = 3 * time.Second
+
+// OwnerNow is one owner as the host sees it now (Feed).
+type OwnerNow struct {
+	ID       string
+	Folder   string
+	Worktree bool // it works in a git worktree of its own
+	Loaded   bool // its agent runs
+	Idle     bool // Activity.Idle: nothing left to do by itself
+	IdleFor  time.Duration
+	Paused   bool // at its budget, or stopped (Budget.Paused)
+}
+
+// Queue is the running slots and the owners waiting for one.
+type Queue struct {
+	Feed    Feed
+	Engines Engines
+	// Running is plans.running now (read at each kick; at least 1).
+	Running func() int
+	// Hold: start and stop nothing now (dund: closing, or an upgrade
+	// pending: the owners wait for the new build). Nil: never.
+	Hold func() bool
+	// YieldIdle is how long an idle owner keeps its slot while another
+	// waits (0: DefaultYieldIdle; tests set NoYieldWait).
+	YieldIdle time.Duration
+	// NoYieldWait: an idle owner yields at once (tests).
+	NoYieldWait bool
+
+	mu       sync.Mutex
+	held     map[string]bool      // owner ids whose agent runs or starts
+	wait     map[string]time.Time // owner ids waiting for a slot, since
+	yielding map[string]bool      // held owners being stopped to give their slot back
+	poke     chan struct{}
+	kick     sync.Mutex // one Kick at a time
+}
+
+func (q *Queue) init() {
+	if q.held == nil {
+		q.held, q.wait, q.yielding = map[string]bool{}, map[string]time.Time{}, map[string]bool{}
+		q.poke = make(chan struct{}, 1)
+	}
+}
+
+// Poke asks Loop to look at the slots again.
+func (q *Queue) Poke() {
+	q.mu.Lock()
+	q.init()
+	p := q.poke
+	q.mu.Unlock()
+	select {
+	case p <- struct{}{}:
+	default:
+	}
+}
+
+// Loop kicks on each Poke until done.
+func (q *Queue) Loop(done <-chan struct{}) {
+	q.mu.Lock()
+	q.init()
+	p := q.poke
+	q.mu.Unlock()
+	for {
+		select {
+		case <-done:
+			return
+		case <-p:
+		}
+		q.Kick()
+	}
+}
+
+// Load marks the owners a restart found waiting, in order (oldest first).
+func (q *Queue) Load(ids []string) {
+	now := time.Now()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.init()
+	for i, id := range ids {
+		q.wait[id] = now.Add(time.Duration(i))
+	}
+}
+
+// Wait marks owner id waiting for a slot, unless it holds one or waits.
+func (q *Queue) Wait(id string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.init()
+	if _, ok := q.wait[id]; !ok && !q.held[id] {
+		q.wait[id] = time.Now()
+	}
+}
+
+// Held notes that owner id's agent started (it holds a slot) or is gone
+// (it gives it back); gone with work still owed (again), it waits again.
+func (q *Queue) Held(id string, on, again bool) {
+	q.mu.Lock()
+	q.init()
+	if on {
+		q.held[id] = true
+		delete(q.wait, id)
+	} else {
+		delete(q.held, id)
+		delete(q.yielding, id)
+		if _, ok := q.wait[id]; again && !ok {
+			q.wait[id] = time.Now()
+		}
+	}
+	q.mu.Unlock()
+	if !on {
+		q.Poke()
+	}
+}
+
+// Forget drops owner id (its session is gone).
+func (q *Queue) Forget(id string) {
+	q.mu.Lock()
+	q.init()
+	delete(q.held, id)
+	delete(q.wait, id)
+	delete(q.yielding, id)
+	q.mu.Unlock()
+	q.Poke()
+}
+
+// Queued reports whether owner id waits for a slot.
+func (q *Queue) Queued(id string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	_, ok := q.wait[id]
+	return ok
+}
+
+// String is the slots, for a test's log.
+func (q *Queue) String() string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return fmt.Sprintf("held %v wait %v yielding %v", q.held, q.wait, q.yielding)
+}
+
+func (q *Queue) running() int {
+	if q.Running == nil {
+		return DefaultRunning
+	}
+	return max(q.Running(), 1)
+}
+
+func (q *Queue) yieldIdle() time.Duration {
+	switch {
+	case q.NoYieldWait:
+		return 0
+	case q.YieldIdle > 0:
+		return q.YieldIdle
+	}
+	return DefaultYieldIdle
+}
+
+// WaitNote is the spawn's word on owner id's run: "" started, else
+// queued and why.
+func (q *Queue) WaitNote(id, folder string) string {
+	q.mu.Lock()
+	_, waits := q.wait[id]
+	n := len(q.held)
+	q.mu.Unlock()
+	if !waits {
+		return ""
+	}
+	if r := q.running(); n >= r {
+		return fmt.Sprintf("It is queued: %d plan owners are running (plans.running %d); it starts when one gives its slot back.", n, r)
+	}
+	return "It is queued: another plan owner works in " + folder + "; it starts when that one's turn is over."
+}
+
+// Decision is one kick's outcome: the owners to start, the ones to stop
+// (yield, with why), and when to look again (0: on the next poke).
+type Decision struct {
+	Start []string
+	Yield map[string]string
+	Later time.Duration
+}
+
+// The yields' reasons.
+const (
+	YieldQueued = "its turn is over: it gives its slot to a queued plan owner"
+	YieldPaused = "paused at its spend budget: an ask waits on you"
+)
+
+// decide is the admission and the yield rule over owners, the maps held
+// (q.mu); the starts are marked held, the yields yielding.
+func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
+	running := q.running()
+	type waiter struct {
+		id    string
+		since time.Time
+	}
+	// An id not among the owners is left as it is: a spawn registered it
+	// since the feed was read (a session forgotten gives its slot back as
+	// its agent exits).
+	var queue []waiter
+	for id, at := range q.wait {
+		if owners[id] != nil {
+			queue = append(queue, waiter{id, at})
+		}
+	}
+	sort.Slice(queue, func(i, j int) bool {
+		if !queue[i].since.Equal(queue[j].since) {
+			return queue[i].since.Before(queue[j].since)
+		}
+		return queue[i].id < queue[j].id
+	})
+	// The folder lock: an owner in its own worktree is exempt, and so is
+	// any owner beside one.
+	busyIn := func(o *OwnerNow) bool {
+		if o.Worktree {
+			return false
+		}
+		for id := range q.held {
+			if h := owners[id]; h != nil && h != o && !h.Worktree && filepath.Clean(h.Folder) == filepath.Clean(o.Folder) {
+				return true
+			}
+		}
+		return false
+	}
+	d := Decision{Yield: map[string]string{}}
+	blocked := false
+	for _, w := range queue {
+		o := owners[w.id]
+		if o.Paused {
+			continue
+		}
+		if len(q.held) >= running || busyIn(o) {
+			blocked = true
+			continue
+		}
+		q.held[w.id] = true
+		delete(q.wait, w.id)
+		d.Start = append(d.Start, w.id)
+	}
+	// The yield rule: an idle owner gives its slot back when one waits; a
+	// paused one always does.
+	idle := q.yieldIdle()
+	for id := range q.held {
+		o := owners[id]
+		if o == nil || !o.Loaded || !o.Idle || (!blocked && !o.Paused) || q.yielding[id] {
+			continue
+		}
+		if o.IdleFor < idle {
+			if left := idle - o.IdleFor; d.Later == 0 || left < d.Later {
+				d.Later = left
+			}
+			continue
+		}
+		q.yielding[id] = true
+		d.Yield[id] = YieldQueued
+		if o.Paused {
+			d.Yield[id] = YieldPaused
+		}
+	}
+	return d
+}
+
+// Kick starts the waiting owners that fit, oldest first, and stops the
+// idle ones whose slot another waits for (and the paused ones, once idle).
+func (q *Queue) Kick() {
+	q.kick.Lock()
+	defer q.kick.Unlock()
+	if q.Hold != nil && q.Hold() {
+		return
+	}
+	owners := map[string]*OwnerNow{}
+	if q.Feed != nil {
+		for _, o := range q.Feed.OwnersNow() {
+			o := o
+			owners[o.ID] = &o
+		}
+	}
+	q.mu.Lock()
+	q.init()
+	d := q.decide(owners)
+	q.mu.Unlock()
+	for _, id := range d.Start {
+		go q.start(id)
+	}
+	for id, why := range d.Yield {
+		go q.Engines.StopOwner(id, why)
+	}
+	if d.Later > 0 {
+		time.AfterFunc(d.Later, q.Poke)
+	}
+}
+
+// start starts an owner given a slot; one that does not start gives it
+// back.
+func (q *Queue) start(id string) {
+	if err := q.Engines.StartOwner(id); err != nil {
+		q.mu.Lock()
+		delete(q.held, id)
+		q.mu.Unlock()
+		q.Poke()
+	}
+}
+
+// Activity is what an owner's events say of its work, for the idle rule:
+// noted by the host as they come (its event feed).
+type Activity struct {
+	// UntilOn: its agent said its /until run is under way and not paused
+	// (it starts its next turn itself).
+	UntilOn bool
+	// UserPending: a message was written and no turn has ended since
+	// (sawWork: one began).
+	UserPending, sawWork bool
+}
+
+// Wrote notes a message written to the agent (before the write: its turn
+// may begin before the write returns); ok false: the write failed.
+func (a *Activity) Wrote(ok bool) {
+	if ok {
+		a.UserPending, a.sawWork = true, false
+	} else {
+		a.UserPending = false
+	}
+}
+
+// Work notes a turn beginning (true) or ending (false): a turn that began
+// after a message and then ended has read it.
+func (a *Activity) Work(working bool) {
+	switch {
+	case working && a.UserPending:
+		a.sawWork = true
+	case !working && a.sawWork:
+		a.UserPending, a.sawWork = false, false
+	}
+}
+
+// Until notes the agent's /until run: under way and not paused, or not.
+func (a *Activity) Until(running, paused bool) { a.UntilOn = running && !paused }
+
+// Reset is the agent gone.
+func (a *Activity) Reset() { *a = Activity{} }
+
+// IdleInputs are the host's own facts for the idle rule.
+type IdleInputs struct {
+	// Occupied: a turn, a question, a job or a sub-agent is under way.
+	Occupied bool
+	// Flushing: its queued commands are being delivered; Queued: how many
+	// wait. Tripping: its budget tripped and its run is not yet off.
+	Flushing, Tripping bool
+	Queued             int
+	Paused             bool
+}
+
+// Idle is the idle rule: an owner has nothing left to do by itself when
+// no turn, question, job or sub-agent is under way, no message it was
+// sent is unread, nothing waits to reach it, and no /until run is under
+// way (it is blocked on someone, done, or its run stopped) or it is
+// paused.
+func (a Activity) Idle(in IdleInputs) bool {
+	return !in.Occupied && !a.UserPending && !in.Flushing && !in.Tripping && in.Queued == 0 && (!a.UntilOn || in.Paused)
+}
