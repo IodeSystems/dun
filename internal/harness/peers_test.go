@@ -23,8 +23,8 @@ func (f *fakePeers) Send(_ context.Context, to, text string, wake bool) (PeerSen
 	return PeerSent{ID: "20261021-222836", Name: "dun:222836", Started: wake}, nil
 }
 
-// Busy: the message is lifted into the next tool result, labelled as a peer,
-// and frees a waiting exec the way a typed message does.
+// Busy: the message is lifted into the next tool result, in dun's envelope
+// naming the sender, and frees a waiting exec the way a typed message does.
 func TestPeerMessage_BusyLiftsAndFreesAWait(t *testing.T) {
 	h := testHarness(t)
 	wait := h.userWaiting()
@@ -35,7 +35,7 @@ func TestPeerMessage_BusyLiftsAndFreesAWait(t *testing.T) {
 		t.Fatal("a peer message must free a wait")
 	}
 	out := h.liftQueued("tool output")
-	for _, want := range []string{"tool output", "[peer] [dun msg from raglit:230000 (session 20261021-230000)] is the index rebuilt?",
+	for _, want := range []string{"tool output", "[dun] message from raglit:230000 (session 20261021-230000)\nis the index rebuilt?",
 		"not from your user", `dun_msg(to:"20261021-230000")`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
@@ -60,8 +60,9 @@ func TestPeerMessage_IdleWakeStartsATurn(t *testing.T) {
 	}
 }
 
-// wake:false: nothing wakes, nothing is pending, no wait is freed — it
-// rides the next turn that runs anyway.
+// wake:false: nothing wakes and nothing is pending — it rides the next turn
+// that runs anyway. A wait already started is freed (a running turn reads
+// every notice at its next boundary), and a later one is not cut short.
 func TestPeerMessage_NoWakeWaitsForTheNextTurn(t *testing.T) {
 	h := testHarness(t)
 	wait := h.userWaiting()
@@ -69,8 +70,16 @@ func TestPeerMessage_NoWakeWaitsForTheNextTurn(t *testing.T) {
 	select {
 	case <-h.Wake():
 		t.Fatal("woken")
+	default:
+	}
+	select {
 	case <-wait:
-		t.Fatal("wait freed")
+	default:
+		t.Fatal("a wait already started was not freed")
+	}
+	select {
+	case <-h.userWaiting():
+		t.Fatal("a quiet notice cut a new wait short")
 	default:
 	}
 	if h.Pending() != 0 || h.Queued() != 0 {
@@ -89,7 +98,7 @@ func TestServiceNotice_QueuedAsDunsAndWakes(t *testing.T) {
 	h.noteMu.Lock()
 	q := append([]queued(nil), h.queue...)
 	h.noteMu.Unlock()
-	if len(q) != 1 || q[0].kind != queuedService || q[0].policy().prefix != "[dun] " || !q[0].policy().causesTurn {
+	if len(q) != 1 || q[0].kind != queuedNotice || q[0].text != "[dun] dun is about to be upgraded" || !q[0].policy().causesTurn {
 		t.Fatalf("queued: %+v", q)
 	}
 	select {
@@ -107,7 +116,7 @@ func TestServiceNoticeQuiet_QueuedAndWakesNothing(t *testing.T) {
 	h.noteMu.Lock()
 	q := append([]queued(nil), h.queue...)
 	h.noteMu.Unlock()
-	if len(q) != 1 || q[0].kind != queuedServiceQuiet || q[0].policy().prefix != "[dun] " || q[0].policy().causesTurn {
+	if len(q) != 1 || q[0].kind != queuedNoticeQuiet || q[0].text != "[dun] dun is about to be upgraded" || q[0].policy().causesTurn {
 		t.Fatalf("queued: %+v", q)
 	}
 	select {

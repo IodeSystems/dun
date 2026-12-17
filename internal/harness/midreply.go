@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/agent"
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // midreply.go — the person's words mid-turn are answered first (USER
@@ -114,7 +115,7 @@ func (h *Harness) midRound(calls int) {
 	if nudge && h.nudgeOn(nudgeMidTurn) {
 		h.fired(nudgeMidTurn)
 		h.noteMu.Lock()
-		h.queue = append(h.queue, queued{kind: queuedServiceQuiet, text: midTurnNudge, key: midTurnKey, turnScoped: true})
+		h.queue = append(h.queue, queued{kind: queuedNoticeQuiet, text: plansvc.NoticeMark + midTurnNudge, key: midTurnKey, turnScoped: true})
 		h.noteMu.Unlock()
 	}
 }

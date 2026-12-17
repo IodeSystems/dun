@@ -9218,7 +9218,7 @@ action.
 - **Wake is a field** (`Notice.Wake`): an answer, a need met or lost, a
   contract change of a step it works, a budget event wake; the rest waits
   for the next turn and starts none.
-- **Merged while queued** (`plansvc.Inbox`; the engine's `PlanNotice`):
+- **Merged while queued** (`plansvc.Inbox`; the engine's inbox, below):
   one message at a turn's end or a wake, never one per event. dund sends
   them as one service notice (quiet unless one needs action) instead of a
   scheduler entry each.
@@ -9226,6 +9226,61 @@ action.
   now yours`, `nothing is ready`, `can go to sub-agents`): they are the
   engine's word to its own model about its turn, not a notice of another's
   change.
+
+## One inbox a session (Carl 2026-12-17)
+
+Carl's simplification pass: there were about five ways to tell a session
+something — plantell's tell of a child (a person's message, so the child
+was nudged to "reply to the person"), `PlanNotice` (merged, `[dun]`),
+`PeerMessage` (`[peer] [dun msg from …]`, its own kinds), `ServiceNotice`
+(`[dun]`, its own kinds, sniffing a plan notice to hand to `PlanNotice`),
+and the person's mid-turn message / `_session/steering`. Now one inbox,
+the engine's buffer (`internal/harness/inbox.go`), one entry for dun's
+word (`Harness.Tell`), one envelope, one record.
+
+- **Every sender writes into it.** dun's notices go through `Tell` (a
+  `plansvc.Notice`) or its written-out form (`ServiceNotice`,
+  `ServiceNoticeQuiet`, `PeerMessage`): a plan's change, a running child's
+  step changed (`TurnGate.Notice`, under the gate's lock as `Offer`), a
+  peer's `dun_msg`, dund's word on the service and its plans. The person's
+  words — typed, steered, or a `/schedule` firing — enter through the gate
+  (`SayAs`) into the same buffer.
+- **Read at the boundaries only**: the next tool result of a running turn
+  (`liftQueued`), or the start of the next turn (`prepareTurn`). A tool
+  that waits is freed by any notice (the boundary comes now); only one that
+  needs action, or the person's message, keeps a later wait from starting.
+- **One envelope**: `[dun] <plan> step N: <event> by <who>`, or for no plan
+  `[dun] <event> by <who>` — a peer's is `[dun] message from <name>
+  (session <id>)`, the text, and that it is not the user's. The queued
+  item's text is the envelope itself, so it reads the same lifted into a
+  result, flushed at a turn's end, or carried silently into the next turn.
+- **Coalesced while queued**: dun's notices not yet read are one item, a
+  repeat of the last left out; the item wakes if any of them does
+  (`Notice.Wake`). The session log records it once: in the tool result that
+  carried it, or as one notification entry. The TUI splits such an entry
+  back into its notices on replay (a peer's is still a message box).
+- **A child is told into its inbox, not as its person.** A plan tell used
+  to be the child's next user message; it now is a notice in its inbox:
+  coalesced, `[dun]`, a turn for it only when it needs action. The child's
+  work loop runs a turn for a waking notice as it does for a message
+  (`wakeQueued`). An idle child is not told (it has reported), as before.
+- **Kept separate**:
+  - *The person's words* (typed, steered, scheduled) are a user message of
+    their own after the round's results, never inside the envelope: a
+    model reads text inside a tool result as the machinery's and kept
+    calling tools (midreply.go, USER 2026-11-18). A scheduled firing stays
+    the person's message, `[scheduled …]`: it is the person's word, set
+    earlier, and clients mark it by that prefix.
+  - *Background jobs and asides* (`Notify`, `Aside`) share the buffer and
+    the boundaries but keep their labels: they are the session's own
+    machinery, not a sender's word.
+  - *Hosts with no engine to hold it*: dund keeps a session's notices while
+    its engine is not running (`plansvc.Inbox`), and sends them as one
+    service notice when it is; the gateway keeps them for an external ACP
+    agent, whose only boundary dun controls is the prompt. Both deliver into
+    this inbox or the agent's next prompt; neither is a second envelope.
+  - *`dun_msg`'s owner scoping* stays in dund (`peer.go`): it decides who
+    may send; the inbox only receives.
 
 ## Watches and living artifacts: one piece, scripted or raw (Carl 2026-12-17)
 

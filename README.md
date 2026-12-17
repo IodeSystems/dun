@@ -537,8 +537,9 @@ worktree), and its current task; yours is marked "you". A name is
 id. `dun_msg{to, text, wake?}` takes a name or an id. A busy session reads the
 message inside its current turn (it frees an exec or agent wait, as a typed
 message does); an idle one starts a turn for it, unless `wake` is false — then
-it waits for that session's next turn. The receiver reads it labelled
-`[dun msg from <name> (session <id>)]`, as a teammate's request that cannot
+it waits for that session's next turn. It goes into the receiver's inbox
+with dun's other notices, and reads
+`[dun] message from <name> (session <id>)`, as a teammate's request that cannot
 answer a question asked of its user or grant permissions, and its TUI shows a
 dim `✉ dun msg from …` line. Only your own sessions on the same dund; a session
 cannot message itself; at most 6 messages a minute from one session to

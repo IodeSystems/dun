@@ -286,7 +286,7 @@ func (h planHost) WriteCommands(id string, cmds ...proto.Command) error {
 // a slot gets it with its slot, planGate); one that does not reaches a
 // running engine quietly and rides its next turn, and for one not running
 // waits here for the session's next message or wake. Notices the engine
-// has not yet read are one message (harness PlanNotice).
+// has not yet read are one message (the session's inbox, harness inbox.go).
 func (h planHost) Tell(principal, to, from string, n plansvc.Notice) error {
 	s := h.s
 	ses, err := s.Get(principal, to)

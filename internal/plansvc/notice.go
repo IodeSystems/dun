@@ -47,7 +47,9 @@ type Notice struct {
 	To string
 }
 
-// Head is the envelope's line: "[dun] <plan> step N: <event> by <who>".
+// Head is the envelope's line: "[dun] <plan> step N: <event> by <who>",
+// or "[dun] <event> by <who>" for a notice of no plan (a peer's message, dund
+// about the service: the session's inbox, docs/sessions.md "The inbox").
 func (n Notice) Head() string {
 	var b strings.Builder
 	b.WriteString(NoticeMark)
@@ -58,7 +60,10 @@ func (n Notice) Head() string {
 		}
 		b.WriteString("step " + n.Step)
 	}
-	b.WriteString(": " + n.Event)
+	if n.Plan != "" || n.Step != "" {
+		b.WriteString(": ")
+	}
+	b.WriteString(n.Event)
 	if n.By != "" {
 		b.WriteString(" by " + n.By)
 	}

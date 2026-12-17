@@ -1114,7 +1114,7 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 		if err != nil { // only what came in since the failed turn began
 			return news != mark
 		}
-		return len(h.QueuedUser()) > 0 || autos < autoContinues
+		return h.wakeQueued() || autos < autoContinues
 	}
 	keep := func(next agent.TurnResult, nerr error) {
 		if err = nerr; err == nil && strings.TrimSpace(next.Reply) != "" {
@@ -1128,7 +1128,7 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 			continue
 		}
 		if queued(g.News()) {
-			if len(h.QueuedUser()) == 0 {
+			if !h.wakeQueued() {
 				autos++
 			}
 			mark = g.News()
@@ -1168,7 +1168,7 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 			keep(s.ask(ctx, h, m))
 			continue
 		}
-		if len(h.QueuedUser()) > 0 {
+		if h.wakeQueued() {
 			g.Begin()
 			mark = g.News()
 			keep(h.Continue(ctx))
@@ -1178,7 +1178,7 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 			if g.Settle(queued) {
 				break
 			}
-			if len(h.QueuedUser()) == 0 {
+			if !h.wakeQueued() {
 				autos++
 			}
 			g.Begin()
@@ -1187,7 +1187,7 @@ func (s *subAgent) work(ctx context.Context, h *Harness, first UserInput) (agent
 			continue
 		}
 		if hung := h.jobsAllStuck(); hung != "" {
-			if g.Settle(func(uint64) bool { return len(h.QueuedUser()) > 0 }) {
+			if g.Settle(func(uint64) bool { return h.wakeQueued() }) {
 				s.setJobsLeft(hung)
 				break
 			}

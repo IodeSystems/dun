@@ -10,6 +10,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -81,17 +82,21 @@ func Test_RunningChildToldOfStepChange(t *testing.T) {
 			t.Errorf("no %q in the child's second round:\n%s", want, got)
 		}
 	}
+	// Into its inbox as dun's notice, not as its person's message.
+	if !strings.Contains(got, "[dun] ") || strings.Contains(got, midTurnNudge) {
+		t.Errorf("the child's tell is not dun's notice:\n%s", got)
+	}
 	if n := strings.Count(got, "changed while you work it"); n != 1 {
 		t.Errorf("%d tells, want 1 (none for the child's own edit)", n)
 	}
 	// The main session heard the child's edit, as news: no turn of its own.
-	if q, ok := queuedNotice(h); !ok || q.kind != queuedServiceQuiet || !strings.Contains(q.text, "step 1: changed by child 1") {
+	if q, ok := inboxNotice(h); !ok || q.kind != queuedNoticeQuiet || !strings.Contains(q.text, "step 1: changed by child 1") {
 		t.Errorf("the main session's notice: %+v %v", q, ok)
 	}
 }
 
-// queuedNotice is h's queued plan notice (PlanNotice).
-func queuedNotice(h *Harness) (queued, bool) {
+// inboxNotice is h's queued notices, as one item (inbox.go).
+func inboxNotice(h *Harness) (queued, bool) {
 	h.noteMu.Lock()
 	defer h.noteMu.Unlock()
 	for _, q := range h.queue {
@@ -102,19 +107,23 @@ func queuedNotice(h *Harness) (queued, bool) {
 	return queued{}, false
 }
 
-// Notices not yet read are one message; one that needs action makes it
-// wake the session, and an informational one alone does not.
-func Test_PlanNoticeMerges(t *testing.T) {
+// Notices not yet read are one message, whoever sent them; one that needs
+// action makes it wake the session, and an informational one alone does
+// not; one identical to the last is left out.
+func Test_InboxCoalesces(t *testing.T) {
 	h, _ := harness(t)
-	h.PlanNotice("[dun] p step 2: changed by you", false)
+	h.Tell(plansvc.Notice{Plan: "p", Step: "2", Event: "changed", By: "you"})
 	select {
 	case <-h.Wake():
 		t.Fatal("an informational notice woke the session")
 	default:
 	}
 	h.ServiceNotice("[dun] p step 3: need met by q") // dund's, a wake
-	q, ok := queuedNotice(h)
-	if !ok || q.kind != queuedService || q.text != "p step 2: changed by you\n\n[dun] p step 3: need met by q" {
+	h.ServiceNotice("[dun] p step 3: need met by q") // the same again
+	h.PeerMessage("s1", "api:1", "ping", false)
+	q, ok := inboxNotice(h)
+	want := "[dun] p step 2: changed by you\n\n[dun] p step 3: need met by q\n\n[dun] message from api:1 (session s1)\nping\n"
+	if !ok || q.kind != queuedNotice || !strings.HasPrefix(q.text, want) {
 		t.Fatalf("merged: %+v", q)
 	}
 	select {
