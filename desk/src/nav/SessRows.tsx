@@ -28,7 +28,7 @@ export interface RowUi {
   renaming?: string | null; // the row whose name is a field (Rename…)
 }
 
-export type AskKind = "remove" | "close" | "delete";
+export type AskKind = "remove" | "close" | "delete" | "restart";
 
 let ui: RowUi = { ask: null, swiped: null, menu: null };
 const subs = new Set<() => void>();
@@ -68,8 +68,8 @@ export function removeFromList(n: NavSession) {
   store.releaseSessions([n.key]);
 }
 
-/** Asks in n's row: Close… (a reason) or Delete… (a confirm). */
-export function askIn(n: NavSession, kind: "close" | "delete") {
+/** Asks in n's row: Close… (a reason), Delete… or Restart engine… (a confirm). */
+export function askIn(n: NavSession, kind: "close" | "delete" | "restart") {
   setUi({ swiped: null, menu: null, ask: { key: n.key, kind } });
   if (!store.get().sidenav && !store.get().phone) store.set({ sidenav: true });
 }
@@ -313,10 +313,46 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree }: { n: NavSess
 /** The confirm text of Delete… (docs/dun-acp.md "Closing, archiving and deleting sessions"). */
 export const DELETE_TEXT = "Deletes the gateway's log, name, loop and archive of it, for good. The agent's own files (Claude Code's transcripts, dun's session files) stay.";
 
-/** The question in a row: Close… (a reason), Delete… (a confirm), or Remove while it works or waits. */
+/** The confirm text of Restart engine… (docs/dun-acp.md "Restarting a session's engine"). */
+export const RESTART_TEXT = "Stops this session's engine and starts it again; the conversation is kept, an open question is asked again.";
+
+/** Restart engine…'s confirm: Cancel on the left, Restart on the right; a refusal stays, in the host's words. */
+function RestartAsk({ n, cancel }: { n: NavSession; cancel: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    const e = await store.restartEngine(n.key, n.held ? undefined : n.s);
+    setBusy(false);
+    if (e) setErr(e);
+    else cancel();
+  };
+  return (
+    <div className="navAsk" role="group" aria-label={`Restart the engine of ${n.title}?`}>
+      <p className="navAskQ">{RESTART_TEXT}</p>
+      {err && (
+        <p className="navAskErr" role="alert">
+          {err}
+        </p>
+      )}
+      <div className="navAskBtns">
+        <button type="button" disabled={busy} onClick={cancel}>
+          Cancel
+        </button>
+        <button type="button" className="primary" disabled={busy} onClick={() => void go()} autoFocus>
+          {busy ? "Restarting…" : "Restart"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The question in a row: Close… (a reason), Delete… (a confirm), Restart engine…, or Remove while it works or waits. */
 function RowAsk({ n, kind }: { n: NavSession; kind: AskKind }) {
   const [busy, setBusy] = useState(false);
   const cancel = () => setUi({ ask: null });
+  if (kind === "restart") return <RestartAsk n={n} cancel={cancel} />;
   if (kind === "close") {
     return (
       <div className="navAsk" role="group" aria-label={`Close ${n.title}`}>
@@ -490,6 +526,7 @@ export function SessMenu({ sessions, onOpen }: { sessions: NavSession[]; onOpen:
     ...(n.held ? [{ label: "Remove from list", run: pick(() => removeFromList(n)) }] : []),
     ...(n.held && n.s.loop ? [{ label: "Stop loop", run: pick(() => void store.stopLoop(n.key)) }] : []),
     { label: "Rename…", run: pick(() => setUi({ renaming: n.key })) },
+    ...(store.onDun(n.s) ? [{ label: "Restart engine…", run: pick(() => askIn(n, "restart")) }] : []),
     { label: "Close…", run: pick(() => askIn(n, "close")) },
     { label: "Delete…", run: pick(() => askIn(n, "delete")), danger: true },
   ];

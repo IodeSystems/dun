@@ -36,6 +36,31 @@ type fakeSpawner struct {
 	// started with --resume (dund's own starts on a registered session:
 	// plan owners in the plan tests).
 	live, most atomic.Int64
+	// pending is the question each session's engine left open when it
+	// stopped ("replayask"), by session id: as the harness's
+	// <session>.pending.json, which the next engine asks again with the
+	// same ask id (harness replay.go).
+	pending map[string]string
+}
+
+// pendingAsk is session id's open replayable question, "" for none.
+func (f *fakeSpawner) pendingAsk(id string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pending[id]
+}
+
+func (f *fakeSpawner) setPending(id, ask string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pending == nil {
+		f.pending = map[string]string{}
+	}
+	if ask == "" {
+		delete(f.pending, id)
+		return
+	}
+	f.pending[id] = ask
 }
 
 func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
@@ -115,6 +140,14 @@ func (e *fakeEngine) run(id string) {
 	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready, HostsAgents: true})
 	sc := bufio.NewScanner(e.in)
 	slow, asking := false, false
+	hang := false // "hang": it ignores the stop command, as a wedged engine
+	replayAsk := ""
+	if a := e.sp.pendingAsk(id); a != "" { // asked again, as the harness's Replay does
+		e.sp.record("reasked " + id + ": " + a)
+		e.emit(enc, &proto.Turn{Kind: "continue"})
+		e.emit(enc, &proto.Ask{AskID: a, Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
+		slow, asking, replayAsk = true, true, a
+	}
 	for sc.Scan() {
 		var c proto.Command
 		if json.Unmarshal(sc.Bytes(), &c) != nil {
@@ -235,6 +268,19 @@ func (e *fakeEngine) run(id string) {
 					e.emit(enc, &proto.Done{})
 				}
 				continue
+			case "hang": // a turn whose engine no longer heeds the stop command
+				e.emit(enc, &proto.UserEcho{Content: p.Content})
+				e.emit(enc, &proto.Turn{Kind: "user"})
+				slow, hang = true, true
+				continue
+			case "replayask": // ask_user in a replayable call: a stop suspends it (harness replay.go)
+				e.emit(enc, &proto.UserEcho{Content: p.Content})
+				e.emit(enc, &proto.Turn{Kind: "user"})
+				replayAsk = "ask-" + id
+				e.sp.setPending(id, replayAsk)
+				e.emit(enc, &proto.Ask{AskID: replayAsk, Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
+				slow, asking = true, true
+				continue
 			case "ask": // a turn that asks the user (ask_user) and waits for the answer
 				e.emit(enc, &proto.UserEcho{Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
@@ -256,6 +302,10 @@ func (e *fakeEngine) run(id string) {
 			e.sp.record("answer " + id + ": " + p.Value)
 			if asking {
 				asking, slow = false, false
+				if replayAsk != "" {
+					e.sp.setPending(id, "")
+					replayAsk = ""
+				}
 				e.emit(enc, &proto.Answered{Value: p.Value})
 				e.emit(enc, &proto.Done{})
 			}
@@ -310,6 +360,10 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Done{Reason: "interrupted"})
 			}
 		case *proto.Stop:
+			e.sp.record("stop " + id)
+			if hang {
+				continue
+			}
 			e.emit(enc, &proto.Exit{Reason: "stopped"})
 			return
 		}
@@ -330,4 +384,7 @@ func (e *fakeEngine) end() {
 func (e *fakeEngine) Stdin() io.Writer  { return e.stdin }
 func (e *fakeEngine) Stdout() io.Reader { return e.stdoutR }
 func (e *fakeEngine) Wait() error       { <-e.done; return nil }
-func (e *fakeEngine) Kill()             { e.end() }
+func (e *fakeEngine) Kill() {
+	e.sp.record("kill")
+	e.end()
+}

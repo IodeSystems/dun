@@ -693,6 +693,101 @@ func (s *Service) Restart(principal, id string, args []string) error {
 	return ses.ensureRunning()
 }
 
+// RestartEngine stops a session's engine and starts it again at once, on
+// the same flags and conversation (proto.RestartEngine): the way out of a
+// wedged turn (Carl 2026-12-17). The stop is the engine's own (session.stop:
+// its stop command, then a kill after stopGrace), so a question open in a
+// replayable call is suspended and the new engine asks it again, with the
+// same ask id (harness replay.go). Whatever else runs is ended: the person
+// asked. Clients stay attached: the log is the session's, and the new
+// engine's history comes with HistoryRestart. A sub-agent's session runs
+// in its parent's engine and is refused.
+func (s *Service) RestartEngine(principal, id string) error {
+	ses, err := s.Get(principal, id)
+	if err != nil {
+		return fmt.Errorf("session %s: %w", id, err)
+	}
+	if ses.host != nil {
+		return fmt.Errorf("session %s is a sub-agent of session %s and runs in its engine: restart %s", id, ses.host.id, ses.host.id)
+	}
+	ses.actMu.Lock()
+	if ses.moving {
+		ses.actMu.Unlock()
+		return errors.New("this session's engine is being restarted already")
+	}
+	ses.moving = true
+	ses.actMu.Unlock()
+	ses.personEnded(proto.NewCommand("", &proto.Stop{})) // nothing continues the cut turn
+	if err := ses.moveEngine("restarted (asked)"); err != nil {
+		return fmt.Errorf("the engine stopped but did not start again: %w; the next message starts it", err)
+	}
+	return nil
+}
+
+// StopEngine stops a session's engine (proto.Stop from `dun session <id>
+// stop`): the conversation is kept, an open replayable question is
+// suspended and asked again when it next starts. A sub-agent's session is
+// refused, as RestartEngine refuses it.
+func (s *Service) StopEngine(principal, id string) error {
+	ses, err := s.Get(principal, id)
+	if err != nil {
+		return fmt.Errorf("session %s: %w", id, err)
+	}
+	if ses.host != nil {
+		return fmt.Errorf("session %s is a sub-agent of session %s and runs in its engine: stop %s", id, ses.host.id, ses.host.id)
+	}
+	ses.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: "stopped (asked)"}))
+	return s.Stop(principal, id)
+}
+
+// PruneEngines stops every engine of principal's sessions that nothing
+// needs running (session.needs: no client following it, no turn, question,
+// job or sub-agent, no /until run, no scheduled message, no plan it owns,
+// not persist), and returns them; dry: only returns them. workspace, when
+// set, limits it to that folder's sessions, ids (when any) to those. A
+// busy session is never touched (`dun sessions stop --idle`).
+func (s *Service) PruneEngines(principal, workspace string, ids []string, dry bool) []proto.PrunedEngine {
+	var out []proto.PrunedEngine
+	for _, ses := range s.all() {
+		if !ses.isMember(principal) || ses.host != nil {
+			continue
+		}
+		if len(ids) > 0 && !slices.Contains(ids, ses.id) {
+			continue
+		}
+		if workspace != "" && filepath.Clean(ses.workspace) != filepath.Clean(workspace) {
+			continue
+		}
+		ses.mu.Lock()
+		running := ses.running
+		ses.mu.Unlock()
+		if !running || !ses.unneeded() {
+			continue
+		}
+		ses.actMu.Lock()
+		last := ses.lastActive
+		ses.actMu.Unlock()
+		out = append(out, proto.PrunedEngine{ID: ses.id, Workspace: ses.workspace, LastActive: rfc3339(last)})
+	}
+	slices.SortFunc(out, func(a, b proto.PrunedEngine) int { return strings.Compare(a.ID, b.ID) })
+	if dry {
+		return out
+	}
+	kept := out[:0]
+	for _, p := range out {
+		ses, err := s.Get(principal, p.ID)
+		// Looked at again: a client may have come, or a turn begun, since.
+		if err != nil || !ses.unneeded() {
+			continue
+		}
+		ses.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: "pruned: idle, and no client follows it"}))
+		ses.stop()
+		s.dropIfEmpty(ses)
+		kept = append(kept, p)
+	}
+	return kept
+}
+
 // MoveEngine restarts a session's engine on its flags and conversation so
 // it runs the build dund starts engines on (proto.MoveEngine). An engine
 // something holds is not moved unless force: the error names what holds it,
@@ -715,6 +810,7 @@ func (s *Service) MoveEngine(principal, id string, force bool) error {
 			// (live), only what holds it.
 			ses.stale, ses.live = why, true
 		}
+		ses.staleAuto = false // asked: it moves, followed or not
 		ses.actMu.Unlock()
 		return fmt.Errorf("this session's engine is busy (%s): it moves when they finish; /upgrade now --force ends them and moves now",
 			strings.Join(held, ", "))

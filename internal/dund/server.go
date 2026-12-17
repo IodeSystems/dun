@@ -564,6 +564,14 @@ func (c *conn) handle(cmd proto.Command) {
 		go func() { c.ack(cmd, cmd.Session, svc.SwitchSandbox(c.who, cmd.Session, p.Sandbox)) }()
 	case *proto.MoveEngine:
 		go func() { c.ack(cmd, cmd.Session, svc.MoveEngine(c.who, cmd.Session, p.Force)) }()
+	case *proto.RestartEngine:
+		go func() { c.ack(cmd, cmd.Session, svc.RestartEngine(c.who, cmd.Session)) }()
+	case *proto.StopEngine:
+		go func() { c.ack(cmd, cmd.Session, svc.StopEngine(c.who, cmd.Session)) }()
+	case *proto.PruneEngines:
+		go func() { // each stop waits for its engine
+			c.reply(cmd, "", &proto.PrunedEngines{Engines: svc.PruneEngines(c.who, p.Workspace, p.IDs, p.DryRun), DryRun: p.DryRun})
+		}()
 	case *proto.Forget:
 		go func() { c.ack(cmd, cmd.Session, svc.Forget(c.who, cmd.Session)) }()
 	case *proto.DeleteEmpty:

@@ -166,6 +166,15 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "sessions" {
 		os.Exit(sessionsCmd(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// `dun prune`: the session archive, deleted (sessionsact.go).
+	if len(os.Args) > 1 && os.Args[1] == "prune" {
+		e, err := defaultActEnv(os.Stdout, os.Stderr)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "dun prune:", err)
+			os.Exit(1)
+		}
+		os.Exit(pruneCmd(os.Args[2:], e))
+	}
 	// `dun msg`: message sessions and listen for messages from a shell (msgcmd.go).
 	if len(os.Args) > 1 && os.Args[1] == "msg" {
 		os.Exit(msgCmd(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))

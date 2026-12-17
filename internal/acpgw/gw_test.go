@@ -52,6 +52,10 @@ func TestMain(m *testing.M) {
 			fakeDunSessions() // dundsessions_test.go
 			return
 		}
+		if len(os.Args) > 1 && os.Args[1] == "session" {
+			fakeDunSession() // restartengine_test.go
+			return
+		}
 		if v == "die" {
 			os.Exit(2) // before answering initialize
 		}

@@ -6,12 +6,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/term"
 
+	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/sesslist"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/internal/tui"
@@ -41,8 +43,8 @@ prompts, last event, llm, edit, last request.
   --workspace DIR  another workspace than the current directory
 
 Status: busy (a turn runs), asking (a question or approval waits for
-you), idle — dund holds a live engine; stopped (dund knows the session, no
-engine), saved (a file only; every session when dund is down). Age is the
+you), running (its engine runs, idle) — an engine runs it; saved (no
+engine: it starts when you open it). Age is the
 last activity. Clients are the ones attached (tui, acp and the editor's
 name, headless). Pending is the editor prompts waiting for their answer and
 the oldest's age; last event is the engine's last event and its age.
@@ -53,6 +55,16 @@ last answered; edit is the last file a write, edit, move or delete named
 from the end of the transcript, "-" when it holds none; each column shows
 when a row has it and the terminal leaves the request room. The request is the
 last thing you asked, cut to the terminal width.
+
+The last line counts this folder's sessions and every folder's, with the
+engines running and what they do.
+
+Acting on sessions (dun sessions stop --help):
+  dun sessions stop <sel>|--idle|--here|--all [--prune|--archive]
+  dun sessions prune|archive [sel]     delete or archive saved sessions
+  dun sessions restore <id>            bring an archived one back
+  dun session <sel> restart|stop       one session's engine
+  dun prune                            delete the archive
 
 dun --sessions is the same as dun sessions.`
 
@@ -71,6 +83,14 @@ type sessionsOpts struct {
 }
 
 func sessionsCmd(args []string, out, errw io.Writer) int {
+	if len(args) > 0 && slices.Contains([]string{"stop", "prune", "archive", "restore"}, args[0]) {
+		e, err := defaultActEnv(out, errw)
+		if err != nil {
+			fmt.Fprintln(errw, "dun sessions:", err)
+			return 1
+		}
+		return sessionsActCmd(args[0], args[1:], e)
+	}
 	o := sessionsOpts{n: sessionsDefaultN}
 	ws := "."
 	for i := 0; i < len(args); i++ {
@@ -130,6 +150,9 @@ func sessionsRun(o sessionsOpts, out, errw io.Writer) int {
 	if o.now.IsZero() {
 		o.now = time.Now()
 	}
+	// dund's list once: the rows and the footer both read it.
+	list, listErr := o.dund()
+	o.dund = func() ([]proto.SessionSummary, error) { return list, listErr }
 	rows, total, dundUp := sesslist.Collect(sesslist.Opts{WS: o.ws, All: o.all, N: o.n, Dund: o.dund, Now: o.now})
 	if o.json {
 		if rows == nil {
@@ -147,14 +170,87 @@ func sessionsRun(o sessionsOpts, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "dun sessions: dund is not running; every session shows as saved")
 	}
 	if len(rows) == 0 {
-		fmt.Fprintln(errw, "dun: no saved sessions for this workspace")
-		return 0
+		fmt.Fprintln(out, "no sessions in this folder")
+	} else {
+		if o.width == 0 {
+			o.width = sessionsWidth(out)
+		}
+		renderSessions(out, rows, total, o)
 	}
-	if o.width == 0 {
-		o.width = sessionsWidth(out)
-	}
-	renderSessions(out, rows, total, o)
+	fmt.Fprintln(out, sessionsFooter(o, total, list))
 	return 0
+}
+
+// sessionsFooter says how much is going on, whatever the folder (Carl
+// 2026-12-17: "knowing HOW much is going on is hard"): this folder's
+// sessions and engines, then every folder's.
+//
+//	here: 3 (1 engine idle) · everywhere: 145 sessions, 31 engines running (1 busy, 30 idle) — dun sessions --all
+func sessionsFooter(o sessionsOpts, here int, list []proto.SessionSummary) string {
+	_, everywhere, _ := sesslist.Collect(sesslist.Opts{WS: o.ws, All: true, N: 1, Dund: o.dund, Now: o.now})
+	local := harness.RootDir(o.ws)
+	dirs := map[string]string{}
+	type tally struct{ running, busy, asking, idle int }
+	var all, loc tally
+	for _, s := range list {
+		if s.Parent != "" { // a sub-agent: in its parent's session and engine
+			everywhere--
+			continue
+		}
+		if !s.Running {
+			continue
+		}
+		d, ok := dirs[s.Workspace]
+		if !ok {
+			d = harness.RootDir(s.Workspace)
+			dirs[s.Workspace] = d
+		}
+		for _, t := range []*tally{&all, &loc} {
+			if t == &loc && d != local {
+				continue
+			}
+			t.running++
+			switch s.State {
+			case proto.SessionBusy:
+				t.busy++
+			case proto.SessionAsking:
+				t.asking++
+			default:
+				t.idle++
+			}
+		}
+	}
+	states := func(t tally) string {
+		var p []string
+		for _, x := range []struct {
+			n    int
+			word string
+		}{{t.busy, "busy"}, {t.asking, "asking"}, {t.idle, "idle"}} {
+			if x.n > 0 {
+				p = append(p, fmt.Sprintf("%d %s", x.n, x.word))
+			}
+		}
+		return strings.Join(p, ", ")
+	}
+	line := ""
+	if !o.all {
+		line = fmt.Sprintf("here: %d", here)
+		if loc.running > 0 {
+			line += fmt.Sprintf(" (%s: %s)", textfmt.Plural(loc.running, "engine"), states(loc))
+		}
+		line += " · "
+	}
+	line += fmt.Sprintf("everywhere: %s, %s running", textfmt.Plural(everywhere, "session"), textfmt.Plural(all.running, "engine"))
+	if all.running > 0 {
+		line += " (" + states(all) + ")"
+	}
+	if !o.all && everywhere > here {
+		line += " — dun sessions --all"
+	}
+	if all.idle > 0 {
+		line += " · dun sessions stop --idle"
+	}
+	return line
 }
 
 func sessionsWidth(out io.Writer) int {

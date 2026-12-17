@@ -71,13 +71,20 @@ func (r *Row) Live(s proto.SessionSummary, now time.Time) {
 	r.Parent, r.Title = s.Parent, s.Title
 }
 
-// StatusText is the status shown: the engine's state while it runs
-// (busy, asking, idle), else Status.
+// StatusText is the status shown: busy (a turn runs) or asking (it waits
+// for you) while its engine runs, running for an engine that runs idle,
+// else saved (no engine). Stopped (dund keeps a record of it) and saved (a
+// file only) are one to a person: neither has an engine. --json keeps
+// Status and State apart.
 func (r Row) StatusText() string {
-	if r.Status == "running" && r.State != "" {
+	if r.Status != "running" {
+		return "saved"
+	}
+	switch r.State {
+	case proto.SessionBusy, proto.SessionAsking:
 		return r.State
 	}
-	return r.Status
+	return "running"
 }
 
 // ClientsText names the attached clients: "acp IntelliJ IDEA 2026.3, tui";

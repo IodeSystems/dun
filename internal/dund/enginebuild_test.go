@@ -126,13 +126,21 @@ func readyBuilds(t *testing.T, ses *session, want string, d time.Duration) []str
 	}
 }
 
-// An idle adopted engine moves to dund's build at once, and a client
-// attached through it sees that build (heldAfterUpgrade checks that it
-// first sees the old one, from the link hello: its ready says none).
-func TestUpgradeNowIdleEngineMovesAndClientsSeeIt(t *testing.T) {
-	sp2, ses, _ := upgradeIdle(t)
+// An idle adopted engine of the old build that no client follows is
+// stopped at once, not moved (adopt.go checkStale: an update no longer
+// starts an engine for every idle session); a client attaching starts it
+// on dund's build and sees that build.
+func TestUpgradeNowIdleEngineStopsThenClientsSeeTheNewBuild(t *testing.T) {
+	sp2, ses, id := upgradeIdle(t)
+	waitFor(t, func() bool { return !running(t, ses.svc, id) })
+	if n := len(sp2.spawnArgs()); n != 0 {
+		t.Fatalf("an engine nobody follows was moved: %v", sp2.spawnArgs())
+	}
+	if err := ses.ensureRunning(); err != nil { // a client's subscribe starts it
+		t.Fatal(err)
+	}
 	got := readyBuilds(t, ses, "v2", 5*time.Second)
-	if len(got) == 0 || got[len(got)-1] != "v2" { // v1 first unless it already moved
+	if len(got) == 0 || got[len(got)-1] != "v2" {
 		t.Fatalf("ready builds a client saw: %q", got)
 	}
 	if len(sp2.spawnArgs()) != 1 {

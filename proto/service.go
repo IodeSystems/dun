@@ -19,6 +19,9 @@ func init() {
 	command[UIPut]("ui_put")
 	command[Restart]("restart")
 	command[MoveEngine]("move_engine")
+	command[RestartEngine]("restart_engine")
+	command[PruneEngines]("prune_engines")
+	command[StopEngine]("stop_engine")
 	command[SwitchModel]("switch_model")
 	command[SwitchSandbox]("switch_sandbox")
 	command[Forget]("forget")
@@ -44,6 +47,7 @@ func init() {
 	event[WebState]("web")
 	event[WakeHeld]("wake_held")
 	event[MoveRequest]("move_request")
+	event[PrunedEngines]("pruned_engines")
 }
 
 // UpgradeHold tells an engine that an upgrade is pending (On) or no longer
@@ -205,6 +209,48 @@ type SwitchSandbox struct {
 // and it moves when they finish. Force moves it now and ends them.
 type MoveEngine struct {
 	Force bool `json:"force,omitempty"`
+}
+
+// RestartEngine stops the envelope's session's engine and starts it again
+// at once, same flags, same conversation (`dun session <id> restart`, the
+// desk's Restart engine): the way out of a wedged turn. Unlike MoveEngine
+// it is not held by what the engine is doing: it ends it. The stop is the
+// engine's own, so a question open in a replayable call is asked again by
+// the new engine with the same ask id; an engine that does not stop is
+// killed after a bound. Answered with an ack; refused for an unknown
+// session and for a sub-agent's (it runs in its parent's engine).
+type RestartEngine struct{}
+
+// StopEngine stops the envelope's session's engine (`dun session <id>
+// stop`): the conversation is kept, and a question open in a replayable
+// call is asked again when it next starts. Refused for a sub-agent's
+// session. Answered with an ack once the engine is gone.
+type StopEngine struct{}
+
+// PruneEngines stops the engines of the caller's sessions that nothing
+// needs running: no client following, no turn, question, job or sub-agent,
+// no /until run, no scheduled message, no plan owned, not persist (`dun
+// sessions stop --idle`). DryRun lists them and stops nothing. Workspace, when
+// set, limits it to that folder's sessions, and IDs, when set, to those
+// sessions. Answered with PrunedEngines.
+type PruneEngines struct {
+	DryRun    bool     `json:"dry_run,omitempty"`
+	Workspace string   `json:"workspace,omitempty"`
+	IDs       []string `json:"ids,omitempty"`
+}
+
+// PrunedEngines answers PruneEngines: the engines stopped (or, dry, that
+// would be).
+type PrunedEngines struct {
+	Engines []PrunedEngine `json:"engines"`
+	DryRun  bool           `json:"dry_run,omitempty"`
+}
+
+// PrunedEngine is one session PruneEngines stopped.
+type PrunedEngine struct {
+	ID         string `json:"id"`
+	Workspace  string `json:"workspace"`
+	LastActive string `json:"last_active,omitempty"`
 }
 
 // Forget removes the envelope's session from the service: its engine is
