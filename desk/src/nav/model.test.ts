@@ -3,7 +3,7 @@ import type { HostInfo } from "../hosts";
 import { newSession, sessionState, type Session } from "../session";
 import type { State, Win } from "../store";
 import * as wm from "../wm";
-import { activityOf, costShort, drawerSettle, EARLIER_MAX, lastToolLine, navModel, newSessionTarget, sessionTip, shortTitle, todaySpend, whenText } from "./model";
+import { activityOf, costShort, drawerSettle, EARLIER_MAX, lastToolLine, navModel, newSessionTarget, paceText, sessionTip, shortTitle, todaySpend, whenText } from "./model";
 import type { Logged } from "../recent";
 
 const hosts: HostInfo[] = [
@@ -254,6 +254,14 @@ describe("a row's fields", () => {
     expect(whenText({ at: at(9, 30) }, now)).toBe("Dec 30");
     expect(whenText({ idle: true, gate: "gh run list | grep -q failure" }, now)).toBe("idle, if gh run list | grep -q failure");
     expect(whenText({ idle: true }, now)).toBe("idle");
+  });
+
+  it("says a loop's pace: an interval, self-paced, cron, idle, once", () => {
+    expect(paceText("5m")).toBe("every 5m");
+    expect(paceText("self")).toBe("self-paced");
+    expect(paceText("cron 0 2 * * *")).toBe("cron 0 2 * * *"); // not "every cron …"
+    expect(paceText("idle 10m")).toBe("idle 10m");
+    expect(paceText(undefined)).toBe("once");
   });
 });
 

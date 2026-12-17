@@ -402,6 +402,21 @@ type Spend struct {
 	// The /provider view reads this rather than re-deriving spend from
 	// ledger lines. Absent when no model has spent.
 	ModelSpend map[string]map[string]float64 `json:"model_spend,omitempty"`
+
+	// ModelBudgets is each per-model spend budget set in /context config,
+	// with the spend against it. Absent when no budget is set.
+	ModelBudgets []ModelBudgetState `json:"model_budgets,omitempty"`
+}
+
+// ModelBudgetState is one model's per-model spend budget and its spend now
+// (spendmeter/budget.go). Reached is whether the spend has reached the limit;
+// the run stops on it, and the budget is the reason it reports.
+type ModelBudgetState struct {
+	Model    string  `json:"model"`
+	Currency string  `json:"currency,omitempty"`
+	Limit    float64 `json:"limit"`
+	Spent    float64 `json:"spent"`
+	Reached  bool    `json:"reached,omitempty"`
 }
 
 // ModelTokens is one model's tokens over a window. Prompt includes Cached,
@@ -1253,13 +1268,14 @@ type TierInfo struct {
 // unknown) and where it came from, the reply's buffer, the tool-result stub
 // length, the recap reminder's size and the quality ceiling (0 = not set).
 type ContextSettings struct {
-	Max           int    `json:"max"`
-	MaxFrom       string `json:"maxFrom,omitempty"`
-	CompactBuffer int    `json:"compactBuffer"`
-	ToolLOD       int    `json:"toolLod"`
-	RecapNudge    int    `json:"recapNudge"`
-	Ceiling       int    `json:"ceiling"`
-	CacheTTL      int    `json:"cacheTtl,omitempty"`
+	Max           int     `json:"max"`
+	MaxFrom       string  `json:"maxFrom,omitempty"`
+	CompactBuffer int     `json:"compactBuffer"`
+	ToolLOD       int     `json:"toolLod"`
+	RecapNudge    int     `json:"recapNudge"`
+	Ceiling       int     `json:"ceiling"`
+	CacheTTL      int     `json:"cacheTtl,omitempty"`
+	Budget        float64 `json:"budget,omitempty"` // per-model spend budget (money), 0 = not set
 }
 
 // Commands is the slash commands a session takes, as data, for every client:

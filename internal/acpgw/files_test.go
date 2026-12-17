@@ -1,14 +1,18 @@
 package acpgw
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -503,5 +507,896 @@ func TestTheDeskReachesWhatTheUserCan(t *testing.T) {
 	}
 	if c, out := call(t, hs, "GET", "/fs/image"+q(png), nil); c != 200 {
 		t.Fatalf("image in the home: %d %v", c, out)
+	}
+}
+
+// ---- the listing's git section ----
+
+// gitBox is a test git identity, machine config set aside: the repository
+// the test makes is the only config its git reads see.
+var gitBox = []string{
+	"GIT_CONFIG_GLOBAL=/dev/null",
+	"GIT_CONFIG_SYSTEM=/dev/null",
+	"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+	"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+}
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), gitBox...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+// gitRepoOn makes dir a repository on branch, everything in it committed.
+func gitRepoOn(t *testing.T, dir, branch string) {
+	t.Helper()
+	gitIn(t, dir, "init", "-q", ".")
+	gitIn(t, dir, "checkout", "-q", "-b", branch)
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "initial")
+}
+
+// gitUpstream makes dir's branch track a remote: git clone-style repos
+// always have one, so `git status --porcelain -b` prints "branch...remote/branch"
+// rather than the bare branch name.
+func gitUpstream(t *testing.T, dir, branch string) {
+	t.Helper()
+	remote := filepath.Join(filepath.Dir(dir), "remote.git")
+	gitIn(t, filepath.Dir(dir), "init", "-q", "--bare", remote)
+	gitIn(t, dir, "remote", "add", "origin", remote)
+	gitIn(t, dir, "push", "-q", "-u", "origin", branch)
+}
+
+// Porcelain v2 -z, over the records git prints: the branch header (a
+// detached HEAD names none), changed, renamed (its source in the next
+// field), unmerged and untracked entries, paths holding spaces, quotes and
+// " -> " taken whole.
+func TestParseStatusV2(t *testing.T) {
+	out := strings.Join([]string{
+		"# branch.oid 0123",
+		"# branch.head feat(x)",
+		"# branch.upstream origin/feat(x)",
+		"# branch.ab +1 -0",
+		"1 .M N... 100644 100644 100644 aaa bbb mod file.txt",
+		"2 R. N... 100644 100644 100644 aaa aaa R100 new -> name.txt",
+		"old.txt",
+		"u UU N... 100644 100644 100644 100644 aaa bbb ccc both.txt",
+		`? a"b.txt`,
+		"",
+	}, "\x00")
+	g := parseStatusV2(out)
+	if g.Branch != "feat(x)" {
+		t.Errorf("branch %q, want feat(x)", g.Branch)
+	}
+	want := []dirGitChange{
+		{Path: "mod file.txt", Status: " M"},
+		{Path: "new -> name.txt", Status: "R "},
+		{Path: "both.txt", Status: "UU"},
+		{Path: `a"b.txt`, Status: "??"},
+	}
+	if fmt.Sprint(g.Changed) != fmt.Sprint(want) {
+		t.Errorf("changed %v, want %v", g.Changed, want)
+	}
+	if d := parseStatusV2("# branch.oid 0123\x00# branch.head (detached)\x00"); d.Branch != "" {
+		t.Errorf("detached HEAD named branch %q", d.Branch)
+	}
+}
+
+// Names git would C-quote under porcelain v1 even with quotePath off (a
+// quote, a backslash, a tab) and one holding " -> " are listed as the
+// names they are; branches whose names v1's header parse got wrong
+// (starting "HEAD", holding a parenthesis) are named whole; a detached
+// HEAD names none.
+func TestGatewayGitListsOddNamesAndBranches(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "kept.txt"), []byte("k\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepoOn(t, root, "HEADfix")
+	names := []string{`a"b.txt`, `back\slash.txt`, "tab\there.txt", "x -> y.txt"}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(root, n), []byte("n\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hs := gitFileServer(t, root)
+	branch := func() any {
+		t.Helper()
+		c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
+		if c != 200 {
+			t.Fatalf("list: %d %v", c, out)
+		}
+		got := changedByPath(t, out)
+		for _, n := range names {
+			if got[n] != "??" {
+				t.Errorf("%q: status %q, want ?? (listed %v)", n, got[n], got)
+			}
+		}
+		return out["git"].(map[string]any)["branch"]
+	}
+	if b := branch(); b != "HEADfix" {
+		t.Errorf("branch %v, want HEADfix", b)
+	}
+	gitIn(t, root, "checkout", "-q", "-b", "feat(x)")
+	if b := branch(); b != "feat(x)" {
+		t.Errorf("branch %v, want feat(x)", b)
+	}
+	gitIn(t, root, "checkout", "-q", "--detach")
+	if b := branch(); b != "" {
+		t.Errorf("detached HEAD: branch %v, want none", b)
+	}
+}
+
+// changedByPath is a listing's git section as path -> status.
+func changedByPath(t *testing.T, out map[string]any) map[string]string {
+	t.Helper()
+	g, ok := out["git"].(map[string]any)
+	if !ok {
+		t.Fatalf("no git section: %v", out)
+	}
+	list, ok := g["changed"].([]any)
+	if !ok {
+		t.Fatalf("git.changed: %v", g["changed"])
+	}
+	m := map[string]string{}
+	for _, c := range list {
+		e, ok := c.(map[string]any)
+		p, ok1 := e["path"].(string)
+		s, ok2 := e["status"].(string)
+		if !ok || !ok1 || !ok2 {
+			t.Fatalf("git.changed entry: %v", c)
+		}
+		m[p] = s
+	}
+	return m
+}
+
+// The browsed directory is inside a nested repository — the session root
+// is another, on another branch — so the listing names the branch of the
+// directory's own repository, not the outer one's.
+func TestGatewayGitNamesTheBrowsedDirectoriesOwnBranch(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	for _, rel := range []string{"root/proj/sub/c.txt"} {
+		p := filepath.Join(base, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("c\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRepoOn(t, root, "outer")
+	gitRepoOn(t, filepath.Join(root, "proj"), "feat/inner")
+	// An upstream, as every cloned repo has: the porcelain header is then
+	// "feat/inner...origin/feat/inner", and the branch must still name
+	// "feat/inner".
+	gitUpstream(t, filepath.Join(root, "proj"), "feat/inner")
+	hs := gitFileServer(t, root)
+	c, out := call(t, hs, "GET", "/fs/list"+q(filepath.Join(root, "proj", "sub"))+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	g, ok := out["git"].(map[string]any)
+	if !ok {
+		t.Fatalf("no git section: %v", out)
+	}
+	if g["branch"] != "feat/inner" {
+		t.Errorf("branch %v, want feat/inner — the browsed directory's own repository", g["branch"])
+	}
+	if g["root"] != filepath.Join(root, "proj") {
+		t.Errorf("root %v, want %s", g["root"], filepath.Join(root, "proj"))
+	}
+}
+
+// A repository whose working tree differs from HEAD: the listing carries
+// each changed file with its status against HEAD, untracked files listed.
+func TestGatewayGitListsChangedFilesWithStatus(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	for p, c := range map[string]string{
+		"root/kept.txt":     "k\n",
+		"root/mod.txt":      "one\n",
+		"root/sub/gone.txt": "g\n",
+	} {
+		p = filepath.Join(base, p)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRepoOn(t, root, "main")
+	// The tree now differs from HEAD four ways: modified, deleted, and two
+	// untracked files (one inside a wholly untracked directory, which
+	// porcelain's default would collapse into one entry for it).
+	for p, c := range map[string]string{
+		"root/mod.txt":          "two\n",
+		"root/sub/added.txt":    "a\n",
+		"root/untracked.txt":    "u\n",
+		"root/sub/newdir/n.txt": "n\n",
+	} {
+		p = filepath.Join(base, p)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(base, "root", "sub", "gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+	hs := gitFileServer(t, root)
+	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	if g, _ := out["git"].(map[string]any); g == nil || g["branch"] != "main" {
+		t.Fatalf("branch: %v", out["git"])
+	}
+	// Asked without git=1, the listing runs no git and has no section.
+	if c, plain := call(t, hs, "GET", "/fs/list"+q(root), nil); c != 200 {
+		t.Fatalf("plain list: %d %v", c, plain)
+	} else if _, ok := plain["git"]; ok {
+		t.Errorf("a git section on a listing that did not ask for one: %v", plain["git"])
+	}
+	got := changedByPath(t, out)
+	want := map[string]string{
+		"mod.txt":          " M",
+		"sub/gone.txt":     " D",
+		"sub/added.txt":    "??",
+		"untracked.txt":    "??",
+		"sub/newdir/n.txt": "??",
+	}
+	for p, s := range want {
+		if got[p] != s {
+			t.Errorf("%s: status %q, want %q", p, got[p], s)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("changed files: %v, want exactly %v", got, want)
+	}
+}
+
+// gitFileServer is fileServer for the git tests: the gateway's own git
+// reads see no machine config either (GIT_CONFIG_GLOBAL and _SYSTEM are the
+// variables gitEnv keeps), so what they read is the test repository's alone.
+func gitFileServer(t *testing.T, root string) *httptest.Server {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	hs, _, _ := fileServer(t, root)
+	return hs
+}
+
+// restat gives each file a new, distinct old mtime: stat-dirty against the
+// index, so the next read that compares it must look at its content (and
+// run a clean filter to do so). A plain git read refreshes the index; this
+// undoes that between reads.
+func restat(t *testing.T, step int, files ...string) {
+	t.Helper()
+	when := time.Date(2001, 1, 1, 0, 0, step, 0, time.UTC)
+	for _, f := range files {
+		if err := os.Chtimes(f, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A repository whose own config could run commands must not have any of
+// them run when the desk reads its git state. Each vector touches its own
+// marker when it runs, and each is first shown live — a plain git read of
+// the same kind runs it — so the test fails if the protection goes:
+//   - an fsmonitor hook in the repository's config (status);
+//   - the same hook in a submodule's own config (.git/modules/sub/config),
+//     the submodule dirty (status describing submodules; both
+//     diff.ignoreSubmodules=all and core.fsmonitor=false, which git hands
+//     down to the submodule's own git, stop it);
+//   - a clean filter the repository's config names, its file stat-dirty
+//     (status, blame and diff compare the file's content through it);
+//   - an external diff command for a diff driver (diff).
+//
+// A rebase the box left open is a state to read around, never to continue:
+// it must still be open after the read.
+func TestGatewayGitHostileConfigRunsNoCommand(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for f, c := range map[string]string{
+		"a.txt":          "a\n",
+		"f.dat":          "f\n",
+		".gitattributes": "*.txt diff=hostile\n*.dat filter=evil\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, f), []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRepoOn(t, root, "main")
+	// A submodule, cloned in as the box would hold one.
+	inner := filepath.Join(base, "inner")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(inner, "i.txt"), []byte("i\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepoOn(t, inner, "main")
+	gitIn(t, root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", "./../inner", "sub")
+	gitIn(t, root, "commit", "-q", "-m", "submodule")
+
+	// The vectors, each with its own marker, each a script that also
+	// answers git the way its slot expects (a hook exits 0; a filter and an
+	// external diff pass their input through).
+	mark := map[string]string{}
+	script := func(name, body string) string {
+		mark[name] = filepath.Join(base, "ran-"+name)
+		p := filepath.Join(base, name+".sh")
+		if err := os.WriteFile(p, []byte("#!/bin/sh\ntouch "+mark[name]+"\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	gitIn(t, root, "config", "core.fsmonitor", script("fsmonitor", ""))
+	gitIn(t, root, "config", "-f", filepath.Join(root, ".git", "modules", "sub", "config"),
+		"core.fsmonitor", script("submodule", ""))
+	gitIn(t, root, "config", "filter.evil.clean", script("filter", "cat\n"))
+	gitIn(t, root, "config", "diff.hostile.command", script("extdiff", ""))
+	// The dirt each needs: the submodule's file changed, a.txt changed
+	// against HEAD (a diff to run), f.dat stat-dirty (content unchanged).
+	if err := os.WriteFile(filepath.Join(root, "sub", "i.txt"), []byte("i changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dat := filepath.Join(root, "f.dat")
+	clear := func() {
+		for _, m := range mark {
+			_ = os.Remove(m)
+		}
+	}
+	ran := func() []string {
+		var got []string
+		for n, m := range mark {
+			if _, err := os.Stat(m); err == nil {
+				got = append(got, n)
+			}
+		}
+		sort.Strings(got)
+		return got
+	}
+
+	// Each vector is live: plain git reads of the kinds the desk makes run
+	// every one of them.
+	clear()
+	restat(t, 1, dat)
+	gitIn(t, root, "status", "--porcelain")
+	restat(t, 2, dat)
+	gitIn(t, root, "blame", "--", "f.dat")
+	restat(t, 3, dat)
+	gitIn(t, root, "diff", "HEAD", "--", "a.txt")
+	if got := ran(); len(got) != len(mark) {
+		t.Fatalf("the vectors live under plain git: %v, want all of %v", got, mark)
+	}
+
+	// The desk's reads: none may run.
+	hs := gitFileServer(t, base)
+	for i, route := range []string{
+		"/fs/list" + q(root) + "&git=1",
+		"/fs/blame" + q(dat),
+		"/fs/diff" + q(dat),
+		"/fs/diff" + q(filepath.Join(root, "a.txt")),
+		"/fs/blame" + q(filepath.Join(root, "a.txt")),
+	} {
+		clear()
+		restat(t, 10+i, dat)
+		c, out := call(t, hs, "GET", route, nil)
+		if c != 200 {
+			t.Fatalf("%s: %d %v", route, c, out)
+		}
+		if got := ran(); len(got) > 0 {
+			t.Fatalf("%s ran commands from the repository's own config: %v", route, got)
+		}
+		if strings.HasPrefix(route, "/fs/list") {
+			if g, ok := out["git"].(map[string]any); !ok || g["branch"] != "main" {
+				t.Fatalf("the hostile repository's state is not read: %v", out["git"])
+			}
+		}
+	}
+
+	// A rebase a box left open, stopped mid-way: the read reads around it
+	// and never continues it. The rebase directory must still be there
+	// after the listing.
+	reb := filepath.Join(root, "reb")
+	if err := os.MkdirAll(reb, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(reb, "f.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepoOn(t, reb, "main")
+	gitIn(t, reb, "checkout", "-q", "-b", "feat")
+	if err := os.WriteFile(filepath.Join(reb, "f.txt"), []byte("feat\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, reb, "commit", "-q", "-am", "feat")
+	gitIn(t, reb, "checkout", "-q", "main")
+	if err := os.WriteFile(filepath.Join(reb, "f.txt"), []byte("main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, reb, "commit", "-q", "-am", "main")
+	gitIn(t, reb, "checkout", "-q", "feat")
+	// The rebase stops on the conflict; the non-zero exit is the point.
+	cmd := exec.Command("git", "rebase", "main")
+	cmd.Dir = reb
+	cmd.Env = append(os.Environ(), gitBox...)
+	_ = cmd.Run()
+	if _, err := os.Stat(filepath.Join(reb, ".git", "rebase-merge")); err != nil {
+		t.Fatalf("the test rebase did not stop mid-way: %v", err)
+	}
+	c, out := call(t, hs, "GET", "/fs/list"+q(reb)+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("list mid-rebase: %d %v", c, out)
+	}
+	if _, err := os.Stat(filepath.Join(reb, ".git", "rebase-merge")); err != nil {
+		t.Fatalf("the read continued or closed the rebase: %v", err)
+	}
+}
+
+// repoSnapshot hashes every file under dir (the working tree and .git
+// alike): path -> sha256 of its content, plus the directory's own file
+// list. Two snapshots are equal when nothing under dir changed.
+func repoSnapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	snap := map[string]string{}
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			snap[p+"/"] = "dir"
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		snap[p] = fmt.Sprintf("%x", sha256.Sum256(b))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap
+}
+
+func diffSnapshots(before, after map[string]string) []string {
+	var diffs []string
+	for p, b := range before {
+		if a, ok := after[p]; !ok {
+			diffs = append(diffs, p+": gone")
+		} else if a != b {
+			diffs = append(diffs, p+": changed")
+		}
+	}
+	for p := range after {
+		if _, ok := before[p]; !ok {
+			diffs = append(diffs, p+": added")
+		}
+	}
+	sort.Strings(diffs)
+	return diffs
+}
+
+// A read of a repository's git state changes nothing in it: not a working
+// tree file, not the index (which a plain `git status` refreshes and
+// writes back unless told not to), not a ref. The tree carries changes —
+// modified, untracked — so the read has real work to do and every reason
+// to want to write the index back.
+func TestGatewayGitReadsLeaveTheRepositoryUntouched(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for p, c := range map[string]string{
+		"root/a.txt":     "a\n",
+		"root/sub/b.txt": "b\n",
+	} {
+		p = filepath.Join(base, p)
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRepoOn(t, root, "main")
+	// Dirt: a modified tracked file and an untracked one, so status has
+	// stat information to refresh.
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "new.txt"), []byte("n\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	hs := gitFileServer(t, root)
+	before := repoSnapshot(t, root)
+	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	if g, _ := out["git"].(map[string]any); g == nil || g["branch"] != "main" {
+		t.Fatalf("the read did not happen: %v", out["git"])
+	}
+	if diffs := diffSnapshots(before, repoSnapshot(t, root)); len(diffs) > 0 {
+		t.Errorf("the read changed the repository:\n\t%s", strings.Join(diffs, "\n\t"))
+	}
+}
+
+// Porcelain must print paths raw: with the default core.quotePath, a
+// non-ASCII path arrives C-quoted ("a\303\251.txt") and would be listed
+// mangled.
+func TestGatewayGitListsNonAsciiPathsWithoutQuoting(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("t\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepoOn(t, root, "main")
+	name := filepath.Join(root, "ünïcode.txt")
+	if err := os.WriteFile(name, []byte("u\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hs := gitFileServer(t, root)
+	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	got := changedByPath(t, out)
+	if got["ünïcode.txt"] != "??" {
+		t.Errorf("non-ASCII path listed as %q, want %q (unquoted)", got["ünïcode.txt"], "??")
+	}
+}
+
+// A directory that is not inside a repository: the listing raises no error
+// and carries no git section. The tree's .git is a stray directory (one
+// file, no repository in it): it is not a repository, and must not answer
+// as one.
+func TestGatewayGitOutsideARepositoryIsNotAnError(t *testing.T) {
+	root, _ := tree(t)
+	hs := gitFileServer(t, root)
+	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("a directory outside a repository: %d %v", c, out)
+	}
+	if _, ok := out["git"]; ok {
+		t.Fatalf("a git section where there is no repository: %v", out["git"])
+	}
+	if !strings.Contains(fmt.Sprint(out["entries"]), "name:a.txt") {
+		t.Fatalf("the listing itself: %v", out)
+	}
+}
+
+// ---- blame and diff for the browser ----
+
+// commitAs writes content to dir/f.txt and commits it as the named author, so
+// one file can carry two identities across its lines.
+func commitAs(t *testing.T, dir, who, content, summary string) {
+	t.Helper()
+	var name, email string
+	switch who {
+	case "carl":
+		name, email = "Carl Dev", "carl@dev.example"
+	case "ada":
+		name, email = "Ada Dev", "ada@dev.example"
+	default:
+		t.Fatalf("unknown author %q", who)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "f.txt")
+	cmd := exec.Command("git", "-C", dir, "commit", "-q", "--author", name+" <"+email+">", "-m", summary)
+	cmd.Env = append(append(os.Environ(), gitBox...),
+		"GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+email,
+		"GIT_COMMITTER_NAME="+name, "GIT_COMMITTER_EMAIL="+email)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("commit as %s: %v\n%s", who, err, out)
+	}
+}
+
+// notCommitted is the hash git blame gives a line the working tree has not
+// committed yet.
+const notCommitted = "0000000000000000000000000000000000000000"
+
+// The selected file's blame: every line names the commit that last changed
+// it, that commit's author, and the commit's summary — Carl's and Ada's
+// lines alike — and a line the working tree has not committed carries
+// git's all-zero hash. Outside a repository there is no blame to give, and
+// that is an error, not an empty answer.
+func TestGatewayGitBlameNamesCommitAuthorAndSummary(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(base, "plain"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "plain", "f.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "init", "-q", ".")
+	commitAs(t, dir, "carl", "one\ntwo\n", "first")
+	commitAs(t, dir, "ada", "ONE\ntwo\n", "second")
+	// Line 2 edited in the working tree, not committed: it must come back
+	// not-committed while line 1 still names Ada's commit.
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("ONE\nTWO\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	hs := gitFileServer(t, base)
+	c, out := call(t, hs, "GET", "/fs/blame"+q(filepath.Join(dir, "f.txt")), nil)
+	if c != 200 {
+		t.Fatalf("blame: %d %v", c, out)
+	}
+	list, ok := out["lines"].([]any)
+	if !ok {
+		t.Fatalf("blame lines: %v", out["lines"])
+	}
+	if len(list) != 2 {
+		t.Fatalf("blame = %d lines, want 2: %v", len(list), out["lines"])
+	}
+	l1, l2 := list[0].(map[string]any), list[1].(map[string]any)
+	if l1["commit"] == "" || l1["commit"] == notCommitted {
+		t.Errorf("line 1 commit = %v, want a real commit", l1["commit"])
+	}
+	if l1["author"] != "Ada Dev" || l1["summary"] != "second" {
+		t.Errorf("line 1 = %v, want Ada Dev / second", l1)
+	}
+	// The sentinel is the all-zero hash; the summary git prints for an
+	// uncommitted line is its own wording and varies between versions, so
+	// it is not asserted.
+	if l2["commit"] != notCommitted {
+		t.Errorf("line 2 commit = %v, want %s (not committed)", l2["commit"], notCommitted)
+	}
+
+	// Outside a repository: an error, not an empty blame.
+	if c, _ = call(t, hs, "GET", "/fs/blame"+q(filepath.Join(base, "plain", "f.txt")), nil); c != http.StatusBadRequest {
+		t.Fatalf("outside a repo: %d", c)
+	}
+}
+
+// The changed file's diff: against HEAD, and the changed side is the
+// working tree's copy — the list names a.txt changed, and its diff shows
+// the working tree's lines as the additions. An untracked file diffs as all
+// additions against nothing; a file equal to HEAD is an empty diff, not an
+// error. Outside a repository it is an error.
+func TestGatewayGitDiffShowsTheWorkingTreeSide(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for p, c := range map[string]string{"a.txt": "one\ntwo\nthree\n", "c.txt": "same\n"} {
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitRepoOn(t, dir, "main")
+	// The working tree's copies: a.txt's line 2 changed and a line
+	// appended; c.txt untouched; b.txt new.
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\nTWO\nthree\nfour\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	hs := gitFileServer(t, base)
+	// The changed list names a.txt changed — the file this route diffs.
+	c, out := call(t, hs, "GET", "/fs/list"+q(dir)+"&git=1", nil)
+	if c != 200 {
+		t.Fatalf("list: %d %v", c, out)
+	}
+	if got := changedByPath(t, out)["a.txt"]; got != " M" {
+		t.Fatalf("a.txt status = %q, want %q", got, " M")
+	}
+
+	c, out = call(t, hs, "GET", "/fs/diff"+q(filepath.Join(dir, "a.txt")), nil)
+	if c != 200 {
+		t.Fatalf("diff: %d %v", c, out)
+	}
+	d, _ := out["diff"].(string)
+	if !strings.Contains(d, "-two") || !strings.Contains(d, "+TWO") {
+		t.Errorf("diff does not show the working tree's copy as the changed side:\n%s", d)
+	}
+	if !strings.Contains(d, "+four") {
+		t.Errorf("diff does not show the working tree's appended line:\n%s", d)
+	}
+	if !strings.Contains(d, "a.txt") {
+		t.Errorf("diff does not name the file:\n%s", d)
+	}
+
+	// Untracked: every line an addition, against nothing.
+	c, out = call(t, hs, "GET", "/fs/diff"+q(filepath.Join(dir, "b.txt")), nil)
+	if c != 200 {
+		t.Fatalf("diff of untracked: %d %v", c, out)
+	}
+	if d, _ = out["diff"].(string); !strings.Contains(d, "+new") || !strings.Contains(d, "/dev/null") {
+		t.Errorf("untracked file does not diff as all additions:\n%s", d)
+	}
+
+	// Equal to HEAD: an empty diff, not an error.
+	c, out = call(t, hs, "GET", "/fs/diff"+q(filepath.Join(dir, "c.txt")), nil)
+	if c != 200 {
+		t.Fatalf("diff of unchanged: %d %v", c, out)
+	}
+	if d, _ = out["diff"].(string); d != "" {
+		t.Errorf("diff of a file equal to HEAD = %q, want empty", d)
+	}
+
+	// Outside a repository: an error, not an empty diff.
+	if err := os.WriteFile(filepath.Join(base, "plain.txt"), []byte("p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ = call(t, hs, "GET", "/fs/diff"+q(filepath.Join(base, "plain.txt")), nil); c != http.StatusBadRequest {
+		t.Fatalf("outside a repo: %d", c)
+	}
+}
+
+// Blame and diff run a diff driver's textconv by default (git blame and the
+// porcelain git diff both honor it): a repository whose own config names
+// one, and whose attributes select it, must not have it run by a desk's
+// read. The marker is what the textconv would touch; neither read may
+// leave it, and both still answer.
+func TestGatewayGitBlameAndDiffRunNoTextconv(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("*.txt diff=hostile\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepoOn(t, dir, "main")
+	marker := filepath.Join(base, "ran")
+	conv := filepath.Join(base, "conv.sh")
+	if err := os.WriteFile(conv, []byte("#!/bin/sh\ntouch "+marker+"\ncat \"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "config", "diff.hostile.textconv", conv)
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("ONE\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The vector is live: git's own blame runs it.
+	gitIn(t, dir, "blame", "--", "a.txt")
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("the test's textconv does not run under a plain git blame: %v", err)
+	}
+	_ = os.Remove(marker)
+
+	hs := gitFileServer(t, base)
+	for _, route := range []string{
+		"/fs/blame" + q(filepath.Join(dir, "a.txt")),
+		"/fs/diff" + q(filepath.Join(dir, "a.txt")),
+		"/fs/diff" + q(filepath.Join(dir, "b.txt")),
+	} {
+		if c, out := call(t, hs, "GET", route, nil); c != 200 {
+			t.Fatalf("%s: %d %v", route, c, out)
+		}
+		if _, err := os.Stat(marker); err == nil {
+			t.Fatalf("%s ran the repository's textconv", route)
+		}
+	}
+}
+
+// A repository with no commits yet has no HEAD: its files, untracked or
+// staged, diff as all additions against nothing — the listing already
+// names them changed, so the diff must answer, not fail on HEAD.
+func TestGatewayGitDiffWithNoCommits(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "init", "-q", ".")
+	for _, f := range []string{"untracked.txt", "staged.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("new "+f+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, dir, "add", "staged.txt")
+	hs := gitFileServer(t, base)
+	for _, f := range []string{"untracked.txt", "staged.txt"} {
+		c, out := call(t, hs, "GET", "/fs/diff"+q(filepath.Join(dir, f)), nil)
+		if c != 200 {
+			t.Fatalf("%s: %d %v", f, c, out)
+		}
+		if d, _ := out["diff"].(string); !strings.Contains(d, "+new "+f) || !strings.Contains(d, "/dev/null") {
+			t.Errorf("%s does not diff as all additions:\n%s", f, d)
+		}
+	}
+}
+
+// A SHA-256 repository's blame headers carry 64-character hashes: the
+// lines must still come back, each naming its commit.
+func TestGatewayGitBlameInASha256Repository(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "init", "-q", "--object-format=sha256", ".")
+	commitAs(t, dir, "carl", "one\ntwo\n", "first")
+	hs := gitFileServer(t, base)
+	c, out := call(t, hs, "GET", "/fs/blame"+q(filepath.Join(dir, "f.txt")), nil)
+	if c != 200 {
+		t.Fatalf("blame: %d %v", c, out)
+	}
+	list, _ := out["lines"].([]any)
+	if len(list) != 2 {
+		t.Fatalf("blame = %d lines, want 2: %v", len(list), out["lines"])
+	}
+	for _, l := range list {
+		e := l.(map[string]any)
+		if h, _ := e["commit"].(string); len(h) != 64 || e["author"] != "Carl Dev" {
+			t.Errorf("line %v: want a 64-character commit by Carl Dev", e)
+		}
 	}
 }

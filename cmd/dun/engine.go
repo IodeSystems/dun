@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -760,6 +761,23 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			}()
 			return
 		}
+		// The session's instructions from an ACP systemPrompt (mode append,
+		// internal/acp's open): the text is held at session scope
+		// (harness.SetRuleText, the session's sidecar) and rendered into
+		// every request's system prompt; a load carrying a systemPrompt
+		// replaces the held text. Detached: the tool-set rebuild waits for
+		// a running turn, as /rules is.
+		if id == "rules-text" {
+			go func() {
+				defer harness.RecoverSide("rules-text")
+				if err := h.SetRuleText(action); err != nil {
+					em.emit(&proto.ControlEvent{ID: id, Action: "error", Message: "rules: " + err.Error()})
+					return
+				}
+				em.emit(&proto.ControlEvent{ID: id, Message: "rules: session instructions held"})
+			}()
+			return
+		}
 		// /repaint report: the action is a capture directory; the model call
 		// reads its prompt.txt and writes model-output.txt (repaint.go).
 		// Detached: a model round trip. The event carries the directory or
@@ -865,6 +883,10 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		mcpserver.OnUserServersWritten = func() {
 			go func() { _, _ = peers.call(context.Background(), proto.PeerRequest{Op: "servers"}) }()
 		}
+		// A plan loop bound to a step ends when the step is done: the
+		// join's conformance pass ends the loops bound to it at dund
+		// (harness.SetLoopEnd, peers.loopStepDone).
+		h.SetLoopEnd(peers.loopStepDone)
 	}
 	in.setPeerFn(peerIn(peers, h, em))
 	em.mu.Lock()
@@ -900,6 +922,30 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		case "continue": // dund, after a restart that cut the child's run
 			em.emit(&proto.AgentTold{Agent: n, Message: h.AgentContinue(n, content)})
 		}
+	})
+	// A plan firing (dund's LoopFire): bind the loop to its step (a loop
+	// bound to a step ends when the step's done-when passes after its
+	// join — skipped runs and all: the binding is the loop's, not the
+	// run's), dispatch the ready steps with no model call — a ready step's
+	// sub-agent starts, plan alone hands every ready agent: sub step to a
+	// child, the gate's output riding their briefs — and answer with
+	// LoopFireDone, so dund counts a skipped run as a gated one.
+	//
+	// Detached from the input loop, one firing at a time: a start can
+	// spawn a sub-agent (a client build, a plan edit), and the input loop
+	// is the only reader of answer and interrupt, so it must not wait on
+	// one. A move that would ask the person is refused for a firing
+	// instead (harness stepDispatch.unattended).
+	var loopFireMu sync.Mutex
+	in.setLoopFn(func(lf proto.LoopFire) {
+		go func() {
+			defer harness.RecoverSide("loopfire")
+			loopFireMu.Lock()
+			defer loopFireMu.Unlock()
+			h.BindPlanLoop(lf.Loop, lf.Step)
+			res := h.LoopFire(lf.Step, lf.Gate)
+			em.emit(&proto.LoopFireDone{Loop: lf.Loop, Skipped: res.Skipped, Why: res.Why, Started: res.Started})
+		}()
 	})
 	// A message that arrives while a turn is running does NOT wait for it. It is
 	// buffered and lifted into the next tool result, so the model reads it inside
@@ -1176,8 +1222,8 @@ func settingsEvent() *proto.Settings {
 	}
 	ev.Tiers, ev.DefaultTier = tiersProto(engineTiers, roles), engineTiers.Default
 	if h != nil {
-		max, from, buf, lod, nudge, ceil, ttl := h.ContextSettings()
-		ev.Context = &proto.ContextSettings{Max: max, MaxFrom: from, CompactBuffer: buf, ToolLOD: lod, RecapNudge: nudge, Ceiling: ceil, CacheTTL: ttl}
+		max, from, buf, lod, nudge, ceil, ttl, budget := h.ContextSettings()
+		ev.Context = &proto.ContextSettings{Max: max, MaxFrom: from, CompactBuffer: buf, ToolLOD: lod, RecapNudge: nudge, Ceiling: ceil, CacheTTL: ttl, Budget: budget}
 	}
 	return ev
 }
@@ -1191,7 +1237,7 @@ func contextConfigCmd(ctx context.Context, h *harness.Harness, action string) (s
 	if len(f) == 0 {
 		return h.ContextStatus(), false, nil
 	}
-	changes := map[string]int{}
+	changes := map[string]float64{}
 	for i := 0; i < len(f); i++ {
 		k, v, hasEq := strings.Cut(strings.TrimLeft(f[i], "-"), "=")
 		if !strings.HasPrefix(f[i], "--") || !slices.Contains(harness.ContextKeys, k) {
@@ -1208,11 +1254,20 @@ func contextConfigCmd(ctx context.Context, h *harness.Harness, action string) (s
 			changes[k] = 0
 			continue
 		}
+		if k == "budget" {
+			// The budget is money, not tokens: 20, 20.5, not 20k.
+			n, err := strconv.ParseFloat(v, 64)
+			if err != nil || n < 0 {
+				return "", false, fmt.Errorf("--%s: %q wants a number (money, e.g. 20)", k, v)
+			}
+			changes[k] = n
+			continue
+		}
 		n, err := harness.ParseTokens(v)
 		if err != nil {
 			return "", false, fmt.Errorf("--%s: %v", k, err)
 		}
-		changes[k] = n
+		changes[k] = float64(n)
 	}
 	msg, err := h.ConfigureContext(ctx, changes)
 	return msg, true, err

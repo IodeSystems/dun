@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iodesystems/dun/internal/cron"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
@@ -23,8 +24,12 @@ import (
 const (
 	schedUsage = "usage: /schedule <when> [--to <session>] <text> | list | push <id> <when>|+<dur> | edit <id> [--gate '<cmd>'] [text] | cancel <id>" +
 		" — when: 10m, 2h30m, 15:00, tomorrow 9:00, or an RFC3339 time"
-	loopUsage = "usage: /loop [interval] [--gate '<cmd>'] <prompt> | /loop (lists) | /loop stop [id] — no interval: the model paces it (dunctl loop next);" +
-		" --gate: a bash command run first, in the workspace; the run goes only when it exits 0, with its output"
+	loopUsage = "usage: /loop [interval | cron \"<expr>\" | idle [after]] [--gate '<cmd>'] <prompt | plan [<step>]> | /loop (lists) | /loop stop [id] — no trigger: the model paces it (dunctl loop next), a prompt loop only;" +
+		" cron: a 5-field expression in the local zone, firing at each minute it names;" +
+		" idle: fires once the session has been out of a turn for after (default 0) and no child is running or waiting;" +
+		" --gate: a bash command run first, in the workspace; the run goes only when it exits 0, with its output;" +
+		" plan: the action starts ready steps with no model call — plan <step> that step's sub-agent when it is ready," +
+		" plan alone every ready agent: sub step up to agents.max; a firing that cannot go is skipped and counts as gated"
 )
 
 // noDund is the answer when the engine has no dund on its stdio (dun --engine).
@@ -278,8 +283,9 @@ func schedCmd(ctx context.Context, ask schedAsk, action string, now time.Time) (
 }
 
 // loopCmd carries out /loop: bare lists the loops, stop [id] ends one, and
-// anything else starts one — its first run now, then every interval, or
-// self-paced (no interval) by the model with loop_ctl.
+// anything else starts one — its first run now, then every interval, a
+// cron expression's named minutes, or self-paced (no interval) by the
+// model with loop_ctl.
 func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) string {
 	f, rest := textfmt.CutFields(action, 1)
 	if len(f) == 0 {
@@ -301,9 +307,40 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 			return loopStop(ctx, ask, g, now)
 		}
 	}
+	// `idle [after]` in place of the interval or a cron expression: the
+	// loop fires when its session has been out of a turn for after
+	// (default 0: as soon as a turn ends) and no child of it is running
+	// or waiting.
+	idleSet := false
+	idleAfter := time.Duration(0)
+	text := action
+	if w, r, _ := shellWord(action); strings.EqualFold(w, "idle") {
+		idleSet, text = true, r
+		if f, r2 := textfmt.CutFields(text, 1); len(f) > 0 {
+			if d, err := time.ParseDuration(f[0]); err == nil {
+				if d < 0 {
+					return "loop: an idle trigger waits a duration such as 10m, not a negative one\n" + loopUsage
+				}
+				idleAfter, text = d, r2
+			}
+		}
+	}
+	// `cron "<expr>"` in place of the interval, read next: the
+	// expression is five fields, so it is one shell word (shellWord reads
+	// it quoted, its spaces and all).
+	cronExpr := ""
+	if w, r, _ := shellWord(text); w == "cron" {
+		expr, r2, cerr := shellWord(r)
+		if cerr != nil {
+			return "loop: " + cerr.Error() + "\n" + loopUsage
+		}
+		if _, perr := cron.Parse(expr); perr != nil {
+			return "loop: " + perr.Error() + "\n" + loopUsage
+		}
+		cronExpr, text = expr, r2
+	}
 	// [interval] and --gate <cmd>, in either order, then the prompt.
 	every := proto.SelfPaced
-	text := action
 	var gate *string
 	for range 2 {
 		g, r, ok, err := cutGate(text)
@@ -327,18 +364,102 @@ func loopCmd(ctx context.Context, ask schedAsk, action string, now time.Time) st
 		}
 		every, text = d, r
 	}
+	if cronExpr != "" && every != proto.SelfPaced {
+		return "loop: an interval or a cron expression, not both\n" + loopUsage
+	}
+	if idleSet && every != proto.SelfPaced {
+		return "loop: an idle trigger or an interval, not both\n" + loopUsage
+	}
+	if idleSet && cronExpr != "" {
+		return "loop: an idle trigger or a cron expression, not both\n" + loopUsage
+	}
+	// `plan [<step>]` as the action, in place of a prompt: dund delivers the
+	// firing to the engine as a LoopFire, and the engine starts ready steps
+	// with no model call — plan <step> that step's sub-agent when the step
+	// is ready, plan alone every ready agent: sub step up to agents.max.
+	// The typed action stays as the loop's text, for the list. Only the
+	// whole action is a plan one — "plan", or "plan" and one step id (a step
+	// id has no spaces): "plan the next release" stays a prompt.
+	plan, planStep := false, ""
+	if f := strings.Fields(text); (len(f) == 1 || len(f) == 2) && strings.EqualFold(f[0], "plan") {
+		plan = true
+		if len(f) == 2 {
+			planStep = f[1]
+		}
+		text = "plan"
+		if planStep != "" {
+			text = "plan " + planStep
+		}
+	}
 	if strings.TrimSpace(text) == "" {
 		return "loop: what should it run?\n" + loopUsage
 	}
-	rep, err := ask(ctx, proto.SchedReq{Action: "add", At: now, Every: every, Text: text, Gate: gate})
+	if plan && cronExpr == "" && !idleSet && every == proto.SelfPaced {
+		// Self-paced waits for the model's dunctl loop next, and a plan
+		// firing starts no turn: nothing would ever pace it.
+		return "loop: a plan action needs a trigger — an interval, cron \"<expr>\" or idle [after] (a plan firing starts no turn, so nothing would pace it)\n" + loopUsage
+	}
+	req := proto.SchedReq{Action: "add", At: now, Text: text, Gate: gate, Plan: plan, Step: planStep}
+	switch {
+	case cronExpr != "":
+		req.Cron = cronExpr
+	case idleSet:
+		req.Idle = &idleAfter
+	default:
+		req.Every = every
+	}
+	rep, err := ask(ctx, req)
 	if err != nil {
 		return "loop: " + err.Error()
+	}
+	e := rep.Entry
+	if plan {
+		pace := "every " + textfmt.ShortDur(every) // a plan loop has a trigger (refused above otherwise)
+		switch {
+		case cronExpr != "":
+			pace = fmt.Sprintf("at each minute %q names in the local zone", cronExpr)
+		case idleSet:
+			pace = "as soon as a turn ends"
+			if idleAfter > 0 {
+				pace = "once its session has been out of a turn for " + textfmt.ShortDur(idleAfter)
+			}
+		}
+		what := "every ready agent: sub step, up to agents.max"
+		if planStep != "" {
+			what = "step " + planStep + "'s sub-agent when the step is ready"
+		}
+		if e.Gate != "" {
+			return fmt.Sprintf("loop %d: fires %s; each firing starts %s with no model call; a firing goes only when `%s` exits 0 (/loop stop %d)",
+				e.ID, pace, what, e.Gate, e.ID)
+		}
+		return fmt.Sprintf("loop %d: fires %s; each firing starts %s with no model call (/loop stop %d)",
+			e.ID, pace, what, e.ID)
+	}
+	if cronExpr != "" {
+		// dund has computed the first instant from the expression; the
+		// wording names it and the rule after it.
+		if e.Gate != "" {
+			return fmt.Sprintf("loop %d: fires %s, then at each minute %q names in the local zone; a run goes to the model only when `%s` exits 0 (/loop stop %d)",
+				e.ID, whenShown(*e, now), cronExpr, e.Gate, e.ID)
+		}
+		return fmt.Sprintf("loop %d: fires %s, then at each minute %q names in the local zone (/loop stop %d)",
+			e.ID, whenShown(*e, now), cronExpr, e.ID)
+	}
+	if idleSet {
+		pace := "as soon as a turn ends"
+		if idleAfter > 0 {
+			pace = "once its session has been out of a turn for " + textfmt.ShortDur(idleAfter)
+		}
+		if e.Gate != "" {
+			return fmt.Sprintf("loop %d: fires %s; a run goes to the model only when `%s` exits 0 (/loop stop %d)",
+				e.ID, pace, e.Gate, e.ID)
+		}
+		return fmt.Sprintf("loop %d: fires %s (/loop stop %d)", e.ID, pace, e.ID)
 	}
 	pace := "self-paced: the model sets each next run (dunctl loop next)"
 	if every > 0 {
 		pace = "every " + textfmt.ShortDur(every)
 	}
-	e := rep.Entry
 	if e.Gate != "" {
 		return fmt.Sprintf("loop %d: its gate runs now, then %s; a run goes to the model only when `%s` exits 0 (/loop stop %d)",
 			e.ID, pace, e.Gate, e.ID)
@@ -396,6 +517,13 @@ func schedListing(es []proto.SchedEntry, now time.Time, loops bool) string {
 			pace := "self-paced"
 			if e.Every > 0 {
 				pace = "every " + textfmt.ShortDur(e.Every)
+			} else if e.Cron != "" {
+				pace = "cron \"" + e.Cron + "\""
+			} else if e.Idle != nil {
+				pace = "idle"
+				if *e.Idle > 0 {
+					pace += " " + textfmt.ShortDur(*e.Idle)
+				}
 			}
 			line += fmt.Sprintf("  loop, %s, %d run(s)", pace, e.Iteration)
 			if e.Gate != "" {
@@ -450,8 +578,12 @@ func gateShown(e proto.SchedEntry, now time.Time) string {
 }
 
 // whenShown is an entry's next time, absolute and relative: "15:00 (in
-// 42m)"; a self-paced loop in its turn has none yet.
+// 42m)"; a self-paced loop in its turn has none yet, and an idle loop's
+// next run is when its session goes idle, at no time of its own.
 func whenShown(e proto.SchedEntry, now time.Time) string {
+	if e.Idle != nil {
+		return "when its session goes idle"
+	}
 	if e.At.IsZero() {
 		return "running; next run when its turn ends (dunctl loop next)"
 	}
@@ -501,7 +633,7 @@ func (p *peerLink) LoopList(ctx context.Context) ([]harness.LoopInfo, error) {
 	var out []harness.LoopInfo
 	for _, e := range rep.Entries {
 		if e.Session == rep.Self && e.Loop() {
-			out = append(out, harness.LoopInfo{ID: e.ID, Next: e.At, Every: e.Every, Runs: e.Iteration, Text: e.Text, Gate: e.Gate})
+			out = append(out, harness.LoopInfo{ID: e.ID, Next: e.At, Every: e.Every, Cron: e.Cron, Idle: e.Idle, Runs: e.Iteration, Text: e.Text, Gate: e.Gate, SetBy: e.SetBy})
 		}
 	}
 	return out, nil
@@ -528,9 +660,12 @@ func (p *peerLink) LoopCtl(ctx context.Context, nextIn time.Duration, stop bool,
 }
 
 // peerLink is the real production link — cmd/dun/main.go sets it as the
-// harness's cfg.Loops — so `dunctl loop gate` reaches it: the assertion
-// fails to compile if the method below goes away.
-var _ harness.LoopGater = (*peerLink)(nil)
+// harness's cfg.Loops — so `dunctl loop gate` and `dunctl loop set` reach
+// it: the assertions fail to compile if the methods below go away.
+var (
+	_ harness.LoopGater  = (*peerLink)(nil)
+	_ harness.LoopSetter = (*peerLink)(nil)
+)
 
 // LoopGate is loop_ctl carrying a gate: the asking session's own gate on
 // its last-fired loop, which dund records against it as the model's (a
@@ -547,6 +682,26 @@ func (p *peerLink) LoopGate(ctx context.Context, gate string, reason string) (ha
 	if strings.TrimSpace(gate) == "" {
 		what = fmt.Sprintf("loop %d: gate cleared by the model", e.ID)
 	}
+	if r := strings.TrimSpace(reason); r != "" {
+		what += " — " + r
+	}
+	p.em.emit(&proto.Notification{Kind: "schedule", Text: what})
+	return harness.LoopState{ID: e.ID, Next: e.At}, nil
+}
+
+// LoopSet is loop_set through dund: a new loop of the asking session's own,
+// recorded against it as the model's (SchedEntry.SetBy). It is an add — it
+// never replaces a loop the person set, and the person's loops stand against
+// the model's stop, next, gate and set. The reason is the model's to read:
+// it goes out as a line in the session, beside the tool call.
+func (p *peerLink) LoopSet(ctx context.Context, spec harness.LoopSpec, reason string) (harness.LoopState, error) {
+	rep, err := p.sched(ctx, proto.SchedReq{Action: "loop_set", Every: spec.Every, Cron: spec.Cron, Idle: spec.Idle,
+		Text: spec.Text, Gate: spec.Gate, Plan: spec.Plan, Step: spec.Step, Reason: reason})
+	if err != nil {
+		return harness.LoopState{}, err
+	}
+	e := rep.Entry
+	what := fmt.Sprintf("loop %d: set by the model: %s", e.ID, schedLine(e.Text, 60))
 	if r := strings.TrimSpace(reason); r != "" {
 		what += " — " + r
 	}

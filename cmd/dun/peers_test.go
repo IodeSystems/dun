@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -167,5 +168,41 @@ func TestPeerLinkLoopGate(t *testing.T) {
 	line := wire.String()
 	if !strings.Contains(line, "gate set by the model") || !strings.Contains(line, "checks before firing") {
 		t.Fatalf("session got no line about the gate: %q", line)
+	}
+}
+
+// dunctl loop set is loop_set over the real production link: the wire
+// carries Action loop_set with the trigger, text and reason, the reply's
+// entry becomes the model's LoopState, and the session gets a line about
+// the loop in words a person reads. If peerLink loses LoopSet, the
+// compile-time assertion in schedule.go fails the build and `dunctl loop
+// set` would answer "this dund link cannot set loops" in a real session.
+func TestPeerLinkLoopSet(t *testing.T) {
+	wire := newPeerWire()
+	link := newPeerLink(&emitter{w: wire})
+	done := make(chan struct{})
+	var got proto.SchedReq
+	go func() {
+		req := <-wire.reqs
+		if req.Op == "sched" && req.Sched != nil {
+			got = *req.Sched
+		}
+		link.reply(proto.PeerReply{RID: req.RID, Sched: &proto.SchedReply{Entry: &proto.SchedEntry{ID: 8, Session: "me", Every: 15 * time.Minute, Text: "check the deploy", SetBy: "model"}}})
+		close(done)
+	}()
+	st, err := link.LoopSet(context.Background(), harness.LoopSpec{Every: 15 * time.Minute, Text: "check the deploy"}, "following the build")
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	<-done
+	if st.ID != 8 || st.Stopped {
+		t.Fatalf("st %+v", st)
+	}
+	if got.Action != "loop_set" || got.Every != 15*time.Minute || got.Text != "check the deploy" || got.Reason != "following the build" {
+		t.Fatalf("wire %+v", got)
+	}
+	line := wire.String()
+	if !strings.Contains(line, "set by the model") || !strings.Contains(line, "following the build") {
+		t.Fatalf("session got no line about the loop: %q", line)
 	}
 }

@@ -535,6 +535,12 @@ func contextChoices(m *tuiModel, arg string) *argList {
 		}
 		return "unknown"
 	}
+	money := func(k string) string {
+		if v, ok := m.ctxSettings[k].(float64); ok && v > 0 {
+			return fmt.Sprintf("%g", v)
+		}
+		return "unset"
+	}
 	max := num("max")
 	if from, _ := m.ctxSettings["maxFrom"].(string); from != "" {
 		max += " (" + from + ")"
@@ -545,6 +551,7 @@ func contextChoices(m *tuiModel, arg string) *argList {
 		{value: "--tool-lod", label: "--tool-lod", desc: "an older tool result over this many characters is stubbed · now " + num("toolLod")},
 		{value: "--recap-nudge", label: "--recap-nudge", desc: "conversation tokens before the recap reminder · now " + num("recapNudge")},
 		{value: "--ceiling", label: "--ceiling", desc: "the prompt's quality ceiling; shaping targets min(window − reserve, ceiling) · now " + num("ceiling")},
+		{value: "--budget", label: "--budget", desc: "per-model spend budget; the run stops when spend reaches it · now " + money("budget")},
 	}
 	done := f[1:]
 	if prefix != "" {

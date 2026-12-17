@@ -164,6 +164,130 @@ func TestLoopCommand(t *testing.T) {
 	}
 }
 
+// /loop cron "<expr>" asks dund with the expression on the wire and no
+// interval; a bad expression, or an interval beside it, is refused before
+// the ask; the list renders a cron loop's pace as its expression.
+func TestLoopCronCommand(t *testing.T) {
+	now := time.Date(2026, 10, 27, 14, 0, 0, 0, time.Local)
+	f := &fakeSched{}
+	run := func(action string) string { return loopCmd(context.Background(), f.ask, action, now) }
+	last := func() proto.SchedReq { return f.reqs[len(f.reqs)-1] }
+
+	msg := run(`cron "0 2 * * *" stand-up`)
+	if r := last(); r.Action != "add" || r.Cron != "0 2 * * *" || r.Every != 0 || r.Text != "stand-up" {
+		t.Errorf("cron add: %+v", r)
+	}
+	if !strings.Contains(msg, `at each minute "0 2 * * *"`) {
+		t.Errorf("add said %q", msg)
+	}
+
+	n := len(f.reqs)
+	if msg := run(`cron "0 2 * * *" 5m both`); !strings.Contains(msg, "not both") || len(f.reqs) != n {
+		t.Errorf("cron + interval: asked dund (%+v) or said %q", f.reqs[n:], msg)
+	}
+	if msg := run(`cron "99 * * * *" bad`); !strings.Contains(msg, "loop:") || len(f.reqs) != n {
+		t.Errorf("bad expression: asked dund (%+v) or said %q", f.reqs[n:], msg)
+	}
+	if msg := run("cron"); !strings.Contains(msg, "loop:") || len(f.reqs) != n {
+		t.Errorf("bare cron: asked dund (%+v) or said %q", f.reqs[n:], msg)
+	}
+
+	f.list = []proto.SchedEntry{{ID: 8, Session: "me", Cron: "30 2 * * *", Text: "nightly"}}
+	if msg := run(""); !strings.Contains(msg, `cron "30 2 * * *"`) {
+		t.Errorf("list lacks the cron pace:\n%s", msg)
+	}
+}
+
+// /loop idle [after] asks dund with the idle trigger on the wire and no
+// interval or expression; a negative after, or another trigger beside it,
+// is refused before the ask; the list renders an idle loop's pace.
+func TestLoopIdleCommand(t *testing.T) {
+	now := time.Date(2026, 10, 27, 14, 0, 0, 0, time.Local)
+	f := &fakeSched{}
+	run := func(action string) string { return loopCmd(context.Background(), f.ask, action, now) }
+	last := func() proto.SchedReq { return f.reqs[len(f.reqs)-1] }
+
+	msg := run("idle 10m check the queue")
+	if r := last(); r.Action != "add" || r.Idle == nil || *r.Idle != 10*time.Minute || r.Every != 0 || r.Cron != "" || r.Text != "check the queue" {
+		t.Errorf("idle add: %+v", r)
+	}
+	if !strings.Contains(msg, "out of a turn for 10m") {
+		t.Errorf("add said %q", msg)
+	}
+	msg = run("idle check the queue") // no after: as soon as a turn ends
+	if r := last(); r.Idle == nil || *r.Idle != 0 || r.Text != "check the queue" {
+		t.Errorf("idle no-after: %+v", r)
+	}
+	if !strings.Contains(msg, "as soon as a turn ends") {
+		t.Errorf("add said %q", msg)
+	}
+	msg = run(`idle 10m --gate "true" check the queue`)
+	if r := last(); r.Gate == nil || *r.Gate != "true" || r.Text != "check the queue" {
+		t.Errorf("idle gate: %+v", r)
+	}
+	if !strings.Contains(msg, "exits 0") {
+		t.Errorf("gated add said %q", msg)
+	}
+
+	n := len(f.reqs)
+	for _, bad := range []string{
+		"idle 10m 5m both",
+		`idle 10m cron "0 2 * * *" both`,
+		"idle -5m backwards",
+		"idle",
+	} {
+		if msg := run(bad); !strings.Contains(msg, "loop:") || len(f.reqs) != n {
+			t.Errorf("%q: asked dund (%+v) or said %q", bad, f.reqs[n:], msg)
+		}
+	}
+
+	f.list = []proto.SchedEntry{
+		{ID: 9, Session: "me", Idle: func() *time.Duration { d := 10 * time.Minute; return &d }(), Text: "nightly"},
+		{ID: 10, Session: "me", Idle: func() *time.Duration { d := time.Duration(0); return &d }(), Text: "follow-up"},
+	}
+	if msg := run(""); !strings.Contains(msg, "idle 10m") || !strings.Contains(msg, "loop, idle,") {
+		t.Errorf("list lacks the idle pace:\n%s", msg)
+	}
+}
+
+// /loop <trigger> plan [<step>] asks dund with the plan action on the
+// wire (Plan, Step), and the add says what each firing starts with no
+// model call; the word "plan" elsewhere in a prompt leaves it a prompt.
+func TestLoopPlanCommand(t *testing.T) {
+	now := time.Date(2026, 10, 27, 14, 0, 0, 0, time.Local)
+	f := &fakeSched{}
+	run := func(action string) string { return loopCmd(context.Background(), f.ask, action, now) }
+	last := func() proto.SchedReq { return f.reqs[len(f.reqs)-1] }
+
+	msg := run("5m plan 4")
+	if r := last(); r.Action != "add" || !r.Plan || r.Step != "4" || r.Every != 5*time.Minute || r.Text != "plan 4" {
+		t.Errorf("plan <step> add: %+v", r)
+	}
+	if !strings.Contains(msg, "step 4's sub-agent when the step is ready") || !strings.Contains(msg, "no model call") {
+		t.Errorf("plan <step> add said %q", msg)
+	}
+	msg = run(`idle 10m --gate "true" plan`)
+	if r := last(); !r.Plan || r.Step != "" || r.Idle == nil || *r.Idle != 10*time.Minute || r.Gate == nil || *r.Gate != "true" {
+		t.Errorf("plan alone add: %+v", r)
+	}
+	if !strings.Contains(msg, "every ready agent: sub step") || !strings.Contains(msg, "exits 0") {
+		t.Errorf("gated plan add said %q", msg)
+	}
+	n := len(f.reqs)
+	msg = run("plan") // no trigger: self-paced, which a plan firing (no turn) never paces
+	if len(f.reqs) != n || !strings.Contains(msg, "needs a trigger") {
+		t.Errorf("self-paced plan: asked %d, said %q", len(f.reqs)-n, msg)
+	}
+	run("30m plan the next release") // "plan" first, but not the whole action: a prompt
+	if r := last(); r.Plan || r.Step != "" || r.Text != "plan the next release" {
+		t.Errorf("a prompt starting with the word plan: %+v", r)
+	}
+	run("watch the plan") // "plan" not the first word: a prompt
+	if r := last(); r.Plan || r.Step != "" || r.Text != "watch the plan" {
+		t.Errorf("prompt holding the word plan: %+v", r)
+	}
+}
+
 // A loop gate the model set shows as model-set in the list, distinct from
 // a person-set gate's rendering; an entry with no gate shows no gate line.
 func TestScheduleListMarksModelGate(t *testing.T) {

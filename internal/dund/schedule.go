@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iodesystems/dun/internal/cron"
+	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -44,6 +46,9 @@ import (
 // fires, then waits with no time at all (Awaiting) until its session's turn
 // ends — by then the model has either called loop_ctl, which set the next
 // time, or it has not, and selfPaceDefault applies and the person is told.
+// An idle loop (Idle set) has no time of its own either: the minute tick
+// asks the idle predicate — the session out of a turn for its after, no
+// child of it running or waiting — and fires when the session is idle.
 // Missed firings (dund was down) are not replayed as a burst: the next
 // firing counts from when the late one actually went.
 //
@@ -102,6 +107,9 @@ type schedEntry struct {
 	gateBlock string
 	// hold: a firing put back because its session is not in the registry.
 	hold bool
+	// prevFired is the entry's Fired before this firing: a firing that
+	// could not be delivered did not run, and puts it back.
+	prevFired time.Time
 }
 
 type schedFile struct {
@@ -118,7 +126,11 @@ type scheduler struct {
 	// busy reports whether a session is in a turn; deliver sends one firing.
 	// An error from deliver puts the firing back schedRetry later, or
 	// schedHold later for ErrNoSession (the session is not in the registry).
+	// idle reports whether a session is idle for an idle loop: out of a
+	// turn for at least after, with no child of it running or waiting,
+	// and (endedAfter set) a turn ended since then.
 	busy    func(session string) bool
+	idle    func(session string, after time.Duration, endedAfter time.Time) bool
 	deliver func(e schedEntry) error
 	// held reports that nothing may fire now (an upgrade is pending).
 	held func() bool
@@ -145,10 +157,11 @@ type scheduler struct {
 
 func loadScheduler(path string, now func() time.Time) (*scheduler, error) {
 	sc := &scheduler{path: path, now: now, entries: map[int]*schedEntry{}, kick: make(chan struct{}, 1),
-		busy: func(string) bool { return false }, deliver: func(schedEntry) error { return nil },
-		held:   func() bool { return false },
-		gate:   func(schedEntry, time.Duration) gateResult { return gateResult{} },
-		gating: map[int]bool{}, passed: map[int]gateResult{}}
+		busy: func(string) bool { return false }, idle: func(string, time.Duration, time.Time) bool { return false },
+		deliver: func(schedEntry) error { return nil },
+		held:    func() bool { return false },
+		gate:    func(schedEntry, time.Duration) gateResult { return gateResult{} },
+		gating:  map[int]bool{}, passed: map[int]gateResult{}}
 	sc.spawn = func(f func()) {
 		sc.wg.Add(1)
 		go func() {
@@ -258,13 +271,16 @@ func (sc *scheduler) run(done <-chan struct{}) {
 	}
 }
 
-// earliest is the soonest time any entry fires.
+// earliest is the soonest time any entry fires. An idle loop has no time
+// of its own — its At is only a cooldown after a fire or a retry — so it
+// is not here: the scheduler wakes on schedMaxWait and fireDue asks the
+// idle predicate then.
 func (sc *scheduler) earliest() (time.Time, bool) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	var at time.Time
 	for _, e := range sc.entries {
-		if !e.At.IsZero() && !sc.gating[e.ID] && (at.IsZero() || e.At.Before(at)) {
+		if e.Idle == nil && !e.At.IsZero() && !sc.gating[e.ID] && (at.IsZero() || e.At.Before(at)) {
 			at = e.At
 		}
 	}
@@ -280,13 +296,37 @@ func (sc *scheduler) fireDue() []schedEntry {
 	}
 	now := sc.now()
 	sc.mu.Lock()
-	var due []schedEntry
+	var due, idleCand []schedEntry
 	for _, e := range sc.entries {
-		if !e.At.IsZero() && !e.At.After(now) && !sc.gating[e.ID] {
+		if sc.gating[e.ID] {
+			continue
+		}
+		if e.Idle != nil {
+			// An idle loop has no time of its own: At, when set, is
+			// only the cooldown after a fire or a retry. Its turn comes
+			// from the predicate, asked below with the lock released.
+			if e.At.IsZero() || !e.At.After(now) {
+				idleCand = append(idleCand, *e)
+			}
+			continue
+		}
+		if !e.At.IsZero() && !e.At.After(now) {
 			due = append(due, *e)
 		}
 	}
 	sc.mu.Unlock()
+	// Asked with mu released, as busy is: idle reaches into the session.
+	for _, e := range idleCand {
+		// A prompt loop's firing starts a turn: the loop waits for that
+		// turn's end, not only the cooldown. A plan firing starts none.
+		var endedAfter time.Time
+		if !e.Plan {
+			endedAfter = e.Fired
+		}
+		if sc.idle(e.Session, *e.Idle, endedAfter) {
+			due = append(due, e)
+		}
+	}
 	if len(due) == 0 {
 		return nil
 	}
@@ -337,8 +377,31 @@ func (sc *scheduler) fireDue() []schedEntry {
 			delete(sc.passed, e.ID)
 			f.gateBlock, e.Gated = r.block, 0
 		}
-		f.Fired = now
+		f.prevFired, f.Fired = e.Fired, now
 		switch {
+		case e.Cron != "":
+			// A cron loop's next instant comes from the expression, not
+			// an interval: the first minute it names strictly after this
+			// run, in this zone. That is what keeps the expression's
+			// wall-clock minutes across a sleep and a DST change — the
+			// recomputation reads the wall clock afresh each run.
+			e.Iteration++
+			next := cronNext(e.Cron, now)
+			if next.IsZero() {
+				log.Printf("dund: schedule: entry %d: cron %q names no next instant; dropped", e.ID, e.Cron)
+				delete(sc.entries, e.ID)
+				continue
+			}
+			e.At, e.Fired = next, now
+			f.Iteration = e.Iteration
+		case e.Idle != nil:
+			// An idle loop keeps no firing time: At is the cooldown,
+			// when its idleness is next looked at, and the predicate —
+			// asked again then — is what fires it. The turn this firing
+			// starts is what keeps it from firing again straight away.
+			e.Iteration++
+			e.At, e.Fired = now.Add(schedRetry), now
+			f.Iteration = e.Iteration
 		case e.Every == 0:
 			delete(sc.entries, e.ID)
 		case e.Every == proto.SelfPaced:
@@ -386,6 +449,7 @@ func (sc *scheduler) fireDue() []schedEntry {
 			f.At, f.Awaiting, f.gateBlock = now.Add(wait), false, ""
 			if f.Loop() {
 				f.Iteration-- // it did not run
+				f.Fired = f.prevFired
 			}
 			c := f
 			sc.entries[f.ID] = &c
@@ -394,6 +458,19 @@ func (sc *scheduler) fireDue() []schedEntry {
 	}
 	sc.save()
 	return fired
+}
+
+// cronNext is the first instant expr (a 5-field cron expression) names
+// strictly after t, in t's location: the zero time when expr is bad or
+// names nothing within 8 years. schedAdd refuses such an expression, so
+// this only meets one from a save it did not check — fireDue then drops
+// the entry with a log line, gateRetry falls back to the default pace.
+func cronNext(expr string, t time.Time) time.Time {
+	s, err := cron.Parse(expr)
+	if err != nil {
+		return time.Time{}
+	}
+	return s.Next(t)
 }
 
 // turnEnded is a turn's end in session: a self-paced loop of it still
@@ -429,6 +506,30 @@ func (sc *scheduler) add(e schedEntry) schedEntry {
 	sc.mu.Unlock()
 	sc.changed()
 	return e
+}
+
+// setModelLoop stores e, the model's loop of e.Session (loop_set), in
+// place of any loop the model set there before: one model-set loop per
+// session, as the gateway's dun_loop keeps one per session. The person's
+// loops stand beside it. It answers the new entry and the ids replaced.
+func (sc *scheduler) setModelLoop(e schedEntry) (schedEntry, []int) {
+	sc.mu.Lock()
+	var gone []int
+	for id, o := range sc.entries {
+		if o.Owner == e.Owner && o.Session == e.Session && o.Loop() && o.SetBy == setByModel {
+			delete(sc.entries, id)
+			delete(sc.passed, id)
+			gone = append(gone, id)
+		}
+	}
+	sc.next++
+	e.ID, e.Created = sc.next, sc.now()
+	c := e
+	sc.entries[e.ID] = &c
+	sc.mu.Unlock()
+	sc.changed()
+	slices.Sort(gone)
+	return e, gone
 }
 
 // list is owner's entries by when they fire; a waiting self-paced loop,
@@ -519,6 +620,21 @@ const (
 	gateByModel  = "model"
 )
 
+// Loop provenance (SchedEntry.SetBy): who set the loop. A person's (/loop,
+// /schedule add) stands against the model's loop_ctl — stop and next on it
+// are refused (errLoopStands), and its gate stands against the model's gate
+// change (errGateModel) — while a model-set loop (loop_set, dunctl loop
+// set) is the model's to pace, stop and gate. Empty: a save from before
+// SetBy existed, which reads as the person's — the safe reading.
+const (
+	setByPerson = "person"
+	setByModel  = "model"
+)
+
+// errLoopStands refuses a stop or next in loop_ctl on a loop the person set:
+// the person's loop stands against the model's, as the gate refusal does.
+var errLoopStands = harness.ErrLoopStands
+
 // edit replaces entry id's text, its gate (gate set; "" clears it), or both.
 func (sc *scheduler) edit(owner string, id int, text string, gate *string) (schedEntry, error) {
 	if strings.TrimSpace(text) == "" && gate == nil {
@@ -551,8 +667,11 @@ func (sc *scheduler) cancel(owner string, id int) (schedEntry, error) {
 
 // loopCtl is the model's loop_ctl in session: the loop of it that fired
 // last stops, fires next nextIn from now (clamped to loopMin..loopMax), or
-// carries its gate (gate; dunctl loop gate). The gate is the model's on its
-// own loop — a gate the person set stands, and is left as it is (errGateModel).
+// carries its gate (gate; dunctl loop gate). A loop the person set stands
+// against the model's stop and next (errLoopStands), a self-paced one
+// excepted — the person makes it for the model to pace — and the gate is
+// the model's on its own loop: a gate the person set stands, and is left
+// as it is (errGateModel).
 func (sc *scheduler) loopCtl(owner, session string, nextIn time.Duration, stop bool, gate *string) (schedEntry, error) {
 	sc.mu.Lock()
 	var pick *schedEntry
@@ -571,6 +690,14 @@ func (sc *scheduler) loopCtl(owner, session string, nextIn time.Duration, stop b
 	}
 	if nextIn > 0 {
 		nextIn = min(max(nextIn, loopMin), loopMax)
+	}
+	// A loop the person set stands against the model's hand: stop and next
+	// on it are refused, and the loop fires on as it is. A self-paced loop
+	// is the exception — the person makes it for the model to pace (its
+	// trigger is "no trigger: the model paces it"). An empty SetBy reads
+	// as the person's — a save from before SetBy existed.
+	if (stop || nextIn > 0) && pick.SetBy != setByModel && pick.Every != proto.SelfPaced {
+		return schedEntry{}, errLoopStands
 	}
 	now := sc.now()
 	return sc.update(owner, pick.ID, func(e *schedEntry) (bool, error) {
@@ -662,6 +789,8 @@ func (s *Service) schedOp(from *session, req proto.SchedReq) (proto.SchedReply, 
 		e, err = sc.cancel(owner, req.ID)
 	case "loop_ctl":
 		e, err = sc.loopCtl(owner, from.id, req.NextIn, req.Stop, req.Gate)
+	case "loop_set":
+		e, err = s.schedLoopSet(from, req)
 	default:
 		err = fmt.Errorf("unknown schedule action %q", req.Action)
 	}
@@ -687,15 +816,12 @@ func (s *Service) SchedList(principal string) []proto.SchedEntry {
 
 // schedAdd checks and stores a new entry from session from.
 func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error) {
-	switch {
-	case strings.TrimSpace(req.Text) == "":
-		return schedEntry{}, errors.New("nothing to send: the message is empty")
-	case req.At.IsZero():
-		return schedEntry{}, errors.New("no time to send it at")
-	case req.Every != 0 && req.Every != proto.SelfPaced && (req.Every < loopMin || req.Every > loopMax):
-		return schedEntry{}, fmt.Errorf("a loop's interval is %s to %s", loopMin, loopMax)
-	case req.Gate != nil && strings.TrimSpace(*req.Gate) != "" && req.Every == 0:
-		return schedEntry{}, errors.New("a gate is for a loop (/loop --gate)")
+	if err := checkAdd(req); err != nil {
+		return schedEntry{}, err
+	}
+	at, err := firstCron(req, req.At)
+	if err != nil {
+		return schedEntry{}, err
 	}
 	gate := ""
 	if req.Gate != nil {
@@ -714,9 +840,105 @@ func (s *Service) schedAdd(from *session, req proto.SchedReq) (schedEntry, error
 	if gate != "" {
 		by = gateByPerson // /loop and schedule add are a person's commands
 	}
-	e := schedEntry{Owner: from.owner, SchedEntry: proto.SchedEntry{Session: target, At: req.At,
-		Every: req.Every, Text: req.Text, By: from.id, ByName: names[from.id], Gate: gate, GateBy: by}}
+	setBy := ""
+	if req.Every != 0 || req.Cron != "" || req.Idle != nil {
+		setBy = setByPerson // /loop and schedule add are a person's commands
+	}
+	e := schedEntry{Owner: from.owner, SchedEntry: proto.SchedEntry{Session: target, At: at,
+		Every: req.Every, Cron: req.Cron, Idle: req.Idle, Text: req.Text, By: from.id, ByName: names[from.id], Gate: gate, GateBy: by,
+		SetBy: setBy, Plan: req.Plan, Step: req.Step}}
 	return s.sched.add(e), nil
+}
+
+// schedLoopSet is loop_set: the asking session's own loop, set by the
+// model (dunctl loop set), recorded against the session with SetBy the
+// model's and its gate as the model's, its first run now (a cron loop's at
+// the first instant the expression names). The session keeps one: a new
+// loop_set replaces the model's last (setModelLoop), never a loop the
+// person set, which stands beside it.
+func (s *Service) schedLoopSet(from *session, req proto.SchedReq) (schedEntry, error) {
+	req.At = s.sched.now() // the first run is now, as /loop's is
+	if req.Every == 0 && req.Cron == "" && req.Idle == nil {
+		return schedEntry{}, errors.New("loop_set makes a loop: give it an interval, a cron expression, an idle trigger, or self-paced")
+	}
+	if err := checkAdd(req); err != nil {
+		return schedEntry{}, err
+	}
+	at, err := firstCron(req, req.At)
+	if err != nil {
+		return schedEntry{}, err
+	}
+	gate := ""
+	if req.Gate != nil {
+		gate = strings.TrimSpace(*req.Gate)
+	}
+	by := ""
+	if gate != "" {
+		by = gateByModel // dunctl loop set is the model's command
+	}
+	e := schedEntry{Owner: from.owner, SchedEntry: proto.SchedEntry{Session: from.id, At: at,
+		Every: req.Every, Cron: req.Cron, Idle: req.Idle, Text: req.Text, By: from.id,
+		ByName: s.sessionNames(from.owner)[from.id], Gate: gate, GateBy: by,
+		SetBy: setByModel, Plan: req.Plan, Step: req.Step}}
+	e, gone := s.sched.setModelLoop(e)
+	for _, id := range gone {
+		log.Printf("dund: schedule: session %s: the model's loop %d replaced by its new loop %d", from.id, id, e.ID)
+	}
+	return e, nil
+}
+
+// checkAdd is the shape both adds share: what a message or a loop may
+// carry. The caller settles At: an idle loop has none of its own, a cron
+// loop's is the first instant the expression names (firstCron), and any
+// other entry's is the At it is given.
+func checkAdd(req proto.SchedReq) error {
+	switch {
+	case strings.TrimSpace(req.Text) == "":
+		return errors.New("nothing to send: the message is empty")
+	case req.At.IsZero() && req.Idle == nil:
+		return errors.New("no time to send it at")
+	case req.Every != 0 && req.Every != proto.SelfPaced && (req.Every < loopMin || req.Every > loopMax):
+		return fmt.Errorf("a loop's interval is %s to %s", loopMin, loopMax)
+	case req.Cron != "" && req.Every != 0:
+		return errors.New("a loop is an interval or a cron expression, not both (/loop)")
+	case req.Idle != nil && (req.Every != 0 || req.Cron != ""):
+		return errors.New("a loop is an interval, a cron expression or an idle trigger, not two (/loop)")
+	case req.Idle != nil && *req.Idle < 0:
+		return errors.New("an idle trigger waits a duration such as 10m, not a negative one")
+	case req.Gate != nil && strings.TrimSpace(*req.Gate) != "" && req.Every == 0 && req.Cron == "" && req.Idle == nil:
+		return errors.New("a gate is for a loop (/loop --gate)")
+	case req.Step != "" && !req.Plan:
+		return errors.New("a step is for a plan action (/loop ... plan <step>)")
+	case req.Plan && req.Every == 0 && req.Cron == "" && req.Idle == nil:
+		return errors.New("a plan action is for a loop (/loop)")
+	case req.Plan && req.Every == proto.SelfPaced:
+		// Self-paced waits for the model's loop next, and a plan firing
+		// starts no turn: nothing would ever pace it.
+		return errors.New("a plan action needs a trigger: an interval, a cron expression or idle (a plan firing starts no turn, so nothing would pace it)")
+	}
+	return nil
+}
+
+// firstCron is the entry's first firing time: an idle loop has none of its
+// own, a cron loop's is the first instant its expression names after from
+// (the expression names minutes in dund's zone), and any other entry's is
+// the At it is given.
+func firstCron(req proto.SchedReq, from time.Time) (time.Time, error) {
+	if req.Idle != nil {
+		return time.Time{}, nil
+	}
+	if req.Cron == "" {
+		return from, nil
+	}
+	s, err := cron.Parse(req.Cron)
+	if err != nil {
+		return time.Time{}, err
+	}
+	at := s.Next(from.In(time.Local))
+	if at.IsZero() {
+		return time.Time{}, fmt.Errorf("cron %q names no instant to fire at", req.Cron)
+	}
+	return at, nil
 }
 
 // sessionNames is every session of principal's by id → its name, as
@@ -784,16 +1006,54 @@ func (s *Service) schedShown(owner string, es []schedEntry) []proto.SchedEntry {
 	return out
 }
 
-// deliverScheduled sends one firing to its session as a user message,
-// starting the engine if it is not running. A loop's firing is preceded by
+// deliverScheduled sends one firing to its session, starting the engine if
+// it is not running. A prompt loop's firing is a user message, preceded by
 // the loop count, so loop_ctl is in the tool set for the turn the firing
-// starts (the engine reads its stdin in order).
+// starts (the engine reads its stdin in order). A plan loop's firing is a
+// LoopFire command instead: the engine dispatches ready steps with no
+// model call, and answers with a LoopFireDone (a skipped run counts as a
+// gated one, noteSkipped).
 func (s *Service) deliverScheduled(e schedEntry) error {
 	ses, err := s.Get(e.Owner, e.Session)
 	if err != nil {
 		return err
 	}
+	if e.Plan {
+		return ses.send(proto.NewCommand("", &proto.LoopFire{Loop: e.ID, Step: e.Step, Gate: e.gateBlock}))
+	}
 	return ses.send(proto.NewCommand("", &proto.User{Content: scheduledText(e, e.Fired, e.By == e.Session)}))
+}
+
+// noteSkipped counts one of the session's plan firings the engine skipped
+// (a LoopFireDone saying so) as a gated run of that loop: nothing ready,
+// the step already running. A loop id this dund does not hold, or one that
+// is not a plan firing of this session, is ignored (the engine may be from
+// before plan loops, or the entry cancelled since the firing went).
+func (sc *scheduler) noteSkipped(session string, loop int) {
+	sc.mu.Lock()
+	e, ok := sc.entries[loop]
+	if !ok || e.Session != session || !e.Plan {
+		sc.mu.Unlock()
+		return
+	}
+	e.Gated++
+	sc.mu.Unlock()
+	sc.save()
+}
+
+// noteRan is a plan firing the engine carried out (a LoopFireDone with
+// steps started): the run went, so the loop's count of runs held back
+// since it last went starts again, as a passed gate's does.
+func (sc *scheduler) noteRan(session string, loop int) {
+	sc.mu.Lock()
+	e, ok := sc.entries[loop]
+	if !ok || e.Session != session || !e.Plan || e.Gated == 0 {
+		sc.mu.Unlock()
+		return
+	}
+	e.Gated = 0
+	sc.mu.Unlock()
+	sc.save()
 }
 
 // scheduledPrefix starts every message the scheduler delivers; clients
@@ -816,7 +1076,15 @@ func scheduledText(e schedEntry, sent time.Time, here bool) string {
 	if e.Loop() {
 		fmt.Fprintf(&b, "%s %d, run %d", loopPrefix, e.ID, e.Iteration)
 		pace := ", self-paced"
-		if e.Every != proto.SelfPaced {
+		switch {
+		case e.Cron != "":
+			pace = fmt.Sprintf(", cron %q", e.Cron)
+		case e.Idle != nil:
+			pace = ", idle"
+			if *e.Idle > 0 {
+				pace += " " + textfmt.ShortDur(*e.Idle)
+			}
+		case e.Every != proto.SelfPaced:
 			pace = ", every " + textfmt.ShortDur(e.Every)
 		}
 		b.WriteString(pace)
@@ -871,10 +1139,12 @@ func clock(t, now time.Time) string {
 	return t.Format("Jan 2 15:04")
 }
 
-// loopTurnEnded is a turn's end in ses: a self-paced loop that fired into
-// it and was not given a next time by loop_ctl gets the default, and the
-// person is told in the session, since the model chose nothing.
+// loopTurnEnded is a turn's end in ses: the session records it (an idle
+// loop's out-of-turn clock starts here), and a self-paced loop that fired
+// into it and was not given a next time by loop_ctl gets the default, and
+// the person is told in the session, since the model chose nothing.
 func (s *Service) loopTurnEnded(ses *session) {
+	ses.noteTurnEnd()
 	if s.sched == nil {
 		return
 	}

@@ -94,6 +94,9 @@ func (h *Harness) rulesSwitchKind() switchKind {
 				if d.User {
 					desc = "the user's rules, read in every project (off at global scope takes them out of every project's requests)"
 				}
+				if d.Session {
+					desc = "the session's own instructions, held at session scope (systemPrompt) and rendered into every request"
+				}
 				if d.Added != "" {
 					desc = "a file /rules add made a root file for " + scopeWords(d.Added) + " (/rules remove " + d.Name + " --" + d.Added + " takes it back)"
 					if d.PerWorkspace {
@@ -224,6 +227,32 @@ func (h *Harness) rulesAdds() []rulesAdd {
 		}
 	}
 	return out
+}
+
+// SetRuleText holds text as the session's own rule text: the instructions a
+// session arrived with (ACP's systemPrompt, append), kept in the session's
+// .context-files.json sidecar, which survives resume and compaction. The
+// rules block renders it into the system prompt on every request
+// (rules.go render), after the files' rules; "" clears it. This is the
+// holding side the ACP bridge calls; the block's text is what proves it,
+// TestRulesText_SurvivesCompaction.
+func (h *Harness) SetRuleText(text string) error {
+	if h.switchFile(rulesKind, mcpserver.ScopeSession) == "" {
+		return fmt.Errorf("there is no session scope here")
+	}
+	if err := h.editSwitchFile(rulesKind, mcpserver.ScopeSession, func(f *SwitchFile) { f.Text = text }); err != nil {
+		return err
+	}
+	h.applyTools()
+	return nil
+}
+
+// ruleText is the session's rule text, "" when none.
+func (h *Harness) ruleText() string {
+	if p := h.switchFile(rulesKind, mcpserver.ScopeSession); p != "" {
+		return loadSwitchFile(p).Text
+	}
+	return ""
 }
 
 // perWorkspaceKey says key, kept at scope, is ./path to resolve per workspace.

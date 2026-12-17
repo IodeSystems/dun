@@ -3,8 +3,10 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/numfmt"
+	"github.com/iodesystems/dun/internal/spendmeter"
 	shim "github.com/iodesystems/openai-claude-api-shim"
 )
 
@@ -67,6 +70,11 @@ type ContextConfig struct {
 	// exceeds it, so the cold read is not paid for an unshrunken prompt.
 	// 0 = not set; the cold-cache fold is then disabled.
 	CacheTTL int `json:"cache_ttl,omitempty"`
+	// Budget is the per-model spend budget: what this model has spent, in
+	// the currency the gateway reports, when the run stops and the budget is
+	// reported as the reason (the gate is the spend meter's reached state).
+	// 0 = not set.
+	Budget float64 `json:"budget,omitempty"`
 }
 
 func contextFile() string { return filepath.Join(DunHome(), "context.json") }
@@ -112,6 +120,7 @@ func savedWindow(e Endpoint) int { return savedContext(e).Max }
 // its children share them), read where each one decides.
 var ctxOverride struct {
 	compactBuffer, toolLOD, recapNudge, ceiling, cacheTTL atomic.Int64
+	budget                                                atomic.Uint64 // math.Float64bits; 0 = not set
 }
 
 // applyContextConfig puts c's buffer, stub length, nudge, ceiling and cache
@@ -122,7 +131,11 @@ func applyContextConfig(c ContextConfig) {
 	ctxOverride.recapNudge.Store(int64(c.RecapNudge))
 	ctxOverride.ceiling.Store(int64(c.Ceiling))
 	ctxOverride.cacheTTL.Store(int64(c.CacheTTL))
+	ctxOverride.budget.Store(math.Float64bits(c.Budget))
 }
+
+// modelBudget is the per-model spend budget in force, 0 = not set.
+func modelBudget() float64 { return math.Float64frombits(ctxOverride.budget.Load()) }
 
 // defaultToolLOD is the stub length when none is set.
 const defaultToolLOD = 4000
@@ -330,13 +343,13 @@ func ParseTokens(s string) (int, error) {
 }
 
 // ContextKeys are /context config's settings, as its flags name them.
-var ContextKeys = []string{"max", "compact-buffer", "tool-lod", "recap-nudge", "ceiling", "cache-ttl"}
+var ContextKeys = []string{"max", "compact-buffer", "tool-lod", "recap-nudge", "ceiling", "cache-ttl", "budget"}
 
 // ConfigureContext sets some of /context config's settings for this model
 // and saves them: changes maps a ContextKeys name to its value, 0 for the
 // default (max: ask the server again). They are in force from the next
 // request.
-func (h *Harness) ConfigureContext(ctx context.Context, changes map[string]int) (string, error) {
+func (h *Harness) ConfigureContext(ctx context.Context, changes map[string]float64) (string, error) {
 	e := h.cfg.Endpoint
 	c := savedContext(e)
 	for k, v := range changes {
@@ -350,18 +363,20 @@ func (h *Harness) ConfigureContext(ctx context.Context, changes map[string]int) 
 			if v > 0 && v < minOutputTokens {
 				return "", fmt.Errorf("--compact-buffer: at least %s tokens (a reply needs room)", numfmt.Grouped(minOutputTokens))
 			}
-			c.CompactBuffer = v
+			c.CompactBuffer = int(v)
 		case "tool-lod":
 			if v > 0 && v < 200 {
 				return "", fmt.Errorf("--tool-lod: at least 200 characters")
 			}
-			c.ToolLOD = v
+			c.ToolLOD = int(v)
 		case "recap-nudge":
-			c.RecapNudge = v
+			c.RecapNudge = int(v)
 		case "ceiling":
-			c.Ceiling = v
+			c.Ceiling = int(v)
 		case "cache-ttl":
-			c.CacheTTL = v
+			c.CacheTTL = int(v)
+		case "budget":
+			c.Budget = v
 		default:
 			return "", fmt.Errorf("unknown setting --%s (%s)", k, strings.Join(ContextKeys, ", "))
 		}
@@ -373,8 +388,9 @@ func (h *Harness) ConfigureContext(ctx context.Context, changes map[string]int) 
 		}
 	}
 	applyContextConfig(c)
+	h.applyModelBudget() // the meter gates on the budget now in force
 	if v, ok := changes["max"]; ok {
-		if _, err := h.SetWindow(ctx, v); err != nil {
+		if _, err := h.SetWindow(ctx, int(v)); err != nil {
 			return "", err
 		}
 	}
@@ -397,14 +413,78 @@ func (h *Harness) ContextStatus() string {
 	if cacheTTLSeconds() == 0 {
 		ttl = "unset"
 	}
-	return fmt.Sprintf("context: max %s · compact-buffer %s · tool-lod %s chars · recap-nudge %s · ceiling %s · cache-ttl %s",
-		max, numfmt.Grouped(maxOutputTokens()), numfmt.Grouped(lodChars()), numfmt.Grouped(h.nudgeKnob(nudgeRecapWindow, "tokens")), ceiling, ttl)
+	budget := "unset"
+	if b := modelBudget(); b > 0 {
+		budget = fmt.Sprintf("%g", b)
+	}
+	return fmt.Sprintf("context: max %s · compact-buffer %s · tool-lod %s chars · recap-nudge %s · ceiling %s · cache-ttl %s · budget %s",
+		max, numfmt.Grouped(maxOutputTokens()), numfmt.Grouped(lodChars()), numfmt.Grouped(h.nudgeKnob(nudgeRecapWindow, "tokens")), ceiling, ttl, budget)
+}
+
+// ModelBudget is the per-model spend budget in force, 0 = not set.
+func (h *Harness) ModelBudget() float64 { return modelBudget() }
+
+// applyModelBudget puts the budget in force on the spend meter, whose
+// reached state gates the run (spendmeter/budget.go: cmd/dun reads it to
+// stop and report the budget as the reason). The budget counts the model's
+// spend in the meter's currency; with no cost reported yet the meter has no
+// currency, so the budget stays saved for the next start or change.
+func (h *Harness) applyModelBudget() {
+	if h.cfg.Spend == nil {
+		return
+	}
+	cur := h.cfg.Spend.Snapshot().Currency
+	if cur == "" {
+		return
+	}
+	h.cfg.Spend.SetModelBudget(h.cfg.Endpoint.Model, cur, modelBudget())
+}
+
+// ApplyPendingModelBudget puts a budget that is set but not yet on the
+// meter onto it, once the meter knows its currency: a budget set before the
+// first cost was reported (a fresh home, no ledger) would otherwise not gate
+// until the next start or /context config. cmd/dun calls it after each usage
+// note, before reading the reached state; with no budget, or one already on
+// the meter, it does nothing.
+func (h *Harness) ApplyPendingModelBudget() {
+	if h.cfg.Spend == nil || modelBudget() <= 0 {
+		return
+	}
+	for _, st := range h.cfg.Spend.ModelBudgets() {
+		if st.Model == h.cfg.Endpoint.Model {
+			return
+		}
+	}
+	h.applyModelBudget()
+}
+
+// ErrBudgetReached refuses a turn: the model's spend budget (/context
+// config --budget) is reached. The error's text names the model and the
+// budget; raising or clearing the budget lets the next turn run.
+var ErrBudgetReached = errors.New("spend budget reached")
+
+// budgetRefusal is the turn's refusal while the model it would call is at
+// or over its spend budget, nil otherwise. The usage gate (cmd/dun
+// spend.go) stops a turn when a cost crosses the budget, but that stop can
+// miss — no turn running, or the crossing round was the turn's last — so
+// every turn checks before its first request, and none runs past the
+// budget.
+func (h *Harness) budgetRefusal() error {
+	if h.cfg.Spend == nil {
+		return nil
+	}
+	for _, st := range h.cfg.Spend.ModelBudgets() {
+		if st.Model == h.cfg.Endpoint.Model && st.Reached {
+			return fmt.Errorf("%w: %s", ErrBudgetReached, spendmeter.BudgetReason(st))
+		}
+	}
+	return nil
 }
 
 // ContextSettings is the settings in force, for a client.
-func (h *Harness) ContextSettings() (max int, maxFrom string, compactBuffer, toolLOD, recapNudge, ceiling, cacheTTL int) {
+func (h *Harness) ContextSettings() (max int, maxFrom string, compactBuffer, toolLOD, recapNudge, ceiling, cacheTTL int, budget float64) {
 	n, src := h.WindowStatus()
-	return n, src, maxOutputTokens(), lodChars(), h.nudgeKnob(nudgeRecapWindow, "tokens"), ceilingTokens(), cacheTTLSeconds()
+	return n, src, maxOutputTokens(), lodChars(), h.nudgeKnob(nudgeRecapWindow, "tokens"), ceilingTokens(), cacheTTLSeconds(), modelBudget()
 }
 
 // NewTestHarness is a harness with only an endpoint, for a client's tests of

@@ -19,7 +19,12 @@ UI rules are in `ui-decisions.md`, retrieval in `surfacing.md`.
   whether its reasoning was written down. This file is that record.
 - **Verify in the state that will ship.** Bugs below were found only by a live
   run (`ps --forest`, `/proc`, a counting stub, a pty capture), not by unit
-  tests. Add the live check, and a test that fails without the fix.
+  tests. Add the live check, and a test that fails without the fix. A guard
+  test — anything asserting absence or non-regression — must be run with the
+  offending state still present and shown to fail, because setup that consumes
+  the state (a drain loop, a flush) leaves it passing vacuously (Sprint 176's
+  `TestNoSystemPromptUnchanged` asserted absence after the rig's drain loop had
+  consumed the offending commands, and could not fail).
 
 ## Bounding what the model reads
 
@@ -9279,3 +9284,24 @@ it the users purview? Do they need to delegate it to someone external?"
   else the readings, a recommendation and whose call it is (`decides`)
   with why. Every route is offered whoever's call it is; deciding the
   requester's question yourself is said in the answer the owner gets.
+
+## A model's spend budget is the engine's, beside the plan budget (rescue review 2026-12-16)
+
+(`/context config --budget`; `spendmeter/budget.go`, `cmd/dun/spend.go`
+gateUsage, `harness/window.go` budgetRefusal. Rescued from aw4's clone,
+commits 15a4663e and ae9f23cc.) Two budgets, two owners:
+
+- **The plan budget** (docs/sessions.md "Budgets", `tasksvc.Budget`) is
+  dund's, on a plan's session: at it the plan pauses and the person is
+  asked (Add $X, Stop, Keep going once).
+- **A model's budget** is the engine's, on one model, in any session,
+  dund or not: a limit set per model in /context config and saved with
+  the model's other context settings. It asks nothing. A cost that
+  crosses it stops the run with the budget as the reason, said once per
+  budget, and every turn checks it before its first request, so a stop
+  missed between turns or on a turn's last round costs at most that round.
+  Raising or clearing it lets the next turn run.
+
+They stay apart because the plan budget's ask needs dund and a plan, and
+a model's budget has to hold where neither is. Dollars are one currency
+to both: the reported and the estimated USD count together.

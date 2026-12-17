@@ -228,11 +228,20 @@ type stepStat struct {
 }
 
 // stepDispatch is how a step is given to a child: its attempt, the
-// isolation, and for a reopen the reason and the previous report.
+// isolation, for a reopen the reason and the previous report, and for a
+// plan loop's firing the loop's gate output (loopfire.go).
 type stepDispatch struct {
 	attempt      int
 	iso          string
 	reason, prev string
+	// gate is the fired loop's gate output, for the brief ("Gate output"):
+	// a plan loop's firing carries it (loopfire.go), as a prompt firing's
+	// carries its own (dund's scheduledText).
+	gate string
+	// unattended is a loop's plan firing (loopfire.go): no person may be
+	// there, so a model move that needs one is refused, not asked
+	// (approveMove), and the firing reports the step skipped.
+	unattended bool
 	// tier, model, effort are a call's own choice (dunctl agent run
 	// --tier, --model, --effort; tier.go): above the step's effort.
 	tier, model, effort string
@@ -743,6 +752,9 @@ func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
 	// decimal) on its own model; "" leaves its tier's default.
 	noted := make(chan struct{})
 	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, skills: d.skills, profile: d.profile, noted: noted})
+	if d.unattended {
+		ctx = context.WithValue(ctx, unattendedKey{}, true)
+	}
 	sa, err := h.spawnAgentFor(ctx, brief, tier, prov, model, spawnEff, mode, "")
 	if err != nil {
 		return "", err
@@ -858,6 +870,15 @@ func (h *Harness) briefFor(pl *taskgraph.Graph, id, mode string, d stepDispatch)
 			extra.WriteString("\n\nFiles earlier steps changed, with their hash now (a file not changed since then needs no reread unless you need its text):\n- " +
 				strings.Join(lines, "\n- "))
 		}
+	}
+	// A plan loop's firing carries its gate's output into the step's brief
+	// (loopfire.go), as a prompt firing's carries its own: dund's block
+	// already says "Gate output (exit 0)", a bare one is headed as such.
+	if g := strings.TrimSpace(d.gate); g != "" {
+		if !strings.HasPrefix(g, "Gate output") {
+			g = "Gate output:\n" + g
+		}
+		extra.WriteString("\n\n" + g)
 	}
 	if d.reason != "" {
 		prev := d.prev
@@ -1072,6 +1093,14 @@ func (r *Harness) join(jc *joinCtx) {
 	r.stepNote(PlanStepNote{Kind: stepJoined, Step: jc.step, Child: jc.run.Child, Attempt: jc.run.Attempt,
 		Context: jc.run.Context, Isolation: jc.run.Isolation, Command: jc.check.Command, Exit: jc.check.Exit,
 		Output: jc.check.Output, OK: &ok, Problems: jc.problems, FilesChanged: jc.run.FilesChanged, Deviations: jc.devs})
+	// A loop bound to the step ends when its done-when passed at this join:
+	// the conformance pass is the step's done moment for the loop
+	// (loopfire.go's binding). A step whose done when names no command has
+	// no such pass — the main session's close judges it — and a join that
+	// does not conform sends the step back, so its loop goes on.
+	if jc.check.OK && jc.check.Command != "" && jc.check.Exit != nil && *jc.check.Exit == 0 {
+		r.loopStepDone(jc.step)
+	}
 }
 
 // joinMerge brings the child's tree into the parent's: nothing to do in a

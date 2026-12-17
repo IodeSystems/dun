@@ -654,6 +654,27 @@ in Terminals as built, below.
 - **The file API** (token-gated like `/desks`; dun-acp's own, agents never
   use it):
   - `GET /fs/roots`; `GET /fs/list?path=` (a directory's entries);
+    with `&git=1` also a `git` section when the directory is in a
+    repository: `{branch, root, changed: [{path, status}], truncated?}`,
+    the branch checked out ("" detached) and `git status --porcelain=v2
+    -z` against HEAD (statuses in v1's two letters), untracked files each
+    listed, up to 2,000. Only asked for, as it runs git. The git reads run
+    with fsmonitor off, submodules ignored, every filter driver the
+    repository's config names switched off (clean and process emptied),
+    no optional locks, no lazy fetch, the gateway's own `GIT_*` variables
+    dropped (bar where the config lives), under 15s and 64 MiB of output,
+    so a repository's own config runs no command — a repository can come
+    as a tarball or a copied folder, its `.git/config` with it — and a
+    read changes nothing;
+  - `GET /fs/blame?path=` → `{path, lines: [{line, commit, author,
+    summary}]}`, each line's last change (`git blame --line-porcelain`;
+    a line not committed has the all-zero hash), and `GET /fs/diff?path=`
+    → `{path, diff}`, the file's `git diff HEAD` with the working tree's
+    copy as the changed side (an untracked file, or any file in a
+    repository with no commits, against `/dev/null`; a file equal to HEAD
+    the empty string). Outside a repository both are 400; blame of a file
+    over 8 MiB is 413. They add `--no-textconv` and `--no-ext-diff` to the
+    git reads' settings, so no diff driver runs;
   - `GET /fs/file?path=` → `{path, content, version}`: text only (no NUL,
     valid UTF-8), up to 8 MiB. The version is the content's SHA-256 (128
     bits), not the mtime, so a write the same second is still seen;
@@ -4556,7 +4577,7 @@ it differs:
   | Claude (`agentclientprotocol/claude-agent-acp`, formerly `zed-industries/claude-code-acp`) | `param`, found from its capability; also `_meta.systemPrompt` | `append` adds to the `claude_code` preset; `override` replaces it; a string `_meta.systemPrompt` replaces it, an object one (`{append}`) adds | `src/client-system-prompt.ts` (`clientSystemPrompt`, `sessionSystemPrompt`; it covers `session/new`, `load`, `resume` and `fork`; advertises `SYSTEM_PROMPT_CAPABILITY = {mode: {override: {}}}`) |
   | Codex (`agentclientprotocol/codex-acp`, which replaced the archived `zed-industries/codex-acp`) | `param`, append only | adds (as developer instructions) | `src/ClientSystemPrompt.ts` (`clientSystemPromptText` refuses anything but `mode: "append"` with text) |
   | Gemini CLI (`google-gemini/gemini-cli`) | none per session: `prompt` | `GEMINI_SYSTEM_MD` would *replace* the whole base prompt, for the process; not used | `packages/cli/src/acp/acpSessionManager.ts` (`newSession({cwd, mcpServers})` reads neither `_meta` nor `systemPrompt`); `packages/core/src/prompts/promptProvider.ts` (`GEMINI_SYSTEM_MD`) |
-  | dun | none yet: `prompt` | — | dun's ACP server reads no system-prompt field (`grep systemPrompt cmd/dun internal/acp` finds nothing) |
+  | dun | `param`, found from its capability; append only | adds, as session-scope rules rendered into every request | `internal/acp/server.go` (`systemPromptText`; the engine's `rules-text` control, `harness.SetRuleText`) |
 
   - The ACP schema has `SessionCapabilities.systemPrompt`
     (`schema/v1/schema.json` in `agentclientprotocol/agent-client-protocol`).
@@ -4571,7 +4592,8 @@ it differs:
   - keeps its own global and project layers;
   - is handed only the gateway's session layer, every server inline (dun
     decides what to do with each), plus the browser server and the
-    session's rules (by the prompt route until dun takes `systemPrompt`).
+    session's rules (by the param route: dun advertises
+    `sessionCapabilities.systemPrompt` and holds the text as session rules).
 
 ### The desk
 

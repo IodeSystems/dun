@@ -62,6 +62,28 @@ func TestCostBlockAlignedAndGrouped(t *testing.T) {
 	}
 }
 
+// The per-model spend budgets set in /context config, and the spend against
+// each: the budget named as the reason the run stops on it.
+func TestCostBlockModelBudgets(t *testing.T) {
+	sp := fullSpend()
+	sp.ModelBudgets = []proto.ModelBudgetState{
+		{Model: "gpt-5", Currency: "USD", Limit: 20, Spent: 5.5},
+		{Model: "claude-opus", Currency: "USD", Limit: 1, Spent: 1.2, Reached: true},
+		{Model: "local-llama", Currency: "USD", Spent: 0.002},
+	}
+	out := stripANSI(costBlock(&contextStats{spend: sp}, spendNow))
+	flat := strings.Join(strings.Fields(out), " ")
+	for _, want := range []string{
+		"gpt-5 5.50 USD of 20.00",
+		"claude-opus 1.20 USD of 1.00 · reached — the run stops",
+		"local-llama 0.00 USD (0.0020) (no limit)",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("missing %q in:\n%s", want, flat)
+		}
+	}
+}
+
 // What the endpoint did not report reads "not reported", never 0.
 func TestCostBlockNotReported(t *testing.T) {
 	for name, sp := range map[string]*proto.Spend{

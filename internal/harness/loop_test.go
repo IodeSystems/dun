@@ -99,6 +99,73 @@ func TestLoop_Gate(t *testing.T) {
 	}
 }
 
+// setLoops is fakeLoops that also sets: a new loop of this session's own.
+type setLoops struct{ fakeLoops }
+
+func (s *setLoops) LoopSet(_ context.Context, spec LoopSpec, reason string) (LoopState, error) {
+	gate := "<nil>"
+	if spec.Gate != nil {
+		gate = *spec.Gate
+	}
+	s.calls = append(s.calls, spec.Every.String()+"|"+spec.Cron+"|"+gate+"|"+spec.Text+"|"+reason)
+	return LoopState{ID: 6, Next: time.Now().Add(max(spec.Every, time.Minute))}, s.err
+}
+
+// `dunctl loop set` makes a new loop of this session's own through the
+// link: one trigger and the prompt (or a plan firing), recorded as the
+// model's. The user's own loops stand against it.
+func TestLoop_Set(t *testing.T) {
+	f := &setLoops{}
+	h, _ := harness(t, func(c *Config) { c.Loops = f })
+	tok := h.control.token
+
+	out, msg := ctlCall(t, h, tok, "loop.set", map[string]any{"every": "15m", "text": "check the deploy", "reason": "following it"})
+	if msg != "" || !strings.HasPrefix(out, "Loop 6 set: check the deploy") || len(f.calls) != 1 || f.calls[0] != "15m0s||<nil>|check the deploy|following it" {
+		t.Fatalf("set: %q %q %v", out, msg, f.calls)
+	}
+	// No trigger: self-paced, the model paces it.
+	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"text": "watch the queue"}); msg != "" || f.calls[1] != "-1ns||<nil>|watch the queue|" {
+		t.Errorf("self-paced: %q %v", msg, f.calls)
+	}
+	// A gate rides with it, and a plan firing keeps its typed text.
+	g := "make check"
+	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"every": "15m", "text": "poll", "gate": g}); msg != "" || f.calls[2] != "15m0s||make check|poll|" {
+		t.Errorf("gate: %q %v", msg, f.calls)
+	}
+	// A plan firing needs no prompt, and a trigger: it starts no turn, so a
+	// self-paced one would never be paced.
+	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"every": "15m", "plan": true, "step": "3"}); msg != "" || f.calls[3] != "15m0s||<nil>|plan 3|" {
+		t.Errorf("plan: %q %v", msg, f.calls)
+	}
+	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"plan": true, "step": "3"}); !strings.Contains(msg, "needs a trigger") || len(f.calls) != 4 {
+		t.Errorf("self-paced plan: %q %v", msg, f.calls)
+	}
+	// One trigger only, and the prompt is required.
+	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"every": "15m", "idle": "5m", "text": "x"}); !strings.Contains(msg, "one trigger") {
+		t.Errorf("two triggers: %q", msg)
+	}
+	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"every": "15m"}); !strings.Contains(msg, "what the loop runs") {
+		t.Errorf("no prompt: %q", msg)
+	}
+	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"every": "soon", "text": "x"}); !strings.Contains(msg, "not an interval") {
+		t.Errorf("bad interval: %q", msg)
+	}
+	if _, msg = ctlCall(t, h, tok, "loop.set", map[string]any{"step": "2", "text": "x"}); !strings.Contains(msg, "--step is for --plan") {
+		t.Errorf("step without plan: %q", msg)
+	}
+	// A child may not set one: a loop fires into the main session.
+	child := ctl.NewToken()
+	h.control.srv.Allow(child, ctl.Caller{Session: "c1", Role: ctl.RoleChild, Ref: h})
+	if _, msg = ctlCall(t, h, child, "loop.set", map[string]any{"text": "x"}); !strings.Contains(msg, "not allowed") {
+		t.Errorf("child set: %q", msg)
+	}
+	// A link that cannot set says so.
+	plain, _ := harness(t, func(c *Config) { c.Loops = &fakeLoops{} })
+	if _, msg = ctlCall(t, plain, plain.control.token, "loop.set", map[string]any{"text": "x"}); !strings.Contains(msg, "cannot set loops") {
+		t.Errorf("no setter: %q", msg)
+	}
+}
+
 // A firing's bracket (dund scheduledText) names dunctl; the
 // prompt after it is left as it is.
 func TestLoop_FiringWording(t *testing.T) {

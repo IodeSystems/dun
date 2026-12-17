@@ -336,6 +336,16 @@ func TestGateTimeout(t *testing.T) {
 	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Every: proto.SelfPaced}}); d != 5*time.Minute {
 		t.Errorf("self-paced bound %s", d)
 	}
+	// A cron loop's bound is under half its pace to the next named minute:
+	// a per-minute expression gets 30s, so a slow gate cannot eat the runs
+	// between; a daily one is far enough out that the max applies.
+	at := time.Date(2026, 10, 27, 14, 0, 0, 0, time.Local)
+	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Cron: "* * * * *", At: at}}); d != 30*time.Second {
+		t.Errorf("per-minute cron bound %s, want half of 1m", d)
+	}
+	if d := gateTimeout(schedEntry{SchedEntry: proto.SchedEntry{Cron: "0 2 * * *", At: at}}); d != 5*time.Minute {
+		t.Errorf("daily cron bound %s, want the max (next named minute is 12h out)", d)
+	}
 }
 
 // --- the model's gate: the session's isolation, the person's bound ---

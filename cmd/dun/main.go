@@ -849,8 +849,33 @@ func main() {
 	// session's money from them (tally.go).
 	spend.SetSession(sessionID)
 	tally.spend = spend
+	// The per-model budget stop (spend.go): when a model's spend reaches the
+	// budget set in /context config, the run is stopped and the budget
+	// reported as the reason, the way the turn budget's marks do below.
+	stopBudgets := &budgetStop{}
 	usageFor := func(u, k, model, role string) func(llm.Usage) {
-		return spend.NoteAs(spendmeter.Source{Provider: providerLabel(fc, u), Key: spendmeter.KeyFingerprint(k), Model: model, Role: role})
+		noteAs := spend.NoteAs(spendmeter.Source{Provider: providerLabel(fc, u), Key: spendmeter.KeyFingerprint(k), Model: model, Role: role})
+		note := func(u llm.Usage) {
+			noteAs(u)
+			// A budget set before the meter knew its currency goes on it
+			// now, so the first cost already counts against it.
+			if h, ok := started.Load().(*harness.Harness); ok {
+				h.ApplyPendingModelBudget()
+			}
+		}
+		return gateUsage(note, stopBudgets, spend, model,
+			func(why string) {
+				if em != nil {
+					em.emit(&proto.Notification{Kind: "budget", Text: why})
+				} else {
+					fmt.Fprintf(os.Stderr, "\ndun: %s\n", why)
+				}
+			},
+			func(why string) {
+				if h, ok := started.Load().(*harness.Harness); ok {
+					h.Interrupt(why)
+				}
+			})
 	}
 	client.OnUsage = usageFor(*url, effKey, *model, spendmeter.RoleMain)
 	var runner agent.LLMRunner = client
@@ -1331,6 +1356,11 @@ func main() {
 	// the first request, so the first usage and request events carry them
 	// (tally.go). Saved after every round from here on (cfg.OnRound).
 	seeded := seedTally(&tally, &lastUsage, statsPath(sessionFile), ledger.SessionEntries(sessionID), h.RoundUsages())
+	// The seeded meter knows the session's currency now: the model's budget
+	// (/context config --budget) goes on it before the first request, so a
+	// session resumed over its budget is refused at once, not after one
+	// more paid request.
+	h.ApplyPendingModelBudget()
 	if seeded != seedNone {
 		fmt.Fprintf(os.Stderr, "dun: session totals continue (from the %s)\n", seeded)
 	}

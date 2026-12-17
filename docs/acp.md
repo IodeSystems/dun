@@ -1111,6 +1111,31 @@ The disk stays the truth:
 `terminal/*` is not mapped: bash's background-job hand-off, output caps
 and process-group kill need dun's own process; `/acp` says so.
 
+### The editor's session system prompt
+
+At `initialize`, `agentCapabilities.sessionCapabilities.systemPrompt` is
+advertised: a `session/new` or `session/load` may carry a `systemPrompt`
+(`{mode, content}`) beside the prompt, cwd and mcpServers. Only
+`mode: "append"` is accepted — the text is appended to the session's
+rules, not a replacement of dun's; any other mode is `-32602`. `content`
+is a list of content blocks; the text blocks are joined into the rules
+text (other kinds are refused). A `session/load` on a known dund id (dun's
+resume) takes the same parameter: a load that carries a `systemPrompt`
+replaces the text the session held; a load without one keeps it (there is
+no way to clear it from ACP but to load with other text).
+
+The text is held as session-scope rules — the same layer `/rules` writes
+(harness `SetRuleText`, `.context-files.json` sidecar): the bridge sends
+the engine the control command `rules-text` (`action` carrying the text)
+once the session is established, and answers `session/new` or `load` only
+after the engine's answer (bounded, 10s), so the editor's first prompt
+runs with the text. The answer is the bridge's own, never a slash
+command's reply. The harness renders it into the system prompt
+of every request ("Session rules (session instructions)", docs/rules.md),
+surviving compaction, resume and engine restarts. It is never a prefix on
+the first prompt: without it the rules layers dun ships (host, project,
+session scope) render exactly as they do without an editor.
+
 ## Not supported
 
 - The editor's sse and acp MCP servers: shown by `/acp`, not connected.

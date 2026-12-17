@@ -107,6 +107,11 @@ func modelWords(provider, model string) string {
 	return model + " on " + provider
 }
 
+// unattendedKey marks a spawn's context as a loop's plan firing
+// (stepDispatch.unattended): a move it needs is refused, never asked —
+// the ask would wait on nobody.
+type unattendedKey struct{}
+
 // moveAsker is who can answer a move's question: the root's Ask; nil and
 // why when nobody can.
 func (h *Harness) moveAsker() (AskFunc, string) {
@@ -176,6 +181,9 @@ func (h *Harness) approveMove(ctx context.Context, r moveReq) error {
 		return nil
 	}
 	ask, why := h.moveAsker()
+	if ctx.Value(unattendedKey{}) != nil {
+		ask, why = nil, "a loop's plan firing started this, not the person, so no one may be there to answer"
+	}
 	if ask == nil {
 		return &moveError{msg: refusedWords(m, why+"; it is never allowed without the person", r.instead)}
 	}

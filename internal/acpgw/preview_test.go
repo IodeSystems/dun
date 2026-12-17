@@ -121,15 +121,15 @@ func TestResolve(t *testing.T) {
 	free.Close()
 
 	items := []map[string]string{
-		{"path": "shot.png"},                // relative to cwd
-		{"path": root + "/site/index.html"}, // html
-		{"path": "./a.txt"},                 // text
-		{"path": "bin.dat"},                 // other
-		{"path": "sub"},                     // a folder
-		{"path": "missing.png"},             // not there
-		{"path": outside + "/secret.txt"},   // outside
-		{"path": "leak.txt"},                // a link out
-		{"path": "fake.png"},                // an image by name only: text
+		{"path": "shot.png"},                                    // relative to cwd
+		{"path": root + "/site/index.html"},                     // html
+		{"path": "./a.txt"},                                     // text
+		{"path": "bin.dat"},                                     // other
+		{"path": "sub"},                                         // a folder
+		{"path": "missing.png"},                                 // not there
+		{"path": outside + "/secret.txt"},                       // outside
+		{"path": "leak.txt"},                                    // a link out
+		{"path": "fake.png"},                                    // an image by name only: text
 		{"url": fmt.Sprintf("http://localhost:%d/x?y=1", port)}, // listening
 		{"url": fmt.Sprintf("http://127.0.0.1:%d/", freePort)},  // nothing there
 		{"url": fmt.Sprintf("http://[::1]:%d", freePort)},

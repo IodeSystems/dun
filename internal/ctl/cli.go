@@ -391,12 +391,16 @@ var Verbs = []Verb{
 		},
 		Example: `dunctl memory rm memory:deploy-path --why "the Makefile has no site-push target now" --source code`},
 	{Group: "loop", Name: "ls", Default: true, Method: "loop.ls", Help: "List this session's loops (/loop): id, pace, runs, next run, gate, prompt. Also: dunctl loop. " +
-		"Only the user makes a loop. To wait on a condition (CI green, a server up, a file there) without spending turns, " +
+		"The user makes a loop with /loop; you make yours with `dunctl loop set`. A loop the user set stands against " +
+		"`dunctl loop stop`, `next` and `gate`: those are refused on it, and it fires on as it is. " +
+		"To wait on a condition (CI green, a server up, a file there) without spending turns, " +
 		"suggest they type /loop <interval> --gate '<cmd>' <prompt>: dund runs the command each interval and wakes you, " +
 		"with its output, only when it exits 0."},
-	{Group: "loop", Name: "stop", Method: "loop.stop", Help: "Stop this session's loop that fired last (the one whose prompt you are answering).",
+	{Group: "loop", Name: "stop", Method: "loop.stop", Help: "Stop this session's loop that fired last (the one whose prompt you are answering). " +
+		"A loop the user set stands: this is refused on it.",
 		Params: Schema{{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`}}},
-	{Group: "loop", Name: "next", Method: "loop.next", Help: "Set when this session's loop that fired last runs next, from now (1m to 24h; outside that it is clamped).",
+	{Group: "loop", Name: "next", Method: "loop.next", Help: "Set when this session's loop that fired last runs next, from now (1m to 24h; outside that it is clamped). " +
+		"A loop the user set stands: this is refused on it.",
 		Params: Schema{{Name: "interval", Type: "string", Desc: "time until the next run, e.g. 15m, 2h", Required: true, Pos: true, Show: "<interval>"},
 			{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`}},
 		Example: `dunctl loop next 30m --reason "the build takes about that long"`},
@@ -406,6 +410,21 @@ var Verbs = []Verb{
 		Params: Schema{{Name: "gate", Type: "string", Desc: "the command to run before the next run; \"\" removes this loop's own gate", Required: true, Pos: true, Show: "<cmd>"},
 			{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`}},
 		Example: `dunctl loop gate "make check"`},
+	{Group: "loop", Name: "set", Method: "loop.set", Help: "Set a new loop of this session, recorded against it as yours (the model's): one trigger — " +
+		"--every <interval> (1m to 24h), --cron \"<expr>\" (5 fields, the local zone) or --idle <after> (none: you pace it with `dunctl loop next`) — " +
+		"and the action: the <prompt>, or --plan [--step N] (a plan firing: starts ready steps with no model call; it needs a trigger). " +
+		"You keep one: a new `dunctl loop set` replaces your last. It never replaces a loop the user set, and the user's own loops stand against `dunctl loop stop`, `next` and `gate`; " +
+		"a loop you set you may pace, stop and gate.",
+		Params: Schema{
+			{Name: "text", Type: "string", Desc: "what the loop runs: the prompt (none with --plan)", Pos: true, Show: "<prompt>"},
+			{Name: "every", Type: "string", Desc: "the interval, e.g. 15m; with no trigger you pace it with `dunctl loop next`", Show: "<interval>"},
+			{Name: "cron", Type: "string", Desc: "a 5-field cron expression in the local zone, firing at each minute it names", Show: `"<expr>"`},
+			{Name: "idle", Type: "string", Desc: "fire once the session has been out of a turn this long (0s: as soon as a turn ends)", Show: "<after>"},
+			{Name: "plan", Type: "boolean", Desc: "the action is a plan firing, not a prompt: with step, starts that step's sub-agent when it is ready; alone, every ready agent: sub step up to agents.max", Show: ""},
+			{Name: "step", Type: "string", Desc: "with --plan: the step to start (\"\": every ready agent: sub step)", Show: "N"},
+			{Name: "reason", Type: "string", Desc: "a few words for the user", Show: `"<why>"`},
+		},
+		Example: `dunctl loop set --every 30m "check the deploy"`},
 	{Group: "session", Name: "show", Default: true, Method: "session.show", Help: "This session: id, name, workspace, profile, model, state, task; a sub-agent's parent and step; background jobs. Also: dunctl session."},
 	{Group: "session", Name: "parent", Method: "session.parent", Help: "A sub-agent's parent: the session that started it, its task and state, and the plan step this sub-agent works."},
 	{Name: "sessions", Method: "sessions", Help: "The user's other live root sessions under dund (not sub-agents): name, id, idle or busy, last activity, workspace, task. Read only."},

@@ -105,7 +105,14 @@ type controlState struct {
 	joining     int
 	finished    bool
 	tickAgain   bool
-	conductMu   sync.Mutex
+	// planLoops are the plan loops bound to a step, and loopEnd how a
+	// bound loop ends (loopfire.go): a loop's plan action binds its step
+	// (BindPlanLoop, from dund's LoopFire), and the join's conformance
+	// pass ends every loop bound to the step — dund's sched cancel, as
+	// cmd/dun wires loopEnd.
+	planLoops map[string][]int
+	loopEnd   func(loop int, step string)
+	conductMu sync.Mutex
 	// importPath is the file the plan was imported from (import.go);
 	// endWritten: the session's end wrote the result file.
 	importPath string

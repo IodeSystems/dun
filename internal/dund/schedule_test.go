@@ -10,10 +10,298 @@ import (
 	"sync"
 	"testing"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
+
+// TestSchedCronLoop is the composition test for a cron loop: /loop's add
+// through the Service asks dund for the first instant the expression names;
+// the minute tick fires it at a named minute; the gate runs before the
+// action and the action only when the gate exits 0; the next instant is
+// recomputed from the expression after each run, keeping the expression's
+// wall-clock minutes across a sleep and across a DST change.
+func TestSchedCronLoop(t *testing.T) {
+	// --- the engine's half: an add through the Service ---
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Cron: "42 * * * *", Text: "standup"})
+	if rep.Error != "" {
+		t.Fatalf("add: %s", rep.Error)
+	}
+	e := rep.Sched.Entry
+	if e.Cron != "42 * * * *" || e.Every != 0 || !e.Loop() {
+		t.Fatalf("entry %+v", e)
+	}
+	if e.At.Minute() != 42 || !e.At.After(time.Now()) {
+		t.Errorf("first instant %v, want the next :42", e.At)
+	}
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Cron: "42 * * * *", Every: time.Minute, Text: "both"}); rep.Error == "" {
+		t.Errorf("an interval and a cron together were accepted")
+	}
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Cron: "99 * * * *", Text: "bad"}); rep.Error == "" {
+		t.Errorf("a bad expression was accepted")
+	}
+	// An expression that names no instant at all (February 30th) is
+	// refused at add, not stored to be dropped at its first tick.
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Cron: "0 0 30 2 *", Text: "never"}); rep.Error == "" {
+		t.Errorf("a cron naming no instant was accepted")
+	}
+
+	// --- dund's half: the tick, the gate, the recomputation ---
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err) // time/tzdata is imported, so a named zone is always there
+	}
+	// A minute before 01:30 on March 8 2026, the day New York's clocks jump
+	// from 02:00 to 03:00: the expression below names a minute that does
+	// not exist that day.
+	clk := &fakeClock{t: time.Date(2026, 3, 8, 1, 29, 0, 0, ny)}
+	sc, err := loadScheduler(filepath.Join(t.TempDir(), "schedule.json"), clk.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []schedEntry
+	sc.deliver = func(e schedEntry) error { got = append(got, e); return nil }
+	pass := false
+	runs := 0
+	sc.spawn = func(f func()) { f() }
+	sc.gate = func(e schedEntry, _ time.Duration) gateResult {
+		runs++
+		if pass {
+			return gateResult{run: proto.GateRun{At: clk.now(), First: "ok"}, block: "Gate output (exit 0):\nok"}
+		}
+		return gateResult{run: proto.GateRun{At: clk.now(), Exit: 1, First: "no"}}
+	}
+	le := msg(alice, "s1", time.Date(2026, 3, 9, 2, 30, 0, 0, ny), "nightly report")
+	le.Cron, le.Gate = "30 2 * * *", "make check"
+	l := sc.add(le)
+
+	// The tick reaches 02:30 on March 9 — the first named minute after the
+	// gap swallowed March 8's. The gate runs (closed): the action is held,
+	// counted, and the loop moves to the next named minute, not an interval.
+	clk.t = time.Date(2026, 3, 9, 2, 30, 0, 0, ny)
+	sc.fireDue() // runs the gate
+	sc.fireDue() // the gate's answer is looked at
+	if runs != 1 || len(got) != 0 {
+		t.Fatalf("closed gate: gate runs %d, delivered %d", runs, len(got))
+	}
+	cur, _ := sc.get(alice, l.ID)
+	if cur.Gated != 1 || cur.Iteration != 0 {
+		t.Fatalf("after the closed gate: %+v", cur)
+	}
+	if want := time.Date(2026, 3, 10, 2, 30, 0, 0, ny); !cur.At.Equal(want) {
+		t.Errorf("next %v, want %v", cur.At, want)
+	}
+
+	// An open gate fires the action, and the run recomputes the next
+	// instant from the expression.
+	pass = true
+	clk.t = time.Date(2026, 3, 10, 2, 30, 0, 0, ny)
+	sc.fireDue() // runs the gate
+	if len(got) != 0 {
+		t.Fatal("fired before the gate's result was looked at")
+	}
+	sc.fireDue() // fires
+	if len(got) != 1 {
+		t.Fatalf("open gate: delivered %d", len(got))
+	}
+	if cur, _ := sc.get(alice, l.ID); cur.Iteration != 1 || cur.Gated != 0 {
+		t.Fatalf("after firing: %+v", cur)
+	}
+
+	// A sleep of two days: the tick finds the instant past, fires once —
+	// no burst — and the next instant is still the expression's minute.
+	clk.add(48 * time.Hour)
+	if f := sc.fireDue(); len(f) != 0 {
+		t.Fatalf("sleep: nothing was due to fire inline: %v", texts(f))
+	}
+	sc.fireDue() // runs the gate
+	sc.fireDue() // fires
+	if len(got) != 2 {
+		t.Fatalf("after the sleep: delivered %d", len(got))
+	}
+	cur, _ = sc.get(alice, l.ID)
+	if cur.Iteration != 2 {
+		t.Fatalf("after the sleep: %+v", cur)
+	}
+	// March 10 02:30 EDT + 48h is March 12 02:30 EDT; the entry fired at
+	// the first tick past its instant and moved to the next named minute,
+	// March 13 02:30 — the expression's wall-clock minute kept across the
+	// sleep, and across the DST change that began on March 8.
+	if want := time.Date(2026, 3, 13, 2, 30, 0, 0, ny); !cur.At.Equal(want) {
+		t.Errorf("after the sleep: next %v, want %v", cur.At, want)
+	}
+}
+
+// TestSchedIdleLoop is the composition test for the idle loop: /loop's add
+// through the Service asks dund for a loop with no firing time of its own;
+// the minute tick fires it once its session has been out of a turn for its
+// after (nil or 0: as soon as a turn ends) and no child of it is running or
+// waiting; the gate, if any, runs before the action, and the action only
+// runs when the gate exits 0.
+func TestSchedIdleLoop(t *testing.T) {
+	// --- the predicate: the session's own idleness ---
+	ses := &session{turnEndedAt: time.Now().Add(-5 * time.Minute)}
+	if !ses.loopIdle(0, time.Time{}) {
+		t.Error("a session out of a turn is idle at after 0")
+	}
+	if ses.loopIdle(10*time.Minute, time.Time{}) {
+		t.Error("idle at after 10m, 5m out of a turn")
+	}
+	if !ses.loopIdle(5*time.Minute, time.Time{}) { // at, not past
+		t.Error("not idle at exactly the after")
+	}
+	ses.inTurn = true
+	if ses.loopIdle(0, time.Time{}) {
+		t.Error("idle in a turn")
+	}
+	ses.inTurn, ses.asking = false, true
+	if ses.loopIdle(0, time.Time{}) {
+		t.Error("idle with a question open")
+	}
+	ses.asking = false
+	ses.agents = []proto.AgentInfo{{ID: 2, State: "running", Prompt: "fix the build"}}
+	if ses.loopIdle(0, time.Time{}) {
+		t.Error("idle with a child running")
+	}
+	ses.agents = []proto.AgentInfo{{ID: 2, State: proto.AgentWaitingJob, Prompt: "fix the build"}}
+	if ses.loopIdle(0, time.Time{}) {
+		t.Error("idle with a child waiting on its jobs")
+	}
+	ses.agents = []proto.AgentInfo{{ID: 2, State: "idle", Prompt: "fix the build"}}
+	if !ses.loopIdle(0, time.Time{}) {
+		t.Error("not idle with a child that settled")
+	}
+	// A prompt loop's last firing started a turn: until a turn has ended
+	// since that firing, the loop is not idle, however long ago the last
+	// one ended (a slow engine start must not fire it twice).
+	if ses.loopIdle(0, time.Now()) {
+		t.Error("idle before the last firing's turn ended")
+	}
+	if !ses.loopIdle(0, time.Now().Add(-10*time.Minute)) {
+		t.Error("not idle with a turn ended since the last firing")
+	}
+	// A session with no turn and no event — every session a restarted
+	// dund loads — is not idle at the first look: the clock starts there.
+	fresh := &session{}
+	if fresh.loopIdle(0, time.Time{}) {
+		t.Error("a freshly loaded session is idle at once: a restart fires every idle loop")
+	}
+	if fresh.turnEndedAt.IsZero() {
+		t.Error("the first look started no clock")
+	}
+	if !fresh.loopIdle(0, time.Time{}) {
+		t.Error("not idle once the clock has started, at after 0")
+	}
+	if fresh.loopIdle(time.Hour, time.Time{}) {
+		t.Error("idle at after 1h, the clock just started")
+	}
+
+	// --- the tick: the predicate, the gate, the cooldown ---
+	sc, clk, got := newSched(t)
+	after := 10 * time.Minute
+	idle := false
+	var asked []time.Duration
+	var endedAfter time.Time
+	sc.idle = func(_ string, a time.Duration, ea time.Time) bool {
+		asked = append(asked, a)
+		endedAfter = ea
+		return idle
+	}
+	pass := false
+	runs := 0
+	sc.spawn = func(f func()) { f() }
+	sc.gate = func(e schedEntry, _ time.Duration) gateResult {
+		runs++
+		if pass {
+			return gateResult{run: proto.GateRun{At: clk.now(), First: "ok"}, block: "Gate output (exit 0):\nok"}
+		}
+		return gateResult{run: proto.GateRun{At: clk.now(), Exit: 1, First: "no"}}
+	}
+	e := msg(alice, "s1", time.Time{}, "check the queue")
+	e.Idle, e.Gate = &after, "test -s queue.txt"
+	l := sc.add(e)
+
+	// The session is not idle: nothing fires, and the after is the one asked.
+	sc.fireDue()
+	if len(*got) != 0 || len(asked) != 1 || asked[0] != after {
+		t.Fatalf("not idle: delivered %q, asked %v", texts(*got), asked)
+	}
+
+	// Idle with the gate closed: the gate runs before the action, which is
+	// held and counted, and the loop waits out its retry before the next
+	// look (selfPaceDefault: an idle loop has no pace of its own).
+	idle = true
+	sc.fireDue() // runs the gate
+	sc.fireDue() // the gate's answer is looked at
+	if runs != 1 || len(*got) != 0 {
+		t.Fatalf("closed gate: gate runs %d, delivered %d", runs, len(*got))
+	}
+	if cur, _ := sc.get(alice, l.ID); cur.Gated != 1 || cur.Iteration != 0 || !cur.At.Equal(clk.now().Add(selfPaceDefault)) {
+		t.Fatalf("after the closed gate: %+v", cur)
+	}
+
+	// An open gate: the run goes only when the gate exits 0, and its
+	// output rides in the firing.
+	pass = true
+	clk.add(selfPaceDefault)
+	sc.fireDue() // the gate runs and passes
+	if len(*got) != 0 {
+		t.Fatal("fired before the gate's result was looked at")
+	}
+	sc.fireDue() // fires
+	if len(*got) != 1 || (*got)[0].Iteration != 1 {
+		t.Fatalf("open gate: delivered %d", len(*got))
+	}
+	f0 := (*got)[0]
+	txt := scheduledText(f0, f0.Fired, true)
+	if !strings.Contains(txt, "gate passed") || !strings.Contains(f0.gateBlock, "Gate output") {
+		t.Errorf("firing carries no gate output: %q / %q", txt, f0.gateBlock)
+	}
+	if cur, _ := sc.get(alice, l.ID); cur.Gated != 0 || cur.Iteration != 1 {
+		t.Errorf("after the firing: %+v", cur)
+	}
+
+	// The cooldown after the firing: the idleness is not looked at again
+	// before it is up; once it is, an idle session fires the loop again.
+	sc.fireDue()
+	if len(*got) != 1 {
+		t.Fatalf("fired inside the cooldown: %d", len(*got))
+	}
+	clk.add(schedRetry)
+	sc.fireDue() // the gate runs again
+	if !endedAfter.Equal(f0.Fired) {
+		t.Errorf("a prompt loop's look after a firing asks for a turn ended after it (%v), got %v", f0.Fired, endedAfter)
+	}
+	sc.fireDue() // and the firing goes
+	if len(*got) != 2 || (*got)[1].Iteration != 2 {
+		t.Fatalf("after the cooldown: %d", len(*got))
+	}
+
+	// --- the add through the Service ---
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	zero := time.Duration(0)
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Idle: &zero, Text: "check the queue"})
+	if rep.Error != "" {
+		t.Fatalf("add: %s", rep.Error)
+	}
+	if en := rep.Sched.Entry; en.Idle == nil || *en.Idle != 0 || !en.At.IsZero() || !en.Loop() {
+		t.Fatalf("entry %+v", en)
+	}
+	ten, back := 10*time.Minute, -time.Minute
+	for _, req := range []proto.SchedReq{
+		{Action: "add", At: time.Now(), Idle: &ten, Every: time.Minute, Text: "both"},
+		{Action: "add", At: time.Now(), Idle: &ten, Cron: "0 * * * *", Text: "both"},
+		{Action: "add", At: time.Now(), Idle: &back, Text: "backwards"},
+	} {
+		if rep := schedReq(t, svc, sp, a, req); rep.Error == "" {
+			t.Errorf("accepted %+v", req)
+		}
+	}
+}
 
 // fakeClock is a settable now.
 type fakeClock struct {
@@ -382,6 +670,80 @@ func TestSchedLoopFiringAndDefault(t *testing.T) {
 	}
 }
 
+// TestSchedPlanLoop is the dund half of a loop's plan action (F7): the
+// firing is delivered as a LoopFire command, not a user message — the
+// engine picks the work with no model call (its half is TestPlanLoopFire
+// in internal/harness/loopfire_test.go) — and a run the engine skipped
+// answers LoopFireDone saying so, which counts as a gated one of the loop.
+func TestSchedPlanLoop(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ses, _ := svc.Get(alice, a)
+	_, sub, _ := ses.log.Subscribe(ses.log.Last(), 100)
+	defer sub.Close()
+
+	// A plan alone: the firing carries no step.
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Every: time.Minute, Plan: true, Text: "plan"})
+	if rep.Error != "" {
+		t.Fatalf("add: %+v", rep)
+	}
+	id := rep.Sched.Entry.ID
+	svc.sched.fireDue()
+	waitRecord(t, sp, "loopfire "+a+": loop ")
+	for _, r := range sp.received() {
+		if strings.HasPrefix(r, "user "+a+":") && !strings.Contains(r, "peer-request") {
+			t.Errorf("a plan firing delivered a user message: %q", r)
+		}
+	}
+	// The engine started a step: the run is not a gated one.
+	ev := next(t, sub, "loopfire_done")
+	if d := ev.Payload.(*proto.LoopFireDone); d.Loop != id || d.Skipped || len(d.Started) != 1 {
+		t.Errorf("done: %+v", d)
+	}
+	if e, _ := svc.sched.get(alice, id); e.Gated != 0 || e.Iteration != 1 {
+		t.Errorf("after the firing: %+v", e)
+	}
+
+	// A named step the engine skips: the skipped run counts as gated.
+	rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Every: time.Minute, Plan: true, Step: "skip", Text: "plan skip"})
+	if rep.Error != "" {
+		t.Fatalf("add: %+v", rep)
+	}
+	id2 := rep.Sched.Entry.ID
+	svc.sched.fireDue()
+	waitRecord(t, sp, "loopfire "+a+": loop "+strconv.Itoa(id2)+" step \"skip\"")
+	ev = next(t, sub, "loopfire_done")
+	if d := ev.Payload.(*proto.LoopFireDone); !d.Skipped || d.Why == "" {
+		t.Errorf("done: %+v", d)
+	}
+	if e, _ := svc.sched.get(alice, id2); e.Gated != 1 {
+		t.Errorf("the skipped run was not counted: %+v", e)
+	}
+
+	// A step is for a plan action; a plan action is for a loop.
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Every: time.Minute, Step: "1", Text: "x"}); rep.Error == "" {
+		t.Errorf("a step without a plan action was accepted")
+	}
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Plan: true, Text: "plan"}); rep.Error == "" {
+		t.Errorf("a plan action without a pace was accepted")
+	}
+	// Self-paced waits for the model's loop next, which a plan firing
+	// (no turn) never brings: refused.
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), Every: proto.SelfPaced, Plan: true, Text: "plan"}); !strings.Contains(rep.Error, "needs a trigger") {
+		t.Errorf("a self-paced plan action: %+v", rep)
+	}
+	// A run the engine carried out starts the held-back count again, as a
+	// passed gate does; one with none held back is left as it is.
+	svc.sched.noteSkipped(a, id2)
+	if e, _ := svc.sched.get(alice, id2); e.Gated != 2 {
+		t.Fatalf("skips: %+v", e)
+	}
+	svc.sched.noteRan(a, id2)
+	if e, _ := svc.sched.get(alice, id2); e.Gated != 0 {
+		t.Errorf("a run that went kept its held-back count: %+v", e)
+	}
+}
+
 // A message to another session by name goes there, says where it came
 // from, wakes a stopped engine, and keeps an empty session from being
 // forgotten meanwhile.
@@ -450,9 +812,10 @@ func TestScheduledText(t *testing.T) {
 }
 
 // The model's own gate (dunctl loop gate → loop_ctl carrying a Gate from
-// the asking session): it is recorded against that session's own
-// last-fired loop with gate_by model, and the scheduler's list shows it. A
-// session with no loop is refused, and nothing is recorded.
+// the asking session), on the loop the model set itself (loop_set,
+// dunctl loop set): it is recorded against that session's own last-fired
+// loop with gate_by model, and the scheduler's list shows it. A session
+// with no loop is refused, and nothing is recorded.
 func TestModelGateRecordedAgainstOwnLoop(t *testing.T) {
 	svc, sp, _ := newSvc(t)
 	a, _ := svc.Create(alice, t.TempDir(), nil, "")
@@ -463,7 +826,7 @@ func TestModelGateRecordedAgainstOwnLoop(t *testing.T) {
 	if es := svc.sched.list(alice); len(es) != 0 {
 		t.Errorf("refused and yet recorded: %s", texts(es))
 	}
-	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(-time.Second), Every: 10 * time.Minute, Text: "poll"})
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_set", Every: 10 * time.Minute, Text: "poll"})
 	id := rep.Sched.Entry.ID
 	svc.sched.fireDue()
 	waitRecord(t, sp, "user "+a+": [loop ")
@@ -552,5 +915,113 @@ func TestSchedListIsTheCallersEntries(t *testing.T) {
 	}
 	if l := svc.SchedList(bob); len(l) != 0 {
 		t.Errorf("bob's: %+v, want none", l)
+	}
+}
+
+// TestModelLoopRecordedAgainstSession is the composition test for the
+// model's own loop (dunctl loop set → loop_set): dund records the loop
+// against the asking session with set_by the model's, and it fires as any
+// loop's. A model-set loop never replaces a person's loop — the person's
+// stands beside it — and the model's stop and next work on its own loop.
+func TestModelLoopRecordedAgainstSession(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	// A person's loop, made with /loop: it stands.
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(time.Hour), Every: time.Hour, Text: "the user's poll"})
+	if rep.Error != "" {
+		t.Fatalf("add: %s", rep.Error)
+	}
+	pid := rep.Sched.Entry.ID
+	if rep.Sched.Entry.SetBy != setByPerson {
+		t.Errorf("the person's loop recorded %q", rep.Sched.Entry.SetBy)
+	}
+	// The model sets its own, and it fires as any loop's.
+	rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_set", Every: 10 * time.Minute, Text: "the model's watch", Reason: "following the build"})
+	if rep.Error != "" {
+		t.Fatalf("loop_set: %s", rep.Error)
+	}
+	e := rep.Sched.Entry
+	if e.Session != a || e.SetBy != setByModel || e.Every != 10*time.Minute || e.Text != "the model's watch" {
+		t.Fatalf("recorded %+v", e)
+	}
+	if !e.At.After(time.Now().Add(-time.Minute)) {
+		t.Errorf("first run %v, want now", e.At)
+	}
+	svc.sched.fireDue()
+	waitRecord(t, sp, "user "+a+": [loop ")
+	// The person's loop stands beside it: still there, still the person's.
+	if cur, _ := svc.sched.get(alice, pid); cur.Text != "the user's poll" || cur.SetBy != setByPerson {
+		t.Errorf("the person's loop moved: %+v", cur)
+	}
+	// The model paces its own loop, and stops it.
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", NextIn: 15 * time.Minute}); rep.Error != "" || !rep.Sched.Entry.At.After(time.Now()) {
+		t.Errorf("next on its own loop: %+v", rep)
+	}
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", Stop: true}); rep.Error != "" {
+		t.Fatalf("stop on its own loop: %s", rep.Error)
+	}
+	if _, err := svc.sched.get(alice, e.ID); err == nil {
+		t.Error("its own loop still stands after stop")
+	}
+	// The person's loop is untouched by all of it.
+	if cur, _ := svc.sched.get(alice, pid); cur.Text != "the user's poll" {
+		t.Errorf("the person's loop moved: %+v", cur)
+	}
+
+	// One model-set loop per session: a second loop_set replaces the
+	// model's first, never the person's.
+	r1 := schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_set", Every: 10 * time.Minute, Text: "first"})
+	r2 := schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_set", Every: 20 * time.Minute, Text: "second"})
+	if r1.Error != "" || r2.Error != "" {
+		t.Fatalf("loop_set: %q %q", r1.Error, r2.Error)
+	}
+	if _, err := svc.sched.get(alice, r1.Sched.Entry.ID); err == nil {
+		t.Error("the model's first loop stands beside its second: the model can set loops without bound")
+	}
+	if cur, err := svc.sched.get(alice, r2.Sched.Entry.ID); err != nil || cur.Text != "second" {
+		t.Errorf("the model's second loop: %+v %v", cur, err)
+	}
+	if cur, _ := svc.sched.get(alice, pid); cur.Text != "the user's poll" {
+		t.Errorf("the person's loop was replaced: %+v", cur)
+	}
+	if n := svc.sched.loops(a); n != 2 {
+		t.Errorf("%d loops, want the person's and the model's one", n)
+	}
+	// loop_set makes a loop: no trigger at all (not even self-paced) is
+	// refused, not stored as a one-shot message.
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_set", Text: "once"}); !strings.Contains(rep.Error, "makes a loop") {
+		t.Errorf("loop_set with no trigger: %+v", rep)
+	}
+}
+
+// TestPersonLoopStandsAgainstModel is the composition test for the
+// person's loop standing against the model: a loop the person set (/loop,
+// set_by the person's) is not the model's to stop or pace — dunctl loop
+// stop and next on it are refused saying the loop stands, the entry is
+// left as it is, and the loop still fires on its own pace.
+func TestPersonLoopStandsAgainstModel(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(-time.Second), Every: 10 * time.Minute, Text: "the user's poll"})
+	if rep.Error != "" {
+		t.Fatalf("add: %s", rep.Error)
+	}
+	id := rep.Sched.Entry.ID
+	svc.sched.fireDue()
+	waitRecord(t, sp, "user "+a+": [loop ")
+	// The model's stop and next on it are refused, saying the loop stands.
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", NextIn: 15 * time.Minute}); !strings.Contains(rep.Error, "stands") {
+		t.Errorf("next on the person's loop: %+v", rep)
+	}
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", Stop: true}); !strings.Contains(rep.Error, "stands") {
+		t.Errorf("stop on the person's loop: %+v", rep)
+	}
+	// The loop stands: still there, on its own pace.
+	cur, err := svc.sched.get(alice, id)
+	if err != nil || cur.Text != "the user's poll" || cur.SetBy != setByPerson {
+		t.Fatalf("the person's loop moved: %+v %v", cur, err)
+	}
+	if !cur.At.After(time.Now()) {
+		t.Errorf("next %v, want the pace's own", cur.At)
 	}
 }

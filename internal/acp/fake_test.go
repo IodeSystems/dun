@@ -54,6 +54,9 @@ type fakeDund struct {
 	protoV   int
 	preHello bool
 	hellos   chan proto.Hello
+	// rulesHold, when set, holds the answer to rules-text until it is
+	// closed.
+	rulesHold chan struct{}
 	// dundCmds are dund's own commands, in its hello reply (none: a dund
 	// older than them).
 	dundCmds []proto.CommandSpec
@@ -247,6 +250,19 @@ func (f *fakeDund) serve(c net.Conn) {
 				case f.presence <- struct{}{}:
 				default:
 				}
+				continue
+			}
+			if p.ID == "rules-text" {
+				// The engine holds the text and answers; held, the answer
+				// waits for the test to release it.
+				f.cmds <- cmd
+				hold := f.rulesHold
+				go func() {
+					if hold != nil {
+						<-hold
+					}
+					f.emit(&proto.ControlEvent{ID: "rules-text", Message: "rules: session instructions held"})
+				}()
 				continue
 			}
 			if p.ID != "models" {

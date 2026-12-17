@@ -3,6 +3,8 @@ package spendmeter
 import (
 	"testing"
 	"time"
+
+	"github.com/iodesystems/agentkit/llm"
 )
 
 // The reached signal: spend at or over the limit flips Reached, the state
@@ -95,3 +97,16 @@ func TestModelBudgetInSnapshot(t *testing.T) {
 	}
 }
 
+// Dollars are one currency for a budget: a model whose costs arrive as
+// estimates (llm.CurrencyUSDEstimate) reaches a budget set in USD, and reported and estimated
+// dollars add up.
+func TestModelBudgetUSDAndEstimate(t *testing.T) {
+	m := NewMeter()
+	m.SetModelBudget("big", "USD", 1.0)
+	big := m.NoteAs(Source{Provider: "p", Key: "fp", Model: "big"})
+	big(costed(0.6, llm.CurrencyUSDEstimate))
+	big(costed(0.4, llm.CurrencyUSD))
+	if st := m.ModelBudgets()[0]; !st.Reached || !near(st.Spent, 1.0) {
+		t.Fatalf("USD and USD~ against a USD budget = %+v", st)
+	}
+}

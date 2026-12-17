@@ -140,8 +140,8 @@ type Model struct {
 	byKey   map[string]*typeInfo  // pkgPath|name -> concrete type
 	iByKey  map[string]*ifaceInfo // pkgPath|name -> interface
 	pairs   []pair
-	assert  map[string]bool       // PairKey carrying var _ Peer.Iface = (*Type)(nil)
-	tested  map[string]bool       // pkgPath|name mentioned in that package's _test.go
+	assert  map[string]bool // PairKey carrying var _ Peer.Iface = (*Type)(nil)
+	tested  map[string]bool // pkgPath|name mentioned in that package's _test.go
 	imports map[*ast.File]map[string]string
 }
 

@@ -24,3 +24,26 @@ type LoopState struct {
 type LoopLink interface {
 	LoopCtl(ctx context.Context, nextIn time.Duration, stop bool, reason string) (LoopState, error)
 }
+
+// LoopSetter is a LoopLink that sets a new loop of this session's own —
+// the model's, recorded against it as such (dund's; a link that cannot is
+// told by `dunctl loop set` to the model).
+type LoopSetter interface {
+	LoopSet(ctx context.Context, spec LoopSpec, reason string) (LoopState, error)
+}
+
+// LoopSpec is what `dunctl loop set` asks the link for: the loop's trigger
+// and action. Every is the interval (proto.SelfPaced, -1: no trigger, the
+// model paces it with dunctl loop next); Cron and Idle are the other two
+// triggers. Text is the prompt the loop fires; with Plan it is the typed
+// plan action and Step the step ("": every ready agent: sub step). Gate is
+// the loop's gate command, nil for none.
+type LoopSpec struct {
+	Every time.Duration
+	Cron  string
+	Idle  *time.Duration
+	Text  string
+	Gate  *string
+	Plan  bool
+	Step  string
+}

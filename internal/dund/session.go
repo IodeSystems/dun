@@ -132,6 +132,10 @@ type session struct {
 
 	inTurn bool
 	asking bool
+	// turnEndedAt is when the session's last turn ended (noteTurnEnd): an
+	// idle loop's out-of-turn clock. Zero: no turn has ended since this
+	// dund started watching — the session may never have had one.
+	turnEndedAt time.Time
 	// turnStated: this engine sends turn_state, and inTurn, asking and ask
 	// follow it alone. Until then (an engine from before turn_state) they
 	// are inferred from turn, done, error, ask, mount and answered.
@@ -401,6 +405,51 @@ func (s *session) idle(d time.Duration) bool {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
 	return running && !s.occupied() && time.Since(s.lastActive) >= d
+}
+
+// noteTurnEnd records that this session's last turn ended now: an idle
+// loop's out-of-turn clock starts here. Called wherever dund sees a turn
+// end — loopTurnEnded, on done/error in the event reader and on the
+// engine's exit (an engine gone mid-turn never sends its turn's done).
+func (s *session) noteTurnEnd() {
+	s.actMu.Lock()
+	s.turnEndedAt = time.Now()
+	s.actMu.Unlock()
+}
+
+// loopIdle reports whether an idle loop of this session may fire: the
+// session is out of a turn — no turn running, no question open, and no
+// child of it running or waiting on its jobs — for at least after, and,
+// when endedAfter is set (a prompt loop's last firing), a turn has ended
+// since then: the turn that firing started, so a slow engine start
+// cannot fire the loop twice before its turn begins. The clock runs from
+// the last turn's end, else from the session's last engine event. A
+// session with neither — every session a restarted dund loads — starts
+// the clock at the first look and is not idle at it: a restart is not a
+// turn ending, and would otherwise fire every idle loop at once.
+func (s *session) loopIdle(after time.Duration, endedAfter time.Time) bool {
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	if s.inTurn || s.asking {
+		return false
+	}
+	for _, a := range s.agents {
+		if proto.AgentBusy(a.State) { // a child running or waiting on its jobs
+			return false
+		}
+	}
+	since := s.turnEndedAt
+	if since.IsZero() {
+		since = s.lastActive
+	}
+	if since.IsZero() {
+		s.turnEndedAt = time.Now() // the clock starts now
+		return false
+	}
+	if !endedAfter.IsZero() && !s.turnEndedAt.After(endedAfter) {
+		return false // the last firing's turn has not ended yet
+	}
+	return time.Since(since) >= after
 }
 
 // waiting is what a pending upgrade waits for in this session, one entry
@@ -735,6 +784,23 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 			}
 			if m, ok := ev.Payload.(*proto.MoveRequest); ok { // dund's, not the clients'
 				s.requestMove(*m)
+				continue
+			}
+			if d, ok := ev.Payload.(*proto.LoopFireDone); ok {
+				// The engine's answer to one of dund's plan firings: it goes
+				// to the log like any event; a run the engine skipped
+				// counts as a gated one of that loop, and one it carried
+				// out starts that count again.
+				s.track(ev)
+				s.log.Append(ev)
+				s.checkStale()
+				if s.svc.sched != nil {
+					if d.Skipped {
+						s.svc.sched.noteSkipped(s.id, d.Loop)
+					} else {
+						s.svc.sched.noteRan(s.id, d.Loop)
+					}
+				}
 				continue
 			}
 			cont := s.isContinued()

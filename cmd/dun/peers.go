@@ -138,6 +138,26 @@ func (p *peerLink) Release(ctx context.Context, bearer string) error {
 	return err
 }
 
+// loopStepDone is the harness's loop end (harness.SetLoopEnd): a plan loop
+// bound to a step whose done-when passed at its join ends — the cancel
+// goes to dund as a sched one. The join runs on the harness's goroutine
+// and dund answers at once, but a dund that is not there must not hold
+// the join: the cancel goes on its own goroutine. A loop dund does not
+// hold any more (cancelled, or fired out since) is not an error: the
+// binding is gone on the harness's side either way.
+func (p *peerLink) loopStepDone(loop int, step string) {
+	go func() {
+		rep, err := p.sched(context.Background(), proto.SchedReq{Action: "cancel", ID: loop})
+		if err != nil {
+			return
+		}
+		if rep.Entry != nil {
+			loop = rep.Entry.ID
+		}
+		p.em.emit(&proto.Notification{Kind: "schedule", Text: fmt.Sprintf("loop %d ended: step %s is done", loop, step)})
+	}()
+}
+
 func (p *peerLink) callFor(ctx context.Context, req proto.PeerRequest, timeout time.Duration) (proto.PeerReply, error) {
 	ch := make(chan proto.PeerReply, 1)
 	p.mu.Lock()
