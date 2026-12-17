@@ -9778,3 +9778,46 @@ only prompt sections, nudges and defaults; no profile disables a feature.
   are the prompt file's old names, not a profile's, and stay. The
   `lean_migrated` marker in mcp.json is a migration's, not a profile
   alias, and stays.
+
+## The outbox is a toggle, and its gate is in every host (Carl 2026-12-17)
+
+(docs/modes-plan.md "What the harness enforces"; docs/sessions.md "The
+outbox"; docs/dun-acp.md "Outbox"; aw4 i_1ma1egeqn3xy0v8dwv8mm9.) The
+outbox covers only what is published as the person (Slack, email, PRs,
+Confluence, comments): a real draft is linked, anything else is a
+simulated draft with approve, reject with a reason, or discuss. It is not
+a general irreversible-action gate.
+
+- **A toggleable rules append, per person or session.** "Some people
+  don't care." On: the outbox section is in the prompt (both hosts:
+  `plansvc.OutboxSection`, out of the base strategies) and the publish
+  gate refuses an unapproved publishing call. Off: neither, and calls
+  pass (any `_outbox` stripped). The setting is a config key
+  (`outbox` in config.json), a desk choice per session beside the
+  profile (`_meta.dun.outbox`, the last pick the desk's default), and
+  `--outbox`/`DUN_OUTBOX` for dun. It is fixed at start, as the profile
+  is, so the prompt keeps its cache, and it combines with either
+  profile.
+- **Default off, but on for a person who already used it.** A new install
+  is off. With no config key, the gateway turns it on when its record
+  (`<home>/outbox.json`) holds an approval or a revision
+  (`outbox.Default`): the migration is in code, never a write to the
+  person's config. Read-only check on 2026-12-17: `~/.config/dun-acp-beta`
+  (and `~/.config/dun-acp`) had no `outbox.json`, no outbox marks in any
+  mcp entry, and dund's `plan-asks.json` held no outbox asks; so Carl's
+  default resolves to off until he sets `outbox: true` or picks it.
+- **One package, every host.** `internal/outbox` holds the rules, the
+  record and the gate; the gateway runs it on mcpx calls and, through a
+  gated proxy, on inline servers; dun's engine runs it on its own MCP
+  dispatch and `dunctl mcp call`. The engine cannot reach the gateway's
+  record, so the approval travels with the answer
+  (`PlanAnswerCtl.Outbox`) and the engine keeps its own copy, one publish
+  per approval. Trust: a process running as the person can write to
+  dund's socket, as it can reach the services themselves; the gate
+  stops an agent publishing on its own, not one bent on going around it.
+- **A nudge, never a refusal, for a name no rule knows.** A tool the rules
+  and the server's marks do not name, whose name reads as publishing,
+  goes on with one line in its result. Refusing on a guess would block
+  real work; the marks are how the person makes the guess a rule.
+- **Still ungated:** an ACP agent's own MCP servers (its own config): they
+  never pass the gateway. Its outbox items say so.

@@ -1766,6 +1766,24 @@ is a draft with the review cycle is okay, but should be linked for the
 outbox approval) anything without a draft like a slack message, goes
 through text review"; docs/plan-format.md "Outbox items".)
 
+- **A toggle** (Carl 2026-12-17: a toggleable rules append, "some people
+  don't care"; docs/modes-plan.md "What the harness enforces",
+  `acpgw/outboxtoggle.go`, `internal/outbox/toggle.go`). It covers only
+  what is published as the person, and is not a general
+  irreversible-action gate. On, the session's instructions carry the
+  outbox section (`plansvc.OutboxSection`, after the built-in server's
+  strategies) and the publish gate refuses an unapproved publishing call;
+  off, neither, and a call goes on with any `_outbox` taken out. A desk's
+  session/new names it in `_meta.dun.outbox` (true or false), beside the
+  profile; a start naming none gets the gateway's default: dun's
+  config.json `outbox` when set, else on when `<home>/outbox.json` holds
+  an approval or a revision (the person used the outbox before the
+  toggle), else off. It is fixed for the session (the log's header keeps
+  it) and combines with either profile. dun is passed the setting in
+  `_meta.dun.outbox` (its bridge's `--outbox=on|off`), so its engine
+  applies the same one. `GET /host` says the default (`outbox`); the
+  picker offers host's default, on and off, the last pick kept as the
+  desk's default (`outboxSetting.ts`).
 - **The desk's Outbox** (`plans/PlansWin.tsx` OutboxList, `OutboxDoc.tsx`):
   the outbox items newest first, grouped by destination. Each shows what
   it answers, the draft's link at its version or the text (editable in
@@ -1784,8 +1802,9 @@ through text review"; docs/plan-format.md "Outbox items".)
   tool, a client of dund's socket) cannot be. The gate's record
   stays the gateway's, apart from the ask store, because the gate is
   where the calls are.
-- **The publish gate** (`internal/outbox` Gate, in `sessionBackend.Call`,
-  `internal/acpgw/mcpx.go`): every mcpx call passes it. A gated call goes
+- **The publish gate** (`internal/outbox` Gate; `mcpxHub.gatedCall`,
+  `internal/acpgw/mcpx.go`): while the session's outbox is on, every
+  mcpx call passes it. A gated call goes
   on only with an approved item's id in its `_outbox` argument, which the
   gate takes out before the call is sent; a text item's text must equal
   the call's text argument (line ends and trailing space aside), a draft
@@ -1796,6 +1815,22 @@ through text review"; docs/plan-format.md "Outbox items".)
   saying to make an outbox item. The id is an argument, not `_meta`:
   `dunctl mcp call` passes arguments and no `_meta`, and an agent writes
   it as it writes the rest of the call.
+- **Inline servers, through the gated proxy** (`acpgw/outboxproxy.go`):
+  while the outbox is on, each of a session's inline servers is handed to
+  the agent as `POST /gx/mcp/<id>` on this gateway (HTTP when the agent
+  takes it, else the stdio shim), bound by the session's MCP secret, by
+  the server's own name. The gateway runs the server (as an mcpx one) and
+  passes each `tools/call` through the same gate. dun is not proxied: its
+  engine gates its own calls.
+- **dun's own engine** (`harness/outbox.go`): the same rules, in the
+  engine's dispatch (the model's direct tools, `gatedCaller`) and on its
+  session socket's `mcp.call` (`dunctl mcp call`, `mcpxBackend.Call`).
+  The approval reaches it in the answer: `PlanAnswerCtl.Outbox` (the id
+  the gateway made, the item, a text item's approved text and revision),
+  which it keeps in `<plan dir>/outbox.json`; the gate checks the id, the
+  text or version, publishes once, and strips `_outbox`. This covers
+  dund's sessions and the gateway's dun sessions (both are dund's
+  engines). Built-in servers (code, docs) are never gated.
 - **What is gated** (`internal/outbox/rules.json`, data): Slack's post,
   reply, send, schedule and add-message tools; Gmail's send, reply, reply
   all, forward and send-draft (a draft send is refused: the gate cannot
@@ -1804,14 +1839,19 @@ through text review"; docs/plan-format.md "Outbox items".)
   comments and review submits; Confluence's page create and update (not
   `status: draft`) and comments. Draft tools are not gated. A server's
   MCP entry adds marks: `"outbox": ["tool", "*", "!tool"]` (gate a tool,
-  all of them, or not that one).
-- **What cannot be gated**: only calls through the gateway's mcpx pass
-  it. An ACP agent's own MCP servers (its own config) and the servers the
-  gateway hands it inline, and every MCP call of a dun engine session
-  (dund's, and a gateway dun session's: the engine calls its servers
-  itself) are not seen; an outbox item's row says so, and the desk shows
-  it. A tool the rules do not name, on a server with no marks, is not
-  gated.
+  all of them, or not that one); dun's own mcp.json takes the same key.
+- **A nudge, not a refusal** (`Gate.Nudge`): a tool no rule names, on a
+  server with no marks, whose name reads as publishing (a word of it is
+  send, post, publish, comment, reply, forward, submit, share…, and it
+  does not start with get, list, read, search…) goes on, its result
+  carrying one line: it may have published, it should have been an
+  outbox item, and the server's entry can mark it.
+- **What cannot be gated**: an ACP agent's own MCP servers (its own
+  config, not the gateway's scopes) never pass the gateway; an outbox
+  item's row says so, and the desk shows it. A session with its outbox
+  off has nothing gated, and its items say that. A server the gateway
+  hands dun inline loses its marks on the way (ACP's McpServer has no
+  field for them); the rules by name still apply in dun's engine.
 
 ### Diagrams and highlighting
 

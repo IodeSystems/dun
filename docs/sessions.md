@@ -79,6 +79,46 @@ MCPSHELL_VERSION=v0.17.0`): this tree's dun runs no mcpshell and has no
 `eval` (`decisions.md`, "mcpshell and eval removed"). An old session's
 `eval` calls still load and render.
 
+## The outbox
+
+The outbox is a toggle beside the profile, combinable with either (Carl
+2026-12-17; `docs/modes-plan.md` "What the harness enforces"; dun-acp's
+side in `docs/dun-acp.md` "Outbox"). It covers only what is published as
+the person: a message, a mail, a PR, a page, a comment. On:
+
+- the system prompt carries the outbox section
+  (`plansvc.OutboxSection` in `$DUN_PLAN`'s words; an owner's line too for
+  an owner; a sub-agent gets one line: it cannot make an outbox item, so
+  what should go out goes in its report);
+- every MCP call the engine makes passes the publish gate
+  (`internal/harness/outbox.go`): the model's direct tools and
+  `dunctl mcp call`, with the rules the gateway uses
+  (`internal/outbox/rules.json`, and an mcp.json entry's `"outbox"`
+  marks). A gated call goes on only with an approved item's id in its
+  `_outbox` argument (taken out before the call is sent) and the
+  approved text, or the draft at the approved version; each approval
+  publishes once. Refused, the model reads why as the tool's error. A
+  tool no rule names whose name reads as publishing gets a one-line
+  nudge in its result, never a refusal. Built-in servers are not gated.
+
+Off, neither: no section, and calls go on with any `_outbox` taken out.
+
+The approval is made in the desk (the gateway records it) and reaches the
+engine with the answer: the control plan-answer carries it
+(`PlanAnswerCtl.Outbox`), and the engine keeps it in `<plan dir>/
+outbox.json`, so a resumed session still has it.
+
+Resolution, first that is set wins: `--outbox on|off`, `DUN_OUTBOX`, the
+person's setting (`outbox` in `$DUN_HOME/config.json`, true or false),
+then off (a new install). A session dun-acp starts is given the gateway's
+setting (`_meta.dun.outbox`, the desk's pick or the gateway's default),
+which the bridge passes as `--outbox`; dund accepts the flag
+(`allowedFlags`) and a spawned owner inherits it (`plansvc.InheritedFlags`).
+The meta keeps it (`outbox`), fixed for the session as the profile is
+(`harness.OutboxFor`); asking for another on a resume says it is not
+applied. The TUI passes `--outbox` only when the flag or the env var
+asked.
+
 ## Tools
 
 `bash`, `read`, `write`; nothing else (`internal/harness/tools.go`).
