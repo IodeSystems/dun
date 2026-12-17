@@ -127,6 +127,9 @@ A cheap model reads finished transcripts and flags turns that break a
 principle. Flagged turns become test cases, in place of the persona
 simulations.
 
+Built: `dun transcripts check` and `dun transcripts replay`
+(docs/transcripts.md).
+
 ## Order
 
 1. tasksvc → plansvc, `track:` and the listing (building).

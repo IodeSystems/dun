@@ -9875,3 +9875,47 @@ Changed or not kept:
 - The gateway's owners for agents other than dun take only the cost from
   a full `--budget`: their run's turns and time are the gateway's own
   (`acpgw/tasks.go`), not yet the one budget's.
+
+## Transcript checks: a cheap judge, cases kept locally (2026-12-17)
+
+(docs/modes-plan.md "Checking"; docs/transcripts.md; `internal/transcheck`,
+`cmd/dun/transcriptscmd.go`.) `dun transcripts check` asks a cheap model,
+per compact window of a few turns, which of task-driver's eight principles
+a turn broke; each flagged turn is a case file, and `dun transcripts
+replay` feeds a case to the session's model under today's prompt. These
+replace the persona simulations of round 7 (docs/notes/modes-*.md) as the
+test of the principles: real turns, not imagined ones.
+
+- **The judge is a side call, `transcripts`, on `low` by default.** It
+  goes through the tier and role resolver every side call uses, so
+  `side_calls.transcripts` moves it and a tier with no model is the
+  session's; the client is the engine's tier client (address, key, data
+  policy). No provider of its own: a transcript goes nowhere dun does not
+  already send the session.
+- **Windows, not whole sessions.** At most 4 turns and 6000 runes, each
+  entry cut (a result to 200 runes): a cheap model's window always holds
+  one, the verdict names a turn, and a long session costs in proportion.
+  The turn before is context only, so a breach of "the latest steer wins"
+  can be seen at a window's edge. One verdict per window (the clearest
+  breach): a window with two is found again once the first is fixed.
+- **A verdict is a small JSON object, checked.** A principle outside 1-8 or
+  a turn outside the window is an error in the report, never a case: a
+  judge that invents turns must not make tests.
+- **Finished task-driver sessions by default.** The principles are
+  task-driver's; a vanilla session never had them in its prompt. A session
+  dund still runs is not finished. Both are flags, never silent.
+- **The cost guard is before and during.** The estimate (tokens at the
+  price list dun's Claude estimates use, else an assumed $1/$5 per Mtok,
+  said so) is printed before any call, and a run over `--max-cost`
+  (default $0.50) is refused; during the run the spend meter, tied to the
+  machine's ledger, is read before each window. Measured: about 4.2k
+  tokens in and 0.6k out a session, $0.007 at $1/$5.
+- **Cases hold transcript text, so they stay local:** owner-only under
+  `$DUN_HOME/transcript-cases`, never written into a repository, and the
+  help says so. A case worth a permanent test is rewritten by hand.
+- **The replay runs the principles' text, not the harness.** The model gets
+  a short preamble and task-driver's section, no tools (it writes calls as
+  lines), and the judge is asked about the replayed turn alone. It tests
+  what a principle's rewording changes; dun's whole prompt and its nudges
+  are not replayed (they need the engine, and a stub-free replay of them
+  is an e2e run, not a check).

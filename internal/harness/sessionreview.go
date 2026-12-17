@@ -691,27 +691,7 @@ func (h *Harness) reviewLog(id string) (entries []agent.Entry, file, name string
 		}
 		entries = s.entries
 	}
-	if file != "" {
-		archives, _ := filepath.Glob(strings.TrimSuffix(file, ".jsonl") + ".recap*.jsonl")
-		for _, a := range archives {
-			if s, err := openSessionStore(a); err == nil {
-				entries = append(entries, s.entries...)
-			}
-		}
-	}
-	seen := map[string]bool{}
-	out := entries[:0:0]
-	for _, e := range entries {
-		// The person's commands (a review among them) and the messages
-		// delivered inside a result are not the session's work.
-		if e.ID != "" && seen[e.ID] || e.Kind == kindCommand || e.Kind == kindDelivered {
-			continue
-		}
-		seen[e.ID] = true
-		out = append(out, e)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt < out[j].CreatedAt })
-	return out, file, name, nil
+	return logEntries(entries, file), file, name, nil
 }
 
 // reviewFind is session id's file beside this session's (or under the
@@ -721,6 +701,12 @@ func (h *Harness) reviewFind(id string) (string, error) {
 	if h.cfg.SessionFile != "" {
 		dir = filepath.Dir(h.cfg.SessionFile)
 	}
+	return findSessionIn(dir, id)
+}
+
+// findSessionIn is session id's file in dir: the id, or a prefix only one
+// id has.
+func findSessionIn(dir, id string) (string, error) {
 	id = strings.TrimSuffix(strings.TrimSpace(id), ".jsonl")
 	if strings.ContainsAny(id, `/\`) {
 		return "", fmt.Errorf("a session id, not a path: %s", id)

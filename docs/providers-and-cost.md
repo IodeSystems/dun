@@ -154,7 +154,7 @@ legacy, written as a decimal on save; `sessions.md`):
   `--default-tier`; env `DUN_TIER_LOW`… and `DUN_DEFAULT_TIER`.
 - `side_calls` maps a side call (suggest, fold, remember, rescue,
   plan_summary, journal, commit, rephrase, rules, learn, repaint, until,
-  review) to a tier or `session`. The defaults keep the calls sized from the
+  review, transcripts) to a tier or `session`. The defaults keep the calls sized from the
   session's window (suggest, remember) and `/session-review`'s (review) on
   the session's model; fold and
   rescue default to low, at its lowest thinking (the session's model when

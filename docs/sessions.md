@@ -37,6 +37,11 @@ and sub-agents.
   - **Its nudges**: `probe-handoff`, `just-do-it` and `offer-track`
     (docs/nudges.md "Task-driver's nudges"), one line each, never a
     refusal.
+  - **Its check**: `dun transcripts check` has a cheap model read finished
+    task-driver sessions and flag turns that break a principle; each is a
+    local case file (transcript text: it stays on this machine), and
+    `dun transcripts replay` runs the cases under today's section
+    (docs/transcripts.md).
 
 Resolution, first that is set wins: `--profile <name>`, `DUN_PROFILE`, the
 person's default (`profile` in `$DUN_HOME/config.json`), then `vanilla`
