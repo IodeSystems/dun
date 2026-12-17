@@ -413,12 +413,12 @@ func TestAsk_FileHistoryAsAskUser(t *testing.T) {
 	}
 	call := func(id, cmd string) agent.Entry {
 		b, _ := json.Marshal(map[string]any{"command": cmd})
-		return agent.Entry{ID: "e" + id, Kind: agent.KindToolCall, ToolName: "bash", ToolCallID: id, Content: string(b), CreatedAt: int64(len(id))}
+		return agent.Entry{ID: "e" + id, Kind: agent.KindToolCall, ToolName: "bash", ToolCallID: id, Content: string(b), CreatedAt: int64(len(id)) * 10}
 	}
 	for _, e := range []agent.Entry{
 		{ID: "u", Kind: agent.KindUser, Content: "go", CreatedAt: 0},
 		call("c1", `dunctl ask "Which?" --option a --option b --recommend a`),
-		{ID: "r1", Kind: agent.KindToolResult, ToolName: "bash", ToolCallID: "c1", Content: "dunctl ask: no one to ask: …\n[exit: status 1]", CreatedAt: 3},
+		{ID: "r1", Kind: agent.KindToolResult, ToolName: "bash", ToolCallID: "c1", Content: "dunctl ask: no one to ask: …\n[exit: status 1]", CreatedAt: 25},
 		call("c22", carlAsk), // in flight: no result
 	} {
 		if err := st.Append(context.Background(), "dun", e); err != nil {
@@ -435,7 +435,12 @@ func TestAsk_FileHistoryAsAskUser(t *testing.T) {
 	if !reflect.DeepEqual(tools, []string{"exec", "ask_user"}) {
 		t.Fatalf("calls told as %v: %+v", tools, items)
 	}
-	last := items[len(items)-1]
+	var last HistoryItem
+	for _, it := range items {
+		if it.Kind == "tool_call" && it.CallID == "c22" {
+			last = it
+		}
+	}
 	if last.Args["question"] != "Which repos should get a Makefile and bin/doctor so an Ubuntu Docker image with Go installed can bring them up?" ||
 		!reflect.DeepEqual(last.Args["recommended"], []string{"samapi, tileapi and chromeapi"}) {
 		t.Errorf("args %+v", last.Args)
