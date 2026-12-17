@@ -12,7 +12,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/isoprofile"
-	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -213,7 +213,7 @@ func TestPlanOwner_StoppedShort(t *testing.T) {
 }
 
 // The plans limit as dund reads it: running at least 1, the budget in
-// cents read as USD (tasksvc.ParseBudget reads a flag's).
+// cents read as USD (plansvc.ParseBudget reads a flag's).
 func TestPlanKnobs(t *testing.T) {
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 	if r, b := PlanKnobs(nil, env(nil)); r != defaultPlansRunning || b != 2 {
@@ -228,52 +228,50 @@ func TestPlanKnobs(t *testing.T) {
 	}
 }
 
-// A task: /task new and dunctl task create spawn a one-goal plan owned by
-// a new session, the task's step named; the owner's system prompt gets
-// the owner's section (the MCP instructions' text) once plan-owner lands;
-// and the task's step closes only once the person approved, when its
-// done-when names no command.
-func TestTaskOwner_SpawnPromptAndRatchet(t *testing.T) {
+// A delegated step: delegateSpawn spawns its step as a plan owned by a
+// new session, its root the step; the owner's system prompt gets the
+// owner's section (the MCP instructions' text) once plan-owner lands; and
+// the root closes only once the person approved, when its done-when names
+// no command.
+func TestDelegatedOwner_SpawnPromptAndRootRule(t *testing.T) {
 	link := &ownerLink{}
-	h, ws := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
+	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
 	tok := h.control.token
-	if err := os.WriteFile(filepath.Join(ws, "notes.md"), []byte("Their email is in mail.txt."), 0o644); err != nil {
-		t.Fatal(err)
+	out, err := h.delegateSpawn(context.Background(), plansvc.DelegateOpts{Title: "Answer the vendor", DoneWhen: "it is sent",
+		Body: "Their email is in mail.txt.", Budget: "1"})
+	if err != nil || !strings.Contains(out, `Spawned "Answer the vendor"`) {
+		t.Fatalf("delegate: %q %v", out, err)
 	}
-	out, err := h.TaskCmd(context.Background(), `new Answer the vendor --done-when "it is sent" --context notes.md --budget 1`)
-	if err != nil || !strings.Contains(out, `Created the task "Answer the vendor"`) {
-		t.Fatalf("/task new: %q %v", out, err)
+	if _, err := h.delegateSpawn(context.Background(), plansvc.DelegateOpts{}); err == nil {
+		t.Fatal("no title")
 	}
-	if _, msg := ctlCall(t, h, tok, "task.create", map[string]any{"title": "Second", "context_text": "from stdin"}); msg != "" {
-		t.Fatal(msg)
-	}
-	if _, err := h.TaskCmd(context.Background(), `new`); err == nil || !strings.Contains(err.Error(), "usage") {
-		t.Fatalf("no title: %v", err)
+	if _, err := h.delegateSpawn(context.Background(), plansvc.DelegateOpts{Title: "x", For: "9"}); err == nil || !strings.Contains(err.Error(), "no step 9") {
+		t.Fatalf("for a step not there: %v", err)
 	}
 	spawns, _ := link.got()
-	if len(spawns) != 2 {
+	if len(spawns) != 1 {
 		t.Fatalf("spawns: %+v", spawns)
 	}
-	first, second := spawns[0], spawns[1]
-	if first.Task != tasksvc.TaskStep || !first.Person || first.Budget == nil || *first.Budget != 1 || first.Until != "plan turns 20" ||
+	first := spawns[0]
+	if first.Root != plansvc.DelegatedStep || first.Person || first.Budget == nil || *first.Budget != 1 || first.Until != "plan turns 20" ||
 		!strings.Contains(first.Text, "# Plan: Answer the vendor") || !strings.Contains(first.Text, "done when: it is sent") || !strings.Contains(first.Text, "mail.txt") {
 		t.Fatalf("first: %+v", first)
 	}
-	if second.Task != tasksvc.TaskStep || second.Person || !strings.Contains(second.Text, "from stdin") {
-		t.Fatalf("second: %+v", second)
+	if _, msg := ctlCall(t, h, tok, "task.create", map[string]any{"title": "Second"}); msg == "" {
+		t.Fatal("task.create is gone")
 	}
 
-	// The owner's side: the prompt's section, and the ratchet.
+	// The owner's side: the prompt's section, and the root rule.
 	if strings.Contains(h.system(), "# You own") {
 		t.Fatal("not an owner yet")
 	}
 	if _, err := h.PlanImport(first.Text, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SetPlanOwner("you", "", tasksvc.TaskStep); err != nil {
+	if err := h.SetPlanOwner("you", "", plansvc.DelegatedStep); err != nil {
 		t.Fatal(err)
 	}
-	want := tasksvc.OwnerPrompt("you", "", tasksvc.TaskStep)
+	want := plansvc.OwnerPrompt("you", "", plansvc.DelegatedStep)
 	if !strings.Contains(h.system(), want) {
 		t.Fatalf("the owner's section is not in the prompt:\n%s", h.system())
 	}
@@ -290,5 +288,36 @@ func TestTaskOwner_SpawnPromptAndRatchet(t *testing.T) {
 	}
 	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "sent it"}); msg != "" {
 		t.Fatalf("approved close: %q", msg)
+	}
+}
+
+// A plan spawned whole: the root rule holds its goal step (the one no
+// other step needs), not the steps under it; a session that owns no
+// handed-over plan closes any step on its own account.
+func TestSpawnedOwner_RootRuleAtTheGoalStepOnly(t *testing.T) {
+	const text = "# Plan: Ship\n\n## 1 [ ] Build\ndone when: it builds\n\n## 2 [ ] Ship it\nneeds: 1\ndone when: the person is happy\n"
+	h, _ := harness(t, func(c *Config) { c.Peers = &ownerLink{}; c.NoPlanAdvance = true })
+	tok := h.control.token
+	if _, err := h.PlanImport(text, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SetPlanOwner("s9", "dun:9", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "built"}); msg != "" {
+		t.Fatalf("a deeper step: %q", msg)
+	}
+	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "2", "account": "shipped"}); !strings.Contains(msg, "the person judges it") {
+		t.Fatalf("the root: %q", msg)
+	}
+
+	mine, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
+	if _, err := mine.PlanImport(text, "", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"1", "2"} {
+		if _, msg := ctlCall(t, mine, mine.control.token, "plan.close", map[string]any{"id": id, "account": "done"}); msg != "" {
+			t.Fatalf("not an owner, step %s: %q", id, msg)
+		}
 	}
 }

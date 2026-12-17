@@ -1,0 +1,65 @@
+package plansvc
+
+import (
+	"testing"
+	"time"
+
+	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/proto"
+)
+
+type fakeListing struct {
+	plans []ListedPlan
+	asks  []proto.StepAsk
+	sched map[string]bool
+}
+
+func (f fakeListing) ListedPlans() []ListedPlan    { return f.plans }
+func (f fakeListing) ListedAsks() []proto.StepAsk  { return f.asks }
+func (f fakeListing) ScheduledIdle(id string) bool { return f.sched[id] }
+
+// One listing for both hosts: the steps as the clients see them, the
+// owner's run, the counts, the tracked steps nested across plans, a closed
+// plan left out, plans with asks first.
+func TestListing(t *testing.T) {
+	parse := func(text string) ListedPlan {
+		g, probs := planfile.Parse(text)
+		if len(probs) > 0 {
+			t.Fatal(probs)
+		}
+		return ListedPlan{Graph: *g}
+	}
+	coord := parse("# Plan: Site\n\n## 1 [!] Login\ntrack: Login\nblocked by: you\nreason: which?\nask: which?\ndone when: x\n\n" +
+		"## 2 [ ] Hero copy\nneeds: o1#1\ndelegate: o1\ndone when: x\n\n## 3 [x] Done one\naccount: yes\ndone when: x\n")
+	coord.Session, coord.Name, coord.At = "s1", "coord", time.Unix(100, 0)
+	coord.Graph.Get("2").Owner = "parent"
+	owner := parse("# Plan: Hero copy\n\n## 1 [>] Hero copy\nneeds: 2\ndone when: x\n\n## 2 [>] Draft\ntrack: Draft\ndone when: x\n")
+	owner.Session, owner.SpawnedBy, owner.At = "o1", "s1", time.Unix(200, 0)
+	owner.Graph.Get("2").Owner = "child 1"
+	spent := 0.5
+	owner.Owner, owner.Queued, owner.Budget = true, true, Budget{Limit: 2, Spent: &spent}
+	done := parse("# Plan: Old\n\n## 1 [x] All\naccount: yes\ndone when: x\n")
+	done.Session = "s0"
+	l := Listing(fakeListing{plans: []ListedPlan{owner, done, coord},
+		asks: []proto.StepAsk{{ID: "pa1", Session: "s1", Step: "1", Kind: proto.AskAnswer, At: "2026-12-17T00:00:00Z"}}})
+	if len(l.Plans) != 2 || l.Plans[0].Session != "s1" || l.Plans[1].Session != "o1" || len(l.Asks) != 1 {
+		t.Fatalf("%+v", l.Plans)
+	}
+	c, o := l.Plans[0], l.Plans[1]
+	if c.Asks != 1 || c.Closed != 1 || c.Total != 3 || c.Steps[0].Ask != proto.AskAnswer || c.Steps[0].BlockedBy != "you" ||
+		c.Steps[1].Owner != "" || len(c.Steps[1].XNeeds) != 1 || c.Steps[1].XNeeds[0].Plan != "o1" || c.At != "1970-01-01T00:01:40Z" {
+		t.Fatalf("coordinator: %+v", c)
+	}
+	if !o.Queued || o.Budget != 2 || o.Spend == nil || *o.Spend != 0.5 || o.Steps[1].Owner != "child 1" {
+		t.Fatalf("owner's run: %+v", o)
+	}
+	if len(c.Tracked) != 2 || c.Tracked[0].Move != proto.MoveYou || c.Tracked[1].Worker != "o1" || c.Tracked[1].Move != proto.MoveAgent {
+		t.Fatalf("tracked: %+v", c.Tracked)
+	}
+	if len(o.Tracked) != 1 || o.Tracked[0].Parent != "s1#2" || o.Tracked[0].Child != "child 1" {
+		t.Fatalf("the owner's tracked: %+v", o.Tracked)
+	}
+	if e := Listing(fakeListing{}); e.Plans == nil || e.Asks == nil {
+		t.Fatal("empty lists, not null")
+	}
+}

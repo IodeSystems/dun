@@ -1,4 +1,4 @@
-package tasksvc
+package plansvc
 
 import (
 	"context"
@@ -13,7 +13,6 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/planfile"
-	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -23,7 +22,7 @@ import (
 // step, `<plan>#<step>` (planfile/xneeds.go). XNeeds is the resolver and
 // the delivery, over the host's plans (Plans), its Writer and Waker:
 //
-//   - Resolve, when a need is added (plansvc.Refs): the handle is a plan's
+//   - Resolve, when a need is added (Refs): the handle is a plan's
 //     id, a unique id suffix, its name, or the slug of its title, unique
 //     among the principal's plans; an unknown plan or step, a dropped step,
 //     the plan itself, or a cycle through the plans (the union graph) is
@@ -87,9 +86,9 @@ type XNeeds struct {
 	sync   sync.Mutex // one Sync at a time
 }
 
-// TaskRef is task id's step as a need names it: what `task create --for
-// N` puts in step N's needs.
-func TaskRef(id string) string { return planfile.Ref(id, TaskStep) }
+// DelegatedRef is owner id's root as a need names it: what a delegated
+// step N puts in its needs.
+func DelegatedRef(id string) string { return planfile.Ref(id, DelegatedStep) }
 
 // Slug is a title as a handle: lower case, its letters and digits, words
 // joined by "-".
@@ -171,16 +170,16 @@ func known(plans []PlanNow, self string) string {
 	return "plans: " + strings.Join(out, ", ")
 }
 
-// For is the Refs of principal's plans (plansvc.Service.Refs, a host's
+// For is the Refs of principal's plans (Service.Refs, a host's
 // verbs).
-func (x *XNeeds) For(principal string) plansvc.Refs { return refsFor{x, principal} }
+func (x *XNeeds) For(principal string) Refs { return refsFor{x, principal} }
 
 type refsFor struct {
 	x         *XNeeds
 	principal string
 }
 
-var _ plansvc.Refs = (*refsFor)(nil)
+var _ Refs = (*refsFor)(nil)
 
 func (r refsFor) ResolveNeeds(_ context.Context, plan string, next *taskgraph.Graph) error {
 	return r.x.Resolve(r.principal, plan, next)
@@ -528,12 +527,12 @@ func (x *XNeeds) deliver(principal, plan, from string, n *taskgraph.Node, ref st
 // XWord is what the session of plan's step n is told when its need ref
 // moved from was to now (false: nothing to do, it waits again). Each
 // needs action: it wakes the session.
-func XWord(plan string, n *taskgraph.Node, ref string, was, now planfile.XState) (plansvc.Notice, bool) {
+func XWord(plan string, n *taskgraph.Node, ref string, was, now planfile.XState) (Notice, bool) {
 	label := planfile.XLabel(ref, now)
 	if now.StepTitle != "" {
 		label += " (" + now.StepTitle + ")"
 	}
-	w := plansvc.Notice{Plan: plan, Step: n.ID, By: label, Wake: true}
+	w := Notice{Plan: plan, Step: n.ID, By: label, Wake: true}
 	switch now.State {
 	case planfile.XMet:
 		w.Event = "need met"
@@ -546,14 +545,14 @@ func XWord(plan string, n *taskgraph.Node, ref string, was, now planfile.XState)
 			label, n.ID, ref, strings.TrimSpace(now.Why), n.ID, n.ID, n.ID)}
 	case planfile.XWaiting:
 		if was.State != planfile.XMet {
-			return plansvc.Notice{}, false
+			return Notice{}, false
 		}
 		w.Event = "need reopened"
 		w.Body = []string{fmt.Sprintf("%s, which your step %s needs (%s), was reopened after you used it: %s. "+
 			"Step %s stays %s; decide whether what you built on it still holds (dunctl plan reopen %s --reason …, or go on).",
 			label, n.ID, ref, strings.TrimPrefix(now.Why, "it "), n.ID, n.Status, n.ID)}
 	default:
-		return plansvc.Notice{}, false
+		return Notice{}, false
 	}
 	return w, true
 }
@@ -576,11 +575,11 @@ func WaitingOn(g *taskgraph.Graph) string {
 	return ""
 }
 
-// StorePlans is a plansvc.Store's plans as Plans, for a host with one
-// principal whose plans plansvc.Service keeps (the gateway): IDs lists
+// StorePlans is a Store's plans as Plans, for a host with one
+// principal whose plans Service keeps (the gateway): IDs lists
 // them, Names names them ("" none).
 type StorePlans struct {
-	Store plansvc.Store
+	Store Store
 	IDs   func() []string
 	Names func(id string) string
 }

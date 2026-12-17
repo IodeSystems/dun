@@ -295,22 +295,6 @@ var Verbs = []Verb{
 			{Name: "text", Type: "string", Desc: "the plan's text (the file's, or stdin)", StdinOnly: true},
 		}, Stdin: "text", ReadFile: "path", ReadInto: "text", Timeout: 3 * time.Minute,
 		Example: "dunctl plan spawn release.md --folder ../site"},
-	{Group: "task", Name: "create", Method: "task.create", Help: "Create a task: a one-goal plan owned by a NEW session, which carries it out to completion and may break it into steps (plan spawn's machinery). " +
-		"It is done only when its done-when passes; with no backticked command in it, the person approves the owner's account (an approve ask). " +
-		"The owner tells this session when the task is done, blocked on someone, or stopped short; it runs when a running slot is free (plans.running), and pauses at its spend budget with an ask to the person.",
-		Params: Schema{
-			{Name: "title", Type: "string", Desc: "the task, one line", Pos: true, Required: true, Show: `"<title>"`},
-			{Name: "done_when", Type: "string", Desc: "how it is known done: a backticked command that must pass (default: the person approves the account)", Show: `"<check>"`},
-			{Name: "context", Type: "string", Desc: "a file of what the owner needs to know (-: stdin)", Show: "<file|->"},
-			{Name: "folder", Type: "string", Desc: "the folder it works in (default: this session's)", Show: "<dir>"},
-			{Name: "model", Type: "string", Desc: "its model (default: dun's default)", Show: "<model>"},
-			{Name: "budget", Type: "string", Desc: "its spend budget in USD, as the gateway reports cost (default: plans.budget, $2; 0: none)", Show: "<$>"},
-			{Name: "profile", Type: "string", Desc: "its isolation profile: this session's (the default) or a stricter one", Show: "<profile>"},
-			{Name: "worktree", Type: "boolean", Desc: "it works in a git worktree of its own, so it need not wait for another owner in its folder", Show: ""},
-			{Name: "for", Type: "string", Desc: "a step of this plan that is to need the task: it starts once the task is done, and this session is woken then with its account", Show: "N"},
-			{Name: "context_text", Type: "string", Desc: "the context's text (the file's, or stdin)", StdinOnly: true},
-		}, Stdin: "context_text", ReadFile: "context", ReadInto: "context_text", Timeout: 3 * time.Minute,
-		Example: "dunctl task create \"Answer the vendor's contract email\" --done-when \"`test -f reply.md`\""},
 	{Group: "plan", Name: "result", Method: "plan.result", Help: "Write the plan's result file now: per step its status, report, check, tokens, rounds and reopens, and totals (docs/plan-format.md). The session's end writes it too.",
 		Params: Schema{{Name: "path", Type: "string", Desc: "where (default: DUN_PLAN_RESULT, else beside the imported plan, else the plan dir)", Show: "<file>"}}},
 	{Group: "plan", Name: "reopen", Method: "plan.reopen", Help: "Send step N back to a sub-agent with why, and its previous report. After 2 reopens the step is blocked instead, and it is yours to decide.",
@@ -467,7 +451,7 @@ var Verbs = []Verb{
 }
 
 // Groups are the verb groups, in order.
-var Groups = []string{"plan", "task", "agent", "bash", "skill", "memory", "loop", "session"}
+var Groups = []string{"plan", "agent", "bash", "skill", "memory", "loop", "session"}
 
 func (v Verb) full() string {
 	if v.Group == "" {

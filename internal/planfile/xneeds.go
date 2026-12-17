@@ -13,7 +13,7 @@ import (
 // need to make sure that plans can depend on external plan nodes."). A
 // step may need another plan's step: `needs: 2, <plan>#3`. <plan> is a
 // handle of a plan the host knows (a task's short id, or a slug of its
-// title); the host's resolver (tasksvc.XNeeds) makes it the plan's id when
+// title); the host's resolver (plansvc.XNeeds) makes it the plan's id when
 // the need is added, and refuses an unknown plan or step, or a cycle
 // through the plans.
 //
@@ -70,7 +70,7 @@ func Ref(plan, step string) string { return plan + "#" + step }
 // checkRef is a bad ref's problem, "" none.
 func checkRef(ref string) string {
 	if _, _, ok := ParseRef(ref); !ok {
-		return fmt.Sprintf("needs %q: another plan's step is written <plan>#<step> (a task's id or title slug, then its step)", ref)
+		return fmt.Sprintf("needs %q: another plan's step is written <plan>#<step> (a plan's id or title slug, then its step)", ref)
 	}
 	return ""
 }

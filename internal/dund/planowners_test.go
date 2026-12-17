@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -63,7 +63,7 @@ func TestPlanSpawn_StartsAnOwner(t *testing.T) {
 		}
 	}
 	if len(got) != 4 || !strings.Contains(got[0], `plan-owner {"by":"`+a1+`"`) || !strings.Contains(got[1], "plan-import {\"text\":\"# Plan: ship it") ||
-		got[2] != "control "+rep.ID+": until plan turns 20" || got[3] != "user "+rep.ID+": "+tasksvc.Kickoff(false) {
+		got[2] != "control "+rep.ID+": until plan turns 20" || got[3] != "user "+rep.ID+": "+plansvc.Kickoff(false) {
 		t.Fatalf("the owner got:\n%s", strings.Join(got, "\n"))
 	}
 	if sum := summaryOf(t, svc, rep.ID); sum.SpawnedBy != a1 {

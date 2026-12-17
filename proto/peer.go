@@ -73,9 +73,10 @@ type PlanSpawnReq struct {
 	Until  string   `json:"until"`
 	Budget *float64 `json:"budget,omitempty"`
 	Person bool     `json:"person,omitempty"`
-	// Task is the task's step when the owner owns a task (dunctl task
-	// create; tasksvc.TaskStep): its close is held to the task's ratchet.
-	Task string `json:"task,omitempty"`
+	// Root is the owner's plan's root when it was handed one step (a
+	// delegated step; plansvc.DelegatedStep): its close is held to the
+	// root rule. The key stays "task" for the engines out there.
+	Root string `json:"task,omitempty"`
 }
 
 // PlanOwnerOf is how SessionSummary.SpawnedBy and the plan-owner control

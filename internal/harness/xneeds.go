@@ -17,7 +17,7 @@ import (
 )
 
 // Needs on other plans' steps, the engine's half (planfile/xneeds.go,
-// tasksvc/xneeds.go; docs/sessions.md "Plans that need other plans"). A
+// plansvc/xneeds.go; docs/sessions.md "Plans that need other plans"). A
 // step's need may be `<plan>#<step>`; dund knows the other plans, so it
 // resolves one (peer op plan_refs: the handle made the plan's id, an
 // unknown plan or step or a cycle through the plans refused) and tells

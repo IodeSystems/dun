@@ -1,4 +1,4 @@
-package tasksvc
+package plansvc
 
 import (
 	"encoding/json"
@@ -7,13 +7,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
 // Plan owners (docs/sessions.md "Spawned plan owners"). A session, or the
-// person, spawns a NEW session that owns a plan (plan spawn) or a task
-// (task create): the host registers it with no agent running, and its
+// person, spawns a NEW session that owns a plan (plan spawn) or one step
+// handed to it (a step's delegate:): the host registers it with no agent running, and its
 // first commands (StartCommands: plan-owner, plan-import, until and the
 // kickoff) wait in the host's queue until it has a running slot (Queue).
 // The owner works the plan, closes its steps itself when their checks
@@ -113,11 +112,13 @@ func FlagOf(args []string, name string) string {
 func Worktree(args []string) bool { return slices.Contains(args, "--worktree") }
 
 // OwnerControl is the control plan-owner's action: who spawned the owner,
-// and the task step when it owns a task.
+// and its plan's root when it was handed one step (DelegatedStep; "" a
+// plan spawned whole, whose root is RootStep's). The key stays "task", as
+// the engines and state already out there write it.
 type OwnerControl struct {
 	By     string `json:"by"`
 	ByName string `json:"by_name"`
-	Task   string `json:"task,omitempty"`
+	Root   string `json:"task,omitempty"`
 }
 
 // StartCommands are an owner's first commands, in order: plan-owner (who
@@ -131,26 +132,28 @@ func StartCommands(o OwnerControl, planText, until string) []proto.Command {
 		proto.NewCommand("", &proto.ControlCmd{ID: "plan-owner", Action: string(owner)}),
 		proto.NewCommand("", &proto.ControlCmd{ID: "plan-import", Action: string(plan)}),
 		proto.NewCommand("", &proto.ControlCmd{ID: "until", Action: until}),
-		proto.NewCommand("", &proto.User{Content: Kickoff(o.Task != "")}),
+		proto.NewCommand("", &proto.User{Content: Kickoff(o.Root != "")}),
 	}
 }
 
 // Kickoff is the owner's first message, a notice: what an owner is for,
 // and how it works, are in its system prompt (OwnerPrompt), set once at
 // the spawn so a compaction cannot drop them.
-func Kickoff(task bool) string {
-	if task {
-		return plansvc.Notice{Plan: "your plan", Step: TaskStep, Event: "your task", By: "its originator", Wake: true,
-			Body: []string{"Your task is step " + TaskStep + " of this session's plan ($DUN_PLAN): carry it out to completion."}}.Text()
+func Kickoff(delegated bool) string {
+	if delegated {
+		return Notice{Plan: "your plan", Step: DelegatedStep, Event: "delegated to you", By: "its originator", Wake: true,
+			Body: []string{"Step " + DelegatedStep + " of this session's plan ($DUN_PLAN) is a step handed to you, its root: carry it out to completion."}}.Text()
 	}
-	return plansvc.Notice{Plan: "your plan", Event: "yours", By: "its originator", Wake: true,
+	return Notice{Plan: "your plan", Event: "yours", By: "its originator", Wake: true,
 		Body: []string{"Your plan is this session's ($DUN_PLAN): carry it out to completion."}}.Text()
 }
 
-// IsKickoff reports whether text is an owner's kickoff (Kickoff).
+// IsKickoff reports whether text is an owner's kickoff (Kickoff; "your
+// task" is the kickoff before delegated steps had that name).
 func IsKickoff(text string) bool {
-	return strings.HasPrefix(text, plansvc.NoticeMark+"your plan step "+TaskStep+": your task by") ||
-		strings.HasPrefix(text, plansvc.NoticeMark+"your plan: yours by")
+	return strings.HasPrefix(text, NoticeMark+"your plan step "+DelegatedStep+": delegated to you by") ||
+		strings.HasPrefix(text, NoticeMark+"your plan step "+DelegatedStep+": your task by") ||
+		strings.HasPrefix(text, NoticeMark+"your plan: yours by")
 }
 
 // QueuedPlan is the plan text waiting in an owner's queue (its
@@ -201,9 +204,9 @@ func Report(w Waker, principal, owner, by, text string) (to string, err error) {
 
 // ReportNotice is an owner's word as the notice its originator gets: it
 // needs action (a report, or its budget).
-func ReportNotice(owner, text string) plansvc.Notice {
+func ReportNotice(owner, text string) Notice {
 	text = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "[plan] "))
-	return plansvc.Notice{Plan: owner, Event: "report", By: "its owner", Body: []string{text}, Wake: true}
+	return Notice{Plan: owner, Event: "report", By: "its owner", Body: []string{text}, Wake: true}
 }
 
 // An owner's /until turns: untilPerStep a step, at least untilMin (dun's
@@ -221,12 +224,13 @@ func OwnerTurns(steps int) int { return min(max(untilMin, untilPerStep*steps), u
 // OwnerUntil is an owner's stop condition: /until plan, with its turns.
 func OwnerUntil(steps int) string { return fmt.Sprintf("plan turns %d", OwnerTurns(steps)) }
 
-// CreatedText is a task create's answer: the owner, and dund's word on
-// its run (note: queued, its budget).
-func CreatedText(name, id, folder, title, who, note string) string {
-	out := fmt.Sprintf("Created the task %q: session %s (%s) in %s owns it, running /until plan. "+
-		"It is done only when its done-when passes (with no command, you approve the account); %s hears when it is done, blocked on someone, or stopped short.",
-		title, name, id, folder, who)
+// CreatedText is a spawn's answer: the owner, and the host's word on its
+// run (note: queued, its budget). step is the delegated step's title, ""
+// for a plan spawned whole.
+func CreatedText(name, id, folder, goal, who, note string) string {
+	out := fmt.Sprintf("Spawned %q: session %s (%s) in %s owns it, running /until plan. "+
+		"Its root closes only when its done-when passes (with no command, the person approves the account); %s hears when it is done, blocked on someone, or stopped short.",
+		goal, name, id, folder, who)
 	if note != "" {
 		out += " " + note
 	}

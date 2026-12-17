@@ -1,8 +1,7 @@
-package tasksvc
+package plansvc
 
 import (
 	"errors"
-	"github.com/iodesystems/dun/internal/plansvc"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,7 +14,7 @@ import (
 // package asks, so a host with no dund (dun-acp, for ACP agents) can give
 // all of it: an agent it starts and stops, a way to write to it, what it
 // sees of it, a word that wakes a session, the person's asks, and a place
-// to keep bytes. plansvc.Runner runs the done-when checks (a task's
+// to keep bytes. Runner runs the done-when checks (a task's
 // ratchet is plansvc's close check).
 
 // Engines starts and stops an owner's agent: the starter and stopper.
@@ -46,9 +45,9 @@ type Feed interface {
 // session when it is idle or asleep (dund: its scheduler, due now, as
 // `/schedule --to` would); one that does not waits for its next turn and
 // starts none. Notices for a busy or sleeping session are one message when
-// they are delivered (plansvc.Inbox): one a turn's end or wake.
+// they are delivered (Inbox): one a turn's end or wake.
 type Waker interface {
-	Tell(principal, to, from string, n plansvc.Notice) error
+	Tell(principal, to, from string, n Notice) error
 }
 
 // Approver puts an ask to the person and keeps it until they answer

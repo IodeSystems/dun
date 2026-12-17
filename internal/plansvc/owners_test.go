@@ -1,4 +1,4 @@
-package tasksvc
+package plansvc
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
-	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
@@ -333,7 +333,7 @@ func TestAsks_StoreOutlivesARestart(t *testing.T) {
 		t.Fatalf("one ask a step: %+v", a.All())
 	}
 	a.PrincipalOf = func(string) string { return "bob" }
-	id, err := a.KeepAsk(context.Background(), "s9", plansvc.Ask{Step: "1", Kind: proto.AskText, Question: "q"})
+	id, err := a.KeepAsk(context.Background(), "s9", Ask{Step: "1", Kind: proto.AskText, Question: "q"})
 	if err != nil || id != "pa3" {
 		t.Fatalf("keep: %q %v", id, err)
 	}
@@ -531,7 +531,7 @@ func TestOwners_SpawnPieces(t *testing.T) {
 			t.Fatalf("%+v", bad)
 		}
 	}
-	cmds := StartCommands(OwnerControl{By: "s1", ByName: "dun:1", Task: TaskStep}, "# Plan: x\n", "plan turns 20")
+	cmds := StartCommands(OwnerControl{By: "s1", ByName: "dun:1", Root: DelegatedStep}, "# Plan: x\n", "plan turns 20")
 	var ids []string
 	for _, c := range cmds {
 		switch p := c.Payload.(type) {
@@ -541,7 +541,8 @@ func TestOwners_SpawnPieces(t *testing.T) {
 			ids = append(ids, p.Content)
 		}
 	}
-	if !slices.Equal(ids, []string{"plan-owner", "plan-import", "until", Kickoff(true)}) || !IsKickoff(ids[3]) || !strings.HasPrefix(ids[3], "[dun] your plan step 1: your task by its originator\nYour task is step 1") {
+	if !slices.Equal(ids, []string{"plan-owner", "plan-import", "until", Kickoff(true)}) || !IsKickoff(ids[3]) || !strings.HasPrefix(ids[3], "[dun] your plan step 1: delegated to you by its originator\nStep 1 of this session's plan") ||
+		!IsKickoff("[dun] your plan step 1: your task by its originator\nYour task is step 1 …") {
 		t.Fatalf("%q", ids)
 	}
 	if text, ok := QueuedPlan(cmds); !ok || text != "# Plan: x\n" {
@@ -556,7 +557,7 @@ func ptr[T any](v T) *T { return &v }
 
 type wakeFunc func(principal, to, from, text string) error
 
-func (f wakeFunc) Tell(p, to, from string, n plansvc.Notice) error {
+func (f wakeFunc) Tell(p, to, from string, n Notice) error {
 	if !n.Wake {
 		return f(p, to, from, "(quiet) "+n.Text())
 	}
@@ -580,20 +581,21 @@ func TestReport(t *testing.T) {
 	}
 }
 
-// A task's plan, and its ratchet on a real plansvc.Service: a done-when
-// with a command is the close's check; one with none closes only once the
-// person approved.
-func TestTask_PlanAndRatchet(t *testing.T) {
-	if _, err := TaskPlan(TaskSpec{}); err == nil {
+// A delegated step's plan, and the root rule on a real Service: a
+// done-when with a command is the close's check; one with none closes only
+// once the person approved, and only at the root. Deeper steps, and a plan
+// nobody handed over, close on their owner's account.
+func TestRootRule_DelegatedPlan(t *testing.T) {
+	if _, err := DelegatedPlan("", "", ""); err == nil {
 		t.Fatal("no title")
 	}
-	text, err := TaskPlan(TaskSpec{Title: "Answer the vendor", Context: "Their email is in mail.txt."})
+	text, err := DelegatedPlan("Answer the vendor", "", "Their email is in mail.txt.")
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := &plansvc.Service{Store: &plansvc.MapStore{}, Guard: Guard(func(plan string) string {
+	svc := &Service{Store: &MapStore{}, Guard: Guard(func(plan string) string {
 		if plan == "t1" {
-			return TaskStep
+			return DelegatedStep
 		}
 		return ""
 	})}
@@ -602,99 +604,103 @@ func TestTask_PlanAndRatchet(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, _ := svc.Store.Load(ctx, "t1")
-	n := d.Graph.Get(TaskStep)
+	n := d.Graph.Get(DelegatedStep)
 	if d.Graph.Goal != "Answer the vendor" || n == nil || n.DoneWhen != DefaultDoneWhen || !strings.Contains(n.Details, "mail.txt") {
 		t.Fatalf("plan: %+v %+v", d.Graph, n)
 	}
-	close := func() error {
-		_, err := svc.Verbs("t1", "owner", "close").SetStatus(ctx, plansvc.StatusArgs{ID: TaskStep, To: taskgraph.Done, Why: "replied"})
+	close := func(plan, id string) error {
+		_, err := svc.Verbs(plan, "owner", "close").SetStatus(ctx, StatusArgs{ID: id, To: taskgraph.Done, Why: "replied"})
 		return err
 	}
-	if err := close(); err == nil || !strings.Contains(err.Error(), "the person judges it") {
+	if err := close("t1", DelegatedStep); err == nil || !strings.Contains(err.Error(), "the person judges it") || !strings.Contains(err.Error(), "root") {
 		t.Fatalf("unapproved: %v", err)
 	}
 	// Asked for changes: still not approved.
-	if _, err := svc.Answer(ctx, "t1", TaskStep, `(asked "done?"): you asked for changes to account.md: shorter.`); err != nil {
+	if _, err := svc.Answer(ctx, "t1", DelegatedStep, `(asked "done?"): you asked for changes to account.md: shorter.`); err != nil {
 		t.Fatal(err)
 	}
-	if err := close(); err == nil {
+	if err := close("t1", DelegatedStep); err == nil {
 		t.Fatal("changes asked: not approved")
 	}
-	if _, err := svc.Answer(ctx, "t1", TaskStep, `(asked "done?"): you approved account.md.`); err != nil {
+	if _, err := svc.Answer(ctx, "t1", DelegatedStep, `(asked "done?"): you approved account.md.`); err != nil {
 		t.Fatal(err)
 	}
-	if err := close(); err != nil {
+	if err := close("t1", DelegatedStep); err != nil {
 		t.Fatalf("approved: %v", err)
 	}
-	// Another plan is not a task.
+	// A plan nobody handed over has no root rule.
 	if _, err := svc.Import(ctx, "p1", "owner", text, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Verbs("p1", "owner", "close").SetStatus(ctx, plansvc.StatusArgs{ID: TaskStep, To: taskgraph.Done, Why: "x"}); err != nil {
-		t.Fatalf("not a task: %v", err)
+	if err := close("p1", DelegatedStep); err != nil {
+		t.Fatalf("not owned: %v", err)
 	}
-	// A done-when with a command: the ratchet leaves it to the check.
-	if Ratchet(&taskgraph.Node{ID: "1", DoneWhen: "`true` passes"}) != nil {
-		t.Fatal("a command's ratchet is the check")
-	}
-}
-
-func TestParseTaskNew(t *testing.T) {
-	o, ctx, err := ParseTaskNew([]string{"new", "Fix", "login", "--done-when", "`go test ./auth` passes", "--context=notes.md", "--budget", "$3", "--worktree"})
-	if err != nil || o.Title != "Fix login" || o.DoneWhen != "`go test ./auth` passes" || ctx != "notes.md" || o.Budget != "$3" || !o.Worktree {
-		t.Fatalf("%+v %q %v", o, ctx, err)
-	}
-	for _, bad := range [][]string{nil, {"old", "x"}, {"new"}, {"new", "x", "--nope"}, {"new", "x", "--folder"}} {
-		if _, _, err := ParseTaskNew(bad); err == nil {
-			t.Fatalf("%q", bad)
-		}
+	// A done-when with a command: the rule leaves it to the check.
+	if RootRule(&taskgraph.Node{ID: "1", DoneWhen: "`true` passes"}) != nil {
+		t.Fatal("a command's rule is the check")
 	}
 }
 
-// ── the MCP surface and the prompt ─────────────────────────────────────
-
-type fakeTasks struct {
-	created CreateOpts
-	answer  proto.PlanAnswer
+// A plan spawned whole: its root is the one step no other step needs, and
+// only that one waits for the person; a deeper step closes on its owner's
+// account. With two such steps there is no one goal step.
+func TestRootRule_SpawnedPlanRoot(t *testing.T) {
+	const text = "# Plan: Ship\n\n## 1 [ ] Build\ndone when: it builds\n\n## 2 [ ] Ship it\nneeds: 1\ndone when: the person is happy\n"
+	g, _, probs := planfile.ParsePreamble(text)
+	if len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	if r := RootStep(g); r != "2" {
+		t.Fatalf("root %q", r)
+	}
+	if OwnedRoot("1", g) != "1" || OwnedRoot("", g) != "2" || OwnedRoot("", nil) != "" {
+		t.Fatal("owned root")
+	}
+	two, _, _ := planfile.ParsePreamble("# Plan: x\n\n## 1 [ ] A\n\n## 2 [ ] B\n")
+	if RootStep(two) != "" {
+		t.Fatal("two sinks: no one root")
+	}
+	// A dropped step's needs do not count, nor the dropped step.
+	two.Nodes[1].Status = taskgraph.Dropped
+	if RootStep(two) != "1" {
+		t.Fatalf("dropped: %q", RootStep(two))
+	}
+	svc := &Service{Store: &MapStore{}}
+	svc.Guard = Guard(func(plan string) string {
+		d, _ := svc.Store.Load(context.Background(), plan)
+		return OwnedRoot("", &d.Graph)
+	})
+	ctx := context.Background()
+	if _, err := svc.Import(ctx, "s1", "owner", text, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Verbs("s1", "owner", "close").SetStatus(ctx, StatusArgs{ID: "1", To: taskgraph.Done, Why: "built"}); err != nil {
+		t.Fatalf("a deeper step closes on the owner's account: %v", err)
+	}
+	if _, err := svc.Verbs("s1", "owner", "close").SetStatus(ctx, StatusArgs{ID: "2", To: taskgraph.Done, Why: "shipped"}); err == nil || !strings.Contains(err.Error(), "the person judges it") {
+		t.Fatalf("the root waits for the person: %v", err)
+	}
 }
 
-func (f *fakeTasks) CreateTask(_ context.Context, caller string, o CreateOpts) (string, error) {
-	f.created = o
-	return "created by " + caller, nil
-}
-
-func (f *fakeTasks) ListTasks(context.Context, string) (proto.PlanListing, error) {
+// overview.md: one line a plan, its state, its steps, the asks.
+func TestOverviewMarkdown(t *testing.T) {
 	sp := 0.5
-	return proto.PlanListing{Plans: []proto.OpenPlan{
-		{Session: "s1", Name: "a", Goal: "ship", Total: 2, Queued: true, Steps: []proto.OpenPlanStep{{ID: "1", Status: "todo", Title: "Build", DoneWhen: "`true`"}}},
+	l := proto.PlanListing{Plans: []proto.OpenPlan{
+		{Session: "s1", Name: "a", Goal: "ship", Total: 2, Queued: true, Steps: []proto.OpenPlanStep{{ID: "1", Status: "todo", Title: "Build", DoneWhen: "`true`"}},
+			Tracked: []proto.TrackedStep{{Step: "1", Title: "Build it", Status: "todo", Move: proto.MoveAgent, Worker: "s1", Child: "child 2"},
+				{Step: "2", Title: "Copy", Status: "todo", Move: proto.MoveSomeone, Worker: "s7", Parent: "s1#1"}}},
 		{Session: "s2", Name: "b", Goal: "mail", Total: 1, Paused: PausedBudget, Spend: &sp, Budget: 2, Asks: 1},
 		{Session: "s3", Name: "c", Goal: "local", Total: 1, SpendUnknown: true},
 	}, Asks: []proto.StepAsk{{ID: "pa1", Session: "s2", Step: proto.BudgetStep, Kind: proto.AskAnswer, Question: "go on?",
-		Options: []proto.StepAskOption{{Label: "Add $2"}}}}}, nil
-}
-
-func (f *fakeTasks) AnswerTask(_ context.Context, _ string, p proto.PlanAnswer) (proto.PlanAnswered, error) {
-	f.answer = p
-	return proto.PlanAnswered{Sent: "the plan's budget: you chose \"Add $2\""}, nil
-}
-
-// task_show's words and tasks.md: one line a plan, its state, the asks.
-func TestShowTasks_AndTasksMarkdown(t *testing.T) {
-	h := &fakeTasks{}
-	l, _ := h.ListTasks(context.Background(), "")
-	out, err := ShowTasks(l, "")
-	if err != nil || !strings.Contains(out, "s1 a: ship · 0 of 2 steps closed · queued") || !strings.Contains(out, "paused · $0.50 of $2 · 1 ask(s)") ||
-		!strings.Contains(out, "c: local · 0 of 1 steps closed · spend unknown") || !strings.Contains(out, "pa1 (step budget, answer): go on?") {
-		t.Fatalf("%s %v", out, err)
+		Options: []proto.StepAskOption{{Label: "Add $2"}}}}}
+	md := OverviewMarkdown(l)
+	if !strings.Contains(md, "## s1 a\nship · 0 of 2 steps closed · queued") || !strings.Contains(md, "- 1 [todo] Build") ||
+		!strings.Contains(md, "paused · $0.50 of $2") || !strings.Contains(md, "local · 0 of 1 steps closed · spend unknown") ||
+		!strings.Contains(md, "- pa1 (s2 step budget, answer): go on?") || strings.Contains(strings.ToLower(md), "task") ||
+		!strings.Contains(md, "Tracked:\n- Build it (step 1, todo): agent's move · worked by child 2\n- Copy (step 2, todo): someone's move · worked by s7 · under s1#1\n") {
+		t.Fatalf("%s", md)
 	}
-	if out, err := ShowTasks(l, "s1"); err != nil || !strings.Contains(out, "1 [todo] Build · done when: `true`") {
-		t.Fatalf("%s %v", out, err)
-	}
-	if _, err := ShowTasks(l, "zz"); err == nil {
-		t.Fatal("no such task")
-	}
-	md := TasksMarkdown(l)
-	if !strings.Contains(md, "## s1 a") || !strings.Contains(md, "- 1 [todo] Build") || !strings.Contains(md, "- pa1 (s2 step budget, answer): go on?") {
+	if md := OverviewMarkdown(proto.PlanListing{}); !strings.Contains(md, "No open plans.") {
 		t.Fatalf("%s", md)
 	}
 }
@@ -702,12 +708,12 @@ func TestShowTasks_AndTasksMarkdown(t *testing.T) {
 // One text: the MCP instructions are plansvc's strategies and the owner's
 // part; the system prompt's section is the same text in dunctl's words.
 func TestOwnerPrompt_IsTheInstructions(t *testing.T) {
-	if !strings.HasPrefix(Instructions, plansvc.Strategies) || !strings.HasSuffix(Instructions, OwnerStrategies) {
+	if !strings.HasPrefix(OwnerInstructions, Strategies) || !strings.HasSuffix(OwnerInstructions, OwnerStrategies) {
 		t.Fatal("instructions")
 	}
-	p := OwnerPrompt("s1", "dun:1", TaskStep)
-	if !strings.Contains(p, "# You own the task that is step 1") || !strings.Contains(p, "Spawned by session dun:1 (s1).") ||
-		!strings.Contains(p, DunctlWords.Replace(Instructions)) || strings.Contains(p, "plan_close") || !strings.Contains(p, "$DUN_PLAN") {
+	p := OwnerPrompt("s1", "dun:1", DelegatedStep)
+	if !strings.Contains(p, "# You own the step handed to you, step 1") || !strings.Contains(p, "Spawned by session dun:1 (s1).") ||
+		!strings.Contains(p, DunctlWords.Replace(OwnerInstructions)) || strings.Contains(p, "plan_close") || !strings.Contains(p, "$DUN_PLAN") {
 		t.Fatalf("%s", p)
 	}
 	if p := OwnerPrompt(proto.PlanOwnerOf, "", ""); !strings.Contains(p, "Spawned by the person.") || !strings.Contains(p, "# You own this session's plan") {

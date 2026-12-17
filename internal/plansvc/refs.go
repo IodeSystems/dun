@@ -12,7 +12,7 @@ import (
 
 // Needs on other plans' steps (planfile/xneeds.go; docs/sessions.md "Plans
 // that need other plans"). A step's need may be "<plan>#<step>". Only a
-// host that knows other plans can check one: its Refs (tasksvc.XNeeds)
+// host that knows other plans can check one: its Refs (plansvc.XNeeds)
 // makes the handle the plan's id, refuses an unknown plan or step and a
 // cycle through the plans, and says each need's state now. A host with no
 // Refs refuses a need on another plan.

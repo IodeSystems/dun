@@ -18,8 +18,8 @@ import (
 // done-when check of each newly closed step runs first, and a failing one
 // leaves that step open with the check's output as a note in its body,
 // while the rest applies. Then the host's side follows: each new ask is
-// kept for the person, and each "delegate: task" step gets its task and
-// the need on it.
+// kept for the person, and each "delegate: spawn" step gets its owner
+// and the need on its root.
 
 // Applied is what applying a text came to.
 type Applied struct {
@@ -127,7 +127,7 @@ func (s *Service) ApplyText(ctx context.Context, id, by, text string, person boo
 			}
 		}
 		for _, n := range next.Nodes {
-			if planfile.Delegate(n) == planfile.DelegateTask && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
+			if planfile.Delegated(n) && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
 				delegates = append(delegates, *n)
 			}
 		}
@@ -206,8 +206,8 @@ func (s *Service) check(ctx context.Context, id string, d *Data, text string, pe
 				probs = append(probs, Problem{Line: heads[n.ID], Step: n.ID, Msg: "step " + n.ID + "'s ask: " + err.Error()})
 			}
 		}
-		if planfile.Delegate(n) == planfile.DelegateTask && s.Delegate == nil {
-			probs = append(probs, Problem{Line: heads[n.ID], Step: n.ID, Msg: "step " + n.ID + ": this host makes no tasks, so delegate: task cannot apply"})
+		if planfile.Delegated(n) && s.Delegate == nil {
+			probs = append(probs, Problem{Line: heads[n.ID], Step: n.ID, Msg: "step " + n.ID + ": this host spawns no owners, so delegate: spawn cannot apply"})
 		}
 	}
 	return ck, dedupe(probs)

@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -76,7 +76,7 @@ type planRow struct {
 	Origin    *planSession  `json:"origin,omitempty"`
 	At        string        `json:"at,omitempty"`
 	Steps     []planStepRow `json:"steps"`
-	// Its owner's run (tasksvc, dund's planslots.go): queued for a running
+	// Its owner's run (plansvc, dund's planslots.go): queued for a running
 	// slot, paused at its budget ("budget") or stopped there ("stopped"),
 	// its spend as the gateway reported it against its budget, and spend
 	// unknown (no call reported a cost).
@@ -88,6 +88,25 @@ type planRow struct {
 	// WaitingOn: the title of the plan it waits on, a need of an open step
 	// on another plan's step not done ("" none).
 	WaitingOn string `json:"waitingOn,omitempty"`
+	// Tracked: its tracked steps (proto.TrackedStep), nested across the
+	// merged plans (plansvc.NestTracked).
+	Tracked []trackedRow `json:"tracked,omitempty"`
+}
+
+// trackedRow is a tracked step as the desk reads it (proto.TrackedStep):
+// worker is a plan row's session (dund's id, or the gateway's), and
+// workerSession that session as the desk opens it; child the engine child
+// in it that works the step ("child 2"); parent "<session>#<step>" of the
+// tracked step it nests under ("" the top of its session's tree).
+type trackedRow struct {
+	Step          string       `json:"step"`
+	Title         string       `json:"title"`
+	Status        string       `json:"status"`
+	Move          string       `json:"move,omitempty"`
+	Worker        string       `json:"worker,omitempty"`
+	WorkerSession *planSession `json:"workerSession,omitempty"`
+	Child         string       `json:"child,omitempty"`
+	Parent        string       `json:"parent,omitempty"`
 }
 
 type askOptionRow struct {
@@ -215,6 +234,11 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		seen[p.Session], seen[k.Agent+"\x00"+k.SessionID] = true, true
 		all = append(all, p)
 	}
+	plansvc.NestTracked(all) // a gateway owner's steps under a dund step, and the other way
+	names := map[string]proto.OpenPlan{}
+	for _, p := range all {
+		names[p.Session] = p
+	}
 	for _, p := range all {
 		row := planRow{Session: p.Session, planSession: open(p.Session, p.Name, p.Workspace), Goal: p.Goal, Closed: p.Closed,
 			Total: p.Total, Asks: p.Asks, SpawnedBy: p.SpawnedBy, At: p.At, Steps: []planStepRow{},
@@ -231,6 +255,15 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 				sr.XNeeds = append(sr.XNeeds, planXNeedRow{Plan: x.Plan, Step: x.Step, Title: x.Title, StepTitle: x.StepTitle, State: x.State})
 			}
 			row.Steps = append(row.Steps, sr)
+		}
+		for _, t := range p.Tracked {
+			tr := trackedRow{Step: t.Step, Title: t.Title, Status: t.Status, Move: t.Move, Worker: t.Worker, Child: t.Child, Parent: t.Parent}
+			if t.Worker != "" {
+				w := names[t.Worker]
+				o := open(t.Worker, w.Name, w.Workspace)
+				tr.WorkerSession = &o
+			}
+			row.Tracked = append(row.Tracked, tr)
 		}
 		plans = append(plans, row)
 	}
@@ -301,7 +334,7 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			code := http.StatusBadRequest
 			switch {
-			case errors.Is(err, tasksvc.ErrNoAsk):
+			case errors.Is(err, plansvc.ErrNoAsk):
 				code = http.StatusNotFound
 			case strings.Contains(err.Error(), "did not reach"):
 				code = http.StatusBadGateway

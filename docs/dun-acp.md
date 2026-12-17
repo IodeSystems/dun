@@ -21,9 +21,9 @@ A separate binary, `dun-acp`, in this repo (`cmd/dun-acp`). It serves a web
 desktop in which every window is a session with an ACP agent on some host:
 dun (`dun acp`), Claude Code's ACP adapter, Gemini CLI, Codex, Qwen Code, or
 any other. It speaks only ACP. It does not need dund, and dund does not need
-it: with no dund, every agent but dun still has plans and tasks, from the
-gateway's built-in `dun` MCP server ("System tools: the built-in dun MCP
-server, tasks without dund"); dund adds dun's own sessions. Views
+it: with no dund, every agent but dun still has plans and delegated steps,
+from the gateway's built-in `dun` MCP server ("System tools: the built-in
+dun MCP server, plan owners without dund"); dund adds dun's own sessions. Views
 particular to dun (the plan, sub-agents, jobs) are shown only for an agent
 that sends them, in ACP's `_meta` extensions.
 
@@ -1577,13 +1577,14 @@ in its window; images in a message are not sent.
 
 (aw4 i_1ma0rwrba00jpkcfb2j31h, i_1ma0ssd3ea1nmnc05gctdc; docs/sessions.md
 "Asks on plan steps".) The gateway serves dund's plans per host, with its
-own beside them (its ACP agents' plans and tasks: "System tools: the
-built-in dun MCP server, tasks without dund"), and the desk merges them
+own beside them (its ACP agents' plans and delegated steps' owners:
+"System tools: the built-in dun MCP server, plan owners without dund"), and the desk merges them
 across hosts as it does sessions.
 
 - **Routes** (`internal/acpgw/plans.go`, each also at `/h/<host>/…`):
   `GET /plans` (open plans and the asks, sessions named as the desk opens
-  them; `dund: false` when dund is not running), `POST /plans/answer {id,
+  them; `dund: false` when dund is not running; each plan's `tracked`
+  rows, below), `POST /plans/answer {id,
   choice | pick | approve | reject | ask, note}` (404 when the ask is
   gone; `reject` on any kind, `note` its optional reason; `ask` a clarify
   route, whom to ask), `POST /plans/revise {id, text}` (an outbox text
@@ -1592,6 +1593,22 @@ across hosts as it does sessions.
   sessionId, name, cwd}`), `GET /plans/image?ask=&n=` (image n, only from
   the ask's roots: the session's workspace, its plan dir, the working
   copy).
+- **Tracked rows.** Each plan row has `tracked`, its tracked steps
+  (docs/plan-format.md "Tracked steps"), in the plan's order, nested
+  across all the plans the response has (`plansvc.NestTracked`):
+
+  ```
+  {"step": "2", "title": "Hero copy", "status": "todo|doing|done|blocked|dropped",
+   "move": "you|someone|checking|scheduled|agent",          (none once closed)
+   "worker": "<a plan row's session>",                       (the owner, else the plan's own)
+   "workerSession": {"agent", "sessionId", "name", "cwd"},  (worker as the desk opens it)
+   "child": "child 2",                                       (the engine child in worker that works it)
+   "parent": "<session>#<step>"}                             (the tracked step above it; none: the top)
+  ```
+
+  The desk's `Plan.tracked` (desk/src/plans/plans.ts `TrackedStep`) reads
+  them; no view shows them yet. "Tasks" in the nav is to list these,
+  nested under each session.
 - **Nav.** "Asks", "Outbox" and "Tasks" always show (Carl 2026-12-17:
   hidden when empty, nothing said they exist), a line each when empty.
   "Tasks" lists each open plan: the folder and a short title, "4/9", and
@@ -1698,7 +1715,7 @@ through text review"; docs/plan-format.md "Outbox items".)
   the approved text, and makes it usable once the host took the answer
   (it is dropped if not). An id from the client is ignored. A host
   refuses an outbox approval with no id, so one made anywhere else
-  (`dunctl plan answer`, a task tool) cannot be.
+  (`dunctl plan answer`, a tool) cannot be.
 - **The publish gate** (`internal/outbox` Gate, in `sessionBackend.Call`,
   `internal/acpgw/mcpx.go`): every mcpx call passes it. A gated call goes
   on only with an approved item's id in its `_outbox` argument, which the
@@ -4676,14 +4693,15 @@ it differs:
   the test host, so their routes are read from source only.
 
 
-## System tools: the built-in dun MCP server, tasks without dund
+## System tools: the built-in dun MCP server, plan owners without dund
 
 (aw4 i_1ma11v0ca0qw7j866cyq3x, step 3; decisions.md "dun-acp gives every
-agent dun's system tools, and hosts tasks with no dund".) Carl 2026-12-17:
-"dun-acp needs to expose the base system tools to the acp agent and that
-includes mcpx and these planning tools". The planning system
-(`internal/plansvc`) and the task layer (`internal/tasksvc`) are the same
-packages dund runs; the gateway is their second host.
+agent dun's system tools, and hosts tasks with no dund", then "One plan
+package, no tasks".) Carl 2026-12-17: "dun-acp needs to expose the base
+system tools to the acp agent and that includes mcpx and these planning
+tools". The planning system and its owner layer (`internal/plansvc`, one
+package since tasksvc folded into it) are what dund runs; the gateway is
+their second host.
 
 ### The server
 
@@ -4698,7 +4716,7 @@ packages dund runs; the gateway is their second host.
   does not open the server.
 - **No tools** (Carl, 2026-12-17: "plan read and write are also bad. It
   should be a watched file."). The ten plan tools and the task tools are
-  gone: the plan is `plan.md` in the session's directory,
+  gone (and tasks with them): the plan is `plan.md` in the session's directory,
   `~/.dun/acp/<agent>-<session>/` (docs/sessions.md "The session
   directory"), which the agent edits with its own tools and the gateway
   watches. `tools/list` is empty; `tools/call` says where the file is.
@@ -4706,8 +4724,9 @@ packages dund runs; the gateway is their second host.
   (`plansvc.SessionInstructions`): the file's path; read its contents block
   first, then the sections it needs by their line ranges; edit it with its
   own tools; read the block again after saving, where every error is with
-  its line; `tasks.md` beside it lists the open tasks; then
-  `plansvc.Strategies` (and `tasksvc.OwnerStrategies` for an owner). Claude
+  its line; `overview.md` beside it lists the open plans, their tracked
+  steps and the asks; then `plansvc.Strategies` (and
+  `plansvc.OwnerStrategies` for an owner). Claude
   Code puts a server's instructions in its system prompt; whether every
   client keeps them for a server with no tools is not checked (a client
   that drops a tool-less server loses them; an owner's kickoff names the
@@ -4724,24 +4743,26 @@ packages dund runs; the gateway is their second host.
 
 ### What each agent gets
 
-| agent | its plan | tasks | where its plan is |
+| agent | its plan | a step handed off | where its plan is |
 |---|---|---|---|
-| dun | `$DUN_PLAN`, its write tool and `dunctl plan` | `dunctl task create`, through dund | `~/.dun/acp/dun-<id>/plan.md`, its store dun's sidecar |
-| Claude Code, Codex, Gemini, any other | `plan.md` in its session's directory, its own tools | `delegate: task` in the file; `tasks.md` to read | `~/.dun/acp/<agent>-<session>/plan.md`, its store the gateway's home |
+| dun | `$DUN_PLAN`, its write tool and `dunctl plan` | `delegate: spawn` in the file, or `dunctl plan spawn`, through dund | `~/.dun/acp/dun-<id>/plan.md`, its store dun's sidecar |
+| Claude Code, Codex, Gemini, any other | `plan.md` in its session's directory, its own tools | `delegate: spawn` in the file; `overview.md` to read | `~/.dun/acp/<agent>-<session>/plan.md`, its store the gateway's home |
 
 dun is offered nothing here: its plan tools are native, and `dun acp`
-always runs dund beside it, so its tasks are dund's. A plan is never in
+always runs dund beside it, so its owners are dund's. A plan is never in
 both stores.
 
 ### Plans in the gateway
 
 - **Store** (`internal/acpgw/tasks.go`): `<home>/tasks/plans/<id>.plan.json`
   in dun's sidecar format, `<id>` URL-escaped. A session's own plan is
-  `<agent>:<session>`; a task's is `task-N`, which its owner's session
-  maps to once it has started.
+  `<agent>:<session>`; a delegated step's owner's is `owner-N` (`task-N`
+  before tasks went, still read), which its owner's session maps to once
+  it has started.
 - **The file**: each plan's `plan.md` is in its session's directory (an
   owner's: `<agent>-<its session>`), with `.store` naming the store and
-  `tasks.md` (read-only) beside it. `plansvc.Watcher` applies each save
+  `overview.md` (read-only) beside it (a `tasks.md` from before is
+  removed). `plansvc.Watcher` applies each save
   (`Service.ApplyText`: CheckText, then the closes' done-when checks, the
   asks, the delegations) and writes back the contents block; the host's own
   writes (answers, check results, another plan's word) are small and
@@ -4761,12 +4782,13 @@ both stores.
   isolation profiles are not enforced on checks yet
   (i_1ma0752xe41bskdabrzvcm).
 
-### Tasks without dund
+### Plan owners without dund
 
-`delegate: task` on a step of a session's plan (or `dunctl task create`)
-makes a task: a one-goal plan
-(`tasksvc.TaskPlan`) owned by a new ACP session. The gateway is
-`tasksvc`'s host:
+`delegate: spawn` on a step of a session's plan hands the step to a new
+ACP session: a plan of its own whose root is the step
+(`plansvc.DelegatedPlan`). Its root closes under the root rule
+(docs/plan-format.md "The root rule"). The gateway is the owner layer's
+host:
 
 - **Engines.** The owner is a session of the caller's agent (or the one
   `agent` names; dun is refused: a dun owner is dund's) in the caller's
@@ -4778,7 +4800,7 @@ makes a task: a one-goal plan
   the log).
 - **Writer.** What dund sends an owner as commands, the gateway does:
   `plan-import` and `plan-answer` change the plan in its store;
-  `plan-owner` is recorded at the create; `until` is the gateway's turn
+  `plan-owner` is recorded at the spawn; `until` is the gateway's turn
   bound (below). The rest goes as one prompt, `$DUN_PLAN` and dunctl's
   verbs put in the file's words (`plansvc.FileWords`); the kickoff names
   the plan file. Notices (`[dun] <plan> step N: <event> by <who>`) are
@@ -4787,7 +4809,7 @@ makes a task: a one-goal plan
   when it is busy), one that does not rides its next prompt.
 - **The turn bound** (dun's `/until plan`): at the end of each turn with
   its plan still open (a step todo or doing), the owner is sent one line to
-  carry on, up to `tasksvc.OwnerTurns`. Two turns in a row that change
+  carry on, up to `plansvc.OwnerTurns`. Two turns in a row that change
   nothing in the plan stop the run, as do a step blocked on someone and no
   step left to do.
 - **Feed.** The owner's session as the gateway holds it: its process, a
@@ -4799,9 +4821,9 @@ makes a task: a one-goal plan
   $2) cannot trip. At the budget the plan pauses and the person gets the
   three-option ask (add, stop, once).
 - **Waker.** A prompt to the session (woken, or brought back from its log).
-- **Approver and the asks.** `tasksvc.Asks` in `<home>/tasks/plan-asks.json`,
+- **Approver and the asks.** `plansvc.Asks` in `<home>/tasks/plan-asks.json`,
   ids `pag1`, `pag2`, … so they never meet dund's `pa…`.
-- **State.** `tasksvc.DirState` in `<home>/tasks`: `owners.json` (each
+- **State.** `plansvc.DirState` in `<home>/tasks`: `owners.json` (each
   owner's agent, session, folder, budget, turn bound and queued prompts)
   and the asks. A restart finds the owners that were owed work and queues
   them again.
@@ -4810,8 +4832,8 @@ makes a task: a one-goal plan
   is dun's).
 
 **How a Claude Code owner runs.** A Claude Code session writes
-`delegate: task` on a step of its plan file and saves it. The gateway
-writes `task-1`'s plan, makes the step need `task-1#1`, and queues its
+`delegate: spawn` on a step of its plan file and saves it. The gateway
+writes `owner-1`'s plan, makes the step need `owner-1#1`, and queues its
 kickoff. When a slot is free it starts a new Claude Code session in the
 folder, prompted with the kickoff, which names its plan file
 (`~/.dun/acp/claude-<its session>/plan.md`). It reads the contents block,
@@ -4827,7 +4849,7 @@ close reaches the delegating session as a notice (XNeeds: need met).
 
 - `/plans` lists the gateway's plans and asks beside dund's, each session
   and each ask once. A gateway owner opens as its agent's session (its
-  `task-N` until it has started).
+  `owner-N` until it has started).
 - `/plans/answer` goes to the host whose ask it is: the gateway's own for
   `pag…`, dund for the rest.
 - **No discussion for a non-dun owner's ask.** A discussion is a dun
@@ -4844,14 +4866,15 @@ close reaches the delegating session as a notice (XNeeds: need met).
   and its markdown in the home and not in the folder
   (`TestSysServer_OfferedWithPlanTools`), switched off at a scope and a
   definition refused, not offered to dun (`TestSysServer_NotForDun`);
-  a task created, its owner started with its kickoff in the tools' words,
-  plan.md mirrored outside a repository, the turn bound's stall stop, a
-  second task queued at `plans.running` 1 and started when the first
+  a delegated step's owner made, started with its kickoff in the tools'
+  words, plan.md mirrored outside a repository, the turn bound's stall
+  stop, a second owner queued at `plans.running` 1 and started when the first
   yields, "spend unknown" (`TestTasks_CreateQueueAndTurnBound`); an ask
   listed with no discussion, fork refused, answered through `/plans/answer`
   and delivered (`TestTasks_AskAnswerThroughDesk`); the budget ask, the
   Waker, the check runner, the mirror's rule, and the real host type
-  (`TestTaskHub_RealTypes`).
+  (`TestTaskHub_RealTypes`); the tracked rows on `/plans`, an owner's
+  nested under its delegated step (`TestPlans_TrackedRows`).
 - `desk/src/plans/plans.test.tsx`: an ask with `noFork` makes no fork and
   says why.
 

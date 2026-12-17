@@ -445,7 +445,7 @@ func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 	return out
 }
 
-// askForkTag is tasksvc.AskForkTag (an ask fork's brief); forkPointKey the
+// askForkTag is plansvc.AskForkTag (an ask fork's brief); forkPointKey the
 // _meta key the desk reads it by (desk/src/session.ts forkPoint).
 const (
 	askForkTag   = "askfork"

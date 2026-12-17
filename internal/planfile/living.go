@@ -71,7 +71,7 @@ const (
 const DerivedMermaid = "plan.mmd"
 
 // reservedFiles are the session directory's files an artifact may not be.
-var reservedFiles = []string{"plan.md", "tasks.md", ".store", DerivedMermaid}
+var reservedFiles = []string{"plan.md", "overview.md", "tasks.md", ".store", DerivedMermaid}
 
 // Trigger is when a scripted artifact is rendered again.
 type Trigger struct {

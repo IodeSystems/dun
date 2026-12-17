@@ -9305,3 +9305,63 @@ commits 15a4663e and ae9f23cc.) Two budgets, two owners:
 They stay apart because the plan budget's ask needs dund and a plan, and
 a model's budget has to hold where neither is. Dollars are one currency
 to both: the reported and the estimated USD count together.
+
+## One plan package, no tasks; tracked steps (Carl 2026-12-17)
+
+docs/notes/modes-plan-response.md, Carl's calls: "tasksvc folds into
+plansvc. One package for both hosts, one vocabulary. dunctl task, /task
+and the word 'task' as a kind go." And: "A step lifts out with `track:
+<title>`." This replaces the package split of "Tasks: one package, two
+hosts" above; its other points stand.
+
+- **One package.** internal/tasksvc's code moved into internal/plansvc
+  as it was (owners, the asks store, the queue and folder lock, budgets,
+  xneeds, the owner's prompt and strategies, the host interfaces); its
+  `Instructions` is `OwnerInstructions` beside plansvc's own. dund and the
+  gateway import plansvc only.
+- **No tasks.** `dunctl task create`, `/task new`, the TaskPlan generator,
+  TaskSpec and the TaskHost interface (CreateTask, ListTasks,
+  AnswerTask: no caller but tests) are gone. `plan spawn` covers a plan
+  handed over whole; a step's `delegate: spawn` covers one step handed
+  over (the step as a plan of its own, `DelegatedPlan`, whose root is the
+  step). `delegate: task` still reads as `spawn`, so plan files out there
+  keep working.
+- **The ratchet is the root rule.** In a plan someone handed over, a
+  done-when that names no command closes on the person's approval only at
+  the plan's root, its goal step: the delegated step, or for a plan
+  spawned whole the one step no other step needs (none when there are
+  several: no one goal step). Deeper steps close on their owner's
+  account. A session's own plan, nobody's handover, has none: the person
+  is there, and holding every prose done-when for an ask would stop a
+  plain session's plan for no one's benefit. New: a plan spawned whole
+  now holds its root too (the task ratchet held only a task's step 1).
+- **The wire and the state keep "task".** The plan-owner control's key,
+  `PlanSpawnReq.task`, the engine's `owner.json` and the gateway's
+  `owners.json` still say `task` (the Go field is Root): pinned engines
+  and state written before talk to a new dund and gateway unchanged. The
+  gateway's new owners are `owner-N` (old `task-N` still load), and
+  `tasks.md` is `overview.md`, the old file removed when the new one is
+  written.
+- **A tracked step** is a step with `track: <title>` (40 runes, one
+  line), or a delegated step under its title. It is listed on its own:
+  `OpenPlan.Tracked` in plan_list and the gateway's listing, `tracked`
+  rows on /plans, a "Tracked" block in overview.md. Each carries its
+  title, status, whose move it is, its worker and its parent. The move is
+  the overview's grouping, computed once on the host, not in each client:
+  you (an ask, or blocked on the person, or blocked with no one named and
+  no child: the desk's own reading), checking (a watch on it), someone
+  (blocked by a name; waiting on another plan unless the step is
+  delegated, where the owner is working it), scheduled (its worker idle
+  with a message or loop scheduled into it), agent (the rest). Nesting is
+  by needs inside a plan (the nearest tracked step that needs it) and by
+  delegation across plans (an owner's top tracked steps under the step
+  delegated to it), so the side bar can hang a tree under each session.
+  The desk's "Tasks" heading is these; its view is a later step.
+- **One listing.** dund's plan_list and the gateway's listing were two
+  builds of the same rows; both are `plansvc.Listing` now. A host gives
+  only what it alone knows through `ListingSource`: its sessions' plans
+  with their owners' runs (`ListedPlans`), the asks still open on them
+  (`ListedAsks`, the host dropping the stale ones first), and whether a
+  session waits on a schedule (`ScheduledIdle`). The gateway's rows gain
+  what dund's had (needs on other plans, a child's owner line, waiting
+  on, plans with asks first).

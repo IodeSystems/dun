@@ -9,7 +9,6 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -30,7 +29,7 @@ func TestNotices_SessionAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	// By the person, an open step: woken with the diff.
-	if err := svc.Plan(id, tasksvc.Person).Edit(ctx, func(g *taskgraph.Graph) error { g.Get("1").Details = "use the brand's words"; return nil }); err != nil {
+	if err := svc.Plan(id, plansvc.Person).Edit(ctx, func(g *taskgraph.Graph) error { g.Get("1").Details = "use the brand's words"; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	testwait.Until(t, "the person's change", 0, func() bool {
@@ -52,7 +51,7 @@ func TestNotices_SessionAgent(t *testing.T) {
 		t.Fatal("the agent was told its own close")
 	}
 	// By the person, a done step: no turn; it rides the next prompt.
-	if err := svc.Plan(id, tasksvc.Person).Edit(ctx, func(g *taskgraph.Graph) error { g.Get("1").Title = "Name it well"; return nil }); err != nil {
+	if err := svc.Plan(id, plansvc.Person).Edit(ctx, func(g *taskgraph.Graph) error { g.Get("1").Title = "Name it well"; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	testwait.Until(t, "kept", 0, func() bool { return s.tasks.notices.Has(id) })
@@ -114,7 +113,7 @@ func TestNotices_DelegatedContract(t *testing.T) {
 	if _, err := s.tasks.service(caller).Import(ctx, caller, "", "# Plan: site\n\n## 1 [ ] Hero image\ndone when: `true`\n", false); err != nil {
 		t.Fatal(err)
 	}
-	tid, _, err := s.tasks.createTask(ctx, caller, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: "Hero image", DoneWhen: "`true`"}})
+	tid, _, err := s.tasks.delegateSpawn(ctx, caller, plansvc.DelegateOpts{Title: "Hero image", DoneWhen: "`true`"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +124,7 @@ func TestNotices_DelegatedContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	testwait.Until(t, "the owner's session", 0, func() bool { o := s.tasks.owner(tid); return o != nil && o.SID != "" })
-	if err := s.tasks.service(caller).Plan(caller, tasksvc.Person).Edit(ctx, func(g *taskgraph.Graph) error {
+	if err := s.tasks.service(caller).Plan(caller, plansvc.Person).Edit(ctx, func(g *taskgraph.Graph) error {
 		g.Get("1").DoneWhen = "`test -s hero.png`"
 		return nil
 	}); err != nil {

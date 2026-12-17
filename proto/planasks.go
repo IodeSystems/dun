@@ -157,6 +157,41 @@ type OpenPlan struct {
 	// first plan an open step needs a step of that is not done ("" none;
 	// docs/sessions.md "Plans that need other plans").
 	WaitingOn string `json:"waiting_on,omitempty"`
+	// Tracked is its tracked steps (a step with track:, or a delegated
+	// one), in the plan's order: what the overview lists of it.
+	Tracked []TrackedStep `json:"tracked,omitempty"`
+}
+
+// The moves a tracked step waits on (TrackedStep.Move): whose it is now.
+const (
+	MoveYou       = "you"       // the person's: an ask, or blocked on them
+	MoveSomeone   = "someone"   // blocked by someone named, or waiting on another plan
+	MoveChecking  = "checking"  // a watch: on it, which dun runs and wakes the owner on
+	MoveScheduled = "scheduled" // its worker has a message or a loop scheduled into it, and is idle
+	MoveAgent     = "agent"     // an agent's to work: the plan's session, a child, or its owner
+)
+
+// TrackedStep is one tracked step as the overview lists it: its step (in
+// the plan the row is), the title it is tracked under, its status, whose
+// move it is ("" closed: done or dropped), who works it, and the tracked
+// step it nests under.
+//
+// Worker is the session that works it: a delegated step's owner (dund's
+// session id, or the gateway's owner-N), else the plan's own session.
+// Child is the engine child that works it ("child 2", in Worker's
+// session) when one does. Parent is the tracked step above it, as
+// "<plan session>#<step>": in its plan, the nearest tracked step that
+// needs it (directly or through steps not tracked); for a top one in a
+// delegated step's owner's plan, that delegated step ("" none: the top of
+// its session's tree).
+type TrackedStep struct {
+	Step   string `json:"step"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+	Move   string `json:"move,omitempty"`
+	Worker string `json:"worker,omitempty"`
+	Child  string `json:"child,omitempty"`
+	Parent string `json:"parent,omitempty"`
 }
 
 // OpenOpenPlanStep is a step as a plan's summary shows it. Ask is the kind of
@@ -268,7 +303,7 @@ type PlanAnswerCtl struct {
 }
 
 // PlanXNeedCtl is the control "plan-xneed" the task layer sends a plan's
-// engine when another plan's step its step needs moved (tasksvc.XNeeds):
+// engine when another plan's step its step needs moved (plansvc.XNeeds):
 // the step, the need ("<plan>#<step>"), and the need's state now (met,
 // with the other step's account in Why; lost, with what happened;
 // waiting, reopened). The engine records it (planfile.ApplyX); a message
@@ -284,7 +319,7 @@ type PlanXNeedCtl struct {
 
 // PlanRefsReq is the operation of the peer op "plan_refs": the asking
 // session's plan as it is to be kept, for dund to resolve its needs on
-// other plans' steps (tasksvc.XNeeds.Resolve). The reply's Graph is that
+// other plans' steps (plansvc.XNeeds.Resolve). The reply's Graph is that
 // plan with each need made the plan's id and each need's state set.
 type PlanRefsReq struct {
 	Graph json.RawMessage `json:"graph"`

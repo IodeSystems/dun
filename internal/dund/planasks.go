@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -14,21 +13,21 @@ import (
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/planfile"
-	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
 // Asks on plan steps, dund's half (harness/planask.go; docs/sessions.md
-// "Asks on plan steps"). The store and the answer's flow are tasksvc's
+// "Asks on plan steps"). The store and the answer's flow are plansvc's
 // (Asks): each open ask, keyed by session and step, in <dir>/plan-asks.json,
-// outliving the engine, dropped once its step moves on (tasksvc.StillOpen)
+// outliving the engine, dropped once its step moves on (plansvc.StillOpen)
 // as dund lists, or with its forgotten session. dund gives the plans (read
 // from each session's sidecar), the delivery (session.send, which starts an
 // engine asleep: planHost.WriteCommands), and the discussion's session
 // (PlanFork: Create on the forked transcript).
 
 // errNoAsk: the ask was answered or cancelled already.
-var errNoAsk = tasksvc.ErrNoAsk
+var errNoAsk = plansvc.ErrNoAsk
 
 // planDirOf is a session's plan dir (harness planDir).
 func planDirOf(workspace, id string) string {
@@ -38,34 +37,19 @@ func planDirOf(workspace, id string) string {
 // askRoots are where a session's ask files may be: its folder and its plan
 // dir, as dund knows them (not as the engine says).
 func askRoots(workspace, id string) []string {
-	return tasksvc.Roots(workspace, planDirOf(workspace, id))
+	return plansvc.Roots(workspace, planDirOf(workspace, id))
 }
 
 // planAsk keeps an engine's ask on a step of its session's plan, and the
 // conversation at it (its discussion is forked from there).
 func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, error) {
-	a, err := tasksvc.Engine(ask, from.id, askRoots(from.workspace, from.id), time.Now())
+	a, err := plansvc.Engine(ask, from.id, askRoots(from.workspace, from.id), time.Now())
 	if err != nil {
 		return proto.PeerReply{}, err
 	}
 	kept := s.asks.Put(from.owner, a)
 	s.asks.KeepTranscript(kept.ID, harness.SessionFile(from.workspace, from.id))
 	return proto.PeerReply{ID: kept.ID}, nil
-}
-
-// statusWord is a step's status as the clients name it.
-func statusWord(st taskgraph.Status) string {
-	switch st {
-	case taskgraph.Doing:
-		return "doing"
-	case taskgraph.Done:
-		return "done"
-	case taskgraph.Blocked:
-		return "blocked"
-	case taskgraph.Dropped:
-		return "dropped"
-	}
-	return "todo"
 }
 
 // queuedPlan is the plan waiting in an owner's queue (its plan-import,
@@ -75,7 +59,7 @@ func (ses *session) queuedPlan() (taskgraph.Graph, bool) {
 	ses.actMu.Lock()
 	q := slices.Clone(ses.queued)
 	ses.actMu.Unlock()
-	text, ok := tasksvc.QueuedPlan(q)
+	text, ok := plansvc.QueuedPlan(q)
 	if !ok {
 		return taskgraph.Graph{}, false
 	}
@@ -85,10 +69,11 @@ func (ses *session) queuedPlan() (taskgraph.Graph, bool) {
 	return taskgraph.Graph{}, false
 }
 
-// PlanList is principal's open plans and their open asks (proto.PlanList).
-// An ask no longer open (tasksvc.StillOpen) is dropped here.
+// PlanList is principal's open plans and their open asks (proto.PlanList),
+// as plansvc.Listing builds it for both hosts; dund gives its sessions and
+// asks (dundListing). An ask no longer open (plansvc.StillOpen) is dropped
+// here.
 func (s *Service) PlanList(principal string) proto.PlanListing {
-	out := proto.PlanListing{Plans: []proto.OpenPlan{}, Asks: []proto.StepAsk{}}
 	names := s.sessionNames(principal)
 	type planOf struct {
 		ses    *session
@@ -122,88 +107,73 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 	for _, ses := range s.all() {
 		all[ses.id] = true
 	}
-	s.asks.Drop(func(r tasksvc.Rec) bool {
-		v := tasksvc.PlanView{Known: all[r.Session]}
+	s.asks.Drop(func(r plansvc.Rec) bool {
+		v := plansvc.PlanView{Known: all[r.Session]}
 		if p := plans[r.Session]; p != nil {
 			v.Mine, v.Paused = true, p.paused
 			if p.ok {
 				v.Graph = &p.g
 			}
 		}
-		return !tasksvc.StillOpen(r, v)
+		return !plansvc.StillOpen(r, v)
 	})
-	byStep := map[string]map[string]string{} // session -> step -> kind
+	src := &dundListing{s: s}
 	for _, r := range s.asks.All() {
-		if r.Owner != principal || plans[r.Session] == nil {
-			continue
+		if r.Owner == principal && plans[r.Session] != nil {
+			src.asks = append(src.asks, s.asks.Shown(r))
 		}
-		if byStep[r.Session] == nil {
-			byStep[r.Session] = map[string]string{}
-		}
-		byStep[r.Session][r.Step] = r.Kind
-		out.Asks = append(out.Asks, s.asks.Shown(r))
 	}
 	for _, ses := range mine {
 		p := plans[ses.id]
-		if !p.ok || len(p.g.Nodes) == 0 {
+		if !p.ok {
 			continue
 		}
 		ses.actMu.Lock()
-		by := ses.spawnedBy
+		by, spend := ses.spawnedBy, ses.spend
 		ses.actMu.Unlock()
-		op := proto.OpenPlan{Session: ses.id, Name: names[ses.id], Workspace: ses.workspace, SpawnedBy: by, Goal: p.g.Goal,
-			Total: len(p.g.Nodes), Asks: len(byStep[ses.id])}
+		lp := plansvc.ListedPlan{Session: ses.id, Name: names[ses.id], Workspace: ses.workspace, Graph: p.g, At: p.at, SpawnedBy: by}
 		if by != "" && by != proto.PlanOwnerOf {
-			op.SpawnedByName = names[by]
+			lp.SpawnedByName = names[by]
 			if o := plans[by]; o != nil {
-				op.SpawnedByWorkspace = o.ses.workspace
+				lp.SpawnedByWorkspace = o.ses.workspace
 			}
-		}
-		if !p.at.IsZero() {
-			op.At = p.at.UTC().Format(time.RFC3339)
 		}
 		if by != "" {
-			ses.actMu.Lock()
-			b := ses.spend
-			ses.actMu.Unlock()
-			op.Paused, op.Budget, op.SpendUnknown = b.Paused, b.Limit, b.SpendUnknown
-			if b.Spent != nil {
-				v := *b.Spent
-				op.Spend = &v
-			}
-			op.Queued = op.Paused == "" && s.planQueued(ses.id)
+			lp.Owner, lp.Budget, lp.Queued = true, spend, s.planQueued(ses.id)
 		}
-		for _, n := range p.g.Nodes {
-			if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
-				op.Closed++
-			}
-			st := proto.OpenPlanStep{ID: n.ID, Title: n.Title, Status: statusWord(n.Status), Needs: slices.Clone(n.Needs),
-				Owner: n.Owner, Ask: byStep[ses.id][n.ID]}
-			if n.Status == taskgraph.Blocked {
-				st.BlockedBy, st.ReadyWhen, st.Reason = planfile.BlockedBy(n), planfile.ReadyWhen(n), n.Why
-			}
-			st.DoneWhen, st.Body, st.Files, st.Result = n.DoneWhen, n.Details, planfile.Files(n), n.Result
-			st.XNeeds = openXNeeds(n)
-			if !strings.HasPrefix(st.Owner, "child ") {
-				st.Owner = "" // the parent's own marks are bookkeeping
-			}
-			op.Steps = append(op.Steps, st)
-		}
-		if op.Closed == op.Total {
-			continue // done: not an open plan
-		}
-		op.WaitingOn = tasksvc.WaitingOn(&p.g)
-		out.Plans = append(out.Plans, op)
+		src.plans = append(src.plans, lp)
 	}
-	sort.SliceStable(out.Plans, func(i, j int) bool {
-		a, b := out.Plans[i], out.Plans[j]
-		if (a.Asks > 0) != (b.Asks > 0) {
-			return a.Asks > 0
-		}
-		return a.At > b.At
-	})
-	sort.SliceStable(out.Asks, func(i, j int) bool { return out.Asks[i].At > out.Asks[j].At })
-	return out
+	return plansvc.Listing(src)
+}
+
+// dundListing is dund's side of a listing (plansvc.ListingSource): one
+// principal's sessions' plans and asks, gathered by PlanList.
+type dundListing struct {
+	s     *Service
+	plans []plansvc.ListedPlan
+	asks  []proto.StepAsk
+}
+
+var _ plansvc.ListingSource = (*dundListing)(nil)
+
+func (l *dundListing) ListedPlans() []plansvc.ListedPlan { return l.plans }
+func (l *dundListing) ListedAsks() []proto.StepAsk       { return l.asks }
+func (l *dundListing) ScheduledIdle(id string) bool      { return l.s.scheduledIdle(id) }
+
+// scheduledIdle reports whether session id waits on something scheduled
+// into it (a message or a loop) with nothing running: a tracked step it
+// works is the schedule's move then (proto.MoveScheduled).
+func (s *Service) scheduledIdle(id string) bool {
+	if s.sched == nil || !s.sched.has(id) {
+		return false
+	}
+	ses := s.byID(id)
+	if ses == nil {
+		return false
+	}
+	ses.actMu.Lock()
+	defer ses.actMu.Unlock()
+	return !ses.occupied()
 }
 
 // ── the discussion: a fork of the owner at the ask ───────────────────
@@ -211,7 +181,7 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 // PlanFork is the discussion of principal's ask id: the session forked
 // from its owner at the ask, working in the ask's working copy, made on
 // first asking. The working copy and the forked transcript are
-// tasksvc's; the session is dund's to create. dund confines nothing
+// plansvc's; the session is dund's to create. dund confines nothing
 // itself: it writes the fork's sidecar (proto.AskForkState), and the
 // fork's engine holds it to its folder and to the person's word
 // (harness/askfork.go).
@@ -221,7 +191,7 @@ func (s *Service) PlanFork(principal, id string) (proto.PlanForked, error) {
 	if !ok {
 		return proto.PlanForked{}, errNoAsk
 	}
-	if err := tasksvc.Forkable(r); err != nil {
+	if err := plansvc.Forkable(r); err != nil {
 		return proto.PlanForked{}, err
 	}
 	names := s.sessionNames(principal)
@@ -235,12 +205,12 @@ func (s *Service) PlanFork(principal, id string) (proto.PlanForked, error) {
 		return proto.PlanForked{}, errNoAsk
 	}
 	work := s.asks.WorkDir(r.ID)
-	if err := tasksvc.WorkCopy(r, work); err != nil {
+	if err := plansvc.WorkCopy(r, work); err != nil {
 		return proto.PlanForked{}, fmt.Errorf("the ask's working copy: %w", err)
 	}
 	file, fid := harness.NewSessionFile(work)
 	st := proto.AskForkState{Ask: r.ID, Owner: r.Session, Step: r.Step, Work: work}
-	if err := tasksvc.ForkTranscript(s.asks.Transcript(r.ID), file, harness.AskForkBrief(st, r.Question)); err != nil {
+	if err := plansvc.ForkTranscript(s.asks.Transcript(r.ID), file, harness.AskForkBrief(st, r.Question)); err != nil {
 		_ = os.Remove(file)
 		return proto.PlanForked{}, fmt.Errorf("forking the conversation: %w", err)
 	}
@@ -262,7 +232,7 @@ func (s *Service) PlanFork(principal, id string) (proto.PlanForked, error) {
 
 // ── the answer ─────────────────────────────────────────────────────────
 
-// PlanAnswer delivers the person's answer to their ask p.ID (tasksvc's
+// PlanAnswer delivers the person's answer to their ask p.ID (plansvc's
 // Asks.Answer): the control that records it and unblocks the step, then
 // the message that tells the model, through send. A budget ask's answer is
 // dund's to act on (budgetAnswer). Dry: what it would send, nothing sent.
@@ -278,7 +248,7 @@ func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer) (proto.PlanAn
 	if _, err := s.Get(principal, r.Session); err != nil {
 		return proto.PlanAnswered{}, errNoAsk
 	}
-	return s.asks.Answer(principal, r, p, tasksvc.AnswerTo{
+	return s.asks.Answer(principal, r, p, plansvc.AnswerTo{
 		Writer: planHost{s},
 		PlanDir: func(id string) string {
 			if ses, err := s.Get(principal, id); err == nil {
@@ -325,7 +295,7 @@ var errAgentApproves = errors.New("an outbox item is approved by the person, in 
 // an outbox item's approval (a rejection is the fork's to pass on, on the
 // person's word).
 func ForkMayAnswer(a proto.StepAsk, p proto.PlanAnswer) error {
-	if a.Kind == proto.AskOutbox && !tasksvc.Rejected(p) {
+	if a.Kind == proto.AskOutbox && !plansvc.Rejected(p) {
 		return errAgentApproves
 	}
 	if p.Item != "" || p.Text != "" {

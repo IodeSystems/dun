@@ -31,7 +31,6 @@ import (
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/isoprofile"
-	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -80,8 +79,8 @@ type Service struct {
 	// notices wait here for a session whose engine is not running
 	// (planHost.Tell), for its next message or wake.
 	notices plansvc.Inbox
-	// asks keeps the open asks on plan steps (tasksvc; planasks.go).
-	asks *tasksvc.Asks
+	// asks keeps the open asks on plan steps (plansvc; planasks.go).
+	asks *plansvc.Asks
 	// procs samples running jobs' process groups for job_usage (jobusage.go).
 	procs procstat.Sampler
 
@@ -106,13 +105,13 @@ type Service struct {
 	// waits on it before it says a session was not woken.
 	resumed chan struct{}
 	// plans are the plan owners' running slots and their queue
-	// (tasksvc.Queue; planslots.go).
-	plans *tasksvc.Queue
+	// (plansvc.Queue; planslots.go).
+	plans *plansvc.Queue
 	// live runs the sessions' watches and artifacts (live.go).
 	live *plansvc.Live
 	// xneeds resolves and delivers the needs between its sessions' plans
-	// (tasksvc.XNeeds; planneeds.go), xsync coalesces its syncs.
-	xneeds *tasksvc.XNeeds
+	// (plansvc.XNeeds; planneeds.go), xsync coalesces its syncs.
+	xneeds *plansvc.XNeeds
 	xsync  xsyncs
 }
 
@@ -1159,7 +1158,7 @@ type record struct {
 	// A plan owner's run and spend (session.planUntil, session.spend;
 	// planslots.go): the budget's fields are flat in the record.
 	PlanUntil string `json:"plan_until,omitempty"`
-	tasksvc.Budget
+	plansvc.Budget
 }
 
 func (s *Service) registryPath() string { return filepath.Join(s.dir, "sessions.json") }

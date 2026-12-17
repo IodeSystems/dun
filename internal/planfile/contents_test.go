@@ -58,7 +58,7 @@ func TestContents_Block(t *testing.T) {
 // The ask and delegate fields: read, kept in Meta, and their rules.
 func TestFields_AskAndDelegate(t *testing.T) {
 	text := "# Plan: g\n\n## 1 [!] Name\nreason: which\nblocked by: you\nask: Which name?\noptions: A, B\nrecommend: A\ndone when: `true`\n\n" +
-		"## 2 [ ] Logo\ndelegate: task\nagent: codex\nbudget: $2\ndone when: `true`\n"
+		"## 2 [ ] Logo\ndelegate: spawn\nagent: codex\nbudget: $2\ndone when: `true`\n"
 	g, _, probs := ParsePreamble(text)
 	if len(probs) != 0 {
 		t.Fatalf("%v", probs)
@@ -66,14 +66,14 @@ func TestFields_AskAndDelegate(t *testing.T) {
 	if Ask(g.Get("1")) != "Which name?" || Meta(g.Get("1"), MetaOptions) != "A, B" || Meta(g.Get("1"), MetaRecommend) != "A" {
 		t.Errorf("ask: %+v", g.Get("1").Meta)
 	}
-	if Delegate(g.Get("2")) != DelegateTask || DelegateAgent(g.Get("2")) != "codex" || Meta(g.Get("2"), MetaBudget) != "$2" {
+	if !Delegated(g.Get("2")) || DelegateAgent(g.Get("2")) != "codex" || Meta(g.Get("2"), MetaBudget) != "$2" {
 		t.Errorf("delegate: %+v", g.Get("2").Meta)
 	}
 	// agent: is main or sub on a step that is not delegated.
-	if _, _, probs := ParsePreamble(strings.Replace(text, "delegate: task\n", "", 1)); len(probs) == 0 {
+	if _, _, probs := ParsePreamble(strings.Replace(text, "delegate: spawn\n", "", 1)); len(probs) == 0 {
 		t.Error("agent: codex on a step that is not delegated")
 	}
-	if out := Markdown(g); !strings.Contains(out, "ask: Which name?") || !strings.Contains(out, "delegate: task") {
+	if out := Markdown(g); !strings.Contains(out, "ask: Which name?") || !strings.Contains(out, "delegate: spawn") {
 		t.Errorf("written back:\n%s", out)
 	}
 }

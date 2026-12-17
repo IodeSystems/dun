@@ -1,0 +1,130 @@
+package plansvc
+
+import (
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+
+	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/proto"
+)
+
+// The plan listing (proto.PlanListing: dund's plan_list, the gateway's
+// /plans side), built once for both hosts (Carl 2026-12-17: one
+// implementation hosted twice). A host gives only what it alone knows,
+// through ListingSource: its sessions' plans and their owners' runs, the
+// asks still open on them, and whether a session waits on a schedule.
+// Everything else (the steps as the clients see them, the counts, the
+// needs on other plans, the tracked steps and their nesting, the order)
+// is here.
+
+// ListedPlan is one session's plan as its host knows it: the session (id,
+// name, folder), the plan, when it last changed, who spawned it (and that
+// one's name and folder, when the host has them), and its owner's run
+// when it is an owner (Owner true: its budget and whether it waits for a
+// running slot).
+type ListedPlan struct {
+	Session, Name, Workspace                     string
+	Graph                                        taskgraph.Graph
+	At                                           time.Time
+	SpawnedBy, SpawnedByName, SpawnedByWorkspace string
+	Owner                                        bool
+	Budget                                       Budget
+	Queued                                       bool
+}
+
+// ListingSource is the host's side of a listing.
+type ListingSource interface {
+	// ListedPlans is every session's plan the listing is for.
+	ListedPlans() []ListedPlan
+	// ListedAsks is the asks still open on them, as the person is shown
+	// them (an ask whose step moved on is the host's to drop first).
+	ListedAsks() []proto.StepAsk
+	// ScheduledIdle reports whether session id waits on a message or loop
+	// scheduled into it with nothing running (proto.MoveScheduled).
+	ScheduledIdle(id string) bool
+}
+
+// Listing is src's open plans (a plan with a step not closed) and asks:
+// plans with asks first, then the most recently changed; asks newest
+// first. A step's owner line is shown only when a child works it (the
+// parent's own marks are bookkeeping).
+func Listing(src ListingSource) proto.PlanListing {
+	out := proto.PlanListing{Plans: []proto.OpenPlan{}, Asks: []proto.StepAsk{}}
+	byStep := map[string]map[string]string{} // session -> step -> kind
+	for _, a := range src.ListedAsks() {
+		if byStep[a.Session] == nil {
+			byStep[a.Session] = map[string]string{}
+		}
+		byStep[a.Session][a.Step] = a.Kind
+		out.Asks = append(out.Asks, a)
+	}
+	for _, p := range src.ListedPlans() {
+		g := p.Graph
+		if len(g.Nodes) == 0 {
+			continue
+		}
+		op := proto.OpenPlan{Session: p.Session, Name: p.Name, Workspace: p.Workspace, SpawnedBy: p.SpawnedBy,
+			SpawnedByName: p.SpawnedByName, SpawnedByWorkspace: p.SpawnedByWorkspace, Goal: g.Goal,
+			Total: len(g.Nodes), Asks: len(byStep[p.Session])}
+		if !p.At.IsZero() {
+			op.At = p.At.UTC().Format(time.RFC3339)
+		}
+		if p.Owner {
+			b := p.Budget
+			op.Paused, op.Budget, op.SpendUnknown = b.Paused, b.Limit, b.SpendUnknown
+			if b.Spent != nil {
+				v := *b.Spent
+				op.Spend = &v
+			}
+			op.Queued = op.Paused == "" && p.Queued
+		}
+		for _, n := range g.Nodes {
+			if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
+				op.Closed++
+			}
+			st := proto.OpenPlanStep{ID: n.ID, Title: n.Title, Status: StepStatus(n.Status), Needs: slices.Clone(n.Needs),
+				Ask: byStep[p.Session][n.ID], DoneWhen: n.DoneWhen, Body: n.Details, Files: planfile.Files(n), Result: n.Result,
+				XNeeds: OpenXNeeds(n)}
+			if n.Status == taskgraph.Blocked {
+				st.BlockedBy, st.ReadyWhen, st.Reason = planfile.BlockedBy(n), planfile.ReadyWhen(n), n.Why
+			}
+			if strings.HasPrefix(n.Owner, "child ") {
+				st.Owner = n.Owner
+			}
+			op.Steps = append(op.Steps, st)
+		}
+		if op.Closed == op.Total {
+			continue // done: not an open plan
+		}
+		op.WaitingOn = WaitingOn(&g)
+		op.Tracked = Tracked(&g, TrackOpts{Plan: p.Session, Asks: byStep[p.Session], Scheduled: src.ScheduledIdle})
+		out.Plans = append(out.Plans, op)
+	}
+	NestTracked(out.Plans)
+	sort.SliceStable(out.Plans, func(i, j int) bool {
+		a, b := out.Plans[i], out.Plans[j]
+		if (a.Asks > 0) != (b.Asks > 0) {
+			return a.Asks > 0
+		}
+		return a.At > b.At
+	})
+	sort.SliceStable(out.Asks, func(i, j int) bool { return out.Asks[i].At > out.Asks[j].At })
+	return out
+}
+
+// OpenXNeeds is step n's needs on other plans' steps as a listing shows
+// them: the plan, the step, their titles and the need's state.
+func OpenXNeeds(n *taskgraph.Node) []proto.OpenPlanXNeed {
+	st := planfile.XStates(n)
+	var out []proto.OpenPlanXNeed
+	for _, r := range planfile.XNeeds(n) {
+		plan, step, _ := planfile.ParseRef(r)
+		s := st[r]
+		out = append(out, proto.OpenPlanXNeed{Plan: plan, Step: step, Title: s.Title, StepTitle: s.StepTitle, State: s.State})
+	}
+	return out
+}

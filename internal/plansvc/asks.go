@@ -1,4 +1,4 @@
-package tasksvc
+package plansvc
 
 import (
 	"bytes"
@@ -23,7 +23,6 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/taskgraph"
 
-	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -36,7 +35,7 @@ import (
 //
 // The answer goes to the session the way the host delivers its own words
 // (Writer): first the control plan-answer, which records it in the step's
-// body and unblocks the step (plansvc.Service.Answer on the engine's
+// body and unblocks the step (Service.Answer on the engine's
 // side), then the message that tells the model ("[plan ask] step 5 …: you
 // chose …").
 //
@@ -82,8 +81,8 @@ type Asks struct {
 }
 
 var (
-	_ Approver          = (*Asks)(nil)
-	_ plansvc.AskKeeper = (*Asks)(nil)
+	_ Approver  = (*Asks)(nil)
+	_ AskKeeper = (*Asks)(nil)
 )
 
 // OpenAsks reads the asks kept in st; dir holds their files (the owner's
@@ -151,8 +150,8 @@ func (a *Asks) AskPerson(principal string, ask proto.StepAsk) proto.StepAsk {
 }
 
 // KeepAsk keeps an ask on a step of plan (a session): plansvc's
-// AskKeeper, for a host whose plans are kept by plansvc.Service.
-func (a *Asks) KeepAsk(_ context.Context, plan string, ask plansvc.Ask) (string, error) {
+// AskKeeper, for a host whose plans are kept by Service.
+func (a *Asks) KeepAsk(_ context.Context, plan string, ask Ask) (string, error) {
 	owner := ""
 	if a.PrincipalOf != nil {
 		owner = a.PrincipalOf(plan)
@@ -359,7 +358,7 @@ func MaterialOf(r Rec) Material {
 	m := Material{}
 	h := sha256.New()
 	if r.Doc != "" {
-		if b, err := os.ReadFile(filepath.Join(r.Work, filepath.Base(r.Doc))); err == nil && len(b) <= plansvc.AskDocMax {
+		if b, err := os.ReadFile(filepath.Join(r.Work, filepath.Base(r.Doc))); err == nil && len(b) <= AskDocMax {
 			m.Text = string(b)
 		}
 		h.Write([]byte(m.Text))

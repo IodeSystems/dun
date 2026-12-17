@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -57,7 +57,7 @@ type session struct {
 	log       *proto.Log
 	// ownWT: started with --worktree, it works in a git worktree of its
 	// own, so another plan owner in its folder need not wait for it
-	// (tasksvc's folder lock). Set at creation.
+	// (plansvc's folder lock). Set at creation.
 	ownWT bool
 	// flushMu orders flushQueued's runs.
 	flushMu sync.Mutex
@@ -117,17 +117,17 @@ type session struct {
 	// (SessionSummary.SpawnedBy; planowners.go): a session id, or
 	// proto.PlanOwnerOf. Kept in the registry.
 	spawnedBy string
-	// A plan owner's run and spend (planslots.go; tasksvc). planUntil is
+	// A plan owner's run and spend (planslots.go; plansvc). planUntil is
 	// its /until line, to start its run again after a budget pause; spend
-	// its budget and what its engine reported (tasksvc.Budget), kept in the
+	// its budget and what its engine reported (plansvc.Budget), kept in the
 	// registry. act is what its events say of its work, for the idle rule
-	// (tasksvc.Activity); flushing: its queued commands are being sent
+	// (plansvc.Activity); flushing: its queued commands are being sent
 	// (flushQueued), so a new one queues behind them; tripping: its budget
 	// tripped and its run is not yet turned off (budgetTrip), so it keeps
 	// its engine until it is.
 	planUntil          string
-	spend              tasksvc.Budget
-	act                tasksvc.Activity
+	spend              plansvc.Budget
+	act                plansvc.Activity
 	flushing, tripping bool
 
 	inTurn bool

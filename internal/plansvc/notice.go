@@ -25,9 +25,9 @@ const (
 	// ToSession is the plan's own session agent (its owner, or the
 	// session the plan is of).
 	ToSession = ""
-	// ToTask prefixes the task a delegated step made (its plan id
+	// ToOwner prefixes the task a delegated step made (its plan id
 	// follows): the change is its contract's.
-	ToTask = "task "
+	ToOwner = "owner "
 )
 
 // Notice is one thing dun tells an agent: an event of a plan's step (Step
@@ -43,7 +43,7 @@ type Notice struct {
 	// starts a turn of an idle agent. Else it waits for the agent's next
 	// turn and never starts one.
 	Wake bool
-	// To is who is told: ToSession, a child ("child N"), or ToTask+id.
+	// To is who is told: ToSession, a child ("child N"), or ToOwner+id.
 	To string
 }
 
@@ -192,10 +192,10 @@ func Route(stored, next *taskgraph.Graph, o RouteOpts) []Notice {
 			out = append(out, Notice{Plan: o.Plan, Step: n.ID, Event: eventOf(s, n), By: who,
 				Body: append([]string{"(- before, + now)"}, diff...), Wake: open && !child, To: ToSession})
 		}
-		if t := planfile.Delegate(n); t != "" && t != planfile.DelegateTask && s != nil && o.By != "" &&
+		if t := planfile.Delegate(n); t != "" && !planfile.DelegateRequest(t) && s != nil && o.By != "" &&
 			n.Status != taskgraph.Done && n.Status != taskgraph.Dropped && contractChanged(s, n) {
 			out = append(out, Notice{Plan: o.Plan, Step: n.ID, Event: "contract changed", By: who,
-				Body: append([]string{"(- before, + now)"}, contractDiff(s, n)...), Wake: true, To: ToTask + t})
+				Body: append([]string{"(- before, + now)"}, contractDiff(s, n)...), Wake: true, To: ToOwner + t})
 		}
 	}
 	return out

@@ -37,15 +37,15 @@ type Service struct {
 	// or "": an ask shows no files).
 	Workspace func(plan string) string
 	// Guard refuses moving step n of plan to to, before anything runs
-	// (nil: nothing refused): the task layer's ratchet (tasksvc.Guard).
+	// (nil: nothing refused): the root rule (Guard).
 	Guard func(plan string, n *taskgraph.Node, to taskgraph.Status) error
 	// Refs resolves needs on other plans' steps ("<plan>#<step>"; refs.go):
-	// the task layer's (tasksvc.XNeeds.For). Nil: such a need is refused.
+	// the owner layer's (XNeeds.For). Nil: such a need is refused.
 	Refs Refs
-	// Delegate makes a task for step n of plan (its delegate: task line;
-	// apply.go): the task's id, and the need on its step the step gets
-	// ("task-3#1"). Nil: a delegated step is refused.
-	Delegate func(ctx context.Context, plan string, n taskgraph.Node) (task, ref string, err error)
+	// Delegate hands step n of plan to a new owner (its delegate: spawn
+	// line; apply.go): the owner's id, and the need on its root the step
+	// gets ("owner-3#1"). Nil: a delegated step is refused.
+	Delegate func(ctx context.Context, plan string, n taskgraph.Node) (owner, ref string, err error)
 	// Changed is told each kept change of a plan, before and after (the
 	// file watcher writes the steps that changed into the plan file). Nil:
 	// nobody.

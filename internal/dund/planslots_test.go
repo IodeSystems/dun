@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/tasksvc"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
@@ -249,7 +249,7 @@ func TestPlanSlots_BudgetPausesAndAsks(t *testing.T) {
 		return false
 	})
 	if ask.Kind != proto.AskAnswer || ask.Step != proto.BudgetStep || len(ask.Options) != 3 || ask.Options[0].Label != "Add $1" ||
-		ask.Options[1].Label != tasksvc.BudgetStop || ask.Options[2].Label != tasksvc.BudgetOnce || !strings.Contains(ask.Question, "spent $1.50 of its $1 budget") {
+		ask.Options[1].Label != plansvc.BudgetStop || ask.Options[2].Label != plansvc.BudgetOnce || !strings.Contains(ask.Question, "spent $1.50 of its $1 budget") {
 		t.Fatalf("the ask: %+v", ask)
 	}
 	if p, _ := openPlan(svc, id); p.Paused != "budget" || p.Spend == nil || *p.Spend != 1.5 || p.Budget != 1 || p.Asks != 1 {
@@ -291,7 +291,7 @@ func TestPlanSlots_BudgetPausesAndAsks(t *testing.T) {
 		}
 		return false
 	})
-	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: ask.ID, Choice: tasksvc.BudgetStop}); err != nil {
+	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: ask.ID, Choice: plansvc.BudgetStop}); err != nil {
 		t.Fatal(err)
 	}
 	if got := waitRecord(t, sp, "waking notice "+from.id+": [dun] "); !strings.Contains(got, ": report by its owner\nstopped by the person at its budget ($2.50 of $2 spent) · ship it") {
@@ -343,7 +343,7 @@ func TestPlanSlots_BudgetOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask := budgetAsk("")
-	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: ask.ID, Choice: tasksvc.BudgetOnce}); err != nil {
+	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: ask.ID, Choice: plansvc.BudgetOnce}); err != nil {
 		t.Fatal(err)
 	}
 	waitRecord(t, sp, "user "+id+": [plan budget]")

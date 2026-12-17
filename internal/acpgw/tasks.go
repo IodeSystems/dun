@@ -4,18 +4,18 @@ package acpgw
 // (docs/dun-acp.md "System tools: the built-in dun MCP server, tasks
 // without dund"; decisions.md "Tasks: one package, two hosts" and
 // "dun-acp gives every agent dun's system tools"). The rules are
-// internal/tasksvc's and internal/plansvc's, the same code dund runs; this
+// internal/plansvc's, the same code dund runs; this
 // file is the gateway's side of their host interfaces:
 //
-//   - State: tasksvc.DirState in <home>/tasks (owners.json, plan-asks.json);
+//   - State: plansvc.DirState in <home>/tasks (owners.json, plan-asks.json);
 //     the plans in <home>/tasks/plans/<id>.plan.json (dun's sidecar
 //     format), the record. Each plan's file is plan.md in its session's
 //     directory, <root>/<agent>-<session>/ (plansvc.SessionDir; an owner
-//     not started yet: <agent>-task-N), watched (plansvc.Watcher): the
+//     not started yet: <agent>-owner-N), watched (plansvc.Watcher): the
 //     agent edits it with its own tools, and each save applies or errors.
-//     tasks.md beside it lists the gateway's tasks and asks.
-//   - A plan's id: "<agent>:<session>" for a session's own plan; "task-N"
-//     for a task's owner (it exists before the agent's session does), which
+//     overview.md beside it lists the gateway's open plans and asks.
+//   - A plan's id: "<agent>:<session>" for a session's own plan; "owner-N"
+//     for a delegated step's owner ("task-N" before tasks went) (it exists before the agent's session does), which
 //     the owner's session maps to once it has started.
 //   - Engines: an owner is an ACP session of an agent of this gateway's
 //     (by default the caller's), started with startPrompted on a running
@@ -32,7 +32,7 @@ package acpgw
 //     a turn under way, held messages.
 //   - Waker: a prompt to the session, woken if asleep, brought back from
 //     its log if the gateway does not hold it.
-//   - Approver: tasksvc.Asks, which the desk's Asks show (plans.go).
+//   - Approver: plansvc.Asks, which the desk's Asks show (plans.go).
 //   - Runner: done-when checks with bash in the plan's folder, in a process
 //     group of its own, the way a loop's gate runs (loopgate.go). Not
 //     confined: isolation profiles are not enforced on checks yet
@@ -70,7 +70,6 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -80,6 +79,9 @@ const (
 	// askPrefix starts the gateway's ask ids, so they never meet dund's
 	// ("pa1") in the desk's merged Asks.
 	askPrefix = "pag"
+	// ownerPrefix starts an owner's plan id ("owner-3"; the gateway's
+	// before tasks went made "task-3", which it still reads).
+	ownerPrefix = "owner-"
 	// ownerStalls is how many turns in a row may end with the plan as it
 	// was before the turn bound stops the run.
 	ownerStalls = 2
@@ -91,8 +93,8 @@ type gwOwner struct {
 	Agent  string `json:"agent"`
 	SID    string `json:"sessionId,omitempty"` // the agent's session, once started
 	Folder string `json:"folder"`
-	By     string `json:"by"`             // tasksvc.Person, or the caller's plan id
-	Task   string `json:"task,omitempty"` // the task's step
+	By     string `json:"by"`             // plansvc.Person, or the caller's plan id
+	Root   string `json:"task,omitempty"` // its plan's root when delegated one step (the key as owners.json has it)
 	Title  string `json:"title"`
 	// The turn bound (until): on, the turns left, and the turns in a row
 	// that changed nothing (Last is the plan's hash after the last turn).
@@ -102,7 +104,7 @@ type gwOwner struct {
 	Last    string   `json:"last,omitempty"`
 	Queued  []string `json:"queued,omitempty"` // prompts waiting for its running slot
 	Created string   `json:"created,omitempty"`
-	tasksvc.Budget
+	plansvc.Budget
 
 	// In memory: it has a running slot (started by the queue); a prompt was
 	// sent and its turn's end is awaited; when its last turn ended.
@@ -122,10 +124,10 @@ type taskHub struct {
 	once  sync.Once
 	on    bool
 	dir   string
-	state tasksvc.State
+	state plansvc.State
 	store *plansvc.FileStore
-	asks  *tasksvc.Asks
-	q     *tasksvc.Queue
+	asks  *plansvc.Asks
+	q     *plansvc.Queue
 	stop  chan struct{}
 	// knobs is plans.running and plans.budget (gwPlanKnobs); noYieldWait,
 	// an idle owner yields at once. Both are read when the store opens
@@ -136,7 +138,7 @@ type taskHub struct {
 	// watch keeps their plan files; xneeds, the needs between the plans.
 	root   string
 	watch  *plansvc.Watcher
-	xneeds *tasksvc.XNeeds
+	xneeds *plansvc.XNeeds
 	// told is the errors a session was last woken with, by plan.
 	told map[string]string
 	// notices wait here, by plan, for a session that is busy (its turn's
@@ -153,11 +155,10 @@ type taskHub struct {
 }
 
 var (
-	_ tasksvc.Engines  = (*taskHub)(nil)
-	_ tasksvc.Feed     = (*taskHub)(nil)
-	_ tasksvc.Writer   = (*taskHub)(nil)
-	_ tasksvc.Waker    = (*taskHub)(nil)
-	_ tasksvc.TaskHost = (*taskHub)(nil)
+	_ plansvc.Engines = (*taskHub)(nil)
+	_ plansvc.Feed    = (*taskHub)(nil)
+	_ plansvc.Writer  = (*taskHub)(nil)
+	_ plansvc.Waker   = (*taskHub)(nil)
 )
 
 func newTaskHub(s *Server) *taskHub {
@@ -181,13 +182,13 @@ func (h *taskHub) open() {
 	}
 	h.on = true
 	h.dir = filepath.Join(home, "tasks")
-	h.state = tasksvc.DirState(h.dir)
+	h.state = plansvc.DirState(h.dir)
 	h.store = &plansvc.FileStore{Path: h.planFile}
 	if h.root == "" {
 		h.root = h.s.SessionRoot
 	}
 	h.told = map[string]string{}
-	h.xneeds = &tasksvc.XNeeds{Plans: tasksvc.StorePlans{Store: h.store, IDs: h.planIDs, Names: h.planName}, Writer: h, Waker: h, State: h.state}
+	h.xneeds = &plansvc.XNeeds{Plans: plansvc.StorePlans{Store: h.store, IDs: h.planIDs, Names: h.planName}, Writer: h, Waker: h, State: h.state}
 	if w, err := plansvc.NewWatcher(nil); err != nil {
 		log.Printf("dun-acp: tasks: the plan files are not watched: %v", err)
 	} else {
@@ -195,10 +196,10 @@ func (h *taskHub) open() {
 		w.Errors = h.planErrors
 	}
 	h.lives = h.newLive() // living.go
-	h.asks = tasksvc.OpenAsks(h.state, h.dir)
+	h.asks = plansvc.OpenAsks(h.state, h.dir)
 	h.asks.Prefix = askPrefix
 	knobs := h.knobs
-	h.q = &tasksvc.Queue{Feed: h, Engines: h, Running: func() int { r, _ := knobs(); return r }, NoYieldWait: h.noYieldWait}
+	h.q = &plansvc.Queue{Feed: h, Engines: h, Running: func() int { r, _ := knobs(); return r }, NoYieldWait: h.noYieldWait}
 	if b, err := h.state.ReadState(ownersState); err == nil && len(b) > 0 {
 		var f ownersFile
 		if err := json.Unmarshal(b, &f); err != nil {
@@ -264,7 +265,7 @@ func (h *taskHub) isClosed() bool {
 // gwPlanKnobs is plans.running and plans.budget (USD) for the gateway's
 // owners: dun's env knobs, then its config's nudges, then the defaults.
 func gwPlanKnobs() (running int, budget float64) {
-	running, cents := tasksvc.DefaultRunning, tasksvc.DefaultBudgetCents
+	running, cents := plansvc.DefaultRunning, plansvc.DefaultBudgetCents
 	if st, ok := dunconfig.LoadConfig().Nudges["plans"]; ok {
 		if v, ok := st.Knobs["running"]; ok {
 			running = v
@@ -289,7 +290,7 @@ func (h *taskHub) planFile(id string) string {
 	return filepath.Join(h.dir, "plans", url.PathEscape(id)+".plan.json")
 }
 
-// planDir is plan id's folder: the answers' copies (tasksvc.AnswerCopy).
+// planDir is plan id's folder: the answers' copies (plansvc.AnswerCopy).
 func (h *taskHub) planDir(id string) string {
 	return strings.TrimSuffix(h.planFile(id), ".json")
 }
@@ -316,17 +317,17 @@ func (h *taskHub) planPath(id string) string {
 	return ""
 }
 
-// tasksPath is tasks.md beside plan id's file.
+// tasksPath is overview.md beside plan id's file.
 func (h *taskHub) tasksPath(id string) string {
 	if d := h.sessionDir(id); d != "" {
-		return filepath.Join(d, plansvc.TasksName)
+		return filepath.Join(d, plansvc.OverviewName)
 	}
 	return ""
 }
 
 // ensureFile watches plan id's file: written from the store when it is
 // missing, applied when it is there. The path of the plan's store is
-// kept beside it (plansvc.StoreName), and tasks.md.
+// kept beside it (plansvc.StoreName), and overview.md.
 func (h *taskHub) ensureFile(id string) string {
 	p := h.planPath(id)
 	if p == "" || h.watch == nil || h.isClosed() {
@@ -374,19 +375,21 @@ func (h *taskHub) planErrors(id string, errs []plansvc.Problem) {
 	}
 }
 
-// writeTasks writes tasks.md beside plan id's file (every watched one
-// with id ""): the gateway's tasks and asks, read-only.
+// writeTasks writes overview.md beside plan id's file (every watched one
+// with id ""): the gateway's open plans and asks, read-only. The
+// tasks.md written before it had that name goes.
 func (h *taskHub) writeTasks(id string) {
 	if h.isClosed() {
 		return
 	}
-	md := tasksvc.TasksMarkdown(h.listing())
+	md := plansvc.OverviewMarkdown(h.listing())
 	ids := []string{id}
 	if id == "" {
 		ids = h.planIDs()
 	}
 	for _, x := range ids {
 		if p := h.tasksPath(x); p != "" && h.watch != nil && h.watch.Path(x) != "" {
+			_ = os.Remove(filepath.Join(filepath.Dir(p), "tasks.md"))
 			if b, err := os.ReadFile(p); err == nil && string(b) == md {
 				continue
 			}
@@ -485,12 +488,21 @@ func (h *taskHub) folder(id string) string {
 	return cwd
 }
 
-// taskStep is plan id's task step ("" not a task's).
-func (h *taskHub) taskStep(id string) string {
-	if o := h.owner(id); o != nil {
-		return o.Task
+// rootStep is plan id's root when an owner owns it ("" not an owner's,
+// or no one goal step): the step it was handed, else plansvc.RootStep.
+func (h *taskHub) rootStep(id string) string {
+	o := h.owner(id)
+	if o == nil {
+		return ""
 	}
-	return ""
+	if o.Root != "" {
+		return o.Root
+	}
+	d, err := h.store.Load(context.Background(), id)
+	if err != nil {
+		return ""
+	}
+	return plansvc.RootStep(&d.Graph)
 }
 
 // service is plan id's planning system: the shared store and asks, its
@@ -506,7 +518,7 @@ func (h *taskHub) service(id string) *plansvc.Service {
 			return runCheck(ctx, h.folder(id), command)
 		}),
 		Sink:  plansvc.SinkFunc(func(ev plansvc.Event) { go h.planChanged(ev) }),
-		Guard: tasksvc.Guard(h.taskStep), Refs: h.xneeds.For(""), Name: h.noticePlan, Who: h.noticeWho}
+		Guard: plansvc.Guard(h.rootStep), Refs: h.xneeds.For(""), Name: h.noticePlan, Who: h.noticeWho}
 	s.Delegate = func(ctx context.Context, plan string, n taskgraph.Node) (string, string, error) {
 		return h.delegate(ctx, plan, n)
 	}
@@ -554,7 +566,7 @@ func runCheck(ctx context.Context, dir, command string) plansvc.ExecResult {
 	return plansvc.ExecResult{Output: out.b.String()}
 }
 
-// planChanged is after a kept change of a plan: tasks.md again, the
+// planChanged is after a kept change of a plan: overview.md again, the
 // needs on its steps told to the plans that hold them (a close by the
 // session's own agent too: XNeeds), and its notices to whoever works its
 // changed steps (plansvc.Route): the plan's session agent, a delegated
@@ -578,11 +590,11 @@ func (h *taskHub) route(plan string, n plansvc.Notice) {
 	to := plan
 	switch {
 	case n.To == plansvc.ToSession:
-	case strings.HasPrefix(n.To, plansvc.ToTask):
-		to = strings.TrimPrefix(n.To, plansvc.ToTask)
-		n.Plan, n.Step = h.noticePlan(to), tasksvc.TaskStep
+	case strings.HasPrefix(n.To, plansvc.ToOwner):
+		to = strings.TrimPrefix(n.To, plansvc.ToOwner)
+		n.Plan, n.Step = h.noticePlan(to), plansvc.DelegatedStep
 		if n.Event == "contract changed" {
-			n.Body = append(n.Body, "Step "+tasksvc.TaskStep+" of your plan is that step's task: this is its contract now. Work to it, and bring your step in line with it.")
+			n.Body = append(n.Body, "Step "+plansvc.DelegatedStep+" of your plan, its root, is that step: this is its contract now. Work to it, and bring your step in line with it.")
 		}
 	default:
 		return // a child: dun's engine has them, this host none
@@ -606,7 +618,7 @@ func (h *taskHub) noticePlan(id string) string {
 // plan a session edits from.
 func (h *taskHub) noticeWho(by string) string {
 	switch by {
-	case tasksvc.Person:
+	case plansvc.Person:
 		return "you"
 	case "":
 		return "dun"
@@ -614,7 +626,7 @@ func (h *taskHub) noticeWho(by string) string {
 	return h.noticePlan(by)
 }
 
-// Tell delivers notice n to plan to's session (tasksvc.Waker, and the
+// Tell delivers notice n to plan to's session (plansvc.Waker, and the
 // plans' own notices): one that needs action wakes it — at once when it
 // is idle, at its turn's end when it is busy; one that does not rides its
 // next prompt and starts none. What waits is one message when it goes.
@@ -670,16 +682,16 @@ func (h *taskHub) noticesFor(agent, sid string) string {
 	return text
 }
 
-// delegate makes step n of plan's task (its delegate: task line): a task
-// of n's title, done when and body, owned by its agent (else the
-// caller's) in its folder, with its budget.
+// delegate hands step n of plan to a new owner (its delegate: spawn
+// line): a plan of n's title, done when and body, whose root is the step,
+// owned by its agent (else the caller's) in its folder, with its budget.
 func (h *taskHub) delegate(ctx context.Context, plan string, n taskgraph.Node) (string, string, error) {
-	id, _, err := h.createTask(ctx, plan, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: n.Title, DoneWhen: n.DoneWhen, Context: n.Details},
+	id, _, err := h.delegateSpawn(ctx, plan, plansvc.DelegateOpts{Title: n.Title, DoneWhen: n.DoneWhen, Body: n.Details,
 		Agent: planfile.DelegateAgent(&n), Folder: planfile.Meta(&n, planfile.MetaFolder), Budget: planfile.Meta(&n, planfile.MetaBudget)})
 	if err != nil {
 		return "", "", err
 	}
-	return id, tasksvc.TaskRef(id), nil
+	return id, plansvc.DelegatedRef(id), nil
 }
 
 // ── owners ─────────────────────────────────────────────────────────────
@@ -718,17 +730,17 @@ func (h *taskHub) update(id string, f func(o *gwOwner)) bool {
 }
 
 // OwnersNow is every owner as the gateway holds its session now
-// (tasksvc.Feed).
-func (h *taskHub) OwnersNow() []tasksvc.OwnerNow {
+// (plansvc.Feed).
+func (h *taskHub) OwnersNow() []plansvc.OwnerNow {
 	h.mu.Lock()
 	var all []gwOwner
 	for _, o := range h.owners {
 		all = append(all, *o)
 	}
 	h.mu.Unlock()
-	var out []tasksvc.OwnerNow
+	var out []plansvc.OwnerNow
 	for _, o := range all {
-		n := tasksvc.OwnerNow{ID: o.ID, Folder: filepath.Clean(o.Folder), Paused: o.Paused != ""}
+		n := plansvc.OwnerNow{ID: o.ID, Folder: filepath.Clean(o.Folder), Paused: o.Paused != ""}
 		live, busy := false, false
 		if a := h.s.agent(o.Agent); a != nil && o.SID != "" {
 			a.mu.Lock()
@@ -749,7 +761,7 @@ func (h *taskHub) OwnersNow() []tasksvc.OwnerNow {
 }
 
 // StartOwner starts owner id's session on its running slot and sends what
-// waited for it (tasksvc.Engines): a new session of its agent in its
+// waited for it (plansvc.Engines): a new session of its agent in its
 // folder the first time, else its session, woken or brought back.
 func (h *taskHub) StartOwner(id string) error {
 	o := h.owner(id)
@@ -792,7 +804,7 @@ func (h *taskHub) StartOwner(id string) error {
 }
 
 // StopOwner stops owner id's session's process to give its slot back
-// (tasksvc.Engines): the session sleeps, and its next prompt wakes it. A
+// (plansvc.Engines): the session sleeps, and its next prompt wakes it. A
 // session on a shared process cannot be stopped alone: it gives the slot
 // back as it is.
 func (h *taskHub) StopOwner(id, why string) {
@@ -842,7 +854,7 @@ func (h *taskHub) released(id string) {
 
 // ── delivery: the Writer and the Waker ────────────────────────────────
 
-// WriteCommands delivers cmds to plan id's session (tasksvc.Writer): the
+// WriteCommands delivers cmds to plan id's session (plansvc.Writer): the
 // controls dun's engine takes are done here, on the gateway's plan; the
 // messages go as one prompt. An owner without its running slot, or
 // paused, has the prompt queued until it has one.
@@ -911,7 +923,7 @@ func (h *taskHub) WriteCommands(id string, cmds ...proto.Command) error {
 // words, and adds to an owner's kickoff where its plan is.
 func (h *taskHub) translate(id, text string) string {
 	out := plansvc.FileWords.Replace(text)
-	if tasksvc.IsKickoff(text) {
+	if plansvc.IsKickoff(text) {
 		p := h.ensureFile(id)
 		out = strings.ReplaceAll(out, "plan.md", p)
 		out += "\n\nYour plan is the file " + p + ": read its contents block first, then the sections you need by their lines, and edit it with your own tools. " +
@@ -920,7 +932,7 @@ func (h *taskHub) translate(id, text string) string {
 	return out
 }
 
-// setUntil is an owner's turn bound: "plan turns N" (tasksvc.OwnerUntil)
+// setUntil is an owner's turn bound: "plan turns N" (plansvc.OwnerUntil)
 // on, "off" off.
 func (h *taskHub) setUntil(id, action string) {
 	n := 0
@@ -1142,30 +1154,16 @@ func (h *taskHub) wakeWithErrors(agent, sid string) {
 	}()
 }
 
-// ── the task tools' host (tasksvc.TaskHost) ───────────────────────────
+// ── delegated steps' owners ─────────────────────────────────────────
 
-// CreateTask makes a task: a one-goal plan owned by a new session of an
-// agent of this gateway's (o.Agent, else the caller's) in o.Folder (else
-// the caller's), queued for a running slot. caller is the calling
-// session's plan id ("<agent>:<session>").
-func (h *taskHub) CreateTask(ctx context.Context, caller string, o tasksvc.CreateOpts) (string, error) {
-	id, out, err := h.createTask(ctx, caller, o)
-	if err != nil {
-		return "", err
-	}
-	if f := strings.TrimSpace(o.For); f != "" {
-		if _, err := h.service(caller).Verbs(caller, caller, "needs").NeedsOn(ctx, f, []string{tasksvc.TaskRef(id)}); err != nil {
-			return out, fmt.Errorf("task create: the task %s is made, but step %s does not need it: %w", id, f, err)
-		}
-		out += " Step " + f + " needs it (" + tasksvc.TaskRef(id) + "): you are woken when it is done."
-	}
-	return out, nil
-}
-
-// createTask is CreateTask but for its for: the task's id and the answer.
-func (h *taskHub) createTask(ctx context.Context, caller string, o tasksvc.CreateOpts) (string, string, error) {
+// delegateSpawn makes a delegated step's owner: a new session of an agent
+// of this gateway's (o.Agent, else the caller's) in o.Folder (else the
+// caller's), queued for a running slot, owning the step as a plan of its
+// own. caller is the delegating session's plan id ("<agent>:<session>").
+// It returns the owner's id and the answer.
+func (h *taskHub) delegateSpawn(ctx context.Context, caller string, o plansvc.DelegateOpts) (string, string, error) {
 	if !h.enabled() {
-		return "", "", errors.New("task create: this gateway keeps no tasks (it has no home)")
+		return "", "", errors.New("delegate: this gateway keeps no plan owners (it has no home)")
 	}
 	cagent, _, _ := h.sessionOf(caller)
 	agent := strings.TrimSpace(o.Agent)
@@ -1174,40 +1172,40 @@ func (h *taskHub) createTask(ctx context.Context, caller string, o tasksvc.Creat
 	}
 	a := h.s.agent(agent)
 	if a == nil {
-		return "", "", fmt.Errorf("task create: agent %q is not one of this host's (%s)", agent, strings.Join(h.agentNames(), ", "))
+		return "", "", fmt.Errorf("delegate: agent %q is not one of this host's (%s)", agent, strings.Join(h.agentNames(), ", "))
 	}
 	a.mu.Lock()
 	dun := a.isDun()
 	a.mu.Unlock()
 	if dun {
-		return "", "", errors.New("task create: a dun owner is dund's: from a dun session, `dunctl task create` makes one, with dun's own plan tools")
+		return "", "", errors.New("delegate: a dun owner is dund's: a dun session's own plan file delegates to one")
 	}
 	folder := strings.TrimSpace(o.Folder)
 	if folder == "" {
 		folder = h.folder(caller)
 	}
 	if !filepath.IsAbs(folder) {
-		return "", "", fmt.Errorf("task create: folder %q: an absolute folder on this host", folder)
+		return "", "", fmt.Errorf("delegate: folder %q: an absolute folder on this host", folder)
 	}
 	if st, err := os.Stat(folder); err != nil || !st.IsDir() {
-		return "", "", fmt.Errorf("task create: folder %s is not a folder on this host", folder)
+		return "", "", fmt.Errorf("delegate: folder %s is not a folder on this host", folder)
 	}
 	folder = filepath.Clean(folder)
 	if o.Worktree {
-		return "", "", errors.New("task create: worktree: a git worktree of its own is dun's (--worktree); dun-acp's owners work in their folder")
+		return "", "", errors.New("delegate: worktree: a git worktree of its own is dun's (--worktree); dun-acp's owners work in their folder")
 	}
-	text, err := tasksvc.TaskPlan(o.TaskSpec)
+	text, err := plansvc.DelegatedPlan(o.Title, o.DoneWhen, o.Body)
 	if err != nil {
 		return "", "", err
 	}
-	limit, err := tasksvc.ParseBudget(o.Budget)
+	limit, err := plansvc.ParseBudget(o.Budget)
 	if err != nil {
-		return "", "", fmt.Errorf("task create: %w", err)
+		return "", "", fmt.Errorf("delegate: %w", err)
 	}
 	_, def := h.knobs()
-	budget := tasksvc.NewBudget(def)
+	budget := plansvc.NewBudget(def)
 	if limit != nil {
-		budget = tasksvc.NewBudget(*limit)
+		budget = plansvc.NewBudget(*limit)
 	}
 	var notes []string
 	if strings.TrimSpace(o.Model) != "" {
@@ -1219,24 +1217,24 @@ func (h *taskHub) createTask(ctx context.Context, caller string, o tasksvc.Creat
 	title := strings.Join(strings.Fields(o.Title), " ")
 	h.mu.Lock()
 	h.next++
-	id := "task-" + strconv.Itoa(h.next)
-	h.owners[id] = &gwOwner{ID: id, Agent: agent, Folder: folder, By: tasksvc.Person, Task: tasksvc.TaskStep, Title: title,
+	id := ownerPrefix + strconv.Itoa(h.next)
+	h.owners[id] = &gwOwner{ID: id, Agent: agent, Folder: folder, By: plansvc.Person, Root: plansvc.DelegatedStep, Title: title,
 		Created: time.Now().UTC().Format(time.RFC3339), Budget: budget}
 	h.saveLocked()
 	h.mu.Unlock()
-	cmds := tasksvc.StartCommands(tasksvc.OwnerControl{By: tasksvc.Person, Task: tasksvc.TaskStep}, text, tasksvc.OwnerUntil(1))
+	cmds := plansvc.StartCommands(plansvc.OwnerControl{By: plansvc.Person, Root: plansvc.DelegatedStep}, text, plansvc.OwnerUntil(1))
 	if err := h.WriteCommands(id, cmds...); err != nil {
 		h.mu.Lock()
 		delete(h.owners, id)
 		h.saveLocked()
 		h.mu.Unlock()
-		return "", "", fmt.Errorf("task create: %w", err)
+		return "", "", fmt.Errorf("delegate: %w", err)
 	}
 	h.ensureFile(id)
 	h.q.Kick()
-	note := strings.TrimSpace(strings.Join(append([]string{h.q.WaitNote(id, folder), tasksvc.BudgetNote(budget.Limit)}, notes...), " "))
-	out := fmt.Sprintf("Created the task %q (%s): a new %s session in %s owns it, and works until its plan is done. "+
-		"It is done only when its done-when passes (with no command, the person approves the account). Its plan and asks show in the desk's Plans and Asks.",
+	note := strings.TrimSpace(strings.Join(append([]string{h.q.WaitNote(id, folder), plansvc.BudgetNote(budget.Limit)}, notes...), " "))
+	out := fmt.Sprintf("Delegated %q (%s): a new %s session in %s owns it, and works until its plan is done. "+
+		"Its root closes only when its done-when passes (with no command, the person approves the account). Its plan and asks show in the desk's Plans and Asks.",
 		title, id, agent, folder)
 	if note != "" {
 		out += " " + note
@@ -1244,19 +1242,9 @@ func (h *taskHub) createTask(ctx context.Context, caller string, o tasksvc.Creat
 	return id, out, nil
 }
 
-// ListTasks is the gateway's open plans and asks.
-func (h *taskHub) ListTasks(context.Context, string) (proto.PlanListing, error) {
-	return h.listing(), nil
-}
-
-// AnswerTask answers one of the gateway's asks.
-func (h *taskHub) AnswerTask(_ context.Context, _ string, p proto.PlanAnswer) (proto.PlanAnswered, error) {
-	return h.answer(p)
-}
-
 // view is plan id as the asks see it.
-func (h *taskHub) view(id string) tasksvc.PlanView {
-	v := tasksvc.PlanView{Mine: true}
+func (h *taskHub) view(id string) plansvc.PlanView {
+	v := plansvc.PlanView{Mine: true}
 	if o := h.owner(id); o != nil {
 		v.Known, v.Paused = true, o.Paused
 	}
@@ -1271,7 +1259,7 @@ func (h *taskHub) view(id string) tasksvc.PlanView {
 
 // prune drops the asks that no longer wait on the person.
 func (h *taskHub) prune() {
-	h.asks.Drop(func(r tasksvc.Rec) bool { return !tasksvc.StillOpen(r, h.view(r.Session)) })
+	h.asks.Drop(func(r plansvc.Rec) bool { return !plansvc.StillOpen(r, h.view(r.Session)) })
 }
 
 // hasAsk reports whether ask id is the gateway's (not dund's).
@@ -1283,29 +1271,29 @@ func (h *taskHub) hasAsk(id string) bool {
 	return ok
 }
 
-// answer delivers the person's answer to ask p.ID (tasksvc.Asks.Answer);
+// answer delivers the person's answer to ask p.ID (plansvc.Asks.Answer);
 // a budget ask's is the gateway's to act on.
 func (h *taskHub) answer(p proto.PlanAnswer) (proto.PlanAnswered, error) {
 	if !h.enabled() {
-		return proto.PlanAnswered{}, tasksvc.ErrNoAsk
+		return proto.PlanAnswered{}, plansvc.ErrNoAsk
 	}
 	h.prune()
 	r, ok := h.asks.Get("", p.ID)
 	if !ok {
-		return proto.PlanAnswered{}, tasksvc.ErrNoAsk
+		return proto.PlanAnswered{}, plansvc.ErrNoAsk
 	}
 	if r.Budget {
 		return h.budgetAnswer(r, p)
 	}
-	return h.asks.Answer("", r, p, tasksvc.AnswerTo{Writer: h, PlanDir: h.planDir})
+	return h.asks.Answer("", r, p, plansvc.AnswerTo{Writer: h, PlanDir: h.planDir})
 }
 
 // budgetAnswer applies the person's choice on a paused plan: stopped, it
 // does no more work; else it goes on, told so.
-func (h *taskHub) budgetAnswer(r tasksvc.Rec, p proto.PlanAnswer) (proto.PlanAnswered, error) {
+func (h *taskHub) budgetAnswer(r plansvc.Rec, p proto.PlanAnswer) (proto.PlanAnswered, error) {
 	o := h.owner(r.Session)
 	if o == nil {
-		return proto.PlanAnswered{}, tasksvc.ErrNoAsk
+		return proto.PlanAnswered{}, plansvc.ErrNoAsk
 	}
 	if p.Dry {
 		sent, err := o.Budget.DryAnswer(p.Choice)
@@ -1315,9 +1303,9 @@ func (h *taskHub) budgetAnswer(r tasksvc.Rec, p proto.PlanAnswer) (proto.PlanAns
 		return proto.PlanAnswered{}, err
 	}
 	if _, ok := h.asks.Take("", r.ID); !ok {
-		return proto.PlanAnswered{}, tasksvc.ErrNoAsk
+		return proto.PlanAnswered{}, plansvc.ErrNoAsk
 	}
-	var out tasksvc.BudgetOutcome
+	var out plansvc.BudgetOutcome
 	h.update(o.ID, func(x *gwOwner) {
 		out, _ = x.Budget.Answer(p.Choice)
 		if out.Stop {
@@ -1332,7 +1320,7 @@ func (h *taskHub) budgetAnswer(r tasksvc.Rec, p proto.PlanAnswer) (proto.PlanAns
 	if g := h.view(o.ID).Graph; g != nil {
 		steps = len(g.Nodes)
 	}
-	h.setUntil(o.ID, tasksvc.OwnerUntil(steps))
+	h.setUntil(o.ID, plansvc.OwnerUntil(steps))
 	if err := h.deliver(context.Background(), o.ID, []string{out.Message}); err != nil {
 		h.asks.Restore(r)
 		return proto.PlanAnswered{}, fmt.Errorf("the answer did not reach %s (kept, answer again): %w", o.ID, err)
@@ -1341,63 +1329,62 @@ func (h *taskHub) budgetAnswer(r tasksvc.Rec, p proto.PlanAnswer) (proto.PlanAns
 }
 
 // listing is every open plan the gateway keeps, and the open asks
-// (proto.PlanListing, as dund's plan_list): a plan with a step not closed.
+// (proto.PlanListing, as dund's plan_list): plansvc.Listing over the
+// gateway's side (gwListing).
 func (h *taskHub) listing() proto.PlanListing {
-	out := proto.PlanListing{Plans: []proto.OpenPlan{}, Asks: []proto.StepAsk{}}
 	if !h.enabled() {
-		return out
+		return proto.PlanListing{Plans: []proto.OpenPlan{}, Asks: []proto.StepAsk{}}
 	}
 	h.prune()
-	byStep := map[string]map[string]string{}
-	for _, r := range h.asks.All() {
-		if byStep[r.Session] == nil {
-			byStep[r.Session] = map[string]string{}
-		}
-		byStep[r.Session][r.Step] = r.Kind
-		out.Asks = append(out.Asks, h.asks.Shown(r))
-	}
+	return plansvc.Listing(gwListing{h})
+}
+
+// gwListing is the gateway's side of a listing (plansvc.ListingSource):
+// the plans its store keeps whose sessions can still be opened, their
+// owners' runs, its asks, and its sessions' loops.
+type gwListing struct{ h *taskHub }
+
+var _ plansvc.ListingSource = (*gwListing)(nil)
+
+func (l gwListing) ListedPlans() []plansvc.ListedPlan {
+	h := l.h
+	var out []plansvc.ListedPlan
 	for _, id := range h.planIDs() {
 		d, err := h.store.Load(context.Background(), id)
-		if err != nil || len(d.Graph.Nodes) == 0 {
-			continue
-		}
-		if !h.live(id) {
+		if err != nil || len(d.Graph.Nodes) == 0 || !h.live(id) {
 			continue // its session is closed, or its log pruned
 		}
-		g := d.Graph
-		op := proto.OpenPlan{Session: id, Workspace: h.folder(id), Goal: g.Goal, Total: len(g.Nodes), Asks: len(byStep[id])}
+		lp := plansvc.ListedPlan{Session: id, Workspace: h.folder(id), Graph: d.Graph}
 		if st, err := os.Stat(h.planFile(id)); err == nil {
-			op.At = st.ModTime().UTC().Format(time.RFC3339)
+			lp.At = st.ModTime()
 		}
 		if o := h.owner(id); o != nil {
-			op.Name, op.SpawnedBy = o.Title, o.By
-			b := o.Budget
-			op.Paused, op.Budget, op.SpendUnknown = b.Paused, b.Limit, b.SpendUnknown
-			if b.Spent != nil {
-				v := *b.Spent
-				op.Spend = &v
-			}
-			op.Queued = op.Paused == "" && h.q.Queued(id)
+			lp.Name, lp.SpawnedBy = o.Title, o.By
+			lp.Owner, lp.Budget, lp.Queued = true, o.Budget, h.q.Queued(id)
 		}
-		for _, n := range g.Nodes {
-			if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
-				op.Closed++
-			}
-			st := proto.OpenPlanStep{ID: n.ID, Title: n.Title, Status: stepWord(n.Status), Needs: slices.Clone(n.Needs), Ask: byStep[id][n.ID],
-				DoneWhen: n.DoneWhen, Body: n.Details, Files: planfile.Files(n), Result: n.Result}
-			if n.Status == taskgraph.Blocked {
-				st.BlockedBy, st.ReadyWhen, st.Reason = planfile.BlockedBy(n), planfile.ReadyWhen(n), n.Why
-			}
-			op.Steps = append(op.Steps, st)
-		}
-		if op.Closed == op.Total {
-			continue
-		}
-		out.Plans = append(out.Plans, op)
+		out = append(out, lp)
 	}
-	sort.SliceStable(out.Plans, func(i, j int) bool { return out.Plans[i].At > out.Plans[j].At })
-	sort.SliceStable(out.Asks, func(i, j int) bool { return out.Asks[i].At > out.Asks[j].At })
 	return out
+}
+
+func (l gwListing) ListedAsks() []proto.StepAsk {
+	var out []proto.StepAsk
+	for _, r := range l.h.asks.All() {
+		out = append(out, l.h.asks.Shown(r))
+	}
+	return out
+}
+
+func (l gwListing) ScheduledIdle(id string) bool { return l.h.scheduledIdle(id) }
+
+// scheduledIdle reports whether plan id's session has a loop (dun_loop)
+// and is not in a turn: a tracked step it works waits on the loop then.
+func (h *taskHub) scheduledIdle(id string) bool {
+	agent, sid, ok := h.sessionOf(id)
+	if !ok || h.s.loops == nil || h.s.loops.info(agent, sid) == nil {
+		return false
+	}
+	return !h.turning(id)
 }
 
 // live reports whether plan id's session can still be opened: an owner's
@@ -1410,21 +1397,6 @@ func (h *taskHub) live(id string) bool {
 	agent, sid, ok := h.sessionOf(id)
 	a := h.s.agent(agent)
 	return ok && a != nil && (a.holds(sid) || a.logs != nil && a.logs.exists(sid))
-}
-
-// stepWord is a step's status as the clients name it.
-func stepWord(st taskgraph.Status) string {
-	switch st {
-	case taskgraph.Doing:
-		return "doing"
-	case taskgraph.Done:
-		return "done"
-	case taskgraph.Blocked:
-		return "blocked"
-	case taskgraph.Dropped:
-		return "dropped"
-	}
-	return "todo"
 }
 
 // opener is plan id's session as the desk opens it: the owner's agent and
