@@ -196,7 +196,7 @@ type outboxRow struct {
 // it reaches itself.
 func (s *Server) ungated(p planSession, gateways bool) []string {
 	if !s.sessionOutbox(p.Agent, p.SessionID) {
-		return []string{"the outbox is off for this session: no publish gate checks its calls"}
+		return []string{"this session's calls: its outbox is off"}
 	}
 	a := s.agent(p.Agent)
 	if a == nil || a.isDun() {
