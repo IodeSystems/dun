@@ -1123,7 +1123,9 @@ type Delivered struct {
 // Phase: idle (no turn), working, waiting_answer (Ask or Mount is open),
 // interrupting (an interrupt reached the turn; its done ends it), retrying
 // (Retry is the provider wait; Discard: the round's streamed text is thrown
-// away and streams again). Since is when the turn began (Unix ms), 0 idle.
+// away and streams again), waiting_other (the turn ended on the session's
+// own waiting_on_other signal). Since is when the turn began (Unix ms),
+// 0 idle.
 // Tool and CallID are the call running now. Queued is every message waiting
 // for the model, oldest first, with its text, so a client that arrives late
 // shows them. The engine sends it; dund sends idle when the engine stops or
@@ -1147,7 +1149,25 @@ type TurnState struct {
 	// engine waits for the network to continue it (harness netwait.go).
 	// Clients show "waiting for network · since 14:02 · next try 30s".
 	NetWait *NetWait `json:"net_wait,omitempty"`
+	// Signaled is the state the session signaled this turn through the
+	// built-in interactivity tool (ToolSignalState): SignalDone or
+	// SignalWaitingOther; the empty string when the turn ended without
+	// the model signaling. The idle decision keys on it rather than on the bare
+	// finish_reason: a turn that ends on a stop with waiting_on_other
+	// signaled does not go idle — its phase is PhaseWaitingOther until
+	// the next turn.
+	Signaled string `json:"signaled,omitempty"`
 }
+
+// The built-in interactivity tool and the states it signals. The model
+// calls the tool to declare how its turn ends; dun records the state
+// (harness signal.go, TurnState.Signaled) and the idle decision keys on
+// it instead of on the bare finish_reason.
+const (
+	ToolSignalState    = "signal_state"
+	SignalDone         = "done"
+	SignalWaitingOther = "waiting_on_other"
+)
 
 // NetWait is the wait for the network: since when it is down and when the
 // next probe is (Unix ms). The person's message ends it.
@@ -1163,6 +1183,11 @@ const (
 	PhaseWaitingAnswer = "waiting_answer"
 	PhaseInterrupting  = "interrupting"
 	PhaseRetrying      = "retrying"
+	// PhaseWaitingOther: the turn ended on the model's own signal that it
+	// waits on something else (Signaled, SignalWaitingOther), not on a
+	// bare stop. The session is not idle: the phase stays out of idle
+	// until the next turn begins.
+	PhaseWaitingOther = "waiting_other"
 )
 
 // QueuedMsg is a message waiting for the running turn.

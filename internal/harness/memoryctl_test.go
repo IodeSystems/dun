@@ -29,7 +29,7 @@ func memHarness(t *testing.T) (*Harness, *fakeRag, string) {
 // nothing of it.
 func TestMemory_OnWithARagLinkOnly(t *testing.T) {
 	h, _, _ := memHarness(t)
-	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,write" {
+	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,signal_state,write" {
 		t.Fatalf("tools: %s", got)
 	}
 	if !h.Remembering() || h.strategyStore() == nil || h.docsPrep == nil {

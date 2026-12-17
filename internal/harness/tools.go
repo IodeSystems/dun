@@ -16,10 +16,13 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	filetools "github.com/iodesystems/agentkit/files"
 	"github.com/iodesystems/agentkit/llm"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // The tool set (docs/sessions.md "Tools"): bash (exec), read
-// (file_read) and write, nothing else. Built once, at the session's start,
+// (file_read), write and the built-in interactivity tool (signal_state,
+// signal.go), nothing else. Built once, at the session's start,
 // and never changed: the MCP servers' tools are not in it (bash reaches
 // them through mcpx, mcpctl.go), so nothing joins or leaves, and there is
 // no toolSetDelta aside; a server's change is a notice (mCPAnnounce).
@@ -211,9 +214,16 @@ func (h *Harness) rebuild() {
 		wd := nodeWriteDef(writeDef())
 		defs, inner = append(defs, wd), append(inner, wd)
 	}
+	// The built-in interactivity tool (signal.go): the model signals the
+	// state its turn ends in. It needs no file tools, so it joins the set
+	// whatever ft is.
+	sd := signalDef()
+	defs, inner = append(defs, sd), append(inner, sd)
 	builtin := slices.Clone(defs)
 	mcpDefs := mcpToolDefs(mcpTools)
 	defs, inner = append(defs, mcpDefs...), append(inner, mcpDefs...)
+	// The interactivity tool records what the session signals (signal.go).
+	dispatch = withSignal(dispatch, h)
 	dispatch = withWatch(dispatch, h) // the plan file's check, the step-up's count
 	dispatch = withCap(dispatch, h)
 	dispatch = withLiftedQueue(dispatch, h) // notices ride the next result (queue.go)
@@ -317,6 +327,8 @@ func withNames(inner agent.ToolDispatcher, h *Harness, direct map[string]bool) a
 		switch {
 		case ok:
 			tc.Function.Name = n
+		case tc.Function.Name == proto.ToolSignalState:
+			// The interactivity tool runs under its own name.
 		case tc.Function.Name != toolWrite:
 			// dun's own names (exec, file_edit, …) are not dun's tools.
 			return llm.TextResult(noTool(tc.Function.Name, direct)), nil

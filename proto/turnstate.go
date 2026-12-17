@@ -27,7 +27,16 @@ func StepTurnState(st *TurnState, payload any, now time.Time) {
 	switch p := payload.(type) {
 	case *Turn:
 		working()
+		st.Signaled = "" // the last turn's signal is spent
 	case *Done, *Error:
+		// The idle decision keys on the state the session signaled
+		// (signal_state), not on the bare stop: a turn that ends on a
+		// stop with waiting_on_other signaled does not report the
+		// session idle — its phase is PhaseWaitingOther.
+		if d, ok := p.(*Done); ok && d.Reason == "" && st.Signaled == SignalWaitingOther {
+			st.Phase = PhaseWaitingOther
+			break
+		}
 		idle()
 	case *Ask:
 		asking()
@@ -65,6 +74,14 @@ func StepTurnState(st *TurnState, payload any, now time.Time) {
 			working()
 		}
 		st.Tool, st.CallID = p.Tool, p.CallID
+		// The interactivity tool's call carries the state the session
+		// signals: the turn state records it (TurnState.Signaled), and
+		// the done above keys on it.
+		if p.Tool == ToolSignalState {
+			if s, _ := p.Args["state"].(string); s == SignalDone || s == SignalWaitingOther {
+				st.Signaled = s
+			}
+		}
 	case *ToolResult:
 		st.Tool, st.CallID = "", ""
 	case *Token, *Reasoning:
