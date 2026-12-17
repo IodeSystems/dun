@@ -248,7 +248,8 @@ var ErrNotPrimary = errors.New("the system's split key is held by another host: 
 
 // Serve serves keypart's route (relative to its mount: /begin,
 // /draft/begin, …) for the device peer, at origin. GET /history is dun's
-// own: this host's Records, newest first.
+// own: this host's Records, newest first, whether it is the primary, and
+// the system's split key (hosttrust.SplitSetting) when it has one.
 func (s *Service) Serve(ctx context.Context, peer []byte, origin, method, route string, body []byte) (int, any) {
 	who, err := s.Person(peer, origin)
 	if err != nil {
@@ -259,7 +260,11 @@ func (s *Service) Serve(ctx context.Context, peer []byte, origin, method, route 
 		if err != nil {
 			return http.StatusInternalServerError, keypart.ErrorOut{Code: "internal", Error: err.Error()}
 		}
-		return http.StatusOK, map[string]any{"history": rs, "primary": s.Primary(), "host": s.me}
+		out := map[string]any{"history": rs, "primary": s.Primary(), "host": s.me}
+		if k := Setting(s.h); k != nil {
+			out["split"] = k // the system's split key and its primary host
+		}
+		return http.StatusOK, out
 	}
 	if !s.Primary() && route != "/keys" {
 		return http.StatusConflict, map[string]string{"code": "not_primary", "error": ErrNotPrimary.Error(), "primary": Setting(s.h).Host}

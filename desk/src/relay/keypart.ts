@@ -11,7 +11,7 @@
 // hashes WebCrypto's.
 
 import { ed25519, ed25519_FROST as F } from "@noble/curves/ed25519.js";
-import { b64, b64url, concat, equal, fromB64, fromB64url, own, random, sha256, utf8, type Bytes } from "./bytes";
+import { b64, b64url, concat, equal, fromB64, fromB64url, hkdf, own, random, sha256, utf8, type Bytes } from "./bytes";
 
 /** The challenge's domain (keypart's ceremony.go). */
 const DOMAIN = "agentkit keypart v1\x00";
@@ -222,10 +222,15 @@ export interface KPRecord {
  * copy), verifying round 1's signature before round 2 of a sign. The part
  * is zeroed when done.
  */
-export async function finish(call: KPCall, out: BeginOut, getPart: (u: { wrap?: Bytes; prf?: Bytes }) => Promise<Part>, opts: { prf?: boolean } = {}): Promise<RoundOut> {
-  const t = await tap(out, opts.prf);
+export async function finish(
+  call: KPCall,
+  out: BeginOut,
+  getPart: (u: { wrap?: Bytes; wrapNew?: boolean; prf?: Bytes; cred: string }) => Promise<Part>,
+  opts: { prf?: boolean; tap?: typeof tap } = {},
+): Promise<RoundOut> {
+  const t = await (opts.tap ?? tap)(out, opts.prf);
   const u = await call("/unlock", { ceremony: out.ceremony, assertion: t.assertion });
-  const part = await getPart({ wrap: u.wrap ? fromB64(u.wrap) : undefined, prf: t.prf });
+  const part = await getPart({ wrap: u.wrap ? fromB64(u.wrap) : undefined, wrapNew: !!u.wrap_new, prf: t.prf, cred: t.assertion.rawId });
   try {
     checkPart(part, out.public);
     let msg = fromB64(out.message);
@@ -243,4 +248,107 @@ export async function finish(call: KPCall, out: BeginOut, getPart: (u: { wrap?: 
   } finally {
     part.share.fill(0);
   }
+}
+
+// ── part 2 kept on this device, sealed (keypart's device.go = trust's
+// device.mjs v1, mode "prf"): key = HKDF-SHA256(PRF output ‖ the host's
+// wrap), AES-256-GCM, binding v, mode, key, part and credential in the
+// HKDF info and the AAD. The copy alone, the passkey alone or the host
+// alone opens nothing. Mode "device" (no PRF) is not offered: a passkey
+// without PRF keeps part 2 in the person's password manager instead.
+
+const SEAL = "trust part 2 v1";
+
+/** keypart.DeviceRecord */
+export interface DeviceRecord {
+  v: 1;
+  mode: "prf" | "device";
+  key: string; // the minisign key ID
+  part: number;
+  cred: string; // the passkey's credential id, base64url
+  product: string;
+  created: string;
+  iv: string;
+  iv2?: string;
+  ct: string;
+}
+
+const sealAAD = (r: DeviceRecord) => utf8(JSON.stringify(["trust part 2", { v: r.v, mode: r.mode, key: r.key, part: r.part, cred: r.cred }]));
+const sealInfo = (r: DeviceRecord) => utf8(`${SEAL} ${r.mode} key=${r.key} part=${r.part} cred=${r.cred}`);
+
+async function sealKey(r: DeviceRecord, prf: Uint8Array, wrap: Uint8Array): Promise<CryptoKey> {
+  if (prf.length < 32) throw new Error("the passkey gave no PRF output");
+  if (wrap.length < 32) throw new Error("the host released no wrap");
+  const ikm = concat(prf, wrap);
+  try {
+    const raw = await hkdf(ikm, utf8(SEAL), sealInfo(r), 32);
+    const k = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+    raw.fill(0);
+    return k;
+  } finally {
+    ikm.fill(0);
+  }
+}
+
+/** Seals part (its key's minisign ID) under the passkey's PRF output and the host's wrap. */
+export async function sealPart(part: Part, minisign: string, cred: string, prf: Uint8Array, wrap: Uint8Array, product = "", now = new Date(), iv: Uint8Array = random(12)): Promise<DeviceRecord> {
+  const r: DeviceRecord = { v: 1, mode: "prf", key: minisign, part: part.n, cred, product, created: now.toISOString(), iv: "", ct: "" };
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: own(iv), additionalData: sealAAD(r) }, await sealKey(r, prf, wrap), own(part.share));
+  r.iv = b64(iv);
+  r.ct = b64(new Uint8Array(ct));
+  return r;
+}
+
+/** Opens a sealed record (mode prf): the part, for one round. */
+export async function openPart(r: DeviceRecord, prf: Uint8Array, wrap: Uint8Array): Promise<Part> {
+  if (r.v !== 1 || r.mode !== "prf" || (r.part !== 2 && r.part !== 3)) throw new Error("this device's copy of the part is in a form the desk does not open: forget it and keep it again");
+  try {
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(r.iv), additionalData: sealAAD(r) }, await sealKey(r, prf, wrap), fromB64(r.ct));
+    return { n: r.part, share: new Uint8Array(pt) };
+  } catch (e) {
+    if (/no PRF|no wrap/.test((e as Error).message)) throw e;
+    throw new Error(`this device's copy of part ${r.part} (key ${r.key}) does not open: another passkey, or the host forgot its wrap. Forget it here and fill the part from your backup`);
+  }
+}
+
+const KEPT = "dun.keypart.part.";
+
+/** This device's sealed copy for key minisign (null: none). */
+export function keptPart(minisign: string): DeviceRecord | null {
+  try {
+    return JSON.parse(localStorage.getItem(KEPT + minisign) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+export const keepPart = (r: DeviceRecord) => localStorage.setItem(KEPT + r.key, JSON.stringify(r));
+export const forgetPart = (minisign: string) => localStorage.removeItem(KEPT + minisign);
+
+// ── a part as text (keypart's WritePart = trust's trust-part-v1.): what
+// the person keeps part 3 as, in a password manager, a file, or on paper.
+
+const PART_PREFIX = "trust-part-v1.";
+
+export function partText(minisign: string, part: Part): string {
+  return PART_PREFIX + b64url(utf8(JSON.stringify({ v: 1, key: minisign, part: part.n, share: b64(part.share) })));
+}
+
+export function parsePart(text: string): { key: string; part: Part } {
+  const t = text.trim();
+  if (!t.startsWith(PART_PREFIX)) throw new Error("this is not a part of a split key (it starts trust-part-v1.)");
+  let j: any;
+  try {
+    j = JSON.parse(new TextDecoder().decode(fromB64url(t.slice(PART_PREFIX.length))));
+  } catch {
+    throw new Error("this part's text is damaged");
+  }
+  if (j?.v !== 1 || (j.part !== 2 && j.part !== 3) || typeof j.key !== "string" || typeof j.share !== "string") throw new Error("this part's text is damaged");
+  return { key: j.key, part: { n: j.part, share: fromB64(j.share) } };
+}
+
+/** The trust key ID of a split key's public package: "ed25519:" + hex(SHA-256(group)[:8]). */
+export async function keyIdOf(pub: PublicJSON): Promise<string> {
+  const h = await sha256(fromB64(pub.commitments[0]));
+  return "ed25519:" + Array.from(h.slice(0, 8), (x) => x.toString(16).padStart(2, "0")).join("");
 }

@@ -9,6 +9,7 @@
 // approve). Pure but the calls, so the window's words are tested.
 
 import type { KPRecord } from "../relay/keypart";
+import { approveWithSplit, type FlowDeps } from "../relay/keypartflow";
 import { gwFetch } from "../net";
 import { hostPath } from "../hosts";
 import { b64, fromB64, utf8 } from "../relay/bytes";
@@ -137,12 +138,9 @@ export function signedBytes(d: TrustDraft): Uint8Array {
   return out;
 }
 
-/** The device's half: its signature over the draft, sent with its key (the one the draft names); the run goes to root. */
+/** The device's half (a split key's draft is approveSplitRun's instead): its signature over the draft, sent with its key (the one the draft names); the run goes to root. */
 export async function approveRun(host: string, run: TrustRun, sign: (msg: Uint8Array) => Promise<{ pub: string; sig: Uint8Array }>): Promise<TrustRun> {
   if (!run.draft) throw new Error("this run has no draft to sign");
-  // A split key's draft is signed by its ceremony at the primary host
-  // (relay/keypart.ts), not by this device's key: root would refuse it.
-  if (run.draft.split) throw new Error("this run is signed by the system's split key, at its primary host: the desk does not run that ceremony yet");
   const { pub, sig } = await sign(signedBytes(run.draft));
   const body: Record<string, string> = { id: run.id, canon: run.draft.canon, sig: b64(sig) };
   if (pub) body.device = pub;
@@ -247,4 +245,32 @@ export function keypartLines(rs: KPRecord[]): { at: string; words: string; cerem
     if (w) out.push({ at: r.at, words: w, ceremony: r.ceremony });
   }
   return out;
+}
+
+/** Delivers the split key's signature over run's draft to its host, with the approving device; waits out the gossip that brings the primary's approval (409, a few tries). */
+export async function deliverSigned(host: string, run: TrustRun, sig: string, device: string, wait = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<TrustRun> {
+  if (!run.draft) throw new Error("this run has no draft to sign");
+  for (let i = 0; ; i++) {
+    try {
+      return (await call(host, "host/trust/approve", { id: run.id, canon: run.draft.canon, sig, device })) as TrustRun;
+    } catch (e) {
+      if (i >= 4 || !/no approval/.test((e as Error).message)) throw e;
+      await wait(1000 * (i + 1));
+    }
+  }
+}
+
+/**
+ * Approves a split-key run: its approval (approvalAsk) proposed at the
+ * primary, the draft's ceremony there with the proposal as its ref, one
+ * tap, the round, and the signature delivered to host (keypartflow.ts).
+ */
+export async function approveSplitRun(host: string, subject: string, run: TrustRun, deps: FlowDeps, device: string, askPart?: (minisign: string) => Promise<string>): Promise<TrustRun> {
+  if (!run.draft?.split) throw new Error("this run is not the split key's");
+  return approveWithSplit(deps, run.id, run.draft, approvalAsk(subject, run), (sig) => deliverSigned(host, run, sig, device), askPart);
+}
+
+/** The command that moves root runs here to the split key: root links again (shown, not run). */
+export function relinkCommand(person: string, user: string): string {
+  return `dun-acp trust scripts /tmp/dun-trust && sudo sh /tmp/dun-trust/trust-setup.sh --link-only --person ${person} --user ${user}`;
 }

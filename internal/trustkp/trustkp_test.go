@@ -308,8 +308,9 @@ func TestAnotherHostsSplitIsLearnedFromTheLog(t *testing.T) {
 	if st != http.StatusConflict || !strings.Contains(fmt.Sprint(out), "elsewhere") {
 		t.Fatalf("a ceremony here: %d %v", st, out)
 	}
-	if st, _ := f.s.Serve(context.Background(), f.dh, f.origin, http.MethodGet, "/history", nil); st != http.StatusOK {
-		t.Fatalf("history: %d", st)
+	st, h := f.s.Serve(context.Background(), f.dh, f.origin, http.MethodGet, "/history", nil)
+	if sp, _ := h.(map[string]any)["split"].(*hosttrust.SplitSetting); st != http.StatusOK || sp == nil || sp.Host != "elsewhere" {
+		t.Fatalf("history: %d %+v", st, h)
 	}
 	n := 0
 	for _, k := range f.s.Keys(trust.StaticKeys(nil), hosttrust.RunScope("box")).Signing() {

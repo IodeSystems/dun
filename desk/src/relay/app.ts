@@ -19,6 +19,7 @@ import * as calls from "./syscalls";
 import { SysError, type Answer, type Approval, type Approved, type HostLink, type SystemView, type Ticket } from "./syscalls";
 import { own as ownBy, scope, withSystem, type Scoped, type Sys } from "./sysscope";
 import { kpCall, type KPRecord } from "./keypart";
+import type { FlowDeps } from "./keypartflow";
 import { usePasskey } from "./passkey";
 import { isSealed, open as openSealed, seal, vaultKey } from "./vault";
 import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelCause, type TunnelPath, type TunnelState } from "./tunnel";
@@ -1026,6 +1027,8 @@ export async function withSys<R>(f: <S>(sys: Sys<S>, hosts: Scoped<S, HostLink>[
 
 /** A change on its way: drafted, checked, signed and proposed at a host; approve() sends the approval there. */
 export interface ChangeHandle {
+  /** The proposed change's hash (base64): what a split-key ceremony's ref names. */
+  hash: string;
   summary: string;
   needs: string[];
   /** The host it waits at: its name and mailbox. */
@@ -1064,6 +1067,7 @@ export async function startChange(ask: Ask, avoid?: string, only?: string): Prom
         continue;
       }
       return {
+        hash: p.hash,
         summary: p.summary,
         needs: p.needs,
         host: h.name,
@@ -1134,8 +1138,21 @@ export async function fetchHistory(): Promise<calls.HistoryItem[]> {
   });
 }
 
-/** The split key's events at host (its mailbox), and whether it is the primary (GET /_sys/keypart/history). */
-export async function keypartHistory(mailbox: string): Promise<{ history: KPRecord[]; primary: boolean; host: string }> {
+/** The split key's flows at the primary (its mailbox): keypart there, and a change proposed there (keypartflow.ts). */
+export function keypartAt(mailbox: string): FlowDeps {
+  return {
+    call: (route, body, method) =>
+      withSys(async (sys, hosts) => {
+        const h = hosts.find((x) => x.mailbox === mailbox);
+        if (!h) throw new Error("the primary host is not in this system");
+        return kpCall(ownBy(sys, h))(route, body, method);
+      }),
+    propose: async (ask) => ({ hash: (await startChange(ask, undefined, mailbox)).hash }),
+  };
+}
+
+/** The split key's events at host (its mailbox), whether it is the primary, and the system's split key (GET /_sys/keypart/history). */
+export async function keypartHistory(mailbox: string): Promise<{ history: KPRecord[]; primary: boolean; host: string; split?: { host: string; key_id: string; group: string } }> {
   return withSys(async (sys, hosts) => {
     const h = hosts.find((x) => x.mailbox === mailbox);
     if (!h) throw new Error("that host is not in this system");

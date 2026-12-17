@@ -266,6 +266,7 @@ describe("the pairing's failures", () => {
     vi.spyOn(app, "startChange").mockImplementation(async (ask) => {
       asked.push(ask);
       return {
+        hash: "",
         summary: "add host pi5",
         needs: ["totp"],
         host: "desktop",
