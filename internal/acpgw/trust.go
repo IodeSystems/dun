@@ -78,6 +78,10 @@ type trustAnswer struct {
 	// devices that may approve them. Device is the first.
 	Devices [][]byte `json:"devices,omitempty"`
 	Device  []byte   `json:"device,omitempty"`
+	// Split is the system's split key's id when root runs here are pinned
+	// to it: each run's draft is then signed by its ceremony at the
+	// primary host (a draft's split), and any device of the system approves.
+	Split string `json:"split,omitempty"`
 	// Steps are what the window offers, Scripts the shipped scripts and
 	// their sha256.
 	Steps   []string            `json:"steps"`
@@ -112,6 +116,7 @@ func (s *Server) trustState(r *http.Request, device []byte) trustAnswer {
 	if len(a.Devices) > 0 {
 		a.Device = a.Devices[0]
 	}
+	a.Split = s.trust.SplitKey()
 	a.Steps = []string{"grant", "revoke", "restart", "remove-service", "remove-user"}
 	for _, sc := range hosttrust.Scripts() {
 		if sc.Run {
@@ -202,5 +207,23 @@ func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, v)
 	default:
 		http.NotFound(w, r)
+	}
+}
+
+// noteTrust is the split key's push: {host, event} (trustkp.Record), to
+// the desks that asked for the pushes (as noteSessions).
+const noteTrust = "_dunacp/trust"
+
+// PushTrust sends ev to every desk on every agent that asked for pushes.
+func (s *Server) PushTrust(ev any) {
+	n := notification(noteTrust, map[string]any{"host": s.Name, "event": ev})
+	for _, a := range s.agentList() {
+		a.mu.Lock()
+		for c := range a.peers {
+			if w, ok := c.(sidePeer); ok && w.wantsSide() {
+				c.send(n)
+			}
+		}
+		a.mu.Unlock()
 	}
 }

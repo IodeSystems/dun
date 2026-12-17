@@ -13,6 +13,7 @@ import (
 	"github.com/iodesystems/dun/internal/acpgw"
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/hosttrust"
+	"github.com/iodesystems/dun/internal/trustkp"
 )
 
 // dun-acp trust: the separate user's half of trust's setup (docs/dun-acp.md
@@ -95,15 +96,39 @@ func trustCmd(dir string, args []string) error {
 	return errors.New(trustUsage)
 }
 
+// enableKeypart opens the home's split-key ceremonies (internal/trustkp),
+// served to the devices through the host's link at /_sys/keypart/, their
+// events pushed to the desks; nil when its store cannot be opened.
+func enableKeypart(ctx context.Context, dir string, s *acpgw.Server, h *acpsys.Host) *trustkp.Service {
+	kp, err := trustkp.Open(dir, h)
+	if err != nil {
+		log.Printf("dun-acp: the split key's ceremonies are off: %v", err)
+		return nil
+	}
+	context.AfterFunc(ctx, func() { _ = kp.Close() })
+	kp.Push = func(r trustkp.Record) { s.PushTrust(r) }
+	return kp
+}
+
 // enableTrust embeds the trust Authority in the gateway when this home is
 // set up for it: the run approvals are checked against h's log, and trust
-// exec's claims are served on the home's socket until ctx ends.
-func enableTrust(ctx context.Context, dir string, s *acpgw.Server, h *acpsys.Host) error {
-	svc, err := hosttrust.Open(dir)
+// exec's claims are served on the home's socket until ctx ends. With kp,
+// the system's split key is among the Authority's keys (and reloaded when
+// the log's setting changes), and kp records approvals in it.
+func enableTrust(ctx context.Context, dir string, s *acpgw.Server, h *acpsys.Host, kp *trustkp.Service) error {
+	var o hosttrust.Options
+	if kp != nil {
+		o = hosttrust.Options{Keys: kp.Keys, Split: kp.Split}
+	}
+	svc, err := hosttrust.OpenWith(dir, o)
 	if err != nil || svc == nil {
 		return err
 	}
 	context.AfterFunc(ctx, func() { _ = svc.Close() })
+	if kp != nil {
+		kp.Keypart().Attach(svc.Authority())
+		kp.Watch(ctx, svc.Authority())
+	}
 	subject := hosttrust.Subject(h.Keys.SignPub())
 	svc.Approved = func(id, sha string, device []byte) bool {
 		return hosttrust.ApprovedIn(h.LogCopy(), subject, id, sha, device)
