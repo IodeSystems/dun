@@ -184,6 +184,7 @@ export function setPlanTitle(f: typeof planTitle, g?: typeof askTitle) {
 /** The Plans window's title: "Asks", or the plan's name (its folder, then its goal's first words). */
 export function plansWinTitle(view: Extract<Win, { kind: "plans" }>["view"]): string {
   if (view === "asks") return "Asks";
+  if (view === "outbox") return "Outbox";
   if ("ask" in view) return askTitle(view.host, view.ask) || "Ask";
   return planTitle(view.host, view.session) || "Plan";
 }
@@ -223,7 +224,7 @@ export function migrateWins(wins: Record<string, any>, self: string): Record<str
     if (!w || typeof w !== "object") continue;
     let v = w;
     if (v.kind === "hosts") v = { id: v.id, kind: "host", host: self };
-    if (v.kind === "plans" && v.view !== "asks" && (typeof v.view?.host !== "string" || (typeof v.view?.session !== "string" && typeof v.view?.ask !== "string"))) v = { ...v, view: "asks" };
+    if (v.kind === "plans" && v.view !== "asks" && v.view !== "outbox" && (typeof v.view?.host !== "string" || (typeof v.view?.session !== "string" && typeof v.view?.ask !== "string"))) v = { ...v, view: "asks" };
     if (v.kind !== "newhost" && v.kind !== "debug" && v.kind !== "devices" && v.kind !== "plans" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };
     if (v.kind === "session" && (typeof v.workspace !== "string" || !v.workspace)) v = { ...v, workspace: v.host };
     out[id] = v as Win;

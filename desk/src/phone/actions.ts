@@ -30,6 +30,8 @@ export function canGoBack(st: store.State): boolean {
 /** Back: the window last left. */
 export function goBack() {
   const st = store.get();
+  // In the Plans window: back to the view an ask was opened from (the inbox, a plan).
+  if (focusedOf(st.layout) === store.PLANS_WIN && store.plansBack()) return;
   // A peek — a window the conversation created — is closed by Back, not shown
   // (Carl 2026-12-14: "if me navigating to something creates it, going back
   // should close it"); a window that was already open is only shown.

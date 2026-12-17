@@ -6,8 +6,8 @@
 // either; each registration holds that host's subscription, made with its
 // gateway's VAPID key.
 
-const NAMES = { ask: ["ask", "asks"], budget: ["budget pause", "budget pauses"], permission: ["permission", "permissions"] };
-const KINDS = ["ask", "budget", "permission"]; // as notify.ts KINDS
+const NAMES = { ask: ["ask", "asks"], outbox: ["outbox item", "outbox items"], budget: ["budget pause", "budget pauses"], permission: ["permission", "permissions"] };
+const KINDS = ["ask", "outbox", "budget", "permission"]; // as notify.ts KINDS
 
 /** "2 asks, 1 budget pause". */
 function summary(counts) {

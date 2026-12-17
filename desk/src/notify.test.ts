@@ -72,7 +72,8 @@ describe("summary and keys", () => {
     expect(summary({ budget: 1, ask: 2 })).toBe("2 asks, 1 budget pause");
     expect(summary({ permission: 1 })).toBe("1 permission");
     expect(summary({})).toBe("");
-    expect(KINDS).toEqual(["ask", "budget", "permission"]);
+    expect(KINDS).toEqual(["ask", "outbox", "budget", "permission"]);
+    expect(summary({ outbox: 2, ask: 1 })).toBe("1 ask, 2 outbox items");
   });
   it("makes a push's key as the desk does (public/sw.js has the same itemKey), and a scope per host", () => {
     expect(itemKey("box", "ask:p1")).toBe("ask:box:p1");
