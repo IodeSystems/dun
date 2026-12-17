@@ -102,5 +102,8 @@ if [ -n "$ffmain" ]; then
 	run git push origin "$sha:refs/heads/main"
 	echo "main is at $v ($sha)"
 fi
-run gh workflow run release.yml -f version="$v"
+# --ref: a dispatched workflow runs the file on the ref it is started from,
+# and the default is main (the last release's release.yml, which may not
+# know an rc: v0.26.0-rc.1's first build ran v0.25.0's and refused it).
+run gh workflow run release.yml --ref "$branch" -f version="$v"
 echo "tagged $v at $sha; release.yml is building the draft (gh run list --workflow release.yml)"
