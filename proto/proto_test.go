@@ -32,6 +32,10 @@ func fill(v reflect.Value) {
 			v.Set(reflect.ValueOf(json.RawMessage(`{"k":"x"}`)))
 			return
 		}
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			v.SetBytes([]byte("x"))
+			return
+		}
 		s := reflect.MakeSlice(v.Type(), 1, 1)
 		fill(s.Index(0))
 		v.Set(s)

@@ -32,7 +32,7 @@ const (
 // by the person.
 type PlanLive struct {
 	Op      string `json:"op"`
-	Session string `json:"session"`
+	Session string `json:"plan"` // the plan's session: "session" is the envelope's key
 	Key     string `json:"key,omitempty"`
 	Text    string `json:"text,omitempty"`
 	Version string `json:"version,omitempty"`

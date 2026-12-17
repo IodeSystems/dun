@@ -102,7 +102,8 @@ func TestLiving_GatewayRoutes(t *testing.T) {
 	if c, body, _ := getText(t, hs.URL+"/plans/living/run?session="+id+"&key=step-1&n=2"); c != 200 || body != "green\n" {
 		t.Fatalf("run 2: %d %q", c, body)
 	}
-	if c, body, h := getText(t, hs.URL+"/plans/living/file?session="+id+"&key=status.md"); c != 200 || body != "# red\n" || !strings.Contains(h.Get("Content-Security-Policy"), "sandbox") {
+	// A plan change since (the woken session's) may have rendered it again.
+	if c, body, h := getText(t, hs.URL+"/plans/living/file?session="+id+"&key=status.md"); c != 200 || (body != "# red\n" && body != "# green\n") || !strings.Contains(h.Get("Content-Security-Policy"), "sandbox") {
 		t.Fatalf("file: %d %q %v", c, body, h)
 	}
 
