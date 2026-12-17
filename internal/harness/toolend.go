@@ -157,8 +157,9 @@ func withEndable(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 		if tc.ID == "" || byHand(ctx) {
 			return inner(ctx, tc)
 		}
+		// Not cancelled when the call returns: what a call started on its
+		// context lives as long as the turn's, as before End call.
 		cctx, cancel := context.WithCancelCause(ctx)
-		defer cancel(nil)
 		c := &endableCall{cancel: cancel}
 		h.liveCalls.add(tc.ID, c)
 		defer h.liveCalls.remove(tc.ID, c)

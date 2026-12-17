@@ -41,6 +41,7 @@ func agentMeta() sdk.Meta {
 	}
 	m["dun/deleteEmpty"] = json.RawMessage(`{"method":"` + methodDeleteEmpty + `"}`)
 	m["dun/queue"] = json.RawMessage(`{"notifications":true}`)
+	m[stopTurnKey] = json.RawMessage(`true`) // session/cancel's _meta (turns.go stopTurn)
 	return m
 }
 

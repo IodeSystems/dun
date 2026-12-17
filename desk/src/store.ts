@@ -1190,7 +1190,11 @@ export function cancel(key: string) {
   const s = state.sessions[key];
   if (!s) return;
   if (s.working) setSession(key, (v) => ({ ...v, stopping: true }));
-  conn(s.host, s.agent).notify("session/cancel", { sessionId: s.id });
+  // The person's Stop ends the turn whoever started it: one begun before
+  // this desk opened the session, or with the agent's process asleep
+  // (dun's _meta["dun/stopTurn"]; docs/acp.md "session/cancel"). Carl
+  // 2026-12-17: a dunctl ask ran on under Stop.
+  conn(s.host, s.agent).notify("session/cancel", { sessionId: s.id, _meta: { "dun/stopTurn": true } });
 }
 
 /** Sets a session config option (ACP session/set_config_option); the

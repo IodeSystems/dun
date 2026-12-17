@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -710,6 +711,34 @@ func (s *session) stop() {
 		return
 	}
 	time.AfterFunc(cancelWait, func() { s.cancelHeld(held) })
+}
+
+// stopTurnKey in session/cancel's _meta: the person's Stop (the desk's),
+// which ends the engine's turn whoever started it (docs/acp.md
+// "session/cancel"). Advertised as agentCapabilities._meta["dun/stopTurn"].
+const stopTurnKey = "dun/stopTurn"
+
+// stopTurnAsked reports whether a cancel's _meta asks to stop the turn.
+func stopTurnAsked(m sdk.Meta) bool {
+	var b bool
+	return json.Unmarshal(m[stopTurnKey], &b) == nil && b
+}
+
+// stopTurn is stop for the person's Stop: a turn this bridge holds no
+// prompt in (one that began before the desk opened the session, a
+// continuation, a woken process's) is interrupted too. Before 2026-12-17
+// such a cancel sent nothing, and a running call (Carl's dunctl ask) ran
+// on under the desk's Stop.
+func (s *session) stopTurn() {
+	s.mu.Lock()
+	own := slices.ContainsFunc(s.prompts, func(p *prompt) bool { return p.inTurn || p.echoed })
+	idle := s.engineIdle
+	s.mu.Unlock()
+	if own || idle {
+		s.stop()
+		return
+	}
+	_ = s.send("", &proto.Interrupt{})
 }
 
 // cancelHeld answers cancelled those of held a session/cancel left waiting

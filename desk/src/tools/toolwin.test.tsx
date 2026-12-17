@@ -123,7 +123,7 @@ describe("the tool window", () => {
     expect(line.textContent).toContain(NO_QUESTION);
     const stop = [...line.querySelectorAll("button")].find((b) => b.textContent === "Stop turn")!;
     act(() => stop.click());
-    expect(sent).toEqual([["session/cancel", { sessionId: "s1" }]]);
+    expect(sent).toEqual([["session/cancel", { sessionId: "s1", _meta: { "dun/stopTurn": true } }]]);
   });
 
   it("says nothing of a question for a call that ended", () => {

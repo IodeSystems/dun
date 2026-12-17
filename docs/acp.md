@@ -786,7 +786,17 @@ interrupt": an idle engine, or a turn whose end the bridge missed) or the
 interrupt cannot be sent, and 3 s after the interrupt when no `done` came
 (`cancelWait`). A question suspended by a restart is cancelled the same
 way. A cancel with no prompt of the editor's in a
-turn sends nothing: another client's turn is not stopped. Race left open:
+turn sends nothing: another client's turn is not stopped. The person's
+Stop says otherwise: a cancel with `_meta["dun/stopTurn"]: true`
+(advertised as `agentCapabilities._meta["dun/stopTurn"]`; the desk sends
+it) interrupts the engine's turn whoever started it, a turn begun before
+the client opened the session, a continuation or a replay included. The
+gateway wakes a session whose agent process sleeps for such a cancel (a
+plain one it drops: nothing of that process runs), since dund's engine
+runs on without it (Carl 2026-12-17: a `dunctl ask` ran on under the
+desk's Stop). A bash command the interrupt cuts stays a background job,
+as for any interrupt (its note says `/jobs kill N`); End call
+(`_dun/tool/end`) kills one. Race left open:
 a prompt sent but not yet echoed when the cancel comes is answered
 `cancelled`, but dun may still take it and run a turn for it.
 

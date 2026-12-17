@@ -823,7 +823,12 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		}
 		s.attach(c)
 		if s.asleep() {
-			if m.method() != "session/cancel" { // nothing runs to cancel
+			// A plain cancel: nothing of this process runs to cancel. The
+			// person's Stop (_meta["dun/stopTurn"]) is for dun's engine,
+			// which runs on while the process sleeps (an idle stop, a task
+			// owner's yield): woken, its new process ends the turn (Carl
+			// 2026-12-17: a dunctl ask ran on under Stop).
+			if m.method() != "session/cancel" || stopTurnAsked(m) {
 				s.pending = append(s.pending, queued{c, m})
 				a.wake(s, "")
 			}
@@ -1926,4 +1931,15 @@ func (q *queue) run() {
 			return
 		}
 	}
+}
+
+// stopTurnAsked reports whether a session/cancel carries the person's
+// Stop: _meta["dun/stopTurn"] true (dun's ACP bridge, turns.go stopTurn).
+func stopTurnAsked(m msg) bool {
+	var p struct {
+		Meta struct {
+			StopTurn bool `json:"dun/stopTurn"`
+		} `json:"_meta"`
+	}
+	return json.Unmarshal(m["params"], &p) == nil && p.Meta.StopTurn
 }
