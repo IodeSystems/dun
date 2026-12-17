@@ -882,6 +882,10 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		mcpserver.OnUserServersWritten = func() {
 			go func() { _, _ = peers.call(context.Background(), proto.PeerRequest{Op: "servers"}) }()
 		}
+		// A plan loop bound to a step ends when the step is done: the
+		// join's conformance pass ends the loops bound to it at dund
+		// (harness.SetLoopEnd, peers.loopStepDone).
+		h.SetLoopEnd(peers.loopStepDone)
 	}
 	in.setPeerFn(peerIn(peers, h, em))
 	em.mu.Lock()
@@ -918,11 +922,15 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(&proto.AgentTold{Agent: n, Message: h.AgentContinue(n, content)})
 		}
 	})
-	// A plan firing (dund's LoopFire): dispatch the ready steps with no model
-	// call — a ready step's sub-agent starts, plan alone hands every ready
-	// agent: sub step to a child — and answer with LoopFireDone, so dund
-	// counts a skipped run as a gated one.
+	// A plan firing (dund's LoopFire): bind the loop to its step (a loop
+	// bound to a step ends when the step's done-when passes after its
+	// join — skipped runs and all: the binding is the loop's, not the
+	// run's), dispatch the ready steps with no model call — a ready step's
+	// sub-agent starts, plan alone hands every ready agent: sub step to a
+	// child, the gate's output riding their briefs — and answer with
+	// LoopFireDone, so dund counts a skipped run as a gated one.
 	in.setLoopFn(func(lf proto.LoopFire) {
+		h.BindPlanLoop(lf.Loop, lf.Step)
 		res := h.LoopFire(lf.Step, lf.Gate)
 		em.emit(&proto.LoopFireDone{Loop: lf.Loop, Skipped: res.Skipped, Why: res.Why, Started: res.Started})
 	})
