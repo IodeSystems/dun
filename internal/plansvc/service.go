@@ -49,8 +49,29 @@ type Service struct {
 	// file watcher writes the steps that changed into the plan file). Nil:
 	// nobody.
 	Changed func(plan string, before, after *taskgraph.Graph)
+	// Name is a plan as its agents know it, and Who a writer as a notice
+	// says it (Route). Nil: the id, the writer.
+	Name, Who func(id string) string
 
 	flights Flights
+}
+
+func (s *Service) name(id string) string {
+	if s.Name != nil {
+		if n := s.Name(id); n != "" {
+			return n
+		}
+	}
+	return id
+}
+
+func (s *Service) who(by string) string {
+	if s.Who != nil {
+		if w := s.Who(by); w != "" {
+			return w
+		}
+	}
+	return by
 }
 
 func (s *Service) changed(id string, before, after *taskgraph.Graph) {
@@ -116,17 +137,12 @@ func (p storePlan) Edit(ctx context.Context, f func(*taskgraph.Graph) error) err
 // event is the change from cur to next as its event: the owner who made
 // it is not told its own change.
 func (p storePlan) event(cur, next *taskgraph.Graph) Event {
-	ev := Event{Plan: p.id, By: p.by, Verb: p.verb, Status: StatusChanges(cur, next)}
-	for _, c := range StepChanges(cur, next, "") {
-		if p.by == "" || c.Owner != p.by {
-			ev.Changes = append(ev.Changes, c)
-		}
-	}
-	return ev
+	return Event{Plan: p.id, By: p.by, Verb: p.verb, Status: StatusChanges(cur, next),
+		Notices: Route(cur, next, RouteOpts{Plan: p.s.name(p.id), By: p.by, Self: p.id, Who: p.s.who(p.by)})}
 }
 
 func (s *Service) emit(ev Event) {
-	if s.Sink != nil && (len(ev.Status) > 0 || len(ev.Changes) > 0 || ev.Reopen != "") {
+	if s.Sink != nil && (len(ev.Status) > 0 || len(ev.Notices) > 0 || ev.Reopen != "") {
 		s.Sink.PlanEvent(ev)
 	}
 }

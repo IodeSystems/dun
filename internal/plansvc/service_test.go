@@ -2,7 +2,7 @@ package plansvc
 
 import (
 	"context"
-		"errors"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -176,8 +176,9 @@ func TestService_BlockAndNeeds(t *testing.T) {
 	}
 }
 
-// Events: a status change names the step, and the owner of a [>] step
-// hears another's edit of it but not its own.
+// Events: a status change names the step; the owner of a [>] step hears
+// another's edit of it but not its own; the plan's session agent hears
+// everyone's but its own and the host's.
 func TestService_Events(t *testing.T) {
 	ev := &events{}
 	s := &Service{Store: &MapStore{}, Sink: ev}
@@ -189,13 +190,30 @@ func TestService_Events(t *testing.T) {
 	}
 	_ = s.Plan("p", "").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Owner = "worker"; return nil })
 	_ = s.Plan("p", "worker").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "mine"; return nil })
-	if last := ev.all()[len(ev.all())-1]; len(last.Changes) != 0 {
+	to := func(ev Event, who string) []Notice {
+		var out []Notice
+		for _, n := range ev.Notices {
+			if n.To == who {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	last := ev.all()[len(ev.all())-1]
+	if len(to(last, "worker")) != 0 {
 		t.Errorf("the owner heard its own edit: %+v", last)
 	}
+	if ns := to(last, ToSession); len(ns) != 1 || ns[0].Wake {
+		t.Errorf("the session agent, of a step another works: %+v", ns)
+	}
 	_ = s.Plan("p", "boss").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "theirs"; return nil })
-	last := ev.all()[len(ev.all())-1]
-	if len(last.Changes) != 1 || last.Changes[0].Owner != "worker" || !strings.Contains(last.Changes[0].Message(), "+ theirs") {
-		t.Errorf("the owner's change: %+v", last)
+	last = ev.all()[len(ev.all())-1]
+	if ns := to(last, "worker"); len(ns) != 1 || !ns[0].Wake || !strings.Contains(ns[0].Text(), "+ theirs") || !strings.HasPrefix(ns[0].Text(), "[dun] p step 1: changed while you work it by boss") {
+		t.Errorf("the owner's change: %+v", ns)
+	}
+	_ = s.Plan("p", "p").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "its own"; return nil })
+	if last = ev.all()[len(ev.all())-1]; len(to(last, ToSession)) != 0 {
+		t.Errorf("the session agent heard its own edit: %+v", last)
 	}
 }
 
@@ -289,4 +307,3 @@ func TestFileStore_LoadsDunSidecars(t *testing.T) {
 		t.Errorf("brief: %q", Brief(SessionFile(sess)))
 	}
 }
-
