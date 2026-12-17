@@ -132,5 +132,6 @@ id `structure`): `dun mcp structure --root {{workspace}}` from dun's own
 binary, with `--plan` from the session (`StartHost.PlanFile`), one per
 session (its instance is fixed: it checks that session's plan file). Like
 the others it is off until switched on (`/mcp on structure`, with
-`--project` for every session of the project). The ACP gateway can mount the same `structdoc.Tools` and
-`Docs.Call` (a separate change, in internal/acpgw).
+`--project` for every session of the project). The ACP gateway can
+mount the same `structdoc.Tools` and `Docs.Call` (a separate change, in
+internal/acpgw).

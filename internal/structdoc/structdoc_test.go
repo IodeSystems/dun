@@ -174,8 +174,8 @@ func TestResolve(t *testing.T) {
 		{"plan.md", "Plan.Steps.'4 Draft the reply'", "section", 20, ""},
 		{"plan.md", "Plan.Steps.'4. Draft the reply'", "section", 20, ""},
 		{"plan.md", `Plan."Steps"."1 Parse"`, "section", 11, ""},
-		{"plan.md", "'4 Draft the reply'", "section", 20, ""},     // a unique heading
-		{"plan.md", "Steps.'1 Parse'.:code", "code", 15, ""},      // a unique heading, then on
+		{"plan.md", "'4 Draft the reply'", "section", 20, ""},            // a unique heading
+		{"plan.md", "Steps.'1 Parse'.:code", "code", 15, ""},             // a unique heading, then on
 		{"plan.md", "'Plan.Steps.4 Draft the reply'", "section", 20, ""}, // poly-lsp-mcp's form
 		{"plan.md", "Plan.Notes[2]", "section", 28, ""},
 		{"plan.md", ":front-matter.title", "string", 2, ""},
