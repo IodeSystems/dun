@@ -5,7 +5,7 @@
 // document; the answer along the bottom. The session's chat is loaded
 // only when the person asks to discuss (Discuss, the phone's Chat tab or
 // its first message). /plans is read every LIVE_MS while it shows: an
-// answer elsewhere closes it here, and an outbox item's revisions show.
+// answer elsewhere closes it here, and a proposal lists its artifacts.
 //
 // On a phone (Carl 2026-12-17): the Artifact and Chat tabs
 // (ArtifactView); a tap on a passage quotes it into the one composer; Send
@@ -23,8 +23,8 @@ import { Markdown } from "../markdown/Markdown";
 import * as store from "../store";
 import { AskAnswerBar } from "./AskAnswerBar";
 import { askCopy, askHead } from "./askcopy";
-import { OutboxDoc } from "./OutboxDoc";
-import { filePath, isOutbox, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
+import { ProposalDoc } from "./ProposalDoc";
+import { filePath, isProposal, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
 
 /** How often the open view reads /plans again: an answer elsewhere, or a revision, shows at this pace. */
 export const LIVE_MS = 3_000;
@@ -69,7 +69,6 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
   const held = store.useStore((s) => (skey ? !!s.sessions[skey] : false));
   const forked = useRef(false);
   const [asked, setAsked] = useState(false);
-  const saveRef = useRef<(() => Promise<void>) | undefined>(undefined);
 
   useEffect(() => {
     void refreshPlans(host, true);
@@ -98,7 +97,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
   const copy = askCopy(a);
   const { plan, step } = stepOfAsk(plans, a);
   const akey = a.host + "\n" + a.id;
-  const file = a.doc ?? (isOutbox(a) ? "outbox:" + a.id : "");
+  const file = a.doc ?? (isProposal(a) ? "proposal:" + a.id : "");
   const marks =
     copy && copy.kind !== "images"
       ? (anchors.get(akey) ?? []).map((k) => ({ from: k.from, to: k.to, outdated: k.rev !== copy.rev && linesOf(copy.text, k.from, k.to) !== k.quote }))
@@ -122,10 +121,10 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
     (document.activeElement as HTMLElement | null)?.blur?.(); // the keyboard goes
     redraw((n) => n + 1);
   };
-  const doc = isOutbox(a) ? (
+  const doc = isProposal(a) ? (
     <>
       <p className="plBigQ">{a.question}</p>
-      <OutboxDoc a={a} saveRef={saveRef} onQuote={onQuote} marks={marks} />
+      <ProposalDoc a={a} />
     </>
   ) : copy ? (
     <>
@@ -138,13 +137,13 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
   const bar = (
     <div className="plFullBar">
       {!phone && <p className="plAskHead">{askHead(a)}</p>}
-      {!phone && copy && !isOutbox(a) && <p className="plQ">{a.question}</p>}
+      {!phone && copy && !isProposal(a) && <p className="plQ">{a.question}</p>}
       {closed ? (
         <p className="plSaid" role="status">
           This ask is closed{said ? ": " + said : ""}. Its session's chat stays open.
         </p>
       ) : (
-        <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={() => (phone ? openTab("chat") : discuss())} beforeApprove={() => saveRef.current?.() ?? Promise.resolve()} />
+        <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={() => (phone ? openTab("chat") : discuss())} />
       )}
     </div>
   );

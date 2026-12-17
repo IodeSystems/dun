@@ -20,7 +20,7 @@ import (
 //     in one turn of the person's: "hand the rest to a probe". Once a turn.
 //   - just-do-it: the person's last message skipped questions ("just do
 //     it", "go", "stop asking", "just start") and the agent asks one
-//     anyway with dunctl ask (an outbox item is a plan step's, never a
+//     anyway with dunctl ask (a proposal is dunctl propose's, never a
 //     dunctl ask): the answer carries "they said just do it". Once a message.
 //   - offer-track: in that same stretch, the plan passes `steps` steps with
 //     none tracked: "offer to track it". Once a message.

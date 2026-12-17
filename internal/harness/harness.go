@@ -240,8 +240,8 @@ type Config struct {
 	// system prompt. "" is vanilla.
 	Profile string
 	// Outbox: the outbox is on for the session (outbox.go,
-	// internal/outbox), fixed when it started: the outbox section is in
-	// the system prompt and the publish gate checks every MCP call.
+	// internal/outbox), fixed when it started: the outbox section, a rule
+	// pointing at propose, is in the system prompt.
 	Outbox bool
 	// SystemNote is appended to the system prompt: what this run's caller
 	// expects (dun -p "task": an answer after a delimiter, answer.go).
@@ -579,7 +579,6 @@ type Harness struct {
 	sbud       sessionBudget // the session's budget: turns, time, cost (sessionbudget.go)
 	td         tdState       // the task-driver nudges (taskdriver.go)
 	owner      planOwnerMem  // a spawned plan owner's originator and words sent (planspawn.go)
-	outbox     outboxMem     // the publish gate's approvals, the root's (outbox.go)
 	pending    pendingState  // the question a restart asks again (replay.go)
 	auto       autoState     // turn origins and the automatic-turn budget (autoturn.go)
 	netWait    netWaitState  // waiting for the network after a turn gave up (netwait.go)

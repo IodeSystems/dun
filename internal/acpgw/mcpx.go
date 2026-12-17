@@ -42,7 +42,6 @@ import (
 	mcpxcli "github.com/iodesystems/dun/internal/mcpx/cli"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 	mcpxserve "github.com/iodesystems/dun/internal/mcpx/serve"
-	"github.com/iodesystems/dun/internal/outbox"
 )
 
 // mcpxBinding is what one token names: an agent's session (sid "" until
@@ -73,12 +72,6 @@ type mcpxHub struct {
 	closed bool
 
 	runner *mcpRunner
-	// outbox is the publish gate every call passes (outbox.go); nil: none
-	// (tests).
-	outbox *outboxHub
-	// outboxFor is whether a session's outbox is on (outboxtoggle.go);
-	// nil: on, the gate deciding (tests).
-	outboxFor func(agent, sid string) bool
 
 	// dund finds dund's mcp socket and its token; nil: none (tests).
 	dund func() (path, token string, ok bool)
@@ -447,66 +440,9 @@ func (sb *sessionBackend) Tools(ctx context.Context, _ string, server string) (m
 	return mcpxserve.Listing{Tools: wireTools(sb.h.runner.tools(key)), Off: map[string]bool{}}, nil
 }
 
-// Call is one tool call, through the publish gate (outbox.go): while the
-// session's outbox is on, a call that publishes as the person goes on
-// only with an approved outbox item it matches, the item's id taken out
-// of its arguments; refused, the agent is told, as the tool's error, to
-// make an outbox item.
+// Call is one tool call.
 func (sb *sessionBackend) Call(ctx context.Context, _ string, server, tool string, args map[string]any) (mcpxserve.Raw, error) {
-	var marks outbox.Marked
-	if r, _, err := sb.find(server); err == nil {
-		marks = r.Outbox
-	}
-	sid, _ := sb.b.get()
-	return sb.h.gatedCall(ctx, sb.h.outboxOn(sb.b.agent, sid), server, tool, args, marks, sb.call)
-}
-
-// gatedCall is a call of tool on server through the publish gate when on
-// (marks: the server entry's), call making it (and, for a draft's
-// version, the reading call on the same server). Off, the call goes on
-// with the item's id taken out. A tool no rule gates whose name reads
-// as publishing gets a nudge line in its result.
-func (h *mcpxHub) gatedCall(ctx context.Context, on bool, server, tool string, args map[string]any, marks outbox.Marked,
-	call func(ctx context.Context, server, tool string, args map[string]any) (mcpxserve.Raw, error)) (mcpxserve.Raw, error) {
-	if h.outbox == nil || !on {
-		return call(ctx, server, tool, outbox.Strip(args))
-	}
-	read := func(ctx context.Context, tool string, args map[string]any) (json.RawMessage, []string, error) {
-		raw, err := call(ctx, server, tool, args)
-		if err != nil {
-			return nil, nil, err
-		}
-		texts := rawTexts(raw)
-		if raw.IsError {
-			return nil, nil, fmt.Errorf("%s", strings.Join(texts, " "))
-		}
-		return raw.Structured, texts, nil
-	}
-	g := h.outbox.get()
-	fwd, done, err := g.Check(ctx, server, tool, args, marks, read)
-	if err != nil {
-		if outbox.IsRefusal(err) {
-			h.logf("dun-acp: outbox: refused %s %s: %v", server, tool, err)
-		}
-		return textRaw(err.Error(), true), nil
-	}
-	out, err := call(ctx, server, tool, fwd)
-	done(err == nil && !out.IsError)
-	if err == nil {
-		if n := g.Nudge(server, tool, fwd, marks); n != "" {
-			out.Content = append(out.Content, textRaw(n, false).Content...)
-		}
-	}
-	return out, err
-}
-
-// outboxOn: agent's session sid has the outbox on (outboxtoggle.go); off
-// with nothing to ask (tests).
-func (h *mcpxHub) outboxOn(agent, sid string) bool {
-	if h.outboxFor == nil {
-		return true
-	}
-	return h.outboxFor(agent, sid)
+	return sb.call(ctx, server, tool, args)
 }
 
 // textRaw is a result of one text block.

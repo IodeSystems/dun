@@ -489,7 +489,7 @@ func TestAnswerWords(t *testing.T) {
 	}
 }
 
-// An ask kept before the four kinds (answer, text; a fork's fields) still
+// An ask kept before the three kinds (answer, text; a fork's fields) still
 // loads, reads as its kind now, and answers as it did.
 func TestAsks_OldKindsMigrate(t *testing.T) {
 	dir := t.TempDir()
@@ -520,31 +520,35 @@ func TestAsks_OldKindsMigrate(t *testing.T) {
 	}
 }
 
-// An outbox approval names the item the publishing call carries, and the
-// owner is told to publish exactly the approved text; without the item (a
-// client that is not the gate) it is refused. A clarify's routes: a
-// reading, the person's own, or someone asked, which keeps the step
-// blocked by them; deciding someone else's call is said so.
-func TestAnswerWords_OutboxAndClarify(t *testing.T) {
+// A proposal's approval names it and its artifacts, closes its step
+// (done; a rejection drops it), and gives the texts word for word. A
+// clarify's routes: a reading, the person's own, or someone asked, which
+// keeps the step blocked by them; deciding someone else's call is said so.
+func TestAnswerWords_ProposalAndClarify(t *testing.T) {
 	yes := true
-	ob := proto.StepAsk{Kind: proto.AskOutbox, Step: "3", Question: "Send to #eng?", Outbox: &proto.OutboxItem{Mode: "text", To: "#eng", Text: "hi"}}
-	if _, err := AnswerWords(ob, proto.PlanAnswer{Approve: &yes}); err == nil {
-		t.Fatal("approved with no item id")
-	}
-	p := proto.PlanAnswer{Approve: &yes, Item: "ob-pa1-abc", Text: "hi all", Rev: 1}
-	w, err := AnswerWords(ob, p)
-	if err != nil || w != "you approved outbox item ob-pa1-abc for #eng, revision 1 of its text (the person's edit)" {
+	pr := proto.StepAsk{ID: "pa1", Kind: proto.AskApprove, Step: "3", Question: "reply in #eng", Use: "reply in #eng",
+		Artifacts: []proto.Artifact{{Link: "https://github.com/o/r/pull/12", Version: "3f2a9c1"}, {Name: "reply", Text: "hi all"}}}
+	p := proto.PlanAnswer{ID: "pa1", Approve: &yes}
+	w, err := AnswerWords(pr, p)
+	if err != nil || w != "you approved proposal pa1 (reply in #eng): the draft https://github.com/o/r/pull/12 at version 3f2a9c1, the text reply" {
 		t.Fatalf("%q %v", w, err)
 	}
-	cmds := AnswerCommands(Rec{StepAsk: ob}, w, "", p)
+	cmds := AnswerCommands(Rec{StepAsk: pr}, w, "", p)
 	msg := cmds[1].Payload.(*proto.User).Content
-	if !strings.Contains(msg, `_outbox: "ob-pa1-abc"`) || !strings.HasSuffix(msg, "word for word:\n\nhi all") {
+	if !strings.Contains(msg, "its id is pa1") || !strings.HasSuffix(msg, "reply, as approved, word for word:\n\nhi all") {
 		t.Fatalf("the owner's message: %s", msg)
 	}
 	var oc proto.PlanAnswerCtl
 	_ = json.Unmarshal([]byte(cmds[0].Payload.(*proto.ControlCmd).Action), &oc)
-	if oc.Outbox == nil || oc.Outbox.ID != "ob-pa1-abc" || oc.Outbox.Text != "hi all" || oc.Outbox.Rev != 1 || oc.Outbox.To != "#eng" {
-		t.Fatalf("the control carries the approval for the engine's gate: %+v", oc.Outbox)
+	if oc.Closes != "done" {
+		t.Fatalf("an approval closes the proposal's step: %+v", oc)
+	}
+	no := proto.PlanAnswer{ID: "pa1", Reject: true, Note: "not yet"}
+	w, _ = AnswerWords(pr, no)
+	cmds = AnswerCommands(Rec{StepAsk: pr}, w, "", no)
+	_ = json.Unmarshal([]byte(cmds[0].Payload.(*proto.ControlCmd).Action), &oc)
+	if oc.Closes != "dropped" || w != "you rejected proposal pa1 (reply in #eng): not yet" {
+		t.Fatalf("a rejection drops it: %q %+v", w, oc)
 	}
 	cl := proto.StepAsk{Kind: proto.AskClarify, Step: "4", Question: "Which archive?", Decides: "requester",
 		Options: []proto.StepAskOption{{Label: "delete", Detail: "drops rows"}, {Label: "cold", Detail: "moves them"}}}
@@ -556,29 +560,25 @@ func TestAnswerWords_OutboxAndClarify(t *testing.T) {
 	cmds = AnswerCommands(Rec{StepAsk: cl}, w, "", a)
 	var ctl proto.PlanAnswerCtl
 	_ = json.Unmarshal([]byte(cmds[0].Payload.(*proto.ControlCmd).Action), &ctl)
-	if ctl.BlockedBy != "Dana" || !strings.Contains(cmds[1].Payload.(*proto.User).Content, "outbox: text") {
+	if ctl.BlockedBy != "Dana" || !strings.Contains(cmds[1].Payload.(*proto.User).Content, "ask Dana the question") || strings.Contains(cmds[1].Payload.(*proto.User).Content, "outbox") {
 		t.Fatalf("asked of Dana: %+v %s", ctl, cmds[1].Payload.(*proto.User).Content)
 	}
 }
 
-// A draft item's words: the owner is told which draft at which version
-// (there is no approved text to send word for word), and that the draft
-// must still be at that version when it publishes.
-func TestAnswerWords_OutboxDraft(t *testing.T) {
+// A link's approval names the draft at its version, and the message says
+// a newer version is a new proposal (no text to send word for word).
+func TestAnswerWords_ProposalLink(t *testing.T) {
 	yes := true
-	dr := proto.StepAsk{Kind: proto.AskOutbox, Step: "5", Question: "Merge it?",
-		Outbox: &proto.OutboxItem{Mode: "draft", To: "github o/r", Link: "https://github.com/o/r/pull/12", Version: "3f2a9c1d00"}}
-	p := proto.PlanAnswer{Approve: &yes, Item: "ob-pa1-abc"}
+	dr := proto.StepAsk{ID: "pa1", Kind: proto.AskApprove, Step: "5", Question: "merge it", Use: "merge it",
+		Artifacts: []proto.Artifact{{Link: "https://github.com/o/r/pull/12", Version: "3f2a9c1d00"}}}
+	p := proto.PlanAnswer{ID: "pa1", Approve: &yes}
 	w, err := AnswerWords(dr, p)
-	if err != nil || w != "you approved outbox item ob-pa1-abc for github o/r, the draft https://github.com/o/r/pull/12 at version 3f2a9c1d00" {
+	if err != nil || w != "you approved proposal pa1 (merge it): the draft https://github.com/o/r/pull/12 at version 3f2a9c1d00" {
 		t.Fatalf("%q %v", w, err)
 	}
 	msg := AnswerCommands(Rec{StepAsk: dr}, w, "", p)[1].Payload.(*proto.User).Content
-	if !strings.Contains(msg, `_outbox: "ob-pa1-abc"`) || !strings.Contains(msg, "The draft must still be at version 3f2a9c1d00: a newer one is a new item.") {
+	if !strings.Contains(msg, "A changed draft or text is a new proposal") || strings.Contains(msg, "word for word") {
 		t.Fatalf("the owner's message: %s", msg)
-	}
-	if strings.Contains(msg, "The text as approved") {
-		t.Fatal("a draft's message promises text to send word for word")
 	}
 }
 

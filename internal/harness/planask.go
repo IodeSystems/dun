@@ -16,8 +16,8 @@ import (
 
 // Asks on plan steps (docs/sessions.md "Asks on plan steps"; aw4
 // i_1ma0ssd3ea1nmnc05gctdc). An ask is written in the plan file: a step
-// [!] blocked by: you with ask: (and its options:, doc: or picks:), or an
-// outbox item. Once the save is kept, dund keeps the ask (peer op
+// [!] blocked by: you with ask: (and its options:, doc: or picks:), or a
+// proposal (propose.go). Once the save is kept, dund keeps the ask (peer op
 // plan_ask, keyed by session and step, durable, so the person can answer
 // it while the engine sleeps; planFileAsk). The session goes on with its
 // other ready steps. The person answers in a client (the desk's Asks);
@@ -53,7 +53,6 @@ func (h *Harness) PlanAnswered(c proto.PlanAnswerCtl) (string, error) {
 	}
 	unblocked := false
 	c.Step, c.Line = id, line
-	h.root().outboxRecord(c.Outbox) // an outbox approval, for the engine's own gate (outbox.go)
 	err := h.root().planEdit(plansvc.AnswerStepCtl(c, &unblocked))
 	if err != nil {
 		return "", fmt.Errorf("plan-answer: %w", err)

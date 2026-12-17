@@ -1,0 +1,306 @@
+package plansvc
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/proto"
+)
+
+// Proposals (docs/plan-format.md "Proposals"; docs/modes-plan.md "What
+// the harness enforces", Carl 2026-12-17): the approval of artifacts for a
+// use, made with one tool call. propose(artifacts, use, why) adds a step
+// of its own to the session's plan, [!] blocked by you, which the host
+// keeps as an approve ask carrying the artifacts, and answers at once with
+// the proposal's id (its ask's) and "pending". A session with no plan gets
+// one: the proposal is its first step. The answer arrives as a message
+// like any ask's: approved (the step done), rejected (the step dropped),
+// or discussed in the chat. The approval covers the proposal whole.
+//
+// The approval is the person's alone, and the host keeps it (Asks
+// decided), outside anything the agent writes:
+//   - no tool answers an ask; propose only asks, and a sub-agent cannot;
+//   - an edit of the plan file may not touch a proposal's step (edit.go
+//     proposalGuard): its fields, its body and its status are dun's;
+//   - the answer comes only through the host's answer path (the desk, an
+//     ACP client's request_permission through dun-acp), and dund refuses
+//     one from inside a session (dund planasks.go);
+//   - the message that says "approved" is only a message: the record is
+//     the host's, and Status answers from it, bound to the artifacts as
+//     proposed (a changed one is "changed since proposed").
+//
+// Nothing here knows what a use is: the outbox is a prompt rule on when to
+// propose (strategies.go).
+
+// ProposeOpts is one proposal, as the tool takes it: its artifacts (each
+// a link and its version there, a real draft; or a text, named or not),
+// their use, and why.
+type ProposeOpts struct {
+	Artifacts []proto.Artifact
+	Use, Why  string
+}
+
+// ProposalDoneWhen is a proposal step's done when: dun closes it on the
+// person's answer.
+const ProposalDoneWhen = "the person answers the proposal"
+
+// ProposalArtifactsMax is the most artifacts one proposal carries.
+const ProposalArtifactsMax = 16
+
+// proposalTitleMax is the most runes of a proposal step's title.
+const proposalTitleMax = 72
+
+// Check is what is wrong with o, in the tool's words (nil nothing). The
+// texts together are at most AskDocMax.
+func (o ProposeOpts) Check() error {
+	var errs []error
+	if len(o.Artifacts) == 0 {
+		errs = append(errs, errors.New("propose needs at least one artifact: {link, version} (a real draft) or {text, name?}"))
+	}
+	if len(o.Artifacts) > ProposalArtifactsMax {
+		errs = append(errs, fmt.Errorf("propose takes at most %d artifacts (it has %d)", ProposalArtifactsMax, len(o.Artifacts)))
+	}
+	total := 0
+	for i, a := range o.Artifacts {
+		link, text := strings.TrimSpace(a.Link), strings.TrimSpace(a.Text)
+		at := fmt.Sprintf("artifact %d: ", i+1)
+		switch {
+		case link == "" && text == "":
+			errs = append(errs, errors.New(at+"a {link, version} or a {text}"))
+		case link != "" && text != "":
+			errs = append(errs, errors.New(at+"a {link, version} or a {text}, not both"))
+		case link != "":
+			if u, err := url.Parse(link); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || strings.ContainsAny(link, " \t\n;·") {
+				errs = append(errs, fmt.Errorf("%slink %q is not a URL (https://…)", at, link))
+			}
+			if v := strings.TrimSpace(a.Version); v == "" || strings.ContainsAny(v, " \t\n;·") {
+				errs = append(errs, errors.New(at+"a link needs its version there, one word: a PR's head sha, a page's version, a hash of a mail draft's text"))
+			}
+			if a.Name != "" {
+				errs = append(errs, errors.New(at+"a link is named by itself: name is a text's"))
+			}
+		default:
+			total += len(text)
+			if strings.ContainsAny(a.Name, ";·\n") {
+				errs = append(errs, errors.New(at+"a name is one line, without ; or ·"))
+			}
+			if hasFenceLine(text, "```") && hasFenceLine(text, "~~~") {
+				errs = append(errs, errors.New(at+"the text has both ``` and ~~~ fence lines: it cannot be kept as one block"))
+			}
+			if strings.TrimSpace(a.Version) != "" {
+				errs = append(errs, errors.New(at+"version is a link's: a text has none"))
+			}
+		}
+	}
+	if total > AskDocMax {
+		errs = append(errs, fmt.Errorf("the artifacts' texts are %d KiB together, more than %d KiB: link a draft instead, or propose less", total>>10, AskDocMax>>10))
+	}
+	if strings.TrimSpace(o.Use) == "" {
+		errs = append(errs, errors.New("propose needs use: what will be done with it (where, in reply to what)"))
+	}
+	if strings.TrimSpace(o.Why) == "" {
+		errs = append(errs, errors.New("propose needs why: one line"))
+	}
+	return errors.Join(errs...)
+}
+
+// hasFenceLine: a line of text starts with fence.
+func hasFenceLine(text, fence string) bool {
+	for _, l := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), fence) {
+			return true
+		}
+	}
+	return false
+}
+
+// oneLine is s on one line: its whitespace runs one space, its "·" (the
+// file's field separator) a comma.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(s, "·", ",")), " ")
+}
+
+// ProposalStep is the edit that adds proposal o (checked) as a new step,
+// [!] blocked by you with its fields; *id is the step's id.
+func ProposalStep(o ProposeOpts, id *string) func(*taskgraph.Graph) error {
+	return func(g *taskgraph.Graph) error {
+		use := oneLine(o.Use)
+		title := "Proposal: " + use
+		if r := []rune(title); len(r) > proposalTitleMax {
+			title = strings.TrimSpace(string(r[:proposalTitleMax-1])) + "…"
+		}
+		var as []planfile.Artifact
+		for _, a := range o.Artifacts {
+			if l := strings.TrimSpace(a.Link); l != "" {
+				as = append(as, planfile.Artifact{Link: l, Version: strings.TrimSpace(a.Version)})
+			} else {
+				as = append(as, planfile.Artifact{Name: oneLine(a.Name), Text: strings.TrimSpace(a.Text)})
+			}
+		}
+		n, err := planfile.Add(g, title, "", nil, ProposalDoneWhen, "", planfile.ProposeBody(as))
+		if err != nil {
+			return err
+		}
+		*id = n.ID
+		if err := planfile.SetStatus(g, n.ID, taskgraph.Blocked, "waiting on the person's approval"); err != nil {
+			return err
+		}
+		n = g.Get(n.ID)
+		planfile.SetMeta(n, planfile.MetaBlockedBy, proto.PlanOwnerOf)
+		planfile.SetMeta(n, planfile.MetaReadyWhen, AskReadyWhen)
+		planfile.SetMeta(n, planfile.MetaPropose, planfile.ProposeLine(as))
+		planfile.SetMeta(n, planfile.MetaUse, use)
+		planfile.SetMeta(n, planfile.MetaWhy, oneLine(o.Why))
+		if ps := planfile.MoreAskProblems(n); len(ps) > 0 {
+			return errors.New(ps[0])
+		}
+		return nil
+	}
+}
+
+// ProposalAsk is step n's proposal as its ask: an approve with the
+// artifacts and their use, the use as the question.
+func ProposalAsk(n *taskgraph.Node) (Ask, error) {
+	if ps := planfile.MoreAskProblems(n); len(ps) > 0 {
+		return Ask{}, errors.New(ps[0])
+	}
+	as, err := planfile.Artifacts(n)
+	if err != nil {
+		return Ask{}, err
+	}
+	total := 0
+	var out []proto.Artifact
+	for _, a := range as {
+		total += len(a.Text)
+		out = append(out, proto.Artifact{Name: a.Name, Link: a.Link, Version: a.Version, Text: a.Text})
+	}
+	if total > AskDocMax {
+		return Ask{}, fmt.Errorf("the proposal's texts are larger than %d KiB together", AskDocMax>>10)
+	}
+	use := strings.Join(strings.Fields(planfile.Use(n)), " ")
+	return Ask{Kind: AskApprove, Question: use, Why: planfile.Meta(n, planfile.MetaWhy), Use: use, Artifacts: out}, nil
+}
+
+// ArtifactsLine is a proposal's artifacts in words, one line: "the draft
+// <link> at <version>, the text reply, text 2".
+func ArtifactsLine(as []proto.Artifact) string {
+	var parts []string
+	for i, a := range as {
+		switch {
+		case a.Link != "":
+			parts = append(parts, "the draft "+a.Link+" at version "+a.Version)
+		case a.Name != "":
+			parts = append(parts, "the text "+a.Name)
+		default:
+			parts = append(parts, a.Label(i))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// Print is an artifact as an approval binds it: a link at its version, or
+// a text's sha256 (its line ends and the space around them evened).
+func Print(a proto.Artifact) string {
+	if a.Link != "" {
+		return "link " + strings.TrimSpace(a.Link) + " " + strings.ToLower(strings.TrimSpace(a.Version))
+	}
+	sum := sha256.Sum256([]byte(normText(a.Text)))
+	return "text " + hex.EncodeToString(sum[:])
+}
+
+// normText is s with its line ends and the space around them evened.
+func normText(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " \t")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Uncovered are the artifacts of now that approved does not cover, each
+// by its label: a link not approved, or not at an approved version (a
+// short sha, 7 characters or more, is the start of the full one); a text
+// not word for word an approved one.
+func Uncovered(approved, now []proto.Artifact) []string {
+	var out []string
+	for i, a := range now {
+		ok := false
+		for _, b := range approved {
+			if a.Link != "" && b.Link == strings.TrimSpace(a.Link) && sameVersion(a.Version, b.Version) ||
+				a.Link == "" && b.Link == "" && Print(a) == Print(b) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			out = append(out, a.Label(i))
+		}
+	}
+	return out
+}
+
+// sameVersion: two versions name the same one: equal (case and space
+// ignored), or a short sha (7 characters or more) the start of the other.
+func sameVersion(a, b string) bool {
+	a, b = strings.ToLower(strings.TrimSpace(a)), strings.ToLower(strings.TrimSpace(b))
+	switch {
+	case a == "" || b == "":
+		return false
+	case a == b:
+		return true
+	}
+	return len(a) >= 7 && len(b) >= 7 && (strings.HasPrefix(a, b) || strings.HasPrefix(b, a))
+}
+
+// Propose adds proposal o to plan id (by's) and keeps its ask: the
+// proposal's id and pending. A plan with no goal gets one.
+func (s *Service) Propose(ctx context.Context, id, by string, o ProposeOpts) (proto.Proposed, error) {
+	if s.Asks == nil {
+		return proto.Proposed{}, errors.New("propose needs an ask store, and this host has none")
+	}
+	if err := o.Check(); err != nil {
+		return proto.Proposed{}, err
+	}
+	p := storePlan{s: s, id: id, by: by, verb: "propose"}
+	var step, goal string
+	var n taskgraph.Node
+	edit := ProposalStep(o, &step)
+	err := p.editData(ctx, func(g *taskgraph.Graph) error {
+		if g.Goal == "" {
+			g.Goal = "Proposals"
+		}
+		return edit(g)
+	}, func(d *Data) {
+		// Kept as asked now, so a save of the file meanwhile does not
+		// keep it again under a new id.
+		sn := d.Graph.Get(step)
+		n, goal = *sn, d.Graph.Goal
+		if d.Asked == nil {
+			d.Asked = map[string]string{}
+		}
+		d.Asked[step] = planfile.AskKey(sn)
+	})
+	if err != nil {
+		return proto.Proposed{}, err
+	}
+	ask, err := ProposalAsk(&n)
+	if err == nil {
+		ask.Step, ask.StepTitle, ask.Goal = step, n.Title, goal
+		var aid string
+		if aid, err = s.Asks.KeepAsk(ctx, id, ask); err == nil {
+			return proto.Proposed{ID: aid, Status: proto.ProposalPending}, nil
+		}
+	}
+	_ = p.Edit(context.Background(), func(g *taskgraph.Graph) error {
+		return planfile.SetStatus(g, step, taskgraph.Dropped, "the proposal was not kept")
+	})
+	return proto.Proposed{}, fmt.Errorf("propose: the proposal was not kept: %w", err)
+}

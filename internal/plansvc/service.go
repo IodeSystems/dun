@@ -104,11 +104,17 @@ func (p storePlan) Stored() *taskgraph.Graph {
 }
 
 func (p storePlan) Edit(ctx context.Context, f func(*taskgraph.Graph) error) error {
+	return p.editData(ctx, f, nil)
+}
+
+// editData is Edit, with after (nil: none) given the plan's data as kept,
+// in the same update.
+func (p storePlan) editData(ctx context.Context, f func(*taskgraph.Graph) error, after func(*Data)) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	var ev Event
-	var before, after taskgraph.Graph
+	var before, kept taskgraph.Graph
 	err := p.s.Store.Update(ctx, p.id, func(d *Data) error {
 		cur := d.Graph.Clone()
 		next := cur.Clone()
@@ -124,14 +130,17 @@ func (p storePlan) Edit(ctx context.Context, f func(*taskgraph.Graph) error) err
 		planfile.Stamp(&cur, &next)
 		ev = p.event(&cur, &next)
 		d.Graph = next
-		before, after = cur, next.Clone()
+		before, kept = cur, next.Clone()
+		if after != nil {
+			after(d)
+		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	p.s.emit(ev)
-	p.s.changed(p.id, &before, &after)
+	p.s.changed(p.id, &before, &kept)
 	return nil
 }
 

@@ -236,7 +236,7 @@ func (s *Server) Serve(ln net.Listener) error {
 			_ = c.Close()
 			continue
 		}
-		cn := &conn{srv: s, nc: c, who: who, out: make(chan proto.Event, connBuffer),
+		cn := &conn{srv: s, nc: c, who: who, pid: connPID(c), out: make(chan proto.Event, connBuffer),
 			subs: map[string]*proto.Subscription{}, done: make(chan struct{})}
 		s.mu.Lock()
 		s.conns[cn] = struct{}{}
@@ -257,6 +257,7 @@ type conn struct {
 	srv  *Server
 	nc   net.Conn
 	who  string
+	pid  int // the peer's, from the kernel (0: not known)
 	out  chan proto.Event
 	done chan struct{}
 	once sync.Once
@@ -460,7 +461,7 @@ func (c *conn) handle(cmd proto.Command) {
 		}()
 	case *proto.PlanAnswer:
 		go func() { // the answer may start the session's engine
-			r, err := svc.PlanAnswer(c.who, *p)
+			r, err := svc.PlanAnswerFrom(c.who, c.pid, *p)
 			if err != nil {
 				c.ack(cmd, "", err)
 				return

@@ -8,10 +8,8 @@
 //   is the document pane's);
 // - clarify, with readings: each with what it would do, and the routes: a
 //   reading or "Other…" decides it here; "Ask <the requester>" or "Ask
-//   someone else…" (a name) has it asked, an outbox item to them; with
-//   none, the answer's words;
-// - approve: Approve;
-// - outbox: "Approve and send" on the right.
+//   someone else…" (a name) has it asked; with none, the answer's words;
+// - approve (a document, a proposal): Approve.
 // Once sent, the gateway's word ("step 8: you approved mail.txt").
 
 import { useState } from "react";
@@ -27,7 +25,7 @@ export function requesterOf(a: PlanAsk): string {
   return d && !["you", "requester", "findable"].includes(d.toLowerCase()) ? d : "the requester";
 }
 
-export function AskAnswerBar({ a, pick, onSent, onDiscuss, beforeApprove }: { a: PlanAsk; pick?: number; onSent?: (said: string) => void; onDiscuss?: () => void; beforeApprove?: () => Promise<void> }) {
+export function AskAnswerBar({ a, pick, onSent, onDiscuss }: { a: PlanAsk; pick?: number; onSent?: (said: string) => void; onDiscuss?: () => void }) {
   const [choice, setChoice] = useState<string | undefined>();
   const [note, setNote] = useState("");
   const [who, setWho] = useState("");
@@ -44,7 +42,6 @@ export function AskAnswerBar({ a, pick, onSent, onDiscuss, beforeApprove }: { a:
     setBusy(true);
     setErr("");
     try {
-      if (b.approve && beforeApprove) await beforeApprove();
       const s = await answerAsk(a.host, b);
       setSaid(s);
       onSent?.(s);
@@ -103,7 +100,7 @@ export function AskAnswerBar({ a, pick, onSent, onDiscuss, beforeApprove }: { a:
         ),
       )}
       {opt(OTHER, "Other…")}
-      {hasReadings(a) && opt(ASK_REQ, "Ask " + requesterOf(a), "an outbox item to them; the step waits on their reply")}
+      {hasReadings(a) && opt(ASK_REQ, "Ask " + requesterOf(a), "the owner asks them; the step waits on their reply")}
       {hasReadings(a) && opt(ASK_ELSE, "Ask someone else…")}
     </ul>
   );
@@ -146,12 +143,8 @@ export function AskAnswerBar({ a, pick, onSent, onDiscuss, beforeApprove }: { a:
         )}
         <span className="plGap" />
         {a.kind === "approve" ? (
-          <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy} title="Approve it as shown">
+          <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy} title={(a.artifacts?.length ?? 0) > 0 ? "Approve these artifacts, as shown, for this use" : "Approve it as shown"}>
             Approve
-          </button>
-        ) : a.kind === "outbox" ? (
-          <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy} title={a.outbox?.mode === "draft" ? "Its owner publishes the draft at this version, and nothing else" : "Its owner sends exactly these words"}>
-            Approve and send
           </button>
         ) : picksImages(a) ? (
           <button type="button" className="primary" onClick={() => void send({ pick })} disabled={busy}>

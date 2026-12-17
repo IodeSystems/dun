@@ -12,3 +12,8 @@ import (
 func peerUID(int) (uint32, error) {
 	return 0, errors.New("peer credentials are not supported on " + runtime.GOOS)
 }
+
+// peerPID has no implementation here.
+func peerPID(int) (int, error) {
+	return 0, errors.New("peer credentials are not supported on " + runtime.GOOS)
+}

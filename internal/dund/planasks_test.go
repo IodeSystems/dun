@@ -132,29 +132,70 @@ func TestPlanAsk_KeptListedAnswered(t *testing.T) {
 	}
 }
 
-// Only the person answers: an engine has no peer op to answer an ask
-// (the fork's dunctl plan answer went with the fork), and an outbox item is
-// approved only with the id its gate gives (the gateway's answer).
+// Only the person answers: an engine has no peer op to answer an ask (the
+// fork's dunctl plan answer went with the fork); an answer to a proposal
+// from a process run inside a session, or one descended from it, is
+// refused; and a proposal's status is told only to the session that made
+// it, from dund's record of the person's answer.
 func TestPlanAnswer_OnlyThePerson(t *testing.T) {
-	svc, err := New(t.TempDir(), &fakeSpawner{})
+	sp := &fakeSpawner{}
+	svc, err := New(t.TempDir(), sp)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc.Close)
 	ws := t.TempDir()
 	a1, _ := svc.Create(alice, ws, nil, "")
+	a2, _ := svc.Create(alice, ws, nil, "")
 	from, _ := svc.Get(alice, a1)
+	other, _ := svc.Get(alice, a2)
 	writePlan(t, ws, a1, "blocked")
-	id := askOn(t, svc, from, proto.StepAsk{Step: "1", Kind: proto.AskOutbox, Question: "Send to #eng?",
-		Outbox: &proto.OutboxItem{Mode: "text", To: "#eng", Text: "hi"}})
+	arts := []proto.Artifact{{Name: "reply", Text: "hi"}}
+	id := askOn(t, svc, from, proto.StepAsk{Step: "1", Kind: proto.AskApprove, Question: "reply in #eng", Use: "reply in #eng", Artifacts: arts})
 	if r := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_answer"}); !strings.Contains(r.Error, "unknown peer op") {
 		t.Fatalf("an engine answered: %+v", r)
 	}
-	yes := true
-	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: id, Approve: &yes}); err == nil || !strings.Contains(err.Error(), "publish gate") {
-		t.Fatalf("approved with no item id: %v", err)
+	status := func(s *session) string {
+		r := svc.peerOp(s, nil, proto.PeerRequest{Op: "proposal_status", Proposal: &proto.ProposalQuery{ID: id}})
+		if r.Proposal == nil {
+			t.Fatalf("status: %+v", r)
+		}
+		return r.Proposal.Status
 	}
-	if l := svc.PlanList(alice); len(l.Asks) != 1 || l.Asks[0].Kind != proto.AskOutbox {
-		t.Fatalf("still open: %+v", l.Asks)
+	if st := status(from); st != proto.ProposalPending {
+		t.Fatalf("pending: %s", st)
+	}
+	// A fake /proc: 100 runs for a session, 200 is its child (a shell's dun).
+	proc := t.TempDir()
+	for pid, f := range map[string][2]string{
+		"100": {"PATH=/bin\x00DUN_SESSION_TOKEN=tok\x00", "100 (bash) S 1 0"},
+		"200": {"PATH=/bin\x00", "200 (dun (tui)) S 100 0"},
+		"300": {"PATH=/bin\x00", "300 (dun) S 1 0"},
+	} {
+		_ = os.MkdirAll(filepath.Join(proc, pid), 0o755)
+		_ = os.WriteFile(filepath.Join(proc, pid, "environ"), []byte(f[0]), 0o600)
+		_ = os.WriteFile(filepath.Join(proc, pid, "stat"), []byte(f[1]), 0o600)
+	}
+	old := procRoot
+	procRoot = proc
+	t.Cleanup(func() { procRoot = old })
+	yes := true
+	for _, pid := range []int{100, 200} {
+		if _, err := svc.PlanAnswerFrom(alice, pid, proto.PlanAnswer{ID: id, Approve: &yes}); !errors.Is(err, errInSession) {
+			t.Fatalf("pid %d answered: %v", pid, err)
+		}
+	}
+	if st := status(from); st != proto.ProposalPending {
+		t.Fatalf("after the refusals: %s", st)
+	}
+	if _, err := svc.PlanAnswerFrom(alice, 300, proto.PlanAnswer{ID: id, Approve: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "control "+a1+": plan-answer")
+	if st := status(from); st != proto.ProposalApproved {
+		t.Fatalf("approved: %s", st)
+	}
+	if st := status(other); st != proto.ProposalUnknown {
+		t.Fatalf("another session is told: %s", st)
 	}
 }

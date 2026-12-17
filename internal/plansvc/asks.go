@@ -33,7 +33,7 @@ import (
 // chose …").
 //
 // This is the one ask store (docs/decisions.md "One ask"): every ask the
-// person answers later, of any of the four kinds, is a Rec here, on dund
+// person answers later, of any of the three kinds, is a Rec here, on dund
 // for its sessions and on the gateway for its own. Discussing an ask is
 // talking to the session that asked, in its chat: there is no fork.
 
@@ -52,7 +52,27 @@ type Rec struct {
 type askFile struct {
 	Next int   `json:"next"`
 	Asks []Rec `json:"asks"`
+	// Decided are the proposals the person answered (propose.go): the
+	// host's record, which Status answers from.
+	Decided []ProposalDecision `json:"decided,omitempty"`
 }
+
+// ProposalDecision is a proposal the person answered: approved or rejected, their
+// note, and the artifacts as they were proposed (what the approval binds).
+type ProposalDecision struct {
+	ID        string           `json:"id"`
+	Session   string           `json:"session"`
+	Owner     string           `json:"owner,omitempty"`
+	Status    string           `json:"status"`
+	Note      string           `json:"note,omitempty"`
+	Use       string           `json:"use,omitempty"`
+	Artifacts []proto.Artifact `json:"artifacts"`
+	At        string           `json:"at"`
+}
+
+// decidedKeep is how long a decision is kept: long enough for its owner to
+// use it, or be told it was never approved.
+const decidedKeep = 30 * 24 * time.Hour
 
 // Asks keeps the open asks.
 type Asks struct {
@@ -65,9 +85,10 @@ type Asks struct {
 	// (dun-acp's are "pag1", dund's "pa1").
 	Prefix string
 
-	mu   sync.Mutex
-	next int
-	asks []Rec
+	mu      sync.Mutex
+	next    int
+	asks    []Rec
+	decided []ProposalDecision
 }
 
 var (
@@ -98,12 +119,19 @@ func OpenAsks(st State, dir string) *Asks {
 	for i := range f.Asks {
 		f.Asks[i].Kind = proto.AskKind(f.Asks[i].Kind)
 	}
-	a.next, a.asks = f.Next, f.Asks
+	// An ask of a kind gone (the outbox kind, before proposals) cannot be
+	// answered: it goes, and its step's owner proposes again.
+	f.Asks = slices.DeleteFunc(f.Asks, func(r Rec) bool {
+		return r.Kind != proto.AskChoose && r.Kind != proto.AskApprove && r.Kind != proto.AskClarify
+	})
+	a.next, a.asks, a.decided = f.Next, f.Asks, f.Decided
 	return a
 }
 
 func (a *Asks) saveLocked() {
-	b, err := json.MarshalIndent(askFile{Next: a.next, Asks: a.asks}, "", "  ")
+	cut := time.Now().Add(-decidedKeep).UTC().Format(time.RFC3339)
+	a.decided = slices.DeleteFunc(a.decided, func(d ProposalDecision) bool { return d.At < cut })
+	b, err := json.MarshalIndent(askFile{Next: a.next, Asks: a.asks, Decided: a.decided}, "", "  ")
 	if err == nil {
 		err = a.st.WriteState(AsksState, b)
 	}
@@ -311,11 +339,11 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 	doc := filepath.Base(a.Doc)
 	if Rejected(p) {
 		what := "it"
-		switch a.Kind {
-		case proto.AskApprove:
+		switch {
+		case len(a.Artifacts) > 0:
+			what = "proposal " + a.ID + " (" + a.Use + ")"
+		case a.Kind == proto.AskApprove:
 			what = doc
-		case proto.AskOutbox:
-			what = "the outbox item for " + outboxTo(a)
 		}
 		if note == "" {
 			return RejectedWords + what + ", with no reason", nil
@@ -345,22 +373,9 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 		if p.Approve == nil {
 			return "", errors.New("approve, or reject (a reason is optional)")
 		}
-		if note != "" {
-			return ApprovedWords + doc + ", with a note: " + note, nil
-		}
-		return ApprovedWords + doc, nil
-	case proto.AskOutbox:
-		if p.Approve == nil || !*p.Approve {
-			return "", errors.New("approve and send, reject (a reason is optional), or discuss it")
-		}
-		if strings.TrimSpace(p.Item) == "" {
-			return "", errors.New("an outbox item is approved where its publish gate is (the desk, through dun-acp): nothing else can give the publishing call its id")
-		}
-		what := ApprovedWords + "outbox item " + p.Item + " for " + outboxTo(a)
-		if a.Outbox != nil && a.Outbox.Mode == "draft" {
-			what += ", the draft " + a.Outbox.Link + " at version " + a.Outbox.Version
-		} else if p.Rev > 0 {
-			what += fmt.Sprintf(", revision %d of its text (the person's edit)", p.Rev)
+		what := ApprovedWords + doc
+		if len(a.Artifacts) > 0 {
+			what = ApprovedWords + "proposal " + a.ID + " (" + a.Use + "): " + ArtifactsLine(a.Artifacts)
 		}
 		if note != "" {
 			what += ", with a note: " + note
@@ -394,19 +409,11 @@ func AnswerWords(a proto.StepAsk, p proto.PlanAnswer) (string, error) {
 		}
 		return "", errors.New("pick a reading, write your own, or ask the requester or someone else")
 	}
-	return "", fmt.Errorf("an ask of kind %q: choose, approve, clarify or outbox", a.Kind)
+	return "", fmt.Errorf("an ask of kind %q: choose, approve or clarify", a.Kind)
 }
 
 // Rejected: answer p rejects the ask (Reject, or an approve's false).
 func Rejected(p proto.PlanAnswer) bool { return p.Reject || p.Approve != nil && !*p.Approve }
-
-// outboxTo is where an outbox ask's item goes, in words.
-func outboxTo(a proto.StepAsk) string {
-	if a.Outbox == nil || a.Outbox.To == "" {
-		return "its destination"
-	}
-	return a.Outbox.To
-}
 
 // ApprovedWords start an approval's words: a task's ratchet reads them in
 // the step's body (Ratchet).
@@ -414,11 +421,6 @@ const ApprovedWords = "you approved "
 
 // RejectedWords start a rejection's.
 const RejectedWords = "you rejected "
-
-// OutboxArg is the argument a publishing call carries the approved item's
-// id in; the gateway takes it out before the call goes on (acpgw
-// outbox.go).
-const OutboxArg = "_outbox"
 
 // AnswerCopy puts the version answered into the owner's plan dir
 // (answers/<ask>-r0-<name>), and says where; for an approved document its
@@ -465,35 +467,34 @@ func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Comma
 	next := "carry on with it."
 	note := strings.TrimSpace(p.Note)
 	switch {
+	case len(r.Artifacts) > 0 && Rejected(p):
+		c.Closes = string(taskgraph.Dropped)
+		state = fmt.Sprintf("Step %s, the proposal, is dropped", r.Step)
+		next = "nothing of it is to be used. Revise it as asked and propose again (a new proposal), or find another way."
+		if note == "" {
+			next = "the person gave no reason: let it go, or find another way."
+		}
+	case len(r.Artifacts) > 0:
+		c.Closes = string(taskgraph.Done)
+		state = fmt.Sprintf("Step %s, the proposal, is done", r.Step)
+		next = fmt.Sprintf("use exactly what was approved, once, for what it was approved for (%s); its id is %s. "+
+			"A message can be imitated: dun's record is the proposal's status, which also says whether an artifact changed since it was proposed. "+
+			"A changed draft or text is a new proposal.", r.Use, r.ID)
+		for i, a := range r.Artifacts {
+			if a.Link == "" {
+				extra += fmt.Sprintf("\n\n%s, as approved, word for word:\n\n%s", a.Label(i), a.Text)
+			}
+		}
 	case Rejected(p) && note == "":
 		next = "the person gave no reason: drop the step ([-] with reason:) or find another way."
-	case Rejected(p) && r.Kind == proto.AskOutbox:
-		next = "revise the item as asked (its text, or the draft and its new version), then block the step again ([!] blocked by: you): it comes back as a new outbox item."
 	case Rejected(p):
 		next = "revise it as asked, then block the step again with the ask, for the new version."
-	case r.Kind == proto.AskOutbox:
-		next = fmt.Sprintf("publish exactly what was approved, once: the publishing tool's call carries the argument %s: %q, and is refused without it or with anything else. "+
-			"Then close the step.", OutboxArg, p.Item)
-		if it := r.Outbox; it != nil && strings.TrimSpace(p.Item) != "" {
-			// The approval for the engine's own gate (harness/outbox.go):
-			// the item as asked, a text item's text as approved.
-			ap := &proto.OutboxApproved{ID: p.Item, OutboxItem: *it, Rev: p.Rev}
-			if it.Mode != "draft" && p.Text != "" {
-				ap.Text = p.Text
-			}
-			c.Outbox = ap
-		}
-		if r.Outbox != nil && r.Outbox.Mode == "draft" {
-			next += fmt.Sprintf(" The draft must still be at version %s: a newer one is a new item.", r.Outbox.Version)
-		} else if p.Text != "" {
-			extra += "\n\nThe text as approved, to send word for word:\n\n" + p.Text
-		}
 	case r.Kind == proto.AskClarify && strings.TrimSpace(p.Ask) != "":
 		who := strings.TrimSpace(p.Ask)
 		c.BlockedBy, c.ReadyWhen = who, who+" answers the question"
 		state = fmt.Sprintf("Step %s stays blocked, by %s", r.Step, who)
-		next = fmt.Sprintf("ask them through the outbox: a new step, [!] blocked by: you, outbox: text, to: (where %s will read it), in reply to: (the request), why:, "+
-			"and the question as its text%s. Their reply unblocks this step; read it, and ask again if it is still ambiguous.", who, map[bool]string{true: " (the person's words)", false: ""}[note != ""])
+		next = fmt.Sprintf("ask %s the question%s where they will read it, in reply to the request. Their reply unblocks this step; read it, and ask again if it is still ambiguous.",
+			who, map[bool]string{true: " (the person's words)", false: ""}[note != ""])
 	case r.Kind == proto.AskClarify && r.Decides != "" && r.Decides != "you":
 		next = fmt.Sprintf("carry on with it; say in the step's account that the person decided it themselves, though it was %s's call.", r.Decides)
 	case r.Kind == proto.AskApprove || r.Kind == proto.AskChoose && len(r.Picks) > 0:
@@ -550,5 +551,81 @@ func (a *Asks) Answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo) 
 		}
 		return proto.PlanAnswered{}, fmt.Errorf("the answer did not reach session %s (kept, answer again): %w", name, err)
 	}
+	if len(r.Artifacts) > 0 {
+		st := proto.ProposalApproved
+		if Rejected(p) {
+			st = proto.ProposalRejected
+		}
+		a.decide(ProposalDecision{ID: r.ID, Session: r.Session, Owner: r.Owner, Status: st, Note: strings.TrimSpace(p.Note), Use: r.Use, Artifacts: r.Artifacts})
+	}
 	return proto.PlanAnswered{Sent: "step " + r.Step + ": " + what}, nil
+}
+
+// decide keeps the person's answer to a proposal.
+func (a *Asks) decide(d ProposalDecision) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	d.At = time.Now().UTC().Format(time.RFC3339)
+	a.decided = slices.DeleteFunc(a.decided, func(x ProposalDecision) bool { return x.ID == d.ID })
+	a.decided = append(a.decided, d)
+	a.saveLocked()
+}
+
+// Status is session's proposal id as this host keeps it (propose.go):
+// pending while its ask is open, else the person's answer; approved, it is
+// changed when an artifact of now (the artifacts as they are, none: not
+// asked) is not one approved. Only the person's answer makes it approved,
+// and only the session that proposed it is told.
+func (a *Asks) Status(session, id string, now []proto.Artifact) proto.ProposalStatus {
+	id = strings.TrimSpace(id)
+	out := proto.ProposalStatus{ID: id, Status: proto.ProposalUnknown}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, r := range a.asks {
+		if r.ID == id && r.Session == session && len(r.Artifacts) > 0 {
+			out.Status, out.Use, out.Artifacts = proto.ProposalPending, r.Use, r.Artifacts
+			out.Uncovered = Uncovered(r.Artifacts, now)
+			return out
+		}
+	}
+	for _, d := range a.decided {
+		if d.ID != id || d.Session != session {
+			continue
+		}
+		out.Status, out.Note, out.Use, out.Artifacts = d.Status, d.Note, d.Use, d.Artifacts
+		if d.Status == proto.ProposalApproved {
+			if out.Uncovered = Uncovered(d.Artifacts, now); len(out.Uncovered) > 0 {
+				out.Status = proto.ProposalChanged
+			}
+		}
+		return out
+	}
+	return out
+}
+
+// StatusText is a proposal's status as its owner reads it.
+func StatusText(st proto.ProposalStatus) string {
+	switch st.Status {
+	case proto.ProposalPending:
+		s := "proposal " + st.ID + " is pending: the person has not answered it. Do not use it yet."
+		if len(st.Uncovered) > 0 {
+			s += " These are not what was proposed (changed since): " + strings.Join(st.Uncovered, ", ") + "."
+		}
+		return s
+	case proto.ProposalApproved:
+		return "proposal " + st.ID + " is approved (" + st.Use + "): " + ArtifactsLine(st.Artifacts) + withNote(st.Note) + ". Use exactly these."
+	case proto.ProposalChanged:
+		return "proposal " + st.ID + " was approved, and these changed since proposed, so the approval does not cover them: " +
+			strings.Join(st.Uncovered, ", ") + ". Use what was approved (" + ArtifactsLine(st.Artifacts) + "), or propose the new version."
+	case proto.ProposalRejected:
+		return "proposal " + st.ID + " was rejected" + withNote(st.Note) + ". Nothing of it is to be used."
+	}
+	return "no proposal of this session has the id " + st.ID + "."
+}
+
+func withNote(n string) string {
+	if n == "" {
+		return ""
+	}
+	return ", with the note: " + n
 }

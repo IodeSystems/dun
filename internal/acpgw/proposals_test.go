@@ -1,0 +1,90 @@
+package acpgw
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+
+	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/dun/proto"
+)
+
+// An ACP agent proposes through the built-in server: one id for its
+// artifacts, pending at once, the proposal a step of its plan; /plans
+// shows the ask with every artifact; the person's answer there (the
+// desk's) approves it, and proposal_status says so from the gateway's
+// record, changed for an artifact that is not the one approved.
+func TestProposals_ProposeAnswerStatus(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(t.TempDir())
+	url, auth := sysServer(t, d, sid)
+	tool := func(name string, args map[string]any) string {
+		t.Helper()
+		_, body, err := mcpCall(url, auth, "tools/call", map[string]any{"name": name, "arguments": args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r struct {
+			Result struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+				IsError bool `json:"isError"`
+			} `json:"result"`
+		}
+		if json.Unmarshal(body, &r) != nil || len(r.Result.Content) == 0 {
+			t.Fatalf("%s: %s", name, body)
+		}
+		if r.Result.IsError {
+			return "error: " + r.Result.Content[0].Text
+		}
+		return r.Result.Content[0].Text
+	}
+	arts := []map[string]any{{"link": "https://github.com/o/r/pull/12", "version": "3f2a9c1"}, {"text": "Friday.", "name": "reply"}}
+	if out := tool("propose", map[string]any{"artifacts": []any{}, "use": "u", "why": "w"}); !strings.Contains(out, "at least one artifact") {
+		t.Fatalf("no artifacts: %s", out)
+	}
+	out := tool("propose", map[string]any{"artifacts": arts, "use": "reply to Dana in #eng", "why": "she asked"})
+	var p proto.Proposed
+	if json.Unmarshal([]byte(out), &p) != nil || p.ID == "" || p.Status != proto.ProposalPending {
+		t.Fatalf("propose: %s", out)
+	}
+	plan := "fake:" + sid
+	dd, _ := s.tasks.store.Load(context.Background(), plan)
+	if n := dd.Graph.Get("1"); n == nil || n.Status != taskgraph.Blocked || dd.Graph.Goal != "Proposals" {
+		t.Fatalf("the plan: %+v", dd.Graph)
+	}
+	_, l := call(t, hs, "GET", "/plans", nil)
+	b, _ := json.Marshal(l)
+	var got struct {
+		Asks []askRow `json:"asks"`
+	}
+	_ = json.Unmarshal(b, &got)
+	if len(got.Asks) != 1 || len(got.Asks[0].Artifacts) != 2 || got.Asks[0].Use != "reply to Dana in #eng" ||
+		got.Asks[0].Artifacts[1].Label != "reply" || got.Asks[0].Artifacts[0].Version != "3f2a9c1" {
+		t.Fatalf("/plans: %s", b)
+	}
+	if out := tool("proposal_status", map[string]any{"id": p.ID}); !strings.Contains(out, `"status":"pending"`) {
+		t.Fatalf("pending: %s", out)
+	}
+	if c, out := call(t, hs, "POST", "/plans/answer", map[string]any{"id": p.ID, "approve": true}); c != 200 {
+		t.Fatalf("approve: %d %v", c, out)
+	}
+	testwait.Until(t, "approved", 5*time.Second, func() bool {
+		return strings.Contains(tool("proposal_status", map[string]any{"id": p.ID}), `"status":"approved"`)
+	})
+	if out := tool("proposal_status", map[string]any{"id": p.ID, "artifacts": []any{map[string]any{"text": "Thursday.", "name": "reply"}}}); !strings.Contains(out, `"status":"changed"`) {
+		t.Fatalf("changed: %s", out)
+	}
+	testwait.Until(t, "the step closed", 5*time.Second, func() bool {
+		dd, _ := s.tasks.store.Load(context.Background(), plan)
+		n := dd.Graph.Get("1")
+		return n != nil && n.Status == taskgraph.Done
+	})
+}

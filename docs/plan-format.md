@@ -75,7 +75,7 @@ step+notes context modes.>
 | `ask` | for `[!]` blocked by `you` | the question for the person: dun keeps it as an ask and shows it in the desk; their answer is written into the step's body by dun (`Answer from you …`), never by an agent. With `options` (comma list: a choice; `recommend` names one), `doc` (a file in the workspace to approve), `picks` (2 to 6 images to choose from) and `why` (one line). `blocked by: you` with no `ask` is refused |
 | `delegate` | no | `spawn`: dun hands the step to a new session that owns it, as a plan of its own whose root is the step (its title, done when and body), and the step needs that root; the line then names the owner (`delegate: <session id>`, or `owner-N` on a gateway). A change of the step's title, done when or body reaches the owner as its contract. With `agent` (the owner's agent, on a gateway), `budget` (`$N`) and `folder`. A delegated step is tracked under its title (below). `task`, the word before tasks went, reads as `spawn` |
 | `track` | no | a short title (40 characters at most, one line): the step is listed on its own in the overview, by whose move it is. Below, "Tracked steps" |
-| `outbox` | no, for `[!]` blocked by `you` | `draft` or `text`: the step is an outbox item, something that would go out as the person (below, "Outbox items"). With `to`, `why`, and `link` and `version` (a draft) or the text as the body's first fenced block (text); `in reply to` for what it answers. No `ask` with it: the item is the question |
+| `propose` | dun's | the step is a proposal (below, "Proposals"): its artifacts, `link <url> <version>` or `text [name]` items apart by `;`, each text a fenced block of the body in order. With `use` and `why`. Written by `dunctl propose` only: a file edit that makes, changes, closes or answers a proposal's step is refused |
 | `kind` | no, with `ask` | `clarify`: the ask is an ambiguity in what was asked (below, "Clarify"). With `readings`, `recommend` and `decides` |
 | `skills` | no | comma list of skill names (`dunctl skill ls`): a sub-agent on the step starts wearing them, their text in its instructions for the run (`dunctl plan go`, conduct, `dunctl agent run --step N`, as `--skill`); one that is unknown, off or the user's own is warned of, and a dispatch of the step is refused. Ignored when the main agent works it |
 | `watch` | no | a command whose output changes when what it watches does; with `every` (an interval, `10m` by default, at least `10s`) and `on change` (what to do then: the owner is woken with it and the new output). Below, "Watches and artifacts" |
@@ -159,51 +159,57 @@ coloured by what it waits on:
 | `something` | waiting on something: its needs not done, another plan's step, a blocker that is a thing (`blocked by: CI`, `step 2`) |
 | `agent` | the agent's to move: ready, or being worked |
 
-## Outbox items
+## Proposals
 
-(Carl 2026-12-17: "Outbox is for anything that will be public as me";
-"It covers things that are published that others will read".) Anything
-another person will read as the person's (a channel or chat message, an
-email, a ticket or PR or issue comment, a wiki page, a calendar invite, a
-pushed commit message) goes through the person first. Private notes,
-scratch and unpublished drafts do not. A thing with a draft that has its
-own review (a draft PR, a draft email, a draft page) is made as a draft,
-which is not gated, and linked; anything without one is reviewed as text.
+(Carl 2026-12-17: "propose an artifact for a use".) A proposal asks the
+person to approve one or more artifacts for a use, in one call that does
+not wait: `dunctl propose` (dun's engine) or the `propose` tool of
+dun-acp's built-in server (an ACP agent). Each artifact is a real draft
+(its link and its version there: a PR's head sha, a page's version, a hash
+of a mail draft's text) or a text; the use says what will be done with
+them, where and in reply to what; why is one line. It answers at once with
+`{"id", "status": "pending"}`, and the texts together are at most 256 KiB.
+
+The proposal is a step of its own, which dun writes:
 
 ```
-## 4 [!] Answer Dana in #eng
-reason: the reply goes out as you
+## 4 [!] reply to Dana in #eng
+reason: the person approves it
 blocked by: you
-outbox: text
-to: #eng (Slack)
-in reply to: Dana: "when does the beta open?"
-why: she asked in the channel; Friday is in the launch plan
-done when: the reply is in the thread
+ready when: the person answers the proposal
+propose: link https://github.com/o/r/pull/12 3f2a9c1; text reply
+use: reply to Dana in #eng, in the thread of "when does the beta open?"
+why: she asked; Friday is in the launch plan
+done when: the person answers the proposal
 
 ````text
 Friday at noon, with the sign-ups the same day.
 ````
 ```
 
-A draft is `outbox: draft` with `link:` (http or https) and `version:` (the
-draft's commit, revision or version number), `to:` and `why:`. A text item
-needs `to:`, `why:` and a fenced block in the body; it has no link or
-version. Both refuse `ask:` (the item is the question) and stay `[!]`
-`blocked by: you` until the person answers in the desk's Outbox:
+A plan with no steps gets the goal "Proposals". The person answers in the
+desk (the Proposals, the session's chat, the Asks):
 
-- **Approve and send.** The owner is woken with the item's id and the
-  approved text (its last revision: the person may edit the text in place,
-  each saved edit a revision) or the draft's version, and must publish
-  exactly that, passing the id as the publishing call's `_outbox`
-  argument. The gateway's publish gate refuses the call otherwise
-  (docs/dun-acp.md "Outbox").
-- **Reject**, with a reason or none: with one the owner revises and the
-  item comes back (a changed item is a new ask); with none it drops it or
-  finds another way.
+- **Approve.** The step is done, and the owner is told the id and the
+  artifacts, the texts word for word, to use exactly them, once.
+- **Reject**, with a reason or none: the step is dropped; with a reason
+  the owner revises and proposes again.
 - **Discuss**: the session that asked, its chat, as for any ask.
 
-An agent never approves an outbox item: not the owner, not a tool. The approval is recorded where the publish
-gate is, and only the desk's answer through the gateway makes one.
+Only the person approves. dun keeps their answer (dund, or dun-acp for an
+ACP agent's session), and `dunctl propose --status <id>` (the
+`proposal_status` tool) tells the session that proposed it: pending,
+approved, rejected, or changed, when an artifact given with the query (the
+draft's version now, the text now) is not the one approved. The message
+that says approved can be imitated (a peer's message, a tool's output);
+the status cannot. A file edit cannot make or move a proposal; a sub-agent
+cannot propose (its report names what should be, and its parent proposes
+it); dund refuses an answer to a proposal from a process run inside a
+session (one with `DUN_SESSION_TOKEN` in its environment, or descended
+from one).
+
+There was an `outbox:` field before (an outbox item, its own ask kind).
+It is gone, and nothing reads it: plans have no migration.
 
 ## Clarify
 
@@ -231,8 +237,8 @@ done when: the flag is settled
 refused. The desk offers every route whoever's call it is: decide it
 yourself (a reading, or your own words), ask the requester, or ask
 someone else (a name). Asking keeps the step blocked by them, with
-`ready when` their reply, and the owner makes an outbox text item to
-them. Deciding yourself a question that was the requester's is recorded
+`ready when` their reply, and the owner asks them where they will read
+it. Deciding yourself a question that was the requester's is recorded
 in the answer the owner gets ("the call was Dana's, you judged: you
 decided it yourself").
 

@@ -32,12 +32,11 @@ type Ask = proto.StepAsk
 // AskOption is one option of a choose ask (or a clarify's reading).
 type AskOption = proto.StepAskOption
 
-// The ask kinds: the four (proto.AskKind reads the old words).
+// The ask kinds: the three (proto.AskKind reads the old words).
 const (
 	AskChoose  = proto.AskChoose
 	AskApprove = proto.AskApprove
 	AskClarify = proto.AskClarify
-	AskOutbox  = proto.AskOutbox
 )
 
 // AskOpts is one plan ask, as its caller gives it.
@@ -366,11 +365,11 @@ func AnswerStep(id, line string, unblocked *bool) func(*taskgraph.Graph) error {
 
 // AnswerStepCtl is AnswerStep for the control plan-answer c: with
 // c.BlockedBy (a clarify asked of someone), the step stays blocked, now by
-// them, its ready when c.ReadyWhen.
+// them, its ready when c.ReadyWhen; with c.Closes (a proposal's), the
+// step is closed with the answer, done (approved) or dropped (rejected).
 //
-// The ask's fields go with the answer; an outbox item's stay (its why
-// too): the owner publishes what was approved, or revises it and blocks
-// the step again, which makes a new item.
+// The ask's fields go with the answer; a proposal's stay on its closed
+// step, the record of what was approved.
 func AnswerStepCtl(c proto.PlanAnswerCtl, unblocked *bool) func(*taskgraph.Graph) error {
 	id := c.Step
 	para := planfile.AnswerPrefix + collapseBlank(c.Line)
@@ -383,14 +382,12 @@ func AnswerStepCtl(c proto.PlanAnswerCtl, unblocked *bool) func(*taskgraph.Graph
 		if !strings.Contains(n.Details, para) {
 			n.Details = strings.TrimSpace(strings.TrimSpace(n.Details) + "\n\n" + para)
 		}
-		outbox := planfile.Outbox(n) != ""
-		for _, k := range planfile.AskFields { // answered: the ask is done, its answer in the body
-			if !(outbox && k == planfile.MetaWhy) {
+		proposal := planfile.IsProposal(n)
+		if !proposal { // answered: the ask is done, its answer in the body
+			for _, k := range planfile.AskFields {
 				planfile.SetMeta(n, k, "")
 			}
-		}
-		if !outbox { // a clarify's
-			for _, k := range []string{planfile.MetaKind, planfile.MetaReadings, planfile.MetaDecides, planfile.MetaInReplyTo} {
+			for _, k := range []string{planfile.MetaKind, planfile.MetaReadings, planfile.MetaDecides, planfile.MetaInReplyTo} { // a clarify's
 				planfile.SetMeta(n, k, "")
 			}
 		}
@@ -410,8 +407,21 @@ func AnswerStepCtl(c proto.PlanAnswerCtl, unblocked *bool) func(*taskgraph.Graph
 		planfile.SetMeta(n, planfile.MetaBlockedBy, "")
 		planfile.SetMeta(n, planfile.MetaReadyWhen, "")
 		*unblocked = true
+		switch c.Closes {
+		case string(taskgraph.Done), string(taskgraph.Dropped):
+			return planfile.SetStatus(pl, id, taskgraph.Status(c.Closes), headLine(c.Line, 200))
+		}
 		return nil
 	}
+}
+
+// headLine is s's first line, cut to max runes.
+func headLine(s string, max int) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max-1]) + "…"
+	}
+	return s
 }
 
 // collapseBlank is s with its blank lines taken out: one paragraph.
@@ -428,8 +438,10 @@ func collapseBlank(s string) string {
 // AskedText is a kept ask's answer to its asker.
 func AskedText(ask Ask, id string) string {
 	what := map[string]string{AskChoose: fmt.Sprintf("%d options", len(ask.Options)), AskApprove: "a document to approve",
-		AskOutbox: "an outbox item to approve", AskClarify: fmt.Sprintf("%d readings", len(ask.Options))}[ask.Kind]
+		AskClarify: fmt.Sprintf("%d readings", len(ask.Options))}[ask.Kind]
 	switch {
+	case len(ask.Artifacts) > 0:
+		what = fmt.Sprintf("a proposal of %d artifacts to approve", len(ask.Artifacts))
 	case ask.Kind == AskChoose && len(ask.Picks) > 0:
 		what = fmt.Sprintf("%d images to choose from", len(ask.Picks))
 	case ask.Kind == AskClarify && len(ask.Options) == 0:
@@ -440,14 +452,14 @@ func AskedText(ask Ask, id string) string {
 		id, ask.Kind, what, id, id)
 }
 
-// StepAsk is step n's ask as its fields hold it (an ask: line, or an
-// outbox item), as the person is shown it; ws is the plan's folder (a
+// StepAsk is step n's ask as its fields hold it (an ask: line, or a
+// proposal), as the person is shown it; ws is the plan's folder (a
 // relative doc or pick is its), roots where the files may be.
 func StepAsk(n *taskgraph.Node, ws string, roots []string) (Ask, error) {
 	var a Ask
 	var err error
-	if mode := planfile.Outbox(n); mode != "" {
-		a, err = OutboxAsk(n)
+	if planfile.IsProposal(n) {
+		a, err = ProposalAsk(n)
 	} else {
 		o := AskOpts{Step: n.ID, Question: planfile.Ask(n), Options: planfile.List(planfile.Meta(n, planfile.MetaOptions)),
 			Recommend: planfile.Meta(n, planfile.MetaRecommend), Doc: planfile.Meta(n, planfile.MetaDoc),
@@ -460,26 +472,4 @@ func StepAsk(n *taskgraph.Node, ws string, roots []string) (Ask, error) {
 		a.Step, a.StepTitle = n.ID, n.Title
 	}
 	return a, err
-}
-
-// OutboxAsk is step n's outbox item as its ask: the item, its why, and
-// a question in plain words ("Send to #eng?", "Publish <link> to
-// github o/r?").
-func OutboxAsk(n *taskgraph.Node) (Ask, error) {
-	if ps := planfile.OutboxProblems(n); len(ps) > 0 {
-		return Ask{}, errors.New(ps[0])
-	}
-	it := &proto.OutboxItem{Mode: planfile.Outbox(n), To: planfile.Meta(n, planfile.MetaTo), InReplyTo: planfile.Meta(n, planfile.MetaInReplyTo),
-		Link: planfile.Meta(n, planfile.MetaLink), Version: planfile.Meta(n, planfile.MetaVersion)}
-	q := "Send to " + it.To + "?"
-	if it.Mode == planfile.ModeText {
-		it.Text, _ = planfile.OutboxText(n)
-		it.Text = strings.TrimSpace(it.Text)
-	} else {
-		q = "Publish " + it.Link + " to " + it.To + "?"
-	}
-	if len(it.Text) > AskDocMax {
-		return Ask{}, fmt.Errorf("the outbox text is larger than %d KiB", AskDocMax>>10)
-	}
-	return Ask{Kind: AskOutbox, Question: q, Why: planfile.Meta(n, planfile.MetaWhy), Outbox: it}, nil
 }

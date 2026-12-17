@@ -15,7 +15,10 @@ import (
 
 // The production link keeps asks: the assertion fails to compile if the
 // method goes away.
-var _ harness.PlanAskLink = (*peerLink)(nil)
+var (
+	_ harness.PlanAskLink  = (*peerLink)(nil)
+	_ harness.ProposalLink = (*peerLink)(nil)
+)
 
 // AskPerson hands an ask on a step to dund, which keeps it for the person.
 func (p *peerLink) AskPerson(ctx context.Context, ask proto.StepAsk) (string, error) {
@@ -28,4 +31,17 @@ func (p *peerLink) AskPerson(ctx context.Context, ask proto.StepAsk) (string, er
 	}
 	p.em.emit(&proto.Notification{Kind: "plan", Text: "plan: step " + ask.Step + " asks you: " + ask.Question})
 	return rep.ID, nil
+}
+
+// ProposalStatus asks dund for one of this session's proposals: its
+// record of the person's answer (harness propose.go).
+func (p *peerLink) ProposalStatus(ctx context.Context, q proto.ProposalQuery) (proto.ProposalStatus, error) {
+	rep, err := p.call(ctx, proto.PeerRequest{Op: "proposal_status", Proposal: &q})
+	if err != nil {
+		return proto.ProposalStatus{}, err
+	}
+	if rep.Proposal == nil {
+		return proto.ProposalStatus{}, errors.New("dund answered without the proposal's status (an older dund? restart it: /upgrade)")
+	}
+	return *rep.Proposal, nil
 }

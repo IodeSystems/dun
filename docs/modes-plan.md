@@ -34,8 +34,8 @@ fixed behaviour.
   runs task-driver without it, another vanilla with it.
 - **The enforcement points apply in every profile**, because they are
   structure, not style: budgets, no sub-agents from sub-agents, a brief
-  rather than the parent's memory, and the outbox gate when the outbox is
-  on.
+  rather than the parent's memory, and the approval of a proposal (only
+  the person gives it).
 - **The profile is fixed when a session starts,** as dun's profiles are now
   (docs/sessions.md "Profiles": the system prompt never changes in a
   session, so the prompt cache holds).
@@ -92,43 +92,48 @@ or running work is always visible.
 
 - **Outbox (a toggleable rules append).** It covers only what is published
   as the person: Slack, email, PRs, Confluence, comments.
-  - When a service has a real draft, the item links to it. Otherwise the
-    outbox simulates one, with approve / reject with reason / discuss.
-  - With the outbox on, the prompt section is added and the publish gate
-    refuses an unapproved call. Approval goes through `propose` (below).
+  - On, the prompt gets one rule: what publishes as the person is proposed
+    first with `propose` (below), the use naming where and in reply to
+    what, and only exactly what was approved goes out, once.
+  - There is no hard publish gate (Carl 2026-12-17): nothing refuses a
+    call. What is protected is the approval.
   - It is per person or profile, because some people don't care. A
-    rejected item stays unpublished, and there is nothing to count.
-- **`propose`: approval of an artifact and its use (Carl 2026-12-17).** A
-  generic feature: propose an artifact for a use. It knows nothing of
-  publishing. The outbox is only a toggleable prompt rule (an AGENTS.md-like
-  append) on how to use it: what publishes as the person is proposed first,
-  the use naming where and in reply to what. The outbox is not its own kind
-  of ask. It is an approve with an artifact
-  attached, and the agent makes it with one tool call, not plan syntax:
-  `propose(artifacts: [{link, version} | {text}, …], use, why)` returns
-  `{id, status: "pending"}` at once.
-  - A proposal carries one or more artifacts, approved together under one
-    id; the desk lists them, text collapsed, with one approve / reject /
-    discuss for the whole.
+    rejected proposal stays unpublished, and there is nothing to count.
+- **`propose`: approval of artifacts for a use (Carl 2026-12-17).** A
+  generic feature: propose artifacts for a use. It knows nothing of
+  publishing; the outbox is only a prompt rule on when to use it. A
+  proposal is an approve ask with artifacts, made with one tool call, not
+  plan syntax: `propose(artifacts: [{link, version} | {text, name?}, …],
+  use, why)` returns `{id, status: "pending"}` at once.
+  - One or more artifacts, approved together under one id; the desk lists
+    them (a link at its version, a text shut until opened), with one
+    approve / reject / discuss for the whole. The texts together are at
+    most 256 KiB.
   - Each artifact is a real draft (its link and version there: a PR's head
-    sha, a page's version, a hash of a mail draft) or inline text. The use is
-    what will be done with it, where, and in reply to what.
+    sha, a page's version, a hash of a mail draft) or inline text. The use
+    is what will be done with it, where, and in reply to what.
   - It does not block. The answer comes through the session's inbox like
-    any ask: approved (with the id), rejected (with or without a reason), or
-    discuss, which opens the asking session's chat.
-  - The tool writes the same ask object, a waiting step on the plan, so it
-    shows in "waiting on you", the side bar tree and the desk. A session
-    without a plan (vanilla) can propose too.
-  - Ask kinds are choose, approve and clarify. An approve may carry an
-    artifact; the `outbox` kind and its plan meta lines go (one rewrite of
-    existing plan files, no reader for the old spelling).
-  - Any approval may carry an artifact; when to ask stays the prompt's
-    judgment. Only publishing as the person is gated: with the outbox on,
-    a publishing call must cite an approved id whose artifact version
-    matches what is sent.
-  - Through dun-acp an ACP client sees a proposal as
-    `session/request_permission` (approve / reject); discuss falls back to
-    chat. The desk shows it as today.
+    any ask: approved (the step done), rejected with or without a reason
+    (the step dropped), or discuss, which opens the asking session's chat.
+  - The proposal is a step of its own on the session's plan, [!] blocked by
+    you, so it shows in "waiting on you", the side bar tree and the desk. A
+    session with no plan (vanilla) proposes too: the plan is made with the
+    goal "Proposals".
+  - Ask kinds are choose, approve and clarify. The `outbox` kind and its
+    plan meta lines are gone; there is no plan migration, and no reader
+    for the old spelling.
+  - **Only the person approves.** The host (dund, or dun-acp for its own
+    sessions) keeps the person's answer, and `propose --status <id>` (the
+    `proposal_status` tool) is told it, for the session that proposed
+    only: pending, approved, rejected, or changed when an artifact given
+    with it is not the one approved (a link at another version, a text
+    that differs). A file edit cannot make, change, close or answer a
+    proposal's step; a sub-agent cannot propose; dund refuses an answer to
+    a proposal from a process run inside a session or descended from one;
+    and the approved message can be imitated, so the rule says to check
+    the status before using an approval.
+  - Through dun-acp an ACP client may later see a proposal as
+    `session/request_permission` (approve / reject); not built yet (aw4).
   - Later, maybe: `choose` and `clarify` as tools the same way, retiring
     the plan-file ask syntax.
 - **Budget.** Turns, wall time and cost, per plan and per session. When it
@@ -168,7 +173,8 @@ Built: `dun transcripts check` and `dun transcripts replay`
 1. tasksvc → plansvc, `track:` and the listing (building).
 2. A sub-agent as a full chat window, with an opener by id (building).
 3. The side bar tree and the count.
-4. The outbox toggle and gate for dun's own sessions.
+4. The outbox toggle for dun's own sessions.
 5. Modes as ACP session modes, the principles, the nudges and one budget.
 6. The transcript checker.
-7. `propose`, and the outbox kind folded into approve (building).
+7. `propose`, and the outbox kind folded into approve (built; the ACP
+   request_permission mapping to come).

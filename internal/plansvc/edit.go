@@ -3,6 +3,7 @@ package plansvc
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -264,6 +265,12 @@ func guard(stored, next, parsed *taskgraph.Graph, heads map[string]int, o EditOp
 		if s != nil {
 			from, fromOwner = s.Status, s.Owner
 		}
+		if (s != nil && planfile.IsProposal(s)) || planfile.IsProposal(n) {
+			if msg := proposalGuard(s, n); msg != "" {
+				add(n.ID, "%s", msg)
+				continue
+			}
+		}
 		// The parent may close, drop or send back (todo with a reason) a
 		// step a child works: the host's verbs release the child or give it
 		// the step again. Any other change to it is dun's.
@@ -334,14 +341,30 @@ func guard(stored, next, parsed *taskgraph.Graph, heads map[string]int, o EditOp
 	}
 }
 
+// proposalGuard is what is wrong with a file edit that touches a
+// proposal's step (propose.go): none may make one, and none may change
+// one, its fields, its body or its status: the person's answer is the
+// only thing that moves it, and dun writes it. "" when n is s unchanged.
+func proposalGuard(s, n *taskgraph.Node) string {
+	if s == nil || !planfile.IsProposal(s) {
+		return fmt.Sprintf("step %s: a proposal is made with the propose tool, not in the file (take out propose: and use:)", n.ID)
+	}
+	same := n.Status == s.Status && n.Title == s.Title && n.DoneWhen == s.DoneWhen && n.Why == s.Why && n.Account == s.Account &&
+		strings.TrimSpace(n.Details) == strings.TrimSpace(s.Details) && maps.Equal(n.Meta, s.Meta)
+	if same {
+		return ""
+	}
+	return fmt.Sprintf("step %s is a proposal: only the person's answer changes it, and dun writes it there; leave the step as it is (propose again for anything new)", n.ID)
+}
+
 // askGuard: a step blocked by you holds an ask, an ask's fields are on
 // such a step, and an answer ask's options make a choice. A step blocked
 // by you before the edit and unchanged is let be.
 func askGuard(s, n *taskgraph.Node, add func(id, format string, a ...any)) {
 	q := planfile.Ask(n)
 	onYou := n.Status == taskgraph.Blocked && (planfile.BlockedBy(n) == "" || planfile.OnPerson(planfile.BlockedBy(n)))
-	if planfile.Outbox(n) != "" {
-		return // an outbox item is its own ask, on any step; its fields are planfile's to check (OutboxProblems)
+	if planfile.IsProposal(n) {
+		return // a proposal is its own ask; its fields are planfile's to check (MoreAskProblems)
 	}
 	if q == "" {
 		for _, k := range planfile.AskFields[1:] {

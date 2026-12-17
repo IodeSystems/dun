@@ -5,7 +5,7 @@
 //
 //   - Level 1, while a desk runs: a system notification when a new item
 //     waits on the person. The kinds are KINDS (an ask, a budget pause, a
-//     session's permission; the outbox, when it exists, is one more). Each
+//     session's permission; a proposal is one more). Each
 //     is shown once: the keys shown are kept in localStorage (a shared
 //     seen-set, written under a Web Lock), so a reload or a second desk
 //     window does not show it again, and each notification's tag is its
@@ -30,9 +30,9 @@ import { askTitle, status, type Session } from "./session";
 import * as store from "./store";
 
 /** The kinds of item that wait on the person, in the order a summary names them. */
-export type Kind = "ask" | "outbox" | "budget" | "permission";
-export const KINDS: readonly Kind[] = ["ask", "outbox", "budget", "permission"]; // as internal/acpgw/push.go pushKinds
-const NAMES: Record<Kind, [string, string]> = { ask: ["ask", "asks"], outbox: ["outbox item", "outbox items"], budget: ["budget pause", "budget pauses"], permission: ["permission", "permissions"] };
+export type Kind = "ask" | "proposal" | "budget" | "permission";
+export const KINDS: readonly Kind[] = ["ask", "proposal", "budget", "permission"]; // as internal/acpgw/push.go pushKinds
+const NAMES: Record<Kind, [string, string]> = { ask: ["ask", "asks"], proposal: ["proposal", "proposals"], budget: ["budget pause", "budget pauses"], permission: ["permission", "permissions"] };
 
 /** One item waiting on the person. key is stable while it waits; open is what a click opens ("ask:<id>", "wait:<agent>/<sessionId>"). */
 export interface Item {
@@ -88,7 +88,7 @@ export function itemsOf(asks: PlanAsk[], waiting: Waiting[]): Item[] {
     // A live ask (an agent's request held open) is its session's wait, as the push names it.
     if (a.live) return { key: itemKey(a.host, `wait:${a.agent}/${a.sessionId}`), kind: "permission", host: a.host, title: a.question, open: `wait:${a.agent}/${a.sessionId}` };
     const open = `ask:${a.id}`;
-    return { key: itemKey(a.host, open), kind: a.budget ? "budget" : a.kind === "outbox" ? "outbox" : "ask", host: a.host, title: a.question || a.stepTitle, open };
+    return { key: itemKey(a.host, open), kind: a.budget ? "budget" : (a.artifacts?.length ?? 0) > 0 ? "proposal" : "ask", host: a.host, title: a.question || a.stepTitle, open };
   });
   for (const w of waiting) {
     if (owners.has(w.key)) continue;

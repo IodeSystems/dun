@@ -35,7 +35,7 @@ import { dundIds, sessionTree, summaryText, tasksOf, type TreeItem } from "./tre
 import { openItem, SessTree, TreeToggle } from "./TreeRows";
 import { ProjectsView } from "../projects/ProjectsView";
 import "./nav.css";
-import { asksText, isOutbox, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
+import { asksText, isProposal, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
 import "../plans/plans.css";
 import "../projects/projects.css";
 import * as hostless from "../relay/app";
@@ -104,8 +104,8 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const now = useNow(jobsOn);
   const m = navModel(st, logged, favs, loops, now);
   const plans = usePlans(st); // every reachable host's open plans and asks (plans/plans.ts)
-  const outboxN = plans.asks.filter(isOutbox).length;
-  const asksN = plans.asks.length - outboxN;
+  const proposalsN = plans.asks.filter(isProposal).length;
+  const asksN = plans.asks.length - proposalsN;
   const ui = useUi();
   const folds = useFolds();
   const how: How = variant === "drawer" ? "tab" : "new";
@@ -157,7 +157,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
           </>
         ) : (
           <>
-            {/* Asks, Outbox and Tasks always show (Carl 2026-12-17: hidden
+            {/* Asks, Proposals and Tasks always show (Carl 2026-12-17: hidden
                 when empty, nothing said they exist), each a line when empty. */}
             {sec(
               "asks",
@@ -181,25 +181,25 @@ export function SideNav({ variant, onDone }: SideNavProps) {
               asksN > 0 ? " wait" : "",
             )}
             {sec(
-              "outbox",
-              "Outbox",
-              outboxN,
-              outboxN > 0 ? (
+              "proposals",
+              "Proposals",
+              proposalsN,
+              proposalsN > 0 ? (
                 <ul className="navList">
                   <li>
-                    <button className="navB" onClick={done(() => store.openOutbox(how))} title="What your plans would publish as you, waiting on your approval">
+                    <button className="navB" onClick={done(() => store.openProposals(how))} title="What your sessions propose, waiting on your approval">
                       <span className="navT">To approve</span>
-                      <span className="navM navAsksN">{outboxN}</span>
+                      <span className="navM navAsksN">{proposalsN}</span>
                     </button>
                   </li>
                 </ul>
               ) : (
-                <button className="navNone navNoneBtn" onClick={done(() => store.openOutbox(how))} title="Open the Outbox">
-                  Nothing to send.
+                <button className="navNone navNoneBtn" onClick={done(() => store.openProposals(how))} title="Open the Proposals">
+                  No proposal waits.
                 </button>
               ),
               undefined,
-              outboxN > 0 ? " wait" : "",
+              proposalsN > 0 ? " wait" : "",
             )}
             {sec(
               "plans",

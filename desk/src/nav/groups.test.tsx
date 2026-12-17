@@ -106,7 +106,7 @@ describe("the side bar at scale", () => {
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     await flush();
-    expect(headings()).toEqual(["Asks", "Outbox", "Tasks", "Waiting on you", "Pinned", "Today", "Earlier", "Hosts"]); // Asks, Outbox and Tasks always show
+    expect(headings()).toEqual(["Asks", "Proposals", "Tasks", "Waiting on you", "Pinned", "Today", "Earlier", "Hosts"]); // Asks, Proposals and Tasks always show
     expect(names("waiting")).toEqual(["ask"]);
     expect(names("pinned")).toEqual(["l5", "p90", "lost"]);
     // 15:00: l0 … l14 were active since midnight (l5 is pinned); busy and open have no log yet, just started.

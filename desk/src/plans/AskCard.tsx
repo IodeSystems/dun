@@ -1,20 +1,20 @@
 // The one ask card (docs/decisions.md "One ask"; plans.ts): an ask of any
 // kind, wherever it shows, in the asking session's chat, the Asks, a
-// plan's view and the Outbox. One header (it opens the ask full screen),
+// plan's view and the Proposals. One header (it opens the ask full screen),
 // the kind's content, and the answer:
 // - a live permission (an agent's request to allow: a tool, a file, a
 //   loop's gate): what it asks for (the command, the edit as a diff) and
 //   its options as one choice list, the narrowest allow first and
 //   highlighted, the refusals muted, and "Reject, and tell the agent…";
 // - a live form (an agent's question): the form (forms/FormCard.tsx);
-// - outbox: the item (OutboxDoc), editable when it is text;
+// - a proposal: its artifacts, its use and why (ProposalDoc);
 // - choose, approve, clarify: the question and the document or images,
 //   then the answer bar (AskAnswerBar).
 // A live ask answers its request: in the chat by the request itself, from
 // anywhere else by POST /plans/answer with the same result. Either way the
 // first answer is the one, and the others are withdrawn.
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { DocumentPane } from "../artifact/DocumentPane";
 import { FormCard } from "../forms/FormCard";
 import { ChoiceList } from "../forms/ChoiceList";
@@ -25,8 +25,8 @@ import * as store from "../store";
 import { commandOf, ToolParts } from "../tools/ToolCard";
 import { askCopy, askHead } from "./askcopy";
 import { AskAnswerBar } from "./AskAnswerBar";
-import { OutboxDoc } from "./OutboxDoc";
-import { answerAsk, isOutbox, picksImages, type PlanAsk, type PlanSession } from "./plans";
+import { ProposalDoc } from "./ProposalDoc";
+import { answerAsk, isProposal, picksImages, type PlanAsk, type PlanSession } from "./plans";
 
 /** Opens the session that asked: its chat (the desk's window when it holds it, else a session/load of it on its host). */
 export function openAsker(host: string, s: PlanSession, how: "new" | "tab" = "new") {
@@ -44,7 +44,6 @@ function requestOf(a: PlanAsk, ask?: Ask): Ask {
 export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, for a live ask shown in its session. */ ask?: Ask; /** Shown in the asking session's chat: no Discuss (it is here). */ chat?: boolean }) {
   const [pick, setPick] = useState<number | undefined>();
   const [said, setSaid] = useState("");
-  const saveRef = useRef<(() => Promise<void>) | undefined>(undefined);
   const skey = sessionKey(a.host, a.agent, a.sessionId);
   if (a.live) {
     const r = requestOf(a, ask);
@@ -60,15 +59,15 @@ export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, 
         {head}
       </button>
       {!said &&
-        (isOutbox(a) ? (
-          <OutboxDoc a={a} saveRef={saveRef} />
+        (isProposal(a) ? (
+          <ProposalDoc a={a} />
         ) : (
           <>
             <p className="plQ">{a.question}</p>
             {copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) ? setPick : undefined} />}
           </>
         ))}
-      <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={discuss} beforeApprove={() => saveRef.current?.() ?? Promise.resolve()} />
+      <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={discuss} />
     </section>
   );
 }

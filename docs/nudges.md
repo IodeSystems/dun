@@ -140,8 +140,8 @@ runs as it would have.
   `SkipsQuestions`) arms it until their next message. A `dunctl ask` then
   still goes to the person, and its answer carries "they said just do it",
   once a message; the person's row in the history does not show the line.
-  An outbox item is a plan step's, never a `dunctl ask`, so it never meets
-  this.
+  A proposal (`dunctl propose`) is never a `dunctl ask`, so it never
+  meets this.
 - `offer-track`: in the same stretch, once the plan has more than `steps`
   (3) steps and none is tracked (`track:` or delegated), the round's
   results carry "offer to track it", once a message.

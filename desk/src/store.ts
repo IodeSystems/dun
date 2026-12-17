@@ -35,7 +35,7 @@ export type Win =
   | { id: string; kind: "newhost" } // tiles/NewHost.tsx: setting up a host, the same window as a setup
   | { id: string; kind: "hostsec"; host: string } // tiles/HostSecurity.tsx: a host's user, folders, sandbox and trust runs
   | { id: string; kind: "devices" } // tiles/Devices.tsx: the system's devices, the lock, History, Prove isolation
-  | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, the Outbox, or one plan (one window per desk)
+  | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, the Proposals, or one plan (one window per desk)
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "agent"; host: string; agent: string; sessionId: string; cwd: string; child: number } // agents/ChildTile.tsx: sub-agent child of the owner session sessionId
@@ -1397,8 +1397,8 @@ export function openNewHost(how: wm.How = "new") {
   set((st) => ({ wins: { ...st.wins, [NEWHOST_WIN]: w }, layout: placed(st, NEWHOST_WIN, how) }));
 }
 
-/** What the Plans window shows: the Asks inbox, the Outbox, the Tasks (every open plan), or the plan of host's dund session (at one of its steps). */
-export type PlansView = "asks" | "outbox" | "tasks" | { host: string; session: string; step?: string } | { host: string; ask: string };
+/** What the Plans window shows: the Asks inbox, the Proposals, the Tasks (every open plan), or the plan of host's dund session (at one of its steps). */
+export type PlansView = "asks" | "proposals" | "tasks" | { host: string; session: string; step?: string } | { host: string; ask: string };
 
 /** The Plans window's id: one per desk (plans/PlansWin.tsx). */
 export const PLANS_WIN = "plans";
@@ -1442,8 +1442,8 @@ export const openAsks = (how: wm.How = "new") => openPlans("asks", how);
 /** The Tasks: every open plan with its tracked work, the summary at the top. */
 export const openTasks = (how: wm.How = "new") => openPlans("tasks", how);
 
-/** The Outbox: what the plans would publish as the person, waiting on approval. */
-export const openOutbox = (how: wm.How = "new") => openPlans("outbox", how);
+/** The Proposals: artifacts for a use, waiting on the person's approval. */
+export const openProposals = (how: wm.How = "new") => openPlans("proposals", how);
 
 // ---- a sub-agent's chat (agents/child.ts, agents/ChildTile.tsx)
 

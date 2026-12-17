@@ -276,7 +276,7 @@ func (s *Server) hostAnswer() hostAnswer {
 	upgradeMu.Unlock()
 	ans.Providers = hostProviders()
 	ans.Isolation = s.isolation()
-	ans.Outbox = s.outbox.defaultOn()
+	ans.Outbox = outboxDefaultOn()
 	ms, err := s.hostMCP()
 	if err != nil {
 		ans.MCPError = err.Error()

@@ -449,7 +449,7 @@ func (r *Harness) fileCheck(stored *taskgraph.Graph, text string, w who) (*taskg
 				moves = append(moves, plansvc.Move{ID: n.ID, From: n.Status, To: n.Status, Why: delegateMove})
 			}
 		}
-		// An ask written in the file (ask:, an outbox item), new or changed on
+		// An ask written in the file (ask:, a proposal), new or changed on
 		// a step blocked by you: kept by dund once the save is (runMoves).
 		// What the person is shown (the options, the document, the images)
 		// is checked first: a bad one refuses the save, as the gateway's
@@ -487,8 +487,8 @@ const (
 	startMove    = "\x00start"
 )
 
-// planFileAsk hands the ask written on step id's fields (an ask: line, an
-// outbox item) to dund; "" when it was kept.
+// planFileAsk hands the ask written on step id's fields (an ask: line, a
+// proposal) to dund; "" when it was kept.
 func (r *Harness) planFileAsk(id string) string {
 	cur := r.currentPlan()
 	n := cur.Get(id)
