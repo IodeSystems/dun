@@ -81,10 +81,10 @@ func fakeTmux(t *testing.T, screen string) *[]string {
 	var calls []string
 	old := runTmux
 	runTmux = func(args ...string) (string, error) {
-		if len(args) < 3 || args[0] != "-S" {
-			t.Errorf("tmux %v: not on the session's own server (-S <socket> first)", args)
+		if len(args) < 5 || args[0] != "-f" || args[1] != "/dev/null" || args[2] != "-S" {
+			t.Errorf("tmux %v: not on the session's own server with no config (-f /dev/null -S <socket> first)", args)
 		} else {
-			args = args[2:]
+			args = args[4:]
 		}
 		calls = append(calls, strings.Join(args, " "))
 		if len(args) > 0 && args[0] == "capture-pane" {

@@ -356,12 +356,16 @@ func statusUntil(t *testing.T, s *Session, cmd, want string, timeout time.Durati
 // step's reply. It waits for the composer's idle hint before returning.
 func clearConvo(t *testing.T, s *Session) {
 	t.Helper()
+	// Not idle after esc: typing /clear would go to whatever holds the keys
+	// (a palette, an ask), and the next step could match a stale reply.
 	if !ensureComposer(t, s) {
-		return // already idle; proceed
+		t.Fatalf("clearConvo: the composer is not idle, so the conversation cannot be cleared; pane:\n%s", s.Pane())
 	}
 	typeLine(s, "/clear drop jobs=stop plan=drop")
 	// /clear drop runs immediately (no turn running yet); wait for the hint.
-	paneWait(t, s, "enter send", 15*time.Second)
+	if paneWait(t, s, "enter send", 15*time.Second) == "" {
+		t.Fatalf("clearConvo: no idle composer after /clear; pane:\n%s", s.Pane())
+	}
 }
 
 // absent names the first of phrases the pane does not carry, or "" when it

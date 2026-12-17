@@ -171,8 +171,11 @@ func (s *Session) Kill() {
 }
 
 // on puts args on the session's own tmux server.
+// on puts the session's own server first: its socket, and no config file —
+// the person's ~/.tmux.conf could resize the pane, keep a dead pane, change
+// the shell, or start plugin processes that outlive the test.
 func (s *Session) on(args []string) []string {
-	return append([]string{"-S", s.sock}, args...)
+	return append([]string{"-f", "/dev/null", "-S", s.sock}, args...)
 }
 
 func (s *Session) tmux(args ...string) string {
