@@ -16,8 +16,9 @@
 //
 // Month and day-of-week also take names (jan..dec, sun..sat, in any
 // case, a uniquely abbreviated name too), and day-of-week takes 7 for
-// Sunday. When both day-of-month and day-of-week are restricted
-// (neither is *), a day matches when either does — Vixie cron's OR.
+// Sunday. When both day-of-month and day-of-week are restricted (neither
+// starts with *), a day matches when either does — Vixie cron's OR; a
+// field that starts with * (*, */2) ANDs instead.
 package cron
 
 import (
@@ -82,7 +83,7 @@ func Parse(expr string) (*Schedule, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.domStar = f[2] == "*"
+	s.domStar = strings.HasPrefix(f[2], "*") // Vixie: */n counts as a star for the OR rule
 	for i, v := range dom {
 		s.dom[i+1] = v
 	}
@@ -97,7 +98,7 @@ func Parse(expr string) (*Schedule, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.dowStar = f[4] == "*"
+	s.dowStar = strings.HasPrefix(f[4], "*")
 	for i, v := range dow {
 		if v {
 			s.dow[i%7] = true
@@ -214,6 +215,7 @@ func valueOf(s, what string, names []string, lo, hi int) (int, error) {
 // nothing within maxYears — "0 0 30 2 *", February 30th.
 func (s *Schedule) Next(t time.Time) time.Time {
 	loc := t.Location()
+	t0 := t
 	t = t.Truncate(time.Minute).Add(time.Minute) // strictly after t
 	limit := t.AddDate(maxYears, 0, 0)
 	for !t.After(limit) {
@@ -241,7 +243,12 @@ func (s *Schedule) Next(t time.Time) time.Time {
 				}
 				c := time.Date(yi, mo, d, h, m, 0, 0, loc)
 				if c.Hour() != h || c.Minute() != m {
-					break // the zone skipped this wall clock minute (a DST gap)
+					continue // the zone skipped this wall clock minute (a DST gap); later minutes of the hour may exist
+				}
+				if !c.After(t0) {
+					// t is in a fall-back's second pass: time.Date reads the
+					// repeated wall clock minute as its first, earlier pass.
+					continue
 				}
 				return c
 			}
@@ -256,12 +263,10 @@ func (s *Schedule) Next(t time.Time) time.Time {
 func (s *Schedule) dayOK(yi int, mo int, d int) bool {
 	dom, dow := s.dom[d], s.dow[int(time.Date(yi, time.Month(mo), d, 0, 0, 0, 0, time.UTC).Weekday())]
 	switch {
-	case s.domStar && s.dowStar:
-		return true
-	case s.domStar:
-		return dow
-	case s.dowStar:
-		return dom
+	case s.domStar || s.dowStar:
+		// Vixie cron: a field starting with * (*, */2) does not OR; the
+		// day must be in both sets (a bare * names every day).
+		return dom && dow
 	default:
 		return dom || dow // Vixie cron: either restricted field naming the day fires it
 	}

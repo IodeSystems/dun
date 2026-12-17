@@ -186,3 +186,63 @@ func TestNextDST(t *testing.T) {
 		t.Errorf("fall: %v (%s), want 01:30 EDT", got, got.Format("-07:00"))
 	}
 }
+
+// TestNextAfterInFallBackSecondPass: from the repeated hour's second
+// pass (01:10 EST), Next must not answer with the first pass's 01:15
+// EDT, an hour before t; a loop at that time would fire at once,
+// again and again.
+func TestNextAfterInFallBackSecondPass(t *testing.T) {
+	nyc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstPass := time.Date(2026, 11, 1, 1, 10, 0, 0, nyc) // EDT
+	from := firstPass.Add(time.Hour)                      // 01:10 EST
+	if from.Hour() != 1 || from.Format("-07:00") != "-05:00" {
+		t.Fatalf("setup: %v is not 01:10 EST", from)
+	}
+	s, _ := Parse("*/15 * * * *")
+	got := s.Next(from)
+	if !got.After(from) {
+		t.Fatalf("Next(%v) = %v: not after t", from, got)
+	}
+	// Strictly after: every candidate from here on is later.
+	for p := from; p.Before(from.Add(3 * time.Hour)); p = p.Add(7 * time.Minute) {
+		if n := s.Next(p); !n.After(p) {
+			t.Fatalf("Next(%v) = %v: not after t", p, n)
+		}
+	}
+}
+
+// TestNextHalfHourGap: Lord Howe springs forward 02:00 to 02:30; the
+// half of the hour that exists still fires.
+func TestNextHalfHourGap(t *testing.T) {
+	lh, err := time.LoadLocation("Australia/Lord_Howe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 02:15 is in the gap; 02:45 is not and must still fire.
+	s, _ := Parse("15,45 2 * * *")
+	// 2026-10-04 is Lord Howe's spring forward.
+	got := s.Next(time.Date(2026, 10, 4, 1, 0, 0, 0, lh))
+	if got.Day() != 4 || got.Hour() != 2 || got.Minute() != 45 {
+		t.Errorf("half-hour gap: %v, want 2026-10-04 02:45", got)
+	}
+}
+
+// TestStepDayIsAStar: Vixie cron reads a day field that starts with
+// * (as */2) as a star, so "*/2 * mon" is the Mondays on odd days,
+// not every odd day or Monday.
+func TestStepDayIsAStar(t *testing.T) {
+	s, err := Parse("0 0 */2 * 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for d := 1; d <= 31; d++ {
+		day := time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC)
+		want := d%2 == 1 && day.Weekday() == time.Monday
+		if got := s.dayOK(2026, 12, d); got != want {
+			t.Errorf("Dec %d (%s): dayOK %v, want %v", d, day.Weekday(), got, want)
+		}
+	}
+}
