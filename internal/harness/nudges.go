@@ -118,6 +118,9 @@ const (
 	nudgeAgents       = "agents"
 	nudgeJobs         = "jobs"
 	nudgePlans        = "plans"
+	nudgeProbe        = "probe-handoff"
+	nudgeJustDoIt     = "just-do-it"
+	nudgeTrack        = "offer-track"
 )
 
 // envCount is ParseEnv for a whole number ≥ 0.
@@ -293,6 +296,17 @@ var Nudges = []NudgeDef{
 			Desc: "background jobs at once, per session (0 is read as 1)"},
 			{Name: "heartbeat", Unit: "minutes", Default: defaultHeartbeatMin, Env: "DUN_JOBS_HEARTBEAT", Min: 1, Max: 60,
 				Desc: "a quiet job's still-running reminder, every this many minutes (1 to 60; outside, clamped); a job's own (bash heartbeat, dunctl bash monitor --heartbeat) wins"}}},
+	{Name: nudgeProbe, Where: "taskdriver.go",
+		Desc:    "[task-driver] that is N tool calls this turn: hand the rest to a probe sub-agent, which brings back only the conclusion",
+		Trigger: "task-driver only: the main session (no parent) passes calls tool calls in one turn of the person's; once a turn",
+		Knobs:   []NudgeKnob{{Name: "calls", Unit: "calls", Default: 2, ZeroOff: true, Desc: "tool calls a person's turn takes before the line"}}},
+	{Name: nudgeJustDoIt, Where: "taskdriver.go",
+		Desc:    "[task-driver] they said just do it: decide the next question yourself and state your working assumption (on the ask's answer; the ask still goes)",
+		Trigger: "task-driver only: the person's last message skipped questions (just do it, go, stop asking, just start) and the agent runs dunctl ask; once a message"},
+	{Name: nudgeTrack, Where: "taskdriver.go",
+		Desc:    "[task-driver] the plan has passed N steps since they said just do it: say so once and offer to track it",
+		Trigger: "task-driver only: after a message that skipped questions, the plan passes steps steps with none tracked; once a message",
+		Knobs:   []NudgeKnob{{Name: "steps", Unit: "steps", Default: 3, ZeroOff: true, Desc: "plan steps past which it is said"}}},
 	{Name: NudgeMemoryTrig, Where: "memtrigger.go", Off: true, OnEnv: "DUN_MEMORY_TRIGGERS",
 		Desc:    "(no model text) runs the memory fork; the person sees a line",
 		Trigger: "a turn's words call for memory"},

@@ -270,6 +270,21 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(&proto.ControlEvent{ID: id, Action: "prompt", Message: msg})
 			return
 		}
+		// The person's mode switch (ACP session/set_mode; harness/mode.go):
+		// a hint in the session's state. The settings event says the mode
+		// (Config.OnMode on a change, here when it did not change).
+		if id == "mode" {
+			n, changed, err := h.SetMode(action)
+			if err != nil {
+				em.emit(&proto.ControlEvent{ID: id, Action: "error", Message: "mode: " + err.Error()})
+				return
+			}
+			if !changed {
+				em.emit(settingsEvent())
+			}
+			em.emit(&proto.ControlEvent{ID: id, Action: n, Message: "mode: " + n})
+			return
+		}
 		if id == "rephrase" {
 			enginecmd.RephraseOn = action == "on"
 			em.emit(settingsEvent())
@@ -1210,6 +1225,7 @@ func settingsEvent() *proto.Settings {
 	}
 	ev.Tiers, ev.DefaultTier = tiersProto(engineTiers, roles), engineTiers.Default
 	if h != nil {
+		ev.Profile, ev.Mode = h.Profile(), h.Mode() // mode.go
 		max, from, buf, lod, nudge, ceil, ttl, budget := h.ContextSettings()
 		ev.Context = &proto.ContextSettings{Max: max, MaxFrom: from, CompactBuffer: buf, ToolLOD: lod, RecapNudge: nudge, Ceiling: ceil, CacheTTL: ttl, Budget: budget}
 	}

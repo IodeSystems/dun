@@ -267,9 +267,13 @@ func (s *session) onConfig(apply func(c *config)) {
 	if send {
 		s.cfgSent = key
 	}
+	mode := s.modeChanged() // the model's dunctl mode (modes.go)
 	s.mu.Unlock()
 	if send {
 		s.update(sdk.SessionUpdate{ConfigOptionUpdate: &sdk.SessionConfigOptionUpdate{ConfigOptions: opts}})
+	}
+	if mode != nil {
+		s.update(*mode)
 	}
 }
 

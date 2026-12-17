@@ -114,12 +114,36 @@ take effect in a new session; they work for every entry, not only limits.
 
 ## Default preset
 
-Every work-style profile (docs/sessions.md "Profiles": vanilla and task-driver, until task-driver's nudges are its own) has the default preset over the registry, `nudges` in
+Every work-style profile (docs/sessions.md "Profiles": vanilla and task-driver) has the default preset over the registry, `nudges` in
 nudges.go: `plan-advance` on (dun's plan auto-advance, docs/sessions.md
 "Auto-advance"; `DUN_PLAN_ADVANCE=0` still turns it off). Nothing else
 differs from the default. The plan nudges (`plan-rounds`, `plan-fails`,
 `plan-stall`) and `asks-line` went with the legacy profile: a config entry
 for them is reported as not a nudge dun has.
+
+## Task-driver's nudges
+
+Three cues fire only in a task-driver session (internal/harness/taskdriver.go;
+docs/modes-plan.md "Nudges"). They are on in the registry, as every cue is,
+and a vanilla session never meets their trigger: the profile is fixed when
+the session starts. Each is one line, never a refusal: the call it rides
+runs as it would have.
+
+- `probe-handoff`: the main session (a session with no parent; a
+  sub-agent's churn is its own) counts the tool calls of a turn the person
+  started. Past `calls` (2), the next round's results carry "hand the rest
+  to a probe", once a turn. An automatic or user-set turn (a job's end, a
+  loop) does not count.
+- `just-do-it`: a person's message that skips the questions ("just do it",
+  "go", "go ahead", "stop asking", "just start", "don't ask";
+  `SkipsQuestions`) arms it until their next message. A `dunctl ask` then
+  still goes to the person, and its answer carries "they said just do it",
+  once a message; the person's row in the history does not show the line.
+  An outbox item is a plan step's, never a `dunctl ask`, so it never meets
+  this.
+- `offer-track`: in the same stretch, once the plan has more than `steps`
+  (3) steps and none is tracked (`track:` or delegated), the round's
+  results carry "offer to track it", once a message.
 
 `recap-window` is said once per real change (i_1m99g3s3m9qw91121yv5f0,
 2026-12-07): at ~195k tokens the growth knob is a few bash results, and the
@@ -169,6 +193,9 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 | `agents` | limit | queued: N running (limit M), the queued start; K more sub-agents finished: dunctl agent ls; the budget refusal | a sub-agent spawn (dunctl agent run, the agent tool, the conductor); a parent turn's sub-agent notices | `max` 2 agents (`DUN_AGENTS_MAX`), `notice_chars` 4000 chars (`DUN_AGENTS_NOTICE_CHARS`), `budget` 0 tokens (`DUN_AGENTS_BUDGET`), `heartbeat` 5 minutes (`DUN_AGENTS_HEARTBEAT`, 1 to 60), `idle_open` 120 seconds (`DUN_AGENTS_IDLE_OPEN`, 0 off) | agentlimits.go, childmon.go |
 | `plans` | limit | (no model text) a plan owner past `running`, or in a folder another owner works in, is queued (the desk's plan row: queued) and starts when a slot frees; a plan whose spend reaches its budget pauses and asks you | a plan owner's first message, an answered ask, a scheduled message; its reported spend reaching its budget | `running` 3 sessions (`DUN_PLANS_RUNNING`, 0 read as 1), `budget` 200 cents (`DUN_PLANS_BUDGET`, 0 none) | plansvc (queue.go, budget.go), dund planslots.go, planspawn.go |
 | `jobs` | limit | [jobs] it stayed in the foreground past its wait: N background jobs were running | a command outlives its wait at the limit | `max` 8 jobs (`DUN_JOBS_MAX`), `heartbeat` 5 minutes (`DUN_JOBS_HEARTBEAT`, 1 to 60) | agentlimits.go, childmon.go |
+| `probe-handoff` | on | [task-driver] that is N tool calls this turn: hand the rest to a probe sub-agent (a plan step, then dunctl agent run N), which brings back only the conclusion | task-driver only: the main session (no parent) passes calls tool calls in one turn of the person's; once a turn | `calls` 2 calls (0 off) | taskdriver.go |
+| `just-do-it` | on | [task-driver] they said just do it: decide the next question yourself and state your working assumption (on the ask's answer; the ask still goes) | task-driver only: the person's last message skipped questions and the agent runs dunctl ask; once a message | - | taskdriver.go |
+| `offer-track` | on | [task-driver] the plan has passed N steps since they said just do it: say so once and offer to track it | task-driver only: after a message that skipped questions, the plan passes steps steps with none tracked; once a message | `steps` 3 steps (0 off) | taskdriver.go |
 | `memory-trigger` | off | (no model text) runs the memory fork; the person sees a line | a turn's words call for memory | - | memtrigger.go |
 | `overflow-hint` | fixed | your last response was cut off: the request ran out of context, or the response reached the output token cap (agentkit's finish reason and `MaxTokens` pick which) | a response cut for length; the retry carries it | - | overflow.go |
 | `exec-clip` | fixed | a result over 20000 chars is clipped to its ends, the gap names the saved file (quoted in the system prompt) | any tool result over execInlineMax | - | exec.go |

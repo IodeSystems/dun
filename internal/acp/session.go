@@ -92,6 +92,7 @@ type session struct {
 	cfgWake chan struct{}
 
 	usage usageState // usage.go
+	modes modesState // the session modes (modes.go)
 
 	plan []sdk.PlanEntry // the last plan sent: resent at each prompt's start and end
 	// lastPlan is the last plan event and agents the last agents event's
@@ -640,6 +641,10 @@ func (s *session) handle(ev proto.Event) {
 		}
 		if p.ID == "rules-text" { // the session's instructions, held (server.go holdRules)
 			s.rulesReply(p)
+			break
+		}
+		if p.ID == "mode" { // set_mode's answer (modes.go); the mode is in the settings
+			s.modeReply(p)
 			break
 		}
 		s.slashReply(p.Message)

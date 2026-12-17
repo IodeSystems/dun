@@ -208,6 +208,9 @@ type Config struct {
 	// OnUntil says the stop conditions or their run changed (until.go): a
 	// client reads them again with Until().
 	OnUntil func()
+	// OnMode says the session's mode changed (mode.go): the model's
+	// dunctl mode, or the person's set_mode.
+	OnMode func(mode string)
 	// EditorFS reads (op "read") or writes (op "write") a file through the
 	// ACP editor that opened the session (editorfs.go); nil: no way to.
 	EditorFS func(ctx context.Context, op, path, content string) (string, error)
@@ -572,6 +575,8 @@ type Harness struct {
 	mid        midReply      // the reply a mid-turn message is owed (midreply.go)
 	settle     settleState   // the delayed end-of-turn report (settle.go)
 	until      untilState    // the stop conditions and their run (until.go)
+	mode       modeState     // the session's mode, a hint (mode.go)
+	td         tdState       // the task-driver nudges (taskdriver.go)
 	owner      planOwnerMem  // a spawned plan owner's originator and words sent (planspawn.go)
 	outbox     outboxMem     // the publish gate's approvals, the root's (outbox.go)
 	pending    pendingState  // the question a restart asks again (replay.go)
@@ -1391,6 +1396,7 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	}
 	if person {
 		h.appendTurnOutcome(task) // the previous turn's outcome, with this message as the reaction
+		h.tdPerson(task)          // did it skip the questions (taskdriver.go)
 	}
 	st := h.settleBegin(person)
 	h.turnBegin(origin)

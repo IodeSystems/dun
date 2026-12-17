@@ -353,6 +353,11 @@ var Verbs = []Verb{
 			{Name: "keep", Type: "array", Desc: "results to keep word for word, by a phrase from the call", Show: `"<phrase>,…"`},
 			{Name: "drop", Type: "array", Desc: "calls to remove with no stub, named as for keep", Show: `"<phrase>,…"`},
 		}, Stdin: "summary", StdinShow: "[< summary.md]"},
+	{Name: "mode", Method: "mode", Help: "Say which mode you are in: research, thesis (shaping the plan), grilling (testing it) or execute. " +
+		"Switch when what you are doing changes; the person sees it and can switch it too. A hint: it hides nothing and changes nothing you may do. " +
+		"Bare, the mode now and the others. Only a task-driver session has modes.",
+		Params:  Schema{{Name: "name", Type: "string", Desc: "the mode to switch to", Pos: true, Show: "[research|thesis|grilling|execute]"}},
+		Example: "dunctl mode execute"},
 }
 
 // Groups are the verb groups, in order.

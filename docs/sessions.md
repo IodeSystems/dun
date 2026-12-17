@@ -20,9 +20,23 @@ and sub-agents.
 - `vanilla`: the plain agent; no section added. A session whose meta says
   `default` (the one profile's name, 2026-12-10 to 2026-12-17) is vanilla.
 - `task-driver`: the modes and principles, the nudges, tracked steps and
-  sub-agents doing the churn. Its prompt section is a placeholder
-  (`internal/workstyle` `taskDriverSection`) until the modes plan fills it
-  in; its nudges are the preset every profile shares until then.
+  sub-agents doing the churn (`docs/modes-plan.md`).
+  - **Its prompt section** (`internal/workstyle` `taskDriverSection`, about
+    1.7k characters, under the 2048 some clients keep of instructions): the
+    modes and the eight principles, each with one example. The outbox's
+    section is separate (its own toggle). Irreversible actions are
+    principle 6, a judgment in the prompt, not a gate. A sub-agent's prompt
+    is its step's, without the section. Another agent (through the gateway)
+    gets the principles without dun's mode line and dunctl verbs
+    (`GatewaySection`).
+  - **Its modes**: research, thesis, grilling, execute, a hint in the
+    session's state (`harness/mode.go`, kept in `<session>.mode`). The
+    model switches with `dunctl mode <name>`, the person with ACP
+    `session/set_mode` (docs/acp.md "Modes"). Nothing is hidden or refused
+    by the mode, and the system prompt does not change with it.
+  - **Its nudges**: `probe-handoff`, `just-do-it` and `offer-track`
+    (docs/nudges.md "Task-driver's nudges"), one line each, never a
+    refusal.
 
 Resolution, first that is set wins: `--profile <name>`, `DUN_PROFILE`, the
 person's default (`profile` in `$DUN_HOME/config.json`), then `vanilla`

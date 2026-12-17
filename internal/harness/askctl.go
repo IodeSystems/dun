@@ -95,6 +95,16 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 		ctx = context.WithValue(ctx, askDeadlineKey{}, time.Now().Add(d))
 	}
 	ctx = WithAskExtra(ctx, AskExtra{Details: p.details(), Skip: true})
+	line := h.tdAsk() // task-driver: the person said to skip the questions (taskdriver.go)
+	out, err := h.askUserRun(ctx, ask, q, p)
+	if err == nil && line != "" {
+		out = strings.TrimRight(out, "\n") + "\n" + line
+	}
+	return out, err
+}
+
+// askUserRun asks q and reads the answer as dunctl prints it.
+func (h *Harness) askUserRun(ctx context.Context, ask AskFunc, q string, p askParams) (string, error) {
 	ans, err := ask(ctx, q, p.Options, p.Multi, p.Closed, p.Recommended)
 	switch {
 	case err == nil:
@@ -126,6 +136,7 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 // askAnswerShown is a dunctl ask result as the person's row in history:
 // their own words unmarked, a skip or a timeout "(skipped)".
 func askAnswerShown(result string) string {
+	result = strings.Replace(result, "\n"+tdAskLine, "", 1) // the model's line, not the person's (taskdriver.go)
 	r := strings.TrimRight(result, "\n")
 	if r == askSkippedTold || strings.HasPrefix(r, "no answer in ") && strings.HasSuffix(r, ": "+askSkippedTold) {
 		return "(skipped)\n"
