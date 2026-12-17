@@ -42,6 +42,10 @@ export interface Logged {
   archived?: Archived;
   /** A session review: the id of the session it reviews (internal/acpgw/review.go). */
   reviewOf?: string;
+  /** A sub-agent's session ("<parent>.<n>"): its parent's id, as dund lists it (proto.SessionSummary.Parent). */
+  parent?: string;
+  /** The agent's id when a rebuilt log gave it another: a dun session's dund id. */
+  agentSessionId?: string;
   // The side bar's (internal/acpgw/sidebar.go; docs/dun-acp.md "The side
   // bar's data"): kept current by the host's _dunacp/sessions pushes.
   /** Its spend so far: the last usage_update's cost. None for one of dund's. */

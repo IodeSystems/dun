@@ -1635,8 +1635,39 @@ across hosts as it does sessions.
   ```
 
   The desk's `Plan.tracked` (desk/src/plans/plans.ts `TrackedStep`) reads
-  them; no view shows them yet. "Tasks" in the nav is to list these,
-  nested under each session.
+  them, and the side bar hangs them under each session (below).
+- **Tracked work under a session** (Carl 2026-12-17; desk/src/nav/tree.ts,
+  TreeRows.tsx). A session row with tracked work has a quiet count at its
+  right, everything inside, nested items too; a click opens or shuts its
+  tree. Every tree starts shut, and nothing opens one. The tree holds the
+  tracked steps of the plans the session owns: by its id, the agent id
+  behind a rebuilt log, or a plan whose owner it is. They nest by `parent`,
+  across plans, so a delegated owner's top steps hang under the step
+  delegated to it, and a sub-agent's sub-plan under the step it works.
+  Then come the sub-agents that work no tracked step, each with its own
+  plan's top steps. A step's icon is the sessions' legend: ✓ done, the
+  part ring doing, ! your move, a clock scheduled, a ring the rest. The
+  word at its right is whose move it is, when it is not the agent's. A
+  click opens the chat of whoever works the item (`store.openAgent`:
+  `<parent>.<n>` for a sub-agent, else the owner's id). A step nobody works
+  opens its place in the plan: the Plans window's `{host, session, step}`,
+  scrolled to that step and marked.
+- **Sub-agent rows nest** (aw4 i_1ma1psp5d814fnx3xvv34e). dund's list
+  says a sub-agent's `parent`, and its brief's first line as its title.
+  `dun sessions --json` passes both (sesslist.Row), and /sessions passes
+  them on (`parent`, `title`). In the side bar a sub-agent's row leaves
+  Today and Earlier for its parent's tree, when the side bar rows that
+  parent. One waiting on the person stays in Waiting on you, and a pinned
+  one in Pinned. In the session list's Previous it follows its parent's
+  row, indented.
+- **The Tasks summary.** The Tasks section starts with one line, "N tasks
+  running · M waiting on you" in plain text, in the rail and in the
+  phone's drawer. A part that is none is left out; "Nothing running" when
+  both are. Running counts the plans whose owner is in a turn, has
+  sub-agents or shells running, or is queued. Waiting counts the open
+  asks, plus the tracked steps whose move is `you` that no ask counts
+  already. A click opens the Tasks view (the Plans window's "tasks"): the
+  summary, then each plan's row with its tracked work under its count.
 - **Nav.** "Asks", "Outbox" and "Tasks" always show (Carl 2026-12-17:
   hidden when empty, nothing said they exist), a line each when empty.
   "Tasks" lists each open plan: the folder and a short title, "4/9", and

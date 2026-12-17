@@ -54,6 +54,8 @@ type dunSessionRow struct {
 	State      string              `json:"state"` // busy, asking, idle
 	Clients    []proto.ClientState `json:"clients"`
 	Origin     *proto.ClientState  `json:"origin"`
+	Parent     string              `json:"parent"` // a sub-agent's: the session hosting it
+	Title      string              `json:"title"`  // a sub-agent's: its brief's first line
 }
 
 // dundListing is one run of `dun sessions`.
@@ -372,7 +374,10 @@ func (s *Server) dundRows(ctx context.Context, n int, logged []loggedSession) ([
 			continue
 		}
 		row := loggedSession{Agent: a.Name, SessionID: r.ID, Cwd: r.Workspace, Prompt: oneLine(r.Last, 200),
-			Updated: r.LastActive, Dund: true, Clients: clientsText(r.Clients), State: r.State}
+			Updated: r.LastActive, Dund: true, Clients: clientsText(r.Clients), State: r.State, Parent: r.Parent}
+		if r.Parent != "" && row.Title == "" {
+			row.Title = oneLine(r.Title, 200)
+		}
 		if row.Prompt != "" {
 			row.Last, row.LastWho = row.Prompt, "user" // dund's last request: its newest message the list has
 		}

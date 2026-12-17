@@ -10,7 +10,7 @@
 // compact rows, each opening its ask full screen in place of the list
 // (Back returns); a live one opens its session, where it is answered.
 
-import { Fragment } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { folderName } from "../hosts";
 import * as store from "../store";
 import { kindWords } from "./askcopy";
@@ -21,6 +21,7 @@ import { useLiving, watchOf } from "./living";
 import { PlanArtifacts, StepWatch } from "./Living";
 import { asksOf, isOutbox, MARK_GLYPH, markOf, outboxGroups, planName, runText, spendText, stateOf, usePlans, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
 import "./plans.css";
+import { TasksView } from "./TasksView";
 
 /** Opens a plan's session: the desk's window when it holds it, else a session/load of it on its host. */
 export const openPlanSession = openAsker;
@@ -30,10 +31,11 @@ export function PlansWin({ view }: { view: store.PlansView }) {
   const { plans, asks } = usePlans(st);
   if (view === "asks") return <AsksInbox asks={asks.filter((a) => !isOutbox(a))} plans={plans} phone={st.phone} />;
   if (view === "outbox") return <OutboxList asks={asks} phone={st.phone} />;
+  if (view === "tasks") return <TasksView plans={plans} asks={asks} />;
   if ("ask" in view) return <AskFullView host={view.host} id={view.ask} />;
   const p = plans.find((x) => x.host === view.host && x.session === view.session);
   if (!p) return <div className="pane plansWin muted">This plan is done, or its host has not said yet.</div>;
-  return <PlanView p={p} asks={asksOf(asks, p)} />;
+  return <PlanView p={p} asks={asksOf(asks, p)} at={view.step} />;
 }
 
 function AsksInbox({ asks, plans, phone }: { asks: PlanAsk[]; plans: Plan[]; phone: boolean }) {
@@ -106,13 +108,20 @@ function SessionLink({ host, s, label }: { host: string; s: PlanSession; label?:
   );
 }
 
-function PlanView({ p, asks }: { p: Plan; asks: PlanAsk[] }) {
+/** One plan: at, a step to show (a tracked step nobody works, from the side bar): scrolled to and marked. */
+function PlanView({ p, asks, at }: { p: Plan; asks: PlanAsk[]; at?: string }) {
   const n = planName(p);
   const run = runText(p);
   const live = useLiving(p.host, p.session);
   const items = live.items ?? [];
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!at) return;
+    const el = [...(box.current?.querySelectorAll<HTMLElement>(".plStep") ?? [])].find((e) => e.dataset.step === at);
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, [at, p.session]);
   return (
-    <div className="pane plansWin" aria-label={"Plan " + p.goal}>
+    <div className="pane plansWin" aria-label={"Plan " + p.goal} ref={box}>
       <h2 className="plHead">{p.goal || "(no goal line)"}</h2>
       <p className="plMeta">
         {n.folder} · {p.closed} of {p.total} steps · owner <SessionLink host={p.host} s={p} /> · from{" "}
@@ -129,7 +138,9 @@ function PlanView({ p, asks }: { p: Plan; asks: PlanAsk[] }) {
           return (
             <Fragment key={s.id}>
             <li
-              className={"plStep " + m + (go ? " go" : "")}
+              className={"plStep " + m + (go ? " go" : "") + (at === s.id ? " here" : "")}
+              data-step={s.id}
+              aria-current={at === s.id ? "step" : undefined}
               title={tip}
               role={go ? "link" : undefined}
               tabIndex={go ? 0 : undefined}

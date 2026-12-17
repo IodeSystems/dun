@@ -713,6 +713,7 @@ button.danger:hover { background: #a63b43; }
 .sessList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .sessRow { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border-radius: var(--r-3); }
 .sessRow:hover { background: var(--hover); }
+.sessRow.sub { padding-left: var(--sp-5, 20px); } /* a sub-agent's session, under its parent's */
 .sessMain { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); border: 0; padding: 6px var(--sp-1) 6px var(--sp-3); text-align: left; background: transparent; }
 .sessMain:hover { background: transparent; }
 .sessText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }

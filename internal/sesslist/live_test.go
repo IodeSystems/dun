@@ -41,3 +41,17 @@ func TestLiveText(t *testing.T) {
 		t.Errorf("none: %q", got)
 	}
 }
+
+// A sub-agent's row carries its parent and its brief's first line
+// (proto.SessionSummary.Parent, Title), so the desk can nest it.
+func TestRowLiveParent(t *testing.T) {
+	var r Row
+	r.Live(proto.SessionSummary{ID: "1m9aaa.2", Parent: "1m9aaa", Agent: 2, Title: "Write the parser"}, time.Now())
+	if r.Parent != "1m9aaa" || r.Title != "Write the parser" {
+		t.Errorf("row: %+v", r)
+	}
+	r.Live(proto.SessionSummary{ID: "1m9bbb"}, time.Now())
+	if r.Parent != "" || r.Title != "" {
+		t.Errorf("not a sub-agent: %+v", r)
+	}
+}
