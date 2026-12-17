@@ -206,6 +206,8 @@ func TestTrust_HistoryShowsRunsAndSignedItems(t *testing.T) {
 			return trust.StaticKeys(base.X25519(), append(base.Signing(), trust.SigningKey{Signer: srv, Scope: trust.KindScope(trust.ScopeProfile)})...)
 		},
 		Signers: productSigners{},
+		// The policy asks runs only; the test seeds signed items.
+		TestAskable: func(r trust.Request) bool { return r.Kind == trust.KindSign || r.Kind == trust.KindGrant },
 	})
 	if err != nil {
 		t.Fatal(err)

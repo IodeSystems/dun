@@ -65,6 +65,12 @@ type Options struct {
 	// Signers holds the product signing keys (Hooks.Signers): nil, every
 	// sign ask is refused (trust's own refusal), as before.
 	Signers trust.ProductSigners
+	// TestAskable is for tests only: it admits a sign or grant ask the
+	// policy otherwise refuses (only runs are asked here), so a test can
+	// seed the signed items the desk lists. Production leaves it nil:
+	// nothing on this host approves a sign or grant, and the linked peer
+	// must not queue them.
+	TestAskable func(trust.Request) bool
 }
 
 // Open is the gateway's Service (nil, nil when it is not set up for trust:
@@ -158,20 +164,14 @@ func (p policy) Standing(context.Context, trust.Request) (trust.Decision, bool) 
 }
 
 func (p policy) Askable(_ context.Context, r trust.Request) error {
-	// Sign and grant asks are held too: the desk lists the host's signed
-	// items (products, releases, grants), and Askable is the only gate at
-	// ask time. A sign ask is refused already when no product key is
-	// wired (Hooks.Signers, Options.Signers); a grant is signed at its
-	// claim, by a server-held key. Approving either still takes the
-	// person's fresh approval (NeedsFresh).
-	switch r.Kind {
-	case trust.KindSign, trust.KindGrant:
+	// Only runs are asked here: nothing on this host approves a sign or a
+	// grant, and Askable is the only gate at ask time (the linked peer
+	// reaches it over grant.ask). A test seeds signed items through
+	// Options.TestAskable.
+	if r.Kind != trust.KindRun && p.s.opts.TestAskable != nil && p.s.opts.TestAskable(r) {
 		return nil
-	case trust.KindRun:
-	default:
-		return fmt.Errorf("%w: only runs of dun-acp's scripts are asked here", trust.ErrForbidden)
 	}
-	if r.Run == nil {
+	if r.Kind != trust.KindRun || r.Run == nil {
 		return fmt.Errorf("%w: only runs of dun-acp's scripts are asked here", trust.ErrForbidden)
 	}
 	if _, ok := RunScriptBySHA(r.Run.ScriptSHA256); !ok {

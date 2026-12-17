@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/agentkit/securelink"
 	"github.com/iodesystems/agentkit/trust"
@@ -180,6 +181,54 @@ func TestOnlyShippedScriptsAreAskable(t *testing.T) {
 	}
 	if _, err := s.Ask(ctx, Step{Script: "trust-setup.sh"}, nil); err == nil {
 		t.Error("the setup was asked as a run")
+	}
+}
+
+// stubSigners is a product key for every product, so a sign ask reaches
+// the policy rather than trust's no-signer refusal.
+type stubSigners struct{}
+
+func (stubSigners) Check(context.Context, trust.Requester, trust.SignSpec) (string, error) {
+	return "ed25519:stub", nil
+}
+
+func (stubSigners) SignProduct(context.Context, trust.SignSpec, []byte) ([]byte, error) {
+	return []byte("sig"), nil
+}
+
+func (stubSigners) Public(context.Context, trust.SignSpec) (string, []byte, error) {
+	return "ed25519:stub", []byte("pub"), nil
+}
+
+// Sign and grant asks are refused at ask time: nothing on this host
+// approves them, and the linked peer reaches Askable over grant.ask. Only
+// a test's Options.TestAskable admits them.
+func TestSignAndGrantAsksAreRefused(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	me, _ := trust.TokenRequester(trust.ViaSession, "x", "x")
+	sign := trust.SignAsk{Product: "dun", File: "dun.tar.gz", Prehash: strings.Repeat("cd", 64), Comment: "dun", Ctx: trust.Context{Name: "x"}}
+	grant := trust.GrantAsk{Diff: []trust.Change{{Dimension: "net.domains", Kind: trust.Subset, Ask: "example.com"}}, Expiry: time.Hour, Ctx: trust.Context{Name: "x", Box: "b"}}
+	ask := func(o Options) (signErr, grantErr error) {
+		t.Helper()
+		s, err := OpenWith(f.home, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		_, _, signErr = s.Authority().AskSign(ctx, me, sign, "")
+		_, _, grantErr = s.Authority().AskGrant(ctx, me, grant, "")
+		return signErr, grantErr
+	}
+	se, ge := ask(Options{Signers: stubSigners{}})
+	for name, err := range map[string]error{"sign": se, "grant": ge} {
+		if err == nil || !strings.Contains(err.Error(), "only runs") {
+			t.Errorf("a %s ask: want the policy's refusal, got %v", name, err)
+		}
+	}
+	se, ge = ask(Options{Signers: stubSigners{}, TestAskable: func(trust.Request) bool { return true }})
+	if se != nil || ge != nil {
+		t.Fatalf("with TestAskable: sign %v, grant %v", se, ge)
 	}
 }
 
