@@ -284,6 +284,9 @@ func TestDefaultAgent(t *testing.T) {
 // v0.19.0-27-g9ae9b170 -X main.srcDir=/home/me/src/dun"` (as go version -m
 // printed it for that build, the DefaultGODEBUG line left out).
 func TestDetectSourceBuild(t *testing.T) {
+	// The second half reads a real pinned release; a host that never
+	// fetched it skips the whole test rather than failing halfway.
+	testfixture.ReleaseSkip(t, "v0.22.0")
 	out := updatetest.FakeBuild(t, filepath.Join(t.TempDir(), "dun"), []byte("a source build of dun\n"), `go	go1.26.11
 path	x
 mod	x	(devel)

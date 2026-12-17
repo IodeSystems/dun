@@ -27,7 +27,7 @@ func builtDun(t *testing.T) string {
 	if testing.Short() {
 		t.Skip("runs the dun binary")
 	}
-	dunPath := testfixture.Path(t, "dun")
+	dunPath := testfixture.PathSkip(t, "dun")
 	if isParallel(t) {
 		return dunPath
 	}

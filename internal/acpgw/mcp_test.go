@@ -343,7 +343,15 @@ func TestDunctlFromAgentBash(t *testing.T) {
 	d := dial(t, hs)
 	d.init()
 	sid := d.newSessionIn(t.TempDir())
-	if out := reply(d.promptAll(sid, "sh dunctl mcp")); !strings.Contains(out, "echo") {
+	out := reply(d.promptAll(sid, "sh dunctl mcp"))
+	// The host's dun must serve dunctl: one that is a launcher for a
+	// beta-managed dun that is not installed answers every dunctl call
+	// with "no managed beta dun" — the host's environment, not this
+	// code: skip rather than fail.
+	if strings.Contains(out, "no managed beta dun") {
+		t.Skipf("the dun at %s cannot serve dunctl: %s", findDun(), strings.TrimSpace(out))
+	}
+	if !strings.Contains(out, "echo") {
 		t.Fatalf("dunctl mcp: %q", out)
 	}
 	if out := reply(d.promptAll(sid, "sh dunctl mcp echo echo --text hello")); !strings.Contains(out, "echo: hello") {

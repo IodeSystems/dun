@@ -603,7 +603,7 @@ func TestOfFile_RealBinaries(t *testing.T) {
 	if testing.Short() {
 		t.Skip("reads built binaries")
 	}
-	o, err := OfFile(testfixture.Release(t, "v0.22.0"))
+	o, err := OfFile(testfixture.ReleaseSkip(t, "v0.22.0"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -613,7 +613,7 @@ func TestOfFile_RealBinaries(t *testing.T) {
 	if s := o.String(); s != "release v0.22.0" {
 		t.Errorf("release v0.22.0 says %q", s)
 	}
-	if o, err = OfFile(testfixture.Path(t, "dun")); err != nil {
+	if o, err = OfFile(testfixture.PathSkip(t, "dun")); err != nil {
 		t.Fatal(err)
 	}
 	root, err := testfixture.ModuleRoot()

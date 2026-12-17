@@ -71,7 +71,9 @@ func TestCrossBuildHandshake(t *testing.T) {
 	if newV <= oldV {
 		t.Fatalf("the new build would speak v%d, not past the release's v%d", newV, oldV)
 	}
-	oldExe, newExe := testfixture.Release(t, crossRelease), nextProtoDun(t)
+	// The release is the environment's: a host that never fetched it
+	// skips (skip variants) rather than failing on the missing fixture.
+	oldExe, newExe := testfixture.ReleaseSkip(t, crossRelease), nextProtoDun(t)
 
 	// The model an engine would reach: nothing here prompts, so anything is
 	// answered with a short stop.

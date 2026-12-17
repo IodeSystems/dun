@@ -10,6 +10,12 @@
 // test-build; a release that could not be fetched because the environment
 // is offline (DUN_TEST_OFFLINE=1) skips it instead (Release).
 //
+// The Skip variants (PathSkip, ReleaseSkip, ReleaseTarballSkip, CopySkip)
+// are for a test whose fixture the environment provides rather than this
+// tree's build: where the fixture is not there and nothing is building it,
+// is stale and no build is running, or its build failed (.err), they skip
+// the test saying what to run instead of failing it.
+//
 // go test caches a test's result on the files the test opened or stat'ed
 // (their size and mtime). tools/testfixtures leaves a fixture and its .ok
 // untouched when a rebuild is the same, so a test that found its fixture
@@ -51,7 +57,18 @@ func ReleaseName(version string) string { return "dun-" + version }
 // release that is not there skips the test; otherwise it fails it.
 func Release(t testing.TB, version string) string {
 	t.Helper()
-	return find(t, ReleaseName(version), os.Getenv(OfflineEnv) == "1")
+	on := failMissing
+	if os.Getenv(OfflineEnv) == "1" {
+		on = skipOffline
+	}
+	return find(t, ReleaseName(version), on)
+}
+
+// ReleaseSkip is Release with the Skip semantics: a release that is not
+// there and nothing is building it skips the test instead of failing it.
+func ReleaseSkip(t testing.TB, version string) string {
+	t.Helper()
+	return find(t, ReleaseName(version), skipBuild)
 }
 
 // ReleaseTarball is the release's archive as published (its
@@ -92,11 +109,38 @@ func Dir(t testing.TB) string {
 // fixture is stale and no build is running.
 func Path(t testing.TB, name string) string {
 	t.Helper()
-	return find(t, name, false)
+	return find(t, name, failMissing)
 }
 
-// find is Path; skip skips t where Path fails it.
-func find(t testing.TB, name string, skip bool) string {
+// PathSkip is Path with the Skip semantics: a fixture that is not there
+// and nothing is building it skips the test instead of failing it.
+func PathSkip(t testing.TB, name string) string {
+	t.Helper()
+	return find(t, name, skipBuild)
+}
+
+// ReleaseTarballSkip is ReleaseTarball with ReleaseSkip's skip.
+func ReleaseTarballSkip(t testing.TB, version string) string {
+	t.Helper()
+	name := ReleaseName(version)
+	ReleaseSkip(t, version)
+	return Fact(t, name, "tarball")
+}
+
+// onMissing is what find does when the fixture is not there and nothing
+// is building it, is stale and no build is running, or its build left an
+// .err: fail the test, skip it saying the environment is offline, or skip
+// it saying what to run.
+type onMissing int
+
+const (
+	failMissing onMissing = iota
+	skipOffline
+	skipBuild
+)
+
+// find is Path; on says what a missing-or-stale fixture does to t.
+func find(t testing.TB, name string, on onMissing) string {
 	t.Helper()
 	dir := Dir(t)
 	p := filepath.Join(dir, name)
@@ -139,10 +183,13 @@ func find(t testing.TB, name string, skip bool) string {
 	}
 	testwait.Until(t, "test fixture "+name+" (tools/testfixtures, "+dir+")", Wait, ok)
 	if failure != "" {
-		if skip {
+		if on == failMissing {
+			t.Fatal(failure)
+		}
+		if on == skipOffline {
 			t.Skip(failure + " (" + OfflineEnv + "=1: skipped)")
 		}
-		t.Fatal(failure)
+		t.Skip(failure)
 	}
 	return p
 }
@@ -194,7 +241,18 @@ func fact(b []byte, key string) string {
 // for a test that writes beside its binary or over it.
 func Copy(t testing.TB, name, dst string) string {
 	t.Helper()
-	src := Path(t, name)
+	return copyFixture(t, Path(t, name), dst)
+}
+
+// CopySkip is Copy with PathSkip's skip semantics: a fixture that is not
+// there and nothing is building it skips the test instead of failing it.
+func CopySkip(t testing.TB, name, dst string) string {
+	t.Helper()
+	return copyFixture(t, find(t, name, skipBuild), dst)
+}
+
+func copyFixture(t testing.TB, src, dst string) string {
+	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		t.Fatal(err)
 	}

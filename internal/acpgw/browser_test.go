@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"syscall"
@@ -44,11 +45,46 @@ func needBrowser(t *testing.T) string {
 // it with its sandbox where it is there.
 const sandboxedShell = "/opt/chrome-headless-shell/chrome-headless-shell"
 
+// probed remembers each bin's probeBrowser answer: the probe launches a
+// real browser, once per bin per test process.
+var probed sync.Map // bin -> error
+
+// probeBrowser says whether bin starts headless with its sandbox, the way
+// these tests run it: one launch of about:blank. A browser aborts at
+// launch when its sandbox cannot run (Chrome's setuid helper not
+// root-owned mode 4755 is the common case) — the host's environment, not
+// the code under test — so a host whose browsers cannot sandbox skips the
+// sandboxed tests (or falls back to the sandbox-less engine, browserGateway
+// and engineConfig) instead of failing them.
+func probeBrowser(bin string) error {
+	if v, ok := probed.Load(bin); ok {
+		return v.(error)
+	}
+	dir, err := os.MkdirTemp("", "browserprobe")
+	if err != nil {
+		probed.Store(bin, err)
+		return err
+	}
+	defer os.RemoveAll(dir)
+	ctx, cancel := context.WithTimeout(context.Background(), browserStartTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--headless", "--disable-gpu", "--no-first-run",
+		"--no-default-browser-check", "--user-data-dir="+dir, "--dump-dom", "about:blank")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if s := strings.TrimSpace(lastLines(string(out), 3)); s != "" {
+			err = fmt.Errorf("%w: %s", err, s)
+		}
+	}
+	probed.Store(bin, err)
+	return err
+}
+
 func browserGateway(t *testing.T) (*Server, *httptest.Server) {
 	t.Helper()
 	bin := needBrowser(t)
 	cfg := BrowserConfig{Command: bin, NoSandbox: true}
-	if _, err := os.Stat(sandboxedShell); err == nil {
+	if probeBrowser(sandboxedShell) == nil {
 		cfg = BrowserConfig{Command: sandboxedShell}
 	}
 	s, hs := newTestServer(t)

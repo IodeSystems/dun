@@ -20,13 +20,15 @@ import (
 // fixture is an old dun: "dun-v0.19.0" and "dun-v0.20.3" are the real
 // releases (tools/testfixtures fetched and verified them: v0.19.0 is from
 // before dun update), "dun-source" a source build of an old dun
-// (fakedun_test.go's stand-in). The tests build none.
+// (fakedun_test.go's stand-in). The tests build none, and the releases
+// are the environment's: a host that never fetched them skips (skip
+// variants), saying to run make test-fixtures.
 func fixture(t *testing.T, name string) string {
 	t.Helper()
 	if name == "dun-source" {
 		return fakeDun(t, "old-src", filepath.Join(t.TempDir(), "dun"))
 	}
-	return testfixture.Release(t, strings.TrimPrefix(name, "dun-"))
+	return testfixture.ReleaseSkip(t, strings.TrimPrefix(name, "dun-"))
 }
 
 // place copies fixture src to dir/name with mode and returns its path.
@@ -75,7 +77,7 @@ func newRelFixture(t *testing.T, home string) *relFixture {
 	if f.src, err = os.ReadFile(fixture(t, "dun-source")); err != nil {
 		t.Fatal(err)
 	}
-	if f.tgz, err = os.ReadFile(testfixture.ReleaseTarball(t, "v0.20.3")); err != nil {
+	if f.tgz, err = os.ReadFile(testfixture.ReleaseTarballSkip(t, "v0.20.3")); err != nil {
 		t.Fatal(err)
 	}
 	f.publish()
