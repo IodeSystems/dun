@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blocksOf, held, merged, preview, route, steerCaps, steeredNotes, withState, without, type Queued } from "./queue";
-import { applyNotes, applyUpdate, newSession, type Note } from "./session";
+import { applyNotes, applyUpdate, newSession, queuedItem, queuedMeta, type Note } from "./session";
 
 const text = (t: string) => ({ type: "text", text: t });
 const img = { type: "image", mimeType: "image/png", data: "x" };
@@ -47,9 +47,24 @@ describe("queue", () => {
     expect(s.items).toEqual([
       { kind: "user", text: "fix it" },
       { kind: "agent", text: "on it" },
-      { kind: "user", text: "go left\n📎 a.txt", steered: true },
+      { kind: "user", text: "go left\n📎 a.txt", steered: true, qid: "q1" }, // its queued row's key
       { kind: "agent", text: "ok, left" },
     ]);
+  });
+
+  it("held messages sent as one prompt are one item each, keyed as they were queued", () => {
+    let s = newSession("s", "dun", "/w");
+    const up = (content: any, id?: string) => (s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content, ...(id ? { _meta: { [queuedMeta]: id } } : {}) }));
+    up(text("a"), "q1");
+    up({ type: "text", text: '<attachment name="a.txt">\nx\n</attachment>' }, "q1");
+    up(text("b"), "q2");
+    up(text("c"));
+    expect(s.items).toEqual([
+      { kind: "user", text: "a\n📎 a.txt", qid: "q1" },
+      { kind: "user", text: "b", qid: "q2" },
+      { kind: "user", text: "c" },
+    ]);
+    expect(queuedItem("q1", [text("a"), { type: "text", text: '<attachment name="a.txt">\nx\n</attachment>' }])).toEqual(s.items[0]);
   });
 
   it("two steered messages in a row are two bubbles; a prompt after one is its own", () => {

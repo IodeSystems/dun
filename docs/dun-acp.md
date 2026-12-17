@@ -1075,13 +1075,32 @@ usable and Send queues; Stop sits beside it.
   files).
 - **The bar while working**: Stop (a square, secondary) then Send (the
   arrow, primary, rightmost).
-- **Queued messages float** above the message bar, not in the log, each
-  with what it waits for, a **now** action and a ×:
-  - `queued`: the agent has it and has not given it to the model; it
-    lands in the log, as the user's message marked "sent during the
-    turn", where the model took it;
+- **A queued message is in the conversation** (Carl 2026-12-17, aw4
+  i_1ma0bq0788hb7pfv8ka46z: they used to float in a strip pinned to the
+  composer, and jumped into the log when sent): the person's own bubble,
+  after the log's last item and above the composer, in the order sent;
+  the agent's reply streaming meanwhile goes above them, so what waits
+  stays last. Below its text a quiet word says what it waits for, and
+  hovering or focusing it (always, on a touch screen) shows **now** and
+  ×:
+  - `queued`: the agent has it and has not given it to the model; once
+    the model has it the mark becomes "sent during the turn";
   - `next turn`: the desk holds it and sends it when the turn ends;
   - `sending…`: on its way.
+- **Delivering it moves no row**: the row is keyed by the message's id,
+  and the item it becomes carries that id (`qid`: the gateway's steered
+  echo has it in `_meta["dunacp/steered"].id`; a held message sent as the
+  next prompt is drawn from chunks the desk marks `_meta["desk/queued"]`,
+  one item per message, though the prompt is one). So React keeps the
+  same node; only the mark goes. A held message with an image stays
+  held while a later text one is steered past it, and that one lands
+  above it: the log is in the order the model read them. dun's
+  `_dun/queue` notes (docs/acp.md) are for prompts sent during a turn,
+  which the desk never does (it steers or holds), so it does not read
+  them. On reload, the gateway's log has the held messages as the one
+  prompt they went as. Code: `SessionTile.tsx` (`qrows`),
+  `session.ts` (`queuedItem`, `chunk`'s qid), `store.ts` (`prompt`);
+  test `desk/src/tiles/queuedrow.test.tsx`.
 - **How it is sent** (`desk/src/queue.ts`, `store.ts` `send`): during a
   turn, as `_session/steering` (`{sessionId, prompt, _meta:
   {"dun/steeringId": id}}`) when the agent takes it. **Detection: try it.**
@@ -1091,7 +1110,7 @@ usable and Send queues; Stop sits beside it.
   desk sends it, and on -32601 holds the message (and every later one to
   that agent, until its connection opens again) for the turn's end, with a
   toast saying so. The capability says only what follows: with
-  `notifications` (dun) the message floats as `queued` until dun's
+  `notifications` (dun) the message waits as `queued` until dun's
   `_dun/steering` says `delivered` (docs/acp.md, "Steering"); without, it
   goes into the log on the answer.
 - **Held messages go as one prompt** when the turn ends: their texts

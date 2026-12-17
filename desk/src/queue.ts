@@ -1,5 +1,5 @@
 // Messages sent while the agent works (docs/dun-acp.md, "Messages while
-// the agent works"). Each floats above the message bar, queued, until the
+// the agent works"). Each is the person's message at the log's end, queued, until the
 // agent has it: into the running turn as `_session/steering` when the
 // agent takes it (dun: delivered with the turn's next tool result, or as
 // the next turn's input, and says so), else held here and sent as the next

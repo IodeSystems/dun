@@ -15,7 +15,7 @@ import { itemImages, markdownImages, sessionImages } from "../images/set";
 import { RefStrip } from "../refs/RefStrip";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { caretOnClick } from "./clickfocus";
-import { phasesStatus, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
+import { phasesStatus, queuedItem, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
 import { ToolCard } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { Think } from "../tools/Think";
@@ -31,7 +31,7 @@ import * as store from "../store";
 import * as drafts from "../drafts";
 import { commandIn, matchCommands, slashQuery } from "../slash";
 import { grown, nextFrom, type Win } from "../logwin";
-import { preview, type Queued } from "../queue";
+import { blocksOf, preview, type Queued } from "../queue";
 import { FormCard } from "../forms/FormCard";
 import { Answered, ChoiceList } from "../forms/ChoiceList";
 import { configRow, usageRow } from "../forms/Settings";
@@ -49,7 +49,9 @@ const nowKeys = mac ? "⌘↵" : "Ctrl+↵";
 
 /** One item of the log. Memoized: an item is a new object only when it
  *  changes (session.ts), so a streamed chunk renders the last row only. */
-type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean };
+type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean; q?: QRow };
+/** A queued message's row (queue.ts): its state and what can be done to it. */
+type QRow = { state: Queued["state"]; now?: () => void; remove?: () => void };
 const Row = memo(function Row(p: RowProps) {
   const { it, t, cwd, host, at } = p;
   // The images a viewer opened here pages through (images/set.ts).
@@ -61,7 +63,7 @@ const Row = memo(function Row(p: RowProps) {
 /** One log row as a session draws it, for another log of a session's items (agents/ChildTile.tsx). */
 export const LogRow = Row;
 
-function RowBody({ it, t, cwd, host, at, skey, live, active }: RowProps) {
+function RowBody({ it, t, cwd, host, at, skey, live, active, q }: RowProps) {
   switch (it.kind) {
     case "user":
       if (it.instr)
@@ -81,12 +83,29 @@ function RowBody({ it, t, cwd, host, at, skey, live, active }: RowProps) {
             {it.images && <ImageStrip imgs={it.images} host={host} />}
           </div>
         );
+      // A queued message is this same bubble with its state below (queue.ts):
+      // the row stays when it is sent, and only the mark goes.
       return (
-        <div className={"msg user" + (it.steered ? " steered" : "") + (it.from ? " fromSession" : "")}>
+        <div className={"msg user" + (it.steered ? " steered" : "") + (it.from ? " fromSession" : "") + (q ? " queued" : "")}>
           {it.from && <span className="fromMark">from {it.from}</span>}
           {it.text.trim()}
           {it.images && <ImageStrip imgs={it.images} host={host} />}
           {it.steered && <span className="steerMark">sent during the turn</span>}
+          {q && (
+            <span className="steerMark qMark" title={queuedLabel[q.state][1]}>
+              <span className="qState">{queuedLabel[q.state][0]}</span>
+              {q.now && (
+                <button type="button" className="qNow" title={`Stop the turn and send this now (${nowKeys})`} onClick={q.now}>
+                  now
+                </button>
+              )}
+              {q.remove && (
+                <button type="button" className="qX" aria-label="Remove this message" title="Remove" onClick={q.remove}>
+                  ×
+                </button>
+              )}
+            </span>
+          )}
         </div>
       );
     case "agent":
@@ -382,7 +401,11 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
     [skey, agent, items, queued, ended],
   );
 
+  // Each queued message as the item its prompt will make (session.ts queuedItem).
+  const qItems = useMemo(() => (queued ?? []).map((q) => ({ q, it: queuedItem(q.id, blocksOf(q.text, q.atts)) ?? ({ kind: "user", text: preview(q) } as Item) })), [queued]);
+
   if (!s) return <div className="pane muted">Reattaching…</div>;
+  const caps = store.steerCapsOf(skey);
   const st = status(s);
   const q = slashQuery(text, caret);
   const menu = q === null || shut === text ? [] : matchCommands(s.commands, q, 8);
@@ -585,9 +608,18 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
             const last = s.items.length - 1;
             const row = (at: number) => {
               const it = s.items[at];
-              return <Row key={at} at={at} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} />;
+              return <Row key={(it.kind === "user" && it.qid) || at} at={at} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} />;
             };
-            if (view === "expanded" || !grouping.current.g) return s.items.slice(from).map((_, i) => row(from + i)).reverse();
+            // What is queued comes last, in queue order, as the person's
+            // messages (queue.ts); in the same list as the items, so the
+            // row a sent one becomes (keyed by its qid) is the same row.
+            const qrows = qItems.map(({ q, it }, i) => {
+              const removable = q.state === "queued" || (q.state === "steered" && caps.unsteer);
+              const qr: QRow = { state: q.state, now: s.working && !s.stopping ? () => store.sendNow(skey) : undefined, remove: removable ? () => store.unqueue(skey, q.id) : undefined };
+              return <Row key={q.id} at={s.items.length + i} it={it} cwd={s.cwd} host={s.workspace} skey={skey} q={qr} />;
+            });
+            qrows.reverse();
+            if (view === "expanded" || !grouping.current.g) return [...qrows, ...s.items.slice(from).map((_, i) => row(from + i)).reverse()];
             // A run that begins above the window is drawn whole.
             const bs = grouping.current.g.blocks;
             const askId = s.ask?.method === "session/request_permission" ? s.ask.params?.toolCall?.toolCallId : undefined;
@@ -609,7 +641,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
               if (!entries.some((e) => "t" in e)) continue;
               out.push(<Prof key={b.start} id="tool groups"><ToolRun skey={skey} entries={entries} cwd={s.cwd} host={s.workspace} live={live && k === bs.length - 1} active={b.end > turn} askId={askId} /></Prof>);
             }
-            return out.reverse();
+            return [...qrows, ...out.reverse()];
           })()}
           {(from > 0 || s.hasOlder) && (
             <div ref={top} className="earlier">
@@ -634,30 +666,6 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
         </SessionImages.Provider>
         </ImageScope.Provider>
       </FormHostContext.Provider>
-      {s.queued.length > 0 && (
-        <ul className="qList" aria-label="Queued messages">
-          {s.queued.map((q) => {
-            const [label, why] = queuedLabel[q.state];
-            const removable = q.state === "queued" || (q.state === "steered" && store.steerCapsOf(skey).unsteer);
-            return (
-              <li key={q.id} className={"qItem " + q.state} title={why}>
-                <span className="qState">{label}</span>
-                <span className="qText">{preview(q)}</span>
-                {s.working && !s.stopping && (
-                  <button type="button" className="qNow" title={`Stop the turn and send this now (${nowKeys})`} onClick={() => store.sendNow(skey)}>
-                    now
-                  </button>
-                )}
-                {removable && (
-                  <button type="button" className="qX" aria-label="Remove this message" title="Remove" onClick={() => store.unqueue(skey, q.id)}>
-                    ×
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
       {!discussion && <OriginAsks asks={originAsks} />}
       {!bare && (
       <form
