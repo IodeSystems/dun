@@ -63,8 +63,9 @@ const (
 // with. A sub-agent may edit only the details of its own step (docs/sessions.md
 // "Refused edits"), so a split it proposes goes in its result.
 func depthRefusal() string {
-	return "sub-agents are one level: a sub-agent does not start sub-agents or add plan steps. " +
-		"Propose the split as plan steps in your result (a title, effort and done when for each); " +
+	return "a sub-agent does not launch sub-agents (one level: it is a session of its own, with a parent). " +
+		"Write a sub-plan instead: break your step into steps in its details (the text under its fields in $DUN_PLAN) and work them yourself. " +
+		"Work that needs another agent goes in your report as proposed plan steps (a title, effort and done when for each); " +
 		"your parent adds them (dunctl plan add …) and runs them"
 }
 

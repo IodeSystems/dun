@@ -920,6 +920,63 @@ close it. The parent checks and closes the step; dun never closes a step
 from a report. `dunctl ask` from the child is `step N: child K asks: …` at the
 parent, and the child ends its turn; `dunctl agent tell N` is the answer.
 
+### Sub-agents are sessions
+
+(Carl 2026-12-17: "every sub-agent is a full, chattable session; the
+only difference is that it cannot launch sub-agents." `internal/harness/
+childid.go`, `cmd/dun/childhost.go`, `internal/dund/hosted.go`;
+decisions.md "A sub-agent is a hosted session".) Under dund, sub-agent
+`n` of session `S` is the session `S.n`: the address
+`[<agent>#]<session>[.<sub>][@<host>]` (`proto.ParseAddress`), so
+`dun#3.5@hz` is session 3's sub-agent 5 on hz. The old `<owner>#<n>` is
+read as `<owner>.<n>`.
+
+- **Hosted, not a process.** It stays a harness in its parent's engine,
+  on its parent's MCP servers, tree and client, and gains the session's
+  ends: its events go out on the parent's stdio tagged with its id, dund
+  numbers them and keeps them in its own log, and a command for its id
+  (a message, an interrupt, an answer) goes to the parent's engine with
+  the id on it and reaches the child there. A message to a stopped one
+  restarts it in its conversation; its session's stop is an interrupt.
+- **What it has.** Its id, its history and reload (its transcript is the
+  file children always had, `S.sub<n>.jsonl`, so a child from before this
+  is a session too), its list row under its parent (`parent`, `agent`,
+  `title`, `agent_state` on the summary), its own asks and approvals
+  (asked in its session, answered there), fork (a copy of its
+  transcript, as any session's), and the tracked listing names it as a
+  step's worker (`worker: S.n`; the `child` field is gone).
+- **Its brief only.** It gets the step's section, the plan's goal and the
+  named needs, never its parent's memory or conversation (a memory with
+  too much detail once poisoned sub-agents' tasks).
+- **It does not launch sub-agents.** `dunctl agent run`, `plan go` and
+  every spawn path answer a sub-agent: "a sub-agent does not launch
+  sub-agents … Write a sub-plan instead: break your step into steps in its
+  details … and work them yourself." Its sub-plan is its own step's
+  details, the part of the plan it may edit (Refused edits).
+- **Budget.** `dunctl agent run --budget $X` stops a child when its
+  reported cost reaches X (stop reason `budget`; the parent is told). Its
+  spend is the parent's engine's too, one meter, so it counts toward the
+  parent's plan budget in dund.
+- **Isolation** is its parent's or stricter, as before (boxprofile.go,
+  subisolation.go): its worktree, if any, is made from its parent's tree.
+- **Its life follows its session** (Carl 2026-12-17). The sidecar keeps
+  how its last run ended: `done` (it reported), `failed` (its run ended on
+  an error), `stopped` (the person or the parent ended it: `agent stop`, a
+  closed step, an interrupt), `budget`. The session ends: its sub-agents
+  end with it, their transcripts stay. The session restarts (an upgrade,
+  a crash, a resume): each sub-agent with no stop reason (its run cut by
+  the end) restarts too, under the same id, from its own transcript, and
+  is told to go on (once: dund's own continue for the same cut is not a
+  second). Done, failed, stopped and budget-stopped ones stay as they are
+  until a message reaches them.
+- **Without dund** a sub-agent is a child with no session of its own, as
+  before: `dun` runs without dund (`plan spawn needs dund`), and there is
+  no one to keep a second session's log.
+- **The concurrency bound** is unchanged: `agents.max` children running
+  at once, `2 × agents.max` held, in the parent (One level, and limits).
+  A sub-agent is no plan owner, so dund's `plans.running` queue does not
+  hold it.
+
 ### Children that stop working
 
 (USER 2026-12-01; `internal/harness/childmon.go`, docs/decisions.md
@@ -995,9 +1052,10 @@ instead. Off with `DUN_PLAN_HANDOFF=0`.
 
 - **One level.** A child does not start children or add steps. Its
   `dunctl agent run` and `dunctl plan add` (every parent verb) are refused:
-  "sub-agents are one level: … Propose the split as plan steps in your result
-  (a title, effort and done when for each); your parent adds them (dunctl plan
-  add …) and runs them." Checked on the socket, in the default-profile run and in every
+  "a sub-agent does not launch sub-agents … Write a sub-plan instead: break
+  your step into steps in its details … Work that needs another agent goes in
+  your report as proposed plan steps (a title, effort and done when for each);
+  your parent adds them (dunctl plan add …) and runs them." Checked on the socket, in the default-profile run and in every
   spawn (`spawnAgentFor`, the legacy agent call), not only by the child's
   tool set. A child edits only the details of its own step (Refused edits).
 - **agents.max** (default 2; `DUN_AGENTS_MAX`, config `nudges.agents.max`,

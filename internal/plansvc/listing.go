@@ -79,11 +79,8 @@ func OverviewMarkdown(l proto.PlanListing) string {
 			if t.Move != "" {
 				b.WriteString(": " + t.Move + "'s move")
 			}
-			switch {
-			case t.Worker != "" && t.Worker != p.Session:
+			if t.Worker != "" && t.Worker != p.Session {
 				b.WriteString(" · worked by " + t.Worker)
-			case t.Child != "":
-				b.WriteString(" · worked by " + t.Child)
 			}
 			if t.Parent != "" {
 				b.WriteString(" · under " + t.Parent)

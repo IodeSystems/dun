@@ -9,6 +9,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // Sub-agents (docs/sessions.md "Sub-agents"): `dunctl agent run --step N`
@@ -28,6 +29,8 @@ type stepSpawn struct {
 	// profile is the isolation profile the call narrows it to (dunctl agent
 	// run --profile): "" the session's (boxprofile.go).
 	profile string
+	// budget is its spend budget (dunctl agent run --budget); 0 none.
+	budget float64
 	// noted closes once the parent has recorded and announced the dispatch
 	// (agentRunWith); the child's done waits for it, so a fast child never
 	// reports before its run is on record. Nil: no wait.
@@ -250,11 +253,28 @@ func rulesNotice(child *Harness) string {
 		". Read them before you start, unless your brief says otherwise."
 }
 
-// brief is the child's first message: the step's section, and what to
-// do with it.
+// brief is the child's first message: the step's section, the plan's goal
+// and the steps it needs by name, and what to do with it. It is all a
+// sub-agent is given (Carl 2026-12-17, fixed: never its parent's memory or
+// conversation; a memory with too much detail once poisoned sub-agents'
+// tasks).
 func brief(pl *taskgraph.Graph, id string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Work step %s of your parent's plan:\n\n%s\n", id, strings.TrimSpace(planfile.Section(pl, id)))
+	if g := strings.TrimSpace(pl.Goal); g != "" {
+		b.WriteString("\nThe plan's goal: " + g + "\n")
+	}
+	if n := pl.Get(id); n != nil && len(n.Needs) > 0 {
+		var named []string
+		for _, d := range n.Needs {
+			if m := pl.Get(d); m != nil {
+				named = append(named, fmt.Sprintf("step %s (%s, %s)", d, m.Title, plansvc.StepStatus(m.Status)))
+			}
+		}
+		if len(named) > 0 {
+			b.WriteString("It needs: " + strings.Join(named, "; ") + ".\n")
+		}
+	}
 	b.WriteString("\nWhen it is done, end your turn with your report: your final message is saved as the step's report. " +
 		"Your parent checks it and closes the step. If you cannot go on without an answer, run dunctl ask \"<question>\" and end your turn.")
 	b.WriteString("\nEnd the report with this block, filled in (an empty list for none; a deviation is what differs from the step: " +

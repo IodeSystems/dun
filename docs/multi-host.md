@@ -18,7 +18,7 @@ connection carries both directions.
 
 Build order: (1) connect and pair, (2a) the sealed link, transports,
 candidates and hub forwarding, (2b) addressing and forwarding sessions
-(`<dund>:<id>`, `/new --on`), (3) `/dund transfer`. Stages 1 and 2a are
+(`<id>@<dund>`, `/new --on`), (3) `/dund transfer`. Stages 1 and 2a are
 built; 2b and 3 are planned below.
 
 ## Ground rules (Carl 2026-12-09)
@@ -57,7 +57,8 @@ dial.go, link.go); the commands in `internal/dundcli/peercmd.go`; /dund in
 
 - **Name**: the host name's first label, lowercased (`DefaultName`), until
   `dun dund name <N>` sets one (`<home>/dund/name`). A name is a host label:
-  `[a-z0-9][a-z0-9-]*`, up to 63, never a `:` (stage 2's `<dund>:<id>`).
+  `[a-z0-9][a-z0-9-]*`, up to 63, never a `@`, `#`, `.` or `:` (an
+  address's `…@<dund>`).
 - **Key**: ed25519, made at dund's first start, `<home>/dund/peer-key.pem`
   (PKCS#8 PEM, 0600). It never leaves the host; only the public half is
   sent.
@@ -493,7 +494,7 @@ either   fwd.close {s, own, error}      notice: the stream is over
 
 ### Not in 2a
 
-- Session addressing and forwarding (`<dund>:<id>`, `/new --on`): stage
+- Session addressing and forwarding (`<id>@<dund>`, `/new --on`): stage
   2b, on `Manager.Handle` and the `more` replies. A stream of `more`
   replies is not resent on a path change (only whole requests are); 2b
   resumes event streams by seq, as dund does now.
@@ -646,10 +647,17 @@ runs.
 
 ## Stage 2b, planned: addressing and forwarding sessions
 
-- A session is `<dund>:<id>`; bare `<id>` is local. Everything that takes a
-  session takes this: `dun --resume basalt:abc`, `/sessions` (grouped by
-  dund), `dun msg`, `/schedule --to`, the ACP bridge's
-  `session/load`.
+- A session is an address, `[<agent>#]<session>[.<sub>][@<dund>]`
+  (Carl 2026-12-17; `proto.ParseAddress`, decisions.md "A sub-agent is a
+  hosted session"): `dun#3.5@basalt` is session 3's sub-agent 5 on basalt;
+  the agent defaults to dun, a bare `<id>` is local, `.<sub>` a sub-agent's
+  session (one level). This replaces the `<dund>:<id>` this stage first
+  planned: one form for host and sub-agent. Everything that takes a session
+  takes it: `dun --resume abc@basalt`, `/sessions` (grouped by dund), `dun
+  msg`, `/schedule --to`, the ACP bridge's `session/load`. Built now: the
+  parse, and dund's lookup of a local address (`…@<this host>`, a
+  sub-agent's `.<n>`, the old `<owner>#<n>`); another host's is refused
+  until the forwarding below.
 - The local dund proxies: a client stays connected to its own dund, which
   forwards commands over the link and streams the peer's events back (the
   envelope's `more` replies; seq replay per session as now). The ACP bridge

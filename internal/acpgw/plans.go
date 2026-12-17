@@ -108,7 +108,6 @@ type trackedRow struct {
 	Move          string       `json:"move,omitempty"`
 	Worker        string       `json:"worker,omitempty"`
 	WorkerSession *planSession `json:"workerSession,omitempty"`
-	Child         string       `json:"child,omitempty"`
 	Parent        string       `json:"parent,omitempty"`
 }
 
@@ -251,7 +250,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 			row.Steps = append(row.Steps, sr)
 		}
 		for _, t := range p.Tracked {
-			tr := trackedRow{Step: t.Step, Title: t.Title, Status: t.Status, Move: t.Move, Worker: t.Worker, Child: t.Child, Parent: t.Parent}
+			tr := trackedRow{Step: t.Step, Title: t.Title, Status: t.Status, Move: t.Move, Worker: t.Worker, Parent: t.Parent}
 			if t.Worker != "" {
 				w := names[t.Worker]
 				o := open(t.Worker, w.Name, w.Workspace)

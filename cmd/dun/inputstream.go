@@ -69,7 +69,47 @@ type inputStream struct {
 	// others.
 	peerFn      func(typ string, line []byte)
 	peerPending []peerFrame
+	// childFn takes a command dund sent for a hosted sub-agent's session
+	// (its id <session>.<n>, childhost.go): a message, an interrupt, an
+	// answer. Queued until installed, like the others.
+	childFn      func(childFrame)
+	childPending []childFrame
 }
+
+// childFrame is one command for sub-agent n's session id.
+type childFrame struct {
+	id  string
+	n   int
+	typ string
+	msg userMsg
+	ans proto.Answer
+}
+
+// childCmd runs the installed child handler, queueing until one exists.
+func (s *inputStream) childCmd(f childFrame) {
+	s.mu.Lock()
+	fn := s.childFn
+	if fn == nil {
+		s.childPending = append(s.childPending, f)
+	}
+	s.mu.Unlock()
+	if fn != nil {
+		fn(f)
+	}
+}
+
+// setChildFn installs the handler and drains whatever arrived first.
+func (s *inputStream) setChildFn(fn func(childFrame)) {
+	s.mu.Lock()
+	s.childFn = fn
+	pending := s.childPending
+	s.childPending = nil
+	s.mu.Unlock()
+	for _, f := range pending {
+		fn(f)
+	}
+}
+
 type peerFrame struct {
 	typ  string
 	line []byte
@@ -309,8 +349,24 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				Reason  string `json:"reason"` // interrupt: what stopped the turn ("" = the user)
 				// user: attached images (images.go)
 				Images []proto.Image `json:"images"`
+				// Session is set only on a command for a hosted sub-agent's
+				// session (dund's session.write): <this session>.<n>.
+				Session string `json:"session"`
 			}
 			if json.Unmarshal([]byte(line), &ev) != nil {
+				continue
+			}
+			if _, n, ok := harness.ParseChildID(ev.Session); ok {
+				// Inline: an answer may be what the child's turn waits on.
+				switch ev.Type {
+				case "stop", "quit":
+					// Never the session's own stop: a child's session is
+					// ended by its parent (dunctl agent stop) or interrupted.
+					ev.Type = "interrupt"
+				}
+				s.childCmd(childFrame{id: ev.Session, n: n, typ: ev.Type,
+					msg: userMsg{content: ev.Content, images: ev.Images},
+					ans: proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip}})
 				continue
 			}
 			switch ev.Type {

@@ -63,7 +63,7 @@ func TestTracked_WorkersAndNesting(t *testing.T) {
 	got := Tracked(g, TrackOpts{Plan: "s1", Asks: map[string]string{"3": proto.AskApprove},
 		Scheduled: func(w string) bool { return w == "s1" }})
 	want := []proto.TrackedStep{
-		{Step: "1", Title: "Login", Status: "doing", Move: proto.MoveAgent, Worker: "s1", Child: "child 2", Parent: "s1#3"},
+		{Step: "1", Title: "Login", Status: "doing", Move: proto.MoveAgent, Worker: "s1.2", Parent: "s1#3"},
 		{Step: "3", Title: "Launch", Status: "todo", Move: proto.MoveYou, Worker: "s1"},
 		{Step: "4", Title: "Write the hero copy", Status: "todo", Move: proto.MoveAgent, Worker: "owner-7", Parent: "s1#3"},
 		{Step: "6", Title: "Ask about it", Status: "todo", Move: proto.MoveAgent},

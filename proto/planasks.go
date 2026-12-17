@@ -182,9 +182,9 @@ const (
 // step it nests under.
 //
 // Worker is the session that works it: a delegated step's owner (dund's
-// session id, or the gateway's owner-N), else the plan's own session.
-// Child is the engine child that works it ("child 2", in Worker's
-// session) when one does. Parent is the tracked step above it, as
+// session id, or the gateway's owner-N), else the plan's own session, or
+// the sub-agent that works it: its session, <plan session>.<n>
+// (ChildSession; a sub-agent is a session of its own). Parent is the tracked step above it, as
 // "<plan session>#<step>": in its plan, the nearest tracked step that
 // needs it (directly or through steps not tracked); for a top one in a
 // delegated step's owner's plan, that delegated step ("" none: the top of
@@ -195,7 +195,6 @@ type TrackedStep struct {
 	Status string `json:"status"`
 	Move   string `json:"move,omitempty"`
 	Worker string `json:"worker,omitempty"`
-	Child  string `json:"child,omitempty"`
 	Parent string `json:"parent,omitempty"`
 }
 

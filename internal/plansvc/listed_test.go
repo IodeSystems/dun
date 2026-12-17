@@ -56,7 +56,7 @@ func TestListing(t *testing.T) {
 	if len(c.Tracked) != 2 || c.Tracked[0].Move != proto.MoveYou || c.Tracked[1].Worker != "o1" || c.Tracked[1].Move != proto.MoveAgent {
 		t.Fatalf("tracked: %+v", c.Tracked)
 	}
-	if len(o.Tracked) != 1 || o.Tracked[0].Parent != "s1#2" || o.Tracked[0].Child != "child 1" {
+	if len(o.Tracked) != 1 || o.Tracked[0].Parent != "s1#2" || o.Tracked[0].Worker != o.Session+".1" {
 		t.Fatalf("the owner's tracked: %+v", o.Tracked)
 	}
 	if e := Listing(fakeListing{}); e.Plans == nil || e.Asks == nil {

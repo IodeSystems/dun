@@ -1440,12 +1440,34 @@ export const openOutbox = (how: wm.How = "new") => openPlans("outbox", how);
 // ---- a sub-agent's chat (agents/child.ts, agents/ChildTile.tsx)
 
 /**
- * The id openAgent takes for a sub-agent: an owner session's dund id, or
- * "<dund id>#<n>" for child n of it (a plan step's owner "child n").
+ * The id openAgent takes for whoever works a step: an owner session's dund
+ * id, or a sub-agent's own session, "<dund id>.<n>" for child n of it (a
+ * plan step's owner "child n"; docs/sessions.md "Sub-agents are sessions").
  */
 export function agentId(session: string, owner?: string): string {
   const m = /^child (\d+)$/.exec(owner?.trim() ?? "");
-  return m ? `${session}#${m[1]}` : session;
+  return m ? `${session}.${m[1]}` : session;
+}
+
+/**
+ * An address, [<agent>#]<session>[.<sub>][@<host>] (proto.ParseAddress):
+ * dun#3.5@hz is session 3's sub-agent 5 on hz. The old <owner>#<n> is
+ * <owner>.<n>. sub is the sub-agent's number, parent its session's id.
+ */
+export function parseAddress(a: string): { agent?: string; session: string; host?: string; parent?: string; sub?: number } {
+  let s = a.trim();
+  let host: string | undefined;
+  const at = s.lastIndexOf("@");
+  if (at >= 0) [host, s] = [s.slice(at + 1) || undefined, s.slice(0, at)];
+  let agent: string | undefined;
+  const hash = s.indexOf("#");
+  if (hash >= 0) {
+    const head = s.slice(0, hash), tail = s.slice(hash + 1);
+    if (/^[0-9-]+$/.test(head) && /^[1-9]\d*$/.test(tail)) s = `${head}.${tail}`; // the old alias
+    else [agent, s] = [head === "dun" ? undefined : head, tail];
+  }
+  const m = /^([^.#]+)\.([1-9]\d*)$/.exec(s);
+  return { agent, session: s, host, ...(m ? { parent: m[1], sub: Number(m[2]) } : {}) };
 }
 
 /** Where a dund session is on host, as the desk opens it: a plan's owner or originator it lists, else a session it holds by that id. */
@@ -1460,27 +1482,24 @@ function agentSession(host: string, id: string): { agent: string; sessionId: str
 }
 
 /**
- * Opens a sub-agent's chat (Carl 2026-12-17: a tracked step's click lands in
- * the chat of whoever works it): id is agentId's, an owner session's or one
- * of its children's. A tab on the phone, a window on the desktop. An owner
- * opens as openPlanSession opens it; a child opens its own window, its
- * owner session held for it. False when the desk does not know the session.
+ * Opens the chat of whoever works a step (Carl 2026-12-17: a tracked step's
+ * click lands in the chat of whoever works it): id is an address
+ * (parseAddress), agentId's: an owner session's, or a sub-agent's own
+ * session "<owner>.<n>" (the old "<owner>#<n>" too). A tab on the phone, a
+ * window on the desktop. A sub-agent is a session of its own: it opens as
+ * any session does, from its parent's agent and folder. False when the
+ * desk does not know the session.
  */
 export function openAgent(host: string, id: string): boolean {
-  const i = id.lastIndexOf("#");
-  const n = i > 0 ? Number(id.slice(i + 1)) : 0;
-  const sid = i > 0 && n > 0 ? id.slice(0, i) : id;
-  const s = agentSession(host, sid);
+  const a = parseAddress(id);
+  const h = a.host ?? host;
+  const s = agentSession(h, a.parent ?? a.session);
   if (!s) {
     toast("That session is not on this desk's hosts.");
     return false;
   }
   const how: wm.How = state.phone ? "tab" : "new";
-  if (!(n > 0)) {
-    resumeSession(host, s.agent, s.sessionId, s.cwd, how);
-    return true;
-  }
-  openChild(host, s, n, how);
+  resumeSession(h, s.agent, a.parent ? a.session : s.sessionId, s.cwd, how);
   return true;
 }
 

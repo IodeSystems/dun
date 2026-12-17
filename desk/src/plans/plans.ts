@@ -92,9 +92,8 @@ export interface TrackedStep {
   status: StepStatus;
   move?: Move;
   worker?: string;
+  /** A sub-agent's is its own session, "<session>.<n>". */
   workerSession?: PlanSession;
-  /** "child 2": the engine child in worker's session that works it. */
-  child?: string;
   parent?: string;
 }
 
@@ -240,7 +239,7 @@ function toTracked(r: any): TrackedStep | undefined {
   if (!r || typeof r !== "object" || !str(r.step) || !str(r.title)) return undefined;
   const t: TrackedStep = { step: r.step, title: r.title, status: STATUSES.includes(r.status) ? r.status : "todo" };
   if (MOVES.includes(r.move)) t.move = r.move;
-  for (const k of ["worker", "child", "parent"] as const) if (str(r[k])) t[k] = r[k];
+  for (const k of ["worker", "parent"] as const) if (str(r[k])) t[k] = r[k];
   const w = toSession(r.workerSession);
   if (w) t.workerSession = w;
   return t;

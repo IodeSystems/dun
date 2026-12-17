@@ -65,7 +65,9 @@ func (h *Harness) openMemory(dispatch agent.ToolDispatcher) (agent.ToolDispatche
 // part of the default set's preparer dun keeps: no docs server, no code
 // index. nil without a finder.
 func (h *Harness) recall(memF, stratF *memory.Finder) agent.NotificationPreparer {
-	if memF == nil {
+	// A sub-agent is given its brief and nothing of its parent's: no notes
+	// surface in its context on their own (Carl 2026-12-17, fixed; brief).
+	if memF == nil || h.isChild() {
 		return nil
 	}
 	group := docGroup([]*memory.Store{h.memoryStore(), h.strategyStore()}, h.skillForDoc, h.isRulesDoc)
@@ -92,7 +94,7 @@ func (h *Harness) memoryLine() string {
 
 // systemMemoryChild is a sub-agent's line: add and search, no rm. The
 // notes it adds are tagged for its parent's review.
-const systemMemoryChild = "\nMemory: notes saved for this project come back when relevant. " +
+const systemMemoryChild = "\nMemory: your brief is all you are given; no saved notes come into your context. " +
 	"`dunctl memory add \"<fact>\" --question \"<question it answers>\"` saves one (only what the code and docs cannot tell; --scope session for this session only, --scope global for all projects); " +
 	"`dunctl memory search \"<words>\"`. You cannot remove notes."
 

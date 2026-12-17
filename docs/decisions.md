@@ -9563,3 +9563,66 @@ Kept, not a shim or still read:
 - The built-in tool groups in `/mcp` (`harness/builtins.go`) name the
   legacy profile's tools (exec, file_*, agent, loop_ctl): dead in the
   default profile, but a feature's removal, not a shim's; an aw4 issue.
+
+## A sub-agent is a hosted session (Carl 2026-12-17)
+
+Carl: "every sub-agent is a full, chattable session; the only difference
+from a top-level session is that a sub-agent cannot launch sub-agents. It
+can still write a sub-plan." Then, asked "why a separate process?": the
+child stays in its parent's engine and gains a session identity. And the
+address: `dun#3.5@host` is session 3's sub-agent 5 on host.
+
+- **Hosted, not spawned.** A sub-agent stays a harness in its parent's
+  engine, on the parent's MCP servers, tree and LLM client. Under dund it
+  is the session `<parent>.<n>`: its events go out on the parent's stdio
+  tagged with its id (`cmd/dun/childhost.go`), dund keeps them in a log of
+  its own and routes the commands for its id back through the parent's
+  pipe (`internal/dund/hosted.go`). Measured on 2026-12-17 (this machine,
+  one MCP server configured): a process per child is 0.34 to 1.5 s from
+  spawn to ready and about 104 MB resident, 60 MB for the engine and 44 MB
+  for its MCP server (each engine starts its own), against a harness in
+  the parent's process, which starts no server. The io points that
+  assumed one session = one engine pipe were few: event numbering and
+  storage (readEvents hands a tagged event to the child's log), attach
+  and reload (its log, and its transcript `<parent>.sub<n>.jsonl`, the
+  file children always had), commands (send writes on the parent's pipe
+  with the id; ensureRunning starts the parent), asks and approvals (its
+  events and the answers carry its id), fork (a transcript copy, as for
+  any session). None needed a second process.
+- **Its life follows its session.** A stop reason in its sidecar: done,
+  failed, stopped (the person or the parent; an interrupt), budget. The
+  session ends, its sub-agents end, their transcripts stay. The session
+  restarts (an upgrade, a crash, a resume): one with no stop reason (cut
+  by the end) restarts under the same id from its own transcript and is
+  told to go on, once. A stop is a decision: a stopped or budget-stopped
+  one stays parked, and so does a failed one (it would fail again); a
+  message to its session starts it again.
+- **Its brief only** (fixed): the step's section, the plan's goal and the
+  steps it needs by name, the plan's notes as `DUN_SUB_CONTEXT` says.
+  Never its parent's memory or conversation: a memory with too much detail
+  once poisoned sub-agents' tasks, so no note surfaces in a sub-agent's
+  context by recall (it may still search the notes itself).
+- **No sub-agents of its own.** Every spawn path refuses a sub-agent with
+  the way on: a sub-plan, the steps of its own step's details, which it
+  works itself. Its own plan file would be a second plan per session; the
+  step's details are the part of its parent's plan it may already edit.
+- **Budget.** `dunctl agent run --budget` stops a child at its reported
+  spend. One meter per engine, so a child's spend is its parent's too and
+  counts toward the parent's plan budget in dund, with nothing added.
+- **One address.** `[<agent>#]<session>[.<sub>][@<host>]`
+  (`proto.ParseAddress`): the agent defaults to dun, no host is this one,
+  nesting stops at one level. It replaces stage 2b's planned
+  `<dund>:<id>` (docs/multi-host.md), so a host and a sub-agent are named
+  one way. The desk's `<owner>#N` from before is read as `<owner>.<N>`.
+  The tracked listing's worker for a sub-agent's step is its session id;
+  the `child` field is gone.
+- **Without dund the in-process child stays as it was.** dun runs
+  without dund (`plan spawn needs dund: this session runs without it`),
+  and then there is nothing to keep a second session's log or route its
+  commands: the child has no session of its own (a dun run outside dund,
+  as `dun -p` in a shell). This is the only use of the old path kept; under dund every
+  sub-agent is a session. An engine from before (adopted across a dund
+  upgrade) says no `hosts_agents` in its ready and would read a command's
+  session id as its own: dund refuses commands for its sub-agents until it
+  moves to a new engine, and the desk's child view (`_dun/agent`) is what
+  reaches them meanwhile.

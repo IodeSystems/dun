@@ -118,25 +118,34 @@ describe("ChildTile", () => {
 });
 
 describe("store.openAgent", () => {
-  it("names a child by its owner's id and a step's owner", () => {
-    expect(store.agentId("s1", "child 2")).toBe("s1#2");
+  it("names a child by its own session id: its owner's and its number", () => {
+    expect(store.agentId("s1", "child 2")).toBe("s1.2");
     expect(store.agentId("s1", "main")).toBe("s1");
     expect(store.agentId("s1")).toBe("s1");
   });
 
-  it("opens a child's window once, and the owner's session window", () => {
-    expect(store.openAgent("box", "s1#2")).toBe(true);
+  it("opens a child's own session once, and the owner's session", () => {
+    expect(store.openAgent("box", "s1.2")).toBe(true);
     const wins = () => Object.values(store.get().wins);
-    expect(wins()).toEqual([expect.objectContaining({ kind: "agent", host: "box", agent: "fake", sessionId: "s1", child: 2 })]);
-    expect(store.openAgent("box", "s1#2")).toBe(true);
+    expect(wins()).toEqual([expect.objectContaining({ kind: "session", host: "box", agent: "fake", sessionId: "s1.2" })]);
+    expect(store.openAgent("box", "s1.2")).toBe(true);
     expect(wins()).toHaveLength(1);
     expect(store.openAgent("box", "s1")).toBe(true);
-    expect(wins().map((w) => w.kind).sort()).toEqual(["agent", "session"]);
+    expect(wins().map((w) => (w.kind === "session" ? w.sessionId : "")).sort()).toEqual(["s1", "s1.2"]);
+  });
+
+  it("reads an address, and the old <owner>#<n>", () => {
+    expect(store.parseAddress("dun#3.5@hz")).toEqual({ agent: undefined, session: "3.5", host: "hz", parent: "3", sub: 5 });
+    expect(store.parseAddress("20261217-010203#2")).toMatchObject({ session: "20261217-010203.2", parent: "20261217-010203", sub: 2 });
+    expect(store.parseAddress("claude#abc")).toEqual({ agent: "claude", session: "abc", host: undefined });
+    expect(store.openAgent("box", "s1#2")).toBe(false); // "s1" is no session id dund makes: an agent's name
+    expect(store.openAgent("box", "dun#s1.2@box")).toBe(true);
+    expect(Object.values(store.get().wins)).toEqual([expect.objectContaining({ kind: "session", sessionId: "s1.2" })]);
   });
 
   it("opens a tab on the phone", () => {
     setDesk(true);
-    store.openAgent("box", "s1#3");
+    store.openAgent("box", "s1.3");
     const id = Object.keys(store.get().wins)[0];
     expect(wm.leafOf(store.get().layout, id)).toBeTruthy();
   });

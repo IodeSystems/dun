@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
@@ -48,7 +49,11 @@ var (
 
 // session is one conversation: its engine, its event log, who may see it.
 type session struct {
-	svc       *Service
+	svc *Service
+	// host is the session whose engine hosts this one, a sub-agent's
+	// (<host>.<num>, hosted.go); nil for a session with an engine of its own.
+	host      *session
+	num       int
 	id        string
 	workspace string
 	owner     string
@@ -140,6 +145,11 @@ type session struct {
 	// follow it alone. Until then (an engine from before turn_state) they
 	// are inferred from turn, done, error, ask, mount and answered.
 	turnStated bool
+	// hostsAgents: the engine takes commands for its sub-agents' sessions
+	// (proto.Ready.HostsAgents; hosted.go). One dund spawned is of its
+	// build; an adopted one says so in its ready, or by its build. Atomic:
+	// set under mu (attach) and actMu (track) alike.
+	hostsAgents atomic.Bool
 	// ask is the open ask_user question (nil for a mount question): a
 	// restart does not wait for it, it is saved and shown again (restored).
 	ask *proto.Ask
@@ -235,6 +245,7 @@ func (s *session) track(ev proto.Event) {
 		if p.Version != "" {
 			s.engBuild = p.Version
 		}
+		s.hostsAgents.Store(p.HostsAgents)
 	case *proto.TurnState:
 		s.turnStated = true
 		s.inTurn = p.Phase != proto.PhaseIdle
@@ -515,6 +526,9 @@ type sessionSum struct {
 	have    bool
 	since   time.Time // when the summary under way started
 	said    bool      // the wait was logged, for the one under way
+	// kids are its sub-agents' sessions' rows, taken with its summary and
+	// as bounded by listWait (hosted.go hostedRows).
+	kids []proto.SessionSummary
 }
 
 // listWait bounds how long a list waits for its sessions' summaries, all of
@@ -566,12 +580,13 @@ func (s *session) startSummary() chan struct{} {
 	stuck := time.AfterFunc(stuckLockDump, func() { dumpStacks("session " + s.id + "'s locks held for " + stuckLockDump.String()) })
 	go func() {
 		sum := s.summary()
+		kids := s.svc.hostedRows(s, sum.Running)
 		stuck.Stop()
 		s.sum.mu.Lock()
 		if s.sum.said {
 			log.Printf("dund: session %s: its summary waited %s on its locks", s.id, time.Since(s.sum.since).Round(time.Millisecond))
 		}
-		s.sum.last, s.sum.have, s.sum.pending = sum, true, nil
+		s.sum.last, s.sum.have, s.sum.pending, s.sum.kids = sum, true, nil, kids
 		s.sum.mu.Unlock()
 		close(ch)
 	}()
@@ -593,6 +608,13 @@ func (s *session) lastSummary() proto.SessionSummary {
 		return s.sum.last
 	}
 	return proto.SessionSummary{ID: s.id, Workspace: s.workspace, Owner: s.owner}
+}
+
+// lastKids is its sub-agents' rows as its last summary took them.
+func (s *session) lastKids() []proto.SessionSummary {
+	s.sum.mu.Lock()
+	defer s.sum.mu.Unlock()
+	return slices.Clone(s.sum.kids)
 }
 
 func (s *session) summary() proto.SessionSummary {
@@ -760,6 +782,9 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 			continue
 		}
 		if ev, ok := decodeEvent(sc.Bytes()); ok {
+			if s.hostedEvent(ev) { // a sub-agent's session's (hosted.go)
+				continue
+			}
 			// Why this engine replays the conversation: dund knows, the
 			// engine does not (docs/session-events.md, "History reason").
 			if h, ok := ev.Payload.(*proto.History); ok && h.Reason == "" {
@@ -832,6 +857,7 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 	// Nothing of a turn outlives its engine, its queue included: the
 	// engine cannot say so, dund does (proto.TurnState).
 	s.log.Append(proto.NewEvent(idleTurn()))
+	s.svc.hostedEnded(s) // its sub-agents' turns ended with it
 	// An engine gone mid-turn (stopped by /exit, crashed) never sends that
 	// turn's done: for a self-paced loop waiting on it, this is its end.
 	s.svc.loopTurnEnded(s)
@@ -910,6 +936,9 @@ func (s *session) exited(eng Engine, err error) {
 // not running. A session that gave up is started again: a person asking for
 // it is the retry.
 func (s *session) ensureRunning() error {
+	if s.host != nil {
+		return s.host.ensureRunning() // a sub-agent's engine is its parent's
+	}
 	s.mu.Lock()
 	running := s.running
 	s.mu.Unlock()
@@ -971,6 +1000,7 @@ func (s *session) attach(eng Engine, sc *bufio.Scanner) {
 	s.running, s.stopping, s.gaveUp = true, false, false
 	s.svc.planHeld(s, true) // a plan owner's engine holds a running slot
 	s.setEngBuild(eng)
+	s.hostsAgents.Store(true) // of dund's own build; its ready says it again
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "started"}))
 	go s.readEvents(eng, s.engDone, sc, s.historyReason())
 	if _, linked := eng.(*linkEngine); linked {
@@ -1053,6 +1083,9 @@ func (s *session) sendPerson(c proto.Command) error {
 
 // sendNow writes c to the engine, starting it first if need be.
 func (s *session) sendNow(c proto.Command) error {
+	if s.host != nil {
+		return s.host.writeHosted(s, c)
+	}
 	if err := s.ensureRunning(); err != nil {
 		return err
 	}
@@ -1069,6 +1102,15 @@ var errDeleted = errors.New("the session was deleted: nothing was asked in it")
 
 // sendIfRunning writes a command to a running engine and starts none.
 func (s *session) sendIfRunning(c proto.Command) error {
+	if s.host != nil {
+		s.host.mu.Lock()
+		running := s.host.eng != nil && s.host.running
+		s.host.mu.Unlock()
+		if !running {
+			return errors.New("engine not running")
+		}
+		return s.host.writeHosted(s, c)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.eng == nil || !s.running {

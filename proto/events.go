@@ -759,6 +759,10 @@ type Ready struct {
 	// Startup is how long the engine took from its process start to this
 	// event, by phase. A client says it when it is long (> 3s).
 	Startup *Timing `json:"startup,omitempty"`
+	// HostsAgents: its sub-agents are sessions of their own, <session>.<n>,
+	// whose commands it takes by their id (docs/sessions.md "Sub-agents are
+	// sessions"). An engine from before reads no command's session.
+	HostsAgents bool `json:"hosts_agents,omitempty"`
 }
 
 // Timing is how long an operation took, and where the time went: its

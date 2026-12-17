@@ -1553,25 +1553,34 @@ built in the desk for it: the prompt goes to the engine as control
 
 ### A sub-agent's chat
 
-`store.openAgent(host, id)` opens whoever works something: an owner
-session's dund id opens its session; `<dund id>#N` (`store.agentId(session,
-owner)`, from a step's `owner: child N`) opens child N of it: a tab on the
-phone, a window on the desktop, one per child. The child's window
-(`agents/ChildTile.tsx`) holds its owner session attached, asks the bridge
-for the child's view while it shows (docs/acp.md, "A sub-agent's view"),
-and draws the child's conversation with a session's rows: its messages,
-thinking and tool calls. Its title line is the spawning call's
-`title_for_user`, else the brief's first line. Its message bar tells the
-child (its next input), Send on the right; the engine's answer (told,
-queued, or why not) is one quiet line. A child asks nothing of its own:
-a question or approval open in the owner's session is said in one line
-with the way to it. The window stays openable after the child ends (its
-transcript), while the owner session exists.
+(Carl 2026-12-17: every sub-agent is a full, chattable session;
+docs/sessions.md "Sub-agents are sessions".) `store.openAgent(host, id)`
+opens whoever works something by its address (`store.parseAddress`,
+`[<agent>#]<session>[.<sub>][@<host>]`): an owner session's dund id opens
+its session; a sub-agent's own session id, `<dund id>.<n>`
+(`store.agentId(session, owner)`, from a step's `owner: child N`, or a
+tracked step's `worker`), opens that session as any session opens, on
+its parent's agent and folder: a tab on the phone, a window on the
+desktop. The old `<dund id>#<n>` opens the same session. Under dund the
+sub-agent's session is hosted by its parent's engine (dund's hosted.go):
+session/load replays its own transcript, a prompt is its next message,
+an interrupt ends its turn, its questions and approvals are its own
+session's, and the session list has its row under its parent (`parent`).
 
-What a child still lacks beside an owner session (2026-12-17): no session
-id of its own in dund, so no session/load, no list row, no fork; its
-questions and approvals are its owner's; no plan, usage or jobs of its own
-in its window; images in a message are not sent.
+The child view (`_dun/agent` view/leave/tell, `agents/ChildTile.tsx`,
+`store.openChild`) is no longer what openAgent opens. It stays for an
+engine from before this change, one dund adopted across its upgrade
+(`ready` without `hosts_agents`): dund refuses a command for its
+sub-agents' ids, since it would read one as its own, until the session
+moves to a new engine at its next idle. It is a candidate for removal
+once such engines are gone.
+
+What a sub-agent's session still lacks beside a top-level one: no plan of
+its own (its sub-plan is its step's details in its parent's plan), its
+usage is its parent's engine's (one meter: the session's spend and
+`dunctl agent ls` show it, its own session no spend event), jobs show in
+its parent's job list, and a message streams its text but a message told
+to it while its turn runs shows once its transcript is reloaded.
 
 ### Plans and asks in the desk
 
