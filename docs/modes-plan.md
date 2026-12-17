@@ -18,6 +18,33 @@ response are in docs/notes/modes-*.md.
 - **No "task" kind.** Tasks become tracked steps, and tasksvc folds into
   plansvc.
 
+## A profile, selected (Carl 2026-12-17)
+
+All of this is a **work-style profile** a session is started under, not dun's
+fixed behaviour.
+- **`vanilla`**: no additions. The plain agent, every feature still there.
+- **`task-driver`**: what this doc describes:
+  - the modes and principles in the system prompt;
+  - the nudges;
+  - tracked steps, and sub-agents doing the churn.
+- **More profiles can come later.** A profile never disables a feature: the
+  tools, the plan file, asks and sub-agents stay in every profile. It only
+  changes the prompt sections, the nudges and the defaults.
+- **The outbox is its own toggle**, combinable with any profile: one person
+  runs task-driver without it, another vanilla with it.
+- **The enforcement points apply in every profile**, because they are
+  structure, not style: budgets, no sub-agents from sub-agents, a brief
+  rather than the parent's memory, and the outbox gate when the outbox is
+  on.
+- **The profile is fixed when a session starts,** as dun's profiles are now
+  (docs/sessions.md "Profiles": the system prompt never changes in a
+  session, so the prompt cache holds).
+  - A new session can pick any profile. The desk offers the choice, and the
+    person's default is a setting.
+  - The modes inside task-driver are ACP session modes and switch freely.
+- **In dun-acp, the gateway applies the profile to any agent**, through its
+  system-prompt route and the built-in MCP server's instructions.
+
 ## Modes
 
 Research, thesis, grilling, execute: what the agent is doing, not what it is
