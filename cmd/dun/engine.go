@@ -770,7 +770,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			go func() {
 				defer harness.RecoverSide("rules-text")
 				if err := h.SetRuleText(action); err != nil {
-					em.emit(&proto.ControlEvent{ID: id, Message: "rules: " + err.Error()})
+					em.emit(&proto.ControlEvent{ID: id, Action: "error", Message: "rules: " + err.Error()})
 					return
 				}
 				em.emit(&proto.ControlEvent{ID: id, Message: "rules: session instructions held"})

@@ -2,10 +2,13 @@ package acp
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -128,5 +131,58 @@ func TestNoSystemPromptUnchanged(t *testing.T) {
 	r.d.emit(&proto.UserEcho{ID: "m1", Content: "hello"}, &proto.Turn{Kind: "user"}, &proto.Done{})
 	if pr := waitPrompt(t, ch); pr.err != nil {
 		t.Fatal(pr.err)
+	}
+}
+
+// TestSystemPromptHeldBeforeOpen: session/new with a systemPrompt answers
+// only once the engine has held the text (its rules-text answer), so the
+// editor's first prompt, sent at once, cannot reach a turn without it.
+// The answer is held back: session/new waits on it, and the prompt sent
+// after the response arrives after the answer.
+func TestSystemPromptHeldBeforeOpen(t *testing.T) {
+	r := newRig(t)
+	r.d.state = []any{&proto.Commands{Items: []proto.CommandSpec{{Name: "jobs", Description: "jobs"}}}}
+	hold := make(chan struct{})
+	r.d.rulesHold = hold
+	waiting := make(chan struct{}, 1)
+	onRulesWait = func() { waiting <- struct{}{} }
+	t.Cleanup(func() { onRulesWait = nil })
+	type opened struct {
+		id  sdk.SessionId
+		err error
+	}
+	done := make(chan opened, 1)
+	go func() {
+		res, err := r.cc.NewSession(context.Background(), sdk.NewSessionRequest{
+			Cwd: r.cwd, McpServers: []sdk.McpServer{},
+			SystemPrompt: &sdk.SystemPrompt{Mode: sdk.SystemPromptModeAppend, Content: []sdk.ContentBlock{sdk.TextBlock("be brief")}},
+		})
+		done <- opened{res.SessionId, err}
+	}()
+	if got := r.waitRulesText(); got != "be brief" {
+		t.Fatalf("rules-text = %q", got)
+	}
+	testwait.Recv(t, "session/new waiting for the engine to hold the instructions", 5*time.Second, waiting)
+	testwait.Never(t, "session/new answering before the engine held the instructions", 300*time.Millisecond,
+		func() bool { return len(done) > 0 })
+	close(hold)
+	o := testwait.Recv(t, "session/new", 5*time.Second, done)
+	if o.err != nil {
+		t.Fatal(o.err)
+	}
+	// The reply is the bridge's own: no slash command waits on it, and the
+	// prompt goes on as the editor sent it.
+	ch := r.prompt(o.id, "/jobs list")
+	c := r.d.next()
+	if cc, ok := c.Payload.(*proto.ControlCmd); !ok || cc.ID != "slash" {
+		t.Fatalf("sent %s %+v", c.Type, c.Payload)
+	}
+	r.d.emit(&proto.ControlEvent{ID: "rules-text", Message: "rules: session instructions held"})
+	r.d.emit(&proto.ControlEvent{ID: "jobs", Message: "no jobs"})
+	if pr := waitPrompt(t, ch); pr.err != nil {
+		t.Fatal(pr.err)
+	}
+	if said := r.ed.waitSaid(t, "no jobs"); strings.Contains(said, "instructions held") {
+		t.Errorf("the editor got %q: the rules-text answer is not the command's reply", said)
 	}
 }

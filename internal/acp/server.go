@@ -226,6 +226,65 @@ func (a *Agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.
 // readyWait bounds the wait for a session's first snapshot.
 const readyWait = time.Minute
 
+// rulesWait bounds the wait for the engine to hold a session's
+// instructions (holdRules): past it the session opens anyway, the text
+// still on its way.
+var rulesWait = 10 * time.Second
+
+// onRulesWait, when set (tests), is called as holdRules starts waiting
+// for the engine's answer.
+var onRulesWait func()
+
+// holdRules sends the session's instructions to the engine (control
+// rules-text) and waits, bounded, for its answer: the text is held at
+// session scope before open returns, so the editor's first prompt runs
+// with it. An error answer or a timeout is logged, and the session opens.
+func (s *session) holdRules(ctx context.Context, text string) {
+	ans := make(chan proto.ControlEvent, 1)
+	s.mu.Lock()
+	s.rulesAns = ans
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.rulesAns = nil
+		s.mu.Unlock()
+	}()
+	if err := s.send("", &proto.ControlCmd{ID: "rules-text", Action: text}); err != nil {
+		s.log.Warn("acp: rules-text not sent", "session", s.id, "err", err)
+		return
+	}
+	if onRulesWait != nil {
+		onRulesWait()
+	}
+	select {
+	case ev := <-ans:
+		if ev.Action == "error" {
+			s.log.Warn("acp: the engine did not hold the session's instructions", "session", s.id, "reply", ev.Message)
+		}
+	case <-time.After(rulesWait):
+		s.log.Warn("acp: no answer to rules-text; the session opens without waiting", "session", s.id)
+	case <-ctx.Done():
+	}
+}
+
+// rulesReply takes the engine's answer to rules-text: to holdRules when
+// it waits, else to the log. Never a slash command's reply.
+func (s *session) rulesReply(ev *proto.ControlEvent) {
+	s.mu.Lock()
+	ans := s.rulesAns
+	s.mu.Unlock()
+	if ans != nil {
+		select {
+		case ans <- *ev:
+		default:
+		}
+		return
+	}
+	if ev.Action == "error" {
+		s.log.Warn("acp: the engine did not hold the session's instructions", "session", s.id, "reply", ev.Message)
+	}
+}
+
 // systemPromptText is the text of the session's ACP systemPrompt (mode
 // append, text content): the session's instructions, held at session scope
 // by the engine and rendered into every request. "" when the client sent
@@ -369,10 +428,15 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 		// sidecar (harness.SetRuleText), rendered into every request's system
 		// prompt. Never a prefix on the first prompt: the rules ride every
 		// request, not the one that opened.
+		//
+		// The engine's answer is waited for, bounded, before the session
+		// is the editor's: its first prompt follows the response at once,
+		// and the engine takes the text on a goroutine of its own, so
+		// without the wait the first turn could run without it.
 		if sysText != "" {
-			if err := s.send("", &proto.ControlCmd{ID: "rules-text", Action: sysText}); err != nil {
-				a.log.Warn("acp: rules-text not sent", "session", id, "err", err)
-			}
+			clk.Begin("instructions")
+			s.holdRules(ctx, sysText)
+			clk.End()
 		}
 		clk.Begin("config")
 		s.awaitConfig(ctx)

@@ -75,6 +75,9 @@ type session struct {
 	// prompt is never sent after a newer one went live (phases.go).
 	phasesMu sync.Mutex
 	replay   bool // session/load: stream the first snapshot's history
+	// rulesAns gets the engine's answer to rules-text while open waits
+	// for it (holdRules, server.go).
+	rulesAns chan proto.ControlEvent
 	ready    chan struct{}
 	closed   bool
 
@@ -618,6 +621,10 @@ func (s *session) handle(ev proto.Event) {
 			break
 		}
 		if p.ID == "interrupt" && s.cancelIdle() {
+			break
+		}
+		if p.ID == "rules-text" { // the session's instructions, held (server.go holdRules)
+			s.rulesReply(p)
 			break
 		}
 		s.slashReply(p.Message)
