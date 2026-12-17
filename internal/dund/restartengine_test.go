@@ -218,19 +218,19 @@ func TestPruneEngines(t *testing.T) {
 	}
 	want := []string{idle, other}
 	slices.Sort(want)
-	if got := ids(svc.PruneEngines(alice, "", true)); !slices.Equal(got, want) {
+	if got := ids(svc.PruneEngines(alice, "", nil, true)); !slices.Equal(got, want) {
 		t.Fatalf("dry run %v, want %v", got, want)
 	}
 	if !running(t, svc, idle) {
 		t.Fatal("a dry run stopped an engine")
 	}
-	if got := ids(svc.PruneEngines(alice, ws, false)); !slices.Equal(got, []string{idle}) {
+	if got := ids(svc.PruneEngines(alice, ws, nil, false)); !slices.Equal(got, []string{idle}) {
 		t.Fatalf("here: %v", got)
 	}
 	if running(t, svc, idle) || !running(t, svc, other) {
 		t.Fatal("the folder limit was not kept")
 	}
-	if got := ids(svc.PruneEngines(alice, "", false)); !slices.Equal(got, []string{other}) {
+	if got := ids(svc.PruneEngines(alice, "", nil, false)); !slices.Equal(got, []string{other}) {
 		t.Fatalf("everywhere: %v", got)
 	}
 	for _, id := range []string{busy, watched, kept} {

@@ -25,7 +25,13 @@ import (
 // reads them. A field the record lacks is an error, never a guess.
 const sessionUsage = `usage: dun session [<id>] info [--context]
        dun session [<id>] attribution [--format git-trailer|kv|json]
+       dun session <sel> restart|stop
   no id: $DUN_SESSION_ID (a command dun runs has it)
+  sel: an id, a unique id prefix, or "title words" (its title or last request)
+
+restart      stop the session's engine and start it again: the conversation
+             is kept, an open question is asked again (a wedged turn's way out)
+stop         stop its engine; the conversation is kept
 
 info         the session's harness facts, as JSON
 attribution  the agent line for a commit or PR, read from the session's record:
@@ -35,6 +41,15 @@ attribution  the agent line for a commit or PR, read from the session's record:
   A dev build prints "dev" as its version. An unknown field is an error.`
 
 func sessionCmd(args []string) int {
+	// `dun session <sel> restart|stop` (sessionsact.go).
+	if len(args) == 2 && (args[1] == "restart" || args[1] == "stop") {
+		e, err := defaultActEnv(os.Stdout, os.Stderr)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "dun session:", err)
+			return 1
+		}
+		return sessionOneCmd(args[0], args[1], e)
+	}
 	usage := func() int {
 		fmt.Fprintln(os.Stderr, sessionUsage)
 		return 2

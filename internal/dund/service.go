@@ -744,12 +744,15 @@ func (s *Service) StopEngine(principal, id string) error {
 // needs running (session.needs: no client following it, no turn, question,
 // job or sub-agent, no /until run, no scheduled message, no plan it owns,
 // not persist), and returns them; dry: only returns them. workspace, when
-// set, limits it to that folder's sessions. A busy session is never
-// touched (`dun sessions --prune`).
-func (s *Service) PruneEngines(principal, workspace string, dry bool) []proto.PrunedEngine {
+// set, limits it to that folder's sessions, ids (when any) to those. A
+// busy session is never touched (`dun sessions stop --idle`).
+func (s *Service) PruneEngines(principal, workspace string, ids []string, dry bool) []proto.PrunedEngine {
 	var out []proto.PrunedEngine
 	for _, ses := range s.all() {
 		if !ses.isMember(principal) || ses.host != nil {
+			continue
+		}
+		if len(ids) > 0 && !slices.Contains(ids, ses.id) {
 			continue
 		}
 		if workspace != "" && filepath.Clean(ses.workspace) != filepath.Clean(workspace) {

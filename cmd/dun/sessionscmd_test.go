@@ -63,7 +63,20 @@ func runSessions(t *testing.T, o sessionsOpts) (out, errs string, rc int) {
 		o.width = 80
 	}
 	rc = sessionsRun(o, &ob, &eb)
-	return ob.String(), eb.String(), rc
+	if o.json {
+		return ob.String(), eb.String(), rc
+	}
+	return stripFooter(ob.String()), eb.String(), rc
+}
+
+// stripFooter drops the last line, the counts (sessionsFooter), which
+// TestSessions_Footer reads.
+func stripFooter(out string) string {
+	lines := strings.SplitAfter(out, "\n")
+	if n := len(lines); n >= 2 && lines[n-1] == "" {
+		return strings.Join(lines[:n-2], "")
+	}
+	return out
 }
 
 // Rows are newest first by last activity, one line each: id, status, age,
@@ -129,8 +142,8 @@ func TestSessions_DundStatus(t *testing.T) {
 	if len(lines) != 2 || !strings.Contains(lines[0], "20261125-100000") || !strings.Contains(lines[0], "running") {
 		t.Errorf("running session first with its status:\n%s", out)
 	}
-	if !strings.Contains(lines[1], "stopped") {
-		t.Errorf("known, no engine: want stopped:\n%s", out)
+	if !strings.Contains(lines[1], "saved") {
+		t.Errorf("known, no engine: want saved:\n%s", out)
 	}
 	if errs != "" {
 		t.Errorf("stderr with dund up: %q", errs)
@@ -259,7 +272,7 @@ func TestSessions_LiveColumns(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("want 2 lines:\n%s", out)
 	}
-	for _, want := range []string{"idle", "acp IntelliJ", "1 (2m)", "turn_state 1m", "SPINNING"} {
+	for _, want := range []string{"running", "acp IntelliJ", "1 (2m)", "turn_state 1m", "SPINNING"} {
 		if !strings.Contains(lines[1], want) {
 			t.Errorf("spinning row lacks %q: %q", want, lines[1])
 		}
@@ -341,5 +354,47 @@ func TestSessions_LLMAndEdit(t *testing.T) {
 	js, _, _ := runSessions(t, sessionsOpts{ws: ws, n: 20, dund: sessionsDundDown, json: true})
 	if !strings.Contains(js, `"last_edit": "`+filepath.Join(ws, "internal", "new.go")+`"`) || !strings.Contains(js, `"last_llm": "`) {
 		t.Errorf("json lacks last_llm/last_edit:\n%s", js)
+	}
+}
+
+// The last line says how much runs, here and everywhere, with or without
+// rows here (Carl 2026-12-17: "knowing HOW much is going on is hard").
+func TestSessions_Footer(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	ws := sessionsWorkspace(t, map[string][]string{"20261125-100000": {"a"}, "20261125-110000": {"b"}}, nil)
+	other := sessionsWorkspace(t, map[string][]string{"20261125-090000": {"x"}, "20261125-080000": {"y"}, "20261125-070000": {"z"}}, nil)
+	empty := t.TempDir()
+	if _, err := project.Ensure(empty); err != nil {
+		t.Fatal(err)
+	}
+	live := func() ([]proto.SessionSummary, error) {
+		return []proto.SessionSummary{
+			{ID: "20261125-100000", Workspace: ws, Running: true, State: proto.SessionIdle},
+			{ID: "20261125-090000", Workspace: other, Running: true, State: proto.SessionBusy},
+			{ID: "20261125-080000", Workspace: other, Running: true, State: proto.SessionIdle},
+			{ID: "20261125-070000", Workspace: other},
+			{ID: "20261125-090000-sub2", Workspace: other, Running: true, Parent: "20261125-090000"},
+		}, nil
+	}
+	last := func(o sessionsOpts) string {
+		var ob, eb bytes.Buffer
+		o.now, o.width, o.n, o.dund = sessionsNow, 200, 20, live
+		if rc := sessionsRun(o, &ob, &eb); rc != 0 {
+			t.Fatalf("rc %d: %s", rc, eb.String())
+		}
+		lines := strings.Split(strings.TrimRight(ob.String(), "\n"), "\n")
+		return lines[len(lines)-1]
+	}
+	want := "here: 2 (1 engine: 1 idle) · everywhere: 5 sessions, 3 engines running (1 busy, 2 idle) — dun sessions --all · dun sessions stop --idle"
+	if got := last(sessionsOpts{ws: ws}); got != want {
+		t.Errorf("footer\n got %q\nwant %q", got, want)
+	}
+	var ob, eb bytes.Buffer
+	_ = sessionsRun(sessionsOpts{ws: empty, now: sessionsNow, width: 200, n: 20, dund: live}, &ob, &eb)
+	if out := ob.String(); !strings.HasPrefix(out, "no sessions in this folder\nhere: 0 · everywhere: 5 sessions, 3 engines running") {
+		t.Errorf("an empty folder:\n%s", out)
+	}
+	if got := last(sessionsOpts{ws: ws, all: true}); !strings.HasPrefix(got, "everywhere: 5 sessions, 3 engines running (1 busy, 2 idle) · ") {
+		t.Errorf("--all footer %q", got)
 	}
 }

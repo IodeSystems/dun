@@ -230,11 +230,13 @@ type StopEngine struct{}
 // PruneEngines stops the engines of the caller's sessions that nothing
 // needs running: no client following, no turn, question, job or sub-agent,
 // no /until run, no scheduled message, no plan owned, not persist (`dun
-// sessions --prune`). DryRun lists them and stops nothing. Workspace, when
-// set, limits it to that folder's sessions. Answered with PrunedEngines.
+// sessions stop --idle`). DryRun lists them and stops nothing. Workspace, when
+// set, limits it to that folder's sessions, and IDs, when set, to those
+// sessions. Answered with PrunedEngines.
 type PruneEngines struct {
-	DryRun    bool   `json:"dry_run,omitempty"`
-	Workspace string `json:"workspace,omitempty"`
+	DryRun    bool     `json:"dry_run,omitempty"`
+	Workspace string   `json:"workspace,omitempty"`
+	IDs       []string `json:"ids,omitempty"`
 }
 
 // PrunedEngines answers PruneEngines: the engines stopped (or, dry, that
