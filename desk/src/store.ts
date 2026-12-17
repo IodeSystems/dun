@@ -13,7 +13,7 @@ import { isFavorite, removeFavorite } from "./nav/favorites";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
 import { attachFirst, keptOf, reopened, type Kept } from "./sessions";
-import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTurn, newSession, type Item, type Note, type PinIssue, type Session } from "./session";
+import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTurn, newSession, queuedMeta, type Item, type Note, type PinIssue, type Session } from "./session";
 import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, withState, without, type Queued, type SteerCaps } from "./queue";
 import * as wm from "./wm";
 import { gwFetch } from "./net";
@@ -995,13 +995,20 @@ export function promptCaps(host: string, agent: string): { image?: boolean; embe
   return conn(host, agent).init?.agentCapabilities?.promptCapabilities ?? {};
 }
 
-async function prompt(key: string, text: string, attached: any[] = []) {
+/** Sends the messages as one prompt (queue.ts, merged). The log draws
+ *  each as its own message: a queued one keeps the row it had while
+ *  queued (its id, session.ts queuedMeta), so sending it moves no row. */
+async function prompt(key: string, msgs: { text: string; atts: any[]; id?: string }[]) {
   const s = state.sessions[key];
   if (!s) return;
-  const blocks = blocksOf(text, attached);
+  const m = merged(msgs);
+  const blocks = blocksOf(m.text, m.atts);
   if (blocks.length === 0) return;
   const c = conn(s.host, s.agent);
-  setSession(key, (v) => ({ ...blocks.reduce((w, b) => applyUpdate(w, { sessionUpdate: "user_message_chunk", content: b }), v), working: true }));
+  const chunks = msgs.flatMap((q) => blocksOf(q.text, q.atts).map((content) => ({ sessionUpdate: "user_message_chunk", content, ...(q.id ? { _meta: { [queuedMeta]: q.id } } : {}) })));
+  // Out of the queue and into the log at once: one state, so no render between has neither.
+  const ids = new Set(msgs.map((q) => q.id).filter(Boolean));
+  setSession(key, (v) => ({ ...chunks.reduce((w, u) => applyUpdate(w, u), v), queued: v.queued.filter((x) => !ids.has(x.id)), working: true }));
   const turnDone = timings.promptStart(s.host, s.agent, s.id);
   try {
     await c.request("session/prompt", { sessionId: s.id, prompt: blocks });
@@ -1032,7 +1039,7 @@ export function steerCapsOf(key: string): SteerCaps {
  * works"): with no turn running, as a prompt, with anything the desk holds
  * first; during a turn, into it as steering, or held for its end when the
  * agent takes no steering, an image is attached, or the turn is stopping.
- * Either way it floats above the message bar until the agent has it.
+ * Either way it waits at the log's end, marked, until the agent has it.
  */
 export function send(key: string, text: string, attached: any[] = []) {
   const s = state.sessions[key];
@@ -1047,10 +1054,7 @@ export function send(key: string, text: string, attached: any[] = []) {
   const ck = connKey(s.host, s.agent);
   const r = route(s.working, noSteer.has(ck) ? false : undefined, attached, s.stopping);
   if (r.how === "prompt") {
-    const qs = held(s.queued);
-    const q = merged([...qs, { text, atts: attached }]);
-    setSession(key, (v) => ({ ...v, queued: v.queued.filter((x) => !qs.includes(x)) }));
-    void prompt(key, q.text, q.atts);
+    void prompt(key, [...held(s.queued), { text, atts: attached }]);
     return;
   }
   const item: Queued = { id: queuedId(), text, atts: attached, state: r.how === "steer" ? "sending" : "queued" };
@@ -1092,7 +1096,7 @@ async function steer(key: string, item: Queued) {
     await c.request("_session/steering", { sessionId: s.id, prompt: blocks, _meta: { "dun/steeringId": item.id } });
     if (steerCaps(c.init).notifications) {
       // The agent says when the model has it (onSteering); until then it
-      // floats. It may have said so already.
+      // waits. It may have said so already.
       setSession(key, (v) => ({ ...v, queued: v.queued.map((q) => (q.id === item.id && q.state === "sending" ? { ...q, state: "steered" } : q)) }));
     } else {
       // Nothing more will be said: taken is as delivered as it gets.
@@ -1143,9 +1147,7 @@ async function drain(key: string) {
   if (!s || s.working || s.ended || !s.connected || s.ask) return;
   const qs = held(s.queued);
   if (qs.length === 0) return;
-  const q = merged(qs);
-  setSession(key, (v) => ({ ...v, queued: v.queued.filter((x) => !qs.includes(x)) }));
-  await prompt(key, q.text, q.atts);
+  await prompt(key, qs);
 }
 
 /** Takes back a queued message before the model has it. One the agent

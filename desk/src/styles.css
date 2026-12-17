@@ -818,16 +818,14 @@ button.danger:hover { background: #a63b43; }
 
 /* Messages sent while the agent works float here, above the message bar,
    until the model has them (queue.ts); then they move into the log. */
-.qList { list-style: none; margin: 0; padding: 4px 12px 0; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-height: 30vh; overflow-y: auto; }
-.qItem { display: flex; align-items: center; gap: 8px; max-width: 85%; min-width: 0; padding: 4px 6px 4px 10px; border: 1px dashed var(--line2); border-radius: 10px; background: var(--cfield); color: var(--muted); font-size: var(--fs-md); }
-.qItem.steered { border-color: #3d5a8a; }
-.qState { flex: none; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
-.qItem.queued .qState { color: var(--wait); }
-.qText { flex: 1 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-.qNow, .qX { flex: none; border: 0; background: transparent; color: var(--muted); padding: 2px 6px; border-radius: 6px; font-size: var(--fs-sm); cursor: pointer; min-height: 24px; }
-.qNow:hover, .qX:hover { background: var(--select); color: var(--text); }
+/* A queued message (SessionTile, queue.ts): the person's bubble, its state a quiet word below; now and × on hover or focus. */
+.qMark { display: flex; align-items: center; gap: 4px; min-height: 24px; }
+.qState { color: var(--muted); }
+.qNow, .qX { flex: none; border: 0; background: transparent; color: var(--muted); padding: 2px 6px; border-radius: 6px; font: inherit; cursor: pointer; min-height: 24px; opacity: 0; }
 .qX { font-size: 16px; line-height: 1; }
-.msg.user.steered { border: 1px dashed #3d5a8a; }
+.msg.user.queued:hover :is(.qNow, .qX), .msg.user.queued:focus-within :is(.qNow, .qX) { opacity: 1; }
+.qNow:hover, .qX:hover { background: var(--select); color: var(--text); }
+@media (hover: none) { .qNow, .qX { opacity: 1; } }
 .steerMark { display: block; margin-top: 2px; font-size: var(--fs-xs); color: var(--muted); }
 .fromMark { display: block; margin-bottom: 2px; font-size: var(--fs-xs); font-weight: 600; color: var(--accent); }
 .earlier { align-self: center; }

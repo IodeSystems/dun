@@ -9,7 +9,7 @@ import { blockImage, refName, type ImageRef } from "./images/ref";
 
 export type Item =
   // images: the message's image blocks (images/ref.ts), shown after its text
-  | { kind: "user"; text: string; steered?: boolean; from?: string; images?: ImageRef[]; instr?: Instr; auto?: boolean } // steered: sent while a turn ran (queue.ts); from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf); auto: dun or dund sent it in the person's place (autoTag)
+  | { kind: "user"; text: string; steered?: boolean; qid?: string; from?: string; images?: ImageRef[]; instr?: Instr; auto?: boolean } // steered: sent while a turn ran (queue.ts); qid: the queued message it was (queue.ts), its row's key, so delivering it moves no row; from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf); auto: dun or dund sent it in the person's place (autoTag)
   // started, ended: a thought seen live, its first and last chunk's times (ms)
   | { kind: "agent" | "thought"; text: string; images?: ImageRef[]; started?: number; ended?: number }
   | { kind: "tool"; id: string }
@@ -493,6 +493,17 @@ class Draft {
  *  (muted, not the person's bubble). */
 const autoTag = /^\[[a-z][a-z0-9/_ .-]*\]/;
 
+/** The desk's own mark on a prompt's user_message_chunk (store.ts,
+ *  prompt): the id of the queued message it was, so its row stays. */
+export const queuedMeta = "desk/queued";
+
+/** A queued message as the log will draw it once sent (queue.ts): the same
+ *  item its prompt's chunks make, keyed by its id. */
+export function queuedItem(id: string, blocks: any[]): Item | undefined {
+  const s = blocks.reduce((w: Session, content) => applyUpdate(w, { sessionUpdate: "user_message_chunk", content, _meta: { [queuedMeta]: id } }), newSession("", "", ""));
+  return s.items[0];
+}
+
 /** A user_message_chunk's mark from the gateway (internal/acpgw/steer.go):
  *  sent while a turn ran; part is the block's index in its message. */
 export function steeredPart(u: any): number | undefined {
@@ -539,13 +550,16 @@ export function instrOf(u: any): { instr: Instr; text: string } | undefined {
  *  kind. A steered message's first part starts a message of its own; the
  *  rest join it, and nothing else does. Another session's message is one of
  *  its own, and nothing joins it. */
-function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number, from?: string, img?: ImageRef | null, instr?: Instr) {
+function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number, from?: string, img?: ImageRef | null, instr?: Instr, qid?: string) {
   const items = d.s.items;
   const last = items[items.length - 1];
   const auto = kind === "user" && autoTag.test(text); // dun or dund's own message: its own item, shown lightly
   const lastSteered = last?.kind === "user" && !!last.steered;
   const lastFrom = last?.kind === "user" && (!!last.from || !!last.instr || !!last.auto);
-  const join = !from && !instr && !auto && !lastFrom && !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
+  // A queued message's blocks join each other and nothing else: each is the
+  // row it was while queued (a steered one's parts say it: steered > 0).
+  const sameQ = kind !== "user" || steered !== undefined || (last?.kind === "user" ? last.qid : undefined) === qid;
+  const join = sameQ && !from && !instr && !auto && !lastFrom && !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
   if (join) {
     const it = d.items();
     const l = last as { text: string; images?: ImageRef[] };
@@ -554,6 +568,7 @@ function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steer
     return;
   }
   const item: Item = kind === "user" && steered !== undefined ? { kind, text, steered: true } : { kind, text };
+  if (kind === "user" && qid) (item as { qid?: string }).qid = qid;
   if (kind === "user" && from) (item as { from?: string }).from = from;
   if (kind === "user" && instr) (item as { instr?: Instr }).instr = instr;
   if (kind === "user" && auto) (item as { auto?: boolean }).auto = true;
@@ -595,9 +610,12 @@ function step(d: Draft, u: any) {
   switch (u?.sessionUpdate) {
     case "user_message_chunk": {
       const part = steeredPart(u);
-      const id = u?._meta?.["dunacp/steered"]?.id;
-      // Delivered: it is in the log now, no longer floating (queue.ts).
-      if (part === 0 && typeof id === "string" && d.s.queued.some((q) => q.id === id)) d.s.queued = d.s.queued.filter((q) => q.id !== id);
+      const sid = u?._meta?.["dunacp/steered"]?.id;
+      // Delivered: it is in the log now, no longer queued (queue.ts); the
+      // row it had while queued is this message's (its qid).
+      if (part === 0 && typeof sid === "string" && d.s.queued.some((q) => q.id === sid)) d.s.queued = d.s.queued.filter((q) => q.id !== sid);
+      const lid = u?._meta?.[queuedMeta];
+      const qid = typeof sid === "string" ? sid : typeof lid === "string" ? lid : undefined;
       const ins = instrOf(u);
       if (ins) return chunk(d, "user", ins.text, part, undefined, null, ins.instr);
       // The gateway's rename nudge (internal/acpgw/names.go): a quiet line, not the person's message.
@@ -608,7 +626,7 @@ function step(d: Draft, u: any) {
       }
       const from = msgFrom(u);
       const img = from ? null : blockImage(u.content);
-      return chunk(d, "user", img ? "" : from ? from.text : blockText(u.content), part, from?.name, img);
+      return chunk(d, "user", img ? "" : from ? from.text : blockText(u.content), part, from?.name, img, undefined, qid);
     }
     case "agent_message_chunk": {
       hadTurn(d);
