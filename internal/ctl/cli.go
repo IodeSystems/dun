@@ -177,6 +177,10 @@ func stepArg(name, desc string) Param {
 }
 
 // Verbs is every command.
+// sandboxAlias reads --profile as --sandbox: its name before 2026-12-17
+// (deprecated).
+var sandboxAlias = map[string]string{"profile": "sandbox"}
+
 var Verbs = []Verb{
 	{Group: "plan", Name: "import", Method: "plan.import", Help: "Make a plan file the session's plan (docs/plan-format.md). Every problem is reported at once, with its line, and nothing is imported. A plan that has steps already is kept unless --replace. The result file goes beside the file (<name>.result.json).",
 		Params: Schema{
@@ -187,17 +191,17 @@ var Verbs = []Verb{
 		Example: "dunctl plan import plan.md"},
 	{Group: "plan", Name: "spawn", Method: "plan.spawn", Help: "Start a NEW session that owns a plan file (docs/plan-format.md) and carries it out to completion (/until plan): it closes its own steps as their checks pass, " +
 		"and tells this session when the plan is done, when a step is blocked on someone, or when its run stops short (a [scheduled … from session …] message). " +
-		"It runs at this session's isolation profile or a stricter one. Spawn as many as there are plans: dund runs plans.running owners at once (3) and queues the rest, one owner at a time in a folder, " +
+		"It runs at this session's sandbox or a stricter one. Spawn as many as there are plans: dund runs plans.running owners at once (3) and queues the rest, one owner at a time in a folder, " +
 		"and pauses a plan whose spend reaches its budget, with an ask to the person.",
 		Params: Schema{
 			{Name: "path", Type: "string", Desc: "the plan file (- or none: stdin)", Pos: true, Show: "<plan.md|->"},
 			{Name: "folder", Type: "string", Desc: "the folder it works in (default: this session's)", Show: "<dir>"},
 			{Name: "model", Type: "string", Desc: "its model (default: dun's default)", Show: "<model>"},
-			{Name: "profile", Type: "string", Desc: "its isolation profile: this session's (the default) or a stricter one", Show: "<profile>"},
+			{Name: "sandbox", Type: "string", Desc: "its sandbox: this session's (the default) or a stricter one", Show: "<sandbox>"},
 			{Name: "budget", Type: "string", Desc: "its spend budget in USD, as the gateway reports cost (default: plans.budget, $2; 0: none)", Show: "<$>"},
 			{Name: "worktree", Type: "boolean", Desc: "it works in a git worktree of its own, so it need not wait for another owner in its folder", Show: ""},
 			{Name: "text", Type: "string", Desc: "the plan's text (the file's, or stdin)", StdinOnly: true},
-		}, Stdin: "text", ReadFile: "path", ReadInto: "text", Timeout: 3 * time.Minute,
+		}, Stdin: "text", ReadFile: "path", ReadInto: "text", Timeout: 3 * time.Minute, FlagAliases: sandboxAlias,
 		Example: "dunctl plan spawn release.md --folder ../site"},
 	{Group: "plan", Name: "result", Method: "plan.result", Help: "Write the plan's result file now: per step its status, report, check, tokens, rounds and reopens, and totals (docs/plan-format.md). The session's end writes it too.",
 		Params: Schema{{Name: "path", Type: "string", Desc: "where (default: DUN_PLAN_RESULT, else beside the imported plan, else the plan dir)", Show: "<file>"}}},
@@ -218,8 +222,9 @@ var Verbs = []Verb{
 			{Name: "model", Type: "string", Desc: "a model, above the tier ([provider/]model)", Show: "<id>"},
 			{Name: "effort", Type: "string", Desc: "on the scale, as a step's effort (2.5: the medium tier at its model's .5 level; --tier, when given, wins over the integer); provider level words (xhigh) are refused (default: the step's effort)", Show: "1.0-3.9|low|medium|high|…"},
 			{Name: "skill", Type: "array", Desc: "skills the sub-agent starts wearing (as dunctl skill use): their text is in its instructions for the whole run", Show: "<name>[,<name>]"},
-			{Name: "profile", Type: "string", Desc: "its isolation profile: the session's (default) or a stricter one; a looser one is refused (only the person widens the session's)", Show: "open|loose|balanced|secure|paranoid"},
-			{Name: "budget", Type: "string", Desc: "its spend budget, from the cost its responses report: at it the sub-agent is stopped (default none); its spend counts toward this session's too", Show: "$<amount>"}}},
+			{Name: "sandbox", Type: "string", Desc: "its sandbox: the session's (default) or a stricter one; a looser one is refused (only the person widens the session's)", Show: "open|loose|balanced|secure|paranoid"},
+			{Name: "budget", Type: "string", Desc: "its spend budget, from the cost its responses report: at it the sub-agent is stopped (default none); its spend counts toward this session's too", Show: "$<amount>"}},
+		FlagAliases: sandboxAlias},
 	{Group: "agent", Name: "tell", Method: "agent.tell", Help: "Send a message to the sub-agent on step N: more work, or the answer to its question.",
 		Params: Schema{stepArg("step", "the sub-agent's step"),
 			{Name: "message", Type: "string", Desc: "the message", Required: true, Pos: true, Show: `"<msg>"`}}},

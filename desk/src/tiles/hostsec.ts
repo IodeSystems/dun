@@ -15,7 +15,7 @@ import { hostPath } from "../hosts";
 import { b64, fromB64, utf8 } from "../relay/bytes";
 import type { Ask } from "../relay/log";
 import type { HostFacts } from "./hostwin";
-import { toProfiles, type Profiles } from "../profiles";
+import { toSandboxes, type Sandboxes } from "../sandbox";
 
 /** /host's isolation: which user the gateway runs as. */
 export interface Isolation {
@@ -67,8 +67,8 @@ export interface TrustAnswer {
   scripts: { name: string; sha256: string; run: boolean }[];
   machine: { folders: string[]; hardening: string[]; installed: boolean };
   runs: TrustRun[];
-  /** The sessions' isolation profiles (profiles.ts): the minimum, and the sessions looser than it. */
-  profiles: Profiles;
+  /** The sessions' sandboxes (sandbox.ts): the minimum, and the sessions looser than it. */
+  sandboxes: Sandboxes;
 }
 
 export function toIsolation(j: any): Isolation | undefined {
@@ -91,7 +91,7 @@ export function toTrust(j: any): TrustAnswer {
     scripts: arr(j?.scripts).filter((s: any) => s && typeof s.name === "string"),
     machine: { folders: arr(j?.machine?.folders), hardening: arr(j?.machine?.hardening), installed: !!j?.machine?.installed },
     runs: arr(j?.runs).filter((r: any) => r && typeof r.id === "string"),
-    profiles: toProfiles(j?.profiles),
+    sandboxes: toSandboxes(j?.sandboxes ?? j?.profiles), // profiles: a host from before 2026-12-17
   };
 }
 

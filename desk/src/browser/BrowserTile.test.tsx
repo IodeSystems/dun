@@ -54,6 +54,8 @@ vi.mock("./open", () => ({
   openIn: () => {},
   reopen: () => {},
   browserWins: () => [],
+  namedOf: (i: { browser?: string; profile?: string }) => i.browser || i.profile || undefined,
+  namedWin: (w: { named?: string; profile?: string }) => w.named ?? w.profile,
 }));
 
 // The picture the img was given, counted by assignment: a tile that

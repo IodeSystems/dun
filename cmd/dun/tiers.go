@@ -177,7 +177,7 @@ func (d *doctor) tiers() {
 	// model: the level each decimal asks for.
 	for i, t := range set.Tiers {
 		if t.On() && t.Off == "" {
-			d.add("ok", "tier", fmt.Sprintf("%s scale %d.x: %s", t.Name, i+1, harness.ScaleRuns(rr.Profile(t.Provider, t.Model))), "")
+			d.add("ok", "tier", fmt.Sprintf("%s scale %d.x: %s", t.Name, i+1, harness.ScaleRuns(rr.ModelOf(t.Provider, t.Model))), "")
 		}
 	}
 	for _, r := range rr.All() {
@@ -194,7 +194,7 @@ func (d *doctor) tiers() {
 }
 
 // doctorRoles is the role resolver over the config as an engine started
-// here would have it, its profiles from the stored capability records (a
+// here would have it, its role models from the stored capability records (a
 // client is built for each model, no request is made). Effort values that
 // are no level are said on warn.
 func doctorRoles(fc dunconfig.DunConfig, set dunconfig.TierSet, sides map[string]string, warn io.Writer) harness.RoleResolver {
@@ -213,7 +213,7 @@ func doctorRoles(fc dunconfig.DunConfig, set dunconfig.TierSet, sides map[string
 			mainEffort, mainSrc = el.main, "facets.main"
 		}
 	}
-	profile := func(provider, model string) harness.ModelProfile {
+	roleModel := func(provider, model string) harness.RoleModel {
 		url, m := main.URL, model
 		if m == "" {
 			m = main.Model
@@ -224,16 +224,16 @@ func doctorRoles(fc dunconfig.DunConfig, set dunconfig.TierSet, sides map[string
 			}
 		}
 		if url == "" || m == "" {
-			return harness.ModelProfile{Provider: provider, Model: m}
+			return harness.RoleModel{Provider: provider, Model: m}
 		}
 		c := llm.NewClient(url, "", m)
 		harness.TrackCaps(c, effortOff(fc, url))
 		if d, err := reasoningDialect(fc, url); err == nil {
 			harness.SetReasoningDialect(c, d)
 		}
-		return harness.ProfileOf(provider, m, c, 0)
+		return harness.RoleModelOf(provider, m, c, 0)
 	}
-	return harness.RoleResolver{Cfg: cfg, MainEffort: mainEffort, MainSource: mainSrc, Saved: saved, Profile: profile}
+	return harness.RoleResolver{Cfg: cfg, MainEffort: mainEffort, MainSource: mainSrc, Saved: saved, ModelOf: roleModel}
 }
 
 // migrateMainEffort rewrites a legacy level word in effort.json as its

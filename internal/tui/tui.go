@@ -78,6 +78,9 @@ type TuiOpts struct {
 	// says (harness profiles.go): passed to the engine. "" leaves it to the
 	// engine (the default, or the resumed session's own).
 	Profile string
+	// Sandbox is --sandbox (or a --profile naming one): passed to the
+	// engine as --sandbox; "" leaves it to the engine (the session's own).
+	Sandbox string
 	// Plan is --plan (an absolute path) and Conduct --conduct: passed to the
 	// engine (harness import.go, conduct.go). A plan starts a new
 	// session.

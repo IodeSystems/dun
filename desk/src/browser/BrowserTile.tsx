@@ -7,8 +7,8 @@
 // show here, with the narrowest allow as the primary action on the right.
 // The page comes as screencast frames (JPEG, binary) or, where the window
 // and this browser have it, as video decoded with WebCodecs onto a canvas
-// (stream.ts). A window not opened yet offers throwaway or a profile
-// (Profiles.tsx).
+// (stream.ts). A window not opened yet offers throwaway or a named browser
+// (Browsers.tsx).
 
 import { mineHow, openMine } from "../preview/forward";
 import { ChoiceList } from "../forms/ChoiceList";
@@ -18,9 +18,9 @@ import { hostPath, wsURL } from "../hosts";
 import * as store from "../store";
 import { keyDown, leaveToField, modifiers, mouseButton, toPage, typedURL, type FrameMeta } from "./input";
 import { ClaimAsk, DriverStrip } from "./Driver";
-import { openIn, pageTitles, reopen, type BrowserInfo, type BrowserWin } from "./open";
+import { namedOf, namedWin, openIn, pageTitles, reopen, type BrowserInfo, type BrowserWin } from "./open";
 import { noteInfo } from "./owners";
-import { BrowserChooser, ProfileAsk } from "./Profiles";
+import { BrowserChooser, BrowserAsk } from "./Browsers";
 import { parseFrame, VideoSink, videoFamilies, videoMeta } from "./stream";
 import { sessionName } from "./Driver";
 import "./browser.css";
@@ -189,14 +189,14 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
           setInfo(m);
           noteInfo(win.host, m);
           // Given to another session, or released: the window follows its
-          // owner; and it reopens in the profile (and engine) it is in.
+          // owner; and it reopens in the named browser (and engine) it is in.
           const cur = store.get().wins[win.id];
           if (
             cur?.kind === "browser" &&
             !m.gone &&
-            ((m.agent || undefined) !== cur.agent || (m.sessionId || undefined) !== cur.sessionId || (m.profile || undefined) !== cur.profile || (m.engine || undefined) !== cur.engine)
+            ((m.agent || undefined) !== cur.agent || (m.sessionId || undefined) !== cur.sessionId || namedOf(m) !== namedWin(cur) || (m.engine || undefined) !== cur.engine)
           )
-            store.set((s) => ({ wins: { ...s.wins, [win.id]: { ...cur, agent: m.agent || undefined, sessionId: m.sessionId || undefined, profile: m.profile || undefined, engine: m.engine || undefined } } }));
+            store.set((s) => ({ wins: { ...s.wins, [win.id]: { ...cur, agent: m.agent || undefined, sessionId: m.sessionId || undefined, named: namedOf(m), engine: m.engine || undefined } } }));
           pageTitles.set(win.id, m.title || m.url);
           if (m.gone) setGone(m.gone);
         } else if (m.t === "frame") {
@@ -428,10 +428,10 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
           {info?.loading ? "✕" : "↻"}
         </button>
         <span
-          className={"bProfile" + (info?.profile ? " kept" : "")}
-          title={info?.profile ? `Profile ${info.profile}: its logins are kept on ${win.host}` : "Throwaway: nothing is kept when it closes"}
+          className={"bNamed" + (info && namedOf(info) ? " kept" : "")}
+          title={info && namedOf(info) ? `Browser ${namedOf(info)}: its logins are kept on ${win.host}` : "Throwaway: nothing is kept when it closes"}
         >
-          {info ? (info.profile ?? "Throwaway") : (win.profile ?? "…")}
+          {info ? (namedOf(info) ?? "Throwaway") : (namedWin(win) ?? "…")}
         </span>
         <form
           className="bUrl"
@@ -523,11 +523,11 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
         {info?.asks.map((a) =>
           a.kind === "claim" ? (
             <ClaimAsk key={a.id} host={win.host} ask={a} send={send} />
-          ) : a.kind === "profile" ? (
-            <ProfileAsk
+          ) : a.kind === "browser" || a.kind === "profile" ? (
+            <BrowserAsk
               key={a.id}
               ask={a}
-              profile={info.profile}
+              browser={namedOf(info)}
               send={send}
               who={
                 <span>

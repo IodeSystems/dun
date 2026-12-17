@@ -248,9 +248,9 @@ type stepDispatch struct {
 	// skills are the skills the child starts wearing (dunctl agent run
 	// --skill; skillwear.go).
 	skills []string
-	// profile narrows its isolation profile (dunctl agent run --profile;
-	// boxprofile.go): "" the session's.
-	profile string
+	// sandbox narrows its sandbox (dunctl agent run --sandbox;
+	// sandbox.go): "" the session's.
+	sandbox string
 	// budget is the child's spend budget (dunctl agent run --budget): its
 	// reported cost stops it there (subAgent.budgetCheck); 0 none. Its
 	// spend is its parent's too, so it counts toward the parent's plan
@@ -756,7 +756,7 @@ func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
 	// The child's rounds take spawnEff (the call's, else the step's
 	// decimal) on its own model; "" leaves its tier's default.
 	noted := make(chan struct{})
-	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, skills: d.skills, profile: d.profile, budget: d.budget, noted: noted})
+	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, skills: d.skills, sandbox: d.sandbox, budget: d.budget, noted: noted})
 	if d.unattended {
 		ctx = context.WithValue(ctx, unattendedKey{}, true)
 	}

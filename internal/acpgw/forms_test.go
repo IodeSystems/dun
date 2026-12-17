@@ -188,7 +188,7 @@ func (f *fakeForms) options() []any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.config == nil {
-		f.config = map[string]any{"model": "anthropic/sonnet", "effort": "2.5", "mode": "off", "turn_cap": "off", "fast": false, "profile": "secure"}
+		f.config = map[string]any{"model": "anthropic/sonnet", "effort": "2.5", "mode": "off", "turn_cap": "off", "fast": false, "sandbox": "secure"}
 	}
 	opt := func(v, n string) map[string]any { return map[string]any{"value": v, "name": n} }
 	desc := func(v, n, d string) map[string]any { return map[string]any{"value": v, "name": n, "description": d} }
@@ -212,7 +212,7 @@ func (f *fakeForms) options() []any {
 			"description": "At most this many turns per prompt.",
 			"options":     []any{opt("off", "off"), opt("5", "5"), opt("10", "10"), opt("20", "20"), opt("50", "50")}},
 		map[string]any{"id": "fast", "name": "Fast", "type": "boolean", "currentValue": f.config["fast"]},
-		map[string]any{"id": "profile", "name": "Isolation profile", "category": "_profile", "type": "select", "currentValue": f.config["profile"],
+		map[string]any{"id": "sandbox", "name": "Sandbox", "category": "_sandbox", "type": "select", "currentValue": f.config["sandbox"],
 			"options": []any{opt("none", "none"), opt("open", "open"), opt("loose", "loose"), opt("balanced", "balanced"), opt("secure", "secure"), opt("paranoid", "paranoid")}},
 	}
 }

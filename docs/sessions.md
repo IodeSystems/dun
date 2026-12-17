@@ -1,62 +1,77 @@
 # Sessions
 
-A dun session runs the `default` profile (Carl, 2026-11-28; first built
-2026-11-27, aw4 i_1m8f8y9z8bb1yrbabtpevh): the model gets three tools, the
-plan is a Markdown file, and plan and sub-agent operations are dun commands
-it runs through bash. Why and the choices made where the spec was silent:
-`docs/decisions.md`, "Lean mode" and "Default profile". "Lean" was this
-mode's name until 2026-12-10, when it became the only one and the name was
-dropped from the code and the docs ("lean" is still read wherever it was
-a setting: below).
+A dun session gives the model three tools, keeps the plan as a Markdown
+file, and runs plan and sub-agent operations as dun commands through bash
+(Carl, 2026-11-28; first built 2026-11-27, aw4 i_1m8f8y9z8bb1yrbabtpevh).
+Why, and the choices made where the spec was silent: `docs/decisions.md`,
+"Lean mode" and "Default profile". "Lean" was this mode's name until
+2026-12-10 and "default" until 2026-12-17; both names are gone (below).
 
 ## Profiles
 
-A session runs under one profile, by name, fixed when it starts (the tool
-list and the system prompt never change in it: the provider's prompt cache).
+"Profile" means one thing in dun: the session's work-style profile (Carl
+2026-12-17; `docs/modes-plan.md` "A profile, selected"; `docs/decisions.md`
+"One meaning of profile"). A session runs under one, by name, fixed when it
+starts, so the system prompt never changes in it (the provider's prompt
+cache). A profile changes only prompt sections, nudges and defaults; it
+never disables a feature: every profile has the same tools, plan file, asks
+and sub-agents.
 
-- `default`: described here. `lean`, its old name, is an alias. The only one.
-- `legacy`: removed 2026-11-30. Every spelling is refused with "the legacy
-  profile was removed (2026-11-30); dun has one mode: drop the flag":
-  `--profile legacy`, `--lean=false`, `DUN_PROFILE=legacy`, `DUN_LEAN=0`
-  (also `false`, `off`, `no`), `dun nudges --legacy`, and dund's `--profile
-  legacy`. `--profile default|lean`, `--lean` and `DUN_LEAN=1` stay as
-  no-ops. A bad name is an error (dund refuses it before the engine).
+- `vanilla`: the plain agent; no section added. A session whose meta says
+  `default` (the one profile's name, 2026-12-10 to 2026-12-17) is vanilla.
+- `task-driver`: the modes and principles, the nudges, tracked steps and
+  sub-agents doing the churn. Its prompt section is a placeholder
+  (`internal/workstyle` `taskDriverSection`) until the modes plan fills it
+  in; its nudges are the preset every profile shares until then.
 
-Resolution, first that is set wins: `--profile <name>`, `--lean`,
-`DUN_PROFILE`, `DUN_LEAN`, then `default` (`harness.ProfileWanted`). This is
-the same for interactive and non-interactive runs. `dun nudges` resolves it
-the same way from the environment.
+Resolution, first that is set wins: `--profile <name>`, `DUN_PROFILE`, the
+person's default (`profile` in `$DUN_HOME/config.json`), then `vanilla`
+(`harness.ProfileWanted`). An unknown name is an error (dund refuses it
+before the engine). The same for interactive and non-interactive runs;
+`dun nudges` checks `DUN_PROFILE` the same way.
 
-The mechanism stays for A/B testing (Carl 2026-12-09): a candidate profile is
-a new name in `profiles` (`internal/harness/profiles.go`) and the code that reads
-it. The profile is kept in the session's meta (`<id>.meta.json`,
-`profile`). `harness.ProfileFor` decides at start:
+Other agents: dun-acp's gateway applies a session's profile to any agent
+(`internal/acpgw/workstyle.go`). A desk's `session/new` names it in
+`_meta.dun.profile`; dun's ACP bridge passes it on as `--profile`; for every
+other agent the gateway puts the profile's section first in the session's
+instructions (by the agent's system-prompt route: param, meta, arg, env or
+prompt) and after the built-in MCP server's instructions. The session's log
+header keeps it (`profile`), so a restore or a rebuild has the same one. The
+desk's new-session flow offers the choice (the host's default, vanilla,
+task-driver); the last one picked is the person's default on that desk
+(`desk/src/profile.ts`).
 
-- a new session (no history) takes the profile asked for, or `default`;
-- a resumed one keeps its own; asking for another prints `dun: this session
-  runs under profile X, fixed when it started; Y is not applied` on stderr;
-- a meta with no `profile` (none, or from before 2026-12-09) is
-  `default`, and gains the name;
-- a meta whose profile has since been removed resumes under `default`, said
+The profile is kept in the session's meta (`<id>.meta.json`, `profile`).
+`harness.ProfileFor` decides at start:
+
+- a new session (no history) takes the profile asked for, or the person's
+  default, or `vanilla`;
+- a resumed one keeps its own; asking for another (by flag or env) prints
+  `dun: this session runs under profile X, fixed when it started; Y is not
+  applied` on stderr;
+- a meta that says `default`, or names none (before 2026-12-09), is
+  `vanilla`, and is rewritten so;
+- a meta whose profile has since been removed resumes under `vanilla`, said
   on stderr.
 
-The TUI passes `--profile` to its engine only when something asked for one.
+The TUI passes `--profile` to its engine only when the flag or the env var
+asked for one (the engine reads the person's default itself).
 
-### Resuming an old session
+Dropped 2026-12-17 (checked first: every session meta under `~/.dun` said
+`profile: default`, none was legacy, none waited on `from_legacy`; dun-acp's
+home had none): the `lean` name, `--lean`, `DUN_LEAN`, `dun nudges --lean`
+and `--legacy`, the legacy-refusal spellings (now plain unknown names), the
+meta's `lean: true` (no longer written; ignored when read) and the resume of
+a session started under the legacy profile (removed the same day,
+decisions.md "Compatibility shims removed"; a session with no meta resumes
+as vanilla, its history as it is). agentkit still sends
+calls to tools the request does not declare unchanged
+(`TestLegacyHistory_WireEveryDialect`), so an old history loads and renders.
 
-A meta with no `profile` (no meta, or one from before 2026-12-09) resumes
-under `default` and gains the name. The legacy profile's own resume path
-(its plan import, the model's note, the `profile` UI line, its sub-agents
-kept stopped) was removed on 2026-12-17: no session on disk had started
-under legacy (docs/decisions.md, "Compatibility shims removed"). An old
-session's history is not rewritten: agentkit sends calls to tools the
-request does not declare unchanged, and the body stays valid by each
-dialect's rules (`TestLegacyHistory_WireEveryDialect`).
-
-Harbor: `examples/harbor/dun_agent.py` defaults no profile; runs are default,
-with only dunctl's dir on the model's PATH (`old_mode`; before 2026-12-09 a
-run naming no profile got the old mode's PATH). A baseline arm in the old
-mode is a pinned old binary (`DUN_HARBOR_BIN`) with `DUN_PROFILE=legacy`
+Harbor: `examples/harbor/dun_agent.py` names no profile; runs are vanilla,
+with only dunctl's dir on the model's PATH (`old_mode`). A baseline arm in
+the old mode is a pinned old binary (`DUN_HARBOR_BIN`) with
+`DUN_PROFILE=legacy` (or `DUN_LEAN=0`, the old binary's own spelling)
 passed through.
 
 That old binary needs mcpshell beside it (`make -C examples/harbor bin
@@ -1435,8 +1450,8 @@ plan per session stays the rule; what is new is starting a session for a
 plan.
 
 ```
-dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P] [--budget $] [--worktree]   the model's
-/plan spawn <plan.md> [--folder DIR] [--model M] [--profile P] [--budget $] [--worktree]          the person's (any client: TUI, desk)
+dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--sandbox S] [--budget $] [--worktree]   the model's
+/plan spawn <plan.md> [--folder DIR] [--model M] [--sandbox S] [--budget $] [--worktree]          the person's (any client: TUI, desk)
 ```
 
 - **The spawn.** The engine checks the plan as `plan import` does (every
@@ -1479,8 +1494,9 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P] [--budget
   5 of 5 steps closed` wakes an originator the idle reaper stopped, as
   `/schedule --to` would. No new channel. For the person nothing is sent:
   the owner's session shows the line, and the desk's Plans list shows it.
-- **Confinement.** The owner runs at the spawner's isolation profile
-  (`internal/isoprofile`) or a stricter `--profile`; a looser one is
+- **Confinement.** The owner runs at the spawner's sandbox
+  (`internal/sandbox`) or a stricter `--sandbox` (`--profile`, its name
+  before 2026-12-17, is still read); a looser one is
   refused, from the person's `/plan spawn` too (widening a session is the
   gateway's confirmed change, not a spawn). dund copies the spawner's
   `--docker`, `--docker-network` and `--data`, and its `--model` and
@@ -1777,7 +1793,7 @@ writes its file.
   check. The person's approval would come at every interval and teach
   them to click through it; the commands are read-only by intent and are
   written by the plan's owner, which can already run what it likes in its
-  turn. Isolation profiles (i_1ma0752xe41bskdabrzvcm) will confine them
+  turn. Sandboxes (i_1ma0752xe41bskdabrzvcm) will confine them
   once enforced; until then, a watch is as trusted as its owner.
 - **The person's edit of a script** (the desk's Edit script) writes the
   script's file when the command runs one in the folder (`./x.sh`, `bash

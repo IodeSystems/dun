@@ -43,7 +43,7 @@ Flags:
 // nudgesReport is dun nudges --json.
 type nudgesReport struct {
 	Config        string                `json:"config"`
-	DefaultPreset bool                  `json:"lean"`
+	DefaultPreset bool                  `json:"preset"` // the profile's preset applies ("lean" before 2026-12-17)
 	Preset        []string              `json:"default_preset"`
 	Nudges        []harness.NudgeStatus `json:"nudges"`
 	Unknown       []string              `json:"unknown,omitempty"`
@@ -60,8 +60,10 @@ func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) i
 		return 0
 	}
 	asJSON := false
-	prof, _, perr := harness.ProfileWanted(false, "", false, false, getenv("DUN_PROFILE"), getenv("DUN_LEAN"))
-	preset := prof == harness.ProfileDefault // the preset is the default profile's
+	// The preset is every profile's (vanilla and task-driver share it until
+	// task-driver's nudges are its own); a bad DUN_PROFILE is said.
+	_, _, perr := harness.ProfileWanted(false, "", getenv("DUN_PROFILE"), dunconfig.LoadConfigFile(dunconfig.ConfigPath()).Profile)
+	preset := true
 	if perr != nil {
 		fmt.Fprintf(errw, "dun nudges: %v\n", perr)
 		return 2
@@ -73,11 +75,6 @@ func nudgesCmd(args []string, getenv func(string) string, out, errw io.Writer) i
 			return 0
 		case "--json":
 			asJSON = true
-		case "--lean":
-			preset = true
-		case "--legacy":
-			fmt.Fprintf(errw, "dun nudges: --legacy: %v\n", harness.ErrLegacyRemoved)
-			return 2
 		default:
 			fmt.Fprintf(errw, "dun nudges: unknown argument %q\n\n%s", a, nudgesHelp)
 			return 2

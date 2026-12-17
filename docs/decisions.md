@@ -9714,3 +9714,67 @@ forms the verbs did not (delegate, outbox, watch), and the person's
   `FileWords` shrinks to the path and the read-only verbs; a model that
   runs a removed verb gets `dunctl plan --help`, which opens with the
   forms (`ctl.PlanFileNote`).
+
+## One meaning of profile (Carl 2026-12-17)
+
+(The simplification pass; docs/modes-plan.md "A profile, selected";
+docs/sessions.md "Profiles".) "Profile" named four things: the harness
+profile (only `default` left, with dead aliases), the sandbox
+(agentkit's isolation profiles), a role's model ("model profiles") and
+dun-acp's persistent browsers ("browser profiles"). It now names one: a
+session's **work-style profile**, `vanilla` or `task-driver`, chosen at
+start and fixed for the session (the prompt cache). A profile changes
+only prompt sections, nudges and defaults; no profile disables a feature.
+
+- **Work style** (`internal/workstyle`, harness/profiles.go). The harness
+  slot holds `vanilla` (no section) and `task-driver` (a placeholder
+  section until the modes plan fills it in). `default`, the old one
+  profile, is vanilla, so every existing meta resumes as vanilla. The
+  person's default is `profile` in config.json (below `--profile` and
+  `DUN_PROFILE`); the desk's new-session flow offers the choice for any
+  agent and keeps the last pick as the desk's default. For an agent other
+  than dun, dun-acp applies it (acpgw/workstyle.go): the section goes
+  first in the session's instructions, by the agent's system-prompt
+  route, and after the built-in MCP server's instructions; the log
+  header keeps it. dun applies its own: the ACP bridge passes
+  `--profile`.
+- **Renamed, mechanically, the old spellings kept as read-only aliases**
+  (each with a one-line deprecation note in the code) so existing config
+  and older desks still work:
+  - isolation profile → **sandbox**: `internal/isoprofile` →
+    `internal/sandbox`; `--sandbox` (`--profile <sandbox>` still read, on
+    dun, dund, plan spawn and agent run); `_meta.dun.sandbox`
+    and `sandboxApproval` (`profile`/`profileApproval` naming a sandbox
+    still read); the ACP option `sandbox`/`_sandbox` (`profile` still
+    taken); dund `switch_sandbox`; `/host/sandboxes` (`/host/profiles`
+    still served); settings subjects `sandbox.minimum[.host]`,
+    `sandbox.loosen.host` (the old minimums' `profile.minimum[.host]` are
+    read when unset; a loosening's value still takes `profile` for
+    `sandbox`; a confirmation is a one-use nonce, so the old loosen
+    subject is not read). Which
+    one a `profile` names is decided by its value: a sandbox ref (`open`
+    … `paranoid`, `name@rev`, `none`) or a work-style name. agentkit's
+    own names (`isolation.ProfileStamp` and the rest) are agentkit's.
+  - model/role profile → **role model**: `ModelProfile` → `RoleModel`,
+    `ProfileOf` → `RoleModelOf`, `RoleResolver.Profile` → `ModelOf`
+    (harness/rolemodel.go). No wire or config key carried the word.
+  - browser profile → **named browser** (the wire says `browser`):
+    `/browser/browsers` (`/browser/profiles` still served), the tool
+    `browser_list` (`browser_profiles` still answered, not listed), each
+    tool's `browser` argument and a window's `browser` (`profile` still
+    read), the ask kind `browser`, browser.json's `browser_default`
+    (`profile_default` still read). On disk a named browser stays at
+    `browser/profiles/<name>/profile.json`.
+- **Dropped**: `lean` (the name), `--lean`, `DUN_LEAN`, `dun nudges
+  --lean`/`--legacy`, the legacy-refusal spellings (now unknown names),
+  and the `lean`/`default` names in the profile table ("Compatibility
+  shims removed" above had already taken the legacy-session resume and
+  `from_legacy`). Checked first, read-only: all 43 session metas under
+  `~/.dun` said `profile: default`, none was legacy and none had
+  `from_legacy` pending; `~/.config/dun-acp-beta` held no session metas
+  and no `profile.*` settings subjects. The two meta-less session files
+  with history there are ask forks from 2026-12-16 (modern tools); they
+  resume as vanilla. `DUN_LEAN_PROMPT` and the `lean-prompt.md` names
+  are the prompt file's old names, not a profile's, and stay. The
+  `lean_migrated` marker in mcp.json is a migration's, not a profile
+  alias, and stays.

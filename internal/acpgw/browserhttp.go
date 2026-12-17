@@ -13,7 +13,7 @@ package acpgw
 //	DELETE /browser/windows/<id>      close it (its page and context only)
 //	GET    /browser/windows/<id>/ws   watch and use it (below)
 //	GET    /browser/windows/<id>/stats what it has sent its desks
-//	/browser/profiles[/<name>]        profiles (browserprofile.go)
+//	/browser/browsers[/<name>]        named browsers (browsernamed.go; /browser/profiles, deprecated)
 //	POST   /browser/mcp               the agents' MCP server
 //	GET    /browser/capture           the capture extension's WebSocket
 //	                                  (browservideo.go), by its secret
@@ -50,9 +50,10 @@ func (s *Server) serveBrowser(w http.ResponseWriter, r *http.Request) {
 	}
 	h := s.browsers
 	rest := strings.TrimPrefix(r.URL.Path, "/browser/")
-	if rest == "profiles" || strings.HasPrefix(rest, "profiles/") {
-		name, _ := url.PathUnescape(strings.TrimPrefix(strings.TrimPrefix(rest, "profiles"), "/"))
-		h.serveProfiles(w, r, name)
+	// browsers; profiles is its name before 2026-12-17 (deprecated).
+	if seg, _, _ := strings.Cut(rest, "/"); seg == "browsers" || seg == "profiles" {
+		name, _ := url.PathUnescape(strings.TrimPrefix(strings.TrimPrefix(rest, seg), "/"))
+		h.serveNamed(w, r, name)
 		return
 	}
 	if rest == "windows" {
@@ -89,7 +90,7 @@ func (s *Server) serveBrowser(w http.ResponseWriter, r *http.Request) {
 			// gets its 30 s after that, not what is left of it.
 			ctx, cancel := context.WithTimeout(r.Context(), browserStartTimeout+30*time.Second)
 			defer cancel()
-			bw, _, err := h.open(ctx, req.Agent, req.SessionID, req.winSpec)
+			bw, _, err := h.open(ctx, req.Agent, req.SessionID, req.winSpec.normal())
 			if err != nil {
 				s.Logf("dun-acp: browser: %v", err)
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)

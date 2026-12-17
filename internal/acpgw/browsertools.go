@@ -18,7 +18,7 @@ import (
 	"unicode/utf8"
 )
 
-const browserInstructions = `A browser window the person watches live in their desk, shared with them: they see every action, and can take over (your actions are then refused until they give it back). Start with browser_navigate, then browser_read for the page's text and an outline of its elements with CSS selectors to use in browser_click and browser_type. browser_eval and forms posted to a site the window has not visited ask the person first; the call waits for their answer. The window is this session's alone: no other session acts on it. The person may give it to another session or release it; your next browser call then says so, and the one after gets you a new window. Every tool takes an optional profile: the name of one of the person's browser profiles (browser_profiles lists them), which keep their logins; your window is then one in that profile (a new one; the window you had stays with the person), and using a profile your agent is not allowed in asks the person first. Without profile you stay in the window you have (a throwaway one at first, with no logins); profile "" asks for a throwaway one. Password fields' values are never shown to you, in browser_read or screenshots.`
+const browserInstructions = `A browser window the person watches live in their desk, shared with them: they see every action, and can take over (your actions are then refused until they give it back). Start with browser_navigate, then browser_read for the page's text and an outline of its elements with CSS selectors to use in browser_click and browser_type. browser_eval and forms posted to a site the window has not visited ask the person first; the call waits for their answer. The window is this session's alone: no other session acts on it. The person may give it to another session or release it; your next browser call then says so, and the one after gets you a new window. Every tool takes an optional browser: the name of one of the person's named browsers (browser_list lists them), which keep their logins; your window is then one in that browser (a new one; the window you had stays with the person), and using a browser your agent is not allowed in asks the person first. Without browser you stay in the window you have (a throwaway one at first, with no logins); browser "" asks for a throwaway one. Password fields' values are never shown to you, in browser_read or screenshots.`
 
 type toolDef struct {
 	Name        string         `json:"name"`
@@ -40,14 +40,21 @@ func num(desc string) map[string]any { return map[string]any{"type": "number", "
 
 var readOnly = map[string]any{"readOnlyHint": true}
 
-// profileProp is every tool's optional profile.
-var profileProp = str("act in a window of this browser profile (browser_profiles lists them; \"\" a throwaway window); without it, in the window you have")
+// toolBrowserList lists the named browsers; toolBrowserListOld is its
+// name before 2026-12-17, still answered (not listed). Deprecated.
+const (
+	toolBrowserList    = "browser_list"
+	toolBrowserListOld = "browser_profiles"
+)
+
+// browserProp is every tool's optional named browser.
+var browserProp = str("act in a window of this named browser (browser_list lists them; \"\" a throwaway window); without it, in the window you have")
 
 func browserTools() []toolDef {
 	ts := browserToolDefs()
 	for _, t := range ts {
-		if p, ok := t.InputSchema["properties"].(map[string]any); ok && t.Name != "browser_profiles" {
-			p["profile"] = profileProp
+		if p, ok := t.InputSchema["properties"].(map[string]any); ok && t.Name != toolBrowserList {
+			p["browser"] = browserProp
 		}
 	}
 	return ts
@@ -71,7 +78,7 @@ func browserToolDefs() []toolDef {
 		{"browser_read", "The page's URL, title, visible text, and an outline of its headings, links, buttons and form fields, each with a CSS selector.",
 			obj(map[string]any{"max_chars": num("cap on the text (default 20000)")}), readOnly},
 		{"browser_screenshot", "A PNG screenshot of the window as it is shown (filled password fields painted over).", obj(map[string]any{}), readOnly},
-		{"browser_profiles", "The person's browser profiles on this host (each keeps its logins), and whether your agent may use each without asking.", obj(map[string]any{}), readOnly},
+		{toolBrowserList, "The person's named browsers on this host (each keeps its logins), and whether your agent may use each without asking.", obj(map[string]any{}), readOnly},
 		{"browser_eval", "Run JavaScript in the page and return its value (JSON); a promise is awaited. The person is asked first, unless they allowed script on this site.",
 			obj(map[string]any{"script": str("an expression or an IIFE")}, "script"), nil},
 		{"browser_wait", "Wait until a selector matches, a text appears, or the next page load (navigation: true). Default timeout 10s, at most 60s.",
@@ -91,7 +98,7 @@ func toolErr(text string) map[string]any {
 
 // callTool runs a tool on the session's window.
 func (h *browserHub) callTool(ctx context.Context, b mcpBinding, name string, args json.RawMessage) map[string]any {
-	known := false
+	known := name == toolBrowserListOld
 	for _, t := range browserTools() {
 		known = known || t.Name == name
 	}
@@ -106,13 +113,19 @@ func (h *browserHub) callTool(ctx context.Context, b mcpBinding, name string, ar
 		return toolErr(n.text)
 	}
 	var pa struct {
-		Profile *string `json:"profile"`
+		Browser *string `json:"browser"`
+		// OldBrowser is browser's name before 2026-12-17 ("profile"),
+		// read when browser is not given. Deprecated.
+		OldBrowser *string `json:"profile"`
 	}
 	_ = json.Unmarshal(args, &pa)
-	if name == "browser_profiles" {
-		return h.profilesTool(b)
+	if pa.Browser == nil {
+		pa.Browser = pa.OldBrowser
 	}
-	w, created, err := h.acquire(ctx, b, pa.Profile)
+	if name == toolBrowserList || name == toolBrowserListOld {
+		return h.namedTool(b)
+	}
+	w, created, err := h.acquire(ctx, b, pa.Browser)
 	if err != nil {
 		return toolErr("no browser window: " + err.Error())
 	}
@@ -729,16 +742,16 @@ func (w *bwin) wait(ctx context.Context, a toolArgs) (map[string]any, error) {
 	}
 }
 
-// profilesTool is browser_profiles: the profiles by name, engine, whether
+// namedTool is browser_list: the named browsers by name, engine, whether
 // b's agent may use each without asking, and where b's window is.
-func (h *browserHub) profilesTool(b mcpBinding) map[string]any {
-	ps, err := h.profiles()
+func (h *browserHub) namedTool(b mcpBinding) map[string]any {
+	ps, err := h.namedList()
 	if err != nil {
 		return toolErr(err.Error())
 	}
 	var sb strings.Builder
 	if len(ps) == 0 {
-		sb.WriteString("No browser profiles on this host: the person makes them, in a browser window. Your windows are throwaway (no logins).")
+		sb.WriteString("No named browsers on this host: the person makes them, in a browser window. Your windows are throwaway (no logins).")
 	}
 	for _, p := range ps {
 		allowed := "asks the person first"
@@ -753,8 +766,8 @@ func (h *browserHub) profilesTool(b mcpBinding) map[string]any {
 	}
 	if w := h.sessionWindow(b.agent, b.sid); w != nil {
 		where := "a throwaway window"
-		if w.profile != "" {
-			where = "a window of profile " + w.profile
+		if w.named != "" {
+			where = "a window of browser " + w.named
 		}
 		fmt.Fprintf(&sb, "\nYour window is %s.", where)
 	}

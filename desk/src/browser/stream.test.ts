@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentChoices, profileNameError } from "./profiles";
+import { agentChoices, browserNameError, toBrowsers } from "./browsers";
 import { decodable, parseFrame, VideoSink, videoMeta, type Decoder } from "./stream";
 
 function jpegMsg(meta: object, jpeg: number[]): ArrayBuffer {
@@ -167,14 +167,19 @@ describe("videoMeta", () => {
   });
 });
 
-describe("profiles", () => {
+describe("named browsers", () => {
+  it("reads a list answer by either name of its fields (profiles before 2026-12-17)", () => {
+    const one = { name: "work", agents: [], created: "", open: false, windows: 0 };
+    expect(toBrowsers({ browsers: [one], engines: [], throwaway: "shell", browserDefault: "chrome", browsersOK: true })).toEqual({ browsers: [one], engines: [], throwaway: "shell", browserDefault: "chrome", browsersOK: true });
+    expect(toBrowsers({ profiles: [one], engines: [], throwaway: "shell", profileDefault: "chrome", profilesOK: true })).toEqual({ browsers: [one], engines: [], throwaway: "shell", browserDefault: "chrome", browsersOK: true });
+  });
   it("checks a name as the gateway does", () => {
-    expect(profileNameError("work")).toBeNull();
-    expect(profileNameError("My work 2")).toBeNull();
-    expect(profileNameError("")).toMatch(/name/);
-    expect(profileNameError("../x")).toMatch(/Letters/);
-    expect(profileNameError(".hidden")).toMatch(/Letters/);
-    expect(profileNameError("x".repeat(65))).toMatch(/64/);
+    expect(browserNameError("work")).toBeNull();
+    expect(browserNameError("My work 2")).toBeNull();
+    expect(browserNameError("")).toMatch(/name/);
+    expect(browserNameError("../x")).toMatch(/Letters/);
+    expect(browserNameError(".hidden")).toMatch(/Letters/);
+    expect(browserNameError("x".repeat(65))).toMatch(/64/);
   });
   it("offers the host's agents and any the list names", () => {
     expect(agentChoices(["claude", "dun"], ["dun", "gone"])).toEqual([

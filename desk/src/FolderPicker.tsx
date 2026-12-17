@@ -17,8 +17,9 @@ import { crumbs, filterEntries, sortEntries } from "./tiles/files";
 import type { DirEntry } from "./editor/open";
 import { gwFetch } from "./net";
 import { markProject } from "./projects/api";
-import { NAMES, NONE, externalWords, nameOf, needsConfirm, profilesOf, type Profiles } from "./profiles";
-import { ProfileConfirm } from "./ProfileConfirm";
+import { NAMES, NONE, externalWords, nameOf, needsConfirm, sandboxesOf, startMeta, type Sandboxes } from "./sandbox";
+import { SandboxConfirm } from "./SandboxConfirm";
+import { HOST_DEFAULT, PROFILES, defaultProfile, profileMeta, setDefaultProfile } from "./profile";
 
 export interface PickRequest {
   host: string;
@@ -104,14 +105,19 @@ function Picker({ r }: { r: PickRequest }) {
   const [q, setQ] = useState<string | null>(null);
   const [sel, setSel] = useState(0);
   const [busy, setBusy] = useState(false);
-  // The isolation profile (profiles.ts): dun's sessions only; the host's
+  // The sandbox (sandbox.ts): dun's sessions only; the host's
   // minimum by default; one below it is confirmed before the start. An
   // agent other than dun carries none: under a minimum its start is
   // confirmed so too, and it is asked about without zero data retention
   // (agents/zdr.ts) unless blessed; both at once are one approval.
-  const [prof, setProf] = useState<Profiles | null>(null);
-  const [profile, setProfile] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<{ cwd: string; zdr: boolean; profile: boolean } | null>(null);
+  const [sbx, setSbx] = useState<Sandboxes | null>(null);
+  const [sandbox, setSandbox] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<{ cwd: string; zdr: boolean; sandbox: boolean } | null>(null);
+  // The work-style profile (profile.ts): any agent's, fixed for the
+  // session; the person's default first. Only a host that knows profiles
+  // is sent one (sandboxesOf answered /host/sandboxes): an older one would
+  // read _meta.dun.profile as a sandbox.
+  const [profile, setProfile] = useState(defaultProfile);
   const picked1 = agentOn(info, agent);
   const isDun = picked1?.kind === "dun";
   // An agent other than dun, as its gateway marks it (noZdr: one before
@@ -143,15 +149,15 @@ function Picker({ r }: { r: PickRequest }) {
   useEffect(() => {
     if (r.mark) return;
     let live = true;
-    profilesOf(r.host).then(
-      (p) => live && setProf(p),
+    sandboxesOf(r.host).then(
+      (p) => live && setSbx(p),
       () => {},
     );
     return () => {
       live = false;
     };
   }, [r.host, r.mark]);
-  const chosen = profile ?? (prof ? nameOf(prof.effective) : NONE);
+  const chosen = sandbox ?? (sbx ? nameOf(sbx.effective) : NONE);
 
   const go = (p: string) => {
     setPath(p);
@@ -164,23 +170,25 @@ function Picker({ r }: { r: PickRequest }) {
     const dir = cwd.trim();
     if (!dir || busy || !agent) return;
     const { approval, withoutZdr } = ok;
-    let dun: { profile?: string; profileApproval?: string; withoutZdr?: boolean } | undefined;
+    let dun: store.StartMeta | undefined;
     if (isDun) {
-      dun = prof ? { profile: chosen, ...(approval ? { profileApproval: approval } : {}) } : undefined;
-      if (dun && !approval && needsConfirm(prof, chosen)) {
-        setConfirming({ cwd: dir, zdr: false, profile: true }); // the person confirms it first (ProfileConfirm)
+      dun = sbx ? startMeta(sbx, chosen, approval) : undefined;
+      if (dun && !approval && needsConfirm(sbx, chosen)) {
+        setConfirming({ cwd: dir, zdr: false, sandbox: true }); // the person confirms it first (SandboxConfirm)
         return;
       }
     } else if (external) {
       const zdr = !withoutZdr && startAsks(r.host, picked1);
-      const pr = !approval && needsConfirm(prof, NONE);
+      const pr = !approval && needsConfirm(sbx, NONE);
       if (zdr || pr) {
-        setConfirming({ cwd: dir, zdr, profile: pr });
+        setConfirming({ cwd: dir, zdr, sandbox: pr });
         return;
       }
       const yes = withoutZdr || needsYes(picked1); // asked, or allowed for this session
-      if (approval || yes) dun = { ...(approval ? { profileApproval: approval } : {}), ...(yes ? { withoutZdr: true } : {}) };
+      if (approval || yes) dun = { ...startMeta(sbx, undefined, approval), ...(yes ? { withoutZdr: true } : {}) };
     }
+    if (sbx && !sbx.old && profile !== HOST_DEFAULT) dun = { ...dun, ...profileMeta(profile) };
+    setDefaultProfile(profile);
     setBusy(true);
     store.rememberCwd(r.host, agent, dir);
     closePicker();
@@ -272,22 +280,35 @@ function Picker({ r }: { r: PickRequest }) {
               />
             </label>
           )}
-          {!r.mark && isDun && prof && (
-            <label className="pkAgent" title="Its isolation profile: agentkit's. The host's minimum by default; one below it is confirmed with your passkey or code.">
-              <span className="sr">Isolation profile</span>
+          {!r.mark && sbx && !sbx.old && (
+            <label className="pkAgent" title="How the agent works, fixed for the session: vanilla is the plain agent; task-driver tracks steps and hands the churn to sub-agents. Your pick is your default.">
+              <span className="sr">Profile</span>
+              <select className="agSelect" value={profile} onChange={(e) => setProfile(e.target.value)} aria-label="Profile">
+                <option value={HOST_DEFAULT}>host's default</option>
+                {PROFILES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!r.mark && isDun && sbx && (
+            <label className="pkAgent" title="Its sandbox: agentkit's. The host's minimum by default; one below it is confirmed with your passkey or code.">
+              <span className="sr">Sandbox</span>
               <select
                 className="agSelect"
                 value={chosen}
                 onChange={(e) => {
-                  setProfile(e.target.value);
+                  setSandbox(e.target.value);
                   setConfirming(null);
                 }}
-                aria-label="Isolation profile"
+                aria-label="Sandbox"
               >
                 {[NONE, ...NAMES].map((n) => (
                   <option key={n} value={n}>
-                    {n === NONE ? "no profile" : n}
-                    {n === nameOf(prof.effective) && n !== NONE ? " — minimum" : ""}
+                    {n === NONE ? "no sandbox" : n}
+                    {n === nameOf(sbx.effective) && n !== NONE ? " — minimum" : ""}
                   </option>
                 ))}
               </select>
@@ -296,18 +317,18 @@ function Picker({ r }: { r: PickRequest }) {
         </div>
         {!r.mark && none && info && <NoAgents h={info} />}
         {!r.mark && <AgentSetupNote a={agentOn(info, agent)} />}
-        {confirming && confirming.profile && prof && (
-          <ProfileConfirm
+        {confirming && confirming.sandbox && sbx && (
+          <SandboxConfirm
             host={r.host}
             agent={agent}
             name={isDun ? chosen : NONE}
-            p={prof}
+            p={sbx}
             onCancel={() => setConfirming(null)}
             onConfirmed={(req) => void start(confirming.cwd, { approval: req, withoutZdr: confirming.zdr || undefined })}
-            {...(isDun ? {} : { words: externalWords(picked1?.title || agent, nameOf(prof.effective), confirming.zdr ? agentNoZdr(picked1)?.warn : undefined), action: confirming.zdr ? "Start without ZDR or a profile" : "Start with no profile" })}
+            {...(isDun ? {} : { words: externalWords(picked1?.title || agent, nameOf(sbx.effective), confirming.zdr ? agentNoZdr(picked1)?.warn : undefined), action: confirming.zdr ? "Start without ZDR or a sandbox" : "Start with no sandbox" })}
           />
         )}
-        {confirming && confirming.zdr && !confirming.profile && (
+        {confirming && confirming.zdr && !confirming.sandbox && (
           <AgentZdrAsk
             warn={agentNoZdr(picked1)?.warn ?? `${agent} can't honour zero data retention`}
             onAnswer={(a) => {

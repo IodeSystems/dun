@@ -27,7 +27,7 @@ import (
 )
 
 // googleChrome is full Chrome (the chrome engine), which these tests need
-// for profiles' extensions and video; its sandbox runs under Ubuntu's
+// for named browsers' extensions and video; its sandbox runs under Ubuntu's
 // AppArmor profile for it.
 const googleChrome = "/opt/google/chrome/chrome"
 
@@ -49,7 +49,7 @@ func engineConfig(t *testing.T) BrowserConfig {
 	return BrowserConfig{Engines: map[string]EngineConfig{"shell": shell, "chrome": {Command: googleChrome}}}
 }
 
-// homeGateway is a gateway with a home (profiles live there) and both
+// homeGateway is a gateway with a home (named browsers live there) and both
 // engines.
 func homeGateway(t *testing.T, home string) (*Server, *httptest.Server) {
 	t.Helper()
@@ -147,11 +147,17 @@ func TestBrowserEngineConfig(t *testing.T) {
 	if p, err := FindBrowser(legacy); err != nil || p != bin {
 		t.Errorf("FindBrowser: %s %v", p, err)
 	}
-	if c := (BrowserConfig{}); c.throwawayEngine() != "shell" || c.profileEngine() != "chrome" {
+	if c := (BrowserConfig{}); c.throwawayEngine() != "shell" || c.namedEngine() != "chrome" {
 		t.Error("defaults: throwaway on the shell, profiles on chrome")
 	}
-	if c := (BrowserConfig{Default: "chrome", ProfileDefault: "shell"}); c.throwawayEngine() != "chrome" || c.profileEngine() != "shell" {
+	if c := (BrowserConfig{Default: "chrome", BrowserDefault: "shell"}); c.throwawayEngine() != "chrome" || c.namedEngine() != "shell" {
 		t.Error("the defaults as configured")
+	}
+	// profile_default: browser_default's key before 2026-12-17, still read.
+	odir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(odir, "browser.json"), []byte(`{"profile_default": "shell"}`), 0o600)
+	if c, err := LoadBrowserConfig(filepath.Join(odir, "browser.json")); err != nil || c.namedEngine() != "shell" {
+		t.Errorf("the old profile_default: %+v %v", c, err)
 	}
 	// browser.json round trip.
 	dir := t.TempDir()
@@ -170,7 +176,7 @@ func TestBrowserEngines(t *testing.T) {
 	a := openWin(t, hs.URL, `{}`)
 	b := openWin(t, hs.URL, `{"engine":"chrome"}`)
 	c := openWin(t, hs.URL, `{"engine":"shell"}`)
-	if a.Engine != "shell" || b.Engine != "chrome" || c.Engine != "shell" || a.Profile != "" {
+	if a.Engine != "shell" || b.Engine != "chrome" || c.Engine != "shell" || a.Browser != "" {
 		t.Errorf("engines: %s %s %s", a.Engine, b.Engine, c.Engine)
 	}
 	sp, cp := s.browsers.procByKey("e:shell"), s.browsers.procByKey("e:chrome")
@@ -188,22 +194,22 @@ func TestBrowserEngines(t *testing.T) {
 	}
 }
 
-// A profile: made, used, its cookie kept across closing its last window
+// A named browser: made, used, its cookie kept across closing its last window
 // (its browser closes) and across a gateway restart; one browser per
-// profile; renamed and deleted.
-func TestBrowserProfiles(t *testing.T) {
+// named browser; renamed and deleted.
+func TestNamedBrowsers(t *testing.T) {
 	needChrome(t)
 	home := t.TempDir()
 	s, hs := homeGateway(t, home)
 	site := loginPages(t)
 
-	if code, b := postJSON(t, hs.URL+"/browser/profiles", `{"name":"work"}`); code != http.StatusOK {
+	if code, b := postJSON(t, hs.URL+"/browser/browsers", `{"name":"work"}`); code != http.StatusOK {
 		t.Fatalf("new profile: %d %s", code, b)
 	}
-	if code, _ := postJSON(t, hs.URL+"/browser/profiles", `{"name":"work"}`); code != http.StatusBadRequest {
+	if code, _ := postJSON(t, hs.URL+"/browser/browsers", `{"name":"work"}`); code != http.StatusBadRequest {
 		t.Errorf("the same name again: %d", code)
 	}
-	if code, _ := postJSON(t, hs.URL+"/browser/profiles", `{"name":"../x"}`); code != http.StatusBadRequest {
+	if code, _ := postJSON(t, hs.URL+"/browser/browsers", `{"name":"../x"}`); code != http.StatusBadRequest {
 		t.Errorf("a bad name: %d", code)
 	}
 	dir := filepath.Join(home, "browser", "profiles", "work")
@@ -213,10 +219,10 @@ func TestBrowserProfiles(t *testing.T) {
 		}
 	}
 
-	w1 := openWin(t, hs.URL, `{"profile":"work"}`)
-	w2 := openWin(t, hs.URL, `{"profile":"work"}`)
+	w1 := openWin(t, hs.URL, `{"browser":"work"}`)
+	w2 := openWin(t, hs.URL, `{"browser":"work"}`)
 	tw := openWin(t, hs.URL, `{}`)
-	if w1.Profile != "work" || w1.Engine != "chrome" || tw.Profile != "" {
+	if w1.Browser != "work" || w1.Engine != "chrome" || tw.Browser != "" {
 		t.Fatalf("windows: %+v %+v", w1, tw)
 	}
 	p := s.browsers.procByKey("p:work")
@@ -245,8 +251,8 @@ func TestBrowserProfiles(t *testing.T) {
 	_ = btw.navigate(ctx, site.URL+"/who")
 	poll(t, btw, "document.getElementById('who')?.textContent", "nobody")
 
-	// Renaming an open profile is refused.
-	if code, _ := doJSON(t, http.MethodPatch, hs.URL+"/browser/profiles/work", `{"name":"job"}`); code != http.StatusBadRequest {
+	// Renaming an open named browser is refused.
+	if code, _ := doJSON(t, http.MethodPatch, hs.URL+"/browser/browsers/work", `{"name":"job"}`); code != http.StatusBadRequest {
 		t.Errorf("renamed while open: %d", code)
 	}
 	// Its last window closed, its browser closes; the cookie is on disk.
@@ -264,7 +270,7 @@ func TestBrowserProfiles(t *testing.T) {
 	if syscall.Kill(pid, 0) == nil {
 		t.Errorf("pid %d still there", pid)
 	}
-	w3 := openWin(t, hs.URL, `{"profile":"work"}`)
+	w3 := openWin(t, hs.URL, `{"browser":"work"}`)
 	bw3 := s.browsers.window(w3.ID)
 	_ = bw3.navigate(ctx, site.URL+"/who")
 	poll(t, bw3, "document.getElementById('who')?.textContent", "ada")
@@ -272,35 +278,35 @@ func TestBrowserProfiles(t *testing.T) {
 	// A new gateway on the same home: still signed in.
 	s.Close()
 	s2, hs2 := homeGateway(t, home)
-	w4 := openWin(t, hs2.URL, `{"profile":"work"}`)
+	w4 := openWin(t, hs2.URL, `{"browser":"work"}`)
 	bw4 := s2.browsers.window(w4.ID)
 	_ = bw4.navigate(ctx, site.URL+"/who")
 	poll(t, bw4, "document.getElementById('who')?.textContent", "ada")
 	var list struct {
-		Profiles []Profile `json:"profiles"`
+		Profiles []NamedBrowser `json:"browsers"`
 		Engines  []struct {
 			Name  string `json:"name"`
 			Found bool   `json:"found"`
 		} `json:"engines"`
 	}
-	_, b := doJSON(t, http.MethodGet, hs2.URL+"/browser/profiles", "")
+	_, b := doJSON(t, http.MethodGet, hs2.URL+"/browser/profiles", "") // its name before 2026-12-17, still served
 	_ = json.Unmarshal(b, &list)
 	if len(list.Profiles) != 1 || !list.Profiles[0].Open || list.Profiles[0].Windows != 1 || len(list.Engines) != 2 {
-		t.Errorf("profiles: %s", b)
+		t.Errorf("browsers: %s", b)
 	}
 	doJSON(t, http.MethodDelete, hs2.URL+"/browser/windows/"+w4.ID, "")
 	waitUntil(t, "the profile closed", func() bool { return s2.browsers.procByKey("p:work") == nil })
 
 	// Renamed, closed; then deleted, its directory gone.
-	if code, b := doJSON(t, http.MethodPatch, hs2.URL+"/browser/profiles/work", `{"name":"job","agents":["fake"," fake ",""]}`); code != http.StatusOK {
+	if code, b := doJSON(t, http.MethodPatch, hs2.URL+"/browser/browsers/work", `{"name":"job","agents":["fake"," fake ",""]}`); code != http.StatusOK {
 		t.Fatalf("rename: %d %s", code, b)
 	}
-	pr, err := s2.browsers.profile("job")
+	pr, err := s2.browsers.named("job")
 	if err != nil || !slices.Equal(pr.Agents, []string{"fake"}) {
 		t.Errorf("renamed: %+v %v", pr, err)
 	}
-	w5 := openWin(t, hs2.URL, `{"profile":"job"}`)
-	if code, _ := doJSON(t, http.MethodDelete, hs2.URL+"/browser/profiles/job", ""); code != http.StatusNoContent {
+	w5 := openWin(t, hs2.URL, `{"browser":"job"}`)
+	if code, _ := doJSON(t, http.MethodDelete, hs2.URL+"/browser/browsers/job", ""); code != http.StatusNoContent {
 		t.Fatalf("delete: %d", code)
 	}
 	if s2.browsers.window(w5.ID) != nil {
@@ -316,14 +322,14 @@ func waitUntil(t *testing.T, what string, f func() bool) {
 	testwait.Until(t, what, 0, f)
 }
 
-// An agent asking for a profile it is not allowed in: the person is asked
+// An agent asking for a named browser it is not allowed in: the person is asked
 // in a new window of it; refused, then allowed always (the agent joins its
 // list), then not asked.
-func TestBrowserProfileAsk(t *testing.T) {
+func TestNamedBrowserAsk(t *testing.T) {
 	needChrome(t)
 	s, hs := homeGateway(t, t.TempDir())
 	site := loginPages(t)
-	postJSON(t, hs.URL+"/browser/profiles", `{"name":"work"}`)
+	postJSON(t, hs.URL+"/browser/browsers", `{"name":"work"}`)
 	d := dial(t, hs)
 	d.init()
 	sid := d.newSession()
@@ -342,7 +348,7 @@ func TestBrowserProfileAsk(t *testing.T) {
 	ask := func(choice string) (toolResult, *bwin) {
 		ch := make(chan res, 1)
 		go func() {
-			r, err := callTool(e, a, "browser_navigate", map[string]any{"url": site.URL + "/who", "profile": "work"})
+			r, err := callTool(e, a, "browser_navigate", map[string]any{"url": site.URL + "/who", "browser": "work"})
 			ch <- res{r, err}
 		}()
 		var w *bwin
@@ -351,7 +357,7 @@ func TestBrowserProfileAsk(t *testing.T) {
 			defer s.browsers.mu.Unlock()
 			for _, x := range s.browsers.wins {
 				x.mu.Lock()
-				asking := x.profile == "work" && len(x.asks) > 0
+				asking := x.named == "work" && len(x.asks) > 0
 				x.mu.Unlock()
 				if asking {
 					w = x
@@ -363,7 +369,7 @@ func TestBrowserProfileAsk(t *testing.T) {
 		w.mu.Lock()
 		q := w.asks[0]
 		w.mu.Unlock()
-		if q.Kind != "profile" || q.Agent != "fake" || q.SessionID != sid {
+		if q.Kind != "browser" || q.Agent != "fake" || q.SessionID != sid {
 			t.Fatalf("the question: %s %s %s", q.Kind, q.Agent, q.SessionID)
 		}
 		w.answer(q.ID, choice)
@@ -386,44 +392,47 @@ func TestBrowserProfileAsk(t *testing.T) {
 	if r.IsError {
 		t.Fatalf("allowed: %s", r.text())
 	}
-	if got := s.browsers.sessionWindow("fake", sid); got != w || w.info().Profile != "work" || w.info().Agent != "fake" {
+	if got := s.browsers.sessionWindow("fake", sid); got != w || w.info().Browser != "work" || w.info().Agent != "fake" {
 		t.Fatalf("the session's window now: %+v", got)
 	}
 	if fi := first.info(); fi.Agent != "" || fi.Gone != "" {
 		t.Errorf("its old window: let go to the person, not closed: %+v", fi)
 	}
-	if !s.browsers.profileAllows("work", "fake") {
+	if !s.browsers.namedAllows("work", "fake") {
 		t.Error("always: the agent joins the profile's list")
 	}
 	// Allowed now: its next window there is not asked about.
 	s.browsers.letGo(w)
+	// named browser: the argument's name before 2026-12-17, still read.
 	if r, _ := callTool(e, a, "browser_navigate", map[string]any{"url": site.URL + "/who", "profile": "work"}); r.IsError {
 		t.Fatalf("allowed: %s", r.text())
 	}
-	if w2 := s.browsers.sessionWindow("fake", sid); w2 == nil || w2 == w || w2.profile != "work" {
+	if w2 := s.browsers.sessionWindow("fake", sid); w2 == nil || w2 == w || w2.named != "work" {
 		t.Fatal("a new window in the profile")
 	}
-	r, _ = callTool(e, a, "browser_navigate", map[string]any{"url": site.URL, "profile": "nope"})
-	if !r.IsError || !strings.Contains(r.text(), "profiles: work") {
+	r, _ = callTool(e, a, "browser_navigate", map[string]any{"url": site.URL, "browser": "nope"})
+	if !r.IsError || !strings.Contains(r.text(), "browsers: work") {
 		t.Errorf("no such profile: %s", r.text())
 	}
-	r, _ = callTool(e, a, "browser_profiles", map[string]any{})
-	if !strings.Contains(r.text(), "work") || !strings.Contains(r.text(), "allowed for fake") {
-		t.Errorf("browser_profiles: %s", r.text())
+	for _, tool := range []string{"browser_list", "browser_profiles"} { // browser_profiles: its name before 2026-12-17
+		r, _ = callTool(e, a, tool, map[string]any{})
+		if !strings.Contains(r.text(), "work") || !strings.Contains(r.text(), "allowed for fake") {
+			t.Errorf("%s: %s", tool, r.text())
+		}
 	}
 
-	// A window of the profile the person watches, unowned: an agent not on
-	// the profile's list is asked about there, as the profile, not as a
+	// A window of the named browser the person watches, unowned: an agent not on
+	// the named browser's list is asked about there, as the named browser, not as a
 	// plain claim; allowed once, it uses that window.
-	doJSON(t, http.MethodPatch, hs.URL+"/browser/profiles/work", `{"agents":[]}`)
+	doJSON(t, http.MethodPatch, hs.URL+"/browser/browsers/work", `{"agents":[]}`)
 	s.browsers.letGo(s.browsers.sessionWindow("fake", sid))
-	pw := openWin(t, hs.URL, `{"profile":"work"}`)
+	pw := openWin(t, hs.URL, `{"browser":"work"}`)
 	v := dialViewer(t, hs.URL, "/browser/windows/"+pw.ID+"/ws")
 	v.until("the window's state", func(m viewerOut) bool { return m.T == "state" })
 	pwin := s.browsers.window(pw.ID)
 	ch := make(chan toolResult, 1)
 	go func() {
-		r, _ := callTool(e, a, "browser_navigate", map[string]any{"url": site.URL + "/who", "profile": "work"})
+		r, _ := callTool(e, a, "browser_navigate", map[string]any{"url": site.URL + "/who", "browser": "work"})
 		ch <- r
 	}()
 	var q *bask
@@ -435,7 +444,7 @@ func TestBrowserProfileAsk(t *testing.T) {
 		}
 		return q != nil
 	})
-	if q.Kind != "profile" {
+	if q.Kind != "browser" {
 		t.Fatalf("asked as %q, not as the profile", q.Kind)
 	}
 	pwin.answer(q.ID, "once")
@@ -445,7 +454,7 @@ func TestBrowserProfileAsk(t *testing.T) {
 	if s.browsers.sessionWindow("fake", sid) != pwin {
 		t.Error("the session uses the watched window")
 	}
-	if s.browsers.profileAllows("work", "fake") {
+	if s.browsers.namedAllows("work", "fake") {
 		t.Error("once: the agent does not join the profile's list")
 	}
 }
@@ -656,15 +665,15 @@ func TestBrowserBinaryFrames(t *testing.T) {
 	}
 }
 
-// Video in a profile's Chrome: the desk gets the codec, then a keyframe
+// Video in a named browser's Chrome: the desk gets the codec, then a keyframe
 // and chunks, and a keyframe when it asks for one; a desk without video
 // on the same window gets the screencast.
 func TestBrowserVideo(t *testing.T) {
 	needChrome(t)
 	s, hs := homeGateway(t, t.TempDir())
 	page := animPage(t)
-	postJSON(t, hs.URL+"/browser/profiles", `{"name":"vid"}`)
-	info := openWin(t, hs.URL, `{"profile":"vid"}`)
+	postJSON(t, hs.URL+"/browser/browsers", `{"name":"vid"}`)
+	info := openWin(t, hs.URL, `{"browser":"vid"}`)
 	if !info.Video {
 		t.Fatal("a profile window in Chrome has video")
 	}

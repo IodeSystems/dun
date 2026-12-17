@@ -89,6 +89,7 @@ func (a *Agent) restore(c peer, m msg) bool {
 	}
 	s.info = nil
 	s.pin = pin
+	s.profile = saved.hdr.Profile // workstyle.go
 	s.restoring = &restoring{saved: saved, mcpServers: p.MCPServers}
 	s.attach(c)
 	proc, err := a.procForExe(sid, s.cwd, exe)

@@ -22,7 +22,7 @@ import (
 //	> $DUN_HOME (config.json's tiers, facets and side_calls; /effort's effort.json)
 //	> the role's built-in default (roleDefaults)
 //
-// The wanted effort is then clamped to the model's profile (profile.go,
+// The wanted effort is then clamped to the model's role model (rolemodel.go,
 // effortclamp.go). cmd/dun resolves the layers below the call into Config
 // (Tiers, Child*, Effort, the Source fields); this file picks among them.
 
@@ -111,7 +111,7 @@ func (c RoleChoice) ModelName(session string) string {
 	return m
 }
 
-// RoleResolver resolves roles over a Config. Profile is the model profile
+// RoleResolver resolves roles over a Config. ModelOf is the role model
 // of provider+model ("" model: the session's); Saved is the /effort level a
 // child with no effort inherits; MainEffort and MainSource are the
 // session's effort now and where it came from.
@@ -119,35 +119,35 @@ type RoleResolver struct {
 	Cfg                    Config
 	MainEffort, MainSource string
 	Saved                  string
-	Profile                func(provider, model string) ModelProfile
+	ModelOf                func(provider, model string) RoleModel
 }
 
-// resolver is h's: its config, its effort now, and its profiles.
+// resolver is h's: its config, its effort now, and its role models.
 func (h *Harness) resolver(ctx context.Context) RoleResolver {
 	src, _ := h.effortSrc.Load().(string)
 	if src == "" {
 		src = srcDefault
 	}
 	return RoleResolver{Cfg: h.cfg, MainEffort: h.Effort(), MainSource: src, Saved: LoadEffort(),
-		Profile: func(provider, model string) ModelProfile { return h.profileOf(ctx, provider, model) }}
+		ModelOf: func(provider, model string) RoleModel { return h.roleModelOf(ctx, provider, model) }}
 }
 
-// profileOf is provider+model's profile: the session's own, or the record
+// roleModelOf is provider+model's role model: the session's own, or the record
 // of the client Config.ClientFor builds for it (built, not called).
-func (h *Harness) profileOf(ctx context.Context, provider, model string) ModelProfile {
+func (h *Harness) roleModelOf(ctx context.Context, provider, model string) RoleModel {
 	if model == "" || (model == h.cfg.Endpoint.Model && (provider == "" || provider == h.cfg.Provider)) {
-		return h.sessionProfile()
+		return h.sessionRoleModel()
 	}
 	if !h.canBuildClients() {
-		return ModelProfile{Provider: provider, Model: model}
+		return RoleModel{Provider: provider, Model: model}
 	}
 	c, err := h.buildClient(provider, model)
 	if err != nil || c.Runner == nil {
-		return ModelProfile{Provider: provider, Model: model}
+		return RoleModel{Provider: provider, Model: model}
 	}
 	// No model-list GET here: the table is built on the settings path. A
 	// window is asked only by a side call that needs it (tierRetry).
-	p := ProfileOf(provider, model, c.Runner, 0)
+	p := RoleModelOf(provider, model, c.Runner, 0)
 	if v, ok := h.windows.Load(provider + "\x00" + model); ok && p.Window == 0 {
 		p.Window = v.(int)
 	}
@@ -163,7 +163,7 @@ func (h *Harness) sessionOpts(opts *llm.ChatOpts, role string) EffortChoice {
 	var wanted string
 	if role == RoleMain {
 		// The scale value as a level on the session's model (mainLevel).
-		wanted = rr.mainLevel(h.sessionProfile(), rr.main(RoleArg{}).Effort.Wanted)
+		wanted = rr.mainLevel(h.sessionRoleModel(), rr.main(RoleArg{}).Effort.Wanted)
 		// the [>] step's effort, and the step-up (effortctl.go).
 		if w := h.requestEffort(wanted); w != "" {
 			wanted = w
@@ -178,7 +178,7 @@ func (h *Harness) sessionOpts(opts *llm.ChatOpts, role string) EffortChoice {
 		}
 		return EffortChoice{}
 	}
-	c := efforts.Clamp(h.sessionProfile(), wanted)
+	c := efforts.Clamp(h.sessionRoleModel(), wanted)
 	efforts.Apply(opts, c.Effective)
 	if role == RoleMain {
 		h.sentEffort.Store(c.Effective) // the request event's effort (reqstats.go)
@@ -208,7 +208,7 @@ func (r RoleResolver) All() []RoleChoice {
 	return out
 }
 
-// Resolve is role with the call's arg, clamped to its model's profile.
+// Resolve is role with the call's arg, clamped to its model's role model.
 func (r RoleResolver) Resolve(role string, arg RoleArg) RoleChoice {
 	var c RoleChoice
 	switch {
@@ -361,12 +361,12 @@ func (r RoleResolver) side(kind string, arg RoleArg) RoleChoice {
 	return c
 }
 
-// clamp sets c's effective effort on its model's profile. Unset: a child
+// clamp sets c's effective effort on its model's role model. Unset: a child
 // shows the /effort level it inherits, clamped; a side call sends nothing.
 func (r RoleResolver) clamp(c *RoleChoice) {
-	var p ModelProfile
-	if r.Profile != nil {
-		p = r.Profile(c.Provider, c.Model)
+	var p RoleModel
+	if r.ModelOf != nil {
+		p = r.ModelOf(c.Provider, c.Model)
 	}
 	switch {
 	case c.Role == RoleMain && c.Effort.Wanted != "":

@@ -242,7 +242,7 @@ Tool kinds:
 | `other` | anything else |
 
 An MCP server's tool (`<server>__<tool>`) is looked up by its own name.
-The default profile's `bash`, `read` and `write` reach the bridge as exec,
+dun's `bash`, `read` and `write` reach the bridge as exec,
 file_read and file_write/file_edit (`session-events.md` "Tool calls"); the
 names in the table are for an older engine. An exec (or bash) call
 whose command is a dunctl command takes that command's kind:
@@ -907,7 +907,7 @@ config options), all `select`, in this order:
 | `effort` ("Thinking") | `thought_level` | the `effort` command's choices in the `commands` event: `default` (nothing sent) and the effort scale's named points, value the point and name the word with it (`1.0` "lowest (1.0)", thinking off, `1.1` low-low, `1.5` low, `1.9` low-high, `2.1` medium-low, `2.5` medium, `2.9` medium-high, `3.1` high-low, `3.5` high, `3.9` highest); each description says its tier and the level it sends on the session's model | that command's state (a value set elsewhere, `2.7`, is listed too) | control `effort <value>`: dun's /effort, which is saved for every session (docs/sessions.md "The main session's effort") |
 | `mode` ("Run until") | `mode` | `off`, `goal`, `plan`, `goal+plan` | the `until` event's conditions | control `until <line>` (dun's /until), with the turn cap's condition kept; `goal` waits for its text (below) |
 | `turn_cap` | `_turn_cap` (custom) | `off`, `5`, `10`, `20`, `50`, and a cap set elsewhere (the TUI's `/until turns 15`) | the `until` event's `turns` condition | control `until <line>`, with the mode's conditions kept |
-| `profile` ("Isolation profile") | `_profile` (custom) | `none` and agentkit's profiles, weakest first (`open`, `loose`, `balanced`, `secure`, `paranoid`), and a `name@revision` the session runs at from another revision; offered once the engine's settings came | the `settings` event's `box` (its stamp in the option's `_meta.dun.box`) | dund `switch_profile {profile}`: the engine restarts at it, the same conversation (dun-acp.md "Isolation profiles": the gateway asks the person first for a loosening) |
+| `sandbox` ("Sandbox"; `profile` before 2026-12-17, still taken) | `_sandbox` (custom) | `none` and agentkit's sandboxes, weakest first (`open`, `loose`, `balanced`, `secure`, `paranoid`), and a `name@revision` the session runs at from another revision; offered once the engine's settings came | the `settings` event's `box` (its stamp in the option's `_meta.dun.box`) | dund `switch_sandbox {sandbox}`: the engine restarts at it, the same conversation (dun-acp.md "Sandboxes": the gateway asks the person first for a loosening) |
 
 session/new does not wait for the model list, the settings and the
 commands (it waited up to 5 s until 2026-12-11; "Startup phases" below);

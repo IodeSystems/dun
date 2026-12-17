@@ -3,11 +3,11 @@ package acpgw
 // The agents the desk can run that are not dun (Claude Code, Codex, any
 // other ACP agent dun-acp starts): Carl 2026-12-16, docs/decisions.md
 // "Agents other than dun: no profile, a pick without ZDR"; docs/dun-acp.md
-// "The data policy" and "Isolation profiles".
+// "The data policy" and "Sandboxes".
 //
-//   - Their isolation profile is none, the loosest: under a minimum,
+//   - Their sandbox is none, the loosest: under a minimum,
 //     starting one is a loosening, confirmed as a dun session's is
-//     (profiles.go, gateProfile), and the Security window lists them.
+//     (sandbox.go, gateSandbox), and the Security window lists them.
 //   - Whether one keeps data is its account's (a Claude Code Enterprise
 //     plan can be ZDR; others are not), which nothing here can tell: a
 //     start is a model pick that cannot honour zero data retention. The
@@ -19,7 +19,7 @@ package acpgw
 //     there to confirm (a subproject's from a prompt) too.
 //
 // Both checks answer before the agent is started; the ZDR one goes first,
-// so a refusal of it never spends a profile confirmation.
+// so a refusal of it never spends a sandbox confirmation.
 
 import (
 	"encoding/json"
@@ -45,7 +45,7 @@ func (s *Server) EnableAgentData(blessed func(id string) bool) {
 }
 
 // external reports whether a is an agent other than dun: it carries no
-// isolation profile and cannot be shown to honour zero data retention.
+// sandbox and cannot be shown to honour zero data retention.
 // a.mu is held, or initRes is not written meanwhile.
 func (a *Agent) external() bool { return !(a.isDun() || isDunAgent(a.cfg)) }
 

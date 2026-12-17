@@ -24,7 +24,7 @@ func TestBrowserTransportMeasure(t *testing.T) {
 	needChrome(t)
 	_, hs := homeGateway(t, t.TempDir())
 	page := scrollPage(t)
-	postJSON(t, hs.URL+"/browser/profiles", `{"name":"m"}`)
+	postJSON(t, hs.URL+"/browser/browsers", `{"name":"m"}`)
 
 	type result struct {
 		name                 string
@@ -112,9 +112,9 @@ func TestBrowserTransportMeasure(t *testing.T) {
 	run("before: JSON q70, shell", `{}`, []string{"json"})
 	castQuality, sharpAfter = q, sa
 	run("screencast, shell (throwaway)", `{}`, nil)
-	run("screencast, chrome (profile)", `{"profile":"m"}`, nil)
+	run("screencast, chrome (profile)", `{"browser":"m"}`, nil)
 	for _, c := range []string{"avc1", "vp8", "vp09"} {
-		run("video "+c+", chrome (profile)", `{"profile":"m"}`, []string{c})
+		run("video "+c+", chrome (profile)", `{"browser":"m"}`, []string{c})
 	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "\n%-34s %12s %8s %12s %8s %9s\n", "1280x800", "idle B/s", "msg/s", "scroll B/s", "msg/s", "latency")

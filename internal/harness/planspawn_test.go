@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
-	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -55,22 +55,22 @@ done when: ` + "`true`" + `
 `
 
 // dunctl plan spawn: the plan is checked here, the owner runs in this
-// session's folder at this session's isolation profile (or a stricter one,
+// session's folder at this session's sandbox (or a stricter one,
 // never a looser one), under /until plan; open plans have no cap. The
 // person's /plan spawn says so (Person).
 func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
-	balanced, err := isoprofile.Lookup("balanced")
+	balanced, err := sandbox.Lookup("balanced")
 	if err != nil {
 		t.Fatal(err)
 	}
 	link := &ownerLink{}
-	h, ws := harness(t, func(c *Config) { c.Peers = link; c.BoxProfile = balanced })
+	h, ws := harness(t, func(c *Config) { c.Peers = link; c.Sandbox = balanced })
 	tok := h.control.token
 
 	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": "# Plan: x\n\n## 1 [ ] no check\n"}); !strings.Contains(msg, "nothing spawned") {
 		t.Fatalf("a bad plan: %q", msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "profile": "open"}); !strings.Contains(msg, "only narrows") {
+	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "sandbox": "open"}); !strings.Contains(msg, "only narrows") {
 		t.Fatalf("a looser profile: %q", msg)
 	}
 	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "folder": "nope"}); !strings.Contains(msg, "not a directory") {
@@ -88,7 +88,7 @@ func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
 	if err := os.Mkdir(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "folder": "site", "profile": "secure", "model": "m2",
+	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "folder": "site", "sandbox": "secure", "model": "m2",
 		"budget": "$3.50", "worktree": true}); msg != "" {
 		t.Fatal(msg)
 	}
@@ -101,7 +101,7 @@ func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
 	}
 	first, second := spawns[0], spawns[1]
 	if first.Folder != ws || first.Person || first.Budget != nil || first.Until != "plan turns 20" ||
-		!slices.Equal(first.Args, []string{"--profile", isoprofile.Ref(balanced)}) || first.Text != spawnPlan {
+		!slices.Equal(first.Args, []string{"--sandbox", sandbox.Ref(balanced)}) || first.Text != spawnPlan {
 		t.Fatalf("first: %+v", first)
 	}
 	if second.Folder != sub || !slices.Contains(second.Args, "m2") || !slices.ContainsFunc(second.Args, func(a string) bool { return strings.HasPrefix(a, "secure@") }) ||

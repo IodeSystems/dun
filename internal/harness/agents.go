@@ -26,9 +26,9 @@ type stepSpawn struct {
 	rules  bool
 	effort string   // the call's own level (dunctl agent run --effort): "" none
 	skills []string // the skills it starts wearing (dunctl agent run --skill)
-	// profile is the isolation profile the call narrows it to (dunctl agent
-	// run --profile): "" the session's (boxprofile.go).
-	profile string
+	// sandbox is the sandbox the call narrows it to (dunctl agent run
+	// --sandbox): "" the session's (sandbox.go).
+	sandbox string
 	// budget is its spend budget (dunctl agent run --budget); 0 none.
 	budget float64
 	// noted closes once the parent has recorded and announced the dispatch

@@ -17,8 +17,8 @@ import { MoreMenu } from "./CBar";
 import { openFiles } from "../editor/open";
 import { openTerminal } from "../term/open";
 import type { Row } from "./cbar";
-import { NONE, loosens, profilesOf, type Profiles } from "../profiles";
-import { ProfileConfirm } from "../ProfileConfirm";
+import { NONE, approvalKey, loosens, sandboxesOf, type Sandboxes } from "../sandbox";
+import { SandboxConfirm } from "../SandboxConfirm";
 import { asksFirst, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, running, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
 
 const Svg = ({ children }: { children: ReactNode }) => (
@@ -317,10 +317,10 @@ export function ModelPick({ o, skey, busy }: { o: ConfigOption & { type: "select
   );
 }
 
-/** The isolation profile (profiles.ts): a stricter one goes at once; a
+/** The sandbox (sandbox.ts): a stricter one goes at once; a
  *  looser one is confirmed first, with the passkey or the code. */
-function ProfilePick({ o, s, busy }: { o: ConfigOption; s: Session; busy: boolean }) {
-  const [asking, setAsking] = useState<{ name: string; p: Profiles } | null>(null);
+function SandboxPick({ o, s, busy }: { o: ConfigOption; s: Session; busy: boolean }) {
+  const [asking, setAsking] = useState<{ name: string; p: Sandboxes } | null>(null);
   if (o.type !== "select") return null;
   const cur = o.current || NONE;
   const pick = async (name: string) => {
@@ -328,7 +328,7 @@ function ProfilePick({ o, s, busy }: { o: ConfigOption; s: Session; busy: boolea
     if (name === cur) return;
     if (!loosens(cur, name)) return void store.setConfig(s.key, o.id, name);
     try {
-      const p = await profilesOf(s.host);
+      const p = await sandboxesOf(s.host);
       if (p) setAsking({ name, p });
       else void store.setConfig(s.key, o.id, name);
     } catch (e) {
@@ -344,7 +344,7 @@ function ProfilePick({ o, s, busy }: { o: ConfigOption; s: Session; busy: boolea
         </button>
       ))}
       {asking && (
-        <ProfileConfirm
+        <SandboxConfirm
           host={s.host}
           agent={s.agent}
           session={s.id}
@@ -354,7 +354,7 @@ function ProfilePick({ o, s, busy }: { o: ConfigOption; s: Session; busy: boolea
           onCancel={() => setAsking(null)}
           onConfirmed={(req) => {
             setAsking(null);
-            void store.setConfig(s.key, o.id, asking.name, { dun: { profileApproval: req } });
+            void store.setConfig(s.key, o.id, asking.name, { dun: { [approvalKey(o.id)]: req } });
           }}
         />
       )}
@@ -406,7 +406,7 @@ export function WeightPop({ s, w }: { s: Session; w: Weight }) {
           {[...w.levels, ...w.rest].map((o) => (
             <Choices key={o.id} o={o} skey={s.key} busy={busy(o)} />
           ))}
-          {w.profile && <ProfilePick o={w.profile} s={s} busy={busy(w.profile)} />}
+          {w.sandbox && <SandboxPick o={w.sandbox} s={s} busy={busy(w.sandbox)} />}
           {w.data && <span className={"cPopData" + (w.data === "off" ? " off" : "")}>{dataLine(w.data, w.models[0] ? currentName(w.models[0]) : "this model", w.blessed)}</span>}
           {s.usage?.answeredBy && <span className="cPopData">answered by {s.usage.answeredBy}</span>}
           {u && <span className="cPopFoot">{u.title}</span>}

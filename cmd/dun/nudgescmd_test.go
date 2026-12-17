@@ -74,7 +74,7 @@ func TestNudgesCmd_Table(t *testing.T) {
 
 func TestNudgesCmd_AndJSON(t *testing.T) {
 	nudgesHome(t, "")
-	out := runNudges(t, nil, "--json", "--lean")
+	out := runNudges(t, nil, "--json")
 	var rep nudgesReport
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {
 		t.Fatalf("%v:\n%s", err, out)
@@ -94,21 +94,20 @@ func TestNudgesCmd_AndJSON(t *testing.T) {
 			}
 		}
 	}
-	// Legacy spellings are refused (the legacy profile was removed).
-	for _, env := range []map[string]string{{"DUN_PROFILE": "legacy"}, {"DUN_LEAN": "0"}} {
+	// An unknown profile is refused: legacy and lean are gone (2026-12-17).
+	for _, env := range []map[string]string{{"DUN_PROFILE": "legacy"}, {"DUN_PROFILE": "lean"}} {
 		out, code := runNudgesCode(t, env)
-		if code != 2 || !strings.Contains(out, "legacy profile was removed") {
+		if code != 2 || !strings.Contains(out, "unknown profile") {
 			t.Errorf("%v: code %d out %q", env, code, out)
 		}
 	}
-	if out, code := runNudgesArgs(t, nil, "--legacy"); code != 2 || !strings.Contains(out, "legacy profile was removed") {
-		t.Errorf("--legacy: code %d out %q", code, out)
+	if out, code := runNudgesArgs(t, nil, "--lean"); code != 2 || !strings.Contains(out, "unknown argument") {
+		t.Errorf("--lean: code %d out %q", code, out)
 	}
-	if !strings.Contains(runNudges(t, nil), "default preset:") {
-		t.Error("the default profile shows the preset")
-	}
-	if !strings.Contains(runNudges(t, map[string]string{"DUN_LEAN": "1"}), "default preset: plan-advance=on") {
-		t.Error("DUN_LEAN=1 shows the preset")
+	for _, env := range []map[string]string{nil, {"DUN_PROFILE": "task-driver"}} {
+		if !strings.Contains(runNudges(t, env), "default preset: plan-advance=on") {
+			t.Errorf("%v: every profile shows the preset", env)
+		}
 	}
 }
 

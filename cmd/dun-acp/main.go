@@ -346,7 +346,7 @@ func serve(dir string, args []string) error {
 	// hosts") takes effect on its owner when the owner's log has it: dund
 	// folds the log again on each change.
 	sysHost.OnLogChange(func() { s.SystemChanged(ctx) })
-	s.EnableProfiles(sysHost, sysHost.Keys.SignPub()) // the isolation profiles' minimum (acpgw/profiles.go)
+	s.EnableSandboxes(sysHost, sysHost.Keys.SignPub()) // the sandboxes' minimum (acpgw/sandbox.go)
 	// An agent other than dun starts as a pick without ZDR, unless the
 	// person blessed it (acpgw/externalagent.go; dun's blessed_agents).
 	s.EnableAgentData(func(id string) bool { return dunconfig.LoadConfig().AgentBlessed(id) })

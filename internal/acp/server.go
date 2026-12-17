@@ -185,7 +185,7 @@ func (a *Agent) NewSession(ctx context.Context, p sdk.NewSessionRequest) (sdk.Ne
 	if err := a.ready(); err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
-	extra, err := profileArgs(p.Meta) // profile.go: _meta.dun.profile
+	extra, err := sandboxArgs(p.Meta) // sandbox.go: _meta.dun.sandbox and .profile
 	if err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
@@ -312,7 +312,7 @@ func systemPromptText(sp *sdk.SystemPrompt) (string, error) {
 // history streamed). sysText, when non-empty, is the session's ACP
 // systemPrompt text, installed as session-scope rules once the session is
 // established. extra are engine flags for a new session's create (its
-// --profile).
+// --sandbox, --profile).
 func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.McpServer, sysText string, extra ...string) (*session, error) {
 	if !filepath.IsAbs(cwd) {
 		return nil, sdk.NewInvalidParams(map[string]any{"error": "cwd must be an absolute path", "cwd": cwd})

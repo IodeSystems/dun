@@ -59,7 +59,7 @@ func TestEffortMap_PerSupportedSet(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := ProfileOf("", "m", levelsClient(tc.takes), 0)
+			p := RoleModelOf("", "m", levelsClient(tc.takes), 0)
 			for asked, want := range tc.want {
 				if got := efforts.Clamp(p, asked).Effective; got != want {
 					t.Errorf("%s: sent %s, want %s", asked, got, want)
@@ -165,7 +165,7 @@ func TestStepLevel_PerLadder(t *testing.T) {
 		{[]string{"low", "medium", "high"}, "low medium high"},
 		{nil, "low high xhigh"},
 	} {
-		p := ProfileOf("", "m", levelsClient(tc.takes), 0)
+		p := RoleModelOf("", "m", levelsClient(tc.takes), 0)
 		var got []string
 		for _, w := range []string{"low-low", "medium", "high-high"} {
 			got = append(got, (&Harness{}).stepLevel(p, w))

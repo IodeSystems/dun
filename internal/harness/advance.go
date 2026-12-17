@@ -344,7 +344,7 @@ func (h *Harness) effortNote(level, source, step string) {
 	}
 	asked := level
 	if level != "" {
-		p := h.sessionProfile()
+		p := h.sessionRoleModel()
 		if source == effortFromStep {
 			// A step's effort, on the model's ladder; a bare integer (or no
 			// effort: the saved value) is the session's level.

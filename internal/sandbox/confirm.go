@@ -1,4 +1,4 @@
-package isoprofile
+package sandbox
 
 import (
 	"encoding/json"
@@ -19,7 +19,7 @@ type Confirmed struct {
 
 // ConfirmedIn finds the approved change of subject whose value is a
 // Loosening for request, and checks that it confirms exactly want's
-// session, agent and profile (its Ref and hash). ok is false when there
+// session, agent and sandbox (its Ref and hash). ok is false when there
 // is none, or when it confirms something else. state names the device
 // (nil: its key alone).
 func ConfirmedIn(log *acpsys.LogCopy, state *acpsys.LogState, subject string, want Loosening) (Confirmed, bool) {
@@ -34,7 +34,8 @@ func ConfirmedIn(log *acpsys.LogCopy, state *acpsys.LogState, subject string, wa
 		if json.Unmarshal(c.Value, &l) != nil || l.Request != want.Request {
 			continue
 		}
-		if l.Session != want.Session || l.Agent != want.Agent || l.Profile != want.Profile || l.Hash != want.Hash {
+		l = l.Normal()
+		if l.Session != want.Session || l.Agent != want.Agent || l.Sandbox != want.Sandbox || l.Hash != want.Hash {
 			return Confirmed{}, false
 		}
 		out := Confirmed{Loosening: l, ByKey: c.By, At: c.At, Method: c.Approvals[0].Method}

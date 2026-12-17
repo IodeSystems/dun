@@ -70,7 +70,7 @@ func (s *Server) addAgentLocked(name string, cfg AgentConfig) *Agent {
 	a.store, a.mcpx, a.tools = s.mcpStore, s.mcpx, s.tools
 	a.logs = &logStore{home: func() string { return s.Home }, agent: name, logf: s.Logf}
 	a.reg = s
-	a.profiles = s.profiles                                              // profiles.go
+	a.sandboxes = s.sandboxes                                            // sandbox.go
 	a.blessed = s.agentBlessed                                           // externalagent.go
 	a.titles = s.titles                                                  // names.go
 	a.loopNote = func(sid string) msg { return s.loops.note(name, sid) } // loops.go

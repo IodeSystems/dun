@@ -12,6 +12,12 @@ import { gwFetch } from "../net";
 
 export type BrowserWin = Extract<store.Win, { kind: "browser" }>;
 
+/** The named browser a window is in, as the gateway says it (browser; profile before 2026-12-17). */
+export const namedOf = (info: { browser?: string; profile?: string }) => info.browser || info.profile || undefined;
+
+/** The named browser a desk's window was in (named; profile in a layout saved before 2026-12-17). */
+export const namedWin = (w: BrowserWin) => w.named ?? (w as { profile?: string }).profile;
+
 /** A browser window as the gateway describes it. */
 export interface BrowserInfo {
   id: string;
@@ -23,13 +29,16 @@ export interface BrowserInfo {
   driver: "agent" | "person";
   agent?: string;
   sessionId?: string;
-  asks: { id: string; kind: "script" | "post" | "claim" | "profile"; origin: string; detail: string; agent?: string; sessionId?: string }[];
+  /** An ask's kind "profile" is a host's from before 2026-12-17 for "browser". */
+  asks: { id: string; kind: "script" | "post" | "claim" | "browser" | "profile"; origin: string; detail: string; agent?: string; sessionId?: string }[];
   acts: number; // the owner's tool calls so far (browserowner.go)
   acting: boolean; // one is running now
   width: number;
   height: number;
   gone?: string;
-  profile?: string; // the profile it is in; none: throwaway
+  browser?: string; // the named browser it is in; none: throwaway
+  /** browser's name on a host from before 2026-12-17. */
+  profile?: string;
   engine?: string;
   video?: boolean; // it can be shown as video
   pageScale?: number; // the page's zoom, to map points on its video
@@ -64,7 +73,7 @@ function show(win: BrowserWin, how: "new" | "tab" | "right" | "down") {
 
 /**
  * A new browser window of the person's own on host. It opens on the
- * choice of where (BrowserChooser): throwaway, or a profile.
+ * choice of where (BrowserChooser): throwaway, or a named browser.
  */
 export function openBrowser(host: string, how: "new" | "tab" | "right" | "down" = "new") {
   show({ id: wm.newId("b"), kind: "browser", host, browser: "" }, how);
@@ -74,13 +83,13 @@ export function openBrowser(host: string, how: "new" | "tab" | "right" | "down" 
  *  live in the host's own browser (refs/, "Links resolve to previews"). */
 export async function openBrowserAt(host: string, url: string, how: "new" | "tab" | "right" | "down" = "new") {
   const info = await create(host, { url });
-  if (info) show({ id: wm.newId("b"), kind: "browser", host, browser: info.id, profile: info.profile, engine: info.engine }, how);
+  if (info) show({ id: wm.newId("b"), kind: "browser", host, browser: info.id, named: namedOf(info), engine: info.engine }, how);
 }
 
-/** Opens win (one not opened yet) throwaway or in a profile, as the person chose. */
-export async function openIn(win: BrowserWin, spec: { profile?: string; engine?: string }) {
+/** Opens win (one not opened yet) throwaway or in a named browser, as the person chose. */
+export async function openIn(win: BrowserWin, spec: { browser?: string; engine?: string }) {
   const info = await create(win.host, spec);
-  if (info) store.set((s) => (s.wins[win.id] ? { wins: { ...s.wins, [win.id]: { ...win, browser: info.id, profile: info.profile, engine: info.engine } } } : {}));
+  if (info) store.set((s) => (s.wins[win.id] ? { wins: { ...s.wins, [win.id]: { ...win, browser: info.id, named: namedOf(info), engine: info.engine } } } : {}));
 }
 
 /**
@@ -136,8 +145,8 @@ export function onBrowserNote(host: string, agent: string, p: { sessionId: strin
  * one in its place: the session's again, or a new one of the person's.
  */
 export async function reopen(win: BrowserWin) {
-  // In the profile (or engine) it was in, the session's if it was one's.
-  const spec = { profile: win.profile, engine: win.engine };
+  // In the named browser (or engine) it was in, the session's if it was one's.
+  const spec = { browser: namedWin(win), engine: win.engine };
   const info = await create(win.host, win.agent && win.sessionId ? { agent: win.agent, sessionId: win.sessionId, ...spec } : spec);
   if (info) store.set((s) => (s.wins[win.id] ? { wins: { ...s.wins, [win.id]: { ...win, browser: info.id } } } : {}));
 }

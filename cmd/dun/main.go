@@ -278,9 +278,9 @@ func main() {
 	noRag := flag.Bool("no-rag", false, "do not start the docs server (raglit) this run; same as --rag=false")
 	noLsp := flag.Bool("no-lsp", false, "do not start the code server (poly-lsp-mcp) this run; same as --lsp=false")
 	noTools := flag.Bool("no-tools", false, "a plain chat: the model gets no tools at all, and no tool server starts")
-	profileAliasFlag := flag.Bool("lean", false, "alias of --profile default (a no-op: dun has one mode; --lean=false is refused). Also DUN_LEAN=1")
-	profileFlag := flag.String("profile", "", "the session's isolation profile, one of agentkit's: open, loose, balanced, secure, paranoid (name@revision pins one: secure@v0.51); kept for the session, its sub-agents at it or stricter. "+
-		"Also the session's tool profile: default (the tools are bash, read and write; the plan is a file and dunctl plan|agent|bash|ask|recap run through bash, docs/sessions.md) (\"lean\" is an alias; the legacy profile was removed 2026-11-30 and is refused). Also DUN_PROFILE. Fixed for a session")
+	sandboxFlag := flag.String("sandbox", "", "the session's sandbox, one of agentkit's: open, loose, balanced, secure, paranoid (name@revision pins one: secure@v0.51), or none; kept for the session, its sub-agents at it or stricter")
+	profileFlag := flag.String("profile", "", "the session's work-style profile: vanilla (the plain agent) or task-driver (tracked steps, sub-agents doing the churn); every profile has every tool (docs/sessions.md \"Profiles\"). Also DUN_PROFILE; else config.json's profile; else vanilla. Fixed for a session. "+
+		"A sandbox's name here is read as --sandbox (deprecated: its flag before 2026-12-17)")
 	planFlag := flag.String("plan", "", "start the session with this plan `file` (docs/plan-format.md): it is checked, every problem reported with its line, and becomes the session's plan; its result is written beside it (<name>.result.json, or DUN_PLAN_RESULT) when the session ends. With -p and no task, the task is to carry it out")
 	conductFlag := flag.Bool("conduct", false, "conductor mode: every ready step goes to a sub-agent, the main session joins their reports and closes or reopens each step. Also DUN_CONDUCT=1; DUN_CONDUCT_MAX (1, clamped to DUN_AGENTS_MAX), DUN_SUB_CONTEXT (step|step+notes|step+notes+files)")
 	var media mediaFlag
@@ -558,7 +558,7 @@ func main() {
 	// one mode you had to ask for. `dun -p "task"` runs headless: that is the
 	// scripting path and scripts must not suddenly open a UI.
 	if *tuiFlag || (firstTask == "" && !*prog) {
-		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileAliasFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
+		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileFlag), Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
 			Plan: *planFlag, Conduct: *conductFlag}); err != nil {
 			fatal(err)
 		}
@@ -602,22 +602,23 @@ func main() {
 	// Every command dun runs knows the session it runs in: dun session info
 	// with no id reads it (sessioninfo.go).
 	_ = os.Setenv("DUN_SESSION_ID", sessionID)
-	// The profile (harness/profiles.go): a legacy spelling is refused; the
-	// session's meta records it.
-	profWant, profAsked, perr := wantedProfile(*profileAliasFlag, *profileFlag)
+	// The work-style profile (harness/profiles.go): the session's meta
+	// records it, fixed for the session.
+	profWant, profAsked, perr := wantedProfile(*profileFlag)
 	if perr != nil {
 		fatal(perr)
 	}
-	if _, pnote, perr := harness.ProfileFor(absWS, sessionID, sessionFile, profWant, profAsked); perr != nil {
+	sessionProfile, pnote, perr := harness.ProfileFor(absWS, sessionID, sessionFile, profWant, profAsked)
+	if perr != nil {
 		fatal(perr)
 	} else if pnote != "" {
 		fmt.Fprintln(os.Stderr, "dun: "+pnote)
 	}
-	// The isolation profile (harness/boxprofile.go): --profile when it
-	// names one of agentkit's, else the one the session's meta keeps.
-	engineBox, err = harness.BoxProfileFor(absWS, sessionID, boxRef(*profileFlag))
+	// The sandbox (harness/sandbox.go): --sandbox (or a --profile that
+	// names one, deprecated), else the one the session's meta keeps.
+	engineSandbox, err = harness.SandboxFor(absWS, sessionID, sandboxWanted(*sandboxFlag, *profileFlag))
 	if err != nil {
-		fatal(fmt.Errorf("--profile: %w", err))
+		fatal(fmt.Errorf("--sandbox: %w", err))
 	}
 	// The engine names its session now, before the worktree, the
 	// housekeeping, the servers and the provider's probes: dund's create
@@ -885,6 +886,8 @@ func main() {
 		Endpoint: harness.Endpoint{URL: *url, Key: effKey, Model: *model},
 		// What the harness tool and dun session info say (dun/harnessinfo.go).
 		Version: buildinfo.Version, Provider: engineProvider,
+		// The work-style profile, fixed for the session (harness/profiles.go).
+		Profile:   sessionProfile,
 		Workspace: effWS,
 		Client:    runner,
 		// Sub-agents may run on a different model than their parent, and only
@@ -894,7 +897,7 @@ func main() {
 		ClientFor:       childClients,
 		ClientForPolicy: policyClients,
 		DataPolicy:      datapolicy.Default, // the clients it builds; Client carries dataPolicy
-		BoxProfile:      engineBox,
+		Sandbox:         engineSandbox,
 		HonoursData:     honoursData(fc, mainProv),
 		PriceOf:         priceOf(fc, mainProv, dunconfig.LoadPrices()),
 		Providers:       providerNames,
@@ -1545,27 +1548,24 @@ func newAskEvent(callID, question string, options []string, multi, noCustom bool
 	return a
 }
 
-// wantedProfile resolves --profile, --lean, DUN_PROFILE and DUN_LEAN
-// (harness.ProfileWanted): the profile, and whether anything asked.
-func wantedProfile(profileAliasFlag bool, profile string) (name string, asked bool, err error) {
-	var profSet, set bool
+// wantedProfile resolves --profile, DUN_PROFILE and config.json's profile
+// (harness.ProfileWanted): the profile, and whether the flag or the env
+// var asked.
+func wantedProfile(profile string) (name string, asked bool, err error) {
+	var profSet bool
 	flag.Visit(func(f *flag.Flag) {
 		profSet = profSet || f.Name == "profile"
-		set = set || f.Name == "lean"
 	})
-	if boxRef(profile) != "" {
-		profSet = false // an isolation profile (boxRef), not the tool profile
+	if sandboxRef(profile) != "" {
+		profSet = false // a sandbox (sandboxRef, deprecated), not the tool profile
 	}
-	return harness.ProfileWanted(profSet, profile, set, profileAliasFlag, os.Getenv("DUN_PROFILE"), os.Getenv("DUN_LEAN"))
+	return harness.ProfileWanted(profSet, profile, os.Getenv("DUN_PROFILE"), dunconfig.LoadConfigFile(dunconfig.ConfigPath()).Profile)
 }
 
 // tuiProfile is the profile name for the TUI's engine when something asked
 // for one, "" otherwise.
-func tuiProfile(profileAliasFlag bool, profile string) string {
-	if r := boxRef(profile); r != "" {
-		return r // the engine's --profile takes the isolation profile too
-	}
-	name, asked, err := wantedProfile(profileAliasFlag, profile)
+func tuiProfile(profile string) string {
+	name, asked, err := wantedProfile(profile)
 	if err != nil {
 		fatal(err)
 	}

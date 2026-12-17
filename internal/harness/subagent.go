@@ -24,7 +24,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/heartbeat"
-	"github.com/iodesystems/dun/internal/isoprofile"
+	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/internal/textfmt"
 )
 
@@ -638,8 +638,8 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	// The child's data policy: its client's, never looser than its
 	// parent's (datapolicy.go).
 	cfg.DataPolicy = datapolicy.Stricter(parent.cfg.DataPolicy, cc.data)
-	// Its isolation profile: never looser than its parent's (boxprofile.go).
-	cfg.BoxProfile = isoprofile.Stricter(parent.cfg.BoxProfile, cc.box)
+	// Its sandbox: never looser than its parent's (sandbox.go).
+	cfg.Sandbox = sandbox.Stricter(parent.cfg.Sandbox, cc.box)
 	if cc.provider != "" {
 		// A child on another provider: its grandchildren default to it too,
 		// and it reports its own endpoint and provider.
@@ -708,8 +708,8 @@ type childRun struct {
 	// own: client is the session's own (the parent's), so the child runs
 	// on the person's pick and no move is asked about (modelgate.go).
 	own bool
-	// box is its isolation profile: the parent's or stricter (boxprofile.go).
-	box isoprofile.Stamp
+	// box is its sandbox: the parent's or stricter (sandbox.go).
+	box sandbox.Stamp
 }
 
 // stepOf is the plan step a run works, "" for none.
@@ -834,7 +834,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		scaleFrac, effort = frac, ""
 	}
 	rr := h.resolver(ctx)
-	rr.Profile = nil // clamped below, to the model the child gets
+	rr.ModelOf = nil // clamped below, to the model the child gets
 	arg := RoleArg{Provider: provider, Model: model, Effort: effort}
 	role := rr.Resolve(ChildRole(tier), arg)
 	tierName := strings.TrimPrefix(role.Role, "child:")
@@ -856,7 +856,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		return nil, err
 	}
 	// A tier that cannot be served (its provider not logged in, no client
-	// for its model, a model the profile knows takes no tool calls) is the
+	// for its model, a model the role model knows takes no tool calls) is the
 	// child default for this spawn, said in the result (note): one bad tier
 	// must not stop every spawn.
 	note := role.Note
@@ -891,7 +891,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		case err != nil:
 			note = "tier " + role.Tier + " unavailable: " + err.Error()
 		case role.Tier != "" && run.fellBack == "":
-			if p := h.runProfile(run); p.NoTools() {
+			if p := h.runRoleModel(run); p.NoTools() {
 				note = "tier " + role.Tier + " unavailable: " + run.name() + " takes no tool calls (" + CapToolsSupported + "=false)"
 			}
 		}
@@ -938,7 +938,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// The effort, clamped to the model the child runs on (a tier's own, not
 	// the session's). Unset: the child loads the saved /effort level, as
 	// before roles; shown clamped to its model.
-	prof := h.runProfile(run)
+	prof := h.runRoleModel(run)
 	if scaleFrac >= 0 {
 		role.Effort.Wanted, role.EffortSource = scaleLevel(prof, scaleFrac), srcCall
 	}
@@ -952,13 +952,13 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	if ls, ok := ctx.Value(spawnKey{}).(stepSpawn); ok {
 		run.step = &ls
 	}
-	// Its isolation profile: the session's, or a stricter one the call
-	// names (boxprofile.go); a looser one is refused here.
+	// Its sandbox: the session's, or a stricter one the call
+	// names (sandbox.go); a looser one is refused here.
 	asked := ""
 	if run.step != nil {
-		asked = run.step.profile
+		asked = run.step.sandbox
 	}
-	box, err := childBox(h.cfg.BoxProfile, asked)
+	box, err := childBox(h.cfg.Sandbox, asked)
 	if err != nil {
 		return nil, err
 	}

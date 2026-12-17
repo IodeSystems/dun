@@ -56,7 +56,7 @@ type PeerRequest struct {
 
 // PlanSpawnReq is a plan owner to start: the plan's text (checked by the
 // engine that asks), the folder it works in, the engine flags it gets
-// (--model, --profile: the spawner's isolation profile or a stricter one;
+// (--model, --profile: the spawner's sandbox or a stricter one;
 // --worktree: it works in a git worktree of its own), its /until
 // conditions, and its spend budget in USD (nil: dund's plans.budget; 0:
 // none). dund writes the kickoff message. Person: the person typed it

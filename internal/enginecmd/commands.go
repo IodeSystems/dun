@@ -285,7 +285,7 @@ func OwnCommands(iso string) []proto.CommandSpec {
 				"Then one model call reads those facts and the transcript around them and writes the breakdown: each thrash or churn episode with its turns and root cause, what would prevent it (a skill, a rules line, a harness fix, a prompt change), and what to keep.\n" +
 				"The review is shown here and saved beside the session (<session>.reviewN.md). /session-review <id> reviews another session of this project (an id or its prefix).\n" +
 				"/session-review extract <n>|all hands the review's skill items to skill extraction: a draft each, which /skill drafts lists and /skill approve makes a skill. Nothing is drafted until you ask."},
-		{Name: "plan", Usage: "[mode on|off | approve | tell <id> <text> | clear | unarchive | summary | spawn <plan.md> [--folder <dir>] [--model <m>] [--profile <p>]]", Group: "session",
+		{Name: "plan", Usage: "[mode on|off | approve | tell <id> <text> | clear | unarchive | summary | spawn <plan.md> [--folder <dir>] [--model <m>] [--sandbox <s>]]", Group: "session",
 			Choices: choices("mode", "on or off: while on, the model's tools that change files or run commands are refused until you approve",
 				"approve", "let the model change things in plan mode", "tell", "tell a node's owner what to change: the plan changes in its file ($DUN_PLAN) alone",
 				"clear", "archive every finished tree: out of the view and the model's plan, kept in the file", "unarchive", "bring the archived trees back",

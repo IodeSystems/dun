@@ -88,6 +88,10 @@ type DunConfig struct {
 	// SideCalls is the tier (or "session") of each automatic side call, by
 	// kind; a kind not here has DefaultSideCalls'.
 	SideCalls map[string]string `json:"side_calls,omitempty"`
+	// Profile is the person's default work-style profile for a new session
+	// (vanilla or task-driver; docs/sessions.md "Profiles"): below
+	// --profile and DUN_PROFILE, above vanilla.
+	Profile string `json:"profile,omitempty"`
 	// Nudges is each nudge's on and knob values, by the registry's name
 	// (harness/nudges.go, docs/nudges.md). A flag or env var wins over it.
 	Nudges map[string]NudgeSetting `json:"nudges,omitempty"`

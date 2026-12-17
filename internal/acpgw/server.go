@@ -81,9 +81,9 @@ type Server struct {
 	// this host runs as its person's own user, or is not linked.
 	trust        *hosttrust.Service
 	trustSubject string
-	// profiles is the isolation profiles' minimum and confirmations
-	// (profiles.go); nil: none (EnableProfiles).
-	profiles *profileGate
+	// sandboxes is the sandboxes' minimum and confirmations
+	// (sandbox.go); nil: none (EnableSandboxes).
+	sandboxes *sandboxGate
 	// agentBlessed says whether the person blessed an agent other than
 	// dun for starting without zero data retention (externalagent.go);
 	// nil: no check (EnableAgentData).

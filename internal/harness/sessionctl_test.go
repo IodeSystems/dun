@@ -21,7 +21,7 @@ func TestSession_ShowParentSessions(t *testing.T) {
 
 	out, msg := ctlCall(t, h, tok, "session.show", nil)
 	for _, want := range []string{"session " + h.SessionID() + " · root · name dun:101500", "state: busy · last active ", "task: Fix the parser",
-		"workspace " + ws, "profile default · model ", "background jobs: 0 running (dunctl bash ls) · sub-agents: 0 (dunctl agent ls)"} {
+		"workspace " + ws, "profile vanilla · model ", "background jobs: 0 running (dunctl bash ls) · sub-agents: 0 (dunctl agent ls)"} {
 		if msg != "" || !strings.Contains(out, want) {
 			t.Errorf("show: no %q in %q %q", want, out, msg)
 		}
@@ -63,7 +63,7 @@ func TestSession_ShowParentSessions(t *testing.T) {
 // Without dund: the facts dun has, and no session list.
 func TestSession_NoDund(t *testing.T) {
 	h, _ := harness(t)
-	if out, msg := ctlCall(t, h, h.control.token, "session.show", nil); msg != "" || strings.Contains(out, "name ") || !strings.Contains(out, "profile default") {
+	if out, msg := ctlCall(t, h, h.control.token, "session.show", nil); msg != "" || strings.Contains(out, "name ") || !strings.Contains(out, "profile vanilla") {
 		t.Errorf("show: %q %q", out, msg)
 	}
 	if _, msg := ctlCall(t, h, h.control.token, "sessions", nil); !strings.Contains(msg, "without dund") {

@@ -799,17 +799,16 @@ func TestServerSpec_ViaRoundTrip(t *testing.T) {
 	}
 }
 
-// LoadServers is lean (the default profile) whatever DUN_PROFILE or DUN_LEAN
-// say (the legacy profile was removed; a session start refuses them): via is
-// the mode, and a via:shell server whose global switch is unset is off.
+// LoadServers is the same whatever DUN_PROFILE says (a profile never
+// disables a feature): via is the mode, and a via:shell server whose
+// global switch is unset is off.
 func TestLoadServers_Profile(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	if _, err := PutUserServer(Spec{ID: "corp", Command: "corp-mcp", Via: ViaScripted}); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ profile, aliasEnv string }{{"", ""}, {"default", ""}, {"legacy", ""}, {"", "0"}, {"", "1"}} {
-		t.Setenv("DUN_PROFILE", c.profile)
-		t.Setenv("DUN_LEAN", c.aliasEnv)
+	for _, profile := range []string{"", "vanilla", "task-driver"} {
+		t.Setenv("DUN_PROFILE", profile)
 		got, err := LoadServers(t.TempDir(), "/ws", "")
 		if err != nil {
 			t.Fatal(err)

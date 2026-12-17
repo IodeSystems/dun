@@ -60,7 +60,7 @@ func (h *Harness) requestEffort(base string) string {
 	if eff == "" {
 		return ""
 	}
-	return h.stepLevel(h.sessionProfile(), eff)
+	return h.stepLevel(h.sessionRoleModel(), eff)
 }
 
 // stepLevel is a step's effort (the scale, effortscale.go) as a level on
@@ -69,7 +69,7 @@ func (h *Harness) requestEffort(base string) string {
 // 2026-12-01: main takes the scale as a child does; its model is fixed for
 // the session, so only the decimal applies). A bare integer names no level:
 // "" (the session's own). A value off the scale is returned as it is.
-func (h *Harness) stepLevel(p ModelProfile, eff string) string {
+func (h *Harness) stepLevel(p RoleModel, eff string) string {
 	tier, frac, err := parseScale(eff)
 	switch {
 	case err != nil || tier == "":
@@ -81,7 +81,7 @@ func (h *Harness) stepLevel(p ModelProfile, eff string) string {
 }
 
 // takenLadder is the ladder levels p's model takes as asked.
-func takenLadder(p ModelProfile) []string {
+func takenLadder(p RoleModel) []string {
 	var out []string
 	for _, l := range effortLadder {
 		if eff, _ := clampEffort(p, l); eff == l {

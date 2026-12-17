@@ -5,10 +5,10 @@ package acpgw
 // (chrome-headless-shell, light, no extensions: throwaway windows by
 // default) and "chrome" (full Google Chrome under --headless=new:
 // extensions, so tab capture and the video transport, browservideo.go;
-// profiles by default). browser.json may name others, or other binaries
+// named browsers by default). browser.json may name others, or other binaries
 // for these. One process per engine for throwaway windows, and one per
-// open profile (browserprofile.go), each started on first use. Design:
-// docs/dun-acp.md "Browser engines and profiles".
+// open named browser (browsernamed.go), each started on first use. Design:
+// docs/dun-acp.md "Browser engines and named browsers".
 
 import (
 	"bufio"
@@ -67,7 +67,7 @@ type BrowserConfig struct {
 	// http://127.0.0.1:9222 (a Chrome started with
 	// --remote-debugging-port) or its ws:// URL. Throwaway windows then
 	// open in its default context, with its logins; the gateway closes the
-	// tabs it opened and leaves the browser running. Profiles are not
+	// tabs it opened and leaves the browser running. Named browsers are not
 	// offered then.
 	CDPURL string `json:"cdp_url,omitempty"`
 	// Engines are named engines: "shell" and "chrome" are built in (found
@@ -75,8 +75,11 @@ type BrowserConfig struct {
 	Engines map[string]EngineConfig `json:"engines,omitempty"`
 	// Default is the throwaway windows' engine ("shell").
 	Default string `json:"default,omitempty"`
-	// ProfileDefault is a new profile's engine ("chrome").
-	ProfileDefault string `json:"profile_default,omitempty"`
+	// BrowserDefault is a new named browser's engine ("chrome").
+	BrowserDefault string `json:"browser_default,omitempty"`
+	// OldBrowserDefault is browser_default's key before 2026-12-17, read
+	// when it is unset. Deprecated: write browser_default.
+	OldBrowserDefault string `json:"profile_default,omitempty"`
 }
 
 // LoadBrowserConfig reads path; a missing file is the defaults.
@@ -92,6 +95,9 @@ func LoadBrowserConfig(path string) (BrowserConfig, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
+	if c.BrowserDefault == "" {
+		c.BrowserDefault = c.OldBrowserDefault
+	}
 	return c, nil
 }
 
@@ -102,9 +108,9 @@ func (c BrowserConfig) throwawayEngine() string {
 	return engineShell
 }
 
-func (c BrowserConfig) profileEngine() string {
-	if c.ProfileDefault != "" {
-		return c.ProfileDefault
+func (c BrowserConfig) namedEngine() string {
+	if c.BrowserDefault != "" {
+		return c.BrowserDefault
 	}
 	return engineChrome
 }
@@ -169,7 +175,7 @@ func (c BrowserConfig) resolveEngine(name string) (engine, error) {
 }
 
 // engineFor is the engine name, else (not found on this host) the other
-// built-in one, so a window still opens: a profile on a host without
+// built-in one, so a window still opens: a named browser on a host without
 // Chrome runs in the headless shell (no extensions, no video), a
 // throwaway window on one without the shell runs in Chrome. fellBack says
 // it did.
@@ -261,7 +267,7 @@ func findShell() (string, error) {
 }
 
 // browserProc is a running browser: one the gateway started (an engine's,
-// for throwaway windows, or a profile's), or one it attached to.
+// for throwaway windows, or a named browser's), or one it attached to.
 type browserProc struct {
 	conn     *cdpConn
 	cmd      *exec.Cmd // nil when attached
@@ -271,7 +277,7 @@ type browserProc struct {
 
 	key     string // in browserHub.procs
 	engine  string // the engine it runs ("" attached)
-	profile string // the profile it holds; "" for throwaway windows
+	named   string // the named browser it holds; "" for throwaway windows
 	product string // Browser.getVersion's
 	ext     bool   // the capture extension is loaded (browservideo.go)
 
@@ -313,7 +319,7 @@ func (t *stderrTail) String() string {
 }
 
 // launchBrowser starts e with its CDP on a pipe (--remote-debugging-pipe):
-// no port, so no other local user can drive it. A profile's browser may
+// no port, so no other local user can drive it. A named browser's browser may
 // load extensions (its own, and the capture extension, over the pipe:
 // Extensions.loadUnpacked needs --enable-unsafe-extension-debugging, which
 // the pipe keeps to this gateway); a throwaway one loads none.
@@ -429,7 +435,7 @@ func (p *browserProc) kill() {
 }
 
 // shutdown closes the browser the way a person quitting it would
-// (Browser.close), so a profile's cookies and storage are written out,
+// (Browser.close), so a named browser's cookies and storage are written out,
 // then kills what is left after a few seconds.
 func (p *browserProc) shutdown() {
 	if p.cmd == nil {

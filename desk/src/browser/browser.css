@@ -34,16 +34,16 @@
 .bScreen img, .bScreen canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; touch-action: none; cursor: not-allowed; }
 .bScreen.driving img, .bScreen.driving canvas { cursor: default; }
 .bScreen .bNoFrame { visibility: hidden; }
-/* Where the window is: a profile (its logins kept) or throwaway. */
-.bProfile { flex: 0 1 auto; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border-radius: 10px; border: 1px dashed var(--line2); color: var(--muted); font-size: var(--fs-sm); }
-.bProfile.kept { border-style: solid; border-color: color-mix(in srgb, var(--ok) 55%, transparent); color: var(--ok); }
-/* Opening a browser: throwaway or a profile (Profiles.tsx). */
+/* Where the window is: a named browser (its logins kept) or throwaway. */
+.bNamed { flex: 0 1 auto; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border-radius: 10px; border: 1px dashed var(--line2); color: var(--muted); font-size: var(--fs-sm); }
+.bNamed.kept { border-style: solid; border-color: color-mix(in srgb, var(--ok) 55%, transparent); color: var(--ok); }
+/* Opening a browser: throwaway or a named browser (Browsers.tsx). */
 .bChoose { display: flex; flex-direction: column; gap: 8px; padding: 16px; overflow: auto; max-width: 560px; width: 100%; margin: 0 auto; }
 .bChoose h3 { margin: 0 0 4px; font-size: var(--fs-body); }
 .bChoice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; }
 .bChoice span { font-size: var(--fs-sm); opacity: 0.8; }
 .bChooseHead { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
-.bProfiles { display: flex; flex-direction: column; gap: 6px; }
+.bNamedList { display: flex; flex-direction: column; gap: 6px; }
 .bNew { border-style: dashed; }
 .bNewForm { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .bNewForm input { flex: 1 1 160px; min-width: 0; height: 30px; padding: 3px 8px; }

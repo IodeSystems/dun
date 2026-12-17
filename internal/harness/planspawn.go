@@ -16,9 +16,9 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/fsutil"
-	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -75,13 +75,13 @@ type PlanOwnerLink interface {
 }
 
 // PlanSpawnOpts is one spawn: the plan (Text, or Path read here), and
-// the owner's folder, model and isolation profile; Budget its spend budget
+// the owner's folder, model and sandbox; Budget its spend budget
 // as written ("$2", "2.50", "0" none; "" dund's default); Worktree: it
 // works in a git worktree of its own (--worktree), so another owner in
 // its folder does not wait for it. Person: the person typed it (/plan
 // spawn).
 type PlanSpawnOpts struct {
-	Text, Path, Folder, Model, Profile, Budget string
+	Text, Path, Folder, Model, Sandbox, Budget string
 	Worktree, Person                           bool
 	// Root: the plan is a delegated step's (delegateSpawn), its root this
 	// step.
@@ -126,7 +126,7 @@ func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanS
 	if len(g.Nodes) == 0 {
 		return "", PlanSpawned{}, errors.New("plan spawn: the plan has no steps (\"## <id> [ ] <title>\" starts one)\n" + planfile.Form)
 	}
-	box, err := spawnBox(h.cfg.BoxProfile, o.Profile)
+	box, err := spawnBox(h.cfg.Sandbox, o.Sandbox)
 	if err != nil {
 		return "", PlanSpawned{}, err
 	}
@@ -145,8 +145,8 @@ func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanS
 	if m := strings.TrimSpace(o.Model); m != "" {
 		args = append(args, "--model", m)
 	}
-	if !isoprofile.IsNone(box) {
-		args = append(args, "--profile", isoprofile.Ref(box))
+	if !sandbox.IsNone(box) {
+		args = append(args, "--sandbox", sandbox.Ref(box))
 	}
 	if o.Worktree {
 		args = append(args, "--worktree")
@@ -172,9 +172,9 @@ func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanS
 	if o.Root != "" {
 		return plansvc.CreatedText(got.Name, got.ID, folder, goal, who, got.Note), got, nil
 	}
-	out := fmt.Sprintf("Spawned session %s (%s) in %s to own the plan %q (%d steps), isolation profile %s, running /until plan (up to %d turns). "+
+	out := fmt.Sprintf("Spawned session %s (%s) in %s to own the plan %q (%d steps), sandbox %s, running /until plan (up to %d turns). "+
 		"It closes its own steps as their checks pass, and tells %s when the plan is done, when a step is blocked on someone, or when its run stops short.",
-		got.Name, got.ID, folder, goal, len(g.Nodes), isoprofile.Name(box), turns, who)
+		got.Name, got.ID, folder, goal, len(g.Nodes), sandbox.Name(box), turns, who)
 	if got.Note != "" {
 		out += " " + got.Note
 	}
@@ -213,7 +213,7 @@ func (h *Harness) delegateSpawn(ctx context.Context, o plansvc.DelegateOpts) (st
 			return "", fmt.Errorf("delegate: %w", plansvc.ErrNoRefs)
 		}
 	}
-	out, got, err := h.planSpawn(ctx, PlanSpawnOpts{Text: text, Folder: o.Folder, Model: o.Model, Profile: o.Profile,
+	out, got, err := h.planSpawn(ctx, PlanSpawnOpts{Text: text, Folder: o.Folder, Model: o.Model, Sandbox: o.Sandbox,
 		Budget: o.Budget, Worktree: o.Worktree, Root: plansvc.DelegatedStep})
 	if err != nil {
 		return "", errors.New(strings.Replace(err.Error(), "plan spawn:", "delegate:", 1))
@@ -228,21 +228,21 @@ func (h *Harness) delegateSpawn(ctx context.Context, o plansvc.DelegateOpts) (st
 	return out, nil
 }
 
-// spawnBox is the owner's isolation profile: the spawner's, or asked when
+// spawnBox is the owner's sandbox: the spawner's, or asked when
 // that is stricter. A looser one is refused: spawning is never a way to
 // widen what a session may do.
-func spawnBox(spawner isoprofile.Stamp, asked string) (isoprofile.Stamp, error) {
+func spawnBox(spawner sandbox.Stamp, asked string) (sandbox.Stamp, error) {
 	if strings.TrimSpace(asked) == "" {
 		return spawner, nil
 	}
-	s, err := isoprofile.Lookup(asked)
+	s, err := sandbox.Lookup(asked)
 	if err != nil {
-		return spawner, fmt.Errorf("plan spawn: --profile: %w", err)
+		return spawner, fmt.Errorf("plan spawn: --sandbox: %w", err)
 	}
-	if isoprofile.Loosens(spawner, s) {
-		return spawner, fmt.Errorf("plan spawn: isolation profile %s refused: this session runs at %s, and a plan owner only narrows it (%s would widen %s). "+
-			"Leave --profile out to run it at %s; only the person widens a session's profile",
-			isoprofile.Name(s), isoprofile.Name(spawner), isoprofile.Name(s), widensWords(isoprofile.Widens(spawner, s)), isoprofile.Name(spawner))
+	if sandbox.Loosens(spawner, s) {
+		return spawner, fmt.Errorf("plan spawn: sandbox %s refused: this session runs at %s, and a plan owner only narrows it (%s would widen %s). "+
+			"Leave --sandbox out to run it at %s; only the person widens a session's sandbox",
+			sandbox.Name(s), sandbox.Name(spawner), sandbox.Name(s), widensWords(sandbox.Widens(spawner, s)), sandbox.Name(spawner))
 	}
 	return s, nil
 }
@@ -602,7 +602,8 @@ func PlanCountsOf(sessionFile string) (PlanCounts, bool) {
 }
 
 // PlanSpawnCmd is the person's `/plan spawn <plan.md> [--folder DIR]
-// [--model M] [--profile P]`: the originator is the person ("you").
+// [--model M] [--sandbox S]`: the originator is the person ("you").
+// --profile is --sandbox's name before 2026-12-17 (deprecated).
 func (h *Harness) PlanSpawnCmd(ctx context.Context, args string) (string, error) {
 	o := PlanSpawnOpts{Person: true}
 	f := strings.Fields(args)
@@ -619,8 +620,8 @@ func (h *Harness) PlanSpawnCmd(ctx context.Context, args string) (string, error)
 			dst = &o.Folder
 		case "--model":
 			dst = &o.Model
-		case "--profile":
-			dst = &o.Profile
+		case "--sandbox", "--profile": // --profile: deprecated, its name before 2026-12-17
+			dst = &o.Sandbox
 		default:
 			if strings.HasPrefix(f[i], "--") || o.Path != "" {
 				return "", errors.New(planSpawnUsage)
@@ -643,4 +644,4 @@ func (h *Harness) PlanSpawnCmd(ctx context.Context, args string) (string, error)
 	return h.PlanSpawn(ctx, o)
 }
 
-const planSpawnUsage = "usage: /plan spawn <plan.md> [--folder <dir>] [--model <model>] [--profile <isolation profile>] [--budget <$>] [--worktree]"
+const planSpawnUsage = "usage: /plan spawn <plan.md> [--folder <dir>] [--model <model>] [--sandbox <sandbox>] [--budget <$>] [--worktree]"

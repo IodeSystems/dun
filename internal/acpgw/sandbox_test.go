@@ -12,7 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/isolation"
 	"github.com/iodesystems/dun/internal/acpsys"
-	"github.com/iodesystems/dun/internal/isoprofile"
+	"github.com/iodesystems/dun/internal/sandbox"
 )
 
 // fakeSysLog is a system's log the test writes: settings, and approved
@@ -43,7 +43,7 @@ func (f *fakeSysLog) set(subject string, v any) {
 }
 
 // approve adds an approved confirmation, signed by the device.
-func (f *fakeSysLog) approve(subject string, l isoprofile.Loosening) {
+func (f *fakeSysLog) approve(subject string, l sandbox.Loosening) {
 	b, _ := json.Marshal(l)
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -51,7 +51,7 @@ func (f *fakeSysLog) approve(subject string, l isoprofile.Loosening) {
 		Approvals: []acpsys.Approval{{Method: acpsys.ApproveTOTP, Host: []byte("host-key")}}})
 }
 
-func profileServer(t *testing.T) (*Server, *httptest.Server, *fakeSysLog, []byte) {
+func sandboxServer(t *testing.T) (*Server, *httptest.Server, *fakeSysLog, []byte) {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -64,15 +64,15 @@ func profileServer(t *testing.T) (*Server, *httptest.Server, *fakeSysLog, []byte
 	log := &fakeSysLog{st: &acpsys.LogState{Settings: map[string][]byte{},
 		Members: []acpsys.Member{{Kind: acpsys.KindDevice, Key: []byte("device-key"), Name: "laptop"}}}}
 	hostKey := []byte("0123456789abcdef0123456789abcdef")
-	s.EnableProfiles(log, hostKey)
+	s.EnableSandboxes(log, hostKey)
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })
 	return s, hs, log, hostKey
 }
 
-func stamp(t *testing.T, ref string) isoprofile.Stamp {
+func stamp(t *testing.T, ref string) sandbox.Stamp {
 	t.Helper()
-	s, err := isoprofile.Lookup(ref)
+	s, err := sandbox.Lookup(ref)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,11 +80,11 @@ func stamp(t *testing.T, ref string) isoprofile.Stamp {
 }
 
 // refusal is a JSON-RPC error's code and data.
-func refusal(t *testing.T, g got) (int, profileAsk) {
+func refusal(t *testing.T, g got) (int, sandboxAsk) {
 	t.Helper()
 	var e struct {
 		Code int        `json:"code"`
-		Data profileAsk `json:"data"`
+		Data sandboxAsk `json:"data"`
 	}
 	if json.Unmarshal(g.Error, &e) != nil {
 		t.Fatalf("no error: %s %s", g.Result, g.Error)
@@ -96,17 +96,17 @@ func refusal(t *testing.T, g got) (int, profileAsk) {
 // session that names none starts at it; one below it is refused without
 // the person's confirmation, goes with it (once), and the Security
 // window lists it with who confirmed it.
-func TestProfileMinimumAndConfirmation(t *testing.T) {
-	s, hs, log, hostKey := profileServer(t)
+func TestSandboxMinimumAndConfirmation(t *testing.T) {
+	s, hs, log, hostKey := sandboxServer(t)
 	host := acpsys.HostID(hostKey)
-	log.set(isoprofile.SystemSubject, stamp(t, "balanced"))
-	log.set(isoprofile.HostSubject(host), stamp(t, "secure"))
+	log.set(sandbox.SystemSubject, stamp(t, "balanced"))
+	log.set(sandbox.HostSubject(host), stamp(t, "secure"))
 	d := dial(t, hs)
 	d.init()
 
 	sid := d.newSession()
 	opened := strings.Join(texts(d.promptAll(sid, "opened")), "")
-	if !strings.Contains(opened, `"profile":"secure@`) {
+	if !strings.Contains(opened, `"sandbox":"secure@`) {
 		t.Fatalf("a new session starts at the minimum: %s", opened)
 	}
 
@@ -115,22 +115,22 @@ func TestProfileMinimumAndConfirmation(t *testing.T) {
 		g, _ := d.until("session/new answer", isResponse(id))
 		return g
 	}
-	code, ask := refusal(t, newAt(map[string]any{"profile": "open"}))
-	if code != codeProfileConfirm || ask.Need != "profile_confirmation" || ask.Subject != isoprofile.LoosenSubject(host) ||
-		ask.Profile != isoprofile.Ref(stamp(t, "open")) || ask.Minimum != isoprofile.Ref(stamp(t, "secure")) {
+	code, ask := refusal(t, newAt(map[string]any{"sandbox": "open"}))
+	if code != codeSandboxConfirm || ask.Need != "sandbox_confirmation" || ask.Subject != sandbox.LoosenSubject(host) ||
+		ask.Sandbox != sandbox.Ref(stamp(t, "open")) || ask.Minimum != sandbox.Ref(stamp(t, "secure")) {
 		t.Fatalf("below the minimum, unconfirmed: %d %+v", code, ask)
 	}
-	if want := isoprofile.Widens(stamp(t, "secure"), stamp(t, "open")); len(ask.Widens) == 0 || !slices.Equal(ask.Widens, want) {
+	if want := sandbox.Widens(stamp(t, "secure"), stamp(t, "open")); len(ask.Widens) == 0 || !slices.Equal(ask.Widens, want) {
 		t.Fatalf("what the loosening widens: %v, want %v", ask.Widens, want)
 	}
-	if g := newAt(map[string]any{"profile": "paranoid"}); g.Error != nil {
+	if g := newAt(map[string]any{"sandbox": "paranoid"}); g.Error != nil {
 		t.Fatalf("tightening is free: %s", g.Error)
 	}
 
 	l := ask.Loosening
 	l.Request = "req-1"
 	log.approve(ask.Subject, l)
-	g := newAt(map[string]any{"profile": "open", "profileApproval": "req-1"})
+	g := newAt(map[string]any{"sandbox": "open", "sandboxApproval": "req-1"})
 	if g.Error != nil {
 		t.Fatalf("confirmed: %s", g.Error)
 	}
@@ -138,19 +138,30 @@ func TestProfileMinimumAndConfirmation(t *testing.T) {
 		SessionID string `json:"sessionId"`
 	}
 	_ = json.Unmarshal(g.Result, &r)
-	if code, _ := refusal(t, newAt(map[string]any{"profile": "open", "profileApproval": "req-1"})); code != codeProfileConfirm {
+	if code, _ := refusal(t, newAt(map[string]any{"sandbox": "open", "sandboxApproval": "req-1"})); code != codeSandboxConfirm {
 		t.Fatal("a confirmation is used once")
 	}
 	other := l
-	other.Request, other.Profile = "req-2", isoprofile.Ref(stamp(t, "loose"))
+	other.Request, other.Sandbox = "req-2", sandbox.Ref(stamp(t, "loose"))
 	log.approve(ask.Subject, other)
-	if code, _ := refusal(t, newAt(map[string]any{"profile": "open", "profileApproval": "req-2"})); code != codeProfileConfirm {
+	if code, _ := refusal(t, newAt(map[string]any{"sandbox": "open", "sandboxApproval": "req-2"})); code != codeSandboxConfirm {
 		t.Fatal("a confirmation of loose is not one of open")
 	}
+	// The keys before 2026-12-17 ("profile" naming a sandbox,
+	// "profileApproval") are read.
+	if code, old := refusal(t, newAt(map[string]any{"profile": "open"})); code != codeSandboxConfirm || old.Sandbox != sandbox.Ref(stamp(t, "open")) {
+		t.Fatalf("the old key's sandbox: %d %+v", code, old)
+	}
+	oldL := l
+	oldL.Request = "req-3"
+	log.approve(ask.Subject, oldL)
+	if g := newAt(map[string]any{"profile": "open", "profileApproval": "req-3"}); g.Error != nil {
+		t.Fatalf("confirmed with the old keys: %s", g.Error)
+	}
 
-	ans := s.profilesState()
-	if ans.Effective != stamp(t, "secure") || !ans.System || len(ans.Profiles) != 5 {
-		t.Fatalf("profiles: %+v", ans)
+	ans := s.sandboxesState()
+	if ans.Effective != stamp(t, "secure") || !ans.System || len(ans.Sandboxes) != 5 {
+		t.Fatalf("sandboxes: %+v", ans)
 	}
 	found := false
 	for _, row := range ans.Sessions {
@@ -161,39 +172,39 @@ func TestProfileMinimumAndConfirmation(t *testing.T) {
 	if !found {
 		t.Fatalf("the confirmed session, with who confirmed it: %+v", ans.Sessions)
 	}
-	req, _ := http.NewRequest("GET", hs.URL+"/host/profiles", nil)
+	req, _ := http.NewRequest("GET", hs.URL+"/host/sandboxes", nil)
 	req.Header.Set("Authorization", "Bearer tok")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("GET /host/profiles: %v %v", resp, err)
+		t.Fatalf("GET /host/sandboxes: %v %v", resp, err)
 	}
 	resp.Body.Close()
 }
 
 // Widening a running session needs the person's confirmation even with
 // no minimum; tightening it does not.
-func TestProfileWideningMidSession(t *testing.T) {
-	_, hs, log, hostKey := profileServer(t)
+func TestSandboxWideningMidSession(t *testing.T) {
+	_, hs, log, hostKey := sandboxServer(t)
 	d := dial(t, hs)
 	d.init()
 	sid := d.newSession()
-	d.promptAll(sid, "config") // the fake's options: the profile at secure
+	d.promptAll(sid, "config") // the fake's options: the sandbox at secure
 	set := func(value, approval string) got {
-		p := map[string]any{"sessionId": sid, "configId": "profile", "value": value}
+		p := map[string]any{"sessionId": sid, "configId": "sandbox", "value": value}
 		if approval != "" {
-			p["_meta"] = map[string]any{"dun": map[string]any{"profileApproval": approval}}
+			p["_meta"] = map[string]any{"dun": map[string]any{"sandboxApproval": approval}}
 		}
 		id := d.request("session/set_config_option", p)
 		g, _ := d.until("set answer", isResponse(id))
 		return g
 	}
 	code, ask := refusal(t, set("open", ""))
-	if code != codeProfileConfirm || ask.Session != sid || ask.From != isoprofile.Ref(stamp(t, "secure")) {
+	if code != codeSandboxConfirm || ask.Session != sid || ask.From != sandbox.Ref(stamp(t, "secure")) {
 		t.Fatalf("widening, unconfirmed: %d %+v", code, ask)
 	}
 	l := ask.Loosening
 	l.Request = "w-1"
-	log.approve(isoprofile.LoosenSubject(acpsys.HostID(hostKey)), l)
+	log.approve(sandbox.LoosenSubject(acpsys.HostID(hostKey)), l)
 	if g := set("open", "w-1"); g.Error != nil {
 		t.Fatalf("confirmed widening: %s", g.Error)
 	}
@@ -210,19 +221,19 @@ func texts(gs []got) []string {
 	return out
 }
 
-// open to none widens only what a profiled box always carries (agentkit's
+// open to none widens only what a sandboxed box always carries (agentkit's
 // CompareProfiles, by content): the refusal's widens and its words say
 // those dimensions.
-func TestNoProfileBelowOpenWidensWhatOpenDenies(t *testing.T) {
-	_, hs, log, hostKey := profileServer(t)
-	log.set(isoprofile.HostSubject(acpsys.HostID(hostKey)), stamp(t, "open"))
+func TestNoSandboxBelowOpenWidensWhatOpenDenies(t *testing.T) {
+	_, hs, log, hostKey := sandboxServer(t)
+	log.set(sandbox.HostSubject(acpsys.HostID(hostKey)), stamp(t, "open"))
 	d := dial(t, hs)
 	d.init()
-	id := d.request("session/new", map[string]any{"cwd": "/tmp", "mcpServers": []any{}, "_meta": map[string]any{"dun": map[string]any{"profile": "none"}}})
+	id := d.request("session/new", map[string]any{"cwd": "/tmp", "mcpServers": []any{}, "_meta": map[string]any{"dun": map[string]any{"sandbox": "none"}}})
 	g, _ := d.until("session/new answer", isResponse(id))
 	code, ask := refusal(t, g)
-	want := isoprofile.Widens(stamp(t, "open"), isoprofile.None)
-	if code != codeProfileConfirm || len(want) == 0 || !slices.Equal(ask.Widens, want) || slices.Equal(want, isolation.ProfileDimensions) {
+	want := sandbox.Widens(stamp(t, "open"), sandbox.None)
+	if code != codeSandboxConfirm || len(want) == 0 || !slices.Equal(ask.Widens, want) || slices.Equal(want, isolation.ProfileDimensions) {
 		t.Fatalf("open to none: %d widens %v, want %v", code, ask.Widens, want)
 	}
 	var e struct {

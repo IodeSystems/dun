@@ -175,23 +175,23 @@ export interface Weight {
   data?: "zdr" | "off";
   /** Off because the person blessed the model in use. */
   blessed?: boolean;
-  /** The session's isolation profile (dun's option, category _profile; profiles.ts). */
-  profile?: ConfigOption;
+  /** The session's sandbox (dun's option, category _sandbox, _profile before 2026-12-17; sandbox.ts). */
+  sandbox?: ConfigOption;
 }
 
 export function weightOf(l: ConfigLayout): Weight | null {
   const models = l.pickers.filter((o) => o.category === "model");
   const levels = l.pickers.filter((o) => o.category !== "model");
-  const profile = l.rest.find((o) => o.category === "_profile" && o.type === "select");
-  const rest = l.rest.filter((o) => o !== profile);
+  const sandbox = l.rest.find((o) => (o.category === "_sandbox" || o.category === "_profile") && o.type === "select");
+  const rest = l.rest.filter((o) => o !== sandbox);
   if (models.length + levels.length + l.rest.length === 0) return null;
   const vals = [...models, ...levels].map(currentName);
-  if (profile && profile.type === "select") vals.push(`profile ${profile.current || "none"}`);
+  if (sandbox && sandbox.type === "select") vals.push(`sandbox ${sandbox.current || "none"}`);
   const data = dataOf(models);
   const blessed = data === "off" && blessedOf(models);
   if (data === "off") vals.push(blessed ? "no ZDR · blessed" : "no ZDR");
   const label = (models.length ? "Model and thinking" : levels.length ? "Thinking" : "Settings") + (vals.length ? ": " + vals.join(" · ") : "");
-  return { models, levels, rest, label, data, blessed, profile };
+  return { models, levels, rest, label, data, blessed, sandbox };
 }
 
 /** The weight's label, and what answered the last turn when the gateway

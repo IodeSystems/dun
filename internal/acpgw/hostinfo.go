@@ -356,8 +356,8 @@ func (s *Server) serveHostInfo(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
 	}
-	if r.URL.Path == "/host/profiles" {
-		s.serveProfiles(w, r) // profiles.go
+	if r.URL.Path == "/host/sandboxes" || r.URL.Path == "/host/profiles" { // profiles: deprecated, its name before 2026-12-17
+		s.serveSandboxes(w, r) // sandbox.go
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/host/trust") {

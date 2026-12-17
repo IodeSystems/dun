@@ -66,7 +66,7 @@ func checkScale(e string) error {
 // tierLevel is a tier's effort as a level on p's model: its decimal
 // (".5") on the model's ladder; a level word (a built-in default such as
 // lowest, a legacy config) as it is.
-func tierLevel(p ModelProfile, eff string) string {
+func tierLevel(p RoleModel, eff string) string {
 	if f, ok := dunconfig.TierEffortFrac(eff); ok {
 		return scaleLevel(p, f)
 	}
@@ -79,7 +79,7 @@ func tierLevel(p ModelProfile, eff string) string {
 // scaleDefaultLadder and those the record saw served, among the ones the
 // clamp takes as asked: a level no endpoint has shown it takes (max) is
 // not asked on a guess. A model with no client: scaleDefaultLadder.
-func scaleLadder(p ModelProfile) []string {
+func scaleLadder(p RoleModel) []string {
 	if p.client == nil {
 		return scaleDefaultLadder
 	}
@@ -125,7 +125,7 @@ func spanIndex(pos, span, n int) int {
 // the model can turn thinking off (scaleOff), else its lowest level; .1-.9
 // their rungs as scaleIndex cuts ten, so a decimal above .0 asks what it
 // did before .0 was off.
-func scaleLevel(p ModelProfile, frac int) string {
+func scaleLevel(p RoleModel, frac int) string {
 	if frac <= 0 && scaleOff(p) {
 		return EffortOff
 	}
@@ -136,7 +136,7 @@ func scaleLevel(p ModelProfile, frac int) string {
 // scaleOff says whether p's model can turn thinking off: its clamp keeps
 // none. A model the record knows nothing of can (agentkit learns a refusal
 // and resends at the lowest level).
-func scaleOff(p ModelProfile) bool {
+func scaleOff(p RoleModel) bool {
 	eff, _ := clampEffort(p, EffortOff)
 	return eff == EffortOff
 }
@@ -151,7 +151,7 @@ func scaleLevelWord(l string) string {
 
 // ScaleLevels is the level each decimal .0 to .9 asks of p's model, for a
 // summary (dunctl plan go) and the docs' table.
-func ScaleLevels(p ModelProfile) []string {
+func ScaleLevels(p RoleModel) []string {
 	out := make([]string, 10)
 	for f := range out {
 		out[f] = scaleLevel(p, f)
@@ -160,7 +160,7 @@ func ScaleLevels(p ModelProfile) []string {
 }
 
 // ScaleRuns is ScaleLevels in runs: ".0-.2 low · .3-.4 medium · …".
-func ScaleRuns(p ModelProfile) string {
+func ScaleRuns(p RoleModel) string {
 	l := ScaleLevels(p)
 	var parts []string
 	for i := 0; i < len(l); {
@@ -184,14 +184,14 @@ func ScaleRuns(p ModelProfile) string {
 // ("" detected).
 func StoredScaleLevel(url, model, dialect string, frac int) string {
 	if url == "" || model == "" {
-		return scaleLevel(ModelProfile{}, frac)
+		return scaleLevel(RoleModel{}, frac)
 	}
 	c := llm.NewClient(url, "", model)
 	TrackCaps(c, "")
 	if dialect != "" {
 		SetReasoningDialect(c, dialect)
 	}
-	return scaleLevelWord(scaleLevel(ProfileOf("", model, c, 0), frac))
+	return scaleLevelWord(scaleLevel(RoleModelOf("", model, c, 0), frac))
 }
 
 // parseScale is planfile.ParseEffort: the tier and the decimal (-1 none).
@@ -215,7 +215,7 @@ func isScaleValue(v string) bool {
 // effort (tiers.<t>.effort, else its built-in; medium's sends nothing). A
 // value that is no scale value (default, a child's provider level) as it
 // is.
-func (r RoleResolver) mainLevel(p ModelProfile, v string) string {
+func (r RoleResolver) mainLevel(p RoleModel, v string) string {
 	if !isScaleValue(v) {
 		return v
 	}
@@ -233,7 +233,7 @@ func (r RoleResolver) mainLevel(p ModelProfile, v string) string {
 
 // mainLevel is mainLevel on this harness's session model.
 func (h *Harness) mainLevel(v string) string {
-	return h.resolver(context.Background()).mainLevel(h.sessionProfile(), v)
+	return h.resolver(context.Background()).mainLevel(h.sessionRoleModel(), v)
 }
 
 // mainModelTier is the tier main's model came from (cmd/dun: no model of
@@ -251,7 +251,7 @@ func (h *Harness) mainModelTier() string {
 func (h *Harness) scaleWords(v string) string {
 	tier, frac, _ := parseScale(v)
 	lvl := h.mainLevel(v)
-	if c := efforts.Clamp(h.sessionProfile(), lvl); c.Effective != "" {
+	if c := efforts.Clamp(h.sessionRoleModel(), lvl); c.Effective != "" {
 		lvl = c.Effective
 	}
 	w := "tier " + tier

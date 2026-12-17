@@ -114,17 +114,17 @@ func TestResolve_Precedence(t *testing.T) {
 // lowest is none on a model that can turn thinking off, and the lowest level
 // it takes, with agentkit's reason, on one that cannot.
 func TestClamp_Lowest(t *testing.T) {
-	normal := ProfileOf("", "m", llm.NewClient("http://x.test/v1", "", "m"), 0)
+	normal := RoleModelOf("", "m", llm.NewClient("http://x.test/v1", "", "m"), 0)
 	if eff, why := clampEffort(normal, EffortLowest); eff != EffortOff || why != "" {
 		t.Errorf("normal model: %q %q", eff, why)
 	}
-	only := ProfileOf("", "g", thinkingOnlyClient("g"), 0)
+	only := RoleModelOf("", "g", thinkingOnlyClient("g"), 0)
 	eff, why := clampEffort(only, EffortLowest)
 	if eff != EffortMinimal || !strings.HasPrefix(why, "minimal (none not supported") {
 		t.Errorf("thinking-only: %q %q", eff, why)
 	}
 	if !only.ThinkingOnly || !strings.Contains(only.ThinkingOnlyWhy, "thinking_only=true") {
-		t.Errorf("profile %+v", only)
+		t.Errorf("role model %+v", only)
 	}
 	// The fold's request on each.
 	o := &llm.ChatOpts{}
@@ -221,7 +221,7 @@ func TestSideRunner_EffortClampedToTheTier(t *testing.T) {
 
 // A child on a tier is clamped to the tier's model, and a tier whose model
 // takes no tool calls is the child default, with the note.
-func TestSubAgent_TierProfile(t *testing.T) {
+func TestSubAgent_TierRoleModel(t *testing.T) {
 	var asked []askedFor
 	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("done"), textRound("done")}}, &asked)
 	only := capsRunner{scriptRunner: &scriptRunner{rounds: []roundFn{textRound("done")}}, client: thinkingOnlyClient("small")}

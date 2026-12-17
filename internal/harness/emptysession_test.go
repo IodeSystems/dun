@@ -18,7 +18,7 @@ func newEmptySession(t *testing.T, ws, id string) string {
 	file := SessionFile(ws, id)
 	for p, body := range map[string]string{
 		file:                  "",
-		MetaFile(ws, id):      `{"profile":"default","lean":true}`,
+		MetaFile(ws, id):      `{"profile":"vanilla"}`,
 		HarnessInfoFile(file): `{}`,
 		TimingsPath(file):     `{"scope":"startup"}` + "\n",
 		filepath.Join(dir, id+".plan", "plan.md"): "<!-- One section per step -->\n",

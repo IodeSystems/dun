@@ -41,8 +41,9 @@ const (
 
 // mcpBinding is one session's MCP secret.
 type mcpBinding struct {
-	agent string
-	sid   string // "" until session/new answers
+	agent   string
+	sid     string // "" until session/new answers
+	profile string // the session's work-style profile (workstyle.go)
 }
 
 func newSecret() string {
@@ -111,7 +112,7 @@ func (a *Agent) offerBrowser(m msg, sid string) (msg, string) {
 	}
 	out["params"], _ = json.Marshal(params)
 	h.mu.Lock()
-	h.mcp[secret] = &mcpBinding{agent: a.Name, sid: sid}
+	h.mcp[secret] = &mcpBinding{agent: a.Name, sid: sid, profile: a.profileFor(sid, m)}
 	h.mu.Unlock()
 	return a.offerSys(a.offerMsg(out, secret), secret, sid), secret // msg.go, sysmcp.go
 }

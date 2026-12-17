@@ -1,7 +1,7 @@
 package acpgw
 
 // Video: a window's page as encoded video, for desks that decode it
-// (WebCodecs), instead of the screencast's JPEGs. Only in a profile's
+// (WebCodecs), instead of the screencast's JPEGs. Only in a named browser's
 // browser running full Chrome: the gateway loads an extension of its own
 // there (captureext/, embedded; over the CDP pipe, Extensions.loadUnpacked)
 // and allowlists it (--allowlisted-extension-id), so chrome.tabCapture
@@ -352,7 +352,7 @@ func (w *bwin) videoChunk(body []byte) {
 	}
 }
 
-// capturer is a profile browser's capture page and its WebSocket to this
+// capturer is a named browser's capture page and its WebSocket to this
 // gateway.
 type capturer struct {
 	h      *browserHub
@@ -439,7 +439,7 @@ func (c *capturer) close() {
 	c.h.mu.Unlock()
 }
 
-// loadCapture loads the capture extension into a profile's browser: full
+// loadCapture loads the capture extension into a named browser's browser: full
 // Chrome (a headless shell has no extensions), on a gateway that knows its
 // own URL (the extension's page connects back to it).
 func (h *browserHub) loadCapture(ctx context.Context, p *browserProc) {
@@ -458,11 +458,11 @@ func (h *browserHub) loadCapture(ctx context.Context, p *browserProc) {
 		ID string `json:"id"`
 	}
 	if err := p.conn.call(ctx, "", "Extensions.loadUnpacked", map[string]any{"path": dir}, &r); err != nil {
-		h.logf("dun-acp: profile %s: no video (the capture extension did not load: %v)", p.profile, err)
+		h.logf("dun-acp: browser %s: no video (the capture extension did not load: %v)", p.named, err)
 		return
 	}
 	if r.ID != captureExtID {
-		h.logf("dun-acp: profile %s: no video (the capture extension loaded as %s, not %s)", p.profile, r.ID, captureExtID)
+		h.logf("dun-acp: browser %s: no video (the capture extension loaded as %s, not %s)", p.named, r.ID, captureExtID)
 		return
 	}
 	p.ext = true

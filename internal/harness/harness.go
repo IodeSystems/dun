@@ -25,13 +25,13 @@ import (
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/bgwork"
 	"github.com/iodesystems/dun/internal/dunconfig"
-	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/memory"
 	"github.com/iodesystems/dun/internal/modelperm"
 	"github.com/iodesystems/dun/internal/oauth"
 	"github.com/iodesystems/dun/internal/procstat"
 	"github.com/iodesystems/dun/internal/raglit"
+	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/internal/spendmeter"
 	"github.com/iodesystems/dun/internal/tokenmeter"
 	"github.com/iodesystems/dun/proto"
@@ -77,10 +77,10 @@ type Config struct {
 	// request this harness sends asks of the provider. cmd/dun builds
 	// Client with it; a child's is its parent's or stricter.
 	DataPolicy llm.DataPolicy
-	// BoxProfile is the session's isolation profile (boxprofile.go): one of
+	// Sandbox is the session's sandbox (sandbox.go): one of
 	// agentkit's, by its stamp; zero: none. A child's is its parent's or
 	// stricter, never looser.
-	BoxProfile isoprofile.Stamp
+	Sandbox sandbox.Stamp
 	// ClientForPolicy is ClientFor under a data policy: the client carries
 	// p on every request. nil: ClientFor, the clients of the session's
 	// policy (which a child stricter than its parent cannot use).
@@ -232,6 +232,10 @@ type Config struct {
 	// OnSkillNote tells the person a worn skill was put on or taken off
 	// (skillwear.go): a line for the transcript.
 	OnSkillNote func(msg string)
+	// Profile is the session's work-style profile (profiles.go,
+	// internal/workstyle), fixed when it started: its section is in the
+	// system prompt. "" is vanilla.
+	Profile string
 	// SystemNote is appended to the system prompt: what this run's caller
 	// expects (dun -p "task": an answer after a delimiter, answer.go).
 	SystemNote string
@@ -684,8 +688,8 @@ type Harness struct {
 	// effortHere: the person set /effort in this session (SetEffort); dun's
 	// step effort does not apply then (effortctl.go).
 	effortHere atomic.Bool
-	// windows caches the windows of other clients' models (runnerProfile,
-	// profile.go): provider+model to tokens, 0 unknown.
+	// windows caches the windows of other clients' models (runnerRoleModel,
+	// rolemodel.go): provider+model to tokens, 0 unknown.
 	windows sync.Map
 	// windowSrc is where the window in force came from (window.go).
 	windowSrc string

@@ -22,7 +22,7 @@ func emptyFiles(t *testing.T, ws, id string) []string {
 	file := harness.SessionFile(ws, id)
 	files := map[string]string{
 		file:                          "",
-		harness.MetaFile(ws, id):      `{"profile":"default","lean":true}`,
+		harness.MetaFile(ws, id):      `{"profile":"vanilla"}`,
 		harness.HarnessInfoFile(file): `{}`,
 		harness.TimingsPath(file):     `{"scope":"startup"}` + "\n",
 		strings.TrimSuffix(file, ".jsonl") + ".plan/plan.md": "<!-- One section per step -->\n",

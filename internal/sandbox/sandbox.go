@@ -1,18 +1,19 @@
-// Package isoprofile is a session's isolation profile as dun carries it
-// (aw4 i_1m9zsm0bh0bznfmgm0s9qp; docs/dun-acp.md "Isolation profiles"):
-// one of agentkit's profiles (isolation.ProfileNames: open, loose,
+// Package sandbox is a session's sandbox as dun carries it
+// (aw4 i_1m9zsm0bh0bznfmgm0s9qp; docs/dun-acp.md "Sandboxes"):
+// one of agentkit's isolation profiles (isolation.ProfileNames: open, loose,
 // balanced, secure, paranoid), named exactly by its stamp (name, revision,
-// content hash: isolation.LookupProfile). dun defines no profile of its
+// content hash: isolation.LookupProfile). dun calls it a sandbox ("profile"
+// is the work-style profile, harness/profiles.go) and defines none of its
 // own. This package is dun's side of it: reading a ref, comparing two
-// profiles (agentkit's CompareProfiles, by their content: a loosening is
+// sandboxes (agentkit's CompareProfiles, by their content: a loosening is
 // what one allows that the other denies, on any dimension), the minimum a
 // system and a host set (both apply), and the system settings that hold
 // the minimums and the person's confirmations of a loosening. agentkit's
-// ladder (ProfileNames) is kept only to order profiles for display.
+// ladder (ProfileNames) is kept only to order sandboxes for display.
 //
-// None is the absence of a profile (agentkit: "a Spec that names no
+// None is the absence of a sandbox (agentkit: "a Spec that names no
 // profile behaves exactly as it did before profiles existed"): below open.
-package isoprofile
+package sandbox
 
 import (
 	"encoding/json"
@@ -24,22 +25,22 @@ import (
 	"github.com/iodesystems/agentkit/isolation"
 )
 
-// Stamp names a profile exactly: agentkit's. The zero Stamp is None.
+// Stamp names a sandbox exactly: agentkit's. The zero Stamp is None.
 type Stamp = isolation.ProfileStamp
 
 // NoneName is how None is spelled where a value is needed (an ACP choice,
-// a select): no profile.
+// a select): no sandbox.
 const NoneName = "none"
 
-// None is no profile.
+// None is no sandbox.
 var None = Stamp{}
 
-// IsNone reports whether s names no profile.
+// IsNone reports whether s names no sandbox.
 func IsNone(s Stamp) bool { return s.Name == "" }
 
-// IsRef reports whether ref names one of agentkit's profiles ("secure",
-// "balanced@v0.50"): what tells a box profile from the engine's tool
-// profile (default, lean) on --profile.
+// IsRef reports whether ref names one of agentkit's sandboxes ("secure",
+// "balanced@v0.50"): what tells a sandbox from the work-style profile
+// (vanilla, task-driver) on --profile, the sandbox's flag before 2026-12-17.
 func IsRef(ref string) bool {
 	name, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(ref)), "@")
 	return slices.Contains(isolation.ProfileNames, name)
@@ -71,7 +72,7 @@ func Name(s Stamp) string {
 	return s.Name
 }
 
-// Verify checks that s is a profile this release resolves to the same
+// Verify checks that s is a sandbox this release resolves to the same
 // tables (agentkit's VerifyStamp: its revision is known here and its hash
 // is that revision's; *isolation.ProfileRefError or
 // *isolation.ProfileHashError otherwise). A stamp saved by another
@@ -88,15 +89,15 @@ func Verify(s Stamp) error {
 // CompareProfiles, by the profiles' content at their revisions (so a
 // revision that changed nothing is the same, and one that allows a thing
 // its predecessor denied is a loosening). None is agentkit's zero stamp,
-// no profile, the loosest: moving from it loosens nothing, moving to it
-// loosens what the old profile denied (from open: only what a profiled box
+// no sandbox, the loosest: moving from it loosens nothing, moving to it
+// loosens what the old sandbox denied (from open: only what a sandboxed box
 // always carries). A stamp this release cannot verify, or a partly set
 // one, is an error.
 func Compare(from, to Stamp) (isolation.ProfileComparison, error) {
 	return isolation.CompareProfiles(from, to)
 }
 
-// Loosens reports whether moving from one profile to another loosens it on
+// Loosens reports whether moving from one sandbox to another loosens it on
 // any dimension (Compare's Loosens): it is asked of the person. A stamp
 // this release cannot compare is a loosening: asked, never assumed safe.
 func Loosens(from, to Stamp) bool {
@@ -104,7 +105,7 @@ func Loosens(from, to Stamp) bool {
 	return err != nil || c.Loosens
 }
 
-// Widens is the dimensions moving from one profile to another loosens
+// Widens is the dimensions moving from one sandbox to another loosens
 // (Compare's LoosenedDimensions), for the words of a confirmation and its
 // record; nil for a stamp this release cannot compare.
 func Widens(from, to Stamp) []string {
@@ -122,7 +123,7 @@ func Below(p, min Stamp) bool { return !IsNone(min) && Loosens(min, p) }
 
 // rank is s's place on agentkit's ladder (isolation.ProfileNames, weakest
 // first), then its revision (agentkit's list, oldest first); None is
-// first. An ordering for display and for picking one of two profiles
+// first. An ordering for display and for picking one of two sandboxes
 // whose content neither loosens nor settles: never what decides a
 // loosening.
 func rank(s Stamp) (int, int) {
@@ -156,8 +157,8 @@ func Stricter(a, b Stamp) Stamp {
 	return a
 }
 
-// Profiles is every profile of this release's revision, weakest first.
-func Profiles() []Stamp {
+// All is every sandbox of this release's revision, weakest first.
+func All() []Stamp {
 	out := make([]Stamp, 0, len(isolation.ProfileNames))
 	for _, n := range isolation.ProfileNames {
 		if s, err := isolation.LookupProfile(n); err == nil {
@@ -172,10 +173,22 @@ func Profiles() []Stamp {
 const (
 	// SystemSubject holds the system's minimum: a Stamp in JSON; empty
 	// (or None) is none.
-	SystemSubject = "profile.minimum"
-	hostPrefix    = "profile.minimum."
-	loosenPrefix  = "profile.loosen."
+	SystemSubject = "sandbox.minimum"
+	hostPrefix    = "sandbox.minimum."
+	loosenPrefix  = "sandbox.loosen."
+	// The subjects' names before 2026-12-17, read when the new one has no
+	// value. Deprecated: a change is made to the new subject.
+	oldSystemSubject = "profile.minimum"
+	oldHostPrefix    = "profile.minimum."
 )
+
+// setting is settings[subject], else settings[old] when subject has none.
+func setting(settings map[string][]byte, subject, old string) []byte {
+	if v, ok := settings[subject]; ok {
+		return v
+	}
+	return settings[old]
+}
 
 // HostSubject holds host's minimum (hostID: acpsys.HostID of its signing
 // key; its first 16 hex, as trust's subjects).
@@ -202,7 +215,7 @@ func ReadSetting(v []byte) (Stamp, error) {
 	}
 	var s Stamp
 	if err := json.Unmarshal(v, &s); err != nil {
-		return None, fmt.Errorf("profile setting: %w", err)
+		return None, fmt.Errorf("sandbox setting: %w", err)
 	}
 	if err := Verify(s); err != nil {
 		return None, err
@@ -223,7 +236,7 @@ type Minimum struct {
 // starts at.
 func (m Minimum) Effective() Stamp { return Stricter(m.System, m.Host) }
 
-// Breach is a minimum a profile is looser than, and the dimensions it
+// Breach is a minimum a sandbox is looser than, and the dimensions it
 // loosens past it: the shape of agentkit's ProfileFloorBreach, which these
 // minimums become when exec runs in boxes (HostPolicy.MinimumProfiles).
 type Breach struct {
@@ -270,10 +283,10 @@ func MinimumOf(settings map[string][]byte, hostID string) Minimum {
 	var m Minimum
 	var errs []string
 	var err error
-	if m.System, err = ReadSetting(settings[SystemSubject]); err != nil {
+	if m.System, err = ReadSetting(setting(settings, SystemSubject, oldSystemSubject)); err != nil {
 		errs = append(errs, "the system's: "+err.Error())
 	}
-	if m.Host, err = ReadSetting(settings[HostSubject(hostID)]); err != nil {
+	if m.Host, err = ReadSetting(setting(settings, HostSubject(hostID), oldHostPrefix+short(hostID))); err != nil {
 		errs = append(errs, "this host's: "+err.Error())
 	}
 	m.Err = strings.Join(errs, "; ")
@@ -281,18 +294,31 @@ func MinimumOf(settings map[string][]byte, hostID string) Minimum {
 }
 
 // Loosening is a confirmation's value: the person's word that one session
-// (or one session about to start: Session "") may run at Profile, below
+// (or one session about to start: Session "") may run at Sandbox, below
 // the minimum or wider than it was. Request is the desk's nonce, used
 // once.
 type Loosening struct {
 	Request string `json:"request"`
 	Agent   string `json:"agent,omitempty"`
 	Session string `json:"session,omitempty"` // "" a new session
-	Profile string `json:"profile"`           // Ref, or "" for None
-	Hash    string `json:"hash,omitempty"`
-	From    string `json:"from,omitempty"` // the session's profile, mid-session
+	Sandbox string `json:"sandbox"`           // Ref, or "" for None
+	// OldSandbox is the field's name before 2026-12-17 ("profile"), read
+	// when Sandbox is not set (Normal). Deprecated: write sandbox.
+	OldSandbox string `json:"profile,omitempty"`
+	Hash       string `json:"hash,omitempty"`
+	From       string `json:"from,omitempty"` // the session's sandbox, mid-session
+
 	Minimum string `json:"minimum,omitempty"`
 	Summary string `json:"summary,omitempty"`
+}
+
+// Normal is l with OldSandbox read into Sandbox when Sandbox is unset.
+func (l Loosening) Normal() Loosening {
+	if l.Sandbox == "" {
+		l.Sandbox = l.OldSandbox
+	}
+	l.OldSandbox = ""
+	return l
 }
 
 // ErrNeedsConfirmation is a loosening asked without the person's

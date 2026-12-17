@@ -1,4 +1,4 @@
-package isoprofile
+package sandbox
 
 import (
 	"encoding/json"
@@ -27,18 +27,18 @@ func TestLookupIsAgentkitsStamp(t *testing.T) {
 		t.Fatalf("Lookup(Secure) = %+v, want %+v", s, want)
 	}
 	if !IsNone(must(t, "none")) || !IsNone(must(t, "")) {
-		t.Fatal("none and \"\" are no profile")
+		t.Fatal("none and \"\" are no sandbox")
 	}
 	if _, err := Lookup("strict"); err == nil {
-		t.Fatal("a name agentkit has not is refused: dun invents no profile")
+		t.Fatal("a name agentkit has not is refused: dun invents no sandbox")
 	}
 	if !IsRef("balanced@v0.50") || IsRef("default") || IsRef("lean") {
-		t.Fatal("IsRef tells a box profile from the tool profile")
+		t.Fatal("IsRef tells a sandbox from the work-style profile")
 	}
 }
 
 // A loosening is agentkit's CompareProfiles, by content: what the new
-// profile allows that the old denies, on any dimension. None (no profile)
+// sandbox allows that the old denies, on any dimension. None (no sandbox)
 // denies nothing.
 func TestALooseningIsByContent(t *testing.T) {
 	open, bal, sec := must(t, "open"), must(t, "balanced"), must(t, "secure")
@@ -63,7 +63,7 @@ func TestALooseningIsByContent(t *testing.T) {
 	if w := Widens(bal, sec); len(w) != 0 {
 		t.Fatalf("a tightening widens nothing: %v", w)
 	}
-	// No profile: from balanced up it widens every dimension; from open
+	// No sandbox: from balanced up it widens every dimension; from open
 	// only what a profiled box always carries (agentkit, by content).
 	if w := Widens(bal, None); !slices.Equal(w, isolation.ProfileDimensions) {
 		t.Fatalf("balanced to none widens every dimension: %v", w)
@@ -111,8 +111,15 @@ func TestMinimumIsTheStricterAndFailsClosed(t *testing.T) {
 	if !m.Needs(bal) || m.Needs(sec) || m.Needs(must(t, "paranoid")) {
 		t.Fatal("below the minimum needs a confirmation; at or above does not")
 	}
-	if HostSubject(host) != "profile.minimum.0123456789abcdef" {
+	if HostSubject(host) != "sandbox.minimum.0123456789abcdef" {
 		t.Fatal(HostSubject(host))
+	}
+	// The subjects before 2026-12-17 are read when the new ones have no value.
+	if old := MinimumOf(map[string][]byte{"profile.minimum": enc(bal), "profile.minimum.0123456789abcdef": enc(sec)}, host); old.Effective() != sec || old.System != bal {
+		t.Fatalf("the old subjects: %+v", old)
+	}
+	if both := MinimumOf(map[string][]byte{SystemSubject: nil, "profile.minimum": enc(sec)}, host); !IsNone(both.System) {
+		t.Fatalf("the new subject, set (to none), wins over the old: %+v", both)
 	}
 	forged := bal
 	forged.Hash = "0000000000000000"
@@ -127,7 +134,7 @@ func TestMinimumIsTheStricterAndFailsClosed(t *testing.T) {
 
 func TestConfirmedInChecksWhatWasApproved(t *testing.T) {
 	dev, host := []byte("device-key"), []byte("host-key")
-	l := Loosening{Request: "r1", Agent: "dun", Profile: "open@v0.51", Hash: must(t, "open").Hash}
+	l := Loosening{Request: "r1", Agent: "dun", Sandbox: "open@v0.51", Hash: must(t, "open").Hash}
 	val, _ := json.Marshal(l)
 	subj := LoosenSubject("abcdef0123456789ff")
 	entry := acpsys.Change{Op: acpsys.OpSet, Subject: subj, Value: val, By: dev, At: 7,
@@ -140,9 +147,16 @@ func TestConfirmedInChecksWhatWasApproved(t *testing.T) {
 		t.Fatalf("ConfirmedIn = %+v %v", c, ok)
 	}
 	other := l
-	other.Profile = "loose@v0.51"
+	other.Sandbox = "loose@v0.51"
 	if _, ok := ConfirmedIn(log, st, subj, other); ok {
-		t.Fatal("a confirmation of one profile is not one of another")
+		t.Fatal("a confirmation of one sandbox is not one of another")
+	}
+	// A desk before 2026-12-17 wrote the field as "profile".
+	oldVal, _ := json.Marshal(map[string]string{"request": "r1", "agent": "dun", "profile": l.Sandbox, "hash": l.Hash})
+	oldEntry := entry
+	oldEntry.Value = oldVal
+	if _, ok := ConfirmedIn(&acpsys.LogCopy{Entries: []acpsys.Change{oldEntry}}, st, subj, l); !ok {
+		t.Fatal("a confirmation's old profile field is read as its sandbox")
 	}
 	other = l
 	other.Session = "s2"
