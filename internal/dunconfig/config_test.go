@@ -111,6 +111,34 @@ func TestBlessOp(t *testing.T) {
 	}
 }
 
+// An ACP agent other than dun is blessed by its id, as a model is
+// (blessed_agents); unbless takes it back.
+func TestBlessAgentOp(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	if msg, err := ApplyProviderOp(ProviderOp{Op: "bless", Agent: "claude-agent-acp.local-bin"}); err != nil || !strings.Contains(msg, "blessed") {
+		t.Fatalf("bless an agent: %q %v", msg, err)
+	}
+	c := LoadConfig()
+	if !c.AgentBlessed("claude-agent-acp.local-bin") || c.AgentBlessed("codex-acp.local-bin") || c.AgentBlessed("") {
+		t.Fatalf("blessed agents: %+v", c.BlessedAgents)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "bless", Agent: "claude-agent-acp.local-bin"}); err != nil || len(LoadConfig().BlessedAgents) != 1 {
+		t.Fatalf("blessing again keeps one: %v %+v", err, LoadConfig().BlessedAgents)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "unbless", Agent: "claude-agent-acp.local-bin"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := LoadConfig(); c.AgentBlessed("claude-agent-acp.local-bin") || c.BlessedAgents != nil {
+		t.Fatalf("unblessed: %+v", c.BlessedAgents)
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "bless", Agent: "a b"}); err == nil {
+		t.Fatal("an agent id is one word")
+	}
+	if _, err := ApplyProviderOp(ProviderOp{Op: "bless", Name: "oa", Agent: "x"}); err == nil {
+		t.Fatal("a provider and an agent at once")
+	}
+}
+
 // A config saved with the old account_zdr reads as blessed, and is saved
 // as blessed (the old key is read, not written).
 func TestAccountZDRFoldsIntoBlessed(t *testing.T) {

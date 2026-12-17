@@ -87,6 +87,10 @@ type Agent struct {
 	// profiles checks sessions' isolation profiles against the minimum
 	// (profiles.go); nil: no gate.
 	profiles *profileGate
+	// blessed says whether the person blessed this agent for starting
+	// without zero data retention, when it is not dun (externalagent.go);
+	// nil: no check.
+	blessed func(id string) bool
 
 	mu sync.Mutex
 	// gone: no longer found on the host (agents.go): its live sessions run
@@ -877,6 +881,9 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		m = s.toAgentSid(m)
 		p = s.proc
 	} else if method == "session/new" && !a.shared() {
+		if !a.gateAgentData(c, m) { // externalagent.go
+			return
+		}
 		m, conf, ok := a.gateProfile(c, m, nil) // profiles.go
 		if ok {
 			a.newSession(c, m, conf)
@@ -884,6 +891,9 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		return
 	} else {
 		if method == "session/new" {
+			if !a.gateAgentData(c, m) { // externalagent.go
+				return
+			}
 			var ok bool
 			if m, loosened, ok = a.gateProfile(c, m, nil); !ok {
 				return

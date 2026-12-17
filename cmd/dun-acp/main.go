@@ -25,6 +25,7 @@ import (
 	"github.com/iodesystems/dun/internal/acpgw"
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/bugreport"
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/hostlink"
 	"github.com/iodesystems/dun/internal/pairing"
 	"github.com/iodesystems/dun/internal/relay"
@@ -344,6 +345,9 @@ func serve(dir string, args []string) error {
 	// folds the log again on each change.
 	sysHost.OnLogChange(func() { s.SystemChanged(ctx) })
 	s.EnableProfiles(sysHost, sysHost.Keys.SignPub()) // the isolation profiles' minimum (acpgw/profiles.go)
+	// An agent other than dun starts as a pick without ZDR, unless the
+	// person blessed it (acpgw/externalagent.go; dun's blessed_agents).
+	s.EnableAgentData(func(id string) bool { return dunconfig.LoadConfig().AgentBlessed(id) })
 	if err := enableTrust(ctx, dir, s, sysHost); err != nil {
 		log.Printf("dun-acp: trust: %v (the host's privileged steps are off)", err)
 	}
