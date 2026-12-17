@@ -178,6 +178,9 @@ the index protocol, and what a start adds to its argv: the start path
   fleet per root.
 - raglit: `shared`. `raglit serve` is a thin per-session client of the one
   per-user raglit daemon, which holds every project's index.
+- structure: `session`. `dun mcp structure` (docs/structure-mcp.md) from
+  dun's own binary, with the session's plan file (`StartHost.PlanFile`),
+  whose edits it checks.
 
 Any mode may take any instance. With no dund (a test, a bare `dun
 --engine`), `shared` acts as `session`.

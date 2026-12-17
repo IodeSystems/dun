@@ -747,6 +747,9 @@ func (sh startHost) LSPSwitches() []string {
 	return sh.h.codeLSPArgs()
 }
 
+// PlanFile is the session's plan file (the root's, planfile.go).
+func (sh startHost) PlanFile() string { return sh.h.planPath() }
+
 // waitServerTools blocks until the named server has reported at least one tool,
 // its discovery has failed, or timeout. Discovery is async — StartServer
 // returning nil only means the handshake worked.

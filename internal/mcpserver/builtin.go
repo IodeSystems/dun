@@ -1,9 +1,12 @@
 package mcpserver
 
-import "sync"
+import (
+	"os"
+	"sync"
+)
 
 // Built-in servers (MG, built-in registration): dun's own MCP servers,
-// poly-lsp and raglit, are each one Builtin registered in one table
+// poly-lsp, raglit and structure, are each one Builtin registered in one table
 // (builtins). Whatever dun does differently for a built-in it asks the
 // Builtin: its fixed instance (scope.go, the /mcp table), its server for a
 // workspace (DefaultServers), whether a start probes its binary for the
@@ -37,6 +40,8 @@ type StartHost interface {
 	// binary about to start does not take them or no scope switches a
 	// language.
 	LSPSwitches() []string
+	// PlanFile is the session's plan file ($DUN_PLAN), "" for none.
+	PlanFile() string
 }
 
 var (
@@ -47,6 +52,7 @@ var (
 func init() {
 	RegisterBuiltin(polyLSP{})
 	RegisterBuiltin(raglitServer{})
+	RegisterBuiltin(structureServer{})
 }
 
 // RegisterBuiltin adds b to the built-ins, or replaces the one of its id.
@@ -161,4 +167,44 @@ func (raglitServer) Instance() (string, string) {
 
 func (raglitServer) Server(workspace, raglitHome string) Server {
 	return bundledServerFor(ServerDocs, workspace, raglitHome)
+}
+
+// ServerStructure is `dun mcp structure`: Markdown, JSON, YAML and TOML
+// files by address (internal/structdoc, docs/structure-mcp.md).
+const ServerStructure = "structure"
+
+// structureServer is dun's own `dun mcp structure`, rooted at the
+// workspace. Like the other built-ins it is off until switched on (/mcp on
+// structure, or auto for a project).
+type structureServer struct{}
+
+func (structureServer) ID() string { return ServerStructure }
+
+// Instance: each session's own, since it checks edits of that session's
+// plan file.
+func (structureServer) Instance() (string, string) {
+	return InstanceSession, "it checks edits of its session's plan file"
+}
+
+func (structureServer) Server(workspace, _ string) Server {
+	return Server{ID: ServerStructure, Command: dunExecutable(), Args: []string{"mcp", "structure", "--root", workspace},
+		Description: "Markdown, JSON, YAML and TOML files by address: outline, read and edit one node"}
+}
+
+func (structureServer) ProbesIndex() bool { return false }
+
+// StartArgs: the session's plan file, whose edits plansvc checks.
+func (structureServer) StartArgs(host StartHost) []string {
+	if p := host.PlanFile(); p != "" {
+		return []string{"--plan", p}
+	}
+	return nil
+}
+
+// dunExecutable is this dun's binary, "dun" (on PATH) when it cannot say.
+func dunExecutable() string {
+	if exe, err := os.Executable(); err == nil {
+		return exe
+	}
+	return "dun"
 }

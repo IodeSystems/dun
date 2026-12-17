@@ -58,6 +58,29 @@ func TestBuiltin_StartGoesThroughInterface(t *testing.T) {
 	}
 }
 
+// The structure built-in (dun mcp structure) starts with the session's
+// plan file, whose edits it checks (structureServer.StartArgs).
+func TestBuiltin_StructureStartsWithThePlanFile(t *testing.T) {
+	testHome(t)
+	ws := t.TempDir()
+	cmd, log := fakeBin(t, "dun", "poly-lsp", fakeIndexEnv+"=ready") // =ready: it logs its args
+	ctx := context.Background()
+	h, err := Start(ctx, Config{Workspace: ws, Client: &scriptRunner{},
+		Servers: []mcpserver.Server{{ID: mcpserver.ServerStructure, Command: cmd, Args: []string{"mcp", "structure", "--root", ws}, Autostart: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	h.WaitServers(ctx)
+	a := argLines(log)
+	if len(a) != 1 || !strings.HasSuffix(a[0], "mcp structure --root "+ws+" --plan "+h.planPath()) {
+		t.Fatalf("spawns: %q", a)
+	}
+	if got := (startHost{h: h}).PlanFile(); got != h.planPath() {
+		t.Errorf("PlanFile %q", got)
+	}
+}
+
 // The start path compares no server ids: what it does differently for a
 // built-in it asks the built-in interface (mcpserver/builtin.go). A ratchet
 // on the source: no `.ID ==` / `!=`, and no built-in id or id-keyed

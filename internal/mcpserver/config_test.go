@@ -35,10 +35,13 @@ func TestLoadServers_DefaultsWithNoFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 {
-		t.Fatalf("want the 2 built-ins, got %d: %v", len(got), IDs(got))
+	if len(got) != 3 {
+		t.Fatalf("want the 3 built-ins, got %d: %v", len(got), IDs(got))
 	}
 	m := byID(got)
+	if st := m[ServerStructure]; st.Autostart || strings.Join(st.Args, " ") != "mcp structure --root /ws" {
+		t.Errorf("structure server: %+v", st)
+	}
 	if m["poly-lsp"].Command != "poly-lsp-mcp" {
 		t.Errorf("poly-lsp server: %+v", m["poly-lsp"])
 	}
@@ -69,7 +72,7 @@ func TestLoadServers_OverrideByIDKeepsSiblings(t *testing.T) {
 	if len(m["poly-lsp"].Args) == 0 {
 		t.Error("omitted args should INHERIT, not clear")
 	}
-	if len(got) != 2 {
+	if len(got) != 3 {
 		t.Errorf("siblings must survive an override: %v", IDs(got))
 	}
 }
@@ -83,8 +86,8 @@ func TestLoadServers_AddsProjectServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("want 3, got %v", IDs(got))
+	if len(got) != 4 {
+		t.Fatalf("want 4, got %v", IDs(got))
 	}
 	db := byID(got)["db"]
 	if db.Args[2] != "/ws" {
@@ -121,7 +124,7 @@ func TestLoadServers_Disable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 {
+	if len(got) != 2 {
 		t.Fatalf("docs should be gone: %v", IDs(got))
 	}
 	for _, s := range got {
@@ -141,7 +144,7 @@ func TestLoadServers_LocalCannotUndisable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(byID(got)) != 1 {
+	if len(byID(got)) != 2 {
 		t.Errorf("disabled must stay disabled: %v", IDs(got))
 	}
 }

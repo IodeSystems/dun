@@ -8983,3 +8983,36 @@ first host, and dun-acp hosts the same code next, for ACP agents.
   the person chooses: add to it, stop the plan, or keep going this once.
   A cost dun cannot see (a local model) never trips it; the desk says
   "spend unknown" so the person knows the budget does not hold there.
+
+## A structure server: documents by address (Carl 2026-12-17)
+
+aw4 i_1ma1798pv03ve20tzbw9c2. Carl: "I would love a structure mCP (sort of
+a light weight polylsp thing. We should support a few common formats of
+structured documents, markdown included)". docs/structure-mcp.md has the
+whole of it.
+
+- **File-scoped, no daemon, no index.** Each call reads and parses one
+  file; internal/structdoc imports no host. poly-lsp-mcp's daemon and
+  index are for code across a workspace; a document needs neither.
+- **poly-lsp-mcp's address shape**, `<file>#<path>`, and its Markdown
+  sections: segment.Sections cuts them (already in dun for the code
+  index), and heading names are normalized as segment makes them, so an
+  address from one works in the other. Quoted segments for names with
+  spaces or dots; a heading unique in the file stands alone.
+- **An edit is a splice, then a parse, then the validators, then an
+  atomic write.** Splicing keeps every byte outside the node, comments
+  and formatting included, which a decode-and-re-encode cannot (yaml.v3's
+  encoder re-flows a file). A result that does not parse, a validator's
+  problem, or a file changed since the read (or since the caller's base)
+  refuses the edit with the file unchanged.
+- **TOML is go-toml v2** (v2.4.3, already in the module graph at v2.2.2):
+  BurntSushi/toml gives no byte offsets; go-toml's `unstable` parser does.
+  It is marked unstable, so the version is pinned and the use is one file.
+- **The plan file's check is plansvc's** (DocValidator: planfile's format,
+  Validate against the store, Transitions, Stale), registered by the
+  server for the session's $DUN_PLAN. It is not the full ratchet: the
+  done-when of a step marked done in the text does not run, and fileGuard
+  stays in harness; docs/structure-mcp.md "The plan file" lists what
+  plansvc would need for a full diff check.
+- **Built in, off by default**, like poly-lsp and raglit: a fixed
+  `session` instance (it checks its session's plan file).
