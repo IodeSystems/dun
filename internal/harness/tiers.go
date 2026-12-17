@@ -93,7 +93,7 @@ func (h *Harness) sideRunnerRaw(kind string, fallback agent.LLMRunner) agent.LLM
 // A failure after the reply has started is the call's, as before.
 //
 // A window-sized side call (windowSideCalls) goes to the tier only when the
-// tier model's window, as its profile knows it, holds the input and the
+// tier model's window, as its role model knows it, holds the input and the
 // reply's cap; otherwise, or when the window is unknown, it runs on the
 // session's model, logged. The role's effort (fold's lowest) is clamped to
 // the tier model, not the session's: opts as the caller built them were
@@ -124,7 +124,7 @@ func inputTokens(msgs []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) in
 }
 
 func (r tierRetry) ChatStream(ctx context.Context, msgs []llm.Message, tools []llm.ToolDef, opts *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
-	p := r.h.runnerProfile(ctx, r.provider, r.model, r.tier)
+	p := r.h.runnerRoleModel(ctx, r.provider, r.model, r.tier)
 	if r.window {
 		need := inputTokens(msgs, tools, opts)
 		switch {

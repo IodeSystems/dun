@@ -8,7 +8,7 @@ import (
 // sends, and the one adapter between dun's level names and agentkit's
 // (v0.35.0: llm.Effort, Client.Effective, EffortSupport). The role resolver
 // (roles.go) asks efforts.Clamp what a role's wanted level is on its model's
-// profile (profile.go), and every request path writes the result with
+// role model (rolemodel.go), and every request path writes the result with
 // efforts.Apply. Nothing else in dun writes ChatOpts' thinking fields.
 //
 // dun's names are agentkit's, plus default (llm.EffortUnset: nothing sent),
@@ -28,10 +28,10 @@ type EffortChoice struct {
 	Wanted, Effective, Reason string
 }
 
-// effortPolicy clamps a wanted level to a profile, and writes a level on a
+// effortPolicy clamps a wanted level to a role model, and writes a level on a
 // request's options.
 type effortPolicy interface {
-	Clamp(p ModelProfile, wanted string) EffortChoice
+	Clamp(p RoleModel, wanted string) EffortChoice
 	Apply(opts *llm.ChatOpts, effective string)
 }
 
@@ -42,7 +42,7 @@ var efforts effortPolicy = agentkitEfforts{}
 // client) and sends ChatOpts.Effort.
 type agentkitEfforts struct{}
 
-func (agentkitEfforts) Clamp(p ModelProfile, wanted string) EffortChoice {
+func (agentkitEfforts) Clamp(p RoleModel, wanted string) EffortChoice {
 	eff, why := clampEffort(p, wanted)
 	return EffortChoice{Wanted: wanted, Effective: eff, Reason: why}
 }
@@ -66,9 +66,9 @@ func fromLLM(e llm.Effort) string {
 	return string(e)
 }
 
-// clampEffort is the level sent for wanted on a model with profile p, and
+// clampEffort is the level sent for wanted on a model with role model p, and
 // why it differs (agentkit's Reason, "minimal (none not supported: …)").
-func clampEffort(p ModelProfile, wanted string) (effective, reason string) {
+func clampEffort(p RoleModel, wanted string) (effective, reason string) {
 	switch wanted {
 	case "":
 		return "", ""

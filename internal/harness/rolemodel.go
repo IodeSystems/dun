@@ -8,8 +8,8 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 )
 
-// Model profiles (USER 2026-11-18, docs/decisions.md "Roles and model
-// profiles"): what dun knows of one provider+model, in one place, for the
+// Role models (USER 2026-11-18, docs/decisions.md "Roles and model
+// profiles"; "model profiles" until 2026-12-17): what dun knows of one provider+model, in one place, for the
 // role resolver (roles.go) to decide with. Nothing here asks the network on
 // its own but a tier's window, once; each field is read from what dun holds:
 //
@@ -29,16 +29,16 @@ import (
 // all: "true" or "false". dun's key, not agentkit's: nothing learns it yet.
 const CapToolsSupported = "tools.supported"
 
-// effortClient is what a profile asks of a model's client: agentkit's clamp.
+// effortClient is what a role model asks of a model's client: agentkit's clamp.
 type effortClient interface {
 	Capabilities() llm.Capabilities
 	Effective(llm.Effort) llm.EffortChoice
 	EffortSupport() []llm.EffortChoice
 }
 
-// ModelProfile is one provider+model as far as dun knows it. A zero field is
+// RoleModel is one provider+model as far as dun knows it. A zero field is
 // unknown, not "none".
-type ModelProfile struct {
+type RoleModel struct {
 	Provider, Model string
 	// ThinkingOnly: the model cannot turn thinking off. Why says which fact.
 	ThinkingOnly    bool
@@ -52,11 +52,11 @@ type ModelProfile struct {
 	client effortClient
 }
 
-// NoTools says the profile knows the model takes no tool calls.
-func (p ModelProfile) NoTools() bool { return p.Tools == "false" }
+// NoTools says the role model knows the model takes no tool calls.
+func (p RoleModel) NoTools() bool { return p.Tools == "false" }
 
 // effective is what the model's client sends for e.
-func (p ModelProfile) effective(e llm.Effort) llm.EffortChoice {
+func (p RoleModel) effective(e llm.Effort) llm.EffortChoice {
 	if p.client == nil {
 		return llm.EffortChoice{Wanted: e, Effective: e, Native: true}
 	}
@@ -65,7 +65,7 @@ func (p ModelProfile) effective(e llm.Effort) llm.EffortChoice {
 
 // Support is one choice per level (llm.Efforts), lowest first: a level whose
 // Effective is not its Wanted is unavailable, and Reason says why.
-func (p ModelProfile) Support() []llm.EffortChoice {
+func (p RoleModel) Support() []llm.EffortChoice {
 	if p.client == nil {
 		out := make([]llm.EffortChoice, len(llm.Efforts))
 		for i, e := range llm.Efforts {
@@ -76,10 +76,10 @@ func (p ModelProfile) Support() []llm.EffortChoice {
 	return p.client.EffortSupport()
 }
 
-// ProfileOf is provider+model's profile from its client r, with window the
+// RoleModelOf is provider+model's role model from its client r, with window the
 // window learned elsewhere (0: the record's limits.context).
-func ProfileOf(provider, model string, r agent.LLMRunner, window int) ModelProfile {
-	p := ModelProfile{Provider: provider, Model: model, Window: window}
+func RoleModelOf(provider, model string, r agent.LLMRunner, window int) RoleModel {
+	p := RoleModel{Provider: provider, Model: model, Window: window}
 	caps := capsOf(r)
 	if c, ok := r.(effortClient); ok {
 		p.client = c
@@ -108,20 +108,20 @@ func capsOf(r agent.LLMRunner) llm.Capabilities {
 	return llm.Capabilities{}
 }
 
-// sessionProfile is this harness's own model: its client and the window it
+// sessionRoleModel is this harness's own model: its client and the window it
 // learned.
-func (h *Harness) sessionProfile() ModelProfile {
+func (h *Harness) sessionRoleModel() RoleModel {
 	if h == nil {
-		return ModelProfile{}
+		return RoleModel{}
 	}
-	return ProfileOf(h.cfg.Provider, h.cfg.Endpoint.Model, untee(h.client), h.windowTokens())
+	return RoleModelOf(h.cfg.Provider, h.cfg.Endpoint.Model, untee(h.client), h.windowTokens())
 }
 
-// runnerProfile is a model another client talks to (a tier's, a child's):
+// runnerRoleModel is a model another client talks to (a tier's, a child's):
 // its record, and its window from the record or, once, from its model list
 // (ContextWindow; a short GET, cached for this harness's life).
-func (h *Harness) runnerProfile(ctx context.Context, provider, model string, r agent.LLMRunner) ModelProfile {
-	p := ProfileOf(provider, model, r, 0)
+func (h *Harness) runnerRoleModel(ctx context.Context, provider, model string, r agent.LLMRunner) RoleModel {
+	p := RoleModelOf(provider, model, r, 0)
 	if p.Window > 0 || h == nil {
 		return p
 	}
@@ -140,14 +140,14 @@ func (h *Harness) runnerProfile(ctx context.Context, provider, model string, r a
 	return p
 }
 
-// runProfile is the profile of the model a child runs on: the session's when
+// runRoleModel is the role model of the model a child runs on: the session's when
 // it runs on the parent's own client. No window is asked for: the child
 // learns its own.
-func (h *Harness) runProfile(run childRun) ModelProfile {
+func (h *Harness) runRoleModel(run childRun) RoleModel {
 	if run.model == "" || run.client == h.cfg.Client {
-		return h.sessionProfile()
+		return h.sessionRoleModel()
 	}
-	return ProfileOf(run.provider, run.model, run.client, 0)
+	return RoleModelOf(run.provider, run.model, run.client, 0)
 }
 
 // declareThinkingOnly records, on the session's client, that its model list

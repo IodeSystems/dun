@@ -834,7 +834,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		scaleFrac, effort = frac, ""
 	}
 	rr := h.resolver(ctx)
-	rr.Profile = nil // clamped below, to the model the child gets
+	rr.ModelOf = nil // clamped below, to the model the child gets
 	arg := RoleArg{Provider: provider, Model: model, Effort: effort}
 	role := rr.Resolve(ChildRole(tier), arg)
 	tierName := strings.TrimPrefix(role.Role, "child:")
@@ -856,7 +856,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		return nil, err
 	}
 	// A tier that cannot be served (its provider not logged in, no client
-	// for its model, a model the profile knows takes no tool calls) is the
+	// for its model, a model the role model knows takes no tool calls) is the
 	// child default for this spawn, said in the result (note): one bad tier
 	// must not stop every spawn.
 	note := role.Note
@@ -891,7 +891,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		case err != nil:
 			note = "tier " + role.Tier + " unavailable: " + err.Error()
 		case role.Tier != "" && run.fellBack == "":
-			if p := h.runProfile(run); p.NoTools() {
+			if p := h.runRoleModel(run); p.NoTools() {
 				note = "tier " + role.Tier + " unavailable: " + run.name() + " takes no tool calls (" + CapToolsSupported + "=false)"
 			}
 		}
@@ -938,7 +938,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// The effort, clamped to the model the child runs on (a tier's own, not
 	// the session's). Unset: the child loads the saved /effort level, as
 	// before roles; shown clamped to its model.
-	prof := h.runProfile(run)
+	prof := h.runRoleModel(run)
 	if scaleFrac >= 0 {
 		role.Effort.Wanted, role.EffortSource = scaleLevel(prof, scaleFrac), srcCall
 	}

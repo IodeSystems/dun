@@ -390,7 +390,7 @@ func (h *Harness) describeOne(ctx context.Context, instruction string, img llm.C
 	defer cancel()
 	v := h.cfg.Vision
 	opts := &llm.ChatOpts{MaxTokens: describeMaxTokens}
-	eff := efforts.Clamp(ProfileOf("", v.DescriberModel, v.Describer, 0), EffortLowest)
+	eff := efforts.Clamp(RoleModelOf("", v.DescriberModel, v.Describer, 0), EffortLowest)
 	efforts.Apply(opts, eff.Effective)
 	msgs := []llm.Message{{Role: "user", Parts: []llm.ContentPart{llm.TextPart(instruction), img}}}
 	r := sideGuard{inner: h.traced("vision", v.Describer), kind: "vision", h: h}

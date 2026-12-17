@@ -28,12 +28,12 @@ func TestScaleIndex(t *testing.T) {
 		}
 	}
 	// No client: the default ladder.
-	got := ScaleLevels(ModelProfile{})
+	got := ScaleLevels(RoleModel{})
 	want := []string{"none", "low", "low", "medium", "medium", "high", "high", "xhigh", "xhigh", "xhigh"}
 	if !slices.Equal(got, want) {
 		t.Errorf("default ladder: %v", got)
 	}
-	if r := ScaleRuns(ModelProfile{}); r != ".0 off · .1-.2 low · .3-.4 medium · .5-.6 high · .7-.9 xhigh" {
+	if r := ScaleRuns(RoleModel{}); r != ".0 off · .1-.2 low · .3-.4 medium · .5-.6 high · .7-.9 xhigh" {
 		t.Errorf("runs %q", r)
 	}
 	// The parent's own step, as a child's (USER 2026-12-01): the decimal
@@ -41,12 +41,12 @@ func TestScaleIndex(t *testing.T) {
 	// scale is left as it is.
 	for in, want := range map[string]string{"2.5": "high", "1.0": "none", "lowest": "none", "1.1": "low", "3.9": "xhigh", "highest": "xhigh",
 		"medium-low": "low", "low-low": "low", "2": "", "3": "", "low": "high", "high": "high", "high-high": "xhigh", "xhigh": "xhigh"} {
-		if got := (&Harness{}).stepLevel(ModelProfile{}, in); got != want {
+		if got := (&Harness{}).stepLevel(RoleModel{}, in); got != want {
 			t.Errorf("stepLevel(%q) = %q, want %q", in, got, want)
 		}
 	}
 	// A model that cannot turn thinking off: .0 is its lowest level, as .1.
-	only := ProfileOf("", "small", capsRunner{scriptRunner: &scriptRunner{}, client: thinkingOnlyClient("small")}, 0)
+	only := RoleModelOf("", "small", capsRunner{scriptRunner: &scriptRunner{}, client: thinkingOnlyClient("small")}, 0)
 	if l := ScaleLevels(only); l[0] == EffortOff || l[0] != l[1] {
 		t.Errorf("thinking-only ladder: %v", l)
 	}
@@ -60,10 +60,10 @@ func TestScaleIndex(t *testing.T) {
 		}
 	}
 	// A tier's default effort is the decimal on its model.
-	if got := tierLevel(ModelProfile{}, ".7"); got != "xhigh" {
+	if got := tierLevel(RoleModel{}, ".7"); got != "xhigh" {
 		t.Errorf("tier .7: %q", got)
 	}
-	if got := tierLevel(ModelProfile{}, EffortLowest); got != EffortLowest {
+	if got := tierLevel(RoleModel{}, EffortLowest); got != EffortLowest {
 		t.Errorf("built-in lowest: %q", got)
 	}
 }
@@ -77,7 +77,7 @@ func TestSpawn_ScaleEffort(t *testing.T) {
 	only := capsRunner{scriptRunner: &scriptRunner{rounds: []roundFn{textRound("done"), textRound("done")}}, client: thinkingOnlyClient("small")}
 	h.cfg.ClientFor = func(provider, model string) (ChildClient, error) { return ChildClient{Runner: only}, nil }
 	h.cfg.Tiers = []Tier{{Name: TierLow, Provider: "local", Model: "small"}}
-	ladder := scaleLadder(ProfileOf("local", "small", only, 0))
+	ladder := scaleLadder(RoleModelOf("local", "small", only, 0))
 	sa, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "1.9", "", "")
 	if err != nil {
 		t.Fatal(err)

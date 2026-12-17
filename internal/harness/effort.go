@@ -292,7 +292,7 @@ func (h *Harness) EffortPicker() []EffortPick {
 // its model now, and why it differs from the level the value names (the
 // main role's clamp).
 func (h *Harness) EffortSent() (effective, reason string) {
-	p := h.sessionProfile()
+	p := h.sessionRoleModel()
 	c := efforts.Clamp(p, h.resolver(context.Background()).mainLevel(p, h.Effort()))
 	return c.Effective, c.Reason
 }

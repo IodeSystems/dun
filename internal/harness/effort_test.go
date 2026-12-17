@@ -136,7 +136,7 @@ func TestZeroOffNotice(t *testing.T) {
 // and a provider level (a child's) as they are.
 func TestMainLevel(t *testing.T) {
 	r := RoleResolver{Cfg: Config{Tiers: []Tier{{Name: TierHigh, Model: "big", Effort: ".9"}}}}
-	p := ModelProfile{} // the default ladder: low medium high xhigh
+	p := RoleModel{} // the default ladder: low medium high xhigh
 	for in, want := range map[string]string{
 		"1.0": "none", "1.1": "low", "2.5": "high", "3.5": "high", "1.9": "xhigh", "2.3": "medium",
 		"3": "xhigh", "1": EffortLowest, "2": EffortDefault,

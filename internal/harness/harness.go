@@ -684,8 +684,8 @@ type Harness struct {
 	// effortHere: the person set /effort in this session (SetEffort); dun's
 	// step effort does not apply then (effortctl.go).
 	effortHere atomic.Bool
-	// windows caches the windows of other clients' models (runnerProfile,
-	// profile.go): provider+model to tokens, 0 unknown.
+	// windows caches the windows of other clients' models (runnerRoleModel,
+	// rolemodel.go): provider+model to tokens, 0 unknown.
 	windows sync.Map
 	// windowSrc is where the window in force came from (window.go).
 	windowSrc string

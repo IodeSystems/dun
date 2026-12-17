@@ -164,7 +164,7 @@ func (r *Harness) goPick(n *taskgraph.Node) goPick {
 	}
 	c := rr.Resolve(ChildRole(tier), RoleArg{Provider: prov, Model: model})
 	if frac >= 0 {
-		c.Effort.Wanted = scaleLevel(r.profileOf(ctx, c.Provider, c.Model), frac)
+		c.Effort.Wanted = scaleLevel(r.roleModelOf(ctx, c.Provider, c.Model), frac)
 	}
 	t := orStr(c.Tier, orStr(tier, "default"))
 	if c.Tier == "" && tier != "" {
