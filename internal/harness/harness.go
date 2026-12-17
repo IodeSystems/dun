@@ -478,10 +478,6 @@ type Harness struct {
 	// failure streak.
 	skill       skillState
 	skillStreak skillStreak
-	// fromLegacy: this Start moves the session from the legacy profile
-	// (legacyresume.go); legacyNote is the UI's line for it.
-	fromLegacy bool
-	legacyNote string
 	// recapsSince counts recaps applied since the last main round's stat.
 	recapsSince atomic.Int32
 	// cdLines counts cd-nudge lines asked for (execcd.go).
@@ -1278,7 +1274,6 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// before the first request (harnessinfo.go).
 	// The session's control socket and token (ctl.go), before exec's
 	// environment names them.
-	h.fromLegacy = h.parent == nil && legacyResumePending(h.cfg.SessionFile)
 	cfg.StartClock.Begin("tools: control socket")
 	if err := h.start(); err != nil {
 		if ownsMgr {
@@ -1332,15 +1327,10 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		return h, nil // a child does not have children: depth stays at 1
 	}
 	// Once, at start: which children came back, and how.
-	// A session moved from legacy says it in its own note (its wording
-	// names the legacy agent tool).
 	if note := h.restoredAgentsNote(h.restoreAgents()); note != "" {
-		if !h.fromLegacy {
-			h.Aside(note)
-		}
+		h.Aside(note)
 		h.agentsChanged()
 	}
-	h.resumeFromLegacy() // an old session's move to the default profile, once (legacyresume.go)
 	// What dun is in this session, for dun session <id> info (harnessinfo.go).
 	// Not on a goroutine: a write landing after the caller closed the session
 	// (a test's temp dir removed) fails its cleanup.

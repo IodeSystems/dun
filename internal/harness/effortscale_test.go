@@ -100,14 +100,3 @@ func TestSpawn_ScaleEffort(t *testing.T) {
 		}
 	}
 }
-
-// An old tier name is the new one's role.
-func TestChildRole_Alias(t *testing.T) {
-	rr := RoleResolver{Cfg: Config{DefaultTier: "fast"}}
-	if c := rr.Resolve("child:think", RoleArg{}); c.Role != "child:high" {
-		t.Errorf("child:think is %q", c.Role)
-	}
-	if c := rr.Resolve("child:", RoleArg{}); c.Role != "child:low" {
-		t.Errorf("default tier fast is %q", c.Role)
-	}
-}

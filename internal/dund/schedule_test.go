@@ -802,11 +802,11 @@ func TestScheduledText(t *testing.T) {
 		t.Errorf("late, from elsewhere: %q", got)
 	}
 	e.Every, e.Iteration = 10*time.Minute, 2
-	if got := scheduledText(e, now, true); got != "[loop 3, run 2, every 10m: loop_ctl can stop it] go" {
+	if got := scheduledText(e, now, true); got != "[loop 3, run 2, every 10m: `dunctl loop stop` ends it] go" {
 		t.Errorf("loop: %q", got)
 	}
 	e.Every = proto.SelfPaced
-	if got := scheduledText(e, now, true); got != "[loop 3, run 2, self-paced: loop_ctl sets the next run (else 20m) or stops it] go" {
+	if got := scheduledText(e, now, true); got != "[loop 3, run 2, self-paced: `dunctl loop next <interval>` sets the next run (else 20m), `dunctl loop stop` ends it] go" {
 		t.Errorf("self-paced: %q", got)
 	}
 }

@@ -45,8 +45,8 @@ type LoopInfo struct {
 	// Gate is the loop's gate command (the user's or this session's own,
 	// model-set; dund runs it first).
 	Gate string
-	// SetBy is who set the loop: "model" (dunctl loop set), or empty for
-	// the person's — the safe reading, as dund's SetBy's.
+	// SetBy is who set the loop: "model" (dunctl loop set); anything else
+	// is the person's, as dund's SetBy.
 	SetBy string
 }
 
@@ -289,8 +289,11 @@ func loopLs(ctx context.Context, link LoopLink, now time.Time) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-// loopWording turns a loop firing's bracket (dund scheduledText) from
-// loop_ctl's words to dunctl's: dund does not know the profile.
+// loopWording turns a loop firing's bracket from loop_ctl's words to
+// dunctl's. dund says dunctl's itself since 2026-12-17 (scheduledText); this
+// is for a dund of an earlier build, which an engine of this one may run
+// under until dund's own handover (engines outlive dund's restart). It goes
+// once no dund before that runs: the next stable release after it.
 var loopWording = strings.NewReplacer(
 	"loop_ctl sets the next run (else ", "`dunctl loop next <interval>` sets the next run (else ",
 	") or stops it]", "), `dunctl loop stop` ends it]",

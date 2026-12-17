@@ -186,11 +186,6 @@ type ProviderConfig struct {
 	// BlessedModels are the models of this provider the person blessed one
 	// by one, as Blessed blesses them all.
 	BlessedModels []string `json:"blessed_models,omitempty"`
-	// AccountZDR is the old account_zdr ("this account has zero data
-	// retention"), folded into Blessed: read, never written. LoadConfigFile
-	// moves it to Blessed, so a save writes blessed; a config built in code
-	// with it counts as blessed (datapolicy.Blessed).
-	AccountZDR bool `json:"account_zdr,omitempty"`
 	// Gateway names this endpoint as a gateway that reads OpenRouter's
 	// request fields `provider: {"zdr": true, "data_collection": "deny"}`
 	// and enforces them (serves only models that retain nothing, refuses
@@ -323,7 +318,7 @@ func (c DunConfig) FreeName(base, u string) string {
 // or /model on any client, or to a role's saved pick, from /config or the
 // TUI's roles window (reset, effort).
 type ProviderOp struct {
-	Op    string `json:"op"` // login (replaces one of the same name), logout, use, rename, reset, effort, bless, unbless, account_zdr (old: bless or unbless the provider), gateway
+	Op    string `json:"op"` // login (replaces one of the same name), logout, use, rename, reset, effort, bless, unbless, gateway
 	Name  string `json:"name"`
 	Kind  string `json:"kind,omitempty"` // login: "" or "openai", the only kind so far
 	URL   string `json:"url,omitempty"`
@@ -340,10 +335,8 @@ type ProviderOp struct {
 	// NewName is rename's new name for Name (the login form fills a name in
 	// from the address; this is how it is changed).
 	NewName string `json:"new_name,omitempty"`
-	// AccountZDR is the old account_zdr's value for the provider Name:
-	// true blesses it, false unblesses it (bless, unbless). bless and
-	// unbless take Model: "" the whole provider, else one of its models.
-	AccountZDR bool `json:"account_zdr,omitempty"`
+	// bless and unbless take Model: "" the whole provider, else one of its
+	// models.
 	// Gateway is gateway's value for the provider Name: "corrallm",
 	// "provider-fields", or "" none (ProviderConfig.Gateway).
 	Gateway string `json:"gateway,omitempty"`
@@ -368,9 +361,6 @@ func applyBless(cfg *DunConfig, name, model string, on bool) (string, error) {
 		p := &cfg.Providers[i]
 		if p.Name != name {
 			continue
-		}
-		if p.AccountZDR {
-			p.Blessed, p.AccountZDR = true, false
 		}
 		whole = p.Blessed
 		switch {
@@ -501,13 +491,8 @@ func ApplyProviderOp(op ProviderOp) (string, error) {
 			p = ProviderConfig{Name: name, Kind: ProviderOpenAI, URL: u, Key: strings.TrimSpace(op.Key)}
 		}
 		return applyUse(cfg, op, p)
-	case "bless", "unbless", "account_zdr":
-		on := op.Op == "bless" || (op.Op == "account_zdr" && op.AccountZDR)
-		model := strings.TrimSpace(op.Model)
-		if op.Op == "account_zdr" {
-			model = ""
-		}
-		m, err := applyBless(&cfg, name, model, on)
+	case "bless", "unbless":
+		m, err := applyBless(&cfg, name, strings.TrimSpace(op.Model), op.Op == "bless")
 		if err != nil {
 			return "", err
 		}
@@ -756,22 +741,12 @@ func LoadConfigFile(path string) DunConfig {
 	c.canonTiers()      // old tier names (fast, work, think) as the new
 	c.canonMainEffort() // a legacy facets.main.effort word as a scale point (tiers.go)
 	c.resolvePeers(homeOf(path))
-	c.foldAccountZDR()
 	return c
-}
-
-// foldAccountZDR moves each provider's old account_zdr into Blessed.
-func (c *DunConfig) foldAccountZDR() {
-	for i := range c.Providers {
-		if c.Providers[i].AccountZDR {
-			c.Providers[i].Blessed, c.Providers[i].AccountZDR = true, false
-		}
-	}
 }
 
 // BlessedModel says the person blessed model on p, or all of p.
 func (p ProviderConfig) BlessedModel(model string) bool {
-	return p.Blessed || p.AccountZDR || (model != "" && slices.Contains(p.BlessedModels, model))
+	return p.Blessed || (model != "" && slices.Contains(p.BlessedModels, model))
 }
 
 func SaveConfig(c DunConfig) error {

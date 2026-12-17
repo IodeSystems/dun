@@ -87,8 +87,8 @@ func bodyServer(t *testing.T, messages bool) (*httptest.Server, func() (string, 
 // N1(a), docs/sessions.md "Resuming an old session": agentkit sends a history
 // whose tool calls name tools the request does not declare unchanged, in
 // every dialect, and the body stays valid by the dialect's own rules (each
-// call answered by its result, by id; the tools list non-empty). So a
-// legacy session resumed in the default profile needs no rewrite of its
+// call answered by its result, by id; the tools list non-empty). So an old
+// session whose calls name tools gone since needs no rewrite of its
 // history for any of them.
 func TestLegacyHistory_WireEveryDialect(t *testing.T) {
 	for _, tc := range []struct {

@@ -159,7 +159,7 @@ func ModelNoZDR(p dunconfig.ProviderConfig, model string) bool {
 }
 
 // Blessed says the person blessed model on p (docs/dun-acp.md "The data
-// policy"): the whole provider, that model, the old account_zdr, or, for
+// policy"): the whole provider, that model, or, for
 // a shared provider, the owner's person (its list's dun_blessed). A
 // blessed model that cannot honour zero retention runs without it and
 // without the confirmation, marked "no ZDR · blessed"; one that can keeps
@@ -222,7 +222,7 @@ type Marks struct {
 
 // MarksOf is p's Marks for its listed models ids.
 func MarksOf(p dunconfig.ProviderConfig, ids []string) Marks {
-	m := Marks{NoZDR: HowOf(p) == "", Blessed: p.Blessed || p.AccountZDR}
+	m := Marks{NoZDR: HowOf(p) == "", Blessed: p.Blessed}
 	if !m.NoZDR {
 		m.NoZDRIDs = dunconfig.NoZDRModels(p.URL, ids)
 	}
@@ -355,7 +355,7 @@ func Why(p dunconfig.ProviderConfig) string {
 	case HowOpenRouter:
 		return "OpenRouter: ZDR endpoints only"
 	}
-	if p.Blessed || p.AccountZDR {
+	if p.Blessed {
 		return BlessedNote
 	}
 	return ""
@@ -409,7 +409,7 @@ func openRouterHost(raw string) bool {
 func Client(c *llm.Client, p dunconfig.ProviderConfig, policy llm.DataPolicy) {
 	c.DataPolicy = policy
 	c.Gateway = gatewayFor(p)
-	c.AccountZDR = p.Blessed || p.AccountZDR || p.Kind == dunconfig.ProviderPeer || LocalNoRetention(p)
+	c.AccountZDR = p.Blessed || p.Kind == dunconfig.ProviderPeer || LocalNoRetention(p)
 }
 
 // RouteURL is the address a client for provider p at u calls under

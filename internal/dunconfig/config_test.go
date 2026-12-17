@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -96,19 +95,6 @@ func TestBlessOp(t *testing.T) {
 	if _, err := ApplyProviderOp(ProviderOp{Op: "bless", Name: "nope"}); err == nil {
 		t.Fatal("a provider not logged in")
 	}
-	// The old op: account_zdr true blesses the provider, false unblesses.
-	if _, err := ApplyProviderOp(ProviderOp{Op: "account_zdr", Name: "oa", AccountZDR: true}); err != nil {
-		t.Fatal(err)
-	}
-	if p, _ := LoadConfig().Named("oa"); !p.Blessed || p.AccountZDR {
-		t.Fatalf("account_zdr op: %+v", p)
-	}
-	if _, err := ApplyProviderOp(ProviderOp{Op: "account_zdr", Name: "oa"}); err != nil {
-		t.Fatal(err)
-	}
-	if p, _ := LoadConfig().Named("oa"); p.Blessed {
-		t.Fatal("account_zdr false did not unbless")
-	}
 }
 
 // An ACP agent other than dun is blessed by its id, as a model is
@@ -136,31 +122,6 @@ func TestBlessAgentOp(t *testing.T) {
 	}
 	if _, err := ApplyProviderOp(ProviderOp{Op: "bless", Name: "oa", Agent: "x"}); err == nil {
 		t.Fatal("a provider and an agent at once")
-	}
-}
-
-// A config saved with the old account_zdr reads as blessed, and is saved
-// as blessed (the old key is read, not written).
-func TestAccountZDRFoldsIntoBlessed(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("DUN_HOME", home)
-	old := `{"provider":"oa","url":"https://api.openai.com/v1","providers":[{"name":"oa","url":"https://api.openai.com/v1","account_zdr":true},{"name":"b","url":"https://b.example/v1"}]}`
-	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c := LoadConfig()
-	if p, _ := c.Named("oa"); !p.Blessed || p.AccountZDR {
-		t.Fatalf("not folded: %+v", p)
-	}
-	if p, _ := c.Named("b"); p.Blessed {
-		t.Fatalf("another provider blessed: %+v", p)
-	}
-	if err := SaveConfig(c); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(filepath.Join(home, "config.json"))
-	if strings.Contains(string(b), "account_zdr") || !strings.Contains(string(b), `"blessed": true`) {
-		t.Fatalf("saved: %s", b)
 	}
 }
 

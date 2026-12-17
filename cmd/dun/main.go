@@ -79,24 +79,12 @@ func checkDockerFlag(image string) error {
 		"To run commands in your own image, start dun without --docker and use: /isolate docker image %s", image, image)
 }
 
-// removedFlags are flags that no longer do anything. They stay accepted
-// because an older TUI or dund passes them to a newer engine and a script may
-// too; --help does not list them.
-var removedFlags = map[string]bool{"ship": true, "no-ship": true, "pr": true, "web-tui": true, "addr": true}
+// removedFlags are flags that no longer do anything, accepted only to say
+// so; --help does not list them. --web-tui and --addr went on 2026-12-12: a
+// person's habit, so the refusal names dun-acp (2026-12-17: kept until the
+// next stable release after it, then they go too).
+var removedFlags = map[string]bool{"web-tui": true, "addr": true}
 
-// warnShipRemoved prints one line to stderr when a removed ship flag was given
-// on a direct command line.
-func warnShipRemoved() {
-	given := false
-	flag.Visit(func(f *flag.Flag) {
-		if removedFlags[f.Name] {
-			given = true
-		}
-	})
-	if given {
-		fmt.Fprintln(os.Stderr, "dun: ship was removed; --ship, --pr and --no-ship do nothing. The repo's own rules for shipping apply.")
-	}
-}
 func main() {
 	// The startup ledger (timings.go): --timings prints it as it goes.
 	timingsInit()
@@ -234,17 +222,7 @@ func main() {
 	tierLow := flag.String("tier-low", "", "[provider/]model of the low tier (default: $DUN_TIER_LOW, else tiers.low in config.json)")
 	tierMedium := flag.String("tier-medium", "", "[provider/]model of the medium tier (default: $DUN_TIER_MEDIUM, else tiers.medium in config.json)")
 	tierHigh := flag.String("tier-high", "", "[provider/]model of the high tier (default: $DUN_TIER_HIGH, else tiers.high in config.json)")
-	// The tiers' old names (USER 2026-12-01): still taken, the new flag wins.
-	tierFast := flag.String("tier-fast", "", "old name of --tier-low")
-	tierWork := flag.String("tier-work", "", "old name of --tier-medium")
-	tierThink := flag.String("tier-think", "", "old name of --tier-high")
 	defaultTier := flag.String("default-tier", "", "tier a sub-agent that names none runs on: low, medium, high (default: $DUN_DEFAULT_TIER, else the repo's default_tier, else config.json's, else medium)")
-	// ship was removed 2026-10-27: repos state their own shipping rules. The
-	// flags stay accepted and do nothing, because an older TUI or dund passes
-	// them to this engine and a script may too.
-	flag.Bool("pr", false, "removed; does nothing")
-	flag.Bool("ship", true, "removed; does nothing")
-	flag.Bool("no-ship", false, "removed; does nothing")
 	cont := flag.Bool("continue", false, "resume the most recent session for this workspace")
 	resume := flag.String("resume", "", "resume a specific session id (see --sessions)")
 	// Set by dund, like --resume: the session persists, so its sub-agents
@@ -449,10 +427,6 @@ func main() {
 		}
 		os.Exit(cmd.ProcessState.ExitCode())
 	}
-	if !*prog {
-		warnShipRemoved()
-	}
-
 	if len(media) > 0 && (*prog || firstTask == "" || *tuiFlag || *serve) {
 		fatal(fmt.Errorf("--media attaches to a one-shot task: dun --media shot.png -p \"what is wrong here\""))
 	}
@@ -489,8 +463,7 @@ func main() {
 		dunconfig.FacetChild: {Provider: *childProvider, Model: *childModel, Effort: *childEffort},
 	}
 	tierFlags = dunconfig.TierFlags{
-		Picks: map[string]string{dunconfig.TierLow: dunconfig.FirstNonEmpty(*tierLow, *tierFast),
-			dunconfig.TierMedium: dunconfig.FirstNonEmpty(*tierMedium, *tierWork), dunconfig.TierHigh: dunconfig.FirstNonEmpty(*tierHigh, *tierThink)},
+		Picks:   map[string]string{dunconfig.TierLow: *tierLow, dunconfig.TierMedium: *tierMedium, dunconfig.TierHigh: *tierHigh},
 		Default: *defaultTier,
 	}
 	mainRole := fc.Resolve(dunconfig.FacetMain, modelFlags, os.Getenv)
@@ -630,8 +603,7 @@ func main() {
 	// with no id reads it (sessioninfo.go).
 	_ = os.Setenv("DUN_SESSION_ID", sessionID)
 	// The profile (harness/profiles.go): a legacy spelling is refused; the
-	// session's meta records it, and a legacy session's move to default
-	// (legacyresume.go).
+	// session's meta records it.
 	profWant, profAsked, perr := wantedProfile(*profileAliasFlag, *profileFlag)
 	if perr != nil {
 		fatal(perr)
@@ -1375,15 +1347,6 @@ func main() {
 		fmt.Fprintf(os.Stderr, "dun: resumed session %s (%d entries)\n", sessionID, h.Resumed())
 	} else {
 		fmt.Fprintf(os.Stderr, "dun: session %s\n", sessionID)
-	}
-	// A legacy session moved to the default profile (
-	// harness/legacyresume.go): one line, after the scrollback.
-	if n := h.ResumeNote(); n != "" {
-		if *prog {
-			em.emit(&proto.Notification{Kind: "profile", Text: n})
-		} else {
-			fmt.Fprintln(os.Stderr, "dun: "+n)
-		}
 	}
 
 	if wt != nil && wt.Branch != "" {

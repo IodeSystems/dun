@@ -12,7 +12,7 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 )
 
-// POST /setup-model's blessed (accountZdr, its old name) is the person's
+// POST /setup-model's blessed is the person's
 // blessing of the provider (docs/dun-acp.md "The data policy"); a
 // re-setup without it keeps what was saved, and the answer says it.
 func TestSetupModelBlessed(t *testing.T) {
@@ -44,11 +44,11 @@ func TestSetupModelBlessed(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return string(b)
 	}
-	if got := post(`{"url":"https://api.openai.com/v1","model":"gpt-x","accountZdr":true}`); !strings.Contains(got, `"blessed":true`) {
+	if got := post(`{"url":"https://api.openai.com/v1","model":"gpt-x","blessed":true}`); !strings.Contains(got, `"blessed":true`) {
 		t.Errorf("answer %s", got)
 	}
 	p, ok := dunconfig.LoadConfig().ProviderAt("https://api.openai.com/v1")
-	if !ok || !p.Blessed || p.AccountZDR {
+	if !ok || !p.Blessed {
 		t.Fatalf("saved %+v", p)
 	}
 	post(`{"url":"https://api.openai.com/v1","model":"gpt-y"}`)

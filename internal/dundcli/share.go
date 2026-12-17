@@ -177,7 +177,7 @@ func systemOffers(path string) func() (map[string][]byte, bool, error) {
 func zdrTerms(p dunconfig.ProviderConfig) hostshare.ZDRTerms {
 	how := datapolicy.HowOf(p)
 	z := hostshare.ZDRTerms{How: how, Field: how == datapolicy.HowOpenRouter || how == datapolicy.HowGateway,
-		Blessed: p.Blessed || p.AccountZDR, BlessedIDs: p.BlessedModels}
+		Blessed: p.Blessed, BlessedIDs: p.BlessedModels}
 	if how == datapolicy.HowGateway {
 		if f, ok := dunconfig.FactsAt(p.URL); ok {
 			for id := range f.NoZDR {

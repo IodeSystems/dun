@@ -65,7 +65,7 @@ type ModelStatus struct {
 	// never reported.
 	KeySet bool `json:"keySet,omitempty"`
 	// Blessed says the person blessed the active provider for zero data
-	// retention (dunconfig.ProviderConfig.Blessed; the old account_zdr).
+	// retention (dunconfig.ProviderConfig.Blessed).
 	Blessed bool `json:"blessed,omitempty"`
 }
 
@@ -80,7 +80,7 @@ func dunModelStatus(a AgentConfig) *ModelStatus {
 	c := dunconfig.LoadConfigFile(dunconfig.ConfigPath())
 	st := &ModelStatus{Provider: c.Provider, KeySet: c.Key != ""}
 	if p, ok := c.Active(); ok {
-		st.Blessed = p.Blessed || p.AccountZDR
+		st.Blessed = p.Blessed
 	}
 	if m := strings.TrimSpace(c.Model); m != "" {
 		st.Model, st.Configured = m, true
@@ -93,14 +93,13 @@ func dunModelStatus(a AgentConfig) *ModelStatus {
 // a form. Key is optional (an endpoint may not need one, and a re-setup
 // of a URL that already has a saved key keeps that key). Blessed, when
 // given, is the person's blessing of the whole provider for zero data
-// retention (docs/dun-acp.md "The data policy"; accountZdr, its old name,
-// is still taken); absent, a re-setup keeps what was saved.
+// retention (docs/dun-acp.md "The data policy"); absent, a re-setup keeps
+// what was saved.
 type setupModelRequest struct {
-	URL        string `json:"url"`
-	Key        string `json:"key"`
-	Model      string `json:"model"`
-	Blessed    *bool  `json:"blessed,omitempty"`
-	AccountZDR *bool  `json:"accountZdr,omitempty"` // the old name of Blessed
+	URL     string `json:"url"`
+	Key     string `json:"key"`
+	Model   string `json:"model"`
+	Blessed *bool  `json:"blessed,omitempty"`
 	// Gateway, when given, names the endpoint a gateway that takes and
 	// enforces OpenRouter's ZDR fields: "corrallm", "provider-fields", or
 	// "" none (corrallm is known without it); absent, a re-setup keeps
@@ -171,11 +170,8 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 		if p.Key == "" {
 			p.Key = old.Key // a re-setup without a key keeps the saved one
 		}
-		p.Blessed, p.BlessedModels = old.Blessed || old.AccountZDR, old.BlessedModels
+		p.Blessed, p.BlessedModels = old.Blessed, old.BlessedModels
 		p.Gateway = old.Gateway
-	}
-	if req.Blessed == nil {
-		req.Blessed = req.AccountZDR
 	}
 	if req.Blessed != nil {
 		p.Blessed = *req.Blessed

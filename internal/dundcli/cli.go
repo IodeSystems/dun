@@ -168,7 +168,10 @@ func serveCmd(l *loader) *cobra.Command {
 	// --http was the flag's first name: still accepted, with a warning, so
 	// an installed service keeps running. Since 2026-11-17 the flag only
 	// seeds <home>/dund/web.json (web.go); `dun dund enable web` is the way
-	// to turn it on.
+	// to turn it on. Kept 2026-12-17: a unit installed by an older dun on
+	// a machine we cannot see may pass it, and a dund that refuses its unit's
+	// flags does not start; it goes once `dund install` rewrites units on
+	// upgrade.
 	cmd.Flags().StringVar(&httpAddr, "web-experimental", "", "seed the HTTP listener (/peer, for peer dunds) at this address while <home>/dund/web.json does not exist; use `dund enable web` instead")
 	cmd.Flags().StringVar(&httpAddr, "http", "", "")
 	_ = cmd.Flags().MarkDeprecated("http", "use --web-experimental")
@@ -192,6 +195,8 @@ func serveCmd(l *loader) *cobra.Command {
 
 // removedServeFlags served the web client, its sign-in and the Android
 // releases, removed on 2026-12-12; serve still takes them, and ignores them.
+// Kept 2026-12-17, as --http: they go once no installed unit can name them
+// (v0.23.0, 2026-12-12, the last release that took them).
 var removedServeFlags = []string{"web-root", "oidc-issuer", "oidc-client-id", "oidc-allow", "oidc-redirect", "releases"}
 
 // engineSpawner starts engines on the engine link in <home>/dund/engines,

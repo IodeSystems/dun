@@ -12,8 +12,8 @@ import (
 )
 
 // Model tiers (USER 2026-11-18, dunconfig/tiers.go): a spawn names the kind
-// of work (low, medium, high; USER 2026-12-01, before fast, work, think,
-// still read) and the tier names the model; an explicit
+// of work (low, medium, high; USER 2026-12-01) and the tier names the
+// model; an explicit
 // model overrides it. Each automatic side call has a tier too. cmd/dun
 // resolves the tiers from the config and hands them here as Config.Tiers;
 // this package does not read the config. Which tier, model and effort a
@@ -45,20 +45,10 @@ type Tier struct {
 // on says the tier names a model.
 func (t Tier) on() bool { return t.Model != "" }
 
-// tierAliases are the tiers' old names, as dunconfig.TierAliases.
-var tierAliases = map[string]string{"fast": TierLow, "work": TierMedium, "think": TierHigh}
+// canonTier is s as a tier name: trimmed, lower case.
+func canonTier(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
-// canonTier is s as a tier name: trimmed, lower case, an old name as its
-// new one.
-func canonTier(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
-	if t, ok := tierAliases[s]; ok {
-		return t
-	}
-	return s
-}
-
-// isTierName says whether s is a tier, by its name or its old name.
+// isTierName says whether s is a tier.
 func isTierName(s string) bool { return slices.Contains(TierNames, canonTier(s)) }
 
 // sideRunner is the runner side call kind runs on: its role's model

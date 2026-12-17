@@ -62,7 +62,7 @@ func TestGateSkipsThenFires(t *testing.T) {
 	}
 	f := (*got)[0]
 	text := scheduledText(f, clk.now(), true)
-	if !strings.HasPrefix(text, "[loop 1, run 1, every 10m, gate passed (exit 0; 2 runs gated out): loop_ctl can stop it] report\n\nGate output (exit 0):\n```\n$ make check\nok\n```") {
+	if !strings.HasPrefix(text, "[loop 1, run 1, every 10m, gate passed (exit 0; 2 runs gated out): `dunctl loop stop` ends it] report\n\nGate output (exit 0):\n```\n$ make check\nok\n```") {
 		t.Errorf("firing:\n%s", text)
 	}
 	if cur, _ := sc.get(alice, l.ID); cur.Gated != 0 || cur.Iteration != 1 {

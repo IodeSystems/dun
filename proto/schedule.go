@@ -2,12 +2,13 @@ package proto
 
 import "time"
 
-// Scheduled messages and loops (/schedule, /loop, the loop_ctl tool): dund
-// keeps the entries and fires them (internal/dund/schedule.go,
+// Scheduled messages and loops (/schedule, /loop, dunctl loop): dund keeps
+// the entries and fires them (internal/dund/schedule.go,
 // docs/scheduling.md). A client's slash command reaches dund the way
 // dun_msg does, through its engine, as a peer_request with Op "sched"; the
-// answer is a peer_reply carrying Sched. dund tells an engine how many loops
-// its session has with a loops command, which is what lists loop_ctl.
+// answer is a peer_reply carrying Sched. The model's operations keep the
+// wire name loop_ctl (SchedReq.Action), the tool's that went with the
+// legacy profile.
 
 func init() {
 	command[SchedList]("sched_list")
@@ -29,7 +30,7 @@ type SchedListing struct {
 	Entries []SchedEntry `json:"entries"`
 }
 
-// SelfPaced is an Every that means "a loop the model paces with loop_ctl".
+// SelfPaced is an Every that means "a loop the model paces" (dunctl loop next).
 const SelfPaced time.Duration = -1
 
 // SchedReq is one scheduler operation, asked by an engine for its session.
@@ -129,15 +130,15 @@ type SchedEntry struct {
 	// Gate is a loop's gate command, Gated the runs it held back since the
 	// loop last fired, GateLast its last run, GateBy who set it: "person"
 	// (/loop, /schedule edit) — the person's gate stands against the
-	// model's loop_ctl — or "model" (loop_ctl, dunctl loop gate). Empty
-	// with a gate set means a save from before provenance: the person's.
+	// model's loop_ctl — or "model" (loop_ctl, dunctl loop gate). Anything
+	// but "model" is the person's.
 	Gate     string   `json:"gate,omitempty"`
 	Gated    int      `json:"gated,omitempty"`
 	GateLast *GateRun `json:"gate_last,omitempty"`
 	GateBy   string   `json:"gate_by,omitempty"`
 	// SetBy is who set the loop: "person" (/loop, /schedule add) or
-	// "model" (loop_set, dunctl loop set). Empty reads as the person's —
-	// a save from before SetBy existed — the safe reading, as GateBy's.
+	// "model" (loop_set, dunctl loop set); anything but "model" is the
+	// person's, as GateBy's.
 	// A person's loop stands against the model's loop_ctl: stop, next,
 	// gate and set on it are refused, and the loop fires on as it is.
 	SetBy string `json:"set_by,omitempty"`

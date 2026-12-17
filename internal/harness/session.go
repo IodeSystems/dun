@@ -563,16 +563,8 @@ type SessionMeta struct {
 	WorktreePath string `json:"worktreePath,omitempty"`
 	Branch       string `json:"branch,omitempty"`
 	// Profile is the session's profile (profiles.go), fixed when it started;
-	// "" in a meta from before 2026-12-09 (ProfileFor reads NotLegacy).
+	// "" in a meta from before 2026-12-09, which ProfileFor reads as default.
 	Profile string `json:"profile,omitempty"`
-	// NotLegacy: true for every session since the legacy profile went, so an
-	// older dun reading the meta does not take it for legacy; false with no
-	// Profile is a legacy session, which resumes under default (ProfileFor).
-	NotLegacy bool `json:"lean,omitempty"`
-	// FromLegacy: ProfileFor moved the session from the legacy profile to the
-	// default and the next Start has not told it yet
-	// (legacyresume.go).
-	FromLegacy bool `json:"from_legacy,omitempty"`
 	// Box is the session's isolation profile (boxprofile.go): agentkit's
 	// stamp, kept so a resumed engine runs at the same one. nil: none.
 	Box *isoprofile.Stamp `json:"box,omitempty"`

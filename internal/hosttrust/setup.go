@@ -25,10 +25,6 @@ const (
 	StoreFile = "trust-store.json" // the runs: trust.NewFileStore's file (and its .lock)
 	AuditFile = "trust-audit.jsonl"
 	Socket    = "trust.sock" // the Authority's link: trust exec dials it
-	// LegacyStoreFile is the runs as dun kept them before trust's
-	// FileStore (a JSON list of trust.Request): imported once, then
-	// renamed to LegacyStoreFile+".imported".
-	LegacyStoreFile = "trust-runs.json"
 )
 
 // GrantTTL is the longest a run's grant is valid: what the pin's scope

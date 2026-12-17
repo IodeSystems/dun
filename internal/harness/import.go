@@ -30,12 +30,6 @@ import (
 // already is kept unless replace; a replace is refused while a child works
 // a step.
 func (h *Harness) PlanImport(text, path string, replace bool) (string, error) {
-	return h.planImport(text, path, replace, false)
-}
-
-// planImport is PlanImport; quiet leaves out its aside (a caller that
-// tells the model itself: legacyresume.go).
-func (h *Harness) planImport(text, path string, replace, quiet bool) (string, error) {
 	r := h.root()
 	next, pre, err := plansvc.ParseImport(text)
 	if err != nil {
@@ -83,9 +77,7 @@ func (h *Harness) planImport(text, path string, replace, quiet bool) (string, er
 		how = "Conductor mode: dun gives each ready step to a sub-agent; their reports arrive as notices."
 	}
 	out := fmt.Sprintf("Imported %d step(s) from %s as this session's plan ($DUN_PLAN). %s", len(next.Nodes), from, how)
-	if !quiet {
-		r.AsideWith("[plan] "+out, AsideOpts{Key: "plan-import", Tag: "plan"})
-	}
+	r.AsideWith("[plan] "+out, AsideOpts{Key: "plan-import", Tag: "plan"})
 	r.settlePlan()
 	return out + r.readyLine() + r.lint(), nil
 }

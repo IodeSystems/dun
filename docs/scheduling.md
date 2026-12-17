@@ -1,7 +1,6 @@
 # Scheduled messages and loops
 
-Why `/schedule`, `/loop` and `dunctl loop` (the legacy profile's
-`loop_ctl` tool) are built the way they are. Code:
+Why `/schedule`, `/loop` and `dunctl loop` are built the way they are. Code:
 `internal/dund/schedule.go` (the scheduler), `cmd/dun/schedule.go` (the
 commands, the time parser), `internal/harness/loop.go` (`dunctl loop`),
 `internal/harness/loopctl.go` (the link to dund; the legacy tool is gone),
@@ -106,7 +105,7 @@ with /loop (like claude it installs a loop_ctl() tool)".
   one message nobody wants. A one-shot message goes anyway; it is news.
 - **Self-paced**: a run leaves the entry with no time (`Awaiting`) until the
   session's turn ends (dund sees `done`/`error` in the event reader). If the
-  model ran `dunctl loop next` (legacy: `loop_ctl`) in that turn, its time is set already; if not, the
+  model ran `dunctl loop next` in that turn, its time is set already; if not, the
   default (`selfPaceDefault`, 20m) applies and a `schedule` notification in
   the session says so. A dund restart while one is awaiting applies the
   default, since the new dund will never see that turn end. So does an
@@ -175,8 +174,7 @@ otherwise, it supplies the output as a part of the llm trigger". Code:
   more let the model compare runs.
 - **Whoever set the gate, the entry keeps** (`SchedEntry.GateBy`:
   `person` from `/loop` or `/schedule edit`, `model` from `dunctl loop
-  gate`; a save from before provenance reads as the person's — the safe
-  reading). `/schedule list` and `/loop` show the model's gates as such.
+  gate`; anything but `model` is the person's). `/schedule list` and `/loop` show the model's gates as such.
   A gate the person set stands: `loop_ctl` (and so `dunctl loop gate`)
   changing or removing it is refused with `harness.ErrLoopGate`, which
   says the person sets or clears it with `/loop --gate` or `/schedule
@@ -288,36 +286,12 @@ dunctl loop set [trigger] <prompt>        the model's own loop (--every, --cron,
   the asking session's loops (`peerLink.LoopList`).
 - The root's: a child may list (its root's loops), not pace or stop, as a
   child never had loop_ctl.
-- Nothing in the system prompt. dund does not know the session's profile,
-  so the engine rewrites the firing's bracket as it takes the message
-  (`loopText`): ``[loop 3, run 2, self-paced: `dunctl loop next
+- Nothing in the system prompt. dund's firing bracket says it
+  (`scheduledText`): ``[loop 3, run 2, self-paced: `dunctl loop next
   <interval>` sets the next run (else 20m), `dunctl loop stop` ends it]``,
-  ``[loop 3, run 2, every 10m: `dunctl loop stop` ends it]``.
-
-## loop_ctl (legacy profile)
-
-Historical: the tool went with the legacy profile; `dunctl loop` replaces
-it and the wire command keeps the name.
-
-- **Listed only while the session has a loop.** Every first request is
-  measured; a tool nobody can use is tokens in every one. The same rule as
-  `jobs` (listed after the first background job). The engine learns the
-  count from dund: a `loops {active}` command precedes every loop firing (the
-  engine reads stdin in order, so the tool is listed for the turn the firing
-  starts), every scheduler reply carries the asking session's count, a
-  change made from another session is pushed to a loaded engine, and an
-  engine started for a session with a loop is told at once (`attach`). The
-  dispatch is always wired, so a late call still answers.
-- Args: `next_in` (a duration string), `stop`, `gate`, `reason`. It acts on the
-  session's loop that fired last; no id argument, because a session with two
-  loops is rare and an id is one more thing in the schema. The reason goes to
-  the person as a ⏲ line.
-- A child (sub-agent) never has it, as it never has dun_list: loops fire into
-  the root.
-- The firing line tells the model what it needs and no more: `[loop 3, run
-  2, every 10m: loop_ctl can stop it]` or `[loop 3, run 2, self-paced:
-  loop_ctl sets the next run (else 20m) or stops it]`. Nothing is added to
-  the system prompt.
+  ``[loop 3, run 2, every 10m: `dunctl loop stop` ends it]``. The engine
+  still rewrites loop_ctl's words in a bracket from a dund of an earlier
+  build (`loopText`, until the next stable release after 2026-12-17).
 
 ## Plumbing
 

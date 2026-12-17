@@ -91,15 +91,15 @@ func TestTier_Precedence(t *testing.T) {
 		{"bare integer: the tier's default", "3", stepDispatch{}, TierHigh, "", "", ""},
 		{"decimal: tier and level", "2.5", stepDispatch{}, TierMedium, "", "", "2.5"},
 		{"no effort: config", "", stepDispatch{}, "", "", "", ""},
-		{"call tier over step", "low", stepDispatch{tier: "think"}, TierHigh, "", "", "low"},
+		{"call tier over step", "low", stepDispatch{tier: "high"}, TierHigh, "", "", "low"},
 		{"call tier keeps the step's decimal", "1.9", stepDispatch{tier: "high"}, TierHigh, "", "", "1.9"},
 		{"call effort over step, its tier too", "low", stepDispatch{effort: "high"}, TierHigh, "", "", "high"},
 		{"call scale effort picks the tier", "low", stepDispatch{effort: "3.0"}, TierHigh, "", "", "3.0"},
-		{"call tier over call scale", "", stepDispatch{tier: "fast", effort: "3.9"}, TierLow, "", "", "3.9"},
+		{"call tier over call scale", "", stepDispatch{tier: "low", effort: "3.9"}, TierLow, "", "", "3.9"},
 		{"call model", "3", stepDispatch{model: "m1"}, TierHigh, "", "m1", ""},
 		{"call provider/model", "3", stepDispatch{model: "local/m1"}, TierHigh, "local", "m1", ""},
 		{"unknown head stays whole", "", stepDispatch{model: "org/m1"}, "", "", "org/m1", ""},
-		{"all three", "low", stepDispatch{tier: "work", model: "m", effort: "lowest"}, TierMedium, "", "m", "lowest"},
+		{"all three", "low", stepDispatch{tier: "medium", model: "m", effort: "lowest"}, TierMedium, "", "m", "lowest"},
 	} {
 		tier, prov, model, eff := h.spawnChoice(c.stepEffort, c.d)
 		if tier != c.tier || prov != c.provider || model != c.model || eff != c.eff {

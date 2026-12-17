@@ -5271,9 +5271,8 @@ retention, always asked" and "Blessing, local again, the owner's ZDR".
   rules again. Saved on the provider in dun's `config.json`: `blessed`
   (the whole provider), `blessed_models` (one by one). A sharing owner's
   person's blessing reaches the user's host as its list's `dun_blessed`.
-  The old `account_zdr` is folded in: read as `blessed` (and saved so),
-  the `account_zdr` op and `/setup-model`'s `accountZdr` bless or
-  unbless the provider.
+  (`account_zdr`, its name in beta builds of 2026-12-15, is no longer
+  read: no release had it.)
 - **An agent other than dun is a model pick without ZDR** (Carl
   2026-12-16: "isn't this a model selection problem?"; decisions.md
   "Agents other than dun: no profile, a pick without ZDR";
@@ -5405,11 +5404,9 @@ retention, always asked" and "Blessing, local again, the owner's ZDR".
   is back on ZDR. `--data` is an allowed engine flag (off, no_train, zdr).
 - The host's provider setting: `ProviderOp` `{"op": "bless"|"unbless",
   "name": "<provider>", "model": "" | "<id>"}` (the engine's `provider`
-  control, the TUI's writer; the old `{"op": "account_zdr",
-  "account_zdr": true|false}` blesses or unblesses the provider), `POST
+  control, the TUI's writer), `POST
   /providers/bless` ("Sharing between hosts" → "The desk"), and the
-  gateway's `POST /setup-model` takes `blessed` (old name `accountZdr`;
-  absent: keep what is saved; its answer and `/agents`' `dun` status
+  gateway's `POST /setup-model` takes `blessed` (absent: keep what is saved; its answer and `/agents`' `dun` status
   carry `blessed`).
 
 ## Model approvals (as built)
@@ -6240,10 +6237,7 @@ dial it, Delegated, which is a seam). Its socket is
 per file by a flock on `trust-store.json.lock`; a second gateway on the
 home is told "another gateway has this home's trust store open"), and its
 audit in `trust-audit.jsonl`. `dun-acp trust status` reads the runs
-beside a running gateway (`trust.OpenFileStoreReadOnly`, no lock). The
-runs of an older gateway (`trust-runs.json`, a list) are imported once
-(`FileStore.Import`, all or none, each keeping its version) and the file
-renamed `.imported` (kept, not deleted).
+beside a running gateway (`trust.OpenFileStoreReadOnly`, no lock).
 
 1. **Ask**: the desk's `POST /host/trust/ask {"step", "arg"}`. The step
    is grant, revoke, restart, remove-service or remove-user (and

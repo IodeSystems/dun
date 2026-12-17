@@ -133,7 +133,7 @@ func (m *tuiModel) blessSlash(args []string) {
 }
 
 // noZDR is providerNoZDR for a pick: the picker's answer when it has one,
-// else asked now. The saved provider is asked, with its account_zdr; the
+// else asked now. The saved provider is asked, with its blessing; the
 // one p names is when it is not saved.
 func (m tuiModel) noZDR(p dunconfig.ProviderConfig) bool {
 	if v, ok := m.modelNoZDR[p.Name]; ok {

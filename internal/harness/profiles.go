@@ -18,8 +18,7 @@ import (
 // only one; a candidate for an A/B arm is a new name in profiles, whose
 // behaviour reads the name ProfileFor returns. The legacy profile was
 // removed (docs/decisions.md "Legacy profile removed", "The legacy profile
-// is removed"): asking for it is an error; a session whose meta says legacy
-// resumes under default (ProfileFor, legacyresume.go).
+// is removed"): asking for it is an error.
 const (
 	ProfileDefault = "default" // "lean", its name until 2026-12-10, is an alias
 	profileLegacy  = "legacy"  // removed; named only to refuse it
@@ -74,33 +73,28 @@ func ProfileWanted(profSet bool, prof string, set, on bool, envProfile, env stri
 
 // ProfileFor is the session's profile, kept in its meta. A new session (no
 // history yet) takes want. A session with history keeps the one it started
-// under; note says so when asked named another. One that started under
-// legacy (meta NotLegacy false, no Profile) moves to default: the meta is
-// rewritten and FromLegacy marked for the next Start (legacyresume.go). One
+// under; note says so when asked named another. One whose meta names none
+// (no meta, or one from before the name, 2026-12-09) gains default. One
 // whose profile has since gone moves to default, and note says so.
 func ProfileFor(root, id, sessionFile, want string, asked bool) (name, note string, err error) {
 	meta := LoadSessionMeta(root, id)
 	save := func() error { return SaveSessionMeta(root, id, meta) }
 	if !sessionHasHistory(sessionFile) {
-		if meta.Profile != want || !meta.NotLegacy {
-			meta.Profile, meta.NotLegacy = want, true
+		if meta.Profile != want {
+			meta.Profile = want
 			return want, "", save()
 		}
 		return want, "", nil
 	}
 	switch {
-	case !meta.NotLegacy && meta.Profile == "":
-		meta.Profile, meta.NotLegacy, meta.FromLegacy = ProfileDefault, true, true
-		return ProfileDefault, "", save()
 	case meta.Profile == "":
-		// NotLegacy, from before the meta kept a name (2026-11-28 to 2026-12-09).
 		meta.Profile = ProfileDefault
 		if err := save(); err != nil {
 			return ProfileDefault, "", err
 		}
 	case profiles[meta.Profile] != meta.Profile:
 		gone := meta.Profile
-		meta.Profile, meta.NotLegacy = ProfileDefault, true
+		meta.Profile = ProfileDefault
 		return ProfileDefault, fmt.Sprintf("profile %s was removed; this session continues under %s", gone, ProfileDefault), save()
 	}
 	if asked && want != meta.Profile {

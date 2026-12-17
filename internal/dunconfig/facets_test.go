@@ -135,7 +135,7 @@ func TestApplyProviderOpResetEffort(t *testing.T) {
 	if err := SaveConfig(c); err != nil {
 		t.Fatal(err)
 	}
-	if msg, err := ApplyProviderOp(ProviderOp{Op: "effort", Facet: "think", Effort: "medium"}); err != nil || msg != "high: effort .3" {
+	if msg, err := ApplyProviderOp(ProviderOp{Op: "effort", Facet: TierHigh, Effort: "medium"}); err != nil || msg != "high: effort .3" {
 		t.Fatalf("effort word: %q %v", msg, err)
 	}
 	if tr := LoadConfig().Tiers[TierHigh]; tr.Model != "big" || tr.Effort != ".3" {
