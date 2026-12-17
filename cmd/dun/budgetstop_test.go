@@ -36,10 +36,36 @@ func TestBudgetStop(t *testing.T) {
 			t.Errorf("reason %q does not say %q", halted[0], want)
 		}
 	}
-	// Once per model: later spend on the same model does not stop again.
+	// The reason is said once per budget; the run is stopped on every note
+	// while the budget stays reached (a turn a missed stop let run).
 	gated(usdCost(1))
-	if len(halted) != 1 {
-		t.Fatalf("stopped again: %v", halted)
+	if len(reasons) != 1 || len(halted) != 2 {
+		t.Fatalf("over the budget: reasons %v halted %v", reasons, halted)
+	}
+}
+
+// A changed budget re-arms the report: raised past the spend, nothing
+// stops; reached again at the new limit, the reason is said again.
+func TestBudgetStopRearmsOnANewBudget(t *testing.T) {
+	m := spendmeter.NewMeter()
+	m.SetModelBudget("big", "USD", 0.5)
+	var reasons, halted []string
+	gated := gateUsage(m.NoteAs(spendmeter.Source{Provider: "p", Key: "k", Model: "big"}),
+		&budgetStop{}, m, "big",
+		func(why string) { reasons = append(reasons, why) },
+		func(why string) { halted = append(halted, why) })
+	gated(usdCost(0.6))
+	if len(reasons) != 1 || len(halted) != 1 {
+		t.Fatalf("first reach: reasons %v halted %v", reasons, halted)
+	}
+	m.SetModelBudget("big", "USD", 1)
+	gated(usdCost(0.1))
+	if len(reasons) != 1 || len(halted) != 1 {
+		t.Fatalf("under the raised budget: reasons %v halted %v", reasons, halted)
+	}
+	gated(usdCost(0.3))
+	if len(reasons) != 2 || len(halted) != 2 || !strings.Contains(reasons[1], "$1.00") {
+		t.Fatalf("the raised budget reached: reasons %v halted %v", reasons, halted)
 	}
 }
 

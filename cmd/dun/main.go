@@ -1356,6 +1356,11 @@ func main() {
 	// the first request, so the first usage and request events carry them
 	// (tally.go). Saved after every round from here on (cfg.OnRound).
 	seeded := seedTally(&tally, &lastUsage, statsPath(sessionFile), ledger.SessionEntries(sessionID), h.RoundUsages())
+	// The seeded meter knows the session's currency now: the model's budget
+	// (/context config --budget) goes on it before the first request, so a
+	// session resumed over its budget is refused at once, not after one
+	// more paid request.
+	h.ApplyPendingModelBudget()
 	if seeded != seedNone {
 		fmt.Fprintf(os.Stderr, "dun: session totals continue (from the %s)\n", seeded)
 	}

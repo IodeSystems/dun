@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/numfmt"
+	"github.com/iodesystems/dun/internal/spendmeter"
 	shim "github.com/iodesystems/openai-claude-api-shim"
 )
 
@@ -454,6 +456,29 @@ func (h *Harness) ApplyPendingModelBudget() {
 		}
 	}
 	h.applyModelBudget()
+}
+
+// ErrBudgetReached refuses a turn: the model's spend budget (/context
+// config --budget) is reached. The error's text names the model and the
+// budget; raising or clearing the budget lets the next turn run.
+var ErrBudgetReached = errors.New("spend budget reached")
+
+// budgetRefusal is the turn's refusal while the model it would call is at
+// or over its spend budget, nil otherwise. The usage gate (cmd/dun
+// spend.go) stops a turn when a cost crosses the budget, but that stop can
+// miss — no turn running, or the crossing round was the turn's last — so
+// every turn checks before its first request, and none runs past the
+// budget.
+func (h *Harness) budgetRefusal() error {
+	if h.cfg.Spend == nil {
+		return nil
+	}
+	for _, st := range h.cfg.Spend.ModelBudgets() {
+		if st.Model == h.cfg.Endpoint.Model && st.Reached {
+			return fmt.Errorf("%w: %s", ErrBudgetReached, spendmeter.BudgetReason(st))
+		}
+	}
+	return nil
 }
 
 // ContextSettings is the settings in force, for a client.

@@ -9226,3 +9226,24 @@ action.
   now yours`, `nothing is ready`, `can go to sub-agents`): they are the
   engine's word to its own model about its turn, not a notice of another's
   change.
+
+## A model's spend budget is the engine's, beside the plan budget (rescue review 2026-12-16)
+
+(`/context config --budget`; `spendmeter/budget.go`, `cmd/dun/spend.go`
+gateUsage, `harness/window.go` budgetRefusal. Rescued from aw4's clone,
+commits 15a4663e and ae9f23cc.) Two budgets, two owners:
+
+- **The plan budget** (docs/sessions.md "Budgets", `tasksvc.Budget`) is
+  dund's, on a plan's session: at it the plan pauses and the person is
+  asked (Add $X, Stop, Keep going once).
+- **A model's budget** is the engine's, on one model, in any session,
+  dund or not: a limit set per model in /context config and saved with
+  the model's other context settings. It asks nothing. A cost that
+  crosses it stops the run with the budget as the reason, said once per
+  budget, and every turn checks it before its first request, so a stop
+  missed between turns or on a turn's last round costs at most that round.
+  Raising or clearing it lets the next turn run.
+
+They stay apart because the plan budget's ask needs dund and a plan, and
+a model's budget has to hold where neither is. Dollars are one currency
+to both: the reported and the estimated USD count together.

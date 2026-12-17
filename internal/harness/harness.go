@@ -1060,8 +1060,11 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		h.effort.Store(l)
 	}
 	if cfg.Parent == nil {
-		applyContextConfig(savedContext(cfg.Endpoint)) // /context config, saved for this model (window.go)
-		h.applyModelBudget()                           // its budget to the spend meter (window.go)
+		// /context config, saved for this model (window.go). Its budget
+		// reaches the spend meter once the meter knows its currency: cmd/dun
+		// applies it after seeding the session's spend, and at each usage
+		// note (ApplyPendingModelBudget).
+		applyContextConfig(savedContext(cfg.Endpoint))
 	}
 	// The window, the replay decision and the tokenizer, asked of the
 	// provider now, beside the servers' start; collected below where each
@@ -1410,6 +1413,9 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 // turnThenTriggers runs a turn, then — in the background, once the turn has
 // let go of turnMu — the memory triggers over what it added.
 func (h *Harness) turnThenTriggers(ctx context.Context) (agent.TurnResult, error) {
+	if err := h.budgetRefusal(); err != nil { // the model's spend budget is reached (window.go)
+		return agent.TurnResult{}, err
+	}
 	res, err := h.runTurnWithRescue(ctx, h.Session.Turn)
 	if h.store.anySuspended() {
 		// The engine's stop cut a question: the call waits for the next

@@ -1,9 +1,11 @@
 package spendmeter
 
 import (
+	"fmt"
 	"sort"
 
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/numfmt"
 )
 
 // The per-model spend budget: a limit the user sets per model (/context),
@@ -87,6 +89,13 @@ func (m *Meter) budgetStates() []ModelBudgetState {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Model < out[j].Model })
 	return out
+}
+
+// BudgetReason is a reached budget, in words: the reason a run is stopped
+// or a turn refused.
+func BudgetReason(st ModelBudgetState) string {
+	return fmt.Sprintf("model %s reached its spend budget: %s of %s (raise it: /context config --budget)",
+		st.Model, numfmt.MoneyOf(st.Spent, st.Currency), numfmt.MoneyOf(st.Limit, st.Currency))
 }
 
 // isUSD is a dollar currency, reported or estimated.
