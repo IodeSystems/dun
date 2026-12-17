@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
@@ -36,7 +37,7 @@ func TestTaskHost_CreateShowAnswer(t *testing.T) {
 		t.Fatal("no owner registered")
 	}
 	if !testwait.Within(10*time.Second, func() bool {
-		return slices.ContainsFunc(sp.received(), func(r string) bool { return strings.HasPrefix(r, "user "+id+": [task owner]") })
+		return slices.ContainsFunc(sp.received(), func(r string) bool { return strings.HasPrefix(r, "user "+id+": [dun] your plan step 1: your task") })
 	}) {
 		t.Fatalf("no kickoff: %q", sp.received())
 	}
@@ -95,10 +96,17 @@ func TestPlanHost_RealTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitRecord(t, sp, "user "+rep.ID+": hello")
-	if err := h.WakeSession(alice, from.id, rep.ID, "[plan] done"); err != nil {
+	// The Waker: a notice that needs action wakes the session; one that
+	// does not reaches a running engine quietly.
+	if err := h.Tell(alice, rep.ID, from.id, plansvc.Notice{Plan: "p", Step: "1", Event: "need met", By: "q", Wake: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.WakeSession(alice, "gone", rep.ID, "x"); err == nil {
+	waitRecord(t, sp, "waking notice "+rep.ID+": [dun] p step 1: need met by q")
+	if err := h.Tell(alice, rep.ID, from.id, plansvc.Notice{Plan: "p", Step: "2", Event: "changed", By: "you"}); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "notice "+rep.ID+": [dun] p step 2: changed by you")
+	if err := h.Tell(alice, "gone", rep.ID, plansvc.Notice{Event: "x"}); err == nil {
 		t.Fatal("a session that is gone")
 	}
 	h.StopOwner(rep.ID, tasksvc.YieldQueued)

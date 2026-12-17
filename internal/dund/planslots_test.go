@@ -58,7 +58,7 @@ func spawnOwner(t *testing.T, svc *Service, from *session, req proto.PlanSpawnRe
 }
 
 func kickedOff(sp *fakeSpawner, id string) bool {
-	return slices.ContainsFunc(sp.received(), func(r string) bool { return strings.HasPrefix(r, "user "+id+": [plan owner]") })
+	return slices.ContainsFunc(sp.received(), func(r string) bool { return strings.HasPrefix(r, "user "+id+": [dun] your plan: yours") })
 }
 
 // planOpen writes session id's plan sidecar with its step open, as the
@@ -125,7 +125,7 @@ func TestPlanSlots_SixteenOwnersRunThreeAtOnce(t *testing.T) {
 	var order []string
 	for _, r := range sp.received() {
 		for _, id := range ids {
-			if strings.HasPrefix(r, "user "+id+": [plan owner]") {
+			if strings.HasPrefix(r, "user "+id+": [dun] your plan: yours") {
 				order = append(order, id)
 			}
 		}
@@ -294,7 +294,7 @@ func TestPlanSlots_BudgetPausesAndAsks(t *testing.T) {
 	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: ask.ID, Choice: tasksvc.BudgetStop}); err != nil {
 		t.Fatal(err)
 	}
-	if got := waitRecord(t, sp, "user "+from.id+": [scheduled"); !strings.Contains(got, "[plan] stopped by the person at its budget ($2.50 of $2 spent) · ship it") {
+	if got := waitRecord(t, sp, "waking notice "+from.id+": [dun] "); !strings.Contains(got, ": report by its owner\nstopped by the person at its budget ($2.50 of $2 spent) · ship it") {
 		t.Fatalf("the originator was told: %q", got)
 	}
 	if p, _ := openPlan(svc, id); p.Paused != "stopped" || p.Asks != 0 {

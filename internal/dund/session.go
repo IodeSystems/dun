@@ -970,6 +970,13 @@ func (s *session) sendPerson(c proto.Command) error {
 		return err
 	}
 	s.touch()
+	if _, ok := c.Payload.(*proto.User); ok { // notices that waited ride the person's turn
+		if text, wake := s.svc.notices.Take(s.id); text != "" {
+			if err := s.sendNow(proto.NewCommand("", &proto.ServiceNotice{Text: text, Quiet: !wake})); err != nil {
+				return err
+			}
+		}
+	}
 	return s.sendNow(c)
 }
 

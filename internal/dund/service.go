@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/iodesystems/dun/internal/datapolicy"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/procstat"
 	"log"
 	"os"
@@ -76,6 +77,9 @@ type Service struct {
 
 	// sched holds and fires the scheduled messages and loops (schedule.go).
 	sched *scheduler
+	// notices wait here for a session whose engine is not running
+	// (planHost.Tell), for its next message or wake.
+	notices plansvc.Inbox
 	// asks keeps the open asks on plan steps (tasksvc; planasks.go).
 	asks *tasksvc.Asks
 	// procs samples running jobs' process groups for job_usage (jobusage.go).
