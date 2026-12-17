@@ -60,9 +60,24 @@ func (f *Fetcher) get(ctx context.Context, u string) (io.ReadCloser, error) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("%s: %s", u, resp.Status)
+		return nil, &statusError{url: u, code: resp.StatusCode, status: resp.Status}
 	}
 	return resp.Body, nil
+}
+
+// statusError is an answer other than 200 OK.
+type statusError struct {
+	url    string
+	code   int
+	status string
+}
+
+func (e *statusError) Error() string { return e.url + ": " + e.status }
+
+// IsNotFound: err is a 404 (nothing at that URL).
+func IsNotFound(err error) bool {
+	var s *statusError
+	return errors.As(err, &s) && s.code == http.StatusNotFound
 }
 
 // Small reads a small document (a manifest, a signature), at most max bytes.

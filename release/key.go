@@ -25,9 +25,20 @@ const RegistryURL = "https://dun.iodesystems.com/registry/v1/index.json"
 // releases otherwise.
 const ManifestURL = "https://github.com/IodeSystems/dun/releases/latest/download/dun-manifest.json"
 
-// BetaManifestURL is the beta channel's manifest (docs/relay.md "The beta
-// channel"): ci.yml publishes every dev that passes CI to the rolling
-// prerelease tagged beta, unsigned, with this manifest. A client reads it
-// only when it follows channel beta (internal/update/beta.go); it is not a
-// release, and releases/latest never names a prerelease.
-const BetaManifestURL = "https://github.com/IodeSystems/dun/releases/download/beta/dun-beta-manifest.json"
+// The other two channels (docs/relay.md "Channels", internal/update/
+// channels.go). A client reads one only when it follows that channel;
+// releases/latest never names a prerelease, so a release client never
+// meets either.
+//
+// RCManifestURL is the beta channel's: the newest release candidate, or the
+// newest final when it is newer than every rc, signed as a release is
+// (its signature beside it, RCManifestURL + ".minisig"). sign-release.sh
+// puts the signed manifest on the rolling prerelease tagged beta-channel
+// when it publishes such a release; the archives stay in the release's own
+// folder.
+const RCManifestURL = "https://github.com/IodeSystems/dun/releases/download/beta-channel/dun-manifest.json"
+
+// UnstableManifestURL is the unstable channel's: ci.yml publishes every dev
+// that passes CI to the rolling prerelease tagged unstable, UNSIGNED, with
+// this manifest beside its archives.
+const UnstableManifestURL = "https://github.com/IodeSystems/dun/releases/download/unstable/dun-unstable-manifest.json"

@@ -11,9 +11,9 @@ import (
 	"github.com/iodesystems/dun/internal/update"
 )
 
-const betaURL = "https://github.com/IodeSystems/dun/releases/download/beta"
+const unstableURL = "https://github.com/IodeSystems/dun/releases/download/unstable"
 
-// dist is a make dist-beta folder: fake archives for linux_amd64.
+// dist is a make dist-unstable folder: fake archives for linux_amd64.
 func dist(t *testing.T) string {
 	t.Helper()
 	d := t.TempDir()
@@ -25,18 +25,18 @@ func dist(t *testing.T) string {
 	return d
 }
 
-// A dry run of what ci.yml's beta job writes: the beta manifest, as a beta
-// client reads it (update.ParseBeta), each archive's sha256 and size and its
+// A dry run of what ci.yml's unstable job writes: the unstable manifest, as
+// an unstable client reads it (update.ParseUnstable), each archive's sha256 and size and its
 // URL beside the manifest; no key_next though one is there.
-func TestBetaManifest(t *testing.T) {
+func TestUnstableManifest(t *testing.T) {
 	d := dist(t)
 	keyNext := filepath.Join(t.TempDir(), "key_next.json")
 	if err := os.WriteFile(keyNext, []byte(`{"key":"RWQx","signature":"sig"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out := filepath.Join(d, update.BetaManifestName)
-	err := run(opts{version: "v0.20.4-beta.12.g1a2b3c4", dist: d, deps: "../../release/deps.json", base: betaURL,
-		keyNext: keyNext, channel: "beta", commit: "1a2b3c4d5e6f7a8b", out: out})
+	out := filepath.Join(d, update.UnstableManifestName)
+	err := run(opts{version: "v0.20.4-dev.12.g1a2b3c4", dist: d, deps: "../../release/deps.json", base: unstableURL,
+		keyNext: keyNext, channel: "unstable", commit: "1a2b3c4d5e6f7a8b", out: out})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,17 +44,17 @@ func TestBetaManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := update.ParseBeta(body, betaURL+"/"+update.BetaManifestName)
+	m, err := update.ParseUnstable(body, unstableURL+"/"+update.UnstableManifestName)
 	if err != nil {
-		t.Fatalf("a beta client refuses it: %v\n%s", err, body)
+		t.Fatalf("an unstable client refuses it: %v\n%s", err, body)
 	}
-	if m.Channel != "beta" || m.Commit != "1a2b3c4d5e6f7a8b" || m.KeyNext != nil || m.Version != "v0.20.4-beta.12.g1a2b3c4" {
+	if m.Channel != "unstable" || m.Commit != "1a2b3c4d5e6f7a8b" || m.KeyNext != nil || m.Version != "v0.20.4-dev.12.g1a2b3c4" {
 		t.Fatalf("manifest: %+v", m)
 	}
 	for _, p := range Products {
 		a, f, ok := m.File(p, "linux_amd64")
 		sum := sha256.Sum256([]byte(p + " archive"))
-		if !ok || a.Version != m.Version || f.SHA256 != hex.EncodeToString(sum[:]) || f.Size != int64(len(p+" archive")) || f.URL != betaURL+"/"+p+"_linux_amd64.tar.gz" {
+		if !ok || a.Version != m.Version || f.SHA256 != hex.EncodeToString(sum[:]) || f.Size != int64(len(p+" archive")) || f.URL != unstableURL+"/"+p+"_linux_amd64.tar.gz" {
 			t.Fatalf("%s: %+v %+v %v", p, a, f, ok)
 		}
 	}
@@ -67,16 +67,17 @@ func TestBetaManifest(t *testing.T) {
 func TestManifestRefuses(t *testing.T) {
 	d := dist(t)
 	out := filepath.Join(d, "m.json")
-	base := opts{dist: d, deps: "../../release/deps.json", base: betaURL, keyNext: "/nonexistent", out: out}
+	base := opts{dist: d, deps: "../../release/deps.json", base: unstableURL, keyNext: "/nonexistent", out: out}
 	for _, c := range []struct {
 		name string
 		mut  func(*opts)
 		want string
 	}{
-		{"beta without a beta version", func(o *opts) { o.version, o.channel, o.commit = "v0.20.4", "beta", "abc" }, "not a beta version"},
-		{"a beta version as a release", func(o *opts) { o.version = "v0.20.4-beta.1.gabc" }, "-channel beta"},
-		{"beta without a commit", func(o *opts) { o.version, o.channel = "v0.20.4-beta.1.gabc", "beta" }, "-commit"},
-		{"another channel", func(o *opts) { o.version, o.channel = "v0.20.4", "nightly" }, "only beta"},
+		{"unstable without a dev version", func(o *opts) { o.version, o.channel, o.commit = "v0.20.4", "unstable", "abc" }, "not a dev version"},
+		{"a dev version as a release", func(o *opts) { o.version = "v0.20.4-dev.1.gabc" }, "-channel unstable"},
+		{"unstable without a commit", func(o *opts) { o.version, o.channel = "v0.20.4-dev.1.gabc", "unstable" }, "-commit"},
+		{"another channel", func(o *opts) { o.version, o.channel = "v0.20.4", "nightly" }, "only unstable"},
+		{"an rc is a release", func(o *opts) { o.version, o.channel = "v0.20.4-rc.1", "beta" }, "only unstable"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			o := base

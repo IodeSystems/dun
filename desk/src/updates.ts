@@ -5,7 +5,7 @@
 
 import { gwFetch } from "./net";
 import { hostPath } from "./hosts";
-import { betaOf, releaseLabel } from "./version";
+import { unstableOf, releaseLabel } from "./version";
 
 export interface UpdateRun {
   at?: string;
@@ -19,7 +19,7 @@ export interface UpdateRun {
   total?: number;
   /** where a release install kept the build it replaced (<path>.prev) */
   prev?: string;
-  /** the channel it looked at: "current" is the newest release, or the newest beta */
+  /** the channel it looked at: "current" is that channel's newest */
   channel?: string;
 }
 
@@ -28,7 +28,7 @@ export interface SelfStatus {
   latest?: string;
   state: string; // current, available, newer, unknown
   release: boolean;
-  /** The channel dun-acp update follows: release, or beta (docs/relay.md "The beta channel"). */
+  /** The channel dun-acp update follows: release, beta or unstable (docs/relay.md "Channels"). */
   channel?: string;
   /** POST /updates/channel {"id": "self"} switches it */
   canChannel?: boolean;
@@ -54,7 +54,7 @@ export interface InstallUpdate {
   current?: string;
   latest?: string;
   state: "current" | "available" | "newer" | "unknown" | "source" | string;
-  /** The channel it follows, which state is against: release, or beta (a beta build; the managed dun follows dun-acp's). */
+  /** The channel it follows, which state is against: release, beta or unstable (the managed dun follows dun-acp's). */
   channel?: string;
   /** POST /updates/channel switches it (a release dun; the managed dun follows dun-acp's) */
   canChannel?: boolean;
@@ -72,10 +72,14 @@ export interface UpdatesAnswer {
   next?: string;
   error?: string;
   release?: string;
-  /** the newest beta's version, when something on the host is on beta */
+  /** the beta channel's newest (an rc, or a final newer than every rc), when something on the host is on beta */
   beta?: string;
-  /** why Beta cannot be chosen on this host ("no beta build for darwin/arm64") */
+  /** the newest unstable build's version */
+  unstable?: string;
+  /** why Beta cannot be chosen on this host (it is built wherever a release is: rarely) */
   noBeta?: string;
+  /** why Unstable cannot be chosen on this host ("no unstable build for linux/arm64") */
+  noUnstable?: string;
   summary?: string;
   self: SelfStatus;
   installs: InstallUpdate[];
@@ -107,9 +111,21 @@ export function originWords(origin: string): string {
   return "installed some other way";
 }
 
-/** Where it stands against the release. */
+/** The channels, most stable first, and their names in the desk. */
+export const CHANNELS = [
+  ["release", "Release"],
+  ["beta", "Beta"],
+  ["unstable", "Unstable"],
+] as const;
+
+/** A channel's newest build, in words: "release", "beta", "unstable build". */
+export function newestWord(channel?: string): string {
+  return channel === "beta" ? "beta" : channel === "unstable" ? "unstable build" : "release";
+}
+
+/** Where it stands against its channel's newest. */
 export function stateWords(state: string, current?: string, latest?: string, channel?: string): string {
-  const of = channel === "beta" ? "the beta" : "the release";
+  const of = `the ${newestWord(channel)}`;
   switch (state) {
     case "current":
       return "up to date";
@@ -134,7 +150,7 @@ export function runWords(r: UpdateRun | undefined): string {
       if (r.prev) return `Updated to ${r.to ?? "the newest release"} (the old one kept as ${r.prev.slice(r.prev.lastIndexOf("/") + 1)})${how}.`;
       return `Updated${r.from ? ` from ${r.from}` : ""} to ${r.to ?? "the newest release"}${how}.`;
     case "current":
-      return `Already the newest ${r.channel === "beta" ? "beta" : "release"}${how}.`;
+      return `Already the newest ${newestWord(r.channel)}${how}.`;
     case "failed":
       return `Update failed${how}: ${r.error ?? "no reason given"}`;
   }
@@ -151,17 +167,31 @@ export function freshResult(r: UpdateRun | undefined, now = Date.now()): boolean
   return !Number.isNaN(t) && now - t < RUN_SHOWN_MS;
 }
 
-/** What a switch of channel means, said once before it is made. */
-export function channelAsk(to: string, what: string): string {
-  return to === "beta"
-    ? `${what} on Beta: unsigned builds of dev that passed CI.`
-    : `${what} back on Release: the newest signed release installs, even if its version is lower than this beta.`;
+const CHANNEL_WORDS: Record<string, string> = {
+  release: "the newest signed release",
+  beta: "signed release candidates",
+  unstable: "unsigned builds of dev that passed CI",
+};
+
+/**
+ * What a switch of channel means, said once before it is made; moving to a
+ * more stable channel installs its newest even when that is lower.
+ */
+export function channelAsk(to: string, what: string, from = "release"): string {
+  const rank = (c: string) => CHANNELS.findIndex(([k]) => k === c);
+  const name = CHANNELS.find(([k]) => k === to)?.[1] ?? to;
+  const lower = rank(to) < rank(from) ? " It installs now, even if its version is lower than this one." : "";
+  return `${what} on ${name}: ${CHANNEL_WORDS[to] ?? to}.${lower}`;
 }
 
-/** Why Beta cannot be chosen on a host, "" when it can. */
-export function betaBlocked(a: UpdatesAnswer | null): string {
-  if (!a) return "no beta info";
-  return a.noBeta || (a.beta ? "" : "no beta info");
+/** Why a channel cannot be chosen on a host, "" when it can: Unstable only where it has a build; Beta wherever a release is. */
+export function channelBlocked(a: UpdatesAnswer | null, channel: string): string {
+  if (channel === "unstable") {
+    if (!a) return "no unstable info";
+    return a.noUnstable || (a.unstable ? "" : "no unstable info");
+  }
+  if (channel === "beta") return a?.noBeta ?? "";
+  return "";
 }
 
 /** The button an install's row offers, if any: its label. */
@@ -178,18 +208,47 @@ export function hasUpdate(s: UpdatesSummary | undefined): boolean {
 
 /** dun-acp's own line. */
 export function selfWords(s: SelfStatus): string {
-  if (!s.release && betaOf(s.current)) return `${releaseLabel(s.current, false)} · channel ${s.channel || "beta"}`;
+  if (!s.release && unstableOf(s.current)) return `${releaseLabel(s.current, false)} · channel ${s.channel || "unstable"}`;
   if (!s.release) return `dun-acp ${s.current || "(version not known)"} · development build`;
-  if (s.channel === "beta") return `dun-acp ${s.current} · channel beta`;
+  if (s.channel === "beta" || s.channel === "unstable") return `dun-acp ${s.current} · channel ${s.channel}`;
   return `dun-acp ${s.current} · ${stateWords(s.state, s.current, s.latest)}`;
 }
 
-/** host's /updates; action posts (check, run, auto, self). */
-export async function updatesCall(host: string, action?: string, body?: unknown): Promise<UpdatesAnswer> {
+/** How long a call to a host's /updates may take before the desk stops waiting (a gateway restarting mid-call, a tunnel that dropped it). */
+export const CALL_MS = 45_000;
+
+/** NO_ANSWER is what a call that got no answer says. */
+export const NO_ANSWER = "no answer from the host: check again";
+
+/** host's /updates; action posts (check, run, auto, self, channel). A call with no answer within CALL_MS fails (NO_ANSWER), so no press waits for ever. */
+export async function updatesCall(host: string, action?: string, body?: unknown, ms = CALL_MS): Promise<UpdatesAnswer> {
   const init: RequestInit = action
     ? { method: "POST", body: JSON.stringify(body ?? {}), headers: { "Content-Type": "application/json" }, credentials: "same-origin" }
     : { credentials: "same-origin" };
-  const r = await gwFetch(hostPath(host, action ? `updates/${action}` : "updates"), init);
-  if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
-  return r.json();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(NO_ANSWER)), ms);
+  });
+  try {
+    return await Promise.race([
+      (async () => {
+        const r = await gwFetch(hostPath(host, action ? `updates/${action}` : "updates"), init);
+        if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
+        return (await r.json()) as UpdatesAnswer;
+      })(),
+      late,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** How long a run may say running before the desk stops believing it: the gateway gives one 15 minutes, and a gateway that restarted forgets it. */
+export const RUN_STALE_MS = 16 * 60_000;
+
+/** A run that says running, but for longer than any run lasts: its gateway lost it (a restart). */
+export function staleRun(r: UpdateRun | undefined, now = Date.now()): boolean {
+  if (!r || r.state !== "running" || !r.at) return false;
+  const t = Date.parse(r.at);
+  return !Number.isNaN(t) && now - t > RUN_STALE_MS;
 }

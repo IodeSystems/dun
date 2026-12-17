@@ -7496,7 +7496,9 @@ before we release - release then user-evaluate seems wrong." His choices:
 every main that passes CI goes to staging, with no publish step and no
 signature; staging covers dun, dun-acp and the relay (beta.dun on hz: a
 beta relay and app, and a beta gateway host with a beta dun). Built as
-docs/relay.md "The beta channel"; the box is tools/hz/staging/.
+docs/relay.md "The beta channel" (now "Channels": these builds are the
+unstable channel since 2026-12-17, "Three channels: unstable, beta,
+release"); the box is tools/hz/staging/.
 
 - **No signature on a beta, and that is acceptable here.** The signature is
   Carl's deploy approval for releases; a beta exists so he can evaluate
@@ -10052,8 +10054,9 @@ The procedure with the exact commands is the release skill
 
 - **`dev` is the development line.** Builders, aw4 and the lead's merges
   land there; nothing is merged to main by hand. ci.yml tests every push
-  to dev, and a dev that passes is the beta (docs/relay.md "The beta
-  channel"; it followed main until now). `make test-changed`'s BASE is
+  to dev, and a dev that passes is ~~the beta~~ the unstable channel's
+  newest (superseded by "Three channels: unstable, beta, release" below;
+  it followed main until now). `make test-changed`'s BASE is
   origin/dev.
 - **A release is cut as the branch `vX.Y.x`** from origin/dev when one is
   due (`make rc-branch VERSION=vX.Y`, `tools/rc-branch.sh`). Release
@@ -10066,6 +10069,7 @@ The procedure with the exact commands is the release skill
   `releases/latest/download/dun-manifest.json` (`release.ManifestURL`),
   and GitHub's releases/latest never names a prerelease, so an rc cannot
   reach them; the client code (internal/update) needs no channel for it.
+  (Since "Three channels" below, the beta channel follows the rcs.)
   It is signed like a release (its manifest says "dun vX.Y.Z-rc.N
   manifest"), so someone who installs it from its tag's URL gets a
   checked build; such a build updates to the final, which is newer
@@ -10147,3 +10151,67 @@ kind, off by default; `store.openProposals` opens the view with it on.
 Empty, the section is its heading and a 0, and the view has no sentence
 (Carl: '"Nothing waits on you" is dumb, very llm-ese'). Rejected: keeping
 Proposals as its own section (two places to look for one kind of thing).
+
+## Three channels: unstable, beta, release (Carl 2026-12-17)
+
+Carl 2026-12-17: three update channels matching the branch model (dev →
+vX.Y.x rc tags → final tags). It supersedes "a dev that passes is the
+beta" (Branches, above) and the two-channel switch of the same day. The
+design is docs/relay.md "Channels"; the code internal/update/channels.go.
+
+- **unstable** is every dev that passes CI: what "beta" named until now,
+  renamed everywhere (tag `unstable`, `dun-unstable-manifest.json`,
+  `"channel": "unstable"`, versions `vX.Y.Z-dev.N.g<sha>`, stamp
+  `main.channel=unstable`, ci.yml's `unstable` job). Unsigned, for
+  UNSTABLE_TARGETS only.
+- **beta** is the newest rc tag, a full signed release build on every
+  platform. Clients need a fixed URL, so sign-release.sh also uploads the
+  signed manifest to the rolling prerelease tagged `beta-channel` (not
+  `beta`: that tag is the old dev builds', still read by v0.26 clients)
+  when it publishes an rc, and when it publishes a final newer than every
+  rc: the beta offers max(latest rc, latest final), so it never lags the
+  release. It is verified exactly as a release (minisign, the trusted
+  comment, sha256 and size): same trust as release.
+- **release** (Carl said "prod"; the name stays `release` in code,
+  config and the desk) is unchanged.
+- **No downgrade within a channel; a switch installs the channel's
+  newest.** The rule is by kind of build (`update.Publishes`), not by
+  pairs of channels: a build the channel does not publish is replaced
+  whatever its version. So beta → release installs the newest final even
+  when older than the rc, as unstable → release did, and beta → unstable
+  installs the newest dev build though the rc may be higher (dev < rc for
+  the same X.Y.Z, and the dev builds count from the newest final's next
+  patch).
+- **Why semver's order is enough.** dev < rc < final for one X.Y.Z, and
+  the old `-beta.N` < `-dev.N` ("beta" < "dev", in v0.25's comparePre as
+  in this one), so the first new build is newer than every old one of the
+  same version.
+- **Each channel has its own replay record** (`rc_version`,
+  `unstable_version` beside `version`): a signed rc manifest stays valid
+  for ever, as a release's does, and no channel may raise another's
+  floor. The release client also refuses an rc's or a dev build's version
+  at the release URL.
+- **One release of migration.** An update.json "beta" without
+  `"channels": 3` is from before and means unstable; its owner rewrites it
+  on first read, dun-acp never rewrites a release dun's (that dun may be
+  older and know no "unstable"). The old manifest is read when the new one
+  is missing (404). dun-acp speaks an old dun's words when it switches it
+  (unstable is its "beta"; beta is refused until it is updated), by
+  version (`ThreeChannelsSince`, v0.27.0: the first release cut from a dev
+  with this).
+- **Nobody is stranded: the old tag keeps getting the dev builds** for the
+  transition (the coordinator for Carl, 2026-12-17: his Mac, his Linux
+  desktop and the staging box all followed the old beta on v0.25/v0.26
+  code). CI uploads each build's archives to the tag `beta` too, with a
+  `dun-beta-manifest.json` naming them there, its version said
+  `vX.Y.Z-beta.N` (the old ParseBeta takes only beta versions; checked
+  against v0.26's code). The binary inside is the `-dev.N` one, which
+  sorts above every `-beta.N` of its X.Y.Z, so the old client installs it
+  once and the new binary follows the unstable tag. An old update unit
+  (`--channel beta --restart …`) keeps working: on a home marked
+  `from_old_beta` (the migration sets it, any channel choice clears it),
+  `dun-acp update --channel beta` with no terminal follows unstable. All
+  of it goes after v0.27.0 has been out a while.
+- **An rc build follows beta by default** (`update.BuildChannel`): who
+  installs an rc wants the rcs.
+

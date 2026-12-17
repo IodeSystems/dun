@@ -24,9 +24,9 @@ func updateSource() (keys, manifestURL string, allowHTTP bool) {
 	return keys, manifestURL, allowHTTP
 }
 
-// betaSource is DUN_ACP_TEST_BETA_MANIFEST_URL in the end-to-end test's
-// build ("" : no beta channel); plain http to a loopback address only, as
-// above.
-func betaSource() string {
-	return os.Getenv("DUN_ACP_TEST_BETA_MANIFEST_URL")
+// channelSources are DUN_ACP_TEST_RC_MANIFEST_URL and
+// DUN_ACP_TEST_UNSTABLE_MANIFEST_URL in the end-to-end test's build ("": no
+// such channel); plain http to a loopback address only, as above.
+func channelSources() (rcURL, unstableURL string) {
+	return os.Getenv("DUN_ACP_TEST_RC_MANIFEST_URL"), os.Getenv("DUN_ACP_TEST_UNSTABLE_MANIFEST_URL")
 }

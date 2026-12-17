@@ -1,5 +1,5 @@
 [Unit]
-Description=Check for a new dun-acp beta every 10 min (beta.dun's relay and app)
+Description=Check for a new dun-acp unstable build every 10 min (beta.dun's relay and app)
 
 [Timer]
 OnBootSec=2min

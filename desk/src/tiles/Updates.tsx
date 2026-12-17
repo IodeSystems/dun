@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HostInfo } from "../hosts";
 import * as store from "../store";
-import { actionLabel, betaBlocked, channelAsk, freshResult, hasUpdate, runWords, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
+import { actionLabel, CHANNELS, channelAsk, channelBlocked, freshResult, hasUpdate, newestWord, runWords, staleRun, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
 import "./updates.css";
 
 function since(iso?: string): string {
@@ -23,12 +23,15 @@ function since(iso?: string): string {
 
 const SLOW_MS = 60_000;
 const FAST_MS = 1_500;
+/** How long after a press the window keeps asking often: a press may restart the gateway (dun-acp's own switch or update), and what it did is read from the new one. */
+export const FOLLOW_MS = 2 * 60_000;
 
 /** A host's /updates, kept fresh while shown: the answer, its error, and an action. */
 export function useUpdates(h: HostInfo) {
   const [ans, setAns] = useState<UpdatesAnswer | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [follow, setFollow] = useState(0);
   const seen = useRef<number | undefined>(undefined);
   const on = h.reachable && h.updates !== undefined;
   const call = useCallback(
@@ -49,20 +52,30 @@ export function useUpdates(h: HostInfo) {
     },
     [h.name],
   );
-  const running = !!ans?.installs.some((u) => u.run?.state === "running");
+  const running = !!ans?.installs.some((u) => u.run?.state === "running" && !staleRun(u.run));
+  // A press is followed for FOLLOW_MS whatever its answer: it may restart
+  // the gateway, whose answers then come from a new process.
+  useEffect(() => {
+    if (!follow) return;
+    const t = setTimeout(() => setFollow(0), FOLLOW_MS);
+    return () => clearTimeout(t);
+  }, [follow]);
+  const fast = running || follow > 0;
   useEffect(() => {
     if (!on) return;
     void call();
-    const t = setInterval(() => document.visibilityState === "visible" && void call(), running ? FAST_MS : SLOW_MS);
+    const t = setInterval(() => document.visibilityState === "visible" && void call(), fast ? FAST_MS : SLOW_MS);
     return () => clearInterval(t);
     // Asked again when the host's own view moves: a new dun-acp (a
     // restart), a detection (an install changed), the badge's count.
-  }, [on, call, running, h.version, h.detected, h.updates?.available]);
+  }, [on, call, fast, h.version, h.detected, h.updates?.available]);
   const act = (action: string, body?: unknown) => {
     setBusy(true);
+    setFollow(Date.now());
     void call(action, body).finally(() => setBusy(false));
   };
-  return { ans: on ? ans : null, err: on ? err : "", busy, act };
+  const refresh = () => void call();
+  return { ans: on ? ans : null, err: on ? err : "", busy, act, refresh };
 }
 export type Updates = ReturnType<typeof useUpdates>;
 
@@ -93,9 +106,12 @@ export function SelfLine({ u }: { u: Updates }) {
 /** An agent's update, on its row: only an update to take, one running, one that failed, or what a run just found. */
 export function InstallLine({ x, u }: { x: InstallUpdate; u: Updates }) {
   const label = actionLabel(x);
-  const run = runWords(x.run);
-  const running = x.run?.state === "running";
-  const failed = x.run?.state === "failed";
+  // A run that says running for longer than any lasts was lost by its
+  // gateway (a restart): no answer, and a way to ask again.
+  const lost = staleRun(x.run);
+  const run = lost ? "No answer from the host about this update." : runWords(x.run);
+  const running = x.run?.state === "running" && !lost;
+  const failed = x.run?.state === "failed" || lost;
   const ended = freshResult(x.run);
   if (x.state !== "available" && !running && !failed && !ended) return null;
   // A press that just found nothing newer is not offered again until the next check says otherwise.
@@ -103,6 +119,11 @@ export function InstallLine({ x, u }: { x: InstallUpdate; u: Updates }) {
   return (
     <span className="agUpd small">
       {running ? <span className="muted">{run}</span> : failed ? <span className="hostErr">{run}</span> : ended ? <span className="muted">{run}</span> : <span>{stateWords(x.state, x.current, x.latest, x.channel)}</span>}
+      {lost && (
+        <button className="linkish" disabled={u.busy} onClick={() => u.refresh?.()}>
+          Check again
+        </button>
+      )}
       {x.command && x.state === "available" && !label && <CopyCommand cmd={x.command} />}
       {label && !running && offer && (
         <button className="primary" disabled={u.busy} onClick={() => u.act("run", { id: x.id })} title={buttonTitle(x) + ". A running session keeps the version it started on; new sessions start on the new one."}>
@@ -113,25 +134,21 @@ export function InstallLine({ x, u }: { x: InstallUpdate; u: Updates }) {
   );
 }
 
-const CHANNELS = [
-  ["release", "Release"],
-  ["beta", "Beta"],
-] as const;
-
 /**
- * Release · Beta for dun-acp (id "self") or a release dun: the one followed
- * marked, the other a quiet link; a switch says once what it means, in
- * place (Cancel left, Switch right). Beta is not offered where the host has
- * no beta build.
+ * Release · Beta · Unstable for dun-acp (id "self") or a release dun: the
+ * one followed marked, the others quiet links; a switch says once what it
+ * means, in place (Cancel left, Switch right). Unstable is not offered
+ * where the host has no unstable build.
  */
 export function ChannelChoice({ id, what, channel, u }: { id: string; what: string; channel?: string; u: Updates }) {
   const [ask, setAsk] = useState("");
-  const cur = channel === "beta" ? "beta" : "release";
-  const blocked = betaBlocked(u.ans);
+  const cur = CHANNELS.some(([c]) => c === channel) ? channel! : "release";
+  const blocked = (c: string) => channelBlocked(u.ans, c);
+  const why = blocked("unstable");
   if (ask)
     return (
       <span className="updChan small" role="alertdialog" aria-label={`${what}: switch channel`}>
-        <span>{channelAsk(ask, what)}</span>
+        <span>{channelAsk(ask, what, cur)}</span>
         <button className="linkish" onClick={() => setAsk("")}>
           Cancel
         </button>
@@ -155,13 +172,13 @@ export function ChannelChoice({ id, what, channel, u }: { id: string; what: stri
           {c === cur ? (
             <span aria-current="true">{label}</span>
           ) : (
-            <button className="linkish" disabled={u.busy || (c === "beta" && !!blocked)} title={c === "beta" && blocked ? blocked : `Follow ${label}`} onClick={() => setAsk(c)}>
+            <button className="linkish" disabled={u.busy || !!blocked(c)} title={blocked(c) || `Follow ${label}`} onClick={() => setAsk(c)}>
               {label}
             </button>
           )}
         </span>
       ))}
-      {cur !== "beta" && blocked && blocked !== "no beta info" && <span className="hwFaint"> ({blocked})</span>}
+      {cur !== "unstable" && why && why !== "no unstable info" && <span className="hwFaint"> ({why})</span>}
     </span>
   );
 }
@@ -175,7 +192,8 @@ export function UpdatesFoot({ u, names }: { u: Updates; names: Record<string, st
     <div className="hostFoot muted small">
       <span title={a.summary || ""}>
         {a.release ? `Newest release ${a.release}` : "No release info"}
-        {a.beta ? ` · newest beta ${a.beta}` : ""}
+        {a.beta && followed(a, "beta") ? ` · newest beta ${a.beta}` : ""}
+        {a.unstable && followed(a, "unstable") ? ` · newest unstable ${a.unstable}` : ""}
         {a.checked ? ` · checked ${since(a.checked)}` : ""}
       </span>
       {a.error && <span className="hostErr"> · the last check failed: {a.error}</span>}
@@ -191,8 +209,13 @@ export function UpdatesFoot({ u, names }: { u: Updates; names: Record<string, st
   );
 }
 
+/** Something on the host follows channel: its newest is worth a word. */
+function followed(a: UpdatesAnswer, channel: string): boolean {
+  return a.self.channel === channel || a.installs.some((x) => x.channel === channel);
+}
+
 function buttonTitle(u: InstallUpdate): string {
-  if (u.action === "install") return `Install the newest ${u.channel === "beta" ? "beta" : "release"} now (as the update timer does)`;
+  if (u.action === "install") return `Install the newest ${newestWord(u.channel)} now (as the update timer does)`;
   if (u.action === "release-install") return "Install the newest signed release over this dun (the old one is kept beside it as .prev)";
   return `Run ${u.command ?? "dun update"}`;
 }

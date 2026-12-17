@@ -18,6 +18,7 @@ import (
 	"github.com/iodesystems/dun/internal/buildinfo"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/update"
+	"golang.org/x/term"
 )
 
 // dun-acp update: a release build installs the newest signed release of
@@ -91,7 +92,7 @@ func updateCmd(dir string, args []string) error {
 	mode := fs.String("restart", "auto", "after installing: auto, systemd, launchd, exit (code 75 for a supervisor), or none")
 	unit := fs.String("unit", "dun-acp", "the gateway's service: the systemd user unit (dun-acp.service) or launchd agent (com.iodesystems.dun-acp)")
 	rollback := fs.Bool("rollback", false, "put back the build the last update replaced (dun-acp.prev), and restart onto it")
-	channelFlag := fs.String("channel", "", "follow this channel from now on, kept in update.json for the timer: release (signed releases) or beta (unsigned builds of dev that passed CI: staging; refused where the beta has no build for this platform); with --check, only look at it")
+	channelFlag := fs.String("channel", "", "follow this channel from now on, kept in update.json for the timer: release (the newest signed release), beta (signed release candidates) or unstable (unsigned builds of dev that passed CI; refused where there is no unstable build for this platform); with --check, only look at it")
 	_ = fs.Parse(joinWatch(args))
 	unitSet := false
 	fs.Visit(func(f *flag.Flag) { unitSet = unitSet || f.Name == "unit" })
@@ -99,7 +100,15 @@ func updateCmd(dir string, args []string) error {
 		*unit = u // this home's own gateway (service install recorded it), not dun-acp's
 	}
 	if *channelFlag != "" && !update.ValidChannel(*channelFlag) {
-		return fmt.Errorf("--channel %q: release or beta", *channelFlag)
+		return fmt.Errorf("--channel %q: release, beta or unstable", *channelFlag)
+	}
+	if *channelFlag == update.ChannelBeta && !fromTerminal() && update.OldBetaUnit(dir) {
+		// An update unit from before three channels (--channel beta
+		// --restart …, as tools/hz/staging's were; no terminal): its beta
+		// is the dev builds, unstable now. Typed in a terminal, beta is the
+		// release candidates. It follows the channel kept (unstable), and
+		// stays marked so, for its next run.
+		*channelFlag = ""
 	}
 
 	exe, err := buildinfo.SelfExe()
@@ -119,16 +128,21 @@ func updateCmd(dir string, args []string) error {
 		note(dir, "rolled back %s to the previous build (kept: the one rolled back from, at %s%s); an update timer installs the newest release again on its next run", exe, exe, update.PrevSuffix)
 		return rs.after(dir, *mode, *unit)
 	}
-	if *channelFlag == update.ChannelBeta {
-		// Never a channel that can never install: the beta is built for some
-		// platforms only (Makefile BETA_TARGETS).
-		_, _, allowHTTP := updateSource()
-		if err := update.CheckBeta(ctx, &update.Fetcher{AllowHTTP: allowHTTP}, betaSource(), "dun-acp", update.Platform(runtime.GOOS, runtime.GOARCH)); err != nil {
-			return fmt.Errorf("channel beta refused: %w", err)
+	if *channelFlag != "" && *channelFlag != update.ChannelRelease && updatable() {
+		// Never a channel that can never install: the unstable builds are
+		// for some platforms only (Makefile UNSTABLE_TARGETS), and a beta
+		// that does not verify is none. (A development build installs
+		// nothing anyway: it records the channel, then refuses.)
+		u, err := newAcpUpdater(dir, exe, *channelFlag)
+		if err == nil {
+			err = u.CheckChannel(ctx, *channelFlag)
+		}
+		if err != nil {
+			return fmt.Errorf("channel %s refused: %w", *channelFlag, err)
 		}
 	}
 	if *channelFlag != "" && !*check {
-		was := update.ChannelOf(dir, channel)
+		was := update.ChannelOf(dir, version)
 		if err := update.SetChannel(dir, *channelFlag); err != nil {
 			return err
 		}
@@ -136,7 +150,7 @@ func updateCmd(dir string, args []string) error {
 			note(dir, "following channel %s from now on (was %s)%s", *channelFlag, was, channelWords(*channelFlag))
 		}
 	}
-	ch := update.ChannelOf(dir, channel)
+	ch := update.ChannelOf(dir, version)
 	if *channelFlag != "" {
 		ch = *channelFlag
 	}
@@ -163,8 +177,8 @@ func updateCmd(dir string, args []string) error {
 		if newer {
 			state = "newer: dun-acp update installs it"
 		}
-		if u.Channel == update.ChannelBeta {
-			v = "beta " + v
+		if u.Channel != update.ChannelRelease {
+			v = u.Channel + " " + v
 		}
 		fmt.Printf("this:   %s\nnewest: dun-acp %s (%s; channel %s)\n", versionLine(), v, state, ch)
 		return nil
@@ -185,11 +199,7 @@ func updateCmd(dir string, args []string) error {
 		case err != nil:
 			note(dir, "update refused or failed: %v (again in %s)", err, w.every)
 		case res.Staged:
-			how := "signed manifest verified, sha256 matched"
-			if u.Channel == update.ChannelBeta {
-				how = "channel beta: unsigned manifest from the beta release, sha256 and size matched"
-			}
-			note(dir, "installed dun-acp %s over %s at %s (%s); the previous build is at %s", res.To, res.From, exe, how, res.Previous)
+			note(dir, "installed dun-acp %s over %s at %s (%s); the previous build is at %s", res.To, res.From, exe, installedHow(u.Channel), res.Previous)
 			if err := rs.after(dir, *mode, *unit); err != nil {
 				if !w.on {
 					return err
@@ -198,7 +208,7 @@ func updateCmd(dir string, args []string) error {
 			}
 			u.Current = res.To
 		default:
-			log.Printf("dun-acp: %s is the newest release", u.Current)
+			log.Printf("dun-acp: %s is the newest %s", u.Current, newestWord(u.Channel))
 		}
 		unlock()
 		if !w.on {
@@ -210,32 +220,69 @@ func updateCmd(dir string, args []string) error {
 		case <-time.After(w.every):
 		}
 		// The channel again: dun-acp update --channel may have changed it.
-		ch = update.ChannelOf(dir, channel)
+		ch = update.ChannelOf(dir, version)
 		u.Channel = ch
 		updateManaged(ctx, dir, ch, false)
 		autoUpdates(ctx, dir)
 	}
 }
 
+// fromTerminal: dun-acp update was typed in a terminal, not run by a unit
+// or a timer (a variable for the tests).
+var fromTerminal = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
+
 // channelWords says what following a channel means.
 func channelWords(ch string) string {
-	if ch == update.ChannelBeta {
-		return ": unsigned builds of dev that passed CI (" + betaSource() + ")"
+	rcURL, unstableURL := channelSources()
+	switch ch {
+	case update.ChannelUnstable:
+		return ": unsigned builds of dev that passed CI (" + unstableURL + ")"
+	case update.ChannelBeta:
+		return ": signed release candidates (" + rcURL + "); the next update installs the newest, even if older than this unstable build"
 	}
-	return ": signed releases; the next update installs the newest, even if older than this beta"
+	return ": the newest signed release; the next update installs it, even if older than this rc or unstable build"
 }
 
-// acpUpdater is the update of this binary on channel ch, a release's or a
-// beta's build only.
+// installedHow is how an install on channel ch was checked.
+func installedHow(ch string) string {
+	if ch == update.ChannelUnstable {
+		return "channel unstable: unsigned manifest from the unstable release, sha256 and size matched"
+	}
+	if ch == update.ChannelBeta {
+		return "channel beta: signed rc manifest verified, sha256 matched"
+	}
+	return "signed manifest verified, sha256 matched"
+}
+
+// newestWord is what the newest build of channel ch is called.
+func newestWord(ch string) string {
+	switch ch {
+	case update.ChannelUnstable:
+		return "unstable build"
+	case update.ChannelBeta:
+		return "beta"
+	}
+	return "release"
+}
+
+// acpUpdater is the update of this binary on channel ch, a release's
+// (an rc's included) or an unstable build only.
 func acpUpdater(dir, exe, ch string) (*update.Updater, error) {
 	if !updatable() {
 		return nil, fmt.Errorf("this is a development build (%s): it does not update from releases; install a release (install.sh, or make dist's archive)", version)
 	}
+	return newAcpUpdater(dir, exe, ch)
+}
+
+// newAcpUpdater is acpUpdater whatever this build is (what a channel
+// switch asks the channel with).
+func newAcpUpdater(dir, exe, ch string) (*update.Updater, error) {
 	keyFile, manifestURL, allowHTTP := updateSource()
 	keys, err := update.ParseKeys(keyFile)
 	if err != nil {
 		return nil, fmt.Errorf("no release key in this build: %w", err)
 	}
+	rcURL, unstableURL := channelSources()
 	return &update.Updater{
 		ManifestURL:  manifestURL,
 		Keys:         keys,
@@ -247,7 +294,8 @@ func acpUpdater(dir, exe, ch string) (*update.Updater, error) {
 		Artifact:     "dun-acp",
 		KeepPrevious: true,
 		Channel:      ch,
-		BetaURL:      betaSource(),
+		RCURL:        rcURL,
+		UnstableURL:  unstableURL,
 	}, nil
 }
 

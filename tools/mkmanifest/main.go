@@ -6,12 +6,14 @@
 // key_next from -key-next when that file exists. It signs nothing: make
 // release runs the minisign CLI on its output.
 //
-// -channel beta writes the beta channel's dun-beta-manifest.json instead
-// (make dist-beta, ci.yml's beta job; docs/relay.md "The beta channel"):
-// the same schema, "channel": "beta" and the -commit built, a beta version
-// (vX.Y.Z-beta.N…), and no key_next. Nothing signs it; a client reads it
-// only on channel beta (internal/update/beta.go), and checks it with the
-// same update.ParseBeta this tool runs on its output.
+// -channel unstable writes the unstable channel's dun-unstable-manifest.json
+// instead (make dist-unstable, ci.yml's unstable job; docs/relay.md
+// "Channels"): the same schema, "channel": "unstable" and the -commit
+// built, a dev version (vX.Y.Z-dev.N…), and no key_next. Nothing signs it;
+// a client reads it only on channel unstable (internal/update/channels.go),
+// and checks it with the same update.ParseUnstable this tool runs on its
+// output. (The beta channel's manifest is a release's, an rc's: no
+// -channel.)
 //
 // The URL comes from the Makefile, not from here: no Go source outside a
 // release-tagged file names a download location (owner, item 47).
@@ -40,7 +42,7 @@ func main() {
 	base := flag.String("url", "", "the release's download URL; each archive is <url>/<archive>")
 	keyNext := flag.String("key-next", "release/key_next.json", "a next-key endorsement {key, signature}, when the file exists")
 	summary := flag.String("summary", "", "one line on what changed")
-	channel := flag.String("channel", "", "beta: the beta channel's unsigned manifest (a beta version, -commit)")
+	channel := flag.String("channel", "", "unstable: the unstable channel's unsigned manifest (a dev version, -commit)")
 	commit := flag.String("commit", "", "the commit built (recorded in the manifest)")
 	out := flag.String("o", "", "where to write the manifest")
 	flag.Parse()
@@ -68,16 +70,16 @@ func run(o opts) error {
 	if dist == "" || base == "" || out == "" {
 		return errors.New("-dist, -url and -o are required")
 	}
-	beta := o.channel == update.ChannelBeta
+	unstable := o.channel == update.ChannelUnstable
 	switch {
-	case o.channel != "" && !beta:
-		return fmt.Errorf("-channel %q: only beta (a release has none)", o.channel)
-	case beta && !update.IsBeta(version):
-		return fmt.Errorf("-channel beta: %s is not a beta version (vX.Y.Z-beta.N…)", version)
-	case !beta && update.IsBeta(version):
-		return fmt.Errorf("%s is a beta version: -channel beta", version)
-	case beta && o.commit == "":
-		return errors.New("-channel beta: -commit is required")
+	case o.channel != "" && !unstable:
+		return fmt.Errorf("-channel %q: only unstable (a release, an rc's too, has none)", o.channel)
+	case unstable && !update.IsUnstable(version):
+		return fmt.Errorf("-channel unstable: %s is not a dev version (vX.Y.Z-dev.N…)", version)
+	case !unstable && update.IsUnstable(version):
+		return fmt.Errorf("%s is a dev version: -channel unstable", version)
+	case unstable && o.commit == "":
+		return errors.New("-channel unstable: -commit is required")
 	}
 	b, err := os.ReadFile(deps)
 	if err != nil {
@@ -88,8 +90,8 @@ func run(o opts) error {
 		return fmt.Errorf("%s: %w", deps, err)
 	}
 	m.Version, m.Summary = version, summary
-	if beta {
-		m.Channel, m.Commit = update.ChannelBeta, o.commit
+	if unstable {
+		m.Channel, m.Commit = update.ChannelUnstable, o.commit
 	}
 	m.Published = time.Now().UTC().Format(time.RFC3339)
 	if m.Artifacts == nil {
@@ -114,7 +116,7 @@ func run(o opts) error {
 	}
 	kb, err := os.ReadFile(keyNext)
 	switch {
-	case beta: // a key rotation is signed: a release's only, never a beta's
+	case unstable: // a key rotation is signed: a release's only, never an unstable build's
 	case err == nil:
 		var e update.Endorsement
 		if err := json.Unmarshal(kb, &e); err != nil {
@@ -131,10 +133,10 @@ func run(o opts) error {
 	if _, err := update.ParseManifest(body); err != nil { // what clients will read
 		return err
 	}
-	if beta {
-		// What a beta client will read: the manifest is served beside the
-		// archives, at <url>/dun-beta-manifest.json.
-		if _, err := update.ParseBeta(body, strings.TrimSuffix(base, "/")+"/"+update.BetaManifestName); err != nil {
+	if unstable {
+		// What an unstable client will read: the manifest is served beside
+		// the archives, at <url>/dun-unstable-manifest.json.
+		if _, err := update.ParseUnstable(body, strings.TrimSuffix(base, "/")+"/"+update.UnstableManifestName); err != nil {
 			return err
 		}
 	}

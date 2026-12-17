@@ -20,14 +20,18 @@ import (
 // product's, a replay) forgets the manifest it had: no answer rather than a
 // wrong one. One the network did not answer keeps it, with the error.
 //
-// With BetaURL set it is the beta channel's look instead (beta.go): the
-// unsigned beta manifest at BetaURL, checked as ParseBeta checks it, and
-// refused when older than a beta the update timer saw (beta_version);
-// ManifestURL and Keys are not used.
+// Channel says which channel's newest it looks at (channels.go): release
+// (or ""), the signed manifest at ManifestURL; beta, the signed manifest at
+// RCURL, verified as a release's and refused when older than an rc manifest
+// the update timer saw (rc_version); unstable, the unsigned manifest at
+// UnstableURL, checked as ParseUnstable checks it and refused when older
+// than one the timer saw (unstable_version), Keys not used.
 type Checker struct {
 	ManifestURL string
 	Keys        []PublicKey
-	BetaURL     string
+	Channel     string
+	RCURL       string
+	UnstableURL string
 	Home        string // StateFile's folder: next keys endorsed, the newest manifest seen
 	Fetch       *Fetcher
 	Every       time.Duration // DefaultCheckEvery when 0
@@ -174,8 +178,18 @@ func (c *Checker) fetch(ctx context.Context) (*Manifest, error) {
 	if f == nil {
 		f = &Fetcher{}
 	}
-	if c.BetaURL != "" {
-		return c.fetchBeta(ctx, f)
+	switch c.Channel {
+	case ChannelUnstable:
+		return c.fetchUnstable(ctx, f)
+	case ChannelBeta:
+		if len(c.Keys) == 0 || c.RCURL == "" {
+			return nil, ErrNoKey
+		}
+		m, err := FetchRC(ctx, f, c.RCURL, c.Keys, c.Home)
+		if err != nil {
+			return nil, err
+		}
+		return c.notOlder(m, loadState(StateFile(c.Home)).RCVersion)
 	}
 	if len(c.Keys) == 0 || c.ManifestURL == "" {
 		return nil, ErrNoKey
@@ -184,31 +198,30 @@ func (c *Checker) fetch(ctx context.Context) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	st := loadState(StateFile(c.Home))
+	if IsRC(m.Version) || IsUnstable(m.Version) {
+		return nil, &VerifyError{fmt.Sprintf("the release manifest is %s's, not a release's", m.Version)}
+	}
+	return c.notOlder(m, loadState(StateFile(c.Home)).Version)
+}
+
+// notOlder refuses m when it is older than seen, a manifest of its channel
+// the update timer saw.
+func (c *Checker) notOlder(m *Manifest, seen string) (*Manifest, error) {
 	mv, _ := ParseVersion(m.Version)
-	if prev, err := ParseVersion(st.Version); err == nil && mv.Compare(prev) < 0 {
-		return nil, &VerifyError{fmt.Sprintf("the manifest is %s, older than %s seen before (a replay?)", m.Version, st.Version)}
+	if prev, err := ParseVersion(seen); err == nil && mv.Compare(prev) < 0 {
+		return nil, &VerifyError{fmt.Sprintf("the manifest is %s, older than %s seen before (a replay?)", m.Version, seen)}
 	}
 	return m, nil
 }
 
-// fetchBeta is the beta manifest, checked (ParseBeta), and refused when
-// older than the beta the update timer saw; it records nothing.
-func (c *Checker) fetchBeta(ctx context.Context, f *Fetcher) (*Manifest, error) {
-	body, err := f.Small(ctx, c.BetaURL, MaxManifest)
+// fetchUnstable is the unstable manifest (FetchUnstable), refused when
+// older than the one the update timer saw; it records nothing.
+func (c *Checker) fetchUnstable(ctx context.Context, f *Fetcher) (*Manifest, error) {
+	m, err := FetchUnstable(ctx, f, c.UnstableURL)
 	if err != nil {
 		return nil, err
 	}
-	m, err := ParseBeta(body, c.BetaURL)
-	if err != nil {
-		return nil, err
-	}
-	st := loadState(StateFile(c.Home))
-	mv, _ := ParseVersion(m.Version)
-	if prev, err := ParseVersion(st.BetaVersion); err == nil && mv.Compare(prev) < 0 {
-		return nil, &VerifyError{fmt.Sprintf("the beta manifest is %s, older than %s seen before", m.Version, st.BetaVersion)}
-	}
-	return m, nil
+	return c.notOlder(m, loadState(StateFile(c.Home)).UnstableVersion)
 }
 
 // Compare says where current stands against latest: "current", "available"

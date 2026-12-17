@@ -37,12 +37,25 @@ func releaseChecker(dir string) *update.Checker {
 	return c
 }
 
-// betaChecker is the beta channel's look (update.Checker with BetaURL:
-// betaSource, unsigned, checked as the beta updater checks it), for the
-// installs on beta: the gateway's /updates fetches it only when one is.
-func betaChecker(dir string) *update.Checker {
-	_, _, allowHTTP := updateSource()
-	c := &update.Checker{BetaURL: betaSource(), Home: dir, Fetch: &update.Fetcher{AllowHTTP: allowHTTP}}
+// channelChecker is channel ch's look (update.Checker, checked as that
+// channel's updater checks it: beta's signed rc manifest with the key
+// compiled in, unstable's unsigned one), for the installs on it: the
+// gateway's /updates fetches it only when one is. Release's is
+// releaseChecker; nil when the build has no key (beta).
+func channelChecker(dir, ch string) *update.Checker {
+	if ch != update.ChannelBeta && ch != update.ChannelUnstable {
+		return releaseChecker(dir)
+	}
+	keyFile, _, allowHTTP := updateSource()
+	rcURL, unstableURL := channelSources()
+	c := &update.Checker{Channel: ch, RCURL: rcURL, UnstableURL: unstableURL, Home: dir, Fetch: &update.Fetcher{AllowHTTP: allowHTTP}}
+	if ch == update.ChannelBeta {
+		keys, err := update.ParseKeys(keyFile)
+		if err != nil || len(keys) == 0 {
+			return nil
+		}
+		c.Keys = keys
+	}
 	if v := os.Getenv("DUN_ACP_UPDATE_CHECK_EVERY"); v != "" { // tests
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			c.Every = d
@@ -59,7 +72,7 @@ func gatewayUpdates(dir, unit string, env []string) *acpgw.Updates {
 		return nil
 	}
 	r := newRestarter()
-	u := &acpgw.Updates{Checker: c, Beta: betaChecker(dir), DunHome: acpgw.DunHomeOf(env), Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Env: env,
+	u := &acpgw.Updates{Checker: c, Beta: channelChecker(dir, update.ChannelBeta), Unstable: channelChecker(dir, update.ChannelUnstable), DunHome: acpgw.DunHomeOf(env), Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Env: env,
 		AskDund: acpgw.AskDundUpgrade}
 	u.Timer = func() (bool, string) { return r.timer(unit) }
 	if on, _ := r.timer(unit); on {
@@ -177,10 +190,14 @@ func checkInstalls(ctx context.Context, dir string) {
 			return *v
 		}
 		cc := c
-		if ch == update.ChannelBeta {
-			cc = betaChecker(dir)
+		if ch != update.ChannelRelease {
+			cc = channelChecker(dir, ch)
 		}
 		v := ""
+		if cc == nil {
+			latest[ch] = &v
+			return v
+		}
 		if got := cc.Get(ctx); got.Manifest != nil {
 			if a, _, ok := got.Manifest.File("dun", plat); ok {
 				v = a.Version

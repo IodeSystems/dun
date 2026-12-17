@@ -32,12 +32,27 @@ type State struct {
 	Keys      []string  `json:"keys,omitempty"`      // next keys endorsed by a trusted one
 	Staged    string    `json:"staged,omitempty"`    // the version last installed
 	Error     string    `json:"error,omitempty"`     // what the last check ran into
-	// Channel is the channel followed (beta.go): "" is the build's own.
+	// Channel is the channel followed (channels.go): "" is the build's own.
 	Channel string `json:"channel,omitempty"`
-	// The newest beta manifest seen, kept apart from the release's: a beta
-	// never raises the release's replay floor.
-	BetaVersion   string `json:"beta_version,omitempty"`
-	BetaPublished string `json:"beta_published,omitempty"`
+	// Channels is 3 when Channel was written with three channels; a "beta"
+	// without it is from before them, and means unstable (normalize).
+	Channels int `json:"channels,omitempty"`
+	// FromOldBeta: Channel came from the old "beta" (the dev builds), and
+	// nothing has chosen a channel since (SetChannel clears it): an old
+	// update unit's --channel beta is still its word for unstable
+	// (OldBetaUnit). For the transition; dropped with the old beta tag.
+	FromOldBeta bool `json:"from_old_beta,omitempty"`
+	// The newest unstable manifest seen, and the newest beta-channel (rc)
+	// manifest, each kept apart from the release's: neither raises the
+	// release's replay floor, nor the release theirs.
+	UnstableVersion   string `json:"unstable_version,omitempty"`
+	UnstablePublished string `json:"unstable_published,omitempty"`
+	RCVersion         string `json:"rc_version,omitempty"`
+	RCPublished       string `json:"rc_published,omitempty"`
+	// The unstable record before three channels, read into the unstable
+	// one (normalize) and never written again.
+	LegacyBetaVersion   string `json:"beta_version,omitempty"`
+	LegacyBetaPublished string `json:"beta_published,omitempty"`
 }
 
 // StateFile is the check's state in dun's home.
@@ -46,7 +61,10 @@ func StateFile(home string) string { return filepath.Join(home, "update.json") }
 // LoadState reads the check's state ("" fields when there is none).
 func LoadState(path string) State { return loadState(path) }
 
-func loadState(path string) State {
+func loadState(path string) State { return normalize(loadRawState(path)) }
+
+// loadRawState is update.json as written.
+func loadRawState(path string) State {
 	var s State
 	if b, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(b, &s)
@@ -54,7 +72,32 @@ func loadState(path string) State {
 	return s
 }
 
+// normalize reads a state from before three channels as one with them
+// (channels.go): its "beta" channel is unstable, its beta record the
+// unstable one. Nothing is written; the next save writes it so.
+func normalize(s State) State {
+	if s.Channel == legacyUnstableChannel && s.Channels != channelsScheme {
+		s.Channel, s.FromOldBeta = ChannelUnstable, true
+	}
+	if s.LegacyBetaVersion != "" {
+		if s.UnstableVersion == "" {
+			s.UnstableVersion, s.UnstablePublished = s.LegacyBetaVersion, s.LegacyBetaPublished
+		}
+		s.LegacyBetaVersion, s.LegacyBetaPublished = "", ""
+	}
+	if s.Channel != "" {
+		s.Channels = channelsScheme
+	}
+	return s
+}
+
+// saveState writes s, whose Channel is in three channels' words (it came
+// from loadState, or was set so), and says so (Channels).
 func saveState(path string, s State) error {
+	if s.Channel != "" {
+		s.Channels = channelsScheme
+	}
+	s.LegacyBetaVersion, s.LegacyBetaPublished = "", ""
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
@@ -78,11 +121,13 @@ type Updater struct {
 	// KeepPrevious keeps the binary an install replaces at Exe+PrevSuffix,
 	// for Rollback.
 	KeepPrevious bool
-	// Channel is the channel followed: ChannelBeta reads the unsigned beta
-	// manifest at BetaURL (beta.go); anything else the signed release's at
-	// ManifestURL, and BetaURL is never fetched.
-	Channel string
-	BetaURL string
+	// Channel is the channel followed (channels.go): ChannelUnstable reads
+	// the unsigned unstable manifest at UnstableURL, ChannelBeta the signed
+	// manifest at RCURL (verified as a release's), anything else the signed
+	// release's at ManifestURL; no other channel's URL is fetched.
+	Channel     string
+	UnstableURL string
+	RCURL       string
 }
 
 // PrevSuffix names the binary an update replaced, beside it.
@@ -150,8 +195,8 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 	}()
 
 	floor := &cur
-	if u.leavingBeta() {
-		floor = nil // back to the newest release, whatever its version
+	if u.leaving() {
+		floor = nil // to the channel's newest, whatever its version
 	}
 	m, err := u.verified(ctx, &st, sf, floor)
 	if err != nil {
@@ -170,7 +215,7 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 	switch c := av.Compare(cur); {
 	case c == 0:
 		return res, nil
-	case c < 0 && !u.leavingBeta():
+	case c < 0 && !u.leaving():
 		return res, &VerifyError{fmt.Sprintf("the manifest offers %s %s, older than this %s: a downgrade is refused", name, a.Version, u.Current)}
 	}
 	if u.KeepPrevious {
@@ -192,9 +237,12 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 func (u *Updater) Available(ctx context.Context) (string, bool, error) {
 	var m *Manifest
 	var err error
-	if u.beta() {
-		m, err = u.latestBeta(ctx)
-	} else {
+	switch {
+	case u.unstable():
+		m, err = FetchUnstable(ctx, u.Fetch, u.UnstableURL)
+	case u.rc():
+		m, err = FetchRC(ctx, u.Fetch, u.RCURL, u.Keys, u.Home)
+	default:
 		m, err = Latest(ctx, u.Fetch, u.ManifestURL, u.Keys, u.Home)
 	}
 	if err != nil {
@@ -212,7 +260,7 @@ func (u *Updater) Available(ctx context.Context) (string, bool, error) {
 	if err != nil {
 		return a.Version, false, nil // a development build is never behind
 	}
-	if u.leavingBeta() {
+	if u.leaving() {
 		return a.Version, av.Compare(cur) != 0, nil
 	}
 	return a.Version, av.Compare(cur) > 0, nil
@@ -269,20 +317,35 @@ func Rollback(exe string) error {
 	return os.Rename(tmp, prev)
 }
 
-// verified fetches the newest release's manifest and its signature,
-// verifies them with the keys this build trusts and any next key endorsed
-// before, refuses one older than a manifest seen before or than floor (a
-// replay; floor is this build, nil for a channel switch), and records it as
-// seen in st (saved to sf).
+// verified fetches the newest manifest of the channel followed and checks
+// it. A release's (or, on beta, the rc channel's): the manifest and its
+// signature, verified with the keys this build trusts and any next key
+// endorsed before, refused when older than a manifest of that channel seen
+// before or than floor (a replay; floor is this build, nil for a channel
+// switch), and recorded as seen in st (saved to sf). On release, an rc's
+// or an unstable build's manifest is refused: GitHub's latest release never is
+// one.
 func (u *Updater) verified(ctx context.Context, st *State, sf string, floor *Version) (*Manifest, error) {
-	if u.beta() {
-		return u.verifiedBeta(ctx, st, sf)
+	switch {
+	case u.unstable():
+		return u.verifiedUnstable(ctx, st, sf)
+	case u.rc():
+		if u.RCURL == "" {
+			return nil, errors.New("this build has no beta channel")
+		}
+		return u.verifiedSigned(ctx, st, sf, floor, u.RCURL, &st.RCVersion, &st.RCPublished)
 	}
-	body, err := u.Fetch.Small(ctx, u.ManifestURL, MaxManifest)
+	return u.verifiedSigned(ctx, st, sf, floor, u.ManifestURL, &st.Version, &st.Published)
+}
+
+// verifiedSigned is verified for a signed manifest at url, whose channel's
+// newest seen is *seenV, published *seenP.
+func (u *Updater) verifiedSigned(ctx context.Context, st *State, sf string, floor *Version, url string, seenV, seenP *string) (*Manifest, error) {
+	body, err := u.Fetch.Small(ctx, url, MaxManifest)
 	if err != nil {
 		return nil, err
 	}
-	sig, err := u.Fetch.Small(ctx, u.ManifestURL+".minisig", MaxSig)
+	sig, err := u.Fetch.Small(ctx, url+".minisig", MaxSig)
 	if err != nil {
 		return nil, err
 	}
@@ -296,19 +359,22 @@ func (u *Updater) verified(ctx context.Context, st *State, sf string, floor *Ver
 	if err != nil {
 		return nil, err
 	}
+	if !u.rc() && (IsRC(m.Version) || IsUnstable(m.Version)) {
+		return nil, &VerifyError{fmt.Sprintf("the release manifest is %s's, not a release's", m.Version)}
+	}
 	mv, _ := ParseVersion(m.Version)
 	// Replay: a signed manifest stays valid for ever, so one older than a
 	// manifest seen before, or than this build, is refused.
-	if prev, err := ParseVersion(st.Version); err == nil && mv.Compare(prev) < 0 {
-		return nil, &VerifyError{fmt.Sprintf("the manifest is %s, older than %s seen before (a replay?)", m.Version, st.Version)}
+	if prev, err := ParseVersion(*seenV); err == nil && mv.Compare(prev) < 0 {
+		return nil, &VerifyError{fmt.Sprintf("the manifest is %s, older than %s seen before (a replay?)", m.Version, *seenV)}
 	}
-	if p, err := time.Parse(time.RFC3339, st.Published); err == nil && m.PublishedAt().Before(p) {
-		return nil, &VerifyError{fmt.Sprintf("the manifest was published %s, before one seen %s (a replay?)", m.Published, st.Published)}
+	if p, err := time.Parse(time.RFC3339, *seenP); err == nil && m.PublishedAt().Before(p) {
+		return nil, &VerifyError{fmt.Sprintf("the manifest was published %s, before one seen %s (a replay?)", m.Published, *seenP)}
 	}
 	if floor != nil && mv.Compare(*floor) < 0 {
 		return nil, &VerifyError{fmt.Sprintf("the manifest is %s, older than this build %s (a replay?)", m.Version, u.Current)}
 	}
-	st.Version, st.Published = m.Version, m.Published
+	*seenV, *seenP = m.Version, m.Published
 	if next != nil && !slices.Contains(st.Keys, next.Line()) {
 		st.Keys = append(st.Keys, next.Line())
 	}
@@ -389,7 +455,7 @@ func (u *Updater) InstallNew(ctx context.Context, dst func(version string) strin
 		switch c := av.Compare(*cur); {
 		case c == 0:
 			return res, nil
-		case c < 0 && !u.leavingBeta():
+		case c < 0 && !u.leaving():
 			return res, &VerifyError{fmt.Sprintf("the manifest offers %s %s, older than the installed %s: a downgrade is refused", name, a.Version, u.Current)}
 		}
 	}

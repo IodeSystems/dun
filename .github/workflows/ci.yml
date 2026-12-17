@@ -5,10 +5,10 @@
 # development lands on dev; rcs and releases are tagged on vN.x (make tag
 # needs this run's pass on the commit); main is fast-forwarded to each
 # release. It signs nothing, and publishes no release: release.yml does
-# that, by hand. A push to dev that passes is published as the beta (the
-# beta job below): unsigned, to the rolling prerelease tagged beta, for the
-# staging box (docs/relay.md "The beta channel"); no release client ever
-# reads it.
+# that, by hand. A push to dev that passes is published to the unstable
+# channel (the unstable job below): unsigned, to the rolling prerelease
+# tagged unstable (docs/relay.md "Channels"); no release client ever reads
+# it. (The beta channel is the signed rcs: release.yml, make release.)
 name: ci
 
 on:
@@ -116,13 +116,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: tools/ci-badge.sh "$BRANCH" "$RESULT"
 
-  # Every dev that passes is the beta (Carl 2026-12-12, main then; dev since
-  # the branch model, Carl 2026-12-17; docs/relay.md "The beta channel",
-  # docs/decisions.md): built as a release is (make
-  # dist-beta: linux/amd64, dun-acp with the desk embedded), stamped
-  # main.version=vX.Y.Z-beta.<run>.g<sha> main.channel=beta, and published
-  # UNSIGNED with dun-beta-manifest.json to the prerelease tagged beta,
-  # which is moved to this commit. No key is here and nothing is signed;
+  # Every dev that passes is the unstable channel's newest (Carl 2026-12-12,
+  # main then; dev since the branch model; named unstable when beta became
+  # the rcs, Carl 2026-12-17; docs/relay.md "Channels", docs/decisions.md
+  # "Three channels"): built as a release is (make dist-unstable:
+  # linux/amd64 and darwin/arm64, dun-acp with the desk embedded), stamped
+  # main.version=vX.Y.Z-dev.<run>.g<sha> main.channel=unstable, and
+  # published UNSIGNED with dun-unstable-manifest.json to the prerelease
+  # tagged unstable, which is moved to this commit; for the transition the
+  # same archives also go to the old prerelease tagged beta, with
+  # dun-beta-manifest.json, which v0.25/v0.26 installs read (drop after
+  # v0.27.0 has been out a while). No key is here and nothing is signed;
   # each archive gets GitHub's build provenance (actions/attest: Sigstore,
   # through this job's OIDC token), which `gh attestation verify` checks.
   # It runs on the self-hosted runner, as the test job does for a push: the
@@ -131,17 +135,17 @@ jobs:
   # nothing else (the if below), so a pull request's code never reaches it or its
   # write token. contents: write moves the tag and replaces the assets;
   # id-token and attestations: write sign and store the provenance.
-  beta:
+  unstable:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'IodeSystems/dun'
     runs-on: [self-hosted, dun]
     timeout-minutes: 30
     permissions:
-      contents: write # move the beta tag, replace the prerelease's assets
+      contents: write # move the unstable and old beta tags, replace the prereleases' assets
       id-token: write # actions/attest: the OIDC token Sigstore certifies
       attestations: write # actions/attest: store the provenance
     # A newer push cancels this run (the concurrency group above) and
-    # publishes its own beta; the manifest goes up last, so a cancelled run
+    # publishes its own build; the manifest goes up last, so a cancelled run
     # leaves at worst a manifest whose archives the next run is replacing,
     # which clients refuse (sha256) until it lands.
     env:
@@ -155,23 +159,23 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # pnpm and node build dun-acp's desk (make desk), which dist-beta embeds.
+      # pnpm and node build dun-acp's desk (make desk), which dist-unstable embeds.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: the beta's version
+      - name: the unstable build's version
         id: v
-        run: echo "version=$(tools/beta-version.sh "$RUN" "$SHA")" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(tools/unstable-version.sh "$RUN" "$SHA")" >> "$GITHUB_OUTPUT"
       - name: build
         env:
-          BETA_VERSION: ${{ steps.v.outputs.version }}
-        run: make dist-beta BETA_VERSION="$BETA_VERSION" BETA_COMMIT="$SHA"
+          UNSTABLE_VERSION: ${{ steps.v.outputs.version }}
+        run: make dist-unstable UNSTABLE_VERSION="$UNSTABLE_VERSION" UNSTABLE_COMMIT="$SHA"
       - name: provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: dist/beta/*.tar.gz
+          subject-path: dist/unstable/*.tar.gz
       - name: publish
-        run: tools/publish-beta.sh dist/beta "$SHA"
+        run: tools/publish-unstable.sh dist/unstable "$SHA"

@@ -58,13 +58,15 @@ type Managed struct {
 	// Home holds update.json, the manifests seen and the keys endorsed,
 	// shared with dun-acp update: one replay check for both.
 	Home string
-	// The beta channel (docs/relay.md "The beta channel"): the managed dun
-	// follows the gateway's channel, update.json's in Home, else the
-	// gateway build's own (Stamp: its main.channel). Channel, when set,
-	// overrides both. BetaURL is the compiled-in beta manifest.
-	BetaURL string
-	Stamp   string
-	Channel string
+	// The channels (docs/relay.md "Channels"): the managed dun follows the
+	// gateway's channel, update.json's in Home, else the gateway build's
+	// own (update.BuildChannel of Version, the gateway's version). Channel,
+	// when set, overrides both. RCURL and UnstableURL are the compiled-in
+	// beta and unstable manifests.
+	RCURL       string
+	UnstableURL string
+	Version     string
+	Channel     string
 }
 
 // channel is the channel the managed dun follows now.
@@ -72,7 +74,7 @@ func (m *Managed) channel() string {
 	if update.ValidChannel(m.Channel) {
 		return m.Channel
 	}
-	return update.ChannelOf(m.Home, m.Stamp)
+	return update.ChannelOf(m.Home, m.Version)
 }
 
 // managedState is managed.json.
@@ -174,7 +176,7 @@ func (m *Managed) Install(ctx context.Context, progress func(done, total int64))
 	u := &update.Updater{
 		ManifestURL: m.ManifestURL, Keys: m.Keys, Current: cur, Home: m.Home,
 		Platform: m.Platform, Fetch: &f, Artifact: "dun",
-		Channel: m.channel(), BetaURL: m.BetaURL,
+		Channel: m.channel(), RCURL: m.RCURL, UnstableURL: m.UnstableURL,
 	}
 	res, err := u.InstallNew(ctx, m.DunPath)
 	if err != nil || !res.Staged {

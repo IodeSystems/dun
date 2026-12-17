@@ -15,10 +15,12 @@ describe("release label", () => {
     expect(releaseLabel("dev", false)).toContain("development build");
     expect(releaseLabel(undefined, undefined)).toBe("");
   });
-  it("names a beta with its short sha", () => {
-    expect(releaseLabel("v0.20.4-beta.12.g1a2b3c4", false)).toBe("dun-acp beta v0.20.4-beta.12 · 1a2b3c4");
-    expect(releaseLabel("v0.20.4-beta.12", false)).toBe("dun-acp beta v0.20.4-beta.12");
-    expect(releaseTitle("v0.20.4-beta.12.g1a2b3c4", false)).toContain("beta");
+  it("names an unstable build with its short sha (and the old -beta.N ones)", () => {
+    expect(releaseLabel("v0.20.4-dev.12.g1a2b3c4", false)).toBe("dun-acp unstable v0.20.4-dev.12 · 1a2b3c4");
+    expect(releaseLabel("v0.20.4-dev.12", false)).toBe("dun-acp unstable v0.20.4-dev.12");
+    expect(releaseLabel("v0.20.4-beta.12.g1a2b3c4", false)).toBe("dun-acp unstable v0.20.4-beta.12 · 1a2b3c4");
+    expect(releaseTitle("v0.20.4-dev.12.g1a2b3c4", false)).toContain("unstable");
+    expect(releaseLabel("v0.21.0-rc.1", true)).toBe("dun-acp v0.21.0-rc.1");
     expect(releaseTitle("v0.20.4", true)).toBe("A signed dun release");
     expect(releaseLabel("v0.20.4-betamax", false)).toContain("development build");
   });

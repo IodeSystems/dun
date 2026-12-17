@@ -23,6 +23,15 @@
 #    way a client checks it. A draft that already carries a signature which
 #    verifies with the tag's key is not signed again.
 # 4. After a yes, the signature is uploaded and the draft published.
+# 5. The beta channel (docs/relay.md "Channels"): when this release is the
+#    newest of every rc and final (an rc newer than every release, or a
+#    final newer than every rc), the signed manifest and its signature are
+#    also uploaded to the rolling prerelease tagged beta-channel (made the
+#    first time, never latest), where beta clients read it
+#    (release.RCManifestURL: .../releases/download/beta-channel/
+#    dun-manifest.json). Its archives stay in this release's own folder,
+#    named by URL and sha256 in the manifest, so the beta never lags the
+#    release and never goes back (an rc of an older line is not uploaded).
 set -euo pipefail
 
 version=${1:-}
@@ -62,8 +71,9 @@ echo "signed; the signature verifies with the tag's release/minisign.pub"
 # Latest: a final release that is the newest final. An rc, or a patch to an
 # older vN.x line (v0.25.1 after v0.26.0), is not: releases/latest stays on
 # the newest line.
-# --force: the rolling beta tag moves with every dev beta (ci.yml), and a
-# plain fetch refuses to move a local copy of it ("would clobber").
+# --force: the rolling tags move (unstable with every dev ci.yml publishes,
+# beta-channel here), and a plain fetch refuses to move a local copy of one
+# ("would clobber").
 git fetch -q --tags --force origin
 newest=$( (git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; echo "${version%-rc.*}") | sort -V | tail -n1)
 case "$version" in
@@ -80,3 +90,22 @@ fi
 gh release upload "$version" -R "$repo" --clobber "$work/assets/dun-manifest.json.minisig"
 gh release edit "$version" -R "$repo" --draft=false "${latest[@]}"
 echo "published https://github.com/$repo/releases/tag/$version"
+
+# The beta channel's newest: the greatest of every rc and final tag (and
+# this one) by semver, an rc below its final (vX.Y.Z-rc.N sorts as
+# X.Y.Z.N, vX.Y.Z as X.Y.Z.<max>).
+beta=$( (git tag -l 'v*'; echo "$version") | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$' \
+	| sed -E 's/^v([0-9]+)\.([0-9]+)\.([0-9]+)-rc\.([0-9]+)$/\1.\2.\3.\4 &/; s/^v([0-9]+)\.([0-9]+)\.([0-9]+)$/\1.\2.\3.999999999 &/' \
+	| sort -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -n1 | cut -d' ' -f2)
+if [ "$beta" != "$version" ]; then
+	echo "the beta channel stays on $beta (newer than $version)"
+	exit 0
+fi
+btag=beta-channel
+if ! gh release view "$btag" -R "$repo" --json tagName >/dev/null 2>&1; then
+	gh release create "$btag" -R "$repo" --prerelease --latest=false --target "$(git rev-parse "$version^{commit}")" \
+		--title "dun beta channel (rolling: the newest rc, or a newer final)" \
+		--notes "The beta channel's manifest: the newest signed release candidate, or the newest final when it is newer than every rc. Signed as a release is; its archives are in that release's own folder. docs/relay.md \"Channels\"."
+fi
+gh release upload "$btag" -R "$repo" --clobber "$work/assets/dun-manifest.json" "$work/assets/dun-manifest.json.minisig"
+echo "the beta channel is $version: https://github.com/$repo/releases/download/$btag/dun-manifest.json"

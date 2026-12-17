@@ -21,7 +21,7 @@ var Channel = ""
 
 // Commit is main.commit: the commit a release build was made from, stamped
 // by make dist (-X main.commit=<sha>). Empty for other builds, whose version
-// already names its origin: a beta's vX.Y.Z-beta.N.g<sha> and a source
+// already names its origin: an unstable build's vX.Y.Z-dev.N.g<sha> and a source
 // build's git describe both carry it.
 var Commit = ""
 
@@ -45,9 +45,9 @@ func Detail() string {
 // manifest's location and the key.
 func IsRelease() bool { return Channel == "release" && release.Built }
 
-// IsBeta: stamped beta (ci.yml's build of a main that passed CI, unsigned;
-// docs/relay.md "The beta channel") and built with the release tag.
-func IsBeta() bool { return Channel == "beta" && release.Built }
+// IsUnstable: stamped unstable (ci.yml's build of a dev that passed CI,
+// unsigned; docs/relay.md "Channels") and built with the release tag.
+func IsUnstable() bool { return Channel == "unstable" && release.Built }
 
 // SelfOrigin is how this binary was built.
 func SelfOrigin() update.Origin {

@@ -51,8 +51,8 @@ type Manifest struct {
 	Version   string              `json:"version"`
 	Published string              `json:"published"`
 	Summary   string              `json:"summary,omitempty"`
-	Channel   string              `json:"channel,omitempty"` // "beta" in the beta manifest (beta.go); a release refuses it
-	Commit    string              `json:"commit,omitempty"`  // the commit built (the beta's)
+	Channel   string              `json:"channel,omitempty"` // "unstable" in the unstable manifest (channels.go); a signed one refuses any but release
+	Commit    string              `json:"commit,omitempty"`  // the commit built (an unstable build's)
 	KeyNext   *Endorsement        `json:"key_next,omitempty"`
 	Artifacts map[string]Artifact `json:"artifacts"`
 }
@@ -160,7 +160,7 @@ func VerifyManifest(body []byte, sig string, keys []PublicKey) (*Manifest, *Publ
 	if m.Product != "" && m.Product != "dun" {
 		return nil, nil, &VerifyError{fmt.Sprintf("the manifest is for product %q, not dun", m.Product)}
 	}
-	// A beta is never a release, whatever signs it (beta.go).
+	// An unstable build is never a release, whatever signs it (channels.go).
 	if m.Channel != "" && m.Channel != ChannelRelease {
 		return nil, nil, &VerifyError{fmt.Sprintf("the manifest is for channel %q, not a release", m.Channel)}
 	}
@@ -227,7 +227,7 @@ func ParseVersion(s string) (Version, error) {
 // Compare is -1, 0 or 1. A pre-release is before its release; two
 // pre-releases compare by semver's rule: identifier by identifier (split on
 // '.'), numbers as numbers and before words, words as strings, and a
-// shorter list before a longer one it begins (beta.9 < beta.10 < beta.10.g1).
+// shorter list before a longer one it begins (dev.9 < dev.10 < dev.10.g1; dev < rc).
 func (a Version) Compare(b Version) int {
 	for i := range a.n {
 		if a.n[i] != b.n[i] {

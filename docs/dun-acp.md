@@ -2387,10 +2387,10 @@ the desk's; that gateway reaches the others.
     window shows, and ↻ asks at once.
   - **Signals only** (Carl 2026-12-15: "The hosts window is horrid";
     `desk/src/tiles/HostsTile.tsx`, `Updates.tsx`). A host is one line:
-    its dot, name, short build ("dun-acp v0.24.2 beta"; the full one, the
+    its dot, name, short build ("dun-acp v0.24.2 unstable"; the full one, the
     transport revision and where it is in the tooltip) and Terminal ·
     Browser · MCP & rules as quiet text. Each agent is one line: its short
-    name ("dun v0.24.3 beta"), where, "default" in words, its state, and
+    name ("dun v0.24.3 unstable"), where, "default" in words, its state, and
     New session…, which opens the folder picker (recent folders first;
     no standing path field); Make default shows on hover. An update is on
     the line it is about, and only when there is one to take, one

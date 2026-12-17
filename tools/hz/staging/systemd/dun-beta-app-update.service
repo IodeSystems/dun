@@ -1,9 +1,9 @@
 [Unit]
-Description=Install the newest dun-acp beta and restart dun-beta-app.service
+Description=Install the newest dun-acp unstable build and restart dun-beta-app.service
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
 EnvironmentFile=%h/staging/app.env
-ExecStart=%h/app/bin/dun-acp update --channel beta --restart systemd --unit dun-beta-app
+ExecStart=%h/app/bin/dun-acp update --restart systemd --unit dun-beta-app

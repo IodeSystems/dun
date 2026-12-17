@@ -17,7 +17,7 @@ import { fromB64url } from "./bytes";
 import { claim, issue, WrongCodeError, type Issued } from "./pair";
 import { checkInvite, redeem, type Admission as AdmissionInfo, type RelayUser } from "./admit";
 import { base32, checkTOTP, fromBase32, otpauthURI, parseCode, relaySystemID } from "./system";
-import { betaOf, releaseLabel } from "../version";
+import { unstableOf, releaseLabel } from "../version";
 import { PathDialog } from "./path";
 import { CommandBlock, openHost } from "./hoststatus";
 import { repairLines } from "./status";
@@ -43,7 +43,7 @@ function AppRelease() {
     );
   }
   return (
-    <span className="devBuild" title={betaOf(version) ? "A beta: CI's build of main, unsigned (the beta channel); this app's code is not covered by dun's release signature" : "Not a signed release: this app's code is not covered by dun's release signature"}>
+    <span className="devBuild" title={unstableOf(version) ? "Unstable: CI's build of dev, unsigned (the unstable channel); this app's code is not covered by dun's release signature" : "Not a signed release: this app's code is not covered by dun's release signature"}>
       {version ? releaseLabel(version, false) : "development build"}
     </span>
   );

@@ -220,18 +220,18 @@ func TestDevBuildDoesNotUpdate(t *testing.T) {
 // itself. An unknown channel is refused.
 func TestUpdateChannelPersists(t *testing.T) {
 	if updatable() {
-		t.Skip("a test binary is never a release or a beta")
+		t.Skip("a test binary is never a release or an unstable build")
 	}
 	dir := t.TempDir()
 	t.Setenv("DUN_ACP_HOME", dir)
-	if err := updateCmd(dir, []string{"--channel", "nightly"}); err == nil || !strings.Contains(err.Error(), "release or beta") {
+	if err := updateCmd(dir, []string{"--channel", "nightly"}); err == nil || !strings.Contains(err.Error(), "release, beta or unstable") {
 		t.Fatalf("an unknown channel: %v", err)
 	}
 	err := updateCmd(dir, []string{"--channel", "beta", "--restart", "none"})
 	if err == nil || !strings.Contains(err.Error(), "development build") {
 		t.Fatalf("%v", err)
 	}
-	if c := update.ChannelOf(dir, channel); c != update.ChannelBeta {
+	if c := update.ChannelOf(dir, version); c != update.ChannelBeta {
 		t.Fatalf("channel %q after --channel beta", c)
 	}
 	log, _ := os.ReadFile(filepath.Join(dir, "update.log"))
@@ -239,8 +239,30 @@ func TestUpdateChannelPersists(t *testing.T) {
 		t.Fatalf("update.log: %s", log)
 	}
 	_ = updateCmd(dir, []string{"--channel", "release", "--restart", "none"})
-	if c := update.ChannelOf(dir, channel); c != update.ChannelRelease {
+	if c := update.ChannelOf(dir, version); c != update.ChannelRelease {
 		t.Fatalf("channel %q after --channel release", c)
+	}
+	_ = updateCmd(dir, []string{"--channel", "unstable", "--restart", "none"})
+	if c := update.ChannelOf(dir, version); c != update.ChannelUnstable {
+		t.Fatalf("channel %q after --channel unstable", c)
+	}
+
+	// A home on the old beta (the dev builds, before three channels), run
+	// by its old update unit (--channel beta --restart …, tools/hz/staging's;
+	// no terminal): it stays on unstable. Typed in a terminal, beta is the rcs.
+	defer func(f func() bool) { fromTerminal = f }(fromTerminal)
+	fromTerminal = func() bool { return false }
+	old := t.TempDir()
+	t.Setenv("DUN_ACP_HOME", old)
+	_ = os.WriteFile(update.StateFile(old), []byte(`{"channel":"beta"}`), 0o600)
+	_ = updateCmd(old, []string{"--channel", "beta", "--restart", "systemd", "--unit", "dun-beta-host"})
+	if c := update.ChannelOf(old, version); c != update.ChannelUnstable || !update.OldBetaUnit(old) {
+		t.Fatalf("an old unit's --channel beta: %q", c)
+	}
+	fromTerminal = func() bool { return true }
+	_ = updateCmd(old, []string{"--channel", "beta", "--restart", "systemd", "--unit", "dun-beta-host"})
+	if c := update.ChannelOf(old, version); c != update.ChannelBeta || update.OldBetaUnit(old) {
+		t.Fatalf("--channel beta in a terminal: %q", c)
 	}
 }
 

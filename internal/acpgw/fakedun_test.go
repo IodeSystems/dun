@@ -21,6 +21,8 @@ import (
 //   - --version prints "dun <version>";
 //   - update is a fake of dun's own updater: it moves to the version in
 //     <exe>.to, writes <exe>.version and logs its arguments to <exe>.runs;
+//     with <exe>.nochannel, it is a dun update from before --channel and
+//     refuses that flag as the old one did;
 //   - anything else is the fake ACP agent (TestMain's) at its version.
 //
 // <exe> is the script, so a test that lets one write beside itself
@@ -166,6 +168,14 @@ func fakeDunMain(version string) {
 		if f, err := os.OpenFile(exe+".runs", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 			fmt.Fprintln(f, strings.Join(a, " "))
 			f.Close()
+		}
+		if _, err := os.Stat(exe + ".nochannel"); err == nil {
+			for _, x := range a[1:] {
+				if x == "--channel" {
+					fmt.Fprintf(os.Stderr, "dun update: unknown argument %q\n\nusage: dun update [--check] [--json]\n", x)
+					os.Exit(2)
+				}
+			}
 		}
 		res := map[string]any{"origin": "release", "current": ver}
 		if b, err := os.ReadFile(exe + ".to"); err == nil && strings.TrimSpace(string(b)) != ver {

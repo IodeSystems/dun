@@ -13,7 +13,10 @@ func updateSource() (keys, manifestURL string, allowHTTP bool) {
 	return release.RegistryKey, release.ManifestURL, false
 }
 
-// betaSource is the beta channel's manifest (release.BetaManifestURL): read
-// only on channel beta, unsigned, over TLS to GitHub (docs/relay.md "The
-// beta channel").
-func betaSource() string { return release.BetaManifestURL }
+// channelSources are the other channels' manifests (docs/relay.md
+// "Channels"), each read only on its channel: beta's, the newest rc signed
+// as a release is (release.RCManifestURL), and unstable's, unsigned, over
+// TLS to GitHub (release.UnstableManifestURL).
+func channelSources() (rcURL, unstableURL string) {
+	return release.RCManifestURL, release.UnstableManifestURL
+}
