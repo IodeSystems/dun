@@ -69,6 +69,7 @@ func (s *Service) initPlans() {
 		YieldIdle: planYieldIdle, NoYieldWait: planYieldIdle == 0}
 	s.asks = tasksvc.OpenAsks(dundState{s.dir}, s.dir)
 	s.xneeds = &tasksvc.XNeeds{Plans: dundPlans{s}, Writer: h, Waker: h, State: dundState{s.dir}}
+	s.live = s.newLive() // live.go
 }
 
 // dundState is dund's State for the task layer: files in its directory,

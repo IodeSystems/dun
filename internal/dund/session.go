@@ -259,6 +259,11 @@ func (s *session) track(ev proto.Event) {
 		// The plan changed: a need on one of its steps may be met now,
 		// or lost (planneeds.go).
 		s.svc.planXSync(s.owner)
+		go s.svc.live.Sync(s.id) // its watches and artifacts (live.go)
+	case *proto.ControlEvent:
+		if p.ID == "plan-field" { // an inline command the person edited, made (live.go)
+			go s.svc.live.Sync(s.id)
+		}
 	case *proto.Done, *proto.Error:
 		s.act.Work(false)
 		// A question the turn asked ends with it, however it ended (an

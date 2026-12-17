@@ -108,6 +108,8 @@ type Service struct {
 	// plans are the plan owners' running slots and their queue
 	// (tasksvc.Queue; planslots.go).
 	plans *tasksvc.Queue
+	// live runs the sessions' watches and artifacts (live.go).
+	live *plansvc.Live
 	// xneeds resolves and delivers the needs between its sessions' plans
 	// (tasksvc.XNeeds; planneeds.go), xsync coalesces its syncs.
 	xneeds *tasksvc.XNeeds
@@ -200,6 +202,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 	s.planLoad() // the plan owners that wait for a slot, oldest first
 	go s.plans.Loop(s.done)
 	s.planXSyncAll() // a need whose other step moved while dund was down
+	go s.liveLoadAll() // their watches and artifacts (live.go)
 	go func() {
 		defer close(s.resumed)
 		s.resumeFlagged()
@@ -721,6 +724,7 @@ func (s *Service) Forget(principal, id string) error {
 	s.sched.dropSession(id)
 	s.asks.DropSession(id)
 	s.plans.Forget(id)
+	s.live.Drop(id)
 	s.planXSync(principal) // a plan that needed its steps hears it is gone
 	if err := os.RemoveAll(filepath.Join(s.dir, "ui", id)); err != nil {
 		return err
@@ -1097,6 +1101,9 @@ func (s *Service) Close() {
 	}
 	if gw := s.gwh.get(false); gw != nil {
 		gw.Close()
+	}
+	if s.live != nil {
+		s.live.Close() // its runs killed and ended
 	}
 }
 
