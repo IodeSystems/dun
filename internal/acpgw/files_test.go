@@ -553,23 +553,90 @@ func gitUpstream(t *testing.T, dir, branch string) {
 	gitIn(t, dir, "push", "-q", "-u", "origin", branch)
 }
 
-// The porcelain header's branch, over the formats git prints it in: with
-// and without an upstream, ahead/behind counts, an unborn branch, and a
-// detached HEAD.
-func TestBranchName(t *testing.T) {
-	for h, want := range map[string]string{
-		"main...origin/main":                     "main",
-		"main...origin/main [ahead 1]":           "main",
-		"main...origin/main [ahead 1, behind 2]": "main",
-		"main":                                   "main",
-		"main [ahead 1]":                         "main",
-		"feat/a-b_c.d/x":                         "feat/a-b_c.d/x",
-		"No commits yet on main":                 "main",
-		"HEAD (no branch)":                       "",
-	} {
-		if got := branchName(h); got != want {
-			t.Errorf("branchName(%q) = %q, want %q", h, got, want)
+// Porcelain v2 -z, over the records git prints: the branch header (a
+// detached HEAD names none), changed, renamed (its source in the next
+// field), unmerged and untracked entries, paths holding spaces, quotes and
+// " -> " taken whole.
+func TestParseStatusV2(t *testing.T) {
+	out := strings.Join([]string{
+		"# branch.oid 0123",
+		"# branch.head feat(x)",
+		"# branch.upstream origin/feat(x)",
+		"# branch.ab +1 -0",
+		"1 .M N... 100644 100644 100644 aaa bbb mod file.txt",
+		"2 R. N... 100644 100644 100644 aaa aaa R100 new -> name.txt",
+		"old.txt",
+		"u UU N... 100644 100644 100644 100644 aaa bbb ccc both.txt",
+		`? a"b.txt`,
+		"",
+	}, "\x00")
+	g := parseStatusV2(out)
+	if g.Branch != "feat(x)" {
+		t.Errorf("branch %q, want feat(x)", g.Branch)
+	}
+	want := []dirGitChange{
+		{Path: "mod file.txt", Status: " M"},
+		{Path: "new -> name.txt", Status: "R "},
+		{Path: "both.txt", Status: "UU"},
+		{Path: `a"b.txt`, Status: "??"},
+	}
+	if fmt.Sprint(g.Changed) != fmt.Sprint(want) {
+		t.Errorf("changed %v, want %v", g.Changed, want)
+	}
+	if d := parseStatusV2("# branch.oid 0123\x00# branch.head (detached)\x00"); d.Branch != "" {
+		t.Errorf("detached HEAD named branch %q", d.Branch)
+	}
+}
+
+// Names git would C-quote under porcelain v1 even with quotePath off (a
+// quote, a backslash, a tab) and one holding " -> " are listed as the
+// names they are; branches whose names v1's header parse got wrong
+// (starting "HEAD", holding a parenthesis) are named whole; a detached
+// HEAD names none.
+func TestGatewayGitListsOddNamesAndBranches(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "kept.txt"), []byte("k\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepoOn(t, root, "HEADfix")
+	names := []string{`a"b.txt`, `back\slash.txt`, "tab\there.txt", "x -> y.txt"}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(root, n), []byte("n\n"), 0o644); err != nil {
+			t.Fatal(err)
 		}
+	}
+	hs := gitFileServer(t, root)
+	branch := func() any {
+		t.Helper()
+		c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
+		if c != 200 {
+			t.Fatalf("list: %d %v", c, out)
+		}
+		got := changedByPath(t, out)
+		for _, n := range names {
+			if got[n] != "??" {
+				t.Errorf("%q: status %q, want ?? (listed %v)", n, got[n], got)
+			}
+		}
+		return out["git"].(map[string]any)["branch"]
+	}
+	if b := branch(); b != "HEADfix" {
+		t.Errorf("branch %v, want HEADfix", b)
+	}
+	gitIn(t, root, "checkout", "-q", "-b", "feat(x)")
+	if b := branch(); b != "feat(x)" {
+		t.Errorf("branch %v, want feat(x)", b)
+	}
+	gitIn(t, root, "checkout", "-q", "--detach")
+	if b := branch(); b != "" {
+		t.Errorf("detached HEAD: branch %v, want none", b)
 	}
 }
 

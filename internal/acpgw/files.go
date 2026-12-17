@@ -490,58 +490,83 @@ func gitState(dir string) *dirGit {
 	}
 	// --untracked-files=all: every untracked file is listed with its own
 	// status; the default would collapse a wholly untracked directory into
-	// one entry for the directory.
-	out, err := gitRead(root, "status", "--porcelain", "-b", "--untracked-files=all")
-	if err != nil {
+	// one entry for the directory. Porcelain v2 with -z: paths come NUL-
+	// terminated and never quoted (a name holding a quote, a tab, a newline
+	// or " -> " is the name), and the branch comes on its own header line.
+	out, err := gitRead(root, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
+	truncated := false
+	if errors.Is(err, errTooLarge) {
+		// Past maxGitOut: what was read is listed, said truncated; the
+		// last record may be cut, so it is dropped.
+		truncated = true
+		if i := strings.LastIndexByte(out, 0); i >= 0 {
+			out = out[:i+1]
+		} else {
+			out = ""
+		}
+	} else if err != nil {
 		return nil
 	}
-	info := &dirGit{Root: root, Changed: []dirGitChange{}}
-	for _, line := range strings.Split(out, "\n") {
-		switch {
-		case line == "":
-		case strings.HasPrefix(line, "## "):
-			info.Branch = branchName(strings.TrimPrefix(line, "## "))
-		case len(info.Changed) >= maxGitChanged:
-			info.Truncated = true
-		default:
-			info.Changed = append(info.Changed, parsePorcelain(line))
-		}
+	info := parseStatusV2(out)
+	info.Root = root
+	if truncated {
+		info.Truncated = true
 	}
 	return info
 }
 
-// branchName is the "## " header's branch: "main...origin/main" and
-// "main [ahead 1]" both name "main". Git branch names cannot contain "..",
-// so cutting at the first "..." cannot cut into a real branch name. A
-// detached HEAD has no branch, and gets "".
-func branchName(h string) string {
-	if rest, ok := strings.CutPrefix(h, "No commits yet on "); ok {
-		h = rest
+// parseStatusV2 reads `git status --porcelain=v2 -z --branch`: "# branch.head
+// NAME" names the branch ("(detached)" is none); "1 XY ... PATH" is a
+// changed entry, "2 XY ... PATH" a rename or copy whose source is the next
+// NUL field, "u XY ... PATH" an unmerged one, "? PATH" untracked. Status is
+// the two-letter code as porcelain v1 prints it (v2's "." is v1's " ",
+// untracked is "??"), and a rename's path is its destination, the file the
+// change lands on. Past maxGitChanged entries the list is truncated.
+func parseStatusV2(out string) *dirGit {
+	info := &dirGit{Changed: []dirGitChange{}}
+	recs := strings.Split(out, "\x00")
+	for i := 0; i < len(recs); i++ {
+		r := recs[i]
+		var c dirGitChange
+		switch {
+		case r == "":
+			continue
+		case strings.HasPrefix(r, "# branch.head "):
+			if h := strings.TrimPrefix(r, "# branch.head "); h != "(detached)" {
+				info.Branch = h
+			}
+			continue
+		case strings.HasPrefix(r, "#"):
+			continue
+		case strings.HasPrefix(r, "? "):
+			c = dirGitChange{Path: r[2:], Status: "??"}
+		case strings.HasPrefix(r, "1 "):
+			c = v2Entry(r, 9)
+		case strings.HasPrefix(r, "2 "):
+			c = v2Entry(r, 10)
+			i++ // the rename's source: the next field
+		case strings.HasPrefix(r, "u "):
+			c = v2Entry(r, 11)
+		default:
+			continue // "! " (ignored, never asked for) or a form git adds later
+		}
+		if len(info.Changed) >= maxGitChanged {
+			info.Truncated = true
+			continue
+		}
+		info.Changed = append(info.Changed, c)
 	}
-	if i := strings.IndexAny(h, " (["); i >= 0 {
-		h = h[:i]
-	}
-	if i := strings.Index(h, "..."); i >= 0 {
-		h = h[:i]
-	}
-	if strings.HasPrefix(h, "HEAD") {
-		return ""
-	}
-	return h
+	return info
 }
 
-// parsePorcelain splits one status line into its status code and path. A
-// rename names both ends ("R  old -> new"); the path kept is the
-// destination, the file the change lands on.
-func parsePorcelain(line string) dirGitChange {
-	if len(line) < 4 {
-		return dirGitChange{Status: strings.TrimSpace(line)}
+// v2Entry is one changed entry of n space-separated fields, the path last
+// (it may hold spaces itself, so the split stops at n).
+func v2Entry(r string, n int) dirGitChange {
+	f := strings.SplitN(r, " ", n)
+	if len(f) < n {
+		return dirGitChange{Status: strings.TrimSpace(r)}
 	}
-	p := strings.TrimSpace(line[3:])
-	if i := strings.LastIndex(p, " -> "); i >= 0 {
-		p = p[i+4:]
-	}
-	return dirGitChange{Path: p, Status: line[:2]}
+	return dirGitChange{Path: f[n-1], Status: strings.ReplaceAll(f[1], ".", " ")}
 }
 
 // blameLine is one line's last change: the commit that last changed the
