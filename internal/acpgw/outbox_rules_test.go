@@ -54,7 +54,7 @@ func scriptMCPServer(t *testing.T) string {
 // server entry's "*" mark gates every tool of that server, and "!tool"
 // takes one out even where the rules name it. The session names the
 // outbox on: the gate applies only while it is on (outboxtoggle.go), and
-// the default is off for a session that names none.
+// the default is off here (no config, no record), so the test names it on.
 func TestOutbox_RulesNamedToolOnTheWire(t *testing.T) {
 	s, hs := mcpServer(t, nil)
 	script := scriptMCPServer(t)
