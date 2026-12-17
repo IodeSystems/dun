@@ -3,9 +3,14 @@
 // name and title, status and timing, its whole input and output (any diff
 // unfolded), and the ACP updates that made it, folded. A call with a live
 // ask has the ask's card here, answerable; one that runs with none (an
-// ask_user whose question no desk holds) says so, with Stop turn.
+// ask_user whose question no desk holds) says so, with Stop turn. A
+// running call can be ended alone (End call, when the agent offers
+// _dun/tool/end): the model reads an error result with the reason and the
+// turn goes on. A command reads one argument a line (argfmt.ts), other
+// input as pretty JSON; the output whole, its exit line apart; each with
+// Copy.
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { sessionKey, setToolTitle } from "../hosts";
 import * as store from "../store";
 import type { Ask, ToolCall } from "../session";
@@ -15,6 +20,7 @@ import { liveAskOf, usePlans, type PlanAsk } from "../plans/plans";
 import { durText, failText, isFailed, isRunning, kindOf } from "./groups";
 import { useTick } from "./Think";
 import { commandOf, kindLabel, readPath, statusLabel, ToolParts } from "./ToolCard";
+import { commandExtras, commandShown, exitTrailer, streamsOf } from "./argfmt";
 import "./toolwin.css";
 
 type ToolWinProps = Extract<store.Win, { kind: "tool" }>;
@@ -28,11 +34,45 @@ export function askCallOf(r: { method: string; params: any } | undefined): strin
   return typeof id === "string" && id ? id : undefined;
 }
 
-/** Whether t asks the person: dun's ask_user (or a call a question is open on). */
-export const asksPerson = (t: Pick<ToolCall, "name">) => t.name === "ask_user";
+/** Whether t asks the person: dun's ask_user, or a bash call that is a lone `dunctl ask` (a reload's log names it exec). */
+export const asksPerson = (t: Pick<ToolCall, "name" | "kind" | "rawInput">) => {
+  if (t.name === "ask_user") return true;
+  const c = commandOf(t)?.trim();
+  return !!c && /^(\S*\/)?dunctl\s+ask(\s|$)/.test(c);
+};
 
 /** What the window says of a running ask with no question open. */
 export const NO_QUESTION = "No question is open for this call: the agent is not waiting on an answer from the desk.";
+
+/** Copies text; says so for a moment. */
+export function CopyText({ text, what }: { text: string; what: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="twCopy"
+      title={"Copy the " + what}
+      onClick={() =>
+        void navigator.clipboard?.writeText(text).then(
+          () => {
+            setDone(true);
+            setTimeout(() => setDone(false), 1500);
+          },
+          () => store.toast("Copy failed: select the text and copy it"),
+        )
+      }
+    >
+      {done ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+const sec = (name: string, copy?: ReactNode) => (
+  <div className="twSec">
+    <span>{name}</span>
+    {copy}
+  </div>
+);
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -45,6 +85,8 @@ export function ToolWin({ win }: { win: ToolWinProps }) {
   const running = !!t && isRunning(t);
   useTick(running && t?.started !== undefined);
   const [raw, setRaw] = useState(false);
+  const [reason, setReason] = useState("");
+  const [ending, setEnding] = useState(false);
   if (!s || !t) return <div className="pane toolWin muted">This call is not in the session's log on this desk.</div>;
 
   // Its live ask: this desk's copy of the request, else the gateway's (Waiting on you).
@@ -58,6 +100,24 @@ export function ToolWin({ win }: { win: ToolWinProps }) {
   const ms = t.started !== undefined ? (t.ended ?? (running ? Date.now() : undefined)) : undefined;
   const took = t.started !== undefined && ms !== undefined ? durText(ms - t.started) : "";
   const k = kindOf(t);
+  const canEnd = running && !!store.toolEndOf(skey);
+  const end = async () => {
+    setEnding(true);
+    await store.endToolCall(skey, t.id, reason);
+    setEnding(false);
+  };
+
+  // The input as text (what Copy takes) and as shown.
+  const inputText = cmd ?? (t.rawInput !== undefined ? JSON.stringify(t.rawInput, null, 2) : "");
+  const extras = cmd ? commandExtras(t.rawInput) : [];
+  // The output: the agent's two streams when it keeps them apart, else its text, the exit line apart.
+  const streams = streamsOf(t.raw);
+  const texts = t.content.filter((p) => p.type === "text") as { type: "text"; text: string }[];
+  const lastText = texts.length ? texts[texts.length - 1] : undefined;
+  const trailer = lastText ? exitTrailer(lastText.text) : null;
+  const parts = trailer ? t.content.map((p) => (p === lastText ? { ...p, text: trailer.text } : p)) : t.content;
+  const exit = t.exit !== undefined ? String(t.exit) : trailer?.exit;
+  const outputText = streams ? [streams.stdout, streams.stderr].filter(Boolean).join("\n") : texts.map((p) => p.text).join("\n");
   return (
     <div className="pane toolWin">
       <div className="twHead">
@@ -84,11 +144,45 @@ export function ToolWin({ win }: { win: ToolWinProps }) {
         </div>
       )}
 
-      <div className="twSec">Input</div>
-      {cmd ? <pre className="twPre mono">$ {cmd}</pre> : t.rawInput !== undefined ? <pre className="twPre mono">{JSON.stringify(t.rawInput, null, 2)}</pre> : <div className="muted">None.</div>}
+      {canEnd && (
+        <div className="twEnd">
+          <input className="twReason" type="text" value={reason} maxLength={200} placeholder="Reason (optional)" aria-label="Why the call is ended" onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !ending && void end()} />
+          <button type="button" className="primary" disabled={ending} title="End this call only: the model is told it failed, with your reason, and goes on" onClick={() => void end()}>
+            End call
+          </button>
+        </div>
+      )}
 
-      <div className="twSec">Output</div>
-      {t.content.length > 0 ? <ToolParts parts={t.content} cwd={s.cwd} host={s.workspace} shown={[t.title, cmd ?? ""]} path={readPath(t, s.cwd)} whole /> : <div className="muted">{running ? "None yet." : "None."}</div>}
+      {sec("Input", inputText && <CopyText text={inputText} what="input" />)}
+      {cmd ? <pre className="twPre mono">$ {commandShown(cmd)}</pre> : t.rawInput !== undefined ? <pre className="twPre mono">{inputText}</pre> : <div className="muted">None.</div>}
+      {extras.length > 0 && (
+        <div className="twMeta">
+          {extras.map(([k, v]) => (
+            <span key={k}>
+              {k} <span className="mono">{v}</span>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {sec("Output", outputText && <CopyText text={outputText} what="output" />)}
+      {streams ? (
+        <>
+          {streams.stdout && <pre className="twPre twOut mono">{streams.stdout.replace(/\n+$/, "")}</pre>}
+          {streams.stderr && (
+            <>
+              <div className="twSub">stderr</div>
+              <pre className="twPre twOut twErr mono">{streams.stderr.replace(/\n+$/, "")}</pre>
+            </>
+          )}
+          {!streams.stdout && !streams.stderr && <div className="muted">None.</div>}
+        </>
+      ) : parts.some((p) => p.type !== "text" || p.text.trim()) ? (
+        <ToolParts parts={parts} cwd={s.cwd} host={s.workspace} shown={[t.title, cmd ?? ""]} path={readPath(t, s.cwd)} whole />
+      ) : (
+        <div className="muted">{running ? "None yet." : "None."}</div>
+      )}
+      {exit !== undefined && <div className={"twExit" + (exit === "0" ? "" : " bad")}>exit {exit}</div>}
 
       <button type="button" className="twRawBtn" aria-expanded={raw} onClick={() => setRaw(!raw)}>
         <span className="tchev" aria-hidden="true">

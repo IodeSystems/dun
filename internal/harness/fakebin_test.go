@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -119,10 +120,58 @@ func fakeGate(t *testing.T) (env string, openGate func()) {
 
 // awaitGate is the fake's side of a gate: it waits, for as long as it
 // takes (the test that shut the gate opens it, or kills the fake), for the
-// gate file.
+// gate file. A fake whose test is gone (its parent died: a timeout's
+// panic, a kill) exits: before 2026-12-17 it waited for ever, and
+// `harness.test mcp --root …` fakes of TestStart_MarksItsPhases (whose
+// gate never opens) and TestRestart_DuringInFlightStart outlived their
+// runs by days.
 func awaitGate(gate string) {
-	for !testwait.Within(time.Minute, func() bool { _, err := os.Stat(gate); return err == nil }) {
+	parent := os.Getppid()
+	orphaned := func() bool { return os.Getppid() != parent }
+	for !testwait.Within(time.Minute, func() bool {
+		_, err := os.Stat(gate)
+		return err == nil || orphaned()
+	}) {
 	}
+	if orphaned() {
+		fakeLogf("orphaned at a gate: exiting")
+		os.Exit(3)
+	}
+}
+
+// fakesGone fails t when a fake server that logged its start to logPath
+// ("start <pid>") is still running: each is waited for, bounded, and one
+// left over is killed so it does not outlive the run.
+func fakesGone(t *testing.T, logPath string) {
+	t.Helper()
+	for _, l := range fakeLog(logPath) {
+		f := strings.Fields(strings.TrimPrefix(strings.TrimPrefix(l, "start "), "pid="))
+		if !strings.HasPrefix(l, "start ") || len(f) == 0 {
+			continue
+		}
+		pid, err := strconv.Atoi(strings.TrimPrefix(f[0], "pid="))
+		if err != nil || pid <= 0 {
+			continue
+		}
+		if !testwait.Within(10*time.Second, func() bool { return !procAlive(pid) }) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Errorf("fake server %d outlived its session's Close", pid)
+		}
+	}
+}
+
+// procAlive reports whether pid runs: not gone, and not a zombie waiting
+// to be reaped.
+func procAlive(pid int) bool {
+	if syscall.Kill(pid, 0) != nil {
+		return false
+	}
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return true // no /proc (macOS): Kill said it is there
+	}
+	_, after, _ := strings.Cut(string(b), ") ")
+	return !strings.HasPrefix(after, "Z")
 }
 
 // fakeToolsGate is fakeGate for the tools/list phase: the env entry for

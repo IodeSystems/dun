@@ -1139,6 +1139,9 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 			}
 			hbNote = "\n[jobs] " + n
 		}
+		// End call (toolend.go): the command and everything it started are
+		// killed, and the call waits for it to go, bounded as a kill is.
+		onCallEnd(ctx, func() { j.kill("the user (End call)") })
 		woken, cut := false, false
 		if grace > 0 {
 			t := time.NewTimer(grace)
@@ -1152,6 +1155,12 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 				cut = true
 			}
 			t.Stop()
+		}
+		if _, ok := EndedReason(ctx); ok {
+			select {
+			case <-j.doneCh:
+			case <-time.After(jobKillWait):
+			}
 		}
 		// jobs.max (agentlimits.go): at the limit the command stays here.
 		held, running, limit := j.holdForJobSlot(ctx)

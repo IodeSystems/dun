@@ -78,3 +78,50 @@ func TestEngineAsk_DetailsAndSkip(t *testing.T) {
 		t.Errorf("answered %+v", done)
 	}
 }
+
+// End call on a question (harness toolend.go): the ask ends, and every
+// client is told it closed, by "ended", with the result the model reads.
+func TestEngineAsk_Ended(t *testing.T) {
+	evR, evW := io.Pipe()
+	em := &emitter{w: evW}
+	em.turn = newTurnTracker(em, func() *harness.Harness { return nil })
+	inR, _ := io.Pipe()
+	ask := engineAsk(em, newInputStreamFrom(inR))
+	events := make(chan map[string]any, 16)
+	go func() {
+		sc := bufio.NewScanner(evR)
+		for sc.Scan() {
+			var ev map[string]any
+			if json.Unmarshal(sc.Bytes(), &ev) == nil {
+				events <- ev
+			}
+		}
+	}()
+	errc := make(chan error, 1)
+	go func() {
+		_, err := ask(harness.EndedContext(context.Background(), "wrong question"), "Which db?", []string{"a", "b"}, false, false, []string{"a"})
+		errc <- err
+	}()
+	var askID string
+	for deadline := time.After(10 * time.Second); ; {
+		select {
+		case ev := <-events:
+			if ev["type"] == "ask" {
+				askID, _ = ev["ask_id"].(string)
+				continue
+			}
+			if ev["type"] != "answered" {
+				continue
+			}
+			if ev["by"] != "ended" || ev["ask_id"] != askID || ev["value"] != "The user ended this call: wrong question" {
+				t.Fatalf("answered %+v", ev)
+			}
+		case <-deadline:
+			t.Fatal("no answered event")
+		}
+		break
+	}
+	if err := <-errc; err == nil {
+		t.Error("an ended question answered")
+	}
+}

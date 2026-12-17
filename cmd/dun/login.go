@@ -65,6 +65,12 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 			// again (harness replay.go).
 			a, err := awaitAnswerOrStop(actx, in.answers, in.quit, ask.AskID)
 			if err != nil {
+				if reason, ok := harness.EndedReason(actx); ok {
+					// End call (harness toolend.go): the question is
+					// withdrawn from every client, and the turn goes on.
+					em.emit(&proto.Answered{Value: harness.EndedText(reason), AskID: ask.AskID, By: "ended"})
+					return "", err
+				}
 				if errors.Is(actx.Err(), context.DeadlineExceeded) {
 					// Its own timeout (dunctl ask --timeout): every client
 					// closes the question, as for an answer.

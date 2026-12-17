@@ -118,8 +118,14 @@ func withSpawns(items []HistoryItem, spawns map[string]int) []HistoryItem {
 type clientNames struct {
 	plan   string
 	byCall map[string]string
-	// ask is a root's askClient: a bash call that is only
-	// `dunctl ask` is told to clients as ask_user. nil: none.
+	// ask is askArgs: a bash call that is only `dunctl ask` is told to
+	// clients as ask_user, as it was live (askClient), unless its result
+	// says it asked no one (askRefused). From the call alone, so dund's
+	// snapshot (SessionHistory, no harness) names it as the live event
+	// did: before 2026-12-17 it said exec, a reloaded desk showed the
+	// question's call as "bash: dunctl ask …" running, and its window
+	// neither said no question was open nor offered Stop turn (Carl).
+	// nil: none (a sub-agent's).
 	ask func(tool, rawArgs string) (map[string]any, bool)
 	// native are the tools that declare a title_for_user of their own
 	// (titleforuser.go): theirs stays in the arguments. nil: none.
@@ -129,13 +135,15 @@ type clientNames struct {
 // clientNames is newClientNames for this session's history.
 func (h *Harness) clientNames(plan string) *clientNames {
 	c := newClientNames(plan)
-	c.ask = h.askClient
+	if h.isChild() {
+		c.ask = nil // a sub-agent's dunctl ask asks its parent: bash
+	}
 	c.native = h.show.nativeSet()
 	return c
 }
 
 func newClientNames(plan string) *clientNames {
-	return &clientNames{plan: plan, byCall: map[string]string{}}
+	return &clientNames{plan: plan, byCall: map[string]string{}, ask: askArgs}
 }
 
 func (c *clientNames) call(tool, id string, args map[string]any) string {
@@ -164,7 +172,13 @@ func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
 		return entries[i].ID < entries[j].ID
 	})
 	out := make([]HistoryItem, 0, len(entries))
-	byCall := map[string]int{} // an agent call's id argument, for its result
+	byCall := map[string]int{}   // an agent call's id argument, for its result
+	refused := map[string]bool{} // a lone dunctl ask that asked no one (askRefused)
+	for _, e := range entries {
+		if e.Kind == agent.KindToolResult && askRefused(e.Content) {
+			refused[e.ToolCallID] = true
+		}
+	}
 	for _, e := range entries {
 		// The round's reasoning rides the entry it produced (agentkit stamps it
 		// on the reply, or on the first call of a round with no prose). It goes
@@ -191,7 +205,7 @@ func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
 			}
 			var args map[string]any
 			_ = json.Unmarshal([]byte(raw), &args)
-			if names.ask != nil {
+			if names.ask != nil && !refused[e.ToolCallID] {
 				if a, ok := names.ask(e.ToolName, raw); ok {
 					names.byCall[e.ToolCallID] = "ask_user"
 					out = append(out, HistoryItem{Kind: "tool_call", Tool: "ask_user", CallID: e.ToolCallID, Args: a})

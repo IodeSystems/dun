@@ -23,8 +23,12 @@ func TestStart_MarksItsPhases(t *testing.T) {
 	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
-	gate, _ := fakeGate(t) // never opened: the server is slow past the grace
-	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate)
+	gate, openGate := fakeGate(t) // shut for the test: the server is slow past the grace
+	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate)
+	// Last (cleanups run in reverse): the session is closed, the gate
+	// opened so the fake is not held at it, and the fake must be gone.
+	t.Cleanup(func() { fakesGone(t, log) })
+	t.Cleanup(openGate)
 	clk := NewPhaseClock(time.Now())
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws), StartClock: clk,
@@ -34,7 +38,7 @@ func TestStart_MarksItsPhases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer h.Close()
+	t.Cleanup(h.Close)
 	tm := clk.Timing()
 	i := slices.IndexFunc(tm.Phases, func(p proto.Phase) bool { return p.Name == "built-in servers" })
 	if i < 0 || tm.Phases[i].MS < 250 {

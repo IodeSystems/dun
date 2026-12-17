@@ -518,6 +518,10 @@ func (a *Agent) Cancel(ctx context.Context, p sdk.CancelNotification) error {
 		}
 	}
 	s.presence()
+	if stopTurnAsked(p.Meta) {
+		s.stopTurn()
+		return nil
+	}
 	s.stop()
 	return nil
 }
