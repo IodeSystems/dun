@@ -53,8 +53,23 @@ type Watcher struct {
 	hooked map[*Service]bool
 	closed bool
 	done   chan struct{}
-	looks  sync.WaitGroup // a debounced look under way (Close waits)
+	looks  sync.WaitGroup // a look or a write under way (enter; Close waits)
 }
+
+// enter starts a look or a write of the files: false once Close has
+// begun (nothing more is written); else leave ends it, and Close waits
+// for it.
+func (w *Watcher) enter() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return false
+	}
+	w.looks.Add(1)
+	return true
+}
+
+func (w *Watcher) leave() { w.looks.Done() }
 
 // wfile is one watched file.
 type wfile struct {
@@ -64,8 +79,13 @@ type wfile struct {
 	look  sync.Mutex // one look at a time
 	write sync.Mutex // one write at a time
 	last  string     // the file as last written or applied
-	errs  []planfile.ContentsError
-	probs []Problem
+	// applying is the file as a look's apply has it ("" no look): the
+	// text applied, then each write the apply's changes make into it. The
+	// look's block is written over it only; a file that is not it holds
+	// a later save, not applied yet, which its own look applies.
+	applying string
+	errs     []planfile.ContentsError
+	probs    []Problem
 }
 
 // NewWatcher is a Watcher on svc's plans (nil: each plan's is given to
@@ -114,7 +134,7 @@ func (w *Watcher) Close() {
 	w.mu.Unlock()
 	_ = w.fw.Close()
 	<-w.done
-	w.looks.Wait() // a look past its timer's Stop: its writes land first
+	w.looks.Wait() // the looks and writes under way (a timer past its Stop, a host's change): theirs land first
 }
 
 // Watch keeps plan's file at path, for by (its owner, not told its own
@@ -223,15 +243,8 @@ func (w *Watcher) loop() {
 					w.timers[plan] = time.AfterFunc(d, func() {
 						w.mu.Lock()
 						delete(w.timers, plan)
-						closed := w.closed
-						if !closed {
-							w.looks.Add(1)
-						}
 						w.mu.Unlock()
-						if !closed {
-							defer w.looks.Done()
-							w.Look(plan)
-						}
+						w.Look(plan)
 					})
 				}
 			}
@@ -249,27 +262,37 @@ func (w *Watcher) loop() {
 // to (zero: nothing to look at).
 func (w *Watcher) Look(plan string) Applied {
 	f := w.file(plan)
-	if f == nil {
+	if f == nil || !w.enter() {
 		return Applied{}
 	}
+	defer w.leave()
 	f.look.Lock()
 	defer f.look.Unlock()
+	// Read under f.write: a file read while this watcher writes it, then
+	// compared with last once the write is done, would be taken for an
+	// edit and applied, putting back what the write had just changed.
+	f.write.Lock()
 	b, err := os.ReadFile(f.path)
+	same := err == nil && string(b) == f.last
+	f.write.Unlock()
 	if errors.Is(err, fs.ErrNotExist) {
 		_ = w.Render(plan) // removed: written again from the store
 		return Applied{}
 	}
-	if err != nil {
+	if err != nil || same {
 		return Applied{}
 	}
 	text := string(b)
 	f.write.Lock()
-	same := text == f.last
+	f.applying = text
 	f.write.Unlock()
-	if same {
-		return Applied{}
-	}
 	res := f.svc.ApplyText(context.Background(), plan, f.by, text, false)
+	// The file as this apply left it: anything else there is a later
+	// save, its own look's to apply.
+	f.write.Lock()
+	expect := f.applying
+	f.applying = ""
+	f.write.Unlock()
 	probs := res.All()
 	_, at, n := planfile.SplitContents(text)
 	errs := ContentsErrors(probs)
@@ -281,7 +304,7 @@ func (w *Watcher) Look(plan string) Applied {
 	f.write.Lock()
 	f.errs, f.probs = errs, probs
 	f.write.Unlock()
-	w.block(f)
+	w.block(f, expect)
 	if w.Errors != nil {
 		w.Errors(plan, probs)
 	}
@@ -291,9 +314,10 @@ func (w *Watcher) Look(plan string) Applied {
 // Render writes plan's file whole from the store, with its block.
 func (w *Watcher) Render(plan string) error {
 	f := w.file(plan)
-	if f == nil {
+	if f == nil || !w.enter() {
 		return nil
 	}
+	defer w.leave()
 	d, err := f.svc.Store.Load(context.Background(), plan)
 	if err != nil {
 		return err
@@ -302,36 +326,51 @@ func (w *Watcher) Render(plan string) error {
 	defer f.write.Unlock()
 	f.errs, f.probs = nil, nil
 	rest := planfile.MarkdownWith(&d.Graph, d.Preamble)
-	return w.put(f, planfile.ContentsFor(rest, &d.Graph, nil))
+	return w.put(f, planfile.ContentsFor(rest, &d.Graph, nil), nil, true)
 }
 
-// block writes the contents block of f's file again, the rest as it is.
-func (w *Watcher) block(f *wfile) {
+// block writes the contents block of f's file again, the rest as a look
+// left it (expect): not over a later save.
+func (w *Watcher) block(f *wfile, expect string) {
 	d, err := f.svc.Store.Load(context.Background(), f.id)
 	if err != nil {
 		return
 	}
 	f.write.Lock()
 	defer f.write.Unlock()
-	b, err := os.ReadFile(f.path)
-	if err != nil {
-		return
-	}
-	rest, _, _ := planfile.SplitContents(string(b))
-	_ = w.put(f, planfile.ContentsFor(rest, &d.Graph, f.errs))
+	rest, _, _ := planfile.SplitContents(expect)
+	_ = w.put(f, planfile.ContentsFor(rest, &d.Graph, f.errs), &expect, true)
 }
 
-// put writes text as f's file, atomically, when it differs. f.write is
-// held.
-func (w *Watcher) put(f *wfile, text string) error {
-	if b, err := os.ReadFile(f.path); err == nil && string(b) == text {
-		f.last = text
+// put writes text as f's file, atomically, when it differs. With base
+// (the file text was made from), not when the file is no longer base: an
+// edit saved since would be lost under it, and its own look writes the
+// block again. applied: text holds nothing not applied, so it is last;
+// else (a host's change patched into an edit not yet applied) the next
+// look applies it. f.write is held.
+func (w *Watcher) put(f *wfile, text string, base *string, applied bool) error {
+	b, err := os.ReadFile(f.path)
+	if err == nil && string(b) == text {
+		if applied {
+			f.last = text
+			if f.applying != "" {
+				f.applying = text
+			}
+		}
+		return nil
+	}
+	if base != nil && (err != nil || string(b) != *base) {
 		return nil
 	}
 	if err := fsutil.WriteAtomic(f.path, []byte(text), 0o600); err != nil {
 		return err
 	}
-	f.last = text
+	if applied {
+		f.last = text
+		if f.applying != "" {
+			f.applying = text // the apply's next write is made from this
+		}
+	}
 	return nil
 }
 
@@ -342,9 +381,10 @@ func (w *Watcher) put(f *wfile, text string) error {
 // writes the whole file.
 func (w *Watcher) changed(plan string, before, after *taskgraph.Graph) {
 	f := w.file(plan)
-	if f == nil {
+	if f == nil || !w.enter() {
 		return
 	}
+	defer w.leave()
 	d, err := f.svc.Store.Load(context.Background(), plan)
 	if err != nil {
 		return
@@ -352,15 +392,28 @@ func (w *Watcher) changed(plan string, before, after *taskgraph.Graph) {
 	g := &d.Graph
 	f.write.Lock()
 	defer f.write.Unlock()
+	// The change goes into the file as it is. It holds nothing unapplied
+	// when it is what a look is applying (while its apply makes this
+	// change), else when it is last; if not (an edit saved since), the
+	// edit's look applies the result.
 	b, err := os.ReadFile(f.path)
+	applied := err == nil && string(b) == f.last
+	if f.applying != "" {
+		applied = err == nil && string(b) == f.applying
+	}
 	whole := err != nil || before.Goal != after.Goal
 	for _, n := range before.Nodes {
 		if after.Get(n.ID) == nil {
 			whole = true
 		}
 	}
+	var base *string
+	if err == nil {
+		s := string(b)
+		base = &s
+	}
 	if whole {
-		_ = w.put(f, planfile.ContentsFor(planfile.MarkdownWith(g, d.Preamble), g, nil))
+		_ = w.put(f, planfile.ContentsFor(planfile.MarkdownWith(g, d.Preamble), g, nil), base, applied)
 		return
 	}
 	var ids []string
@@ -372,7 +425,7 @@ func (w *Watcher) changed(plan string, before, after *taskgraph.Graph) {
 	rest, _, _ := planfile.SplitContents(string(b))
 	rest = patch(rest, g, ids)
 	rest = planfile.SetRev(rest, planfile.Rev(g))
-	_ = w.put(f, planfile.ContentsFor(rest, g, f.errs))
+	_ = w.put(f, planfile.ContentsFor(rest, g, f.errs), base, applied)
 }
 
 // patch is text with the sections of steps ids written from g where the
