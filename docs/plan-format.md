@@ -75,6 +75,8 @@ step+notes context modes.>
 | `ask` | for `[!]` blocked by `you` | the question for the person: dun keeps it as an ask and shows it in the desk; their answer is written into the step's body by dun (`Answer from you …`), never by an agent. With `options` (comma list: a choice; `recommend` names one), `doc` (a file in the workspace to approve), `picks` (2 to 6 images to choose from) and `why` (one line). `blocked by: you` with no `ask` is refused |
 | `delegate` | no | `task`: dun makes a task of the step (its title, done when and body) owned by a new session, and the step needs the task's step; the line then names the task. A change of the step's title, done when or body reaches the task's owner as its contract. With `agent` (the task owner's agent, on a gateway), `budget` (`$N`) and `folder` |
 | `skills` | no | comma list of skill names (`dunctl skill ls`): a sub-agent on the step starts wearing them, their text in its instructions for the run (`dunctl plan go`, conduct, `dunctl agent run --step N`, as `--skill`); `dunctl plan add --skills a,b` refuses one that is unknown, off or the user's own. Ignored when the main agent works it |
+| `watch` | no | a command whose output changes when what it watches does; with `every` (an interval, `10m` by default, at least `10s`) and `on change` (what to do then: the owner is woken with it and the new output). Below, "Watches and artifacts" |
+| `artifact` | no | a file in the session directory the step keeps: with `render` (a command whose output is the file) and `on` (`plan change`, `every <interval>`, `watch`, a comma list; `plan change` by default) it is scripted, else raw. Below |
 
 `owner` and `result` are dun's (who works it; the report's path): leave them
 out. `owner: parent` is a step dun gave the main agent (auto-advance), and
@@ -88,6 +90,71 @@ agent, effort and isolation until it ends. In a session's plan file a text that 
 done step's account, a child's owner line, a join's "Note from step N" in a
 body) keeps it, and one that changes the result or a done step's account
 is refused (docs/sessions.md "Dun's fields").
+
+## Watches and artifacts
+
+A watch and a living artifact are one piece: a command, a trigger, and
+its output kept (Carl, 2026-12-17: living artifacts, "a visible mermaid
+diagram" kept up to date as things change; "We just defined a scripted
+one, but a raw one is editable"). `internal/planfile/living.go` reads and
+checks them; the host runs them (`plansvc.Live`; docs/sessions.md
+"Watches and artifacts").
+
+```
+## 3 [!] Wait for the release build
+blocked by: CI · ready when: the build is green
+watch: gh run list --workflow release --limit 1 · every: 5m
+on change: when it is green, unblock this step and go on
+artifact: build.md · render: ./scripts/build-status.sh · on: watch, every 1h
+```
+
+- `watch: <command>` runs in the plan's folder every `every:` (default
+  10m). Its first run is the baseline; after that, when its output
+  (stdout, exit 0) differs from the last, the plan's owner is woken with
+  a notice holding `on change:` and the new output. A failing run is not a
+  change.
+- `artifact: <file>`: a path relative to the session directory
+  (`~/.dun/acp/<agent>-<session>/`), no `..`, no part starting with a dot,
+  not `plan.md`, `tasks.md` or `plan.mmd`. One file, one artifact.
+  - **scripted** (`render: <command>`): the host runs the command on its
+    triggers and keeps its stdout in the file. `on: plan change` (any kept
+    change of the plan; the default), `every <interval>`, `watch` (the
+    output of the watch on the same step, or the plan's own watch, changed);
+    combinable: `on: plan change, every 1h`. Not hand-editable: an edit of
+    the file is overwritten by the next render, and the desk says so. Edit
+    the script instead: a command naming a file in the plan's folder
+    (`./render.sh`, `bash tools/x.sh`) is that file; one written inline is
+    the field.
+  - **raw** (no `render`): a plain file the owner and the person both edit.
+    An edit the person makes in the desk is recorded and the owner is told.
+- **The plan's own**: a line before the first step that starts with
+  `artifact:` or `watch:` is an item of the plan, its fields joined on the
+  line with ` · `: `artifact: status.md · render: ./status.sh · on: every
+  15m`. A plan-level watch's runs are kept as `watch-1`, `watch-2`, in the
+  order of the lines.
+- **dun's own**: `plan.mmd`, the plan as a mermaid flowchart, is kept in
+  every session directory with no field (below).
+
+Problems are reported with the other fields' (`line 7: step 3 every
+"soon" is not an interval …`): `every` or `on change` without `watch`,
+`render` or `on` without `artifact`, `on` on a raw artifact, a trigger not
+known, `on: watch` with no watch beside it, a file outside the directory or
+dun's own.
+
+### plan.mmd
+
+The host writes `plan.mmd` after each change of the plan: `flowchart TD`,
+a node per step (`3 · Wait for the release build`), an edge per need, a
+node per other plan's step it needs (its plan's title and step), each
+coloured by what it waits on:
+
+| class | the step |
+|---|---|
+| `done` | done (dropped: `dropped`, dashed) |
+| `you` | blocked on the person (`blocked by: you`, an ask) |
+| `someone` | blocked by a person named: one word, not all capitals (`blocked by: alice`, `Bob`) |
+| `something` | waiting on something: its needs not done, another plan's step, a blocker that is a thing (`blocked by: CI`, `step 2`) |
+| `agent` | the agent's to move: ready, or being worked |
 
 ## Validation
 
