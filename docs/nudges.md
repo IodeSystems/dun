@@ -8,7 +8,7 @@ i_1m8fkjjp1e66t10r5x499v). The registry is the index and the config; each
 nudge's text stays next to its trigger, in the file the table names.
 
 `dun nudges` prints the table with each value in force and its source;
-`--json` for a script, `--legacy` is refused (the legacy profile was removed); `--lean`, the old name of the default, is still accepted and changes nothing.
+`--json` for a script (its `preset` is the default preset's on; `lean` before 2026-12-17). `--lean` and `--legacy` were dropped 2026-12-17.
 
 ## Config
 
@@ -114,7 +114,7 @@ take effect in a new session; they work for every entry, not only limits.
 
 ## Default preset
 
-The default profile (docs/sessions.md) is a preset over the registry, `nudges` in
+Every work-style profile (docs/sessions.md "Profiles": vanilla and task-driver, until task-driver's nudges are its own) has the default preset over the registry, `nudges` in
 nudges.go: `plan-advance` on (dun's plan auto-advance, docs/sessions.md
 "Auto-advance"; `DUN_PLAN_ADVANCE=0` still turns it off). Nothing else
 differs from the default. The plan nudges (`plan-rounds`, `plan-fails`,

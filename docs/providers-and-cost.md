@@ -173,8 +173,9 @@ legacy, written as a decimal on save; `sessions.md`):
 
 ## Roles and effort
 
-Code: `internal/harness/roles.go` (resolver), `profile.go` (model
-profiles), `effortclamp.go` (the clamp, over agentkit's `EffortFor`); the
+Code: `internal/harness/roles.go` (resolver), `rolemodel.go` (a role's
+model: `RoleModel`, `RoleModelOf`; "model profiles" until 2026-12-17),
+`effortclamp.go` (the clamp, over agentkit's `EffortFor`); the
 decision is "Roles and model profiles" in `decisions.md`.
 
 - Every request is for a role: `main`, `child:low|medium|high`, or a side

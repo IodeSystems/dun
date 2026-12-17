@@ -1529,7 +1529,7 @@ same, and it's large, floats high, and is not possible to get rid of".
 
 (aw4 i_1ma0rwrba00jpkcfb2j31h; docs/sessions.md "Spawned plan owners".)
 The desk starts a session that owns a plan the way it runs any of dun's
-commands: `/plan spawn <plan.md> [--folder DIR] [--model M] [--profile P]`
+commands: `/plan spawn <plan.md> [--folder DIR] [--model M] [--sandbox S]`
 typed in a session's composer, the slash menu offering it from the
 engine's published commands (`spawn` among `/plan`'s choices). Nothing is
 built in the desk for it: the prompt goes to the engine as control
@@ -1539,7 +1539,7 @@ built in the desk for it: the prompt goes to the engine as control
   never the model's (the model spawns with `dunctl plan spawn`, and then
   the originator is its session).
 - The answer is the command's reply line (the owner's name, folder,
-  profile and turn bound); the new session joins the side bar as any new
+  sandbox and turn bound); the new session joins the side bar as any new
   session on that host does, from the host's session list.
 - What an owner has for the person (done, a step blocked on you, a run
   stopped short) is a `plan` notification in the owner's own session:
@@ -1547,7 +1547,7 @@ built in the desk for it: the prompt goes to the engine as control
   owner words for another session arrive there as a `[scheduled … from
   session …]` message.
 - The sandbox is the session's or stricter: a looser
-  `--profile` is refused here too; widening a session stays the gateway's
+  `--sandbox` is refused here too; widening a session stays the gateway's
   confirmed change ("Sandboxes (as built)").
 - Its plan and its asks show in the desk's Plans and Asks (below).
 
@@ -2527,7 +2527,7 @@ folder. On the phone, + in a terminal's top bar opens another terminal.
 
 Code: `internal/acpgw/cdp.go` (a CDP client), `browser.go` (the browsers,
 the windows, questions), `browserengine.go` (engines, starting a
-browser), `browserprofile.go` (profiles), `browserguard.go` (password
+browser), `browsernamed.go` (named browsers), `browserguard.go` (password
 guards), `browsercast.go` (the screencast), `browservideo.go` and
 `captureext/` (video), `browserhttp.go` (routes, the windows'
 WebSocket), `browsermcp.go` (the offer in session/new, the MCP endpoint,
@@ -2536,7 +2536,7 @@ owns a window, below); `desk/src/browser/`, `desk/src/ident.ts`. The
 design's first way, CDP; the proxied iframe is not built.
 
 - **The browsers**: one process per engine for throwaway windows and one
-  per open profile ("Browser engines and profiles" below), each started
+  per open named browser ("Browser engines and named browsers" below), each started
   on first use and stopped with the gateway (Browser.close, then its
   process group; on Linux also killed if the gateway dies). They run
   headless with CDP on a pipe (`--remote-debugging-pipe`), not a port.
@@ -2544,7 +2544,7 @@ design's first way, CDP; the proxied iframe is not built.
 
       {"command": "/path/to/chrome", "args": [], "no_sandbox": false, "cdp_url": "",
        "engines": {"shell": {"command": "…"}, "chrome": {"command": "…", "args": [], "no_sandbox": false}},
-       "default": "shell", "profile_default": "chrome"}
+       "default": "shell", "browser_default": "chrome"}
 
   A browser.json from before engines (`command`, `args`, `no_sandbox`)
   works as it did: `command` is the throwaway engine's binary, and `args`
@@ -2565,18 +2565,19 @@ design's first way, CDP; the proxied iframe is not built.
   (`/h/<host>/browser/…` reaches another host's browser, whose localhost
   is that host's):
   - `GET /browser/windows`; `POST /browser/windows` with `{}` (a person's
-    throwaway window), `{"engine"}` (in that engine), `{"profile"}` (in
-    that profile) or `{"agent", "sessionId"}` (that session's, made once;
-    with `profile` too when the desk reopens one that was in a profile);
+    throwaway window), `{"engine"}` (in that engine), `{"browser"}` (in
+    that named browser; `{"profile"}` before 2026-12-17) or `{"agent",
+    "sessionId"}` (that session's, made once; with `browser` too when the
+    desk reopens one that was in a named browser);
     `GET` and `DELETE /browser/windows/<id>` (closing closes its page and
-    context, nothing else; a profile's last window closes its browser);
+    context, nothing else; a named browser's last window closes it);
     `GET /browser/windows/<id>/stats` (the transport's counters: frames,
     chunks, bytes, drops);
   - `GET /browser/windows/<id>/ws`: the desk's first message is its
     hello, `{"t":"hello","binary":true,"video":["avc1","vp8","vp09"]}`
     (the codec families it decodes). The gateway sends `{"t":"state",
     url, title, loading, canGoBack, canGoForward, driver, agent?,
-    sessionId?, asks, acts, acting, width, height, profile?, engine,
+    sessionId?, asks, acts, acting, width, height, browser?, engine,
     video, pageScale, gone?}` on every change (`agent` and `sessionId` are
     its owner; `acts` counts the owner's tool calls and `acting` is true
     while one runs; `video`: the window can send video), `{"t":"video",
@@ -2776,31 +2777,36 @@ and `BrowserChip.tsx`.
   both agents told, Release, the claim asked and allowed, and the phone's
   title bar and browser strip.
 
-### Browser engines and profiles
+### Browser engines and named browsers
 
-`internal/acpgw/browserengine.go`, `browserprofile.go`; the desk's side
-is `desk/src/browser/Profiles.tsx` and `profiles.ts`.
+`internal/acpgw/browserengine.go`, `browsernamed.go`; the desk's side
+is `desk/src/browser/Browsers.tsx` and `browsers.ts`. A named browser was
+a "browser profile" until 2026-12-17 ("profile" now means a session's
+work style only: decisions.md "One meaning of profile"); the old names on
+the wire are still read, said below.
 
 - **Two engines, built in**: `shell`, chrome-headless-shell (light, no
   extensions; throwaway windows by default), and `chrome`, full Google
   Chrome run with `--headless=new` (extensions, so tab capture and video;
-  profiles by default). Each is found by itself: `shell` as
+  named browsers by default). Each is found by itself: `shell` as
   `chrome-headless-shell` on PATH, `/opt/chrome-headless-shell/`,
   Playwright's newest headless shell, else a Chromium or Chrome binary;
   `chrome` as `/opt/google/chrome/chrome`, the Mac's Google Chrome.app,
   `google-chrome`, `google-chrome-stable`, else Chromium. `browser.json`'s
   `engines` names other binaries for them, or other engines (which need
   a `command`); `default` is the throwaway windows' engine and
-  `profile_default` a new profile's. An engine not found falls back to
+  `browser_default` a new named browser's (`profile_default`, its key
+  before 2026-12-17, is still read). An engine not found falls back to
   the other built-in one; the windows say which engine they are in.
 - **One process per engine** for throwaway windows, each window its own
   browser context, with the engine's data in `<home>/browser/engines/
   <engine>` (the windows' contexts keep nothing there). **One process per
-  open profile**: a profile is a Chrome user-data directory, and Chrome
-  allows one process per directory; it starts with the profile's first
+  open named browser**: each is a Chrome user-data directory, and Chrome
+  allows one process per directory; it starts with its first
   window and stops (Browser.close, so its cookies are written) when its
   last window closes, and with the gateway.
-- **A profile** is `<home>/browser/profiles/<name>/` (0700):
+- **A named browser** is `<home>/browser/profiles/<name>/` (0700; the
+  directory and file keep their old names):
   `profile.json` (0600: engine, the agents allowed, extensions, created)
   and `chrome/`, the user-data directory. Its windows share the default
   context, so its logins, cookies and storage persist across windows,
@@ -2808,39 +2814,44 @@ is `desk/src/browser/Profiles.tsx` and `profiles.ts`.
   no OS keyring (a headless server) Chrome stores its cookies encrypted
   with a fixed key, so anyone who can read the directory can use them.
   The directory is private to the user the gateway runs as; nothing else
-  protects it, and the desk says so where a profile is made.
-- **Extensions only in profiles**: throwaway windows run with
-  `--disable-extensions`. A profile's `extensions` (unpacked directories)
+  protects it, and the desk says so where one is made.
+- **Extensions only in named browsers**: throwaway windows run with
+  `--disable-extensions`. A named browser's `extensions` (unpacked directories)
   are loaded at its start through CDP's `Extensions.loadUnpacked`
   (Chrome 137 and later ignore `--load-extension` in branded Chrome).
   dun-acp's own capture extension is loaded the same way ("The
   transport").
-- **Routes**: `GET /browser/profiles` (the profiles, the engines and
-  whether each was found, the defaults); `POST /browser/profiles`
+- **Routes** (`/browser/profiles/…`, their path before 2026-12-17, is
+  still served): `GET /browser/browsers` (`browsers`, `engines` and
+  whether each was found, `throwaway`, `browserDefault`, `browsersOK`);
+  `POST /browser/browsers`
   `{"name", "engine"?, "agents"?}`; `GET`, `PATCH` (`{"name"?, "engine"?,
   "agents"?, "extensions"?}`; renaming is refused while it is open) and
-  `DELETE /browser/profiles/<name>` (its windows close, its directory is
+  `DELETE /browser/browsers/<name>` (its windows close, its directory is
   deleted). Names: letters, digits, space, `_`, `.`, `-`, up to 64,
   starting with a letter or digit.
 - **The desk**: opening a browser shows a chooser in the new tile:
-  Throwaway window (primary), Throwaway window in Chrome, the profiles,
-  and New profile… (a name; Cancel left, Create right), and Manage…:
+  Throwaway window (primary), Throwaway window in Chrome, the named
+  browsers, and New browser… (a name; Cancel left, Create right), and Manage…:
   rename, delete (asked: Keep it left, Delete right) and the agents that
   may use it without asking. The URL bar starts with where the window
-  is: "Throwaway" (dashed) or the profile's name.
-- **Agents**: every browser tool takes an optional `profile`;
-  `browser_profiles` lists them and which this agent may use. A session
-  whose window is not in the profile it names gets one that is (its old
-  window let go to the person, as in a hand-over). An agent on the
-  profile's list gets it without asking; any other is asked in a window
-  of the profile (`kind: "profile"`): Refuse on the left, Always for
+  is: "Throwaway" (dashed) or the named browser's name. A window opens in
+  one with `{"browser": <name>}` (`profile`, before 2026-12-17, still
+  read).
+- **Agents**: every browser tool takes an optional `browser` (`profile`
+  still read); `browser_list` lists them and which this agent may use
+  (`browser_profiles`, its name before 2026-12-17, still answers, not
+  listed). A session whose window is not in the named browser it names gets one that is (its old
+  window let go to the person, as in a hand-over). An agent on its
+  list gets it without asking; any other is asked in a window of it
+  (`kind: "browser"`, `"profile"` before 2026-12-17): Refuse on the left, Always for
   this agent, then Allow once (primary) on the right. Always adds the
-  agent to the profile's list. A watched unowned window of the profile is
+  agent to its list. A watched unowned window of it is
   asked about this way instead of with the plain claim; else a new window
-  of the profile asks, kept from other sessions while it does, and is
+  of it asks, kept from other sessions while it does, and is
   closed if refused. Refused, the tool says so and did nothing.
 - **A person's own Chrome** (`cdp_url`): its windows open in it as
-  before; profiles and engines are not offered then.
+  before; named browsers and engines are not offered then.
 
 ### Password guards
 
@@ -2880,13 +2891,13 @@ carries a password the person typed, as far as the page can be read:
   after the last frame a sharp frame (a screenshot at 85) replaces it
   (Chrome's screenshot makes one more screencast frame, which is
   swallowed). Frames are capped at the tile's device pixels.
-- **Video**, in windows of a profile on the `chrome` engine, for desks
+- **Video**, in windows of a named browser on the `chrome` engine, for desks
   whose browser decodes it (WebCodecs): dun-acp's capture extension
   (`captureext/`, embedded in the binary, written to
   `<home>/browser/capture-ext` and loaded with `Extensions.loadUnpacked`;
   its key pins its id, which is allow-listed with
   `--allowlisted-extension-id` so `chrome.tabCapture` needs no gesture)
-  runs a page in the profile's browser that connects back to the gateway
+  runs a page in the named browser that connects back to the gateway
   (`/browser/capture`, its origin and a one-time secret checked). Per
   window it captures the tab (`tabCapture.getMediaStreamId`, the tab
   found from CDP's target id by `chrome.debugger.getTargets`), at the
@@ -2916,33 +2927,33 @@ carries a password the person typed, as far as the page can be read:
   |-|-|-|-|-|
   | before: JSON base64, q70, shell | 0 | 8.9 MB/s | 58.5 | 32 ms |
   | screencast, shell (throwaway) | 0 | 5.4 MB/s | 54.0 | 43 ms |
-  | screencast, chrome (profile) | 0 | 5.7 MB/s | 57.2 | 41 ms |
-  | video H.264, chrome (profile) | 0 | 748 KB/s | 29.8 | 37 ms |
-  | video VP8, chrome (profile) | 0 | 705 KB/s | 29.8 | 29 ms |
-  | video VP9, chrome (profile) | 0 | 3.3 MB/s | 29.5 | 35 ms |
+  | screencast, chrome (named) | 0 | 5.7 MB/s | 57.2 | 41 ms |
+  | video H.264, chrome (named) | 0 | 748 KB/s | 29.8 | 37 ms |
+  | video VP8, chrome (named) | 0 | 705 KB/s | 29.8 | 29 ms |
+  | video VP9, chrome (named) | 0 | 3.3 MB/s | 29.5 | 35 ms |
 
   Idle is nothing on every path (no frames while nothing changes, after
   the one sharp frame). Video is ~30 fps (tab capture's rate) at about
   an eighth of the screencast's bytes; VP9 from Chrome's software
   encoder is several times H.264's and VP8's, so the desk offers it last.
   Latency is the same within noise.
-- **Tests**: `browserprofile_test.go`: engines chosen and falling back,
-  a legacy browser.json; a profile made (0700), one process per profile,
+- **Tests**: `browsernamed_test.go`: engines chosen and falling back,
+  a legacy browser.json; a named browser made (0700), one process per one,
   a cookie kept across closing its window and a gateway restart, renaming
-  refused while open, deleting; an agent asked for a profile (refused,
-  then always), then not asked, a watched window of the profile asked
-  about as the profile and allowed once; password guards on a real login
+  refused while open, deleting; an agent asked for a named browser (refused,
+  then always), then not asked, a watched window of it asked
+  about as the browser and allowed once; password guards on a real login
   page (read, screenshot painted, eval's question); binary frames and the
   JSON fallback; video chunks from a keyframe on and a keyframe on
   request; the extension's id from its key. `desk/src/browser/
   stream.test.ts`: frames parsed, the video sink's keyframe rules,
-  decoder errors, codec probing, profile names. Checked end to end in
+  decoder errors, codec probing, browser names. Checked end to end in
   headless Chrome (a gateway with the fake agent, both engines): the
   chooser, a throwaway window on the shell (binary screencast), a new
-  profile on Chrome showing video on the canvas (not blank), logging in
+  named browser on Chrome showing video on the canvas (not blank), logging in
   to a local page by clicks and keys on the video, the throwaway window
-  not logged in, an agent asked for the profile (Always), its read and
-  screenshot not showing the password it typed, the profile's browser
+  not logged in, an agent asked for the named browser (Always), its read and
+  screenshot not showing the password it typed, the named browser
   stopping with its last window, reopening still logged in, a gateway
   restart and still logged in with video, the manager, and the window on
   a phone (390x844) as video.
@@ -3692,8 +3703,8 @@ list the main action comes first".
     Send, then Cancel.
   - **Confirms**: the side bar's Remove (while working) and Delete…,
     Close… itself, the fork question (`SessionList.tsx` ForkAsk), the
-    browser's window claim, profile, script and form-post questions and
-    its profile delete, the port preview, and the pin banner's Continue
+    browser's window claim, named-browser, script and form-post questions and
+    its named browser's delete, the port preview, and the pin banner's Continue
     or Not now. The action first, Cancel last and muted.
 - **Answered.** Every kind folds to one line, "question · you chose
   answer" (`Answered`), which a click opens to the whole question again.
@@ -4864,8 +4875,8 @@ host:
   owner's agent, session, folder, budget, turn bound and queued prompts)
   and the asks. A restart finds the owners that were owed work and queues
   them again.
-- **Not applied yet**: `model` (the agent's own), `profile` (isolation
-  profiles for ACP owners) and `worktree` (refused: a worktree of its own
+- **Not applied yet**: `model` (the agent's own), `sandbox` (for ACP
+  owners) and `worktree` (refused: a worktree of its own
   is dun's).
 
 **How a Claude Code owner runs.** A Claude Code session writes
@@ -6452,7 +6463,7 @@ root and command shims in `scripts_test.go`.
  "runs": [{"id", "state", "script", "sha256", "args", "summary", "created",
            "decided", "ended", "draft": {"device", "key", "domain", "canon", "sha256"},
            "result": {"exit_code", "stdout", "stderr", "error"}}],
- "profiles": {…GET /host/profiles' answer…}}
+ "sandboxes": {…GET /host/sandboxes' answer…}}
 ```
 
 `POST /host/trust/ask {"step", "arg", "device"}`, `/approve {"id", "canon",
@@ -6462,7 +6473,7 @@ the run. A reason trust refuses as key-like (`reason_secret`) answers 400
 "this looks like a key or token: rephrase or drop it". A host as its
 person's own user answers 409 to these; a step the scripts refuse
 answers 400. With no system approval, a bad signature or a stale draft,
-`/approve` answers 409. `profiles` is the sessions' sandboxes
+`/approve` answers 409. `sandboxes` is the sessions' sandboxes
 ("Sandboxes (as built)" below).
 
 ### The desk
@@ -6504,89 +6515,97 @@ aw4 i_1m9zsm0bh0bznfmgm0s9qp (Carl 2026-12-16: "running a session can be
 chosen to use an available sandbox. And host and systems can
 have a minimum security profile (expanding on a session requires secure
 confirmation)", "Most of this is solved, we are in configuration and
-plumbing"). The profiles are agentkit's (`agentkit/isolation`, v0.52.0:
-docs/isolation-profiles.md there): `open`, `loose`, `balanced`, `secure`,
+plumbing"). The sandboxes are agentkit's isolation profiles
+(`agentkit/isolation`, v0.52.0: docs/isolation-profiles.md there; dun
+calls them sandboxes, "profile" meaning a session's work style only since
+2026-12-17, decisions.md "One meaning of profile"): `open`, `loose`, `balanced`, `secure`,
 `paranoid`, weakest first, each named exactly by its stamp (name,
 revision, content hash: `isolation.LookupProfile`). dun defines none of
-its own; "none" is no profile. dun's side is `internal/isoprofile`.
+its own; "none" is no sandbox. dun's side is `internal/sandbox`.
 Decisions: decisions.md "Isolation profiles: what was left open".
 
-**Not enforced yet.** dun records, gates and reports a session's profile;
+**Not enforced yet.** dun records, gates and reports a session's sandbox;
 its exec does not run in an agentkit box yet, so a command at `secure`
 runs as one at `none` (aw4 i_1ma0752xe41bskdabrzvcm). The Security window
 says so.
 
-- **Choosing one.** A session's profile is chosen when it starts: the
+- **Choosing one.** A session's sandbox is chosen when it starts: the
   desk's New session (a select beside the agent, dun agents only, the
-  host's minimum by default), `dun --profile secure` (or
-  `secure@v0.51`; the flag still takes the tool profile's `default` and
-  `lean`), an editor's `session/new` with `_meta: {"dun": {"profile":
-  "secure"}}` (the bridge adds `--profile` to the engine's flags). It is
+  host's minimum by default), `dun --sandbox secure` (or
+  `secure@v0.51`; `--profile secure`, its flag before 2026-12-17, is still
+  read as it), an editor's `session/new` with `_meta: {"dun": {"sandbox":
+  "secure"}}` (the bridge adds `--sandbox` to the engine's flags; a
+  `profile` there that names a sandbox is still read as it). It is
   kept in the session's meta (`SessionMeta.box`), so a resumed engine
   runs at it; a kept stamp this release does not verify
   (`isolation.VerifyStamp`: an unknown or empty revision, another hash)
-  is refused (start it again with `--profile`).
+  is refused (start it again with `--sandbox`).
 - **What a loosening is.** agentkit's `isolation.CompareProfiles` judges
   one stamp against another by content, per dimension: a loosening is
-  anything the new profile allows that the old denies, on any dimension
+  anything the new sandbox allows that the old denies, on any dimension
   (`Loosens`), whatever the names or revisions. So `balanced@v0.50` to
-  `balanced@v0.51` is the same, not asked. No profile (`none`, agentkit's
+  `balanced@v0.51` is the same, not asked. No sandbox (`none`, agentkit's
   zero stamp) is the loosest, judged by content too: moving from it
   loosens nothing; moving to it loosens every dimension from `balanced`
   up, and from `open` only `filesystem`, `syscalls` and `secrets` (the
   rules a profiled box always carries; `open` allows the rest). A stamp
   this release cannot verify counts as a loosening (asked). The ladder
-  (`ProfileNames`) only orders profiles for display.
-- **Sub-agents and plan steps** run at the session's profile, or a
-  stricter one (`dunctl agent run --step N --profile paranoid`); a looser
+  (agentkit's `ProfileNames`) only orders sandboxes for display.
+- **Sub-agents and plan steps** run at the session's sandbox, or a
+  stricter one (`dunctl agent run --step N --sandbox paranoid`;
+  `--profile` still read); a looser
   one is refused, saying only the person widens it and which dimensions
   it would widen. A model, a sub-agent
   or a fallback never loosens: it can only ask.
 - **The minimum.** The system and each host may set one: approved system
-  settings (op `set`), `profile.minimum` (the system's) and
-  `profile.minimum.<host id[:16]>` (the host's), each a stamp in JSON
-  (empty: none). Both apply: a profile that loosens either is asked
+  settings (op `set`), `sandbox.minimum` (the system's) and
+  `sandbox.minimum.<host id[:16]>` (the host's), each a stamp in JSON
+  (empty: none; `profile.minimum` and `profile.minimum.<host>`, their
+  subjects before 2026-12-17, are read when the new ones are unset).
+  Both apply: a sandbox that loosens either is asked
   (`Minimum.Breaches`: one per minimum it is looser than, with the
   dimensions, the shape of agentkit's `ProfileFloorBreach`). A
-  new dun session that names no profile starts at the stricter (the
-  gateway fills in `_meta.dun.profile`; when neither loosens the other,
+  new dun session that names no sandbox starts at the stricter (the
+  gateway fills in `_meta.dun.sandbox`; when neither loosens the other,
   the ladder picks, the later revision). A
   setting this release cannot read (an unknown revision, another hash)
   fails closed: every start is asked.
 - **Tightening is free; loosening is confirmed.** A start below the
   minimum, or widening a running session (to anything looser than it
   runs at, minimum or not), goes only with the person's confirmation: a
-  system change, op `set`, subject `profile.loosen.<host id[:16]>`, value
-  `{"request", "agent", "session", "profile", "hash", "from", "minimum",
-  "summary"}`, approved with the passkey or the authenticator's code at
-  that host (`desk/src/ProfileConfirm.tsx`, the Approve component;
+  system change, op `set`, subject `sandbox.loosen.<host id[:16]>`, value
+  `{"request", "agent", "session", "sandbox", "hash", "from", "minimum",
+  "summary"}` (a value with `profile` for `sandbox`, its key before
+  2026-12-17, is still read), approved with the passkey or the authenticator's code at
+  that host (`desk/src/SandboxConfirm.tsx`, the Approve component;
   History keeps it). The request is a nonce the desk makes; the
-  `session/new` (`_meta.dun.profileApproval`) or the
-  `session/set_config_option` of `profile` (the same `_meta`) names it.
-  The gateway (`internal/acpgw/profiles.go`) takes it only when the
+  `session/new` (`_meta.dun.sandboxApproval`; `profileApproval` still
+  read) or the `session/set_config_option` of `sandbox` (the same
+  `_meta`) names it. The gateway (`internal/acpgw/sandbox.go`) takes it only when the
   system's log has it approved, signed by a device, for exactly this
-  agent, session ("" for a new one), profile ref and hash, and not used
-  before; it records each in `profile-loosenings.jsonl` in its home.
+  agent, session ("" for a new one), sandbox ref and hash, and not used
+  before; it records each in `profile-loosenings.jsonl` in its home (the
+  file keeps its name).
   Without one the request is refused, JSON-RPC code -32051, data
-  `{"need": "profile_confirmation", "subject", "agent", "session",
-  "profile", "hash", "from", "minimum", "widens"}`; `widens` (and the
+  `{"need": "sandbox_confirmation", "subject", "agent", "session",
+  "sandbox", "hash", "from", "minimum", "widens"}`; `widens` (and the
   message's "it widens network, filesystem") is agentkit's
   `LoosenedDimensions()`: past the minimum, or past the session's
-  profile. Each record in `profile-loosenings.jsonl` keeps its `widens`. A host in no system has no
+  sandbox. Each record in `profile-loosenings.jsonl` keeps its `widens`. A host in no system has no
   minimum and cannot confirm: a running session is not widened there
   (start a new one).
-- **Mid-session** a change is the `profile` config option (docs/acp.md
-  "Config options"): dund's `switch_profile` restarts the engine at it,
+- **Mid-session** a change is the `sandbox` config option (docs/acp.md
+  "Config options"): dund's `switch_sandbox` restarts the engine at it,
   the same conversation, as a model switch does.
 - **Another agent's sessions** (Claude Code, Codex, any ACP agent other
-  than dun) carry no profile: they run at none, the loosest (Carl
+  than dun) carry no sandbox: they run at none, the loosest (Carl
   2026-12-16; decisions.md "Agents other than dun: no profile, a pick
   without ZDR"). With no minimum nothing is asked. Under a minimum,
   starting one is a loosening to none, confirmed exactly as a dun
-  session's is (the same subject and value, `profile` and `hash` empty,
+  session's is (the same subject and value, `sandbox` and `hash` empty,
   used once, recorded in `profile-loosenings.jsonl`), whatever
-  `_meta.dun.profile` the request names; the Security window lists the
-  session, "<agent> · no profile · below the minimum", with who
+  `_meta.dun.sandbox` the request names; the Security window lists the
+  session, "<agent> · no sandbox · below the minimum", with who
   confirmed it. Such an agent's start is also asked about without ZDR
   ("The data policy"); the gateway checks that first, so its refusal
   spends no confirmation.
@@ -6603,40 +6622,48 @@ says so.
 ### On the wire
 
 - The settings event's `box`: `{"name", "revision", "hash"}`; absent: none.
-- ACP: the `profile` option, category `_profile`, `_meta.dun.box` the
-  stamp; `session/new`'s `_meta.dun.profile` and `profileApproval`.
-- dund: `switch_profile {profile}`; `--profile` is an allowed engine flag
-  (a profile ref, none, or the tool profile).
-- `GET /h/<host>/host/profiles` (also `/host/trust`'s `profiles`):
+- ACP: the `sandbox` option, category `_sandbox`, `_meta.dun.box` the
+  stamp; `session/new`'s `_meta.dun.sandbox` and `sandboxApproval`, and
+  `_meta.dun.profile`, the work-style profile (docs/sessions.md
+  "Profiles"). Before 2026-12-17 the option was `profile` (`_profile`)
+  and the meta `profile`/`profileApproval`; the gateway and the desk read
+  those as the sandbox's when they name one (`open` … `paranoid`,
+  `name@rev`, `none`).
+- dund: `switch_sandbox {sandbox}`; `--sandbox` is an allowed engine flag
+  (a sandbox ref or none), `--profile` too (the work-style profile, or a
+  sandbox ref as before).
+- `GET /h/<host>/host/sandboxes` (also `/host/trust`'s `sandboxes`;
+  `/host/profiles` serves the same, for a desk from before 2026-12-17):
 
 ```json
-{"profiles": [{"name": "open", "revision": "v0.51", "hash": "…"}, …],
+{"sandboxes": [{"name": "open", "revision": "v0.51", "hash": "…"}, …],
  "minimum": {"system": {…}, "host": {…}, "error": ""},
  "effective": {"name": "secure", …},
- "subjects": {"system": "profile.minimum", "host": "profile.minimum.0123…", "loosen": "profile.loosen.0123…"},
+ "subjects": {"system": "sandbox.minimum", "host": "sandbox.minimum.0123…", "loosen": "sandbox.loosen.0123…"},
  "system": true,
- "sessions": [{"agent", "session", "title", "profile": "open", "below": true,
+ "sessions": [{"agent", "session", "title", "sandbox": "open", "below": true,
                "external": false, "by": "laptop", "method": "passkey", "at": "…"}]}
 ```
 
-A session row's `external` is an agent other than dun (`profile` is then
+A session row's `external` is an agent other than dun (`sandbox` is then
 `none`).
 
 ### The desk
 
-- **New session**: the profile select beside the agent ("secure —
+- **New session**: the sandbox select beside the agent ("secure —
   minimum"); a pick below the minimum shows the confirmation under the
   header (Cancel left, "Start at open" right), then starts. An agent
   other than dun has no select; under a minimum its start shows the same
-  confirmation ("Start with no profile"), and when it is asked about
+  confirmation ("Start with no sandbox"), and when it is asked about
   without ZDR too, that one approval answers both: its words name both,
-  "Start without ZDR or a profile", and the start carries the
-  `profileApproval` and `withoutZdr`. No second prompt.
-- **The session**: the weight's label says "profile secure", and its pop
-  lists the profiles; a stricter one goes at once, a looser one shows the
+  "Start without ZDR or a sandbox", and the start carries the
+  `sandboxApproval` and `withoutZdr`. The work-style profile's select
+  (the host's default, vanilla, task-driver) is beside it, for any agent. No second prompt.
+- **The session**: the weight's label says "sandbox secure", and its pop
+  lists the sandboxes; a stricter one goes at once, a looser one shows the
   confirmation ("Widen to open") first.
 - **Security** (`{kind: "hostsec", host}`), Sandboxes, folded:
-  the minimum (the system's and the host's), agentkit's profiles (their
+  the minimum (the system's and the host's), agentkit's sandboxes (their
   stamps in the title), the sessions looser than the minimum or widened,
   each with who confirmed it (or "not confirmed: started before the
   minimum"), "Not enforced yet", and Set the minimum… (whose: the host's
