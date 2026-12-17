@@ -536,18 +536,6 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
 			return
 		}
-		// /task new: a new session that owns a task (harness/planspawn.go
-		// TaskCmd), detached as /plan spawn is.
-		if id == "task" {
-			go func() {
-				msg, err := h.TaskCmd(ctx, action)
-				if err != nil {
-					msg = "task: " + err.Error()
-				}
-				em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
-			}()
-			return
-		}
 		// /plan: the task plan (dun/plan.go). "view" is the screen's
 		// data; the rest are the person's changes, answered with the plan
 		// again so an open screen refreshes.

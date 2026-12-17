@@ -297,8 +297,7 @@ type planParams struct {
 	Message   string   `json:"message"`
 	Question  string   `json:"question"`
 	Set       []string `json:"set"`
-	On        []string `json:"on"`  // plan needs: other plans' steps to add
-	For       string   `json:"for"` // task create: the step that is to need the task
+	On        []string `json:"on"` // plan needs: other plans' steps to add
 	Text      string   `json:"text"`
 	Path      string   `json:"path"`
 	Replace   bool     `json:"replace"`
@@ -311,9 +310,6 @@ type planParams struct {
 	Folder    string   `json:"folder"` // plan spawn: the owner's folder
 	Budget    string   `json:"budget"` // plan spawn: its spend budget ("$2"; 0 none)
 	Worktree  bool     `json:"worktree"`
-	// task create: its context's file, and its text (the file's, or stdin).
-	Context     string `json:"context"`
-	ContextText string `json:"context_text"`
 	// plan ask (planask.go): the options and their details, the one
 	// recommended, the document, the images, the kind.
 	Options   []string `json:"options"`
@@ -458,13 +454,6 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		// The model's: the originator is this session (planspawn.go).
 		return h.PlanSpawn(p.ctx, PlanSpawnOpts{Text: p.Text, Path: p.Path, Folder: p.Folder, Model: p.Model, Profile: p.Profile,
 			Budget: p.Budget, Worktree: p.Worktree})
-	}))
-	srv.Handle("task.create", plan(func(h *Harness, p planParams) (string, error) {
-		// The model's: the originator is this session; the context file
-		// was read on the caller's side (ReadFile).
-		return h.TaskCreate(p.ctx, TaskCreateOpts{CreateOpts: plansvc.CreateOpts{
-			TaskSpec: plansvc.TaskSpec{Title: p.Title, DoneWhen: p.DoneWhen, Context: p.ContextText},
-			Folder:   p.Folder, Model: p.Model, Budget: p.Budget, Profile: p.Profile, Worktree: p.Worktree, For: p.For}})
 	}))
 	planAsk := plan(func(h *Harness, p planParams) (string, error) {
 		// The person's answer comes later, as a message: the turn goes on (planask.go).

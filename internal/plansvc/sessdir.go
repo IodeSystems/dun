@@ -13,7 +13,7 @@ import (
 // 2026-12-17: "Perhaps in ~/.dun/acp/$sessionId and these files are
 // allowed to be edited"). Each session's editable files live in
 // <root>/<agent>-<session>/: plan.md now (the plan file, $DUN_PLAN), with
-// tasks.md beside it (read-only, written by the host), and the ask and
+// overview.md beside it (read-only, written by the host), and the ask and
 // outbox working files later. One fixed path per session, never in a
 // repository, the same for dun's sessions ("dun-<id>") and every ACP
 // agent's: ACP session ids are unique only per agent, so the agent's name
@@ -27,8 +27,9 @@ const EnvSessionRoot = "DUN_ACP_DIR"
 const (
 	// PlanName is the plan file.
 	PlanName = "plan.md"
-	// TasksName is the tasks' contents, read-only: the host writes it.
-	TasksName = "tasks.md"
+	// OverviewName is the open plans, their tracked steps and the asks,
+	// read-only: the host writes it (tasks.md before tasks went).
+	OverviewName = "overview.md"
 	// StoreName holds the path of the plan's store (its sidecar), for a
 	// tool that checks an edit of plan.md against it (DocValidator).
 	StoreName = ".store"

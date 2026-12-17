@@ -34,7 +34,7 @@ import (
 //   - a step blocked by you with no ask, an ask's fields on a step that
 //     is not, and an ask's options that do not make a choice;
 //   - an answer ("Answer from you …") written by anyone but the person;
-//   - a delegate line that is not "task" or the host's own;
+//   - a delegate line that is not "spawn" or the host's own;
 //   - a sub-agent's edit of more than its own step's details.
 //
 // The host adds what needs it: a cycle through other plans (Refs), the
@@ -338,18 +338,18 @@ func askGuard(s, n *taskgraph.Node, add func(id, format string, a ...any)) {
 // file's.
 var fieldWording = strings.NewReplacer("ask_user", "the ask", "`recommended`", "recommend:", "`details`", "details", " — ask again", "")
 
-// delegateGuard: delegate is "task" (the host makes one) or the host's
-// own (the task's id); budget is a sum.
+// delegateGuard: delegate is "spawn" (the host makes an owner) or the
+// host's own (the owner's id); budget is a sum.
 func delegateGuard(s, n *taskgraph.Node, add func(id, format string, a ...any)) {
 	v, was := planfile.Delegate(n), ""
 	if s != nil {
 		was = planfile.Delegate(s)
 	}
 	switch {
-	case was != "" && was != planfile.DelegateTask:
+	case was != "" && !planfile.DelegateRequest(was):
 		add(n.ID, "step %s is delegated to %s: its delegate line is dun's, leave it as it is", n.ID, was)
-	case v != "" && v != planfile.DelegateTask:
-		add(n.ID, "step %s: delegate: %s: write delegate: task, and dun makes the task and writes its id here", n.ID, v)
+	case v != "" && !planfile.DelegateRequest(v):
+		add(n.ID, "step %s: delegate: %s: write delegate: spawn, and dun spawns its owner and writes its id here", n.ID, v)
 	}
 	if b := planfile.Meta(n, planfile.MetaBudget); b != "" {
 		if f, err := strconv.ParseFloat(strings.TrimPrefix(strings.TrimSpace(b), "$"), 64); err != nil || f < 0 {
@@ -357,7 +357,7 @@ func delegateGuard(s, n *taskgraph.Node, add func(id, format string, a ...any)) 
 		}
 	}
 	if v == "" && (planfile.Meta(n, planfile.MetaBudget) != "" || planfile.Meta(n, planfile.MetaFolder) != "") {
-		add(n.ID, "step %s: budget: and folder: are a delegated step's (delegate: task)", n.ID)
+		add(n.ID, "step %s: budget: and folder: are a delegated step's (delegate: spawn)", n.ID)
 	}
 }
 

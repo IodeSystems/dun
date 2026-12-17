@@ -66,7 +66,7 @@ func TestFields_AskAndDelegate(t *testing.T) {
 	if Ask(g.Get("1")) != "Which name?" || Meta(g.Get("1"), MetaOptions) != "A, B" || Meta(g.Get("1"), MetaRecommend) != "A" {
 		t.Errorf("ask: %+v", g.Get("1").Meta)
 	}
-	if Delegate(g.Get("2")) != DelegateTask || DelegateAgent(g.Get("2")) != "codex" || Meta(g.Get("2"), MetaBudget) != "$2" {
+	if !Delegated(g.Get("2")) || DelegateAgent(g.Get("2")) != "codex" || Meta(g.Get("2"), MetaBudget) != "$2" {
 		t.Errorf("delegate: %+v", g.Get("2").Meta)
 	}
 	// agent: is main or sub on a step that is not delegated.

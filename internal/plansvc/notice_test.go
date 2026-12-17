@@ -52,12 +52,12 @@ func TestRoute_Table(t *testing.T) {
 	if len(sess) != 4 || wakes["1"] || !wakes["2"] || wakes["3"] || !wakes["4"] {
 		t.Errorf("the session agent: %+v", sess)
 	}
-	if d := to(ns, ToTask+"task-7"); len(d) != 1 || !d[0].Wake || !strings.Contains(d[0].Text(), "contract changed by you") || !strings.Contains(d[0].Text(), "+ more") {
+	if d := to(ns, ToOwner+"task-7"); len(d) != 1 || !d[0].Wake || !strings.Contains(d[0].Text(), "contract changed by you") || !strings.Contains(d[0].Text(), "+ more") {
 		t.Errorf("the task: %+v", d)
 	}
 	// The session agent's own edit: not told; the child and the task are.
 	ns = Route(stored, next, RouteOpts{By: "main", Self: "main"})
-	if len(to(ns, ToSession)) != 0 || len(to(ns, "child 2")) != 1 || len(to(ns, ToTask+"task-7")) != 1 {
+	if len(to(ns, ToSession)) != 0 || len(to(ns, "child 2")) != 1 || len(to(ns, ToOwner+"task-7")) != 1 {
 		t.Errorf("its own edit: %+v", ns)
 	}
 	// The child's edit of its own step: the session agent hears it (no

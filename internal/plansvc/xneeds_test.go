@@ -238,8 +238,8 @@ func TestXNeeds_Find(t *testing.T) {
 	if Slug("  Answer the vendor's e-mail!") != "answer-the-vendor-s-e-mail" {
 		t.Fatal(Slug("  Answer the vendor's e-mail!"))
 	}
-	if TaskRef("x") != "x#1" {
-		t.Fatal(TaskRef("x"))
+	if DelegatedRef("x") != "x#1" {
+		t.Fatal(DelegatedRef("x"))
 	}
 	g := &taskgraph.Graph{Nodes: []*taskgraph.Node{{ID: "1", Status: taskgraph.Todo}}}
 	planfile.SetXNeeds(g.Nodes[0], []string{"p#1"})

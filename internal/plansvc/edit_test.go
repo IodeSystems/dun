@@ -39,7 +39,7 @@ func TestCheckEdit_Ratchet(t *testing.T) {
 			"## 2 [!] test\nneeds: 1\nreason: which?\nblocked by: you\nask: which?\noptions: a, b", 1), "recommend", 7},
 		{"an answer by the agent", editBase + "\nAnswer from you (the desk): b\n", "the person's to write", 7},
 		{"a cycle", strings.Replace(editBase, "## 1 [x] build\n", "## 1 [x] build\nneeds: 2\n", 1), "cycle", 0},
-		{"delegate not task", strings.Replace(editBase, "needs: 1\n", "needs: 1\ndelegate: task-9\n", 1), "write delegate: task", 7},
+		{"delegate not spawn", strings.Replace(editBase, "needs: 1\n", "needs: 1\ndelegate: owner-9\n", 1), "write delegate: spawn", 7},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -56,7 +56,8 @@ func TestCheckEdit_Ratchet(t *testing.T) {
 	ok := []string{
 		strings.Replace(editBase, "## 2 [ ] test", "## 2 [x] test", 1) + "account: true passed\n",
 		strings.Replace(editBase, "## 2 [ ] test\nneeds: 1", "## 2 [!] test\nneeds: 1\nreason: which?\nblocked by: you\nask: which?\noptions: a, b\nrecommend: a", 1),
-		strings.Replace(editBase, "needs: 1\n", "needs: 1\ndelegate: task\nagent: codex\nbudget: $2\n", 1),
+		strings.Replace(editBase, "needs: 1\n", "needs: 1\ndelegate: spawn\nagent: codex\nbudget: $2\n", 1),
+		strings.Replace(editBase, "needs: 1\n", "needs: 1\ndelegate: task\n", 1), // the word before tasks went
 		editBase + "\n## 3 [ ] more\ndone when: x\n",
 	}
 	for i, n := range ok {

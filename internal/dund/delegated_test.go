@@ -1,7 +1,6 @@
 package dund
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -12,31 +11,28 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// The task host on dund (Service as plansvc.TaskHost): a task create
-// registers an owner of a one-goal plan as the person's, its first
-// commands with the task's step in plan-owner and the task's kickoff;
-// ListTasks lists it from PlanList (tasks.md's, ShowTasks'); AnswerTask is
-// PlanAnswer.
-func TestTaskHost_CreateShowAnswer(t *testing.T) {
+// A delegated step's owner on dund: a plan_spawn with its root registers
+// an owner of the step's plan, its first commands with the root in
+// plan-owner (the key "task", as engines out there read it) and the
+// delegated kickoff; PlanList lists it.
+func TestDelegatedOwner_Spawn(t *testing.T) {
 	planCaps(t, 3, 2)
-	svc, sp, _ := planSvc(t)
-	ctx := context.Background()
+	svc, sp, from := planSvc(t)
 	folder := t.TempDir()
-	out, err := svc.CreateTask(ctx, alice, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: "Answer the vendor"}, Folder: folder, Budget: "$1.50"})
-	if err != nil || !strings.Contains(out, `Created the task "Answer the vendor"`) || !strings.Contains(out, "Its spend budget is $1.50") {
-		t.Fatalf("%q %v", out, err)
+	text, err := plansvc.DelegatedPlan("Answer the vendor", "", "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	var id string
-	for _, ses := range svc.all() {
-		if ses.workspace == folder {
-			id = ses.id
-		}
+	b := 1.5
+	rep := spawnOwner(t, svc, from, proto.PlanSpawnReq{Text: text, Folder: folder, Budget: &b, Root: plansvc.DelegatedStep})
+	if !strings.Contains(rep.Sent, "Its spend budget is $1.50") {
+		t.Fatalf("%+v", rep)
 	}
-	if id == "" {
-		t.Fatal("no owner registered")
-	}
+	id := rep.ID
 	if !testwait.Within(10*time.Second, func() bool {
-		return slices.ContainsFunc(sp.received(), func(r string) bool { return strings.HasPrefix(r, "user "+id+": [dun] your plan step 1: your task") })
+		return slices.ContainsFunc(sp.received(), func(r string) bool {
+			return strings.HasPrefix(r, "user "+id+": [dun] your plan step 1: delegated to you")
+		})
 	}) {
 		t.Fatalf("no kickoff: %q", sp.received())
 	}
@@ -46,29 +42,15 @@ func TestTaskHost_CreateShowAnswer(t *testing.T) {
 			owner = r
 		}
 	}
-	if !strings.Contains(owner, `"by":"you"`) || !strings.Contains(owner, `"task":"1"`) {
+	if !strings.Contains(owner, `"by":"`+from.id+`"`) || !strings.Contains(owner, `"task":"1"`) {
 		t.Fatalf("plan-owner: %q", owner)
 	}
-	if sum := summaryOf(t, svc, id); sum.SpawnedBy != proto.PlanOwnerOf {
+	if sum := summaryOf(t, svc, id); sum.SpawnedBy != from.id {
 		t.Fatalf("summary: %+v", sum)
 	}
 	planOpen(t, folder, id)
-	l, err := svc.ListTasks(ctx, alice)
-	if err != nil {
-		t.Fatal(err)
-	}
-	show, err := plansvc.ShowTasks(l, id)
-	if err != nil || !strings.Contains(show, id) || !strings.Contains(show, "1 [todo] Build") {
-		t.Fatalf("%q %v", show, err)
-	}
-	if _, err := svc.AnswerTask(ctx, alice, proto.PlanAnswer{ID: "pa99", Choice: "x"}); err == nil {
-		t.Fatal("no such ask")
-	}
-	if _, err := svc.CreateTask(ctx, alice, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: "x"}, Folder: folder, Budget: "lots"}); err == nil {
-		t.Fatal("a bad budget")
-	}
-	if _, err := svc.CreateTask(ctx, alice, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: "x"}, Folder: folder, Agent: "claude"}); err == nil || !strings.Contains(err.Error(), "dun-acp") {
-		t.Fatalf("an ACP agent's owner from dund: %v", err)
+	if p, ok := openPlan(svc, id); !ok || p.SpawnedBy != from.id || len(p.Steps) != 1 {
+		t.Fatalf("listing: %+v %v", p, ok)
 	}
 }
 

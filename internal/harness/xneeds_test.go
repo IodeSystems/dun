@@ -197,26 +197,31 @@ func TestXNeeds_FileEditResolvedAfter(t *testing.T) {
 	}
 }
 
-// dunctl task create --for N: the task is made, and step N needs its step.
-func TestXNeeds_TaskCreateFor(t *testing.T) {
+// A delegated step (delegate: spawn on step N): the owner is made, step
+// N needs its root, and the delegate line names the owner. A step not
+// there is refused before anything is spawned.
+func TestXNeeds_DelegateStep(t *testing.T) {
 	link := &refsLink{}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
-	tok := h.control.token
 	if _, err := h.PlanImport(xOwnPlan, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, msg := ctlCall(t, h, tok, "task.create", map[string]any{"title": "Reply to Bo", "for": "9"}); !strings.Contains(msg, "no step 9") {
-		t.Fatalf("no such step: %q", msg)
+	if _, err := h.delegateStep("9"); err == nil || !strings.Contains(err.Error(), "no step 9") {
+		t.Fatalf("no such step: %v", err)
+	}
+	if _, err := h.delegateSpawn(context.Background(), plansvc.DelegateOpts{Title: "Reply to Bo", For: "9"}); err == nil || !strings.Contains(err.Error(), "no step 9") {
+		t.Fatalf("for a step not there: %v", err)
 	}
 	if spawns, _ := link.got(); len(spawns) != 0 {
-		t.Fatal("a refused --for spawned a task")
+		t.Fatal("a refused delegation spawned an owner")
 	}
-	out, msg := ctlCall(t, h, tok, "task.create", map[string]any{"title": "Reply to Bo", "for": "2"})
-	if msg != "" || !strings.Contains(out, "Created the task") || !strings.Contains(out, "Step 2 needs: 20261216-120000#1") {
-		t.Fatalf("%q %q", out, msg)
+	out, err := h.delegateStep("2")
+	if err != nil || !strings.Contains(out, "Spawned") || !strings.Contains(out, "Step 2 needs: 20261216-120000#1") {
+		t.Fatalf("%q %v", out, err)
 	}
-	if n := h.currentPlan().Get("2"); !slices.Equal(planfile.XNeeds(n), []string{"20261216-120000#1"}) {
-		t.Fatalf("needs: %v", planfile.XNeeds(n))
+	n := h.currentPlan().Get("2")
+	if !slices.Equal(planfile.XNeeds(n), []string{"20261216-120000#1"}) || planfile.Delegate(n) != "20261216-120000" {
+		t.Fatalf("needs %v, delegate %q", planfile.XNeeds(n), planfile.Delegate(n))
 	}
 	if r := planfile.Ready(h.currentPlan()); !slices.Equal(r, []string{"1"}) {
 		t.Fatalf("ready: %v", r)

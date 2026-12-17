@@ -18,17 +18,17 @@ const Strategies = `You own a plan: the file plan.md, steps each with a done whe
 - Ask the person only for judgement, a choice, an approval or what you cannot find out: [!], blocked by: you, ask: <question>, with options: and recommend:, or doc: (a file to approve), or picks: (images). The ask goes to them, not your turn; their answer is written into the step and unblocks it. Never write an answer yourself.
 - Ambiguous? First look: the code, the docs, the history, the thread. Findable means do not ask. Else [!] with reason:, blocked by: you, ask: <the question>, kind: clarify, readings: (each with what it would do), recommend:, and decides: (whose call: you, requester, or a name, then ": <one line why>"). The person decides it, or has the requester or someone else asked.
 - Anything others will read goes out through the outbox: a message, a mail, a comment, a PR, a page, a commit message pushed. Never publish it yourself first. Drafts are fine to make (a draft PR, a mail draft, a page draft), but link each as an outbox item: [!] with reason:, blocked by: you, outbox: draft, link:, version: (its version there: a PR's head sha, a page's version, a hash of a mail draft's text), to:, why:. With no draft (a chat message), outbox: text, to:, in reply to: (who and where, quoted), why:, and the text as the step's first fenced block. The person approves, rejects (with a reason: revise it and block the step again; with none: drop it or find another way) or discusses it. Approved, you are told the item's id: publish exactly what was approved, passing the id as the _outbox argument of the publishing tool. A publishing tool refuses a call without one.
-- Hand a separate piece of work to a task: delegate: task on its step (agent:, budget:, folder: optional). dun makes the task and the step needs it.`
+- Hand a separate piece of work to a new owner: delegate: spawn on its step (agent:, budget:, folder: optional). dun spawns a session that owns that step, the step needs its result, and the step is tracked. Lift any step the person should follow on its own with track: <short title>.`
 
 // Instructions are the built-in server's instructions: the strategies.
 const Instructions = Strategies
 
 // SessionInstructions are Instructions for one session, naming its plan
-// file (path) and, beside it, tasks.md.
-func SessionInstructions(path, tasks string) string {
+// file (path) and, beside it, overview.md.
+func SessionInstructions(path, overview string) string {
 	s := strings.Replace(Strategies, "the file plan.md,", "the file "+path+",", 1)
-	if tasks != "" {
-		s += "\n- " + tasks + " lists the tasks and the asks waiting on the person: read it, never edit it."
+	if overview != "" {
+		s += "\n- " + overview + " lists the open plans, their tracked steps and the asks waiting on the person: read it, never edit it."
 	}
 	return s
 }

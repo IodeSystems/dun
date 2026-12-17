@@ -129,8 +129,4 @@ func TestPlanNeeds_SpawnRefusesAnUnknownNeed(t *testing.T) {
 	if r := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &req}); !strings.Contains(r.Error, `no plan "nope"`) {
 		t.Fatalf("%+v", r)
 	}
-	if _, err := svc.CreateTask(t.Context(), alice, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: "x"}, Folder: t.TempDir(), For: "2"}); err == nil ||
-		!strings.Contains(err.Error(), "--for N") {
-		t.Fatalf("for, from the person's tools: %v", err)
-	}
 }

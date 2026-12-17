@@ -19,7 +19,6 @@ import (
 	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -54,8 +53,9 @@ type PlanSpawnRequest struct {
 	// 0, none.
 	Budget *float64
 	Person bool
-	// Task is the task's step when the owner owns a task (TaskCreate).
-	Task string
+	// Root is its plan's root when it was handed one step (a delegated
+	// step: plansvc.DelegatedStep; "" a plan spawned whole).
+	Root string
 }
 
 // PlanSpawned is the owner dund started; Note is dund's word on its run
@@ -83,8 +83,9 @@ type PlanOwnerLink interface {
 type PlanSpawnOpts struct {
 	Text, Path, Folder, Model, Profile, Budget string
 	Worktree, Person                           bool
-	// Task: the plan is a task's (TaskCreate), its step this one.
-	Task string
+	// Root: the plan is a delegated step's (delegateSpawn), its root this
+	// step.
+	Root string
 }
 
 // PlanSpawn starts a session that owns the plan.
@@ -156,7 +157,7 @@ func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanS
 	}
 	turns := plansvc.OwnerTurns(len(g.Nodes))
 	got, err := link.SpawnOwner(ctx, PlanSpawnRequest{Text: text, Folder: folder, Args: args,
-		Until: plansvc.OwnerUntil(len(g.Nodes)), Budget: budget, Person: o.Person, Task: o.Task})
+		Until: plansvc.OwnerUntil(len(g.Nodes)), Budget: budget, Person: o.Person, Root: o.Root})
 	if err != nil {
 		return "", PlanSpawned{}, fmt.Errorf("plan spawn: %w", err)
 	}
@@ -168,7 +169,7 @@ func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanS
 	if o.Person {
 		who = "you"
 	}
-	if o.Task != "" {
+	if o.Root != "" {
 		return plansvc.CreatedText(got.Name, got.ID, folder, goal, who, got.Note), got, nil
 	}
 	out := fmt.Sprintf("Spawned session %s (%s) in %s to own the plan %q (%d steps), isolation profile %s, running /until plan (up to %d turns). "+
@@ -189,77 +190,42 @@ func PlanKnobs(file map[string]dunconfig.NudgeSetting, getenv func(string) strin
 	return max(st.Knob("running"), 1), float64(st.Knob("budget")) / 100
 }
 
-// TaskCreateOpts is one task create: the task and its owner's options
-// (plansvc.CreateOpts), the context's file (read here, relative to the
-// workspace; its text goes into the step's body), and Person: the person
-// typed it (/task new).
-type TaskCreateOpts struct {
-	plansvc.CreateOpts
-	ContextPath string
-	Person      bool
-}
-
-// TaskCreate starts a session that owns a task: a one-goal plan
-// (plansvc.TaskPlan) spawned as PlanSpawn spawns one, its step the task.
-func (h *Harness) TaskCreate(ctx context.Context, o TaskCreateOpts) (string, error) {
-	if p := strings.TrimSpace(o.ContextPath); p != "" && p != "-" {
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(h.cfg.Workspace, p)
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return "", fmt.Errorf("task create: --context: %w", err)
-		}
-		o.Context = string(b)
-	}
-	text, err := plansvc.TaskPlan(o.TaskSpec)
+// delegateSpawn starts a session that owns one step of this plan (its
+// delegate: line): the step as a plan of its own (plansvc.DelegatedPlan),
+// its root the step, spawned as PlanSpawn spawns one. o.For is the step
+// here that is to need the owner's root; checked before the owner is made.
+func (h *Harness) delegateSpawn(ctx context.Context, o plansvc.DelegateOpts) (string, error) {
+	text, err := plansvc.DelegatedPlan(o.Title, o.DoneWhen, o.Body)
 	if err != nil {
 		return "", err
 	}
-	// --for N: step N of this plan is to need the task's step; checked
-	// before the task is made.
 	forStep := strings.TrimSpace(o.For)
 	if forStep != "" {
 		n := h.currentPlan().Get(forStep)
 		switch {
 		case h.isChild():
-			return "", errors.New("task create --for: the plan is your parent's; ask it to create the task")
+			return "", errors.New("delegate: the plan is your parent's; ask it to delegate the step")
 		case n == nil:
-			return "", fmt.Errorf("task create --for %s: no step %s in this plan", forStep, forStep)
+			return "", fmt.Errorf("delegate: no step %s in this plan", forStep)
 		case n.Status == taskgraph.Done || n.Status == taskgraph.Dropped:
-			return "", fmt.Errorf("task create --for %s: step %s is %s", forStep, forStep, n.Status)
+			return "", fmt.Errorf("delegate: step %s is %s", forStep, n.Status)
 		case h.planRefs() == nil:
-			return "", fmt.Errorf("task create --for: %w", plansvc.ErrNoRefs)
+			return "", fmt.Errorf("delegate: %w", plansvc.ErrNoRefs)
 		}
 	}
 	out, got, err := h.planSpawn(ctx, PlanSpawnOpts{Text: text, Folder: o.Folder, Model: o.Model, Profile: o.Profile,
-		Budget: o.Budget, Worktree: o.Worktree, Person: o.Person, Task: plansvc.TaskStep})
+		Budget: o.Budget, Worktree: o.Worktree, Root: plansvc.DelegatedStep})
 	if err != nil {
-		return "", errors.New(strings.Replace(err.Error(), "plan spawn:", "task create:", 1))
+		return "", errors.New(strings.Replace(err.Error(), "plan spawn:", "delegate:", 1))
 	}
 	if forStep != "" {
-		need, err := h.planVerbs().NeedsOn(ctx, forStep, []string{plansvc.TaskRef(got.ID)})
+		need, err := h.planVerbs().NeedsOn(ctx, forStep, []string{plansvc.DelegatedRef(got.ID)})
 		if err != nil {
-			return out + fmt.Sprintf(" Step %s does not need it: %v (dunctl plan needs %s --on %s).", forStep, err, forStep, plansvc.TaskRef(got.ID)), nil
+			return out + fmt.Sprintf(" Step %s does not need it: %v (dunctl plan needs %s --on %s).", forStep, err, forStep, plansvc.DelegatedRef(got.ID)), nil
 		}
 		out += " " + need
 	}
 	return out, nil
-}
-
-// TaskCmd is the person's `/task new "<title>" [--done-when …] [--context
-// <file>] [--folder <dir>] [--model <m>] [--budget <$>] [--profile <p>]
-// [--worktree]`: the originator is the person ("you").
-func (h *Harness) TaskCmd(ctx context.Context, args string) (string, error) {
-	words, err := textfmt.SplitWords(args)
-	if err != nil {
-		return "", fmt.Errorf("%v\n%s", err, plansvc.TaskUsage)
-	}
-	o, ctxFile, err := plansvc.ParseTaskNew(words)
-	if err != nil {
-		return "", err
-	}
-	return h.TaskCreate(ctx, TaskCreateOpts{CreateOpts: o, ContextPath: ctxFile, Person: true})
 }
 
 // spawnBox is the owner's isolation profile: the spawner's, or asked when
@@ -288,9 +254,11 @@ func spawnBox(spawner isoprofile.Stamp, asked string) (isoprofile.Stamp, error) 
 type planOwnerState struct {
 	By     string `json:"by"`
 	ByName string `json:"by_name,omitempty"`
-	// Task is the task's step when it owns a task (plansvc.TaskStep): its
-	// close is held to the task's ratchet (plansvc.Ratchet).
-	Task     string   `json:"task,omitempty"`
+	// Root is its plan's root when it was handed one step
+	// (plansvc.DelegatedStep; "" a plan spawned whole, whose root is
+	// plansvc.RootStep's): its close is held to the root rule
+	// (plansvc.RootRule). The key stays "task", as sidecars out there have it.
+	Root     string   `json:"task,omitempty"`
 	Reported []string `json:"reported,omitempty"`
 }
 
@@ -336,11 +304,11 @@ func (h *Harness) ownerSaveLocked() {
 }
 
 // SetPlanOwner records that this session owns its plan for by (a session
-// id, or proto.PlanOwnerOf for the person), named byName, and the task's
-// step when it owns a task: dund's control plan-owner, sent once as it
+// id, or proto.PlanOwnerOf for the person), named byName, and its plan's
+// root when it was handed one step: dund's control plan-owner, sent once as it
 // spawns the session. The system prompt gets the owner's section then
 // (ownerSection), once: the same control again changes nothing.
-func (h *Harness) SetPlanOwner(by, byName, task string) error {
+func (h *Harness) SetPlanOwner(by, byName, root string) error {
 	by = strings.TrimSpace(by)
 	if by == "" {
 		return errors.New("plan-owner: no originator")
@@ -348,12 +316,12 @@ func (h *Harness) SetPlanOwner(by, byName, task string) error {
 	r := h.root()
 	r.owner.mu.Lock()
 	st := r.ownerLocked()
-	changed := st == nil || st.By != by || st.ByName != byName || st.Task != task
+	changed := st == nil || st.By != by || st.ByName != byName || st.Root != root
 	if st == nil || st.By != by {
 		st = &planOwnerState{By: by}
 		r.owner.st = st
 	}
-	st.ByName, st.Task = byName, task
+	st.ByName, st.Root = byName, root
 	r.ownerSaveLocked()
 	r.owner.mu.Unlock()
 	if changed {
@@ -363,7 +331,7 @@ func (h *Harness) SetPlanOwner(by, byName, task string) error {
 }
 
 // ownerSection is the system prompt's section for a session that owns a
-// plan or a task (plansvc.OwnerPrompt: the MCP instructions' text), ""
+// plan, whole or one step of another (plansvc.OwnerPrompt: the MCP instructions' text), ""
 // for any other. Root only.
 func (h *Harness) ownerSection() string {
 	if h.isChild() {
@@ -375,18 +343,21 @@ func (h *Harness) ownerSection() string {
 	if st == nil {
 		return ""
 	}
-	return plansvc.OwnerPrompt(st.By, st.ByName, st.Task)
+	return plansvc.OwnerPrompt(st.By, st.ByName, st.Root)
 }
 
-// ownerTask is the task's step when this session owns a task ("" none).
-func (h *Harness) ownerTask() string {
+// ownerRoot is this session's plan's root when it owns a plan someone
+// handed it ("" not an owner, or no one goal step): the step it was handed,
+// else plansvc.RootStep of g.
+func (h *Harness) ownerRoot(g *taskgraph.Graph) string {
 	r := h.root()
 	r.owner.mu.Lock()
-	defer r.owner.mu.Unlock()
-	if st := r.ownerLocked(); st != nil {
-		return st.Task
+	st := r.ownerLocked()
+	r.owner.mu.Unlock()
+	if st == nil {
+		return ""
 	}
-	return ""
+	return plansvc.OwnedRoot(st.Root, g)
 }
 
 // PlanOwnerOf is who spawned this session to own its plan ("" none), and

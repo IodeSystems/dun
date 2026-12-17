@@ -52,7 +52,7 @@ func (s *Service) newLive() *plansvc.Live {
 				return
 			}
 			to := id
-			if t, ok := strings.CutPrefix(n.To, plansvc.ToTask); ok {
+			if t, ok := strings.CutPrefix(n.To, plansvc.ToOwner); ok {
 				to = t
 			}
 			n.Plan = id // Tell names a session's plan by its name

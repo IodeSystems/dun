@@ -15,8 +15,9 @@ package acpgw
 // the session's plan file in its session directory, how to read it (the
 // contents block first, then the sections by line range), and that the
 // agent edits it with its own tools and reads the block again after a
-// save; an owner's also have the owner's part. tasks.md beside the plan
-// lists the tasks and asks, read-only: what task_show showed. Claude Code
+// save; an owner's also have the owner's part. overview.md beside the
+// plan lists the open plans, their tracked steps and the asks, read-only.
+// Claude Code
 // puts a server's instructions in its system prompt.
 //
 // mcpx is not in it: the gateway's mcpx surface is already every
@@ -132,7 +133,7 @@ func (s *Server) serveSysMCP(w http.ResponseWriter, r *http.Request) {
 }
 
 // sysInstructions are the built-in server's instructions for session b:
-// the plan file's path (watched from now), tasks.md, and an owner's part.
+// the plan file's path (watched from now), overview.md, and an owner's part.
 func (h *taskHub) sysInstructions(b mcpBinding) string {
 	if b.sid == "" || !h.enabled() {
 		return plansvc.Instructions

@@ -63,7 +63,7 @@ type LiveHost struct {
 	// Folder).
 	Runner func(id string) Runner
 	// Tell delivers a notice for plan id (its To says who: ToSession, or
-	// ToTask+id for a delegated step). Nil: nobody is told.
+	// ToOwner+id for a delegated step). Nil: nobody is told.
 	Tell func(id string, n Notice)
 	// Name is plan id as notices name it (nil: the id).
 	Name func(id string) string
@@ -664,8 +664,8 @@ func (l *Live) owner(plan, step string) (to string, open bool) {
 		return ToSession, false
 	}
 	open = n.Status != taskgraph.Done && n.Status != taskgraph.Dropped
-	if t := planfile.Delegate(n); open && t != "" && t != planfile.DelegateTask {
-		return ToTask + t, true
+	if t := planfile.Delegate(n); open && t != "" && !planfile.DelegateRequest(t) {
+		return ToOwner + t, true
 	}
 	return ToSession, open
 }

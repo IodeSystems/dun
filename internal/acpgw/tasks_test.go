@@ -179,7 +179,7 @@ func TestSysOn(t *testing.T) {
 }
 
 // A task on the gateway, the real host (taskHub as plansvc's Engines,
-// Feed, Writer, Waker and TaskHost): task_create from a session makes an
+// Feed, Writer and Waker): a delegated step from a session makes an
 // owner of the caller's agent in the caller's folder, its plan in the
 // gateway's store; the owner's session starts on a running slot with its
 // kickoff in the tools' words; the turn bound sends it on while its plan
@@ -195,13 +195,13 @@ func TestTasks_CreateQueueAndTurnBound(t *testing.T) {
 	caller := "fake:" + d.newSessionIn(folder)
 	ctx := context.Background()
 	out, err := createJSON(ctx, h, caller, `{"title":"Tidy the notes","budget":"$1"}`)
-	if err != nil || !strings.Contains(out, `"Tidy the notes" (task-1)`) || !strings.Contains(out, "new fake session in "+folder) {
+	if err != nil || !strings.Contains(out, `"Tidy the notes" (owner-1)`) || !strings.Contains(out, "new fake session in "+folder) {
 		t.Fatalf("%q %v", out, err)
 	}
 	var sid1 string
-	testwait.Until(t, "task-1's session", 0, func() bool { sid1 = h.owner("task-1").SID; return sid1 != "" })
-	testwait.Until(t, "task-1's kickoff", 0, func() bool { return logHas(s, sid1, "[dun] your plan step 1: your task by its originator") })
-	owned := filepath.Join(plansvc.SessionDir(s.SessionRoot, "fake", "task-1"), plansvc.PlanName)
+	testwait.Until(t, "owner-1's session", 0, func() bool { sid1 = h.owner("owner-1").SID; return sid1 != "" })
+	testwait.Until(t, "owner-1's kickoff", 0, func() bool { return logHas(s, sid1, "[dun] your plan step 1: delegated to you by its originator") })
+	owned := filepath.Join(plansvc.SessionDir(s.SessionRoot, "fake", "owner-1"), plansvc.PlanName)
 	if logHas(s, sid1, "$DUN_PLAN") || !logHas(s, sid1, owned) {
 		t.Fatal("the kickoff does not name the plan file")
 	}
@@ -211,7 +211,7 @@ func TestTasks_CreateQueueAndTurnBound(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(folder, "plan.md")); err == nil {
 		t.Fatal("plan.md was written into the owner's folder")
 	}
-	if h.planOf("fake", sid1) != "task-1" {
+	if h.planOf("fake", sid1) != "owner-1" {
 		t.Fatalf("the owner's plan: %s", h.planOf("fake", sid1))
 	}
 	out, err = createJSON(ctx, h, caller, `{"title":"Second one"}`)
@@ -223,26 +223,26 @@ func TestTasks_CreateQueueAndTurnBound(t *testing.T) {
 		t.Fatalf("plans: %+v", l.Plans)
 	}
 	for _, p := range l.Plans {
-		if p.Session == "task-2" && !p.Queued {
-			t.Fatalf("task-2 is not queued: %+v", p)
+		if p.Session == "owner-2" && !p.Queued {
+			t.Fatalf("owner-2 is not queued: %+v", p)
 		}
 	}
 	// The fake answers "hi" and changes nothing: two continuations, then
-	// the run stops, the owner is idle and gives its slot to task-2.
-	testwait.Until(t, "task-1's run stopping", 0, func() bool { return !h.owner("task-1").UntilOn })
+	// the run stops, the owner is idle and gives its slot to owner-2.
+	testwait.Until(t, "owner-1's run stopping", 0, func() bool { return !h.owner("owner-1").UntilOn })
 	if !logHas(s, sid1, "Your plan is still open (0 of 1 steps closed)") {
 		t.Fatal("no continuation")
 	}
-	testwait.Until(t, "task-2's kickoff", 0, func() bool {
-		o := h.owner("task-2")
-		return o.SID != "" && logHas(s, o.SID, "[dun] your plan step 1: your task")
+	testwait.Until(t, "owner-2's kickoff", 0, func() bool {
+		o := h.owner("owner-2")
+		return o.SID != "" && logHas(s, o.SID, "[dun] your plan step 1: delegated to you")
 	})
-	o := h.owner("task-1")
+	o := h.owner("owner-1")
 	if o.running || !o.SpendUnknown {
-		t.Fatalf("task-1 after yielding: running %v spend unknown %v", o.running, o.SpendUnknown)
+		t.Fatalf("owner-1 after yielding: running %v spend unknown %v", o.running, o.SpendUnknown)
 	}
 	// Close it: the check runs in its folder; then it is no open plan.
-	if _, err := h.service("task-1").Verbs("task-1", "task-1", "close").SetStatus(ctx, plansvc.StatusArgs{ID: "1", To: "done", Why: "x"}); err == nil {
+	if _, err := h.service("owner-1").Verbs("owner-1", "owner-1", "close").SetStatus(ctx, plansvc.StatusArgs{ID: "1", To: "done", Why: "x"}); err == nil {
 		t.Fatal("a task with no command closed without the person's approval")
 	}
 	if _, err := createJSON(ctx, h, caller, `{"title":"x","agent":"nobody"}`); err == nil {
@@ -267,9 +267,9 @@ func TestTasks_AskAnswerThroughDesk(t *testing.T) {
 	if _, err := createJSON(ctx, h, caller, `{"title":"Pick a name","done_when":"`+"`true`"+` passes"}`); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the run stopping", 0, func() bool { o := h.owner("task-1"); return o.SID != "" && !o.UntilOn && !o.turning })
+	testwait.Until(t, "the run stopping", 0, func() bool { o := h.owner("owner-1"); return o.SID != "" && !o.UntilOn && !o.turning })
 	// The ask as the owner writes it: fields on its step in the plan file.
-	owned := h.ensureFile("task-1")
+	owned := h.ensureFile("owner-1")
 	b, _ := os.ReadFile(owned)
 	asked := strings.Replace(string(b), "## 1 [ ] Pick a name\n", "## 1 [!] Pick a name\nreason: Which name?\nblocked by: you\nask: Which name?\noptions: Alpha, Beta\nrecommend: Alpha\n", 1)
 	if asked == string(b) {
@@ -294,10 +294,10 @@ func TestTasks_AskAnswerThroughDesk(t *testing.T) {
 		return rows
 	}
 	rows := get()
-	if len(rows.Asks) != 1 || rows.Asks[0].ID != "pag1" || rows.Asks[0].NoFork == "" || rows.Asks[0].Agent != "fake" || rows.Asks[0].SessionID != h.owner("task-1").SID {
+	if len(rows.Asks) != 1 || rows.Asks[0].ID != "pag1" || rows.Asks[0].NoFork == "" || rows.Asks[0].Agent != "fake" || rows.Asks[0].SessionID != h.owner("owner-1").SID {
 		t.Fatalf("asks: %+v", rows.Asks)
 	}
-	if len(rows.Plans) != 1 || rows.Plans[0].Session != "task-1" || rows.Plans[0].Asks != 1 {
+	if len(rows.Plans) != 1 || rows.Plans[0].Session != "owner-1" || rows.Plans[0].Asks != 1 {
 		t.Fatalf("plans: %+v", rows.Plans)
 	}
 	post := func(path string, v any) int {
@@ -320,9 +320,9 @@ func TestTasks_AskAnswerThroughDesk(t *testing.T) {
 	if code := post("/plans/answer", map[string]any{"id": "pag1", "choice": "Beta"}); code != http.StatusOK {
 		t.Fatalf("answer: %d", code)
 	}
-	sid := h.owner("task-1").SID
+	sid := h.owner("owner-1").SID
 	testwait.Until(t, "the answer in the owner's session", 0, func() bool { return logHas(s, sid, `[plan ask] step 1 (\"Which name?\"): you chose \"Beta\"`) })
-	g := h.view("task-1").Graph
+	g := h.view("owner-1").Graph
 	if n := g.Get("1"); n == nil || n.Status == "blocked" || !strings.Contains(n.Details, "Beta") {
 		t.Fatalf("the step: %+v", n)
 	}
@@ -336,23 +336,23 @@ func TestTasks_BudgetAnswer(t *testing.T) {
 	s, _ := tasksServer(t, 3)
 	h := s.tasks
 	h.mu.Lock()
-	h.owners["task-9"] = &gwOwner{ID: "task-9", Agent: "fake", Folder: t.TempDir(), By: plansvc.Person, Task: "1",
+	h.owners["owner-9"] = &gwOwner{ID: "owner-9", Agent: "fake", Folder: t.TempDir(), By: plansvc.Person, Root: "1",
 		Budget: plansvc.Budget{Limit: 1, Add: 1, Paused: plansvc.PausedBudget}}
 	h.mu.Unlock()
-	if _, err := h.service("task-9").Import(context.Background(), "task-9", "", "# Plan: x\n\n## 1 [ ] x\ndone when: `true`\n", false); err != nil {
+	if _, err := h.service("owner-9").Import(context.Background(), "owner-9", "", "# Plan: x\n\n## 1 [ ] x\ndone when: `true`\n", false); err != nil {
 		t.Fatal(err)
 	}
-	b := h.owner("task-9").Budget
-	ask := h.asks.AskPerson("", b.Ask("task-9", "x", time.Now()))
+	b := h.owner("owner-9").Budget
+	ask := h.asks.AskPerson("", b.Ask("owner-9", "x", time.Now()))
 	if _, err := h.answer(proto.PlanAnswer{ID: ask.ID, Choice: "Spend more"}); err == nil {
 		t.Fatal("a choice that is not one")
 	}
 	got, err := h.answer(proto.PlanAnswer{ID: ask.ID, Choice: plansvc.BudgetStop})
-	if err != nil || !strings.Contains(got.Sent, "Stop the plan") || h.owner("task-9").Paused != plansvc.PausedStopped {
-		t.Fatalf("%+v %v %+v", got, err, h.owner("task-9"))
+	if err != nil || !strings.Contains(got.Sent, "Stop the plan") || h.owner("owner-9").Paused != plansvc.PausedStopped {
+		t.Fatalf("%+v %v %+v", got, err, h.owner("owner-9"))
 	}
 	for _, p := range h.listing().Plans {
-		if p.Session == "task-9" && p.Paused != plansvc.PausedStopped {
+		if p.Session == "owner-9" && p.Paused != plansvc.PausedStopped {
 			t.Fatalf("listing: %+v", p)
 		}
 	}
@@ -368,10 +368,10 @@ func TestTasks_Tell(t *testing.T) {
 	d.init()
 	sid := d.newSessionIn(t.TempDir())
 	id := "fake:" + sid
-	if err := s.tasks.Tell("", id, "task-1", plansvc.ReportNotice("task-1", "[plan] done")); err != nil {
+	if err := s.tasks.Tell("", id, "owner-1", plansvc.ReportNotice("owner-1", "[plan] done")); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the word", 0, func() bool { return logHas(s, sid, `[dun] task-1: report by its owner\ndone`) })
+	testwait.Until(t, "the word", 0, func() bool { return logHas(s, sid, `[dun] owner-1: report by its owner\ndone`) })
 	// Quiet: not sent until the next prompt, which it rides.
 	if err := s.tasks.Tell("", id, "", plansvc.Notice{Plan: "p", Step: "1", Event: "changed", By: "you"}); err != nil {
 		t.Fatal(err)
@@ -396,7 +396,7 @@ func TestTasks_Tell(t *testing.T) {
 	testwait.Until(t, "one message", 0, func() bool {
 		return logHas(s, sid, `[dun] p step 3: need met by q\n\n[dun] p step 4: need met by q`)
 	})
-	if err := s.tasks.Tell("", "nobody", "task-1", plansvc.Notice{Event: "x"}); err == nil {
+	if err := s.tasks.Tell("", "nobody", "owner-1", plansvc.Notice{Event: "x"}); err == nil {
 		t.Fatal("a session that is gone")
 	}
 }
@@ -418,56 +418,55 @@ func TestRunCheck(t *testing.T) {
 }
 
 // The real host types the task layer runs on in the gateway: taskHub as
-// plansvc's Engines, Feed, Writer, Waker and TaskHost.
+// plansvc's Engines, Feed, Writer and Waker.
 func TestTaskHub_RealTypes(t *testing.T) {
 	s, hs := tasksServer(t, 3)
 	var hub *taskHub = s.tasks
 	var (
-		eng  plansvc.Engines  = hub
-		feed plansvc.Feed     = hub
-		wr   plansvc.Writer   = hub
-		wake plansvc.Waker    = hub
-		th   plansvc.TaskHost = hub
+		eng  plansvc.Engines = hub
+		feed plansvc.Feed    = hub
+		wr   plansvc.Writer  = hub
+		wake plansvc.Waker   = hub
 	)
 	d := dial(t, hs)
 	d.init()
 	folder := t.TempDir()
 	caller := "fake:" + d.newSessionIn(folder)
-	if _, err := th.CreateTask(context.Background(), caller, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: "One"}}); err != nil {
+	if _, _, err := hub.delegateSpawn(context.Background(), caller, plansvc.DelegateOpts{Title: "One"}); err != nil {
 		t.Fatal(err)
 	}
 	testwait.Until(t, "the owner in the feed, started", 0, func() bool {
 		for _, o := range feed.OwnersNow() {
-			if o.ID == "task-1" && o.Loaded {
+			if o.ID == "owner-1" && o.Loaded {
 				return true
 			}
 		}
 		return false
 	})
-	testwait.Until(t, "its run over", 0, func() bool { return !hub.owner("task-1").UntilOn && !hub.owner("task-1").turning })
-	if err := wr.WriteCommands("task-1", proto.NewCommand("", &proto.User{Content: "echo written"})); err != nil {
+	testwait.Until(t, "its run over", 0, func() bool { return !hub.owner("owner-1").UntilOn && !hub.owner("owner-1").turning })
+	if err := wr.WriteCommands("owner-1", proto.NewCommand("", &proto.User{Content: "echo written"})); err != nil {
 		t.Fatal(err)
 	}
-	sid := hub.owner("task-1").SID
+	sid := hub.owner("owner-1").SID
 	testwait.Until(t, "the written prompt", 0, func() bool { return logHas(s, sid, "echo written") })
-	eng.StopOwner("task-1", plansvc.YieldQueued)
-	testwait.Until(t, "the slot given back", 0, func() bool { return !hub.owner("task-1").running })
-	if err := eng.StartOwner("task-1"); err != nil {
+	eng.StopOwner("owner-1", plansvc.YieldQueued)
+	testwait.Until(t, "the slot given back", 0, func() bool { return !hub.owner("owner-1").running })
+	if err := eng.StartOwner("owner-1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.StartOwner("task-99"); err == nil {
+	if err := eng.StartOwner("owner-99"); err == nil {
 		t.Fatal("no such owner")
 	}
-	if err := wake.Tell("", caller, "task-1", plansvc.ReportNotice("task-1", "hello")); err != nil {
+	if err := wake.Tell("", caller, "owner-1", plansvc.ReportNotice("owner-1", "hello")); err != nil {
 		t.Fatal(err)
 	}
-	if l, err := th.ListTasks(context.Background(), caller); err != nil || len(l.Plans) != 1 {
-		t.Fatalf("%+v %v", l, err)
+	if l := hub.listing(); len(l.Plans) != 1 {
+		t.Fatalf("%+v", l)
 	}
-	if _, err := th.AnswerTask(context.Background(), caller, proto.PlanAnswer{ID: "pag99", Choice: "x"}); err == nil {
+	if _, err := hub.answer(proto.PlanAnswer{ID: "pag99", Choice: "x"}); err == nil {
 		t.Fatal("no such ask")
 	}
-	testwait.Until(t, "its turns over", 0, func() bool { o := hub.owner("task-1"); return !o.turning && !o.UntilOn })
+	testwait.Until(t, "its turns over", 0, func() bool { o := hub.owner("owner-1"); return !o.turning && !o.UntilOn })
 }
 
 // /plans with both hosts: dund's plans and asks and the gateway's, each
@@ -544,5 +543,6 @@ func createJSON(ctx context.Context, h *taskHub, caller, args string) (string, e
 	o.Agent, _ = raw["agent"].(string)
 	o.Budget, _ = raw["budget"].(string)
 	o.Worktree, _ = raw["worktree"].(bool)
-	return h.CreateTask(ctx, caller, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: o.Title, DoneWhen: o.DoneWhen}, Agent: o.Agent, Budget: o.Budget, Worktree: o.Worktree})
+	_, out, err := h.delegateSpawn(ctx, caller, plansvc.DelegateOpts{Title: o.Title, DoneWhen: o.DoneWhen, Agent: o.Agent, Budget: o.Budget, Worktree: o.Worktree})
+	return out, err
 }

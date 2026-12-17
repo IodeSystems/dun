@@ -86,9 +86,9 @@ type XNeeds struct {
 	sync   sync.Mutex // one Sync at a time
 }
 
-// TaskRef is task id's step as a need names it: what `task create --for
-// N` puts in step N's needs.
-func TaskRef(id string) string { return planfile.Ref(id, TaskStep) }
+// DelegatedRef is owner id's root as a need names it: what a delegated
+// step N puts in its needs.
+func DelegatedRef(id string) string { return planfile.Ref(id, DelegatedStep) }
 
 // Slug is a title as a handle: lower case, its letters and digits, words
 // joined by "-".

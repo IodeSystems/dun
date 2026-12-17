@@ -1,7 +1,6 @@
 package dund
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -76,7 +75,7 @@ func (s *Service) spawnOwner(principal, by string, spawnerArgs []string, req *pr
 	ses := &session{svc: s, id: id, workspace: ws, owner: principal, members: []string{principal},
 		args: args, log: proto.NewLog(id, logCapacity), ownWT: plansvc.Worktree(args)}
 	ses.spawnedBy, ses.planUntil, ses.spend = by, req.Until, budget
-	ses.queued = plansvc.StartCommands(plansvc.OwnerControl{By: by, ByName: byName, Task: req.Task}, req.Text, req.Until)
+	ses.queued = plansvc.StartCommands(plansvc.OwnerControl{By: by, ByName: byName, Root: req.Root}, req.Text, req.Until)
 	s.sessions[id] = ses
 	s.mu.Unlock()
 	s.plans.Wait(id)
@@ -137,63 +136,4 @@ func (s *Service) planReport(from *session, text string) (proto.PeerReply, error
 		return proto.PeerReply{ID: to, Name: to}, nil
 	}
 	return proto.PeerReply{ID: to, Name: nameOr(s.sessionNames(from.owner)[to], to)}, nil
-}
-
-// ── tasks, for the task tools (plansvc.TaskHost) ──────────────────────
-
-var _ plansvc.TaskHost = (*Service)(nil)
-
-// CreateTask makes a task for principal, as the person (the task tools:
-// an MCP caller speaks for the person): a one-goal plan owned by a new
-// session in o.Folder.
-//
-// dund's task tools speak for the person, who has no plan here: a task
-// for a step (o.For) is made from that step's session (dunctl task create
-// --for N), whose plan it is.
-func (s *Service) CreateTask(_ context.Context, principal string, o plansvc.CreateOpts) (string, error) {
-	if a := strings.TrimSpace(o.Agent); a != "" && a != "dun" {
-		return "", fmt.Errorf("task create: dund's task owners are dun sessions; agent %q is an ACP agent, whose owners dun-acp runs (task_create from a session under dun-acp)", a)
-	}
-	if strings.TrimSpace(o.For) != "" {
-		return "", errors.New("task create: for names a step of the caller's plan, and these tools have no plan of yours: " +
-			"create it from the session whose step needs it (dunctl task create --for N)")
-	}
-	text, err := plansvc.TaskPlan(o.TaskSpec)
-	if err != nil {
-		return "", err
-	}
-	budget, err := plansvc.ParseBudget(o.Budget)
-	if err != nil {
-		return "", fmt.Errorf("task create: %w", err)
-	}
-	var args []string
-	if m := strings.TrimSpace(o.Model); m != "" {
-		args = append(args, "--model", m)
-	}
-	if p := strings.TrimSpace(o.Profile); p != "" {
-		args = append(args, "--profile", p)
-	}
-	if o.Worktree {
-		args = append(args, "--worktree")
-	}
-	req := &proto.PlanSpawnReq{Text: text, Folder: o.Folder, Args: args, Until: plansvc.OwnerUntil(1), Budget: budget,
-		Person: true, Task: plansvc.TaskStep}
-	if err := plansvc.CheckSpawn(req); err != nil {
-		return "", errors.New(strings.Replace(err.Error(), "plan_spawn", "task create", 1))
-	}
-	rep, err := s.spawnOwner(principal, plansvc.Person, nil, req)
-	if err != nil {
-		return "", err
-	}
-	return plansvc.CreatedText(rep.Name, rep.ID, req.Folder, o.Title, "you", rep.Sent), nil
-}
-
-// ListTasks is principal's open plans and asks (PlanList).
-func (s *Service) ListTasks(_ context.Context, principal string) (proto.PlanListing, error) {
-	return s.PlanList(principal), nil
-}
-
-// AnswerTask answers principal's ask (PlanAnswer).
-func (s *Service) AnswerTask(_ context.Context, principal string, p proto.PlanAnswer) (proto.PlanAnswered, error) {
-	return s.PlanAnswer(principal, p)
 }

@@ -113,7 +113,7 @@ func TestNotices_DelegatedContract(t *testing.T) {
 	if _, err := s.tasks.service(caller).Import(ctx, caller, "", "# Plan: site\n\n## 1 [ ] Hero image\ndone when: `true`\n", false); err != nil {
 		t.Fatal(err)
 	}
-	tid, _, err := s.tasks.createTask(ctx, caller, plansvc.CreateOpts{TaskSpec: plansvc.TaskSpec{Title: "Hero image", DoneWhen: "`true`"}})
+	tid, _, err := s.tasks.delegateSpawn(ctx, caller, plansvc.DelegateOpts{Title: "Hero image", DoneWhen: "`true`"})
 	if err != nil {
 		t.Fatal(err)
 	}

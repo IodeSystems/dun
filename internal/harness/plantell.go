@@ -14,16 +14,16 @@ import (
 // changed step, except the writer. A child working a [>] step hears an
 // edit of it by anyone else, or a need of it reopened (its brief is the
 // step as it was when it started); the main session hears a child's edit;
-// a delegated step's task hears a change of its contract. Each save
+// a delegated step's owner hears a change of its contract. Each save
 // (saveAs) puts them in control.tells; they are sent once the root's
 // control.mu is let go (sendTells).
 
 // tell is a notice for the child num, the main session (num 0), or a
-// task's session (task).
+// delegated step's owner session (owner).
 type tell struct {
-	num  int
-	task string
-	n    plansvc.Notice
+	num   int
+	owner string
+	n     plansvc.Notice
 }
 
 // ownerNum is the child an owner line names ("child N").
@@ -54,9 +54,9 @@ func (r *Harness) queueTells(stored, g *taskgraph.Graph, skip string) {
 		switch {
 		case n.To == plansvc.ToSession:
 			r.control.tells = append(r.control.tells, tell{n: n})
-		case strings.HasPrefix(n.To, plansvc.ToTask):
-			n.Body = append(n.Body, "This is your task's contract: work to it (your step "+plansvc.TaskStep+").")
-			r.control.tells = append(r.control.tells, tell{task: strings.TrimPrefix(n.To, plansvc.ToTask), n: n})
+		case strings.HasPrefix(n.To, plansvc.ToOwner):
+			n.Body = append(n.Body, "This is the contract of the step handed to you: work to it (your step "+plansvc.DelegatedStep+", your plan's root).")
+			r.control.tells = append(r.control.tells, tell{owner: strings.TrimPrefix(n.To, plansvc.ToOwner), n: n})
 		default:
 			if num, ok := ownerNum(n.To); ok {
 				r.control.tells = append(r.control.tells, tell{num: num, n: n})
@@ -75,7 +75,7 @@ func (r *Harness) planLabel() string {
 
 // sendTells sends the queued tells: to their children that are running
 // (an idle child has reported: the main session reads its report against
-// the step as it is), to the main session, and to a task's session
+// the step as it is), to the main session, and to a delegated step's owner
 // through dund. Called with the root's control.mu not held: a tell may
 // wait for the child's turn to settle.
 func (r *Harness) sendTells() {
@@ -86,13 +86,13 @@ func (r *Harness) sendTells() {
 	r.control.mu.Unlock()
 	for _, t := range ts {
 		switch {
-		case t.task != "":
+		case t.owner != "":
 			if r.cfg.Peers == nil {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), refsTimeout)
-			if _, err := r.cfg.Peers.Send(ctx, t.task, t.n.Text(), t.n.Wake); err != nil {
-				r.AsideWith("[plan] the task "+t.task+" was not told of its step's change: "+err.Error(), AsideOpts{Key: "plan-task-tell", Tag: "plan"})
+			if _, err := r.cfg.Peers.Send(ctx, t.owner, t.n.Text(), t.n.Wake); err != nil {
+				r.AsideWith("[plan] the owner "+t.owner+" was not told of its step's change: "+err.Error(), AsideOpts{Key: "plan-owner-tell", Tag: "plan"})
 			}
 			cancel()
 		case t.num == 0:

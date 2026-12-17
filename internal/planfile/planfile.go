@@ -45,7 +45,7 @@ agent: main|sub (default main: the step is yours to work; sub hands it to a sub-
 agent: sub is the signal a step can go to a sub-agent: dunctl plan go gives the ready ones to agents, up to agents.max
 (dunctl plan set-agent-max <n>), as many at once as needs: and files: allow; dunctl agent run --step N starts one.
 agent: main is yours. This file is the plan: edit it to add, change, start [>], close [x] (with account:; its done-when check runs, a failing one reopens the step), block [!] or drop [-] (with reason:) steps.
-On the person: [!] · blocked by: you · ask: <question> (options: a, b · recommend: a · doc: <file> · picks: a.png, b.png · why: …). delegate: task (agent: · budget: · folder:) hands it to a task. owner is dun's: never write it. Steps are dropped, never deleted. Watch: watch: <command> · every: 10m · on change: <what to do> (you are woken with it when the output changes). Artifact: artifact: <file here> · render: <command> · on: plan change|every 10m|watch (scripted: dun keeps the output) or no render (raw: you and the person edit it). The plan's own: one such line before the first step. Anything others will read goes out through the outbox, on a [!] step blocked by you: outbox: draft · link: <url> · version: <sha|version|hash> · to: <where> · why: … (the draft stays a draft until approved), or outbox: text · to: <where> · in reply to: <who, where: "the original"> · why: … with the text in the step's first fenced block. Ambiguous? ask: … · kind: clarify · readings: a: what a does; b: what b does · recommend: a · decides: you|requester|<name>: <why>. -->
+On the person: [!] · blocked by: you · ask: <question> (options: a, b · recommend: a · doc: <file> · picks: a.png, b.png · why: …). delegate: spawn (agent: · budget: · folder:) hands it to a new owner. track: <short title> lists it in the overview (a delegated step is tracked by its title). owner is dun's: never write it. Steps are dropped, never deleted. Watch: watch: <command> · every: 10m · on change: <what to do> (you are woken with it when the output changes). Artifact: artifact: <file here> · render: <command> · on: plan change|every 10m|watch (scripted: dun keeps the output) or no render (raw: you and the person edit it). The plan's own: one such line before the first step. Anything others will read goes out through the outbox, on a [!] step blocked by you: outbox: draft · link: <url> · version: <sha|version|hash> · to: <where> · why: … (the draft stays a draft until approved), or outbox: text · to: <where> · in reply to: <who, where: "the original"> · why: … with the text in the step's first fenced block. Ambiguous? ask: … · kind: clarify · readings: a: what a does; b: what b does · recommend: a · decides: you|requester|<name>: <why>. -->
 `
 
 // Form is the form a plan's problems point to.
@@ -125,19 +125,35 @@ const (
 	MetaWhy       = "why"
 )
 
-// Delegation, as fields: "delegate: task" makes the host create a task
-// for the step (its title, done when and body) and make the step need the
-// task's step; agent, budget and folder say who owns it, its spend budget
-// and where it works. Once made, the host writes the task's id in
-// delegate ("delegate: task-3"), and the need is on the needs line.
+// Delegation, as fields: "delegate: spawn" makes the host spawn a new
+// owner for the step (a plan of its title, done when and body, whose root
+// is the step) and make the step need that root; agent, budget and folder
+// say who owns it, its spend budget and where it works. Once made, the
+// host writes the owner's id in delegate ("delegate: owner-3"), and the
+// need is on the needs line. A delegated step is tracked (track:) under
+// its title unless its track line says otherwise.
 const (
 	MetaDelegate = "delegate"
 	MetaBudget   = "budget"
 	MetaFolder   = "folder"
 )
 
-// DelegateTask is the delegate field's value that asks for a task.
-const DelegateTask = "task"
+// DelegateSpawn is the delegate field's value that asks for a new owner.
+// "task", its word before tasks went (Carl 2026-12-17), reads the same.
+const DelegateSpawn = "spawn"
+
+// DelegateRequest reports whether a delegate field's value asks for a new
+// owner (DelegateSpawn), rather than naming the one made.
+func DelegateRequest(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case DelegateSpawn, "task":
+		return true
+	}
+	return false
+}
+
+// Delegated reports whether n asks for a new owner (DelegateRequest).
+func Delegated(n *taskgraph.Node) bool { return DelegateRequest(Delegate(n)) }
 
 // AskFields are an ask's fields, in the order the file writes them.
 var AskFields = []string{MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks, MetaWhy}
@@ -151,8 +167,8 @@ var dunFields = append([]string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAge
 // Ask is the step's ask: its question ("" none).
 func Ask(n *taskgraph.Node) string { return meta(n, MetaAsk) }
 
-// Delegate is the step's delegate field ("" none; "task" asks for one;
-// else the task's id).
+// Delegate is the step's delegate field ("" none; "spawn" asks for an
+// owner, DelegateRequest; else the owner's id).
 func Delegate(n *taskgraph.Node) string { return meta(n, MetaDelegate) }
 
 // Meta is one of the dun fields of n ("" none).

@@ -286,7 +286,7 @@ func (r *Harness) runMoves() string {
 			res, err = r.reopen(m.ID, why)
 		}
 		if err != nil && m.Why == delegateMove {
-			res = fmt.Sprintf("[plan] step %s's task was not made: %v", m.ID, err)
+			res = fmt.Sprintf("[plan] step %s was not delegated: %v", m.ID, err)
 		} else if err != nil {
 			res = fmt.Sprintf("[plan] step %s stays %s: %v", m.ID, m.From, err)
 		}
@@ -295,29 +295,29 @@ func (r *Harness) runMoves() string {
 	return strings.Join(out, "\n")
 }
 
-// delegateStep makes step id's task (its delegate: task line): a task of
-// its title, done when and body, in its folder with its budget, that the
-// step needs (TaskCreate --for); the line then names the task.
+// delegateStep hands step id to a new owner (its delegate: spawn line):
+// a plan of its title, done when and body, in its folder with its budget,
+// whose root the step needs (delegateSpawn's For); the line then names the
+// owner.
 func (r *Harness) delegateStep(id string) (string, error) {
 	n := r.currentPlan().Get(id)
 	if n == nil {
 		return "", fmt.Errorf("no step %s", id)
 	}
-	out, err := r.TaskCreate(context.Background(), TaskCreateOpts{CreateOpts: plansvc.CreateOpts{
-		TaskSpec: plansvc.TaskSpec{Title: n.Title, DoneWhen: n.DoneWhen, Context: n.Details},
-		Folder:   planfile.Meta(n, planfile.MetaFolder), Budget: planfile.Meta(n, planfile.MetaBudget), For: id}})
+	out, err := r.delegateSpawn(context.Background(), plansvc.DelegateOpts{Title: n.Title, DoneWhen: n.DoneWhen, Body: n.Details,
+		Folder: planfile.Meta(n, planfile.MetaFolder), Budget: planfile.Meta(n, planfile.MetaBudget), For: id})
 	if err != nil {
 		return "", err
 	}
-	task := ""
+	owner := ""
 	for _, ref := range planfile.XNeeds(r.currentPlan().Get(id)) {
-		if t, step, ok := planfile.ParseRef(ref); ok && step == plansvc.TaskStep && strings.Contains(out, t) {
-			task = t
+		if t, step, ok := planfile.ParseRef(ref); ok && step == plansvc.DelegatedStep && strings.Contains(out, t) {
+			owner = t
 		}
 	}
-	if task != "" {
+	if owner != "" {
 		_ = r.planEdit(func(g *taskgraph.Graph) error {
-			planfile.SetMeta(g.Get(id), planfile.MetaDelegate, task)
+			planfile.SetMeta(g.Get(id), planfile.MetaDelegate, owner)
 			return nil
 		})
 	}
@@ -416,9 +416,9 @@ func (r *Harness) fileCheck(stored *taskgraph.Graph, text string, w who) (*taskg
 		return nil, "", nil, plansvc.ProblemsError(probs)
 	}
 	g, moves := heldBack(stored, ck.Graph, ck.Moves)
-	for _, n := range g.Nodes { // delegate: task, new: made once the save is kept (runMoves)
-		if planfile.Delegate(n) == planfile.DelegateTask && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
-			if s := stored.Get(n.ID); s == nil || planfile.Delegate(s) != planfile.DelegateTask {
+	for _, n := range g.Nodes { // delegate: spawn, new: made once the save is kept (runMoves)
+		if planfile.Delegated(n) && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
+			if s := stored.Get(n.ID); s == nil || !planfile.Delegated(s) {
 				moves = append(moves, plansvc.Move{ID: n.ID, From: n.Status, To: n.Status, Why: delegateMove})
 			}
 		}
@@ -433,7 +433,7 @@ func (r *Harness) fileCheck(stored *taskgraph.Graph, text string, w who) (*taskg
 	return g, ck.Preamble, moves, nil
 }
 
-// delegateMove marks a Move that is a step's delegate: task (runMoves);
+// delegateMove marks a Move that is a step's delegate: spawn (runMoves);
 // askMove one that is an ask written in the file (planFileAsk).
 const (
 	delegateMove = "\x00delegate"
