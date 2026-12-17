@@ -1,5 +1,9 @@
 # dun
 
+[![CI on dev](https://github.com/IodeSystems/dun/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/IodeSystems/dun/actions/workflows/ci.yml?query=branch%3Adev)
+[![Latest release](https://img.shields.io/github/v/release/IodeSystems/dun?label=release)](https://github.com/IodeSystems/dun/releases/latest)
+[![Beta](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2FIodeSystems%2Fdun%2Freleases%2Fdownload%2Fbeta%2Fdun-beta-manifest.json&query=%24.version&label=beta&color=orange)](https://github.com/IodeSystems/dun/releases/tag/beta)
+
 A coding agent that gets things *dun* — a Claude-Code-in-Go that composes iode's
 own tools into one agent working inside an isolated workspace:
 
