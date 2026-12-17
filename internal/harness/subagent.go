@@ -641,6 +641,13 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	cfg.Parent = parent
 	cfg.AgentID = num
 	cfg.Deadline, cfg.DeadlineStart = deadlineForChild(parent) // deadline.go
+	// Its spawn's time budget, when sooner (dunctl agent run --budget time).
+	if cc.step != nil && cc.step.wall > 0 {
+		now := parent.deadlineNow()
+		if at := now.Add(cc.step.wall); cfg.Deadline.IsZero() || at.Before(cfg.Deadline) {
+			cfg.Deadline, cfg.DeadlineStart = at, now
+		}
+	}
 	cfg.Client = cc.client
 	cfg.ChildModel = cc.model
 	cfg.Effort = cc.effort

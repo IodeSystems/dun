@@ -242,12 +242,17 @@ func (h *Harness) untilChanged() {
 	}
 }
 
-// untilCap is the run's turn cap; u.mu is held.
-func untilCap(conds []UntilCond) int {
+// untilCapOf is the run's turn cap: the conditions' turns, else the
+// session budget's turns (sessionbudget.go), else untilDefaultCap. u.mu
+// may be held: the budget has its own lock.
+func (h *Harness) untilCapOf(conds []UntilCond) int {
 	for _, c := range conds {
 		if c.Kind == UntilTurns {
 			return c.N
 		}
+	}
+	if n := h.root().budgetTurns(); n > 0 {
+		return n
 	}
 	return untilDefaultCap
 }
@@ -401,7 +406,7 @@ func (h *Harness) UntilInterrupt() string {
 		return ""
 	}
 	u.running, u.owed, u.pendingEval = false, false, false
-	u.stopped = fmt.Sprintf("interrupted (after until step %d of %d)", u.turn, untilCap(u.conds))
+	u.stopped = fmt.Sprintf("interrupted (after until step %d of %d)", u.turn, h.untilCapOf(u.conds))
 	stopped := u.stopped
 	h.untilSave(u)
 	u.mu.Unlock()
@@ -448,7 +453,7 @@ func (h *Harness) UntilNext(ctx context.Context) UntilStep {
 	}
 	u.pendingEval = false
 	conds := append([]UntilCond(nil), u.conds...)
-	turn, capN := u.turn, untilCap(u.conds)
+	turn, capN := u.turn, h.untilCapOf(u.conds)
 	endErr, endCut, endInt, endLimit, reply := u.endErr, u.endCut, u.endInt, u.endLimit, u.reply
 	calls0, plan0 := u.calls0, u.plan0
 	u.mu.Unlock()
@@ -548,7 +553,7 @@ func (h *Harness) untilNote(ctx context.Context) string {
 	u := &h.until
 	u.mu.Lock()
 	conds := append([]UntilCond(nil), u.conds...)
-	turn, capN, goalNote := u.turn+1, untilCap(u.conds), u.goalNote
+	turn, capN, goalNote := u.turn+1, h.untilCapOf(u.conds), u.goalNote
 	u.mu.Unlock()
 	var b strings.Builder
 	fmt.Fprintf(&b, "[until] The user set stop conditions (/until): keep working toward them. This is turn %d of at most %d, started by dun; the user may not be watching.", turn, capN)
@@ -751,7 +756,7 @@ func (h *Harness) Until() UntilSnapshot {
 	if len(s.Conds) == 0 {
 		return s
 	}
-	s.Cap = untilCap(s.Conds)
+	s.Cap = h.untilCapOf(s.Conds)
 	parts := []string{fmt.Sprintf("step %d/%d", s.Turn, s.Cap)}
 	for _, c := range s.Conds {
 		p := ""
@@ -868,7 +873,7 @@ func (h *Harness) UntilCmd(action string) (string, error) {
 		}
 	}
 	if untilHas(conds, UntilTurns) == nil {
-		msg += fmt.Sprintf(" · at most %d turns", untilDefaultCap)
+		msg += fmt.Sprintf(" · at most %d turns", h.untilCapOf(conds))
 	}
 	if running {
 		return msg + " · the run is under way", nil

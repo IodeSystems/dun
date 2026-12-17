@@ -371,10 +371,20 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	}))
 	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) {
 		d := stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort, skills: p.Skill, sandbox: p.Sandbox}
-		if b, err := plansvc.ParseBudget(p.Budget); err != nil {
+		// Its budget is its spawn's (internal/budget): cost and time; what
+		// it spends counts toward this session's, and so its plan's.
+		if b, err := plansvc.ParseLimits(p.Budget); err != nil {
 			return "", err
 		} else if b != nil {
-			d.budget = *b
+			if b.Turns != nil && *b.Turns > 0 {
+				return "", errors.New("--budget turns: a sub-agent runs until its step is done; give it time or cost (--budget \"time 20m cost $1\")")
+			}
+			if b.Cost != nil {
+				d.budget = *b.Cost
+			}
+			if b.Wall != nil {
+				d.wall = *b.Wall
+			}
 		}
 		out, err := h.agentRunWith(p.Step, d)
 		if err == nil {
@@ -420,6 +430,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	h.searchHandler(srv)   // search (search.go)
 	h.loopHandlers(srv)    // loop.* (loop.go)
 	h.sessionHandlers(srv) // session.*, sessions (sessionctl.go)
+	h.modeHandler(srv)     // mode (mode.go)
 }
 
 // readyLine is " Ready: 3, 4." after a change, "" for none.

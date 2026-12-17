@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { applyUpdate, newSession, toJobs, toConfig, type Job } from "../session";
 import { layoutConfig } from "../forms/settings";
-import { asksFirst, composerIcons, dataLine, dataOf, doneWhen, elapsed, endKind, filterChoices, jobDetail, jobLine, noZdr, planIcon, running, shortCost, sig3, usageNums, weightLabel, weightOf } from "./composer";
+import { asksFirst, composerIcons, dataLine, dataOf, doneWhen, modeOf, elapsed, endKind, filterChoices, jobDetail, jobLine, noZdr, planIcon, running, shortCost, sig3, usageNums, weightLabel, weightOf } from "./composer";
 
 describe("sig3: tokens to three significant digits", () => {
   it.each([
@@ -146,29 +146,39 @@ describe("which icons the row draws", () => {
     const s = { config: [], modes: [], plan: [], jobs: [{ id: 1, cmd: "make", state: "done", started: "t", owner: "main" } as Job] };
     expect(composerIcons(s, false)).toEqual(["pc", "tools", "mcp"]);
   });
-  it("draws the check for an agent's own modes, the weight for a model alone", () => {
-    expect(composerIcons({ ...base, modes: [{ id: "ask", name: "Ask" }] }, false)).toContain("check");
+  it("draws the mode for an agent's own modes, beside dun's done when; the weight for a model alone", () => {
+    expect(composerIcons({ ...base, modes: [{ id: "ask", name: "Ask" }] }, false)).toEqual(["pc", "tools", "mcp", "mode"]);
+    expect(composerIcons({ ...base, config: dunConfig(), modes: [{ id: "research", name: "Research" }], mode: "research" }, false)).toEqual(["pc", "tools", "mcp", "mode", "check", "weight"]);
     const m = toConfig([sel("model", "Model", "model", "a", ["a", "b"])]);
     expect(composerIcons({ ...base, config: m }, false)).toEqual(["pc", "tools", "mcp", "weight"]);
   });
 });
 
 describe("what the icons say", () => {
+  it("mode: the current one's name, its description in the tooltip; none without modes", () => {
+    const ms = [
+      { id: "research", name: "Research", description: "finding out" },
+      { id: "execute", name: "Execute" },
+    ];
+    expect(modeOf(ms, "research")).toEqual({ name: "Research", label: "Mode: Research — finding out" });
+    expect(modeOf(ms, "execute")).toEqual({ name: "Execute", label: "Mode: Execute" });
+    expect(modeOf([], "x")).toBeNull();
+  });
   it("done when: Run until and the cap, the cap's turns as its count", () => {
-    const d = doneWhen(layoutConfig(dunConfig()), [], undefined)!;
+    const d = doneWhen(layoutConfig(dunConfig()))!;
     expect(d.on).toBe(true);
     expect(d.count).toBe("20");
     expect(d.label).toBe("Done when: Run until goal · 20 turns");
-    const off = doneWhen(layoutConfig(dunConfig("off", "off")), [], undefined)!;
+    const off = doneWhen(layoutConfig(dunConfig("off", "off")))!;
     expect(off.on).toBe(false);
     expect(off.count).toBeUndefined();
     expect(off.label).toBe("Done when: Run until off · Turn cap off");
     // A cap with Run until off still runs that many turns: it is on.
-    expect(doneWhen(layoutConfig(dunConfig("off", "5")), [], undefined)).toMatchObject({ on: true, count: "5" });
-    expect(doneWhen(layoutConfig([]), [], undefined)).toBeNull();
+    expect(doneWhen(layoutConfig(dunConfig("off", "5")))).toMatchObject({ on: true, count: "5" });
+    expect(doneWhen(layoutConfig([]))).toBeNull();
   });
   it("done when: a goal waiting for the next message", () => {
-    const d = doneWhen(layoutConfig(dunConfig("goal", "off", { dun: { goalPending: true } })), [], undefined)!;
+    const d = doneWhen(layoutConfig(dunConfig("goal", "off", { dun: { goalPending: true } })))!;
     expect(d.pending).toBe(true);
     expect(d.label).toContain("the goal is the next message");
   });

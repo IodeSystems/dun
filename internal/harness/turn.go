@@ -241,6 +241,7 @@ func (h *Harness) Continue(ctx context.Context) (agent.TurnResult, error) {
 	if t, ok := h.queuedPersonText(); ok {
 		origin = originPerson
 		h.appendTurnOutcome(t) // the previous turn's outcome, with this message as the reaction
+		h.tdPerson(t)          // did it skip the questions (taskdriver.go)
 	}
 	// The person's message makes this their turn for the settle too: one
 	// delivered here, or one typed during it and lifted into a tool result,

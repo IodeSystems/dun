@@ -237,6 +237,7 @@ func (h *Harness) ForceToolCall(tc llm.ToolCall) {
 func (h *Harness) mergeForcedToolCalls(tcs []llm.ToolCall) []llm.ToolCall {
 	h.settle.tools.Add(int64(len(tcs))) // the turn used tools (settle.go)
 	h.midRound(len(tcs))                // a reply owed to the person (midreply.go)
+	h.tdRound(len(tcs))                 // the task-driver nudges (taskdriver.go)
 	h.noteMu.Lock()
 	defer h.noteMu.Unlock()
 	if len(h.forcedToolCalls) == 0 {

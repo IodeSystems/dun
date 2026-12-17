@@ -197,7 +197,7 @@ func (a *Agent) NewSession(ctx context.Context, p sdk.NewSessionRequest) (sdk.Ne
 	if err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
-	return sdk.NewSessionResponse{SessionId: sdk.SessionId(s.id), ConfigOptions: s.liveConfig()}, nil
+	return sdk.NewSessionResponse{SessionId: sdk.SessionId(s.id), ConfigOptions: s.liveConfig(), Modes: s.modeList()}, nil
 }
 
 // LoadSession attaches to a dun session (a dund id, as session/new gave)
@@ -220,7 +220,7 @@ func (a *Agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.
 		return sdk.LoadSessionResponse{}, err
 	}
 	s.presence() // the person opened it
-	return sdk.LoadSessionResponse{ConfigOptions: s.liveConfig()}, nil
+	return sdk.LoadSessionResponse{ConfigOptions: s.liveConfig(), Modes: s.modeList()}, nil
 }
 
 // readyWait bounds the wait for a session's first snapshot.
@@ -381,6 +381,7 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 		}
 	}
 	s := newSession(a.ctx, id, cwd, a.peer, a.log, a.dial, resume != "")
+	s.modes.guess = guessProfile(cwd, resume, extra) // modes.go
 	s.link = l
 	s.dundCmds = l.dundCmds // offered with the engine's, at the first snapshot's
 	s.trace = a.trace
@@ -583,7 +584,13 @@ func (a *Agent) SetSessionConfigOption(ctx context.Context, p sdk.SetSessionConf
 }
 
 func (a *Agent) SetSessionMode(ctx context.Context, p sdk.SetSessionModeRequest) (sdk.SetSessionModeResponse, error) {
-	return sdk.SetSessionModeResponse{}, sdk.NewMethodNotFound(sdk.AgentMethodSessionSetMode)
+	a.enter()
+	defer a.leave()
+	s, err := a.session(p.SessionId)
+	if err != nil {
+		return sdk.SetSessionModeResponse{}, err
+	}
+	return sdk.SetSessionModeResponse{}, s.setMode(ctx, string(p.ModeId)) // modes.go
 }
 
 func (a *Agent) UnstableAuthStatus(ctx context.Context, p sdk.UnstableAuthStatusRequest) (sdk.UnstableAuthStatusResponse, error) {

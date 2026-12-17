@@ -44,7 +44,7 @@ func (a *Agent) profileNote(p string) string {
 	if a.isDun() {
 		return ""
 	}
-	return strings.TrimSpace(workstyle.Section(p))
+	return strings.TrimSpace(workstyle.GatewaySection(p))
 }
 
 // withProfile is st with profile p's note first in its instructions, as
@@ -65,7 +65,7 @@ func (a *Agent) withProfile(st setup, p string) setup {
 // sysProfile is the built-in server's instructions with session b's
 // profile's section after them.
 func sysProfile(out string, b mcpBinding) string {
-	if n := strings.TrimSpace(workstyle.Section(b.profile)); n != "" {
+	if n := strings.TrimSpace(workstyle.GatewaySection(b.profile)); n != "" {
 		return out + "\n\n" + n
 	}
 	return out

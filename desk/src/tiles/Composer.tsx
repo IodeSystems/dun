@@ -150,7 +150,7 @@ export function PcMenu({ s, rows, browser }: { s: Session; rows: Row[]; browser:
 }
 
 /** Done when: Run until's choices, the turn cap (a row that opens its
- *  choices), the agent's modes. */
+ *  choices). */
 export function checkRows(s: Session, d: DoneWhen): Row[] {
   const busy = (o: ConfigOption) => s.configBusy?.includes(o.id) ?? false;
   const choices = (o: ConfigOption): Row[] => {
@@ -164,10 +164,6 @@ export function checkRows(s: Session, d: DoneWhen): Row[] {
   if (d.mode) rows.push(...choices(d.mode));
   if (d.pending) rows.push({ kind: "info", label: "The next message you send is the goal." });
   if (d.cap) rows.push({ kind: "sep" }, configRow(d.cap, s.key, busy(d.cap))); // its choices one step in: "Turn cap: 20 ›"
-  if (d.modes.length) {
-    rows.push({ kind: "head", label: "Mode" });
-    for (const m of d.modes) rows.push({ kind: "check", radio: true, label: m.name, checked: m.id === s.mode, onSelect: () => void store.setMode(s.key, m.id) });
-  }
   return rows;
 }
 
@@ -177,14 +173,23 @@ export function checkMoreRows(s: Session, d: DoneWhen): Row[] {
   const rows: Row[] = [];
   if (d.mode) rows.push(configRow(d.mode, s.key, busy(d.mode)));
   if (d.cap) rows.push(configRow(d.cap, s.key, busy(d.cap)));
-  if (d.modes.length)
-    rows.push({
-      kind: "sub",
-      label: "Mode",
-      value: d.modes.find((m) => m.id === s.mode)?.name ?? s.mode,
-      rows: d.modes.map((m) => ({ kind: "check", radio: true, label: m.name, checked: m.id === s.mode, onSelect: () => void store.setMode(s.key, m.id) })),
-    });
   return rows;
+}
+
+/** The agent's modes as rows: one radio each, its description beside it. */
+export function modeRows(s: Session): Row[] {
+  return s.modes.map((m) => ({ kind: "check", radio: true, label: m.name, hint: m.description, checked: m.id === s.mode, onSelect: () => void store.setMode(s.key, m.id) }));
+}
+
+/** The mode as a row of ⋮: "Mode: Research ›". */
+export function modeMoreRow(s: Session, name: string): Row {
+  return { kind: "sub", label: "Mode", value: name, rows: modeRows(s) };
+}
+
+/** The mode on the bar: its name as plain text (the signal), the modes
+ *  behind it. */
+export function ModeMenu({ s, m }: { s: Session; m: { name: string; label: string } }) {
+  return <MoreMenu rows={modeRows(s)} icon={<span className="cModeName">{m.name}</span>} label={m.label} title={m.label} name="Mode" right />;
 }
 
 export function CheckMenu({ s, d }: { s: Session; d: DoneWhen }) {

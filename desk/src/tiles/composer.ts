@@ -99,32 +99,39 @@ export function filterChoices(choices: ConfigChoice[], q: string): ConfigChoice[
  *  nothing is typed, else Send (it queues while a turn runs). */
 export const endKind = (working: boolean, canSend: boolean): "stop" | "send" => (working && !canSend ? "stop" : "send");
 
-/** The done-when check: its options (Run until, the turn cap, or an
- *  agent's modes when it has no mode option), whether it is on, its count
- *  (the cap's turns), whether a goal waits for the next message, and the
- *  value its tooltip says. */
+/** The done-when check: its options (Run until, the turn cap), whether
+ *  it is on, its count (the cap's turns), whether a goal waits for the
+ *  next message, and the value its tooltip says. */
 export interface DoneWhen {
   mode?: ConfigOption;
   cap?: ConfigOption;
-  modes: Mode[]; // the agent's own modes, when no option is the mode
   on: boolean;
   count?: string;
   pending: boolean;
   label: string;
 }
 
-export function doneWhen(l: ConfigLayout, modes: Mode[], mode: string | undefined): DoneWhen | null {
-  const own = l.mode ? [] : modes;
-  if (!l.mode && !l.cap && own.length === 0) return null;
+export function doneWhen(l: ConfigLayout): DoneWhen | null {
+  if (!l.mode && !l.cap) return null;
   const off = (o?: ConfigOption) => !o || (o.type === "select" ? o.current === "off" || o.current === "" : !o.current);
   const cap = l.cap?.type === "select" && /^\d+$/.test(l.cap.current) ? l.cap.current : undefined;
   const pending = l.mode?.meta?.dun?.goalPending === true;
   const parts: string[] = [];
   if (l.mode) parts.push(`${l.mode.name} ${currentName(l.mode)}`);
   if (l.cap) parts.push(cap ? `${cap} turns` : `${l.cap.name} ${currentName(l.cap)}`);
-  if (own.length) parts.push(`Mode ${own.find((m) => m.id === mode)?.name ?? mode ?? ""}`.trim());
   if (pending) parts.push("the goal is the next message");
-  return { mode: l.mode, cap: l.cap, modes: own, on: !off(l.mode) || !!cap, count: cap, pending, label: "Done when: " + parts.join(" · ") };
+  return { mode: l.mode, cap: l.cap, on: !off(l.mode) || !!cap, count: cap, pending, label: "Done when: " + parts.join(" · ") };
+}
+
+/** The agent's session mode (ACP session modes; dun's task-driver:
+ *  research, thesis, grilling, execute): its name, shown as the bar's
+ *  text, and its tooltip. null when the agent lists none. A hint of what
+ *  the agent is doing: nothing else on the desk depends on it. */
+export function modeOf(modes: Mode[], mode: string | undefined): { name: string; label: string } | null {
+  if (modes.length === 0) return null;
+  const m = modes.find((x) => x.id === mode);
+  const name = m?.name ?? mode ?? "";
+  return { name, label: `Mode: ${name}${m?.description ? " — " + m.description : ""}` };
 }
 
 /** A model choice's "no ZDR" mark and the question asked before it is
@@ -219,7 +226,8 @@ export function composerIcons(
   const out = ["pc"];
   if (!phone) out.push("tools", "mcp");
   if (running(s.jobs).length) out.push("jobs");
-  if (doneWhen(l, s.modes, s.mode)) out.push("check");
+  if (modeOf(s.modes, s.mode)) out.push("mode");
+  if (doneWhen(l)) out.push("check");
   if (weightOf(l)) out.push("weight");
   if (planIcon(s.plan, !!s.ask)) out.push("plan");
   if (s.usage) out.push("usage");

@@ -5,8 +5,8 @@ import { attach, type Attachment } from "../attach";
 import { useBrowserRow } from "../browser/BrowserChip";
 import { CBar, type Placed } from "./CBar";
 import { stepsFor, type Row } from "./cbar";
-import { CheckMenu, checkMoreRows, Jobs, jobsRow, PcMenu, pcRows, planRow, PlanPop, UsageStack, WeightPop } from "./Composer";
-import { doneWhen, endKind, planIcon, running, usageNums, weightOf } from "./composer";
+import { CheckMenu, checkMoreRows, Jobs, jobsRow, ModeMenu, modeMoreRow, PcMenu, pcRows, planRow, PlanPop, UsageStack, WeightPop } from "./Composer";
+import { doneWhen, endKind, modeOf, planIcon, running, usageNums, weightOf } from "./composer";
 import { layoutConfig } from "../forms/settings";
 import { Markdown } from "../markdown/Markdown";
 import { ImageStrip } from "../images/ImageStrip";
@@ -884,7 +884,9 @@ function ComposerBar({ s, phone, end, bare }: { s: Session; phone: boolean; end:
     });
   }
   if (running(s.jobs).length) items.push({ key: "jobs", mid: true, bar: <Jobs s={s} compact={phone} />, compact: <Jobs s={s} compact />, rows: [jobsRow(s)] });
-  const d = doneWhen(l, s.modes, s.mode);
+  const m = modeOf(s.modes, s.mode);
+  if (m) items.push({ key: "mode", right: true, bar: <ModeMenu s={s} m={m} />, rows: [modeMoreRow(s, m.name)] });
+  const d = doneWhen(l);
   if (d) items.push({ key: "check", right: true, bar: <CheckMenu s={s} d={d} />, rows: checkMoreRows(s, d) });
   const w = weightOf(l);
   if (w) items.push({ key: "weight", right: true, bar: <WeightPop s={s} w={w} />, rows: [...l.pickers, ...l.rest].map((o) => configRow(o, skey, s.configBusy?.includes(o.id) ?? false)) });

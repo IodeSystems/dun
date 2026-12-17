@@ -323,9 +323,17 @@ func OwnCommands(iso string) []proto.CommandSpec {
 			Description: "you're dun when…: dun keeps starting turns itself until a condition fires; alone, the conditions and the run",
 			Help: "/until sets stop conditions; while a run is under way dun starts the next turn itself, and stops at the first condition that fires.\n" +
 				"turns <N>: N turns have run. goal <text>: the model, asked after each turn, says the goal is met; with --check \"<cmd>\" the command decides (exit 0 is met; run in the session's exec, 10 minutes at most). plan: no plan node is ready or under way.\n" +
-				"Give several at once: /until plan turns 15, /until goal \"tests pass\" --check \"make test\" turns 10. goal or plan without turns stops at 20 turns.\n" +
+				"Give several at once: /until plan turns 15, /until goal \"tests pass\" --check \"make test\" turns 10. goal or plan without turns stops at the budget's turns (/budget), else 20. turns is the session budget's turns: /budget turns changes it.\n" +
 				"A run also stops when you interrupt, a turn fails, or two turns in a row make no progress. A question the model asks you pauses the run; your answer resumes it. Your next message starts the run (or the turn running now is its first); the conditions stay for later messages until /until off, /clear, or a run that settles with the plan done.\n" +
 				"Messages you type during a run reach the model as usual. Quote a goal that holds the words turns, plan or goal."},
+		{Name: "budget", Usage: "[turns <N>] [time <45m>] [cost <$2>] | off", Group: "session",
+			Choices: choices("turns", "<N>|off: the turns a run dun drives itself may take (an /until run); default 20", "time", "<45m>|off: wall time from now; warned at 50/75/90%, stopped at it",
+				"cost", "<$2>|off: the session's spend, every model's, as the gateway reports it", "off", "no budget"),
+			Description: "the session's one budget, turns, time and cost: alone, each and what is used; reached, the run stops and says so",
+			Help: "/budget turns 20 time 45m cost $2 sets any of the three; /budget cost off clears one; /budget off clears all. A change re-arms the limit.\n" +
+				"turns caps a run dun drives itself (/until): /until … turns N is the same limit. time is the session's deadline: /limits deadline is the same limit. " +
+				"cost is the session's spend in USD, its sub-agents and side calls too; a model that reports no cost cannot reach it. Without one, the model's /context config --budget is the cost.\n" +
+				"Kept with the session: a resumed session has the same budget, and its spend so far counts."},
 		{Name: "limits", Usage: "[agents|jobs|notice|budget <n>|default | deadline <45m|off|default>]", Group: "session",
 			Choices: choices("agents", "<n>|default: sub-agents running at once (default 2); a spawn over it waits its turn",
 				"jobs", "<n>|default: background jobs at once (default 8); a command past its wait at the limit stays in the foreground",
@@ -334,7 +342,7 @@ func OwnCommands(iso string) []proto.CommandSpec {
 				"deadline", "<45m|RFC3339>|off|default: wall-time budget for the session; the model is warned at 50/75/90% and stops at it"),
 			Description: "sub-agent and background job limits: alone, each in force and its source; a change is for this session",
 			Help: "/limits alone shows agents.max, conduct.max (clamped to agents.max), jobs.max, the notice budget and the token budget, each with its source (default, file, env, session).\n" +
-				"/limits deadline 45m gives the session 45 minutes (or an RFC3339 time); off clears it; default goes back to --deadline / DUN_DEADLINE. At the deadline the model writes a status of what is done and what is left and calls stop running.\n" +
+				"/limits deadline 45m gives the session 45 minutes (or an RFC3339 time); off clears it; default goes back to --deadline / DUN_DEADLINE. At the deadline the model writes a status of what is done and what is left and calls stop running. It is the session budget's time: /budget time 45m is the same.\n" +
 				"/limits agents 4 sets one for this session; /limits agents default goes back to config.json, the env or the default. " +
 				"dun nudges set agents.max 4 saves one in config.json; dun nudges reset agents.max removes it."},
 		{Name: "media", Usage: "[images|audio|video|pdf send|off|auto | cap [<kind>] <size>|default | edge <px>|auto | scale on|off | scaler <path>|auto|none]", Group: "session",

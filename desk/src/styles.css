@@ -497,6 +497,9 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
    stacked before Send. No borders, no boxes. */
 .cIcon.cWide { width: auto; padding: 0 6px 0 7px; gap: 3px; }
 .cCount { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+/* The session mode on the bar: its name, plain text (Composer.tsx ModeMenu). */
+.cIcon:has(> .cModeName) { width: auto; padding: 0 7px; }
+.cModeName { font-size: 12px; white-space: nowrap; }
 .cDot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--wait); }
 .cWide .cDot { right: 3px; top: 5px; }
 .cJobs { border: 0; background: none; font-size: var(--fs-xs); color: var(--faint); padding: 6px var(--sp-2); border-radius: var(--r-2); display: inline-flex; gap: 14px; align-items: center; white-space: nowrap; }

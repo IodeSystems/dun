@@ -110,8 +110,8 @@ export function fit(avail: number, keys: string[], steps: Step[], w: Widths, pre
 /** The order the bar gives things up in, first first (docs/dun-acp.md,
  *  "The composer's bar"): the jobs' lines go to a count, the context and
  *  cost to the percentage; the MCP plug and the tool calls' menu move
- *  into the computer's menu; then into ⋮ go the plan, the done-when
- *  check, the context and cost, the jobs, the model's weight and last the
+ *  into the computer's menu; then into ⋮ go the plan, the mode, the
+ *  done-when check, the context and cost, the jobs, the model's weight and last the
  *  computer. Send (or Stop) never. keys are the bar's items as present. */
 export function stepsFor(keys: string[]): Step[] {
   const has = new Set(keys);
@@ -125,6 +125,7 @@ export function stepsFor(keys: string[]): Step[] {
   add("mcp", "menu", "pc");
   add("tools", "menu", "pc");
   add("plan", "menu");
+  add("mode", "menu");
   add("check", "menu");
   add("usage", "menu");
   add("jobs", "menu");

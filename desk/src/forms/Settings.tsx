@@ -199,7 +199,7 @@ export function SettingsSheet({ skey, onClose }: { skey: string; onClose: () => 
             {o.description && <span className="ffDesc">{o.description}</span>}
           </div>
         ))}
-        {s.config.length === 0 && s.modes.length > 0 && (
+        {s.modes.length > 0 && (
           <div className="cfgRow">
             <span className="cfgName">Mode</span>
             <select aria-label="Mode" value={s.mode} onChange={(e) => void store.setMode(s.key, e.target.value)}>

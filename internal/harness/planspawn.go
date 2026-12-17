@@ -151,13 +151,28 @@ func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanS
 	if o.Worktree {
 		args = append(args, "--worktree")
 	}
-	budget, err := plansvc.ParseBudget(o.Budget)
+	// The plan's budget (internal/budget): its cost is dund's plan budget
+	// (pause and ask), its turns the owner's run's cap, its time the
+	// owner's deadline; what it does not name is the default.
+	lim, err := plansvc.ParseLimits(o.Budget)
 	if err != nil {
 		return "", PlanSpawned{}, fmt.Errorf("plan spawn: %w", err)
 	}
+	var budget *float64
 	turns := plansvc.OwnerTurns(len(g.Nodes))
+	until := plansvc.OwnerUntil(len(g.Nodes))
+	if lim != nil {
+		budget = lim.Cost
+		if lim.Turns != nil && *lim.Turns > 0 {
+			turns = min(*lim.Turns, untilMaxTurns)
+			until = fmt.Sprintf("plan turns %d", turns)
+		}
+		if lim.Wall != nil && *lim.Wall > 0 {
+			args = append(args, "--deadline", lim.Wall.String())
+		}
+	}
 	got, err := link.SpawnOwner(ctx, PlanSpawnRequest{Text: text, Folder: folder, Args: args,
-		Until: plansvc.OwnerUntil(len(g.Nodes)), Budget: budget, Person: o.Person, Root: o.Root})
+		Until: until, Budget: budget, Person: o.Person, Root: o.Root})
 	if err != nil {
 		return "", PlanSpawned{}, fmt.Errorf("plan spawn: %w", err)
 	}

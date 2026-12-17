@@ -1236,6 +1236,12 @@ type Settings struct {
 	// agentkit's: docs/dun-acp.md "Sandboxes"), exactly: name,
 	// revision and hash. Absent: no sandbox.
 	Box *SandboxStamp `json:"box,omitempty"`
+	// Profile is the session's work-style profile (internal/workstyle),
+	// fixed for the session; Mode its mode now, one of the profile's
+	// (absent: the profile has none). A hint: it hides nothing. The
+	// control "mode" with a mode's id as its action switches it.
+	Profile string `json:"profile,omitempty"`
+	Mode    string `json:"mode,omitempty"`
 }
 
 // SandboxStamp names an agentkit sandbox exactly

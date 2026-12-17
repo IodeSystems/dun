@@ -972,9 +972,41 @@ for, `turn_cap` the most turns it takes:
   prompt stays held until the next prompt (the answer) runs, or
   session/cancel stops the run.
 
-No `modes`: `session/set_mode` is method-not-found; the stop conditions are
-the `mode` config option. Plan mode (`/plan mode on|off`) gates file
-changes until approval; it is not a run type and is not shown.
+The stop conditions are the `mode` config option, not a session mode
+(below). Plan mode (`/plan mode on|off`) gates file changes until
+approval; it is not a run type and is not shown.
+
+## Modes
+
+A task-driver session (docs/sessions.md "Profiles") has four ACP session
+modes: `research`, `thesis` (shaping the plan), `grilling` (testing it) and
+`execute` (docs/modes-plan.md "Modes"). A vanilla session lists none:
+session/new and session/load carry no `modes`.
+
+- **Listed** in session/new's and session/load's response
+  (`modes.availableModes`, each with a description, and `currentModeId`).
+  The engine owns the mode: its `settings` event says the session's
+  `profile` and `mode`. A new session's response can come before the
+  engine's first settings (dun starts instantly), so the bridge guesses
+  the profile until then: `_meta.dun.profile`, else config.json's
+  `profile`, else vanilla (`internal/acp/modes.go` `guessProfile`; the
+  engine also reads `DUN_PROFILE` from dund's environment, which the bridge
+  does not see). A loaded session's comes from its meta and its settings.
+- **`session/set_mode`** sends the control `mode` with the mode's id and
+  answers once the engine's settings say it (up to 15s); no
+  `current_mode_update` repeats the answer (the gateway tells the other
+  desks, acpgw forms.go). A mode the profile lacks is -32602; nothing is
+  sent.
+- **The model's switch** is `dunctl mode <name>` (bare: the mode now and
+  the others): the engine reports it in its settings, and the bridge sends
+  `current_mode_update`.
+- **Kept** beside the session (`<session>.mode`): a resumed engine has the
+  mode it had. A new session starts in `research`.
+- **A hint.** The mode changes no tool, prompt or gate: the system prompt
+  does not change with it (the prompt cache), and nothing the bridge or the
+  desk shows depends on it; an ask, a blocker or running work is always
+  visible. The desk shows the current mode's name on the composer's bar
+  with a picker behind it, for any ACP agent that lists modes.
 
 ## Startup phases
 
@@ -1174,7 +1206,7 @@ session scope) render exactly as they do without an editor.
 - The editor's sse and acp MCP servers: shown by `/acp`, not connected.
 - Client `terminal/*`: dun runs commands itself. Client `fs/*` only by
   `/mcp map fs` (above); off, the editor sees the files change on disk.
-- Session modes, boolean config options, the unstable model selection
+- Boolean config options, the unstable model selection
   (`models`, `session/set_model`: not in SDK v0.20.0), `session/list`,
   `session/resume`, `session/delete`.
 - Sign-in: there is none. initialize advertises one `agent` auth method

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
@@ -31,6 +32,8 @@ type stepSpawn struct {
 	sandbox string
 	// budget is its spend budget (dunctl agent run --budget); 0 none.
 	budget float64
+	// wall is its time budget (--budget time 20m); 0 none.
+	wall time.Duration
 	// noted closes once the parent has recorded and announced the dispatch
 	// (agentRunWith); the child's done waits for it, so a fast child never
 	// reports before its run is on record. Nil: no wait.

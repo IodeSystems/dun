@@ -1122,6 +1122,8 @@ func main() {
 				em.emit(planEvent(h, ""))
 			}
 		}
+		// The session's mode changed (harness/mode.go): the settings say it.
+		cfg.OnMode = func(string) { em.emit(settingsEvent()) }
 		// The stop conditions or their run changed (dun/until.go).
 		cfg.OnUntil = func() {
 			if h, _ := started.Load().(*harness.Harness); h != nil {

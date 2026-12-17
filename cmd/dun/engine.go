@@ -192,6 +192,17 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
 			return
 		}
+		// /budget: the session's one budget, turns, time and cost
+		// (harness/sessionbudget.go).
+		if id == "budget" {
+			msg, err := h.BudgetCmd(action)
+			if err != nil {
+				msg = "budget: " + err.Error()
+			}
+			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+			em.emit(untilEvent(h)) // the run's cap may have moved
+			return
+		}
 		// /limits: sub-agent and job limits for this session (harness/agentlimits.go).
 		if id == "limits" {
 			msg, err := h.LimitsCmd(action)
@@ -268,6 +279,21 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 				}
 			}
 			em.emit(&proto.ControlEvent{ID: id, Action: "prompt", Message: msg})
+			return
+		}
+		// The person's mode switch (ACP session/set_mode; harness/mode.go):
+		// a hint in the session's state. The settings event says the mode
+		// (Config.OnMode on a change, here when it did not change).
+		if id == "mode" {
+			n, changed, err := h.SetMode(action)
+			if err != nil {
+				em.emit(&proto.ControlEvent{ID: id, Action: "error", Message: "mode: " + err.Error()})
+				return
+			}
+			if !changed {
+				em.emit(settingsEvent())
+			}
+			em.emit(&proto.ControlEvent{ID: id, Action: n, Message: "mode: " + n})
 			return
 		}
 		if id == "rephrase" {
@@ -1210,6 +1236,7 @@ func settingsEvent() *proto.Settings {
 	}
 	ev.Tiers, ev.DefaultTier = tiersProto(engineTiers, roles), engineTiers.Default
 	if h != nil {
+		ev.Profile, ev.Mode = h.Profile(), h.Mode() // mode.go
 		max, from, buf, lod, nudge, ceil, ttl, budget := h.ContextSettings()
 		ev.Context = &proto.ContextSettings{Max: max, MaxFrom: from, CompactBuffer: buf, ToolLOD: lod, RecapNudge: nudge, Ceiling: ceil, CacheTTL: ttl, Budget: budget}
 	}

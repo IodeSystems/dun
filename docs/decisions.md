@@ -9821,3 +9821,57 @@ a general irreversible-action gate.
   real work; the marks are how the person makes the guess a rule.
 - **Still ungated:** an ACP agent's own MCP servers (its own config): they
   never pass the gateway. Its outbox items say so.
+
+## One budget: turns, wall time and cost, per plan and per session (Carl 2026-12-17)
+
+(docs/modes-plan.md "What the harness enforces"; docs/sessions.md
+"Budgets"; `internal/budget`, `harness/sessionbudget.go`.) It replaces
+`until plan turns N` as the way to bound a run and folds in the per-model
+spend budget ("A model's spend budget is the engine's", above). One type,
+`budget.Limits{Turns, Wall, Cost}`, at both scopes; one command,
+`/budget turns 20 time 45m cost $2`; one spawn form, `--budget "turns 40
+time 2h cost $3"` (a bare amount is still the cost).
+
+- **Each limit stops through the path that already stopped and
+  reported**, so each keeps what it did. Turns: the cap of an `/until`
+  run (its stop and reason, its sidecar). Time: the deadline (its
+  warnings, its stop notice, its refusals). Cost: the spend meter's gate
+  (said once per budget, re-armed by a new one) and the turn refusal
+  before the first request; the meter is seeded from the ledger on a
+  resume, as before.
+- **The old commands are aliases of the same limits**, not second
+  budgets: `/until … turns N` is the budget's turns (`/budget turns`
+  changes it), `/limits deadline` and `--deadline` its time, `/context
+  config --budget` the cost of a session that sets none (still saved
+  per model). A plan's `--budget $X` is its cost, dund's pause and ask
+  unchanged.
+- **A plan's turns and time go to its owner**: turns as its run's cap
+  (`plan turns N`), time as its `--deadline` (dund now allows the flag).
+  The owner's session keeps its deadline as a time (`<session>.budget.json`),
+  so dund starting it again with the same flag does not restart the clock.
+- **A sub-agent's comes from its spawn** (`dunctl agent run --budget "time
+  20m cost $1"`) and counts toward its parent's: its spend is the parent
+  session's spend, so its plan's; its time is the sooner of its own and
+  the parent's left less 10%. It has no turns budget (it runs until its
+  step is done; a turns budget there is refused with that reason).
+
+Changed or not kept:
+
+- **The cost counts the session's whole spend in USD, not one model's.**
+  The per-model budget counted only that model's spend; the session's cost
+  counts every model's, its sub-agents' and side calls' too. That is what
+  "the session's budget" means, and a cheap side model no longer runs
+  unbudgeted beside the main one.
+- **The cost is USD only.** The per-model budget could name another
+  currency; the gateway's costs are USD (reported or estimated), so the
+  one budget is in USD, and a cost in another currency does not count.
+- **A turns budget bounds runs, not the person.** The person's own
+  message is not refused for turns: turns cap a run dun drives itself.
+  The cost still refuses every turn, as the per-model budget did.
+- **A deadline is the session's from its first start.** `--deadline` on a
+  resumed session no longer restarts the clock: the kept time wins
+  (`/budget time` or `/limits deadline` sets a new one; `default` goes
+  back to the flag's, counted from that start).
+- The gateway's owners for agents other than dun take only the cost from
+  a full `--budget`: their run's turns and time are the gateway's own
+  (`acpgw/tasks.go`), not yet the one budget's.
