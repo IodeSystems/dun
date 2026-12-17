@@ -46,6 +46,9 @@ type Server struct {
 	Desk fs.FS
 	// Home holds desks/ (each desk's layout); "" stores none.
 	Home string
+	// SessionRoot is where each session's directory is, with its plan
+	// file ("" plansvc.SessionRoot: $DUN_ACP_DIR, else ~/.dun/acp).
+	SessionRoot string
 	// Name is this gateway's host name: /agents reports it, and
 	// /h/<Name>/<route> is served here (hosts.go). NewServer sets the
 	// host's name; serve --name overrides it.

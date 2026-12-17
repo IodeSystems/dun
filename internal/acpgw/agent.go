@@ -1216,7 +1216,7 @@ func (a *Agent) fromAgent(p *process, m msg) {
 	case m.isNotification():
 		a.agentNote(p, m)
 	case m.isRequest():
-		if a.fsRequest(p, m) || a.termRequest(p, m) {
+		if a.fsRequest(p, m) || a.termRequest(p, m) || a.selfAllowed(p, m) {
 			return
 		}
 		id := a.gid()

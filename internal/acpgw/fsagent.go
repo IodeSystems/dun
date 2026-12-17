@@ -59,6 +59,7 @@ func (a *Agent) fsRequest(proc *process, m msg) bool {
 	if s := a.sessions[sid]; s != nil {
 		cwd = s.cwd
 	}
+	own := a.ownDir(sid) // its session directory: plan.md (sessdir.go)
 	answer := func(res msg) {
 		if p != nil {
 			p.q.put(res.bytes())
@@ -75,9 +76,9 @@ func (a *Agent) fsRequest(proc *process, m msg) bool {
 		}
 		var res msg
 		if method == "fs/read_text_file" {
-			res = a.fsRead(id, cwd, m["params"])
+			res = a.fsRead(id, []string{cwd, own}, m["params"])
 		} else {
-			res = a.fsWrite(id, sid, cwd, m["params"])
+			res = a.fsWrite(id, sid, []string{cwd, own}, m["params"])
 		}
 		answer(res)
 	}()
@@ -95,7 +96,7 @@ func fsErr(id json.RawMessage, err error) msg {
 	return errorResponse(id, code, err.Error())
 }
 
-func (a *Agent) fsRead(id json.RawMessage, cwd string, params json.RawMessage) msg {
+func (a *Agent) fsRead(id json.RawMessage, roots []string, params json.RawMessage) msg {
 	var p struct {
 		Path  string `json:"path"`
 		Line  *int   `json:"line"`
@@ -104,7 +105,7 @@ func (a *Agent) fsRead(id json.RawMessage, cwd string, params json.RawMessage) m
 	if err := json.Unmarshal(params, &p); err != nil || p.Path == "" {
 		return errorResponse(id, codeInvalidParams, "fs/read_text_file: {sessionId, path, line?, limit?}")
 	}
-	real, err := confine(p.Path, []string{cwd})
+	real, err := confine(p.Path, roots)
 	if err != nil {
 		return fsErr(id, err)
 	}
@@ -140,7 +141,7 @@ func sliceLines(content string, line, limit *int) string {
 	return strings.Join(lines[start:end], "")
 }
 
-func (a *Agent) fsWrite(id json.RawMessage, sid, cwd string, params json.RawMessage) msg {
+func (a *Agent) fsWrite(id json.RawMessage, sid string, roots []string, params json.RawMessage) msg {
 	var p struct {
 		Path    string  `json:"path"`
 		Content *string `json:"content"`
@@ -148,7 +149,7 @@ func (a *Agent) fsWrite(id json.RawMessage, sid, cwd string, params json.RawMess
 	if err := json.Unmarshal(params, &p); err != nil || p.Path == "" || p.Content == nil {
 		return errorResponse(id, codeInvalidParams, "fs/write_text_file: {sessionId, path, content}")
 	}
-	real, err := confine(p.Path, []string{cwd})
+	real, err := confine(p.Path, roots)
 	if err != nil {
 		return fsErr(id, err)
 	}
