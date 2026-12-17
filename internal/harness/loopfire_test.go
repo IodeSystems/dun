@@ -1,7 +1,9 @@
 package harness
 
 import (
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -135,5 +137,148 @@ func TestPlanLoopRunningStepSkips(t *testing.T) {
 	}
 	if n := h.notes(); len(n) != 0 {
 		t.Errorf("the skip queued %d note(s) for the model: %v", len(n), n)
+	}
+}
+
+// TestPlanLoopGateOutputInBrief is the composition test for a plan loop's
+// gate output (F7): the loop's gate passed — dund ran it, the firing
+// carries its output — and the step's sub-agent's brief carries it as
+// "Gate output", ahead of the report request, which stays the brief's
+// end. A bare output (no block of its own) is headed as such. A dispatch
+// no loop fired carries no gate.
+func TestPlanLoopGateOutputInBrief(t *testing.T) {
+	h, _ := loopFireHarness(t)
+	addSubStep(t, h, "one", "a/")
+	addSubStep(t, h, "two", "b/")
+	h.notes() // drain plan.add's own notice: the firing must add none
+
+	// dund carries the gate's output as a block that already says "Gate
+	// output (exit 0)" (schedgate.go's gateBlock): it rides as it is.
+	gate := "Gate output (exit 0):\n```\n$ make check\nok\n```"
+	res := h.LoopFire("1", gate)
+	if res.Skipped || len(res.Started) != 1 || res.Started[0] != "1" {
+		t.Fatalf("plan <step> with a gate: %+v", res)
+	}
+	sa := h.agentByID(1)
+	if sa == nil {
+		t.Fatal("no child on step 1")
+	}
+	sa.mu.Lock()
+	brief := sa.prompt
+	sa.mu.Unlock()
+	for _, want := range []string{"Gate output", "$ make check", "ok"} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("the brief lacks %q:\n%s", want, brief)
+		}
+	}
+	if i, j := strings.Index(brief, "Gate output"), strings.Index(brief, "When it is done,"); i < 0 || j < 0 || i > j {
+		t.Errorf("the gate is not in the brief ahead of the report request:\n%s", brief)
+	}
+
+	// A bare gate output is headed as such.
+	if res := h.LoopFire("2", "all green"); res.Skipped {
+		t.Fatalf("plan <step> with a bare gate: %+v", res)
+	}
+	sa2 := h.agentByID(2)
+	if sa2 == nil {
+		t.Fatal("no child on step 2")
+	}
+	sa2.mu.Lock()
+	brief2 := sa2.prompt
+	sa2.mu.Unlock()
+	if !strings.Contains(brief2, "Gate output:\nall green") {
+		t.Errorf("a bare gate output lacks its heading:\n%s", brief2)
+	}
+
+	// The absence: a dispatch no loop fired (a person's agent run) carries
+	// no gate.
+	h2, _ := loopFireHarness(t)
+	addSubStep(t, h2, "one", "a/")
+	h2.notes()
+	if out, msg := ctlCall(t, h2, h2.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" || !strings.Contains(out, "Started child") {
+		t.Fatalf("agent.run: %q %q", out, msg)
+	}
+	sa3 := h2.agentByID(1)
+	if sa3 == nil {
+		t.Fatal("no child on the ad-hoc step")
+	}
+	sa3.mu.Lock()
+	brief3 := sa3.prompt
+	sa3.mu.Unlock()
+	if strings.Contains(brief3, "Gate output") {
+		t.Errorf("a person's dispatch carries a gate:\n%s", brief3)
+	}
+}
+
+// TestPlanLoopEndsWhenStepDone is the composition test for a loop bound
+// to a step (F7): the engine holds the binding from dund's LoopFire
+// (BindPlanLoop — a skipped firing binds too), the step's child works it,
+// its run ends in a join, and the join's conformance pass — done-when
+// passed, the join conforms — ends the loop through the engine's LoopEnd
+// (wired to dund's sched cancel by cmd/dun). The binding goes with the
+// loop: nothing ends it twice. A join whose done-when fails does not end
+// it: the step goes back, its loop goes on.
+func TestPlanLoopEndsWhenStepDone(t *testing.T) {
+	// --- the step's done-when passes at its join: the loop ends ---
+	rec := &stepRec{}
+	var mu sync.Mutex
+	var ended []string
+	h, _ := harness(t, rec.opt, func(c *Config) { c.Conduct = true })
+	h.SetLoopEnd(func(loop int, step string) {
+		mu.Lock()
+		ended = append(ended, fmt.Sprintf("%d:%s", loop, step))
+		mu.Unlock()
+	})
+	h.BindPlanLoop(7, "1")
+	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\neffort: low · agent: sub\ndone when: `true`\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the loop to end at step 1's join", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(ended) == 1
+	})
+	mu.Lock()
+	got := append([]string(nil), ended...)
+	mu.Unlock()
+	if got[0] != "7:1" {
+		t.Errorf("the loop bound to step 1 ended as %v, want [7:1]", got)
+	}
+	if j, _ := rec.last(stepJoined); j.OK == nil || !*j.OK {
+		t.Errorf("the join did not conform: %+v", j)
+	}
+	// The binding went with the loop: the step's done moment does not end
+	// it again.
+	h.loopStepDone("1")
+	mu.Lock()
+	got = append([]string(nil), ended...)
+	mu.Unlock()
+	if len(got) != 1 {
+		t.Errorf("an ended loop ended again: %v", got)
+	}
+
+	// --- the step's done-when fails at its join: the loop goes on ---
+	rec2 := &stepRec{}
+	var mu2 sync.Mutex
+	var ended2 []string
+	h2, _ := harness(t, rec2.opt, func(c *Config) { c.Conduct = true })
+	h2.SetLoopEnd(func(loop int, step string) {
+		mu2.Lock()
+		ended2 = append(ended2, fmt.Sprintf("%d:%s", loop, step))
+		mu2.Unlock()
+	})
+	h2.BindPlanLoop(8, "1")
+	if _, err := h2.PlanImport("# Plan: x\n\n## 1 [ ] a\neffort: low · agent: sub\ndone when: `test -f nope.txt`\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the join of step 1", func() bool { _, ok := rec2.last(stepJoined); return ok })
+	if j, _ := rec2.last(stepJoined); j.OK != nil && *j.OK {
+		t.Fatalf("the join conformed with a failing done-when: %+v", j)
+	}
+	mu2.Lock()
+	got2 := append([]string(nil), ended2...)
+	mu2.Unlock()
+	if len(got2) != 0 {
+		t.Errorf("a failing done-when ended the loop: %v", got2)
 	}
 }

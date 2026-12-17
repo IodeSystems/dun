@@ -40,9 +40,13 @@ func loopSkipped(why string) LoopFireResult {
 
 // LoopFire carries out one of dund's plan firings: step names the step
 // plan <step> starts ("" is plan alone — every ready agent: sub step, up
-// to agents.max), gate is the loop's gate output for the brief (it rides
-// the fired loop's notice, not the dispatch; the step's brief carrying it
-// is the sibling promise). No model call is made either way.
+// to agents.max), gate is the loop's gate output, which rides the steps
+// the firing starts into their briefs ("Gate output", briefFor), as a
+// prompt firing's carries its own. No model call is made either way.
+//
+// The loop↔step binding is the engine's to record, from the LoopFire
+// command itself (BindPlanLoop): a loop bound to a step ends when the
+// step's done-when passes after its join, skipped runs and all.
 func (h *Harness) LoopFire(step, gate string) LoopFireResult {
 	if h.parent != nil {
 		return loopSkipped("a sub-agent cannot fire a plan loop")
@@ -52,17 +56,69 @@ func (h *Harness) LoopFire(step, gate string) LoopFireResult {
 		// conductTick): there is nothing for the loop to add.
 		return loopSkipped("conduct is on: dun gives every ready step to a sub-agent itself")
 	}
-	_ = gate // the gate's output riding the step's brief is the sibling promise
 	if strings.TrimSpace(step) != "" {
-		return h.loopFireStep(strings.TrimSpace(step))
+		return h.loopFireStep(strings.TrimSpace(step), gate)
 	}
-	return h.loopFireGo()
+	return h.loopFireGo(gate)
+}
+
+// BindPlanLoop records dund's LoopFire binding: loop (the entry's id) is
+// bound to step (plan <step>; "" — plan alone — binds no step). A loop
+// bound to a step ends when the step's done-when passes after its join:
+// the join's conformance pass (conduct.go) ends every loop bound to the
+// step, through loopEnd (SetLoopEnd). A firing that skipped still binds:
+// the binding is the loop's, not the run's — conduct on, the step is
+// conducted, and its done ends the loop just the same.
+func (h *Harness) BindPlanLoop(loop int, step string) {
+	step = strings.TrimSpace(step)
+	if loop <= 0 || step == "" {
+		return
+	}
+	h.control.mu.Lock()
+	defer h.control.mu.Unlock()
+	for _, l := range h.control.planLoops[step] {
+		if l == loop {
+			return // bound already
+		}
+	}
+	if h.control.planLoops == nil {
+		h.control.planLoops = map[string][]int{}
+	}
+	h.control.planLoops[step] = append(h.control.planLoops[step], loop)
+}
+
+// SetLoopEnd says how a loop bound to a step ends: fn(loop, step), as
+// dund's sched cancel (cmd/dun/peers.go wires it). Nil — a session
+// without dund — leaves the loops to their next fire.
+func (h *Harness) SetLoopEnd(fn func(loop int, step string)) {
+	h.control.mu.Lock()
+	h.control.loopEnd = fn
+	h.control.mu.Unlock()
+}
+
+// loopStepDone ends every loop bound to step: the join's conformance pass
+// found the step's done-when passed (conduct.go), which is the step's
+// done moment for its loops. The bindings go with them: a loop dund no
+// longer holds is not ended again.
+func (h *Harness) loopStepDone(step string) {
+	h.control.mu.Lock()
+	loops := h.control.planLoops[step]
+	fn := h.control.loopEnd
+	delete(h.control.planLoops, step)
+	h.control.mu.Unlock()
+	if fn == nil {
+		return
+	}
+	for _, l := range loops {
+		fn(l, step)
+	}
 }
 
 // loopFireStep is plan <step>: that step's sub-agent starts when the step
 // is ready; a step a child already works (or waits in the queue for) is
-// skipped, so no second agent starts on it (AB2: node ownership).
-func (h *Harness) loopFireStep(id string) LoopFireResult {
+// skipped, so no second agent starts on it (AB2: node ownership). The
+// fired loop's gate output rides the step's brief.
+func (h *Harness) loopFireStep(id, gate string) LoopFireResult {
 	pl := h.currentPlan()
 	n := pl.Get(id)
 	if n == nil {
@@ -86,7 +142,7 @@ func (h *Harness) loopFireStep(id string) LoopFireResult {
 	if !h.agentSlotFree() {
 		return loopSkipped(fmt.Sprintf("agents.max %d reached: no slot for step %s", h.agentsMax(), id))
 	}
-	if _, err := h.agentRunWith(id, stepDispatch{}); err != nil {
+	if _, err := h.agentRunWith(id, stepDispatch{gate: gate}); err != nil {
 		return loopSkipped("step " + id + " not started: " + err.Error())
 	}
 	return LoopFireResult{Started: []string{id}}
@@ -94,8 +150,9 @@ func (h *Harness) loopFireStep(id string) LoopFireResult {
 
 // loopFireGo is plan alone: `plan go` (go.go) — every ready agent: sub step
 // to a child, as many as agents.max has slots for. A plan with no eligible
-// step is skipped, with the first reason go gives.
-func (h *Harness) loopFireGo() LoopFireResult {
+// step is skipped, with the first reason go gives. The fired loop's gate
+// output rides every step the go starts into its brief.
+func (h *Harness) loopFireGo(gate string) LoopFireResult {
 	picks, left, _ := h.goPlan()
 	if len(picks) == 0 {
 		why := "no step can go to a sub-agent: a step goes when it is ready (todo, needs done), has an effort, and no child works it"
@@ -111,7 +168,7 @@ func (h *Harness) loopFireGo() LoopFireResult {
 			why = fmt.Sprintf("agents.max %d reached", h.agentsMax())
 			break
 		}
-		if _, err := h.agentRunWith(p.id, stepDispatch{}); err != nil {
+		if _, err := h.agentRunWith(p.id, stepDispatch{gate: gate}); err != nil {
 			why = "step " + p.id + " not started: " + err.Error()
 			if len(started) == 0 {
 				started = nil // none of it went: the run skipped, not half-ran
