@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -929,10 +930,22 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 	// sub-agent starts, plan alone hands every ready agent: sub step to a
 	// child, the gate's output riding their briefs — and answer with
 	// LoopFireDone, so dund counts a skipped run as a gated one.
+	//
+	// Detached from the input loop, one firing at a time: a start can
+	// spawn a sub-agent (a client build, a plan edit), and the input loop
+	// is the only reader of answer and interrupt, so it must not wait on
+	// one. A move that would ask the person is refused for a firing
+	// instead (harness stepDispatch.unattended).
+	var loopFireMu sync.Mutex
 	in.setLoopFn(func(lf proto.LoopFire) {
-		h.BindPlanLoop(lf.Loop, lf.Step)
-		res := h.LoopFire(lf.Step, lf.Gate)
-		em.emit(&proto.LoopFireDone{Loop: lf.Loop, Skipped: res.Skipped, Why: res.Why, Started: res.Started})
+		go func() {
+			defer harness.RecoverSide("loopfire")
+			loopFireMu.Lock()
+			defer loopFireMu.Unlock()
+			h.BindPlanLoop(lf.Loop, lf.Step)
+			res := h.LoopFire(lf.Step, lf.Gate)
+			em.emit(&proto.LoopFireDone{Loop: lf.Loop, Skipped: res.Skipped, Why: res.Why, Started: res.Started})
+		}()
 	})
 	// A message that arrives while a turn is running does NOT wait for it. It is
 	// buffered and lifted into the next tool result, so the model reads it inside

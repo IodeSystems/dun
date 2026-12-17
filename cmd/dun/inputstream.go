@@ -328,8 +328,8 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				s.agentCmd(proto.AgentCmd{ID: ev.ID, Action: ev.Action, Content: ev.Content, Images: ev.Images})
 			case "loopfire":
 				// dund's plan firing: dispatch ready steps with no model call.
-				// Inline like the agent's: a turn may be running (a sub-agent's),
-				// and this loop is the only reader.
+				// The handler detaches (engine.go): a start may be slow, and
+				// this loop is the only reader of answer and interrupt.
 				var lf proto.LoopFire
 				if json.Unmarshal([]byte(line), &lf) == nil {
 					s.loopFireCmd(lf)

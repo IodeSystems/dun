@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/modelperm"
 )
 
 // loopFireHarness is a harness with a counting client (the gate) and no
@@ -280,5 +281,31 @@ func TestPlanLoopEndsWhenStepDone(t *testing.T) {
 	mu2.Unlock()
 	if len(got2) != 0 {
 		t.Errorf("a failing done-when ended the loop: %v", got2)
+	}
+}
+
+// TestPlanLoopFire_MoveRefusedNotAsked: a plan firing has no person
+// behind it. A step whose sub-agent needs a costlier model (here tier
+// high, "big") is refused and reported skipped; the person is never
+// asked — the ask would wait on nobody, holding the engine's reader.
+func TestPlanLoopFire_MoveRefusedNotAsked(t *testing.T) {
+	var built []askedUnder
+	a := &gateAsker{answer: modelperm.AllowOnce} // a yes, were it asked
+	h := gateParent(t, &built, a)
+	h.cfg.Tiers = []Tier{{Name: TierHigh, Provider: "local", Model: "big"}}
+	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{
+		"title": "costly", "effort": "3", "agent": "sub", "files": []string{"a/"}, "done_when": "`true`",
+	}); msg != "" {
+		t.Fatal(msg)
+	}
+	res := h.LoopFire("1", "")
+	if !res.Skipped || !strings.Contains(res.Why, "plan firing") {
+		t.Fatalf("firing: %+v", res)
+	}
+	if len(a.asked) != 0 {
+		t.Errorf("the person was asked: %v", a.asked)
+	}
+	if h.stepHasChild("1") {
+		t.Error("a child started")
 	}
 }

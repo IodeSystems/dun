@@ -56,10 +56,32 @@ func (h *Harness) LoopFire(step, gate string) LoopFireResult {
 		// conductTick): there is nothing for the loop to add.
 		return loopSkipped("conduct is on: dun gives every ready step to a sub-agent itself")
 	}
+	// The plan file first, as a dunctl plan call does (ctl.go): an edit not
+	// yet checked is taken in or put back before the firing reads the plan,
+	// so it never starts a step the file has since marked done. Its notice
+	// is the model's, held for its next check.
+	h.loopPlanCheck()
 	if strings.TrimSpace(step) != "" {
 		return h.loopFireStep(strings.TrimSpace(step), gate)
 	}
 	return h.loopFireGo(gate)
+}
+
+// loopPlanCheck is planCheck for a firing: no model reads its answer
+// here, so a notice it has (an edit put back, a move) is held for the
+// root's next check instead of dropped.
+func (h *Harness) loopPlanCheck() {
+	r := h.root()
+	note := r.planCheck()
+	if note == "" {
+		return
+	}
+	r.control.mu.Lock()
+	defer r.control.mu.Unlock()
+	if r.control.notes == nil {
+		r.control.notes = map[*Harness]string{}
+	}
+	r.control.notes[r] = strings.TrimSpace(r.control.notes[r] + "\n\n" + note)
 }
 
 // BindPlanLoop records dund's LoopFire binding: loop (the entry's id) is
@@ -142,9 +164,10 @@ func (h *Harness) loopFireStep(id, gate string) LoopFireResult {
 	if !h.agentSlotFree() {
 		return loopSkipped(fmt.Sprintf("agents.max %d reached: no slot for step %s", h.agentsMax(), id))
 	}
-	if _, err := h.agentRunWith(id, stepDispatch{gate: gate}); err != nil {
+	if _, err := h.agentRunWith(id, stepDispatch{gate: gate, unattended: true}); err != nil {
 		return loopSkipped("step " + id + " not started: " + err.Error())
 	}
+	h.settlePlan() // as agent run does: the parent's own step handed off
 	return LoopFireResult{Started: []string{id}}
 }
 
@@ -168,7 +191,7 @@ func (h *Harness) loopFireGo(gate string) LoopFireResult {
 			why = fmt.Sprintf("agents.max %d reached", h.agentsMax())
 			break
 		}
-		if _, err := h.agentRunWith(p.id, stepDispatch{gate: gate}); err != nil {
+		if _, err := h.agentRunWith(p.id, stepDispatch{gate: gate, unattended: true}); err != nil {
 			why = "step " + p.id + " not started: " + err.Error()
 			if len(started) == 0 {
 				started = nil // none of it went: the run skipped, not half-ran

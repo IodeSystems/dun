@@ -238,6 +238,10 @@ type stepDispatch struct {
 	// a plan loop's firing carries it (loopfire.go), as a prompt firing's
 	// carries its own (dund's scheduledText).
 	gate string
+	// unattended is a loop's plan firing (loopfire.go): no person may be
+	// there, so a model move that needs one is refused, not asked
+	// (approveMove), and the firing reports the step skipped.
+	unattended bool
 	// tier, model, effort are a call's own choice (dunctl agent run
 	// --tier, --model, --effort; tier.go): above the step's effort.
 	tier, model, effort string
@@ -748,6 +752,9 @@ func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
 	// decimal) on its own model; "" leaves its tier's default.
 	noted := make(chan struct{})
 	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, skills: d.skills, profile: d.profile, noted: noted})
+	if d.unattended {
+		ctx = context.WithValue(ctx, unattendedKey{}, true)
+	}
 	sa, err := h.spawnAgentFor(ctx, brief, tier, prov, model, spawnEff, mode, "")
 	if err != nil {
 		return "", err
