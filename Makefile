@@ -287,7 +287,7 @@ dist: desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dis
 # make dist-beta: the beta channel's builds (docs/relay.md "The beta
 # channel"), what ci.yml's beta job publishes for every dev that passes CI:
 # the release builds' recipe for BETA_TARGETS (linux/amd64: the staging
-# box), stamped main.version=$(BETA_VERSION) main.channel=beta, and an
+# box; darwin/arm64: Carl's Mac, 2026-12-17), stamped main.version=$(BETA_VERSION) main.channel=beta, and an
 # UNSIGNED dun-beta-manifest.json ("channel": "beta", the commit) for the
 # rolling prerelease tagged beta. BETA_VERSION is vX.Y.Z-beta.N.g<sha>
 # (tools/beta-version.sh: the newest release's next patch, the run number,
@@ -295,7 +295,7 @@ dist: desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dis
 # upload, in CI. A beta is never a release: no release client reads it.
 BETA_VERSION ?=
 BETA_COMMIT  ?= $(shell git -C $(SRCDIR) rev-parse HEAD 2>/dev/null)
-BETA_TARGETS ?= linux/amd64
+BETA_TARGETS ?= linux/amd64 darwin/arm64
 BETA_DIR     := dist/beta
 BETA_URL     := https://github.com/IodeSystems/dun/releases/download/beta
 BETA_LDFLAGS  = -s -w -X main.version=$(BETA_VERSION) -X main.channel=beta
