@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HostInfo } from "../hosts";
 import * as store from "../store";
-import { actionLabel, hasUpdate, runWords, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
+import { actionLabel, freshResult, hasUpdate, runWords, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
 import "./updates.css";
 
 function since(iso?: string): string {
@@ -90,18 +90,21 @@ export function SelfLine({ u }: { u: Updates }) {
   );
 }
 
-/** An agent's update, on its row: only an update to take, one running, or one that failed. */
+/** An agent's update, on its row: only an update to take, one running, one that failed, or what a run just found. */
 export function InstallLine({ x, u }: { x: InstallUpdate; u: Updates }) {
   const label = actionLabel(x);
   const run = runWords(x.run);
   const running = x.run?.state === "running";
   const failed = x.run?.state === "failed";
-  if (x.state !== "available" && !running && !failed) return null;
+  const ended = freshResult(x.run);
+  if (x.state !== "available" && !running && !failed && !ended) return null;
+  // A press that just found nothing newer is not offered again until the next check says otherwise.
+  const offer = x.state === "available" && !(ended && x.run?.state === "current");
   return (
     <span className="agUpd small">
-      {running ? <span className="muted">{run}</span> : failed ? <span className="hostErr">{run}</span> : <span>{stateWords(x.state, x.current, x.latest)}</span>}
+      {running ? <span className="muted">{run}</span> : failed ? <span className="hostErr">{run}</span> : ended ? <span className="muted">{run}</span> : <span>{stateWords(x.state, x.current, x.latest, x.channel)}</span>}
       {x.command && x.state === "available" && !label && <CopyCommand cmd={x.command} />}
-      {label && !running && x.state === "available" && (
+      {label && !running && offer && (
         <button className="primary" disabled={u.busy} onClick={() => u.act("run", { id: x.id })} title={buttonTitle(x) + ". A running session keeps the version it started on; new sessions start on the new one."}>
           {label}
         </button>
@@ -119,6 +122,7 @@ export function UpdatesFoot({ u, names }: { u: Updates; names: Record<string, st
     <div className="hostFoot muted small">
       <span title={a.summary || ""}>
         {a.release ? `Newest release ${a.release}` : "No release info"}
+        {a.beta ? ` · newest beta ${a.beta}` : ""}
         {a.checked ? ` · checked ${since(a.checked)}` : ""}
       </span>
       {a.error && <span className="hostErr"> · the last check failed: {a.error}</span>}
@@ -135,7 +139,7 @@ export function UpdatesFoot({ u, names }: { u: Updates; names: Record<string, st
 }
 
 function buttonTitle(u: InstallUpdate): string {
-  if (u.action === "install") return "Install the newest release now (as the update timer does)";
+  if (u.action === "install") return `Install the newest ${u.channel === "beta" ? "beta" : "release"} now (as the update timer does)`;
   if (u.action === "release-install") return "Install the newest signed release over this dun (the old one is kept beside it as .prev)";
   return `Run ${u.command ?? "dun update"}`;
 }

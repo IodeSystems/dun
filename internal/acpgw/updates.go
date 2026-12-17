@@ -1,14 +1,16 @@
 package acpgw
 
 // What may be updated on this host, and how (docs/relay.md "Updating",
-// "What the desk is told"): dun-acp itself against the newest signed
-// release, and every dun detection found, each by the way it was
-// installed. Carl 2026-12-11: "I'd like for dun-acp upgrade to inform my
+// "What the desk is told"): dun-acp itself and every dun detection found,
+// each by the way it was installed, and each against the newest build of the
+// channel it follows: the signed release, or the beta (a beta build, the
+// managed dun of a gateway on beta, dun-acp on beta). Carl 2026-12-11: "I'd like for dun-acp upgrade to inform my
 // service of dun upgrade opportunity."
 //
 //	GET  /updates               the answer below (a check runs in the
 //	                            background when one is due)
-//	POST /updates/check         check now (at most once a minute)
+//	POST /updates/check         check now (at most once a minute; the
+//	                            beta too once an install is on beta)
 //	POST /updates/run  {"id"}   update that install now: the managed dun
 //	                            with dun-acp's install, a release dun with
 //	                            its own dun update, one from before dun
@@ -51,7 +53,11 @@ import (
 // Updates is what EnableUpdates is given: where releases are, and how
 // dun-acp's own update runs on this host (cmd/dun-acp).
 type Updates struct {
-	Checker  *update.Checker
+	Checker *update.Checker
+	// Beta is the beta channel's check (a Checker with BetaURL): what an
+	// install on beta is compared with. It fetches only when one is on
+	// beta; nil: none is looked at, and those installs say unknown.
+	Beta     *update.Checker
 	Platform string
 	// Timer says whether dun-acp's update timer is installed, and how
 	// often it runs ("every 1h"); nil: not known.
@@ -96,6 +102,7 @@ type UpdatesAnswer struct {
 	Next      *time.Time      `json:"next,omitempty"`
 	Error     string          `json:"error,omitempty"`   // why there is no (fresh) release info
 	Release   string          `json:"release,omitempty"` // the newest release's version
+	Beta      string          `json:"beta,omitempty"`    // the newest beta's, when an install is on beta
 	Summary   string          `json:"summary,omitempty"`
 	Self      SelfStatus      `json:"self"`
 	Installs  []InstallUpdate `json:"installs"`
@@ -153,8 +160,12 @@ type InstallUpdate struct {
 	SrcDir   string `json:"srcDir,omitempty"`
 	Current  string `json:"current,omitempty"`
 	Latest   string `json:"latest,omitempty"`
-	// State: current, available, newer, unknown (can't tell), source.
+	// State: current, available, newer, unknown (can't tell), source,
+	// against the newest build of Channel.
 	State string `json:"state"`
+	// Channel is the channel it follows: release, or beta (a beta build;
+	// the managed dun follows the gateway's).
+	Channel string `json:"channel,omitempty"`
 	// Action is what POST /updates/run does for it: "install" (the managed
 	// dun, dun-acp's install) or "self-update" (dun update); "" none.
 	Action  string `json:"action,omitempty"`
@@ -180,6 +191,9 @@ type SelfUpdateRun struct {
 	// Prev is where the build a release install replaced was kept
 	// (<path>.prev), for one dun-acp installed over a dun.
 	Prev string `json:"prev,omitempty"`
+	// Channel is the channel the run looked at: "current" is the newest
+	// release, or on beta the newest beta.
+	Channel string `json:"channel,omitempty"`
 }
 
 // DunUpdateSince is the first dun release with dun update (cmd/dun
@@ -249,25 +263,50 @@ func classify(r Detected) (origin string, o update.Origin) {
 	return OriginUnknown, o
 }
 
-// installUpdate is row r's update, against latest (the release's dun; ""
-// when there is no verified release info). canInstall: the gateway can
-// install a release over a release dun without dun update
+// installChannel is the channel row r's dun follows: the managed dun the
+// gateway's (Managed.channel: update.json in its home, else the gateway
+// build's); any other a beta build's version beta (CI's builds, stamped
+// main.channel=beta), else release. A dun's own update.json is not read:
+// dun update follows signed releases only, whatever it says.
+func installChannel(r Detected, m *Managed) string {
+	if r.Source == SourceManaged && m != nil {
+		return m.channel()
+	}
+	if update.IsBeta(r.Version) {
+		return update.ChannelBeta
+	}
+	return update.ChannelRelease
+}
+
+// installUpdate is row r's update, on channel, against latest (that
+// channel's dun; "" when there is no verified info). canInstall: the
+// gateway can install a release over a release dun without dun update
 // (releaseinstall.go).
-func installUpdate(r Detected, latest string, auto map[string]AutoInstall, canInstall bool) InstallUpdate {
+func installUpdate(r Detected, channel, latest string, auto map[string]AutoInstall, canInstall bool) InstallUpdate {
 	origin, o := classify(r)
 	cur := r.Version
 	if cur == "" && o.Version != "(devel)" {
 		cur = o.Version
 	}
+	if channel == "" {
+		channel = update.ChannelRelease
+	}
 	u := InstallUpdate{ID: r.ID, Label: r.Label, Path: r.Path, Origin: origin, Current: cur, Latest: latest,
-		Revision: o.Revision, Modified: o.Modified, SrcDir: o.SrcDir}
+		Revision: o.Revision, Modified: o.Modified, SrcDir: o.SrcDir, Channel: channel}
 	u.State = update.Compare(cur, latest)
 	running := "Running sessions keep the version they started on; new sessions start on the new one."
-	switch origin {
-	case OriginManaged:
+	switch {
+	case origin == OriginManaged:
 		u.Note = "Installed by dun-acp: it updates with dun-acp's update."
+		if channel == update.ChannelBeta {
+			u.Note = "Installed by dun-acp: it follows dun-acp's channel, beta, and updates with dun-acp's update."
+		}
 		u.Action = "install"
-	case OriginRelease:
+	case origin == OriginRelease && channel == update.ChannelBeta:
+		// A beta build: its dun update installs signed releases only (it
+		// refuses to run on a beta), and dun-acp does not move it off beta.
+		u.Note = "A beta build: dun update does not update a beta, and dun-acp does not put a release over it. Install the newest beta again to update it."
+	case origin == OriginRelease:
 		u.AutoEligible = true
 		u.Auto = auto[r.ID].On
 		switch {
@@ -282,7 +321,7 @@ func installUpdate(r Detected, latest string, auto map[string]AutoInstall, canIn
 			u.Note = "This dun has no dun update (added in " + DunUpdateSince + "): it installs a new release at its own daily check when its TUI starts, or install it again."
 			u.Command = "dun"
 		}
-	case OriginGoInstall:
+	case origin == OriginGoInstall:
 		mod := o.Module
 		if mod == "" {
 			mod = dunModule
@@ -293,7 +332,7 @@ func installUpdate(r Detected, latest string, auto map[string]AutoInstall, canIn
 		}
 		u.Command = "go install " + mod + "/cmd/dun@" + v
 		u.Note = "Installed with go install: run the command to update it."
-	case OriginSource:
+	case origin == OriginSource:
 		u.State = "source"
 		rev := o.Revision
 		if rev == "" {
@@ -306,10 +345,10 @@ func installUpdate(r Detected, latest string, auto map[string]AutoInstall, canIn
 		if o.SrcDir != "" {
 			u.Command = "cd " + o.SrcDir + " && git pull && make install"
 		}
-	case OriginLauncher:
+	case origin == OriginLauncher:
 		u.State = "source"
 		u.Note = "The launcher: it rebuilds dun from its checkout at each start."
-	case OriginHomebrew:
+	case origin == OriginHomebrew:
 		u.Command = "brew upgrade dun"
 		u.Note = "Installed with Homebrew (likely): update it with brew."
 	default:
@@ -324,14 +363,16 @@ func installUpdate(r Detected, latest string, auto map[string]AutoInstall, canIn
 	return u
 }
 
-// InstallUpdates is each dun among rows against latest (the release's dun),
-// with home's settings: what dun-acp update --check prints.
-func InstallUpdates(rows []Detected, latest, home string) []InstallUpdate {
+// InstallUpdates is each dun among rows against the newest dun of the
+// channel it follows (latestOn; m is the managed dun, nil for none), with
+// home's settings: what dun-acp update --check prints.
+func InstallUpdates(rows []Detected, m *Managed, latestOn func(channel string) string, home string) []InstallUpdate {
 	st := loadUpdateSettings(home)
 	var out []InstallUpdate
 	for _, r := range rows {
 		if r.Kind == "dun" && r.Path != "" && r.OK() {
-			out = append(out, installUpdate(r, latest, st.Auto, false))
+			ch := installChannel(r, m)
+			out = append(out, installUpdate(r, ch, latestOn(ch), st.Auto, false))
 		}
 	}
 	return out
@@ -358,26 +399,52 @@ func (s *Server) updatesAnswer(ctx context.Context) (UpdatesAnswer, bool) {
 	if c.Err != nil {
 		ans.Error = c.Err.Error()
 	}
-	var latestDun string
+	var latestDun, latestAcp string
 	if m := c.Manifest; m != nil {
 		ans.Release, ans.Summary = m.Version, m.Summary
-		if a, _, ok := m.File("dun", g.cfg.Platform); ok {
-			latestDun = a.Version
-		}
-		if a, _, ok := m.File("dun-acp", g.cfg.Platform); ok {
-			ans.Self.Latest = a.Version
-		}
+		latestDun, latestAcp = artifactVersion(m, "dun", g.cfg.Platform), artifactVersion(m, "dun-acp", g.cfg.Platform)
 	} else if ans.Error == "" {
 		ans.Error = "not checked yet"
 	}
-	ans.Self = s.selfStatus(g, ans.Self.Latest)
+	// The beta's, looked at only when something here is on beta.
+	var betaDun, betaAcp string
+	betaLooked := false
+	beta := func() {
+		if betaLooked {
+			return
+		}
+		betaLooked = true
+		if g.cfg.Beta == nil {
+			return
+		}
+		g.cfg.Beta.Kick()
+		if m := g.cfg.Beta.Last().Manifest; m != nil {
+			ans.Beta = m.Version
+			betaDun, betaAcp = artifactVersion(m, "dun", g.cfg.Platform), artifactVersion(m, "dun-acp", g.cfg.Platform)
+		}
+	}
+	ans.Self = s.selfStatus(g, func(ch string) string {
+		if ch == update.ChannelBeta {
+			beta()
+			return betaAcp
+		}
+		return latestAcp
+	})
+	s.dmu.Lock()
+	managed := s.managed
+	s.dmu.Unlock()
 	rows, _, _ := s.detected(ctx)
 	settings := loadUpdateSettings(s.Home)
 	for _, r := range rows {
 		if r.Kind != "dun" || r.Path == "" || (!r.OK() && r.Source != SourceManaged) {
 			continue
 		}
-		u := installUpdate(r, latestDun, settings.Auto, s.managed.canInstallRelease())
+		ch, latest := installChannel(r, managed), latestDun
+		if ch == update.ChannelBeta {
+			beta()
+			latest = betaDun
+		}
+		u := installUpdate(r, ch, latest, settings.Auto, s.managed.canInstallRelease())
 		g.mu.Lock()
 		if run := g.runs[r.ID]; run != nil {
 			c := *run
@@ -401,7 +468,7 @@ func (s *Server) updatesAnswer(ctx context.Context) (UpdatesAnswer, bool) {
 				if st == "done" && in.Version == r.Version {
 					st = "current"
 				}
-				u.Run = &SelfUpdateRun{State: st, To: in.Version, Error: in.Error, Done: in.Done, Total: in.Total}
+				u.Run = &SelfUpdateRun{At: in.At, State: st, To: in.Version, Error: in.Error, Done: in.Done, Total: in.Total, Channel: ch}
 			}
 		}
 		ans.Installs = append(ans.Installs, u)
@@ -417,9 +484,18 @@ func (s *Server) updatesAnswer(ctx context.Context) (UpdatesAnswer, bool) {
 	return ans, true
 }
 
-// selfStatus is dun-acp's own update state.
-func (s *Server) selfStatus(g *gwUpdates, latest string) SelfStatus {
-	st := SelfStatus{Current: s.Version, Latest: latest, Release: s.Release, State: update.Compare(s.Version, latest)}
+// artifactVersion is m's version of name for plat, "" when it has none.
+func artifactVersion(m *update.Manifest, name, plat string) string {
+	if a, _, ok := m.File(name, plat); ok {
+		return a.Version
+	}
+	return ""
+}
+
+// selfStatus is dun-acp's own update state, against latestOn(its channel):
+// the newest dun-acp of that channel.
+func (s *Server) selfStatus(g *gwUpdates, latestOn func(channel string) string) SelfStatus {
+	st := SelfStatus{Current: s.Version, Release: s.Release}
 	if g.cfg.Timer != nil {
 		st.Auto, st.Every = g.cfg.Timer()
 	}
@@ -445,12 +521,14 @@ func (s *Server) selfStatus(g *gwUpdates, latest string) SelfStatus {
 	if s.Home != "" {
 		st.Channel = update.ChannelOf(s.Home, stamp)
 	}
+	st.Latest = latestOn(st.Channel)
+	st.State = update.Compare(s.Version, st.Latest)
 	switch {
 	case st.Channel == update.ChannelBeta && (s.Release || update.IsBeta(s.Version)):
-		// The check above is the signed release's: on beta it says nothing
-		// about the next beta, which the update timer installs.
-		st.State = "unknown"
-		st.Note = "Channel beta: CI's unsigned build of each main that passed; the update timer installs the newest. dun-acp update --channel release goes back to releases."
+		// Against the newest beta, which the update timer installs. (A
+		// release build that chose beta is behind it: a beta is above the
+		// release it follows.)
+		st.Note = "Channel beta: CI's unsigned build of each dev that passed; the update timer installs the newest. dun-acp update --channel release goes back to releases."
 		st.CanRun = st.Auto && g.cfg.RunSelf != nil
 		if !st.Auto {
 			st.Command = "dun-acp update"
@@ -541,6 +619,9 @@ func (s *Server) serveUpdatesAction(w http.ResponseWriter, r *http.Request) {
 	switch strings.TrimPrefix(r.URL.Path, "/updates/") {
 	case "check":
 		g.cfg.Checker.Force(r.Context())
+		if b := g.cfg.Beta; b != nil && !b.Last().At.IsZero() { // the beta too, once something here is on it
+			b.Force(r.Context())
+		}
 	case "run":
 		if err := s.runUpdate(r.Context(), body.ID); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
@@ -616,7 +697,7 @@ func (s *Server) startReleaseInstall(u InstallUpdate) error {
 		g.mu.Unlock()
 		return errors.New("an update of it is already running")
 	}
-	g.runs[u.ID] = &SelfUpdateRun{At: time.Now().UTC(), State: "running", From: u.Current}
+	g.runs[u.ID] = &SelfUpdateRun{At: time.Now().UTC(), State: "running", From: u.Current, Channel: u.Channel}
 	g.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
@@ -630,7 +711,7 @@ func (s *Server) startReleaseInstall(u InstallUpdate) error {
 		}
 		res, err := s.managed.ReplaceRelease(ctx, r.Found, u.Current, progress)
 		run := releaseRun(res, err, u.Current)
-		run.At = time.Now().UTC()
+		run.At, run.Channel = time.Now().UTC(), update.ChannelRelease
 		if run.State == "done" && g.cfg.AskDund != nil && g.cfg.AskDund(u.Path, run.To) {
 			run.Note += "; dund moves to it at its next quiet moment"
 		}
@@ -657,13 +738,13 @@ func (s *Server) startSelfUpdate(u InstallUpdate, auto bool) error {
 		g.mu.Unlock()
 		return errors.New("an update of it is already running")
 	}
-	g.runs[u.ID] = &SelfUpdateRun{At: time.Now().UTC(), State: "running", From: u.Current, Auto: auto}
+	g.runs[u.ID] = &SelfUpdateRun{At: time.Now().UTC(), State: "running", From: u.Current, Auto: auto, Channel: u.Channel}
 	g.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
 		run := RunDunUpdate(ctx, u.Path, g.cfg.Env)
-		run.Auto = auto
+		run.Auto, run.Channel = auto, update.ChannelRelease // dun update follows releases only
 		if run.From == "" {
 			run.From = u.Current
 		}
@@ -686,6 +767,9 @@ func describeRun(r SelfUpdateRun) string {
 	case "done":
 		return fmt.Sprintf("updated %s to %s", r.From, r.To)
 	case "current":
+		if r.Channel == update.ChannelBeta {
+			return r.From + " is the newest beta"
+		}
 		return r.From + " is the newest release"
 	}
 	return "failed: " + r.Error
@@ -919,12 +1003,18 @@ func (a *AutoUpdates) Do(ctx context.Context) map[string]SelfUpdateRun {
 			a.Logf("dun update %s: %s: %v", id, in.Path, err)
 			continue
 		}
+		if update.IsBeta(cur) {
+			// dun update installs releases only and refuses a beta; dun-acp
+			// does not move a dun off beta.
+			continue
+		}
 		if update.Compare(cur, a.Latest) != "available" {
 			continue
 		}
 		var run SelfUpdateRun
 		if hasDunUpdate(cur) {
 			run = a.Run(ctx, in.Path, a.Env)
+			run.Channel = update.ChannelRelease
 		} else if a.Install != nil {
 			run = a.Install(ctx, in.Path, cur) // dun-acp installs the release over it
 		} else {

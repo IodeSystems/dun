@@ -37,6 +37,20 @@ func releaseChecker(dir string) *update.Checker {
 	return c
 }
 
+// betaChecker is the beta channel's look (update.Checker with BetaURL:
+// betaSource, unsigned, checked as the beta updater checks it), for the
+// installs on beta: the gateway's /updates fetches it only when one is.
+func betaChecker(dir string) *update.Checker {
+	_, _, allowHTTP := updateSource()
+	c := &update.Checker{BetaURL: betaSource(), Home: dir, Fetch: &update.Fetcher{AllowHTTP: allowHTTP}}
+	if v := os.Getenv("DUN_ACP_UPDATE_CHECK_EVERY"); v != "" { // tests
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			c.Every = d
+		}
+	}
+	return c
+}
+
 // gatewayUpdates is serve's /updates: unit is the gateway's service name
 // (the update timer is <unit>-update).
 func gatewayUpdates(dir, unit string, env []string) *acpgw.Updates {
@@ -45,7 +59,7 @@ func gatewayUpdates(dir, unit string, env []string) *acpgw.Updates {
 		return nil
 	}
 	r := newRestarter()
-	u := &acpgw.Updates{Checker: c, Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Env: env,
+	u := &acpgw.Updates{Checker: c, Beta: betaChecker(dir), Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Env: env,
 		AskDund: acpgw.AskDundUpgrade}
 	u.Timer = func() (bool, string) { return r.timer(unit) }
 	if on, _ := r.timer(unit); on {
@@ -156,12 +170,24 @@ func checkInstalls(ctx context.Context, dir string) {
 	if c == nil {
 		return
 	}
-	got := c.Get(ctx)
-	latest := ""
-	if got.Manifest != nil {
-		if a, _, ok := got.Manifest.File("dun", update.Platform(runtime.GOOS, runtime.GOARCH)); ok {
-			latest = a.Version
+	plat := update.Platform(runtime.GOOS, runtime.GOARCH)
+	latest := map[string]*string{}
+	latestOn := func(ch string) string { // each channel's dun, fetched when first asked
+		if v, ok := latest[ch]; ok {
+			return *v
 		}
+		cc := c
+		if ch == update.ChannelBeta {
+			cc = betaChecker(dir)
+		}
+		v := ""
+		if got := cc.Get(ctx); got.Manifest != nil {
+			if a, _, ok := got.Manifest.File("dun", plat); ok {
+				v = a.Version
+			}
+		}
+		latest[ch] = &v
+		return v
 	}
 	m := managedDun(dir)
 	d := newDetector(dir, m)
@@ -170,9 +196,9 @@ func checkInstalls(ctx context.Context, dir string) {
 	if err != nil {
 		log.Printf("dun-acp: %v", err)
 	}
-	for _, u := range acpgw.InstallUpdates(d.Detect(ctx, cfg, false), latest, dir) {
+	for _, u := range acpgw.InstallUpdates(d.Detect(ctx, cfg, false), m, latestOn, dir) {
 		state := map[string]string{"current": "up to date", "available": "update available: " + u.Latest,
-			"newer": "newer than the release", "source": "can't tell", "unknown": "can't tell"}[u.State]
+			"newer": "newer than the " + u.Channel, "source": "can't tell", "unknown": "can't tell"}[u.State]
 		fmt.Printf("dun:    %s [%s] %s", u.Label, u.Origin, state)
 		if u.Auto {
 			fmt.Print(" (updates automatically)")

@@ -38,4 +38,15 @@ describe("an agent's update", () => {
   it("says one to take, with its button", () => {
     expect(line({ state: "available", latest: "v0.25.0", action: "install" })).toContain("update available: v0.25.0");
   });
+  it("says what a press just found, and offers it no more", () => {
+    const at = new Date().toISOString();
+    // The newest beta, current on its channel: the row says so.
+    expect(line({ state: "current", channel: "beta", action: "install", run: { state: "current", channel: "beta", at } })).toBe("Already the newest beta.");
+    // Still offered by an older check: the result, not the button.
+    expect(line({ state: "available", latest: "v0.25.0", action: "install", run: { state: "current", at } })).toBe("Already the newest release.");
+    // Long ago: nothing.
+    expect(line({ state: "current", action: "install", run: { state: "current", at: "2026-01-01T00:00:00Z" } })).toBe("");
+    // A refusal stays.
+    expect(line({ state: "available", latest: "v0.25.0", action: "self-update", run: { state: "failed", error: "not a release build" } })).toContain("Update failed: not a release build");
+  });
 });

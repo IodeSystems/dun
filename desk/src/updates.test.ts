@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionLabel, hasUpdate, originWords, runWords, selfWords, stateWords, type InstallUpdate } from "./updates";
+import { actionLabel, freshResult, hasUpdate, originWords, RUN_SHOWN_MS, runWords, selfWords, stateWords, type InstallUpdate } from "./updates";
 
 describe("updates", () => {
   it("says where an install stands", () => {
@@ -31,6 +31,25 @@ describe("updates", () => {
     expect(runWords({ state: "running" })).toBe("Updating…");
     expect(runWords({ state: "running", done: 50, total: 100 })).toBe("Updating… 50%");
     expect(runWords(undefined)).toBe("");
+  });
+
+  it("says which channel's newest a run found", () => {
+    expect(runWords({ state: "current" })).toBe("Already the newest release.");
+    expect(runWords({ state: "current", channel: "release" })).toBe("Already the newest release.");
+    expect(runWords({ state: "current", channel: "beta" })).toBe("Already the newest beta.");
+    expect(stateWords("newer", "v0.24.3-beta.470", "v0.24.3-beta.459", "beta")).toBe("newer than the beta (v0.24.3-beta.459)");
+  });
+
+  it("keeps a run's result on its row for a while after it ends", () => {
+    const now = Date.parse("2026-12-17T12:00:00Z");
+    const at = (ms: number) => new Date(now - ms).toISOString();
+    expect(freshResult({ state: "current", at: at(1000) }, now)).toBe(true);
+    expect(freshResult({ state: "done", at: at(1000) }, now)).toBe(true);
+    expect(freshResult({ state: "current", at: at(RUN_SHOWN_MS + 1) }, now)).toBe(false);
+    expect(freshResult({ state: "current" }, now)).toBe(false);
+    expect(freshResult({ state: "running", at: at(1000) }, now)).toBe(false);
+    expect(freshResult({ state: "failed", at: at(1000) }, now)).toBe(false);
+    expect(freshResult(undefined, now)).toBe(false);
   });
 
   it("badges a host with an update", () => {

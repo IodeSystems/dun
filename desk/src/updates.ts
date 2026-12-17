@@ -19,6 +19,8 @@ export interface UpdateRun {
   total?: number;
   /** where a release install kept the build it replaced (<path>.prev) */
   prev?: string;
+  /** the channel it looked at: "current" is the newest release, or the newest beta */
+  channel?: string;
 }
 
 export interface SelfStatus {
@@ -50,6 +52,8 @@ export interface InstallUpdate {
   current?: string;
   latest?: string;
   state: "current" | "available" | "newer" | "unknown" | "source" | string;
+  /** The channel it follows, which state is against: release, or beta (a beta build; the managed dun follows dun-acp's). */
+  channel?: string;
   /** install: the managed dun; self-update: its dun update; release-install: dun-acp installs the release over it (a release from before dun update) */
   action?: "install" | "self-update" | "release-install" | string;
   command?: string;
@@ -64,6 +68,8 @@ export interface UpdatesAnswer {
   next?: string;
   error?: string;
   release?: string;
+  /** the newest beta's version, when something on the host is on beta */
+  beta?: string;
   summary?: string;
   self: SelfStatus;
   installs: InstallUpdate[];
@@ -96,14 +102,15 @@ export function originWords(origin: string): string {
 }
 
 /** Where it stands against the release. */
-export function stateWords(state: string, current?: string, latest?: string): string {
+export function stateWords(state: string, current?: string, latest?: string, channel?: string): string {
+  const of = channel === "beta" ? "the beta" : "the release";
   switch (state) {
     case "current":
       return "up to date";
     case "available":
       return latest ? `update available: ${latest}` : "update available";
     case "newer":
-      return latest ? `newer than the release (${latest})` : "newer than the release";
+      return latest ? `newer than ${of} (${latest})` : `newer than ${of}`;
     case "source":
       return "can't tell (a source build)";
   }
@@ -121,11 +128,21 @@ export function runWords(r: UpdateRun | undefined): string {
       if (r.prev) return `Updated to ${r.to ?? "the newest release"} (the old one kept as ${r.prev.slice(r.prev.lastIndexOf("/") + 1)})${how}.`;
       return `Updated${r.from ? ` from ${r.from}` : ""} to ${r.to ?? "the newest release"}${how}.`;
     case "current":
-      return `Already the newest release${how}.`;
+      return `Already the newest ${r.channel === "beta" ? "beta" : "release"}${how}.`;
     case "failed":
       return `Update failed${how}: ${r.error ?? "no reason given"}`;
   }
   return "";
+}
+
+/** How long a run's result stays on its row after it ends. */
+export const RUN_SHOWN_MS = 10 * 60_000;
+
+/** A run that ended (updated, or nothing newer) within RUN_SHOWN_MS of now: its row says so. */
+export function freshResult(r: UpdateRun | undefined, now = Date.now()): boolean {
+  if (!r || (r.state !== "current" && r.state !== "done") || !r.at) return false;
+  const t = Date.parse(r.at);
+  return !Number.isNaN(t) && now - t < RUN_SHOWN_MS;
 }
 
 /** The button an install's row offers, if any: its label. */
