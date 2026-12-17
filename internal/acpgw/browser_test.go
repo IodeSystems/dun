@@ -801,3 +801,258 @@ func TestNormalizeURL(t *testing.T) {
 		}
 	}
 }
+
+// The screencast's identity gate (castFrame, browsercast.go) over a fake
+// browser: canned CDP answers, and Page.screencastFrame events pushed
+// from the test, so the handler, the gate, the ack bookkeeping and the
+// viewer writer all run as they do on a real page, with no Chrome
+// needed (needBrowser skips in this environment).
+
+// fakeCDP is the browser's end of the CDP connection: it answers the
+// window's calls with canned results and records the screencast acks.
+type fakeCDP struct {
+	t    *testing.T
+	mu   sync.Mutex
+	wmu  sync.Mutex // gorilla allows one writer at a time
+	conn *websocket.Conn
+	acks []int64
+}
+
+func newFakeCDP(t *testing.T) (*fakeCDP, string) {
+	t.Helper()
+	f := &fakeCDP{t: t}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up := websocket.Upgrader{}
+		ws, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		f.mu.Lock()
+		f.conn = ws
+		f.mu.Unlock()
+		go f.loop(ws)
+	}))
+	t.Cleanup(srv.Close)
+	return f, "ws" + strings.TrimPrefix(srv.URL, "http")
+}
+
+func (f *fakeCDP) loop(ws *websocket.Conn) {
+	defer ws.Close()
+	for {
+		_, b, err := ws.ReadMessage()
+		if err != nil {
+			return
+		}
+		var m struct {
+			ID     int64           `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
+		}
+		if json.Unmarshal(b, &m) != nil || m.ID == 0 {
+			continue
+		}
+		var result any = map[string]any{}
+		switch m.Method {
+		case "Target.createTarget":
+			result = map[string]any{"targetId": "fake-target"}
+		case "Target.attachToTarget":
+			result = map[string]any{"sessionId": "fake-session"}
+		case "Page.screencastFrameAck":
+			var p struct {
+				SessionID int64 `json:"sessionId"`
+			}
+			_ = json.Unmarshal(m.Params, &p)
+			f.mu.Lock()
+			f.acks = append(f.acks, p.SessionID)
+			f.mu.Unlock()
+		case "Runtime.evaluate":
+			result = map[string]any{"result": map[string]any{"value": "Fake page"}}
+		case "Page.getNavigationHistory":
+			result = map[string]any{"currentIndex": 0, "entries": []any{map[string]any{"id": 0}}}
+		}
+		f.wmu.Lock()
+		err = ws.WriteJSON(map[string]any{"id": m.ID, "result": result})
+		f.wmu.Unlock()
+		if err != nil {
+			return
+		}
+	}
+}
+
+// push sends the page's event to the gateway, on the connection it made.
+func (f *fakeCDP) push(method string, params map[string]any) {
+	f.mu.Lock()
+	ws := f.conn
+	f.mu.Unlock()
+	if ws == nil {
+		f.t.Fatal("the gateway has not connected to the fake browser")
+	}
+	f.wmu.Lock()
+	defer f.wmu.Unlock()
+	if err := ws.WriteJSON(map[string]any{"method": method, "sessionId": "fake-session", "params": params}); err != nil {
+		f.t.Fatalf("pushing %s: %v", method, err)
+	}
+}
+
+func (f *fakeCDP) acksSoFar() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.acks)
+}
+
+// fakeBrowserGateway is a gateway whose browser is the fake CDP, with
+// the sharp frame's timer out of the way: the gate is then the only
+// thing that can change the picture a desk holds.
+func fakeBrowserGateway(t *testing.T) (*Server, *httptest.Server, *fakeCDP) {
+	t.Helper()
+	s, hs := newTestServer(t)
+	f, url := newFakeCDP(t)
+	s.SetBrowserConfig(BrowserConfig{CDPURL: url})
+	sa := sharpAfter
+	sharpAfter = time.Hour
+	t.Cleanup(func() { sharpAfter = sa })
+	return s, hs, f
+}
+
+// castEvent is a Page.screencastFrame event's params: a JPEG and its metadata.
+func castEvent(jpg []byte, meta map[string]any) map[string]any {
+	return map[string]any{"data": base64.StdEncoding.EncodeToString(jpg), "metadata": meta, "sessionId": 7}
+}
+
+func stillMeta() map[string]any {
+	return map[string]any{"offsetTop": 0, "deviceWidth": 800, "deviceHeight": 600, "pageScaleFactor": 1}
+}
+
+// jsonFrame is the desk's next screencast frame within d.
+func jsonFrame(t *testing.T, v *rawViewer, d time.Duration) viewerOut {
+	t.Helper()
+	for {
+		m, ok := v.next(d)
+		if !ok {
+			t.Fatalf("no screencast frame within %s", d)
+		}
+		var out viewerOut
+		if err := json.Unmarshal(m.b, &out); err != nil || out.T != "frame" {
+			continue // the state and the like
+		}
+		return out
+	}
+}
+
+// frameCount is how many screencast frames the desk took within d, and
+// whether the socket went quiet for the whole of it.
+func frameCount(t *testing.T, v *rawViewer, d time.Duration) (int, bool) {
+	t.Helper()
+	n := 0
+	deadline := time.Now().Add(d)
+	for {
+		left := time.Until(deadline)
+		if left <= 0 {
+			return n, true
+		}
+		m, ok := v.next(left)
+		if !ok {
+			return n, true
+		}
+		var out viewerOut
+		if err := json.Unmarshal(m.b, &out); err == nil && out.T == "frame" {
+			n++
+		}
+	}
+}
+
+// A still page sends one picture: identical frames are dropped and acked
+// at once, the desk keeps the picture it has, and a desk joining late
+// still gets it.
+func TestScreencastStillPageSendsOnePicture(t *testing.T) {
+	s, hs, f := fakeBrowserGateway(t)
+	info := openWin(t, hs.URL, `{}`)
+	v := dialRaw(t, hs.URL, info.ID, "json") // a desk from before binary frames: JSON frames
+	data := []byte{0xff, 0xd8, 0x01, 0x02, 0x03, 0xff, 0xd9}
+	f.push("Page.screencastFrame", castEvent(data, stillMeta()))
+	got := jsonFrame(t, v, 10*time.Second)
+	if got.Data != base64.StdEncoding.EncodeToString(data) {
+		t.Fatalf("the first picture: %q", got.Data)
+	}
+	for range 5 {
+		f.push("Page.screencastFrame", castEvent(data, stillMeta()))
+	}
+	// The browser's pipe is not stalled: every frame, dropped or sent,
+	// is acked.
+	waitUntil(t, "an ack for every frame", func() bool { return f.acksSoFar() >= 6 })
+	// The desk gets no later picture, and keeps holding the first.
+	if n, quiet := frameCount(t, v, 700*time.Millisecond); n != 0 || !quiet {
+		t.Errorf("%d more pictures on a still page (quiet: %v)", n, quiet)
+	}
+	// A dropped frame does not move the frame sequence the desks'
+	// cursors read.
+	w := s.browsers.window(info.ID)
+	w.mu.Lock()
+	seq, frames, dupes := w.frameSeq, w.stats.CastFrames, w.stats.CastDupes
+	w.mu.Unlock()
+	if seq != 1 || frames != 6 || dupes != 5 {
+		t.Errorf("frameSeq %d, castFrames %d, castDupes %d; want 1, 6, 5", seq, frames, dupes)
+	}
+	// A desk joining late still gets a real picture: the last accepted
+	// one.
+	late := dialRaw(t, hs.URL, info.ID, "json")
+	got2 := jsonFrame(t, late, 10*time.Second)
+	if got2.Data != got.Data {
+		t.Errorf("the late desk's picture: %q, want the one the first desk holds", got2.Data)
+	}
+	if n, _ := frameCount(t, v, 300*time.Millisecond); n != 0 {
+		t.Errorf("%d more pictures on the still page after the late desk joined", n)
+	}
+}
+
+// A real change is never suppressed: one byte of data, or one field of
+// the metadata, goes out at once — no timer holds it back — and the gate
+// re-arms on the picture it accepted.
+func TestScreencastChangedPictureIsNeverHeld(t *testing.T) {
+	s, hs, f := fakeBrowserGateway(t)
+	info := openWin(t, hs.URL, `{}`)
+	v := dialRaw(t, hs.URL, info.ID, "json")
+	data := []byte{0xff, 0xd8, 0x01, 0x02, 0x03, 0xff, 0xd9}
+	f.push("Page.screencastFrame", castEvent(data, stillMeta()))
+	jsonFrame(t, v, 10*time.Second)
+	for range 3 {
+		f.push("Page.screencastFrame", castEvent(data, stillMeta()))
+	}
+	if n, _ := frameCount(t, v, 300*time.Millisecond); n != 0 {
+		t.Fatalf("%d pictures for identical frames, want none past the first", n)
+	}
+	// One byte of data different: out at once.
+	changed := append([]byte(nil), data...)
+	changed[3] = 0x99
+	f.push("Page.screencastFrame", castEvent(changed, stillMeta()))
+	got := jsonFrame(t, v, time.Second)
+	if got.Data != base64.StdEncoding.EncodeToString(changed) {
+		t.Errorf("the changed picture: %q, want %q", got.Data, base64.StdEncoding.EncodeToString(changed))
+	}
+	// The same data, one metadata field different: out at once too.
+	meta := stillMeta()
+	meta["offsetTop"] = 4
+	f.push("Page.screencastFrame", castEvent(data, meta))
+	got = jsonFrame(t, v, time.Second)
+	if got.Data != base64.StdEncoding.EncodeToString(data) {
+		t.Errorf("the metadata change's picture: %q, want %q", got.Data, base64.StdEncoding.EncodeToString(data))
+	}
+	if m, _ := json.Marshal(got.Meta); !strings.Contains(string(m), `"offsetTop":4`) {
+		t.Errorf("the metadata change: %s", m)
+	}
+	// The gate re-arms on what it accepted: the picture now held is the
+	// last changed one, and identical frames to it are dropped again.
+	f.push("Page.screencastFrame", castEvent(data, meta))
+	f.push("Page.screencastFrame", castEvent(data, meta))
+	if n, _ := frameCount(t, v, 300*time.Millisecond); n != 0 {
+		t.Errorf("%d more pictures for frames identical to the last accepted one", n)
+	}
+	waitUntil(t, "an ack for every frame", func() bool { return f.acksSoFar() >= 7 })
+	w := s.browsers.window(info.ID)
+	w.mu.Lock()
+	seq := w.frameSeq
+	w.mu.Unlock()
+	if seq != 3 {
+		t.Errorf("frameSeq %d, want 3: the first picture and the two changes", seq)
+	}
+}

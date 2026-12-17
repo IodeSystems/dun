@@ -2665,9 +2665,13 @@ design's first way, CDP; the proxied iframe is not built.
     empty: release it).
   - The page goes as the screencast or as video ("The transport" below)
     while a desk watches, at the size of the tile that last said its size
-    (others show it scaled to fit). The screencast goes at the pace of the
-    slowest desk: frames are acked once every desk has sent the newest,
-    and a frame a desk has not sent yet is replaced by the next.
+    (others show it scaled to fit). A frame that is identical — every
+    byte of the JPEG and every field of the metadata — to the last
+    accepted one is dropped and acked at once, so a still page sends no
+    picture; any difference goes out at once, with no coalescing and no
+    tolerance. The screencast goes at the pace of the slowest desk:
+    frames are acked once every desk has sent the newest, and a frame a
+    desk has not sent yet is replaced by the next.
   - Input and navigation reach the page only while the person drives: in
     a person's own window always; in a session's, after **Take over**,
     until **Give back**. Only http, https and about:blank load (not
@@ -2956,7 +2960,11 @@ carries a password the person typed, as far as the page can be read:
   string). A video chunk: `2`, flags (1: a keyframe), an f64 timestamp
   (µs), the chunk. The desk shows the JPEG in its `img` from a blob URL,
   and the video on a canvas.
-- **Adaptive screencast**: JPEG quality 60 while the page moves; when
+- **Adaptive screencast**: a frame identical to the last accepted one
+  (same JPEG bytes, same metadata) is dropped and acked at once — a
+  still page sends no picture; any difference goes out at once, with no
+  coalescing and no pixel tolerance (`castDupes` counts the drops).
+  JPEG quality 60 while the page moves; when
   frames queue (three dropped within a second, or a desk taking over
   150 ms to send one) it restarts at 35 until the next motion. ~300 ms
   after the last frame a sharp frame (a screenshot at 85) replaces it
