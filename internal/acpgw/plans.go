@@ -123,6 +123,9 @@ type askRow struct {
 	// NoFork: the ask has no discussion, and why (an owner that is not
 	// dun: its conversation is not dun's to fork).
 	NoFork string `json:"noFork,omitempty"`
+	// Budget: the plan's spend reached its budget and its owner is paused
+	// (dund's own ask): the desk's notifications call it a budget pause.
+	Budget bool `json:"budget,omitempty"`
 }
 
 // noForkWhy is why a gateway owner's ask has no discussion.
@@ -236,7 +239,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		askSeen[a.ID] = true
 		row := askRow{ID: a.ID, Session: a.Session, Step: a.Step, StepTitle: a.StepTitle, Goal: a.Goal, Kind: a.Kind,
 			Question: a.Question, Recommend: a.Recommend, Doc: a.Doc, DocText: a.DocText, DocFormat: a.DocFormat, Picks: a.Picks, At: a.At,
-			Why: a.Why, Rev: a.Rev, Original: a.Original, OriginalPicks: a.OriginalPicks, Work: a.Work}
+			Why: a.Why, Rev: a.Rev, Original: a.Original, OriginalPicks: a.OriginalPicks, Work: a.Work, Budget: a.Budget}
 		if a.Fork != "" {
 			f := open(a.Fork, "", a.Work)
 			row.Fork = &f

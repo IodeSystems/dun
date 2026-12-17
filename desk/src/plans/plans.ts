@@ -120,6 +120,8 @@ export interface PlanAsk extends PlanSession {
   work?: string;
   /** The ask has no discussion, and why (its owner is not dun: dun-acp hosts it). */
   noFork?: string;
+  /** dund's own ask: the plan's spend reached its budget and its owner is paused (notify.ts: a budget pause). */
+  budget?: boolean;
 }
 
 /** An answer as POST /plans/answer takes it. */
@@ -221,6 +223,7 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
   if (a.rev > 0 && Array.isArray(r.originalPicks)) a.originalPicks = strs(r.originalPicks);
   const f = toSession(r.fork);
   if (f) a.fork = f;
+  if (r.budget === true) a.budget = true;
   if (r.docFormat === "markdown" || r.docFormat === "text") a.docFormat = r.docFormat;
   const o = toSession(r.origin);
   if (o) a.origin = o;
@@ -392,6 +395,15 @@ export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanA
   }, [names]);
   return v;
 }
+
+/** The plans and asks now, outside React (notify.ts, pwa.ts). */
+export const plansNow = () => snap;
+
+/** Calls f after every change of the plans or asks; returns the unsubscribe. */
+export const onPlans = (f: () => void) => subscribe(f);
+
+/** Whether host's plans and asks have been read (so an ask not among them is not open). */
+export const plansLoaded = (host: string) => host in asks;
 
 /** What is known now, without reading again (a window that only shows it). */
 export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[] } {

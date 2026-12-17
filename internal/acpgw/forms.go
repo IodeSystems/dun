@@ -42,6 +42,9 @@ func (a *Agent) ask(r *inReq) {
 		if a.sideKick != nil && r.sid != "" {
 			a.sideKick(r.sid) // waiting on the person (sidebar.go)
 		}
+		if a.askKick != nil && r.sid != "" {
+			a.askKick() // a push, if a device wants them (push.go)
+		}
 	}
 	var to []peer
 	if s := a.sessions[r.sid]; s != nil {

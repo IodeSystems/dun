@@ -6437,6 +6437,9 @@ app".
   `/assets/*` (hashed, cache first) and the navigation (network first,
   the cached shell only when offline), pass everything else through
   without `respondWith`, and keep `version.ts`'s check.
+  (2026-12-17: a service worker exists now, for Web Push only, with no
+  fetch handler and at scopes no page is at: "Desk notifications" below.
+  Everything above about the app still holds.)
 - **Relative ids in the manifest, absolute links in index.html.** `id`,
   `start_url` and `scope` are `"./"`, resolved against the manifest's
   URL, so the same file serves a gateway and app.dun, and each origin is
@@ -9091,3 +9094,56 @@ whole of it.
   plansvc would need for a full diff check.
 - **Built in, off by default**, like poly-lsp and raglit: a fixed
   `session` instance (it checks its session's plan file).
+
+## Desk notifications: Web Push with self-made VAPID keys, a push-only worker (Carl 2026-12-17)
+
+aw4 i_1ma15smpf3dcs4z8ee8smn (its push.md). Carl: "The work for level 2,
+don't we need vapid keys and some extensive setup and pay dev account? Or
+is it really that easy?" The answer: it is that easy. VAPID keys are a
+P-256 key pair the sender makes itself; a browser's subscription is made
+with the public key and names its push service's endpoint, and a push is
+an HTTPS POST to that endpoint signed with the private key. No push
+service takes an account or a registration for it: not Google's (FCM,
+for Chrome), not Mozilla's, and not Apple's, where Safari 16+ uses
+standard Web Push with no Apple Developer membership (that is for native
+APNs). The one condition is iOS's: only an installed (Home Screen) web
+app may subscribe. Carl: "Yep, go". What was built is in docs/dun-acp.md
+"Notifications".
+
+- **Keys in each gateway's home, made on first use** (`push.key`, 0600,
+  as `host.key`). Each host is its own sender; nothing is shared or
+  central, so the relay and app.dun hold no key and see no push.
+- **The service worker exists now, for push only.** A push is delivered
+  to a service worker, so there is no Web Push without one; that is the
+  reason, and the only one. It has no fetch handler and no cache, so the
+  reasons there was none ("the desk installs as an app" above) still
+  hold: no request of the desk's passes through it, and no older shell
+  can be served from a cache. It is registered at `/push/<host>/`, a
+  scope no page is at, so it controls no page either. It is registered
+  only when the person turns notifications on.
+- **One registration per host.** A subscription is bound to the one
+  key it was made with, and a registration holds one subscription; the
+  hosts' keys differ. A registration per host keeps every host its own
+  sender (the other choice, the desk's own gateway pushing for all the
+  hosts, would need it to watch every other host). The worker file is
+  one: the origin's `/sw.js`, which every origin the desk is served from
+  has (a gateway's `serveDesk`, the hostless app's `DeskHandler`).
+- **Counts and kinds, titles opt-in.** A push service sees timing and
+  size only (the payload is encrypted to the device), but a lock screen
+  shows the notification; so it says "2 asks, 1 budget pause" unless the
+  person turns Show titles on.
+- **Once per item, across windows and restarts**: the gateway keeps what
+  it sent (`push/seen.json`); the desk keeps what it showed in
+  localStorage under a Web Lock, and tags each notification with its
+  item's key, so the push's and the desk's are one. A host this device
+  is subscribed on is left to its pushes.
+- **Implemented, not github.com/SherClockHolmes/webpush-go.** The
+  standard library has ECDH, ECDSA, HKDF and AES-GCM; the sender is
+  about 200 lines (`internal/webpush`), tested against RFC 8291's
+  Appendix A and an httptest push service that decrypts with the
+  subscription's key. The library's last release (v1.4.0) is from early
+  2025, and it would bring golang-jwt in as a direct dependency.
+- **Polled, with one kick.** dund's asks come only by asking it, so the
+  gateway reads what waits every 10 s while a device is subscribed; a
+  permission asked kicks a read at once (`Agent.askKick`). No hook in
+  plansvc or tasksvc.

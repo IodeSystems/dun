@@ -23,6 +23,7 @@ import { CommandBlock, openHost } from "./hoststatus";
 import { repairLines } from "./status";
 import { KeyboardSettings } from "../keymap/KeysUI";
 import { SideBarSettings } from "../nav/SideBarSettings";
+import { NotifySettings } from "../nav/NotifySettings";
 import "./relay.css";
 import "../tiles/hostwin.css";
 import { sendErrors, setSendErrors } from "../debug/reports";
@@ -726,6 +727,7 @@ function SystemInfo({ close, redeem }: { close: () => void; redeem?: boolean }) 
       </p>
       <KeyboardSettings />
       <SideBarSettings />
+      <NotifySettings />
       <Buttons>
         <button onClick={() => app.dropAll()} title="Drop every connection to the hosts; sessions resume on the new ones">
           Reconnect

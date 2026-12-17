@@ -834,11 +834,13 @@ func TestDeskAppFiles(t *testing.T) {
 		"index.html":           {Data: []byte("<desk>")},
 		"manifest.webmanifest": {Data: []byte(`{"name":"dun"}`)},
 		"icon-192.png":         {Data: []byte("\x89PNG\r\n\x1a\n")},
+		"sw.js":                {Data: []byte("self.onpush=0")},
 	}
 	for _, c := range []struct{ path, typ, cache, body string }{
 		{"/manifest.webmanifest", "application/manifest+json", "no-cache", `{"name":"dun"}`},
 		{"/icon-192.png", "image/png", "", "\x89PNG\r\n\x1a\n"},
 		{"/", "text/html; charset=utf-8", "no-cache", "<desk>"},
+		{"/sw.js", "text/javascript; charset=utf-8", "no-cache", "self.onpush=0"},
 	} {
 		r, err := http.Get(hs.URL + c.path)
 		if err != nil {

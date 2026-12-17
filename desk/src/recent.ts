@@ -380,6 +380,12 @@ export function loggedNow(): Record<string, Logged[]> {
   return logged;
 }
 
+/** Calls f after every change of the logged rows; returns the unsubscribe. */
+export function onLogged(f: () => void): () => void {
+  subs.add(f);
+  return () => subs.delete(f);
+}
+
 /** Marks a host's row of a session at once (Close…: archived), ahead of the host's next list. */
 export function patchLogged(host: string, agent: string, sessionId: string, patch: Partial<Logged>) {
   const l = logged[host];

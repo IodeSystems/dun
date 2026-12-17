@@ -11,6 +11,7 @@ import * as hostless from "./relay/app";
 import { startBack } from "./back";
 import { startPopouts } from "./popout";
 import { startApp } from "./pwa";
+import { startNotify } from "./notify";
 import { Prof } from "./debug/prof";
 import { ROOT, rec } from "./debug/recorder";
 import { Boundary } from "./debug/Boundary";
@@ -63,6 +64,7 @@ store.subscribe(() => {
 startBack();
 startPopouts();
 startApp();
+startNotify();
 
 // The debug panel's context, the hostless tunnels' states, pop-outs of the
 // panel, and uncaught errors to the tracker where the server has one (debug/).

@@ -7,18 +7,24 @@
 //     where it has one (Chrome, Edge: beforeinstallprompt), a one-line hint
 //     where it has none (Safari on macOS: File → Add to Dock; iOS: Share →
 //     Add to Home Screen), nothing once it runs installed;
-//   - the app's badge: the count of sessions waiting on the person (an ask,
-//     a permission), cleared at none, where the browser has the Badging API;
+//   - the app's badge: the sessions waiting on the person (a permission, a
+//     form) plus the open plan asks, a session counted once when its ask is
+//     why it waits (notify.ts badgeCount), cleared at none, where the
+//     browser has the Badging API;
 //   - each window's title: the focused window (a session by its title), so
 //     the Dock's and the window switcher's lists say which is which.
 //
-// No service worker: no browser needs one to install the desk now, and the
-// desk does nothing offline (docs/decisions.md).
+// The service worker (public/sw.js) is push only, registered by notify.ts
+// when the person turns notifications on: no browser needs one to install
+// the desk, and the desk does nothing offline (docs/decisions.md).
 
 import { focusedOf } from "./phone/model";
 import { winTitle } from "./hosts";
 import { status, type Session } from "./session";
 import * as store from "./store";
+import { badgeCount, waitingSessions } from "./notify";
+import { onPlans, plansNow } from "./plans/plans";
+import { loggedNow, onLogged } from "./recent";
 
 /** How many sessions wait on the person: the app badge's count. */
 export function waitingCount(sessions: Record<string, Session>): number {
@@ -176,12 +182,14 @@ export function startApp() {
     // The badge is the app's, one for all its windows: the desk sets it, a
     // pop-out (one session of the desk's) leaves it alone.
     if (!st.popout) {
-      const n = waitingCount(st.sessions);
+      const n = badgeCount(plansNow().asks, waitingSessions(st.sessions, loggedNow()));
       if (n !== badge) setBadge((badge = n));
     }
     const t = pageTitle(st);
     if (t !== title) document.title = title = t;
   };
   store.subscribe(sync);
+  onPlans(sync);
+  onLogged(sync);
   sync();
 }
