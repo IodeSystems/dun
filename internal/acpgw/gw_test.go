@@ -270,6 +270,9 @@ func fakeAgent() {
 					"options": []any{map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"}}}})
 			case "exit":
 				os.Exit(3)
+			case "childnote": // a sub-agent's view, as dun's bridge says it (internal/acp/childview.go)
+				send(map[string]any{"method": "_dun/agent", "params": map[string]any{"sessionId": p.SessionID, "agent": 2, "updates": []any{}}})
+				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 			case "commands":
 				// Slash commands, as an agent publishes them (usually right after session/new).
 				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID,

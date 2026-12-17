@@ -20,6 +20,8 @@ import { gwFetch } from "./net";
 import * as timings from "./debug/timings";
 import * as hostless from "./relay/app";
 import { reasonLabel, type Archived, type Reason } from "./close/close";
+import * as child from "./agents/child";
+import { plansNow } from "./plans/plans";
 
 export type { AgentInfo, HostInfo } from "./hosts";
 
@@ -36,6 +38,7 @@ export type Win =
   | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, the Outbox, or one plan (one window per desk)
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
+  | { id: string; kind: "agent"; host: string; agent: string; sessionId: string; cwd: string; child: number } // agents/ChildTile.tsx: sub-agent child of the owner session sessionId
   | { id: string; kind: "editor"; host: string; path: string; peek?: boolean } // editor/; peek: opened from the conversation, Back closes it (phone/actions.ts goBack)
   | { id: string; kind: "files"; host: string; root: string; path: string; peek?: boolean } // tiles/FilesTile.tsx; peek as above
   | { id: string; kind: "terminal"; host: string; cwd: string; shell?: string; title?: string } // term/: shell is the gateway's id once started; title, what the shell names itself (OSC 0/2)
@@ -619,7 +622,7 @@ function attach(key: string, first = false) {
 /** Attaches the detached sessions a window on the desk shows, ahead of the others. */
 function attachShown() {
   for (const w of Object.values(state.wins)) {
-    if (w.kind !== "session") continue;
+    if (w.kind !== "session" && w.kind !== "agent") continue; // a sub-agent's window needs its owner session
     const key = sessionKey(w.host, w.agent, w.sessionId);
     if (state.sessions[key]?.detached && !loading.has(key) && wm.leafOf(state.layout, w.id)) attach(key, true);
   }
@@ -632,6 +635,7 @@ function onNotify(host: string, agent: string, method: string, p: any) {
   timings.note(host, agent, method, p); // the debug panel's Timings (debug/)
   if (method === "_dunacp/browser") return onBrowserNote(host, agent, p); // the agent used its browser
   const key = sessionKey(host, agent, p.sessionId);
+  if (method === "_dun/agent") return child.onNote(key, p); // a sub-agent's view: live only (agents/child.ts)
   // A replay (session/load) is folded in at once when it is answered.
   const replay = replays.get(key);
   if (replay) {
@@ -1432,6 +1436,87 @@ export const openAsks = (how: wm.How = "new") => openPlans("asks", how);
 
 /** The Outbox: what the plans would publish as the person, waiting on approval. */
 export const openOutbox = (how: wm.How = "new") => openPlans("outbox", how);
+
+// ---- a sub-agent's chat (agents/child.ts, agents/ChildTile.tsx)
+
+/**
+ * The id openAgent takes for a sub-agent: an owner session's dund id, or
+ * "<dund id>#<n>" for child n of it (a plan step's owner "child n").
+ */
+export function agentId(session: string, owner?: string): string {
+  const m = /^child (\d+)$/.exec(owner?.trim() ?? "");
+  return m ? `${session}#${m[1]}` : session;
+}
+
+/** Where a dund session is on host, as the desk opens it: a plan's owner or originator it lists, else a session it holds by that id. */
+function agentSession(host: string, id: string): { agent: string; sessionId: string; cwd: string } | undefined {
+  for (const p of plansNow().plans) {
+    if (p.host !== host) continue;
+    if (p.session === id) return p;
+    if (p.spawnedBy === id && p.origin) return p.origin;
+  }
+  const s = Object.values(state.sessions).find((x) => x.host === host && x.id === id);
+  return s && { agent: s.agent, sessionId: s.id, cwd: s.cwd };
+}
+
+/**
+ * Opens a sub-agent's chat (Carl 2026-12-17: a tracked step's click lands in
+ * the chat of whoever works it): id is agentId's, an owner session's or one
+ * of its children's. A tab on the phone, a window on the desktop. An owner
+ * opens as openPlanSession opens it; a child opens its own window, its
+ * owner session held for it. False when the desk does not know the session.
+ */
+export function openAgent(host: string, id: string): boolean {
+  const i = id.lastIndexOf("#");
+  const n = i > 0 ? Number(id.slice(i + 1)) : 0;
+  const sid = i > 0 && n > 0 ? id.slice(0, i) : id;
+  const s = agentSession(host, sid);
+  if (!s) {
+    toast("That session is not on this desk's hosts.");
+    return false;
+  }
+  const how: wm.How = state.phone ? "tab" : "new";
+  if (!(n > 0)) {
+    resumeSession(host, s.agent, s.sessionId, s.cwd, how);
+    return true;
+  }
+  openChild(host, s, n, how);
+  return true;
+}
+
+/** Opens child n of the owner session s: its window, else a new one. */
+export function openChild(host: string, s: { agent: string; sessionId: string; cwd: string }, n: number, how: wm.How = state.phone ? "tab" : "new") {
+  holdOwner(host, s.agent, s.sessionId, s.cwd);
+  const id = "agent:" + child.childKey(sessionKey(host, s.agent, s.sessionId), n);
+  if (state.wins[id] && wm.leafOf(state.layout, id)) {
+    layout((l) => wm.activate(l, id));
+    return;
+  }
+  const w: Win = { id, kind: "agent", host, agent: s.agent, sessionId: s.sessionId, cwd: s.cwd, child: n };
+  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+}
+
+/** Holds a sub-agent's owner session, attached: loaded when the desk does not hold it, attached when it is held detached. Its key. */
+export function holdOwner(host: string, agent: string, sessionId: string, cwd: string): string {
+  const key = attachSession(host, agent, sessionId, cwd);
+  if (state.sessions[key]?.detached) attach(key, true);
+  return key;
+}
+
+/** Asks the owner session ownerKey's agent for a child's view, its end, or a message to it (internal/acp/childview.go). */
+export async function childRequest(ownerKey: string, method: "_dun/agent/view" | "_dun/agent/leave" | "_dun/agent/tell", n: number, text?: string): Promise<boolean> {
+  const s = state.sessions[ownerKey];
+  if (!s) return false;
+  const c = conn(s.host, s.agent);
+  if (c.state !== "open") return false;
+  try {
+    await c.request(method, { sessionId: s.id, agent: n, ...(text !== undefined ? { text } : {}) });
+    return true;
+  } catch (e) {
+    if (method !== "_dun/agent/leave") toast(`Could not reach the sub-agent: ${(e as Error).message}`);
+    return false;
+  }
+}
 
 /** One plan: its steps, its owner and originator, its open asks. */
 export const openPlan = (host: string, session: string, how: wm.How = "new") => openPlans({ host, session }, how);

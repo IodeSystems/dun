@@ -66,11 +66,14 @@ var textKeys = []string{"text", "message", "content", "prompt", "steering", "inp
 var _ sdk.ExtensionMethodHandler = (*Agent)(nil)
 
 // HandleExtensionMethod answers the extension requests dun knows:
-// _session/steering and _session/unsteer, and _dun/session/delete
-// (deleteempty.go).
+// _session/steering and _session/unsteer, _dun/session/delete
+// (deleteempty.go), and a sub-agent's view (childview.go).
 func (a *Agent) HandleExtensionMethod(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	if method == methodDeleteEmpty {
 		return a.deleteEmpty(ctx, params)
+	}
+	if isAgentMethod(method) {
+		return a.agentRequest(ctx, method, params)
 	}
 	if method != methodSteering && method != methodUnsteer {
 		return nil, sdk.NewMethodNotFound(method)

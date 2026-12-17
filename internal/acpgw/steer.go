@@ -31,6 +31,11 @@ const (
 	// message (internal/acp/steer.go): {sessionId, id?, text, state:
 	// delivered|withdrawn|done, callId?, stopReason?}.
 	noteSteering = "_dun/steering"
+	// noteAgentView is dun's events of a sub-agent a desk views
+	// (internal/acp/childview.go): sent to the session's desks, not logged,
+	// since a replay of the owner's session is the owner's conversation and
+	// a view asks for the child's history itself.
+	noteAgentView = "_dun/agent"
 	// steerIDKey is where in the request's _meta the desk puts its id.
 	steerIDKey = "dun/steeringId"
 )

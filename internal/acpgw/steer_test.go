@@ -213,3 +213,29 @@ func TestSteeringBlocks(t *testing.T) {
 		t.Errorf("steeringID %q", id)
 	}
 }
+
+// dun's view of a sub-agent (_dun/agent) goes to every desk of the session
+// and is never logged: a replay is the owner's conversation, and a view
+// asks for the child's history itself.
+func TestAgentViewNotLogged(t *testing.T) {
+	home := t.TempDir()
+	h := newHomeServer(t, home, nil)
+	d1, d2 := dial(t, h.hs), dial(t, h.hs)
+	d1.init()
+	d2.init()
+	sid := d1.newSession()
+	d2.load(sid, "/tmp")
+	d1.request("session/prompt", prompt(sid, "childnote"))
+	d2.until("the child's note", isMethod(noteAgentView))
+	d2.until("the turn's end", isMethod(notePromptDone))
+	d3 := dial(t, h.hs)
+	d3.init()
+	if _, replay := d3.load(sid, "/tmp"); strings.Contains(summary(replay), noteAgentView) {
+		t.Fatalf("replayed: %s", summary(replay))
+	}
+	for _, l := range logLines(t, home, sid) {
+		if strings.Contains(l, noteAgentView) {
+			t.Fatalf("logged: %s", l)
+		}
+	}
+}

@@ -203,6 +203,7 @@ export function winTitle(w: Win | undefined, self: string, sessions?: Record<str
   if (w.kind === "plans") return plansWinTitle(w.view);
   if (w.kind === "debug") return "Debug";
   if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd });
+  if (w.kind === "agent") return `${folderName(w.cwd) || "session"}: sub-agent ${w.child}`;
   const at = w.host && w.host !== self ? ` @ ${w.host}` : "";
   if (w.kind === "editor") return base(w.path) + at;
   if (w.kind === "terminal") return "Terminal: " + (w.title || base(w.cwd) || "/") + at;

@@ -1,0 +1,4 @@
+/* A sub-agent's chat (ChildTile.tsx): one quiet title line above its log. */
+.childHead { margin: 0; padding: var(--sp-2) var(--sp-4) 0; color: var(--muted); font-size: var(--fs-small, 13px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.childHead .childN { color: var(--text); }
+.cBarBare { display: flex; justify-content: flex-end; }
