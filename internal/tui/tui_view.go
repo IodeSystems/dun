@@ -456,8 +456,15 @@ func (m tuiModel) headView() string {
 	if m.branch != "" {
 		head += StDim.Render(" ⎇ " + m.branch)
 	}
+	sep := " · "
 	if m.model != "" && m.url != "" && !m.splashModelShown() {
 		head += StDim.Render(" · " + m.model)
+		sep = ", "
+	}
+	// What the gateway said answered the last turn, when it is not the
+	// model: only when it fits, the head being one row.
+	if a := StDim.Render(sep + "answered by " + m.answeredBy); m.answeredBy != "" && ansi.StringWidth(head+a) <= m.w {
+		head += a
 	}
 	if n := m.liveAgents(); n > 0 {
 		head += stNote.Render("  · " + textfmt.Plural(n, "agent"))

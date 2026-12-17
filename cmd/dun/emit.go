@@ -111,7 +111,7 @@ func turnStatsProto(h *harness.Harness) *proto.TurnStats {
 		Prompt: t.Prompt, Cached: t.Cached, CacheWrite: t.CacheWrite, Completion: t.Completion,
 		Timed: t.Timed, PromptN: t.PromptN, PromptMS: t.PromptMS, GenN: t.GenN, GenMS: t.GenMS,
 		Cost: t.Cost, Currency: t.Currency, Costed: t.Costed, Mixed: t.Mixed, SubAgents: t.SubAgents,
-		PrefillTPS: speed, PrefillRounds: n}
+		PrefillTPS: speed, PrefillRounds: n, AnsweredBy: t.AnsweredBy}
 }
 
 // monthUsage is the stats ledger's main rounds since the start of now's

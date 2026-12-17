@@ -20,6 +20,11 @@ import (
 //     cumulative spend and is left out when unknown;
 //   - the prompt response's usage: the turn's totals, sent with the stop
 //     reason of the turn's end (an unstable ACP field).
+//
+// A usage_update's _meta.dun.answeredBy is the model the gateway said
+// answered the last turn when it is not the one dun asked for
+// (turn_stats.answered_by): state, on every usage_update while it holds,
+// absent once a turn is answered as asked.
 
 // usageState is what the session knows of its usage: the last window and
 // context, the cost, and the turn's totals so far.
@@ -27,7 +32,9 @@ type usageState struct {
 	size, used int64
 	cost       *sdk.Cost
 	turn       *sdk.Usage // the finished turn's totals; nil until its usage event
+	answered   string     // what answered the last turn, when not the model asked for
 	sent       sdk.SessionUsageUpdate
+	sentAns    string // answered as last sent
 }
 
 // usageCost is the session's spend as an ACP cost: nil when dun has none, or
@@ -107,6 +114,14 @@ func (s *session) setContext(u *proto.Usage) {
 	if u.Spend != nil {
 		s.usage.cost = usageCost(u.Spend)
 	}
+	if t := u.TurnStats; t != nil && t.Rounds > 0 {
+		s.usage.answered = t.AnsweredBy
+	}
+}
+
+// answeredMeta is a usage_update's _meta.dun: what answered the last turn.
+type answeredMeta struct {
+	AnsweredBy string `json:"answeredBy"`
 }
 
 // onUsage: the turn's accounting. Sends the context and cost, and keeps the
@@ -161,9 +176,13 @@ func (s *session) loadUsage(u *proto.Usage, send bool) {
 func (s *session) sendUsage() {
 	s.mu.Lock()
 	u := sdk.SessionUsageUpdate{Size: s.usage.size, Used: s.usage.used, Cost: s.usage.cost}
-	skip := u.Size == 0 || sameUsage(u, s.usage.sent)
+	if a := s.usage.answered; a != "" {
+		b, _ := json.Marshal(answeredMeta{AnsweredBy: a})
+		u.Meta = sdk.Meta{"dun": json.RawMessage(b)}
+	}
+	skip := u.Size == 0 || sameUsage(u, s.usage.sent) && s.usage.answered == s.usage.sentAns
 	if !skip {
-		s.usage.sent = u
+		s.usage.sent, s.usage.sentAns = u, s.usage.answered
 	}
 	s.mu.Unlock()
 	if !skip {

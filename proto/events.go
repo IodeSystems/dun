@@ -325,6 +325,12 @@ type TurnStats struct {
 
 	PrefillTPS    float64 `json:"prefill_tps,omitempty"`
 	PrefillRounds int     `json:"prefill_rounds,omitempty"`
+
+	// AnsweredBy is the model that answered the turn when it is not the one
+	// dun asked for: what the gateway said served it (X-Corrallm-Served,
+	// through agentkit), compared past the provider prefix and case. Empty
+	// when the turn was answered as asked, or nothing said.
+	AnsweredBy string `json:"answered_by,omitempty"`
 }
 
 // Spend is what the gateway reported about money and limits: the session's

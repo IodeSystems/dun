@@ -693,6 +693,9 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 	case "commands":
 		m.engineCmds = engineCmdsFromEvent(ev)
 	case "settings":
+		if str(ev["model"]) != m.model || str(ev["url"]) != m.url {
+			m.answeredBy = "" // another model: what answered the last one is not its
+		}
 		m.model, m.url = str(ev["model"]), str(ev["url"])
 		if c, ok := ev["context"].(map[string]any); ok {
 			m.ctxSettings = c
@@ -761,6 +764,9 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 		m.ctxStats.readCache(ev)
 		m.ctxStats.readSpend(ev)
 		m.noteTurnStats(ev)
+		if ts, ok := turnStatsOf(ev); ok {
+			m.answeredBy = str(ts["answered_by"])
+		}
 		if v := evNum(ev["forced_calls"]); v > 0 {
 			m.ctxStats.forcedToolCalls = int(v)
 		}

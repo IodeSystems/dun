@@ -39,6 +39,9 @@ func turnStatsLine(ts map[string]any, background bool) string {
 		head = "then on its own"
 	}
 	head += " · " + textfmt.Plural(rounds, "round") + " · " + numfmt.Secs(wall)
+	if a := str(ts["answered_by"]); a != "" {
+		head += " · answered by " + a
+	}
 	timeRow := ": model " + numfmt.Secs(model)
 	if timed := int(n("timed")); timed > 0 && timed == rounds {
 		pn, pms, gn, gms := n("prompt_n"), n("prompt_ms"), n("gen_n"), n("gen_ms")

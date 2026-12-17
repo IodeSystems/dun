@@ -337,6 +337,12 @@ type tuiModel struct {
 	paletteSel  int            // highlighted row in the "/" command palette
 	model, url  string         // this session's LLM settings (for /config)
 	keySet      bool           // whether an API key is configured
+
+	// answeredBy is the model the gateway said answered the last turn when
+	// it is not model (turn_stats.answered_by): the head shows it beside
+	// model while it holds, so it is said once, not on every turn.
+	answeredBy string
+
 	// First run (onboarding.go): a message sent before any login is held,
 	// not sent, and comes back in the composer once a model is picked;
 	// switchNote is the line the restart after a pick confirms it with;

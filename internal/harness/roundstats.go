@@ -50,6 +50,9 @@ type RoundStat struct {
 	// Served is the model the response body named (llm.Usage.Model), when it
 	// is not Model: an alias resolved, or a fallback.
 	Served string `json:"served,omitempty"`
+	// Answered is the model the gateway said answered, when it is not Model
+	// (answeredBy). Main rounds only.
+	Answered string `json:"answered,omitempty"`
 	// Finish and NativeFinish are the round's finish_reason and OpenRouter's
 	// native_finish_reason, verbatim.
 	Finish       string `json:"finish,omitempty"`
@@ -142,6 +145,58 @@ type TurnStats struct {
 	Mixed    bool    `json:"mixed,omitempty"`  // costs in more than one currency
 
 	SubAgents int `json:"sub_agents,omitempty"` // started during the turn
+
+	// AnsweredBy is the model that answered the turn's main rounds when it
+	// is not the one dun asked for (answeredBy): a gateway's failover or
+	// narrowing, e.g. a corrallm lane served by another member. The last
+	// such round's; empty when every round was answered as asked.
+	AnsweredBy string `json:"answered_by,omitempty"`
+}
+
+// answeredBy is the model that answered u when it is not asked, the model
+// dun sent; "" when it is asked or unknown. What answered is the gateway's
+// word: llm.Route.Served (X-Corrallm-Served, or its late SSE comment on a
+// stream that waited) and else agentkit's ServedModel when it is not the
+// body's model. The body's model alone is never taken: an OpenAI-shape body
+// names the backend's own name for itself, and /v1/messages echoes the
+// lane asked for, so either would say "answered by" for nothing.
+//
+// The names are compared without the provider prefix and case
+// (anthropic/claude-sonnet-4.5 is claude-sonnet-4.5), and a dated snapshot
+// of the asked name (claude-sonnet-4-5-20250929) is the asked name.
+func answeredBy(asked string, u llm.Usage) string {
+	served := ""
+	if u.Route != nil {
+		served = strings.TrimSpace(u.Route.Served)
+	}
+	if served == "" && u.ServedModel != u.Model {
+		served = strings.TrimSpace(u.ServedModel)
+	}
+	if served == "" || sameModel(asked, served) {
+		return ""
+	}
+	if u.Route != nil && u.Route.RequestedModel != "" && sameModel(u.Route.RequestedModel, served) {
+		return "" // an alias dun's client resolved (opus-latest → the id it sent)
+	}
+	return served
+}
+
+// sameModel says served names the model asked names: equal past a provider
+// prefix and case, or asked's dated snapshot (asked-20250929, asked-2024-08-06).
+func sameModel(asked, served string) bool {
+	norm := func(s string) string {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if i := strings.LastIndexByte(s, '/'); i >= 0 {
+			s = s[i+1:]
+		}
+		return s
+	}
+	a, s := norm(asked), norm(served)
+	if a == "" || a == s {
+		return true
+	}
+	rest, ok := strings.CutPrefix(s, a+"-")
+	return ok && rest != "" && strings.Trim(rest, "0123456789-") == "" && strings.ContainsAny(rest, "0123456789")
 }
 
 // ShrinkEvent is one line in the rounds ledger: a main round whose prompt
@@ -259,6 +314,9 @@ func (h *Harness) noteRound(src spendmeter.Source, u llm.Usage) {
 	if u.Model != "" && u.Model != src.Model {
 		r.Served = u.Model
 	}
+	if role == spendmeter.RoleMain {
+		r.Answered = answeredBy(src.Model, u)
+	}
 	if t := u.Timings; t != nil {
 		r.PromptN, r.PromptMS, r.GenN, r.GenMS = t.PromptN, t.PromptMS, t.PredictedN, t.PredictedMS
 	}
@@ -361,6 +419,9 @@ func (rs *roundStats) add(r RoundStat) {
 	t.Cached += r.Cached
 	t.CacheWrite += r.CacheWrite
 	t.Completion += r.Completion
+	if r.Answered != "" {
+		t.AnsweredBy = r.Answered
+	}
 	if r.PromptMS > 0 || r.GenMS > 0 {
 		t.Timed++
 		t.PromptN += r.PromptN

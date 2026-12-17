@@ -59,3 +59,45 @@ func TestTurnStats_OnTheMessage(t *testing.T) {
 		t.Error("no turn_stats is no stats")
 	}
 }
+
+// What the gateway said answered a turn, when it is not the model asked
+// for, shows in the head beside the model while it holds (once, not per
+// turn), and in the turn's stats; a turn answered as asked clears it, and
+// so does another model.
+func TestTurnStats_AnsweredBy(t *testing.T) {
+	m := newTUIModel(&dunProc{stdin: discardWC{}}, "/ws")
+	m.w = 120
+	m.url, m.model = "http://llm/v1", "claude-sonnet"
+	turn := func(answered string) evMsg {
+		ts := map[string]any{"rounds": float64(1), "wall_ms": float64(900), "model_ms": float64(800), "prompt": float64(2000), "completion": float64(40)}
+		if answered != "" {
+			ts["answered_by"] = answered
+		}
+		return evMsg{"type": "usage", "turn_stats": ts}
+	}
+	m = m.feed(turn("local-qwen4-35b-a3b"))
+	if h := stripANSI(m.headView()); h != "dun · ws · claude-sonnet, answered by local-qwen4-35b-a3b" {
+		t.Errorf("head %q", h)
+	}
+	if got := stripANSI(turnStatsLine(map[string]any{"rounds": float64(1), "answered_by": "local-qwen4-35b-a3b"}, false)); !strings.Contains(got, "turn · 1 round · 0ms · answered by local-qwen4-35b-a3b") {
+		t.Errorf("stats line %q", got)
+	}
+	m.w = 30 // a head that would wrap leaves it out
+	if h := stripANSI(m.headView()); strings.Contains(h, "answered") {
+		t.Errorf("narrow head %q", h)
+	}
+	m.w = 120
+	m = m.feed(evMsg{"type": "usage"}) // no turn stats: nothing changes
+	if h := stripANSI(m.headView()); !strings.Contains(h, "answered by") {
+		t.Errorf("a usage with no turn cleared it: %q", h)
+	}
+	m = m.feed(turn(""))
+	if h := stripANSI(m.headView()); h != "dun · ws · claude-sonnet" {
+		t.Errorf("answered as asked, head %q", h)
+	}
+	m = m.feed(turn("local-qwen4-35b-a3b"))
+	m = m.feed(evMsg{"type": "settings", "model": "other", "url": "http://llm/v1"})
+	if h := stripANSI(m.headView()); strings.Contains(h, "answered") {
+		t.Errorf("another model kept it: %q", h)
+	}
+}
