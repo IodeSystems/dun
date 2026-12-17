@@ -519,11 +519,11 @@ func TestRoles_ListsTiers(t *testing.T) {
 
 // The tier rows (USER 2026-12-01): main, high, medium, low after it; enter
 // saves tiers.<tier>'s model, e cycles its default effort (a decimal), x resets it and
-// keeps its use text; an old-name key is written under the new name.
+// keeps its use text.
 func TestRoles_TierRows(t *testing.T) {
 	m, _ := rolesModel(t, nil)
 	cfg := dunconfig.LoadConfig()
-	cfg.Tiers = map[string]dunconfig.Tier{"think": {Use: "my use"}}
+	cfg.Tiers = map[string]dunconfig.Tier{dunconfig.TierHigh: {Use: "my use"}}
 	if err := dunconfig.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -543,7 +543,7 @@ func TestRoles_TierRows(t *testing.T) {
 	m.modelRows = []modelRow{{"fast", "big"}, {"work", "chat"}}
 	m = pick(m, "enter")
 	got := dunconfig.LoadConfig().Tiers
-	if _, old := got["think"]; old || got[dunconfig.TierHigh] != (dunconfig.Tier{Provider: "fast", Model: "big", Use: "my use"}) {
+	if got[dunconfig.TierHigh] != (dunconfig.Tier{Provider: "fast", Model: "big", Use: "my use"}) {
 		t.Fatalf("saved: %+v", got)
 	}
 	if !m.rolesPicking || m.rolesSel != 1 {

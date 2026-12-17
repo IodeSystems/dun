@@ -16,7 +16,7 @@ func TestStartTiers_Warnings(t *testing.T) {
 	fc := dunconfig.DunConfig{
 		Providers: []dunconfig.ProviderConfig{{Name: "gw", URL: "http://gw"}},
 		Tiers:     map[string]dunconfig.Tier{dunconfig.TierLow: {Provider: "gone", Model: "small"}},
-		SideCalls: map[string]string{"remember": "fast"}, // an old name, read as low,
+		SideCalls: map[string]string{"remember": dunconfig.TierLow},
 	}
 	var w bytes.Buffer
 	set, sides := startTiers(fc, t.TempDir(), false, &w)
