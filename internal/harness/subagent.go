@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/iodesystems/dun/internal/bgwork"
 	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
 
@@ -147,6 +148,11 @@ type subAgent struct {
 	// closed: the parent is shutting down. A run cut by that is not the
 	// child's state, so nothing more is saved (saveState).
 	closed bool
+	// runs are its run goroutines (a spawn's, a tell's), to their last
+	// write of its transcript: closeAgents waits for them. done closes
+	// at the run's settle, which a quit (its budget) can make before the
+	// cut turn's last entries are written.
+	runs bgwork.Group
 	// stopWhy is how its last run ended (StopDone, StopStopped, …; childid.go),
 	// "" while it runs: kept in its sidecar, what its parent's restart reads
 	// (restoreAgents). Under mu.
@@ -213,7 +219,10 @@ func (s *subAgent) heartbeat() {
 	s.hb.Run(
 		func() bool {
 			state, _, _, _ := s.snapshot()
-			return state == agentDismissed
+			s.mu.Lock()
+			closed := s.closed // its parent closed (closeAgents): nobody to remind
+			s.mu.Unlock()
+			return state == agentDismissed || closed
 		},
 		func(quiet time.Duration) {
 			state, status, _, _ := s.snapshot()
@@ -1022,7 +1031,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	h.agentsChanged()
 
 	h.ledgerAgent(num, headLine(prompt, 80), "started", "") // the turn ledger (ledger.go)
-	go sa.run(runCtx, prompt+iso.brief()+rulesNotice(child))
+	sa.runs.Go(func() { sa.run(runCtx, prompt+iso.brief()+rulesNotice(child)) })
 	go sa.heartbeat()
 	return sa, nil
 }
@@ -1386,7 +1395,7 @@ func (s *subAgent) tellInput(in UserInput) string {
 	s.saveState()
 	s.parent.agentsChanged()
 
-	go func() {
+	s.runs.Go(func() {
 		res, err := s.work(ctx, h, in)
 		if err != nil {
 			s.setFinal("FAILED: " + err.Error())
@@ -1394,7 +1403,7 @@ func (s *subAgent) tellInput(in UserInput) string {
 			s.setFinal(oneLine(strings.TrimSpace(res.Reply), 2000))
 		}
 		s.settleReporting(agentIdle)
-	}()
+	})
 	return fmt.Sprintf("Told agent #%d. It is working; you will hear when it is done.", s.num)
 }
 
@@ -1737,9 +1746,16 @@ func (h *Harness) closeAgents() {
 		// it settles. Closing without waiting let it write after the caller
 		// returned (a TempDir removed under it). Bounded: a wedged child
 		// must not hang Close.
+		by := time.Now().Add(agentCloseGrace)
 		select {
 		case <-sa.waitCh():
-		case <-time.After(agentCloseGrace):
+		case <-time.After(time.Until(by)):
+		}
+		ran := make(chan struct{})
+		go func() { sa.runs.Close(); close(ran) }()
+		select {
+		case <-ran: // its runs' last writes are in
+		case <-time.After(time.Until(by)):
 		}
 		sa.mu.Lock()
 		child := sa.h

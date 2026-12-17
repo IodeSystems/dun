@@ -119,7 +119,10 @@ func (s *subAgent) budgetCheck() {
 	s.stopWhy = StopBudget
 	s.mu.Unlock()
 	spent := *c.Amount
-	go func() {
+	// In the parent's bg: its Close waits for the stop's writes (the
+	// child's state, its transcript, the parent's notice). Refused, the
+	// parent is closing, and its closeAgents stops the child.
+	s.parent.bg.Go(func() {
 		defer RecoverSide("agent_budget")
 		step := s.step
 		if step != "" {
@@ -132,7 +135,7 @@ func (s *subAgent) budgetCheck() {
 		}
 		s.parent.notifyAndWake(fmt.Sprintf("%s stopped at its budget: %.4g %s spent of %.4g. %s",
 			what, spent, c.Currency, s.budget, out))
-	}()
+	})
 }
 
 // AgentMessage is a message to child n's own session (a hosted child: the
