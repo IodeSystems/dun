@@ -771,9 +771,10 @@ func TestScheduledText(t *testing.T) {
 }
 
 // The model's own gate (dunctl loop gate → loop_ctl carrying a Gate from
-// the asking session): it is recorded against that session's own
-// last-fired loop with gate_by model, and the scheduler's list shows it. A
-// session with no loop is refused, and nothing is recorded.
+// the asking session), on the loop the model set itself (loop_set,
+// dunctl loop set): it is recorded against that session's own last-fired
+// loop with gate_by model, and the scheduler's list shows it. A session
+// with no loop is refused, and nothing is recorded.
 func TestModelGateRecordedAgainstOwnLoop(t *testing.T) {
 	svc, sp, _ := newSvc(t)
 	a, _ := svc.Create(alice, t.TempDir(), nil, "")
@@ -784,7 +785,7 @@ func TestModelGateRecordedAgainstOwnLoop(t *testing.T) {
 	if es := svc.sched.list(alice); len(es) != 0 {
 		t.Errorf("refused and yet recorded: %s", texts(es))
 	}
-	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(-time.Second), Every: 10 * time.Minute, Text: "poll"})
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_set", Every: 10 * time.Minute, Text: "poll"})
 	id := rep.Sched.Entry.ID
 	svc.sched.fireDue()
 	waitRecord(t, sp, "user "+a+": [loop ")
@@ -873,5 +874,88 @@ func TestSchedListIsTheCallersEntries(t *testing.T) {
 	}
 	if l := svc.SchedList(bob); len(l) != 0 {
 		t.Errorf("bob's: %+v, want none", l)
+	}
+}
+
+// TestModelLoopRecordedAgainstSession is the composition test for the
+// model's own loop (dunctl loop set → loop_set): dund records the loop
+// against the asking session with set_by the model's, and it fires as any
+// loop's. A model-set loop never replaces a person's loop — the person's
+// stands beside it — and the model's stop and next work on its own loop.
+func TestModelLoopRecordedAgainstSession(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	// A person's loop, made with /loop: it stands.
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(time.Hour), Every: time.Hour, Text: "the user's poll"})
+	if rep.Error != "" {
+		t.Fatalf("add: %s", rep.Error)
+	}
+	pid := rep.Sched.Entry.ID
+	if rep.Sched.Entry.SetBy != setByPerson {
+		t.Errorf("the person's loop recorded %q", rep.Sched.Entry.SetBy)
+	}
+	// The model sets its own, and it fires as any loop's.
+	rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_set", Every: 10 * time.Minute, Text: "the model's watch", Reason: "following the build"})
+	if rep.Error != "" {
+		t.Fatalf("loop_set: %s", rep.Error)
+	}
+	e := rep.Sched.Entry
+	if e.Session != a || e.SetBy != setByModel || e.Every != 10*time.Minute || e.Text != "the model's watch" {
+		t.Fatalf("recorded %+v", e)
+	}
+	if !e.At.After(time.Now().Add(-time.Minute)) {
+		t.Errorf("first run %v, want now", e.At)
+	}
+	svc.sched.fireDue()
+	waitRecord(t, sp, "user "+a+": [loop ")
+	// The person's loop stands beside it: still there, still the person's.
+	if cur, _ := svc.sched.get(alice, pid); cur.Text != "the user's poll" || cur.SetBy != setByPerson {
+		t.Errorf("the person's loop moved: %+v", cur)
+	}
+	// The model paces its own loop, and stops it.
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", NextIn: 15 * time.Minute}); rep.Error != "" || !rep.Sched.Entry.At.After(time.Now()) {
+		t.Errorf("next on its own loop: %+v", rep)
+	}
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", Stop: true}); rep.Error != "" {
+		t.Fatalf("stop on its own loop: %s", rep.Error)
+	}
+	if _, err := svc.sched.get(alice, e.ID); err == nil {
+		t.Error("its own loop still stands after stop")
+	}
+	// The person's loop is untouched by all of it.
+	if cur, _ := svc.sched.get(alice, pid); cur.Text != "the user's poll" {
+		t.Errorf("the person's loop moved: %+v", cur)
+	}
+}
+
+// TestPersonLoopStandsAgainstModel is the composition test for the
+// person's loop standing against the model: a loop the person set (/loop,
+// set_by the person's) is not the model's to stop or pace — dunctl loop
+// stop and next on it are refused saying the loop stands, the entry is
+// left as it is, and the loop still fires on its own pace.
+func TestPersonLoopStandsAgainstModel(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now().Add(-time.Second), Every: 10 * time.Minute, Text: "the user's poll"})
+	if rep.Error != "" {
+		t.Fatalf("add: %s", rep.Error)
+	}
+	id := rep.Sched.Entry.ID
+	svc.sched.fireDue()
+	waitRecord(t, sp, "user "+a+": [loop ")
+	// The model's stop and next on it are refused, saying the loop stands.
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", NextIn: 15 * time.Minute}); !strings.Contains(rep.Error, "stands") {
+		t.Errorf("next on the person's loop: %+v", rep)
+	}
+	if rep = schedReq(t, svc, sp, a, proto.SchedReq{Action: "loop_ctl", Stop: true}); !strings.Contains(rep.Error, "stands") {
+		t.Errorf("stop on the person's loop: %+v", rep)
+	}
+	// The loop stands: still there, on its own pace.
+	cur, err := svc.sched.get(alice, id)
+	if err != nil || cur.Text != "the user's poll" || cur.SetBy != setByPerson {
+		t.Fatalf("the person's loop moved: %+v %v", cur, err)
+	}
+	if !cur.At.After(time.Now()) {
+		t.Errorf("next %v, want the pace's own", cur.At)
 	}
 }

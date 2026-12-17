@@ -8,15 +8,21 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iodesystems/dun/internal/cron"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/textfmt"
+	"github.com/iodesystems/dun/proto"
 )
 
-// `dunctl loop [ls] | stop | next <interval>` (docs/scheduling.md "dunctl
-// loop"): dun's hand on a /loop, the legacy loop_ctl tool's job. Same link
-// (Config.Loops, dund's scheduler), same semantics: stop and next act on the
-// session's loop that fired last, and dund clamps next to 1m..24h. ls lists
-// this session's loops.
+// `dunctl loop [ls] | stop | next <interval> | gate <cmd> | set <prompt>`
+// (docs/scheduling.md "dunctl loop"): dun's hand on a /loop, the legacy
+// loop_ctl tool's job. Same link (Config.Loops, dund's scheduler): stop,
+// next and gate act on the session's loop that fired last (dund clamps next
+// to 1m..24h), set makes a new loop of this session's own, recorded against
+// it as the model's, and ls lists this session's loops. A loop the person
+// set stands against the model's stop and next: dund refuses them on it
+// (ErrLoopStands), and its gate stands against the model's gate change
+// (ErrLoopGate); the model paces and stops only a loop it set itself.
 
 // LoopInfo is one loop of this session, as dund lists it.
 type LoopInfo struct {
@@ -39,6 +45,9 @@ type LoopInfo struct {
 	// Gate is the loop's gate command (the user's or this session's own,
 	// model-set; dund runs it first).
 	Gate string
+	// SetBy is who set the loop: "model" (dunctl loop set), or empty for
+	// the person's — the safe reading, as dund's SetBy's.
+	SetBy string
 }
 
 // LoopLister is a LoopLink that lists the session's loops (dund's; a link
@@ -50,9 +59,18 @@ type LoopLister interface {
 type loopParams struct {
 	Interval string `json:"interval"`
 	Reason   string `json:"reason"`
-	// Gate is the gate command for `dunctl loop gate`; the other verbs
-	// refuse it.
+	// Gate is the gate command: for `dunctl loop gate` the loop's own gate,
+	// for `dunctl loop set` the new loop's; the other verbs refuse it.
 	Gate *string `json:"gate"`
+	// The set verb's trigger and action: Every, Cron and Idle are the
+	// three triggers (exactly one); Text is the prompt, or with Plan the
+	// plan action and Step the step it starts.
+	Every string `json:"every"`
+	Cron  string `json:"cron"`
+	Idle  string `json:"idle"`
+	Text  string `json:"text"`
+	Plan  bool   `json:"plan"`
+	Step  string `json:"step"`
 }
 
 // LoopGater is a LoopLink that takes the session's own loop gate: the
@@ -66,6 +84,12 @@ type LoopGater interface {
 // user's when the user set it, and it stands.
 var ErrLoopGate = errors.New("a loop's gate the user set stands: dunctl cannot change or remove it — " +
 	"the user sets or clears it with /loop --gate or /schedule edit. Set this loop's own gate with `dunctl loop gate '<cmd>'`")
+
+// ErrLoopStands refuses a model a loop it may not stop or pace: a loop the
+// person set stands against the model's dunctl loop stop and next, as its
+// gate stands against the model's gate change.
+var ErrLoopStands = errors.New("a loop the user set stands: dunctl cannot stop or pace it — " +
+	"the user ends it with /loop stop <id> or changes it with /loop or /schedule edit <id>")
 
 // errNoLoops is the loop verbs' answer with no scheduler.
 var errNoLoops = errors.New("no loops here: /loop needs dund, and this session runs without it")
@@ -124,6 +148,22 @@ func (h *Harness) loopHandlers(srv *ctl.Server) {
 		}
 		return fmt.Sprintf("Gate set on loop %d: `%s` — runs before the next run, and the loop fires only when it exits 0.", st.ID, oneLine(*p.Gate, 60)), nil
 	}))
+	srv.Handle("loop.set", handler(true, true, func(ctx context.Context, _ *Harness, link LoopLink, p loopParams) (string, error) {
+		spec, err := setSpec(p)
+		if err != nil {
+			return "", err
+		}
+		l, ok := link.(LoopSetter)
+		if !ok {
+			return "", errors.New("this dund link cannot set loops")
+		}
+		st, err := l.LoopSet(ctx, spec, p.Reason)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Loop %d set: %s — it is recorded as yours; the user's own loops stand against `dunctl loop stop`, `next`, `gate` and `set`.",
+			st.ID, oneLine(spec.Text, 60)), nil
+	}))
 	srv.Handle("loop.stop", handler(true, false, func(ctx context.Context, _ *Harness, link LoopLink, p loopParams) (string, error) {
 		st, err := link.LoopCtl(ctx, 0, true, p.Reason)
 		if err != nil {
@@ -143,6 +183,56 @@ func (h *Harness) loopHandlers(srv *ctl.Server) {
 		now := time.Now()
 		return fmt.Sprintf("Loop %d: next run in %s, at %s.", st.ID, st.Next.Sub(now).Round(time.Second), st.Next.Local().Format("15:04")), nil
 	}))
+}
+
+// setSpec reads `dunctl loop set`'s params into a LoopSpec: exactly one
+// trigger — an --interval, a --cron expression or an --idle after — and the
+// action, a prompt or (with --plan) a plan firing.
+func setSpec(p loopParams) (LoopSpec, error) {
+	var s LoopSpec
+	n := 0
+	if p.Every != "" {
+		d, err := time.ParseDuration(p.Every)
+		if err != nil || d < time.Minute || d > 24*time.Hour {
+			return s, fmt.Errorf("%q is not an interval: 1m to 24h, e.g. 15m", p.Every)
+		}
+		s.Every, n = d, n+1
+	}
+	if p.Cron != "" {
+		if _, err := cron.Parse(p.Cron); err != nil {
+			return s, err
+		}
+		s.Cron, n = p.Cron, n+1
+	}
+	if p.Idle != "" {
+		d, err := time.ParseDuration(p.Idle)
+		if err != nil || d < 0 {
+			return s, fmt.Errorf("%q is not an idle after: a duration such as 10m, or 0s for as soon as a turn ends", p.Idle)
+		}
+		s.Idle, n = &d, n+1
+	}
+	switch n {
+	case 0:
+		s.Every = proto.SelfPaced // no trigger: the model paces it with dunctl loop next
+	case 1:
+	default:
+		return s, errors.New("one trigger: an --interval, a --cron expression or an --idle after, not several")
+	}
+	if strings.TrimSpace(p.Text) == "" {
+		return s, errors.New(`dunctl loop set needs what the loop runs: dunctl loop set --every 15m "check the deploy" (or --plan [step])`)
+	}
+	s.Text = strings.TrimSpace(p.Text)
+	s.Gate = p.Gate
+	if p.Plan {
+		s.Plan, s.Step = true, strings.TrimSpace(p.Step)
+		s.Text = "plan"
+		if s.Step != "" {
+			s.Text = "plan " + s.Step
+		}
+	} else if p.Step != "" {
+		return s, errors.New("--step is for --plan: a step is a plan firing's, not a prompt's")
+	}
+	return s, nil
 }
 
 // loopLs is one line per loop of this session.
@@ -170,6 +260,9 @@ func loopLs(ctx context.Context, link LoopLink, now time.Time) (string, error) {
 			if *lp.Idle > 0 {
 				pace += " " + textfmt.ShortDur(*lp.Idle)
 			}
+		}
+		if lp.SetBy == "model" {
+			pace += " (the model's)"
 		}
 		next := "running now; its next run is set when this turn ends (dunctl loop next <interval>, else dund's default)"
 		if lp.Idle != nil {

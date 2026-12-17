@@ -628,7 +628,7 @@ func (p *peerLink) LoopList(ctx context.Context) ([]harness.LoopInfo, error) {
 	var out []harness.LoopInfo
 	for _, e := range rep.Entries {
 		if e.Session == rep.Self && e.Loop() {
-			out = append(out, harness.LoopInfo{ID: e.ID, Next: e.At, Every: e.Every, Cron: e.Cron, Idle: e.Idle, Runs: e.Iteration, Text: e.Text, Gate: e.Gate})
+			out = append(out, harness.LoopInfo{ID: e.ID, Next: e.At, Every: e.Every, Cron: e.Cron, Idle: e.Idle, Runs: e.Iteration, Text: e.Text, Gate: e.Gate, SetBy: e.SetBy})
 		}
 	}
 	return out, nil
@@ -655,9 +655,12 @@ func (p *peerLink) LoopCtl(ctx context.Context, nextIn time.Duration, stop bool,
 }
 
 // peerLink is the real production link — cmd/dun/main.go sets it as the
-// harness's cfg.Loops — so `dunctl loop gate` reaches it: the assertion
-// fails to compile if the method below goes away.
-var _ harness.LoopGater = (*peerLink)(nil)
+// harness's cfg.Loops — so `dunctl loop gate` and `dunctl loop set` reach
+// it: the assertions fail to compile if the methods below go away.
+var (
+	_ harness.LoopGater  = (*peerLink)(nil)
+	_ harness.LoopSetter = (*peerLink)(nil)
+)
 
 // LoopGate is loop_ctl carrying a gate: the asking session's own gate on
 // its last-fired loop, which dund records against it as the model's (a
@@ -674,6 +677,26 @@ func (p *peerLink) LoopGate(ctx context.Context, gate string, reason string) (ha
 	if strings.TrimSpace(gate) == "" {
 		what = fmt.Sprintf("loop %d: gate cleared by the model", e.ID)
 	}
+	if r := strings.TrimSpace(reason); r != "" {
+		what += " — " + r
+	}
+	p.em.emit(&proto.Notification{Kind: "schedule", Text: what})
+	return harness.LoopState{ID: e.ID, Next: e.At}, nil
+}
+
+// LoopSet is loop_set through dund: a new loop of the asking session's own,
+// recorded against it as the model's (SchedEntry.SetBy). It is an add — it
+// never replaces a loop the person set, and the person's loops stand against
+// the model's stop, next, gate and set. The reason is the model's to read:
+// it goes out as a line in the session, beside the tool call.
+func (p *peerLink) LoopSet(ctx context.Context, spec harness.LoopSpec, reason string) (harness.LoopState, error) {
+	rep, err := p.sched(ctx, proto.SchedReq{Action: "loop_set", Every: spec.Every, Cron: spec.Cron, Idle: spec.Idle,
+		Text: spec.Text, Gate: spec.Gate, Plan: spec.Plan, Step: spec.Step, Reason: reason})
+	if err != nil {
+		return harness.LoopState{}, err
+	}
+	e := rep.Entry
+	what := fmt.Sprintf("loop %d: set by the model: %s", e.ID, schedLine(e.Text, 60))
 	if r := strings.TrimSpace(reason); r != "" {
 		what += " — " + r
 	}

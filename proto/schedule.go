@@ -48,7 +48,13 @@ const SelfPaced time.Duration = -1
 //   - "loop_ctl": the asking session's last-fired loop: Stop it, fire it
 //     next NextIn from now, or carry its own gate (Gate, "" clears it) —
 //     dund records that as the model's. Reason is the model's, for the
-//     person.
+//     person. A loop the person set stands against all of it: the call is
+//     refused and the loop fires on as it is.
+//   - "loop_set": a new loop of the asking session's own, set by the model
+//     (dunctl loop set): the trigger (Every — SelfPaced for none —, Cron
+//     or Idle), Text (a prompt, or a plan firing with Plan and Step) and
+//     optionally a Gate, as "add" takes them. dund records it against the
+//     session as the model's (SetBy); it never replaces a person's loop.
 type SchedReq struct {
 	Action string        `json:"action"`
 	ID     int           `json:"id,omitempty"`
@@ -129,6 +135,12 @@ type SchedEntry struct {
 	Gated    int      `json:"gated,omitempty"`
 	GateLast *GateRun `json:"gate_last,omitempty"`
 	GateBy   string   `json:"gate_by,omitempty"`
+	// SetBy is who set the loop: "person" (/loop, /schedule add) or
+	// "model" (loop_set, dunctl loop set). Empty reads as the person's —
+	// a save from before SetBy existed — the safe reading, as GateBy's.
+	// A person's loop stands against the model's loop_ctl: stop, next,
+	// gate and set on it are refused, and the loop fires on as it is.
+	SetBy string `json:"set_by,omitempty"`
 	// Plan is a loop whose action is a plan firing (not a prompt): dund
 	// delivers each firing to the engine as a LoopFire carrying Step (""
 	// is plan alone — every ready agent: sub step), and the engine starts
