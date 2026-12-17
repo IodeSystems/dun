@@ -76,6 +76,42 @@ jobs:
             ~/go/pkg/mod
           key: go-${{ runner.os }}-${{ hashFiles('go.mod') }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
 
+  # The README's CI badge (tools/ci-badge.sh): "building" when a push's run
+  # starts, then its result when the tests finish, passing or failing. A
+  # cancelled run (a newer push: the concurrency group) writes nothing, so
+  # the badge never says "cancelled". On GitHub's runners: these run only
+  # the repo's own script on a push, never a pull request's code, and the
+  # self-hosted runner takes one job at a time.
+  badge-start:
+    if: github.event_name == 'push' && github.repository == 'IodeSystems/dun'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # the ci-status prerelease's badge files
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: tools/ci-badge.sh "$BRANCH" building
+
+  badge-end:
+    needs: [test, badge-start]
+    if: always() && github.event_name == 'push' && github.repository == 'IodeSystems/dun' && (needs.test.result == 'success' || needs.test.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # the ci-status prerelease's badge files
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+      RESULT: ${{ needs.test.result == 'success' && 'passing' || 'failing' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: tools/ci-badge.sh "$BRANCH" "$RESULT"
+
   # Every dev that passes is the beta (Carl 2026-12-12, main then; dev since
   # the branch model, Carl 2026-12-17; docs/relay.md "The beta channel",
   # docs/decisions.md): built as a release is (make
