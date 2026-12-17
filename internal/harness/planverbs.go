@@ -8,6 +8,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/tasksvc"
 )
 
 // The plan's verbs are plansvc's (dunctl plan add, start, close, block,
@@ -50,6 +51,15 @@ func (h *Harness) planVerbs() plansvc.Verbs {
 // Refuse: under conduct the main session does not work steps; a blocked
 // one is its to decide, and that one it may start.
 func (e *engineHost) Refuse(n *taskgraph.Node, to taskgraph.Status) error {
+	// A task's ratchet: its step closes only when its done-when passes,
+	// or, with no command in it, once the person approved (tasksvc).
+	if to == taskgraph.Done && n != nil && !e.h.isChild() {
+		if t := e.h.ownerTask(); t != "" && n.ID == t {
+			if err := tasksvc.Ratchet(n); err != nil {
+				return err
+			}
+		}
+	}
 	if to == taskgraph.Doing && n != nil && n.Status == taskgraph.Todo && e.h.conductOn() {
 		return fmt.Errorf("conductor mode: dun gives ready steps to sub-agents and the main session does not work them; "+
 			"a step is yours to start only when it is blocked (dunctl agent run --step %s gives it to a sub-agent now)", n.ID)

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/iodesystems/dun/internal/tasksvc"
 )
 
 // agentlimits.go — the limits on sub-agents and background jobs (Carl
@@ -51,10 +53,10 @@ const (
 	// Open plans have no cap (Carl 2026-12-16: "collect my obligations on
 	// slack, and end up with 16 tasks"): an owner asleep is files, not a
 	// process. What bounds them is a model's throughput and spend.
-	defaultPlansRunning = 3
+	defaultPlansRunning = tasksvc.DefaultRunning
 	// defaultPlanBudgetCents: a spawned plan's budget when none is given,
 	// $2.
-	defaultPlanBudgetCents = 200
+	defaultPlanBudgetCents = tasksvc.DefaultBudgetCents
 )
 
 // depthRefusal is what a sub-agent's spawn, or its plan change, is answered

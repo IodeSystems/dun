@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/isoprofile"
+	"github.com/iodesystems/dun/internal/tasksvc"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -149,7 +150,7 @@ func TestPlanOwner_ReportsBlockedAndDone(t *testing.T) {
 		t.Fatalf("not an owner, yet: %q", reports)
 	}
 
-	if err := h.SetPlanOwner("20261216-110000", "dun:110000"); err != nil {
+	if err := h.SetPlanOwner("20261216-110000", "dun:110000", ""); err != nil {
 		t.Fatal(err)
 	}
 	if by, name := h.PlanOwnerOf(); by != "20261216-110000" || name != "dun:110000" {
@@ -199,7 +200,7 @@ func TestPlanOwner_StoppedShort(t *testing.T) {
 	if _, err := h.PlanImport(spawnPlan, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SetPlanOwner("you", ""); err != nil {
+	if err := h.SetPlanOwner("you", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	h.PlanOwnerStopped("interrupted (after until step 2 of 20)")
@@ -212,7 +213,7 @@ func TestPlanOwner_StoppedShort(t *testing.T) {
 }
 
 // The plans limit as dund reads it: running at least 1, the budget in
-// cents read as USD.
+// cents read as USD (tasksvc.ParseBudget reads a flag's).
 func TestPlanKnobs(t *testing.T) {
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 	if r, b := PlanKnobs(nil, env(nil)); r != defaultPlansRunning || b != 2 {
@@ -225,15 +226,69 @@ func TestPlanKnobs(t *testing.T) {
 	if r, b := PlanKnobs(file, env(nil)); r != 6 || b != 0 {
 		t.Fatalf("file: %d %v", r, b)
 	}
-	for in, want := range map[string]float64{"$2": 2, "2.50": 2.5, "0": 0, "none": 0} {
-		if v, err := ParseBudget(in); err != nil || v == nil || *v != want {
-			t.Fatalf("ParseBudget(%q): %v %v", in, v, err)
-		}
+}
+
+// A task: /task new and dunctl task create spawn a one-goal plan owned by
+// a new session, the task's step named; the owner's system prompt gets
+// the owner's section (the MCP instructions' text) once plan-owner lands;
+// and the task's step closes only once the person approved, when its
+// done-when names no command.
+func TestTaskOwner_SpawnPromptAndRatchet(t *testing.T) {
+	link := &ownerLink{}
+	h, ws := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
+	tok := h.control.token
+	if err := os.WriteFile(filepath.Join(ws, "notes.md"), []byte("Their email is in mail.txt."), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if v, err := ParseBudget(""); v != nil || err != nil {
-		t.Fatalf("empty: %v %v", v, err)
+	out, err := h.TaskCmd(context.Background(), `new Answer the vendor --done-when "it is sent" --context notes.md --budget 1`)
+	if err != nil || !strings.Contains(out, `Created the task "Answer the vendor"`) {
+		t.Fatalf("/task new: %q %v", out, err)
 	}
-	if _, err := ParseBudget("-1"); err == nil {
-		t.Fatal("a negative budget")
+	if _, msg := ctlCall(t, h, tok, "task.create", map[string]any{"title": "Second", "context_text": "from stdin"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if _, err := h.TaskCmd(context.Background(), `new`); err == nil || !strings.Contains(err.Error(), "usage") {
+		t.Fatalf("no title: %v", err)
+	}
+	spawns, _ := link.got()
+	if len(spawns) != 2 {
+		t.Fatalf("spawns: %+v", spawns)
+	}
+	first, second := spawns[0], spawns[1]
+	if first.Task != tasksvc.TaskStep || !first.Person || first.Budget == nil || *first.Budget != 1 || first.Until != "plan turns 20" ||
+		!strings.Contains(first.Text, "# Plan: Answer the vendor") || !strings.Contains(first.Text, "done when: it is sent") || !strings.Contains(first.Text, "mail.txt") {
+		t.Fatalf("first: %+v", first)
+	}
+	if second.Task != tasksvc.TaskStep || second.Person || !strings.Contains(second.Text, "from stdin") {
+		t.Fatalf("second: %+v", second)
+	}
+
+	// The owner's side: the prompt's section, and the ratchet.
+	if strings.Contains(h.system(), "# You own") {
+		t.Fatal("not an owner yet")
+	}
+	if _, err := h.PlanImport(first.Text, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SetPlanOwner("you", "", tasksvc.TaskStep); err != nil {
+		t.Fatal(err)
+	}
+	want := tasksvc.OwnerPrompt("you", "", tasksvc.TaskStep)
+	if !strings.Contains(h.system(), want) {
+		t.Fatalf("the owner's section is not in the prompt:\n%s", h.system())
+	}
+	testwait.Until(t, "the rebuilt prompt", 5*time.Second, func() bool {
+		h.turnMu.Lock()
+		defer h.turnMu.Unlock()
+		return strings.Contains(h.Session.System, want)
+	})
+	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "sent it"}); !strings.Contains(msg, "the person judges it") {
+		t.Fatalf("unapproved close: %q", msg)
+	}
+	if out := h.PlanAnswerCmd(`{"step":"1","line":"(asked \"done?\"): you approved account.md."}`); !strings.Contains(out, "answered") {
+		t.Fatalf("answer: %q", out)
+	}
+	if _, msg := ctlCall(t, h, tok, "plan.close", map[string]any{"id": "1", "account": "sent it"}); msg != "" {
+		t.Fatalf("approved close: %q", msg)
 	}
 }
