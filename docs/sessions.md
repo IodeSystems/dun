@@ -1821,7 +1821,7 @@ blocked by: you · ask: Landing hero: pick one · picks: hero-a.png, hero-b.png 
   ask or finds another way (`you rejected …, with no reason`).
 - **A proposal** (docs/plan-format.md "Proposals"): `dunctl propose`
   writes its step and dund keeps it as an approve ask with its artifacts,
-  shown in the desk's Proposals, not its Asks. dund keeps the person's
+  shown in the desk's Waiting on you among the asks. dund keeps the person's
   answer (`plan-asks.json` `decided`, 30 days) and answers the peer op
   `proposal_status` for the session that proposed it only; the approval
   binds the artifacts as proposed (a link's version, a text's hash). dund

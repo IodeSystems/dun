@@ -1594,7 +1594,7 @@ across hosts as it does sessions.
   three kinds, `choose` (options, or images), `approve` (a document, an
   agent's request to allow, or a proposal: artifacts for a use), `clarify`
   (readings and routes, or the person's words). It is the session's that asked and shows as
-  a card in that session's chat (`plans/AskCard.tsx`), in the Asks and on
+  a card in that session's chat (`plans/AskCard.tsx`), in Waiting on you and on
   the phone, one card component with the kind's content; answered on any
   of them, it is gone from all. The old kind words (`answer`, `text`)
   read as `choose` and a plain `clarify`.
@@ -1656,7 +1656,7 @@ across hosts as it does sessions.
   `dun sessions --json` passes both (sesslist.Row), and /sessions passes
   them on (`parent`, `title`). In the side bar a sub-agent's row leaves
   Today and Earlier for its parent's tree, when the side bar rows that
-  parent. One waiting on the person stays in Waiting on you, and a pinned
+  parent. One waiting on the person stays under Waiting on you, and a pinned
   one in Pinned. In the session list's Previous it follows its parent's
   row, indented.
 - **The Tasks summary.** The Tasks section starts with one line, "N tasks
@@ -1667,27 +1667,44 @@ across hosts as it does sessions.
   asks, plus the tracked steps whose move is `you` that no ask counts
   already. A click opens the Tasks view (the Plans window's "tasks"): the
   summary, then each plan's row with its tracked work under its count.
-- **Nav.** "Asks", "Proposals" and "Tasks" always show (Carl 2026-12-17:
-  hidden when empty, nothing said they exist), a line each when empty.
-  "Tasks" lists each open plan: the folder and a short title, "4/9", and
-  "N asks" in the wait colour. A plan opens its view: the steps with their
-  marks (✓ → ! … ○), the owner and the originator as links; a step being
+- **Nav.** "Waiting on you" and "Tasks" always show (Carl 2026-12-17:
+  hidden when empty, nothing said they exist). Asks and proposals are one
+  section and one list (Carl 2026-12-17: both are things a session cannot
+  finish without the person; docs/decisions.md "Asks and proposals are
+  one list"). "Waiting on you" counts the open asks, a proposal once
+  among them, plus the sessions waiting on the person none of those asks
+  is the reason for (as the badge does); empty, it is its heading and a
+  0, nothing under it. Under it, "Asks and proposals" with their count
+  opens the one view, then the waiting sessions' rows. "Tasks" lists each
+  open plan: the folder and a short title, "4/9", and "N asks" in the
+  wait colour. A plan opens its view: the steps with their marks
+  (✓ → ! … ○), the owner and the originator as links; a step being
   worked opens its owner's session (a sub-agent's step, `owner: child N`,
   says so in its tooltip; `store.openAgent` opens one sub-agent's chat,
-  below, for the step to use). "Asks" with its count opens the inbox, each ask
-  answered in place (compact rows on a phone, each opening the ask in
-  place of the list, a live one its session; Back returns); "Proposals" the
-  proposals, below. A session's own asks are cards in its chat (no
+  below, for the step to use).
+- **Waiting on you, the view** (the Plans window's "asks";
+  `store.openProposals` opens it as "proposals", the same view with the
+  proposals filter on, so a link to a proposal lands right): one list,
+  the longest waiting first, asks and proposals mixed, each row naming
+  its kind as a verb, "<session> asks: <question>" or "<session>
+  proposes: <title>", the plan's goal under it. A row opens its card
+  below it (the one AskCard; a proposal's with its artifacts, use and
+  why, Reject and Discuss left, Approve right); nothing opens by itself.
+  On a phone a row opens the ask in place of the list (a live one its
+  session; Back returns). Above the rows a quiet filter, "Asks N" and
+  "Proposals N", off by default: one pressed shows only its kind,
+  pressed again both. A session's own asks are cards in its chat (no
   Discuss there: it is the discussion); a session whose spawned plans have
   asks waiting shows one quiet line above its composer, a card per ask on
-  a phone. An empty Asks or Proposals says "All dun!", the
-  sessions under it (the working ones first, then by last activity) with
-  the switcher's search, focused on the desktop when the view opens.
+  a phone. Empty, the view says "All dun!" and lists the sessions (the
+  working ones first, then by last activity) with the switcher's search,
+  focused on the desktop when the view opens; no sentence under it (Carl:
+  '"Nothing waits on you" is dumb, very llm-ese').
 - **Reject** with an optional reason is on every kind, left of the
   primary action, and Discuss beside it (the session that asked; not in
   its own chat). A live permission's reject is its reject option, and
   "Reject, and tell the agent…" sends the words as the session's next
-  message (from the Asks, into its composer when this desk does not hold
+  message (from Waiting on you, into its composer when this desk does not hold
   it). A choose's own words are behind "Other…"; a
   clarify ask shows its readings (each with what it would do), the
   recommendation, whose call it is and why, and the routes: a reading or
@@ -1788,8 +1805,8 @@ across hosts as it does sessions.
   proposed it: pending, approved, rejected, or changed when an artifact
   given is not the one approved. dun's own engine has the same as
   `dunctl propose` (dund keeps its record).
-- **The desk's Proposals** (`plans/PlansWin.tsx` ProposalList,
-  `ProposalDoc.tsx`): newest first; each a list of its artifacts, a link
+- **The desk's proposals** (in Waiting on you, `plans/PlansWin.tsx`
+  WaitingList, `ProposalDoc.tsx`): among the asks, oldest first; each a list of its artifacts, a link
   at its version, a text shut until opened; then what it is for and why,
   once; Reject and Discuss on the left, Approve on the right, one answer
   for the whole. A proposal is an ask like any other (the one card, the
@@ -3588,18 +3605,19 @@ gateway's (The side bar's data, below).
   A click on it opens or shuts the section; each section's state is kept
   in this browser (`dun-acp.navFold`) and **nothing opens by itself**: a
   section that appears or fills is as it was left, else as it starts
-  (open: Waiting on you, Pinned, Today, Background jobs, Hosts; shut:
+  (open: Waiting on you, Tasks, Pinned, Today, Background jobs, Hosts; shut:
   Earlier, Scheduled, Windows).
 - **The top row**: the hide toggle (Ctrl/Cmd+B as before; the edge still
   drags it wider, NavResize.tsx), **Switch to…** with the palette's key,
   and **+** (a new session like the focused one). The phone's drawer has
   Switch to… and + (it closes by the scrim, Esc, Back or a swipe).
 - **The sessions, at the top** (`navModel`; each session once):
-  - **Waiting on you**, only when something waits: a question the agent
-    or the gateway asks (the row's `activity` waiting; the desk's own
-    `ask` first). A waiting session shows only here, a pinned one too,
-    until it is answered; then it is back in its place. Its heading is
-    amber.
+  - **Waiting on you** (always shown, above Tasks; "Nav" above): the
+    asks and proposals as one row, then the sessions a question waits
+    on, the agent's or the gateway's (the row's `activity` waiting; the
+    desk's own `ask` first). A waiting session shows only here, a pinned
+    one too, until it is answered; then it is back in its place. Its
+    heading is amber while anything waits, a quiet 0 when nothing does.
   - **Pinned**: the person's favorites (kept on the gateway, as before),
     in their order, whatever their state; not drawn when there are none.
     A row's pin (on hover) or its menu's **Pin** / **Unpin** puts one in
@@ -4953,7 +4971,7 @@ close reaches the delegating session as a notice (XNeeds: need met).
   nested under its delegated step (`TestPlans_TrackedRows`).
 - `desk/src/plans/plans.test.tsx`: an ask is a card in its session's
   chat and only there; Discuss opens the asking session; a live
-  permission listed in the Asks answers through the route.
+  permission listed in Waiting on you answers through the route.
 - `internal/acpgw/liveasks_test.go`: a permission held open is listed,
   answered from the route, withdrawn from the chat's desk, and gone.
 

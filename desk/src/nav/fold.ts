@@ -1,19 +1,17 @@
 // The side bar's sections fold (docs/dun-acp.md "The side bar (as built)";
 // Carl's mockup, docs/mockups/sidebar.html "Proposed"): each one's open or
 // shut is the person's, remembered in this browser, and nothing opens by
-// itself: a section that appears (Waiting on you) or fills is as it was
+// itself: a section that appears (Scheduled) or fills is as it was
 // left, else as it starts. Pure but for the browser's storage, so tested.
 
 import { useSyncExternalStore } from "react";
 
-export type SectionId = "asks" | "proposals" | "plans" | "waiting" | "pinned" | "today" | "earlier" | "scheduled" | "jobs" | "windows" | "hosts";
+export type SectionId = "asks" | "plans" | "pinned" | "today" | "earlier" | "scheduled" | "jobs" | "windows" | "hosts";
 
 /** How each section starts, before the person folds it: the mockup's "as it would open". */
 export const FOLD_DEFAULTS: Record<SectionId, boolean> = {
   asks: true,
-  proposals: true,
   plans: true,
-  waiting: true,
   pinned: true,
   today: true,
   earlier: false,

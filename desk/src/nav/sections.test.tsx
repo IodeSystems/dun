@@ -24,9 +24,9 @@ globalThis.fetch = async () => new Response("", { status: 404 });
 describe("folding", () => {
   beforeEach(() => resetFolds());
 
-  it("starts as the mockup opens: Asks, Plans, Waiting, Pinned, Today, Background jobs and Hosts open; Earlier, Scheduled and Windows shut", () => {
+  it("starts as the mockup opens: Waiting on you, Tasks, Pinned, Today, Background jobs and Hosts open; Earlier, Scheduled and Windows shut", () => {
     const open = (Object.keys(FOLD_DEFAULTS) as (keyof typeof FOLD_DEFAULTS)[]).filter((id) => isOpen({}, id));
-    expect(open).toEqual(["asks", "proposals", "plans", "waiting", "pinned", "today", "jobs", "hosts"]);
+    expect(open).toEqual(["asks", "plans", "pinned", "today", "jobs", "hosts"]);
   });
 
   it("remembers each section's open or shut, in this browser, apart from the others", () => {
@@ -119,20 +119,22 @@ describe("the side bar's sections, drawn", () => {
   const sec = (id: string) => host.querySelector<HTMLElement>(`[data-sec="${id}"]`);
   const btn = (id: string) => sec(id)!.querySelector<HTMLButtonElement>(".navSecBtn")!;
 
-  it("a heading folds its section, and a section that appears comes as it was left: nothing opens by itself", () => {
+  it("Waiting on you holds the waiting sessions; its heading folds it, and it stays as it was left: nothing opens by itself", () => {
     desk(true);
     act(() => root.render(<SideNav variant="rail" />));
-    expect(btn("waiting").getAttribute("aria-expanded")).toBe("true");
-    expect(sec("waiting")!.querySelectorAll(".navSess")).toHaveLength(1);
-    act(() => btn("waiting").click());
-    expect(btn("waiting").getAttribute("aria-expanded")).toBe("false");
-    expect(sec("waiting")!.querySelector(".navSess")).toBeNull();
-    // Answered, the section goes; asked again, it comes back shut, as it was left.
+    expect(btn("asks").getAttribute("aria-expanded")).toBe("true");
+    expect(sec("asks")!.querySelector(".navSecCount")!.textContent).toBe("1");
+    expect(sec("asks")!.querySelectorAll(".navSess")).toHaveLength(1);
+    expect(sec("today")!.querySelector(".navSess")).toBeNull(); // only under Waiting on you
+    act(() => btn("asks").click());
+    expect(btn("asks").getAttribute("aria-expanded")).toBe("false");
+    expect(sec("asks")!.querySelector(".navSess")).toBeNull();
+    // Answered, it is a 0 and the session is under Today; asked again, it is still shut, as it was left.
     act(() => desk(false));
-    expect(sec("waiting")).toBeNull();
+    expect(sec("asks")!.querySelector(".navSecCount")!.textContent).toBe("0");
     expect(sec("today")!.querySelectorAll(".navSess")).toHaveLength(1);
     act(() => desk(true));
-    expect(btn("waiting").getAttribute("aria-expanded")).toBe("false");
+    expect(btn("asks").getAttribute("aria-expanded")).toBe("false");
     expect(sec("today")!.querySelector(".navSess")).toBeNull(); // only under Waiting on you, shut or not
   });
 

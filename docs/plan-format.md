@@ -200,7 +200,7 @@ Friday at noon, with the sign-ups the same day.
 ```
 
 A plan with no steps gets the goal "Proposals". The person answers in the
-desk (the Proposals, the session's chat, the Asks):
+desk (Waiting on you, or the session's chat):
 
 - **Approve.** The step is done, and the owner is told the id and the
   artifacts, the texts word for word, to use exactly them, once.
