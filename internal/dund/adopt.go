@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -72,6 +73,7 @@ func (s *session) adopt(eng Engine, h proto.LinkHello, build string) {
 	}
 	s.actMu.Lock()
 	s.stale, s.live, s.moving = why, false, false
+	s.staleAuto = why != ""
 	s.hostsAgents.Store(build == "" || h.Version == build) // of its own build, it hosts its sub-agents' sessions
 	s.actMu.Unlock()
 	s.mu.Lock()
@@ -88,7 +90,12 @@ func (s *session) adopt(eng Engine, h proto.LinkHello, build string) {
 }
 
 // checkStale moves an adopted engine that is to move once its replay is
-// over and nothing occupies it.
+// over and nothing occupies it. One that nothing needs running is stopped
+// instead (unneeded): an upgrade started a new engine for every idle
+// session an old one had left running, whether a client followed it or
+// not (Carl 2026-12-17, "So many idle": some thirty engines, all started at
+// the update, for sessions days old). Its next client starts it again, on
+// this dund's build.
 func (s *session) checkStale() {
 	s.actMu.Lock()
 	why := s.stale
@@ -96,10 +103,56 @@ func (s *session) checkStale() {
 	if move {
 		s.moving = true
 	}
+	auto := s.staleAuto
 	s.actMu.Unlock()
-	if move {
-		go s.moveEngine(why)
+	if !move {
+		return
 	}
+	if auto && s.unneeded() {
+		go s.stopUnneeded(why)
+		return
+	}
+	go s.moveEngine(why)
+}
+
+// unneeded: nothing needs the session's engine running (needs).
+func (s *session) unneeded() bool { return len(s.needs()) == 0 }
+
+// needs names what needs the session's engine running now: a client
+// following it, its persist setting, a plan it owns (dund keeps a plan
+// owner's engine: planslots.go), an /until run, a scheduled message, or
+// work in it (a turn, a question, jobs, sub-agents). Empty: it can stop
+// and lose nothing; its next client or message starts it again.
+func (s *session) needs() []string {
+	var out []string
+	if n := s.log.Subscribers(); n > 0 {
+		out = append(out, textfmt.Plural(n, "client")+" following it")
+	}
+	if s.persists() {
+		out = append(out, "it persists")
+	}
+	if s.svc.sched.has(s.id) {
+		out = append(out, "a message is scheduled into it")
+	}
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	if s.spawnedBy != "" {
+		out = append(out, "it owns a plan")
+	}
+	if s.act.UntilOn {
+		out = append(out, "an /until run")
+	}
+	return append(out, s.holders()...)
+}
+
+// stopUnneeded stops an engine that was to move (why) but that nothing
+// needs running (unneeded).
+func (s *session) stopUnneeded(why string) {
+	s.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: why + "; no client follows it, so it is stopped instead"}))
+	s.stop()
+	s.actMu.Lock()
+	s.stale, s.moving = "", false
+	s.actMu.Unlock()
 }
 
 // requestMove is the engine's MoveRequest: it moves to a new engine at its
@@ -132,7 +185,7 @@ func (s *session) requestMove(m proto.MoveRequest) {
 	}
 	s.actMu.Lock()
 	if !s.moving {
-		s.stale, s.live = m.Why, true
+		s.stale, s.live, s.staleAuto = m.Why, true, false
 	}
 	s.actMu.Unlock()
 	s.checkStale()
@@ -140,15 +193,17 @@ func (s *session) requestMove(m proto.MoveRequest) {
 
 // moveEngine stops the engine and starts a new one on the conversation
 // (--resume), as an idle stop and the next command would.
-func (s *session) moveEngine(why string) {
+func (s *session) moveEngine(why string) error {
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: why}))
 	s.stop()
 	s.actMu.Lock()
 	s.stale, s.moving = "", false
 	s.actMu.Unlock()
-	if err := s.ensureRunning(); err != nil {
+	err := s.ensureRunning()
+	if err != nil {
 		log.Printf("dund: session %s: %s: %v", s.id, why, err)
 	}
+	return err
 }
 
 // reattachHistory answers a link_gap: the events the engine kept while no

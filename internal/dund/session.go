@@ -221,7 +221,10 @@ type session struct {
 	// next idle (an older build, or gateway grants that died with the old
 	// dund), and why; live: its replay is over, so its state is current;
 	// moving: the move is under way.
-	stale        string
+	stale string
+	// staleAuto: stale is adoption's (another build), not a person's ask:
+	// with nothing needing the engine it is stopped, not moved (checkStale).
+	staleAuto    bool
 	live, moving bool
 	// blockPid is an engine from before dund's restart that was not
 	// adopted and may still run on this transcript: no engine starts for

@@ -285,7 +285,7 @@ func TestAdoptGapSendsReattachHistory(t *testing.T) {
 }
 
 // An adopted engine of an older build moves to the new build at its next
-// idle, not before.
+// idle, not before, when a client follows it.
 func TestAdoptedOldBuildMovesAtIdle(t *testing.T) {
 	dir, sp, id, l := upgradeWorking(t)
 	sp2 := sp.next()
@@ -299,6 +299,7 @@ func TestAdoptedOldBuildMovesAtIdle(t *testing.T) {
 	}
 	t.Cleanup(svc2.Close)
 	ses, _ := svc2.Get(alice, id)
+	following(t, svc2, id)
 	waitFor(t, func() bool {
 		ses.actMu.Lock()
 		defer ses.actMu.Unlock()
@@ -322,6 +323,45 @@ func TestAdoptedOldBuildMovesAtIdle(t *testing.T) {
 	waitFor(t, l.ended)
 	if s := recordOf(t, dir, id); s.Resume != "" {
 		t.Fatalf("a move left a resume: %q", s.Resume)
+	}
+}
+
+// The same engine with no client following it is stopped at its idle, not
+// moved (Carl 2026-12-17, "So many idle": an update started a new engine
+// for every idle session the old dund had running). Its next client starts
+// it on the new build.
+func TestAdoptedOldBuildNobodyFollowsStops(t *testing.T) {
+	dir, sp, id, l := upgradeWorking(t)
+	sp2 := sp.next()
+	sp2.build = "v2"
+	l.mu.Lock()
+	l.version = "v1"
+	l.mu.Unlock()
+	svc2, err := New(dir, sp2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc2.Close)
+	ses, _ := svc2.Get(alice, id)
+	waitFor(t, func() bool {
+		ses.actMu.Lock()
+		defer ses.actMu.Unlock()
+		return ses.live
+	})
+	linkSynced(t, ses, l)
+	_ = svc2.Send(alice, id, proto.NewCommand("", &proto.User{Content: "finish"}))
+	l.inject(&proto.TurnState{Phase: proto.PhaseIdle})
+	waitFor(t, l.ended)
+	waitFor(t, func() bool { return !running(t, svc2, id) })
+	if n := len(sp2.spawnArgs()); n != 0 {
+		t.Fatalf("started %d engines for a session nobody follows", n)
+	}
+	// A client coming back starts it, on this dund's build.
+	if err := ses.ensureRunning(); err != nil {
+		t.Fatal(err)
+	}
+	if len(sp2.spawnArgs()) != 1 {
+		t.Fatalf("spawns %v", sp2.spawnArgs())
 	}
 }
 
