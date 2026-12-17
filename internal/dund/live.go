@@ -34,7 +34,7 @@ func (s *Service) newLive() *plansvc.Live {
 			g, ok := harness.PlanOf(f)
 			if !ok {
 				if g, ok = ses.queuedPlan(); !ok {
-					return &taskgraph.Graph{}, "", true
+					return nil, "", false // no plan: nothing to keep
 				}
 			}
 			return &g, harness.PreambleOf(f), true
