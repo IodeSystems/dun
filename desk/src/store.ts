@@ -1392,8 +1392,8 @@ export function openNewHost(how: wm.How = "new") {
   set((st) => ({ wins: { ...st.wins, [NEWHOST_WIN]: w }, layout: placed(st, NEWHOST_WIN, how) }));
 }
 
-/** What the Plans window shows: the Asks inbox, or the plan of host's dund session. */
-export type PlansView = "asks" | "outbox" | { host: string; session: string } | { host: string; ask: string };
+/** What the Plans window shows: the Asks inbox, the Outbox, the Tasks (every open plan), or the plan of host's dund session (at one of its steps). */
+export type PlansView = "asks" | "outbox" | "tasks" | { host: string; session: string; step?: string } | { host: string; ask: string };
 
 /** The Plans window's id: one per desk (plans/PlansWin.tsx). */
 export const PLANS_WIN = "plans";
@@ -1433,6 +1433,9 @@ export function openAskFull(host: string, ask: string) {
 
 /** The Asks inbox: everything waiting on the person across the plans. */
 export const openAsks = (how: wm.How = "new") => openPlans("asks", how);
+
+/** The Tasks: every open plan with its tracked work, the summary at the top. */
+export const openTasks = (how: wm.How = "new") => openPlans("tasks", how);
 
 /** The Outbox: what the plans would publish as the person, waiting on approval. */
 export const openOutbox = (how: wm.How = "new") => openPlans("outbox", how);

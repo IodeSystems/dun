@@ -108,6 +108,7 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 
 /* a step being worked opens whoever works it: plain text, underlined on hover */
 .plStep.go { cursor: pointer; }
+.plStep.here .plTitle, .plStep.here .plId { color: var(--text); font-weight: 600; } /* the step the side bar opened */
 .plStep.go:hover .plTitle { text-decoration: underline; }
 
 /* the phone's compact rows: the question, its kind and plan; a tap opens it */
@@ -138,3 +139,10 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .phone .plActs button { min-height: 44px; }
 .phone .plNote textarea, .phone .plNote input, .phone .allDunSearch, .phone .artCompose textarea { font-size: var(--fs-input); }
 .phone .plStep { min-height: 44px; align-items: center; }
+
+/* The Tasks view (TasksView.tsx): the summary, then each plan's row and its tracked work, as the side bar draws them. */
+.tkSummary { margin: 0 0 var(--sp-3); color: var(--muted); }
+.tkList { max-width: 640px; }
+.phone .tkList .navB { min-height: 44px; font-size: var(--fs-ui); }
+.phone .tkList .navTreeBtn { top: 0; bottom: 0; height: auto; min-width: 44px; justify-content: center; font-size: var(--fs-sm); }
+.phone .tkList .navTreeLine:has(> .navTreeBtn) > .navB { padding-right: 48px; }

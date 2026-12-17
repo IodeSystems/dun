@@ -68,7 +68,7 @@ describe("navModel", () => {
 
   it("is empty for a new desk", () => {
     const m = navModel({ host: "box", hosts: [], conns: {}, sessions: {}, wins: {}, layout: wm.empty });
-    expect(m).toEqual({ sessions: [], favorites: [], waiting: [], pinned: [], today: [], earlier: [], earlierCount: 0, every: [], all: 0, spent: "", scheduled: [], jobs: [], windows: [], hosts: [], busy: 0 });
+    expect(m).toEqual({ sessions: [], favorites: [], waiting: [], pinned: [], today: [], earlier: [], earlierCount: 0, every: [], subsOf: {}, all: 0, spent: "", scheduled: [], jobs: [], windows: [], hosts: [], busy: 0 });
   });
 });
 

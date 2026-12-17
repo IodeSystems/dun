@@ -163,3 +163,29 @@ export function sessionSnippet(s: Pick<Session, "items" | "ask"> | undefined, l?
 }
 
 export const statusWord: Record<Status, string> = { waiting: "waiting on you", working: "working", idle: "idle", disconnected: "reconnecting", detached: "not attached", ended: "ended" };
+
+/**
+ * A host's logged sessions with each sub-agent's row ("<parent>.<n>",
+ * Logged.parent) moved under its parent's, marked sub; one whose parent
+ * the list does not have stays where it was (aw4 i_1ma1psp5d814fnx3xvv34e).
+ */
+export function nestSubs(rows: Logged[]): { l: Logged; sub: boolean }[] {
+  const id = (l: Logged) => l.host + "\n" + l.sessionId;
+  const ids = new Set<string>();
+  for (const l of rows) {
+    if (l.parent) continue;
+    ids.add(id(l));
+    if (l.agentSessionId) ids.add(l.host + "\n" + l.agentSessionId);
+  }
+  const under = new Map<string, Logged[]>();
+  const nested = (l: Logged) => !!l.parent && ids.has(l.host + "\n" + l.parent);
+  for (const l of rows) if (nested(l)) under.set(l.host + "\n" + l.parent, [...(under.get(l.host + "\n" + l.parent!) ?? []), l]);
+  const out: { l: Logged; sub: boolean }[] = [];
+  for (const l of rows) {
+    if (nested(l)) continue;
+    out.push({ l, sub: false });
+    const kids = [...(under.get(id(l)) ?? []), ...(l.agentSessionId ? (under.get(l.host + "\n" + l.agentSessionId) ?? []) : [])];
+    for (const k of kids) out.push({ l: k, sub: true });
+  }
+  return out;
+}

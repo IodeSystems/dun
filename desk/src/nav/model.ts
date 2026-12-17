@@ -13,6 +13,7 @@ import type { Activity, HostLoop, Logged, SideCost, SideNext } from "../recent";
 import type { Job } from "../session";
 import { oneLine, sessionSnippet } from "../sessions";
 import { favKey, type Favorite } from "./favorites";
+import { subParent } from "./tree";
 
 export interface NavSession {
   key: string;
@@ -36,6 +37,7 @@ export interface NavSession {
   cost?: SideCost; // its spend so far
   line: string; // under the name: its last tool call's title_for_user; "" when unknown
   next?: SideNext; // its next scheduled firing
+  parent?: string; // a sub-agent's: its parent session's dund id (its host's row's, else its id "<parent>.<n>")
 }
 
 export type NavWinKind = Exclude<Win["kind"], "session">;
@@ -92,7 +94,8 @@ export interface NavModel {
   today: NavSession[]; // Today: active since local midnight, newest first
   earlier: NavSession[]; // Earlier: the rest, newest first, EARLIER_MAX at most
   earlierCount: number; // Earlier's heading: every one it holds, listed or not
-  every: NavSession[]; // every session the sections hold, Earlier uncapped: a host's window lists its host's
+  every: NavSession[]; // every session the sections hold, Earlier uncapped, and the sub-agents nested in them: a host's window lists its host's
+  subsOf: Record<string, NavSession[]>; // by a row's key: the sub-agent sessions nested under it (tree.ts), not in a section of their own
   all: number; // every session known (the desk's, the hosts' logs, the favorites): "All sessions · N"
   spent: string; // today's spend, the last line's ("$6.05"); "" when nothing is known (todaySpend)
   scheduled: NavLoop[]; // the hosts' loops, as each host sent them (soonest first)
@@ -271,11 +274,13 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
   for (const w of Object.values(st.wins)) if (w.kind === "session" && wm.leafOf(st.layout, w.id)) winOf.set(winSessionKey(w), w.id);
 
   // The side bar's fields, from what the desk holds and its host's row.
-  const side = (n: Omit<NavSession, "activity" | "folder" | "short" | "cost" | "line" | "next">): NavSession => {
+  const side = (n: Omit<NavSession, "activity" | "folder" | "short" | "cost" | "line" | "next" | "parent">): NavSession => {
     const folder = folderName(n.s.cwd) || n.title;
     const own = n.held && n.s.connected;
+    const parent = n.l?.parent || subParent(n.s.id);
     return {
       ...n,
+      ...(parent ? { parent } : {}),
       activity: activityOf(n),
       folder,
       short: shortTitle(n.s.title ?? n.l?.title, folder),
@@ -324,7 +329,24 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
   const pinned = favorites.filter((n) => !isWaiting(n));
   const newest = (a: NavSession, b: NavSession) => (b.at ?? Infinity) - (a.at ?? Infinity); // no log yet: just started
   const start = todayStart(now);
-  const rest = pool.filter((n) => !isWaiting(n));
+  // A sub-agent's row nests under its parent's (aw4 i_1ma1psp5d814fnx3xvv34e),
+  // when the side bar rows its parent; one waiting on the person stays in
+  // Waiting on you, and a pinned one in Pinned.
+  const byDund = new Map<string, NavSession>();
+  for (const n of [...pool, ...favorites]) {
+    if (n.parent) continue;
+    byDund.set(n.s.host + "\n" + n.s.id, n);
+    if (n.l?.agentSessionId) byDund.set(n.s.host + "\n" + n.l.agentSessionId, n);
+  }
+  const subsOf: Record<string, NavSession[]> = {};
+  const nested = new Set<string>();
+  for (const n of pool) {
+    const up = n.parent && !isWaiting(n) ? byDund.get(n.s.host + "\n" + n.parent) : undefined;
+    if (!up) continue;
+    (subsOf[up.key] ??= []).push(n);
+    nested.add(n.key);
+  }
+  const rest = pool.filter((n) => !isWaiting(n) && !nested.has(n.key));
   const today = rest.filter((n) => isToday(n, start)).sort(newest);
   const earlierAll = rest.filter((n) => !isToday(n, start)).sort(newest);
   const known = new Set([...byKey.keys(), ...logs.keys(), ...favKeys]);
@@ -369,9 +391,10 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
     today,
     earlier: earlierAll.slice(0, EARLIER_MAX),
     earlierCount: earlierAll.length,
-    every: [...waiting, ...pinned, ...today, ...earlierAll],
+    every: [...waiting, ...pinned, ...today, ...earlierAll, ...Object.values(subsOf).flat()],
+    subsOf,
     all: known.size,
-    spent: todaySpend([...waiting, ...pinned, ...today], now),
+    spent: todaySpend([...waiting, ...pinned, ...today, ...Object.values(subsOf).flat()], now), // a nested sub-agent's spend still counts
     scheduled,
     jobs,
     windows,

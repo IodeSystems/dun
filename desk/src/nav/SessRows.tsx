@@ -217,7 +217,7 @@ export function rowLine(n: NavSession, now: number): string {
  * signals"): its agent and host are in its tooltip and label, Remove is in
  * its menu and its swipe.
  */
-export function SessRow({ n, onOpen, ask, now = Date.now() }: { n: NavSession; onOpen: () => void; ask: RowUi["ask"]; now?: number }) {
+export function SessRow({ n, onOpen, ask, now = Date.now(), tree }: { n: NavSession; onOpen: () => void; ask: RowUi["ask"]; now?: number; tree?: ReactNode }) {
   const u = useUi();
   const mode = useSnippetMode();
   useFavorites(); // the pin follows the list
@@ -239,7 +239,7 @@ export function SessRow({ n, onOpen, ask, now = Date.now() }: { n: NavSession; o
   }, [open]);
   const pinned = favorites().some((f) => favKey(f) === n.key);
   return (
-    <li ref={li} className={"navSessItem" + (open ? " swiped" : "") + (dx !== null ? " dragging" : "") + (asking ? " asking" : "")} data-skey={n.key} {...handlers}>
+    <li ref={li} className={"navSessItem" + (open ? " swiped" : "") + (dx !== null ? " dragging" : "") + (asking ? " asking" : "") + (tree ? " hasTree" : "")} data-skey={n.key} {...handlers}>
       {(open || offset < 0) && (
         <button className="navSwipeAct" tabIndex={open ? 0 : -1} aria-label={`Remove ${n.title} from the list`} onClick={() => removeFromList(n)}>
           Remove
@@ -274,6 +274,7 @@ export function SessRow({ n, onOpen, ask, now = Date.now() }: { n: NavSession; o
           {line && <span className="navSnip">{line}</span>}
         </button>
         )}
+        {tree}
         <span className="navActs">
           <button
             className={"navAct navPin" + (pinned ? " on" : "")}

@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ClipPath } from "./ClipPath";
 import { sessionName } from "./hosts";
 import { ago, cleanUpEmpty, hasMoreDund, listedInfoOf, moreDund, previousOf, sourceText, useDundInfo, useEmptyLogs, useLogged, type Logged } from "./recent";
-import { oneLine, sessionRows, sessionSnippet, statusWord, type SessionRow } from "./sessions";
+import { nestSubs, oneLine, sessionRows, sessionSnippet, statusWord, type SessionRow } from "./sessions";
 import * as store from "./store";
 import { CloseSession } from "./close/CloseAsk";
 
@@ -63,7 +63,7 @@ export function SessionList({ rows, onOpen, how = "new", autoFocus = false }: { 
 export function PreviousList({ rows, onOpen, how = "new" }: { rows: Logged[]; onOpen?: () => void; how?: "new" | "tab" | "right" | "down" }) {
   return (
     <ul className="sessList" aria-label="Previous sessions">
-      {rows.map((l) => {
+      {nestSubs(rows).map(({ l, sub }) => {
         const open = () => {
           onOpen?.();
           openPrevious(l, how);
@@ -72,7 +72,7 @@ export function PreviousList({ rows, onOpen, how = "new" }: { rows: Logged[]; on
         const mark = sourceText(l);
         const running = l.live || l.status === "live" || l.status === "idle";
         return (
-          <li key={l.host + "/" + l.agent + "/" + l.sessionId} className="sessRow">
+          <li key={l.host + "/" + l.agent + "/" + l.sessionId} className={"sessRow" + (sub ? " sub" : "")}>
             <button
               className="sessMain"
               onClick={open}

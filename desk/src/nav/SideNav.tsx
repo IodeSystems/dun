@@ -9,7 +9,7 @@
 // Ctrl/Cmd+B; NavResize.tsx drags it wider) and the phone's drawer
 // (Drawer.tsx), where every action also closes the drawer.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { openBrowser } from "../browser/open";
 import { IconBrowser, IconPlug, IconTerminal } from "../EmptyDesk";
 import { openMCP } from "../mcp/MCPPanel";
@@ -31,6 +31,8 @@ import { isOpen, toggle, useFolds, type SectionId } from "./fold";
 import { clampSplit, setSplit, splitAt, SPLIT_STEP, useSplit } from "./split";
 import { setNavMode, useNavMode } from "./modes";
 import { NavFoot } from "./NavEnds";
+import { dundIds, sessionTree, summaryText, tasksOf, type TreeItem } from "./tree";
+import { openItem, SessTree, TreeToggle } from "./TreeRows";
 import { ProjectsView } from "../projects/ProjectsView";
 import "./nav.css";
 import { asksText, isOutbox, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
@@ -114,13 +116,24 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const openSession = (n: NavSession) => done(() => openNav(n, how));
   const listed = [...m.waiting, ...m.pinned, ...m.today, ...m.earlier];
   const menu = <SessMenu sessions={[...listed, ...m.sessions.filter((n) => !listed.includes(n))]} onOpen={(n) => openSession(n)()} />;
+  // Each session's tracked work (tree.ts): its plans' tracked steps and its sub-agents, shut until its count is clicked.
+  const treeOf = (n: NavSession): TreeItem[] => sessionTree(n.s.host, dundIds(n, plans.plans), plans.plans, m.subsOf[n.key] ?? []);
+  const openTree = (it: TreeItem) => done(() => openItem(it, how))();
   const rows = (ns: NavSession[]) => (
     <ul className="navList">
-      {ns.map((n) => (
-        <SessRow key={n.key} n={n} onOpen={openSession(n)} ask={ui.ask} now={now} />
-      ))}
+      {ns.map((n) => {
+        const items = treeOf(n);
+        const tkey = "sess:" + n.key;
+        return (
+          <Fragment key={n.key}>
+            <SessRow n={n} onOpen={openSession(n)} ask={ui.ask} now={now} tree={items.length ? <TreeToggle tkey={tkey} items={items} name={n.short ? `${n.folder} ${n.short}` : n.folder} /> : undefined} />
+            <SessTree tkey={tkey} items={items} onOpen={openTree} />
+          </Fragment>
+        );
+      })}
     </ul>
   );
+  const counts = tasksOf(m, plans.plans, plans.asks); // the Tasks heading's summary
   const sec = (id: SectionId, name: string, count: number, body: ReactNode, act?: ReactNode, cls = "") => (
     <Section id={id} name={name} count={count} open={isOpen(folds, id)} act={act} cls={cls}>
       {body}
@@ -194,6 +207,11 @@ export function SideNav({ variant, onDone }: SideNavProps) {
               plans.plans.length,
               plans.plans.length > 0 ? (
                 <ul className="navList">
+                  <li>
+                    <button className="navB navSummary" onClick={done(() => store.openTasks(how))} title="Every task and its tracked work">
+                      <span className="navT">{summaryText(counts)}</span>
+                    </button>
+                  </li>
                   {plans.plans.map((p) => (
                     <PlanRow key={p.host + "\n" + p.session} p={p} onOpen={done(() => store.openPlan(p.host, p.session, how))} />
                   ))}
