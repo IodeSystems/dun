@@ -195,6 +195,13 @@ func TestLive_ScriptedAndDerived(t *testing.T) {
 			t.Errorf("plan.mmd lacks %q:\n%s", want, mmd)
 		}
 	}
+	// The load can start a second render (plan.mmd's write is no plan
+	// change, but the load's own sync may be); a render still running when
+	// the hand edit lands would write over it and record its own version.
+	testwait.Until(t, "no render running", 5*time.Second, func() bool {
+		it, _ := f.l.Item("p", "status.md")
+		return !it.Running
+	})
 	if err := os.WriteFile(filepath.Join(f.dir, "status.md"), []byte("by hand\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
