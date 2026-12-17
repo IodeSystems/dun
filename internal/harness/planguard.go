@@ -4,7 +4,6 @@ package harness
 // file's one ratchet: dun's fields, a child's own step only, a [>] step's
 // dispatch); here is only who the writer is.
 
-
 // Who changes the plan file: the main session (root) or a sub-agent (child,
 // with the one step it works).
 type who struct {
@@ -27,4 +26,3 @@ func (h *Harness) writer() who {
 	}
 	return who{}
 }
-
