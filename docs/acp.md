@@ -271,6 +271,12 @@ round, not per settle) and at each turn's end (`usage`: `used` = `active`, the c
 `session/load` sends one with the session's last `usage`. Nothing is sent
 until a window size is known.
 
+`_meta.dun.answeredBy` on a `usage_update` is the model the gateway said
+answered the last turn when it is not the one dun asked for
+(`usage.turn_stats.answered_by`, decisions.md "Answered by"). It is state:
+on every update while it holds, absent once a turn is answered as asked,
+and a change of it alone sends an update.
+
 `cost` is `usage.spend.session_cost`, the session's cumulative spend. It is
 sent only when dun has one in `USD` or `USD estimate` and not mixed with
 another currency (other currencies, such as old "credits", are not ISO 4217

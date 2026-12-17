@@ -119,6 +119,9 @@ export interface Usage {
   used: number;
   size: number;
   cost?: { amount: number; currency: string; estimate: boolean };
+  /** The model the gateway said answered the last turn, when it is not the
+   *  one asked for (_meta.dun.answeredBy); absent once answered as asked. */
+  answeredBy?: string;
 }
 
 /** A usage_update as the desk keeps it, or undefined when it says nothing. */
@@ -218,6 +221,7 @@ export function toUsage(u: any): Usage | undefined {
     used,
     size,
     cost: c && Number.isFinite(amount) ? { amount, currency: typeof c.currency === "string" ? c.currency : "", estimate: c?._meta?.estimate === true } : undefined,
+    answeredBy: typeof u?._meta?.dun?.answeredBy === "string" && u._meta.dun.answeredBy ? u._meta.dun.answeredBy : undefined,
   };
 }
 

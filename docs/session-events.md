@@ -223,6 +223,9 @@ derive them from `turn`, tokens, tool calls or `done`.
   rounds) are the session's, **cumulative** (agentkit's tally); `active` is
   the window now; `turn_stats` is the turn's own share; `spend` the
   session's money and limits (`proto.Spend`).
+- `turn_stats.answered_by` is the model that answered the turn's main
+  rounds when the gateway said it is not the one dun asked for; absent
+  when it was answered as asked (decisions.md "Answered by").
 - A client **sets** them, it does not add them up: the last `usage` is the
   whole count, a snapshot keeps it (state), so a reconnected client is
   right. (Both clients used to add the counts, which counted every earlier

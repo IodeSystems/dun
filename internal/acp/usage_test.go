@@ -160,3 +160,46 @@ func TestUsageCostPerRound(t *testing.T) {
 		t.Errorf("last %+v", last)
 	}
 }
+
+// What the gateway said answered a turn, when it is not the model asked
+// for, rides each usage_update as _meta.dun.answeredBy while it holds; a
+// turn answered as asked drops it. session/load carries it too.
+func TestUsageAnsweredBy(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	<-r.d.creates
+	r.ed.take()
+	turn := func(answered string, active int) {
+		done := make(chan struct{})
+		go func() {
+			_, _ = r.cc.Prompt(context.Background(), sdk.PromptRequest{SessionId: sid, Prompt: []sdk.ContentBlock{sdk.TextBlock("hi")}})
+			close(done)
+		}()
+		r.d.next()
+		u := usageEvent(active, 0.25, "USD")
+		u.TurnStats.AnsweredBy = answered
+		r.d.emit(&proto.UserEcho{ID: "m1", Content: "hi"}, &proto.Turn{Kind: "user"}, u, &proto.Done{})
+		<-done
+	}
+	turn("local-qwen4-35b-a3b", 2100)
+	ups := usageUpdates(r.ed.take())
+	if len(ups) != 1 || string(ups[0].Meta["dun"]) != `{"answeredBy":"local-qwen4-35b-a3b"}` {
+		t.Fatalf("updates %+v", ups)
+	}
+	turn("", 2100) // same context and cost: sent for the change alone
+	ups = usageUpdates(r.ed.take())
+	if len(ups) != 1 || ups[0].Meta != nil {
+		t.Fatalf("answered as asked: %+v", ups)
+	}
+
+	r2 := newRig(t)
+	u := usageEvent(4000, 1.5, "USD")
+	u.TurnStats.AnsweredBy = "local-qwen4-35b-a3b"
+	r2.d.state = []any{u}
+	if _, err := r2.cc.LoadSession(context.Background(), sdk.LoadSessionRequest{SessionId: "s1", Cwd: r2.cwd, McpServers: []sdk.McpServer{}}); err != nil {
+		t.Fatal(err)
+	}
+	if ups := usageUpdates(r2.ed.take()); len(ups) != 1 || string(ups[0].Meta["dun"]) != `{"answeredBy":"local-qwen4-35b-a3b"}` {
+		t.Fatalf("load: %+v", ups)
+	}
+}

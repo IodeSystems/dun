@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { applyUpdate, newSession, toJobs, toConfig, type Job } from "../session";
 import { layoutConfig } from "../forms/settings";
-import { asksFirst, composerIcons, dataLine, dataOf, doneWhen, elapsed, endKind, filterChoices, jobDetail, jobLine, noZdr, planIcon, running, shortCost, sig3, usageNums, weightOf } from "./composer";
+import { asksFirst, composerIcons, dataLine, dataOf, doneWhen, elapsed, endKind, filterChoices, jobDetail, jobLine, noZdr, planIcon, running, shortCost, sig3, usageNums, weightLabel, weightOf } from "./composer";
 
 describe("sig3: tokens to three significant digits", () => {
   it.each([
@@ -178,6 +178,12 @@ describe("what the icons say", () => {
     expect(w.models.map((o) => o.id)).toEqual(["model"]);
     expect(w.levels.map((o) => o.id)).toEqual(["effort"]);
     expect(weightOf(layoutConfig([]))).toBeNull();
+  });
+  it("weight: what answered the last turn, when it is not the model asked for", () => {
+    const w = weightOf(layoutConfig(dunConfig()))!;
+    expect(weightLabel(w, { used: 1, size: 2, answeredBy: "qwen-big" })).toBe("Model and thinking: local-qwen4-35b-a3b · medium · answered by qwen-big");
+    expect(weightLabel(w, { used: 1, size: 2 })).toBe(w.label);
+    expect(weightLabel(w)).toBe(w.label);
   });
   it("plan: done of total, and whether the agent asks", () => {
     const plan = [

@@ -232,5 +232,7 @@ describe("usage", () => {
     expect(costText({ amount: 0.4213, currency: "USD", estimate: true })).toBe("≈ $0.4213");
     expect(costText({ amount: 3, currency: "credits", estimate: false })).toBe("3 credits");
     expect(toUsage({ used: 1, size: 2 })).toEqual({ used: 1, size: 2, cost: undefined });
+    expect(toUsage({ used: 1, size: 2, _meta: { dun: { answeredBy: "local-qwen4-35b-a3b" } } })?.answeredBy).toBe("local-qwen4-35b-a3b");
+    expect(toUsage({ used: 1, size: 2, _meta: { dun: {} } })?.answeredBy).toBeUndefined();
   });
 });

@@ -8642,3 +8642,43 @@ agentkit gaps (for the agentkit session; dun does not work around them):
 - a box-less check of a minimum against a Spec's profile (a
   `HostPolicy.MinimumProfile` that refuses an Acquire below it unless a
   grant allows), so the minimum is agentkit's when exec moves to boxes.
+
+## Answered by: the model that answered, when it is not the one asked (Carl 2026-12-16)
+
+When the model that answered differs from the one picked, dun says so: a
+corrallm lane `claude-sonnet` under ZDR served by `local-qwen4-35b-a3b`
+read "claude-sonnet" everywhere.
+
+- **Generic, the gateway's word.** What answered is what the gateway
+  said: corrallm's `X-Corrallm-Served` (on a stream that waited past 30s,
+  its late SSE comment `: x-corrallm-served: <member>`), which agentkit
+  carries as `llm.Route.Served`, else `Usage.ServedModel` when it is not
+  the body's model. dun knows nothing of lanes; any gateway that sends the
+  header is read the same way.
+- **Never the body alone.** `Usage.ServedModel` falls back to the reply's
+  `model`, and that is no proof of anything: on chat it is the backend's
+  own name (`qwen4-35b-a3b`, not the member `local-qwen4-35b-a3b`), on
+  `/v1/messages` an echo of the lane asked. Taking it would say "answered
+  by" on turns nothing happened to.
+- **The same model is not another.** Compared with what dun asked for
+  (the session's model, and the id agentkit sent after resolving an
+  alias), past a provider prefix and case, and a dated snapshot of the
+  asked name (`claude-sonnet-4-5-20250929`) is the asked name.
+- **Per turn, main rounds.** `turn_stats.answered_by` is the last main
+  round's differing name; a side model's round does not speak for the
+  turn. The ledger's round line has it as `answered`.
+- **Said once, where the model shows.** The TUI head reads `· claude-sonnet,
+  answered by local-qwen4-35b-a3b` while it holds (left out when the row
+  would wrap), and the turn's stats line (enter on the message) says it
+  per turn. ACP carries it as state on `usage_update`'s
+  `_meta.dun.answeredBy`; the desk puts it in the weight's label and pop,
+  quietly, nothing opened. Not repeated per reply: a session served the
+  same way every turn says it once.
+- **Dropped: the lane note.** Naming the lane (`X-Corrallm-Requested`) or
+  ZDR's narrowing (`X-Corrallm-Zdr`) is corrallm's concern; dun knows
+  what it asked for.
+
+agentkit gap (for the agentkit session; dun reads `Route.Served` around it):
+`Usage.ServedModel` is stamped from the response headers only, so on a
+stream the late `: x-corrallm-served:` comment (lateServed into
+`obs.served`) reaches `Route.Served` but not `ServedModel`.

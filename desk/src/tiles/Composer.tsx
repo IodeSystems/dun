@@ -19,7 +19,7 @@ import { openTerminal } from "../term/open";
 import type { Row } from "./cbar";
 import { NONE, loosens, profilesOf, type Profiles } from "../profiles";
 import { ProfileConfirm } from "../ProfileConfirm";
-import { asksFirst, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, running, usageNums, type DoneWhen, type Weight } from "./composer";
+import { asksFirst, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, running, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
 
 const Svg = ({ children }: { children: ReactNode }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -398,7 +398,7 @@ export function WeightPop({ s, w }: { s: Session; w: Weight }) {
   const busy = (o: ConfigOption) => s.configBusy?.includes(o.id) ?? false;
   const u = s.usage ? usageNums(s.usage) : null;
   return (
-    <Pop icon={<IconWeight />} label={w.label} name="Model and thinking" right badge={w.data === "off" ? <Dot on title="Not zero data retention: your choice of model" /> : undefined}>
+    <Pop icon={<IconWeight />} label={weightLabel(w, s.usage)} name="Model and thinking" right badge={w.data === "off" ? <Dot on title="Not zero data retention: your choice of model" /> : undefined}>
       {() => (
         <>
           <span className="cPopHead">Model and thinking</span>
@@ -408,6 +408,7 @@ export function WeightPop({ s, w }: { s: Session; w: Weight }) {
           ))}
           {w.profile && <ProfilePick o={w.profile} s={s} busy={busy(w.profile)} />}
           {w.data && <span className={"cPopData" + (w.data === "off" ? " off" : "")}>{dataLine(w.data, w.models[0] ? currentName(w.models[0]) : "this model", w.blessed)}</span>}
+          {s.usage?.answeredBy && <span className="cPopData">answered by {s.usage.answeredBy}</span>}
           {u && <span className="cPopFoot">{u.title}</span>}
         </>
       )}

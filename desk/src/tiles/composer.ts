@@ -194,6 +194,12 @@ export function weightOf(l: ConfigLayout): Weight | null {
   return { models, levels, rest, label, data, blessed, profile };
 }
 
+/** The weight's label, and what answered the last turn when the gateway
+ *  said it is not the model asked for: said there, quietly, once. */
+export function weightLabel(w: Weight, u?: Usage): string {
+  return u?.answeredBy ? `${w.label} · answered by ${u.answeredBy}` : w.label;
+}
+
 /** The plan icon's count and what it says; null for an empty plan. */
 export function planIcon(plan: PlanEntry[], asks: boolean): { count: string; label: string } | null {
   if (plan.length === 0) return null;
