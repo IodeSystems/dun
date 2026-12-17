@@ -72,6 +72,8 @@ step+notes context modes.>
 | `blocked by` | no, for `[!]` | who or what it waits on: `you` (the person), a person's name, `step N`, `child N`. Only `you` shows it as waiting on the person; `dunctl plan block N --blocked-by …`. Also written `blocked_by` |
 | `ready when` | no, for `[!]` | what unblocks it, one line; `--ready-when`. Also written `ready_when` |
 | `agent` | no | `main` (the default: the main agent works it) or `sub` (a sub-agent: `dunctl plan go` hands it off); `dunctl plan add --agent sub` |
+| `ask` | for `[!]` blocked by `you` | the question for the person: dun keeps it as an ask and shows it in the desk; their answer is written into the step's body by dun (`Answer from you …`), never by an agent. With `options` (comma list: a choice; `recommend` names one), `doc` (a file in the workspace to approve), `picks` (2 to 6 images to choose from) and `why` (one line). `blocked by: you` with no `ask` is refused |
+| `delegate` | no | `task`: dun makes a task of the step (its title, done when and body) owned by a new session, and the step needs the task's step; the line then names the task. A change of the step's title, done when or body reaches the task's owner as its contract. With `agent` (the task owner's agent, on a gateway), `budget` (`$N`) and `folder` |
 | `skills` | no | comma list of skill names (`dunctl skill ls`): a sub-agent on the step starts wearing them, their text in its instructions for the run (`dunctl plan go`, conduct, `dunctl agent run --step N`, as `--skill`); `dunctl plan add --skills a,b` refuses one that is unknown, off or the user's own. Ignored when the main agent works it |
 
 `owner` and `result` are dun's (who works it; the report's path): leave them
@@ -103,10 +105,47 @@ without "account:" — …`):
 - done has an account, blocked and dropped a reason; `replaces` names a step;
 - a heading or a field line not in this form.
 
-In the session's plan file a few changes are refused, by write and by bash
-alike (docs/sessions.md "Refused edits"): `[x]`, `[-]` and a reopen go through
-`dunctl plan close|drop|reopen`; the status and owner of a step a sub-agent
-works are dun's; a sub-agent changes only its own step's details.
+## What a save may do
+
+In a session's plan file every save is checked by one implementation,
+`plansvc.CheckText` (`plansvc.CheckEdit(old, new []byte) []Problem` for a
+tool with no session), the same one wherever the save comes from: the
+gateway's watcher, dun's engine (its write tool, a bash edit), the
+structure server (`plansvc.DocValidator`) and dunctl. A save applies whole
+or not at all. Beyond the validation above it refuses: a close with no
+account, an edit of a done step's account, a step deleted rather than
+dropped, a dropped step brought back, a reopen past the cap, a cycle
+(through other plans too), a step blocked by you with no `ask`, an answer
+written by anyone but the person, and the changes that are dun's or a
+sub-agent's to make (docs/sessions.md "Refused edits"). A close (`[x]`
+with `account:`) runs the step's done-when check when the save applies: a
+failing one leaves the step open, with the output as a note in its body,
+while the rest of the save applies.
+
+## The contents block
+
+dun keeps a block at the top of a session's plan file, between
+`<!-- dun: contents … -->` and `<!-- /dun -->` (Carl, 2026-12-17: "So that
+we could use a tool like structure to print out a table of contents."),
+written again after each change it applies and each save it refuses. Edits
+in it are ignored. It is the file's index: a table of the steps (id,
+status, title, what it waits on, its lines in the file), then the ready
+steps, the error count and the plan's revision, then each error with its
+line. Read it first, then the sections you need by their lines; read it
+again after a save.
+
+```
+<!-- dun: contents: dun keeps this block, and edits in it are ignored. Read it first, then each step you need by its lines. -->
+| step | status | title | waiting on | lines |
+|---|---|---|---|---|
+| 1 | done | Add the JSON renderer |  | 18-23 |
+| 2 | todo | Wire the flag | 1 | 24-28 |
+| 3 | blocked | Pick the name | you (ask) | 29-36 |
+
+ready: 2 · errors: 1 · rev 4
+- line 30: step 3 is blocked by you with no ask: add ask: <the question> (options: …)
+<!-- /dun -->
+```
 
 ## Needs on other plans
 

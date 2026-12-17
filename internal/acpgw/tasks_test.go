@@ -53,6 +53,7 @@ func tasksServer(t *testing.T, running int) (*Server, *httptest.Server) {
 	t.Helper()
 	s, hs := mcpServer(t, nil)
 	s.SetSelfURL(hs.URL)
+	s.SessionRoot = t.TempDir()
 	s.tasks.knobs = func() (int, float64) { return running, 2 }
 	s.tasks.noYieldWait = true
 	if !s.tasks.enabled() {
@@ -94,38 +95,40 @@ func TestSysServer_OfferedWithPlanTools(t *testing.T) {
 			Instructions string `json:"instructions"`
 		} `json:"result"`
 	}
-	if json.Unmarshal(body, &init) != nil || init.Result.Instructions != tasksvc.Instructions {
+	id := "fake:" + sid
+	path := filepath.Join(plansvc.SessionDir(s.SessionRoot, "fake", sid), plansvc.PlanName)
+	if json.Unmarshal(body, &init) != nil || !strings.Contains(init.Result.Instructions, path) || !strings.Contains(init.Result.Instructions, "contents block") {
 		t.Fatalf("instructions: %s", body)
 	}
-	_, body, _ = mcpCall(url, auth, "tools/list", nil)
-	for _, name := range append(plansvc.ToolNames(), tasksvc.ToolNames()...) {
-		if !strings.Contains(string(body), `"name":"`+name+`"`) {
-			t.Errorf("tools/list lacks %s", name)
-		}
+	if _, body, _ = mcpCall(url, auth, "tools/list", nil); !strings.Contains(string(body), `"tools":[]`) {
+		t.Fatalf("tools: %s", body)
 	}
-	r, err := callTool(url, auth, "plan_add", map[string]any{"title": "Write the notes", "done_when": "`test -f notes.txt` passes"})
-	if err != nil || r.IsError || !strings.Contains(r.text(), "1") {
-		t.Fatalf("plan_add: %+v %v", r, err)
+	// The plan is the file: a save applies, and its done-when check runs
+	// in the session's folder.
+	testwait.Until(t, "the plan file", 5*time.Second, func() bool { _, err := os.Stat(path); return err == nil })
+	plan := "# Plan: notes\n\n## 1 [x] Write the notes\naccount: wrote it\ndone when: `test -f notes.txt` passes\n"
+	if err := os.WriteFile(path, []byte(plan), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	r, _ = callTool(url, auth, "plan_close", map[string]any{"id": "1", "account": "wrote it"})
-	if !r.IsError || !strings.Contains(r.text(), "test -f notes.txt") {
-		t.Fatalf("a failing check closed it: %+v", r)
-	}
+	testwait.Until(t, "the failing check's note", 5*time.Second, func() bool {
+		b, _ := os.ReadFile(path)
+		return strings.Contains(string(b), "Note from step 1 (done-when check)") && strings.Contains(string(b), "errors: 1")
+	})
 	if err := os.WriteFile(filepath.Join(cwd, "notes.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if r, _ = callTool(url, auth, "plan_close", map[string]any{"id": "1", "account": "wrote notes.txt"}); r.IsError {
-		t.Fatalf("the check ran elsewhere than the session's folder: %s", r.text())
+	b0, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, []byte(strings.Replace(string(b0), "## 1 [ ] Write the notes", "## 1 [x] Write the notes\naccount: wrote notes.txt", 1)), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	id := "fake:" + sid
+	testwait.Until(t, "closed", 5*time.Second, func() bool {
+		d, _ := s.tasks.store.Load(context.Background(), id)
+		return len(d.Graph.Nodes) == 1 && d.Graph.Nodes[0].Status == "done"
+	})
 	if _, err := os.Stat(s.tasks.planFile(id)); err != nil {
-		t.Fatalf("the plan is not in the gateway's home: %v", err)
+		t.Fatalf("the plan's record is not in the gateway's home: %v", err)
 	}
-	md, _ := os.ReadFile(s.tasks.mdPath(id))
-	if !strings.Contains(string(md), "[x] Write the notes") {
-		t.Fatalf("plan.md: %s", md)
-	}
-	if _, err := os.Stat(filepath.Join(cwd, planMirror)); err == nil {
+	if _, err := os.Stat(filepath.Join(cwd, "plan.md")); err == nil {
 		t.Fatal("a session's own plan was written into its folder")
 	}
 
@@ -191,23 +194,27 @@ func TestTasks_CreateQueueAndTurnBound(t *testing.T) {
 	folder := t.TempDir()
 	caller := "fake:" + d.newSessionIn(folder)
 	ctx := context.Background()
-	out, err := tasksvc.Call(ctx, h, caller, "task_create", json.RawMessage(`{"title":"Tidy the notes","budget":"$1"}`))
+	out, err := createJSON(ctx, h, caller, `{"title":"Tidy the notes","budget":"$1"}`)
 	if err != nil || !strings.Contains(out, `"Tidy the notes" (task-1)`) || !strings.Contains(out, "new fake session in "+folder) {
 		t.Fatalf("%q %v", out, err)
 	}
 	var sid1 string
 	testwait.Until(t, "task-1's session", 0, func() bool { sid1 = h.owner("task-1").SID; return sid1 != "" })
-	testwait.Until(t, "task-1's kickoff", 0, func() bool { return logHas(s, sid1, "[task owner] Your task is step 1") })
-	if logHas(s, sid1, "$DUN_PLAN") || !logHas(s, sid1, "plan_show") {
-		t.Fatal("the kickoff is not in the tools' words")
+	testwait.Until(t, "task-1's kickoff", 0, func() bool { return logHas(s, sid1, "[dun] your plan step 1: your task by its originator") })
+	owned := filepath.Join(plansvc.SessionDir(s.SessionRoot, "fake", "task-1"), plansvc.PlanName)
+	if logHas(s, sid1, "$DUN_PLAN") || !logHas(s, sid1, owned) {
+		t.Fatal("the kickoff does not name the plan file")
 	}
-	if b, _ := os.ReadFile(filepath.Join(folder, planMirror)); !bytes.HasPrefix(b, []byte(mirrorMark)) || !bytes.Contains(b, []byte("Tidy the notes")) {
-		t.Fatalf("plan.md in the owner's folder (no repository): %q", b)
+	if b, _ := os.ReadFile(owned); !bytes.Contains(b, []byte("Tidy the notes")) || !bytes.HasPrefix(b, []byte("<!-- dun: contents")) {
+		t.Fatalf("the owner's plan file: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "plan.md")); err == nil {
+		t.Fatal("plan.md was written into the owner's folder")
 	}
 	if h.planOf("fake", sid1) != "task-1" {
 		t.Fatalf("the owner's plan: %s", h.planOf("fake", sid1))
 	}
-	out, err = tasksvc.Call(ctx, h, caller, "task_create", json.RawMessage(`{"title":"Second one"}`))
+	out, err = createJSON(ctx, h, caller, `{"title":"Second one"}`)
 	if err != nil || !strings.Contains(out, "It is queued") {
 		t.Fatalf("not queued: %q %v", out, err)
 	}
@@ -228,20 +235,20 @@ func TestTasks_CreateQueueAndTurnBound(t *testing.T) {
 	}
 	testwait.Until(t, "task-2's kickoff", 0, func() bool {
 		o := h.owner("task-2")
-		return o.SID != "" && logHas(s, o.SID, "[task owner]")
+		return o.SID != "" && logHas(s, o.SID, "[dun] your plan step 1: your task")
 	})
 	o := h.owner("task-1")
 	if o.running || !o.SpendUnknown {
 		t.Fatalf("task-1 after yielding: running %v spend unknown %v", o.running, o.SpendUnknown)
 	}
 	// Close it: the check runs in its folder; then it is no open plan.
-	if _, err := h.service("task-1").Call(ctx, "task-1", "task-1", "plan_close", json.RawMessage(`{"id":"1","account":"x"}`)); err == nil {
+	if _, err := h.service("task-1").Verbs("task-1", "task-1", "close").SetStatus(ctx, plansvc.StatusArgs{ID: "1", To: "done", Why: "x"}); err == nil {
 		t.Fatal("a task with no command closed without the person's approval")
 	}
-	if _, err := tasksvc.Call(ctx, h, caller, "task_create", json.RawMessage(`{"title":"x","agent":"nobody"}`)); err == nil {
+	if _, err := createJSON(ctx, h, caller, `{"title":"x","agent":"nobody"}`); err == nil {
 		t.Fatal("an agent this host does not serve")
 	}
-	if _, err := tasksvc.Call(ctx, h, caller, "task_create", json.RawMessage(`{"title":"x","worktree":true}`)); err == nil {
+	if _, err := createJSON(ctx, h, caller, `{"title":"x","worktree":true}`); err == nil {
 		t.Fatal("a worktree")
 	}
 }
@@ -257,13 +264,21 @@ func TestTasks_AskAnswerThroughDesk(t *testing.T) {
 	folder := t.TempDir()
 	caller := "fake:" + d.newSessionIn(folder)
 	ctx := context.Background()
-	if _, err := tasksvc.Call(ctx, h, caller, "task_create", json.RawMessage(`{"title":"Pick a name","done_when":"`+"`true`"+` passes"}`)); err != nil {
+	if _, err := createJSON(ctx, h, caller, `{"title":"Pick a name","done_when":"`+"`true`"+` passes"}`); err != nil {
 		t.Fatal(err)
 	}
 	testwait.Until(t, "the run stopping", 0, func() bool { o := h.owner("task-1"); return o.SID != "" && !o.UntilOn && !o.turning })
-	if _, err := h.service("task-1").Call(ctx, "task-1", "task-1", "plan_ask", json.RawMessage(`{"id":"1","question":"Which name?","options":["Alpha","Beta"],"recommend":"Alpha"}`)); err != nil {
+	// The ask as the owner writes it: fields on its step in the plan file.
+	owned := h.ensureFile("task-1")
+	b, _ := os.ReadFile(owned)
+	asked := strings.Replace(string(b), "## 1 [ ] Pick a name\n", "## 1 [!] Pick a name\nreason: Which name?\nblocked by: you\nask: Which name?\noptions: Alpha, Beta\nrecommend: Alpha\n", 1)
+	if asked == string(b) {
+		t.Fatalf("the task's step: %s", b)
+	}
+	if err := os.WriteFile(owned, []byte(asked), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	testwait.Until(t, "the ask kept", 5*time.Second, func() bool { return len(h.listing().Asks) == 1 })
 	get := func() (rows struct {
 		Plans []planRow `json:"plans"`
 		Asks  []askRow  `json:"asks"`
@@ -343,17 +358,45 @@ func TestTasks_BudgetAnswer(t *testing.T) {
 	}
 }
 
-// The Waker: a prompt to the originator's session.
-func TestTasks_WakeSession(t *testing.T) {
+// The Waker and the plans' notices (Tell): one that needs action is a
+// prompt to an idle session at once; one that does not waits for the
+// session's next prompt and rides it; what comes in a busy turn is one
+// message at its end.
+func TestTasks_Tell(t *testing.T) {
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
 	sid := d.newSessionIn(t.TempDir())
-	if err := s.tasks.WakeSession("", "fake:"+sid, "task-1", "[plan] done"); err != nil {
+	id := "fake:" + sid
+	if err := s.tasks.Tell("", id, "task-1", tasksvc.ReportNotice("task-1", "[plan] done")); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the word", 0, func() bool { return logHas(s, sid, "[from task owner task-1] [plan] done") })
-	if err := s.tasks.WakeSession("", "fake:nobody", "task-1", "x"); err == nil {
+	testwait.Until(t, "the word", 0, func() bool { return logHas(s, sid, `[dun] task-1: report by its owner\ndone`) })
+	// Quiet: not sent until the next prompt, which it rides.
+	if err := s.tasks.Tell("", id, "", plansvc.Notice{Plan: "p", Step: "1", Event: "changed", By: "you"}); err != nil {
+		t.Fatal(err)
+	}
+	if logHas(s, sid, "[dun] p step 1: changed by you") {
+		t.Fatal("a notice that needs no action started a turn")
+	}
+	pid := d.request("session/prompt", prompt(sid, "hello"))
+	d.until("the answer", isResponse(pid))
+	if !logHas(s, sid, "[dun] p step 1: changed by you") {
+		t.Fatal("the quiet notice did not ride the prompt")
+	}
+	// Busy: two that need action, one message at the turn's end.
+	pid = d.request("session/prompt", prompt(sid, "slow 1"))
+	testwait.Until(t, "the turn", 0, func() bool { return s.tasks.turning(id) })
+	for _, step := range []string{"3", "4"} {
+		if err := s.tasks.Tell("", id, "", plansvc.Notice{Plan: "p", Step: step, Event: "need met", By: "q", Wake: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.until("the slow turn's end", isResponse(pid))
+	testwait.Until(t, "one message", 0, func() bool {
+		return logHas(s, sid, `[dun] p step 3: need met by q\n\n[dun] p step 4: need met by q`)
+	})
+	if err := s.tasks.Tell("", "nobody", "task-1", plansvc.Notice{Event: "x"}); err == nil {
 		t.Fatal("a session that is gone")
 	}
 }
@@ -371,33 +414,6 @@ func TestRunCheck(t *testing.T) {
 	defer cancel()
 	if r := runCheck(ctx, dir, "sleep 30"); !r.Failed || r.Code != -1 {
 		t.Fatalf("%+v", r)
-	}
-}
-
-// plan.md goes into an owner's folder only outside a repository, and
-// never over a plan.md the gateway did not write.
-func TestMirrorable(t *testing.T) {
-	plain := t.TempDir()
-	if !mirrorable(plain) {
-		t.Fatal("a plain folder")
-	}
-	repo := t.TempDir()
-	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	sub := filepath.Join(repo, "sub")
-	_ = os.Mkdir(sub, 0o700)
-	if mirrorable(sub) {
-		t.Fatal("a folder in a repository")
-	}
-	theirs := t.TempDir()
-	_ = os.WriteFile(filepath.Join(theirs, planMirror), []byte("# my plan\n"), 0o600)
-	if mirrorable(theirs) {
-		t.Fatal("over the person's own plan.md")
-	}
-	_ = os.WriteFile(filepath.Join(theirs, planMirror), []byte(mirrorMark+"\n\nold"), 0o600)
-	if !mirrorable(theirs) {
-		t.Fatal("over the gateway's own")
 	}
 }
 
@@ -442,7 +458,7 @@ func TestTaskHub_RealTypes(t *testing.T) {
 	if err := eng.StartOwner("task-99"); err == nil {
 		t.Fatal("no such owner")
 	}
-	if err := wake.WakeSession("", caller, "task-1", "hello"); err != nil {
+	if err := wake.Tell("", caller, "task-1", tasksvc.ReportNotice("task-1", "hello")); err != nil {
 		t.Fatal(err)
 	}
 	if l, err := th.ListTasks(context.Background(), caller); err != nil || len(l.Plans) != 1 {
@@ -476,7 +492,7 @@ func TestPlansRoutes_BothHosts(t *testing.T) {
 	if _, err := s.tasks.service(id).Import(ctx, id, "", "# Plan: notes\n\n## 1 [ ] Name it\ndone when: `true`\n", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.tasks.service(id).Call(ctx, id, id, "plan_ask", json.RawMessage(`{"id":"1","question":"Which name?","options":["X","Y"],"recommend":"Y"}`)); err != nil {
+	if _, err := s.tasks.service(id).Ask(ctx, id, id, plansvc.AskOpts{Step: "1", Question: "Which name?", Options: []string{"X", "Y"}, Recommend: "Y"}); err != nil {
 		t.Fatal(err)
 	}
 	c, out := call(t, hs, "GET", "/plans", nil)
@@ -514,4 +530,19 @@ func TestPlansRoutes_BothHosts(t *testing.T) {
 	if len(answers) != 1 || answers[0].ID != "pa1" {
 		t.Fatalf("dund got: %+v", answers)
 	}
+}
+
+func createJSON(ctx context.Context, h *taskHub, caller, args string) (string, error) {
+	var o struct {
+		Title, DoneWhen, Agent, Budget string
+		Worktree                       bool
+	}
+	var raw map[string]any
+	_ = json.Unmarshal([]byte(args), &raw)
+	o.Title, _ = raw["title"].(string)
+	o.DoneWhen, _ = raw["done_when"].(string)
+	o.Agent, _ = raw["agent"].(string)
+	o.Budget, _ = raw["budget"].(string)
+	o.Worktree, _ = raw["worktree"].(bool)
+	return h.CreateTask(ctx, caller, tasksvc.CreateOpts{TaskSpec: tasksvc.TaskSpec{Title: o.Title, DoneWhen: o.DoneWhen}, Agent: o.Agent, Budget: o.Budget, Worktree: o.Worktree})
 }

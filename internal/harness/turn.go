@@ -91,7 +91,7 @@ func SessionHistory(sessionFile string) []HistoryItem {
 	if err != nil {
 		return nil
 	}
-	plan := strings.TrimSuffix(sessionFile, ".jsonl") + ".plan/plan.md" // planDir
+	plan := planFileOf(sessionFile)
 	return attachEdits(withSpawns(historyItems(st.History(), newClientNames(plan)), agentSpawns(sessionFile)), st.edits())
 }
 

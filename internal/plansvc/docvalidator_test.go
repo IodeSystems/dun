@@ -21,6 +21,13 @@ func TestSidecarOf(t *testing.T) {
 	if got := plansvc.SidecarOf("/w/plan.md"); got != "" {
 		t.Errorf("not a session's plan: %q", got)
 	}
+	dir := t.TempDir()
+	if err := plansvc.WriteStorePointer(dir, "/h/s2.plan.json"); err != nil {
+		t.Fatal(err)
+	}
+	if got := plansvc.SidecarOf(filepath.Join(dir, "plan.md")); got != "/h/s2.plan.json" {
+		t.Errorf("a session directory's: %q", got)
+	}
 }
 
 // The plan file, edited through the structure server's Docs with the real
@@ -99,5 +106,39 @@ func TestDocValidator_NoSidecar(t *testing.T) {
 	}
 	if probs := v.Validate("plan.md", []byte(old), []byte(strings.Replace(old, "## 1 [ ] one", "## 1 [>] one", 1))); len(probs) != 0 {
 		t.Errorf("a good start: %v", probs)
+	}
+}
+
+// The structure server's refusal is the watcher's: dun's own fields (a
+// done step's account, an answer only the person writes) and the ask
+// fields, the rules that were the engine's file guard.
+func TestDocValidator_SameRatchet(t *testing.T) {
+	g := &taskgraph.Graph{Goal: "g"}
+	if _, err := planfile.Add(g, "one", "low", nil, "it works", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := planfile.Add(g, "two", "low", nil, "it works", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := planfile.SetStatus(g, "1", taskgraph.Done, "it passed"); err != nil {
+		t.Fatal(err)
+	}
+	old := planfile.Markdown(g)
+	v := &plansvc.DocValidator{}
+	for name, tc := range map[string][2]string{
+		"account":   {"account: it passed", "account: it did not"},
+		"answer":    {"## 2 [ ] two\n", "## 2 [ ] two\nAnswer from you (step 2): yes\n"},
+		"bare ask":  {"## 2 [ ] two\n", "## 2 [!] two\nreason: which?\nblocked by: you\n"},
+		"recommend": {"## 2 [ ] two\n", "## 2 [!] two\nreason: which?\nblocked by: you\nask: which?\nrecommend: a\n"},
+	} {
+		if !strings.Contains(old, tc[0]) {
+			t.Fatalf("%s: no %q in\n%s", name, tc[0], old)
+		}
+		next := strings.Replace(old, tc[0], tc[1], 1)
+		vp := v.Validate("plan.md", []byte(old), []byte(next))
+		cp := plansvc.CheckEdit([]byte(old), []byte(next))
+		if len(vp) == 0 || len(vp) != len(cp) || vp[0].Msg != cp[0].Msg {
+			t.Errorf("%s: validator %v, CheckEdit %v", name, vp, cp)
+		}
 	}
 }

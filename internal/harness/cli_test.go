@@ -97,15 +97,14 @@ func Test_CLIThroughBash_Docker(t *testing.T) {
 	}
 }
 
-// The prompt says one rule for the plan: the file is the edit surface,
-// close/drop/reopen are verbs, agent: sub is what hands a step to a
+// The prompt says one rule for the plan: the file is the plan, a close
+// [x] with its account runs the check, agent: sub is what hands a step to a
 // sub-agent (models wrote owner: and effort: and waited for a sub-agent).
 func TestSystemTail_PlanRule(t *testing.T) {
 	// The rule lives in the plan file's header (read when planning) and the
 	// request line (USER 2026-12-05); the header writes commands bare.
-	planRules := requests + strings.NewReplacer("dunctl plan close|drop|reopen N", "`dunctl plan close|drop|reopen N`",
-		"dunctl agent run --step N", "`dunctl agent run --step N`", "Edit this file", "Edit $DUN_PLAN").Replace(planfile.Header)
-	for _, want := range []string{"Edit $DUN_PLAN", "`dunctl plan close|drop|reopen N`", "`dunctl plan go`",
+	planRules := requests + strings.NewReplacer("dunctl agent run --step N", "`dunctl agent run --step N`").Replace(planfile.Header)
+	for _, want := range []string{"This file is the plan: edit it", "close [x] (with account:; its done-when check runs", "`dunctl plan go`",
 		"`dunctl agent run --step N`", "agent: sub is the signal", "owner is dun's"} {
 		if !strings.Contains(planRules, want) {
 			t.Errorf("no %q", want)

@@ -44,7 +44,7 @@ func TestPlanSpawn_StartsAnOwner(t *testing.T) {
 	if !strings.Contains(rep.Sent, "Its spend budget is $2") {
 		t.Fatalf("the spawn's note: %q", rep.Sent)
 	}
-	waitRecord(t, sp, "user "+rep.ID+": [plan owner]")
+	waitRecord(t, sp, "user "+rep.ID+": [dun] your plan: yours")
 	var args []string
 	for _, a := range sp.spawnArgs() {
 		if i := slices.Index(a, "--resume"); i >= 0 && a[i+1] == rep.ID {
@@ -119,8 +119,8 @@ func TestPlanReport_ThroughTheScheduler(t *testing.T) {
 	if r.Error != "" || r.ID != a1 {
 		t.Fatalf("report: %+v", r)
 	}
-	got := waitRecord(t, sp, "user "+a1+": [scheduled")
-	if !strings.Contains(got, "from session "+rep.Name) || !strings.HasSuffix(got, "] [plan] done: ship it · 1 of 1 steps closed") {
+	got := waitRecord(t, sp, "waking notice "+a1+": [dun] ")
+	if got != "waking notice "+a1+": [dun] "+rep.Name+": report by its owner\ndone: ship it · 1 of 1 steps closed" {
 		t.Fatalf("delivered: %q", got)
 	}
 

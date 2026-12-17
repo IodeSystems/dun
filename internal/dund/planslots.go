@@ -2,6 +2,7 @@ package dund
 
 import (
 	"fmt"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"log"
 	"os"
 	"path/filepath"
@@ -279,20 +280,40 @@ func (h planHost) WriteCommands(id string, cmds ...proto.Command) error {
 	return nil
 }
 
-// WakeSession delivers text to session to through the scheduler, due now,
-// as `/schedule --to <to>` would (tasksvc.Waker).
-func (h planHost) WakeSession(principal, to, from, text string) error {
+// Tell delivers notice n to session to (tasksvc.Waker) as a service
+// notice, which the engine shows as dun's own line ("[dun] …"), not the
+// person's: one that needs action wakes the session (an owner waiting for
+// a slot gets it with its slot, planGate); one that does not reaches a
+// running engine quietly and rides its next turn, and for one not running
+// waits here for the session's next message or wake. Notices the engine
+// has not yet read are one message (harness PlanNotice).
+func (h planHost) Tell(principal, to, from string, n plansvc.Notice) error {
 	s := h.s
-	if s.sched == nil {
-		return fmt.Errorf("dund has no scheduler")
+	ses, err := s.Get(principal, to)
+	if err != nil {
+		return fmt.Errorf("the session to tell (%s) is gone", to)
 	}
-	if _, err := s.Get(principal, to); err != nil {
-		return fmt.Errorf("the session that spawned this one (%s) is gone", to)
+	if names := s.sessionNames(principal); n.Plan != "" {
+		if nm := names[n.Plan]; nm != "" {
+			n.Plan = nm // a session's plan, by its name
+		}
 	}
-	names := s.sessionNames(principal)
-	s.sched.add(schedEntry{Owner: principal, SchedEntry: proto.SchedEntry{Session: to, At: s.sched.now(),
-		Text: text, By: from, ByName: names[from]}})
-	return nil
+	if !n.Wake && !ses.loaded() {
+		s.notices.Put(to, n)
+		return nil
+	}
+	s.notices.Put(to, n)
+	return s.sendNotices(ses)
+}
+
+// sendNotices sends what waits for ses as one notice, waking it when one
+// in it needs action.
+func (s *Service) sendNotices(ses *session) error {
+	text, wake := s.notices.Take(ses.id)
+	if text == "" {
+		return nil
+	}
+	return ses.send(proto.NewCommand("", &proto.ServiceNotice{Text: text, Quiet: !wake}))
 }
 
 // byID is the session id, of any principal (nil: none).

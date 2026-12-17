@@ -517,38 +517,45 @@ func (x *XNeeds) deliver(principal, plan, from string, n *taskgraph.Node, ref st
 	if err := x.Writer.WriteCommands(plan, proto.NewCommand("", &proto.ControlCmd{ID: "plan-xneed", Action: string(b)})); err != nil {
 		return fmt.Errorf("plan needs: plan %s step %s: %w", plan, n.ID, err)
 	}
-	if w := XWord(n, ref, was, now); wake && w != "" && x.Waker != nil {
-		if err := x.Waker.WakeSession(principal, plan, from, w); err != nil {
+	if w, ok := XWord(plan, n, ref, was, now); wake && ok && x.Waker != nil {
+		if err := x.Waker.Tell(principal, plan, from, w); err != nil {
 			return fmt.Errorf("plan needs: waking plan %s: %w", plan, err)
 		}
 	}
 	return nil
 }
 
-// XWord is what the session of step n's plan is told when its need ref
-// moved from was to now: "" when there is nothing to do (it waits again).
-func XWord(n *taskgraph.Node, ref string, was, now planfile.XState) string {
+// XWord is what the session of plan's step n is told when its need ref
+// moved from was to now (false: nothing to do, it waits again). Each
+// needs action: it wakes the session.
+func XWord(plan string, n *taskgraph.Node, ref string, was, now planfile.XState) (plansvc.Notice, bool) {
 	label := planfile.XLabel(ref, now)
 	if now.StepTitle != "" {
 		label += " (" + now.StepTitle + ")"
 	}
+	w := plansvc.Notice{Plan: plan, Step: n.ID, By: label, Wake: true}
 	switch now.State {
 	case planfile.XMet:
-		return fmt.Sprintf("[plan] %s is done, which your step %s needs (%s): %s. Its account is in step %s's body.",
-			label, n.ID, ref, strings.TrimSpace(now.Why), n.ID)
+		w.Event = "need met"
+		w.Body = []string{fmt.Sprintf("%s is done, which your step %s needs (%s): %s. Its account is in step %s's body.",
+			label, n.ID, ref, strings.TrimSpace(now.Why), n.ID)}
 	case planfile.XLost:
-		return fmt.Sprintf("[plan] %s, which your step %s needs (%s), %s. Step %s is blocked for your decision: "+
+		w.Event = "need lost"
+		w.Body = []string{fmt.Sprintf("%s, which your step %s needs (%s), %s. Step %s is blocked for your decision: "+
 			"change its needs (dunctl plan needs %s --set …) or drop it (dunctl plan drop %s --reason …).",
-			label, n.ID, ref, strings.TrimSpace(now.Why), n.ID, n.ID, n.ID)
+			label, n.ID, ref, strings.TrimSpace(now.Why), n.ID, n.ID, n.ID)}
 	case planfile.XWaiting:
 		if was.State != planfile.XMet {
-			return ""
+			return plansvc.Notice{}, false
 		}
-		return fmt.Sprintf("[plan] %s, which your step %s needs (%s), was reopened after you used it: %s. "+
+		w.Event = "need reopened"
+		w.Body = []string{fmt.Sprintf("%s, which your step %s needs (%s), was reopened after you used it: %s. "+
 			"Step %s stays %s; decide whether what you built on it still holds (dunctl plan reopen %s --reason …, or go on).",
-			label, n.ID, ref, strings.TrimPrefix(now.Why, "it "), n.ID, n.Status, n.ID)
+			label, n.ID, ref, strings.TrimPrefix(now.Why, "it "), n.ID, n.Status, n.ID)}
+	default:
+		return plansvc.Notice{}, false
 	}
-	return ""
+	return w, true
 }
 
 // WaitingOn is what g waits on in other plans: the title of the first

@@ -91,6 +91,17 @@ describe("session", () => {
     ]);
   });
 
+  it("shows a plan's notices (internal/plansvc notice.go) as dun's line, not the person's", () => {
+    let s = newSession("s1", "claude", "/w");
+    const digest = "[dun] site step 2: changed by you\n(- before, + now)\n+ use the brand's words\n\n[dun] site step 3: need met by lexer";
+    s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: text(digest) });
+    s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: text("go on") });
+    expect(s.items).toEqual([
+      { kind: "user", text: digest, auto: true },
+      { kind: "user", text: "go on" },
+    ]);
+  });
+
   it("puts the gateway's note between messages", () => {
     let s = newSession("s1", "dun", "/w");
     s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: text("before") });

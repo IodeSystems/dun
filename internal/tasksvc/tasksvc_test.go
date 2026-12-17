@@ -501,7 +501,7 @@ func TestOwners_SpawnPieces(t *testing.T) {
 			ids = append(ids, p.Content)
 		}
 	}
-	if !slices.Equal(ids, []string{"plan-owner", "plan-import", "until", Kickoff(true)}) || !strings.Contains(ids[3], "[task owner]") {
+	if !slices.Equal(ids, []string{"plan-owner", "plan-import", "until", Kickoff(true)}) || !IsKickoff(ids[3]) || !strings.HasPrefix(ids[3], "[dun] your plan step 1: your task by its originator\nYour task is step 1") {
 		t.Fatalf("%q", ids)
 	}
 	if text, ok := QueuedPlan(cmds); !ok || text != "# Plan: x\n" {
@@ -516,7 +516,12 @@ func ptr[T any](v T) *T { return &v }
 
 type wakeFunc func(principal, to, from, text string) error
 
-func (f wakeFunc) WakeSession(p, to, from, text string) error { return f(p, to, from, text) }
+func (f wakeFunc) Tell(p, to, from string, n plansvc.Notice) error {
+	if !n.Wake {
+		return f(p, to, from, "(quiet) "+n.Text())
+	}
+	return f(p, to, from, n.Text())
+}
 
 func TestReport(t *testing.T) {
 	var got string
@@ -530,7 +535,7 @@ func TestReport(t *testing.T) {
 	if to, err := Report(w, "alice", "o1", Person, "done"); err != nil || to != Person || got != "" {
 		t.Fatalf("the person: %q %v %q", to, err, got)
 	}
-	if to, err := Report(w, "alice", "o1", "s1", "done"); err != nil || to != "s1" || got != "alice s1 o1 done" {
+	if to, err := Report(w, "alice", "o1", "s1", "done"); err != nil || to != "s1" || got != "alice s1 o1 [dun] o1: report by its owner\ndone" {
 		t.Fatalf("a session: %q %v %q", to, err, got)
 	}
 }
@@ -633,45 +638,24 @@ func (f *fakeTasks) AnswerTask(_ context.Context, _ string, p proto.PlanAnswer) 
 	return proto.PlanAnswered{Sent: "the plan's budget: you chose \"Add $2\""}, nil
 }
 
-func TestMCP_TaskTools(t *testing.T) {
-	names := map[string]bool{}
-	for _, tl := range append(plansvc.Tools(), Tools()...) {
-		if names[tl.Name] {
-			t.Fatalf("two tools named %s", tl.Name)
-		}
-		names[tl.Name] = true
-		var schema map[string]any
-		if json.Unmarshal(tl.InputSchema, &schema) != nil || schema["type"] != "object" {
-			t.Fatalf("%s: %s", tl.Name, tl.InputSchema)
-		}
-	}
-	for _, n := range []string{"task_create", "task_show", "task_answer"} {
-		if !names[n] {
-			t.Fatalf("no %s", n)
-		}
-	}
+// task_show's words and tasks.md: one line a plan, its state, the asks.
+func TestShowTasks_AndTasksMarkdown(t *testing.T) {
 	h := &fakeTasks{}
-	ctx := context.Background()
-	if out, err := Call(ctx, h, "alice", "task_create", json.RawMessage(`{"title":"x","budget":"$1","worktree":true}`)); err != nil || out != "created by alice" ||
-		h.created.Title != "x" || h.created.Budget != "$1" || !h.created.Worktree {
-		t.Fatalf("%q %v %+v", out, err, h.created)
-	}
-	out, err := Call(ctx, h, "alice", "task_show", nil)
+	l, _ := h.ListTasks(context.Background(), "")
+	out, err := ShowTasks(l, "")
 	if err != nil || !strings.Contains(out, "s1 a: ship · 0 of 2 steps closed · queued") || !strings.Contains(out, "paused · $0.50 of $2 · 1 ask(s)") ||
 		!strings.Contains(out, "c: local · 0 of 1 steps closed · spend unknown") || !strings.Contains(out, "pa1 (step budget, answer): go on?") {
 		t.Fatalf("%s %v", out, err)
 	}
-	if out, err := Call(ctx, h, "alice", "task_show", json.RawMessage(`{"id":"s1"}`)); err != nil || !strings.Contains(out, "1 [todo] Build · done when: `true`") {
+	if out, err := ShowTasks(l, "s1"); err != nil || !strings.Contains(out, "1 [todo] Build · done when: `true`") {
 		t.Fatalf("%s %v", out, err)
 	}
-	if _, err := Call(ctx, h, "alice", "task_show", json.RawMessage(`{"id":"zz"}`)); err == nil {
+	if _, err := ShowTasks(l, "zz"); err == nil {
 		t.Fatal("no such task")
 	}
-	if out, err := Call(ctx, h, "alice", "task_answer", json.RawMessage(`{"id":"pa1","choice":"Add $2"}`)); err != nil || !strings.HasPrefix(out, "Sent: ") || h.answer.Choice != "Add $2" {
-		t.Fatalf("%q %v", out, err)
-	}
-	if _, err := Call(ctx, h, "alice", "plan_show", nil); !errors.Is(err, ErrNoTool) {
-		t.Fatalf("%v", err)
+	md := TasksMarkdown(l)
+	if !strings.Contains(md, "## s1 a") || !strings.Contains(md, "- 1 [todo] Build") || !strings.Contains(md, "- pa1 (s2 step budget, answer): go on?") {
+		t.Fatalf("%s", md)
 	}
 }
 
@@ -683,7 +667,7 @@ func TestOwnerPrompt_IsTheInstructions(t *testing.T) {
 	}
 	p := OwnerPrompt("s1", "dun:1", TaskStep)
 	if !strings.Contains(p, "# You own the task that is step 1") || !strings.Contains(p, "Spawned by session dun:1 (s1).") ||
-		!strings.Contains(p, DunctlWords.Replace(Instructions)) || strings.Contains(p, "plan_close") || !strings.Contains(p, "`dunctl plan close`") {
+		!strings.Contains(p, DunctlWords.Replace(Instructions)) || strings.Contains(p, "plan_close") || !strings.Contains(p, "$DUN_PLAN") {
 		t.Fatalf("%s", p)
 	}
 	if p := OwnerPrompt(proto.PlanOwnerOf, "", ""); !strings.Contains(p, "Spawned by the person.") || !strings.Contains(p, "# You own this session's plan") {

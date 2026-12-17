@@ -2,7 +2,6 @@ package plansvc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -40,10 +39,43 @@ func (e *events) all() []Event {
 	return append([]Event(nil), e.ev...)
 }
 
+// call runs a verb by its old tool name: the verbs as a host's dunctl
+// reaches them.
 func call(t *testing.T, s *Service, plan, name string, args map[string]any) (string, error) {
 	t.Helper()
-	b, _ := json.Marshal(args)
-	return s.Call(context.Background(), plan, "agent", name, b)
+	str := func(k string) string { v, _ := args[k].(string); return v }
+	list := func(k string) []string { v, _ := args[k].([]string); return v }
+	ctx := context.Background()
+	v := s.Verbs(plan, "agent", strings.TrimPrefix(name, "plan_"))
+	status := func(to taskgraph.Status, why string) (string, error) {
+		return v.SetStatus(ctx, StatusArgs{ID: str("id"), To: to, Why: str(why), BlockedBy: str("blocked_by"), ReadyWhen: str("ready_when")})
+	}
+	switch name {
+	case "plan_show":
+		return v.Show(str("id"))
+	case "plan_add":
+		_, out, err := v.Add(ctx, AddArgs{Title: str("title"), DoneWhen: str("done_when"), Needs: list("needs")})
+		return out, err
+	case "plan_start":
+		return status(taskgraph.Doing, "")
+	case "plan_close":
+		return status(taskgraph.Done, "account")
+	case "plan_block":
+		return status(taskgraph.Blocked, "reason")
+	case "plan_drop":
+		return status(taskgraph.Dropped, "reason")
+	case "plan_needs":
+		return v.Needs(ctx, str("id"), list("needs"))
+	case "plan_reopen":
+		return v.Reopen(ctx, str("id"), str("reason"))
+	case "plan_ask":
+		return s.Ask(ctx, plan, "agent", AskOpts{Step: str("id"), Question: str("question"), Options: list("options"), Recommend: str("recommend")})
+	case "plan_import":
+		r, _ := args["replace"].(bool)
+		return s.Import(ctx, plan, "agent", str("text"), r)
+	}
+	t.Fatalf("no verb %s", name)
+	return "", nil
 }
 
 func mustCall(t *testing.T, s *Service, plan, name string, args map[string]any) string {
@@ -73,7 +105,7 @@ func TestService_CloseRatchet(t *testing.T) {
 	}
 	_, err := call(t, s, "p", "plan_close", map[string]any{"id": "2", "account": "it does"})
 	if err == nil || !strings.Contains(err.Error(), "step 2 stays open") || !strings.Contains(err.Error(), "nope") ||
-		!strings.Contains(err.Error(), "plan_block 2 reason=") || strings.Contains(err.Error(), "dunctl") {
+		!strings.Contains(err.Error(), "dunctl plan block 2") {
 		t.Errorf("a failing check: %v", err)
 	}
 	d, ok := ReadFile(filepath.Join(dir, "p.plan.json"))
@@ -144,8 +176,9 @@ func TestService_BlockAndNeeds(t *testing.T) {
 	}
 }
 
-// Events: a status change names the step, and the owner of a [>] step
-// hears another's edit of it but not its own.
+// Events: a status change names the step; the owner of a [>] step hears
+// another's edit of it but not its own; the plan's session agent hears
+// everyone's but its own and the host's.
 func TestService_Events(t *testing.T) {
 	ev := &events{}
 	s := &Service{Store: &MapStore{}, Sink: ev}
@@ -157,24 +190,50 @@ func TestService_Events(t *testing.T) {
 	}
 	_ = s.Plan("p", "").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Owner = "worker"; return nil })
 	_ = s.Plan("p", "worker").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "mine"; return nil })
-	if last := ev.all()[len(ev.all())-1]; len(last.Changes) != 0 {
+	to := func(ev Event, who string) []Notice {
+		var out []Notice
+		for _, n := range ev.Notices {
+			if n.To == who {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	last := ev.all()[len(ev.all())-1]
+	if len(to(last, "worker")) != 0 {
 		t.Errorf("the owner heard its own edit: %+v", last)
 	}
+	if ns := to(last, ToSession); len(ns) != 1 || ns[0].Wake {
+		t.Errorf("the session agent, of a step another works: %+v", ns)
+	}
 	_ = s.Plan("p", "boss").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "theirs"; return nil })
-	last := ev.all()[len(ev.all())-1]
-	if len(last.Changes) != 1 || last.Changes[0].Owner != "worker" || !strings.Contains(last.Changes[0].Message(), "+ theirs") {
-		t.Errorf("the owner's change: %+v", last)
+	last = ev.all()[len(ev.all())-1]
+	if ns := to(last, "worker"); len(ns) != 1 || !ns[0].Wake || !strings.Contains(ns[0].Text(), "+ theirs") || !strings.HasPrefix(ns[0].Text(), "[dun] p step 1: changed while you work it by boss") {
+		t.Errorf("the owner's change: %+v", ns)
+	}
+	_ = s.Plan("p", "p").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "its own"; return nil })
+	if last = ev.all()[len(ev.all())-1]; len(to(last, ToSession)) != 0 {
+		t.Errorf("the session agent heard its own edit: %+v", last)
 	}
 }
 
 type keeper struct {
+	mu   sync.Mutex
 	asks []Ask
 	err  error
 }
 
 func (k *keeper) KeepAsk(_ context.Context, _ string, a Ask) (string, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	k.asks = append(k.asks, a)
 	return "a1", k.err
+}
+
+func (k *keeper) count() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return len(k.asks)
 }
 
 // An ask blocks its step by you; a refused one puts it back; the answer
@@ -221,7 +280,7 @@ func TestService_Import(t *testing.T) {
 	if out := mustCall(t, s, "p", "plan_import", map[string]any{"text": text}); !strings.Contains(out, "Imported 2 step(s)") || !strings.Contains(out, "Ready: 1.") {
 		t.Errorf("import: %q", out)
 	}
-	if _, err := call(t, s, "p", "plan_import", map[string]any{"text": text}); err == nil || !strings.Contains(err.Error(), "replace=true") {
+	if _, err := call(t, s, "p", "plan_import", map[string]any{"text": text}); err == nil || !strings.Contains(err.Error(), "--replace") {
 		t.Errorf("over a plan: %v", err)
 	}
 	mustCall(t, s, "p", "plan_import", map[string]any{"text": text, "replace": true})
@@ -246,28 +305,5 @@ func TestFileStore_LoadsDunSidecars(t *testing.T) {
 	}
 	if !strings.Contains(Brief(SessionFile(sess)), "u") {
 		t.Errorf("brief: %q", Brief(SessionFile(sess)))
-	}
-}
-
-// The surface: every verb a tool, each schema an object, an unknown name
-// refused.
-func TestTools_Surface(t *testing.T) {
-	want := []string{"plan_show", "plan_add", "plan_start", "plan_close", "plan_block", "plan_needs", "plan_drop", "plan_reopen", "plan_ask", "plan_import"}
-	if got := strings.Join(ToolNames(), ","); got != strings.Join(want, ",") {
-		t.Errorf("tools: %s", got)
-	}
-	for _, tl := range Tools() {
-		var sch struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal(tl.InputSchema, &sch) != nil || sch.Type != "object" || tl.Description == "" {
-			t.Errorf("%s: %s", tl.Name, tl.InputSchema)
-		}
-	}
-	if _, err := (&Service{Store: &MapStore{}}).Call(context.Background(), "p", "", "plan_nope", nil); !errors.Is(err, ErrNoTool) {
-		t.Errorf("unknown: %v", err)
-	}
-	if !strings.Contains(Instructions, "done-when") || !strings.Contains(Instructions, "when available") {
-		t.Error("instructions")
 	}
 }

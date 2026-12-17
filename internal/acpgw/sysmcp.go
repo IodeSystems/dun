@@ -1,40 +1,37 @@
 package acpgw
 
 // The built-in "dun" MCP server (docs/dun-acp.md "System tools: the
-// built-in dun MCP server, tasks without dund"; decisions.md "dun-acp
-// gives every agent dun's system tools"). Carl 2026-12-17: "dun-acp needs
-// to expose the base system tools to the acp agent and that includes mcpx
-// and these planning tools". Every session of an agent that is not dun is
-// offered it in session/new and session/load, beside dun-acp-browser and
+// built-in dun MCP server, tasks without dund"; decisions.md "The plan is
+// a watched file"). Every session of an agent that is not dun is offered
+// it in session/new and session/load, beside dun-acp-browser and
 // dun-acp-msg, bound by the same per-session secret: Streamable HTTP at
 // /sys/mcp with the secret as the bearer, or `dun-acp mcp-shim` on stdio
-// for an agent that takes stdio only. It carries:
+// for an agent that takes stdio only.
 //
-//   - plansvc's plan tools (plan_show, plan_add, …) on the session's own
-//     plan, kept by the gateway (tasks.go), keyed by agent and session;
-//   - tasksvc's task tools (task_create, task_show, task_answer), hosted by
-//     the gateway, with no dund (tasks.go);
-//   - tasksvc.Instructions as the server's instructions, which Claude Code
-//     puts in its system prompt.
+// It serves no tools (Carl 2026-12-17: "Hmm, look at all those tools.
+// What about just getting the markdown file, editing it and having it
+// apply or error?" and "plan read and write are also bad. It should be a
+// watched file."). It carries the instructions, per session: the path of
+// the session's plan file in its session directory, how to read it (the
+// contents block first, then the sections by line range), and that the
+// agent edits it with its own tools and reads the block again after a
+// save; an owner's also have the owner's part. tasks.md beside the plan
+// lists the tasks and asks, read-only: what task_show showed. Claude Code
+// puts a server's instructions in its system prompt.
 //
-// The definitions and the dispatch are the packages'; this file is only
-// the transport. mcpx is not in it: the gateway's mcpx surface is already
-// every session's, from its bash (`dunctl mcp` on the mcpx socket, the
-// note in its instructions), and MCP tools in front of it would put back
-// into the model's tool list what mcpx keeps out of it.
+// mcpx is not in it: the gateway's mcpx surface is already every
+// session's, from its bash (`dunctl mcp` on the mcpx socket).
 //
-// dun's own sessions are offered nothing here: dun has the plan tools
-// natively, and its task tools through dund (`dunctl task create`), which
-// `dun acp` always runs beside it. A scope entry {"id": "dun", "on": false}
-// switches the server off there, like any other server's.
+// dun's own sessions are offered nothing here: dun's plan file is
+// $DUN_PLAN, in the same kind of session directory. A scope entry
+// {"id": "dun", "on": false} switches the server off, like any other
+// server's.
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
-	"slices"
 
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/tasksvc"
@@ -135,8 +132,23 @@ func (s *Server) serveSysMCP(w http.ResponseWriter, r *http.Request) {
 	s.serveMCPWith(w, r, s.tasks.mcpAnswer)
 }
 
-// sysTools are the server's tools: the plan tools, then the task tools.
-func sysTools() []plansvc.Tool { return append(plansvc.Tools(), tasksvc.Tools()...) }
+// sysInstructions are the built-in server's instructions for session b:
+// the plan file's path (watched from now), tasks.md, and an owner's part.
+func (h *taskHub) sysInstructions(b mcpBinding) string {
+	if b.sid == "" || !h.enabled() {
+		return plansvc.Instructions
+	}
+	id := h.planOf(b.agent, b.sid)
+	p := h.ensureFile(id)
+	if p == "" {
+		return plansvc.Instructions
+	}
+	out := plansvc.SessionInstructions(p, h.tasksPath(id))
+	if h.owner(id) != nil {
+		out += "\n\n" + tasksvc.OwnerStrategies
+	}
+	return out
+}
 
 // mcpAnswer answers one JSON-RPC request of the built-in server for
 // session b.
@@ -154,42 +166,15 @@ func (h *taskHub) mcpAnswer(ctx context.Context, b mcpBinding, method string, ra
 			}
 		}
 		return map[string]any{"protocolVersion": v, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo":   map[string]any{"name": sysServerName, "title": "dun: plans and tasks", "version": "1"},
-			"instructions": tasksvc.Instructions}, nil
+			"serverInfo":   map[string]any{"name": sysServerName, "title": "dun: the plan file", "version": "2"},
+			"instructions": h.sysInstructions(b)}, nil
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
-		return map[string]any{"tools": sysTools()}, nil
+		return map[string]any{"tools": []any{}}, nil
 	case "tools/call":
-		var p struct {
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments"`
-		}
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return nil, &mcpError{-32602, "params: " + err.Error()}
-		}
-		out, err := h.callTool(ctx, b, p.Name, p.Arguments)
-		if err != nil {
-			return map[string]any{"content": []any{map[string]string{"type": "text", "text": err.Error()}}, "isError": true}, nil
-		}
-		return map[string]any{"content": []any{map[string]string{"type": "text", "text": out}}}, nil
+		return map[string]any{"content": []any{map[string]string{"type": "text",
+			"text": "the dun server has no tools: the plan is a file, edited with your own tools (this server's instructions name it)"}}, "isError": true}, nil
 	}
 	return nil, &mcpError{-32601, "method not found: " + method}
-}
-
-// callTool runs one of the server's tools for session b: a plan tool on
-// the session's own plan, a task tool on the gateway's task host.
-func (h *taskHub) callTool(ctx context.Context, b mcpBinding, name string, args json.RawMessage) (string, error) {
-	if b.sid == "" {
-		return "", errors.New("this session has not started yet")
-	}
-	if !h.enabled() {
-		return "", errors.New("this gateway keeps no plans or tasks: it has no home")
-	}
-	if slices.Contains(plansvc.ToolNames(), name) {
-		id := h.planOf(b.agent, b.sid)
-		defer h.render(id)
-		return h.service(id).Call(ctx, id, id, name, args)
-	}
-	return tasksvc.Call(ctx, h, b.agent+":"+b.sid, name, args)
 }

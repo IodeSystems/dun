@@ -2,20 +2,24 @@ package harness
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/tasksvc"
 )
 
-// The plan file, <session>.plan/plan.md beside the session file in
-// DUN_HOME ($DUN_PLAN in bash; docs/sessions.md "Plan file"): dun writes nothing
-// into the workspace. The view and edit surface of the session's plan. The
+// The plan file, plan.md in the session's directory, ~/.dun/acp/dun-<id>/
+// ($DUN_PLAN in bash; plansvc.SessionDir; docs/sessions.md "The session
+// directory"), the same place every ACP agent's is; an in-memory session's
+// is in its plan dir. dun writes nothing into the workspace. Its contents
+// block (planfile.ContentsFor) is written with it. The view and edit surface of the session's plan. The
 // store is <session>.plan.json (plan.go), which stays authoritative (agreed
 // with agentkit): a text is parsed, validated against the stored graph and
 // merged into it by id (planfile.Check); dunctl plan changes the store and
@@ -39,8 +43,30 @@ func (h *Harness) planDir() string {
 	return filepath.Join(os.TempDir(), "dun-plans", id)
 }
 
-// planPath is the plan file's path.
-func (h *Harness) planPath() string { return filepath.Join(h.planDir(), "plan.md") }
+// planPath is the plan file's path: plan.md in the session's directory
+// (dun-<id>); an in-memory session's, in its plan dir. Beside it, the
+// path of its store (plansvc.StoreName).
+func (h *Harness) planPath() string {
+	if f := h.root().cfg.SessionFile; f != "" {
+		return planFileOf(f)
+	}
+	return filepath.Join(h.planDir(), "plan.md")
+}
+
+// planFileOf is the plan file of the session in sessionFile.
+func planFileOf(sessionFile string) string {
+	id := strings.TrimSuffix(filepath.Base(sessionFile), ".jsonl")
+	return filepath.Join(plansvc.DunSessionDir("", id), plansvc.PlanName)
+}
+
+// sessionDir is the plan file's directory.
+func (h *Harness) sessionDir() string { return filepath.Dir(h.planPath()) }
+
+// withContents is text (the plan file's, any block in it ignored) with
+// the contents block for g first.
+func withContents(text string, g *taskgraph.Graph, errs []planfile.ContentsError) string {
+	return planfile.WithContents(text, g, errs)
+}
 
 // preamblePath keeps the plan file's preamble (free text between "#
 // Plan:" and the first step), which the store has no place for.
@@ -79,9 +105,13 @@ func (h *Harness) planInit() {
 	if b, err := os.ReadFile(h.preamblePath()); err == nil {
 		h.control.preamble = strings.TrimSpace(string(b))
 	}
-	text := planfile.MarkdownWith(h.stored(), h.control.preamble)
+	g := h.stored()
+	text := withContents(planfile.MarkdownWith(g, h.control.preamble), g, nil)
 	if writePlanFile(h.planPath(), text) == nil {
 		h.control.lastText = text
+	}
+	if f := h.cfg.SessionFile; f != "" {
+		_ = plansvc.WriteStorePointer(h.sessionDir(), PlanFile(f))
 	}
 }
 
@@ -112,6 +142,9 @@ func (r *Harness) saveAs(g *taskgraph.Graph, text, skip string) error {
 	if wrote {
 		text = planfile.MarkdownWith(g, r.control.preamble)
 	} else if t := planfile.SetRev(text, planfile.Rev(g)); t != text {
+		text, wrote = t, true
+	}
+	if t := withContents(text, g, nil); t != text {
 		text, wrote = t, true
 	}
 	if wrote {
@@ -203,8 +236,119 @@ func (h *Harness) planWriteWith(text string, build func(string) (string, error))
 	err := h.planWriteOnce(text, build, h.writer())
 	if err == nil {
 		h.root().settlePlan()
+		if note := h.root().runMoves(); note != "" {
+			h.root().control.mu.Lock()
+			h.root().control.moveNote = note
+			h.root().control.mu.Unlock()
+		}
 	}
 	return err
+}
+
+// takeMoveNote is what the verbs said of the last write's closes, drops
+// and reopens ("" none), once.
+func (h *Harness) takeMoveNote() string {
+	r := h.root()
+	r.control.mu.Lock()
+	defer r.control.mu.Unlock()
+	n := r.control.moveNote
+	r.control.moveNote = ""
+	return n
+}
+
+// runMoves makes a file edit's closes, drops and reopens with the verbs,
+// as dunctl plan close|drop|reopen makes them: the done-when check runs,
+// the records are kept, a reopened step goes back to its worker. A
+// refused one leaves its step as it was, and says why. The root's;
+// control.mu is not held.
+func (r *Harness) runMoves() string {
+	r.control.mu.Lock()
+	moves := r.control.moves
+	r.control.moves = nil
+	r.control.mu.Unlock()
+	var out []string
+	for _, m := range moves {
+		var res string
+		var err error
+		switch {
+		case m.Why == delegateMove:
+			res, err = r.delegateStep(m.ID)
+		case m.To == taskgraph.Done || m.To == taskgraph.Dropped:
+			res, err = r.planVerbs().SetStatus(context.Background(), plansvc.StatusArgs{ID: m.ID, To: m.To, Why: m.Why, CheckTimeout: ctl.DefaultCheckTimeout})
+		default: // a reopen
+			why := m.Why
+			if why == "" {
+				why = "reopened in the plan file"
+			}
+			res, err = r.reopen(m.ID, why)
+		}
+		if err != nil && m.Why == delegateMove {
+			res = fmt.Sprintf("[plan] step %s's task was not made: %v", m.ID, err)
+		} else if err != nil {
+			res = fmt.Sprintf("[plan] step %s stays %s: %v", m.ID, m.From, err)
+		}
+		out = append(out, res)
+	}
+	return strings.Join(out, "\n")
+}
+
+// delegateStep makes step id's task (its delegate: task line): a task of
+// its title, done when and body, in its folder with its budget, that the
+// step needs (TaskCreate --for); the line then names the task.
+func (r *Harness) delegateStep(id string) (string, error) {
+	n := r.currentPlan().Get(id)
+	if n == nil {
+		return "", fmt.Errorf("no step %s", id)
+	}
+	out, err := r.TaskCreate(context.Background(), TaskCreateOpts{CreateOpts: tasksvc.CreateOpts{
+		TaskSpec: tasksvc.TaskSpec{Title: n.Title, DoneWhen: n.DoneWhen, Context: n.Details},
+		Folder:   planfile.Meta(n, planfile.MetaFolder), Budget: planfile.Meta(n, planfile.MetaBudget), For: id}})
+	if err != nil {
+		return "", err
+	}
+	task := ""
+	for _, ref := range planfile.XNeeds(r.currentPlan().Get(id)) {
+		if t, step, ok := planfile.ParseRef(ref); ok && step == tasksvc.TaskStep && strings.Contains(out, t) {
+			task = t
+		}
+	}
+	if task != "" {
+		_ = r.planEdit(func(g *taskgraph.Graph) error {
+			planfile.SetMeta(g.Get(id), planfile.MetaDelegate, task)
+			return nil
+		})
+	}
+	return "[plan] step " + id + ": " + out, nil
+}
+
+// verbMove: a move a file edit makes through the verbs (runMoves), not
+// by itself: a close, a drop, a reopen.
+func verbMove(m plansvc.Move) bool {
+	return m.To == taskgraph.Done || m.To == taskgraph.Dropped || m.From == taskgraph.Done
+}
+
+// heldBack is g with the verb moves' steps as stored has them: the edit
+// keeps the rest, and the verbs make those (runMoves).
+func heldBack(stored, g *taskgraph.Graph, moves []plansvc.Move) (*taskgraph.Graph, []plansvc.Move) {
+	var held []plansvc.Move
+	for _, m := range moves {
+		if !verbMove(m) {
+			continue
+		}
+		n, s := g.Get(m.ID), stored.Get(m.ID)
+		if n == nil {
+			continue
+		}
+		if s == nil { // a new step, closed: added as todo, then closed
+			n.Status, n.Account, n.Why = taskgraph.Todo, "", ""
+			m.From = taskgraph.Todo
+		} else {
+			n.Status, n.Account, n.Why = s.Status, s.Account, s.Why
+			n.ClosedAt, n.ClosedBy = s.ClosedAt, s.ClosedBy
+		}
+		held = append(held, m)
+	}
+	return g, held
 }
 
 func (h *Harness) planWriteOnce(text string, build func(string) (string, error), w who) error {
@@ -229,11 +373,15 @@ func (h *Harness) planWriteOnce(text string, build func(string) (string, error),
 		}
 	}
 	stored := r.stored()
-	g, pre, err := r.fileCheck(stored, text, w)
+	g, pre, moves, err := r.fileCheck(stored, text, w)
 	if err != nil {
 		return err
 	}
 	save := keptText(stored, text)
+	if len(moves) > 0 {
+		save = "" // the held-back steps as they are: written from the plan
+	}
+	r.control.moves = append(r.control.moves, moves...)
 	if save != "" {
 		if err := writePlanFile(r.planPath(), save); err != nil {
 			return err
@@ -253,27 +401,30 @@ func keptText(stored *taskgraph.Graph, text string) string {
 	return text
 }
 
-// fileCheck is planfile.CheckPreamble, after fileGuard (what a file
-// edit by w may not change; docs/plan-format.md "Refused edits"). Caller holds
+// fileCheck is the plan file's ratchet (plansvc.CheckText, the one every
+// edit of a plan file goes through) for an edit by w: the plan to keep,
+// with its closes, drops and reopens held back for the verbs (runMoves),
+// its preamble, those moves, or every problem with its line. Caller holds
 // the root's control.mu.
-func (r *Harness) fileCheck(stored *taskgraph.Graph, text string, w who) (*taskgraph.Graph, string, error) {
-	g, pre, err := planfile.CheckPreamble(stored, text)
-	g0, pre0, _ := planfile.ParsePreamble(text)
-	if g0 == nil {
-		return g, pre, err
+func (r *Harness) fileCheck(stored *taskgraph.Graph, text string, w who) (*taskgraph.Graph, string, []plansvc.Move, error) {
+	ck, probs := plansvc.CheckText(stored, text, plansvc.EditOpts{Preamble: r.control.preamble, Child: w.child, Step: w.step,
+		Reopens: func(id string) int { return len(r.stat(id).reopens) }})
+	if len(probs) > 0 {
+		return nil, "", nil, plansvc.ProblemsError(probs)
 	}
-	merged := planfile.Merge(stored, g0)
-	if stale := planfile.Stale(stored, merged, text); stale != "" { // before the rest: they may be its effects
-		return nil, "", errors.New(stale)
-	}
-	if gerr := fileGuard(stored, merged, pre0, r.control.preamble, w); gerr != nil {
-		if err != nil { // the guard's words first (they name the command), then the shape's
-			return nil, "", fmt.Errorf("%v\n%v", gerr, err)
+	g, moves := heldBack(stored, ck.Graph, ck.Moves)
+	for _, n := range g.Nodes { // delegate: task, new: made once the save is kept (runMoves)
+		if planfile.Delegate(n) == planfile.DelegateTask && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
+			if s := stored.Get(n.ID); s == nil || planfile.Delegate(s) != planfile.DelegateTask {
+				moves = append(moves, plansvc.Move{ID: n.ID, From: n.Status, To: n.Status, Why: delegateMove})
+			}
 		}
-		return nil, "", gerr
 	}
-	return g, pre, err
+	return g, ck.Preamble, moves, nil
 }
+
+// delegateMove marks a Move that is a step's delegate: task (runMoves).
+const delegateMove = "\x00delegate"
 
 // planCheck looks at the plan file: a change that validates is kept; one
 // that does not is put back from the store, and the notice says what was
@@ -286,6 +437,9 @@ func (h *Harness) planCheck() string {
 		if note == "" { // a bash edit that was kept: its warnings
 			note = strings.TrimSpace(r.lint())
 		}
+	}
+	if m := r.runMoves(); m != "" {
+		note = strings.TrimSpace(note + "\n" + m)
 	}
 	return note
 }
@@ -338,10 +492,15 @@ func (r *Harness) planCheckLocked(by *Harness) (string, bool) {
 	if err == nil {
 		var first error
 		for _, w := range writers {
-			g, pre, cerr := r.fileCheck(stored, string(b), w.writer())
+			g, pre, moves, cerr := r.fileCheck(stored, string(b), w.writer())
 			if cerr == nil {
 				r.setPreamble(pre)
-				if cerr = r.saveAs(g, keptText(stored, string(b)), w.writer().own()); cerr == nil {
+				save := keptText(stored, string(b))
+				if len(moves) > 0 {
+					save = ""
+				}
+				if cerr = r.saveAs(g, save, w.writer().own()); cerr == nil {
+					r.control.moves = append(r.control.moves, moves...)
 					return "", true
 				}
 			}
@@ -353,7 +512,9 @@ func (r *Harness) planCheckLocked(by *Harness) (string, bool) {
 	} else {
 		err = fmt.Errorf("the file was removed")
 	}
-	text := planfile.MarkdownWith(stored, r.control.preamble)
+	// Put back: the file is the plan again, and the notice has the
+	// problems with the edit's lines.
+	text := withContents(planfile.MarkdownWith(stored, r.control.preamble), stored, nil)
 	var note string
 	if werr := writePlanFile(p, text); werr != nil {
 		note = "[plan] " + p + " is not valid and could not be put back: " + werr.Error()

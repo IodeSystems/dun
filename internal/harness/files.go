@@ -177,6 +177,9 @@ func (h *Harness) sessionReadDirs() []string {
 	d := h.planDir()
 	_ = os.MkdirAll(d, 0o755)
 	add(d)
+	sd := h.sessionDir() // plan.md's (plansvc.SessionDir)
+	_ = os.MkdirAll(sd, 0o700)
+	add(sd)
 	// the session's job output, N.out (jobsctl.go): made now, as the first
 	// job would, so the reader built with the tool set has it
 	add(h.jobsDir())

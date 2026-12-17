@@ -59,6 +59,10 @@ type controlState struct {
 	// (planCheckLocked; root).
 	bashing map[*Harness]int
 	notes   map[*Harness]string
+	// moves are a file edit's closes, drops and reopens, made by the verbs
+	// once control.mu is let go (planfile.go runMoves; root).
+	moves    []plansvc.Move
+	moveNote string
 	// steps maps a step id to the child working it (root).
 	steps map[string]int
 	// tells are changes of a step a child works, for that child, sent once

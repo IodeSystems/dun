@@ -48,48 +48,47 @@ func bash(t *testing.T, h *Harness, cmd, want string) string {
 
 func status(h *Harness, id string) taskgraph.Status { return h.currentPlan().Get(id).Status }
 
-// S1: [x], [-] and a reopen are dunctl plan's, by write and by bash.
-func Test_FileEditStatusRefused(t *testing.T) {
+// S1: [x], [-] and a reopen in the file are the verbs', by write and by
+// bash: a close runs the check, a refused one leaves the step as it was.
+func Test_FileEditStatusByVerbs(t *testing.T) {
 	h := guardPlan(t)
 	path := h.planPath()
 	ctlCall(t, h, h.control.token, "plan.start", map[string]any{"id": "1"})
-	// write: whole file
+	// write: whole file, a close with its account and a rename.
 	b, _ := os.ReadFile(path)
 	text := strings.Replace(string(b), "## 1 [>] one", "## 1 [x] one\naccount: done", 1)
-	if out := fileCall(t, h, "write", map[string]any{"path": path, "content": text}); !strings.Contains(out, "dunctl plan close 1") || !strings.Contains(out, "done-when check") {
+	text = strings.Replace(text, two(h), two(h)+" renamed", 1)
+	if out := fileCall(t, h, "write", map[string]any{"path": path, "content": text}); !strings.Contains(out, "Step 1 is [x] done") {
 		t.Errorf("write [x]: %s", out)
 	}
-	// the rest of the edit is refused with it (whole refusal)
-	text2 := strings.Replace(text, two(h), two(h)+" renamed", 1)
-	fileCall(t, h, "write", map[string]any{"path": path, "content": text2})
-	if h.currentPlan().Get("2").Title != "two" || status(h, "1") != taskgraph.Doing {
-		t.Error("a refused write changed the plan")
+	if status(h, "1") != taskgraph.Done || h.currentPlan().Get("2").Title != "two renamed" {
+		t.Errorf("after the write: 1 %s, 2 %q", status(h, "1"), h.currentPlan().Get("2").Title)
+	}
+	// a close with no account is refused, with its line.
+	if out := fileCall(t, h, "write", map[string]any{"path": path, "old": two(h) + " renamed", "new": "## 2 [x] two renamed"}); !strings.HasPrefix(out, "ERROR") || !strings.Contains(out, "line ") {
+		t.Errorf("close with no account: %s", out)
 	}
 	// write: drop
-	if out := fileCall(t, h, "write", map[string]any{"path": path, "old": two(h), "new": "## 2 [-] two\nreason: no"}); !strings.Contains(out, "dunctl plan drop 2") {
+	if out := fileCall(t, h, "write", map[string]any{"path": path, "old": two(h) + " renamed", "new": "## 2 [-] two renamed\nreason: no"}); !strings.Contains(out, "Step 2 is [-] dropped") {
 		t.Errorf("write [-]: %s", out)
 	}
-	// bash: closed, put back with the message
-	out := bash(t, h, "sed -i 's/^## 1 \\[>\\] one/## 1 [x] one\\naccount: ok/' "+path, "dunctl plan close 1")
-	if !strings.Contains(out, "dunctl plan close 1") || status(h, "1") != taskgraph.Doing {
-		t.Errorf("bash [x]: %s (%s)", out, status(h, "1"))
-	}
-	if b, _ := os.ReadFile(path); !strings.Contains(string(b), "## 1 [>] one") {
-		t.Errorf("not put back:\n%s", b)
-	}
-	// dunctl close works, then a reopen by file is refused.
-	if _, msg := ctlCall(t, h, h.control.token, "plan.close", map[string]any{"id": "1", "account": "ok"}); msg != "" {
-		t.Fatal(msg)
-	}
-	if out := fileCall(t, h, "write", map[string]any{"path": path, "old": "## 1 [x] one", "new": "## 1 [ ] one"}); !strings.Contains(out, "dunctl plan reopen 1") {
+	// a reopen by file is the verb's: it needs a sub-agent's report here.
+	if out := fileCall(t, h, "write", map[string]any{"path": path, "old": "## 1 [x] one", "new": "## 1 [ ] one\nreason: redo"}); !strings.Contains(out, "step 1 stays done") {
 		t.Errorf("write reopen: %s", out)
 	}
-	out = bash(t, h, "sed -i 's/^## 1 \\[x\\] one/## 1 [ ] one/' "+path, "dunctl plan reopen 1")
-	if !strings.Contains(out, "dunctl plan reopen 1") || status(h, "1") != taskgraph.Done {
-		t.Errorf("bash reopen: %s (%s)", out, status(h, "1"))
+	if status(h, "1") != taskgraph.Done {
+		t.Errorf("step 1 %s", status(h, "1"))
+	}
+	// bash: a close of a new step, made by the verbs after the edit.
+	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "three", "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {
+		t.Fatal(msg)
+	}
+	out := bash(t, h, "sed -i 's/^## 3 \\[.\\] three/## 3 [x] three\\naccount: ok/' "+path, "Step 3 is [x] done")
+	if status(h, "3") != taskgraph.Done {
+		t.Errorf("bash [x]: %s (%s)", out, status(h, "3"))
 	}
 	// an edit that changes no status is kept.
-	if out := fileCall(t, h, "write", map[string]any{"path": path, "old": two(h), "new": two(h) + " b"}); strings.HasPrefix(out, "ERROR") {
+	if out := fileCall(t, h, "write", map[string]any{"path": path, "old": "## 1 [x] one", "new": "## 1 [x] one b"}); strings.HasPrefix(out, "ERROR") {
 		t.Errorf("plain edit: %s", out)
 	}
 }

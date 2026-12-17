@@ -546,7 +546,7 @@ func editedPath(tool, args string) string {
 	}
 	p, _ := a[key].(string)
 	p = strings.TrimSpace(p)
-	if p == "$DUN_PLAN" || strings.Contains(p, ".plan"+string(filepath.Separator)) {
+	if p == "$DUN_PLAN" || strings.Contains(p, ".plan"+string(filepath.Separator)) || filepath.Base(p) == "plan.md" && strings.HasPrefix(filepath.Base(filepath.Dir(p)), "dun-") {
 		return ""
 	}
 	return p

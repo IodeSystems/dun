@@ -7,6 +7,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // dunctl plan block takes the blocker as fields (blocked_by, ready_when),
@@ -68,13 +69,13 @@ func Test_AddAgentAndHandBack(t *testing.T) {
 	}
 	next := stored.Clone()
 	planfile.SetMeta(next.Get(id), planfile.MetaAgent, map[string]string{"main": "sub", "sub": "main"}[planfile.Agent(stored.Get(id))])
-	if err := fileGuard(stored, &next, "", "", who{}); err != nil {
+	if err := guardEdit(stored, &next); err != nil {
 		t.Fatalf("handing dun's step over: %v", err)
 	}
 	// Its effort is still the step's for its duration.
 	next = stored.Clone()
 	next.Get(id).Effort = "high"
-	if err := fileGuard(stored, &next, "", "", who{}); err == nil {
+	if err := guardEdit(stored, &next); err == nil {
 		t.Fatal("an effort change on a [>] step was let through")
 	}
 	// A step the model started: its agent is set for its duration.
@@ -83,7 +84,7 @@ func Test_AddAgentAndHandBack(t *testing.T) {
 	next = stored.Clone()
 	planfile.SetMeta(next.Get(id), planfile.MetaAgent, "sub")
 	if planfile.Agent(stored.Get(id)) != "sub" {
-		if err := fileGuard(stored, &next, "", "", who{}); err == nil {
+		if err := guardEdit(stored, &next); err == nil {
 			t.Fatal("an agent change on a step the model started was let through")
 		}
 	}
@@ -123,4 +124,12 @@ func Test_PlanCommandsReadTheFileFirst(t *testing.T) {
 	if msg != "" || !strings.Contains(out, "put back") || !strings.Contains(out, "1 [!] review") {
 		t.Fatalf("show after an invalid edit: %q %q", out, msg)
 	}
+}
+
+// guardEdit is the plan file's ratchet on next as a text, against stored.
+func guardEdit(stored, next *taskgraph.Graph) error {
+	if _, probs := plansvc.CheckText(stored, planfile.Markdown(next), plansvc.EditOpts{}); len(probs) > 0 {
+		return plansvc.ProblemsError(probs)
+	}
+	return nil
 }

@@ -1,20 +1,31 @@
 package plansvc
 
-// Strategies is how an agent that owns a plan works it: the MCP server's
-// instructions (Instructions), and the task owner's part of dun's system
-// prompt. One text, so every agent hears the same rules. It names only
-// what exists, and says "when available" of what is to come (watch,
-// clarify, reply).
-const Strategies = `You own a plan: steps, each with a done-when, and the steps each one needs. Drive it to completion in the fewest turns.
+import "strings"
 
-- Keep a true DAG. A step needs only the steps whose results it uses; independent steps share no needs, so they can go in parallel. Add, start and close steps as you go; never let the plan drift from what you are doing.
-- A step that needs another plan's step (a task you created, another owner's plan) names it in its needs as <plan>#<step> (plan_needs with on; task_create with for makes the task and the need at once). It starts only once that step is done; you are woken then, with its account. Never poll it, never watch it.
-- Separate your own steps from what you wait on. A step that waits on something outside the plan (a person, a review, a deploy, another team, a date) is blocked: plan_block with blocked_by (who or what) and ready_when (the event that frees it). Then go on with the other ready steps.
-- Never ask the person to check on something for you, and never wait in a loop. Build a detector: a command whose output changes when the thing happens (a status query, a file, a probe). Attach it to the blocked step as a watch (when available) and end the turn; until watches exist, put the command in the step's ready_when.
-- Ask the person only for judgement, a choice, an approval, or information you cannot get yourself: plan_ask on the step it holds up, which blocks that step and not your turn. Never ask what a command or a file can tell you.
-- When the request itself is ambiguous, use clarify (when available) before you plan. Anything meant for a person goes through reply (when available), not into a step.
-- Close a step only when its done-when passes. Write the done-when as a backticked command that proves the step (` + "`go test ./parser`" + ` passes); plan_close runs it, needs your account of how it was met, and refuses a failing one. A closed step found wrong is reopened with a reason (plan_reopen); reopens are capped, then the step is blocked for a decision.
-- Drop a step you no longer need, with why (plan_drop); never leave one open that nobody will do.`
+// Strategies is how an agent that owns a plan works it, in the plan
+// file's terms (Carl 2026-12-17: the file is the interface, no plan
+// tools): the built-in server's instructions (Instructions), and the
+// owner's part of dun's system prompt. One text, so every agent hears the
+// same rules; the format itself is in the file's header and
+// docs/plan-format.md.
+const Strategies = `You own a plan: the file plan.md, steps each with a done when and the steps it needs. Drive it to completion in the fewest turns.
 
-// Instructions are the MCP server's instructions: the strategies.
+- Read its contents block first (the table at the top: each step's status, what it waits on, its lines), then only the sections you need, by their lines. Edit the file with your own tools; each save applies whole or not at all. Read the block again after saving: it lists every error with its line, and an edit with an error applied nothing.
+- Keep a true DAG in needs:. A step needs only the steps whose results it uses. Another plan's step is <plan>#<step> in needs:; you are woken when it is done. Never poll, never watch.
+- Close a step with [x] and account: (how its done when was met). Write done when as a backticked command that proves it; dun runs it on the save, and a failing one reopens the step with the output as a note. To redo a closed step, [ ] with reason:; reopens are capped. Drop with [-] and reason:; never delete a step.
+- Waiting on someone outside the plan: [!] with blocked by: (who or what) and ready when: (the event or a command whose output changes when it happens), then go on with the ready steps.
+- Ask the person only for judgement, a choice, an approval or what you cannot find out: [!], blocked by: you, ask: <question>, with options: and recommend:, or doc: (a file to approve), or picks: (images). The ask goes to them, not your turn; their answer is written into the step and unblocks it. Never write an answer yourself.
+- Hand a separate piece of work to a task: delegate: task on its step (agent:, budget:, folder: optional). dun makes the task and the step needs it.`
+
+// Instructions are the built-in server's instructions: the strategies.
 const Instructions = Strategies
+
+// SessionInstructions are Instructions for one session, naming its plan
+// file (path) and, beside it, tasks.md.
+func SessionInstructions(path, tasks string) string {
+	s := strings.Replace(Strategies, "the file plan.md,", "the file "+path+",", 1)
+	if tasks != "" {
+		s += "\n- " + tasks + " lists the tasks and the asks waiting on the person: read it, never edit it."
+	}
+	return s
+}

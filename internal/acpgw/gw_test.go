@@ -71,7 +71,8 @@ func TestMain(m *testing.M) {
 }
 
 // fakeAgent is an ACP agent on stdio. Prompts: "hello" answers "hi";
-// "ask" asks permission first and answers with the option picked; "exit"
+// "ask" asks permission first and answers with the option picked ("askedit
+// PATH" for an edit of PATH); "exit"
 // exits mid-turn; "read PATH [LINE LIMIT]" and "write PATH\nCONTENT" call
 // fs/read_text_file and fs/write_text_file and answer with what they got
 // ("read:CONTENT", "wrote", or "error:MESSAGE"); "locate PATH LINE" sends
@@ -250,6 +251,15 @@ func fakeAgent() {
 			if f := strings.Fields(text); len(f) == 2 && f[0] == "flood" {
 				fakeFlood(send, p.SessionID, f[1])
 				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+				break
+			}
+			if path, ok := strings.CutPrefix(text, "askedit "); ok { // an edit's permission (sessdir_test.go)
+				askedFor.id, askedFor.sid = m.ID, p.SessionID
+				send(map[string]any{"id": 100, "method": "session/request_permission", "params": map[string]any{
+					"sessionId": p.SessionID, "toolCall": map[string]any{"toolCallId": "t1", "kind": "edit",
+						"locations": []any{map[string]any{"path": path}}, "rawInput": map[string]any{"file_path": path}},
+					"options": []any{map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+						map[string]any{"optionId": "no", "name": "Reject", "kind": "reject_once"}}}})
 				break
 			}
 			switch text {

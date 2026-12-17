@@ -3,6 +3,8 @@ package harness
 import (
 	"context"
 	"fmt"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"strings"
 	"time"
 )
 
@@ -98,6 +100,10 @@ func (h *Harness) PeerMessageAs(fromID, fromName, text string, wake, human bool)
 // upgrade.go). It reaches a running turn in the next tool result, and wakes
 // an idle session for a turn of its own.
 func (h *Harness) ServiceNotice(text string) {
+	if plansvc.IsNotice(text) { // a plan's notice, from dund (tasksvc.Waker)
+		h.PlanNotice(text, true)
+		return
+	}
 	h.noteMu.Lock()
 	h.queue = append(h.queue, queued{kind: queuedService, text: text})
 	if h.userWaitCh != nil {
@@ -116,6 +122,10 @@ func (h *Harness) ServiceNotice(text string) {
 // upgrade.go). A running turn still gets it — a wait it is in is freed, and
 // its next tool result carries it; otherwise it rides the next turn.
 func (h *Harness) ServiceNoticeQuiet(text string) {
+	if plansvc.IsNotice(text) {
+		h.PlanNotice(text, false)
+		return
+	}
 	h.noteMu.Lock()
 	h.queue = append(h.queue, queued{kind: queuedServiceQuiet, text: text})
 	if h.userWaitCh != nil {
@@ -123,4 +133,46 @@ func (h *Harness) ServiceNoticeQuiet(text string) {
 		h.userWaitCh = nil
 	}
 	h.noteMu.Unlock()
+}
+
+// noticeKey marks the queued plan notices (PlanNotice).
+const noticeKey = "dun-notice"
+
+// PlanNotice queues a plan's notice (plansvc.Notice, "[dun] <plan> step
+// N: <event> by <who>") for the model. One that needs action (wake) wakes
+// an idle session, as ServiceNotice does; one that does not rides the next
+// turn and starts none, as ServiceNoticeQuiet. Notices not yet delivered
+// are one message: a new one joins the one queued.
+func (h *Harness) PlanNotice(text string, wake bool) {
+	text = strings.TrimPrefix(text, plansvc.NoticeMark) // the queue's prefix is [dun]
+	h.noteMu.Lock()
+	merged := false
+	for i := range h.queue {
+		if q := &h.queue[i]; q.key == noticeKey {
+			q.text += "\n\n" + plansvc.NoticeMark + text
+			if wake {
+				q.kind = queuedService
+			}
+			merged = true
+			break
+		}
+	}
+	if !merged {
+		kind := queuedServiceQuiet
+		if wake {
+			kind = queuedService
+		}
+		h.queue = append(h.queue, queued{kind: kind, text: text, key: noticeKey})
+	}
+	if h.userWaitCh != nil {
+		close(h.userWaitCh)
+		h.userWaitCh = nil
+	}
+	h.noteMu.Unlock()
+	if wake {
+		select {
+		case h.wake <- struct{}{}:
+		default: // a turn is already due
+		}
+	}
 }

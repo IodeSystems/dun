@@ -35,7 +35,8 @@ func (h *xHost) WriteCommands(plan string, cmds ...proto.Command) error {
 	return nil
 }
 
-func (h *xHost) WakeSession(_, to, from, text string) error {
+func (h *xHost) Tell(_, to, from string, n plansvc.Notice) error {
+	text := n.Text()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.wakes = append(h.wakes, to+" from "+from+": "+text)
@@ -151,7 +152,7 @@ func TestXNeeds_SyncDeliversOnce(t *testing.T) {
 	if len(c) != 1 || c[0] != "20261217-160000 met 2 20261217-150405#1" {
 		t.Fatalf("control: %v", c)
 	}
-	if len(w) != 1 || !strings.Contains(w[0], "20261217-160000 from 20261217-150405: [plan] \"Write the parser\" step 1 (Lex) is done, which your step 2 needs") ||
+	if len(w) != 1 || !strings.Contains(w[0], "20261217-160000 from 20261217-150405: [dun] 20261217-160000 step 2: need met by \"Write the parser\" step 1 (Lex)\n\"Write the parser\" step 1 (Lex) is done, which your step 2 needs") ||
 		!strings.Contains(w[0], "the lexer passes its tests") {
 		t.Fatalf("word: %v", w)
 	}

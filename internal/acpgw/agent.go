@@ -884,7 +884,8 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 			}
 		}
 		if method == "session/prompt" {
-			m = withHeld(s, m) // msg.go
+			m = withHeld(s, m)      // msg.go
+			m = a.withNotices(s, m) // tasks.go: the plan's notices that waited for this prompt
 			a.notePrompt(c, s, m)
 			m = a.withContext(s, m)
 			m = a.withInstructions(s, m)
@@ -1219,7 +1220,7 @@ func (a *Agent) fromAgent(p *process, m msg) {
 	case m.isNotification():
 		a.agentNote(p, m)
 	case m.isRequest():
-		if a.fsRequest(p, m) || a.termRequest(p, m) {
+		if a.fsRequest(p, m) || a.termRequest(p, m) || a.selfAllowed(p, m) {
 			return
 		}
 		id := a.gid()

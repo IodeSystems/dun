@@ -98,7 +98,7 @@ func TestPlanNeeds_ResolveAndWake(t *testing.T) {
 	writeSidecar(t, oses.workspace, other, xGraph("Write the parser", taskgraph.Done))
 	oses.track(proto.NewEvent(&proto.Plan{}))
 	waitRecord(t, sp, "control "+from.id+": plan-xneed")
-	word := waitRecord(t, sp, "user "+from.id+": [scheduled")
+	word := waitRecord(t, sp, "waking notice "+from.id+": [dun] ")
 	if !strings.Contains(word, `"Write the parser" step 1 (Write it) is done, which your step 1 needs`) || !strings.Contains(word, "go test ./parser passes") {
 		t.Fatalf("word: %q", word)
 	}

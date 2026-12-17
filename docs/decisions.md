@@ -9147,3 +9147,77 @@ app may subscribe. Carl: "Yep, go". What was built is in docs/dun-acp.md
   gateway reads what waits every 10 s while a device is subscribed; a
   permission asked kicks a read at once (`Agent.askKick`). No hook in
   plansvc or tasksvc.
+
+## The plan is a watched file (Carl 2026-12-17)
+
+aw4 i_1ma11v0ca0qw7j866cyq3x. Carl, on the system tools: "Hmm, look at all
+those tools. What about just getting the markdown file, editing it and
+having it apply or error?", then "plan read and write are also bad. It
+should be a watched file." On the block at its top: "So that we could use
+a tool like structure to print out a table of contents." On where it is:
+"Perhaps in ~/.dun/acp/$sessionId and these files are allowed to be
+edited."
+
+- **The file is the interface.** The ten plan tools and the task tools
+  are gone from the built-in dun server; it serves the instructions only.
+  An agent edits `plan.md` with its own tools, and each save applies whole
+  or errors. The store stays the record; the file is how it is changed.
+- **One ratchet.** `plansvc.CheckText` (and `CheckEdit(old, new []byte)
+  []Problem`) is the only check of a plan file edit: the gateway's watcher,
+  dun's engine (its write tool and bash put-back, where fileGuard's rules
+  moved from), the structure server's DocValidator and dunctl run it. That
+  also closes i_1ma18tz9h5dv5hdcyzhskb (the structure server's check was
+  not the full one). What needs the host runs when the host applies:
+  done-when checks (a failing one reopens its step with the output as a
+  note, the rest applying), cycles through other plans, the task Guard.
+- **Closes go through the verbs in dun's engine.** A `[x]`, `[-]` or
+  reopen in the file is no longer refused: once the rest of the edit is
+  kept, the verbs make it, so the check, the reopen's report and the
+  records are the verbs' own.
+- **A session directory**, `~/.dun/acp/<agent>-<session>/` (`DUN_ACP_DIR`
+  for the root): plan.md, tasks.md, `.store`. Never a repository; the
+  gateway's in-folder mirror is gone. The gateway lets an agent's edits
+  there through with no question, after resolving symlinks.
+- **The contents block** is dun's index of the file (steps, line ranges,
+  ready, errors with lines); edits in it are ignored.
+- **Asks and delegation are fields**: `ask:` (options, doc, picks, why,
+  recommend) on a step blocked by you; `delegate: task` (agent, budget,
+  folder) makes a task the step needs.
+- **tasks.md, not task_show**: a generated, read-only file beside the plan
+  needs no tool; nothing else needed one.
+
+## Who is told: one rule, one envelope (Carl 2026-12-17)
+
+Carl: "I can see a user or the session agent changing plan item
+definitions, and the subagent should be notified of the diff -- if the
+session agents plan is modified it gets notified (for example, the session
+agent in charge of a node is complete, the parent session is notified as
+well as the dependent plan item tasks)". Then: one envelope for every
+notice, notices merged while queued, and a wake only for those that need
+action.
+
+- **The rule** (`plansvc.Route`, both hosts): every change to a step goes
+  to whoever works it, except the writer. A child working a `[>]` step,
+  the plan's session agent (for a change by anyone else; not dun's own
+  writes, whose answers and check results are their own messages), a
+  delegated step's task (its contract: title, done when, body). Upward
+  stays as it was: an owner's report (`tasksvc.Report`) and XNeeds for
+  dependents, which in the gateway also see a close the session's own
+  agent saved. docs/sessions.md "Who is told" has the table.
+- **The envelope**: `[dun] <plan> step N: <event> by <who>`, then the diff
+  or the account (`plansvc.Notice`), in place of `[plan] Step N…`,
+  `[plan owner]`, `[task owner]`, `[from task owner …]`, the XNeeds words
+  and the plan-file error word. The desk already shows a message that
+  starts with a bracketed tag as dun's quiet line; dun's engine files it
+  as a notification (KindNotification), not as the person's message.
+- **Wake is a field** (`Notice.Wake`): an answer, a need met or lost, a
+  contract change of a step it works, a budget event wake; the rest waits
+  for the next turn and starts none.
+- **Merged while queued** (`plansvc.Inbox`; the engine's `PlanNotice`):
+  one message at a turn's end or a wake, never one per event. dund sends
+  them as one service notice (quiet unless one needs action) instead of a
+  scheduler entry each.
+- **Left as they were**: the engine's own status asides (`[plan] step N is
+  now yours`, `nothing is ready`, `can go to sub-agents`): they are the
+  engine's word to its own model about its turn, not a notice of another's
+  change.

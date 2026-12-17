@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -74,13 +76,62 @@ func Test_RunningChildToldOfStepChange(t *testing.T) {
 	}
 	close(release)
 	got := secondText(t, h, mu, second)
-	for _, want := range []string{"[plan] Step 1, which you work, changed", "- done when: ok", "+ done when: it ships"} {
+	for _, want := range []string{"step 1: changed while you work it by main", "- done when: ok", "+ done when: it ships"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in the child's second round:\n%s", want, got)
 		}
 	}
-	if n := strings.Count(got, "[plan] Step 1, which you work"); n != 1 {
+	if n := strings.Count(got, "changed while you work it"); n != 1 {
 		t.Errorf("%d tells, want 1 (none for the child's own edit)", n)
+	}
+	// The main session heard the child's edit, as news: no turn of its own.
+	if q, ok := queuedNotice(h); !ok || q.kind != queuedServiceQuiet || !strings.Contains(q.text, "step 1: changed by child 1") {
+		t.Errorf("the main session's notice: %+v %v", q, ok)
+	}
+}
+
+// queuedNotice is h's queued plan notice (PlanNotice).
+func queuedNotice(h *Harness) (queued, bool) {
+	h.noteMu.Lock()
+	defer h.noteMu.Unlock()
+	for _, q := range h.queue {
+		if q.key == noticeKey {
+			return q, true
+		}
+	}
+	return queued{}, false
+}
+
+// Notices not yet read are one message; one that needs action makes it
+// wake the session, and an informational one alone does not.
+func Test_PlanNoticeMerges(t *testing.T) {
+	h, _ := harness(t)
+	h.PlanNotice("[dun] p step 2: changed by you", false)
+	select {
+	case <-h.Wake():
+		t.Fatal("an informational notice woke the session")
+	default:
+	}
+	h.ServiceNotice("[dun] p step 3: need met by q") // dund's, a wake
+	q, ok := queuedNotice(h)
+	if !ok || q.kind != queuedService || q.text != "p step 2: changed by you\n\n[dun] p step 3: need met by q" {
+		t.Fatalf("merged: %+v", q)
+	}
+	select {
+	case <-h.Wake():
+	default:
+		t.Fatal("a notice that needs action did not wake the session")
+	}
+	n := 0
+	h.noteMu.Lock()
+	for _, q := range h.queue {
+		if q.key == noticeKey {
+			n++
+		}
+	}
+	h.noteMu.Unlock()
+	if n != 1 {
+		t.Fatalf("%d queued notices, want one message", n)
 	}
 }
 
@@ -95,5 +146,40 @@ func Test_PlanTellReachesChild(t *testing.T) {
 	got := secondText(t, h, mu, second)
 	if !strings.Contains(got, "use sqlite") || !strings.Contains(got, "which you work") || strings.Contains(got, "plan tools") {
 		t.Errorf("the child's second round:\n%s", got)
+	}
+}
+
+// A delegated step's contract changed: its task's session hears it,
+// woken, through dund (the peer link); a note dun adds to it does not.
+func Test_DelegatedContractToldToTask(t *testing.T) {
+	link := &fakePeers{}
+	h, _ := harness(t, func(c *Config) { c.Peers = link })
+	if _, msg := ctlCall(t, h, h.control.token, "plan.add", map[string]any{"title": "hero", "effort": "low", "done_when": "ok"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if err := h.planEdit(func(g *taskgraph.Graph) error {
+		planfile.SetMeta(g.Get("1"), planfile.MetaDelegate, "20261217-090000")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	link.sent = nil
+	path := h.planPath()
+	if out := fileCall(t, h, "write", map[string]any{"path": path, "old": "done when: ok", "new": "done when: it ships"}); strings.HasPrefix(out, "ERROR") {
+		t.Fatalf("write: %s", out)
+	}
+	if len(link.sent) != 1 || !strings.HasPrefix(link.sent[0], "20261217-090000|[dun] ") || !strings.Contains(link.sent[0], "step 1: contract changed by main") ||
+		!strings.Contains(link.sent[0], "+ done when: it ships") || !strings.HasSuffix(link.sent[0], "|wake") {
+		t.Fatalf("sent: %q", link.sent)
+	}
+	link.sent = nil
+	if err := h.planEdit(func(g *taskgraph.Graph) error {
+		g.Get("1").Details = planfile.NotePrefix + "2: the logo is in"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(link.sent) != 0 {
+		t.Fatalf("a note told as a contract: %q", link.sent)
 	}
 }

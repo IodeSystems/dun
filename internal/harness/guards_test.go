@@ -125,13 +125,13 @@ func Test_ReopenedNeedNotice(t *testing.T) {
 		t.Fatal(msg)
 	}
 	h.liftQueued("")
-	// Reopen 1 under step 2: a file edit may not (it is dunctl plan reopen's);
-	// the store is changed directly.
+	// Reopen 1 under step 2: a file edit's reopen is the verb's, which needs
+	// a sub-agent's report to send back; the store is changed directly.
 	rel := h.planPath()
 	b, _ := os.ReadFile(rel)
 	text := strings.Replace(string(b), "## 1 [x] a", "## 1 [ ] a", 1)
 	text = strings.Replace(text, "account: did it\n", "", 1)
-	if out := fileCall(t, h, "write", map[string]any{"path": rel, "content": text}); !strings.Contains(out, "dunctl plan reopen 1") {
+	if out := fileCall(t, h, "write", map[string]any{"path": rel, "content": text}); !strings.Contains(out, "step 1 stays done") {
 		t.Fatalf("reopen by file: %s", out)
 	}
 	if err := h.planEdit(func(g *taskgraph.Graph) error { return planfile.SetStatus(g, "1", taskgraph.Todo, "") }); err != nil {

@@ -829,6 +829,9 @@ type DockerExec struct {
 	// PlanDir is the session's plan dir ($DUN_PLAN's, in DUN_HOME), mounted
 	// read-write at its own path, so bash in here edits the plan file.
 	PlanDir string
+	// SessionDir is the session's directory ($DUN_PLAN's: plansvc.SessionDir),
+	// mounted read-write at its own path too.
+	SessionDir string
 }
 
 // CtlPath is where a container has dunctl: on the image's PATH, and
@@ -865,6 +868,9 @@ func (d DockerExec) runArgs(name, command string) []string {
 	}
 	if d.JobsDir != "" {
 		args = append(args, "-v", d.JobsDir+":"+d.JobsDir)
+	}
+	if d.SessionDir != "" && d.SessionDir != d.PlanDir {
+		args = append(args, "-v", d.SessionDir+":"+d.SessionDir)
 	}
 	if d.PlanDir != "" {
 		args = append(args, "-v", d.PlanDir+":"+d.PlanDir)

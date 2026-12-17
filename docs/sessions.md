@@ -193,27 +193,59 @@ carries them. mcp.call writes images and long text into `<isoTmp>/mcp-out`.
 
 ## Plan file
 
-`<session>.plan/plan.md` beside the session file in `$DUN_HOME` (Carl,
-2026-11-27: dun writes nothing into the repos it works on), `$DUN_PLAN` in
-bash's environment and in the prompt; read and write take `$DUN_PLAN` as a
-path too. Written at session start with a header comment that states the
-format; the first message of the person becomes `# Plan: <goal>`. The dir
-also holds the preamble and the children's reports.
+### The session directory
 
-The file is the view and the edit surface, not the store (agreed with
-agentkit): the session's `<session>.plan.json` (`internal/harness/plan.go`)
-stays authoritative, so `/plan` shows the plan and a resume writes the
-file again from it. A text is parsed, validated against the stored graph and
-merged into it by id, keeping ClosedAt, ClosedBy and Meta from the stored
-step (a step the text closes gets a ClosedAt).
+Every session's editable files are in its own directory,
+`~/.dun/acp/<agent>-<session>/` (`plansvc.SessionDir`; the root is
+`$DUN_ACP_DIR`, else `acp` under dun's home): dun's engine sessions are
+`dun-<id>`, an ACP agent's session `<agent>-<sessionId>` (Carl,
+2026-12-17: "Perhaps in ~/.dun/acp/$sessionId and these files are allowed
+to be edited."). It holds `plan.md`, `tasks.md` (the gateway's: the open
+tasks, read-only, written again at each change) and `.store`, the path of
+the plan's store, for a tool that checks an edit against it
+(DocValidator). dun writes nothing into a repository: the gateway's old
+in-folder `plan.md` mirror is gone, and a plan that was there is written
+from its store into the session's directory when the gateway starts. The
+store stays the record (`<session>.plan.json` for dun's engine, the
+gateway's `tasks/` for an ACP agent's); `<session>.plan/` beside a dun
+session's file still holds its preamble and its children's reports.
 
-Who uses what (Carl, 2026-12-01; docs/decisions.md "plan go"): the model
-adds, changes, starts (`[ ]` to `[>]`) and blocks (`[!]`) steps by editing
-the file; close, drop and reopen are `dunctl plan` verbs only (Refused
-edits); sub-agents start only with `dunctl plan go` or `dunctl agent run
---step N`. `owner:` is dun's (a file edit may not write `owner: child N`),
-and `effort:` picks a child's tier when a child starts: writing either
-starts nothing. `dunctl plan add|start|block|needs` still work.
+`$DUN_PLAN` is the file's path, in bash's environment and in the prompt;
+read and write take `$DUN_PLAN` as a path too. Docker isolation mounts the
+directory at its own path. The gateway lets an ACP agent's permission
+requests for edits in its own session's directory through with no question
+to the desks (the path checked after symlinks are resolved: a link out of
+the directory is not its own), and its fs/* calls may read and write there
+as well as in its folder; anything else is asked as before. Codex is
+started with no sandbox flags, so it needs no writable root added.
+
+### The file is the interface
+
+(Carl, 2026-12-17: "What about just getting the markdown file, editing it
+and having it apply or error?" and "plan read and write are also bad. It
+should be a watched file.") The plan is edited by saving the file, with
+the agent's own tools; each save applies whole or not at all. The checks
+are one implementation, `plansvc.CheckText` (docs/plan-format.md "What a
+save may do"), and every host runs it: the gateway's watcher on each save,
+dun's engine in its write tool and on a bash edit, the structure server's
+DocValidator, and dunctl. A close (`[x]` with `account:`) runs the step's
+done-when check; a failing one leaves the step open with the output as a
+note while the rest of the save applies. A save that is refused applies
+nothing and leaves the last valid plan; its errors are in the contents
+block at the top of the file at once (docs/plan-format.md "The contents
+block"), and an agent whose turn ends with errors still there is woken with
+them (the gateway: one notice, once for the same errors; dun's engine
+refuses its own write tool's edit at once, with the lines, and puts back a
+bad bash edit with the problems in the call's result).
+
+Who uses what: the model adds, changes, starts (`[ ]` to `[>]`), blocks
+(`[!]`), closes (`[x]`), drops (`[-]`) and reopens steps by editing the
+file; dun's engine makes a close, drop or reopen through the verbs once the
+rest of the edit is kept, so their checks and records are the verbs' own
+(`dunctl plan close|drop|reopen` stay as shortcuts). Sub-agents start only
+with `dunctl plan go` or `dunctl agent run --step N`. `owner:` is dun's (a
+file edit may not write `owner: child N`), and `effort:` picks a child's
+tier when a child starts: writing either starts nothing.
 
 ```
 ## <id> [<box>] <title>
@@ -245,7 +277,7 @@ step, account on done, reason on blocked and dropped, a step never deleted
 heading or a field in the format.
 
 Every write through `write` or `dunctl plan` is checked against the last valid
-plan before it is saved; a refused one leaves the file as it was. A change
+plan before it is saved (CheckText); a refused one leaves the file as it was. A change
 made around them (bash, a job, a child) is checked after each tool call and
 as each turn begins: one that validates is the plan; one that does not is put
 back to the last valid plan, and the call's result (or the turn's aside) says
@@ -269,22 +301,26 @@ store, and the wording ("step", the form expected, `dunctl plan show`).
 
 ### Refused edits
 
-An edit of the plan file (the write tool, or a bash edit that dun's check
-picks up) is refused whole, and the file put back from the store, when it:
+A save of the plan file is refused whole, and nothing of it applies (dun's
+engine puts the file back from the store; the gateway keeps the file and
+lists the errors in its contents block), when `plansvc.CheckText` finds:
 
-- sets a step to `[x]` or `[-]`, or moves a done step back (`[ ]`): use
-  `dunctl plan close N --account …` (it runs the done-when check and keeps
-  the records), `dunctl plan drop N --reason …`, `dunctl plan reopen N
-  --reason …`. A dropped step stays dropped; add a new step. Other status
-  changes (`[ ]` to `[>]`, `[!]`) stay file edits;
-- changes the status or the `owner:` line of a `[>]` step a sub-agent works
-  (`owner: child N`), or writes an `owner: child N` line dun did not set:
-  those are dun's (conductor, join, `dunctl agent`);
-- is a sub-agent's and changes anything but the details (the text under the
+- a close (`[x]`) with no `account:`, a block or drop with no `reason:`;
+- a step deleted rather than dropped, a dropped step brought back (add a
+  new step), a reopen past the cap (`MaxReopens`: block it for a decision);
+- a cycle, in the plan or through other plans' steps (the host's Refs);
+- a step blocked by you (`blocked by: you`) with no `ask:`, an ask's fields
+  on a step that is not, or options that make no choice;
+- an answer (`Answer from you …`) written by anyone but the person;
+- a change of the status or the `owner:` line of a `[>]` step a sub-agent
+  works (`owner: child N`), an `owner: child N` line dun did not set, or a
+  change of a `[>]` step's agent, effort or isolation (close or drop it
+  first);
+- a sub-agent's edit of anything but the details (the text under the
   fields) of its own step: another step, the goal, the preamble, the set or
   order of steps, or its own step's fields. A sub-agent reads the whole file;
-- changes one of dun's fields (below): a `result:` line, or the account of
-  a done step.
+- a change of one of dun's fields (below): a `result:` line, or the account
+  of a done step.
 
 ### Dun's fields
 
@@ -973,21 +1009,40 @@ instead. Off with `DUN_PLAN_HANDOFF=0`.
   session, `… default` reverts. `dun nudges set agents.max 4` / `dun nudges
   reset agents.max` save to config.json.
 
-### A changed step
+### Who is told
 
-The brief is the step as it was when the child started. When the step
-changes while a running child works it (`[>]`, `owner: child K`, before and
-after the change), dun tells that child through `tell`, the path `dunctl
-agent tell` takes: `[plan] Step N, which you work, changed in the plan while
-you work it (- before, + now):` and the lines of its section that changed
-(title, done when, needs, files, the body, at most 20), and a line for each
-need that was done and is not now (reopened). Any writer's change counts
-(write, bash, `dunctl plan`, a join's deviation note on a dependent), but the
-child's own edit of its details and the `result:` line dun sets as the run
-ends. An idle child (it has reported) is not told: the main session reads
-the report against the step as it is. The tells are queued at the save
-(`queueTells`, under the session's lock) and sent after it
-(`sendTells`).
+(Carl, 2026-12-17: "the subagent should be notified of the diff -- if the
+session agents plan is modified it gets notified".) One rule routes every
+change of a plan, in `plansvc.Route`, which both hosts call: every change
+to a step goes to whoever works it, except the writer. A save's changes
+are one notice for each one told. Every notice dun sends an agent has one
+envelope, `[dun] <plan> step N: <event> by <who>`, then the diff (`- before`,
+`+ now`) or the account; the desk shows it as dun's quiet line, not the
+person's (a message that starts with a bracketed tag).
+
+| Event | Who is told | How |
+|---|---|---|
+| A step a child (sub-agent) works `[>]` changes, by anyone else; a need of it is reopened | the child | `tell`, at once while it runs (an idle child has reported); wakes: its contract changed |
+| A step of the plan changes, by anyone but the session's own agent and dun (the person, a peer, a child's edit of its own step) | the plan's session agent | one notice a save; wakes for an open step it works, waits for its next turn for one a child works or one done or dropped |
+| A delegated step's title, done when or body changes (`delegate: <task>`, `task create --for`) | the task's owner | the diff on its task step, its contract; wakes |
+| A task's owner reports, or its budget stops it | the originator | `tasksvc.Report`; wakes |
+| A step another plan needs closes, is dropped or reopened after use, by anyone (its own agent's file save included) | the dependent plan's session | XNeeds: the control that records it on the step, then one notice; wakes |
+| A save leaves errors in the plan file at the turn's end | the session's agent | one notice with the errors, once for the same errors; wakes |
+| An answer, a done-when result, another plan's word on a step | — | they arrive as their own messages, not as a change |
+
+Notices that need action wake an idle agent: an answer, a need met or lost,
+a contract change of a step it works, a budget event (`Notice.Wake`).
+Informational ones, such as an edit of a step it is done with, wait for its
+next turn and never start one. While a session is busy or asleep, its
+notices are kept (`plansvc.Inbox`) and are one message when they go, at
+its turn's end or its wake: the gateway holds them and sends one prompt
+(an informational one rides the session's next prompt as one block);
+dund sends them as one service notice, which wakes the engine only when one
+needs action, and keeps a sleeping session's informational ones for its
+next message; dun's engine merges the notices it has not yet read into one
+(`PlanNotice`). The writer is never told its own change: a child is not
+told its own edit of its details, nor the `result:` line dun sets as its run
+ends; the session's agent is not told its own save.
 
 `/plan tell <step> <text>` (the person) reaches the child that works a plan
 step (`owner: child K`), as it does an `agent:N` node's owner; with no child
@@ -1381,18 +1436,21 @@ dunctl task create "<title>" [--done-when "<check>"] [--context file|-] [--folde
   holds the person's approval, an approve ask's answer (`Answer from you
   (asked …): you approved …`). The owner writes its account to a file and
   asks: `dunctl plan ask 1 "Is this task done?" --doc account.md`.
-- **The tools.** `task_create`, `task_show` and `task_answer` are defined
-  in the package beside plansvc's plan tools (`tasksvc.Tools`, `Call` on a
-  `TaskHost`), with one instructions text, so dund's MCP socket and
-  dun-acp mount the same definitions. dund is a TaskHost (`CreateTask` as
-  the person, `ListTasks`, `AnswerTask`).
+- **No tools.** The plan and task MCP tools are gone (the file is the
+  interface): an ACP agent reads `tasks.md` in its session directory for
+  the open tasks (`tasksvc.TasksMarkdown`), delegates a step with
+  `delegate: task` in its plan file, and the person answers in the desk.
+  dund and the gateway are TaskHosts (`CreateTask`, `ListTasks`,
+  `AnswerTask`), which dunctl and the desk call.
 
-- **For a step** (`dunctl task create … --for N`, the MCP `task_create`
-  with `for`): the task is made and step N of the caller's plan needs its
+- **For a step** (`dunctl task create … --for N`, or `delegate: task` on
+  step N in the plan file, with `agent:`, `budget:` and `folder:`): the task
+  is made, the line then names it (`delegate: <task>`), and step N of the caller's plan needs its
   step 1 ("Plans that need other plans" below). The step is
   checked first (it exists, it is open, the session has dund); a task
-  made whose need could not be added says so. dund's own task tools (the
-  person's) have no plan, so they refuse `for`.
+  made whose need could not be added says so. A change of the step's
+  title, done when or body then reaches the task's owner as its contract
+  ("Who is told").
 
 ## Plans that need other plans
 
