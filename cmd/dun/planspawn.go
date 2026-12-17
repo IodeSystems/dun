@@ -27,7 +27,7 @@ var spawnTimeout = 2 * time.Minute
 // SpawnOwner asks dund for a session that owns req's plan.
 func (p *peerLink) SpawnOwner(ctx context.Context, req harness.PlanSpawnRequest) (harness.PlanSpawned, error) {
 	rep, err := p.callFor(ctx, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{
-		Text: req.Text, Folder: req.Folder, Args: req.Args, Until: req.Until, Max: req.Max, Person: req.Person}}, spawnTimeout)
+		Text: req.Text, Folder: req.Folder, Args: req.Args, Until: req.Until, Budget: req.Budget, Person: req.Person}}, spawnTimeout)
 	if err != nil {
 		return harness.PlanSpawned{}, err
 	}
@@ -35,7 +35,7 @@ func (p *peerLink) SpawnOwner(ctx context.Context, req harness.PlanSpawnRequest)
 		return harness.PlanSpawned{}, errors.New("dund answered without a session (an older dund? restart it: /upgrade)")
 	}
 	p.em.emit(&proto.Notification{Kind: "plan", Text: "plan: spawned " + rep.Name + " to own a plan"})
-	return harness.PlanSpawned{ID: rep.ID, Name: rep.Name}, nil
+	return harness.PlanSpawned{ID: rep.ID, Name: rep.Name, Note: rep.Sent}, nil
 }
 
 // ReportOwner sends text to the session that spawned this one, through

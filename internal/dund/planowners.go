@@ -4,17 +4,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
 )
 
 // Spawned plan owners, dund's half (harness/planspawn.go; docs/sessions.md
-// "Spawned plan owners"). plan_spawn creates a session that owns a plan,
-// through the same Create every client's new session takes, and starts it
-// with the controls and the message a person would send: plan-owner (who
+// "Spawned plan owners"). plan_spawn registers a session that owns a plan
+// and sends it, through send (queued until it has a running slot:
+// planslots.go), the controls and the message a person would: plan-owner (who
 // spawned it), plan-import (the plan), until (its stop condition) and the
 // kickoff. plan_report carries an owner's word to its originator through the
 // scheduler, as `/schedule --to` would: a message that wakes a session
@@ -25,7 +29,12 @@ import (
 // A spawn is never a way out of the spawner's confinement.
 var inheritedFlags = []string{"--docker", "--docker-network", "--data"}
 
-// planSpawn starts a plan owner for session from.
+// planSpawn starts a plan owner for session from. Quick, and no engine
+// starts here: the session is registered on a transcript of its own
+// (harness.NewSessionFile, as a fork's is) and its controls and kickoff
+// go through send, which queues them until the owner has a running slot
+// (planslots.go). Spawning 16 at once is 16 registrations; plans.running
+// of them start.
 func (s *Service) planSpawn(from *session, req *proto.PlanSpawnReq) (proto.PeerReply, error) {
 	switch {
 	case req == nil:
@@ -34,24 +43,12 @@ func (s *Service) planSpawn(from *session, req *proto.PlanSpawnReq) (proto.PeerR
 		return proto.PeerReply{}, errors.New("plan_spawn: the plan is empty")
 	case strings.TrimSpace(req.Folder) == "":
 		return proto.PeerReply{}, errors.New("plan_spawn: no folder")
+	case req.Budget != nil && (*req.Budget < 0 || math.IsNaN(*req.Budget) || math.IsInf(*req.Budget, 0)):
+		return proto.PeerReply{}, errors.New("plan_spawn: the budget is an amount in USD, 0 for none")
 	}
 	by := from.id
 	if req.Person {
 		by = proto.PlanOwnerOf
-	}
-	limit := max(req.Max, 1)
-	// One spawn at a time: the count and the create are one step, so two
-	// spawns at once cannot both take the last place.
-	s.ownersMu.Lock()
-	defer s.ownersMu.Unlock()
-	if n := s.openOwners(from.owner, by); n >= limit {
-		who := "this session"
-		if req.Person {
-			who = "you"
-		}
-		return proto.PeerReply{}, fmt.Errorf("agents.owners: %d plan owners spawned by %s are open, the most at once (%d). "+
-			"One finishes when its plan is done; remove one that stopped (/sessions), or raise the limit: dun nudges set agents.owners %d",
-			n, who, limit, limit+1)
 	}
 	args := slices.Clone(req.Args)
 	for _, name := range inheritedFlags {
@@ -63,56 +60,90 @@ func (s *Service) planSpawn(from *session, req *proto.PlanSpawnReq) (proto.PeerR
 			args = append(args, copyFlag(from.args, name)...)
 		}
 	}
-	id, err := s.Create(from.owner, req.Folder, args, "")
+	if err := checkArgs(args); err != nil {
+		return proto.PeerReply{}, err
+	}
+	ws, err := NormalizeWorkspace(req.Folder)
 	if err != nil {
 		return proto.PeerReply{}, err
 	}
-	ses, err := s.Get(from.owner, id)
-	if err != nil {
-		return proto.PeerReply{}, err
+	if s.isClosing() {
+		return proto.PeerReply{}, errors.New("service is shutting down")
 	}
-	ses.actMu.Lock()
-	ses.spawnedBy = by
-	ses.actMu.Unlock()
-	if err := s.saveRegistry(); err != nil {
-		return proto.PeerReply{}, err
+	_, budget := planKnobs()
+	if req.Budget != nil {
+		budget = *req.Budget
 	}
-	names := s.sessionNames(from.owner)
 	byName := ""
 	if by != proto.PlanOwnerOf {
-		byName = names[by]
+		byName = s.sessionNames(from.owner)[by]
 	}
+	s.mu.Lock()
+	id, err := s.newOwnerFile(ws)
+	if err != nil {
+		s.mu.Unlock()
+		return proto.PeerReply{}, err
+	}
+	ses := &session{svc: s, id: id, workspace: ws, owner: from.owner, members: []string{from.owner},
+		args: args, log: proto.NewLog(id, logCapacity), ownWT: hasFlag(args, "--worktree")}
+	ses.spawnedBy, ses.planUntil, ses.budget, ses.budgetAdd = by, req.Until, budget, budget
 	owner, _ := json.Marshal(map[string]string{"by": by, "by_name": byName})
 	plan, _ := json.Marshal(map[string]string{"text": req.Text})
+	// Queued whole before anyone can start it: an owner seen between two of
+	// its first commands would look idle.
 	for _, c := range []any{
 		&proto.ControlCmd{ID: "plan-owner", Action: string(owner)},
 		&proto.ControlCmd{ID: "plan-import", Action: string(plan)},
 		&proto.ControlCmd{ID: "until", Action: req.Until},
 		&proto.User{Content: ownerKickoff(by, byName)},
 	} {
-		if err := ses.send(proto.NewCommand("", c)); err != nil {
-			return proto.PeerReply{}, fmt.Errorf("session %s started, but its plan did not reach it: %w", id, err)
-		}
+		ses.queued = append(ses.queued, proto.NewCommand("", c))
 	}
-	return proto.PeerReply{ID: id, Name: names[id]}, nil
+	s.sessions[id] = ses
+	s.mu.Unlock()
+	s.plans.mu.Lock()
+	s.plans.wait[id] = time.Now()
+	s.plans.mu.Unlock()
+	if err := s.saveRegistry(); err != nil {
+		return proto.PeerReply{}, fmt.Errorf("session %s is made, but its plan could not be kept for it: %w", id, err)
+	}
+	s.planKick() // it starts now when a slot is free
+	note := s.planWaitNote(ses)
+	if budget > 0 {
+		note = strings.TrimSpace(note + fmt.Sprintf(" Its spend budget is $%s, as the gateway reports cost: at it, the plan pauses and the person is asked; a model that reports no cost cannot trip it.", money(budget)))
+	}
+	return proto.PeerReply{ID: id, Name: nameOr(s.sessionNames(from.owner)[id], id), Sent: note}, nil
 }
 
-// openOwners is how many of principal's sessions spawned by by still own
-// an open plan (or none yet: the import has not landed).
-func (s *Service) openOwners(principal, by string) int {
-	n := 0
-	for _, ses := range s.all() {
-		ses.actMu.Lock()
-		sb := ses.spawnedBy
-		ses.actMu.Unlock()
-		if ses.owner != principal || sb != by {
+// newOwnerFile makes an owner's empty transcript in ws and names it: a
+// session id as dun makes them (the time, and -N after the first), not
+// one dund has already, in any folder (16 spawned in one second).
+// s.mu is held.
+func (s *Service) newOwnerFile(ws string) (string, error) {
+	dir := harness.RootDir(ws)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("plan_spawn: %w", err)
+	}
+	base := time.Now().Format("20060102-150405")
+	for n := 1; n <= 999; n++ {
+		id := base
+		if n > 1 {
+			id = fmt.Sprintf("%s-%d", base, n)
+		}
+		if _, taken := s.sessions[id]; taken {
 			continue
 		}
-		if sum, ok := harness.PlanCountsOf(harness.SessionFile(ses.workspace, ses.id)); !ok || sum.Open() {
-			n++
+		f, err := os.OpenFile(filepath.Join(dir, id+".jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			continue
 		}
+		if err != nil {
+			return "", fmt.Errorf("plan_spawn: %w", err)
+		}
+		f.Close()
+		return id, nil
 	}
-	return n
+	return "", errors.New("plan_spawn: no session id free this second; try again")
 }
 
 // copyFlag is name's tokens in args (either spelling, its value with it),

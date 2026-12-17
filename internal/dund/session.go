@@ -54,6 +54,12 @@ type session struct {
 	members   []string
 	args      []string
 	log       *proto.Log
+	// ownWT: started with --worktree, it works in a git worktree of its
+	// own, so another plan owner in its folder need not wait for it
+	// (planslots.go). Set at creation.
+	ownWT bool
+	// flushMu orders flushQueued's runs.
+	flushMu sync.Mutex
 
 	// sum is the last summary taken (listSummaries): what a list shows
 	// while the session's locks are held too long to take a new one.
@@ -110,6 +116,28 @@ type session struct {
 	// (SessionSummary.SpawnedBy; planowners.go): a session id, or
 	// proto.PlanOwnerOf. Kept in the registry.
 	spawnedBy string
+	// A plan owner's run and spend (planslots.go). planUntil is its /until
+	// line, to start its run again after a budget pause; budget its spend
+	// budget in USD (0 none), budgetAdd what "Add $X" adds (the budget it
+	// was spawned with), budgetOnce: the person said go on this once, until
+	// it next gives its slot back; planPaused "budget" (the ask is open) or
+	// "stopped" (the person stopped it). spent is the spend its engine last
+	// reported (nil: none reported), spendUnknown: calls made, none costed.
+	// All kept in the registry.
+	planUntil    string
+	budget       float64
+	budgetAdd    float64
+	budgetOnce   bool
+	planPaused   string
+	spent        *float64
+	spendUnknown bool
+	// untilOn: its engine said its /until run is under way and not paused
+	// (it starts its next turn itself); userPending: a message was written
+	// and no turn has ended since (sawWork: one began); flushing: its
+	// queued commands are being sent (flushQueued), so a new one queues
+	// behind them; tripping: its budget tripped and its run is not yet
+	// turned off (budgetTrip), so it keeps its engine until it is.
+	untilOn, userPending, sawWork, flushing, tripping bool
 
 	inTurn bool
 	asking bool
@@ -147,10 +175,13 @@ type session struct {
 	// noticed: told that the pending upgrade waits for it (upgrade.go
 	// noticeBusy), so it is told again when the upgrade is done or off.
 	noticed bool
-	// queued are the automatic messages (automatic) that came while an
-	// upgrade was pending: kept in the registry, sent after the restart, or
-	// at once when the upgrade fails (USER 2026-11-17).
-	queued []string
+	// queued are the commands that wait to reach this session's engine:
+	// the automatic messages (automatic) that came while an upgrade was
+	// pending, sent after the restart or at once when the upgrade fails
+	// (USER 2026-11-17); and a plan owner's deliveries while it waits for
+	// a running slot (planslots.go), sent in order when it starts. Kept in
+	// the registry (record.Queued, record.Held).
+	queued []proto.Command
 	// heldWake: the engine, held (proto.UpgradeHold), kept news that would
 	// have started a turn (proto.WakeHeld); the session is woken for it
 	// after the restart.
@@ -212,6 +243,7 @@ func (s *session) track(ev proto.Event) {
 	case *proto.TurnState:
 		s.turnStated = true
 		s.inTurn = p.Phase != proto.PhaseIdle
+		s.noteWork(p.Phase != proto.PhaseIdle)
 		s.notes = p.NotesWaiting
 		s.netSince = 0
 		if p.NetWait != nil {
@@ -227,7 +259,13 @@ func (s *session) track(ev proto.Event) {
 		if !s.turnStated { // fallback: an engine without turn_state
 			s.inTurn = true
 		}
+		s.noteWork(true)
+	case *proto.Until:
+		s.untilOn = p.Running && !p.Paused
+	case *proto.Spend:
+		s.noteSpend(p)
 	case *proto.Done, *proto.Error:
+		s.noteWork(false)
 		// A question the turn asked ends with it, however it ended (an
 		// interrupted ask_user sends no answered), as the clients take it.
 		if !s.turnStated { // fallback: an engine without turn_state
@@ -302,6 +340,13 @@ func (s *session) track(ev proto.Event) {
 			s.inTurn, s.asking, s.ask, s.jobs, s.agents, s.turnStated = false, false, nil, nil, nil, false
 			s.agentDirs, s.agentList = nil, nil
 			s.calls = nil
+			s.untilOn, s.userPending, s.sawWork = false, false, false
+		}
+	}
+	if s.spawnedBy != "" {
+		switch ev.Payload.(type) {
+		case *proto.TurnState, *proto.Turn, *proto.Done, *proto.Error, *proto.Until, *proto.Jobs, *proto.Agents, *proto.EngineState:
+			s.svc.planPoke() // it may give its slot back (planslots.go)
 		}
 	}
 }
@@ -766,6 +811,7 @@ func (s *session) exited(eng Engine, err error) {
 	}
 	if s.stopping || s.svc.isClosing() {
 		s.log.Append(proto.NewEvent(&proto.EngineState{State: "stopped"}))
+		s.svc.planHeld(s, false)
 		return
 	}
 	if time.Since(s.restartStart) > restartWindow {
@@ -774,8 +820,10 @@ func (s *session) exited(eng Engine, err error) {
 	if s.restarts >= restartMax {
 		s.gaveUp = true
 		s.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: reason, Restarts: s.restarts}))
+		s.svc.planHeld(s, false)
 		return
 	}
+	// A restart keeps a plan owner's slot: it is the same run.
 	s.restarts++
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "restarting", Reason: reason, Restarts: s.restarts}))
 	time.AfterFunc(restartDelay, func() {
@@ -787,6 +835,7 @@ func (s *session) exited(eng Engine, err error) {
 		}
 		if err := s.ensureRunning(); err != nil {
 			s.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: err.Error()}))
+			s.svc.planHeld(s, false)
 		}
 	})
 }
@@ -854,6 +903,7 @@ func (s *session) spawnArgs() []string {
 func (s *session) attach(eng Engine, sc *bufio.Scanner) {
 	s.eng, s.engDone = eng, make(chan struct{})
 	s.running, s.stopping, s.gaveUp = true, false, false
+	s.svc.planHeld(s, true) // a plan owner's engine holds a running slot
 	s.setEngBuild(eng)
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "started"}))
 	go s.readEvents(eng, s.engDone, sc, s.historyReason())
@@ -902,11 +952,34 @@ func (s *session) historyReason() string {
 
 // send writes a command to the engine, starting it first if need be. An
 // answer or interrupt for a restored question is dund's to handle.
+//
+// This is dund's own delivery path (a scheduled message, a plan answer,
+// a spawn's kickoff, a peer's message): a plan owner with no running slot
+// has c queued instead, and it goes when the owner starts (planslots.go).
+// A person's command comes through sendPerson, never queued.
 func (s *session) send(c proto.Command) error {
 	if done, err := s.restoredReply(c); done {
 		return err
 	}
 	s.touch()
+	if queued, err := s.svc.planGate(s, c); queued || err != nil {
+		return err
+	}
+	return s.sendNow(c)
+}
+
+// sendPerson is send for a client's command: the person's word reaches a
+// plan owner at once, past plans.running (they are there, and asked).
+func (s *session) sendPerson(c proto.Command) error {
+	if done, err := s.restoredReply(c); done {
+		return err
+	}
+	s.touch()
+	return s.sendNow(c)
+}
+
+// sendNow writes c to the engine, starting it first if need be.
+func (s *session) sendNow(c proto.Command) error {
 	if err := s.ensureRunning(); err != nil {
 		return err
 	}
@@ -943,10 +1016,22 @@ func (s *session) write(c proto.Command) error {
 	if err != nil {
 		return err
 	}
+	_, user := c.Payload.(*proto.User)
+	if user {
+		// Before the write: the engine's turn may begin before it returns.
+		s.actMu.Lock()
+		s.userPending, s.sawWork = true, false
+		s.actMu.Unlock()
+	}
 	if _, err := s.eng.Stdin().Write(append(b, '\n')); err != nil {
+		if user {
+			s.actMu.Lock()
+			s.userPending = false
+			s.actMu.Unlock()
+		}
 		return fmt.Errorf("send to engine: %w", err)
 	}
-	if _, ok := c.Payload.(*proto.User); ok {
+	if user {
 		s.asked = true
 	}
 	return nil

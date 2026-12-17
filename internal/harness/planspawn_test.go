@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/testwait"
 )
@@ -86,19 +87,24 @@ func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
 	if err := os.Mkdir(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "folder": "site", "profile": "secure", "model": "m2"}); msg != "" {
+	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "folder": "site", "profile": "secure", "model": "m2",
+		"budget": "$3.50", "worktree": true}); msg != "" {
 		t.Fatal(msg)
+	}
+	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "budget": "lots"}); !strings.Contains(msg, `--budget "lots"`) {
+		t.Fatalf("a bad budget: %q", msg)
 	}
 	spawns, _ := link.got()
 	if len(spawns) != 2 {
 		t.Fatalf("spawns: %+v", spawns)
 	}
 	first, second := spawns[0], spawns[1]
-	if first.Folder != ws || first.Person || first.Max != defaultOwnersMax || first.Until != "plan turns 20" ||
+	if first.Folder != ws || first.Person || first.Budget != nil || first.Until != "plan turns 20" ||
 		!slices.Equal(first.Args, []string{"--profile", isoprofile.Ref(balanced)}) || first.Text != spawnPlan {
 		t.Fatalf("first: %+v", first)
 	}
-	if second.Folder != sub || !slices.Contains(second.Args, "m2") || !strings.HasPrefix(second.Args[len(second.Args)-1], "secure@") {
+	if second.Folder != sub || !slices.Contains(second.Args, "m2") || !slices.ContainsFunc(second.Args, func(a string) bool { return strings.HasPrefix(a, "secure@") }) ||
+		second.Args[len(second.Args)-1] != "--worktree" || second.Budget == nil || *second.Budget != 3.5 {
 		t.Fatalf("second: %+v", second)
 	}
 
@@ -106,14 +112,14 @@ func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, "p.md"), []byte(spawnPlan), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := h.PlanSpawnCmd(context.Background(), " p.md --folder=site"); err != nil || !strings.Contains(out, "tells you") {
+	if out, err := h.PlanSpawnCmd(context.Background(), " p.md --folder=site --budget 0"); err != nil || !strings.Contains(out, "tells you") {
 		t.Fatalf("/plan spawn: %q %v", out, err)
 	}
 	if _, err := h.PlanSpawnCmd(context.Background(), "--folder site"); err == nil || !strings.Contains(err.Error(), "usage") {
 		t.Fatalf("no plan: %v", err)
 	}
 	spawns, _ = link.got()
-	if last := spawns[len(spawns)-1]; !last.Person || last.Folder != sub {
+	if last := spawns[len(spawns)-1]; !last.Person || last.Folder != sub || last.Budget == nil || *last.Budget != 0 {
 		t.Fatalf("the person's: %+v", last)
 	}
 }
@@ -202,5 +208,32 @@ func TestPlanOwner_StoppedShort(t *testing.T) {
 	_, reports := link.got()
 	if reports[0] != "[plan] my run stopped before the plan was done: no progress in 2 turns (until step 4 of 20) · ship the site · 0 of 2 steps closed" {
 		t.Fatalf("%q", reports[0])
+	}
+}
+
+// The plans limit as dund reads it: running at least 1, the budget in
+// cents read as USD.
+func TestPlanKnobs(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	if r, b := PlanKnobs(nil, env(nil)); r != defaultPlansRunning || b != 2 {
+		t.Fatalf("defaults: %d %v", r, b)
+	}
+	if r, b := PlanKnobs(nil, env(map[string]string{"DUN_PLANS_RUNNING": "0", "DUN_PLANS_BUDGET": "350"})); r != 1 || b != 3.5 {
+		t.Fatalf("env: %d %v", r, b)
+	}
+	file := map[string]dunconfig.NudgeSetting{"plans": {Knobs: map[string]int{"running": 6, "budget": 0}}}
+	if r, b := PlanKnobs(file, env(nil)); r != 6 || b != 0 {
+		t.Fatalf("file: %d %v", r, b)
+	}
+	for in, want := range map[string]float64{"$2": 2, "2.50": 2.5, "0": 0, "none": 0} {
+		if v, err := ParseBudget(in); err != nil || v == nil || *v != want {
+			t.Fatalf("ParseBudget(%q): %v %v", in, v, err)
+		}
+	}
+	if v, err := ParseBudget(""); v != nil || err != nil {
+		t.Fatalf("empty: %v %v", v, err)
+	}
+	if _, err := ParseBudget("-1"); err == nil {
+		t.Fatal("a negative budget")
 	}
 }

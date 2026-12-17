@@ -184,6 +184,29 @@ func (a *askStore) all() []askRec {
 	return slices.Clone(a.asks)
 }
 
+// queuedPlan is the plan waiting in an owner's queue (its plan-import,
+// not yet sent): what the plan list shows of an owner queued from its
+// spawn.
+func (ses *session) queuedPlan() (taskgraph.Graph, bool) {
+	ses.actMu.Lock()
+	q := slices.Clone(ses.queued)
+	ses.actMu.Unlock()
+	for _, c := range q {
+		if ctl, ok := c.Payload.(*proto.ControlCmd); ok && ctl.ID == "plan-import" {
+			var p struct {
+				Text string `json:"text"`
+			}
+			if json.Unmarshal([]byte(ctl.Action), &p) != nil {
+				return taskgraph.Graph{}, false
+			}
+			if g, _, probs := planfile.ParsePreamble(p.Text); g != nil && len(probs) == 0 {
+				return *g, true
+			}
+		}
+	}
+	return taskgraph.Graph{}, false
+}
+
 // planDirOf is a session's plan dir (harness planDir).
 func planDirOf(workspace, id string) string {
 	return strings.TrimSuffix(harness.SessionFile(workspace, id), ".jsonl") + ".plan"
@@ -277,6 +300,9 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 		f := harness.SessionFile(ses.workspace, ses.id)
 		p := &planOf{ses: ses}
 		p.g, p.ok = harness.PlanOf(f)
+		if !p.ok { // an owner queued before its plan reached it
+			p.g, p.ok = ses.queuedPlan()
+		}
 		if st, err := os.Stat(harness.PlanFile(f)); err == nil {
 			p.at = st.ModTime()
 		}
@@ -294,6 +320,11 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 		p := plans[r.Session]
 		if p == nil { // another principal's: its session is known
 			return false
+		}
+		if r.Budget { // dund's own: open while the plan is paused for it
+			p.ses.actMu.Lock()
+			defer p.ses.actMu.Unlock()
+			return p.ses.planPaused != "budget"
 		}
 		n := p.g.Get(r.Step)
 		return !p.ok || n == nil || n.Status != taskgraph.Blocked
@@ -327,6 +358,16 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 		}
 		if !p.at.IsZero() {
 			op.At = p.at.UTC().Format(time.RFC3339)
+		}
+		if by != "" {
+			ses.actMu.Lock()
+			op.Paused, op.Budget, op.SpendUnknown = ses.planPaused, ses.budget, ses.spendUnknown
+			if ses.spent != nil {
+				v := *ses.spent
+				op.Spend = &v
+			}
+			ses.actMu.Unlock()
+			op.Queued = op.Paused == "" && s.planQueued(ses.id)
 		}
 		for _, n := range p.g.Nodes {
 			if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
@@ -469,6 +510,9 @@ func (s *Service) PlanFork(principal, id string) (proto.PlanForked, error) {
 	if r == nil {
 		return proto.PlanForked{}, errNoAsk
 	}
+	if r.Budget {
+		return proto.PlanForked{}, errors.New("a budget ask has no discussion: it is dund's, about the plan's spend")
+	}
 	names := s.sessionNames(principal)
 	if r.Fork != "" {
 		if f, err := s.Get(principal, r.Fork); err == nil {
@@ -610,6 +654,9 @@ func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer) (proto.PlanAn
 	}
 	if found == nil {
 		return proto.PlanAnswered{}, errNoAsk
+	}
+	if found.Budget {
+		return s.budgetAnswer(principal, *found, p)
 	}
 	shown := s.askShown(*found)
 	what, err := answerWords(shown, p)

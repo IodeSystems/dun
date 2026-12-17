@@ -117,6 +117,7 @@ const (
 	nudgeConduct      = "conduct"
 	nudgeAgents       = "agents"
 	nudgeJobs         = "jobs"
+	nudgePlans        = "plans"
 )
 
 // envCount is ParseEnv for a whole number ≥ 0.
@@ -275,9 +276,16 @@ var Nudges = []NudgeDef{
 			{Name: "heartbeat", Unit: "minutes", Default: defaultHeartbeatMin, Env: "DUN_AGENTS_HEARTBEAT", Min: 1, Max: 60,
 				Desc: "a quiet sub-agent's still-there reminder, every this many minutes (1 to 60; outside, clamped)"},
 			{Name: "idle_open", Unit: "seconds", Default: defaultIdleOpenSecs, Env: "DUN_AGENTS_IDLE_OPEN",
-				Desc: "a sub-agent idle with its step still open: after this long it is nudged once, then the parent is woken once (0: off)"},
-			{Name: "owners", Unit: "sessions", Default: defaultOwnersMax, Env: "DUN_AGENTS_OWNERS",
-				Desc: "plan owners one originator (a session, or you) has open at once: dunctl plan spawn and /plan spawn past it are refused (0 is read as 1)"}}},
+				Desc: "a sub-agent idle with its step still open: after this long it is nudged once, then the parent is woken once (0: off)"}}},
+	{Name: nudgePlans, Where: "dund planslots.go", Limit: true,
+		Desc: "a plan owner past plans.running, or in a folder another owner works in, is queued (the desk's plan row says queued) and starts when a slot frees; " +
+			"a plan whose spend reaches its budget pauses, and an ask goes to you",
+		Trigger: "a plan owner's first message, an answered ask or a scheduled message, with plans.running owners working; its spend reported past its budget",
+		Knobs: []NudgeKnob{
+			{Name: "running", Unit: "sessions", Default: defaultPlansRunning, Env: "DUN_PLANS_RUNNING",
+				Desc: "plan owners dund runs at once, over every originator (0 is read as 1); the person's own sessions are never queued"},
+			{Name: "budget", Unit: "cents", Default: defaultPlanBudgetCents, Env: "DUN_PLANS_BUDGET",
+				Desc: "a spawned plan's spend budget in US cents when dunctl plan spawn gives no --budget (0: none); a model that reports no cost cannot trip it"}}},
 	{Name: nudgeJobs, Where: "agentlimits.go", Limit: true,
 		Desc:    "a command past its wait with max jobs in the background stays in the foreground, with a note, until it ends or one ends",
 		Trigger: "a command outlives its wait",

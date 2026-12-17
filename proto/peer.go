@@ -54,17 +54,19 @@ type PeerRequest struct {
 
 // PlanSpawnReq is a plan owner to start: the plan's text (checked by the
 // engine that asks), the folder it works in, the engine flags it gets
-// (--model, --profile: the spawner's isolation profile or a stricter one),
-// its /until conditions, and the cap: at most Max owners of the same
-// originator open at once (agents.owners). dund writes the kickoff
-// message. Person: the person typed it (/plan spawn), so the originator is
-// "you", not the asking session.
+// (--model, --profile: the spawner's isolation profile or a stricter one;
+// --worktree: it works in a git worktree of its own), its /until
+// conditions, and its spend budget in USD (nil: dund's plans.budget; 0:
+// none). dund writes the kickoff message. Person: the person typed it
+// (/plan spawn), so the originator is "you", not the asking session.
+// There is no cap on open plans: dund caps the owners RUNNING at once
+// (plans.running), and an owner asleep costs only its files.
 type PlanSpawnReq struct {
 	Text   string   `json:"text"`
 	Folder string   `json:"folder"`
 	Args   []string `json:"args,omitempty"`
 	Until  string   `json:"until"`
-	Max    int      `json:"max"`
+	Budget *float64 `json:"budget,omitempty"`
 	Person bool     `json:"person,omitempty"`
 }
 
@@ -93,7 +95,8 @@ type PeerReply struct {
 	Sched   *SchedReply  `json:"sched,omitempty"`
 	OAuth   *OAuthResult `json:"oauth,omitempty"`
 	Share   *McpShareRep `json:"share,omitempty"`
-	// Sent is, for "plan_answer", what the answer said (or would say, Dry).
+	// Sent is, for "plan_answer", what the answer said (or would say, Dry);
+	// for "plan_spawn", dund's word on the owner's run (queued, its budget).
 	Sent string `json:"sent,omitempty"`
 }
 

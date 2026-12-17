@@ -72,7 +72,16 @@ type StepAsk struct {
 	Rev           int      `json:"rev,omitempty"`
 	Original      string   `json:"original,omitempty"`
 	OriginalPicks []string `json:"original_picks,omitempty"`
+
+	// Budget: dund's own ask, not the owner's: the plan's spend reached
+	// its budget and the owner is paused (Step is BudgetStep). Its answer
+	// is dund's to act on (add to the budget, stop the plan, or go on once).
+	Budget bool `json:"budget,omitempty"`
 }
+
+// BudgetStep is the Step of a budget ask: no step of the plan, the plan
+// itself.
+const BudgetStep = "budget"
 
 // PlanList asks dund, as a client, for the plans of the caller's
 // sessions: every session whose plan has a step not closed, with its
@@ -103,6 +112,19 @@ type OpenPlan struct {
 	Asks               int            `json:"asks,omitempty"`
 	Steps              []OpenPlanStep `json:"steps"`
 	At                 string         `json:"at,omitempty"` // the plan's last change, RFC3339 UTC
+
+	// Its owner's run (dund planslots.go): Queued, it waits for a running
+	// slot (plans.running) or for another owner in its folder; Paused,
+	// "budget" (its spend reached Budget: an ask is open) or "stopped"
+	// (the person stopped it at its budget).
+	Queued bool   `json:"queued,omitempty"`
+	Paused string `json:"paused,omitempty"`
+	// Its spend in USD, as the gateway reported it (nil: no cost reported
+	// yet), against Budget (0: none). SpendUnknown: calls were made and
+	// none reported a cost (a local model): the budget cannot trip.
+	Spend        *float64 `json:"spend,omitempty"`
+	SpendUnknown bool     `json:"spend_unknown,omitempty"`
+	Budget       float64  `json:"budget,omitempty"`
 }
 
 // OpenOpenPlanStep is a step as a plan's summary shows it. Ask is the kind of

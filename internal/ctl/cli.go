@@ -278,12 +278,15 @@ var Verbs = []Verb{
 		Example: "dunctl plan import plan.md"},
 	{Group: "plan", Name: "spawn", Method: "plan.spawn", Help: "Start a NEW session that owns a plan file (docs/plan-format.md) and carries it out to completion (/until plan): it closes its own steps as their checks pass, " +
 		"and tells this session when the plan is done, when a step is blocked on someone, or when its run stops short (a [scheduled … from session …] message). " +
-		"It runs at this session's isolation profile or a stricter one; at most agents.owners owners of this session are open at once.",
+		"It runs at this session's isolation profile or a stricter one. Spawn as many as there are plans: dund runs plans.running owners at once (3) and queues the rest, one owner at a time in a folder, " +
+		"and pauses a plan whose spend reaches its budget, with an ask to the person.",
 		Params: Schema{
 			{Name: "path", Type: "string", Desc: "the plan file (- or none: stdin)", Pos: true, Show: "<plan.md|->"},
 			{Name: "folder", Type: "string", Desc: "the folder it works in (default: this session's)", Show: "<dir>"},
 			{Name: "model", Type: "string", Desc: "its model (default: dun's default)", Show: "<model>"},
 			{Name: "profile", Type: "string", Desc: "its isolation profile: this session's (the default) or a stricter one", Show: "<profile>"},
+			{Name: "budget", Type: "string", Desc: "its spend budget in USD, as the gateway reports cost (default: plans.budget, $2; 0: none)", Show: "<$>"},
+			{Name: "worktree", Type: "boolean", Desc: "it works in a git worktree of its own, so it need not wait for another owner in its folder", Show: ""},
 			{Name: "text", Type: "string", Desc: "the plan's text (the file's, or stdin)", StdinOnly: true},
 		}, Stdin: "text", ReadFile: "path", ReadInto: "text", Timeout: 3 * time.Minute,
 		Example: "dunctl plan spawn release.md --folder ../site"},

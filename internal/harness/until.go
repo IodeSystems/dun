@@ -143,6 +143,28 @@ func (h *Harness) untilSave(u *untilState) {
 	_ = fsutil.WriteAtomic(f, append(b, '\n'), 0o600)
 }
 
+// UntilOwedOf reports whether sessionFile's sidecar holds a run under way
+// that is not paused on a question: an engine started on it goes on with
+// the run by itself (dund: a plan owner asleep with work of its own).
+func UntilOwedOf(sessionFile string) bool {
+	b, err := os.ReadFile(untilFile(sessionFile))
+	if err != nil {
+		return false
+	}
+	var d untilDisk
+	return json.Unmarshal(b, &d) == nil && d.Running && len(d.Conds) > 0 && !d.Paused
+}
+
+// UntilEnd drops sessionFile's stop conditions and the run under way, with
+// no engine running on it (dund: the person stopped a plan at its budget;
+// /until off is the engine's own way).
+func UntilEnd(sessionFile string) error {
+	if err := os.Remove(untilFile(sessionFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // untilResume reads the sidecar at start. A run under way when the engine
 // stopped is owed its next turn; a paused one stays paused: its question
 // is asked again (replay.go), and the answer goes on with the run.

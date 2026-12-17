@@ -47,10 +47,14 @@ const (
 	defaultAgentsMax   = 2
 	defaultNoticeChars = 4000
 	defaultJobsMax     = 8
-	// defaultOwnersMax: plan owners (planspawn.go) one originator has open
-	// at once. Sessions have no cap of their own; a spawned owner is a whole
-	// session, its own sub-agents included, so the default is modest.
-	defaultOwnersMax = 2
+	// defaultPlansRunning: plan owners (planspawn.go) dund runs at once.
+	// Open plans have no cap (Carl 2026-12-16: "collect my obligations on
+	// slack, and end up with 16 tasks"): an owner asleep is files, not a
+	// process. What bounds them is a model's throughput and spend.
+	defaultPlansRunning = 3
+	// defaultPlanBudgetCents: a spawned plan's budget when none is given,
+	// $2.
+	defaultPlanBudgetCents = 200
 )
 
 // depthRefusal is what a sub-agent's spawn, or its plan change, is answered

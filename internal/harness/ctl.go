@@ -300,6 +300,8 @@ type planParams struct {
 	Skills    []string `json:"skills"` // plan add: the step's skills field
 	Dry       bool     `json:"dry"`
 	Folder    string   `json:"folder"` // plan spawn: the owner's folder
+	Budget    string   `json:"budget"` // plan spawn: its spend budget ("$2"; 0 none)
+	Worktree  bool     `json:"worktree"`
 	// plan ask (planask.go): the options and their details, the one
 	// recommended, the document, the images, the kind.
 	Options   []string `json:"options"`
@@ -434,7 +436,8 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	}))
 	srv.Handle("plan.spawn", plan(func(h *Harness, p planParams) (string, error) {
 		// The model's: the originator is this session (planspawn.go).
-		return h.PlanSpawn(p.ctx, PlanSpawnOpts{Text: p.Text, Path: p.Path, Folder: p.Folder, Model: p.Model, Profile: p.Profile})
+		return h.PlanSpawn(p.ctx, PlanSpawnOpts{Text: p.Text, Path: p.Path, Folder: p.Folder, Model: p.Model, Profile: p.Profile,
+			Budget: p.Budget, Worktree: p.Worktree})
 	}))
 	planAsk := plan(func(h *Harness, p planParams) (string, error) {
 		// The person's answer comes later, as a message: the turn goes on (planask.go).

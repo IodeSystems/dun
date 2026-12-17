@@ -94,7 +94,7 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 		if err != nil {
 			rep.Error = err.Error()
 		}
-		rep.ID, rep.Name = r.ID, r.Name
+		rep.ID, rep.Name, rep.Sent = r.ID, r.Name, r.Sent
 	case "plan_ask":
 		r, err := s.planAsk(from, req.Ask)
 		if err != nil {

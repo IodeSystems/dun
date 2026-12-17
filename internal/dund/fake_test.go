@@ -29,6 +29,13 @@ type fakeSpawner struct {
 	// ready is the build its engines' ready event says ("": an engine from
 	// before Ready.Version).
 	ready string
+	// untilRuns: an until control starts (or, off, ends) a run its engine
+	// says is under way (proto.Until), as a plan owner's does.
+	untilRuns atomic.Bool
+	// live are the engines running now, and most the most at once of those
+	// started with --resume (dund's own starts on a registered session:
+	// plan owners in the plan tests).
+	live, most atomic.Int64
 }
 
 func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
@@ -44,7 +51,12 @@ func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
 	if i := slices.Index(args, "--resume"); i >= 0 {
 		id, resumed = args[i+1], true
 	}
-	e := &fakeEngine{done: make(chan struct{}), sp: f, resumed: resumed, ready: ready}
+	e := &fakeEngine{done: make(chan struct{}), sp: f, resumed: resumed, ready: ready, counted: resumed}
+	if resumed {
+		n := f.live.Add(1)
+		for m := f.most.Load(); n > m && !f.most.CompareAndSwap(m, n); m = f.most.Load() {
+		}
+	}
 	var inW io.WriteCloser
 	e.in, inW = io.Pipe()
 	e.stdin = inW
@@ -84,6 +96,7 @@ type fakeEngine struct {
 	resumed bool   // started with --resume: it replays a history, as dun does
 	echoID  string // set by the toolpair/deliveredmsg cases
 	ready   string // its ready event's Version
+	counted bool   // in sp.live
 }
 
 func (e *fakeEngine) emit(enc *json.Encoder, p any) {
@@ -126,7 +139,26 @@ func (e *fakeEngine) run(id string) {
 				slow = true
 				continue
 			}
+			if v, ok := strings.CutPrefix(p.Content, "spend "); ok { // a turn whose calls cost v USD in all ("none": no cost reported)
+				sp := &proto.Spend{Calls: 3}
+				if v != "none" {
+					var f float64
+					_, _ = fmt.Sscan(v, &f)
+					sp.Session, sp.Currency, sp.CostedCalls = &f, "USD", 3
+				}
+				e.emit(enc, &proto.UserEcho{Content: p.Content})
+				e.emit(enc, &proto.Turn{Kind: "user"})
+				e.emit(enc, sp)
+				e.emit(enc, &proto.Done{})
+				continue
+			}
 			switch p.Content {
+			case "untildone": // a turn after which its /until run stops (plan blocked or done)
+				e.emit(enc, &proto.UserEcho{Content: p.Content})
+				e.emit(enc, &proto.Turn{Kind: "user"})
+				e.emit(enc, &proto.Until{Running: false})
+				e.emit(enc, &proto.Done{})
+				continue
 			case "crash":
 				return
 			case "slow": // a turn that runs until "finish" or an interrupt
@@ -216,6 +248,9 @@ func (e *fakeEngine) run(id string) {
 			e.sp.record("agent " + id + ": " + p.Action + " " + p.ID)
 		case *proto.ControlCmd:
 			e.sp.record("control " + id + ": " + p.ID + " " + p.Action)
+			if p.ID == "until" && e.sp.untilRuns.Load() { // a run under way, as /until plan starts one
+				e.emit(enc, &proto.Until{Running: p.Action != "off"})
+			}
 		case *proto.UpgradeHold:
 			e.sp.record(fmt.Sprintf("hold %s: %v gen %d", id, p.On, p.Gen))
 		case *proto.ServersChanged:
@@ -248,6 +283,9 @@ func (e *fakeEngine) run(id string) {
 
 func (e *fakeEngine) end() {
 	e.once.Do(func() {
+		if e.counted {
+			e.sp.live.Add(-1)
+		}
 		_ = e.stdoutW.Close()
 		_ = e.in.Close()
 		close(e.done)
