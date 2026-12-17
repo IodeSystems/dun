@@ -13,7 +13,8 @@ import { applyUpdate, newSession, type Session } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
 import { ToolRun } from "./ToolRun";
-import { NO_QUESTION, ToolWin } from "./ToolWin";
+import { asksPerson, NO_QUESTION, ToolWin } from "./ToolWin";
+import { commandLines, commandShown, exitTrailer, shellWords } from "./argfmt";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.fetch = async () => new Response("", { status: 404 });
@@ -146,5 +147,150 @@ describe("a question for a session the desk does not hold", () => {
       () => "refused",
     );
     expect(other).toBe("refused");
+  });
+});
+
+// Carl's stuck call (2026-12-17), as the model wrote it.
+const CARL = `dunctl ask "Which repos should get a Makefile and bin/doctor so an Ubuntu Docker image with Go installed can bring them up?" --option "samapi, tileapi and chromeapi" --detail "pros: all three get make doctor / make dev; cons: three repos to write and verify; risk: none." --option "samapi only" --detail "pros: smallest change; cons: tileapi and chromeapi stay without a Makefile." --recommend "samapi, tileapi and chromeapi"`;
+
+describe("a command, one argument a line", () => {
+  it("splits as the shell would, each word as written", () => {
+    expect(commandLines(CARL)).toEqual([
+      "dunctl ask",
+      '"Which repos should get a Makefile and bin/doctor so an Ubuntu Docker image with Go installed can bring them up?"',
+      '--option "samapi, tileapi and chromeapi"',
+      '--detail "pros: all three get make doctor / make dev; cons: three repos to write and verify; risk: none."',
+      '--option "samapi only"',
+      '--detail "pros: smallest change; cons: tileapi and chromeapi stay without a Makefile."',
+      '--recommend "samapi, tileapi and chromeapi"',
+    ]);
+    expect(shellWords(`echo 'a b' c\\ d --x=1`)).toEqual(["echo", "'a b'", "c\\ d", "--x=1"]);
+    expect(commandLines("go test ./... -run TestX -count 1")).toEqual(["go test ./...", "-run TestX", "-count 1"]);
+  });
+  it("leaves a command that is more than one program as written", () => {
+    for (const c of ["make && make test", "ls | wc -l", 'echo "$(date)"', "cat <<EOF\nx\nEOF", "echo 'open"]) {
+      expect(commandLines(c)).toBeNull();
+      expect(commandShown(c)).toBe(c);
+    }
+  });
+  it("reads the exit line off dun's output", () => {
+    expect(exitTrailer("boom\n[exit: status 2]")).toEqual({ text: "boom", exit: "2" });
+    expect(exitTrailer("fine\n")).toBeNull();
+  });
+});
+
+describe("the window's input and output", () => {
+  it("shows a command one argument a line, with its cwd and timeout, and Copy for each", () => {
+    const s = session((x) =>
+      applyUpdate(applyUpdate(x, { sessionUpdate: "tool_call", toolCallId: "c1", title: "bash: dunctl ask", name: "exec", kind: "execute", status: "in_progress", rawInput: { command: CARL, cwd: "/w/proj/sub", timeout: 120 } }), {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "c1",
+        status: "failed",
+        content: [{ type: "content", content: { type: "text", text: "dunctl ask: no answer\n[exit: status 1]" } }],
+      }),
+    );
+    act(() => root.render(<ToolWin win={win(s)} />));
+    const pre = host.querySelector(".twPre")!.textContent!;
+    expect(pre.split(" \\\n    ")).toEqual(["$ dunctl ask", ...commandLines(CARL)!.slice(1)]);
+    expect(host.textContent).toContain("cwd /w/proj/sub");
+    expect(host.textContent).toContain("timeout 120");
+    expect(host.querySelector(".toolBody")!.textContent).toBe("dunctl ask: no answer");
+    expect(host.querySelector(".twExit")!.textContent).toBe("exit 1");
+    expect([...host.querySelectorAll(".twCopy")].map((b) => b.getAttribute("title"))).toEqual(["Copy the input", "Copy the output"]);
+  });
+
+  it("shows another tool's arguments as pretty JSON, long strings whole", () => {
+    const long = "x".repeat(500);
+    const s = session((x) => applyUpdate(x, { sessionUpdate: "tool_call", toolCallId: "c1", title: "write", name: "file_write", kind: "edit", status: "in_progress", rawInput: { path: "a.txt", content: long } }));
+    act(() => root.render(<ToolWin win={win(s)} />));
+    expect(host.querySelector(".twPre")!.textContent).toBe(JSON.stringify({ path: "a.txt", content: long }, null, 2));
+  });
+
+  it("keeps stdout and stderr apart when the agent does", () => {
+    const s = session((x) =>
+      applyUpdate(applyUpdate(x, { sessionUpdate: "tool_call", toolCallId: "c1", title: "make", kind: "execute", status: "in_progress", rawInput: { command: "make" } }), {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "c1",
+        status: "completed",
+        rawOutput: { stdout: "built\n", stderr: "warning: x\n", exitCode: 0 },
+      }),
+    );
+    act(() => root.render(<ToolWin win={win(s)} />));
+    expect(host.querySelector(".twOut:not(.twErr)")!.textContent).toBe("built");
+    expect(host.querySelector(".twErr")!.textContent).toBe("warning: x");
+    expect(host.querySelector(".twExit")!.textContent).toBe("exit 0");
+  });
+});
+
+describe("End call", () => {
+  const running = (x: Session) => ({
+    ...applyUpdate(x, { sessionUpdate: "tool_call", toolCallId: "c1", title: "bash: sleep", name: "exec", kind: "execute", status: "in_progress", rawInput: { command: "sleep 600" } }),
+    working: true,
+  });
+  const offer = (reqs: [string, any][]) =>
+    store.setConnForTest("box", "fake", {
+      state: "open",
+      init: { agentCapabilities: { _meta: { "dun/toolEnd": { method: "_dun/tool/end" } } } },
+      request: async (m: string, p: any) => (reqs.push([m, p]), { ended: true }),
+      notify: () => {},
+    } as any);
+  const endBtn = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "End call");
+
+  it("ends a running call alone, with the reason given", async () => {
+    const reqs: [string, any][] = [];
+    offer(reqs);
+    const s = session(running);
+    act(() => root.render(<ToolWin win={win(s)} />));
+    const input = host.querySelector<HTMLInputElement>(".twReason")!;
+    const btn = endBtn()!;
+    expect(btn).toBeTruthy();
+    // Primary on the right: the reason, then the button.
+    expect(input.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      set.call(input, "it hangs");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => btn.click());
+    expect(reqs).toEqual([["_dun/tool/end", { sessionId: "s1", toolCallId: "c1", reason: "it hangs" }]]);
+  });
+
+  it("sends an empty reason when none is given", async () => {
+    const reqs: [string, any][] = [];
+    offer(reqs);
+    const s = session(running);
+    act(() => root.render(<ToolWin win={win(s)} />));
+    await act(async () => endBtn()!.click());
+    expect(reqs).toEqual([["_dun/tool/end", { sessionId: "s1", toolCallId: "c1", reason: "" }]]);
+  });
+
+  it("is not offered when the agent does not offer it", () => {
+    const s = session(running);
+    act(() => root.render(<ToolWin win={win(s)} />));
+    expect(endBtn()).toBeUndefined();
+    expect(host.querySelector(".twReason")).toBeNull();
+  });
+
+  it("is not offered for a call that ended", () => {
+    offer([]);
+    const s = session((x) => applyUpdate(running(x), { sessionUpdate: "tool_call_update", toolCallId: "c1", status: "failed", content: [{ type: "content", content: { type: "text", text: "The user ended this call: it hangs" } }] }));
+    act(() => root.render(<ToolWin win={win(s)} />));
+    expect(endBtn()).toBeUndefined();
+    expect(host.querySelector(".toolBody")!.textContent).toBe("The user ended this call: it hangs");
+  });
+});
+
+describe("a lone dunctl ask, named exec after a reload", () => {
+  it("is a question to the person", () => {
+    expect(asksPerson({ name: "exec", kind: "execute", rawInput: { command: CARL } })).toBe(true);
+    expect(asksPerson({ name: "exec", kind: "execute", rawInput: { command: "  /usr/local/bin/dunctl ask q --option a" } })).toBe(true);
+    expect(asksPerson({ name: "exec", kind: "execute", rawInput: { command: "dunctl plan show" } })).toBe(false);
+    expect(asksPerson({ name: "exec", kind: "execute", rawInput: { command: "echo dunctl ask" } })).toBe(false);
+  });
+  it("says no question is open, with Stop turn", () => {
+    const s = session((x) => ({ ...applyUpdate(x, { sessionUpdate: "tool_call", toolCallId: "c1", title: "bash: dunctl ask", name: "exec", kind: "execute", status: "in_progress", rawInput: { command: CARL } }), working: true }));
+    act(() => root.render(<ToolWin win={win(s)} />));
+    expect(host.querySelector(".twNoAsk")!.textContent).toContain(NO_QUESTION);
+    expect([...host.querySelectorAll(".twNoAsk button")].some((b) => b.textContent === "Stop turn")).toBe(true);
   });
 });

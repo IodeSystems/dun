@@ -1276,14 +1276,42 @@ whole (`session.ts` `ToolPart`: text, diff, terminal) and the agent's
   toolcall in a window"; `tools/ToolWin.tsx`, `store.openTool`): ↗ on a
   call's line or card, quiet until pointed at, opens the call in a window
   of its own (on the phone, full screen). It shows the tool's name and
-  title, status, start and time; its whole input (the command, else its
-  arguments as JSON) and output, any diff unfolded; and the ACP updates
-  that made it, folded under "ACP updates (N)" (the last 30, `ToolCall.raw`).
-  A call with a live ask has the ask's card, answerable there (this
-  desk's copy, else the gateway's from Waiting on you). A running
-  `ask_user` with none says "No question is open for this call: the agent
-  is not waiting on an answer from the desk." and offers Stop turn.
-- Tests: `diff.test.ts`, `toolcard.test.ts`; the fake agent's `tools`
+  title, status, start and time; its whole input and output, any diff
+  unfolded; and the ACP updates that made it, folded under "ACP updates
+  (N)" (the last 30, `ToolCall.raw`).
+  - **Input** (Carl 2026-12-17: "see all of the arguments formatted";
+    `tools/argfmt.ts`): a command is split as the shell splits it, each
+    word as written (its quotes kept): the program and the bare words that
+    name what it does on the first line (`dunctl ask`), then each argument
+    on its own line, a flag with its value (`--option "samapi, tileapi
+    and chromeapi"`), joined with ` \` so it reads as the same command;
+    then its `cwd` and `timeout` when the input has them. A command that
+    is more than one program (a pipe, a list, a redirect, a substitution,
+    a second line) is shown as written. Any other tool's arguments are
+    pretty JSON, long strings wrapped, never cut.
+  - **Output**: whole, monospace, wrapped, no fold and no inner scroll.
+    stdout and stderr apart when the agent's `rawOutput` keeps them apart
+    (`stdout`, `stderr`); dun's bash output is one stream, its last line
+    `[exit: …]` read off and shown under the output as `exit N`, as is a
+    `rawOutput` exit code.
+  - Copy beside Input and beside Output (the command as written, the
+    output's text).
+  - **End call** (Carl 2026-12-17: "I want to be able to kill it"): a
+    running call, when the agent offers `_dun/tool/end` (initialize's
+    `agentCapabilities._meta["dun/toolEnd"]`; docs/acp.md), has a
+    reason field (optional) and End call on its right. It ends that call
+    alone: the model gets an error result, "The user ended this call:
+    <reason>", and the turn goes on; the agent sends the call's
+    `tool_call_update` as failed with that text, which is how the window
+    shows it. Not offered: no End call (Stop turn ends the turn). A call
+    that has already ended has none; a refusal is a toast.
+  - A call with a live ask has the ask's card, answerable there (this
+    desk's copy, else the gateway's from Waiting on you). A running
+    `ask_user`, or a bash call that is a lone `dunctl ask` (a reload's log
+    names it bash), with none says "No question is open for this call:
+    the agent is not waiting on an answer from the desk." and offers Stop
+    turn.
+- Tests: `diff.test.ts`, `toolcard.test.ts`, `toolwin.test.tsx`; the fake agent's `tools`
   prompt (a command with 30 lines of output, an edit) checked in headless
   Chrome at both sizes, including the cards' height (a flex log had
   squashed them to a line).

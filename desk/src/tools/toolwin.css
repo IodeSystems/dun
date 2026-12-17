@@ -4,7 +4,17 @@
 .twName { color: var(--muted); font-size: calc(var(--fs-mono) - 1px); }
 .twTitle { min-width: 0; overflow-wrap: anywhere; }
 .twMeta { display: flex; gap: var(--sp-3); font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
-.twSec { margin-top: var(--sp-2); font-size: var(--fs-xs); color: var(--faint); }
+.twSec { margin-top: var(--sp-2); font-size: var(--fs-xs); color: var(--faint); display: flex; align-items: baseline; gap: var(--sp-2); }
+.twCopy { border: 0; background: transparent; padding: 0; color: var(--faint); font-size: var(--fs-xs); cursor: pointer; }
+.twCopy:hover { color: var(--text); }
+.twSub { font-size: var(--fs-xs); color: var(--faint); }
+.twErr { color: var(--bad); }
+.twExit { font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.twExit.bad { color: var(--bad); }
+.twEnd { display: flex; align-items: baseline; gap: var(--sp-2); }
+.twReason { flex: 1 1 auto; min-width: 0; }
+/* The window shows the output whole: no fold, no inner scroll. */
+.toolWin .toolBody { max-height: none; border-top: 0; background: transparent; padding: 0; }
 .twPre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-mono); }
 .twRaw { color: var(--text-2); }
 .twNoAsk { display: flex; align-items: baseline; gap: var(--sp-3); color: var(--text-2); }

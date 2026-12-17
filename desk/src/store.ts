@@ -1560,6 +1560,30 @@ export function holdOwner(host: string, agent: string, sessionId: string, cwd: s
   return key;
 }
 
+/** The method that ends one tool call, when the session's agent offers it
+ *  (initialize's agentCapabilities._meta["dun/toolEnd"]; docs/acp.md). */
+export function toolEndOf(key: string): string | null {
+  const s = state.sessions[key];
+  const m = s ? conn(s.host, s.agent).init?.agentCapabilities?._meta?.["dun/toolEnd"] : null;
+  return typeof m?.method === "string" && m.method ? m.method : null;
+}
+
+/** Ends tool call callId alone: the model gets an error result with the reason, and the turn goes on. */
+export async function endToolCall(key: string, callId: string, reason: string): Promise<boolean> {
+  const s = state.sessions[key];
+  const method = toolEndOf(key);
+  if (!s || !method) return false;
+  const c = conn(s.host, s.agent);
+  if (c.state !== "open") return false;
+  try {
+    await c.request(method, { sessionId: s.id, toolCallId: callId, reason: reason.trim() });
+    return true;
+  } catch (e) {
+    toast(`The call was not ended: ${(e as Error).message}`);
+    return false;
+  }
+}
+
 /** Asks the owner session ownerKey's agent for a child's view, its end, or a message to it (internal/acp/childview.go). */
 export async function childRequest(ownerKey: string, method: "_dun/agent/view" | "_dun/agent/leave" | "_dun/agent/tell", n: number, text?: string): Promise<boolean> {
   const s = state.sessions[ownerKey];
