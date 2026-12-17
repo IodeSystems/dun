@@ -9919,3 +9919,25 @@ test of the principles: real turns, not imagined ones.
   what a principle's rewording changes; dun's whole prompt and its nudges
   are not replayed (they need the engine, and a stub-free replay of them
   is an e2e run, not a check).
+
+## A hard gate is opt-in and asks for a passkey or a code (Carl 2026-12-17)
+
+dun ships no hard gate on publishing: the outbox is a prompt rule, and
+`propose`'s approval is the protected step (only the person can give it).
+Someone who wants a hard gate on a tool, publishing or anything else, opts
+in, and the gated call then carries proof from the person as an argument:
+
+- **A passkey assertion**, the strong form. The challenge is derived from
+  the call (the tool and a hash of its arguments), so an assertion covers
+  that one call and nothing else, and a replay fails on the counter (the
+  same compare-and-swap the system log's passkeys use).
+- **An authenticator code** (TOTP), the fallback where the device has no
+  passkey. A code cannot be bound to the arguments, so it is single use:
+  marked used on first check, refused again in its window.
+
+The person gives the proof on the desk or through the ACP client when the
+call is shown; the agent passes it along but never holds a secret that
+outlives the call. Nothing is gated unless configured, so there is no new
+prompt on ordinary writes. It reuses the host system's passkeys and
+authenticator (docs/dun-acp.md, the system log) rather than a second
+enrolment.
