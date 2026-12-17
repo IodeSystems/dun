@@ -10,7 +10,7 @@ import (
 // group of its own that ctx's end kills, each stream kept apart and capped
 // at 1 MiB, and Output both, in the order written). The hosts' one runner
 // for done-when checks, watches and artifacts' renders: the gateway's and
-// dund's, and the loops' gates. It is not confined: isolation profiles
+// dund's, and the loops' gates. It is not confined: sandboxes
 // are not enforced on these commands yet (i_1ma0752xe41bskdabrzvcm;
 // docs/sessions.md "Watches and artifacts").
 func ShellRunner(dir string) Runner {

@@ -1,26 +1,31 @@
 package acpgw
 
-// Isolation profiles at the gateway (aw4 i_1m9zsm0bh0bznfmgm0s9qp;
-// docs/dun-acp.md "Isolation profiles"). A dun session runs at one of
-// agentkit's profiles (internal/isoprofile). The system and this host each
-// may set a minimum (approved system settings: profile.minimum, and
-// profile.minimum.<host id>); the stricter applies, and a new session that
-// names no profile starts at it. Tightening is free. A loosening (a start
+// Sandboxes at the gateway (aw4 i_1m9zsm0bh0bznfmgm0s9qp;
+// docs/dun-acp.md "Sandboxes"). A dun session runs at one of
+// agentkit's isolation profiles (internal/sandbox). The system and this
+// host each may set a minimum (approved system settings: sandbox.minimum,
+// and sandbox.minimum.<host id>; profile.* before 2026-12-17, still read);
+// the stricter applies, and a new session that names no sandbox starts at
+// it. Tightening is free. A loosening (a start
 // below the minimum, or a running session widened) goes only with the
 // person's confirmation: an approved system change (subject
-// profile.loosen.<host id>, a passkey or the authenticator's code, kept in
-// History) naming this session, its agent and the profile, used once. The
-// gateway records each in profile-loosenings.jsonl in its home, which the
+// sandbox.loosen.<host id>, a passkey or the authenticator's code, kept in
+// History) naming this session, its agent and the sandbox, used once. The
+// gateway records each in profile-loosenings.jsonl in its home (the file
+// keeps its name), which the
 // Security window lists.
 //
-//	GET /host/profiles  profilesAnswer
+//	GET /host/sandboxes  sandboxesAnswer (also /host/profiles, deprecated)
 //
-// A session/new's _meta.dun = {"profile": "<ref>", "profileApproval":
-// "<request>"}; a session/set_config_option of configId "profile" carries
-// the approval in its _meta.dun.profileApproval. Without one, a loosening
-// is refused with codeProfileConfirm and data saying what to confirm.
+// A session/new's _meta.dun = {"sandbox": "<ref>", "sandboxApproval":
+// "<request>"}; a session/set_config_option of configId "sandbox" carries
+// the approval in its _meta.dun.sandboxApproval. Without one, a loosening
+// is refused with codeSandboxConfirm and data saying what to confirm.
+// Deprecated, still read: "profile" naming a sandbox ref (or none),
+// "profileApproval", and configId "profile" (a desk or a dun before
+// 2026-12-17; "profile" is now the work-style profile, profilemeta.go).
 // Another agent's sessions (Claude Code, Codex: externalagent.go) carry
-// no profile, the loosest: under a minimum, starting one is a loosening to
+// no sandbox, the loosest: under a minimum, starting one is a loosening to
 // none, confirmed the same way, and listed the same way.
 
 import (
@@ -36,12 +41,12 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/acpsys"
-	"github.com/iodesystems/dun/internal/isoprofile"
+	"github.com/iodesystems/dun/internal/sandbox"
 )
 
-// codeProfileConfirm: a loosening without the person's confirmation; data
-// is a profileAsk.
-const codeProfileConfirm = -32051
+// codeSandboxConfirm: a loosening without the person's confirmation; data
+// is a sandboxAsk.
+const codeSandboxConfirm = -32051
 
 // SystemLog is the system's log as the gateway reads it (an
 // *acpsys.Host).
@@ -50,9 +55,9 @@ type SystemLog interface {
 	LogCopy() *acpsys.LogCopy
 }
 
-// profileGate holds what the checks read: the system's log, this host's
+// sandboxGate holds what the checks read: the system's log, this host's
 // id and the record of confirmations used.
-type profileGate struct {
+type sandboxGate struct {
 	log    SystemLog
 	hostID string
 	path   string // the record (profile-loosenings.jsonl)
@@ -62,39 +67,39 @@ type profileGate struct {
 	used map[string]bool // requests used, from the record
 }
 
-// EnableProfiles turns the minimum and the confirmations on: log is the
+// EnableSandboxes turns the minimum and the confirmations on: log is the
 // system's, hostSignPub this host's signing key.
-func (s *Server) EnableProfiles(log SystemLog, hostSignPub []byte) {
-	s.profiles = &profileGate{log: log, hostID: acpsys.HostID(hostSignPub), path: filepath.Join(s.Home, "profile-loosenings.jsonl"), now: time.Now}
+func (s *Server) EnableSandboxes(log SystemLog, hostSignPub []byte) {
+	s.sandboxes = &sandboxGate{log: log, hostID: acpsys.HostID(hostSignPub), path: filepath.Join(s.Home, "profile-loosenings.jsonl"), now: time.Now}
 	s.amu.Lock()
 	for _, a := range s.agents {
 		a.mu.Lock()
-		a.profiles = s.profiles
+		a.sandboxes = s.sandboxes
 		a.mu.Unlock()
 	}
 	s.amu.Unlock()
 }
 
 // minimum is the minimums in force now (none without a system).
-func (g *profileGate) minimum() isoprofile.Minimum {
+func (g *sandboxGate) minimum() sandbox.Minimum {
 	st := g.log.LogState()
 	if st == nil {
-		return isoprofile.Minimum{}
+		return sandbox.Minimum{}
 	}
-	return isoprofile.MinimumOf(st.Settings, g.hostID)
+	return sandbox.MinimumOf(st.Settings, g.hostID)
 }
 
 // loosening is one confirmation the gateway took: the system's record and
 // the session it went to.
 type loosening struct {
-	isoprofile.Confirmed
+	sandbox.Confirmed
 	Widens  []string  `json:"widens,omitempty"` // the dimensions it widened
 	Session string    `json:"session"`          // the desk's id (a new session's, once it answered)
 	Taken   time.Time `json:"taken"`            // the gateway's clock
 }
 
 // records is every confirmation taken, oldest first.
-func (g *profileGate) records() []loosening {
+func (g *sandboxGate) records() []loosening {
 	var out []loosening
 	b, err := os.ReadFile(g.path)
 	if err != nil {
@@ -112,7 +117,7 @@ func (g *profileGate) records() []loosening {
 }
 
 // take marks request used, or reports that it was.
-func (g *profileGate) take(request string) bool {
+func (g *sandboxGate) take(request string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.used == nil {
@@ -129,7 +134,7 @@ func (g *profileGate) take(request string) bool {
 }
 
 // record keeps a confirmation taken for sid.
-func (g *profileGate) record(c isoprofile.Confirmed, sid string) {
+func (g *sandboxGate) record(c sandbox.Confirmed, sid string) {
 	b, _ := json.Marshal(loosening{Confirmed: c, Widens: g.widens(c.Loosening), Session: sid, Taken: g.now().UTC()})
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -142,30 +147,30 @@ func (g *profileGate) record(c isoprofile.Confirmed, sid string) {
 }
 
 // widens is what the confirmed loosening l widens: past the minimum when
-// it is below it, else past the session's profile (as its ask said).
-func (g *profileGate) widens(l isoprofile.Loosening) []string {
-	p, err := isoprofile.Lookup(l.Profile)
+// it is below it, else past the session's sandbox (as its ask said).
+func (g *sandboxGate) widens(l sandbox.Loosening) []string {
+	p, err := sandbox.Lookup(l.Sandbox)
 	if err != nil {
 		return nil
 	}
 	if min := g.minimum(); min.Needs(p) {
 		return min.Widens(p)
 	}
-	from, err := isoprofile.Lookup(l.From)
+	from, err := sandbox.Lookup(l.From)
 	if err != nil {
 		return nil
 	}
-	return isoprofile.Widens(from, p)
+	return sandbox.Widens(from, p)
 }
 
-// profileAsk is a refusal's data: what the person confirms.
-type profileAsk struct {
-	Need    string `json:"need"` // "profile_confirmation"
+// sandboxAsk is a refusal's data: what the person confirms.
+type sandboxAsk struct {
+	Need    string `json:"need"` // "sandbox_confirmation"
 	Subject string `json:"subject"`
-	isoprofile.Loosening
+	sandbox.Loosening
 	// Widens is the dimensions the loosening widens (agentkit's
 	// LoosenedDimensions): past the minimum, or past the session's
-	// profile.
+	// sandbox.
 	Widens []string `json:"widens,omitempty"`
 	Error  string   `json:"error,omitempty"` // a minimum that could not be read
 }
@@ -188,6 +193,30 @@ func dunMeta(params json.RawMessage) (map[string]json.RawMessage, map[string]jso
 		d = map[string]json.RawMessage{}
 	}
 	return p, d
+}
+
+// metaSandbox is _meta.dun's sandbox: "sandbox", else a "profile" that
+// names one (deprecated: its key before 2026-12-17), and old then.
+func metaSandbox(d map[string]json.RawMessage) (ref string, old bool) {
+	if s := rawStr(d["sandbox"]); s != "" {
+		return s, false
+	}
+	if s := rawStr(d["profile"]); isSandboxRef(s) {
+		return s, true
+	}
+	return "", false
+}
+
+// isSandboxRef: s names a sandbox (one of agentkit's, or none), not a
+// work-style profile.
+func isSandboxRef(s string) bool {
+	return sandbox.IsRef(s) || strings.EqualFold(strings.TrimSpace(s), sandbox.NoneName)
+}
+
+// isSandboxOption: config option id, at value, is the sandbox's: "sandbox",
+// or a dun's from before 2026-12-17, "profile" at a sandbox.
+func isSandboxOption(id, value string) bool {
+	return id == "sandbox" || id == "profile" && (value == "" || isSandboxRef(value))
 }
 
 func rawStr(raw json.RawMessage) string {
@@ -213,10 +242,10 @@ func withDunMeta(m msg, p, d map[string]json.RawMessage) msg {
 	return out
 }
 
-// profileOf is the profile a session runs at, from its config options
-// (the profile option's _meta.dun.box, else its value): None when it says
+// sandboxOf is the sandbox a session runs at, from its config options
+// (the sandbox option's _meta.dun.box, else its value): None when it says
 // none, or has no such option.
-func (s *session) profileOf() isoprofile.Stamp {
+func (s *session) sandboxOf() sandbox.Stamp {
 	var info struct {
 		Opts []struct {
 			ID   string          `json:"id"`
@@ -226,55 +255,60 @@ func (s *session) profileOf() isoprofile.Stamp {
 	}
 	_ = json.Unmarshal(s.info, &info)
 	for _, o := range info.Opts {
-		if o.ID != "profile" {
+		if !isSandboxOption(o.ID, o.Cur) {
 			continue
 		}
 		var m struct {
 			Dun struct {
-				Box *isoprofile.Stamp `json:"box"`
+				Box *sandbox.Stamp `json:"box"`
 			} `json:"dun"`
 		}
 		if json.Unmarshal(o.Meta, &m) == nil && m.Dun.Box != nil {
 			return *m.Dun.Box
 		}
-		st, _ := isoprofile.Lookup(o.Cur)
+		st, _ := sandbox.Lookup(o.Cur)
 		return st
 	}
-	return isoprofile.None
+	return sandbox.None
 }
 
-// gateProfile checks a desk's session/new, or session/set_config_option
-// of the profile, against the minimum: it answers m to go on (a new
-// session's profile filled in from the minimum), the confirmation it
+// gateSandbox checks a desk's session/new, or session/set_config_option
+// of the sandbox, against the minimum: it answers m to go on (a new
+// session's sandbox filled in from the minimum), the confirmation it
 // takes ("" none), and false when it refused (c is answered). s is the
 // session a change is of. a.mu is held.
-func (a *Agent) gateProfile(c peer, m msg, s *session) (msg, *isoprofile.Confirmed, bool) {
-	g := a.profiles
+func (a *Agent) gateSandbox(c peer, m msg, s *session) (msg, *sandbox.Confirmed, bool) {
+	g := a.sandboxes
 	if g == nil {
 		return m, nil, true
 	}
-	external := a.external() // externalagent.go: its profile is none
+	external := a.external() // externalagent.go: its sandbox is none
 	if external && m.method() != "session/new" {
-		return m, nil, true // it has no profile option to change
+		return m, nil, true // it has no sandbox option to change
 	}
 	p, d := dunMeta(m["params"])
 	min := g.minimum()
-	var want, from isoprofile.Stamp
+	var want, from sandbox.Stamp
 	var err error
 	need := false
 	sid := ""
 	switch m.method() {
 	case "session/new":
-		ref := rawStr(d["profile"])
+		ref, old := metaSandbox(d)
+		if old { // the old key's sandbox, moved to its own
+			delete(d, "profile")
+			d["sandbox"], _ = json.Marshal(ref)
+			m = withDunMeta(m, p, d)
+		}
 		if external {
-			want = isoprofile.None // whatever it was asked: it runs at none
+			want = sandbox.None // whatever it was asked: it runs at none
 		} else if ref == "" {
 			want = min.Effective() // new sessions start at the minimum
-			if !isoprofile.IsNone(want) {
-				d["profile"], _ = json.Marshal(isoprofile.Ref(want))
+			if !sandbox.IsNone(want) {
+				d["sandbox"], _ = json.Marshal(sandbox.Ref(want))
 				m = withDunMeta(m, p, d)
 			}
-		} else if want, err = isoprofile.Lookup(ref); err != nil {
+		} else if want, err = sandbox.Lookup(ref); err != nil {
 			c.send(errorResponse(m["id"], codeInvalidParams, err.Error()))
 			return m, nil, false
 		}
@@ -285,54 +319,57 @@ func (a *Agent) gateProfile(c peer, m msg, s *session) (msg, *isoprofile.Confirm
 			Value    string `json:"value"`
 		}
 		_ = json.Unmarshal(m["params"], &v)
-		if v.ConfigID != "profile" {
+		if !isSandboxOption(v.ConfigID, v.Value) {
 			return m, nil, true
 		}
-		if want, err = isoprofile.Lookup(v.Value); err != nil {
+		if want, err = sandbox.Lookup(v.Value); err != nil {
 			c.send(errorResponse(m["id"], codeInvalidParams, err.Error()))
 			return m, nil, false
 		}
 		if s != nil {
-			from, sid = s.profileOf(), s.id
+			from, sid = s.sandboxOf(), s.id
 		}
-		need = isoprofile.Loosens(from, want) || min.Needs(want)
+		need = sandbox.Loosens(from, want) || min.Needs(want)
 	default:
 		return m, nil, true
 	}
 	if !need {
 		return m, nil, true
 	}
-	ask := profileAsk{Need: "profile_confirmation", Subject: isoprofile.LoosenSubject(g.hostID), Error: min.Err,
-		Loosening: isoprofile.Loosening{Agent: a.Name, Session: sid, Profile: isoprofile.Ref(want), Hash: want.Hash,
-			From: isoprofile.Ref(from), Minimum: isoprofile.Ref(min.Effective())}}
+	ask := sandboxAsk{Need: "sandbox_confirmation", Subject: sandbox.LoosenSubject(g.hostID), Error: min.Err,
+		Loosening: sandbox.Loosening{Agent: a.Name, Session: sid, Sandbox: sandbox.Ref(want), Hash: want.Hash,
+			From: sandbox.Ref(from), Minimum: sandbox.Ref(min.Effective())}}
 	if min.Needs(want) {
 		ask.Widens = min.Widens(want)
 	} else {
-		ask.Widens = isoprofile.Widens(from, want)
+		ask.Widens = sandbox.Widens(from, want)
 	}
-	refuse := func(why string) (msg, *isoprofile.Confirmed, bool) {
-		e, _ := json.Marshal(map[string]any{"code": codeProfileConfirm, "message": why, "data": ask})
+	refuse := func(why string) (msg, *sandbox.Confirmed, bool) {
+		e, _ := json.Marshal(map[string]any{"code": codeSandboxConfirm, "message": why, "data": ask})
 		c.send(msg{"jsonrpc": rawString("2.0"), "id": m["id"], "error": e})
 		return m, nil, false
 	}
 	want1 := ask.Loosening
-	want1.Request = rawStr(d["profileApproval"])
-	if g.log.LogState() == nil {
-		return refuse("isolation profile " + isoprofile.Name(want) + " is a loosening, and this host is in no system to confirm it: start a new session at it")
+	want1.Request = rawStr(d["sandboxApproval"])
+	if want1.Request == "" {
+		want1.Request = rawStr(d["profileApproval"]) // deprecated: its name before 2026-12-17
 	}
-	conf, ok := isoprofile.ConfirmedIn(g.log.LogCopy(), g.log.LogState(), ask.Subject, want1)
+	if g.log.LogState() == nil {
+		return refuse("sandbox " + sandbox.Name(want) + " is a loosening, and this host is in no system to confirm it: start a new session at it")
+	}
+	conf, ok := sandbox.ConfirmedIn(g.log.LogCopy(), g.log.LogState(), ask.Subject, want1)
 	if !ok {
-		what := "below this host's minimum, " + isoprofile.Name(min.Effective())
+		what := "below this host's minimum, " + sandbox.Name(min.Effective())
 		if sid != "" && !min.Needs(want) {
-			what = "wider than the session's " + isoprofile.Name(from)
+			what = "wider than the session's " + sandbox.Name(from)
 		}
 		if len(ask.Widens) > 0 {
 			what += " (it widens " + strings.Join(ask.Widens, ", ") + ")"
 		}
 		if external {
-			return refuse(fmt.Sprintf("%s carries no isolation profile, %s: confirm it (a passkey or the code) to start it", a.Name, what))
+			return refuse(fmt.Sprintf("%s carries no sandbox, %s: confirm it (a passkey or the code) to start it", a.Name, what))
 		}
-		return refuse(fmt.Sprintf("isolation profile %s is %s: confirm it (a passkey or the code) to run this session at it", isoprofile.Name(want), what))
+		return refuse(fmt.Sprintf("sandbox %s is %s: confirm it (a passkey or the code) to run this session at it", sandbox.Name(want), what))
 	}
 	if !g.take(want1.Request) {
 		return refuse("that confirmation was used: confirm this one again")
@@ -340,14 +377,14 @@ func (a *Agent) gateProfile(c peer, m msg, s *session) (msg, *isoprofile.Confirm
 	return m, &conf, true
 }
 
-// profileRow is a session at a profile looser than the minimum, or one a
+// sandboxRow is a session at a sandbox looser than the minimum, or one a
 // confirmation widened, and who confirmed it.
-type profileRow struct {
+type sandboxRow struct {
 	Agent   string `json:"agent"`
 	Session string `json:"session"`
 	Title   string `json:"title,omitempty"`
-	Profile string `json:"profile"` // a name, or none
-	// External: an agent other than dun, which carries no profile.
+	Sandbox string `json:"sandbox"` // a name, or none
+	// External: an agent other than dun, which carries no sandbox.
 	External bool `json:"external,omitempty"`
 	// Below: looser than the minimum now.
 	Below bool `json:"below"`
@@ -358,13 +395,13 @@ type profileRow struct {
 	At     time.Time `json:"at,omitzero"`
 }
 
-// profilesAnswer is GET /host/profiles, and /host/trust's profiles.
-type profilesAnswer struct {
-	// Profiles are agentkit's, this release's revision, weakest first.
-	Profiles []isoprofile.Stamp `json:"profiles"`
+// sandboxesAnswer is GET /host/sandboxes, and /host/trust's sandboxes.
+type sandboxesAnswer struct {
+	// Sandboxes are agentkit's, this release's revision, weakest first.
+	Sandboxes []sandbox.Stamp `json:"sandboxes"`
 	// Minimum is the system's and this host's; Effective the stricter.
-	Minimum   isoprofile.Minimum `json:"minimum"`
-	Effective isoprofile.Stamp   `json:"effective"`
+	Minimum   sandbox.Minimum `json:"minimum"`
+	Effective sandbox.Stamp   `json:"effective"`
 	// Subjects are the system settings: the system's minimum, this
 	// host's, and a loosening's confirmation.
 	Subjects struct {
@@ -376,19 +413,19 @@ type profilesAnswer struct {
 	System bool `json:"system"`
 	// Sessions are those looser than the minimum, or widened by a
 	// confirmation.
-	Sessions []profileRow `json:"sessions"`
+	Sessions []sandboxRow `json:"sessions"`
 }
 
-func (s *Server) profilesState() profilesAnswer {
-	out := profilesAnswer{Profiles: isoprofile.Profiles(), Sessions: []profileRow{}}
-	g := s.profiles
+func (s *Server) sandboxesState() sandboxesAnswer {
+	out := sandboxesAnswer{Sandboxes: sandbox.All(), Sessions: []sandboxRow{}}
+	g := s.sandboxes
 	if g == nil {
 		return out
 	}
 	out.System = g.log.LogState() != nil
 	out.Minimum = g.minimum()
 	out.Effective = out.Minimum.Effective()
-	out.Subjects.System, out.Subjects.Host, out.Subjects.Loosen = isoprofile.SystemSubject, isoprofile.HostSubject(g.hostID), isoprofile.LoosenSubject(g.hostID)
+	out.Subjects.System, out.Subjects.Host, out.Subjects.Loosen = sandbox.SystemSubject, sandbox.HostSubject(g.hostID), sandbox.LoosenSubject(g.hostID)
 	last := map[string]loosening{}
 	for _, l := range g.records() {
 		last[l.Agent+"\x00"+l.Session] = l
@@ -399,13 +436,13 @@ func (s *Server) profilesState() profilesAnswer {
 			if ses.info == nil {
 				continue
 			}
-			p := ses.profileOf()
+			p := ses.sandboxOf()
 			l, confirmed := last[a.Name+"\x00"+sid]
 			below := out.Minimum.Needs(p)
 			if !below && !confirmed {
 				continue
 			}
-			r := profileRow{Agent: a.Name, Session: sid, Title: ses.title, Profile: isoprofile.Name(p), Below: below, External: a.external()}
+			r := sandboxRow{Agent: a.Name, Session: sid, Title: ses.title, Sandbox: sandbox.Name(p), Below: below, External: a.external()}
 			if confirmed {
 				r.By, r.Method, r.At = l.By, l.Method, l.Taken
 			}
@@ -416,11 +453,11 @@ func (s *Server) profilesState() profilesAnswer {
 	return out
 }
 
-func (s *Server) serveProfiles(w http.ResponseWriter, r *http.Request) {
+func (s *Server) serveSandboxes(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
-		http.Error(w, "GET /host/profiles", http.StatusMethodNotAllowed)
+		http.Error(w, "GET /host/sandboxes", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.profilesState())
+	writeJSON(w, http.StatusOK, s.sandboxesState())
 }

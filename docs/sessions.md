@@ -1479,7 +1479,7 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--profile P] [--budget
   5 of 5 steps closed` wakes an originator the idle reaper stopped, as
   `/schedule --to` would. No new channel. For the person nothing is sent:
   the owner's session shows the line, and the desk's Plans list shows it.
-- **Confinement.** The owner runs at the spawner's isolation profile
+- **Confinement.** The owner runs at the spawner's sandbox
   (`internal/isoprofile`) or a stricter `--profile`; a looser one is
   refused, from the person's `/plan spawn` too (widening a session is the
   gateway's confirmed change, not a spawn). dund copies the spawner's
@@ -1777,7 +1777,7 @@ writes its file.
   check. The person's approval would come at every interval and teach
   them to click through it; the commands are read-only by intent and are
   written by the plan's owner, which can already run what it likes in its
-  turn. Isolation profiles (i_1ma0752xe41bskdabrzvcm) will confine them
+  turn. Sandboxes (i_1ma0752xe41bskdabrzvcm) will confine them
   once enforced; until then, a watch is as trusted as its owner.
 - **The person's edit of a script** (the desk's Edit script) writes the
   script's file when the command runs one in the folder (`./x.sh`, `bash

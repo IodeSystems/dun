@@ -1232,15 +1232,15 @@ type Settings struct {
 	// zdr; absent is off. Every request its engine sends carries it, its
 	// sub-agents' too (docs/dun-acp.md "The data policy").
 	Data string `json:"data,omitempty"`
-	// Box is the session's isolation profile (its --profile, one of
-	// agentkit's: docs/dun-acp.md "Isolation profiles"), exactly: name,
-	// revision and hash. Absent: no profile.
-	Box *BoxProfile `json:"box,omitempty"`
+	// Box is the session's sandbox (its --sandbox, one of
+	// agentkit's: docs/dun-acp.md "Sandboxes"), exactly: name,
+	// revision and hash. Absent: no sandbox.
+	Box *SandboxStamp `json:"box,omitempty"`
 }
 
-// BoxProfile names an agentkit isolation profile exactly
+// SandboxStamp names an agentkit sandbox exactly
 // (isolation.ProfileStamp's fields).
-type BoxProfile struct {
+type SandboxStamp struct {
 	Name     string `json:"name"`
 	Revision string `json:"revision"`
 	Hash     string `json:"hash"`

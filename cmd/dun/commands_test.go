@@ -38,7 +38,7 @@ func TestExtensionsDoNotShadowCommands(t *testing.T) {
 		}
 	}
 	type call struct{ kind, a, b string }
-	const planUsage = "usage: /plan [mode on|off | approve | tell <id> <text> | clear | unarchive | summary | spawn <plan.md> [--folder <dir>] [--model <m>] [--profile <p>]] (the plan's content changes in its file, $DUN_PLAN)"
+	const planUsage = "usage: /plan [mode on|off | approve | tell <id> <text> | clear | unarchive | summary | spawn <plan.md> [--folder <dir>] [--model <m>] [--sandbox <s>]] (the plan's content changes in its file, $DUN_PLAN)"
 	var calls []call
 	r := slashRoutes{exts: exts,
 		server:  func(a, b string) { calls = append(calls, call{"server", a, b}) },

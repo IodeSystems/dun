@@ -88,9 +88,9 @@ type trustAnswer struct {
 	Scripts []hosttrust.Script  `json:"scripts"`
 	Machine hosttrust.Machine   `json:"machine"`
 	Runs    []hosttrust.RunView `json:"runs"`
-	// Profiles is the sessions' isolation profiles (profiles.go): the
+	// Sandboxes is the sessions' sandboxes (sandbox.go): the
 	// minimum, and the sessions running looser than it.
-	Profiles profilesAnswer `json:"profiles"`
+	Sandboxes sandboxesAnswer `json:"sandboxes"`
 }
 
 // queryDevice is ?device=, base64 (standard or URL-safe; nil when absent).
@@ -106,7 +106,7 @@ func queryDevice(r *http.Request) ([]byte, error) {
 }
 
 func (s *Server) trustState(r *http.Request, device []byte) trustAnswer {
-	a := trustAnswer{Isolation: s.isolation(), Steps: []string{}, Scripts: []hosttrust.Script{}, Runs: []hosttrust.RunView{}, Profiles: s.profilesState()}
+	a := trustAnswer{Isolation: s.isolation(), Steps: []string{}, Scripts: []hosttrust.Script{}, Runs: []hosttrust.RunView{}, Sandboxes: s.sandboxesState()}
 	if s.trust == nil {
 		a.Machine = hosttrust.Machine{Folders: []string{}, Hardening: []string{}}
 		return a

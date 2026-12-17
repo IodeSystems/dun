@@ -35,7 +35,7 @@ func TestPlanSpawn_StartsAnOwner(t *testing.T) {
 	from, _ := svc.Get(alice, a1)
 	spawn := func(person bool, folder string) proto.PeerReply {
 		return svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{
-			Text: ownerPlan, Folder: folder, Args: []string{"--profile", "secure"}, Until: "plan turns 20", Person: person}})
+			Text: ownerPlan, Folder: folder, Args: []string{"--sandbox", "secure"}, Until: "plan turns 20", Person: person}})
 	}
 	rep := spawn(false, folder)
 	if rep.Error != "" || rep.ID == "" || rep.Name == "" {
@@ -51,7 +51,7 @@ func TestPlanSpawn_StartsAnOwner(t *testing.T) {
 			args = a
 		}
 	}
-	for _, want := range [][]string{{"--profile", "secure"}, {"--docker", "img:1"}, {"--data", "zdr"}, {"--model", "m1"}} {
+	for _, want := range [][]string{{"--sandbox", "secure"}, {"--docker", "img:1"}, {"--data", "zdr"}, {"--model", "m1"}} {
 		if i := slices.Index(args, want[0]); i < 0 || args[i+1] != want[1] {
 			t.Fatalf("args %q: want %q", args, want)
 		}

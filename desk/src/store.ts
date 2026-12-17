@@ -921,9 +921,12 @@ function reattach(w: Extract<Win, { kind: "session" }>) {
   void load(w.host, w.agent, w.sessionId, w.cwd, false, w.workspace);
 }
 
-/** Starts a session; dun is its _meta.dun (an isolation profile and the person's confirmation of it: profiles.ts). */
-/** What a session/new carries in its _meta.dun: the isolation profile and its confirmation (profiles.ts), and the person's yes to an agent without zero data retention (agents/zdr.ts). */
+/** Starts a session; dun is its _meta.dun (a sandbox and the person's confirmation of it: sandbox.ts). */
+/** What a session/new carries in its _meta.dun: the sandbox and its confirmation (sandbox.ts), and the person's yes to an agent without zero data retention (agents/zdr.ts). */
 export interface StartMeta {
+  sandbox?: string;
+  sandboxApproval?: string;
+  /** The sandbox's keys on a host from before 2026-12-17 (sandbox.ts startMeta). */
   profile?: string;
   profileApproval?: string;
   withoutZdr?: boolean;
@@ -939,8 +942,8 @@ export function onConfirmStart(f: typeof confirmStart) {
 }
 
 // The gateway's refusals of a start that needs the person
-// (internal/acpgw/profiles.go, externalagent.go).
-const CODE_PROFILE_CONFIRM = -32051;
+// (internal/acpgw/sandbox.go, externalagent.go).
+const CODE_SANDBOX_CONFIRM = -32051;
 const CODE_AGENT_ZDR = -32052;
 
 /** Starts a session; its id, or undefined when it did not start (refused, or handed to the folder picker to confirm). */
@@ -950,7 +953,7 @@ export async function startSession(host: string, agent: string, cwd: string, how
     toast(`No ACP agent on ${host}: its window offers to install dun.`);
     return;
   }
-  const asked = !!dun?.withoutZdr || !!dun?.profileApproval;
+  const asked = !!dun?.withoutZdr || !!dun?.sandboxApproval || !!dun?.profileApproval;
   const a = agentOn(hostInfo(host), agent);
   if (!asked && confirmStart && startAsks(host, a)) {
     confirmStart({ host, agent, cwd, how });
@@ -965,7 +968,7 @@ export async function startSession(host: string, agent: string, cwd: string, how
     res = await c.request("session/new", dun ? { cwd, mcpServers: [], _meta: { dun } } : { cwd, mcpServers: [] });
   } catch (e) {
     const code = e instanceof AcpError ? e.rpc.code : 0;
-    if (!asked && confirmStart && (code === CODE_PROFILE_CONFIRM || code === CODE_AGENT_ZDR)) {
+    if (!asked && confirmStart && (code === CODE_SANDBOX_CONFIRM || code === CODE_AGENT_ZDR)) {
       confirmStart({ host, agent, cwd, how });
       return;
     }

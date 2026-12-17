@@ -1546,9 +1546,9 @@ built in the desk for it: the prompt goes to the engine as control
   nothing is sent to another session, and nothing opens. A session's
   owner words for another session arrive there as a `[scheduled … from
   session …]` message.
-- The isolation profile is the session's or stricter: a looser
+- The sandbox is the session's or stricter: a looser
   `--profile` is refused here too; widening a session stays the gateway's
-  confirmed change ("Isolation profiles (as built)").
+  confirmed change ("Sandboxes (as built)").
 - Its plan and its asks show in the desk's Plans and Asks (below).
 
 ### A sub-agent's chat
@@ -4816,7 +4816,7 @@ both stores.
 - **Checks**: a done-when's backticked command runs with bash in the plan's
   folder, in a process group of its own, killed at its timeout (5 minutes
   unless `check_timeout`), as a loop's gate runs. **Not confined**:
-  isolation profiles are not enforced on checks yet
+  sandboxes are not enforced on checks yet
   (i_1ma0752xe41bskdabrzvcm).
 
 ### Plan owners without dund
@@ -5300,8 +5300,8 @@ retention, always asked" and "Blessing, local again, the owner's ZDR".
   from its row in the host window (Bless, asked in the row; Unbless at
   once), marks it "no ZDR · blessed" and it starts unasked. A start from
   the switcher or a project that needs the person opens New session's
-  folder picker to ask. Under a minimum isolation profile its start is
-  also a loosening ("Isolation profiles", below); both at once are one
+  folder picker to ask. Under a minimum sandbox its start is
+  also a loosening ("Sandboxes", below); both at once are one
   approval.
 - **A ZDR gateway** is an OpenAI-compatible endpoint that reads
   OpenRouter's request field `provider: {"zdr": true, "data_collection":
@@ -5877,7 +5877,7 @@ agent's source, path, id and what it needs, what failed and why, the
 default selector, Install dun when there is no managed dun, and Refresh
 agents. An agent other than dun is marked "no ZDR" in the picker and its
 host-window row (Bless / Unbless there), and its start is asked about
-first ("The data policy"; under a minimum, "Isolation profiles").
+first ("The data policy"; under a minimum, "Sandboxes").
 
 ### Updates of the duns found
 
@@ -6462,8 +6462,8 @@ the run. A reason trust refuses as key-like (`reason_secret`) answers 400
 "this looks like a key or token: rephrase or drop it". A host as its
 person's own user answers 409 to these; a step the scripts refuse
 answers 400. With no system approval, a bad signature or a stale draft,
-`/approve` answers 409. `profiles` is the sessions' isolation profiles
-("Isolation profiles (as built)" below).
+`/approve` answers 409. `profiles` is the sessions' sandboxes
+("Sandboxes (as built)" below).
 
 ### The desk
 
@@ -6480,7 +6480,7 @@ answers 400. With no system approval, a bad signature or a stale draft,
     over;
   - Trust: linked or not, the scripts with their sha256, and "Remove the
     helper", a command shown with Copy, since removing it is root's;
-  - Isolation profiles (below).
+  - Sandboxes (below).
 
   A host as your own user offers "Set up a separate user…" (New host).
 - **New host** offers the separate user first. Its line has `--user dun`
@@ -6498,10 +6498,10 @@ above, aw4 i_1m9zsy82t3cqk03tn4ctm9); Delegated Authorities on other hosts.
 docs/decisions.md "Trust, the one elevation: what was left open" has the
 reasons.
 
-## Isolation profiles (as built)
+## Sandboxes (as built)
 
 aw4 i_1m9zsm0bh0bznfmgm0s9qp (Carl 2026-12-16: "running a session can be
-chosen to use an available isolation profile. And host and systems can
+chosen to use an available sandbox. And host and systems can
 have a minimum security profile (expanding on a session requires secure
 confirmation)", "Most of this is solved, we are in configuration and
 plumbing"). The profiles are agentkit's (`agentkit/isolation`, v0.52.0:
@@ -6635,7 +6635,7 @@ A session row's `external` is an agent other than dun (`profile` is then
 - **The session**: the weight's label says "profile secure", and its pop
   lists the profiles; a stricter one goes at once, a looser one shows the
   confirmation ("Widen to open") first.
-- **Security** (`{kind: "hostsec", host}`), Isolation profiles, folded:
+- **Security** (`{kind: "hostsec", host}`), Sandboxes, folded:
   the minimum (the system's and the host's), agentkit's profiles (their
   stamps in the title), the sessions looser than the minimum or widened,
   each with who confirmed it (or "not confirmed: started before the

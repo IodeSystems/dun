@@ -31,7 +31,7 @@ import (
 	"github.com/iodesystems/dun/internal/bgwork"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/isoprofile"
+	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -868,21 +868,22 @@ func (s *Service) SwitchModel(principal, id, url, model, data string) error {
 	return s.Restart(principal, id, args)
 }
 
-// SwitchProfile restarts a session's engine at another isolation profile
-// (its --profile: a ref, or none), keeping its other flags.
-func (s *Service) SwitchProfile(principal, id, profile string) error {
-	if _, err := isoprofile.Lookup(profile); err != nil {
+// SwitchSandbox restarts a session's engine at another sandbox
+// (its --sandbox: a ref, or none), keeping its other flags. An older
+// start's --profile <sandbox> stays: the engine's --sandbox wins over it.
+func (s *Service) SwitchSandbox(principal, id, ref string) error {
+	if _, err := sandbox.Lookup(ref); err != nil {
 		return err
 	}
-	if strings.TrimSpace(profile) == "" {
-		profile = isoprofile.NoneName
+	if strings.TrimSpace(ref) == "" {
+		ref = sandbox.NoneName
 	}
 	ses, err := s.Get(principal, id)
 	if err != nil {
 		return err
 	}
 	ses.mu.Lock()
-	args := setFlag(ses.args, "--profile", profile)
+	args := setFlag(ses.args, "--sandbox", ref)
 	ses.mu.Unlock()
 	return s.Restart(principal, id, args)
 }

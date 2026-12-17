@@ -20,7 +20,7 @@ func init() {
 	command[Restart]("restart")
 	command[MoveEngine]("move_engine")
 	command[SwitchModel]("switch_model")
-	command[SwitchProfile]("switch_profile")
+	command[SwitchSandbox]("switch_sandbox")
 	command[Forget]("forget")
 	command[DeleteEmpty]("delete_empty")
 	command[Persist]("persist")
@@ -188,14 +188,14 @@ type SwitchModel struct {
 	Data  string `json:"data,omitempty"`
 }
 
-// SwitchProfile restarts the envelope's session's engine at another
-// isolation profile (its --profile; docs/dun-acp.md "Isolation profiles"),
-// its other flags kept, the same conversation. Profile is a ref
+// SwitchSandbox restarts the envelope's session's engine at another
+// sandbox (its --sandbox; docs/dun-acp.md "Sandboxes"),
+// its other flags kept, the same conversation. Sandbox is a ref
 // ("secure", "secure@v0.51") or "none". Whoever sends it has checked it:
 // dun acp's gateway asks the person before a loosening. Answered with an
 // ack.
-type SwitchProfile struct {
-	Profile string `json:"profile"`
+type SwitchSandbox struct {
+	Sandbox string `json:"sandbox"`
 }
 
 // MoveEngine restarts the envelope's session's engine, same flags, same

@@ -349,7 +349,7 @@ func routeSlash(line string, r slashRoutes) {
 		case "mode", "approve", "tell", "clear", "unarchive", "summary", "spawn":
 			r.control(name, strings.TrimSpace(arg(0)+" "+strings.Join(args[min(1, len(args)):], " ")))
 		default:
-			r.reply("usage: /plan [mode on|off | approve | tell <id> <text> | clear | unarchive | summary | spawn <plan.md> [--folder <dir>] [--model <m>] [--profile <p>]] (the plan's content changes in its file, $DUN_PLAN)")
+			r.reply("usage: /plan [mode on|off | approve | tell <id> <text> | clear | unarchive | summary | spawn <plan.md> [--folder <dir>] [--model <m>] [--sandbox <s>]] (the plan's content changes in its file, $DUN_PLAN)")
 		}
 	case "journal":
 		switch arg(0) {

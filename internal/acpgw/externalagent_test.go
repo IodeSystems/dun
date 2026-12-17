@@ -11,11 +11,11 @@ import (
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/dunconfig"
-	"github.com/iodesystems/dun/internal/isoprofile"
+	"github.com/iodesystems/dun/internal/sandbox"
 )
 
 // externalServer serves the fake agent as an agent other than dun (its
-// initialize names it "fake"), with the profile gate on and the ZDR check
+// initialize names it "fake"), with the sandbox gate on and the ZDR check
 // reading dun's blessed_agents from a config of its own.
 func externalServer(t *testing.T) (*Server, *httptest.Server, *fakeSysLog, []byte) {
 	t.Helper()
@@ -30,7 +30,7 @@ func externalServer(t *testing.T) (*Server, *httptest.Server, *fakeSysLog, []byt
 	log := &fakeSysLog{st: &acpsys.LogState{Settings: map[string][]byte{},
 		Members: []acpsys.Member{{Kind: acpsys.KindDevice, Key: []byte("device-key"), Name: "laptop"}}}}
 	hostKey := []byte("0123456789abcdef0123456789abcdef")
-	s.EnableProfiles(log, hostKey)
+	s.EnableSandboxes(log, hostKey)
 	s.EnableAgentData(func(id string) bool { return dunconfig.LoadConfig().AgentBlessed(id) })
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })
@@ -155,7 +155,7 @@ func TestDunAgentStartIsNotAsked(t *testing.T) {
 func TestExternalAgentUnderAMinimum(t *testing.T) {
 	s, hs, log, hostKey := externalServer(t)
 	host := acpsys.HostID(hostKey)
-	log.set(isoprofile.HostSubject(host), stamp(t, "secure"))
+	log.set(sandbox.HostSubject(host), stamp(t, "secure"))
 	d := dial(t, hs)
 	d.init()
 	newAt := func(meta map[string]any) got {
@@ -163,17 +163,17 @@ func TestExternalAgentUnderAMinimum(t *testing.T) {
 		g, _ := d.until("session/new answer", isResponse(id))
 		return g
 	}
-	code, ask := refusal(t, newAt(map[string]any{"withoutZdr": true, "profile": "paranoid"}))
-	if code != codeProfileConfirm || ask.Agent != "fake" || ask.Profile != "" || ask.Session != "" || ask.Minimum != isoprofile.Ref(stamp(t, "secure")) {
-		t.Fatalf("a start below the minimum, whatever profile it names: %d %+v", code, ask)
+	code, ask := refusal(t, newAt(map[string]any{"withoutZdr": true, "sandbox": "paranoid"}))
+	if code != codeSandboxConfirm || ask.Agent != "fake" || ask.Sandbox != "" || ask.Session != "" || ask.Minimum != sandbox.Ref(stamp(t, "secure")) {
+		t.Fatalf("a start below the minimum, whatever sandbox it names: %d %+v", code, ask)
 	}
 	l := ask.Loosening
 	l.Request = "ext-1"
 	log.approve(ask.Subject, l)
-	if code, _ := zdrRefusal(t, newAt(map[string]any{"profileApproval": "ext-1"})); code != codeAgentZDR {
+	if code, _ := zdrRefusal(t, newAt(map[string]any{"sandboxApproval": "ext-1"})); code != codeAgentZDR {
 		t.Fatalf("the ZDR question first: %d", code)
 	}
-	g := newAt(map[string]any{"withoutZdr": true, "profileApproval": "ext-1"})
+	g := newAt(map[string]any{"withoutZdr": true, "sandboxApproval": "ext-1"})
 	if g.Error != nil {
 		t.Fatalf("both confirmed: %s", g.Error)
 	}
@@ -181,17 +181,17 @@ func TestExternalAgentUnderAMinimum(t *testing.T) {
 		SessionID string `json:"sessionId"`
 	}
 	_ = json.Unmarshal(g.Result, &r)
-	if code, _ := refusal(t, newAt(map[string]any{"withoutZdr": true, "profileApproval": "ext-1"})); code != codeProfileConfirm {
+	if code, _ := refusal(t, newAt(map[string]any{"withoutZdr": true, "sandboxApproval": "ext-1"})); code != codeSandboxConfirm {
 		t.Fatal("a confirmation is used once")
 	}
 	found := false
-	for _, row := range s.profilesState().Sessions {
+	for _, row := range s.sandboxesState().Sessions {
 		if row.Session == r.SessionID {
-			found = row.Below && row.External && row.Profile == isoprofile.NoneName && row.By == "laptop"
+			found = row.Below && row.External && row.Sandbox == sandbox.NoneName && row.By == "laptop"
 		}
 	}
 	if !found {
-		t.Fatalf("the Security window's list: %+v", s.profilesState().Sessions)
+		t.Fatalf("the Security window's list: %+v", s.sandboxesState().Sessions)
 	}
 }
 

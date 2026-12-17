@@ -35,7 +35,7 @@ package acpgw
 //   - Approver: plansvc.Asks, which the desk's Asks show (plans.go).
 //   - Runner: done-when checks with bash in the plan's folder, in a process
 //     group of its own, the way a loop's gate runs (loopgate.go). Not
-//     confined: isolation profiles are not enforced on checks yet
+//     confined: sandboxes are not enforced on checks yet
 //     (i_1ma0752xe41bskdabrzvcm).
 //   - Spend: the session's last usage_update cost (sidebar.go); an agent
 //     that reports none leaves the plan at "spend unknown", and its budget
@@ -1212,8 +1212,8 @@ func (h *taskHub) delegateSpawn(ctx context.Context, caller string, o plansvc.De
 	if strings.TrimSpace(o.Model) != "" {
 		notes = append(notes, "The model is "+agent+"'s own: --model is dun's, and was not applied.")
 	}
-	if strings.TrimSpace(o.Profile) != "" {
-		notes = append(notes, "Isolation profiles are not applied to "+agent+"'s owners yet.")
+	if strings.TrimSpace(o.Sandbox) != "" {
+		notes = append(notes, "Sandboxes are not applied to "+agent+"'s owners yet.")
 	}
 	title := strings.Join(strings.Fields(o.Title), " ")
 	h.mu.Lock()

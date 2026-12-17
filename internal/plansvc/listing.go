@@ -16,14 +16,14 @@ import (
 // DelegateOpts is one delegated step's owner: the step (its title,
 // done-when and body), and its owner's agent (dun-acp: one of the host's
 // ACP agents; "" the caller's; dund's owners are dun), folder, model,
-// budget ("$2"; "" the default), isolation profile and worktree. For is
+// budget ("$2"; "" the default), sandbox and worktree. For is
 // the step of the caller's plan that is to need the owner's root
 // (DelegatedRef: the delegation, a step owned by another plan as a child
 // owns one; "" none): the host knows the caller's plan, and adds the need
 // once the owner is made (Verbs.NeedsOn).
 type DelegateOpts struct {
 	Title, DoneWhen, Body                 string
-	Agent, Folder, Model, Budget, Profile string
+	Agent, Folder, Model, Budget, Sandbox string
 	Worktree                              bool
 	For                                   string
 }

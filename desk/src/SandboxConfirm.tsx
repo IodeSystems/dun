@@ -1,18 +1,18 @@
-// The person's confirmation of a loosening of a session's isolation
-// profile (profiles.ts; docs/dun-acp.md "Isolation profiles"): a start
+// The person's confirmation of a loosening of a session's sandbox
+// (sandbox.ts; docs/dun-acp.md "Sandboxes"): a start
 // below the host's minimum, or a running session widened. One Approve
 // (the passkey or the code), at the session's host; its request goes with
 // the session/new or the set_config_option. Cancel on the left, the action
-// on the right. An agent other than dun carries no profile: its start under
+// on the right. An agent other than dun carries no sandbox: its start under
 // a minimum is a loosening to none (externalWords), and when it is asked
 // about without ZDR too, this one approval answers both (FolderPicker).
 
 import { useMemo } from "react";
 import { Approve } from "./relay/Approve";
 import * as relayApp from "./relay/app";
-import { loosenAsk, loosenWords, nameOf, newRequest, refOf, type Profiles } from "./profiles";
+import { loosenAsk, loosenWords, nameOf, newRequest, refOf, type Sandboxes } from "./sandbox";
 
-export function ProfileConfirm({
+export function SandboxConfirm({
   host,
   agent,
   session,
@@ -28,13 +28,13 @@ export function ProfileConfirm({
   agent: string;
   /** The session widened; undefined: one about to start. */
   session?: string;
-  /** Its profile now (a running session's). */
+  /** Its sandbox now (a running session's). */
   from?: string;
   name: string;
-  p: Profiles;
+  p: Sandboxes;
   onConfirmed: (request: string) => void;
   onCancel: () => void;
-  /** What the person reads, in place of loosenWords' (an agent other than dun, which carries no profile). */
+  /** What the person reads, in place of loosenWords' (an agent other than dun, which carries no sandbox). */
   words?: string;
   /** The primary button's words, in place of "Start at …". */
   action?: string;
@@ -50,7 +50,7 @@ export function ProfileConfirm({
   const words = said ?? loosenWords(name, min, from);
   return (
     <Approve
-      ask={loosenAsk(p, { request, agent, session, profile: ref, hash, from: fromRef || undefined, minimum: refOf(p, min).ref || undefined, summary: words })}
+      ask={loosenAsk(p, { request, agent, session, sandbox: ref, hash, from: fromRef || undefined, minimum: refOf(p, min).ref || undefined, summary: words })}
       action={action ?? (session ? `Widen to ${name}` : `Start at ${name}`)}
       at={at}
       onCancel={onCancel}

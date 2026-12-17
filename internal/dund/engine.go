@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/isoprofile"
+	"github.com/iodesystems/dun/internal/sandbox"
 )
 
 // Engine is one running `dun --engine`: commands go in on Stdin, events come out on
@@ -98,12 +98,12 @@ var allowedFlags = map[string]bool{
 	"--docker-network": true, "--rag": true,
 	"--lsp": true, "--rephrase": true, "--no-suggest": true, "--no-dir": true,
 	"--no-tools": true, "--settle-delay": true, "--worker": true,
-	"--profile": true, "--plan": true, "--conduct": true, "--data": true,
+	"--profile": true, "--sandbox": true, "--plan": true, "--conduct": true, "--data": true,
 }
 
 // takesValue are the allowed flags whose value may be the next argument.
 var takesValue = map[string]bool{"--model": true, "--url": true, "--docker": true, "--settle-delay": true,
-	"--profile": true, "--plan": true, "--data": true}
+	"--profile": true, "--sandbox": true, "--plan": true, "--data": true}
 
 // minSettleDelay: a worker's settle self-prompt is a paid turn; a client may
 // turn it off or leave it at least this long, not make it frequent.
@@ -140,11 +140,17 @@ func checkArgs(args []string) error {
 		} else if hasEq {
 			_, val, _ = strings.Cut(args[i], "=")
 		}
+		if name == "--sandbox" {
+			if _, err := sandbox.Lookup(val); err != nil {
+				return fmt.Errorf("engine flag --sandbox: %w", err)
+			}
+		}
 		if name == "--profile" {
-			// An isolation profile (agentkit's: internal/isoprofile), or the
-			// tool profile (harness/profiles.go).
-			if isoprofile.IsRef(val) || strings.EqualFold(val, isoprofile.NoneName) {
-				if _, err := isoprofile.Lookup(val); err != nil {
+			// The work-style profile (harness/profiles.go), or a sandbox
+			// (internal/sandbox: deprecated, --profile's sandbox before
+			// 2026-12-17).
+			if sandbox.IsRef(val) || strings.EqualFold(val, sandbox.NoneName) {
+				if _, err := sandbox.Lookup(val); err != nil {
 					return fmt.Errorf("engine flag --profile: %w", err)
 				}
 			} else if _, err := harness.ProfileNamed(val); err != nil {

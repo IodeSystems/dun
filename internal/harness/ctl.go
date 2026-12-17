@@ -293,7 +293,7 @@ type planParams struct {
 	Path     string   `json:"path"`
 	Replace  bool     `json:"replace"`
 	Tier     string   `json:"tier"`
-	Profile  string   `json:"profile"` // agent run: its isolation profile, the session's or stricter
+	Sandbox  string   `json:"sandbox"` // agent run, plan spawn: its sandbox, the session's or stricter
 	Model    string   `json:"model"`
 	Skill    []string `json:"skill"`
 	Dry      bool     `json:"dry"`
@@ -359,7 +359,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	}))
 	srv.Handle("plan.spawn", plan(func(h *Harness, p planParams) (string, error) {
 		// The model's: the originator is this session (planspawn.go).
-		return h.PlanSpawn(p.ctx, PlanSpawnOpts{Text: p.Text, Path: p.Path, Folder: p.Folder, Model: p.Model, Profile: p.Profile,
+		return h.PlanSpawn(p.ctx, PlanSpawnOpts{Text: p.Text, Path: p.Path, Folder: p.Folder, Model: p.Model, Sandbox: p.Sandbox,
 			Budget: p.Budget, Worktree: p.Worktree})
 	}))
 	srv.Handle("plan.result", plan(func(h *Harness, p planParams) (string, error) {
@@ -370,7 +370,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		return "Wrote " + path + ".", nil
 	}))
 	srv.Handle("agent.run", plan(func(h *Harness, p planParams) (string, error) {
-		d := stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort, skills: p.Skill, profile: p.Profile}
+		d := stepDispatch{tier: p.Tier, model: p.Model, effort: p.Effort, skills: p.Skill, sandbox: p.Sandbox}
 		if b, err := plansvc.ParseBudget(p.Budget); err != nil {
 			return "", err
 		} else if b != nil {

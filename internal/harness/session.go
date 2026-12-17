@@ -15,8 +15,8 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/dun/internal/dunhome"
 	"github.com/iodesystems/dun/internal/fsutil"
-	"github.com/iodesystems/dun/internal/isoprofile"
 	"github.com/iodesystems/dun/internal/project"
+	"github.com/iodesystems/dun/internal/sandbox"
 )
 
 // Session persistence layout — à la ~/.claude, scoped by the workspace ROOT.
@@ -568,9 +568,9 @@ type SessionMeta struct {
 	// Profile is the session's profile (profiles.go), fixed when it started;
 	// "" in a meta from before 2026-12-09, which ProfileFor reads as default.
 	Profile string `json:"profile,omitempty"`
-	// Box is the session's isolation profile (boxprofile.go): agentkit's
+	// Box is the session's sandbox (sandbox.go): agentkit's
 	// stamp, kept so a resumed engine runs at the same one. nil: none.
-	Box *isoprofile.Stamp `json:"box,omitempty"`
+	Box *sandbox.Stamp `json:"box,omitempty"`
 }
 
 // MetaFile returns the path for the .meta.json sidecar of a session.

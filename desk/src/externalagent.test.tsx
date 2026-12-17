@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 // An agent other than dun in the desk (agents/zdr.ts; docs/dun-acp.md "The
-// data policy", "Isolation profiles"): its start is a pick without zero
+// data policy", "Sandboxes"): its start is a pick without zero
 // data retention, asked about first (Deny, Allow for this session, Allow
 // once, the primary on the right) unless blessed; under a minimum it runs
-// at no profile, confirmed with the passkey or the code; both at once are
+// at no sandbox, confirmed with the passkey or the code; both at once are
 // one approval. The agent picker marks it as a model's row is marked.
 
 import { act } from "react";
@@ -15,10 +15,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const stamp = (name: string) => ({ name, revision: "v0.51", hash: name + "-hash" });
 let min = "";
 const answer = () => ({
-  profiles: ["open", "loose", "balanced", "secure", "paranoid"].map(stamp),
+  sandboxes: ["open", "loose", "balanced", "secure", "paranoid"].map(stamp),
   minimum: { system: min ? stamp(min) : {}, host: {} },
   effective: min ? stamp(min) : {},
-  subjects: { system: "profile.minimum", host: "profile.minimum.h", loosen: "profile.loosen.h" },
+  subjects: { system: "sandbox.minimum", host: "sandbox.minimum.h", loosen: "sandbox.loosen.h" },
   system: true,
   sessions: [],
 });
@@ -29,7 +29,7 @@ vi.mock("./net", () => ({
   },
   gwFetch: async (path: string) => {
     const json = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
-    if (path === "/h/box/host/profiles") return json(answer());
+    if (path === "/h/box/host/sandboxes") return json(answer());
     if (path.startsWith("/h/box/fs/dirs")) return json({ entries: [], files: 0 });
     return new Response("not here", { status: 404 });
   },
@@ -100,12 +100,12 @@ describe("New session with an agent other than dun", () => {
     vi.restoreAllMocks();
   });
 
-  it("marks it in the agent picker, offers no profile, and asks before it starts", async () => {
+  it("marks it in the agent picker, offers no sandbox, and asks before it starts", async () => {
     const start = vi.spyOn(store, "startSession").mockResolvedValue(undefined);
     await open();
     const sel = el.querySelector('select[aria-label="Agent on box"]') as HTMLSelectElement;
     expect([...sel.options].map((o) => o.textContent)).toContain("Claude Code · no ZDR");
-    expect(el.querySelector('select[aria-label="Isolation profile"]')).toBeNull();
+    expect(el.querySelector('select[aria-label="Sandbox"]')).toBeNull();
 
     await act(async () => button("Start session here")!.click());
     await flush();
@@ -149,21 +149,21 @@ describe("New session with an agent other than dun", () => {
     expect(start).toHaveBeenCalledWith("box", "claude", "/home/c/src", "new", undefined);
   });
 
-  it("under a minimum, one approval answers both: no profile, and no ZDR", async () => {
+  it("under a minimum, one approval answers both: no sandbox, and no ZDR", async () => {
     min = "secure";
     const start = vi.spyOn(store, "startSession").mockResolvedValue(undefined);
     await open();
     await act(async () => button("Start session here")!.click());
     await flush();
     expect(el.querySelector('[aria-label="Without zero data retention"]')).toBeNull(); // not a second prompt
-    expect(approveProps.action).toBe("Start without ZDR or a profile");
+    expect(approveProps.action).toBe("Start without ZDR or a sandbox");
     const v = JSON.parse(atob(approveProps.ask.value));
-    expect(v).toMatchObject({ agent: "claude", profile: "", hash: "", minimum: "secure@v0.51" });
-    expect(v.summary).toContain("no isolation profile");
+    expect(v).toMatchObject({ agent: "claude", sandbox: "", hash: "", minimum: "secure@v0.51" });
+    expect(v.summary).toContain("no sandbox");
     expect(v.summary).toContain(WARN);
-    await act(async () => button("Start without ZDR or a profile")!.click());
+    await act(async () => button("Start without ZDR or a sandbox")!.click());
     await flush();
-    expect(start).toHaveBeenCalledWith("box", "claude", "/home/c/src", "new", { profileApproval: v.request, withoutZdr: true });
+    expect(start).toHaveBeenCalledWith("box", "claude", "/home/c/src", "new", { sandboxApproval: v.request, withoutZdr: true });
   });
 
   it("a start from the switcher or a project is handed to the folder picker to ask", async () => {
@@ -174,16 +174,16 @@ describe("New session with an agent other than dun", () => {
     picker.closePicker();
   });
 
-  it("under a minimum, a blessed one is asked only for the profile", async () => {
+  it("under a minimum, a blessed one is asked only for the sandbox", async () => {
     min = "secure";
     const start = vi.spyOn(store, "startSession").mockResolvedValue(undefined);
     await open(true);
     await act(async () => button("Start session here")!.click());
     await flush();
-    expect(approveProps.action).toBe("Start with no profile");
+    expect(approveProps.action).toBe("Start with no sandbox");
     const v = JSON.parse(atob(approveProps.ask.value));
-    await act(async () => button("Start with no profile")!.click());
+    await act(async () => button("Start with no sandbox")!.click());
     await flush();
-    expect(start).toHaveBeenCalledWith("box", "claude", "/home/c/src", "new", { profileApproval: v.request });
+    expect(start).toHaveBeenCalledWith("box", "claude", "/home/c/src", "new", { sandboxApproval: v.request });
   });
 });
