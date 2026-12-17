@@ -103,8 +103,8 @@ type transcriptsOpts struct {
 	maxCost    float64
 	json       bool
 
-	casesDir string                                    // "": transcheck.CasesDir()
-	dund     func() ([]proto.SessionSummary, error)    // nil: tui.DundSessions
+	casesDir string                                                                   // "": transcheck.CasesDir()
+	dund     func() ([]proto.SessionSummary, error)                                   // nil: tui.DundSessions
 	models   func(m *spendmeter.Meter) (judge, actor func() (transcriptModel, error)) // nil: the config's
 	now      time.Time
 }
