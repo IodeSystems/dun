@@ -280,11 +280,11 @@ func (l *Live) sync(id, why string) {
 			fire, fireWhy = append(fire, it), append(fireWhy, why)
 		case sp.Raw():
 			// nothing runs; an edit of the file is seen (seeRaw)
-		case sp.Kind == planfile.KindArtifact && (why == "start" && (it.st.Ran.IsZero() || it.st.Command != sp.Command) || changed):
+		case sp.Kind == planfile.KindArtifact && (why == "start" && !it.running && (it.st.Ran.IsZero() || it.st.Command != sp.Command) || changed):
 			fire, fireWhy = append(fire, it), append(fireWhy, firstNon(why, "start", "plan change"))
 		case sp.Kind == planfile.KindArtifact && why == "plan change" && sp.On.Plan:
 			fire, fireWhy = append(fire, it), append(fireWhy, why)
-		case sp.Kind == planfile.KindWatch && (it.st.Ran.IsZero() || changed || it.st.Command != sp.Command):
+		case sp.Kind == planfile.KindWatch && (changed || !it.running && (it.st.Ran.IsZero() || it.st.Command != sp.Command)):
 			fire, fireWhy = append(fire, it), append(fireWhy, firstNon(why, "start", "plan change"))
 		}
 		l.scheduleLocked(it)
