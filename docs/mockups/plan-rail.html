@@ -59,8 +59,14 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
    the gutter gives that column back except at the grip */
 .phone.min-on .scroll,.phone.min-on .top,.phone.min-on .bar{padding-right:calc(12px + 12px)}
 .rail.left{right:auto;left:0}
+/* 3px rounding on the INSIDE edge: the rail is flush to the screen edge and
+   rounded toward the conversation. The inside edge is one corner of the whole
+   stack, so the rail clips it rather than rounding the pips. */
+.rail{border-radius:0 3px 3px 0;overflow:hidden}
+.rail.left{border-radius:3px 0 0 3px}
 .rail.min{gap:0}
 .rail.min .stacked{display:none}
+
 .rail.hide{opacity:0;transform:translateX(20px);pointer-events:none}
 .rail.left.hide{transform:translateX(-20px)}
 /* one icon: the state's color is the whole of it */
