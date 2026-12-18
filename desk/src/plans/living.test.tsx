@@ -8,12 +8,12 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as store from "../store";
 import * as wm from "../wm";
 import { PlansWin } from "./PlansWin";
 import { resetPlansForTest, setPlansForTest } from "./plans";
-import { agoOf, artifactsOf, isPinned, modeWord, runWord, setPinned, stateWords, toItem, toRun, type LiveItem } from "./living";
+import { agoOf, artifactsOf, isPinned, modeWord, POLL_MS, runWord, RUN_POLL_MS, setPinned, stateWords, toItem, toRun, type LiveItem } from "./living";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -28,6 +28,10 @@ const items = [
 let posts: { url: string; body: any }[] = [];
 let gets: string[] = [];
 let rawStatus = 200;
+// Mutable fixture state for the redraw/poke tests: the file's text and the
+// item's running flag, both moved by the test to stand for the host rerunning.
+let statusFile = "# All green\n";
+let statusRunning = false;
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   const u = String(url);
   if (init?.method === "POST") {
@@ -37,11 +41,12 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
     return new Response(JSON.stringify(items.find((x) => x.key === body.key)), { status: 200 });
   }
   gets.push(u);
-  if (u.includes("/plans/living/file") && u.includes("key=status.md")) return new Response("# All green\n", { status: 200 });
+  if (u.includes("/plans/living/file") && u.includes("key=status.md")) return new Response(statusFile, { status: 200 });
   if (u.includes("/plans/living/file") && u.includes("key=notes.md")) return new Response("my notes\n", { status: 200 });
   if (u.includes("/plans/living/runs")) return new Response(JSON.stringify({ runs: [items[0].last, { n: 2, kind: "script", by: "you", at: "2026-12-17T11:00:00Z", ms: 0, bytes: 20 }] }), { status: 200 });
+  if (u.includes("/plans/living/run?")) return new Response("# Was green then\n", { status: 200 });
   if (u.includes("/plans/living/script")) return new Response(JSON.stringify({ key: "status.md", field: "render", command: "./status.sh", file: "status.sh", text: "echo '# All green'\n" }), { status: 200 });
-  if (u.includes("/plans/living?")) return new Response(JSON.stringify({ items }), { status: 200 });
+  if (u.includes("/plans/living?")) return new Response(JSON.stringify({ items: statusRunning ? items.map((x) => (x.key === "status.md" ? { ...x, running: true } : x)) : items }), { status: 200 });
   return new Response("", { status: 404 });
 }) as any;
 
@@ -53,6 +58,9 @@ beforeEach(() => {
   posts = [];
   gets = [];
   rawStatus = 200;
+  statusFile = "# All green\n";
+  statusRunning = false;
+  items[0].version = "v1";
   localStorage.clear();
   resetPlansForTest();
   store.set({ host: "hz", hosts: [{ name: "hz", self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any], conns: {}, sessions: {}, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
@@ -185,5 +193,108 @@ describe("the plan view", () => {
     expect(host.querySelector(".lvItem .lvName")!.textContent).toBe("notes.md");
     expect(host.querySelectorAll(".lvOpen")).toHaveLength(1);
     expect(button("Unpin")).toBeTruthy();
+  });
+
+  it("redraws the artifact when the host reruns it and its version moves", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      act(() => root.render(<PlansWin view={{ host: "hz", session: "d1" }} />));
+      await flush();
+      click(button("status.md"));
+      await flush();
+      const open = host.querySelector(".lvOpen")!;
+      expect(open.querySelector(".md h1")!.textContent).toBe("All green");
+      // The host reruns the script: a new version and new text land.
+      items[0].version = "v2";
+      statusFile = "# Now red\n";
+      await act(async () => {
+        vi.advanceTimersByTime(POLL_MS);
+      });
+      await flush();
+      expect(host.querySelector(".lvOpen")!.querySelector(".md h1")!.textContent).toBe("Now red");
+      expect(gets.some((u) => u.includes("key=status.md") && u.includes("v=v2"))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pokes it: shows it running, then the new output when the run ends", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      act(() => root.render(<PlansWin view={{ host: "hz", session: "d1" }} />));
+      await flush();
+      click(button("status.md"));
+      await flush();
+      const open = host.querySelector(".lvOpen")!;
+      expect(open.querySelector(".md h1")!.textContent).toBe("All green");
+      // The person pokes it. The stub is primed with the item running, which
+      // is what the host's next listing reports after the poke.
+      statusRunning = true;
+      click(button("Run now", open));
+      await flush();
+      expect(posts.at(-1)).toEqual({ url: "/h/hz/plans/living/poke", body: { session: "d1", key: "status.md" } });
+      const running = host.querySelector(".lvOpen")!;
+      expect(button("Running…", running)!.disabled).toBe(true);
+      expect(host.querySelector(".lvItem .lvState")!.textContent).toBe("running…");
+      // The run ends with a new version and new text: the poll picks it up.
+      statusRunning = false;
+      items[0].version = "v2";
+      statusFile = "# Now red\n";
+      await act(async () => {
+        vi.advanceTimersByTime(RUN_POLL_MS);
+      });
+      await flush();
+      const done = host.querySelector(".lvOpen")!;
+      expect(done.querySelector(".md h1")!.textContent).toBe("Now red");
+      // The new output is the host's rerun, fetched at the moved version — not
+      // the text that was already on screen.
+      expect(gets.some((u) => u.includes("key=status.md") && u.includes("v=v2"))).toBe(true);
+      expect(button("Run now", done)!.disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("steps through the kept versions from the definition's history", async () => {
+    await render();
+    click(button("status.md"));
+    await flush();
+    click(button("Definition"));
+    await flush();
+    const open = host.querySelector(".lvOpen")!;
+    const def = open.querySelector(".lvDef")!;
+    // Its triggers and its last run, as well as its fields and script.
+    expect(def.textContent).toContain("on plan change");
+    expect(def.textContent).toMatch(/last run .* · 40 ms · exit 0/);
+    const hist = [...def.querySelectorAll<HTMLElement>(".lvRuns li button")];
+    expect(hist).toHaveLength(2);
+    // Step back to the newest kept render, then to now.
+    click(hist[0]);
+    await flush();
+    const past = open.querySelector(".lvPast")!;
+    expect(past.querySelector(".lvNote")!.textContent).toContain("#3");
+    expect(past.querySelector(".md h1")!.textContent).toBe("Was green then");
+    click(button("Back to now", past));
+    await flush();
+    expect(open.querySelector(".lvPast")).toBeNull();
+    expect(open.querySelector(".md h1")!.textContent).toBe("All green");
+  });
+
+  it("discusses it: opens the owner's session as ongoing work, and opens no fork", async () => {
+    store.set({
+      sessions: { "hz/dun/d1": { id: "d1", key: "hz/dun/d1", host: "hz", workspace: "hz", agent: "dun", cwd: "/w/site", items: [], tools: {}, plan: [], modes: [], config: [], commands: [], working: false, connected: true, queued: [] } as any },
+    });
+    await render();
+    click(button("status.md"));
+    await flush();
+    click(button("Discuss"));
+    await flush();
+    // The owner's own session opens as ongoing work: a window for hz/dun/d1.
+    const wins = Object.values(store.get().wins).filter((w) => w.kind === "session");
+    expect(wins).toHaveLength(1);
+    expect(wins[0]).toMatchObject({ host: "hz", agent: "dun", sessionId: "d1" });
+    // No fork: the session is the one already held, and nothing was posted.
+    expect(Object.keys(store.get().sessions)).toEqual(["hz/dun/d1"]);
+    expect(posts).toEqual([]);
   });
 });
