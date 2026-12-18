@@ -10,6 +10,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
@@ -339,5 +340,48 @@ func TestConfigReloadOff(t *testing.T) {
 	f.edit(t, filepath.Join(f.home, "config.json"), `{"model": "b", "no_config_reload": true}`)
 	if w, m := cfgState(ses); w || m || spawnsOf(f.sp, id) != 0 {
 		t.Fatalf("restarted with no_config_reload: %v", f.sp.spawnArgs())
+	}
+}
+
+// config.json holds settings, not state (docs/decisions.md): an older
+// dun's state key moved out of it on load (a rewrite of config.json)
+// restarts nothing; a setting saved through dun's own UI, the same
+// SaveConfig a desk form or /upgrade uses, still restarts the engines.
+func TestConfigStateMoveRestartsNone(t *testing.T) {
+	f := newCfg(t)
+	t.Setenv("DUN_HOME", f.home)
+	cfg := filepath.Join(f.home, "config.json")
+	id, ses, sub := f.session(t, t.TempDir())
+	// An older dun's file: the same settings, with state in it. Any load
+	// (this one, or one of dund's own) moves the state out.
+	f.edit(t, cfg, "{\n  \"model\": \"a\",\n  \"spend_known\": {\"usd\": 4, \"at\": \"2026-12-01T00:00:00Z\"}\n}\n")
+	if c := dunconfig.LoadConfig(); c.Model != "a" {
+		t.Fatalf("model %q", c.Model)
+	}
+	if b, _ := os.ReadFile(cfg); strings.Contains(string(b), "spend_known") {
+		t.Fatalf("not moved: %s", b)
+	}
+	if dunconfig.LoadState().SpendKnown.USD != 4 {
+		t.Fatal("not in state.json")
+	}
+	// The watch sees events in order: once this write's is seen, the
+	// move's was. An empty global-model.json parses as none, as before.
+	f.edit(t, filepath.Join(f.home, "global-model.json"), "")
+	if w, m := cfgState(ses); w || m || spawnsOf(f.sp, id) != 0 {
+		t.Fatalf("the state move restarted an engine: %v", f.sp.spawnArgs())
+	}
+	// A setting through dun's UI: the engine restarts on it.
+	c := dunconfig.LoadConfig()
+	c.NoUpdates = true
+	if err := dunconfig.SaveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the save seen", 0, f.clk.pending)
+	f.clk.fire()
+	if r := reloadEv(t, sub); !r.Restarted {
+		t.Fatalf("config_reload %+v, want restarted", r)
+	}
+	if spawnsOf(f.sp, id) != 1 {
+		t.Fatalf("spawns %v", f.sp.spawnArgs())
 	}
 }

@@ -62,7 +62,7 @@ func spendLine(ctx context.Context, s anthropicadmin.Source, fc dunconfig.DunCon
 		}
 	}
 	y, m, _ := now.Date()
-	known := fc.SpendKnown
+	known := dunconfig.LoadState().SpendKnown // a reading: state, not config (state.go)
 	var line string
 	var spent float64
 	if ky, km, _ := known.At.Date(); ky == y && km == m {
@@ -97,9 +97,7 @@ func setSpendKnown(value string, now time.Time) (string, error) {
 	if err != nil || n < 0 {
 		return "", fmt.Errorf("reconcile: the amount the Console shows this month, in USD")
 	}
-	fc := dunconfig.LoadConfig()
-	fc.SpendKnown = dunconfig.SpendKnown{USD: n, At: now}
-	if err := dunconfig.SaveConfig(fc); err != nil {
+	if err := dunconfig.UpdateState(func(s *dunconfig.State) { s.SpendKnown = dunconfig.SpendKnown{USD: n, At: now} }); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("spend: $%.2f this month as of now (saved). This dun's ledger had ~$%.2f est", n, estimatedThisMonth()), nil

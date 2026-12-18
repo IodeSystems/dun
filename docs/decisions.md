@@ -10528,3 +10528,55 @@ one included, while `/setup-model` by name refuses both.
   host's key; the other hosts call it through the share. A new URL or key
   there is what they use too, so the edit form says "Shared with mac: a
   new URL or key here is what mac uses too." rather than refusing.
+
+## config.json holds settings, not state (Carl 2026-12-18)
+
+"If config.json stores state — that's a bug." config.json (and
+global-model.json, a workspace's dun.json and .dun/dun.json) is what the
+person chose. What dun records about what happened lives in dun's state:
+`$DUN_HOME/state.json` (`dunconfig.State`, internal/dunconfig/state.go),
+or a state file of its own (effort.json, update.json, the ledgers). Since
+dund restarts idle engines when config.json's parse changes
+("dund applies config.json edits"), a state write there would also
+restart every idle session for nothing.
+
+An edit through dun's own UI (/login, /model, the desk's model forms,
+/upgrade off|on) is the person's edit: it stays in config.json, and the
+reload applying it to idle sessions is correct.
+
+The audit, every writer of these files (`SaveConfig`; `SaveGlobalModel`
+has no caller outside tests; nothing in dun writes a workspace's dun.json
+or .dun/dun.json):
+
+| field | writer | kind | lives |
+|---|---|---|---|
+| url, key, model, provider, providers[] (name, kind, url, key) | ApplyProviderOp login/logout/use/rename (/login, /logout, /model on every client); `dun --setup` (tui/setup.go); the desk's /setup-model and /edit-model (acpgw/dunmodel.go); PUT /shares/use (dundcli/share.go) | setting | config.json |
+| url, key, model, provider **copied from global-model.json** (adoptGlobalModel on load) | any SaveConfig of a config that ran under the global model | **state (a value read, not chosen)** | not saved: `unadopt` drops them (and ProviderList's stand-in for them) unless the person picked a model since (facets.main) |
+| providers[].blessed, blessed_models, gateway; blessed_agents | ApplyProviderOp bless/unbless/gateway; the desk's forms | setting | config.json |
+| facets, tiers, default_tier | ApplyProviderOp use/reset/effort (/model, /config, the roles window) | setting | config.json |
+| retry_budget, turn_retry_budget, retry_5xx_attempts | /retry (cmd/dun/engine.go, retrycmd.go) | setting | config.json; **now only the knob the person set** is written (the client's others may be a flag's or DUN_RETRY_BUDGET's) |
+| loops | /context config loops (loopscmd.go) | setting | config.json; **now only the knob set** (the running mode may be DUN_LOOP_DETECT's) |
+| spend_budget_usd | /usage spend budget | setting | config.json |
+| spend_known {usd, at} | /usage spend reconcile | **state** (a reading of the Console at a time, true for its month: a record, not a choice) | **state.json**; moved out of config.json on load |
+| nudges | dun nudges set/reset (nudgescmd.go) | setting | config.json (`Bad` is never written) |
+| no_updates | /upgrade off\|on (relswitch.Updates) | setting | config.json |
+| vision_model, vision_provider, reasoning, side_calls, profile, outbox, title_for_user, no_config_reload, providers[].reasoning/effort_off/fold_user_into_tool_result/title_for_user | the person, by hand (no dun writer) | setting | config.json |
+| legacy tier names, a legacy facets.main.effort word | canonTiers / canonMainEffort on load, saved only with a person's save | setting (the same choice, spelled as now) | config.json |
+| peer providers' url, key | resolvePeers on load | derived | never saved (unresolvePeers, as before) |
+| update bookkeeping (last check, pending) | internal/update | state | update.json, as before |
+| /effort level; its `scale` marker | SetEffort; ZeroOffNotice / MigrateSavedEffort | setting; the marker is state | effort.json, as before (not config.json) |
+
+- **The move.** `LoadConfigFile` runs `migrateState` first: a
+  `StateKeys` key found in config.json is written to state.json (a value
+  state.json has already is newer and kept), then config.json is
+  rewritten once, atomically, with only that member cut out: the rest of
+  the file is byte for byte as it was (spacing, key order, keys dun does
+  not know), and its mode is kept. The cut is checked to parse to the
+  same members less the moved; a file written meanwhile is left for the
+  next load. A config with no state key is never written by a load.
+- **The move restarts nothing.** dund's config watch compares config.json's
+  parse less `StateKeys` (`dunconfig.SettingsJSON`), so whichever process
+  loads first, the rewrite is no settings change. A setting saved through
+  SaveConfig still is.
+- A new state field goes in `State`, never `DunConfig`; one that was in
+  config.json is added to `StateKeys` so the move and the watch know it.

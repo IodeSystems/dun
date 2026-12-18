@@ -184,8 +184,17 @@ func (l *loopWatcher) command(action string) (string, *dunconfig.DunConfig, erro
 	l.mu.Lock()
 	l.cfg, l.d, l.loaded = cfg, cfg.Detector(), true
 	l.mu.Unlock()
+	// Saved: the knob the person set, on the file's own (l.cfg's mode may
+	// be DUN_LOOP_DETECT's, not the person's saved choice).
 	fc := dunconfig.LoadConfig()
-	fc.Loops = cfg
+	switch f[0] {
+	case "tolerance":
+		fc.Loops.Tolerance = cfg.Tolerance
+	case "tools":
+		fc.Loops.ToolTolerance = cfg.ToolTolerance
+	default:
+		fc.Loops.Mode = cfg.Mode
+	}
 	return l.line() + " (saved)", &fc, nil
 }
 

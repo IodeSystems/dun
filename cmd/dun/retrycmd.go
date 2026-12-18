@@ -58,7 +58,7 @@ func retryCmd(c *llm.Client, action string) (string, *dunconfig.DunConfig, error
 	for _, p := range enginecmd.RetryPresets {
 		if f[0] == p.Name && len(f) == 1 {
 			c.Retry5xxAttempts, c.RetryBudget, c.TurnRetryBudget, c.DisableTurnRetry = p.Attempts, p.Budget, p.Turn, false
-			return retryLine(c) + " (" + p.Name + ", saved)", saveRetry(c), nil
+			return retryLine(c) + " (" + p.Name + ", saved)", saveRetry(c, "attempts", "budget", "turn"), nil
 		}
 	}
 	if len(f) != 2 {
@@ -100,27 +100,37 @@ func retryCmd(c *llm.Client, action string) (string, *dunconfig.DunConfig, error
 	default:
 		return "", nil, fmt.Errorf("unknown /retry %q", f[0])
 	}
-	return retryLine(c) + " (saved)", saveRetry(c), nil
+	return retryLine(c) + " (saved)", saveRetry(c, f[0]), nil
 }
 
-// saveRetry is the config with the client's retry settings in it, in the
-// fields parseRetryBudgets reads.
-func saveRetry(c *llm.Client) *dunconfig.DunConfig {
+// saveRetry is the config with the client's retry settings for knobs
+// (attempts, budget, turn) in it, in the fields parseRetryBudgets reads.
+// Only the knobs the person set: the client's others may come from a flag
+// or the environment, which are not the person's saved choice
+// (docs/decisions.md "config.json holds settings, not state").
+func saveRetry(c *llm.Client, knobs ...string) *dunconfig.DunConfig {
 	fc := dunconfig.LoadConfig()
-	fc.Retry5xxAttempts = c.Retry5xxAttempts
-	fc.RetryBudget = ""
-	switch {
-	case c.RetryBudget < 0:
-		fc.RetryBudget = "-1s"
-	case c.RetryBudget > 0:
-		fc.RetryBudget = c.RetryBudget.String()
-	}
-	fc.TurnRetryBudget = ""
-	switch {
-	case c.DisableTurnRetry:
-		fc.TurnRetryBudget = "0"
-	case c.TurnRetryBudget > 0:
-		fc.TurnRetryBudget = c.TurnRetryBudget.String()
+	for _, k := range knobs {
+		switch k {
+		case "attempts":
+			fc.Retry5xxAttempts = c.Retry5xxAttempts
+		case "budget":
+			fc.RetryBudget = ""
+			switch {
+			case c.RetryBudget < 0:
+				fc.RetryBudget = "-1s"
+			case c.RetryBudget > 0:
+				fc.RetryBudget = c.RetryBudget.String()
+			}
+		case "turn":
+			fc.TurnRetryBudget = ""
+			switch {
+			case c.DisableTurnRetry:
+				fc.TurnRetryBudget = "0"
+			case c.TurnRetryBudget > 0:
+				fc.TurnRetryBudget = c.TurnRetryBudget.String()
+			}
+		}
 	}
 	return &fc
 }
