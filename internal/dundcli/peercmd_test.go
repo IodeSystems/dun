@@ -88,6 +88,7 @@ func TestConnectAndPairCommands(t *testing.T) {
 	defer nc.Close()
 	_ = json.NewEncoder(nc).Encode(proto.NewCommand("h", &proto.Hello{Version: "test"}))
 	notice := make(chan string, 1)
+	hello := make(chan struct{}, 1)
 	go func() {
 		sc := bufio.NewScanner(nc)
 		for sc.Scan() {
@@ -95,19 +96,26 @@ func TestConnectAndPairCommands(t *testing.T) {
 			if json.Unmarshal(sc.Bytes(), &ev) != nil {
 				continue
 			}
+			if _, ok := ev.Payload.(*proto.HelloReply); ok {
+				hello <- struct{}{}
+			}
 			if n, ok := ev.Payload.(*proto.Notification); ok && n.Kind == "dund_peer" {
 				notice <- n.Text
 				return
 			}
 		}
 	}()
+	// b answers the hello only once it counts this client among those a
+	// notice goes to: a connect begun before that, under load, was a notice
+	// to nobody (i_1ma3f9m0gdvx984gyrtxm6).
+	testwait.Recv(t, "b's hello reply", 0, hello)
 
 	out := &syncBuf{}
 	done := make(chan error, 1)
 	go func() { done <- peerAsk(la, out, proto.DundPeer{Op: "connect", Arg: bAddr}, nil) }()
 	codeRE := regexp.MustCompile(`code: ([A-Z0-9]{3}-[A-Z0-9]{3}-[A-Z0-9]{4})`)
 	var code string
-	if !testwait.Within(10*time.Second, func() bool {
+	if !testwait.Within(0, func() bool {
 		if m := codeRE.FindStringSubmatch(out.String()); m != nil {
 			code = m[1]
 		}
@@ -120,7 +128,7 @@ func TestConnectAndPairCommands(t *testing.T) {
 		if !strings.Contains(n, "anvil") || !strings.Contains(n, "dun dund pair") {
 			t.Fatalf("notice: %s", n)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testwait.Limit):
 		t.Fatal("b's client was not told")
 	}
 	bOut := &syncBuf{}
@@ -138,7 +146,7 @@ func TestConnectAndPairCommands(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(testwait.Limit):
 		t.Fatal("connect did not end")
 	}
 	if !strings.Contains(out.String(), "linked with basalt") {
@@ -150,7 +158,7 @@ func TestConnectAndPairCommands(t *testing.T) {
 	}{{la, "basalt"}, {lb, "anvil"}} {
 		var s string
 		connected := regexp.MustCompile(c.peer + `\s+\S+\s+connected`)
-		if !testwait.Within(5*time.Second, func() bool {
+		if !testwait.Within(0, func() bool {
 			o := &syncBuf{}
 			if err := peerAsk(c.l, o, proto.DundPeer{Op: "peers"}, nil); err != nil {
 				t.Fatal(err)
