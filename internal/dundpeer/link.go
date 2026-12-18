@@ -25,6 +25,11 @@ type Hello struct {
 	Max        int         `json:"max"`
 	Caps       []string    `json:"caps,omitempty"`
 	Candidates []Candidate `json:"candidates,omitempty"`
+	// Gen counts the hellos the sender has made, so a link keeps the
+	// newest: hellos are answered on their own goroutines, and a reply
+	// made before the candidates changed can land after the hello that
+	// says the change. 0 (an older build): always taken.
+	Gen uint64 `json:"gen,omitempty"`
 }
 
 // The peer protocol this build speaks. Stage 1 was 1 (with one version
@@ -274,13 +279,18 @@ func (l *Link) Serves(typ string) bool {
 	return h != nil && slices.Contains(h.Caps, typ)
 }
 
-func (l *Link) setHello(h Hello) {
+// setHello keeps h as the peer's hello, unless the one kept is newer
+// (Hello.Gen); false when it is not kept.
+func (l *Link) setHello(h Hello) bool {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.hello == nil {
 		close(l.heard)
+	} else if h.Gen != 0 && h.Gen < l.hello.Gen {
+		return false
 	}
 	l.hello = &h
-	l.mu.Unlock()
+	return true
 }
 
 // attach adds p to the link; it becomes the current path when it is
@@ -583,8 +593,9 @@ func (l *Link) sayHello() {
 	}
 	var h Hello
 	if json.Unmarshal(b, &h) == nil {
-		l.setHello(h)
-		l.m.gotHello(l, h)
+		if l.setHello(h) {
+			l.m.gotHello(l, h)
+		}
 	}
 }
 
@@ -632,8 +643,9 @@ func (l *Link) handle(e Envelope) (any, error) {
 		if err := json.Unmarshal(e.Body, &h); err != nil {
 			return nil, fmt.Errorf("hello: %w", err)
 		}
-		l.setHello(h)
-		l.m.gotHello(l, h)
+		if l.setHello(h) {
+			l.m.gotHello(l, h)
+		}
 		return l.m.hello(), nil
 	}
 	if l.Remote() == nil {

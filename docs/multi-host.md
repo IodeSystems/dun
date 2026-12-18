@@ -379,6 +379,12 @@ connection of it. At most one path is current.
   again; one answered gets its kept reply, of the last 1024), so a request
   is neither lost nor run twice. Replies go on whatever path is current
   when they are written.
+- **A link id is never used again**: since ids count from 1 on each new
+  link, and the peer keeps its replies by id, a handshake whose `sid` is
+  not this side's current one (it took the id of a link that has closed
+  since: a dial in flight at the close) is refused, not put on a new link
+  under the old ids, where the peer's kept replies would answer its calls.
+  The next dial takes a new `sid`, and the peer a new link for it.
 - **Lingering**: a link whose current path drops waits 30 s for a redial
   before its requests fail (`ErrLinkClosed`).
 - **Keepalive**: a sealed `link.ping` every 30 s on each path; a read that
@@ -386,9 +392,15 @@ connection of it. At most one path is current.
 
 ### Hello, caps and versions
 
-`peer.hello` `{name, build, min, max, caps, candidates}`: said first on a
-link, again when the name or the candidates change, and answered at any
-version.
+`peer.hello` `{name, build, min, max, caps, candidates, gen}`: said first
+on a link, again when the name or the candidates change, and answered at
+any version.
+
+- `gen` counts the hellos the sender has made. Hellos (and their replies,
+  each a hello too) are answered on their own goroutines, so one made
+  before the candidates changed can land after the one that says the
+  change; a link keeps the hello with the highest `gen`, and only a kept
+  one updates the peer's record. No `gen` (an older build): always kept.
 
 - The two use the highest version both ranges hold (this build: 2..2).
   With none, the link is up for hello only ("linked, needs upgrade"), and
@@ -567,11 +579,25 @@ no command starts one (a `dun relay` is later).
   peers); `Manager.LinkedKeys` and `CloseLink` for the sweep. A dund's own
   manager sets neither. `relayTransport` is `fwdTransport` through the
   candidate's Via.
+- **The claim binds the relay URL.** A dund with `Config.RelayURL` puts it
+  in its hello's candidates as `{kind: relay, addr: <URL>}` (not
+  dialable: it says where, not how), and a peer keeps it in peers.json;
+  `Peer.RelayAddress` reads it from there, so it survives a restart.
+- **The relay-bound peer is a relay candidate.** When the peer's claim
+  names a relay that is linked here and forwards (the linked peer whose
+  address is the claim's URL), `dialCands` offers it as `{kind: relay,
+  addr, via}` instead of a hub: the same fwd.* wire, ranked last, so any
+  announced address wins, and the link readdresses onto one in place when
+  it appears. A peer whose claim names no relay never gets one. A path a
+  peer accepts as relay (like hub) does not become its address.
+  `CloseLink` wakes the peer's keeper (a closed link wakes none by itself).
 - **Metrics** (`/metrics`): `dund_relay_links{result}`,
   `dund_relay_streams`, `dund_relay_bytes_total{direction}`,
   `dund_relay_rate_limited_total{kind}` (named apart from dun-acp's
   `dun_relay_*`).
-- **Tests.** `TestRelayPhase1` (invite refusal, two invited hosts and an
+- **Tests.** dundpeer's `TestClaimBindsRelayUrlAndDeviceResolvesRelayAddressFromTheClaim`
+  and `TestHostToHostOverRelayUsesLocalFirstPathsAndReaddressesOnAddressChange`
+  (sealed over the relay, the readdress, a peer with no claim); dundrelay's `TestRelayPhase1` (invite refusal, two invited hosts and an
   echo, revocation, each limit) and `TestRelayEnforcesDesignLimitsStandingAndGatesAndReportsFullerMetrics`
   (idle metrics at zero, invite before buckets, per-key and per-address
   buckets each refusing, no address or key in the metrics body).

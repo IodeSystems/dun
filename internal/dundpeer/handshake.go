@@ -411,10 +411,19 @@ func (m *Manager) acceptHS(c Conn, host, addr string, expect ed25519.PublicKey) 
 		var rec Peer
 		m.peers, rec = record(m.peers, m.id.Name, Peer{Name: t.dName, Key: key, Paired: now, Addr: addr, LastSeen: now})
 		m.saveLocked()
-		m.keepLocked(rec.Key)
 		m.mu.Unlock()
 		ap.done <- approveResult{rec: rec}
 		ap = nil
+		// The keeper starts once this path is on the link (linkUp): one
+		// started now sees no path and dials every candidate, over what
+		// it knows before the peer's hello. Here only if the rest fails.
+		defer func() {
+			if err != nil {
+				m.mu.Lock()
+				m.keepLocked(rec.Key)
+				m.mu.Unlock()
+			}
+		}()
 	}
 	if err := sendMsg(c, hsAuth, hsSig{Sig: t.sign(self.Key, "dialled")}); err != nil {
 		return nil, err

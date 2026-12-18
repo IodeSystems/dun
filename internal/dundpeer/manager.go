@@ -78,6 +78,10 @@ type Config struct {
 	// NoForward: this dund forwards no streams between its peers (it is no
 	// hub).
 	NoForward bool
+	// RelayURL, when set, is this dund's relay URL: its claim binds it as a
+	// KindRelay candidate, so a linked device resolves this dund's relay
+	// address from the claim itself (docs/multi-host.md "Relay", Invite gate).
+	RelayURL string
 	// Candidates, when set, is this dund's announcement (tests); else it
 	// is worked out from its listeners, its addresses and Interfaces.
 	Candidates func() []Candidate
@@ -121,9 +125,11 @@ type Manager struct {
 	forward            bool
 	candFn             func() []Candidate
 	ifsFn              func() ([]IfAddr, error)
+	relayURL           string
 	transports         map[string]Transport
 	up                 websocket.Upgrader
 	seq                atomic.Uint64
+	helloGen           uint64 // hellos made (Hello.Gen); under mu
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -186,7 +192,7 @@ func Open(c Config) (*Manager, error) {
 	}
 	m := &Manager{dir: c.Dir, build: c.Build, protoMin: c.ProtoMin, protoMax: c.ProtoMax, notify: c.Notify, now: c.Now,
 		backoff: c.Backoff, pingEvery: c.PingEvery, linger: c.Linger, pollEvery: c.PollEvery, stagger: c.Stagger,
-		forward: !c.NoForward, candFn: c.Candidates, ifsFn: c.Interfaces,
+		forward: !c.NoForward, candFn: c.Candidates, ifsFn: c.Interfaces, relayURL: c.RelayURL,
 		id: id, peers: ps, links: map[string]*Link{}, sids: map[string][]byte{}, lastErr: map[string]string{},
 		pending: map[string]*pending{}, tries: map[string][]time.Time{}, keepers: map[string]chan struct{}{},
 		conns: map[Conn]bool{}, hsHosts: map[string]int{}, hsMax: hsMax, hsPer: hsPerHost, handlers: map[string]Handler{}, fwd: map[fwdKey]*fwdEnd{}, fwdOpens: map[string][]time.Time{},
@@ -369,8 +375,9 @@ func (m *Manager) hello() Hello {
 		caps = append(caps, t)
 	}
 	sort.Strings(caps)
+	m.helloGen++
 	return Hello{Name: m.id.Name, Build: m.build, Min: m.protoMin, Max: m.protoMax, Caps: caps,
-		Candidates: append([]Candidate(nil), m.cands...)}
+		Candidates: append([]Candidate(nil), m.cands...), Gen: m.helloGen}
 }
 
 // gotHello keeps the peer's announced candidates (the hubs this side
@@ -475,17 +482,26 @@ func (m *Manager) changed() {}
 // ── candidates ─────────────────────────────────────────────────────
 
 func (m *Manager) workCandidates() []Candidate {
+	var cs []Candidate
 	if m.candFn != nil {
-		cs := m.candFn()
-		sortCandidates(cs)
-		return cs
+		cs = m.candFn()
+	} else {
+		m.mu.Lock()
+		listen := append([]string(nil), m.listen...)
+		m.mu.Unlock()
+		addrs, _ := LoadAddresses(m.dir)
+		ifs, _ := m.ifsFn()
+		cs = localCandidates(addrs, listen, ifs)
 	}
-	m.mu.Lock()
-	listen := append([]string(nil), m.listen...)
-	m.mu.Unlock()
-	addrs, _ := LoadAddresses(m.dir)
-	ifs, _ := m.ifsFn()
-	return localCandidates(addrs, listen, ifs)
+	if m.relayURL != "" {
+		// The claim binds the relay URL: a device resolves this dund's
+		// relay address from the claim itself (docs/multi-host.md "Relay", Invite gate).
+		// Not dialable from here — a device reaches it by linking to the
+		// relay, which is the transport's seam, not the claim's.
+		cs = append(cs, Candidate{Kind: KindRelay, Addr: m.relayURL})
+	}
+	sortCandidates(cs)
+	return cs
 }
 
 // Candidates is this dund's announcement as it is now.
@@ -719,20 +735,39 @@ func (m *Manager) allowLocked(host string) bool {
 
 // ── links ──────────────────────────────────────────────────────────
 
+// errLinkIDRetired: the handshake carried this side's id of a link that has
+// closed since (a dial in flight when it closed).
+var errLinkIDRetired = errors.New("the link closed while connecting")
+
+// errUnpairedConnecting: the peer was unpaired during the handshake.
+var errUnpairedConnecting = errors.New("unpaired while connecting")
+
 // linkUp puts a finished handshake's path on the peer's link: the one with
 // the same ids, else a new link (the peer, or this side, started a new
 // one: a restart), which replaces the old.
-func (m *Manager) linkUp(h *hsOut) bool {
+//
+// A handshake must carry this side's current link id (sidFor). One that
+// took the id of a link that has closed since (a dial in flight at
+// CloseLink, a network change) is refused: the peer may still hold that
+// link under the same pair of ids, with the replies it keeps by request
+// id (Link.answered), while a new link here counts its ids from 1 again,
+// so its calls would be answered with the old link's replies. The next
+// dial takes a new id, and the peer a new link for it.
+func (m *Manager) linkUp(h *hsOut) error {
 	key := keyString(h.pub)
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return false
+		return ErrLinkClosed
 	}
 	i := m.indexLocked(key)
 	if i < 0 { // unpaired during the handshake
 		m.mu.Unlock()
-		return false
+		return errUnpairedConnecting
+	}
+	if !bytes.Equal(m.sids[key], h.sid) {
+		m.mu.Unlock()
+		return errLinkIDRetired
 	}
 	l := m.links[key]
 	var old *Link
@@ -740,20 +775,27 @@ func (m *Manager) linkUp(h *hsOut) bool {
 		old = l
 		l = newLink(m, h.pub, h.sid, h.peerSID)
 		m.links[key] = l
-		m.sids[key] = h.sid
 	}
 	delete(m.lastErr, key)
 	m.peers[i].LastSeen = m.now()
-	if !m.peers[i].Dial && !h.path.ours && h.path.kind != KindHub {
+	if !m.peers[i].Dial && !h.path.ours && h.path.kind != KindHub && h.path.kind != KindRelay {
 		m.peers[i].Addr = h.path.addr
 	}
 	m.saveLocked()
-	m.keepLocked(key)
 	m.mu.Unlock()
 	if old != nil {
 		old.close(ErrLinkClosed)
 	}
-	return l.attach(h.path)
+	ok := l.attach(h.path)
+	// The keeper starts with the path on the link: one started before it
+	// would see no path and dial every candidate at once.
+	m.mu.Lock()
+	m.keepLocked(key)
+	m.mu.Unlock()
+	if !ok {
+		return ErrLinkClosed
+	}
+	return nil
 }
 
 func (m *Manager) linkDown(l *Link) {
@@ -850,6 +892,7 @@ func (m *Manager) CloseLink(key string) {
 	m.mu.Unlock()
 	if l != nil {
 		l.Close()
+		m.wake(key) // a closed link wakes no keeper by itself
 	}
 }
 
@@ -879,7 +922,7 @@ func (m *Manager) serve(c Conn, host string, expect ed25519.PublicKey) {
 		c.Close()
 		return
 	}
-	if !m.linkUp(h) {
+	if m.linkUp(h) != nil {
 		c.Close()
 	}
 }
