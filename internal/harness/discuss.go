@@ -64,7 +64,7 @@ func (h *Harness) Discuss(step, ask string, start bool) (DiscussResult, error) {
 		return DiscussResult{}, fmt.Errorf("step %s holds no proposal or ask waiting on the person", step)
 	}
 	if !h.agentSlotFree() {
-		running, _, _ := h.heldLocked()
+		running, _ := h.residentAgents()
 		return DiscussResult{}, fmt.Errorf("this session runs %d sub-agents (agents.max %d) or holds its most: Discuss again when one finishes", running, h.agentsMax())
 	}
 	brief := discussBrief(g, n, ask)
