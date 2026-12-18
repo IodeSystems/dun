@@ -140,5 +140,20 @@ func enableTrust(ctx context.Context, dir string, s *acpgw.Server, h *acpsys.Hos
 			log.Printf("dun-acp: trust's link: %v", err)
 		}
 	}()
+	// The move's offer (docs/dun-acp.md "Moving a paired host in place"):
+	// each folder the moved home's sessions used is offered as a pending
+	// folder-grant run, for the person to approve in the window — offered,
+	// not automatic. A fresh install's home holds no session logs, so it
+	// offers nothing; a restart offers each folder once, the run beside it
+	// covering it after.
+	go func() {
+		offered, err := svc.OfferSessionFolders(ctx, s.TrustRoot)
+		switch {
+		case err != nil:
+			log.Printf("dun-acp: offering the sessions' folders: %v", err)
+		case len(offered) > 0:
+			log.Printf("dun-acp: offered %d folder grant run(s) for the sessions' folders: pending the person's approval", len(offered))
+		}
+	}()
 	return nil
 }

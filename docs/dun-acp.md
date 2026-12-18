@@ -6597,7 +6597,14 @@ those keys. `--pair` beside `--move-home` is refused before anything changes:
 the host keeps its pairing, its name and its label. So is a move onto a user
 that already has a gateway home (`mv` would nest DIR inside it). The person's own units are
 not stopped by the elevation; the move is complete when they are (the rest of
-i_1m9zv41wdeactx7wd5x3jw).
+i_1m9zv41wdeactx7wd5x3jw). The gateway that starts in the moved home then
+offers each folder its sessions used (the cwd of the moved session logs,
+`internal/hosttrust` `SessionFolders`) as a pending folder-grant run —
+offered, not automatic: the move itself grants nothing, and the person
+approves an offer in the window like any asked run. The person's MCP logins
+and provider keys are in their own dun home (`$DUN_HOME`), which the move
+does not carry: they stay the person's, and the window says what to log in
+again.
 
 ### A run
 
@@ -6851,8 +6858,9 @@ move elevation (`trust-setup.sh --move-home`, `install.sh --move-home`, the
 Security window's move line): the person's DUN_ACP_HOME moves to the user's
 home, is chowned to it, and nothing pairs again — the host keeps its pairing,
 its name and its label, and its sessions go with the home. What remains of
-moving the host — stopping the person's own units, offering the sessions'
-folders as approved runs — is the rest of aw4 i_1m9zv41wdeactx7wd5x3jw.
+moving the host — stopping the person's own units — is the rest of aw4
+i_1m9zv41wdeactx7wd5x3jw. The sessions' folders are offered as runs when the
+gateway starts in the moved home (above).
 Not built: pinning a device added after the link without linking again (key lists);
 the desk's split setup and split-key approval ("Split-key signing"
 above, aw4 i_1m9zsy82t3cqk03tn4ctm9); Delegated Authorities on other hosts.
