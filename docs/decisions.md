@@ -10254,3 +10254,14 @@ first. The same for proposals.
 - Stale: the owner is the step, not the process; a stopped owner is woken,
   an ended one is replaced by the step's parent, from the transcript and
   briefing.
+
+## The desk's six sections (Carl 2026-12-17)
+
+Waiting on you (asks, proposals), Watches (periodic or scripted checks, a
+script's result, optionally interpreted by the owner), Background (every
+active agent and running command, long tool calls included), Scheduled,
+Artifacts (everything produced), References (everything linkable). Every
+item has an owner, can be pinned and navigated to; background commands and
+calls are viewable in a window and terminable (Carl: "I want background bash
+to be able to be viewable in a window and terminatable, this also includes
+things like long running toolcalls"). docs/desk-sections.md.
