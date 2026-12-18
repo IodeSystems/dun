@@ -10359,3 +10359,69 @@ carry crazy amounts of state requirements." None of these did. The rule of
   packages that ran fixtures, 18.8 s of fixture build then 92 s before; 91 s
   after, the release cache empty (the downloads inside it). `go test ./...`
   110.6 s after a fixture build before; 89.1 s from a fresh clone after.
+
+## The relay tunnel runs on agentkit/securelink (Carl 2026-12-12)
+
+Carl approved moving `internal/tunnel`'s handshake, transport and
+resumable session onto agentkit's `securelink` ("go"). One implementation
+of the channel serves dun's relay tunnel and agentkit's isolation links,
+and agentkit's review of it found four defects in the tunnel's own
+session code (aw4 i_1m9q69nxy75j9jefkgsxg7, docs/relay.md "The tunnel"):
+a replayed msg1 detached a live session, replayed hellos filled the
+session table, Detach set no Linger, and OnData could run out of order
+across a reconnect.
+
+- **The wire does not change.** Prologue `dun-tunnel-v1`, the same
+  suite, frames and resume JSON. `internal/tunnel/vectors_test.go` checks
+  securelink against `desk/src/relay/vectors.json`, and
+  `flynn_test.go` runs the old flynn handshake against securelink both
+  ways and resumes sessions across the two. flynn/noise stays a
+  test-only dependency for that and for `internal/pairing`'s vector
+  generator.
+- **dun keeps** the stream mux, `tunnel.Client` and `tunnel.Server` (thin
+  over `ResumeClient` and `ResumeServer`), so hostlink and the desk are
+  unchanged.
+- **Every attach starts with an ack frame**, on both sides, the desk
+  included: it is what proves a resuming transport to a host that still
+  holds a half-open old one.
+- **`ServeAs` refuses another member inside the handshake**, as before:
+  `ResumeServer.ServeWith(ctx, c, securelink.OnlyKey(want))` adds a
+  per-connection check to the server's Verifier, so another key gets
+  nothing back and no session.
+- **securelink's Session.Close is abortive**; only its `Stream`'s Close
+  flushes, and dun's mux does not use that. Nothing in dun closes a
+  tunnel session expecting a flush (a removal or a shutdown ends it).
+- **The host-agent link (dun-agent) uses a plain `Transport`**, not a
+  `Session`: its drops must be seen (securelink's package doc).
+- **Landed 2026-12-18** (wip/tunnel-securelink rebased onto dev): on the
+  agentkit dun already pins (v0.53.0, which has `ServeWith` and
+  `OnlyKey`), with no `replace`. dev's tunnel changes since are kept:
+  `DefaultLinger` (15 min) is the ResumeServer's Linger when the Server
+  sets none, `HandshakeTimeout` is a const, and the package exports no
+  error vars (statelint: callers use `securelink.ErrClosed` and
+  `ErrProtocol`). The resend bound is securelink's `MaxUnacked` (a const;
+  the per-Session knob dev added for its test is gone, and
+  `TestUnackedBound` fills the real bound).
+
+## The dund relay is internal/dundrelay, apart from dun-acp's relay (2026-12-18)
+
+aw4 recorded a dund-to-dund relay (the "Relay (planned)" bridge of
+docs/multi-host.md; decisions "Relay: a seam only" above) as landed on
+2026-12-11, but its commits never reached origin (aw4
+i_1m9b9ehyx657zwh5fg1jx3; branch aw4-clone-unlanded). They put it in
+`internal/relay` and its design in a new docs/relay.md, both of which
+dun-acp's relay (mailboxes, pairing, invites, users) has since taken.
+
+- **Its own package**, `internal/dundrelay`, and its own section,
+  docs/multi-host.md "Relay". The two relays share nothing but the word:
+  dun-acp's carries the desk's tunnels to hosts; this one carries sealed
+  dund links with the hub's fwd.* framing.
+- **Metrics named `dund_relay_*`**, apart from dun-acp's `dun_relay_*`.
+- **The relay is a library until something runs it**: no `dun relay`
+  command yet.
+- **Not salvaged:** the doc-parsing test (TestRelayPhase1Docs) and its
+  twin in the relay test, which failed when a heading moved; and the
+  TOTP hand-off over a dund link (b5c7f59e), a seam no dund uses: dund
+  holds no TOTP secret, and the hand-off docs/relay.md's Phase 2 asks for
+  is between dun-acp hosts of a system, which link through dun-acp's
+  relay, not dundpeer.

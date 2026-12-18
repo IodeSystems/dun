@@ -3,7 +3,7 @@
 // system, issues a pairing code through the Go relay; the Go host claims it
 // (CPace between @noble/curves and filippo.io/cpace), checks the desk's
 // signed entries and TOTP code, and goes on the relay; then the desk opens
-// a Noise tunnel to it (WebCrypto against flynn/noise), calls its gateway
+// a Noise tunnel to it (WebCrypto against agentkit/securelink), calls its gateway
 // over HTTP and a WebSocket, drops the connection and resumes. Skipped
 // when no go toolchain is found.
 

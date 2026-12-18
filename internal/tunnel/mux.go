@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+
+	"github.com/iodesystems/agentkit/securelink"
 )
 
 // Streams over a session carry the desk's calls to its gateway: an HTTP
@@ -134,7 +136,7 @@ func muxFrame(op byte, id uint32, flags byte, body []byte) []byte {
 // it sends from another goroutine.
 func (m *Mux) onData(p []byte) {
 	if len(p) < muxHeader {
-		go m.S.Close(ErrProtocol)
+		go m.S.Close(securelink.ErrProtocol)
 		return
 	}
 	op, id, flags, body := p[0], binary.BigEndian.Uint32(p[1:]), p[5], p[muxHeader:]
@@ -193,7 +195,7 @@ func (m *Mux) onData(p []byte) {
 		st.gone = true
 	default:
 		m.mu.Unlock()
-		go m.S.Close(ErrProtocol)
+		go m.S.Close(securelink.ErrProtocol)
 		return
 	}
 	select {
@@ -222,7 +224,7 @@ func (m *Mux) OpenStream(o OpenMsg) (*Stream, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return nil, ErrClosed
+		return nil, securelink.ErrClosed
 	}
 	if len(m.streams) >= MaxStreams {
 		m.mu.Unlock()

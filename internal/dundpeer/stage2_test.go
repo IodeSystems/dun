@@ -703,9 +703,11 @@ func TestCandidatesFromInterfaces(t *testing.T) {
 }
 
 func TestRelayIsASeam(t *testing.T) {
+	// The seam is filled (docs/multi-host.md "Relay"): a relay candidate dials like a
+	// hub — through the linked relay c.Via — so it needs that link first.
 	a := newDund(t, "anvil")
-	_, err := a.m.transports[KindRelay].Dial(context.Background(), Candidate{Kind: KindRelay, Addr: "https://relay.example"}, a.m.id.Pub())
-	if !errors.Is(err, ErrRelayPlanned) {
+	_, err := a.m.transports[KindRelay].Dial(context.Background(), Candidate{Kind: KindRelay, Addr: "https://relay.example", Via: "somesuchkey"}, a.m.id.Pub())
+	if err == nil || !strings.Contains(err.Error(), "not linked") {
 		t.Fatal(err)
 	}
 }

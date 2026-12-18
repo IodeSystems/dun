@@ -74,6 +74,39 @@ full-length secret instead and skips the guessing question.
 The device list shows each device's last use; revoking one drops its key
 and its open tunnels.
 
+**The channel is agentkit's `securelink`** (since 2026-12-12; before, it
+was `internal/tunnel`'s own code on flynn/noise). It is the same wire byte
+for byte: the handshake, the transport, the session frames and the resume
+hello and welcome in the Noise payloads, with the prologue
+`dun-tunnel-v1`; `vectors.json` and a live flynn-against-securelink test
+in `internal/tunnel` show it. dun keeps the stream mux (`mux.go`) and the
+device's and host's sides (`tunnel.Client`, `tunnel.Server`). The move
+fixed four defects in the old session code (aw4 i_1m9q69nxy75j9jefkgsxg7):
+
+- A replayed first handshake message (Noise IK's msg1 has no freshness
+  from the host) naming a live session detached that session's
+  transport: anyone on the path could cut a device off. A resume now
+  replaces a live transport only once the new one sends a valid frame
+  under its keys.
+- Replayed new-session hellos each made a session and could fill the
+  host's table. A key now keeps at most one session that has not yet
+  proven itself, and one unproven for 30 s is closed.
+- A session detached for a newer transport that never came had no Linger
+  timer and stayed forever.
+- Across a reconnect the new transport's reader could deliver while the
+  old one was still inside OnData; payloads are now delivered one at a
+  time, in order.
+
+Since a resume onto a half-open session waits for the device's first
+valid frame, both sides send an ack frame (type 2, seq 0, ack = what they
+have received) first on every attach, and the desk's `session.ts` does too.
+
+The host-agent link (dun-agent, to a cloud box's isolation host) will use
+a plain securelink `Transport` under agentkit's `isolation.RemoteHost`,
+not a `Session`: a drop there must be visible, so the host agent's
+orphan timer decides the box's fate and a client never re-attaches to a
+half-run job.
+
 ## The shortest path: local first, the relay last
 
 Carl 2026-12-11: "If a host agent is available locally, it doesn't go
@@ -1511,6 +1544,16 @@ manifest and the archive came from the same place. What a person running
 itself, the same trust as for the app's page ("Where the desk's code comes
 from"); from the script on, only dun's key.
 
+dun's own installer, `site/install.sh` (dun.iodesystems.com/install.sh,
+which installs `dun`), makes the same check with the same shell functions
+(minisign, else openssl) before the dun archive's size and sha256; its key
+is release/minisign.pub's, pinned in the script, as the site is static.
+`internal/relay`'s TestSiteInstallScript* tests keep the pinned key equal
+to release/minisign.pub and the two scripts' checks identical, and run the
+site script's refusals (another key, tampered, unsigned, another product's
+comment, a swapped archive). Before 2026-12-18 it checked only the sha256
+from an unsigned manifest (salvaged from aw4-clone-unlanded f11d6df4).
+
 **The desk shows its release.** `/agents` and `/hosts` carry each host's
 `version` and `release`; the hosts window shows `dun-acp v0.20.0` beside
 the transport, or `… · development build`. The hostless app reads its
@@ -2050,7 +2093,8 @@ Libraries:
 
 | Library | Version | Used for |
 | --- | --- | --- |
-| github.com/flynn/noise | v1.1.0 | Go: Noise_IK_25519_AESGCM_SHA256 |
+| github.com/iodesystems/agentkit/securelink | (agentkit) | Go: Noise_IK_25519_AESGCM_SHA256, the session and its resume, on the standard library |
+| github.com/flynn/noise | v1.1.0 | Go tests only: made `vectors.json`; the cross-test against securelink |
 | filippo.io/cpace | v0.0.0-20210101143347-24d601e2e469 | Go: CPace |
 | github.com/gtank/ristretto255 | v0.1.2 | Go: the group under CPace |
 | github.com/gorilla/websocket | v1.5.3 | Go: WebSockets |
@@ -2206,7 +2250,7 @@ calls, and resumes after a drop.
 **Not achieved in phase 1:**
 
 - Key zeroing is best effort. Go zeroes the keys and secrets it holds
-  where it can, but flynn/noise keeps its cipher state internally. The
+  where it can, but securelink keeps its cipher state internally. The
   browser relies on non-extractable CryptoKeys. Where WebCrypto lacks
   Ed25519 or X25519 it falls back to @noble/curves with raw keys, and
   the app says so.

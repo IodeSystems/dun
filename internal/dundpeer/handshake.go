@@ -353,6 +353,11 @@ func (m *Manager) acceptHS(c Conn, host, addr string, expect ed25519.PublicKey) 
 	if expect != nil && !dPub.Equal(expect) {
 		return nil, errors.New("hs.open: not the key the hub said the stream is from")
 	}
+	if m.gate != nil { // the relay's invite gate: refused here, before any framing
+		if err := m.gate.Admit(addr, dPub); err != nil {
+			return nil, err
+		}
+	}
 	self := m.self()
 	if dPub.Equal(self.Pub()) {
 		return nil, errors.New("that is this dund")
