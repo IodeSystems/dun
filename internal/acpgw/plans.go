@@ -388,6 +388,7 @@ func (s *Server) answerKept(w http.ResponseWriter, r *http.Request, b proto.Plan
 			http.Error(w, err.Error(), code)
 			return
 		}
+		s.syncProposals() // a proposal answered here is withdrawn from the clients
 		writeJSON(w, http.StatusOK, map[string]any{"sent": got.Sent})
 		return
 	}

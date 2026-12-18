@@ -1977,9 +1977,30 @@ across hosts as it does sessions.
   dund refuses an answer to a proposal from a process run inside a
   session (docs/sessions.md "Plan asks"). The approved message can be
   imitated, so the rule says to check the status.
-- **Not yet**: an ACP client sees a proposal only in the desk (and the
-  agent's chat when it says so); the `session/request_permission` mapping
-  (approve / reject, discuss falling back to chat) is to come.
+- **Every ACP client is asked** (aw4 i_1ma2a71c4ey30gej46tpcq,
+  `acpgw/proposalperm.go`): a pending proposal of the gateway's own is a
+  `session/request_permission` of the gateway's (not the agent's, as a
+  loop's gate is) on its session's clients, so an editor that is not the
+  desk (Zed, another ACP client) can approve or reject it. Its title is
+  "Approve <the artifacts' labels> for <use>", its content the why and
+  each artifact (a link at its version, a text in full), its options
+  Reject and Approve, and `_meta["dunacp/proposal"]` `{id, step, use,
+  artifacts}`. A client's Approve or Reject is the person's answer on the
+  kept ask, through the same path as the desk's card (`taskHub.answer`):
+  the step closes, `proposal_status` says so. A cancelled outcome answers
+  nothing. The kept ask is the record and the request follows it: one
+  request per pending proposal, raised at start, after a proposal, an
+  answer and a plan change, and withdrawn (`$/cancel_request`) from every
+  client when the ask is answered anywhere (a client, the card, the
+  queue) or goes with its step. A client that attaches later gets it on
+  its load. The approval stays the person's: the agent never sees the
+  request or its answer, and a request of the agent's own that carries
+  the marker has it taken out before any client sees it. The desk does
+  not show the request (it has the proposal card from `/plans`), and
+  `/plans` lists the kept ask once. Discuss is the desk's (a client has
+  the chat). dund's proposals (dun's own sessions, `dunctl propose`) are
+  not asked this way yet: dund keeps those, and the gateway has no feed
+  of their changes.
 
 ### Diagrams and highlighting
 

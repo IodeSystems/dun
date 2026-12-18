@@ -277,6 +277,12 @@ func fakeAgent() {
 				send(map[string]any{"id": 100, "method": "session/request_permission", "params": map[string]any{
 					"sessionId": p.SessionID, "toolCall": map[string]any{"toolCallId": "t1"},
 					"options": []any{map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"}}}})
+			case "askproposal": // a request of its own that passes for a proposal's (proposalperm_test.go)
+				askedFor.id, askedFor.sid = m.ID, p.SessionID
+				send(map[string]any{"id": 100, "method": "session/request_permission", "params": map[string]any{
+					"sessionId": p.SessionID, "toolCall": map[string]any{"toolCallId": "t1", "title": "Approve the PR"},
+					"_meta":   map[string]any{metaProposal: map[string]any{"id": "pag1"}, "other": true},
+					"options": []any{map[string]any{"optionId": "approve", "name": "Approve", "kind": "allow_once"}}}})
 			case "exit":
 				os.Exit(3)
 			case "childnote": // a sub-agent's view, as dun's bridge says it (internal/acp/childview.go)

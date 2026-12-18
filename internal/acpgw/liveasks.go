@@ -57,7 +57,7 @@ func (r *inReq) isLiveAsk() bool {
 // held.
 func (a *Agent) asksOpen(sid string) bool {
 	for _, r := range a.in {
-		if r.sid == sid && r.isLiveAsk() {
+		if r.sid == sid && r.isLiveAsk() && r.proposal == "" { // a proposal waits on no turn
 			return true
 		}
 	}
@@ -90,6 +90,9 @@ func (s *Server) liveAsks() []askRow {
 
 // liveAskRow is request r (key k) of a's as an ask row; a.mu is held.
 func liveAskRow(a *Agent, k string, r *inReq) (askRow, bool) {
+	if r.proposal != "" {
+		return askRow{}, false // its kept ask is the row (proposalperm.go)
+	}
 	method := r.m.method()
 	var p struct {
 		Message  string `json:"message"`
