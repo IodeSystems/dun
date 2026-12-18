@@ -63,6 +63,41 @@ as withdrawn.
 - Order: what blocks the most work first, then the oldest; a plan's asks
   together, so related decisions come in a row.
 
+## The ownership chain: each hop decides for itself (Carl 2026-12-18)
+
+Carl: "We need some sort of ownership chain to notify the parent of the
+resolution", then "a->b->c (c done, b gets notified and b determines if it
+is also done or needs to change)".
+
+Every item (a proposal or an ask) carries its chain: the item, its owner,
+the step the owner was spawned for, that step's plan and its owner, then
+that owner's own step in the plan above, up to the root.
+
+    a  main agent: plan P, step 3 delegated
+    └ b  step 3's owner (it holds the item; you discuss it with b)
+        └ c  a discussion sub-agent, or a sub-step's owner
+
+The rules:
+
+- **Notice goes one hop, to the direct parent.** When c is done, b is told,
+  and only b: never a, and never a skipped level.
+- **The parent decides for itself.** b reads c's outcome and decides whether
+  its own step is now done too (then a is told, by the same rule), or needs
+  to change (b revises, re-asks or re-delegates, and a hears nothing yet).
+  dund never closes a parent's step for it.
+- **Resolution is a recorded fact.** The person's answer (approved v3,
+  rejected, picked A, withdrawn, with their words) is kept on the item by
+  dund. It is not left to an agent's later message. The owner is told it;
+  that the owner was told is what the chain guarantees.
+- **A missing link is skipped only in delivery.** If the one to tell is
+  gone (ended, cannot resume), its parent is told instead, with the item,
+  the briefing and the transcript of the one that is gone, and decides
+  for both levels. A resolved item is delivered this way by itself.
+  An unresolved item whose owner ended waits for the person, as under
+  "Stale asks".
+- **The desk shows the chain** on the item, one quiet line, each link
+  opening its chat: "held by sub-agent 4 · for step 3 of api · Write the parser".
+
 ## Stale asks: whoever owns the step answers
 
 The owner is the plan step, not a process. The process may be gone; the
