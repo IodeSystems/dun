@@ -3,7 +3,12 @@
 // name and title, status and timing, its whole input and output (any diff
 // unfolded), and the ACP updates that made it, folded. A call with a live
 // ask has the ask's card here, answerable; one that runs with none (an
-// ask_user whose question no desk holds) says so, with Stop turn. A
+// ask_user whose question no desk holds) says which state it is in and
+// offers the move: Ask again (dun still waits on it: its question raised
+// again), End call, or, for an agent that asks in its own interface, Stop
+// turn (Carl 2026-12-18). A call its turn left running, ended by the
+// bridge (internal/acp orphans.go), says so in its status. The header
+// links back to the window of the session (or sub-agent) that made it. A
 // running call can be ended alone (End call, when the agent offers
 // _dun/tool/end): the model reads an error result with the reason and the
 // turn goes on. A command reads one argument a line (argfmt.ts), other
@@ -12,7 +17,7 @@
 // output, Kill.
 
 import { useState, type ReactNode } from "react";
-import { sessionKey, setToolTitle } from "../hosts";
+import { sessionKey, sessionName, setToolTitle } from "../hosts";
 import * as store from "../store";
 import type { Ask, ToolCall } from "../session";
 import { FormCard } from "../forms/FormCard";
@@ -47,8 +52,33 @@ export const asksPerson = (t: Pick<ToolCall, "name" | "kind" | "rawInput">) => {
   return !!c && /^(\S*\/)?dunctl\s+ask(\s|$)/.test(c);
 };
 
-/** What the window says of a running ask with no question open. */
-export const NO_QUESTION = "No question is open for this call: the agent is not waiting on an answer from the desk.";
+/** What the window says of a running ask with no question open, by why: dun may still wait on it (Ask again); */
+export const NOT_ON_DESK = "This question is not open on the desk.";
+/** dun is not asking it (Ask again was refused, or this dun cannot ask again: End call ends it); */
+export const NO_QUESTION = "dun is not asking this question now.";
+/** the agent's process stopped (its session's window brings it back); */
+export const AGENT_GONE = "The agent's process stopped: opening its session starts it again, and the question comes back.";
+/** an agent that is not dun asks in its own interface. */
+export const OWN_UI = "This agent asks in its own interface: the desk cannot answer it.";
+
+/** Whether the bridge ended the call because its turn ended without it (internal/acp orphans.go: _meta.dun.ended "turn"). */
+export function endedWithTurn(t: Pick<ToolCall, "status" | "raw">): boolean {
+  if (isRunning(t)) return false;
+  const last = [...(t.raw ?? [])].reverse().find((u: any) => u?.status);
+  return (last as any)?._meta?.dun?.ended === "turn";
+}
+
+/** The quiet link back to the window of whoever made a call or a job: its session, or its sub-agent ("child N"). */
+export function MakerLink({ win, owner }: { win: ToolWinProps; owner?: string }) {
+  const s = store.useStore((x) => x.sessions[sessionKey(win.host, win.agent, win.sessionId)]);
+  const n = owner ? /^child (\d+)$/.exec(owner) : null;
+  const name = n ? `sub-agent ${n[1]}` : sessionName(s ?? { cwd: win.cwd });
+  return (
+    <button type="button" className="twMaker" title={`Open ${name}, which made this`} onClick={() => store.openMaker(win, owner)}>
+      {name}
+    </button>
+  );
+}
 
 /** Copies text; says so for a moment. */
 export function CopyText({ text, what }: { text: string; what: string }) {
@@ -98,6 +128,8 @@ function CallWin({ win }: { win: ToolWinProps }) {
   const [raw, setRaw] = useState(false);
   const [reason, setReason] = useState("");
   const [ending, setEnding] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [refused, setRefused] = useState("");
   if (!s || !t) return <div className="pane toolWin muted">This call is not in the session's log on this desk.</div>;
 
   // Its live ask: this desk's copy of the request, else the gateway's (Waiting on you).
@@ -107,11 +139,20 @@ function CallWin({ win }: { win: ToolWinProps }) {
 
   const cmd = commandOf(t);
   const bad = isFailed(t);
-  const stat = bad ? "✕ " + failText(t) : statusLabel(t.status);
+  const stat = endedWithTurn(t) ? "✕ turn ended" : bad ? "✕ " + failText(t) : statusLabel(t.status);
   const ms = t.started !== undefined ? (t.ended ?? (running ? Date.now() : undefined)) : undefined;
   const took = t.started !== undefined && ms !== undefined ? durText(ms - t.started) : "";
   const k = kindOf(t);
   const canEnd = running && !!store.toolEndOf(skey);
+  // Why a running ask has no question here, and the move.
+  const isDun = !!store.toolEndOf(skey) || !!store.askAgainOf(skey);
+  const noAsk = !running || live || !asksPerson(t) ? null : !s.connected || s.ended ? AGENT_GONE : !isDun ? OWN_UI : store.askAgainOf(skey) && !refused ? NOT_ON_DESK : refused || NO_QUESTION;
+  const again = async () => {
+    setAsking(true);
+    const why = await store.askAgain(skey, t.id);
+    setAsking(false);
+    if (why) setRefused(why);
+  };
   const end = async () => {
     setEnding(true);
     await store.endToolCall(skey, t.id, reason);
@@ -135,6 +176,7 @@ function CallWin({ win }: { win: ToolWinProps }) {
         <span className={"tkind " + k}>{kindLabel[k] ?? k}</span>
         {t.name && <span className="twName mono">{t.name}</span>}
         <span className="twTitle">{t.title}</span>
+        <MakerLink win={win} />
       </div>
       <div className="twMeta">
         <span className={"tstat " + (bad ? "failed" : t.status)}>{stat}</span>
@@ -144,13 +186,22 @@ function CallWin({ win }: { win: ToolWinProps }) {
 
       {mine && (mine.method === "elicitation/create" ? <FormCard key={mine.rid} ask={mine} agent={s.agent} where={`${s.agent} @ ${s.host}`} /> : <AskCard key={mine.rid} a={liveAskOf(s, mine)} ask={mine} chat />)}
       {theirs && <AskCard a={theirs} chat />}
-      {running && !live && asksPerson(t) && (
+      {noAsk && (
         <div className="twNoAsk">
-          <span>{NO_QUESTION}</span>
-          {s.working && !s.ended && (
-            <button type="button" className="twStop" title="Stop the turn" disabled={s.stopping} onClick={() => store.cancel(skey)}>
-              Stop turn
+          <span>{noAsk}</span>
+          {noAsk === NOT_ON_DESK ? (
+            <button type="button" className="primary twStop" disabled={asking} title="Ask it on the desk again: dun still waits on it" onClick={() => void again()}>
+              Ask again
             </button>
+          ) : (
+            noAsk !== AGENT_GONE &&
+            !canEnd &&
+            s.working &&
+            !s.ended && (
+              <button type="button" className="twStop" title="Stop the turn" disabled={s.stopping} onClick={() => store.cancel(skey)}>
+                Stop turn
+              </button>
+            )
           )}
         </div>
       )}

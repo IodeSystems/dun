@@ -1741,6 +1741,36 @@ export async function endToolCall(key: string, callId: string, reason: string): 
   }
 }
 
+/** The method that asks a call's open question again, when the session's agent offers it
+ *  (initialize's agentCapabilities._meta["dun/askAgain"]; docs/acp.md "Asking a call's question again"). */
+export function askAgainOf(key: string): string | null {
+  const s = state.sessions[key];
+  const m = s ? conn(s.host, s.agent).init?.agentCapabilities?._meta?.["dun/askAgain"] : null;
+  return typeof m?.method === "string" && m.method ? m.method : null;
+}
+
+/** Asks call callId's question again, when the agent still waits on it: null when it did, else why not. */
+export async function askAgain(key: string, callId: string): Promise<string | null> {
+  const s = state.sessions[key];
+  const method = askAgainOf(key);
+  if (!s || !method) return "The agent cannot ask it again.";
+  const c = conn(s.host, s.agent);
+  if (c.state !== "open") return "The agent is not connected.";
+  try {
+    await c.request(method, { sessionId: s.id, toolCallId: callId });
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
+/** Opens (or brings up) the window of whoever made a tool window's call or job: the session's, or its sub-agent's ("child N"). */
+export function openMaker(w: { host: string; agent: string; sessionId: string; cwd: string }, owner?: string) {
+  const n = owner && /^child (\d+)$/.exec(owner);
+  if (n) return openChild(w.host, w, Number(n[1]));
+  resumeSession(w.host, w.agent, w.sessionId, w.cwd, state.phone ? "tab" : "new");
+}
+
 /** Asks the owner session ownerKey's agent for a child's view, its end, or a message to it (internal/acp/childview.go). */
 export async function childRequest(ownerKey: string, method: "_dun/agent/view" | "_dun/agent/leave" | "_dun/agent/tell", n: number, text?: string): Promise<boolean> {
   const s = state.sessions[ownerKey];

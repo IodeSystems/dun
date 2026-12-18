@@ -448,8 +448,8 @@ func (s *session) elicit(ctx context.Context, stop context.CancelFunc, a *proto.
 	}
 	defer stop()
 	s.mu.Lock()
-	if s.perm == a.AskID {
-		s.perm, s.permStop = "", nil
+	if s.perm == a.AskID && s.permOf == a {
+		s.perm, s.permOf, s.permStop = "", nil, nil
 	}
 	s.mu.Unlock()
 	switch {

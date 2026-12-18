@@ -40,6 +40,9 @@ func agentMeta() sdk.Meta {
 	for k, v := range toolEndCaps { // toolend.go
 		m[k] = v
 	}
+	for k, v := range askAgainCaps { // askagain.go
+		m[k] = v
+	}
 	for k, v := range jobCaps { // jobctl.go
 		m[k] = v
 	}

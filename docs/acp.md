@@ -781,7 +781,46 @@ with none; a bash command's output so far follows it), which the model
 reads; its tool_call_update is the usual one, status `failed` with that
 text. The turn goes on: the model takes the result and continues. A second
 end, or one for a call that ended, is refused and changes nothing. A
+call the engine does not run but its conversation holds with no result
+(an orphan of an engine that restarted) is ended while no turn runs: the
+result is recorded for the model's next turn, and its tool_call_update
+comes the same way (docs/sessions.md "Ending one tool call"). A
 sub-agent's hosted session takes no `tool-end` yet.
+
+### Asking a call's question again (`_dun/ask/again`)
+
+Ask again (Carl 2026-12-18): the desk shows a call that asks the person
+running with no question it can answer (its form lost on the way: a desk
+that dropped it, a question parked as text after a cancel, a gateway that
+restarted while the engine kept waiting). Advertised in initialize's
+`agentCapabilities._meta["dun/askAgain"] = {"method": "_dun/ask/again"}`.
+
+    → _dun/ask/again {sessionId, toolCallId}
+    ← {asked: true}   or an error: dun is not asking that call's question now
+
+When the engine still waits on that call's question (the bridge keeps the
+last one asked, until it is answered or its turn ends), it is raised
+again as a new form or permission request with the same ask id, so its
+answer is the one the engine waits for; a form still out for it is
+withdrawn first. Otherwise the error says End call ends the call.
+
+### Calls left running (2026-12-18)
+
+A call whose end never comes would stay running in the editor for good:
+its engine stopped (a restart, a kill, an upgrade) and the next one did not
+ask it again, or the bridge is new (a woken process) and the history it
+loads holds a call with no result. Carl's desk showed an ask_user running
+with no question open. The bridge keeps the calls it told started and not
+ended (and a snapshot's tool_calls with no tool_result); when the turn is
+over (a `done` that is not `suspended`, the engine idle with no question
+open, a Stop with no turn to end) each is sent as a `tool_call_update`,
+status `failed`, text "Not running: its turn ended before the call
+returned …", `_meta.dun.ended: "turn"` (internal/acp `orphans.go`). A
+question a restart suspended is not: the next engine asks it again in the
+same call, and its `tool_call` starts it again. The engine's conversation
+still holds the call with no result: its next turn heals it (and tells
+its end), and End call ends it before then. The gateway lets this update
+through a woken session's load, whose replay it otherwise drops.
 
 ### session/cancel
 

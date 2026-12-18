@@ -451,11 +451,28 @@ func askCall(args string) ([]string, bool) {
 // need no change. ok false (the call stays bash) for a call that is not
 // plain `dunctl ask`, that asks nothing (help, a parse error, a question
 // checkAsk refuses, no one to ask), or a child's.
+//
+// A main agent's ask in a session with a plan is refused (rootPlanned),
+// and so is one whose briefing is short (CheckBrief): those stay bash too,
+// as history tells them (askRefused), so no ask_user row shows for a
+// question no one was asked.
 func (h *Harness) askClient(tool, rawArgs string) (map[string]any, bool) {
 	if h.isChild() || h.askFunc() == nil || h.autoRound() {
 		return nil, false
 	}
-	return askArgs(tool, rawArgs)
+	args, ok := askArgs(tool, rawArgs)
+	if !ok || h.rootPlanned() { // after askArgs: rootPlanned reads the plan
+		return nil, false
+	}
+	words, _ := askCall(rawArgs)
+	_, params, _, _, _ := ctl.Parse(words)
+	raw, _ := json.Marshal(params)
+	var p askParams
+	_ = json.Unmarshal(raw, &p)
+	if plansvc.CheckBrief(p.Options, p.Multi, p.brief()) != "" {
+		return nil, false
+	}
+	return args, true
 }
 
 // askArgs is askClient's reading of the call alone, for a history read

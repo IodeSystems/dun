@@ -1334,9 +1334,29 @@ whole (`session.ts` `ToolPart`: text, diff, terminal) and the agent's
   - A call with a live ask has the ask's card, answerable there (this
     desk's copy, else the gateway's from Waiting on you). A running
     `ask_user`, or a bash call that is a lone `dunctl ask` (a reload's log
-    names it bash), with none says "No question is open for this call:
-    the agent is not waiting on an answer from the desk." and offers Stop
-    turn.
+    names it bash), with none says which state it is in, with its move
+    (Carl 2026-12-18, the ask_user "Asking approval to merge proto#2283"
+    shown running with no question):
+    - dun may still wait on it: "This question is not open on the desk."
+      and **Ask again** on its right (`_dun/ask/again`, docs/acp.md: the
+      engine's open question raised again, same ask id); End call below.
+      Refused, the line says why ("dun is not asking this call's question
+      now: End call ends it");
+    - the agent's process stopped: "The agent's process stopped: opening
+      its session starts it again, and the question comes back.";
+    - an agent that is not dun (no `dun/toolEnd`, no `dun/askAgain`):
+      "This agent asks in its own interface: the desk cannot answer it."
+      and Stop turn;
+    - an older dun with End call and no Ask again: "dun is not asking
+      this question now." (End call ends it).
+  - A call the bridge ended because its turn ended without it
+    (`_meta.dun.ended: "turn"`, docs/acp.md "Calls left running") reads
+    "✕ turn ended", its text saying the agent reads it as failed at its
+    next turn.
+  - The header ends with a quiet link back to whoever made the call: the
+    session's name (its window opened or brought up), or "sub-agent N"
+    for a sub-agent's job (`MakerLink`, `store.openMaker`); a job's
+    window has it too.
 - Tests: `diff.test.ts`, `toolcard.test.ts`, `toolwin.test.tsx`; the fake agent's `tools`
   prompt (a command with 30 lines of output, an edit) checked in headless
   Chrome at both sizes, including the cards' height (a flex log had

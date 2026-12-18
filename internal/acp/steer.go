@@ -80,6 +80,9 @@ func (a *Agent) HandleExtensionMethod(ctx context.Context, method string, params
 	if method == methodToolEnd {
 		return a.toolEnd(ctx, params) // toolend.go
 	}
+	if method == methodAskAgain {
+		return a.askAgain(params) // askagain.go
+	}
 	if method == methodStopAll {
 		return a.stopAll(ctx, params) // stopall.go
 	}

@@ -423,6 +423,7 @@ func (h *Harness) healOrphans(ctx context.Context, result func(name string) stri
 		if silent {
 			e.Content = content
 			h.store.appendSilent(e)
+			h.tellOrphanEnd(o, content)
 			continue
 		}
 		if i == len(orphans)-1 {
@@ -430,6 +431,31 @@ func (h *Harness) healOrphans(ctx context.Context, result func(name string) stri
 		}
 		e.Content = content
 		h.store.publish(e)
+		h.tellOrphanEnd(o, content)
 	}
 	return len(orphans)
+}
+
+// tellOrphanEnd tells the clients that call o, answered by a heal with
+// result, has ended. A client saw it start in the engine that ran it; the
+// engine that heals it never dispatched it, so before 2026-12-18 no end
+// came, and the desk showed the call running for good: an ask_user
+// ("Asking approval to merge …") whose window said no question was open,
+// after a restart that did not ask it again (Carl). As the clients were
+// told it: a lone dunctl ask is ask_user (askClient).
+func (h *Harness) tellOrphanEnd(o agent.Entry, result string) {
+	end := h.cfg.OnToolEnd
+	if end == nil {
+		return
+	}
+	raw, _ := splitShow(o.Content)
+	var args map[string]any
+	_ = json.Unmarshal([]byte(raw), &args)
+	tool := clientToolName(o.ToolName, args, h.planPath())
+	if !h.isChild() {
+		if _, ok := askArgs(o.ToolName, raw); ok {
+			tool = "ask_user"
+		}
+	}
+	end(ToolEnd{CallID: o.ToolCallID, Tool: tool, Result: result, IsError: true})
 }

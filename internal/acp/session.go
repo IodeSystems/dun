@@ -60,9 +60,14 @@ type session struct {
 	lastAsk   string // the ask id handled last (ask and turn_state both carry it)
 	// askSeq counts the questions asked since the person's last prompt:
 	// the form says "question 2" (elicit.go askMeta).
-	askSeq   int
-	askCall  string // that ask's call id: its result in the history closes it
-	perm     string // the ask id a permission request is open for
+	askSeq  int
+	askCall string // that ask's call id: its result in the history closes it
+	// calls are the calls the editor was told started and not ended
+	// (orphans.go).
+	calls    map[string]bool
+	perm     string     // the ask id a permission request is open for
+	open     *proto.Ask // the question the engine waits on now (askagain.go)
+	permOf   *proto.Ask // the ask it was raised from: a re-raise (askagain.go) is another
 	permStop context.CancelFunc
 	seq      uint64 // the last event seen, to resubscribe after
 	epoch    string
@@ -541,11 +546,13 @@ func (s *session) handle(ev proto.Event) {
 	case *proto.ToolCall:
 		s.noteSpawn(p.Tool, p.CallID, p.Agent, p.TitleForUser) // childview.go
 		if p.CallID != "" {
+			s.callStarted(p.CallID)
 			s.update(startCall(p, s.cwd))
 		}
 	case *proto.ToolResult:
 		s.noteSpawned(p.CallID, p.Agent)
 		if p.CallID != "" {
+			s.callEnded(p.CallID)
 			s.update(endCall(p))
 		}
 	case *proto.Plan:
@@ -732,7 +739,8 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 	}
 	replay := first && s.replay
 	s.mu.Unlock()
-	s.noteSpawns(sn.Items) // childview.go
+	s.noteSpawns(sn.Items)       // childview.go
+	s.noteHistoryCalls(sn.Items) // orphans.go
 	if replay {
 		for _, u := range replayItems(sn.Items, s.cwd) {
 			s.update(u)
@@ -785,6 +793,9 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 	s.onJobs(ownJobs, childJobs) // jobs.go
 	if first {
 		close(s.ready)
+		if turn != nil {
+			s.onIdle(turn) // idle with no question: its settle ends the calls left running (orphans.go)
+		}
 		return
 	}
 	go s.sendOffer() // the engine may be a new one, which has none

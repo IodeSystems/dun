@@ -222,7 +222,13 @@ everything it started (a background job it already became is not this
 call: `/jobs kill`); a `dunctl ask` or a file-access question is withdrawn;
 an MCP request is cancelled; a sub-agent the call started is stopped. An
 ended call is not replayed after a restart. A call that already ended is
-refused, harmlessly.
+refused, harmlessly. An orphan, a call the conversation holds with no
+result that this engine does not run (the last engine ran it, and a
+restart neither asked it again nor healed it yet), is ended too while no
+turn runs (2026-12-18): its result is the same text, read at the model's
+next turn, a question kept for a replay is dropped, and the clients are
+told it ended (`endOrphan`). While a turn runs it is refused: that round
+may yet dispatch it.
 
 ## MCP servers
 
@@ -895,7 +901,15 @@ Two paths, one behaviour while dun runs:
   any held question (`QuestionPending`): it does not hold the upgrade. An
   interrupt cancels it (the call's result says the user interrupted it).
   Clients are told the call as `ask_user` (`askClient`, events and
-  history), so no bash row shows beside the question; a refused ask stays bash.
+  history), so no bash row shows beside the question; a refused ask stays bash,
+  live as in history: one with no one to ask, a main agent's in a session
+  with a plan (the root rule), and one whose briefing is short (2026-12-18:
+  these were told live as an ask_user that ended at once with the refusal).
+  When the next engine does not ask it again (a message came first, or the
+  question was not kept), the heal that answers it ("cut off by a
+  restart") is told to the clients as the call's end, failed
+  (`tellOrphanEnd`, any healed call): before 2026-12-18 it was not, and
+  the desk showed the ask running for good with no question open (Carl).
 - Any other form (`dunctl ask … && x`, inside a script) runs the binary,
   which calls the socket's `ask`: the same question, but not replayable.
   A stop while it waits ends it: dunctl exits 1 with "the ask was lost …

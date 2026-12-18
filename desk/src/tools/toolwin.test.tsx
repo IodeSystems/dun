@@ -3,7 +3,8 @@
 // "Tool calls"): opened from its line, it shows the call's name, title,
 // status, whole input and output, its ACP updates folded; a live ask on the
 // call is its card, answerable there; a running ask_user with no question
-// open says so, with Stop turn. A question for a session the desk does not
+// open says which state it is in and offers the move (Ask again, End call,
+// Stop turn); the header links back to the session that made it. A question for a session the desk does not
 // hold is left open, not refused (the stuck ask_user, Carl 2026-12-17).
 
 import { act } from "react";
@@ -13,7 +14,7 @@ import { applyUpdate, newSession, type Session } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
 import { ToolRun } from "./ToolRun";
-import { asksPerson, NO_QUESTION, ToolWin } from "./ToolWin";
+import { AGENT_GONE, asksPerson, NO_QUESTION, NOT_ON_DESK, OWN_UI, ToolWin } from "./ToolWin";
 import { commandLines, commandShown, exitTrailer, shellWords } from "./argfmt";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -116,11 +117,11 @@ describe("the tool window", () => {
     expect(answers).toEqual([{ action: "accept", content: { answer: "a" } }]);
   });
 
-  it("says plainly when a running ask_user has no question open, and offers Stop turn", () => {
+  it("says an agent that is not dun asks in its own interface, and offers Stop turn", () => {
     const s = session((x) => ({ ...askCall(x), working: true }));
     act(() => root.render(<ToolWin win={win(s)} />));
     const line = host.querySelector(".twNoAsk")!;
-    expect(line.textContent).toContain(NO_QUESTION);
+    expect(line.textContent).toContain(OWN_UI);
     const stop = [...line.querySelectorAll("button")].find((b) => b.textContent === "Stop turn")!;
     act(() => stop.click());
     expect(sent).toEqual([["session/cancel", { sessionId: "s1", _meta: { "dun/stopTurn": true } }]]);
@@ -287,10 +288,101 @@ describe("a lone dunctl ask, named exec after a reload", () => {
     expect(asksPerson({ name: "exec", kind: "execute", rawInput: { command: "dunctl plan show" } })).toBe(false);
     expect(asksPerson({ name: "exec", kind: "execute", rawInput: { command: "echo dunctl ask" } })).toBe(false);
   });
-  it("says no question is open, with Stop turn", () => {
+  it("from an agent without dun's call controls, says it asks in its own interface", () => {
+    store.setConnForTest("box", "fake", { state: "open", init: { agentCapabilities: { _meta: { "dun/stopTurn": true, "dun/toolEnd": null } } }, request: async () => ({}), notify: () => {} } as any);
     const s = session((x) => ({ ...applyUpdate(x, { sessionUpdate: "tool_call", toolCallId: "c1", title: "bash: dunctl ask", name: "exec", kind: "execute", status: "in_progress", rawInput: { command: CARL } }), working: true }));
     act(() => root.render(<ToolWin win={win(s)} />));
-    expect(host.querySelector(".twNoAsk")!.textContent).toContain(NO_QUESTION);
+    expect(host.querySelector(".twNoAsk")!.textContent).toContain(OWN_UI);
     expect([...host.querySelectorAll(".twNoAsk button")].some((b) => b.textContent === "Stop turn")).toBe(true);
+  });
+});
+
+describe("a running ask with no question on the desk (Carl 2026-12-18)", () => {
+  const dun = (reqs: [string, any][], refuse = "") =>
+    store.setConnForTest("box", "fake", {
+      state: "open",
+      init: { agentCapabilities: { _meta: { "dun/toolEnd": { method: "_dun/tool/end" }, "dun/askAgain": { method: "_dun/ask/again" } } } },
+      request: async (m: string, p: any) => {
+        reqs.push([m, p]);
+        if (refuse) throw new Error(refuse);
+        return { asked: true };
+      },
+      notify: () => {},
+    } as any);
+  const btn = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name);
+
+  it("offers Ask again, primary on the right, and asks it through the agent", async () => {
+    const reqs: [string, any][] = [];
+    dun(reqs);
+    const s = session((x) => ({ ...askCall(x), working: true }));
+    act(() => root.render(<ToolWin win={win(s)} />));
+    const line = host.querySelector(".twNoAsk")!;
+    expect(line.textContent).toContain(NOT_ON_DESK);
+    const again = btn("Ask again")!;
+    expect(again.classList.contains("primary")).toBe(true);
+    expect(line.querySelector("span")!.compareDocumentPosition(again) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(btn("Stop turn")).toBeUndefined(); // End call is the other move
+    expect(btn("End call")).toBeTruthy();
+    await act(async () => again.click());
+    expect(reqs).toEqual([["_dun/ask/again", { sessionId: "s1", toolCallId: "c1" }]]);
+  });
+
+  it("says why when dun is not asking it, and leaves End call", async () => {
+    dun([], "dun is not asking this call's question now: End call ends it");
+    const s = session((x) => ({ ...askCall(x), working: true }));
+    act(() => root.render(<ToolWin win={win(s)} />));
+    await act(async () => btn("Ask again")!.click());
+    expect(host.querySelector(".twNoAsk")!.textContent).toBe("dun is not asking this call's question now: End call ends it");
+    expect(btn("Ask again")).toBeUndefined();
+    expect(btn("End call")).toBeTruthy();
+    expect(NO_QUESTION).toMatch(/^dun is not asking/);
+  });
+
+  it("says the agent's process stopped when it did", () => {
+    dun([]);
+    const s = session((x) => ({ ...askCall(x), connected: false }));
+    act(() => root.render(<ToolWin win={win(s)} />));
+    expect(host.querySelector(".twNoAsk")!.textContent).toBe(AGENT_GONE);
+    expect(btn("Ask again")).toBeUndefined();
+  });
+
+  it("a call the bridge ended with its turn says so in its status, and asks nothing", () => {
+    dun([]);
+    const s = session((x) =>
+      applyUpdate(askCall(x), {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "c1",
+        status: "failed",
+        content: [{ type: "content", content: { type: "text", text: "Not running: its turn ended before the call returned." } }],
+        _meta: { dun: { ended: "turn" } },
+      }),
+    );
+    act(() => root.render(<ToolWin win={win(s)} />));
+    expect(host.querySelector(".twMeta .tstat")!.textContent).toBe("✕ turn ended");
+    expect(host.querySelector(".twNoAsk")).toBeNull();
+    expect(btn("End call")).toBeUndefined();
+  });
+});
+
+describe("the way back to who made it", () => {
+  it("opens the session's window from the header, quiet", () => {
+    const s = session((x) => ({ ...askCall(x), title: "merge train" }));
+    act(() => root.render(<ToolWin win={win(s)} />));
+    const link = host.querySelector<HTMLButtonElement>(".twHead .twMaker")!;
+    expect(link.textContent).toBe("merge train");
+    act(() => link.click());
+    const w = Object.values(store.get().wins).find((x: any) => x.kind === "session") as any;
+    expect(w && w.sessionId).toBe("s1");
+    expect(wm.leafOf(store.get().layout, w.id)).toBeTruthy();
+  });
+
+  it("a sub-agent's job opens the sub-agent's window", () => {
+    const s = session((x) => ({ ...x, jobs: [{ id: 4, cmd: "make", state: "running", started: new Date().toISOString(), owner: "child 2" }] }));
+    act(() => root.render(<ToolWin win={{ ...win(s), call: "job:child 2:4", job: { id: 4, owner: "child 2" } }} />));
+    const link = host.querySelector<HTMLButtonElement>(".twHead .twMaker")!;
+    expect(link.textContent).toBe("sub-agent 2");
+    act(() => link.click());
+    const w = Object.values(store.get().wins).find((x: any) => x.kind === "agent") as any;
+    expect(w && w.child).toBe(2);
   });
 });
