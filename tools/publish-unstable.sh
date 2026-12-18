@@ -73,9 +73,17 @@ echo "published $version ($sha) to the $tag prerelease: https://github.com/$repo
 # clients take only a "channel": "beta" manifest whose versions are
 # vX.Y.Z-beta.N and whose archives sit beside it, so the old manifest names
 # the same archives (same bytes: same sha256 and size), uploaded to the
-# beta release, at the same run's -beta.N (vX.Y.Z-dev.N.g<sha> →
-# vX.Y.Z-beta.N.g<sha>; the binary inside says -dev.N, which sorts above
-# every -beta.N of its X.Y.Z). Drop this after v0.27.0 has been out a while.
+# beta release, at the same run's -beta.N of the same X.Y.Z
+# (vX.Y.Z-dev.N.g<sha> and vX.Y.Z-rc.M.dev.N.g<sha> → vX.Y.Z-beta.N.g<sha>:
+# the old code's IsBeta takes only a pre-release that begins "beta"; the
+# binary inside says -dev.N or -rc.M.dev.N, both above every -beta.N of its
+# X.Y.Z, so once installed it never sees the old manifest as newer). RUN
+# only grows, so every old -beta.N client sees the next as newer. An rc
+# (v0.26.0-rc.1) on the old "beta" cannot take it: below rc.1 by semver,
+# its downgrade refusal stands, and no -beta.N of v0.26.0 is above rc.1 (one
+# of v0.26.1 would be, but its beta_version becomes the new code's unstable
+# replay floor and would hold every client below the v0.26.0-rc.N.dev
+# builds until v0.26.1). Drop this after v0.27.0 has been out a while.
 legacy_dir=$(mktemp -d)
 trap 'rm -rf "$legacy_dir"' EXIT
 legacy=$legacy_dir/dun-beta-manifest.json
@@ -83,13 +91,14 @@ from="https://github.com/$repo/releases/download/$tag/"
 to="https://github.com/$repo/releases/download/beta/"
 jq --arg from "$from" --arg to "$to" '
 	.channel = "beta"
-	| .version |= sub("-dev\\."; "-beta.")
+	| .version |= sub("-(rc\\.[0-9]+\\.)?dev\\."; "-beta.")
 	| .artifacts |= with_entries(
 		if .key == "dun" or .key == "dun-acp" then
-			.value.version |= sub("-dev\\."; "-beta.")
+			.value.version |= sub("-(rc\\.[0-9]+\\.)?dev\\."; "-beta.")
 			| .value.files |= with_entries(.value.url |= (if startswith($from) then $to + ltrimstr($from) else . end))
 		else . end)' "$manifest" >"$legacy"
 legacy_version=$(jq -r .version "$legacy")
+[[ $legacy_version =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+ ]] || { echo "publish-unstable: the old manifest's version $legacy_version is not a -beta.N (from $version)" >&2; exit 1; }
 publish beta "dun beta (old dev channel, transition)" \
 	"The dev builds for installs from before three channels (v0.25, v0.26), which read this tag: $legacy_version is the unstable channel's $version ($sha), the same archives. UNSIGNED; not a release. To be removed after v0.27.0. docs/relay.md \"Channels\"." \
 	"$legacy"

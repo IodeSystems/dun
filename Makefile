@@ -294,9 +294,11 @@ dist: desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dis
 # the staging box; darwin/arm64: Carl's Mac, 2026-12-17), stamped
 # main.version=$(UNSTABLE_VERSION) main.channel=unstable, and an UNSIGNED
 # dun-unstable-manifest.json ("channel": "unstable", the commit) for the
-# rolling prerelease tagged unstable. UNSTABLE_VERSION is
-# vX.Y.Z-dev.N.g<sha> (tools/unstable-version.sh: the newest release line, its next patch; was the newest release's next
-# patch, the run number, the commit). Nothing here signs or uploads;
+# rolling prerelease tagged unstable. UNSTABLE_VERSION is the newest tag
+# plus a dev suffix (tools/unstable-version.sh, Carl 2026-12-17):
+# vX.Y.Z-rc.N.dev.<run>.g<sha> after an rc, vX.Y.(Z+1)-dev.<run>.g<sha>
+# after a final (vX.Y.0-dev… on a just-cut vX.Y.x with no tag); ci.yml
+# checks it sorts above every tag. Nothing here signs or uploads;
 # tools/publish-unstable.sh does the upload, in CI. An unstable build is
 # never a release: no release client reads it. (The beta channel is the
 # signed rcs: make release, tools/sign-release.sh.)
@@ -307,8 +309,8 @@ UNSTABLE_DIR     := dist/unstable
 UNSTABLE_URL     := https://github.com/IodeSystems/dun/releases/download/unstable
 UNSTABLE_LDFLAGS  = -s -w -X main.version=$(UNSTABLE_VERSION) -X main.channel=unstable
 
-dist-unstable: desk ## the unstable channel's builds + unsigned dun-unstable-manifest.json → dist/unstable/ (UNSTABLE_VERSION=vX.Y.Z-dev.N.g<sha>; ci.yml)
-	@case "$(UNSTABLE_VERSION)" in v[0-9]*.[0-9]*.[0-9]*-dev.[0-9]*) ;; *) echo "make dist-unstable: UNSTABLE_VERSION=vX.Y.Z-dev.N.g<sha> (tools/unstable-version.sh), not '$(UNSTABLE_VERSION)'"; exit 1;; esac
+dist-unstable: desk ## the unstable channel's builds + unsigned dun-unstable-manifest.json → dist/unstable/ (UNSTABLE_VERSION=vX.Y.Z[-rc.N]-dev.N.g<sha>; ci.yml)
+	@case "$(UNSTABLE_VERSION)" in v[0-9]*.[0-9]*.[0-9]*-dev.[0-9]*|v[0-9]*.[0-9]*.[0-9]*-rc.[0-9]*.dev.[0-9]*) ;; *) echo "make dist-unstable: UNSTABLE_VERSION=vX.Y.Z-dev.N.g<sha> or vX.Y.Z-rc.N.dev.M.g<sha> (tools/unstable-version.sh), not '$(UNSTABLE_VERSION)'"; exit 1;; esac
 	rm -rf $(UNSTABLE_DIR) && mkdir -p $(UNSTABLE_DIR)
 	GOWORK=off go run ./tools/notices -o $(UNSTABLE_DIR)/THIRD_PARTY_NOTICES.md
 	$(call archives,$(UNSTABLE_DIR),$(UNSTABLE_TARGETS),$(UNSTABLE_LDFLAGS))

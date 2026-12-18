@@ -3,6 +3,7 @@ package update
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -228,6 +229,25 @@ func TestVersion(t *testing.T) {
 		b, _ := ParseVersion(c.b)
 		if got := a.Compare(b); got != c.want {
 			t.Errorf("%s vs %s = %d", c.a, c.b, got)
+		}
+	}
+	// An unstable build is the newest tag plus a dev suffix (Carl
+	// 2026-12-17, tools/unstable-version.sh): each sorts above the tag it
+	// was built after and below the next.
+	order := []string{
+		"v0.26.0-beta.900.gfedcba9", // the old tag's name for a build (tools/publish-unstable.sh)
+		"v0.26.0-dev.9.gfedcba9",    // a just-cut line, no tag yet
+		"v0.26.0-rc.1", "v0.26.0-rc.1.dev.3.g9999999", "v0.26.0-rc.1.dev.10.g0000000",
+		"v0.26.0-rc.2", "v0.26.0-rc.2.dev.11.g1a2b3c4", "v0.26.0-rc.10",
+		"v0.26.0", "v0.26.1-dev.12.g1a2b3c4", "v0.26.1-dev.100.g0a0a0a0", "v0.26.1-rc.1", "v0.26.1",
+	}
+	for i := range order {
+		for j := range order {
+			a, _ := ParseVersion(order[i])
+			b, _ := ParseVersion(order[j])
+			if got, want := a.Compare(b), cmp.Compare(i, j); got != want {
+				t.Errorf("%s vs %s = %d, want %d", order[i], order[j], got, want)
+			}
 		}
 	}
 	for _, s := range []string{"dev", "0.3.0", "v0.3", "v01.2.3"} {

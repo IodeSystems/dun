@@ -15,10 +15,15 @@ trap 'rm -rf "$t"' EXIT
 fail=0
 no() { echo "publish-unstable-test: $*" >&2; fail=1; }
 
+# one V WANT: publish an unstable build of version V; the old manifest
+# must carry WANT.
+one() {
+local v=$1 want=$2
 # The fake gh: "release view beta" succeeds (the old release is there),
 # "release view unstable" fails (made by this run); "--json assets" lists
 # what was uploaded to the tag plus one stale asset; every upload is copied
 # to $t/up/TAG/.
+rm -rf "$t/bin" "$t/up" "$t/dist" "$t/gh.log"
 mkdir -p "$t/bin" "$t/up/unstable" "$t/up/beta"
 cat >"$t/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -40,7 +45,6 @@ unset DRY_RUN
 
 # A dist/unstable as make dist-unstable makes it.
 sha=0123456789abcdef0123456789abcdef01234567
-v=v0.27.1-dev.512.g0123456
 d=$t/dist
 u=https://github.com/IodeSystems/dun/releases/download/unstable
 mkdir -p "$d"
@@ -60,7 +64,7 @@ cat >"$d/dun-unstable-manifest.json" <<EOF
 }
 EOF
 
-out=$("$here/publish-unstable.sh" "$d" "$sha" 2>&1) || { echo "$out" >&2; no "publish-unstable.sh failed"; }
+out=$("$here/publish-unstable.sh" "$d" "$sha" 2>&1) || { echo "$out" >&2; no "publish-unstable.sh failed ($v)"; }
 
 grep -q "^gh release create unstable .*--prerelease --latest=false --target $sha" "$t/gh.log" || no "the unstable release is not made at $sha"
 grep -q "^gh api -X PATCH repos/IodeSystems/dun/git/refs/tags/beta -f sha=$sha" "$t/gh.log" || no "the beta tag is not moved to $sha"
@@ -89,11 +93,11 @@ if [ ! -f "$m" ]; then
 else
 	b=https://github.com/IodeSystems/dun/releases/download/beta/
 	[ "$(jq -r .channel "$m")" = beta ] || no "the old manifest's channel is $(jq -r .channel "$m"), not beta"
-	[ "$(jq -r .version "$m")" = v0.27.1-beta.512.g0123456 ] || no "the old manifest's version is $(jq -r .version "$m")"
+	[ "$(jq -r .version "$m")" = $want ] || no "the old manifest's version is $(jq -r .version "$m")"
 	[ "$(jq -r .commit "$m")" = "$sha" ] || no "the old manifest's commit is $(jq -r .commit "$m")"
 	[ "$(jq -r .published "$m")" = 2026-12-17T10:00:00Z ] || no "the old manifest's publication time is $(jq -r .published "$m")"
 	for n in dun dun-acp; do
-		[ "$(jq -r --arg n "$n" '.artifacts[$n].version' "$m")" = v0.27.1-beta.512.g0123456 ] || no "the old manifest's $n is not a -beta.N"
+		[ "$(jq -r --arg n "$n" '.artifacts[$n].version' "$m")" = $want ] || no "the old manifest's $n is not a -beta.N"
 		for p in linux_amd64 darwin_arm64; do
 			url=$(jq -r --arg n "$n" --arg p "$p" '.artifacts[$n].files[$p].url' "$m")
 			[ "$url" = "$b${n}_$p.tar.gz" ] || no "the old manifest's $n $p is at $url, not beside it"
@@ -106,6 +110,14 @@ else
 	grep -q '"channel": "beta"' "$m" || no "the old first-install.sh does not find \"channel\": \"beta\""
 	grep -A3 "\"url\": \"${b}dun-acp_linux_amd64.tar.gz\"" "$m" | grep -q '"size": [0-9]*$' || no "the old first-install.sh does not find the size line"
 fi
+
+}
+
+# After a final, and after an rc (Carl 2026-12-17: the newest tag plus a
+# dev suffix): the old manifest is the same X.Y.Z's -beta.RUN either way,
+# what the old code's IsBeta takes.
+one v0.27.1-dev.512.g0123456 v0.27.1-beta.512.g0123456
+one v0.26.0-rc.2.dev.513.g0123456 v0.26.0-beta.513.g0123456
 
 if [ "$fail" -ne 0 ]; then
 	sed 's/^/  /' "$t/gh.log" >&2
