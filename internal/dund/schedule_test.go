@@ -643,11 +643,16 @@ func TestSchedDeliversToABusySession(t *testing.T) {
 			t.Fatalf("a loop fired into a busy session: %q", r)
 		}
 	}
-	_ = svc.Send(alice, a, proto.NewCommand("", &proto.User{Content: "finish"}))
-	next(t, sub, "done")
+	// Deferred while the turn runs: still scheduled, not run. Read before
+	// the turn ends: its end makes the loop due at once, and the
+	// scheduler's goroutine fires it (Iteration 1) whenever it gets there
+	// (i_1ma243c7heaaq1hk3rm1mp: read after the done, under load it had).
 	if e, _ := svc.sched.get(alice, rep.Sched.Entry.ID); e.At.IsZero() || e.Iteration != 0 {
 		t.Errorf("deferred loop: %+v", e)
 	}
+	_ = svc.Send(alice, a, proto.NewCommand("", &proto.User{Content: "finish"}))
+	next(t, sub, "done")
+	waitRecord(t, sp, "user "+a+": [loop ") // and the turn's end runs it
 }
 
 // A self-paced loop's turn ending without loop_ctl sets the default and
