@@ -7,7 +7,7 @@
 
 import { stateWords, type LiveItem } from "../plans/living";
 import type { Plan } from "../plans/plans";
-import { isOutbox, onPerson, xLabel, xWaiting, type PlanAsk } from "../plans/plans";
+import { isOutbox, onPerson, spendText, xLabel, xWaiting, type PlanAsk } from "../plans/plans";
 
 /** One owned item: an ask or an outbox item, with its step and task named. */
 export interface OwnedItem {
@@ -181,6 +181,50 @@ export function checkingItems(plans: Plan[], living: Record<string, LiveItem[]>,
         command: "",
       });
     }
+  }
+  return out;
+}
+
+// ---- agent work
+
+/** One agent work line: a plan running, queued or paused at budget, with its spend against its cap. */
+export interface AgentWorkItem {
+  /** The plan's goal (the task it names). */
+  task: string;
+  /** The run state in words: "running", "queued", "paused at budget". */
+  state: string;
+  /** Spend against the cap: "$0.42 of $2", "" when none reported. */
+  spend: string;
+  /** Calls were made and none reported a cost: the budget cannot trip. */
+  spendUnknown: boolean;
+  /** The plan's host and session (to open the plan). */
+  host: string;
+  session: string;
+}
+
+/**
+ * Agent work across every open plan: those running (an agent is working),
+ * queued (waiting for a slot), or paused at budget. Each line names the
+ * task, its spend against its cap. The person's own asks are not agent
+ * work; the list is empty when no agent is in those states.
+ */
+export function agentWorkItems(plans: Plan[]): AgentWorkItem[] {
+  const out: AgentWorkItem[] = [];
+  for (const p of plans) {
+    // Skip fully done plans (no agent work left)
+    if (p.closed >= p.total) continue;
+    // Skip stopped plans (the person stopped, not agent work)
+    if (p.paused === "stopped") continue;
+
+    const state = p.paused ? "paused at budget" : p.queued ? "queued" : "running";
+    out.push({
+      task: p.goal,
+      state,
+      spend: spendText(p),
+      spendUnknown: !!p.spendUnknown && p.spend === undefined,
+      host: p.host,
+      session: p.session,
+    });
   }
   return out;
 }

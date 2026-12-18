@@ -14,7 +14,7 @@ import { setFavoritesForTest } from "../nav/favorites";
 import { toItem } from "../plans/living";
 import { resetPlansForTest, setPlansForTest, toAsk, type Plan, type PlanAsk, type PlanStep } from "../plans/plans";
 import { OverviewWin } from "./OverviewWin";
-import { checkingItems, livingKey, ownedItems, waitingOnSomeone } from "./overview";
+import { agentWorkItems, checkingItems, livingKey, ownedItems, waitingOnSomeone } from "./overview";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -342,6 +342,99 @@ describe("checkingItems", () => {
     expect(checkingItems([], {})).toEqual([]);
     const plans = [plan("Task A", [step("1", "todo", { title: "Ready" }), step("2", "doing", { title: "Going" })])];
     expect(checkingItems(plans, { [livingKey("hz", "d1")]: [] })).toEqual([]);
+  });
+});
+
+describe("agentWorkItems", () => {
+  const step = (id: string, status: PlanStep["status"], more: Partial<PlanStep> = {}): PlanStep =>
+    ({ id, title: "Step " + id, status, needs: [], files: [], ...more });
+
+  const plan = (goal: string, more: Partial<Plan> = {}): Plan => ({
+    agent: "dun", sessionId: "d1", cwd: "/w/site", host: "hz", session: "d1",
+    goal, closed: 0, total: 3, asks: 0, spawnedBy: "", steps: [step("1", "doing"), step("2", "todo"), step("3", "todo")], tracked: [],
+    ...more,
+  });
+
+  it("lists a running plan against its cap with its spend", () => {
+    const plans = [plan("Launch the beta site", { spend: 0.42, budget: 2 })];
+    const items = agentWorkItems(plans);
+    expect(items).toHaveLength(1);
+    expect(items[0].task).toBe("Launch the beta site");
+    expect(items[0].state).toBe("running");
+    expect(items[0].spend).toBe("$0.42 of $2");
+    expect(items[0].spendUnknown).toBe(false);
+    expect(items[0].host).toBe("hz");
+    expect(items[0].session).toBe("d1");
+  });
+
+  it("lists a queued plan against its cap with its spend", () => {
+    const plans = [plan("Ship the parser", { queued: true, spend: 1.50, budget: 5 })];
+    const items = agentWorkItems(plans);
+    expect(items).toHaveLength(1);
+    expect(items[0].task).toBe("Ship the parser");
+    expect(items[0].state).toBe("queued");
+    expect(items[0].spend).toBe("$1.50 of $5");
+    expect(items[0].spendUnknown).toBe(false);
+  });
+
+  it("lists a budget-paused plan against its cap with its spend", () => {
+    const plans = [plan("Migrate database", { paused: "budget", spend: 3, budget: 3 })];
+    const items = agentWorkItems(plans);
+    expect(items).toHaveLength(1);
+    expect(items[0].task).toBe("Migrate database");
+    expect(items[0].state).toBe("paused at budget");
+    expect(items[0].spend).toBe("$3 of $3");
+    expect(items[0].spendUnknown).toBe(false);
+  });
+
+  it("lists spend unknown when no cost was reported", () => {
+    const plans = [plan("Write the tests", { spendUnknown: true })];
+    const items = agentWorkItems(plans);
+    expect(items).toHaveLength(1);
+    expect(items[0].task).toBe("Write the tests");
+    expect(items[0].state).toBe("running");
+    expect(items[0].spend).toBe("");
+    expect(items[0].spendUnknown).toBe(true);
+  });
+
+  it("excludes a stopped plan and a fully-done plan", () => {
+    const plans = [
+      plan("Stopped one", { paused: "stopped", spend: 1 }),
+      plan("Done one", { closed: 3, total: 3 }),
+    ];
+    expect(agentWorkItems(plans)).toEqual([]);
+  });
+
+  it("lists multiple plans in agent work across hosts", () => {
+    const plans = [
+      plan("Task A", { spend: 0.5, budget: 1 }),
+      { ...plan("Task B", { queued: true, spend: 2, budget: 4 }), host: "other", session: "d2" },
+    ];
+    const items = agentWorkItems(plans);
+    expect(items).toHaveLength(2);
+    expect(items[0].task).toBe("Task A");
+    expect(items[0].state).toBe("running");
+    expect(items[1].task).toBe("Task B");
+    expect(items[1].state).toBe("queued");
+    expect(items[1].host).toBe("other");
+  });
+
+  it("is empty when no plan is in agent work states", () => {
+    expect(agentWorkItems([])).toEqual([]);
+    const plans = [plan("Done", { closed: 3, total: 3 }), plan("Stopped", { paused: "stopped" })];
+    expect(agentWorkItems(plans)).toEqual([]);
+  });
+
+  it("lists any paused state (not just budget) as paused at budget", () => {
+    const plans = [plan("Rate limited", { paused: "rate-limited", spend: 1, budget: 5 })];
+    const items = agentWorkItems(plans);
+    expect(items).toHaveLength(1);
+    expect(items[0].state).toBe("paused at budget");
+  });
+
+  it("excludes a zero-step plan (total=0, closed=0)", () => {
+    const plans = [plan("Empty plan", { total: 0, closed: 0, steps: [] })];
+    expect(agentWorkItems(plans)).toEqual([]);
   });
 });
 
