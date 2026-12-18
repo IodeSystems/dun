@@ -104,6 +104,35 @@ you`, and the item that needs its answer `needs:` it:
 - **Resolution follows the ownership chain** (next section). The node
   resolves, its parent is told, and the parent decides.
 
+**The main chat never blocks itself** (Carl 2026-12-18: "why a main chat
+cannot make a proposal or ask a question that blocks itself. It
+effectively creates a plan node for those instead", "And is notified when
+they are resolved", "the ask/propose shouldn't require a cycle, it should
+JUST make the plan item for the main agent session", "the agent doesn't
+start until the user interacts with it", "One of the predefined choices or
+a custom answer, skip subagent inference. discussion, start the agent"):
+
+- The main agent's `ask_user`, `dunctl ask` or `propose` **makes the node**
+  in its session's plan from the call's own fields, and starts a plan when
+  there is none. It returns at once with the node's id. There is no refusal
+  and no round trip ("add a step instead" is gone), and the main agent goes
+  on.
+- **No agent runs for the node until the person interacts with it.** The
+  node holds its question or artifacts, use, briefing and recommendation.
+- **Answering resolves the node directly:** a predefined choice, or a custom
+  answer typed as the answer (for a proposal: Approve, Reject, Reject with a
+  reason). Nothing infers the person's meaning: a custom answer is the
+  answer, word for word.
+- **Discuss starts the node's agent:** a sub-agent under the main session,
+  started from the node's contents, resumed when the item is reopened. It
+  answers, researches and revises; it never resolves the node. The person
+  resolves it, as above.
+- **The main agent is notified on resolution**, one hop, as the node's
+  parent: it wakes with the answer and the person's words, and decides
+  whether it is done or something changes.
+- A sub-agent's call is unchanged: it adds the node under its step and
+  pauses that sub-agent until the node resolves.
+
 This replaces "an ask is a plan step owned by a sub-agent that blocks"
 (The shape, above) as the model. The shape's steps remain how a planned
 main agent writes one by hand.
