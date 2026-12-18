@@ -766,8 +766,13 @@ func (h *Harness) notifyEnded(text string) { h.notifyEndedOf(0, text) }
 func (h *Harness) notifyChildEnded(num int, text string) { h.notifyEndedOf(num, text) }
 
 func (h *Harness) notifyEndedOf(child int, text string) {
+	quiet := h.stopQuiet.Load() > 0 // Stop all's own ends start no turn (stopall.go)
+	kind := queuedNotification
+	if quiet {
+		kind = queuedAside
+	}
 	h.noteMu.Lock()
-	h.queue = append(h.queue, queued{kind: queuedNotification, text: text, child: child})
+	h.queue = append(h.queue, queued{kind: kind, text: text, child: child})
 	h.noteMu.Unlock()
 	if cb := h.store.notifyCallback(); cb != nil {
 		cb(text)
@@ -778,6 +783,9 @@ func (h *Harness) notifyEndedOf(child int, text string) {
 		h.endWaitCh = nil
 	}
 	h.noteMu.Unlock()
+	if quiet {
+		return
+	}
 	select {
 	case h.wake <- struct{}{}:
 	default:

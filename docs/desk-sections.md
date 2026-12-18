@@ -49,7 +49,9 @@ window. What differs from the design above:
 - **Where it shows**: in the side bar's bottom, where Background jobs was,
   not yet at the top with Waiting on you.
 - **Stop engine is on the row**, asked there, not in the agent's session
-  window: opening an agent opens its session as any row does.
+  window: opening an agent opens its session as any row does. A
+  sub-agent's row has Stop in two layers instead (Stop agent, Stop all;
+  docs/dun-acp.md "Stop all").
 - **Jobs and long calls are the held sessions'**: those whose agent runs
   under the host's gateway (a `dun acp` it started). An engine dund runs
   for another client (an editor's, the TUI's) is listed as an engine, its

@@ -462,6 +462,11 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
    around it, its top corners rounded, its bottom corners the pane's (the
    tile's radius less its 1px border). A home bar's inset goes inside. */
 .composer { padding: 0; }
+/* Stop's ask (tiles/StopAsk.tsx): beside the side bar's asks (nav.css .navAsk), in the composer too */
+.stopAsk { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); color: var(--text-2); }
+.stopAsk p { margin: 0; }
+.stopAsk .navAskErr { color: var(--bad); }
+.stopAsk .navAskBtns { display: flex; justify-content: space-between; gap: var(--sp-2); }
 /* Padding about 10px 12px 2px (docs/mockups/composer.html): the text's
    own 8px top over 2px here, and very little below the row. */
 .cField { position: relative; display: flex; flex-direction: column; background: var(--cfield); border-radius: 16px 16px calc(var(--r-3) - 1px) calc(var(--r-3) - 1px); padding: 2px var(--sp-2) max(2px, env(safe-area-inset-bottom)) var(--sp-3); }

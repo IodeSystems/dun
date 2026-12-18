@@ -127,8 +127,12 @@ func (q queued) policy() queuedPolicy {
 //
 // OnNotify still fires immediately so a UI shows the job finishing in real time.
 func (h *Harness) Notify(text string) {
+	kind := queuedNotification
+	if h.stopQuiet.Load() > 0 { // Stop all's own ends start no turn (stopall.go)
+		kind = queuedAside
+	}
 	h.noteMu.Lock()
-	h.queue = append(h.queue, queued{kind: queuedNotification, text: text})
+	h.queue = append(h.queue, queued{kind: kind, text: text})
 	h.noteMu.Unlock()
 	if cb := h.store.notifyCallback(); cb != nil {
 		cb(text)

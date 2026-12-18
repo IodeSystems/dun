@@ -83,6 +83,7 @@ type childFrame struct {
 	typ string
 	msg userMsg
 	ans proto.Answer
+	ctl string // a control's target: stop-all (childhost.go)
 }
 
 // childCmd runs the installed child handler, queueing until one exists.
@@ -366,7 +367,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				}
 				s.childCmd(childFrame{id: ev.Session, n: n, typ: ev.Type,
 					msg: userMsg{content: ev.Content, images: ev.Images},
-					ans: proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip}})
+					ans: proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip}, ctl: ev.ID})
 				continue
 			}
 			switch ev.Type {

@@ -7,3 +7,4 @@
 .bgGroup { list-style: none; }
 .bgStep { width: auto; padding: 0 5px; font-size: var(--fs-xs); }
 .bgItem .navAsk { padding-left: 26px; }
+.bgItem .bgStopErr { margin: 0; padding-left: 26px; }

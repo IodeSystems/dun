@@ -111,8 +111,13 @@ func sessName(title, cwd string) string {
 
 // background is what runs on this host at now.
 func (s *Server) background(ctx context.Context, now time.Time) bgAnswer {
+	return s.backgroundMin(ctx, now, time.Duration(bgCallMin.Load()))
+}
+
+// backgroundMin is background with the calls that have run least or
+// more (downstream, stopall.go, lists every running call).
+func (s *Server) backgroundMin(ctx context.Context, now time.Time, least time.Duration) bgAnswer {
 	ans := bgAnswer{Host: s.Name, Items: []bgItem{}}
-	least := time.Duration(bgCallMin.Load())
 	held := map[string][2]string{} // a dun session's dund id -> the gateway's (agent, sid)
 	for _, a := range s.agentList() {
 		if a == nil {
@@ -213,10 +218,15 @@ func (h *taskHub) background() []bgItem {
 		if !o.running || o.SID == "" {
 			continue
 		}
-		it := bgItem{Kind: "task", Key: "task:" + o.ID, Agent: o.Agent, SessionID: o.SID, Cwd: o.Folder,
-			Title: oneLine(o.Title, 200), Owner: sessName("", o.Folder), Step: o.Root}
-		it.Started, _ = time.Parse(time.RFC3339, o.Created)
-		out = append(out, it)
+		out = append(out, taskItem(*o))
 	}
 	return out
+}
+
+// taskItem is owner o as a Background row.
+func taskItem(o gwOwner) bgItem {
+	it := bgItem{Kind: "task", Key: "task:" + o.ID, Agent: o.Agent, SessionID: o.SID, Cwd: o.Folder,
+		Title: oneLine(o.Title, 200), Owner: sessName("", o.Folder), Step: o.Root}
+	it.Started, _ = time.Parse(time.RFC3339, o.Created)
+	return it
 }

@@ -176,6 +176,8 @@ func fakeAgent() {
 				break
 			}
 			send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "no load"}})
+		case "_dun/session/stop_all":
+			fakeStopAll(send, m.ID, m.Params, opened) // stopall_test.go
 		case "_dun/session/delete":
 			fakeDeleteEmpty(send, m.ID, m.Params, prompted) // closeempty_test.go
 		case "session/prompt":

@@ -179,6 +179,14 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(toolEndCmd(h, action))
 			return
 		}
+		// Stop all (harness stopall.go; the ACP bridge's _dun/session/stop_all):
+		// the turn, the sub-agents, the commands and the calls, or sub-agent
+		// N's ("agent N"). Detached: it waits for the kills, and this is the
+		// reader of interrupt and answer. The answer's action is the one asked.
+		if id == "stop-all" {
+			go func() { em.emit(stopAllCmd(h, action)) }()
+			return
+		}
 		// The ACP bridge's own messages (editor.go): no reply event, so no
 		// slash prompt of the editor's takes one for its answer.
 		if id == "editor" {
@@ -1569,6 +1577,28 @@ func effortSaid(h *harness.Harness, v string) string {
 		said += " (" + n + ")"
 	}
 	return said + " — " + h.EffortWords(v)
+}
+
+// stopAllCmd is Stop all for the session ("") or its sub-agent N ("agent
+// N"): the answer's message is the harness's result, as JSON.
+func stopAllCmd(h *harness.Harness, action string) *proto.ControlEvent {
+	ev := &proto.ControlEvent{ID: "stop-all", Action: action}
+	var res harness.StopAllResult
+	if n, ok := strings.CutPrefix(action, "agent "); ok {
+		num, err := strconv.Atoi(n)
+		if err != nil {
+			res.Failed = []string{"stop-all: " + strconv.Quote(action) + " names no sub-agent"}
+		} else if r, ok := h.AgentStopAll(num); ok {
+			res = r
+		} else {
+			res.Failed = []string{fmt.Sprintf("no sub-agent #%d", num)}
+		}
+	} else {
+		res = h.StopAll()
+	}
+	b, _ := json.Marshal(res)
+	ev.Message = string(b)
+	return ev
 }
 
 // toolEndCmd ends the call the tool-end action names ({"call", "reason"}):
