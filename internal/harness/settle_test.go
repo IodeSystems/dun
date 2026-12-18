@@ -404,8 +404,8 @@ func TestSettle_NeverForChildOrNonInteractive(t *testing.T) {
 func TestSettleDelay_FlagEnvDefault(t *testing.T) {
 	t.Setenv("DUN_SETTLE_DELAY", "")
 	h := &Harness{}
-	if got := h.settleDelay(); got != 2*time.Minute {
-		t.Errorf("default %v", got)
+	if got := h.settleDelay(); got != 0 {
+		t.Errorf("default %v, want off (Carl 2026-12-18)", got)
 	}
 	t.Setenv("DUN_SETTLE_DELAY", "45s")
 	if got := h.settleDelay(); got != 45*time.Second {
