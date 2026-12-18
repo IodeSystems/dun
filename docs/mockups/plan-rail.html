@@ -47,6 +47,17 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
 /* THE RAIL: a thin stack of colored icons in the right gutter — no text, no
    border, no plate of its own; one color per state and 1px between them */
 .rail{position:absolute;right:0;top:96px;z-index:7;display:flex;flex-direction:column;gap:1px;transition:transform .18s ease-out,opacity .18s}
+/* the gutter SHRINKS to make room: the conversation's column narrows by the
+   rail's width, so nothing is ever covered. --rw is the rail's own width. */
+.phone{--rw:22px}
+.phone .scroll,.phone .peek,.phone .top,.phone .bar{transition:padding-right .16s ease-out,padding-left .16s ease-out}
+.phone.right-on .scroll,.phone.right-on .top,.phone.right-on .bar{padding-right:calc(12px + var(--rw))}
+.phone.right-on .peek{right:calc(52px + var(--rw))}
+.phone.left-on .scroll,.phone.left-on .top,.phone.left-on .bar{padding-left:calc(12px + var(--rw))}
+.phone.left-on .peek{left:var(--rw);right:0;border-radius:0 10px 10px 0}
+/* collapsed, the rail is the grip alone: 22px wide but nothing above it, so
+   the gutter gives that column back except at the grip */
+.phone.min-on .scroll,.phone.min-on .top,.phone.min-on .bar{padding-right:calc(12px + 12px)}
 .rail.left{right:auto;left:0}
 .rail.min{gap:0}
 .rail.min .stacked{display:none}
@@ -83,7 +94,7 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
 <div class="row">
 <section>
 <h2>Open, on the right</h2>
-<div class="phone" id="p1">
+<div class="phone right-on" id="p1">
   <div class="top">☰ child 2 of dun <span class="grow"></span> 47.2k · $0.31</div>
   <div class="scroll">
     <div class="msg you">Read docs/acp.md and add the flag where the options are listed.</div>
@@ -112,7 +123,7 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
 <section>
 <h2>Collapsed to the grip, and on the left</h2>
 <p class="note">The grip alone sits in the gutter, so nothing covers the conversation; the grip's dots point the way it will move. Tap it and the stack comes back.</p>
-<div class="phone" id="p2">
+<div class="phone left-on min-on" id="p2">
   <div class="top">☰ child 2 of dun <span class="grow"></span> 47.2k · $0.31</div>
   <div class="scroll">
     <div class="msg you">Read docs/acp.md and add the flag.</div>
@@ -141,10 +152,19 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
 
 <script>
 function el(id,sel){return document.querySelector('#'+id+' '+sel)}
-function collapse(id){var r=el(id,'.rail');r.classList.toggle('min');r.classList.remove('hide')}
-function expand(id){var r=el(id,'.rail');r.classList.remove('min');r.classList.remove('hide')}
-function move(id){el(id,'.rail').classList.toggle('left')}
-function keyboard(id){var p=document.querySelector('#'+id);el(id,'.kb').classList.toggle('on');el(id,'.rail').classList.toggle('hide')}
+// the phone's classes: which edge, whether the stack is open, whether the
+// keyboard is up. The gutter padding follows them, so the rail never covers.
+function side(id){return el(id,'.phone').classList.contains('left-on')?'left':'right'}
+function paint(id){
+  var ph=el(id,'.phone'), r=el(id,'.rail');
+  ph.classList.toggle('right-on', side(id)==='right' && !r.classList.contains('min') && !r.classList.contains('hide'));
+  ph.classList.toggle('left-on', side(id)==='left');
+  ph.classList.toggle('min-on', r.classList.contains('min'));
+}
+function collapse(id){var r=el(id,'.rail');r.classList.toggle('min');r.classList.remove('hide');paint(id)}
+function expand(id){var r=el(id,'.rail');r.classList.remove('min');r.classList.remove('hide');paint(id)}
+function move(id){var r=el(id,'.rail');var l=r.classList.toggle('left');r.classList.toggle('right',!l);paint(id)}
+function keyboard(id){var r=el(id,'.rail');r.classList.toggle('hide');paint(id);el(id,'.kb').classList.toggle('on')}
 </script>
 
 </body>
