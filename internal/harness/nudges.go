@@ -192,7 +192,7 @@ var Nudges = []NudgeDef{
 	{Name: nudgeBudget, Where: "budget.go",
 		Desc:    "[dun] this turn has used its time budget; finish or checkpoint now",
 		Trigger: "a turn's --budget is spent (the cut comes after the grace either way)"},
-	{Name: nudgeSettle, Where: "settle.go",
+	{Name: nudgeSettle, Where: "settle.go", Off: true, // Carl 2026-12-18: off; it woke a main agent waiting on an ask (decisions.md)
 		Desc:    "[settle] the user has been away; compare, finish, then end with a status (a turn of its own)",
 		Trigger: "delay_ms after the person's turn that used tools, while plan work is stalled or blocked or news unread, with no reply or presence (main agent, interactive)",
 		Knobs: []NudgeKnob{{Name: "delay_ms", Unit: "ms", Default: int(defaultSettleDelay / time.Millisecond), ZeroOff: true,

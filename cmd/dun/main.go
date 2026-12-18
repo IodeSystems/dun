@@ -269,7 +269,8 @@ func main() {
 	flag.String("addr", "", "removed with --web-tui")
 	pick := flag.Bool("pick", false, "TUI: start with the session picker open (choose to resume; esc starts a new session)")
 	disableExit := flag.Bool("disable-exit", false, "TUI: ctrl+c / esc don't quit (exit via /exit)")
-	noSuggest := flag.Bool("no-suggest", false, "disable next-message suggestions (on by default)")
+	suggest := flag.Bool("suggest", false, "next-message suggestions (off by default)")
+	noSuggest := flag.Bool("no-suggest", false, "no next-message suggestions (the default; wins over --suggest)")
 	// A TUI flag: it changes only this client's terminal, so procArgs does
 	// not pass it to the engine or dund (iterm.go).
 	itermTabs := flag.Bool("exp-iterm-tabcontrol", false, "experimental, iTerm2 only: title and colour the tab by what dun waits on (working, question, done)")
@@ -467,7 +468,7 @@ func main() {
 	// Every mode, not just the TUI: the engine is where a turn burns CPU, and
 	// it is the process a TUI session would want to profile. Opt-in, loopback.
 	startPprof()
-	suggestEnabled = !*noSuggest // the UI may ASK for next-message suggestions (on by default)
+	suggestEnabled = *suggest && !*noSuggest // the UI may ASK for next-message suggestions (off by default, Carl 2026-12-18)
 	enginecmd.RephraseOn = *rephrase
 	if !suggestEnabled {
 		enginecmd.SuggestMode = "off"
@@ -574,7 +575,7 @@ func main() {
 	// one mode you had to ask for. `dun -p "task"` runs headless: that is the
 	// scripting path and scripts must not suddenly open a UI.
 	if *tuiFlag || (firstTask == "" && !*prog) {
-		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: !*noSuggest, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileFlag), Outbox: tuiOutbox(*outboxFlag), Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
+		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: suggestEnabled, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileFlag), Outbox: tuiOutbox(*outboxFlag), Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
 			Plan: *planFlag, Conduct: *conductFlag}); err != nil {
 			fatal(err)
 		}

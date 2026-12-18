@@ -29,14 +29,28 @@ func TestOnIdle(t *testing.T) {
 	h.cfg.NonInteractive = false
 	h.idle.reset() // a new turn
 	planCall(t, h, "plan_add", `{"title":"write the parser","done_when":"tests pass"}`)
-	if got := h.onIdle(ctx, 3, 0); !strings.Contains(got, "Open plan nodes") || !strings.Contains(got, "write the parser") {
-		t.Errorf("interactive with an open plan: %q", got)
+	if got := h.onIdle(ctx, 3, 0); got != "" {
+		t.Errorf("interactive with an open plan, the push off: %q, want nothing", got)
 	}
+	pushOn(t)
+	h.idle.reset()
+	if got := h.onIdle(ctx, 3, 0); !strings.Contains(got, "Open plan nodes") || !strings.Contains(got, "write the parser") {
+		t.Errorf("interactive with an open plan, the push on: %q", got)
+	}
+}
+
+// pushOn turns the open-node list on for one test (idlePlanPush).
+func pushOn(t *testing.T) {
+	t.Helper()
+	was := idlePlanPush
+	idlePlanPush = true
+	t.Cleanup(func() { idlePlanPush = was })
 }
 
 // The check lists each open node with its done_when, beside the requirement
 // check; a done or dropped node is not listed. A child is not told.
 func TestOnIdle_ListsOpenNodesDoneWhen(t *testing.T) {
+	pushOn(t)
 	ctx := context.Background()
 	h := planHarness(t, false)
 	h.cfg.NonInteractive = true

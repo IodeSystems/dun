@@ -11,6 +11,7 @@ import (
 // the count is the turn's, so a retry (agentkit's count at 0 again) gets no
 // new check.
 func TestOnIdle_Bounds(t *testing.T) {
+	pushOn(t)
 	ctx := context.Background()
 	h := planHarness(t, false)
 	planCall(t, h, "plan_add", `{"title":"write the parser","done_when":"tests pass"}`)

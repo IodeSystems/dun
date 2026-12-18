@@ -174,6 +174,8 @@ trigger on an error line; the pattern filter was removed in the jobs rework, and
 
 ### 1. Delayed settle (interactive)
 
+**Off by default since 2026-12-18** (Carl: the idle pushes go; decisions.md "Idle-time pushes are off"). It woke a main agent waiting on an ask. `dun nudges set settle on` or `--settle-delay` turns it on; the rest of this section is how it works when on.
+
 Built on branch `settle` (`internal/harness/settle.go`; `--settle-delay`, `DUN_SETTLE_DELAY`, control `presence`).
 
 The quiet wake reviews work that is open and inactive while the person is

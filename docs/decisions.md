@@ -10592,3 +10592,34 @@ What the prompts now say (plansvc.Strategies, which every plan owner gets, both 
 - A sub-agent does only its step. Work it finds beyond the step goes in its report as proposed steps, and the parent turns those into steps.
 
 Only the prompt carries this. Nothing in the harness refuses a large step, because deciding what is "one result" takes judgement.
+
+## Idle-time pushes are off (Carl 2026-12-18)
+
+Carl's words:
+- "I would disable wait idle for now. We used it a while ago to propose future prompts (not necessary), and to push undone plans (not necessary either, as we can go to a plan item now, and push it with a subagent)"
+- "There are plenty of cases where the main agent should be idle, and we go and push subplan agents independently"
+- "Disable all of them unless there is a still valid use case"
+
+What is off by default now:
+
+- **The settle wake** (settle.go, nudge `settle`). It started a turn of its own 2 minutes after the person's turn whenever plan work was open, and a blocked step counted as open, so a main agent waiting on an ask was woken. `dun nudges set settle on`, or `--settle-delay`, brings it back.
+- **The turn-end plan list** (idlecheck.go `idlePlanPush`). It sent a main agent that was ending its turn back to the plan's open steps.
+- **Next-message suggestions** (`--no-suggest` now defaults to true). The ACP bridge already passed it.
+
+Already off: plan auto-advance (`plan-advance`) and conduct mode (`conduct`, which is opt-in).
+
+What stays on, each of them an event or the absence of a person:
+
+- **Wakes on news:**
+  - a sub-agent's report waking its parent;
+  - a `watch:` whose output changed;
+  - a `needs:` step in another plan becoming done;
+  - a scheduled prompt;
+  - a job that finished;
+  - a heartbeat the agent asked to be escalated.
+- **Turns that were cut:**
+  - the resume of a turn a restart cut (`[automatic]`);
+  - the re-ask of a kept question.
+- **Turn-end checks that are not pushes:**
+  - the `--non-interactive` requirement check, where no person reads the result (measured on TB2.1);
+  - the correction of a tool call written as text.

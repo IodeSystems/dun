@@ -54,6 +54,14 @@ const idlePlanOpen = "Open plan nodes:\n%s\nFinish each, or mark it done with ho
 // has the rest.
 const idlePlanMax = 10
 
+// idlePlanPush: the turn-end check lists the open plan nodes. Off (Carl
+// 2026-12-18: "I would disable wait idle for now"): a person goes to a plan
+// step and hands it to a sub-agent, so the push is not needed, and it sent
+// a main agent that ended its turn to wait on an ask back to the plan's
+// steps. The --non-interactive requirement check stays (measured, TB2.1).
+// A var so the tests of the list itself can turn it on.
+var idlePlanPush = false
+
 // idleOpenNodes lists the main agent's open nodes, one line each: id, title,
 // done_when. "" with none.
 func (h *Harness) idleOpenNodes() string {
@@ -140,7 +148,7 @@ func (h *Harness) idleNote(rounds int) (string, planRev) {
 		note = idleChecklist
 	}
 	var rev planRev
-	if !h.isChild() {
+	if idlePlanPush && !h.isChild() {
 		p := h.planNow()
 		rev = planRev{p.store, p.store.Rev()}
 		if rev != h.idle.lastPlan() {

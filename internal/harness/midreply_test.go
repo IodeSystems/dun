@@ -276,6 +276,7 @@ func TestMidTurnRepliedNoAside(t *testing.T) {
 // nodes" check sends it back to its tools. Without the message, the check
 // runs.
 func TestMidTurnIdleAcceptsReply(t *testing.T) {
+	pushOn(t)
 	for _, say := range []bool{false, true} {
 		var h *Harness
 		r := &midRunner{step: func(i int) (string, *llm.ToolCall) {

@@ -61,7 +61,7 @@ func TestNudges_Defaults(t *testing.T) {
 		t.Fatal(unknown)
 	}
 	for _, r := range rows {
-		want := r.Name != NudgeMemoryTrig && r.Name != nudgePlanAdvance && r.Name != nudgeConduct // off by default
+		want := r.Name != NudgeMemoryTrig && r.Name != nudgePlanAdvance && r.Name != nudgeConduct && r.Name != nudgeSettle // off by default
 		if r.On != want || (r.OnSource != NudgeSrcDefault && r.OnSource != NudgeSrcFixed && r.OnSource != NudgeSrcLimit) {
 			t.Fatalf("%s: on=%v from %s", r.Name, r.On, r.OnSource)
 		}
@@ -87,13 +87,14 @@ func TestNudges_Precedence(t *testing.T) {
 		src  string
 		val  int
 	}{
-		{"default", NudgeInput{Getenv: noEnv}, true, NudgeSrcDefault, def},
-		{"file", NudgeInput{Getenv: noEnv, File: file}, true, NudgeSrcDefault, 40000},
+		{"default (off, Carl 2026-12-18)", NudgeInput{Getenv: noEnv}, false, NudgeSrcDefault, def},
+		{"file: a delay alone does not turn it on", NudgeInput{Getenv: noEnv, File: file}, false, NudgeSrcDefault, 40000},
 		{"env over file", NudgeInput{Getenv: env, File: file}, true, NudgeSrcEnv, 50000},
 		{"flag over env", NudgeInput{Getenv: env, File: file, Cfg: &Config{SettleDelay: time.Minute}}, true, NudgeSrcFlag, 60000},
 		{"flag negative is off", NudgeInput{Getenv: env, File: file, Cfg: &Config{SettleDelay: -1}}, false, NudgeSrcFlag, 0},
 		{"env 0 is off", NudgeInput{Getenv: envOf(map[string]string{"DUN_SETTLE_DELAY": "0"})}, false, NudgeSrcEnv, 0},
-		{"bad env ignored", NudgeInput{Getenv: envOf(map[string]string{"DUN_SETTLE_DELAY": "x"}), File: file}, true, NudgeSrcDefault, 40000},
+		{"bad env ignored", NudgeInput{Getenv: envOf(map[string]string{"DUN_SETTLE_DELAY": "x"}), File: file}, false, NudgeSrcDefault, 40000},
+		{"file on", NudgeInput{Getenv: noEnv, File: map[string]dunconfig.NudgeSetting{nudgeSettle: {On: boolp(true)}}}, true, NudgeSrcFile, def},
 		{"file 0 is off", NudgeInput{Getenv: noEnv, File: map[string]dunconfig.NudgeSetting{nudgeSettle: {Knobs: map[string]int{"delay_ms": 0}}}}, false, NudgeSrcFile, 0},
 		{"file off", NudgeInput{Getenv: noEnv, File: map[string]dunconfig.NudgeSetting{nudgeSettle: {On: boolp(false)}}}, false, NudgeSrcFile, def},
 		{"env on over file off", NudgeInput{Getenv: env, File: map[string]dunconfig.NudgeSetting{nudgeSettle: {On: boolp(false)}}}, true, NudgeSrcEnv, 50000},
