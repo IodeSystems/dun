@@ -138,11 +138,11 @@ describe("the side bar's sections, drawn", () => {
     expect(sec("today")!.querySelector(".navSess")).toBeNull(); // only under Waiting on you, shut or not
   });
 
-  it("docks Background jobs and Hosts below the line, and the last line under them", () => {
+  it("docks Background (a gateway with no /background: the held sessions' jobs) and Hosts below the line, and the last line under them", () => {
     desk(false);
     act(() => root.render(<SideNav variant="rail" />));
     const bottom = host.querySelector(".navBottom")!;
-    expect([...bottom.querySelectorAll(".navSecBtn > span[id]")].map((e) => e.textContent)).toEqual(["Background jobs", "Hosts"]); // no loops, no windows: those sections are not drawn
+    expect([...bottom.querySelectorAll(".navSecBtn > span[id]")].map((e) => e.textContent)).toEqual(["Background", "Hosts"]); // no loops, no windows: those sections are not drawn
     expect(sec("jobs")!.querySelector(".navT")!.textContent).toBe("make e2e");
     expect(sec("jobs")!.querySelector(".navM")!.textContent).toMatch(/^dun/);
     expect(sec("hosts")!.querySelector(".navHostName")!.textContent).toBe("box");

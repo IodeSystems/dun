@@ -228,6 +228,9 @@ func fakeAgent() {
 			if fakeSpend(send, m.ID, p.SessionID, text) { // sidebar_test.go
 				break
 			}
+			if fakeBackground(send, p.SessionID, text) { // background_test.go: the turn stays open
+				break
+			}
 			if forms.prompt(m.ID, p.SessionID, text) {
 				break
 			}

@@ -25,7 +25,8 @@ import (
 const methodDeleteEmpty = "_dun/session/delete"
 
 // agentMeta is initialize's agentCapabilities._meta: steering (steer.go),
-// a sub-agent's view (childview.go), End call (toolend.go), the queue's
+// a sub-agent's view (childview.go), End call (toolend.go), a job's
+// output and Kill (jobctl.go), the queue's
 // notes (turns.go), and
 // _dun/session/delete for an empty session.
 func agentMeta() sdk.Meta {
@@ -37,6 +38,9 @@ func agentMeta() sdk.Meta {
 		m[k] = v
 	}
 	for k, v := range toolEndCaps { // toolend.go
+		m[k] = v
+	}
+	for k, v := range jobCaps { // jobctl.go
 		m[k] = v
 	}
 	m["dun/deleteEmpty"] = json.RawMessage(`{"method":"` + methodDeleteEmpty + `"}`)

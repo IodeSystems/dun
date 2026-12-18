@@ -72,7 +72,7 @@ function look(st: store.State, id: string): Look {
   if (w.kind === "terminal") return { title, sub: w.cwd, dot: "none" };
   if (w.kind === "browser") return { title, sub: w.host, dot: "none" };
   if (w.kind === "agent") return { title, sub: "In its owner's session · " + w.cwd, dot: "none" };
-  if (w.kind === "tool") return { title, sub: "A tool call · " + w.cwd, dot: "none" };
+  if (w.kind === "tool") return { title, sub: (w.job ? "A background job · " : "A tool call · ") + w.cwd, dot: "none" };
   if (w.kind === "preview") return { title, sub: w.port ? `localhost:${w.port}${w.urlPath ?? "/"} · ${w.host}` : (w.path ?? ""), dot: "none" };
   const s = st.sessions[winSessionKey(w)];
   return { title, sub: w.cwd, dot: s ? status(s) : "disconnected" };

@@ -26,17 +26,21 @@ import (
 	"time"
 )
 
-const methodRestartEngine = "_dunacp/session/restart_engine"
+const (
+	methodRestartEngine = "_dunacp/session/restart_engine"
+	methodStopEngine    = "_dunacp/session/stop_engine"
+)
 
 // restartTimeout bounds the restart: dund's stop waits for the engine,
 // then kills it.
 var restartTimeout = 90 * time.Second
 
-// restartEngine answers _dunacp/session/restart_engine for desk c. It
-// takes a.mu itself.
-func (s *Server) restartEngine(a *Agent, c peer, id json.RawMessage, sid string) {
+// restartEngine answers _dunacp/session/restart_engine (verb "restart")
+// and stop_engine ("stop") for desk c. It takes a.mu itself.
+func (s *Server) restartEngine(a *Agent, c peer, id json.RawMessage, sid, verb string) {
+	done := map[string]string{"restart": "restarted", "stop": "stopped"}[verb]
 	if !s.isDunAgent(a) {
-		c.send(errorResponse(id, codeInvalidParams, a.Name+" is not dun: only a dun session's engine is restarted here"))
+		c.send(errorResponse(id, codeInvalidParams, a.Name+" is not dun: only a dun session's engine is "+done+" here"))
 		return
 	}
 	a.mu.Lock()
@@ -52,17 +56,17 @@ func (s *Server) restartEngine(a *Agent, c peer, id json.RawMessage, sid string)
 	a.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), restartTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, command, "session", as, "restart")
+	cmd := exec.CommandContext(ctx, command, "session", as, verb)
 	cmd.Env, cmd.Dir = env, "/"
 	if _, err := cmd.Output(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
 			err = errors.New(strings.TrimSpace(lastLine(strings.TrimSpace(string(ee.Stderr)))))
 		}
-		s.Logf("dun-acp: %s: restart of %s: %v", a.Name, as, err)
+		s.Logf("dun-acp: %s: %s of %s: %v", a.Name, verb, as, err)
 		c.send(errorResponse(id, codeInvalidParams, err.Error()))
 		return
 	}
-	s.Logf("dun-acp: %s: restarted the engine of %s", a.Name, as)
-	c.send(response(id, map[string]bool{"restarted": true}))
+	s.Logf("dun-acp: %s: %s the engine of %s", a.Name, done, as)
+	c.send(response(id, map[string]bool{done: true}))
 }

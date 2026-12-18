@@ -252,6 +252,9 @@ type session struct {
 	side       sideTrack
 	sideSeeded bool
 	kick       func(sid string)
+	// bg is what runs in it: its tool calls under way and its jobs
+	// (bgtrack.go), for the Background section (background.go).
+	bg bgTrack
 }
 
 type queued struct {
@@ -741,6 +744,7 @@ func (s *session) record(m msg) {
 	b := m.bytes()
 	s.remember(m, len(b))
 	s.persist(b)
+	s.bg.apply(m, time.Now())
 	if s.side.apply(m) {
 		s.sideChanged()
 	}
@@ -868,7 +872,7 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		a.sessionWindow(c, m) // window.go: a page of the session's log
 		return
 	}
-	if (method == methodArchive || method == methodUnarchive || method == methodDelete || method == methodRestartEngine) && a.sessionAct != nil {
+	if (method == methodArchive || method == methodUnarchive || method == methodDelete || method == methodRestartEngine || method == methodStopEngine) && a.sessionAct != nil {
 		a.sessionAct(c, m) // archive.go; on its own goroutine
 		return
 	}

@@ -8,7 +8,8 @@
 // _dun/tool/end): the model reads an error result with the reason and the
 // turn goes on. A command reads one argument a line (argfmt.ts), other
 // input as pretty JSON; the output whole, its exit line apart; each with
-// Copy.
+// Copy. A background job opens here too (JobView.tsx): its command, its
+// output, Kill.
 
 import { useState, type ReactNode } from "react";
 import { sessionKey, setToolTitle } from "../hosts";
@@ -21,11 +22,16 @@ import { durText, failText, isFailed, isRunning, kindOf } from "./groups";
 import { useTick } from "./Think";
 import { commandOf, kindLabel, readPath, statusLabel, ToolParts } from "./ToolCard";
 import { commandExtras, commandShown, exitTrailer, streamsOf } from "./argfmt";
+import { JobView } from "./JobView";
 import "./toolwin.css";
 
 type ToolWinProps = Extract<store.Win, { kind: "tool" }>;
 
-setToolTitle((w) => store.get().sessions[sessionKey(w.host, w.agent, w.sessionId)]?.tools[w.call]?.title);
+setToolTitle((w) => {
+  const s = store.get().sessions[sessionKey(w.host, w.agent, w.sessionId)];
+  if (w.job) return s?.jobs?.find((j) => j.id === w.job!.id && j.owner === w.job!.owner)?.cmd ?? `Job #${w.job.id}`;
+  return s?.tools[w.call]?.title;
+});
 
 /** The tool call a request (session/request_permission, elicitation/create) is about, if it names one. */
 export function askCallOf(r: { method: string; params: any } | undefined): string | undefined {
@@ -76,7 +82,12 @@ const sec = (name: string, copy?: ReactNode) => (
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
+/** The tool window: a call of the session, or one of its background jobs (JobView.tsx). */
 export function ToolWin({ win }: { win: ToolWinProps }) {
+  return win.job ? <JobView win={win} job={win.job} /> : <CallWin win={win} />;
+}
+
+function CallWin({ win }: { win: ToolWinProps }) {
   const skey = sessionKey(win.host, win.agent, win.sessionId);
   const st = store.useStore((x) => x);
   const s = st.sessions[skey];

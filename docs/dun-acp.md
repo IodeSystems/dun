@@ -3696,7 +3696,7 @@ gateway's (The side bar's data, below).
   A click on it opens or shuts the section; each section's state is kept
   in this browser (`dun-acp.navFold`) and **nothing opens by itself**: a
   section that appears or fills is as it was left, else as it starts
-  (open: Waiting on you, Tasks, Pinned, Today, Background jobs, Hosts; shut:
+  (open: Waiting on you, Tasks, Pinned, Today, Background, Hosts; shut:
   Earlier, Scheduled, Windows).
 - **The top row**: the hide toggle (Ctrl/Cmd+B as before; the edge still
   drags it wider, NavResize.tsx), **Switch to…** with the palette's key,
@@ -3750,10 +3750,10 @@ gateway's (The side bar's data, below).
     dund's name, else what it sends), and when ("09:00", "Fri", "Dec 20",
     "idle, if <gate>"); its prompt, pace and gate in the tooltip; a
     click opens its session when the desk knows it.
-  - **Background jobs**: the running jobs (`s.jobs`, `_meta.dun.jobs`) of
-    the sessions the desk holds, keyed by session, owner and id (a child
-    numbers its jobs from 1): the command, and "dun · 4m" (the session's
-    folder for the main loop's, else "child 2"); a click opens its session.
+  - **Background** (was Background jobs; The Background section, below):
+    what runs on every host, from each host's `/background`; a gateway
+    without it gives the running jobs (`s.jobs`, `_meta.dun.jobs`) of the
+    sessions the desk holds, as the section listed them before.
   - **Windows**: the terminals, browsers, previews, files and editors on
     the tiles: their kind's icon, title and host.
   - **Hosts**: a dot (green up, amber with an update, grey offline), the
@@ -3968,6 +3968,73 @@ says `kind: dun`).
 - The session's `dun acp` stays attached to dund through it. When the
   answer comes, the desk loads the session again (a reattach), and the
   re-asked question shows as any open question does.
+
+### The Background section
+
+docs/desk-sections.md "Background" is the design; this is what was built
+(Carl 2026-12-17). Code: `internal/acpgw/background.go`, `bgtrack.go`,
+`pinned.go`; `internal/acp/jobctl.go`; `desk/src/background/`,
+`desk/src/pinned.ts`, `desk/src/tools/JobView.tsx`.
+
+- **The data**: `GET /background` (host-scoped: `/h/<host>/background`)
+  → `{host, items, dund?: {up, error?}}`. Each item: `kind` (`engine`,
+  `agent`, `job`, `call`, `task`), a stable `key`, the owner session
+  (`agent`, `sessionId`, `cwd`, `owner` its name), `title` (what runs),
+  `started`, and as its kind has them `state` (an engine's busy, asking,
+  idle), `parent`, `step`, `dund` (a session of dund's the gateway does
+  not hold), `job {id, owner}`, `call {id, name, kind, args}`.
+  - engine: `dun sessions --all --json`'s running sessions (the listing
+    /sessions makes, reused for 5 s), since their last event; a session
+    the gateway holds is named by the gateway's id.
+  - agent: a session dund hosts for a parent (its row's `parent`), and a
+    held session's running call that starts a sub-agent
+    (`rawInput.subagent_type`).
+  - job: a held session's running jobs, as its `dun acp` last listed them
+    (`_meta.dun.jobs`), each owner's (main, child N).
+  - call: a held session's tool call running for more than 30 s
+    (`bgCallMin`), while its turn runs; from when the gateway saw it start.
+  - task: an owner the gateway runs for a plan step (tasks.go) with a
+    running slot.
+  A held session's jobs and calls are listed only while its agent's
+  process runs. The gateway keeps them per session (`bgTrack`), applied to
+  each message the session records, as the side bar's fields are.
+- **The section**: in the bottom, where Background jobs was (its fold id
+  `jobs`, so its open or shut carries over). Grouped by kind: Agents
+  (engines, sub-agents, tasks), Commands (jobs), Tool calls; the kind says
+  how it ends and how long is long, and the owner is on every row and one
+  click away. A subheading only when two groups show. A row: the status
+  icon, what runs, "owner · 4m" (the desk's clock, a second at a time).
+  Read every 10 s while the page shows, and again (at most every 1.5 s)
+  when the desk's sessions' activity or running jobs change.
+- **A click opens it**: a job or a call in the tool window (its session
+  held, attached, so the window follows it live; `store.openRunning`), an
+  engine, a hosted sub-agent or a task as its session. On hover: Pin, the
+  plan step (when the row works one and the desk has its plan), the owner
+  session, and for an engine (or a hosted sub-agent of dund's) Stop
+  engine, asked in the row: "Stop this engine? The conversation is kept;
+  the next message starts it again." Cancel left, Stop engine right.
+- **A job in the tool window** (`JobView.tsx`; the window's `job: {id,
+  owner}`, call `job:<owner>:<id>`): run, `job #3` (and its owner when a
+  child's), the command; its state, start and time, its step; Kill, when
+  the job is the session's own and the agent offers `_dun/job/kill`; the
+  command formatted as a call's (argfmt.ts) with Copy; the output, the
+  log's end (`_dun/job/output`, the last 64 KB, "(the end)" when cut),
+  read every 2 s while it runs, with Copy; its exit code.
+- **Kill** is `_dun/job/kill {sessionId, jobId}` (docs/acp.md "Background
+  jobs"): the engine's `/jobs kill <n>`, which ends the job's process
+  group. A sub-agent's job is refused there: it is ended in the sub-agent.
+- **Stop engine** is `_dunacp/session/stop_engine {sessionId}` →
+  `{stopped: true}`, the gateway running `dun session <id> stop` as
+  Restart engine runs `restart` (above); the id may be dund's own.
+- **Pins** (`desk/src/pinned.ts`, `internal/acpgw/pinned.go`): `GET
+  /pinned` → `{pinned: [{section, key, host?, title?, at?}]}`, `PUT`
+  replaces it; on the gateway that serves the desk (`<home>/pinned.json`),
+  so every device of the person's has them; the hostless app keeps them in
+  the browser. Generic: a section's id and its own item key; the desk
+  changes the list as read just now, as the favorites do. Background's
+  key is `<host>|<item key>`. A pinned row stays at the top of the
+  section; one no host lists any more shows dimmed, "ended", until
+  unpinned.
 
 ### The session review
 
