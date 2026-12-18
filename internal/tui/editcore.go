@@ -393,11 +393,11 @@ func editField(ti *textinput.Model, id string, msg tea.Msg) tea.Cmd {
 		switch k.String() {
 		case "alt+left", "ctrl+left", "alt+b":
 			ti.SetCursor(wordStart(e.buf, e.cur))
-			edits.last = ""
+			edits.do(func(st *editState) { st.last = "" })
 			return nil
 		case "alt+right", "ctrl+right", "alt+f":
 			ti.SetCursor(wordEnd(e.buf, e.cur))
-			edits.last = ""
+			edits.do(func(st *editState) { st.last = "" })
 			return nil
 		}
 		if editKey(id, k.String(), &e) {

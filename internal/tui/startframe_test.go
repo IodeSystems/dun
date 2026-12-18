@@ -21,7 +21,12 @@ func TestFirstFrame_DrawsBeforeTheAttachAnswers(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	old := attachFn
+	called := make(chan struct{}, 1)
 	attachFn = func(TuiOpts, resumeAt) (*dunProc, error) {
+		select {
+		case called <- struct{}{}:
+		default:
+		}
 		<-release
 		return nil, errAttachReleased
 	}
@@ -67,6 +72,9 @@ func TestFirstFrame_DrawsBeforeTheAttachAnswers(t *testing.T) {
 	if !bytes.Contains(out.bytes(), []byte("\x1b[?1049h")) {
 		t.Error("the program did not enter the alt screen")
 	}
+	// The program's goroutine has read attachFn before the cleanup puts it
+	// back (a -race run saw the cleanup's write race that read).
+	testwait.Recv(t, "the attach", 0, called)
 	p.Send(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	select {
 	case <-done:
