@@ -595,6 +595,23 @@ web client on 2026-12-12).
   callback it checks is `--oidc-redirect`, else `http://<--addr>/auth/callback`
   (a wildcard address as `localhost`): give `--oidc-redirect` when browsers
   reach the gateway at another address.
+- **`dun-acp serve --check`** (aw4 i_1m7s57qff59xrjd18j0p6r) proves the
+  settings without starting anything, so a bad client id or an
+  unregistered callback is found before anyone signs in: agents.json and
+  hosts.json load; offline, the issuer is an absolute https URL (http only
+  on loopback) with no query or fragment, the client id is there with no
+  spaces, and the callback is an absolute http(s) URL ending in
+  `/auth/callback` that agrees with `--addr` (a loopback callback on
+  another port fails; one on another host is noted as needing a proxy in
+  front; with no `--oidc-redirect` on a wildcard address, every address
+  browsers use must be registered). Then, unless `--offline`, it fetches
+  the discovery document (bounded by the same 10 seconds) and requires an
+  authorization endpoint, a token endpoint, keys, the code flow and, when
+  listed, PKCE S256, and runs the preflight above. What it cannot know:
+  that the provider lists the callback. Zitadel's 400 at the authorize
+  step says so; another provider may answer 302 and refuse only on its
+  page. It says this every run, and how to be sure: the app's redirect
+  URIs in the provider's console, or one sign-in at `/auth/login`.
 - **The session**: `GET /auth/callback` sets `dun_acp_session`, 32 random
   bytes, HttpOnly, SameSite=Lax (the provider's redirect back is a
   cross-site navigation), Secure over TLS, for 7 days. The gateway keeps

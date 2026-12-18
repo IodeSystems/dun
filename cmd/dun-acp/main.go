@@ -48,6 +48,12 @@ const usage = `dun-acp: a desk of ACP agents on many hosts.
       lists them all; --name is this host's name (default: the host's).
       With --oidc-*, people may sign in with the identity provider
       instead (a public PKCE app); the token keeps working.
+      --check checks the settings and exits, starting nothing: agents.json
+      and hosts.json load; sign-in's issuer, client id and callback (an
+      absolute URL that agrees with --addr); then, unless --offline, the
+      issuer's discovery document and whether its authorize endpoint
+      takes the client and callback. Whether the provider lists the
+      callback is known for sure only from its console or one sign-in.
       With --relay URL (or the relay it was paired through), the host
       also dials that relay, so its system's devices reach it from
       anywhere through an end-to-end encrypted tunnel (docs/relay.md).
@@ -233,6 +239,8 @@ func serve(dir string, args []string) error {
 	reporterConfig := fs.String("reporter-config", "", "where the desk's bug reports and error logs go: a JSON file (kind aw4: url, ingest_key_file, label); default reporter.json in dun-acp's home if there, else none (Copy and Download only)")
 	mailConfig := fs.String("mail-config", "", "--hostless: the relay's mail settings, to confirm users' emails (default: mail.json in --state; none: emails stay unconfirmed; docs/relay.md \"Users\")")
 	devMailLog := fs.Bool("dev-mail-log", false, "--hostless: allow the \"log\" mail provider, which writes confirmation codes to the log (development only)")
+	checkOnly := fs.Bool("check", false, "check these settings, then exit: agents.json and hosts.json load, and sign-in (--oidc-*) offline, then against the provider")
+	offline := fs.Bool("offline", false, "with --check: do not reach the identity provider")
 	_ = fs.Parse(args)
 	sink, err := loadReporter(dir, *reporterConfig)
 	if err != nil {
@@ -250,6 +258,12 @@ func serve(dir string, args []string) error {
 	}
 	if err := oc.Check(); err != nil {
 		return err
+	}
+	if *checkOnly {
+		if *hostless {
+			return errors.New("serve --check: checks a host gateway's settings; --hostless has none it checks")
+		}
+		return serveCheck(dir, *addr, oc, !*offline)
 	}
 
 	cfgPath := filepath.Join(dir, "agents.json")
@@ -302,7 +316,7 @@ func serve(dir string, args []string) error {
 		}
 		cb := oc.Redirect
 		if cb == "" {
-			cb = callbackFor(*addr)
+			cb = acpgw.CallbackFor(*addr)
 		}
 		if err := s.PreflightOIDC(context.Background(), cb); err != nil {
 			return fmt.Errorf("sign-in: %w", err)
@@ -389,18 +403,32 @@ func selfURL(a net.Addr) string {
 	return "http://" + net.JoinHostPort(host, port)
 }
 
-// callbackFor is the callback a browser on this host uses for a gateway
-// listening on addr: the preflight's guess when --oidc-redirect is not
-// given. A wildcard address is reached as localhost.
-func callbackFor(addr string) string {
-	host, port, err := net.SplitHostPort(addr)
+// serveCheck is serve --check: what a start would load, and sign-in
+// (acpgw.CheckOIDC), said line by line; it starts nothing.
+func serveCheck(dir, addr string, oc acpgw.OIDCConfig, online bool) error {
+	cfgPath := filepath.Join(dir, "agents.json")
+	if _, err := acpgw.LoadConfig(cfgPath); err != nil {
+		return err
+	}
+	fmt.Printf("agents: %s loads\n", cfgPath)
+	hostsPath := filepath.Join(dir, "hosts.json")
+	hs, err := acpgw.LoadHosts(hostsPath)
 	if err != nil {
-		return "http://" + addr + "/auth/callback"
+		return err
 	}
-	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
-		host = "localhost"
+	if err := acpgw.NewServer(acpgw.Config{}, "check", nil).SetHosts(hs); err != nil {
+		return fmt.Errorf("%s: %w", hostsPath, err)
 	}
-	return "http://" + net.JoinHostPort(host, port) + "/auth/callback"
+	fmt.Printf("hosts: %s loads (%d)\n", hostsPath, len(hs))
+	notes, err := acpgw.CheckOIDC(context.Background(), oc, addr, online)
+	for _, n := range notes {
+		fmt.Println(n)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Println("serve --check: ok")
+	return nil
 }
 
 func hosts(dir string) error {
