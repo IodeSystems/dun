@@ -205,11 +205,34 @@ func PlanKnobs(file map[string]dunconfig.NudgeSetting, getenv func(string) strin
 	return max(st.Knob("running"), 1), float64(st.Knob("budget")) / 100
 }
 
+// dunOwnerAgent is the agent a dun plan owner runs: dun's own. dun acp
+// always runs dund beside it, so its owners are dund's (docs/dun-acp.md
+// "dun is offered nothing here"); on a gateway the field names one of the
+// host's ACP agents instead.
+const dunOwnerAgent = "dun"
+
+// delegateAgentErr refuses a delegated step's agent: line when dun's
+// engine cannot honour it: dun's owners are dun, so an agent that is not
+// dun's own — another ACP agent (a gateway's), or main/sub, which say who
+// works a step dun keeps — is refused here with a word for the plan writer
+// rather than dropped in silence (the gateway passes it to its owner).
+func delegateAgentErr(agent string) error {
+	a := strings.TrimSpace(agent)
+	if a == "" || strings.EqualFold(a, dunOwnerAgent) {
+		return nil
+	}
+	return fmt.Errorf("delegate: agent %q: dun's owners are dun (dund runs dun beside it), so a delegated step cannot be handed to %q. "+
+		"Leave agent: out for dun to own the step, or drop the delegate: line and dun works the step itself (agent: sub hands it to one of its own sub-agents)", a, a)
+}
+
 // delegateSpawn starts a session that owns one step of this plan (its
 // delegate: line): the step as a plan of its own (plansvc.DelegatedPlan),
 // its root the step, spawned as PlanSpawn spawns one. o.For is the step
 // here that is to need the owner's root; checked before the owner is made.
 func (h *Harness) delegateSpawn(ctx context.Context, o plansvc.DelegateOpts) (string, error) {
+	if err := delegateAgentErr(o.Agent); err != nil {
+		return "", err
+	}
 	text, err := plansvc.DelegatedPlan(o.Title, o.DoneWhen, o.Body)
 	if err != nil {
 		return "", err

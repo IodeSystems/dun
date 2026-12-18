@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/internal/testwait"
@@ -313,6 +314,72 @@ func TestDelegatedOwner_SpawnPromptAndRootRule(t *testing.T) {
 	}
 	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "sent it"}); msg != "" {
 		t.Fatalf("approved close: %q", msg)
+	}
+}
+
+// A delegated step's agent: line names its owner's agent, and dun's owners
+// are dun (dund runs dun beside it, docs/dun-acp.md): an agent dun cannot
+// run — another ACP agent (a gateway's), or main/sub, which say who works a
+// step dun keeps — is refused with a word, before an owner is made, and the
+// plan writer hears it. None named, or dun's own, spawns as usual.
+func Test_DelegatedAgentRefusedFromDund(t *testing.T) {
+	link := &refsLink{}
+	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
+	const plan = "# Plan: Hand it off\n\n" +
+		"## 1 [ ] Codex's step\ndelegate: spawn\nagent: codex\ndone when: `true`\n\n" +
+		"## 2 [ ] Sub's step\ndelegate: spawn\nagent: sub\ndone when: `true`\n\n" +
+		"## 3 [ ] Dun's step\ndelegate: spawn\nagent: dun\ndone when: `true`\n\n" +
+		"## 4 [ ] No agent\ndelegate: spawn\ndone when: `true`\n\n" +
+		"## 5 [ ] Main's step\ndelegate: spawn\nagent: main\ndone when: `true`\n"
+	if _, err := h.PlanImport(plan, "", false); err != nil {
+		t.Fatal(err)
+	}
+
+	// The engine's own route: the step's agent: line goes with it, and a
+	// dun-ownerless one is refused, not dropped.
+	for _, tc := range []struct{ id, want string }{
+		{"1", `agent "codex"`},
+		{"2", `agent "sub"`},
+		{"5", `agent "main"`},
+	} {
+		if _, err := h.delegateStep(tc.id); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("step %s: %v", tc.id, err)
+		}
+	}
+	if spawns, _ := link.got(); len(spawns) != 0 {
+		t.Fatalf("a refused delegation spawned an owner: %+v", spawns)
+	}
+	if n := h.currentPlan().Get("2"); planfile.Delegate(n) != "spawn" || planfile.DelegateAgent(n) != "sub" {
+		t.Fatalf("a refused delegation moved the step: delegate %q, agent %q", planfile.Delegate(n), planfile.DelegateAgent(n))
+	}
+	for _, id := range []string{"3", "4"} {
+		out, err := h.delegateStep(id)
+		if err != nil || !strings.Contains(out, "Spawned") {
+			t.Fatalf("step %s: %q %v", id, out, err)
+		}
+	}
+	if spawns, _ := link.got(); len(spawns) != 2 {
+		t.Fatalf("spawns: %+v", spawns)
+	}
+
+	// The plan writer's word: an agent: line written onto a step's
+	// delegate: spawn in the file is refused to the writer, as the engine's
+	// own route is.
+	w, _ := harness(t, func(c *Config) { c.Peers = &refsLink{}; c.NoPlanAdvance = true })
+	const own = "# Plan: Hand it off\n\n## 1 [ ] Sum it up\ndone when: `true`\n"
+	if _, err := w.PlanImport(own, "", false); err != nil {
+		t.Fatal(err)
+	}
+	written := "# Plan: Hand it off\n\n## 1 [ ] Sum it up\ndelegate: spawn\nagent: sub\ndone when: `true`\n"
+	if err := w.planWrite(written); err != nil {
+		t.Fatal(err)
+	}
+	note := w.takeMoveNote()
+	if !strings.Contains(note, "[plan] step 1 was not delegated:") || !strings.Contains(note, `agent "sub"`) {
+		t.Fatalf("the writer's word: %q", note)
+	}
+	if n := w.currentPlan().Get("1"); planfile.Delegate(n) != "spawn" {
+		t.Fatalf("the step keeps its line to fix: %q", planfile.Delegate(n))
 	}
 }
 

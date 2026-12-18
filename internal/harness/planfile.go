@@ -314,14 +314,18 @@ func (r *Harness) runMoves(ctx context.Context) string {
 // delegateStep hands step id to a new owner (its delegate: spawn line):
 // a plan of its title, done when and body, in its folder with its budget,
 // whose root the step needs (delegateSpawn's For); the line then names the
-// owner.
+// owner. The step's agent: line goes with it (planfile.DelegateAgent: on a
+// delegated step the field names the owner's agent), which delegateSpawn
+// refuses when it is not dun's own — dun's owners are dun, so an agent it
+// cannot run is refused with a word, not dropped in silence.
 func (r *Harness) delegateStep(id string) (string, error) {
 	n := r.currentPlan().Get(id)
 	if n == nil {
 		return "", fmt.Errorf("no step %s", id)
 	}
 	out, err := r.delegateSpawn(context.Background(), plansvc.DelegateOpts{Title: n.Title, DoneWhen: n.DoneWhen, Body: plansvc.DelegatedBody(n),
-		Folder: planfile.Meta(n, planfile.MetaFolder), Budget: planfile.Meta(n, planfile.MetaBudget), For: id})
+		Agent: planfile.DelegateAgent(n), Folder: planfile.Meta(n, planfile.MetaFolder),
+		Budget: planfile.Meta(n, planfile.MetaBudget), For: id})
 	if err != nil {
 		return "", err
 	}
