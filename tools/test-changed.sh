@@ -102,12 +102,14 @@ elif [ "${#hit[@]}" -gt 0 ]; then
 	done
 fi
 
-# tools/statelint and internal/composition read the module as source and
-# import none of it, so no change picks them: run them whenever a Go file
-# changed (each takes a few seconds at most). Without composition here the
-# isolation-profiles merge broke TestCompositionCoverage unseen (2026-12-16).
+# tools/statelint, tools/fmtcheck and internal/composition read the module
+# as source and import none of it, so no change picks them: run them whenever
+# a Go file changed (each takes a few seconds at most). Without composition
+# here the isolation-profiles merge broke TestCompositionCoverage unseen
+# (2026-12-16); without fmtcheck a gate that only vets let a file with no
+# trailing newline through (i_1ma3dat736hw04ttedvbk4).
 if [ "$all" = 0 ] && grep -q '\.go$' <<<"$changed"; then
-	for w in tools/statelint internal/composition; do
+	for w in tools/statelint tools/fmtcheck internal/composition; do
 		case " ${pkgs[*]:-} " in *" $mod/$w "*) ;; *) pkgs+=("$mod/$w") ;; esac
 	done
 fi

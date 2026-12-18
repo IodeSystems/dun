@@ -35,6 +35,14 @@ describe("error logs", () => {
     expect(on.sent[0].message).not.toContain("Zx81kQp0aL3mN7vB2cD9eF4g");
     expect(on.sent[0].message).not.toContain("abcDEF1234567890xyz");
   });
+  it("does not send a ResizeObserver loop notification: it is no crash", () => {
+    const { r, sent } = reporter();
+    // window's error event carries it as a message, with no Error.
+    r.report("ResizeObserver loop completed with undelivered notifications.", "error");
+    r.report("ResizeObserver loop limit exceeded", "error");
+    r.report(new Error("ResizeObserver is not defined"), "error");
+    expect(sent.map((s) => s.message)).toEqual(["ResizeObserver is not defined"]);
+  });
   it("keys an error on its message and top frame, as aw4 does", () => {
     expect(topFrame("Error: x\n    at f (a.js:1:2)\n    at g (b.js:3:4)")).toBe("at f (a.js)");
     expect(topFrame("f@https://x/a.js:1:2")).toBe("f@https://x/a.js");

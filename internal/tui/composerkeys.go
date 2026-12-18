@@ -64,8 +64,7 @@ func (m *tuiModel) composerKey(msg tea.KeyPressMsg) (tea.KeyPressMsg, tea.Cmd, b
 		if m.ctrlCClears() {
 			e := editBuf{buf: m.input.buf, cur: len(m.input.buf), lo: 0, hi: len(m.input.buf), written: m.input.written}
 			e.cur = 0
-			edits.do(func(st *editState) { st.kill(&e, len(m.input.buf), "") })
-			edits.last = ""
+			edits.do(func(st *editState) { st.kill(&e, len(m.input.buf), ""); st.last = "" })
 			m.input.Reset()
 			m.refresh()
 			return msg, nil, true

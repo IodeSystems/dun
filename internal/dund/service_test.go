@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -29,10 +30,11 @@ func newSvc(t *testing.T) (*Service, *fakeSpawner, string) {
 	return svc, sp, dir
 }
 
-// next waits for the next event of type typ on sub, failing after a while.
+// next waits for the next event of type typ on sub, failing after a while
+// (testwait.Limit: a deadline, generous for a loaded box).
 func next(t *testing.T, sub *proto.Subscription, typ string) proto.Event {
 	t.Helper()
-	timeout := time.After(3 * time.Second)
+	timeout := time.After(testwait.Limit)
 	for {
 		select {
 		case ev, ok := <-sub.C():

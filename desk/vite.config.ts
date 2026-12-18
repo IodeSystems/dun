@@ -1,4 +1,5 @@
-import { defineConfig } from "vite";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 // In development the desk runs on Vite's server and reaches a gateway on
@@ -6,8 +7,16 @@ import react from "@vitejs/plugin-react";
 // --origin http://localhost:5173 so it accepts the page.
 const gateway = process.env.DUN_ACP_GATEWAY ?? "http://127.0.0.1:7477";
 
+// Vite's and vitest's caches stay in desk/node_modules (ignored) whatever
+// --root a run names: a run from the repo root (--root . --config
+// desk/vite.config.ts) wrote node_modules/.vite and .vitest-cache at the
+// repo root (i_1ma2px1875e8ynah0hg8t5).
+const nodeModules = fileURLToPath(new URL("./node_modules/", import.meta.url));
+
 export default defineConfig({
   plugins: [react()],
+  cacheDir: nodeModules + ".vite",
+  test: { fsModuleCachePath: nodeModules + ".vitest-cache" },
   // React's profiling build in the release: its Profiler counts commits
   // (the debug panel, src/debug/prof.tsx); the production build's does
   // nothing. A little slower than production, a lot less than development.

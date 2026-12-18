@@ -31,6 +31,8 @@ dun.local.json
 .env.local
 /internal/acpgw/deskdist/
 /desk/node_modules/
+# a vitest run rooted at the repo root (--root .) caches here
+/node_modules/
 /desk/dist/
 /dun-acp
 /desk/*.tsbuildinfo

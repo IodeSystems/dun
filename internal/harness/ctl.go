@@ -87,8 +87,9 @@ type controlState struct {
 	// lastStuck is the last stuck-steps notice (stuckText), said once
 	// per change.
 	lastStuck string
-	// resolving: a resolve of needs on other plans runs (xneeds.go).
-	resolving atomic.Bool
+	// resolving: a resolve of needs on other plans runs (xneeds.go);
+	// resolveAgain: a change came while it ran, so it goes again.
+	resolving, resolveAgain atomic.Bool
 	// The steps' records (conduct.go, root): each step's runs, reopens
 	// and join; the root's last usage (its rounds count toward its own
 	// step); joins in flight; whether every step closed was said.
