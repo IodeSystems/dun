@@ -10728,3 +10728,20 @@ The rule lives in docs/asks.md, "The ownership chain".
 - A finished item, or a finished child, is told to its direct parent only.
 - The parent decides whether its own step is done or needs to change. dund never closes a parent's step for it. This rules out the alternative I had proposed, where dund closed an owner's step with the recorded decision when the owner did not.
 - What dund guarantees is delivery. The person's resolution is recorded on the item, and the next living link in the chain is told.
+
+## An ask is a blocker node; the blocking call is its sugar (Carl 2026-12-18)
+
+Carl: "in the DAG world, a proposal or question tends to be a blocker for the current item … it would pause the subagent chat, and then wait for the resolution of the item"; then: "Which works well with the existing plan system where plan items are owned by subagents."
+
+The model is now docs/asks.md, "An ask is a blocker node".
+
+- A question or a proposal is a `[!]` node, `blocked by: you`, that the waiting item `needs:`.
+- `ask_user`, `dunctl ask` and `propose` are sugar for adding that node and pausing the caller until it resolves.
+- Discussion is a turn of the paused agent, and leaves the node open.
+- The resolution goes one hop, to the item's owner.
+
+Consequences:
+
+- **Restarts:** the reimport work, and the open-question hold before it, become the way the sugar survives a restart. The edge itself needs nothing.
+- **Discussion:** the separate discussion sub-agent per item (branch `discuss-subagent`) is not needed for an owned item, since the owner is the discussion.
+- **Main agents:** the special case for a main agent becomes "the node goes under its current item".

@@ -63,6 +63,51 @@ as withdrawn.
 - Order: what blocks the most work first, then the oldest; a plan's asks
   together, so related decisions come in a row.
 
+## An ask is a blocker node (Carl 2026-12-18)
+
+Carl: "in the DAG world, a proposal or question tends to be a blocker for
+the current item. We implement that with a shortcut by making a subagent
+chat wait for the resolution, but if we were to draw it out, it would
+pause the subagent chat, and then wait for the resolution of the item",
+and "Which works well with the existing plan system where plan items are
+owned by subagents."
+
+A question or a proposal is a node in the plan, `[!]` with `blocked by:
+you`, and the item that needs its answer `needs:` it:
+
+    step 3 (owned by c) ── needs ──> [!] Approve release-note v3 for #dun
+         |                                     (blocked by: you)
+    c's chat pauses                    you resolve it in its window
+         ^                                     |
+         +─────── c is told (one hop) <────────+
+                  c decides: done, or change (revise, ask again)
+
+- **The blocking call is sugar for this.** `ask_user`, `dunctl ask` and
+  `propose` add the node under the caller's current item, pause the
+  caller's chat, and resume it with the node's resolution as the call's
+  result (the "virtual tool call"). It is the same as the caller writing
+  the node itself and ending its turn.
+- **The wait is an edge, not a running call.** A paused chat can be
+  stopped, updated or moved, and the edge still holds. A restart has
+  nothing to cut and nothing to reimport.
+- **Main agents and sub-agents alike.** The node goes under the item that
+  needs it. Only that item waits; the agent's other ready items go on. The
+  owner is simply the agent whose item is blocked. Plan items are owned by
+  sub-agents already, so for a delegated step that is its sub-agent.
+- **Discussion is with the paused agent.** Typing in the item's window
+  gives that agent a turn (to answer, research or revise), and the node
+  stays open. Only the person's answer, or their approval click, resolves
+  it. A proposal's approval stays the person's own act.
+- **A briefing that needs research is a node of its own,** a step that
+  feeds the ask node, delegated when that pays. This is a planning choice,
+  not a rule.
+- **Resolution follows the ownership chain** (next section). The node
+  resolves, its parent is told, and the parent decides.
+
+This replaces "an ask is a plan step owned by a sub-agent that blocks"
+(The shape, above) as the model. The shape's steps remain how a planned
+main agent writes one by hand.
+
 ## The ownership chain: each hop decides for itself (Carl 2026-12-18)
 
 Carl: "We need some sort of ownership chain to notify the parent of the
