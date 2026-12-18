@@ -472,6 +472,13 @@ func (s *session) settle(n uint64, queued []string) {
 		s.mu.Unlock()
 		return
 	}
+	s.mu.Unlock()
+	s.endOrphans() // no turn runs: a call still running is over (orphans.go)
+	s.mu.Lock()
+	if n != s.stateN {
+		s.mu.Unlock()
+		return
+	}
 	s.ask = nil
 	left := func(p *prompt) bool {
 		return (p.inTurn && p.ran) || (p.echoed && !p.inTurn && !slices.Contains(queued, p.id))
@@ -505,6 +512,7 @@ func (s *session) onDone(d *proto.Done) {
 		s.mu.Unlock()
 		return
 	}
+	s.endOrphans() // the turn's calls ended before its done: one that did not is over
 	stop := sdk.StopReasonEndTurn
 	s.mu.Lock()
 	if d.Reason == "interrupted" || s.cancel {
@@ -715,7 +723,11 @@ func (s *session) stop() {
 	if len(held) == 0 {
 		s.mu.Lock()
 		s.cancel = false // no turn of ours to end
+		idle := s.engineIdle
 		s.mu.Unlock()
+		if idle {
+			s.endOrphans() // a Stop on a call left running: no turn runs, so it is over (orphans.go)
+		}
 		return
 	}
 	if err := s.send("", &proto.Interrupt{}); err != nil {

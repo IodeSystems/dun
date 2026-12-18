@@ -1287,7 +1287,7 @@ func (a *Agent) agentNote(p *process, m msg) {
 		s = a.sessionLocked(sid) // the shared process's, before its session/new answered
 		s.proc = p
 	}
-	if s.loading && m.method() == "session/update" {
+	if s.loading && m.method() == "session/update" && !orphanEnd(m) {
 		return // a wake's session/load replays what the log has
 	}
 	if m.method() == noteSteering {
