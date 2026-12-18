@@ -104,6 +104,9 @@ What a parallel test may not do (parallel_test.go says it too):
 
 ## No builds in tests (2026-12-11)
 
+(Since 2026-12-18 there is no fixture build at all: "No fixtures" below.
+What follows is the history.)
+
 Carl: "We should NOT build binaries in test. Running a binary for artifact
 conformance seems normal." No `_test.go` runs the go command now. What the
 tests built, tools/testfixtures built into `$DUN_TEST_FIXTURES` (default
@@ -297,3 +300,24 @@ acpgw is slower: the release-install tests copy, probe and serve the real
 (TestReleaseInstallOverAnOldDun 2.3 s, TestAutoUpdatesInstallOverAnOldDun
 1.2 s, idle). TestCrossBuildHandshake 2.7 s; TestAdoptAcrossDundReexec 4.1 s
 a release, both at once; TestAdoptAcrossLaunchdHandover 13.5 s a release.
+
+## No fixtures (2026-12-18)
+
+docs/decisions.md "Tests need no prebuilt fixtures: the test binary is the
+binary". Same 24-core box, shared, load 50-58; GOCACHE warm,
+`-count=1`, under `systemd-run --user --scope -p MemoryMax=16G`. Before:
+dev at 6b3b04c6 in a clone of its own, `make test-fixtures` first. After:
+a fresh clone of the change, no tmp/, DUN_TEST_FIXTURES unset, plain go
+test.
+
+| run | before (s) | after (s) |
+|---|---:|---:|
+| fixture build (make test-fixtures, releases cached) | 18.8 | (none) |
+| go test cmd/dun, harness, acpgw, update, handtest | 92.2 | 91.3 (release cache empty: the four downloads inside it) |
+| go test ./... | 110.6 | 89.1 |
+
+Per package, the five (before / after): cmd/dun 24.4 / 24.8, harness 67.1 /
+64.9, acpgw 62.6 / 66.0, update 1.9 / 3.2 (the v0.22.0 download in it),
+handtest 11.8 / 0.1 (its tmux check is cmd/dun's now; it skips without
+the pinned poly-lsp-mcp, and runs in 10.5 s with it).
+TestEngine_NamesItsSessionBeforeTheSlowPhases is 12.2 s either way.

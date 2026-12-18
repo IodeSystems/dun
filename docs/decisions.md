@@ -10307,3 +10307,52 @@ ran on under sub-agents and jobs. docs/dun-acp.md "Stop all".
   Partial failures are said in the session's line, not swallowed.
 - **A sub-agent stopped is kept**: stopped by the person, its harness and
   conversation kept, as an interrupt leaves it; a message starts it again.
+
+## Tests need no prebuilt fixtures: the test binary is the binary (Carl 2026-12-18)
+
+aw4's landing trial runs a plain `go test` in a fresh worktree, where
+tmp/testfixtures (tools/testfixtures' build of this tree's dun) never
+existed: 32 dun landings were refused with "no test fixture dun" (aw4
+i_1ma1jd5610g3b3jj15d9h4). Carl: no prebuilt fixture tree, and "why MUST
+it be a separate binary? … bash/binary path can be mocked unless you
+carry crazy amounts of state requirements." None of these did. The rule of
+2026-12-11 holds: no go build, no go tool in a test (tools/testlint).
+
+- **A test that runs dun runs its own test binary as dun.** cmd/dun's
+  TestMain runs `main()` when DUN_TEST_MAIN=1, with a fresh
+  flag.CommandLine (go test's -test.* flags are on the default one, and
+  would reach dun's parsing and its --help). testDun is a two-line script
+  that execs the test binary with the variable (as the cross-build test's
+  nextProtoDun already did); what dun starts of itself (dund's engines, a
+  re-exec through os.Executable) inherits it. The test binary is every line
+  of this tree's dun; what it lacks is the -X stamps, which a plain go
+  build lacks too. The adoption test's new build is a copy of the test
+  binary, the variable in dund's environment (the old release ignores it).
+  The poly-lsp tmux check, which drives a real dund of this tree, moved
+  from internal/handtest into cmd/dun for this; handtest keeps the driver.
+- **dunctl is any test binary that bash runs by that name.** dunctl moved
+  into internal/ctlmain (cmd/dun calls it). internal/harness's TestMain
+  runs it when argv0 is dunctl, so binDir's dunctl link to os.Executable
+  is the client, with nothing built; it needs only what bash's environment
+  carries (DUN_CTL, DUN_SESSION, the token). The container tests' alpine
+  (musl) cannot run a cgo test binary: they skip, naming
+  `CGO_ENABLED=0 go test`, which runs them.
+- **The tagged releases are fetched by the test, into the user's cache.**
+  The pinned real releases (internal/testfixture/releases.json, the old
+  side of the adoption, cross-build and release-install tests) are not a
+  build: testfixture.Release fetches one on demand the first time on a
+  machine, into `${XDG_CACHE_HOME:-~/.cache}/dun/releases/<version>/`
+  (read at package init, before a TestMain moves HOME), verified as before
+  (the signed manifest against the release key, every file against the
+  pins' sha256 and size). A flock per release serializes packages and
+  worktrees, and every file is renamed into place. A cached release touches
+  no network; DUN_TEST_OFFLINE=1 with a release not cached skips the test,
+  naming what is missing. This replaces "Releases are downloaded once,
+  pinned and verified, by make" and "A test never downloads" above.
+- **Gone:** tools/testfixtures, DUN_TEST_FIXTURES, make test-fixtures and
+  its wiring in make test, test-build, test-pinned, test-changed and
+  test-pkg. A plain `go test ./...` in a fresh clone is the whole suite.
+- **Times** (docs/notes/test-times.md "No fixtures", load 50-58): the five
+  packages that ran fixtures, 18.8 s of fixture build then 92 s before; 91 s
+  after, the release cache empty (the downloads inside it). `go test ./...`
+  110.6 s after a fixture build before; 89.1 s from a fresh clone after.
