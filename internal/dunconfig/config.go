@@ -59,8 +59,8 @@ type DunConfig struct {
 	// SpendBudget is the monthly budget, in USD, that dun spend counts down.
 	// Anthropic has no balance to read, so it is a figure the user sets; 0 is none.
 	SpendBudget float64 `json:"spend_budget_usd,omitempty"`
-	// SpendKnown is the last real figure the user read off the Console.
-	SpendKnown SpendKnown `json:"spend_known,omitzero"`
+	// The last real figure read off the Console (/usage spend reconcile)
+	// is state, not a setting: State.SpendKnown, in state.json (state.go).
 	// Loops is /context config loops: how far dun's loop detection goes (loopscmd.go).
 	Loops LoopConfig `json:"loops,omitzero"`
 	// VisionModel describes images for a model that cannot read them (a model
@@ -118,7 +118,15 @@ type DunConfig struct {
 	// policy"), and a blessed one starts without asking, marked "no ZDR ·
 	// blessed". blessed_models' list, for agents.
 	BlessedAgents []string `json:"blessed_agents,omitempty"`
+
+	// adopted is what LoadConfigFile filled in from global-model.json
+	// (adoptGlobalModel): read, never the person's own, so never saved
+	// (savedForm).
+	adopted *adoptedModel
 }
+
+// adoptedModel is the top-level fields adoptGlobalModel set.
+type adoptedModel struct{ URL, Key, Model, Provider string }
 
 // AgentBlessed says the person blessed the ACP agent id (BlessedAgents).
 func (c DunConfig) AgentBlessed(id string) bool {
@@ -822,11 +830,42 @@ func (c *DunConfig) adoptGlobalModel(home string) {
 	c.Key = g.Key
 	c.Model = g.Model
 	c.Provider = HostName(g.URL)
+	c.adopted = &adoptedModel{URL: c.URL, Key: c.Key, Model: c.Model, Provider: c.Provider}
+}
+
+// unadopt is c without what adoptGlobalModel filled in, when it is still
+// that (the person chose nothing over it): a save of a config that runs
+// under the global model does not copy it into config.json, where it would
+// read as the person's own and stop following global-model.json. A pick
+// made since (Use: facets.main) keeps them, as the person's.
+func (c DunConfig) unadopt() DunConfig {
+	a := c.adopted
+	if a == nil || c.URL != a.URL || c.Key != a.Key || c.Model != a.Model || c.Provider != a.Provider {
+		return c
+	}
+	if strings.TrimSpace(c.Facets[FacetMain].Model) != "" {
+		return c
+	}
+	c.URL, c.Key, c.Model, c.Provider = "", "", "", ""
+	// ProviderList's stand-in for the adopted endpoint, put in the list by
+	// a PutProvider (a /login of another): not the person's either.
+	if len(c.Providers) > 0 {
+		c.Providers = slices.DeleteFunc(slices.Clone(c.Providers), func(p ProviderConfig) bool {
+			return p.Name == a.Provider && p.Kind == ProviderOpenAI && p.URL == a.URL && p.Key == a.Key &&
+				!p.Blessed && len(p.BlessedModels) == 0 && p.Gateway == "" && p.Reasoning == "" && p.EffortOff == "" &&
+				!p.FoldUserIntoToolResult && p.TitleForUser == nil
+		})
+		if len(c.Providers) == 0 {
+			c.Providers = nil
+		}
+	}
+	return c
 }
 
 // LoadConfigFile is LoadConfig for the config at path (dund serve --home).
 func LoadConfigFile(path string) DunConfig {
 	var c DunConfig
+	migrateState(path) // state an older dun wrote here goes to state.json
 	if b, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(b, &c)
 	}
@@ -846,7 +885,7 @@ func SaveConfig(c DunConfig) error {
 	if err := os.MkdirAll(DunHome(), 0o755); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(c.unresolvePeers(), "", "  ")
+	b, err := json.MarshalIndent(c.unadopt().unresolvePeers(), "", "  ")
 	if err != nil {
 		return err
 	}
@@ -1029,10 +1068,4 @@ func LoadPrices() shim.Prices {
 		return nil
 	}
 	return p
-}
-
-// SpendKnown is a real figure and when it was true.
-type SpendKnown struct {
-	USD float64   `json:"usd"`
-	At  time.Time `json:"at"`
 }

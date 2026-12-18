@@ -100,6 +100,25 @@ func TestLoops_Command(t *testing.T) {
 	}
 }
 
+// A knob saved is the knob: DUN_LOOP_DETECT's mode, the session's, is not
+// written to config.json as the person's.
+func TestLoops_SavesOnlyTheKnobSet(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	t.Setenv("DUN_LOOP_DETECT", "cut")
+	l := &loopWatcher{}
+	l.load(dunconfig.LoopConfig{})
+	_, save, err := l.command("tolerance 6")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if save.Loops.Tolerance != 6 || save.Loops.Mode != "" {
+		t.Errorf("saved %+v: the mode is the environment's", save.Loops)
+	}
+	if _, save, _ = l.command("off"); save.Loops.Mode != dunconfig.LoopsOff {
+		t.Errorf("off saved as %+v", save.Loops)
+	}
+}
+
 // The environment wins at start, and a mode that is not one is ignored.
 func TestLoops_Load(t *testing.T) {
 	t.Setenv("DUN_LOOP_DETECT", "cut")

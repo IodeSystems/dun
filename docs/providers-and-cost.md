@@ -229,7 +229,8 @@ Code: `internal/harness/spend.go`, `ledger.go`. Source: agentkit reads what a ga
   into the tab 2026-11-20): the engine answers `control spend` with a
   `spend_report` event, detached because the billing report is a network
   read; `/usage spend reconcile <usd>` and `/usage spend budget <usd>|off`
-  are the same control with an action. The
+  are the same control with an action (the reconciled figure is state,
+  kept in `$DUN_HOME/state.json`; the budget is a setting, in config.json). The
   **interval** is the key budget's period (one `Interval` back from
   `ResetAt`) when the gateway states both, else the last 7 days. Hour
   buckets, so an interval counts from the start of its first hour. "key

@@ -32,8 +32,12 @@ func TestRetryCmd(t *testing.T) {
 		t.Errorf("a later start reads %v %v", rb, tb)
 	}
 	for _, a := range []string{"attempts 7", "budget unbounded", "turn off"} {
-		if _, _, err := retryCmd(c, a); err != nil {
+		_, save, err := retryCmd(c, a)
+		if err != nil {
 			t.Fatalf("%s: %v", a, err)
+		}
+		if err := dunconfig.SaveConfig(*save); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if c.Retry5xxAttempts != 7 || c.RetryBudget >= 0 || !c.DisableTurnRetry {
@@ -46,6 +50,25 @@ func TestRetryCmd(t *testing.T) {
 		if _, _, err := retryCmd(c, bad); err == nil {
 			t.Errorf("%q was taken", bad)
 		}
+	}
+}
+
+// /retry saves the knob the person set, not the client's others: a budget
+// from the environment (or a flag) is not written to config.json as if
+// chosen there.
+func TestRetryCmdSavesOnlyTheKnobSet(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	c := llm.NewClient("http://x/v1", "", "m")
+	c.RetryBudget, c.TurnRetryBudget = 90*time.Second, 3*time.Minute // DUN_RETRY_BUDGET's, say
+	_, save, err := retryCmd(c, "attempts 9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if save.Retry5xxAttempts != 9 || save.RetryBudget != "" || save.TurnRetryBudget != "" {
+		t.Errorf("saved %+v: only attempts was set", save)
+	}
+	if _, save, _ = retryCmd(c, "budget 2m"); save.RetryBudget != "2m0s" || save.Retry5xxAttempts != 0 || save.TurnRetryBudget != "" {
+		t.Errorf("saved %+v: only budget was set (attempts 9 was not saved here)", save)
 	}
 }
 

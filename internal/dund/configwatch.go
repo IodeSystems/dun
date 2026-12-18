@@ -14,6 +14,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -398,7 +399,8 @@ func reloadOff(home string) bool {
 
 // parseFiles is the parse of dir's files names, as one string: each file's
 // JSON re-encoded (maps encode with their keys sorted, so spacing and key
-// order do not count), a missing one as none. A file that does not parse
+// order do not count), config.json's less its state keys
+// (dunconfig.StateKeys), a missing one as none. A file that does not parse
 // is the error, naming it.
 func parseFiles(dir string, names []string) (string, error) {
 	var b bytes.Buffer
@@ -418,11 +420,18 @@ func parseFiles(dir string, names []string) (string, error) {
 			b.WriteString("-\n")
 			continue
 		}
-		var v any
-		if err := json.Unmarshal(raw, &v); err != nil {
+		// config.json's state keys (an older dun's, moved out on load)
+		// are not settings: their move restarts nothing.
+		enc, err := dunconfig.SettingsJSON(raw)
+		if n != "config.json" {
+			var v any
+			if err = json.Unmarshal(raw, &v); err == nil {
+				enc, _ = json.Marshal(v)
+			}
+		}
+		if err != nil {
 			return "", fmt.Errorf("%s does not parse: %v", p, err)
 		}
-		enc, _ := json.Marshal(v)
 		b.Write(enc)
 		b.WriteByte('\n')
 	}

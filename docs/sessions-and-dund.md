@@ -215,6 +215,10 @@ config.json edits").
 - Settings dun saves itself into config.json (`/retry`, `/login`, the
   desk's model forms) are edits too: idle engines restart on them, which
   is the point (the other sessions take the new setting).
+- config.json holds settings only (decisions.md "config.json holds
+  settings, not state"): a state key an older dun wrote there
+  (`spend_known`) is moved to `$DUN_HOME/state.json` on load, and the
+  watch leaves such keys out of its compare, so the move restarts nothing.
 
 ## Release and source channels
 
