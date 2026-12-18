@@ -10718,3 +10718,13 @@ subagents) -- something like a chip + count". He approved the mockup
 - **An ask that holds the turn goes too**: the queue's item is the live
   request's own form, answered through `/plans/answer`; the gateway answers
   the turn and withdraws the chat's copy.
+
+## The ownership chain: one hop, and each hop decides (Carl 2026-12-18)
+
+Carl: "We need some sort of ownership chain to notify the parent of the resolution". Then: "a->b->c (c done, b gets notified and b determines if it is also done or needs to change)".
+
+The rule lives in docs/asks.md, "The ownership chain".
+
+- A finished item, or a finished child, is told to its direct parent only.
+- The parent decides whether its own step is done or needs to change. dund never closes a parent's step for it. This rules out the alternative I had proposed, where dund closed an owner's step with the recorded decision when the owner did not.
+- What dund guarantees is delivery. The person's resolution is recorded on the item, and the next living link in the chain is told.
