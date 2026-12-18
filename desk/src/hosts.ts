@@ -36,6 +36,10 @@ export interface AgentInfo {
   noZdr?: string;
   blessed?: boolean;
   warn?: string;
+  /** Its sessions' dun acp processes that run an older build than the one
+   * installed, being moved to it (internal/acpgw/bridges.go): how many, the
+   * version one runs, and how many wait for their turn to end. */
+  bridges?: { older: number; running?: string; waiting?: number };
 }
 
 /** A program found on a host that did not answer as an ACP agent. */

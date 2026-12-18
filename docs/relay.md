@@ -1514,6 +1514,15 @@ in a development build: the new version goes beside the old, which is
 kept as the previous for the sessions running on it, and `dun-acp agents
 rollback dun` goes back to it. A dun on PATH is never touched.
 
+**The sessions' bridges follow.** A dun updated by any of these, or by
+its own `dun update` in a terminal, is seen by the gateway (its
+detection, and a look every 30 s while a dun session's process runs):
+each session whose `dun acp` is the older build is moved to a new one
+from the install, at once when idle, at its turn's end when in one (one
+asking the person too). `dun update` does not tell the gateway; the
+watcher sees the file change. docs/dun-acp.md "Bridges follow a dun
+update".
+
 **The timer.** `dun-acp service install --update-timer` (install.sh does
 it) adds `dun-acp-update.timer`: 5 min after boot, then every
 `--update-every` (1h), with up to 5 min of random delay. It runs

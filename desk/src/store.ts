@@ -300,6 +300,11 @@ export function setDefaultAgent(host: string, id: string): Promise<any> {
   return agentsCall(host, "default", { id });
 }
 
+/** Moves id's sessions whose dun acp is an older build to the dun installed, now; one in a turn moves at its end. */
+export function followBridges(host: string, id: string): Promise<any> {
+  return agentsCall(host, "follow", { id });
+}
+
 /**
  * Installs dun on host from its signed release (the host checks it), and
  * follows the install until it is done; the host's row then lists it.

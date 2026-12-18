@@ -31,7 +31,7 @@ import { ChannelChoice, CopyCommand, InstallLine, useUpdates, type Updates } fro
 import { CHANNELS, newestWord } from "../updates";
 import { ModelSetup } from "./ModelSetup";
 import { ModelEdit } from "./ModelEdit";
-import { addressOf, hideAgent, hostFacts, hostSections, lastKnown, mcpWhere, mcpWords, reachWords, remember, rowName, sessionMeta, upgradeHost, upgradeWorkLine, uptimeText, type AgentRow, type HostFacts } from "./hostwin";
+import { addressOf, bridgeLine, hideAgent, hostFacts, hostSections, lastKnown, mcpWhere, mcpWords, reachWords, remember, rowName, sessionMeta, upgradeHost, upgradeWorkLine, uptimeText, type AgentRow, type HostFacts } from "./hostwin";
 import type { HostInfo } from "../hosts";
 import { openShare, openUse, useShares } from "./Shares";
 import { bless, blessAgent, hostTerms, mcpRows, offeredRows, providerRows, type HostProvider, type ShareRow, type ZdrTerms } from "./shares";
@@ -464,6 +464,15 @@ function AgentLine({ h, r, u, phone, disabled, onFacts }: { h: HostInfo; r: Agen
       .finally(() => setBusy(false));
   };
   const shown = !r.hidden;
+  // Its sessions run an older dun than the one installed: Restart moves them now.
+  const bl = bridgeLine(r.a);
+  const follow = () => {
+    setBusy(true);
+    store
+      .followBridges(h.name, r.a.name)
+      .catch((e) => store.toast(`Restart ${r.what} on ${h.name}: ${(e as Error).message}`))
+      .finally(() => setBusy(false));
+  };
   // An agent other than dun: its no-ZDR mark, and Bless (asked first, in
   // the row: Cancel left, Bless right) or Unbless (at once).
   const z = agentNoZdr(r.a);
@@ -526,6 +535,14 @@ function AgentLine({ h, r, u, phone, disabled, onFacts }: { h: HostInfo; r: Agen
         )}
         <button className={"hwTg" + (shown ? " on" : "")} role="switch" aria-checked={shown} disabled={disabled || busy || (r.default && shown)} onClick={flip} aria-label={`${r.what} in New session`} title={shown ? (r.default ? "The default is always offered: star another to hide it" : "Shown: New session offers it") : "Hidden: New session does not offer it; its sessions stay"} />
       </div>
+      {bl && (
+        <span className="hwFaint small">
+          {bl} ·{" "}
+          <button className="linkish" disabled={disabled || busy} onClick={follow} title={(r.a.bridges?.waiting ?? 0) > 0 ? "Moves its sessions to the installed dun now; one in a turn moves when the turn ends" : "Moves its sessions to the installed dun now"}>
+            Restart
+          </button>
+        </span>
+      )}
       {upd && <InstallLine x={upd} u={u} />}
       {upd?.canChannel && <ChannelChoice id={upd.id} what={r.what} channel={upd.channel} u={u} />}
       {upd?.origin === "managed" && <span className="hwFaint small">follows dun-acp's channel ({CHANNELS.find(([c]) => c === upd.channel)?.[1] ?? "Release"})</span>}

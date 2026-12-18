@@ -37,6 +37,7 @@ vi.mock("../net", () => ({
     if (path === "/h/box/updates")
       return json({ release: "v0.24.3", summary: "Faster tunnels.", self: { current: "v0.24.2", latest: "v0.24.3", state: "available", release: true, auto: true, canRun: true }, installs: [], available: 1 });
     if (path === "/h/box/agents/default") return json({ agents: [] });
+    if (path === "/h/box/agents/follow") return json({ agents: [{ ...box.agents[0], version: "v0.26.0-rc.2.dev.519" }] });
     if (path.startsWith("/hosts")) return json({ self: "box", hosts: hostsList });
     return new Response("not here", { status: 404 });
   },
@@ -152,6 +153,20 @@ describe("a host's window", () => {
     expect(posts).toContainEqual(["/h/box/host/hide", { id: "dun.old", hidden: false }]);
     // The default's switch cannot hide it: star another first.
     expect((duns[0].querySelector('[role="switch"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // Carl 2026-12-18: dun updated, and the session's dun acp ran the old build.
+  it("says when its sessions run an older dun than the one installed, with Restart", async () => {
+    expect(el.textContent).not.toContain("is installed");
+    const older = { ...box.agents[0], version: "v0.26.0-rc.2.dev.519", bridges: { older: 1, running: "v0.26.0-rc.2.dev.487" } };
+    store.set({ hosts: [{ ...box, agents: [older, box.agents[1]] } as any] });
+    await flush();
+    const line = [...sec("dun versions").querySelectorAll(".hwAg")][0].querySelector(".hwFaint.small")!;
+    expect(line.textContent).toBe("running dun …dev.487; dun …dev.519 is installed · Restart");
+    await act(async () => button("Restart")!.click());
+    await flush();
+    expect(posts).toContainEqual(["/h/box/agents/follow", { id: "dun.managed" }]);
+    expect(el.textContent).not.toContain("is installed"); // the answer has none older
   });
 
   it("moves the star: New session starts with the one clicked", async () => {
