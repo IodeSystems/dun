@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: the plan node in the side drawer</title>
+<!-- A static mockup (Carl 2026-12-17, after plan-node.html's L: "I like l a
+     bit, but I'd like to be able to send it to the side drawer. Do you have
+     a model of the side drawer?").
+
+     Yes, and it is in code: the desk has ONE SideNav (nav/model.ts) in two
+     frames (docs/decisions.md "a side navigation, a rail on the desktop and
+     a drawer on the phone", Carl 2026-12-11): the desktop's rail (nav.css
+     .sidenav, --navW, NAV_MIN 248 / NAV_HIDE 120 / at most half the window,
+     nav/NavResize.tsx) and the phone's drawer (nav.css .pDrawer: min(86vw,
+     340px), slides in from the left over .pScrim, opened by the menu button
+     or a swipe from the left edge, closed by the scrim, Esc, Back or a swipe
+     back — and by anything done in it). Rows are 44-52px tall there, since
+     touch has no hover (nav.css .pDrawer .navSessItem).
+
+     So a plan node sent to the drawer is a side nav section: children of the
+     session, in the drawer beside the sessions, one tap opening the node's
+     conversation as the view behind the scrim. The node row carries the same
+     figures the sheet's row does (ctx, time, cost). -->
+<style>
+:root{--bg:#0e0c09;--panel:#151209;--sunken:#0b0906;--line:#332c1c;--text:#eee5d2;--muted:#a89c85;--faint:#8d8168;--accent:#c49148;--primary:#9c6824;--ok:#9cb886;--bad:#d98a7a;--wash:#1b1f26;--chip:#2d323c;--hover:#241e14;
+--mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#070604;color:var(--text);font:14px/1.45 var(--mono);padding:24px;display:flex;flex-direction:column;gap:36px}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:0;color:var(--accent);font-weight:400}
+p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:64ch}
+.grow{flex:1}.small{font-size:12px;color:var(--faint)}
+.row{display:flex;gap:26px;flex-wrap:wrap;align-items:flex-start}
+.phone{width:390px;height:760px;background:var(--bg);border:1px solid var(--line);border-radius:22px;position:relative;overflow:hidden;display:flex;flex-direction:column;flex:none}
+.top{padding:8px 12px;color:var(--faint);font-size:11px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex:none}
+.scroll{flex:1;overflow:auto;padding:10px 12px 14px;display:flex;flex-direction:column;gap:9px;font-size:13px}
+.msg{border:1px solid var(--line);border-radius:9px;padding:7px 9px;color:var(--muted);background:var(--sunken)}
+.msg.you{border-color:#4a3a1c;background:#191307;color:var(--text);align-self:flex-end;max-width:86%}
+.msg .who{font-size:11px;color:var(--faint);margin-bottom:3px}
+/* the node's title as its one line (L), at the bottom above the composer */
+.nodebar{flex:none;border-top:1px solid var(--line);background:var(--panel);padding:8px 10px;display:flex;gap:8px;align-items:center;font-size:12px}
+.nodebar .mark{flex:none;width:18px;height:18px;border-radius:50%;border:1px solid var(--accent);display:inline-flex;align-items:center;justify-content:center;font-size:11px;color:var(--accent)}
+.nodebar .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cost{flex:none;display:flex;gap:8px;font-size:11px;color:var(--faint);white-space:nowrap}
+.cost b{font-weight:400;color:var(--muted)}
+.side{flex:none;border:1px solid var(--accent);border-radius:15px;min-height:30px;padding:0 9px;font:11px var(--mono);color:var(--accent);background:var(--sunken);cursor:pointer}
+.bar{display:flex;align-items:center;gap:6px;min-height:48px;padding:8px 10px;border-top:1px solid var(--line);background:var(--wash);flex:none}
+.ic{width:36px;height:36px;flex:none;display:inline-flex;align-items:center;justify-content:center;background:var(--chip);border:0;border-radius:8px;color:var(--text)}
+.ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.usage{font-size:11px;color:var(--faint);display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
+.usage b{font-weight:400;color:var(--muted)}
+.send{width:38px;height:38px;flex:none;border-radius:50%;background:var(--primary);border:0;color:var(--text);display:inline-flex;align-items:center;justify-content:center}
+.send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
+/* the drawer, to .pDrawer: min(86vw,340px), left, over a scrim */
+.scrim{position:absolute;inset:0;background:rgba(5,6,8,.6);z-index:5}
+.drawer{position:absolute;left:0;top:0;bottom:0;width:min(86vw,340px);background:var(--panel);border-right:1px solid var(--line);box-shadow:16px 0 40px rgba(0,0,0,.5);z-index:6;display:flex;flex-direction:column;font-size:13px}
+.dhead{display:flex;gap:8px;align-items:center;min-height:44px;padding:10px 8px;color:var(--faint);font-size:12px}
+.dsec{min-height:36px;padding:11px 14px 5px 10px;font-size:12px;color:var(--faint);display:flex;gap:8px;align-items:center}
+.ditem{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:52px;padding:7px 14px 7px 10px;cursor:pointer}
+.ditem:active{background:var(--hover)}
+.ditem.on{background:var(--hover)}
+.dot{width:13px;height:13px;border-radius:50%;border:1px solid var(--faint)}
+.dot.run{border-color:var(--accent);box-shadow:0 0 0 3px rgba(196,145,72,.16)}
+.dot.done{background:var(--ok);border-color:var(--ok)}
+.dname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsub{grid-column:2/4;font-size:11px;color:var(--faint);margin-top:-2px}
+.dfig{font-size:11px;color:var(--faint);white-space:nowrap}
+.dfig b{font-weight:400;color:var(--muted)}
+.sub{padding-left:30px}
+</style>
+</head>
+<body>
+<header>
+<h1>A plan node in the side drawer</h1>
+<p class="note">Carl, 2026-12-17: "I like l a bit, but I'd like to be able to send it to the side drawer. Do you have a model of the side drawer?" — Yes, in code: one SideNav (nav/model.ts) in two frames (docs/decisions.md, Carl 2026-12-11): the desktop's rail (--navW, NAV_MIN 248, NAV_HIDE 120, at most half the window; nav/NavResize.tsx) and the phone's drawer (.pDrawer: min(86vw, 340px), from the left over a scrim, opened by the menu button or a left-edge swipe, closed by the scrim, Esc, Back, a swipe back, or anything done in it; 44-52px rows, touch has no hover). Two takes below: the drawer as the place the plan lives, and the node sent to the drawer while the conversation stays in the view.</p>
+</header>
+
+<div class="row">
+<section style="width:390px">
+<h2>N · The plan is a section of the drawer</h2>
+<p class="note">Beside the sessions: the session, then its steps. One tap opens the node's conversation as the view behind the scrim; the drawer closes, as the model says ("anything done in it"). The row carries what the sheet's row does — ctx, time, cost — so the plan is readable without opening it.</p>
+<div class="phone">
+  <div class="top">☰ dun · fix the login redirect <span class="grow"></span> 47.2k · $0.31</div>
+  <div class="scroll">
+    <div class="msg"><div class="who">dun</div>Step 3 is running under child 2.</div>
+  </div>
+  <div class="scrim"></div>
+  <div class="drawer">
+    <div class="dhead">☰ Switch to… <span class="grow"></span> +</div>
+    <div class="dsec">Sessions <span class="grow"></span> <span>2</span></div>
+    <div class="ditem"><span class="dot run"></span><span class="dname">fix the login redirect</span><span class="dfig"><b>$0.31</b></span><span class="dsub">this one · step 3 of 5</span></div>
+    <div class="dsec">Plan <span class="grow"></span> <span>2 of 5</span></div>
+    <div class="ditem"><span class="dot done"></span><span class="dname">Add the JSON renderer</span><span class="dfig">12.4k</span></div>
+    <div class="ditem"><span class="dot done"></span><span class="dname">Wire the flag</span><span class="dfig">31.0k</span></div>
+    <div class="ditem on"><span class="dot run"></span><span class="dname">Document it</span><span class="dfig"><b>4.8k · 4m</b></span><span class="dsub">child 2 · running</span></div>
+    <div class="ditem"><span class="dot"></span><span class="dname">Publish the rc</span><span class="dfig">—</span><span class="dsub">waits on step 3</span></div>
+    <div class="ditem"><span class="dot"></span><span class="dname">Merge back to dev</span><span class="dfig">—</span><span class="dsub">waits on step 4</span></div>
+  </div>
+</div>
+</section>
+
+<section style="width:390px">
+<h2>O · The node goes to the drawer, the conversation stays</h2>
+<p class="note">L's one line is the node's home in the drawer; the conversation stays in the view. Tapping the row sends it there (a sheet button, or a drag), and it comes back the same way — so a phone keeps the child on screen while the drawer lists the plan around it.</p>
+<div class="phone">
+  <div class="top">☰ child 2 of dun <span class="grow"></span> step 3</div>
+  <div class="scroll">
+    <div class="msg you">Read docs/acp.md and add the flag where the options are listed.</div>
+    <div class="msg"><div class="who">child 2</div>Read the file. The flag goes in the table at line 263.</div>
+    <div class="msg you"><span style="float:right;font-size:11px;color:var(--faint)"><b style="color:var(--accent);font-weight:400">$0.04</b> · 2.6k</span>Also fix the cost line — it says the session total.</div>
+    <div class="msg"><div class="who">child 2</div>Done.</div>
+  </div>
+  <div class="scrim"></div>
+  <div class="drawer">
+    <div class="dhead">☰ Switch to… <span class="grow"></span> +</div>
+    <div class="dsec">Sessions <span class="grow"></span> <span>2</span></div>
+    <div class="ditem"><span class="dot run"></span><span class="dname">fix the login redirect</span><span class="dfig"><b>$0.31</b></span></div>
+    <div class="ditem"><span class="dot"></span><span class="dname">dun-acp</span><span class="dfig">$1.12</span></div>
+    <div class="dsec">Open nodes <span class="grow"></span> <span>1</span></div>
+    <div class="ditem on sub"><span class="dot run"></span><span class="dname">Document it</span><span class="dfig"><b>4.8k</b></span><span class="dsub">child 2 · in the view · tap to bring it back</span></div>
+    <div class="dsec">Plan <span class="grow"></span> <span>2 of 5</span></div>
+    <div class="ditem sub"><span class="dot"></span><span class="dname">Publish the rc</span><span class="dfig">—</span></div>
+  </div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+    <span class="usage"><b>4.8k of 262k</b>$0.08</span>
+    <span class="grow"></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+</section>
+</div>
+
+</body>
+</html>
