@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import { sessionKey } from "../hosts";
 import * as store from "../store";
-import { CopyText } from "./ToolWin";
+import { CopyText, MakerLink } from "./ToolWin";
 import { durText } from "./groups";
 import { useTick } from "./Think";
 import { commandShown } from "./argfmt";
@@ -73,6 +73,7 @@ export function JobView({ win, job }: { win: ToolWinProps; job: { id: number; ow
           {job.owner !== "main" ? " · " + job.owner : ""}
         </span>
         <span className="twTitle">{cmd}</span>
+        <MakerLink win={win} owner={job.owner} />
       </div>
       <div className="twMeta">
         {state && <span className={"tstat " + (bad ? "failed" : state === "running" ? "in_progress" : "completed")}>{stateWord[state] ?? state}</span>}

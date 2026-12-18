@@ -3,6 +3,9 @@
 .twHead { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .twName { color: var(--muted); font-size: calc(var(--fs-mono) - 1px); }
 .twTitle { min-width: 0; overflow-wrap: anywhere; }
+/* The way back to whoever made it: quiet, on the header's right. */
+.twMaker { margin-left: auto; flex: none; border: 0; background: transparent; padding: 0; color: var(--faint); font-size: var(--fs-xs); cursor: pointer; }
+.twMaker:hover, .twMaker:focus-visible { color: var(--text); }
 .twMeta { display: flex; gap: var(--sp-3); font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .twSec { margin-top: var(--sp-2); font-size: var(--fs-xs); color: var(--faint); display: flex; align-items: baseline; gap: var(--sp-2); }
 .twCopy { border: 0; background: transparent; padding: 0; color: var(--faint); font-size: var(--fs-xs); cursor: pointer; }
