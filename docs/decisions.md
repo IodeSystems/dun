@@ -10229,3 +10229,28 @@ design is docs/relay.md "Channels"; the code internal/update/channels.go.
   client's unstable replay floor): it moves on by release (docs/relay.md
   "From two channels to three").
 
+
+## Asks are briefings, made by a sub-agent (Carl 2026-12-17)
+
+Supersedes the narrow-choice ask as the main agent's tool (docs/asks.md).
+Carl: Waiting on you "overloads me with a bunch of disparate decisions that
+have narrow options and a lack of context"; what he wants is "an agent who
+is presenting me something with tldr; pros/cons/risks recommendations,
+relevant links and files and I can discuss with it, refine it redirect it,
+ask for more context." And: the ask stops the session until the person
+deals with it, so the main agent must not make it; it goes through a plan
+item and a sub-agent, which does the research and compiles the context
+first. The same for proposals.
+
+- An ask is a plan step (`[!] … ask:`, `delegate: spawn`) owned by a
+  sub-agent; the main agent goes on with what needs no answer.
+- The owner researches, then briefs: tl;dr, options with pros/cons/risks,
+  a recommendation, links and files. checkAsk refuses less, and refuses a
+  many-item multiple choice (one item: "here is what I would do with each").
+- Opening the item is a chat with the owner; it closes the step when it
+  judges the matter resolved; a proposal's approval stays the person's act.
+- Waiting on you: a list in the menu bar; clicking is a queue (the next
+  prepared item, Next/Later), what blocks most first.
+- Stale: the owner is the step, not the process; a stopped owner is woken,
+  an ended one is replaced by the step's parent, from the transcript and
+  briefing.
