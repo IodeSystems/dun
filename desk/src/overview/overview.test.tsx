@@ -11,9 +11,10 @@ import * as store from "../store";
 import { SideNav } from "../nav/SideNav";
 import { resetFolds } from "../nav/fold";
 import { setFavoritesForTest } from "../nav/favorites";
+import { toItem } from "../plans/living";
 import { resetPlansForTest, setPlansForTest, toAsk, type Plan, type PlanAsk, type PlanStep } from "../plans/plans";
 import { OverviewWin } from "./OverviewWin";
-import { ownedItems, waitingOnSomeone } from "./overview";
+import { checkingItems, livingKey, ownedItems, waitingOnSomeone } from "./overview";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -27,6 +28,7 @@ beforeEach(() => {
   resetFolds();
   setFavoritesForTest([]);
   resetPlansForTest();
+  livingItems = [];
   store.set({ wins: {}, layout: store.get().layout, sessions: {}, hosts: [{ name: "hz", reachable: true, agents: [], self: true } as any] });
 });
 
@@ -53,6 +55,17 @@ const askRow = (kind: string, more: object = {}) => ({
   origin: { agent: "dun", sessionId: "d0", cwd: "/w/dun" },
   ...more,
 });
+
+// The plans' watches, read per open plan (living.ts's GET /plans/living).
+// Mutable so a test can say what the host answers.
+let livingItems: unknown[] = [];
+globalThis.fetch = (async (url: string) => {
+  if (String(url).includes("/plans/living?")) return new Response(JSON.stringify({ items: livingItems }), { status: 200 });
+  return new Response("", { status: 404 });
+}) as any;
+
+/** An RFC 3339 time m minutes before now, so a line's wording does not depend on when the test runs. */
+const minsAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 
 describe("ownedItems", () => {
   it("lists asks and outbox items across every plan and host, oldest first", () => {
@@ -267,6 +280,71 @@ describe("waitingOnSomeone", () => {
   });
 });
 
+describe("checkingItems", () => {
+  const step = (id: string, status: PlanStep["status"], more: Partial<PlanStep> = {}): PlanStep =>
+    ({ id, title: "Step " + id, status, needs: [], files: [], ...more });
+
+  const plan = (goal: string, steps: PlanStep[]): Plan => ({
+    agent: "dun", sessionId: "d1", cwd: "/w/site", host: "hz", session: "d1",
+    goal, closed: 0, total: steps.length, asks: 0, spawnedBy: "", steps, tracked: [],
+  });
+
+  const watch = (key: string, more: object = {}) =>
+    toItem({ key, kind: "watch", mode: "watch", step: "5", command: "gh pr checks 230", every: "5m", fields: [], fails: 0, checked: minsAgo(3), ...more })!;
+
+  it("lists a watch under checking, naming the step it watches and that step's state", () => {
+    const plans = [plan("Launch the beta site", [step("5", "doing", { title: "Landing hero image" })])];
+    const items = checkingItems(plans, { [livingKey("hz", "d1")]: [watch("step-5")] });
+    expect(items).toHaveLength(1);
+    expect(items[0].step).toBe("Landing hero image");
+    expect(items[0].task).toBe("Launch the beta site");
+    expect(items[0].state).toBe("checked 3 min ago");
+    expect(items[0].watch).toBe(true);
+  });
+
+  it("names a watch that has no step by what it runs", () => {
+    const plans = [plan("Launch the beta site", [])];
+    const items = checkingItems(plans, { [livingKey("hz", "d1")]: [watch("watch-1", { step: undefined, command: "gh run list" })] });
+    expect(items).toHaveLength(1);
+    expect(items[0].step).toBe("watch: gh run list");
+    expect(items[0].state).toBe("checked 3 min ago");
+  });
+
+  it("lists a cross-plan need under checking, naming the other task's step and its state", () => {
+    const plans = [
+      plan("Launch the beta site", [
+        step("6", "todo", {
+          title: "DNS for beta",
+          xneeds: [{ plan: "d9", step: "3", title: "Ship the parser", stepTitle: "Parser lands", state: "waiting" }],
+        }),
+      ]),
+    ];
+    const items = checkingItems(plans, {});
+    expect(items).toHaveLength(1);
+    expect(items[0].step).toBe('"Ship the parser" step 3');
+    expect(items[0].state).toBe("waiting");
+    expect(items[0].watch).toBe(false);
+    // It opens the other task's plan, not this one's
+    expect(items[0].session).toBe("d9");
+  });
+
+  it("does not list a need that is met, or one on a step already closed", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "todo", { xneeds: [{ plan: "d9", step: "3", title: "Ship the parser", stepTitle: "", state: "met" }] }),
+        step("2", "done", { xneeds: [{ plan: "d9", step: "4", title: "Ship the parser", stepTitle: "", state: "waiting" }] }),
+      ]),
+    ];
+    expect(checkingItems(plans, {})).toEqual([]);
+  });
+
+  it("is empty when there are no watches and no not-met needs", () => {
+    expect(checkingItems([], {})).toEqual([]);
+    const plans = [plan("Task A", [step("1", "todo", { title: "Ready" }), step("2", "doing", { title: "Going" })])];
+    expect(checkingItems(plans, { [livingKey("hz", "d1")]: [] })).toEqual([]);
+  });
+});
+
 describe("the Overview window", () => {
   it("shows one line per item, naming its step and its task, nothing expanded", async () => {
     setPlansForTest("hz", {
@@ -294,6 +372,37 @@ describe("the Overview window", () => {
     expect(rows[0].querySelector(".ovOutbox")).toBeNull();
   });
 
+  it("lists what is being checked: a watch and a cross-plan need, one line each", async () => {
+    livingItems = [{ key: "step-5", kind: "watch", mode: "watch", step: "5", command: "gh pr checks 230", fields: [], fails: 0, checked: minsAgo(3) }];
+    setPlansForTest("hz", {
+      plans: [
+        {
+          session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/site", goal: "Launch the beta site",
+          closed: 0, total: 2, asks: 0, spawnedBy: "",
+          steps: [
+            { id: "5", title: "Landing hero image", status: "doing", needs: [], files: [] },
+            {
+              id: "6", title: "DNS for beta", status: "todo", needs: [], files: [],
+              xneeds: [{ plan: "d9", step: "3", title: "Ship the parser", stepTitle: "Parser lands", state: "waiting" }],
+            },
+          ],
+        },
+      ],
+      asks: [],
+    });
+    await flush();
+    act(() => root.render(<OverviewWin />));
+    await flush();
+    const rows = [...host.querySelectorAll(".ovChecking .ovRow")];
+    expect(rows).toHaveLength(2);
+    // The watch: the step it watches, and that step's state
+    expect(rows[0].querySelector(".ovStep")!.textContent).toBe("Landing hero image");
+    expect(rows[0].querySelector(".ovCheckState")!.textContent).toBe("checked 3 min ago");
+    // The need: the other task's step, and its state
+    expect(rows[1].querySelector(".ovStep")!.textContent).toBe('"Ship the parser" step 3');
+    expect(rows[1].querySelector(".ovCheckState")!.textContent).toBe("waiting");
+  });
+
   it("renders a live ask with the question as the visible label", async () => {
     setPlansForTest("hz", {
       plans: [],
@@ -317,6 +426,8 @@ describe("the Overview window", () => {
     await flush();
     expect(host.querySelector(".ovList")).toBeNull();
     expect(host.querySelector(".muted")!.textContent).toBe("Nothing you own right now.");
+    // Nothing is being checked either: no Checking list at all
+    expect(host.querySelector(".ovChecking")).toBeNull();
   });
 });
 

@@ -1,10 +1,13 @@
 // The overview's models (docs/dun-acp.md "Plans and asks in the desk"):
-// owned items (asks and outbox items, oldest first) and waiting-on-someone
+// owned items (asks and outbox items, oldest first), waiting-on-someone
 // (steps blocked by a person or team, grouped by who, each naming what
-// frees it). Nothing expands until opened.
+// frees it), and what is being checked (each plan's watches, and each open
+// step's need on another plan's step that is not met yet). Nothing expands
+// until opened.
 
+import { stateWords, type LiveItem } from "../plans/living";
 import type { Plan } from "../plans/plans";
-import { isOutbox, onPerson, type PlanAsk } from "../plans/plans";
+import { isOutbox, onPerson, xLabel, xWaiting, type PlanAsk } from "../plans/plans";
 
 /** One owned item: an ask or an outbox item, with its step and task named. */
 export interface OwnedItem {
@@ -113,4 +116,71 @@ export function waitingOnSomeone(plans: Plan[]): WaitingGroup[] {
     }
   }
   return [...groups.entries()].map(([who, items]) => ({ who, items }));
+}
+
+// ---- what is being checked
+
+/** One thing being checked: a plan's watch, or a step's need on another plan's step. */
+export interface CheckingItem {
+  /** What is checked, in the line's words: the watched step, or the other task's step. */
+  step: string;
+  /** The task it is in: the plan's goal. */
+  task: string;
+  /** That step's state in words: "checked 3 min ago", "waiting", "lost". */
+  state: string;
+  /** A watch (dun's detector on a step), rather than a cross-plan need. */
+  watch: boolean;
+  /** The plan to open: the watched one for a watch, the other task's for a need. */
+  host: string;
+  session: string;
+  /** The watch's key, to Check now with; "" for a need. */
+  key: string;
+  /** The detector's command, for the line's title; "" when it names none. */
+  command: string;
+}
+
+/** The key a plan's living items are kept under: its host and its session. */
+export const livingKey = (host: string, session: string) => host + "\n" + session;
+
+/**
+ * What is being checked, across every open plan: each plan's watches — a
+ * step's (step-N) and the plan's own (watch-N) — and each open step's need
+ * on another plan's step that is not met yet (xWaiting: a done or dropped
+ * step needs nothing, and the first not-met need is the one being waited
+ * on). One line each, naming the step it checks — the watched one, or the
+ * other task's — and that step's state.
+ */
+export function checkingItems(plans: Plan[], living: Record<string, LiveItem[]>, now = Date.now()): CheckingItem[] {
+  const out: CheckingItem[] = [];
+  for (const p of plans) {
+    for (const it of living[livingKey(p.host, p.session)] ?? []) {
+      if (it.kind !== "watch") continue;
+      const s = it.step ? p.steps.find((x) => x.id === it.step) : undefined;
+      out.push({
+        step: s?.title || (it.step ? "step " + it.step : "watch: " + (it.command || it.key)),
+        task: p.goal,
+        state: stateWords(it, now) || "not checked yet",
+        watch: true,
+        host: p.host,
+        session: p.session,
+        key: it.key,
+        command: it.command ?? "",
+      });
+    }
+    for (const st of p.steps) {
+      const x = xWaiting(st);
+      if (!x) continue;
+      out.push({
+        step: xLabel(x),
+        task: p.goal,
+        state: x.state,
+        watch: false,
+        host: p.host,
+        session: x.plan,
+        key: "",
+        command: "",
+      });
+    }
+  }
+  return out;
 }

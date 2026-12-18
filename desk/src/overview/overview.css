@@ -15,3 +15,6 @@
 .ovStep { font-size: var(--fs-body); }
 .ovTask { font-size: var(--fs-sm); color: var(--muted); }
 .ovOutbox { font-size: var(--fs-sm); color: var(--faint); white-space: nowrap; }
+/* what is being checked: the same one-line row, its state where the task of
+   an owned item goes (plans.css .plSub heads the list). */
+.ovCheckState { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
