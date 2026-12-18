@@ -169,6 +169,33 @@ describe("the side bar's rows", () => {
   });
 });
 
+describe("the item in hand", () => {
+  it("is marked in the side bar, and the mark follows Next; a plan open is marked under Tasks", () => {
+    setPlansForTest("hz", {
+      plans: [{ session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/site", goal: "Launch", closed: 0, total: 2, asks: 2, steps: [] }],
+      asks: [keptAsk("a", { plan: "p1", blocks: 2, question: "First?", goal: "Launch", step: "2" }), keptAsk("b", { plan: "p2", question: "Second?" })],
+    });
+    act(() => store.openQueue("hz\na"));
+    const side = document.createElement("div");
+    document.body.appendChild(side);
+    const sr = createRoot(side);
+    act(() => sr.render(<SideNav variant="rail" />));
+    view("hz\na");
+    const on = () => [...side.querySelectorAll('[data-sec="asks"] .navQ.on')].map((b) => b.querySelector(".navT")!.textContent);
+    expect(on()).toEqual(["site asks: First?"]);
+    // The row names its plan and step in its tip: one ask, where it sits.
+    expect(side.querySelector('[data-sec="asks"] .navQ')!.getAttribute("title")).toBe("site asks: First? · Launch · step 2");
+    click(".plQBar button", "Next");
+    expect(on()).toEqual(["site asks: Second?"]);
+    expect(side.querySelector(".navPlan.on")).toBeNull();
+    act(() => store.openPlan("hz", "d1"));
+    expect(on()).toEqual([]);
+    expect(side.querySelector(".navPlan.on")).not.toBeNull();
+    act(() => sr.unmount());
+    side.remove();
+  });
+});
+
 describe("stale items", () => {
   const parent = { agent: "dun", sessionId: "d0", cwd: "/w/site" };
   it("a stopped owner: its chat opens, which starts it again", () => {

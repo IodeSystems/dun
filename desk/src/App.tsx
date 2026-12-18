@@ -45,6 +45,7 @@ import { Prof } from "./debug/prof";
 import { Boundary } from "./debug/Boundary";
 import { BugDialog } from "./debug/BugDialog";
 import { HostDetailDialog } from "./relay/hoststatus";
+import { ArtifactWin } from "./artifact/ArtifactWin";
 import { PlansWin } from "./plans/PlansWin";
 import { OverviewWin } from "./overview/OverviewWin";
 import { ChildTile } from "./agents/ChildTile";
@@ -377,6 +378,8 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
           <BrowserTile key={win.id} win={win} focused={focused} />
         ) : win.kind === "preview" ? (
           <PreviewTile key={win.id} win={win} />
+        ) : win.kind === "artifact" ? (
+          <ArtifactWin key={win.id} win={win} />
         ) : win.kind === "plans" ? (
           <PlansWin view={win.view} />
         ) : win.kind === "overview" ? (

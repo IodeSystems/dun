@@ -25,7 +25,7 @@ import * as store from "../store";
 import { commandOf, ToolParts } from "../tools/ToolCard";
 import { askCopy, askHead } from "./askcopy";
 import { AskAnswerBar } from "./AskAnswerBar";
-import { ProposalDoc } from "./ProposalDoc";
+import { OpenInWindow, ProposalDoc } from "./ProposalDoc";
 import { answerAsk, isProposal, picksImages, type PlanAsk, type PlanSession } from "./plans";
 
 /** Opens the session that asked: its chat (the desk's window when it holds it, else a session/load of it on its host). */
@@ -45,6 +45,7 @@ export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, 
   const [pick, setPick] = useState<number | undefined>();
   const [said, setSaid] = useState("");
   const skey = sessionKey(a.host, a.agent, a.sessionId);
+  const phone = store.useStore((s) => s.phone);
   if (a.live) {
     const r = requestOf(a, ask);
     if (r.method === "elicitation/create") return <FormCard key={r.rid} ask={r} agent={a.agent} where={askHead(a)} />;
@@ -63,7 +64,10 @@ export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, 
           <ProposalDoc a={a} />
         ) : (
           <>
-            <p className="plQ">{a.question}</p>
+            <p className="plQ">
+              {a.question}
+              {copy && copy.kind !== "images" && !phone && <OpenInWindow onOpen={() => store.openArtifact(a.host, a.id, -1, copy.name || "Document")} />}
+            </p>
             {copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) ? setPick : undefined} />}
           </>
         ))}

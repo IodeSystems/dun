@@ -250,3 +250,26 @@ Now:
 - **One read at a time per host** (`refreshPlans`): a forced read while
   one runs runs right after it (never skipped, never two at once), so an
   older read never lands last. Every view reads the one snapshot.
+
+**Carl's four points on the ask surface (2026-12-17, aw4
+i_1ma2d6vx02k9x9r6bpbja4).**
+
+1. *Itemized.* One row per ask, proposal or ask step in the side bar and
+   one item at a time in the queue (above). Each names where it sits: the
+   queue's line under the head is the plan's goal, the step and the kind
+   (`askHead`); Waiting on you's rows and the side bar's tip say the plan
+   and the step too ("Launch the beta site · step 5").
+2. *The answer box is the composer's.* In the queue the owner's chat is the
+   session's own composer, and a message there answers a live question
+   (above). The ask's own words (Other…, a clarify's answer, a reject's
+   reason) and the phone's ask composer take the composer's keys
+   (`tiles/composerkeys.ts`, `forms/MessageBox.tsx`): Enter sends (on the
+   desktop), Shift or Alt+Enter a new line, Cmd/Ctrl+Enter sends, Up walks
+   the sent messages; what is sent joins the composer's history. Not the
+   slash menu or attachments: an answer is words.
+3. *The ask over the session that asked.* The queue's item is the ask on
+   top of its owner's chat; the ask in full has the chat beside it.
+4. *The item in hand is marked in the side bar.* The queue's item (it
+   follows Next, Later and an item resolved: `store.queueShows`), an ask in
+   full, a plan open, as a session's row already was by its window
+   (`nav/SideNav.tsx` `inHand`).
