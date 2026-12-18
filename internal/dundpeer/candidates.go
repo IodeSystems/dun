@@ -25,7 +25,7 @@ const (
 	KindOverlay = "overlay" // Tailscale, ZeroTier, WireGuard, Nebula: an address on its interface
 	KindTunnel  = "tunnel"  // a name the person set up (hz, cloudflared, ssh -L), or the address connect dialled
 	KindHub     = "hub"     // forwarded by a peer both ends are linked to
-	KindRelay   = "relay"   // forwarded by a relay (planned)
+	KindRelay   = "relay"   // forwarded by a relay: a host's claim binds its relay URL here
 )
 
 var kindRank = map[string]int{KindLAN: 0, KindPublic: 1, KindOverlay: 2, KindTunnel: 3, KindHub: 4, KindRelay: 5}
@@ -60,6 +60,18 @@ func (c Candidate) String() string {
 		s += " (not dialable)"
 	}
 	return strings.TrimSpace(s)
+}
+
+// RelayAddress resolves the peer's relay address from the claim the peer
+// made (the KindRelay candidate its hello bound): docs/multi-host.md "Relay", Invite
+// gate. ok is false when the peer's claim binds no relay URL.
+func (p Peer) RelayAddress() (string, bool) {
+	for _, c := range p.Candidates {
+		if c.Kind == KindRelay && c.Addr != "" {
+			return c.Addr, true
+		}
+	}
+	return "", false
 }
 
 func sortCandidates(cs []Candidate) {
