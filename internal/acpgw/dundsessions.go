@@ -45,17 +45,20 @@ var (
 // dunSessionRow is the part of `dun sessions --json`'s row
 // (internal/sesslist Row) this reads.
 type dunSessionRow struct {
-	ID         string              `json:"id"`
-	Workspace  string              `json:"workspace"`
-	Status     string              `json:"status"` // running, stopped, saved
-	LastActive time.Time           `json:"last_active"`
-	Last       string              `json:"last_request"`
-	Attached   int                 `json:"attached"`
-	State      string              `json:"state"` // busy, asking, idle
-	Clients    []proto.ClientState `json:"clients"`
-	Origin     *proto.ClientState  `json:"origin"`
-	Parent     string              `json:"parent"` // a sub-agent's: the session hosting it
-	Title      string              `json:"title"`  // a sub-agent's: its brief's first line
+	ID         string    `json:"id"`
+	Workspace  string    `json:"workspace"`
+	Status     string    `json:"status"` // running, stopped, saved
+	LastActive time.Time `json:"last_active"`
+	Last       string    `json:"last_request"`
+	Attached   int       `json:"attached"`
+	State      string    `json:"state"` // busy, asking, idle
+	// LastEventAt is when the engine said its last event (RFC 3339): since
+	// when it is in State, for Background (background.go).
+	LastEventAt string              `json:"last_event_at"`
+	Clients     []proto.ClientState `json:"clients"`
+	Origin      *proto.ClientState  `json:"origin"`
+	Parent      string              `json:"parent"` // a sub-agent's: the session hosting it
+	Title       string              `json:"title"`  // a sub-agent's: its brief's first line
 }
 
 // dundListing is one run of `dun sessions`.

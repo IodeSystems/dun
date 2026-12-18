@@ -189,6 +189,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/host/", s.serveHostInfo)
 	s.hostRoute("/push/key", s.servePushKey)            // push.go
 	s.hostRoute("/push/subscriptions", s.servePushSubs) // push.go
+	s.hostRoute("/background", s.serveBackground)       // background.go
 	return s
 }
 
@@ -239,6 +240,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveDesks(w, r)
 	case r.URL.Path == "/favorites":
 		s.serveFavorites(w, r) // favorites.go
+	case r.URL.Path == "/pinned":
+		s.servePinned(w, r) // pinned.go
 	default:
 		s.serveDesk(w, r)
 	}
