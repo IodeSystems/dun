@@ -104,10 +104,10 @@ With `--plan FILE` (default `$DUN_PLAN`), edits of the session's plan file
 must pass `plansvc.DocValidator`, which is `plansvc.CheckText` plus the
 half of a plan check that needs no store (the root rule, the done-when
 check): the plan file's one ratchet, the same one the gateway's watcher
-runs on a save and
-dun's engine runs in its write tool and on a bash edit (docs/plan-format.md
-"What a save may do"). It checks against the stored plan (the store the
-session directory's `.store` names, else `<session>.plan.json` beside a
+runs on a save and dun's engine runs in its write tool and on a bash edit
+(docs/plan-format.md "What a save may do"). It checks against the stored
+plan (the store the session directory's `.store` names, else
+`<session>.plan.json` beside a
 `<session>.plan/`, else the plan the old text holds): the format, a
 deleted step, a close with no account, a done account edited, a reopen
 past the cap, a step blocked by you with no ask, an answer written by an
