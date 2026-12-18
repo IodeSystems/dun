@@ -35,6 +35,11 @@ export function kindOf(k: unknown): AskKind | undefined {
   return KINDS.includes(k as AskKind) ? (k as AskKind) : undefined;
 }
 
+/** An outbox item: an ask whose inReplyTo names the message it will publish as (docs/dun-acp.md "Outbox and proposals"). */
+export function isOutbox(a: Pick<PlanAsk, "inReplyTo">): boolean {
+  return !!a.inReplyTo;
+}
+
 /** A session as the desk opens it: the agent and id the gateway maps dund's id to. */
 export interface PlanSession {
   agent: string;

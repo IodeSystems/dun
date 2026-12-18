@@ -36,6 +36,7 @@ export type Win =
   | { id: string; kind: "hostsec"; host: string } // tiles/HostSecurity.tsx: a host's user, folders, sandbox and trust runs
   | { id: string; kind: "devices" } // tiles/Devices.tsx: the system's devices, the lock, History, Prove isolation
   | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, the Proposals, or one plan (one window per desk)
+  | { id: string; kind: "overview" } // overview/OverviewWin.tsx: the responsibility-first view — what the person owns, across every plan and host
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "tool"; host: string; agent: string; sessionId: string; cwd: string; call: string; job?: { id: number; owner: string } } // tools/ToolWin.tsx: one tool call of a session, whole; or one of its background jobs (job: its id and owner, call "job:<owner>:<id>"; tools/JobView.tsx)
@@ -1489,6 +1490,19 @@ export type PlansView = "asks" | "proposals" | "tasks" | { host: string; session
 
 /** The Plans window's id: one per desk (plans/PlansWin.tsx). */
 export const PLANS_WIN = "plans";
+
+/** The Overview window's id: one per desk (overview/OverviewWin.tsx). */
+export const OVERVIEW_WIN = "overview";
+
+/** Opens the Overview window (overview/OverviewWin.tsx), or turns the open one to it. */
+export function openOverview(how: wm.How = "new") {
+  const w: Win = { id: OVERVIEW_WIN, kind: "overview" };
+  if (state.wins[OVERVIEW_WIN] && wm.leafOf(state.layout, OVERVIEW_WIN)) {
+    layout((l) => wm.activate(l, OVERVIEW_WIN));
+    return;
+  }
+  set((st) => ({ wins: { ...st.wins, [OVERVIEW_WIN]: w }, layout: placed(st, OVERVIEW_WIN, how) }));
+}
 
 // The phone's views of the Plans window before this one, for Back
 // (phone/actions.ts goBack): an ask opened from the inbox replaces it in

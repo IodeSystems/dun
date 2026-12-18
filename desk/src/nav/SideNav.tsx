@@ -38,6 +38,7 @@ import { ProjectsView } from "../projects/ProjectsView";
 import { BackgroundSection } from "../background/Background";
 import "./nav.css";
 import { asksOfSession, asksText, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
+import { ownedItems } from "../overview/overview";
 import "../plans/plans.css";
 import { itemLabel, itemState, PIN_SECTION, queueOf, type QueueItem } from "../plans/waitqueue";
 import { isPinned, loadPinned, togglePin, usePinned } from "../pinned";
@@ -122,6 +123,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   useEffect(() => void (hasQueue && loadPinned()), [hasQueue]);
   const asksN = queue.length;
   const waitN = asksN + m.waiting.filter((n) => asksOfSession(plans.asks, n.key).length === 0).length;
+  const overviewN = ownedItems(plans.asks).length; // the overview's count: asks and outbox items across every plan and host
   const ui = useUi();
   const folds = useFolds();
   const how: How = variant === "drawer" ? "tab" : "new";
@@ -173,6 +175,15 @@ export function SideNav({ variant, onDone }: SideNavProps) {
           </>
         ) : (
           <>
+            {/* Overview: the responsibility-first view — what the person owns. */}
+            <ul className="navList">
+              <li>
+                <button className="navB" onClick={done(() => store.openOverview(how))} title="What you own: asks and outbox items across every plan and host">
+                  <span className="navT">Overview</span>
+                  <span className="navM">{overviewN}</span>
+                </button>
+              </li>
+            </ul>
             {/* Waiting on you and Tasks always show (Carl 2026-12-17: hidden
                 when empty, nothing said they exist); Waiting on you empty is
                 its heading and a 0, no sentence. */}

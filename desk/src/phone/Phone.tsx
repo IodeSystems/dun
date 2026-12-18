@@ -32,6 +32,7 @@ import { HostWindow } from "../tiles/HostWindow";
 import { NewHost } from "../tiles/NewHost";
 import { HostSecurity } from "../tiles/HostSecurity";
 import { Devices } from "../tiles/Devices";
+import { OverviewWin } from "../overview/OverviewWin";
 import { SessionTile } from "../tiles/SessionTile";
 import { SettingsSheet } from "../forms/Settings";
 import { newTab } from "../term/open";
@@ -74,6 +75,7 @@ function look(st: store.State, id: string): Look {
   if (w.kind === "agent") return { title, sub: "In its owner's session · " + w.cwd, dot: "none" };
   if (w.kind === "tool") return { title, sub: (w.job ? "A background job · " : "A tool call · ") + w.cwd, dot: "none" };
   if (w.kind === "preview") return { title, sub: w.port ? `localhost:${w.port}${w.urlPath ?? "/"} · ${w.host}` : (w.path ?? ""), dot: "none" };
+  if (w.kind === "overview") return { title, sub: "", dot: "none" };
   const s = st.sessions[winSessionKey(w)];
   return { title, sub: w.cwd, dot: s ? status(s) : "disconnected" };
 }
@@ -323,6 +325,8 @@ export function Phone() {
               <ChildTile key={win.id} win={win} />
             ) : win.kind === "tool" ? (
               <ToolWin key={win.id} win={win} />
+            ) : win.kind === "overview" ? (
+              <OverviewWin />
             ) : (
               <SessionTile skey={winSessionKey(win)} />
             )}

@@ -153,7 +153,7 @@ export function winSessionKey(w: Extract<Win, { kind: "session" }>): string {
  * files window's or a host window's host; New host and Debug have none (null).
  */
 export function filesHostOf(w: Win | undefined): string | null {
-  if (!w || w.kind === "newhost" || w.kind === "debug" || w.kind === "devices" || w.kind === "plans") return null;
+  if (!w || w.kind === "newhost" || w.kind === "debug" || w.kind === "devices" || w.kind === "plans" || w.kind === "overview") return null;
   return w.kind === "session" ? w.workspace : w.host;
 }
 
@@ -215,6 +215,7 @@ export function winTitle(w: Win | undefined, self: string, sessions?: Record<str
   if (w.kind === "hostsec") return `Security: ${w.host}`;
   if (w.kind === "devices") return "Devices";
   if (w.kind === "plans") return plansWinTitle(w.view);
+  if (w.kind === "overview") return "Overview";
   if (w.kind === "debug") return "Debug";
   if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd });
   if (w.kind === "agent") return `${folderName(w.cwd) || "session"}: sub-agent ${w.child}`;
