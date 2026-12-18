@@ -1765,14 +1765,39 @@ across hosts as it does sessions.
   one list"). "Waiting on you" counts the open asks, a proposal once
   among them, plus the sessions waiting on the person none of those asks
   is the reason for (as the badge does); empty, it is its heading and a
-  0, nothing under it. Under it, "Asks and proposals" with their count
-  opens the one view, then the waiting sessions' rows. "Tasks" lists each
+  0, nothing under it. Under it, a row per item in the queue's order
+  (below, "The queue"; "<folder> asks: <tl;dr or question>", "<folder>
+  proposes: …", a stale one's state beside it, a pin on hover), then the
+  waiting sessions' rows. A row opens the queue at it. "Tasks" lists each
   open plan: the folder and a short title, "4/9", and "N asks" in the
   wait colour. A plan opens its view: the steps with their marks
   (✓ → ! … ○), the owner and the originator as links; a step being
   worked opens its owner's session (a sub-agent's step, `owner: child N`,
   says so in its tooltip; `store.openAgent` opens one sub-agent's chat,
   below, for the step to use).
+- **The queue** (Carl 2026-12-17, docs/asks.md; the Plans window's
+  `{queue: <host>\n<id>}`, `plans/QueueView.tsx`, `plans/waitqueue.ts`):
+  one item at a time, full screen (zoomed on the desktop, the whole
+  screen on a phone). On top the briefing (`brief` on the ask row): the
+  tl;dr, each option with its pros, cons and risks, the recommended one
+  in the accent colour and marked "recommended", why, and the links (a
+  new tab) and files (the desk's editor); then the answer (the one
+  AskCard, a proposal's Approve primary on the right); then the owner's
+  chat, loaded, with its composer, to talk it through. "Later" moves it
+  to the end for the page's life, "Next" goes on, "N of M" between them;
+  when the item resolves the next takes its place, and with none left it
+  is "All dun!". Order: pinned first (section `asks`, pinned.ts), then by
+  plan, plans ranked by the item that blocks the most open steps
+  (`blocks`, transitive), then the oldest, a plan's items together.
+  `/plans` adds `askSteps`: an ask step whose owner has no ask open,
+  `stopped` (dund says its engine does not run: the item opens its chat,
+  and the session/load starts it; its question comes back) or `ended`
+  (its owner's plan is gone, the step not decided: "Hand to <parent>"
+  sends the step's parent the question, the last briefing, `brief.json`
+  beside the owner's plan, and the owner's id, to re-delegate). An ask
+  row is `stale` when its owner's parent plan or step is no longer open:
+  "Reopen with <main session>" sends it to that session.
+  (internal/acpgw/askqueue.go `joinAsks`.)
 - **Waiting on you, the view** (the Plans window's "asks";
   `store.openProposals` opens it as "proposals", the same view with the
   proposals filter on, so a link to a proposal lands right): one list,
@@ -3704,7 +3729,7 @@ gateway's (The side bar's data, below).
   Switch to… and + (it closes by the scrim, Esc, Back or a swipe).
 - **The sessions, at the top** (`navModel`; each session once):
   - **Waiting on you** (always shown, above Tasks; "Nav" above): the
-    asks and proposals as one row, then the sessions a question waits
+    asks, proposals and stale ask steps a row each, then the sessions a question waits
     on, the agent's or the gateway's (the row's `activity` waiting; the
     desk's own `ask` first). A waiting session shows only here, a pinned
     one too, until it is answered; then it is back in its place. Its

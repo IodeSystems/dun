@@ -10255,6 +10255,18 @@ first. The same for proposals.
   an ended one is replaced by the step's parent, from the transcript and
   briefing.
 
+## A session with no plan asks directly, briefed (2026-12-17)
+
+Under "Asks are briefings, made by a sub-agent": the root refusal applies
+to a session with a plan only. A planless session is a conversation with
+the person in it; its question stops a turn they are watching, and there
+is no work behind it to keep going. Making it an ask step would mean a
+plan made to hold one question and a session spawned to ask it. So it
+asks with `dunctl ask` as before, and the briefing rules apply the same.
+The desk hands an ended owner's ask to its parent at the person's click,
+not dund on its own: whether the question still matters is their call.
+docs/asks.md "As built".
+
 ## The desk's six sections (Carl 2026-12-17)
 
 Waiting on you (asks, proposals), Watches (periodic or scripted checks, a

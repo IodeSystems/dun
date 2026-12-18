@@ -223,6 +223,35 @@ from one).
 There was an `outbox:` field before (an outbox item, its own ask kind).
 It is gone, and nothing reads it: plans have no migration.
 
+## Ask steps
+
+(Carl 2026-12-17, docs/asks.md.) A decision for the person, made by a
+session with a plan, is a step its owner briefs them on, not a question
+its main agent asks in its turn:
+
+```
+## 5 [!] Which parser
+reason: the person decides; its owner briefs them
+ask: Hand-written parser, or generated from the grammar?
+delegate: spawn
+done when: the person decided (the decision and why are in the step)
+```
+
+The steps that need the answer `needs: 5`. dun spawns its owner (the step's
+body starts "The person must decide: …"); the owner researches, asks the
+person with a briefing, talks it through with them, and closes its root
+with the decision and why. Its root cannot close before the person has
+answered (an `Answer from you` paragraph, dun's). Step 5 is then done with
+"decided: <why>", the steps that need it are ready, and the main agent is
+told. `dunctl ask` and `propose` by the main agent of a session with a
+plan are refused with this form.
+
+A kept ask the agent writes itself (`ask:` with no `delegate:`) may carry
+its briefing: `tldr:` (the decision in a line or two) and `see:` (links
+and files, apart by `,`), beside `options`, `recommend` and `why`. A
+proposal's step has `tldr:` and `risks:`, from `propose`'s own (both
+required there).
+
 ## Clarify
 
 (Carl 2026-12-17: "Clarify can mean different things - is it the users
