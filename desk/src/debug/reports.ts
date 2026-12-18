@@ -153,6 +153,19 @@ export function topFrame(stack: string): string {
 
 export const errorKey = (message: string, stack: string) => message.trim() + "\n" + topFrame(stack);
 
+/**
+ * A browser notification that reaches window's error event but is no
+ * crash: "ResizeObserver loop completed with undelivered notifications"
+ * (Chrome; "ResizeObserver loop limit exceeded" in older ones) says an
+ * observer's callback changed a size it observes, and the browser deferred
+ * the rest to the next frame. Nothing threw and nothing is lost, so it is
+ * not sent on as an error (21 sightings filed as crashes,
+ * i_1m9vn1k2dfw8xtat3w85fk); the panel's error log still shows it.
+ */
+export function benign(message: string): boolean {
+  return /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/.test(message.trim());
+}
+
 export interface ErrorBody {
   message: string;
   stack: string;
@@ -176,7 +189,7 @@ export function createReporter(o: { send: (b: ErrorBody) => Promise<unknown>; en
         const d = describe(e);
         const message = redactText(d.message, 1000);
         const stack = redactText(d.stack, 8000);
-        if (!message.trim()) return;
+        if (!message.trim() || benign(message)) return;
         const k = errorKey(message, stack);
         if (sent.has(k) || sent.size >= MAX_PER_PAGE) return;
         sent.add(k);
