@@ -95,7 +95,11 @@ func formScope(session string, a *proto.Ask) *sdk.ElicitationSessionScope {
 //     person's last prompt; from the second on the message starts
 //     "Question 2: ". There is no total: the model asks one question per
 //     call, the next after this one's answer;
-//   - question: the question's own words, without those additions.
+//   - question: the question's own words, without those additions;
+//   - brief and owner: the question's briefing (tl;dr, each option's pros,
+//     cons and risks, the recommendation and why, links and files) and who
+//     owns it, an ask step's owner (proto.Brief, proto.AskOwner;
+//     docs/asks.md).
 //
 // The options stay a plain enum of the bare option strings: IntelliJ shows
 // a plain enum (the titled oneOf/anyOf the spec also allows is not known
@@ -135,6 +139,12 @@ func askMeta(a *proto.Ask, seq int, now time.Time) sdk.Meta {
 	}
 	if a.Skip {
 		m["skip"] = true
+	}
+	if a.Brief != nil {
+		m["brief"] = a.Brief // the briefing (docs/asks.md): the desk's queue shows it on top
+	}
+	if a.Owner != nil {
+		m["owner"] = a.Owner
 	}
 	if dl, err := time.Parse(time.RFC3339, a.Deadline); err == nil {
 		m["deadline"] = a.Deadline

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/proto"
 )
 
 // `dunctl ask` (docs/sessions.md "Asking the user"): the model's question
@@ -42,6 +45,62 @@ type askParams struct {
 	Multi       bool     `json:"multi"`
 	Closed      bool     `json:"closed"` // no free text: the options are the only answers
 	Timeout     string   `json:"timeout"`
+	// The briefing (docs/asks.md): pros, cons and risks line up with
+	// Options as Details do.
+	TLDR  string   `json:"tldr"`
+	Pros  []string `json:"pros"`
+	Cons  []string `json:"cons"`
+	Risks []string `json:"risks"`
+	Why   string   `json:"why"`
+	Links []string `json:"links"`
+	Files []string `json:"files"`
+}
+
+// brief is p's briefing, its options lined up with p's.
+func (p askParams) brief() proto.Brief {
+	at := func(xs []string, i int) string {
+		if i < len(xs) {
+			return xs[i]
+		}
+		return ""
+	}
+	b := proto.Brief{TLDR: p.TLDR, Why: p.Why, Links: p.Links, Files: p.Files}
+	if len(p.Recommended) > 0 {
+		b.Recommend = p.Recommended[0]
+	}
+	for i, o := range p.Options {
+		bo := proto.BriefOption{Label: o, Pros: at(p.Pros, i), Cons: at(p.Cons, i), Risks: at(p.Risks, i)}
+		detailBrief(at(p.Details, i), &bo)
+		b.Options = append(b.Options, bo)
+	}
+	return b
+}
+
+// detailBrief fills what bo lacks from a --detail written as "pros: …;
+// cons: …; risks: …" (the form the ask rule asked for before the
+// briefing's own flags): each labelled part, risk or risks.
+func detailBrief(detail string, bo *proto.BriefOption) {
+	for _, part := range strings.Split(detail, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), ":")
+		v = strings.TrimSpace(v)
+		if !ok || v == "" {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "pro", "pros":
+			if bo.Pros == "" {
+				bo.Pros = v
+			}
+		case "con", "cons":
+			if bo.Cons == "" {
+				bo.Cons = v
+			}
+		case "risk", "risks":
+			if bo.Risks == "" {
+				bo.Risks = v
+			}
+		}
+	}
 }
 
 // details is p's details, each one line, as long as its options at most.
@@ -63,6 +122,7 @@ var errAskLost = errors.New("the ask was lost: dun stopped while it waited (a re
 
 // askWording turns checkAsk's ask_user words into dunctl ask's.
 var askWording = strings.NewReplacer("ask_user", "dunctl ask", "`recommended`", "--recommend", "`details`", "--detail",
+	"`tldr`", "--tldr", "`pros`", "--pros", "`cons`", "--cons", "`risks`", "--risks", "`why`", "--why", "`link`", "--link", "`file`", "--file", "`files`", "--file",
 	"(the user can still type their own answer)", "(--option, once per option; the user can still type their own answer)")
 
 // askAutoRefused is dunctl ask's answer in a round dun added (autoRound).
@@ -80,8 +140,14 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 	if h.autoRound() {
 		return "", errors.New(askAutoRefused)
 	}
+	if h.rootPlanned() {
+		return "", errors.New(plansvc.RootAskRefused) // the main agent does not stop for the person (docs/asks.md)
+	}
 	q := strings.TrimSpace(p.Question)
 	if msg := checkAsk(q, p.Options, p.Details, p.Multi, p.Recommended); msg != "" {
+		return "", errors.New(askWording.Replace(msg))
+	}
+	if msg := plansvc.CheckBrief(p.Options, p.Multi, p.brief()); msg != "" {
 		return "", errors.New(askWording.Replace(msg))
 	}
 	if p.Timeout != "" {
@@ -94,13 +160,80 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 		defer cancel()
 		ctx = context.WithValue(ctx, askDeadlineKey{}, time.Now().Add(d))
 	}
-	ctx = WithAskExtra(ctx, AskExtra{Details: p.details(), Skip: true})
+	owner := h.askOwnerOf()
+	brief := plansvc.CleanBrief(p.brief())
+	if owner != nil { // kept beside the plan: the ask outlives this process (docs/asks.md "Stale asks")
+		if err := plansvc.WriteBrief(h.root().sessionDir(), proto.AskBrief{Question: q, Options: p.Options, Brief: brief, Owner: owner,
+			At: time.Now().UTC().Format(time.RFC3339)}); err != nil {
+			fmt.Fprintf(os.Stderr, "dun: the briefing was not kept: %v\n", err)
+		}
+	}
+	ctx = WithAskExtra(ctx, AskExtra{Details: p.details(), Skip: true, Brief: brief, Owner: owner})
 	line := h.tdAsk() // task-driver: the person said to skip the questions (taskdriver.go)
 	out, err := h.askUserRun(ctx, ask, q, p)
+	if err == nil && owner != nil {
+		h.recordAnswer(owner.Step, q, out)
+	}
 	if err == nil && line != "" {
 		out = strings.TrimRight(out, "\n") + "\n" + line
 	}
 	return out, err
+}
+
+// rootPlanned reports whether this is the main agent of a session with a
+// plan (an open step of work: not a proposal) that owns no ask step: its
+// ask_user and propose are refused with how to make an ask step instead
+// (docs/asks.md). A session with no plan asks directly: it is a
+// conversation, and the person is in it (docs/decisions.md "The main
+// agent does not ask"). A sub-agent's ask goes to its parent.
+func (h *Harness) rootPlanned() bool {
+	if h.isChild() {
+		return false
+	}
+	r := h.root()
+	if r.askOwner() != nil {
+		return false
+	}
+	return plansvc.HasWork(r.currentPlan())
+}
+
+// askOwnerOf is who owns the ask this session asks now (an ask step's
+// owner: its session, plan file, root and parent), nil when it owns none.
+// The parent's step is the host's to find (the gateway's listing).
+func (h *Harness) askOwnerOf() *proto.AskOwner {
+	r := h.root()
+	st := r.askOwner()
+	if st == nil {
+		return nil
+	}
+	step := plansvc.OwnedRoot(st.Root, r.currentPlan())
+	parent := st.By
+	if parent == proto.PlanOwnerOf {
+		parent = ""
+	}
+	return &proto.AskOwner{Session: r.SessionID(), Plan: r.planPath(), Step: step, Parent: parent}
+}
+
+// recordAnswer writes the person's answer to an ask owner's question into
+// its root step's body, as dun's paragraph (planfile.AnswerPrefix): the
+// root rule's proof that the person decided (plansvc.RootRule), which no
+// file edit can make. A skip is not an answer.
+func (h *Harness) recordAnswer(step, q, out string) {
+	if step == "" {
+		return
+	}
+	shown := strings.TrimSpace(askAnswerShown(out))
+	if shown == "" || shown == "(skipped)" {
+		return
+	}
+	r := h.root()
+	unblocked := false
+	line := fmt.Sprintf("(asked %q): %s.", q, strings.Join(strings.Fields(shown), " "))
+	if err := r.planEdit(plansvc.AnswerStep(step, line, &unblocked)); err != nil {
+		fmt.Fprintf(os.Stderr, "dun: the answer was not recorded on step %s: %v\n", step, err)
+		return
+	}
+	r.settlePlan()
 }
 
 // askUserRun asks q and reads the answer as dunctl prints it.

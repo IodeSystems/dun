@@ -320,7 +320,7 @@ func (r *Harness) delegateStep(id string) (string, error) {
 	if n == nil {
 		return "", fmt.Errorf("no step %s", id)
 	}
-	out, err := r.delegateSpawn(context.Background(), plansvc.DelegateOpts{Title: n.Title, DoneWhen: n.DoneWhen, Body: n.Details,
+	out, err := r.delegateSpawn(context.Background(), plansvc.DelegateOpts{Title: n.Title, DoneWhen: n.DoneWhen, Body: plansvc.DelegatedBody(n),
 		Folder: planfile.Meta(n, planfile.MetaFolder), Budget: planfile.Meta(n, planfile.MetaBudget), For: id})
 	if err != nil {
 		return "", err

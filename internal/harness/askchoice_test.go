@@ -42,16 +42,20 @@ func TestCheckAsk_OneRecommended(t *testing.T) {
 // line; --closed is noCustom.
 func TestAsk_DetailsAndClosed(t *testing.T) {
 	h, got := askHarness(t, "yes")
-	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Ship it?" --option yes --detail "tests pass;   tag now" --option no --closed --recommend yes`})
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Ship it?" --option yes --detail "tests pass;   tag now" --pros p --cons c --risks none --option no --pros p --cons c --risks none --closed --recommend yes --tldr t --why w --file f.go`})
 	if out != "yes\n" {
 		t.Errorf("output %q", out)
 	}
 	g := (*got)[0]
+	if g.extra.Brief == nil || g.extra.Brief.Why != "w" {
+		t.Errorf("brief %+v", g.extra.Brief)
+	}
+	g.extra.Brief = nil
 	if !g.noCustom || !reflect.DeepEqual(g.extra, AskExtra{Details: []string{"tests pass; tag now"}, Skip: true}) {
 		t.Errorf("asked %+v", g)
 	}
 	// The clients' ask_user row has them too.
-	args, ok := h.askClient("exec", `{"command":"dunctl ask \"Ship it?\" --option yes --detail \"tag now\" --option no --closed --recommend yes"}`)
+	args, ok := h.askClient("exec", `{"command":"dunctl ask \"Ship it?\" --option yes --detail \"tag now\" --pros p --cons c --risks none --option no --pros p --cons c --risks none --closed --recommend yes --tldr t --why w --file f.go"}`)
 	if !ok || !reflect.DeepEqual(args["details"], []string{"tag now"}) || args["closed"] != true {
 		t.Errorf("client args %+v", args)
 	}
@@ -61,7 +65,7 @@ func TestAsk_DetailsAndClosed(t *testing.T) {
 // a pick comes back as written.
 func TestAsk_OwnWordsMarked(t *testing.T) {
 	h, _ := askHarness(t, "MySQL, we run it already")
-	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option Postgres --option SQLite --recommend SQLite`})
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option Postgres --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go`})
 	if out != askOwnWords+"MySQL, we run it already\n" {
 		t.Errorf("output %q", out)
 	}
@@ -77,11 +81,11 @@ func TestAsk_SkipTold(t *testing.T) {
 		"empty": func(context.Context, string, []string, bool, bool, []string) (string, error) { return "  ", nil },
 	} {
 		h, _ := harness(t, func(c *Config) { c.NonInteractive = false; c.Ask = ask })
-		out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --option b --recommend a`})
+		out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go`})
 		if out != askSkippedTold+"\n" {
 			t.Errorf("%s: %q", name, out)
 		}
-		if res, msg := ctlCall(t, h, h.control.token, "ask", map[string]any{"question": "q?", "options": []string{"a", "b"}, "recommended": []string{"a"}}); msg != "" || res != askSkippedTold {
+		if res, msg := ctlCall(t, h, h.control.token, "ask", briefed(map[string]any{"question": "q?", "options": []string{"a", "b"}, "recommended": []string{"a"}})); msg != "" || res != askSkippedTold {
 			t.Errorf("%s over the socket: %q %q", name, res, msg)
 		}
 	}
@@ -91,7 +95,7 @@ func TestAsk_SkipTold(t *testing.T) {
 // asked, and the help says to ask the next after the answer.
 func TestAsk_OneQuestionPerCall(t *testing.T) {
 	h, got := askHarness(t, "a")
-	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "First?" "Second?" --option a --option b --recommend a`})
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "First?" "Second?" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go`})
 	if !strings.Contains(out, "too many arguments") || len(*got) != 0 {
 		t.Errorf("two questions: %q, asked %+v", out, *got)
 	}
@@ -104,7 +108,7 @@ func TestAsk_OneQuestionPerCall(t *testing.T) {
 // details, free text offered, a skip allowed.
 func TestAsk_OldShape(t *testing.T) {
 	h, got := askHarness(t, "SQLite")
-	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which database?" --option Postgres --option SQLite --recommend SQLite --timeout 5m`})
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which database?" --option Postgres --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go --timeout 5m`})
 	if out != "SQLite\n" {
 		t.Errorf("output %q", out)
 	}
@@ -112,7 +116,7 @@ func TestAsk_OldShape(t *testing.T) {
 		t.Errorf("asked %+v", g)
 	}
 	// Over the socket, params with no details key.
-	if res, msg := ctlCall(t, h, h.control.token, "ask", map[string]any{"question": "q?", "options": []string{"SQLite", "b"}, "recommended": []string{"SQLite"}}); msg != "" || res != "SQLite" {
+	if res, msg := ctlCall(t, h, h.control.token, "ask", briefed(map[string]any{"question": "q?", "options": []string{"SQLite", "b"}, "recommended": []string{"SQLite"}})); msg != "" || res != "SQLite" {
 		t.Errorf("socket: %q %q", res, msg)
 	}
 }

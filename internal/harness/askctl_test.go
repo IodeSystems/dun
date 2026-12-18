@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -79,7 +80,7 @@ func TestAskWords(t *testing.T) {
 // the call (its id rides ctx); the answer is the call's output.
 func TestAsk_RootBash(t *testing.T) {
 	h, got := askHarness(t, "Postgres, managed")
-	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option 'Postgres, managed' --option SQLite --recommend SQLite`})
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option 'Postgres, managed' --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go`})
 	if out != "Postgres, managed\n" {
 		t.Errorf("output %q", out)
 	}
@@ -89,15 +90,19 @@ func TestAsk_RootBash(t *testing.T) {
 	}
 	g := (*got)[0]
 	g.callID = ""
+	if b := g.extra.Brief; b == nil || b.TLDR != "t" || len(b.Options) != 2 || b.Options[0].Pros != "p" || b.Files[0] != "f.go" {
+		t.Errorf("brief %+v", b)
+	}
+	g.extra.Brief = nil
 	if !reflect.DeepEqual(g, want) {
 		t.Errorf("asked %+v, want %+v", g, want)
 	}
 	// Not fit to show: back to the model, the person sees nothing.
 	for cmd, msg := range map[string]string{
-		`dunctl ask "Which?"`:                                                   "--option",
-		`dunctl ask "Which?" --option a --option b`:                             "--recommend",
-		`dunctl ask "Which?" --option a --option b --recommend c`:               "exactly as written",
-		`dunctl ask "Which?" --option a --option b --recommend a --recommend b`: "recommend one",
+		`dunctl ask "Which?"`:                       "--option",
+		`dunctl ask "Which?" --option a --option b`: "--recommend",
+		`dunctl ask "Which?" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend c --tldr t --why w --file f.go`:               "exactly as written",
+		`dunctl ask "Which?" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go --recommend b`: "recommend one",
 	} {
 		out := fileCall(t, h, "bash", map[string]any{"command": cmd})
 		if !strings.Contains(out, msg) || !strings.Contains(out, "[exit: status 1]") {
@@ -117,18 +122,18 @@ func TestAsk_RootBash(t *testing.T) {
 // answer, and none is fine.
 func TestAsk_Multi(t *testing.T) {
 	h, got := askHarness(t, "lint, fix, tests, and the docs too")
-	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option "lint, fix" --option lint --option tests --recommend tests`})
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option "lint, fix" --pros p --cons c --risks none --option lint --pros p --cons c --risks none --option tests --pros p --cons c --risks none --recommend tests --tldr t --why w --file f.go`})
 	if out != "lint, fix\ntests\n"+askOwnWords+"and the docs too\n" {
 		t.Errorf("output %q", out)
 	}
 	if g := (*got)[0]; !g.multi || !reflect.DeepEqual(g.rec, []string{"tests"}) {
 		t.Errorf("asked %+v", g)
 	}
-	out = fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option lint --option tests --recommend tests --recommend lint`})
+	out = fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option lint --pros p --cons c --risks none --option tests --pros p --cons c --risks none --recommend tests --tldr t --why w --file f.go --recommend lint`})
 	if !strings.Contains(out, "recommend one") || !strings.Contains(out, "[exit: status 1]") {
 		t.Errorf("two recommended: %q", out)
 	}
-	if out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option lint --option tests`}); strings.Contains(out, "exit: status") {
+	if out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option lint --pros p --cons c --risks none --option tests --pros p --cons c --risks none --tldr t --why w --file f.go`}); strings.Contains(out, "exit: status") {
 		t.Errorf("multi with none recommended: %q", out)
 	}
 }
@@ -137,12 +142,12 @@ func TestAsk_Multi(t *testing.T) {
 // replayable; a stop while it is open says the ask was lost.
 func TestAsk_Socket(t *testing.T) {
 	h, got := askHarness(t, "b")
-	out, msg := ctlCall(t, h, h.control.token, "ask", map[string]any{"question": "q?", "options": []string{"a", "b"}, "recommended": []string{"a"}})
+	out, msg := ctlCall(t, h, h.control.token, "ask", briefed(map[string]any{"question": "q?", "options": []string{"a", "b"}, "recommended": []string{"a"}}))
 	if msg != "" || out != "b" || len(*got) != 1 || (*got)[0].callID != "" {
 		t.Fatalf("socket ask: %q %q %+v", out, msg, *got)
 	}
 	h.cfg.Ask = func(context.Context, string, []string, bool, bool, []string) (string, error) { return "", ErrSuspended }
-	if _, msg := ctlCall(t, h, h.control.token, "ask", map[string]any{"question": "q?", "options": []string{"a", "b"}, "recommended": []string{"a"}}); !strings.Contains(msg, "the ask was lost") {
+	if _, msg := ctlCall(t, h, h.control.token, "ask", briefed(map[string]any{"question": "q?", "options": []string{"a", "b"}, "recommended": []string{"a"}})); !strings.Contains(msg, "the ask was lost") {
 		t.Errorf("suspended over the socket: %q", msg)
 	}
 }
@@ -158,7 +163,7 @@ func TestAsk_Timeout(t *testing.T) {
 		}
 	})
 	start := time.Now()
-	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --option b --recommend a --timeout 100ms`})
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go --timeout 100ms`})
 	if out != "no answer in 100ms: "+askSkippedTold+"\n" || time.Since(start) > 5*time.Second {
 		t.Errorf("timeout: %q after %s", out, time.Since(start))
 	}
@@ -182,8 +187,8 @@ func TestAsk_DeadlineToEngine(t *testing.T) {
 		}
 	})
 	start := time.Now()
-	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --option b --recommend a --timeout 2m`})
-	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "r?" --option a --option b --recommend a`})
+	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go --timeout 2m`})
+	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "r?" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go`})
 	if len(got) != 2 || !got[0] || got[1] {
 		t.Fatalf("deadlines: %v", got)
 	}
@@ -195,13 +200,13 @@ func TestAsk_DeadlineToEngine(t *testing.T) {
 // A non-interactive session has no one to ask: the model is told to decide.
 func TestAsk_NonInteractive(t *testing.T) {
 	h, _ := harness(t)
-	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --option b --recommend a`})
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go`})
 	if !strings.Contains(out, "non-interactive") {
 		t.Errorf("%q", out)
 	}
 }
 
-const askCmd = `{"command":"dunctl ask \"which one?\" --option a --option b --recommend a"}`
+const askCmd = `{"command":"dunctl ask \"which one?\" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go"}`
 
 func startReplayHarness(t *testing.T, r *replayRunner, ws, sf string, ask AskFunc) *Harness {
 	t.Helper()
@@ -316,7 +321,7 @@ func TestSplitPicks(t *testing.T) {
 func TestAsk_ThroughBinary(t *testing.T) {
 	parallel(t)
 	h, got := askHarness(t, "x, y", withDun(t))
-	out := fileCall(t, h, "bash", map[string]any{"command": `echo start; dunctl ask "q?" --multi --option "x, y" --option z --recommend z; echo code=$?`})
+	out := fileCall(t, h, "bash", map[string]any{"command": `echo start; dunctl ask "q?" --multi --option "x, y" --pros p --cons c --risks none --option z --pros p --cons c --risks none --recommend z --tldr t --why w --file f.go; echo code=$?`})
 	if !strings.Contains(out, "start\nx, y\ncode=0") {
 		t.Errorf("output %q", out)
 	}
@@ -338,7 +343,7 @@ func TestAsk_ToldAsAskUser(t *testing.T) {
 		c.OnToolStart = func(s ToolStart) { mu.Lock(); starts = append(starts, s); mu.Unlock() }
 		c.OnToolEnd = func(e ToolEnd) { mu.Lock(); ends = append(ends, e); mu.Unlock() }
 	})
-	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option Postgres --option SQLite --recommend SQLite`})
+	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option Postgres --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go`})
 	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which?"`}) // refused: needs options
 	fileCall(t, h, "bash", map[string]any{"command": `echo hi`})
 	mu.Lock()
@@ -356,7 +361,7 @@ func TestAsk_ToldAsAskUser(t *testing.T) {
 	// History (a resume) tells it the same way, and its result by its call.
 	names := h.clientNames("")
 	items := historyItems([]agent.Entry{
-		{Kind: agent.KindToolCall, ToolName: "bash", ToolCallID: "c1", Content: `{"command":"dunctl ask \"Which db?\" --option a --option b --recommend a"}`},
+		{Kind: agent.KindToolCall, ToolName: "bash", ToolCallID: "c1", Content: `{"command":"dunctl ask \"Which db?\" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go"}`},
 		{Kind: agent.KindToolResult, ToolName: "bash", ToolCallID: "c1", Content: "a\n"},
 		{Kind: agent.KindToolCall, ToolName: "bash", ToolCallID: "c2", Content: `{"command":"echo hi"}`},
 		{Kind: agent.KindToolResult, ToolName: "bash", ToolCallID: "c2", Content: "hi\n"},
@@ -369,7 +374,7 @@ func TestAsk_ToldAsAskUser(t *testing.T) {
 
 // carlAsk is the call Carl's session stood on (2026-12-17): --detail per
 // option, --recommend, commas inside the quotes.
-const carlAsk = `dunctl ask "Which repos should get a Makefile and bin/doctor so an Ubuntu Docker image with Go installed can bring them up?" --option "samapi, tileapi and chromeapi" --detail "pros: all three get make doctor / make dev; cons: three repos to write and verify; risk: none." --option "samapi only" --detail "pros: smallest change; cons: tileapi and chromeapi stay without a Makefile." --recommend "samapi, tileapi and chromeapi"`
+const carlAsk = `dunctl ask "Which repos should get a Makefile and bin/doctor so an Ubuntu Docker image with Go installed can bring them up?" --option "samapi, tileapi and chromeapi" --detail "pros: all three get make doctor / make dev; cons: three repos to write and verify; risk: none." --option "samapi only" --detail "pros: smallest change; cons: tileapi and chromeapi stay without a Makefile." --risks "the other two drift" --recommend "samapi, tileapi and chromeapi" --tldr "Three repos lack a Makefile; one pass fixes all." --why "the image needs all three" --file samapi/Makefile`
 
 // Carl's call is plain dunctl ask: answered in this process (no socket),
 // asked with its details and recommendation, and told to clients as
@@ -377,7 +382,7 @@ const carlAsk = `dunctl ask "Which repos should get a Makefile and bin/doctor so
 // params ask the same question.
 func TestAsk_CarlsCall(t *testing.T) {
 	w, ok := askWords(carlAsk)
-	if !ok || len(w) != 13 || w[4] != "samapi, tileapi and chromeapi" || w[12] != "samapi, tileapi and chromeapi" {
+	if !ok || len(w) != 21 || w[4] != "samapi, tileapi and chromeapi" || w[14] != "samapi, tileapi and chromeapi" {
 		t.Fatalf("words %q %v", w, ok)
 	}
 	h, got := askHarness(t, "samapi only")
@@ -417,7 +422,7 @@ func TestAsk_FileHistoryAsAskUser(t *testing.T) {
 	}
 	for _, e := range []agent.Entry{
 		{ID: "u", Kind: agent.KindUser, Content: "go", CreatedAt: 0},
-		call("c1", `dunctl ask "Which?" --option a --option b --recommend a`),
+		call("c1", `dunctl ask "Which?" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go`),
 		{ID: "r1", Kind: agent.KindToolResult, ToolName: "bash", ToolCallID: "c1", Content: "dunctl ask: no one to ask: …\n[exit: status 1]", CreatedAt: 25},
 		call("c22", carlAsk), // in flight: no result
 	} {
@@ -444,5 +449,54 @@ func TestAsk_FileHistoryAsAskUser(t *testing.T) {
 	if last.Args["question"] != "Which repos should get a Makefile and bin/doctor so an Ubuntu Docker image with Go installed can bring them up?" ||
 		!reflect.DeepEqual(last.Args["recommended"], []string{"samapi, tileapi and chromeapi"}) {
 		t.Errorf("args %+v", last.Args)
+	}
+}
+
+// briefed is socket ask params with a briefing: a tl;dr, each option's
+// pros, cons and risks, why and a file.
+func briefed(m map[string]any) map[string]any {
+	opts, _ := m["options"].([]string)
+	var pros, cons, risks []string
+	for range opts {
+		pros, cons, risks = append(pros, "p"), append(cons, "c"), append(risks, "none")
+	}
+	m["pros"], m["cons"], m["risks"] = pros, cons, risks
+	m["tldr"], m["why"], m["files"] = "t", "w", []string{"f.go"}
+	return m
+}
+
+// An ask without its briefing is refused before anyone is asked, saying
+// exactly what to add in dunctl ask's flags; ten items as options are
+// refused with the one-item form; a --detail written "pros: …; cons: …;
+// risks: …" is the option's briefing.
+func TestAsk_BriefRequired(t *testing.T) {
+	h, got := askHarness(t, "a")
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option a --pros p --cons c --risks none --option b --recommend a`})
+	for _, want := range []string{"needs a briefing", "--tldr", `for option "b": --pros, --cons, --risks`, "--why", "--link or --file", "[exit: status 1]"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, `option "a"`) || strings.Contains(out, "`") {
+		t.Errorf("a is complete, and the words are dunctl's: %s", out)
+	}
+	cmd := `dunctl ask "Which PRs?" --tldr t --why w --link https://x/y`
+	for i := 1; i <= 6; i++ {
+		cmd += fmt.Sprintf(" --option %c --pros p --cons c --risks none", 'a'+i-1)
+	}
+	out = fileCall(t, h, "bash", map[string]any{"command": cmd + " --recommend a"})
+	if !strings.Contains(out, "Triage these N: approve my plan for each?") || !strings.Contains(out, "--why") {
+		t.Errorf("six items: %s", out)
+	}
+	if len(*got) != 0 {
+		t.Fatalf("asked %+v", *got)
+	}
+	out = fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --tldr t --why w --file f.go ` +
+		`--option a --detail "pros: small; cons: slow; risk: none" --option b --detail "pros: fast; cons: big; risks: lock-in" --recommend a`})
+	if out != "a\n" || len(*got) != 1 {
+		t.Fatalf("details as the briefing: %q", out)
+	}
+	if b := (*got)[0].extra.Brief; b == nil || b.Options[1].Risks != "lock-in" || b.Options[0].Pros != "small" {
+		t.Fatalf("brief %+v", b)
 	}
 }

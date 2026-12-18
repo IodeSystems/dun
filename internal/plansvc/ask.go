@@ -382,12 +382,22 @@ func AnswerStepCtl(c proto.PlanAnswerCtl, unblocked *bool) func(*taskgraph.Graph
 		if !strings.Contains(n.Details, para) {
 			n.Details = strings.TrimSpace(strings.TrimSpace(n.Details) + "\n\n" + para)
 		}
+		// An ask owner's root (its done when the person decided, handed to
+		// it: no delegate of its own) hears every answer the person gives
+		// in its plan, a proposal's too: the root rule's proof that they
+		// decided (RootRule).
+		for _, m := range pl.Nodes {
+			if m.ID != id && planfile.DecidedDoneWhen(m.DoneWhen) && !planfile.IsAskStep(m) && m.Status != taskgraph.Done && m.Status != taskgraph.Dropped &&
+				!strings.Contains(m.Details, para) {
+				m.Details = strings.TrimSpace(strings.TrimSpace(m.Details) + "\n\n" + para)
+			}
+		}
 		proposal := planfile.IsProposal(n)
 		if !proposal { // answered: the ask is done, its answer in the body
 			for _, k := range planfile.AskFields {
 				planfile.SetMeta(n, k, "")
 			}
-			for _, k := range []string{planfile.MetaKind, planfile.MetaReadings, planfile.MetaDecides, planfile.MetaInReplyTo} { // a clarify's
+			for _, k := range []string{planfile.MetaKind, planfile.MetaReadings, planfile.MetaDecides, planfile.MetaInReplyTo, planfile.MetaTLDR, planfile.MetaSee} { // a clarify's, the briefing's
 				planfile.SetMeta(n, k, "")
 			}
 		}
@@ -470,6 +480,28 @@ func StepAsk(n *taskgraph.Node, ws string, roots []string) (Ask, error) {
 	}
 	if err == nil {
 		a.Step, a.StepTitle = n.ID, n.Title
+		if a.Brief == nil {
+			a.Brief = stepBrief(n, a)
+		}
 	}
 	return a, err
+}
+
+// stepBrief is the briefing a plan step's ask carries in its fields
+// (tldr:, see:, why:, recommend:), nil none. A step's options have no
+// pros, cons and risks of their own: their details are the options'.
+func stepBrief(n *taskgraph.Node, a Ask) *proto.Brief {
+	var links, files []string
+	for _, x := range planfile.List(planfile.Meta(n, planfile.MetaSee)) {
+		if strings.Contains(x, "://") {
+			links = append(links, x)
+		} else {
+			files = append(files, x)
+		}
+	}
+	tldr := planfile.Meta(n, planfile.MetaTLDR)
+	if tldr == "" && len(links) == 0 && len(files) == 0 {
+		return nil
+	}
+	return CleanBrief(proto.Brief{TLDR: tldr, Recommend: a.Recommend, Why: a.Why, Links: links, Files: files})
 }

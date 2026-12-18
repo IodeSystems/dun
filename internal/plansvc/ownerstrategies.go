@@ -32,7 +32,11 @@ var DunctlWords = strings.NewReplacer("the file plan.md,", "the file $DUN_PLAN,"
 // dunctl's words. It is set once, at the spawn (the control plan-owner),
 // so the prompt's prefix stays the same for the session's life and a
 // compaction cannot drop it.
-func OwnerPrompt(by, byName, root string) string {
+func OwnerPrompt(by, byName, root string) string { return OwnerPromptAsk(by, byName, root, false) }
+
+// OwnerPromptAsk is OwnerPrompt, with the ask owner's part when ask (the
+// root is an ask step's: AskOwnerStrategies).
+func OwnerPromptAsk(by, byName, root string, ask bool) string {
 	who := "the person"
 	if by != "" && by != proto.PlanOwnerOf {
 		who = "session " + by
@@ -44,5 +48,13 @@ func OwnerPrompt(by, byName, root string) string {
 	if root != "" {
 		what = "the step handed to you, step " + root + " of this session's plan ($DUN_PLAN), its root"
 	}
-	return "\n\n# You own " + what + "\n\nSpawned by " + who + ".\n\n" + DunctlWords.Replace(OwnerInstructions)
+	out := "\n\n# You own " + what + "\n\nSpawned by " + who + ".\n\n" + DunctlWords.Replace(OwnerInstructions)
+	if ask {
+		out += "\n\n" + AskOwnerDunctl.Replace(AskOwnerStrategies)
+	}
+	return out
 }
+
+// AskOwnerDunctl puts AskOwnerStrategies in dunctl's words.
+var AskOwnerDunctl = strings.NewReplacer("ask the person once, briefed:", "ask the person once with dunctl ask (--tldr, each --option with --pros, --cons, --risks, --recommend, --why, --link, --file):",
+	"the propose tool with its tl;dr and risks", "dunctl propose with --tldr and --risks")

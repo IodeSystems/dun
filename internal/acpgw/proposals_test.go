@@ -3,6 +3,7 @@ package acpgw
 import (
 	"context"
 	"encoding/json"
+	"github.com/iodesystems/dun/internal/planfile"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 	if out := tool("propose", map[string]any{"artifacts": []any{}, "use": "u", "why": "w"}); !strings.Contains(out, "at least one artifact") {
 		t.Fatalf("no artifacts: %s", out)
 	}
-	out := tool("propose", map[string]any{"artifacts": arts, "use": "reply to Dana in #eng", "why": "she asked"})
+	out := tool("propose", map[string]any{"artifacts": arts, "use": "reply to Dana in #eng", "why": "she asked", "tldr": "a reply to Dana: Friday", "risks": "none"})
 	var p proto.Proposed
 	if json.Unmarshal([]byte(out), &p) != nil || p.ID == "" || p.Status != proto.ProposalPending {
 		t.Fatalf("propose: %s", out)
@@ -70,6 +71,9 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 		got.Asks[0].Artifacts[1].Label != "reply" || got.Asks[0].Artifacts[0].Version != "3f2a9c1" {
 		t.Fatalf("/plans: %s", b)
 	}
+	if br := got.Asks[0].Brief; br == nil || br.TLDR != "a reply to Dana: Friday" || br.Risks != "none" || len(br.Links) != 1 {
+		t.Fatalf("the briefing: %s", b)
+	}
 	if out := tool("proposal_status", map[string]any{"id": p.ID}); !strings.Contains(out, `"status":"pending"`) {
 		t.Fatalf("pending: %s", out)
 	}
@@ -87,4 +91,16 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 		n := dd.Graph.Get("1")
 		return n != nil && n.Status == taskgraph.Done
 	})
+	// With a plan of work, the main agent hands a proposal to an owner
+	// (docs/asks.md): refused, with the step to write.
+	if err := s.tasks.service(plan).Plan(plan, "").Edit(context.Background(), func(g *taskgraph.Graph) error {
+		_, err := planfile.Add(g, "Draft it", "", nil, "drafted", "", "")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out := tool("propose", map[string]any{"artifacts": arts, "use": "reply", "why": "w", "tldr": "t", "risks": "none"}); !strings.Contains(out, "not proposed: this session has a plan") ||
+		!strings.Contains(out, "plan.md") || strings.Contains(out, "$DUN_PLAN") {
+		t.Fatalf("root with a plan: %s", out)
+	}
 }

@@ -16,6 +16,7 @@ import { folderName } from "../hosts";
 import * as store from "../store";
 import { AllDun } from "./AllDun";
 import { AskCard, openAsker } from "./AskCard";
+import { QueueView } from "./QueueView";
 import { AskFullView } from "./AskFullView";
 import { useLiving, watchOf } from "./living";
 import { PlanArtifacts, StepWatch } from "./Living";
@@ -31,6 +32,7 @@ export function PlansWin({ view }: { view: store.PlansView }) {
   const { plans, asks } = usePlans(st);
   if (view === "asks" || view === "proposals") return <WaitingList asks={asks} phone={st.phone} only={view === "proposals" ? "proposals" : ""} />;
   if (view === "tasks") return <TasksView plans={plans} asks={asks} />;
+  if ("queue" in view) return <QueueView at={view.queue || undefined} />;
   if ("ask" in view) return <AskFullView host={view.host} id={view.ask} />;
   const p = plans.find((x) => x.host === view.host && x.session === view.session);
   if (!p) return <div className="pane plansWin muted">This plan is done, or its host has not said yet.</div>;

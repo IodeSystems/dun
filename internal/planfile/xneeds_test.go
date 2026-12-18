@@ -147,3 +147,30 @@ func TestXNeeds_AddOn(t *testing.T) {
 		t.Fatalf("unresolved: %v", u)
 	}
 }
+
+// An ask step (docs/asks.md): when its owner's root is done, the step is
+// decided, done with the owner's account, and what needs it is ready.
+func TestXNeeds_AskStepDecided(t *testing.T) {
+	const owner = "20261217-170000"
+	text := "# Plan: g\n\n## 1 [!] Cache store\nreason: the person decides; its owner briefs them\nask: SQLite or Postgres?\n" +
+		"delegate: " + owner + "\nneeds: " + owner + "#1\ndone when: " + AskStepDoneWhen + "\n\n## 2 [ ] Build the cache\nneeds: 1\ndone when: built\n"
+	g, probs := Parse(text)
+	if len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	g = Merge(nil, g)
+	if !IsAskStep(g.Get("1")) || !DecidedDoneWhen(g.Get("1").DoneWhen) {
+		t.Fatalf("an ask step: %+v", g.Get("1"))
+	}
+	SetXState(g.Get("1"), owner+"#1", XState{Title: "Cache store", State: XWaiting})
+	eff, err := ApplyX(g, "1", owner+"#1", XState{Title: "Cache store", State: XMet, Why: "SQLite: one writer is all the cache has"})
+	if err != nil || !eff.Decided || eff.Status != taskgraph.Done {
+		t.Fatalf("decided: %+v %v", eff, err)
+	}
+	if n := g.Get("1"); n.Account != "decided: SQLite: one writer is all the cache has" || BlockedBy(n) != "" {
+		t.Fatalf("the step: %+v", n)
+	}
+	if r := Ready(g); !slices.Equal(r, []string{"2"}) {
+		t.Fatalf("ready: %v", r)
+	}
+}

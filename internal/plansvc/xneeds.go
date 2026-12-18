@@ -538,6 +538,11 @@ func XWord(plan string, n *taskgraph.Node, ref string, was, now planfile.XState)
 		w.Event = "need met"
 		w.Body = []string{fmt.Sprintf("%s is done, which your step %s needs (%s): %s. Its account is in step %s's body.",
 			label, n.ID, ref, strings.TrimSpace(now.Why), n.ID)}
+		if pid, _, _ := planfile.ParseRef(ref); planfile.IsAskStep(n) && pid == planfile.Delegate(n) {
+			w.Event = "decided" // an ask step (docs/asks.md): the decision and why
+			w.Body = []string{fmt.Sprintf("The person decided your step %s (%q): %s. dun closed it with that account; the steps that need it are ready.",
+				n.ID, n.Title, strings.TrimSpace(now.Why))}
+		}
 	case planfile.XLost:
 		w.Event = "need lost"
 		w.Body = []string{fmt.Sprintf("%s, which your step %s needs (%s), %s. Step %s is blocked for your decision: "+

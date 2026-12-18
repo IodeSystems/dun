@@ -1,0 +1,203 @@
+// @vitest-environment happy-dom
+// Waiting on you as a queue (waitqueue.ts, QueueView.tsx; docs/asks.md):
+// the order (what blocks the most first, then the oldest, a plan's items
+// together, Later at the end), the briefing on top of the owner's chat,
+// Next and Later, the next opening when one resolves, a proposal's Approve
+// on the right, and the stale paths: a stopped owner's chat opened, an
+// ended owner's step handed to its parent, a stale ask reopened with its
+// main session.
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { applyNotes, newSession } from "../session";
+import * as store from "../store";
+import * as wm from "../wm";
+import { winTitle } from "../hosts";
+import { PlansWin } from "./PlansWin";
+import { SideNav } from "../nav/SideNav";
+import { resetFolds } from "../nav/fold";
+import { setPinnedForTest } from "../pinned";
+import { resetLaterForTest, shortLink } from "./QueueView";
+import { resetPlansForTest, setPlansForTest, toAsk, toAskStep, toBrief } from "./plans";
+import { handOverText, nextOf, queueOf } from "./waitqueue";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
+
+const brief = {
+  tldr: "Pick the parser: hand-written or generated.",
+  options: [
+    { label: "Hand-written", pros: "fast errors", cons: "more code", risks: "drift from the grammar" },
+    { label: "Generated", pros: "one grammar", cons: "a build step", risks: "slow errors" },
+  ],
+  recommend: "Generated",
+  why: "the grammar is the spec",
+  files: ["docs/grammar.md"],
+  links: ["https://example.com/issue/12"],
+};
+const ask = (id: string, more: object = {}) => ({
+  id,
+  session: "d1",
+  agent: "dun",
+  sessionId: "d7",
+  cwd: "/w/site",
+  step: "",
+  goal: "",
+  kind: "choose",
+  question: "Which parser?",
+  options: [{ label: "Hand-written" }, { label: "Generated" }],
+  recommend: "Generated",
+  at: "2026-12-16T14:00:00Z",
+  live: undefined,
+  ...more,
+});
+const keptAsk = (id: string, more: object = {}) => ask(id, { step: "2", ...more });
+
+describe("the order", () => {
+  it("puts what blocks the most first, then the oldest, a plan's items together, Later last", () => {
+    const a = toAsk("hz", keptAsk("a", { plan: "p1", blocks: 0, at: "2026-12-16T10:00:00Z" }))!;
+    const b = toAsk("hz", keptAsk("b", { plan: "p2", blocks: 3, at: "2026-12-16T12:00:00Z" }))!;
+    const c = toAsk("hz", keptAsk("c", { plan: "p1", blocks: 1, at: "2026-12-16T13:00:00Z" }))!;
+    const d = toAsk("hz", keptAsk("d", { plan: "p3", blocks: 0, at: "2026-12-16T09:00:00Z" }))!;
+    const keys = (l: { key: string }[]) => l.map((x) => x.key.split("\n")[1]);
+    expect(keys(queueOf([a, b, c, d], []))).toEqual(["b", "c", "a", "d"]);
+    expect(keys(queueOf([a, b, c, d], [], ["hz\nb"]))).toEqual(["c", "a", "d", "b"]);
+    expect(keys(queueOf([a, b, c, d], [], [], ["hz\nd", "hz\na"]))).toEqual(["d", "a", "b", "c"]); // pinned on top, in the order pinned
+    const q = queueOf([a, b], []);
+    expect(nextOf(q, "hz\nb")?.key).toBe("hz\na");
+    expect(nextOf(q, "hz\na")?.key).toBe("hz\nb"); // it wraps
+    expect(nextOf(q.slice(0, 1), "hz\nb")).toBeUndefined();
+  });
+
+  it("reads the briefing, the owner and the ask steps defensively", () => {
+    expect(toBrief({})).toBeUndefined();
+    expect(toBrief({ options: [{ label: "A", pros: "p" }, { nope: 1 }], links: ["x", 3] })).toEqual({ options: [{ label: "A", pros: "p" }], links: ["x"], files: [] });
+    const a = toAsk("hz", keptAsk("a", { brief, owner: { session: "d7", plan: "/p", step: "1", parent: "d0", parentStep: "4" }, stale: true, blocks: 2 }))!;
+    expect(a.brief?.recommend).toBe("Generated");
+    expect(a.owner).toEqual({ session: "d7", plan: "/p", step: "1", parent: "d0", parentStep: "4" });
+    expect([a.stale, a.blocks]).toEqual([true, 2]);
+    expect(toAskStep("hz", { id: "step:p#4", plan: "p", step: "4", owner: "d7", state: "gone", parent: { agent: "dun", sessionId: "d0", cwd: "/w" } })).toBeUndefined();
+    const s = toAskStep("hz", { id: "step:p#4", plan: "p", step: "4", title: "Parser", owner: "d7", state: "ended", blocks: 2, parent: { agent: "dun", sessionId: "d0", cwd: "/w/site" }, brief: { question: "Which parser?", brief } })!;
+    expect(s.brief?.brief?.tldr).toBe(brief.tldr);
+    expect(handOverText({ kind: "step", key: "k", s })).toMatch(/owner of your step 4 \("Parser"\) ended[\s\S]*session d7[\s\S]*Recommended: Generated/);
+  });
+
+  it("shortens a link for its row", () => {
+    expect(shortLink("https://example.com/issue/12/")).toBe("example.com/issue/12");
+    expect(shortLink("https://" + "a".repeat(60))).toHaveLength(48);
+  });
+});
+
+let host: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  resetPlansForTest();
+  resetLaterForTest();
+  resetFolds();
+  const owner = applyNotes(newSession("d7", "dun", "/w/site", "hz"), [], 0);
+  const main = { ...applyNotes(newSession("d0", "dun", "/w/site", "hz"), [], 0), connected: false }; // its messages wait in its queue
+  store.set({ host: "hz", hosts: [{ name: "hz", self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any], conns: {}, sessions: { [owner.key]: owner, [main.key]: main }, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+const view = (at = "") => act(() => root.render(<PlansWin view={{ queue: at }} />));
+const pos = () => host.querySelector(".plQPos")!.textContent;
+const click = (sel: string, text: string) => act(() => [...host.querySelectorAll<HTMLButtonElement>(sel)].find((b) => b.textContent === text)!.click());
+
+describe("the queue", () => {
+  it("shows the briefing on top of the owner's chat, the recommendation marked, a file opening in the editor", () => {
+    setPlansForTest("hz", { asks: [keptAsk("a", { brief })] });
+    view();
+    expect(winTitle({ id: "plans", kind: "plans", view: { queue: "" } }, "hz")).toBe("Waiting on you");
+    expect(host.querySelector(".plBriefT")!.textContent).toBe(brief.tldr);
+    const opts = [...host.querySelectorAll(".plBriefOpts li")];
+    expect(opts.map((li) => li.querySelector(".plBriefL")!.textContent)).toEqual(["Hand-written", "Generated · recommended"]);
+    expect(opts[1].classList.contains("rec")).toBe(true);
+    expect(opts[0].textContent).toContain("risks drift from the grammar");
+    expect(host.querySelector(".plBriefSee a")!.getAttribute("href")).toBe("https://example.com/issue/12");
+    click(".plBriefSee button", "docs/grammar.md");
+    expect(Object.values(store.get().wins).find((w) => w.kind === "editor")).toMatchObject({ host: "hz", path: "/w/site/docs/grammar.md" });
+    expect(host.querySelector(".chatPane .chatWait")).toBeNull(); // the owner's chat, held by the desk
+  });
+
+  it("goes on with Next and Later, and opens the next when the one shown resolves", () => {
+    setPlansForTest("hz", { asks: [keptAsk("a", { plan: "p1", blocks: 2, question: "First?" }), keptAsk("b", { plan: "p2", question: "Second?" })] });
+    view();
+    expect(pos()).toBe("1 of 2");
+    expect(host.querySelector(".plHead")!.textContent).toBe("site asks: First?");
+    click(".plQBar button", "Next");
+    expect(host.querySelector(".plHead")!.textContent).toBe("site asks: Second?");
+    click(".plQBar button", "Later");
+    // Later moved "b" to the end, the view on "a" again
+    expect(pos()).toBe("1 of 2");
+    expect(host.querySelector(".plHead")!.textContent).toBe("site asks: First?");
+    act(() => setPlansForTest("hz", { asks: [keptAsk("b", { plan: "p2", question: "Second?" })] }));
+    expect(pos()).toBe("1 of 1");
+    expect(host.querySelector(".plHead")!.textContent).toBe("site asks: Second?");
+    act(() => setPlansForTest("hz", { asks: [] }));
+    expect(host.querySelector(".plQBar")).toBeNull(); // all done
+  });
+
+  it("keeps a proposal's Approve, primary, on the right", () => {
+    setPlansForTest("hz", { asks: [keptAsk("o", { kind: "approve", question: "Send it?", use: "reply in #eng", artifacts: [{ label: "reply", text: "hi" }], brief: { tldr: "A reply to Dana", risks: "it is public" } })] });
+    view();
+    const acts = [...host.querySelectorAll(".plActs button")];
+    expect(acts[acts.length - 1].textContent).toBe("Approve");
+    expect(acts[acts.length - 1].classList.contains("primary")).toBe(true);
+    expect(host.querySelector(".plBrief")!.textContent).toContain("risks it is public");
+  });
+});
+
+describe("the side bar's rows", () => {
+  it("lists each item with its pin, the pinned on top", () => {
+    setPinnedForTest([{ section: "asks", key: "hz\nb", host: "hz" }]);
+    setPlansForTest("hz", { asks: [keptAsk("a", { blocks: 2, question: "First?" }), keptAsk("b", { question: "Second?" })] });
+    act(() => root.render(<SideNav variant="rail" />));
+    const rows = [...host.querySelectorAll('[data-sec="asks"] .navQItem')];
+    expect(rows.map((r) => r.querySelector(".navT")!.textContent)).toEqual(["site asks: Second?", "site asks: First?"]);
+    expect(rows[0].querySelector(".navPin")!.getAttribute("aria-pressed")).toBe("true");
+    expect(rows[1].querySelector(".navPin")!.getAttribute("aria-label")).toBe("Pin site asks: First?");
+    setPinnedForTest([]);
+  });
+});
+
+describe("stale items", () => {
+  const parent = { agent: "dun", sessionId: "d0", cwd: "/w/site" };
+  it("a stopped owner: its chat opens, which starts it again", () => {
+    setPlansForTest("hz", { askSteps: [{ id: "step:p#4", plan: "p", step: "4", title: "Parser", question: "Which parser?", owner: "d7", ownerSession: { agent: "dun", sessionId: "d7", cwd: "/w/site" }, state: "stopped", parent }] });
+    view();
+    expect(host.querySelector(".plQState")!.textContent).toBe("its owner stopped");
+    expect(host.querySelector(".chatPane .chatWait")).toBeNull(); // d7's chat is the desk's
+  });
+
+  it("an ended owner: Hand to <main session> sends the parent the question and the briefing", () => {
+    setPlansForTest("hz", { askSteps: [{ id: "step:p#4", plan: "p", step: "4", title: "Parser", question: "Which parser?", owner: "d7", state: "ended", parent, brief: { question: "Which parser?", brief } }] });
+    view();
+    expect(host.querySelector(".plQState")!.textContent).toBe("its owner ended");
+    click(".plActs button", "Hand to site");
+    const main = store.get().sessions["hz/dun/d0"];
+    const sent = main.queued.map((q: any) => q.text).join("\n");
+    expect(sent).toMatch(/owner of your step 4 \("Parser"\) ended/);
+    expect(sent).toContain("TL;DR: " + brief.tldr);
+    expect(host.querySelector(".plSaid")!.textContent).toBe("Sent to site.");
+  });
+
+  it("a stale ask: Reopen with <main session> sends it to the session whose plan asked", () => {
+    setPlansForTest("hz", { asks: [keptAsk("s", { stale: true, owner: { session: "d7", parent: "d0", parentStep: "4" }, brief })] });
+    view();
+    expect(host.querySelector(".plQState")!.textContent).toMatch(/stale$/);
+    expect(host.querySelector(".plAsk")).toBeNull(); // no answer for it here
+    click(".plActs button", "Reopen with site");
+    const sent = store.get().sessions["hz/dun/d0"].queued.map((q: any) => q.text).join("\n");
+    expect(sent).toMatch(/reopens with you an ask whose plan or step is closed: Which parser\?/);
+    expect(sent).toContain("It was step 4 of your plan, owned by session d7.");
+  });
+});

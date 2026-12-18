@@ -51,7 +51,7 @@ func TestPropose_OnlyThePersonApproves(t *testing.T) {
 	h, link := proposeHarness(t)
 	got, msg := proposeCall(t, h, h.control.token, map[string]any{
 		"artifacts": `[{"link":"https://github.com/o/r/pull/12","version":"3f2a9c1"},{"text":"It opens Friday.","name":"reply"}]`,
-		"use":       "reply to Dana in #beta", "why": "she asked"})
+		"use":       "reply to Dana in #beta", "why": "she asked", "tldr": "a reply to Dana: the beta opens Friday", "risks": "none"})
 	if msg != "" || !strings.Contains(got, `"status":"pending"`) {
 		t.Fatalf("propose: %q %q", got, msg)
 	}

@@ -115,6 +115,56 @@ type ProposalStatus struct {
 	Uncovered []string   `json:"uncovered,omitempty"`
 }
 
+// Brief is an ask's briefing (docs/asks.md, Carl 2026-12-17: "tldr;
+// pros/cons/risks recommendations, relevant links and files"): what the
+// owner researched and compiled before the ask reaches the person. The
+// ask tools refuse an ask without one (plansvc.CheckBrief).
+type Brief struct {
+	// TLDR is the decision in two lines.
+	TLDR string `json:"tldr,omitempty"`
+	// Options are the choices, each with its pros, cons and risks, in the
+	// ask's order (a proposal has none: its risks are Risks).
+	Options []BriefOption `json:"options,omitempty"`
+	// Recommend names the option recommended; Why is why.
+	Recommend string `json:"recommend,omitempty"`
+	Why       string `json:"why,omitempty"`
+	// Risks are a proposal's: what could go wrong if it is approved.
+	Risks string `json:"risks,omitempty"`
+	// Links (URLs: PRs, issues, runs) and Files (paths) that matter.
+	Links []string `json:"links,omitempty"`
+	Files []string `json:"files,omitempty"`
+}
+
+// BriefOption is one option of a briefing.
+type BriefOption struct {
+	Label string `json:"label"`
+	Pros  string `json:"pros,omitempty"`
+	Cons  string `json:"cons,omitempty"`
+	Risks string `json:"risks,omitempty"`
+}
+
+// AskBrief is an ask owner's question as kept beside its plan: the
+// question, its options, its briefing and its owner, and when it asked.
+type AskBrief struct {
+	Question string    `json:"question"`
+	Options  []string  `json:"options,omitempty"`
+	Brief    *Brief    `json:"brief,omitempty"`
+	Owner    *AskOwner `json:"owner,omitempty"`
+	At       string    `json:"at,omitempty"`
+}
+
+// AskOwner is who owns an ask (docs/asks.md "The shape"): the plan step,
+// not a process. Session is the owner's session (the one that asks), Plan
+// its plan file and Step its step there (the root it was handed); Parent
+// is the session whose plan delegated the step, and ParentStep that step.
+type AskOwner struct {
+	Session    string `json:"session,omitempty"`
+	Plan       string `json:"plan,omitempty"`
+	Step       string `json:"step,omitempty"`
+	Parent     string `json:"parent,omitempty"`
+	ParentStep string `json:"parent_step,omitempty"`
+}
+
 // StepAskOption is one option of an answer ask: its label, as the answer
 // names it, and its tradeoff.
 type StepAskOption struct {
@@ -173,6 +223,11 @@ type StepAsk struct {
 	// its budget and the owner is paused (Step is BudgetStep). Its answer
 	// is dund's to act on (add to the budget, stop the plan, or go on once).
 	Budget bool `json:"budget,omitempty"`
+
+	// Brief is the owner's briefing, and Owner who owns the ask (the
+	// step, its session, the parent that delegated it): docs/asks.md.
+	Brief *Brief    `json:"brief,omitempty"`
+	Owner *AskOwner `json:"owner,omitempty"`
 }
 
 // BudgetStep is the Step of a budget ask: no step of the plan, the plan
@@ -215,6 +270,11 @@ type OpenPlan struct {
 	// (the person stopped it at its budget).
 	Queued bool   `json:"queued,omitempty"`
 	Paused string `json:"paused,omitempty"`
+	// Brief is an ask owner's latest briefing, kept beside its plan when
+	// it asked (plansvc.BriefName): what the queue shows of an ask whose
+	// owner stopped or ended, and what the step's parent takes it over
+	// with (docs/asks.md "Stale asks").
+	Brief *AskBrief `json:"brief,omitempty"`
 	// Its spend in USD, as the gateway reported it (nil: no cost reported
 	// yet), against Budget (0: none). SpendUnknown: calls were made and
 	// none reported a cost (a local model): the budget cannot trip.
@@ -308,6 +368,11 @@ type OpenPlanStep struct {
 	// tracked row takes from its owner's plan (plansvc.NestTracked).
 	Watch      string    `json:"watch,omitempty"`
 	Retargeted *Retarget `json:"retargeted,omitempty"`
+	// Delegate is its delegate: line (spawn, or the owner's session id),
+	// and AskStep, for an ask step (an ask: on a delegated step), its
+	// ask: the decision its owner briefs the person on (docs/asks.md).
+	Delegate string `json:"delegate,omitempty"`
+	AskStep  string `json:"ask_step,omitempty"`
 }
 
 // OpenPlanXNeed is a step's need on another plan's step: that plan (a

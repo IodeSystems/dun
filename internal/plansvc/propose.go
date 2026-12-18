@@ -45,6 +45,9 @@ import (
 type ProposeOpts struct {
 	Artifacts []proto.Artifact
 	Use, Why  string
+	// The briefing (docs/asks.md): what is proposed in two lines, and
+	// what could go wrong once it is approved.
+	TLDR, Risks string
 }
 
 // ProposalDoneWhen is a proposal step's done when: dun closes it on the
@@ -108,6 +111,9 @@ func (o ProposeOpts) Check() error {
 	if strings.TrimSpace(o.Why) == "" {
 		errs = append(errs, errors.New("propose needs why: one line"))
 	}
+	if msg := CheckProposalBrief(proto.Brief{TLDR: o.TLDR, Risks: o.Risks}); msg != "" {
+		errs = append(errs, errors.New(msg))
+	}
 	return errors.Join(errs...)
 }
 
@@ -158,6 +164,8 @@ func ProposalStep(o ProposeOpts, id *string) func(*taskgraph.Graph) error {
 		planfile.SetMeta(n, planfile.MetaPropose, planfile.ProposeLine(as))
 		planfile.SetMeta(n, planfile.MetaUse, use)
 		planfile.SetMeta(n, planfile.MetaWhy, oneLine(o.Why))
+		planfile.SetMeta(n, planfile.MetaTLDR, oneLine(o.TLDR))
+		planfile.SetMeta(n, planfile.MetaRisks, oneLine(o.Risks))
 		if ps := planfile.MoreAskProblems(n); len(ps) > 0 {
 			return errors.New(ps[0])
 		}
@@ -185,7 +193,11 @@ func ProposalAsk(n *taskgraph.Node) (Ask, error) {
 		return Ask{}, fmt.Errorf("the proposal's texts are larger than %d KiB together", AskDocMax>>10)
 	}
 	use := strings.Join(strings.Fields(planfile.Use(n)), " ")
-	return Ask{Kind: AskApprove, Question: use, Why: planfile.Meta(n, planfile.MetaWhy), Use: use, Artifacts: out}, nil
+	why := planfile.Meta(n, planfile.MetaWhy)
+	a := Ask{Kind: AskApprove, Question: use, Why: why, Use: use, Artifacts: out}
+	a.Brief = CleanBrief(proto.Brief{TLDR: planfile.Meta(n, planfile.MetaTLDR), Risks: planfile.Risks(n), Why: why,
+		Links: linksOf(out), Files: planfile.List(planfile.Meta(n, planfile.MetaSee))})
+	return a, nil
 }
 
 // ArtifactsLine is a proposal's artifacts in words, one line: "the draft
@@ -303,4 +315,15 @@ func (s *Service) Propose(ctx context.Context, id, by string, o ProposeOpts) (pr
 		return planfile.SetStatus(g, step, taskgraph.Dropped, "the proposal was not kept")
 	})
 	return proto.Proposed{}, fmt.Errorf("propose: the proposal was not kept: %w", err)
+}
+
+// linksOf are the artifacts' links.
+func linksOf(as []proto.Artifact) []string {
+	var out []string
+	for _, a := range as {
+		if a.Link != "" {
+			out = append(out, a.Link)
+		}
+	}
+	return out
 }

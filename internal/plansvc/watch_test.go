@@ -278,3 +278,36 @@ func TestSessionDir(t *testing.T) {
 		t.Error("a symlink out of the dir was let through")
 	}
 }
+
+// An ask step (docs/asks.md): its ask: is the owner's brief, not an ask
+// the host keeps; the owner gets the question at the top of its root's body.
+func TestWatcher_AskStepIsDelegatedNotKept(t *testing.T) {
+	k := &keeper{}
+	s := &Service{Store: &MapStore{}, Asks: k}
+	var body string
+	s.Delegate = func(_ context.Context, plan string, n taskgraph.Node) (string, string, error) {
+		body = DelegatedBody(&n)
+		return "owner-1", "owner-1#1", nil
+	}
+	s.Refs = refsFunc(func(_ context.Context, _ string, next *taskgraph.Graph) error {
+		for _, n := range next.Nodes {
+			for _, r := range planfile.XNeeds(n) {
+				planfile.SetXState(n, r, planfile.XState{State: planfile.XWaiting})
+			}
+		}
+		return nil
+	})
+	_, path := watched(t, s)
+	save(t, path, "# Plan: x\n\n## 1 [!] Cache store\nreason: the person decides; its owner briefs them\nask: SQLite or Postgres?\n"+
+		"delegate: spawn\ndone when: "+planfile.AskStepDoneWhen+"\n\nThe cache is internal/cache.\n")
+	testwait.Until(t, "the owner made", 5*time.Second, func() bool {
+		n := s.Plan("p", "").Stored().Get("1")
+		return n != nil && planfile.Delegate(n) == "owner-1"
+	})
+	if k.count() != 0 {
+		t.Fatalf("the ask step's ask was kept: %d", k.count())
+	}
+	if !strings.HasPrefix(body, "The person must decide: SQLite or Postgres?") || !strings.Contains(body, "internal/cache") {
+		t.Fatalf("the owner's body: %q", body)
+	}
+}

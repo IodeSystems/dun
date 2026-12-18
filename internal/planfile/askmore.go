@@ -33,6 +33,10 @@ const (
 	MetaKind      = "kind"
 	MetaReadings  = "readings"
 	MetaDecides   = "decides"
+	// An ask's briefing (docs/asks.md): the decision in two lines, and the
+	// links and files that matter (a comma list).
+	MetaTLDR = "tldr"
+	MetaSee  = "see"
 )
 
 // The propose field's item kinds.
@@ -53,13 +57,32 @@ const (
 
 // MoreAskFields are the proposal and clarify fields, in the order the
 // file writes them (after the ask's).
-var MoreAskFields = []string{MetaPropose, MetaUse, MetaInReplyTo, MetaKind, MetaReadings, MetaDecides}
+var MoreAskFields = []string{MetaPropose, MetaUse, MetaInReplyTo, MetaKind, MetaReadings, MetaDecides, MetaTLDR, MetaSee}
 
 // Use is the step's use field: a proposal's ("" none).
 func Use(n *taskgraph.Node) string { return meta(n, MetaUse) }
 
 // IsProposal: the step holds a proposal (a propose: line).
 func IsProposal(n *taskgraph.Node) bool { return meta(n, MetaPropose) != "" }
+
+// DecidedWhen starts an ask step's done when (docs/asks.md): the step is
+// done when the person decided, the decision and why in it.
+const DecidedWhen = "the person decided"
+
+// AskStepDoneWhen is an ask step's done when, as the form writes it.
+const AskStepDoneWhen = DecidedWhen + " (the decision and why are in the step)"
+
+// DecidedDoneWhen reports whether done when dw is an ask step's: the
+// person decided.
+func DecidedDoneWhen(dw string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(dw)), DecidedWhen)
+}
+
+// IsAskStep: the step is an ask step (docs/asks.md): an ask: on a step
+// handed to an owner (delegate: spawn, then the owner's id), who
+// researches, briefs and asks the person. Its ask is the owner's brief,
+// not one the host keeps: the owner's question is.
+func IsAskStep(n *taskgraph.Node) bool { return Ask(n) != "" && Delegate(n) != "" }
 
 // IsAsk: the step holds a question for the person, an ask: line or a
 // proposal.

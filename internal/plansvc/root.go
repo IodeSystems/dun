@@ -104,12 +104,33 @@ func Approved(n *taskgraph.Node) bool {
 	return false
 }
 
+// Answered: the person answered an ask on step n (an answer recorded in
+// its body by dun), not a skip.
+func Answered(n *taskgraph.Node) bool {
+	if n == nil {
+		return false
+	}
+	for _, p := range strings.Split(n.Details, "\n\n") {
+		if strings.HasPrefix(p, planfile.AnswerPrefix) && !strings.Contains(p, "): skipped") {
+			return true
+		}
+	}
+	return false
+}
+
 // RootRule refuses closing root step n while its done-when is not met: a
 // done-when with a command is the close check (nil here); one with none
 // needs the person's approval of the account first.
 func RootRule(n *taskgraph.Node) error {
 	if n == nil || planfile.CheckCommand(n.DoneWhen) != "" || Approved(n) {
 		return nil
+	}
+	if planfile.DecidedDoneWhen(n.DoneWhen) {
+		if Answered(n) {
+			return nil // an ask step's root: the person's answer, in its body by dun, is the decision
+		}
+		return fmt.Errorf("step %s is your plan's root, an ask: it closes once the person has answered your ask (dun writes the answer into the step). "+
+			"Ask them with your briefing first; then close it with account: the decision and why", n.ID)
 	}
 	return fmt.Errorf("step %s is your plan's root and stays open: its done when (%s) names no command, so the person judges it. "+
 		"Write your account of what was done to a file in your plan dir, then ask them to approve it: "+

@@ -64,7 +64,7 @@ func planOwnerCmd(h *harness.Harness, action string) string {
 	if err := json.Unmarshal([]byte(action), &p); err != nil {
 		return "plan-owner: the action is not JSON: " + err.Error()
 	}
-	if err := h.SetPlanOwner(p.By, p.ByName, p.Root); err != nil {
+	if err := h.SetPlanOwnerAsk(p.By, p.ByName, p.Root, p.Ask); err != nil {
 		return err.Error()
 	}
 	who := p.ByName

@@ -51,3 +51,21 @@ func TestLiveAsk_ListedAndAnsweredFromTheList(t *testing.T) {
 		t.Fatalf("answered twice: %d", c)
 	}
 }
+
+// dun's question as a form carries its briefing and owner in _meta.dun
+// (internal/acp askMeta): the live ask row has them for the queue.
+func TestLiveAsk_FormBrief(t *testing.T) {
+	params := json.RawMessage(`{"sessionId":"s","message":"Which db?","_meta":{"dun":{"question":"Which db?",` +
+		`"brief":{"tldr":"the cache needs a store","options":[{"label":"SQLite","pros":"one file","cons":"one writer","risks":"none"}],"recommend":"SQLite","why":"one writer","files":["store.go"]},` +
+		`"owner":{"session":"o1","plan":"/p/plan.md","step":"1","parent":"m1","parent_step":"4"}}}}`)
+	b, o := elicitBrief(params)
+	if b == nil || b.TLDR != "the cache needs a store" || len(b.Options) != 1 || b.Options[0].Cons != "one writer" || b.Files[0] != "store.go" {
+		t.Fatalf("brief %+v", b)
+	}
+	if o == nil || o.Session != "o1" || o.Parent != "m1" || o.ParentStep != "4" || o.Plan != "/p/plan.md" {
+		t.Fatalf("owner %+v", o)
+	}
+	if b, o := elicitBrief(json.RawMessage(`{"message":"q"}`)); b != nil || o != nil {
+		t.Fatalf("none: %+v %+v", b, o)
+	}
+}

@@ -135,3 +135,24 @@ func TestPermission_Skip(t *testing.T) {
 		t.Fatalf("answer %+v", got)
 	}
 }
+
+// The briefing and the owner ride in _meta.dun as they are (proto.Brief,
+// proto.AskOwner): the desk's queue reads them there.
+func TestChoiceMeta_Brief(t *testing.T) {
+	a := &proto.Ask{AskID: "a", Question: "Which db?", Options: []string{"SQLite", "Postgres"}, Recommended: "SQLite", RecommendedAll: []string{"SQLite"},
+		Brief: &proto.Brief{TLDR: "the cache needs a store", Options: []proto.BriefOption{{Label: "SQLite", Pros: "one file", Cons: "one writer", Risks: "none"}}, Why: "w", Files: []string{"a.go"}},
+		Owner: &proto.AskOwner{Session: "o1", Step: "1", Parent: "m1", ParentStep: "4"}}
+	var m struct {
+		Brief *proto.Brief    `json:"brief"`
+		Owner *proto.AskOwner `json:"owner"`
+	}
+	if err := json.Unmarshal(elicitRequest("s1", a, 1).Form.Meta["dun"], &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Brief == nil || m.Brief.TLDR != a.Brief.TLDR || m.Brief.Options[0].Pros != "one file" || m.Owner == nil || m.Owner.ParentStep != "4" {
+		t.Fatalf("%+v %+v", m.Brief, m.Owner)
+	}
+	if b, _ := json.Marshal(elicitRequest("s1", &proto.Ask{AskID: "b", Question: "q", Options: []string{"x", "y"}}, 1).Form.Meta["dun"]); strings.Contains(string(b), "brief") {
+		t.Fatalf("no brief, none sent: %s", b)
+	}
+}

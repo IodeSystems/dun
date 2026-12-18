@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/proto"
 )
 
 // Human-in-the-loop: `dunctl ask` (askctl.go). The turn PAUSES at that
@@ -40,6 +41,10 @@ type AskExtra struct {
 	Details []string
 	// Skip: the person may skip; the answer is then ErrAskSkipped.
 	Skip bool
+	// Brief is the question's briefing, and Owner who owns it (an ask
+	// step's owner): the ask event carries them (docs/asks.md).
+	Brief *proto.Brief
+	Owner *proto.AskOwner
 }
 
 type askExtraKey struct{}

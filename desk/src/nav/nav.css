@@ -288,3 +288,7 @@ button.navB:hover { background: var(--hover); }
 .pDrawer .navTreeBtn { top: 0; bottom: 0; height: auto; min-width: 44px; justify-content: center; font-size: var(--fs-sm); }
 .pDrawer .navSessItem.hasTree .navSess, .pDrawer .navTreeLine:has(> .navTreeBtn) > .navTreeRow { padding-right: 48px; }
 .pDrawer .navTreeItem .navTreeRow { min-height: 40px; padding-left: calc(10px + var(--depth, 1) * 14px); font-size: var(--fs-ui); }
+/* Waiting on you's rows (SideNav.tsx QueueRow): the pin on hover, as Background's */
+.navQItem { position: relative; }
+.navQItem:hover .navActs, .navQItem:focus-within .navActs { display: inline-flex; }
+.navQItem:hover .navM, .navQItem:focus-within .navM { visibility: hidden; }

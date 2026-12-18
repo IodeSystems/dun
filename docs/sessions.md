@@ -848,6 +848,22 @@ With no `--timeout` the client waits a week (`ctl.AskWait`). A
 non-interactive session has no one to ask: exit 1, decide yourself. A
 round dun added (`autoRound`) refuses it, as it refused ask_user.
 
+An ask is a briefing (Carl 2026-12-17, docs/asks.md "As built"): `--tldr`,
+each option's `--pros`, `--cons` and `--risks` (after its `--option`; a
+`--detail "pros: …; cons: …; risks: …"` maps onto them), `--why` and at
+least one `--link` or `--file`; the refusal names what is missing. More
+than 5 options, more than 3 picks, or options that are numbered items are
+refused with the one-item form ("here is what I would do with each"). The
+main agent of a session with a plan is refused outright, with the ask
+step to add instead (`## N [!] … ask: … delegate: spawn`, done when "the
+person decided"): the step's owner, a spawned session, researches, asks
+with the briefing (its own turn waits), and closes its root with the
+decision; the parent's step is then done with it, and the parent told.
+`propose` is the same at the root. A session with no plan asks directly.
+The briefing rides on the ask (`proto.Ask.Brief`, and `Owner`: the asking
+session, its plan and step, the parent's session and step) and is kept
+beside the owner's plan (`brief.json`).
+
 In the desk an open question is also a live ask (docs/dun-acp.md "Plans
 and asks in the desk"): a card in its session's chat and a row in the
 Asks, answered from either, the first answer the one.

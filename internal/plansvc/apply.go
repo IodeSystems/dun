@@ -233,6 +233,9 @@ type askKeyed struct {
 // AsksPerson: step n's ask goes to the person now: it is [!] blocked by
 // you (or by no one named).
 func AsksPerson(n *taskgraph.Node) bool {
+	if planfile.IsAskStep(n) {
+		return false // its owner asks (docs/asks.md): the step's ask: is the owner's brief
+	}
 	by := planfile.BlockedBy(n)
 	return n.Status == taskgraph.Blocked && (by == "" || planfile.OnPerson(by))
 }

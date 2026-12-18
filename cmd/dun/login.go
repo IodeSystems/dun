@@ -52,7 +52,7 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 			ask := newAskEvent(callID, q, opts, multi, noCustom, rec)
 			ask.Fields = fields
 			if x := harness.AskExtraFrom(actx); fields == nil {
-				ask.Details, ask.Skip = x.Details, x.Skip
+				ask.Details, ask.Skip, ask.Brief, ask.Owner = x.Details, x.Skip, x.Brief, x.Owner
 			}
 			if dl, ok := harness.AskDeadlineFrom(actx); ok {
 				ask.Deadline = dl.UTC().Format(time.RFC3339) // dunctl ask --timeout

@@ -209,8 +209,7 @@ describe("the side bar", () => {
     const asks = host.querySelector('[data-sec="asks"]')!;
     expect(asks.querySelector(".navSecBtn")!.textContent).toBe("Waiting on you");
     expect(asks.querySelector(".navSecCount")!.textContent).toBe("2");
-    expect(asks.querySelector(".navT")!.textContent).toBe("Asks and proposals");
-    expect(asks.querySelector(".navAsksN")!.textContent).toBe("2");
+    expect([...asks.querySelectorAll(".navQ .navT")].map((t) => t.textContent)).toEqual(["site asks: Q choose", "site asks: Q text"]);
     const row = host.querySelector('[data-sec="plans"] .navPlan')!;
     expect(row.querySelector(".navT")!.textContent).toBe("site Launch the beta");
     expect(row.querySelector(".navM")!.textContent).toBe("4/9 · 2 asks");
@@ -249,14 +248,15 @@ describe("the side bar", () => {
     expect(host.querySelector('[data-sec="plans"] .navSecBtn')!.textContent).toBe("Tasks");
   });
 
-  it("counts asks and proposals as one, a proposal once, and opens the one view", () => {
+  it("counts asks and proposals as one, a proposal once, a row each, and opens the queue at the row", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("text"), askRow("approve", { id: "pa_o", use: "reply in #eng", artifacts: [{ label: "reply", text: "hi" }] })] });
     act(() => root.render(<SideNav variant="rail" />));
     expect([...host.querySelectorAll(".navSecBtn")].map((b) => b.textContent)).not.toContain("Proposals");
     expect(host.querySelector('[data-sec="asks"] .navSecCount')!.textContent).toBe("2");
-    expect(host.querySelector('[data-sec="asks"] .navAsksN')!.textContent).toBe("2");
-    act(() => host.querySelector<HTMLButtonElement>('[data-sec="asks"] .navB')!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: "asks" });
+    const rows = [...host.querySelectorAll<HTMLButtonElement>('[data-sec="asks"] .navQ')];
+    expect(rows.map((b) => b.querySelector(".navT")!.textContent)).toEqual(["site asks: Q text", "site proposes: Q approve"]);
+    act(() => rows[1].click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\npa_o" } });
     expect(winTitle(store.get().wins[store.PLANS_WIN], "hz")).toBe("Waiting on you");
   });
 });

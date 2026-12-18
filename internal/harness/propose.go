@@ -47,6 +47,8 @@ type proposeParams struct {
 	Use       string `json:"use"`
 	Why       string `json:"why"`
 	Status    string `json:"status"`
+	TLDR      string `json:"tldr"`
+	Risks     string `json:"risks"`
 }
 
 // artifacts are p's artifacts: --artifacts' JSON list, then --link and
@@ -75,6 +77,9 @@ var errChildPropose = errors.New("a sub-agent cannot propose: put what should be
 func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Proposed, error) {
 	if h.isChild() {
 		return proto.Proposed{}, errChildPropose
+	}
+	if h.rootPlanned() {
+		return proto.Proposed{}, errors.New(plansvc.RootProposeRefused) // an owner prepares and holds it (docs/asks.md)
 	}
 	r := h.root()
 	if err := o.Check(); err != nil {
@@ -149,7 +154,7 @@ func (h *Harness) proposeHandler(srv *ctl.Server) {
 			b, _ := json.Marshal(map[string]any{"id": st.ID, "status": st.Status, "uncovered": st.Uncovered})
 			return text(string(b) + "\n" + plansvc.StatusText(st)), nil
 		}
-		got, err := ch.propose(ctx, plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why})
+		got, err := ch.propose(ctx, plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks})
 		if err != nil {
 			return nil, err
 		}
