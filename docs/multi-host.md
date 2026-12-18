@@ -217,7 +217,7 @@ requests, replies, notices   Link.Call, Manager.Handle     (link.go)
 the envelope (JSON)          Envelope                      (wire.go)
 sealing, per path            ChaCha20-Poly1305, counters   (seal.go)
 the handshake, per path      ed25519 signatures + X25519   (handshake.go)
-a transport's Conn           WebSocket | hub stream | relay (planned) | QUIC (later)
+a transport's Conn           WebSocket | hub stream | relay stream | QUIC (later)
 ```
 
 Identity, the handshake, sealing and the envelope are the same on every
@@ -247,7 +247,8 @@ candidate kind:
   cloudflared); TLS there is extra, never relied on. Its listener is
   `/peer` on dund's HTTP listener (`ServeHTTP`).
 - **hub** (forward.go): a stream through a peer both ends are linked to.
-- **relay**: a seam (`ErrRelayPlanned`); see Bridges below.
+- **relay**: a hub dial through a linked relay (`relayTransport`); see
+  "Relay" below.
 - QUIC over a punched UDP path would be one more Transport whose Conn is a
   QUIC stream; nothing above it changes.
 
@@ -410,7 +411,7 @@ version.
 | overlay | Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48), or an interface named zt\*, wg\*, tailscale\*, nebula\*, utun\* |
 | tunnel | an address set with `dun dund address add <url>` (hz, cloudflared, ssh -L), and the address connect dialled |
 | hub | a peer that forwards (via: its key) |
-| relay | a relay (planned) |
+| relay | a relay (`internal/dundrelay`) |
 
 - A dund announces its listener's interface addresses (a wildcard
   listener: every interface's; a loopback one: none) and its configured
@@ -517,18 +518,63 @@ behind the Transport interface, and all carry only sealed streams:
 - **Tunnels the person sets up** (ssh -L/-R, hz, cloudflared): a tunnel
   candidate, `dun dund address add`.
 - **Hub forwarding** (built in 2a): any peer linked to both.
-- **Relay (planned)**: a hub that holds no sessions. A reference
-  deployment may run on the iodesystems hz, and need not be public. It
-  sits behind a reverse proxy on https 443, speaking WebSocket, with the
-  proxy ending TLS (the link never relies on it). It admits dunds by their
-  ed25519 keys, with an optional allowlist so it can stay private, links
-  to each with the same handshake and sealing, and forwards only
-  already-sealed streams, with exactly the hub's fwd.* framing. A relay
-  candidate is `{kind: relay, addr: <its URL>, via: <its key>}`; dialling
-  one is: link to the relay, then fwd.open to the peer's key. In 2a only
-  the seam exists: the relay kind's transport answers `ErrRelayPlanned`.
+- **Relay**: a hub that holds no sessions (`internal/dundrelay`, "Relay"
+  below). A relay candidate is `{kind: relay, addr: <its URL>, via: <its
+  key>}`; dialling one is: link to the relay, then fwd.open to the peer's
+  key.
 - **Punched UDP** (later): STUN for the reflexive address, ICE, then QUIC
   over the punched path, signalled through a hub or the relay.
+
+## Relay (the dund relay, built 2026-12-11, landed 2026-12-18)
+
+`internal/dundrelay`. Not dun-acp's relay (docs/relay.md, `internal/relay`:
+mailboxes and pairing for the desk and its hosts); this one carries
+dund-to-dund links, the Bridges kind above. Salvaged from
+aw4-clone-unlanded (95e7ab0c, 9b0bd54d, 1d368571), whose docs/relay.md
+section it was before dun-acp's relay took that file. Nothing runs it yet:
+no command starts one (a `dun relay` is later).
+
+- **Shape.** One process behind a reverse proxy that ends TLS on 443, the
+  shape of a public dund. It speaks the WebSocket transport: `/peer` on its
+  HTTP listener, the handshake and sealing of every other dund link, and
+  `fwd.open` to a peer's key for every forwarded stream, exactly as through
+  a hub. Unlike a hub it stores no sessions and no peers: its state is the
+  invite list and per-key counters, in memory. Losing it loses nothing.
+- **Limits**, all at the relay, never asked of the dund; each refusal is
+  counted in `dund_relay_rate_limited_total{kind}`:
+  - handshakes: a window of `HSCap` (4) per `HSWindow` (5 min) per remote
+    address *and* per key (one key roaming across addresses is held as
+    one address is); existing links are untouched;
+  - frames: `hsMaxMsg` (64 KiB) until the handshake completes, then
+    `maxFrame` (16 MiB), as on any link; streams queue as a hub's do
+    (`fwdQueueMax`);
+  - bandwidth: a per-stream byte rate (`StreamKbps`) and a per-day byte
+    total per key (`DailyBytes`); either closes the offending stream on
+    both legs (`kind="bandwidth"`, `kind="quota"`), never the link.
+- **Standing.** It forwards already-sealed streams only and never ends a
+  link's Noise. Its metrics carry counts, no address, key, URL or secret.
+  Down, it is down: dunds fall back to their other candidates; it is
+  never load-bearing for a link with another path.
+- **Gates, in order:** the invite gate (an uninvited key is refused at
+  the handshake, before any framing, and no rate counter moves), then the
+  handshake buckets, then the frame caps. A gate refuses; it never
+  degrades.
+- **Invite gate.** An operator invites a host key (`Relay.Invite`); there
+  is no open mode. Revoking drops the key: its live links close at the
+  next sweep and its next handshake is refused.
+- **Seams in dundpeer.** `Config.Gate` (Admit at the handshake) and
+  `Config.StreamBytes` (every frame a hub forwards between two linked
+  peers); `Manager.LinkedKeys` and `CloseLink` for the sweep. A dund's own
+  manager sets neither. `relayTransport` is `fwdTransport` through the
+  candidate's Via.
+- **Metrics** (`/metrics`): `dund_relay_links{result}`,
+  `dund_relay_streams`, `dund_relay_bytes_total{direction}`,
+  `dund_relay_rate_limited_total{kind}` (named apart from dun-acp's
+  `dun_relay_*`).
+- **Tests.** `TestRelayPhase1` (invite refusal, two invited hosts and an
+  echo, revocation, each limit) and `TestRelayEnforcesDesignLimitsStandingAndGatesAndReportsFullerMetrics`
+  (idle metrics at zero, invite before buckets, per-key and per-address
+  buckets each refusing, no address or key in the metrics body).
 
 ## Streams on a link (built 2026-12-15)
 

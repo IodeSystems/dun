@@ -130,22 +130,16 @@ func peerURL(addr string) (string, error) {
 	return u.String(), nil
 }
 
-// ── relay: the seam ────────────────────────────────────────────────
+// ── relay ──────────────────────────────────────────────────────────
 
-// ErrRelayPlanned: the relay transport is a seam in stage 2a. A relay is
-// a hub that holds no sessions: a dund-like process behind a reverse proxy
-// on 443 (WebSocket, TLS ended by the proxy) that admits dunds by their
-// ed25519 keys (an optional allowlist keeps it private), links to each one
-// with the same handshake and sealing, and forwards only already-sealed
-// streams with the hub's fwd.* framing (forward.go). Dialling one will be:
-// link to the relay (its candidate's Addr and Via key), then fwd.open to
-// the peer's key, exactly as through a hub.
-var ErrRelayPlanned = errors.New("relay transport: planned, not built yet (docs/multi-host.md, Bridges)")
+// relayTransport dials a relay candidate: the stream to the peer through
+// the linked relay c.Via, exactly as through a hub (docs/multi-host.md "Relay", Shape).
+// The relay is linked as an ordinary peer — its invite gate answers the
+// handshake, before any framing — and the wire beyond is the hub's.
+type relayTransport struct{ m *Manager }
 
-type relayTransport struct{}
-
-func (relayTransport) Dial(context.Context, Candidate, ed25519.PublicKey) (Conn, error) {
-	return nil, ErrRelayPlanned
+func (t relayTransport) Dial(ctx context.Context, c Candidate, to ed25519.PublicKey) (Conn, error) {
+	return fwdTransport{m: t.m}.Dial(ctx, c, to)
 }
 
 // ── a Conn with its close said once ────────────────────────────────

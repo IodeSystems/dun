@@ -10359,3 +10359,26 @@ carry crazy amounts of state requirements." None of these did. The rule of
   packages that ran fixtures, 18.8 s of fixture build then 92 s before; 91 s
   after, the release cache empty (the downloads inside it). `go test ./...`
   110.6 s after a fixture build before; 89.1 s from a fresh clone after.
+
+## The dund relay is internal/dundrelay, apart from dun-acp's relay (2026-12-18)
+
+aw4 recorded a dund-to-dund relay (the "Relay (planned)" bridge of
+docs/multi-host.md; decisions "Relay: a seam only" above) as landed on
+2026-12-11, but its commits never reached origin (aw4
+i_1m9b9ehyx657zwh5fg1jx3; branch aw4-clone-unlanded). They put it in
+`internal/relay` and its design in a new docs/relay.md, both of which
+dun-acp's relay (mailboxes, pairing, invites, users) has since taken.
+
+- **Its own package**, `internal/dundrelay`, and its own section,
+  docs/multi-host.md "Relay". The two relays share nothing but the word:
+  dun-acp's carries the desk's tunnels to hosts; this one carries sealed
+  dund links with the hub's fwd.* framing.
+- **Metrics named `dund_relay_*`**, apart from dun-acp's `dun_relay_*`.
+- **The relay is a library until something runs it**: no `dun relay`
+  command yet.
+- **Not salvaged:** the doc-parsing test (TestRelayPhase1Docs) and its
+  twin in the relay test, which failed when a heading moved; and the
+  TOTP hand-off over a dund link (b5c7f59e), a seam no dund uses: dund
+  holds no TOTP secret, and the hand-off docs/relay.md's Phase 2 asks for
+  is between dun-acp hosts of a system, which link through dun-acp's
+  relay, not dundpeer.
