@@ -1730,8 +1730,8 @@ an interrupt ends its turn, its questions and approvals are its own
 session's, and the session list has its row under its parent (`parent`).
 
 The child view (`_dun/agent` view/leave/tell, `agents/ChildTile.tsx`,
-`store.openChild`) is no longer what openAgent opens. It stays for an
-engine from before this change, one dund adopted across its upgrade
+`store.openChild`) is no longer what openAgent, or a tool window's maker
+link, opens. It stays for an engine from before this change, one dund adopted across its upgrade
 (`ready` without `hosts_agents`): dund refuses a command for its
 sub-agents' ids, since it would read one as its own, until the session
 moves to a new engine at its next idle. It is a candidate for removal

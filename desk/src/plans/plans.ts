@@ -514,7 +514,7 @@ export function stateOf(s: PlanStep, steps: PlanStep[]): string {
   const m = markOf(s);
   if (m === "done") return "done";
   if (m === "dropped") return "dropped";
-  if (m === "doing") return s.owner?.startsWith("child ") ? s.owner : "doing";
+  if (m === "doing") return s.owner?.startsWith("child ") ? "sub-agent " + s.owner.slice(6) : "doing";
   if (m === "you") return s.ask ? `waiting on you: ${s.ask}` : "waiting on you";
   if (m === "other") return `waiting on ${s.blockedBy ?? "others"}`;
   const x = xWaiting(s);

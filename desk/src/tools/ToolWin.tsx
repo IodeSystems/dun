@@ -17,7 +17,7 @@
 // output, Kill.
 
 import { useState, type ReactNode } from "react";
-import { sessionKey, sessionName, setToolTitle } from "../hosts";
+import { sessionKey, setToolTitle } from "../hosts";
 import * as store from "../store";
 import type { Ask, ToolCall } from "../session";
 import { FormCard } from "../forms/FormCard";
@@ -28,6 +28,7 @@ import { useTick } from "./Think";
 import { commandOf, kindLabel, readPath, statusLabel, ToolParts } from "./ToolCard";
 import { commandExtras, commandShown, exitTrailer, streamsOf } from "./argfmt";
 import { JobView } from "./JobView";
+import { MakerLink } from "./maker";
 import "./toolwin.css";
 
 type ToolWinProps = Extract<store.Win, { kind: "tool" }>;
@@ -66,18 +67,6 @@ export function endedWithTurn(t: Pick<ToolCall, "status" | "raw">): boolean {
   if (isRunning(t)) return false;
   const last = [...(t.raw ?? [])].reverse().find((u: any) => u?.status);
   return (last as any)?._meta?.dun?.ended === "turn";
-}
-
-/** The quiet link back to the window of whoever made a call or a job: its session, or its sub-agent ("child N"). */
-export function MakerLink({ win, owner }: { win: ToolWinProps; owner?: string }) {
-  const s = store.useStore((x) => x.sessions[sessionKey(win.host, win.agent, win.sessionId)]);
-  const n = owner ? /^child (\d+)$/.exec(owner) : null;
-  const name = n ? `sub-agent ${n[1]}` : sessionName(s ?? { cwd: win.cwd });
-  return (
-    <button type="button" className="twMaker" title={`Open ${name}, which made this`} onClick={() => store.openMaker(win, owner)}>
-      {name}
-    </button>
-  );
 }
 
 /** Copies text; says so for a moment. */

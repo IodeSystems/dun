@@ -14,7 +14,7 @@ package acpgw
 //     listing /sessions reuses): its session, state (busy, asking, idle),
 //     since its last activity. Stop engine is _dunacp/session/stop_engine.
 //   - agent: a sub-agent: a session dund hosts for a parent session (its
-//     row's parent), or a running tool call of a session the gateway holds
+//     row's parent), listed while it works (busy or asking), or a running tool call of a session the gateway holds
 //     that starts one (rawInput.subagent_type: Claude Code's Task).
 //   - job: a background job (dun's /jobs) of a session the gateway holds,
 //     as its `dun acp` last listed them (_meta.dun.jobs): command, owner
@@ -178,6 +178,12 @@ func (s *Server) backgroundMin(ctx context.Context, now time.Time, least time.Du
 			if r.Status != "running" {
 				continue
 			}
+			// A sub-agent's row runs as long as its parent's engine does:
+			// it is in Background while it works (busy, or asking the
+			// person), not once it has ended (idle).
+			if r.Parent != "" && r.State != "busy" && r.State != "asking" {
+				continue
+			}
 			it := bgItem{Kind: "engine", Agent: a.Name, SessionID: r.ID, Cwd: r.Workspace, State: r.State,
 				Title: oneLine(r.Last, 200), Owner: sessName("", r.Workspace), Dund: true}
 			if h, ok := held[r.ID]; ok {
@@ -189,6 +195,9 @@ func (s *Server) backgroundMin(ctx context.Context, now time.Time, least time.Du
 			}
 			if r.Parent != "" {
 				it.Kind, it.Parent = "agent", r.Parent
+				if h, ok := held[r.Parent]; ok && h[0] == it.Agent {
+					it.Parent = h[1] // the parent as the desk holds it: its window
+				}
 				if r.Title != "" {
 					it.Title = oneLine(r.Title, 200)
 				}

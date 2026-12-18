@@ -11,7 +11,8 @@
 import { useEffect, useState } from "react";
 import { sessionKey } from "../hosts";
 import * as store from "../store";
-import { CopyText, MakerLink } from "./ToolWin";
+import { CopyText } from "./ToolWin";
+import { MakerLink } from "./maker";
 import { durText } from "./groups";
 import { useTick } from "./Think";
 import { commandShown } from "./argfmt";

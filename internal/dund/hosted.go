@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -137,7 +138,7 @@ func (s *session) hostedSummary(a proto.AgentInfo, running bool) proto.SessionSu
 	sum := proto.SessionSummary{ID: s.id, Workspace: s.workspace, Owner: s.owner, Members: slices.Clone(s.members),
 		Running: running, LastSeq: s.log.Last(), Epoch: s.log.Epoch(), Attached: s.log.Subscribers(),
 		LastActive: rfc3339(last), LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt),
-		Parent: s.host.id, Agent: a.ID, Title: a.Prompt, AgentState: a.State}
+		Parent: s.host.id, Agent: a.ID, Title: hostedTitle(a.Prompt), AgentState: a.State}
 	if running {
 		switch {
 		case a.State == "waiting-on-ask":
@@ -215,4 +216,34 @@ func localHostName() string {
 		h = h[:i]
 	}
 	return h
+}
+
+// stepHeading is a plan step's heading in a step's brief ("## 2.1 [>]
+// Write the parser"; planfile.Section).
+var stepHeading = regexp.MustCompile(`^##\s+\S+\s+\[[^\]]*\]\s+(.+)$`)
+
+// hostedTitle is a sub-agent's name on its row (proto.SessionSummary.Title):
+// its brief's first line, and for a plan step's brief (harness agents.go
+// brief: "Work step N of your parent's plan:", then the step's section)
+// the step's title, which says what it does where the first line does not.
+func hostedTitle(prompt string) string {
+	var first string
+	for _, l := range strings.Split(prompt, "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
+		}
+		if first == "" {
+			first = l
+			if !strings.HasPrefix(l, "Work step ") || !strings.HasSuffix(l, "of your parent's plan:") {
+				return first
+			}
+			continue
+		}
+		if m := stepHeading.FindStringSubmatch(l); m != nil {
+			return strings.TrimSpace(m[1])
+		}
+		return first
+	}
+	return first
 }

@@ -10580,3 +10580,33 @@ or .dun/dun.json):
   SaveConfig still is.
 - A new state field goes in `State`, never `DunConfig`; one that was in
   config.json is added to `StateKeys` so the move and the watch know it.
+
+## A running sub-agent is one window, reached from everywhere (Carl 2026-12-18)
+
+Carl (aw4 i_1ma5evt8p6629dr4ph7eev): "I cannot see it in background tasks,
+and I cannot see it from the main spawn session, and I cannot see it from
+the plan -- I see a name like child 2 under the tasks of a session -- but I
+cannot navigate to it."
+
+- **One window: the sub-agent's own session** (`<parent>.<n>`, "A
+  sub-agent is a hosted session"). Background's row, the side bar's tree,
+  a plan step whose owner is `child N` (PlansWin stepOpens, through
+  store.openAgent) and a tool window's maker link (store.openMaker) all
+  open the session key host|agent|`<parent>.<n>`, so they land in the same
+  window. The tool window's link opened the old child view
+  (agents/ChildTile.tsx, the `_dun/agent` view) until now: a second,
+  different window for the same sub-agent. The child view stays only for
+  an engine from before hosted sub-agents (docs/dun-acp.md "A sub-agent's
+  chat"); nothing opens it now.
+- **Back to the parent**: a sub-agent's session window says "sub-agent of
+  <parent>", the tool window's maker link (tools/maker.tsx) reused.
+- **In Background while it works, not while its parent runs.** dund lists
+  a hosted sub-agent's row as `running` as long as its parent's engine
+  runs, whatever the sub-agent does; Background took that, so a finished
+  sub-agent stayed listed until the parent's engine stopped. It lists one
+  now only while busy or asking (its row's state, from the agent's).
+- **Named by its step.** A plan step's brief starts "Work step N of your
+  parent's plan:" (harness agents.go brief), which named every step's
+  sub-agent alike. dund's row title (hosted.go hostedTitle) is the step's
+  title for such a brief, the brief's first line for any other; the desk
+  names the row as it names a session: the folder, then three words.

@@ -1814,11 +1814,14 @@ export async function askAgain(key: string, callId: string): Promise<string | nu
   }
 }
 
-/** Opens (or brings up) the window of whoever made a tool window's call or job: the session's, or its sub-agent's ("child N"). */
+/**
+ * Opens (or brings up) the window of whoever made a tool window's call or
+ * job: the session's, or its sub-agent's ("child N"): the sub-agent's own
+ * session "<session>.<N>", the window openAgent and Background open.
+ */
 export function openMaker(w: { host: string; agent: string; sessionId: string; cwd: string }, owner?: string) {
   const n = owner && /^child (\d+)$/.exec(owner);
-  if (n) return openChild(w.host, w, Number(n[1]));
-  resumeSession(w.host, w.agent, w.sessionId, w.cwd, state.phone ? "tab" : "new");
+  resumeSession(w.host, w.agent, n ? `${w.sessionId}.${n[1]}` : w.sessionId, w.cwd, state.phone ? "tab" : "new");
 }
 
 /** Asks the owner session ownerKey's agent for a child's view, its end, or a message to it (internal/acp/childview.go). */

@@ -389,13 +389,15 @@ describe("the way back to who made it", () => {
     expect(wm.leafOf(store.get().layout, w.id)).toBeTruthy();
   });
 
-  it("a sub-agent's job opens the sub-agent's window", () => {
+  it("a sub-agent's job opens the sub-agent's own session, the window openAgent opens", () => {
     const s = session((x) => ({ ...x, jobs: [{ id: 4, cmd: "make", state: "running", started: new Date().toISOString(), owner: "child 2" }] }));
     act(() => root.render(<ToolWin win={{ ...win(s), call: "job:child 2:4", job: { id: 4, owner: "child 2" } }} />));
     const link = host.querySelector<HTMLButtonElement>(".twHead .twMaker")!;
     expect(link.textContent).toBe("sub-agent 2");
     act(() => link.click());
-    const w = Object.values(store.get().wins).find((x: any) => x.kind === "agent") as any;
-    expect(w && w.child).toBe(2);
+    const subs = () => Object.values(store.get().wins).filter((x: any) => x.kind === "session" && x.sessionId === s.id + ".2");
+    expect(subs()).toEqual([expect.objectContaining({ agent: s.agent, host: s.host })]);
+    act(() => void store.openAgent(s.host, s.id + ".2"));
+    expect(subs()).toHaveLength(1);
   });
 });

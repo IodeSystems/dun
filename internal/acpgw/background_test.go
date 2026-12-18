@@ -224,3 +224,45 @@ func TestPinnedKept(t *testing.T) {
 		t.Fatalf("after a restart: %d %s", code, body)
 	}
 }
+
+// A sub-agent dund hosts is in Background while it works, and only then:
+// busy or asking, not once it has ended (idle, its parent's engine still
+// running). Its parent is named as the desk holds it: a held parent's
+// gateway id, so its row's owner link opens the parent's own window.
+func TestBackgroundSubAgentWhileItWorks(t *testing.T) {
+	dundTTL = 0
+	t.Cleanup(func() { dundTTL = 5 * time.Second })
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rowsFile := filepath.Join(t.TempDir(), "rows.json")
+	yes := true
+	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Dun: &yes,
+		Env: map[string]string{fakeAgentEnv: "1", fakeDunSessionsEnv: rowsFile}}}}, "tok", t.Logf)
+	s.Home = t.TempDir()
+	hs := httptest.NewServer(s)
+	t.Cleanup(func() { hs.Close(); s.Close() })
+	d := dial(t, hs)
+	d.init()
+	ws := t.TempDir()
+	sid := d.newSessionIn(ws)
+	now := time.Now().UTC().Format(time.RFC3339)
+	writeRows(t, rowsFile, dundRowsT{
+		{"id": sid, "workspace": ws, "status": "running", "last_active": now, "state": "busy"},
+		{"id": sid + ".2", "workspace": ws, "status": "running", "last_active": now, "parent": sid, "title": "Write the parser", "state": "busy"},
+		{"id": sid + ".3", "workspace": ws, "status": "running", "last_active": now, "parent": sid, "title": "Asks a question", "state": "asking"},
+		{"id": sid + ".1", "workspace": ws, "status": "running", "last_active": now, "parent": sid, "title": "Read the docs", "state": "idle"},
+	})
+	a := getBackground(t, hs)
+	g, ok := itemOf(a, "agent:fake:"+sid+".2")
+	if !ok || g.SessionID != sid+".2" || g.Parent != sid || g.Title != "Write the parser" || g.Owner != filepath.Base(ws) {
+		t.Errorf("the working sub-agent: %+v (%v)", g, ok)
+	}
+	if _, ok := itemOf(a, "agent:fake:"+sid+".3"); !ok {
+		t.Error("a sub-agent asking is not listed")
+	}
+	if g, ok := itemOf(a, "agent:fake:"+sid+".1"); ok {
+		t.Errorf("an ended sub-agent is listed: %+v", g)
+	}
+}
