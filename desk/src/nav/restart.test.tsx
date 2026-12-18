@@ -25,7 +25,7 @@ const fake = {
   request: async (method: string, params: any) => {
     asked.push([method, params]);
     if (method === "_dunacp/session/restart_engine" && refuse) throw new Error(refuse);
-    return {};
+    return {} as any;
   },
 };
 
