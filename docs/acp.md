@@ -804,9 +804,28 @@ plain one it drops: nothing of that process runs), since dund's engine
 runs on without it (Carl 2026-12-17: a `dunctl ask` ran on under the
 desk's Stop). A bash command the interrupt cuts stays a background job,
 as for any interrupt (its note says `/jobs kill N`); End call
-(`_dun/tool/end`) kills one. Race left open:
+(`_dun/tool/end`) kills one, and Stop all (below) every one. Race left open:
 a prompt sent but not yet echoed when the cancel comes is answered
 `cancelled`, but dun may still take it and run a turn for it.
+
+### Stop all (`_dun/session/stop_all`)
+
+Stop's second layer (Carl 2026-12-17; docs/dun-acp.md "Stop all"):
+
+    → _dun/session/stop_all {sessionId, agent?}
+    ← {turn, agents: [...], jobs: [...], calls: [...], failed?: [...]}
+
+Advertised as `agentCapabilities._meta["dun/stopAll"]` (`{method}`). The
+bridge stops the turn as the person's Stop does (above), then sends the
+engine the `stop-all` control and answers with its result
+(`internal/acp/stopall.go`): the turn, then the sub-agents children first
+(each `#N <its task>`), the commands killed (one line each, as `/jobs
+kill` says it), the tools of the calls ended, and what did not end
+(`failed`: a job that has not exited after the kill's wait). `agent: N`
+is sub-agent N's alone (`stop-all` with action `agent N`; the session's
+turn is not stopped); a sub-agent's own session sends it too (dund passes
+it to the parent's engine, `childhost.go`). One at a time per session and
+action: a second while one runs is refused.
 
 ## Questions
 

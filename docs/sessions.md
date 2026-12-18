@@ -782,6 +782,17 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   sub-agent's session runs in its parent's engine and is refused.
 - `dun session <sel> stop` (`proto.StopEngine`): the same stop; the
   conversation is kept and the question is asked when it next starts.
+- **Stop all** (the desk's second layer of Stop, Carl 2026-12-17;
+  docs/dun-acp.md "Stop all"): the engine's `stop-all` control
+  (`harness.StopAll`, `internal/harness/stopall.go`) interrupts the turn,
+  then stops each sub-agent children first (its sub-agents, its turn as
+  `AgentInterrupt` does, its jobs, its calls; stopped by the person, its
+  harness kept), kills every job still running (the ones the interrupt
+  handed off and those still in their grace, each process group waited
+  for), and ends the calls left (`EndCall`). `stop-all` with `agent N` is
+  sub-agent N's alone (`AgentStopAll`); a hosted sub-agent's session sends
+  it as a control for its id, which the parent's engine takes
+  (`childhost.go`). The engine stays up and the conversation goes on.
 - `dun sessions stop <sel>`: those engines. `--idle`: every engine nothing
   needs (`session.needs`: a client following it, a turn, question, job or
   sub-agent, an /until run, a scheduled message, a plan it owns, persist),

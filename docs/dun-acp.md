@@ -4048,6 +4048,10 @@ docs/desk-sections.md "Background" is the design; this is what was built
 - **Kill** is `_dun/job/kill {sessionId, jobId}` (docs/acp.md "Background
   jobs"): the engine's `/jobs kill <n>`, which ends the job's process
   group. A sub-agent's job is refused there: it is ended in the sub-agent.
+- **A sub-agent's row** (a hosted sub-agent, not a call) has Stop in
+  Stop engine's place, in two layers (Stop all, below): nothing under it,
+  and Stop stops its turn (stop_engine, which for a sub-agent is an
+  interrupt); something, and it asks in the row, Stop agent or Stop all.
 - **Stop engine** is `_dunacp/session/stop_engine {sessionId}` →
   `{stopped: true}`, the gateway running `dun session <id> stop` as
   Restart engine runs `restart` (above); the id may be dund's own.
@@ -4060,6 +4064,76 @@ docs/desk-sections.md "Background" is the design; this is what was built
   key is `<host>|<item key>`. A pinned row stays at the top of the
   section; one no host lists any more shows dimmed, "ended", until
   unpinned.
+
+### Stop all
+
+Carl (2026-12-17): "Stop should have two layers: when you stop a session
+or a subagent in desk, offer to just stop the agent, or all downstream
+tasks (count them, subagents, and background tasks)." decisions.md "Stop
+has two layers". Code: `internal/acpgw/stopall.go`, `internal/acp/
+stopall.go`, `internal/harness/stopall.go`, `cmd/dun` (the `stop-all`
+control, `childhost.go`); `desk/src/tiles/StopAsk.tsx`.
+
+- **Stop** (the square by the composer, and a sub-agent's row in
+  Background) first asks the gateway what runs under the session
+  (`_dunacp/session/downstream`, at most 2 s). Nothing, no answer, or a
+  gateway without the route: Stop stops the turn as it always did
+  (`session/cancel` with `_meta["dun/stopTurn"]`), no question.
+- **Something**: an ask inline, under the conversation (in the row for a
+  sub-agent), no dialog: "Running under this session: 2 sub-agents, 3
+  commands and 1 tool call. Stop all also stops the sub-agents, kills the
+  commands and ends the tool call." **Stop agent** on the left (focused:
+  Enter takes the conservative one), **Stop all · N** on the right
+  (primary). Escape closes it; so does the turn's end.
+- **Stop agent** is today's Stop: the turn ends; a running command is
+  handed off as a background job; sub-agents go on.
+- **⌘↵ / Ctrl+↵** with nothing typed stops the turn alone, as before:
+  the shortcut never asks.
+- **Downstream** (`_dunacp/session/downstream {sessionId}` → `{count,
+  agents, commands, calls, tasks, items}`): /background's rows
+  (`backgroundMin`, every running call, no 30 s threshold) that are the
+  session's: its jobs (each owner's, a hosted sub-agent's included), its
+  running calls (one that starts a sub-agent counts as a sub-agent), the
+  sub-agents dund hosts for it (`parent`) that are not idle, and the task
+  owners the gateway runs for its plan's steps (`gwOwner.By` is its plan);
+  then each of those sessions' own, as far down as they go, each row once.
+  A sub-agent's session (`<parent>.<n>`) has its jobs (its parent's rows
+  of owner `child n`) and its calls. Only what the gateway sees counts: a
+  session it does not hold has no jobs or calls listed (Background as
+  built), so its Stop does not ask.
+- **Stop all** (`_dunacp/session/stop_all {sessionId}` → `{turn, agents,
+  commands, calls, tasks, failed, message}`), in this order:
+  1. the agent's `_dun/session/stop_all {sessionId}` (docs/acp.md "Stop
+     all"), for a sub-agent its parent's with `agent: n`: the bridge stops
+     the turn as Stop does, then the engine's `stop-all` control runs
+     harness `StopAll`: the turn (interrupt, so the model starts nothing
+     new); the sub-agents, children first, each its own sub-agents, turn,
+     commands and calls (stopped by the person, its harness kept: a
+     message later goes on in its conversation); the session's commands,
+     every job still running, those the interrupt just handed off and
+     those in their grace, each process group killed and waited for; then
+     the calls still running (`EndCall`);
+  2. each task owner of the session's plan, the same way, then paused
+     (`plan_paused: stopped`, its turn bound off) so the queue does not
+     start it again, and its process stopped (`StopOwner`).
+  An agent without `_dun/session/stop_all` has its turn stopped
+  (`session/cancel` with `dun/stopTurn`). Nothing is ended by pid from
+  the desk or the gateway: dund and the engine do it.
+- **The line**: the gateway records `_dunacp/session_stopped {sessionId,
+  message}` in the session's log and sends it to its desks, a note in the
+  conversation: "Stopped: the turn, 2 sub-agents and 3 commands." What did
+  not end follows ("Not ended: job #2 … has not exited yet."). Again,
+  with nothing left: "Nothing else was running." A second Stop all while
+  one runs is refused by the bridge ("it is being stopped already") and
+  listed under not ended.
+- Tests: `internal/harness/stopall_test.go` (children first across two
+  levels, every process group gone, a sub-agent's alone, the turn's
+  command killed, not handed off; a second Stop all ends nothing),
+  `internal/acp/stopall_test.go`, `internal/acpgw/stopall_test.go` (the
+  counts with nested sub-agents, jobs, calls and a task; a sub-agent's
+  own; Stop all through the parent; the task paused; the line; an agent
+  without the method), `desk/src/tiles/stopask.test.tsx`,
+  `desk/src/background/background.test.tsx`.
 
 ### The session review
 

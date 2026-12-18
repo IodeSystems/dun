@@ -10277,3 +10277,33 @@ item has an owner, can be pinned and navigated to; background commands and
 calls are viewable in a window and terminable (Carl: "I want background bash
 to be able to be viewable in a window and terminatable, this also includes
 things like long running toolcalls"). docs/desk-sections.md.
+
+## Stop has two layers (Carl 2026-12-17)
+
+"Stop should have two layers: when you stop a session or a subagent in
+desk, offer to just stop the agent, or all downstream tasks (count them,
+subagents, and background tasks)." Stop alone ends the turn and hands a
+running command off as a background job, so work the person meant to end
+ran on under sub-agents and jobs. docs/dun-acp.md "Stop all".
+
+- **Ask only when it matters.** With nothing downstream, Stop just stops:
+  a question every time would teach the person to click through it. The
+  gateway counts (from /background's data, every call), so the question
+  names what Stop all would end: "2 sub-agents, 3 commands and 1 tool
+  call".
+- **Inline, not a dialog**; Stop agent left, Stop all right (primary
+  right), Stop agent focused: the conservative one is what Enter or a
+  stray click takes, and Stop all says what it ends. The keyboard's
+  ⌘↵ / Ctrl+↵ keeps the old single stop.
+- **The turn first, then children first.** Stopping the turn first stops
+  the model starting anything new; a sub-agent's own sub-agents end
+  before it, and a session's sub-agents before its own commands, so
+  nothing outlives what started it and nothing restarts behind the stop.
+  Commands are killed after the interrupt, so one it just handed off is
+  killed too, not left as a job.
+- **Through the engine, never by pid.** The desk and the gateway send one
+  request; the bridge and the engine (harness `StopAll`) end what they
+  own, and a task owner is paused and let go by the gateway that runs it.
+  Partial failures are said in the session's line, not swallowed.
+- **A sub-agent stopped is kept**: stopped by the person, its harness and
+  conversation kept, as an interrupt leaves it; a message starts it again.
