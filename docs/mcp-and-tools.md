@@ -531,8 +531,14 @@ anyone. Code: `internal/project/project.go`, `internal/mcpserver/config.go` (`se
   nothing new goes there.
 - A `/rag auto` made in a linked worktree belongs to that worktree (its
   overlay); pruning a session tree also removes its overlay.
-- poly-lsp-mcp still writes `<root>/.poly-lsp-mcp/cache.gob` into the repo; it
-  has no flag to put it elsewhere and is owned by another project.
+- poly-lsp-mcp keeps its index cache out of the repo: the daemon under its
+  own home, an in-process (`--no-daemon`) index at
+  `$XDG_CACHE_HOME/poly-lsp-mcp/<dir>-<hash of the root>/cache.gob` (since
+  poly-lsp-mcp v0.1.0; it has no flag for the path). It would fall back to
+  `<root>/.poly-lsp-mcp/cache.gob` only with no user cache dir at all (no
+  `$XDG_CACHE_HOME`, no `$HOME`); dun then starts it with
+  `XDG_CACHE_HOME=$DUN_HOME/cache` (internal/harness/polycache.go). The
+  pruner still ignores a `.poly-lsp-mcp/` an old build left behind.
 
 ## dun's own tools in /mcp (2026-10-28)
 

@@ -42,7 +42,7 @@ func (a *Agent) ask(r *inReq) {
 		if a.sideKick != nil && r.sid != "" {
 			a.sideKick(r.sid) // waiting on the person (sidebar.go)
 		}
-		if a.askKick != nil && r.sid != "" {
+		if a.askKick != nil && r.sid != "" && r.proposal == "" { // a proposal's kept ask pushed already
 			a.askKick() // a push, if a device wants them (push.go)
 		}
 	}

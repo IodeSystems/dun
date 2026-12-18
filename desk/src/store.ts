@@ -21,7 +21,7 @@ import * as timings from "./debug/timings";
 import * as hostless from "./relay/app";
 import { reasonLabel, type Archived, type Reason } from "./close/close";
 import * as child from "./agents/child";
-import { plansNow } from "./plans/plans";
+import { plansNow, refreshPlans } from "./plans/plans";
 
 export type { AgentInfo, HostInfo } from "./hosts";
 
@@ -774,6 +774,14 @@ function onRequest(host: string, agent: string, method: string, p: any, rid = ""
     // desk's error, and dun then parked its question as text:
     // the ask_user ran on with nothing in Waiting on you (Carl
     // 2026-12-17). Left open, it stays a live ask, answered from the Asks.
+    return new Promise(() => {});
+  }
+  if (method === "session/request_permission" && p?._meta?.["dunacp/proposal"]) {
+    // A pending proposal, asked of every ACP client by the gateway
+    // (internal/acpgw/proposalperm.go): the desk has it as the proposal
+    // card from /plans, answered there, and the gateway withdraws this.
+    // Not shown as a chat line; the card is fetched now.
+    void refreshPlans(host, true);
     return new Promise(() => {});
   }
   if (isAsk && key && state.sessions[key]) {

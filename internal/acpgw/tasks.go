@@ -234,6 +234,7 @@ func (h *taskHub) open() {
 		for _, id := range h.planIDs() {
 			h.ensureFile(id)
 		}
+		h.s.syncProposals() // the proposals kept, asked of the clients (proposalperm.go)
 	})
 }
 
@@ -583,6 +584,7 @@ func (h *taskHub) planChanged(ev plansvc.Event) {
 	for _, n := range ev.Notices {
 		h.route(ev.Plan, n)
 	}
+	h.s.syncProposals() // a proposal's step gone takes its request with it
 }
 
 // route delivers notice n of plan to whoever its To names: the plan's

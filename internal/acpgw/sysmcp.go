@@ -265,6 +265,7 @@ func (h *taskHub) proposeTool(ctx context.Context, b mcpBinding, raw json.RawMes
 	if err != nil {
 		return toolErr(err.Error())
 	}
+	h.s.syncProposals() // asked of the session's clients too (proposalperm.go)
 	out, _ := json.Marshal(got)
 	return toolText(string(out))
 }

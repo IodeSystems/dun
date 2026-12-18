@@ -185,6 +185,9 @@ type inReq struct {
 	answer func(msg)
 	// at is when it was asked: the Asks list's order (liveasks.go).
 	at time.Time
+	// proposal is the kept ask a request of the gateway's own stands for
+	// (proposalperm.go): its answer is the person's answer on that ask.
+	proposal string
 }
 
 type session struct {
@@ -1262,6 +1265,9 @@ func (a *Agent) fromAgent(p *process, m msg) {
 			return
 		}
 		id := a.gid()
+		if m.method() == methodPermission {
+			m = stripProposalMeta(m) // only the gateway's request is a proposal's (proposalperm.go)
+		}
 		r := &inReq{agentID: m["id"], sid: m.sessionID(), proc: p, m: m.withID(id), at: time.Now()}
 		a.in[idKey(id)] = r
 		a.noteAsked(r) // forms.go: a form, in the session's log

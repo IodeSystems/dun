@@ -151,6 +151,19 @@ describe("a question for a session the desk does not hold", () => {
   });
 });
 
+describe("a proposal asked of the session's clients", () => {
+  it("is the proposal card's, not a chat line: the desk leaves the request open", async () => {
+    const s = session((x) => x);
+    let settled = "";
+    store
+      .handleRequestForTest("box", "fake", "session/request_permission", { sessionId: "s1", toolCall: { title: "Approve reply for Dana" }, _meta: { "dunacp/proposal": { id: "pag1" } } }, "7")
+      .then(() => (settled = "answered"), () => (settled = "refused"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).toBe("");
+    expect(store.get().sessions[s.key].ask).toBeUndefined();
+  });
+});
+
 // Carl's stuck call (2026-12-17), as the model wrote it.
 const CARL = `dunctl ask "Which repos should get a Makefile and bin/doctor so an Ubuntu Docker image with Go installed can bring them up?" --option "samapi, tileapi and chromeapi" --detail "pros: all three get make doctor / make dev; cons: three repos to write and verify; risk: none." --option "samapi only" --detail "pros: smallest change; cons: tileapi and chromeapi stay without a Makefile." --recommend "samapi, tileapi and chromeapi"`;
 
