@@ -159,4 +159,3 @@ func TestSysMCP_StructureTools(t *testing.T) {
 		}
 	}
 }
-

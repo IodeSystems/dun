@@ -178,8 +178,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/term/", s.serveTerm)
 	s.hostRoute("/browser/", s.serveBrowser) // browserhttp.go
 	s.hostRoute("/mcp/", s.serveMCPConfig)
-	s.hostRoute("/msg/mcp", s.serveMsgMCP)    // msg.go   // mcphttp.go
-	s.hostRoute("/sys/mcp", s.serveSysMCP)    // sysmcp.go
+	s.hostRoute("/msg/mcp", s.serveMsgMCP) // msg.go   // mcphttp.go
+	s.hostRoute("/sys/mcp", s.serveSysMCP) // sysmcp.go
 	s.hostRoute("/sys/structure/mcp", s.serveStructMCP)
 	s.hostRoute("/projects", s.serveProjects) // projects.go
 	s.hostRoute("/projects/", s.serveProjects)
