@@ -84,6 +84,9 @@ type session struct {
 	// jobKills get the engine's answers to _dun/job/kill, by its jobs
 	// action ("kill N"; jobctl.go).
 	jobKills map[string]chan proto.ControlEvent
+	// stopAlls get the engine's answers to _dun/session/stop_all, by its
+	// action ("" the session's, "agent N"; stopall.go).
+	stopAlls map[string]chan proto.ControlEvent
 	ready    chan struct{}
 	closed   bool
 
@@ -650,6 +653,10 @@ func (s *session) handle(ev proto.Event) {
 			break
 		}
 		if p.ID == "jobs" && s.jobKillReply(p) { // Kill's answer (jobctl.go)
+			break
+		}
+		if p.ID == "stop-all" { // Stop all's answer (stopall.go)
+			s.stopAllReply(p)
 			break
 		}
 		if p.ID == "rules-text" { // the session's instructions, held (server.go holdRules)

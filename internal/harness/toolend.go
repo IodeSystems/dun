@@ -60,6 +60,7 @@ func EndedReason(ctx context.Context) (string, bool) {
 
 // endableCall is one running call that may be ended.
 type endableCall struct {
+	name   string // the tool's (StopAll's report)
 	mu     sync.Mutex
 	cancel context.CancelCauseFunc
 	hooks  []func()
@@ -160,7 +161,7 @@ func withEndable(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 		// Not cancelled when the call returns: what a call started on its
 		// context lives as long as the turn's, as before End call.
 		cctx, cancel := context.WithCancelCause(ctx)
-		c := &endableCall{cancel: cancel}
+		c := &endableCall{name: tc.Function.Name, cancel: cancel}
 		h.liveCalls.add(tc.ID, c)
 		defer h.liveCalls.remove(tc.ID, c)
 		// A sub-agent this call started stops with it.

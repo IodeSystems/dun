@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -137,4 +138,13 @@ func (c *childHost) command(h *harness.Harness, id string, n int, typ string, ms
 		parent, _, _ := harness.ParseChildID(id)
 		k.em.emit(&proto.Error{Error: "a sub-agent's session takes messages, interrupts and answers; " + typ + " is its parent session's (" + parent + ")"})
 	}
+}
+
+// stopAll is Stop all from child n's own session (id): its turn, its
+// commands and its calls end (harness AgentStopAll); the answer goes on
+// its session, as the session's own Stop all's does.
+func (c *childHost) stopAll(h *harness.Harness, id string, n int) {
+	ev := stopAllCmd(h, "agent "+strconv.Itoa(n))
+	ev.Action = ""
+	c.child(id).em.emit(ev)
 }

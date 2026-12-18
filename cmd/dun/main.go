@@ -1327,6 +1327,10 @@ func main() {
 			// Commands for its sub-agents' sessions, now there is a harness
 			// to take them (queued until now).
 			in.setChildFn(func(f childFrame) {
+				if f.typ == "control" && f.ctl == "stop-all" {
+					go host.stopAll(h, f.id, f.n) // it waits for the kills
+					return
+				}
 				if f.typ == "user" {
 					go host.command(h, f.id, f.n, f.typ, f.msg, f.ans) // a tell may wait for a run's settle
 					return
