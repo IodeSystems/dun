@@ -10489,10 +10489,11 @@ sessions-and-dund.md "Config edits".
 - **A change is a different parse** (the JSON re-encoded), looked at
   500 ms after a burst's last event: a save is several writes, a touch is
   none.
-- **A question open to the person holds it**, kept across a restart or
-  not ("An open question is busy for restarts", below). Until then a
-  replayable question was taken as idle: the stop suspended it and the new
-  engine asked it again.
+- **A question the engine keeps is carried across it** ("Open asks are
+  carried across a restart", below): the stop suspends it, the new engine
+  asks it again with the same id, and the desk keeps the form it has. One
+  that cannot be carried (a mount question, an older engine's) waits for
+  its answer.
 - **A file that does not parse restarts nothing and drops the waiting
   marks**: an engine started on it would read a zero config (no model).
   Said in dund's log and to each session (`config_reload {error}`).
@@ -10501,7 +10502,8 @@ sessions-and-dund.md "Config edits".
   new file.
 - **The person sees two lines at most**: "config changed · restarts when
   idle" while it waits ("· restarts after your answer" while a question
-  holds it), "Restarted on the config change." after.
+  that cannot be carried holds it), "Restarted on the config change."
+  after.
 - **Off:** `DUN_NO_CONFIG_RELOAD=1` for dund, or `no_config_reload` in
   config.json.
 
@@ -10655,7 +10657,10 @@ cannot navigate to it."
   title for such a brief, the brief's first line for any other; the desk
   names the row as it names a session: the folder, then three words.
 
-## An open question is busy for restarts (Carl 2026-12-18)
+## An open question is busy for restarts (Carl 2026-12-18; superseded)
+
+Superseded the same day by "Open asks are carried across a restart": a
+proposal days old pinned its session's config and build.
 
 Carl: "I'm seeing it interact badly with some things -- cancelling
 requests and stuff. It seems like wait idle interrupts asks?" The
@@ -10684,3 +10689,46 @@ between the stop and the new engine's ask had no question to go to. So:
 - A proposal or a loop gate can stay open for days; the session keeps its
   old config or build until it is answered. That is the rule: the person's
   open question is not taken from them by a background restart.
+
+## Open asks are carried across a restart (Carl 2026-12-18)
+
+Supersedes "An open question is busy for restarts". Holding a restart on
+an open question meant a proposal or a loop gate days old pinned its
+session's config and build. Carl: "open proposals and toolcalls should be
+reimported and the model should not continue, and continues when the
+virtual toolcall resume finishes". So a restart nobody asked for (dund's
+config reload, the gateway's move of a session to a new dun build) goes
+ahead with asks open, and they are carried across it:
+
+- **A question the engine keeps** (ask_user, dunctl ask, a file tool's
+  file-access question: replayable, `<session>.pending.json`) does not
+  hold a config reload. The stop suspends it (done `suspended`: the turn
+  is not over); the new engine dispatches the call again and asks the
+  same question with the same ask id, with no model request: the "virtual
+  tool call". The turn continues only with its answer.
+- **The desk sees one question throughout.** The form or permission
+  request it has stays open across the restart (the bridge keeps it: the
+  re-ask with the same id is held). An answer lands once as the call's
+  result whenever it is given: before the stop (the old engine takes it),
+  while the engine stops (dund holds it for the next engine,
+  `heldAnswers`, and the next engine's question takes it), or after the
+  re-ask. One given between the old engine's stop and the new one's ask
+  is not raised again: the bridge sent it (`answeredAsk`), and the new
+  engine takes it from its input when it asks.
+- **The model does not run in between**: no settle (the bridge's
+  `suspended`), no `[automatic]` message, no turn.
+- **Proposals and loop gates are the gateway's** (and dund's kept ask):
+  the engine's restart and the bridge's move leave them and their
+  requests as they are, same ids, and they hold neither.
+- **What still holds a restart**, because it cannot be carried: a mount
+  question, a question of an engine that keeps none (an older build),
+  work running (a turn's model call or tool call, jobs, sub-agents), and
+  for the gateway's move a turn the desk's prompt is in (its
+  session/prompt is the old bridge's) or the agent's own request (a
+  permission or form) open on the old bridge, which dies with it.
+- **Unchanged:** a dund upgrade's own path, and the restarts the person
+  asks for (restart_engine, stop_engine, a model or sandbox switch).
+- A proposal's request raised twice (a sync between a client's answer
+  and its taking: aw4 i_1ma5gwcyy8pzrxa22wt3em) is fixed on the way: the
+  syncs run one at a time, and a proposal being answered is not raised.
+

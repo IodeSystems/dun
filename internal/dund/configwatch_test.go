@@ -270,74 +270,114 @@ func TestConfigBadParseRestartsNone(t *testing.T) {
 	}
 }
 
-// A question open to the person is busy for a config edit (Carl
-// 2026-12-18: "It seems like wait idle interrupts asks?"), the one the
-// engine keeps (a replayable ask_user, which a stop would suspend and the
-// new engine ask again) as much as any other: neither engine is stopped
-// under it, each is said to wait on the answer, and each restarts once its
-// question is answered and its turn is over.
-func TestConfigEditWaitsForAnOpenQuestion(t *testing.T) {
+// A config edit with questions open (Carl 2026-12-18: "open proposals and
+// toolcalls should be reimported and the model should not continue, and
+// continues when the virtual toolcall resume finishes"). The one the
+// engine keeps (a replayable ask_user) does not hold the restart: the stop
+// suspends it, the new engine asks it again with the same ask id, and the
+// answer reaches it. One it does not keep (an older engine's) cannot be
+// carried: the engine waits for its answer, said to (asking), then
+// restarts.
+func TestConfigEditCarriesTheQuestion(t *testing.T) {
 	old := questionPending
 	pending := map[string]bool{}
 	var mu sync.Mutex
 	questionPending = func(_, id string) bool { mu.Lock(); defer mu.Unlock(); return pending[id] }
 	t.Cleanup(func() { questionPending = old })
 	f := newCfg(t)
-	kept, keptSes, keptSub := f.session(t, t.TempDir())
+	id, ses, sub := f.session(t, t.TempDir())
 	other, otherSes, otherSub := f.session(t, t.TempDir())
 	mu.Lock()
-	pending[kept] = true
+	pending[id] = true
 	mu.Unlock()
-	_ = f.svc.Send(alice, kept, proto.NewCommand("", &proto.User{Content: "replayask"}))
-	next(t, keptSub, "ask")
+	_ = f.svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "replayask"}))
+	first := next(t, sub, "ask").Payload.(*proto.Ask)
 	_ = f.svc.Send(alice, other, proto.NewCommand("", &proto.User{Content: "ask"}))
-	next(t, otherSub, "ask")
-	waitFor(t, func() bool { return keptSes.openAsk() != nil && otherSes.openAsk() != nil })
+	waitFor(t, func() bool { return ses.openAsk() != nil && otherSes.openAsk() != nil })
 	f.edit(t, filepath.Join(f.home, "config.json"), `{"model": "b"}`)
-	for _, sub := range []*proto.Subscription{keptSub, otherSub} {
-		if r := reloadEv(t, sub); !r.Waiting || !r.Asking || r.Restarted {
-			t.Fatalf("config_reload %+v, want waiting on the answer", r)
-		}
+	if r := reloadEv(t, otherSub); !r.Waiting || !r.Asking {
+		t.Fatalf("the question not kept: %+v, want waiting on the answer", r)
 	}
-	if spawnsOf(f.sp, kept) != 0 || spawnsOf(f.sp, other) != 0 {
-		t.Fatalf("an engine was restarted under its question: %v", f.sp.spawnArgs())
-	}
-	for _, r := range f.sp.received() {
-		if strings.HasPrefix(r, "interrupt ") || strings.HasPrefix(r, "stop ") {
-			t.Fatalf("a question was cut: %q", r)
-		}
-	}
-	for _, c := range []struct {
-		id  string
-		sub *proto.Subscription
-	}{{kept, keptSub}, {other, otherSub}} {
-		if err := f.svc.Send(alice, c.id, proto.NewCommand("", &proto.Answer{Value: "a"})); err != nil {
-			t.Fatal(err)
-		}
-		// The answer reaches the engine that asked, the one running since
-		// the question: then, the turn over, it restarts. (Between, the
-		// wait is said again, on the turn: no question holds it now.)
-		waitRecord(t, f.sp, "answer "+c.id+": a")
-		r := reloadEv(t, c.sub)
-		if r.Waiting && !r.Asking {
-			r = reloadEv(t, c.sub)
-		}
-		if !r.Restarted {
-			t.Fatalf("after the answer: %+v, want restarted", r)
-		}
-		if n := spawnsOf(f.sp, c.id); n != 1 {
-			t.Fatalf("spawns of %s: %d", c.id, n)
-		}
+	waitRecord(t, f.sp, "reasked "+id+": "+first.AskID)
+	if again := next(t, sub, "ask").Payload.(*proto.Ask); again.AskID != first.AskID {
+		t.Fatalf("asked again as %q, was %q", again.AskID, first.AskID)
 	}
 	for _, r := range f.sp.received() {
-		if strings.HasPrefix(r, "reasked ") {
-			t.Fatalf("a question was asked again: %q", r)
+		if strings.HasPrefix(r, "interrupt ") || strings.HasPrefix(r, "user "+id+": [automatic]") {
+			t.Fatalf("a question was cut, or the turn continued without its answer: %q", r)
 		}
+	}
+	if err := f.svc.Send(alice, id, proto.NewCommand("", &proto.Answer{Value: "a"})); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, f.sp, "answer "+id+": a")
+	// The other waits on its answer, then restarts.
+	if w, _ := cfgState(otherSes); !w || spawnsOf(f.sp, other) != 0 {
+		t.Fatalf("a question not kept was cut: %v", f.sp.spawnArgs())
+	}
+	_ = f.svc.Send(alice, other, proto.NewCommand("", &proto.Answer{Value: "b"}))
+	waitFor(t, func() bool { return spawnsOf(f.sp, other) == 1 })
+}
+
+// An answer sent while the engine stops (the gap a restart leaves between
+// the old engine's stop and the new one's question) is held for the next
+// engine, which asks the question again and takes it: it lands once, and
+// not on the engine that is going.
+func TestAnswerInTheStopIsHeldForTheNextEngine(t *testing.T) {
+	old := questionPending
+	questionPending = func(string, string) bool { return true }
+	t.Cleanup(func() { questionPending = old })
+	svc, sp, _ := newSvc(t)
+	id, err := svc.Create(alice, t.TempDir(), nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ses, _ := svc.Get(alice, id)
+	_ = svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "replayask"}))
+	waitFor(t, func() bool { return ses.openAsk() != nil })
+	askID := ses.openAsk().AskID
+	_ = svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "hang"})) // its stop takes stopGrace: the gap
+	waitRecord(t, sp, "user "+id+": hang")
+	restarted := make(chan error, 1)
+	go func() { restarted <- svc.RestartEngine(alice, id) }()
+	waitFor(t, func() bool { ses.mu.Lock(); defer ses.mu.Unlock(); return ses.stopping && ses.eng != nil })
+	if err := svc.Send(alice, id, proto.NewCommand("", &proto.Answer{Value: "a", AskID: askID})); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-restarted; err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "answer "+id+": a")
+	var order []string
+	for _, r := range sp.received() {
+		if strings.HasPrefix(r, "reasked "+id) || r == "answer "+id+": a" {
+			order = append(order, r)
+		}
+	}
+	if len(order) != 2 || !strings.HasPrefix(order[0], "reasked ") {
+		t.Fatalf("the answer and the re-ask: %q; want the re-ask, then the answer once", order)
 	}
 }
 
-// A wait that began on a turn is said again when the turn asks the person:
-// the line names what it waits on.
+// A proposal the person has not answered does not hold a restart: it is
+// dund's record and the gateway's request, which the engine's restart
+// leaves as they are.
+func TestConfigEditDoesNotWaitForAProposal(t *testing.T) {
+	f := newCfg(t)
+	id, _, sub := f.session(t, t.TempDir())
+	f.svc.asks.Put(alice, proto.StepAsk{Session: id, Step: "1", Kind: proto.AskApprove, Question: "Send it?",
+		Artifacts: []proto.Artifact{{Name: "reply", Text: "hi"}}, Use: "a reply"})
+	f.edit(t, filepath.Join(f.home, "config.json"), `{"model": "b"}`)
+	if r := reloadEv(t, sub); !r.Restarted {
+		t.Fatalf("config_reload %+v, want restarted", r)
+	}
+	if len(f.svc.asks.All()) != 1 {
+		t.Fatal("the proposal went with the restart")
+	}
+}
+
+// A wait that began on a turn is said again when the turn asks a question
+// the restart cannot carry: the line names what it waits on.
 func TestConfigWaitSaysTheQuestion(t *testing.T) {
 	f := newCfg(t)
 	id, ses, sub := f.session(t, t.TempDir())
@@ -354,47 +394,26 @@ func TestConfigWaitSaysTheQuestion(t *testing.T) {
 	}
 }
 
-// A proposal the person has not answered holds the restart too: the
-// gateway asks it of the session's clients as a request.
-func TestConfigEditWaitsForAProposal(t *testing.T) {
-	f := newCfg(t)
-	id, _, sub := f.session(t, t.TempDir())
-	f.svc.asks.Put(alice, proto.StepAsk{Session: id, Step: "1", Kind: proto.AskApprove, Question: "Send it?",
-		Artifacts: []proto.Artifact{{Name: "reply", Text: "hi"}}, Use: "a reply"})
-	f.edit(t, filepath.Join(f.home, "config.json"), `{"model": "b"}`)
-	if r := reloadEv(t, sub); !r.Waiting || !r.Asking {
-		t.Fatalf("config_reload %+v, want waiting on the answer", r)
-	}
-	if spawnsOf(f.sp, id) != 0 {
-		t.Fatalf("restarted under an open proposal: %v", f.sp.spawnArgs())
-	}
-	f.svc.asks.DropSession(id) // answered
-	_ = f.svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "hello"}))
-	if r := reloadEv(t, sub); !r.Restarted {
-		t.Fatalf("after the answer: %+v, want restarted", r)
-	}
-}
-
-// configIdle, case by case: work running and any question to the person
-// are busy; only an engine with none of them is idle.
+// configIdle, case by case: work running is busy; a question the engine
+// keeps is carried (idle), one it does not, and a mount question, wait.
 func TestConfigIdle(t *testing.T) {
 	ask := &proto.Ask{AskID: "a1", Question: "q"}
 	for _, c := range []struct {
-		name     string
-		s        *session
-		proposal bool
-		idle     bool
+		name    string
+		s       *session
+		pending bool
+		idle    bool
 	}{
 		{"nothing", &session{}, false, true},
 		{"a turn", &session{inTurn: true}, false, false},
 		{"a job", &session{jobs: []proto.JobInfo{{ID: 1}}}, false, false},
 		{"a sub-agent", &session{agents: []proto.AgentInfo{{ID: 2}}}, false, false},
-		{"an ask_user the engine keeps", &session{inTurn: true, asking: true, ask: ask}, false, false},
-		{"a question with no turn said", &session{asking: true, ask: ask}, false, false},
-		{"a mount question", &session{inTurn: true, asking: true}, false, false},
-		{"a proposal", &session{}, true, false},
+		{"an ask_user the engine keeps", &session{inTurn: true, asking: true, ask: ask}, true, true},
+		{"a question it does not keep", &session{inTurn: true, asking: true, ask: ask}, false, false},
+		{"a mount question", &session{inTurn: true, asking: true}, true, false},
+		{"a kept question with a job running", &session{inTurn: true, asking: true, ask: ask, jobs: []proto.JobInfo{{ID: 1}}}, true, false},
 	} {
-		if got := c.s.configIdle(c.proposal); got != c.idle {
+		if got := c.s.configIdle(c.pending); got != c.idle {
 			t.Errorf("%s: configIdle %v, want %v", c.name, got, c.idle)
 		}
 	}

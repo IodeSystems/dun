@@ -138,7 +138,27 @@ func TestProposalRequest(t *testing.T) {
 	if st := status(rejected); st != proto.ProposalRejected {
 		t.Fatalf("the late answer changed the record: %s", st)
 	}
-	noMore(t, d2, "a second request")
+	noProposalRequest(t, d2)
+}
+
+// noProposalRequest asserts no proposal request arrives at d within a
+// short window. The session's other traffic may (aw4
+// i_1ma5gwcyy8pzrxa22wt3em: the fake agent's "hi" to a message the hub
+// sent the session failed noMore, which takes any message for the second
+// request). Like noMore, it leaves d's connection unreadable after.
+func noProposalRequest(t *testing.T, d *desk) {
+	t.Helper()
+	_ = d.ws.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	defer d.ws.SetReadDeadline(time.Time{})
+	for {
+		var g got
+		if err := d.ws.ReadJSON(&g); err != nil {
+			return
+		}
+		if g.Method == methodPermission && strings.Contains(string(g.Params), metaProposal) {
+			t.Fatalf("a second request: %s", g.Params)
+		}
+	}
 }
 
 // An agent's own request that carries the proposal marker has it taken

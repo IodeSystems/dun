@@ -42,11 +42,17 @@ func isProposal(rec plansvc.Rec) bool {
 
 // syncProposals brings the proposal requests in line with the pending
 // proposals: one request for each, on its session; none for an ask gone.
+//
+// One at a time (propMu): each one's want is read and applied whole, so
+// two at once cannot raise a request the other just withdrew. A proposal
+// whose request was just answered is not raised again (answering).
 func (s *Server) syncProposals() {
 	h := s.tasks
 	if h == nil || !h.enabled() || h.isClosed() {
 		return
 	}
+	s.propMu.Lock()
+	defer s.propMu.Unlock()
 	h.prune()
 	// The pending proposals, by agent, each on its session (an owner with
 	// no session yet waits for one).
@@ -83,7 +89,7 @@ func (s *Server) syncProposals() {
 			a.settle(r, nil, nil)
 		}
 		for id, p := range mine {
-			if !have[id] {
+			if !have[id] && !a.answering[id] { // one being answered: its answer decides
 				a.askProposalLocked(s, p)
 			}
 		}
@@ -142,7 +148,7 @@ func (a *Agent) askProposalLocked(s *Server, p proposalAsk) {
 	}).withID(id)
 	askID := rec.ID
 	r := &inReq{sid: p.sid, m: m, at: time.Now(), proposal: askID}
-	r.answer = func(m msg) { s.proposalAnswered(askID, m) }
+	r.answer = func(m msg) { s.proposalAnswered(a, askID, m) }
 	a.in[idKey(id)] = r
 	a.ask(r)
 }
@@ -152,7 +158,17 @@ func (a *Agent) askProposalLocked(s *Server, p proposalAsk) {
 // or reject, as the person's answer on the kept ask. A cancelled one (a
 // client that dismissed it) answers nothing; the ask stays pending, and
 // the next sync asks again. Then every surface is brought in line.
-func (s *Server) proposalAnswered(id string, m msg) {
+func (s *Server) proposalAnswered(a *Agent, id string, m msg) {
+	// Its request was taken out of a.in when the answer came (fromDesk),
+	// and the ask stays pending until the answer below is applied: a sync
+	// meanwhile would raise a second request, withdrawn a moment later
+	// (aw4 i_1ma5gwcyy8pzrxa22wt3em). answering holds it off till then.
+	defer func() {
+		a.mu.Lock()
+		delete(a.answering, id)
+		a.mu.Unlock()
+		s.syncProposals()
+	}()
 	var res struct {
 		Outcome struct {
 			Outcome  string `json:"outcome"`
@@ -171,7 +187,6 @@ func (s *Server) proposalAnswered(id string, m msg) {
 		if _, err := s.tasks.answer(p); err != nil {
 			s.Logf("dun-acp: proposal %s: %v", id, err)
 		}
-		s.syncProposals()
 	}
 }
 

@@ -54,6 +54,44 @@ func TestSuspendedKeepsPromptAndForm(t *testing.T) {
 	}
 }
 
+// The form answered in the gap (Carl 2026-12-18: after the engine's stop,
+// before the next engine asks again): the answer is sent, and the same ask
+// coming again raises no second form. dund holds the answer for the next
+// engine, which takes it when it asks; the turn goes on with it.
+func TestSuspendedAnsweredInTheGap(t *testing.T) {
+	r := newRigCaps(t, formCaps)
+	release := make(chan struct{})
+	r.ed.elicited = make(chan sdk.CreateElicitationRequest, 4)
+	r.ed.elicit = func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse {
+		<-release
+		return sdk.CreateElicitationResponse{Accept: &sdk.CreateElicitationAccept{Action: "accept",
+			Content: map[string]sdk.ElicitationContentValue{fieldAnswer: strVal("x")}}}
+	}
+	sid := r.newSession()
+	ch := r.prompt(sid, "go")
+	r.d.next()
+	ask := &proto.Ask{AskID: "a1", CallID: "c1", Question: "which?", Options: []string{"x", "y"}}
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "go"}, &proto.Turn{Kind: "user"}, ask)
+	<-r.ed.elicited
+	r.d.emit(&proto.Done{Reason: "suspended"})
+	pending(t, ch, "suspended")
+	close(release) // answered with no engine asking
+	if a := answerSent(t, r); a.Value != "x" || a.AskID != "a1" {
+		t.Fatalf("answer %+v", a)
+	}
+	r.d.emit(&proto.Turn{Kind: "continue"}, ask, &proto.TurnState{Phase: proto.PhaseWaitingAnswer, Ask: ask})
+	select {
+	case <-r.ed.elicited:
+		t.Fatal("a second form for the question answered")
+	case <-time.After(200 * time.Millisecond):
+	}
+	pending(t, ch, "asked again, answered already")
+	r.d.emit(&proto.Answered{Value: "x", AskID: "a1"}, &proto.Done{})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn || res.err != nil {
+		t.Fatalf("response %+v", res)
+	}
+}
+
 // Usage of both turns adds up in the one response.
 func TestSuspendedUsageSums(t *testing.T) {
 	r := newRig(t)

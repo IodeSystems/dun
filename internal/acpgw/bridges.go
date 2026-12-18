@@ -14,9 +14,10 @@ package acpgw
 // install, the session loaded into it (session/load: dund's session goes
 // on; its desks are told and reload it), and pinned to it. A session in a
 // turn (one asking the person is in its turn) is moved at the turn's end
-// (reloadAfterTurn), never cut, and one a question to the person is open
-// on (a request the gateway holds for it: the agent's permission or form,
-// a proposal, a loop's gate) once it is answered (asksPerson). A session asleep is left as it is: its
+// (reloadAfterTurn), never cut. The gateway's own requests on a session
+// (a proposal, a loop's gate) do not hold a move: they are the gateway's,
+// not the process's, and stay open across it with their ids (Carl
+// 2026-12-18: "open proposals and toolcalls should be reimported"). A session asleep is left as it is: its
 // next wake is the pin's (pin.go).
 //
 // When it looks: after every detection that changed the served set
@@ -92,7 +93,6 @@ func (a *Agent) follow(in installed) *BridgeStatus {
 	for _, r := range a.in {
 		busy[r.proc] = true
 	}
-	asking := a.asksPerson()
 	var st BridgeStatus
 	for _, s := range a.sessions {
 		p := s.proc
@@ -109,7 +109,7 @@ func (a *Agent) follow(in installed) *BridgeStatus {
 			st.Waiting++
 			continue
 		}
-		if busy[p] || asking[s.id] || s.waking || s.restoring != nil || len(s.pending) > 0 || s.info == nil {
+		if busy[p] || s.waking || s.restoring != nil || len(s.pending) > 0 || s.info == nil {
 			st.Waiting++ // the next look moves it
 			continue
 		}
@@ -131,7 +131,6 @@ func (a *Agent) bridges(in installed) *BridgeStatus {
 	if !a.followsInstall() {
 		return nil
 	}
-	asking := a.asksPerson()
 	var st BridgeStatus
 	for _, s := range a.sessions {
 		p := s.proc
@@ -140,7 +139,7 @@ func (a *Agent) bridges(in installed) *BridgeStatus {
 		}
 		st.Older++
 		st.Running = p.version
-		if s.prompting || asking[s.id] {
+		if s.prompting {
 			st.Waiting++
 		}
 	}
@@ -148,22 +147,6 @@ func (a *Agent) bridges(in installed) *BridgeStatus {
 		return nil
 	}
 	return &st
-}
-
-// asksPerson are the sessions a question to the person is open on: any
-// request the gateway holds for a session, the agent's (a permission, a
-// form) or the gateway's own (a proposal, a loop's gate). An open question
-// is busy for a move (Carl 2026-12-18: "It seems like wait idle interrupts
-// asks?"): the session moves once it is answered (settle tells asked,
-// which looks again). a.mu is held.
-func (a *Agent) asksPerson() map[string]bool {
-	out := map[string]bool{}
-	for _, r := range a.in {
-		if r.sid != "" && r.isLiveAsk() {
-			out[r.sid] = true
-		}
-	}
-	return out
 }
 
 func verOr(v string) string {

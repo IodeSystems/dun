@@ -36,7 +36,9 @@ const TokenCookie = "dun_acp_token"
 
 // Server is a gateway's HTTP side: /agents and an ACP endpoint per agent.
 type Server struct {
-	Token string
+	// propMu runs one syncProposals at a time (proposalperm.go).
+	propMu sync.Mutex
+	Token  string
 	// Origins a browser page may connect from, beside the gateway's own,
 	// as "scheme://host:port".
 	Origins []string

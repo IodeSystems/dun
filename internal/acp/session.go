@@ -58,6 +58,11 @@ type session struct {
 	// the prompt it holds is not over, the next engine asks again.
 	suspended bool
 	lastAsk   string // the ask id handled last (ask and turn_state both carry it)
+	// answered is the ask id the bridge last sent an answer to. A question
+	// a restart suspended and the new engine asks again with that id is
+	// answered already: dund holds the answer for the new engine, which
+	// takes it (onAsk raises nothing).
+	answeredAsk string
 	// askSeq counts the questions asked since the person's last prompt:
 	// the form says "question 2" (elicit.go askMeta).
 	askSeq  int
@@ -308,6 +313,9 @@ func (s *session) presence() {
 func (s *session) send(cid string, payload any) error {
 	s.mu.Lock()
 	l := s.link
+	if a, ok := payload.(*proto.Answer); ok && a.AskID != "" {
+		s.answeredAsk = a.AskID // ask.go: the same question asked again is not raised again
+	}
 	s.mu.Unlock()
 	if l == nil {
 		return errors.New("not connected to dund")

@@ -97,6 +97,12 @@ func (a *Agent) fromDesk(c peer, m msg) {
 	}
 	delete(a.in, idKey(m["id"]))
 	a.settle(r, c, m)
+	if r.proposal != "" { // proposalperm.go: not asked again while its answer goes in
+		if a.answering == nil {
+			a.answering = map[string]bool{}
+		}
+		a.answering[r.proposal] = true
+	}
 	if r.answer != nil {
 		go r.answer(m) // the gateway's own question (loopgate.go)
 		return
@@ -110,9 +116,6 @@ func (a *Agent) fromDesk(c peer, m msg) {
 func (a *Agent) settle(r *inReq, by peer, answer msg) {
 	if a.sideKick != nil && r.sid != "" {
 		a.sideKick(r.sid) // no longer waiting on it (sidebar.go)
-	}
-	if a.asked != nil && r.isLiveAsk() {
-		a.asked() // a move it held may go now (bridges.go)
 	}
 	cancel := notification(methodCancelRequest, map[string]json.RawMessage{"requestId": r.m["id"]})
 	for p := range r.sentTo {

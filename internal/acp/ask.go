@@ -41,12 +41,18 @@ func (s *session) onAsk(a *proto.Ask) {
 	// The same question again (ask and turn_state both carry it) is not
 	// raised twice. After the engine's stop suspended the turn (done
 	// suspended) the new engine asks it again, with the same ask_id: one
-	// still open (a form or request pending, or shown as text) is kept; one
-	// the bridge dropped is raised again.
+	// still open (a form or request pending, or shown as text) is kept, one
+	// answered since is left to its answer, and one the bridge dropped is
+	// raised again.
 	held := s.perm == a.AskID || (s.ask != nil && s.ask.AskID == a.AskID)
 	again := s.suspended
 	s.suspended = false
-	if a.AskID != "" && a.AskID == s.lastAsk && (held || !again) {
+	// Answered in the gap (the form's answer went in after the stop, before
+	// the new engine asked again): the answer is on its way to the new
+	// engine (dund heldAnswers), so a second form would only be withdrawn
+	// when it lands (Carl 2026-12-18: one form throughout).
+	answered := a.AskID != "" && a.AskID == s.answeredAsk
+	if a.AskID != "" && a.AskID == s.lastAsk && (held || !again || answered) {
 		s.mu.Unlock()
 		return
 	}

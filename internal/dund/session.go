@@ -228,6 +228,9 @@ type session struct {
 	// said.
 	cfgWait, cfgAsking bool
 	cfgWhy             string
+	// heldAnswers are answers sent while the engine stopped, for the next
+	// one (sendNow, attach). Under mu.
+	heldAnswers []proto.Command
 	// staleAuto: stale is adoption's (another build), not a person's ask:
 	// with nothing needing the engine it is stopped, not moved (checkStale).
 	staleAuto    bool
@@ -1018,6 +1021,22 @@ func (s *session) attach(eng Engine, sc *bufio.Scanner) {
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "started"}))
 	s.svc.bg.Go(s.configStarted) // it reads the config as it is now (configwatch.go)
 	go s.readEvents(eng, s.engDone, sc, s.historyReason())
+	// The answers sent while the last engine stopped: this one asks the
+	// question again and takes its own (cmd/dun awaitAnswer keeps an early
+	// answer, drops one to another question). Written once its output is
+	// read (an engine writes before it reads), as sendNow writes: under mu.
+	if held := s.heldAnswers; len(held) > 0 {
+		s.heldAnswers = nil
+		go func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			for _, c := range held {
+				if s.eng == eng {
+					_ = s.write(c)
+				}
+			}
+		}()
+	}
 	if _, linked := eng.(*linkEngine); linked {
 		return // not held: an upgrade adopts it (docs/engine-adoption.md)
 	}
@@ -1109,8 +1128,24 @@ func (s *session) sendNow(c proto.Command) error {
 	if s.eng == nil && !s.deleting {
 		return errors.New("engine not running")
 	}
+	if _, ok := c.Payload.(*proto.Answer); ok && s.stopping && !s.deleting {
+		// The engine is stopping: an answer now would reach an engine that
+		// suspended its question (or is about to), and be lost. It is held
+		// for the next engine, which asks the question again with the same
+		// id and takes it (heldAnswers): the answer lands once.
+		s.heldAnswers = append(s.heldAnswers, c)
+		if len(s.heldAnswers) > maxHeldAnswers {
+			s.heldAnswers = s.heldAnswers[1:]
+		}
+		done := s.engDone
+		go func() { <-done; _ = s.ensureRunning() }() // a stop with no restart after: the answer starts one
+		return nil
+	}
 	return s.write(c)
 }
+
+// maxHeldAnswers bounds heldAnswers: an engine takes only its question's.
+const maxHeldAnswers = 8
 
 // errDeleted refuses a command for a session DeleteEmpty deleted.
 var errDeleted = errors.New("the session was deleted: nothing was asked in it")
