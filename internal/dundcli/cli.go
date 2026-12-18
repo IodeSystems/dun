@@ -363,6 +363,13 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string) error {
 	stopWatch := startWatchdog(l.pidfile(), sock)
 	defer stopWatch()
 	go watchSelf(ctx, svc, self)
+	// Config edits restart idle engines (dund/configwatch.go): one that
+	// cannot be watched costs only that.
+	if stopCfg, err := svc.WatchConfig(l.home); err != nil {
+		fmt.Fprintf(os.Stderr, "dund: %v; an engine takes a config edit when it next starts\n", err)
+	} else {
+		defer stopCfg()
+	}
 	peers.Start()
 	fmt.Fprintf(os.Stderr, "dund: serving %s (engines: %s)\n", sock, bin)
 	var rag *ragd.Host

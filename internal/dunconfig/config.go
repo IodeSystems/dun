@@ -72,6 +72,12 @@ type DunConfig struct {
 	// NoUpdates is /upgrade off: a release build does not check for new
 	// releases (release.go). Other builds never do.
 	NoUpdates bool `json:"no_updates,omitempty"`
+	// NoConfigReload: dund does not restart engines when this file (or
+	// global-model.json, or a workspace's dun.json) is edited; each engine
+	// keeps the config it started with until it next starts
+	// (docs/sessions-and-dund.md "Config edits"). Also DUN_NO_CONFIG_RELOAD=1
+	// in dund's environment.
+	NoConfigReload bool `json:"no_config_reload,omitempty"`
 	// Reasoning is providerConfig.Reasoning for a config with no providers.
 	Reasoning string `json:"reasoning,omitempty"`
 	// Facets are the models dun uses, by role (FacetMain and the others):

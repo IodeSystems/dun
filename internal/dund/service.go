@@ -121,6 +121,9 @@ type Service struct {
 	// (plansvc.XNeeds; planneeds.go), xsync coalesces its syncs.
 	xneeds *plansvc.XNeeds
 	xsync  xsyncs
+	// cfgw watches the config files engines read at start (configwatch.go);
+	// nil when not watched. Guarded by mu.
+	cfgw *configWatch
 }
 
 // New opens the registry in dir, loading the sessions it lists. Their engines
