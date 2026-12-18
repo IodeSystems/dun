@@ -102,9 +102,28 @@ describe("the Overview window", () => {
     expect(rows[0].querySelector(".ovTask")!.textContent).toBe("Task A");
     expect(rows[1].querySelector(".ovStep")!.textContent).toBe("Step two");
     expect(rows[1].querySelector(".ovTask")!.textContent).toBe("Task B");
+    // Nothing expanded: no expanded container inside the row
+    expect(rows[0].querySelector("[class*='Expand'], [class*='expanded'], details[open]")).toBeNull();
+    expect(rows[1].querySelector("[class*='Expand'], [class*='expanded'], details[open]")).toBeNull();
     // The outbox item has the marker
     expect(rows[1].querySelector(".ovOutbox")).toBeTruthy();
     expect(rows[0].querySelector(".ovOutbox")).toBeNull();
+  });
+
+  it("renders a live ask with the question as the visible label", async () => {
+    setPlansForTest("hz", {
+      plans: [],
+      asks: [
+        { ...askRow("approve", { id: "live:dun:123", step: "", stepTitle: "", goal: "", question: "Allow file write?" }), live: { method: "session/request_permission", params: {} } },
+      ],
+    });
+    await flush();
+    act(() => root.render(<OverviewWin />));
+    await flush();
+    const rows = [...host.querySelectorAll(".ovRow")];
+    expect(rows).toHaveLength(1);
+    // The visible line names something (the question as fallback), not empty
+    expect(rows[0].textContent!.trim()).not.toBe("");
   });
 
   it("shows nothing you own when there are no asks", async () => {

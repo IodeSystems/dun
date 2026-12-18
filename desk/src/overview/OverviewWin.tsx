@@ -7,21 +7,28 @@
 import * as store from "../store";
 import { usePlans } from "../plans/plans";
 import { ownedItems, type OwnedItem } from "./overview";
+import { openAsker } from "../plans/AskCard";
 import "../plans/plans.css";
+import "./overview.css";
 
-/** Opens the item: its ask full screen (the Plans window's ask view). */
+/** Opens the item: a live ask opens its session, a kept ask goes full screen. */
 function openItem(it: OwnedItem) {
-  store.openAskFull(it.host, it.id);
+  if (it.ask.live) {
+    openAsker(it.host, it.ask, "tab");
+  } else {
+    store.openAskFull(it.host, it.id);
+  }
 }
 
 /** One owned item as a single line: its step and its task, nothing expanded. */
 function OwnedRow({ it, onOpen }: { it: OwnedItem; onOpen: () => void }) {
-  const label = [it.step, it.task].filter(Boolean).join(" — ") || it.ask.question;
+  const step = it.step || it.ask.question;
+  const task = it.task;
   return (
     <li className="ovItem">
-      <button className="ovRow" onClick={onOpen} title={label}>
-        <span className="ovStep">{it.step}</span>
-        <span className="ovTask">{it.task}</span>
+      <button className="ovRow" onClick={onOpen} title={[step, task].filter(Boolean).join(" — ")}>
+        <span className="ovStep">{step}</span>
+        {task && <span className="ovTask">{task}</span>}
         {it.outbox && <span className="ovOutbox" title="outbox item">↗</span>}
       </button>
     </li>
