@@ -62,17 +62,11 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
 /* 3px rounding on the INSIDE edge — the edge facing the conversation: the
    right rail's LEFT corners, the left rail's RIGHT corners. Flush to the
    screen edge on the outside. */
-.rail{border-radius:3px 0 0 3px}
-.rail.left{border-radius:0 3px 3px 0}
-/* Humpy buttons: the inside edge is scalloped, a shallow arc between the pips,
-   so each reads as its own button with no border and no line. A pip is a
-   rounded tile; the arc is one notch cut into the inside edge at each end. */
-.rail .pip{position:relative}
-.rail .stacked .pip::before,.rail .stacked .pip::after{
-  content:"";position:absolute;top:0;bottom:0;width:4px;border-radius:50%;
-  background:var(--bg)}
-.phone .rail:not(.left) .stacked .pip::after{right:-2px}
-.phone .rail.left .stacked .pip::before{left:-2px}
+/* Each pip is its own button: the two corners on the inside edge are rounded.
+   Right rail: left-top and left-bottom. Left rail: right-top and right-bottom. */
+.rail .pip,.rail .grip{border-radius:0 0 0 3px}
+.rail.left .pip,.rail.left .grip{border-radius:0 3px 3px 0}
+
 .rail.min{gap:0}
 .rail.min .stacked{display:none}
 
@@ -90,10 +84,7 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
 .grip{width:22px;height:18px;background:#2a2519;color:#a89c85;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none}
 .grip:active{cursor:grabbing;background:#3a3323}
 .grip svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-.grip{position:relative}
-.phone .rail:not(.left) .grip::after,.phone .rail.left .grip::before{content:"";position:absolute;top:0;bottom:0;width:4px;border-radius:50%;background:var(--bg)}
-.phone .rail:not(.left) .grip::after{right:-2px}
-.phone .rail.left .grip::before{left:-2px}
+
 /* the keyboard: the rail hides while it is up */
 .kb{flex:none;display:none;border-top:1px solid var(--line);background:#12100c;padding:10px;gap:6px;justify-content:center}
 .kb.on{display:flex}
