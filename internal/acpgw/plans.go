@@ -14,7 +14,7 @@ package acpgw
 // gateway's own (agent, sessionId) for a dun session it holds, else
 // dund's id on the host's dun agent (a session/load attaches to it).
 //
-//	GET  /plans                    {host, dund, plans, asks}
+//	GET  /plans                    {host, dund, plans, asks, askSteps}
 //	POST /plans/answer             {id, choice?, pick?, approve?, reject?, ask?, note?, result?} → {sent}; 404 when the ask is gone
 //	GET  /plans/image?ask=ID&n=I   a choose ask's image I, from its session's folder or plan dir only
 
@@ -161,6 +161,12 @@ type askRow struct {
 	// owner's chat.
 	Brief *proto.Brief `json:"brief,omitempty"`
 	Owner *ownerRow    `json:"owner,omitempty"`
+	// The queue's (askqueue.go): the plan it belongs to (its ask step's,
+	// else its session's), how many open steps wait on it there, and
+	// stale: the plan or step that asked is no longer open.
+	Plan   string `json:"plan,omitempty"`
+	Blocks int    `json:"blocks,omitempty"`
+	Stale  bool   `json:"stale,omitempty"`
 }
 
 // ownerRow is who owns an ask (proto.AskOwner), as the desk reads it.
@@ -328,7 +334,11 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		asks = append(asks, row)
 	}
 	asks = append(asks, s.liveAsks()...)
-	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "asks": asks})
+	asks, steps := joinAsks(all, asks, open, s.dundStatus(r.Context()))
+	if steps == nil {
+		steps = []askStepRow{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "asks": asks, "askSteps": steps})
 }
 
 // servePlansAnswer serves POST /plans/answer: the person's answer to an

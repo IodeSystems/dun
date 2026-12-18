@@ -161,7 +161,14 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 		ctx = context.WithValue(ctx, askDeadlineKey{}, time.Now().Add(d))
 	}
 	owner := h.askOwnerOf()
-	ctx = WithAskExtra(ctx, AskExtra{Details: p.details(), Skip: true, Brief: plansvc.CleanBrief(p.brief()), Owner: owner})
+	brief := plansvc.CleanBrief(p.brief())
+	if owner != nil { // kept beside the plan: the ask outlives this process (docs/asks.md "Stale asks")
+		if err := plansvc.WriteBrief(h.root().sessionDir(), proto.AskBrief{Question: q, Options: p.Options, Brief: brief, Owner: owner,
+			At: time.Now().UTC().Format(time.RFC3339)}); err != nil {
+			fmt.Fprintf(os.Stderr, "dun: the briefing was not kept: %v\n", err)
+		}
+	}
+	ctx = WithAskExtra(ctx, AskExtra{Details: p.details(), Skip: true, Brief: brief, Owner: owner})
 	line := h.tdAsk() // task-driver: the person said to skip the questions (taskdriver.go)
 	out, err := h.askUserRun(ctx, ask, q, p)
 	if err == nil && owner != nil {

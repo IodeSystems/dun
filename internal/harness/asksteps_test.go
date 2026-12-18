@@ -82,6 +82,9 @@ func TestAsk_AskOwnerAsksAndCloses(t *testing.T) {
 	if b := (*got)[0].extra.Brief; b == nil || b.TLDR != "the cache needs a store" {
 		t.Fatalf("brief %+v", b)
 	}
+	if kb := plansvc.ReadBrief(h.sessionDir()); kb == nil || kb.Question != "Which db?" || kb.Brief == nil || kb.Owner == nil || kb.Owner.Parent != "20261217-090000" {
+		t.Fatalf("the briefing kept beside the plan: %+v", kb)
+	}
 	if d := h.currentPlan().Get("1").Details; !strings.Contains(d, planfile.AnswerPrefix+`(asked "Which db?"): SQLite.`) {
 		t.Fatalf("the answer is not in the root: %q", d)
 	}

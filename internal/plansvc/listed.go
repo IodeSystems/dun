@@ -76,6 +76,7 @@ func Listing(src ListingSource) proto.PlanListing {
 		if !p.At.IsZero() {
 			op.At = p.At.UTC().Format(time.RFC3339)
 		}
+		op.Brief = ReadBrief(p.Dir)
 		if p.Owner {
 			b := p.Budget
 			op.Paused, op.Budget, op.SpendUnknown = b.Paused, b.Limit, b.SpendUnknown
@@ -91,7 +92,10 @@ func Listing(src ListingSource) proto.PlanListing {
 			}
 			st := proto.OpenPlanStep{ID: n.ID, Title: n.Title, Status: StepStatus(n.Status), Needs: slices.Clone(n.Needs),
 				Ask: byStep[p.Session][n.ID], DoneWhen: n.DoneWhen, Body: n.Details, Files: planfile.Files(n), Result: n.Result,
-				XNeeds: OpenXNeeds(n)}
+				XNeeds: OpenXNeeds(n), Delegate: planfile.Delegate(n)}
+			if planfile.IsAskStep(n) {
+				st.AskStep = planfile.Ask(n)
+			}
 			if n.Status == taskgraph.Blocked {
 				st.BlockedBy, st.ReadyWhen, st.Reason = planfile.BlockedBy(n), planfile.ReadyWhen(n), n.Why
 			}

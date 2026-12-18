@@ -1,10 +1,14 @@
 package plansvc
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
+	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
 )
@@ -106,3 +110,40 @@ func HasWork(g *taskgraph.Graph) bool {
 // PlanFileWords puts the refusals (RootAskRefused, RootProposeRefused) in
 // the words of an agent whose plan is the file plan.md.
 var PlanFileWords = strings.NewReplacer("$DUN_PLAN", "plan.md")
+
+// BriefName is the file beside an ask owner's plan that keeps its latest
+// question and briefing (WriteBrief): the ask outlives the process that
+// asked it, so the queue can show a stopped or ended owner's ask, and the
+// step's parent can take it over from it.
+const BriefName = "brief.json"
+
+// WriteBrief keeps b in dir (the owner's session directory).
+func WriteBrief(dir string, b proto.AskBrief) error {
+	if dir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	j, err := json.MarshalIndent(b, "", "  ")
+	if err != nil {
+		return err
+	}
+	return fsutil.WriteAtomic(filepath.Join(dir, BriefName), j, 0o600)
+}
+
+// ReadBrief is the briefing kept in dir, nil none.
+func ReadBrief(dir string) *proto.AskBrief {
+	if dir == "" {
+		return nil
+	}
+	j, err := os.ReadFile(filepath.Join(dir, BriefName))
+	if err != nil {
+		return nil
+	}
+	var b proto.AskBrief
+	if json.Unmarshal(j, &b) != nil || b.Question == "" {
+		return nil
+	}
+	return &b
+}
