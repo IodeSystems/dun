@@ -18,7 +18,7 @@ import { setSplit } from "../nav/split";
 import { setFavoritesForTest } from "../nav/favorites";
 import { ToolWin } from "../tools/ToolWin";
 import { loadPinned, pinnedFirst, pinnedNow, setPinnedForTest } from "../pinned";
-import { allItems, pinKey, resetBackgroundForTest, runningFor, toItem, type BgItem } from "./background";
+import { allItems, pinKey, resetBackgroundForTest, runningFor, startMs, toItem, type BgItem } from "./background";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -111,6 +111,14 @@ describe("the data", () => {
     expect(allItems(["box"], { [s.key]: s }, { box: null }).map((i) => [i.key, i.title])).toEqual([["job:fake:s1:main:3", "go test ./..."]]);
     expect(runningFor({ started: ago(41) } as BgItem, now)).toBe("41s");
     expect(runningFor({ started: ago(3 * 3600 + 120) } as BgItem, now)).toBe("3h 2m");
+  });
+
+  it("a running item the gateway lists no start for still shows a time, counting from the desk's first sight of it", () => {
+    const it = toItem("box", { kind: "engine", key: "engine:dun:e2", agent: "dun", sessionId: "e2", title: "fresh", state: "busy" })!;
+    expect(it.started).toBeUndefined();
+    expect(runningFor(it, now)).toBe("0s"); // first sight: it has just started
+    expect(runningFor(it, now + 5000)).toBe("5s"); // and it counts up from there
+    expect(startMs(it, now + 9000)).toBe(now); // stable: still from that first sight
   });
 
   it("puts the pinned first, in the order pinned", () => {

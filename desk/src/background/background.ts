@@ -102,7 +102,7 @@ export function allItems(hosts: string[], sessions: Record<string, Session>, by 
     if (l === null) out.push(...heldJobs(h, sessions));
     else if (l) out.push(...l);
   }
-  const t = (x: BgItem) => (x.started ? Date.parse(x.started) : 0) || 0;
+  const t = (x: BgItem) => startMs(x, Date.now());
   return out.sort((a, b) => t(a) - t(b));
 }
 
@@ -112,11 +112,30 @@ export const pinKey = (it: Pick<BgItem, "host" | "key">) => it.host + "|" + it.k
 /** The session key of the item's owner session. */
 export const ownerKey = (it: BgItem) => sessionKey(it.host, it.agent, it.sessionId);
 
-/** How long it has run at now, "4m"; "" unknown. */
-export function runningFor(it: BgItem, now: number): string {
+// When the desk first saw each item (ms, by pinKey): a running item whose
+// gateway lists no start (a just-started engine with no activity yet, a
+// task's empty Created) counts from here, so a running row always shows a
+// time (the intermittency: the time was there only once the gateway had one).
+let firstSeen: Record<string, number> = {};
+
+/** The start elapsed counts from: the item's own when it has one, else the
+ *  moment the desk first saw it — recorded on the first call without one. */
+export function startMs(it: BgItem, now: number): number {
   const a = it.started ? Date.parse(it.started) : NaN;
-  if (!Number.isFinite(a)) return "";
-  const s = Math.max(0, Math.round((now - a) / 1000));
+  if (Number.isFinite(a)) return a;
+  const k = pinKey(it);
+  let s = firstSeen[k];
+  if (s === undefined) {
+    s = now;
+    firstSeen[k] = s;
+  }
+  return s;
+}
+
+/** How long it has run at now, "4m": the item's start, or the desk's first
+ *  sight of it when the gateway lists none. */
+export function runningFor(it: BgItem, now: number): string {
+  const s = Math.max(0, Math.round((now - startMs(it, now)) / 1000));
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m`;
@@ -181,5 +200,6 @@ export function setBackgroundForTest(host: string, items: BgItem[] | null) {
 
 export function resetBackgroundForTest() {
   byHost = {};
+  firstSeen = {};
   emit();
 }
