@@ -158,22 +158,30 @@ export function taskCounts(plans: Plan[], asks: PlanAsk[], owner: (p: Plan) => P
   return { running, waiting };
 }
 
-/** "2 tasks running · 1 waiting on you"; a part that is none is left out; "Nothing running" when both are. */
-export function summaryText(c: { running: number; waiting: number }): string {
+/**
+ * The Tasks heading's line: how many tasks there are, then how many run
+ * and wait on the person: "5 tasks · 2 running · 1 waiting on you", "5
+ * tasks" when none runs. It never says "Nothing running" over a list of
+ * tasks (Carl 2026-12-18: the side bar said it, then listed them).
+ */
+export function summaryText(c: { running: number; waiting: number; total?: number }): string {
+  const total = Math.max(c.total ?? 0, c.running);
   const parts: string[] = [];
-  if (c.running) parts.push(`${c.running} task${c.running === 1 ? "" : "s"} running`);
+  if (total) parts.push(`${total} task${total === 1 ? "" : "s"}`);
+  if (c.running) parts.push(`${c.running} running`);
   if (c.waiting) parts.push(`${c.waiting} waiting on you`);
-  return parts.join(" · ") || "Nothing running";
+  return parts.join(" · ") || "No tasks";
 }
 
 /** The summary's counts from the side bar's model: each plan's owner by its key, its sub-agents nested under it. */
-export function tasksOf(m: Pick<NavModel, "every" | "subsOf">, plans: Plan[], asks: PlanAsk[]): { running: number; waiting: number } {
+export function tasksOf(m: Pick<NavModel, "every" | "subsOf">, plans: Plan[], asks: PlanAsk[]): { running: number; waiting: number; total: number } {
   const byKey = new Map(m.every.map((n) => [n.key, n]));
   const owner = (p: Plan) => byKey.get(sessionKey(p.host, p.agent, p.sessionId));
-  return taskCounts(plans, asks, owner, (p) => {
+  const c = taskCounts(plans, asks, owner, (p) => {
     const o = owner(p);
     return o ? (m.subsOf[o.key] ?? []) : [];
   });
+  return { ...c, total: plans.length };
 }
 
 /** A plan's tree, as its owner's row in the side bar has it (the Tasks view's). */

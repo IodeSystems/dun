@@ -222,7 +222,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                   ))}
                 </ul>
               ) : (
-                <p className="navNone">No tasks running.</p>
+                <p className="navNone">No tasks.</p>
               ),
             )}
             {m.pinned.length > 0 && sec("pinned", "Pinned", m.pinned.length, rows(m.pinned))}

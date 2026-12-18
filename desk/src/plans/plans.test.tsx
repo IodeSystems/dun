@@ -254,7 +254,7 @@ describe("the side bar", () => {
     expect(w.classList.contains("wait")).toBe(false); // the 0 in the heading's quiet colour
     expect(host.querySelector('[data-sec="proposals"]')).toBeNull();
     expect(host.textContent).not.toMatch(/waits on you|No proposal/);
-    expect(host.querySelector('[data-sec="plans"] .navNone')!.textContent).toBe("No tasks running.");
+    expect(host.querySelector('[data-sec="plans"] .navNone')!.textContent).toBe("No tasks.");
     expect(host.querySelector('[data-sec="plans"] .navSecBtn')!.textContent).toBe("Tasks");
   });
 

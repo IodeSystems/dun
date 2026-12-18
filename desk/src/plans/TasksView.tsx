@@ -23,7 +23,7 @@ export function TasksView({ plans, asks }: { plans: Plan[]; asks: PlanAsk[] }) {
   return (
     <div className="pane plansWin" aria-label="Tasks">
       <h2 className="plHead">Tasks</h2>
-      <p className="tkSummary">{plans.length ? summaryText(tasksOf(m, plans, asks)) : "No tasks running."}</p>
+      <p className="tkSummary">{plans.length ? summaryText(tasksOf(m, plans, asks)) : "No tasks."}</p>
       {plans.length > 0 && (
         <ul className="navList tkList">
           {plans.map((p) => {

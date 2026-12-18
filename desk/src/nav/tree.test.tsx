@@ -137,10 +137,11 @@ describe("taskCounts", () => {
   });
 
   it("says it in plain words", () => {
-    expect(summaryText({ running: 2, waiting: 1 })).toBe("2 tasks running · 1 waiting on you");
-    expect(summaryText({ running: 1, waiting: 0 })).toBe("1 task running");
-    expect(summaryText({ running: 0, waiting: 3 })).toBe("3 waiting on you");
-    expect(summaryText({ running: 0, waiting: 0 })).toBe("Nothing running");
+    expect(summaryText({ running: 2, waiting: 1, total: 5 })).toBe("5 tasks · 2 running · 1 waiting on you");
+    expect(summaryText({ running: 1, waiting: 0, total: 1 })).toBe("1 task · 1 running");
+    expect(summaryText({ running: 0, waiting: 3, total: 2 })).toBe("2 tasks · 3 waiting on you");
+    expect(summaryText({ running: 0, waiting: 0, total: 4 })).toBe("4 tasks");
+    expect(summaryText({ running: 0, waiting: 0, total: 0 })).toBe("No tasks");
   });
 });
 
@@ -234,7 +235,7 @@ describe("the side bar's tree", () => {
   it("puts the summary at the top of Tasks; a click opens the Tasks view", () => {
     act(() => root.render(<SideNav variant="rail" />));
     const sum = host.querySelector<HTMLButtonElement>('[data-sec="plans"] .navSummary')!;
-    expect(sum.textContent).toBe("1 waiting on you"); // step 5's move is the person's; no owner runs
+    expect(sum.textContent).toBe("3 tasks · 1 waiting on you"); // step 5's move is the person's; no owner runs
     act(() => sum.click());
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: "tasks" });
   });
@@ -242,7 +243,7 @@ describe("the side bar's tree", () => {
   it("shows the summary in the phone's drawer too", () => {
     store.set({ phone: true });
     act(() => root.render(<SideNav variant="drawer" />));
-    expect(host.querySelector('[data-sec="plans"] .navSummary')!.textContent).toBe("1 waiting on you");
+    expect(host.querySelector('[data-sec="plans"] .navSummary')!.textContent).toBe("3 tasks · 1 waiting on you");
   });
 
   it("nests a sub-agent's session row in its parent's tree", () => {
@@ -262,7 +263,7 @@ describe("the Tasks view and a step's place", () => {
     setPlansForTest("hz", { plans: [planRow("d1", d1Tracked)], asks: [] });
     act(() => root.render(<PlansWin view="tasks" />));
     expect(host.querySelector(".plHead")!.textContent).toBe("Tasks");
-    expect(host.querySelector(".tkSummary")!.textContent).toBe("1 waiting on you");
+    expect(host.querySelector(".tkSummary")!.textContent).toBe("1 task · 1 waiting on you");
     expect(host.querySelector(".tkPlan .navT")!.textContent).toBe("site Launch the beta");
     expect(host.querySelector(".tkPlan .navTreeBtn")!.textContent).toBe("4"); // d7's and d1.1's plans are not listed here
     expect(host.querySelector(".navTreeRow")).toBeNull();
