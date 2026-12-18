@@ -72,6 +72,12 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:62ch}
 .mark{flex:none;width:18px;height:18px;border-radius:50%;border:1px solid var(--accent);display:inline-flex;align-items:center;justify-content:center;font-size:11px;color:var(--accent)}
 .chat{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 9px;border:1px solid var(--accent);border-radius:15px;font:11px var(--mono);color:var(--accent);background:var(--sunken)}
 .tip{font-size:11px;color:var(--faint);text-align:center;padding:6px}
+/* M: what each ask cost — the turn's own figures, on the message that started it */
+.msg.you .paid{float:right;font-size:11px;color:var(--faint);margin-left:8px}
+.msg.you .paid b{font-weight:400;color:var(--accent)}
+.asks{border-top:1px solid var(--line);padding:6px 10px;display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--faint);flex:none;background:var(--panel)}
+.asks div{display:flex;gap:8px}.asks span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asks .big{color:var(--accent)}
 </style>
 </head>
 <body>
@@ -154,6 +160,40 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:62ch}
   </div>
   <div class="sheetrow"><span class="mark">●</span><span class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Document it</span><span class="cost"><b>4.8k</b><b>$0.08</b></span><button class="chat">2 of 5</button></div>
   <div class="tip">tap the row: it opens the sheet, the title collapses to this line</div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+    <span class="usage"><b>4.8k of 262k</b>$0.08</span>
+    <span class="grow"></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+</section>
+
+<section style="width:390px">
+<h2>M · What each ask cost <span class="small">Carl: "track token usage between these asks … which message or asks cost us the most"</span></h2>
+<p class="note">The figure belongs on the message that started the turn, and the sheet's cost becomes a list: the asks in this node, what each one cost, the most expensive first. Already on disk — every spend line carries a turn number (ledger.go:58), so this is reading, not new plumbing; the missing part is the turn stamp on a round line (i_1ma3jq5nfekq2mecstaf1f).</p>
+<div class="phone">
+  <div class="ph">child 2 of dun <span class="grow"></span> step 3</div>
+  <div class="scroll">
+    <details class="node" open>
+      <summary class="top" style="list-style:none"><span class="mark">●</span><span class="t">Document it</span><span class="st">4m</span><span class="cost"><b>4.8k</b><b>$0.08</b></span><span class="chev">›</span></summary>
+      <div class="detail">
+        <div class="kv"><b>done when</b><span>docs/acp.md names the flag</span></div>
+        <div class="kv"><b>rounds</b><span>6 · 4 asks</span></div>
+      </div>
+    </details>
+    <div class="msg you"><span class="paid"><b>$0.04</b> · 2.6k</span>Read docs/acp.md and add the flag where the options are listed.</div>
+    <div class="msg"><div class="who">child 2</div>Read the file. The flag goes in the table at line 263.</div>
+    <div class="msg you"><span class="paid"><b>$0.01</b> · 0.9k</span>Also fix the cost line — it says the session total.</div>
+    <div class="msg"><div class="who">child 2</div>Done.</div>
+    <div class="msg you"><span class="paid"><b>$0.02</b> · 1.3k</span>Run the desk's tests.</div>
+    <div class="msg"><div class="who">child 2</div>1236 pass.</div>
+  </div>
+  <div class="asks">
+    <div><span>add the flag where the options are listed</span><b>$0.04</b><span>2.6k</span></div>
+    <div><span class="big">run the desk's tests</span><b>$0.02</b><span>1.3k</span></div>
+    <div><span>fix the cost line</span><b>$0.01</b><span>0.9k</span></div>
+  </div>
   <div class="bar">
     <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
     <span class="usage"><b>4.8k of 262k</b>$0.08</span>
