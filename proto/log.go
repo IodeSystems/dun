@@ -52,7 +52,7 @@ var stateTypes = map[string]bool{
 	"catalog": true, "agents": true, "jobs": true, "agent_jobs": true, "context_cost": true,
 	"usage": true, "spend": true, "settings": true, "engine": true, "commands": true,
 	"plan": true, "request": true, "turn_state": true, "until": true,
-	"phases": true,
+	"phases": true, "config_reload": true,
 }
 
 func NewLog(session string, capacity int) *Log {

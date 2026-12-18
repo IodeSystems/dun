@@ -222,6 +222,10 @@ type session struct {
 	// dund), and why; live: its replay is over, so its state is current;
 	// moving: the move is under way.
 	stale string
+	// cfgWait: a config file this engine read at start changed, and it
+	// restarts at its next idle (configwatch.go), cfgWhy saying which.
+	cfgWait bool
+	cfgWhy  string
 	// staleAuto: stale is adoption's (another build), not a person's ask:
 	// with nothing needing the engine it is stopped, not moved (checkStale).
 	staleAuto    bool
@@ -839,6 +843,7 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 			s.track(ev)
 			s.log.Append(ev)
 			s.checkStale()
+			s.checkConfig() // a config change waiting for its idle (configwatch.go)
 			switch ev.Payload.(type) {
 			case *proto.Done, *proto.Error:
 				s.svc.loopTurnEnded(s)
@@ -1009,6 +1014,7 @@ func (s *session) attach(eng Engine, sc *bufio.Scanner) {
 	s.setEngBuild(eng)
 	s.hostsAgents.Store(true) // of dund's own build; its ready says it again
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "started"}))
+	s.svc.bg.Go(s.configStarted) // it reads the config as it is now (configwatch.go)
 	go s.readEvents(eng, s.engDone, sc, s.historyReason())
 	if _, linked := eng.(*linkEngine); linked {
 		return // not held: an upgrade adopts it (docs/engine-adoption.md)

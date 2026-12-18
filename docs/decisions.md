@@ -10425,3 +10425,40 @@ dun-acp's relay (mailboxes, pairing, invites, users) has since taken.
   holds no TOTP secret, and the hand-off docs/relay.md's Phase 2 asks for
   is between dun-acp hosts of a system, which link through dun-acp's
   relay, not dundpeer.
+
+## dund applies config.json edits (Carl 2026-12-18)
+
+Asked "Does dun reload when its config.json is edited?": no, an engine
+read it once at start (cmd/dun/main.go's LoadConfig before the flags).
+Carl chose: **dund watches the file and restarts idle engines when it
+changes; a busy one restarts once it goes idle.** Detail:
+sessions-and-dund.md "Config edits".
+
+- **dund, not the engine, watches.** An engine resolves its config into
+  flags, clients, tiers and prompts at start; re-reading in place would
+  touch every one of them. dund already restarts an engine on its
+  conversation without losing anything (restart_engine, `moveEngine`), and
+  knows when it is idle (turn_state, jobs, agents): the reload is that
+  restart, at that moment.
+- **Watched: config.json and global-model.json for all, a workspace's
+  committed dun.json and .dun/dun.json for its engines.** dun.local.json,
+  the project state files and mcp.json are dun's own writes, applied by
+  the engine as it makes them; watching them would restart an engine
+  after its own `/mcp add`.
+- **A change is a different parse** (the JSON re-encoded), looked at
+  500 ms after a burst's last event: a save is several writes, a touch is
+  none.
+- **A question kept across a restart does not hold it.** restart_engine's
+  stop suspends a replayable question and the new engine asks it again
+  with the same ask id, so an asking engine is idle for this; one whose
+  question is not kept waits, as for a turn.
+- **A file that does not parse restarts nothing and drops the waiting
+  marks**: an engine started on it would read a zero config (no model).
+  Said in dund's log and to each session (`config_reload {error}`).
+- **An engine nothing needs is stopped, not restarted**, as an adopted
+  engine's move is (2026-12-17, "So many idle"): its next start reads the
+  new file.
+- **The person sees two lines at most**: "config changed · restarts when
+  idle" while it waits, "Restarted on the config change." after.
+- **Off:** `DUN_NO_CONFIG_RELOAD=1` for dund, or `no_config_reload` in
+  config.json.

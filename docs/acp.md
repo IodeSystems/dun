@@ -1181,6 +1181,19 @@ log; the bridge logs the session/new summary at info always
 session (`<id>.timings.jsonl`); `dun doctor` shows the newest session's.
 Why: `decisions.md`, "Startup: instant, and every phase timed".
 
+## Config edits
+
+dund restarts idle engines when a config file they read at start changes
+(sessions-and-dund.md "Config edits"). Its `config_reload` event reaches
+the editor as a `session_info_update` whose `_meta["dun/config"]` is
+`{"waiting": true}` (marked, restarts when idle), `{"restarted": true}`
+(restarted on the change; live only, never from a snapshot), `{"error":
+"… does not parse: …; sessions keep their config"}`, or `{}` (nothing to
+say). One that comes before session/new's response is held for the first
+prompt, as the phases are. An editor that does not know the key ignores
+it; the desk shows waiting and the error as a quiet line and a restart as
+a line in the conversation.
+
 ## Background jobs
 
 The session's background jobs (the `jobs` tool's, and each sub-agent's)

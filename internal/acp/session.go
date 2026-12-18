@@ -76,6 +76,9 @@ type session struct {
 	// the engine's phases that came before the response (phases.go).
 	openTiming *proto.Timing
 	phasesHeld *phasesMeta
+	// configHeld is dund's config_reload state that came before the
+	// response (configreload.go).
+	configHeld *configMeta
 	// phasesMu orders the phases' sends: a held one taken for the first
 	// prompt is never sent after a newer one went live (phases.go).
 	phasesMu sync.Mutex
@@ -527,6 +530,8 @@ func (s *session) handle(ev proto.Event) {
 		s.onSnapshot(ev, p)
 	case *proto.Phases:
 		s.onPhases(p)
+	case *proto.ConfigReload:
+		s.onConfigReload(p, false) // configreload.go
 	case *proto.Token:
 		s.mu.Lock()
 		s.streamed = true
@@ -776,6 +781,8 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 			engine = p
 		case *proto.Phases:
 			s.onPhases(p) // the start as far as it got (phases.go)
+		case *proto.ConfigReload:
+			s.onConfigReload(p, true) // configreload.go
 		case *proto.TurnState:
 			turn = p
 			s.noteTurnState(p)

@@ -156,6 +156,66 @@ build must not cut work short, and no one should have to coordinate it.
 - The TUI re-execs into its own binary when that is dund's new build; the web
   app reloads on a new build.
 
+## Config edits (Carl 2026-12-18)
+
+An engine reads its config once, at start. Asked "Does dun reload when
+its config.json is edited?", Carl chose: dund watches the file and
+restarts idle engines when it changes; a busy one restarts once it goes
+idle (`internal/dund/configwatch.go`; decisions.md "dund applies
+config.json edits").
+
+- **Watched:** `<home>/config.json` and `<home>/global-model.json`, for
+  every engine; a workspace's committed `dun.json` and `.dun/dun.json`
+  (tiers' use and default_tier, servers, mounts, files, rag), for the
+  engines in that workspace only. Not watched: `dun.local.json`, the
+  project state directory's files and `mcp.json`, which are dun's own
+  writes (`/mcp`, `/rag`) and apply themselves (the engine's
+  reloadServers). A workspace is watched from its first engine start in
+  this dund.
+- **What counts as a change:** fsnotify on each file's directory (a save
+  is often a rename); a burst is looked at once, 500 ms after its last
+  event (`cfgDebounce`). The look compares each file's parse, its JSON
+  re-encoded, with the last: spacing and key order do not count, so a
+  touch or a save with nothing changed restarts nothing. An empty file
+  (an editor's truncate before its write) is taken as none.
+- **What restarts when:** each running engine that read a changed file is
+  marked. An idle one restarts at once, through restart_engine's path
+  (`moveEngine`: its own stop, then `--resume` on the same flags and
+  conversation; clients stay attached). One nothing needs running (no
+  client follows it, not persisted, no plan, no schedule) is stopped
+  instead, as an adopted engine's move is: its next start reads the new
+  file. A busy one (a turn, jobs, sub-agents) restarts after the event
+  that leaves it idle; a turn is never cut. A mark is met by any new
+  engine (a move, a crash restart), and an engine that is to move anyway
+  (an adopted one of another build) is left to that move.
+- **An engine that is asking:** its turn waits only on the person. A
+  question in a replayable call (ask_user, an in-process `dunctl ask`:
+  the session has `<session>.pending.json`, `questionPending`) is taken
+  as idle: the stop suspends it and the new engine asks it again with the
+  same ask id, its answer the call's result, as restart_engine does today.
+  Any other question (a mount question, an older engine's) waits for its
+  answer, as a turn does.
+- **A file that does not parse** restarts nothing, and drops the marks
+  waiting: the sessions keep their config. dund's log says
+  "<path> does not parse: <error>; sessions keep their config", and so
+  does a `config_reload {error}` in each running session; fixed, a
+  `config_reload {}` clears it and the change applies.
+- **What the person sees:** dund's `config_reload` state event
+  (`{waiting}`, `{restarted}`, `{error}`) reaches the editor as a
+  `session_info_update` whose `_meta["dun/config"]` carries it. The desk
+  shows a session that waits as a quiet line, "config changed · restarts
+  when idle", a file that does not parse as one too, and after the
+  restart a line in the conversation, "Restarted on the config change."
+  The engine's `stopping` state names the files ("config changed
+  (config.json)").
+- **Off:** `DUN_NO_CONFIG_RELOAD=1` in dund's environment (nothing is
+  watched), or `"no_config_reload": true` in config.json (looked at on each
+  change; the edit that sets it restarts nothing). An engine then takes an
+  edit when it next starts, as before.
+- Settings dun saves itself into config.json (`/retry`, `/login`, the
+  desk's model forms) are edits too: idle engines restart on them, which
+  is the point (the other sessions take the new setting).
+
 ## Release and source channels
 
 How a binary was built is its channel; there is no config key. A release

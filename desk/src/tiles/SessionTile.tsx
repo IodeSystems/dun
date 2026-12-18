@@ -15,7 +15,7 @@ import { itemImages, markdownImages, sessionImages } from "../images/set";
 import { RefStrip } from "../refs/RefStrip";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { caretOnClick } from "./clickfocus";
-import { phasesStatus, queuedItem, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
+import { cfgReloadStatus, phasesStatus, queuedItem, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
 import { ToolCard } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { Think } from "../tools/Think";
@@ -607,6 +607,11 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
           {!s.ended && phasesStatus(s) && (
             <div className="msg note phases" role="status" title={s.startup?.summary ? `startup: ${s.startup.summary}` : undefined}>
               {phasesStatus(s)}
+            </div>
+          )}
+          {!s.ended && cfgReloadStatus(s) && (
+            <div className="msg note phases" role="status">
+              {cfgReloadStatus(s)}
             </div>
           )}
           {s.pin && <PinBanner s={s} />}

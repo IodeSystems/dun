@@ -48,6 +48,7 @@ func init() {
 	event[WakeHeld]("wake_held")
 	event[MoveRequest]("move_request")
 	event[PrunedEngines]("pruned_engines")
+	event[ConfigReload]("config_reload")
 }
 
 // UpgradeHold tells an engine that an upgrade is pending (On) or no longer
@@ -536,6 +537,20 @@ func SessionBefore(a, b SessionSummary) bool {
 // SortSessions orders items by SessionBefore.
 func SortSessions(items []SessionSummary) {
 	sort.SliceStable(items, func(i, j int) bool { return SessionBefore(items[i], items[j]) })
+}
+
+// ConfigReload is dund's word to a session on an edit of the config files
+// its engine read at start (docs/sessions-and-dund.md "Config edits"; Carl
+// 2026-12-18). Waiting: the files changed while the engine was busy, and
+// it restarts when it is next idle. Restarted: it was restarted on the
+// change, on the same conversation. Error: a file does not parse, and no
+// engine restarts ("config.json does not parse: …; sessions keep their
+// config"). None set: nothing waits, and nothing is wrong (a fixed file, a
+// restart for another reason). A state type: a late client gets the last.
+type ConfigReload struct {
+	Waiting   bool   `json:"waiting,omitempty"`
+	Restarted bool   `json:"restarted,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // EngineState is the session's engine process: started, exited, restarting
