@@ -49,6 +49,7 @@ globalThis.fetch = (async (u: string, init?: RequestInit) => {
 let host: HTMLDivElement;
 let root: Root;
 let reqs: [string, string, any][];
+let down: any = null; // the gateway's _dunacp/session/downstream answer
 
 const fakeConn = (agent: string) =>
   store.setConnForTest("box", agent, {
@@ -57,6 +58,7 @@ const fakeConn = (agent: string) =>
     request: async (m: string, p: any) => {
       reqs.push([agent, m, p]);
       if (m === "_dun/job/output") return { text: "ok  pkg/a\nok  pkg/b\n", truncated: false, state: "running" };
+      if (m === "_dunacp/session/downstream") return down ?? { count: 0, agents: 0, commands: 0, calls: 0, tasks: 0, items: [] };
       return {};
     },
     notify: () => {},
@@ -78,6 +80,7 @@ const btn = (el: ParentNode, text: string) => [...el.querySelectorAll("button")]
 
 beforeEach(() => {
   reqs = [];
+  down = null;
   puts = [];
   kept = '{"pinned":[]}';
   resetFolds();
@@ -174,6 +177,48 @@ describe("the section", () => {
     expect(reqs).toContainEqual(["dun", "_dunacp/session/stop_engine", { sessionId: "eng-1" }]);
     expect(rowOf("engine").querySelector(".navAsk")).toBeNull();
   });
+
+  // Stop's two layers (tiles/StopAsk.tsx) on a sub-agent's row.
+  const subRow = { kind: "agent", key: "agent:dun:eng-1.2", agent: "dun", sessionId: "eng-1.2", parent: "eng-1", cwd: "/w/api", title: "Write the parser", owner: "api", state: "busy", started: ago(60), dund: true };
+  const withSub = async (f: () => Promise<void>) => {
+    rows.push(subRow);
+    try {
+      await f();
+    } finally {
+      rows.pop();
+    }
+  };
+
+  it("stops a sub-agent with nothing under it at once, no ask", () =>
+    withSub(async () => {
+      desk();
+      act(() => root.render(<SideNav variant="rail" />));
+      await flush();
+      await act(async () => btn(rowOf("agent"), "Stop: Write the parser")!.click());
+      await flush();
+      expect(reqs).toContainEqual(["dun", "_dunacp/session/downstream", { sessionId: "eng-1.2" }]);
+      expect(rowOf("agent").querySelector(".navAsk")).toBeNull();
+      expect(reqs).toContainEqual(["dun", "_dunacp/session/stop_engine", { sessionId: "eng-1.2" }]);
+    }));
+
+  it("asks for a sub-agent with commands under it, and Stop all sends stop_all", () =>
+    withSub(async () => {
+      down = { count: 2, agents: 0, commands: 2, calls: 0, tasks: 0, items: [] };
+      desk();
+      act(() => root.render(<SideNav variant="rail" />));
+      await flush();
+      await act(async () => btn(rowOf("agent"), "Stop: Write the parser")!.click());
+      await flush();
+      const ask = rowOf("agent").querySelector(".navAsk")!;
+      expect(ask.textContent).toContain("Running under it: 2 commands. Stop all also kills the commands.");
+      expect([...ask.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Stop agent", "Stop all · 2"]);
+      expect(reqs.filter((r) => r[1].includes("stop_"))).toEqual([]);
+      await act(async () => btn(ask, "Stop all · 2")!.click());
+      await flush();
+      expect(reqs).toContainEqual(["dun", "_dunacp/session/stop_all", { sessionId: "eng-1.2" }]);
+      expect(reqs.filter((r) => r[1].includes("stop_engine"))).toEqual([]);
+      expect(rowOf("agent").querySelector(".navAsk")).toBeNull();
+    }));
 
   it("opens a row's owner session from its row", async () => {
     const s = desk();

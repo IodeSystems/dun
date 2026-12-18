@@ -1210,6 +1210,54 @@ export function cancel(key: string) {
   conn(s.host, s.agent).notify("session/cancel", { sessionId: s.id, _meta: { "dun/stopTurn": true } });
 }
 
+/** What runs downstream of a session (the gateway's
+ *  _dunacp/session/downstream; internal/acpgw/stopall.go): its sub-agents,
+ *  commands, tool calls and tasks, theirs too. */
+export interface Downstream {
+  count: number;
+  agents: number;
+  commands: number;
+  calls: number;
+  tasks: number;
+}
+
+/** What runs downstream of session sessionId of agent on host; null when
+ *  the gateway does not say (no such route, an error, no answer within
+ *  waitMs): then Stop is Stop alone. */
+export async function downstreamOf(host: string, agent: string, sessionId: string, waitMs = 2000): Promise<Downstream | null> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const ask = conn(host, agent).request<Downstream>("_dunacp/session/downstream", { sessionId });
+    const late = new Promise<null>((ok) => (t = setTimeout(() => ok(null), waitMs)));
+    const d = await Promise.race([ask, late]);
+    return d && typeof d.count === "number" ? d : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/**
+ * Stop all (Carl 2026-12-17: "Stop should have two layers"): the turn,
+ * then everything downstream: sub-agents (children first), commands
+ * (their process groups), tool calls, tasks. The gateway does it through
+ * the agent (no pids from here) and says what ended in the session, a
+ * line every desk shows (_dunacp/session_stopped). The error's words, or
+ * null.
+ */
+export async function stopAll(host: string, agent: string, sessionId: string): Promise<string | null> {
+  const s = Object.values(state.sessions).find((v) => v.host === host && v.agent === agent && v.id === sessionId);
+  if (s?.working) setSession(s.key, (v) => ({ ...v, stopping: true }));
+  try {
+    await conn(host, agent).request("_dunacp/session/stop_all", { sessionId });
+  } catch (e) {
+    if (s) setSession(s.key, (v) => ({ ...v, stopping: false }));
+    return (e as Error).message || "It did not stop.";
+  }
+  return null;
+}
+
 /** Sets a session config option (ACP session/set_config_option); the
  *  agent answers with every option, the change shown at once. */
 /** meta rides on the request as its _meta: dun's {"dun": {"withoutZdr":

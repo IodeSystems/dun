@@ -7,8 +7,10 @@
 // it: a job or a tool call in the tool window (its output live, Kill or
 // End call there), an agent its session. On hover: pin (pinned.ts: the
 // row stays at the top, across reloads and devices), the owner session
-// (and its plan, when the row works a step), and for a dun engine Stop
-// engine, asked first, here.
+// (and its plan, when the row works a step), for a dun engine Stop
+// engine, asked first, here, and for a sub-agent Stop: with something
+// running under it, Stop agent or Stop all (tiles/StopAsk.tsx), else it
+// stops.
 
 import { useEffect, useState, type ReactNode } from "react";
 import * as store from "../store";
@@ -19,6 +21,7 @@ import type { SectionId } from "../nav/fold";
 import type { Activity } from "../recent";
 import { StatusIcon } from "../nav/SessRows";
 import { GROUPS, pinKey, runningFor, useBackground, type BgItem } from "./background";
+import { StopAsk, useStopPress } from "../tiles/StopAsk";
 import "./background.css";
 
 export const SECTION = "background";
@@ -135,13 +138,26 @@ function BgRow({ it, now, pinned, onOpen, onOwner, onPlan, stopping, setStopping
   const tip = [what, it.call?.args && it.call.args !== what ? it.call.args : "", `${kindWord[it.kind]}${it.state ? " " + it.state : ""}`, owner && `in ${owner}`, it.step && `step ${it.step}`, t && `for ${t}`, it.host].filter(Boolean).join(" · ");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const canStop = it.kind === "engine" || (it.kind === "agent" && !it.call && !!it.dund);
+  const sub = it.kind === "agent" && !it.call; // a sub-agent's session: Stop, in two layers
+  const canStop = it.kind === "engine" || sub;
   const stop = async () => {
     setBusy(true);
     const e = await store.stopEngine(it.host, it.agent, it.sessionId);
     setBusy(false);
     if (e) setErr(e);
     else setStopping(false);
+  };
+  // A sub-agent's Stop is its turn's (dund's stop of a sub-agent is an
+  // interrupt); Stop all ends what runs under it too.
+  const subStop = useStopPress(it.host, it.agent, it.sessionId, () => {
+    void store.stopEngine(it.host, it.agent, it.sessionId).then((e) => e && setErr(e));
+  });
+  const stopAll = async () => {
+    setBusy(true);
+    const e = await store.stopAll(it.host, it.agent, it.sessionId);
+    setBusy(false);
+    if (e) setErr(e);
+    else subStop.close();
   };
   return (
     <li className={"bgItem" + (pinned ? " pinned" : "")} data-bg={it.kind}>
@@ -165,13 +181,38 @@ function BgRow({ it, now, pinned, onOpen, onOwner, onPlan, stopping, setStopping
           </svg>
         </button>
         {canStop && (
-          <button className="navAct bgStop" aria-label={`Stop engine: ${what}`} title="Stop engine: the conversation is kept" onClick={() => setStopping(true)}>
+          <button
+            className="navAct bgStop"
+            aria-label={sub ? `Stop: ${what}` : `Stop engine: ${what}`}
+            title={sub ? "Stop the sub-agent: asks first when commands run under it" : "Stop engine: the conversation is kept"}
+            disabled={subStop.asking}
+            onClick={() => (sub ? void subStop.press() : setStopping(true))}
+          >
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
               <rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor" />
             </svg>
           </button>
         )}
       </span>
+      {subStop.ask && (
+        <StopAsk
+          d={subStop.ask}
+          what="it"
+          busy={busy}
+          err={err}
+          onClose={() => {
+            setErr("");
+            subStop.close();
+          }}
+          onAgent={() => {
+            setErr("");
+            subStop.close();
+            void store.stopEngine(it.host, it.agent, it.sessionId).then((e) => e && setErr(e));
+          }}
+          onAll={() => void stopAll()}
+        />
+      )}
+      {err && !subStop.ask && !stopping && <p className="navAskErr bgStopErr">{err}</p>}
       {stopping && (
         <div className="navAsk" role="group" aria-label="Stop engine">
           <p className="navAskQ">Stop this engine? The conversation is kept; the next message starts it again.</p>

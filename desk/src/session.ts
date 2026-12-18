@@ -755,6 +755,10 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
         hadTurn(d);
         d.s.turnEnded = true;
         break;
+      case "_dunacp/session_stopped": // Stop all: what it ended (internal/acpgw/stopall.go)
+        if (n.params?.message) d.items().push({ kind: "note", text: String(n.params.message) });
+        d.s.turnEnded = true;
+        break;
       case "_dunacp/loop":
         d.s.loop = toLoop(n.params?.loop);
         break;

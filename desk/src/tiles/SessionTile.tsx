@@ -39,6 +39,7 @@ import { IconPlug } from "../EmptyDesk";
 import { openMCP } from "../mcp/MCPPanel";
 import type { Session } from "../session";
 import "../agents/agents.css";
+import { StopAsk, useStopPress } from "./StopAsk";
 import { OriginAsks } from "../plans/PlansWin";
 import { AskCard } from "../plans/AskCard";
 import { asksFrom, asksOfSession, liveAskOf, usePlans } from "../plans/plans";
@@ -457,6 +458,15 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
     requestAnimationFrame(() => input.current?.setSelectionRange(a + 1, a + 1));
   };
   const working = st === "working" || (st === "waiting" && s.working);
+  // Stop's two layers (StopAsk.tsx): with something running under the
+  // session, Stop asks Stop agent or Stop all; with nothing, it stops.
+  const stop = useStopPress(s.host, s.agent, s.id, () => store.cancel(skey));
+  const [stopErr, setStopErr] = useState("");
+  const [stoppingAll, setStoppingAll] = useState(false);
+  const closeStop = stop.close;
+  useEffect(() => {
+    if (!working) closeStop();
+  }, [working]); // eslint-disable-line react-hooks/exhaustive-deps
   const ctx = s.usage ? usageNums(s.usage) : null; // the phone's ring round Send
   const add = async (files: Iterable<File>) => {
     const { ok, refused } = await attach(files, store.promptCaps(s.host, s.agent));
@@ -813,13 +823,47 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
               }
             }}
           />
+          {stop.ask && (
+            <StopAsk
+              d={stop.ask}
+              what="this session"
+              busy={stoppingAll}
+              err={stopErr}
+              onClose={() => {
+                setStopErr("");
+                stop.close();
+              }}
+              onAgent={() => {
+                setStopErr("");
+                stop.close();
+                store.cancel(skey);
+              }}
+              onAll={async () => {
+                setStoppingAll(true);
+                const e = await store.stopAll(s.host, s.agent, s.id);
+                setStoppingAll(false);
+                if (e) setStopErr(e);
+                else {
+                  setStopErr("");
+                  stop.close();
+                }
+              }}
+            />
+          )}
           <ComposerBar
             s={s}
             phone={phone}
             bare={discussion}
             end={
               endKind(working, canSend) === "stop" ? (
-                <button type="button" className="cSend stop" aria-label="Stop" title={s.stopping ? "Stopping…" : "Stop the turn (type to queue a message instead)"} disabled={s.stopping} onClick={() => store.cancel(skey)}>
+                <button
+                  type="button"
+                  className="cSend stop"
+                  aria-label="Stop"
+                  title={s.stopping ? "Stopping…" : `Stop: asks first when sub-agents or commands run under it (${nowKeys} stops the turn alone)`}
+                  disabled={s.stopping || stop.asking}
+                  onClick={() => void stop.press()}
+                >
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <rect x="7" y="7" width="10" height="10" rx="2" />
                   </svg>
