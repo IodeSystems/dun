@@ -387,7 +387,14 @@ func dropIndexFor(repoRoot, path, branch string) {
 	if name == "" {
 		return
 	}
-	cmd := exec.Command("raglit", "drop-index", "--project", mcpserver.RaglitProject(repoRoot), "--index", name)
+	dropIndex(mcpserver.RaglitProject(repoRoot), name)
+}
+
+// dropIndex runs `raglit drop-index`. A variable for tests: raglit starts
+// its daemon, detached, when none answers, and a test's would outlive the
+// test (the harness TestMain sets one that runs nothing).
+var dropIndex = func(project, name string) {
+	cmd := exec.Command("raglit", "drop-index", "--project", project, "--index", name)
 	cmd.Env = append(os.Environ(), RaglitTokenEnv()...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

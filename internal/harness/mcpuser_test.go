@@ -60,6 +60,15 @@ func TestMain(m *testing.M) {
 	os.Setenv("HOME", userHome)
 	userHomeDir = func() (string, error) { return home, nil } // and ~/.claude/skills
 	isolateTools(home)
+	// A worktree's removal drops its search index with `raglit drop-index`
+	// (prune.go), and a raglit that finds no daemon starts one, detached
+	// (its own session, parented to init when the command exits). The
+	// prune tests reached the pinned raglit on PATH that way; a daemon
+	// still starting when the run ended had not written daemon.json yet,
+	// so stopTestRaglit missed it, and it outlived the run (2026-12-18: one
+	// held the gate lock of the box's test runs for an hour). No test
+	// needs the drop itself: none runs.
+	dropIndex = func(string, string) {}
 	code := m.Run()
 	stopTestRaglit(home)
 	os.RemoveAll(home)
