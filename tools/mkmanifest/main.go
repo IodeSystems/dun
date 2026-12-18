@@ -9,11 +9,11 @@
 // -channel unstable writes the unstable channel's dun-unstable-manifest.json
 // instead (make dist-unstable, ci.yml's unstable job; docs/relay.md
 // "Channels"): the same schema, "channel": "unstable" and the -commit
-// built, a dev version (vX.Y.Z-dev.N…), and no key_next. Nothing signs it;
-// a client reads it only on channel unstable (internal/update/channels.go),
-// and checks it with the same update.ParseUnstable this tool runs on its
-// output. (The beta channel's manifest is a release's, an rc's: no
-// -channel.)
+// built, a dev version (vX.Y.Z-dev.N… or vX.Y.Z-rc.N.dev.M…), and no
+// key_next. Nothing signs it; a client reads it only on channel unstable
+// (internal/update/channels.go), and checks it with the same
+// update.ParseUnstable this tool runs on its output. (The beta channel's
+// manifest is a release's, an rc's: no -channel.)
 //
 // The URL comes from the Makefile, not from here: no Go source outside a
 // release-tagged file names a download location (owner, item 47).
@@ -75,7 +75,7 @@ func run(o opts) error {
 	case o.channel != "" && !unstable:
 		return fmt.Errorf("-channel %q: only unstable (a release, an rc's too, has none)", o.channel)
 	case unstable && !update.IsUnstable(version):
-		return fmt.Errorf("-channel unstable: %s is not a dev version (vX.Y.Z-dev.N…)", version)
+		return fmt.Errorf("-channel unstable: %s is not a dev version (vX.Y.Z-dev.N… or vX.Y.Z-rc.N.dev.M…)", version)
 	case !unstable && update.IsUnstable(version):
 		return fmt.Errorf("%s is a dev version: -channel unstable", version)
 	case unstable && o.commit == "":

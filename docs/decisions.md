@@ -10179,9 +10179,8 @@ design is docs/relay.md "Channels"; the code internal/update/channels.go.
   pairs of channels: a build the channel does not publish is replaced
   whatever its version. So beta → release installs the newest final even
   when older than the rc, as unstable → release did, and beta → unstable
-  installs the newest dev build though the rc may be higher (dev < rc for
-  the same X.Y.Z, and the dev builds count from the newest final's next
-  patch).
+  installs the newest dev build (since the dev suffix below, never one
+  below the newest tag).
 - **Why semver's order is enough.** dev < rc < final for one X.Y.Z, and
   the old `-beta.N` < `-dev.N` ("beta" < "dev", in v0.25's comparePre as
   in this one), so the first new build is newer than every old one of the
@@ -10214,4 +10213,19 @@ design is docs/relay.md "Channels"; the code internal/update/channels.go.
   of it goes after v0.27.0 has been out a while.
 - **An rc build follows beta by default** (`update.BuildChannel`): who
   installs an rc wants the rcs.
+- **Carl 2026-12-17: dev = the newest tag plus a dev suffix.** The
+  newest tag (by semver, among origin's vX.Y.Z and vX.Y.Z-rc.N) an rc →
+  `vX.Y.Z-rc.N.dev.RUN.g<sha7>`; a final → `vX.Y.(Z+1)-dev.RUN.g<sha7>`;
+  a just-cut vX.Y.x above every tag → `vX.Y.0-dev.RUN.g<sha7>` (below
+  its rc.1, accepted). It replaces "dev carries the newest release line"
+  (ff494120: `v0.26.0-dev.N`, which sorted below v0.26.0-rc.1, so a dev
+  build after an rc looked older than it). RUN precedes g<sha> so the
+  run decides; ci.yml fails the build unless the version sorts above
+  every tag (tools/unstable-version-check.sh). `-rc.N.dev.M` is unstable,
+  not an rc (`update.IsUnstable`, `update.IsRC`). The old beta tag gets
+  `vX.Y.Z-beta.RUN` of the same X.Y.Z, so every old `-beta.N` client
+  still moves; v0.26.0-rc.1 on its old "beta" cannot (no `-beta` of
+  v0.26.0 is above rc.1, and one of v0.26.1 would become every migrated
+  client's unstable replay floor): it moves on by release (docs/relay.md
+  "From two channels to three").
 

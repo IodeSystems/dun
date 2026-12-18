@@ -196,6 +196,9 @@ func TestVersionKinds(t *testing.T) {
 		"v0.27.1-dev.12.g1a2b3c4": {true, false, false}, "v0.20.4-beta.12.g1a2b3c4": {true, true, false},
 		"v0.20.4-beta": {true, true, false}, "v0.20.4": {}, "v0.20.4-rc.1": {false, false, true},
 		"v0.20.4-betamax": {}, "v0.20.4-devx.1": {}, "v0.20.4-rcx": {}, "dev": {},
+		"v0.26.0-rc.2.dev.5.g1a2b3c4": {true, false, false}, "v0.26.0-rc.2.dev.5": {true, false, false},
+		"v0.26.0-rc.2.dev": {true, false, false}, "v0.26.0-rc.2.devx.5": {false, false, true},
+		"v0.26.0-rc.x.dev.5": {false, false, true}, "v0.26.0-rc.dev.5": {false, false, true},
 	} {
 		if got := [3]bool{IsUnstable(v), IsLegacyUnstable(v), IsRC(v)}; got != want {
 			t.Errorf("%s: unstable, legacy, rc = %v, want %v", v, got, want)
@@ -209,6 +212,8 @@ func TestVersionKinds(t *testing.T) {
 		{ChannelBeta, "v0.27.0", true}, {ChannelBeta, "v0.27.0-rc.1", true}, {ChannelBeta, "v0.27.1-dev.1.gabc", false},
 		{ChannelUnstable, "v0.27.0", false}, {ChannelUnstable, "v0.27.0-rc.1", false}, {ChannelUnstable, "v0.27.1-dev.1.gabc", true},
 		{ChannelUnstable, "v0.26.1-beta.1.gabc", true},
+		{ChannelRelease, "v0.26.0-rc.2.dev.5.gabc", false}, {ChannelBeta, "v0.26.0-rc.2.dev.5.gabc", false},
+		{ChannelUnstable, "v0.26.0-rc.2.dev.5.gabc", true},
 	} {
 		if got := Publishes(c.ch, c.v); got != c.want {
 			t.Errorf("Publishes(%s, %s) = %v", c.ch, c.v, got)

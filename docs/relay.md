@@ -1773,15 +1773,17 @@ channels: unstable, beta, release"), one per step of the branch model
 | beta | the newest rc tag, or the newest final when it is newer than every rc | yes, as a release | every release platform | `releases/download/beta-channel/dun-manifest.json` (`release.RCManifestURL`) |
 | unstable | every dev that passes CI | no | `UNSTABLE_TARGETS` (linux/amd64, darwin/arm64) | `releases/download/unstable/dun-unstable-manifest.json` (`release.UnstableManifestURL`) |
 
-(all under https://github.com/IodeSystems/dun/). Versions order dev < rc <
-final for the same X.Y.Z (semver: `v0.27.0-dev.9 < v0.27.0-rc.1 <
-v0.27.0`). Until 2026-12-17 "beta" named the dev builds; they are the
-unstable channel now, and beta is the rcs.
+(all under https://github.com/IodeSystems/dun/). A dev build is the newest
+tag plus a dev suffix, so it sorts above the tag it was built after and
+below the next (semver: `v0.27.0-rc.1 < v0.27.0-rc.1.dev.9.g… <
+v0.27.0-rc.2 < v0.27.0 < v0.27.1-dev.10.g… < v0.27.1-rc.1`). Until
+2026-12-17 "beta" named the dev builds; they are the unstable channel
+now, and beta is the rcs.
 
 The client is `internal/update/channels.go`. The channel followed is
 `update.json`'s `"channel"` when set, else the build's own
-(`update.BuildChannel`): a dev build (`-dev.N`) follows unstable, an rc
-build beta, anything else release. `dun-acp update --channel
+(`update.BuildChannel`): a dev build (`-dev.N`, `-rc.N.dev.M`) follows
+unstable, an rc build (`-rc.N` alone) beta, anything else release. `dun-acp update --channel
 release|beta|unstable` and `dun update --channel …` record it and update
 now; the timer's plain `dun-acp update` and `--watch` follow it from then
 on (`--watch` reads it again each round). With `--check` they only look.
@@ -1825,16 +1827,25 @@ only (the self-hosted runner; its guard admits only a push of
 IodeSystems/dun, and the job's `if` says refs/heads/dev, so no pull
 request's code reaches it). It:
 
-1. names the build `tools/unstable-version.sh RUN SHA`: dev carries the
-   newest release line (Carl 2026-12-17: "dev should always match the
-   latest release branch"), the highest vX.Y among the vX.Y.x branches and
-   the tags, at the patch after that line's newest final (0 before its
-   first): `v0.26.0-dev.512.g1a2b3c4` with v0.26.x cut and only rcs,
-   `v0.26.1-dev.…` after v0.26.0. The run number only grows, pre-releases
-   compare by semver's rule (dev.9 < dev.10, dev < rc), so the line's next
-   rc and final are above every dev build before them, and moving to
-   unstable from beta or release is a channel move (it installs even if
-   lower);
+1. names the build `tools/unstable-version.sh RUN SHA`: the newest tag
+   plus a dev suffix (Carl 2026-12-17), the newest tag being the highest
+   by semver among origin's `vX.Y.Z` and `vX.Y.Z-rc.N` tags (`beta`,
+   `unstable`, `beta-channel` and other names are not versions):
+   - after an rc, the rc plus `.dev.RUN.g<sha7>`: `v0.26.0-rc.2.dev.512.g1a2b3c4`
+     (rc.2 < rc.2.dev.512 < rc.3 < v0.26.0: more identifiers sort above
+     their prefix, numbers compare as numbers);
+   - after a final, the next patch's `-dev.RUN.g<sha7>`:
+     `v0.26.1-dev.512.g1a2b3c4` after v0.26.0 (a final takes no suffix:
+     `v0.26.0-dev…` sorts below it);
+   - on a release branch just cut above every tag (vX.Y.x with no rc
+     yet), `vX.Y.0-dev.RUN.g<sha7>`: above every tag, below its own rc.1.
+   RUN comes before `g<sha>`, so between two builds after the same tag the
+   run number decides (dev.9 < dev.10); it only grows. Then
+   `tools/unstable-version-check.sh` fails the job unless the version
+   sorts above every release tag (tools/unstable-version-test.sh tests
+   both). Moving to unstable from beta or release is a channel move (it
+   installs whatever the version); a dev build is never below the tag it
+   was built after, so beta → unstable is never a step back in version;
 2. builds `make dist-unstable UNSTABLE_VERSION=… UNSTABLE_COMMIT=…`: the
    release builds' recipe for `UNSTABLE_TARGETS`, the desk and the web app
    embedded, `-tags release`, stamped `main.version=<version>
@@ -1868,10 +1879,20 @@ stranded, CI publishes each dev build there too (tools/publish-unstable.sh,
 checked by tools/publish-unstable-test.sh): the same archives, uploaded
 to the tag `beta`, and `dun-beta-manifest.json` naming them there (same
 sha256 and size), with the run's version said `vX.Y.Z-beta.N.g<sha>`,
-since an old client takes only a beta manifest with beta versions. An
-old install updates to it; the binary it gets is the new one
-(`vX.Y.Z-dev.N`, above every `-beta.N` of its X.Y.Z), which follows the
-unstable tag from then on. TODO: drop the old tag's publishing, the
+since an old client takes only a beta manifest with beta versions (a
+pre-release that begins `beta`): `vX.Y.Z-dev.N.g…` and
+`vX.Y.Z-rc.M.dev.N.g…` both become `vX.Y.Z-beta.N.g…` of the same X.Y.Z.
+An old install updates to it; the binary it gets is the new one
+(`-dev.N` or `-rc.M.dev.N`, above every `-beta.N` of its X.Y.Z), which
+follows the unstable tag from then on. v0.26.0-rc.1, the one rc from
+before three channels, follows release by its build (it reads the old
+tag only if switched to its "beta"); on that "beta" it cannot take these:
+every `-beta.N` of v0.26.0 is below rc.1 and its update refuses a
+downgrade, and one of v0.26.1 would be recorded as its `beta_version`,
+which the new code takes as its unstable replay floor and which would
+then refuse every v0.26.0-rc.N.dev build until v0.26.1. An rc.1 install
+moves on by its release channel (to v0.26.0) and switches from there, or
+by a fresh install of an unstable build. TODO: drop the old tag's publishing, the
 `from_old_beta` reading below and the old tag itself after v0.27.0 has
 been out a while. For that while:
 
@@ -1885,8 +1906,8 @@ been out a while. For that while:
   on it (no terminal; the staging units' old `--channel beta --restart
   systemd`) follows unstable, not the release candidates: units written
   then keep working as they are. Typed in a terminal it is the rcs;
-- a `-beta.N` version is an unstable build's (below every `-dev.N` of the
-  same X.Y.Z: "beta" < "dev");
+- a `-beta.N` version is an unstable build's (below every `-dev.N` and
+  `-rc.M.dev.N` of the same X.Y.Z: "beta" < "dev" < "rc");
 - when the unstable manifest is not there (404), the old one is read
   instead, as an unstable manifest only;
 - dun-acp switching a dun from before three channels (a release before
@@ -1907,7 +1928,8 @@ with the release for Update automatically; their own `dun update` follows
 their channel.
 
 **What the desk shows.** An unstable build's version reads as such and
-its commit ("dun-acp unstable v0.20.4-dev.512 · 1a2b3c4") in the hosts
+its commit ("dun-acp unstable v0.20.4-dev.512 · 1a2b3c4", "dun-acp
+unstable v0.26.0-rc.2.dev.512 · 1a2b3c4") in the hosts
 window, the System dialog and the path dialog, and `/updates`' self line
 adds its channel. The release check (update.Checker, `/relay/info`'s
 `latest`) stays on signed releases; each row compares with its channel's

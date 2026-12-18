@@ -187,6 +187,8 @@ func TestOldDunChannels(t *testing.T) {
 		{"v0.27.0", update.ChannelBeta, "beta", ""},
 		{"v0.27.0-rc.1", update.ChannelUnstable, "unstable", ""},
 		{"v0.26.1-dev.3.gabc", update.ChannelBeta, "beta", ""},
+		{"v0.26.0-rc.2.dev.5.gabc", update.ChannelUnstable, "unstable", ""},
+		{"v0.26.0-rc.2.dev.5.gabc", update.ChannelBeta, "beta", ""},
 	} {
 		arg, err := dunChannelArg(c.v, c.ch)
 		if arg != c.arg || (c.err == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.err)) {
