@@ -335,7 +335,7 @@ function Picker({ r }: { r: PickRequest }) {
           )}
         </div>
         {!r.mark && none && info && <NoAgents h={info} />}
-        {!r.mark && <AgentSetupNote a={agentOn(info, agent)} />}
+        {!r.mark && <AgentSetupNote a={agentOn(info, agent)} host={r.host} />}
         {confirming && confirming.sandbox && sbx && (
           <SandboxConfirm
             host={r.host}

@@ -108,9 +108,15 @@ func TestDeskModelSetupComposition(t *testing.T) {
 	promptID := d.request("session/prompt", prompt(sid, "hello"))
 	d.until("prompt answer", isResponse(promptID))
 
+	// Detection's note, as it was when dun was verified (before setup).
+	const note = "dun needs a model: run `dun --setup` on the host"
+	s.dmu.Lock()
+	s.det = &detection{d: &Detector{Table: KnownAgents}, rows: []Detected{{ID: "fake", Kind: "fake", Label: "fake"}, {ID: "dun", Kind: "dun", Label: "dun", Setup: note}}, def: "fake", stamp: s.actionStamp()}
+	s.dmu.Unlock()
+
 	// 1. Unconfigured: the desk is offered the runnable setup action.
-	if a := agentRow("dun"); a.Dun == nil || !a.Dun.Setup || a.Dun.Configured || a.Dun.Model != "" {
-		t.Fatalf("unconfigured dun agent: want setup offered, got %+v", a.Dun)
+	if a := agentRow("dun"); a.Dun == nil || !a.Dun.Setup || a.Dun.Configured || a.Dun.Model != "" || a.Setup != note {
+		t.Fatalf("unconfigured dun agent: want setup offered and the note, got %+v (%q)", a.Dun, a.Setup)
 	}
 	// A non-dun agent carries no dun status at all.
 	if a := agentRow("fake"); a.Dun != nil {
@@ -197,8 +203,8 @@ func TestDeskModelSetupComposition(t *testing.T) {
 	}
 
 	// 4. Re-detection: configured, with the model, and the setup action gone.
-	if a := agentRow("dun"); a.Dun == nil || !a.Dun.Configured || a.Dun.Model != "test-model" || a.Dun.Setup || !a.Dun.KeySet {
-		t.Fatalf("after setup: want configured with the model and no setup, got %+v", a.Dun)
+	if a := agentRow("dun"); a.Dun == nil || !a.Dun.Configured || a.Dun.Model != "test-model" || a.Dun.Setup || !a.Dun.KeySet || a.Setup != "" {
+		t.Fatalf("after setup: want configured with the model and no setup or note, got %+v (%q)", a.Dun, a.Setup)
 	}
 }
 

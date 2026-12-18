@@ -33,8 +33,9 @@ import (
 // dunNeedsModel is dun's own check (dun doctor's "provider" and "model"),
 // on the config of the user the gateway runs as, the one its dun reads:
 // what to tell the person when dun cannot talk to a model yet, else "".
-// Setting it up in the desk is aw4's issue; for now it says how on the
-// host.
+// It says how on the host, for a client that cannot set it up; the desk
+// offers Set up a model instead (POST /setup-model), and /agents drops
+// the note once dun reads configured (agents.go fillDetection).
 func dunNeedsModel() string {
 	cfg := dunconfig.LoadConfig()
 	if len(cfg.ProviderList()) == 0 {

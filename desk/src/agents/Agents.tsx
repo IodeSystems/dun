@@ -5,8 +5,10 @@
 // 2026-12-11: "it should be able to see what ACP enabled agents we have on
 // the host; if none, we propose dun."
 
-import { agentLabel, agentsOf, progressText, splitLabel, type AgentInfo, type HostInfo } from "../hosts";
+import { useState } from "react";
+import { agentLabel, agentsOf, modelSetupAction, progressText, splitLabel, type AgentInfo, type HostInfo } from "../hosts";
 import * as store from "../store";
+import { ModelSetup } from "../tiles/ModelSetup";
 import { agentNoZdr, withMark } from "./zdr";
 import "./agents.css";
 
@@ -45,8 +47,29 @@ export function AgentName({ a }: { a: AgentInfo }) {
   );
 }
 
-/** What an agent needs first ("dun needs a model: …"), if anything. */
-export function AgentSetupNote({ a }: { a: AgentInfo | undefined }) {
+/**
+ * What an agent needs first, if anything. A dun with no model gets Set up
+ * a model, which opens the setup form here (ModelSetup: the key stays on
+ * host); once saved the hosts are fetched again and the note is gone.
+ * Anything else is the gateway's words.
+ */
+export function AgentSetupNote({ a, host }: { a: AgentInfo | undefined; host: string }) {
+  const [open, setOpen] = useState(false);
+  if (a && modelSetupAction(a)) {
+    return (
+      <div className="agSetup small" role="note">
+        <p>
+          dun has no model on {host}: nothing it starts can work until it has one.{" "}
+          {!open && (
+            <button className="linkish" onClick={() => setOpen(true)}>
+              Set up a model
+            </button>
+          )}
+        </p>
+        {open && <ModelSetup host={host} onDone={() => setOpen(false)} onCancel={() => setOpen(false)} />}
+      </div>
+    );
+  }
   if (!a?.setup) return null;
   return (
     <p className="agSetup small" role="note">
