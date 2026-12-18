@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: the plan node's conversation</title>
+<!-- A static mockup (Carl 2026-12-17, after plan-mobile.html): a step's
+     conversation as the desk would show it. Carl: "we want the title header
+     at the top (show on scroll up), and it is similarly expandable and shows
+     cost. But on scroll down it collapses — the dun tui has something like
+     this where your last message is at the top of the messages in a single
+     line collapse, and you can expand it to see more."
+
+     The TUI's version of that is a BOX (internal/tui/box.go:8-40): content
+     grows to a cap and scrolls INSIDE itself, the header stays on top and
+     says what is hidden, and once the block is above the view the cap is
+     released and it draws at its own height (internal/tui/scrollfold.go:1-20).
+     thinking folds to one line (ctrl+x t, keymap.go:61) and a run of tool
+     calls folds the same way (toolrun.go). So the desk's node header should
+     be the box's header: sticky, collapsible, carrying cost.
+
+     Below: J the whole screen scrolls and the title is sticky (collapses as
+     you scroll down, comes back on scroll up); K the title is a fixed head
+     that shrinks; L the title collapses into the step row of the plan sheet
+     and the conversation takes the screen. Each really scrolls — drag them. -->
+<style>
+:root{--bg:#0e0c09;--panel:#151209;--sunken:#0b0906;--line:#332c1c;--text:#eee5d2;--muted:#a89c85;--faint:#8d8168;--accent:#c49148;--primary:#9c6824;--ok:#9cb886;--bad:#d98a7a;--wash:#1b1f26;--chip:#2d323c;--hover:#241e14;
+--mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#070604;color:var(--text);font:14px/1.45 var(--mono);padding:24px;display:flex;flex-direction:column;gap:40px}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:0;color:var(--accent);font-weight:400}
+p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:62ch}
+.grow{flex:1}.small{font-size:12px;color:var(--faint)}
+.row{display:flex;gap:26px;flex-wrap:wrap;align-items:flex-start}
+.phone{width:390px;height:760px;background:var(--bg);border:1px solid var(--line);border-radius:22px;position:relative;overflow:hidden;display:flex;flex-direction:column;flex:none}
+.ph{padding:8px 12px;color:var(--faint);font-size:11px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex:none}
+.scroll{flex:1;overflow:auto;padding:10px 12px 14px;display:flex;flex-direction:column;gap:9px;font-size:13px}
+.msg{border:1px solid var(--line);border-radius:9px;padding:7px 9px;color:var(--muted);background:var(--sunken)}
+.msg.you{border-color:#4a3a1c;background:#191307;color:var(--text);align-self:flex-end;max-width:86%}
+.msg .who{font-size:11px;color:var(--faint);margin-bottom:3px}
+/* the node's title header, sticky */
+.node{position:sticky;top:-10px;z-index:2;background:var(--panel);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.node .top{display:flex;gap:8px;align-items:center;padding:8px 10px;min-height:44px;cursor:pointer}
+.node .top:active{background:var(--hover)}
+.node .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.node .st{flex:none;font-size:11px;color:var(--accent)}
+.node .chev{flex:none;color:var(--faint);font-size:12px;transition:transform .12s}
+.node[open] .chev{transform:rotate(90deg)}
+.node .detail{display:none;padding:0 10px 9px 38px;color:var(--muted);font-size:12px;gap:5px;flex-direction:column}
+.node[open] .detail{display:flex}
+.kv{display:flex;gap:8px}.kv b{font-weight:400;color:var(--faint);width:62px;flex:none}
+/* cost on the header */
+.cost{flex:none;display:flex;gap:8px;font-size:11px;color:var(--faint);white-space:nowrap}
+.cost b{font-weight:400;color:var(--muted)}
+/* the collapsed one-liner: the tui's box header */
+.one{display:none;padding:6px 10px 7px;font-size:11px;color:var(--faint)}
+.node.min .one{display:block}
+.node.min .t{font-size:12px}
+.bar{display:flex;align-items:center;gap:6px;min-height:48px;padding:8px 10px;border-top:1px solid var(--line);background:var(--wash);flex:none}
+.ic{width:36px;height:36px;flex:none;display:inline-flex;align-items:center;justify-content:center;background:var(--chip);color:var(--text);border:0;border-radius:8px}
+.ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.usage{font-size:11px;color:var(--faint);display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
+.usage b{font-weight:400;color:var(--muted)}
+.send{width:38px;height:38px;flex:none;border-radius:50%;background:var(--primary);border:0;color:var(--text);display:inline-flex;align-items:center;justify-content:center}
+.send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
+/* K: a fixed head that shrinks */
+.head2{flex:none;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);transition:all .12s}
+.head2.slim{padding:5px 12px}
+.head2.slim .detail{display:none}
+/* the plan sheet's row, for L */
+.sheetrow{flex:none;border-top:1px solid var(--line);background:var(--panel);padding:8px 10px;display:flex;gap:8px;align-items:center;font-size:12px}
+.mark{flex:none;width:18px;height:18px;border-radius:50%;border:1px solid var(--accent);display:inline-flex;align-items:center;justify-content:center;font-size:11px;color:var(--accent)}
+.chat{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 9px;border:1px solid var(--accent);border-radius:15px;font:11px var(--mono);color:var(--accent);background:var(--sunken)}
+.tip{font-size:11px;color:var(--faint);text-align:center;padding:6px}
+</style>
+</head>
+<body>
+<header>
+<h1>The plan node's conversation — a sticky, collapsible title with cost on it</h1>
+<p class="note">Carl, 2026-12-17: "the title header at the top (show on scroll up), and it is similarly expandable and shows cost. But on scroll down it collapses — the dun tui has something like this where your last message is at the top of the messages in a single line collapse, and you can expand it to see more." The TUI's box does exactly this (box.go:8-40: header on top, says what is hidden; scrollfold.go:1-20: released above the view), and thinking folds to one line (ctrl+x t). Three takes; all of them scroll — drag inside each phone.</p>
+</header>
+
+<div class="row">
+<section style="width:390px">
+<h2>J · Sticky, and it collapses as you scroll down</h2>
+<p class="note">The title is the first item of the scroll: it holds at the top while you are up here, and once you scroll past it it shrinks to one line with the cost and the child's state — tap it to expand again. Cost is on the header always: 4.8k tokens, 4m, $0.08.</p>
+<div class="phone">
+  <div class="ph">child 2 of dun <span class="grow"></span> step 3</div>
+  <div class="scroll">
+    <details class="node" open>
+      <summary class="top" style="list-style:none"><span class="mark">●</span><span class="t">Document it</span><span class="st">4m</span><span class="cost"><b>4.8k</b><b>$0.08</b></span><span class="chev">›</span></summary>
+      <div class="detail">
+        <div class="kv"><b>done when</b><span>docs/acp.md names the flag</span></div>
+        <div class="kv"><b>effort</b><span>medium</span></div>
+        <div class="kv"><b>files</b><span>docs/acp.md, docs/decisions.md</span></div>
+      </div>
+    </details>
+    <div class="one">Document it · running 4m · 4.8k · $0.08</div>
+    <div class="msg you">Read docs/acp.md and add the flag where the options are listed.</div>
+    <div class="msg"><div class="who">child 2</div>Read the file. The flag goes in the table at line 263; the cost paragraph after it needs the same sentence, since a row shows dollars now.</div>
+    <div class="msg"><div class="who">child 2 · exec</div><span style="color:var(--faint)">grep -n "flag" docs/acp.md</span></div>
+    <div class="msg"><div class="who">child 2</div>Twelve mentions. Four are about this one. Writing the change now.</div>
+    <div class="msg you">Also fix the cost line — it says the session total.</div>
+    <div class="msg"><div class="who">child 2</div>Done. It reads "the session's cumulative spend, not this conversation's" now, which is the honest sentence until cost subtracks by conversation.</div>
+    <div class="msg"><div class="who">child 2 · write</div><span style="color:var(--faint)">docs/acp.md:263-287</span></div>
+  </div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+    <span class="usage"><b>4.8k of 262k</b>$0.08</span>
+    <span class="grow"></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+</section>
+
+<section style="width:390px">
+<h2>K · A fixed head that shrinks</h2>
+<p class="note">Not sticky-in-flow: the head is the screen's own top bar, full while you are at the top, slim (one line, cost kept) as soon as the conversation scrolls under it. Nothing moves in the list — the tui's "visible rows stay where they were" (scrollfold.go:12-19).</p>
+<div class="phone">
+  <div class="ph">child 2 of dun <span class="grow"></span> step 3</div>
+  <div class="head2">
+    <div style="display:flex;gap:8px;align-items:center;min-height:32px"><span class="mark">●</span><span class="t grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px">Document it</span><span class="cost"><b>4.8k</b><b>4m</b><b>$0.08</b></span></div>
+    <div class="detail small" style="padding-left:26px">done when: docs/acp.md names the flag · files: docs/acp.md, docs/decisions.md</div>
+  </div>
+  <div class="scroll">
+    <div class="msg you">Read docs/acp.md and add the flag where the options are listed.</div>
+    <div class="msg"><div class="who">child 2</div>Read the file. The flag goes in the table at line 263; the cost paragraph after it needs the same sentence, since a row shows dollars now.</div>
+    <div class="msg"><div class="who">child 2 · exec</div><span style="color:var(--faint)">grep -n "flag" docs/acp.md</span></div>
+    <div class="msg"><div class="who">child 2</div>Twelve mentions. Four are about this one. Writing the change now.</div>
+    <div class="msg you">Also fix the cost line — it says the session total.</div>
+    <div class="msg"><div class="who">child 2</div>Done. It reads "the session's cumulative spend, not this conversation's" now, which is the honest sentence until cost subtracks by conversation.</div>
+    <div class="msg"><div class="who">child 2 · write</div><span style="color:var(--faint)">docs/acp.md:263-287</span></div>
+  </div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+    <span class="usage"><b>4.8k of 262k</b>$0.08</span>
+    <span class="grow"></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+</section>
+
+<section style="width:390px">
+<h2>L · The node lives in the sheet's row</h2>
+<p class="note">Carl's "when in a plan node window, the plan node should be a collapsible header" read the other way: the step's conversation IS the screen, and its title is the sheet's row — one line, expandable, cost on it. The sheet collapses to that row instead of covering the conversation.</p>
+<div class="phone">
+  <div class="ph">child 2 of dun <span class="grow"></span> step 3 of 5</div>
+  <div class="scroll">
+    <div class="msg you">Read docs/acp.md and add the flag where the options are listed.</div>
+    <div class="msg"><div class="who">child 2</div>Read the file. The flag goes in the table at line 263.</div>
+    <div class="msg"><div class="who">child 2</div>Twelve mentions. Four are about this one. Writing the change now.</div>
+    <div class="msg you">Also fix the cost line — it says the session total.</div>
+    <div class="msg"><div class="who">child 2</div>Done.</div>
+  </div>
+  <div class="sheetrow"><span class="mark">●</span><span class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Document it</span><span class="cost"><b>4.8k</b><b>$0.08</b></span><button class="chat">2 of 5</button></div>
+  <div class="tip">tap the row: it opens the sheet, the title collapses to this line</div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+    <span class="usage"><b>4.8k of 262k</b>$0.08</span>
+    <span class="grow"></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+</section>
+</div>
+
+<script>
+// J: the title collapses once it scrolls under the top, and comes back on scroll up.
+document.querySelectorAll('.phone').forEach(function(p){
+  var sc = p.querySelector('.scroll'); if(!sc) return;
+  var node = p.querySelector('details.node'), one = p.querySelector('.one'), head = p.querySelector('.head2');
+  function upd(){
+    if(node && one){
+      var min = sc.scrollTop > 24;
+      node.classList.toggle('min', min);
+      node.style.top = min ? '0px' : '-10px';
+      one.style.display = min ? 'block' : 'none';
+    }
+    if(head) head.classList.toggle('slim', sc.scrollTop > 8);
+  }
+  sc.addEventListener('scroll', upd);
+  if(node) node.querySelector('.top').addEventListener('click', function(e){
+    e.preventDefault();
+    var open = node.hasAttribute('open');
+    if(open){ node.removeAttribute('open'); } else { node.setAttribute('open',''); }
+    upd();
+  });
+  upd();
+});
+</script>
+
+</body>
+</html>
