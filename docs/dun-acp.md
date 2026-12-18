@@ -528,6 +528,17 @@ model setup from a desk is a gateway route, not ACP `authenticate`".
 - **Re-detection needs nothing.** `/agents` reads the config per
   request, so after a desk-driven setup the next listing shows the
   agent configured with its model and no longer offers setup.
+- **`POST /edit-model`** (host-scoped like `/setup-model`) edits a
+  provider dun's config has already, named by `provider` or found by
+  `url`: its model, and a new URL or key (absent: kept). A URL change
+  needs the new URL's key in the same edit when a key is saved, so the
+  saved key never goes to an address it was not given for. A provider
+  another host shares takes a model only, by name or by its listener URL;
+  `/setup-model` with a shared provider's URL is refused the same way
+  (decisions.md "A shared provider's URL and key are never written from
+  the desk"). **`POST /models`** lists a provider's models matching a
+  query, by name (its saved URL and key, used on the host) or by a URL
+  with the key typed for it (`modelsearch.go`).
 
 ## The desk as built (step 2, first cut)
 

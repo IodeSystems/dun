@@ -173,6 +173,14 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 	c := dunconfig.LoadConfig()
 	p := dunconfig.ProviderConfig{Name: dunconfig.HostName(req.URL), Kind: dunconfig.ProviderOpenAI, URL: req.URL, Key: req.Key}
 	if old, ok := c.ProviderAt(req.URL); ok {
+		// A shared provider's URL is this host's share listener, and the
+		// key read with it the listener's local token: saved as a plain
+		// provider they would stop being a peer's (decisions.md "A shared
+		// provider's URL and key are never written from the desk").
+		if old.Kind == dunconfig.ProviderPeer {
+			http.Error(w, "that url is provider "+old.Name+", shared by another host: set it up by name ({provider, model}), with no url or key", http.StatusBadRequest)
+			return
+		}
 		p.Name = old.Name
 		if p.Key == "" {
 			p.Key = old.Key // a re-setup without a key keeps the saved one
@@ -303,7 +311,11 @@ func (s *Server) serveEditModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A shared provider's URL and key are the share listener's, resolved
-	// on every read (setupSavedProvider): an edit sets neither.
+	// on every read (setupSavedProvider): an edit sets neither, so an edit
+	// never writes a key onto another host's provider (found by name or
+	// by its listener URL alike). Its model is the edit's: that is this
+	// host's choice. decisions.md "A shared provider's URL and key are
+	// never written from the desk".
 	if p.Kind == dunconfig.ProviderPeer && (req.URL != "" || req.Key != "") {
 		http.Error(w, "provider "+p.Name+" is shared by another host: its url and key are not edited here", http.StatusBadRequest)
 		return

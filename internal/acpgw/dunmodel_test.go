@@ -458,6 +458,32 @@ func TestDeskModelEditComposition(t *testing.T) {
 			t.Fatalf("url/key edit of a shared provider %v: want 400, got %d (%s)", edit, code, body)
 		}
 	}
+	// Found by its URL (the share listener's, as a read resolves it) it is
+	// the same provider: an edit with a key, and a setup with a key, are
+	// refused, and it stays a peer one with nothing saved on it.
+	peerURL := func() string {
+		p, ok := dunconfig.LoadConfig().Named("desktop:corrallm")
+		if !ok || p.URL == "" {
+			t.Fatalf("the shared provider reads with no url: %+v", p)
+		}
+		return p.URL
+	}()
+	if code, body = post("/edit-model", "tok", map[string]string{"url": peerURL, "key": newKey, "model": "m"}); code != http.StatusBadRequest || !strings.Contains(body, "shared") {
+		t.Fatalf("key edit of a shared provider by its url: want 400, got %d (%s)", code, body)
+	}
+	if code, body = post("/setup-model", "tok", map[string]string{"url": peerURL, "key": newKey, "model": "m"}); code != http.StatusBadRequest || !strings.Contains(body, "shared") {
+		t.Fatalf("setup by a shared provider's url: want 400, got %d (%s)", code, body)
+	}
+	saved := dunconfig.LoadConfigFile(dunconfig.ConfigPath())
+	for _, p := range saved.Providers {
+		if p.Name == "desktop:corrallm" && (p.Kind != dunconfig.ProviderPeer || p.Key != "") {
+			t.Fatalf("a refused write changed the shared provider: %+v", p)
+		}
+	}
+	// Its model is this host's to choose.
+	if code, body = post("/edit-model", "tok", map[string]string{"provider": "desktop:corrallm", "model": "m"}); code != http.StatusOK {
+		t.Fatalf("model edit of a shared provider: want 200, got %d (%s)", code, body)
+	}
 
 	// 4. The refusals: a provider the config does not have, no provider,
 	// no model, no token, and a non-POST method.

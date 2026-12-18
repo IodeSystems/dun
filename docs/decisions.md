@@ -10466,3 +10466,28 @@ ran old code.
   …dev.487; dun …dev.519 is installed · Restart", while any of its
   sessions' processes is older (`/agents`' `bridges`). Restart is the move
   now; one in a turn still waits for its end.
+
+## A shared provider's URL and key are never written from the desk (2026-12-18)
+
+aw4 i_1ma295y530x62wyc0afmm5 asked whether `/edit-model` may save a URL
+or key onto a provider found by `Named()`, a shared `<host>:<provider>`
+one included, while `/setup-model` by name refuses both.
+
+- **Refused, both routes, however it is found.** A peer provider
+  (`dunconfig.ProviderPeer`) holds no URL or key of its own: both are this
+  host's share listener and its local token, resolved on every read, and
+  the owner's key never comes here. `/edit-model` refuses a URL or key
+  for it whether the provider is named or found by its URL (the
+  listener's); `/setup-model` with a URL that is a peer provider's is
+  refused too, naming it and saying to set it up by name. Saved as a
+  plain provider it would stop being a peer one and keep the listener's
+  token as a key. Its model is still the edit's: that is this host's
+  choice.
+- **Shared is the kind, not the name.** A colon in a name is not checked:
+  only `PeerProvider` makes a peer entry, and the kind is what reads
+  resolve on.
+- **The owner's own provider is edited, and the desk says who else it
+  reaches.** A provider this host shares out is this host's, with this
+  host's key; the other hosts call it through the share. A new URL or key
+  there is what they use too, so the edit form says "Shared with mac: a
+  new URL or key here is what mac uses too." rather than refusing.
