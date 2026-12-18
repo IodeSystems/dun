@@ -37,6 +37,7 @@ import (
 func (s *session) onAsk(a *proto.Ask) {
 	s.mu.Lock()
 	s.stateN++ // a question is open: a settle check from before is off
+	s.open = a
 	// The same question again (ask and turn_state both carry it) is not
 	// raised twice. After the engine's stop suspended the turn (done
 	// suspended) the new engine asks it again, with the same ask_id: one
@@ -64,7 +65,7 @@ func (s *session) onAsk(a *proto.Ask) {
 	}
 	ctx, stop := context.WithCancel(s.ctx)
 	s.mu.Lock()
-	s.perm, s.permStop = a.AskID, stop
+	s.perm, s.permOf, s.permStop = a.AskID, a, stop
 	s.mu.Unlock()
 	if form {
 		go s.elicit(ctx, stop, a, seq)
@@ -78,8 +79,8 @@ func (s *session) permission(ctx context.Context, stop context.CancelFunc, a *pr
 	resp, err := s.peer.RequestPermission(ctx, permissionRequest(s.id, a))
 	defer func() {
 		s.mu.Lock()
-		if s.perm == a.AskID {
-			s.perm, s.permStop = "", nil
+		if s.perm == a.AskID && s.permOf == a {
+			s.perm, s.permOf, s.permStop = "", nil, nil
 		}
 		s.mu.Unlock()
 		observed(s, "permission")
@@ -234,6 +235,9 @@ func (s *session) onAnswered(a *proto.Answered) {
 	}
 	if s.ask != nil && (a.AskID == "" || a.AskID == s.ask.AskID) {
 		s.ask = nil
+	}
+	if s.open != nil && (a.AskID == "" || a.AskID == s.open.AskID) {
+		s.open = nil
 	}
 	s.mu.Unlock()
 	if stop != nil {

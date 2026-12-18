@@ -89,14 +89,14 @@ func (s *session) askForm(a *proto.Ask, form bool) {
 	}
 	ctx, stop := context.WithCancel(s.ctx)
 	s.mu.Lock()
-	s.perm, s.permStop = a.AskID, stop
+	s.perm, s.permOf, s.permStop = a.AskID, a, stop
 	s.mu.Unlock()
 	go func() {
 		defer stop()
 		resp, err := s.peer.CreateElicitation(ctx, formRequest(s.id, a))
 		s.mu.Lock()
-		if s.perm == a.AskID {
-			s.perm, s.permStop = "", nil
+		if s.perm == a.AskID && s.permOf == a {
+			s.perm, s.permOf, s.permStop = "", nil, nil
 		}
 		s.mu.Unlock()
 		if ctx.Err() != nil {

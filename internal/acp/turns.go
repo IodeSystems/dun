@@ -575,6 +575,7 @@ func (s *session) sayWaiting() {
 func (s *session) endPrompts(o outcome, take func(*prompt) bool) {
 	s.mu.Lock()
 	s.cancel, s.streamed, s.ask, s.untilHeld, s.suspended, s.gap = false, false, nil, false, false, false
+	s.open = nil
 	stopPerm := s.permStop
 	s.mu.Unlock()
 	if stopPerm != nil {

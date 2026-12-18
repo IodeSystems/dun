@@ -65,7 +65,9 @@ type session struct {
 	// calls are the calls the editor was told started and not ended
 	// (orphans.go).
 	calls    map[string]bool
-	perm     string // the ask id a permission request is open for
+	perm     string     // the ask id a permission request is open for
+	open     *proto.Ask // the question the engine waits on now (askagain.go)
+	permOf   *proto.Ask // the ask it was raised from: a re-raise (askagain.go) is another
 	permStop context.CancelFunc
 	seq      uint64 // the last event seen, to resubscribe after
 	epoch    string

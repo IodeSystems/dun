@@ -787,6 +787,23 @@ result is recorded for the model's next turn, and its tool_call_update
 comes the same way (docs/sessions.md "Ending one tool call"). A
 sub-agent's hosted session takes no `tool-end` yet.
 
+### Asking a call's question again (`_dun/ask/again`)
+
+Ask again (Carl 2026-12-18): the desk shows a call that asks the person
+running with no question it can answer (its form lost on the way: a desk
+that dropped it, a question parked as text after a cancel, a gateway that
+restarted while the engine kept waiting). Advertised in initialize's
+`agentCapabilities._meta["dun/askAgain"] = {"method": "_dun/ask/again"}`.
+
+    → _dun/ask/again {sessionId, toolCallId}
+    ← {asked: true}   or an error: dun is not asking that call's question now
+
+When the engine still waits on that call's question (the bridge keeps the
+last one asked, until it is answered or its turn ends), it is raised
+again as a new form or permission request with the same ask id, so its
+answer is the one the engine waits for; a form still out for it is
+withdrawn first. Otherwise the error says End call ends the call.
+
 ### Calls left running (2026-12-18)
 
 A call whose end never comes would stay running in the editor for good:
