@@ -117,6 +117,84 @@ func TestMCPStructure_Plan(t *testing.T) {
 	}
 }
 
+// A step the text marks done: the host runs its done-when command and
+// refuses the edit when it fails, so the file keeps the step open; when it
+// passes, the edit lands.
+func TestMCPStructure_PlanDoneWhen(t *testing.T) {
+	plan := filepath.Join(t.TempDir(), "s.plan", "plan.md")
+	for _, tc := range []struct {
+		name, cmd string
+		wantErr   bool
+	}{
+		{"it fails", "exit 3", true},
+		{"it passes", "true", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			text := "# Plan: g\n\n## 1 [ ] one\ndone when: `" + tc.cmd + "`\n"
+			if err := os.MkdirAll(filepath.Dir(plan), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(plan, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := rpcLines(t, []string{"--root=" + root, "--plan", plan},
+				call(1, "doc_edit", map[string]any{"address": "$DUN_PLAN",
+					"old_text": "## 1 [ ] one", "new_text": "## 1 [x] one\naccount: it is done"}))
+			out, isErr := toolText(t, got[1])
+			if isErr != tc.wantErr {
+				t.Fatalf("edit: isError %v, %q", isErr, out)
+			}
+			b, _ := os.ReadFile(plan)
+			if !tc.wantErr {
+				if !strings.Contains(string(b), "## 1 [x] one") {
+					t.Errorf("the plan:\n%s", b)
+				}
+				return
+			}
+			if !strings.Contains(out, tc.cmd) {
+				t.Errorf("the refusal names no command: %q", out)
+			}
+			if string(b) != text {
+				t.Errorf("the edit landed anyway:\n%s", b)
+			}
+		})
+	}
+}
+
+// The root rule through the CLI host: the plan's root step (the one no
+// other step needs) does not close on an agent's account alone when its
+// done when names no command, and a deeper step's does. This is the only
+// test that reads the root off the plan file itself — the validator's test
+// supplies its own root func, and the done-when test's root step names a
+// command, which RootRule lets through before the root is consulted. So a
+// planRoot that returned "" would pass those and fail here.
+func TestMCPStructure_PlanRootRule(t *testing.T) {
+	plan := filepath.Join(t.TempDir(), "s.plan", "plan.md")
+	// One step, so it is the root: nothing else needs it.
+	text := "# Plan: g\n\n## 1 [ ] one\ndone when: it works\n"
+	if err := os.MkdirAll(filepath.Dir(plan), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(plan, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	got, _ := rpcLines(t, []string{"--root=" + root, "--plan", plan},
+		call(1, "doc_edit", map[string]any{"address": "$DUN_PLAN",
+			"old_text": "## 1 [ ] one", "new_text": "## 1 [x] one\naccount: it is done"}))
+	out, isErr := toolText(t, got[1])
+	if !isErr {
+		t.Fatalf("closing the root step on an account alone: %q", out)
+	}
+	if !strings.Contains(out, "stays open") {
+		t.Errorf("the refusal does not name the root rule: %q", out)
+	}
+	if b, _ := os.ReadFile(plan); string(b) != text {
+		t.Errorf("the edit landed anyway:\n%s", b)
+	}
+}
+
 func TestMCPStructure_Flags(t *testing.T) {
 	var out, errw bytes.Buffer
 	if code := mcpStructureCmd([]string{"--nope"}, strings.NewReader(""), &out, &errw); code != 2 || !strings.Contains(errw.String(), `no flag "--nope"`) {

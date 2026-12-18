@@ -1,8 +1,10 @@
 package plansvc
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
@@ -13,15 +15,31 @@ import (
 // structure`, docs/structure-mcp.md "The plan file"): CheckText, the one
 // ratchet every edit of a plan file goes through (the watcher's on a save,
 // the engine's write tool and its bash put-back, dunctl's), against the
-// stored plan. It knows no writer, so it checks as an agent's edit (an
-// answer is the person's, and refused here); the host still checks the
-// file after the call and keeps or reports what it finds. What needs the
-// host (a done-when check, a cycle through other plans, the task ratchet)
-// runs when the host applies the save.
+// stored plan, then the two halves of Service.check that need a host:
+// the root rule on each move (Guard), and the done-when check of each
+// step the new text closes (CloseCheck, on Runner). It knows no writer, so
+// it checks as an agent's edit (an answer is the person's, and refused
+// here); the host still checks the file after the call and keeps or
+// reports what it finds. A host with no Store still runs this: the moves
+// that the text makes are diffed here, not kept.
 type DocValidator struct {
 	// Sidecar is the plan's store (SidecarOf). "" or unreadable: the plan
 	// the old text holds stands for it.
 	Sidecar string
+	// Runner runs a done-when command, in the root the host works in
+	// (ShellRunner). Nil: this host runs no checks, so a close of a step
+	// whose done when names a command is refused, as EditOpts.NoChecks.
+	Runner Runner
+	// Guard refuses moving step n to to (plansvc.Guard, the root rule);
+	// nil: nothing refused.
+	Guard func(plan string, n *taskgraph.Node, to taskgraph.Status) error
+	// PlanID is the plan's id, for the guard and the check's flight key
+	// ("" the host's one plan).
+	PlanID string
+	// Timeout bounds a done-when check (0: DefaultCheckTimeout).
+	Timeout time.Duration
+
+	flights Flights
 }
 
 // SidecarOf is the store of the plan file at path: the one its session
@@ -42,6 +60,39 @@ func SidecarOf(path string) string {
 	return dir + ".json"
 }
 
+// hostChecks is the half of Service.check that needs no Store: the root
+// rule on each move, and the done-when check of each step new closes. A
+// failing check refuses the move like any other problem, so the edit
+// leaves the step as it was. heads is a step's line in new, for the
+// problem's line.
+func (v *DocValidator) hostChecks(ck CheckedEdit, heads map[string]int) []Problem {
+	if v.Guard == nil && v.Runner == nil {
+		return nil
+	}
+	timeout := v.Timeout
+	if timeout <= 0 {
+		timeout = DefaultCheckTimeout
+	}
+	ctx := context.Background()
+	var probs []Problem
+	for _, m := range ck.Moves {
+		line := heads[m.ID]
+		n := ck.Graph.Get(m.ID)
+		if v.Guard != nil {
+			if err := v.Guard(v.PlanID, n, m.To); err != nil {
+				probs = append(probs, Problem{Line: line, Step: m.ID, Msg: err.Error()})
+			}
+		}
+		if m.To != taskgraph.Done || v.Runner == nil {
+			continue
+		}
+		if _, err := CloseCheck(ctx, &v.flights, FlightKey(v.PlanID, m.ID), v.Runner, n, timeout, nil); err != nil {
+			probs = append(probs, Problem{Line: line, Step: m.ID, Msg: err.Error()})
+		}
+	}
+	return dedupe(probs)
+}
+
 // Validate is the problems of new as an edit of old.
 func (v *DocValidator) Validate(_ string, old, new []byte) []structdoc.Problem {
 	stored, reopens := v.stored(old)
@@ -49,8 +100,17 @@ func (v *DocValidator) Validate(_ string, old, new []byte) []structdoc.Problem {
 	if _, p, _ := planfile.ParsePreamble(string(old)); p != "" {
 		pre = p
 	}
-	_, probs := CheckText(stored, string(new), EditOpts{Preamble: pre,
+	ck, probs := CheckText(stored, string(new), EditOpts{Preamble: pre, NoChecks: v.Runner == nil,
 		Reopens: func(id string) int { return len(reopens[id]) }})
+	if len(probs) == 0 {
+		heads := map[string]int{}
+		for _, sp := range planfile.Spans(string(new)) {
+			if _, ok := heads[sp.ID]; !ok {
+				heads[sp.ID] = sp.Start
+			}
+		}
+		probs = v.hostChecks(ck, heads)
+	}
 	out := make([]structdoc.Problem, 0, len(probs))
 	for _, p := range probs {
 		out = append(out, structdoc.Problem{Line: p.Line, Msg: p.Msg})

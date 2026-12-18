@@ -109,6 +109,48 @@ func TestDocValidator_NoSidecar(t *testing.T) {
 	}
 }
 
+// The root rule on an edit: the plan's root step closes on the person's
+// approval of an account alone (RootRule), a deeper step's does not, and
+// with no Guard set nothing is refused.
+func TestDocValidator_Guard(t *testing.T) {
+	g := &taskgraph.Graph{Goal: "g"}
+	if _, err := planfile.Add(g, "one", "low", nil, "it works", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := planfile.Add(g, "two", "low", nil, "it works", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	old := planfile.Markdown(g)
+	closeRoot := strings.Replace(old, "## 1 [ ] one", "## 1 [x] one\naccount: it is done", 1)
+	closeTwo := strings.Replace(old, "## 2 [ ] two", "## 2 [x] two\naccount: it is done", 1)
+	for _, tc := range []struct {
+		name, next string
+		guard      bool
+		want       string
+	}{
+		{"root closes", closeRoot, true, "stays open"},
+		{"root closes, no guard", closeRoot, false, ""},
+		{"a deeper step closes", closeTwo, true, ""},
+	} {
+		v := &plansvc.DocValidator{Guard: plansvc.Guard(func(string) string { return "1" })}
+		if !tc.guard {
+			v.Guard = nil
+		}
+		probs := v.Validate("plan.md", []byte(old), []byte(tc.next))
+		got := ""
+		if len(probs) > 0 {
+			got = probs[0].Msg
+		}
+		if (got != "") != (tc.want != "") {
+			t.Errorf("%s: %v, want %q", tc.name, probs, tc.want)
+			continue
+		}
+		if tc.want != "" && !strings.Contains(got, tc.want) {
+			t.Errorf("%s: %q, want it to say %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 // The structure server's refusal is the watcher's: dun's own fields (a
 // done step's account, an answer only the person writes) and the ask
 // fields, the rules that were the engine's file guard.

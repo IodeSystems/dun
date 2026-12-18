@@ -101,8 +101,10 @@ is the plan file (below), allowed by its path and by the name `$DUN_PLAN`.
 ## The plan file
 
 With `--plan FILE` (default `$DUN_PLAN`), edits of the session's plan file
-must pass `plansvc.DocValidator`, which is `plansvc.CheckText`: the plan
-file's one ratchet, the same one the gateway's watcher runs on a save and
+must pass `plansvc.DocValidator`, which is `plansvc.CheckText` plus the
+half of a plan check that needs no store (the root rule, the done-when
+check): the plan file's one ratchet, the same one the gateway's watcher
+runs on a save and
 dun's engine runs in its write tool and on a bash edit (docs/plan-format.md
 "What a save may do"). It checks against the stored plan (the store the
 session directory's `.store` names, else `<session>.plan.json` beside a
@@ -112,12 +114,25 @@ past the cap, a step blocked by you with no ask, an answer written by an
 agent, dun's own fields, and every status change one the verbs would make.
 It knows no writer, so it checks as an agent's edit.
 
-What needs the host runs when the host applies the save, not here: a
-closed step's done-when command (a failing one reopens the step with the
-output as a note), a cycle through other plans (Refs), the task layer's
-Guard, an ask's files, a sub-agent's own-step rule. The server writes the
-file only; the host's watcher (the gateway) or its next plan check (dun's
-engine) applies it, and its contents block reports what it refused.
+A step the text marks done has its done-when command run here, in
+`--root`: when it fails the edit is refused, so the file keeps the step
+open and names the command's exit (the engine's own apply path reopens
+such a step with the output as a note, because it keeps the save; this
+server refuses instead). The root rule runs on each move too: the plan's
+root step does not close on an agent's account alone.
+
+The command runs on `plansvc.ShellRunner`, the one runner every host uses
+for done-when checks, so it is not confined to the root: sandboxes are not
+enforced on these commands yet (i_1ma0752xe41bskdabrzvcm, docs/sessions.md
+"Watches and artifacts"). A plan file an agent can write therefore causes
+a command to execute on an edit — as it already does wherever dun applies
+a save. Confining it is that issue's work, for every host at once.
+
+What still needs the host runs when the host applies the save, not here: a
+cycle through other plans (Refs), an ask's files, a sub-agent's own-step
+rule. The server writes the file only; the host's watcher (the gateway) or
+its next plan check (dun's engine) applies it, and its contents block
+reports what it refused.
 
 ## Built in
 

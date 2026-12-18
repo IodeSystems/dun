@@ -9113,10 +9113,13 @@ whole of it.
   It is marked unstable, so the version is pinned and the use is one file.
 - **The plan file's check is plansvc's** (DocValidator: planfile's format,
   Validate against the store, Transitions, Stale), registered by the
-  server for the session's $DUN_PLAN. It is not the full ratchet: the
-  done-when of a step marked done in the text does not run, and fileGuard
-  stays in harness; docs/structure-mcp.md "The plan file" lists what
-  plansvc would need for a full diff check.
+  server for the session's $DUN_PLAN. It is the full ratchet a check with
+  no store can be: CheckText, then the root rule on each move and the
+  done-when check of each step the text marks done, run in --root and
+  refusing the edit when the command fails. What still needs a Store (the
+  task layer's Guard beyond the root rule, Refs, an ask's files) runs
+  where the save is applied; docs/structure-mcp.md "The plan file" lists
+  it.
 - **Built in, off by default**, like poly-lsp and raglit: a fixed
   `session` instance (it checks its session's plan file).
 
