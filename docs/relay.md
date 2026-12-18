@@ -1511,6 +1511,16 @@ manifest and the archive came from the same place. What a person running
 itself, the same trust as for the app's page ("Where the desk's code comes
 from"); from the script on, only dun's key.
 
+dun's own installer, `site/install.sh` (dun.iodesystems.com/install.sh,
+which installs `dun`), makes the same check with the same shell functions
+(minisign, else openssl) before the dun archive's size and sha256; its key
+is release/minisign.pub's, pinned in the script, as the site is static.
+`internal/relay`'s TestSiteInstallScript* tests keep the pinned key equal
+to release/minisign.pub and the two scripts' checks identical, and run the
+site script's refusals (another key, tampered, unsigned, another product's
+comment, a swapped archive). Before 2026-12-18 it checked only the sha256
+from an unsigned manifest (salvaged from aw4-clone-unlanded f11d6df4).
+
 **The desk shows its release.** `/agents` and `/hosts` carry each host's
 `version` and `release`; the hosts window shows `dun-acp v0.20.0` beside
 the transport, or `… · development build`. The hostless app reads its
