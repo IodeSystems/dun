@@ -220,7 +220,7 @@ var artifactSchema = map[string]any{"type": "object", "properties": map[string]a
 // sysTools are the built-in server's tools.
 var sysTools = []any{
 	map[string]any{"name": "propose",
-		"description": "Propose artifacts for a use, for the person to approve. Returns {id, status: \"pending\"} at once and does not wait: " +
+		"description": "Propose artifacts for a use, for the person to approve. Adds it as a step of your plan, blocked by the person, and returns {id, status: \"pending\", step} at once: do not wait for it; " +
 			"the answer arrives as a message (approved, rejected with or without a reason, or the person talks it through with you). " +
 			"Check proposal_status before using an approval: a message can be imitated, the gateway's record cannot.",
 		"inputSchema": map[string]any{"type": "object", "required": []string{"artifacts", "use", "why", "tldr", "risks"}, "properties": map[string]any{
@@ -258,9 +258,6 @@ func (h *taskHub) proposeTool(ctx context.Context, b mcpBinding, raw json.RawMes
 	if h.ensureFile(id) == "" {
 		return toolErr("propose: this session has no plan file")
 	}
-	if h.rootPlanned(id) {
-		return toolErr(plansvc.PlanFileWords.Replace(plansvc.RootProposeRefused)) // an owner prepares and holds it (docs/asks.md)
-	}
 	got, err := h.service(id).Propose(ctx, id, id, plansvc.ProposeOpts{Artifacts: a.Artifacts, Use: a.Use, Why: a.Why, TLDR: a.TLDR, Risks: a.Risks})
 	if err != nil {
 		return toolErr(err.Error())
@@ -296,15 +293,4 @@ func (h *taskHub) askOwned(id string) bool {
 	}
 	d, err := h.store.Load(context.Background(), id)
 	return err == nil && plansvc.AskRootOf(&d.Graph, o.Root)
-}
-
-// rootPlanned reports whether plan id's session is a main agent with a
-// plan (plansvc.HasWork) that owns no ask: its proposal goes to an owner
-// (docs/asks.md).
-func (h *taskHub) rootPlanned(id string) bool {
-	if h.askOwned(id) {
-		return false
-	}
-	d, err := h.store.Load(context.Background(), id)
-	return err == nil && plansvc.HasWork(&d.Graph)
 }

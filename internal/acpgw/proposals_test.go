@@ -53,7 +53,7 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 	}
 	out := tool("propose", map[string]any{"artifacts": arts, "use": "reply to Dana in #eng", "why": "she asked", "tldr": "a reply to Dana: Friday", "risks": "none"})
 	var p proto.Proposed
-	if json.Unmarshal([]byte(out), &p) != nil || p.ID == "" || p.Status != proto.ProposalPending {
+	if json.Unmarshal([]byte(strings.SplitN(out, "\n", 2)[0]), &p) != nil || p.ID == "" || p.Status != proto.ProposalPending || p.Step != "1" {
 		t.Fatalf("propose: %s", out)
 	}
 	plan := "fake:" + sid
@@ -91,16 +91,16 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 		n := dd.Graph.Get("1")
 		return n != nil && n.Status == taskgraph.Done
 	})
-	// With a plan of work, the main agent hands a proposal to an owner
-	// (docs/asks.md): refused, with the step to write.
+	// With a plan of work, the main agent's proposal is its node all the
+	// same (docs/asks.md "The main chat never blocks itself"): no refusal.
 	if err := s.tasks.service(plan).Plan(plan, "").Edit(context.Background(), func(g *taskgraph.Graph) error {
 		_, err := planfile.Add(g, "Draft it", "", nil, "drafted", "", "")
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if out := tool("propose", map[string]any{"artifacts": arts, "use": "reply", "why": "w", "tldr": "t", "risks": "none"}); !strings.Contains(out, "not proposed: this session has a plan") ||
-		!strings.Contains(out, "plan.md") || strings.Contains(out, "$DUN_PLAN") {
+	if out := tool("propose", map[string]any{"artifacts": arts, "use": "reply", "why": "w", "tldr": "t", "risks": "none"}); !strings.Contains(out, `"status":"pending"`) ||
+		!strings.Contains(out, `"step":"3"`) || strings.Contains(out, "not proposed") {
 		t.Fatalf("root with a plan: %s", out)
 	}
 }

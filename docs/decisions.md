@@ -10830,3 +10830,45 @@ and want to have micro discussions with each proposal individually."
 - **No queue for it.** With no slot for a sub-agent, Discuss says so and
   starts nothing: a queued start would tell the parent (`[agents] the
   queued … started`), which is the main chat.
+
+## The main agent's ask and propose make the node, not a refusal (Carl 2026-12-18)
+
+Carl: "the ask/propose shouldn't require a cycle, it should JUST make the
+plan item for the main agent session", "the agent doesn't start until the
+user interacts with it", "One of the predefined choices or a custom
+answer, skip subagent inference. discussion, start the agent". The spec is
+docs/asks.md "The main chat never blocks itself", and the "As built"
+note there describes what was built.
+
+- **The call writes the node from its own fields.** In a planned session
+  there used to be a refusal with a form to copy. That cost a round trip,
+  and the model could get the form wrong. In a planless session the call
+  used to block the turn. Now the call writes the `[!]` step, dund keeps
+  it, and the call returns its id. The checks on the call (checkAsk,
+  CheckBrief, a proposal's Check) are the same as before.
+- **The answer closes the node.** A node made by a call is the question
+  itself, not work. If the answer only unblocked it (`[ ] todo`), the
+  plan's advance or the conductor would treat it as a step to work, and
+  that would start an agent nobody asked for. So the answer closes it:
+  done, or dropped when the person rejects it. The steps that `needs:` it
+  are then ready. The record carries `node`, derived from the step's done
+  when (`plansvc.CallNode`), so a re-ask from the file keeps it.
+- **Nothing interprets the person's answer.** A choice is the choice. The
+  person's own words reach the agent as they wrote them. Approve stays the
+  person's act through dund's answer path. Text in an artifact or a
+  discussion message approves nothing.
+- **Kept as before:**
+  - Without dund, the ask is still asked in the turn. With no dund, no one
+    keeps a node, and refusing the ask would leave the agent with nothing
+    to do.
+  - An ask step's owner still asks the person itself. It is a sub-agent
+    whose own turn is the one that waits.
+  - A sub-agent's ask still goes to its parent.
+- **`--multi` is refused at the root.** A plan step takes one answer, so
+  a multi-choice question has no form as a step. It is a malformed call,
+  refused the way checkAsk refuses one, and the refusal says how to ask it
+  as one choice.
+- **The gateway's propose returns JSON only.** It adds `step` to
+  `{id, status}`, so a client that reads the result as JSON still can.
+  dunctl's answer adds the "Added as step N" line.
+

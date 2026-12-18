@@ -137,6 +137,44 @@ This replaces "an ask is a plan step owned by a sub-agent that blocks"
 (The shape, above) as the model. The shape's steps remain how a planned
 main agent writes one by hand.
 
+**As built (2026-12-18).**
+
+- The refusals are gone (`RootAskRefused`, `RootProposeRefused`, the
+  harness's and the gateway's `rootPlanned`). A main agent's `dunctl ask`
+  (the call clients show as ask_user) and `dunctl propose`, and the
+  gateway's `propose` tool, are checked as before (checkAsk, CheckBrief,
+  CheckProposalBrief), then write the node.
+- An ask's node is a step `[!]`, `blocked by: you`, with `ask:`,
+  `options:`, `recommend:`, `why:`, `tldr:` and `see:` from the call's
+  flags (plansvc `AskNodeStep`). Each option's detail, pros, cons and
+  risks go in the step's body. Its done when is `the person answers the
+  question` (`AskNodeDoneWhen`). A proposal's node is the proposal step it
+  always was. A planless session's first node starts a plan, with the goal
+  `Questions` or `Proposals`.
+- dund keeps the node as the person's ask, with the call's briefing whole
+  and `node: true` on the record. The call returns at once with "Added as
+  step N …". For a proposal it is the `{id, status, step}` JSON first,
+  then that line. In history the call stays a bash call: it asked no one
+  in the chat.
+- The answer is dund's one answer path (`/plans/answer`). A choice, the
+  person's own words (word for word), Approve, or Reject with or without a
+  reason. It closes the node: done, or dropped when rejected
+  (`AnswerCommands`, the `Node` case). The main agent is woken once by the
+  `[plan ask] step N …` message, with the answer and the person's words.
+  Answering starts no agent.
+- Discuss is the discussion sub-agent (One discussion per item, below):
+  one per node. It cannot answer, approve or close the node.
+- Two cases still ask in the turn. One is a session with no dund to keep
+  a node (no `PlanAskLink`): there is no one else to keep it. The other is
+  an ask step's owner, which asks the person itself and waits. A
+  `--multi` ask at the root is refused, because a node takes one answer;
+  ask one choice instead. An option with a comma in it is also refused,
+  because `options:` is a comma list.
+- The prompts say that the call makes the node: `flowAsk`
+  (harness/profiles.go) and the plan strategies (plansvc/strategies.go).
+  Delegating an ask step (`delegate: spawn`) stays available for an ask
+  whose briefing needs research of its own.
+
 ## The ownership chain: each hop decides for itself (Carl 2026-12-18)
 
 Carl: "We need some sort of ownership chain to notify the parent of the
@@ -189,11 +227,11 @@ step, the owner's session (transcript, briefing) and the ask remain.
 
 ## What changes in dun
 
-1. The main agent's `dunctl ask` / ask_user / propose, at the root of a
-   session that has a plan: the prompt rule says to make a step instead;
-   the tool answers a root call with how to (an ask step), not a blocking
-   question. A sub-agent that owns an ask step asks the person directly
-   (its own turn waits; nothing else does).
+1. The main agent's `dunctl ask` / ask_user / propose makes its node and
+   returns at once (superseded 2026-12-18: it was a refusal with how to
+   write an ask step; see "The main chat never blocks itself"). A sub-agent
+   that owns an ask step asks the person directly (its own turn waits;
+   nothing else does).
 2. checkAsk: the briefing fields are required; a many-item choice is
    refused with the one-item form.
 3. The ask record carries the owner (session, plan, step) and the

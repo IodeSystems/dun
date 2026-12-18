@@ -11,11 +11,11 @@ import (
 const briefedAsk = `dunctl ask "Which db?" --tldr "the cache needs a store" --option SQLite --pros "one file" --cons "one writer" --risks none ` +
 	`--option Postgres --pros scales --cons "a server" --risks "a new dependency" --recommend SQLite --why "one writer is all it has" --file store.go`
 
-// The main agent of a session with a plan does not ask: its dunctl ask is
-// answered with how to make an ask step, and no one is asked. With no
-// plan it asks directly; non-interactive, it is told there is no one, as
-// before.
-func TestAsk_RootWithPlanRefusedWithTheForm(t *testing.T) {
+// With no dund to keep a node (no PlanAskLink), the main agent's ask is
+// asked in the turn, planned or not: nothing refuses it. (With dund it
+// makes the node: asknode_test.go.) Non-interactive, it is told there is
+// no one, as before.
+func TestAsk_RootWithoutDundAsksInTheTurn(t *testing.T) {
 	h, got := askHarness(t, "SQLite", func(c *Config) { c.NoPlanAdvance = true })
 	if out := fileCall(t, h, "bash", map[string]any{"command": briefedAsk}); out != "SQLite\n" || len(*got) != 1 {
 		t.Fatalf("no plan: asked directly: %q", out)
@@ -23,22 +23,9 @@ func TestAsk_RootWithPlanRefusedWithTheForm(t *testing.T) {
 	if _, err := h.PlanImport("# Plan: cache\n\n## 1 [ ] Build the cache\ndone when: it builds\n", "", false); err != nil {
 		t.Fatal(err)
 	}
-	out := fileCall(t, h, "bash", map[string]any{"command": briefedAsk})
-	for _, want := range []string{"not asked: this session has a plan", "ask: <what the person must decide>", "delegate: spawn",
-		"done when: " + planfile.AskStepDoneWhen, "[exit: status 1]"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing %q: %s", want, out)
-		}
+	if out := fileCall(t, h, "bash", map[string]any{"command": briefedAsk}); !strings.HasPrefix(out, "SQLite\n") || len(*got) != 2 {
+		t.Fatalf("a plan: asked directly: %q", out)
 	}
-	if len(*got) != 1 {
-		t.Fatalf("the person was asked: %+v", *got)
-	}
-	// The form it gives is a plan the file takes.
-	form := strings.NewReplacer("<next id>", "2", "<the decision, in a line>", "Cache store", "<what the person must decide>", "SQLite or Postgres?").Replace(plansvc.AskStepForm)
-	if _, probs := plansvc.CheckText(h.currentPlan(), "# Plan: cache\n\n## 1 [ ] Build the cache\ndone when: it builds\n\n"+form+"\n", plansvc.EditOpts{}); len(probs) > 0 {
-		t.Fatalf("the form does not validate: %v", probs)
-	}
-
 	n, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true }) // non-interactive
 	if _, err := n.PlanImport("# Plan: cache\n\n## 1 [ ] Build\ndone when: it builds\n", "", false); err != nil {
 		t.Fatal(err)
@@ -93,20 +80,16 @@ func TestAsk_AskOwnerAsksAndCloses(t *testing.T) {
 	}
 }
 
-// propose likewise: the main agent of a planned session is told to hand it
-// to an owner; an ask owner proposes.
-func TestPropose_RootWithPlanRefused(t *testing.T) {
+// An ask owner proposes, as the main agent does (asknode_test.go).
+func TestPropose_AskOwnerProposes(t *testing.T) {
 	h, _ := proposeHarness(t)
 	if _, err := h.PlanImport("# Plan: reply\n\n## 1 [ ] Draft it\ndone when: drafted\n", "", false); err != nil {
 		t.Fatal(err)
 	}
-	p := map[string]any{"text": "Friday.", "use": "reply to Dana", "why": "she asked", "tldr": "a reply", "risks": "none"}
-	if _, msg := proposeCall(t, h, h.control.token, p); !strings.Contains(msg, "not proposed: this session has a plan") || !strings.Contains(msg, "delegate: spawn") {
-		t.Fatalf("root: %q", msg)
-	}
 	if err := h.SetPlanOwnerAsk("20261217-090000", "", "", true); err != nil {
 		t.Fatal(err)
 	}
+	p := map[string]any{"text": "Friday.", "use": "reply to Dana", "why": "she asked", "tldr": "a reply", "risks": "none"}
 	if out, msg := proposeCall(t, h, h.control.token, p); msg != "" || !strings.Contains(out, `"status":"pending"`) {
 		t.Fatalf("ask owner: %q %q", out, msg)
 	}

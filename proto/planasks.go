@@ -81,6 +81,8 @@ func itoa(n int) string {
 type Proposed struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
+	// Step is the proposal's step in the session's plan.
+	Step string `json:"step,omitempty"`
 }
 
 // A proposal's status (ProposalStatus): pending until the person
@@ -223,6 +225,11 @@ type StepAsk struct {
 	// its budget and the owner is paused (Step is BudgetStep). Its answer
 	// is dund's to act on (add to the budget, stop the plan, or go on once).
 	Budget bool `json:"budget,omitempty"`
+
+	// Node: the main agent's own ask or proposal call made this step
+	// (docs/asks.md "The main chat never blocks itself"): the person's
+	// answer resolves it, closing the step, and the agent is told.
+	Node bool `json:"node,omitempty"`
 
 	// Brief is the owner's briefing, and Owner who owns the ask (the
 	// step, its session, the parent that delegated it): docs/asks.md.

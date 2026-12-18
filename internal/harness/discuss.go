@@ -124,7 +124,7 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 		fmt.Fprintf(&b, " (id %s)", ask)
 	}
 	b.WriteString(".\n\nThe person opened it to talk it over with you, apart from your parent's chat and from the other items waiting on them.")
-	if goal := strings.TrimSpace(g.Goal); goal != "" && goal != "Proposals" {
+	if goal := strings.TrimSpace(g.Goal); goal != "" && goal != plansvc.ProposalsGoal && goal != plansvc.AsksGoal {
 		b.WriteString(" Your parent's goal: " + goal + ".")
 	}
 	b.WriteString("\n\nThe item, as your parent's plan has it:\n\n" + planfile.Section(g, n.ID))

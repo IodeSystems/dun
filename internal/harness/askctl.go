@@ -12,7 +12,9 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
@@ -130,18 +132,15 @@ const askAutoRefused = "not available in this round: dun started it, not the use
 	"Do not wait for an answer: ask it on the step it is about ([!] with blocked by: you and ask: <question> on the step in $DUN_PLAN: the step waits on the user, your turn goes on, and the answer arrives as a message) " +
 	"and go on with what needs no answer."
 
-// askUser asks the user (root): the answer as dunctl prints it.
+// askUser asks the user (root): the answer as dunctl prints it. The main
+// agent's ask, with dund to keep it, makes its node and returns at once
+// (askNode); an ask step's owner, and a session with no dund, ask in the
+// turn.
 func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 	ask := h.askFunc()
 	if ask == nil {
 		return "", errors.New("no one to ask: this session runs without a user (non-interactive). " +
 			"Decide yourself, and say what you decided and why in your report")
-	}
-	if h.autoRound() {
-		return "", errors.New(askAutoRefused)
-	}
-	if h.rootPlanned() {
-		return "", errors.New(plansvc.RootAskRefused) // the main agent does not stop for the person (docs/asks.md)
 	}
 	q := strings.TrimSpace(p.Question)
 	if msg := checkAsk(q, p.Options, p.Details, p.Multi, p.Recommended); msg != "" {
@@ -149,6 +148,12 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 	}
 	if msg := plansvc.CheckBrief(p.Options, p.Multi, p.brief()); msg != "" {
 		return "", errors.New(askWording.Replace(msg))
+	}
+	if link := h.askNodeLink(); link != nil {
+		return h.askNode(ctx, link, q, p)
+	}
+	if h.autoRound() {
+		return "", errors.New(askAutoRefused)
 	}
 	if p.Timeout != "" {
 		d, err := ctl.ParseWait(p.Timeout)
@@ -180,21 +185,81 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 	return out, err
 }
 
-// rootPlanned reports whether this is the main agent of a session with a
-// plan (an open step of work: not a proposal) that owns no ask step: its
-// ask_user and propose are refused with how to make an ask step instead
-// (docs/asks.md). A session with no plan asks directly: it is a
-// conversation, and the person is in it (docs/decisions.md "The main
-// agent does not ask"). A sub-agent's ask goes to its parent.
-func (h *Harness) rootPlanned() bool {
+// askNodeLink is dund's side of a main agent's ask that makes its node
+// (docs/asks.md "The main chat never blocks itself"), nil when this ask
+// is asked in the turn: a sub-agent's (it goes to its parent), an ask
+// step's owner's (it asks the person itself, its turn waiting), or a
+// session with no dund to keep a node for the person.
+func (h *Harness) askNodeLink() PlanAskLink {
 	if h.isChild() {
-		return false
+		return nil
 	}
 	r := h.root()
 	if r.askOwner() != nil {
-		return false
+		return nil
 	}
-	return plansvc.HasWork(r.currentPlan())
+	link, _ := r.cfg.Peers.(PlanAskLink)
+	return link
+}
+
+// errNodeMulti is a main agent's --multi ask: a node takes one answer.
+var errNodeMulti = errors.New("--multi: the question becomes a step of your plan, which takes one answer. " +
+	"Ask one choice (list the combinations as its options), or one question per item")
+
+// askNode is the main agent's ask made into its node: a [!] step,
+// blocked by you, written from the call's fields into the session's plan
+// (a plan of plansvc.AsksGoal when it has none) and kept by dund for the
+// person. It returns at once with the step's id: nothing waits on the
+// person, and no agent runs for it until they open it (Discuss). Their
+// answer resolves it (plansvc.AnswerCommands closes it), and the agent is
+// told by the message that follows.
+func (h *Harness) askNode(ctx context.Context, link PlanAskLink, q string, p askParams) (string, error) {
+	if p.Multi {
+		return "", errNodeMulti
+	}
+	r := h.root()
+	brief := plansvc.CleanBrief(p.brief())
+	rec := ""
+	if len(p.Recommended) > 0 {
+		rec = p.Recommended[0]
+	}
+	var step string
+	edit := plansvc.AskNodeStep(plansvc.AskNodeOpts{Question: q, Options: p.Options, Details: p.details(), Recommend: rec, Brief: brief}, &step)
+	if err := r.planEdit(func(g *taskgraph.Graph) error {
+		if g.Goal == "" {
+			g.Goal = plansvc.AsksGoal
+		}
+		return edit(g)
+	}); err != nil {
+		return "", err
+	}
+	r.settlePlan()
+	cur := r.currentPlan()
+	n := cur.Get(step)
+	if n == nil {
+		return "", fmt.Errorf("step %s went before it was kept", step)
+	}
+	ask, err := plansvc.StepAsk(n, r.cfg.Workspace, r.planAskRoots())
+	if err == nil {
+		ask.Goal = cur.Goal
+		if brief != nil { // the call's own briefing, each option's pros, cons and risks with it
+			ask.Brief = brief
+		}
+		for i, d := range p.details() {
+			if i < len(ask.Options) && ask.Options[i].Detail == "" {
+				ask.Options[i].Detail = d
+			}
+		}
+		_, err = link.AskPerson(ctx, ask)
+	}
+	if err != nil {
+		_ = r.planEdit(func(g *taskgraph.Graph) error {
+			return planfile.SetStatus(g, step, taskgraph.Dropped, "the question was not kept")
+		})
+		r.settlePlan()
+		return "", fmt.Errorf("the question was not kept (step %s dropped): %w", step, err)
+	}
+	return plansvc.NodeAdded(step, "question"), nil
 }
 
 // askOwnerOf is who owns the ask this session asks now (an ask step's
@@ -455,16 +520,16 @@ func askCall(args string) ([]string, bool) {
 // plain `dunctl ask`, that asks nothing (help, a parse error, a question
 // checkAsk refuses, no one to ask), or a child's.
 //
-// A main agent's ask in a session with a plan is refused (rootPlanned),
-// and so is one whose briefing is short (CheckBrief): those stay bash too,
-// as history tells them (askRefused), so no ask_user row shows for a
-// question no one was asked.
+// A main agent's ask that makes its node (askNodeLink) asks no one in the
+// chat, and one whose briefing is short (CheckBrief) is refused: those
+// stay bash too, as history tells them (askRefused), so no ask_user row
+// shows for a question no one was asked in the chat.
 func (h *Harness) askClient(tool, rawArgs string) (map[string]any, bool) {
 	if h.isChild() || h.askFunc() == nil || h.autoRound() {
 		return nil, false
 	}
 	args, ok := askArgs(tool, rawArgs)
-	if !ok || h.rootPlanned() { // after askArgs: rootPlanned reads the plan
+	if !ok || h.askNodeLink() != nil { // the main agent's ask makes a node: no one is asked in the chat
 		return nil, false
 	}
 	words, _ := askCall(rawArgs)
@@ -520,12 +585,13 @@ func askArgs(tool, rawArgs string) (map[string]any, bool) {
 }
 
 // askRefused reports whether a lone `dunctl ask` call's result says it
-// asked no one: askRun's refusal (no one to ask, a round dun added) or a
-// sub-agent's question sent to its parent. Such a call stays bash in
+// asked no one in the chat: askRun's refusal (no one to ask, a round dun
+// added), a sub-agent's question sent to its parent, or the main agent's
+// question made its node (plansvc.NodeAdded). Such a call stays bash in
 // history, as it was live.
 func askRefused(result string) bool {
 	r := strings.TrimSpace(result)
-	return strings.HasPrefix(r, ctl.Cmd+" ask: ") || strings.HasPrefix(r, askedParent)
+	return strings.HasPrefix(r, ctl.Cmd+" ask: ") || strings.HasPrefix(r, askedParent) || strings.HasPrefix(r, "Added as step ")
 }
 
 // askedParent starts a sub-agent's `dunctl ask` result.

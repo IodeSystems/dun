@@ -19,7 +19,14 @@ import { resetLaterForTest } from "./QueueView";
 import { resetPlansForTest, setPlansForTest } from "./plans";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
+let posts: any[] = [];
+globalThis.fetch = (async (url: string, init?: RequestInit) => {
+  if (init?.method === "POST" && String(url).endsWith("/plans/answer")) {
+    posts.push(JSON.parse(String(init.body)));
+    return new Response('{"sent":"step 2: sent"}', { status: 200 });
+  }
+  return new Response("", { status: 404 });
+}) as any;
 
 const proposal = (id: string, more: object = {}) => ({
   id,
@@ -48,6 +55,7 @@ beforeEach(() => {
   resetLaterForTest();
   resetFolds();
   reqs = [];
+  posts = [];
   has = {};
   const main = applyNotes(newSession("d7", "dun", "/w/site", "hz"), [], 0);
   store.set({ host: "hz", hosts: [{ name: "hz", self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any], conns: {}, sessions: { [main.key]: main }, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
@@ -135,5 +143,32 @@ describe("a proposal's discussion", () => {
     await view();
     expect(host.querySelector(".plQAsk")).toBeNull();
     expect(host.querySelector(".chatPane .log")).toBeTruthy(); // d7's own chat
+  });
+
+  // The main chat never blocks itself (docs/asks.md, Carl 2026-12-18):
+  // the main agent's own question or proposal is its node; answering it on
+  // the card resolves it and starts no agent. Only Discuss does.
+  it("answering the item starts no agent: a choice, a custom answer, Approve", async () => {
+    const question = proposal("pq1", { kind: "choose", question: "Which db?", use: undefined, artifacts: undefined, options: [{ label: "SQLite" }, { label: "Postgres" }], recommend: "SQLite" });
+    setPlansForTest("hz", { asks: [question] });
+    await view();
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>(".plOpt")].find((b) => b.textContent?.startsWith("Postgres"))!.click());
+    await act(async () => btn("Send").click());
+    expect(posts).toEqual([{ id: "pq1", choice: "Postgres" }]);
+    setPlansForTest("hz", { asks: [{ ...question, id: "pq2", step: "3" }] });
+    await view();
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>(".plOpt")].find((b) => b.textContent === "Other…")!.click());
+    const words = host.querySelector<HTMLTextAreaElement>(".plNote textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(words, "Neither, keep it in memory");
+      words.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => btn("Send").click());
+    expect(posts.at(-1)).toEqual({ id: "pq2", note: "Neither, keep it in memory" }); // word for word
+    setPlansForTest("hz", { asks: [proposal("pa1")] });
+    await view();
+    await act(async () => btn("Approve").click());
+    expect(posts.at(-1)).toEqual({ id: "pa1", approve: true });
+    expect(discusses().filter((p) => p.start)).toEqual([]); // looked up only: no sub-agent started
   });
 });

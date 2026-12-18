@@ -17,7 +17,8 @@ import (
 // `dunctl propose` (plansvc propose.go; docs/plan-format.md "Proposals"):
 // the approval of artifacts for a use, in one call that does not wait.
 // The proposal is a step of its own on the session's plan ($DUN_PLAN, the
-// first step of a plan with none), [!] blocked by you, which dund keeps
+// first step of a plan with none; a planned session's too: docs/asks.md
+// "The main chat never blocks itself"), [!] blocked by you, which dund keeps
 // as an approve ask with the artifacts (PlanAskLink); the call prints
 // {"id", "status": "pending"} at once. The answer arrives as a message:
 // approved (the step done), rejected (the step dropped), or the person
@@ -79,9 +80,6 @@ func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Pro
 	if h.isChild() {
 		return proto.Proposed{}, errChildPropose
 	}
-	if h.rootPlanned() {
-		return proto.Proposed{}, errors.New(plansvc.RootProposeRefused) // an owner prepares and holds it (docs/asks.md)
-	}
 	r := h.root()
 	if err := o.Check(); err != nil {
 		return proto.Proposed{}, err
@@ -94,7 +92,7 @@ func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Pro
 	edit := plansvc.ProposalStep(o, &step)
 	if err := r.planEdit(func(g *taskgraph.Graph) error {
 		if g.Goal == "" {
-			g.Goal = "Proposals"
+			g.Goal = plansvc.ProposalsGoal
 		}
 		return edit(g)
 	}); err != nil {
@@ -119,7 +117,7 @@ func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Pro
 		r.settlePlan()
 		return proto.Proposed{}, fmt.Errorf("propose: the proposal was not kept (step %s dropped): %w", step, err)
 	}
-	return proto.Proposed{ID: id, Status: proto.ProposalPending}, nil
+	return proto.Proposed{ID: id, Status: proto.ProposalPending, Step: step}, nil
 }
 
 // proposalStatus is proposal id's status as dund keeps it (a sub-agent
@@ -169,6 +167,6 @@ func (h *Harness) proposeHandler(srv *ctl.Server) {
 			return nil, err
 		}
 		b, _ := json.Marshal(got)
-		return text(string(b) + "\nThe person approves, rejects or discusses it; the answer arrives as a message. Do not wait for it; before using it, check `dunctl propose --status " + got.ID + "`."), nil
+		return text(string(b) + "\n" + plansvc.NodeAdded(got.Step, "proposal") + " The person approves or rejects it. Before using it, check `dunctl propose --status " + got.ID + "`."), nil
 	})
 }
