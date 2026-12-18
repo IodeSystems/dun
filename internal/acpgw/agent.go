@@ -268,11 +268,13 @@ type restoring struct {
 	saved      *savedLog
 	mcpServers json.RawMessage // the desk's, for a rebuild's session/new
 	waiters    []waiter        // other desks' session/loads meanwhile
+	win        int             // the asking desk's window request, 0 for the whole log
 }
 
 type waiter struct {
-	c  peer
-	id json.RawMessage
+	c   peer
+	id  json.RawMessage
+	win int // its own window request, 0 for the whole log
 }
 
 type process struct {
@@ -1187,19 +1189,7 @@ func (a *Agent) reattach(c peer, s *session, m msg) {
 	id := m["id"]
 	s.attach(c)
 	if w := windowMeta(m); w > 0 {
-		if w > maxWindowEntries {
-			w = maxWindowEntries
-		}
-		entries, first, last, hasOlder := s.windowEntries(0, w)
-		for _, e := range entries {
-			c.send(e)
-		}
-		// The snapshot last: it is the state the whole log folds to, so its
-		// plan, title and prompt-in-progress outrank anything in the window.
-		for _, e := range a.windowSnapshot(s) {
-			c.send(e)
-		}
-		c.send(notification(noteWindow, map[string]any{"sessionId": s.id, "first": first, "last": last, "hasOlder": hasOlder}))
+		a.sendWindow(c, s, w)
 		c.send(msg{"jsonrpc": rawString("2.0"), "id": id, "result": s.info})
 	} else {
 		for _, e := range s.log {

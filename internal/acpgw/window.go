@@ -93,6 +93,25 @@ func (a *Agent) sessionWindow(c peer, m msg) {
 	c.send(response(m["id"], res))
 }
 
+// sendWindow sends the newest window's head to c: its coalesced entries,
+// the snapshot (the state the whole log folds to, last, so its plan, title
+// and prompt-in-progress outrank anything in the window), and the seq-range
+// note. The load's result follows from the caller — a cold restore answers
+// its result when the session is back (restore.go).
+func (a *Agent) sendWindow(c peer, s *session, w int) {
+	if w > maxWindowEntries {
+		w = maxWindowEntries
+	}
+	entries, first, last, hasOlder := s.windowEntries(0, w)
+	for _, e := range entries {
+		c.send(e)
+	}
+	for _, e := range a.windowSnapshot(s) {
+		c.send(e)
+	}
+	c.send(notification(noteWindow, map[string]any{"sessionId": s.id, "first": first, "last": last, "hasOlder": hasOlder}))
+}
+
 // windowEntries returns up to count coalesced entries: the newest window when
 // before is 0, else the count entries below before's seq, with their seq
 // range and whether older entries exist below the window.

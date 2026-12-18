@@ -42,7 +42,7 @@ func (a *Agent) restore(c peer, m msg) bool {
 			return false, false
 		}
 		if s.restoring != nil {
-			s.restoring.waiters = append(s.restoring.waiters, waiter{c, m["id"]})
+			s.restoring.waiters = append(s.restoring.waiters, waiter{c, m["id"], windowMeta(m)})
 			return true, true
 		}
 		return s.info != nil, false
@@ -95,8 +95,12 @@ func (a *Agent) restore(c peer, m msg) bool {
 	} else {
 		s.outbox = a.outboxDefault()
 	}
-	s.restoring = &restoring{saved: saved, mcpServers: p.MCPServers}
-	s.attach(c)
+	win := windowMeta(m)
+	s.restoring = &restoring{saved: saved, mcpServers: p.MCPServers, win: win}
+	if win == 0 {
+		s.attach(c)
+	} // a windowed desk stays out of the session's broadcast: restored()
+	// attaches it and answers with its window when the session is back
 	proc, err := a.procForExe(sid, s.cwd, exe)
 	if err != nil {
 		a.restoreFailed(s, c, m["id"], errResponse(nil, err))
@@ -129,7 +133,7 @@ func (a *Agent) restore(c peer, m msg) bool {
 		}
 		// The agent's replay is the log from here; the saved one is kept
 		// for a rebuild if the agent cannot load it.
-		s.log, s.logSizes, s.logBytes = nil, nil, 0
+		s.log, s.logSizes, s.logSeqs, s.logBytes = nil, nil, nil, 0
 		s.sideSeeded = false // the agent's replay is its log now (sidebar.go)
 		as := saved.hdr.AgentSessionID
 		if as == "" {
@@ -165,8 +169,12 @@ func (a *Agent) rebuild(p *process, c peer, deskID json.RawMessage, s *session) 
 		s.agentID = ""
 	}
 	if a.peers[c] {
-		for _, m := range s.log {
-			c.send(m)
+		if r.win > 0 {
+			a.sendWindow(c, s, r.win) // the window's head, not the whole log
+		} else {
+			for _, m := range s.log {
+				c.send(m)
+			}
 		}
 	}
 	mcpServers := r.mcpServers
@@ -232,6 +240,7 @@ func (a *Agent) restored(o *outReq, m msg) {
 	s.inlineHash, s.instrHash = o.setup.inlineHash, hashOf(o.setup.instr)
 	s.instrPending = true
 	waiters := s.restoring.waiters
+	win := s.restoring.win
 	s.restoring = nil
 	note := notification(noteSessionRestored, map[string]string{"sessionId": s.id, "how": how, "message": text})
 	s.record(note)
@@ -239,14 +248,26 @@ func (a *Agent) restored(o *outReq, m msg) {
 	a.adopt(o.proc, s)
 	s.broadcast(note, nil)
 	a.replayExtras(s) // a load's replay started the log over without them
+	if win > 0 {
+		// The windowed desk waited out the replay (restore.go): back for
+		// the rest, and answered in reattach shape — the window's head
+		// (a rebuild already sent its own), then the result.
+		s.attach(o.from)
+		if o.method == "session/load" {
+			a.sendWindow(o.from, s, win)
+		}
+	}
 	if a.peers[o.from] {
 		o.from.send(msg{"jsonrpc": rawString("2.0"), "id": o.id, "result": s.info})
 	}
 	for _, w := range waiters {
 		if a.peers[w.c] {
-			// The waiter's own _meta is not kept (waiter holds the id
-			// alone): a desk that waited for a restore gets the whole
-			// replay, as before windows.
+			if w.win > 0 {
+				s.attach(w.c)
+				a.sendWindow(w.c, s, w.win)
+				w.c.send(msg{"jsonrpc": rawString("2.0"), "id": w.id, "result": s.info})
+				continue
+			}
 			a.reattach(w.c, s, msg{"id": w.id})
 		}
 	}
@@ -255,7 +276,7 @@ func (a *Agent) restored(o *outReq, m msg) {
 // restoreFailed answers a restore's desks with the agent's error and
 // forgets the session; its log stays for another try.
 func (a *Agent) restoreFailed(s *session, c peer, deskID json.RawMessage, e msg) {
-	ws := []waiter{{c, deskID}}
+	ws := []waiter{{c, deskID, 0}}
 	if s.restoring != nil {
 		ws = append(ws, s.restoring.waiters...)
 	}

@@ -1224,7 +1224,13 @@ and a render of every item, per notification.
   folded and put above what is shown, the view restored by the distance
   from the bottom taken at the click. A gateway without windows answers
   the whole replay as before (the `_meta` is ignored, no note comes), and
-  the desk's "earlier" works as it did.
+  the desk's "earlier" works as it did. The window covers the cold path
+  too: a `session/load` for a session the gateway does not hold answers
+  with the same window once the session is restored — rebuilt from the log,
+  or reloaded by the agent, whose replay the windowed desk waits out — and
+  a desk that queued while a restore was under way is answered with its
+  own window request. An unwindowed cold load still streams the whole
+  replay (the `_meta` ignored, no note), as before.
 - Measured with the fake agent's `flood N` (N items: a streamed Markdown
   message in ten chunks, a command with output, a thought, an edit), 2000
   items (7,000 log entries, 1.4 MB), reload to the last item rendered with

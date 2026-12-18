@@ -2,6 +2,7 @@ package acpgw
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // homeServer is a gateway with the fake agent and a home, so its sessions'
@@ -295,6 +298,200 @@ func TestLogWindowOnDisk(t *testing.T) {
 	d3.init()
 	_, seen := d3.load(sid, cwd)
 	sameReplay(t, "the window after a restart", seen[:len(seen)-1], before)
+}
+
+// writeLogFixture rewrites sid's log file: the header line as the gateway
+// wrote it, then exactly the entries given — a log of what a test wants,
+// free of the prompt_done notes a promptAll would leave.
+func writeLogFixture(t *testing.T, home, sid string, entries ...msg) {
+	t.Helper()
+	path := filepath.Join(home, "logs", "fake", logFileName(sid))
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+	var out strings.Builder
+	out.WriteString(lines[0] + "\n") // the header: ids, cwd, pin, first seq
+	for _, m := range entries {
+		out.Write(m.bytes())
+		out.WriteByte('\n')
+	}
+	if err := os.WriteFile(path, []byte(out.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// planNote is the session/update carrying a plan — the newest window's
+// snapshot's head.
+func planNote(sid string) msg {
+	return notification("session/update", map[string]any{
+		"sessionId": sid,
+		"update":    map[string]any{"sessionUpdate": "plan", "entries": []any{map[string]any{"content": "the plan"}}},
+	})
+}
+
+// A cold load that asks for a window answers with the window's head — the
+// coalesced entries, the snapshot, the seq-range note — on both sub-paths,
+// and the whole saved log never arrives; an unwindowed cold load still
+// streams it. (The waiter's own window: TestColdLoadWaiterWindowed.)
+func TestColdWindowedLoad(t *testing.T) {
+	home, cwd := t.TempDir(), t.TempDir()
+	// The rebuild sub-path: a fake agent that cannot load, so the session is
+	// rebuilt from the log. The log is 50 user chunks, a plan, 50 agent
+	// chunks: a window of 10 is the last ten agent chunks coalesced, and the
+	// snapshot the plan the window does not reach.
+	g1 := newHomeServer(t, home, nil)
+	d := dial(t, g1.hs)
+	d.init()
+	sid := d.newSessionIn(cwd)
+	var entries []msg
+	for i := range 50 {
+		entries = append(entries, chunkNote(sid, "user_message_chunk", fmt.Sprintf("u%d", i)))
+	}
+	entries = append(entries, planNote(sid))
+	for i := range 50 {
+		entries = append(entries, chunkNote(sid, "agent_message_chunk", fmt.Sprintf("a%d", i)))
+	}
+	writeLogFixture(t, home, sid, entries...)
+	g1.stop()
+
+	g2 := newHomeServer(t, home, nil)
+	d2 := dial(t, g2.hs)
+	d2.init()
+	id := d2.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}},
+		map[string]any{windowMetaKey: 10})
+	g, seen := d2.until("windowed cold load answer", isResponse(id))
+	if g.Error != nil {
+		t.Fatalf("windowed cold session/load: %s", g.Error)
+	}
+	if len(seen) != 3 {
+		t.Fatalf("got %d messages, want the window + the snapshot + the note: %+v", len(seen), seen)
+	}
+	if txt := chunkText(seen[0]); txt != "agent_message_chunk:a40a41a42a43a44a45a46a47a48a49" {
+		t.Fatalf("window: %s", seen[0].Params)
+	}
+	if !strings.Contains(string(seen[1].Params), `"sessionUpdate":"plan"`) {
+		t.Fatalf("snapshot: %s", seen[1].Params)
+	}
+	if seen[2].Method != noteWindow || !strings.Contains(string(seen[2].Params), `"hasOlder":true`) {
+		t.Fatalf("seq-range note: %s", seen[2].Params)
+	}
+	g2.stop()
+
+	// The reload sub-path: an agent that loads replays its own conversation,
+	// and the windowed desk waits out the replay — the window answers when
+	// the session is back.
+	g3 := newHomeServer(t, home, map[string]string{fakeLoadEnv: "1"})
+	d3 := dial(t, g3.hs)
+	d3.init()
+	sidR := d3.newSessionIn(cwd)
+	writeLogFixture(t, home, sidR,
+		chunkNote(sidR, "user_message_chunk", "hello"),
+		chunkNote(sidR, "agent_message_chunk", "hi"))
+	g3.stop()
+	g4 := newHomeServer(t, home, map[string]string{fakeLoadEnv: "1"})
+	d4 := dial(t, g4.hs)
+	d4.init()
+	idR := d4.requestMeta("session/load", map[string]any{"sessionId": sidR, "cwd": cwd, "mcpServers": []any{}},
+		map[string]any{windowMetaKey: 5})
+	gR, seenR := d4.until("windowed reload answer", isResponse(idR))
+	if gR.Error != nil {
+		t.Fatalf("windowed reload: %s", gR.Error)
+	}
+	if len(seenR) != 3 || chunkText(seenR[0]) != "agent_message_chunk:replayed" ||
+		seenR[1].Method != noteSessionRestored || seenR[2].Method != noteWindow {
+		t.Fatalf("windowed reload: %d messages %+v", len(seenR), seenR)
+	}
+	for _, m := range seenR { // the saved log's own entries never reached the desk
+		if strings.Contains(string(m.Params), "hello") {
+			t.Fatalf("the whole log arrived: %s", m.Params)
+		}
+	}
+
+	// An unwindowed cold load still streams the whole replay. The log is
+	// rewritten first: the windowed load above logged its restored note
+	// into it (restored records the note and starts the log over).
+	g4.stop()
+	writeLogFixture(t, home, sid, entries...)
+	g5 := newHomeServer(t, home, nil)
+	d5 := dial(t, g5.hs)
+	d5.init()
+	idU := d5.request("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}})
+	n := 0
+	var order []string
+	for {
+		m := d5.next()
+		n++
+		order = append(order, fmt.Sprintf("%d:%s", n, m.Method))
+		if m.Method == "" && string(m.ID) == fmt.Sprint(idU) {
+			break
+		}
+	}
+	if n != 103 { // 101 log entries + the restored note + the answer
+		t.Fatalf("unwindowed cold load: %d messages, want 103: %v", n, order)
+	}
+}
+
+// Two desks load the same cold session at once; the second queues as a
+// waiter with its own window. When the restore completes, the waiter gets
+// the windowed answer — not the whole replay — and the asker its own.
+func TestColdLoadWaiterWindowed(t *testing.T) {
+	home, cwd := t.TempDir(), t.TempDir()
+	g1 := newHomeServer(t, home, nil)
+	d := dial(t, g1.hs)
+	d.init()
+	sid := d.newSessionIn(cwd)
+	var entries []msg
+	for i := range 50 {
+		entries = append(entries, chunkNote(sid, "user_message_chunk", fmt.Sprintf("u%d", i)))
+	}
+	for i := range 50 {
+		entries = append(entries, chunkNote(sid, "agent_message_chunk", fmt.Sprintf("a%d", i)))
+	}
+	writeLogFixture(t, home, sid, entries...)
+	g1.stop()
+
+	g2 := newHomeServer(t, home, nil)
+	d1 := dial(t, g2.hs)
+	d1.init()
+	d2 := dial(t, g2.hs)
+	d2.init()
+	// d1's cold load is under way when d2's arrives (testwait holds the
+	// order): d2 queues as a waiter with a window of its own.
+	a := g2.s.agent("fake")
+	id1 := d1.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}},
+		map[string]any{windowMetaKey: 4})
+	testwait.Until(t, "the restore to start", 5*time.Second, func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		sess := a.sessions[sid]
+		return sess != nil && sess.restoring != nil
+	})
+	id2 := d2.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}},
+		map[string]any{windowMetaKey: 6})
+	testwait.Until(t, "the second load to queue as a waiter with its window", 5*time.Second, func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		sess := a.sessions[sid]
+		return sess != nil && sess.restoring != nil && len(sess.restoring.waiters) == 1 && sess.restoring.waiters[0].win == 6
+	})
+	g1r, seen1 := d1.until("the asker's windowed answer", isResponse(id1))
+	g2r, seen2 := d2.until("the waiter's windowed answer", isResponse(id2))
+	if g1r.Error != nil || g2r.Error != nil {
+		t.Fatalf("windowed cold loads: %s / %s", g1r.Error, g2r.Error)
+	}
+	// 100 saved chunks: each desk gets its own window's head — 4 and 6
+	// chunks coalesced — then the seq-range note, not the whole log. The
+	// asker's window is cut before the restore's note is logged; the
+	// waiter's after, so the note rides in its window as the last entry.
+	if len(seen1) != 2 || chunkText(seen1[0]) != "agent_message_chunk:a46a47a48a49" || seen1[1].Method != noteWindow {
+		t.Fatalf("asker: %d messages %+v", len(seen1), seen1)
+	}
+	if len(seen2) != 3 || chunkText(seen2[0]) != "agent_message_chunk:a45a46a47a48a49" ||
+		seen2[1].Method != noteSessionRestored || seen2[2].Method != noteWindow {
+		t.Fatalf("waiter: %d messages %+v", len(seen2), seen2)
+	}
 }
 
 func TestCloseRemovesLog(t *testing.T) {
