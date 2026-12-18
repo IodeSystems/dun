@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const NEEDS_KEY = "a url change needs the key for the new url in the same edit (the saved key is not sent to a new url)";
 let calls: [string, string, any][] = [];
 let facts: any;
+let shares: any;
 vi.mock("../net", () => ({
   gwSocket: () => {
     throw new Error("no sockets here");
@@ -30,7 +31,7 @@ vi.mock("../net", () => ({
     const m = path.match(/^\/h\/([^/]+)\/(.*)$/);
     const route = m ? m[2] : path;
     if (route === "host") return json(facts);
-    if (route === "shares") return new Response("no", { status: 404 });
+    if (route === "shares") return shares ? json(shares) : new Response("no", { status: 404 });
     if (route === "models") {
       if (body.provider === "dead") return json({ ok: true, models: [], why: "status 401: bad key" });
       const all = ["gpt-4o", "gpt-4o-mini", "claude-sonnet-4"];
@@ -93,6 +94,7 @@ const edit = (name: string) => click(sec("Providers").querySelector(`[aria-label
 
 beforeEach(async () => {
   calls = [];
+  shares = null;
   forgetKnown();
   vi.restoreAllMocks();
   facts = {
@@ -188,6 +190,28 @@ describe("a provider's Edit… in its host's window", () => {
     await type(input(f, "New key"), "sk-ollama");
     await submit(f);
     expect(calls).toEqual([["POST", "/h/hz/edit-model", { provider: "ollama", model: "qwen3", key: "sk-ollama" }]]);
+  });
+
+  it("the row dun's model is on says it; the edit says once that sessions restart on the change", async () => {
+    const row = all(".hwRow", sec("Providers")).find((r) => r.textContent!.includes("openrouter"))!;
+    expect(row.textContent).toContain("openrouter · dun's model: gpt-4o · openrouter.ai");
+    await edit("openrouter");
+    const f = form("openrouter")!;
+    const notes = all(".hwNote", f).map((n) => n.textContent);
+    expect(notes).toEqual(["Saving makes it dun's model on hz. dun's sessions there restart on the change: an idle one now, a busy one when its turn ends."]);
+  });
+
+  it("a provider this host shares out: the edit names who else a new URL or key reaches", async () => {
+    act(() => root.unmount());
+    shares = { host: "hz", offers: [{ kind: "provider", name: "openrouter", hosts: ["mac"] }], received: [], uses: [] };
+    root = createRoot(el);
+    await act(async () => root.render(<HostWindow host="hz" />));
+    await flush();
+    await edit("openrouter");
+    const f = form("openrouter")!;
+    expect(f.textContent).toContain("Shared with mac: a new URL or key here is what mac uses too.");
+    await edit("ollama");
+    expect(form("ollama")!.textContent).not.toContain("Shared with");
   });
 
   it("a provider another host shares: shown, Edit… its model only, no URL or key", async () => {

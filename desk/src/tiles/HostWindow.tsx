@@ -155,9 +155,9 @@ export function HostWindow({ host }: { host: string }) {
   const phone = st.phone;
   const mine = [...sec.running, ...sec.rest];
   const names = new Map(mine.map((n) => [`${n.s.agent}/${n.s.id}`, rowName(n)]));
-  const prov = providerRows(f?.providers, sh);
-  // dun's model now (the active provider's), to start its edit from.
+  // dun's model now (the active provider's), to start its edit from, and said on that row.
   const dunNow = h.agents.find((a) => a.dun?.configured)?.dun;
+  const prov = providerRows(f?.providers, sh).map((r) => (r.edit?.active && dunNow?.model && dunNow.provider === r.edit.provider ? { ...r, what: [`dun's model: ${dunNow.model}`, r.what].filter(Boolean).join(" · ") } : r));
   const edited = () => {
     setEditing("");
     void hostFacts(host)
@@ -252,6 +252,7 @@ export function HostWindow({ host }: { host: string }) {
                     label={r.name}
                     peer={r.edit.peer}
                     keySet={r.edit.key}
+                    shared={r.edit.shared}
                     model={r.edit.active && dunNow?.provider === r.edit.provider ? dunNow.model : undefined}
                     onDone={edited}
                     onCancel={() => setEditing("")}

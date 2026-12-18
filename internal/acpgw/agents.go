@@ -448,6 +448,12 @@ func (s *Server) fillDetection(ctx context.Context, ans *agentsAnswer, inst *Ins
 			info.Title = r.Name
 		}
 		info.Label, info.Build, info.Error, info.Setup, info.Docs = r.Label, r.Build, r.Error, r.Setup, r.Docs
+		// dun's model is read per request (dunModelStatus); the note was
+		// the detection's. A model set up since (the desk's setup) drops
+		// it, so the agent shows configured without a re-detection.
+		if info.Dun != nil && info.Dun.Configured {
+			info.Setup = ""
+		}
 		info.Default = r.ID == def
 		if a := s.agent(r.ID); a != nil {
 			info.Bridges = s.bridgeStatus(a) // bridges.go

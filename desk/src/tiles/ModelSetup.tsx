@@ -16,6 +16,7 @@ import * as store from "../store";
 import { checkModel, localModels, type LocalModel } from "./hostwin";
 import { SharedModels } from "./Shares";
 import { searchModels } from "./shares";
+import "./hostwin.css";
 
 /** How many searched models are listed; the rest are counted. */
 const SHOWN = 12;

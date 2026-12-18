@@ -404,8 +404,8 @@ export interface ShareRow {
   mcp?: HostMCP;
   /** A provider a blessing means something on: Bless (blessed false) or Unbless. */
   bless?: { provider: string; blessed: boolean };
-  /** A saved provider of dun's on the host (/host lists it): Edit… its model; its URL and key too unless it is another host's (peer). key: one is saved. */
-  edit?: { provider: string; peer: boolean; key: boolean; active: boolean };
+  /** A saved provider of dun's on the host (/host lists it): Edit… its model; its URL and key too unless it is another host's (peer). key: one is saved. shared: the hosts this host shares it with (they use its URL and key). */
+  edit?: { provider: string; peer: boolean; key: boolean; active: boolean; shared?: string[] };
 }
 
 const splitID = (id: string): [string, string] => {
@@ -464,7 +464,7 @@ export function providerRows(providers: HostProvider[] | undefined, sh: Shares |
       meta: known ? ownerMeta(offer) : "",
       share: known,
       bless: providers && blessable(p) ? { provider: p.name, blessed: !!p.blessed || !!p.blessedModels?.length } : undefined,
-      edit: providers ? { provider: p.name, peer: false, key: !!p.key, active: !!p.active } : undefined,
+      edit: providers ? { provider: p.name, peer: false, key: !!p.key, active: !!p.active, shared: offer?.hosts.length ? offer.hosts : undefined } : undefined,
     });
   }
   return [...own, ...peer];
