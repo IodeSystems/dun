@@ -901,7 +901,10 @@ Two paths, one behaviour while dun runs:
   any held question (`QuestionPending`): it does not hold the upgrade. An
   interrupt cancels it (the call's result says the user interrupted it).
   Clients are told the call as `ask_user` (`askClient`, events and
-  history), so no bash row shows beside the question; a refused ask stays bash.
+  history), so no bash row shows beside the question; a refused ask stays bash,
+  live as in history: one with no one to ask, a main agent's in a session
+  with a plan (the root rule), and one whose briefing is short (2026-12-18:
+  these were told live as an ask_user that ended at once with the refusal).
   When the next engine does not ask it again (a message came first, or the
   question was not kept), the heal that answers it ("cut off by a
   restart") is told to the clients as the call's end, failed

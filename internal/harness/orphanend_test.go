@@ -102,3 +102,37 @@ func TestEndCall_Orphan(t *testing.T) {
 		t.Errorf("healed again: %+v", got)
 	}
 }
+
+// A main agent's ask refused before it reaches the person, by the root
+// rule (a session with a plan) or the briefing check, ends at once with
+// the refusal as its result, and is told to the clients as the bash call
+// it stays in history, never as an ask_user that would wait on no
+// question.
+func TestAsk_RefusedEndsAtOnce(t *testing.T) {
+	var mu sync.Mutex
+	var starts []ToolStart
+	var ends []ToolEnd
+	h, got := askHarness(t, "SQLite", func(c *Config) {
+		c.NoPlanAdvance = true
+		c.OnToolStart = func(s ToolStart) { mu.Lock(); starts = append(starts, s); mu.Unlock() }
+		c.OnToolEnd = func(e ToolEnd) { mu.Lock(); ends = append(ends, e); mu.Unlock() }
+	})
+	fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which?" --option a --option b --recommend a`}) // no briefing
+	if _, err := h.PlanImport("# Plan: cache\n\n## 1 [ ] Build the cache\ndone when: it builds\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	fileCall(t, h, "bash", map[string]any{"command": briefedAsk}) // the root rule
+	mu.Lock()
+	defer mu.Unlock()
+	if len(*got) != 0 {
+		t.Fatalf("asked %+v", *got)
+	}
+	if len(starts) != 2 || len(ends) != 2 {
+		t.Fatalf("starts %+v ends %+v", starts, ends)
+	}
+	for i, want := range []string{"needs a briefing", "not asked: this session has a plan"} {
+		if starts[i].Tool != "exec" || ends[i].Tool != "exec" || ends[i].CallID != starts[i].CallID || !ends[i].IsError || !strings.Contains(ends[i].Result, want) {
+			t.Errorf("call %d: start %+v end %+v", i, starts[i], ends[i])
+		}
+	}
+}
