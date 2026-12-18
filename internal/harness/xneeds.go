@@ -136,16 +136,32 @@ func (r *Harness) noRefs(stored, g *taskgraph.Graph) error {
 // kept unresolved (the plan file, a plan-import), off the lock and the
 // reader. A need dund refuses is taken out of its step, and the model is
 // told why.
+//
+// One resolve runs at a time. A change that comes while one runs is not
+// dropped: that resolve read the plan before it, so it goes again when it
+// ends (resolveAgain). Dropped, a need added then stayed unresolved for
+// good (TestXNeeds_EngineWaitsAndWakes, under load, i_1ma37drnx85m8yw5y8f9zr).
 func (r *Harness) resolveLater() {
 	if r.planRefs() == nil || len(planfile.Unresolved(r.currentPlan())) == 0 {
 		return
 	}
-	if !r.control.resolving.CompareAndSwap(false, true) {
-		return
+	for !r.control.resolving.CompareAndSwap(false, true) {
+		// The running one clears resolving and then reads resolveAgain:
+		// still running after this store, it sees it; ended, the CAS takes
+		// it here.
+		r.control.resolveAgain.Store(true)
+		if r.control.resolving.Load() {
+			return
+		}
 	}
 	started := r.bg.Go(func() {
 		defer RecoverSide("plan_refs")
-		defer r.control.resolving.Store(false)
+		defer func() {
+			r.control.resolving.Store(false)
+			if r.control.resolveAgain.Swap(false) {
+				r.resolveLater()
+			}
+		}()
 		if err := r.resolveNow(context.Background()); err != nil {
 			r.AsideWith("[plan] "+err.Error(), AsideOpts{Key: "plan-refs", Tag: "plan"})
 		}

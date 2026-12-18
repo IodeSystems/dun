@@ -91,7 +91,7 @@ func TestXNeeds_EngineWaitsAndWakes(t *testing.T) {
 	if _, msg := planDo(t, h, "plan.needs", map[string]any{"id": "2", "on": []string{"write-the-parser#2"}}); msg != "" {
 		t.Fatal(msg)
 	}
-	testwait.Until(t, "the need resolved", 10*time.Second, resolved)
+	testwait.Until(t, "the need resolved", 0, resolved)
 	if n := h.currentPlan().Get("2"); !slices.Equal(planfile.XNeeds(n), []string{"20261217-150405#2"}) {
 		t.Fatalf("needs: %v", planfile.XNeeds(n))
 	}
@@ -103,12 +103,12 @@ func TestXNeeds_EngineWaitsAndWakes(t *testing.T) {
 	if _, msg := planDo(t, h, "plan.needs", map[string]any{"id": "2", "on": []string{"nope#1"}}); msg != "" {
 		t.Fatal(msg)
 	}
-	testwait.Until(t, "the unknown need taken out", 10*time.Second, resolved)
+	testwait.Until(t, "the unknown need taken out", 0, resolved)
 	if n := h.currentPlan().Get("2"); !slices.Equal(planfile.XNeeds(n), []string{"20261217-150405#2"}) {
 		t.Fatalf("needs after an unknown plan: %v", planfile.XNeeds(n))
 	}
 	var said string // the aside may follow the need's removal
-	testwait.Until(t, "the unknown plan said", 10*time.Second, func() bool {
+	testwait.Until(t, "the unknown plan said", 0, func() bool {
 		said += h.liftQueued("")
 		return strings.Contains(said, `no plan "nope"`)
 	})
