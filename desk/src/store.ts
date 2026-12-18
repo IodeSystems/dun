@@ -38,7 +38,7 @@ export type Win =
   | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, the Proposals, or one plan (one window per desk)
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
-  | { id: string; kind: "tool"; host: string; agent: string; sessionId: string; cwd: string; call: string } // tools/ToolWin.tsx: one tool call of a session, whole
+  | { id: string; kind: "tool"; host: string; agent: string; sessionId: string; cwd: string; call: string; job?: { id: number; owner: string } } // tools/ToolWin.tsx: one tool call of a session, whole; or one of its background jobs (job: its id and owner, call "job:<owner>:<id>"; tools/JobView.tsx)
   | { id: string; kind: "agent"; host: string; agent: string; sessionId: string; cwd: string; child: number } // agents/ChildTile.tsx: sub-agent child of the owner session sessionId
   | { id: string; kind: "editor"; host: string; path: string; peek?: boolean } // editor/; peek: opened from the conversation, Back closes it (phone/actions.ts goBack)
   | { id: string; kind: "files"; host: string; root: string; path: string; peek?: boolean } // tiles/FilesTile.tsx; peek as above
@@ -1556,6 +1556,73 @@ export function openTool(skey: string, call: string, how: wm.How = state.phone ?
   }
   const w: Win = { id, kind: "tool", host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd, call };
   set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+}
+
+/**
+ * Opens a Background row's tool call, or background job, in the tool
+ * window (docs/desk-sections.md "Background"): its session is held,
+ * attached, so the window follows it live; the window says so while the
+ * session's log loads.
+ */
+export function openRunning(host: string, agent: string, sessionId: string, cwd: string, run: { call: string } | { job: { id: number; owner: string } }, how: wm.How = state.phone ? "tab" : "new") {
+  const skey = holdOwner(host, agent, sessionId, cwd);
+  const call = "call" in run ? run.call : `job:${run.job.owner}:${run.job.id}`;
+  const id = "tool:" + skey + ":" + call;
+  if (state.wins[id] && wm.leafOf(state.layout, id)) {
+    layout((l) => wm.activate(l, id));
+    return;
+  }
+  const w: Win = { id, kind: "tool", host, agent, sessionId, cwd, call, ...("job" in run ? { job: run.job } : {}) };
+  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+}
+
+/** The method an agent offers for a job's output or its kill (initialize's agentCapabilities._meta["dun/jobOutput"], ["dun/jobKill"]; internal/acp/jobctl.go). */
+export function jobMethodOf(host: string, agent: string, cap: "dun/jobOutput" | "dun/jobKill"): string | null {
+  const m = conns.get(connKey(host, agent))?.init?.agentCapabilities?._meta?.[cap];
+  return typeof m?.method === "string" && m.method ? m.method : null;
+}
+
+/** A background job's output so far (its log's end); null when the agent offers none or does not answer. */
+export async function jobOutput(host: string, agent: string, sessionId: string, job: { id: number; owner: string }): Promise<{ text: string; truncated: boolean; state?: string } | null> {
+  const method = jobMethodOf(host, agent, "dun/jobOutput");
+  const c = conns.get(connKey(host, agent));
+  if (!method || !c || c.state !== "open") return null;
+  try {
+    const r: any = await c.request(method, { sessionId, jobId: job.id, owner: job.owner });
+    return { text: typeof r?.text === "string" ? r.text : "", truncated: !!r?.truncated, state: typeof r?.state === "string" ? r.state : undefined };
+  } catch {
+    return null;
+  }
+}
+
+/** Kills a background job and everything it started (/jobs kill: its process group). Whether it was. */
+export async function killJob(host: string, agent: string, sessionId: string, job: { id: number; owner: string }): Promise<boolean> {
+  const method = jobMethodOf(host, agent, "dun/jobKill");
+  const c = conns.get(connKey(host, agent));
+  if (!method || !c || c.state !== "open") return false;
+  try {
+    await c.request(method, { sessionId, jobId: job.id, owner: job.owner });
+    return true;
+  } catch (e) {
+    toast(`The job was not killed: ${(e as Error).message}`);
+    return false;
+  }
+}
+
+/**
+ * Stops a dun session's engine (Stop engine): the gateway runs the host's
+ * `dun session <id> stop` (internal/acpgw/restartengine.go); the
+ * conversation is kept, and the next message starts it again. The id may
+ * be dund's own (a Background engine row the desk does not hold). The
+ * error's words, or null.
+ */
+export async function stopEngine(host: string, agent: string, sessionId: string): Promise<string | null> {
+  try {
+    await conn(host, agent).request("_dunacp/session/stop_engine", { sessionId });
+  } catch (e) {
+    return (e as Error).message || "The engine did not stop.";
+  }
+  return null;
 }
 
 /** Opens child n of the owner session s: its window, else a new one. */

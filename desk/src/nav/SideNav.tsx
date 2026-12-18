@@ -3,7 +3,7 @@
 // IntelliJ's do. At the top Waiting on you (the asks and proposals as one
 // row, then the sessions waiting on the person) and Tasks; then the
 // sessions: Pinned, Today, Earlier; under a line that drags (split.ts), docked, Scheduled,
-// Background jobs, Windows and Hosts; then the last line, today's spend,
+// Background (background/), Windows and Hosts; then the last line, today's spend,
 // Theme, Debug and Report a bug (NavEnds.tsx NavFoot). Each section's open
 // or shut is remembered (fold.ts); nothing opens by itself. One component
 // in two places: the desktop's side bar beside the tiles (hidden or shown,
@@ -23,9 +23,8 @@ import { useHostsRefresh } from "../tiles/HostWindow";
 import { MoreMenu } from "../tiles/CBar";
 import { openShareMap } from "../tiles/Shares";
 import { NoAgents } from "../agents/Agents";
-import { jobTime } from "../tiles/composer";
 import { hasUpdate } from "../updates";
-import { navModel, newSessionTarget, paceText, whenText, type NavHost, type NavJob, type NavLoop, type NavSession, type NavWin } from "./model";
+import { navModel, newSessionTarget, paceText, whenText, type NavHost, type NavLoop, type NavSession, type NavWin } from "./model";
 import { SessMenu, SessRow, StatusIcon, useUi } from "./SessRows";
 import { loadFavorites, useFavorites } from "./favorites";
 import { isOpen, toggle, useFolds, type SectionId } from "./fold";
@@ -35,6 +34,7 @@ import { NavFoot } from "./NavEnds";
 import { dundIds, sessionTree, summaryText, tasksOf, type TreeItem } from "./tree";
 import { openItem, SessTree, TreeToggle } from "./TreeRows";
 import { ProjectsView } from "../projects/ProjectsView";
+import { BackgroundSection } from "../background/Background";
 import "./nav.css";
 import { asksOfSession, asksText, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
 import "../plans/plans.css";
@@ -255,7 +255,7 @@ function Section({ id, name, count, open, act, cls, children }: { id: SectionId;
   );
 }
 
-/** The bottom: Scheduled, Background jobs, Windows (each when it has any) and Hosts, under the line that drags. */
+/** The bottom: Scheduled, Background (background/Background.tsx), Windows (each when it has any) and Hosts, under the line that drags. */
 function Docked({ m, how, done, now, sec }: { m: ReturnType<typeof navModel>; how: How; done: (f: () => void) => () => void; now: number; sec: Sec }) {
   const split = useSplit();
   const box = useRef<HTMLDivElement>(null);
@@ -302,7 +302,7 @@ function Docked({ m, how, done, now, sec }: { m: ReturnType<typeof navModel>; ho
       />
       <div ref={box} className={"navBottom" + (split === null ? "" : " sized")} style={split === null ? undefined : { flexBasis: split + "px" }}>
         {m.scheduled.length > 0 && sec("scheduled", "Scheduled", m.scheduled.length, <ul className="navList">{m.scheduled.map((r) => <LoopRow key={r.key} r={r} now={now} onOpen={r.n ? openSession(r.n) : undefined} />)}</ul>)}
-        {m.jobs.length > 0 && sec("jobs", "Background jobs", m.jobs.length, <ul className="navList">{m.jobs.map((j) => <JobRow key={j.key} j={j} now={now} onOpen={openSession(j.n)} />)}</ul>)}
+        <BackgroundSection sec={sec} how={how} done={done} sessions={m.every} />
         {m.windows.length > 0 && sec("windows", "Windows", m.windows.length, <ul className="navList">{m.windows.map((w) => <WinRow key={w.id} w={w} onOpen={done(() => store.focusWin(w.id))} />)}</ul>)}
         {sec(
           "hosts",
@@ -378,12 +378,6 @@ function LoopRow({ r, now, onOpen }: { r: NavLoop; now: number; onOpen?: () => v
   const w = whenText(r.loop, now);
   const tip = [r.loop.prompt, paceText(r.loop.every), r.loop.gate && `if \`${r.loop.gate}\` passes`, r.host].filter(Boolean).join(" · ");
   return <Row icon={<StatusIcon activity="scheduled" />} text={r.name} meta={w} tip={tip} onClick={onOpen} label={`${r.name}: ${w}`} />;
-}
-
-function JobRow({ j, now, onOpen }: { j: NavJob; now: number; onOpen: () => void }) {
-  const who = j.job.owner === "main" ? j.n.folder : j.job.owner;
-  const t = jobTime(j.job, now);
-  return <Row icon={<StatusIcon activity="working" />} text={j.job.cmd} meta={[who, t].filter(Boolean).join(" · ")} tip={`${j.job.cmd} · ${j.n.title}${j.job.step ? " · " + j.job.step : ""}`} onClick={onOpen} />;
 }
 
 /** A window: its kind's icon, its title (its path in the tooltip), its host. */

@@ -1,0 +1,9 @@
+/* The Background section (Background.tsx): rows as the side bar's, their
+   actions on hover or focus, at the right edge, as a session row's. */
+.bgItem { position: relative; }
+.bgItem:hover .navActs, .bgItem:focus-within .navActs { display: inline-flex; }
+.bgItem:hover .navM, .bgItem:focus-within .navM { visibility: hidden; }
+.bgItem.gone .navT { color: var(--muted); }
+.bgGroup { list-style: none; }
+.bgStep { width: auto; padding: 0 5px; font-size: var(--fs-xs); }
+.bgItem .navAsk { padding-left: 26px; }

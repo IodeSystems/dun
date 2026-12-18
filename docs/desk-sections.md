@@ -37,3 +37,30 @@ the status and time. It can be ended there: **End call** for a tool call,
 **Kill** for a background job (the process group, as /jobs kill), **Stop
 engine** for an agent (dund stop). Long-running tool calls are in Background
 while they run, not only in their session's log.
+
+## Background as built (2026-12-17)
+
+docs/dun-acp.md "The Background section" has the routes, the rows and the
+window. What differs from the design above:
+
+- **Grouped by kind** (Agents, Commands, Tool calls), not by owner: the
+  kind is what decides how a row ends (Stop engine, Kill, End call) and
+  what "long" means for it; the owner is on every row and one click away.
+- **Where it shows**: in the side bar's bottom, where Background jobs was,
+  not yet at the top with Waiting on you.
+- **Stop engine is on the row**, asked there, not in the agent's session
+  window: opening an agent opens its session as any row does.
+- **Jobs and long calls are the held sessions'**: those whose agent runs
+  under the host's gateway (a `dun acp` it started). An engine dund runs
+  for another client (an editor's, the TUI's) is listed as an engine, its
+  jobs and calls not.
+- **A sub-agent's job is not killed from Background**: Kill is offered for
+  the session's own jobs; a child's is ended in the child.
+- **Plan step**: a row that works a step links to its plan when the desk
+  has that plan (`/plans`), else names the step in its tooltip only.
+- **Pins** are generic (`desk/src/pinned.ts`: a section's id and its item
+  key) and kept by the gateway per person; Background is the first user.
+  A pinned row that ended stays, dimmed, until unpinned.
+- Not built: a row as one thing across sections (a job's watch, its
+  reference), and the phone's own Background list (the drawer has the
+  side bar's).

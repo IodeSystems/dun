@@ -1,0 +1,201 @@
+// @vitest-environment happy-dom
+// The side bar's Background section (background/; docs/desk-sections.md
+// "Background"): every host's running agents, commands and long tool
+// calls, grouped by kind, each with its owner and running time; a row
+// opens in the tool window (a job: its output, Kill; a call: End call) or
+// as its session; an engine is stopped from its row, asked first; a pin
+// keeps a row on top and is kept by the gateway (pinned.ts).
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { applyUpdate, newSession, type Session } from "../session";
+import * as store from "../store";
+import * as wm from "../wm";
+import { SideNav } from "../nav/SideNav";
+import { resetFolds } from "../nav/fold";
+import { setSplit } from "../nav/split";
+import { setFavoritesForTest } from "../nav/favorites";
+import { ToolWin } from "../tools/ToolWin";
+import { loadPinned, pinnedFirst, pinnedNow, setPinnedForTest } from "../pinned";
+import { allItems, pinKey, resetBackgroundForTest, runningFor, toItem, type BgItem } from "./background";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const now = Date.now();
+const ago = (s: number) => new Date(now - s * 1000).toISOString();
+const rows = [
+  { kind: "engine", key: "engine:dun:eng-1", agent: "dun", sessionId: "eng-1", cwd: "/w/api", title: "fix the build", owner: "api", state: "busy", started: ago(300), dund: true },
+  { kind: "job", key: "job:fake:s1:main:3", agent: "fake", sessionId: "s1", cwd: "/w/dun", title: "go test ./...", owner: "dun", started: ago(41), job: { id: 3, owner: "main" } },
+  { kind: "call", key: "call:fake:s1:c1", agent: "fake", sessionId: "s1", cwd: "/w/dun", title: "make e2e", owner: "dun", started: ago(95), call: { id: "c1", name: "bash", kind: "execute", args: "make e2e" } },
+];
+
+// The gateway: /h/box/background lists rows; /pinned is kept here, as the gateway's file is.
+let kept = '{"pinned":[]}';
+let puts: string[] = [];
+globalThis.fetch = (async (u: string, init?: RequestInit) => {
+  const p = new URL(u, "http://x").pathname;
+  if (p === "/h/box/background") return new Response(JSON.stringify({ host: "box", items: rows }), { headers: { "Content-Type": "application/json" } });
+  if (p === "/pinned") {
+    if (init?.method === "PUT") {
+      kept = String(init.body);
+      puts.push(kept);
+    }
+    return new Response(kept, { headers: { "Content-Type": "application/json" } });
+  }
+  return new Response("", { status: 404 });
+}) as any;
+
+let host: HTMLDivElement;
+let root: Root;
+let reqs: [string, string, any][];
+
+const fakeConn = (agent: string) =>
+  store.setConnForTest("box", agent, {
+    state: "open",
+    init: { agentCapabilities: { _meta: { "dun/jobKill": { method: "_dun/job/kill" }, "dun/jobOutput": { method: "_dun/job/output" }, "dun/toolEnd": { method: "_dun/tool/end" } } } },
+    request: async (m: string, p: any) => {
+      reqs.push([agent, m, p]);
+      if (m === "_dun/job/output") return { text: "ok  pkg/a\nok  pkg/b\n", truncated: false, state: "running" };
+      return {};
+    },
+    notify: () => {},
+  } as any);
+
+function desk(): Session {
+  let s: Session = { ...newSession("s1", "fake", "/w/dun", "box"), jobs: [{ id: 3, cmd: "go test ./...", state: "running", started: ago(41), owner: "main" }] };
+  s = { ...applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: "c1", title: "make e2e", name: "bash", kind: "execute", status: "in_progress", rawInput: { command: "make e2e" } }), working: true };
+  store.set({ host: "box", hosts: [{ name: "box", self: true, reachable: true, agents: [{ name: "fake", running: true }] }], conns: { "box/fake": "open" }, sessions: { [s.key]: s }, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
+  return s;
+}
+
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await act(async () => await Promise.resolve());
+};
+const sec = () => host.querySelector<HTMLElement>('[data-sec="jobs"]')!;
+const rowOf = (kind: string) => sec().querySelector<HTMLElement>(`[data-bg="${kind}"]`)!;
+const btn = (el: ParentNode, text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent === text || b.getAttribute("aria-label") === text);
+
+beforeEach(() => {
+  reqs = [];
+  puts = [];
+  kept = '{"pinned":[]}';
+  resetFolds();
+  setSplit(null);
+  setFavoritesForTest([]);
+  setPinnedForTest([]);
+  resetBackgroundForTest();
+  fakeConn("fake");
+  fakeConn("dun");
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  store.setConnForTest("box", "fake", null);
+  store.setConnForTest("box", "dun", null);
+});
+
+describe("the data", () => {
+  it("reads a host's rows, oldest first; a gateway with no /background gives the held sessions' jobs", () => {
+    const items = rows.map((r) => toItem("box", r)!);
+    expect(items.every(Boolean)).toBe(true);
+    expect(toItem("box", { kind: "nope", key: "x", agent: "a", sessionId: "s" })).toBeNull();
+    expect(allItems(["box"], {}, { box: items }).map((i) => i.kind)).toEqual(["engine", "call", "job"]);
+    const s = desk();
+    expect(allItems(["box"], { [s.key]: s }, { box: null }).map((i) => [i.key, i.title])).toEqual([["job:fake:s1:main:3", "go test ./..."]]);
+    expect(runningFor({ started: ago(41) } as BgItem, now)).toBe("41s");
+    expect(runningFor({ started: ago(3 * 3600 + 120) } as BgItem, now)).toBe("3h 2m");
+  });
+
+  it("puts the pinned first, in the order pinned", () => {
+    const items = rows.map((r) => toItem("box", r)!);
+    const pins = [{ section: "background", key: pinKey(items[2]) }, { section: "background", key: pinKey(items[0]) }];
+    expect(pinnedFirst(items, pinKey, pins).map((i) => i.kind)).toEqual(["call", "engine", "job"]);
+  });
+});
+
+describe("the section", () => {
+  it("lists every kind under its group, each with what, its owner and for how long", async () => {
+    desk();
+    act(() => root.render(<SideNav variant="rail" />));
+    await flush();
+    expect(sec().querySelector(".navSecBtn > span[id]")!.textContent).toBe("Background");
+    expect(sec().querySelector(".navSecCount")!.textContent).toBe("3");
+    expect([...sec().querySelectorAll(".navSubHead")].map((e) => e.textContent)).toEqual(["Agents", "Commands", "Tool calls"]);
+    expect(rowOf("job").querySelector(".navT")!.textContent).toBe("go test ./...");
+    expect(rowOf("job").querySelector(".navM")!.textContent).toMatch(/^dun · 4\ds$/);
+    expect(rowOf("engine").querySelector(".navM")!.textContent).toBe("api · 5m");
+  });
+
+  it("opens a job in the tool window: its command, its output, and Kill sent for the job", async () => {
+    const s = desk();
+    act(() => root.render(<SideNav variant="rail" />));
+    await flush();
+    act(() => rowOf("job").querySelector<HTMLButtonElement>(".navB")!.click());
+    const id = "tool:" + s.key + ":job:main:3";
+    const w = store.get().wins[id];
+    expect(w).toMatchObject({ kind: "tool", host: "box", agent: "fake", sessionId: "s1", job: { id: 3, owner: "main" } });
+    expect(wm.leafOf(store.get().layout, id)).toBeTruthy();
+    act(() => root.render(<ToolWin win={w as Extract<store.Win, { kind: "tool" }>} />));
+    await flush();
+    expect(host.querySelector(".twTitle")!.textContent).toBe("go test ./...");
+    expect(host.querySelector(".twOut")!.textContent).toBe("ok  pkg/a\nok  pkg/b");
+    expect(reqs).toContainEqual(["fake", "_dun/job/output", { sessionId: "s1", jobId: 3, owner: "main" }]);
+    await act(async () => btn(host, "Kill")!.click());
+    expect(reqs).toContainEqual(["fake", "_dun/job/kill", { sessionId: "s1", jobId: 3, owner: "main" }]);
+  });
+
+  it("opens a long tool call in the tool window, with End call", async () => {
+    const s = desk();
+    act(() => root.render(<SideNav variant="rail" />));
+    await flush();
+    act(() => rowOf("call").querySelector<HTMLButtonElement>(".navB")!.click());
+    const w = store.get().wins["tool:" + s.key + ":c1"] as Extract<store.Win, { kind: "tool" }>;
+    expect(w).toMatchObject({ kind: "tool", call: "c1" });
+    expect(w.job).toBeUndefined();
+    act(() => root.render(<ToolWin win={w} />));
+    await act(async () => btn(host, "End call")!.click());
+    expect(reqs).toContainEqual(["fake", "_dun/tool/end", { sessionId: "s1", toolCallId: "c1", reason: "" }]);
+  });
+
+  it("stops an engine from its row, asked first: Cancel on the left, Stop engine on the right", async () => {
+    desk();
+    act(() => root.render(<SideNav variant="rail" />));
+    await flush();
+    act(() => btn(rowOf("engine"), "Stop engine: fix the build")!.click());
+    const ask = rowOf("engine").querySelector(".navAsk")!;
+    const [cancel, stop] = [...ask.querySelectorAll("button")];
+    expect([cancel.textContent, stop.textContent]).toEqual(["Cancel", "Stop engine"]);
+    expect(reqs.filter((r) => r[1].includes("stop_engine"))).toEqual([]);
+    await act(async () => stop.click());
+    expect(reqs).toContainEqual(["dun", "_dunacp/session/stop_engine", { sessionId: "eng-1" }]);
+    expect(rowOf("engine").querySelector(".navAsk")).toBeNull();
+  });
+
+  it("opens a row's owner session from its row", async () => {
+    const s = desk();
+    act(() => root.render(<SideNav variant="rail" />));
+    await flush();
+    act(() => btn(rowOf("job"), "Open dun")!.click());
+    expect(Object.values(store.get().wins).some((w) => w.kind === "session" && w.sessionId === s.id)).toBe(true);
+  });
+
+  it("keeps a pinned row on top, the pin put to the gateway and read back after a reload", async () => {
+    desk();
+    act(() => root.render(<SideNav variant="rail" />));
+    await flush();
+    await act(async () => btn(rowOf("job"), "Pin go test ./...")!.click());
+    await flush();
+    expect(puts).toHaveLength(1);
+    expect(JSON.parse(puts[0]).pinned).toMatchObject([{ section: "background", key: "box|job:fake:s1:main:3", host: "box", title: "go test ./..." }]);
+    expect(sec().querySelector(".bgList > .bgItem")!.getAttribute("data-bg")).toBe("job"); // on top, above the groups
+    // A reload: nothing in memory, the gateway's list read again.
+    setPinnedForTest([]);
+    await act(async () => void (await loadPinned()));
+    expect(pinnedNow().map((p) => p.key)).toEqual(["box|job:fake:s1:main:3"]);
+    expect(sec().querySelector(".bgList > .bgItem.pinned")!.getAttribute("data-bg")).toBe("job");
+  });
+});

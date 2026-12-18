@@ -1160,6 +1160,17 @@ whole list:
 - Other keys of `_meta.dun` on other updates are not part of it: a client
   reads `jobs` when it is there and keeps its list otherwise. An editor
   that does not know the key ignores it. Code: `internal/acp/jobs.go`.
+- **A job's output and Kill** (the desk's Background section): `_dun/job/output
+  {sessionId, jobId, owner?}` → `{text, bytes, truncated, state, cmd}`,
+  the end of the job's log (64 KB at most, from a line's start when cut),
+  read by the bridge from the path the engine named; `owner` is the row's
+  (`main`, the default, or `child N`). `_dun/job/kill {sessionId, jobId}`
+  → `{killed: true, message}`: the engine's `/jobs kill <n>` (the job's
+  process group: SIGTERM, SIGKILL after the grace), its words the
+  message; refused without asking the engine for a job that is unknown,
+  not running, or a child's (ended in the child). Offered in initialize's
+  `agentCapabilities._meta["dun/jobOutput"]` and `["dun/jobKill"]`
+  (`{"method": …}`). Code: `internal/acp/jobctl.go`.
 
 ## What the editor offers (`/acp`)
 
