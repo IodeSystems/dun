@@ -9,6 +9,11 @@
 // URL's key in the same edit when a key is saved: the gateway says so,
 // and that is said plainly here, the key asked for. A provider another
 // host shares (peer) takes a model only: its URL and key are its owner's.
+// One this host shares out is this host's to edit, and the hosts it
+// reaches are named, since a new URL or key is theirs too (decisions.md
+// "A shared provider's URL and key are never written from the desk").
+// dund restarts an idle engine when config.json changes (docs/
+// sessions-and-dund.md "Config edits"): the form says so once.
 
 import { useState } from "react";
 import { editModel, searchModels } from "./shares";
@@ -22,6 +27,7 @@ export function ModelEdit({
   label,
   peer,
   keySet,
+  shared,
   model: start,
   onDone,
   onCancel,
@@ -33,6 +39,8 @@ export function ModelEdit({
   label: string;
   peer: boolean;
   keySet: boolean;
+  /** The hosts this host shares it with: they use its URL and key too. */
+  shared?: string[];
   /** Its model now, when dun's model is on it. */
   model?: string;
   onDone: () => void;
@@ -124,6 +132,12 @@ export function ModelEdit({
           </button>
         </span>
         {peer && <p className="hwNote">Its URL and key are its owner's: only the model is chosen here.</p>}
+        {!peer && shared?.length ? (
+          <p className="hwNote">
+            Shared with {shared.join(", ")}: a new URL or key here is what {shared.length === 1 ? shared[0] : "they"} use{shared.length === 1 ? "s" : ""} too.
+          </p>
+        ) : null}
+        <p className="hwNote">Saving makes it dun's model on {host}. dun's sessions there restart on the change: an idle one now, a busy one when its turn ends.</p>
         {err && (
           <p className="hostErr small" role="alert">
             {err}
