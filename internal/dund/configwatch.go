@@ -22,7 +22,8 @@ import (
 // "Config edits"). An engine reads its config once, at start: dund watches
 // the files it reads there and, when one changes, restarts each idle
 // engine on its conversation, as restart_engine does (moveEngine). A busy
-// one is marked and restarts when it next goes idle: a turn is never cut.
+// one is marked and restarts when it next goes idle: a turn is never cut,
+// and a question open to the person is busy (configIdle).
 //
 // What is watched:
 //   - <home>/config.json and <home>/global-model.json: every engine.
@@ -319,7 +320,7 @@ func (w *configWatch) bad(err error, sessions []*session) {
 			continue
 		}
 		ses.actMu.Lock()
-		ses.cfgWait, ses.cfgWhy = false, ""
+		ses.cfgWait, ses.cfgWhy, ses.cfgAsking = false, "", false
 		ses.actMu.Unlock()
 		ses.log.Append(proto.NewEvent(&proto.ConfigReload{Error: msg}))
 	}
@@ -439,7 +440,8 @@ func parseFiles(dir string, names []string) (string, error) {
 }
 
 // configChanged marks the engine to restart on a config change (why), and
-// restarts it now when it is idle (tryConfig); else it is said to wait.
+// restarts it now when it is idle (tryConfig); else it is said to wait,
+// and for what when it is a question to the person.
 func (s *session) configChanged(why string) {
 	s.actMu.Lock()
 	s.cfgWait, s.cfgWhy = true, why
@@ -447,33 +449,52 @@ func (s *session) configChanged(why string) {
 	if s.tryConfig() {
 		return
 	}
-	s.log.Append(proto.NewEvent(&proto.ConfigReload{Waiting: true}))
+	proposal := s.proposalOpen()
+	s.actMu.Lock()
+	asking := s.asking
+	s.cfgAsking = asking // checkConfig says it again when this changes
+	s.actMu.Unlock()
+	s.log.Append(proto.NewEvent(&proto.ConfigReload{Waiting: true, Asking: asking || proposal}))
 }
 
-// configIdle: nothing in the engine is cut by a restart now. A question
-// open in a replayable call (ask_user: the engine keeps it in
-// <session>.pending.json) is not cut: the stop suspends it and the new
-// engine asks it again with the same ask id, as restart_engine does; any
-// other question (a mount question, an older engine's) waits. A turn,
-// jobs or sub-agents running wait. Called with actMu held; pending is
-// whether the engine keeps its question (questionPending, read outside
-// the lock).
-func (s *session) configIdle(pending bool) bool {
-	if len(s.jobs) > 0 || len(s.agents) > 0 {
+// configIdle: nothing in the engine is cut by a restart now, and nothing
+// waits on the person. A turn, jobs or sub-agents running wait, and so
+// does any question open to the person (Carl 2026-12-18: "It seems like
+// wait idle interrupts asks?"): an ask_user or dunctl ask, a file-access
+// or mount question. Before, a question the engine keeps (replayable:
+// <session>.pending.json) was taken as idle, the stop suspending it and
+// the new engine asking it again; the person saw the question they were
+// answering go and come back, or go. A proposal the person has not
+// answered waits too (proposalOpen, read outside the lock). Called with
+// actMu held.
+func (s *session) configIdle(proposal bool) bool {
+	if len(s.jobs) > 0 || len(s.agents) > 0 || s.asking || proposal {
 		return false
-	}
-	if s.asking {
-		return s.ask != nil && pending
 	}
 	return !s.inTurn
 }
 
-// cfgDue: the engine is marked and may be idle for it (configIdle, a
-// question taken as kept). An engine that is to move anyway (stale: an
+// proposalOpen: a proposal of this session waits on the person's answer
+// (plansvc: an approve ask with artifacts). The gateway asks it of every
+// ACP client as a request on the session (acpgw proposalperm.go).
+func (s *session) proposalOpen() bool {
+	if s.svc == nil || s.svc.asks == nil {
+		return false
+	}
+	for _, r := range s.svc.asks.All() {
+		if r.Session == s.id && r.Kind == proto.AskApprove && len(r.Artifacts) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// cfgDue: the engine is marked and may be idle for it (configIdle, no
+// proposal taken as open). An engine that is to move anyway (stale: an
 // adopted one) is left to that move, which starts it on the config as it
 // is now. Called with actMu held.
 func (s *session) cfgDue() bool {
-	return s.cfgWait && !s.moving && s.stale == "" && s.configIdle(true)
+	return s.cfgWait && !s.moving && s.stale == "" && s.configIdle(false)
 }
 
 // checkConfig is the event reader's look, after each event as checkStale
@@ -482,7 +503,17 @@ func (s *session) cfgDue() bool {
 func (s *session) checkConfig() {
 	s.actMu.Lock()
 	due := s.cfgDue()
+	// Still waiting, now on a question or no longer: said again, so the
+	// line names what it waits on.
+	resay := s.cfgWait && !due && !s.moving && s.asking != s.cfgAsking
+	if resay {
+		s.cfgAsking = s.asking
+	}
+	asking := s.asking
 	s.actMu.Unlock()
+	if resay { // here, before any restart a later event starts: in order
+		s.log.Append(proto.NewEvent(&proto.ConfigReload{Waiting: true, Asking: asking}))
+	}
 	if due {
 		go s.tryConfig()
 	}
@@ -492,17 +523,17 @@ func (s *session) checkConfig() {
 // and reports whether it did.
 func (s *session) tryConfig() bool {
 	s.actMu.Lock()
-	due, asking := s.cfgDue(), s.asking
+	due := s.cfgDue()
 	s.actMu.Unlock()
 	if !due || !s.loaded() {
 		return false
 	}
-	pending := asking && questionPending(s.workspace, s.id)
+	proposal := s.proposalOpen()
 	s.actMu.Lock()
-	now := s.cfgDue() && s.configIdle(pending)
+	now := s.cfgDue() && s.configIdle(proposal)
 	why := s.cfgWhy
 	if now {
-		s.moving, s.cfgWait, s.cfgWhy = true, false, ""
+		s.moving, s.cfgWait, s.cfgWhy, s.cfgAsking = true, false, "", false
 	}
 	s.actMu.Unlock()
 	if now {
@@ -532,7 +563,7 @@ func (s *session) configRestart(why string) {
 func (s *session) configStarted() {
 	s.actMu.Lock()
 	was := s.cfgWait
-	s.cfgWait, s.cfgWhy = false, ""
+	s.cfgWait, s.cfgWhy, s.cfgAsking = false, "", false
 	s.actMu.Unlock()
 	if was {
 		s.log.Append(proto.NewEvent(&proto.ConfigReload{}))

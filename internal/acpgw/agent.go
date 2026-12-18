@@ -83,6 +83,10 @@ type Agent struct {
 	// sideKick says session sid's side bar row changed (sidebar.go); nil:
 	// nothing listens. It takes no agent's lock.
 	sideKick func(sid string)
+	// asked is told a question to the person closed (settle): a session
+	// it held may move to the agent's new build now (bridges.go). Called
+	// with a.mu held; nil: nothing.
+	asked func()
 	// askKick says a question now waits on the person (push.go); nil:
 	// nothing listens. It takes no agent's lock.
 	askKick func()

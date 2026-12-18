@@ -22,6 +22,14 @@ describe("config edits", () => {
     expect(cfgReloadStatus(s)).toBe("config changed · restarts when idle");
   });
 
+  it("says a session a question holds restarts after the answer (Carl 2026-12-18)", () => {
+    let s = applyUpdate(newSession("s1", "dun", "/w"), cfg({ waiting: true, asking: true }));
+    expect(cfgReloadStatus(s)).toBe("config changed · restarts after your answer");
+    s = applyUpdate(s, cfg({ restarted: true }));
+    expect(cfgReloadStatus(s)).toBeUndefined();
+    expect(s.items).toEqual([{ kind: "note", text: "Restarted on the config change." }]);
+  });
+
   it("says a file that does not parse, until dund says it is fixed", () => {
     let s = applyUpdate(newSession("s1", "dun", "/w"), cfg({ waiting: true }));
     const error = "/h/config.json does not parse: invalid character '}'; sessions keep their config";

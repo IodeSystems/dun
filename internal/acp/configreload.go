@@ -12,7 +12,9 @@ import (
 // "Config edits") over ACP: a session_info_update whose _meta carries it
 // under configKey, which a client that does not know the key ignores. The
 // desk shows waiting as a quiet line ("config changed · restarts when
-// idle"), error as one too, and a restart as a line in the conversation.
+// idle", or "· restarts after your answer" when a question to the person
+// holds it: asking), error as one too, and a restart as a line in the
+// conversation.
 
 // configKey is the _meta key of a session_info_update that carries it.
 const configKey = "dun/config"
@@ -21,6 +23,7 @@ const configKey = "dun/config"
 // (the last state) is history, which the editor has or does not.
 type configMeta struct {
 	Waiting   bool   `json:"waiting,omitempty"`
+	Asking    bool   `json:"asking,omitempty"` // it waits on the person's answer
 	Restarted bool   `json:"restarted,omitempty"`
 	Error     string `json:"error,omitempty"`
 }
@@ -30,7 +33,7 @@ type configMeta struct {
 // state is held (not a restart: that is news only live) and sent with the
 // first prompt (heldConfig), as the phases are.
 func (s *session) onConfigReload(p *proto.ConfigReload, snap bool) {
-	m := configMeta{Waiting: p.Waiting, Restarted: p.Restarted && !snap, Error: p.Error}
+	m := configMeta{Waiting: p.Waiting, Asking: p.Asking, Restarted: p.Restarted && !snap, Error: p.Error}
 	s.mu.Lock()
 	if !s.cfgLive {
 		m.Restarted = false
