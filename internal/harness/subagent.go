@@ -87,6 +87,11 @@ type subAgent struct {
 	// step is the plan step it works (agents.go), "" for none;
 	// reply its last run's whole final message (the step's report). Under mu.
 	step string
+	// discuss is the step whose item it discusses with the person
+	// (discuss.go), "" none; discussEnd: the person answered it, and its
+	// next settle reports to the parent and dismisses it. Under mu.
+	discuss    string
+	discussEnd bool
 	// noted: the dispatch is on record (stepSpawn.noted); nil, no wait.
 	noted chan struct{}
 	reply string
@@ -369,6 +374,16 @@ func (s *subAgent) settleReporting(state agentState) {
 	s.settleThen(state, func() {
 		if s.hb != nil {
 			s.hb.Spoke()
+		}
+		// A discussion (discuss.go) talks with the person: its parent hears
+		// only its report once the person answered the item, then it ends.
+		if step, end := s.discussState(); step != "" {
+			if end {
+				s.parent.notifyChildEnded(s.num, s.discussReport(step))
+				done := s.waitCh()
+				go func() { <-done; s.quit() }()
+			}
+			return
 		}
 		if s.step != "" {
 			s.childDone(s.step) // recorded, joined under conduct, then the report (conduct.go)
@@ -999,7 +1014,8 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	if run.step != nil {
 		budget = run.step.budget
 	}
-	sa := &subAgent{budget: budget, step: stepOf(run), noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
+	discuss, _ := ctx.Value(discussKey{}).(string)
+	sa := &subAgent{budget: budget, step: stepOf(run), discuss: discuss, noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
 
 	// Start on a background context: a child outlives the TURN that spawned it
 	// (that is the whole point of an async spawn), so tying it to the caller's
@@ -1484,7 +1500,7 @@ func (h *Harness) restoreAgents() (resumed []*subAgent, cut map[int]bool) {
 		sa := &subAgent{
 			num: num, parent: h, state: agentStopped, restore: path,
 			prompt: rec.Prompt, iso: loadIsolation(path), tier: rec.Tier, model: rec.Model, provider: rec.Provider, effort: loadedEffort(rec.Effort), data: llm.DataPolicy(rec.Data),
-			callID: rec.CallID, cleared: rec.Cleared, stopWhy: rec.Stop,
+			callID: rec.CallID, cleared: rec.Cleared, stopWhy: rec.Stop, discuss: rec.Discuss, discussEnd: rec.DiscussEnd,
 		}
 		if sa.prompt == "" {
 			sa.prompt = firstUserEntry(path)
@@ -1555,6 +1571,11 @@ type agentRecord struct {
 	// budget); "" a run its parent's end cut, or a record from before stop
 	// reasons. A restart of its parent restarts the cut ones (restoreAgents).
 	Stop string `json:"stop,omitempty"`
+	// Discuss is the step whose item it discusses (discuss.go), and
+	// DiscussEnd that the person answered it: a restart keeps one
+	// discussion per item.
+	Discuss    string `json:"discuss,omitempty"`
+	DiscussEnd bool   `json:"discuss_end,omitempty"`
 }
 
 func agentFile(sessionFile string) string {
@@ -1569,7 +1590,8 @@ func agentFile(sessionFile string) string {
 // a child that was running then must resume as one that was.
 func (s *subAgent) saveState() {
 	s.mu.Lock()
-	rec, closed := agentRecord{State: string(s.state), Model: s.model, Provider: s.provider, Tier: s.tier, Effort: s.effort, Data: string(s.data), Prompt: s.prompt, CallID: s.callID, Cleared: s.cleared, Stop: s.stopWhy}, s.closed
+	rec, closed := agentRecord{State: string(s.state), Model: s.model, Provider: s.provider, Tier: s.tier, Effort: s.effort, Data: string(s.data), Prompt: s.prompt, CallID: s.callID, Cleared: s.cleared, Stop: s.stopWhy,
+		Discuss: s.discuss, DiscussEnd: s.discussEnd}, s.closed
 	path := s.restore
 	if s.h != nil {
 		path = s.h.cfg.SessionFile

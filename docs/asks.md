@@ -416,3 +416,53 @@ i_1ma2d6vx02k9x9r6bpbja4).**
    follows Next, Later and an item resolved: `store.queueShows`), an ask in
    full, a plan open, as a session's row already was by its window
    (`nav/SideNav.tsx` `inHand`).
+
+## One discussion per item (Carl 2026-12-18)
+
+Carl: "the discussion of the proposal/ask should be a new subagent under
+the originating session. I have a STACK of proposals from a main agent,
+and want to have micro discussions with each proposal individually." An
+ask step's item is its owner's chat, a sub-agent already. A proposal a
+main agent made itself (`dunctl propose`, a session with no plan of work)
+or a kept ask of its own plan had the main session as its owner: every
+such item was discussed in the one main chat.
+
+- **Discuss starts one sub-agent for the item.** In the queue, such an
+  item's pane is its discussion: with none yet, a box ("Ask about this
+  item") and Discuss on its right; either starts it, the words typed
+  going to it as its first message. The desk asks the session's engine
+  (`_dun/discuss`, docs/acp.md; harness `discuss.go`): the engine starts a
+  sub-agent of the session (its model, limits and tree, as any sub-agent),
+  so it is that session's sub-agent everywhere: its row in the side bar's
+  tree, Background while it works, its own window (`<session>.<n>`).
+- **One per item, found again.** It is keyed by the item's step, kept in
+  the sub-agent's record (`agent.json` `discuss`), so a second Discuss,
+  the item opened again, a reload of the desk or a restart of the engine
+  finds the same one. A stack of N proposals has up to N discussions,
+  each only its item's.
+- **Its brief is the item.** The step's section as the plan has it (the
+  artifacts with their links and versions or texts, use, why, tl;dr,
+  risks), the proposal's id, the plan's goal; and what to do: answer the
+  person's questions about this item alone, research first, revise on
+  request, never approve or say it is approved.
+- **The pane shows its chat**, "Discussing with sub-agent N" above it,
+  not the main chat. Its parent hears nothing while it talks: a
+  discussion's run ends without a report (`settleReporting`).
+- **Revising.** A sub-agent cannot propose (the protected step is the
+  person's approval, and the proposal is its parent's). The smallest
+  honest path: a discussion's `dunctl propose` is checked as a proposal
+  is and sent to its parent as a notice with the exact `dunctl propose`
+  command; nothing is kept with the host, and the parent proposes it as a
+  new item if it agrees. The item discussed stays until the person
+  answers it (an agent cannot withdraw a proposal: `proposalGuard`), so a
+  revision is a new item beside the old; the person rejects the old one.
+- **The answer ends it.** Approve, Reject (and a kept ask's answer) stay
+  on the card and work while the discussion runs. dund's `plan-answer`
+  reaching the engine tells the discussion what the person decided; its
+  reply is its report to the parent ("agent #N's discussion of your step
+  S with the person ended … report: …"), and it is dismissed. That report
+  and a revision are all the main chat gets.
+- **Not changed.** An ask step's owner is still its item's discussion; a
+  live ask (its question holds its session's turn, and a message there
+  answers it) and a stale item keep their paths; an agent that does not
+  offer `dun/discuss` (not dun's) shows its own chat, as before.

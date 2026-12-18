@@ -167,6 +167,10 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .session > .waitLink { align-self: flex-end; margin: var(--sp-1) var(--sp-2) 0; }
 .waitDot { width: 7px; height: 7px; border-radius: 50%; background: var(--wait); }
 .plQState { margin: 0; font-size: var(--fs-sm); color: var(--wait); }
+/* The item's discussion (QueueView Discussion): its sub-agent named, quiet; with none yet, a box and Discuss on its right. */
+.plQDisc { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.chatWait:has(.plQAsk) { display: flex; align-items: flex-end; gap: var(--sp-2); }
+.plQAsk { flex: 1; min-width: 0; font: inherit; resize: vertical; }
 .plBrief { max-width: var(--measure); }
 .plBriefT { margin: 0 0 var(--sp-2); font-size: var(--fs-body); }
 .plBriefOpts { list-style: none; margin: 0 0 var(--sp-2); padding: 0; }

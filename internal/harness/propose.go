@@ -26,7 +26,8 @@ import (
 // message can be imitated, dund's record cannot be written from here.
 //
 // A sub-agent cannot propose: what it would propose goes in its report,
-// and its parent proposes it.
+// and its parent proposes it. A discussion's propose (discuss.go) is its
+// revision, sent to its parent to propose; nothing is kept.
 
 // ProposalLink is a PeerLink that answers for a proposal's status from
 // dund's record (cmd/dun's peerLink).
@@ -153,6 +154,15 @@ func (h *Harness) proposeHandler(srv *ctl.Server) {
 			}
 			b, _ := json.Marshal(map[string]any{"id": st.ID, "status": st.Status, "uncovered": st.Uncovered})
 			return text(string(b) + "\n" + plansvc.StatusText(st)), nil
+		}
+		if ch.isChild() && ch.self != nil {
+			if step, _ := ch.self.discussState(); step != "" { // a discussion's revision goes to its parent (discuss.go)
+				out, err := ch.reviseToParent(plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks})
+				if err != nil {
+					return nil, err
+				}
+				return text(out), nil
+			}
 		}
 		got, err := ch.propose(ctx, plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks})
 		if err != nil {

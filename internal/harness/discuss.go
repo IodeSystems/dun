@@ -1,0 +1,222 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+
+	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/proto"
+)
+
+// Discussing one item (Carl 2026-12-18: "the discussion of the
+// proposal/ask should be a new subagent under the originating session. I
+// have a STACK of proposals from a main agent, and want to have micro
+// discussions with each proposal individually"; docs/asks.md "One
+// discussion per item"). A proposal (propose.go) or a kept ask of the
+// root session's own plan has the root as its owner, so every such item
+// was discussed in the one main chat. Discuss starts a sub-agent of this
+// session for one item, keyed by its step: it is briefed with the item,
+// answers the person's questions about it, researches, and revises it on
+// request; its replies are the person's, not its parent's. Its parent
+// hears only the outcome: a revision to propose, and its report once the
+// person answered the item on its card (PlanAnswered ends it).
+//
+// It never approves: the approval stays the person's act through the
+// host (propose.go). A discussion's `dunctl propose` is not a proposal:
+// it is the revision, sent to the parent (reviseToParent), which proposes
+// it as a new item if it agrees.
+
+// discussKey carries a discussion's step into spawnAgentFor, so the child
+// is one from its first instant (its first run's settle must not report).
+type discussKey struct{}
+
+// DiscussResult is Discuss's answer (the control discuss's message).
+type DiscussResult struct {
+	// Agent is the discussion's sub-agent, 0 none (a lookup that found none).
+	Agent int `json:"agent,omitempty"`
+	// Started: this call started it.
+	Started bool `json:"started,omitempty"`
+}
+
+// Discuss is the discussion of step's item: the sub-agent that discusses
+// it, started when start and there is none. One per item: a second call
+// for the same step answers with the same child, a reopen too.
+func (h *Harness) Discuss(step, ask string, start bool) (DiscussResult, error) {
+	if h.parent != nil {
+		return DiscussResult{}, errors.New(depthRefusal())
+	}
+	step = strings.TrimSpace(step)
+	if sa := h.discussionOf(step); sa != nil {
+		return DiscussResult{Agent: sa.num}, nil
+	}
+	if !start {
+		return DiscussResult{}, nil
+	}
+	g := h.currentPlan()
+	n := g.Get(step)
+	if n == nil || !discussable(n) {
+		return DiscussResult{}, fmt.Errorf("step %s holds no proposal or ask waiting on the person", step)
+	}
+	if !h.agentSlotFree() {
+		running, _, _ := h.heldLocked()
+		return DiscussResult{}, fmt.Errorf("this session runs %d sub-agents (agents.max %d) or holds its most: Discuss again when one finishes", running, h.agentsMax())
+	}
+	brief := discussBrief(g, n, ask)
+	ctx := context.WithValue(context.Background(), discussKey{}, step)
+	var sa *subAgent
+	e := &queuedSpawn{what: "discussion of step " + step, start: func(bool) (string, error) {
+		var err error
+		sa, err = h.spawnAgentFor(ctx, brief, "", "", "", "", "", "")
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("agent #%d discusses step %s", sa.num, step), nil
+	}}
+	if _, queued, err := h.spawnGated(e); err != nil {
+		return DiscussResult{}, err
+	} else if queued || sa == nil {
+		return DiscussResult{}, errors.New("no slot for it now: Discuss again when a sub-agent finishes")
+	}
+	return DiscussResult{Agent: sa.num, Started: true}, nil
+}
+
+// discussable: n waits on the person's answer: a proposal, or a kept ask
+// (blocked by you with ask:).
+func discussable(n *taskgraph.Node) bool {
+	if n.Status != taskgraph.Blocked {
+		return false
+	}
+	return planfile.IsProposal(n) || planfile.Ask(n) != "" && planfile.OnPerson(planfile.BlockedBy(n))
+}
+
+// discussionOf is the open discussion of step, nil none.
+func (h *Harness) discussionOf(step string) *subAgent {
+	if step == "" {
+		return nil
+	}
+	for _, sa := range h.agentList() {
+		sa.mu.Lock()
+		mine := sa.discuss == step && !sa.discussEnd && sa.state != agentDismissed
+		sa.mu.Unlock()
+		if mine {
+			return sa
+		}
+	}
+	return nil
+}
+
+// discussBrief is a discussion's first message: the item as its parent's
+// plan has it, the plan's goal, and what to do.
+func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
+	kind := "proposal"
+	if !planfile.IsProposal(n) {
+		kind = "question"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Discuss one item with the person: your parent's %s, step %s of its plan", kind, n.ID)
+	if ask != "" {
+		fmt.Fprintf(&b, " (id %s)", ask)
+	}
+	b.WriteString(".\n\nThe person opened it to talk it over with you, apart from your parent's chat and from the other items waiting on them.")
+	if goal := strings.TrimSpace(g.Goal); goal != "" && goal != "Proposals" {
+		b.WriteString(" Your parent's goal: " + goal + ".")
+	}
+	b.WriteString("\n\nThe item, as your parent's plan has it:\n\n" + planfile.Section(g, n.ID))
+	b.WriteString("\nWhat you do:\n" +
+		"- Answer the person's questions about this item alone. Research first: read the files and links it names, run read-only commands.\n")
+	if kind == "proposal" {
+		b.WriteString("- Asked to change it, revise it: make the revised artifact (edit the draft and take its new version, or write the new text), " +
+			"then run dunctl propose with the revised artifacts, use, why, tldr and risks. It goes to your parent, which proposes it as a new item; " +
+			"tell the person so. This item stays as it is until they answer it.\n")
+	} else {
+		b.WriteString("- Asked to change the question, say what you would ask instead; your report takes it to your parent.\n")
+	}
+	b.WriteString("- Never approve, reject or answer it yourself, and never say it is approved: that is the person's act on the item's card")
+	if ask != "" && kind == "proposal" {
+		b.WriteString(" (dunctl propose --status " + ask + " says its status)")
+	}
+	b.WriteString(".\n" +
+		"- Your replies go to the person, not to your parent. When the person answers the item, dun tells you; your reply then is your report to your parent: " +
+		"what they asked and what you answered, what you revised, and their decision.\n" +
+		"- Anything beyond this item, the person takes to your parent.\n\n" +
+		"Start with the item in two or three lines and what you would check first; then wait for the person.")
+	return b.String()
+}
+
+// discussState is s's discussion: its step ("" it is none) and whether
+// it is ending (the person answered its item).
+func (s *subAgent) discussState() (step string, end bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.discuss, s.discussEnd
+}
+
+// endDiscussions ends the discussion of step: the person answered its
+// item (what: the answer, as dund recorded it in the step). The child is
+// told, and its reply is its report to the parent (settleReporting); then
+// it is dismissed. A stopped one (its engine restarted since) reports in
+// dun's words.
+func (h *Harness) endDiscussions(step, what string) {
+	sa := h.discussionOf(step)
+	if sa == nil {
+		return
+	}
+	sa.mu.Lock()
+	sa.discussEnd = true
+	stopped := sa.h == nil
+	sa.mu.Unlock()
+	sa.saveState()
+	if stopped {
+		h.notifyChildEnded(sa.num, fmt.Sprintf("agent #%d's discussion of your step %s ended: the person %s It was stopped and reports nothing more.", sa.num, step, what))
+		go sa.quit()
+		return
+	}
+	sa.tell("[dun] The person " + what + " The discussion is over. Reply now with your report to your parent, in a few lines: " +
+		"what the person asked and what you answered, what you revised (and where), and their decision. Nothing else.")
+}
+
+// discussReport is an ended discussion's report to its parent.
+func (s *subAgent) discussReport(step string) string {
+	_, _, final, _ := s.snapshot()
+	if strings.TrimSpace(final) == "" {
+		final = "(none: it ended without a reply)"
+	}
+	return fmt.Sprintf("agent #%d's discussion of your step %s with the person ended; it is dismissed.\nreport: %s", s.num, step, final)
+}
+
+// answeredWords is a plan-answer as the end of a discussion says it.
+func answeredWords(c proto.PlanAnswerCtl) string {
+	switch c.Closes {
+	case string(taskgraph.Done):
+		return "approved the item on its card."
+	case string(taskgraph.Dropped):
+		return "rejected the item on its card: " + c.Line
+	}
+	return "answered the item on its card: " + c.Line
+}
+
+// reviseToParent is a discussion's `dunctl propose`: the revision, checked
+// as a proposal is, sent to its parent to propose. Nothing is kept with
+// the host: the parent proposes, and the person approves.
+func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
+	sa := h.self
+	if sa == nil || h.parent == nil {
+		return "", errChildPropose
+	}
+	step, _ := sa.discussState()
+	if err := o.Check(); err != nil {
+		return "", err
+	}
+	as, _ := json.Marshal(o.Artifacts)
+	cmd := fmt.Sprintf("dunctl propose --artifacts %s --use %s --why %s --tldr %s --risks %s",
+		shellQuote(string(as)), shellQuote(o.Use), shellQuote(o.Why), shellQuote(o.TLDR), shellQuote(o.Risks))
+	h.parent.notifyAndWake(fmt.Sprintf("agent #%d: the person and I revised your proposal, step %s. If you agree, propose the revision as a new item: %s\n"+
+		"Your step %s stays until the person answers it.", sa.num, step, cmd, step))
+	return "Sent to your parent: it proposes the revision as a new item. Tell the person; this item stays until they answer it.", nil
+}

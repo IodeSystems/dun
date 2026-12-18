@@ -1,0 +1,139 @@
+// @vitest-environment happy-dom
+// One discussion per item (Carl 2026-12-18: "I have a STACK of proposals
+// from a main agent, and want to have micro discussions with each proposal
+// individually"; docs/asks.md "One discussion per item"): a proposal the
+// asking session owns itself is discussed by a sub-agent of that session,
+// its chat in the item's pane, not the main chat; Discuss or a first
+// message starts it, a reopen finds it. An ask step's owner is still the
+// discussion, and an agent with no discussions shows its own chat.
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { applyNotes, newSession } from "../session";
+import * as store from "../store";
+import * as wm from "../wm";
+import { PlansWin } from "./PlansWin";
+import { resetFolds } from "../nav/fold";
+import { resetLaterForTest } from "./QueueView";
+import { resetPlansForTest, setPlansForTest } from "./plans";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
+
+const proposal = (id: string, more: object = {}) => ({
+  id,
+  session: "d1",
+  agent: "dun",
+  sessionId: "d7",
+  cwd: "/w/site",
+  step: "2",
+  goal: "",
+  kind: "approve",
+  question: "mark PR 12 ready",
+  use: "mark PR 12 ready",
+  artifacts: [{ label: "PR 12", link: "https://github.com/o/r/pull/12", version: "3f2a9c1" }],
+  brief: { tldr: "PR 12 fixes the redirect", risks: "none" },
+  options: [],
+  at: "2026-12-18T14:00:00Z",
+  ...more,
+});
+
+let host: HTMLDivElement;
+let root: Root;
+let reqs: [string, any][];
+let has: Record<string, number>; // step -> its discussion
+beforeEach(() => {
+  resetPlansForTest();
+  resetLaterForTest();
+  resetFolds();
+  reqs = [];
+  has = {};
+  const main = applyNotes(newSession("d7", "dun", "/w/site", "hz"), [], 0);
+  store.set({ host: "hz", hosts: [{ name: "hz", self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any], conns: {}, sessions: { [main.key]: main }, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
+  store.setConnForTest("hz", "dun", {
+    state: "open",
+    init: { agentCapabilities: { _meta: { "dun/discuss": { method: "_dun/discuss" } } } },
+    request: async (m: string, p: any) => {
+      reqs.push([m, p]);
+      if (m !== "_dun/discuss") return {};
+      if (!has[p.step] && p.start) has[p.step] = 2 + Object.keys(has).length;
+      return { agent: has[p.step] ?? 0, started: false };
+    },
+    notify: () => {},
+  } as any);
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  store.setConnForTest("hz", "dun", null);
+});
+
+const view = () => act(async () => root.render(<PlansWin view={{ queue: "" }} />));
+const discusses = () => reqs.filter(([m]) => m === "_dun/discuss").map(([, p]) => p);
+const btn = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name)!;
+
+describe("a proposal's discussion", () => {
+  it("is its sub-agent's chat, not the main chat: Discuss starts it once, and a reopen finds it", async () => {
+    setPlansForTest("hz", { asks: [proposal("pa1")] });
+    await view();
+    expect(discusses()).toEqual([{ sessionId: "d7", step: "2", ask: "pa1", start: false }]); // looked up, not started
+    expect(host.querySelector(".plQDisc")).toBeNull();
+    expect(host.querySelector(".chatPane .log")).toBeNull(); // the main chat is not shown
+    const disc = btn("Discuss");
+    expect(host.querySelector(".plQAsk")!.compareDocumentPosition(disc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // on the right
+    await act(async () => disc.click());
+    expect(discusses()[1]).toEqual({ sessionId: "d7", step: "2", ask: "pa1", start: true });
+    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 2");
+    expect(store.get().sessions["hz/dun/d7.2"]).toBeTruthy(); // the sub-agent's own session, held
+    expect(host.querySelector(".chatPane .log")).toBeTruthy(); // its chat
+    // Opened again: found, not started again.
+    act(() => root.unmount());
+    root = createRoot(host);
+    reqs = [];
+    await view();
+    expect(discusses()).toEqual([{ sessionId: "d7", step: "2", ask: "pa1", start: false }]);
+    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 2");
+  });
+
+  it("starts with a first message, which goes to the sub-agent, and each item has its own", async () => {
+    setPlansForTest("hz", { asks: [proposal("pa1"), proposal("pa2", { step: "3", question: "reply to Dana", at: "2026-12-18T15:00:00Z" })] });
+    await view();
+    const box = host.querySelector<HTMLTextAreaElement>(".plQAsk")!;
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      set.call(box, "Why now?");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(discusses().at(-1)).toEqual({ sessionId: "d7", step: "2", ask: "pa1", start: true });
+    const sub = store.get().sessions["hz/dun/d7.2"];
+    expect([...sub.queued.map((q: any) => q.text), ...sub.items.filter((i: any) => i.kind === "user").map((i: any) => i.text)]).toContain("Why now?");
+    expect(store.get().sessions["hz/dun/d7"].queued).toEqual([]); // nothing to the main chat
+    await act(async () => btn("Next").click());
+    expect(host.querySelector(".plQDisc")).toBeNull(); // the other item: none yet
+    await act(async () => btn("Discuss").click());
+    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 3");
+  });
+
+  it("an ask step's owner keeps its chat as the discussion", async () => {
+    const owner = applyNotes(newSession("d9", "dun", "/w/site", "hz"), [], 0);
+    store.set({ sessions: { ...store.get().sessions, [owner.key]: owner } });
+    setPlansForTest("hz", { asks: [proposal("pa1", { sessionId: "d9", owner: { session: "d9", parent: "d0", parentStep: "4" } })] });
+    await view();
+    expect(discusses()).toEqual([]);
+    expect(host.querySelector(".plQDisc")).toBeNull();
+    expect(host.querySelector(".chatPane .log")).toBeTruthy(); // d9's chat, held
+  });
+
+  it("an agent with no discussions shows its own chat, as before", async () => {
+    store.setConnForTest("hz", "dun", { state: "open", init: { agentCapabilities: { _meta: {} } }, request: async () => ({}), notify: () => {} } as any);
+    setPlansForTest("hz", { asks: [proposal("pa1")] });
+    await view();
+    expect(host.querySelector(".plQAsk")).toBeNull();
+    expect(host.querySelector(".chatPane .log")).toBeTruthy(); // d7's own chat
+  });
+});

@@ -68,8 +68,8 @@ var _ sdk.ExtensionMethodHandler = (*Agent)(nil)
 // HandleExtensionMethod answers the extension requests dun knows:
 // _session/steering and _session/unsteer, _dun/session/delete
 // (deleteempty.go), a sub-agent's view (childview.go), _dun/tool/end
-// (toolend.go), _dun/job/kill and _dun/job/output (jobctl.go), and
-// _dun/session/stop_all (stopall.go).
+// (toolend.go), _dun/job/kill and _dun/job/output (jobctl.go),
+// _dun/session/stop_all (stopall.go) and _dun/discuss (discuss.go).
 func (a *Agent) HandleExtensionMethod(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	if method == methodDeleteEmpty {
 		return a.deleteEmpty(ctx, params)
@@ -85,6 +85,9 @@ func (a *Agent) HandleExtensionMethod(ctx context.Context, method string, params
 	}
 	if method == methodStopAll {
 		return a.stopAll(ctx, params) // stopall.go
+	}
+	if method == methodDiscuss {
+		return a.discuss(ctx, params) // discuss.go
 	}
 	if method == methodJobKill {
 		return a.jobKill(ctx, params) // jobctl.go

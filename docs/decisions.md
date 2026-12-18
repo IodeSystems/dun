@@ -10793,3 +10793,40 @@ ahead with asks open, and they are carried across it:
   and its taking: aw4 i_1ma5gwcyy8pzrxa22wt3em) is fixed on the way: the
   syncs run one at a time, and a proposal being answered is not raised.
 
+
+## A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)
+
+Carl: "the discussion of the proposal/ask should be a new subagent under
+the originating session. I have a STACK of proposals from a main agent,
+and want to have micro discussions with each proposal individually."
+(docs/asks.md "One discussion per item".)
+
+- **The originating engine spawns it, not the gateway.** The desk asks
+  the session's own engine (`_dun/discuss` → control `discuss` →
+  harness `Discuss`), which starts a sub-agent through the same gate as
+  any (`spawnGated`, `spawnAgentFor`): a hosted session `<parent>.<n>`
+  on the parent's model, client, MCP servers, tree, sandbox and limits
+  (agents.max, the held bound, the budget). A session the gateway or dund
+  started beside it would be a second top-level session with its own
+  engine and settings, not a sub-agent of that session, and would hear
+  the answer by another path. The cost: only an agent that offers it
+  (dun's bridge) has discussions; another agent's item is its own chat,
+  as before.
+- **Keyed by the step, in the child's record.** One discussion per item,
+  found by its step (a proposal is one step, made once); the sidecar's
+  `discuss` keeps it across a restart. A discussion is not its step's
+  worker: it has no `step`, so its end does not close the proposal and
+  the conductor never counts it.
+- **Quiet until the answer.** A discussion's runs report nothing to its
+  parent; the person is its audience. Its report goes once, when the
+  person answered the item (`PlanAnswered`, from dund's answer path),
+  and it is then dismissed.
+- **Revise by asking the parent.** Sub-agents still cannot propose. A
+  discussion's `dunctl propose` is its revision, checked as a proposal is
+  and sent to the parent as a notice with the command; the parent
+  proposes. No new way to make, change or answer a proposal: the
+  approval stays the person's act on the card, unchanged (propose.go,
+  "propose: the approval is the protected step").
+- **No queue for it.** With no slot for a sub-agent, Discuss says so and
+  starts nothing: a queued start would tell the parent (`[agents] the
+  queued … started`), which is the main chat.

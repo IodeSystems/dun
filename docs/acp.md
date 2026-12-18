@@ -804,6 +804,24 @@ again as a new form or permission request with the same ask id, so its
 answer is the one the engine waits for; a form still out for it is
 withdrawn first. Otherwise the error says End call ends the call.
 
+### Discussing one item (`_dun/discuss`)
+
+One discussion per item (Carl 2026-12-18; docs/asks.md "One discussion
+per item"): a proposal or a kept ask of the session's own plan is talked
+over with a sub-agent of the session, one per item, keyed by its step.
+Advertised in initialize's
+`agentCapabilities._meta["dun/discuss"] = {"method": "_dun/discuss"}`.
+
+    → _dun/discuss {sessionId, step, ask?, start?}
+    ← {agent, started}   or an error: the engine's words
+
+The bridge sends the engine the control `discuss` with `{step, ask,
+start}` and answers with its reply (harness `Discuss`): `agent` is the
+discussion's sub-agent (0: none yet, for a lookup), `started` that this
+call started it. Its chat is the sub-agent's own session,
+`<sessionId>.<agent>`. Refused: a step that holds no proposal or ask
+waiting on the person, a sub-agent's session, no slot for a sub-agent.
+
 ### Calls left running (2026-12-18)
 
 A call whose end never comes would stay running in the editor for good:

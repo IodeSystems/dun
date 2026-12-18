@@ -1867,7 +1867,11 @@ across hosts as it does sessions.
   in the accent colour and marked "recommended", why, and the links (a
   new tab) and files (the desk's editor); then the answer (the one
   AskCard, a proposal's Approve primary on the right); then the owner's
-  chat, loaded, with its composer, to talk it through. "Later" moves it
+  chat, loaded, with its composer, to talk it through. A proposal or kept
+  ask the asking session owns itself is discussed by a sub-agent of that
+  session instead, one per item ("Discussing with sub-agent N"; with none
+  yet, a box and Discuss start it; docs/asks.md "One discussion per
+  item"). "Later" moves it
   to the end for the page's life, "Next" goes on, "N of M" between them;
   when the item resolves the next takes its place, and with none left it
   is "All dun!". Order: pinned first (section `asks`, pinned.ts), then by
