@@ -50,7 +50,7 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 	if out := tool("propose", map[string]any{"artifacts": []any{}, "use": "u", "why": "w"}); !strings.Contains(out, "at least one artifact") {
 		t.Fatalf("no artifacts: %s", out)
 	}
-	out := tool("propose", map[string]any{"artifacts": arts, "use": "reply to Dana in #eng", "why": "she asked"})
+	out := tool("propose", map[string]any{"artifacts": arts, "use": "reply to Dana in #eng", "why": "she asked", "tldr": "a reply to Dana: Friday", "risks": "none"})
 	var p proto.Proposed
 	if json.Unmarshal([]byte(out), &p) != nil || p.ID == "" || p.Status != proto.ProposalPending {
 		t.Fatalf("propose: %s", out)
@@ -69,6 +69,9 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 	if len(got.Asks) != 1 || len(got.Asks[0].Artifacts) != 2 || got.Asks[0].Use != "reply to Dana in #eng" ||
 		got.Asks[0].Artifacts[1].Label != "reply" || got.Asks[0].Artifacts[0].Version != "3f2a9c1" {
 		t.Fatalf("/plans: %s", b)
+	}
+	if br := got.Asks[0].Brief; br == nil || br.TLDR != "a reply to Dana: Friday" || br.Risks != "none" || len(br.Links) != 1 {
+		t.Fatalf("the briefing: %s", b)
 	}
 	if out := tool("proposal_status", map[string]any{"id": p.ID}); !strings.Contains(out, `"status":"pending"`) {
 		t.Fatalf("pending: %s", out)

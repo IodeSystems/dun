@@ -54,7 +54,7 @@ func answer(t *testing.T, s *Service, asks *Asks, sent *[]proto.Command, p proto
 func TestPropose_NoPlanThenApproved(t *testing.T) {
 	s, asks, sent := proposeHost(t)
 	ctx := context.Background()
-	got, err := s.Propose(ctx, "p", "p", ProposeOpts{Artifacts: twoArtifacts, Use: "reply in #eng · thread 3", Why: "Dana asked"})
+	got, err := s.Propose(ctx, "p", "p", ProposeOpts{Artifacts: twoArtifacts, Use: "reply in #eng · thread 3", Why: "Dana asked", TLDR: "t", Risks: "none"})
 	if err != nil || got.Status != proto.ProposalPending || got.ID == "" {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -99,7 +99,7 @@ func TestPropose_NoPlanThenApproved(t *testing.T) {
 // Rejected, the step is dropped and the status says so, with the note.
 func TestPropose_Rejected(t *testing.T) {
 	s, asks, sent := proposeHost(t)
-	got, err := s.Propose(context.Background(), "p", "p", ProposeOpts{Artifacts: twoArtifacts[1:], Use: "reply", Why: "w"})
+	got, err := s.Propose(context.Background(), "p", "p", ProposeOpts{Artifacts: twoArtifacts[1:], Use: "reply", Why: "w", TLDR: "t", Risks: "none"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,25 +116,27 @@ func TestPropose_Rejected(t *testing.T) {
 // What propose takes: at least one artifact, each a link with a version
 // or a text; the texts together at most AskDocMax.
 func TestPropose_Check(t *testing.T) {
-	ok := ProposeOpts{Artifacts: twoArtifacts, Use: "u", Why: "w"}
+	ok := ProposeOpts{Artifacts: twoArtifacts, Use: "u", Why: "w", TLDR: "t", Risks: "none"}
 	if err := ok.Check(); err != nil {
 		t.Fatal(err)
 	}
 	half := strings.Repeat("x", AskDocMax/2)
-	if err := (ProposeOpts{Artifacts: []proto.Artifact{{Text: half}, {Text: half}}, Use: "u", Why: "w"}).Check(); err != nil {
+	if err := (ProposeOpts{Artifacts: []proto.Artifact{{Text: half}, {Text: half}}, Use: "u", Why: "w", TLDR: "t", Risks: "none"}).Check(); err != nil {
 		t.Fatalf("at the cap: %v", err)
 	}
 	for _, c := range []struct {
 		o    ProposeOpts
 		want string
 	}{
-		{ProposeOpts{Use: "u", Why: "w"}, "at least one artifact"},
-		{ProposeOpts{Artifacts: []proto.Artifact{{Text: half}, {Text: half + "x"}}, Use: "u", Why: "w"}, "more than 256 KiB"},
-		{ProposeOpts{Artifacts: []proto.Artifact{{Link: "https://x/y"}}, Use: "u", Why: "w"}, "needs its version"},
-		{ProposeOpts{Artifacts: []proto.Artifact{{Link: "x/y", Version: "1"}}, Use: "u", Why: "w"}, "not a URL"},
-		{ProposeOpts{Artifacts: []proto.Artifact{{Link: "https://x/y", Version: "1", Text: "t"}}, Use: "u", Why: "w"}, "not both"},
-		{ProposeOpts{Artifacts: twoArtifacts, Why: "w"}, "needs use"},
-		{ProposeOpts{Artifacts: twoArtifacts, Use: "u"}, "needs why"},
+		{ProposeOpts{Use: "u", Why: "w", TLDR: "t", Risks: "none"}, "at least one artifact"},
+		{ProposeOpts{Artifacts: []proto.Artifact{{Text: half}, {Text: half + "x"}}, Use: "u", Why: "w", TLDR: "t", Risks: "none"}, "more than 256 KiB"},
+		{ProposeOpts{Artifacts: []proto.Artifact{{Link: "https://x/y"}}, Use: "u", Why: "w", TLDR: "t", Risks: "none"}, "needs its version"},
+		{ProposeOpts{Artifacts: []proto.Artifact{{Link: "x/y", Version: "1"}}, Use: "u", Why: "w", TLDR: "t", Risks: "none"}, "not a URL"},
+		{ProposeOpts{Artifacts: []proto.Artifact{{Link: "https://x/y", Version: "1", Text: "t"}}, Use: "u", Why: "w", TLDR: "t", Risks: "none"}, "not both"},
+		{ProposeOpts{Artifacts: twoArtifacts, Why: "w", TLDR: "t", Risks: "none"}, "needs use"},
+		{ProposeOpts{Artifacts: twoArtifacts, Use: "u", TLDR: "t", Risks: "none"}, "needs why"},
+		{ProposeOpts{Artifacts: twoArtifacts, Use: "u", Why: "w"}, "add `tldr` (what is proposed, in two lines) and `risks`"},
+		{ProposeOpts{Artifacts: twoArtifacts, Use: "u", Why: "w", TLDR: "t"}, "add `risks`"},
 	} {
 		if err := c.o.Check(); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q: %v", c.want, err)
@@ -149,7 +151,7 @@ func TestPropose_Check(t *testing.T) {
 func TestPropose_FileEditsCannotApprove(t *testing.T) {
 	s, asks, _ := proposeHost(t)
 	ctx := context.Background()
-	got, err := s.Propose(ctx, "p", "p", ProposeOpts{Artifacts: twoArtifacts, Use: "reply", Why: "w"})
+	got, err := s.Propose(ctx, "p", "p", ProposeOpts{Artifacts: twoArtifacts, Use: "reply", Why: "w", TLDR: "t", Risks: "none"})
 	if err != nil {
 		t.Fatal(err)
 	}

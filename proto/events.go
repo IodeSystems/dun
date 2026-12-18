@@ -527,6 +527,11 @@ type Ask struct {
 	// tells the model to decide itself. A question without it (the
 	// file-access question, a form) has no skip.
 	Skip bool `json:"skip,omitempty"`
+	// Brief is the question's briefing (dunctl ask --tldr, --pros, --cons,
+	// --risks, --why, --link, --file), and Owner who owns it when the
+	// session owns an ask step (docs/asks.md).
+	Brief *Brief    `json:"brief,omitempty"`
+	Owner *AskOwner `json:"owner,omitempty"`
 }
 
 // AskField is one field of a form question (Ask.Fields).

@@ -33,6 +33,10 @@ const (
 	MetaKind      = "kind"
 	MetaReadings  = "readings"
 	MetaDecides   = "decides"
+	// An ask's briefing (docs/asks.md): the decision in two lines, and the
+	// links and files that matter (a comma list).
+	MetaTLDR = "tldr"
+	MetaSee  = "see"
 )
 
 // The propose field's item kinds.
@@ -53,7 +57,7 @@ const (
 
 // MoreAskFields are the proposal and clarify fields, in the order the
 // file writes them (after the ask's).
-var MoreAskFields = []string{MetaPropose, MetaUse, MetaInReplyTo, MetaKind, MetaReadings, MetaDecides}
+var MoreAskFields = []string{MetaPropose, MetaUse, MetaInReplyTo, MetaKind, MetaReadings, MetaDecides, MetaTLDR, MetaSee}
 
 // Use is the step's use field: a proposal's ("" none).
 func Use(n *taskgraph.Node) string { return meta(n, MetaUse) }

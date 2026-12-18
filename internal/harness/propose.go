@@ -47,6 +47,8 @@ type proposeParams struct {
 	Use       string `json:"use"`
 	Why       string `json:"why"`
 	Status    string `json:"status"`
+	TLDR      string `json:"tldr"`
+	Risks     string `json:"risks"`
 }
 
 // artifacts are p's artifacts: --artifacts' JSON list, then --link and
@@ -149,7 +151,7 @@ func (h *Harness) proposeHandler(srv *ctl.Server) {
 			b, _ := json.Marshal(map[string]any{"id": st.ID, "status": st.Status, "uncovered": st.Uncovered})
 			return text(string(b) + "\n" + plansvc.StatusText(st)), nil
 		}
-		got, err := ch.propose(ctx, plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why})
+		got, err := ch.propose(ctx, plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks})
 		if err != nil {
 			return nil, err
 		}

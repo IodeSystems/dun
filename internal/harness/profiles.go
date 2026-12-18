@@ -142,8 +142,9 @@ const (
 		"`dunctl plan go` hands steps with an effort to agents.\n"
 	flowAlone = requests
 	flowAsk   = requests +
-		"Ask the user only before actions with external effects (pushing, publishing, sending, deleting or overwriting what you did not create, spending money) or when no option is clearly better; otherwise start. When you do ask, recommend one option and give each option its tradeoff (pros, cons, risks) in a --detail. " +
-		"Ask with `dunctl ask \"<question>\" --option A --detail \"<tradeoff>\" --option B --detail \"<tradeoff>\" --recommend A` (--multi: several picks), one question per call, as the whole bash command; it prints the answer.\n"
+		"Ask the user only before actions with external effects (pushing, publishing, sending, deleting or overwriting what you did not create, spending money) or when no option is clearly better; otherwise start. When you do ask, brief them: research first, then " +
+		"`dunctl ask \"<question>\" --tldr \"<the decision in two lines>\" --option A --pros \"…\" --cons \"…\" --risks \"…\" --option B --pros \"…\" --cons \"…\" --risks \"…\" --recommend A --why \"…\" --file <path> --link <url>` " +
+		"(at most 5 options; many items are one ask: your plan for each, approve or discuss), one question per call, as the whole bash command; it prints the answer.\n"
 	systemTail = "Read a file whole, once, rather than in slices; reread only what changed. Batch related commands into one call.\n" +
 		"Prefer a script you refine and rerun over repeating steps by hand: when output needs another pass, fix the script, not the output. " +
 		"Finish the whole task. Prefer what is already installed; install what you need to get unblocked. Be careful with unrecoverable data. " +

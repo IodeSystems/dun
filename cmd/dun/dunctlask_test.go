@@ -13,7 +13,7 @@ import (
 // dun_answer's answer (it names no ask id) is that question's.
 func TestMCP_DunctlAsk(t *testing.T) {
 	r := mcpReply{session: "s1"}
-	cmd := `dunctl ask "Which db?" --option Postgres --option SQLite --recommend SQLite`
+	cmd := `dunctl ask "Which db?" --option Postgres --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go`
 	evs := []any{
 		&proto.UserEcho{Content: "pick a db"},
 		&proto.ToolCall{CallID: "c1", Tool: "exec", Args: map[string]any{"command": cmd}},

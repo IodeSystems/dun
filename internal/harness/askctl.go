@@ -12,6 +12,8 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/proto"
 )
 
 // `dunctl ask` (docs/sessions.md "Asking the user"): the model's question
@@ -42,6 +44,62 @@ type askParams struct {
 	Multi       bool     `json:"multi"`
 	Closed      bool     `json:"closed"` // no free text: the options are the only answers
 	Timeout     string   `json:"timeout"`
+	// The briefing (docs/asks.md): pros, cons and risks line up with
+	// Options as Details do.
+	TLDR  string   `json:"tldr"`
+	Pros  []string `json:"pros"`
+	Cons  []string `json:"cons"`
+	Risks []string `json:"risks"`
+	Why   string   `json:"why"`
+	Links []string `json:"links"`
+	Files []string `json:"files"`
+}
+
+// brief is p's briefing, its options lined up with p's.
+func (p askParams) brief() proto.Brief {
+	at := func(xs []string, i int) string {
+		if i < len(xs) {
+			return xs[i]
+		}
+		return ""
+	}
+	b := proto.Brief{TLDR: p.TLDR, Why: p.Why, Links: p.Links, Files: p.Files}
+	if len(p.Recommended) > 0 {
+		b.Recommend = p.Recommended[0]
+	}
+	for i, o := range p.Options {
+		bo := proto.BriefOption{Label: o, Pros: at(p.Pros, i), Cons: at(p.Cons, i), Risks: at(p.Risks, i)}
+		detailBrief(at(p.Details, i), &bo)
+		b.Options = append(b.Options, bo)
+	}
+	return b
+}
+
+// detailBrief fills what bo lacks from a --detail written as "pros: …;
+// cons: …; risks: …" (the form the ask rule asked for before the
+// briefing's own flags): each labelled part, risk or risks.
+func detailBrief(detail string, bo *proto.BriefOption) {
+	for _, part := range strings.Split(detail, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), ":")
+		v = strings.TrimSpace(v)
+		if !ok || v == "" {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "pro", "pros":
+			if bo.Pros == "" {
+				bo.Pros = v
+			}
+		case "con", "cons":
+			if bo.Cons == "" {
+				bo.Cons = v
+			}
+		case "risk", "risks":
+			if bo.Risks == "" {
+				bo.Risks = v
+			}
+		}
+	}
 }
 
 // details is p's details, each one line, as long as its options at most.
@@ -63,6 +121,7 @@ var errAskLost = errors.New("the ask was lost: dun stopped while it waited (a re
 
 // askWording turns checkAsk's ask_user words into dunctl ask's.
 var askWording = strings.NewReplacer("ask_user", "dunctl ask", "`recommended`", "--recommend", "`details`", "--detail",
+	"`tldr`", "--tldr", "`pros`", "--pros", "`cons`", "--cons", "`risks`", "--risks", "`why`", "--why", "`link`", "--link", "`file`", "--file", "`files`", "--file",
 	"(the user can still type their own answer)", "(--option, once per option; the user can still type their own answer)")
 
 // askAutoRefused is dunctl ask's answer in a round dun added (autoRound).
@@ -84,6 +143,9 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 	if msg := checkAsk(q, p.Options, p.Details, p.Multi, p.Recommended); msg != "" {
 		return "", errors.New(askWording.Replace(msg))
 	}
+	if msg := plansvc.CheckBrief(p.Options, p.Multi, p.brief()); msg != "" {
+		return "", errors.New(askWording.Replace(msg))
+	}
 	if p.Timeout != "" {
 		d, err := ctl.ParseWait(p.Timeout)
 		if err != nil {
@@ -94,7 +156,7 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 		defer cancel()
 		ctx = context.WithValue(ctx, askDeadlineKey{}, time.Now().Add(d))
 	}
-	ctx = WithAskExtra(ctx, AskExtra{Details: p.details(), Skip: true})
+	ctx = WithAskExtra(ctx, AskExtra{Details: p.details(), Skip: true, Brief: plansvc.CleanBrief(p.brief())})
 	line := h.tdAsk() // task-driver: the person said to skip the questions (taskdriver.go)
 	out, err := h.askUserRun(ctx, ask, q, p)
 	if err == nil && line != "" {

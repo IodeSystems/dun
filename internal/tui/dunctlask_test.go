@@ -18,7 +18,7 @@ func TestAsk_DunctlAskFromBash(t *testing.T) {
 	v.event(map[string]any{"type": "ready", "tools": []any{"bash", "read", "write"}})
 	v.send("start")
 	v.m.busy = true
-	cmd := `dunctl ask "Which db?" --option Postgres --option SQLite --recommend SQLite`
+	cmd := `dunctl ask "Which db?" --option Postgres --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go`
 	v.event(map[string]any{"type": "tool_call", "call_id": "c1", "tool": "exec", "args": map[string]any{"command": cmd}})
 	v.event(map[string]any{"type": "ask", "ask_id": "a1", "call_id": "c1", "question": "Which db?",
 		"options": []any{"Postgres", "SQLite"}, "recommended": "SQLite", "recommended_all": []any{"SQLite"}})

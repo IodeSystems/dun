@@ -14,7 +14,7 @@ import (
 // dunctlAsk is a session's `dunctl ask`: a bash (exec) call c1 and
 // the question it asks, on that call.
 func dunctlAsk(multi bool) (*proto.ToolCall, *proto.Ask) {
-	cmd := `dunctl ask "Which db?" --option Postgres --option SQLite --recommend SQLite`
+	cmd := `dunctl ask "Which db?" --option Postgres --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go`
 	tc := &proto.ToolCall{CallID: "c1", Tool: "exec", Args: map[string]any{"command": cmd}}
 	a := &proto.Ask{AskID: "a1", CallID: "c1", Question: "Which db?", Options: []string{"Postgres", "SQLite"},
 		Recommended: "SQLite", RecommendedAll: []string{"SQLite"}, Multi: multi}

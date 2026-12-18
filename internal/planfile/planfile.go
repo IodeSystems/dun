@@ -49,7 +49,7 @@ On the person: [!] · blocked by: you · ask: <question> (options: a, b · recom
 `
 
 // Form is the form a plan's problems point to.
-const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, track, delegate, budget, folder, watch, every, on change, artifact, render, on, propose, use, in reply to, kind, readings, decides), a blank line, the body.`
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, track, delegate, budget, folder, watch, every, on change, artifact, render, on, propose, use, in reply to, kind, readings, decides, tldr, see), a blank line, the body.`
 
 // Box is a status's box character.
 func Box(s taskgraph.Status) string {

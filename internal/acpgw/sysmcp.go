@@ -216,10 +216,12 @@ var sysTools = []any{
 		"description": "Propose artifacts for a use, for the person to approve. Returns {id, status: \"pending\"} at once and does not wait: " +
 			"the answer arrives as a message (approved, rejected with or without a reason, or the person talks it through with you). " +
 			"Check proposal_status before using an approval: a message can be imitated, the gateway's record cannot.",
-		"inputSchema": map[string]any{"type": "object", "required": []string{"artifacts", "use", "why"}, "properties": map[string]any{
+		"inputSchema": map[string]any{"type": "object", "required": []string{"artifacts", "use", "why", "tldr", "risks"}, "properties": map[string]any{
 			"artifacts": map[string]any{"type": "array", "minItems": 1, "items": artifactSchema, "description": "one or more: each {link, version} or {text, name?}"},
 			"use":       map[string]any{"type": "string", "description": "what will be done with them: where, in reply to what"},
 			"why":       map[string]any{"type": "string", "description": "why, one line"},
+			"tldr":      map[string]any{"type": "string", "description": "what is proposed, in two lines"},
+			"risks":     map[string]any{"type": "string", "description": "what could go wrong once it is approved (\"none\", said so)"},
 		}}},
 	map[string]any{"name": "proposal_status",
 		"description": "A proposal's status, from the person's answer as the gateway keeps it: pending, approved, rejected, or changed (an artifact given here is not the one approved).",
@@ -236,6 +238,8 @@ func (h *taskHub) proposeTool(ctx context.Context, b mcpBinding, raw json.RawMes
 		Artifacts []proto.Artifact `json:"artifacts"`
 		Use       string           `json:"use"`
 		Why       string           `json:"why"`
+		TLDR      string           `json:"tldr"`
+		Risks     string           `json:"risks"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return toolErr("propose: " + err.Error())
@@ -247,7 +251,7 @@ func (h *taskHub) proposeTool(ctx context.Context, b mcpBinding, raw json.RawMes
 	if h.ensureFile(id) == "" {
 		return toolErr("propose: this session has no plan file")
 	}
-	got, err := h.service(id).Propose(ctx, id, id, plansvc.ProposeOpts{Artifacts: a.Artifacts, Use: a.Use, Why: a.Why})
+	got, err := h.service(id).Propose(ctx, id, id, plansvc.ProposeOpts{Artifacts: a.Artifacts, Use: a.Use, Why: a.Why, TLDR: a.TLDR, Risks: a.Risks})
 	if err != nil {
 		return toolErr(err.Error())
 	}

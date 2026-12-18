@@ -328,22 +328,32 @@ var Verbs = []Verb{
 		Example: `dunctl search "retry backoff" --in code --path 'internal/**/*.go'`},
 	{Name: "ask", Method: "ask", Help: "Ask the user one question and wait. Prints the option picked (with --multi one line per pick); " +
 		"words of their own are marked as such; a skip or a timeout says to decide yourself and say what you decided. " +
-		"Give at least two options, a --detail after each (its tradeoff, one line), and --recommend the one you would pick. " +
+		"It reaches them as a briefing (docs/asks.md): --tldr (the decision in two lines), at least two options (at most 5) each followed by its --pros, --cons and --risks, " +
+		"--recommend the one you would pick and --why, and --link or --file for what you read (paths, PRs, issues, runs). Many items (ten PRs) are one ask: your plan for each, approve or discuss. " +
+		"In a session with a plan, the main agent does not ask: it adds an ask step that a spawned owner briefs (the refusal says how). " +
 		"The user can always type something else (--closed: not for a closed set like yes/no) or skip. " +
 		"One question per call: ask the next after this answer. Run it alone as the bash command: then a dun restart while it waits asks it again. " +
 		"From a sub-agent it is a question to the agent that started it (options and flags are sent with it): then end your turn, the answer is your next message.",
 		Params: Schema{
 			{Name: "question", Type: "string", Desc: "the question", Required: true, Pos: true, Show: `"<question>"`},
 			{Name: "options", Type: "array", Flag: "option", Repeat: true, Desc: "a choice; once per option, at least two", Show: `"<choice>"`},
-			{Name: "details", Type: "array", Flag: "detail", Repeat: true, Follows: "options", Desc: "right after an --option: its tradeoff, one short line", Show: `"<tradeoff>"`},
+			{Name: "details", Type: "array", Flag: "detail", Repeat: true, Follows: "options", Desc: "right after an --option: its tradeoff, one short line (optional beside --pros, --cons, --risks)", Show: `"<tradeoff>"`},
+			{Name: "pros", Type: "array", Flag: "pros", Repeat: true, Follows: "options", Desc: "right after an --option: what is good about it", Show: `"<pros>"`},
+			{Name: "cons", Type: "array", Flag: "cons", Repeat: true, Follows: "options", Desc: "right after an --option: what is bad about it", Show: `"<cons>"`},
+			{Name: "risks", Type: "array", Flag: "risks", Repeat: true, Follows: "options", Desc: "right after an --option: what could go wrong (\"none\", said so)", Show: `"<risks>"`},
 			{Name: "recommended", Type: "array", Flag: "recommend", Repeat: true, Desc: "the one option you recommend, as written (once; with --multi optional)", Show: `"<choice>"`},
+			{Name: "tldr", Type: "string", Desc: "the decision in two lines", Show: `"<tl;dr>"`},
+			{Name: "why", Type: "string", Desc: "why you recommend it", Show: `"<why>"`},
+			{Name: "links", Type: "array", Flag: "link", Repeat: true, Desc: "a link that matters (a PR, an issue, a run); once per link", Show: "<url>"},
+			{Name: "files", Type: "array", Flag: "file", Repeat: true, Desc: "a file that matters (a path); once per file", Show: "<path>"},
 			{Name: "multi", Type: "boolean", Desc: "the user may pick several options", Show: ""},
 			{Name: "closed", Type: "boolean", Desc: "the options are the only answers: no row for the user's own words", Show: ""},
 			{Name: "timeout", Type: "string", Desc: "stop waiting after this long, then decide yourself (default: until answered)", Show: "5m"},
 		},
 		FlagAliases: map[string]string{"options": "options", "opt": "options", "recommended": "recommended", "rec": "recommended", "details": "details", "desc": "details"},
-		Example:     `dunctl ask "Which database?" --option SQLite --detail "one file, no server; one writer" --option Postgres --detail "a server to run; scales" --recommend SQLite`,
-		Timeout:     AskWait, WaitParam: "timeout"},
+		Example: `dunctl ask "Which database?" --tldr "The cache needs a store; SQLite keeps it one file." --option SQLite --pros "one file, no server" --cons "one writer" --risks "none" ` +
+			`--option Postgres --pros "scales" --cons "a server to run" --risks "a new dependency in CI" --recommend SQLite --why "one writer is all the cache has" --file internal/cache/store.go`,
+		Timeout: AskWait, WaitParam: "timeout"},
 	{Name: "recap", Method: "recap", Help: "Replace this turn's work, since the latest message to you, with a summary: what happened and what is true now, " +
 		"standing on its own. Your own context only: a parent's or a sub-agent's. Each removed call stays as a one-line stub with the path " +
 		"of its result, to read again. The summary is read from stdin when stdin is a file or a pipe, else from --summary.",
@@ -354,7 +364,7 @@ var Verbs = []Verb{
 			{Name: "drop", Type: "array", Desc: "calls to remove with no stub, named as for keep", Show: `"<phrase>,…"`},
 		}, Stdin: "summary", StdinShow: "[< summary.md]"},
 	{Name: "propose", Method: "propose", Help: "Propose artifacts for a use, for the person to approve: one or more real drafts (--link and --version: a PR's head sha, a page's version, a hash of a mail draft's text) " +
-		"or texts (--text, or stdin; --name optional), or several with --artifacts '[{\"link\":…,\"version\":…},{\"text\":…,\"name\":…}]'; --use says what will be done with them (where, in reply to what), --why why. " +
+		"or texts (--text, or stdin; --name optional), or several with --artifacts '[{\"link\":…,\"version\":…},{\"text\":…,\"name\":…}]'; --use says what will be done with them (where, in reply to what), --why why, --tldr what is proposed in two lines and --risks what could go wrong once approved. " +
 		"Prints {\"id\", \"status\": \"pending\"} at once and does not wait: the answer arrives as a message (approved, rejected with or without a reason, or the person talks it through with you). " +
 		"--status <id> prints the proposal's status from dun's record (pending, approved, rejected; changed when an artifact given with it is not the one approved): check it before using an approval. " +
 		"A sub-agent cannot propose: its parent does.",
@@ -366,9 +376,11 @@ var Verbs = []Verb{
 			{Name: "artifacts", Type: "string", Desc: "several artifacts, a JSON list of {link, version} or {text, name}", Show: "'[…]'"},
 			{Name: "use", Type: "string", Desc: "what will be done with them: where, in reply to what", Show: `"<use>"`},
 			{Name: "why", Type: "string", Desc: "why, one line", Show: `"<why>"`},
+			{Name: "tldr", Type: "string", Desc: "what is proposed, in two lines", Show: `"<tl;dr>"`},
+			{Name: "risks", Type: "string", Desc: "what could go wrong once it is approved (\"none\", said so)", Show: `"<risks>"`},
 			{Name: "status", Type: "string", Desc: "the proposal whose status to print (with the artifacts as they are now, to check them)", Show: "<id>"},
 		}, Stdin: "text", StdinShow: "[< text]",
-		Example: `dunctl propose --link https://github.com/o/r/pull/12 --version 3f2a9c1 --use "mark it ready for review" --why "the fix is done"`},
+		Example: `dunctl propose --link https://github.com/o/r/pull/12 --version 3f2a9c1 --use "mark it ready for review" --why "the fix is done" --tldr "PR 12 fixes the login redirect; CI is green." --risks "none: it is a draft until merged"`},
 	{Name: "mode", Method: "mode", Help: "Say which mode you are in: research, thesis (shaping the plan), grilling (testing it) or execute. " +
 		"Switch when what you are doing changes; the person sees it and can switch it too. A hint: it hides nothing and changes nothing you may do. " +
 		"Bare, the mode now and the others. Only a task-driver session has modes.",

@@ -156,6 +156,27 @@ type askRow struct {
 	// Live is a live ask's request (liveasks.go): an agent's
 	// session/request_permission or elicitation/create, held open now.
 	Live *liveRow `json:"live,omitempty"`
+	// Brief is the owner's briefing and Owner who owns the ask
+	// (docs/asks.md): the desk's queue shows the briefing on top of the
+	// owner's chat.
+	Brief *proto.Brief `json:"brief,omitempty"`
+	Owner *ownerRow    `json:"owner,omitempty"`
+}
+
+// ownerRow is who owns an ask (proto.AskOwner), as the desk reads it.
+type ownerRow struct {
+	Session    string `json:"session,omitempty"`
+	Plan       string `json:"plan,omitempty"`
+	Step       string `json:"step,omitempty"`
+	Parent     string `json:"parent,omitempty"`
+	ParentStep string `json:"parentStep,omitempty"`
+}
+
+func ownerRowOf(o *proto.AskOwner) *ownerRow {
+	if o == nil {
+		return nil
+	}
+	return &ownerRow{Session: o.Session, Plan: o.Plan, Step: o.Step, Parent: o.Parent, ParentStep: o.ParentStep}
 }
 
 // artifactRow is one artifact of a proposal, as the desk shows it.
@@ -290,7 +311,8 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		askSeen[a.ID] = true
 		row := askRow{ID: a.ID, Session: a.Session, Step: a.Step, StepTitle: a.StepTitle, Goal: a.Goal, Kind: a.Kind,
 			Question: a.Question, Recommend: a.Recommend, Doc: a.Doc, DocText: a.DocText, DocFormat: a.DocFormat, Picks: a.Picks, At: a.At,
-			Why: a.Why, Budget: a.Budget, Decides: a.Decides, DecidesWhy: a.DecidesWhy, InReplyTo: a.InReplyTo}
+			Why: a.Why, Budget: a.Budget, Decides: a.Decides, DecidesWhy: a.DecidesWhy, InReplyTo: a.InReplyTo,
+			Brief: a.Brief, Owner: ownerRowOf(a.Owner)}
 		for _, o := range a.Options {
 			row.Options = append(row.Options, askOptionRow{Label: o.Label, Detail: o.Detail})
 		}

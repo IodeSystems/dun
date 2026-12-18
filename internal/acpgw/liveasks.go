@@ -118,6 +118,7 @@ func liveAskRow(a *Agent, k string, r *inReq) (askRow, bool) {
 		if row.Question == "" {
 			row.Question = "The agent asks"
 		}
+		row.Brief, row.Owner = elicitBrief(r.m["params"])
 	default:
 		return askRow{}, false
 	}
@@ -203,4 +204,34 @@ func liveResult(r *inReq, b liveAnswer) (json.RawMessage, string, error) {
 		return b.Result, "you answered the form", nil
 	}
 	return nil, "", errors.New("not an ask")
+}
+
+// elicitBrief is a form's briefing and owner, from its _meta.dun (dun's
+// questions: internal/acp elicit.go askMeta), and the question's own words
+// in place of the message's additions.
+func elicitBrief(params json.RawMessage) (*proto.Brief, *ownerRow) {
+	var p struct {
+		Meta struct {
+			Dun struct {
+				Brief *proto.Brief    `json:"brief"`
+				Owner *proto.AskOwner `json:"owner"`
+			} `json:"dun"`
+		} `json:"_meta"`
+		RequestedSchema struct {
+			Meta struct {
+				Dun struct {
+					Brief *proto.Brief    `json:"brief"`
+					Owner *proto.AskOwner `json:"owner"`
+				} `json:"dun"`
+			} `json:"_meta"`
+		} `json:"requestedSchema"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return nil, nil
+	}
+	d := p.Meta.Dun
+	if d.Brief == nil && d.Owner == nil {
+		d = p.RequestedSchema.Meta.Dun
+	}
+	return d.Brief, ownerRowOf(d.Owner)
 }
