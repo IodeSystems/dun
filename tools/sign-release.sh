@@ -84,6 +84,10 @@ esac
 echo "$version is published as $as"
 
 if [ "${YES:-}" != 1 ]; then
+	if [ ! -t 0 ]; then
+		echo "no terminal to ask on: set YES=1 to publish without asking" >&2
+		exit 1
+	fi
 	read -r -p "publish dun $version? [y/N] " ok
 	case "$ok" in y|Y|yes) ;; *) echo "not published: the draft is as it was"; exit 1;; esac
 fi

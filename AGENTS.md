@@ -27,4 +27,5 @@ Run `bin/pre-commit.sh` (gofmt on the changed Go files, build, vet,
 
 CLAUDE.md has the testing rules and where design reasoning lives
 (docs/design.md, docs/decisions.md); work items are aw4 issues in
-project dun.
+project dun. Before any release work, read `.claude/skills/release` —
+it is the procedure; these files hold only the rules.

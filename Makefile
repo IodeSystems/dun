@@ -340,7 +340,7 @@ stage: ## build vX.Y.Z[-rc.N] and upload it as a draft release (VERSION=vX.Y.Z[-
 # make release VERSION=vX.Y.Z: check the staged draft, have its manifest
 # signed (tools/opsign.sh: websign, so Carl approves on his phone or laptop),
 # and publish it (tools/sign-release.sh). YES=1 publishes without asking.
-release: ## sign (Carl approves, websign) and publish the staged draft (VERSION=vX.Y.Z; gh, websign)
+release: ## sign (Carl approves, websign) and publish the staged draft (VERSION=vX.Y.Z; gh, websign; YES=1: publish without asking)
 	tools/sign-release.sh "$(VERSION)"
 
 sign-release: release
