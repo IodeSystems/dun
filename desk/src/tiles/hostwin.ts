@@ -114,12 +114,12 @@ export async function localModels(host: string): Promise<LocalModel[]> {
 
 // ---- words
 
-/** A host's dun-acp said short: "dun-acp v0.24.2", "dun-acp v0.24.2 unstable", "dun-acp v0.24.0-3-gabc dev" (the full one is its tooltip). */
+/** A host's dun-acp said short: "dun-acp v0.24.2", "dun-acp unstable v0.24.2-dev.393 · 8704fd2", "dun-acp v0.24.0-3-gabc dev". */
 export function hostBuild(version: string | undefined, release: boolean | undefined): string {
   if (!version) return "";
   if (release) return `dun-acp ${version}`;
   const b = unstableOf(version);
-  if (b) return `dun-acp ${shortBuild(b.version)}`;
+  if (b) return `dun-acp ${shortBuild(version)}`;
   return `dun-acp ${version} dev`;
 }
 

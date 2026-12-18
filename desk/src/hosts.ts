@@ -295,13 +295,18 @@ export function splitLabel(a: AgentInfo): [string, string] {
 }
 
 /**
- * An unstable build's version said short: "dun v0.24.3-dev.394.ga723f97"
- * (or the old -beta.394) is "dun v0.24.3 unstable", and one after an rc,
- * "dun v0.26.0-rc.2.dev.394.ga723f97", is "dun v0.26.0-rc.2 unstable" (the
- * full one is the label's, in its tooltip).
+ * An unstable build's version, said as the dun-acp line says its own
+ * (version.ts releaseLabel): "dun v0.24.3-dev.394.ga723f97" (or the old
+ * -beta.394) is "dun unstable v0.24.3-dev.394 · a723f97", and one after an
+ * rc, "dun v0.26.0-rc.2.dev.394.ga723f97", is "dun unstable
+ * v0.26.0-rc.2.dev.394 · a723f97": the build is always readable (Carl
+ * 2026-12-18: "why can't we see the version of dun here?").
  */
 export function shortBuild(what: string): string {
-  return what.replace(/\b(v\d+\.\d+\.\d+)(?:(-rc\.\d+)\.dev|-dev|-beta)\.\d+(?:\.g[0-9a-f]{4,40})?\b/, "$1$2 unstable");
+  return what.replace(
+    /(\S+ )?\b(v\d+\.\d+\.\d+(?:-rc\.\d+\.dev|-dev|-beta)\.\d+)(?:\.g([0-9a-f]{4,40}))?\b/,
+    (_m, name: string | undefined, v: string, sha: string | undefined) => `${name ?? ""}unstable ${v}${sha ? ` · ${sha}` : ""}`,
+  );
 }
 
 /** The agent called name on h, if h offers it. */

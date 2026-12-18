@@ -14,14 +14,14 @@ import { ChannelChoice, InstallLine, type Updates } from "./Updates";
 
 describe("build names", () => {
   it("say an unstable build short, and leave the rest", () => {
-    expect(shortBuild("dun v0.24.3-dev.394.ga723f97")).toBe("dun v0.24.3 unstable");
-    expect(shortBuild("dun v0.24.3-beta.394.ga723f97")).toBe("dun v0.24.3 unstable");
-    expect(shortBuild("dun v0.26.0-rc.2.dev.394.ga723f97")).toBe("dun v0.26.0-rc.2 unstable");
+    expect(shortBuild("dun v0.24.3-dev.394.ga723f97")).toBe("dun unstable v0.24.3-dev.394 · a723f97");
+    expect(shortBuild("dun v0.24.3-beta.394.ga723f97")).toBe("dun unstable v0.24.3-beta.394 · a723f97");
+    expect(shortBuild("dun v0.26.0-rc.2.dev.394.ga723f97")).toBe("dun unstable v0.26.0-rc.2.dev.394 · a723f97");
     expect(shortBuild("dun v0.26.0-rc.2")).toBe("dun v0.26.0-rc.2");
     expect(shortBuild("dun v0.19.0-27")).toBe("dun v0.19.0-27");
     expect(hostBuild("v0.24.2", true)).toBe("dun-acp v0.24.2");
-    expect(hostBuild("v0.24.2-dev.393.g8704fd2", false)).toBe("dun-acp v0.24.2 unstable");
-    expect(hostBuild("v0.26.0-rc.2.dev.393.g8704fd2", false)).toBe("dun-acp v0.26.0-rc.2 unstable");
+    expect(hostBuild("v0.24.2-dev.393.g8704fd2", false)).toBe("dun-acp unstable v0.24.2-dev.393 · 8704fd2");
+    expect(hostBuild("v0.26.0-rc.2.dev.393.g8704fd2", false)).toBe("dun-acp unstable v0.26.0-rc.2.dev.393 · 8704fd2");
     expect(hostBuild("v0.24.0-3-gabc", false)).toBe("dun-acp v0.24.0-3-gabc dev");
     expect(hostBuild(undefined, false)).toBe("");
   });

@@ -60,7 +60,7 @@ describe("a host's sections", () => {
   it("lists every dun, hidden ones too, the star the default, with the sessions using each", () => {
     expect(s.allDun).toBe(true);
     expect(s.agents.map((r) => [r.what, r.default, r.hidden, r.sessions])).toEqual([
-      ["dun v0.24.3 unstable", true, false, 4],
+      ["dun unstable v0.24.3-dev.394 · a723f97", true, false, 4],
       ["dun v0.19.0-27", false, false, 1],
       ["dun v0.18.2", false, true, 0],
     ]);
