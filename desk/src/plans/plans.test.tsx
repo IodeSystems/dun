@@ -512,6 +512,17 @@ describe("the Asks inbox", () => {
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ kind: "plans", view: { host: "hz", ask: "pa_approve" } });
   });
 
+  it("the answer's words take the composer's keys: Shift+Enter a new line, Enter sends", async () => {
+    show(askRow("clarify"));
+    const box = card().querySelector("textarea")!;
+    typeIn(box, "ship it");
+    act(() => void box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true })));
+    expect(posts).toEqual([]);
+    await act(async () => void box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await flush();
+    expect(posts[0].body).toEqual({ id: "pa_clarify", note: "ship it" });
+  });
+
   it("approve: a markdown document is rendered as markdown", () => {
     show(askRow("approve", { docText: "# Title\n\n**bold**", docFormat: "markdown" }));
     expect(card().querySelector(".docBody .md h1")!.textContent).toBe("Title");
@@ -841,8 +852,8 @@ describe("on a phone", () => {
     act(() => root.render(<PlansWin view="asks" />));
     const rows = [...host.querySelectorAll<HTMLButtonElement>(".plRow")];
     expect(rows.map((r) => [r.querySelector(".plRowQ")!.textContent, r.querySelector(".plRowM")!.textContent])).toEqual([
-      ["site asks: Q approve", "Launch the beta site"],
-      ["site asks: Q text", "Launch the beta site"],
+      ["site asks: Q approve", "Launch the beta site · step 5"],
+      ["site asks: Q text", "Launch the beta site · step 5"],
     ]);
     expect(host.querySelector(".docPane, .plActs, textarea")).toBeNull();
     act(() => rows[0].click());

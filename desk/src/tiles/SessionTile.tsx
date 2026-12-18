@@ -1,5 +1,6 @@
 import { sessionName } from "../hosts";
 import * as history from "./history";
+import { composerKeys } from "./composerkeys";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
 import { useBrowserRow } from "../browser/BrowserChip";
@@ -461,13 +462,6 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
     store.sendNow(skey, text, atts.map((a) => a.block));
     clear();
   };
-  const newline = (el: HTMLTextAreaElement) => {
-    const a = el.selectionStart ?? text.length;
-    const b = el.selectionEnd ?? a;
-    setText(text.slice(0, a) + "\n" + text.slice(b));
-    setCaret(a + 1);
-    requestAnimationFrame(() => input.current?.setSelectionRange(a + 1, a + 1));
-  };
   const working = st === "working" || (st === "waiting" && s.working);
   // Stop's two layers (StopAsk.tsx): with something running under the
   // session, Stop asks Stop agent or Stop all; with nothing, it stops.
@@ -777,61 +771,44 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
                 void add(files);
               }
             }}
-            onKeyDown={(e) => {
-              // ⌘↵ / Ctrl+↵: Send now. ⌥↵ / Alt+↵ and ⇧↵: a new line.
-              if (e.key === "Enter" && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                sendNow();
-                return;
-              }
-              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.altKey) {
-                e.preventDefault();
-                newline(e.currentTarget);
-                return;
-              }
-              if (menu.length > 0 && !e.nativeEvent.isComposing) {
-                const k = e.key;
-                if (k === "ArrowDown" || k === "ArrowUp") {
-                  e.preventDefault();
-                  setPick((cur + (k === "ArrowDown" ? 1 : menu.length - 1)) % menu.length);
-                  return;
-                }
-                if (k === "Tab" || (k === "Enter" && !e.shiftKey && menu[cur].name !== q)) {
-                  e.preventDefault();
-                  complete(menu[cur].name);
-                  return;
-                }
-                if (k === "Escape") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setShut(text);
-                  return;
-                }
-              }
-              if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.nativeEvent.isComposing) {
-                // Up on the first line starts a walk through the sent
-                // messages (history.ts); while walking, Up and Down step.
-                const el = e.currentTarget;
-                const a = el.selectionStart ?? 0;
-                const first = el.selectionEnd === a && !text.slice(0, a).includes("\n");
-                if (!walk.current && e.key === "ArrowUp" && first) walk.current = new history.Walk(text);
-                if (walk.current) {
-                  const v = e.key === "ArrowUp" ? walk.current.up() : walk.current.down();
-                  if (walk.current.home) walk.current = null; // back at what was typed
-                  e.preventDefault();
-                  if (v !== null) {
+            onKeyDown={(e) =>
+              // The composer's keys (composerkeys.ts), the slash menu's between.
+              composerKeys(
+                e,
+                {
+                  text,
+                  set: (v, c) => {
                     setText(v);
-                    setCaret(v.length);
-                    requestAnimationFrame(() => input.current?.setSelectionRange(v.length, v.length));
+                    setCaret(c);
+                  },
+                  phone,
+                  send,
+                  sendNow,
+                  walk,
+                },
+                (e) => {
+                  if (menu.length === 0) return false;
+                  const k = e.key;
+                  if (k === "ArrowDown" || k === "ArrowUp") {
+                    e.preventDefault();
+                    setPick((cur + (k === "ArrowDown" ? 1 : menu.length - 1)) % menu.length);
+                    return true;
                   }
-                  return;
-                }
-              }
-              if (e.key === "Enter" && !e.shiftKey && !phone && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                send();
-              }
-            }}
+                  if (k === "Tab" || (k === "Enter" && !e.shiftKey && menu[cur].name !== q)) {
+                    e.preventDefault();
+                    complete(menu[cur].name);
+                    return true;
+                  }
+                  if (k === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setShut(text);
+                    return true;
+                  }
+                  return false;
+                },
+              )
+            }
           />
           {stop.ask && (
             <StopAsk

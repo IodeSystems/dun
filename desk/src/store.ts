@@ -1568,6 +1568,17 @@ export function openArtifact(host: string, ask: string, n: number, name: string)
   });
 }
 
+/**
+ * The queue's item on screen (plans/QueueView.tsx): the Plans window's view
+ * follows Next, Later and an item resolved, so the side bar marks the item
+ * in hand. Not a step for the phone's Back.
+ */
+export function queueShows(key: string) {
+  const w = state.wins[PLANS_WIN];
+  if (w?.kind !== "plans" || typeof w.view !== "object" || !("queue" in w.view) || w.view.queue === key) return;
+  set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: { ...w, view: { queue: key } } } }));
+}
+
 /** Waiting on you as a queue, at the item key (plans/waitqueue.ts: host, a new line, the id; "" the first): one at a time, Next and Later; the phone's is the whole screen. */
 export function openQueue(key = "", how: wm.How = "new") {
   openPlans({ queue: key }, how);

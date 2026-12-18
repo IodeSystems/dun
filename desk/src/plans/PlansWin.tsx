@@ -93,7 +93,7 @@ function WaitingList({ asks, phone, only }: { asks: PlanAsk[]; phone: boolean; o
               <li key={key(a)}>
                 <button type="button" className="plRow" aria-expanded={open.has(key(a))} onClick={() => toggle(key(a))}>
                   <span className="plRowQ">{waitLabel(a)}</span>
-                  {a.goal && <span className="plRowM">{a.goal}</span>}
+                  {(a.goal || a.step) && <span className="plRowM">{planStep(a)}</span>}
                 </button>
                 {open.has(key(a)) && <AskCard a={a} />}
               </li>
@@ -105,13 +105,16 @@ function WaitingList({ asks, phone, only }: { asks: PlanAsk[]; phone: boolean; o
   );
 }
 
+/** A row's plan and step: "Launch the beta site · step 5". */
+export const planStep = (a: PlanAsk) => [a.goal, a.step && "step " + a.step].filter(Boolean).join(" · ");
+
 /** One ask as a phone's row: who waits and on what, its plan; a tap opens it full screen (a live one, its session). */
 export function AskRow({ a }: { a: PlanAsk }) {
   return (
     <li>
       <button type="button" className="plRow" onClick={() => (a.live ? openAsker(a.host, a, "tab") : store.openAskFull(a.host, a.id))}>
         <span className="plRowQ">{waitLabel(a)}</span>
-        {a.goal && <span className="plRowM">{a.goal}</span>}
+        {(a.goal || a.step) && <span className="plRowM">{planStep(a)}</span>}
       </button>
     </li>
   );

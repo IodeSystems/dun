@@ -57,6 +57,8 @@ export function QueueView({ at }: { at?: string }) {
     const t = setInterval(() => document.visibilityState === "visible" && void refreshPlans(host, true), LIVE_MS);
     return () => clearInterval(t);
   }, [host]);
+  const shown = it?.key;
+  useEffect(() => void (shown && store.queueShows(shown)), [shown]); // the side bar marks it
   const owner = it ? chatOf(it) : undefined;
   useOwnerEvents([
     ...(owner ? [{ host: owner.host, skey: sessionKey(owner.host, owner.s.agent, owner.s.sessionId), live: it?.kind === "ask" && it.a.live ? it.a.id : undefined }] : []),

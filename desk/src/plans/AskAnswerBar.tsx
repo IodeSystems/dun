@@ -13,6 +13,7 @@
 // Once sent, the gateway's word ("step 8: you approved mail.txt").
 
 import { useState } from "react";
+import { MessageBox } from "../forms/MessageBox";
 import { answerAsk, answerBody, AnswerError, hasReadings, picksImages, type AnswerInput, type PlanAsk } from "./plans";
 
 const OTHER = "\u0000other";
@@ -57,16 +58,17 @@ export function AskAnswerBar({ a, pick, onSent, onDiscuss }: { a: PlanAsk; pick?
         Sent: {said}
       </p>
     );
-  const field = (label: string, value: string, set: (v: string) => void, rows = 2) => (
+  // The words: the composer's keys (Enter sends the answer, Shift+Enter a new line).
+  const field = (label: string, value: string, set: (v: string) => void, onSend: () => void, rows = 2) => (
     <label className="plNote">
       <span className="sr">{label}</span>
-      <textarea rows={rows} placeholder={label} value={value} onChange={(e) => set(e.target.value)} disabled={busy} />
+      <MessageBox rows={rows} placeholder={label} value={value} onChange={set} onSend={() => !busy && onSend()} disabled={busy} />
     </label>
   );
   if (rejecting)
     return (
       <div className="plBar">
-        {field("Why (optional): with a reason the owner revises it", note, setNote)}
+        {field("Why (optional): with a reason the owner revises it", note, setNote, () => void send({ reject: true, note }))}
         <div className="plActs">
           {err && <span className="plErr">{err}</span>}
           <button type="button" onClick={() => setRejecting(false)} disabled={busy}>
@@ -125,14 +127,14 @@ export function AskAnswerBar({ a, pick, onSent, onDiscuss }: { a: PlanAsk; pick?
         </p>
       )}
       {((a.kind === "choose" && !picksImages(a)) || hasReadings(a)) && options(a.kind === "clarify" ? "Readings and routes" : "Options")}
-      {choice === OTHER && field(a.kind === "clarify" ? "Your own reading" : "Your own words", note, setNote)}
+      {choice === OTHER && field(a.kind === "clarify" ? "Your own reading" : "Your own words", note, setNote, () => void send(picked()))}
       {choice === ASK_ELSE && (
         <label className="plNote">
           <span className="sr">Who to ask</span>
           <input type="text" placeholder="Who to ask" value={who} onChange={(e) => setWho(e.target.value)} disabled={busy} />
         </label>
       )}
-      {a.kind === "clarify" && !hasReadings(a) && field("Your answer", note, setNote, 3)}
+      {a.kind === "clarify" && !hasReadings(a) && field("Your answer", note, setNote, () => void send({ note }), 3)}
       <div className="plActs">
         {err && <span className="plErr">{err}</span>}
         {reject}

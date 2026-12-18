@@ -19,6 +19,7 @@ import { ChatPane } from "../artifact/ChatPane";
 import { DocumentPane, linesOf, type Passage } from "../artifact/DocumentPane";
 import { baseName } from "../artifact/diff";
 import { openFile } from "../editor/open";
+import { MessageBox } from "../forms/MessageBox";
 import { Markdown } from "../markdown/Markdown";
 import * as store from "../store";
 import { AskAnswerBar } from "./AskAnswerBar";
@@ -167,12 +168,13 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
         <label className="sr" htmlFor={"aq-" + a.id}>
           {quote ? "Reply about this passage" : "Message the session that asked"}
         </label>
-        <textarea
+        <MessageBox
           id={"aq-" + a.id}
           rows={1}
           value={draft}
           placeholder={quote ? "Reply about this passage…" : "Talk it over…"}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={setDraft}
+          onSend={submit}
         />
         <button type="submit" className="artSend" aria-label="Send to the session that asked" disabled={!draft.trim()}>
           ↑

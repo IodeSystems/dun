@@ -40,6 +40,7 @@ import "./nav.css";
 import { asksOfSession, asksText, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
 import { ownedItems } from "../overview/overview";
 import "../plans/plans.css";
+import { focusedOf } from "../phone/model";
 import { itemLabel, itemState, PIN_SECTION, queueOf, type QueueItem } from "../plans/waitqueue";
 import { isPinned, loadPinned, togglePin, usePinned } from "../pinned";
 import { PinIcon } from "../background/Background";
@@ -122,6 +123,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const hasQueue = queue.length > 0;
   useEffect(() => void (hasQueue && loadPinned()), [hasQueue]);
   const asksN = queue.length;
+  const hand = inHand(st);
   const waitN = asksN + m.waiting.filter((n) => asksOfSession(plans.asks, n.key).length === 0).length;
   const overviewN = ownedItems(plans.asks).length; // the overview's count: asks and outbox items across every plan and host
   const ui = useUi();
@@ -196,7 +198,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                   {asksN > 0 && (
                     <ul className="navList">
                       {queue.map((it) => (
-                        <QueueRow key={it.key} it={it} pinned={isPinned(PIN_SECTION, it.key, asksPins)} onOpen={done(() => store.openQueue(it.key, how))} />
+                        <QueueRow key={it.key} it={it} on={hand.item === it.key} pinned={isPinned(PIN_SECTION, it.key, asksPins)} onOpen={done(() => store.openQueue(it.key, how))} />
                       ))}
                     </ul>
                   )}
@@ -218,7 +220,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                     </button>
                   </li>
                   {plans.plans.map((p) => (
-                    <PlanRow key={p.host + "\n" + p.session} p={p} onOpen={done(() => store.openPlan(p.host, p.session, how))} />
+                    <PlanRow key={p.host + "\n" + p.session} p={p} on={hand.plan === p.host + "\n" + p.session} onOpen={done(() => store.openPlan(p.host, p.session, how))} />
                   ))}
                 </ul>
               ) : (
@@ -371,13 +373,29 @@ function Row({ icon, text, meta, tip, onClick, cls = "", label }: { icon: ReactN
 }
 
 /** A plan: its folder and its goal's first words, its progress, and its open asks in the wait colour. */
-function PlanRow({ p, onOpen }: { p: Plan; onOpen: () => void }) {
+/**
+ * What the person is in, for the side bar to mark (Carl 2026-12-17: the
+ * item in hand is highlighted): the focused window's queue item or ask in
+ * full (its queue key), or its plan. A session's row is marked by its
+ * window (nav/model.ts current).
+ */
+export function inHand(st: Pick<store.State, "layout" | "wins">): { item?: string; plan?: string } {
+  const id = focusedOf(st.layout);
+  const w = id ? st.wins[id] : undefined;
+  if (w?.kind !== "plans" || typeof w.view !== "object") return {};
+  const v = w.view;
+  if ("queue" in v) return v.queue ? { item: v.queue } : {};
+  if ("ask" in v) return { item: v.host + "\n" + v.ask };
+  return { plan: v.host + "\n" + v.session };
+}
+
+function PlanRow({ p, on, onOpen }: { p: Plan; on?: boolean; onOpen: () => void }) {
   const n = planName(p);
   const run = runText(p);
   const tip = [p.goal, `${p.closed} of ${p.total} steps`, run, p.waitingOn && `waiting on ${p.waitingOn}`, spendText(p), p.asks ? asksText(p.asks) + " waiting on you" : "", p.host].filter(Boolean).join(" · ");
   return (
     <li>
-      <button className="navB navPlan" onClick={onOpen} title={tip}>
+      <button className={"navB navPlan" + (on ? " on" : "")} onClick={onOpen} title={tip} aria-current={on ? "true" : undefined}>
         <span className="navT">
           <span className="navFolder">{n.folder}</span>
           {n.short && " " + n.short}
@@ -566,12 +584,14 @@ export function IconMenu() {
 }
 
 /** A row of Waiting on you: the item, its state when its owner is gone, and its pin. */
-function QueueRow({ it, pinned, onOpen }: { it: QueueItem; pinned: boolean; onOpen: () => void }) {
+function QueueRow({ it, on, pinned, onOpen }: { it: QueueItem; on?: boolean; pinned: boolean; onOpen: () => void }) {
   const what = itemLabel(it);
   const state = itemState(it);
+  // Its plan and step, in the tip: the item is one ask, named where it sits.
+  const tip = (it.kind === "ask" ? [what, it.a.goal, it.a.step && "step " + it.a.step] : [what, it.s.step && "step " + it.s.step]).filter(Boolean).join(" · ");
   return (
     <li className={"navQItem" + (pinned ? " pinned" : "")}>
-      <button className="navB navQ" onClick={onOpen} title={what}>
+      <button className={"navB navQ" + (on ? " on" : "")} onClick={onOpen} title={tip} aria-current={on ? "true" : undefined}>
         <span className="navT">{what}</span>
         {state && <span className="navM">{state}</span>}
       </button>
