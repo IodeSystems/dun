@@ -10653,3 +10653,37 @@ cannot navigate to it."
   sub-agent alike. dund's row title (hosted.go hostedTitle) is the step's
   title for such a brief, the brief's first line for any other; the desk
   names the row as it names a session: the folder, then three words.
+
+## Asks and proposals render off the chat (Carl 2026-12-18)
+
+Carl: "asks and proposals CLOUD the originating session, they should
+render in the asks and proposals view and the chat view should have a link
+to the waiting on you proposals that filter for that chat (or their
+subagents) -- something like a chip + count". He approved the mockup
+(screens "Proposed" and "The link opens Waiting on you, filtered").
+
+- **No ask or proposal card in a chat.** Its kept asks and proposals, its
+  sub-agents' items and the person's open question (ask_user, dunctl ask)
+  are in Waiting on you only. The chat keeps one quiet line where each was
+  made ("Asked you: … · open", "Sub-agent 2 proposed: … · open"), "open"
+  the queue at it; the line stays with how it ended. The originator's
+  "N asks from your plans" (and its cards on the phone) went with them: the
+  link counts those too.
+- **One link in the window's bar**: a dot and "N waiting on you", the
+  session's own items and those of every sub-agent below it (`<id>.<n>`,
+  any depth, the dund id of the plan it holds too) and of the sessions its
+  plans spawned; hidden at 0. It opens Waiting on you filtered to them.
+- **The queue filtered** (`{ queue, of }`): its header names the chat,
+  "and its sub-agents", with "Show all N"; Next and Later walk only those;
+  "Back to the chat" and "open the chat" lead back.
+- **What stays in the chat**: a tool's permission
+  (session/request_permission for a tool call), a form the turn needs typed
+  into (/login's fields, a key: never asked as text, so never in the
+  queue's composer either) and dun's file-access question: each is about the
+  turn in front of the person, answered in a click, and the file access is
+  a permission in a form's clothes. Told apart by the form's schema
+  (forms/form.ts `isPersonAsk`: dun's `answer` field, not the allow scopes,
+  no secret field), so no change in what dun sends.
+- **An ask that holds the turn goes too**: the queue's item is the live
+  request's own form, answered through `/plans/answer`; the gateway answers
+  the turn and withdraws the chat's copy.

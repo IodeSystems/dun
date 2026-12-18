@@ -1,0 +1,120 @@
+// A chat's asks and proposals, off the chat (Carl 2026-12-18: "asks and
+// proposals CLOUD the originating session, they should render in the asks
+// and proposals view and the chat view should have a link to the waiting
+// on you proposals that filter for that chat (or their subagents)";
+// docs/asks.md "Where an ask renders"):
+// - the session window's title bar has one link, "N waiting on you": the
+//   items of this session and of its sub-agents (waitqueue.ts inScope),
+//   hidden at 0; it opens Waiting on you filtered to them;
+// - the chat has one quiet line where each was made ("Asked you: … ·
+//   open", "Sub-agent 2 proposed: … · open"), "open" the queue at it; once
+//   it is no longer waiting, the line stays with how it ended.
+// The person's live question (ask_user, dunctl ask) is a line of the log
+// itself (its _dunacp/form, SessionTile.tsx); the lines here are the rest:
+// the session's kept asks and proposals, and every item of its
+// sub-agents'. A tool's permission and a form the turn needs typed into
+// stay cards in the chat (SessionTile.tsx).
+
+import * as store from "../store";
+import "./plans.css";
+import { sessionKey } from "../hosts";
+import { plansNow, usePlans } from "./plans";
+import { askKey, chatLine, inScope, queueOf, scopeOf, whoIn, type QueueItem } from "./waitqueue";
+
+/** A line of the chat for one of its items: where it goes (before log item anchor), what it says, and how it ended once it is no longer waiting. */
+export interface ChatAskLine {
+  key: string;
+  anchor: number;
+  text: string;
+  outcome?: string;
+}
+
+// Where each line goes, by session and item: the log's length when this
+// page first saw the item (the gateway's log has no times on a replay), so
+// a line stays where it was made as the log grows. With what it said, so
+// a line stays once its item is answered. For this page's life.
+const seen = new Map<string, Map<string, { anchor: number; text: string; answered?: boolean }>>();
+export const resetChatAsksForTest = () => seen.clear();
+
+/** The items of session skey and its sub-agents, waiting on the person now (the queue's, unordered by Later or pins). */
+function itemsOf(skey: string, st: ReturnType<typeof plansNow>): { it: QueueItem; who: string }[] {
+  const sc = scopeOf(skey, st.plans);
+  return inScope(queueOf(st.asks, st.askSteps, [], [], st.answered), sc).map((it) => ({ it, who: whoIn(it, sc)! }));
+}
+
+/** How many items of session skey's and its sub-agents' wait on the person. */
+export function useWaitingCount(skey: string): number {
+  const hosts = store.useStore((s) => s.hosts);
+  const st = usePlans({ hosts });
+  return itemsOf(skey, st).length;
+}
+
+/**
+ * The lines session skey's chat shows (len: its log's length now): its
+ * kept asks and proposals, and its sub-agents' items, each where it was
+ * first seen; those no longer waiting with how they ended. Not its own
+ * live requests: its question is a log line, a permission its card.
+ */
+export function useChatAsks(skey: string, len: number): ChatAskLine[] {
+  const hosts = store.useStore((s) => s.hosts);
+  const st = usePlans({ hosts });
+  let mine = seen.get(skey);
+  const now = itemsOf(skey, st).filter(({ it, who }) => !(who === "" && it.kind === "ask" && it.a.live));
+  if (!mine) seen.set(skey, (mine = new Map()));
+  const open = new Set<string>();
+  for (const { it, who } of now) {
+    open.add(it.key);
+    const was = mine.get(it.key);
+    // An empty log may be one not loaded yet: placed at its end once it is.
+    const anchor = was && was.anchor >= 0 ? was.anchor : len > 0 ? len : -1;
+    mine.set(it.key, { anchor, text: chatLine(it, who) });
+  }
+  for (const a of st.answered) {
+    const v = mine.get(askKey(a));
+    if (v) v.answered = true; // answered here: said so once it has gone
+  }
+  const at = (n: number) => (n < 0 ? Infinity : n);
+  return [...mine].map(([key, v]) => ({ key, text: v.text, anchor: at(v.anchor), ...(open.has(key) ? {} : { outcome: v.answered ? "answered" : "closed" }) }));
+}
+
+/** Opens Waiting on you filtered to session skey, at item key ("" the first). */
+export function openWaiting(skey: string, key = "") {
+  store.openQueue(key, store.get().phone ? "tab" : "new", skey);
+}
+
+/** Opens Waiting on you filtered to session skey at its live question (the one its chat holds open), or at its first item. */
+export function openLiveQuestion(skey: string) {
+  const a = plansNow().asks.find((x) => x.live?.method === "elicitation/create" && sessionKey(x.host, x.agent, x.sessionId) === skey);
+  openWaiting(skey, a ? askKey(a) : "");
+}
+
+/** The session window's one link: a dot and "N waiting on you", hidden at 0; it opens Waiting on you filtered to this chat and its sub-agents. */
+export function WaitingLink({ skey }: { skey: string }) {
+  const n = useWaitingCount(skey);
+  if (n === 0) return null;
+  return (
+    <button type="button" className="waitLink" onClick={() => openWaiting(skey)} title="Open Waiting on you: this chat's asks and proposals, and its sub-agents'">
+      <span className="waitDot" aria-hidden="true" />
+      {n} waiting on you
+    </button>
+  );
+}
+
+/** One quiet line in the chat: what was asked, then "open" (the queue at it) or how it ended. */
+export function AskLine({ text, outcome, onOpen }: { text: string; outcome?: string; onOpen?: () => void }) {
+  return (
+    <div className="msg askLine">
+      {text}
+      {outcome ? (
+        ` · ${outcome}`
+      ) : onOpen ? (
+        <>
+          {" · "}
+          <button type="button" className="linkish" onClick={onOpen} title="Open it in Waiting on you">
+            open
+          </button>
+        </>
+      ) : null}
+    </div>
+  );
+}

@@ -48,12 +48,6 @@
 .plActs { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-2); }
 .plErr { margin-right: auto; font-size: var(--fs-sm); color: var(--wait); }
 
-/* above an originator's composer */
-.plOrigin { padding: 2px var(--sp-3); }
-.plOriginBtn { border: 0; padding: 0; background: transparent; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
-.plOriginBtn:hover { background: transparent; color: var(--text); }
-.plOriginN { color: var(--wait); }
-
 /* the side bar */
 .navM .navAsks, .navAsksN { color: var(--wait); }
 
@@ -122,7 +116,6 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .plFilterBtn { border: 0; padding: 0; background: transparent; color: var(--muted); cursor: pointer; font: inherit; }
 .plFilterBtn:hover { background: transparent; color: var(--text); }
 .plFilterBtn[aria-pressed="true"] { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-.plOriginCards { list-style: none; margin: 0; padding: 0 var(--sp-3); }
 
 /* a proposal (ProposalDoc.tsx): its artifacts as plain lines, a text opened only when asked */
 .obArts { list-style: none; margin: 0 0 var(--sp-2); padding: 0; }
@@ -159,6 +152,20 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .plQueue .chatPane { flex: 1 1 auto; min-height: 12em; }
 .plQBar { display: flex; align-items: center; gap: var(--sp-3); margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .plQPos { margin-right: auto; }
+/* Filtered to a chat: its name, Show all, and Back to the chat on the right. */
+.plQOf { display: flex; align-items: center; gap: var(--sp-3); margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.plQOfName { color: var(--wait); }
+.plQBack { margin-left: auto; }
+.plQOf .linkish, .plQBar .linkish { padding: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; }
+.plQOf .plQAll { color: var(--faint); }
+
+/* A chat's asks, off the chat (SessionTile.tsx): one quiet line where each was made, "open" a link; and the title bar's "N waiting on you". */
+.msg.askLine { color: var(--faint); font-size: var(--fs-sm); padding: 2px 0; }
+.askLine .linkish { padding: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; }
+.waitLink { display: inline-flex; align-items: center; gap: 6px; flex: none; border: 0; background: none; color: var(--wait); font: inherit; font-size: var(--fs-sm); padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+.waitLink:hover { background: var(--hover); }
+.session > .waitLink { align-self: flex-end; margin: var(--sp-1) var(--sp-2) 0; }
+.waitDot { width: 7px; height: 7px; border-radius: 50%; background: var(--wait); }
 .plQState { margin: 0; font-size: var(--fs-sm); color: var(--wait); }
 .plBrief { max-width: var(--measure); }
 .plBriefT { margin: 0 0 var(--sp-2); font-size: var(--fs-body); }
