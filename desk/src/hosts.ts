@@ -187,6 +187,7 @@ export function setPlanTitle(f: typeof planTitle, g?: typeof askTitle) {
 export function plansWinTitle(view: Extract<Win, { kind: "plans" }>["view"]): string {
   if (view === "asks" || view === "proposals") return "Waiting on you";
   if (view === "tasks") return "Tasks";
+  if ("queue" in view) return "Waiting on you";
   if ("ask" in view) return askTitle(view.host, view.ask) || "Ask";
   return planTitle(view.host, view.session) || "Plan";
 }

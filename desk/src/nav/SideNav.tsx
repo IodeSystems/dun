@@ -1,7 +1,8 @@
 // The side bar (docs/dun-acp.md "The side bar (as built)"; Carl's mockup,
 // docs/mockups/sidebar.html "Proposed"): named sections that fold, as
-// IntelliJ's do. At the top Waiting on you (the asks and proposals as one
-// row, then the sessions waiting on the person) and Tasks; then the
+// IntelliJ's do. At the top Waiting on you (each ask, proposal and stale
+// ask step a row, in the queue's order, then the sessions waiting on the
+// person) and Tasks; then the
 // sessions: Pinned, Today, Earlier; under a line that drags (split.ts), docked, Scheduled,
 // Background (background/), Windows and Hosts; then the last line, today's spend,
 // Theme, Debug and Report a bug (NavEnds.tsx NavFoot). Each section's open
@@ -38,6 +39,7 @@ import { BackgroundSection } from "../background/Background";
 import "./nav.css";
 import { asksOfSession, asksText, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
 import "../plans/plans.css";
+import { itemLabel, itemState, queueOf } from "../plans/waitqueue";
 import "../projects/projects.css";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
@@ -109,7 +111,11 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   // list): the open asks, proposals among them, plus the sessions waiting
   // on the person none of those asks is the reason for (as the badge
   // counts, notify.ts badgeCount).
-  const asksN = plans.asks.length;
+  // Each ask, proposal and ask step whose owner stopped or ended is a row,
+  // in the queue's order (plans/waitqueue.ts); a click opens the queue
+  // there, one at a time.
+  const queue = queueOf(plans.asks, plans.askSteps);
+  const asksN = queue.length;
   const waitN = asksN + m.waiting.filter((n) => asksOfSession(plans.asks, n.key).length === 0).length;
   const ui = useUi();
   const folds = useFolds();
@@ -173,12 +179,14 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                 <>
                   {asksN > 0 && (
                     <ul className="navList">
-                      <li>
-                        <button className="navB" onClick={done(() => store.openAsks(how))} title="What your sessions ask and propose, oldest first">
-                          <span className="navT">Asks and proposals</span>
-                          <span className="navM navAsksN">{asksN}</span>
-                        </button>
-                      </li>
+                      {queue.map((it) => (
+                        <li key={it.key}>
+                          <button className="navB navQ" onClick={done(() => store.openQueue(it.key, how))} title={itemLabel(it)}>
+                            <span className="navT">{itemLabel(it)}</span>
+                            {itemState(it) && <span className="navM">{itemState(it)}</span>}
+                          </button>
+                        </li>
+                      ))}
                     </ul>
                   )}
                   {m.waiting.length > 0 && rows(m.waiting)}

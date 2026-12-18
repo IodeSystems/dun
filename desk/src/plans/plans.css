@@ -149,3 +149,21 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .phone .tkList .navB { min-height: 44px; font-size: var(--fs-ui); }
 .phone .tkList .navTreeBtn { top: 0; bottom: 0; height: auto; min-width: 44px; justify-content: center; font-size: var(--fs-sm); }
 .phone .tkList .navTreeLine:has(> .navTreeBtn) > .navB { padding-right: 48px; }
+
+/* Waiting on you, one at a time (QueueView.tsx): the briefing on top of the owner's chat */
+.plQueue { display: flex; flex-direction: column; gap: var(--sp-2); max-width: none; height: 100%; box-sizing: border-box; }
+.plQueue .chatPane { flex: 1 1 auto; min-height: 12em; }
+.plQBar { display: flex; align-items: center; gap: var(--sp-3); margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.plQPos { margin-right: auto; }
+.plQState { margin: 0; font-size: var(--fs-sm); color: var(--wait); }
+.plBrief { max-width: var(--measure); }
+.plBriefT { margin: 0 0 var(--sp-2); font-size: var(--fs-body); }
+.plBriefOpts { list-style: none; margin: 0 0 var(--sp-2); padding: 0; }
+.plBriefOpts li { display: flex; flex-direction: column; gap: 1px; padding: var(--sp-1) 0; }
+.plBriefOpts li.rec .plBriefL { color: var(--accent); }
+.plBriefL { font-weight: 600; }
+.plBriefRec { font-weight: 400; font-size: var(--fs-sm); }
+.plBriefP { font-size: var(--fs-sm); color: var(--muted); }
+.plBriefK { color: var(--faint); }
+.plBriefWhy { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.plBriefSee { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin: 0; font-size: var(--fs-sm); }

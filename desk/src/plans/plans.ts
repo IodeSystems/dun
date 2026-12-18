@@ -184,6 +184,71 @@ export interface PlanAsk extends PlanSession {
   inReplyTo?: string;
   /** A live ask: the agent's request held open now (session/request_permission or elicitation/create), answered with its result. */
   live?: LiveRequest;
+  /** The owner's briefing (docs/asks.md): tl;dr, options with pros, cons and risks, the recommendation and why, links and files. */
+  brief?: Brief;
+  /** Who owns it: its session, and the parent's plan and step that handed it the question. */
+  owner?: AskOwner;
+  /** The queue's (internal/acpgw askqueue.go): the plan it belongs to, how many open steps wait on it there, and stale (that plan or step is no longer open). */
+  plan?: string;
+  blocks: number;
+  stale?: boolean;
+}
+
+/** An ask's briefing (proto.Brief). */
+export interface Brief {
+  tldr?: string;
+  options: BriefOption[];
+  recommend?: string;
+  why?: string;
+  risks?: string;
+  links: string[];
+  files: string[];
+}
+
+export interface BriefOption {
+  label: string;
+  pros?: string;
+  cons?: string;
+  risks?: string;
+}
+
+/** Who owns an ask (proto.AskOwner as the gateway names it). */
+export interface AskOwner {
+  session?: string;
+  plan?: string;
+  step?: string;
+  parent?: string;
+  parentStep?: string;
+}
+
+/** An owner's question as kept beside its plan (proto.AskBrief). */
+export interface KeptBrief {
+  question: string;
+  options: string[];
+  brief?: Brief;
+  at?: string;
+}
+
+/**
+ * An ask step whose owner has no ask open and will not open one by itself
+ * (internal/acpgw askqueue.go): stopped (its engine does not run: opening
+ * its chat starts it again) or ended (its plan is gone, the step not
+ * decided: the step's parent takes it over).
+ */
+export interface AskStepItem {
+  host: string;
+  id: string;
+  plan: string;
+  parent: PlanSession;
+  step: string;
+  title: string;
+  question: string;
+  owner: string;
+  ownerSession?: PlanSession;
+  state: "stopped" | "ended";
+  brief?: KeptBrief;
+  blocks: number;
+  at?: string;
 }
 
 /** An agent's request as the desk got it. */
@@ -308,6 +373,39 @@ export function spendText(p: Pick<Plan, "spend" | "budget">): string {
   return p.budget ? `${usd(p.spend)} of ${usd(p.budget)}` : usd(p.spend);
 }
 
+/** A briefing as a host sends it (proto.Brief), checked; undefined when it holds nothing. */
+export function toBrief(r: any): Brief | undefined {
+  if (!r || typeof r !== "object") return undefined;
+  const b: Brief = {
+    options: (Array.isArray(r.options) ? r.options : []).filter((o: any) => o && str(o.label)).map((o: any) => {
+      const x: BriefOption = { label: o.label };
+      for (const k of ["pros", "cons", "risks"] as const) if (str(o[k])) x[k] = o[k];
+      return x;
+    }),
+    links: strs(r.links),
+    files: strs(r.files),
+  };
+  for (const k of ["tldr", "recommend", "why", "risks"] as const) if (str(r[k])) b[k] = r[k];
+  return b.tldr || b.why || b.risks || b.options.length || b.links.length || b.files.length ? b : undefined;
+}
+
+/** A /plans askSteps row of host's, checked. */
+export function toAskStep(host: string, r: any): AskStepItem | undefined {
+  const parent = toSession(r?.parent);
+  if (!parent || !str(r.id) || !str(r.plan) || !str(r.step) || !str(r.owner) || (r.state !== "stopped" && r.state !== "ended")) return undefined;
+  const it: AskStepItem = { host, id: r.id, plan: r.plan, parent, step: r.step, title: str(r.title) ?? "", question: str(r.question) ?? "", owner: r.owner, state: r.state, blocks: num(r.blocks) };
+  const o = toSession(r.ownerSession);
+  if (o) it.ownerSession = o;
+  if (str(r.at)) it.at = r.at;
+  if (r.brief && str(r.brief.question)) {
+    it.brief = { question: r.brief.question, options: strs(r.brief.options) };
+    const b = toBrief(r.brief.brief);
+    if (b) it.brief.brief = b;
+    if (str(r.brief.at)) it.brief.at = r.brief.at;
+  }
+  return it;
+}
+
 /** A /plans ask row of host's, checked; undefined when it lacks what answering needs. */
 export function toAsk(host: string, r: any): PlanAsk | undefined {
   const s = toSession(r);
@@ -326,8 +424,17 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
     options: (Array.isArray(r.options) ? r.options : []).filter((o: any) => o && str(o.label)).map((o: any) => (str(o.detail) ? { label: o.label, detail: o.detail } : { label: o.label })),
     picks: strs(r.picks),
     spawnedBy: str(r.spawnedBy) ?? "",
+    blocks: num(r.blocks),
   };
-  for (const k of ["recommend", "doc", "docText", "at", "why"] as const) if (str(r[k])) a[k] = r[k];
+  for (const k of ["recommend", "doc", "docText", "at", "why", "plan"] as const) if (str(r[k])) a[k] = r[k];
+  const b = toBrief(r.brief);
+  if (b) a.brief = b;
+  if (r.owner && typeof r.owner === "object") {
+    const o: AskOwner = {};
+    for (const k of ["session", "plan", "step", "parent", "parentStep"] as const) if (str(r.owner[k])) o[k] = r.owner[k];
+    a.owner = o;
+  }
+  if (r.stale === true) a.stale = true;
   if (live) a.live = live;
   if (r.budget === true) a.budget = true;
   if (r.docFormat === "markdown" || r.docFormat === "text") a.docFormat = r.docFormat;
@@ -358,7 +465,7 @@ export function liveAskOf(s: { host: string; agent: string; id: string; cwd: str
   return {
     host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd, session: s.id, id: "live:" + (r.rid ?? ""), step: "", stepTitle: "", goal: "",
     kind: perm ? "approve" : "clarify", question: typeof q === "string" && q ? q : "The agent asks", options: [], picks: [], spawnedBy: "",
-    live: { method: r.method, params: r.params },
+    live: { method: r.method, params: r.params }, blocks: 0,
   };
 }
 
@@ -496,8 +603,9 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAs
 
 let plans: Record<string, Plan[]> = {}; // by host
 let asks: Record<string, PlanAsk[]> = {}; // by host
+let askSteps: Record<string, AskStepItem[]> = {}; // by host: the ask steps whose owner stopped or ended
 let fetched: Record<string, number> = {};
-let snap = { plans: [] as Plan[], asks: [] as PlanAsk[] };
+let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[] };
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
 const POLL_MS = 30_000;
@@ -505,7 +613,7 @@ const POLL_MS = 30_000;
 const SENT_SHOW_MS = 2_500;
 
 function emit() {
-  snap = { plans: sortPlans(Object.values(plans).flat()), asks: sortAsks(Object.values(asks).flat()) };
+  snap = { plans: sortPlans(Object.values(plans).flat()), asks: sortAsks(Object.values(asks).flat()), askSteps: Object.values(askSteps).flat() };
   for (const f of subs) f();
 }
 
@@ -520,6 +628,7 @@ export async function refreshPlans(host: string, force = false): Promise<void> {
         // an older gateway: nothing to show
         delete plans[host];
         delete asks[host];
+        delete askSteps[host];
         emit();
       }
       return;
@@ -527,6 +636,7 @@ export async function refreshPlans(host: string, force = false): Promise<void> {
     const j = await r.json();
     plans = { ...plans, [host]: (Array.isArray(j?.plans) ? j.plans : []).map((x: unknown) => toPlan(host, x)).filter((x: Plan | undefined): x is Plan => !!x) };
     asks = { ...asks, [host]: (Array.isArray(j?.asks) ? j.asks : []).map((x: unknown) => toAsk(host, x)).filter((x: PlanAsk | undefined): x is PlanAsk => !!x) };
+    askSteps = { ...askSteps, [host]: (Array.isArray(j?.askSteps) ? j.askSteps : []).map((x: unknown) => toAskStep(host, x)).filter((x: AskStepItem | undefined): x is AskStepItem => !!x) };
     emit();
   } catch {
     /* unreachable: as it was */
@@ -539,7 +649,7 @@ function subscribe(f: () => void) {
 }
 
 /** Every reachable host's plans and asks, read as needed and every POLL_MS while the page shows. */
-export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[] } {
+export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[] } {
   const v = useSyncExternalStore(subscribe, () => snap);
   const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
   useEffect(() => {
@@ -563,7 +673,7 @@ export const onPlans = (f: () => void) => subscribe(f);
 export const plansLoaded = (host: string) => host in asks;
 
 /** What is known now, without reading again (a window that only shows it). */
-export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[] } {
+export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[] } {
   return useSyncExternalStore(subscribe, () => snap);
 }
 
@@ -641,9 +751,10 @@ setPlanTitle((host, session) => {
 });
 
 /** For tests: host's plans and asks, as a /plans answer would set them. */
-export function setPlansForTest(host: string, j: { plans?: unknown[]; asks?: unknown[] }) {
+export function setPlansForTest(host: string, j: { plans?: unknown[]; asks?: unknown[]; askSteps?: unknown[] }) {
   plans = { ...plans, [host]: (j.plans ?? []).map((x) => toPlan(host, x)).filter((x): x is Plan => !!x) };
   asks = { ...asks, [host]: (j.asks ?? []).map((x) => toAsk(host, x)).filter((x): x is PlanAsk => !!x) };
+  askSteps = { ...askSteps, [host]: (j.askSteps ?? []).map((x) => toAskStep(host, x)).filter((x): x is AskStepItem => !!x) };
   fetched = { ...fetched, [host]: Date.now() };
   emit();
 }
@@ -651,6 +762,7 @@ export function setPlansForTest(host: string, j: { plans?: unknown[]; asks?: unk
 export function resetPlansForTest() {
   plans = {};
   asks = {};
+  askSteps = {};
   fetched = {};
   emit();
 }

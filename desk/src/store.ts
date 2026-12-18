@@ -1431,8 +1431,8 @@ export function openNewHost(how: wm.How = "new") {
   set((st) => ({ wins: { ...st.wins, [NEWHOST_WIN]: w }, layout: placed(st, NEWHOST_WIN, how) }));
 }
 
-/** What the Plans window shows: Waiting on you ("asks"; "proposals" is it with only the proposals shown), the Tasks (every open plan), or the plan of host's dund session (at one of its steps). */
-export type PlansView = "asks" | "proposals" | "tasks" | { host: string; session: string; step?: string } | { host: string; ask: string };
+/** What the Plans window shows: Waiting on you ("asks"; "proposals" is it with only the proposals shown), its queue at one item (plans/QueueView.tsx; "" the first), the Tasks (every open plan), or the plan of host's dund session (at one of its steps). */
+export type PlansView = "asks" | "proposals" | "tasks" | { host: string; session: string; step?: string } | { host: string; ask: string } | { queue: string };
 
 /** The Plans window's id: one per desk (plans/PlansWin.tsx). */
 export const PLANS_WIN = "plans";
@@ -1468,6 +1468,12 @@ export function openPlans(view: PlansView, how: wm.How = "new") {
 export function openAskFull(host: string, ask: string) {
   openPlans({ host, ask }, "new");
   if (!state.phone) layout((l) => ({ ...wm.focus(l, PLANS_WIN), zoom: PLANS_WIN })); // the phone's window is the whole screen already
+}
+
+/** Waiting on you as a queue, at the item key (plans/waitqueue.ts: host, a new line, the id; "" the first): one at a time, Next and Later; the phone's is the whole screen. */
+export function openQueue(key = "", how: wm.How = "new") {
+  openPlans({ queue: key }, how);
+  if (!state.phone) layout((l) => ({ ...wm.focus(l, PLANS_WIN), zoom: PLANS_WIN }));
 }
 
 /** Waiting on you: the asks and proposals, everything a session cannot finish without the person. */
