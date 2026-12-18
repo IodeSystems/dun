@@ -73,8 +73,15 @@ describe.skipIf(!goBin)("live against an invite-only Go relay", () => {
     await expect(issue(relay)).rejects.toThrow(/invite-only/);
     await expect(issue(relay, undefined, keys.sign)).rejects.toThrow(/invite-only/);
     expect(await admission(relay, rsid)).toMatchObject({ invite: true, admitted: false });
-    // A mangled invite is refused; the real one checks, then redeems.
-    await expect(checkInvite(relay, invite.slice(0, 60) + "a" + invite.slice(61))).rejects.toThrow(/not an invite for this relay/);
+    // A mangled invite is refused; the real one checks, then redeems. The
+    // substitute is picked from the invite's own alphabet and guaranteed to
+    // differ from the character it replaces: a hard-coded "a" is a no-op on
+    // the ~1/32 of invites that already have "a" there, and the test then
+    // checks a real invite and expects acceptance.
+    const substitute = invite[60] === "a" ? "b" : "a";
+    const mangled = invite.slice(0, 60) + substitute + invite.slice(61);
+    expect(mangled).not.toBe(invite);
+    await expect(checkInvite(relay, mangled)).rejects.toThrow(/not an invite for this relay/);
     // The invite names no user: the person gives an email and a name (a
     // typo'd one is refused at the check, before anything is spent).
     expect(await checkInvite(relay, invite.toUpperCase())).toEqual({ user: false, mail: false });
