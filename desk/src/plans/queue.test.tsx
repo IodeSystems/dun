@@ -19,7 +19,7 @@ import { SideNav } from "../nav/SideNav";
 import { resetFolds } from "../nav/fold";
 import { setPinnedForTest } from "../pinned";
 import { resetLaterForTest, shortLink } from "./QueueView";
-import { resetPlansForTest, setPlansForTest, toAsk, toAskStep, toBrief } from "./plans";
+import { markAnswered, resetPlansForTest, setPlansForTest, toAsk, toAskStep, toBrief } from "./plans";
 import { handOverText, nextOf, queueOf } from "./waitqueue";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -199,5 +199,108 @@ describe("stale items", () => {
     const sent = store.get().sessions["hz/dun/d0"].queued.map((q: any) => q.text).join("\n");
     expect(sent).toMatch(/reopens with you an ask whose plan or step is closed: Which parser\?/);
     expect(sent).toContain("It was step 4 of your plan, owned by session d7.");
+  });
+});
+
+describe("answering from the queue", () => {
+  // The gateway's /plans as the test serves it, and how often it was read.
+  let served: { plans?: unknown[]; asks?: unknown[]; askSteps?: unknown[] } = {};
+  let reads = 0;
+  beforeEach(() => {
+    reads = 0;
+    globalThis.fetch = (async () => {
+      reads++;
+      return new Response(JSON.stringify(served), { status: 200 });
+    }) as any;
+  });
+  afterEach(() => {
+    globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
+  });
+  const flush = () => act(async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
+  const parentPlan = (status: string) => ({ session: "d0", agent: "dun", sessionId: "d0", cwd: "/w/site", goal: "Ship the parser", closed: 0, total: 1, asks: 0, spawnedBy: "", steps: [{ id: "4", title: "Parser", status }] });
+  const formParams = { message: "Which parser?", requestedSchema: { type: "object", properties: {} } };
+  const liveAsk = ask("live:dun:1", { kind: "clarify", blocks: 2, plan: "d0", question: "Which parser?", options: [], live: { method: "elicitation/create", params: formParams }, owner: { session: "d7", parent: "d0", parentStep: "4" } });
+  const other = keptAsk("b", { session: "d9", sessionId: "d9", plan: "p2", question: "Second?" });
+  const setOwner = (f: (s: any) => any) => act(() => store.set((st) => ({ sessions: { ...st.sessions, "hz/dun/d7": f(st.sessions["hz/dun/d7"]) } })));
+  const openAsk = { method: "elicitation/create", params: formParams, rid: "1", answer: () => {} };
+
+  it("a reply in the owner's chat while its question is open answers it: the queue goes on at once and says the owner is closing it, until the step closes", async () => {
+    served = { plans: [parentPlan("blocked")], asks: [liveAsk, other] };
+    setPlansForTest("hz", served);
+    setOwner((s) => ({ ...s, working: true, ask: openAsk }));
+    view();
+    expect(host.querySelector(".plHead")!.textContent).toBe("site asks: Which parser?");
+    expect(pos()).toBe("1 of 2");
+    // The person writes in the chat; dun takes it as the answer, and the form is withdrawn.
+    setOwner((s) => ({ ...s, items: [...s.items, { kind: "user", text: "the generated one, but keep the errors fast" }] }));
+    setOwner((s) => ({ ...s, ask: undefined }));
+    expect(host.querySelector(".plHead")!.textContent).toBe("site asks: Second?"); // at once, no read
+    expect(pos()).toMatch(/^1 of 1/);
+    expect(host.querySelector(".plQSaid")!.textContent).toBe(" · Answered · site is closing it");
+    // The host no longer lists the ask; its step is still open: still closing.
+    served = { plans: [parentPlan("blocked")], asks: [other] };
+    await flush();
+    expect(reads).toBeGreaterThan(0); // the owner's moves read the host again
+    expect(host.querySelector(".plQSaid")!.textContent).toContain("closing it");
+    // The owner closes its root; the parent's step is done: gone.
+    act(() => setPlansForTest("hz", { plans: [parentPlan("done")], asks: [other] }));
+    expect(host.querySelector(".plQSaid")).toBeNull();
+    expect(pos()).toBe("1 of 1");
+  });
+
+  it("leaves the side bar's rows at once too", () => {
+    setPlansForTest("hz", { plans: [parentPlan("blocked")], asks: [liveAsk, other] });
+    act(() => root.render(<SideNav variant="rail" />));
+    expect(host.querySelectorAll('[data-sec="asks"] .navQItem')).toHaveLength(2);
+    act(() => markAnswered("hz", liveAsk.id));
+    const rows = [...host.querySelectorAll('[data-sec="asks"] .navQItem')];
+    expect(rows.map((r) => r.querySelector(".navT")!.textContent)).toEqual(["site asks: Second?"]);
+  });
+
+  it("shows the answered item itself when nothing else waits", () => {
+    served = { plans: [parentPlan("blocked")], asks: [liveAsk] };
+    setPlansForTest("hz", served);
+    setOwner((s) => ({ ...s, working: true, ask: openAsk }));
+    view();
+    setOwner((s) => ({ ...s, items: [...s.items, { kind: "user", text: "generated" }] }));
+    setOwner((s) => ({ ...s, ask: undefined }));
+    expect(host.querySelector(".plQBar")).toBeNull();
+    expect(host.querySelector(".plHead")!.textContent).toBe("site asks: Which parser?");
+    expect(host.querySelector(".plQState")!.textContent).toBe("Answered · site is closing it");
+    expect(host.querySelector(".plAsk, .formCard")).toBeNull(); // nothing to answer
+    act(() => setPlansForTest("hz", { plans: [parentPlan("done")], asks: [] }));
+    expect(host.querySelector(".plQState")).toBeNull(); // all done
+  });
+
+  it("a question closed with no word from the person (an interrupt) is not taken as answered", () => {
+    served = { plans: [parentPlan("blocked")], asks: [liveAsk, other] };
+    setPlansForTest("hz", served);
+    setOwner((s) => ({ ...s, working: true, ask: openAsk }));
+    view();
+    setOwner((s) => ({ ...s, working: false, ask: undefined }));
+    expect(host.querySelector(".plHead")!.textContent).toBe("site asks: Which parser?"); // until the host says
+    expect(host.querySelector(".plQSaid")).toBeNull();
+  });
+
+  it("reads the host again when the owner's turn moves or the person sends", async () => {
+    served = { asks: [keptAsk("a")] };
+    setPlansForTest("hz", served);
+    view();
+    await flush();
+    const n = reads;
+    setOwner((s) => ({ ...s, working: true }));
+    await flush();
+    expect(reads).toBe(n + 1);
+    setOwner((s) => ({ ...s, tools: { c1: { id: "c1", title: "bash", status: "completed", content: [], locations: [] } } }));
+    await flush();
+    expect(reads).toBe(n + 2);
+    setOwner((s) => ({ ...s, items: [...s.items, { kind: "user", text: "and the tests?" }] }));
+    await flush();
+    expect(reads).toBe(n + 3);
+    setOwner((s) => ({ ...s, items: [...s.items, { kind: "agent", text: "on it" }] })); // streamed text: no read
+    await flush();
+    expect(reads).toBe(n + 3);
   });
 });

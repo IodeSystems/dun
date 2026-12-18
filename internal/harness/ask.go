@@ -72,6 +72,12 @@ const askSkippedTold = "the person skipped: decide yourself and say what you dec
 // own words, so the model never takes them for a pick.
 const askOwnWords = "the person's own words (none of your options): "
 
+// AskReplied starts the answer of a question the person replied to in
+// the chat (a message sent while the turn waited on it, Carl 2026-12-18):
+// their words, not a pick, and not split into picks. The engine's ask
+// (cmd/dun engineAsk) returns it; askUserRun passes it through as is.
+const AskReplied = "the person replied in the chat: "
+
 // No questions in a round dun added (USER 2026-11-18; autoturn.go).
 
 // askBlockHow is what to do with a question no one may be there to answer:

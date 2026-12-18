@@ -66,6 +66,19 @@ Three kinds of buffered items:
 - `queuedNotification` — a background job completion
 - `queuedAside` — session context (e.g., tool set changed), never triggers a turn
 
+### A message while the turn waits on the person's question
+
+Not queued: it answers the question (Carl 2026-12-18). A turn waiting on
+ask_user or `dunctl ask` runs no tool result until it is answered, so a
+queued message would wait as long as the question (its `--timeout`, or a
+week). The input stream (`cmd/dun/inputstream.go` `replyAsk`) hands the
+first text message sent while the person's question is open to it as the
+answer; the engine's ask echoes it (`user`, not queued) and closes the
+question (`answered`, by `chat`), and the model reads "the person replied
+in the chat: …" as the call's result. A command, a message with images,
+dun's own questions and forms go the usual way. docs/asks.md "Answering
+from the chat".
+
 ## TUI Side (`cmd/dun/tui.go`)
 
 ### Flow

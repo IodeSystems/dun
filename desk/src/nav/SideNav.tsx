@@ -118,7 +118,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   // in the queue's order (plans/waitqueue.ts); a click opens the queue
   // there, one at a time.
   const asksPins = usePinned(PIN_SECTION);
-  const queue = queueOf(plans.asks, plans.askSteps, [], asksPins.map((p) => p.key));
+  const queue = queueOf(plans.asks, plans.askSteps, [], asksPins.map((p) => p.key), plans.answered);
   const hasQueue = queue.length > 0;
   useEffect(() => void (hasQueue && loadPinned()), [hasQueue]);
   const asksN = queue.length;

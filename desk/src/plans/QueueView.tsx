@@ -5,7 +5,11 @@
 // files, a file opening in the desk's editor), the answer (a proposal keeps
 // its Approve, primary on the right), and the owner's conversation with its
 // composer, to discuss it. Later moves on without closing it; Next moves
-// on; when the item resolves, the next opens in its place.
+// on; when the item resolves, the next opens in its place. Answered here
+// (the card, or words in the owner's chat while its question is open), it
+// goes at once, and the bar says the owner is closing it until its step
+// closes (docs/asks.md "Answering from the chat"); the owner's chat moving
+// reads the host again (useOwnerEvents).
 //
 // Stale items (docs/asks.md "Stale asks"): opening an item whose owner
 // stopped loads its chat, which starts its engine again (an open question
@@ -17,14 +21,15 @@ import { useEffect, useRef, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
 import { openFile } from "../editor/open";
 import { folderName, sessionKey } from "../hosts";
+import type { Session } from "../session";
 import * as store from "../store";
 import { AllDun } from "./AllDun";
 import { AskCard } from "./AskCard";
 import { askHead } from "./askcopy";
 import { LIVE_MS } from "./AskFullView";
-import { filePath, refreshPlans, usePlans, type Brief, type PlanSession } from "./plans";
+import { filePath, markAnswered, refreshPlans, usePlans, type Brief, type PlanAsk, type PlanSession } from "./plans";
 import { usePinned } from "../pinned";
-import { handOverText, itemLabel, itemState, nextOf, PIN_SECTION, queueOf, type QueueItem } from "./waitqueue";
+import { askKey, closingText, handOverText, itemLabel, itemState, nextOf, PIN_SECTION, queueOf, type QueueItem } from "./waitqueue";
 
 // The items moved to the end with Later, for this page's life.
 let later: string[] = [];
@@ -32,28 +37,42 @@ export const resetLaterForTest = () => (later = []);
 
 export function QueueView({ at }: { at?: string }) {
   const hosts = store.useStore((s) => s.hosts);
-  const { asks, askSteps } = usePlans({ hosts });
+  const { asks, askSteps, answered } = usePlans({ hosts });
   const pins = usePinned(PIN_SECTION).map((p) => p.key);
   const [, redraw] = useState(0);
   const [cur, setCur] = useState(at);
   useEffect(() => setCur(at), [at]);
   const place = useRef(0);
-  const q = queueOf(asks, askSteps, later, pins);
+  const q = queueOf(asks, askSteps, later, pins, answered);
   let i = q.findIndex((it) => it.key === cur);
-  if (i < 0) i = Math.min(place.current, q.length - 1); // resolved: the next takes its place
+  if (i < 0) i = Math.min(place.current, q.length - 1); // resolved (or answered here): the next takes its place
   place.current = Math.max(0, i);
   const it = i >= 0 ? q[i] : undefined;
-  const host = it ? (it.kind === "ask" ? it.a.host : it.s.host) : "";
+  // The latest answered here, while its owner closes the step: said in
+  // the bar, or shown itself when nothing else waits.
+  const closing = answered[0];
+  const host = it ? (it.kind === "ask" ? it.a.host : it.s.host) : (closing?.host ?? "");
   useEffect(() => {
     if (!host) return;
     const t = setInterval(() => document.visibilityState === "visible" && void refreshPlans(host, true), LIVE_MS);
     return () => clearInterval(t);
   }, [host]);
+  const owner = it ? chatOf(it) : undefined;
+  useOwnerEvents([
+    ...(owner ? [{ host: owner.host, skey: sessionKey(owner.host, owner.s.agent, owner.s.sessionId), live: it?.kind === "ask" && it.a.live ? it.a.id : undefined }] : []),
+    ...(closing ? [{ host: closing.host, skey: sessionKey(closing.host, closing.agent, closing.sessionId) }] : []),
+  ]);
+  if (!it && closing)
+    return (
+      <div className="pane plansWin plQueue" aria-label="Waiting on you">
+        <Closing key={askKey(closing)} a={closing} />
+      </div>
+    );
   if (!it) return <div className="pane plansWin" aria-label="Waiting on you"><AllDun /></div>;
   const go = (to: QueueItem | undefined) => setCur(to?.key);
   const onLater = () => {
     later = [...later.filter((k) => k !== it.key), it.key];
-    go(nextOf(queueOf(asks, askSteps, later, pins), it.key));
+    go(nextOf(queueOf(asks, askSteps, later, pins, answered), it.key));
     redraw((n) => n + 1);
   };
   return (
@@ -64,6 +83,12 @@ export function QueueView({ at }: { at?: string }) {
         </button>
         <span className="plQPos">
           {i + 1} of {q.length}
+          {closing && (
+            <span className="plQSaid" role="status">
+              {" · "}
+              {closingText(closing)}
+            </span>
+          )}
         </span>
         <button type="button" className="plQNext" onClick={() => go(nextOf(q, it.key))} disabled={q.length < 2}>
           Next
@@ -71,6 +96,72 @@ export function QueueView({ at }: { at?: string }) {
       </p>
       <Item key={it.key} it={it} />
     </div>
+  );
+}
+
+/** What a session's chat says of its turn, for useOwnerEvents. */
+interface Sig {
+  working: boolean;
+  ask: boolean;
+  ended: number; // its tool calls that ended
+  sent: number; // the person's messages, sent or queued
+}
+
+function sigOf(s: Session | undefined): Sig | undefined {
+  if (!s) return undefined;
+  let ended = 0;
+  for (const t of Object.values(s.tools)) if (t.status === "completed" || t.status === "failed") ended++;
+  let sent = s.queued.length;
+  for (const x of s.items) if (x.kind === "user") sent++;
+  return { working: s.working, ask: !!s.ask, ended, sent };
+}
+
+/**
+ * Reads the item's host's plans again when its owner's chat moves: a turn
+ * that started or ended, a tool call that ended, its question raised or
+ * closed, a message the person sent (Carl 2026-12-18: the queue waited on
+ * its poll to see an answer). A live ask (live: its id) that closes after
+ * the person wrote in the chat while it was open was answered by those
+ * words (the engine takes a message sent while its turn waits on the
+ * person's question as the answer: cmd/dun replyAsk): marked answered at
+ * once, so the queue goes on.
+ */
+function useOwnerEvents(watch: { host: string; skey: string; live?: string }[]) {
+  const dep = watch.map((w) => [w.host, w.skey, w.live ?? ""].join("\t")).join("\n");
+  useEffect(() => {
+    const ws = dep
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => {
+        const [host, skey, live] = l.split("\t");
+        return { host, skey, live, prev: sigOf(store.get().sessions[skey]), replied: false };
+      });
+    if (ws.length === 0) return;
+    return store.subscribe(() => {
+      for (const w of ws) {
+        const now = sigOf(store.get().sessions[w.skey]);
+        const p = w.prev;
+        w.prev = now;
+        if (!now || !p) continue;
+        if (now.sent > p.sent && (p.ask || now.ask)) w.replied = true;
+        if (w.live && p.ask && !now.ask && w.replied) markAnswered(w.host, w.live);
+        if (now.working !== p.working || now.ask !== p.ask || now.ended > p.ended || now.sent > p.sent) void refreshPlans(w.host, true);
+      }
+    });
+  }, [dep]);
+}
+
+/** An ask answered here whose owner is closing its step: its head, that, and its owner's chat. */
+function Closing({ a }: { a: PlanAsk }) {
+  const [chat] = useState(() => attach(a.host, a));
+  return (
+    <>
+      <h2 className="plHead">{itemLabel({ kind: "ask", key: askKey(a), a })}</h2>
+      <p className="plQState" role="status">
+        {closingText(a)}
+      </p>
+      <ChatPane skey={chat} waiting="Opening the owner's chat…" />
+    </>
   );
 }
 

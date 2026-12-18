@@ -33,10 +33,13 @@ const atOf = (it: QueueItem) => {
  * The queue: asks and ask steps, ordered. Plans are ranked by the most any
  * of their items blocks, then their oldest item; within a plan, the same.
  * pinned: keys on top (in the order pinned); later: keys moved to the
- * end (in the order they were moved).
+ * end (in the order they were moved); answered: the asks the person
+ * answered here, out of it at once (plans.ts markAnswered), not at the
+ * next read.
  */
-export function queueOf(asks: PlanAsk[], steps: AskStepItem[], later: readonly string[] = [], pinned: readonly string[] = []): QueueItem[] {
-  const items: QueueItem[] = [...asks.map((a): QueueItem => ({ kind: "ask", key: askKey(a), a })), ...steps.map((s): QueueItem => ({ kind: "step", key: s.host + "\n" + s.id, s }))];
+export function queueOf(asks: PlanAsk[], steps: AskStepItem[], later: readonly string[] = [], pinned: readonly string[] = [], answered: readonly PlanAsk[] = []): QueueItem[] {
+  const done = new Set(answered.map(askKey));
+  const items: QueueItem[] = [...asks.filter((a) => !done.has(askKey(a))).map((a): QueueItem => ({ kind: "ask", key: askKey(a), a })), ...steps.map((s): QueueItem => ({ kind: "step", key: s.host + "\n" + s.id, s }))];
   const byItem = (x: QueueItem, y: QueueItem) => blocksOf(y) - blocksOf(x) || atOf(x) - atOf(y);
   const groups = new Map<string, QueueItem[]>();
   for (const it of items) groups.set(planOf(it), [...(groups.get(planOf(it)) ?? []), it]);
@@ -103,4 +106,9 @@ function briefText(q: string, b: PlanAsk["brief"]): string {
   if (b.risks) out.push(`Risks: ${b.risks}`);
   for (const l of [...b.links, ...b.files]) out.push(`See: ${l}`);
   return out.join("\n");
+}
+
+/** An answered ask's state while its owner closes the step: "Answered · <owner> is closing it". */
+export function closingText(a: PlanAsk): string {
+  return `Answered · ${folderName(a.cwd) || a.name || "its owner"} is closing it`;
 }
