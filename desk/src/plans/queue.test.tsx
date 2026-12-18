@@ -15,6 +15,9 @@ import * as store from "../store";
 import * as wm from "../wm";
 import { winTitle } from "../hosts";
 import { PlansWin } from "./PlansWin";
+import { SideNav } from "../nav/SideNav";
+import { resetFolds } from "../nav/fold";
+import { setPinnedForTest } from "../pinned";
 import { resetLaterForTest, shortLink } from "./QueueView";
 import { resetPlansForTest, setPlansForTest, toAsk, toAskStep, toBrief } from "./plans";
 import { handOverText, nextOf, queueOf } from "./waitqueue";
@@ -61,6 +64,7 @@ describe("the order", () => {
     const keys = (l: { key: string }[]) => l.map((x) => x.key.split("\n")[1]);
     expect(keys(queueOf([a, b, c, d], []))).toEqual(["b", "c", "a", "d"]);
     expect(keys(queueOf([a, b, c, d], [], ["hz\nb"]))).toEqual(["c", "a", "d", "b"]);
+    expect(keys(queueOf([a, b, c, d], [], [], ["hz\nd", "hz\na"]))).toEqual(["d", "a", "b", "c"]); // pinned on top, in the order pinned
     const q = queueOf([a, b], []);
     expect(nextOf(q, "hz\nb")?.key).toBe("hz\na");
     expect(nextOf(q, "hz\na")?.key).toBe("hz\nb"); // it wraps
@@ -91,6 +95,7 @@ let root: Root;
 beforeEach(() => {
   resetPlansForTest();
   resetLaterForTest();
+  resetFolds();
   const owner = applyNotes(newSession("d7", "dun", "/w/site", "hz"), [], 0);
   const main = { ...applyNotes(newSession("d0", "dun", "/w/site", "hz"), [], 0), connected: false }; // its messages wait in its queue
   store.set({ host: "hz", hosts: [{ name: "hz", self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any], conns: {}, sessions: { [owner.key]: owner, [main.key]: main }, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
@@ -148,6 +153,19 @@ describe("the queue", () => {
     expect(acts[acts.length - 1].textContent).toBe("Approve");
     expect(acts[acts.length - 1].classList.contains("primary")).toBe(true);
     expect(host.querySelector(".plBrief")!.textContent).toContain("risks it is public");
+  });
+});
+
+describe("the side bar's rows", () => {
+  it("lists each item with its pin, the pinned on top", () => {
+    setPinnedForTest([{ section: "asks", key: "hz\nb", host: "hz" }]);
+    setPlansForTest("hz", { asks: [keptAsk("a", { blocks: 2, question: "First?" }), keptAsk("b", { question: "Second?" })] });
+    act(() => root.render(<SideNav variant="rail" />));
+    const rows = [...host.querySelectorAll('[data-sec="asks"] .navQItem')];
+    expect(rows.map((r) => r.querySelector(".navT")!.textContent)).toEqual(["site asks: Second?", "site asks: First?"]);
+    expect(rows[0].querySelector(".navPin")!.getAttribute("aria-pressed")).toBe("true");
+    expect(rows[1].querySelector(".navPin")!.getAttribute("aria-label")).toBe("Pin site asks: First?");
+    setPinnedForTest([]);
   });
 });
 

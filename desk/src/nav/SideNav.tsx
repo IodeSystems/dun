@@ -39,7 +39,9 @@ import { BackgroundSection } from "../background/Background";
 import "./nav.css";
 import { asksOfSession, asksText, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
 import "../plans/plans.css";
-import { itemLabel, itemState, queueOf } from "../plans/waitqueue";
+import { itemLabel, itemState, PIN_SECTION, queueOf, type QueueItem } from "../plans/waitqueue";
+import { isPinned, loadPinned, togglePin, usePinned } from "../pinned";
+import { PinIcon } from "../background/Background";
 import "../projects/projects.css";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
@@ -114,7 +116,10 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   // Each ask, proposal and ask step whose owner stopped or ended is a row,
   // in the queue's order (plans/waitqueue.ts); a click opens the queue
   // there, one at a time.
-  const queue = queueOf(plans.asks, plans.askSteps);
+  const asksPins = usePinned(PIN_SECTION);
+  const queue = queueOf(plans.asks, plans.askSteps, [], asksPins.map((p) => p.key));
+  const hasQueue = queue.length > 0;
+  useEffect(() => void (hasQueue && loadPinned()), [hasQueue]);
   const asksN = queue.length;
   const waitN = asksN + m.waiting.filter((n) => asksOfSession(plans.asks, n.key).length === 0).length;
   const ui = useUi();
@@ -180,12 +185,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                   {asksN > 0 && (
                     <ul className="navList">
                       {queue.map((it) => (
-                        <li key={it.key}>
-                          <button className="navB navQ" onClick={done(() => store.openQueue(it.key, how))} title={itemLabel(it)}>
-                            <span className="navT">{itemLabel(it)}</span>
-                            {itemState(it) && <span className="navM">{itemState(it)}</span>}
-                          </button>
-                        </li>
+                        <QueueRow key={it.key} it={it} pinned={isPinned(PIN_SECTION, it.key, asksPins)} onOpen={done(() => store.openQueue(it.key, how))} />
                       ))}
                     </ul>
                   )}
@@ -551,5 +551,24 @@ export function IconMenu() {
     <svg {...svg} width={22} height={22} strokeWidth={2}>
       <path d="M4 7h16M4 12h16M4 17h16" />
     </svg>
+  );
+}
+
+/** A row of Waiting on you: the item, its state when its owner is gone, and its pin. */
+function QueueRow({ it, pinned, onOpen }: { it: QueueItem; pinned: boolean; onOpen: () => void }) {
+  const what = itemLabel(it);
+  const state = itemState(it);
+  return (
+    <li className={"navQItem" + (pinned ? " pinned" : "")}>
+      <button className="navB navQ" onClick={onOpen} title={what}>
+        <span className="navT">{what}</span>
+        {state && <span className="navM">{state}</span>}
+      </button>
+      <span className="navActs">
+        <button className={"navAct navPin" + (pinned ? " on" : "")} aria-label={pinned ? `Unpin ${what}` : `Pin ${what}`} aria-pressed={pinned} title={pinned ? "Unpin" : "Pin: keep it at the top"} onClick={() => void togglePin({ section: PIN_SECTION, key: it.key, host: it.kind === "ask" ? it.a.host : it.s.host, title: what })}>
+          <PinIcon on={pinned} />
+        </button>
+      </span>
+    </li>
   );
 }

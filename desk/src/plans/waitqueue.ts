@@ -2,12 +2,16 @@
 // queue"; docs/dun-acp.md "The queue"): every ask, proposal and ask step
 // whose owner stopped or ended, one item each, in the order the person
 // takes them: what blocks the most work first, then the oldest; a plan's
-// items together, so related decisions come in a row. Later moves an item
+// items together, so related decisions come in a row; a pinned item on top
+// (pinned.ts, section "asks", in the order pinned). Later moves an item
 // to the end for this page's life without closing it. Pure: the view
 // (QueueView.tsx) and the nav's list read it.
 
 import { folderName } from "../hosts";
 import { isProposal, type AskStepItem, type PlanAsk } from "./plans";
+
+/** The section Waiting on you pins its items in (pinned.ts; docs/desk-sections.md "Every item"). */
+export const PIN_SECTION = "asks";
 
 export type QueueItem = { kind: "ask"; key: string; a: PlanAsk } | { kind: "step"; key: string; s: AskStepItem };
 
@@ -28,15 +32,18 @@ const atOf = (it: QueueItem) => {
 /**
  * The queue: asks and ask steps, ordered. Plans are ranked by the most any
  * of their items blocks, then their oldest item; within a plan, the same.
- * later: keys moved to the end (in the order they were moved).
+ * pinned: keys on top (in the order pinned); later: keys moved to the
+ * end (in the order they were moved).
  */
-export function queueOf(asks: PlanAsk[], steps: AskStepItem[], later: readonly string[] = []): QueueItem[] {
+export function queueOf(asks: PlanAsk[], steps: AskStepItem[], later: readonly string[] = [], pinned: readonly string[] = []): QueueItem[] {
   const items: QueueItem[] = [...asks.map((a): QueueItem => ({ kind: "ask", key: askKey(a), a })), ...steps.map((s): QueueItem => ({ kind: "step", key: s.host + "\n" + s.id, s }))];
   const byItem = (x: QueueItem, y: QueueItem) => blocksOf(y) - blocksOf(x) || atOf(x) - atOf(y);
   const groups = new Map<string, QueueItem[]>();
   for (const it of items) groups.set(planOf(it), [...(groups.get(planOf(it)) ?? []), it]);
   const ranked = [...groups.values()].map((g) => g.sort(byItem)).sort((g, h) => byItem(g[0], h[0]));
-  const flat = ranked.flat();
+  const all = ranked.flat();
+  const top = all.filter((it) => pinned.includes(it.key)).sort((x, y) => pinned.indexOf(x.key) - pinned.indexOf(y.key));
+  const flat = [...top, ...all.filter((it) => !pinned.includes(it.key))];
   const back = flat.filter((it) => later.includes(it.key)).sort((x, y) => later.indexOf(x.key) - later.indexOf(y.key));
   return [...flat.filter((it) => !later.includes(it.key)), ...back];
 }

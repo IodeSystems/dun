@@ -118,7 +118,8 @@ export function BackgroundSection({ sec, how, done, sessions }: { sec: Sec; how:
   );
 }
 
-function PinIcon({ on }: { on: boolean }) {
+/** The pin of a side bar row (Background's, Waiting on you's). */
+export function PinIcon({ on }: { on: boolean }) {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
       <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />

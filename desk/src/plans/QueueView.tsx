@@ -23,7 +23,8 @@ import { AskCard } from "./AskCard";
 import { askHead } from "./askcopy";
 import { LIVE_MS } from "./AskFullView";
 import { filePath, refreshPlans, usePlans, type Brief, type PlanSession } from "./plans";
-import { handOverText, itemLabel, itemState, nextOf, queueOf, type QueueItem } from "./waitqueue";
+import { usePinned } from "../pinned";
+import { handOverText, itemLabel, itemState, nextOf, PIN_SECTION, queueOf, type QueueItem } from "./waitqueue";
 
 // The items moved to the end with Later, for this page's life.
 let later: string[] = [];
@@ -32,11 +33,12 @@ export const resetLaterForTest = () => (later = []);
 export function QueueView({ at }: { at?: string }) {
   const hosts = store.useStore((s) => s.hosts);
   const { asks, askSteps } = usePlans({ hosts });
+  const pins = usePinned(PIN_SECTION).map((p) => p.key);
   const [, redraw] = useState(0);
   const [cur, setCur] = useState(at);
   useEffect(() => setCur(at), [at]);
   const place = useRef(0);
-  const q = queueOf(asks, askSteps, later);
+  const q = queueOf(asks, askSteps, later, pins);
   let i = q.findIndex((it) => it.key === cur);
   if (i < 0) i = Math.min(place.current, q.length - 1); // resolved: the next takes its place
   place.current = Math.max(0, i);
@@ -51,7 +53,7 @@ export function QueueView({ at }: { at?: string }) {
   const go = (to: QueueItem | undefined) => setCur(to?.key);
   const onLater = () => {
     later = [...later.filter((k) => k !== it.key), it.key];
-    go(nextOf(queueOf(asks, askSteps, later), it.key));
+    go(nextOf(queueOf(asks, askSteps, later, pins), it.key));
     redraw((n) => n + 1);
   };
   return (
