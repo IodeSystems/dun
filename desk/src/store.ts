@@ -652,6 +652,11 @@ function onNotify(host: string, agent: string, method: string, p: any) {
     return;
   }
   if (!state.sessions[key]) return;
+  // _dun/queue (a message dun queued while a turn runs) needs no case here:
+  // it falls through to applyNotes below, which draws its row in the
+  // conversation (session.ts). The strip above the composer carries this
+  // desk's own held and steering messages, which dun never says in
+  // _dun/queue, so no message is drawn twice.
   // Another desk closed or deleted it (internal/acpgw/archive.go): this one lets it go too.
   if (method === "_dunacp/session_mark" && (p.archived || p.deleted)) return dropSession(key);
   setSession(key, (s) => applyNotes(s, [{ method, params: p }], Date.now()));

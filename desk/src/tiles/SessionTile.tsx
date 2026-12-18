@@ -84,13 +84,25 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q }: RowProps) {
           </div>
         );
       // A queued message is this same bubble with its state below (queue.ts):
-      // the row stays when it is sent, and only the mark goes.
+      // the row stays when it is sent, and only the mark goes. A message dun
+      // queued while a turn ran (session.ts's _dun/queue) draws the same way:
+      // its row rendered in the conversation and stays there — queued while
+      // it waits, said as a steered message is once the model has it. The
+      // strip above the composer carries the desk's own held and steering
+      // messages, which dun never says here.
+      const waiting = it.queue?.state === "queued";
+      const sent = it.steered || it.queue?.state === "delivered";
       return (
-        <div className={"msg user" + (it.steered ? " steered" : "") + (it.from ? " fromSession" : "") + (q ? " queued" : "")}>
+        <div className={"msg user" + (sent ? " steered" : "") + (it.from ? " fromSession" : "") + (q ? " queued" : "")}>
           {it.from && <span className="fromMark">from {it.from}</span>}
           {it.text.trim()}
           {it.images && <ImageStrip imgs={it.images} host={host} />}
-          {it.steered && <span className="steerMark">sent during the turn</span>}
+          {waiting && (
+            <span className="steerMark" title="The model reads it with its next tool result, or as the next turn's input">
+              queued
+            </span>
+          )}
+          {sent && <span className="steerMark">sent during the turn</span>}
           {q && (
             <span className="steerMark qMark" title={queuedLabel[q.state][1]}>
               <span className="qState">{queuedLabel[q.state][0]}</span>

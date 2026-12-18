@@ -9,7 +9,7 @@ import { blockImage, refName, type ImageRef } from "./images/ref";
 
 export type Item =
   // images: the message's image blocks (images/ref.ts), shown after its text
-  | { kind: "user"; text: string; steered?: boolean; qid?: string; from?: string; images?: ImageRef[]; instr?: Instr; auto?: boolean } // steered: sent while a turn ran (queue.ts); qid: the queued message it was (queue.ts), its row's key, so delivering it moves no row; from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf); auto: dun or dund sent it in the person's place (autoTag)
+  | { kind: "user"; text: string; steered?: boolean; qid?: string; from?: string; images?: ImageRef[]; instr?: Instr; auto?: boolean; queue?: QueueMark } // steered: sent while a turn ran (queue.ts); qid: the queued message it was (queue.ts), its row's key, so delivering it moves no row; from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf); auto: dun or dund sent it in the person's place (autoTag); queue: a message dun queued while a turn ran (applyNotes's _dun/queue)
   // started, ended: a thought seen live, its first and last chunk's times (ms)
   | { kind: "agent" | "thought"; text: string; images?: ImageRef[]; started?: number; ended?: number }
   | { kind: "tool"; id: string }
@@ -21,6 +21,15 @@ export type Item =
   // (forms/ChoiceList.tsx Answered): what was asked, the answer, and what
   // it was about (a command), shown again on a click. This desk's only.
   | { kind: "answered"; question: string; answer: string; no?: boolean; detail?: string };
+
+/** A message dun queued while a turn runs, as dun says it (docs/acp.md,
+ *  "The queue is said to the client"): its id is dun's, and its state is
+ *  queued (the row waits in the conversation, above the composer) or
+ *  delivered (the model has it; the row settled where it rendered). */
+export interface QueueMark {
+  id: string;
+  state: "queued" | "delivered";
+}
 
 export interface ToolCall {
   id: string;
@@ -799,6 +808,35 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
         d.s.connected = false;
         d.s.stopped = (d.s.stopped ?? 0) + 1;
         break;
+      case "_dun/queue": {
+        // A message dun queued while a turn runs (docs/acp.md, "The queue
+        // is said to the client"): its row is drawn here — in the
+        // conversation, above the composer, in the order dun queued them —
+        // and stays where it rendered: delivery settles the row in place
+        // (no second row), withdrawal takes it back. The id is dun's; the
+        // strip's own entries are never said here (a steered message is
+        // said by _dun/steering alone), so no row is drawn twice. An echo
+        // with no id is said not at all; a state the desk does not know
+        // draws nothing.
+        const p = n.params ?? {};
+        if (typeof p.id !== "string" || !p.id) break;
+        const items = d.items();
+        if (p.state === "queued") {
+          items.push({ kind: "user", text: typeof p.text === "string" ? p.text : "", queue: { id: p.id, state: "queued" } });
+          d.s.turnEnded = true; // the next chunk is a message of its own
+        } else if (p.state === "delivered") {
+          for (let i = items.length - 1; i >= 0; i--) {
+            const x = items[i];
+            if (x.kind === "user" && x.queue && x.queue.id === p.id) {
+              items[i] = { ...x, queue: { id: x.queue.id, state: "delivered" } };
+              break;
+            }
+          }
+        } else if (p.state === "withdrawn") {
+          d.s.items = items.filter((x) => !(x.kind === "user" && x.queue?.id === p.id));
+        }
+        break;
+      }
     }
   }
   return d.s;

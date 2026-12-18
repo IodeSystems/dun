@@ -176,6 +176,52 @@ describe("turns", () => {
   });
 });
 
+describe("a message queued while a turn runs (docs/acp.md, \"The queue is said to the client\")", () => {
+  const q = (p: object) => ({ method: "_dun/queue", params: { sessionId: "s1", ...p } });
+  const rows = (s: { items: { kind: string; text?: string }[] }) => s.items.map((i) => (i.kind === "user" ? i.text : i.kind));
+
+  it("draws the queued messages in the conversation above the composer, in the order they were queued", () => {
+    let s = newSession("s1", "dun", "/w");
+    // The prompt that started the turn is in the conversation (the
+    // gateway logs it; a queued one is said not at all).
+    s = applyNotes(s, [{ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "user_message_chunk", content: text("one") } } }]);
+    s = applyNotes(s, [q({ id: "m2", text: "two", state: "queued" }), q({ id: "m3", text: "three", state: "queued" })]);
+    // Two rows of their own — the queued messages join nothing — at the
+    // end of the conversation, the log's bottom above the composer, in
+    // the order dun queued them, each marked as waiting.
+    expect(rows(s)).toEqual(["one", "two", "three"]);
+    expect(s.items[1]).toEqual({ kind: "user", text: "two", queue: { id: "m2", state: "queued" } });
+    expect(s.items[2]).toEqual({ kind: "user", text: "three", queue: { id: "m3", state: "queued" } });
+  });
+
+  it("settles a delivered message where it rendered, without drawing a second row", () => {
+    let s = newSession("s1", "dun", "/w");
+    s = applyNotes(s, [q({ id: "m2", text: "two", state: "queued" }), q({ id: "m3", text: "three", state: "queued" })]);
+    s = applyNotes(s, [q({ id: "m2", text: "two", state: "delivered", callId: "c1" })]);
+    expect(s.items).toHaveLength(2); // no second row
+    expect(s.items[0]).toEqual({ kind: "user", text: "two", queue: { id: "m2", state: "delivered" } });
+    expect(s.items[1]).toEqual({ kind: "user", text: "three", queue: { id: "m3", state: "queued" } });
+  });
+
+  it("takes a withdrawn message's row back, leaving no leftover", () => {
+    let s = newSession("s1", "dun", "/w");
+    s = applyNotes(s, [q({ id: "m2", text: "two", state: "queued" }), q({ id: "m3", text: "three", state: "queued" })]);
+    s = applyNotes(s, [q({ id: "m3", text: "three", state: "withdrawn" })]);
+    expect(rows(s)).toEqual(["two"]);
+  });
+
+  it("draws nothing for a note with no id, or a state the desk does not know", () => {
+    let s = newSession("s1", "dun", "/w");
+    // An echo with no id (an engine older than ids) is said not at all:
+    // it would never settle.
+    s = applyNotes(s, [q({ id: "", text: "two", state: "queued" })]);
+    expect(s.items).toHaveLength(0);
+    // A state the desk does not know draws nothing, and settles nothing.
+    s = applyNotes(s, [q({ id: "m4", text: "four", state: "holding" }), q({ id: "m2", text: "two", state: "delivered" })]);
+    expect(s.items).toHaveLength(0);
+  });
+});
+
 describe("an agent that stops", () => {
   it("leaves the session reconnecting, not ended", () => {
     const s = applyNotes({ ...newSession("s1", "dun", "/w", "box"), working: true }, [{ method: "_dunacp/agent_exited", params: { sessionId: "s1" } }]);
