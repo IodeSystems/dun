@@ -7,11 +7,13 @@
 
 /**
  * An unstable build's version (CI's unsigned build of dev, docs/relay.md
- * "Channels"): vX.Y.Z-dev.N.g<sha> (vX.Y.Z-beta.N.g<sha> before three
- * channels), read as the version and the short sha; null for anything else.
+ * "Channels"): the newest tag plus a dev suffix, vX.Y.Z-rc.N.dev.M.g<sha>
+ * after an rc and vX.Y.Z-dev.M.g<sha> after a final (vX.Y.Z-beta.N.g<sha>
+ * before three channels), read as the version and the short sha; null for
+ * anything else.
  */
 export function unstableOf(version: string | undefined): { version: string; sha: string } | null {
-  const m = /^(v\d+\.\d+\.\d+-(?:dev|beta)\.\d+)(?:\.g([0-9a-f]{4,40}))?$/.exec(version ?? "");
+  const m = /^(v\d+\.\d+\.\d+-(?:(?:rc\.\d+\.)?dev|beta)\.\d+)(?:\.g([0-9a-f]{4,40}))?$/.exec(version ?? "");
   return m ? { version: m[1], sha: m[2] ?? "" } : null;
 }
 

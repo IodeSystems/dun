@@ -121,7 +121,9 @@ jobs:
   # the rcs, Carl 2026-12-17; docs/relay.md "Channels", docs/decisions.md
   # "Three channels"): built as a release is (make dist-unstable:
   # linux/amd64 and darwin/arm64, dun-acp with the desk embedded), stamped
-  # main.version=vX.Y.Z-dev.<run>.g<sha> main.channel=unstable, and
+  # main.version=<the newest tag plus a dev suffix: vX.Y.Z-rc.N.dev.<run>.g<sha>
+  # after an rc, vX.Y.(Z+1)-dev.<run>.g<sha> after a final>
+  # main.channel=unstable, and
   # published UNSIGNED with dun-unstable-manifest.json to the prerelease
   # tagged unstable, which is moved to this commit; for the transition the
   # same archives also go to the old prerelease tagged beta, with
@@ -166,9 +168,15 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+      # The newest tag plus a dev suffix (Carl 2026-12-17), and it must sort
+      # above every release tag (tools/unstable-version-check.sh), or nothing
+      # is built or published.
       - name: the unstable build's version
         id: v
-        run: echo "version=$(tools/unstable-version.sh "$RUN" "$SHA")" >> "$GITHUB_OUTPUT"
+        run: |
+          v=$(tools/unstable-version.sh "$RUN" "$SHA")
+          tools/unstable-version-check.sh "$v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: build
         env:
           UNSTABLE_VERSION: ${{ steps.v.outputs.version }}

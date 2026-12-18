@@ -75,6 +75,8 @@ func TestManifestRefuses(t *testing.T) {
 	}{
 		{"unstable without a dev version", func(o *opts) { o.version, o.channel, o.commit = "v0.20.4", "unstable", "abc" }, "not a dev version"},
 		{"a dev version as a release", func(o *opts) { o.version = "v0.20.4-dev.1.gabc" }, "-channel unstable"},
+		{"an rc's dev version as a release", func(o *opts) { o.version = "v0.26.0-rc.2.dev.1.gabc" }, "-channel unstable"},
+		{"an rc as unstable", func(o *opts) { o.version, o.channel, o.commit = "v0.26.0-rc.2", "unstable", "abc" }, "not a dev version"},
 		{"unstable without a commit", func(o *opts) { o.version, o.channel = "v0.20.4-dev.1.gabc", "unstable" }, "-commit"},
 		{"another channel", func(o *opts) { o.version, o.channel = "v0.20.4", "nightly" }, "only unstable"},
 		{"an rc is a release", func(o *opts) { o.version, o.channel = "v0.20.4-rc.1", "beta" }, "only unstable"},

@@ -24,7 +24,9 @@ import (
 //     rolling prerelease tagged unstable, dun-unstable-manifest.json:
 //     UnstableURL). UNSIGNED: what is trusted is GitHub's TLS and the
 //     repository's CI. It must say "channel": "unstable", carry dev
-//     versions (vX.Y.Z-dev.N.g<sha>), and name archives beside it, each
+//     versions (the newest tag plus a dev suffix: vX.Y.Z-rc.N.dev.M.g<sha>
+//     after an rc, vX.Y.Z-dev.M.g<sha> after a final's X.Y.(Z-1)), and
+//     name archives beside it, each
 //     checked by sha256 and size. Built for some platforms only (Makefile
 //     UNSTABLE_TARGETS).
 //
@@ -82,15 +84,30 @@ func ValidChannel(c string) bool {
 	return c == ChannelRelease || c == ChannelBeta || c == ChannelUnstable
 }
 
-// IsUnstable: v is an unstable build's version: vX.Y.Z-dev.N… (what CI
-// stamps), or, for one release, the vX.Y.Z-beta.N… of a dev build from
-// before three channels.
+// IsUnstable: v is an unstable build's version, what CI stamps (Carl
+// 2026-12-17: the newest tag plus a dev suffix, tools/unstable-version.sh):
+// vX.Y.Z-rc.N.dev.M… after the rc vX.Y.Z-rc.N, vX.Y.Z-dev.M… after the
+// final vX.Y.(Z-1) (or on a release line with no tag yet); or, for one
+// release, the vX.Y.Z-beta.N… of a dev build from before three channels.
 func IsUnstable(v string) bool {
 	pv, err := ParseVersion(v)
 	if err != nil {
 		return false
 	}
-	return isPre(pv.pre, "dev") || isPre(pv.pre, "beta")
+	return isPre(pv.pre, "dev") || isPre(pv.pre, "beta") || isRCDev(pv.pre)
+}
+
+// isRCDev: pre is an unstable build's after an rc: rc.N.dev[.M…].
+func isRCDev(pre string) bool {
+	rest, ok := strings.CutPrefix(pre, "rc.")
+	if !ok {
+		return false
+	}
+	n, rest, ok := strings.Cut(rest, ".")
+	if !ok || n == "" || strings.Trim(n, "0123456789") != "" {
+		return false
+	}
+	return isPre(rest, "dev")
 }
 
 // IsLegacyUnstable: v is a dev build's version from before three channels
@@ -100,10 +117,11 @@ func IsLegacyUnstable(v string) bool {
 	return err == nil && isPre(pv.pre, "beta")
 }
 
-// IsRC: v is a release candidate's version (vX.Y.Z-rc.N).
+// IsRC: v is a release candidate's version (vX.Y.Z-rc.N), not an unstable
+// build made after one (vX.Y.Z-rc.N.dev.M…).
 func IsRC(v string) bool {
 	pv, err := ParseVersion(v)
-	return err == nil && isPre(pv.pre, "rc")
+	return err == nil && isPre(pv.pre, "rc") && !isRCDev(pv.pre)
 }
 
 func isPre(pre, word string) bool { return pre == word || strings.HasPrefix(pre, word+".") }

@@ -82,8 +82,10 @@ sh ~/src/tools/hz/staging/first-install.sh ~/app
 sh ~/src/tools/hz/staging/first-install.sh ~/host
 ```
 
-Each prints `dun-acp vX.Y.Z-dev.N.g<sha> (unstable: built by CI from dev,
-unsigned)`.
+Each prints `dun-acp <version> (unstable: built by CI from dev,
+unsigned)`, the version being the newest tag plus a dev suffix
+(`vX.Y.Z-rc.N.dev.M.g<sha>` after an rc, `vX.Y.Z-dev.M.g<sha>` after a
+final; docs/relay.md "Channels").
 
 **4. The beta operator key** (on Carl's machine, never on hz). A key of
 its own, in a home of its own, so an invite for beta.dun never admits
