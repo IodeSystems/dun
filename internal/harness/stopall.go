@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Stop all (Carl 2026-12-17: "Stop should have two layers: when you stop
@@ -24,8 +25,17 @@ import (
 //     killed and waited for (killAndWait);
 //  4. its tool calls still running (EndCall): an MCP call, a question.
 //
+// What it ends says so as it always does (a killed job's notice, a
+// stopped sub-agent's report), but as asides (stopQuiet): they ride the
+// next turn and start none, so nothing runs again behind the stop. A
+// running sub-agent is waited for, at most stopSettleWait, so its report
+// is one of them.
+//
 // Idempotent: what has ended already is not listed again, and nothing
 // running is an empty result.
+
+// stopSettleWait bounds the wait for a stopped sub-agent's run to settle.
+var stopSettleWait = 10 * time.Second
 
 // stopAllReason is a call's result when Stop all ended it.
 const stopAllReason = "stopped with everything it started (Stop all)"
@@ -56,6 +66,8 @@ func (r *StopAllResult) add(num int, c StopAllResult) {
 // (above). It waits for the commands it kills, at most jobKillWait each.
 func (h *Harness) StopAll() StopAllResult {
 	var r StopAllResult
+	h.stopQuiet.Add(1)
+	defer h.stopQuiet.Add(-1)
 	calls := h.liveCalls.snapshot()
 	r.Turn = h.Interrupt("")
 	for _, sa := range h.agentList() {
@@ -100,7 +112,15 @@ func (h *Harness) stopAgentAll(sa *subAgent) (StopAllResult, bool) {
 		sa.stopWhy = StopStopped
 	}
 	sa.mu.Unlock()
+	h.stopQuiet.Add(1) // its report comes to h (AgentStopAll runs outside StopAll)
+	defer h.stopQuiet.Add(-1)
 	c := ch.StopAll()
+	if running {
+		select { // its report, queued as an aside while stopQuiet holds
+		case <-sa.waitCh():
+		case <-time.After(stopSettleWait):
+		}
+	}
 	return c, running || c.Turn || len(c.Jobs) > 0 || len(c.Calls) > 0 || len(c.Agents) > 0
 }
 

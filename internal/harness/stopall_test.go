@@ -67,6 +67,23 @@ func TestStopAll_ChildrenFirst(t *testing.T) {
 			t.Errorf("job %q: %s", j.command, st)
 		}
 	}
+	// Each kill says so, as an aside: it rides the next turn, starts none.
+	for _, h := range []*Harness{parent, child, grand} {
+		if n := h.Pending(); n != 0 {
+			t.Errorf("%d notices would start a turn behind Stop all", n)
+		}
+		h.noteMu.Lock()
+		said := len(h.queue) == 1 && h.queue[0].kind == queuedAside && strings.Contains(h.queue[0].text, "killed by the user")
+		h.noteMu.Unlock()
+		if !said {
+			t.Errorf("the kill's notice is not an aside: %+v", h.queue)
+		}
+	}
+	select {
+	case <-parent.wake:
+		t.Error("Stop all's kills woke the driver")
+	default:
+	}
 	if sa.stopWhy != StopStopped || sa.harness() == nil {
 		t.Errorf("the sub-agent: stop %q, harness kept %v", sa.stopWhy, sa.harness() != nil)
 	}

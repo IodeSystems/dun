@@ -793,6 +793,10 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   sub-agent N's alone (`AgentStopAll`); a hosted sub-agent's session sends
   it as a control for its id, which the parent's engine takes
   (`childhost.go`). The engine stays up and the conversation goes on.
+  The ends it causes are said as they always are (a killed job's notice,
+  a stopped sub-agent's report, which it waits for, at most 10 s), but as
+  asides (`stopQuiet`): they ride the next turn and start none, so the
+  model does not run again behind the person's Stop all.
 - `dun sessions stop <sel>`: those engines. `--idle`: every engine nothing
   needs (`session.needs`: a client following it, a turn, question, job or
   sub-agent, an /until run, a scheduled message, a plan it owns, persist),

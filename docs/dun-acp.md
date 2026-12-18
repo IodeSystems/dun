@@ -4112,7 +4112,9 @@ control, `childhost.go`); `desk/src/tiles/StopAsk.tsx`.
      message later goes on in its conversation); the session's commands,
      every job still running, those the interrupt just handed off and
      those in their grace, each process group killed and waited for; then
-     the calls still running (`EndCall`);
+     the calls still running (`EndCall`). The notices these ends make (a
+     killed job's, a stopped sub-agent's report) are asides: they ride
+     the next turn and wake none, so nothing starts again behind it;
   2. each task owner of the session's plan, the same way, then paused
      (`plan_paused: stopped`, its turn bound off) so the queue does not
      start it again, and its process stopped (`StopOwner`).

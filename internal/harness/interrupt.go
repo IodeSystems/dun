@@ -134,7 +134,11 @@ type interruptState struct {
 	// wrong place for a message the user typed, and lifting it there would
 	// also take it out of the buffer that starts the next turn.
 	interrupting atomic.Bool
-	round        roundCapture
+	// stopQuiet is set while StopAll runs (stopall.go): the ends it causes
+	// (a killed job's notice, a stopped sub-agent's report) are asides, so
+	// none starts a turn behind the person's Stop all.
+	stopQuiet atomic.Int32
+	round     roundCapture
 	// turnStart is when the current turn began: a job started at or after it
 	// belongs to the turn, which is what the interrupt note lists.
 	turnStart time.Time
