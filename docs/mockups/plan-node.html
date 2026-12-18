@@ -78,6 +78,17 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:62ch}
 .asks{border-top:1px solid var(--line);padding:6px 10px;display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--faint);flex:none;background:var(--panel)}
 .asks div{display:flex;gap:8px}.asks span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .asks .big{color:var(--accent)}
+/* The TUI's topline (Carl 2026-12-17: "we should strive to not treat the main
+   conversation too differently than the subagent"): the last prompt is the top
+   line, tap it and it expands. ONE pattern, same in the main conversation and
+   a node's. */
+.topline{flex:none;border-bottom:1px solid var(--line);background:var(--sunken)}
+.topline summary{list-style:none;display:flex;gap:8px;align-items:baseline;padding:7px 12px;cursor:pointer;font-size:12px}
+.topline summary::-webkit-details-marker{display:none}
+.topline summary .mark2{color:var(--accent);flex:none}
+.topline summary .t{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topline[open] summary .t{white-space:normal;overflow:visible;color:var(--text)}
+.topline .full{padding:0 12px 9px 28px;font-size:12px;color:var(--text);white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -151,6 +162,8 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:62ch}
 <p class="note">Carl's "when in a plan node window, the plan node should be a collapsible header" read the other way: the step's conversation IS the screen, and its title is the sheet's row — one line, expandable, cost on it. The sheet collapses to that row instead of covering the conversation.</p>
 <div class="phone">
   <div class="ph">child 2 of dun <span class="grow"></span> step 3 of 5</div>
+  <details class="topline"><summary><span class="mark2">›</span><span class="t">Also fix the cost line — it says the session total.</span></summary>
+    <div class="full">Also fix the cost line — it says the session total.</div></details>
   <div class="scroll">
     <div class="msg you">Read docs/acp.md and add the flag where the options are listed.</div>
     <div class="msg"><div class="who">child 2</div>Read the file. The flag goes in the table at line 263.</div>

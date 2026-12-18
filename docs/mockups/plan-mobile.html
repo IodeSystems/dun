@@ -82,6 +82,17 @@ details[open] .chev{transform:rotate(90deg)}
 .told{color:var(--text)}
 /* the answer to a tap on the pill, so the mockup says what would happen */
 #said{position:fixed;right:18px;bottom:18px;max-width:52ch;background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--muted);display:none}
+/* The TUI's topline (Carl 2026-12-17: "we should strive to not treat the main
+   conversation too differently than the subagent"): the last prompt is the top
+   line, tap it and it expands. ONE pattern, same in the main conversation and
+   a node's. */
+.topline{flex:none;border-bottom:1px solid var(--line);background:var(--sunken)}
+.topline summary{list-style:none;display:flex;gap:8px;align-items:baseline;padding:7px 12px;cursor:pointer;font-size:12px}
+.topline summary::-webkit-details-marker{display:none}
+.topline summary .mark2{color:var(--accent);flex:none}
+.topline summary .t{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topline[open] summary .t{white-space:normal;overflow:visible;color:var(--text)}
+.topline .full{padding:0 12px 9px 28px;font-size:12px;color:var(--text);white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -95,6 +106,8 @@ details[open] .chev{transform:rotate(90deg)}
 <p class="note">One row per step, 48px tall, only the running step open. The pill keeps its tap from reaching the header, so opening a node never also starts a child.</p>
 <div class="phone">
   <div class="ph">dun · fix the login redirect <span class="grow"></span> 47.2k of 262k · $0.31</div>
+  <details class="topline"><summary><span class="mark2">›</span><span class="t">fix the login redirect — the callback drops the returnTo param</span></summary>
+    <div class="full">fix the login redirect — the callback drops the returnTo param, so after logging in we always land on /. It should go back where the user was.</div></details>
   <div class="conv">
     <div class="bub">Step 3 is running under child 2. Three steps left.</div>
   </div>
