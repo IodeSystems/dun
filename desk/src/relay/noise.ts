@@ -1,6 +1,6 @@
 // Noise_IK_25519_AESGCM_SHA256, the initiator's side (the device), as the
 // Noise Protocol Framework (revision 34) specifies it, over WebCrypto; the
-// host's side is github.com/flynn/noise (internal/tunnel/noise.go). The two
+// host's side is agentkit's securelink (internal/tunnel). The two
 // are checked against each other with desk/src/relay/vectors.json and a live
 // handshake (interop.test.ts).
 //
