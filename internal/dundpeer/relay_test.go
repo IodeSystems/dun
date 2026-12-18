@@ -81,7 +81,8 @@ func TestHostToHostOverRelayUsesLocalFirstPathsAndReaddressesOnAddressChange(t *
 	})
 	b.m.helloAll()
 	eventually(t, "the echo serves over the relay link", func() bool {
-		return linkOf(a.m, "cobalt").Serves("test.echo")
+		l = linkOf(a.m, "cobalt")
+		return l != nil && l.PathKind() == KindRelay && l.Serves("test.echo")
 	})
 	secret := "the-payload-only-anvil-and-cobalt-read"
 	body, err := l.Call(context.Background(), "test.echo", secret)
@@ -113,10 +114,12 @@ func TestHostToHostOverRelayUsesLocalFirstPathsAndReaddressesOnAddressChange(t *
 	})
 	// The relay path is retired once it drains; until then its pings
 	// still cross the relay.
-	eventually(t, "the relay path retired", func() bool {
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		return len(l.paths) == 1
+	eventually(t, "the relay path retired at both ends, and the relay forwards nothing", func() bool {
+		lb := b.m.Link("anvil")
+		r.m.fwdMu.Lock()
+		streams := len(r.m.fwd)
+		r.m.fwdMu.Unlock()
+		return pathCount(l) == 1 && lb != nil && pathCount(lb) == 1 && streams == 0
 	})
 	mu.Lock()
 	seen.Reset()

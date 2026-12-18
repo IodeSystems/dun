@@ -129,6 +129,7 @@ type Manager struct {
 	transports         map[string]Transport
 	up                 websocket.Upgrader
 	seq                atomic.Uint64
+	helloGen           uint64 // hellos made (Hello.Gen); under mu
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -374,8 +375,9 @@ func (m *Manager) hello() Hello {
 		caps = append(caps, t)
 	}
 	sort.Strings(caps)
+	m.helloGen++
 	return Hello{Name: m.id.Name, Build: m.build, Min: m.protoMin, Max: m.protoMax, Caps: caps,
-		Candidates: append([]Candidate(nil), m.cands...)}
+		Candidates: append([]Candidate(nil), m.cands...), Gen: m.helloGen}
 }
 
 // gotHello keeps the peer's announced candidates (the hubs this side
@@ -733,20 +735,39 @@ func (m *Manager) allowLocked(host string) bool {
 
 // ── links ──────────────────────────────────────────────────────────
 
+// errLinkIDRetired: the handshake carried this side's id of a link that has
+// closed since (a dial in flight when it closed).
+var errLinkIDRetired = errors.New("the link closed while connecting")
+
+// errUnpairedConnecting: the peer was unpaired during the handshake.
+var errUnpairedConnecting = errors.New("unpaired while connecting")
+
 // linkUp puts a finished handshake's path on the peer's link: the one with
 // the same ids, else a new link (the peer, or this side, started a new
 // one: a restart), which replaces the old.
-func (m *Manager) linkUp(h *hsOut) bool {
+//
+// A handshake must carry this side's current link id (sidFor). One that
+// took the id of a link that has closed since (a dial in flight at
+// CloseLink, a network change) is refused: the peer may still hold that
+// link under the same pair of ids, with the replies it keeps by request
+// id (Link.answered), while a new link here counts its ids from 1 again,
+// so its calls would be answered with the old link's replies. The next
+// dial takes a new id, and the peer a new link for it.
+func (m *Manager) linkUp(h *hsOut) error {
 	key := keyString(h.pub)
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return false
+		return ErrLinkClosed
 	}
 	i := m.indexLocked(key)
 	if i < 0 { // unpaired during the handshake
 		m.mu.Unlock()
-		return false
+		return errUnpairedConnecting
+	}
+	if !bytes.Equal(m.sids[key], h.sid) {
+		m.mu.Unlock()
+		return errLinkIDRetired
 	}
 	l := m.links[key]
 	var old *Link
@@ -754,7 +775,6 @@ func (m *Manager) linkUp(h *hsOut) bool {
 		old = l
 		l = newLink(m, h.pub, h.sid, h.peerSID)
 		m.links[key] = l
-		m.sids[key] = h.sid
 	}
 	delete(m.lastErr, key)
 	m.peers[i].LastSeen = m.now()
@@ -762,12 +782,20 @@ func (m *Manager) linkUp(h *hsOut) bool {
 		m.peers[i].Addr = h.path.addr
 	}
 	m.saveLocked()
-	m.keepLocked(key)
 	m.mu.Unlock()
 	if old != nil {
 		old.close(ErrLinkClosed)
 	}
-	return l.attach(h.path)
+	ok := l.attach(h.path)
+	// The keeper starts with the path on the link: one started before it
+	// would see no path and dial every candidate at once.
+	m.mu.Lock()
+	m.keepLocked(key)
+	m.mu.Unlock()
+	if !ok {
+		return ErrLinkClosed
+	}
+	return nil
 }
 
 func (m *Manager) linkDown(l *Link) {
@@ -894,7 +922,7 @@ func (m *Manager) serve(c Conn, host string, expect ed25519.PublicKey) {
 		c.Close()
 		return
 	}
-	if !m.linkUp(h) {
+	if m.linkUp(h) != nil {
 		c.Close()
 	}
 }

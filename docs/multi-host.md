@@ -379,6 +379,12 @@ connection of it. At most one path is current.
   again; one answered gets its kept reply, of the last 1024), so a request
   is neither lost nor run twice. Replies go on whatever path is current
   when they are written.
+- **A link id is never used again**: since ids count from 1 on each new
+  link, and the peer keeps its replies by id, a handshake whose `sid` is
+  not this side's current one (it took the id of a link that has closed
+  since: a dial in flight at the close) is refused, not put on a new link
+  under the old ids, where the peer's kept replies would answer its calls.
+  The next dial takes a new `sid`, and the peer a new link for it.
 - **Lingering**: a link whose current path drops waits 30 s for a redial
   before its requests fail (`ErrLinkClosed`).
 - **Keepalive**: a sealed `link.ping` every 30 s on each path; a read that
@@ -386,9 +392,15 @@ connection of it. At most one path is current.
 
 ### Hello, caps and versions
 
-`peer.hello` `{name, build, min, max, caps, candidates}`: said first on a
-link, again when the name or the candidates change, and answered at any
-version.
+`peer.hello` `{name, build, min, max, caps, candidates, gen}`: said first
+on a link, again when the name or the candidates change, and answered at
+any version.
+
+- `gen` counts the hellos the sender has made. Hellos (and their replies,
+  each a hello too) are answered on their own goroutines, so one made
+  before the candidates changed can land after the one that says the
+  change; a link keeps the hello with the highest `gen`, and only a kept
+  one updates the peer's record. No `gen` (an older build): always kept.
 
 - The two use the highest version both ranges hold (this build: 2..2).
   With none, the link is up for hello only ("linked, needs upgrade"), and

@@ -163,9 +163,9 @@ func (m *Manager) dialCand(ctx context.Context, c Candidate, o dialOpts) (*hsOut
 		conn.Close()
 		return nil, err
 	}
-	if !m.linkUp(h) {
+	if err := m.linkUp(h); err != nil {
 		conn.Close()
-		return nil, errors.New("unpaired while connecting")
+		return nil, err
 	}
 	if c.Kind == KindHub {
 		m.noteHub(h.pub, c)
