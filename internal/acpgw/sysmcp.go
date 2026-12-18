@@ -25,6 +25,10 @@ package acpgw
 // mcpx is not in it: the gateway's mcpx surface is already every
 // session's, from its bash (`dunctl mcp` on the mcpx socket).
 //
+// The three doc_ tools are not here: they come from the structure server
+// mounted beside this one for the same session (sysstructure.go), as
+// SM's prose amended on 2026-12-18 says they do.
+//
 // dun's own sessions are offered nothing here: dun's plan file is
 // $DUN_PLAN, in the same kind of session directory. A scope entry
 // {"id": "dun", "on": false} switches the server off, like any other

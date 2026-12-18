@@ -5121,6 +5121,18 @@ their second host.
   `~/.dun/acp/<agent>-<session>/` (docs/sessions.md "The session
   directory"), which the agent edits with its own tools and the gateway
   watches. `tools/list` is empty; `tools/call` says where the file is.
+- **Beside it, the structure server**: `structure`, at
+  `/sys/structure/mcp`, the same per-session secret and transport
+  (`internal/acpgw/sysstructure.go`). It mounts dun's own
+  `structdoc.Tools()` and `Docs.Call` — `doc_outline`, `doc_read`,
+  `doc_edit` over Markdown, JSON, YAML and TOML by address
+  (docs/structure-mcp.md) — rooted at the session's folder, with the
+  session's plan file allowed as `$DUN_PLAN` and its edits through
+  `plansvc.DocValidator`, so an ACP agent gets the ratchet and the guard
+  too, not just the read. Nothing of it is added to the built-in
+  server: the plan is still a file the agent edits with its own tools,
+  and these are the reading hand for a watched file (Carl 2026-12-18:
+  the three tools come from mounting the structure server).
 - **Instructions**, in `initialize`: the session's own
   (`plansvc.SessionInstructions`): the file's path; read its contents block
   first, then the sections it needs by their line ranges; edit it with its

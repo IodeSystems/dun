@@ -2,6 +2,7 @@ package plansvc
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -58,6 +59,53 @@ func SidecarOf(path string) string {
 		return ""
 	}
 	return dir + ".json"
+}
+
+// MountDocs is the documents under root, with planFile ("" none) allowed
+// as "$DUN_PLAN" and every edit of it checked by DocValidator: the
+// done-when command runs in root, the root rule by the plan's own root
+// step. One validator, every host that serves an edit (`dun mcp structure`
+// on stdio, the ACP gateway's mount): the ratchet is the same wherever a
+// plan file is written by address.
+func MountDocs(root, planFile string) (*structdoc.Docs, error) {
+	docs, err := structdoc.New(root)
+	if err != nil || planFile == "" {
+		return docs, err
+	}
+	real, err := docs.Allow("$DUN_PLAN", planFile)
+	if err != nil {
+		// A session's plan file is written at its start; one not there
+		// yet is no reason to serve nothing.
+		return docs, nil
+	}
+	docs.Register(func(p string) bool { return p == real }, &DocValidator{
+		Sidecar: SidecarOf(real),
+		Runner:  ShellRunner(root),
+		Guard:   Guard(PlanRoot(real)),
+	})
+	return docs, nil
+}
+
+// PlanRoot is the root step of the plan at path, read when asked: the
+// store's when it is kept, else the plan file's own text.
+func PlanRoot(path string) func(string) string {
+	sidecar := SidecarOf(path)
+	return func(string) string {
+		if sidecar != "" {
+			if d, ok := ReadFile(sidecar); ok {
+				return RootStep(&d.Graph)
+			}
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return ""
+		}
+		g, _, probs := planfile.ParsePreamble(string(b))
+		if g == nil || len(probs) > 0 {
+			return ""
+		}
+		return RootStep(g)
+	}
 }
 
 // hostChecks is the half of Service.check that needs no Store: the root

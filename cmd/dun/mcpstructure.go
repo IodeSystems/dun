@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/iodesystems/dun/internal/buildinfo"
-	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/structdoc"
 )
@@ -92,50 +91,11 @@ func mcpStructureCmd(args []string, in io.Reader, out, errw io.Writer) int {
 }
 
 // structureDocs is the documents under root, with the plan file (when
-// there is one) allowed and checked by plansvc's validator.
+// there is one) allowed and checked by plansvc's validator: plansvc
+// MountDocs, the one host wiring every host that serves an edit uses
+// (the ACP gateway's mount does too).
 func structureDocs(root, plan string) (*structdoc.Docs, error) {
-	docs, err := structdoc.New(root)
-	if err != nil {
-		return nil, err
-	}
-	if plan == "" {
-		return docs, nil
-	}
-	real, err := docs.Allow("$DUN_PLAN", plan)
-	if err != nil {
-		// A session's plan file is written at its start; one not there yet
-		// is no reason to serve nothing.
-		return docs, nil
-	}
-	docs.Register(func(p string) bool { return p == real }, &plansvc.DocValidator{
-		Sidecar: plansvc.SidecarOf(real),
-		Runner:  plansvc.ShellRunner(root),
-		Guard:   plansvc.Guard(planRoot(real)),
-	})
-	return docs, nil
-}
-
-// planRoot is the root step of the plan at path, read when asked: the
-// store's when it is kept, else the plan file's own text. The root rule
-// refuses closing it on the agent's account alone (root.go).
-func planRoot(path string) func(string) string {
-	sidecar := plansvc.SidecarOf(path)
-	return func(string) string {
-		if sidecar != "" {
-			if d, ok := plansvc.ReadFile(sidecar); ok {
-				return plansvc.RootStep(&d.Graph)
-			}
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return ""
-		}
-		g, _, probs := planfile.ParsePreamble(string(b))
-		if g == nil || len(probs) > 0 {
-			return ""
-		}
-		return plansvc.RootStep(g)
-	}
+	return plansvc.MountDocs(root, plan)
 }
 
 // serveStructure answers MCP's JSON-RPC, a message a line, until in ends.

@@ -106,6 +106,7 @@ type Server struct {
 	titles   *titleStore        // dun_rename's titles (names.go)
 	loops    *loopHub           // dun_loop's loops (loops.go)
 	tasks    *taskHub           // plans and tasks for ACP agents, the built-in dun MCP server (tasks.go, sysmcp.go)
+	structs  *structHub         // the structure server mounted for each session (sysstructure.go)
 	side     sideHub            // the side bar's rows and loops, pushed (sidebar.go)
 	marks    *markStore         // archived sessions and reviews (archive.go)
 	previews *previewHub        // links resolved to previews (preview.go)
@@ -140,6 +141,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.titles = &titleStore{home: home}
 	s.loops = newLoopHub(s, home)
 	s.tasks = newTaskHub(s)
+	s.structs = newStructHub()
 	s.marks = &markStore{home: home}
 	s.previews = newPreviewHub()
 	s.forwards = newForwardHub()
@@ -178,6 +180,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/mcp/", s.serveMCPConfig)
 	s.hostRoute("/msg/mcp", s.serveMsgMCP)    // msg.go   // mcphttp.go
 	s.hostRoute("/sys/mcp", s.serveSysMCP)    // sysmcp.go
+	s.hostRoute("/sys/structure/mcp", s.serveStructMCP)
 	s.hostRoute("/projects", s.serveProjects) // projects.go
 	s.hostRoute("/projects/", s.serveProjects)
 	s.hostRoute("/resolve", s.serveResolve)  // preview.go
