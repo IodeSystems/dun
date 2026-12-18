@@ -567,25 +567,11 @@ no command starts one (a `dun relay` is later).
   peers); `Manager.LinkedKeys` and `CloseLink` for the sweep. A dund's own
   manager sets neither. `relayTransport` is `fwdTransport` through the
   candidate's Via.
-- **The claim binds the relay URL.** A dund with `Config.RelayURL` puts it
-  in its hello's candidates as `{kind: relay, addr: <URL>}` (not
-  dialable: it says where, not how), and a peer keeps it in peers.json;
-  `Peer.RelayAddress` reads it from there, so it survives a restart.
-- **The relay-bound peer is a relay candidate.** When the peer's claim
-  names a relay that is linked here and forwards (the linked peer whose
-  address is the claim's URL), `dialCands` offers it as `{kind: relay,
-  addr, via}` instead of a hub: the same fwd.* wire, ranked last, so any
-  announced address wins, and the link readdresses onto one in place when
-  it appears. A peer whose claim names no relay never gets one. A path a
-  peer accepts as relay (like hub) does not become its address.
-  `CloseLink` wakes the peer's keeper (a closed link wakes none by itself).
 - **Metrics** (`/metrics`): `dund_relay_links{result}`,
   `dund_relay_streams`, `dund_relay_bytes_total{direction}`,
   `dund_relay_rate_limited_total{kind}` (named apart from dun-acp's
   `dun_relay_*`).
-- **Tests.** dundpeer's `TestClaimBindsRelayUrlAndDeviceResolvesRelayAddressFromTheClaim`
-  and `TestHostToHostOverRelayUsesLocalFirstPathsAndReaddressesOnAddressChange`
-  (sealed over the relay, the readdress, a peer with no claim); dundrelay's `TestRelayPhase1` (invite refusal, two invited hosts and an
+- **Tests.** `TestRelayPhase1` (invite refusal, two invited hosts and an
   echo, revocation, each limit) and `TestRelayEnforcesDesignLimitsStandingAndGatesAndReportsFullerMetrics`
   (idle metrics at zero, invite before buckets, per-key and per-address
   buckets each refusing, no address or key in the metrics body).

@@ -183,37 +183,11 @@ func (m *Manager) nameOf(key string) string {
 // dialCands is every candidate to dial the peer by, best first: what it
 // announced that is dialable, the address connect dialled, the hubs it was
 // reached through, and every other linked peer that forwards (a hub it
-// may be reachable through). A linked peer that forwards at the address
-// the peer's claim binds as its relay (docs/multi-host.md "Relay": the relay candidate
-// is {kind: relay, addr, via}) is presented as a relay, not a hub: the
-// wire is the same, the kind and its rank are not.
+// may be reachable through).
 func (m *Manager) dialCands(p Peer) []Candidate {
 	var out []Candidate
 	seen := map[Candidate]bool{}
-	relayAddr, claimed := p.RelayAddress()
-	relayVia := ""
-	if claimed {
-		m.mu.Lock()
-		for k, l := range m.links {
-			if k == p.Key || !l.Up() || !l.Serves(ReqFwdOpen) {
-				continue
-			}
-			for _, rp := range m.peers {
-				if rp.Key == k && rp.Addr == relayAddr {
-					relayVia = k
-					break
-				}
-			}
-			if relayVia != "" {
-				break
-			}
-		}
-		m.mu.Unlock()
-	}
 	add := func(c Candidate) {
-		if relayVia != "" && c.Kind == KindHub && c.Via == relayVia {
-			c = Candidate{Kind: KindRelay, Addr: relayAddr, Via: relayVia, Dialable: true}
-		}
 		if c.Dialable && !seen[c] {
 			seen[c] = true
 			out = append(out, c)
@@ -228,11 +202,7 @@ func (m *Manager) dialCands(p Peer) []Candidate {
 	m.mu.Lock()
 	for k, l := range m.links {
 		if k != p.Key && l.Up() && l.Serves(ReqFwdOpen) {
-			if k == relayVia {
-				add(Candidate{Kind: KindRelay, Addr: relayAddr, Via: k, Dialable: true})
-			} else {
-				add(Candidate{Kind: KindHub, Via: k, Dialable: true})
-			}
+			add(Candidate{Kind: KindHub, Via: k, Dialable: true})
 		}
 	}
 	m.mu.Unlock()

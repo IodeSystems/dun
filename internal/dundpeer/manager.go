@@ -78,10 +78,6 @@ type Config struct {
 	// NoForward: this dund forwards no streams between its peers (it is no
 	// hub).
 	NoForward bool
-	// RelayURL, when set, is this dund's relay URL: its claim binds it as a
-	// KindRelay candidate, so a linked device resolves this dund's relay
-	// address from the claim itself (docs/multi-host.md "Relay", Invite gate).
-	RelayURL string
 	// Candidates, when set, is this dund's announcement (tests); else it
 	// is worked out from its listeners, its addresses and Interfaces.
 	Candidates func() []Candidate
@@ -125,7 +121,6 @@ type Manager struct {
 	forward            bool
 	candFn             func() []Candidate
 	ifsFn              func() ([]IfAddr, error)
-	relayURL           string
 	transports         map[string]Transport
 	up                 websocket.Upgrader
 	seq                atomic.Uint64
@@ -191,7 +186,7 @@ func Open(c Config) (*Manager, error) {
 	}
 	m := &Manager{dir: c.Dir, build: c.Build, protoMin: c.ProtoMin, protoMax: c.ProtoMax, notify: c.Notify, now: c.Now,
 		backoff: c.Backoff, pingEvery: c.PingEvery, linger: c.Linger, pollEvery: c.PollEvery, stagger: c.Stagger,
-		forward: !c.NoForward, candFn: c.Candidates, ifsFn: c.Interfaces, relayURL: c.RelayURL,
+		forward: !c.NoForward, candFn: c.Candidates, ifsFn: c.Interfaces,
 		id: id, peers: ps, links: map[string]*Link{}, sids: map[string][]byte{}, lastErr: map[string]string{},
 		pending: map[string]*pending{}, tries: map[string][]time.Time{}, keepers: map[string]chan struct{}{},
 		conns: map[Conn]bool{}, hsHosts: map[string]int{}, hsMax: hsMax, hsPer: hsPerHost, handlers: map[string]Handler{}, fwd: map[fwdKey]*fwdEnd{}, fwdOpens: map[string][]time.Time{},
@@ -480,26 +475,17 @@ func (m *Manager) changed() {}
 // ── candidates ─────────────────────────────────────────────────────
 
 func (m *Manager) workCandidates() []Candidate {
-	var cs []Candidate
 	if m.candFn != nil {
-		cs = m.candFn()
-	} else {
-		m.mu.Lock()
-		listen := append([]string(nil), m.listen...)
-		m.mu.Unlock()
-		addrs, _ := LoadAddresses(m.dir)
-		ifs, _ := m.ifsFn()
-		cs = localCandidates(addrs, listen, ifs)
+		cs := m.candFn()
+		sortCandidates(cs)
+		return cs
 	}
-	if m.relayURL != "" {
-		// The claim binds the relay URL: a device resolves this dund's
-		// relay address from the claim itself (docs/multi-host.md "Relay", Invite gate).
-		// Not dialable from here — a device reaches it by linking to the
-		// relay, which is the transport's seam, not the claim's.
-		cs = append(cs, Candidate{Kind: KindRelay, Addr: m.relayURL})
-	}
-	sortCandidates(cs)
-	return cs
+	m.mu.Lock()
+	listen := append([]string(nil), m.listen...)
+	m.mu.Unlock()
+	addrs, _ := LoadAddresses(m.dir)
+	ifs, _ := m.ifsFn()
+	return localCandidates(addrs, listen, ifs)
 }
 
 // Candidates is this dund's announcement as it is now.
@@ -758,7 +744,7 @@ func (m *Manager) linkUp(h *hsOut) bool {
 	}
 	delete(m.lastErr, key)
 	m.peers[i].LastSeen = m.now()
-	if !m.peers[i].Dial && !h.path.ours && h.path.kind != KindHub && h.path.kind != KindRelay {
+	if !m.peers[i].Dial && !h.path.ours && h.path.kind != KindHub {
 		m.peers[i].Addr = h.path.addr
 	}
 	m.saveLocked()
@@ -864,7 +850,6 @@ func (m *Manager) CloseLink(key string) {
 	m.mu.Unlock()
 	if l != nil {
 		l.Close()
-		m.wake(key) // a closed link wakes no keeper by itself
 	}
 }
 
