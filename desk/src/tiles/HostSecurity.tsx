@@ -297,7 +297,8 @@ function SandboxesSection({ host, p, onSet }: { host: string; p: Sandboxes; onSe
           </span>
         </li>
       ))}
-      <li className="hwM">Not enforced yet: dun records, gates and shows the sandbox; its commands do not run in a box yet.</li>
+      <li className="hwM">A dun session's commands, and its sub-agents', run in agentkit's box at their sandbox; where the box cannot run, the session does not start.</li>
+      <li className="hwM">Not in the box yet: its MCP servers. From balanced up, dun's file tools refuse the gateway's home, dun's and the credential stores.</li>
       {!p.system ? (
         <p className="hwNone">{host} is in no system: a minimum is a system setting.</p>
       ) : editing ? (

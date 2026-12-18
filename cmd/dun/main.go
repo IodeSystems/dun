@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/agent"
+	"github.com/iodesystems/agentkit/isolation"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/buildinfo"
 	"github.com/iodesystems/dun/internal/datapolicy"
@@ -87,6 +88,10 @@ func checkDockerFlag(image string) error {
 var removedFlags = map[string]bool{"web-tui": true, "addr": true}
 
 func main() {
+	// A session's sandbox runs its commands in agentkit's box, whose agent
+	// is this binary (internal/sandbox): started so, it serves the box and
+	// exits, before anything reads flags or writes to stdout (the box's link).
+	isolation.MaybeServeBoxAgent()
 	// The startup ledger (timings.go): --timings prints it as it goes.
 	timingsInit()
 	startClock.Begin("flags and config")

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -232,6 +233,10 @@ func isolateWorktree(h *harness.Harness, docker bool) string {
 	}
 	if h.NoDir() {
 		return "isolate: " + mode + " refused — a --no-dir session has no project to put in a worktree"
+	}
+	if docker && !sandbox.IsNone(h.Sandbox()) {
+		return "isolate: docker refused — this session runs its commands in agentkit's box at sandbox " + sandbox.Name(h.Sandbox()) +
+			", and Docker is not one. /isolate worktree isolates the files and keeps the box"
 	}
 	if docker {
 		if err := dockerProbe(); err != nil {

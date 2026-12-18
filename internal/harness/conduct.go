@@ -1210,6 +1210,9 @@ func (h *Harness) closeCheck(ctx context.Context, id string, timeout time.Durati
 func (h *Harness) checkBackend() ExecBackend {
 	switch b := h.ExecBackend().(type) {
 	case *HostShell:
+		if b.Box != nil {
+			return boxedOneOff{shell: b} // in the session's box (boxshell.go)
+		}
 		return HostExec{Dir: b.Dir, Env: b.Env, Live: b.Live}
 	case nil:
 		return HostExec{Dir: h.Workspace()}

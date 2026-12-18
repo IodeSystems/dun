@@ -13,6 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/sandbox"
 )
 
 // File access asks in the turn (USER 2026-11-18, docs/decisions.md). A file
@@ -261,6 +262,10 @@ func (h *Harness) accessOne(ctx context.Context, ts *filetools.Toolset, name, ar
 		return args, "", ""
 	}
 	args = withPath(args, key, abs)
+	if p := h.sandboxProtects(abs); p != "" {
+		return args, "ERROR: " + abs + " is in " + p + ", which a session at sandbox " + sandbox.Name(h.Sandbox()) +
+			" does not reach (credentials: the gateway's or dun's home, a CLI's credential store). It is not asked: no grant opens it at this sandbox.", ""
+	}
 	writes := writesFiles(ts, name)
 	e := h.coveringEntry(abs)
 	if e != nil && (e.Write || !writes) {

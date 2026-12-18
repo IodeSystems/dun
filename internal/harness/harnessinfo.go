@@ -210,6 +210,7 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 	switch b := e.(type) {
 	case *HostShell:
 		b.Env, b.Live = host, h.liveEnv
+		h.boxShell(b) // the session's sandbox (sandbox.go)
 	case HostExec:
 		b.Env, b.Live = host, h.liveEnv
 		return b

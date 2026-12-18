@@ -193,7 +193,8 @@ describe("a host's Security window", () => {
     expect(t).toContain("open · loose · balanced · secure · paranoid");
     expect(t).toContain("fix the parser");
     expect(t).toContain("open · below the minimum · confirmed by laptop (passkey)");
-    expect(t).toContain("Not enforced yet");
+    expect(t).toContain("run in agentkit's box at their sandbox");
+    expect(t).toContain("Not in the box yet: its MCP servers");
     await act(async () => button("Set the minimum…")!.click());
     const sel = sec("Sandboxes").querySelector('select[aria-label="Minimum sandbox"]') as HTMLSelectElement;
     await act(async () => {

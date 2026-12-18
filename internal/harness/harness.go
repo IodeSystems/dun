@@ -1300,6 +1300,13 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// before the first request (harnessinfo.go).
 	// The session's control socket and token (ctl.go), before exec's
 	// environment names them.
+	// The sandbox's box can run here, or nothing starts (sandbox.go).
+	if err := h.checkSandbox(ctx, h.cfg.Exec); err != nil {
+		if ownsMgr {
+			mgr.Close()
+		}
+		return nil, err
+	}
 	cfg.StartClock.Begin("tools: control socket")
 	if err := h.start(); err != nil {
 		if ownsMgr {

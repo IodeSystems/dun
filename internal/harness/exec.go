@@ -21,9 +21,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/iodesystems/agentkit/agent"
+	akiso "github.com/iodesystems/agentkit/isolation"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/proc"
+	"github.com/iodesystems/dun/internal/sandbox"
 )
 
 // envInt reads an integer from the environment, falling back to fallback.
@@ -346,10 +348,22 @@ type HostShell struct {
 	// HostExec): the shell lives across /model and /effort, so a start-time
 	// value would go stale.
 	Live func() []string
+	// Box, when set, is the session's sandbox (internal/sandbox): the
+	// shell runs in agentkit's box at it (boxshell.go), never on the host.
+	// nil (sandbox none) is the host.
+	Box *sandbox.BoxSpec
 
 	mu  sync.Mutex
 	p   *shellProc
 	seq int
+
+	// boxMu guards box, the running box Box describes: opened at the first
+	// shell, held by each shell in it, released at Close (boxshell.go).
+	boxMu sync.Mutex
+	box   *sandbox.Box
+	// fifoDir is where a command's stdin FIFO is made for a boxed shell
+	// (FIFODir): the session's jobs dir, which its box mounts.
+	fifoDir string
 
 	// stdinPath, when set, is the FIFO the next command's stdin reads from
 	// (SetStdinPath). Reset to "" after the command starts, so a command
@@ -378,6 +392,74 @@ type shellProc struct {
 	dead   chan struct{}    // closed when the process exits
 	pumped chan struct{}    // closed when its output pipe reaches EOF
 	state  *os.ProcessState // written BEFORE dead closes; read only after
+
+	// bp is the shell when it runs in a box (boxshell.go): cmd is nil then,
+	// and code is its exit status, written before dead closes.
+	bp   akiso.Process
+	code int
+}
+
+// pid is the host shell's process (and group) id, 0 for one in a box,
+// whose processes the box agent owns.
+func (p *shellProc) pid() int {
+	if p.cmd != nil && p.cmd.Process != nil {
+		return p.cmd.Process.Pid
+	}
+	return 0
+}
+
+// running reports whether there is a process to signal.
+func (p *shellProc) running() bool { return p.pid() > 0 || p.bp != nil }
+
+// exitCode is the shell's exit status once dead is closed, -1 unknown.
+func (p *shellProc) exitCode() int {
+	if p.bp != nil {
+		return p.code
+	}
+	if p.state != nil {
+		return p.state.ExitCode()
+	}
+	return -1
+}
+
+// termGroup ends the shell's process group: SIGTERM, then SIGKILL after
+// grace (proc.TermGroup on the host; the box agent signals the group).
+func (p *shellProc) termGroup(grace time.Duration) {
+	if p.bp == nil {
+		proc.TermGroup(p.pid(), grace)
+		return
+	}
+	_ = p.bp.Signal(syscall.SIGTERM)
+	select {
+	case <-p.dead:
+		return
+	case <-time.After(grace):
+	}
+	_ = p.bp.Signal(syscall.SIGKILL)
+}
+
+// killGroup is SIGKILL to the shell's whole process group.
+func (p *shellProc) killGroup() {
+	if p.bp != nil {
+		_ = p.bp.Signal(syscall.SIGKILL)
+		return
+	}
+	if pid := p.pid(); pid > 0 {
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+	}
+}
+
+// killShell is SIGKILL to the shell alone, its group left be. A boxed
+// shell is signalled by group: the box agent signals no single pid of a
+// foreground exec.
+func (p *shellProc) killShell() {
+	if p.bp != nil {
+		_ = p.bp.Signal(syscall.SIGKILL)
+		return
+	}
+	if p.cmd != nil && p.cmd.Process != nil {
+		_ = p.cmd.Process.Kill()
+	}
 }
 
 const shSentinelPrefix = "DUN_EXEC_END_"
@@ -426,9 +508,7 @@ func (h *HostShell) RunPromotable(ctx context.Context, command string, w io.Writ
 		}
 	}
 	// The shell leads its group (setsid) and the command runs in it.
-	if h.p.cmd != nil && h.p.cmd.Process != nil {
-		notePGID(ctx, h.p.cmd.Process.Pid)
-	}
+	notePGID(ctx, h.p.pid())
 
 	h.seq++
 	sentinel := fmt.Sprintf("%s%d", shSentinelPrefix, h.seq)
@@ -481,8 +561,8 @@ func (h *HostShell) RunPromotable(ctx context.Context, command string, w io.Writ
 		// it to the sentinel, so the next call must not write into it. (A
 		// second termGroup on a group already gone is a no-op.)
 		h.p = nil
-		if !p.exited() && p.cmd != nil && p.cmd.Process != nil {
-			go proc.TermGroup(p.cmd.Process.Pid, proc.KillTermGrace)
+		if !p.exited() && p.running() {
+			go p.termGroup(proc.KillTermGrace)
 		}
 		return res
 	}
@@ -527,11 +607,11 @@ func (p *shellProc) readUntil(ctx context.Context, w io.Writer, sentinel string,
 		select {
 		case <-ctxDone:
 			ctxDone, canceled = nil, true
-			if p.cmd == nil || p.cmd.Process == nil {
+			if !p.running() {
 				return ExecResult{Output: buf.String(), Code: -1, Err: "canceled"}, donated
 			}
 			go func() {
-				proc.TermGroup(p.cmd.Process.Pid, proc.KillTermGrace)
+				p.termGroup(proc.KillTermGrace)
 				close(termDone)
 			}()
 
@@ -557,11 +637,7 @@ func (p *shellProc) readUntil(ctx context.Context, w io.Writer, sentinel string,
 					return ExecResult{Output: buf.String(), Code: code}, donated
 				}
 			}
-			code := -1
-			if p.state != nil {
-				code = p.state.ExitCode()
-			}
-			res := ExecResult{Output: buf.String(), Code: code}
+			res := ExecResult{Output: buf.String(), Code: p.exitCode()}
 			if canceled {
 				res.Code, res.Err = -1, "canceled"
 				<-termDone
@@ -610,6 +686,9 @@ func splitSentinel(sink io.Writer, line, sentinel string) (int, bool) {
 // Caller must hold h.mu.
 func (h *HostShell) start() error {
 	h.teardown()
+	if h.Box != nil {
+		return h.startBoxed()
+	}
 	cmd := exec.Command("sh")
 	cmd.Dir = h.Dir
 	proc.Detach(cmd)
@@ -677,9 +756,7 @@ func (p *shellProc) kill() {
 	if p.stdin != nil {
 		_ = p.stdin.Close()
 	}
-	if p.cmd != nil && p.cmd.Process != nil {
-		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-	}
+	p.killGroup()
 	// The waiter goroutine owns Wait. Wait for IT, bounded, rather than calling
 	// Wait a second time.
 	select {
@@ -706,6 +783,7 @@ func (h *HostShell) Close() {
 		h.p.release()
 		h.p = nil
 	}
+	h.releaseBox()
 }
 
 // release ends an idle shell and leaves its process group alone: EOF on stdin
@@ -720,9 +798,7 @@ func (p *shellProc) release() {
 		return
 	case <-time.After(proc.KillGroupDelay):
 	}
-	if p.cmd != nil && p.cmd.Process != nil {
-		_ = p.cmd.Process.Kill()
-	}
+	p.killShell()
 	select {
 	case <-p.dead:
 	case <-time.After(proc.KillGroupDelay):
@@ -1124,7 +1200,11 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 		stdinPath := ""
 		if args.Stdin {
 			if se, ok := backend.(StdinExec); ok {
-				if p, err := mkStdinFIFO(); err == nil {
+				dir := ""
+				if fd, ok := backend.(interface{ FIFODir() string }); ok {
+					dir = fd.FIFODir() // a boxed shell's: one its box mounts
+				}
+				if p, err := mkStdinFIFO(dir); err == nil {
 					stdinPath = p
 					se.SetStdinPath(p)
 				}
@@ -1187,14 +1267,17 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 	}
 }
 
-// mkStdinFIFO creates a named FIFO in the system temp dir for a command's
-// stdin. The harness opens it O_RDWR (startJobStdin) so the open does not
+// mkStdinFIFO creates a named FIFO in dir ("": the system temp dir) for a
+// command's stdin. The harness opens it O_RDWR (startJobStdin) so the open does not
 // block waiting for a reader; the shell's < redirect is the reader.
 //
 // Go has no os.Mkfifo; syscall.Mknod with S_IFIFO is the portable Unix call.
 // This is not available on Windows, but dun's exec backends are Unix-only.
-func mkStdinFIFO() (string, error) {
-	p := filepath.Join(os.TempDir(), fmt.Sprintf("dun-stdin-%d-%d", os.Getpid(), time.Now().UnixNano()))
+func mkStdinFIFO(dir string) (string, error) {
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	p := filepath.Join(dir, fmt.Sprintf("dun-stdin-%d-%d", os.Getpid(), time.Now().UnixNano()))
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return "", err
 	}

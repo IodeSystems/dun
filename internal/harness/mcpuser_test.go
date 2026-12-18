@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/agent"
+	akiso "github.com/iodesystems/agentkit/isolation"
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/project"
@@ -25,6 +26,9 @@ import (
 // not change what a test sees. It keeps them off the user's shared tool
 // daemons too (isolateTools).
 func TestMain(m *testing.M) {
+	// The box agent of a sandboxed shell's box is this binary
+	// (internal/sandbox's agentPath): it serves and exits when started so.
+	akiso.MaybeServeBoxAgent()
 	if persona := os.Getenv(fakeBinEnv); persona != "" {
 		fakeBinMain(persona) // a fake server or CLI (fakebin_test.go), not a test run
 		return

@@ -1,7 +1,10 @@
 package harness
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/iodesystems/dun/internal/sandbox"
@@ -16,9 +19,11 @@ import (
 // (dunctl agent run --sandbox); never a looser one: a model, a sub-agent
 // or a fallback can only ask the person, who widens the session.
 //
-// The sandbox is carried, gated and reported; the engine's exec does not
-// run in an agentkit box yet, so it does not yet confine a command (aw4
-// i_1ma0752xe41bskdabrzvcm).
+// A session at a sandbox runs its commands in agentkit's box at it (aw4
+// i_1ma0752xe41bskdabrzvcm; internal/sandbox's box.go, boxshell.go): the
+// persistent shell, a join's check, a sub-agent's shell at ITS sandbox.
+// Where the box cannot run, the start is refused (checkSandbox): nothing
+// runs outside it.
 
 // SandboxFor is the session's sandbox: ref when the start names one
 // (and then kept), else the one its meta keeps (none for a new session).
@@ -72,3 +77,91 @@ func widensWords(dims []string) string {
 	}
 	return strings.Join(dims, ", ")
 }
+
+// checkSandbox refuses a start whose commands could not run in their
+// sandbox's box here (sandbox.Check: agentkit's Resolve, without starting
+// one): bwrap unable to make a user namespace, no delegated cgroup for the
+// limits balanced and up require, a profile this host cannot meet
+// (paranoid, which wants a VM), a tree that is the person's home or holds
+// a credential store. Docker is not an agentkit box: a sandboxed session
+// does not run its commands there. None checks nothing.
+func (h *Harness) checkSandbox(ctx context.Context, ex ExecBackend) error {
+	s := h.cfg.Sandbox
+	if sandbox.IsNone(s) {
+		return nil
+	}
+	switch b := ex.(type) {
+	case nil:
+		return nil // no exec: nothing to confine
+	case *HostShell:
+		return sandbox.Check(ctx, sandbox.BoxSpec{Stamp: s, Tree: boxTree(h.cfg.Worktree, b.Dir)})
+	case DockerExec:
+		return fmt.Errorf("sandbox %s: its commands run in agentkit's box, and Docker (--docker, isolation docker) is not one; leave Docker off, or start at sandbox none", sandbox.Name(s))
+	default:
+		return fmt.Errorf("sandbox %s: the exec backend %T does not run in a box", sandbox.Name(s), ex)
+	}
+}
+
+// boxTree is the box's tree for a shell in dir: the session's worktree
+// when dir is in it (git and the branch are the tree's), else dir.
+func boxTree(wt *Worktree, dir string) string {
+	if wt != nil && wt.Path != "" && sandbox.Within(dir, wt.Path) {
+		return wt.Path
+	}
+	return dir
+}
+
+// boxShell gives a host shell the session's box: its sandbox, its tree,
+// and the session's own paths it mounts (boxMountsFor), with the
+// project's extra mounts read-only at their own paths (a go.mod replace's
+// sibling module, which a worktree reaches through a link beside it).
+// None leaves it on the host.
+func (h *Harness) boxShell(b *HostShell) {
+	s := h.Sandbox()
+	if sandbox.IsNone(s) {
+		b.Box = nil
+		return
+	}
+	exe, _ := h.bin()
+	plan, sess := h.planDir(), h.sessionDir()
+	for _, d := range []string{plan, sess} {
+		_ = os.MkdirAll(d, 0o700) // a bind needs its source
+	}
+	mounts := boxMountsFor(h.isoTmp(), exe, h.control.sock, h.jobsDir(), plan, sess)
+	for _, m := range h.Mounts() {
+		mounts = append(mounts, sandbox.Mount{Path: m.Source})
+	}
+	b.Box = &sandbox.BoxSpec{Stamp: s, Tree: boxTree(h.Worktree(), b.Dir), Mounts: mounts}
+	b.fifoDir = h.jobsDir()
+}
+
+// sandboxProtects is the protected path (sandbox.Protected) abs is in,
+// from balanced up: the file tools run in the engine, not the box, and
+// refuse it there as the box cannot reach it. The session's own
+// directories (sessionReadDirs: its plan and session dirs are in dun's
+// home) are its, as the box mounts them. "" when abs is in none, or the
+// sandbox is looser.
+func (h *Harness) sandboxProtects(abs string) string {
+	s := h.Sandbox()
+	if !sandbox.AtLeastBalanced(s) {
+		return ""
+	}
+	real := abs
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		real = r
+	}
+	for _, d := range h.sessionReadDirs() {
+		if sandbox.Within(abs, d) || sandbox.Within(real, d) {
+			return ""
+		}
+	}
+	for _, p := range sandbox.Protected() {
+		if sandbox.Within(abs, p) || sandbox.Within(real, p) {
+			return p
+		}
+	}
+	return ""
+}
+
+// Sandbox is the session's sandbox (none: sandbox.None).
+func (h *Harness) Sandbox() sandbox.Stamp { return h.cfg.Sandbox }

@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/iodesystems/agentkit/isolation"
+
 	"github.com/iodesystems/dun/internal/update/updatetest"
 )
 
@@ -11,6 +13,7 @@ import (
 // worktree registers its temp repo as a project, and that must land in a temp
 // home, not in ~/.dun/projects.json.
 func TestMain(m *testing.M) {
+	isolation.MaybeServeBoxAgent() // a sandboxed shell's box agent: this binary
 	if os.Getenv(fakeMCPEnv) != "" {
 		fakeStdioMCP() // a fake MCP server (mcpcli_test.go), not a test run
 		return
