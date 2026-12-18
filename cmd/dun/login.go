@@ -60,6 +60,12 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 			if id := harness.AskIDFrom(actx); id != "" {
 				ask.AskID = id // asked again after a restart: the same question
 			}
+			// The person's question (ask_user's, dunctl ask's): a message
+			// they send while it is open answers it (replyAsk). Not a form
+			// (a key is never typed into the chat) nor dun's own questions.
+			if x := harness.AskExtraFrom(actx); fields == nil && x.Skip && !ask.HasSecret() {
+				defer in.asking(ask.AskID)()
+			}
 			em.emit(ask)
 			// A stop while it is open suspends it: the next engine asks it
 			// again (harness replay.go).
@@ -87,6 +93,14 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 			said := a.Value
 			if ask.HasSecret() {
 				said = proto.AnsweredSecret
+			}
+			if a.By == answerByChat {
+				// A reply in the chat: the person's message as they sent it
+				// (every client shows it), then the question closed; the
+				// model reads it as the question's answer.
+				em.emit(&proto.UserEcho{ID: harness.NewMessageID(), Content: a.Value})
+				em.emit(&proto.Answered{Value: a.Value, AskID: ask.AskID, By: a.By})
+				return harness.AskReplied + a.Value, nil
 			}
 			em.emit(&proto.Answered{Value: said, AskID: ask.AskID, By: a.By})
 			return a.Value, nil

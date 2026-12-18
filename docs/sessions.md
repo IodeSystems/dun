@@ -869,6 +869,15 @@ With no `--timeout` the client waits a week (`ctl.AskWait`). A
 non-interactive session has no one to ask: exit 1, decide yourself. A
 round dun added (`autoRound`) refuses it, as it refused ask_user.
 
+A message the person sends while the turn waits on their question
+answers it (Carl 2026-12-18): the call prints "the person replied in the
+chat: <their words>" (`harness.AskReplied`), whole, never split into
+picks; the engine echoes the message and closes the question for every
+client (`answered`, by `chat`). Before, it was queued for the turn's next
+tool result, which the question held back, until `--timeout` or a week.
+The first message only, text only, not a command; not dun's own questions
+nor a form (cmd/dun `replyAsk`; docs/asks.md "Answering from the chat").
+
 An ask is a briefing (Carl 2026-12-17, docs/asks.md "As built"): `--tldr`,
 each option's `--pros`, `--cons` and `--risks` (after its `--option`; a
 `--detail "pros: …; cons: …; risks: …"` maps onto them), `--why` and at

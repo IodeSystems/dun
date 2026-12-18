@@ -500,3 +500,23 @@ func TestAsk_BriefRequired(t *testing.T) {
 		t.Fatalf("brief %+v", b)
 	}
 }
+
+// A reply in the chat (the engine's ask returns it as AskReplied and the
+// words) is the call's output as is, in both forms: the whole-command
+// dunctl ask the engine answers, and the socket's; never split into picks
+// nor marked as own words; the person's row shows their words.
+func TestAsk_ChatReply(t *testing.T) {
+	reply := AskReplied + "what would Postgres cost, managed?"
+	h, _ := askHarness(t, reply)
+	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --multi --option Postgres --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go`})
+	if out != reply+"\n" {
+		t.Errorf("whole command: %q", out)
+	}
+	got, msg := ctlCall(t, h, h.control.token, "ask", briefed(map[string]any{"question": "q?", "options": []string{"a", "b"}, "recommended": []string{"a"}}))
+	if msg != "" || got != reply {
+		t.Errorf("socket: %q %q", got, msg)
+	}
+	if shown := askAnswerShown(reply + "\n"); shown != "what would Postgres cost, managed?\n" {
+		t.Errorf("shown %q", shown)
+	}
+}

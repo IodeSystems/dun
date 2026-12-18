@@ -126,6 +126,9 @@ func (c *childHost) command(h *harness.Harness, id string, n int, typ string, ms
 	k := c.child(id)
 	switch typ {
 	case "user":
+		if k.answers.replyAsk(msg) {
+			return // the answer to the question its turn waits on
+		}
 		out := h.AgentMessage(n, msg.content, dunImages(msg.images))
 		if !strings.HasPrefix(out, "Told agent") && !strings.HasPrefix(out, "Queued for agent") {
 			k.em.emit(&proto.Notification{Text: out})

@@ -256,6 +256,9 @@ func (h *Harness) askUserRun(ctx context.Context, ask AskFunc, q string, p askPa
 	if strings.TrimSpace(ans) == "" { // an empty answer gives nothing: a skip
 		return askSkippedTold, nil
 	}
+	if strings.HasPrefix(ans, AskReplied) { // a message in the chat: their words, whole
+		return ans, nil
+	}
 	if !p.Multi {
 		return markOwnWords(ans, p.Options), nil
 	}
@@ -276,7 +279,7 @@ func askAnswerShown(result string) string {
 	}
 	lines := strings.Split(result, "\n")
 	for i, l := range lines {
-		lines[i] = strings.TrimPrefix(l, askOwnWords)
+		lines[i] = strings.TrimPrefix(strings.TrimPrefix(l, askOwnWords), AskReplied)
 	}
 	return strings.Join(lines, "\n")
 }

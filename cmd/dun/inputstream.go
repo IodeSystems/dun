@@ -74,6 +74,52 @@ type inputStream struct {
 	// answer. Queued until installed, like the others.
 	childFn      func(childFrame)
 	childPending []childFrame
+	// replyTo is the person's question engineAsk waits on now (its ask id;
+	// "" none): a message the person sends meanwhile is its answer
+	// (replyAsk), not a message queued behind it.
+	replyTo string
+}
+
+// answerByChat is the By of an answer replyAsk made from a message: the
+// person replied in the chat. Made here only: dund sets an answer's By
+// from its sender, so no client sends it.
+const answerByChat = "chat"
+
+// asking marks question id as the one a message answers, until done.
+func (s *inputStream) asking(id string) (done func()) {
+	s.mu.Lock()
+	s.replyTo = id
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		if s.replyTo == id {
+			s.replyTo = ""
+		}
+		s.mu.Unlock()
+	}
+}
+
+// replyAsk answers the question the turn waits on with msg, the person's
+// words (Carl 2026-12-18: "When viewing Waiting on you, and you respond in
+// the agent chat, the Waiting on you takes a while to update"). Before,
+// the message was queued for the turn's next tool result, which the open
+// question held back: the turn and the item waited until the question
+// timed out. The first message answers it; the next goes the usual way.
+// Not a message with images (an answer is words) nor a command.
+func (s *inputStream) replyAsk(msg userMsg) bool {
+	text := strings.TrimSpace(msg.content)
+	if text == "" || len(msg.images) > 0 || strings.HasPrefix(text, "/") {
+		return false
+	}
+	s.mu.Lock()
+	id := s.replyTo
+	s.replyTo = ""
+	s.mu.Unlock()
+	if id == "" {
+		return false
+	}
+	s.answer(proto.Answer{Value: text, AskID: id, By: answerByChat})
+	return true
 }
 
 // childFrame is one command for sub-agent n's session id.
@@ -393,6 +439,9 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				}
 			case "user":
 				msg := userMsg{content: ev.Content, images: ev.Images}
+				if s.replyAsk(msg) {
+					continue // the answer to the question the turn waits on
+				}
 				if s.midTurn(msg) {
 					continue // buffered into the running turn, or held for the next
 				}
