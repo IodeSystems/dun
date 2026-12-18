@@ -439,6 +439,40 @@ func TestBrokenEditRefused(t *testing.T) {
 	}
 }
 
+// A read of one address returns that node whole and no other part of the
+// file: the header names the address, the kind and the lines, the text is
+// the node's bytes, and a neighbouring node's text is not in the answer.
+func TestRead(t *testing.T) {
+	d, _ := newDocs(t)
+	for _, tc := range []struct{ address, kind, lines, want, not string }{
+		{"plan.md#Plan.Steps.'4 Draft the reply'", "section", "L20-23",
+			"### 4. Draft the reply\n\nText.\n\n", "### 1. Parse"},
+		{"a.json#items[1].n", "number", "L5", `"n": 2`, `"name": "a"`},
+		{"c.yaml#map", "object", "L9-11", "map:\n  k: v\n  flow: {a: 1, b: [2]}\n", "name: x"},
+		{"d.toml#server", "table", "L5-7", "[server]\nport = 80 # p\n\n", `title = "x"`},
+	} {
+		got, err := d.Read(tc.address)
+		if err != nil {
+			t.Errorf("%s: %v", tc.address, err)
+			continue
+		}
+		header, text, _ := strings.Cut(got, "\n")
+		if !strings.Contains(header, tc.address+"  "+tc.kind+"  "+tc.lines) {
+			t.Errorf("%s: header %q", tc.address, header)
+		}
+		if text != tc.want {
+			t.Errorf("%s: text %q, want %q", tc.address, text, tc.want)
+		}
+		if strings.Contains(text, tc.not) {
+			t.Errorf("%s: the read holds %q too:\n%s", tc.address, tc.not, text)
+		}
+	}
+	// An address that is not there is refused, and reads nothing.
+	if _, err := d.Read("plan.md#Plan.Nope"); err == nil || !strings.Contains(err.Error(), "no section Nope") {
+		t.Errorf("plan.md#Plan.Nope: %v", err)
+	}
+}
+
 func TestEditWritesAndReportsBase(t *testing.T) {
 	d, dir := newDocs(t)
 	out, err := d.Outline("c.yaml", 1)
