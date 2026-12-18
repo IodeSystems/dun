@@ -25,28 +25,34 @@ export function sig3(n: number): string {
   return String(Number((n / d).toPrecision(3))) + u;
 }
 
-/** A cost as the row shows it: two decimals ($0.31, $12.40), more for
- *  under a cent ($0.0042), "≈" for an estimate. */
+/** A cost as the row shows it: short — the currency's own unit, one or two
+ *  decimals ($0.31, $12.40, 4.7 credits), "≈" for an estimate. Never a
+ *  long string of decimals: a cent is enough precision to act on (Carl
+ *  2026-12-17). */
 export function shortCost(c: NonNullable<Usage["cost"]>): string {
-  let s: string;
-  try {
-    const small = c.amount > 0 && c.amount < 0.01;
-    s = new Intl.NumberFormat("en-US", { style: "currency", currency: c.currency || "USD", minimumFractionDigits: 2, maximumFractionDigits: small ? 4 : 2 }).format(c.amount);
-  } catch {
-    s = `${c.amount} ${c.currency}`;
-  }
-  return (c.estimate ? "≈ " : "") + s;
+  const digits = Math.abs(c.amount) < 1 ? 2 : 0;
+  return (c.estimate ? "≈ " : "") + usd(c.amount, c.currency, digits);
 }
 
-/** The context and cost's numbers: the whole percent, the tokens used to
- *  three digits, the cost; and the tooltip that says it all. */
-export function usageNums(u: Usage): { frac: number; pct: string; used: string; cost?: string; level: "ok" | "warn" | "full"; title: string } {
+/** An amount in its currency, at most two decimals, no thousands
+ *  separators: "$0.31", "$12", "4.7 credits". */
+export function usd(n: number, currency: string, digits: number): string {
+  const code = currency || "USD";
+  const sign = n < 0 ? "-" : "";
+  const v = Math.abs(n).toFixed(digits);
+  return code === "USD" ? `${sign}$${v}` : `${sign}${v} ${code}`;
+}
+
+/** The context and cost's numbers: the tokens used to three digits and the
+ *  cost; and the tooltip that says it all. No percentage (Carl 2026-12-17:
+ *  the context % is noise; the tokens say it, and the bar still shows how
+ *  full it is). */
+export function usageNums(u: Usage): { used: string; cost?: string; level: "ok" | "warn" | "full"; title: string } {
   const frac = u.size > 0 ? Math.min(1, Math.max(0, u.used / u.size)) : 0;
-  const pct = `${Math.round(frac * 100)}%`;
   const level = frac >= 0.9 ? "full" : frac >= 0.7 ? "warn" : "ok";
   const cost = u.cost ? shortCost(u.cost) : undefined;
-  const title = `Context ${sig3(u.used)} of ${sig3(u.size)} (${pct})${cost ? ` · ${cost} this session${u.cost?.estimate ? " (estimated by the agent)" : ""}` : ""}`;
-  return { frac, pct, used: sig3(u.used), cost, level, title };
+  const title = `Context ${sig3(u.used)} of ${sig3(u.size)}${cost ? ` · ${cost} this session${u.cost?.estimate ? " (estimated by the agent)" : ""}` : ""}`;
+  return { used: sig3(u.used), cost, level, title };
 }
 
 /** A span of time, short: 41s, 4m, 1h 5m. */

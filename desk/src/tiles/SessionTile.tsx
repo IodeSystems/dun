@@ -19,7 +19,6 @@ import { phasesStatus, queuedItem, STARTUP_STALE_MS, startupLive, status, type P
 import { ToolCard } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { Think } from "../tools/Think";
-import { PlanLine } from "../tools/PlanLine";
 import { demoteStepHeads } from "../tools/think";
 import { turnStart } from "../tools/hold";
 import { Prof, useMutations } from "../debug/prof";
@@ -103,7 +102,7 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q }: RowProps) {
               queued
             </span>
           )}
-          {sent && <span className="steerMark">sent during the turn</span>}
+
           {q && (
             <span className="steerMark qMark" title={queuedLabel[q.state][1]}>
               <span className="qState">{queuedLabel[q.state][0]}</span>
@@ -626,7 +625,6 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
               <AskCard key={s.ask.rid} a={liveAskOf(s, s.ask)} ask={s.ask} chat />
             ))}
           {!discussion && ownAsks.map((a) => <AskCard key={a.host + "\n" + a.id} a={a} chat />)}
-          {!discussion && <PlanLine skey={skey} plan={s.plan} live={s.working && !s.ended} />}
           {(() => {
             // The turn running now: its blocks are held (tools/hold.ts), no bounce.
             // Rendered newest first: the log is column-reverse.
@@ -883,8 +881,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
               ) : (
                 <button
                   type="submit"
-                  className={"cSend" + (canSend ? " ready" : "") + (holding ? " holding" : "") + (phone && ctx ? " ctx" : "")}
-                  style={phone && ctx ? ({ "--ctx": ctx.pct } as React.CSSProperties) : undefined}
+                  className={"cSend" + (canSend ? " ready" : "") + (holding ? " holding" : "")}
                   aria-disabled={!canSend}
                   aria-label={(working ? "Queue (hold to attach files)" : "Send (hold to attach files)") + (phone && ctx ? " · " + ctx.title : "")}
                   title={

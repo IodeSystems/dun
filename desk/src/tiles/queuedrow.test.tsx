@@ -92,7 +92,7 @@ describe("a queued message", () => {
     expect(now).toBe(a); // the same node
     expect(now.classList.contains("queued")).toBe(false);
     expect(now.querySelector(".qState")).toBeNull();
-    expect(now.querySelector(".steerMark")!.textContent).toBe("sent during the turn");
+    expect(now.querySelector(".steerMark")).toBeNull(); // the agent has it: no mark (Carl 2026-12-17)
   });
 
   it("keeps its row when it is sent as the next prompt", async () => {

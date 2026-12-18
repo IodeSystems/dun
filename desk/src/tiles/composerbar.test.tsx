@@ -106,9 +106,8 @@ describe("the row by icon", () => {
     expect(plan.textContent).toBe("1/2");
     expect(plan.querySelector(".cDot")).toBeNull(); // nothing waits on the person
     const u = bar().querySelector<HTMLElement>(".cUsage")!;
-    expect(u.querySelector(".cUsagePct")!.textContent).toBe("18%");
-    expect(u.querySelector(".cUsageNums")!.textContent).toBe("47.2k$0.31");
-    expect(u.title).toBe("Context 47.2k of 262k (18%) · $0.31 this session");
+    expect(u.textContent).toBe("47.2k$0.31");
+    expect(u.title).toBe("Context 47.2k of 262k · $0.31 this session");
     expect(host.querySelector('[role="dialog"], [role="menu"]')).toBeNull();
     expect(byLabel("Send")).toBeTruthy();
   });

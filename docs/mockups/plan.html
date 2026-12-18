@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: the plan sheet</title>
+<!-- A static mockup (Carl 2026-12-17): the plan as the composer's sheet —
+     the Plan chip's pop is too small for a plan, and the line above the
+     transcript is gone (this branch). Variants A..E below, one per idea.
+     Colors and type are the desk's (desk/src/styles.css, the default
+     theme); code: desk/src/tiles/Composer.tsx (PlanPop), forms/Settings.tsx. -->
+<style>
+:root{--bg:#0e0c09;--panel:#151209;--bar:#1a160e;--sunken:#0b0906;--field:#120f0a;--hover:#241e14;--select:#302617;--line:#332c1c;--text:#eee5d2;--muted:#a89c85;--faint:#8d8168;--accent:#c49148;--primary:#9c6824;--wait:#dca95e;--ok:#9cb886;--bad:#d98a7a;--wash:#1b1f26;--chip:#2d323c;
+--mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#070604;color:var(--text);font:14px/1.45 var(--mono);padding:32px;display:flex;flex-direction:column;gap:44px}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:0;color:var(--accent);font-weight:400}
+p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:100ch}
+.tile{width:760px;background:var(--bg);border:1px solid var(--line);border-radius:10px;position:relative}
+.head{padding:10px 14px;color:var(--muted);font-size:13px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
+.body{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.grow{flex:1}
+/* the composer bar, for context */
+.bar{display:flex;align-items:center;gap:6px;min-height:40px;padding:8px 12px;border-top:1px solid var(--line);background:var(--wash)}
+.ic{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;background:var(--chip);color:var(--text);border:0;border-radius:6px;position:relative;cursor:pointer}
+.ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ic .n{position:absolute;bottom:2px;right:2px;font-size:10px;color:var(--wait)}
+.usage{font-size:11px;color:var(--faint);display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
+.usage b{font-weight:400;color:var(--muted)}
+.send{width:36px;height:36px;border-radius:50%;background:var(--primary);border:0;color:var(--text);display:inline-flex;align-items:center;justify-content:center}
+.send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
+/* plan rows, shared */
+ol,ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+li{display:flex;gap:8px;align-items:baseline}
+.m{flex:none;width:1.1em;text-align:center;color:var(--faint)}
+.completed{color:var(--faint)}
+.in_progress{color:var(--text)}
+.pending{color:var(--muted)}
+.small{font-size:12px;color:var(--faint)}
+.hr{border:0;border-top:1px solid var(--line);margin:2px 0}
+/* A: sheet */
+.sheet{position:absolute;left:0;right:0;bottom:48px;background:var(--panel);border-top:1px solid var(--line);border-radius:10px 10px 0 0;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 -8px 28px rgba(0,0,0,.55)}
+.sheet h3{margin:0;font-size:13px;color:var(--muted);font-weight:400;display:flex;gap:8px;align-items:baseline}
+.bar70{height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+.bar70 i{display:block;height:100%;background:var(--accent);width:40%}
+/* B: two columns */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+/* C: card per step */
+.card{border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.card .top{display:flex;gap:8px;align-items:baseline}
+.card .meta{font-size:12px;color:var(--faint);display:flex;gap:10px;flex-wrap:wrap}
+.card.now{border-color:var(--accent)}
+/* D: timeline */
+.tl li{position:relative;padding-left:18px}
+.tl li::before{content:"";position:absolute;left:5px;top:1.35em;bottom:-.35em;width:1px;background:var(--line)}
+.tl li:last-child::before{display:none}
+.tl .m{position:absolute;left:0;top:0;width:11px;height:11px;border-radius:50%;border:1px solid var(--faint);background:var(--bg)}
+.tl .completed .m{background:var(--ok);border-color:var(--ok)}
+.tl .in_progress .m{border-color:var(--accent);box-shadow:0 0 0 3px rgba(196,145,72,.18)}
+.tag{border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:11px;color:var(--faint)}
+</style>
+</head>
+<body>
+<header>
+<h1>The plan sheet</h1>
+<p class="note">Carl, 2026-12-17: "make the plan sheet much better … let's work through a few mockups here until we get it right." What the desk has today is a 320px pop under the Plan chip (head, list of marks and text) and a plan line above the transcript (gone on this branch). Five variants. The data is the same session in each: a 5-step plan, two done, step 3 running, one ask open, cost $0.31, 47.2k of 262k tokens.</p>
+</header>
+
+<!-- ───────────────────────── A ───────────────────────── -->
+<section>
+<h2>A · A sheet that rises over the composer</h2>
+<p class="note">The plan is not a menu: it gets the width of the tile and a progress bar, and the composer stays visible under it. Click the chip or Esc to shut it.</p>
+<div class="tile">
+  <div class="head"><span>alpha · /w/dun</span><span class="grow"></span><span class="small">47.2k · $0.31</span></div>
+  <div class="body" style="min-height:170px">
+    <div class="completed"><li><span class="m">✓</span><span>Read the ACP session's reset path</span></li></div>
+    <div class="completed"><li><span class="m">✓</span><span>Reproduce the stale meter in the desk</span></li></div>
+    <div class="in_progress"><li><span class="m">→</span><span>Reset usageState in onReset and send a usage_update</span></li></div>
+    <div class="pending"><li><span class="m">○</span><span>Decide what cost means across a clear</span></li></div>
+    <div class="pending"><li><span class="m">○</span><span>File the desk issue</span></li></div>
+  </div>
+  <div class="sheet">
+    <h3><span>Plan · 2 of 5</span><span class="grow"></span><span class="small">step 3 of 5 · running 4m</span></h3>
+    <div class="bar70"><i></i></div>
+    <div class="in_progress"><li><span class="m">→</span><span>Reset usageState in onReset and send a usage_update</span></li></div>
+    <div class="pending"><li><span class="m">○</span><span>Decide what cost means across a clear</span></li></div>
+    <div class="pending"><li><span class="m">○</span><span>File the desk issue</span></li></div>
+    <div class="small">● waiting on you: which cost reading is right?</div>
+  </div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg><span class="n">2/5</span></span>
+    <span class="grow"></span>
+    <span class="usage"><b>47.2k</b><span>$0.31</span></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+</section>
+
+<!-- ───────────────────────── B ───────────────────────── -->
+<section>
+<h2>B · The sheet, done steps folded</h2>
+<p class="note">Same sheet, but a long plan does not scroll past the point of use: what is done collapses to a line ("3 done"), the open steps are all you see. Tapping the line expands. This is what a 20-step plan looks like.</p>
+<div class="tile">
+  <div class="head"><span>alpha · /w/dun</span><span class="grow"></span><span class="small">47.2k · $0.31</span></div>
+  <div class="body" style="min-height:120px">
+    <div class="small">✓ 12 steps done · last: "Wire the flag"</div>
+    <hr class="hr">
+    <div class="in_progress"><li><span class="m">→</span><span>Reset usageState in onReset and send a usage_update</span></li></div>
+    <div class="pending"><li><span class="m">○</span><span>Decide what cost means across a clear</span></li></div>
+    <div class="pending"><li><span class="m">○</span><span>File the desk issue</span></li></div>
+  </div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg><span class="n">12/15</span></span>
+    <span class="grow"></span>
+    <span class="usage"><b>47.2k</b><span>$0.31</span></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+</section>
+
+<!-- ───────────────────────── C ───────────────────────── -->
+<section>
+<h2>C · Cards, for a plan of real work</h2>
+<p class="note">For the plan file's own steps (agent, effort, done when), not ACP's three-state list: each open step a card with what it says, who works it, and when it is done. Wide enough to read; the desk gets these from the plan file, not the protocol, so this is the dun-side plan, not ACP's.</p>
+<div class="tile">
+  <div class="head"><span>alpha · /w/dun</span><span class="grow"></span><span class="small">47.2k · $0.31</span></div>
+  <div class="body">
+    <div class="card completed"><div class="top"><span class="m">✓</span><span>Reproduce the stale meter in the desk</span></div></div>
+    <div class="card now"><div class="top"><span class="m">→</span><span>Reset usageState in onReset and send a usage_update</span></div>
+      <div class="meta"><span>child 1</span><span>effort medium</span><span>done when: <code>go test ./internal/acp</code></span><span>running 4m</span></div></div>
+    <div class="card"><div class="top"><span class="m">○</span><span>Decide what cost means across a clear</span></div>
+      <div class="meta"><span>main</span><span>waiting on you</span></div></div>
+  </div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg><span class="n">2/5</span></span>
+    <span class="grow"></span>
+    <span class="usage"><b>47.2k</b><span>$0.31</span></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+</section>
+
+<!-- ───────────────────────── D ───────────────────────── -->
+<section>
+<h2>D · A timeline, with the plan's own metadata</h2>
+<p class="note">One column, steps in order, a line through them: it reads as a run of work rather than a list, and the tags carry what the step is at — a child, a budget, an ask. Cheap, dense, no cards to align.</p>
+<div class="tile">
+  <div class="head"><span>alpha · /w/dun</span><span class="grow"></span><span class="small">47.2k · $0.31</span></div>
+  <div class="body">
+    <ul class="tl">
+      <li class="completed"><span class="m"></span><span>Read the ACP session's reset path</span></li>
+      <li class="completed"><span class="m"></span><span>Reproduce the stale meter in the desk</span></li>
+      <li class="in_progress"><span class="m"></span><span>Reset usageState in onReset and send a usage_update</span><span class="tag">child 1</span><span class="tag">4m</span></li>
+      <li class="pending"><span class="m"></span><span>Decide what cost means across a clear</span><span class="tag">you</span></li>
+      <li class="pending"><span class="m"></span><span>File the desk issue</span></li>
+    </ul>
+  </div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg><span class="n">2/5</span></span>
+    <span class="grow"></span>
+    <span class="usage"><b>47.2k</b><span>$0.31</span></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+</section>
+
+<!-- ───────────────────────── E ───────────────────────── -->
+<section>
+<h2>E · A sheet with the ask and the cost in it</h2>
+<p class="note">The plan sheet as one panel with what the plan costs and what it is waiting for: the two things a person looks at a plan for. The pop today shows a dot and the count; the ask is a card elsewhere on the screen, so you read them in two places.</p>
+<div class="tile">
+  <div class="head"><span>alpha · /w/dun</span><span class="grow"></span><span class="small">47.2k · $0.31</span></div>
+  <div class="body" style="min-height:96px"></div>
+  <div class="sheet">
+    <div style="display:flex;gap:14px;align-items:baseline"><h3 style="margin:0"><span>Plan · 2 of 5</span></h3><span class="grow"></span><span class="small">$0.31 of $2 · 5 rounds</span></div>
+    <div class="bar70"><i style="width:40%"></i></div>
+    <ul>
+      <li class="in_progress"><span class="m">→</span><span>Reset usageState in onReset and send a usage_update</span><span class="tag">child 1</span></li>
+      <li class="pending"><span class="m">○</span><span>Decide what cost means across a clear</span></li>
+      <li class="pending"><span class="m">○</span><span>File the desk issue</span></li>
+    </ul>
+    <hr class="hr">
+    <div class="small" style="color:var(--wait)">● waiting on you · which cost reading is right? <span class="grow"></span><span>Answer →</span></div>
+  </div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg><span class="n">2/5</span></span>
+    <span class="grow"></span>
+    <span class="usage"><b>47.2k</b><span>$0.31</span></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+</section>
+
+<p class="note">What the desk has today, for reference: <span class="small">Plan · 2 of 5 / ✓ read / ✓ edit / → test / ○ docs / ○ commit</span> in a 320px pop, and nothing else — no progress, no owner, no cost, no ask.</p>
+</body>
+</html>

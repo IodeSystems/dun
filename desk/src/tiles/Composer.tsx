@@ -526,29 +526,15 @@ export function planRow(s: Session, count: string): Row {
   return { kind: "sub", label: "Plan", value: count, rows: s.plan.map((p) => ({ kind: "info", label: `${planMark(p.status)} ${p.content}` })) };
 }
 
-/** Context and cost, just before Send: the whole percent, then the tokens
- *  used over the cost in two short lines; compact, the percent alone. */
+/** Context and cost, just before Send: the tokens used over the cost in two
+ *  short lines; compact, the tokens alone. No percentage (Carl 2026-12-17). */
 export function UsageStack({ s, compact }: { s: Session; compact?: boolean }) {
   if (!s.usage) return null;
   const u = usageNums(s.usage);
   return (
-    <span
-      className={"cUsage " + u.level}
-      title={u.title}
-      role="meter"
-      aria-label={u.title}
-      aria-valuemin={0}
-      aria-valuemax={s.usage.size}
-      aria-valuenow={s.usage.used}
-      aria-valuetext={`${u.pct} of the context`}
-    >
-      <span className="cUsagePct">{u.pct}</span>
-      {!compact && (
-        <span className="cUsageNums">
-          <span className="cUsageUsed">{u.used}</span>
-          {u.cost && <span>{u.cost}</span>}
-        </span>
-      )}
+    <span className={"cUsage " + u.level} title={u.title} aria-label={u.title}>
+      <span className="cUsageUsed">{u.used}</span>
+      {!compact && u.cost && <span>{u.cost}</span>}
     </span>
   );
 }

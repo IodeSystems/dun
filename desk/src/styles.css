@@ -446,16 +446,7 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .tmenuHead { padding: 2px var(--sp-2); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
 .tmenuMark { width: 1em; color: var(--accent); }
 /* The plan (tools/PlanLine.tsx): a quiet line like a run of tool calls, no box. */
-.planBlock { flex: none; display: flex; flex-direction: column; font-size: var(--fs-ui); line-height: var(--lh-ui); }
-.planLabel { flex: none; color: var(--muted); }
 .planDone { color: var(--faint); }
-.planHide { flex: none; border: 0; background: transparent; color: var(--faint); padding: 0 var(--sp-1); border-radius: var(--r-2); cursor: pointer; font-size: var(--fs-md); line-height: 1; }
-.planHide:hover { color: var(--text-2); background: var(--hover); }
-.planRows { padding-left: calc(1em + 6px); }
-.planItem { display: flex; gap: 6px; color: var(--text-2); }
-.planItem.pending { color: var(--muted); }
-.planItem.completed { color: var(--faint); }
-.planMark { flex: none; width: 1em; text-align: center; }
 /* The composer: one field, no frame around it; Send sits inside, bottom
    right (a long press attaches files); files dropped on the session attach.
    The field fills the pane's bottom edge (Carl 2026-12-11): no padding

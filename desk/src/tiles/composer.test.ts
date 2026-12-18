@@ -29,19 +29,18 @@ describe("sig3: tokens to three significant digits", () => {
 });
 
 describe("the cost", () => {
-  it("has two decimals, more under a cent, ≈ for an estimate", () => {
+  it("is short: the unit, one or two decimals, ≈ for an estimate", () => {
     expect(shortCost({ amount: 0.3142, currency: "USD", estimate: false })).toBe("$0.31");
-    expect(shortCost({ amount: 12.4, currency: "USD", estimate: false })).toBe("$12.40");
-    expect(shortCost({ amount: 0.0042, currency: "USD", estimate: false })).toBe("$0.0042");
+    expect(shortCost({ amount: 12.4, currency: "USD", estimate: false })).toBe("$12");
+    expect(shortCost({ amount: 0.0042, currency: "USD", estimate: false })).toBe("$0.00");
     expect(shortCost({ amount: 0.31, currency: "USD", estimate: true })).toBe("≈ $0.31");
+    expect(shortCost({ amount: 4.7, currency: "credits", estimate: false })).toBe("5 credits");
   });
-  it("comes with the whole percent and the tokens used", () => {
+  it("comes with the tokens used, and no percent", () => {
     const u = usageNums({ used: 47_234, size: 262_144, cost: { amount: 0.31, currency: "USD", estimate: false } });
-    expect(u).toMatchObject({ pct: "18%", used: "47.2k", cost: "$0.31", level: "ok" });
-    expect(u.title).toBe("Context 47.2k of 262k (18%) · $0.31 this session");
-    expect(usageNums({ used: 199_000, size: 200_000 }).pct).toBe("100%");
+    expect(u).toMatchObject({ used: "47.2k", cost: "$0.31", level: "ok" });
+    expect(u.title).toBe("Context 47.2k of 262k · $0.31 this session");
     expect(usageNums({ used: 150_000, size: 200_000 }).level).toBe("warn");
-    expect(usageNums({ used: 5, size: 0 }).pct).toBe("0%");
   });
 });
 
