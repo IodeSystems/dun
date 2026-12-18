@@ -4020,6 +4020,42 @@ says `kind: dun`).
   answer comes, the desk loads the session again (a reattach), and the
   re-asked question shows as any open question does.
 
+### Bridges follow a dun update
+
+Carl (2026-12-18): `dun update` replaced dun and dund moved its engines,
+but the session's `dun acp`, started by the gateway, ran the old build
+until dun-acp restarted; Restart engine leaves the bridge as it is
+(decisions.md "Bridges follow a dun update"). Code:
+`internal/acpgw/bridges.go`.
+
+- **Older.** A dun agent's session process is older when the file it
+  started from (real path, size, mtime, inode) is not its install's as the
+  detection last verified it, or its initialize's version is not the
+  install's. For the managed dun the install is the current version's
+  folder; for any other, its file.
+- **Moved.** The session's process is stopped and a new one started from
+  the install; the session is loaded in it (session/load, so dund's
+  session goes on; a rebuild from the log if the load fails) and pinned
+  to it (its log header). Its desks get `_dunacp/session_restored` ("dun
+  was updated: the session moved to dun v…") and reload it, as after
+  Restart engine.
+- **Never mid-turn.** A session in a turn, one waiting on the person's
+  question too, moves when its turn ends; the question is answered on the
+  bridge that asked it. A session asleep keeps its pin (its next wake is
+  the pin's, "Sessions pinned to their install"). Other agents and
+  agents.json's shared process are not moved.
+- **When.** After every detection (`/agents` and `/updates` see a changed
+  file once it kept still; a desk-started update and the managed dun's
+  install re-detect); every 30 s while a dun session's process runs, which
+  is how a `dun update` in a terminal is seen (dun does not tell the
+  gateway); and `POST /h/<host>/agents/follow {"id"}`, which detects and
+  moves that agent's now, answering with `/agents`.
+- **What the desk shows.** `/agents`' row has `bridges: {older, running,
+  waiting}` while any of its sessions' processes is older. The host
+  window's dun row says "running dun …dev.487; dun …dev.519 is installed ·
+  Restart" (the versions from where they differ); Restart is the follow
+  route. Nothing shows when none is older.
+
 ### The Background section
 
 docs/desk-sections.md "Background" is the design; this is what was built
@@ -6203,9 +6239,12 @@ over a dun the person installed:
   itself. A new version goes beside the old; the current one becomes the
   previous, and older ones are removed. `dun-acp agents rollback dun`
   swaps them back. The gateway notices `managed.json` change on its next
-  `/agents` and serves the new version for new sessions.
-- **Running sessions keep running.** A session's process is the file it
-  started; the previous version's file stays while it is the previous.
+  `/agents` and serves the new version for new sessions; the running ones move to it.
+- **Running sessions move to it.** A session's process is the file it
+  started until the gateway sees the new version; then it is moved, at the
+  end of its turn if it is in one ("Bridges follow a dun update"). The
+  previous version's file stays while it is the previous, for sessions
+  that are only logs.
 
 ### Sessions pinned to their install
 

@@ -229,6 +229,10 @@ type session struct {
 	// running turn.
 	inlineHash, instrHash string
 	reloadAfterTurn       bool
+	// follow: its next process starts from the agent's install as it is
+	// now, not the file it is pinned to, and pins it there: the gateway
+	// moves it to a dun that changed (bridges.go).
+	follow bool
 	// instrPending: the prompt route's instructions go before the next
 	// prompt (its first, and after every reload or rebuild).
 	instrPending bool
@@ -306,6 +310,10 @@ type process struct {
 
 	exe     string // the file it runs
 	version string // its initialize's agentInfo.version
+	// file is exe as it was at the start (rowFile: the real path and its
+	// size, mtime and inode): a detection's file that is not it is a newer
+	// build (bridges.go).
+	file string
 }
 
 func newAgent(name string, cfg AgentConfig, logf func(string, ...any)) *Agent {
@@ -480,6 +488,7 @@ func (a *Agent) spawnExe(cwd, sid string, own bool, exe string) (*process, error
 	cmd := exec.Command(command, args...)
 	cmd.Env = env
 	p.exe = cmd.Path
+	p.file = rowFile(cmd.Path)
 	if own && cwd != "" {
 		if fi, err := os.Stat(cwd); err == nil && fi.IsDir() {
 			cmd.Dir = cwd
@@ -1645,7 +1654,10 @@ func (a *Agent) wake(s *session, why string) {
 		return
 	}
 	s.waking = true
-	exe, err := a.pinExe(s.pin) // pin.go: the file it started on
+	exe, err := "", error(nil) // following: the agent's command (bridges.go)
+	if !s.follow {
+		exe, err = a.pinExe(s.pin) // pin.go: the file it started on
+	}
 	if err != nil {
 		a.wakeFailed(s, err)
 		return
@@ -1667,7 +1679,7 @@ func (a *Agent) wake(s *session, why string) {
 			}
 			return
 		}
-		if err := a.pinCheck(s.pin, p); err != nil {
+		if err := a.pinCheck(s.pin, p); err != nil && !s.follow {
 			if p != a.proc {
 				a.stopProc(p)
 			}
@@ -1727,6 +1739,10 @@ func (a *Agent) wakeRebuild(p *process, s *session, why string) {
 const (
 	msgWokeRebuilt = "Rebuilt from the gateway's log: the agent's process had stopped while idle, and a new one was given the earlier conversation."
 	msgReloadedFor = "The session's servers or instructions changed: "
+	// whyFollow is a wake that moves the session to its agent's new build
+	// (bridges.go); msgFollowed what its desks are told.
+	whyFollow   = "follow"
+	msgFollowed = "dun was updated: the session moved to "
 )
 
 // woke takes the agent's answer to a wake's session/load or session/new.
@@ -1769,12 +1785,16 @@ func (a *Agent) woke(o *outReq, m msg) {
 		}
 		s.context = transcript(s.log)
 		note = msgWokeRebuilt
-		if o.why != "" {
+		if o.why == whyFollow {
+			note = msgFollowed + followedTo(p) + ", and was given the earlier conversation."
+		} else if o.why != "" {
 			note = msgReloadedFor + "the agent was restarted and given the earlier conversation."
 		}
 		if info := infoOf(m["result"]); string(info) != "{}" {
 			s.info = info
 		}
+	} else if o.why == whyFollow {
+		note = msgFollowed + followedTo(p) + "."
 	} else if o.why != "" {
 		note = msgReloadedFor + "the agent reloaded the session with them."
 	}
@@ -1783,6 +1803,13 @@ func (a *Agent) woke(o *outReq, m msg) {
 	s.instrPending = true
 	a.adopt(p, s)
 	repin := s.pin == nil && a.pinOf(p) != nil
+	if s.follow {
+		// Moved to the install as it is now: pinned there (bridges.go).
+		s.follow = false
+		if now := a.pinOf(p); now != nil && (s.pin == nil || *s.pin != *now) {
+			repin = true
+		}
+	}
 	if repin {
 		s.pin = a.pinOf(p) // accepted as the install is now (pin.go)
 	}
@@ -1834,6 +1861,13 @@ func (a *Agent) failPendingErr(s *session, err error) {
 // new process of its own (the old one stopped), or on the shared one.
 // a.mu is held.
 func (a *Agent) reload(s *session) {
+	a.reloadWhy(s, "reload")
+}
+
+// reloadWhy is reload, its desks told why (wake): "reload", or whyFollow
+// for a move to the agent's new build (bridges.go), which s.follow says
+// too, so a reload deferred past a turn keeps it.
+func (a *Agent) reloadWhy(s *session, why string) {
 	if s.waking || s.info == nil || s.restoring != nil {
 		return
 	}
@@ -1845,7 +1879,10 @@ func (a *Agent) reload(s *session) {
 		a.stopProc(p)
 	}
 	s.proc = nil
-	a.wake(s, "reload")
+	if s.follow {
+		why = whyFollow
+	}
+	a.wake(s, why)
 }
 
 // reloadIfChanged reloads every live session whose inline servers or

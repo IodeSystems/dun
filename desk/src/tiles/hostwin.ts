@@ -191,6 +191,28 @@ export interface AgentRow {
   needsModel: boolean; // dun with no model: the model step
 }
 
+/**
+ * Two versions as told apart: each from where they differ, from the start
+ * of the segment before ("…dev.487", "…dev.519"); whole when they differ early.
+ */
+export function versionPair(a: string, b: string): [string, string] {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n++;
+  const sep = (s: string, before: number) => Math.max(s.lastIndexOf(".", before), s.lastIndexOf("-", before));
+  const last = sep(a, n - 1);
+  const cut = last > 0 ? sep(a, last - 1) : -1;
+  if (cut < 0) return [a, b];
+  return ["…" + a.slice(cut + 1), "…" + b.slice(cut + 1)];
+}
+
+/** An agent's line when its sessions run an older dun than the one installed: "running dun …dev.487; dun …dev.519 is installed" ("" none). */
+export function bridgeLine(a: AgentInfo): string {
+  const b = a.bridges;
+  if (!b || b.older <= 0 || !b.running || !a.version) return "";
+  const [run, inst] = versionPair(b.running, a.version);
+  return `running dun ${run}; dun ${inst} is installed`;
+}
+
 /** The window's sections for host h. */
 export interface HostSections {
   running: NavSession[]; // working or waiting: waiting first, then newest

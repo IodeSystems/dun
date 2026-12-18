@@ -77,6 +77,10 @@ type Server struct {
 	det     *detection
 	managed *Managed
 	upd     *gwUpdates // updates.go; nil: off
+	// The bridge watcher (bridges.go): started with detection, stopped by
+	// Close.
+	bridgeOnce, bridgeClose sync.Once
+	bridgeStop              chan struct{}
 	// Trust (trust.go): the host's privileged steps as trust runs; nil:
 	// this host runs as its person's own user, or is not linked.
 	trust        *hosttrust.Service
@@ -128,7 +132,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	s := &Server{Token: token, Logf: logf, cfg: cfg, agents: map[string]*Agent{}, LogDays: DefaultLogDays}
+	s := &Server{Token: token, Logf: logf, cfg: cfg, agents: map[string]*Agent{}, LogDays: DefaultLogDays, bridgeStop: make(chan struct{})}
 	s.hub = newFileHub(s.personRoots, logf) // it watches what the desk may read; writes go through fsWrite
 	s.terms = newTermHub(logf)
 	s.browsers = newBrowserHub(s)
@@ -340,6 +344,9 @@ type AgentInfo struct {
 	NoZDR   string `json:"noZdr,omitempty"`
 	Blessed bool   `json:"blessed,omitempty"`
 	Warn    string `json:"warn,omitempty"`
+	// Bridges: its sessions' processes that run an older build than its
+	// install, being moved to it (bridges.go); nil when none does.
+	Bridges *BridgeStatus `json:"bridges,omitempty"`
 }
 
 // agentsAnswer is /agents' answer.
@@ -445,6 +452,7 @@ func newConnID() string {
 
 // Close stops every agent.
 func (s *Server) Close() {
+	s.bridgeClose.Do(func() { close(s.bridgeStop) })
 	s.tasks.hold() // no task owner starts past the agents' stops
 	for _, a := range s.agentList() {
 		a.Stop()

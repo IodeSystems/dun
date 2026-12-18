@@ -15,6 +15,9 @@ package acpgw
 //	POST /agents/default         {"id": "dun.managed"}: New session's agent
 //	POST /agents/install         {"kind": "dun"}: install the managed dun
 //	                             (signed release); GET /agents follows it
+//	POST /agents/follow          {"id"}: move the agent's sessions whose
+//	                             process is an older build to its install
+//	                             (bridges.go); one in a turn at its end
 
 import (
 	"context"
@@ -132,6 +135,7 @@ func (s *Server) EnableDetection(ctx context.Context, d *Detector, m *Managed) {
 	s.managed = m
 	s.dmu.Unlock()
 	s.RefreshAgents(ctx, false)
+	s.bridgeOnce.Do(func() { go s.watchBridges(s.bridgeStop) }) // bridges.go
 }
 
 // settingsFile is agents-settings.json in the gateway's home: {"default": id}.
@@ -242,6 +246,7 @@ func (s *Server) RefreshAgents(ctx context.Context, retry bool) []Detected {
 		rows = det.rows
 	}
 	s.dmu.Unlock()
+	s.followBridges("") // a dun that changed: its sessions move to it (bridges.go)
 	return rows
 }
 
@@ -444,6 +449,9 @@ func (s *Server) fillDetection(ctx context.Context, ans *agentsAnswer, inst *Ins
 		}
 		info.Label, info.Build, info.Error, info.Setup, info.Docs = r.Label, r.Build, r.Error, r.Setup, r.Docs
 		info.Default = r.ID == def
+		if a := s.agent(r.ID); a != nil {
+			info.Bridges = s.bridgeStatus(a) // bridges.go
+		}
 		out = append(out, info)
 		delete(byID, r.ID)
 	}
@@ -506,6 +514,15 @@ func (s *Server) serveAgentsAction(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+	case "follow":
+		if s.agent(body.ID) == nil {
+			http.Error(w, "no agent "+body.ID, http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		defer cancel()
+		s.detected(ctx)
+		s.followBridges(body.ID)
 	case "install":
 		if body.Kind != "dun" {
 			http.Error(w, `{"kind": "dun"}: dun is what dun-acp installs`, http.StatusBadRequest)

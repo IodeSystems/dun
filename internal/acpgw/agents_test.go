@@ -260,9 +260,10 @@ func loadWith(d *desk, sid, cwd string, meta map[string]any) (got, []got) {
 
 // A host with no agent offers to install dun; the install is the signed
 // release's, checked; the managed dun is served, the default, pinned by
-// its sessions; an update keeps the previous version for the sessions on
-// it and a rollback; one removed is "gone", and the desk may go on with
-// the default.
+// its sessions; an update moves the running sessions to it (bridges.go)
+// and keeps the previous version for the sessions that are only logs, and
+// for a rollback; one removed is "gone", and the desk may go on with the
+// default.
 func TestManagedDun(t *testing.T) {
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	starts := filepath.Join(t.TempDir(), "starts")
@@ -353,8 +354,21 @@ func TestManagedDun(t *testing.T) {
 		t.Fatalf("the pin: %+v", h.Agent)
 	}
 
+	// A second session on it, whose desk leaves: it is only a log when the
+	// update comes.
+	sidOld := d.newSessionIn(cwd)
+	d.promptAll(sidOld, "hello")
+	g.stop()
+	g = newDetGW(t, Config{}, home, uh, filepath.Join(uh, "empty"), m)
+	d = dialAgent(t, g.hs, ManagedDunID)
+	d.init()
+	if r, _ := d.load(sid, cwd); r.Error != nil {
+		t.Fatalf("load: %s", r.Error)
+	}
+
 	// The update timer's update: v0.21.0 beside it; the gateway sees it at
-	// its next /agents; the running session runs on.
+	// its next /agents, and the running session moves to it (bridges.go);
+	// the one that is only a log stays pinned to v0.20.0.
 	rel.publish(t, "v0.21.0", starts, nil)
 	if res, err := m.Install(context.Background(), nil); err != nil || !res.Staged || res.Previous != "v0.20.0" {
 		t.Fatalf("update: %+v %v", res, err)
@@ -363,6 +377,9 @@ func TestManagedDun(t *testing.T) {
 		t.Fatalf("after the update: %+v", md)
 	}
 	d.promptAll(sid, "hello")
+	if h := headerOf(t, home, ManagedDunID, sid); h.Agent.Version != "v0.21.0" {
+		t.Fatalf("the running session's pin after the update: %+v", h.Agent)
+	}
 	sid2 := d.newSessionIn(cwd) // a new one starts on the new version
 	if h := headerOf(t, home, ManagedDunID, sid2); h.Agent.Version != "v0.21.0" {
 		t.Fatalf("a new session's pin: %+v", h.Agent)
@@ -373,18 +390,19 @@ func TestManagedDun(t *testing.T) {
 		t.Fatalf("downgrade: %v", err)
 	}
 
-	// After a restart, the session comes back on the version it started
-	// on, which is kept as the previous one.
+	// After a restart, the session that was only a log comes back on the
+	// version it started on, which is kept as the previous one.
 	g.stop()
 	g = newDetGW(t, Config{}, home, uh, filepath.Join(uh, "empty"), m)
 	d = dialAgent(t, g.hs, ManagedDunID)
 	d.init()
-	if r, _ := d.load(sid, cwd); r.Error != nil {
+	if r, _ := d.load(sidOld, cwd); r.Error != nil {
 		t.Fatalf("load on the previous version: %s", r.Error)
 	}
-	if h := headerOf(t, home, ManagedDunID, sid); h.Agent.Version != "v0.20.0" {
+	if h := headerOf(t, home, ManagedDunID, sidOld); h.Agent.Version != "v0.20.0" {
 		t.Fatalf("pin after the load: %+v", h.Agent)
 	}
+	sid = sidOld
 
 	// v0.22.0 removes v0.20.0: the session's install is gone. The desk is
 	// told, with the default to go on with, and the session is not started

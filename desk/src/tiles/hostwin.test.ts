@@ -9,7 +9,7 @@ import { navModel } from "../nav/model";
 import * as wm from "../wm";
 import type { HostInfo } from "../hosts";
 import type { Logged } from "../recent";
-import { forgetKnown, hostSections, lastKnown, mcpWhere, mcpWords, remember, sessionMeta, shortAge, toFacts, upgradeWorkLine, uptimeText } from "./hostwin";
+import { bridgeLine, forgetKnown, hostSections, lastKnown, mcpWhere, mcpWords, remember, sessionMeta, shortAge, toFacts, upgradeWorkLine, uptimeText, versionPair } from "./hostwin";
 
 const NOW = Date.parse("2026-12-15T15:00:00Z");
 const hr = 3600_000;
@@ -108,5 +108,16 @@ describe("an offline host", () => {
     remember(box, null, 9); // a facts-less look keeps the facts it had
     expect(lastKnown("box")?.at).toBe(9);
     expect(lastKnown("box")?.facts?.mcp[0].id).toBe("bash");
+  });
+});
+
+describe("a dun whose sessions run an older build", () => {
+  it("tells two versions apart from where they differ", () => {
+    expect(versionPair("v0.26.0-rc.2.dev.487", "v0.26.0-rc.2.dev.519")).toEqual(["…dev.487", "…dev.519"]);
+    expect(versionPair("v0.25.0", "v0.26.0")).toEqual(["v0.25.0", "v0.26.0"]);
+  });
+  it("says nothing when none is older", () => {
+    expect(bridgeLine({ name: "dun", running: true, version: "v0.26.0" })).toBe("");
+    expect(bridgeLine({ name: "dun", running: true, version: "v0.26.0", bridges: { older: 2, running: "v0.25.1" } })).toBe("running dun v0.25.1; dun v0.26.0 is installed");
   });
 });

@@ -10425,3 +10425,44 @@ dun-acp's relay (mailboxes, pairing, invites, users) has since taken.
   holds no TOTP secret, and the hand-off docs/relay.md's Phase 2 asks for
   is between dun-acp hosts of a system, which link through dun-acp's
   relay, not dundpeer.
+
+## Bridges follow a dun update (Carl 2026-12-18)
+
+Carl updated dun (`dun update --channel unstable`, to
+v0.26.0-rc.2.dev.519) for a fix to the ACP bridge, and the session stayed
+broken: `dun update` replaced the file and dund moved its engines to the
+new build, but the `dun acp` the gateway had started for the session was
+a process of the old file, and Restart engine restarts the engine only.
+Only restarting dun-acp moved it. A fix looked shipped while the session
+ran old code.
+
+- **The gateway moves its dun sessions' processes to the install.** It
+  compares each process with its agent's install as the detection last
+  verified it: the file's real path, size, mtime and inode (`rowFile`,
+  taken when the process started) and the version its initialize said.
+  An older one's session is reloaded in a new process from the install
+  (session/load: dund's session goes on; the desk is told, "dun was
+  updated: the session moved to dun …") and pinned to it. This reverses
+  "Running sessions keep running" for dun only: a dun bridge is a client
+  of dund, whose engines have already moved, so the old process keeps
+  nothing worth keeping. Another agent's process is its whole agent, and
+  is never moved; agents.json's shared process is not either.
+- **Never a running turn.** A session in a turn, also one whose turn
+  waits on the person's question, moves when the turn ends
+  (`reloadAfterTurn`): the question stays open and answerable on the
+  bridge that asked it. Moving it mid-question would end the desk's turn
+  (the prompt is the old process's), though dund would keep the question.
+- **A session asleep is not touched.** Its log keeps its pin, and its next
+  wake is the pin's (the desk asks, as before): only the gateway's own
+  move re-pins.
+- **When it looks.** After every detection (the desk's `/agents` and
+  `/updates` notice a changed file once it kept still; a desk-started
+  update and the managed dun's install re-detect), every 30 s while a dun
+  session's process runs (`bridgeWatchEvery`), and on the desk's Restart
+  (`POST /agents/follow {"id"}`). **`dun update` does not tell the
+  gateway**: the watcher sees it. dun knows nothing of gateways, and a
+  stat every 30 s is cheaper than an IPC both sides would have to keep.
+- **The desk says it, quietly.** The host window's dun row: "running dun
+  …dev.487; dun …dev.519 is installed · Restart", while any of its
+  sessions' processes is older (`/agents`' `bridges`). Restart is the move
+  now; one in a turn still waits for its end.
