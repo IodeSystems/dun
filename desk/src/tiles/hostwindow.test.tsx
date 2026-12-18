@@ -13,6 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 const NOW = Date.now();
+// An hour ago, but never before today's local midnight: "today's spend" counts
+// these rows, and in the first hour of the day an hour ago is yesterday.
+const RECENT = Math.max(NOW - 3600_000, new Date(NOW).setHours(0, 0, 0, 0));
 let posts: [string, any][] = [];
 let facts: any;
 let updates: any = null;
@@ -55,7 +58,7 @@ const box = {
     { name: "dun.old", running: false, kind: "dun", label: "dun v0.18.2 · /usr/local/bin", hidden: true },
   ],
 };
-const row = (id: string, p: any) => ({ host: "box", agent: "dun.managed", sessionId: id, cwd: `/w/${id}`, updated: new Date(NOW - 3600_000).toISOString(), size: 1, live: false, ...p });
+const row = (id: string, p: any) => ({ host: "box", agent: "dun.managed", sessionId: id, cwd: `/w/${id}`, updated: new Date(RECENT).toISOString(), size: 1, live: false, ...p });
 
 let el: HTMLDivElement;
 let root: Root;
