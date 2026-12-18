@@ -324,7 +324,7 @@ func TestStart_AddedServerStartsInTheBackground(t *testing.T) {
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Waits: Waits{ServerGrace: 200 * time.Millisecond},
 		Servers: []mcpserver.Server{{
-			ID: "slow", Command: "sh", Timeout: 2, Autostart: true,
+			ID: "slow", Command: "sh", Timeout: 5, Autostart: true,
 			Args: []string{"-c", "sleep 30"}, // never speaks MCP
 		}},
 		OnServerStarted: func(id string, err error) {
@@ -337,8 +337,13 @@ func TestStart_AddedServerStartsInTheBackground(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	if d := time.Since(t0); d > time.Second {
-		t.Fatalf("Start waited %s for an added server", d)
+	// Start returned before the server's own timeout ended it: had Start
+	// waited for the server, its failure would be reported already. (A wall
+	// clock bound here failed on a loaded runner: 1.04s against 1s.)
+	select {
+	case err := <-reported:
+		t.Fatalf("Start waited %s for an added server (reported: %v)", time.Since(t0), err)
+	default:
 	}
 	select {
 	case err := <-reported:
