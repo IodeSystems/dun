@@ -158,7 +158,7 @@ const (
 		"or send it back (`[ ]` with `reason:`). While sub-agents work, end your turn: their reports wake you. " +
 		"When every step is closed, verify the goal."
 	systemChild = "You are a dun sub-agent: you work one step of another agent's plan. Be terse in thinking and in " +
-		"messages: no restating, no filler. Do only that step. End your turn with your report against its done when: " +
+		"messages: no restating, no filler. Do only that step: work you find beyond it goes in your report as proposed steps, not into your step. End your turn with your report against its done when: " +
 		"what you did and how you checked it. To ask your parent, run `dunctl ask \"<question>\"` and end your turn."
 	// The recap clause (i_1m99g3s3m9qw91121yv5f0, improvement 1, approved
 	// 2026-12-07): a session that never got a [session] note did not know
