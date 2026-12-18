@@ -126,6 +126,15 @@ func TestDiscuss_AnswerEndsIt(t *testing.T) {
 		st, _, _, _ := sa.snapshot()
 		return st == agentDismissed && len(notices(h)) == 1
 	})
+	gone := sa.goneCh()
+	testwait.Until(t, "its dismissal's end", 0, func() bool {
+		select {
+		case <-gone:
+			return true
+		default:
+			return false
+		}
+	})
 	if n := notices(h)[0]; !strings.Contains(n, "discussion of your step 1") || !strings.Contains(n, "report:") {
 		t.Fatalf("the report: %q", n)
 	}

@@ -92,6 +92,9 @@ type subAgent struct {
 	// next settle reports to the parent and dismisses it. Under mu.
 	discuss    string
 	discussEnd bool
+	// discussGone is closed once an ended discussion is dismissed (its
+	// report sent, quit returned).
+	discussGone chan struct{}
 	// noted: the dispatch is on record (stepSpawn.noted); nil, no wait.
 	noted chan struct{}
 	reply string
@@ -380,8 +383,8 @@ func (s *subAgent) settleReporting(state agentState) {
 		if step, end := s.discussState(); step != "" {
 			if end {
 				s.parent.notifyChildEnded(s.num, s.discussReport(step))
-				done := s.waitCh()
-				go func() { <-done; s.quit() }()
+				done, gone := s.waitCh(), s.goneCh()
+				go func() { <-done; s.quit(); close(gone) }()
 			}
 			return
 		}

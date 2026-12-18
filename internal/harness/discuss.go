@@ -174,7 +174,8 @@ func (h *Harness) endDiscussions(step, what string) {
 	sa.saveState()
 	if stopped {
 		h.notifyChildEnded(sa.num, fmt.Sprintf("agent #%d's discussion of your step %s ended: the person %s It was stopped and reports nothing more.", sa.num, step, what))
-		go sa.quit()
+		gone := sa.goneCh()
+		go func() { sa.quit(); close(gone) }()
 		return
 	}
 	sa.tell("[dun] The person " + what + " The discussion is over. Reply now with your report to your parent, in a few lines: " +
@@ -219,4 +220,14 @@ func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 	h.parent.notifyAndWake(fmt.Sprintf("agent #%d: the person and I revised your proposal, step %s. If you agree, propose the revision as a new item: %s\n"+
 		"Your step %s stays until the person answers it.", sa.num, step, cmd, step))
 	return "Sent to your parent: it proposes the revision as a new item. Tell the person; this item stays until they answer it.", nil
+}
+
+// goneCh is closed once an ended discussion is dismissed.
+func (s *subAgent) goneCh() chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.discussGone == nil {
+		s.discussGone = make(chan struct{})
+	}
+	return s.discussGone
 }
