@@ -182,6 +182,43 @@ func TestConfigEditRestartsIdleEnginesOnce(t *testing.T) {
 	}
 }
 
+// An engine that started after the edit, before the look (the debounce),
+// read the file as it is: it is not restarted again. /login saves the
+// model to config.json and at once restarts the engine on it; the look,
+// debounce later, restarted it a second time, under the person's next
+// command (cmd/dun TestPolyLspSwitchSequenceUnderRealDund's /lsp, lost).
+// One started before the edit still restarts.
+func TestConfigEditSkipsAnEngineStartedOnIt(t *testing.T) {
+	f := newCfg(t)
+	old, _, oldSub := f.session(t, t.TempDir())
+	moved, movedSes, _ := f.session(t, t.TempDir())
+	cfg := filepath.Join(f.home, "config.json")
+	writeFile(t, cfg, `{"model": "b"}`)
+	testwait.Until(t, "the edit seen", 0, f.clk.pending)
+	// Started on the new file: a new session, and a restart of one.
+	fresh, freshSes, _ := f.session(t, t.TempDir())
+	if err := f.svc.RestartEngine(alice, moved); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return spawnsOf(f.sp, moved) == 1 && running(t, f.svc, moved) })
+	f.clk.fire()
+	if r := reloadEv(t, oldSub); !r.Restarted {
+		t.Fatalf("the engine started before the edit: config_reload %+v, want restarted", r)
+	}
+	for _, c := range []struct {
+		id  string
+		ses *session
+		n   int
+	}{{fresh, freshSes, 0}, {moved, movedSes, 1}} {
+		if w, m := cfgState(c.ses); w || m || spawnsOf(f.sp, c.id) != c.n {
+			t.Fatalf("%s, started on the edit, marked again: wait %v moving %v spawns %v", c.id, w, m, f.sp.spawnArgs())
+		}
+	}
+	if spawnsOf(f.sp, old) != 1 {
+		t.Fatalf("spawns %v", f.sp.spawnArgs())
+	}
+}
+
 // A touch, or a rewrite with other spacing and key order, restarts nothing.
 func TestConfigUnchangedParseRestartsNone(t *testing.T) {
 	f := newCfg(t)

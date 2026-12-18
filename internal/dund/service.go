@@ -356,6 +356,7 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 		return "", err
 	}
 	defer release()
+	seen := s.cfgWatch().seen(workspace) // before the spawn: the engine reads it after
 	eng, err := s.spawner.Spawn(workspace, spawnArgs)
 	if err != nil {
 		return "", err
@@ -408,7 +409,7 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 	for _, ev := range n.early {
 		ses.log.Append(ev)
 	}
-	ses.attach(eng, sc)
+	ses.attach(eng, sc, seen)
 	if claimed {
 		ses.claimed = time.Now()
 	}

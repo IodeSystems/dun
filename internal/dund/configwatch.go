@@ -269,8 +269,10 @@ func (w *configWatch) look() {
 	if gWasBad {
 		w.clearBad(sessions, "")
 	}
+	marked := map[*session]bool{}
 	if gChanged && !off {
-		w.mark(sessions, "config changed ("+changedNames(w.home, globalConfigFiles, false)+")")
+		w.mark(sessions, "config changed ("+changedNames(w.home, globalConfigFiles, false)+")", marked,
+			func(c *cfgSeen) bool { return c.global == g })
 	}
 	for _, ws := range wss {
 		d, err := parseFiles(ws, workspaceConfigFiles)
@@ -294,8 +296,9 @@ func (w *configWatch) look() {
 		if wasBad {
 			w.clearBad(inWS, ws)
 		}
-		if changed && !off && !gChanged { // a global change marked them already
-			w.mark(inWS, "config changed ("+changedNames(ws, workspaceConfigFiles, true)+")")
+		if changed && !off {
+			w.mark(inWS, "config changed ("+changedNames(ws, workspaceConfigFiles, true)+")", marked,
+				func(c *cfgSeen) bool { return c.ws == d })
 		}
 	}
 	if off && gChanged {
@@ -343,17 +346,50 @@ func (w *configWatch) clearBad(sessions []*session, ws string) {
 }
 
 // mark marks each running session's engine to restart on the change: at
-// once when it is idle, else when it next is (checkConfig).
-func (w *configWatch) mark(sessions []*session, why string) {
+// once when it is idle, else when it next is (checkConfig). One whose
+// engine started on the files as they are now (current, of what dund read
+// of them just before its spawn: cfgSeen) is left alone: it started after
+// the edit, so it read it. A config write followed at once by a restart
+// (the TUI's /login: it saves the model, then restarts the engine on it)
+// would else restart the engine twice, the second one debounce later, under
+// whatever the person typed meanwhile. marked: the sessions marked in this
+// look, each once.
+func (w *configWatch) mark(sessions []*session, why string, marked map[*session]bool, current func(*cfgSeen) bool) {
 	n := 0
 	for _, ses := range sessions {
-		if ses.host != nil || !ses.loaded() {
+		if ses.host != nil || !ses.loaded() || marked[ses] {
 			continue
 		}
+		ses.actMu.Lock()
+		seen := ses.cfgSeen
+		ses.actMu.Unlock()
+		if seen != nil && current(seen) {
+			continue
+		}
+		marked[ses] = true
 		n++
 		ses.configChanged(why)
 	}
-	log.Printf("dund: %s: %d engine(s) restart when idle", why, n)
+	if n > 0 {
+		log.Printf("dund: %s: %d engine(s) restart when idle", why, n)
+	}
+}
+
+// cfgSeen is the parse of the config files an engine starts on, read by
+// dund just before it is spawned (the engine reads them after, so it has
+// this or newer): global, the files in dund's home; ws, its workspace's.
+// "" for a file set that did not parse.
+type cfgSeen struct{ global, ws string }
+
+// seen is the parse of the files an engine starting now in ws reads, or
+// nil with no watch (every change then marks it).
+func (w *configWatch) seen(ws string) *cfgSeen {
+	if w == nil {
+		return nil
+	}
+	g, _ := parseFiles(w.home, globalConfigFiles)
+	d, _ := parseFiles(filepath.Clean(ws), workspaceConfigFiles)
+	return &cfgSeen{global: g, ws: d}
 }
 
 // sessionsIn are the sessions working in ws.
