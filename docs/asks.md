@@ -193,3 +193,60 @@ each does now:
   end ends the calls left running.
 - An agent that is not dun asks in its own interface: the window says so
   and offers Stop turn.
+
+**Answering from the chat, and the queue's lag (2026-12-18).** Carl:
+"When viewing Waiting on you, and you respond in the agent chat, the
+Waiting on you takes a while to update." What held it, measured:
+
+- A message in the owner's chat while its `dunctl ask` was open was
+  queued as a mid-turn message (`Harness.Say`) for the turn's next tool
+  result, and the open question is what held that result back: the
+  message, the turn and the item waited until the ask's `--timeout`, or a
+  week (`ctl.AskWait`). Measured with the engine's ask and a message
+  sent while it waits (cmd/dun `TestEngineAsk_ChatReplyAnswers`): not
+  answered in the test's 10 s before; at once now.
+- An answer from the card: the gateway ends the request at once, but the
+  desk read `/plans` again only after `SENT_SHOW_MS` (2.5 s) or the
+  queue's `LIVE_MS` poll (3 s); the side bar and the overview, with no
+  queue open, after `POLL_MS` (30 s, `FRESH_MS` 20 s dedupe).
+- Reads could overlap (the queue's poll, the answer's read, the side
+  bar's): one begun before the answer that landed after the newer read put
+  the item back until the next poll.
+- The owner's close was not part of it for a live ask: its row leaves
+  `/plans` when its request ends; what the queue waited on was its read.
+
+Now:
+
+- **A message the person sends while the turn waits on their question
+  answers it** (cmd/dun `replyAsk`): their words, as "the person replied
+  in the chat: …" (`harness.AskReplied`), never split into picks; the
+  engine echoes the message and closes the question (`answered`, by
+  `chat`), so every client sees both, the form is withdrawn and the live
+  ask leaves `/plans`. Both forms go through the engine's ask (the
+  whole-command `dunctl ask` and the socket's), so both take it; a hosted
+  sub-agent's session too. The first message is the answer; the next goes
+  the usual way (the turn runs again). Only the person's question
+  (ask_user's, dunctl ask's): not dun's own (the file-access question), not
+  a form (a key is never typed into a chat), not a command or a message
+  with images. A question asked as text was already answered so by the
+  bridge (internal/acp `submitWith`).
+- **A plan-file ask is not answered by a chat message.** It does not hold
+  the turn, so a message reaches the model at once; the answer recorded on
+  the step (`Answer from you`) is the person's act on the card, and words
+  in the chat may be discussion. Its item leaves when the agent unblocks
+  the step, seen at once by the reads below.
+- **The queue goes on at once** (plans.ts `markAnswered`): an answer from
+  the card, or a question that closes after the person wrote in the
+  owner's chat while it was open, takes the item out of the queue and the
+  side bar's list now; the next item opens. While the step that handed
+  the owner its question is open, the queue says "Answered · <owner> is
+  closing it" (in the bar, or as the item when nothing else waits, with
+  the owner's chat); it is dropped when that step closes, or comes back
+  as an ask step when the owner stopped or ended. A read made after the
+  mark that still lists the ask unmarks it (the answer did not take).
+- **Reads follow the owner's chat** (QueueView `useOwnerEvents`): a turn
+  that starts or ends, a tool call that ends, its question raised or
+  closed, a message the person sends: the host's `/plans` is read again.
+- **One read at a time per host** (`refreshPlans`): a forced read while
+  one runs runs right after it (never skipped, never two at once), so an
+  older read never lands last. Every view reads the one snapshot.

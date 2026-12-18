@@ -610,21 +610,83 @@ let plans: Record<string, Plan[]> = {}; // by host
 let asks: Record<string, PlanAsk[]> = {}; // by host
 let askSteps: Record<string, AskStepItem[]> = {}; // by host: the ask steps whose owner stopped or ended
 let fetched: Record<string, number> = {};
-let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[] };
+// The asks the person answered from this page, by host and id, and when:
+// gone from the queue at once, and kept as "closing" while the step that
+// handed the owner its question is open (closing). Carl 2026-12-18: the
+// queue waited for the next read, and for the owner's turn, to see it.
+let answered: Record<string, { a: PlanAsk; n: number }> = {};
+let marks = 0; // answered's count: n orders them, and a read knows the marks made before it
+// A read under way per host, and whether a forced one came while it ran:
+// one read at a time, so an older one never lands after a newer (it put
+// an answered ask back), and a forced one is never skipped: it runs once
+// the one under way is done.
+let reading: Record<string, Promise<void>> = {};
+let again: Record<string, boolean> = {};
+let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[], answered: [] as PlanAsk[] };
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
 const POLL_MS = 30_000;
 /** How long an answered card shows what was sent before the list is read again. */
 const SENT_SHOW_MS = 2_500;
 
+const keyOf = (a: Pick<PlanAsk, "host" | "id">) => a.host + "\n" + a.id;
+
+/** Whether answered ask a's owner is still closing it: the step that handed the owner its question is open, and not back in the queue as an ask step. */
+function closing(a: PlanAsk, ps: Plan[], steps: AskStepItem[]): boolean {
+  const o = a.owner;
+  if (!o?.parent || !o.parentStep) return false;
+  if (steps.some((s) => s.host === a.host && s.plan === o.parent && s.step === o.parentStep)) return false;
+  const st = ps.find((p) => p.host === a.host && p.session === o.parent)?.steps.find((x) => x.id === o.parentStep);
+  return !!st && st.status !== "done" && st.status !== "dropped";
+}
+
 function emit() {
-  snap = { plans: sortPlans(Object.values(plans).flat()), asks: sortAsks(Object.values(asks).flat()), askSteps: Object.values(askSteps).flat() };
+  const all = sortPlans(Object.values(plans).flat());
+  const steps = Object.values(askSteps).flat();
+  const listed = new Set(Object.values(asks).flat().map(keyOf));
+  const done: PlanAsk[] = [];
+  for (const [k, m] of Object.entries(answered)) {
+    if (listed.has(k) || closing(m.a, all, steps)) done.push(m.a);
+    else delete answered[k];
+  }
+  snap = { plans: all, asks: sortAsks(Object.values(asks).flat()), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n) };
   for (const f of subs) f();
 }
 
-/** Asks host's gateway for its plans and asks (again, once a while old). */
-export async function refreshPlans(host: string, force = false): Promise<void> {
-  if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return;
+/** Marks ask id on host answered from this page: the queue goes on at once, and shows it closing while its owner closes the step. */
+export function markAnswered(host: string, id: string) {
+  const a = (asks[host] ?? []).find((x) => x.id === id);
+  if (!a || answered[keyOf(a)]) return;
+  answered = { ...answered, [keyOf(a)]: { a, n: ++marks } };
+  emit();
+}
+
+/** Asks host's gateway for its plans and asks (again, once a while old; forced, always: after the read under way, when one is). */
+export function refreshPlans(host: string, force = false): Promise<void> {
+  const busy = reading[host];
+  if (busy) {
+    if (force) again[host] = true;
+    return busy;
+  }
+  if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return Promise.resolve();
+  let p: Promise<void> | undefined = undefined;
+  p = (async () => {
+    try {
+      await readPlans(host);
+    } finally {
+      if (reading[host] === p) delete reading[host];
+    }
+    if (again[host]) {
+      delete again[host];
+      await refreshPlans(host, true);
+    }
+  })();
+  reading[host] = p;
+  return p;
+}
+
+async function readPlans(host: string): Promise<void> {
+  const before = marks;
   fetched = { ...fetched, [host]: Date.now() };
   try {
     const r = await gwFetch(hostPath(host, "plans"), { credentials: "same-origin" });
@@ -642,6 +704,8 @@ export async function refreshPlans(host: string, force = false): Promise<void> {
     plans = { ...plans, [host]: (Array.isArray(j?.plans) ? j.plans : []).map((x: unknown) => toPlan(host, x)).filter((x: Plan | undefined): x is Plan => !!x) };
     asks = { ...asks, [host]: (Array.isArray(j?.asks) ? j.asks : []).map((x: unknown) => toAsk(host, x)).filter((x: PlanAsk | undefined): x is PlanAsk => !!x) };
     askSteps = { ...askSteps, [host]: (Array.isArray(j?.askSteps) ? j.askSteps : []).map((x: unknown) => toAskStep(host, x)).filter((x: AskStepItem | undefined): x is AskStepItem => !!x) };
+    // Still open in a read made after it was marked: the answer did not take (an engine that queued the message).
+    for (const a of asks[host]) if ((answered[keyOf(a)]?.n ?? Infinity) <= before) delete answered[keyOf(a)];
     emit();
   } catch {
     /* unreachable: as it was */
@@ -654,7 +718,7 @@ function subscribe(f: () => void) {
 }
 
 /** Every reachable host's plans and asks, read as needed and every POLL_MS while the page shows. */
-export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[] } {
+export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[] } {
   const v = useSyncExternalStore(subscribe, () => snap);
   const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
   useEffect(() => {
@@ -678,7 +742,7 @@ export const onPlans = (f: () => void) => subscribe(f);
 export const plansLoaded = (host: string) => host in asks;
 
 /** What is known now, without reading again (a window that only shows it). */
-export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[] } {
+export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[] } {
   return useSyncExternalStore(subscribe, () => snap);
 }
 
@@ -718,6 +782,7 @@ export async function answerAsk(host: string, body: AnswerBody): Promise<string>
     throw new AnswerError(why || `the host answered ${r.status}`, false);
   }
   const j = await r.json().catch(() => ({}));
+  markAnswered(host, body.id); // the queue goes on now
   // The card says what was sent for a moment; the next read, which no longer has the ask, takes it away.
   setTimeout(() => void refreshPlans(host, true), SENT_SHOW_MS);
   return typeof j?.sent === "string" ? j.sent : "sent";
@@ -769,5 +834,8 @@ export function resetPlansForTest() {
   asks = {};
   askSteps = {};
   fetched = {};
+  answered = {};
+  reading = {};
+  again = {};
   emit();
 }
