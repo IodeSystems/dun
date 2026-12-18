@@ -222,6 +222,30 @@ func TestLive_ScriptedAndDerived(t *testing.T) {
 	}
 }
 
+// A render costs no turns: a derived and a scripted artifact write their
+// file and their history, on load and on a plan change, and tell nobody.
+// A turn is woken by a notice (Wake: TestLive_WatchWakesOnChange shows a
+// watch's change doing exactly that), so telling nothing is the proof.
+func TestLive_RendersStartNoTurn(t *testing.T) {
+	f := newLiveFix(t, "# Plan: x\nartifact: status.md · render: ./status.sh · on: plan change\n\n## 1 [ ] write it\nartifact: notes.md\ndone when: it reads well\n")
+	f.out("./status.sh", "# Status\n")
+	f.l.Load("p")
+	testwait.Until(t, "status.md rendered", 5*time.Second, func() bool { return f.file("status.md") == "# Status\n" })
+	testwait.Until(t, "plan.mmd written", 5*time.Second, func() bool { return strings.Contains(f.file("plan.mmd"), "flowchart TD") })
+	if n := f.notices(); len(n) != 0 {
+		t.Errorf("the load's renders told: %+v", n)
+	}
+	before := f.ran("./status.sh")
+	f.l.Sync("p")
+	testwait.Until(t, "the plan change rendered again", 5*time.Second, func() bool { return f.ran("./status.sh") > before })
+	if n := f.notices(); len(n) != 0 {
+		t.Errorf("the plan change's renders told: %+v", n)
+	}
+	if r, _ := f.l.Runs("p", "plan.mmd"); len(r) == 0 {
+		t.Error("the derived artifact kept no run")
+	}
+}
+
 // A raw artifact: the person's edit is kept as theirs and told to the
 // owner (waking it: the step is open); an edit from an older version is a
 // conflict; the owner's own edit is seen and kept as the owner's.
@@ -290,6 +314,26 @@ func TestLive_BackoffAndPause(t *testing.T) {
 	f.out("broken", "fixed")
 	if it, _ := f.l.Item("p", "a.md"); !it.Paused || it.Fails != 2 {
 		t.Errorf("paused: %+v", it)
+	}
+	// A poke runs an item that is paused and backing off, and its pass
+	// clears the fails: what follows is stopped by the pause alone, not by
+	// the backoff above it.
+	if r := f.poke("a.md"); !r.OK() {
+		t.Errorf("the poke while paused: %+v", r)
+	}
+	if it, _ := f.l.Item("p", "a.md"); it.Fails != 0 {
+		t.Errorf("the poke's pass left the fails: %+v", it)
+	}
+	// While it is paused a plan change renders nothing: the command is not
+	// run and the file as it stands is left alone.
+	if err := os.WriteFile(filepath.Join(f.dir, "a.md"), []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := f.ran("broken")
+	f.l.Sync("p")
+	testwait.Never(t, "a plan change renders a paused artifact", 500*time.Millisecond, func() bool { return f.ran("broken") > before })
+	if b := f.file("a.md"); b != "old\n" {
+		t.Errorf("the paused file: %q", b)
 	}
 	if err := f.l.Pause("p", "a.md", false); err != nil {
 		t.Fatal(err)
