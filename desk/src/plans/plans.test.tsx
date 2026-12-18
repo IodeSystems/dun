@@ -158,9 +158,19 @@ describe("the steps", () => {
     expect(answerBody({ id: "a", kind: "choose" }, {})).toMatch(/Pick an option/);
     expect(answerBody({ id: "a", kind: "choose" }, { choice: "B", note: " also x " })).toEqual({ id: "a", choice: "B", note: "also x" });
     expect(answerBody({ id: "a", kind: "approve" }, { approve: true })).toEqual({ id: "a", approve: true });
-    // Reject, on every kind, its reason optional.
-    expect(answerBody({ id: "a", kind: "approve" }, { reject: true })).toEqual({ id: "a", reject: true });
-    expect(answerBody({ id: "a", kind: "choose" }, { reject: true, note: " too dark " })).toEqual({ id: "a", reject: true, note: "too dark" });
+    // Reject, on every kind, its reason optional: with one the body
+    // carries it; with none there is no note at all — no kind demands one.
+    const rejectKinds = [
+      { id: "a", kind: "choose" as const, options: [{ label: "A" }] },
+      { id: "a", kind: "choose" as const, picks: ["/a.png", "/b.png"] },
+      { id: "a", kind: "approve" as const },
+      { id: "a", kind: "clarify" as const, options: [{ label: "A" }], decides: "requester" },
+      { id: "a", kind: "clarify" as const },
+    ];
+    for (const k of rejectKinds) {
+      expect(answerBody(k, { reject: true, note: " too dark " })).toEqual({ id: "a", reject: true, note: "too dark" });
+      expect(answerBody(k, { reject: true })).toEqual({ id: "a", reject: true });
+    }
     const cl = { id: "a", kind: "clarify" as const, options: [{ label: "A" }, { label: "B" }], decides: "requester" };
     expect(answerBody(cl, { choice: "A" })).toEqual({ id: "a", choice: "A" });
     expect(answerBody(cl, { ask: "Dana" })).toEqual({ id: "a", ask: "Dana" });
@@ -356,6 +366,54 @@ describe("the Asks inbox", () => {
     await act(async () => btn("Reject").click());
     await flush();
     expect(posts[0].body).toEqual({ id: "pa_choose", reject: true });
+  });
+
+  it("every kind rejects with an optional reason: the field on Reject, the body with or without it", async () => {
+    const kinds: [string, object][] = [
+      ["answer", { options: [{ label: "A" }, { label: "B" }] }], // choose, of options
+      ["answer", { picks: ["/w/site/a.png"] }], // choose, of images
+      ["approve", {}],
+      ["clarify", { options: [{ label: "A" }], decides: "requester" }],
+      ["clarify", {}], // a plain question: its own words field is not the reason
+    ];
+    const whyField = () => [...card().querySelectorAll("textarea")].find((t) => /optional/i.test(t.placeholder));
+    for (const [i, [kind, more]] of kinds.entries()) {
+      const id = "pa_r" + i;
+      act(() => root.render(<div />)); // a fresh card: the last one was sent
+      show(askRow(kind, { id, ...more }));
+      expect([...card().querySelectorAll(".plActs button")].map((b) => b.textContent)).toContain("Reject"); // the affordance, on every kind
+      expect(whyField()).toBeUndefined(); // and no reason asked until Reject
+      act(() => btn("Reject").click());
+      expect(whyField()!.placeholder).toMatch(/optional/i); // asked for, and optional
+      typeIn(whyField()!, "not this one");
+      await act(async () => btn("Reject").click());
+      await flush();
+      expect(posts.at(-1)!.body).toEqual({ id, reject: true, note: "not this one" });
+      // The same again with no reason typed: the reason stays optional.
+      act(() => root.render(<div />));
+      show(askRow(kind, { id: id + "b", ...more }));
+      act(() => btn("Reject").click());
+      await act(async () => btn("Reject").click());
+      await flush();
+      expect(posts.at(-1)!.body).toEqual({ id: id + "b", reject: true });
+    }
+  });
+
+  it("an item opened full screen — the overview's rows open it so — rejects with an optional reason too", async () => {
+    const a = askRow("clarify", { id: "pa_full" });
+    listed = { plans: [planRow], asks: [a] };
+    setPlansForTest("hz", listed);
+    act(() => store.openAskFull("hz", "pa_full"));
+    act(() => root.render(<PlansWin view={(store.get().wins[store.PLANS_WIN] as any).view} />));
+    const bar = host.querySelector(".plFullBar")!;
+    const reject = () => [...bar.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Reject")!;
+    act(() => reject().click());
+    const why = bar.querySelector("textarea")!;
+    expect(why.placeholder).toMatch(/optional/i);
+    typeIn(why, "not now");
+    await act(async () => reject().click());
+    await flush();
+    expect(posts.at(-1)!.body).toEqual({ id: "pa_full", reject: true, note: "not now" });
   });
 
   it("answer: your own words only behind Other…", async () => {
