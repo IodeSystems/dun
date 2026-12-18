@@ -9,13 +9,23 @@
 // "Everywhere" scope, searches the whole tree under the window's root
 // (/fs/find, bounded by the gateway). The arrows move the selection, Enter
 // opens it (a folder is entered), Esc ends the search.
+//
+// Git (Carl: "git details for a repo directory (branch, blame, changed
+// files, diff viewer)"): in a repository the bar names the branch, with
+// ↑/↓ for the commits ahead of and behind its upstream as last fetched,
+// and "N changed" opens the files changed against HEAD; a changed entry
+// carries its status letter. A changed file opens on its diff; a file's
+// context menu (right-click, a long press) opens its diff or blame. All of
+// it is read when the folder is (the gateway's git=1, read-only), again on
+// each change the open files hear of.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { browse, find, list, openFile, type DirEntry, type FilesWin } from "../editor/open";
+import { blame, browse, diff, find, listing, openFile, type BlameLine, type DirEntry, type DirGit, type FilesWin } from "../editor/open";
+import { useFileChanges } from "../editor/state";
 import { fileKey } from "../hosts";
 import { focusedOf } from "../phone/model";
 import * as store from "../store";
-import { crumbs, filterEntries, searchTree, sortEntries, treeEntries } from "./files";
+import { blameRuns, branchLine, branchTitle, crumbs, diffRows, filterEntries, gitMarks, gitSignal, searchTree, sortEntries, treeEntries, uncommitted, type GitSignal } from "./files";
 
 const join = (dir: string, name: string) => (dir.endsWith("/") ? dir : dir + "/") + name;
 
@@ -44,6 +54,12 @@ const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isCon
 
 export function FilesTile({ win }: { win: FilesWin }) {
   const [entries, setEntries] = useState<DirEntry[] | null>(null);
+  const [git, setGit] = useState<DirGit | null>(null);
+  // The git views over the listing: the changed files, or one file's diff
+  // or blame (back goes to where it was opened from).
+  const [changes, setChanges] = useState(false);
+  const [gitFile, setGitFile] = useState<{ path: string; mode: "diff" | "blame" } | null>(null);
+  const fileChanges = useFileChanges();
   const [error, setError] = useState("");
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
@@ -59,17 +75,28 @@ export function FilesTile({ win }: { win: FilesWin }) {
   useEffect(() => {
     let live = true;
     setError("");
-    list(win.host, win.path)
-      .then((es) => live && setEntries(sortEntries(es)))
+    listing(win.host, win.path, true)
+      .then((l) => {
+        if (!live) return;
+        setEntries(sortEntries(l.entries));
+        setGit(l.git ?? null);
+      })
       .catch((e) => {
         if (!live) return;
         setEntries([]);
+        setGit(null);
         setError((e as Error).message);
       });
     return () => {
       live = false;
     };
-  }, [win.host, win.path, tick]);
+  }, [win.host, win.path, tick, fileChanges]);
+
+  // Another folder is the listing again.
+  useEffect(() => {
+    setChanges(false);
+    setGitFile(null);
+  }, [win.host, win.path]);
 
   // A folder seen again is read again: files change under it.
   useEffect(() => {
@@ -137,6 +164,15 @@ export function FilesTile({ win }: { win: FilesWin }) {
   }, [win.id]);
 
   const steps = crumbs(win.root, win.path);
+  const marks = useMemo(() => (git ? gitMarks(git) : new Map<string, GitSignal>()), [git]);
+  const changedAt = (path: string) => git?.changed.find((c) => git.root.replace(/\/+$/, "") + "/" + c.path === path);
+  // A file's git view: its diff when it is changed, else its blame.
+  const gitView = (path: string, mode?: "diff" | "blame") => {
+    if (!git) return;
+    setSearch(null);
+    setNaming(false);
+    setGitFile({ path, mode: mode ?? (changedAt(path) ? "diff" : "blame") });
+  };
   const create = () => {
     const n = name.trim().replace(/^\/+/, "");
     if (!n || n.split("/").includes("..")) return;
@@ -186,12 +222,18 @@ export function FilesTile({ win }: { win: FilesWin }) {
     if (naming || e.ctrlKey || e.metaKey || e.altKey) return;
     const inSearch = e.target === searchInput.current;
     if (!inSearch && editable(e.target)) return;
+    if ((gitFile || changes) && !search && e.key !== "Escape") return; // the listing's keys are the listing's
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setSel(Math.max(0, Math.min(count - 1, cur + (e.key === "ArrowDown" ? 1 : -1))));
     } else if (e.key === "Enter" && (inSearch || e.target === pane.current) && count > 0) {
       e.preventDefault();
       choose(cur);
+    } else if (e.key === "Escape" && (gitFile || changes) && !search) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (gitFile) setGitFile(null);
+      else setChanges(false);
     } else if (e.key === "Escape" && search) {
       e.preventDefault();
       e.stopPropagation();
@@ -210,12 +252,40 @@ export function FilesTile({ win }: { win: FilesWin }) {
           {steps.map((c, i) => (
             <span key={c.path}>
               {i > 0 && <span className="sep">/</span>}
-              <button className={i === steps.length - 1 ? "crumb on" : "crumb"} onClick={() => browse(win.id, c.path)} aria-current={i === steps.length - 1 ? "location" : undefined}>
+              <button
+                className={i === steps.length - 1 ? "crumb on" : "crumb"}
+                onClick={() => {
+                  setChanges(false);
+                  setGitFile(null);
+                  browse(win.id, c.path);
+                }}
+                aria-current={i === steps.length - 1 ? "location" : undefined}
+              >
                 {c.name}
               </button>
             </span>
           ))}
         </nav>
+        {git && (
+          <span className="fbranch mono" title={branchTitle(git) + ". A file's context menu (right-click, a long press) shows its diff or blame."}>
+            {branchLine(git)}
+          </span>
+        )}
+        {git && git.changed.length > 0 && (
+          <button
+            className={"fchanged" + (changes ? " on" : "")}
+            aria-pressed={changes}
+            onClick={() => {
+              setGitFile(null);
+              setSearch(null);
+              setChanges((v) => !v);
+            }}
+            title={`The files ${git.root} differs from HEAD in`}
+          >
+            {git.changed.length.toLocaleString()}
+            {git.truncated ? "+" : ""} changed
+          </button>
+        )}
         <span className="grow" />
         <button className="tbtn fSearchBtn" onClick={() => (search ? endSearch() : startSearch())} aria-pressed={!!search} title="Search: filter this folder (/); Tab searches everywhere under it">
           <IconSearch /> Search <kbd>/</kbd>
@@ -279,6 +349,25 @@ export function FilesTile({ win }: { win: FilesWin }) {
           </button>
         </form>
       )}
+      {gitFile ? (
+        <GitFileView host={win.host} path={gitFile.path} mode={gitFile.mode} changed={!!changedAt(gitFile.path)} fileChanges={fileChanges} onMode={(mode) => setGitFile({ ...gitFile, mode })} onBack={() => setGitFile(null)} />
+      ) : changes && git ? (
+        <div className="fileList" role="list" ref={listRef}>
+          {git.changed.map((c) => {
+            const path = git.root.replace(/\/+$/, "") + "/" + c.path;
+            const sig = gitSignal(c.status);
+            return (
+              <button key={c.path} role="listitem" className="frow" onClick={() => gitView(path, "diff")}>
+                <span className={"fgit " + sig.kind} title={sig.title}>
+                  {sig.mark}
+                </span>
+                <span className="fname mono">{c.path}</span>
+              </button>
+            );
+          })}
+          {git.truncated && <p className="muted pad">The first {git.changed.length.toLocaleString()}: more files changed than one listing carries.</p>}
+        </div>
+      ) : (
       <div className="fileList" role="list" id="fileList" ref={listRef}>
         {!search && steps.length > 1 && (
           <button role="listitem" className="frow dir" onClick={() => browse(win.id, steps[steps.length - 2].path)}>
@@ -303,6 +392,11 @@ export function FilesTile({ win }: { win: FilesWin }) {
             role="listitem"
             className={"frow" + (r.dir ? " dir" : "") + (r.name.startsWith(".") ? " hidden" : "") + (search && i === cur ? " on" : "")}
             onClick={() => openRow(r)}
+            onContextMenu={(e) => {
+              if (!git || r.dir) return;
+              e.preventDefault();
+              gitView(r.path);
+            }}
             onMouseMove={() => search && sel !== i && setSel(i)}
           >
             <span className="ficon">{r.dir ? "▸" : ""}</span>
@@ -312,6 +406,11 @@ export function FilesTile({ win }: { win: FilesWin }) {
               {r.entry?.link ? <span className="muted"> ↗</span> : null}
               {r.sub ? <span className="fsub mono"> {r.sub}</span> : null}
             </span>
+            {r.entry && marks.get(r.name) && (
+              <span className={"fgit " + marks.get(r.name)!.kind} title={marks.get(r.name)!.title}>
+                {marks.get(r.name)!.mark}
+              </span>
+            )}
             <span className="fsize muted">{r.dir || !r.entry ? "" : size(r.entry.size)}</span>
           </button>
         ))}
@@ -326,6 +425,81 @@ export function FilesTile({ win }: { win: FilesWin }) {
             <kbd>Tab</kbd>
           </button>
         )}
+      </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One file's diff against HEAD (the working tree's copy the changed side)
+ * or its blame (each line's last commit, author and summary, shown once
+ * per run of lines from the same commit). Back on the left, the file
+ * opened in an editor on the right.
+ */
+function GitFileView(p: { host: string; path: string; mode: "diff" | "blame"; changed: boolean; fileChanges: number; onMode: (m: "diff" | "blame") => void; onBack: () => void }) {
+  const [got, setGot] = useState<{ diff?: string; blame?: BlameLine[]; error?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setGot(null);
+    const read = p.mode === "diff" ? diff(p.host, p.path).then((d) => ({ diff: d })) : blame(p.host, p.path).then((b) => ({ blame: b }));
+    read.then(
+      (g) => live && setGot(g),
+      (e) => live && setGot({ error: String((e as Error).message ?? e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [p.host, p.path, p.mode, p.fileChanges]);
+  const rows = useMemo(() => (got?.diff ? diffRows(got.diff) : []), [got?.diff]);
+  const runs = useMemo(() => (got?.blame ? blameRuns(got.blame) : []), [got?.blame]);
+  const name = p.path.slice(p.path.lastIndexOf("/") + 1);
+  return (
+    <div className="fgitFile">
+      <div className="fgitBar">
+        <button className="tbtn" onClick={p.onBack} aria-label="Back" title="Back (Esc)">
+          ←
+        </button>
+        <span className="fname mono" title={p.path}>
+          {name}
+        </span>
+        <span className="grow" />
+        <button className="tbtn" onClick={() => p.onMode(p.mode === "diff" ? "blame" : "diff")} title={p.mode === "diff" ? "The last change to each line" : "Its changes against HEAD"}>
+          {p.mode === "diff" ? "Blame" : "Diff"}
+        </button>
+        <button className="primary" onClick={() => openFile(p.host, p.path)}>
+          Open
+        </button>
+      </div>
+      <div className="fgitBody mono" role="table" aria-label={p.mode === "diff" ? `${name}: diff against HEAD` : `${name}: blame`}>
+        {got === null && <p className="muted pad">Reading…</p>}
+        {got?.error && <p className="muted pad">{got.error}</p>}
+        {got?.diff !== undefined && !got.diff && <p className="muted pad">{p.changed ? "No change against HEAD now." : "The same as HEAD."}</p>}
+        {got?.diff && rows.length === 0 && <p className="muted pad">{got.diff.trim().split("\n").pop()}</p>}
+        {rows.map((r, i) =>
+          r.kind === "gap" ? (
+            <div key={i} className="drow gap" role="row">
+              <span className="dtext">⋯ {r.text}</span>
+            </div>
+          ) : (
+            <div key={i} className={"drow " + (r.kind === "+" ? "add" : r.kind === "-" ? "del" : "ctx")} role="row">
+              <span className="dno">{r.oldNo ?? ""}</span>
+              <span className="dno">{r.newNo ?? ""}</span>
+              <span className="dmark">{r.kind === " " ? "" : r.kind === "-" ? "−" : "+"}</span>
+              <span className="dtext">{r.text}</span>
+            </div>
+          ),
+        )}
+        {got?.blame && runs.length === 0 && <p className="muted pad">The file is empty.</p>}
+        {runs.map((l) => (
+          <div key={l.line} className={"brow" + (l.first ? " first" : "")} role="row">
+            <span className="bwho" title={l.first ? (uncommitted(l.commit) ? "Not committed yet" : `${l.commit}\n${l.author}: ${l.summary}`) : undefined}>
+              {l.first ? (uncommitted(l.commit) ? "not committed" : `${l.commit.slice(0, 8)} ${l.author} · ${l.summary}`) : ""}
+            </span>
+            <span className="dno">{l.line}</span>
+            <span className="dtext">{l.text}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

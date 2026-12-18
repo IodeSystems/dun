@@ -655,10 +655,13 @@ in Terminals as built, below.
   use it):
   - `GET /fs/roots`; `GET /fs/list?path=` (a directory's entries);
     with `&git=1` also a `git` section when the directory is in a
-    repository: `{branch, root, changed: [{path, status}], truncated?}`,
-    the branch checked out ("" detached) and `git status --porcelain=v2
-    -z` against HEAD (statuses in v1's two letters), untracked files each
-    listed, up to 2,000. Only asked for, as it runs git. The git reads run
+    repository: `{branch, root, dir, upstream?, ahead?, behind?, changed:
+    [{path, status}], truncated?}`, the branch checked out ("" detached),
+    the browsed directory from the repository's top ("" at the top), the
+    upstream with the commits ahead of and behind it from the local refs
+    (as last fetched: a read never fetches), and `git status
+    --porcelain=v2 -z` against HEAD (statuses in v1's two letters),
+    untracked files each listed, up to 2,000. Only asked for, as it runs git. The git reads run
     with fsmonitor off, submodules ignored, every filter driver the
     repository's config names switched off (clean and process emptied),
     no optional locks, no lazy fetch, the gateway's own `GIT_*` variables
@@ -667,7 +670,7 @@ in Terminals as built, below.
     as a tarball or a copied folder, its `.git/config` with it — and a
     read changes nothing;
   - `GET /fs/blame?path=` → `{path, lines: [{line, commit, author,
-    summary}]}`, each line's last change (`git blame --line-porcelain`;
+    summary, text}]}`, each line's last change (`git blame --line-porcelain`;
     a line not committed has the all-zero hash), and `GET /fs/diff?path=`
     → `{path, diff}`, the file's `git diff HEAD` with the working tree's
     copy as the changed side (an untracked file, or any file in a
@@ -796,6 +799,29 @@ time, from `GET /fs/list`:
   folder entered, which ends the search), Esc ends the search. The
   Ctrl/Cmd+P finder is unchanged: it searches every session root of the
   host from anywhere; `/` is this window's own.
+
+**Git** (Carl: "git details for a repo directory (branch, blame,
+changed files, diff viewer)"): a folder inside a repository is listed
+with `git=1`, and outside one nothing of git shows.
+
+- The bar names the branch ("detached" for none), then `↑N` `↓M` for
+  the commits ahead of and behind its upstream as last fetched (the
+  title says so); "N changed" beside it opens the files changed against
+  HEAD in the list's place (it never opens by itself; again, or a crumb,
+  is the listing).
+- A changed entry carries a letter coloured by kind: the change's own
+  (M, A, D, R) amber when the working tree has it, green when it is all
+  staged; `?` untracked, `!` a merge conflict; a folder a dot coloured as
+  the most pressing change under it. The title says it in words.
+- A file from the changed list opens on its diff against HEAD (the tool
+  calls' diff rows); a file's context menu (right-click, a long press on
+  the phone) opens its diff when it is changed, else its blame: each
+  line with its last commit, author and summary, said once per run of
+  lines from one commit. Diff / Blame switches between them, Open (right)
+  opens the file in an editor, ← or Esc goes back.
+- The folder and its git state are read again when the page is shown,
+  on ↻, and on each change the open files hear of (a save, an agent's
+  write, a change on disk: `editor/state.ts` `noteFileChange`).
 
 Not yet: renaming, moving and deleting files, following the
 agent automatically, and keeping unsaved changes across a reload. Other

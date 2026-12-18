@@ -309,10 +309,19 @@ type dirEntry struct {
 // Changed lists the files the working tree differs from HEAD, with each
 // file's porcelain status against it, untracked files included; paths are
 // relative to Root, slashes for paths. Branch is the branch the repository
-// has checked out, "" when it is detached.
+// has checked out, "" when it is detached. Dir is the browsed directory
+// relative to Root ("" at the top), so the desk can place each change in
+// its own listing without resolving paths itself. Upstream is the branch's
+// upstream as the repository last fetched it ("" for none), with Ahead and
+// Behind its commit counts against it: read from the local refs, never
+// fetched, so they are as fresh as the repository's last fetch.
 type dirGit struct {
 	Branch    string         `json:"branch"`
 	Root      string         `json:"root"`
+	Dir       string         `json:"dir"`
+	Upstream  string         `json:"upstream,omitempty"`
+	Ahead     int            `json:"ahead,omitempty"`
+	Behind    int            `json:"behind,omitempty"`
 	Changed   []dirGitChange `json:"changed"`
 	Truncated bool           `json:"truncated,omitempty"`
 }
@@ -509,6 +518,11 @@ func gitState(dir string) *dirGit {
 	}
 	info := parseStatusV2(out)
 	info.Root = root
+	// dir is resolved (confine) and git's top level is too, so the one is
+	// a path under the other.
+	if rel, err := filepath.Rel(root, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		info.Dir = filepath.ToSlash(rel)
+	}
 	if truncated {
 		info.Truncated = true
 	}
@@ -516,7 +530,9 @@ func gitState(dir string) *dirGit {
 }
 
 // parseStatusV2 reads `git status --porcelain=v2 -z --branch`: "# branch.head
-// NAME" names the branch ("(detached)" is none); "1 XY ... PATH" is a
+// NAME" names the branch ("(detached)" is none), "# branch.upstream U" its
+// upstream and "# branch.ab +A -B" the commits ahead of and behind it
+// (absent when the upstream is gone); "1 XY ... PATH" is a
 // changed entry, "2 XY ... PATH" a rename or copy whose source is the next
 // NUL field, "u XY ... PATH" an unmerged one, "? PATH" untracked. Status is
 // the two-letter code as porcelain v1 prints it (v2's "." is v1's " ",
@@ -534,6 +550,15 @@ func parseStatusV2(out string) *dirGit {
 		case strings.HasPrefix(r, "# branch.head "):
 			if h := strings.TrimPrefix(r, "# branch.head "); h != "(detached)" {
 				info.Branch = h
+			}
+			continue
+		case strings.HasPrefix(r, "# branch.upstream "):
+			info.Upstream = strings.TrimPrefix(r, "# branch.upstream ")
+			continue
+		case strings.HasPrefix(r, "# branch.ab "):
+			var a, b int
+			if _, err := fmt.Sscanf(strings.TrimPrefix(r, "# branch.ab "), "+%d -%d", &a, &b); err == nil {
+				info.Ahead, info.Behind = a, b
 			}
 			continue
 		case strings.HasPrefix(r, "#"):
@@ -571,13 +596,15 @@ func v2Entry(r string, n int) dirGitChange {
 
 // blameLine is one line's last change: the commit that last changed the
 // line (its full hash), the commit's author, and the commit's summary.
-// Line is the line's number in the file, 1-based. A line the working tree
-// has not committed carries git's all-zero hash.
+// Line is the line's number in the file, 1-based, and Text the line as the
+// working tree holds it. A line the working tree has not committed carries
+// git's all-zero hash.
 type blameLine struct {
 	Line    int    `json:"line"`
 	Commit  string `json:"commit"`
 	Author  string `json:"author"`
 	Summary string `json:"summary"`
+	Text    string `json:"text"`
 }
 
 // gitTop is the top level of the repository dir is inside, or errNoRepo.
@@ -619,8 +646,10 @@ func parseBlame(out string) []blameLine {
 		if raw == "" {
 			continue
 		}
+		raw = strings.TrimSuffix(raw, "\r")
 		if strings.HasPrefix(raw, "\t") {
-			continue // the line's own text: the block ends here
+			cur.Text = raw[1:] // the line's own text: the block ends here
+			continue
 		}
 		f := strings.Fields(raw)
 		if len(f) == 0 {

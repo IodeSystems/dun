@@ -90,6 +90,25 @@ describe("a markdown file as it reads", () => {
     root.unmount();
   });
 
+  it("keeps an edit across the switch to raw and back", async () => {
+    // Raw is the buffer's CodeMirror document (EditorTile hides it while
+    // rendered): the switch unmounts the rendered view, and switching back
+    // makes it again from that document.
+    const b = fakeBuffer("# Title\n\n- one\n");
+    const first = await mount(b);
+    const view = first.editor.action((ctx) => ctx.get(editorViewCtx));
+    view.dispatch(view.state.tr.insertText(" edited", view.state.doc.child(0).nodeSize - 1));
+    await vi.waitFor(() => expect(b.dispatched.length).toBe(1));
+    first.root.unmount();
+    expect(b.state.doc.toString()).toBe("# Title edited\n\n- one\n"); // raw: the edit as markdown source
+    const again = await mount(b);
+    expect(again.el.querySelector("h1")?.textContent).toBe("Title edited");
+    expect(again.el.querySelectorAll("li").length).toBe(1);
+    await act(async () => {});
+    expect(b.dispatched.length).toBe(1); // shown, not written again
+    again.root.unmount();
+  });
+
   it("shows a change made elsewhere", async () => {
     const b = fakeBuffer("first\n");
     const { el, root, rerender } = await mount(b);
