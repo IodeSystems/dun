@@ -21,8 +21,9 @@ import (
 // step the new text closes (CloseCheck, on Runner). It knows no writer, so
 // it checks as an agent's edit (an answer is the person's, and refused
 // here); the host still checks the file after the call and keeps or
-// reports what it finds. A host with no Store still runs this: the moves
-// that the text makes are diffed here, not kept.
+// reports what it finds. A host with no Store still runs this, and keeps
+// what the text makes: MountDocs' AfterWrite calls MergeStore, so the plan
+// store holds the edit whether or not an engine is there to apply it.
 type DocValidator struct {
 	// Sidecar is the plan's store (SidecarOf). "" or unreadable: the plan
 	// the old text holds stands for it.
@@ -83,7 +84,70 @@ func MountDocs(root, planFile string) (*structdoc.Docs, error) {
 		Runner:  ShellRunner(root),
 		Guard:   Guard(PlanRoot(real)),
 	})
+	// The host's half after the write: the store holds what the file
+	// holds, so a host with no engine (no watcher, no Service) keeps its
+	// plan current when an agent edits the file by address.
+	docs.AfterWrite(func(p string, _, next []byte) error {
+		if p != real {
+			return nil
+		}
+		return MergeStore(real, string(next))
+	})
 	return docs, nil
+}
+
+// MergeStore merges text, the plan file's new content, into the store
+// SidecarOf names, and writes it: the store holds what the file holds
+// (docs/structure-mcp.md "The plan file"). A host with no engine — no
+// plansvc.Service, no watcher applying the save — has nothing else to keep
+// its plan current, and this is the whole of it: the moves are recorded
+// (reopens, as ApplyText keeps them) and the graph and preamble are the
+// text's, merged into the store by planfile.Merge inside CheckText.
+//
+// The pure ratchet runs again here, on the store as it is now: an edit this
+// host refused never reaches the merge, and a file another writer changed in
+// between is merged as it stands or not at all. Its problems are returned,
+// not swallowed — the file is written by then, and the caller names them in
+// the edit's answer.
+// nil when the file names no store (SidecarOf ""), the plan the text holds
+// standing for one.
+func MergeStore(planFile, text string) error {
+	sidecar := SidecarOf(planFile)
+	if sidecar == "" {
+		return nil
+	}
+	d, ok := ReadFile(sidecar)
+	if !ok {
+		d = Data{} // no store yet: the text is the plan
+	}
+	stored := d.Graph.Clone()
+	once := map[string]int{}
+	for k, v := range d.Reopens {
+		once[k] = len(v)
+	}
+	ck, probs := CheckText(&stored, text, EditOpts{Preamble: d.Preamble,
+		Reopens: func(id string) int { return once[id] }})
+	if len(probs) > 0 {
+		return ProblemsError(probs)
+	}
+	for _, m := range ck.Moves {
+		if m.From != taskgraph.Done || m.To == taskgraph.Done || m.To == taskgraph.Dropped {
+			continue
+		}
+		why := m.Why
+		if why == "" {
+			why = "reopened in the plan file"
+		}
+		if d.Reopens == nil {
+			d.Reopens = map[string][]string{}
+		}
+		d.Reopens[m.ID] = append(d.Reopens[m.ID], why)
+	}
+	// No planfile.Stamp: the revision lives in the file's rev line, which
+	// an edit by address does not write, so stamping the store would make
+	// its rev outrun the text's and refuse the agent's next edit as stale.
+	d.Graph, d.Preamble = *ck.Graph, ck.Preamble
+	return WriteFile(sidecar, d)
 }
 
 // PlanRoot is the root step of the plan at path, read when asked: the

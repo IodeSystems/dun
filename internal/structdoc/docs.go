@@ -37,6 +37,28 @@ type Docs struct {
 	mu         sync.Mutex
 	validators []registered
 	locks      map[string]*sync.Mutex
+	// after, when set, runs after an edit's file is written, with the
+	// file's real path and its bytes before and after. Its error is
+	// named in the edit's answer: the write has happened by then.
+	after func(path string, old, new []byte) error
+}
+
+// AfterWrite sets f, called after every edit that wrote a file, with the
+// file's real path and its bytes before and after; an error f returns is
+// named in the answer ("the file is written, but ..."), the write having
+// already happened. A host's seam for what follows a write: plansvc.MountDocs
+// registers the plan store's merge there, so every host that mounts gets it
+// from one call. structdoc knows no host, so f comes from outside.
+func (d *Docs) AfterWrite(f func(path string, old, new []byte) error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.after = f
+}
+
+func (d *Docs) afterWrite() func(path string, old, new []byte) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.after
 }
 
 // New is the documents under root.
@@ -259,7 +281,13 @@ func (d *Docs) Edit(e EditArgs) (string, error) {
 	if from > to {
 		at = fmt.Sprintf("at line %d", from)
 	}
-	return fmt.Sprintf("%s %s: %s; base %s", what, Address(file, n), at, next.Hash), nil
+	res := fmt.Sprintf("%s %s: %s; base %s", what, Address(file, n), at, next.Hash)
+	if f := d.afterWrite(); f != nil {
+		if err := f(real, doc.Src, out); err != nil {
+			res += "; the file is written, but " + err.Error()
+		}
+	}
+	return res, nil
 }
 
 func (d *Docs) lock(real string) *sync.Mutex {

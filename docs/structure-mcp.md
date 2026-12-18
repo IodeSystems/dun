@@ -130,9 +130,18 @@ a save. Confining it is that issue's work, for every host at once.
 
 What still needs the host runs when the host applies the save, not here: a
 cycle through other plans (Refs), an ask's files, a sub-agent's own-step
-rule. The server writes the file only; the host's watcher (the gateway) or
-its next plan check (dun's engine) applies it, and its contents block
-reports what it refused.
+rule. The gateway's watcher (or dun's engine, on its next plan check)
+applies the save, and the contents block reports what was refused.
+
+A host with no engine keeps its store itself: after the write, `MountDocs`
+calls `plansvc.MergeStore`, which merges the new text into the store
+`SidecarOf` names and writes it, re-running the ratchet on the store as it
+now stands (so a file another writer changed in between is merged as it
+stands, or not at all, and its problems are named in the answer — the file
+is written by then). The store then holds what the file holds, whether or
+not a watcher will ever see it. `TestMCPStructure_PlanMergesStore` is that
+test: the close lands in the file and in the store, and a plan file naming
+no store gets none.
 
 ## Built in
 

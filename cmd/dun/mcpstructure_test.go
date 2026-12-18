@@ -7,6 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // rpcLines is the server's answers to the requests, by id.
@@ -192,6 +196,100 @@ func TestMCPStructure_PlanRootRule(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(plan); string(b) != text {
 		t.Errorf("the edit landed anyway:\n%s", b)
+	}
+}
+
+// A host with no engine — this CLI is one: no plansvc.Service, no watcher —
+// merges the plan file's edit into the store SidecarOf names, so the store
+// holds what the file holds: every step's status, the goal and the preamble
+// match what the file's text parses to. And a plan file in a place that
+// names no store writes none — the file is the plan, and nothing else
+// appears beside it.
+func TestMCPStructure_PlanMergesStore(t *testing.T) {
+	dir := t.TempDir()
+	plan := filepath.Join(dir, "s.plan", "plan.md")
+	if err := os.MkdirAll(filepath.Dir(plan), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	g := &taskgraph.Graph{Goal: "g"}
+	if _, err := planfile.Add(g, "one", "low", nil, "`true` passes", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := planfile.Add(g, "two", "low", []string{"1"}, "`true` passes", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	text := planfile.Markdown(g)
+	if !strings.Contains(text, "## 1 [ ] one") {
+		t.Fatalf("the plan:\n%s", text)
+	}
+	if err := os.WriteFile(plan, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sidecar := plansvc.SidecarOf(plan)
+	if sidecar == "" {
+		t.Fatalf("SidecarOf(%q) names no store", plan)
+	}
+	if _, err := os.Stat(sidecar); err == nil {
+		t.Fatalf("the test starts with a store: %s", sidecar)
+	}
+	root := t.TempDir()
+	got, _ := rpcLines(t, []string{"--root=" + root, "--plan", plan},
+		call(1, "doc_edit", map[string]any{"address": "$DUN_PLAN",
+			"old_text": "## 1 [ ] one",
+			"new_text": "## 1 [x] one\naccount: it passed"}))
+	if out, isErr := toolText(t, got[1]); isErr {
+		t.Fatalf("the edit was refused: %q", out)
+	}
+	// The file holds the edit...
+	b, _ := os.ReadFile(plan)
+	if !strings.Contains(string(b), "## 1 [x] one") {
+		t.Fatalf("the plan:\n%s", b)
+	}
+	// ...and so does the store: every step's status in the store is the one
+	// the file's text parses to.
+	d, ok := plansvc.ReadFile(sidecar)
+	if !ok {
+		t.Fatalf("no store at %s: the host with no engine kept none", sidecar)
+	}
+	want, pre, probs := planfile.ParsePreamble(string(b))
+	if len(probs) > 0 {
+		t.Fatalf("the plan file does not parse: %v", probs)
+	}
+	if d.Graph.Get("1").Status != taskgraph.Done {
+		t.Errorf("step 1 in the store: %q, the file says done", d.Graph.Get("1").Status)
+	}
+	for _, id := range []string{"1", "2"} {
+		if got := d.Graph.Get(id); got == nil || want.Get(id) == nil || got.Status != want.Get(id).Status {
+			t.Errorf("step %s: store %v, file %v", id, got, want.Get(id))
+		}
+	}
+	if d.Graph.Goal != want.Goal || d.Preamble != pre {
+		t.Errorf("the store: goal %q preamble %q, the file %q %q",
+			d.Graph.Goal, d.Preamble, want.Goal, pre)
+	}
+
+	// No store named, no store written: the file is the plan.
+	loose := filepath.Join(t.TempDir(), "loose", "plan.md")
+	if err := os.MkdirAll(filepath.Dir(loose), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(loose, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if s := plansvc.SidecarOf(loose); s != "" {
+		t.Fatalf("SidecarOf(%q) = %q, want none", loose, s)
+	}
+	got, _ = rpcLines(t, []string{"--root=" + root, "--plan", loose},
+		call(1, "doc_edit", map[string]any{"address": "$DUN_PLAN",
+			"old_text": "## 1 [ ] one", "new_text": "## 1 [ ] one, renamed"}))
+	if out, isErr := toolText(t, got[1]); isErr {
+		t.Fatalf("the edit was refused: %q", out)
+	}
+	ents, _ := os.ReadDir(filepath.Dir(loose))
+	for _, e := range ents {
+		if strings.HasSuffix(e.Name(), ".json") {
+			t.Errorf("a store appeared where none is named: %s", e.Name())
+		}
 	}
 }
 
