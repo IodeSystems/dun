@@ -16,34 +16,45 @@
 // comes back with the same id); one whose owner ended is handed to the
 // step's parent with the briefing; a stale ask is reopened with the
 // session whose plan asked it. On a phone it is the same, full screen.
+//
+// Filtered to a chat (of: its session's key; Carl 2026-12-18, a chat's
+// "N waiting on you" and its "open" lines): only that session's items and
+// its sub-agents' (waitqueue.ts inScope), Next and Later walk those, the
+// header names it with "Show all N" and "Back to the chat".
 
 import { useEffect, useRef, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
 import { openFile } from "../editor/open";
-import { folderName, sessionKey } from "../hosts";
+import { folderName, sessionKey, sessionName } from "../hosts";
 import type { Session } from "../session";
 import * as store from "../store";
 import { AllDun } from "./AllDun";
-import { AskCard } from "./AskCard";
+import { AskCard, openAsker } from "./AskCard";
 import { askHead } from "./askcopy";
 import { LIVE_MS } from "./AskFullView";
 import { filePath, markAnswered, refreshPlans, usePlans, type Brief, type PlanAsk, type PlanSession } from "./plans";
 import { usePinned } from "../pinned";
-import { askKey, closingText, handOverText, itemLabel, itemState, nextOf, PIN_SECTION, queueOf, type QueueItem } from "./waitqueue";
+import { askKey, closingText, handOverText, inScope, itemLabel, itemState, nextOf, PIN_SECTION, queueOf, scopeOf, type QueueItem, type Scope } from "./waitqueue";
 
 // The items moved to the end with Later, for this page's life.
 let later: string[] = [];
 export const resetLaterForTest = () => (later = []);
 
-export function QueueView({ at }: { at?: string }) {
+export function QueueView({ at, of }: { at?: string; /** A session's key: only its items and its sub-agents'. */ of?: string }) {
   const hosts = store.useStore((s) => s.hosts);
-  const { asks, askSteps, answered } = usePlans({ hosts });
+  const { plans, asks, askSteps, answered } = usePlans({ hosts });
   const pins = usePinned(PIN_SECTION).map((p) => p.key);
   const [, redraw] = useState(0);
   const [cur, setCur] = useState(at);
   useEffect(() => setCur(at), [at]);
   const place = useRef(0);
-  const q = queueOf(asks, askSteps, later, pins, answered);
+  const scope = of ? scopeOf(of, plans) : undefined;
+  const queue = (l: readonly string[]) => {
+    const all = queueOf(asks, askSteps, l, pins, answered);
+    return scope ? inScope(all, scope) : all;
+  };
+  const all = queueOf(asks, askSteps, later, pins, answered).length;
+  const q = queue(later);
   let i = q.findIndex((it) => it.key === cur);
   if (i < 0) i = Math.min(place.current, q.length - 1); // resolved (or answered here): the next takes its place
   place.current = Math.max(0, i);
@@ -64,21 +75,32 @@ export function QueueView({ at }: { at?: string }) {
     ...(owner ? [{ host: owner.host, skey: sessionKey(owner.host, owner.s.agent, owner.s.sessionId), live: it?.kind === "ask" && it.a.live ? it.a.id : undefined }] : []),
     ...(closing ? [{ host: closing.host, skey: sessionKey(closing.host, closing.agent, closing.sessionId) }] : []),
   ]);
+  const head = scope && <ScopeHead scope={scope} all={all} at={it?.key} />;
   if (!it && closing)
     return (
       <div className="pane plansWin plQueue" aria-label="Waiting on you">
+        {head}
         <Closing key={askKey(closing)} a={closing} />
+      </div>
+    );
+  if (!it && scope && all > 0)
+    return (
+      <div className="pane plansWin plQueue" aria-label="Waiting on you">
+        {head}
+        <p className="plSaid">Nothing of this chat's waits on you.</p>
       </div>
     );
   if (!it) return <div className="pane plansWin" aria-label="Waiting on you"><AllDun /></div>;
   const go = (to: QueueItem | undefined) => setCur(to?.key);
   const onLater = () => {
     later = [...later.filter((k) => k !== it.key), it.key];
-    go(nextOf(queueOf(asks, askSteps, later, pins, answered), it.key));
+    go(nextOf(queue(later), it.key));
     redraw((n) => n + 1);
   };
+  const ownerKey = owner && sessionKey(owner.host, owner.s.agent, owner.s.sessionId);
   return (
     <div className="pane plansWin plQueue" aria-label="Waiting on you">
+      {head}
       <p className="plQBar">
         <button type="button" className="plQLater" onClick={onLater} disabled={q.length < 2} title="Keep it waiting and go on">
           Later
@@ -92,12 +114,42 @@ export function QueueView({ at }: { at?: string }) {
             </span>
           )}
         </span>
+        {owner && ownerKey !== of && (
+          <button type="button" className="linkish plQChat" onClick={() => openChat(owner.host, owner.s)} title="Open the chat that asked">
+            open the chat
+          </button>
+        )}
         <button type="button" className="plQNext" onClick={() => go(nextOf(q, it.key))} disabled={q.length < 2}>
           Next
         </button>
       </p>
       <Item key={it.key} it={it} />
     </div>
+  );
+}
+
+/** Opens an item's chat over the queue: the queue is no longer full screen. */
+function openChat(host: string, s: PlanSession) {
+  store.layout((l) => (l.zoom === store.PLANS_WIN ? { ...l, zoom: null } : l));
+  openAsker(host, s, store.get().phone ? "tab" : "new");
+}
+
+/** The filter's header: "<chat>, and its sub-agents", Show all, and Back to the chat on the right. */
+function ScopeHead({ scope, all, at }: { scope: Scope; all: number; at?: string }) {
+  const s = store.useStore((st) => st.sessions[scope.key]);
+  const name = s ? sessionName(s) : scope.ids[0] || "This chat";
+  return (
+    <p className="plQOf">
+      <span className="plQOfName">{name}, and its sub-agents</span>
+      <button type="button" className="linkish plQAll" onClick={() => store.openPlans({ queue: at ?? "" })}>
+        Show all {all}
+      </button>
+      {s && (
+        <button type="button" className="linkish plQBack" onClick={() => store.backToChat(scope.key)}>
+          Back to the chat
+        </button>
+      )}
+    </p>
   );
 }
 

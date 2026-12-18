@@ -251,6 +251,40 @@ Now:
   one runs runs right after it (never skipped, never two at once), so an
   older read never lands last. Every view reads the one snapshot.
 
+**Where an ask renders: off the chat (Carl 2026-12-18).** "asks and
+proposals CLOUD the originating session, they should render in the asks
+and proposals view and the chat view should have a link to the waiting on
+you proposals that filter for that chat (or their subagents)";
+docs/decisions.md "Asks and proposals render off the chat".
+
+- **In the chat, a line each** (plans/ChatAsks.tsx, tiles/SessionTile.tsx):
+  "Asked you: <question> · open", "Sub-agent 2 proposed: <title> · open",
+  "<folder> asked you: …" for a session its plans spawned. The person's
+  live question is its own log line (the gateway's `_dunacp/form`), so it
+  sits where it was asked, and keeps the answer once given ("· you picked
+  A", "· you answered: …", "· skipped"). A kept ask's or a sub-agent's
+  line is placed where this page first saw it (the log's length then: a
+  replayed log carries no times), and once it no longer waits says
+  "· answered" (answered here) or "· closed"; that memory is the page's.
+  "open" opens the queue at the item, filtered to the chat.
+- **In the window's bar, one link**: "N waiting on you", the session's own
+  items and every sub-agent's below it, hidden at 0 (on the phone at the
+  top of the chat, the header being full). It opens the queue filtered.
+- **The queue filtered** (store `openQueue(key, how, of)`, the Plans
+  view `{ queue, of }`; waitqueue.ts `scopeOf`, `inScope`): the header
+  "<chat>, and its sub-agents · Show all N · Back to the chat"; Next and
+  Later walk the filtered items; "open the chat" (in the bar) opens the
+  item's own chat when it is not the filter's. Nothing left: "Nothing of
+  this chat's waits on you", with Show all. The side bar's list is not
+  filtered: it is every host's.
+- **What stays in the chat**: a tool's permission, a form the turn needs
+  typed into (a key, /login), dun's file-access question
+  (forms/form.ts `isPersonAsk` tells them from the person's question).
+  A question that holds the turn is answered from the queue: its item is
+  the request's form, and the gateway answers the turn.
+- **In a discussion** (the queue's owner chat, an ask in full) the lines
+  show without "open": the view has the item.
+
 **Carl's four points on the ask surface (2026-12-17, aw4
 i_1ma2d6vx02k9x9r6bpbja4).**
 

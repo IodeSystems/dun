@@ -7,8 +7,8 @@
 // to the end for this page's life without closing it. Pure: the view
 // (QueueView.tsx) and the nav's list read it.
 
-import { folderName } from "../hosts";
-import { isProposal, type AskStepItem, type PlanAsk } from "./plans";
+import { folderName, sessionKey } from "../hosts";
+import { isProposal, type AskStepItem, type Plan, type PlanAsk, type PlanSession } from "./plans";
 
 /** The section Waiting on you pins its items in (pinned.ts; docs/desk-sections.md "Every item"). */
 export const PIN_SECTION = "asks";
@@ -111,4 +111,84 @@ function briefText(q: string, b: PlanAsk["brief"]): string {
 /** An answered ask's state while its owner closes the step: "Answered · <owner> is closing it". */
 export function closingText(a: PlanAsk): string {
   return `Answered · ${folderName(a.cwd) || a.name || "its owner"} is closing it`;
+}
+
+/**
+ * A session and its sub-agents, as Waiting on you filters to them (Carl
+ * 2026-12-18: the chat links to its waiting asks, "that filter for that
+ * chat (or their subagents)"): its key, its host, and the ids dund and
+ * the gateway know it by (its own; the dund id of the plan it holds). A
+ * sub-agent is "<id>.<n>", its own "<id>.<n>.<m>" (proto.ChildSession).
+ */
+export interface Scope {
+  key: string;
+  host: string;
+  ids: string[];
+}
+
+/** Session skey's scope: its id, and the dund session of each plan it holds. */
+export function scopeOf(skey: string, plans: Pick<Plan, "host" | "agent" | "sessionId" | "session">[]): Scope {
+  const [host, , ...rest] = skey.split("/");
+  const ids = new Set([rest.join("/")]);
+  for (const p of plans) if (sessionKey(p.host, p.agent, p.sessionId) === skey && p.session) ids.add(p.session);
+  return { key: skey, host, ids: [...ids].filter(Boolean) };
+}
+
+/** The sub-agent path of id under sc ("" itself, "2", "2.1"), undefined when it is not under it. */
+function under(sc: Scope, id: string | undefined): string | undefined {
+  if (!id) return undefined;
+  for (const x of sc.ids) {
+    if (id === x) return "";
+    if (id.startsWith(x + ".")) return id.slice(x.length + 1);
+  }
+  return undefined;
+}
+
+/** A sub-agent's number from its id or owner ("d7.2", "child 2"): its last number, else the id. */
+const subNum = (id: string) => /(\d+)$/.exec(id)?.[1] ?? id;
+
+const keyOf = (host: string, s: PlanSession) => sessionKey(host, s.agent, s.sessionId);
+
+/**
+ * Who of sc's an item is: "" the session itself, "sub 2" its sub-agent 2
+ * (any depth: "sub 2.1"), "spawned <folder>" a session one of its plans
+ * spawned; undefined for an item of someone else's.
+ */
+export function whoIn(it: QueueItem, sc: Scope): string | undefined {
+  if (it.kind === "step") {
+    const s = it.s;
+    if (s.host !== sc.host) return undefined;
+    const o = s.ownerSession ? (keyOf(s.host, s.ownerSession) === sc.key ? "" : under(sc, s.ownerSession.sessionId)) : undefined;
+    const by = o ?? under(sc, s.owner);
+    if (by !== undefined) return by ? "sub " + by : "";
+    // The step is the parent's: an ask step of this session's, owned by a sub-agent.
+    return keyOf(s.host, s.parent) === sc.key || under(sc, s.parent.sessionId) !== undefined ? "sub " + subNum(s.owner) : undefined;
+  }
+  const a = it.a;
+  if (a.host !== sc.host) return undefined;
+  if (keyOf(a.host, a) === sc.key) return "";
+  const by = under(sc, a.sessionId) ?? under(sc, a.session);
+  if (by !== undefined) return by ? "sub " + by : "";
+  if (under(sc, a.owner?.parent) !== undefined) return "sub " + subNum(a.owner?.session || a.sessionId);
+  if ((a.origin && keyOf(a.host, a.origin) === sc.key) || under(sc, a.spawnedBy) !== undefined) return "spawned " + (folderName(a.cwd) || a.name || a.session);
+  return undefined;
+}
+
+/** The items of sc's session and its sub-agents (and the sessions its plans spawned), in q's order. */
+export const inScope = (q: QueueItem[], sc: Scope) => q.filter((it) => whoIn(it, sc) !== undefined);
+
+/** "Sub-agent 2", or a spawned session's folder; "" the session itself. */
+export function whoWords(who: string): string {
+  if (who.startsWith("sub ")) return "Sub-agent " + who.slice(4);
+  if (who.startsWith("spawned ")) return who.slice(8);
+  return "";
+}
+
+/** The line a chat shows for an item it made or its sub-agents made: "Asked you: …", "Sub-agent 2 proposed: …". */
+export function chatLine(it: QueueItem, who: string): string {
+  const w = whoWords(who);
+  const prop = it.kind === "ask" && isProposal(it.a);
+  const verb = prop ? "proposed" : "asked you";
+  const what = it.kind === "step" ? it.s.title || it.s.question : prop ? it.a.question || it.a.use || it.a.artifacts?.[0]?.label || "" : it.a.question || it.a.stepTitle;
+  return `${w ? w + " " + verb : verb[0].toUpperCase() + verb.slice(1)}: ${what.split("\n")[0]}`;
 }

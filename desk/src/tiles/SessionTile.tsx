@@ -1,7 +1,7 @@
 import { sessionName } from "../hosts";
 import * as history from "./history";
 import { composerKeys } from "./composerkeys";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { attach, type Attachment } from "../attach";
 import { useBrowserRow } from "../browser/BrowserChip";
 import { CBar, type Placed } from "./CBar";
@@ -16,7 +16,7 @@ import { itemImages, markdownImages, sessionImages } from "../images/set";
 import { RefStrip } from "../refs/RefStrip";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { caretOnClick } from "./clickfocus";
-import { cfgReloadStatus, phasesStatus, queuedItem, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
+import { askTitle, cfgReloadStatus, phasesStatus, queuedItem, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
 import { ToolCard } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { Think } from "../tools/Think";
@@ -40,11 +40,12 @@ import { openMCP } from "../mcp/MCPPanel";
 import type { Session } from "../session";
 import "../agents/agents.css";
 import { StopAsk, useStopPress } from "./StopAsk";
-import { OriginAsks } from "../plans/PlansWin";
 import { MakerLink } from "../tools/maker";
 import { subParent } from "../nav/tree";
 import { AskCard } from "../plans/AskCard";
-import { asksFrom, asksOfSession, liveAskOf, usePlans } from "../plans/plans";
+import { liveAskOf } from "../plans/plans";
+import { AskLine, openLiveQuestion, openWaiting, useChatAsks, WaitingLink, type ChatAskLine } from "../plans/ChatAsks";
+import { isPersonAsk } from "../forms/form";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** The Send now keys' name: ⌘↵ on a Mac, Ctrl+↵ elsewhere. */
@@ -52,7 +53,7 @@ const nowKeys = mac ? "⌘↵" : "Ctrl+↵";
 
 /** One item of the log. Memoized: an item is a new object only when it
  *  changes (session.ts), so a streamed chunk renders the last row only. */
-type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean; q?: QRow };
+type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean; q?: QRow; /** The person's question this form line is, open now: its "open" (Waiting on you at it). */ asking?: () => void };
 /** A queued message's row (queue.ts): its state and what can be done to it. */
 type QRow = { state: Queued["state"]; now?: () => void; remove?: () => void };
 const Row = memo(function Row(p: RowProps) {
@@ -66,7 +67,7 @@ const Row = memo(function Row(p: RowProps) {
 /** One log row as a session draws it, for another log of a session's items (agents/ChildTile.tsx). */
 export const LogRow = Row;
 
-function RowBody({ it, t, cwd, host, at, skey, live, active, q }: RowProps) {
+function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking }: RowProps) {
   switch (it.kind) {
     case "user":
       if (it.instr)
@@ -138,6 +139,10 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q }: RowProps) {
     case "note":
       return <div className="msg note">{it.text}</div>;
     case "form": // asked, and how it was answered (never a secret's value): one line
+      // The person's question (ask_user, dunctl ask) is in Waiting on you,
+      // not here: one line where it was asked, "open" while it waits, then
+      // what they answered (docs/asks.md "Where an ask renders").
+      if (isPersonAsk(it.schema)) return <AskLine text={"Asked you: " + firstLine(it.message)} outcome={it.outcome && answeredText(it.outcome, it.schema)} onOpen={asking} />;
       if (!it.outcome) return null; // open: the question itself is below
       return (
         <div className="msg formLog">
@@ -163,6 +168,16 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q }: RowProps) {
 function firstLine(t: string): string {
   const l = t.trim().split("\n")[0];
   return l.length > 120 ? l.slice(0, 120) + "…" : l;
+}
+
+/** How a person's question ended, for its line: "you picked A", "you answered: …", "skipped". */
+function answeredText(outcome: string, schema: any): string {
+  if (outcome === "declined" || outcome === "cancelled") return "skipped";
+  if (/^(no longer|not answered|answered$)/.test(outcome)) return outcome;
+  const ans = schema?.properties?.answer;
+  const opts: unknown[] = Array.isArray(ans?.enum) ? ans.enum : Array.isArray(ans?.items?.enum) ? ans.items.enum : [];
+  const picked = outcome.split(", ").every((x) => opts.includes(x));
+  return picked ? "you picked " + outcome : "you answered: " + outcome;
 }
 
 /** The host files a message's ![](…) already shows, so its previews do not repeat them. */
@@ -202,10 +217,9 @@ const kept = new Map<string, Kept>();
  */
 export function SessionTile({ skey, discussion, bare }: { skey: string; discussion?: boolean; bare?: boolean }) {
   const s = store.useStore((st) => st.sessions[skey]);
-  const hosts = store.useStore((st) => st.hosts);
-  const allAsks = usePlans({ hosts }).asks;
-  const originAsks = asksFrom(allAsks, skey); // the asks of the plans this session spawned (plans/plans.ts)
-  const ownAsks = asksOfSession(allAsks, skey).filter((a) => !a.live); // this session's own, as cards in its chat (its live one is s.ask)
+  // Its kept asks and proposals, and its sub-agents' items: a line each
+  // where it was made; the cards are in Waiting on you (plans/ChatAsks.tsx).
+  const askLines = useChatAsks(skey, s?.items.length ?? 0);
   const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
   const [was] = useState(() => kept.get(skey));
   const [text, setText] = useState(() => was?.text ?? drafts.draftText(skey)); // a reload keeps the draft (drafts.ts)
@@ -525,6 +539,12 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
   };
   // A sub-agent's own session ("<parent>.<n>") links back to its parent's, as a tool window does to its maker.
   const subOf = subParent(s.id);
+  // The person's question open now (ask_user, dunctl ask): in Waiting on
+  // you, its line the log's form row for it (the last open one), if any.
+  const personQ = s.ask?.method === "elicitation/create" && isPersonAsk(s.ask.params?.requestedSchema);
+  let liveFormAt = -1;
+  if (personQ) for (let i = s.items.length - 1, x; i >= 0 && liveFormAt < 0; i--) if ((x = s.items[i]).kind === "form" && !x.outcome && isPersonAsk(x.schema)) liveFormAt = i;
+  const openQuestion = () => openLiveQuestion(skey);
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
   return (
@@ -558,6 +578,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
       }}
     >
       {dropping && <div className="dropHint">Drop to attach</div>}
+      {phone && !discussion && <WaitingLink skey={skey} />}
       {subOf && (
         <p className="subOf">
           sub-agent of <MakerLink win={{ host: s.host, agent: s.agent, sessionId: subOf, cwd: s.cwd }} />
@@ -626,13 +647,17 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
               </button>
             </div>
           )}
+          {/* The open request: a tool's permission and a form the turn
+              needs typed into stay here; the person's question is a line
+              of the log (its form row), or this one when the log has none. */}
           {s.ask &&
-            (s.ask.method === "elicitation/create" ? (
+            (personQ ? (
+              liveFormAt < 0 && <AskLine text={"Asked you: " + firstLine(askTitle(s.ask))} onOpen={discussion ? undefined : () => openLiveQuestion(skey)} />
+            ) : s.ask.method === "elicitation/create" ? (
               <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${sessionName(s)} (${s.agent} @ ${s.host})`} />
             ) : (
               <AskCard key={s.ask.rid} a={liveAskOf(s, s.ask)} ask={s.ask} chat />
             ))}
-          {!discussion && ownAsks.map((a) => <AskCard key={a.host + "\n" + a.id} a={a} chat />)}
           {(() => {
             // The turn running now: its blocks are held (tools/hold.ts), no bounce.
             // Rendered newest first: the log is column-reverse.
@@ -641,7 +666,21 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
             const last = s.items.length - 1;
             const row = (at: number) => {
               const it = s.items[at];
-              return <Row key={(it.kind === "user" && it.qid) || at} at={at} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} />;
+              return <Row key={(it.kind === "user" && it.qid) || at} at={at} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} asking={at === liveFormAt && !discussion ? openQuestion : undefined} />;
+            };
+            // Each kept ask's and sub-agent's line before the log row it
+            // came before (rows: [its first item, the row], in order).
+            const withLines = (rows: [number, ReactElement][]) => {
+              const out: ReactElement[] = [];
+              const ls = [...askLines].sort((x, y) => x.anchor - y.anchor);
+              let k = 0;
+              const line = (l: ChatAskLine) => <AskLine key={"ask " + l.key} text={l.text} outcome={l.outcome} onOpen={discussion ? undefined : () => openWaiting(skey, l.key)} />;
+              for (const [at, el] of rows) {
+                for (; k < ls.length && ls[k].anchor <= at; k++) out.push(line(ls[k]));
+                out.push(el);
+              }
+              for (; k < ls.length; k++) out.push(line(ls[k]));
+              return out;
             };
             // What is queued comes last, in queue order, as the person's
             // messages (queue.ts); in the same list as the items, so the
@@ -652,15 +691,15 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
               return <Row key={q.id} at={s.items.length + i} it={it} cwd={s.cwd} host={s.workspace} skey={skey} q={qr} />;
             });
             qrows.reverse();
-            if (view === "expanded" || !grouping.current.g) return [...qrows, ...s.items.slice(from).map((_, i) => row(from + i)).reverse()];
+            if (view === "expanded" || !grouping.current.g) return [...qrows, ...withLines(s.items.slice(from).map((_, i): [number, ReactElement] => [from + i, row(from + i)])).reverse()];
             // A run that begins above the window is drawn whole.
             const bs = grouping.current.g.blocks;
             const askId = s.ask?.method === "session/request_permission" ? s.ask.params?.toolCall?.toolCallId : undefined;
-            const out = [];
+            const out: [number, ReactElement][] = [];
             for (let k = blockAt(bs, from); k < bs.length; k++) {
               const b = bs[k];
               if (b.kind === "item") {
-                out.push(row(b.at));
+                out.push([b.at, row(b.at)]);
                 continue;
               }
               const entries: Entry[] = [];
@@ -672,9 +711,9 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
                 } else if (it.kind === "thought") entries.push({ at: j, thought: it.text, started: it.started, ended: it.ended });
               }
               if (!entries.some((e) => "t" in e)) continue;
-              out.push(<Prof key={b.start} id="tool groups"><ToolRun skey={skey} entries={entries} cwd={s.cwd} host={s.workspace} live={live && k === bs.length - 1} active={b.end > turn} askId={askId} /></Prof>);
+              out.push([b.start, <Prof key={b.start} id="tool groups"><ToolRun skey={skey} entries={entries} cwd={s.cwd} host={s.workspace} live={live && k === bs.length - 1} active={b.end > turn} askId={askId} /></Prof>]);
             }
-            return [...qrows, ...out.reverse()];
+            return [...qrows, ...withLines(out).reverse()];
           })()}
           {(from > 0 || s.hasOlder) && (
             <div ref={top} className="earlier">
@@ -699,7 +738,6 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
         </SessionImages.Provider>
         </ImageScope.Provider>
       </FormHostContext.Provider>
-      {!discussion && <OriginAsks asks={originAsks} />}
       {!bare && (
       <form
         className="composer"

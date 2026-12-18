@@ -32,7 +32,7 @@ export function PlansWin({ view }: { view: store.PlansView }) {
   const { plans, asks } = usePlans(st);
   if (view === "asks" || view === "proposals") return <WaitingList asks={asks} phone={st.phone} only={view === "proposals" ? "proposals" : ""} />;
   if (view === "tasks") return <TasksView plans={plans} asks={asks} />;
-  if ("queue" in view) return <QueueView at={view.queue || undefined} />;
+  if ("queue" in view) return <QueueView at={view.queue || undefined} of={view.of} />;
   if ("ask" in view) return <AskFullView host={view.host} id={view.ask} />;
   const p = plans.find((x) => x.host === view.host && x.session === view.session);
   if (!p) return <div className="pane plansWin muted">This plan is done, or its host has not said yet.</div>;
@@ -225,26 +225,3 @@ export function stepOpens(p: Plan, s: { status: string; owner?: string }): { ope
   };
 }
 
-/** Above an originator's composer: one quiet line when plans it spawned wait on the person; one ask opens full screen, more Waiting on you. */
-export function OriginAsks({ asks }: { asks: PlanAsk[] }) {
-  const phone = store.useStore((s) => s.phone);
-  const count = asks.length;
-  if (count === 0) return null;
-  // On a phone, a card each in the thread (Carl 2026-12-17: tasks and asks
-  // are no tab there): a tap opens its artifact view.
-  if (phone)
-    return (
-      <ul className="plOrigin plOriginCards" aria-label="Asks from your plans">
-        {asks.map((a) => (
-          <AskRow key={a.host + "\n" + a.id} a={a} />
-        ))}
-      </ul>
-    );
-  return (
-    <div className="plOrigin">
-      <button type="button" className="plOriginBtn" onClick={() => (count === 1 ? store.openAskFull(asks[0].host, asks[0].id) : store.openAsks())} title={count === 1 ? "Open it full screen" : "Open Waiting on you"}>
-        <span className="plOriginN">{count}</span> {count === 1 ? "ask" : "asks"} from your plans
-      </button>
-    </div>
-  );
-}

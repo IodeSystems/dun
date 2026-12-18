@@ -16,6 +16,7 @@ import { SideNav } from "../nav/SideNav";
 import { resetFolds } from "../nav/fold";
 import { setFavoritesForTest } from "../nav/favorites";
 import { SessionTile } from "../tiles/SessionTile";
+import { resetChatAsksForTest } from "./ChatAsks";
 import { PlansWin } from "./PlansWin";
 import { ArtifactWin } from "../artifact/ArtifactWin";
 import { quoteBlock } from "./AskFullView";
@@ -200,6 +201,7 @@ beforeEach(() => {
   resetFolds();
   setFavoritesForTest([]);
   resetPlansForTest();
+  resetChatAsksForTest();
   desk();
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -551,15 +553,17 @@ describe("the Asks inbox", () => {
   });
 });
 
-describe("above the composer", () => {
-  it("shows the originator its plans' asks, and no other session", () => {
+describe("in the originator's chat", () => {
+  it("is a line per ask of the plans it spawned, no card and no block above the composer; open opens the queue at it, filtered to this chat", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("text"), askRow("answer", { id: "pa_2" })] });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
-    expect(host.querySelector(".plOrigin")!.textContent).toBe("2 asks from your plans");
-    act(() => host.querySelector<HTMLButtonElement>(".plOriginBtn")!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ kind: "plans", view: "asks" });
+    expect(host.querySelector(".plOrigin, .plAsk")).toBeNull();
+    expect([...host.querySelectorAll(".askLine")].map((l) => l.textContent).sort()).toEqual(["site asked you: Q answer · open", "site asked you: Q text · open"]);
+    const line = [...host.querySelectorAll(".askLine")].find((l) => l.textContent!.includes("Q answer"))!;
+    act(() => line.querySelector<HTMLButtonElement>("button")!.click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ kind: "plans", view: { queue: "hz\npa_2", of: "hz/dun/d0" } });
     act(() => root.render(<SessionTile skey="hz/dun/d9" />));
-    expect(host.querySelector(".plOrigin")).toBeNull();
+    expect(host.querySelector(".askLine")).toBeNull();
   });
 });
 
@@ -652,12 +656,6 @@ describe("an ask full screen", () => {
     expect(host.querySelector(".artChat .composer")).toBeTruthy();
   });
 
-  it("opens from the line above the originator's composer when one ask waits", () => {
-    setPlansForTest("hz", { plans: [planRow], asks: [askRow("text")] });
-    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
-    act(() => host.querySelector<HTMLButtonElement>(".plOriginBtn")!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", ask: "pa_text" } });
-  });
 });
 
 describe("the proposals in Waiting on you", () => {
@@ -925,18 +923,21 @@ describe("on a phone", () => {
     });
   });
 
-  it("the thread shows its plans' asks as cards that open them", () => {
+  it("the thread shows no cards of its plans' asks: a line each, and the link, which opens the phone's queue filtered to it", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("text"), askRow("answer", { id: "pa_2" })] });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
-    const cards = [...host.querySelectorAll<HTMLButtonElement>(".plOriginCards .plRow")];
-    expect(cards).toHaveLength(2);
-    act(() => cards[1].click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", ask: "pa_2" } });
+    expect(host.querySelector(".plOriginCards, .plAsk")).toBeNull();
+    expect(host.querySelectorAll(".askLine")).toHaveLength(2);
+    const link = host.querySelector<HTMLButtonElement>(".waitLink")!;
+    expect(link.textContent).toBe("2 waiting on you");
+    act(() => link.click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "", of: "hz/dun/d0" } });
+    expect(store.get().layout.zoom).not.toBe(store.PLANS_WIN); // the phone's window is the screen
   });
 });
 
 describe("an ask in its session's chat", () => {
-  it("is a card in the chat of the session that asked, and only there; a live one too, once", () => {
+  it("is a line in the chat of the session that asked, not a card, and only there; its live permission is not a line (its card is the chat's own request)", () => {
     setPlansForTest("hz", {
       plans: [planRow],
       asks: [
@@ -945,13 +946,10 @@ describe("an ask in its session's chat", () => {
       ],
     });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
-    const cards = [...host.querySelectorAll(".plAsk")];
-    expect(cards).toHaveLength(1); // the live one is the chat's own request (none open here)
-    expect(cards[0].querySelector(".plQ")!.textContent).toBe("Q answer");
-    // In its own chat there is no Discuss: this is the discussion.
-    expect([...cards[0].querySelectorAll(".plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Send"]);
-    act(() => root.render(<SessionTile skey="hz/dun/d9" />));
     expect(host.querySelector(".plAsk")).toBeNull();
+    expect([...host.querySelectorAll(".askLine")].map((l) => l.textContent)).toEqual(["Asked you: Q answer · open"]);
+    act(() => root.render(<SessionTile skey="hz/dun/d9" />));
+    expect(host.querySelector(".askLine, .plAsk")).toBeNull();
   });
 
   it("answers from the Asks: the same route, and Discuss opens the asking session", async () => {

@@ -1499,8 +1499,8 @@ export function openNewHost(how: wm.How = "new") {
   set((st) => ({ wins: { ...st.wins, [NEWHOST_WIN]: w }, layout: placed(st, NEWHOST_WIN, how) }));
 }
 
-/** What the Plans window shows: Waiting on you ("asks"; "proposals" is it with only the proposals shown), its queue at one item (plans/QueueView.tsx; "" the first), the Tasks (every open plan), or the plan of host's dund session (at one of its steps). */
-export type PlansView = "asks" | "proposals" | "tasks" | { host: string; session: string; step?: string } | { host: string; ask: string } | { queue: string };
+/** What the Plans window shows: Waiting on you ("asks"; "proposals" is it with only the proposals shown), its queue at one item (plans/QueueView.tsx; "" the first; of: only a session's and its sub-agents', by its key), the Tasks (every open plan), or the plan of host's dund session (at one of its steps). */
+export type PlansView = "asks" | "proposals" | "tasks" | { host: string; session: string; step?: string } | { host: string; ask: string } | { queue: string; of?: string };
 
 /** The Plans window's id: one per desk (plans/PlansWin.tsx). */
 export const PLANS_WIN = "plans";
@@ -1584,13 +1584,26 @@ export function openArtifact(host: string, ask: string, n: number, name: string)
 export function queueShows(key: string) {
   const w = state.wins[PLANS_WIN];
   if (w?.kind !== "plans" || typeof w.view !== "object" || !("queue" in w.view) || w.view.queue === key) return;
-  set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: { ...w, view: { queue: key } } } }));
+  const of = w.view.of;
+  set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: { ...w, view: of ? { queue: key, of } : { queue: key } } } }));
 }
 
-/** Waiting on you as a queue, at the item key (plans/waitqueue.ts: host, a new line, the id; "" the first): one at a time, Next and Later; the phone's is the whole screen. */
-export function openQueue(key = "", how: wm.How = "new") {
-  openPlans({ queue: key }, how);
+/**
+ * Waiting on you as a queue, at the item key (plans/waitqueue.ts: host, a
+ * new line, the id; "" the first): one at a time, Next and Later; the
+ * phone's is the whole screen. of: a session's key, to show only its items
+ * and its sub-agents' (a chat's "N waiting on you", its "open" lines).
+ */
+export function openQueue(key = "", how: wm.How = "new", of?: string) {
+  openPlans(of ? { queue: key, of } : { queue: key }, how);
   if (!state.phone) layout((l) => ({ ...wm.focus(l, PLANS_WIN), zoom: PLANS_WIN }));
+}
+
+/** Back from the queue to session key's chat (its "Back to the chat"): the queue is no longer full screen, the session's window comes up. */
+export function backToChat(key: string) {
+  if (!state.sessions[key]) return;
+  if (state.layout.zoom === PLANS_WIN) layout((l) => ({ ...l, zoom: null }));
+  reopenSession(key, state.phone ? "tab" : "new");
 }
 
 /** Waiting on you: the asks and proposals, everything a session cannot finish without the person. */

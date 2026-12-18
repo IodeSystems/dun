@@ -12,6 +12,7 @@ import { ShareDialogs } from "./tiles/Shares";
 import { Finder } from "./editor/Finder";
 import * as editor from "./editor/state";
 import { winSessionKey, winTitle } from "./hosts";
+import { WaitingLink } from "./plans/ChatAsks";
 import { identStyle, useWinIdent, WinIdentIcon } from "./Ident";
 import * as keys from "./keys";
 import { KeysHelp, KeysIntro } from "./keymap/KeysUI";
@@ -320,6 +321,8 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
             +
           </button>
         )}
+        {/* A session's asks and proposals, and its sub-agents', are in Waiting on you: one link to them (plans/ChatAsks.tsx). */}
+        {win?.kind === "session" && !popped[active] && <WaitingLink skey={winSessionKey(win)} />}
         <span className={alone ? "tileBtns shown" : "tileBtns"}>
           {alone ? (
             <button className="tbtn" title="Back into its tile on the desk, and close this window" onClick={popout.popoutBack}>
