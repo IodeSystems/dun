@@ -583,6 +583,9 @@ func TestParseStatusV2(t *testing.T) {
 	if fmt.Sprint(g.Changed) != fmt.Sprint(want) {
 		t.Errorf("changed %v, want %v", g.Changed, want)
 	}
+	if g.Upstream != "origin/feat(x)" || g.Ahead != 1 || g.Behind != 0 {
+		t.Errorf("upstream %q +%d -%d, want origin/feat(x) +1 -0", g.Upstream, g.Ahead, g.Behind)
+	}
 	if d := parseStatusV2("# branch.oid 0123\x00# branch.head (detached)\x00"); d.Branch != "" {
 		t.Errorf("detached HEAD named branch %q", d.Branch)
 	}
@@ -702,6 +705,70 @@ func TestGatewayGitNamesTheBrowsedDirectoriesOwnBranch(t *testing.T) {
 	}
 	if g["root"] != filepath.Join(root, "proj") {
 		t.Errorf("root %v, want %s", g["root"], filepath.Join(root, "proj"))
+	}
+}
+
+// The branch's upstream and the commits ahead of and behind it, from the
+// repository's own refs: a commit pushed to the remote from elsewhere is not
+// seen until the repository fetches it, as the read fetches nothing. The
+// browsed directory is named relative to the repository's top.
+func TestGatewayGitNamesUpstreamAheadBehindFromLocalRefs(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "sub", "f.txt"), []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRepoOn(t, root, "main")
+	gitUpstream(t, root, "main")
+	hs := gitFileServer(t, root)
+	section := func(dir string) map[string]any {
+		t.Helper()
+		c, out := call(t, hs, "GET", "/fs/list"+q(dir)+"&git=1", nil)
+		if c != 200 {
+			t.Fatalf("list: %d %v", c, out)
+		}
+		g, ok := out["git"].(map[string]any)
+		if !ok {
+			t.Fatalf("no git section: %v", out)
+		}
+		return g
+	}
+	g := section(root)
+	if g["upstream"] != "origin/main" || g["ahead"] != nil || g["behind"] != nil || g["dir"] != "" {
+		t.Errorf("even with its upstream: %v", g)
+	}
+	// Two commits here, one there (pushed from another clone): ahead 2,
+	// behind 0 until a fetch, which the read does not do.
+	other := filepath.Join(base, "other")
+	gitIn(t, base, "clone", "-q", "-b", "main", filepath.Join(base, "remote.git"), other)
+	if err := os.WriteFile(filepath.Join(other, "o.txt"), []byte("o\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, other, "add", "o.txt")
+	gitIn(t, other, "commit", "-q", "-m", "theirs")
+	gitIn(t, other, "push", "-q", "origin", "main")
+	for i := range 2 {
+		if err := os.WriteFile(filepath.Join(root, "sub", "f.txt"), []byte(fmt.Sprint(i)+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, root, "commit", "-q", "-am", "mine")
+	}
+	g = section(filepath.Join(root, "sub"))
+	if g["ahead"] != float64(2) || g["behind"] != nil {
+		t.Errorf("before a fetch: ahead %v behind %v, want 2 and none", g["ahead"], g["behind"])
+	}
+	if g["dir"] != "sub" {
+		t.Errorf("dir %v, want sub", g["dir"])
+	}
+	gitIn(t, root, "fetch", "-q")
+	if g = section(root); g["ahead"] != float64(2) || g["behind"] != float64(1) {
+		t.Errorf("after the repository's own fetch: ahead %v behind %v, want 2 and 1", g["ahead"], g["behind"])
 	}
 }
 
@@ -1188,8 +1255,11 @@ func TestGatewayGitBlameNamesCommitAuthorAndSummary(t *testing.T) {
 	if l1["commit"] == "" || l1["commit"] == notCommitted {
 		t.Errorf("line 1 commit = %v, want a real commit", l1["commit"])
 	}
-	if l1["author"] != "Ada Dev" || l1["summary"] != "second" {
-		t.Errorf("line 1 = %v, want Ada Dev / second", l1)
+	if l1["author"] != "Ada Dev" || l1["summary"] != "second" || l1["text"] != "ONE" {
+		t.Errorf("line 1 = %v, want Ada Dev / second / ONE", l1)
+	}
+	if l2["text"] != "TWO" {
+		t.Errorf("line 2 text = %v, want the working tree's TWO", l2["text"])
 	}
 	// The sentinel is the all-zero hash; the summary git prints for an
 	// uncommitted line is its own wording and varies between versions, so

@@ -28,6 +28,20 @@ export function useTick(): number {
 
 export const bump = emit;
 
+// Files written or changed on disk, as the open buffers hear of them (a
+// save, an agent's write, a change from outside): the files window reads
+// its folder and its git state again on each.
+let fileChanges = 0;
+
+export function noteFileChange() {
+  fileChanges++;
+  emit();
+}
+
+export function useFileChanges(): number {
+  return useSyncExternalStore(subscribe, () => fileChanges);
+}
+
 export function finderOpen(): boolean {
   return finder;
 }

@@ -626,6 +626,25 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .fname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fsize { font-size: var(--fs-xs); flex: 0 0 auto; }
 .files .pad { padding: var(--sp-2) var(--sp-3); }
+/* Git in the files window: signals only — the branch line, a letter per
+   changed entry coloured by kind, a file's diff or blame in the list's place. */
+.fbranch { font-size: var(--fs-sm); color: var(--faint); white-space: nowrap; }
+.fchanged { border: 0; padding: 3px var(--sp-1); font-size: var(--fs-sm); color: var(--wait); background: transparent; }
+.fchanged.on { color: var(--text); font-weight: 600; }
+.fgit { flex: 0 0 auto; width: 1.2em; text-align: center; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.fgit.changed { color: var(--wait); }
+.fgit.staged { color: var(--ok); }
+.fgit.new { color: var(--faint); }
+.fgit.conflict { color: var(--bad); }
+.fgitFile { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.fgitBar { display: flex; align-items: center; gap: 6px; padding: 4px var(--sp-2); }
+.fgitBar .fname { color: var(--muted); }
+.fgitBody { flex: 1 1 auto; min-height: 0; overflow: auto; font-size: var(--fs-mono); line-height: var(--lh-mono); background: var(--sunken); }
+.brow { display: grid; grid-template-columns: minmax(0, 28ch) 3.2em minmax(0, 1fr); white-space: pre; }
+.brow.first:not(:first-child) { margin-top: 2px; }
+.brow .bwho { padding: 0 var(--sp-2); color: var(--faint); overflow: hidden; text-overflow: ellipsis; font-family: var(--font-ui); font-size: var(--fs-xs); }
+.brow .dno { padding-right: 6px; text-align: right; color: #646b78; user-select: none; }
+.brow .dtext { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: var(--sp-2); tab-size: 4; }
 
 /* Agent messages as Markdown (markdown/Markdown.tsx): prose at a readable
    measure; code, tables and diagrams take the full width. */

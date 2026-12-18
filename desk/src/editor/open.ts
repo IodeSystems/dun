@@ -104,9 +104,60 @@ export interface DirEntry {
 }
 
 export async function list(host: string, path: string): Promise<DirEntry[]> {
-  const r = await call(host, `list?path=${encodeURIComponent(path)}`);
+  return (await listing(host, path)).entries;
+}
+
+/** One file the working tree differs from HEAD in: its path from the repository's top, porcelain's two letters. */
+export interface GitChange {
+  path: string;
+  status: string;
+}
+
+/**
+ * The git state of a listed directory's repository (/fs/list's git
+ * section): the branch ("" detached), the repository's top, the directory
+ * from it ("" at the top), the upstream with the commits ahead and behind
+ * it as last fetched, and the files changed against HEAD.
+ */
+export interface DirGit {
+  branch: string;
+  root: string;
+  dir: string;
+  upstream?: string;
+  ahead?: number;
+  behind?: number;
+  changed: GitChange[];
+  truncated?: boolean;
+}
+
+/** A directory's entries; with git, its repository's state too (none outside one). */
+export async function listing(host: string, path: string, git = false): Promise<{ entries: DirEntry[]; git?: DirGit }> {
+  const r = await call(host, `list?path=${encodeURIComponent(path)}${git ? "&git=1" : ""}`);
   if (!r.ok) throw await failure(r);
-  return (await r.json()).entries ?? [];
+  const j = await r.json();
+  return { entries: j.entries ?? [], git: j.git ? { ...j.git, dir: j.git.dir ?? "", changed: j.git.changed ?? [] } : undefined };
+}
+
+/** One line's last change: the commit (all zeros: not committed), its author and summary, the line's text. */
+export interface BlameLine {
+  line: number;
+  commit: string;
+  author: string;
+  summary: string;
+  text: string;
+}
+
+export async function blame(host: string, path: string): Promise<BlameLine[]> {
+  const r = await call(host, `blame?path=${encodeURIComponent(path)}`);
+  if (!r.ok) throw await failure(r);
+  return (await r.json()).lines ?? [];
+}
+
+/** The file's unified diff against HEAD, the working tree's copy as the changed side ("" when equal). */
+export async function diff(host: string, path: string): Promise<string> {
+  const r = await call(host, `diff?path=${encodeURIComponent(path)}`);
+  if (!r.ok) throw await failure(r);
+  return (await r.json()).diff ?? "";
 }
 
 // ---- the file API

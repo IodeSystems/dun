@@ -15,7 +15,7 @@ import { fileKey } from "../hosts";
 import * as store from "../store";
 import { incoming, insertedRanges, textOf } from "./merge";
 import { basename, filesURL, readFile, takeLine, writeFile, type FileText } from "./open";
-import { bump, hooks, vimOn, type BufferStatus } from "./state";
+import { bump, hooks, noteFileChange, vimOn, type BufferStatus } from "./state";
 import { gwSocket } from "../net";
 
 // ---- showing what an outside change changed
@@ -163,6 +163,7 @@ export class Buffer {
   async changed(p: { version: string; exists: boolean; content?: string } & Change) {
     if (!this.state) return;
     if (p.exists && p.version === this.version) return; // what the buffer was loaded or saved from
+    noteFileChange();
     if (!p.exists) {
       if (!this.exists) return;
       this.exists = false;
@@ -259,6 +260,7 @@ export class Buffer {
         this.dirty = !this.state.doc.eq(this.baseDoc);
         fsConn(this.host).dirty(this);
         store.toast(`Saved ${basename(this.path)}`);
+        noteFileChange();
       } else {
         store.toast(`${basename(this.path)} changed on disk since it was loaded`);
         await this.changed({ ...r.conflict, by: "disk" });
