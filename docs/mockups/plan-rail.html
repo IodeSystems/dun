@@ -46,18 +46,19 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
 .send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
 /* THE RAIL: a thin stack of colored icons in the right gutter — no text, no
    border, no plate of its own; one color per state and 1px between them */
-.rail{position:absolute;right:0;top:96px;z-index:7;display:flex;flex-direction:column;gap:1px;transition:transform .18s ease-out,opacity .18s}
+.rail{position:absolute;right:0;top:96px;z-index:7;width:var(--rw);display:flex;flex-direction:column;gap:1px;transition:transform .18s ease-out,opacity .18s}
 /* the gutter SHRINKS to make room: the conversation's column narrows by the
-   rail's width, so nothing is ever covered. --rw is the rail's own width. */
-.phone{--rw:22px}
+   rail's width, so nothing is ever covered and a pip is only as large as that
+   column can spare. --pip is one pip's size, --rw the rail's own width. */
+.phone{--pip:44px;--rw:var(--pip)}
 .phone .scroll,.phone .peek,.phone .top,.phone .bar{transition:padding-right .16s ease-out,padding-left .16s ease-out}
 .phone.right-on .scroll,.phone.right-on .top,.phone.right-on .bar{padding-right:calc(12px + var(--rw))}
 .phone.right-on .peek{right:calc(52px + var(--rw))}
 .phone.left-on .scroll,.phone.left-on .top,.phone.left-on .bar{padding-left:calc(12px + var(--rw))}
 .phone.left-on .peek{left:var(--rw);right:0;border-radius:0 10px 10px 0}
-/* collapsed, the rail is the grip alone: 22px wide but nothing above it, so
-   the gutter gives that column back except at the grip */
-.phone.min-on .scroll,.phone.min-on .top,.phone.min-on .bar{padding-right:calc(12px + 12px)}
+/* collapsed, the rail is the grip alone: the pips' run of height is gone but
+   the grip is the full width, so the gutter still gives that column up */
+.phone.min-on .scroll,.phone.min-on .top,.phone.min-on .bar{padding-right:calc(12px + var(--rw))}
 .rail.left{right:auto;left:0}
 /* 3px rounding on the INSIDE edge — the edge facing the conversation: the
    right rail's LEFT side, the left rail's RIGHT side. Flush to the screen
@@ -74,17 +75,21 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
 .rail.hide{opacity:0;transform:translateX(20px);pointer-events:none}
 .rail.left.hide{transform:translateX(-20px)}
 /* one icon: the state's color is the whole of it */
-.pip{width:22px;height:22px;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;border:0;color:#0e0c09}
-.pip svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* as large as the gutter allows: the pip fills the rail's width and is as
+   tall as it is wide, so the touch target is a square --pip on a side. 44px
+   is the platform's minimum tap target — the gutter gives that column up, so
+   no text is covered, but 44px off a 390px screen is 11% of the column. */
+.pip{width:var(--pip);height:var(--pip);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;border:0;color:#0e0c09}
+.pip svg{width:calc(var(--pip) * .55);height:calc(var(--pip) * .55);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .pip:active{filter:brightness(1.25)}
 .pip.run{background:var(--accent)}
 .pip.ok{background:var(--ok)}
 .pip.ask{background:var(--bad)}
 .pip.idle{background:#4a4335;color:#c9bda4}
 /* the bottom icon: a drag handle; tap shrinks/opens, drag moves the rail */
-.grip{width:22px;height:18px;background:#2a2519;color:#a89c85;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none}
+.grip{width:var(--pip);height:calc(var(--pip) * .7);background:#2a2519;color:#a89c85;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none}
 .grip:active{cursor:grabbing;background:#3a3323}
-.grip svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.grip svg{width:calc(var(--pip) * .45);height:calc(var(--pip) * .45);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 
 /* the keyboard: the rail hides while it is up */
 .kb{flex:none;display:none;border-top:1px solid var(--line);background:#12100c;padding:10px;gap:6px;justify-content:center}
@@ -99,7 +104,7 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
 <body>
 <header>
 <h1>The right gutter rail</h1>
-<p class="note">Carl, 2026-12-17: "a colored slim icon on the right gutter, collapsible and draggable … a thin stack of icons on the sidebar, hides when you have a mobile keyboard up, the bottom icon is a drag icon, tap it and it shrinks to that toggle drag icon, tap again and it opens, and you can drag those to the left side or the right side of the screen." Each pip is one thing parked there — a plan node's conversation, a child, a log — 22px of the state's color and nothing else: no text, no border, no plate, 1px of delination between them. The grip is the bottom icon: tap to collapse, drag to move the rail to the other edge. Try the buttons under each phone.</p>
+<p class="note">Carl, 2026-12-17: "a colored slim icon on the right gutter, collapsible and draggable … a thin stack of icons on the sidebar, hides when you have a mobile keyboard up, the bottom icon is a drag icon, tap it and it shrinks to that toggle drag icon, tap again and it opens, and you can drag those to the left side or the right side of the screen." Each pip is one thing parked there — a plan node's conversation, a child, a log — the state's color and nothing else: no text, no border, no plate, 1px of delination between them. Each pip fills the rail's width and is as tall as it is wide (--pip, 44px here) — the gutter shrinks to give it up, so nothing overlaps the conversation's text; raise --pip only as far as that column can spare. The grip is the bottom icon: tap to collapse, drag to move the rail to the other edge. Try the buttons under each phone.</p>
 </header>
 
 <div class="row">
