@@ -571,6 +571,9 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	}
 	if indexes {
 		args = append(slices.Clone(args), excludeArgs(excludes)...)
+		// Its parse cache goes to a user cache dir, never the
+		// workspace, even with no $HOME (polycache.go).
+		env = append(env, polyCacheEnv(env, os.UserCacheDir, DunHome())...)
 		// The project's startup budget, to a build that has one.
 		if sup.Budget && s.IndexBudget != "" {
 			args = append(args, "--index-budget", s.IndexBudget)
