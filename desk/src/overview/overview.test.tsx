@@ -11,9 +11,9 @@ import * as store from "../store";
 import { SideNav } from "../nav/SideNav";
 import { resetFolds } from "../nav/fold";
 import { setFavoritesForTest } from "../nav/favorites";
-import { resetPlansForTest, setPlansForTest, toAsk, type PlanAsk } from "../plans/plans";
+import { resetPlansForTest, setPlansForTest, toAsk, type Plan, type PlanAsk, type PlanStep } from "../plans/plans";
 import { OverviewWin } from "./OverviewWin";
-import { ownedItems } from "./overview";
+import { ownedItems, waitingOnSomeone } from "./overview";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -80,6 +80,190 @@ describe("ownedItems", () => {
 
   it("handles empty asks", () => {
     expect(ownedItems([])).toEqual([]);
+  });
+});
+
+describe("waitingOnSomeone", () => {
+  const step = (id: string, status: PlanStep["status"], more: Partial<PlanStep> = {}): PlanStep =>
+    ({ id, title: "Step " + id, status, needs: [], files: [], ...more });
+
+  const plan = (goal: string, steps: PlanStep[]): Plan => ({
+    agent: "dun", sessionId: "d1", cwd: "/w/site", host: "hz", session: "d1",
+    goal, closed: 0, total: steps.length, asks: 0, spawnedBy: "", steps, tracked: [],
+  });
+
+  it("groups steps blocked by someone under that person or team, naming what frees each", () => {
+    const plans = [
+      plan("Launch the beta site", [
+        step("5", "blocked", { blockedBy: "you", title: "Landing hero image" }),
+        step("6", "blocked", { blockedBy: "admin", title: "DNS for beta", readyWhen: "the DNS zone is transferred" }),
+        step("7", "blocked", { blockedBy: "infra", title: "TLS cert", readyWhen: "cert is issued" }),
+      ]),
+    ];
+    const groups = waitingOnSomeone(plans);
+    // "you" blocked items do NOT appear (they are the person's own list)
+    expect(groups.find((g) => g.who === "you")).toBeUndefined();
+    // Two groups: admin and infra
+    expect(groups).toHaveLength(2);
+    expect(groups[0].who).toBe("admin");
+    expect(groups[0].items).toHaveLength(1);
+    expect(groups[0].items[0].step).toBe("DNS for beta");
+    expect(groups[0].items[0].task).toBe("Launch the beta site");
+    expect(groups[0].items[0].frees).toBe("the DNS zone is transferred");
+    expect(groups[1].who).toBe("infra");
+    expect(groups[1].items).toHaveLength(1);
+    expect(groups[1].items[0].step).toBe("TLS cert");
+    expect(groups[1].items[0].frees).toBe("cert is issued");
+  });
+
+  it("collects multiple steps under the same person into one group", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "alice", title: "Review PR", readyWhen: "PR is merged" }),
+        step("2", "blocked", { blockedBy: "alice", title: "Approve deploy", readyWhen: "", reason: "deploy window opens" }),
+      ]),
+    ];
+    const groups = waitingOnSomeone(plans);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].who).toBe("alice");
+    expect(groups[0].items).toHaveLength(2);
+    expect(groups[0].items[0].step).toBe("Review PR");
+    expect(groups[0].items[0].frees).toBe("PR is merged");
+    // readyWhen is empty, so reason is used as the fallback
+    expect(groups[0].items[1].step).toBe("Approve deploy");
+    expect(groups[0].items[1].frees).toBe("deploy window opens");
+  });
+
+  it("returns empty when no step is blocked by someone", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "you", title: "My step" }),
+        step("2", "todo", { title: "Ready step" }),
+        step("3", "done", { title: "Done step" }),
+      ]),
+    ];
+    expect(waitingOnSomeone(plans)).toEqual([]);
+  });
+
+  it("returns empty when no plans exist", () => {
+    expect(waitingOnSomeone([])).toEqual([]);
+  });
+
+  it("excludes step refs (blocked by: step N) — plan work, not someone", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "step 2", title: "Waiting on step 2", reason: "step 2 must finish" }),
+      ]),
+    ];
+    expect(waitingOnSomeone(plans)).toEqual([]);
+  });
+
+  it("excludes child refs (blocked by: child N) — plan work, not someone", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "child 3", title: "Waiting on child", reason: "child must finish" }),
+      ]),
+    ];
+    expect(waitingOnSomeone(plans)).toEqual([]);
+  });
+
+  it("excludes all-caps blockedBy (system names like CI, not a person)", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "CI", title: "Waiting on CI", reason: "pipeline passes" }),
+      ]),
+    ];
+    expect(waitingOnSomeone(plans)).toEqual([]);
+  });
+
+  it("excludes multi-word values (the deploy, not a person name)", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "the deploy", title: "Waiting", reason: "deploy window" }),
+        step("2", "blocked", { blockedBy: "Parser step 3", title: "Waiting", reason: "parser" }),
+      ]),
+    ];
+    // Multi-word values are not person names (personName rejects whitespace)
+    expect(waitingOnSomeone(plans)).toEqual([]);
+  });
+
+  it("excludes case-insensitive step prefix (Step 2, not just 'step 2')", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "Step 2", title: "Waiting", reason: "step" }),
+        step("2", "blocked", { blockedBy: "Child 3", title: "Waiting", reason: "child" }),
+      ]),
+    ];
+    // Case-insensitive prefix check (personName uses strings.ToLower)
+    expect(waitingOnSomeone(plans)).toEqual([]);
+  });
+
+  it("excludes values with characters outside letters -._@", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "admin123", title: "Waiting", reason: "admin" }),
+        step("2", "blocked", { blockedBy: "team#1", title: "Waiting", reason: "team" }),
+      ]),
+    ];
+    // Digits and # are not in the allowed set (letters, -, ., _, @)
+    expect(waitingOnSomeone(plans)).toEqual([]);
+  });
+
+  it("includes single-word names with allowed characters (letters, -, ., _, @)", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "alice", title: "Review", readyWhen: "PR merged" }),
+        step("2", "blocked", { blockedBy: "bob-smith", title: "Deploy", readyWhen: "window" }),
+        step("3", "blocked", { blockedBy: "carol.j", title: "Test", readyWhen: "env ready" }),
+        step("4", "blocked", { blockedBy: "dev_team", title: "Build", readyWhen: "CI pass" }),
+        step("5", "blocked", { blockedBy: "ops@company", title: "Access", readyWhen: "granted" }),
+      ]),
+    ];
+    const groups = waitingOnSomeone(plans);
+    expect(groups).toHaveLength(5);
+    expect(groups.map((g) => g.who).sort()).toEqual(["alice", "bob-smith", "carol.j", "dev_team", "ops@company"]);
+  });
+
+  it("excludes child-owned steps with no blockedBy (no one named)", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { owner: "child 2", title: "Blocked with no name", reason: "waiting" }),
+      ]),
+    ];
+    expect(waitingOnSomeone(plans)).toEqual([]);
+  });
+
+  it("readyWhen takes precedence over reason", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "alice", title: "Review", readyWhen: "PR merged", reason: "waiting on alice" }),
+      ]),
+    ];
+    const groups = waitingOnSomeone(plans);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].items[0].frees).toBe("PR merged");
+  });
+
+  it("uses reason when readyWhen is absent", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "bob", title: "Deploy", reason: "deploy window" }),
+      ]),
+    ];
+    const groups = waitingOnSomeone(plans);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].items[0].frees).toBe("deploy window");
+  });
+
+  it("frees is empty when neither readyWhen nor reason is set", () => {
+    const plans = [
+      plan("Task A", [
+        step("1", "blocked", { blockedBy: "carol", title: "Check" }),
+      ]),
+    ];
+    const groups = waitingOnSomeone(plans);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].items[0].frees).toBe("");
   });
 });
 
