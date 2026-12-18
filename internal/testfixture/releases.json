@@ -1,5 +1,5 @@
 {
-  "_": "Real dun releases the tests run as the old side (tools/testfixtures/releases.go). Every sha256 and size was computed from the downloaded file; the manifest is the release's signed dun-manifest.json, checked against release/minisign.pub.",
+  "_": "Real dun releases the tests run as the old side (internal/testfixture/releases.go). Every sha256 and size was computed from the downloaded file; the manifest is the release's signed dun-manifest.json, checked against release/minisign.pub.",
   "releases": [
     {
       "version": "v0.19.0",

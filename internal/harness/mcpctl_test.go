@@ -780,7 +780,7 @@ func TestMCP_ThroughBash_Docker(t *testing.T) {
 	if err := exec.CommandContext(ctx, "docker", "image", "inspect", "python:3.12-alpine").Run(); err != nil {
 		t.Skip("no python:3.12-alpine image")
 	}
-	builtDun(t)
+	staticDunctl(t)
 	t.Setenv("UID", strconv.Itoa(os.Getuid()))
 	t.Setenv("GID", strconv.Itoa(os.Getgid()))
 	h, _ := mcpxHarness(t, func(c *Config) {

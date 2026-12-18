@@ -15,7 +15,7 @@ import (
 // this test binary as a dun of one kind (a release, a go install, a plain
 // build, a source build), and has that kind's build information
 // (updatetest.FakeBuild, recorded from the real build of that kind), so
-// that no test builds one (tools/testfixtures, docs/decisions.md). The
+// that no test builds one (docs/decisions.md). The
 // fake (fakeDunMain, from TestMain):
 //
 //   - --version prints "dun <version>";
@@ -39,7 +39,7 @@ const (
 const fakeDunCheckout = "/home/me/src/fakedun"
 
 // fakeDunKinds is each kind's version and build information, as
-// `go version -m` printed it for the fake dun tools/testfixtures built
+// `go version -m` printed it for the fake dun the old fixture tool built
 // before 2026-12-12 (example.com/fakedun; the DefaultGODEBUG line left out).
 var fakeDunKinds = map[string]struct{ version, build string }{
 	// -trimpath -buildvcs=false -tags release -ldflags "-X main.version=v0.20.0"

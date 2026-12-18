@@ -19,8 +19,9 @@ this overrides the global Planning rule.
   `make test-changed` and `make test-pinned` (the packages that reach
   release/deps.json's tools, against those pins); the full suite is CI's
   run on the release branch's commit before a tag (`make test` locally only when a change is
-  wide). A plain `go test` of a package that runs a built binary needs
-  `make test-fixtures` first; the make targets build them. No time.Sleep
+  wide). A plain `go test` needs nothing built first: a test that runs dun
+  or dunctl runs its own test binary as it, and fetches the pinned old
+  releases it runs itself (internal/testfixture, the user cache). No time.Sleep
   and no go tool in a test (tools/testlint fails on both; wait with
   internal/testwait). Timings: docs/notes/test-times.md.
 - Branches (Carl 2026-12-17; AGENTS.md has them for any agent): development lands on `dev` (never on main).

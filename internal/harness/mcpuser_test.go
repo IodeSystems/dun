@@ -16,6 +16,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/mcpmgr"
+	"github.com/iodesystems/dun/internal/ctlmain"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/project"
 )
@@ -25,6 +26,12 @@ import (
 // not change what a test sees. It keeps them off the user's shared tool
 // daemons too (isolateTools).
 func TestMain(m *testing.M) {
+	// Run by the name dunctl (binDir's link to this binary, on bash's
+	// PATH): this test binary is dunctl, as dun is (internal/ctlmain), so
+	// the CLI-through-bash tests need no dun built for them.
+	if ctlmain.IsCmdName(os.Args[0]) {
+		os.Exit(ctlmain.Main(os.Args[1:]))
+	}
 	if persona := os.Getenv(fakeBinEnv); persona != "" {
 		fakeBinMain(persona) // a fake server or CLI (fakebin_test.go), not a test run
 		return

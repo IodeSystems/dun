@@ -51,7 +51,7 @@ func TestNoRagNoLsp_AreTheOffSpelling(t *testing.T) {
 // one-shot task, and refuses a file that is not an image.
 func TestFlags_RealBinary(t *testing.T) {
 	t.Parallel()
-	bin := testDun(t) // the same build (CGO_ENABLED=0, no ldflags), made once per run
+	bin := testDun(t) // this test binary as dun
 	run := func(args ...string) string {
 		cmd := exec.Command(bin, args...)
 		cmd.Env = append(os.Environ(), "DUN_NO_SELFUPDATE=1")

@@ -2,9 +2,9 @@ package harness
 
 import (
 	"context"
+	"debug/elf"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/planfile"
-	"github.com/iodesystems/dun/internal/testfixture"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,30 +14,27 @@ import (
 	"time"
 )
 
-// The dun CLI through bash, end to end: a dun built from this tree (static,
-// tools/testfixtures),
-// `dunctl plan …` over the control socket, on the host and in a container.
+// The dun CLI through bash, end to end: `dunctl plan …` over the control
+// socket, on the host and in a container. dunctl is this test binary run by
+// that name (TestMain, internal/ctlmain): the client dun is when bash runs
+// it, with no dun built for the test.
 
-// builtDun is a static dun built from this module (CGO_ENABLED=0), by
-// tools/testfixtures: a test runs it, it does not build it. A serial
-// test's harnesses run it as dunctl; a parallel test passes it on
-// (Config.Bin, withDun): binary is every test's.
+// builtDun is the dunctl bash runs: this test binary (dunctlBinary's
+// default, os.Executable; binDir links dunctl to it). A parallel test
+// passes it on (Config.Bin, withDun).
 func builtDun(t *testing.T) string {
 	t.Helper()
 	if testing.Short() {
-		t.Skip("runs the dun binary")
+		t.Skip("runs the dunctl binary")
 	}
-	dunPath := testfixture.Path(t, "dun")
-	if isParallel(t) {
-		return dunPath
+	self, err := dunctlBinary()
+	if err != nil {
+		t.Fatal(err)
 	}
-	old := dunctlBinary
-	dunctlBinary = func() (string, error) { return dunPath, nil }
-	t.Cleanup(func() { dunctlBinary = old })
-	return dunPath
+	return self
 }
 
-// withDun is a harness option: bash runs the dun builtDun built.
+// withDun is a harness option: bash runs builtDun's dunctl.
 func withDun(t *testing.T) func(*Config) {
 	p := builtDun(t)
 	return func(c *Config) { c.Bin = p }
@@ -80,7 +77,7 @@ func Test_CLIThroughBash_Docker(t *testing.T) {
 	if err := exec.CommandContext(ctx, "docker", "image", "inspect", "alpine:latest").Run(); err != nil {
 		t.Skip("no alpine:latest image")
 	}
-	builtDun(t)
+	staticDunctl(t)
 	testHome(t)
 	testUserHome(t)
 	t.Setenv("UID", strconv.Itoa(os.Getuid()))
@@ -130,4 +127,32 @@ func TestSystemTail_BacktickedDoneWhen(t *testing.T) {
 			t.Errorf("plan add example: %s", v.Example)
 		}
 	}
+}
+
+// staticDunctl is builtDun for a container: the images are alpine (musl),
+// which run the test binary only when it is static, so a cgo build skips:
+// CGO_ENABLED=0 go test -run Docker ./internal/harness/ runs them.
+func staticDunctl(t *testing.T) string {
+	t.Helper()
+	p := builtDun(t)
+	if dyn, err := dynamicELF(p); err != nil || dyn {
+		t.Skipf("this test binary is dynamically linked (cgo; %v): alpine cannot run it as dunctl; CGO_ENABLED=0 go test runs it", err)
+	}
+	return p
+}
+
+// dynamicELF says the ELF file at path asks for a dynamic loader (a cgo
+// build); a file that is not ELF is an error.
+func dynamicELF(path string) (bool, error) {
+	f, err := elf.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	for _, p := range f.Progs {
+		if p.Type == elf.PT_INTERP {
+			return true, nil
+		}
+	}
+	return false, nil
 }

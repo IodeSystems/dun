@@ -222,12 +222,14 @@ On a mismatch:
 `internal/acp`'s `TestHelloAgainstDund` decodes a real dund server's hello
 reply strictly and checks its `v`; `cmd/dun/proto_compat_test.go` decodes
 the engine's emitters strictly. `cmd/dun/acp_crossbuild_test.go`
-(`TestCrossBuildHandshake`) is the test across two builds: it builds dun
-twice, the second from a copy of the tree with `proto.Version` one higher,
-and runs each build's ACP bridge against the other's dund; both pairs must
+(`TestCrossBuildHandshake`) is the test across two
+builds: the newest pinned real release, and this tree's dun with
+`proto.Version` one higher (the test binary playing dun), and runs each
+build's ACP bridge against the other's dund; both pairs must
 be refused at `session/new`, naming both builds and protocols, with no
-session created, while the same-build pair opens one. It builds the pair
-from one tree, not two commits: the bump is all the hello reads.
+session created, while the same-build pair opens one. The new side is
+this tree with one number moved, not another commit: the bump is all the
+hello reads.
 
 ## Engine Supervision
 

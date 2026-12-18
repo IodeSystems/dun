@@ -7,9 +7,11 @@
 //     time that is enough on a quiet box and too little on a loaded one.
 //   - the go tool: "We should NOT build binaries in test." No test runs
 //     `go build`, `go install`, `go run`, `go test` or any go command. What
-//     a test needs built, make builds before it runs (make test-fixtures),
-//     or it is the test binary run again with an env switch. Running an
-//     already-built binary to check it is fine.
+//     a test runs of this tree is the test binary run again, as the program
+//     (by its name, or an env switch: docs/decisions.md "Tests need no
+//     prebuilt fixtures"). Running an already-built binary to check it is
+//     fine: the real pinned releases a test runs it fetches itself
+//     (internal/testfixture), it builds none.
 //
 // A use with truly no other way is listed in allow.txt, with why. The
 // check is a test, so make test and CI run it.
@@ -58,7 +60,7 @@ func TestNoSleepOrGoToolInTests(t *testing.T) {
 		case "sleep":
 			t.Errorf("%s:%d (%s): time.Sleep in a test: wait for the event instead (a channel, internal/testwait, an injected clock)", f.file, f.line, f.fn)
 		case "gotool":
-			t.Errorf("%s:%d (%s): a test runs the go tool: build what it needs in make test-fixtures, or run the test binary again", f.file, f.line, f.fn)
+			t.Errorf("%s:%d (%s): a test runs the go tool: run the test binary again as the program it needs (docs/decisions.md: Tests need no prebuilt fixtures)", f.file, f.line, f.fn)
 		}
 	}
 	var stale []string

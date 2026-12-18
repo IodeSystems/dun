@@ -20,8 +20,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/iodesystems/dun/internal/testfixture"
 )
 
 // Real minisign output (from github.com/jedisct1/go-minisign's tests): the
@@ -496,7 +494,7 @@ func TestLdflagX(t *testing.T) {
 }
 
 // The build information of each kind of build, as the go command writes
-// it (recorded with go version -m from the builds tools/testfixtures made
+// it (recorded with go version -m from the builds the old fixture tool made
 // before 2026-12-12; the DefaultGODEBUG line left out): a tiny module built
 // plain, as a release (-trimpath -tags release), from a git checkout,
 // stamped as make install stamps (-ldflags -X main.srcDir, a path with a
@@ -615,36 +613,20 @@ func TestFromBuildInfo_Recorded(t *testing.T) {
 	}
 }
 
-// The real thing, read from the file: a published release reads as a
-// release of its version (the pinned v0.22.0, as tools/testfixtures
-// fetched and verified it), and this tree's build as a build from its
-// checkout (outside version control, a plain go build).
-func TestOfFile_RealBinaries(t *testing.T) {
-	if testing.Short() {
-		t.Skip("reads built binaries")
-	}
-	o, err := OfFile(testfixture.ReleaseSkip(t, "v0.22.0"))
+// The real thing, read from the file: this tree's code as go builds it, a
+// build of the dun module (this test binary: go test stamps no version
+// control, so a plain go build, whether or not the tree is a checkout).
+// The stamped kinds are TestFromBuildInfo_Recorded's.
+func TestOfFile_ThisBuild(t *testing.T) {
+	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.Kind != Release || o.Version != "v0.22.0" || o.Module != "github.com/iodesystems/dun" || o.CGO || o.SrcDir != "" {
-		t.Errorf("release v0.22.0: %+v", o)
-	}
-	if s := o.String(); s != "release v0.22.0" {
-		t.Errorf("release v0.22.0 says %q", s)
-	}
-	if o, err = OfFile(testfixture.Path(t, "dun")); err != nil {
-		t.Fatal(err)
-	}
-	root, err := testfixture.ModuleRoot()
+	o, err := OfFile(self)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := GoBuild
-	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
-		want = Checkout
-	}
-	if o.Kind != want || o.Module != "github.com/iodesystems/dun" || (want == Checkout && len(o.Revision) != 7) {
-		t.Errorf("this tree's build: %+v, want %s", o, want)
+	if o.Kind != GoBuild || o.Module != "github.com/iodesystems/dun" || o.SrcDir != "" {
+		t.Errorf("this tree's build: %+v, want a %s of the dun module", o, GoBuild)
 	}
 }

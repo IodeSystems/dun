@@ -233,8 +233,9 @@ func (h *Harness) env() []string {
 		"DUN_PLAN=" + h.planPath()}
 }
 
-// dunctlBinary is the dun dunctlBinary bash runs as dunctl (`dunctl plan …`):
-// this one. A test sets a dun it built.
+// dunctlBinary is the binary bash runs as dunctl (`dunctl plan …`): this
+// one. Run by that name, dun is dunctl (internal/ctlmain), and so is a
+// test binary of this package (its TestMain).
 var dunctlBinary = os.Executable
 
 // bin is Config.Bin, else dunctlBinary.
