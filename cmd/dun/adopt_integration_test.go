@@ -48,7 +48,7 @@ func TestAdoptAcrossDundReexec(t *testing.T) {
 }
 
 // adoptFrom is the releases the adoption tests upgrade from (pinned in
-// tools/testfixtures/releases.json).
+// internal/testfixture/releases.json, fetched on demand).
 var adoptFrom = []string{"v0.21.0", "v0.22.0"}
 
 // The same through a real systemd user manager: dund runs as a transient
@@ -98,18 +98,22 @@ func adoptAcrossRestart(t *testing.T, viaManager, from string) {
 	}
 	bins := t.TempDir()
 	v1, v2 := filepath.Join(bins, "v1", "dun"), filepath.Join(bins, "v2", "dun")
-	// The old build is the release as published, the new one this tree's
-	// (tools/testfixtures fetched and built them). Each test copies them: a
-	// handover writes the new build over the unit's binary. The release is
-	// the environment's (a host that never fetched it skips); this tree's
-	// dun is its own build, so a missing or failed one fails.
-	testfixture.ReleaseSkip(t, from)
-	testfixture.Copy(t, testfixture.ReleaseName(from), v1)
-	testfixture.Copy(t, "dun", v2)
-	// The build the new one says it is, asked of the fixture, not of the
-	// copy just written: an exec of a file this process has just written
-	// can meet ETXTBSY while a parallel test forks (golang/go#22315).
-	oldBuild, newBuild := from, buildOf(t, testfixture.Path(t, "dun"))
+	// The old build is the release as published (internal/testfixture
+	// fetched it), the new one this tree's: this test
+	// binary, which is dun when asDunEnv is set (TestMain). Each test
+	// copies them: a handover writes the new build over the unit's binary.
+	// The variable is in dund's environment below: the release ignores
+	// it, and what it execs or starts of this build inherits it.
+	testfixture.Copy(t, testfixture.Release(t, from), v1)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	testfixture.Copy(t, self, v2)
+	// The build the new one says it is, asked of testDun, not of the copy
+	// just written: an exec of a file this process has just written can
+	// meet ETXTBSY while a parallel test forks (golang/go#22315).
+	oldBuild, newBuild := from, buildOf(t, testDun(t))
 	if newBuild == oldBuild {
 		t.Fatalf("this tree's dun says it is %s, the release it upgrades from", newBuild)
 	}
@@ -155,7 +159,7 @@ func adoptAcrossRestart(t *testing.T, viaManager, from string) {
 	env := []string{"DUN_HOME=" + home, "HOME=" + home, "DUN_REGISTRY=off",
 		"DUN_NO_AUTOBUILD=1", "DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0", "DUN_USER_RULES=0",
 		"DUN_NO_BROWSER=1", "POLY_LSP_NO_DAEMON=1", "DUN_URL=" + llm.URL + "/v1", "DUN_MODEL=m", "DUN_LLM_KEY=k",
-		"DUN_CHILD=", "DUN_DUND="}
+		"DUN_CHILD=", "DUN_DUND=", asDunEnv + "=1"}
 	logPath := filepath.Join(home, "dund.log")
 	logf, err := os.Create(logPath)
 	if err != nil {

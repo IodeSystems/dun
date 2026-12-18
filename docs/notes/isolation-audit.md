@@ -44,8 +44,8 @@ Every test package pins its home to a fresh temp dir in `TestMain`:
   `POLY_LSP_NO_DAEMON`, `POLY_LSP_HOME`, `XDG_RUNTIME_DIR`, `RAGLIT_ROOT`,
   `DUN_REGISTRY=off`. (Until 2026-12-11 `keepGoCaches` pinned
   `GOCACHE`/`GOMODCACHE` for the builds its tests ran; they run none now,
-  tools/testfixtures builds them; a shared read/write go cache is fine
-  there, it is multi-process safe.)
+  what they run of this tree is the test binary itself; a shared
+  read/write go cache is fine there, it is multi-process safe.)
 - `internal/dund/main_test.go:11` — temp `DUN_HOME`.
 - `internal/tui/main_test.go:19` — same shape as cmd/dun.
 - `internal/harness/mcpuser_test.go:28` — temp `DUN_HOME`, fake `userHomeDir`,

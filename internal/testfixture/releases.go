@@ -1,10 +1,11 @@
-package main
+package testfixture
 
 import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,8 +17,8 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testfixture"
 	"github.com/iodesystems/dun/internal/update"
+	"github.com/iodesystems/dun/release"
 )
 
 // The real dun releases the tests run as the old side of an upgrade
@@ -38,15 +39,13 @@ import (
 //
 // What is in the cache with the pinned sha256 is not downloaded again, so
 // a cached release touches no network. DUN_TEST_OFFLINE=1 never touches it:
-// a release not cached is then a failed fixture, which a test skips
-// (testfixture.Release).
-//
-// The fixture is DIR/dun-<version>, a symlink to the cached binary; its
-// .ok says version= and tarball= (the archive, for a test that serves the
-// release as published).
+// a release not cached then skips the test that wanted it (Release).
 
-// pinsFile is the pins, relative to the module root.
-const pinsFile = "tools/testfixtures/releases.json"
+// pinsFile names the pins in messages.
+const pinsFile = "internal/testfixture/releases.json"
+
+//go:embed releases.json
+var pinsJSON []byte
 
 type pins struct {
 	Releases []pinnedRelease `json:"releases"`
@@ -65,6 +64,12 @@ type pinnedFile struct {
 	Size   int64  `json:"size"`
 }
 
+// userCache is cacheDir as the process started: read at package init,
+// before a TestMain points HOME (and so ~/.cache) at a temp dir, so every
+// test package shares the user's one cache instead of downloading into
+// its own.
+var userCache, userCacheErr = cacheDir()
+
 // cacheDir is where the releases are kept: $XDG_CACHE_HOME (else
 // ~/.cache)/dun/releases, beside tools/pinned-tools.sh's dun/pinned.
 func cacheDir() (string, error) {
@@ -78,37 +83,23 @@ func cacheDir() (string, error) {
 	return filepath.Join(home, ".cache", "dun", "releases"), nil
 }
 
-// releaseJobs is a job per pinned release.
-func releaseJobs(root, cache string) ([]job, error) {
-	b, err := os.ReadFile(filepath.Join(root, pinsFile))
-	if err != nil {
-		return nil, err
-	}
+// loadPins is releases.json's releases and the keys a release build
+// trusts (release/minisign.pub, release.RegistryKey).
+func loadPins() ([]pinnedRelease, []update.PublicKey, error) {
 	var ps pins
-	if err := json.Unmarshal(b, &ps); err != nil {
-		return nil, fmt.Errorf("%s: %v", pinsFile, err)
+	if err := json.Unmarshal(pinsJSON, &ps); err != nil {
+		return nil, nil, fmt.Errorf("%s: %v", pinsFile, err)
 	}
-	keyFile, err := os.ReadFile(filepath.Join(root, "release", "minisign.pub"))
+	keys, err := update.ParseKeys(release.RegistryKey)
 	if err != nil {
-		return nil, err
+		return nil, nil, fmt.Errorf("release/minisign.pub: %v", err)
 	}
-	keys, err := update.ParseKeys(string(keyFile))
-	if err != nil {
-		return nil, fmt.Errorf("release/minisign.pub: %v", err)
-	}
-	offline := os.Getenv(testfixture.OfflineEnv) == "1"
-	var js []job
-	for _, r := range ps.Releases {
-		js = append(js, job{names: []string{testfixture.ReleaseName(r.Version)}, do: func(b *builder, c *jobCtx) error {
-			bin, tgz, err := fetchRelease(r, keys, filepath.Join(cache, r.Version), offline)
-			if err != nil {
-				return err
-			}
-			return c.doneLink(bin, "version="+r.Version, "tarball="+tgz)
-		}})
-	}
-	return js, nil
+	return ps.Releases, keys, nil
 }
+
+// OfflineEnv=1 says the environment has no network: nothing is
+// downloaded, and a test whose release is not cached skips.
+const OfflineEnv = "DUN_TEST_OFFLINE"
 
 // fetchRelease makes r's dun for this platform ready in dir (see the top
 // of this file) and returns the binary and its archive.
@@ -162,7 +153,7 @@ func fetchPinned(p pinnedFile, path string, offline bool) ([]byte, error) {
 		return b, nil
 	}
 	if offline {
-		return nil, &offlineError{fmt.Sprintf("%s is not in the cache (%s) and %s=1: nothing is downloaded", p.URL, path, testfixture.OfflineEnv)}
+		return nil, &offlineError{fmt.Sprintf("%s is not in the cache (%s) and %s=1: nothing is downloaded", p.URL, path, OfflineEnv)}
 	}
 	b, err := download(p.URL)
 	if err != nil {
@@ -179,8 +170,7 @@ func fetchPinned(p pinnedFile, path string, offline bool) ([]byte, error) {
 	return b, os.Rename(tmp, path)
 }
 
-// offlineError is a release not cached, offline: its fixture is not
-// ready (the tests that need it skip), and the run does not fail for it.
+// offlineError is a release not cached, offline.
 type offlineError struct{ msg string }
 
 func (e *offlineError) Error() string { return e.msg }
@@ -252,30 +242,4 @@ func extractDun(tgz, bin string) error {
 		}
 		return os.Rename(tmp, bin)
 	}
-}
-
-// doneLink puts the next fixture in place as a symlink to target, with
-// facts, leaving a link to the same target with the same fresh .ok as it
-// is (as done does a rebuild that came out the same).
-func (c *jobCtx) doneLink(target string, facts ...string) error {
-	name := c.j.names[c.next]
-	dst := filepath.Join(c.b.dir, name)
-	body := c.b.okBody(facts)
-	_ = os.Remove(dst + ".err")
-	if t, err := os.Readlink(dst); err == nil && t == target && c.b.freshOK(dst+".ok", body) {
-		c.next++
-		return nil
-	}
-	_ = os.Remove(dst + ".ok")
-	tmp := dst + ".link"
-	_ = os.Remove(tmp)
-	if err := os.Symlink(target, tmp); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		return err
-	}
-	c.b.mark(name, ".ok", body)
-	c.next++
-	return nil
 }

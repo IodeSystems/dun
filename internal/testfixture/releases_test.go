@@ -1,4 +1,4 @@
-package main
+package testfixture
 
 import (
 	"crypto/sha256"
@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -125,16 +124,8 @@ func TestFetchReleaseRefuses(t *testing.T) {
 // and an archive for each platform a release ships, each an https URL
 // of the release with a sha256 and a size.
 func TestPins(t *testing.T) {
-	root, err := moduleRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(filepath.Join(root, pinsFile))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var ps pins
-	if err := json.Unmarshal(b, &ps); err != nil {
+	if err := json.Unmarshal(pinsJSON, &ps); err != nil {
 		t.Fatal(err)
 	}
 	if len(ps.Releases) == 0 {

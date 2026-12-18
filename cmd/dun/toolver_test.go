@@ -175,7 +175,7 @@ func TestToolOrigin_GoInstalled(t *testing.T) {
 
 // fakeTool puts at path a stand-in for example.com/faketool go-installed
 // at version v: its build information is what go version -m printed for
-// that build (from a module proxy on disk, as tools/testfixtures made it
+// that build (from a module proxy on disk, as the old fixture tool made it
 // before 2026-12-12; the DefaultGODEBUG line left out, and the h1: sum,
 // which no reader looks at).
 func fakeTool(t *testing.T, v, path string) string {

@@ -49,7 +49,7 @@ BINDIR  := $(HOME)/.local/bin
 # Where the launcher keeps the binary it builds. Must match tools/dun.sh.
 DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 
-.PHONY: doctor setup fresh-build build install install-launcher run test test-build test-vet test-go test-fixtures test-clients test-desk e2e-systems test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-unstable rc-branch tag stage release sign-release site site-push
+.PHONY: doctor setup fresh-build build install install-launcher run test test-build test-vet test-go test-clients test-desk e2e-systems test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-unstable rc-branch tag stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -81,37 +81,19 @@ install-launcher: ## put the self-rebuilding launcher on PATH (dun is always the
 run: ## build + launch the TUI
 	go run -ldflags "$(LDFLAGS)" ./cmd/dun -tui
 
-# The binaries the tests run. A test does not build one (Carl, 2026-12-11:
-# "We should NOT build binaries in test. Running a binary for artifact
-# conformance seems normal."): tools/testfixtures makes them in
-# DUN_TEST_FIXTURES, and a test waits there for the one it runs
-# (internal/testfixture). They are this tree's dun, built (one link), and
-# the real releases tools/testfixtures/releases.json pins, the old side of
-# the upgrade tests: downloaded once for this os/arch into
-# $(XDG_CACHE_HOME or ~/.cache)/dun/releases, the signed manifest checked
-# against release/minisign.pub and every file's sha256 against the pins, and
-# no network once cached (DUN_TEST_OFFLINE=1: none at all; a test whose
-# release is not cached then skips). Every other program a test runs is the
-# test binary playing it (docs/decisions.md). Every target below that runs
-# go test makes them AT THE SAME TIME as go test, not before it: a package
-# that runs none never waits for them; one that does waits only for its
-# own. The dir is marked "being built" (.building) first, so a test that
-# starts before the build does and finds its fixture stale waits instead
-# of failing; if the build cannot even start, the mark goes and the tests
-# fail at once. The dir is NOT cleared: a rebuild that comes out the same
-# leaves the fixture and its .ok as they were, mtimes too, and a test that
-# finds its fixture fresh (its .ok newer than the Go source, the same
-# toolchain) reads only those, so go test's cache, which keys a result on
-# the files a test read, keeps it: a second make test with no change shows
-# those packages (cached).
-# make test-fixtures alone is for a plain go test.
-export DUN_TEST_FIXTURES ?= $(SRCDIR)/tmp/testfixtures
-FIXTURES_MARK := mkdir -p "$(DUN_TEST_FIXTURES)" && echo starting > "$(DUN_TEST_FIXTURES)/.building"
-FIXTURES_BUILD := go run ./tools/testfixtures -dir "$(DUN_TEST_FIXTURES)" || { rm -f "$(DUN_TEST_FIXTURES)/.building"; false; }
-
-test-fixtures: ## make the binaries the tests run in DUN_TEST_FIXTURES (default tmp/testfixtures): this tree's dun, and the pinned releases (cached)
-	@$(FIXTURES_MARK)
-	$(FIXTURES_BUILD)
+# A test builds nothing and needs nothing built (Carl, 2026-12-11: "We
+# should NOT build binaries in test."; 2026-12-18: no prebuilt fixture tree):
+# what a test runs of this tree is its own test binary, as the program
+# (cmd/dun's TestMain is dun under DUN_TEST_MAIN=1; internal/harness's is
+# dunctl by that name), and the real releases internal/testfixture/
+# releases.json pins (the old side of the upgrade, adoption and handshake
+# tests) the test fetches itself, once a machine, into
+# $(XDG_CACHE_HOME or ~/.cache)/dun/releases (the signed manifest checked
+# against release/minisign.pub, every file's sha256 against the pins; no
+# network once cached; DUN_TEST_OFFLINE=1: none at all, and a test whose
+# release is not cached skips). So a plain go test in a fresh clone is the
+# whole suite (docs/decisions.md "Tests need no prebuilt fixtures: the test
+# binary is the binary").
 
 # make test: the steps run side by side (tools/parallel.sh), and go test
 # runs the packages whose serial tests are the long pole in shards
@@ -125,8 +107,7 @@ test-fixtures: ## make the binaries the tests run in DUN_TEST_FIXTURES (default 
 # upload), with a fake gh; tools/publish-unstable-test.sh ci.yml's unstable
 # publishing (the unstable tag and, for the transition, the old beta tag).
 test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), the two-worktree guard, make tag's checks
-	@$(FIXTURES_MARK)
-	tools/parallel.sh '$(FIXTURES_BUILD)' 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
+	tools/parallel.sh 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
 	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/unstable-version-test.sh
 
 # make test in three parts, one after another, for CI: each is a step of its
@@ -134,9 +115,8 @@ test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own
 # vets and tests then read (side by side on CI's 4 cores, five cold compiles
 # of the same packages took 16.5 min on 2026-12-12). make test-build;
 # make test-vet; make test-go is make test.
-test-build: ## make test's builds: the test fixtures (this tree's dun, the pinned releases) and go build ./...
-	@$(FIXTURES_MARK)
-	tools/parallel.sh '$(FIXTURES_BUILD)' 'go build ./...'
+test-build: ## make test's build: go build ./...
+	go build ./...
 
 test-vet: ## make test's vets: Linux, macOS (CLI-14) and the recorder
 	tools/parallel.sh 'go vet ./...' 'GOOS=darwin go vet ./...' 'cd tools/ttyrec && go vet ./...'
@@ -158,8 +138,7 @@ test-go: ## make test's tests: go test (sharded), the recorder's, the two-worktr
 # CI's full run on the tagged commit is the last check (docs/notes/test-times.md).
 # Needs jq, curl, sha256sum, tar.
 test-pinned: ## the packages that reach the pinned tools, against the release/deps.json pins (before a merge or release)
-	@$(FIXTURES_MARK)
-	eval "$$(tools/pinned-tools.sh --no-path)" && tools/parallel.sh '$(FIXTURES_BUILD)' 'PKGS="$$(tools/pinned-pkgs.sh)" tools/gotest.sh'
+	eval "$$(tools/pinned-tools.sh --no-path)" && PKGS="$$(tools/pinned-pkgs.sh)" tools/gotest.sh
 
 test-pinned-all: ## make test, all of it, against the release/deps.json pins (what CI runs)
 	eval "$$(tools/pinned-tools.sh)" && $(MAKE) test
@@ -197,13 +176,11 @@ e2e-systems: ## several systems, one origin each, in one browser: switch, lock, 
 # vN.x release branches, RC tags"); on a vN.x release branch, BASE=origin/vN.x.
 BASE ?= origin/dev
 test-changed: ## test the packages changed vs BASE (default origin/dev) and the packages that import them; new or changed tests -count=5
-	@$(FIXTURES_MARK)
-	tools/parallel.sh '$(FIXTURES_BUILD)' 'BASE=$(BASE) tools/test-changed.sh'
+	BASE=$(BASE) tools/test-changed.sh
 
 P ?= ./...
 test-pkg: ## test the packages P names (P=./internal/tui/...), make test's flags
-	@$(FIXTURES_MARK)
-	tools/parallel.sh '$(FIXTURES_BUILD)' 'go test $(P)'
+	go test $(P)
 
 test-list: ## list every test in the corpus: Go, and Python under examples/ (tools/testlist)
 	@go run ./tools/testlist

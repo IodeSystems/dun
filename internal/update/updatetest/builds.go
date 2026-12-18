@@ -15,7 +15,7 @@ import (
 // Fake builds: a stand-in file with the build information of a build the
 // test does not make (a release, a go install at a module version, a
 // stamped source build), so that no test builds a binary to have its build
-// information read (tools/testfixtures, docs/decisions.md). What reads a
+// information read (docs/decisions.md). What reads a
 // file's build information in dun reads it through update.ReadBuildInfo;
 // UseFakeBuilds answers a stand-in's there first. A stand-in is known by
 // its bytes, so a copy of it (a test that places it in a folder, or an

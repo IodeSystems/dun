@@ -1,9 +1,10 @@
-package handtest
+package main
 
 // The poly-lsp live check: the F4 sequence — bare /lsp, /lsp on, /lsp off,
 // /lsp auto, /lsp manual, /lsp status — driven in a 48x24 tmux pane against
-// the real dund of this checkout (the dun test fixture, tools/testfixtures:
-// make test-fixtures, or any make test target, builds it), the real pinned
+// the real dund of this checkout (this test binary as dun: testDun, in
+// cmd/dun so the test binary is dun; the tmux driver is internal/handtest),
+// the real pinned
 // poly-lsp-mcp, and a stub LLM served from the test itself (the bin/ux walk
 // precedent: a scratch HOME, no operator credentials, a hermetic git
 // project). The captured pane is the evidence; every step waits on the pane
@@ -31,7 +32,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testfixture"
+	"github.com/iodesystems/dun/internal/handtest"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -100,7 +101,8 @@ func isExec(p string) bool {
 // turns it off again. Each assertion reads the pane back, normalized over
 // line breaks (48 columns wrap the status lines mid-phrase).
 func TestPolyLspSwitchSequenceUnderRealDund(t *testing.T) {
-	Require(t, "tmux", "git")
+	dunFixture := testDun(t) // this test binary as dun (TestMain)
+	handtest.Require(t, "tmux", "git")
 	root, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +119,6 @@ func TestPolyLspSwitchSequenceUnderRealDund(t *testing.T) {
 	// testing's own cleanup races them and fails on "directory not empty".
 	// The session is killed first (Start's cleanup, registered later, runs
 	// first); this then retries the removal until the writers are gone.
-	dunFixture := testfixture.Path(t, "dun")
 	scratch, err := os.MkdirTemp("", "polylsp-f4")
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +185,7 @@ func TestPolyLspSwitchSequenceUnderRealDund(t *testing.T) {
 		"LLM_URL=" + llmURL, "LLM_KEY=sk-stub-0001",
 		"GIT_CONFIG_NOSYSTEM=1",
 	}
-	s := Start(t, Options{
+	s := handtest.Start(t, handtest.Options{
 		Name: "polylsp-f4", Cols: 48, Rows: 24,
 		Dir: project, Argv: []string{dunBin}, Env: env,
 	})
@@ -316,7 +317,7 @@ func TestPolyLspSwitchSequenceUnderRealDund(t *testing.T) {
 // the keys shows the palette over a compressed conversation, hiding the
 // reply's tail. If the command never renders, it retries within the timeout
 // rather than dying on the first miss.
-func statusUntil(t *testing.T, s *Session, cmd, want string, timeout time.Duration, extra ...string) string {
+func statusUntil(t *testing.T, s *handtest.Session, cmd, want string, timeout time.Duration, extra ...string) string {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	var last string
@@ -354,7 +355,7 @@ func statusUntil(t *testing.T, s *Session, cmd, want string, timeout time.Durati
 // clearConvo clears the conversation (and any open jobs or plan items) so the
 // next statusUntil step starts from a pane that carries none of the previous
 // step's reply. It waits for the composer's idle hint before returning.
-func clearConvo(t *testing.T, s *Session) {
+func clearConvo(t *testing.T, s *handtest.Session) {
 	t.Helper()
 	// Not idle after esc: typing /clear would go to whatever holds the keys
 	// (a palette, an ask), and the next step could match a stale reply.
@@ -389,7 +390,7 @@ func absent(pane string, phrases ...string) string {
 // (serverwire_test.go). Matched without the trailing "·": fitHints drops
 // hints from the end at 48 columns and may take the separator with them.
 // Non-fatal: returns "" when the hint never appears, so callers can retry.
-func composerIdle(t *testing.T, s *Session, timeout time.Duration) string {
+func composerIdle(t *testing.T, s *handtest.Session, timeout time.Duration) string {
 	t.Helper()
 	return paneWait(t, s, "enter send", timeout)
 }
@@ -398,7 +399,7 @@ func composerIdle(t *testing.T, s *Session, timeout time.Duration) string {
 // for the composer's idle hint — so the next keystrokes go to the composer.
 // It is a no-op when the hint is already on the pane. Returns true when the
 // composer is idle, false when the hint never appeared (caller retries).
-func ensureComposer(t *testing.T, s *Session) bool {
+func ensureComposer(t *testing.T, s *handtest.Session) bool {
 	t.Helper()
 	if strings.Contains(normPane(s.Pane()), "enter send") {
 		return true
@@ -409,7 +410,7 @@ func ensureComposer(t *testing.T, s *Session) bool {
 
 // paneWait is waitNorm without the fatality: "" when the text never appears,
 // so the caller can retry the step instead of dying on the first miss.
-func paneWait(t *testing.T, s *Session, text string, timeout time.Duration) string {
+func paneWait(t *testing.T, s *handtest.Session, text string, timeout time.Duration) string {
 	t.Helper()
 	var last string
 	if testwait.Within(timeout, func() bool {
@@ -429,13 +430,12 @@ func paneWait(t *testing.T, s *Session, text string, timeout time.Duration) stri
 // override, an empty cache, a fetch that cannot run — it skips naming
 // poly-lsp-mcp. Either way the suite stays green.
 func TestPolyLspCheckSkipsNamingTmuxOrPinnedBinaryWhenAbsent(t *testing.T) {
-	// tmux absent: Require names it.
+	// tmux absent: Require names it (handtest.Missing is what it skips
+	// with).
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	r := &recorder{}
-	Require(r, "tmux")
-	if !strings.Contains(r.skipped, "tmux") {
-		t.Errorf("skip = %q, want tmux named", r.skipped)
+	if m := handtest.Missing("tmux"); m != "tmux" {
+		t.Errorf("missing = %q, want tmux named", m)
 	}
 
 	// The pinned binary absent: no override and an empty cache — the
@@ -563,7 +563,7 @@ func startStubLLM(t *testing.T) string {
 }
 
 // typeLine types a slash command and presses enter, the way the walks type.
-func typeLine(s *Session, text string) {
+func typeLine(s *handtest.Session, text string) {
 	s.Send(text)
 	s.Key("enter")
 }
@@ -654,7 +654,7 @@ func normPane(pane string) string {
 }
 
 // waitNorm is Session.WaitFor over the normalized pane.
-func waitNorm(t *testing.T, s *Session, text string, timeout time.Duration) string {
+func waitNorm(t *testing.T, s *handtest.Session, text string, timeout time.Duration) string {
 	t.Helper()
 	var last string
 	if testwait.Within(timeout, func() bool {

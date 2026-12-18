@@ -7,8 +7,6 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
-
-	"github.com/iodesystems/dun/internal/testfixture"
 )
 
 // The command line's three shapes (USER 2026-11-17): bare words are
@@ -59,15 +57,7 @@ func TestHeadlessTask(t *testing.T) {
 	}
 }
 
-// testDun is this tree's dun, static (CGO_ENABLED=0), as
-// tools/testfixtures built it. A missing, stale or failed build fails the
-// test: it is this tree's own fixture, not the environment's.
-func testDun(t *testing.T) string {
-	t.Helper()
-	return testfixture.Path(t, "dun")
-}
-
-// runDun runs the built dun in a temp workspace with no provider, stdin from
+// runDun runs this tree's dun (testDun) in a temp workspace with no provider, stdin from
 // the given text; it returns stdout, stderr and the exit code.
 func runDun(t *testing.T, stdin string, env []string, args ...string) (string, string, int) {
 	t.Helper()
@@ -83,7 +73,7 @@ func runDun(t *testing.T, stdin string, env []string, args ...string) (string, s
 }
 
 func TestCLI_BareWordIsRefused(t *testing.T) {
-	t.Parallel() // runs the built dun (testDun): its own process and env
+	t.Parallel() // runs dun (testDun): its own process and env
 	_, stderr, code := runDun(t, "", nil, "fix it")
 	if code != 2 || !strings.Contains(stderr, `unknown command "fix it" — for a headless task: dun -p "fix it"`) {
 		t.Errorf("exit %d: %s", code, stderr)
@@ -93,7 +83,7 @@ func TestCLI_BareWordIsRefused(t *testing.T) {
 // -p is the headless run: with no provider it stops with the headless
 // message (nologin.go), and prints no JSON.
 func TestCLI_PIsHeadless(t *testing.T) {
-	t.Parallel() // runs the built dun (testDun): its own process and env
+	t.Parallel() // runs dun (testDun): its own process and env
 	for _, args := range [][]string{{"--no-tools", "-p", "fix it"}, {"--no-tools", "-p"}} {
 		stdout, stderr, code := runDun(t, "fix it from stdin\n", nil, args...)
 		if code != 2 || !strings.Contains(stderr, "so the task cannot run") || strings.Contains(stdout, `"type"`) {
@@ -108,7 +98,7 @@ func TestCLI_PIsHeadless(t *testing.T) {
 // --engine speaks JSON events, and so does `-p` spawned exactly as a dund
 // that predates --engine spawned it.
 func TestCLI_EngineEmitsJSON(t *testing.T) {
-	t.Parallel() // runs the built dun (testDun): its own process and env
+	t.Parallel() // runs dun (testDun): its own process and env
 	for _, c := range []struct {
 		env  []string
 		args []string
@@ -138,7 +128,7 @@ func TestCLI_EngineEmitsJSON(t *testing.T) {
 // Only the exact old-dund spawn is the engine: a task on stdin under dund's
 // environment, or another argv shape, is still the headless run.
 func TestOldDundSpawn(t *testing.T) {
-	t.Parallel() // runs the built dun (testDun): its own process and env
+	t.Parallel() // runs dun (testDun): its own process and env
 	env := func(k string) string { return map[string]string{"DUN_DUND": "1", "DUN_CHILD": "1"}[k] }
 	none := func(string) string { return "" }
 	old := []string{"dun", "-p", "--workspace", "/ws"}
@@ -164,7 +154,7 @@ func TestDashBeforeArgs(t *testing.T) {
 
 // --web-tui was removed: exit 2 with what replaces it, and --help leaves it out.
 func TestCLI_WebTuiMovedIntoDund(t *testing.T) {
-	t.Parallel() // runs the built dun (testDun): its own process and env
+	t.Parallel() // runs dun (testDun): its own process and env
 	_, stderr, code := runDun(t, "", nil, "--web-tui")
 	if code != 2 || !strings.Contains(stderr, "--web-tui was removed: dun-acp serves sessions to a browser (docs/dun-acp.md)") {
 		t.Errorf("exit %d: %s", code, stderr)

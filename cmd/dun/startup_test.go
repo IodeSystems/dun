@@ -25,7 +25,7 @@ import (
 // session event comes while it is held, a phases event names the phase
 // that waits on it, and once it is let go the ledger names every phase.
 func TestEngine_NamesItsSessionBeforeTheSlowPhases(t *testing.T) {
-	t.Parallel() // runs the built dun (testDun): its own process and env
+	t.Parallel() // runs dun (testDun): its own process and env
 	release := make(chan struct{})
 	var once sync.Once
 	let := func() { once.Do(func() { close(release) }) }

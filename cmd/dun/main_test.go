@@ -1,7 +1,10 @@
 package main
 
 import (
+	"flag"
 	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/iodesystems/dun/internal/update/updatetest"
@@ -11,6 +14,10 @@ import (
 // worktree registers its temp repo as a project, and that must land in a temp
 // home, not in ~/.dun/projects.json.
 func TestMain(m *testing.M) {
+	if os.Getenv(asDunEnv) == "1" {
+		asDun() // this tree's dun (testDun), not a test run
+		return
+	}
 	if os.Getenv(fakeMCPEnv) != "" {
 		fakeStdioMCP() // a fake MCP server (mcpcli_test.go), not a test run
 		return
@@ -38,4 +45,57 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
+}
+
+// asDunEnv=1 makes this test binary dun: TestMain runs main() instead of
+// the tests. The test binary is this tree's dun, every line of it, so the
+// tests that run dun run it, and no test needs a dun built for it
+// (docs/decisions.md "Tests need no prebuilt fixtures: the test binary is
+// the binary"). What dun starts of itself (dund's engines, a re-exec: its
+// os.Executable) inherits the variable and is dun too.
+const asDunEnv = "DUN_TEST_MAIN"
+
+// asDun is main() in this test binary. go test's -test.* flags are on
+// flag.CommandLine (testing.Init) and dun's own go there too: a fresh set
+// keeps them out of dun's parsing and its --help. Its Usage calls
+// flag.Usage, as the flag package's own CommandLine does (main sets it).
+func asDun() {
+	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
+	flag.CommandLine.Usage = func() { flag.Usage() }
+	main()
+}
+
+// testDun is this tree's dun as a path a test runs as it runs any dun:
+// this test binary as dun (asDun), behind a script named dun that sets
+// asDunEnv (so it holds whatever environment the test gives the command).
+// One per process.
+func testDun(t testing.TB) string {
+	t.Helper()
+	testDunOnce.Do(func() {
+		testDunPath, testDunErr = dunScript(os.Getenv("DUN_HOME"), asDunEnv)
+	})
+	if testDunErr != nil {
+		t.Fatal(testDunErr)
+	}
+	return testDunPath
+}
+
+var (
+	testDunOnce sync.Once
+	testDunPath string
+	testDunErr  error
+)
+
+// dunScript writes dir/<env>/dun, a script that runs this test binary with
+// env=1, and returns its path.
+func dunScript(dir, env string) (string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	p := filepath.Join(dir, "bin-"+env, "dun")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return "", err
+	}
+	return p, os.WriteFile(p, []byte("#!/bin/sh\n"+env+"=1 exec '"+self+"' \"$@\"\n"), 0o755)
 }

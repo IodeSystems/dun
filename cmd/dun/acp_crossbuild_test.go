@@ -33,8 +33,8 @@ import (
 // of each against the dund of the other.
 //
 // "old" is a real release, the newest pinned one (v0.22.0, which speaks
-// protocol v1 and has the hello check: v0.18.0 on), as tools/testfixtures
-// fetched and verified it. "new" is this tree's dun one protocol version
+// protocol v1 and has the hello check: v0.18.0 on), as internal/testfixture
+// fetched and verified it (on demand, into the user's cache). "new" is this tree's dun one protocol version
 // past this tree's own (asNextProto: this test binary, playing dun with
 // proto.Version+1): the bump a wire change comes with (proto/proto.go says
 // when). That is the whole of what the handshake reads — the v on dund's
@@ -71,9 +71,8 @@ func TestCrossBuildHandshake(t *testing.T) {
 	if newV <= oldV {
 		t.Fatalf("the new build would speak v%d, not past the release's v%d", newV, oldV)
 	}
-	// The release is the environment's: a host that never fetched it
-	// skips (skip variants) rather than failing on the missing fixture.
-	oldExe, newExe := testfixture.ReleaseSkip(t, crossRelease), nextProtoDun(t)
+	// The release is fetched once a machine (offline and not cached: a skip).
+	oldExe, newExe := testfixture.Release(t, crossRelease), nextProtoDun(t)
 
 	// The model an engine would reach: nothing here prompts, so anything is
 	// answered with a short stop.
@@ -136,19 +135,15 @@ const asNextProtoEnv = "DUN_TEST_NEXT_PROTO"
 // are this binary too, with this environment).
 func asNextProto() {
 	proto.Version++
-	main()
+	asDun()
 }
 
 // nextProtoDun is a dun that runs asNextProto: a script that runs this
 // test binary so, as a path a test can run as it runs any dun.
 func nextProtoDun(t *testing.T) string {
 	t.Helper()
-	self, err := os.Executable()
+	p, err := dunScript(t.TempDir(), asNextProtoEnv)
 	if err != nil {
-		t.Fatal(err)
-	}
-	p := filepath.Join(t.TempDir(), "dun")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+asNextProtoEnv+"=1 exec '"+self+"' \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return p

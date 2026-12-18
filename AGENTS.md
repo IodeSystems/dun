@@ -22,6 +22,9 @@ Run `bin/pre-commit.sh` (gofmt on the changed Go files, build, vet,
 `make test-changed` against `origin/dev`, and the desk's checks when
 `desk/` changed). It must exit 0. Heavy test runs need a memory cap
 (e.g. `systemd-run --user --scope -p MemoryMax=16G`), one at a time.
+A plain `go test ./...` in a fresh clone is the whole suite: no
+fixture step, nothing built first (docs/decisions.md "Tests need no
+prebuilt fixtures").
 
 ## More
 
