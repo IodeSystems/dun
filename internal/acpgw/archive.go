@@ -194,8 +194,8 @@ func (s *Server) markRows(rows []loggedSession) {
 
 // ---- the desk's requests
 
-// sessionAct answers the archive, unarchive, delete, restart_engine and stop_engine requests of desk
-// c. It takes a.mu itself (it runs on its own goroutine).
+// sessionAct answers the archive, unarchive, delete, restart_engine,
+// stop_engine, downstream and stop_all requests of desk c. It takes a.mu itself (it runs on its own goroutine).
 func (s *Server) sessionAct(a *Agent, c peer, m msg) {
 	id, sid := m["id"], m.sessionID()
 	if sid == "" {
@@ -211,6 +211,12 @@ func (s *Server) sessionAct(a *Agent, c peer, m msg) {
 		s.restartEngine(a, c, id, sid, "restart") // restartengine.go
 	case methodStopEngine:
 		s.restartEngine(a, c, id, sid, "stop") // restartengine.go
+	case methodDownstream:
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		c.send(response(id, s.downstreamOf(ctx, a, sid))) // stopall.go
+	case methodStopAllGw:
+		s.stopAllSession(a, c, id, sid) // stopall.go
 	case methodArchive:
 		var p struct {
 			Reason string `json:"reason"`
