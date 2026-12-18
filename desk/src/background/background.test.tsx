@@ -228,6 +228,34 @@ describe("the section", () => {
       expect(rowOf("agent").querySelector(".navAsk")).toBeNull();
     }));
 
+  // Carl's "child 2" (aw4 i_1ma5evt8p6629dr4ph7eev): a running sub-agent
+  // is named as the desk names a session (its folder, then three words),
+  // opens its own session, the one window every way to it opens, and its
+  // parent's from its row.
+  it("names a sub-agent by its folder and three words; it opens its own session, the window openAgent opens, and its parent", async () => {
+    const sub = { ...subRow, key: "agent:dun:eng-1.4", sessionId: "eng-1.4", title: "Write the parser for plans" };
+    rows.push(sub);
+    try {
+      const s = desk();
+      const parent = newSession("eng-1", "dun", "/w/api", "box");
+      store.set({ sessions: { [s.key]: s, [parent.key]: parent } });
+      act(() => root.render(<SideNav variant="rail" />));
+      await flush();
+      const r = sec().querySelector<HTMLElement>('[data-bg="agent"]')!;
+      expect(r.querySelector(".navT")!.textContent).toBe("api Write the parser");
+      expect(r.querySelector(".navB")!.getAttribute("title")).toContain("Write the parser for plans");
+      act(() => r.querySelector<HTMLButtonElement>(".navB")!.click());
+      const subs = () => Object.values(store.get().wins).filter((w) => w.kind === "session" && w.sessionId === "eng-1.4");
+      expect(subs()).toEqual([expect.objectContaining({ host: "box", agent: "dun" })]);
+      expect(store.openAgent("box", "eng-1.4")).toBe(true);
+      expect(subs()).toHaveLength(1);
+      act(() => btn(r, "Open api")!.click());
+      expect(Object.values(store.get().wins).some((w) => w.kind === "session" && w.sessionId === "eng-1")).toBe(true);
+    } finally {
+      rows.pop();
+    }
+  });
+
   it("opens a row's owner session from its row", async () => {
     const s = desk();
     act(() => root.render(<SideNav variant="rail" />));

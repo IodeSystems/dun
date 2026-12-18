@@ -100,7 +100,7 @@ describe("the steps", () => {
     expect(stateOf(steps[1], steps)).toBe("needs 6");
     expect(stateOf(steps[3], steps)).toBe("needs 7, 10");
     expect(stateOf(steps[4], steps)).toBe("ready");
-    expect(stateOf(step("3", "doing", { owner: "child 2" }), steps)).toBe("child 2");
+    expect(stateOf(step("3", "doing", { owner: "child 2" }), steps)).toBe("sub-agent 2");
   });
 
   it("reads the run's fields, and words them", () => {
@@ -819,7 +819,7 @@ describe("All dun!", () => {
 });
 
 describe("a step being worked", () => {
-  it("opens the owner's session; a sub-agent's says so in its tooltip; a done one opens nothing", () => {
+  it("opens the owner's session; a sub-agent's opens the sub-agent's own session; a done one opens nothing", () => {
     const steps = [
       { id: "1", title: "Parse", status: "doing" },
       { id: "2", title: "Lint", status: "doing", owner: "child 2" },
@@ -830,8 +830,11 @@ describe("a step being worked", () => {
     const rows = [...host.querySelectorAll<HTMLLIElement>(".plStep")];
     expect(rows.map((r) => r.classList.contains("go"))).toEqual([true, true, false]);
     expect(rows[1].getAttribute("title")).toContain("sub-agent 2 works it");
+    expect(rows[1].querySelector(".plState")!.textContent).toBe("sub-agent 2");
     act(() => rows[0].click());
     expect(Object.values(store.get().wins).some((w) => w.kind === "session" && w.sessionId === "d1")).toBe(true);
+    act(() => rows[1].click());
+    expect(Object.values(store.get().wins).filter((w) => w.kind === "session" && w.sessionId === "d1.2")).toEqual([expect.objectContaining({ host: "hz", agent: "dun" })]);
   });
 });
 

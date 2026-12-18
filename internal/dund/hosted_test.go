@@ -101,3 +101,44 @@ func TestHosted_GetNeedsTheParent(t *testing.T) {
 		t.Errorf("no parent: %v", err)
 	}
 }
+
+// A sub-agent's row is named for what it does: a plan step's sub-agent by
+// its step's title, not its brief's first line ("Work step 2.1 of your
+// parent's plan:"); any other by its brief's first line.
+func TestHosted_RowNamesItsStep(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	id, err := svc.Create(alice, t.TempDir(), nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "stepagent"})); err != nil {
+		t.Fatal(err)
+	}
+	var row proto.SessionSummary
+	waitFor(t, func() bool {
+		for _, r := range svc.List(alice) {
+			if r.ID == id+".3" {
+				row = r
+				return true
+			}
+		}
+		return false
+	})
+	if row.Title != "Write the parser" || row.Parent != id || row.State != proto.SessionBusy {
+		t.Errorf("the step's sub-agent's row: %+v", row)
+	}
+}
+
+func TestHostedTitle(t *testing.T) {
+	for in, want := range map[string]string{
+		"fix the build":                  "fix the build",
+		"\n\n  Find the list code\nmore": "Find the list code",
+		"Work step 3 of your parent's plan:\n\n## 3 [ ] Ship it\n": "Ship it",
+		"Work step 3 of your parent's plan:\n\nno heading":         "Work step 3 of your parent's plan:",
+		"": "",
+	} {
+		if got := hostedTitle(in); got != want {
+			t.Errorf("hostedTitle(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -205,17 +205,23 @@ function PlanView({ p, asks, at }: { p: Plan; asks: PlanAsk[]; at?: string }) {
 }
 
 /**
- * Whom a step's row opens: a step being worked, its worker's session (the
- * owner's; a sub-agent of the owner's engine, "child N", is in the owner's
- * session, which the desk shows whole: it has no view of one sub-agent).
- * Nothing for the rest (a need on another plan's step is its own link).
+ * Whom a step's row opens: a step being worked, its worker's session: the
+ * owner's, or a sub-agent's own, "child N" of the owner's engine, the
+ * session "<owner>.<N>" (store.openAgent: the window every way to it
+ * opens; docs/sessions.md "Sub-agents are sessions"). Nothing for the
+ * rest (a need on another plan's step is its own link).
  */
 export function stepOpens(p: Plan, s: { status: string; owner?: string }): { open: () => void; tip: string } | undefined {
   if (s.status !== "doing") return undefined;
   const child = s.owner?.startsWith("child ") ? s.owner.slice(6) : "";
+  if (child)
+    return {
+      open: () => void store.openAgent(p.host, store.agentId(p.session, s.owner)),
+      tip: `sub-agent ${child} works it: open its session`,
+    };
   return {
     open: () => openPlanSession(p.host, p, store.get().phone ? "tab" : "new"),
-    tip: child ? `sub-agent ${child} works it, in the owner's session: open it` : "the owner works it: open its session",
+    tip: "the owner works it: open its session",
   };
 }
 

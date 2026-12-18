@@ -33,3 +33,6 @@
 .toolHeadWrap { display: flex; align-items: center; min-width: 0; }
 .toolHeadWrap > .toolHead { flex: 1 1 auto; min-width: 0; }
 .toolHeadWrap:hover .topen { opacity: 1; }
+/* A sub-agent's own session window: the quiet way back to its parent (tools/maker.tsx). */
+.subOf { margin: 0; padding: var(--sp-2) var(--sp-4) 0; color: var(--faint); font-size: var(--fs-xs); flex: none; }
+.subOf .twMaker { margin-left: 0; }

@@ -20,6 +20,8 @@ import type { NavSession } from "../nav/model";
 import type { SectionId } from "../nav/fold";
 import type { Activity } from "../recent";
 import { StatusIcon } from "../nav/SessRows";
+import { threeWords } from "../nav/tree";
+import { folderName } from "../hosts";
 import { GROUPS, pinKey, runningFor, useBackground, type BgItem } from "./background";
 import { StopAsk, useStopPress } from "../tiles/StopAsk";
 import "./background.css";
@@ -133,12 +135,15 @@ export function PinIcon({ on }: { on: boolean }) {
 function BgRow({ it, now, pinned, onOpen, onOwner, onPlan, stopping, setStopping }: { it: BgItem; now: number; pinned: boolean; onOpen: () => void; onOwner: () => void; onPlan?: () => void; stopping: boolean; setStopping: (v: boolean) => void }) {
   const t = runningFor(it, now);
   const owner = it.job && it.job.owner !== "main" ? `${it.owner ?? "session"} ${it.job.owner}` : it.owner;
-  const meta = [owner, t].filter(Boolean).join(" · ");
   const what = it.title || (it.call?.name ?? kindWord[it.kind]);
+  const sub = it.kind === "agent" && !it.call; // a sub-agent's session: Stop, in two layers
+  // A sub-agent is named as a session is (the names rule): its folder, then
+  // three words of what it does; the folder is then not said again.
+  const folder = sub ? folderName(it.cwd ?? "") : "";
+  const meta = [folder ? "" : owner, t].filter(Boolean).join(" · ");
   const tip = [what, it.call?.args && it.call.args !== what ? it.call.args : "", `${kindWord[it.kind]}${it.state ? " " + it.state : ""}`, owner && `in ${owner}`, it.step && `step ${it.step}`, t && `for ${t}`, it.host].filter(Boolean).join(" · ");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const sub = it.kind === "agent" && !it.call; // a sub-agent's session: Stop, in two layers
   const canStop = it.kind === "engine" || sub;
   const stop = async () => {
     setBusy(true);
@@ -163,7 +168,15 @@ function BgRow({ it, now, pinned, onOpen, onOwner, onPlan, stopping, setStopping
     <li className={"bgItem" + (pinned ? " pinned" : "")} data-bg={it.kind}>
       <button className="navB" onClick={onOpen} title={tip} aria-label={tip}>
         <StatusIcon activity={activityOf(it)} />
-        <span className="navT">{what}</span>
+        <span className="navT">
+          {folder ? (
+            <>
+              <span className="navFolder">{folder}</span> {threeWords(what)}
+            </>
+          ) : (
+            what
+          )}
+        </span>
         {meta && <span className="navM">{meta}</span>}
       </button>
       <span className="navActs">

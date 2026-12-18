@@ -63,6 +63,16 @@ window. What differs from the design above:
 - **Pins** are generic (`desk/src/pinned.ts`: a section's id and its item
   key) and kept by the gateway per person; Background is the first user.
   A pinned row that ended stays, dimmed, until unpinned.
+- **A sub-agent** (aw4 i_1ma5evt8p6629dr4ph7eev, 2026-12-18) is listed
+  while it works (dund's hosted row busy or asking; it leaves when it
+  ends, though its parent's engine runs on), named by its folder and three
+  words of its step's title (dund hostedTitle), and opens its own session
+  `<parent>.<n>`: the one window the side bar's tree, a plan step owned by
+  `child N` and a tool window's maker link open too. That window links
+  back to its parent ("sub-agent of …"); the row's owner link opens the
+  parent as the desk holds it (the gateway's id for a held parent).
+  decisions.md "A running sub-agent is one window, reached from
+  everywhere".
 - Not built: a row as one thing across sections (a job's watch, its
   reference), and the phone's own Background list (the drawer has the
   side bar's).

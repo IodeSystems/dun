@@ -41,6 +41,8 @@ import type { Session } from "../session";
 import "../agents/agents.css";
 import { StopAsk, useStopPress } from "./StopAsk";
 import { OriginAsks } from "../plans/PlansWin";
+import { MakerLink } from "../tools/maker";
+import { subParent } from "../nav/tree";
 import { AskCard } from "../plans/AskCard";
 import { asksFrom, asksOfSession, liveAskOf, usePlans } from "../plans/plans";
 
@@ -521,6 +523,8 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
       send();
     },
   };
+  // A sub-agent's own session ("<parent>.<n>") links back to its parent's, as a tool window does to its maker.
+  const subOf = subParent(s.id);
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
   return (
@@ -554,6 +558,11 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
       }}
     >
       {dropping && <div className="dropHint">Drop to attach</div>}
+      {subOf && (
+        <p className="subOf">
+          sub-agent of <MakerLink win={{ host: s.host, agent: s.agent, sessionId: subOf, cwd: s.cwd }} />
+        </p>
+      )}
       <FormHostContext.Provider value={formHost}>
         <ImageScope.Provider value={skey}>
         <SessionImages.Provider value={allImages}>

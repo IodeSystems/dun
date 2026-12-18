@@ -256,6 +256,10 @@ func (e *fakeEngine) run(id string) {
 			case "agent": // a sub-agent, running until "endagent"
 				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 2, State: "running", Prompt: "fix the build"}}})
 				continue
+			case "stepagent": // a sub-agent working a plan step: its brief is the harness's (agents.go brief)
+				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 3, State: "running",
+					Prompt: "Work step 2.1 of your parent's plan:\n\n## 2.1 [>] Write the parser\nfiles: parse.go\n\nThe plan's goal: ship it\n"}}})
+				continue
 			case "endagent":
 				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 2, State: "idle", Prompt: "fix the build"}}})
 				continue
