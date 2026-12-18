@@ -185,3 +185,53 @@ func TestBridgesFollowRoute(t *testing.T) {
 		t.Fatalf("pin: %+v", h.Agent)
 	}
 }
+
+// A question to the person open on an idle session (Carl 2026-12-18: "It
+// seems like wait idle interrupts asks?"), here a request of the gateway's
+// own as a proposal or a loop's gate is: no turn holds the session, but
+// the question does. dun updated, the session is not moved while it is
+// open; its answer is taken, and then it moves.
+func TestBridgesFollowWaitsForAnOpenQuestion(t *testing.T) {
+	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	bin := filepath.Join(uh, ".local", "bin")
+	bridgeDun(t, bin, bridgeOld)
+	g := newDetGW(t, Config{}, home, uh, bin, nil)
+	d := dialAgent(t, g.hs, "dun.local-bin")
+	d.init()
+	sid := d.newSessionIn(cwd)
+	d.promptAll(sid, "hello")
+	a := g.s.agent("dun.local-bin")
+	answered := make(chan bool, 1)
+	if !a.askPerson(sid, map[string]any{"toolCallId": "dunacp-gate-x", "title": "Allow this loop's gate?", "kind": "execute"}, nil,
+		func(ok bool) { answered <- ok }) {
+		t.Fatal("no desk has the question")
+	}
+	q, _ := d.until("the question", isMethod("session/request_permission"))
+	old := procOf(a, sid)
+
+	bridgeDun(t, bin, bridgeNew) // `dun update`
+	row, _ := agentNamed(g.agents(t), "dun.local-bin")
+	if b := row.Bridges; b == nil || b.Older != 1 || b.Waiting != 1 {
+		t.Fatalf("bridges: %+v", row.Bridges)
+	}
+	g.agents(t)
+	if procOf(a, sid) != old {
+		t.Fatal("the session was moved under its open question")
+	}
+	d.respond(q.ID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": "allow"}})
+	select {
+	case ok := <-answered:
+		if !ok {
+			t.Fatal("the answer was not the person's allow")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the answer was not taken")
+	}
+	// The answer is a look: the move needs no other.
+	n, _ := d.until("the move", isMethod(noteSessionRestored))
+	if s, _ := restoredOf(n); s != sid {
+		t.Fatalf("note: %s", n.Params)
+	}
+	waitGone(t, old)
+	d.promptAll(sid, "hello")
+}

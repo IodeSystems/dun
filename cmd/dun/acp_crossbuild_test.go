@@ -201,10 +201,10 @@ type crossDund struct {
 
 func (d *crossDund) engines() string { return filepath.Join(d.home, "dund", "engines") }
 
-// startCrossDund runs `exe dund serve` in a new DUN_HOME and waits for its
-// socket. Cleanup stops it (SIGTERM, which ends its engines), then kills by
+// startCrossDund runs `exe dund serve [args]` in a new DUN_HOME and waits
+// for its socket. Cleanup stops it (SIGTERM, which ends its engines), then kills by
 // pid any engine left and any dund a bridge started in this home.
-func startCrossDund(t *testing.T, exe, llmURL string) *crossDund {
+func startCrossDund(t *testing.T, exe, llmURL string, args ...string) *crossDund {
 	t.Helper()
 	home, err := os.MkdirTemp("", "dx") // short: socket paths
 	if err != nil {
@@ -219,7 +219,7 @@ func startCrossDund(t *testing.T, exe, llmURL string) *crossDund {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dund := exec.Command(exe, "dund", "--home", home, "serve")
+	dund := exec.Command(exe, append([]string{"dund", "--home", home, "serve"}, args...)...)
 	dund.Env = d.env
 	dund.Stdout, dund.Stderr = logf, logf
 	if err := dund.Start(); err != nil {

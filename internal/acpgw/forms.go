@@ -111,6 +111,9 @@ func (a *Agent) settle(r *inReq, by peer, answer msg) {
 	if a.sideKick != nil && r.sid != "" {
 		a.sideKick(r.sid) // no longer waiting on it (sidebar.go)
 	}
+	if a.asked != nil && r.isLiveAsk() {
+		a.asked() // a move it held may go now (bridges.go)
+	}
 	cancel := notification(methodCancelRequest, map[string]json.RawMessage{"requestId": r.m["id"]})
 	for p := range r.sentTo {
 		if p != by && a.peers[p] {

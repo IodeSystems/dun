@@ -189,15 +189,16 @@ export function toJobs(u: any): Job[] | undefined {
 }
 
 /** dund's config edit word in a session_info_update's _meta, if it carries it. */
-export function toCfgReload(u: any): { waiting: boolean; restarted: boolean; error?: string } | undefined {
+export function toCfgReload(u: any): { waiting: boolean; asking: boolean; restarted: boolean; error?: string } | undefined {
   const m = u?._meta?.["dun/config"];
   if (!m || typeof m !== "object") return undefined;
-  return { waiting: !!m.waiting, restarted: !!m.restarted, error: typeof m.error === "string" && m.error ? m.error : undefined };
+  return { waiting: !!m.waiting, asking: !!m.asking, restarted: !!m.restarted, error: typeof m.error === "string" && m.error ? m.error : undefined };
 }
 
 /** The quiet line for a session's config edit state, if any. */
 export function cfgReloadStatus(s: Pick<Session, "cfgReload">): string | undefined {
   if (s.cfgReload?.error) return s.cfgReload.error;
+  if (s.cfgReload?.waiting && s.cfgReload.asking) return "config changed · restarts after your answer"; // a question holds it (Carl 2026-12-18)
   if (s.cfgReload?.waiting) return "config changed · restarts when idle";
   return undefined;
 }
@@ -315,7 +316,7 @@ export interface Session {
   // dund's word on a config edit (session_info_update's _meta "dun/config";
   // docs/sessions-and-dund.md "Config edits"): waiting to restart on it, or
   // a config file that does not parse. Undefined: nothing to say.
-  cfgReload?: { waiting?: boolean; error?: string };
+  cfgReload?: { waiting?: boolean; asking?: boolean; error?: string };
   hadTurn?: boolean; // the agent has answered or a prompt ended: dun's start is over (phasesStatus)
   commands: Command[];
   working: boolean;
@@ -732,7 +733,7 @@ function step(d: Draft, u: any) {
       if (jobs) d.s.jobs = jobs;
       const cr = toCfgReload(u);
       if (cr) {
-        d.s.cfgReload = cr.waiting || cr.error ? { waiting: cr.waiting, error: cr.error } : undefined;
+        d.s.cfgReload = cr.waiting || cr.error ? { waiting: cr.waiting, asking: cr.asking || undefined, error: cr.error } : undefined;
         if (cr.restarted) {
           d.items().push({ kind: "note", text: "Restarted on the config change." });
           d.s.turnEnded = true;

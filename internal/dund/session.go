@@ -223,9 +223,11 @@ type session struct {
 	// moving: the move is under way.
 	stale string
 	// cfgWait: a config file this engine read at start changed, and it
-	// restarts at its next idle (configwatch.go), cfgWhy saying which.
-	cfgWait bool
-	cfgWhy  string
+	// restarts at its next idle (configwatch.go), cfgWhy saying which;
+	// cfgAsking: the engine was asking the person when the wait was last
+	// said.
+	cfgWait, cfgAsking bool
+	cfgWhy             string
 	// staleAuto: stale is adoption's (another build), not a person's ask:
 	// with nothing needing the engine it is stopped, not moved (checkStale).
 	staleAuto    bool

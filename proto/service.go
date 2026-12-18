@@ -548,7 +548,10 @@ func SortSessions(items []SessionSummary) {
 // config"). None set: nothing waits, and nothing is wrong (a fixed file, a
 // restart for another reason). A state type: a late client gets the last.
 type ConfigReload struct {
-	Waiting   bool   `json:"waiting,omitempty"`
+	Waiting bool `json:"waiting,omitempty"`
+	// Asking: it waits on a question open to the person (an ask, a
+	// proposal): it restarts after their answer.
+	Asking    bool   `json:"asking,omitempty"`
 	Restarted bool   `json:"restarted,omitempty"`
 	Error     string `json:"error,omitempty"`
 }

@@ -10489,10 +10489,10 @@ sessions-and-dund.md "Config edits".
 - **A change is a different parse** (the JSON re-encoded), looked at
   500 ms after a burst's last event: a save is several writes, a touch is
   none.
-- **A question kept across a restart does not hold it.** restart_engine's
-  stop suspends a replayable question and the new engine asks it again
-  with the same ask id, so an asking engine is idle for this; one whose
-  question is not kept waits, as for a turn.
+- **A question open to the person holds it**, kept across a restart or
+  not ("An open question is busy for restarts", below). Until then a
+  replayable question was taken as idle: the stop suspended it and the new
+  engine asked it again.
 - **A file that does not parse restarts nothing and drops the waiting
   marks**: an engine started on it would read a zero config (no model).
   Said in dund's log and to each session (`config_reload {error}`).
@@ -10500,7 +10500,8 @@ sessions-and-dund.md "Config edits".
   engine's move is (2026-12-17, "So many idle"): its next start reads the
   new file.
 - **The person sees two lines at most**: "config changed · restarts when
-  idle" while it waits, "Restarted on the config change." after.
+  idle" while it waits ("· restarts after your answer" while a question
+  holds it), "Restarted on the config change." after.
 - **Off:** `DUN_NO_CONFIG_RELOAD=1` for dund, or `no_config_reload` in
   config.json.
 
@@ -10592,3 +10593,33 @@ What the prompts now say (plansvc.Strategies, which every plan owner gets, both 
 - A sub-agent does only its step. Work it finds beyond the step goes in its report as proposed steps, and the parent turns those into steps.
 
 Only the prompt carries this. Nothing in the harness refuses a large step, because deciding what is "one result" takes judgement.
+
+## An open question is busy for restarts (Carl 2026-12-18)
+
+Carl: "I'm seeing it interact badly with some things -- cancelling
+requests and stuff. It seems like wait idle interrupts asks?" The
+restart-when-idle of a config edit (dund's config watch) took an engine
+whose turn waited only on the person's question as idle when the question
+was replayable (ask_user, dunctl ask): the engine was stopped, the new one
+asked it again with the same ask id. Through the gateway the desk saw the
+form it was answering replaced by a second one ("Question 2") and that one
+withdrawn as the first one's answer went in; an answer that arrived
+between the stop and the new engine's ask had no question to go to. So:
+
+- **An open question to the person is busy**, as a turn is, for the
+  restarts nobody asked for: dund's config reload (`configIdle`: any ask,
+  mount or file-access question; a proposal not yet answered) and the
+  gateway's move of a session to a new dun build (`follow`: any request
+  the gateway holds for the session, the agent's permission or form, or
+  its own proposal or loop gate). Neither restarts the session; it
+  restarts once the question is answered and the turn is over.
+- **The wait says what it waits on**: `config_reload {waiting, asking}`;
+  the desk's line is "config changed · restarts after your answer".
+- **Unchanged:** a dund upgrade's own path (its stop keeps a replayable
+  question, the next dund's engine asks it again), and the restarts the
+  person asks for (restart_engine, stop_engine, a model or sandbox
+  switch), which suspend a replayable question as before. An adopted
+  engine's move at idle (checkStale) already counted a question as busy.
+- A proposal or a loop gate can stay open for days; the session keeps its
+  old config or build until it is answered. That is the rule: the person's
+  open question is not taken from them by a background restart.
