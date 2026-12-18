@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: the right gutter rail</title>
+<!-- A static mockup (Carl 2026-12-17): "a colored slim icon on the right
+     gutter … collapsible and draggable. Think of a thin stack of icons on
+     the sidebar, it hides when you have a mobile keyboard up, the bottom
+     icon is a drag icon, and if you tap it it shrinks to that toggle drag
+     icon, tap again and it opens, the icons in it are the stack, and you can
+     drag those to the left side of the right side of the screen."
+
+     Read as: a RAIL on the right gutter (not the drawer's left-side sheet) —
+     a thin stack of colored icons, one per thing parked there (a plan node's
+     conversation, a child, a log). Bottom icon is a drag handle: TAP it and
+     the stack shrinks to just that icon; TAP again and it opens. DRAG it and
+     the rail moves to the left edge (or back). The rail hides while the
+     mobile keyboard is up, so it never covers the composer.
+
+     Try them: tap the bottom icon, drag it sideways, and press "keyboard" to
+     see the rail hide. -->
+<style>
+:root{--bg:#0e0c09;--panel:#151209;--sunken:#0b0906;--line:#332c1c;--text:#eee5d2;--muted:#a89c85;--faint:#8d8168;--accent:#c49148;--primary:#9c6824;--ok:#9cb886;--bad:#d98a7a;--wash:#1b1f26;--chip:#2d323c;--hover:#241e14;
+--mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#070604;color:var(--text);font:14px/1.45 var(--mono);padding:24px;display:flex;flex-direction:column;gap:30px}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:0;color:var(--accent);font-weight:400}
+p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
+.grow{flex:1}.small{font-size:12px;color:var(--faint)}
+.row{display:flex;gap:26px;flex-wrap:wrap;align-items:flex-start}
+.ctl{display:flex;gap:8px;align-items:center;margin-top:8px}
+.ctl button{font:12px var(--mono);color:var(--text);background:var(--chip);border:1px solid var(--line);border-radius:7px;padding:6px 9px;cursor:pointer}
+.phone{width:390px;height:760px;background:var(--bg);border:1px solid var(--line);border-radius:22px;position:relative;overflow:hidden;display:flex;flex-direction:column;flex:none}
+.top{padding:8px 12px;color:var(--faint);font-size:11px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex:none}
+.scroll{flex:1;overflow:auto;padding:10px 12px 14px;display:flex;flex-direction:column;gap:9px;font-size:13px}
+.msg{border:1px solid var(--line);border-radius:9px;padding:7px 9px;color:var(--muted);background:var(--sunken)}
+.msg.you{border-color:#4a3a1c;background:#191307;color:var(--text);align-self:flex-end;max-width:86%}
+.msg .who{font-size:11px;color:var(--faint);margin-bottom:3px}
+.bar{display:flex;align-items:center;gap:6px;min-height:48px;padding:8px 10px;border-top:1px solid var(--line);background:var(--wash);flex:none}
+.ic{width:36px;height:36px;flex:none;display:inline-flex;align-items:center;justify-content:center;background:var(--chip);border:0;border-radius:8px;color:var(--text)}
+.ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.usage{font-size:11px;color:var(--faint);display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
+.usage b{font-weight:400;color:var(--muted)}
+.send{width:38px;height:38px;flex:none;border-radius:50%;background:var(--primary);border:0;color:var(--text);display:inline-flex;align-items:center;justify-content:center}
+.send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
+/* THE RAIL: a thin stack of colored icons in the right gutter */
+.rail{position:absolute;right:2px;top:96px;z-index:7;display:flex;flex-direction:column;gap:6px;padding:4px;border-radius:12px;background:rgba(21,18,9,.86);border:1px solid var(--line);transition:transform .18s ease-out,opacity .18s}
+.rail.left{right:auto;left:2px}
+.rail.min{gap:0;padding:2px}
+.rail.min .stacked{display:none}
+.rail.hide{opacity:0;transform:translateX(24px);pointer-events:none}
+.rail.left.hide{transform:translateX(-24px)}
+/* one icon: colored, with a figure under it */
+.pip{width:40px;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--sunken);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;padding:3px 2px}
+.pip:active{background:var(--hover)}
+.pip svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.pip .fig{font-size:9px;color:var(--faint);white-space:nowrap}
+/* the color is the state: running, done, waiting on you, a log */
+.pip.run{color:var(--accent);border-color:var(--accent);box-shadow:0 0 0 3px rgba(196,145,72,.14)}
+.pip.ok{color:var(--ok)}
+.pip.ask{color:var(--bad);border-color:var(--bad)}
+.pip.idle{color:var(--muted)}
+/* the bottom icon: a drag handle; tap shrinks/opens, drag moves the rail */
+.grip{width:40px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--chip);color:var(--muted);display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none}
+.grip:active{cursor:grabbing;background:var(--hover)}
+.grip svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+/* the keyboard: the rail hides while it is up */
+.kb{flex:none;display:none;border-top:1px solid var(--line);background:#12100c;padding:10px;gap:6px;justify-content:center}
+.kb.on{display:flex}
+.key{width:30px;height:34px;border-radius:5px;background:var(--chip);border:1px solid var(--line);color:var(--faint);font-size:11px;display:inline-flex;align-items:center;justify-content:center}
+.key.wide{width:70px}.key.sp{width:44px}
+/* a peek: the parked node's conversation, opened from a pip */
+.peek{position:absolute;left:0;right:52px;bottom:52px;background:var(--panel);border:1px solid var(--line);border-radius:10px 0 0 10px;padding:8px 10px;font-size:12px;color:var(--muted);z-index:6;box-shadow:-10px 0 30px rgba(0,0,0,.5)}
+.peek .ph2{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--text);margin-bottom:4px}
+</style>
+</head>
+<body>
+<header>
+<h1>The right gutter rail</h1>
+<p class="note">Carl, 2026-12-17: "a colored slim icon on the right gutter, collapsible and draggable … a thin stack of icons on the sidebar, hides when you have a mobile keyboard up, the bottom icon is a drag icon, tap it and it shrinks to that toggle drag icon, tap again and it opens, and you can drag those to the left side or the right side of the screen." Each pip is one thing parked there — a plan node's conversation, a child, a log — colored by its state (accent: running; green: done; red: waiting on you; grey: idle) with its figure under it. The grip is the bottom icon: tap to collapse, drag to move the rail to the other edge. Try the buttons under each phone.</p>
+</header>
+
+<div class="row">
+<section>
+<h2>Open, on the right</h2>
+<div class="phone" id="p1">
+  <div class="top">☰ child 2 of dun <span class="grow"></span> 47.2k · $0.31</div>
+  <div class="scroll">
+    <div class="msg you">Read docs/acp.md and add the flag where the options are listed.</div>
+    <div class="msg"><div class="who">child 2</div>Read the file. The flag goes in the table at line 263.</div>
+    <div class="msg you"><span style="float:right;font-size:11px;color:var(--faint)"><b style="color:var(--accent);font-weight:400">$0.04</b> · 2.6k</span>Also fix the cost line — it says the session total.</div>
+    <div class="msg"><div class="who">child 2</div>Done.</div>
+  </div>
+  <div class="rail">
+    <div class="pip ask" title="step 4 waits on you"><svg viewBox="0 0 24 24"><path d="M12 17h.01M12 13a2 2 0 1 0 0-4"/><circle cx="12" cy="12" r="9"/></svg><span class="fig">ask</span></div>
+    <div class="pip run" title="step 3, child 2, running"><svg viewBox="0 0 24 24"><path d="M4 12h4l3 7 4-14 3 7h2"/></svg><span class="fig">4.8k</span></div>
+    <div class="pip ok" title="step 1, done"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg><span class="fig">12.4k</span></div>
+    <div class="pip idle" title="the child's log"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg><span class="fig">log</span></div>
+    <div class="grip" title="tap: collapse · drag: move to the other edge"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></div>
+  </div>
+  <div class="kb"><span class="key">q</span><span class="key">w</span><span class="key">e</span><span class="key">r</span><span class="key">t</span><span class="key">y</span><span class="key sp">⇧</span><span class="key wide">space</span><span class="key sp">⏎</span></div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+    <span class="usage"><b>4.8k of 262k</b>$0.08</span>
+    <span class="grow"></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+<div class="ctl"><button onclick="collapse('p1')">tap the grip: collapse</button><button onclick="move('p1')">drag the grip: to the left</button><button onclick="keyboard('p1')">keyboard up</button></div>
+</section>
+
+<section>
+<h2>Collapsed to the grip, and on the left</h2>
+<p class="note">The grip alone sits in the gutter, so nothing covers the conversation; the grip's dots point the way it will move. Tap it and the stack comes back.</p>
+<div class="phone" id="p2">
+  <div class="top">☰ child 2 of dun <span class="grow"></span> 47.2k · $0.31</div>
+  <div class="scroll">
+    <div class="msg you">Read docs/acp.md and add the flag.</div>
+    <div class="msg"><div class="who">child 2</div>Done: line 263 and the cost paragraph.</div>
+    <div class="msg you">Run the desk's tests.</div>
+    <div class="msg"><div class="who">child 2</div>1236 pass.</div>
+  </div>
+  <div class="rail left min">
+    <div class="stacked"><div class="pip run"><svg viewBox="0 0 24 24"><path d="M4 12h4l3 7 4-14 3 7h2"/></svg><span class="fig">4.8k</span></div>
+    <div class="pip ok"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg><span class="fig">12.4k</span></div>
+    <div class="pip ask"><svg viewBox="0 0 24 24"><path d="M12 17h.01M12 13a2 2 0 1 0 0-4"/><circle cx="12" cy="12" r="9"/></svg><span class="fig">ask</span></div></div>
+    <div class="grip" title="tap: open the stack"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></div>
+  </div>
+  <div class="peek"><div class="ph2"><span style="color:var(--accent)">●</span> Document it <span class="grow"></span><span class="small">4.8k · $0.08 · 4m</span></div>child 2 · running · tap the pip to open the whole conversation</div>
+  <div class="bar">
+    <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+    <span class="usage"><b>4.8k of 262k</b>$0.08</span>
+    <span class="grow"></span>
+    <span class="send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+  </div>
+</div>
+<div class="ctl"><button onclick="expand('p2')">tap the grip: open</button><button onclick="move('p2')">drag the grip: to the right</button></div>
+</section>
+</div>
+
+<script>
+function el(id,sel){return document.querySelector('#'+id+' '+sel)}
+function collapse(id){var r=el(id,'.rail');r.classList.toggle('min');r.classList.remove('hide')}
+function expand(id){var r=el(id,'.rail');r.classList.remove('min');r.classList.remove('hide')}
+function move(id){el(id,'.rail').classList.toggle('left')}
+function keyboard(id){var p=document.querySelector('#'+id);el(id,'.kb').classList.toggle('on');el(id,'.rail').classList.toggle('hide')}
+</script>
+
+</body>
+</html>
