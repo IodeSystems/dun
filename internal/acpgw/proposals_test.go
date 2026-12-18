@@ -3,6 +3,7 @@ package acpgw
 import (
 	"context"
 	"encoding/json"
+	"github.com/iodesystems/dun/internal/planfile"
 	"strings"
 	"testing"
 	"time"
@@ -90,4 +91,16 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 		n := dd.Graph.Get("1")
 		return n != nil && n.Status == taskgraph.Done
 	})
+	// With a plan of work, the main agent hands a proposal to an owner
+	// (docs/asks.md): refused, with the step to write.
+	if err := s.tasks.service(plan).Plan(plan, "").Edit(context.Background(), func(g *taskgraph.Graph) error {
+		_, err := planfile.Add(g, "Draft it", "", nil, "drafted", "", "")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out := tool("propose", map[string]any{"artifacts": arts, "use": "reply", "why": "w", "tldr": "t", "risks": "none"}); !strings.Contains(out, "not proposed: this session has a plan") ||
+		!strings.Contains(out, "plan.md") || strings.Contains(out, "$DUN_PLAN") {
+		t.Fatalf("root with a plan: %s", out)
+	}
 }

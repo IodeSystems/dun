@@ -120,6 +120,9 @@ type OwnerControl struct {
 	By     string `json:"by"`
 	ByName string `json:"by_name"`
 	Root   string `json:"task,omitempty"`
+	// Ask: the plan's root is an ask step's (AskOwned): the owner asks the
+	// person itself, briefed (docs/asks.md). StartCommands sets it.
+	Ask bool `json:"ask,omitempty"`
 }
 
 // StartCommands are an owner's first commands, in order: plan-owner (who
@@ -127,6 +130,7 @@ type OwnerControl struct {
 // kickoff. They are queued whole before anyone can start it: an owner seen
 // between two of them would look idle.
 func StartCommands(o OwnerControl, planText, until string) []proto.Command {
+	o.Ask = o.Ask || AskOwned(planText, o.Root)
 	owner, _ := json.Marshal(o)
 	plan, _ := json.Marshal(map[string]string{"text": planText})
 	return []proto.Command{

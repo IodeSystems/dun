@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -139,6 +140,9 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 	if h.autoRound() {
 		return "", errors.New(askAutoRefused)
 	}
+	if h.rootPlanned() {
+		return "", errors.New(plansvc.RootAskRefused) // the main agent does not stop for the person (docs/asks.md)
+	}
 	q := strings.TrimSpace(p.Question)
 	if msg := checkAsk(q, p.Options, p.Details, p.Multi, p.Recommended); msg != "" {
 		return "", errors.New(askWording.Replace(msg))
@@ -156,13 +160,73 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 		defer cancel()
 		ctx = context.WithValue(ctx, askDeadlineKey{}, time.Now().Add(d))
 	}
-	ctx = WithAskExtra(ctx, AskExtra{Details: p.details(), Skip: true, Brief: plansvc.CleanBrief(p.brief())})
+	owner := h.askOwnerOf()
+	ctx = WithAskExtra(ctx, AskExtra{Details: p.details(), Skip: true, Brief: plansvc.CleanBrief(p.brief()), Owner: owner})
 	line := h.tdAsk() // task-driver: the person said to skip the questions (taskdriver.go)
 	out, err := h.askUserRun(ctx, ask, q, p)
+	if err == nil && owner != nil {
+		h.recordAnswer(owner.Step, q, out)
+	}
 	if err == nil && line != "" {
 		out = strings.TrimRight(out, "\n") + "\n" + line
 	}
 	return out, err
+}
+
+// rootPlanned reports whether this is the main agent of a session with a
+// plan (an open step of work: not a proposal) that owns no ask step: its
+// ask_user and propose are refused with how to make an ask step instead
+// (docs/asks.md). A session with no plan asks directly: it is a
+// conversation, and the person is in it (docs/decisions.md "The main
+// agent does not ask"). A sub-agent's ask goes to its parent.
+func (h *Harness) rootPlanned() bool {
+	if h.isChild() {
+		return false
+	}
+	r := h.root()
+	if r.askOwner() != nil {
+		return false
+	}
+	return plansvc.HasWork(r.currentPlan())
+}
+
+// askOwnerOf is who owns the ask this session asks now (an ask step's
+// owner: its session, plan file, root and parent), nil when it owns none.
+// The parent's step is the host's to find (the gateway's listing).
+func (h *Harness) askOwnerOf() *proto.AskOwner {
+	r := h.root()
+	st := r.askOwner()
+	if st == nil {
+		return nil
+	}
+	step := plansvc.OwnedRoot(st.Root, r.currentPlan())
+	parent := st.By
+	if parent == proto.PlanOwnerOf {
+		parent = ""
+	}
+	return &proto.AskOwner{Session: r.SessionID(), Plan: r.planPath(), Step: step, Parent: parent}
+}
+
+// recordAnswer writes the person's answer to an ask owner's question into
+// its root step's body, as dun's paragraph (planfile.AnswerPrefix): the
+// root rule's proof that the person decided (plansvc.RootRule), which no
+// file edit can make. A skip is not an answer.
+func (h *Harness) recordAnswer(step, q, out string) {
+	if step == "" {
+		return
+	}
+	shown := strings.TrimSpace(askAnswerShown(out))
+	if shown == "" || shown == "(skipped)" {
+		return
+	}
+	r := h.root()
+	unblocked := false
+	line := fmt.Sprintf("(asked %q): %s.", q, strings.Join(strings.Fields(shown), " "))
+	if err := r.planEdit(plansvc.AnswerStep(step, line, &unblocked)); err != nil {
+		fmt.Fprintf(os.Stderr, "dun: the answer was not recorded on step %s: %v\n", step, err)
+		return
+	}
+	r.settlePlan()
 }
 
 // askUserRun asks q and reads the answer as dunctl prints it.

@@ -78,6 +78,9 @@ func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Pro
 	if h.isChild() {
 		return proto.Proposed{}, errChildPropose
 	}
+	if h.rootPlanned() {
+		return proto.Proposed{}, errors.New(plansvc.RootProposeRefused) // an owner prepares and holds it (docs/asks.md)
+	}
 	r := h.root()
 	if err := o.Check(); err != nil {
 		return proto.Proposed{}, err

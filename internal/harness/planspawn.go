@@ -275,6 +275,9 @@ type planOwnerState struct {
 	// (plansvc.RootRule). The key stays "task", as sidecars out there have it.
 	Root     string   `json:"task,omitempty"`
 	Reported []string `json:"reported,omitempty"`
+	// Ask: its root is an ask step's (plansvc.AskOwned): it asks the
+	// person itself, briefed (docs/asks.md).
+	Ask bool `json:"ask,omitempty"`
 }
 
 // planOwnerMem is the root's owner state in memory, read on first use.
@@ -324,6 +327,12 @@ func (h *Harness) ownerSaveLocked() {
 // spawns the session. The system prompt gets the owner's section then
 // (ownerSection), once: the same control again changes nothing.
 func (h *Harness) SetPlanOwner(by, byName, root string) error {
+	return h.SetPlanOwnerAsk(by, byName, root, false)
+}
+
+// SetPlanOwnerAsk is SetPlanOwner, ask true when its plan's root is an ask
+// step's (the control's ask: plansvc.OwnerControl.Ask).
+func (h *Harness) SetPlanOwnerAsk(by, byName, root string, ask bool) error {
 	by = strings.TrimSpace(by)
 	if by == "" {
 		return errors.New("plan-owner: no originator")
@@ -331,12 +340,12 @@ func (h *Harness) SetPlanOwner(by, byName, root string) error {
 	r := h.root()
 	r.owner.mu.Lock()
 	st := r.ownerLocked()
-	changed := st == nil || st.By != by || st.ByName != byName || st.Root != root
+	changed := st == nil || st.By != by || st.ByName != byName || st.Root != root || st.Ask != ask
 	if st == nil || st.By != by {
 		st = &planOwnerState{By: by}
 		r.owner.st = st
 	}
-	st.ByName, st.Root = byName, root
+	st.ByName, st.Root, st.Ask = byName, root, ask
 	r.ownerSaveLocked()
 	r.owner.mu.Unlock()
 	if changed {
@@ -358,7 +367,23 @@ func (h *Harness) ownerSection() string {
 	if st == nil {
 		return ""
 	}
-	return plansvc.OwnerPrompt(st.By, st.ByName, st.Root)
+	return plansvc.OwnerPromptAsk(st.By, st.ByName, st.Root, st.Ask)
+}
+
+// askOwner is this session's owner state when it owns an ask step (its
+// root is the person's decision), nil else. Root only.
+func (h *Harness) askOwner() *planOwnerState {
+	if h.isChild() {
+		return nil
+	}
+	h.owner.mu.Lock()
+	defer h.owner.mu.Unlock()
+	st := h.ownerLocked()
+	if st == nil || !st.Ask {
+		return nil
+	}
+	c := *st
+	return &c
 }
 
 // ownerRoot is this session's plan's root when it owns a plan someone

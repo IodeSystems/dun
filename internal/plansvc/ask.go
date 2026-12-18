@@ -382,6 +382,16 @@ func AnswerStepCtl(c proto.PlanAnswerCtl, unblocked *bool) func(*taskgraph.Graph
 		if !strings.Contains(n.Details, para) {
 			n.Details = strings.TrimSpace(strings.TrimSpace(n.Details) + "\n\n" + para)
 		}
+		// An ask owner's root (its done when the person decided, handed to
+		// it: no delegate of its own) hears every answer the person gives
+		// in its plan, a proposal's too: the root rule's proof that they
+		// decided (RootRule).
+		for _, m := range pl.Nodes {
+			if m.ID != id && planfile.DecidedDoneWhen(m.DoneWhen) && !planfile.IsAskStep(m) && m.Status != taskgraph.Done && m.Status != taskgraph.Dropped &&
+				!strings.Contains(m.Details, para) {
+				m.Details = strings.TrimSpace(strings.TrimSpace(m.Details) + "\n\n" + para)
+			}
+		}
 		proposal := planfile.IsProposal(n)
 		if !proposal { // answered: the ask is done, its answer in the body
 			for _, k := range planfile.AskFields {

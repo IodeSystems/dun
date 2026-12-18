@@ -279,6 +279,8 @@ type XEffect struct {
 	// Blocked: the step was open and is blocked for a decision now (the
 	// need was lost); Unblocked: a step blocked for that need is todo again.
 	Blocked, Unblocked bool
+	// Decided: an ask step (IsAskStep) its owner closed is done now.
+	Decided bool
 	// Status is the step's status after.
 	Status taskgraph.Status
 }
@@ -314,7 +316,27 @@ func ApplyX(g *taskgraph.Graph, id, ref string, s XState) (XEffect, error) {
 		if note := XNote(ref, s); prev.State != XMet && !strings.Contains(n.Details, note) {
 			n.Details = strings.TrimSpace(n.Details + "\n\n" + note)
 		}
-		if n.Status == taskgraph.Blocked && BlockedBy(n) == label {
+		if pid, _, _ := ParseRef(ref); IsAskStep(n) && pid == Delegate(n) && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
+			// An ask step (docs/asks.md): its owner closed it with the
+			// decision and why, so the step is decided: done with that
+			// account, and the steps that need it are ready.
+			why := strings.TrimSpace(s.Why)
+			if why == "" {
+				why = "its owner closed it"
+			}
+			if n.Status == taskgraph.Blocked {
+				if err := SetStatus(g, id, taskgraph.Todo, ""); err != nil {
+					return eff, err
+				}
+			}
+			if err := SetStatus(g, id, taskgraph.Done, "decided: "+why); err != nil {
+				return eff, err
+			}
+			n = g.Get(id)
+			SetMeta(n, MetaBlockedBy, "")
+			SetMeta(n, MetaReadyWhen, "")
+			eff.Unblocked, eff.Decided = true, true
+		} else if n.Status == taskgraph.Blocked && BlockedBy(n) == label {
 			if err := SetStatus(g, id, taskgraph.Todo, ""); err != nil {
 				return eff, err
 			}

@@ -159,6 +159,9 @@ func (h *taskHub) sysInstructions(b mcpBinding) string {
 	owner := h.owner(id) != nil
 	if owner {
 		out += "\n\n" + plansvc.OwnerStrategies
+		if h.askOwned(id) {
+			out += "\n\n" + plansvc.AskOwnerStrategies
+		}
 	}
 	return withOutbox(out, owner)
 }
@@ -251,6 +254,9 @@ func (h *taskHub) proposeTool(ctx context.Context, b mcpBinding, raw json.RawMes
 	if h.ensureFile(id) == "" {
 		return toolErr("propose: this session has no plan file")
 	}
+	if h.rootPlanned(id) {
+		return toolErr(plansvc.PlanFileWords.Replace(plansvc.RootProposeRefused)) // an owner prepares and holds it (docs/asks.md)
+	}
 	got, err := h.service(id).Propose(ctx, id, id, plansvc.ProposeOpts{Artifacts: a.Artifacts, Use: a.Use, Why: a.Why, TLDR: a.TLDR, Risks: a.Risks})
 	if err != nil {
 		return toolErr(err.Error())
@@ -274,4 +280,26 @@ func (h *taskHub) proposalStatusTool(b mcpBinding, raw json.RawMessage) any {
 	st := h.asks.Status(h.planOf(b.agent, b.sid), a.ID, a.Artifacts)
 	out, _ := json.Marshal(st)
 	return toolText(string(out) + "\n" + plansvc.StatusText(st))
+}
+
+// askOwned reports whether plan id is an ask step's owner's: an owner
+// whose root is the person's decision (plansvc.AskRootOf).
+func (h *taskHub) askOwned(id string) bool {
+	o := h.owner(id)
+	if o == nil {
+		return false
+	}
+	d, err := h.store.Load(context.Background(), id)
+	return err == nil && plansvc.AskRootOf(&d.Graph, o.Root)
+}
+
+// rootPlanned reports whether plan id's session is a main agent with a
+// plan (plansvc.HasWork) that owns no ask: its proposal goes to an owner
+// (docs/asks.md).
+func (h *taskHub) rootPlanned(id string) bool {
+	if h.askOwned(id) {
+		return false
+	}
+	d, err := h.store.Load(context.Background(), id)
+	return err == nil && plansvc.HasWork(&d.Graph)
 }

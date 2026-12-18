@@ -687,7 +687,7 @@ func (h *taskHub) noticesFor(agent, sid string) string {
 // line): a plan of n's title, done when and body, whose root is the step,
 // owned by its agent (else the caller's) in its folder, with its budget.
 func (h *taskHub) delegate(ctx context.Context, plan string, n taskgraph.Node) (string, string, error) {
-	id, _, err := h.delegateSpawn(ctx, plan, plansvc.DelegateOpts{Title: n.Title, DoneWhen: n.DoneWhen, Body: n.Details,
+	id, _, err := h.delegateSpawn(ctx, plan, plansvc.DelegateOpts{Title: n.Title, DoneWhen: n.DoneWhen, Body: plansvc.DelegatedBody(&n),
 		Agent: planfile.DelegateAgent(&n), Folder: planfile.Meta(&n, planfile.MetaFolder), Budget: planfile.Meta(&n, planfile.MetaBudget)})
 	if err != nil {
 		return "", "", err
