@@ -10580,3 +10580,15 @@ or .dun/dun.json):
   SaveConfig still is.
 - A new state field goes in `State`, never `DunConfig`; one that was in
   config.json is added to `StateKeys` so the move and the watch know it.
+
+## Plan steps are unitary; scope grows through the DAG (Carl 2026-12-18)
+
+Carl: "main agents sometimes OVERLOAD a single subagent instead of building a dag - plan items should be simple and unitary - adjustments are meant for refining and redirecting, however, expanding scope should be implemented via Plan DAG."
+
+What the prompts now say (plansvc.Strategies, which every plan owner gets, both as the built-in server's instructions and in the system prompt; harness systemChild):
+
+- A step is one result that one owner can finish and check alone. A step that holds several results is split into steps joined by needs: before it is delegated, so independent parts run in parallel.
+- A message to a running owner only refines or redirects that owner's own step. More work, or wider work, becomes new steps in the plan. It is never piled onto an owner's step or sent to the owner as more work.
+- A sub-agent does only its step. Work it finds beyond the step goes in its report as proposed steps, and the parent turns those into steps.
+
+Only the prompt carries this. Nothing in the harness refuses a large step, because deciding what is "one result" takes judgement.
