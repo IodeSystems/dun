@@ -170,3 +170,26 @@ an ended owner's ask over by itself: whether a question still matters
 after its owner is gone is the person's call, and an automatic hand-over
 would bring back asks they had let go.
 
+
+**A call left running with no question (2026-12-18).** Carl's desk showed
+a main agent's ask_user ("Asking approval to merge proto#2283") running,
+its window saying no question was open. What could leave it so, and what
+each does now:
+
+- A refusal (the root rule, a short briefing) ends the call at once with
+  the refusal; it is told as the bash call it stays, never as an ask_user
+  (`askClient`).
+- A restart that did not ask the question again: the next turn's heal
+  answers the call and now tells the clients it ended (`tellOrphanEnd`);
+  until then the bridge ends it for the desk once the engine is idle with
+  no question (internal/acp `orphans.go`, `_meta.dun.ended: "turn"`), and
+  a bridge that is new (woken, after a gateway restart) does the same for
+  a call its loaded history leaves without a result.
+- The engine still waits but the desk lost the form (cancelled and parked
+  as text, a gateway restart): the tool window's Ask again raises the
+  same question again (`_dun/ask/again`).
+- End call ends an orphan too (a call no engine runs), with the reason as
+  its result for the model's next turn (`endOrphan`); Stop with no turn to
+  end ends the calls left running.
+- An agent that is not dun asks in its own interface: the window says so
+  and offers Stop turn.
