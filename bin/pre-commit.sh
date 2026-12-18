@@ -28,6 +28,6 @@ make test-changed BASE="$base"
 
 if [ -n "$deskfiles" ]; then
 	echo "== desk"
-	(cd desk && { [ -d node_modules ] || pnpm install --frozen-lockfile; } && npx tsc --noEmit -p . && TZ=UTC npx vitest run)
+	(cd desk && { [ -d node_modules ] || pnpm install --frozen-lockfile; } && npx tsc -b && TZ=UTC npx vitest run)
 fi
 echo "pre-commit: ok"
