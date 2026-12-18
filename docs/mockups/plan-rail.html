@@ -64,7 +64,8 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
    screen edge on the outside. */
 /* Each pip is its own button: the two corners on the inside edge are rounded.
    Right rail: left-top and left-bottom. Left rail: right-top and right-bottom. */
-.rail .pip,.rail .grip{border-radius:0 0 0 3px}
+/* shorthand is TL TR BR BL: 3px 0 0 3px = top-left and bottom-left. */
+.rail .pip,.rail .grip{border-radius:3px 0 0 3px}
 .rail.left .pip,.rail.left .grip{border-radius:0 3px 3px 0}
 
 .rail.min{gap:0}
