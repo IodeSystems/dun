@@ -1951,7 +1951,16 @@ across hosts as it does sessions.
   WaitingList, `ProposalDoc.tsx`): among the asks, oldest first; each a list of its artifacts, a link
   at its version, a text shut until opened; then what it is for and why,
   once; Reject and Discuss on the left, Approve on the right, one answer
-  for the whole. A proposal is an ask like any other (the one card, the
+  for the whole. A text (and an approve ask's document) has "Open in a
+  window" on the desktop (Carl 2026-12-17: the artifact is very large,
+  open it in another tab or window): a desk window of its own
+  (`artifact/ArtifactWin.tsx`, `store.openArtifact`) split beside the asks,
+  which give up being maximized for it, the discussion left where it was;
+  opened again it is the same window; its tile's pop-out moves it to a
+  browser window. It shows the ask's head and the text (Markdown unless
+  its name says another format), and keeps it, marked answered, once the
+  ask is. On a phone there is no room beside: the ask in full, whose
+  Artifact and Chat tabs switch between the two. A proposal is an ask like any other (the one card, the
   one route, `POST /plans/answer`); its row has `artifacts` (`label`,
   `name`, `link`, `version`, `text`) and `use`.
 - **Only the person approves.** An answer comes through `/plans/answer`

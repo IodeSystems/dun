@@ -18,3 +18,20 @@ export const kindWords = (a: PlanAsk) => (a.live ? (a.live.method === "elicitati
 
 /** "Launch the beta site · step 5 · choose"; a live one, "site · permission". */
 export const askHead = (a: PlanAsk) => [a.goal || folderName(a.cwd) || a.name || "", a.step ? "step " + a.step : "", kindWords(a)].filter(Boolean).join(" · ");
+
+/**
+ * What an artifact window shows (artifact/ArtifactWin.tsx): a proposal's
+ * text artifact n, Markdown unless its name says another format; n < 0 is
+ * an approve ask's document (askCopy). None when there is no such text.
+ */
+export function artifactCopy(a: PlanAsk, n: number): WorkingCopy | undefined {
+  if (n < 0) {
+    const c = askCopy(a);
+    return c && c.kind !== "images" ? c : undefined;
+  }
+  const x = a.artifacts?.[n];
+  if (!x || x.text === undefined) return undefined;
+  const name = x.name || x.label;
+  const other = /\.[a-z0-9]+$/i.test(x.name ?? "") && !/\.(md|markdown)$/i.test(x.name ?? "");
+  return { kind: other ? "text" : "markdown", name, text: x.text, rev: 0 };
+}

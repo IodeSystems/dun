@@ -17,6 +17,7 @@ import { resetFolds } from "../nav/fold";
 import { setFavoritesForTest } from "../nav/favorites";
 import { SessionTile } from "../tiles/SessionTile";
 import { PlansWin } from "./PlansWin";
+import { ArtifactWin } from "../artifact/ArtifactWin";
 import { quoteBlock } from "./AskFullView";
 import { lineDiff, setDiff } from "../artifact/diff";
 import { answerBody, asksFrom, kindOf, filePath, markOf, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, type PlanStep } from "./plans";
@@ -465,6 +466,50 @@ describe("the Asks inbox", () => {
     show(askRow("approve", { use: "reply in #eng", artifacts: [{ label: "reply", text: "hi" }] }));
     expect(host.querySelector(".plRowQ")!.textContent).toBe("site proposes: Q approve");
     expect(host.querySelector(".plAsk .obUse")!.textContent).toBe("For: reply in #eng");
+  });
+
+  it("a proposal's text opens in a window of its own beside the asks, the asks left where they were (Carl 2026-12-17)", () => {
+    store.openAsks();
+    show(askRow("approve", { use: "the design doc", artifacts: [{ label: "design.md", name: "design.md", text: "# Big\n\nlong" }, { label: "notes.txt", name: "notes.txt", text: "# plain" }] }));
+    const opens = [...card().querySelectorAll<HTMLButtonElement>(".obOpen")];
+    expect(opens.map((b) => b.textContent)).toEqual(["Open in a window", "Open in a window"]);
+    expect(card().querySelector("details")!.open).toBe(false); // nothing opens by itself
+    act(() => opens[0].click());
+    expect(card().querySelector("details")!.open).toBe(false); // the window opens, not the text here
+    const st = store.get();
+    const w = Object.values(st.wins).find((x) => x.kind === "artifact")!;
+    expect(w).toMatchObject({ kind: "artifact", host: "hz", ask: "pa_approve", n: 0, name: "design.md" });
+    expect(winTitle(w, "hz")).toBe("design.md");
+    expect(wm.leafOf(st.layout, w.id)!.id).not.toBe(wm.leafOf(st.layout, store.PLANS_WIN)!.id); // beside, not over it
+    expect(st.layout.zoom).toBeNull();
+    // Again: the same window, not a second.
+    act(() => opens[0].click());
+    expect(Object.values(store.get().wins).filter((x) => x.kind === "artifact")).toHaveLength(1);
+    // The window: the ask's head and the text, Markdown by its name; another format as text.
+    const el = document.createElement("div");
+    const r2 = createRoot(el);
+    act(() => r2.render(<ArtifactWin win={w as any} />));
+    expect(el.querySelector(".plAskHead")!.textContent).toBe("Launch the beta site · step 5 · proposal");
+    expect(el.querySelector(".docBody .md h1")!.textContent).toBe("Big");
+    act(() => r2.render(<ArtifactWin win={{ ...(w as any), n: 1, name: "notes.txt" }} />));
+    expect(el.querySelector(".docText")!.textContent).toBe("# plain");
+    // Answered: it keeps the text it read, and says so.
+    act(() => setPlansForTest("hz", { plans: [planRow], asks: [] }));
+    expect(el.querySelector(".plAskHead")!.textContent).toBe("Launch the beta site · step 5 · proposal · answered");
+    act(() => r2.unmount());
+  });
+
+  it("an approve ask's document opens in a window of its own", () => {
+    show(askRow("approve", { docText: "# Title", docFormat: "markdown", doc: "/w/site/plan.md" }));
+    act(() => card().querySelector<HTMLButtonElement>(".obOpen")!.click());
+    expect(Object.values(store.get().wins).find((x) => x.kind === "artifact")).toMatchObject({ n: -1, name: "plan.md" });
+  });
+
+  it("on the phone, opening an artifact opens the ask in full: its Artifact and Chat tabs switch between them", () => {
+    store.set({ phone: true });
+    store.openArtifact("hz", "pa_approve", 0, "design.md");
+    expect(Object.values(store.get().wins).some((x) => x.kind === "artifact")).toBe(false);
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ kind: "plans", view: { host: "hz", ask: "pa_approve" } });
   });
 
   it("approve: a markdown document is rendered as markdown", () => {

@@ -63,3 +63,7 @@
 .docPassage.quoted.outdated::before { color: var(--faint); }
 .chatStart { font-size: var(--fs-md); }
 .cBarBare { display: flex; justify-content: flex-end; }
+
+/* an ask's artifact in its own window (ArtifactWin) */
+.artWin { padding: var(--sp-4) var(--sp-5); }
+.artWin > .plAskHead { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }

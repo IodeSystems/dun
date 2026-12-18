@@ -128,6 +128,10 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .obArts { list-style: none; margin: 0 0 var(--sp-2); padding: 0; }
 .obArt { margin: 0 0 var(--sp-1); overflow-wrap: anywhere; }
 .obArt summary { cursor: pointer; }
+.obTextArt { display: flex; align-items: baseline; gap: var(--sp-3); }
+.obTextArt > details { flex: 1 1 auto; min-width: 0; }
+.obOpen { flex: 0 0 auto; font-size: var(--fs-sm); }
+.plQ > .obOpen { margin-left: var(--sp-3); }
 .obText { margin: var(--sp-1) 0 var(--sp-2); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .obUse, .obReply, .obWhy { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 

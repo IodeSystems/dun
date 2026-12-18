@@ -36,6 +36,7 @@ export type Win =
   | { id: string; kind: "hostsec"; host: string } // tiles/HostSecurity.tsx: a host's user, folders, sandbox and trust runs
   | { id: string; kind: "devices" } // tiles/Devices.tsx: the system's devices, the lock, History, Prove isolation
   | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, the Proposals, or one plan (one window per desk)
+  | { id: string; kind: "artifact"; host: string; ask: string; n: number; name: string } // artifact/ArtifactWin.tsx: an ask's artifact on its own, beside the discussion (n: the proposal's artifact, -1 the ask's document)
   | { id: string; kind: "overview" } // overview/OverviewWin.tsx: the responsibility-first view — what the person owns, across every plan and host
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
@@ -1540,6 +1541,31 @@ export function openPlans(view: PlansView, how: wm.How = "new") {
 export function openAskFull(host: string, ask: string) {
   openPlans({ host, ask }, "new");
   if (!state.phone) layout((l) => ({ ...wm.focus(l, PLANS_WIN), zoom: PLANS_WIN })); // the phone's window is the whole screen already
+}
+
+/**
+ * An ask's artifact in a window of its own (artifact/ArtifactWin.tsx; Carl
+ * 2026-12-17: the artifact is large, open it in another tab or window):
+ * beside the window it was opened from, its discussion left where it was;
+ * its tile's pop-out takes it to its own browser window. n is the
+ * proposal's artifact, -1 the ask's document. The phone has no room
+ * beside: the ask in full, whose Artifact and Chat tabs switch between them.
+ */
+export function openArtifact(host: string, ask: string, n: number, name: string) {
+  if (state.phone) return openAskFull(host, ask);
+  const had = Object.values(state.wins).find((w) => w.kind === "artifact" && w.host === host && w.ask === ask && w.n === n);
+  if (had && wm.leafOf(state.layout, had.id)) {
+    layout((l) => wm.activate(l, had.id));
+    return;
+  }
+  const id = had?.id ?? wm.newId("art");
+  const w: Win = { id, kind: "artifact", host, ask, n, name };
+  set((st) => {
+    // Beside the asks (the queue is often maximized: it gives the room up).
+    const from = wm.leafOf(st.layout, PLANS_WIN);
+    const l = wm.focus({ ...st.layout, zoom: null }, from?.id ?? st.layout.focus);
+    return { wins: { ...st.wins, [id]: w }, layout: placed({ ...st, layout: l }, id, "right") };
+  });
 }
 
 /** Waiting on you as a queue, at the item key (plans/waitqueue.ts: host, a new line, the id; "" the first): one at a time, Next and Later; the phone's is the whole screen. */

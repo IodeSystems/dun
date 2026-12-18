@@ -40,6 +40,7 @@ import { closeOnPhone, go, goBack, hasHistory, visited } from "./actions";
 import { cards, focusedOf, step } from "./model";
 import "./phone.css";
 import { DebugTile } from "../debug/DebugTile";
+import { ArtifactWin } from "../artifact/ArtifactWin";
 import { PlansWin } from "../plans/PlansWin";
 import { ChildTile } from "../agents/ChildTile";
 import { ToolWin } from "../tools/ToolWin";
@@ -76,6 +77,7 @@ function look(st: store.State, id: string): Look {
   if (w.kind === "tool") return { title, sub: (w.job ? "A background job · " : "A tool call · ") + w.cwd, dot: "none" };
   if (w.kind === "preview") return { title, sub: w.port ? `localhost:${w.port}${w.urlPath ?? "/"} · ${w.host}` : (w.path ?? ""), dot: "none" };
   if (w.kind === "overview") return { title, sub: "", dot: "none" };
+  if (w.kind === "artifact") return { title, sub: "An ask's artifact", dot: "none" };
   const s = st.sessions[winSessionKey(w)];
   return { title, sub: w.cwd, dot: s ? status(s) : "disconnected" };
 }
@@ -319,6 +321,8 @@ export function Phone() {
               <BrowserTile key={win.id} win={win} focused={!overview && !dialog && !drawer} />
             ) : win.kind === "preview" ? (
               <PreviewTile key={win.id} win={win} />
+            ) : win.kind === "artifact" ? (
+              <ArtifactWin key={win.id} win={win} />
             ) : win.kind === "plans" ? (
               <PlansWin view={win.view} />
             ) : win.kind === "agent" ? (

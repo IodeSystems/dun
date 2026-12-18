@@ -220,6 +220,7 @@ export function winTitle(w: Win | undefined, self: string, sessions?: Record<str
   if (w.kind === "devices") return "Devices";
   if (w.kind === "plans") return plansWinTitle(w.view);
   if (w.kind === "overview") return "Overview";
+  if (w.kind === "artifact") return w.name || "Artifact";
   if (w.kind === "debug") return "Debug";
   if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd });
   if (w.kind === "agent") return `${folderName(w.cwd) || "session"}: sub-agent ${w.child}`;
