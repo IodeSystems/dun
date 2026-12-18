@@ -5,6 +5,9 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -143,12 +146,50 @@ func onCallEnd(ctx context.Context, f func()) {
 // EndCall ends running call id with the person's reason: its result is
 // EndedText(reason), and the turn goes on. ErrNoCall for a call that is
 // not running, or was ended already.
+//
+// A call this engine does not run but the conversation holds with no
+// result (an orphan: the last engine ran it, and a restart neither asked
+// it again nor healed it yet) is ended too, while no turn runs: its result
+// is EndedText(reason), recorded for the model's next turn, a question
+// kept for a replay is dropped, and the clients are told it ended. Before
+// 2026-12-18 End call refused it ("not running"), and the desk had no way
+// to end an ask_user that showed running with no question open (Carl).
 func (h *Harness) EndCall(id, reason string) error {
 	c := h.liveCalls.get(id)
-	if c == nil || !c.end(reason) {
-		return ErrNoCall
+	if c != nil && c.end(reason) {
+		return nil
 	}
-	return nil
+	if c == nil && h.endOrphan(id, reason) {
+		return nil
+	}
+	return ErrNoCall
+}
+
+// endOrphan ends orphan call id (EndCall); false when it is no orphan: it
+// has a result, it is not in the conversation, or a turn runs (whose
+// round may yet dispatch it).
+func (h *Harness) endOrphan(id, reason string) bool {
+	if h.store == nil || h.isChild() || h.gate.Active() {
+		return false
+	}
+	entries, err := h.store.Context(context.Background(), "dun")
+	if err != nil || !unanswered(entries, id) {
+		return false
+	}
+	var call agent.Entry
+	for _, e := range entries {
+		if e.Kind == agent.KindToolCall && e.ToolCallID == id {
+			call = e
+		}
+	}
+	if p := h.pendingRead(); p != nil && p.CallID == id {
+		h.pendingWrite(nil)
+	}
+	text := EndedText(reason)
+	h.store.appendSilent(agent.Entry{ID: uuid.New().String(), Kind: agent.KindToolResult, ToolCallID: id,
+		ToolName: call.ToolName, Content: text, CreatedAt: time.Now().UnixNano()})
+	h.tellOrphanEnd(call, text)
+	return true
 }
 
 // withEndable gives each call a context of its own that EndCall cancels.

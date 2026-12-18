@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -50,5 +51,54 @@ func TestHeal_TellsClientsTheCallEnded(t *testing.T) {
 	}
 	if got := resultFor(t, h, "a1"); len(got) != 1 || got[0].Content != ends[0].Result {
 		t.Errorf("the model's result %+v, told %q", got, ends[0].Result)
+	}
+}
+
+// End call ends an orphan (a call the conversation holds with no result,
+// which this engine does not run) while no turn runs: the model's result
+// is the person's reason, a question kept for a replay is dropped, the
+// clients are told it ended, and the next turn heals nothing twice. While
+// a turn runs it is refused: its round may yet dispatch the call.
+func TestEndCall_Orphan(t *testing.T) {
+	testHome(t)
+	ws := t.TempDir()
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	h := startReplay(t, &replayRunner{}, ws, sf, answerAsk(new([]seenAsk), "yes"))
+	defer h.Close()
+	var mu sync.Mutex
+	var ends []ToolEnd
+	h.cfg.OnToolEnd = func(e ToolEnd) { mu.Lock(); ends = append(ends, e); mu.Unlock() }
+	ctx := context.Background()
+	_ = h.store.Append(ctx, "dun", agent.Entry{ID: "1", Kind: agent.KindUser, Content: "merge it"})
+	_ = h.store.Append(ctx, "dun", agent.Entry{ID: "2", Kind: agent.KindToolCall, Content: orphanAsk,
+		ToolCallID: "a1", ToolName: "exec", CreatedAt: time.Now().UnixNano()})
+	h.pendingWrite(&PendingAsk{AskID: "q1", CallID: "a1", Tool: "bash", Args: orphanAsk, Question: "Merge proto#2283?"})
+
+	h.gate.Begin()
+	if err := h.EndCall("a1", "x"); !errors.Is(err, ErrNoCall) {
+		t.Errorf("in a turn: %v", err)
+	}
+	h.gate.End()
+	if err := h.EndCall("a1", "asked in the PR instead"); err != nil {
+		t.Fatalf("orphan: %v", err)
+	}
+	want := EndedText("asked in the PR instead")
+	if got := resultFor(t, h, "a1"); len(got) != 1 || got[0].Content != want {
+		t.Fatalf("result %+v", got)
+	}
+	if h.pendingRead() != nil {
+		t.Error("the kept question was not dropped")
+	}
+	mu.Lock()
+	if len(ends) != 1 || ends[0].CallID != "a1" || ends[0].Tool != "ask_user" || ends[0].Result != want || !ends[0].IsError {
+		t.Errorf("told %+v", ends)
+	}
+	mu.Unlock()
+	if err := h.EndCall("a1", ""); !errors.Is(err, ErrNoCall) {
+		t.Errorf("twice: %v", err)
+	}
+	h.prepareTurn(ctx)
+	if got := resultFor(t, h, "a1"); len(got) != 1 {
+		t.Errorf("healed again: %+v", got)
 	}
 }

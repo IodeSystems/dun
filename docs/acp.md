@@ -781,6 +781,10 @@ with none; a bash command's output so far follows it), which the model
 reads; its tool_call_update is the usual one, status `failed` with that
 text. The turn goes on: the model takes the result and continues. A second
 end, or one for a call that ended, is refused and changes nothing. A
+call the engine does not run but its conversation holds with no result
+(an orphan of an engine that restarted) is ended while no turn runs: the
+result is recorded for the model's next turn, and its tool_call_update
+comes the same way (docs/sessions.md "Ending one tool call"). A
 sub-agent's hosted session takes no `tool-end` yet.
 
 ### session/cancel
