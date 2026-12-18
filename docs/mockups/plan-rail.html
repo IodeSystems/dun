@@ -63,11 +63,11 @@ p.note{margin:4px 0 0;color:var(--faint);font-size:13px;max-width:66ch}
 /* 3px rounding on the INSIDE edge — the edge facing the conversation: the
    right rail's LEFT side, the left rail's RIGHT side. Flush to the screen
    edge on the outside. */
-/* Each pip is its own button, rounded on the BOTTOM inside corner only:
-   right rail bottom-left, left rail bottom-right. The top stays square.
-   Shorthand is TL TR BR BL, so 0 0 0 3px is the bottom-left alone. */
-.rail .pip,.rail .grip{border-radius:0 0 0 3px}
-.rail.left .pip,.rail.left .grip{border-radius:0 0 3px 0}
+/* Each pip is its own button, rounded on BOTH inside corners — the top and
+   the bottom nub of the stack. Right rail: left-top and left-bottom; left
+   rail: right-top and right-bottom. Shorthand is TL TR BR BL. */
+.rail .pip,.rail .grip{border-radius:3px 0 0 3px}
+.rail.left .pip,.rail.left .grip{border-radius:0 3px 3px 0}
 
 .rail.min{gap:0}
 .rail.min .stacked{display:none}
