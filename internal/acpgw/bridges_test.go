@@ -186,12 +186,13 @@ func TestBridgesFollowRoute(t *testing.T) {
 	}
 }
 
-// A question to the person open on an idle session (Carl 2026-12-18: "It
-// seems like wait idle interrupts asks?"), here a request of the gateway's
-// own as a proposal or a loop's gate is: no turn holds the session, but
-// the question does. dun updated, the session is not moved while it is
-// open; its answer is taken, and then it moves.
-func TestBridgesFollowWaitsForAnOpenQuestion(t *testing.T) {
+// A question the gateway holds for an idle session, its own (a proposal
+// or a loop's gate: here a gate), across a move to a new build (Carl
+// 2026-12-18: "open proposals and toolcalls should be reimported"): it
+// does not hold the move, which happens at once; the desk keeps the one
+// request it has (no withdrawal, no second request), and its answer after
+// the move is taken.
+func TestBridgesFollowCarriesTheGatewaysQuestion(t *testing.T) {
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	bridgeDun(t, bin, bridgeOld)
@@ -210,13 +211,19 @@ func TestBridgesFollowWaitsForAnOpenQuestion(t *testing.T) {
 	old := procOf(a, sid)
 
 	bridgeDun(t, bin, bridgeNew) // `dun update`
-	row, _ := agentNamed(g.agents(t), "dun.local-bin")
-	if b := row.Bridges; b == nil || b.Older != 1 || b.Waiting != 1 {
-		t.Fatalf("bridges: %+v", row.Bridges)
-	}
 	g.agents(t)
-	if procOf(a, sid) != old {
-		t.Fatal("the session was moved under its open question")
+	n, seen := d.until("the move", isMethod(noteSessionRestored))
+	if s, _ := restoredOf(n); s != sid {
+		t.Fatalf("note: %s", n.Params)
+	}
+	waitGone(t, old)
+	// The desk reloads the session, as it does on the note.
+	lid := d.request("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}})
+	_, more := d.until("the load's answer", isResponse(lid))
+	for _, m := range append(seen, more...) {
+		if m.Method == methodCancelRequest || (m.Method == "session/request_permission" && string(m.ID) != string(q.ID)) {
+			t.Fatalf("the question was withdrawn or asked anew: %s %s", m.Method, m.Params)
+		}
 	}
 	d.respond(q.ID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": "allow"}})
 	select {
@@ -227,11 +234,5 @@ func TestBridgesFollowWaitsForAnOpenQuestion(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the answer was not taken")
 	}
-	// The answer is a look: the move needs no other.
-	n, _ := d.until("the move", isMethod(noteSessionRestored))
-	if s, _ := restoredOf(n); s != sid {
-		t.Fatalf("note: %s", n.Params)
-	}
-	waitGone(t, old)
 	d.promptAll(sid, "hello")
 }

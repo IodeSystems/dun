@@ -184,21 +184,27 @@ config.json edits").
   conversation; clients stay attached). One nothing needs running (no
   client follows it, not persisted, no plan, no schedule) is stopped
   instead, as an adopted engine's move is: its next start reads the new
-  file. A busy one (a turn, jobs, sub-agents, a question to the person)
-  restarts after the event that leaves it idle; a turn is never cut, nor
-  a question. A mark is met by any new engine (a move, a crash restart),
+  file. A busy one (a turn, jobs, sub-agents) restarts after the event
+  that leaves it idle; a turn is never cut. A mark is met by any new
+  engine (a move, a crash restart),
   and an engine that is to move anyway (an adopted one of another build)
   is left to that move.
-- **An engine that is asking:** an open question to the person is busy,
-  as a turn is (Carl 2026-12-18: "It seems like wait idle interrupts
-  asks?"; decisions.md "An open question is busy for restarts"). Any
-  question the engine asks (ask_user, a `dunctl ask`, a file-access or
-  mount question) and a proposal of the session not yet answered hold the
-  restart; it happens after the answer, once the turn is over. Until then
-  a replayable question (`<session>.pending.json`) was taken as idle: the
-  stop suspended it and the new engine asked it again, and through the
-  gateway the form the person was answering was replaced by a second one,
-  then withdrawn.
+- **An engine that is asking:** its turn waits only on the person, and
+  its open question is carried across the restart (Carl 2026-12-18:
+  "open proposals and toolcalls should be reimported and the model should
+  not continue, and continues when the virtual toolcall resume finishes";
+  decisions.md "Open asks are carried across a restart"). A question in a
+  replayable call (ask_user, a `dunctl ask`, a file tool's file-access
+  question: `<session>.pending.json`, `questionPending`) is idle for this:
+  the stop suspends it, the new engine asks it again with the same ask id
+  and no model request, and the turn goes on with its answer. The desk
+  keeps the form it has; an answer given while the engine stops is held
+  by dund for the next engine (`heldAnswers`), and one given before the
+  re-ask is not asked again by the bridge (`answeredAsk`): it lands once.
+  A proposal is dund's and the gateway's, not the engine's: it holds
+  nothing. What cannot be carried waits for its answer, as a turn does: a
+  mount question, or a question of an engine that keeps none (an older
+  one); its wait says so (`{waiting, asking}`).
 - **A file that does not parse** restarts nothing, and drops the marks
   waiting: the sessions keep their config. dund's log says
   "<path> does not parse: <error>; sessions keep their config", and so
@@ -209,8 +215,8 @@ config.json edits").
   `session_info_update` whose `_meta["dun/config"]` carries it. The desk
   shows a session that waits as a quiet line, "config changed · restarts
   when idle", or "config changed · restarts after your answer" while a
-  question holds it (`{waiting, asking}`, said again when the engine
-  starts or stops asking), a file that does not parse as one too, and after the
+  question that cannot be carried holds it (`{waiting, asking}`), a file
+  that does not parse as one too, and after the
   restart a line in the conversation, "Restarted on the config change."
   The engine's `stopping` state names the files ("config changed
   (config.json)").

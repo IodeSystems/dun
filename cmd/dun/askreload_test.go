@@ -18,29 +18,90 @@ import (
 	"github.com/iodesystems/dun/internal/acpgw"
 )
 
-// Carl 2026-12-18: "It seems like wait idle interrupts asks?" A config
-// edit restarted an engine whose turn waited on the person's question;
-// through the gateway the question the desk showed went away under them.
-// The whole path as the desk sees it: a real dund, its engine (this
-// tree's dun) on a fake model that asks (dunctl ask, which dun runs as
-// ask_user, replayable), `dun acp` behind the
-// gateway, and a desk on the gateway's websocket that advertises forms as
-// the desk does. With the question open, config.json changes: the session
-// is told it waits, its engine is not restarted, and the form stays open.
-// The desk answers; the answer is ask_user's result in the model's next
-// request, the turn ends, and only then does the engine restart.
-func TestConfigEditWaitsForTheDesksAnswer(t *testing.T) {
+// A config edit with the person's question open (Carl 2026-12-18, after
+// "It seems like wait idle interrupts asks?": "open proposals and
+// toolcalls should be reimported and the model should not continue, and
+// continues when the virtual toolcall resume finishes"). The whole path as
+// the desk sees it: a real dund, its engine (this tree's dun) on a fake
+// model that asks (dunctl ask, which dun runs as ask_user, replayable),
+// `dun acp` behind the gateway, and a desk on the gateway's websocket that
+// advertises forms as the desk does. With the form open, config.json
+// changes: the engine restarts at once, and the new one asks the question
+// again with the same id. The desk has one form throughout: no withdrawal,
+// no second form. Its answer, given in the gap (as soon as the restart is
+// said) or after the re-ask, is the call's result once, and the model is
+// sent nothing between the edit and the answer.
+func TestConfigEditCarriesTheDesksQuestion(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs dund, an engine and a bridge")
 	}
-	t.Parallel() // its own processes and env
+	t.Parallel()
+	for _, when := range []string{"in the gap", "after the re-ask"} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel() // its own processes and env
+			r := newReloadRig(t)
+			before := r.llm.turns()
+			writeTestFile(t, r.cfg, `{"retry_5xx_attempts": 3}`)
+			var seen []deskMsg
+			keep := func(m deskMsg) deskMsg { seen = append(seen, m); return m }
+			cm := r.k.until("dund's word on the edit", func(m deskMsg) bool { return configWord(keep(m)) != nil })
+			if w := configWord(cm); !w.Restarted {
+				t.Fatalf("on the edit with a replayable question open: %s; want the restart at once", cm.Params)
+			}
+			if when == "after the re-ask" {
+				// The new engine dispatches the call again: its question is
+				// asked again, with the same id, on the form the desk has.
+				r.k.until("the call dispatched again", func(m deskMsg) bool {
+					keep(m)
+					return m.Method == "session/update" && strings.Contains(string(m.Params), `"sessionUpdate":"tool_call"`) &&
+						strings.Contains(string(m.Params), `"toolCallId":"call_ask"`)
+				})
+			}
+			if n := r.llm.turns(); n != before {
+				t.Fatalf("the model was sent %d request(s) between the edit and the answer", n-before)
+			}
+			r.k.respond(r.form.ID, map[string]any{"action": "accept", "content": map[string]any{"answer": "red"}})
+			done := r.k.until("the turn's end", func(m deskMsg) bool {
+				keep(m)
+				return m.Method == "" && string(m.ID) == fmt.Sprint(r.turn)
+			})
+			if done.Error != nil {
+				t.Fatalf("the turn failed: %s", done.Error)
+			}
+			for _, m := range seen {
+				// Before, a second form ("Question 2") came for the question
+				// asked again, withdrawn ($/cancel_request) as the first one's
+				// answer went in; or the call was ended under the person.
+				if m.Method == "$/cancel_request" || m.Method == "elicitation/create" || strings.Contains(string(m.Params), `"ended":"turn"`) {
+					t.Fatalf("the question was asked anew or ended under the person: %s %s", m.Method, m.Params)
+				}
+			}
+			if got, n := r.llm.answer(); n != 1 || !strings.Contains(got, "red") {
+				t.Fatalf("the call's result the model got: %q, %d time(s); want the desk's answer once", got, n)
+			}
+			if n := r.llm.turns(); n != before+1 {
+				t.Fatalf("the model was sent %d request(s) for the turn after the answer; want 1", n-before)
+			}
+		})
+	}
+}
 
+// reloadRig is the end-to-end rig: dund, the gateway, a desk, and a turn
+// whose question's form the desk has open.
+type reloadRig struct {
+	llm  *askLLM
+	cfg  string // dund's config.json
+	k    *deskConn
+	turn int     // the prompt's request id
+	form deskMsg // the question's form
+}
+
+func newReloadRig(t *testing.T) *reloadRig {
+	t.Helper()
 	llm := newAskLLM(t)
 	// Its engines are this tree's dun too (the script, not the test
 	// binary, is named dun: dund would look on PATH).
 	d := startCrossDund(t, testDun(t), llm.srv.URL, "--dun", testDun(t))
-	cfg := filepath.Join(d.home, "config.json")
-
 	env := map[string]string{}
 	for _, kv := range d.env {
 		k, v, _ := strings.Cut(kv, "=")
@@ -68,37 +129,7 @@ func TestConfigEditWaitsForTheDesksAnswer(t *testing.T) {
 	turn := k.request("session/prompt", map[string]any{"sessionId": ns.SessionID,
 		"prompt": []any{map[string]any{"type": "text", "text": askPrompt}}})
 	form := k.until("the question's form", func(m deskMsg) bool { return m.Method == "elicitation/create" })
-
-	// The edit, with the question open.
-	writeTestFile(t, cfg, `{"retry_5xx_attempts": 3}`)
-	cm := k.until("dund's word on the edit", func(m deskMsg) bool { return configWord(m) != nil })
-	if w := configWord(cm); !w.Waiting || !w.Asking || w.Restarted {
-		t.Fatalf("on the edit with a question open: %s; want it to wait", cm.Params)
-	}
-
-	// The answer, on the form the desk was shown.
-	k.respond(form.ID, map[string]any{"action": "accept", "content": map[string]any{"answer": "red"}})
-	var seen []deskMsg
-	done := k.until("the turn's end", func(m deskMsg) bool {
-		seen = append(seen, m)
-		return m.Method == "" && string(m.ID) == fmt.Sprint(turn)
-	})
-	if done.Error != nil {
-		t.Fatalf("the turn failed: %s", done.Error)
-	}
-	if got := llm.answer(); !strings.Contains(got, "red") {
-		t.Fatalf("ask_user's result the model got: %q; want the desk's answer", got)
-	}
-	for _, m := range seen {
-		// Before 2026-12-18 the engine restarted under the question: the
-		// new one asked it again (a second form, "Question 2"), withdrawn
-		// ($/cancel_request) as the first one's answer went in.
-		if m.Method == "$/cancel_request" || m.Method == "elicitation/create" || strings.Contains(string(m.Params), `"ended":"turn"`) {
-			t.Fatalf("the question was asked again or ended under the person: %s %s", m.Method, m.Params)
-		}
-	}
-	// Answered and idle: now it restarts on the edit.
-	k.until("the restart after the answer", func(m deskMsg) bool { w := configWord(m); return w != nil && w.Restarted })
+	return &reloadRig{llm: llm, cfg: filepath.Join(d.home, "config.json"), k: k, turn: turn, form: form}
 }
 
 // askPrompt is the message the fake model answers with an ask_user call.
@@ -111,6 +142,9 @@ type askLLM struct {
 	srv *httptest.Server
 	mu  sync.Mutex
 	got string
+	// n is the turn's requests (those with askPrompt), results those that
+	// carried the call's result.
+	n, results int
 }
 
 func newAskLLM(t *testing.T) *askLLM {
@@ -144,11 +178,17 @@ func newAskLLM(t *testing.T) *askLLM {
 				result = string(m.Content)
 			}
 		}
+		l.mu.Lock()
+		if asked {
+			l.n++
+		}
+		if asked && result != "" {
+			l.got = result
+			l.results++
+		}
+		l.mu.Unlock()
 		switch {
 		case asked && result != "":
-			l.mu.Lock()
-			l.got = result
-			l.mu.Unlock()
 			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "thanks"}, "finish_reason": "stop"}}})
 		case asked:
 			// The model's tools here are bash, read and write: its question
@@ -167,10 +207,20 @@ func newAskLLM(t *testing.T) *askLLM {
 	return l
 }
 
-func (l *askLLM) answer() string {
+// answer is the call's result the model was sent, and in how many of its
+// requests (each request carries the conversation: one turn after the
+// answer is one).
+func (l *askLLM) answer() (string, int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.got
+	return l.got, l.results
+}
+
+// turns is how many requests of the turn the model was sent.
+func (l *askLLM) turns() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.n
 }
 
 func writeTestFile(t *testing.T, path, text string) {

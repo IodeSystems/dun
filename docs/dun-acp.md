@@ -4129,11 +4129,12 @@ until dun-acp restarted; Restart engine leaves the bridge as it is
   Restart engine.
 - **Never mid-turn.** A session in a turn, one waiting on the person's
   question too, moves when its turn ends; the question is answered on the
-  bridge that asked it. A question open with no turn (any request the
-  gateway holds for the session: the agent's permission or form, a
-  proposal, a loop's gate) holds the move too; it moves once the question
-  is answered (decisions.md "An open question is busy for restarts"). A
-  session asleep keeps its pin (its next wake is
+  bridge that asked it (its prompt is that bridge's). The agent's own
+  request open on the old bridge (a permission or form outside a desk's
+  turn) holds the move too: it dies with that bridge. The gateway's own
+  requests (a proposal, a loop's gate) do not: they are carried across
+  the move, same ids, and the desk keeps the one it has (decisions.md
+  "Open asks are carried across a restart"). A session asleep keeps its pin (its next wake is
   the pin's, "Sessions pinned to their install"). Other agents and
   agents.json's shared process are not moved.
 - **When.** After every detection (`/agents` and `/updates` see a changed
