@@ -44,6 +44,9 @@ type reviewHub struct {
 	wg     sync.WaitGroup
 
 	props *propStore // the proposals (reviewprops.go)
+	// hostMu: one review's discussion host is started at a time
+	// (reviewdiscuss.go), so two first messages make one host.
+	hostMu sync.Mutex
 
 	legacy sync.Once // noteLegacy
 

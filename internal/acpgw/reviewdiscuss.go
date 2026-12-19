@@ -70,6 +70,13 @@ func (s *Server) discussReview(ctx context.Context, id string, start bool) (revi
 	if p.Host == "" && !start {
 		return reviewDiscussion{}, nil // nothing runs before the person writes
 	}
+	if p.Host == "" {
+		h.hostMu.Lock()
+		defer h.hostMu.Unlock()
+		if p, ok = h.props.get(id); !ok || p.State != propPending {
+			return reviewDiscussion{}, errNoReview
+		}
+	}
 	a := s.agent(p.HostAgent)
 	if p.Host == "" {
 		var err error
