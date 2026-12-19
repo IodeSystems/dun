@@ -2133,6 +2133,8 @@ interface ArchiveAnswer {
   archived: Archived;
   review?: { sessionId: string; title: string };
   reviewError?: string;
+  /** The reviews start in the background (internal/acpgw reviews.go). */
+  reviewing?: boolean;
 }
 
 /**
@@ -2165,7 +2167,8 @@ export async function closeSession(key: string, reason: Reason, note: string, re
     set((st) => ({ sessions: { ...st.sessions, [rk]: { ...newSession(a.review!.sessionId, s.agent, s.cwd, s.host, s.workspace), title: a.review!.title, reviewOf: s.id, connected: false } } }));
     attach(rk);
     line += " Its review started.";
-  } else if (a?.reviewError) line += ` The review did not start: ${a.reviewError}`;
+  } else if (a?.reviewing) line += " Reviewing it in the background.";
+  else if (a?.reviewError) line += ` The review did not start: ${a.reviewError}`;
   toast(line);
   void refreshLogged(s.host, true);
   return true;

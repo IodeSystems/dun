@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -235,6 +236,9 @@ func TestReviewLogPath(t *testing.T) {
 func TestReviewStart(t *testing.T) {
 	nudgeOn(t, 10*time.Millisecond)
 	s, hs := mcpServer(t, nil)
+	s.reviewConf = func() dunconfig.DunConfig { // the window, kept behind the setting
+		return dunconfig.DunConfig{SessionReview: &dunconfig.SessionReview{Window: true}}
+	}
 	s.SetSelfURL(hs.URL)
 	root := t.TempDir()
 	cwd := filepath.Join(root, "svc")

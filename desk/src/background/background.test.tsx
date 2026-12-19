@@ -264,6 +264,24 @@ describe("the section", () => {
     expect(Object.values(store.get().wins).some((w) => w.kind === "session" && w.sessionId === s.id)).toBe(true);
   });
 
+  it("lists a closed session's review under Agents; its row opens nothing and has no owner link (that would unarchive it)", async () => {
+    rows.push({ kind: "review", key: "review:fake:s9:project", agent: "fake", sessionId: "s9", cwd: "/w/dun", title: "Project review: Users migration", owner: "Users migration", started: ago(20) } as any);
+    try {
+      desk();
+      act(() => root.render(<SideNav variant="rail" />));
+      await flush();
+      const r = rowOf("review");
+      expect(r.querySelector(".navT")!.textContent).toBe("Project review: Users migration");
+      expect(btn(r, "Open Users migration")).toBeUndefined();
+      const wins = Object.keys(store.get().wins).length;
+      act(() => r.querySelector<HTMLButtonElement>(".navB")!.click());
+      expect(Object.keys(store.get().wins).length).toBe(wins);
+      expect(reqs.some(([, m]) => m === "session/load")).toBe(false);
+    } finally {
+      rows.pop();
+    }
+  });
+
   it("keeps a pinned row on top, the pin put to the gateway and read back after a reload", async () => {
     desk();
     act(() => root.render(<SideNav variant="rail" />));

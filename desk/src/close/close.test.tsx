@@ -162,6 +162,15 @@ describe("closing through the store", () => {
     expect(store.get().toast).toBe("Closed “Alpha” · Done. Its review started.");
   });
 
+  it("says the reviews run in the background, holding no session and opening no window", async () => {
+    answer = { archived: { reason: "done", at: "x" }, reviewing: true };
+    expect(await store.closeSession("box/fake/s1", "done", "", true)).toBe(true);
+    await flush();
+    expect(keys()).toEqual(["s2"]);
+    expect(asked.map(([m]) => m)).toEqual(["_dunacp/session/archive"]);
+    expect(store.get().toast).toBe("Closed “Alpha” · Done. Reviewing it in the background.");
+  });
+
   it("keeps it when the gateway refuses", async () => {
     store.setConnForTest("box", "fake", { state: "open", request: async () => Promise.reject(new Error("no")) });
     expect(await store.closeSession("box/fake/s2", "blocked", "", false)).toBe(false);

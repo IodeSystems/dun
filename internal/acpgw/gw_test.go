@@ -66,6 +66,10 @@ func TestMain(m *testing.M) {
 			<-hang
 			return
 		}
+		if k := os.Getenv(reviewEnv); k != "" {
+			fakeReviewer(k) // reviews_test.go: a session review's engine
+			return
+		}
 		fakeAgent()
 		return
 	}

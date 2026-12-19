@@ -1,0 +1,244 @@
+package acpgw
+
+// The session reviews in the background (docs/dun-acp.md "The session
+// review"; docs/decisions.md "Session reviews: instant close, two
+// background reviews, approve to submit"). Close… with review ticked
+// archives the session and answers at once; the review starts after, on
+// its own goroutine: the transcript is written, then the review runs as an
+// engine no desk sees (reviewrun.go), listed in Background while it runs.
+// What it found is kept beside the transcript.
+
+import (
+	"context"
+
+	"encoding/json"
+	"fmt"
+	"github.com/iodesystems/dun/internal/dunconfig"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The review kinds.
+const (
+	reviewProject = "project"
+)
+
+// reviewRun is a review running now, as Background lists it.
+type reviewRun struct {
+	Key       string
+	Kind      string
+	Agent     string
+	SessionID string
+	Title     string
+	Cwd       string
+	Started   time.Time
+	Pid       int
+}
+
+// reviewHub runs the reviews and keeps what runs.
+type reviewHub struct {
+	s      *Server
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	mu   sync.Mutex
+	runs map[string]*reviewRun
+	// hook is told each run's phases ("start" before its engine starts,
+	// "done" after it is gone): tests hold a run there.
+	hook func(phase string, r reviewRun)
+}
+
+// reviewConfig is dun's config as the reviews read it (tests replace it).
+func (s *Server) reviewConfig() dunconfig.DunConfig {
+	if s.reviewConf != nil {
+		return s.reviewConf()
+	}
+	return dunconfig.LoadConfigFile(dunconfig.ConfigPath())
+}
+
+func newReviewHub(s *Server) *reviewHub {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &reviewHub{s: s, ctx: ctx, cancel: cancel, runs: map[string]*reviewRun{}}
+}
+
+// close stops the runs and waits for their engines to be gone.
+func (h *reviewHub) close() {
+	h.cancel()
+	h.wg.Wait()
+}
+
+func (h *reviewHub) phase(p string, r *reviewRun) {
+	h.mu.Lock()
+	f, c := h.hook, *r
+	h.mu.Unlock()
+	if f != nil {
+		f(p, c)
+	}
+}
+
+// running is the runs now, oldest first.
+func (h *reviewHub) running() []reviewRun {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]reviewRun, 0, len(h.runs))
+	for _, r := range h.runs {
+		out = append(out, *r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Started.Before(out[j].Started) })
+	return out
+}
+
+// background is the runs as Background's rows.
+func (h *reviewHub) background() []bgItem {
+	var out []bgItem
+	for _, r := range h.running() {
+		out = append(out, bgItem{Kind: "review", Key: r.Key, Agent: r.Agent, SessionID: r.SessionID, Cwd: r.Cwd,
+			Title: reviewKindName(r.Kind) + ": " + r.Title, Owner: r.Title, Started: r.Started})
+	}
+	return out
+}
+
+func reviewKindName(kind string) string {
+	if kind == reviewProject {
+		return "Project review"
+	}
+	return "Review"
+}
+
+// start reviews session sid of a (named title, in cwd) in the background.
+// It returns at once.
+func (h *reviewHub) start(a *Agent, sid, title, cwd string) {
+	if h.ctx.Err() != nil {
+		return
+	}
+	h.wg.Add(1)
+	go func() {
+		defer h.wg.Done()
+		h.review(a, sid, title, cwd)
+	}()
+}
+
+// review runs the reviews of one closed session.
+func (h *reviewHub) review(a *Agent, sid, title, cwd string) {
+	s := h.s
+	runs := []*reviewRun{}
+	for _, k := range []string{reviewProject} {
+		r := &reviewRun{Key: "review:" + a.Name + ":" + sid + ":" + k, Kind: k, Agent: a.Name, SessionID: sid, Title: title, Cwd: cwd, Started: time.Now()}
+		h.mu.Lock()
+		h.runs[r.Key] = r
+		h.mu.Unlock()
+		runs = append(runs, r)
+	}
+	for _, r := range runs {
+		h.phase("start", r)
+	}
+	tp, tsize, tlines, terr := s.writeReviewTranscript(a, sid)
+	var wg sync.WaitGroup
+	for _, r := range runs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				h.mu.Lock()
+				delete(h.runs, r.Key)
+				h.mu.Unlock()
+				h.phase("done", r)
+			}()
+			text, err := h.runOne(a, r, tp, tsize, tlines, terr)
+			if err != nil {
+				s.Logf("dun-acp: %s: %s review of %s failed: %v", a.Name, r.Kind, sid, err)
+				return
+			}
+			h.found(a, r, text)
+		}()
+	}
+	wg.Wait()
+}
+
+// runOne runs one review; the text the review said.
+func (h *reviewHub) runOne(a *Agent, r *reviewRun, tp string, tsize, tlines int, terr error) (string, error) {
+	s := h.s
+	instr, from := reviewInstructions(r.Cwd)
+	if from == "" {
+		instr = defaultProjectReview
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "The closed session: %q (%s, id %s), in %s.\n", r.Title, a.Name, r.SessionID, r.Cwd)
+	switch {
+	case terr != nil:
+		fmt.Fprintf(&b, "Its transcript could not be written: %v.\n", terr)
+	case tp == "":
+		b.WriteString("The gateway has no transcript of it.\n")
+	default:
+		fmt.Fprintf(&b, "Its transcript (the person's and the agent's messages and the tool calls; no thoughts or tool output; %s, %d lines): %s\n", sizeText(int64(tsize)), tlines, tp)
+		b.WriteString("Read it from the file; it is not pasted here.\n")
+	}
+	lp := reviewLogPath(r.Cwd)
+	if tail := fileTail(lp, reviewLogTail); tail != "" {
+		fmt.Fprintf(&b, "\nThe review log, %s, its last lines:\n\n%s\n", lp, tail)
+	} else {
+		b.WriteString("\nThe review log is empty: this is the first review.\n")
+	}
+	src := "the default review"
+	if from != "" {
+		src = from
+	}
+	head := fmt.Sprintf("[Session review instructions (%s), from dun-acp: a %s review of the closed session %q, in the background.]", src, r.Kind, r.Title)
+	blocks := []json.RawMessage{
+		instrPromptBlock("review", r.Title, from, head, instr+"\n\n"+reviewContract),
+		textBlock(b.String()),
+	}
+	ctx, cancel := context.WithTimeout(h.ctx, reviewTimeout)
+	defer cancel()
+	e := &reviewEngine{agent: a, kind: r.Kind, cwd: r.Cwd, transcript: tp, sandbox: s.reviewSandboxRef(), logf: s.Logf}
+	return e.run(ctx, [][]json.RawMessage{blocks}, func(pid int) {
+		h.mu.Lock()
+		r.Pid = pid
+		h.mu.Unlock()
+	})
+}
+
+// defaultProjectReview is the project review's instructions when the
+// project has none of its own. docs/dun-acp.md "The session review"
+// quotes it.
+const defaultProjectReview = `Review the closed session below for friction in this project and its configuration for dun. Read its transcript first.
+
+Identify:
+1. The task kind, in a few generic words (for example "add a DB migration", "fix a flaky test").
+2. Churn: repeated failures, re-discovery, wrong turns, and what caused each.
+3. Hard-won research worth keeping.
+4. Whether the project's rules, docs, helpers and tooling (AGENTS.md, CLAUDE.md, .dun, scripts, make targets) made this task easy and obvious for its complexity.
+
+Read the review log first, and call out a task kind that recurs in it.
+
+Propose changes to the project: rules (AGENTS.md or CLAUDE.md), docs, a helper script or make target, its dun configuration (.dun), or a fix in the project. Prefer a generic helper for the task kind over a one-off note: if the session had to work out how to do a kind of task, make that kind easy and obvious next time. Friction in dun itself (its tools, dunctl, its prompts, the plan and ask machinery) is not this review's: another review covers it, so do not propose a project workaround for a dun bug.`
+
+// reviewContract is what every review is told of how it runs and what to
+// answer, after its instructions.
+const reviewContract = `How this review runs: in the background, on its own. You may read the closed session's folder and its transcript, nothing else. You cannot edit anything, run anything that changes a file, or ask anyone: every such request is refused, and no one sees it. Do not try.
+
+Answer with your proposals as a numbered list, one concrete change per item: the number, a one-line title, then a few lines saying what to change and why, citing what in the transcript showed it. For example:
+
+1. A make target for DB migrations
+   The session worked out the migration steps by trial (three failed runs); a "make migration NAME=…" target would make it one step.
+
+If nothing is worth changing, answer exactly: No items.`
+
+// found keeps what review r found, beside its transcript.
+func (h *reviewHub) found(a *Agent, r *reviewRun, text string) {
+	s := h.s
+	if s.Home == "" {
+		return
+	}
+	p := filepath.Join(s.Home, "reviews", a.Name, strings.TrimSuffix(logFileName(r.SessionID), ".jsonl")+"."+r.Kind+".md")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return
+	}
+	_ = os.WriteFile(p, []byte(text+"\n"), 0o600)
+	s.Logf("dun-acp: %s: %s review of %s done: %s", a.Name, r.Kind, r.SessionID, p)
+}

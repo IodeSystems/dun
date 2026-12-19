@@ -118,6 +118,10 @@ type DunConfig struct {
 	// policy"), and a blessed one starts without asking, marked "no ZDR ·
 	// blessed". blessed_models' list, for agents.
 	BlessedAgents []string `json:"blessed_agents,omitempty"`
+	// SessionReview is dun-acp's session review (docs/dun-acp.md "The
+	// session review"): where an approved harness item is filed. Nil: the
+	// defaults (DefaultHarnessTracker).
+	SessionReview *SessionReview `json:"session_review,omitempty"`
 
 	// adopted is what LoadConfigFile filled in from global-model.json
 	// (adoptGlobalModel): read, never the person's own, so never saved
@@ -1068,4 +1072,40 @@ func LoadPrices() shim.Prices {
 		return nil
 	}
 	return p
+}
+
+// SessionReview is the session review's settings (docs/dun-acp.md "The
+// session review").
+type SessionReview struct {
+	// HarnessTracker is how an approved harness item is filed in dun's
+	// tracker; nil is DefaultHarnessTracker.
+	HarnessTracker *TrackerCommand `json:"harness_tracker,omitempty"`
+	// Window: the review is a session of the desk's, as before 2026-12-18
+	// (a window the person talks to), not the background reviews.
+	// Deprecated: kept until the background reviews are proven.
+	Window bool `json:"window,omitempty"`
+}
+
+// TrackerCommand files one item: Command is the program and its
+// arguments, run without a shell, in Dir ("" the gateway's folder; ~ is
+// the home folder). In each argument {title} is the item's title, {body}
+// its text and {body_file} a file holding the text. The last line it
+// prints is the item's outcome (an issue's id or link).
+type TrackerCommand struct {
+	Command []string `json:"command"`
+	Dir     string   `json:"dir,omitempty"`
+}
+
+// DefaultHarnessTracker files a harness item as an issue in dun's GitHub
+// repository.
+var DefaultHarnessTracker = TrackerCommand{Command: []string{"gh", "issue", "create", "--repo", "iodesystems/dun",
+	"--title", "{title}", "--body-file", "{body_file}"}}
+
+// HarnessTracker is the harness tracker in effect: the setting, else the
+// default.
+func (c DunConfig) HarnessTracker() TrackerCommand {
+	if c.SessionReview != nil && c.SessionReview.HarnessTracker != nil && len(c.SessionReview.HarnessTracker.Command) > 0 {
+		return *c.SessionReview.HarnessTracker
+	}
+	return DefaultHarnessTracker
 }

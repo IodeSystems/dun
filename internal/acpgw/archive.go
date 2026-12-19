@@ -240,6 +240,8 @@ type archiveAnswer struct {
 	Archived    archiveInfo  `json:"archived"`
 	Review      *reviewStart `json:"review,omitempty"`
 	ReviewError string       `json:"reviewError,omitempty"`
+	// Reviewing: the reviews start in the background.
+	Reviewing bool `json:"reviewing,omitempty"`
 }
 
 type reviewStart struct {
@@ -275,7 +277,16 @@ func (s *Server) archiveSession(ctx context.Context, a *Agent, sid, reason, note
 		title = cmpOr(title, lt)
 	}
 	ans := archiveAnswer{Archived: e}
+	background := false
 	if review {
+		cfg := s.reviewConfig()
+		background = cfg.SessionReview == nil || !cfg.SessionReview.Window
+	}
+	if review && background && cwd == "" {
+		ans.ReviewError = "the gateway does not know the session's folder"
+		background = false
+	}
+	if review && !background {
 		if cwd == "" {
 			ans.ReviewError = "the gateway does not know the session's folder"
 		} else {
@@ -294,6 +305,11 @@ func (s *Server) archiveSession(ctx context.Context, a *Agent, sid, reason, note
 	}
 	ans.Archived = e
 	s.Logf("dun-acp: %s: archived session %s (%s)", a.Name, sid, reason)
+	if background {
+		// After the close: the reviews start on their own (reviews.go).
+		s.reviews.start(a, sid, cmpOr(title, filepath.Base(cwd)), cwd)
+		ans.Reviewing = true
+	}
 	return ans, nil
 }
 
