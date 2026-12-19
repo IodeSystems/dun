@@ -502,6 +502,12 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 		case "skill":
 			// A skill worn or taken off (harness/skillwear.go): dim.
 			m.append(StDim.Render("◆ " + textfmt.OneLine(str(ev["text"]))))
+		case "meta":
+			// A model-only note (the turn-end check, an empty-reply or
+			// malformed-call repair): the chip the replay's history items
+			// draw (metaNoteEntry), live — not a transcript row.
+			m.convo = append(m.convo, metaNoteEntry(str(ev["tag"]), str(ev["text"])))
+			m.refresh()
 		case "dund_peer":
 			// Another dund asks to pair with this one (dundpeer): dund's
 			// word to every client, no session.

@@ -701,6 +701,7 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	cfg.OnToolStart = nil
 	cfg.OnToolEnd = nil
 	cfg.OnNotify = nil
+	cfg.OnMetaNote = nil
 	cfg.OnDelivered = nil
 	cfg.OnDocs = nil
 	cfg.OnCompaction = nil

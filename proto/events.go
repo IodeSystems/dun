@@ -614,6 +614,10 @@ type Notification struct {
 	// Agent is the sub-agent the notice is from or about (its message, its
 	// report, its reminder, its plan publish); 0 otherwise.
 	Agent int `json:"agent,omitempty"`
+	// Tag names a model-only note (kind "meta": the turn-end check, an
+	// empty-reply or malformed-call repair) — which kind of note it is,
+	// for the chip the UI draws (internal/tui metaNoteEntry).
+	Tag string `json:"tag,omitempty"`
 }
 
 type DocHit struct {

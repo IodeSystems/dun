@@ -61,6 +61,10 @@ type sessionStore struct {
 	onDisk   int
 	diskSize int64
 	onNotify func(string)
+	// onMetaNote sees a model-only note (modelsNote) appended — its tag and
+	// its content — so a live UI can draw the chip the replay's history
+	// items draw. Called outside mu, like onNotify.
+	onMetaNote func(tag, text string)
 	// onEntry sees every entry appended, with its number (seq): a sub-agent's
 	// store forwards them to a person watching it (subagent.go, watch).
 	// Called outside mu.
@@ -212,8 +216,9 @@ const tagIdleCheck = "idle_check"
 // agentkit's turn-end check, and its empty-reply repair note ("Your last
 // reply was empty … Reply again.", agent.EmptyReplyTag). No onNotify ping,
 // and never a transcript row: the history carries them as meta_note items,
-// which clients show as a minor chip; the transcript and the model input
-// keep them.
+// which clients show as a minor chip — and onMetaNote carries the same to a
+// live UI, so the chip is there while the session runs, not only after a
+// reconnect. The transcript and the model input keep them.
 //
 // agent.MalformedCallTag is the same kind: the repair note for a round the
 // provider ended with MALFORMED_FUNCTION_CALL and no text or call.
@@ -352,6 +357,7 @@ func (s *sessionStore) Append(_ context.Context, _ string, e agent.Entry) error 
 	}
 	s.appendLocked()
 	cb := s.onNotify
+	mn := s.onMetaNote
 	s.seq++
 	seq, onEntry, onResult, onRecord := s.seq, s.onEntry, s.onToolResult, s.onRecord
 	s.mu.Unlock()
@@ -365,9 +371,17 @@ func (s *sessionStore) Append(_ context.Context, _ string, e agent.Entry) error 
 		onResult(e)
 	}
 	// Docs notifications drive a structured UI path (onDocs); skip the plain
-	// ping. The turn-end check and the empty-reply repair are the model's.
-	if e.Kind == agent.KindNotification && e.Tag != tagDocs && !modelsNote(e.Tag) && cb != nil {
-		cb(e.Content)
+	// ping. The turn-end check and the empty-reply repair are the model's:
+	// the plain ping never carries them, but onMetaNote does, tag and all,
+	// so a live UI draws the chip the replay's history items draw.
+	if e.Kind == agent.KindNotification && e.Tag != tagDocs {
+		if modelsNote(e.Tag) {
+			if mn != nil {
+				mn(e.Tag, e.Content)
+			}
+		} else if cb != nil {
+			cb(e.Content)
+		}
 	}
 	return nil
 }

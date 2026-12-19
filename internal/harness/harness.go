@@ -332,6 +332,11 @@ type Config struct {
 	// OnNotify fires when a plain notification (KindNotification) is injected
 	// into the conversation (e.g. a background job's completion).
 	OnNotify func(text string)
+	// OnMetaNote fires when a model-only note is injected (modelsNote: the
+	// turn-end check, an empty-reply or malformed-call repair) — the note
+	// the person never sees as a message, and the UI draws as a chip: the
+	// tag, and the note's text.
+	OnMetaNote func(tag, text string)
 	// OnDelivered fires when the person's messages reached the model: after
 	// the tool result that carried them is stored, or when a turn takes them
 	// as its input (delivery.go).
@@ -1060,6 +1065,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		return nil, fmt.Errorf("dun: open session: %w", err)
 	}
 	store.onNotify = cfg.OnNotify
+	store.onMetaNote = cfg.OnMetaNote
 	h := &Harness{mgr: mgr, store: store, client: cfg.Client,
 		onRetry: cfg.OnRetry, wake: make(chan struct{}, 16),
 		cfg: cfg, specs: servers, sessSw: sessSw, exts: exts, extErrs: extErrs, lastErr: map[string]string{}, lastStart: map[string]time.Duration{}, starting: map[string]startMark{}, closed: make(chan struct{}),

@@ -1195,6 +1195,11 @@ func main() {
 				Edits: editsProto(r.Edits)})
 		}
 		cfg.OnNotify = func(text string) { em.emit(&proto.Notification{Text: text, Agent: harness.NoticeAgent(text)}) }
+		// A model-only note (the turn-end check, a repair): the chip the TUI
+		// draws for it live, as the replay's history item draws it. The ACP
+		// bridge drops notification kinds it does not know, so the note stays
+		// out of an ACP client's transcript.
+		cfg.OnMetaNote = func(tag, text string) { em.emit(&proto.Notification{Kind: "meta", Tag: tag, Text: text}) }
 		cfg.OnDelivered = func(d harness.Delivery) {
 			em.emit(&proto.Delivered{IDs: d.IDs, CallID: d.CallID})
 			if h, _ := started.Load().(*harness.Harness); h != nil {

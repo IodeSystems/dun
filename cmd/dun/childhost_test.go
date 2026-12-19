@@ -67,6 +67,12 @@ func TestChildHost_TagsEventsAndRoutesCommands(t *testing.T) {
 	if ev := next(proto.TypeOf(&proto.Token{})); ev.Session != "s.2" {
 		t.Errorf("the child's token: session %q", ev.Session)
 	}
+	cfg.OnMetaNote("idle_check", "the turn is idle")
+	if ev := next(proto.TypeOf(&proto.Notification{})); ev.Session != "s.2" {
+		t.Errorf("the child's meta note: session %q", ev.Session)
+	} else if n, _ := ev.Payload.(*proto.Notification); n.Kind != "meta" || n.Tag != "idle_check" {
+		t.Errorf("the child's meta note: kind %q tag %q", n.Kind, n.Tag)
+	}
 	host.TurnEnded("s.2", agent.TurnResult{Reply: "built"}, nil)
 	if ev := next(proto.TypeOf(&proto.Message{})); ev.Session != "s.2" || ev.Payload.(*proto.Message).Content != "built" {
 		t.Errorf("the child's reply: %+v", ev)

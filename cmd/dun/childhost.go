@@ -87,6 +87,7 @@ func (c *childHost) Wire(id string, cfg *harness.Config) {
 			IsError: r.IsError, ElapsedMS: r.Elapsed.Milliseconds(), Edits: editsProto(r.Edits)})
 	}
 	cfg.OnNotify = func(text string) { em.emit(&proto.Notification{Text: text}) }
+	cfg.OnMetaNote = func(tag, text string) { em.emit(&proto.Notification{Kind: "meta", Tag: tag, Text: text}) }
 	cfg.OnRetry = func(n harness.RetryNote) { em.emit(retryEvent(n)) }
 	if c.ask {
 		// Its questions and approvals are its own session's: asked there,
