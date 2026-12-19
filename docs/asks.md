@@ -258,7 +258,23 @@ person asks agents, tracked the same way.
   pass afterwards was the alternative: cheaper, but it lags and adds a
   second reader of the person's words.
 
-Not built. Mockup first.
+**Archive, and the journal** (Carl 2026-12-18: "do we have a way to
+archive them?", "I would like to be able to quickly review and search
+archived asks as well. It would be a good daily journal"):
+
+- Accept archives an item; Drop archives it marked dropped. "Archive
+  answered" clears a session's (or the whole list's) answered items at
+  once. Nothing archives itself.
+- Archiving a session does not archive its open asks: they stay in Your
+  asks until accepted or dropped.
+- **Archived is a journal.** The archived view is grouped by day, newest
+  first: each item is the person's words, its kind and its condensed
+  resolution, one line each, with its session. Reading a day is reading
+  what was asked and what came of it.
+- **Search** covers the words, the resolutions and the session names,
+  archived and open alike. Reopen brings an item back with its history.
+
+Mockup reviewed (the list, one question): the shape holds.
 
 ## Stale asks: whoever owns the step answers
 
