@@ -18,6 +18,7 @@ import (
 	"github.com/iodesystems/dun/internal/datapolicy"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/procstat"
+	"github.com/iodesystems/dun/internal/yourasks"
 	"log"
 	"os"
 	"path/filepath"
@@ -89,6 +90,9 @@ type Service struct {
 	notices plansvc.Inbox
 	// asks keeps the open asks on plan steps (plansvc; planasks.go).
 	asks *plansvc.Asks
+	// yours keeps the person's asks: their questions and requests
+	// (internal/yourasks; yourasks.go).
+	yours *yourasks.Store
 	// procs samples running jobs' process groups for job_usage (jobusage.go).
 	procs procstat.Sampler
 

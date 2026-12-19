@@ -3,6 +3,7 @@ package dund
 import (
 	"fmt"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/yourasks"
 	"log"
 	"os"
 	"path/filepath"
@@ -67,6 +68,7 @@ func (s *Service) initPlans() {
 		Hold:      func() bool { return s.isClosing() || s.UpgradeStatus() != nil },
 		YieldIdle: planYieldIdle, NoYieldWait: planYieldIdle == 0}
 	s.asks = plansvc.OpenAsks(dundState{s.dir}, s.dir)
+	s.yours = yourasks.Open(dundState{s.dir}) // yourasks.go
 	s.xneeds = &plansvc.XNeeds{Plans: dundPlans{s}, Writer: h, Waker: h, State: dundState{s.dir}}
 	s.live = s.newLive() // live.go
 }

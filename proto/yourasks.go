@@ -1,0 +1,152 @@
+package proto
+
+import "time"
+
+// Your asks (docs/asks.md "Your questions and requests: the other
+// direction"): what the person asks agents, the mirror of Waiting on you.
+// Each item quotes the person's words and the message they came from, has
+// one state and one condensed resolution, and is kept by dund
+// (internal/yourasks, <dund dir>/your-asks.json). The main agent records
+// them as it reads each message (peer op "your_asks", YoursRecord); the
+// person acts on them from a client (YourAsks, answered by YourAsksDone).
+// Accept, drop and reopen are the person's alone: nothing an engine sends
+// reaches them.
+
+func init() {
+	command[YourAsks]("your_asks")
+	event[YourAsksDone]("your_asks")
+}
+
+// The kinds of an item.
+const (
+	YoursQuestion = "question" // closed by the agent's answer
+	YoursRequest  = "request"  // closed when the work is done
+)
+
+// The states of an item. heard, working, answered and done are the
+// agent's to set; accepted and dropped the person's (they archive it).
+const (
+	YoursHeard    = "heard"
+	YoursWorking  = "working"
+	YoursAnswered = "answered" // a question's
+	YoursDone     = "done"     // a request's
+	YoursAccepted = "accepted"
+	YoursDropped  = "dropped"
+)
+
+// Who changed an item.
+const (
+	YoursByAgent = "agent"
+	YoursByYou   = "you"
+)
+
+// YourQuote is a message of the person's an item came from: its id, when,
+// and its whole text.
+type YourQuote struct {
+	ID   string    `json:"id,omitempty"`
+	At   time.Time `json:"at"`
+	Text string    `json:"text"`
+}
+
+// YourAskChange is one change of an item: its state then, who, and what.
+type YourAskChange struct {
+	At    time.Time `json:"at"`
+	State string    `json:"state"`
+	By    string    `json:"by"`
+	What  string    `json:"what,omitempty"`
+}
+
+// YourAsk is one item.
+type YourAsk struct {
+	ID    string `json:"id"`
+	Owner string `json:"owner,omitempty"` // the principal
+	// Session is where it was heard; Chain its parents, nearest first (a
+	// hosted sub-agent's parent, a plan owner's spawner); Agent the
+	// sub-agent of Session it was heard in, when one (a discussion).
+	Session   string   `json:"session"`
+	Chain     []string `json:"chain,omitempty"`
+	Agent     string   `json:"agent,omitempty"`
+	Name      string   `json:"name,omitempty"`      // the session's name, as last known
+	Workspace string   `json:"workspace,omitempty"` // its folder
+	Kind      string   `json:"kind"`
+	// Words are the person's words, exactly (the person may re-word them);
+	// Message the message they came from; More the later messages that
+	// refined it.
+	Words      string          `json:"words"`
+	Message    YourQuote       `json:"message"`
+	More       []YourQuote     `json:"more,omitempty"`
+	State      string          `json:"state"`
+	Resolution string          `json:"resolution,omitempty"`
+	Sources    []string        `json:"sources,omitempty"` // commits, links, files
+	Steps      []string        `json:"steps,omitempty"`   // plan steps on it
+	Agents     []string        `json:"agents,omitempty"`  // sub-agents on it
+	From       string          `json:"from,omitempty"`    // the item it came from
+	Merged     []string        `json:"merged,omitempty"`  // items merged into it
+	Into       string          `json:"into,omitempty"`    // the item it was merged into (it is archived)
+	History    []YourAskChange `json:"history"`
+	Created    time.Time       `json:"created"`
+	Archived   *time.Time      `json:"archived,omitempty"`
+	// Waiting is, as listed, the question of an open ask on one of its
+	// steps (blocked by you): not kept.
+	Waiting string `json:"waiting,omitempty"`
+}
+
+// YourAskAdd is a new item, or (Refines) a later message that refines one.
+// From links it to the item it came from: an id, or "#N", the Nth add of
+// the same record (1-based).
+type YourAskAdd struct {
+	Kind    string    `json:"kind"`
+	Words   string    `json:"words"`
+	Message YourQuote `json:"message"`
+	Refines string    `json:"refines,omitempty"`
+	From    string    `json:"from,omitempty"`
+}
+
+// YourAskSet is the agent's change of an item: its state, resolution,
+// sources and the steps and sub-agents on it (each list adds to the
+// item's).
+type YourAskSet struct {
+	ID         string   `json:"id"`
+	State      string   `json:"state,omitempty"`
+	Resolution string   `json:"resolution,omitempty"`
+	Sources    []string `json:"sources,omitempty"`
+	Steps      []string `json:"steps,omitempty"`
+	Agents     []string `json:"agents,omitempty"`
+}
+
+// YoursRecord is the operation of peer op "your_asks": an engine's adds
+// and sets, from Agent ("" the session's own agent), or List: the
+// session's open items.
+type YoursRecord struct {
+	Agent string       `json:"agent,omitempty"`
+	Adds  []YourAskAdd `json:"adds,omitempty"`
+	Sets  []YourAskSet `json:"sets,omitempty"`
+	List  bool         `json:"list,omitempty"`
+}
+
+// The person's operations (YourAsks.Op).
+const (
+	YoursList            = "list"             // every item
+	YoursAccept          = "accept"           // Item: accepted, archived
+	YoursDrop            = "drop"             // Item: dropped (Note: why), archived
+	YoursReopen          = "reopen"           // Item: open again, its history kept
+	YoursArchiveAnswered = "archive_answered" // every answered item of Of ("" every session)
+	YoursReword          = "reword"           // Item's words to Words[0]
+	YoursSplit           = "split"            // Item into Words: it keeps the first, a new item each other
+	YoursMerge           = "merge"            // Item into Into
+)
+
+// YourAsks is the person's operation on their items, from a client.
+type YourAsks struct {
+	Op    string   `json:"op"`
+	Item  string   `json:"item,omitempty"`
+	Of    string   `json:"of,omitempty"`
+	Words []string `json:"words,omitempty"`
+	Into  string   `json:"into,omitempty"`
+	Note  string   `json:"note,omitempty"`
+}
+
+// YourAsksDone answers YourAsks: every item (for list) or the ones changed.
+type YourAsksDone struct {
+	Items []YourAsk `json:"items"`
+}
