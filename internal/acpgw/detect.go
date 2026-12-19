@@ -30,6 +30,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/iodesystems/dun/internal/fsutil"
@@ -534,6 +535,13 @@ func (d *Detector) verify(ctx context.Context, c candidate, retry bool) Detected
 	return r
 }
 
+// busyTries and busyWait bound probe's tries of a file refused as busy
+// (ETXTBSY).
+const (
+	busyTries = 5
+	busyWait  = 50 * time.Millisecond
+)
+
 // probe runs c, sends it an ACP initialize and reads its answer, then
 // kills it by its PID: an answer within the timeout verifies it. A Go
 // binary's build information (dun's -ldflags: a source build names its
@@ -549,30 +557,54 @@ func (d *Detector) probe(ctx context.Context, c candidate) probeResult {
 	}
 	// The file found, not the command: exec would look it up on this
 	// process's PATH, which need not be the detector's.
-	cmd := exec.Command(c.found, c.args...)
-	cmd.Env = append([]string(nil), d.Env...)
-	for k, v := range c.env {
-		cmd.Env = append(cmd.Env, k+"="+v)
+	newCmd := func() *exec.Cmd {
+		cmd := exec.Command(c.found, c.args...)
+		cmd.Env = append([]string(nil), d.Env...)
+		for k, v := range c.env {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+		if d.UserHome != "" {
+			cmd.Dir = d.UserHome
+		}
+		return cmd
 	}
-	if d.UserHome != "" {
-		cmd.Dir = d.UserHome
-	}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		res.Err = err.Error()
-		return res
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		res.Err = err.Error()
-		return res
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		res.Err = err.Error()
-		return res
-	}
-	if err := cmd.Start(); err != nil {
+	var (
+		cmd            *exec.Cmd
+		stdin          io.WriteCloser
+		stdout, stderr io.ReadCloser
+	)
+	for try := 0; ; try++ {
+		cmd = newCmd()
+		var err error
+		if stdin, err = cmd.StdinPipe(); err != nil {
+			res.Err = err.Error()
+			return res
+		}
+		if stdout, err = cmd.StdoutPipe(); err != nil {
+			res.Err = err.Error()
+			return res
+		}
+		if stderr, err = cmd.StderrPipe(); err != nil {
+			res.Err = err.Error()
+			return res
+		}
+		err = cmd.Start()
+		if err == nil {
+			break
+		}
+		// "text file busy": a file just written can be refused for a
+		// moment while a fork of another goroutine of this process (a
+		// session's bridge starting) still holds its descriptor (Go issue
+		// 22315; dundcli's probeBuild has it too). Asked again after a
+		// moment: the failure would otherwise be the row's, kept for that
+		// file's state, until the file changes again (TestBridgesWatcher).
+		if errors.Is(err, syscall.ETXTBSY) && try < busyTries {
+			select {
+			case <-time.After(busyWait):
+				continue
+			case <-ctx.Done():
+			}
+		}
 		res.Err = "cannot run it: " + err.Error()
 		return res
 	}

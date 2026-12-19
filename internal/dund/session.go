@@ -231,6 +231,10 @@ type session struct {
 	// heldAnswers are answers sent while the engine stopped, for the next
 	// one (sendNow, attach). Under mu.
 	heldAnswers []proto.Command
+	// cfgSeen: the config files' parse this engine started on (nil: not
+	// known, as for an adopted one), so a change it already read restarts
+	// nothing (configwatch.go mark).
+	cfgSeen *cfgSeen
 	// staleAuto: stale is adoption's (another build), not a person's ask:
 	// with nothing needing the engine it is stopped, not moved (checkStale).
 	staleAuto    bool
@@ -970,6 +974,9 @@ func (s *session) ensureRunning() error {
 		return err
 	}
 	defer release()
+	// The config as it is before the spawn, read off the session's lock:
+	// the engine reads it after (cfgSeen).
+	seen := s.svc.cfgWatch().seen(s.workspace)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running {
@@ -994,7 +1001,7 @@ func (s *session) ensureRunning() error {
 	if err != nil {
 		return err
 	}
-	s.attach(eng, newScanner(eng.Stdout()))
+	s.attach(eng, newScanner(eng.Stdout()), seen)
 	return nil
 }
 
@@ -1010,10 +1017,13 @@ func (s *session) spawnArgs() []string {
 	return args
 }
 
-// attach makes eng this session's engine and starts reading it. Called with
-// mu held.
-func (s *session) attach(eng Engine, sc *bufio.Scanner) {
+// attach makes eng this session's engine and starts reading it; seen is
+// the config it starts on (cfgSeen). Called with mu held.
+func (s *session) attach(eng Engine, sc *bufio.Scanner, seen *cfgSeen) {
 	s.eng, s.engDone = eng, make(chan struct{})
+	s.actMu.Lock()
+	s.cfgSeen = seen
+	s.actMu.Unlock()
 	s.running, s.stopping, s.gaveUp = true, false, false
 	s.svc.planHeld(s, true) // a plan owner's engine holds a running slot
 	s.setEngBuild(eng)

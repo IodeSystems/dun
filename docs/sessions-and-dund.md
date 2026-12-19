@@ -188,7 +188,13 @@ config.json edits").
   that leaves it idle; a turn is never cut. A mark is met by any new
   engine (a move, a crash restart),
   and an engine that is to move anyway (an adopted one of another build)
-  is left to that move.
+  is left to that move. An engine that started after the edit, before
+  the look, is not marked: dund keeps the parse it read just before each
+  spawn, and marks only the engines whose parse differs from the new one
+  (one not known, as an adopted one, is marked). Without this, /login
+  (it saves the model, then restarts the engine on it) restarted the
+  engine twice, the second time 500 ms later under the person's next
+  command.
 - **An engine that is asking:** its turn waits only on the person, and
   its open question is carried across the restart (Carl 2026-12-18:
   "open proposals and toolcalls should be reimported and the model should
