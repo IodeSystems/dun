@@ -46,9 +46,11 @@ type session struct {
 	mu       sync.Mutex
 	link     *link
 	prompts  []*prompt
-	cancel   bool                // a session/cancel waits for the turn's end
-	streamed bool                // the reply's text came as tokens
-	commands map[string]bool     // dun's command names, for slash prompts
+	cancel   bool            // a session/cancel waits for the turn's end
+	streamed bool            // the reply's text came as tokens
+	commands map[string]bool // dun's command names, for slash prompts
+	cmdsIn   chan struct{}   // closed on the engine's first command list (awaitCommands)
+	cmdsOnce sync.Once
 	cmds     *proto.Commands     // dun's command list, as last sent
 	skills   []proto.Skill       // the skills that are on, from the catalog (skills.go)
 	dundCmds []proto.CommandSpec // dund's own commands, from its hello (dundcmd.go)
@@ -195,7 +197,7 @@ type session struct {
 
 func newSession(ctx context.Context, id, cwd string, p peer, log *slog.Logger, dial func() (net.Conn, error), replay bool) *session {
 	return &session{id: id, cwd: cwd, ctx: ctx, peer: p, log: log, dial: dial,
-		replay: replay, ready: make(chan struct{}), commands: map[string]bool{}, reportCh: make(chan struct{}, 1),
+		replay: replay, ready: make(chan struct{}), commands: map[string]bool{}, cmdsIn: make(chan struct{}), reportCh: make(chan struct{}, 1),
 		cfgAcks: map[string]chan string{}, cfgWake: make(chan struct{}), relink: make(chan *link), linkUp: closedChan()}
 }
 
@@ -905,6 +907,7 @@ func (s *session) onCommands(c *proto.Commands) {
 	}
 	s.cmds = c
 	s.mu.Unlock()
+	s.cmdsOnce.Do(func() { close(s.cmdsIn) })
 	s.onConfig(func(cfg *config) { cfg.effort = effortSpec(c) })
 	s.sendCommands() // with the skills' (skills.go)
 }

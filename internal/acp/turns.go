@@ -83,6 +83,45 @@ var slashWait = 3 * time.Second
 // that had output (i_1m99h9epd9wgnp38dak8ey).
 var lateWait = 5 * time.Minute
 
+// commandsWait bounds how long a slash prompt sent before the engine's
+// command list waits for it (awaitCommands).
+var commandsWait = 10 * time.Second
+
+// commandsWaiting, when set (a test), is called as a slash prompt starts
+// waiting for the command list.
+var commandsWaiting func()
+
+// awaitCommands holds a slash prompt until the engine's command list has
+// come, within commandsWait: sent before it, the line is not known for a
+// command and goes to the model as text (the gateway's session review
+// prompts as soon as session/new answers). One of dund's own commands
+// does not wait: dund's list is known.
+func (s *session) awaitCommands(text string) {
+	if !strings.HasPrefix(text, "/") || s.cmdsIn == nil {
+		return
+	}
+	name, _, _ := strings.Cut(strings.TrimPrefix(text, "/"), " ")
+	s.mu.Lock()
+	dunds := s.dundNamed(strings.ToLower(strings.TrimSpace(name))) // dund's list came with its hello
+	s.mu.Unlock()
+	if dunds {
+		return
+	}
+	select {
+	case <-s.cmdsIn:
+		return
+	default:
+	}
+	if commandsWaiting != nil {
+		commandsWaiting()
+	}
+	select {
+	case <-s.cmdsIn:
+	case <-time.After(commandsWait):
+	case <-s.ctx.Done():
+	}
+}
+
 // cancelWait is how long a session/cancel waits for the interrupted turn's
 // done before it answers the prompts itself: a cancel never hangs.
 var cancelWait = 3 * time.Second
@@ -101,6 +140,7 @@ func (s *session) submitWith(text string, mark func(*prompt), imgs ...proto.Imag
 		return nil, err
 	}
 	s.awaitLink() // dund restarting: sent once it is back
+	s.awaitCommands(text)
 	// A /login that is not sent on (form.go): it may hold a key, or the
 	// editor shows no forms.
 	if reply := s.loginPrompt(text); reply != "" {

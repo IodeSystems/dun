@@ -7,6 +7,7 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -211,5 +212,40 @@ func TestSlashMcpTools(t *testing.T) {
 	}
 	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
 		t.Fatalf("prompt: %+v", res)
+	}
+}
+
+// A slash prompt sent before the engine's command list has come (a client
+// that prompts as soon as session/new answers: the gateway's session
+// review sends /file mode . read) waits for the list, and is the command
+// it names, not a message to the model. With no list in commandsWait it
+// goes as it would have: the text.
+func TestSlashBeforeTheCommandList(t *testing.T) {
+	waiting := make(chan struct{}, 2)
+	commandsWaiting = func() { waiting <- struct{}{} }
+	t.Cleanup(func() { commandsWaiting = nil })
+	r := newRig(t)
+	r.d.state = nil // the list comes later
+	sid := r.newSession()
+	r.ed.take()
+	ch := r.prompt(sid, "/file mode . read")
+	testwait.Recv(t, "the prompt to wait for the list", 5*time.Second, waiting)
+	r.d.emit(&proto.Commands{Items: []proto.CommandSpec{{Name: "file"}}})
+	sentSlash(t, r, "file mode . read")
+	r.d.emit(&proto.ControlEvent{ID: "slash", Message: "files: the workspace . is read only"})
+	if res := waitPrompt(t, ch); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+
+	old := commandsWait
+	commandsWait = 50 * time.Millisecond
+	t.Cleanup(func() { commandsWait = old })
+	r2 := newRig(t)
+	r2.d.state = nil
+	sid2 := r2.newSession()
+	r2.ed.take()
+	r2.prompt(sid2, "/file mode . read")
+	if c := r2.d.next(); c.Type != "user" {
+		t.Fatalf("with no list: sent %s %+v", c.Type, c.Payload)
 	}
 }
