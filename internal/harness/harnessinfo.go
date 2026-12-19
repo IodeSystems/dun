@@ -261,7 +261,7 @@ func (h *Harness) identityLine() string {
 	// nothing here goes stale. Only where exec can read it.
 	// Not under --non-interactive: no project rules ask a benchmark or a
 	// script run to name the agent in a commit (USER 2026-11-07, prompt trim).
-	if h.harnessTmpPath() == "" || h.cfg.Exec == nil || h.cfg.NonInteractive {
+	if h.harnessTmpPath() == "" || h.cfg.Exec == nil || h.cfg.NoExec || h.cfg.NonInteractive {
 		return ""
 	}
 	return "\n\nHarness info (dun version, session, model, effort, branch) is the JSON file $DUN_HARNESS; " +

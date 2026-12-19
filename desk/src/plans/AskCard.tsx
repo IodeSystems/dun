@@ -26,7 +26,7 @@ import { commandOf, ToolParts } from "../tools/ToolCard";
 import { askCopy, askHead } from "./askcopy";
 import { AskAnswerBar } from "./AskAnswerBar";
 import { OpenInWindow, ProposalDoc } from "./ProposalDoc";
-import { answerAsk, isProposal, picksImages, type PlanAsk, type PlanSession } from "./plans";
+import { answerAsk, discussReview, isProposal, picksImages, type PlanAsk, type PlanSession } from "./plans";
 
 /** Opens the session that asked: its chat (the desk's window when it holds it, else a session/load of it on its host). */
 export function openAsker(host: string, s: PlanSession, how: "new" | "tab" = "new") {
@@ -44,6 +44,8 @@ function requestOf(a: PlanAsk, ask?: Ask): Ask {
 export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, for a live ask shown in its session. */ ask?: Ask; /** Shown in the asking session's chat: no Discuss (it is here). */ chat?: boolean }) {
   const [pick, setPick] = useState<number | undefined>();
   const [said, setSaid] = useState("");
+  const [items, setItems] = useState<number[] | undefined>(() => a.review?.items.map((i) => i.n));
+  const [discussErr, setDiscussErr] = useState("");
   const skey = sessionKey(a.host, a.agent, a.sessionId);
   const phone = store.useStore((s) => s.phone);
   if (a.live) {
@@ -53,7 +55,18 @@ export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, 
   }
   const head = askHead(a);
   const copy = askCopy(a);
-  const discuss = chat ? undefined : () => openAsker(a.host, a, store.get().phone ? "tab" : "new");
+  const how = () => (store.get().phone ? "tab" : "new");
+  // A review's discussion is a session of its own, started when asked for.
+  const discuss = a.review
+    ? () =>
+        void discussReview(a.host, a.id).then(
+          (s) => openAsker(a.host, s, how()),
+          (e) => setDiscussErr(String((e as Error).message || e)),
+        )
+    : chat
+      ? undefined
+      : () => openAsker(a.host, a, how());
+  const pickItem = (n: number, on: boolean) => setItems((v) => (on ? [...new Set([...(v ?? []), n])].sort((x, y) => x - y) : (v ?? []).filter((x) => x !== n)));
   return (
     <section className={"plAsk" + (said ? " done" : "")} aria-label={head}>
       <button type="button" className="plAskHead" onClick={() => store.openAskFull(a.host, a.id)} title="Open it full screen">
@@ -61,7 +74,7 @@ export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, 
       </button>
       {!said &&
         (isProposal(a) ? (
-          <ProposalDoc a={a} />
+          <ProposalDoc a={a} picked={a.review ? items : undefined} onPick={a.review ? pickItem : undefined} />
         ) : (
           <>
             <p className="plQ">
@@ -71,7 +84,8 @@ export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, 
             {copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) ? setPick : undefined} />}
           </>
         ))}
-      <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={discuss} />
+      {discussErr && <p className="plErr">{discussErr}</p>}
+      <AskAnswerBar a={a} pick={pick} items={items} onSent={setSaid} onDiscuss={discuss} />
     </section>
   );
 }

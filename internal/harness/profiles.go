@@ -228,7 +228,7 @@ func (h *Harness) system() string {
 	if h.conductOn() {
 		sys += systemConduct
 	}
-	if h.cfg.Exec != nil {
+	if h.cfg.Exec != nil && !h.cfg.NoExec {
 		sys += execDirRule("bash", h.cfg.Exec)
 	}
 	sys += systemClip

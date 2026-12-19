@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 	"github.com/iodesystems/dun/internal/testwait"
 )
@@ -136,8 +137,9 @@ func mcpServer(t *testing.T, mod func(*AgentConfig)) (*Server, *httptest.Server)
 	}
 	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": cfg}}, "tok", t.Logf)
 	s.Home = t.TempDir()
-	s.tools.find = func() string { return exe } // a dunctl to link; the real one in TestDunctlFromAgentBash
-	s.mcpx.dund, s.mcpx.dunServers = nil, nil   // never the host's own dund or dun config
+	s.reviewConf = func() dunconfig.DunConfig { return dunconfig.DunConfig{} } // never the host's config.json
+	s.tools.find = func() string { return exe }                                // a dunctl to link; the real one in TestDunctlFromAgentBash
+	s.mcpx.dund, s.mcpx.dunServers = nil, nil                                  // never the host's own dund or dun config
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })
 	return s, hs

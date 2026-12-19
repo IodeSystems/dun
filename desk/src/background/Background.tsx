@@ -31,7 +31,7 @@ export const SECTION = "background";
 type Sec = (id: SectionId, name: string, count: number, body: ReactNode, act?: ReactNode, cls?: string) => ReactNode;
 type How = "new" | "tab" | "right" | "down";
 
-const kindWord: Record<BgItem["kind"], string> = { engine: "engine", agent: "sub-agent", job: "command", call: "tool call", task: "task" };
+const kindWord: Record<BgItem["kind"], string> = { engine: "engine", agent: "sub-agent", job: "command", call: "tool call", task: "task", review: "review" };
 
 function activityOf(it: BgItem): Activity {
   if (it.kind !== "engine") return "working";
@@ -40,6 +40,7 @@ function activityOf(it: BgItem): Activity {
 
 /** Opens an item: a job or a call in the tool window, an agent its session. */
 export function openBackground(it: BgItem, how: How) {
+  if (it.kind === "review") return; // a closed session's review: nothing to open (opening the session would unarchive it)
   if (it.job) store.openRunning(it.host, it.agent, it.sessionId, it.cwd ?? "", { job: it.job }, how);
   else if (it.call) store.openRunning(it.host, it.agent, it.sessionId, it.cwd ?? "", { call: it.call.id }, how);
   else store.resumeSession(it.host, it.agent, it.sessionId, it.cwd ?? "", how);
@@ -47,6 +48,7 @@ export function openBackground(it: BgItem, how: How) {
 
 /** Opens the item's owner session. */
 export function openOwner(it: BgItem, how: How) {
+  if (it.kind === "review") return;
   store.resumeSession(it.host, it.agent, it.kind === "agent" && it.parent && !it.call ? it.parent : it.sessionId, it.cwd ?? "", how);
 }
 
@@ -188,11 +190,13 @@ function BgRow({ it, now, pinned, onOpen, onOwner, onPlan, stopping, setStopping
             {it.step}
           </button>
         )}
-        <button className="navAct bgOwner" aria-label={`Open ${it.owner ?? "its session"}`} title={`Open its session${it.owner ? ": " + it.owner : ""}`} onClick={onOwner}>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
-            <path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7 9" />
-          </svg>
-        </button>
+        {it.kind !== "review" && (
+          <button className="navAct bgOwner" aria-label={`Open ${it.owner ?? "its session"}`} title={`Open its session${it.owner ? ": " + it.owner : ""}`} onClick={onOwner}>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+              <path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7 9" />
+            </svg>
+          </button>
+        )}
         {canStop && (
           <button
             className="navAct bgStop"

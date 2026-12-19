@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -433,10 +434,13 @@ func routeSlash(line string, r slashRoutes) {
 		switch {
 		case len(args) == 0:
 			r.control("files", "")
-		case (arg(0) == "add" || arg(0) == "remove") && len(args) >= 2:
+		case slices.Contains([]string{"add", "remove", "unset", "on", "off", "mode", "index"}, arg(0)) && len(args) >= 2:
+			// Every verb fileCmd has (filecmd.go): /file mode . read was
+			// refused here before 2026-12-18 though /file's status line
+			// offers it.
 			r.control("files", arg(0)+" "+strings.Join(args[1:], " "))
 		default:
-			r.reply("usage: /file [add|remove <path>]")
+			r.reply("usage: " + fileUsage)
 		}
 	case "media", "limits", "budget":
 		r.control(name, strings.Join(args, " "))

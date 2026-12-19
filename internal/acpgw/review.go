@@ -5,34 +5,25 @@ package acpgw
 // research, and propose changes to rules, documentation, and the project
 // to make agents more efficient and obvious").
 //
-// Closing a session with review ticked (archive.go) starts a new session
-// with the same agent in the same folder, titled "Review: <name>" and
-// marked as a review of the closed one (archive.json's reviews, and
-// _dunacp/session_mark's reviewOf), so it is never nudged for a name.
-// Its first prompt is the review's instructions, then the handoff:
+// What the reviews read (reviews.go runs them; reviewrun.go is their
+// engine):
 //
-//   - the instructions: the project's own when it has them, the nearest
-//     folder up from the session's winning, and in each folder
-//     .dun/session-review.md before a "## Session review" section in
+//   - the project review's instructions: the project's own when it has
+//     them, the nearest folder up from the session's winning, and in each
+//     folder .dun/session-review.md before a "## Session review" section in
 //     AGENTS.md, then CLAUDE.md (the subprojects' lookup, nearestText);
-//     else defaultReviewTemplate;
-//   - the transcript: a compact rendering of the gateway's log (transcriptBody)
-//     written to <home>/reviews/, its path and size, and the raw log's path;
-//     never the transcript itself in the prompt;
+//     else defaultProjectReview;
+//   - the transcript: a compact rendering of the gateway's log
+//     (transcriptBody) written to <home>/reviews/<agent>/, its path and
+//     size; never the transcript itself in the prompt;
 //   - the project's review log, .dun/reviews.log: its path and its last
 //     reviewLogTail lines, so recurring task kinds show.
-//
-// Then it is a session like any: its turn ends on the person, who answers
-// "apply 1 and 3" or closes it.
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 const (
@@ -47,25 +38,6 @@ const (
 	reviewLogTail = 50
 )
 
-// defaultReviewTemplate is the review's instructions when the project has
-// none of its own. docs/dun-acp.md "The session review" quotes it.
-const defaultReviewTemplate = `Review the closed session below. Read its transcript first.
-
-Identify:
-1. The task kind, in a few generic words (for example "add a DB migration", "fix a flaky test").
-2. Churn: repeated failures, re-discovery, wrong turns, and what caused each.
-3. Hard-won research worth keeping.
-4. Whether the project's rules, docs, helpers and tooling made this task easy and obvious for its complexity.
-
-Read the review log first, and call out a task kind that recurs in it.
-
-Then either propose numbered, concrete changes, or conclude that the project's resources were sufficient and efficient for this task and propose nothing. Proposals can be rules (AGENTS.md or CLAUDE.md), docs, a helper script or make target, or a fix in the project. Prefer a generic helper for the task kind over a one-off note: if the session had to work out how to do a kind of task, make that kind easy and obvious next time.
-
-Do not edit anything yet. End your turn with the proposals and wait for the person to say which to apply ("apply 1 and 3"). Then apply those on a new git branch named review/<short-name>, and commit.
-
-At the end, append one line to the review log: the date, the task kind, the verdict (sufficient or improved), and the titles of the applied proposals, or "none". For example:
-2026-12-12 | add a DB migration | improved | make migration target; AGENTS.md migration rule`
-
 // reviewInstructions is the review's instructions for a session in cwd,
 // and the file they came from ("" for the default).
 func reviewInstructions(cwd string) (string, string) {
@@ -77,7 +49,7 @@ func reviewInstructions(cwd string) (string, string) {
 		return sectionIn(d, func(text string) string { return headingSection(text, reviewSection) })
 	})
 	if t == "" {
-		return defaultReviewTemplate, ""
+		return defaultProjectReview, ""
 	}
 	return t, f
 }
@@ -171,35 +143,6 @@ func (s *Server) writeReviewTranscript(a *Agent, sid string) (path string, size,
 	return path, len(body) + 1, strings.Count(body, "\n") + 1, nil
 }
 
-// reviewPrompt is the review's first prompt: its instructions (from file,
-// "" for the default) and the handoff.
-func (s *Server) reviewPrompt(a *Agent, sid, title, cwd string) (instr, from, handoff string) {
-	instr, from = reviewInstructions(cwd)
-	var b strings.Builder
-	fmt.Fprintf(&b, "The closed session: %q (%s, id %s), in %s.\n", title, a.Name, sid, cwd)
-	if a.logs.on() {
-		if fi, err := os.Stat(a.logs.path(sid)); err == nil {
-			fmt.Fprintf(&b, "Its raw log (JSON lines of ACP messages, %s): %s\n", sizeText(fi.Size()), a.logs.path(sid))
-		}
-	}
-	switch p, size, n, err := s.writeReviewTranscript(a, sid); {
-	case err != nil:
-		fmt.Fprintf(&b, "Its transcript could not be written: %v.\n", err)
-	case p == "":
-		b.WriteString("The gateway has no transcript of it: read the agent's own record of the session if you can.\n")
-	default:
-		fmt.Fprintf(&b, "Its transcript (the person's and the agent's messages and the tool calls; no thoughts or tool output; %s, %d lines): %s\n", sizeText(int64(size)), n, p)
-		b.WriteString("Read it from the file; it is not pasted here.\n")
-	}
-	lp := reviewLogPath(cwd)
-	if tail := fileTail(lp, reviewLogTail); tail != "" {
-		fmt.Fprintf(&b, "\nThe project's review log, %s, its last lines:\n\n%s\n", lp, tail)
-	} else {
-		fmt.Fprintf(&b, "\nThe project's review log, %s, is empty or not made yet: this is its first review. Make it when you append your line.\n", lp)
-	}
-	return instr, from, b.String()
-}
-
 // sizeText is a size for a person: "812 B", "14 KB", "3.2 MB".
 func sizeText(n int64) string {
 	switch {
@@ -209,44 +152,5 @@ func sizeText(n int64) string {
 		return fmt.Sprintf("%d KB", n>>10)
 	default:
 		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
-	}
-}
-
-// startReview starts the review of session sid (named title, in cwd): a
-// new session of a's there, titled and marked before its first prompt
-// goes. Its id and title.
-func (s *Server) startReview(ctx context.Context, a *Agent, sid, title, cwd string) (string, string, error) {
-	instr, from, handoff := s.reviewPrompt(a, sid, title, cwd)
-	rt := titleOfArg("Review: " + title)
-	src := "the default review"
-	if from != "" {
-		src = from
-	}
-	head := fmt.Sprintf("[Session review instructions (%s), from dun-acp for the person, who closed the session %q and asked for its review.]", src, title)
-	blocks := []json.RawMessage{instrPromptBlock("review", title, from, head, instr), textBlock(handoff)}
-	ctx, cancel := context.WithTimeout(ctx, initTimeout+10*time.Second)
-	defer cancel()
-	rsid, err := a.startPrompted(ctx, cwd, blocks, func(rsid string) {
-		_ = s.marks.setReview(a.Name, rsid, sid)
-		a.markReview(rsid, rt, sid)
-	})
-	if err != nil {
-		return "", "", err
-	}
-	s.Logf("dun-acp: %s: review %s of session %s started", a.Name, rsid, sid)
-	return rsid, rt, nil
-}
-
-// markReview titles review session rsid and marks it as sid's review, in
-// its log and to its desks; it is never nudged for a name.
-func (a *Agent) markReview(rsid, title, sid string) {
-	_ = a.rename(rsid, title) // names.go: titled, so no nudge
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if s := a.sessions[rsid]; s != nil {
-		s.nudged = true
-		n := markNote(rsid, nil, sid)
-		s.record(n)
-		s.broadcast(n, nil)
 	}
 }

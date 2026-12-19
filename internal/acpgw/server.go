@@ -24,6 +24,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/bugreport"
+	"github.com/iodesystems/dun/internal/dunconfig"
 )
 
 // TokenProtocolPrefix carries the token in the WebSocket subprotocol, as a
@@ -99,26 +100,30 @@ type Server struct {
 	TrustRoot string
 
 	mu       sync.Mutex
-	hub      *fileHub           // the file API's (files.go)
-	terms    *termHub           // agents' terminals and the person's shells (term.go, shell.go)
-	browsers *browserHub        // cobrowsing (browser.go)
-	mcpStore *mcpStore          // MCP servers and rules (mcpconfig.go)
-	mcpx     *mcpxHub           // the agents' mcpx socket (mcpx.go)
-	tools    *toolsDir          // dunctl for the agents' PATH (procenv.go)
-	msg      *msgHub            // sessions messaging each other (msg.go)
-	dund     dundSessions       // dund's sessions for the desk (dundsessions.go)
-	listed   listedSessions     // agents' own session lists (listed.go)
-	projects *projectHub        // project folders and their subprojects (projects.go)
-	titles   *titleStore        // dun_rename's titles (names.go)
-	loops    *loopHub           // dun_loop's loops (loops.go)
-	tasks    *taskHub           // plans and tasks for ACP agents, the built-in dun MCP server (tasks.go, sysmcp.go)
-	structs  *structHub         // the structure server mounted for each session (sysstructure.go)
-	side     sideHub            // the side bar's rows and loops, pushed (sidebar.go)
-	marks    *markStore         // archived sessions and reviews (archive.go)
-	previews *previewHub        // links resolved to previews (preview.go)
-	forwards *forwardHub        // ports forwarded through the desk (forward.go)
-	reports  *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
-	push     *pushHub           // Web Push to the person's devices (push.go)
+	hub      *fileHub       // the file API's (files.go)
+	terms    *termHub       // agents' terminals and the person's shells (term.go, shell.go)
+	browsers *browserHub    // cobrowsing (browser.go)
+	mcpStore *mcpStore      // MCP servers and rules (mcpconfig.go)
+	mcpx     *mcpxHub       // the agents' mcpx socket (mcpx.go)
+	tools    *toolsDir      // dunctl for the agents' PATH (procenv.go)
+	msg      *msgHub        // sessions messaging each other (msg.go)
+	dund     dundSessions   // dund's sessions for the desk (dundsessions.go)
+	listed   listedSessions // agents' own session lists (listed.go)
+	projects *projectHub    // project folders and their subprojects (projects.go)
+	titles   *titleStore    // dun_rename's titles (names.go)
+	loops    *loopHub       // dun_loop's loops (loops.go)
+	tasks    *taskHub       // plans and tasks for ACP agents, the built-in dun MCP server (tasks.go, sysmcp.go)
+	structs  *structHub     // the structure server mounted for each session (sysstructure.go)
+	side     sideHub        // the side bar's rows and loops, pushed (sidebar.go)
+	marks    *markStore     // archived sessions and reviews (archive.go)
+	reviews  *reviewHub     // the session reviews in the background (reviews.go)
+	// reviewConf is dun's config for the reviews (nil: config.json; tests
+	// set their own).
+	reviewConf func() dunconfig.DunConfig
+	previews   *previewHub        // links resolved to previews (preview.go)
+	forwards   *forwardHub        // ports forwarded through the desk (forward.go)
+	reports    *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
+	push       *pushHub           // Web Push to the person's devices (push.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
 	hostsMu     sync.RWMutex       // remotes and remoteNames (DELETE /hosts/<name> changes them)
@@ -149,6 +154,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.tasks = newTaskHub(s)
 	s.structs = newStructHub()
 	s.marks = &markStore{home: home}
+	s.reviews = newReviewHub(s)
 	s.previews = newPreviewHub()
 	s.forwards = newForwardHub()
 	s.reports = s.newReports()
@@ -180,6 +186,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/plans", s.servePlans)                    // plans.go
 	s.hostRoute("/plans/answer", s.servePlansAnswer)
 	s.hostRoute("/plans/image", s.servePlansImage)
+	s.hostRoute("/reviews", s.serveReviews) // reviewprops.go
+	s.hostRoute("/reviews/discuss", s.serveReviews)
 	s.liveRoutes()     // living.go
 	s.yourAsksRoutes() // yourasks.go
 	s.hostRoute("/term/", s.serveTerm)
@@ -457,6 +465,7 @@ func newConnID() string {
 func (s *Server) Close() {
 	s.bridgeClose.Do(func() { close(s.bridgeStop) })
 	s.tasks.hold() // no task owner starts past the agents' stops
+	s.reviews.close()
 	for _, a := range s.agentList() {
 		a.Stop()
 	}

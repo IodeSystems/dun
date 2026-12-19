@@ -98,7 +98,7 @@ var allowedFlags = map[string]bool{
 	"--model": true, "--url": true, "--worktree": true, "--docker": true,
 	"--docker-network": true, "--rag": true,
 	"--lsp": true, "--rephrase": true, "--no-suggest": true, "--no-dir": true,
-	"--no-tools": true, "--settle-delay": true, "--worker": true,
+	"--no-tools": true, "--no-exec": true, "--settle-delay": true, "--worker": true,
 	"--profile": true, "--sandbox": true, "--plan": true, "--conduct": true, "--data": true,
 	"--outbox": true,
 	// --deadline: a plan's time budget (internal/budget; harness

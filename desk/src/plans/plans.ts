@@ -197,6 +197,14 @@ export interface PlanAsk extends PlanSession {
   plan?: string;
   blocks: number;
   stale?: boolean;
+  /** A session review's proposal (internal/acpgw reviewprops.go): its kind, the reviewed session's name, its items, approved by number. Its session is its discussion's, once one started (none before). */
+  review?: ReviewAsk;
+}
+
+export interface ReviewAsk {
+  kind: string; // harness, project
+  of: string;
+  items: { n: number; title: string }[];
 }
 
 /** An ask's briefing (proto.Brief). */
@@ -284,6 +292,8 @@ export interface AnswerBody {
   ask?: string;
   /** A live ask's: the request's result (a permission's outcome, a form's action and content). */
   result?: unknown;
+  /** A review's proposal: the items approved, by number (none: all). */
+  items?: number[];
 }
 
 /** What the person did with an ask, before answerBody checks it. */
@@ -294,6 +304,8 @@ export interface AnswerInput {
   note?: string;
   reject?: boolean;
   ask?: string;
+  /** A review's proposal: the items to approve, by number. */
+  items?: number[];
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
@@ -413,9 +425,11 @@ export function toAskStep(host: string, r: any): AskStepItem | undefined {
 
 /** A /plans ask row of host's, checked; undefined when it lacks what answering needs. */
 export function toAsk(host: string, r: any): PlanAsk | undefined {
-  const s = toSession(r);
+  const review = toReview(r?.review);
+  // A review's proposal has no session until its discussion starts.
+  const s = toSession(r) ?? (review && str(r.agent) ? { agent: r.agent, sessionId: "", cwd: str(r.cwd) ?? "", ...(str(r.name) ? { name: r.name } : {}) } : undefined);
   const live = r?.live && str(r.live.method) ? { method: r.live.method as string, params: r.live.params ?? {} } : undefined;
-  if (!s || !str(r.id) || !str(r.session) || (!str(r.step) && !live)) return undefined;
+  if (!s || !str(r.id) || !str(r.session) || (!str(r.step) && !live && !review)) return undefined;
   const a: PlanAsk = {
     ...s,
     host,
@@ -441,6 +455,7 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
   }
   if (r.stale === true) a.stale = true;
   if (live) a.live = live;
+  if (review) a.review = review;
   if (r.budget === true) a.budget = true;
   if (r.docFormat === "markdown" || r.docFormat === "text") a.docFormat = r.docFormat;
   const o = toSession(r.origin);
@@ -456,6 +471,12 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
     });
   }
   return a;
+}
+
+function toReview(x: any): ReviewAsk | undefined {
+  if (!x || typeof x !== "object" || !str(x.kind) || !Array.isArray(x.items)) return undefined;
+  const items = x.items.filter((i: any) => i && typeof i.n === "number" && str(i.title)).map((i: any) => ({ n: i.n, title: i.title }));
+  return items.length ? { kind: x.kind, of: str(x.of) ?? "", items } : undefined;
 }
 
 /** The asks of session skey (host/agent/sessionId): its cards in its chat. */
@@ -585,6 +606,10 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAs
       return b;
     case "approve":
       b.approve = true;
+      if (v.items) {
+        if (v.items.length === 0) return "Pick at least one item";
+        b.items = v.items;
+      }
       return b;
     case "clarify": {
       if (!hasReadings(a)) {
@@ -786,6 +811,23 @@ export async function answerAsk(host: string, body: AnswerBody): Promise<string>
   // The card says what was sent for a moment; the next read, which no longer has the ask, takes it away.
   setTimeout(() => void refreshPlans(host, true), SENT_SHOW_MS);
   return typeof j?.sent === "string" ? j.sent : "sent";
+}
+
+/**
+ * Starts (or finds again) the discussion of a review's proposal: a session
+ * about it on its host (POST /reviews/discuss), which approves nothing.
+ */
+export async function discussReview(host: string, id: string): Promise<PlanSession> {
+  const r = await gwFetch(hostPath(host, "reviews/discuss"), {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  if (!r.ok) throw new Error((await r.text().catch(() => "")).trim() || `the host answered ${r.status}`);
+  const j = await r.json();
+  void refreshPlans(host, true); // the proposal now names its discussion
+  return { agent: j.agent, sessionId: j.sessionId, name: j.name, cwd: j.cwd ?? "" };
 }
 
 /** The plan an ask is on, and its step. */

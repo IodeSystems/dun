@@ -3,7 +3,7 @@
 // "Closing, archiving and deleting sessions"): five reasons, one click or
 // 1–5 closes, an optional note, the review toggle's default per reason and
 // the person's remembered choice; the gateway is asked to archive and the
-// desk drops the session, holding its review; archived sessions are not
+// desk drops the session, its reviews in the background; archived sessions are not
 // the side bar's and come last, dimmed, in the switcher.
 
 import { act } from "react";
@@ -28,11 +28,6 @@ const fake = {
   request: async (method: string, params: any) => {
     asked.push([method, params]);
     if (method === "_dunacp/session/archive") return answer;
-    if (method === "session/load" && params.sessionId === "r1") {
-      // The gateway's replay of the review: its title and its mark.
-      store.handleNotifyForTest("box", "fake", "session/update", { sessionId: "r1", update: { sessionUpdate: "session_info_update", title: "Review: Alpha" } });
-      store.handleNotifyForTest("box", "fake", "_dunacp/session_mark", { sessionId: "r1", archived: null, reviewOf: "s1" });
-    }
     return {};
   },
 };
@@ -150,16 +145,13 @@ describe("closing through the store", () => {
     expect(store.get().toast).toBe("Closed “Alpha” · Done.");
   });
 
-  it("holds the review session it started, attached, with no window", async () => {
-    answer = { archived: { reason: "done", at: "x", review: "r1" }, review: { sessionId: "r1", title: "Review: Alpha" } };
+  it("says the reviews run in the background, holding no session and opening no window", async () => {
+    answer = { archived: { reason: "done", at: "x" }, reviewing: true };
     expect(await store.closeSession("box/fake/s1", "done", "", true)).toBe(true);
     await flush();
-    const r = store.get().sessions["box/fake/r1"];
-    expect(r?.title).toBe("Review: Alpha");
-    expect(r?.reviewOf).toBe("s1");
-    expect(Object.values(store.get().wins).some((w) => w.kind === "session" && w.sessionId === "r1")).toBe(false);
-    expect(asked.map(([m, p]) => [m, p.sessionId])).toContainEqual(["session/load", "r1"]);
-    expect(store.get().toast).toBe("Closed “Alpha” · Done. Its review started.");
+    expect(keys()).toEqual(["s2"]);
+    expect(asked.map(([m]) => m)).toEqual(["_dunacp/session/archive"]);
+    expect(store.get().toast).toBe("Closed “Alpha” · Done. Reviewing it in the background.");
   });
 
   it("keeps it when the gateway refuses", async () => {

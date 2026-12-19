@@ -6,7 +6,7 @@ package acpgw
 // quickly").
 //
 //	→ _dunacp/session/archive {sessionId, reason, note?, review?, title?, cwd?}
-//	← {archived: {reason, note?, at, review?}, review?: {sessionId, title}, reviewError?}
+//	← {archived: {reason, note?, at}, reviewing?, reviewError?}
 //
 // reason is one of done, abandoned, superseded, duplicate, blocked. The
 // gateway keeps it with the time in <home>/archive.json, stops the
@@ -14,8 +14,9 @@ package acpgw
 // (_dunacp/session_mark), its own process stops, and the gateway no
 // longer holds it. Its log stays, so /sessions lists it (with archived)
 // and a session/load brings it back, which clears the archive: opening an
-// archived session is unarchiving it. review true starts a review session
-// (review.go) and keeps its id with the archive.
+// archived session is unarchiving it. review true has the session reviewed
+// in the background once it is archived (reviews.go): the answer does not
+// wait for it.
 //
 //	→ _dunacp/session/unarchive {sessionId}  ← {unarchived: bool}
 //	→ _dunacp/session/delete {sessionId}     ← {deleted: true}
@@ -56,7 +57,7 @@ type archiveInfo struct {
 	Reason string    `json:"reason"`
 	Note   string    `json:"note,omitempty"`
 	At     time.Time `json:"at"`
-	Review string    `json:"review,omitempty"` // the review session's id, when one was started
+	Review string    `json:"review,omitempty"` // the review session's id: a close before 2026-12-18, when a review was a session
 }
 
 // marksFile is <home>/archive.json.
@@ -237,19 +238,15 @@ func (s *Server) sessionAct(a *Agent, c peer, m msg) {
 
 // archiveAnswer is _dunacp/session/archive's answer.
 type archiveAnswer struct {
-	Archived    archiveInfo  `json:"archived"`
-	Review      *reviewStart `json:"review,omitempty"`
-	ReviewError string       `json:"reviewError,omitempty"`
-}
-
-type reviewStart struct {
-	SessionID string `json:"sessionId"`
-	Title     string `json:"title"`
+	Archived    archiveInfo `json:"archived"`
+	ReviewError string      `json:"reviewError,omitempty"`
+	// Reviewing: the reviews start in the background.
+	Reviewing bool `json:"reviewing,omitempty"`
 }
 
 // archiveSession closes session sid of a with reason (and note): its loop
-// stops, it is let go, its archive is kept; review starts its review
-// session. title and cwd are the desk's, for a session the gateway no
+// stops, it is let go, its archive is kept; review has it reviewed in the
+// background after. title and cwd are the desk's, for a session the gateway no
 // longer holds or logs.
 func (s *Server) archiveSession(ctx context.Context, a *Agent, sid, reason, note string, review bool, title, cwd string) (archiveAnswer, error) {
 	reason = strings.ToLower(strings.TrimSpace(reason))
@@ -275,25 +272,20 @@ func (s *Server) archiveSession(ctx context.Context, a *Agent, sid, reason, note
 		title = cmpOr(title, lt)
 	}
 	ans := archiveAnswer{Archived: e}
-	if review {
-		if cwd == "" {
-			ans.ReviewError = "the gateway does not know the session's folder"
-		} else {
-			title = cmpOr(title, filepath.Base(cwd))
-			rsid, rt, err := s.startReview(ctx, a, sid, title, cwd)
-			if err != nil {
-				ans.ReviewError = err.Error()
-			} else {
-				e.Review = rsid
-				ans.Review = &reviewStart{SessionID: rsid, Title: rt}
-			}
-		}
+	if review && cwd == "" {
+		ans.ReviewError = "the gateway does not know the session's folder"
+		review = false
 	}
 	if err := s.marks.archive(a.Name, sid, e); err != nil {
 		return archiveAnswer{}, err
 	}
 	ans.Archived = e
 	s.Logf("dun-acp: %s: archived session %s (%s)", a.Name, sid, reason)
+	if review {
+		// After the close: the reviews start on their own (reviews.go).
+		s.reviews.start(a, sid, cmpOr(title, filepath.Base(cwd)), cwd)
+		ans.Reviewing = true
+	}
 	return ans, nil
 }
 
@@ -365,7 +357,8 @@ func (s *Server) deleteSession(a *Agent, c peer, id json.RawMessage, sid string)
 	s.loops.stopLoop(a.Name, sid)
 	s.titles.remove(a.Name, sid)
 	s.marks.forget(a.Name, sid)
-	s.dropFavorite(a.Name, sid) // favorites.go: the ones this gateway keeps for its own host
+	s.reviews.props.forget(a.Name, sid) // its reviews' proposals
+	s.dropFavorite(a.Name, sid)         // favorites.go: the ones this gateway keeps for its own host
 	a.mu.Lock()
 	if ss := a.sessions[sid]; ss != nil {
 		ss.broadcast(notification(noteMark, map[string]any{"sessionId": sid, "deleted": true}), c)

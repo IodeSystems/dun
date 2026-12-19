@@ -15,7 +15,7 @@ import { hostPath, sessionKey } from "../hosts";
 import { gwFetch } from "../net";
 import type { Session } from "../session";
 
-export type BgKind = "engine" | "agent" | "job" | "call" | "task";
+export type BgKind = "engine" | "agent" | "job" | "call" | "task" | "review";
 
 export interface BgItem {
   host: string;
@@ -36,7 +36,7 @@ export interface BgItem {
   call?: { id: string; name?: string; kind?: string; args?: string };
 }
 
-const KINDS: BgKind[] = ["engine", "agent", "job", "call", "task"];
+const KINDS: BgKind[] = ["engine", "agent", "job", "call", "task", "review"];
 const POLL_MS = 10_000;
 const KICK_MS = 1_500;
 
@@ -146,7 +146,7 @@ export function runningFor(it: BgItem, now: number): string {
 
 /** The groups the section shows, in order (by kind: the kind says how it ends and how long is long). */
 export const GROUPS: { id: string; name: string; kinds: BgKind[] }[] = [
-  { id: "agents", name: "Agents", kinds: ["engine", "agent", "task"] },
+  { id: "agents", name: "Agents", kinds: ["engine", "agent", "task", "review"] },
   { id: "jobs", name: "Commands", kinds: ["job"] },
   { id: "calls", name: "Tool calls", kinds: ["call"] },
 ];

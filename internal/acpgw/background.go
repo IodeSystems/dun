@@ -47,7 +47,7 @@ func init() { bgCallMin.Store(int64(30 * time.Second)) }
 
 // bgItem is one row of /background.
 type bgItem struct {
-	Kind      string     `json:"kind"` // engine, agent, job, call, task
+	Kind      string     `json:"kind"` // engine, agent, job, call, task, review
 	Key       string     `json:"key"`  // stable across polls: the pin's key
 	Agent     string     `json:"agent"`
 	SessionID string     `json:"sessionId"` // the owner session, as the desk opens it
@@ -171,6 +171,7 @@ func (s *Server) backgroundMin(ctx context.Context, now time.Time, least time.Du
 		a.mu.Unlock()
 	}
 	ans.Items = append(ans.Items, s.tasks.background()...)
+	ans.Items = append(ans.Items, s.reviews.background()...) // reviews.go
 	if a := s.dunAgent(ctx); a != nil {
 		l := s.listDund(ctx, a, dundListN)
 		ans.Dund = &bgDund{Up: l.up, Error: l.err}

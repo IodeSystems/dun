@@ -65,6 +65,7 @@ export function itemLabel(it: QueueItem): string {
   const a = it.a;
   const who = folderName(a.cwd) || a.name || "A session";
   const what = a.brief?.tldr?.split("\n")[0];
+  if (a.review) return `${who}: ${a.goal}, ${a.review.items.length === 1 ? "1 item" : a.review.items.length + " items"}`;
   return isProposal(a) ? `${who} proposes: ${a.question || a.use || a.artifacts[0]?.label || ""}` : `${who} asks: ${what || a.question || a.stepTitle}`;
 }
 
