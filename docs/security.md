@@ -1,0 +1,53 @@
+# dun's security: what it guarantees, what you trust, what to do
+
+Carl (2026-12-18): "if we were to have a security report, what would it
+effectively say? What are mitigations that a secure conscience user would
+want - what kind of guarantees do we provide?"
+
+This page is the short version. Keep it current: when a gap below closes,
+move it up. The detail is in docs/relay.md ("The promise", "Threat
+model"), docs/desk-integrity.md, docs/dun-acp.md ("Trust: the one
+elevation") and docs/decisions.md.
+
+## What dun guarantees
+
+- **Transport.** What passes between your devices and your hosts is end-to-end encrypted, through the relay or over WebRTC:
+  - It is a Noise IK tunnel. Each device pins the host's key from your signed system list, and each host accepts only device keys on that list.
+  - The relay and the network see metadata only: which mailboxes talk, from which addresses, when, and how much. They can drop or delay traffic.
+  - They cannot read, change, replay or inject content (each frame is authenticated and sequenced), and they cannot pose as a host or a device.
+- **Membership.** Adding or removing a device or a host takes two things: a device's signature, and a fresh TOTP code or that device's registered passkey. Every host checks both. A used TOTP code is refused at every host, so a code spent at one host cannot approve a second change at another.
+- **Updates.**
+  - Release and rc builds are signed with Carl's trust key: a split key, with passkeys in 1Password, a remote key part and an encrypted half.
+  - A client checks the manifest's signature against the key in its own binary, then the channel and version the manifest names, then each file's sha256 and size. Only then does it install anything.
+- **The person's word.** No model output can approve a proposal, accept an answer, or close one of your asks. Approval is the person's own click or answer, sent by their client.
+
+## What you trust
+
+| Where your desk comes from | You trust |
+|---|---|
+| your host, reached over your VPN through your own HTTPS proxy | dun's signed binary and your proxy |
+| your host's own desk (`<id>.localhost`), through a relay | dun's signed binary; the relay sees metadata only |
+| a hosted desk (desk.dun, app.dun, beta.dun) | **whoever runs that server**. It serves the desk's code, so while that desk is open it can drive your hosts as you could, as any web app's server can. |
+
+- **Agents run code on your hosts.** dun's exec does not run in a sandbox yet. Permission prompts and the approval model bound what an agent does, but an agent you let run commands has your user's rights on that host.
+- **The dev (unstable) channel is unsigned today.** A dev build is checked against its manifest's hashes, but that manifest is not signed, so you trust GitHub and dun's CI runner.
+- **The hosted desk's proxy and DNS.** Whoever controls the server in front of a hosted desk, or the DNS that can get certificates for its names, controls that desk's code.
+
+## Known gaps
+
+Each has an issue or a plan, and moves up when closed.
+
+- **A hosted desk's code is not checked** against a signed manifest. A service worker that pins a key does not hold: the browser replaces it. See docs/desk-integrity.md and aw4 i_1ma57daqz2kys50s4x4ez4.
+- **A host accepts any port on `<id>.localhost`** as its own desk's origin. Passkeys do not tell ports apart, so another local program could pass that check (aw4 i_1ma6aczrf734jadq429qay).
+- **Dev builds are not signed.** The plan is a CI key, certified by the trust key and good for the dev channel only. rc and release clients never accept it.
+- **hz's DNS write scope is not reviewed.** It should be able to write only its certificate challenge records.
+- **A phished TOTP code typed into a hostile hosted desk can add a device.** Use a passkey, use your own desk, and never type a code into a prompt you did not start.
+
+## What a security-conscious user does
+
+1. **Run the desk from your host, over a VPN,** behind your own HTTPS reverse proxy (Caddy, HAProxy or nginx with Let's Encrypt, via a DNS challenge for a private name). No third party is in the path, not even for metadata.
+2. **Or at least use your computer's own desk,** and treat the relay as a pipe.
+3. **Use a hosted desk only where you trust its operator.** Never type a TOTP code into a prompt you did not start.
+4. **Follow the release or rc channel.** Dev is unsigned.
+5. **Register a passkey** on each device. A look-alike site cannot use it.
+6. **Give agents only the permissions their work needs,** until exec runs in a sandbox.

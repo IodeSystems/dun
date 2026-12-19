@@ -712,6 +712,12 @@ function SystemInfo({ close, redeem }: { close: () => void; redeem?: boolean }) 
       <p className="small muted">
         App: <AppRelease />
       </p>
+      <p className="small muted">
+        This desk is served by <span className="mono">{location.host}</span>.{" "}
+        <a href="https://github.com/IodeSystems/dun/blob/dev/docs/security.md" target="_blank" rel="noreferrer">
+          What that means for security
+        </a>
+      </p>
       <Admission startOpen={redeem} />
       <SendErrors />
       <p className="small">
