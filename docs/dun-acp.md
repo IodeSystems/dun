@@ -4370,7 +4370,13 @@ instructions, embedded), `review.go` (the lookups, the transcript);
   with no outbox, and told by its own allow-list, before the review's
   prompt, that its tree is read only (`/file mode . read`) and that the
   transcript may be read (`/file add <transcript> --no-index`); a
-  question it would ask comes as a permission and is refused. The run is
+  question it would ask comes as a permission and is refused. (`/file
+  mode` reached the engine from an ACP client only from 2026-12-18:
+  cmd/dun's slash router passed /file add and remove alone.) What this
+  does not bound: a command dun's exec runs, which the secure sandbox
+  lets write in the tree; an exec that asks is refused like any ask.
+  Another agent's own tools are bounded only by what it asks the
+  gateway. The run is
   one turn (20 minutes at most); the text the agent said in it is the
   review. Then its stdin is closed and its process stopped and waited
   for; closing the gateway stops the runs and waits for them.

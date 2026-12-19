@@ -179,3 +179,37 @@ func TestStatusText(t *testing.T) {
 
 // squash is s with each run of spaces one space: a column's padding.
 func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// /file reaches fileCmd with every verb it has, the path's case kept: a
+// client that is not the TUI (the ACP bridge; the gateway's session
+// review, which sends /file mode . read) gets what /file's status line
+// offers, not the usage line.
+func TestRouteSlash_File(t *testing.T) {
+	type call struct{ kind, a, b string }
+	var calls []call
+	r := slashRoutes{
+		server:  func(a, b string) { calls = append(calls, call{"server", a, b}) },
+		control: func(a, b string) { calls = append(calls, call{"control", a, b}) },
+		reset:   func(clearChoice) { calls = append(calls, call{"reset", "", ""}) },
+		reply:   func(m string) { calls = append(calls, call{"reply", m, ""}) },
+	}
+	for line, want := range map[string]call{
+		"/file":                           {"control", "files", ""},
+		"/file add /Tmp/X.md --no-index":  {"control", "files", "add /Tmp/X.md --no-index"},
+		"/file remove /Tmp/X.md":          {"control", "files", "remove /Tmp/X.md"},
+		"/file mode . read":               {"control", "files", "mode . read"},
+		"/file mode /Src write --project": {"control", "files", "mode /Src write --project"},
+		"/file index /Src off":            {"control", "files", "index /Src off"},
+		"/file off /Src":                  {"control", "files", "off /Src"},
+		"/file on /Src":                   {"control", "files", "on /Src"},
+		"/file unset /Src":                {"control", "files", "unset /Src"},
+		"/file frob /Src":                 {"reply", "usage: " + fileUsage, ""},
+		"/file mode":                      {"reply", "usage: " + fileUsage, ""},
+	} {
+		calls = nil
+		routeSlash(line, r)
+		if len(calls) != 1 || calls[0] != want {
+			t.Errorf("%q: %v, want %v", line, calls, want)
+		}
+	}
+}
