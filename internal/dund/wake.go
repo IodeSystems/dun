@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 // RecordedWork is what a stopped dund left for the next one, read from its
@@ -45,7 +44,7 @@ func RecordedWork(dir string) (sessions, engines int, err error) {
 		if err != nil || !strings.HasSuffix(e.Name(), ".sock") || pid <= 0 {
 			continue
 		}
-		if syscall.Kill(pid, 0) == nil || errors.Is(syscall.Kill(pid, 0), syscall.EPERM) {
+		if pidAlive(pid) {
 			engines++
 		}
 	}
