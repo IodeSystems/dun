@@ -20,6 +20,7 @@ import "./plans.css";
 import { sessionKey } from "../hosts";
 import { plansNow, usePlans } from "./plans";
 import { askKey, chatLine, inScope, queueOf, scopeOf, whoIn, type QueueItem } from "./waitqueue";
+import { openCount, useYours } from "../yourasks/yourasks";
 
 /** A line of the chat for one of its items: where it goes (before log item anchor), what it says, and how it ended once it is no longer waiting. */
 export interface ChatAskLine {
@@ -116,5 +117,17 @@ export function AskLine({ text, outcome, onOpen }: { text: string; outcome?: str
         </>
       ) : null}
     </div>
+  );
+}
+
+/** The session window's count of your asks: "Your asks N", this chat's open ones and its sub-agents', hidden at 0; it opens Your asks filtered to them. */
+export function YourAsksLink({ skey }: { skey: string }) {
+  const items = useYours(store.useStore((s) => s));
+  const n = openCount(items, skey);
+  if (n === 0) return null;
+  return (
+    <button type="button" className="waitLink" onClick={() => store.openYourAsks("open", store.get().phone ? "tab" : "new", skey)} title="Open Your asks: what you asked in this chat and its sub-agents">
+      Your asks {n}
+    </button>
   );
 }

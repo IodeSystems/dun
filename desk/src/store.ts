@@ -1500,7 +1500,15 @@ export function openNewHost(how: wm.How = "new") {
 }
 
 /** What the Plans window shows: Waiting on you ("asks"; "proposals" is it with only the proposals shown), its queue at one item (plans/QueueView.tsx; "" the first; of: only a session's and its sub-agents', by its key), the Tasks (every open plan), or the plan of host's dund session (at one of its steps). */
-export type PlansView = "asks" | "proposals" | "tasks" | { host: string; session: string; step?: string } | { host: string; ask: string } | { queue: string; of?: string };
+export type PlansView =
+  | "asks"
+  | "proposals"
+  | "tasks"
+  | { host: string; session: string; step?: string }
+  | { host: string; ask: string }
+  | { queue: string; of?: string }
+  | { yours: "open" | "archived" | "all"; of?: string } // yourasks/YourAsksView.tsx: Your asks, or its journal; of: one chat's
+  | { host: string; yourAsk: string }; // yourasks/AskItemView.tsx: one of your asks
 
 /** The Plans window's id: one per desk (plans/PlansWin.tsx). */
 export const PLANS_WIN = "plans";
@@ -1611,6 +1619,12 @@ export const openAsks = (how: wm.How = "new") => openPlans("asks", how);
 
 /** The Tasks: every open plan with its tracked work, the summary at the top. */
 export const openTasks = (how: wm.How = "new") => openPlans("tasks", how);
+
+/** Opens Your asks (yourasks/YourAsksView.tsx): the open items, the journal or all; of: one chat's and its sub-agents'. */
+export const openYourAsks = (view: "open" | "archived" | "all" = "open", how: wm.How = "new", of?: string) => openPlans(of ? { yours: view, of } : { yours: view }, how);
+
+/** Opens one of your asks (yourasks/AskItemView.tsx). */
+export const openYourAsk = (host: string, id: string, how: wm.How = "new") => openPlans({ host, yourAsk: id }, how);
 
 /** Waiting on you showing only the proposals (artifacts for a use, waiting on the person's approval): where a link or a notification of a proposal lands. */
 export const openProposals = (how: wm.How = "new") => openPlans("proposals", how);

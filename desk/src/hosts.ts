@@ -192,6 +192,8 @@ export function plansWinTitle(view: Extract<Win, { kind: "plans" }>["view"]): st
   if (view === "asks" || view === "proposals") return "Waiting on you";
   if (view === "tasks") return "Tasks";
   if ("queue" in view) return "Waiting on you";
+  if ("yours" in view) return "Your asks";
+  if ("yourAsk" in view) return "Your ask";
   if ("ask" in view) return askTitle(view.host, view.ask) || "Ask";
   return planTitle(view.host, view.session) || "Plan";
 }
@@ -246,7 +248,7 @@ export function migrateWins(wins: Record<string, any>, self: string): Record<str
     if (!w || typeof w !== "object") continue;
     let v = w;
     if (v.kind === "hosts") v = { id: v.id, kind: "host", host: self };
-    if (v.kind === "plans" && v.view !== "asks" && v.view !== "proposals" && v.view !== "tasks" && (typeof v.view?.host !== "string" || (typeof v.view?.session !== "string" && typeof v.view?.ask !== "string"))) v = { ...v, view: "asks" };
+    if (v.kind === "plans" && v.view !== "asks" && v.view !== "proposals" && v.view !== "tasks" && (typeof v.view?.host !== "string" || (typeof v.view?.session !== "string" && typeof v.view?.ask !== "string" && typeof v.view?.yourAsk !== "string")) && typeof v.view?.yours !== "string") v = { ...v, view: "asks" };
     if (v.kind !== "newhost" && v.kind !== "debug" && v.kind !== "devices" && v.kind !== "plans" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };
     if (v.kind === "session" && (typeof v.workspace !== "string" || !v.workspace)) v = { ...v, workspace: v.host };
     out[id] = v as Win;

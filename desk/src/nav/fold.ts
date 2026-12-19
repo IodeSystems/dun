@@ -6,11 +6,12 @@
 
 import { useSyncExternalStore } from "react";
 
-export type SectionId = "asks" | "plans" | "pinned" | "today" | "earlier" | "scheduled" | "jobs" | "windows" | "hosts";
+export type SectionId = "asks" | "yours" | "plans" | "pinned" | "today" | "earlier" | "scheduled" | "jobs" | "windows" | "hosts";
 
 /** How each section starts, before the person folds it: the mockup's "as it would open". */
 export const FOLD_DEFAULTS: Record<SectionId, boolean> = {
   asks: true,
+  yours: true,
   plans: true,
   pinned: true,
   today: true,

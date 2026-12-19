@@ -44,7 +44,7 @@ import { MakerLink } from "../tools/maker";
 import { subParent } from "../nav/tree";
 import { AskCard } from "../plans/AskCard";
 import { liveAskOf } from "../plans/plans";
-import { AskLine, openLiveQuestion, openWaiting, useChatAsks, WaitingLink, type ChatAskLine } from "../plans/ChatAsks";
+import { AskLine, openLiveQuestion, openWaiting, useChatAsks, WaitingLink, YourAsksLink, type ChatAskLine } from "../plans/ChatAsks";
 import { isPersonAsk } from "../forms/form";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -579,6 +579,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
     >
       {dropping && <div className="dropHint">Drop to attach</div>}
       {phone && !discussion && <WaitingLink skey={skey} />}
+      {phone && !discussion && <YourAsksLink skey={skey} />}
       {subOf && (
         <p className="subOf">
           sub-agent of <MakerLink win={{ host: s.host, agent: s.agent, sessionId: subOf, cwd: s.cwd }} />

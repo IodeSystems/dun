@@ -1,0 +1,397 @@
+// Your asks (docs/asks.md "Your questions and requests: the other
+// direction"): what the person asked the agents, across every host's
+// sessions, the mirror of Waiting on you. Each host's gateway lists what
+// its dund keeps (GET /h/<host>/asks/yours: every item, open and
+// archived); the person's acts go back by POST (accept, drop, reopen,
+// archive answered, re-word, split, merge, done when). Read on mount,
+// every POLL_MS while the page shows, and again after an act. The rest of
+// this file is pure: the dot, the meta line, the grouping, the filters,
+// the counts, the journal's days and the search.
+
+import { useEffect, useSyncExternalStore } from "react";
+import { folderName, hostPath, sessionKey } from "../hosts";
+import { gwFetch } from "../net";
+import type { State } from "../store";
+
+export type YKind = "question" | "request";
+export type YState = "heard" | "working" | "answered" | "done" | "accepted" | "dropped";
+
+export interface YQuote {
+  id?: string;
+  at: string;
+  text: string;
+}
+
+export interface YChange {
+  at: string;
+  state: string;
+  by: string;
+  what?: string;
+}
+
+export interface YourAsk {
+  host: string;
+  id: string;
+  session: string;
+  chain: string[];
+  agent?: string;
+  name: string;
+  workspace: string;
+  kind: YKind;
+  words: string;
+  message: YQuote;
+  more: YQuote[];
+  doneWhen: string;
+  doneWhenBy: string;
+  progress: string;
+  evidence: string[];
+  state: YState;
+  resolution: string;
+  sources: string[];
+  steps: string[];
+  agents: string[];
+  from: string;
+  merged: string[];
+  into: string;
+  history: YChange[];
+  created: string;
+  archived?: string;
+  waiting: string;
+  /** The session as the desk opens it. */
+  open: { agent: string; sessionId: string; cwd: string };
+}
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x) : []);
+const STATES: readonly YState[] = ["heard", "working", "answered", "done", "accepted", "dropped"];
+const quote = (q: any): YQuote => ({ id: str(q?.id) || undefined, at: str(q?.at), text: str(q?.text) });
+
+/** One item as the gateway sends it, or undefined when it is not one. */
+export function toYourAsk(host: string, r: any): YourAsk | undefined {
+  if (!r || typeof r !== "object" || !str(r.id) || !str(r.words)) return undefined;
+  const kind: YKind = r.kind === "request" ? "request" : "question";
+  const state = STATES.includes(r.state) ? (r.state as YState) : "heard";
+  return {
+    host,
+    id: r.id,
+    session: str(r.session),
+    chain: strs(r.chain),
+    agent: str(r.agent) || undefined,
+    name: str(r.name),
+    workspace: str(r.workspace),
+    kind,
+    words: r.words,
+    message: quote(r.message),
+    more: Array.isArray(r.more) ? r.more.map(quote) : [],
+    doneWhen: str(r.done_when),
+    doneWhenBy: str(r.done_when_by),
+    progress: str(r.progress),
+    evidence: strs(r.evidence),
+    state,
+    resolution: str(r.resolution),
+    sources: strs(r.sources),
+    steps: strs(r.steps),
+    agents: strs(r.agents),
+    from: str(r.from),
+    merged: strs(r.merged),
+    into: str(r.into),
+    history: Array.isArray(r.history) ? r.history.map((h: any) => ({ at: str(h?.at), state: str(h?.state), by: str(h?.by), what: str(h?.what) || undefined })) : [],
+    created: str(r.created),
+    archived: str(r.archived) || undefined,
+    waiting: str(r.waiting),
+    open: { agent: str(r.open?.agent), sessionId: str(r.open?.sessionId) || str(r.session), cwd: str(r.open?.cwd) || str(r.workspace) },
+  };
+}
+
+export const keyOf = (it: Pick<YourAsk, "host" | "id">) => it.host + "\n" + it.id;
+
+/** The item's session's key, as the desk's windows are keyed. */
+export const skeyOf = (it: YourAsk) => sessionKey(it.host, it.open.agent, it.open.sessionId);
+
+// ---- the dot, and the meta line
+
+/** The row's dot: grey heard, green (pulsing) working, blue waiting on you, amber answered or done for you to accept; none once archived. */
+export type Dot = "heard" | "working" | "you" | "check" | "";
+
+export function dotOf(it: YourAsk): Dot {
+  if (it.archived) return "";
+  if (it.waiting) return "you";
+  switch (it.state) {
+    case "working":
+      return "working";
+    case "answered":
+    case "done":
+      return "check";
+  }
+  return "heard";
+}
+
+/** When t was, from now: "just now", "4m ago", "3h ago", "yesterday", "3 days ago". */
+export function ago(t: string, now: number): string {
+  const ms = now - Date.parse(t);
+  if (!Number.isFinite(ms)) return "";
+  const m = Math.round(ms / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "yesterday" : `${d} days ago`;
+}
+
+/** When the item last reached its state. */
+export function stateAt(it: YourAsk): string {
+  let k = it.history.length;
+  while (k > 0 && it.history[k - 1].state === it.state) k--;
+  return it.history[k]?.at ?? it.created;
+}
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+/** What works on it: "2 steps, sub-agent 3", "step 3", "sub-agent 1". */
+export function workOn(it: Pick<YourAsk, "steps" | "agents">): string {
+  const steps = it.steps.length === 1 ? "step " + it.steps[0] : it.steps.length > 1 ? plural(it.steps.length, "step") : "";
+  const agents = it.agents.length === 1 ? "sub-agent " + it.agents[0] : it.agents.length > 1 ? "sub-agents " + it.agents.join(", ") : "";
+  return [steps, agents].filter(Boolean).join(", ");
+}
+
+/** Whether its done when is met, as the agent showed it: a question answered, a request done (with its evidence). */
+export const met = (it: Pick<YourAsk, "state">) => it.state === "answered" || it.state === "done" || it.state === "accepted";
+
+/** The row's meta line: kind · state, what is on it, and the done when while it is not met. */
+export function metaOf(it: YourAsk, now: number, items: YourAsk[] = []): string {
+  const parts: string[] = [it.kind];
+  if (it.waiting && !it.archived) parts.push("waiting on you", it.waiting);
+  else if (it.state === "answered") parts.push("answered " + ago(stateAt(it), now));
+  else if (it.state === "done") parts.push("done", "check it");
+  else parts.push(it.state);
+  if (!met(it) && !it.waiting) {
+    const w = workOn(it);
+    if (w) parts.push(w);
+    if (it.progress) parts.push(it.progress);
+  }
+  if (it.from) {
+    const f = items.find((x) => x.host === it.host && x.id === it.from);
+    parts.push(f && f.session === it.session ? `from the ${f.kind} above` : f ? `from "${f.words}"` : "from " + it.from);
+  }
+  if (it.kind === "request" && !met(it) && it.doneWhen) parts.push("done when: " + it.doneWhen);
+  return parts.join(" · ");
+}
+
+// ---- sessions, filters, counts
+
+/** A session's label: its folder, then its title ("api · Write the parser"). */
+export function sessionLabel(it: Pick<YourAsk, "name" | "workspace" | "open">): string {
+  const folder = folderName(it.open.cwd || it.workspace);
+  let title = it.name;
+  if (folder && title.startsWith(folder)) title = title.slice(folder.length).replace(/^\s*[·:-]\s*/, "");
+  return [folder, title].filter(Boolean).join(" · ") || it.open.sessionId;
+}
+
+export type YView = "open" | "archived" | "all";
+
+/** The items a view shows. */
+export function inView(items: YourAsk[], v: YView): YourAsk[] {
+  if (v === "all") return items;
+  return items.filter((it) => (v === "archived" ? !!it.archived : !it.archived));
+}
+
+/** Whether it was heard in session skey's chat or one of its sub-agents' (or a session it spawned). */
+export function inChat(it: YourAsk, skey: string): boolean {
+  const [host, , ...rest] = skey.split("/");
+  const id = rest.join("/");
+  if (it.host !== host || !id) return false;
+  if (skeyOf(it) === skey) return true;
+  return it.session === id || it.session.startsWith(id + ".") || it.chain.includes(id);
+}
+
+/** Session skey's open items, its sub-agents' with them: the count on its window. */
+export const openCount = (items: YourAsk[], skey: string) => items.filter((it) => !it.archived && inChat(it, skey)).length;
+
+export interface YGroup {
+  key: string;
+  label: string;
+  items: YourAsk[];
+}
+
+/** The session an item is grouped under: its own, or for a sub-agent's ("<parent>.<n>") its parent's. */
+export const rootSession = (it: Pick<YourAsk, "session">) => it.session.split(".")[0];
+
+/** Items by session (a sub-agent's under its parent's): the session with the latest item first, each session's items in the order they were asked. */
+export function bySession(items: YourAsk[]): YGroup[] {
+  const groups = new Map<string, YGroup>();
+  const last = new Map<string, string>();
+  for (const it of [...items].sort((a, b) => a.created.localeCompare(b.created))) {
+    const k = it.host + "\n" + rootSession(it);
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = { key: k, label: sessionLabel(it), items: [] }));
+    if (it.session === rootSession(it) && g.items.every((x) => x.session !== rootSession(x))) g.label = sessionLabel(it);
+    g.items.push(it);
+    last.set(k, it.created);
+  }
+  return [...groups.values()].sort((a, b) => (last.get(b.key) ?? "").localeCompare(last.get(a.key) ?? ""));
+}
+
+/** The key of a group's session (its parent's for a sub-agent's items), as the desk's windows are keyed. */
+export function groupSkey(g: YGroup): string {
+  const own = g.items.find((it) => it.session === rootSession(it));
+  if (own) return skeyOf(own);
+  const it = g.items[0];
+  return sessionKey(it.host, it.open.agent, rootSession(it));
+}
+
+/** How many sessions have open items, and how many are open: "4 sessions · 9 open". */
+export function headCount(items: YourAsk[]): string {
+  const open = items.filter((it) => !it.archived);
+  const sessions = new Set(open.map((it) => it.host + "\n" + rootSession(it))).size;
+  return `${plural(sessions, "session")} · ${open.length} open`;
+}
+
+// ---- the journal and the search
+
+/** The archived items by the day they were archived, newest first; "Today · Friday 18 December" for today. */
+export function journalDays(items: YourAsk[], now: number, tz?: string): { day: string; items: YourAsk[] }[] {
+  const fmt = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: tz });
+  const key = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: tz });
+  const today = key.format(new Date(now));
+  const out: { day: string; k: string; items: YourAsk[] }[] = [];
+  for (const it of items.filter((x) => x.archived).sort((a, b) => (b.archived ?? "").localeCompare(a.archived ?? ""))) {
+    const d = new Date(it.archived!);
+    const k = key.format(d);
+    let g = out[out.length - 1];
+    if (!g || g.k !== k) out.push((g = { k, day: (k === today ? "Today · " : "") + fmt.format(d).replace(",", ""), items: [] }));
+    g.items.push(it);
+  }
+  return out.map(({ day, items }) => ({ day, items }));
+}
+
+/** How an archived item ended: accepted, dropped, merged, archived; the person's note on a drop. */
+export function endOf(it: YourAsk): { word: string; note: string } {
+  const last = [...it.history].reverse().find((h) => h.by === "you");
+  if (it.into) return { word: "merged", note: "" };
+  if (it.state === "accepted") return { word: "accepted", note: "" };
+  if (it.state === "dropped") return { word: "dropped", note: last?.what ?? "" };
+  return { word: "archived", note: "" };
+}
+
+/** The time of day, "21:15". */
+export function clock(t: string, tz?: string): string {
+  const d = new Date(t);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(d);
+}
+
+/** Whether it matches q: its words (and the messages that refined it), its resolution, its session's name; case ignored. */
+export function matches(it: YourAsk, q: string): boolean {
+  const n = q.trim().toLowerCase();
+  if (!n) return true;
+  return [it.words, it.resolution, sessionLabel(it), it.name, ...it.more.map((m) => m.text)].some((s) => s.toLowerCase().includes(n));
+}
+
+/** text cut into what matches q (marked) and what does not, for a highlight. */
+export function marks(text: string, q: string): { t: string; on: boolean }[] {
+  const n = q.trim().toLowerCase();
+  if (!n) return [{ t: text, on: false }];
+  const out: { t: string; on: boolean }[] = [];
+  const low = text.toLowerCase();
+  let i = 0;
+  for (let j = low.indexOf(n); j >= 0; j = low.indexOf(n, i)) {
+    if (j > i) out.push({ t: text.slice(i, j), on: false });
+    out.push({ t: text.slice(j, j + n.length), on: true });
+    i = j + n.length;
+  }
+  if (i < text.length) out.push({ t: text.slice(i), on: false });
+  return out;
+}
+
+// ---- the hosts' items, kept for the page
+
+let byHost: Record<string, YourAsk[]> = {};
+let fetched: Record<string, number> = {};
+let reading: Record<string, Promise<void> | undefined> = {};
+let snap: YourAsk[] = [];
+const subs = new Set<() => void>();
+const FRESH_MS = 20_000;
+const POLL_MS = 30_000;
+
+function emit() {
+  snap = Object.values(byHost).flat();
+  for (const f of subs) f();
+}
+
+/** Puts host's items as given (tests). */
+export function setYoursForTest(host: string, rows: unknown[]) {
+  byHost = { ...byHost, [host]: rows.map((r) => toYourAsk(host, r)).filter((x): x is YourAsk => !!x) };
+  emit();
+}
+
+export function resetYoursForTest() {
+  byHost = {};
+  fetched = {};
+  reading = {};
+  emit();
+}
+
+/** Reads host's items (again once a while old; forced, always). */
+export function refreshYours(host: string, force = false): Promise<void> {
+  if (reading[host]) return reading[host]!;
+  if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return Promise.resolve();
+  fetched = { ...fetched, [host]: Date.now() };
+  const p = (async () => {
+    try {
+      const r = await gwFetch(hostPath(host, "asks/yours"), { credentials: "same-origin" });
+      if (!r.ok) return;
+      const j = await r.json();
+      byHost = { ...byHost, [host]: (Array.isArray(j?.items) ? j.items : []).map((x: unknown) => toYourAsk(host, x)).filter((x: YourAsk | undefined): x is YourAsk => !!x) };
+      emit();
+    } catch {
+      /* unreachable: as it was */
+    } finally {
+      reading[host] = undefined;
+    }
+  })();
+  reading[host] = p;
+  return p;
+}
+
+function subscribe(f: () => void) {
+  subs.add(f);
+  return () => subs.delete(f);
+}
+
+/** Every reachable host's items, read as needed and every POLL_MS while the page shows. */
+export function useYours(st: Pick<State, "hosts">): YourAsk[] {
+  const v = useSyncExternalStore(subscribe, () => snap);
+  const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
+  useEffect(() => {
+    const all = () => {
+      for (const h of names.split("\n")) if (h) void refreshYours(h);
+    };
+    all();
+    const t = setInterval(() => document.visibilityState === "visible" && all(), POLL_MS);
+    return () => clearInterval(t);
+  }, [names]);
+  return v;
+}
+
+/** The items now, without reading again. */
+export const yoursNow = () => snap;
+
+/** The person's act on item (or a session's, for archive_answered): the items it changed, put in at once. */
+export async function actOn(host: string, body: { op: string; item?: string; of?: string; words?: string[]; into?: string; note?: string }): Promise<YourAsk[]> {
+  const r = await gwFetch(hostPath(host, "asks/yours"), {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error((await r.text().catch(() => "")).trim() || `the host answered ${r.status}`);
+  const j = await r.json().catch(() => ({}));
+  const got = (Array.isArray(j?.items) ? j.items : []).map((x: unknown) => toYourAsk(host, x)).filter((x: YourAsk | undefined): x is YourAsk => !!x);
+  const have = byHost[host] ?? [];
+  const ids = new Set(got.map((g: YourAsk) => g.id));
+  byHost = { ...byHost, [host]: [...have.filter((x) => !ids.has(x.id)), ...got] };
+  emit();
+  void refreshYours(host, true);
+  return got;
+}
