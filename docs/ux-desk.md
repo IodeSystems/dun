@@ -1,0 +1,150 @@
+# The desk's UX harness: bin/ux-desk and bin/ux-round (Carl 2026-12-19)
+
+Carl: "I see a value for having a desk harness and an isolation container so
+we can have Lenny, George, and Ives run a round with it (all local)", and
+"And they would run on the localllm". docs/decisions.md "The desk is walked
+in a sealed container; the personas run on the local model" is the decision;
+this is how it is built.
+
+`bin/ux` walks the TUI and writes a run directory the personas read. The desk
+needed the same: a person arriving at the page, on a phone and on a laptop,
+written down as what they could see, in a run directory of the same shape so
+Lenny, George and Ives read it unchanged.
+
+## bin/ux-desk
+
+    bin/ux-desk [walk] [--size WxH]... [--keep] [--list]
+
+A walk is `ux/walks/<walk>.json` with `"kind": "desk"`; `desk-asks` is the
+default. Each size is its own arrival, in a container of its own, written to
+`tmp/ux-run-desk-<walk>-<stamp>-<W>x<H>/`: `product.md`
+(`ux/product-desk.md`), per step `NN-<id>.png` and `NN-<id>.txt`, `run.json`,
+`BRIEF.md`, `ACTIONS.md`, and `harness-*` (the stub's, the gateway's and
+dund's logs, the driver's result) for whoever debugs it. BRIEF.md names only
+the step files and product.md.
+
+Run it under the gate: `flock -o <lock> systemd-run --user --scope -q -p
+MemoryMax=16G bin/ux-desk`. Not part of `make test`. The first run builds the
+image (minutes); after that a walk is about a minute a size.
+
+### The container (tools/uxdesk/Dockerfile)
+
+- **Only the environment is in the image**: Debian trixie-slim pinned by
+  digest, apt from a fixed snapshot.debian.org date (the same Dockerfile gives
+  the same packages), the distro's Chromium, Node (the driver), git, fonts,
+  and a user `sam`. The image is tagged by the Dockerfile's hash, built once.
+- **The code is mounted, not baked**: bin/ux-desk builds the desk (`pnpm run
+  build`, into `internal/acpgw/deskdist` as `make desk` does), dun and dun-acp
+  (`-tags release`, `-X main.version=<git describe>`: the desk built in, not a
+  release, so nothing updates itself), and tools/ux, and mounts them read-only
+  at `/opt/dun` and `/opt/uxdesk`.
+- **`--network none`**: the container has its loopback and nothing else. The
+  stub AI service, `dun-acp serve` on 127.0.0.1:7477 (the container's, not the
+  host's), the dun it manages, dund, and Chromium's debugging port are all on
+  it. Nothing reaches the internet, the host's dund or gateway, or the host's
+  `~/.dun` and `~/.config/dun-acp`.
+- Limits: `--memory 6g` (UX_DESK_MEMORY) with no swap beyond it,
+  `--pids-limit 4096`, `no-new-privileges`, `--init`. Each container is
+  removed by its id when its size is done and on exit.
+- Chromium runs with `--no-sandbox`: its own sandbox needs user namespaces a
+  rootless container does not give it. The container is the sandbox.
+
+### The arrival (tools/uxdesk/inside.sh)
+
+As bin/ux's (LEN-4): `~/greet` is a repository with two commits by Sam;
+dun-acp is in `~/.local/bin` and the dun it manages in
+`~/.local/share/dun-acp/agents/dun/<version>/` (managed.json), as the
+installer and `dun-acp agents install dun` leave them; the gateway runs from
+the home on its usual port; the machine is called `laptop`. The person has
+used the desk before, so before the first picture the driver signs the
+browser in (`POST /login` with the token, as the sign-in page does) and sets
+up the model (`POST /setup-model` with the stub's address and
+`chat-standard`), through the gateway's own routes. Each is a harness note
+in run.json. Everything after that is on screen.
+
+### The driver (tools/uxdesk/walk.mjs)
+
+Raw CDP over Node's WebSocket, as tools/spike-desk-integrity.mjs does it. A
+step's actions: `open`, `click` (by the name a person reads, with an
+optional `role`, `exact`, `nth`, and `in`, the area it sits in), `type`
+(Input.insertText into what has focus), `key`, `wait_for` and `wait_gone`
+(text, or a control by name and role). An action can carry `if` (`phone` or
+`desktop`: on the phone Enter is a new line and Send is tapped) and
+`optional` (a click done only when the control is there, such as the tips
+the desktop shows on a first visit). A control below the fold is scrolled
+to, and the step says so.
+
+- **No fixed sleeps.** A MutationObserver in every document reports each
+  change through a binding; a wait looks again on each change. Before a
+  step's picture the page must be quiet for 600 ms (8 s at most, for a clock
+  that never stops).
+- **The .txt is what the person could see**: the accessibility tree, each
+  node that is on screen and not covered by something drawn over it (the
+  topmost element at its points is it, inside it, or what holds it), in
+  order, as `[button] Send`, `[text box] Message …`, `[link] …` and the text.
+  No tags, ids or class names. The controls it offered come first. A name
+  is the whole accessible name, so a row cut short with "…" on screen reads
+  whole in the text; the picture shows the cut.
+- Sizes: a phone at 390×844 (mobile, touch, pictures at 2×) and a laptop at
+  1440×900. The desk's own phone layout begins at 700 pixels.
+
+### The stub (tools/ux/deskstub.go)
+
+The same stub as bin/ux, with the desk walks' turns: the person's request
+("Get greet ready for Friday's release") gets a `dunctl ask` with the whole
+briefing (two options, pros, cons, risks, a recommendation, why, a file), as
+a model would make it; dund keeps it as a step of the session's plan and the
+call returns at once; then the reply, the discussion's answer, its report,
+and the main agent's turn once the person has answered. The gateway's
+"name this session" nudge gets a title as text (the model is not offered
+the rename tool in this setup).
+
+### desk-asks
+
+ux/scenarios/desk-asks.md: Sam, the owner of greet, on the day before a
+release. The walk: the desk; a new session in `greet`; the request; the
+question waiting in Waiting on you (on the phone, behind the menu); the
+question opened; one question asked about it (Discuss, a sub-agent of its
+own); the answer picked and sent; the queue empty; main's chat with the
+answer and what it did next.
+
+## bin/ux-round
+
+    bin/ux-round [--url URL] [--model M] [--key K] [--only NAME]... <run dir>...
+
+Lenny, George and Ives on the local model: corrallm's `local-qwen4-35b-a3b`
+at http://127.0.0.1:8111/v1 (key `dun`) by default, which reads png and
+jpeg. Each persona is a `dun -p` run (one task, headless, non-interactive:
+there is no one to ask, so every ask is refused) with `--no-exec` (no
+command, no dunctl, no sub-agent; the file tools only), `--no-rag
+--no-lsp`, in its own copy of the run directory as its working folder, so
+the codebase is not in reach (LEN-2): a file call outside it would ask the
+person, and with no one to ask it is refused. The copy is read only, its
+report file included: dun writes a file through a temporary one beside it,
+which a read-only folder refuses (the first round's personas tried and
+failed), so the persona is told to give its report as its answer, and
+bin/ux-round writes that answer to the name its brief asks for (`lenny.md`,
+`george.md`, `ives.md`) in the run directory, the one file a round writes.
+The brief is `.claude/agents/<name>.md` with its frontmatter taken off (`ux
+persona`), the persona's text word for word, then two lines saying where it
+is. Its log is `harness-<name>.log` beside the report. bin/ux-round prints
+the paths.
+
+The personas run outside the container (it stays `--network none`); only
+the walk is sealed, and the walk's own agent stays on the stub so walks are
+reproducible. Each run has a scratch HOME with its own `~/.dun/config.json`
+naming the model, a clean environment (`env -i`), dun built from the
+checkout, and every process it started killed by path on exit. The three
+run in parallel on one run directory at a time.
+
+## Not hermetic, or not closed
+
+- The image build reads the network (Docker Hub for the pinned base,
+  snapshot.debian.org for the packages); the walk does not.
+- The desk's build (`pnpm install --frozen-lockfile`) reads pnpm's store and
+  may fetch; it runs on the host, as `make desk` does.
+- bin/ux-round talks to the host's corrallm on 127.0.0.1:8111: the
+  evaluation is not reproducible, by design (a real model).
+- The personas' agent files speak of a terminal in places (Ives: "This is a
+  terminal"); the desk's brief says what the screen is, and the agents are
+  left unchanged.

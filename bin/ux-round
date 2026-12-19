@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# bin/ux-round — Lenny, George and Ives evaluate run directories, on the local
+# model, through dun itself (Carl 2026-12-19: "And they would run on the
+# localllm"; docs/ux-desk.md "The round").
+#
+#   bin/ux-round [--url URL] [--model M] [--key K] [--only NAME]... <run dir>...
+#
+# Each persona gets its own copy of the run directory as its working folder
+# and nothing else, so it cannot see the codebase (LEN-2), and runs as
+# `dun -p` (one task, headless, non-interactive: no one to ask, so every ask
+# is refused) with --no-exec (no command, no dunctl, no sub-agent: the file
+# tools only). The copy is read only, the report file included: a write
+# there fails (dun writes through a temporary file beside it, which a
+# read-only folder refuses), so the persona is told to give its report as
+# its answer, and bin/ux-round writes the answer to <name>.md in the run
+# directory: the one file a round writes. The brief is
+# .claude/agents/<name>.md with its frontmatter (Claude's tool and model
+# settings) taken off; the persona's text is kept word for word.
+#
+# The model: corrallm's local-qwen4-35b-a3b at http://127.0.0.1:8111/v1 (key
+# "dun") by default; it reads png and jpeg, which the screenshots need. The
+# walk itself (bin/ux, bin/ux-desk) stays on its stub for reproducible runs:
+# only the evaluation uses a real model.
+#
+# HERMETIC like bin/ux: a scratch HOME (its own ~/.dun with its own
+# config.json naming this model, its own dund if one starts), a clean
+# environment (env -i), dun built from this checkout; every process it
+# started is killed by path on exit. It never reads or writes Carl's ~/.dun.
+#
+# Heavy (three dun runs on a local model, in parallel per run directory):
+# run it under a memory cap, e.g.
+#   flock -o <lock> systemd-run --user --scope -q -p MemoryMax=16G bin/ux-round tmp/ux-run-…
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+URL="http://127.0.0.1:8111/v1"
+MODEL="local-qwen4-35b-a3b"
+KEY="dun"
+ONLY=()
+RUNS=()
+TIMEOUT="${UX_ROUND_TIMEOUT:-45m}"
+while [ $# -gt 0 ]; do
+  arg="$1"; shift
+  case "$arg" in
+    --url) URL="$1"; shift ;;
+    --model) MODEL="$1"; shift ;;
+    --key) KEY="$1"; shift ;;
+    --only) ONLY+=("$1"); shift ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -*) echo "bin/ux-round: unknown option $arg" >&2; exit 2 ;;
+    *) RUNS+=("$arg") ;;
+  esac
+done
+die() { echo "bin/ux-round: $*" >&2; exit 1; }
+[ ${#RUNS[@]} -gt 0 ] || die "usage: bin/ux-round [--url URL] [--model M] [--key K] [--only lenny] <run dir>..."
+PERSONAS=(lenny george ives)
+[ ${#ONLY[@]} -gt 0 ] && PERSONAS=("${ONLY[@]}")
+for p in "${PERSONAS[@]}"; do [ -f ".claude/agents/$p.md" ] || die "no persona .claude/agents/$p.md"; done
+for r in "${RUNS[@]}"; do [ -f "$r/BRIEF.md" ] || die "$r is not a run directory (no BRIEF.md)"; done
+
+SCRATCH="$(mktemp -d /tmp/dun-uxround-XXXXXX)"
+BIN="$SCRATCH/bin"
+mkdir -p "$BIN"
+cleanup() {
+  local pids
+  pids="$(pgrep -f "^$BIN/" 2>/dev/null || true)"
+  for pid in $pids; do kill "$pid" 2>/dev/null || true; done
+  sleep 0.5
+  for pid in $pids; do kill -9 "$pid" 2>/dev/null || true; done
+  chmod -R u+w "$SCRATCH" 2>/dev/null || true
+  rm -rf "$SCRATCH"
+}
+trap cleanup EXIT
+
+VERSION="$(git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)"
+echo "bin/ux-round: building dun $VERSION" >&2
+go build -ldflags "-X main.version=$VERSION" -o "$BIN/dun" ./cmd/dun || die "could not build dun"
+go build -o "$SCRATCH/ux" ./tools/ux || die "could not build tools/ux"
+
+# The persona's brief: its agent file without the frontmatter.
+persona_text() { "$SCRATCH/ux" persona ".claude/agents/$1.md"; }
+
+# one RUN NAME N: one persona on one run directory.
+one() {
+  local run="$1" name="$2" n="$3"
+  local home="$SCRATCH/h$n" work="$SCRATCH/w$n/run"
+  mkdir -p "$home/.dun" "$(dirname "$work")"
+  printf '{"provider": "local", "providers": [{"name": "local", "url": "%s", "key": "%s"}], "model": "%s", "no_updates": true}\n' \
+    "$URL" "$KEY" "$MODEL" >"$home/.dun/config.json"
+  chmod 600 "$home/.dun/config.json"
+  # The copy: the run directory's files and nothing else, read only, but
+  # for the one report this persona writes.
+  cp -r "$run" "$work"
+  rm -f "$work"/lenny.md "$work"/george.md "$work"/ives.md
+  chmod -R a-w "$work"
+  local task
+  task="$(persona_text "$name")
+
+---
+
+The run directory you were handed is your working folder, \`.\`. Evaluate the run in it. Read BRIEF.md first.
+The folder is read only to you, \`$name.md\` included: give your whole report as your answer, and it is written to \`$name.md\` in the run directory for you."
+  local log="$SCRATCH/$name-$n.log"
+  set +e
+  (
+    cd "$work"
+    env -i HOME="$home" DUN_HOME="$home/.dun" PATH="$BIN:/usr/local/bin:/usr/bin:/bin" USER=sam LOGNAME=sam \
+      SHELL=/bin/bash LANG=C.UTF-8 TERM=dumb DUN_NO_BROWSER=1 DUN_NO_AUTOBUILD=1 GIT_CONFIG_NOSYSTEM=1 \
+      "$BIN/dun" -p --no-exec --no-rag --no-lsp --new --timeout "$TIMEOUT" "$task" >"$SCRATCH/$name-$n.answer" 2>"$log"
+  )
+  local rc=$?
+  set -e
+  if [ -s "$SCRATCH/$name-$n.answer" ]; then
+    cp "$SCRATCH/$name-$n.answer" "$run/$name.md"
+  else
+    echo "bin/ux-round: $name wrote nothing for $run (exit $rc): $(tail -5 "$log")" >&2
+    cp "$log" "$run/harness-$name.log"
+    return 1
+  fi
+  cp "$log" "$run/harness-$name.log"
+  echo "bin/ux-round: $run/$name.md (exit $rc)" >&2
+}
+
+N=0
+FAILED=0
+REPORTS=()
+for run in "${RUNS[@]}"; do
+  pids=()
+  for name in "${PERSONAS[@]}"; do
+    N=$((N + 1))
+    one "$run" "$name" "$N" &
+    pids+=($!)
+  done
+  for pid in "${pids[@]}"; do wait "$pid" || FAILED=1; done
+  for name in "${PERSONAS[@]}"; do [ -s "$run/$name.md" ] && REPORTS+=("$run/$name.md"); done
+done
+echo
+for r in "${REPORTS[@]}"; do echo "bin/ux-round: $r"; done
+exit "$FAILED"

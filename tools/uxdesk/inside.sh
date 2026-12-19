@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# tools/uxdesk/inside.sh — bin/ux-desk's half inside the isolation container.
+#
+#   inside.sh up                      the person's machine, before the walk
+#   inside.sh walk WALK.json WxH OUT  one walk at one size into OUT
+#
+# up seeds what Sam has (the project, a repository with history), starts the
+# stub AI service and the gateway (dun-acp serve, which starts dun acp and
+# dund when a session needs them), all on this container's loopback, and
+# writes /tmp/w/setup.json: what the walk's setup does out of sight (sign
+# this browser in with the gateway's token; set up the model with the
+# stub's address and key, through the gateway's own route).
+#
+# The binaries are the checkout's, mounted read-only at /opt/dun (dun,
+# dun-acp: up installs them where the installer would) and /opt/uxdesk (the
+# stub and the driver, never on PATH). Nothing here reaches the network: there is none.
+set -euo pipefail
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+W=/tmp/w
+mkdir -p "$W"
+
+die() { echo "inside.sh: $*" >&2; exit 1; }
+
+# wait_port PORT: until something listens on 127.0.0.1:PORT (10 s).
+wait_port() {
+  for _ in $(seq 1 100); do
+    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && return 0
+    sleep 0.1 # nothing to wait on before the port is open
+  done
+  return 1
+}
+
+up() {
+  # The project, as its owner has it: a repository with a history.
+  local P="$HOME/greet"
+  mkdir -p "$P"
+  printf '# greet\n\nPrints a greeting for the team.\n\n    go run .\n' >"$P/README.md"
+  printf 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("hello, team")\n}\n' >"$P/main.go"
+  printf 'module example.invalid/greet\n\ngo 1.22\n' >"$P/go.mod"
+  (
+    cd "$P"
+    export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Sam GIT_AUTHOR_EMAIL=sam@example.invalid GIT_COMMITTER_NAME=Sam GIT_COMMITTER_EMAIL=sam@example.invalid
+    git init -q -b main
+    git add README.md go.mod && GIT_AUTHOR_DATE=2026-09-01T10:00:00 GIT_COMMITTER_DATE=2026-09-01T10:00:00 git commit -qm "start greet"
+    git add main.go && GIT_AUTHOR_DATE=2026-09-14T16:20:00 GIT_COMMITTER_DATE=2026-09-14T16:20:00 git commit -qm "say hello to the team"
+  ) || die "could not seed the project"
+
+  # dun-acp and the dun it manages, where the installer puts them: dun-acp
+  # on PATH in ~/.local/bin, dun in dun-acp's own folder (never on PATH),
+  # as `dun-acp agents install dun` leaves it.
+  local v
+  v="$(/opt/dun/dun-acp version | awk '{print $2}')"
+  mkdir -p "$HOME/.local/bin" "$HOME/.local/share/dun-acp/agents/dun/$v"
+  cp /opt/dun/dun-acp "$HOME/.local/bin/dun-acp"
+  cp /opt/dun/dun "$HOME/.local/share/dun-acp/agents/dun/$v/dun"
+  printf '{"current": "%s"}\n' "$v" >"$HOME/.local/share/dun-acp/agents/dun/managed.json"
+
+  /opt/uxdesk/ux llm --port-file "$W/llm.addr" --log "$W/llm.log" >"$W/llm.err" 2>&1 &
+  for _ in $(seq 1 50); do [ -s "$W/llm.addr" ] && break; sleep 0.1; done
+  [ -s "$W/llm.addr" ] || die "the stub AI service did not start: $(cat "$W/llm.err")"
+
+  # The gateway, as its service runs it: from the home, on its usual port
+  # (this container's loopback, not the host's).
+  (cd "$HOME" && DUN_NO_BROWSER=1 nohup dun-acp serve --addr 127.0.0.1:7477 >"$W/gateway.log" 2>&1 &)
+  wait_port 7477 || die "the gateway did not start: $(cat "$W/gateway.log")"
+  local token
+  token="$(dun-acp token)"
+  printf '{"token": "%s", "posts": [{"path": "/setup-model", "body": {"url": "http://%s/v1", "key": "sk-team-7f3a", "model": "chat-standard"}}]}\n' \
+    "$token" "$(cat "$W/llm.addr")" >"$W/setup.json"
+}
+
+walk() {
+  local walkfile="$1" size="$2" out="$3"
+  mkdir -p "$out"
+  local prof
+  prof="$(mktemp -d "$W/prof-XXXX")" # a fresh browser: each size is its own arrival
+  set +e
+  node --experimental-websocket --no-warnings /opt/uxdesk/walk.mjs --chrome /usr/bin/chromium --profile "$prof" \
+    --walk "$walkfile" --out "$out" --result "$out/.result.json" --base http://127.0.0.1:7477 --size "$size" \
+    --setup "$W/setup.json" --cdp 9222
+  local rc=$?
+  set -e
+  # The harness's own logs, for whoever debugs a run; not in the brief.
+  cp "$W/llm.log" "$out/harness-llm.log" 2>/dev/null || true
+  cp "$W/gateway.log" "$out/harness-gateway.log" 2>/dev/null || true
+  cp "$HOME/.dun/dund.log" "$out/harness-dund.log" 2>/dev/null || true
+  return $rc
+}
+
+case "${1:-}" in
+  up) up ;;
+  walk) shift; walk "$@" ;;
+  *) die "usage: inside.sh up | walk WALK.json WxH OUT" ;;
+esac
