@@ -1784,6 +1784,14 @@ across hosts as it does sessions.
   with it, and the session slept. An open live ask is busy now
   (`asksOpen`). The tool window (Tool calls, below) says so plainly when
   a running call has no question open.
+- **A desk's first load of a session brings its open question**
+  (2026-12-18). Loaded through the gateway for the first time (an ask
+  step's owner, opened from the queue), dun's bridge raises the session's
+  open ask while it attaches, before the load's answer and so before the
+  gateway holds the session: the request reached no desk until another
+  load's reattach, which then sent it again to a desk that had it. On the
+  load's answer the gateway now asks every open request of that session
+  (`ask`, once per desk), so the desk has it once.
 - **Routes** (`internal/acpgw/plans.go`, each also at `/h/<host>/…`):
   `GET /plans` (open plans and the asks, kept and live, sessions named as
   the desk opens them; `dund: false` when dund is not running; each plan's `tracked`
@@ -1867,7 +1875,11 @@ across hosts as it does sessions.
   in the accent colour and marked "recommended", why, and the links (a
   new tab) and files (the desk's editor); then the answer (the one
   AskCard, a proposal's Approve primary on the right); then the owner's
-  chat, loaded, with its composer, to talk it through. "Later" moves it
+  chat, loaded, with its composer, to talk it through. A proposal or kept
+  ask the asking session owns itself is discussed by a sub-agent of that
+  session instead, one per item ("Discussing with sub-agent N"; with none
+  yet, a box and Discuss start it; docs/asks.md "One discussion per
+  item"). "Later" moves it
   to the end for the page's life, "Next" goes on, "N of M" between them;
   when the item resolves the next takes its place, and with none left it
   is "All dun!". Order: pinned first (section `asks`, pinned.ts), then by

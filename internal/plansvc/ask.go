@@ -480,6 +480,7 @@ func StepAsk(n *taskgraph.Node, ws string, roots []string) (Ask, error) {
 	}
 	if err == nil {
 		a.Step, a.StepTitle = n.ID, n.Title
+		a.Node = CallNode(n)
 		if a.Brief == nil {
 			a.Brief = stepBrief(n, a)
 		}

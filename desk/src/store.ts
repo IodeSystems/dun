@@ -1827,6 +1827,51 @@ export async function askAgain(key: string, callId: string): Promise<string | nu
   }
 }
 
+/** The method that discusses one item in a sub-agent of the session that asked it
+ *  (initialize's agentCapabilities._meta["dun/discuss"]; internal/acp/discuss.go);
+ *  null when its agent has none, or its connection has not said yet. */
+export function discussOf(host: string, agent: string): string | null {
+  const m = conns.get(connKey(host, agent))?.init?.agentCapabilities?._meta?.["dun/discuss"];
+  return typeof m?.method === "string" && m.method ? m.method : null;
+}
+
+/** Resolves once session key is loaded (connected), or gone. */
+function whenConnected(key: string): Promise<void> {
+  const ok = () => !state.sessions[key] || state.sessions[key].connected;
+  if (ok()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const unsub = subscribe(() => {
+      if (ok()) {
+        unsub();
+        resolve();
+      }
+    });
+  });
+}
+
+/**
+ * The sub-agent that discusses step's item of session key (Carl
+ * 2026-12-18: one discussion per proposal; docs/asks.md "One discussion
+ * per item"): the one there is, or with start a new one. Its number (0:
+ * none yet), null when the session's agent has no discussions, or why not.
+ */
+export async function discuss(key: string, step: string, ask: string, start: boolean): Promise<number | null | string> {
+  const s0 = state.sessions[key];
+  if (!s0) return null;
+  const c = conn(s0.host, s0.agent);
+  const method = discussOf(s0.host, s0.agent);
+  if (!method) return null;
+  await whenConnected(key);
+  const s = state.sessions[key];
+  if (!s) return null;
+  try {
+    const r: any = await c.request(method, { sessionId: s.id, step, ask, start });
+    return typeof r?.agent === "number" ? r.agent : 0;
+  } catch (e) {
+    return (e as Error).message || "The discussion did not start.";
+  }
+}
+
 /**
  * Opens (or brings up) the window of whoever made a tool window's call or
  * job: the session's, or its sub-agent's ("child N"): the sub-agent's own

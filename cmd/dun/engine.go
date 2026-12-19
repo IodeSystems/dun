@@ -187,6 +187,13 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			go func() { em.emit(stopAllCmd(h, action)) }()
 			return
 		}
+		// Discuss one item (harness discuss.go; the ACP bridge's
+		// _dun/discuss): the sub-agent that discusses a proposal or a kept
+		// ask, started once per item. The answer's action is the one asked.
+		if id == "discuss" {
+			go func() { em.emit(discussCmd(h, action)) }()
+			return
+		}
 		// The ACP bridge's own messages (editor.go): no reply event, so no
 		// slash prompt of the editor's takes one for its answer.
 		if id == "editor" {
@@ -1597,6 +1604,28 @@ func stopAllCmd(h *harness.Harness, action string) *proto.ControlEvent {
 		res = h.StopAll()
 	}
 	b, _ := json.Marshal(res)
+	ev.Message = string(b)
+	return ev
+}
+
+// discussCmd answers the control discuss ({"step", "ask", "start"}): its
+// message is harness.DiscussResult as JSON, or {"error"}.
+func discussCmd(h *harness.Harness, action string) *proto.ControlEvent {
+	ev := &proto.ControlEvent{ID: "discuss", Action: action}
+	var a struct {
+		Step  string `json:"step"`
+		Ask   string `json:"ask"`
+		Start bool   `json:"start"`
+	}
+	var out any
+	if json.Unmarshal([]byte(action), &a) != nil || strings.TrimSpace(a.Step) == "" {
+		out = map[string]string{"error": "discuss: a step is required"}
+	} else if r, err := h.Discuss(a.Step, a.Ask, a.Start); err != nil {
+		out = map[string]string{"error": err.Error()}
+	} else {
+		out = r
+	}
+	b, _ := json.Marshal(out)
 	ev.Message = string(b)
 	return ev
 }

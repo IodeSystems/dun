@@ -2,6 +2,8 @@ package plansvc
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,14 +16,14 @@ import (
 )
 
 // Ask steps (docs/asks.md "The shape"; decisions.md "Asks are briefings,
-// made by a sub-agent", Carl 2026-12-17). The main agent of a session with
-// a plan does not ask the person in its own turn, which would stop it
-// until they deal with it: it adds an ask step, which dun hands to a new
-// owner (delegate: spawn), and goes on with what needs no answer. The
-// owner researches, asks the person with a briefing (its own turn waits,
-// nothing else does), talks it through with them, and closes its root
-// with the decision and why; the parent's step is then done with that
-// account (planfile.ApplyX) and the parent is told.
+// made by a sub-agent", Carl 2026-12-17). An ask whose briefing needs
+// research of its own can be an ask step, which dun hands to a new owner
+// (delegate: spawn): the owner researches, asks the person with a briefing
+// (its own turn waits, nothing else does), talks it through with them,
+// and closes its root with the decision and why; the parent's step is
+// then done with that account (planfile.ApplyX) and the parent is told.
+// It is a planning choice: the main agent's own ask makes its node at
+// once (AskNodeStep), and is not refused (Carl 2026-12-18).
 
 // AskStepForm is how to write an ask step: the decision in a line, what
 // the person must decide, and the owner that briefs them.
@@ -31,24 +33,117 @@ const AskStepForm = "## <next id> [!] <the decision, in a line>\n" +
 	"delegate: spawn\n" +
 	"done when: " + planfile.AskStepDoneWhen
 
-// RootAskRefused is the main agent's ask_user refused: what to do instead.
-const RootAskRefused = "not asked: this session has a plan, and its main agent does not stop for the person. " +
-	"Make the question an ask step in $DUN_PLAN, which dun hands to a new owner that researches, briefs the person and asks them, " +
-	"then go on with what needs no answer:\n\n" + AskStepForm + "\n\n" +
-	"Give the steps that need the answer needs: <its id>. When the person has decided, the step is done with the decision and why, " +
-	"those steps are ready, and you are told."
+// The main agent's own ask or proposal makes the node (docs/asks.md "The
+// main chat never blocks itself", Carl 2026-12-18): its ask_user, dunctl
+// ask or propose writes a [!] step, blocked by you, from the call's own
+// fields into its session's plan (a plan of AsksGoal when it has none),
+// and the call returns at once with the step's id. No agent runs for it
+// until the person opens it (Discuss); their answer resolves it as given
+// (AnswerCommands closes a node), and the main agent is told, one hop.
 
-// RootProposeRefused is the main agent's propose refused: the same, for
-// a proposal: the owner prepares the artifacts, proposes them, and once
-// approved uses them itself.
-const RootProposeRefused = "not proposed: this session has a plan, and its main agent hands a proposal to an owner that prepares and holds it. " +
-	"Add a step in $DUN_PLAN, then go on with what needs no approval:\n\n" +
-	"## <next id> [!] Approve <the artifacts> for <the use>\n" +
-	"reason: the person approves; its owner proposes it\n" +
-	"ask: approve <the artifacts> for <the use>? (the drafts, where they go, and why)\n" +
-	"delegate: spawn\n" +
-	"done when: " + planfile.AskStepDoneWhen + "\n\n" +
-	"The owner proposes it with its briefing, and once it is approved uses the artifacts as approved, once."
+// AskNodeDoneWhen is the done when of an ask the main agent's call made:
+// the person's answer closes it (AnswerCommands), as a proposal's does.
+const AskNodeDoneWhen = "the person answers the question"
+
+// AsksGoal is the goal of a plan an ask's node started; ProposalsGoal a
+// proposal's.
+const (
+	AsksGoal      = "Questions"
+	ProposalsGoal = "Proposals"
+)
+
+// CallNode reports whether step n is a node an ask or a proposal call
+// made: the person's answer closes it.
+func CallNode(n *taskgraph.Node) bool {
+	return n != nil && (n.DoneWhen == AskNodeDoneWhen || planfile.IsProposal(n))
+}
+
+// AskNodeOpts is a main agent's ask as its node keeps it: the call's
+// question, options (each one's detail lined up), recommendation and
+// briefing.
+type AskNodeOpts struct {
+	Question, Recommend string
+	Options, Details    []string
+	Brief               *proto.Brief
+}
+
+// AskNodeStep is the edit that adds ask o as a new step, [!] blocked by
+// you with its fields; *id is the step's id. The options' pros, cons and
+// risks go in its body, where the person, a discussion and the agent read
+// them; the step's fields are what the person is asked.
+func AskNodeStep(o AskNodeOpts, id *string) func(*taskgraph.Graph) error {
+	return func(g *taskgraph.Graph) error {
+		q := oneLine(o.Question)
+		for _, op := range o.Options {
+			if strings.Contains(op, ",") {
+				return fmt.Errorf("option %q holds a comma: a plan's options: is a comma list, so name it without one", op)
+			}
+		}
+		title := q
+		if r := []rune(title); len(r) > proposalTitleMax {
+			title = strings.TrimSpace(string(r[:proposalTitleMax-1])) + "…"
+		}
+		n, err := planfile.Add(g, title, "", nil, AskNodeDoneWhen, "", askNodeBody(o))
+		if err != nil {
+			return err
+		}
+		*id = n.ID
+		if err := planfile.SetStatus(g, n.ID, taskgraph.Blocked, "waiting on the person's answer"); err != nil {
+			return err
+		}
+		n = g.Get(n.ID)
+		planfile.SetMeta(n, planfile.MetaBlockedBy, proto.PlanOwnerOf)
+		planfile.SetMeta(n, planfile.MetaReadyWhen, AskReadyWhen)
+		planfile.SetMeta(n, planfile.MetaAsk, q)
+		planfile.SetMeta(n, planfile.MetaOptions, strings.Join(o.Options, ", "))
+		planfile.SetMeta(n, planfile.MetaRecommend, oneLine(o.Recommend))
+		if b := o.Brief; b != nil {
+			planfile.SetMeta(n, planfile.MetaWhy, oneLine(b.Why))
+			planfile.SetMeta(n, planfile.MetaTLDR, oneLine(b.TLDR))
+			planfile.SetMeta(n, planfile.MetaSee, strings.Join(append(append([]string{}, b.Links...), b.Files...), ", "))
+		}
+		if ps := planfile.MoreAskProblems(n); len(ps) > 0 {
+			return errors.New(ps[0])
+		}
+		return nil
+	}
+}
+
+// askNodeBody is an ask node's body: each option with its detail, pros,
+// cons and risks, one line each.
+func askNodeBody(o AskNodeOpts) string {
+	byLabel := map[string]proto.BriefOption{}
+	if o.Brief != nil {
+		for _, bo := range o.Brief.Options {
+			byLabel[bo.Label] = bo
+		}
+	}
+	var lines []string
+	for i, op := range o.Options {
+		var parts []string
+		if i < len(o.Details) && strings.TrimSpace(o.Details[i]) != "" {
+			parts = append(parts, oneLine(o.Details[i]))
+		}
+		bo := byLabel[op]
+		for _, kv := range [][2]string{{"pros", bo.Pros}, {"cons", bo.Cons}, {"risks", bo.Risks}} {
+			if v := oneLine(kv[1]); v != "" {
+				parts = append(parts, kv[0]+": "+v)
+			}
+		}
+		if len(parts) > 0 {
+			lines = append(lines, "- "+op+": "+strings.Join(parts, "; "))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// NodeAdded is the call's answer once its node is kept: the step, and
+// that the turn goes on. what is "question" or "proposal".
+func NodeAdded(step, what string) string {
+	return fmt.Sprintf("Added as step %s of your plan: your %s, [!] blocked by you, waiting in the person's queue. "+
+		"Do not wait for it and do not ask it again: go on with what needs no answer, and give a step that needs it needs: %s. "+
+		"You will be told when it is resolved, with the person's answer and words.", step, what, step)
+}
 
 // AskOwnerStrategies is the part of an owner's instructions for an ask
 // step's owner (its root's done when is the person decided).
@@ -89,27 +184,6 @@ func DelegatedBody(n *taskgraph.Node) string {
 	}
 	return strings.TrimSpace("The person must decide: " + q + "\n\n" + n.Details)
 }
-
-// HasWork reports whether g has an open step of work: not done or
-// dropped, not a proposal, not the fold's ask node. A session whose plan
-// has one is a planned session: its main agent makes ask steps rather
-// than asking (RootAskRefused).
-func HasWork(g *taskgraph.Graph) bool {
-	if g == nil {
-		return false
-	}
-	for _, n := range g.Nodes {
-		if n == nil || n.Status == taskgraph.Done || n.Status == taskgraph.Dropped || planfile.IsProposal(n) || proto.IsAskNode(n.Details) {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
-// PlanFileWords puts the refusals (RootAskRefused, RootProposeRefused) in
-// the words of an agent whose plan is the file plan.md.
-var PlanFileWords = strings.NewReplacer("$DUN_PLAN", "plan.md")
 
 // BriefName is the file beside an ask owner's plan that keeps its latest
 // question and briefing (WriteBrief): the ask outlives the process that

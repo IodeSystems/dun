@@ -10793,3 +10793,82 @@ ahead with asks open, and they are carried across it:
   and its taking: aw4 i_1ma5gwcyy8pzrxa22wt3em) is fixed on the way: the
   syncs run one at a time, and a proposal being answered is not raised.
 
+
+## A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)
+
+Carl: "the discussion of the proposal/ask should be a new subagent under
+the originating session. I have a STACK of proposals from a main agent,
+and want to have micro discussions with each proposal individually."
+(docs/asks.md "One discussion per item".)
+
+- **The originating engine spawns it, not the gateway.** The desk asks
+  the session's own engine (`_dun/discuss` → control `discuss` →
+  harness `Discuss`), which starts a sub-agent through the same gate as
+  any (`spawnGated`, `spawnAgentFor`): a hosted session `<parent>.<n>`
+  on the parent's model, client, MCP servers, tree, sandbox and limits
+  (agents.max, the held bound, the budget). A session the gateway or dund
+  started beside it would be a second top-level session with its own
+  engine and settings, not a sub-agent of that session, and would hear
+  the answer by another path. The cost: only an agent that offers it
+  (dun's bridge) has discussions; another agent's item is its own chat,
+  as before.
+- **Keyed by the step, in the child's record.** One discussion per item,
+  found by its step (a proposal is one step, made once); the sidecar's
+  `discuss` keeps it across a restart. A discussion is not its step's
+  worker: it has no `step`, so its end does not close the proposal and
+  the conductor never counts it.
+- **Quiet until the answer.** A discussion's runs report nothing to its
+  parent; the person is its audience. Its report goes once, when the
+  person answered the item (`PlanAnswered`, from dund's answer path),
+  and it is then dismissed.
+- **Revise by asking the parent.** Sub-agents still cannot propose. A
+  discussion's `dunctl propose` is its revision, checked as a proposal is
+  and sent to the parent as a notice with the command; the parent
+  proposes. No new way to make, change or answer a proposal: the
+  approval stays the person's act on the card, unchanged (propose.go,
+  "propose: the approval is the protected step").
+- **No queue for it.** With no slot for a sub-agent, Discuss says so and
+  starts nothing: a queued start would tell the parent (`[agents] the
+  queued … started`), which is the main chat.
+
+## The main agent's ask and propose make the node, not a refusal (Carl 2026-12-18)
+
+Carl: "the ask/propose shouldn't require a cycle, it should JUST make the
+plan item for the main agent session", "the agent doesn't start until the
+user interacts with it", "One of the predefined choices or a custom
+answer, skip subagent inference. discussion, start the agent". The spec is
+docs/asks.md "The main chat never blocks itself", and the "As built"
+note there describes what was built.
+
+- **The call writes the node from its own fields.** In a planned session
+  there used to be a refusal with a form to copy. That cost a round trip,
+  and the model could get the form wrong. In a planless session the call
+  used to block the turn. Now the call writes the `[!]` step, dund keeps
+  it, and the call returns its id. The checks on the call (checkAsk,
+  CheckBrief, a proposal's Check) are the same as before.
+- **The answer closes the node.** A node made by a call is the question
+  itself, not work. If the answer only unblocked it (`[ ] todo`), the
+  plan's advance or the conductor would treat it as a step to work, and
+  that would start an agent nobody asked for. So the answer closes it:
+  done, or dropped when the person rejects it. The steps that `needs:` it
+  are then ready. The record carries `node`, derived from the step's done
+  when (`plansvc.CallNode`), so a re-ask from the file keeps it.
+- **Nothing interprets the person's answer.** A choice is the choice. The
+  person's own words reach the agent as they wrote them. Approve stays the
+  person's act through dund's answer path. Text in an artifact or a
+  discussion message approves nothing.
+- **Kept as before:**
+  - Without dund, the ask is still asked in the turn. With no dund, no one
+    keeps a node, and refusing the ask would leave the agent with nothing
+    to do.
+  - An ask step's owner still asks the person itself. It is a sub-agent
+    whose own turn is the one that waits.
+  - A sub-agent's ask still goes to its parent.
+- **`--multi` is refused at the root.** A plan step takes one answer, so
+  a multi-choice question has no form as a step. It is a malformed call,
+  refused the way checkAsk refuses one, and the refusal says how to ask it
+  as one choice.
+- **The gateway's propose returns JSON only.** It adds `step` to
+  `{id, status}`, so a client that reads the result as JSON still can.
+  dunctl's answer adds the "Added as step N" line.
+

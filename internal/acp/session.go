@@ -100,8 +100,11 @@ type session struct {
 	// stopAlls get the engine's answers to _dun/session/stop_all, by its
 	// action ("" the session's, "agent N"; stopall.go).
 	stopAlls map[string]chan proto.ControlEvent
-	ready    chan struct{}
-	closed   bool
+	// discusses get the engine's answers to _dun/discuss, by its action
+	// (discuss.go).
+	discusses map[string]chan proto.ControlEvent
+	ready     chan struct{}
+	closed    bool
 
 	// The config options (config.go): what they are made from, the list
 	// the editor has (cfgSent, once cfgLive), the set_config_options under
@@ -677,6 +680,10 @@ func (s *session) handle(ev proto.Event) {
 		}
 		if p.ID == "stop-all" { // Stop all's answer (stopall.go)
 			s.stopAllReply(p)
+			break
+		}
+		if p.ID == "discuss" { // Discuss's answer (discuss.go)
+			s.discussReply(p)
 			break
 		}
 		if p.ID == "rules-text" { // the session's instructions, held (server.go holdRules)

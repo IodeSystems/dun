@@ -485,6 +485,14 @@ func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Comma
 				extra += fmt.Sprintf("\n\n%s, as approved, word for word:\n\n%s", a.Label(i), a.Text)
 			}
 		}
+	case r.Node && Rejected(p): // the main agent's own question, resolved: closed (docs/asks.md)
+		c.Closes = string(taskgraph.Dropped)
+		state = fmt.Sprintf("Step %s, your question, is dropped", r.Step)
+		next = "decide what follows: ask it differently if it still matters, or go on without it."
+	case r.Node:
+		c.Closes = string(taskgraph.Done)
+		state = fmt.Sprintf("Step %s, your question, is done with the answer", r.Step)
+		next = "the answer is the person's, as given: decide what follows from it."
 	case Rejected(p) && note == "":
 		next = "the person gave no reason: drop the step ([-] with reason:) or find another way."
 	case Rejected(p):

@@ -1421,6 +1421,15 @@ func (a *Agent) answered(o *outReq, m msg) {
 		if a.peers[o.from] {
 			s.attach(o.from)
 		}
+		// A question the agent raised while the session attached (its open
+		// ask, on the subscribe's turn_state) came before the gateway held
+		// the session: it reached no desk (ask). Now it goes to the desk
+		// that attached; one it has is not sent again.
+		for _, r := range a.in {
+			if r.sid == sid {
+				a.ask(r)
+			}
+		}
 		a.startLog(s) // logs.go; a session/load's replay is its log from here
 		a.adopt(o.proc, s)
 		if o.method == "session/load" {

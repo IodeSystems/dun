@@ -287,7 +287,7 @@ func (s *Service) Propose(ctx context.Context, id, by string, o ProposeOpts) (pr
 	edit := ProposalStep(o, &step)
 	err := p.editData(ctx, func(g *taskgraph.Graph) error {
 		if g.Goal == "" {
-			g.Goal = "Proposals"
+			g.Goal = ProposalsGoal
 		}
 		return edit(g)
 	}, func(d *Data) {
@@ -305,10 +305,10 @@ func (s *Service) Propose(ctx context.Context, id, by string, o ProposeOpts) (pr
 	}
 	ask, err := ProposalAsk(&n)
 	if err == nil {
-		ask.Step, ask.StepTitle, ask.Goal = step, n.Title, goal
+		ask.Step, ask.StepTitle, ask.Goal, ask.Node = step, n.Title, goal, true
 		var aid string
 		if aid, err = s.Asks.KeepAsk(ctx, id, ask); err == nil {
-			return proto.Proposed{ID: aid, Status: proto.ProposalPending}, nil
+			return proto.Proposed{ID: aid, Status: proto.ProposalPending, Step: step}, nil
 		}
 	}
 	_ = p.Edit(context.Background(), func(g *taskgraph.Graph) error {

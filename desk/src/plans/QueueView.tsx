@@ -24,6 +24,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
+import { MessageBox } from "../forms/MessageBox";
 import { openFile } from "../editor/open";
 import { folderName, sessionKey, sessionName } from "../hosts";
 import type { Session } from "../session";
@@ -292,8 +293,101 @@ function Item({ it }: { it: QueueItem }) {
       ) : (
         <AskCard a={a} chat />
       )}
-      <ChatPane skey={chat} waiting="Opening the owner's chat…" />
+      {chat && discussable(a) && store.discussOf(a.host, a.agent) ? <Discussion a={a} parent={chat} /> : <ChatPane skey={chat} waiting="Opening the owner's chat…" />}
     </>
+  );
+}
+
+/**
+ * A proposal or kept ask the asking session owns itself (no ask step's
+ * owner): discussed by a sub-agent of that session for this item alone
+ * (Carl 2026-12-18: "a STACK of proposals from a main agent ... micro
+ * discussions with each proposal individually"; docs/asks.md "One
+ * discussion per item"). A live ask's question holds its session's turn:
+ * its chat is the discussion, as before; so it is for an agent with no
+ * discussions (not dun's).
+ */
+export function discussable(a: PlanAsk): boolean {
+  return !!a.step && !a.live && !a.owner && !a.stale;
+}
+
+/**
+ * The item's discussion: its sub-agent's chat ("Discussing with sub-agent
+ * N"), found again when the item is opened again; with none yet, Discuss
+ * or a first message starts it. The parent's chat is loaded (the request
+ * goes through it) but not shown. An agent with no discussions shows its
+ * own chat, as before.
+ */
+function Discussion({ a, parent }: { a: PlanAsk; parent: string }) {
+  const [n, setN] = useState<number | null | undefined>(undefined); // undefined: looking; null: not offered
+  const [err, setErr] = useState("");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void store.discuss(parent, a.step, a.id, false).then((r) => {
+      if (!live) return;
+      if (typeof r === "string") setErr(r);
+      else setN(r);
+    });
+    return () => void (live = false);
+  }, [parent, a.step, a.id]);
+  const child = n ? attach(a.host, { agent: a.agent, sessionId: `${a.sessionId}.${n}`, cwd: a.cwd }) : undefined;
+  const start = async (first?: string) => {
+    if (busy) return;
+    setBusy(true);
+    setErr("");
+    const r = await store.discuss(parent, a.step, a.id, true);
+    setBusy(false);
+    if (typeof r === "string") return setErr(r);
+    if (!r) return setErr("The discussion did not start.");
+    setN(r);
+    const key = attach(a.host, { agent: a.agent, sessionId: `${a.sessionId}.${r}`, cwd: a.cwd });
+    if (first?.trim()) {
+      const go = () => !!store.get().sessions[key] && (store.send(key, first), true); // not connected yet: it waits in its queue
+      if (!go()) {
+        const unsub = store.subscribe(() => go() && unsub());
+      }
+    }
+  };
+  if (n === null) return <ChatPane skey={parent} waiting="Opening the owner's chat…" />;
+  if (child)
+    return (
+      <>
+        <p className="plQDisc">Discussing with sub-agent {n}</p>
+        <ChatPane skey={child} waiting="Opening the discussion…" />
+      </>
+    );
+  return (
+    <div className="chatPane" aria-label="Discussion">
+      {err && (
+        <p className="plSaid" role="status">
+          {err}
+        </p>
+      )}
+      {n === undefined && !err ? (
+        <p className="chatWait muted">Opening its discussion…</p>
+      ) : (
+        <p className="chatWait">
+          <MessageBox
+            className="plQAsk"
+            rows={2}
+            placeholder="Ask about this item"
+            aria-label="Ask about this item"
+            value={text}
+            disabled={busy}
+            onChange={setText}
+            onSend={(v) => {
+              setText("");
+              void start(v);
+            }}
+          />
+          <button type="button" className="docLink chatStart" disabled={busy} onClick={() => void start(text).then(() => setText(""))} title="A sub-agent talks this item over with you">
+            Discuss
+          </button>
+        </p>
+      )}
+    </div>
   );
 }
 

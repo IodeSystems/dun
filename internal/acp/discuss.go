@@ -1,0 +1,106 @@
+package acp
+
+// _dun/discuss: Discuss one item (Carl 2026-12-18; docs/asks.md "One
+// discussion per item"). A proposal or a kept ask of the session's own
+// plan is discussed by a sub-agent of the session, one per item, keyed by
+// its step (harness discuss.go). The desk asks for it when the person
+// opens the item (start false: the one there is, or none) and when they
+// press Discuss or write to it (start true: the one there is, else a new
+// one). It opens the sub-agent's own session, "<session>.<agent>".
+//
+//	→ _dun/discuss {sessionId, step, ask?, start?}
+//	← {agent?, started?}   or an error: the engine's words
+//
+// Advertised in initialize's agentCapabilities._meta["dun/discuss"].
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	sdk "github.com/coder/acp-go-sdk"
+
+	"github.com/iodesystems/dun/proto"
+)
+
+const methodDiscuss = "_dun/discuss"
+
+// discussCaps is initialize's agentCapabilities._meta entry.
+var discussCaps = sdk.Meta{"dun/discuss": json.RawMessage(`{"method":"` + methodDiscuss + `"}`)}
+
+// discussWait bounds the wait for the engine's answer (a spawn's start).
+var discussWait = time.Minute
+
+// discuss answers _dun/discuss.
+func (a *Agent) discuss(ctx context.Context, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionId sdk.SessionId `json:"sessionId"`
+		Step      string        `json:"step"`
+		Ask       string        `json:"ask"`
+		Start     bool          `json:"start"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionId == "" || strings.TrimSpace(p.Step) == "" {
+		return nil, sdk.NewInvalidParams(map[string]any{"error": "sessionId and step are required"})
+	}
+	s, err := a.session(p.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	b, _ := json.Marshal(map[string]any{"step": strings.TrimSpace(p.Step), "ask": p.Ask, "start": p.Start})
+	action := string(b)
+	ans := make(chan proto.ControlEvent, 1)
+	s.mu.Lock()
+	if s.discusses == nil {
+		s.discusses = map[string]chan proto.ControlEvent{}
+	}
+	if s.discusses[action] != nil {
+		s.mu.Unlock()
+		return nil, sdk.NewInvalidParams(map[string]any{"error": "it is being asked already"})
+	}
+	s.discusses[action] = ans
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.discusses, action)
+		s.mu.Unlock()
+	}()
+	if err := s.send("", &proto.ControlCmd{ID: "discuss", Action: action}); err != nil {
+		return nil, err
+	}
+	t := time.NewTimer(discussWait)
+	defer t.Stop()
+	select {
+	case ev := <-ans:
+		var out struct {
+			Agent   int    `json:"agent,omitempty"`
+			Started bool   `json:"started,omitempty"`
+			Error   string `json:"error,omitempty"`
+		}
+		if err := json.Unmarshal([]byte(ev.Message), &out); err != nil {
+			return nil, errors.New("dun's answer to discuss: " + ev.Message)
+		}
+		if out.Error != "" {
+			return nil, errors.New(out.Error)
+		}
+		return map[string]any{"agent": out.Agent, "started": out.Started}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.C:
+		return nil, errors.New("dun did not answer discuss")
+	}
+}
+
+// discussReply takes the engine's discuss answer (Action: the one asked).
+func (s *session) discussReply(ev *proto.ControlEvent) {
+	s.mu.Lock()
+	ans := s.discusses[ev.Action]
+	s.mu.Unlock()
+	if ans != nil {
+		select {
+		case ans <- *ev:
+		default:
+		}
+	}
+}
