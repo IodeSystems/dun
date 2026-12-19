@@ -114,12 +114,16 @@ type Move struct {
 }
 
 // Reason is the move's reason in a line, without who: "costs more
-// ($4 / $20 … → $10 / $50 …)", "can't honour zero data retention", or
-// both.
+// ($4 / $20 … → $10 / $50 …)", "dun cannot show the move costs no more
+// (…: price unknown)", "can't honour zero data retention", or both. An
+// unknown price is named as what it is — dun cannot show the move costs
+// no more, because the price is unknown on that side — never asserted as
+// "costs more" beside "price unknown"; the same model is never printed
+// twice.
 func (m Move) Reason() string {
 	var r []string
 	if m.Costlier {
-		r = append(r, "costs more ("+m.From+": "+m.FromPrice.Words(m.FromOK)+" → "+m.To+": "+m.ToPrice.Words(m.ToOK)+")")
+		r = append(r, m.costReason())
 	}
 	if m.NoZDR {
 		r = append(r, "can't honour zero data retention")
@@ -127,7 +131,27 @@ func (m Move) Reason() string {
 	return strings.Join(r, " and ")
 }
 
-// Question is the question the person is asked.
+// costReason is the cost half of Reason. Both prices known: "costs more"
+// with each model and its price. A price unknown on either side: dun
+// cannot show the move costs no more, and says so — the sides are named,
+// and when both are the same model, it is named once.
+func (m Move) costReason() string {
+	pair := m.From + ": " + m.FromPrice.Words(m.FromOK)
+	if m.From != m.To {
+		pair += " → " + m.To + ": " + m.ToPrice.Words(m.ToOK)
+	}
+	if m.FromOK && m.ToOK {
+		return "costs more (" + pair + ")"
+	}
+	return "dun cannot show the move costs no more (" + pair + ")"
+}
+
+// Question is the question the person is asked: the move and its reason,
+// then what the answer covers — one ask about this move, Allow once for
+// it and nothing else, Allow for this session for that model this
+// session — and that a sub-agent staying on the session's own model is
+// never asked (Carl 2026-12-18, "are we blocking all subagent runs this
+// way?": no, and the ask says so).
 func (m Move) Question() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s wants %s on %s", m.Who, m.What, m.To)
@@ -142,6 +166,7 @@ func (m Move) Question() string {
 		}
 		b.WriteString(": " + p + " may keep this work's data")
 	}
-	b.WriteString(". Allow it?")
+	b.WriteString(". This is one ask about this move: " + AllowOnce + " covers it and nothing else, " +
+		AllowSession + " covers that model for this session. A sub-agent that stays on this session's own model is never asked. Allow it?")
 	return b.String()
 }

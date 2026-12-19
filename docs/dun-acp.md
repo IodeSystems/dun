@@ -6168,9 +6168,18 @@ decisions.md "Model approvals: what the issues left open".
   `session/request_permission`, or a form for an editor with forms):
   "The main agent wants a sub-agent for step 3 on big on local, which
   costs more (picked: $1 / $5 per Mtok in/out → big on local: $10 / $50
-  per Mtok in/out). Allow it?" The options are `Allow once`, `Allow for
-  this session`, `Deny` (recommended: Allow once). Over ACP they are a kind
-  each, primary on the right: Deny (`reject_once`), Allow for this session
+  per Mtok in/out). This is one ask about this move: Allow once covers it
+  and nothing else, Allow for this session covers that model for this
+  session. A sub-agent that stays on this session's own model is never
+  asked. Allow it?" The question says what the answer covers (Carl
+  2026-12-18: "are we blocking all subagent runs this way?" — no: only a
+  move to a costlier or unknown-price model, or to a provider that cannot
+  honour zero retention, is asked). An unknown price is named as what it
+  is — "dun cannot show the move costs no more (…: price unknown)", never
+  "costs more" beside "price unknown" — and the same model is never
+  printed twice. The options are `Allow once`, `Allow for this session`,
+  `Deny` (recommended: Allow once). Over ACP they are a kind each,
+  primary on the right: Deny (`reject_once`), Allow for this session
   (`allow_always`), Allow once (`allow_once`). The spawn waits on the
   answer. A sub-agent's question is the root's (a child has no ask).
 - **A yes** runs it: once, or for the session for that model (a cost yes
@@ -6179,7 +6188,7 @@ decisions.md "Model approvals: what the issues left open".
   (`llm.DataPolicyUnset`); the child's own clients (its side calls) still
   ask for ZDR.
 - **A no, or nobody to ask, is a refusal the model reads**, as the spawn's
-  error: "a sub-agent on big on local refused: it costs more (…), and the
+  error: "a sub-agent on big on local refused: costs more (…), and the
   person said no. Use a model that costs the same or less (picked: $1 / $5
   per Mtok in/out), or leave --model and --tier out to run on this
   session's own model." The person's own words after a no ride along.

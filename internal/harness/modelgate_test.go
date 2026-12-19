@@ -66,7 +66,8 @@ func TestModelGate_CostlierModelAsked(t *testing.T) {
 			t.Fatalf("%s: asked %v", c.answer, a.asked)
 		}
 		q := a.asked[0]
-		for _, want := range []string{"The main agent wants a sub-agent on big on local", "costs more", "$1 / $5 per Mtok", "$10 / $50 per Mtok"} {
+		for _, want := range []string{"The main agent wants a sub-agent on big on local", "costs more", "$1 / $5 per Mtok", "$10 / $50 per Mtok",
+			"one ask about this move", "A sub-agent that stays on this session's own model is never asked"} {
 			if !strings.Contains(q, want) {
 				t.Errorf("question %q lacks %q", q, want)
 			}
@@ -130,6 +131,17 @@ func TestModelGate_LateralAndCheaperPassSilently(t *testing.T) {
 	if len(a.asked) != 0 || len(built) != 0 {
 		t.Errorf("asked %v, built %v", a.asked, built)
 	}
+	// Carl's case (i_1ma5b2txn30c8thrqvbbw5, the ask that named one model
+	// twice): a child on the session's own model, named as such, is no
+	// move either — never asked, whatever the price table says.
+	sa, err = h.spawnAgent(context.Background(), "say done", "", "picked", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, sa)
+	if len(a.asked) != 0 {
+		t.Errorf("asked %v", a.asked)
+	}
 }
 
 func TestModelGate_UnknownPriceCountsAsHigher(t *testing.T) {
@@ -141,7 +153,12 @@ func TestModelGate_UnknownPriceCountsAsHigher(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, sa)
-	if len(a.asked) != 1 || !strings.Contains(a.asked[0], "price unknown") {
+	// Asked, and the ask names the unknown price as what it is: dun
+	// cannot show the move costs no more — never "costs more" beside
+	// "price unknown" (Carl 2026-12-18).
+	q := a.asked[0]
+	if len(a.asked) != 1 || !strings.Contains(q, "price unknown") || !strings.Contains(q, "cannot show") ||
+		strings.Contains(q, "costs more") {
 		t.Errorf("asked %v", a.asked)
 	}
 }

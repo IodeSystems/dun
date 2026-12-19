@@ -215,9 +215,11 @@ func (h *Harness) approveMove(ctx context.Context, r moveReq) error {
 }
 
 // refusedWords is a refused move as the model reads it: what, why, and
-// what to do instead (instead; "" a spawn's).
+// what to do instead (instead; "" a spawn's). The reason leads, without
+// "it": an unknown price reads "dun cannot show the move costs no more",
+// which "it" cannot front.
 func refusedWords(m modelperm.Move, why, instead string) string {
-	s := m.What + " on " + m.To + " refused: it " + m.Reason() + ", and " + why + "."
+	s := m.What + " on " + m.To + " refused: " + m.Reason() + ", and " + why + "."
 	if instead != "" {
 		return s + " " + instead
 	}

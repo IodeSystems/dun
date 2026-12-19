@@ -1,6 +1,9 @@
 package modelperm
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestModelPerm_Costlier(t *testing.T) {
 	p := func(i, o float64) Price { return Price{Input: i, Output: o} }
@@ -26,5 +29,41 @@ func TestModelPerm_Costlier(t *testing.T) {
 	}
 	if a, n := Parse("sure"); a != Denied || n != "sure" {
 		t.Errorf("own words: %v %q", a, n)
+	}
+}
+
+// The ask's words: an unknown price is named as what it is — dun cannot
+// show the move costs no more — never asserted as "costs more" beside
+// "price unknown", and the same model is never printed twice. The
+// question says what the answer covers (Carl 2026-12-18: "are we
+// blocking all subagent runs this way?" — no).
+func TestModelPerm_AskWords(t *testing.T) {
+	p := func(i, o float64) Price { return Price{Input: i, Output: o} }
+	known := Move{Who: "The main agent", What: "a sub-agent", From: "picked", To: "big on local",
+		Costlier: true, FromPrice: p(1, 5), ToPrice: p(10, 50), FromOK: true, ToOK: true}
+	if got := known.Reason(); got != "costs more (picked: $1 / $5 per Mtok in/out → big on local: $10 / $50 per Mtok in/out)" {
+		t.Errorf("reason: %q", got)
+	}
+	q := known.Question()
+	for _, want := range []string{"wants a sub-agent on big on local", "costs more",
+		"picked: $1 / $5 per Mtok in/out", "big on local: $10 / $50 per Mtok in/out",
+		"one ask about this move", "Allow once covers it and nothing else",
+		"covers that model for this session", "A sub-agent that stays on this session's own model is never asked", "Allow it?"} {
+		if !strings.Contains(q, want) {
+			t.Errorf("question %q lacks %q", q, want)
+		}
+	}
+	// One side's price unknown: not "costs more".
+	one := known
+	one.ToOK, one.ToPrice = false, Price{}
+	if got := one.Reason(); strings.Contains(got, "costs more") || !strings.Contains(got, "cannot show") || !strings.Contains(got, "big on local: price unknown") {
+		t.Errorf("one unknown: %q", got)
+	}
+	// Both unknown, the same model (Carl's case): the model once, no cost claim.
+	carl := Move{Who: "The main agent", What: "a sub-agent",
+		From: "deepseek/deepseek-flash-latest on openrouter", To: "deepseek/deepseek-flash-latest on openrouter",
+		Costlier: true}
+	if got := carl.Reason(); strings.Count(got, "deepseek/deepseek-flash-latest") != 1 || strings.Contains(got, "costs more") {
+		t.Errorf("same model twice: %q", got)
 	}
 }
