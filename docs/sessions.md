@@ -1942,8 +1942,10 @@ blocked by: you · ask: Landing hero: pick one · picks: hero-a.png, hero-b.png 
   sends the owner the control `plan-answer` (the engine appends `Answer
   from you (asked "…"): you chose "B".` to the step's notes, kept as dun's
   own paragraph, and sets the step back to `[ ]` when it is still `[!]`),
-  then the message `[plan ask] step N ("…"): you chose "B". Step N is
-  unblocked ([ ] todo): carry on with it.` through `session.send`, which
+  then the message (one shape for every resolution, docs/asks.md "One
+  wake for every resolution") `[dun] step N ("…") answered by you`, `you
+  chose "B".`, `Step N is unblocked ([ ] todo): carry on with it.`
+  (approved or rejected by you for an approval) through `session.send`, which
   starts an engine that is asleep. When either cannot be sent the ask is
   kept to answer again. Reject, on every kind, takes an optional reason:
   with one the owner revises and asks again; with none it drops the step's

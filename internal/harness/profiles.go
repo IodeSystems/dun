@@ -146,7 +146,7 @@ const (
 		"`dunctl ask \"<question>\" --tldr \"<the decision in two lines>\" --option A --pros \"…\" --cons \"…\" --risks \"…\" --option B --pros \"…\" --cons \"…\" --risks \"…\" --recommend A --why \"…\" --file <path> --link <url>` " +
 		"(at most 5 options; many items are one ask: your plan for each, approve or discuss), one question per call, as the whole bash command. " +
 		"The call makes the question a [!] step of $DUN_PLAN (a plan is started if there is none) and prints its id at once: do not wait or ask again; keep working on what needs no answer " +
-		"(a step that needs the answer needs: it). The person's answer arrives as a message; decide then what follows. `dunctl propose` likewise.\n"
+		"(a step that needs the answer needs: it). The person's answer arrives as a dun notice (\"[dun] step N (…) answered by you\", or approved or rejected): what they decided, in their words; decide then what follows. `dunctl propose` likewise.\n"
 	systemTail = "Read a file whole, once, rather than in slices; reread only what changed. Batch related commands into one call.\n" +
 		"Prefer a script you refine and rerun over repeating steps by hand: when output needs another pass, fix the script, not the output. " +
 		"Finish the whole task. Prefer what is already installed; install what you need to get unblocked. Be careful with unrecoverable data. " +

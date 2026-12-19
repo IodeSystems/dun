@@ -29,8 +29,8 @@ import (
 // The answer goes to the session the way the host delivers its own words
 // (Writer): first the control plan-answer, which records it in the step's
 // body and unblocks the step (Service.Answer on the engine's
-// side), then the message that tells the model ("[plan ask] step 5 …: you
-// chose …").
+// side), then the message that tells the model, a Resolution ("[dun]
+// step 5 ("…") answered by you", then "you chose …").
 //
 // This is the one ask store (docs/decisions.md "One ask"): every ask the
 // person answers later, of any of the three kinds, is a Rec here, on dund
@@ -509,7 +509,15 @@ func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Comma
 		next = "use the version given, as given, and carry on with it."
 	}
 	ctl, _ := json.Marshal(c)
-	msg := fmt.Sprintf("[plan ask] step %s (%q): %s. %s: %s%s", r.Step, r.Question, what, state, next, extra)
+	event := "answered"
+	switch {
+	case Rejected(p):
+		event = "rejected"
+	case r.Kind == proto.AskApprove:
+		event = "approved"
+	}
+	msg := Resolution{Item: fmt.Sprintf("step %s (%q)", r.Step, r.Question), Event: event,
+		What: []string{what + "."}, Next: []string{state + ": " + next + extra}, Wake: true}.Notice().Text()
 	return []proto.Command{
 		proto.NewCommand("", &proto.ControlCmd{ID: "plan-answer", Action: string(ctl)}),
 		proto.NewCommand("", &proto.User{Content: msg}),

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -707,9 +708,13 @@ func TestHarnessSignificance(t *testing.T) {
 // A project item approved is applied on a review/<name> branch by a
 // session of the agent in the folder (no tracker named), or filed in the
 // project's tracker when .dun/session-review.json names one. Rejected, it
-// is only logged. Discuss starts a session about it, once.
+// is only logged. Its discussion is the items' one machinery
+// (reviewdiscuss.go): nothing before the person writes, then one host
+// held as the review engine is, one discussion, found again; ended when
+// the person decides. The decision is kept on the review as a resolution.
 func TestReviewProjectApplyAndTracker(t *testing.T) {
-	r := newReviewSetup(t)
+	ddir := t.TempDir()
+	r := newReviewSetup(t, fakeDiscussEnv, ddir)
 	sid := r.d.newSessionIn(r.cwd)
 	gwTool(r.s, sid, "dun_rename", map[string]any{"title": "Users migration"})
 	r.d.promptAll(sid, "hello")
@@ -719,17 +724,44 @@ func TestReviewProjectApplyAndTracker(t *testing.T) {
 		t.Fatalf("its use: %q", pa.Use)
 	}
 
-	// Discuss: a session about it, the same one again; the proposal still waits.
-	code, b := postJSON(t, r.hs.URL+"/reviews/discuss", `{"id":"`+pa.ID+`"}`)
-	var ds planSession
-	if code != 200 || json.Unmarshal(b, &ds) != nil || ds.SessionID == "" || !gwHolds(r.s, ds.SessionID) {
+	// Opened: looked up, nothing started.
+	var ds reviewDiscussion
+	if code, b := postJSON(t, r.hs.URL+"/reviews/discuss", `{"id":"`+pa.ID+`","start":false}`); code != 200 || json.Unmarshal(b, &ds) != nil || ds.N != 0 || ds.Parent != "" {
+		t.Fatalf("a lookup: %d %s", code, b)
+	}
+	if p, _ := r.s.reviews.props.get(pa.ID); p.Host != "" {
+		t.Fatalf("a lookup started a host: %+v", p)
+	}
+	// The person writes: one host, held as the review engine is, and its sub-agent.
+	code, b := postJSON(t, r.hs.URL+"/reviews/discuss", `{"id":"`+pa.ID+`","start":true}`)
+	if code != 200 || json.Unmarshal(b, &ds) != nil || ds.N != 1 || !ds.Started || ds.Parent == "" || ds.SessionID != ds.Parent+".1" || !gwHolds(r.s, ds.Parent) {
 		t.Fatalf("discuss: %d %s", code, b)
 	}
-	if _, b2 := postJSON(t, r.hs.URL+"/reviews/discuss", `{"id":"`+pa.ID+`"}`); !strings.Contains(string(b2), ds.SessionID) {
-		t.Fatalf("a second discuss: %s", b2)
+	nl, _ := os.ReadFile(filepath.Join(ddir, "new.log"))
+	ls := strings.Split(strings.TrimSpace(string(nl)), "\n")
+	nb := []byte(ls[len(ls)-1]) // the host's, the last session started
+	var np struct {
+		Cwd  string `json:"cwd"`
+		Meta struct {
+			Dun map[string]any `json:"dun"`
+		} `json:"_meta"`
 	}
-	if a := r.reviewAskOf(t, reviewProject); a.SessionID != ds.SessionID {
-		t.Fatalf("the proposal does not name its discussion: %+v", a.planSession)
+	if json.Unmarshal(nb, &np) != nil || np.Cwd != r.cwd || np.Meta.Dun["exec"] != false || np.Meta.Dun["outbox"] != false || np.Meta.Dun["sandbox"] == nil {
+		t.Fatalf("the host's session/new: %s", nb)
+	}
+	if tt, _ := r.s.titles.get("fake", ds.Parent); tt.Title != "Review: Users migration" {
+		t.Fatalf("the host's title: %+v", tt)
+	}
+	dl, _ := os.ReadFile(filepath.Join(ddir, "discuss.log"))
+	if !strings.Contains(string(dl), `"review":"`+pa.ID+`"`) || !strings.Contains(string(dl), `1. A make target\nthree failed runs`) || !strings.Contains(string(dl), "closed session") {
+		t.Fatalf("the discussion's item: %s", dl)
+	}
+	var again reviewDiscussion
+	if _, b := postJSON(t, r.hs.URL+"/reviews/discuss", `{"id":"`+pa.ID+`","start":true}`); json.Unmarshal(b, &again) != nil || again.N != 1 || again.Started || again.Parent != ds.Parent {
+		t.Fatalf("a second discuss: %s", b)
+	}
+	if a := r.reviewAskOf(t, reviewProject); a.SessionID != ds.Parent {
+		t.Fatalf("the proposal does not name its discussion's host: %+v", a.planSession)
 	}
 
 	submitted := make(chan string, 2)
@@ -753,6 +785,16 @@ func TestReviewProjectApplyAndTracker(t *testing.T) {
 	if !strings.Contains(string(pl), "| applied on "+p.Branch+" | 1. A make target") {
 		t.Fatalf("the project log: %s", pl)
 	}
+	if !strings.HasPrefix(p.Resolution, "[dun] the project review of “Users migration” approved by you\nItems 1 of 1, applied on a new branch") {
+		t.Fatalf("its resolution: %q", p.Resolution)
+	}
+	testwait.Until(t, "the discussion's end", 0, func() bool {
+		b, _ := os.ReadFile(filepath.Join(ddir, "discuss.log"))
+		return strings.Contains(string(b), `"end":true`)
+	})
+	if code, _ := postJSON(t, r.hs.URL+"/reviews/discuss", `{"id":"`+pa.ID+`","start":true}`); code != 404 {
+		t.Fatalf("a decided review discussed: %d", code)
+	}
 
 	// Rejected: nothing done, the log says so.
 	ha := r.reviewAskOf(t, reviewHarness)
@@ -765,6 +807,9 @@ func TestReviewProjectApplyAndTracker(t *testing.T) {
 	hl, _ := os.ReadFile(filepath.Join(r.s.Home, "reviews", "harness.log"))
 	if !strings.Contains(string(hl), "| rejected | not now") {
 		t.Fatalf("the harness log: %s", hl)
+	}
+	if p, _ := r.s.reviews.props.get(ha.ID); p.Resolution != "[dun] the harness review of “Users migration” rejected by you\nNothing of it is submitted.\nTheir words: \"not now\"" {
+		t.Fatalf("its resolution: %q", p.Resolution)
 	}
 
 	// The project names a tracker: filed there instead, from its folder.
@@ -797,5 +842,50 @@ func TestReviewProjectApplyAndTracker(t *testing.T) {
 	}
 	if p, _ := r.s.reviews.props.get(pb.ID); p.Items[0].Outcome != "PRJ-7" || p.Branch != "" {
 		t.Fatalf("the outcome: %+v", p)
+	}
+}
+
+// A review pending from before 2026-12-19 (its record has no host; its
+// discussion, if any, was a session of its own) keeps working across the
+// upgrade: it is listed, an old desk's Discuss ({id} alone) starts its
+// discussion the new way and gets a session to open, and it is approved
+// by number, or rejected, as before.
+func TestReviewOldPendingKeepsWorking(t *testing.T) {
+	ddir := t.TempDir()
+	r := newReviewSetup(t, fakeDiscussEnv, ddir)
+	at := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC).Format(time.RFC3339)
+	old := `{"proposals": [
+  {"id": "review:0ld1", "kind": "project", "agent": "fake", "session": "s9", "title": "Old work", "cwd": ` + strconv.Quote(r.cwd) + `,
+   "summary": "It went well.", "items": [{"n": 1, "title": "A make target", "body": "why"}, {"n": 2, "title": "A doc", "body": "why"}],
+   "at": "` + at + `", "state": "pending", "discuss": "d-old"},
+  {"id": "review:0ld2", "kind": "harness", "agent": "fake", "session": "s9", "title": "Old work", "cwd": ` + strconv.Quote(r.cwd) + `,
+   "items": [{"n": 1, "title": "A dun thing", "body": "why", "sort": "defect"}], "at": "` + at + `", "state": "pending"}
+]}
+`
+	if err := os.MkdirAll(filepath.Join(r.s.Home, "reviews"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.s.Home, "reviews", "proposals.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pa := r.reviewAskOf(t, reviewProject)
+	if pa.ID != "review:0ld1" || len(pa.Artifacts) != 2 || pa.SessionID != "" {
+		t.Fatalf("the old review in /plans: %+v", pa)
+	}
+	var ds reviewDiscussion
+	if code, b := postJSON(t, r.hs.URL+"/reviews/discuss", `{"id":"review:0ld1"}`); code != 200 || json.Unmarshal(b, &ds) != nil || ds.N != 1 || ds.SessionID != ds.Parent+".1" || ds.Agent != "fake" {
+		t.Fatalf("an old desk's discuss: %d %s", code, b)
+	}
+	if code, b := postJSON(t, r.hs.URL+"/plans/answer", `{"id":"review:0ld1","approve":true,"items":[2]}`); code != 200 || !strings.Contains(string(b), "Approved 2") {
+		t.Fatalf("approve: %d %s", code, b)
+	}
+	if p, _ := r.s.reviews.props.get("review:0ld1"); p.State != propSubmitted || p.Items[0].Approved || !p.Items[1].Approved || p.Discuss != "d-old" {
+		t.Fatalf("approved: %+v", p)
+	}
+	if code, _ := postJSON(t, r.hs.URL+"/plans/answer", `{"id":"review:0ld2","reject":true}`); code != 200 {
+		t.Fatalf("reject: %d", code)
+	}
+	if p, _ := r.s.reviews.props.get("review:0ld2"); p.State != propRejected || !strings.Contains(p.Resolution, "rejected by you") {
+		t.Fatalf("rejected: %+v", p)
 	}
 }

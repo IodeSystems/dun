@@ -433,7 +433,7 @@ func TestAsks_Answer(t *testing.T) {
 	if ctl.ID != "plan-answer" || json.Unmarshal([]byte(ctl.Action), &pa) != nil || pa.Step != "3" || !strings.Contains(pa.Line, "): you approved draft.md") {
 		t.Fatalf("control: %+v", ctl)
 	}
-	if u := sent[1].Payload.(*proto.User); !strings.Contains(u.Content, "[plan ask] step 3") || !strings.Contains(u.Content, "The text as the person saw it:\n\nv1") {
+	if u := sent[1].Payload.(*proto.User); !strings.Contains(u.Content, "[dun] step 3 ") || !strings.Contains(u.Content, "The text as the person saw it:\n\nv1") {
 		t.Fatalf("message: %q", u.Content)
 	}
 	if _, ok := a.Get("alice", k.ID); ok {

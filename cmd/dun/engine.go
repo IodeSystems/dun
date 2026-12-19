@@ -1608,21 +1608,36 @@ func stopAllCmd(h *harness.Harness, action string) *proto.ControlEvent {
 	return ev
 }
 
-// discussCmd answers the control discuss ({"step", "ask", "start"}, or
-// {"yours", "start"}: one of the person's asks): its message is
-// harness.DiscussResult as JSON, or {"error"}.
+// discussCmd answers the control discuss ({"step", "ask", "start"};
+// {"yours", "start"}: one of the person's asks; {"review", "item",
+// "start"} or {"review", "end"}: a session review, from the gateway): its
+// message is harness.DiscussResult as JSON, or {"error"}; a review's end
+// is {} (its discussion dismissed).
 func discussCmd(h *harness.Harness, action string) *proto.ControlEvent {
 	ev := &proto.ControlEvent{ID: "discuss", Action: action}
 	var a struct {
-		Step  string `json:"step"`
-		Yours string `json:"yours"`
-		Ask   string `json:"ask"`
-		Start bool   `json:"start"`
+		Step   string `json:"step"`
+		Yours  string `json:"yours"`
+		Review string `json:"review"`
+		Item   string `json:"item"`
+		End    bool   `json:"end"`
+		Ask    string `json:"ask"`
+		Start  bool   `json:"start"`
 	}
 	var out any
-	if json.Unmarshal([]byte(action), &a) != nil || strings.TrimSpace(a.Step) == "" && strings.TrimSpace(a.Yours) == "" {
-		out = map[string]string{"error": "discuss: a step or one of your asks is required"}
-	} else if strings.TrimSpace(a.Yours) != "" {
+	switch {
+	case json.Unmarshal([]byte(action), &a) != nil || strings.TrimSpace(a.Step) == "" && strings.TrimSpace(a.Yours) == "" && strings.TrimSpace(a.Review) == "":
+		out = map[string]string{"error": "discuss: a step, one of your asks or a review is required"}
+	case strings.TrimSpace(a.Review) != "" && a.End:
+		h.ReviewClosed(a.Review)
+		out = map[string]any{}
+	case strings.TrimSpace(a.Review) != "":
+		if r, err := h.DiscussReview(a.Review, a.Item, a.Start); err != nil {
+			out = map[string]string{"error": err.Error()}
+		} else {
+			out = r
+		}
+	case strings.TrimSpace(a.Yours) != "":
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		r, err := h.DiscussYours(ctx, a.Yours, a.Start)
 		cancel()
@@ -1631,10 +1646,12 @@ func discussCmd(h *harness.Harness, action string) *proto.ControlEvent {
 		} else {
 			out = r
 		}
-	} else if r, err := h.Discuss(a.Step, a.Ask, a.Start); err != nil {
-		out = map[string]string{"error": err.Error()}
-	} else {
-		out = r
+	default:
+		if r, err := h.Discuss(a.Step, a.Ask, a.Start); err != nil {
+			out = map[string]string{"error": err.Error()}
+		} else {
+			out = r
+		}
 	}
 	b, _ := json.Marshal(out)
 	ev.Message = string(b)

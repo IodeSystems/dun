@@ -93,7 +93,7 @@ func TestPlanAsk_KeptListedAnswered(t *testing.T) {
 	if !strings.Contains(ctl, `"step":"1"`) || !strings.Contains(ctl, `you chose \"B\"`) {
 		t.Fatalf("control: %q", ctl)
 	}
-	msg := waitRecord(t, sp, "user "+a1+": [plan ask] step 1")
+	msg := waitRecord(t, sp, "user "+a1+": [dun] step 1 ")
 	if !strings.Contains(msg, `you chose "B", and wrote: go`) || !strings.Contains(msg, "is unblocked") {
 		t.Fatalf("message: %q", msg)
 	}

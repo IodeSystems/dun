@@ -76,27 +76,7 @@ func (h *Harness) DiscussYours(ctx context.Context, id string, start bool) (Disc
 	if it == nil {
 		return DiscussResult{}, fmt.Errorf("your ask %s is not open in this session: reopen it to discuss it", id)
 	}
-	if !h.agentSlotFree() {
-		running, _ := h.residentAgents()
-		return DiscussResult{}, fmt.Errorf("this session runs %d sub-agents (agents.max %d) or holds its most: Discuss again when one finishes", running, h.agentsMax())
-	}
-	brief := yoursBrief(*it)
-	sctx := context.WithValue(context.Background(), discussKey{}, key)
-	var sa *subAgent
-	e := &queuedSpawn{what: "discussion of your ask " + id, start: func(bool) (string, error) {
-		var err error
-		sa, err = h.spawnAgentFor(sctx, brief, "", "", "", "", "", "")
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("agent #%d discusses the person's ask %s", sa.num, id), nil
-	}}
-	if _, queued, err := h.spawnGated(e); err != nil {
-		return DiscussResult{}, err
-	} else if queued || sa == nil {
-		return DiscussResult{}, errors.New("no slot for it now: Discuss again when a sub-agent finishes")
-	}
-	return DiscussResult{Agent: sa.num, Started: true}, nil
+	return h.startDiscussion(key, "discussion of your ask "+id, "discusses the person's ask "+id, yoursBrief(*it))
 }
 
 // yoursBrief is the discussion's first message: the item, its condensed
@@ -150,19 +130,7 @@ func noneYet(s string) string {
 // (accepted, dropped or merged it). Its discussion is dismissed without a
 // report: dund told the session already.
 func (h *Harness) YoursClosed(id string) string {
-	sa := h.root().discussionOf(yoursKey(id))
-	if sa == nil {
-		return "yours-closed: no discussion of " + id
-	}
-	sa.mu.Lock()
-	sa.discussEnd = true
-	sa.mu.Unlock()
-	sa.saveState()
-	if sa.discussEnding() {
-		gone := sa.goneCh()
-		go func() { sa.quit(); close(gone) }()
-	}
-	return fmt.Sprintf("yours-closed: agent #%d's discussion of %s ended", sa.num, id)
+	return "yours-" + h.root().closeDiscussion(yoursKey(id))
 }
 
 // errYoursDiscussion: a your-ask discussion's call that is not its suggestion.

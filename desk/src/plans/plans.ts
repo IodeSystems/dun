@@ -841,20 +841,23 @@ export async function answerAsk(host: string, body: AnswerBody): Promise<string>
 }
 
 /**
- * Starts (or finds again) the discussion of a review's proposal: a session
- * about it on its host (POST /reviews/discuss), which approves nothing.
+ * A review's discussion (docs/asks.md "A review is a proposal"): its
+ * sub-agent n (0 none yet) and its parent, the host's session for the
+ * review's discussions, found (start false: nothing starts) or started
+ * (POST /reviews/discuss); why not, as a string.
  */
-export async function discussReview(host: string, id: string): Promise<PlanSession> {
+export async function discussReview(host: string, id: string, start: boolean): Promise<{ n: number; s: PlanSession } | string> {
   const r = await gwFetch(hostPath(host, "reviews/discuss"), {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id }),
-  });
-  if (!r.ok) throw new Error((await r.text().catch(() => "")).trim() || `the host answered ${r.status}`);
-  const j = await r.json();
-  void refreshPlans(host, true); // the proposal now names its discussion
-  return { agent: j.agent, sessionId: j.sessionId, name: j.name, cwd: j.cwd ?? "" };
+    body: JSON.stringify({ id, start }),
+  }).catch((e) => e as Error);
+  if (r instanceof Error) return r.message || "The discussion did not start.";
+  if (!r.ok) return (await r.text().catch(() => "")).trim() || `the host answered ${r.status}`;
+  const j = await r.json().catch(() => ({}));
+  const n = typeof j?.n === "number" ? j.n : 0;
+  return { n, s: { agent: j.agent ?? "", sessionId: j.parent ?? "", name: j.name, cwd: j.cwd ?? "" } };
 }
 
 /** The plan an ask is on, and its step. */

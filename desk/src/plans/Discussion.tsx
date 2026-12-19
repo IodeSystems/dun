@@ -1,7 +1,10 @@
 // One item's discussion (docs/asks.md "One discussion per item"): a
 // sub-agent of the session that owns the item, for this item alone, keyed
-// by it (a plan step's proposal or kept ask, or one of the person's asks:
-// store.DiscussOf). Lazy: opening the item only looks it up; nothing runs
+// by it (a plan step's proposal or kept ask, one of the person's asks, or
+// a session review: store.DiscussOf). A review's session is closed: its
+// host asks the gateway (POST /reviews/discuss), whose session for the
+// review's discussions is the sub-agent's parent, made with the first
+// message (plans.discussReview). Lazy: opening the item only looks it up; nothing runs
 // until the person writes to it or presses Discuss, and then the words go
 // to it as its first message. Found again when the item is opened again.
 // Its chat shows "Discussing with sub-agent N" above it; the parent's
@@ -13,7 +16,7 @@ import { ChatPane } from "../artifact/ChatPane";
 import { MessageBox } from "../forms/MessageBox";
 import { sessionKey } from "../hosts";
 import * as store from "../store";
-import type { PlanSession } from "./plans";
+import { discussReview, type PlanSession } from "./plans";
 import "../artifact/artifact.css";
 
 /** The discussion's own session: the owner's sub-agent n ("<session>.<n>"), held. */
@@ -23,34 +26,46 @@ export function discussionKey(host: string, s: PlanSession, n: number): string {
   return key;
 }
 
+/** Item of's discussion on its owner s (the session parent): its sub-agent n and the owner (a review's is the host's session for it), null when the owner has no discussions, or why not. */
+async function lookUp(host: string, s: PlanSession, parent: string, of: store.DiscussOf, start: boolean): Promise<{ n: number; s: PlanSession } | null | string> {
+  if ("review" in of) return discussReview(host, of.review, start);
+  const r = await store.discuss(parent, of, start);
+  return typeof r === "number" ? { n: r, s } : r;
+}
+
 export function ItemDiscussion({ host, s, parent, of, placeholder = "Ask about this item", onAgent }: { host: string; s: PlanSession; parent: string; of: store.DiscussOf; placeholder?: string; onAgent?: (key: string | undefined) => void }) {
   const [n, setN] = useState<number | null | undefined>(undefined); // undefined: looking; null: not offered
+  const [owner, setOwner] = useState(s);
   const [err, setErr] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const ofKey = JSON.stringify(of);
+  const take = (r: { n: number; s: PlanSession } | null) => {
+    if (r) setOwner(r.s);
+    setN(r ? r.n : null);
+  };
   useEffect(() => {
     let live = true;
     setN(undefined);
-    void store.discuss(parent, of, false).then((r) => {
+    void lookUp(host, s, parent, of, false).then((r) => {
       if (!live) return;
       if (typeof r === "string") setErr(r);
-      else setN(r);
+      else take(r);
     });
     return () => void (live = false);
   }, [parent, ofKey]);
-  const child = n ? discussionKey(host, s, n) : undefined;
+  const child = n ? discussionKey(host, owner, n) : undefined;
   useEffect(() => onAgent?.(child), [child]);
   const start = async (first?: string) => {
     if (busy) return;
     setBusy(true);
     setErr("");
-    const r = await store.discuss(parent, of, true);
+    const r = await lookUp(host, s, parent, of, true);
     setBusy(false);
     if (typeof r === "string") return setErr(r);
-    if (!r) return setErr("The discussion did not start.");
-    setN(r);
-    const key = discussionKey(host, s, r);
+    if (!r?.n) return setErr("The discussion did not start.");
+    take(r);
+    const key = discussionKey(host, r.s, r.n);
     if (first?.trim()) {
       const go = () => !!store.get().sessions[key] && (store.send(key, first), true); // not connected yet: it waits in its queue
       if (!go()) {

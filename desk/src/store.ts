@@ -1863,8 +1863,8 @@ function whenConnected(key: string): Promise<void> {
   });
 }
 
-/** What a discussion is of: a plan step's item (its ask's id), or one of the person's asks (Your asks' id). */
-export type DiscussOf = { step: string; ask: string } | { yours: string };
+/** What a discussion is of: a plan step's item (its ask's id), one of the person's asks (Your asks' id), or a session review (its id: its host asks the gateway, plans.discussReview). */
+export type DiscussOf = { step: string; ask: string } | { yours: string } | { review: string };
 
 /**
  * The sub-agent that discusses an item of session key (Carl 2026-12-18:
@@ -1874,6 +1874,7 @@ export type DiscussOf = { step: string; ask: string } | { yours: string };
  * no discussions, or why not.
  */
 export async function discuss(key: string, of: DiscussOf, start: boolean): Promise<number | null | string> {
+  if ("review" in of) return null; // not a session's: plans.discussReview
   const s0 = state.sessions[key];
   if (!s0) return null;
   const c = conn(s0.host, s0.agent);

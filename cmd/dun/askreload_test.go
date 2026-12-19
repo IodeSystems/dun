@@ -324,7 +324,7 @@ type askLLM struct {
 	// n is the asker's requests (an owner's, or for nodePrompt the main
 	// session's), results those that carried the call's result.
 	n, results int
-	wakes      []string // the [plan ask] messages that woke a session, each once
+	wakes      []string // the "[dun] step N (…) answered by you" messages that woke a session, each once
 }
 
 func newAskLLM(t *testing.T) *askLLM {
@@ -371,7 +371,7 @@ func newAskLLM(t *testing.T) *askLLM {
 			}
 		}
 		l.mu.Lock()
-		if n := len(req.Messages); n > 0 && req.Messages[n-1].Role == "user" && strings.Contains(string(req.Messages[n-1].Content), "[plan ask]") {
+		if n := len(req.Messages); n > 0 && req.Messages[n-1].Role == "user" && strings.Contains(string(req.Messages[n-1].Content), "[dun] step ") {
 			var c string
 			if json.Unmarshal(req.Messages[n-1].Content, &c) != nil {
 				c = string(req.Messages[n-1].Content)
@@ -426,7 +426,7 @@ func (l *askLLM) turns() int {
 	return l.n
 }
 
-// woken are the [plan ask] messages that woke a session.
+// woken are the answers' messages ("[dun] step N (…) answered by you") that woke a session.
 func (l *askLLM) woken() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()

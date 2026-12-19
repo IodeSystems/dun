@@ -281,3 +281,49 @@ func contractChanged(s, n *taskgraph.Node) bool { return contract(s) != contract
 func contractDiff(s, n *taskgraph.Node) []string {
 	return capped(planfile.LineDiff(contract(s), contract(n)))
 }
+
+// Resolution is the one shape of every item's resolution or correction as
+// its owner is told it (Carl 2026-12-19, unifying discussions; docs/asks.md
+// "One wake for every resolution"): a plan ask node or a proposal answered
+// (AnswerCommands), one of the person's asks confirmed or corrected (dund
+// yourasks.go), a session review decided (the gateway's, recorded on the
+// review: a closed session has no owner to tell). One hop, a notice:
+//
+//	[dun] <item> <event> by you
+//	<what was decided or changed>
+//	Their words: "…" · "…"
+//	<what follows for the owner>
+type Resolution struct {
+	Item  string   // `step 5 ("Which name?")`, `your ask ya3 "fix it"`, `the project review of “x”`
+	Event string   // answered, approved, rejected, confirmed, corrected, reopened, dropped
+	What  []string // what was decided or changed
+	Said  []string // the person's own words (each quoted here), told once
+	Next  []string // what follows for the owner
+	Wake  bool
+}
+
+// Notice is r as the notice its owner reads.
+func (r Resolution) Notice() Notice {
+	n := Notice{Event: strings.TrimSpace(r.Item + " " + r.Event), By: "you", Wake: r.Wake}
+	n.Body = append(n.Body, r.What...)
+	if l := SaidLine(r.Said); l != "" {
+		n.Body = append(n.Body, l)
+	}
+	n.Body = append(n.Body, r.Next...)
+	return n
+}
+
+// SaidLine is the person's own words as a resolution carries them: each
+// quoted, "" none.
+func SaidLine(words []string) string {
+	var q []string
+	for _, w := range words {
+		if w = strings.TrimSpace(w); w != "" {
+			q = append(q, fmt.Sprintf("%q", w))
+		}
+	}
+	if len(q) == 0 {
+		return ""
+	}
+	return "Their words: " + strings.Join(q, " · ")
+}

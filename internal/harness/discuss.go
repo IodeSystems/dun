@@ -63,20 +63,26 @@ func (h *Harness) Discuss(step, ask string, start bool) (DiscussResult, error) {
 	if n == nil || !discussable(n) {
 		return DiscussResult{}, fmt.Errorf("step %s holds no proposal or ask waiting on the person", step)
 	}
+	return h.startDiscussion(step, "discussion of step "+step, "discusses step "+step, discussBrief(g, n, ask))
+}
+
+// startDiscussion starts the discussion keyed key (a step, "yours:<id>",
+// "review:<hex>"), briefed with brief: one sub-agent of this session,
+// whose key is its record's from its first instant.
+func (h *Harness) startDiscussion(key, what, says, brief string) (DiscussResult, error) {
 	if !h.agentSlotFree() {
 		running, _ := h.residentAgents()
 		return DiscussResult{}, fmt.Errorf("this session runs %d sub-agents (agents.max %d) or holds its most: Discuss again when one finishes", running, h.agentsMax())
 	}
-	brief := discussBrief(g, n, ask)
-	ctx := context.WithValue(context.Background(), discussKey{}, step)
+	ctx := context.WithValue(context.Background(), discussKey{}, key)
 	var sa *subAgent
-	e := &queuedSpawn{what: "discussion of step " + step, start: func(bool) (string, error) {
+	e := &queuedSpawn{what: what, start: func(bool) (string, error) {
 		var err error
 		sa, err = h.spawnAgentFor(ctx, brief, "", "", "", "", "", "")
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("agent #%d discusses step %s", sa.num, step), nil
+		return fmt.Sprintf("agent #%d %s", sa.num, says), nil
 	}}
 	if _, queued, err := h.spawnGated(e); err != nil {
 		return DiscussResult{}, err
@@ -85,6 +91,30 @@ func (h *Harness) Discuss(step, ask string, start bool) (DiscussResult, error) {
 	}
 	return DiscussResult{Agent: sa.num, Started: true}, nil
 }
+
+// closeDiscussion dismisses the discussion keyed key without a report:
+// its owner was told by its host (a your ask), or there is none (a
+// review).
+func (h *Harness) closeDiscussion(key string) string {
+	sa := h.discussionOf(key)
+	if sa == nil {
+		return "closed: no discussion of " + key
+	}
+	sa.mu.Lock()
+	sa.discussEnd = true
+	sa.mu.Unlock()
+	sa.saveState()
+	if sa.discussEnding() {
+		gone := sa.goneCh()
+		go func() { sa.quit(); close(gone) }()
+	}
+	return fmt.Sprintf("closed: agent #%d's discussion of %s ended", sa.num, key)
+}
+
+// reportsToParent: a discussion keyed key reports to its parent when it
+// ends: a plan step's. A your ask's and a review's report to nobody (dund
+// told the session; a review has no owner).
+func reportsToParent(key string) bool { return yoursOf(key) == "" && reviewOf(key) == "" }
 
 // discussable: n waits on the person's answer: a proposal, or a kept ask
 // (blocked by you with ask:).
@@ -216,6 +246,9 @@ func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 	step, _ := sa.discussState()
 	if id := yoursOf(step); id != "" {
 		return "", errYoursDiscussion(id)
+	}
+	if id := reviewOf(step); id != "" {
+		return "", fmt.Errorf("you discuss the review %s: it has no proposal of yours to revise; say how you would word an item, and the person decides on its card", id)
 	}
 	if err := o.Check(); err != nil {
 		return "", err

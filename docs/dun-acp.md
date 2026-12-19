@@ -4473,8 +4473,9 @@ friction.ts: the harness review's report), `desk/src/debug/BugDialog.tsx`
 - **In Waiting on you** it is a proposal like any, headed "<folder>:
   Harness review of “name”, 3 items". Each item has a tick, all ticked;
   the primary on the right is **Approve**, or "Approve 2 of 3" with some
-  unticked (none ticked: disabled). Reject and Discuss on its left. It
-  has no chat until Discuss starts one. A harness review's primary is
+  unticked (none ticked: disabled). Reject and Discuss on its left (in
+  the queue its pane is its discussion, as any proposal's). A harness
+  review's primary is
   **Report to <label>** (the label from `/debug/info`), below.
 - **The answer** is POST `/plans/answer`, the one answer path: `{id,
   approve: true, items?: [1, 3]}` (no items: all) or `{id, reject: true,
@@ -4529,12 +4530,41 @@ friction.ts: the harness review's report), `desk/src/debug/BugDialog.tsx`
   | 1. <title> -> i_123`),
   per branch (`| applied on review/… | 1. <title>`) or for a rejection
   (`| rejected | <note>`).
-- **Discuss** (POST `/reviews/discuss {id}` → `{agent, sessionId, cwd,
-  name}`) starts a session of the reviewed agent in the folder, titled
-  "Discuss: harness review of <name>", told the items, the summary and
-  the transcript's path, and that it approves nothing: only the card
-  does. Asked again, it is the same session; the proposal then names it,
-  so the queue shows its chat.
+- **Discuss is the items' one discussion** (Carl 2026-12-19: "Since a
+  review is basically a proposal"; docs/asks.md "A review is a
+  proposal"; `reviewdiscuss.go`, harness `discussreview.go`). A lazy
+  sub-agent, one per review, rendered by the desk's `ItemDiscussion`
+  below the review in Waiting on you and in the ask in full. Its parent
+  is the review's **host**: a session the gateway starts on the person's
+  first message (or Discuss) in the reviewed folder, of the reviewed
+  agent (else the gateway's first agent that offers `_dun/discuss`),
+  with the review engine's bounds (`_meta.dun` exec false, outbox
+  false, the review's sandbox; `/file mode . read` answered "is read
+  only", else it is not used; `/file add <transcript> --no-index`),
+  titled "Review: <name>", never prompted itself. Its id is kept on the
+  review (`host`, `hostAgent`). The sub-agent `<host>.<n>` inherits
+  those bounds: it reads the folder and the transcript, runs nothing,
+  writes nothing, approves nothing. POST `/reviews/discuss {id, start}`
+  → `{n, started?, agent, parent, sessionId, cwd, name}` (n 0: none yet;
+  start false starts nothing; start absent is true, for a desk from
+  before 2026-12-19, which opens `sessionId`, the sub-agent's chat). The
+  gateway sends the host `_dun/discuss {review, item, start}` (item: the
+  review as the gateway has it), loading the host first when it does
+  not hold it. The person's answer ends it (`_dun/discuss {review, end:
+  true}`): dismissed with no report. A review pending from before (no
+  host; its discussion, if any, a session of its own) works the same:
+  its old session stays an ordinary one (`discuss` is read, not
+  written). Why the host and not the reviewed session: that session is
+  archived, and loading it would bring it back; the review's engine is a
+  process the gateway stops with its turn, no client of it a desk can
+  attach to. The host is what the engine was, kept, with no turn of its
+  own.
+- **The decision is recorded on the review** in the one shape of a
+  resolution (docs/asks.md "One wake for every resolution"),
+  `resolution`: `[dun] the project review of “name” approved by you`,
+  then `Items 1, 3 of 3, <what approving does>.`, or `rejected by you`,
+  `Nothing of it is submitted.` and `Their words: "<note>"`. Its owner,
+  the closed session, is told nothing.
 - **Tests**: `cmd/dun/reviewnoexec_test.go` (the whole path: a real
   dund and dun behind the gateway; the review's model tries to write by
   bash, exec and the write tool, and the folder is unchanged; without
@@ -4558,13 +4588,20 @@ friction.ts: the harness review's report), `desk/src/debug/BugDialog.tsx`
   setting logged once and nothing run; TestReviewHarnessOnlySignificant:
   only minor findings deliver nothing and are logged, one found again is
   proposed as recurring; the project apply on its branch, the project's
-  tracker, Reject, Discuss once); `archive_test.go` (the archive, the
+  tracker, Reject, the discussion: none before the person writes, one
+  host held as the engine is, found again, ended on the answer, the
+  resolution; TestReviewOldPendingKeepsWorking: a proposals.json from
+  before, listed, an old desk's Discuss, approved by number, rejected);
+  `harness/discussreview_test.go` (lazy, one per review, no exec and the
+  tree read only inherited, no revision, dismissed with no report);
+  `archive_test.go` (the archive, the
   lookup order, the log's place); `desk/src/plans/friction.test.tsx`
   (Report to <label> opens the form prefilled, Cancel sends nothing, the
   edited words are what the form's Report sends, then the answer with
   its ref; no tracker: Copy, nothing sent), `plans.test.tsx` (the ticks,
-  Approve 2 of 3, the items sent, Discuss),
-  `queue.test.tsx` (no chat until Discuss), `close/close.test.tsx`,
+  Approve 2 of 3, the items sent, Discuss opens the queue at it),
+  `queue.test.tsx` (no chat; its pane the discussion),
+  `discuss.test.tsx` (the review's discussion through its host), `close/close.test.tsx`,
   `background/background.test.tsx` (the review row opens nothing).
 
 ## Pop-out windows (as built)

@@ -30,12 +30,14 @@ package acpgw
 //     folder, which may write there.
 //
 // Each item's outcome (the report's issue; the project tracker's last line;
-// the branch) is kept on the item, and its log gets a line saying it. Discuss
-// starts a session about the review, beside the proposal: it can read and
-// talk, and approves nothing.
+// the branch) is kept on the item, and its log gets a line saying it; the
+// decision itself, in the one shape of a resolution, on the review
+// (resolution). Discuss is the review's discussion, a lazy sub-agent as
+// every item's (reviewdiscuss.go): it can read and talk, and approves
+// nothing.
 //
 //	GET  /reviews          {proposals: [...]}, newest first
-//	POST /reviews/discuss  {id} → {agent, sessionId, cwd, title}
+//	POST /reviews/discuss  {id, start?} (reviewdiscuss.go)
 
 import (
 	"bytes"
@@ -87,8 +89,18 @@ type reviewProposal struct {
 	Note       string       `json:"note,omitempty"`
 	Branch     string       `json:"branch,omitempty"`  // project items applied: the branch
 	Applier    string       `json:"applier,omitempty"` // and the session applying them
-	Discuss    string       `json:"discuss,omitempty"` // the discussion's session id
-	Answered   time.Time    `json:"answered,omitzero"`
+	// Discuss is a discussion's session id from before 2026-12-19, when a
+	// review's discussion was a session of its own: read, never written
+	// (that session stays an ordinary one). Host is the session holding
+	// the review's discussion now (reviewdiscuss.go), on HostAgent.
+	Discuss   string    `json:"discuss,omitempty"`
+	Host      string    `json:"host,omitempty"`
+	HostAgent string    `json:"hostAgent,omitempty"`
+	Answered  time.Time `json:"answered,omitzero"`
+	// Resolution is the person's decision as the one shape of a resolution
+	// (plansvc.Resolution): kept here, as the closed session has no owner
+	// to tell.
+	Resolution string `json:"resolution,omitempty"`
 }
 
 type reviewPropsFile struct {
@@ -244,7 +256,7 @@ func (s *Server) reviewAsks() []askRow {
 			continue
 		}
 		row := askRow{ID: p.ID, Session: p.ID, Kind: "approve", At: p.At.Format(time.RFC3339), Why: p.Summary,
-			planSession: planSession{Agent: p.Agent, SessionID: p.Discuss, Name: reviewKindName(p.Kind) + ": " + p.Title, Cwd: p.Cwd},
+			planSession: planSession{Agent: cmpOr(p.HostAgent, p.Agent), SessionID: p.Host, Name: reviewKindName(p.Kind) + ": " + p.Title, Cwd: p.Cwd},
 			Goal:        reviewKindName(p.Kind) + " of “" + p.Title + "”"}
 		ra := &reviewAsk{Kind: p.Kind, Of: p.Title}
 		for _, it := range p.Items {
@@ -271,7 +283,9 @@ func (s *Server) reviewAsks() []askRow {
 }
 
 // useText is what approving p's items does, in a few words.
-func (h *reviewHub) useText(p reviewProposal) string {
+func (h *reviewHub) useText(p reviewProposal) string { return reviewUse(p) }
+
+func reviewUse(p reviewProposal) string {
 	if p.Kind == reviewHarness {
 		return "you read the report, edit it if you like, and send it with Report a bug"
 	}
@@ -375,8 +389,14 @@ func (s *Server) answerReview(b reviewAnswer) (string, error) {
 	if h.ctx.Err() != nil {
 		return "", errors.New("the gateway is stopping")
 	}
+	h.wg.Add(1)
+	go func() {
+		defer h.wg.Done()
+		h.endReviewDiscussion(p)
+	}()
 	if b.Reject {
 		h.appendLog(p.Kind, p.Cwd, fmt.Sprintf("%s | %s | rejected | %s", time.Now().UTC().Format("2006-01-02"), cmpOr(p.TaskKind, "unknown"), cmpOr(p.Note, "no reason")))
+		h.resolve(p, "")
 		return fmt.Sprintf("Rejected the %s.", strings.ToLower(reviewKindName(p.Kind))), nil
 	}
 	var ns []string
@@ -393,9 +413,11 @@ func (s *Server) answerReview(b reviewAnswer) (string, error) {
 				h.appendLog(p.Kind, p.Cwd, fmt.Sprintf("%s | %s | reported | %d. %s -> %s", day, cmpOr(p.TaskKind, "unknown"), it.N, it.Title, ref))
 			}
 		}
+		h.resolve(p, "reported as "+ref)
 		h.phase("submitted", &reviewRun{Key: p.ID, Kind: p.Kind, Agent: p.Agent, SessionID: p.Session, Title: p.Title, Cwd: p.Cwd})
 		return fmt.Sprintf("Reported %s as %s.", strings.Join(ns, ", "), reported.Issue), nil
 	}
+	h.resolve(p, h.useText(p))
 	h.wg.Add(1)
 	go func() {
 		defer h.wg.Done()
@@ -601,56 +623,14 @@ func (h *reviewHub) apply(p reviewProposal, day string) {
 	s.Logf("dun-acp: review %s: applying on %s in session %s", p.ID, p.Branch, sid)
 }
 
-// ---- discussing
-
-// discussReview starts (or finds again) the discussion of proposal id: a
-// session of the reviewed agent in its folder, told the review and that it
-// approves nothing.
-func (s *Server) discussReview(ctx context.Context, id string) (planSession, error) {
-	h := s.reviews
-	p, ok := h.props.get(id)
-	if !ok || p.State != propPending {
-		return planSession{}, errNoReview
-	}
-	title := titleOfArg("Discuss: " + strings.ToLower(reviewKindName(p.Kind)) + " of " + p.Title)
-	if p.Discuss != "" {
-		return planSession{Agent: p.Agent, SessionID: p.Discuss, Name: title, Cwd: p.Cwd}, nil
-	}
-	a := s.agent(p.Agent)
-	if a == nil {
-		return planSession{}, fmt.Errorf("no agent %s", p.Agent)
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "The person wants to talk over a %s of the closed session %q (in %s) before deciding on it. Its items:\n\n", strings.ToLower(reviewKindName(p.Kind)), p.Title, p.Cwd)
-	for _, it := range p.Items {
-		fmt.Fprintf(&b, "%d. %s\n%s\n\n", it.N, it.Title, it.Body)
-	}
-	if p.Summary != "" {
-		fmt.Fprintf(&b, "The review's summary: %s\n\n", p.Summary)
-	}
-	if p.Transcript != "" {
-		fmt.Fprintf(&b, "The session's transcript: %s\n\n", p.Transcript)
-	}
-	b.WriteString("Answer the person's questions about it. You do not decide: the person approves items (by number) or rejects the review on its card in Waiting on you, and only that submits anything. Change nothing yourself. Wait for their first question.")
-	head := fmt.Sprintf("[A discussion of a session review, from dun-acp: the %s of %q.]", strings.ToLower(reviewKindName(p.Kind)), p.Title)
-	ctx, cancel := context.WithTimeout(ctx, initTimeout+10*time.Second)
-	defer cancel()
-	sid, err := a.startPrompted(ctx, p.Cwd, []json.RawMessage{instrPromptBlock("review", p.Title, "", head, b.String())}, func(sid string) {
-		_ = a.rename(sid, title)
-		a.mu.Lock()
-		if ss := a.sessions[sid]; ss != nil {
-			ss.nudged = true
-		}
-		a.mu.Unlock()
-	})
-	if err != nil {
-		return planSession{}, err
-	}
-	_, _ = h.props.update(id, func(q *reviewProposal) error { q.Discuss = sid; return nil })
-	return planSession{Agent: p.Agent, SessionID: sid, Name: title, Cwd: p.Cwd}, nil
+// resolve keeps the person's decision on p as a resolution (the one
+// shape; reviewResolution): its owner, the closed session, is told nothing.
+func (h *reviewHub) resolve(p reviewProposal, what string) {
+	text := reviewResolution(p, what)
+	_, _ = h.props.update(p.ID, func(q *reviewProposal) error { q.Resolution = text; return nil })
 }
 
-// serveReviews serves GET /reviews and POST /reviews/discuss.
+// serveReviews serves GET /reviews and POST /reviews/discuss (reviewdiscuss.go).
 func (s *Server) serveReviews(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
@@ -662,13 +642,15 @@ func (s *Server) serveReviews(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var b struct {
-			ID string `json:"id"`
+			ID    string `json:"id"`
+			Start *bool  `json:"start"`
 		}
 		if json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&b) != nil || b.ID == "" {
-			http.Error(w, "{id}", http.StatusBadRequest)
+			http.Error(w, "{id, start?}", http.StatusBadRequest)
 			return
 		}
-		ps, err := s.discussReview(r.Context(), b.ID)
+		start := b.Start == nil || *b.Start // a desk before 2026-12-19 sent {id} on Discuss
+		d, err := s.discussReview(r.Context(), b.ID, start)
 		if err != nil {
 			code := http.StatusBadGateway
 			if errors.Is(err, errNoReview) {
@@ -677,7 +659,7 @@ func (s *Server) serveReviews(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), code)
 			return
 		}
-		writeJSON(w, http.StatusOK, ps)
+		writeJSON(w, http.StatusOK, d)
 		return
 	}
 	if r.Method != http.MethodGet {

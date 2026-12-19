@@ -181,48 +181,50 @@ const maxSaid = 6
 func yoursNotice(q proto.YourAsks, was proto.YourAsk, got []proto.YourAsk) (plansvc.Notice, bool) {
 	it := got[0]
 	quote := strconv.Quote(it.Words)
-	n := plansvc.Notice{By: "you"}
+	// The one shape of a resolution (plansvc.Resolution): the item, what
+	// the person did, what changed, their words, what follows.
+	r := plansvc.Resolution{Item: "your ask " + it.ID + " " + quote}
 	said := func() {
-		var lines []string
 		fresh := q.Said
 		if was.SaidTold > 0 && was.SaidTold <= len(fresh) {
 			fresh = fresh[was.SaidTold:] // each of their words is told once
 		}
+		var words []string
 		for _, w := range fresh {
 			if w = strings.TrimSpace(w); w != "" {
-				lines = append(lines, strconv.Quote(w))
+				words = append(words, w)
 			}
 		}
-		if len(lines) > maxSaid {
-			lines = lines[len(lines)-maxSaid:]
+		if len(words) > maxSaid {
+			words = words[len(words)-maxSaid:]
 		}
 		if note := strings.TrimSpace(q.Note); note != "" && q.Op != proto.YoursDrop {
-			lines = append(lines, strconv.Quote(note))
+			words = append(words, note)
 		}
-		if len(lines) > 0 {
-			n.Body = append(n.Body, "Their words: "+strings.Join(lines, " · "))
-		}
+		r.Said = words
 	}
 	switch q.Op {
 	case proto.YoursReopen:
-		n.Event = "your ask " + it.ID + " " + quote + " reopened"
-		n.Body = []string{"Its resolution was: " + resolutionOr(it.Resolution) + ". The person wants more: work it again and record it (dunctl asks set " + it.ID + " …)."}
-		n.Wake = true
+		r.Event = "reopened"
+		r.What = []string{"Its resolution was: " + resolutionOr(it.Resolution) + "."}
+		r.Next = []string{"The person wants more: work it again and record it (dunctl asks set " + it.ID + " …)."}
+		r.Wake = true
 	case proto.YoursAccept:
-		n.Event = "your ask " + it.ID + " " + quote + " confirmed"
-		n.Body = []string{"The person accepted its resolution: " + resolutionOr(it.Resolution) + ". It is archived; nothing more is asked of you on it."}
+		r.Event = "confirmed"
+		r.What = []string{"The person accepted its resolution: " + resolutionOr(it.Resolution) + "."}
+		r.Next = []string{"It is archived; nothing more is asked of you on it."}
 		said()
 	case proto.YoursDrop:
 		if was.State == proto.YoursAnswered || was.State == proto.YoursDone {
-			return n, false
+			return plansvc.Notice{}, false
 		}
-		n.Event = "your ask " + it.ID + " " + quote + " dropped"
-		n.Body = []string{"Stop the work on it."}
+		r.Event = "dropped"
 		if note := strings.TrimSpace(q.Note); note != "" {
-			n.Body = append(n.Body, "Their words: "+note)
+			r.Said = []string{note}
 		}
+		r.Next = []string{"Stop the work on it."}
 	case proto.YoursReword, proto.YoursDoneWhen, proto.YoursApply:
-		n.Event = "your ask " + it.ID + " corrected"
+		r.Item, r.Event = "your ask "+it.ID, "corrected"
 		var what []string
 		if it.Words != was.Words {
 			what = append(what, "its words, from "+strconv.Quote(was.Words)+" to "+quote)
@@ -234,28 +236,27 @@ func yoursNotice(q proto.YourAsks, was proto.YourAsk, got []proto.YourAsk) (plan
 			what = append(what, "its resolution, from "+strconv.Quote(resolutionOr(was.Resolution))+" to "+strconv.Quote(it.Resolution))
 		}
 		if len(what) == 0 {
-			return n, false // the same as it was: nothing changed
+			return plansvc.Notice{}, false // the same as it was: nothing changed
 		}
-		n.Body = []string{"The person changed " + strings.Join(what, "; ") + "."}
+		r.What = []string{"The person changed " + strings.Join(what, "; ") + "."}
 		if was.State != it.State {
-			n.Body = append(n.Body, "It is "+it.State+" again: its new done when is not met yet.")
+			r.What = append(r.What, "It is "+it.State+" again: its new done when is not met yet.")
 		}
 		said()
-		n.Body = append(n.Body, "Work to it as it is now (dunctl asks ls).")
-		n.Wake = true
+		r.Next = []string{"Work to it as it is now (dunctl asks ls)."}
+		r.Wake = true
 	case proto.YoursSplit, proto.YoursMerge:
-		var lines []string
+		r.Item, r.Event = "your asks", q.Op+" ("+it.ID+")"
+		r.What = []string{"The person's items are now:"}
 		for _, g := range got {
-			lines = append(lines, g.ID+" "+g.Kind+" "+strconv.Quote(g.Words)+" · "+g.State)
+			r.What = append(r.What, g.ID+" "+g.Kind+" "+strconv.Quote(g.Words)+" · "+g.State)
 		}
-		n.Event = "your asks " + q.Op + " (" + it.ID + ")"
-		n.Body = append([]string{"The person's items are now:"}, lines...)
 		said()
-		n.Wake = true
+		r.Wake = true
 	default:
-		return n, false
+		return plansvc.Notice{}, false
 	}
-	return n, true
+	return r.Notice(), true
 }
 
 func resolutionOr(s string) string {

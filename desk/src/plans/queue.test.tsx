@@ -157,7 +157,7 @@ describe("the queue", () => {
 });
 
 describe("a session review's proposal", () => {
-  it("is an item with no chat (none opened, none loaded) until Discuss starts one; its head names the review", () => {
+  it("is an item with no chat (none opened, none loaded); its pane is its discussion, as any proposal's; its head names the review", async () => {
     const rv = ask("review:1", {
       session: "review:1",
       sessionId: "",
@@ -172,11 +172,14 @@ describe("a session review's proposal", () => {
     const before = Object.keys(store.get().sessions);
     view();
     expect(host.querySelector(".plHead")!.textContent).toBe("site: Project review of “Users migration”, 1 item");
-    expect(host.querySelector(".chatPane")).toBeNull();
+    expect(host.querySelector(".chatPane .log")).toBeNull();
+    expect(host.querySelector(".chatPane")!.getAttribute("aria-label")).toBe("Discussion"); // looked up (discuss.test.tsx)
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(host.querySelector(".chatStart")!.textContent).toBe("Discuss"); // the host answered: none yet
     expect(Object.keys(store.get().sessions)).toEqual(before);
     expect(host.querySelector(".plQChat")).toBeNull(); // no "open the chat"
     const acts = [...host.querySelectorAll(".plActs button")];
-    expect(acts.map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
+    expect(acts.map((b) => b.textContent)).toEqual(["Reject", "Approve"]);
   });
 });
 
