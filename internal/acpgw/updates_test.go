@@ -237,6 +237,77 @@ func TestUpdatesRoutes(t *testing.T) {
 	}
 }
 
+// A dun the person turned off on this host is not offered an update: its
+// row is out of /updates' installs and out of the badge's count, and both
+// are back when it is shown again (docs/dun-acp.md "A window per host").
+func TestUpdatesSkipHiddenDuns(t *testing.T) {
+	uh, home := t.TempDir(), t.TempDir()
+	starts := filepath.Join(t.TempDir(), "starts")
+	rel := newRelease(t)
+	m := rel.managed(t, filepath.Join(home, "agents"), home)
+	relDir := filepath.Join(uh, "rel")
+	relDun := fakeDun(t, "rel", filepath.Join(relDir, "dun")) // v0.20.0
+	_ = os.WriteFile(relDun+".to", []byte("v0.21.0"), 0o644)
+
+	g := newDetGW(t, Config{}, home, uh, relDir, m)
+	rel.publish(t, "v0.20.0", starts, nil)
+	if _, code, body := g.do(t, "POST", "/agents/install", `{"kind":"dun"}`); code != 200 {
+		t.Fatalf("install: %d %s", code, body)
+	}
+	if a := waitInstall(t, g); a.Install.State != "done" {
+		t.Fatalf("managed: %+v", a.Install)
+	}
+	g.s.Version, g.s.Release = "v0.20.0", true
+	c := &update.Checker{ManifestURL: rel.srv.URL + "/dun-manifest.json", Keys: []update.PublicKey{rel.pub}, Home: home, Fetch: &update.Fetcher{AllowHTTP: true}}
+	g.s.EnableUpdates(&Updates{Checker: c, Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Env: cleanEnv(os.Environ())})
+
+	upd := func(method, path, body string) (UpdatesAnswer, int, string) {
+		t.Helper()
+		_, code, raw := g.do(t, method, path, body)
+		var ans UpdatesAnswer
+		_ = json.Unmarshal([]byte(raw), &ans)
+		return ans, code, raw
+	}
+	rel.publish(t, "v0.21.0", starts, nil)
+	ans, code, raw := upd("POST", "/updates/check", "")
+	if code != 200 || ans.Release != "v0.21.0" || len(ans.Installs) != 2 || ans.Available != 2 {
+		t.Fatalf("check: %d %s", code, raw)
+	}
+	var relID string
+	for _, u := range ans.Installs {
+		if u.Origin == OriginRelease {
+			relID = u.ID
+		}
+	}
+	if relID == "" {
+		t.Fatalf("no release dun: %s", raw)
+	}
+
+	// Turned off: the row is not offered and the badge drops by one.
+	if err := g.s.SetHidden(context.Background(), relID, true); err != nil {
+		t.Fatalf("hide: %v", err)
+	}
+	ans, code, raw = upd("GET", "/updates", "")
+	if code != 200 || len(ans.Installs) != 1 || ans.Installs[0].ID == relID || ans.Available != 1 {
+		t.Fatalf("hidden: %d %s", code, raw)
+	}
+	if a := g.agents(t); a.Updates == nil || a.Updates.Available != 1 {
+		t.Fatalf("/agents' badge: %+v", a.Updates)
+	}
+
+	// Shown again: both are offered, and the count is back.
+	if err := g.s.SetHidden(context.Background(), relID, false); err != nil {
+		t.Fatalf("show: %v", err)
+	}
+	ans, code, raw = upd("GET", "/updates", "")
+	if code != 200 || len(ans.Installs) != 2 || ans.Available != 2 {
+		t.Fatalf("shown again: %d %s", code, raw)
+	}
+	if a := g.agents(t); a.Updates == nil || a.Updates.Available != 2 {
+		t.Fatalf("/agents' badge after: %+v", a.Updates)
+	}
+}
+
 // The update timer's step: dun update for a release dun whose Update
 // automatically is on, and only when the release is newer.
 func TestAutoUpdates(t *testing.T) {

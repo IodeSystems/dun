@@ -556,9 +556,13 @@ func (s *Server) updatesAnswer(ctx context.Context) (UpdatesAnswer, bool) {
 		return latestAcp
 	})
 	settings := loadUpdateSettings(s.Home)
+	hidden := HiddenAgents(s.Home)
 	for i, r := range rows {
 		if r.Kind != "dun" || r.Path == "" || (!r.OK() && r.Source != SourceManaged) {
 			continue
+		}
+		if hidden[r.ID] {
+			continue // turned off on this host (docs/dun-acp.md "A window per host"): not offered an update, and not counted
 		}
 		ch, latest := channels[i], latestDun
 		switch ch {
