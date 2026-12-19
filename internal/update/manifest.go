@@ -51,7 +51,7 @@ type Manifest struct {
 	Version   string              `json:"version"`
 	Published string              `json:"published"`
 	Summary   string              `json:"summary,omitempty"`
-	Channel   string              `json:"channel,omitempty"` // "unstable" in the unstable manifest (channels.go); a signed one refuses any but release
+	Channel   string              `json:"channel,omitempty"` // "unstable" (or "dev") in the unstable manifest (channels.go); a signed one refuses any but release (or "rc")
 	Commit    string              `json:"commit,omitempty"`  // the commit built (an unstable build's)
 	KeyNext   *Endorsement        `json:"key_next,omitempty"`
 	Artifacts map[string]Artifact `json:"artifacts"`
@@ -132,6 +132,26 @@ func (m *Manifest) File(name, plat string) (Artifact, File, bool) {
 	return a, f, ok
 }
 
+// checkSigned is what VerifyManifest asks of a signed manifest once its
+// signature and trusted comment hold.
+func checkSigned(m *Manifest) error {
+	if m.Product != "" && m.Product != "dun" {
+		return &VerifyError{fmt.Sprintf("the manifest is for product %q, not dun", m.Product)}
+	}
+	// An unstable build is never a release, whatever signs it (channels.go).
+	// "rc" is the beta channel's new name (CanonicalChannel), which a
+	// signed rc manifest may say once the manifests switch (step 2 of
+	// docs/decisions.md "Channels dev, rc, release"); the release channel
+	// refuses it (verifiedSigned), as it refuses an rc's version.
+	if m.Channel != "" && m.Channel != ChannelRelease && m.Channel != ChannelRC {
+		return &VerifyError{fmt.Sprintf("the manifest is for channel %q, not a release", m.Channel)}
+	}
+	if m.PublishedAt().IsZero() {
+		return &VerifyError{"manifest: no publication time"}
+	}
+	return nil
+}
+
 // VerifyManifest checks body's signature with one of keys, then parses it.
 // The signature's trusted comment must be "dun <version> manifest" (what
 // make release writes), and a "product" field, if present, must be "dun".
@@ -157,15 +177,8 @@ func VerifyManifest(body []byte, sig string, keys []PublicKey) (*Manifest, *Publ
 	if want := "dun " + m.Version + " manifest"; parsed.Trusted != want {
 		return nil, nil, &VerifyError{fmt.Sprintf("the manifest is for %q, not dun (want %q)", parsed.Trusted, want)}
 	}
-	if m.Product != "" && m.Product != "dun" {
-		return nil, nil, &VerifyError{fmt.Sprintf("the manifest is for product %q, not dun", m.Product)}
-	}
-	// An unstable build is never a release, whatever signs it (channels.go).
-	if m.Channel != "" && m.Channel != ChannelRelease {
-		return nil, nil, &VerifyError{fmt.Sprintf("the manifest is for channel %q, not a release", m.Channel)}
-	}
-	if m.PublishedAt().IsZero() {
-		return nil, nil, &VerifyError{"manifest: no publication time"}
+	if err := checkSigned(m); err != nil {
+		return nil, nil, err
 	}
 	if m.KeyNext == nil {
 		return m, nil, nil

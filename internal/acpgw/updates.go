@@ -21,7 +21,7 @@ package acpgw
 //	                            (releaseinstall.go); nothing else
 //	POST /updates/auto {"id", "on"}  a release dun's "Update automatically"
 //	POST /updates/self          dun-acp's update timer, now
-//	POST /updates/channel {"id", "channel"}  follow release, beta or unstable
+//	POST /updates/channel {"id", "channel"}  follow release, beta or unstable (rc and dev: the new names)
 //	                            from now on: "self" dun-acp (its update.json,
 //	                            then its update timer), a release dun by its
 //	                            own dun update --channel; refused where the
@@ -803,8 +803,9 @@ func (s *Server) serveUpdatesAction(w http.ResponseWriter, r *http.Request) {
 func (s *Server) setChannel(ctx context.Context, id, channel string) error {
 	g := s.updates()
 	if !update.ValidChannel(channel) {
-		return fmt.Errorf("channel %q: release, beta or unstable", channel)
+		return fmt.Errorf("channel %q: %s", channel, update.ChannelWords)
 	}
+	channel = update.CanonicalChannel(channel) // dev, rc: the new names
 	if c := map[string]*update.Checker{update.ChannelBeta: g.cfg.Beta, update.ChannelUnstable: g.cfg.Unstable}[channel]; channel != update.ChannelRelease {
 		if c == nil {
 			return fmt.Errorf("this gateway has no %s channel", channel)

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -224,7 +225,7 @@ func TestUpdateChannelPersists(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("DUN_ACP_HOME", dir)
-	if err := updateCmd(dir, []string{"--channel", "nightly"}); err == nil || !strings.Contains(err.Error(), "release, beta or unstable") {
+	if err := updateCmd(dir, []string{"--channel", "nightly"}); err == nil || !strings.Contains(err.Error(), update.ChannelWords) {
 		t.Fatalf("an unknown channel: %v", err)
 	}
 	err := updateCmd(dir, []string{"--channel", "beta", "--restart", "none"})
@@ -245,6 +246,16 @@ func TestUpdateChannelPersists(t *testing.T) {
 	_ = updateCmd(dir, []string{"--channel", "unstable", "--restart", "none"})
 	if c := update.ChannelOf(dir, version); c != update.ChannelUnstable {
 		t.Fatalf("channel %q after --channel unstable", c)
+	}
+	// The new names (docs/decisions.md "Channels dev, rc, release"): rc is
+	// beta, dev unstable, recorded in the old words.
+	_ = updateCmd(dir, []string{"--channel", "rc", "--restart", "none"})
+	if c := update.ChannelOf(dir, version); c != update.ChannelBeta {
+		t.Fatalf("channel %q after --channel rc", c)
+	}
+	_ = updateCmd(dir, []string{"--channel", "dev", "--restart", "none"})
+	if c := update.ChannelOf(dir, version); c != update.ChannelUnstable {
+		t.Fatalf("channel %q after --channel dev", c)
 	}
 
 	// A home on the old beta (the dev builds, before three channels), run
@@ -283,5 +294,46 @@ func TestUpdateFindsItsHomesUnit(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, serviceFile), []byte(`{"unit":"bad unit; rm"}`), 0o600)
 	if u := serviceUnit(dir); u != "" {
 		t.Fatalf("an invalid name is not used: %q", u)
+	}
+}
+
+// dun-acp update --check-accepts: the publish check, by this build's own
+// updater, with nothing fetched or recorded. As v0.26.0-dev.487 (the
+// updater that refused v0.26.0-rc.2.dev.N on 2026-12-18), this code takes
+// it, by name and by the manifest as published; --channel takes the new
+// names too.
+func TestUpdateCheckAccepts(t *testing.T) {
+	defer func(v string) { version = v }(version)
+	version = "v0.26.0-dev.487.g0f26ef1"
+	dir := t.TempDir()
+	next := "v0.26.0-rc.2.dev.565.g0245469"
+	_, unstableURL := channelSources()
+	base := unstableURL[:strings.LastIndex(unstableURL, "/")+1]
+	m := `{"schema":1,"version":"` + next + `","published":"2026-12-19T05:28:23Z","channel":"unstable","commit":"0245469009d08dcb5a393eaf4aab047a577c7e2d",
+	"artifacts":{"dun-acp":{"version":"` + next + `","files":{"` + update.Platform(runtime.GOOS, runtime.GOARCH) + `":{"url":"` + base + `dun-acp.tar.gz","sha256":"` + strings.Repeat("ab", 32) + `","size":1}}}}}`
+	mf := filepath.Join(t.TempDir(), "dun-unstable-manifest.json")
+	if err := os.WriteFile(mf, []byte(m), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range []string{"unstable", "dev"} {
+		if err := updateCmd(dir, []string{"--check-accepts", next, "--channel", ch}); err != nil {
+			t.Fatalf("by name on %s: %v", ch, err)
+		}
+		if err := updateCmd(dir, []string{"--check-accepts", next, "--manifest", mf, "--channel", ch}); err != nil {
+			t.Fatalf("by manifest on %s: %v", ch, err)
+		}
+	}
+	// The channel followed when none is given: this build's own (unstable).
+	if err := updateCmd(dir, []string{"--check-accepts", next}); err != nil {
+		t.Fatalf("on its own channel: %v", err)
+	}
+	if err := updateCmd(dir, []string{"--check-accepts", "v0.26.0-dev.400.gabc"}); err == nil || !strings.Contains(err.Error(), "refuses") || !strings.Contains(err.Error(), "downgrade") {
+		t.Fatalf("an older build: %v", err)
+	}
+	if err := updateCmd(dir, []string{"--check-accepts", "v0.26.0-dev.566.gabc", "--manifest", mf, "--channel", "dev"}); err == nil || !strings.Contains(err.Error(), "not v0.26.0-dev.566.gabc's") {
+		t.Fatalf("another version's manifest: %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("--check-accepts wrote to the home: %v", entries)
 	}
 }

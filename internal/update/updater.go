@@ -79,6 +79,7 @@ func normalize(s State) State {
 	if s.Channel == legacyUnstableChannel && s.Channels != channelsScheme {
 		s.Channel, s.FromOldBeta = ChannelUnstable, true
 	}
+	s.Channel = CanonicalChannel(s.Channel) // "dev" or "rc", the new names
 	if s.LegacyBetaVersion != "" {
 		if s.UnstableVersion == "" {
 			s.UnstableVersion, s.UnstablePublished = s.LegacyBetaVersion, s.LegacyBetaPublished
@@ -359,7 +360,7 @@ func (u *Updater) verifiedSigned(ctx context.Context, st *State, sf string, floo
 	if err != nil {
 		return nil, err
 	}
-	if !u.rc() && (IsRC(m.Version) || IsUnstable(m.Version)) {
+	if !u.rc() && (IsRC(m.Version) || IsUnstable(m.Version) || m.Channel == ChannelRC) {
 		return nil, &VerifyError{fmt.Sprintf("the release manifest is %s's, not a release's", m.Version)}
 	}
 	mv, _ := ParseVersion(m.Version)

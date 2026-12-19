@@ -198,7 +198,12 @@ func TestVersionKinds(t *testing.T) {
 		"v0.20.4-betamax": {}, "v0.20.4-devx.1": {}, "v0.20.4-rcx": {}, "dev": {},
 		"v0.26.0-rc.2.dev.5.g1a2b3c4": {true, false, false}, "v0.26.0-rc.2.dev.5": {true, false, false},
 		"v0.26.0-rc.2.dev": {true, false, false}, "v0.26.0-rc.2.devx.5": {false, false, true},
-		"v0.26.0-rc.x.dev.5": {false, false, true}, "v0.26.0-rc.dev.5": {false, false, true},
+		// A dev identifier anywhere is a dev build's (hasDev), whatever comes
+		// before it: the next shape of a dev version must not strand the
+		// installs that run this one (docs/decisions.md "Channels dev, rc,
+		// release", step 1).
+		"v0.26.0-rc.x.dev.5": {true, false, false}, "v0.26.0-rc.dev.5": {true, false, false},
+		"v0.27.0-alpha.1.dev.3.gabc": {true, false, false}, "v0.27.0-rc.1.1.dev.3": {true, false, false},
 	} {
 		if got := [3]bool{IsUnstable(v), IsLegacyUnstable(v), IsRC(v)}; got != want {
 			t.Errorf("%s: unstable, legacy, rc = %v, want %v", v, got, want)

@@ -47,7 +47,7 @@ import (
 const updateCmdHelp = `dun update — install the newest signed release over this dun (a release build)
 
   --check            say this version and the newest's; install nothing
-  --channel CHANNEL  follow release (the newest signed release), beta (signed release candidates) or unstable (unsigned builds of dev that passed CI) from now on, then update; with --check, only look at it
+  --channel CHANNEL  follow release (the newest signed release), rc or beta (signed release candidates) or dev or unstable (unsigned builds of dev that passed CI) from now on, then update; with --check, only look at it
   --json             one JSON object: origin, channel, current, latest, available, updated, to, path, dund, how, note, error
 
 Exit: 0 done (or nothing newer), 1 failed or refused, 2 usage, 3 not a release build (how says how it updates).
@@ -109,9 +109,10 @@ func updateCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if channel != "" && !update.ValidChannel(channel) {
-		fmt.Fprintf(stderr, "dun update: --channel %q: release, beta or unstable\n", channel)
+		fmt.Fprintf(stderr, "dun update: --channel %q: %s\n", channel, update.ChannelWords)
 		return 2
 	}
+	channel = update.CanonicalChannel(channel) // dev, rc: the new names
 	o := updOrigin()
 	res := updateResult{Origin: o.Kind, Current: buildinfo.Version}
 	out := func(code int) int {

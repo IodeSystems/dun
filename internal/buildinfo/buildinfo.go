@@ -45,9 +45,10 @@ func Detail() string {
 // manifest's location and the key.
 func IsRelease() bool { return Channel == "release" && release.Built }
 
-// IsUnstable: stamped unstable (ci.yml's build of a dev that passed CI,
-// unsigned; docs/relay.md "Channels") and built with the release tag.
-func IsUnstable() bool { return Channel == "unstable" && release.Built }
+// IsUnstable: stamped unstable, or dev (its new name, docs/decisions.md
+// "Channels dev, rc, release"): ci.yml's build of a dev that passed CI,
+// unsigned (docs/relay.md "Channels"), built with the release tag.
+func IsUnstable() bool { return (Channel == "unstable" || Channel == "dev") && release.Built }
 
 // SelfOrigin is how this binary was built.
 func SelfOrigin() update.Origin {
