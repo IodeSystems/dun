@@ -98,6 +98,8 @@ func main() {
 	}
 	// `ps --watch` on a terminal is the interactive view (internal/psview).
 	dundcli.Interactive = psview.Run
+	// `dun dund wake` starts dund as a client does (internal/tui).
+	dundcli.Start = tui.DialDund
 	// `dun dund …` is the session service (internal/dundcli), in this binary
 	// so the service and the engines it runs are always the same build.
 	if len(os.Args) > 1 && os.Args[1] == "dund" {

@@ -10955,3 +10955,61 @@ design; this is why the build is the way it is.
 - **Discuss waits.** The one-discussion-per-item machinery is keyed by a
   plan step; bending it to an item would be a second key and brief path
   inside it. It is the next increment, said so in the docs.
+
+## A gateway restart leaves dund running; its start wakes a stopped one (Carl 2026-12-18)
+
+Carl: "Upon upgrade of dun-acp/dun, interrupted sessions need a poke to
+resume -- can we not transparently auto-resume interrupted sessions?" On
+his box the gateway runs as a systemd user unit; `dun-acp update
+--restart systemd` restarts it. dund was started by the first `dun acp`
+bridge, so it was a process of the gateway's service, in its cgroup, and
+the unit's default `KillMode=control-group` stopped dund with the gateway:
+dund's own stop recorded each cut turn and killed its engines (their
+scopes kept them from systemd, not from dund). Nothing started dund again
+until the person opened a session, often past the 30-minute crash window.
+Reproduced in `TestGatewayRestartLeavesDund` (cmd/dun, opt-in
+`DUN_TEST_SYSTEMD=1`) before the fix: dund in the service's cgroup, gone
+after the restart.
+
+- **dund is not the gateway's.** A dund a client starts from inside a
+  systemd service's cgroup (`/proc/self/cgroup` ends in `.service`: the
+  gateway's bridge; not a terminal, and not INVOCATION_ID, which a tmux
+  can carry) runs in a transient scope of its own, `systemd-run --user
+  --scope` (the engines' prefix, `dund.ScopePrefix`), so the gateway's
+  restart touches neither dund nor its engines: turns run on, and the
+  desk's bridges reattach. Chosen over `KillMode=process` in the unit
+  dun-acp writes: that needs every installed unit rewritten (Carl's has no
+  such line, and a unit is the person's file), leaves the bridges as
+  strays systemd warns about, and does nothing for a dund started under
+  any other service. The scope needs no install change: the first
+  gateway start on the new dun puts the next dund in one. Without a
+  working systemd-run it starts as before. On a Mac nothing changes:
+  launchd ends a job's process group, and dund's `Setsid` already leaves
+  it, so a gateway kickstart never ended dund there (by launchd's
+  documented AbandonProcessGroup semantics; not run on a Mac here).
+- **The gateway's start wakes dund** (`dun dund wake`, run with its dun
+  agent, `acpgw.WakeDund`): dund starts at once when its last stop left
+  work — a record to deliver (a cut turn's `[automatic]` continue, a
+  question, cut sub-agents, held messages, a fallback), a transcript a
+  crash cut within the crash window, or an engine left running to adopt
+  (`dund.RecordedWork`) — and nothing starts otherwise. This is what
+  makes the first update from an old install whole: the old gateway's
+  restart still stops the old dund (it is in that cgroup), and the new
+  gateway, starting on the new dun, wakes dund at once, whose record
+  continues each cut turn with no desk open. It also covers a reboot.
+  The gateway reads no dun file: dun decides. A dun too old to know
+  `wake` is a logged line; dund then starts with the first session, as
+  before.
+- **One continue per cut turn, unchanged.** A second stop that cuts the
+  continue records `resume_quiet`; the next wake leaves a quiet note and
+  starts no turn (`TestGatewayStartResumesACutTurnWithNoDesk`). The
+  30-minute crash window is not the gate any more for a stop: a stop
+  records, and the wake runs at the gateway's start, not at the person's
+  next session. It stays for a crash (no record), which the wake now
+  counts too.
+- **Not done.** dund's own upgrade (its binary replaced, or a client of a
+  newer build) already re-execs in place and adopts its engines, so it
+  needs no start from outside; a managed dun update keeps the old file
+  and dund on it until the bridges follow (decisions "Bridges follow a
+  dun update"). A dund that dies while the gateway runs is not restarted
+  by the gateway (only at its start), and schedules alone do not wake it.

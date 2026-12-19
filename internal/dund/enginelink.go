@@ -426,6 +426,13 @@ var (
 	scopeProbe = func(args ...string) error { return exec.Command(args[0], args[1:]...).Run() }
 )
 
+// ScopePrefix is the systemd-run prefix that starts a command in a
+// transient scope of its own ("systemd-run --user --scope … --"), nil when
+// none works here. Probed once per process. The ACP bridge starts dund
+// with it from inside a service (tui.startDund), so a restart of that
+// service does not end dund.
+func ScopePrefix() []string { return scopeArgs() }
+
 // scopeArgs is the systemd-run prefix, nil when none works.
 func scopeArgs() []string {
 	scopeOnce.Do(func() {
@@ -438,7 +445,7 @@ func scopeArgs() []string {
 				return
 			}
 		}
-		log.Printf("dund: systemd-run --user --scope does not work here: engines start in dund's own cgroup, so a service restart ends them (their sessions resume from the record)")
+		log.Printf("dun: systemd-run --user --scope does not work here: engines (and a dund a service's process starts) stay in their starter's cgroup, so a restart of that service ends them (their sessions resume from the record)")
 	})
 	return scopePre
 }
