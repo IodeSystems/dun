@@ -112,8 +112,8 @@ func dunMetaOf(m sdk.Meta) (sandboxRef, profile string) {
 
 // sandboxArgs is the engine flags for a session/new's _meta.dun: --sandbox
 // <ref> for its sandbox, --profile <name> for its work-style profile
-// (internal/workstyle; fixed for the session) and --outbox=on|off for its
-// outbox (internal/outbox). A name that is no sandbox,
+// (internal/workstyle; fixed for the session), --outbox=on|off for its
+// outbox (internal/outbox) and --no-exec for exec false. A name that is no sandbox,
 // or no profile, is refused; neither given is no flags.
 func sandboxArgs(m sdk.Meta) ([]string, error) {
 	p, prof := dunMetaOf(m)
@@ -134,7 +134,23 @@ func sandboxArgs(m sdk.Meta) ([]string, error) {
 	if on, ok := dunOutboxOf(m); ok {
 		out = append(out, "--outbox="+outbox.Word(on)) // fixed for the session (harness/outbox.go)
 	}
+	if dunExecOff(m) {
+		out = append(out, "--no-exec") // no exec tool (harness Config.NoExec)
+	}
 	return out, nil
+}
+
+// dunExecOff is a request's _meta.dun.exec false: the session runs no
+// command (the gateway's session review). true or none is exec as ever.
+func dunExecOff(m sdk.Meta) bool {
+	raw, has := m["dun"]
+	if !has {
+		return false
+	}
+	var v struct {
+		Exec *bool `json:"exec"`
+	}
+	return json.Unmarshal(raw, &v) == nil && v.Exec != nil && !*v.Exec
 }
 
 // dunOutboxOf is a request's _meta.dun.outbox: the outbox on or off for

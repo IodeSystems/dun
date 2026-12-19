@@ -143,11 +143,18 @@ type Config struct {
 	// index), reports to it, and gets the child tool set instead of the root's.
 	Parent *Harness
 	// AgentID is this child's id within its parent. Zero for a root.
-	AgentID  int
-	System   string      // nil → defaultSystem
-	Exec     ExecBackend // nil → no exec tool; else adds the built-in exec tool
-	Ask      AskFunc     // nil → no ask_user tool; else adds the human-in-the-loop tool
-	Worktree *Worktree   // the session worktree
+	AgentID int
+	System  string      // nil → defaultSystem
+	Exec    ExecBackend // nil → no exec tool; else adds the built-in exec tool
+	// NoExec: the session has no exec tool whatever its backend (dun
+	// --no-exec; _meta.dun.exec false): no command runs, so neither does
+	// dunctl, nor a sub-agent, which starts through it. A /docker or a
+	// /worktree that swaps the backend leaves it off; a child inherits it.
+	// The gateway's session review runs so (it edits nothing; exec does
+	// not run in a box yet, so a read-only tree cannot bound it).
+	NoExec   bool
+	Ask      AskFunc   // nil → no ask_user tool; else adds the human-in-the-loop tool
+	Worktree *Worktree // the session worktree
 	// CommitCfg is how /worktree commit writes its message. nil = the
 	// conventional-commits default.
 	CommitCfg   *mcpserver.CommitConfig

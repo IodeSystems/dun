@@ -2,10 +2,10 @@ package dund
 
 import "testing"
 
-// --no-tools is an engine flag a client may pass; --no-rag and --no-lsp reach
+// --no-tools and --no-exec are engine flags a client may pass; --no-rag and --no-lsp reach
 // dund as --rag=false and --lsp=false.
 func TestCheckArgs_NoToolsRagLsp(t *testing.T) {
-	if err := checkArgs([]string{"--no-tools", "--rag=false", "--lsp=false"}); err != nil {
+	if err := checkArgs([]string{"--no-tools", "--no-exec", "--rag=false", "--lsp=false"}); err != nil {
 		t.Error(err)
 	}
 	if err := checkArgs([]string{"--media", "x.png"}); err == nil {

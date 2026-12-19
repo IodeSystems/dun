@@ -296,6 +296,7 @@ func main() {
 	noRag := flag.Bool("no-rag", false, "do not start the docs server (raglit) this run; same as --rag=false")
 	noLsp := flag.Bool("no-lsp", false, "do not start the code server (poly-lsp-mcp) this run; same as --lsp=false")
 	noTools := flag.Bool("no-tools", false, "a plain chat: the model gets no tools at all, and no tool server starts")
+	noExec := flag.Bool("no-exec", false, "no exec tool this session: the model runs no command (nor dunctl, nor a sub-agent); the file tools stay")
 	sandboxFlag := flag.String("sandbox", "", "the session's sandbox, one of agentkit's: open, loose, balanced, secure, paranoid (name@revision pins one: secure@v0.51), or none; kept for the session, its sub-agents at it or stricter")
 	profileFlag := flag.String("profile", "", "the session's work-style profile: vanilla (the plain agent) or task-driver (tracked steps, sub-agents doing the churn); every profile has every tool (docs/sessions.md \"Profiles\"). Also DUN_PROFILE; else config.json's profile; else vanilla. Fixed for a session. "+
 		"A sandbox's name here is read as --sandbox (deprecated: its flag before 2026-12-17)")
@@ -956,6 +957,7 @@ func main() {
 		Files:             filesConfig(absWS, *noDir),
 		NoDir:             *noDir,
 		NoTools:           *noTools,
+		NoExec:            *noExec,
 		NonInteractive:    *nonInteractive && *prog,
 		Worker:            *workerFlag && *prog,
 		TurnLimit:         *turnLimit,

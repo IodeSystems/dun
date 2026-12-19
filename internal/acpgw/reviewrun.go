@@ -16,10 +16,14 @@ package acpgw
 // It is offered no write and no terminal, and no MCP servers: not the
 // gateway's either, so no dunctl, no ask, no propose. A dun agent is also
 // started at the stricter of the secure sandbox and the host's minimum,
-// with no outbox, and told, by its own /file commands, that its working
-// tree is read only and that the transcript may be read (its allow-list:
-// docs/sessions.md "/file"); a question it would ask comes as a
-// request_permission and is refused like any.
+// with no outbox and no exec (_meta.dun.exec false: it runs no command,
+// nor dunctl, nor a sub-agent; its exec does not run in a box yet, so a
+// read-only tree could not bound it), and told, by its own /file
+// commands, that its working tree is read only and that the transcript
+// may be read (its allow-list: docs/sessions.md "/file"); a question it
+// would ask comes as a request_permission and is refused like any. A dun
+// whose /file mode does not answer that the tree is read only (one older
+// than both, 2026-12-18) is not reviewed: errNotReadOnly.
 //
 // The run ends with its one turn: the text the agent said in it is the
 // review. Then its process is stopped and waited for.
@@ -40,6 +44,10 @@ import (
 
 	"github.com/iodesystems/dun/internal/sandbox"
 )
+
+// errNotReadOnly: the dun did not say its tree is read only, so it is not
+// reviewed (it may be older than /file mode from a client and --no-exec).
+var errNotReadOnly = errors.New("this dun cannot be held read only for a review; update dun")
 
 // reviewTimeout bounds one review's run.
 var reviewTimeout = 20 * time.Minute
@@ -194,7 +202,7 @@ func (e *reviewEngine) run(ctx context.Context, prompts [][]json.RawMessage, sta
 	dun := isDunInit(a, res)
 	params := map[string]any{"cwd": e.cwd, "mcpServers": []any{}}
 	if dun {
-		params["_meta"] = map[string]any{"dun": map[string]any{"sandbox": e.sandbox, "outbox": false}}
+		params["_meta"] = map[string]any{"dun": map[string]any{"sandbox": e.sandbox, "outbox": false, "exec": false}}
 	}
 	res, err = e.call(ctx, "session/new", params)
 	if err != nil {
@@ -211,9 +219,18 @@ func (e *reviewEngine) run(ctx context.Context, prompts [][]json.RawMessage, sta
 		if e.transcript != "" {
 			pre = append(pre, "/file add "+e.transcript+" --no-index")
 		}
-		for _, t := range pre {
+		for i, t := range pre {
+			e.mu.Lock()
+			e.text.Reset()
+			e.mu.Unlock()
 			if _, err := e.call(ctx, "session/prompt", map[string]any{"sessionId": nr.SessionID, "prompt": []json.RawMessage{textBlock(t)}}); err != nil {
 				return "", fmt.Errorf("%s: %w", t, err)
+			}
+			e.mu.Lock()
+			said := e.text.String()
+			e.mu.Unlock()
+			if i == 0 && !strings.Contains(said, "is read only") {
+				return "", fmt.Errorf("%w: %s answered %q", errNotReadOnly, t, oneLine(said, 200))
 			}
 		}
 	}

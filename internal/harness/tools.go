@@ -188,7 +188,7 @@ func (h *Harness) rebuild() {
 	mcpTools := h.directTools()
 	mcpNames := toolNameSet(mcpTools)
 	dispatch := h.mCPDispatch(mcpTools, report)
-	if cfg.Exec != nil {
+	if cfg.Exec != nil && !cfg.NoExec {
 		bd := bashDef(cfg.Exec)
 		defs = append(defs, bd)
 		bd.Function.Name = "exec"
@@ -299,6 +299,9 @@ func (h *Harness) rebuild() {
 	h.mCPAnnounce(h.directDelta(mcpTools))
 }
 
+// noExecReply is a command's result in a session with no exec (NoExec).
+const noExecReply = "ERROR: this session runs no commands: it has no bash tool (started with no exec). Use read to look at files; do not try to run anything."
+
 // withNames runs bash as exec and read as file_read, and reads a read
 // or write path of "$DUN_PLAN" (the prompt's name for the plan file) as
 // the plan file's path. A direct server's tool (direct, by model name)
@@ -317,6 +320,9 @@ func withNames(inner agent.ToolDispatcher, h *Harness, direct map[string]bool) a
 				}
 				tc.Function.Name = c
 			}
+		}
+		if tc.Function.Name == toolBash && h.cfg.NoExec {
+			return llm.TextResult(noExecReply), nil
 		}
 		if tc.Function.Name == toolBash {
 			tc.Function.Arguments = bashArgs(tc.Function.Arguments)

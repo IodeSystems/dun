@@ -118,3 +118,19 @@ func TestOutboxMetaIsTheFlag(t *testing.T) {
 		}
 	}
 }
+
+// _meta.dun.exec false is the session's --no-exec (the gateway's session
+// review); true, or none, adds no flag: exec is on unless turned off.
+func TestExecMetaOffIsNoExec(t *testing.T) {
+	for raw, want := range map[string][]string{
+		`{"exec":false}`:                    {"--no-exec"},
+		`{"sandbox":"secure","exec":false}`: {"--sandbox", "secure", "--no-exec"},
+		`{"exec":true}`:                     nil,
+		`{"exec":null}`:                     nil,
+		`{}`:                                nil,
+	} {
+		if a, err := sandboxArgs(sdk.Meta{"dun": json.RawMessage(raw)}); err != nil || !slices.Equal(a, want) {
+			t.Errorf("%s: %q %v, want %q", raw, a, err, want)
+		}
+	}
+}

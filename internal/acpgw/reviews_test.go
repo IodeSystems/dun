@@ -26,6 +26,11 @@ const (
 	fakeReviewDirEnv     = "ACPGW_FAKE_REVIEW_DIR"
 	fakeReviewInsideEnv  = "ACPGW_FAKE_REVIEW_INSIDE"
 	fakeReviewOutsideEnv = "ACPGW_FAKE_REVIEW_OUTSIDE"
+	// fakeReviewDunEnv makes it a dun: "new" answers /file mode as a dun
+	// does now (the tree read only), "old" as one before 2026-12-18 did
+	// (the router's usage line). It keeps session/new's params in
+	// <kind>.new and the slash lines in <kind>.slash.
+	fakeReviewDunEnv = "ACPGW_FAKE_REVIEW_DUN"
 )
 
 // fakeReviewer is a review's engine (the fake agent started with
@@ -53,8 +58,13 @@ func fakeReviewer(kind string) {
 		_ = json.Unmarshal(in.Bytes(), &m)
 		switch m.Method {
 		case "initialize":
-			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1, "agentInfo": map[string]string{"name": "fake"}}})
+			name := "fake"
+			if os.Getenv(fakeReviewDunEnv) != "" {
+				name = "dun"
+			}
+			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1, "agentInfo": map[string]string{"name": name}}})
 		case "session/new":
+			_ = os.WriteFile(filepath.Join(dir, kind+".new"), m.Params, 0o600)
 			send(map[string]any{"id": m.ID, "result": map[string]any{"sessionId": "r1"}})
 		case "session/prompt":
 			var p struct {
@@ -66,6 +76,22 @@ func fakeReviewer(kind string) {
 			var all strings.Builder
 			for _, b := range p.Prompt {
 				all.WriteString(b.Text + "\n")
+			}
+			if line := all.String(); strings.HasPrefix(line, "/") {
+				f, _ := os.OpenFile(filepath.Join(dir, kind+".slash"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+				_, _ = f.WriteString(line)
+				_ = f.Close()
+				reply := "files: added"
+				if strings.HasPrefix(line, "/file mode") {
+					reply = "files: the workspace . is read only (decided at session scope)"
+					if os.Getenv(fakeReviewDunEnv) == "old" {
+						reply = "usage: /file [add|remove <path>]"
+					}
+				}
+				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": "r1",
+					"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": reply}}}})
+				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+				continue
 			}
 			_ = os.WriteFile(filepath.Join(dir, kind+".prompt"), []byte(all.String()), 0o600)
 			tp := ""
@@ -119,7 +145,7 @@ type reviewSetup struct {
 	starts  string // every process the fake agent started
 }
 
-func newReviewSetup(t *testing.T) *reviewSetup {
+func newReviewSetup(t *testing.T, env ...string) *reviewSetup {
 	t.Helper()
 	r := &reviewSetup{dir: t.TempDir(), cwd: t.TempDir()}
 	r.inside = filepath.Join(r.cwd, "main.go")
@@ -135,6 +161,9 @@ func newReviewSetup(t *testing.T) *reviewSetup {
 		c.Env[fakeReviewInsideEnv] = r.inside
 		c.Env[fakeReviewOutsideEnv] = r.outside
 		c.Env[fakeStartsEnv] = r.starts
+		for i := 0; i+1 < len(env); i += 2 {
+			c.Env[env[i]] = env[i+1]
+		}
 	})
 	r.s, r.hs = s, hs
 	r.d = dial(t, hs)
@@ -423,6 +452,59 @@ func (r *reviewSetup) reviewAskOf(t *testing.T, kind string) askRow {
 	}
 	t.Fatalf("no %s review in /plans: %s", kind, body)
 	return askRow{}
+}
+
+// A dun reviewer is started with no exec (_meta.dun.exec false: dun's
+// --no-exec, so no command of its can write in the folder), no outbox and
+// the review's sandbox, and its tree is made read only and the transcript
+// opened before the review's prompt. A dun that does not answer that its
+// tree is read only (one before 2026-12-18) is not reviewed: no review
+// prompt goes, nothing is proposed, and the log says why.
+func TestReviewDunRunsNoExecAndReadOnly(t *testing.T) {
+	r := newReviewSetup(t, fakeReviewDunEnv, "new")
+	sid := r.d.newSessionIn(r.cwd)
+	r.d.promptAll(sid, "hello")
+	r.closeAndReview(t, sid, map[string]string{reviewProject: "Task kind: x\n\n1. A make target\n   why"})
+	for _, kind := range reviewKinds {
+		b, _ := os.ReadFile(filepath.Join(r.dir, kind+".new"))
+		var p struct {
+			Meta struct {
+				Dun map[string]any `json:"dun"`
+			} `json:"_meta"`
+		}
+		if json.Unmarshal(b, &p) != nil || p.Meta.Dun["exec"] != false || p.Meta.Dun["outbox"] != false || p.Meta.Dun["sandbox"] == nil {
+			t.Fatalf("%s: session/new: %s", kind, b)
+		}
+		sl, _ := os.ReadFile(filepath.Join(r.dir, kind+".slash"))
+		lines := strings.Split(strings.TrimSpace(string(sl)), "\n")
+		if len(lines) != 2 || lines[0] != "/file mode . read" || !strings.HasPrefix(lines[1], "/file add ") || !strings.HasSuffix(lines[1], ".md --no-index") {
+			t.Fatalf("%s: the slash lines: %q", kind, sl)
+		}
+		if _, err := os.Stat(filepath.Join(r.dir, kind+".prompt")); err != nil {
+			t.Fatalf("%s: no review prompt: %v", kind, err)
+		}
+	}
+	r.reviewAskOf(t, reviewProject)
+
+	old := newReviewSetup(t, fakeReviewDunEnv, "old")
+	sid = old.d.newSessionIn(old.cwd)
+	old.d.promptAll(sid, "hello")
+	old.closeAndReview(t, sid, map[string]string{reviewProject: "Task kind: x\n\n1. A make target\n   why"})
+	for _, kind := range reviewKinds {
+		if _, err := os.Stat(filepath.Join(old.dir, kind+".prompt")); !os.IsNotExist(err) {
+			t.Fatalf("%s: an old dun got the review prompt", kind)
+		}
+	}
+	if l := old.s.reviewAsks(); len(l) != 0 {
+		t.Fatalf("an old dun's review proposed: %+v", l)
+	}
+	pl, _ := os.ReadFile(reviewLogPath(old.cwd))
+	hl, _ := os.ReadFile(filepath.Join(old.s.Home, "reviews", "harness.log"))
+	for name, b := range map[string][]byte{"project": pl, "harness": hl} {
+		if !strings.Contains(string(b), "| failed | "+errNotReadOnly.Error()) {
+			t.Fatalf("the %s log: %s", name, b)
+		}
+	}
 }
 
 // Each review delivers one proposal, its items the artifacts; nothing is

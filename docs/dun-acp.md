@@ -4365,18 +4365,32 @@ instructions, embedded), `review.go` (the lookups, the transcript);
   - `elicitation/create`: declined;
   - anything else (`fs/write_text_file`, `terminal/*`, an extension):
     refused.
-  Each refusal is logged; none reaches a desk. A dun agent is also
-  started at the stricter of the secure sandbox and the host's minimum,
-  with no outbox, and told by its own allow-list, before the review's
-  prompt, that its tree is read only (`/file mode . read`) and that the
-  transcript may be read (`/file add <transcript> --no-index`); a
-  question it would ask comes as a permission and is refused. (`/file
-  mode` reached the engine from an ACP client only from 2026-12-18:
-  cmd/dun's slash router passed /file add and remove alone.) What this
-  does not bound: a command dun's exec runs, which the secure sandbox
-  lets write in the tree; an exec that asks is refused like any ask.
-  Another agent's own tools are bounded only by what it asks the
-  gateway. The run is
+  Each refusal is logged; none reaches a desk. A dun agent's own tools
+  do not go through the client, so dun bounds them itself:
+  - **no exec** (`_meta.dun.exec: false`, the session's `dun --no-exec`;
+    coordinator 2026-12-18: "the review must edit nothing"): it is
+    offered no bash tool, and a call by any of its names (bash, exec,
+    shell, run, terminal) is answered that this session runs no
+    commands. So no dunctl and no sub-agent either: both start through
+    exec. Exec could not be held read only instead: it does not run in
+    an agentkit box yet (harness/sandbox.go), so the sandbox's mode for
+    the tree does not reach it;
+  - **the tree read only**: before the review's prompt it is told by its
+    own allow-list that its tree is read only (`/file mode . read`, at
+    session scope) and that the transcript may be read (`/file add
+    <transcript> --no-index`). The gateway checks the first reply says
+    "is read only"; a dun that does not (one older than 2026-12-18, when
+    cmd/dun's slash router passed only /file add and remove, and
+    `--no-exec` came) is not reviewed: the log says "failed | this dun
+    cannot be held read only for a review; update dun", and nothing is
+    proposed. A slash prompt sent before the engine's command list has
+    reached the bridge waits for it (internal/acp awaitCommands, at most
+    10 s); before 2026-12-18 it went to the model as text;
+  - the stricter of the secure sandbox and the host's minimum, and no
+    outbox.
+
+  A question it would ask comes as a permission and is refused. Another
+  agent's own tools are bounded only by what it asks the gateway. The run is
   one turn (20 minutes at most); the text the agent said in it is the
   review. Then its stdin is closed and its process stopped and waited
   for; closing the gateway stops the runs and waits for them.
@@ -4447,6 +4461,8 @@ instructions, embedded), `review.go` (the lookups, the transcript);
   With none set, approving runs no command: each approved item's outcome
   is "not filed: no tracker set (session_review.harness_tracker)", and the
   harness log has a line for it (`| approved | 1. <title> -> not filed: …`).
+  A review that failed (its engine did not start or answer, or a dun that
+  cannot be held read only) has a line too: `| failed | <why>`.
   Set, it is `{"command": [...], "dir": "..."}`, run without a shell
   in `dir` (`~` the home folder), `{title}`, `{body}` and `{body_file}`
   replaced in each argument. On Carl's box it is
@@ -4472,7 +4488,14 @@ instructions, embedded), `review.go` (the lookups, the transcript);
   the transcript's path, and that it approves nothing: only the card
   does. Asked again, it is the same session; the proposal then names it,
   so the queue shows its chat.
-- **Tests**: `internal/acpgw/reviews_test.go` (close answers before any
+- **Tests**: `cmd/dun/reviewnoexec_test.go` (the whole path: a real
+  dund and dun behind the gateway; the review's model tries to write by
+  bash, exec and the write tool, and the folder is unchanged; without
+  `exec: false` it is not); `internal/harness/noexec_test.go`
+  (`--no-exec`: no exec tool, any of its names refused, the read-only
+  tree refuses the write tool); `internal/acp` (`_meta.dun.exec` is
+  `--no-exec`; a slash prompt waits for the command list);
+  `internal/acpgw/reviews_test.go` (close answers before any
   review starts, held at its start, with no review process started;
   Background lists both; the engines' processes gone after; the engine
   reads the folder and the transcript and is refused a read outside, a

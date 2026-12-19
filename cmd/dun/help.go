@@ -28,7 +28,7 @@ var flagGroups = []struct {
 }{
 	{"start and sessions", []string{"setup", "continue", "resume", "new", "sessions", "tui", "p", "version"}},
 	{"model and provider", []string{"url", "model", "key", "tier-low", "tier-medium", "tier-high", "default-tier", "child-model", "child-provider", "child-effort", "timeout", "timeout-grace", "suggest", "no-suggest", "rephrase", "bare"}},
-	{"workspace and isolation", []string{"workspace", "no-dir", "worktree", "docker", "docker-network", "rag", "lsp", "no-tools", "plan", "conduct", "media"}},
+	{"workspace and isolation", []string{"workspace", "no-dir", "worktree", "docker", "docker-network", "rag", "lsp", "no-tools", "no-exec", "plan", "conduct", "media"}},
 	{"experimental", []string{"exp-iterm-tabcontrol"}},
 	{"advanced", []string{"engine", "listen", "persist", "disable-exit", "pick", "replay", "replay-speed", "input-delay", "max-gap"}},
 }

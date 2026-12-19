@@ -156,6 +156,7 @@ func (h *reviewHub) review(a *Agent, sid string, runs []*reviewRun) {
 			text, err := h.runOne(a, r, tp, tsize, tlines, terr)
 			if err != nil {
 				s.Logf("dun-acp: %s: %s review of %s failed: %v", a.Name, r.Kind, sid, err)
+				h.appendLog(r.Kind, r.Cwd, fmt.Sprintf("%s | unknown | failed | %s", time.Now().UTC().Format("2006-01-02"), oneLine(err.Error(), 300)))
 				return
 			}
 			h.found(a, r, text, tp)
