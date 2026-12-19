@@ -258,6 +258,21 @@ person asks agents, tracked the same way.
   pass afterwards was the alternative: cheaper, but it lags and adds a
   second reader of the person's words.
 
+**Done when** (Carl 2026-12-18: "I suppose those asks have a done when,
+right? Like, done when merged and deployed on prod"):
+
+- Every item has a done when: the condition that makes it done. A request's
+  is concrete and checkable ("merged to dev and deployed on prod"); a
+  question's is "answered" unless said otherwise. The main agent writes it
+  when it records the item, from the person's words, else from the
+  project's default (a setting); the person can edit it.
+- Done means the done when is met, with its evidence linked (the commit,
+  the CI run, the deploy check), not the agent's say-so. Until then the item
+  says how far it is: "working · merged, not yet deployed". It is the plan
+  steps' done when, one level up: a request is met when its steps' are and
+  its own check passes.
+- Accept stays the person's act after done.
+
 **Archive, and the journal** (Carl 2026-12-18: "do we have a way to
 archive them?", "I would like to be able to quickly review and search
 archived asks as well. It would be a good daily journal"):
