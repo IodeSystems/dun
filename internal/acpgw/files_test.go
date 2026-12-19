@@ -482,10 +482,19 @@ func TestTheDeskReachesWhatTheUserCan(t *testing.T) {
 	if c != 200 || out["content"] != "# reply\n" || out["readOnly"] != false {
 		t.Fatalf("read in the home: %d %v", c, out)
 	}
-	ro := filepath.Join(home, "ro.txt")
-	_ = os.WriteFile(ro, []byte("ro\n"), 0o444)
-	if c, out := call(t, hs, "GET", "/fs/file"+q(ro), nil); c != 200 || out["readOnly"] != true {
-		t.Fatalf("a file the user may not write: %d %v", c, out)
+	// A 0o444 file is read-only only for the user who is not root: the
+	// gateway answers readOnly from unix.Access(W_OK), which root passes
+	// whatever the mode says — it reports the truth about a root host, and
+	// it is right to. So the premise "a file the user may not write" cannot
+	// hold under root, and only this assertion steps aside.
+	if os.Geteuid() == 0 {
+		t.Log("root writes anywhere: the read-only assertion needs an ordinary user")
+	} else {
+		ro := filepath.Join(home, "ro.txt")
+		_ = os.WriteFile(ro, []byte("ro\n"), 0o444)
+		if c, out := call(t, hs, "GET", "/fs/file"+q(ro), nil); c != 200 || out["readOnly"] != true {
+			t.Fatalf("a file the user may not write: %d %v", c, out)
+		}
 	}
 	if c, out := call(t, hs, "GET", "/fs/file"+q(filepath.Join(root, "a.txt")), nil); c != 200 || out["readOnly"] != false {
 		t.Fatalf("read in a root: %d %v", c, out)
