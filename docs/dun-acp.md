@@ -3882,7 +3882,12 @@ gateway's (The side bar's data, below).
   place. The icons, by `activity`: amber ! waiting on you, an amber arc
   working (it turns; still with reduced motion), a part-drawn ring on
   a plan, a clock scheduled, a green check done, a plain ring your turn,
-  a red × stopped; a red ring while it reconnects. Done and your-turn
+  a red × stopped; a red ring while it reconnects. Inside it, a dot
+  while its sub-agents (any depth) work or wait: amber pulsing while
+  they work, blue while one waits on you, pulsing blue when others still
+  work; it takes the place of the icon's own mark, but for !, which
+  stays (decisions.md "The plan sheet shows its sub-agents; the side
+  bar's dot says they work"). Done and your-turn
   names are quieter; the current one's row is the selection colour; a
   pinned one that no longer runs is dimmed. The side bar's setting
   (`nav/snippet.ts`) still says whether the line shows: **Always** (now

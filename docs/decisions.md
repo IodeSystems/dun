@@ -10904,3 +10904,16 @@ working agents cause blue pulse)".
   dund's row, as Background reads it (GET /background, the sub-agent rows
   listed while busy or asking), with the rows of what that sub-agent
   started. No read of its own but one as the sheet opens.
+- **The side bar's status icon has a dot while sub-agents work.** A main
+  session that only waits on its sub-agents read as idle (a plain ring).
+  While any sub-agent under it, at any depth (a row's parent, and the id
+  `<parent>.<n>` itself, as an idle one in the middle is not listed),
+  works or waits, a dot sits inside its icon, the spinner's or the
+  ring's: amber pulsing while they work, blue while one waits on the
+  person, pulsing blue when others still work; none when nothing under it
+  does. It takes the place of the icon's own mark (the clock, the check,
+  the ×), but not of !: the session's own question is the person's first.
+  The pulse stops under reduced motion. The blue is `--ask`, the desk's
+  one blue (the projects' branch): the palette had no blue for waiting
+  (`--wait` is amber). Same data as the sheet; the window bar does not
+  show it (it does not draw the status icon with the dot).
