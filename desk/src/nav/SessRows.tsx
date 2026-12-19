@@ -13,6 +13,7 @@ import { CloseSession } from "../close/CloseAsk";
 import { ChoiceList } from "../forms/ChoiceList";
 import type { Activity } from "../recent";
 import { loopTip } from "../session";
+import { useWork, type Work } from "../background/subwork";
 import * as store from "../store";
 import { costShort, sessionTip, whenText, type NavSession } from "./model";
 import { showsSnippet, useSnippetMode } from "./snippet";
@@ -226,7 +227,9 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree }: { n: NavSess
   const open = u.swiped === n.key;
   const offset = dx !== null ? rowOffset(dx, open) : open ? -ACTION_W : 0;
   const word = n.status === "disconnected" ? "reconnecting" : activityWords[n.activity].toLowerCase();
-  const tip = sessionTip(n, word) + (n.cost?.estimate ? " (estimated)" : "") + (n.s.loop ? " · " + loopTip(n.s.loop) : "");
+  const sub = useWork(n.s.host, n.s.id);
+  const subWord = sub.asking ? "a sub-agent waits on you" : sub.busy ? "sub-agents working" : "";
+  const tip = sessionTip(n, word) + (subWord ? " · " + subWord : "") + (n.cost?.estimate ? " (estimated)" : "") + (n.s.loop ? " · " + loopTip(n.s.loop) : "");
   const asking = ask?.key === n.key ? ask : null;
   const quiet = n.activity === "done" || n.activity === "your-turn";
   const li = useRef<HTMLLIElement>(null);
@@ -258,7 +261,7 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree }: { n: NavSess
           title={tip}
           {...menuProps(n.key)}
         >
-          <StatusIcon activity={n.activity} bad={n.status === "disconnected"} />
+          <StatusIcon activity={n.activity} bad={n.status === "disconnected"} sub={sub} />
           <span className="navName">
             <span className="navLabel">
               <span className="navFolder">{n.folder}</span>
@@ -386,6 +389,21 @@ function RowAsk({ n, kind }: { n: NavSession; kind: AskKind }) {
   );
 }
 
+/** The sub-agents' dot's circle (SubDot; inside StatusIcon): amber while one works, blue while one waits on the person, pulsing while any works. */
+function subCircle(w: Work) {
+  return <circle className={"navSubDot" + (w.asking ? " ask" : "") + (w.busy ? " pulse" : "")} cx="8" cy="8" r="2.6" stroke="none" />;
+}
+
+/** The sub-agents' dot on its own (the plan sheet's steps); nothing when none works or waits. */
+export function SubDot({ w }: { w: Work }) {
+  if (!w.busy && !w.asking) return null;
+  return (
+    <svg className="navSubSolo" viewBox="0 0 16 16" aria-hidden>
+      {subCircle(w)}
+    </svg>
+  );
+}
+
 /**
  * A session's status, as an icon in the chevron's column (Carl's legend,
  * docs/mockups/sidebar.html): amber ! waiting on you, an amber arc working
@@ -393,25 +411,36 @@ function RowAsk({ n, kind }: { n: NavSession; kind: AskKind }) {
  * check done, a plain ring your turn, a red × stopped; bad: a red ring while
  * it reconnects. Its word is in the row's label, so the icon is hidden from
  * screen readers.
+ *
+ * sub: its sub-agents' work, at any depth (background/subwork.ts; Carl
+ * 2026-12-18: "inside that spinner, we could have a pulsing dot to show
+ * that subagents are working -- when the subagents are stuck on a prompt,
+ * dot turns blue (other working agents cause blue pulse)"). While one
+ * works or waits a dot sits inside the icon, in the place of its own mark
+ * (the clock's hands, the check, the ×): amber pulsing while they work,
+ * blue while one waits on the person, pulsing blue when others still work.
+ * The session's own question (!) keeps its mark: it is the person's first.
  */
-export function StatusIcon({ activity, bad }: { activity: Activity; bad?: boolean }) {
+export function StatusIcon({ activity, bad, sub }: { activity: Activity; bad?: boolean; sub?: Work }) {
   const p = { className: "navSt " + (bad ? "bad" : activity), viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
-  if (bad) return <svg {...p}><circle cx="8" cy="8" r="6" /></svg>;
+  const dot = sub && (sub.busy || sub.asking) && activity !== "waiting" ? subCircle(sub) : null;
+  const ring = <circle cx="8" cy="8" r="6" />;
+  if (bad) return <svg {...p}>{ring}{dot}</svg>;
   switch (activity) {
     case "waiting":
-      return <svg {...p}><circle cx="8" cy="8" r="6" /><path d="M8 4.8v3.6M8 10.9v.3" /></svg>;
+      return <svg {...p}>{ring}<path d="M8 4.8v3.6M8 10.9v.3" /></svg>;
     case "working":
-      return <svg {...p}><path d="M8 2a6 6 0 1 1-6 6" /></svg>;
+      return <svg {...p}><path d="M8 2a6 6 0 1 1-6 6" />{dot}</svg>;
     case "plan-working":
-      return <svg {...p}><circle cx="8" cy="8" r="6" opacity=".35" /><path d="M8 2a6 6 0 0 1 5.2 9" /></svg>;
+      return <svg {...p}><circle cx="8" cy="8" r="6" opacity=".35" /><path d="M8 2a6 6 0 0 1 5.2 9" />{dot}</svg>;
     case "scheduled":
-      return <svg {...p}><circle cx="8" cy="8" r="6" /><path d="M8 4.8V8l2.2 1.4" /></svg>;
+      return <svg {...p}>{ring}{dot ?? <path d="M8 4.8V8l2.2 1.4" />}</svg>;
     case "done":
-      return <svg {...p}><circle cx="8" cy="8" r="6" /><path d="M5.3 8.2l1.8 1.8 3.6-3.8" /></svg>;
+      return <svg {...p}>{ring}{dot ?? <path d="M5.3 8.2l1.8 1.8 3.6-3.8" />}</svg>;
     case "stopped":
-      return <svg {...p}><circle cx="8" cy="8" r="6" /><path d="M6 6l4 4M10 6l-4 4" /></svg>;
+      return <svg {...p}>{ring}{dot ?? <path d="M6 6l4 4M10 6l-4 4" />}</svg>;
     default:
-      return <svg {...p}><circle cx="8" cy="8" r="6" /></svg>;
+      return <svg {...p}>{ring}{dot}</svg>;
   }
 }
 

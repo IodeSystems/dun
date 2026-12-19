@@ -10872,3 +10872,48 @@ note there describes what was built.
   `{id, status}`, so a client that reads the result as JSON still can.
   dunctl's answer adds the "Added as step N" line.
 
+
+## The plan sheet shows its sub-agents; the side bar's dot says they work (Carl 2026-12-18)
+
+Carl: "the composer plan button has a bad sheet that gets chopped off --
+and since all subagents are implemented via plan nodes, fixing the plan
+sheet (and show the working agents, and be able to click on the plan
+items to nav to the agent window would be fantastic), in the sidebar, we
+have a spinner that says that the main agent is working, inside that
+spinner, we could have a pulsing dot to show that subagents are working
+-- when the subagents are stuck on a prompt, dot turns blue (other
+working agents cause blue pulse)".
+
+- **A composer panel fits in what shows of its tile.** It opened upward
+  from its icon with a height bound by the viewport alone, while the tile
+  clips what is outside it: in a short tile the plan sheet lost its head
+  and first steps, with nothing to scroll to them. On opening (and on a
+  resize) a panel measures its room, from its bottom to the top of the
+  screen cut by every parent that clips, less a gap, and the width that
+  shows; CSS bounds it by them (`--room`, `--roomw`), it scrolls inside,
+  and it moves inside the tile's sides (Composer.tsx popRoom). The phone's
+  sheet is the same panel, edge to edge.
+- **A step a sub-agent owns says so, and is its window's link.** dun acp
+  names the owner in the entry's `_meta.dun` (`child`, and the node's own
+  `title`; an older dun acp's text "(child N: …)" is read too). The sheet
+  shows the title, then "sub-agent N", and "working" or "waiting on you"
+  with the dot below; a click opens the sub-agent's own session
+  `<parent>.<N>` through store.openAgent, the window Background and its
+  parent's link open. A step no sub-agent owns is not a link. The state
+  is not the text's (the engine's agents event knows no asking): it is
+  dund's row, as Background reads it (GET /background, the sub-agent rows
+  listed while busy or asking), with the rows of what that sub-agent
+  started. No read of its own but one as the sheet opens.
+- **The side bar's status icon has a dot while sub-agents work.** A main
+  session that only waits on its sub-agents read as idle (a plain ring).
+  While any sub-agent under it, at any depth (a row's parent, and the id
+  `<parent>.<n>` itself, as an idle one in the middle is not listed),
+  works or waits, a dot sits inside its icon, the spinner's or the
+  ring's: amber pulsing while they work, blue while one waits on the
+  person, pulsing blue when others still work; none when nothing under it
+  does. It takes the place of the icon's own mark (the clock, the check,
+  the ×), but not of !: the session's own question is the person's first.
+  The pulse stops under reduced motion. The blue is `--ask`, the desk's
+  one blue (the projects' branch): the palette had no blue for waiting
+  (`--wait` is amber). Same data as the sheet; the window bar does not
+  show it (it does not draw the status icon with the dot).

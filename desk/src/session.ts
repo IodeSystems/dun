@@ -75,6 +75,8 @@ export interface PlanEntry {
   content: string;
   status: string; // pending, in_progress, completed
   priority?: string;
+  /** dun's: a step a sub-agent owns names it, "child N", and the step's own title (internal/acp convert.go entryMeta). */
+  _meta?: { dun?: { child?: number; title?: string } };
 }
 
 export interface Mode {

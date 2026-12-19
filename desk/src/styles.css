@@ -51,6 +51,7 @@
   --accent: #c49148;  /* links, focus rings, the focused tab's mark (dimmed amber) */
   --primary: #9c6824; /* the primary button (dimmed amber) */
   --wait: #dca95e;
+  --ask: #9cc4ff; /* a sub-agent waits on you (nav.css .navSubDot): the desk's blue (projects.css .projBranch) */
   --ok: #9cb886;
   --bad: #d98a7a;
   /* The cool chrome washes (user bubble, toast, composer, palette, queue):
@@ -510,13 +511,14 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .cUsage.warn .cUsagePct { color: var(--wait); }
 .cUsage.full .cUsagePct { color: var(--bad); }
 /* The icons' menus and panels open above their icon (right: from its
-   right edge; center: the jobs, over the middle). */
+   right edge; center: the jobs, over the middle). A panel's --room and
+   --roomw are what shows of its tile above it (Composer.tsx popRoom). */
 .tmenu.cPopMenu { border: 0; background: var(--panel); width: max-content; min-width: 240px; max-width: min(440px, 92vw); max-height: min(60vh, 480px); overflow-y: auto; box-shadow: 0 8px 28px rgba(0, 0, 0, .55); }
 .tmenu.cPopMenu.cRight { left: auto; right: 0; }
 .cPopMenu button { width: 100%; min-width: 0; }
 .cPopMenu button:focus-visible, .cPopMenu button:focus { background: var(--select); outline: 0; }
 .cMoreHint { margin-left: auto; padding-left: var(--sp-3); color: var(--faint); min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cPop { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; width: 320px; max-width: min(92vw, 420px); max-height: min(60vh, 480px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 14px; background: var(--panel); border-radius: var(--r-3); box-shadow: 0 8px 28px rgba(0, 0, 0, .55); font-size: var(--fs-sm); outline: 0; }
+.cPop { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; width: 320px; max-width: min(92vw, 420px, var(--roomw, 100vw)); max-height: min(60vh, 480px, var(--room, 100vh)); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 14px; background: var(--panel); border-radius: var(--r-3); box-shadow: 0 8px 28px rgba(0, 0, 0, .55); font-size: var(--fs-sm); outline: 0; }
 .cPop.cRight { left: auto; right: 0; }
 .cPop.cMid { left: 50%; transform: translateX(-50%); width: 400px; }
 .cPopHead { color: var(--muted); }
@@ -548,6 +550,12 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .cPlan li.pending { color: var(--muted); }
 .cPlan li.completed { color: var(--faint); }
 .cPlanMark { flex: none; width: 1em; text-align: center; }
+/* A step a sub-agent owns: a link to its window, who and how under it. */
+.cPlanGo { display: flex; gap: 6px; width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-1); }
+.cPlanGo:hover, .cPlanGo:focus-visible { background: var(--hover); outline: 0; }
+.cPlanText { display: flex; flex-direction: column; min-width: 0; }
+.cPlanWho { font-size: var(--fs-xs); color: var(--faint); }
+.cPlanWho.ask { color: var(--ask); }
 .cJobList li { display: flex; flex-direction: column; gap: 1px; }
 .cJobList li:not(.running) { color: var(--faint); }
 .cJobList li.failed .cJobMark { color: var(--bad); }
