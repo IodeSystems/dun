@@ -113,22 +113,12 @@ func reviewKindName(kind string) string {
 }
 
 // start reviews session sid of a (named title, in cwd) in the background.
-// It returns at once.
+// It returns at once, its runs listed (Background shows them from the
+// close's answer on) and nothing started.
 func (h *reviewHub) start(a *Agent, sid, title, cwd string) {
 	if h.ctx.Err() != nil {
 		return
 	}
-	h.wg.Add(1)
-	go func() {
-		defer h.wg.Done()
-		h.review(a, sid, title, cwd)
-	}()
-}
-
-// review runs the reviews of one closed session, the harness's and the
-// project's at once.
-func (h *reviewHub) review(a *Agent, sid, title, cwd string) {
-	s := h.s
 	runs := []*reviewRun{}
 	for _, k := range reviewKinds {
 		r := &reviewRun{Key: "review:" + a.Name + ":" + sid + ":" + k, Kind: k, Agent: a.Name, SessionID: sid, Title: title, Cwd: cwd, Started: time.Now()}
@@ -137,6 +127,17 @@ func (h *reviewHub) review(a *Agent, sid, title, cwd string) {
 		h.mu.Unlock()
 		runs = append(runs, r)
 	}
+	h.wg.Add(1)
+	go func() {
+		defer h.wg.Done()
+		h.review(a, sid, runs)
+	}()
+}
+
+// review runs the reviews of one closed session, the harness's and the
+// project's at once.
+func (h *reviewHub) review(a *Agent, sid string, runs []*reviewRun) {
+	s := h.s
 	for _, r := range runs {
 		h.phase("start", r)
 	}

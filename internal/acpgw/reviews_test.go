@@ -170,6 +170,10 @@ func TestReviewCloseIsInstant(t *testing.T) {
 	before := r.startCount()
 
 	hold := make(chan struct{})
+	var release sync.Once
+	// A failure before the release must not leave Close waiting on a held
+	// review (this cleanup runs before the server's).
+	t.Cleanup(func() { release.Do(func() { close(hold) }) })
 	var mu sync.Mutex
 	var pids []int
 	r.s.reviews.hook = func(phase string, run reviewRun) {
@@ -200,7 +204,7 @@ func TestReviewCloseIsInstant(t *testing.T) {
 	if !kinds["Harness review"] || !kinds["Project review"] {
 		t.Fatalf("Background does not list the review: %+v", bg.Items)
 	}
-	close(hold)
+	release.Do(func() { close(hold) })
 	testwait.Until(t, "the reviews to end", 20*time.Second, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
