@@ -119,6 +119,23 @@ describe("the log", () => {
     expect(jump()).toBeNull();
   });
 
+  it("sending while scrolled up goes back to the newest (aw4 i_1ma5cn4z63c0g8zeccvr6x)", async () => {
+    scrollTo(-600);
+    expect(jump()).toBeTruthy();
+    const to = vi.fn();
+    log().scrollTo = to as any;
+    const box = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "next question");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      box.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(to).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
+    expect(jump()).toBeNull();
+  });
+
   it("loads an older page at the top, and the next one while the top stays in view", async () => {
     topInView();
     await act(async () => {});
