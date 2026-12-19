@@ -10930,6 +10930,14 @@ Carl's words are quoted in docs/dun-acp.md "The session review", under "Being re
 
 Why split them: one review mixed the two. In the review of "Visible tasks", it offered an AGENTS.md workaround for a dun bug (`dunctl plan show` and `$DUN_PLAN` disagree, i_1ma631mh), when the fix belongs in dun.
 
+**As built (2026-12-18).** docs/dun-acp.md "The session review" has it.
+
+- **The review's engine is the gateway's own client of the agent, not a session.** No desk attaches, so nothing it asks can reach the person: the gateway answers every request itself. Reads are served by the client's `fs/read_text_file`, bounded to the folder and the transcript; a permission gets its reject option, a form is declined, and anything else is refused. It gets no MCP servers, so it has no way to ask, propose or file. This works the same for any ACP agent.
+- **dun is bounded by its own machinery as well.** A dun agent starts at the secure sandbox (or the host's stricter minimum) with no outbox. Its own allow-list (`/file`) makes its tree read only and opens the transcript. Its file tools read on their own, not through the client, which is why this is needed. Another agent's own tools are bounded only by what it asks permission for, and every such ask is refused.
+- **The approval is a structured answer on the one answer path.** It is `/plans/answer` with item numbers. The review's text is data and never an answer. Filing runs only after that answer, by a command template from config.json. The template is a setting, not code, so Carl's box files in aw4 and anyone else's in dun's GitHub issues.
+- **Project items are applied by a session the person can see**, on a branch of its own, after approval. Only the review itself is hidden.
+- **The window path was removed** once the background path's tests held, rather than kept behind a setting. A setting would keep a second review path to maintain, with nothing left that needs it.
+
 ## Your asks are dund's record, moved by the agent, closed by the person (Carl 2026-12-18)
 
 docs/asks.md "Your questions and requests: the other direction" is the

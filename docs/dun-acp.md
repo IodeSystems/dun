@@ -4024,7 +4024,9 @@ waiting for user, plan finished, working on plan (subagents active),
 archived, and deleted - when we close a session, we should be able to
 cite the reason quickly." His choices: the review runs when the person
 asks for it on close, its proposals land in a review session, and the
-review uses the same agent as the reviewed session. Code:
+review uses the same agent as the reviewed session (the review session
+was replaced on 2026-12-18 by two background reviews: The session
+review, below). Code:
 `internal/acpgw/archive.go`, `internal/acpgw/review.go`;
 `desk/src/close/` (`close.ts`, `CloseAsk.tsx`), `forms/ChoiceList.tsx`,
 `store.ts` (`closeSession`, `deleteSession`). The design is the
@@ -4063,7 +4065,8 @@ them (the grouping is its own change); the gateway gives what it needs:
     it and then picks a reason, that choice is remembered for that reason
     (localStorage `dun-acp.closeReview`) and is its default from then on.
 - **What it does.** The desk asks the gateway
-  `_dunacp/session/archive {sessionId, reason, note?, review, title, cwd}`.
+  `_dunacp/session/archive {sessionId, reason, note?, review, title, cwd}`
+  → `{archived, reviewing?, reviewError?}`.
   The gateway:
   - keeps `{reason, note, at}` in `<home>/archive.json`, beside
     titles.json and loops.json;
@@ -4311,102 +4314,168 @@ control, `childhost.go`); `desk/src/tiles/StopAsk.tsx`.
 
 ### The session review
 
-**Being replaced (Carl 2026-12-18), not built yet.** Carl: "it delays the
-closing of the session, and it creates a window that takes a while to
-setup and outputs the review directly in the desk system -- we should give
-it access to the review target session's folder, and deny any other
-ask/access request"; "how do I submit those reviews?"; "it's to be
-expected that these are both project and dun reviews -- that's their
-purpose, perhaps we split up the review -- one is reviewing the harness
-friction (dun mcp tools), the other is the project and harness
-configuration friction". The new shape:
+Carl (2026-12-18), on the review as it was (a session window started on
+close): "it delays the closing of the session, and it creates a window
+that takes a while to setup and outputs the review directly in the desk
+system -- we should give it access to the review target session's
+folder, and deny any other ask/access request"; "how do I submit those
+reviews?"; "it's to be expected that these are both project and dun
+reviews -- that's their purpose, perhaps we split up the review -- one is
+reviewing the harness friction (dun mcp tools), the other is the project
+and harness configuration friction". Two reviews he shared mixed the two:
+one proposed an AGENTS.md workaround for a dun bug (`dunctl plan show`
+and `$DUN_PLAN` disagree), the other found `dunctl rename` friction among
+project items. decisions.md "Session reviews: instant close, two
+background reviews, approve to submit".
 
-- Close is instant: the session is archived at once; the reviews start
-  after, in the background (a non-interactive engine, no chat, no window),
-  listed in Background while they run.
-- Each review reads the closed session's folder and its transcript, and
-  nothing else; any ask, permission or access request is denied, never
-  shown to the person. It edits nothing.
-- Two reviews per close:
-  - **harness review**: friction in dun itself (its tools and MCP tools,
-    dunctl, prompts, the plan and ask machinery). Instructions are dun's
-    own; approved items are filed in dun's tracker (aw4, project dun),
-    described as dun problems without the project's details; its log is
-    dun's, so recurring harness friction shows across projects.
-  - **project review**: friction in the project and its configuration for
-    dun (code, helper scripts, AGENTS.md/CLAUDE.md, `.dun`). Instructions
-    are the project's (`.dun/session-review.md`, as below) else the
-    default; approved items are applied on a `review/<name>` branch, or
-    filed in the project's own tracker when the project names one; its log
-    is `.dun/reviews.log`.
-- Each delivers one proposal to Waiting on you (its numbered items as the
-  artifact), or nothing when it finds nothing. Approving all or some is the
-  submit; nothing is filed or applied before. The outcome (issue ids, the
-  branch) links back to the item.
+**As built.** Code: `internal/acpgw/reviews.go` (the runs, the kinds,
+the logs), `reviewrun.go` (the engine), `reviewprops.go` (the proposal,
+the answer, the submission), `review_harness.md` (the harness review's
+instructions, embedded), `review.go` (the lookups, the transcript);
+`desk/src/plans/` (AskCard, AskAnswerBar, ProposalDoc, QueueView),
+`desk/src/background/`.
 
-The description below is the current build.
+- **Close is instant.** With Review ticked, `_dunacp/session/archive`
+  archives the session and answers `{archived, reviewing: true}` at once;
+  the reviews start after, on their own goroutine. The desk says "Closed
+  “name” · Done. Reviewing it in the background." No session, no window,
+  nothing in the desk's chats.
+- **Two reviews per close**, each its own engine, at once:
+  - **harness**: friction in dun itself (its tools and MCP tools,
+    dunctl, its prompts, the plan and ask machinery). Its instructions are
+    dun's own (`review_harness.md`); its log is dun's,
+    `<home>/reviews/harness.log` (the gateway's home), so friction that
+    recurs across projects shows. It is told to describe dun problems
+    without the project's names, paths and code; the gateway also takes
+    the project's folder, its checkout's top and name (as a word, but
+    "dun") and the home folder out of its text ("<project>", "~").
+  - **project**: friction in the project and its configuration for dun.
+    Its instructions are the project's (below) else the default, which
+    says a dun bug is not the project's to work around; its log is the
+    project's `.dun/reviews.log`.
+- **The engine** (`reviewEngine`): a process of the reviewed session's
+  agent the gateway starts for the review, with `DUN_ACP_REVIEW=<kind>`
+  in its environment, in the session's folder, and of which the gateway
+  is the only client. It is offered `fs.readTextFile` only (no write, no
+  terminal) and no MCP servers (not the gateway's: no dunctl, no ask, no
+  propose). The gateway answers every request itself:
+  - `fs/read_text_file`: a path in the folder, or the transcript itself
+    (symlinks resolved); anything else is refused;
+  - `session/request_permission`: its reject option (else cancelled);
+  - `elicitation/create`: declined;
+  - anything else (`fs/write_text_file`, `terminal/*`, an extension):
+    refused.
+  Each refusal is logged; none reaches a desk. A dun agent is also
+  started at the stricter of the secure sandbox and the host's minimum,
+  with no outbox, and told by its own allow-list, before the review's
+  prompt, that its tree is read only (`/file mode . read`) and that the
+  transcript may be read (`/file add <transcript> --no-index`); a
+  question it would ask comes as a permission and is refused. The run is
+  one turn (20 minutes at most); the text the agent said in it is the
+  review. Then its stdin is closed and its process stopped and waited
+  for; closing the gateway stops the runs and waits for them.
+- **Background** lists each run while it runs: kind `review`, "Harness
+  review: <name>" or "Project review: <name>", under Agents. Its row
+  opens nothing and has no owner link: opening the session would
+  unarchive it.
+- **Its prompt** is two blocks: the instructions (marked `dunacp/
+  instructions`, kind `review`), then the contract, then the handoff: the
+  closed session's name, agent, id and folder; the path, size and line
+  count of the compact transcript the gateway writes to
+  `<home>/reviews/<agent>/<id>.md` (the person's and the agent's messages
+  and the tool calls, without thoughts or tool output; never pasted into
+  the prompt); and its log's last 50 lines, or that it is the first.
+- **The contract**, after either kind's instructions: the review only
+  reads and asks no one; it answers with a line `Task kind: …`, then its
+  proposals as a numbered list (a one-line title, then a few lines of
+  what to change and why), or "No items.".
+- **The project's instructions**: the lookup is the subprojects'
+  (`nearestText` in `projectsrun.go`): from the session's folder up, the
+  nearest folder that has them wins, and within a folder
+  `.dun/session-review.md` comes before a `## Session review` section in
+  AGENTS.md, then CLAUDE.md. An empty file does not count. The project's
+  log is the nearest `.dun/reviews.log` up from the folder, else at the
+  top of the git checkout, else in the folder.
+- **The default project review**, as the agent reads it:
 
-When Close… is ticked for review, the gateway starts a new session with
-the same agent in the same folder (`startReview`, through the same
-`startPrompted` a new subproject uses):
-
-- It is titled **"Review: <closed session's name>"** and marked as a
-  review of the closed session's id: archive.json's `reviews`,
-  `/sessions` rows' `reviewOf`, and `_dunacp/session_mark` in its log, sent
-  again after a session/load. Being titled, it is never nudged for a name.
-  The closed session's archive records the review's id (`review`).
-- The desk holds it and attaches it, without opening a window: nothing
-  opens on its own. It is a normal session, so it shows working, then
-  waiting on the person.
-- **Its first prompt** is two blocks:
-  - the review instructions, marked as instructions (`dunacp/instructions`,
-    kind `review`) so the desk shows them collapsed;
-  - the handoff: the closed session's name, agent, id and folder; its raw
-    log's path and size; the path, size and line count of a compact
-    transcript the gateway writes to `<home>/reviews/<agent>/<id>.md`
-    (the person's and the agent's messages and the tool calls, without
-    thoughts or tool output); and the project's review log. The
-    transcript is never pasted into the prompt.
-- **The instructions** are the project's own when it has them, else the
-  default template. The lookup is the subprojects' (`nearestText` in
-  `projectsrun.go`): from the session's folder up, the nearest folder
-  that has them wins, and within a folder `.dun/session-review.md` comes
-  before a `## Session review` section in AGENTS.md, then CLAUDE.md. An
-  empty file does not count.
-- **The review log** is `.dun/reviews.log`: the nearest one up from the
-  folder, else at the top of the git checkout, else in the folder. The
-  handoff gives its path and its last 50 lines, or says it is the first
-  review. The review appends one line per review.
-- **The default template**, as the agent reads it:
-
-    Review the closed session below. Read its transcript first.
+    Review the closed session below for friction in this project and its configuration for dun. Read its transcript first.
 
     Identify:
-    1. The task kind, in a few generic words (for example "add a DB migration", "fix a flaky test").
-    2. Churn: repeated failures, re-discovery, wrong turns, and what caused each.
-    3. Hard-won research worth keeping.
-    4. Whether the project's rules, docs, helpers and tooling made this task easy and obvious for its complexity.
+    1. Churn: repeated failures, re-discovery, wrong turns, and what caused each.
+    2. Hard-won research worth keeping.
+    3. Whether the project's rules, docs, helpers and tooling (AGENTS.md, CLAUDE.md, .dun, scripts, make targets) made this task easy and obvious for its complexity.
 
     Read the review log first, and call out a task kind that recurs in it.
 
-    Then either propose numbered, concrete changes, or conclude that the project's resources were sufficient and efficient for this task and propose nothing. Proposals can be rules (AGENTS.md or CLAUDE.md), docs, a helper script or make target, or a fix in the project. Prefer a generic helper for the task kind over a one-off note: if the session had to work out how to do a kind of task, make that kind easy and obvious next time.
+    Propose changes to the project: rules (AGENTS.md or CLAUDE.md), docs, a helper script or make target, its dun configuration (.dun), or a fix in the project. Prefer a generic helper for the task kind over a one-off note: if the session had to work out how to do a kind of task, make that kind easy and obvious next time. Friction in dun itself (its tools, dunctl, its prompts, the plan and ask machinery) is not this review's: another review covers it, so do not propose a project workaround for a dun bug.
 
-    Do not edit anything yet. End your turn with the proposals and wait for the person to say which to apply ("apply 1 and 3"). Then apply those on a new git branch named review/<short-name>, and commit.
-
-    At the end, append one line to the review log: the date, the task kind, the verdict (sufficient or improved), and the titles of the applied proposals, or "none". For example:
-    2026-12-12 | add a DB migration | improved | make migration target; AGENTS.md migration rule
-
-- **Then** the review ends its turn waiting on the person, who answers
-  "apply 1 and 3" or closes it. It edits nothing before that.
-- **Tests**: `internal/acpgw/archive_test.go` (archive and unarchive by
-  load and by method, delete, the template lookup order, the review log's
-  place, the review start: title, mark, no nudge, the project's
-  instructions, the transcript file not pasted, the review log's tail);
-  `desk/src/close/close.test.tsx` (the prompt's reasons, keys, note, the
-  review default per reason and the remembered choice, the archive
-  request, the review held with no window, archived sessions out of the
-  side bar and dimmed last in the switcher, another desk's close);
-  `forms/ChoiceList.test.tsx`; `nav/remove.test.tsx` (Delete…'s confirm).
+- **What it found** is kept beside the transcript
+  (`<home>/reviews/<agent>/<id>.<kind>.md`), and its log gets a line:
+  `2026-12-18 | <task kind> | proposed | 1. <title>; 2. <title>` (or
+  `none`).
+- **One proposal per review**, or none when it found nothing: an approve
+  ask in `/plans` (id `review:<hex>`, its own `session`), its artifacts
+  the numbered items ("1. <title>", the item's text), `use` what approving
+  does ("filed in dun's tracker (gh issue create …)", "applied on a new
+  branch, review/<name>-<date>, by a session in <folder>", "filed in the
+  project's tracker (…)"), `why` the review's text before its list, and
+  `review: {kind, of, items: [{n, title}]}`. The record is the
+  gateway's, `<home>/reviews/proposals.json` (state); `GET /reviews` lists
+  every proposal with what came of it. Deleting the session drops its
+  proposals.
+- **In Waiting on you** it is a proposal like any, headed "<folder>:
+  Harness review of “name”, 3 items". Each item has a tick, all ticked;
+  the primary on the right is **Approve**, or "Approve 2 of 3" with some
+  unticked (none ticked: disabled). Reject and Discuss on its left. It
+  has no chat until Discuss starts one.
+- **The answer** is POST `/plans/answer`, the one answer path: `{id,
+  approve: true, items?: [1, 3]}` (no items: all) or `{id, reject: true,
+  note?}`; a number it does not have is a 400, a second answer a 404.
+  Nothing is filed or applied before it, and nothing in the review's own
+  text is read as an answer: "approved" in an item is only text.
+- **Approved harness items** are filed in dun's tracker, one each, by
+  config.json's `session_review.harness_tracker` (a setting; the default
+  is `gh issue create --repo iodesystems/dun --title {title} --body-file
+  {body_file}`): `{"command": [...], "dir": "..."}`, run without a shell
+  in `dir` (`~` the home folder), `{title}`, `{body}` and `{body_file}`
+  replaced in each argument. On Carl's box it is
+  `{"command": ["aw4", "issue", "ask", "{title}", "--body", "{body}",
+  "--project", "dun", "--by", "session-review"], "dir":
+  "~/local/src/iodesystems/aw4"}`.
+- **Approved project items** are filed in the project's tracker when it
+  names one, `.dun/session-review.json`'s `{"tracker": {"command",
+  "dir"}}` (the nearest up; `dir` relative to that folder), the same way;
+  else applied on the branch `review/<name>-<date>` by a session of the
+  reviewed agent in the folder, titled "Apply review: <name>", which
+  makes the branch, commits there and does not push or merge. It is a
+  session like any: it writes in the folder, and what it asks goes to
+  the person.
+- **The outcome links back**: each item keeps its own (the tracker's last
+  printed line: an issue's id or link; "branch review/…"; or its error),
+  and the log gets a line per filing (`| filed | 1. <title> -> i_123`),
+  per branch (`| applied on review/… | 1. <title>`) or for a rejection
+  (`| rejected | <note>`).
+- **Discuss** (POST `/reviews/discuss {id}` → `{agent, sessionId, cwd,
+  name}`) starts a session of the reviewed agent in the folder, titled
+  "Discuss: harness review of <name>", told the items, the summary and
+  the transcript's path, and that it approves nothing: only the card
+  does. Asked again, it is the same session; the proposal then names it,
+  so the queue shows its chat.
+- **Tests**: `internal/acpgw/reviews_test.go` (close answers before any
+  review starts, held at its start, with no review process started;
+  Background lists both; the engines' processes gone after; the engine
+  reads the folder and the transcript and is refused a read outside, a
+  write, a permission, a terminal and a form, none of it reaching the
+  desk; an empty review delivers nothing; the two kinds' instructions,
+  logs and prompts, the transcript not pasted, the harness text with no
+  project path or name; approving 1 and 3 files only those, nothing
+  before, the review's own "approved" approving nothing, the outcomes and
+  log lines, a second answer refused; the project apply on its branch,
+  the project's tracker, Reject, Discuss once); `archive_test.go` (the
+  archive, the lookup order, the log's place); `desk/src/plans/
+  plans.test.tsx` (the ticks, Approve 2 of 3, the items sent, Discuss),
+  `queue.test.tsx` (no chat until Discuss), `close/close.test.tsx`,
+  `background/background.test.tsx` (the review row opens nothing).
 
 ## Pop-out windows (as built)
 
