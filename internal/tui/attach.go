@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/textfmt"
@@ -117,7 +119,8 @@ func startDund(key string) error {
 	// stayed "alive" and every later start refused (Carl's Mac,
 	// 2026-12-11; the pidfile's lock, dundcli/pidlock.go, is the other
 	// half).
-	cmd := exec.Command("/bin/sh", "-c", `"$@" </dev/null & exit 0`, "sh", exe, "dund", "serve", "--dun", exe)
+	argv := append([]string{"/bin/sh", "-c", `"$@" </dev/null & exit 0`, "sh"}, dundServeArgv(exe)...)
+	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Env = dundServeEnv(key)
@@ -125,6 +128,56 @@ func startDund(key string) error {
 		return fmt.Errorf("start dund: %w", err)
 	}
 	return nil
+}
+
+// dundServeArgv is the command a self-started dund runs: `dun dund serve`,
+// in a transient systemd scope of its own when this process is in a
+// service's cgroup (the gateway's `dun acp`, Carl 2026-12-18). Without
+// the scope dund is in that cgroup, and the service's restart (dun-acp's
+// update: KillMode=control-group) stopped dund with it: every turn cut,
+// and nothing started dund again until the next session was opened. A
+// new session (Setsid) leaves a process group, never a cgroup. Elsewhere
+// (a terminal, a test run in its own capped scope) it starts plainly, as
+// before. On a Mac launchd ends a job's process group, not its session's
+// strays: Setsid already keeps dund out of it.
+func dundServeArgv(exe string) []string {
+	argv := []string{exe, "dund", "serve", "--dun", exe}
+	if !inServiceCgroup() {
+		return argv
+	}
+	if pre := dundScopePrefix(); pre != nil {
+		return append(slices.Clone(pre), argv...)
+	}
+	return argv
+}
+
+// dundScopePrefix and inServiceCgroup are variables for the tests.
+var (
+	dundScopePrefix = dund.ScopePrefix
+	inServiceCgroup = func() bool { return serviceCgroup(readSelfCgroup()) }
+)
+
+func readSelfCgroup() string {
+	b, _ := os.ReadFile("/proc/self/cgroup")
+	return string(b)
+}
+
+// serviceCgroup reports whether /proc/self/cgroup's text puts this process
+// in a systemd service's cgroup (cgroup v2's "0::/…/x.service", or v1's
+// name=systemd line): a unit whose stop or restart ends everything in it.
+// INVOCATION_ID is not the test: a terminal's tmux can carry it from the
+// session that started it.
+func serviceCgroup(text string) bool {
+	for _, line := range strings.Split(text, "\n") {
+		parts := strings.SplitN(line, ":", 3)
+		if len(parts) != 3 || (parts[1] != "" && parts[1] != "name=systemd") {
+			continue
+		}
+		if strings.HasSuffix(filepath.Base(strings.TrimSpace(parts[2])), ".service") {
+			return true
+		}
+	}
+	return false
 }
 
 // dundServeEnv is the environment a self-started dund runs in: this process's,

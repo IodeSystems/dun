@@ -3,6 +3,7 @@
 // engine, keeps each session's events, and serves clients over a unix socket.
 //
 //	dund serve       run the service (one per DUN_HOME)
+//	dund wake        start it when its last stop left work to resume (wake.go)
 //	dund sessions    list your sessions
 //	dund token create|list|revoke   named API tokens (the mcp socket's, docs/mcpx-protocol.md)
 //	dund rag         search and fill the retrieval indexes (docs/rag.md)
@@ -134,7 +135,7 @@ func newRoot() *cobra.Command {
 	root.PersistentFlags().StringVar(&l.home, "home", "", "state directory (default $DUN_HOME, else ~/.dun)")
 	root.PersistentFlags().StringVar(&l.sock, "socket", "", "unix socket (default <home>/dund.sock)")
 	root.AddCommand(serveCmd(l), sessionsCmd(l), tokenCmd(l), serviceCmd(l), ragCmd(l), enableCmd(l), disableCmd(l),
-		statusCmd(l), nameCmd(l), connectCmd(l), pairCmd(l), unpairCmd(l), peersCmd(l), addressCmd(l), versionCmd(l))
+		statusCmd(l), nameCmd(l), connectCmd(l), pairCmd(l), unpairCmd(l), peersCmd(l), addressCmd(l), versionCmd(l), wakeCmd(l))
 	addPS(root, l)
 	return root
 }

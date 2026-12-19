@@ -5126,7 +5126,14 @@ it differs:
   - dun's own work (the engine, about 58 MiB per workspace, under dund)
     is shared across its sessions in a workspace, as before. Only the
     `dun acp` front is per session.
-  - The first `dun acp` on a host also starts dund.
+  - The first `dun acp` on a host also starts dund: under systemd in a
+    transient scope of its own (`systemd-run --user --scope`), not in the
+    gateway's service, so the gateway's restart (its update) leaves dund
+    and its turns running. The gateway's start runs `dun dund wake`,
+    which starts dund at once when its last stop left work (a turn to
+    continue, a question, engines to adopt): what an old gateway's
+    restart or a reboot cut resumes with no desk open (decisions.md "A
+    gateway restart leaves dund running").
   - Twenty open dun sessions therefore cost about 1 GB of fronts while
     awake. The idle stop is what keeps that bounded.
 

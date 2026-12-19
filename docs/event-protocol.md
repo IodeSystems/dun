@@ -182,7 +182,13 @@ A restart (or SIGTERM) that cuts work short interrupts each turn with the
 reason, records the session in dund's registry, and the next dund sends that
 session's engine a user message starting `[automatic] ` that says what was
 cut and to resume. A session whose transcript ended mid-turn less than 30
-minutes before dund starts (a crash) is resumed the same way.
+minutes before dund starts (a crash) is resumed the same way. The next dund
+starts at once, with no client: dun-acp runs `dun dund wake` at its own
+start, which starts dund when its last stop left such work (or engines to
+adopt) and nothing otherwise; and a dund a client starts from inside a
+systemd service (the gateway's `dun acp`) runs in a scope of its own, so
+a restart of that service (dun-acp's update) does not stop it
+(decisions.md "A gateway restart leaves dund running").
 
 ### Protocol version
 
