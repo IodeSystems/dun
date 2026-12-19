@@ -2,8 +2,9 @@
 // the host report, and what the window says for each failure.
 
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import type { HostInfo } from "../hosts";
-import { failWords, hostNameOK, newHostSteps, pairLine, type Pairing } from "./newhost";
+import { failWords, hostNameOK, moveLine, newHostSteps, pairLine, type Pairing } from "./newhost";
 
 const NOW = 1_000_000;
 const at = (pairing: Pairing, host?: Partial<HostInfo>, hasSession = false) =>
@@ -63,6 +64,17 @@ describe("New host as a separate user", () => {
     expect(newHostSteps({ pairing: { phase: "waiting", code: "7-a", expires: NOW + 1000 }, now: NOW, hasSession: false, separate: true })[0].title).toBe("Run this on the new machine: it asks for root once");
     expect(pairLine("https://app.example", "7-a", "dun")).toBe("curl -fsSL https://app.example/install.sh | sh -s -- --pair 7-a --relay https://app.example --user dun");
     expect(pairLine("https://app.example", "7-a")).not.toContain("--user");
+  });
+  it("moves the folder the shell expands: the person's DUN_ACP_HOME, else the default", () => {
+    const line = moveLine("https://app.example");
+    // The desk cannot see the machine's environment, so the line names the
+    // folder as the shell expands it, and what the shell makes of it is
+    // what install.sh --move-home is handed (internal/acpgw/config.go).
+    const folder = line.slice(line.lastIndexOf("--move-home ") + "--move-home ".length);
+    expect(folder).toBe("${DUN_ACP_HOME:-$HOME/.config/dun-acp}");
+    const expanded = (env: Record<string, string>) => execFileSync("/bin/sh", ["-c", `printf %s "${folder}"`], { env }).toString();
+    expect(expanded({ HOME: "/home/c", DUN_ACP_HOME: "/home/c/acp-beta" })).toBe("/home/c/acp-beta");
+    expect(expanded({ HOME: "/home/c" })).toBe("/home/c/.config/dun-acp");
   });
   it("then its folders: grant one, and the step ticks; your own user is labelled less isolated", () => {
     expect(newHostSteps({ pairing: joined, now: NOW, hasSession: false }).map((s) => s.id)).toEqual(["run", "approve", "folders", "dun", "model", "session"]);

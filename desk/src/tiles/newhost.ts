@@ -153,11 +153,14 @@ export function pairLine(origin: string, code: string, user = ""): string {
 /**
  * The line moves a host that is already paired and runs as its person to
  * the separate user, in place: no pairing code (the host keeps its
- * pairing, its name and its label), and the gateway home to move
- * (DUN_ACP_HOME's default). install.sh downloads the release (with
- * trust) and the one elevation — trust-setup.sh --move-home — moves the
- * home to the user's home, chowns it, and pairs nothing.
+ * pairing, its name and its label), and the gateway home to move: the
+ * person's DUN_ACP_HOME where the machine sets it, the default folder
+ * where it does not, written the way the shell expands it, since the
+ * desk cannot see the machine's environment. install.sh downloads the
+ * release (with trust) and the one elevation — trust-setup.sh
+ * --move-home — moves the home to the user's home, chowns it, and pairs
+ * nothing.
  */
 export function moveLine(origin: string, user = SEPARATE_USER): string {
-  return `curl -fsSL ${origin}/install.sh | sh -s -- --relay ${origin} --user ${user} --move-home ~/.config/dun-acp`;
+  return `curl -fsSL ${origin}/install.sh | sh -s -- --relay ${origin} --user ${user} --move-home \${DUN_ACP_HOME:-\$HOME/.config/dun-acp}`;
 }
