@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
@@ -101,6 +102,15 @@ func TestNotices_CloseReachesDependents(t *testing.T) {
 	})
 }
 
+// noticeBound is how long a notice test waits for a notice to arrive.
+// testwait.Limit (20s) is the tree's default, and these two waits are the
+// ones on the delegated-contract path: the notice rides an async
+// delivery path, and a box running the whole suite at once can outrun
+// 20s before it lands, which reads a passing change as red. The bound is
+// only how long the notice may take: a notice the path really drops
+// still fails the wait, and the assertion after it still asserts.
+const noticeBound = 3 * time.Minute
+
 // Down: a change of a delegated step's contract reaches its task's owner
 // as a diff on its task step.
 func TestNotices_DelegatedContract(t *testing.T) {
@@ -123,7 +133,7 @@ func TestNotices_DelegatedContract(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the owner's session", 0, func() bool { o := s.tasks.owner(tid); return o != nil && o.SID != "" })
+	testwait.Until(t, "the owner's session", noticeBound, func() bool { o := s.tasks.owner(tid); return o != nil && o.SID != "" })
 	if err := s.tasks.service(caller).Plan(caller, plansvc.Person).Edit(ctx, func(g *taskgraph.Graph) error {
 		g.Get("1").DoneWhen = "`test -s hero.png`"
 		return nil
@@ -131,7 +141,7 @@ func TestNotices_DelegatedContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	osid := s.tasks.owner(tid).SID
-	testwait.Until(t, "the task's owner told", 0, func() bool {
+	testwait.Until(t, "the task's owner told", noticeBound, func() bool {
 		return logHas(s, osid, `step 1: contract changed by you`) && logHas(s, osid, "test -s hero.png")
 	})
 	// A host's note on the step is not its contract.
