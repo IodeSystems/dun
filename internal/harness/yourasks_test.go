@@ -172,3 +172,28 @@ func TestYourAsks_ChildRefused(t *testing.T) {
 		t.Fatalf("the child's prompt: %s", child.system())
 	}
 }
+
+// A request is met when its steps are: done is refused while a step on it
+// is open, and its steps done are its evidence.
+func TestYourAsks_DoneNeedsItsSteps(t *testing.T) {
+	h, link := asksHarness(t)
+	if _, err := h.PlanImport(planOfWork, "", false); err != nil {
+		t.Fatal(err)
+	}
+	personSays(h, "m1", "build the cache")
+	if _, msg := asksCall(t, h, "asks.add", map[string]any{"asks": []string{"build the cache"}, "kinds": []string{"request"}, "done_whens": []string{"the cache builds"}}); msg != "" {
+		t.Fatal(msg)
+	}
+	if _, msg := asksCall(t, h, "asks.set", map[string]any{"id": "ya1", "state": "done", "resolution": "built", "steps": []string{"1"}, "evidence": []string{"I say so"}}); !strings.Contains(msg, "step 1") {
+		t.Fatalf("done with its step open: %q", msg)
+	}
+	if err := h.planWrite(strings.Replace(planOfWork, "## 1 [ ] ", "## 1 [x] ", 1) + "account: it builds\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := asksCall(t, h, "asks.set", map[string]any{"id": "ya1", "state": "done", "resolution": "built", "steps": []string{"1"}}); msg != "" {
+		t.Fatal(msg)
+	}
+	if it, _ := link.s.Get("alice", "ya1"); it.State != proto.YoursDone || len(it.Evidence) != 1 || !strings.HasPrefix(it.Evidence[0], "step 1 done") {
+		t.Fatalf("%+v", it)
+	}
+}

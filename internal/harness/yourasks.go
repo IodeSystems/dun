@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -153,9 +154,10 @@ func askLine(it proto.YourAsk) string {
 }
 
 // doneEvidence checks a request's done when before set says it is done:
-// a `command` in it is run here (as a plan step's check is) and must pass,
-// its run the evidence; with no command, the item's steps all done are
-// evidence (their done whens met); else set needs evidence of its own,
+// every plan step on it of this session's plan must be done (their done
+// whens met), and a `command` in its own done when is run here (as a plan
+// step's check is) and must pass, its run the evidence; with no command,
+// the steps done are its evidence, else set needs evidence of its own,
 // which dund requires.
 func (h *Harness) doneEvidence(ctx context.Context, link YourAsksLink, set *proto.YourAskSet) error {
 	open, err := link.RecordAsks(ctx, proto.YoursRecord{List: true})
@@ -175,6 +177,20 @@ func (h *Harness) doneEvidence(ctx context.Context, link YourAsksLink, set *prot
 	if set.DoneWhen != "" {
 		dw = set.DoneWhen
 	}
+	// Its steps first: a request is met when its steps are (each its own
+	// done when) and its own check passes.
+	g := h.root().currentPlan()
+	var done []string
+	for _, id := range append(slices.Clone(it.Steps), set.Steps...) {
+		n := g.Get(id)
+		if n == nil {
+			continue // another plan's, or gone: not this session's to judge
+		}
+		if n.Status != taskgraph.Done {
+			return fmt.Errorf("item %s is not done: its step %s (%s) is %s. Keep it working (--state working --progress \"<what is met so far>\")", it.ID, id, n.Title, n.Status)
+		}
+		done = append(done, "step "+id+" done ("+n.DoneWhen+")")
+	}
 	if cmd := planfile.CheckCommand(dw); cmd != "" {
 		c := plansvc.RunCheck(ctx, h.checkRunner(), &taskgraph.Node{DoneWhen: dw}, ctl.DefaultCheckTimeout)
 		if c.Problem != "" {
@@ -185,21 +201,10 @@ func (h *Harness) doneEvidence(ctx context.Context, link YourAsksLink, set *prot
 			return fmt.Errorf("item %s is not done: its done when (%s) is not met: %s\nKeep it working (--state working --progress \"<what is met so far>\")", it.ID, dw, out)
 		}
 		set.Evidence = append(set.Evidence, "`"+cmd+"` passed")
-		return nil
 	}
-	if len(set.Evidence) > 0 || len(it.Evidence) > 0 || len(it.Steps) == 0 {
-		return nil
+	if len(set.Evidence) == 0 && len(it.Evidence) == 0 {
+		set.Evidence = append(set.Evidence, done...) // its steps' done whens met are its evidence
 	}
-	g := h.root().currentPlan()
-	var done []string
-	for _, id := range it.Steps {
-		n := g.Get(id)
-		if n == nil || n.Status != taskgraph.Done {
-			return nil
-		}
-		done = append(done, "step "+id+" done ("+n.DoneWhen+")")
-	}
-	set.Evidence = append(set.Evidence, done...)
 	return nil
 }
 

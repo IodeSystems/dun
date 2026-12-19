@@ -10917,3 +10917,29 @@ working agents cause blue pulse)".
   one blue (the projects' branch): the palette had no blue for waiting
   (`--wait` is amber); Carl, on seeing it: "Blue: seems good." Same data as the sheet; the window bar does not
   show it (it does not draw the status icon with the dot).
+
+## Your asks are dund's record, moved by the agent, closed by the person (Carl 2026-12-18)
+
+docs/asks.md "Your questions and requests: the other direction" is the
+design; this is why the build is the way it is.
+
+- **dund keeps them, in a state file of its own** (`your-asks.json`), not
+  in a session's plan or transcript: the list is across sessions and
+  outlives them (the journal), and config is settings only. The project's
+  default done when is a setting (`asks.done_when` in dun.json).
+- **Recorded live by the main agent, one call per message.** An
+  interpreter pass afterwards was cheaper but lags and reads the person's
+  words a second time. The call batches every item of a message, and the
+  quote is checked against the person's recent messages, so the item
+  shows words they wrote, not the model's paraphrase.
+- **The person's acts have no agent path.** Accept, drop and reopen are
+  operations a client sends dund; the agent's set refuses those states and
+  archived items, and a client run from inside a session is refused them,
+  as a proposal's answer is. Words in a resolution change nothing.
+- **Done is evidence, not say-so.** A request's done when is checked where
+  it can be (its steps' done whens, a command in it, run by the engine as
+  a step's check is) and otherwise needs evidence named; dund refuses a
+  done with none.
+- **Discuss waits.** The one-discussion-per-item machinery is keyed by a
+  plan step; bending it to an item would be a second key and brief path
+  inside it. It is the next increment, said so in the docs.
