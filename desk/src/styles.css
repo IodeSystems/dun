@@ -510,13 +510,14 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .cUsage.warn .cUsagePct { color: var(--wait); }
 .cUsage.full .cUsagePct { color: var(--bad); }
 /* The icons' menus and panels open above their icon (right: from its
-   right edge; center: the jobs, over the middle). */
+   right edge; center: the jobs, over the middle). A panel's --room and
+   --roomw are what shows of its tile above it (Composer.tsx popRoom). */
 .tmenu.cPopMenu { border: 0; background: var(--panel); width: max-content; min-width: 240px; max-width: min(440px, 92vw); max-height: min(60vh, 480px); overflow-y: auto; box-shadow: 0 8px 28px rgba(0, 0, 0, .55); }
 .tmenu.cPopMenu.cRight { left: auto; right: 0; }
 .cPopMenu button { width: 100%; min-width: 0; }
 .cPopMenu button:focus-visible, .cPopMenu button:focus { background: var(--select); outline: 0; }
 .cMoreHint { margin-left: auto; padding-left: var(--sp-3); color: var(--faint); min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cPop { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; width: 320px; max-width: min(92vw, 420px); max-height: min(60vh, 480px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 14px; background: var(--panel); border-radius: var(--r-3); box-shadow: 0 8px 28px rgba(0, 0, 0, .55); font-size: var(--fs-sm); outline: 0; }
+.cPop { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; width: 320px; max-width: min(92vw, 420px, var(--roomw, 100vw)); max-height: min(60vh, 480px, var(--room, 100vh)); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 14px; background: var(--panel); border-radius: var(--r-3); box-shadow: 0 8px 28px rgba(0, 0, 0, .55); font-size: var(--fs-sm); outline: 0; }
 .cPop.cRight { left: auto; right: 0; }
 .cPop.cMid { left: 50%; transform: translateX(-50%); width: 400px; }
 .cPopHead { color: var(--muted); }

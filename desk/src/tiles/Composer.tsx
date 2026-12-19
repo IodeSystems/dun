@@ -54,8 +54,47 @@ export const IconPlan = () => (
 const Count = ({ n }: { n?: string }) => (n ? <span className="cCount">{n}</span> : null);
 const Dot = ({ on, title }: { on: boolean; title?: string }) => (on ? <span className="cDot" title={title} /> : null);
 
+const GAP = 6; // between a panel and the edge that would clip it
+
+/**
+ * The room a panel has (Carl 2026-12-18: "a bad sheet that gets chopped
+ * off"): what shows of it is the screen cut by every parent that clips
+ * (the tile hides what is outside it), and a panel opens upward from its
+ * icon, so its room is from its bottom to that top, less a gap. dx moves
+ * it inside the sides; width is the most it may be. Measured with no move
+ * of its own (fitPop clears it first).
+ */
+export function popRoom(p: HTMLElement): { room: number; dx: number; width: number } {
+  let top = 0, left = 0, right = innerWidth;
+  for (let a = p.parentElement; a; a = a.parentElement) {
+    const cs = getComputedStyle(a);
+    if (cs.overflow === "visible" && cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+    if (!cs.overflow && !cs.overflowX && !cs.overflowY) continue;
+    const b = a.getBoundingClientRect();
+    top = Math.max(top, b.top);
+    left = Math.max(left, b.left);
+    right = Math.min(right, b.right);
+  }
+  const r = p.getBoundingClientRect();
+  // A panel as wide as what shows (the phone's sheet) keeps to the edges themselves.
+  const g = r.width + 2 * GAP <= right - left ? GAP : 0;
+  const dx = r.left < left + g ? left + g - r.left : r.right > right - g ? Math.max(left + g - r.left, right - g - r.right) : 0;
+  return { room: Math.max(0, Math.floor(r.bottom - top - GAP)), dx: Math.round(dx), width: Math.max(0, Math.floor(right - left - 2 * GAP)) };
+}
+
+/** Fits panel p in its room: --room and --roomw bound its height and width (styles.css .cPop), and it moves inside the sides. */
+function fitPop(p: HTMLElement) {
+  p.style.translate = "";
+  const { room, width } = popRoom(p);
+  p.style.setProperty("--room", `${room}px`);
+  p.style.setProperty("--roomw", `${width}px`);
+  const { dx } = popRoom(p); // at the width it now has
+  if (dx) p.style.translate = `${dx}px 0`;
+}
+
 /** An icon and its panel: opens on a click, closes on Esc (the focus back
- *  on the icon), a click away or the dim behind a phone's sheet. */
+ *  on the icon), a click away or the dim behind a phone's sheet. It fits
+ *  in what shows of its tile and the screen (popRoom), scrolling inside. */
 export function Pop({
   icon,
   label,
@@ -94,6 +133,13 @@ export function Pop({
   // Opened, the panel's first field (or the panel) has the focus.
   useLayoutEffect(() => {
     if (open) (panel.current?.querySelector<HTMLElement>("input, [data-first]") ?? panel.current)?.focus({ preventScroll: true });
+  }, [open]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const fit = () => panel.current && fitPop(panel.current);
+    fit();
+    addEventListener("resize", fit);
+    return () => removeEventListener("resize", fit);
   }, [open]);
   return (
     <span className="tmenuBox" ref={box}>
