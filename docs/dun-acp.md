@@ -4422,7 +4422,8 @@ instructions, embedded), `review.go` (the lookups, the transcript);
 - **One proposal per review**, or none when it found nothing: an approve
   ask in `/plans` (id `review:<hex>`, its own `session`), its artifacts
   the numbered items ("1. <title>", the item's text), `use` what approving
-  does ("filed in dun's tracker (gh issue create …)", "applied on a new
+  does ("filed in dun's tracker (aw4 issue ask …)", "recorded in dun's
+  review log, not filed: no tracker is set …", "applied on a new
   branch, review/<name>-<date>, by a session in <folder>", "filed in the
   project's tracker (…)"), `why` the review's text before its list, and
   `review: {kind, of, items: [{n, title}]}`. The record is the
@@ -4440,9 +4441,13 @@ instructions, embedded), `review.go` (the lookups, the transcript);
   Nothing is filed or applied before it, and nothing in the review's own
   text is read as an answer: "approved" in an item is only text.
 - **Approved harness items** are filed in dun's tracker, one each, by
-  config.json's `session_review.harness_tracker` (a setting; the default
-  is `gh issue create --repo iodesystems/dun --title {title} --body-file
-  {body_file}`): `{"command": [...], "dir": "..."}`, run without a shell
+  config.json's `session_review.harness_tracker`. It has no default
+  (coordinator 2026-12-18: a default such as `gh issue create` on
+  iodesystems/dun would publish every user's items in a public repo).
+  With none set, approving runs no command: each approved item's outcome
+  is "not filed: no tracker set (session_review.harness_tracker)", and the
+  harness log has a line for it (`| approved | 1. <title> -> not filed: …`).
+  Set, it is `{"command": [...], "dir": "..."}`, run without a shell
   in `dir` (`~` the home folder), `{title}`, `{body}` and `{body_file}`
   replaced in each argument. On Carl's box it is
   `{"command": ["aw4", "issue", "ask", "{title}", "--body", "{body}",

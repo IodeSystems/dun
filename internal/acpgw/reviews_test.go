@@ -499,6 +499,53 @@ func TestReviewApproveSome(t *testing.T) {
 	}
 }
 
+// With no harness tracker set (the default: none), approving harness
+// items runs no command: a gh or an aw4 on PATH is never called, and each
+// approved item's outcome and log line say it was not filed.
+func TestReviewApproveNoTracker(t *testing.T) {
+	bin := t.TempDir()
+	ran := filepath.Join(t.TempDir(), "ran")
+	for _, name := range []string{"gh", "aw4", "git"} {
+		script := "#!/bin/sh\necho " + name + " \"$@\" >> " + ran + "\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r := newReviewSetup(t) // its reviewConf: no session_review at all
+	if r.s.reviewConfig().HarnessTracker() != nil {
+		t.Fatal("a harness tracker is set by default")
+	}
+	sid := r.d.newSessionIn(r.cwd)
+	r.d.promptAll(sid, "hello")
+	r.closeAndReview(t, sid, map[string]string{reviewHarness: "Task kind: x\n\n1. One dun thing\n   why\n2. Another\n   why"})
+	h := r.reviewAskOf(t, reviewHarness)
+	if !strings.Contains(h.Use, "not filed") {
+		t.Fatalf("its use: %q", h.Use)
+	}
+	submitted := make(chan string, 1)
+	r.s.reviews.hook = func(phase string, run reviewRun) {
+		if phase == "submitted" {
+			submitted <- run.Key
+		}
+	}
+	if code, b := postJSON(t, r.hs.URL+"/plans/answer", `{"id":"`+h.ID+`","approve":true,"items":[2]}`); code != 200 {
+		t.Fatalf("approve: %d %s", code, b)
+	}
+	testwait.Recv(t, "the submission", 20*time.Second, submitted)
+	if b, err := os.ReadFile(ran); !os.IsNotExist(err) {
+		t.Fatalf("a command ran: %s", b)
+	}
+	p, _ := r.s.reviews.props.get(h.ID)
+	if p.State != propSubmitted || p.Items[0].Outcome != "" || p.Items[1].Outcome != noTracker {
+		t.Fatalf("the outcomes: %+v", p.Items)
+	}
+	hl, _ := os.ReadFile(filepath.Join(r.s.Home, "reviews", "harness.log"))
+	if !strings.Contains(string(hl), "| approved | 2. Another -> "+noTracker) || strings.Contains(string(hl), "| filed |") {
+		t.Fatalf("the harness log: %s", hl)
+	}
+}
+
 // A project item approved is applied on a review/<name> branch by a
 // session of the agent in the folder (no tracker named), or filed in the
 // project's tracker when .dun/session-review.json names one. Rejected, it

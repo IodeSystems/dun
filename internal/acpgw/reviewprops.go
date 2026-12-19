@@ -15,8 +15,9 @@ package acpgw
 // in an item) is only text: it is never read as an answer. On approval:
 //
 //   - harness items are filed in dun's tracker, one each, by
-//     config.json's session_review.harness_tracker (a command template;
-//     DefaultHarnessTracker else);
+//     config.json's session_review.harness_tracker (a command template).
+//     It has no default: with none set, an approved item is recorded, in
+//     the harness log and as its outcome (noTracker), and nothing runs;
 //   - project items are filed in the project's tracker when it names one
 //     (.dun/session-review.json's tracker, the same template), else applied
 //     on a review/<name> branch by a session of the reviewed agent in the
@@ -249,6 +250,9 @@ func (s *Server) reviewAsks() []askRow {
 func (h *reviewHub) useText(p reviewProposal) string {
 	if p.Kind == reviewHarness {
 		t := h.s.reviewConfig().HarnessTracker()
+		if t == nil {
+			return "recorded in dun's review log, not filed: no tracker is set (session_review.harness_tracker)"
+		}
 		return "filed in dun's tracker (" + strings.Join(t.Command[:min(3, len(t.Command))], " ") + " …)"
 	}
 	if t, _ := projectTracker(p.Cwd); t != nil {
@@ -341,7 +345,11 @@ func (h *reviewHub) submit(p reviewProposal) {
 	switch p.Kind {
 	case reviewHarness:
 		t := h.s.reviewConfig().HarnessTracker()
-		tracker, dir = &t, t.Dir
+		if t == nil {
+			h.record(p)
+			return
+		}
+		tracker, dir = t, t.Dir
 	default:
 		if t, root := projectTracker(p.Cwd); t != nil {
 			tracker, dir = t, t.Dir
@@ -376,6 +384,28 @@ func (h *reviewHub) submit(p reviewProposal) {
 			res = "failed: " + err.Error()
 		}
 		h.appendLog(p.Kind, p.Cwd, fmt.Sprintf("%s | %s | filed | %d. %s -> %s", day, cmpOr(p.TaskKind, "unknown"), it.N, it.Title, res))
+	}
+}
+
+// noTracker is an approved harness item's outcome with no tracker set.
+const noTracker = "not filed: no tracker set (session_review.harness_tracker)"
+
+// record keeps p's approved items, filed nowhere: each one's outcome is
+// noTracker, and the harness log has a line for it. No command runs.
+func (h *reviewHub) record(p reviewProposal) {
+	day := time.Now().UTC().Format("2006-01-02")
+	_, _ = h.props.update(p.ID, func(q *reviewProposal) error {
+		for i := range q.Items {
+			if q.Items[i].Approved {
+				q.Items[i].Outcome = noTracker
+			}
+		}
+		return nil
+	})
+	for _, it := range p.Items {
+		if it.Approved {
+			h.appendLog(p.Kind, p.Cwd, fmt.Sprintf("%s | %s | approved | %d. %s -> %s", day, cmpOr(p.TaskKind, "unknown"), it.N, it.Title, noTracker))
+		}
 	}
 }
 

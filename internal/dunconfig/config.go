@@ -119,8 +119,8 @@ type DunConfig struct {
 	// blessed". blessed_models' list, for agents.
 	BlessedAgents []string `json:"blessed_agents,omitempty"`
 	// SessionReview is dun-acp's session review (docs/dun-acp.md "The
-	// session review"): where an approved harness item is filed. Nil: the
-	// defaults (DefaultHarnessTracker).
+	// session review"): where an approved harness item is filed. Nil: no
+	// tracker (an approved harness item is recorded, not filed).
 	SessionReview *SessionReview `json:"session_review,omitempty"`
 
 	// adopted is what LoadConfigFile filled in from global-model.json
@@ -1078,7 +1078,9 @@ func LoadPrices() shim.Prices {
 // session review").
 type SessionReview struct {
 	// HarnessTracker is how an approved harness item is filed in dun's
-	// tracker; nil is DefaultHarnessTracker.
+	// tracker; nil (the default) files nothing: the item is recorded in
+	// the harness log and on its proposal. There is no default tracker:
+	// one would file every user's items in one place, public or not.
 	HarnessTracker *TrackerCommand `json:"harness_tracker,omitempty"`
 }
 
@@ -1092,16 +1094,12 @@ type TrackerCommand struct {
 	Dir     string   `json:"dir,omitempty"`
 }
 
-// DefaultHarnessTracker files a harness item as an issue in dun's GitHub
-// repository.
-var DefaultHarnessTracker = TrackerCommand{Command: []string{"gh", "issue", "create", "--repo", "iodesystems/dun",
-	"--title", "{title}", "--body-file", "{body_file}"}}
-
-// HarnessTracker is the harness tracker in effect: the setting, else the
-// default.
-func (c DunConfig) HarnessTracker() TrackerCommand {
+// HarnessTracker is the harness tracker set, nil when none is (or it has
+// no command).
+func (c DunConfig) HarnessTracker() *TrackerCommand {
 	if c.SessionReview != nil && c.SessionReview.HarnessTracker != nil && len(c.SessionReview.HarnessTracker.Command) > 0 {
-		return *c.SessionReview.HarnessTracker
+		t := *c.SessionReview.HarnessTracker
+		return &t
 	}
-	return DefaultHarnessTracker
+	return nil
 }
