@@ -25,6 +25,27 @@ UI rules are in `ui-decisions.md`, retrieval in `surfacing.md`.
   the state (a drain loop, a flush) leaves it passing vacuously (Sprint 176's
   `TestNoSystemPromptUnchanged` asserted absence after the rig's drain loop had
   consumed the offending commands, and could not fail).
+- **A cause-analysis spike's failing set is one run at the tip it scopes
+  against, fully attributed, with environment-gated packages named as such.**
+  A spike whose answer is a list of failures a fix will be judged against
+  measures that list in a single run of the declared suite at the commit the
+  fix is scoped against, and names that commit in the record: a list carried
+  across a base move is re-taken, not patched. Every failure in that run has
+  its cause in the same record, or is named unattributed and counted — the
+  counts add up to the run's own failure total. A package whose tests are
+  gated on what is installed is reported environment-dependent — the gate
+  named, the number of tests that skipped — never clean: clean means the
+  tests ran and passed (`internal/handtest`'s
+  `TestTmuxDrivesAProgramOverRealTmux` skips without tmux; `cmd/dun`'s
+  poly-lsp hand test skips without tmux, git and the pinned poly-lsp-mcp;
+  `clients/js` skips without node — gates enumerated at main@a6aefa756).
+  In sprint_dun_226 (2026-12-18) the cause-analysis spike reported 16
+  failures where the suite produced 22 at current main and called
+  `internal/handtest` clean, off a list taken before a base move landed
+  mid-run; a reviewer re-ran the whole suite to disprove it, review round 1
+  worked 30 active min against its 10-min fixed budget (`task_overrun_factor`
+  2, the sprint's only overrun, rfx x_1ma4qa13gfyqj6tmdbvbee), and the
+  sprint's first-pass rate halved to 0.5.
 
 ## Bounding what the model reads
 
