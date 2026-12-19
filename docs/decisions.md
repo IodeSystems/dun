@@ -10915,5 +10915,5 @@ working agents cause blue pulse)".
   the ×), but not of !: the session's own question is the person's first.
   The pulse stops under reduced motion. The blue is `--ask`, the desk's
   one blue (the projects' branch): the palette had no blue for waiting
-  (`--wait` is amber). Same data as the sheet; the window bar does not
+  (`--wait` is amber); Carl, on seeing it: "Blue: seems good." Same data as the sheet; the window bar does not
   show it (it does not draw the status icon with the dot).
