@@ -14,17 +14,23 @@ package acpgw
 // Nothing is filed or applied before. Text in the review (an "approved"
 // in an item) is only text: it is never read as an answer. On approval:
 //
-//   - harness items are filed in dun's tracker, one each, by
-//     config.json's session_review.harness_tracker (a command template).
-//     It has no default: with none set, an approved item is recorded, in
-//     the harness log and as its outcome (noTracker), and nothing runs;
+//   - harness items are reported by the person through Report a bug
+//     (Carl 2026-12-18: "wire this up to the report issue", "offer the
+//     user to review and submit the friction report"): the desk opens its
+//     form prefilled with the items ticked, the person edits and sends it
+//     to the server that served the desk (internal/bugreport: its scrub,
+//     redaction and rate limits), and only then answers here with the
+//     report's ref, {..., report: {issue, url?}}. The gateway sends
+//     nothing itself and runs no command; the ref is kept on each item
+//     approved and in the harness log. With no tracker the desk offers
+//     Copy, and the proposal stays open;
 //   - project items are filed in the project's tracker when it names one
 //     (.dun/session-review.json's tracker, the same template), else applied
 //     on a review/<name> branch by a session of the reviewed agent in the
 //     folder, which may write there.
 //
-// Each item's outcome (the tracker's last line: an issue's id or link; the
-// branch) is kept on the item, and its log gets a line saying it. Discuss
+// Each item's outcome (the report's issue; the project tracker's last line;
+// the branch) is kept on the item, and its log gets a line saying it. Discuss
 // starts a session about the review, beside the proposal: it can read and
 // talk, and approves nothing.
 //
@@ -212,14 +218,22 @@ func (h *reviewHub) deliver(r *reviewRun, transcript, taskKind, summary string, 
 
 // reviewAsk is what an ask row says of a review's proposal.
 type reviewAsk struct {
-	Kind  string            `json:"kind"`
-	Of    string            `json:"of"` // the reviewed session's name
-	Items []reviewItemTitle `json:"items"`
+	Kind     string            `json:"kind"`
+	Of       string            `json:"of"` // the reviewed session's name
+	TaskKind string            `json:"taskKind,omitempty"`
+	Items    []reviewItemTitle `json:"items"`
 }
 
+// reviewAsk is what an ask row says of a review's proposal: for a harness
+// review, each item's text, sort, cost and recurrence too, which the desk
+// prefills its report with, and the task's kind.
 type reviewItemTitle struct {
-	N     int    `json:"n"`
-	Title string `json:"title"`
+	N      int    `json:"n"`
+	Title  string `json:"title"`
+	Body   string `json:"body,omitempty"`
+	Sort   string `json:"sort,omitempty"`
+	Cost   string `json:"cost,omitempty"`
+	Recurs bool   `json:"recurs,omitempty"`
 }
 
 // reviewAsks is the pending proposals as /plans' ask rows.
@@ -235,11 +249,21 @@ func (s *Server) reviewAsks() []askRow {
 		ra := &reviewAsk{Kind: p.Kind, Of: p.Title}
 		for _, it := range p.Items {
 			name := fmt.Sprintf("%d. %s", it.N, it.Title)
-			row.Artifacts = append(row.Artifacts, artifactRow{Label: name, Name: name, Text: cmpOr(it.Body, it.Title)})
-			ra.Items = append(ra.Items, reviewItemTitle{N: it.N, Title: it.Title})
+			text := cmpOr(it.Body, it.Title)
+			if p.Kind == reviewHarness {
+				text = itemCostLine(it) + "\n\n" + text
+			}
+			row.Artifacts = append(row.Artifacts, artifactRow{Label: name, Name: name, Text: text})
+			ra.Items = append(ra.Items, reviewItemTitle{N: it.N, Title: it.Title, Body: it.Body, Sort: it.Sort, Cost: it.Cost, Recurs: it.Recurs})
+		}
+		if p.Kind == reviewHarness {
+			ra.TaskKind = p.TaskKind
 		}
 		row.Use = s.reviews.useText(p)
 		row.Question = fmt.Sprintf("Approve the items to submit: %s.", row.Use)
+		if p.Kind == reviewHarness {
+			row.Question = "Report the items ticked: " + row.Use + "."
+		}
 		row.Review = ra
 		out = append(out, row)
 	}
@@ -249,11 +273,7 @@ func (s *Server) reviewAsks() []askRow {
 // useText is what approving p's items does, in a few words.
 func (h *reviewHub) useText(p reviewProposal) string {
 	if p.Kind == reviewHarness {
-		t := h.s.reviewConfig().HarnessTracker()
-		if t == nil {
-			return "recorded in dun's review log, not filed: no tracker is set (session_review.harness_tracker)"
-		}
-		return "filed in dun's tracker (" + strings.Join(t.Command[:min(3, len(t.Command))], " ") + " …)"
+		return "you read the report, edit it if you like, and send it with Report a bug"
 	}
 	if t, _ := projectTracker(p.Cwd); t != nil {
 		return "filed in the project's tracker (" + strings.Join(t.Command[:min(3, len(t.Command))], " ") + " …)"
@@ -270,6 +290,30 @@ type reviewAnswer struct {
 	Items   []int  `json:"items,omitempty"`
 	Reject  bool   `json:"reject,omitempty"`
 	Note    string `json:"note,omitempty"`
+	// Report is a harness review's: the report the person sent through
+	// Report a bug, which approves the items.
+	Report *reviewReport `json:"report,omitempty"`
+}
+
+// reviewReport is a report's ref as /debug/report answered it.
+type reviewReport struct {
+	Issue string `json:"issue"`
+	URL   string `json:"url,omitempty"`
+}
+
+// itemCostLine is a harness item's sort, cost and recurrence, in words.
+func itemCostLine(it reviewItem) string {
+	s := "Friction"
+	if it.Sort == sortDefect {
+		s = "Defect"
+	}
+	s += ". Cost: " + cmpOr(it.Cost, "not given") + "."
+	if it.Recurs {
+		s += " Recurs: in the harness log from earlier reviews."
+	} else {
+		s += " First seen."
+	}
+	return s
 }
 
 // answerReview takes the person's answer to a review's proposal: what was
@@ -280,9 +324,20 @@ func (s *Server) answerReview(b reviewAnswer) (string, error) {
 	if approve == b.Reject {
 		return "", errors.New("approve (with items, or all) or reject")
 	}
+	if approve && b.Report != nil {
+		b.Report.Issue, b.Report.URL = oneLine(b.Report.Issue, 200), oneLine(b.Report.URL, 500)
+	}
+	var reported *reviewReport
 	p, err := h.props.update(b.ID, func(p *reviewProposal) error {
 		if p.State != propPending {
 			return errNoReview // answered already
+		}
+		if p.Kind == reviewHarness && !b.Reject {
+			// Approved by the report the person sent, and only by it.
+			if b.Report == nil || b.Report.Issue == "" {
+				return errors.New("a harness review's items are approved by reporting them (Report a bug): the answer carries the report")
+			}
+			reported = b.Report
 		}
 		p.Answered = time.Now().UTC()
 		if b.Reject {
@@ -302,6 +357,9 @@ func (s *Server) answerReview(b reviewAnswer) (string, error) {
 		}
 		for i := range p.Items {
 			p.Items[i].Approved = slices.Contains(want, p.Items[i].N)
+			if p.Items[i].Approved && reported != nil {
+				p.Items[i].Outcome, p.Items[i].Link = reported.Issue, reported.URL
+			}
 		}
 		p.State = propSubmitted
 		if p.Kind == reviewProject {
@@ -327,6 +385,17 @@ func (s *Server) answerReview(b reviewAnswer) (string, error) {
 			ns = append(ns, fmt.Sprint(it.N))
 		}
 	}
+	if reported != nil {
+		ref := cmpOr(strings.TrimSpace(reported.Issue+" "+reported.URL), reported.Issue)
+		day := time.Now().UTC().Format("2006-01-02")
+		for _, it := range p.Items {
+			if it.Approved {
+				h.appendLog(p.Kind, p.Cwd, fmt.Sprintf("%s | %s | reported | %d. %s -> %s", day, cmpOr(p.TaskKind, "unknown"), it.N, it.Title, ref))
+			}
+		}
+		h.phase("submitted", &reviewRun{Key: p.ID, Kind: p.Kind, Agent: p.Agent, SessionID: p.Session, Title: p.Title, Cwd: p.Cwd})
+		return fmt.Sprintf("Reported %s as %s.", strings.Join(ns, ", "), reported.Issue), nil
+	}
 	h.wg.Add(1)
 	go func() {
 		defer h.wg.Done()
@@ -337,25 +406,16 @@ func (s *Server) answerReview(b reviewAnswer) (string, error) {
 
 // ---- submitting
 
-// submit files or applies p's approved items, keeping each outcome.
+// submit files or applies p's approved project items, keeping each
+// outcome. (A harness review's were reported by the person: answerReview.)
 func (h *reviewHub) submit(p reviewProposal) {
 	defer h.phase("submitted", &reviewRun{Key: p.ID, Kind: p.Kind, Agent: p.Agent, SessionID: p.Session, Title: p.Title, Cwd: p.Cwd})
 	var tracker *dunconfig.TrackerCommand
 	dir := ""
-	switch p.Kind {
-	case reviewHarness:
-		t := h.s.reviewConfig().HarnessTracker()
-		if t == nil {
-			h.record(p)
-			return
-		}
+	if t, root := projectTracker(p.Cwd); t != nil {
 		tracker, dir = t, t.Dir
-	default:
-		if t, root := projectTracker(p.Cwd); t != nil {
-			tracker, dir = t, t.Dir
-			if dir == "" || !filepath.IsAbs(expandHome(dir)) {
-				dir = filepath.Join(root, dir)
-			}
+		if dir == "" || !filepath.IsAbs(expandHome(dir)) {
+			dir = filepath.Join(root, dir)
 		}
 	}
 	day := time.Now().UTC().Format("2006-01-02")
@@ -384,28 +444,6 @@ func (h *reviewHub) submit(p reviewProposal) {
 			res = "failed: " + err.Error()
 		}
 		h.appendLog(p.Kind, p.Cwd, fmt.Sprintf("%s | %s | filed | %d. %s -> %s", day, cmpOr(p.TaskKind, "unknown"), it.N, it.Title, res))
-	}
-}
-
-// noTracker is an approved harness item's outcome with no tracker set.
-const noTracker = "not filed: no tracker set (session_review.harness_tracker)"
-
-// record keeps p's approved items, filed nowhere: each one's outcome is
-// noTracker, and the harness log has a line for it. No command runs.
-func (h *reviewHub) record(p reviewProposal) {
-	day := time.Now().UTC().Format("2006-01-02")
-	_, _ = h.props.update(p.ID, func(q *reviewProposal) error {
-		for i := range q.Items {
-			if q.Items[i].Approved {
-				q.Items[i].Outcome = noTracker
-			}
-		}
-		return nil
-	})
-	for _, it := range p.Items {
-		if it.Approved {
-			h.appendLog(p.Kind, p.Cwd, fmt.Sprintf("%s | %s | approved | %d. %s -> %s", day, cmpOr(p.TaskKind, "unknown"), it.N, it.Title, noTracker))
-		}
 	}
 }
 

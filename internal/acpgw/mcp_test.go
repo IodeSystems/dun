@@ -12,11 +12,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/iodesystems/dun/internal/ctl"
-	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 	"github.com/iodesystems/dun/internal/testwait"
 )
@@ -124,6 +124,32 @@ func fakeMCPServer() {
 	}
 }
 
+// serverLogs is each test gateway's log (logsOf), by its *Server.
+var serverLogs sync.Map
+
+type logBuf struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logBuf) add(line string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.b.WriteString(line + "\n")
+}
+
+// logsOf is what test gateway s has logged so far.
+func logsOf(s *Server) string {
+	v, ok := serverLogs.Load(s)
+	if !ok {
+		return ""
+	}
+	l := v.(*logBuf)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
 // mcpServer is a gateway with a home, the fake agent configured by mod.
 func mcpServer(t *testing.T, mod func(*AgentConfig)) (*Server, *httptest.Server) {
 	t.Helper()
@@ -135,11 +161,17 @@ func mcpServer(t *testing.T, mod func(*AgentConfig)) (*Server, *httptest.Server)
 	if mod != nil {
 		mod(&cfg)
 	}
-	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": cfg}}, "tok", t.Logf)
+	lb := &logBuf{}
+	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": cfg}}, "tok", func(f string, a ...any) {
+		lb.add(fmt.Sprintf(f, a...))
+		t.Logf(f, a...)
+	})
+	serverLogs.Store(s, lb)
+	t.Cleanup(func() { serverLogs.Delete(s) })
 	s.Home = t.TempDir()
-	s.reviewConf = func() dunconfig.DunConfig { return dunconfig.DunConfig{} } // never the host's config.json
-	s.tools.find = func() string { return exe }                                // a dunctl to link; the real one in TestDunctlFromAgentBash
-	s.mcpx.dund, s.mcpx.dunServers = nil, nil                                  // never the host's own dund or dun config
+	s.reviewConfPath = filepath.Join(t.TempDir(), "config.json") // never the host's config.json
+	s.tools.find = func() string { return exe }                  // a dunctl to link; the real one in TestDunctlFromAgentBash
+	s.mcpx.dund, s.mcpx.dunServers = nil, nil                    // never the host's own dund or dun config
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })
 	return s, hs

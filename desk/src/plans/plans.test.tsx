@@ -690,12 +690,12 @@ describe("the proposals in Waiting on you", () => {
       cwd: "/w/site",
       step: "",
       kind: "approve",
-      goal: "Harness review of “Users migration”",
-      question: "Approve the items to submit: filed in dun's tracker (aw4 issue ask …).",
-      use: "filed in dun's tracker (aw4 issue ask …)",
+      goal: "Project review of “Users migration”",
+      question: "Approve the items to submit: filed in the project's tracker (aw4 issue ask …).",
+      use: "filed in the project's tracker (aw4 issue ask …)",
       at: "2026-12-16T10:00:00Z",
       artifacts: [1, 2, 3].map((n) => ({ label: `${n}. item ${n}`, name: `${n}. item ${n}`, text: `why ${n}` })),
-      review: { kind: "harness", of: "Users migration", items: [1, 2, 3].map((n) => ({ n, title: `item ${n}` })) },
+      review: { kind: "project", of: "Users migration", items: [1, 2, 3].map((n) => ({ n, title: `item ${n}` })) },
     };
     expect(toAsk("hz", rv)?.review?.items).toHaveLength(3); // no step, still an ask
     setPlansForTest("hz", { plans: [planRow], asks: [rv] });
@@ -716,7 +716,7 @@ describe("the proposals in Waiting on you", () => {
     expect(posts.map((p) => [p.url, p.body])).toEqual([["/h/hz/reviews/discuss", { id: "review:ab12" }]]);
     expect(Object.values(store.get().wins).some((w) => w.kind === "session" && w.sessionId === "d7")).toBe(true);
     posts = [];
-    answer = { status: 200, body: '{"sent":"Approved 1, 3: filed in dun\'s tracker."}' };
+    answer = { status: 200, body: '{"sent":"Approved 1, 3: filed in the project\'s tracker."}' };
     await act(async () => primary().click());
     await flush();
     expect(posts.map((p) => [p.url, p.body])).toEqual([["/h/hz/plans/answer", { id: "review:ab12", approve: true, items: [1, 3] }]]);

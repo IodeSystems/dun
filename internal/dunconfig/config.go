@@ -118,10 +118,6 @@ type DunConfig struct {
 	// policy"), and a blessed one starts without asking, marked "no ZDR ·
 	// blessed". blessed_models' list, for agents.
 	BlessedAgents []string `json:"blessed_agents,omitempty"`
-	// SessionReview is dun-acp's session review (docs/dun-acp.md "The
-	// session review"): where an approved harness item is filed. Nil: no
-	// tracker (an approved harness item is recorded, not filed).
-	SessionReview *SessionReview `json:"session_review,omitempty"`
 
 	// adopted is what LoadConfigFile filled in from global-model.json
 	// (adoptGlobalModel): read, never the person's own, so never saved
@@ -1074,32 +1070,35 @@ func LoadPrices() shim.Prices {
 	return p
 }
 
-// SessionReview is the session review's settings (docs/dun-acp.md "The
-// session review").
-type SessionReview struct {
-	// HarnessTracker is how an approved harness item is filed in dun's
-	// tracker; nil (the default) files nothing: the item is recorded in
-	// the harness log and on its proposal. There is no default tracker:
-	// one would file every user's items in one place, public or not.
-	HarnessTracker *TrackerCommand `json:"harness_tracker,omitempty"`
+// HarnessTrackerSet reports whether config file path still sets
+// session_review.harness_tracker, a setting dun no longer reads: approved
+// harness-review items are reported through Report a bug, by the person
+// (docs/decisions.md "Harness review items go through Report a bug").
+// The gateway logs it once and ignores it.
+func HarnessTrackerSet(path string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var c struct {
+		SessionReview *struct {
+			HarnessTracker json.RawMessage `json:"harness_tracker"`
+		} `json:"session_review"`
+	}
+	if json.Unmarshal(b, &c) != nil || c.SessionReview == nil {
+		return false
+	}
+	t := strings.TrimSpace(string(c.SessionReview.HarnessTracker))
+	return t != "" && t != "null"
 }
 
-// TrackerCommand files one item: Command is the program and its
-// arguments, run without a shell, in Dir ("" the gateway's folder; ~ is
-// the home folder). In each argument {title} is the item's title, {body}
-// its text and {body_file} a file holding the text. The last line it
-// prints is the item's outcome (an issue's id or link).
+// TrackerCommand is a project's tracker (.dun/session-review.json): it
+// files one item. Command is the program and its arguments, run without
+// a shell, in Dir ("" the project's folder; ~ is the home folder). In each
+// argument {title} is the item's title, {body} its text and {body_file} a
+// file holding the text. The last line it prints is the item's outcome
+// (an issue's id or link).
 type TrackerCommand struct {
 	Command []string `json:"command"`
 	Dir     string   `json:"dir,omitempty"`
-}
-
-// HarnessTracker is the harness tracker set, nil when none is (or it has
-// no command).
-func (c DunConfig) HarnessTracker() *TrackerCommand {
-	if c.SessionReview != nil && c.SessionReview.HarnessTracker != nil && len(c.SessionReview.HarnessTracker.Command) > 0 {
-		t := *c.SessionReview.HarnessTracker
-		return &t
-	}
-	return nil
 }

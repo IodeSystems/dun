@@ -45,6 +45,8 @@ type reviewHub struct {
 
 	props *propStore // the proposals (reviewprops.go)
 
+	legacy sync.Once // noteLegacy
+
 	mu   sync.Mutex
 	runs map[string]*reviewRun
 	// hook is told each run's phases ("start" before its engine starts,
@@ -52,12 +54,19 @@ type reviewHub struct {
 	hook func(phase string, r reviewRun)
 }
 
-// reviewConfig is dun's config as the reviews read it (tests replace it).
-func (s *Server) reviewConfig() dunconfig.DunConfig {
-	if s.reviewConf != nil {
-		return s.reviewConf()
-	}
-	return dunconfig.LoadConfigFile(dunconfig.ConfigPath())
+// noteLegacy logs, once a gateway, that config.json still sets
+// session_review.harness_tracker, which nothing reads any more: approved
+// harness items are reported by the person through Report a bug.
+func (h *reviewHub) noteLegacy() {
+	h.legacy.Do(func() {
+		p := h.s.reviewConfPath
+		if p == "" {
+			p = dunconfig.ConfigPath()
+		}
+		if dunconfig.HarnessTrackerSet(p) {
+			h.s.Logf("dun-acp: %s sets session_review.harness_tracker, which is no longer read: approved harness review items are reported through Report a bug (docs/dun-acp.md \"The session review\"); ignoring it", p)
+		}
+	})
 }
 
 func newReviewHub(s *Server) *reviewHub {
@@ -138,6 +147,7 @@ func (h *reviewHub) start(a *Agent, sid, title, cwd string) {
 // project's at once.
 func (h *reviewHub) review(a *Agent, sid string, runs []*reviewRun) {
 	s := h.s
+	h.noteLegacy()
 	for _, r := range runs {
 		h.phase("start", r)
 	}
@@ -291,12 +301,119 @@ type reviewItem struct {
 	N     int    `json:"n"`
 	Title string `json:"title"`
 	Body  string `json:"body,omitempty"`
+	// A harness item's (harnessMeta): Sort is "defect" or "friction",
+	// Cost what it cost the session ("14 tool calls, about 6 minutes"),
+	// Recurs that the harness log holds it from earlier reviews.
+	Sort   string `json:"sort,omitempty"`
+	Cost   string `json:"cost,omitempty"`
+	Recurs bool   `json:"recurs,omitempty"`
 	// Approved: the person approved it; Outcome what came of it (an
-	// issue's id or link, a branch), Error why it failed.
+	// issue's id, a branch), Link the issue's link when the tracker gave
+	// one, Error why it failed.
 	Approved bool   `json:"approved,omitempty"`
 	Outcome  string `json:"outcome,omitempty"`
+	Link     string `json:"link,omitempty"`
 	Error    string `json:"error,omitempty"`
 }
+
+// A harness item's sorts.
+const (
+	sortDefect   = "defect"
+	sortFriction = "friction"
+)
+
+var metaLine = regexp.MustCompile(`(?i)^\s*(kind|cost|recurs):\s*(.*?)\s*$`)
+
+// harnessMeta takes a harness item's Kind:, Cost: and Recurs: lines out of
+// its body (review_harness.md asks for them first) into its fields.
+func harnessMeta(it *reviewItem) {
+	var rest []string
+	for _, l := range strings.Split(it.Body, "\n") {
+		m := metaLine.FindStringSubmatch(l)
+		if m == nil {
+			rest = append(rest, l)
+			continue
+		}
+		v := strings.TrimSuffix(m[2], ".")
+		switch strings.ToLower(m[1]) {
+		case "kind":
+			switch w := strings.ToLower(strings.Fields(v + " x")[0]); {
+			case strings.HasPrefix(w, "defect"), w == "bug":
+				it.Sort = sortDefect
+			default:
+				it.Sort = sortFriction
+			}
+		case "cost":
+			it.Cost = v
+		case "recurs":
+			it.Recurs = strings.HasPrefix(strings.ToLower(v), "yes")
+		}
+	}
+	it.Body = strings.TrimSpace(strings.Join(rest, "\n"))
+}
+
+var (
+	callsRE   = regexp.MustCompile(`(?i)(\d+)\+?\s*(?:tool\s*)?calls?`)
+	minutesRE = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\+?\s*(?:min|minutes?)\b`)
+	hoursRE   = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\+?\s*(?:h|hours?)\b`)
+)
+
+// The least cost that makes friction significant: roughly ten tool calls,
+// or several minutes (Carl 2026-12-18: "only include the harness problems
+// if there is significant friction").
+const (
+	significantCalls   = 10
+	significantMinutes = 5
+)
+
+// costly reports whether cost (an item's Cost: line) is at least
+// significantCalls tool calls or significantMinutes minutes.
+func costly(cost string) bool {
+	num := func(re *regexp.Regexp) float64 {
+		best := 0.0
+		for _, m := range re.FindAllStringSubmatch(cost, -1) {
+			var f float64
+			if _, err := fmt.Sscan(m[1], &f); err == nil && f > best {
+				best = f
+			}
+		}
+		return best
+	}
+	return num(callsRE) >= significantCalls || num(minutesRE) >= significantMinutes || num(hoursRE) > 0
+}
+
+// significant reports whether harness item it is worth proposing: a dun
+// defect, friction that cost the session much, or friction the harness
+// log (log, its last lines) already holds from earlier reviews. Recurs
+// is set when the log has its title, whatever the review said.
+func significant(it *reviewItem, log string) bool {
+	if t := strings.ToLower(strings.TrimSpace(it.Title)); t != "" && strings.Contains(strings.ToLower(log), t) {
+		it.Recurs = true
+	}
+	if it.Recurs && strings.TrimSpace(log) == "" {
+		it.Recurs = false // nothing earlier to recur from
+	}
+	return it.Sort == sortDefect || costly(it.Cost) || it.Recurs
+}
+
+// sift keeps a harness review's significant items, numbered again from 1,
+// and the rest as minor.
+func sift(items []reviewItem, log string) (keep, minor []reviewItem) {
+	for _, it := range items {
+		harnessMeta(&it)
+		if significant(&it, log) {
+			it.N = len(keep) + 1
+			keep = append(keep, it)
+		} else {
+			minor = append(minor, it)
+		}
+	}
+	return keep, minor
+}
+
+// harnessLogScan is how many of the harness log's last lines a finding is
+// looked for in (a recurrence).
+const harnessLogScan = 2000
 
 // reviewItemsMax is the most items a review delivers.
 const reviewItemsMax = 16
@@ -405,6 +522,12 @@ func (h *reviewHub) found(a *Agent, r *reviewRun, text, transcript string) {
 		text = scrubProject(text, r.Cwd)
 	}
 	kind, summary, items := parseReview(text)
+	var minor []reviewItem
+	if r.Kind == reviewHarness {
+		// Only significant friction is proposed; the rest is a line each
+		// in the harness log, read before this review's lines go in.
+		items, minor = sift(items, fileTail(h.logPath(r.Kind, r.Cwd), harnessLogScan))
+	}
 	if s.Home != "" {
 		p := filepath.Join(s.Home, "reviews", a.Name, strings.TrimSuffix(logFileName(r.SessionID), ".jsonl")+"."+r.Kind+".md")
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err == nil {
@@ -412,8 +535,12 @@ func (h *reviewHub) found(a *Agent, r *reviewRun, text, transcript string) {
 		}
 	}
 	h.appendLog(r.Kind, r.Cwd, logLine(kind, items))
+	day := time.Now().UTC().Format("2006-01-02")
+	for _, it := range minor {
+		h.appendLog(r.Kind, r.Cwd, fmt.Sprintf("%s | %s | minor | %s (%s)", day, cmpOr(kind, "unknown"), it.Title, cmpOr(it.Cost, "no cost given")))
+	}
 	h.deliver(r, transcript, kind, summary, items) // reviewprops.go: to Waiting on you, or nothing
-	s.Logf("dun-acp: %s: %s review of %s done: %d items", a.Name, r.Kind, r.SessionID, len(items))
+	s.Logf("dun-acp: %s: %s review of %s done: %d items, %d minor", a.Name, r.Kind, r.SessionID, len(items), len(minor))
 }
 
 // logLine is a review's line in its log: the date, the task kind, and its

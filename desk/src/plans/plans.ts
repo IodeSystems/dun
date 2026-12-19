@@ -204,7 +204,19 @@ export interface PlanAsk extends PlanSession {
 export interface ReviewAsk {
   kind: string; // harness, project
   of: string;
-  items: { n: number; title: string }[];
+  /** A harness review's: the session's task, in a few generic words. */
+  taskKind?: string;
+  items: ReviewItem[];
+}
+
+/** A review's item; a harness review's carry its text, sort (defect or friction), cost and whether it recurs. */
+export interface ReviewItem {
+  n: number;
+  title: string;
+  body?: string;
+  sort?: string;
+  cost?: string;
+  recurs?: boolean;
 }
 
 /** An ask's briefing (proto.Brief). */
@@ -294,6 +306,8 @@ export interface AnswerBody {
   result?: unknown;
   /** A review's proposal: the items approved, by number (none: all). */
   items?: number[];
+  /** A harness review's: the report the person sent (Report a bug), which approves the items. */
+  report?: { issue: string; url?: string };
 }
 
 /** What the person did with an ask, before answerBody checks it. */
@@ -306,6 +320,8 @@ export interface AnswerInput {
   ask?: string;
   /** A review's proposal: the items to approve, by number. */
   items?: number[];
+  /** A harness review's: the report sent. */
+  report?: { issue: string; url?: string };
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
@@ -475,8 +491,18 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
 
 function toReview(x: any): ReviewAsk | undefined {
   if (!x || typeof x !== "object" || !str(x.kind) || !Array.isArray(x.items)) return undefined;
-  const items = x.items.filter((i: any) => i && typeof i.n === "number" && str(i.title)).map((i: any) => ({ n: i.n, title: i.title }));
-  return items.length ? { kind: x.kind, of: str(x.of) ?? "", items } : undefined;
+  const items = x.items
+    .filter((i: any) => i && typeof i.n === "number" && str(i.title))
+    .map((i: any): ReviewItem => {
+      const it: ReviewItem = { n: i.n, title: i.title };
+      for (const k of ["body", "sort", "cost"] as const) if (str(i[k])) it[k] = i[k];
+      if (i.recurs === true) it.recurs = true;
+      return it;
+    });
+  if (!items.length) return undefined;
+  const r: ReviewAsk = { kind: x.kind, of: str(x.of) ?? "", items };
+  if (str(x.taskKind)) r.taskKind = x.taskKind;
+  return r;
 }
 
 /** The asks of session skey (host/agent/sessionId): its cards in its chat. */
@@ -610,6 +636,7 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAs
         if (v.items.length === 0) return "Pick at least one item";
         b.items = v.items;
       }
+      if (v.report) b.report = v.report.url ? { issue: v.report.issue, url: v.report.url } : { issue: v.report.issue };
       return b;
     case "clarify": {
       if (!hasReadings(a)) {
