@@ -7,6 +7,7 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -25,7 +26,12 @@ func TestPlanBlockedEntry(t *testing.T) {
 		{ID: "6", Title: "review", Status: "blocked", Owner: "parent", BlockedBy: "vranovaz", Why: "his review"},
 		{ID: "7", Title: "pick a host", Status: "blocked", Owner: "parent", BlockedBy: "you", Why: "which host?"},
 		{ID: "8", Title: "join", Status: "blocked", BlockedBy: "step 2"},
+		{ID: "9", Title: "Postgres or SQLite?", Status: "blocked", BlockedBy: "you", Why: planfile.AskNodeWhy},
 	}}, nil, time.Now())
+	// A main agent's ask node: its title is the question, said once.
+	if e[8].Content != "Waiting on you: Postgres or SQLite?" {
+		t.Errorf("an ask node: %+v", e[8])
+	}
 	// A step dun gave the parent is not the person's for that alone: its
 	// reason named vranovaz and it read as waiting on you
 	// (i_1m9y3ts2efmrtbcnsd87zv). The blocker field decides when given.
@@ -99,14 +105,15 @@ func TestTurnEndsOnBlockedQuestion(t *testing.T) {
 
 // A blocked entry carries its state in _meta, as ACP's status has no
 // blocked: an editor that reads dun's _meta tells waiting on you from a
-// todo without parsing the text. i_1m92ax8046wc7yxanm0hjs.
+// todo without parsing the text. i_1m92ax8046wc7yxanm0hjs. One on you
+// names its step, which the desk's plan sheet opens in Waiting on you.
 func TestPlanBlockedMeta(t *testing.T) {
 	e := planEntries(&proto.Plan{Rows: []proto.PlanNode{
 		{ID: "1", Title: "pick a db", Status: "blocked", Why: "postgres or sqlite?"},
 		{ID: "2", Title: "index", Status: "blocked", Owner: "agent:3", Why: "needs the schema"},
 		{ID: "3", Title: "migrate", Status: "todo"},
 	}}, nil, time.Now())
-	if got := string(e[0].Meta["dun"]); got != `{"status":"blocked","waitingOn":"you","why":"postgres or sqlite?"}` {
+	if got := string(e[0].Meta["dun"]); got != `{"status":"blocked","waitingOn":"you","why":"postgres or sqlite?","step":"1"}` {
 		t.Errorf("on you: %s", got)
 	}
 	if got := string(e[1].Meta["dun"]); got != `{"status":"blocked","waitingOn":"child 3","why":"needs the schema","child":3,"title":"index"}` {

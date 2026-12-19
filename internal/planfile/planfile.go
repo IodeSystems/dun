@@ -110,6 +110,11 @@ const (
 	MetaReadyWhen = "ready when"
 )
 
+// AskNodeWhy is a main agent's ask node's reason (plansvc AskNodeStep):
+// its entry in an editor's plan reads as its question alone, not the
+// reason too (acp/convert.go blockedText).
+const AskNodeWhy = "waiting on the person's answer"
+
 // An ask on a step, as fields (docs/plan-format.md "Asks"; Carl
 // 2026-12-17, the file is the interface): a [!] step blocked by you holds
 // its question in ask, and an answer ask its options (a comma list), the
