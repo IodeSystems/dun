@@ -9,7 +9,7 @@
 // small panel (Pop).
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { askTitle, type ConfigOption, type Session } from "../session";
+import { askTitle, type ConfigOption, type PlanEntry, type Session } from "../session";
 import * as store from "../store";
 import { currentName, grouped } from "../forms/settings";
 import { configRow } from "../forms/Settings";
@@ -19,7 +19,10 @@ import { openTerminal } from "../term/open";
 import type { Row } from "./cbar";
 import { NONE, approvalKey, loosens, sandboxesOf, type Sandboxes } from "../sandbox";
 import { SandboxConfirm } from "../SandboxConfirm";
-import { asksFirst, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, running, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
+import { asksFirst, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, planAgent, running, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
+import { refreshBackground } from "../background/background";
+import { useWork, workWord } from "../background/subwork";
+import { SubDot } from "../nav/SessRows";
 
 const Svg = ({ children }: { children: ReactNode }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -483,21 +486,71 @@ export function PlanPop({ s, count, label }: { s: Session; count: string; label:
         </>
       }
     >
-      {() => (
+      {(close) => (
         <>
           <span className="cPopHead">Plan · {count.replace("/", " of ")}</span>
           {s.ask && <span className="cPopAsk">● {askTitle(s.ask)}</span>}
-          <ol className="cPlan">
-            {s.plan.map((p, i) => (
-              <li key={i} className={p.status}>
-                <span className="cPlanMark">{planMark(p.status)}</span>
-                <span>{p.content}</span>
-              </li>
-            ))}
-          </ol>
+          <PlanSteps s={s} close={close} />
         </>
       )}
     </Pop>
+  );
+}
+
+/**
+ * The plan's steps (Carl 2026-12-18: "show the working agents, and be able
+ * to click on the plan items to nav to the agent window"). A step a
+ * sub-agent owns says which, and whether it (or one it started) works or
+ * waits on you, from Background's rows (background/subwork.ts; read again
+ * as the sheet opens); a click opens the sub-agent's window, the one
+ * Background and its parent's link open (store.openAgent). A step with no
+ * sub-agent is not a link.
+ */
+function PlanSteps({ s, close }: { s: Session; close: () => void }) {
+  useEffect(() => void refreshBackground(s.host), [s.host]);
+  return (
+    <ol className="cPlan">
+      {s.plan.map((p, i) => {
+        const a = planAgent(p);
+        return a ? (
+          <PlanAgentStep key={i} s={s} p={p} n={a.n} title={a.title} close={close} />
+        ) : (
+          <li key={i} className={p.status}>
+            <span className="cPlanMark">{planMark(p.status)}</span>
+            <span>{p.content}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function PlanAgentStep({ s, p, n, title, close }: { s: Session; p: PlanEntry; n: number; title: string; close: () => void }) {
+  const id = store.agentId(s.id, `child ${n}`);
+  const w = useWork(s.host, id, true);
+  const word = workWord(w);
+  const who = `sub-agent ${n}` + (word ? ` · ${word}` : "");
+  return (
+    <li className={p.status}>
+      <button
+        type="button"
+        className="cPlanGo"
+        title={`Open sub-agent ${n}'s window`}
+        aria-label={`${title}: ${who}. Open its window`}
+        onClick={() => {
+          close();
+          store.openAgent(s.host, id);
+        }}
+      >
+        <span className="cPlanMark">{planMark(p.status)}</span>
+        <span className="cPlanText">
+          <span>{title}</span>
+          <span className={"cPlanWho" + (w.asking ? " ask" : "")}>
+            <SubDot w={w} /> {who}
+          </span>
+        </span>
+      </button>
+    </li>
   );
 }
 

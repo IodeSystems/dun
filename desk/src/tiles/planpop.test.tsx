@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { newSession, type PlanEntry, type Session } from "../session";
 import * as store from "../store";
 import { PlanPop, popRoom } from "./Composer";
+import { planAgent } from "./composer";
+import { resetBackgroundForTest, setBackgroundForTest, type BgItem } from "../background/background";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.fetch = async () => new Response("", { status: 404 });
@@ -28,6 +30,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  resetBackgroundForTest();
   host.remove();
   rects.clear();
   Element.prototype.getBoundingClientRect = realRect;
@@ -91,5 +94,57 @@ describe("the plan sheet", () => {
     const r = popRoom(p);
     expect(r.room).toBe(500 - 6);
     expect(r.dx).toBe(0);
+  });
+});
+
+// Carl 2026-12-18: "show the working agents, and be able to click on the
+// plan items to nav to the agent window". Sub-agents are dund sessions
+// "<parent>.<n>" owning plan steps; Background's rows say which work.
+describe("the plan sheet's sub-agents", () => {
+  const sub = (id: string, state: string, parent = id.replace(/\.\d+$/, "")): BgItem => ({ host: "hz", kind: "agent", key: `agent:dun:${id}`, agent: "dun", sessionId: id, parent, cwd: "/w/api", title: "x", state, dund: true });
+  const owned = (content: string, n: number, status = "in_progress"): PlanEntry => ({ content: `${content} (child ${n}: working)`, status, _meta: { dun: { child: n, title: content } } });
+  const open = (plan: PlanEntry[]) => {
+    const s = sess(plan);
+    store.set({ sessions: { [s.key]: s }, wins: {} });
+    act(() => root.render(<PlanPop s={s} count="0/4" label="Plan" />));
+    act(() => host.querySelector<HTMLButtonElement>("button[aria-label=Plan]")!.click());
+    return s;
+  };
+  const rows = () => [...host.querySelectorAll<HTMLLIElement>(".cPlan li")];
+
+  it("says each step's sub-agent and whether it works or waits on you; one no sub-agent owns is not a link", () => {
+    setBackgroundForTest("hz", [sub("d1.2", "busy"), sub("d1.3", "asking"), sub("d1.5.1", "asking")]);
+    open([owned("Parse", 2), owned("Lint", 3), { content: "Ship", status: "pending" }, owned("Docs", 4), owned("Index", 5)]);
+    const r = rows();
+    expect(r.map((li) => li.querySelector(".cPlanWho")?.textContent?.trim() ?? null)).toEqual([
+      "sub-agent 2 · working",
+      "sub-agent 3 · waiting on you",
+      null,
+      "sub-agent 4", // idle: not listed, still its window
+      "sub-agent 5 · waiting on you", // its own sub-agent asks
+    ]);
+    expect(r[0].querySelector(".cPlanText > span")!.textContent).toBe("Parse"); // the title, not the text's "(child 2: working)"
+    expect(r[2].querySelector("button")).toBeNull();
+    expect(r[0].querySelector(".navSubDot.pulse:not(.ask)")).not.toBeNull();
+    expect(r[1].querySelector(".navSubDot.ask:not(.pulse)")).not.toBeNull();
+    expect(r[3].querySelector(".navSubDot")).toBeNull();
+  });
+
+  it("opens the sub-agent's window, the one Background opens, and closes the sheet", () => {
+    setBackgroundForTest("hz", [sub("d1.2", "busy")]);
+    open([owned("Parse", 2)]);
+    act(() => rows()[0].querySelector<HTMLButtonElement>("button")!.click());
+    const subs = Object.values(store.get().wins).filter((w) => w.kind === "session" && w.sessionId === "d1.2");
+    expect(subs).toEqual([expect.objectContaining({ host: "hz", agent: "dun", cwd: "/w/api" })]);
+    expect(host.querySelector(".cPop")).toBeNull();
+    // Background's row for it opens the same window, not a second.
+    store.resumeSession("hz", "dun", "d1.2", "/w/api");
+    expect(Object.values(store.get().wins).filter((w) => w.kind === "session" && w.sessionId === "d1.2")).toHaveLength(1);
+  });
+
+  it("reads the sub-agent from dun's meta, or from an older dun acp's text", () => {
+    expect(planAgent(owned("Parse", 2))).toEqual({ n: 2, title: "Parse" });
+    expect(planAgent({ content: "Lint (child 3: waiting on job, 12m)", status: "in_progress" })).toEqual({ n: 3, title: "Lint" });
+    expect(planAgent({ content: "Ship it (soon)", status: "pending" })).toBeNull();
   });
 });

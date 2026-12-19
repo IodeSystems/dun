@@ -220,6 +220,18 @@ export function planIcon(plan: PlanEntry[], asks: boolean): { count: string; lab
   return { count: `${done}/${total}`, label: `Plan: ${done} of ${total} done${asks ? ", the agent asks you" : ""}` };
 }
 
+/**
+ * The sub-agent a plan entry's step is owned by, and the step's own title:
+ * from dun's _meta (dun.child, dun.title), else from the text an older dun
+ * acp adds, "<title> (child N: <state>)". Null for a step no sub-agent owns.
+ */
+export function planAgent(e: PlanEntry): { n: number; title: string } | null {
+  const m = e._meta?.dun;
+  if (m && typeof m.child === "number" && m.child > 0) return { n: m.child, title: typeof m.title === "string" && m.title ? m.title : e.content };
+  const t = /^(.*) \(child ([1-9]\d*): [^()]*\)$/.exec(e.content);
+  return t ? { n: Number(t[2]), title: t[1] } : null;
+}
+
 /** Which icons the row draws, left to right. The computer always; tool
  *  calls and MCP on their own on the desktop (on the phone they are in
  *  the computer's menu); the jobs while one runs; the rest when there is

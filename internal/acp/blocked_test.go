@@ -109,7 +109,7 @@ func TestPlanBlockedMeta(t *testing.T) {
 	if got := string(e[0].Meta["dun"]); got != `{"status":"blocked","waitingOn":"you","why":"postgres or sqlite?"}` {
 		t.Errorf("on you: %s", got)
 	}
-	if got := string(e[1].Meta["dun"]); got != `{"status":"blocked","waitingOn":"child 3","why":"needs the schema"}` {
+	if got := string(e[1].Meta["dun"]); got != `{"status":"blocked","waitingOn":"child 3","why":"needs the schema","child":3,"title":"index"}` {
 		t.Errorf("on a child: %s", got)
 	}
 	if e[2].Meta != nil {

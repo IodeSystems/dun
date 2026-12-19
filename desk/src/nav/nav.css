@@ -200,7 +200,16 @@ button.navB:hover { background: var(--hover); }
 .pSheetBody { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 10px 12px; }
 .pSheetBody .sessList { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
 
+/* The sub-agents' dot (SessRows.tsx SubDot, StatusIcon's sub): amber while
+   one works, blue while one waits on the person; it pulses while any works. */
+.navSubDot { fill: var(--wait); }
+.navSubDot.ask { fill: var(--ask); }
+.navSubDot.pulse { animation: navPulse 1.4s ease-in-out infinite; }
+@keyframes navPulse { 50% { opacity: .3; } }
+.navSubSolo { flex: none; width: 12px; height: 12px; vertical-align: -2px; }
+
 @media (prefers-reduced-motion: reduce) {
+  .navSubDot.pulse { animation: none; }
   .sidenav { transition: none; }
   .navSpin { animation: none; border-color: var(--accent); }
   .navSt.working, .navChev { animation: none; transition: none; }

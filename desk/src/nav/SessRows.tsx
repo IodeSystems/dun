@@ -13,6 +13,7 @@ import { CloseSession } from "../close/CloseAsk";
 import { ChoiceList } from "../forms/ChoiceList";
 import type { Activity } from "../recent";
 import { loopTip } from "../session";
+import type { Work } from "../background/subwork";
 import * as store from "../store";
 import { costShort, sessionTip, whenText, type NavSession } from "./model";
 import { showsSnippet, useSnippetMode } from "./snippet";
@@ -383,6 +384,21 @@ function RowAsk({ n, kind }: { n: NavSession; kind: AskKind }) {
         }}
       />
     </div>
+  );
+}
+
+/** The sub-agents' dot's circle (SubDot; inside StatusIcon): amber while one works, blue while one waits on the person, pulsing while any works. */
+function subCircle(w: Work) {
+  return <circle className={"navSubDot" + (w.asking ? " ask" : "") + (w.busy ? " pulse" : "")} cx="8" cy="8" r="2.6" stroke="none" />;
+}
+
+/** The sub-agents' dot on its own (the plan sheet's steps); nothing when none works or waits. */
+export function SubDot({ w }: { w: Work }) {
+  if (!w.busy && !w.asking) return null;
+  return (
+    <svg className="navSubSolo" viewBox="0 0 16 16" aria-hidden>
+      {subCircle(w)}
+    </svg>
   );
 }
 

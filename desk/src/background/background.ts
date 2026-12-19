@@ -192,6 +192,17 @@ export function useBackground(hosts: string[], sessions: Record<string, Session>
   return allItems(hosts, sessions, by);
 }
 
+const none: BgItem[] = [];
+
+/** Host's items as its gateway last gave them (none yet, or none to give: an empty list); the same list until a read changes it. */
+export const hostItems = (host: string): BgItem[] => byHost[host] ?? none;
+
+/** Calls f each time a host's items change; its end. */
+export function subscribeBackground(f: () => void): () => void {
+  subs.add(f);
+  return () => void subs.delete(f);
+}
+
 /** For tests: host's items as its gateway gave them (null: it has no /background). */
 export function setBackgroundForTest(host: string, items: BgItem[] | null) {
   byHost = { ...byHost, [host]: items };

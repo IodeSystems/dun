@@ -116,11 +116,11 @@ func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) [
 			e.Status = sdk.PlanEntryStatusCompleted
 		case "blocked":
 			e.Content = blockedText(r)
-			e.Meta = blockedMeta(r)
 			if onPerson(r) {
 				e.Priority = sdk.PlanEntryPriorityHigh // the person's to act on
 			}
 		}
+		e.Meta = entryMeta(r)
 		if r.Ready && e.Status == sdk.PlanEntryStatusPending {
 			e.Priority = sdk.PlanEntryPriorityHigh // it can start now
 		}
@@ -176,18 +176,34 @@ func blockedText(r proto.PlanNode) string {
 	return "Waiting on you: " + r.Title
 }
 
-// blockedMeta is a blocked entry's _meta: {"dun": {"status": "blocked",
-// "waitingOn": "you", "child N", a name or step (left out: not said),
-// "why": ..., "readyWhen": ...}}. ACP's status has no
-// blocked, so the text says it (blockedText) and this says it to an
-// editor that reads dun's _meta, without parsing the text.
-func blockedMeta(r proto.PlanNode) sdk.Meta {
-	b, err := json.Marshal(struct {
-		Status    string `json:"status"`
+// entryMeta is an entry's _meta, nil for one with nothing to add. A
+// blocked one: {"dun": {"status": "blocked", "waitingOn": "you", "child
+// N", a name or step (left out: not said), "why": ..., "readyWhen": ...}}.
+// ACP's status has no blocked, so the text says it (blockedText) and this
+// says it to an editor that reads dun's _meta, without parsing the text.
+// A node a child owns adds "child": N and "title", the node's own title
+// (the text adds the child's state to it): the desk links the entry to
+// the child's window and says its state from dund's rows (Carl
+// 2026-12-18, docs/decisions.md "The plan sheet shows its sub-agents").
+func entryMeta(r proto.PlanNode) sdk.Meta {
+	var m struct {
+		Status    string `json:"status,omitempty"`
 		WaitingOn string `json:"waitingOn,omitempty"`
 		Why       string `json:"why,omitempty"`
 		ReadyWhen string `json:"readyWhen,omitempty"`
-	}{"blocked", waitingOn(r), r.Why, r.ReadyWhen})
+		Child     int    `json:"child,omitempty"`
+		Title     string `json:"title,omitempty"`
+	}
+	if r.Status == "blocked" {
+		m.Status, m.WaitingOn, m.Why, m.ReadyWhen = "blocked", waitingOn(r), r.Why, r.ReadyWhen
+	}
+	if n, ok := childOwner(r.Owner); ok {
+		m.Child, m.Title = n, r.Title
+	}
+	if m.Status == "" && m.Child == 0 {
+		return nil
+	}
+	b, err := json.Marshal(m)
 	if err != nil {
 		return nil
 	}
