@@ -43,6 +43,8 @@ type reviewHub struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
+	props *propStore // the proposals (reviewprops.go)
+
 	mu   sync.Mutex
 	runs map[string]*reviewRun
 	// hook is told each run's phases ("start" before its engine starts,
@@ -60,7 +62,7 @@ func (s *Server) reviewConfig() dunconfig.DunConfig {
 
 func newReviewHub(s *Server) *reviewHub {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &reviewHub{s: s, ctx: ctx, cancel: cancel, runs: map[string]*reviewRun{}}
+	return &reviewHub{s: s, ctx: ctx, cancel: cancel, runs: map[string]*reviewRun{}, props: &propStore{home: func() string { return s.Home }}}
 }
 
 // close stops the runs and waits for their engines to be gone.
@@ -155,7 +157,7 @@ func (h *reviewHub) review(a *Agent, sid, title, cwd string) {
 				s.Logf("dun-acp: %s: %s review of %s failed: %v", a.Name, r.Kind, sid, err)
 				return
 			}
-			h.found(a, r, text)
+			h.found(a, r, text, tp)
 		}()
 	}
 	wg.Wait()
@@ -397,13 +399,14 @@ func scrubProject(text, cwd string) string {
 	return text
 }
 
-// found keeps what review r found, beside its transcript, and logs it.
-func (h *reviewHub) found(a *Agent, r *reviewRun, text string) {
+// found keeps what review r found, beside its transcript, logs it and
+// delivers it.
+func (h *reviewHub) found(a *Agent, r *reviewRun, text, transcript string) {
 	s := h.s
 	if r.Kind == reviewHarness {
 		text = scrubProject(text, r.Cwd)
 	}
-	kind, _, items := parseReview(text)
+	kind, summary, items := parseReview(text)
 	if s.Home != "" {
 		p := filepath.Join(s.Home, "reviews", a.Name, strings.TrimSuffix(logFileName(r.SessionID), ".jsonl")+"."+r.Kind+".md")
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err == nil {
@@ -411,6 +414,7 @@ func (h *reviewHub) found(a *Agent, r *reviewRun, text string) {
 		}
 	}
 	h.appendLog(r.Kind, r.Cwd, logLine(kind, items))
+	h.deliver(r, transcript, kind, summary, items) // reviewprops.go: to Waiting on you, or nothing
 	s.Logf("dun-acp: %s: %s review of %s done: %d items", a.Name, r.Kind, r.SessionID, len(items))
 }
 

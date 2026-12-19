@@ -381,7 +381,8 @@ func (s *Server) deleteSession(a *Agent, c peer, id json.RawMessage, sid string)
 	s.loops.stopLoop(a.Name, sid)
 	s.titles.remove(a.Name, sid)
 	s.marks.forget(a.Name, sid)
-	s.dropFavorite(a.Name, sid) // favorites.go: the ones this gateway keeps for its own host
+	s.reviews.props.forget(a.Name, sid) // its reviews' proposals
+	s.dropFavorite(a.Name, sid)         // favorites.go: the ones this gateway keeps for its own host
 	a.mu.Lock()
 	if ss := a.sessions[sid]; ss != nil {
 		ss.broadcast(notification(noteMark, map[string]any{"sessionId": sid, "deleted": true}), c)

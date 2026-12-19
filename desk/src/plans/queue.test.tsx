@@ -156,6 +156,30 @@ describe("the queue", () => {
   });
 });
 
+describe("a session review's proposal", () => {
+  it("is an item with no chat (none opened, none loaded) until Discuss starts one; its head names the review", () => {
+    const rv = ask("review:1", {
+      session: "review:1",
+      sessionId: "",
+      kind: "approve",
+      goal: "Project review of “Users migration”",
+      question: "Approve the items to submit: applied on a new branch.",
+      use: "applied on a new branch",
+      artifacts: [{ label: "1. A make target", name: "1. A make target", text: "why" }],
+      review: { kind: "project", of: "Users migration", items: [{ n: 1, title: "A make target" }] },
+    });
+    setPlansForTest("hz", { asks: [rv] });
+    const before = Object.keys(store.get().sessions);
+    view();
+    expect(host.querySelector(".plHead")!.textContent).toBe("site: Project review of “Users migration”, 1 item");
+    expect(host.querySelector(".chatPane")).toBeNull();
+    expect(Object.keys(store.get().sessions)).toEqual(before);
+    expect(host.querySelector(".plQChat")).toBeNull(); // no "open the chat"
+    const acts = [...host.querySelectorAll(".plActs button")];
+    expect(acts.map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
+  });
+});
+
 describe("the side bar's rows", () => {
   it("lists each item with its pin, the pinned on top", () => {
     setPinnedForTest([{ section: "asks", key: "hz\nb", host: "hz" }]);

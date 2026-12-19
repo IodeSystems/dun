@@ -167,6 +167,9 @@ type askRow struct {
 	Plan   string `json:"plan,omitempty"`
 	Blocks int    `json:"blocks,omitempty"`
 	Stale  bool   `json:"stale,omitempty"`
+	// Review: a session review's proposal (reviewprops.go): its kind, the
+	// reviewed session's name and its items, approved by number.
+	Review *reviewAsk `json:"review,omitempty"`
 }
 
 // ownerRow is who owns an ask (proto.AskOwner), as the desk reads it.
@@ -334,6 +337,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		asks = append(asks, row)
 	}
 	asks = append(asks, s.liveAsks()...)
+	asks = append(asks, s.reviewAsks()...) // reviewprops.go
 	asks, steps := joinAsks(all, asks, open, s.dundStatus(r.Context()))
 	if steps == nil {
 		steps = []askStepRow{}
@@ -355,6 +359,19 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 	var b liveAnswer
 	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&b) != nil || b.ID == "" {
 		http.Error(w, "{id, choice?, pick?, approve?, reject?, ask?, note?, result?}", http.StatusBadRequest)
+		return
+	}
+	if isReviewID(b.ID) { // a session review's proposal (reviewprops.go)
+		sent, err := s.answerReview(reviewAnswer{ID: b.ID, Approve: b.Approve, Items: b.Items, Reject: b.Reject, Note: b.Note})
+		if err != nil {
+			code := http.StatusBadRequest
+			if errors.Is(err, errNoReview) {
+				code = http.StatusNotFound
+			}
+			http.Error(w, err.Error(), code)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sent": sent})
 		return
 	}
 	if isLive(b.ID) { // an agent's request held open (liveasks.go)

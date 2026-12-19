@@ -186,6 +186,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/plans", s.servePlans)                    // plans.go
 	s.hostRoute("/plans/answer", s.servePlansAnswer)
 	s.hostRoute("/plans/image", s.servePlansImage)
+	s.hostRoute("/reviews", s.serveReviews) // reviewprops.go
+	s.hostRoute("/reviews/discuss", s.serveReviews)
 	s.liveRoutes()     // living.go
 	s.yourAsksRoutes() // yourasks.go
 	s.hostRoute("/term/", s.serveTerm)

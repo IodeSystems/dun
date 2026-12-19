@@ -42,6 +42,8 @@ type liveRow struct {
 type liveAnswer struct {
 	proto.PlanAnswer
 	Result json.RawMessage `json:"result,omitempty"`
+	// Items: a session review's items approved, by number (reviewprops.go).
+	Items []int `json:"items,omitempty"`
 }
 
 func isLive(id string) bool { return strings.HasPrefix(id, livePrefix) }

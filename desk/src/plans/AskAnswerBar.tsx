@@ -9,7 +9,8 @@
 // - clarify, with readings: each with what it would do, and the routes: a
 //   reading or "Other…" decides it here; "Ask <the requester>" or "Ask
 //   someone else…" (a name) has it asked; with none, the answer's words;
-// - approve (a document, a proposal): Approve.
+// - approve (a document, a proposal): Approve; a session review's
+//   proposal approves the items ticked (items), by number.
 // Once sent, the gateway's word ("step 8: you approved mail.txt").
 
 import { useState } from "react";
@@ -26,7 +27,7 @@ export function requesterOf(a: PlanAsk): string {
   return d && !["you", "requester", "findable"].includes(d.toLowerCase()) ? d : "the requester";
 }
 
-export function AskAnswerBar({ a, pick, onSent, onDiscuss }: { a: PlanAsk; pick?: number; onSent?: (said: string) => void; onDiscuss?: () => void }) {
+export function AskAnswerBar({ a, pick, items, onSent, onDiscuss }: { a: PlanAsk; pick?: number; /** A review's: the items ticked (none given: all). */ items?: number[]; onSent?: (said: string) => void; onDiscuss?: () => void }) {
   const [choice, setChoice] = useState<string | undefined>();
   const [note, setNote] = useState("");
   const [who, setWho] = useState("");
@@ -139,12 +140,14 @@ export function AskAnswerBar({ a, pick, onSent, onDiscuss }: { a: PlanAsk; pick?
         {err && <span className="plErr">{err}</span>}
         {reject}
         {onDiscuss && (
-          <button type="button" onClick={onDiscuss} disabled={busy} title="Talk it over with the session that asked">
+          <button type="button" onClick={onDiscuss} disabled={busy} title={a.review ? "Talk it over in a session of its own; it approves nothing" : "Talk it over with the session that asked"}>
             Discuss
           </button>
         )}
         <span className="plGap" />
-        {a.kind === "approve" ? (
+        {a.review ? (
+          <ReviewApprove a={a} items={items ?? a.review.items.map((i) => i.n)} busy={busy} send={send} />
+        ) : a.kind === "approve" ? (
           <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy} title={(a.artifacts?.length ?? 0) > 0 ? "Approve these artifacts, as shown, for this use" : "Approve it as shown"}>
             Approve
           </button>
@@ -159,5 +162,16 @@ export function AskAnswerBar({ a, pick, onSent, onDiscuss }: { a: PlanAsk; pick?
         )}
       </div>
     </div>
+  );
+}
+
+/** A review's Approve: the items ticked, "Approve" when all are, "Approve 2 of 3" when some. */
+function ReviewApprove({ a, items, busy, send }: { a: PlanAsk; items: number[]; busy: boolean; send: (v: AnswerInput) => Promise<void> }) {
+  const all = a.review!.items.length;
+  const label = items.length === all ? "Approve" : `Approve ${items.length} of ${all}`;
+  return (
+    <button type="button" className="primary" onClick={() => void send({ approve: true, items })} disabled={busy || items.length === 0} title={`Submit the ticked items: ${a.use ?? ""}`}>
+      {label}
+    </button>
   );
 }
