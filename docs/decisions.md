@@ -11062,3 +11062,61 @@ Carl:
 4. Drop the old names once nothing old runs.
 
 The dev key's design and hardening are in docs/desk-integrity.md (aw4 i_1ma57daqz2kys50s4x4ez4). Nothing real is created without Carl.
+
+## The desk's integrity: the anchor is the browser's origin attribution, not a pinning worker (Carl 2026-12-18)
+
+aw4 i_1ma57daqz2kys50s4x4ez4 (p1). Carl: "What do we think of security
+here? Would someone, if they owned beta.dun server be able to do anything
+bad to the dun users?" The answer was yes. Whoever serves the desk's
+JavaScript holds the tunnels' plaintext and the use of the device key.
+In practice that is remote control of every paired host, and
+persistence by phishing a TOTP code to add a device. Carl's "Yes" to
+working on it led to docs/desk-integrity.md (the threat model, the
+options, the browser facts, the spike in tools/spike-desk-integrity.mjs).
+
+- **A pinning service worker is not an anchor.** Measured in Chrome 159:
+  - it refuses changed assets and a forged manifest;
+  - the browser re-fetches a changed worker script on its own, and the
+    old worker cannot refuse it;
+  - a hard reload skips the worker, and one hostile page then
+    unregisters the pin.
+
+  The HTTP cache delays a swap by 24 h at most (the spec). It is not
+  built, not even as a tripwire. "The desk installs as an app, with no
+  service worker" stands.
+- **The anchor is WebAuthn's origin.** The browser writes
+  `clientDataJSON.origin` and refuses an rpId outside the page's domain,
+  so a page cannot claim another origin. The host's own desk
+  (`<id>.localhost:<port>`) is code from the host's signed binary.
+  Approvals made there are code-trusted. Hosts require them, or a
+  confirm at a host's shell, for membership and authority changes: add
+  a device or host, passkeys, a TOTP reset, invites, trust links and
+  runs, and the split key. TOTP from the hosted desk only proposes.
+  This narrows "TOTP first" for those changes; that is Carl's call
+  before increment 2. The check compares the full origin, port
+  included, because rpIds carry no port (measured), and it requires
+  device-bound passkeys.
+- **The local desk is the end state on computers** (dun-desk local, the
+  re-arch). Phones keep the hosted desk until a shell exists. A
+  hosted-desk device stays the operator's while unlocked, but no longer
+  escalates or persists.
+- **Desks apart from the relay** (Carl 2026-12-18: dev.desk.dun,
+  rc.desk.dun, desk.dun; channels dev, rc, release). A relay compromise
+  no longer reaches the code. The desk origin's operator and its DNS
+  still do.
+- **Dev builds signed by CI with a dev key** (Carl: "an external
+  auto-sign of dev builds -- perhaps a github secret … Then for RC and
+  main, we use trust"):
+  - The dev key is an Ed25519 key in minisign's format, pinned only by
+    dev builds, and never accepted on rc or release.
+  - Pins are kept per channel, so `key_next` rotates only its own
+    channel's pin.
+  - The secret lives in an Environment limited to dev. A separate
+    signing job on a GitHub runner, after the tests, has no
+    pull_request trigger and pins its actions by SHA.
+  - Sigstore attestations stay, for audit.
+  - It proves CI built the bytes from a commit on dev. It does not
+    prove the commit or the workflow were not someone's who can push.
+  - "Built by GitHub" needs the dev build on GitHub's runners rather
+    than the self-hosted one.
+  - No real key or secret has been made; that waits on Carl.
