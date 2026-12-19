@@ -11120,3 +11120,13 @@ options, the browser facts, the spike in tools/spike-desk-integrity.mjs).
   - "Built by GitHub" needs the dev build on GitHub's runners rather
     than the self-hosted one.
   - No real key or secret has been made; that waits on Carl.
+
+## The root signing key is Carl's trust key; the dev key is certified by it (Carl 2026-12-18)
+
+Carl: "The root signing key should be my trust key - that's the safest thing I own -- passkeys in 1pw, remote key part, encrypted half key."
+
+- **The one key clients pin is the trust key:** a split key, with passkeys in 1Password, a remote key part and an encrypted half. It signs rc and release manifests.
+- **The CI dev key is not pinned.** It is accepted only with a certificate the trust key signs: "dev key K, channel dev only, valid until T", short-lived, about 90 days.
+- **This replaces docs/desk-integrity.md's pin per channel.** Clients pin one root. A leaked dev key reaches dev users only until its certificate expires, or until the root signs a revocation, with no client release.
+- **The rule from before holds:** an rc or release client never accepts a dev certificate.
+- **Rotating the root** is `key_next`, signed by the current root.
