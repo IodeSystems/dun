@@ -44,6 +44,8 @@ type liveAnswer struct {
 	Result json.RawMessage `json:"result,omitempty"`
 	// Items: a session review's items approved, by number (reviewprops.go).
 	Items []int `json:"items,omitempty"`
+	// Report: a harness review's report, sent by the person (reviewprops.go).
+	Report *reviewReport `json:"report,omitempty"`
 }
 
 func isLive(id string) bool { return strings.HasPrefix(id, livePrefix) }

@@ -24,7 +24,6 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/bugreport"
-	"github.com/iodesystems/dun/internal/dunconfig"
 )
 
 // TokenProtocolPrefix carries the token in the WebSocket subprotocol, as a
@@ -117,13 +116,13 @@ type Server struct {
 	side     sideHub        // the side bar's rows and loops, pushed (sidebar.go)
 	marks    *markStore     // archived sessions and reviews (archive.go)
 	reviews  *reviewHub     // the session reviews in the background (reviews.go)
-	// reviewConf is dun's config for the reviews (nil: config.json; tests
-	// set their own).
-	reviewConf func() dunconfig.DunConfig
-	previews   *previewHub        // links resolved to previews (preview.go)
-	forwards   *forwardHub        // ports forwarded through the desk (forward.go)
-	reports    *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
-	push       *pushHub           // Web Push to the person's devices (push.go)
+	// reviewConfPath is the config.json the reviews check for a setting
+	// no longer read ("": dun's own; tests set their own).
+	reviewConfPath string
+	previews       *previewHub        // links resolved to previews (preview.go)
+	forwards       *forwardHub        // ports forwarded through the desk (forward.go)
+	reports        *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
+	push           *pushHub           // Web Push to the person's devices (push.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
 	hostsMu     sync.RWMutex       // remotes and remoteNames (DELETE /hosts/<name> changes them)

@@ -4332,8 +4332,9 @@ background reviews, approve to submit".
 the logs), `reviewrun.go` (the engine), `reviewprops.go` (the proposal,
 the answer, the submission), `review_harness.md` (the harness review's
 instructions, embedded), `review.go` (the lookups, the transcript);
-`desk/src/plans/` (AskCard, AskAnswerBar, ProposalDoc, QueueView),
-`desk/src/background/`.
+`desk/src/plans/` (AskCard, AskAnswerBar, ProposalDoc, QueueView,
+friction.ts: the harness review's report), `desk/src/debug/BugDialog.tsx`
+(Report a bug, prefilled), `desk/src/background/`.
 
 - **Close is instant.** With Review ticked, `_dunacp/session/archive`
   archives the session and answers `{archived, reviewing: true}` at once;
@@ -4409,6 +4410,24 @@ instructions, embedded), `review.go` (the lookups, the transcript);
   reads and asks no one; it answers with a line `Task kind: …`, then its
   proposals as a numbered list (a one-line title, then a few lines of
   what to change and why), or "No items.".
+- **Only significant harness friction is proposed** (Carl 2026-12-18:
+  "only include the harness problems if there is significant
+  friction"). `review_harness.md` asks for an item only for a dun defect
+  (a wrong result, a hang, a crash, a command that misbehaves), friction
+  that cost roughly 10+ tool calls or several minutes, or friction the
+  harness log holds from earlier reviews (with the log's own title), and
+  for each item's text to begin with `Kind: defect|friction`, `Cost: …`
+  (counted from the transcript) and `Recurs: yes|no`; lesser friction is
+  listed too, with its small cost. The gateway checks it (`sift`,
+  reviews.go): it takes those three lines out of the item into its
+  fields, and proposes an item only when its kind is defect, its cost
+  says at least 10 calls, 5 minutes or any hours, or it recurs: its
+  title is in the harness log's last 2000 lines (whatever its Recurs
+  said), or it says it recurs and the log is not empty. The rest are
+  minor: a line each in the harness log, `| minor | <title> (<cost>)`,
+  so a recurrence shows next time, and no proposal. The kept items are
+  numbered again from 1; a review whose items are all minor delivers
+  nothing.
 - **The project's instructions**: the lookup is the subprojects'
   (`nearestText` in `projectsrun.go`): from the session's folder up, the
   nearest folder that has them wins, and within a folder
@@ -4436,11 +4455,15 @@ instructions, embedded), `review.go` (the lookups, the transcript);
 - **One proposal per review**, or none when it found nothing: an approve
   ask in `/plans` (id `review:<hex>`, its own `session`), its artifacts
   the numbered items ("1. <title>", the item's text), `use` what approving
-  does ("filed in dun's tracker (aw4 issue ask …)", "recorded in dun's
-  review log, not filed: no tracker is set …", "applied on a new
+  does ("you read the report, edit it if you like, and send it with
+  Report a bug", "applied on a new
   branch, review/<name>-<date>, by a session in <folder>", "filed in the
   project's tracker (…)"), `why` the review's text before its list, and
-  `review: {kind, of, items: [{n, title}]}`. The record is the
+  `review: {kind, of, items: [{n, title}]}`. A harness review's items also
+  carry `body`, `sort` (defect, friction), `cost` and `recurs`, its
+  `taskKind`, and each artifact's text begins with "Defect. Cost: 14
+  tool calls. First seen." (or "Recurs: in the harness log from earlier
+  reviews."). The record is the
   gateway's, `<home>/reviews/proposals.json` (state); `GET /reviews` lists
   every proposal with what came of it. Deleting the session drops its
   proposals.
@@ -4448,27 +4471,46 @@ instructions, embedded), `review.go` (the lookups, the transcript);
   Harness review of “name”, 3 items". Each item has a tick, all ticked;
   the primary on the right is **Approve**, or "Approve 2 of 3" with some
   unticked (none ticked: disabled). Reject and Discuss on its left. It
-  has no chat until Discuss starts one.
+  has no chat until Discuss starts one. A harness review's primary is
+  **Report to <label>** (the label from `/debug/info`), below.
 - **The answer** is POST `/plans/answer`, the one answer path: `{id,
   approve: true, items?: [1, 3]}` (no items: all) or `{id, reject: true,
   note?}`; a number it does not have is a 400, a second answer a 404.
   Nothing is filed or applied before it, and nothing in the review's own
   text is read as an answer: "approved" in an item is only text.
-- **Approved harness items** are filed in dun's tracker, one each, by
-  config.json's `session_review.harness_tracker`. It has no default
-  (coordinator 2026-12-18: a default such as `gh issue create` on
-  iodesystems/dun would publish every user's items in a public repo).
-  With none set, approving runs no command: each approved item's outcome
-  is "not filed: no tracker set (session_review.harness_tracker)", and the
-  harness log has a line for it (`| approved | 1. <title> -> not filed: …`).
-  A review that failed (its engine did not start or answer, or a dun that
-  cannot be held read only) has a line too: `| failed | <why>`.
-  Set, it is `{"command": [...], "dir": "..."}`, run without a shell
-  in `dir` (`~` the home folder), `{title}`, `{body}` and `{body_file}`
-  replaced in each argument. On Carl's box it is
-  `{"command": ["aw4", "issue", "ask", "{title}", "--body", "{body}",
-  "--project", "dun", "--by", "session-review"], "dir":
-  "~/local/src/iodesystems/aw4"}`.
+- **Harness items are reported through Report a bug** (Carl
+  2026-12-18: "if we wire this up to the report issue and only include
+  the harness problems if there is significant friction", "Then after
+  the review, we can offer the user to review and submit the friction
+  report"; decisions.md "Harness review items go through Report a
+  bug"). **Report to <label>** opens the desk's Report a bug form
+  prefilled with the friction report of the items ticked
+  (`desk/src/plans/friction.ts`): one report for them all, headed
+  "Friction in dun, found by a harness review of a closed session (task:
+  …)", each item its number and title, its cost line and its text; kind
+  bug when one is a defect, else feature; the debug report and the
+  screenshot not attached unless the person ticks them. The person reads
+  it, edits it if they like, and sends it with the form's own **Report
+  to <label>** (primary, right): it goes to the server that served the
+  desk, `POST /debug/report`, through the same `bugreport.Handler` as any
+  report (its scrub, redaction, rate limits; the person's words as
+  written). Only then does the desk answer, `{id, approve: true, items,
+  report: {issue, url?}}`; Cancel sends nothing and leaves the proposal
+  open. One report a review reads better in the tracker than one an
+  item (one issue to triage per session), and keeps a review well inside
+  the form's 10 an hour. The gateway sends nothing and runs no command:
+  a harness approval without `report` is a 400; with it, each approved
+  item's outcome is the issue and its link the url, and the harness log
+  gets `| reported | 1. <title> -> <issue> <url>` per item. With no
+  tracker (`/debug/info` unavailable) the proposal says "Bug reports
+  are not set up here" and its primary is **Copy** (the same report, as
+  text); nothing is sent, and the proposal stays until reported or
+  rejected. A review that failed (its engine did not start or answer, or
+  a dun that cannot be held read only) has a log line too: `| failed |
+  <why>`.
+- **`session_review.harness_tracker` is gone** (one path). An old
+  config.json that sets it is ignored: the gateway logs once that it is
+  no longer read (`dunconfig.HarnessTrackerSet`), and nothing runs it.
 - **Approved project items** are filed in the project's tracker when it
   names one, `.dun/session-review.json`'s `{"tracker": {"command",
   "dir"}}` (the nearest up; `dir` relative to that folder), the same way;
@@ -4477,9 +4519,11 @@ instructions, embedded), `review.go` (the lookups, the transcript);
   makes the branch, commits there and does not push or merge. It is a
   session like any: it writes in the folder, and what it asks goes to
   the person.
-- **The outcome links back**: each item keeps its own (the tracker's last
-  printed line: an issue's id or link; "branch review/…"; or its error),
-  and the log gets a line per filing (`| filed | 1. <title> -> i_123`),
+- **The outcome links back**: each item keeps its own (the report's
+  issue and link; the project tracker's last printed line: an issue's id
+  or link; "branch review/…"; or its error), and the log gets a line per
+  report (`| reported | 1. <title> -> i_123 <url>`), per filing (`| filed
+  | 1. <title> -> i_123`),
   per branch (`| applied on review/… | 1. <title>`) or for a rejection
   (`| rejected | <note>`).
 - **Discuss** (POST `/reviews/discuss {id}` → `{agent, sessionId, cwd,
@@ -4502,12 +4546,21 @@ instructions, embedded), `review.go` (the lookups, the transcript);
   write, a permission, a terminal and a form, none of it reaching the
   desk; an empty review delivers nothing; the two kinds' instructions,
   logs and prompts, the transcript not pasted, the harness text with no
-  project path or name; approving 1 and 3 files only those, nothing
-  before, the review's own "approved" approving nothing, the outcomes and
-  log lines, a second answer refused; the project apply on its branch,
-  the project's tracker, Reject, Discuss once); `archive_test.go` (the
-  archive, the lookup order, the log's place); `desk/src/plans/
-  plans.test.tsx` (the ticks, Approve 2 of 3, the items sent, Discuss),
+  project path or name; TestReviewHarnessReported: nothing reported
+  before the person's report, a harness approval without one refused,
+  the report through the gateway's /debug/report, then 1 and 3 approved
+  by its ref, the review's own "approved" approving nothing, the
+  outcomes and log lines, a minor item logged and not proposed, a
+  second answer refused; TestReviewHarnessTrackerIgnored: the old
+  setting logged once and nothing run; TestReviewHarnessOnlySignificant:
+  only minor findings deliver nothing and are logged, one found again is
+  proposed as recurring; the project apply on its branch, the project's
+  tracker, Reject, Discuss once); `archive_test.go` (the archive, the
+  lookup order, the log's place); `desk/src/plans/friction.test.tsx`
+  (Report to <label> opens the form prefilled, Cancel sends nothing, the
+  edited words are what the form's Report sends, then the answer with
+  its ref; no tracker: Copy, nothing sent), `plans.test.tsx` (the ticks,
+  Approve 2 of 3, the items sent, Discuss),
   `queue.test.tsx` (no chat until Discuss), `close/close.test.tsx`,
   `background/background.test.tsx` (the review row opens nothing).
 

@@ -362,7 +362,7 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isReviewID(b.ID) { // a session review's proposal (reviewprops.go)
-		sent, err := s.answerReview(reviewAnswer{ID: b.ID, Approve: b.Approve, Items: b.Items, Reject: b.Reject, Note: b.Note})
+		sent, err := s.answerReview(reviewAnswer{ID: b.ID, Approve: b.Approve, Items: b.Items, Reject: b.Reject, Note: b.Note, Report: b.Report})
 		if err != nil {
 			code := http.StatusBadRequest
 			if errors.Is(err, errNoReview) {

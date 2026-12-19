@@ -10938,6 +10938,19 @@ Why split them: one review mixed the two. In the review of "Visible tasks", it o
 - **Project items are applied by a session the person can see**, on a branch of its own, after approval. Only the review itself is hidden.
 - **The window path was removed** once the background path's tests held, rather than kept behind a setting. A setting would keep a second review path to maintain, with nothing left that needs it.
 
+## Harness review items go through Report a bug, and only significant friction is proposed (Carl 2026-12-18)
+
+Carl, on where approved harness-review items go: "if we wire this up to the report issue and only include the harness problems if there is significant friction." And: "Then after the review, we can offer the user to review and submit the friction report."
+
+This replaces the harness half of "Session reviews: instant close, two background reviews, approve to submit": its config.json command template (`session_review.harness_tracker`) is removed. docs/dun-acp.md "The session review" has it as built.
+
+- **The harness review's approval is Report a bug.** Its primary is "Report to <label>", the label from `/debug/info`. It opens the Report a bug form, prefilled with the friction report of the items ticked: each item with its cost and whether it recurs. The person reads it, edits it if they like, and sends it with the form's own button. The report goes to the server that served the desk, through the same `bugreport.Handler` as every report (same scrub, redaction, rate limits). Only then does the desk answer the proposal, with the report's ref. That ref is kept on the items and in the harness log. Cancel sends nothing. With no tracker the proposal says "Bug reports are not set up here" and offers Copy.
+- **Why the form, not a post on approve:** Carl's second word. The person sees what leaves, in the form they already know, and can change it. Every tracker detail stays behind the one interface (`bugreport.Sink`), so the gateway needs no command template, and an operator who has set up bug reports has set up this too.
+- **One report a review, not one an item:** one issue to triage per session reads better in aw4 than several near-duplicates. It also keeps a review well inside the form's 10 reports an hour. It is a bug when one item is a dun defect, else a feature request. The person can switch it.
+- **The gateway can refuse, but cannot send.** A harness approval without a report ref is a 400, and the gateway runs nothing. So the approval is still only the person's answer, and nothing goes before it.
+- **Significant only.** An item must be a dun defect, friction that cost roughly 10+ tool calls or several minutes, or friction the harness log already holds. The instructions ask the review to give each item's kind, cost and recurrence. The gateway checks what it can: the kind, the numbers in the cost (10 calls, 5 minutes), and the title against the log. Anything less is one `minor` line in the harness log and no proposal, so if the same finding comes back, it is proposed then.
+- **One path:** the old setting is not kept as a fallback. A config that still sets it is ignored, with one log line.
+
 ## Your asks are dund's record, moved by the agent, closed by the person (Carl 2026-12-18)
 
 docs/asks.md "Your questions and requests: the other direction" is the

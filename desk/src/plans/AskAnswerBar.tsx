@@ -10,11 +10,18 @@
 //   reading or "Other…" decides it here; "Ask <the requester>" or "Ask
 //   someone else…" (a name) has it asked; with none, the answer's words;
 // - approve (a document, a proposal): Approve; a session review's
-//   proposal approves the items ticked (items), by number.
+//   proposal approves the items ticked (items), by number; a harness
+//   review's is "Report to <the tracker>": Report a bug opens prefilled
+//   with the items ticked (friction.ts), and only the report the person
+//   sends from there approves them, its ref in the answer. Where reports
+//   are not set up: that, and Copy; nothing is sent.
 // Once sent, the gateway's word ("step 8: you approved mail.txt").
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MessageBox } from "../forms/MessageBox";
+import { openBug } from "../debug/BugDialog";
+import { info, type Info } from "../debug/reports";
+import { frictionReport } from "./friction";
 import { answerAsk, answerBody, AnswerError, hasReadings, picksImages, type AnswerInput, type PlanAsk } from "./plans";
 
 const OTHER = "\u0000other";
@@ -145,7 +152,9 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss }: { a: PlanAsk
           </button>
         )}
         <span className="plGap" />
-        {a.review ? (
+        {a.review?.kind === "harness" ? (
+          <HarnessReport a={a} items={items ?? a.review.items.map((i) => i.n)} busy={busy} send={send} />
+        ) : a.review ? (
           <ReviewApprove a={a} items={items ?? a.review.items.map((i) => i.n)} busy={busy} send={send} />
         ) : a.kind === "approve" ? (
           <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy} title={(a.artifacts?.length ?? 0) > 0 ? "Approve these artifacts, as shown, for this use" : "Approve it as shown"}>
@@ -172,6 +181,56 @@ function ReviewApprove({ a, items, busy, send }: { a: PlanAsk; items: number[]; 
   return (
     <button type="button" className="primary" onClick={() => void send({ approve: true, items })} disabled={busy || items.length === 0} title={`Submit the ticked items: ${a.use ?? ""}`}>
       {label}
+    </button>
+  );
+}
+
+/** A harness review's: "Report to <the tracker>" opens Report a bug with the friction report; with no tracker, Copy. */
+function HarnessReport({ a, items, busy, send }: { a: PlanAsk; items: number[]; busy: boolean; send: (v: AnswerInput) => Promise<void> }) {
+  const [inf, setInf] = useState<Info | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void info().then(
+      (i) => live && setInf(i),
+      () => live && setInf({ available: false }),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  const rep = () => frictionReport(a.review!, items);
+  if (inf && !inf.available)
+    return (
+      <>
+        <span className="plErr" role="status">
+          Bug reports are not set up here
+        </span>
+        <button
+          type="button"
+          className="primary"
+          disabled={items.length === 0}
+          onClick={() =>
+            void navigator.clipboard.writeText(rep().text).then(
+              () => setCopied(true),
+              () => {},
+            )
+          }
+          title="Copy the items ticked as text, to send another way"
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </>
+    );
+  return (
+    <button
+      type="button"
+      className="primary"
+      disabled={busy || !inf || items.length === 0}
+      title="Read the report, edit it if you like, and send it"
+      onClick={() => openBug(undefined, { ...rep(), onFiled: (f) => void send({ approve: true, items, report: { issue: f.issue, url: f.url } }) })}
+    >
+      {inf?.label ? `Report to ${inf.label}` : "Report"}
     </button>
   );
 }

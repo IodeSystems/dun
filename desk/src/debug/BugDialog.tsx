@@ -4,13 +4,26 @@
 // by default), sent to the server's tracker (reports.ts). Where the server
 // has none it says so and offers Copy report and Download. Cancel on the
 // left, the primary action on the right.
+//
+// Prefilled (a harness review's friction report, plans/friction.ts): the
+// kind and the words given, nothing attached unless the person ticks it;
+// what they send, edits and all, is what goes, and onFiled hears of it.
+// Cancel sends nothing.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { displayName, fileReport, info, setDisplayName, type Filed, type Info, type Kind } from "./reports";
 import { buildReport, reportJSON, type DebugReport } from "./report";
 import "./debug.css";
 
-let open: { report?: DebugReport } | null = null;
+/** What the form opens with (a friction report's). */
+export interface Prefill {
+  kind: Kind;
+  text: string;
+  /** Told the ref once the report is filed. */
+  onFiled?: (f: Filed) => void;
+}
+
+let open: { report?: DebugReport; prefill?: Prefill } | null = null;
 const subs = new Set<() => void>();
 const setOpen = (v: typeof open) => {
   open = v;
@@ -18,8 +31,8 @@ const setOpen = (v: typeof open) => {
 };
 
 /** Opens the form; report is the one to attach (a pop-out's: the desk's), else this page's when it is sent. */
-export function openBug(report?: DebugReport) {
-  setOpen({ report });
+export function openBug(report?: DebugReport, prefill?: Prefill) {
+  setOpen({ report, prefill });
 }
 
 /** One frame of the screen the person picks (the browser asks), as a JPEG's base64; null if they decline. */
@@ -65,7 +78,7 @@ export function BugDialog() {
     () => open,
   );
   if (!o) return null;
-  return <BugForm report={o.report} close={() => setOpen(null)} />;
+  return <BugForm report={o.report} prefill={o.prefill} close={() => setOpen(null)} />;
 }
 
 /** What a filed report's answer says. */
@@ -73,12 +86,12 @@ export function filedWords(f: Filed): string {
   return `Reported as ${f.issue}${f.status ? "; waiting for review" : ""}.`;
 }
 
-function BugForm({ report, close }: { report?: DebugReport; close: () => void }) {
-  const [kind, setKind] = useState<Kind>("bug");
-  const [text, setText] = useState("");
+function BugForm({ report, prefill, close }: { report?: DebugReport; prefill?: Prefill; close: () => void }) {
+  const [kind, setKind] = useState<Kind>(prefill?.kind ?? "bug");
+  const [text, setText] = useState(prefill?.text ?? "");
   const [name, setName] = useState(displayName);
   const [contact, setContact] = useState("");
-  const [attach, setAttach] = useState(true);
+  const [attach, setAttach] = useState(!prefill);
   const [shot, setShot] = useState(false);
   const [inf, setInf] = useState<Info | null>(null);
   const [busy, setBusy] = useState(false);
@@ -102,7 +115,9 @@ function BugForm({ report, close }: { report?: DebugReport; close: () => void })
     try {
       setDisplayName(name.trim());
       const s = shot ? await screenshot() : null;
-      setDone(await fileReport({ kind, text: text.trim(), contact: contact.trim(), displayName: name.trim(), report: attach ? rep() : undefined, screenshot: s ?? undefined }));
+      const f = await fileReport({ kind, text: text.trim(), contact: contact.trim(), displayName: name.trim(), report: attach ? rep() : undefined, screenshot: s ?? undefined });
+      setDone(f);
+      prefill?.onFiled?.(f);
     } catch (e) {
       setErr(String((e as Error).message ?? e));
     } finally {
@@ -165,7 +180,7 @@ function BugForm({ report, close }: { report?: DebugReport; close: () => void })
               ))}
             </div>
             <label htmlFor="bugText">{kind === "bug" ? "What happened?" : "What would you like?"}</label>
-            <textarea id="bugText" ref={ta} rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === "bug" ? "What you did, what you expected, what happened instead" : "What you want to do, and what is in the way"} />
+            <textarea id="bugText" ref={ta} rows={prefill ? 12 : 5} value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === "bug" ? "What you did, what you expected, what happened instead" : "What you want to do, and what is in the way"} />
             <div className="bugWho">
               <input aria-label="Your name (optional)" placeholder="Your name (optional)" value={name} onChange={(e) => setName(e.target.value)} />
               <input aria-label="How to reach you (optional)" placeholder="How to reach you (optional)" value={contact} onChange={(e) => setContact(e.target.value)} />
