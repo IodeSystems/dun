@@ -5,6 +5,7 @@
 //	ux mcp                           a stdio MCP server (stub.go); also run as `notes-mcp`
 //	ux assemble …                    write run.json, BRIEF.md, ACTIONS.md (assemble.go)
 //	ux sizes -walk F [-size WxH]…    the sizes a walk runs at, "COLS ROWS" per line (sizes.go)
+//	ux persona AGENT.md              a persona's brief: its text, the frontmatter off (persona.go)
 package main
 
 import (
@@ -20,7 +21,7 @@ func main() {
 		return
 	}
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: ux llm|mcp|assemble|sizes [flags]")
+		fmt.Fprintln(os.Stderr, "usage: ux llm|mcp|assemble|sizes|persona [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -31,6 +32,11 @@ func main() {
 	case "assemble":
 		if err := runAssemble(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ux assemble:", err)
+			os.Exit(1)
+		}
+	case "persona":
+		if err := runPersona(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ux persona:", err)
 			os.Exit(1)
 		}
 	case "sizes":

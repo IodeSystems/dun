@@ -15,6 +15,7 @@ import (
 // file for the actions.
 type walk struct {
 	Name     string   `json:"name"`
+	Kind     string   `json:"kind"` // "" a terminal walk (ttyrec), "desk" the desk in a browser (bin/ux-desk)
 	Scenario string   `json:"scenario"`
 	Role     string   `json:"role"`
 	Goal     string   `json:"goal"`
@@ -33,6 +34,9 @@ type walk struct {
 type recResult struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error"`
+	// Marks: a desk walk's pictures (tools/uxdesk/walk.mjs writes them
+	// with the result; a terminal walk's are render.json's).
+	Marks []mark `json:"marks"`
 	Steps []struct {
 		ID    string   `json:"id"`
 		OK    bool     `json:"ok"`
@@ -48,12 +52,14 @@ type renderMeta struct {
 	GIF       string  `json:"gif"`
 	GIFFrames int     `json:"gif_frames"`
 	Duration  float64 `json:"duration_s"`
-	Marks     []struct {
-		N     int    `json:"n"`
-		Label string `json:"label"`
-		PNG   string `json:"png"`
-		TXT   string `json:"txt"`
-	} `json:"marks"`
+	Marks     []mark  `json:"marks"`
+}
+
+type mark struct {
+	N     int    `json:"n"`
+	Label string `json:"label"`
+	PNG   string `json:"png"`
+	TXT   string `json:"txt"`
 }
 
 type runStep struct {
@@ -76,8 +82,9 @@ type runFile struct {
 	Stamp    string            `json:"stamp"`
 	Product  map[string]string `json:"product"`
 	Harness  []string          `json:"harness"`
-	Terminal string            `json:"terminal"`
-	Font     string            `json:"font"`
+	Terminal string            `json:"terminal,omitempty"`
+	Screen   string            `json:"screen,omitempty"` // a desk walk's: the browser's viewport
+	Font     string            `json:"font,omitempty"`
 	OK       bool              `json:"ok"`
 	Error    string            `json:"error,omitempty"`
 	Steps    []runStep         `json:"steps"`
@@ -119,7 +126,11 @@ func runAssemble(args []string) error {
 	// The brief describes this run's terminal: one run directory is one size.
 	var at size
 	if *sz != "" {
-		s, err := parseSize(*sz)
+		parse := parseSize
+		if w.Kind == "desk" {
+			parse = parseScreen
+		}
+		s, err := parse(*sz)
 		if err != nil {
 			return err
 		}
@@ -140,7 +151,9 @@ func runAssemble(args []string) error {
 		return err
 	}
 	var rm renderMeta
-	if err := readJSON(filepath.Join(*dir, "render.json"), &rm); err != nil {
+	if w.Kind == "desk" {
+		rm.Marks = rr.Marks
+	} else if err := readJSON(filepath.Join(*dir, "render.json"), &rm); err != nil {
 		return err
 	}
 	scen, err := os.ReadFile(*scenPath)
@@ -158,8 +171,12 @@ func runAssemble(args []string) error {
 	}
 	rf := runFile{Walk: w.Name, Scenario: w.Scenario, Role: w.Role, Goal: w.Goal, Note: w.Note, Stamp: *stamp,
 		Product: map[string]string{"name": "dun", "version": *version}, Harness: notes,
-		Terminal: fmt.Sprintf("%d×%d cells, rendered %d×%d px per cell", w.Cols, w.Rows, rm.CellW, rm.CellH),
-		Font:     rm.Font, OK: rr.OK, Error: rr.Error, GIF: rm.GIF, Cast: *cast}
+		Font: rm.Font, OK: rr.OK, Error: rr.Error, GIF: rm.GIF, Cast: *cast}
+	if w.Kind == "desk" {
+		rf.Screen = screenWords(w)
+	} else {
+		rf.Terminal = fmt.Sprintf("%d×%d cells, rendered %d×%d px per cell", w.Cols, w.Rows, rm.CellW, rm.CellH)
+	}
 	for _, m := range rm.Marks {
 		st := runStep{N: m.N, ID: m.Label, Promise: promise[m.Label], PNG: m.PNG, TXT: m.TXT}
 		if i, ok := res[m.Label]; ok {
@@ -258,13 +275,11 @@ func brief(w walk, rf runFile, scenario string) string {
 			"what sets its bar, and what it must do. It is the product's brief, written by its owner; it is not its code.\n\n", rf.ProductBrief)
 	}
 	b.WriteString("## What you are looking at\n\n")
-	fmt.Fprintf(&b, "A terminal window, %d columns by %d rows, dark background. Each step below is one moment of it: "+
-		"a picture (`.png`) of the window exactly as it looked, and a text file (`.txt`) with every character that was on it. "+
-		"The text file starts with what you did to get there, then lists the keys and controls the screen itself names, "+
-		"then the whole screen.\n\n", w.Cols, w.Rows)
-	b.WriteString("Two things on these screens belong to the test, not to the product, and are not yours to judge: " +
-		"the folder path (a temporary folder standing in for your home folder) and the answers the assistant gives " +
-		"(a stand-in model gives a fixed answer). Everything else is the product as it ships.\n\n")
+	if w.Kind == "desk" {
+		b.WriteString(deskLooking(w))
+	} else {
+		terminalLooking(&b, w)
+	}
 	fmt.Fprintf(&b, "## Your goal, today\n\n%s\n\n", w.Goal)
 	if w.Role != "" {
 		fmt.Fprintf(&b, "Your role: %s\n\n", w.Role)
@@ -292,6 +307,48 @@ func brief(w walk, rf runFile, scenario string) string {
 		"Write it to this directory as `<your name in lower case>.md` (`lenny.md`, `george.md`, `ives.md`). " +
 		"Write no other file.\n")
 	return b.String()
+}
+
+// screenWords is a desk run's screen, in run.json.
+func screenWords(w walk) string {
+	if isPhone(w) {
+		return fmt.Sprintf("a phone, %d×%d (CSS pixels), pictures at 2× (%d×%d)", w.Cols, w.Rows, 2*w.Cols, 2*w.Rows)
+	}
+	return fmt.Sprintf("a browser window on a laptop, %d×%d", w.Cols, w.Rows)
+}
+
+// isPhone: a desk run at a phone's width (the desk's own phone layout
+// begins at 700 pixels).
+func isPhone(w walk) bool { return w.Cols <= 700 }
+
+// deskLooking is a desk run's "What you are looking at".
+func deskLooking(w walk) string {
+	var b strings.Builder
+	if isPhone(w) {
+		fmt.Fprintf(&b, "Your phone's browser, %d by %d, held upright, dark theme. You use it with your thumb: you tap, you type on the "+
+			"phone's keyboard, you scroll.", w.Cols, w.Rows)
+	} else {
+		fmt.Fprintf(&b, "A browser window on your laptop, %d by %d, dark theme. You use the mouse and the keyboard.", w.Cols, w.Rows)
+	}
+	b.WriteString(" Each step below is one moment of it: a picture (`.png`) of the screen exactly as it looked, and a text file " +
+		"(`.txt`) with what could be seen on it, top to bottom. The text file starts with what you did to get there, then lists " +
+		"the buttons, links and boxes the screen offered, then everything on the screen, each control marked with what kind it is " +
+		"([button], [link], [text box]).\n\n")
+	b.WriteString("Some things on these screens belong to the test, not to the product, and are not yours to judge: the folder " +
+		"names (`/home/sam` stands in for your home folder), the computer's name (`laptop`), and the answers the assistant gives " +
+		"(a stand-in model gives a fixed answer). Everything else is the product as it ships.\n\n")
+	return b.String()
+}
+
+// terminalLooking is a terminal run's "What you are looking at".
+func terminalLooking(b *strings.Builder, w walk) {
+	fmt.Fprintf(b, "A terminal window, %d columns by %d rows, dark background. Each step below is one moment of it: "+
+		"a picture (`.png`) of the window exactly as it looked, and a text file (`.txt`) with every character that was on it. "+
+		"The text file starts with what you did to get there, then lists the keys and controls the screen itself names, "+
+		"then the whole screen.\n\n", w.Cols, w.Rows)
+	b.WriteString("Two things on these screens belong to the test, not to the product, and are not yours to judge: " +
+		"the folder path (a temporary folder standing in for your home folder) and the answers the assistant gives " +
+		"(a stand-in model gives a fixed answer). Everything else is the product as it ships.\n\n")
 }
 
 // actions is ACTIONS.md, the runner's half of the action log (LEN-5): what

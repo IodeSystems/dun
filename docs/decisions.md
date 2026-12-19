@@ -11267,3 +11267,28 @@ resolution" have it as built.
   the first Discuss makes one. Their old discussion session, if any,
   stays an ordinary session. A desk from before gets a session to open
   from the same endpoint, so neither side has to be upgraded first.
+
+## The desk is walked in a sealed container; the personas run on the local model (Carl 2026-12-19)
+
+Carl: "I see a value for having a desk harness and an isolation container so
+we can have Lenny, George, and Ives run a round with it (all local)", then
+"And they would run on the localllm".
+
+- **bin/ux-desk is bin/ux for the desk, and keeps its rules**: hermetic, a
+  real arrival (LEN-4), a self-contained run directory (LEN-2) of the same
+  shape, so the personas read it unchanged. A step's text is the
+  accessibility tree of what was on screen and not covered, never the DOM's
+  tags or classes: an evaluator who reads class names learns the code's
+  vocabulary.
+- **The walk runs in a container with `--network none`**, not on the host
+  with chosen ports: the desk is a gateway, dund, an agent and a browser,
+  and a stray default (port 7477, ~/.dun, the host's dund socket) on the
+  host would reach Carl's running desk. In the container there is nothing
+  to reach. The image holds only the environment (pinned by digest, apt
+  from a fixed snapshot); the code is built from the checkout and mounted.
+- **The round runs on the local model, outside the container**: each
+  persona a `dun -p --no-exec` run in its own copy of the run directory,
+  read only but for its report, a scratch HOME, the persona's agent text
+  word for word. Only the walk is sealed; the walk's agent stays on the
+  stub so walks are reproducible, and only the judging uses a real model.
+- docs/ux-desk.md has the build.

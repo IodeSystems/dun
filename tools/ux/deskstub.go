@@ -1,0 +1,149 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+// The desk's walks (bin/ux-desk, ux/walks/desk-*.json) ask the stub for
+// what a session at the desk needs: the main agent asking the person a
+// question, the way dun's prompt tells it to (a `dunctl ask` with its
+// briefing, which makes the question a step of the session's plan and
+// returns at once); the discussion's answer; and the main agent going on
+// once the person has answered.
+
+// deskAskCommand is the main agent's question about Friday's release:
+// two options, each with its pros, cons and risks, a recommendation and
+// why, as dunctl ask requires before anything reaches the person.
+const deskAskCommand = `dunctl ask "Which greeting should Friday's release print?" ` +
+	`--tldr "greet prints hello, team today. The team notes ask for a short greeting. Keep it, or shorten it before the release?" ` +
+	`--option "Keep it as it is" --pros "nothing changes for the team" --cons "it stays longer than the notes ask" --risks "none" ` +
+	`--option "Shorten it to hi" --pros "short, as the notes ask" --cons "the team sees a different greeting on Friday" --risks "a script that looks for the old words stops matching" ` +
+	`--recommend "Keep it as it is" --why "nothing is broken, and a release day is not the day to change what people see" --file main.go`
+
+// The words the walks type, and the stub's answers to them.
+const (
+	deskRequest = "get greet ready for friday's release" // the person's request to the main agent, word for word
+	deskAsked   = "I have asked you which greeting the release should print: it is waiting for you. " +
+		"Meanwhile I checked the rest: greet builds, and its README is up to date."
+	deskDiscussed = "If you keep it, the team sees \"hello, team\" on Friday, as they do today. " +
+		"If you shorten it, they see \"hi\", and anything that looks for the old words stops matching. " +
+		"Nothing in greet changes until you answer."
+	deskReady     = "I have read the question and main.go. Ask me what you want to know before you answer."
+	deskReport    = "The person asked what the team would see each way, then chose to keep the greeting as it is."
+	deskNoted     = "Noted: the person kept the greeting. Nothing else is waiting."
+	deskKept      = "You chose to keep the greeting as it is, so main.go stays as it is. greet is ready for Friday's release."
+	deskShortened = "You chose to shorten it: main.go now prints \"hi\". greet is ready for Friday's release."
+)
+
+// execTool is the name of the tool that runs a command, "" when the
+// request offers none.
+func execTool(tools []json.RawMessage) string {
+	for _, n := range []string{"exec", "bash"} {
+		if hasTool(tools, n) {
+			return n
+		}
+	}
+	return ""
+}
+
+// toolEnding is the name of the request's tool whose name ends with
+// suffix (an MCP server's tools carry its id in front), "" when none.
+func toolEnding(tools []json.RawMessage, suffix string) string {
+	for _, raw := range tools {
+		var t struct {
+			Function struct {
+				Name string `json:"name"`
+			} `json:"function"`
+		}
+		if json.Unmarshal(raw, &t) == nil && strings.HasSuffix(t.Function.Name, suffix) {
+			return t.Function.Name
+		}
+	}
+	return ""
+}
+
+// lastUser is the text of the last message from the user role.
+func lastUser(req chatRequest) string {
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		var m struct {
+			Role    string `json:"role"`
+			Content any    `json:"content"`
+		}
+		if json.Unmarshal(req.Messages[i], &m) != nil || m.Role != "user" {
+			continue
+		}
+		if s, ok := m.Content.(string); ok {
+			return s
+		}
+		b, _ := json.Marshal(m.Content)
+		return string(b)
+	}
+	return ""
+}
+
+// lastMessage is the last message's role and text.
+func lastMessage(req chatRequest) (role, text string) {
+	if len(req.Messages) == 0 {
+		return "", ""
+	}
+	var m struct {
+		Role    string `json:"role"`
+		Content any    `json:"content"`
+	}
+	_ = json.Unmarshal(req.Messages[len(req.Messages)-1], &m)
+	switch c := m.Content.(type) {
+	case string:
+		text = c
+	case nil:
+	default:
+		b, _ := json.Marshal(c)
+		text = string(b)
+	}
+	return m.Role, text
+}
+
+// deskReply answers the desk walks' messages; ok false leaves the request
+// to cannedReply.
+func deskReply(req chatRequest) (reply, call, args string, ok bool) {
+	if len(req.Tools) == 0 {
+		return "", "", "", false
+	}
+	role, text := lastMessage(req)
+	low := strings.ToLower(text)
+	// The gateway asks a new session to name itself; a model does, with
+	// its tool, and says nothing else.
+	if strings.Contains(lastUser(req), "call dun_rename") {
+		if tool := toolEnding(req.Tools, "dun_rename"); tool != "" && role == "user" {
+			return "", tool, `{"title":"Friday release"}`, true
+		}
+		return "Friday release", "", "", true
+	}
+	switch {
+	case role == "user" && strings.HasPrefix(low, "discuss one item with the person"):
+		// The discussion's brief: it waits for the person's first words.
+		return deskReady, "", "", true
+	case role == "user" && strings.Contains(low, "the discussion is over"):
+		return deskReport, "", "", true
+	case role == "user" && strings.Contains(low, "discussion of your step") && strings.Contains(low, "ended"):
+		return deskNoted, "", "", true
+	case role == "user" && (strings.Contains(low, "[plan ask]") || strings.HasPrefix(low, "[dun] step") && strings.Contains(low, " by you")):
+		// dund's notice of the resolution: "[dun] step 1 (…) answered by
+		// you" (plansvc.Resolution; "[plan ask] step 1 …" before it).
+		// The person answered: dund wakes the main agent with their answer.
+		if strings.Contains(low, "shorten") {
+			return deskShortened, "", "", true
+		}
+		return deskKept, "", "", true
+	case role == "tool" && strings.Contains(low, "added as step"):
+		return deskAsked, "", "", true
+	case role == "user" && strings.Contains(low, "the team see"):
+		return deskDiscussed, "", "", true
+	case role == "user" && strings.TrimSpace(low) == deskRequest:
+		if tool := execTool(req.Tools); tool != "" {
+			b, _ := json.Marshal(map[string]string{"command": deskAskCommand})
+			return "", tool, string(b), true
+		}
+	}
+	return "", "", "", false
+}

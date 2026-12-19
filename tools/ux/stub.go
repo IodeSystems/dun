@@ -80,12 +80,16 @@ func llmHandler(reqLog io.Writer) http.Handler {
 			http.Error(w, `{"error":{"message":"bad json"}}`, http.StatusBadRequest)
 			return
 		}
-		reply, call := cannedReply(req)
-		fmt.Fprintf(reqLog, "%s POST %s model=%s stream=%v msgs=%d tools=%d call=%s\n",
-			time.Now().Format(time.RFC3339), r.URL.Path, req.Model, req.Stream, len(req.Messages), len(req.Tools), call)
+		reply, call, callArgs := cannedCall(req)
+		role, text := lastMessage(req)
+		if len(text) > 160 {
+			text = text[:160] + "…"
+		}
+		fmt.Fprintf(reqLog, "%s POST %s model=%s stream=%v msgs=%d tools=%s call=%s last=%s:%q\n",
+			time.Now().Format(time.RFC3339), r.URL.Path, req.Model, req.Stream, len(req.Messages), toolNames(req.Tools), call, role, text)
 		usage := map[string]any{"prompt_tokens": 1200, "completion_tokens": len(strings.Fields(reply)) + 1, "total_tokens": 1201 + len(strings.Fields(reply))}
 		if call != "" {
-			toolCall(w, req, call, usage)
+			toolCall(w, req, call, callArgs, usage)
 			return
 		}
 		if !req.Stream {
@@ -133,12 +137,14 @@ func llmHandler(reqLog io.Writer) http.Handler {
 // options and a recommendation, the shape a real model sends.
 const askArgs = `{"question":"Which colour should the greeting use?","options":["red","green"],"recommended":"green"}`
 
-// toolCall answers with one call to the tool named: ask_user with askArgs,
-// any other tool with no arguments.
-func toolCall(w http.ResponseWriter, req chatRequest, name string, usage map[string]any) {
-	args := "{}"
-	if name == "ask_user" {
-		args = askArgs
+// toolCall answers with one call to the tool named, with args (JSON; ""
+// is ask_user's askArgs, or none for any other tool).
+func toolCall(w http.ResponseWriter, req chatRequest, name, args string, usage map[string]any) {
+	if args == "" {
+		args = "{}"
+		if name == "ask_user" {
+			args = askArgs
+		}
 	}
 	tc := map[string]any{"index": 0, "id": "call_stub_1", "type": "function",
 		"function": map[string]any{"name": name, "arguments": args}}
@@ -187,6 +193,21 @@ func notesTool(tools []json.RawMessage) string {
 	return ""
 }
 
+// toolNames is the request's tools' names, for the log.
+func toolNames(tools []json.RawMessage) string {
+	var names []string
+	for _, raw := range tools {
+		var t struct {
+			Function struct {
+				Name string `json:"name"`
+			} `json:"function"`
+		}
+		_ = json.Unmarshal(raw, &t)
+		names = append(names, t.Function.Name)
+	}
+	return strings.Join(names, ",")
+}
+
 // hasTool reports whether the request offers the tool named.
 func hasTool(tools []json.RawMessage, name string) bool {
 	for _, raw := range tools {
@@ -207,6 +228,16 @@ type chatRequest struct {
 	Stream   bool              `json:"stream"`
 	Messages []json.RawMessage `json:"messages"`
 	Tools    []json.RawMessage `json:"tools"`
+}
+
+// cannedCall is cannedReply, and the desk's walks' answers before it
+// (deskReply): a reply, or a tool to call and its arguments.
+func cannedCall(req chatRequest) (reply, call, args string) {
+	if r, c, a, ok := deskReply(req); ok {
+		return r, c, a
+	}
+	r, c := cannedReply(req)
+	return r, c, ""
 }
 
 // cannedReply answers the last user message: a reply, or the name of a tool

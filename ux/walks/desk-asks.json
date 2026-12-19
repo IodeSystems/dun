@@ -1,0 +1,221 @@
+{
+  "name": "desk-asks",
+  "kind": "desk",
+  "scenario": "desk-asks",
+  "role": "the owner of a small project, at the desk in your browser; you have used it before",
+  "goal": "When the assistant needs a decision from me, I want to find the question, understand it, ask about it once, and answer it, so the work goes on.",
+  "sizes": [
+    "390x844",
+    "1440x900"
+  ],
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where to start work on my project.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk in the browser, as I do every day"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips that opened over the side bar (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "choosing-the-folder",
+      "promise": "I can start a session in my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": "greet",
+          "say": "picked my project's folder, greet"
+        }
+      ]
+    },
+    {
+      "id": "a-session-in-greet",
+      "promise": "The session starts in my project and waits for what I want.",
+      "actions": [
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-assistant-asks-me",
+      "promise": "When I ask for work and the assistant needs a decision, it tells me so and goes on with what it can.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Get greet ready for Friday's release"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "it is waiting for you",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "waiting-on-me",
+      "promise": "I can find the question waiting for me without remembering where it was asked.",
+      "actions": [
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone",
+          "say": "opened the menu"
+        },
+        {
+          "wait_for": {
+            "name": "greet asks",
+            "in": "Waiting on you"
+          },
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "the-question",
+      "promise": "Opening it shows me the question, my choices, what each means, and what the assistant recommends.",
+      "actions": [
+        {
+          "click": {
+            "name": "greet asks",
+            "in": "Waiting on you"
+          },
+          "say": "opened the question under Waiting on you"
+        },
+        {
+          "wait_for": "Which greeting should Friday's release print?"
+        }
+      ]
+    },
+    {
+      "id": "asking-about-it",
+      "promise": "I can ask about the question before I answer, and get a reply about this question alone.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask about this item"
+          }
+        },
+        {
+          "type": "What will the team see each way?"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Discuss"
+          }
+        },
+        {
+          "wait_for": "Nothing in greet changes until you answer",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "choosing",
+      "promise": "I can pick my answer and see what I picked before it is sent.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Keep it as it is"
+          }
+        }
+      ]
+    },
+    {
+      "id": "answered",
+      "promise": "Sending my answer clears the question and the assistant goes on with it.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          }
+        },
+        {
+          "wait_for": "All dun!",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-work-goes-on",
+      "promise": "In the session, I can see my answer reached the assistant and what it did next.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "your turn",
+            "nth": 0
+          },
+          "if": "phone",
+          "say": "tapped the greet session in the list"
+        },
+        {
+          "wait_for": "ready for Friday's release",
+          "timeout_ms": 60000
+        },
+        {
+          "wait_for": "Nothing else is waiting",
+          "timeout_ms": 60000
+        }
+      ]
+    }
+  ]
+}
