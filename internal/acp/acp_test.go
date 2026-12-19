@@ -198,6 +198,45 @@ func TestQueuedPrompt_AnouncedToTheClientOnce(t *testing.T) {
 	}
 }
 
+// TestQueuedPrompt_UnannouncedIsNeverSettled is the absence case of the same
+// row: a prompt whose queued note was never said is settled by no note at all.
+// dun names ids it settles whether or not the bridge announced them, so the
+// bridge keeps the pair to itself.
+func TestQueuedPrompt_UnannouncedIsNeverSettled(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	first := r.prompt(sid, "one")
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "one"}, &proto.Turn{Kind: "user"})
+
+	// An echo with no queued: the bridge says nothing for it, so the client has
+	// no row to settle (docs/acp.md: the prompt that started the turn is not
+	// queued, and is said not at all).
+	second := r.prompt(sid, "two")
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m2", Content: "two"})
+	r.barrier()
+	if x := r.ed.takeExt(); len(x) != 0 {
+		t.Fatalf("more: %q (an echo without queued says nothing)", x)
+	}
+
+	// Delivery and withdrawal naming that id settle no row the client never saw.
+	r.d.emit(&proto.Delivered{IDs: []string{"m2"}, CallID: "c1"})
+	r.d.emit(&proto.Withdrawn{IDs: []string{"m2"}})
+	if res := waitPrompt(t, second); res.stop != sdk.StopReasonCancelled {
+		t.Fatalf("withdrawn: %+v", res)
+	}
+	r.barrier()
+	if x := r.ed.takeExt(); len(x) != 0 {
+		t.Fatalf("more: %q (delivered and withdrawn announce only a message already said queued)", x)
+	}
+
+	r.d.emit(&proto.Done{})
+	if res := waitPrompt(t, first); res.stop != sdk.StopReasonEndTurn {
+		t.Fatalf("prompt: %+v", res)
+	}
+}
+
 // session/load streams the conversation before it answers.
 func TestLoadReplay(t *testing.T) {
 	r := newRig(t)

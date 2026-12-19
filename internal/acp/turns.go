@@ -37,13 +37,18 @@ type prompt struct {
 	cid    string // the command that sent it: an error ack fails it
 	id     string // dun's id for the message, from its user event
 	echoed bool
-	inTurn bool   // the model has it: the running turn's end answers it
-	ran    bool   // inTurn, and its turn has started: an idle engine ended it (settle)
-	slash  bool   // a command: its reply answers it
-	cmd    string // a command's line, without its slash
-	dund   bool   // one of dund's commands: dund's reply to cid answers it (dundcmd.go)
-	gap    bool   // in a turn when a snapshot stood in for missed events (gapIdle)
-	done   chan outcome
+	// announced: the _dun/queue queued note went out for it, so a delivered
+	// or withdrawn note settles a row the client has (docs/acp.md, "The queue
+	// is said to the client": one note per message). A prompt said as nothing
+	// is settled by no note.
+	announced bool
+	inTurn    bool   // the model has it: the running turn's end answers it
+	ran       bool   // inTurn, and its turn has started: an idle engine ended it (settle)
+	slash     bool   // a command: its reply answers it
+	cmd       string // a command's line, without its slash
+	dund      bool   // one of dund's commands: dund's reply to cid answers it (dundcmd.go)
+	gap       bool   // in a turn when a snapshot stood in for missed events (gapIdle)
+	done      chan outcome
 	// n numbers the session's prompts for the trace; at is when it was sent;
 	// stuck: the trace said it is stuck (watch.go), once.
 	n     int
@@ -379,6 +384,7 @@ func (s *session) onEcho(u *proto.UserEcho) {
 		// older than ids) names nothing: delivered and withdrawn match on
 		// it, so a row said now would never settle.
 		say = u.Queued && !mine.steer && u.ID != ""
+		mine.announced = say
 	}
 	// A steered message dund did not queue started a turn as its input
 	// (its engine was idle: the turn the client saw had just ended). dund
@@ -420,7 +426,9 @@ func (s *session) onDelivered(d *proto.Delivered) {
 		s.steering(p, steerDelivered, d.CallID, "")
 	}
 	for _, p := range plain {
-		s.queueNote(p, queueDelivered, d.CallID)
+		if p.announced {
+			s.queueNote(p, queueDelivered, d.CallID)
+		}
 	}
 }
 
@@ -441,7 +449,9 @@ func (s *session) onWithdrawn(ids []string) {
 		s.steering(p, steerWithdrawn, "", "")
 	}
 	for _, p := range plain {
-		s.queueNote(p, queueWithdrawn, "")
+		if p.announced {
+			s.queueNote(p, queueWithdrawn, "")
+		}
 	}
 	s.finish(outcome{stop: sdk.StopReasonCancelled}, func(p *prompt) bool { return p.id != "" && slices.Contains(ids, p.id) })
 }
