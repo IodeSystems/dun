@@ -169,6 +169,14 @@ func fakeAgent() {
 				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": "load dun session " + p.SessionID + ": session " + p.SessionID + " is being resumed by another client"}})
 				break
 			}
+			if strings.HasPrefix(p.SessionID, "asking-") { // TestFirstLoadBringsTheOpenQuestion: its open question, raised as it attaches
+				send(map[string]any{"id": 200, "method": "session/request_permission", "params": map[string]any{
+					"sessionId": p.SessionID, "toolCall": map[string]any{"toolCallId": "call_ask", "title": "Which color?"},
+					"options": []any{map[string]any{"optionId": "red", "name": "red", "kind": "allow_once"}}}})
+				send(map[string]any{"id": m.ID, "result": map[string]any{
+					"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
+				break
+			}
 			if os.Getenv(fakeLoadEnv) == "1" { // logs_test.go: a replay of one update
 				update(p.SessionID, "replayed")
 				send(map[string]any{"id": m.ID, "result": map[string]any{
@@ -721,6 +729,33 @@ func TestReattach(t *testing.T) {
 	if !strings.Contains(string(done.Params), "end_turn") {
 		t.Fatalf("prompt_done: %s", done.Params)
 	}
+}
+
+// A session the gateway does not hold yet, loaded by a desk: the agent
+// raises its open question as the session attaches, before its load's
+// answer (dun's bridge: the subscribe's turn_state carries the open ask).
+// The desk gets it once, with the load: before, it reached no desk until
+// another load's reattach, and a second load then resent it.
+func TestFirstLoadBringsTheOpenQuestion(t *testing.T) {
+	_, hs := newTestServer(t)
+	d := dial(t, hs)
+	d.init()
+	id := d.request("session/load", map[string]any{"sessionId": "asking-1", "cwd": "/tmp", "mcpServers": []any{}})
+	var qs []json.RawMessage
+	_, seen := d.until("session/load answer", isResponse(id))
+	for _, m := range seen {
+		if m.Method == "session/request_permission" {
+			qs = append(qs, m.ID)
+		}
+	}
+	if len(qs) == 0 {
+		q, _ := d.until("the open question", isMethod("session/request_permission"))
+		qs = append(qs, q.ID)
+	}
+	if len(qs) != 1 {
+		t.Fatalf("the question came %d times: %s", len(qs), qs)
+	}
+	noMore(t, d, "the question again")
 }
 
 // TestApprovalOnAnotherDeviceCompletesOverTheOpaqueFlow is the composition

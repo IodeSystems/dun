@@ -81,7 +81,7 @@ func TestConfigEditCarriesTheDesksQuestion(t *testing.T) {
 				// asked again, withdrawn ($/cancel_request) as the first one's
 				// answer went in; or the call was ended under the person.
 				if m.Method == "$/cancel_request" || m.Method == "elicitation/create" || strings.Contains(string(m.Params), `"ended":"turn"`) {
-					t.Fatalf("the question was asked anew or ended under the person: %s %s", m.Method, m.Params)
+					t.Fatalf("the question was asked anew or ended under the person: %s (id %s; the form is id %s) %.300s", m.Method, m.ID, r.form.ID, m.Params)
 				}
 			}
 			if got, n := r.llm.answer(); n != 1 || !strings.Contains(got, "red") {
@@ -289,11 +289,8 @@ func newReloadRig(t *testing.T, prompt string) *reloadRig {
 	}) {
 		t.Fatalf("no owner asked for the ask step: %+v", dundPlans(t, d.home))
 	}
-	// The desk opens the owner's chat. Its question was raised as the
-	// session attached, before the gateway held the session, so the first
-	// load does not bring the form; the gateway's reattach of a session it
-	// holds does ("every question still open"), as a desk's reopen.
-	k.call("session/load", map[string]any{"sessionId": owner, "cwd": cwd, "mcpServers": []any{}})
+	// The desk opens the owner's chat: its open question comes with it,
+	// before or after the load's answer.
 	k.request("session/load", map[string]any{"sessionId": owner, "cwd": cwd, "mcpServers": []any{}})
 	r.form = k.until("the owner's question's form", func(m deskMsg) bool { return m.Method == "elicitation/create" })
 	return r
