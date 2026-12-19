@@ -10917,3 +10917,15 @@ working agents cause blue pulse)".
   one blue (the projects' branch): the palette had no blue for waiting
   (`--wait` is amber); Carl, on seeing it: "Blue: seems good." Same data as the sheet; the window bar does not
   show it (it does not draw the status icon with the dot).
+
+## Session reviews: instant close, two background reviews, approve to submit (Carl 2026-12-18)
+
+Carl's words are quoted in docs/dun-acp.md "The session review", under "Being replaced". The new design:
+
+- **Close is instant.** The review no longer opens a session window: that delayed the close, took a while to set up, and put the review in the desk.
+- **Two reviews run in the background,** each a non-interactive engine. Each can read only the closed session's folder and its transcript, and every ask or access request it makes is denied.
+- **The harness review** covers friction in dun itself. What it finds is filed in dun's aw4, without project details.
+- **The project review** covers friction in the project and its configuration for dun. Its changes are applied on a branch, or filed in the project's tracker.
+- **Each review produces one proposal in Waiting on you.** Approving it submits the review.
+
+Why split them: one review mixed the two. In the review of "Visible tasks", it offered an AGENTS.md workaround for a dun bug (`dunctl plan show` and `$DUN_PLAN` disagree, i_1ma631mh), when the fix belongs in dun.

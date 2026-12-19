@@ -4311,6 +4311,41 @@ control, `childhost.go`); `desk/src/tiles/StopAsk.tsx`.
 
 ### The session review
 
+**Being replaced (Carl 2026-12-18), not built yet.** Carl: "it delays the
+closing of the session, and it creates a window that takes a while to
+setup and outputs the review directly in the desk system -- we should give
+it access to the review target session's folder, and deny any other
+ask/access request"; "how do I submit those reviews?"; "it's to be
+expected that these are both project and dun reviews -- that's their
+purpose, perhaps we split up the review -- one is reviewing the harness
+friction (dun mcp tools), the other is the project and harness
+configuration friction". The new shape:
+
+- Close is instant: the session is archived at once; the reviews start
+  after, in the background (a non-interactive engine, no chat, no window),
+  listed in Background while they run.
+- Each review reads the closed session's folder and its transcript, and
+  nothing else; any ask, permission or access request is denied, never
+  shown to the person. It edits nothing.
+- Two reviews per close:
+  - **harness review**: friction in dun itself (its tools and MCP tools,
+    dunctl, prompts, the plan and ask machinery). Instructions are dun's
+    own; approved items are filed in dun's tracker (aw4, project dun),
+    described as dun problems without the project's details; its log is
+    dun's, so recurring harness friction shows across projects.
+  - **project review**: friction in the project and its configuration for
+    dun (code, helper scripts, AGENTS.md/CLAUDE.md, `.dun`). Instructions
+    are the project's (`.dun/session-review.md`, as below) else the
+    default; approved items are applied on a `review/<name>` branch, or
+    filed in the project's own tracker when the project names one; its log
+    is `.dun/reviews.log`.
+- Each delivers one proposal to Waiting on you (its numbered items as the
+  artifact), or nothing when it finds nothing. Approving all or some is the
+  submit; nothing is filed or applied before. The outcome (issue ids, the
+  branch) links back to the item.
+
+The description below is the current build.
+
 When Close… is ticked for review, the gateway starts a new session with
 the same agent in the same folder (`startReview`, through the same
 `startPrompted` a new subproject uses):
