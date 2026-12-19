@@ -11034,3 +11034,31 @@ after the restart.
   and dund on it until the bridges follow (decisions "Bridges follow a
   dun update"). A dund that dies while the gateway runs is not restarted
   by the gateway (only at its start), and schedules alone do not wake it.
+
+## Channels dev, rc, release; desks dev.desk.dun, rc.desk.dun, desk.dun; dev signed by CI, rc and release by trust (Carl 2026-12-18; planned)
+
+Carl:
+- "Beta.dun and the concept of beta should go away -- we have, once again nuance: we want dev.desk.dun, rc.desk.dun and the production desk.dun, right?"
+- "It would be preferable if we had an external auto-sign of dev builds -- perhaps a github secret, so we can say that this was built by github and not manipulated by an attacker. Then for RC and main, we use trust."
+
+**The plan, not built:**
+- **Channels follow the branch model.**
+  - unstable becomes **dev**: every dev commit that passes CI.
+  - beta becomes **rc**: `vX.Y.Z-rc.N`.
+  - **release** stays: `vX.Y.Z`, on main.
+- **One desk per channel, each on its own origin, separate from the relay:**
+  - dev.desk.dun replaces beta.dun;
+  - rc.desk.dun is new;
+  - desk.dun replaces app.dun.
+- **Signing:**
+  - dev builds are signed in CI by a dev key held as a GitHub secret. That shows a build came from this repo's CI.
+  - rc and release builds are signed by trust (websign, with the key in 1Password).
+  - The keys never cross: an rc or release client accepts only the release key, and a dev client only the dev key.
+
+**Order, keeping a working system at every step:**
+1. Ship updaters that accept both the old and the new channel names. Add a CI check that the last published updater accepts the next build's name: an updater that refused a new version name stranded beta.dun and a gateway on 2026-12-18.
+2. Switch the manifests and `update.json`.
+3. Stand up the new desks. The old names say where the desk moved; browsers add systems again, because device keys and pairing belong to the origin.
+4. Drop the old names once nothing old runs.
+
+The dev key's design and hardening are in docs/desk-integrity.md (aw4 i_1ma57daqz2kys50s4x4ez4). Nothing real is created without Carl.
