@@ -24,7 +24,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
-import { MessageBox } from "../forms/MessageBox";
+import { ItemDiscussion } from "./Discussion";
 import { openFile } from "../editor/open";
 import { folderName, sessionKey, sessionName } from "../hosts";
 import type { Session } from "../session";
@@ -312,83 +312,12 @@ export function discussable(a: PlanAsk): boolean {
 }
 
 /**
- * The item's discussion: its sub-agent's chat ("Discussing with sub-agent
- * N"), found again when the item is opened again; with none yet, Discuss
- * or a first message starts it. The parent's chat is loaded (the request
- * goes through it) but not shown. An agent with no discussions shows its
- * own chat, as before.
+ * The item's discussion (Discussion.tsx): its sub-agent's chat, found
+ * again when the item is opened again; with none yet, Discuss or a first
+ * message starts it.
  */
 function Discussion({ a, parent }: { a: PlanAsk; parent: string }) {
-  const [n, setN] = useState<number | null | undefined>(undefined); // undefined: looking; null: not offered
-  const [err, setErr] = useState("");
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void store.discuss(parent, a.step, a.id, false).then((r) => {
-      if (!live) return;
-      if (typeof r === "string") setErr(r);
-      else setN(r);
-    });
-    return () => void (live = false);
-  }, [parent, a.step, a.id]);
-  const child = n ? attach(a.host, { agent: a.agent, sessionId: `${a.sessionId}.${n}`, cwd: a.cwd }) : undefined;
-  const start = async (first?: string) => {
-    if (busy) return;
-    setBusy(true);
-    setErr("");
-    const r = await store.discuss(parent, a.step, a.id, true);
-    setBusy(false);
-    if (typeof r === "string") return setErr(r);
-    if (!r) return setErr("The discussion did not start.");
-    setN(r);
-    const key = attach(a.host, { agent: a.agent, sessionId: `${a.sessionId}.${r}`, cwd: a.cwd });
-    if (first?.trim()) {
-      const go = () => !!store.get().sessions[key] && (store.send(key, first), true); // not connected yet: it waits in its queue
-      if (!go()) {
-        const unsub = store.subscribe(() => go() && unsub());
-      }
-    }
-  };
-  if (n === null) return <ChatPane skey={parent} waiting="Opening the owner's chat…" />;
-  if (child)
-    return (
-      <>
-        <p className="plQDisc">Discussing with sub-agent {n}</p>
-        <ChatPane skey={child} waiting="Opening the discussion…" />
-      </>
-    );
-  return (
-    <div className="chatPane" aria-label="Discussion">
-      {err && (
-        <p className="plSaid" role="status">
-          {err}
-        </p>
-      )}
-      {n === undefined && !err ? (
-        <p className="chatWait muted">Opening its discussion…</p>
-      ) : (
-        <p className="chatWait">
-          <MessageBox
-            className="plQAsk"
-            rows={2}
-            placeholder="Ask about this item"
-            aria-label="Ask about this item"
-            value={text}
-            disabled={busy}
-            onChange={setText}
-            onSend={(v) => {
-              setText("");
-              void start(v);
-            }}
-          />
-          <button type="button" className="docLink chatStart" disabled={busy} onClick={() => void start(text).then(() => setText(""))} title="A sub-agent talks this item over with you">
-            Discuss
-          </button>
-        </p>
-      )}
-    </div>
-  );
+  return <ItemDiscussion host={a.host} s={a} parent={parent} of={{ step: a.step, ask: a.id }} />;
 }
 
 /** The briefing: the tl;dr, each option with its pros, cons and risks (the recommended one marked), why, the risks, the links and files. */

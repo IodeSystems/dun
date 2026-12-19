@@ -9,6 +9,7 @@ package acp
 // one). It opens the sub-agent's own session, "<session>.<agent>".
 //
 //	→ _dun/discuss {sessionId, step, ask?, start?}
+//	→ _dun/discuss {sessionId, yours, start?}   one of the person's asks (harness discussyours.go)
 //	← {agent?, started?}   or an error: the engine's words
 //
 // Advertised in initialize's agentCapabilities._meta["dun/discuss"].
@@ -38,17 +39,22 @@ func (a *Agent) discuss(ctx context.Context, params json.RawMessage) (any, error
 	var p struct {
 		SessionId sdk.SessionId `json:"sessionId"`
 		Step      string        `json:"step"`
+		Yours     string        `json:"yours"`
 		Ask       string        `json:"ask"`
 		Start     bool          `json:"start"`
 	}
-	if err := json.Unmarshal(params, &p); err != nil || p.SessionId == "" || strings.TrimSpace(p.Step) == "" {
-		return nil, sdk.NewInvalidParams(map[string]any{"error": "sessionId and step are required"})
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionId == "" || strings.TrimSpace(p.Step) == "" && strings.TrimSpace(p.Yours) == "" {
+		return nil, sdk.NewInvalidParams(map[string]any{"error": "sessionId and a step (or yours: one of the person's asks) are required"})
 	}
 	s, err := a.session(p.SessionId)
 	if err != nil {
 		return nil, err
 	}
-	b, _ := json.Marshal(map[string]any{"step": strings.TrimSpace(p.Step), "ask": p.Ask, "start": p.Start})
+	q := map[string]any{"step": strings.TrimSpace(p.Step), "ask": p.Ask, "start": p.Start}
+	if y := strings.TrimSpace(p.Yours); y != "" {
+		q = map[string]any{"yours": y, "start": p.Start}
+	}
+	b, _ := json.Marshal(q)
 	action := string(b)
 	ans := make(chan proto.ControlEvent, 1)
 	s.mu.Lock()

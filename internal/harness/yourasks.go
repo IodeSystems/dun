@@ -98,6 +98,8 @@ type asksParams struct {
 	Sources    []string `json:"sources"`
 	Steps      []string `json:"steps"`
 	Agents     []string `json:"agents"`
+	Words      string   `json:"words"`
+	Why        string   `json:"why"`
 }
 
 func at(l []string, i int) string {
@@ -226,6 +228,11 @@ func (h *Harness) yourAsksHandlers(srv *ctl.Server) {
 				return nil, errors.New("no session for this token")
 			}
 			if ch.isChild() {
+				if ch.self != nil {
+					if key, _ := ch.self.discussState(); yoursOf(key) != "" {
+						return nil, errYoursDiscussion(yoursOf(key))
+					}
+				}
 				return nil, errChildAsks
 			}
 			var p asksParams
@@ -283,6 +290,23 @@ func (h *Harness) yourAsksHandlers(srv *ctl.Server) {
 		}
 		return askLine(got[0]), nil
 	}))
+	srv.Handle("asks.suggest", func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
+		ch, _ := c.Ref.(*Harness)
+		if ch == nil {
+			return nil, errors.New("no session for this token")
+		}
+		var p asksParams
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return nil, err
+			}
+		}
+		out, err := ch.yoursSuggest(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		return text(out), nil
+	})
 	srv.Handle("asks.ls", do(func(ctx context.Context, h *Harness, link YourAsksLink, _ asksParams) (string, error) {
 		got, err := link.RecordAsks(ctx, proto.YoursRecord{List: true})
 		if err != nil {

@@ -26,6 +26,11 @@ func (l *asksLink) RecordAsks(_ context.Context, r proto.YoursRecord) ([]proto.Y
 	if r.List {
 		return l.s.OpenOf(w), nil
 	}
+	if r.Suggest != nil {
+		g := *r.Suggest
+		g.Agent = r.Agent
+		return l.s.Suggest(w, g)
+	}
 	return l.s.Record(w, r.Adds, r.Sets)
 }
 

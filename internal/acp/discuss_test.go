@@ -47,6 +47,17 @@ func TestDiscuss(t *testing.T) {
 	if res := <-got; res.err == nil || !strings.Contains(res.err.Error(), "holds no proposal") {
 		t.Fatalf("a refusal: %s %v", res.raw, res.err)
 	}
+	// One of the person's asks: keyed by its id (harness discussyours.go).
+	got = call(map[string]any{"sessionId": sid, "yours": "ya3"})
+	c = r.d.next()
+	cmd = c.Payload.(*proto.ControlCmd)
+	if cmd.Action != `{"start":false,"yours":"ya3"}` {
+		t.Fatalf("sent %q", cmd.Action)
+	}
+	r.d.emit(&proto.ControlEvent{ID: "discuss", Action: cmd.Action, Message: `{}`})
+	if res := <-got; res.err != nil || string(res.raw) != `{"agent":0,"started":false}` {
+		t.Fatalf("a lookup: %s %v", res.raw, res.err)
+	}
 	if _, err := r.cc.CallExtension(context.Background(), methodDiscuss, map[string]any{"sessionId": sid}); err == nil {
 		t.Error("no step: taken")
 	}

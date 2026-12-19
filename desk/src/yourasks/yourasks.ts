@@ -29,6 +29,14 @@ export interface YChange {
   what?: string;
 }
 
+export interface YSuggestion {
+  words: string;
+  resolution: string;
+  doneWhen: string;
+  why: string;
+  agent: string;
+}
+
 export interface YourAsk {
   host: string;
   id: string;
@@ -57,6 +65,10 @@ export interface YourAsk {
   created: string;
   archived?: string;
   waiting: string;
+  /** Its discussion's suggested change, until the person applies or dismisses it (each "" unchanged). */
+  suggestion?: YSuggestion;
+  /** Why its session was not told of the person's last confirmation or correction (gone), "" it was. */
+  untold: string;
   /** The session as the desk opens it. */
   open: { agent: string; sessionId: string; cwd: string };
 }
@@ -99,6 +111,8 @@ export function toYourAsk(host: string, r: any): YourAsk | undefined {
     created: str(r.created),
     archived: str(r.archived) || undefined,
     waiting: str(r.waiting),
+    suggestion: r.suggestion && typeof r.suggestion === "object" ? { words: str(r.suggestion.words), resolution: str(r.suggestion.resolution), doneWhen: str(r.suggestion.done_when), why: str(r.suggestion.why), agent: str(r.suggestion.agent) } : undefined,
+    untold: str(r.untold),
     open: { agent: str(r.open?.agent), sessionId: str(r.open?.sessionId) || str(r.session), cwd: str(r.open?.cwd) || str(r.workspace) },
   };
 }
@@ -265,6 +279,15 @@ export function journalDays(items: YourAsk[], now: number, tz?: string): { day: 
   return out.map(({ day, items }) => ({ day, items }));
 }
 
+/**
+ * The person's own words in a discussion's chat (session key): what they
+ * typed there, not dun's or another session's messages. They go with a
+ * confirmation or a correction to the session the ask was heard in.
+ */
+export function saidIn(items: readonly { kind: string; text?: string; from?: string; auto?: boolean; instr?: unknown }[] | undefined): string[] {
+  return (items ?? []).filter((i) => i.kind === "user" && !i.from && !i.auto && !i.instr && !!i.text?.trim()).map((i) => i.text!.trim());
+}
+
 /** How an archived item ended: accepted, dropped, merged, archived; the person's note on a drop. */
 export function endOf(it: YourAsk): { word: string; note: string } {
   const last = [...it.history].reverse().find((h) => h.by === "you");
@@ -378,7 +401,7 @@ export function useYours(st: Pick<State, "hosts">): YourAsk[] {
 export const yoursNow = () => snap;
 
 /** The person's act on item (or a session's, for archive_answered): the items it changed, put in at once. */
-export async function actOn(host: string, body: { op: string; item?: string; of?: string; words?: string[]; into?: string; note?: string }): Promise<YourAsk[]> {
+export async function actOn(host: string, body: { op: string; item?: string; of?: string; words?: string[]; into?: string; note?: string; said?: string[] }): Promise<YourAsk[]> {
   const r = await gwFetch(hostPath(host, "asks/yours"), {
     method: "POST",
     credentials: "same-origin",

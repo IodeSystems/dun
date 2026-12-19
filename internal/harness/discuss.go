@@ -214,6 +214,9 @@ func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 		return "", errChildPropose
 	}
 	step, _ := sa.discussState()
+	if id := yoursOf(step); id != "" {
+		return "", errYoursDiscussion(id)
+	}
 	if err := o.Check(); err != nil {
 		return "", err
 	}

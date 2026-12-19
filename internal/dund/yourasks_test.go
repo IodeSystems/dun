@@ -138,3 +138,102 @@ func TestYourAsks_OwnerChain(t *testing.T) {
 		t.Fatalf("the owner's open items: %+v", o)
 	}
 }
+
+// noticesOf are the notices sp's engine of id got that name item.
+func noticesOf(sp *fakeSpawner, id, item string) []string {
+	var out []string
+	for _, r := range sp.received() {
+		if (strings.HasPrefix(r, "notice "+id+": ") || strings.HasPrefix(r, "waking notice "+id+": ")) && strings.Contains(r, item+" ") {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Carl 2026-12-19: "Owner convo gets notified of the correction or
+// confirmation (if any)". The person's correction (a discussion's
+// suggestion applied, a re-word) is told to the session the ask was heard
+// in once, waking it, with what changed and their own words; their
+// confirmation (accept) once, quietly, and its discussion is ended; a
+// suggestion set aside, nothing. A session that is gone is recorded on
+// the item and the act stands.
+func TestYourAsks_ToldOnConfirmAndCorrection(t *testing.T) {
+	sp := &fakeSpawner{}
+	svc, err := New(t.TempDir(), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	ws := t.TempDir()
+	a1, _ := svc.Create(alice, ws, nil, "")
+	from, _ := svc.Get(alice, a1)
+	m := proto.YourQuote{ID: "m1", At: time.Now(), Text: "why is CI red on dev? and is the rc red too?"}
+	got := yoursOn(t, svc, from, proto.YoursRecord{Adds: []proto.YourAskAdd{
+		{Kind: "question", Words: "why is CI red on dev?", Message: m},
+		{Kind: "question", Words: "is the rc red too?", Message: m},
+	}})
+	q, rc := got[0].ID, got[1].ID
+	yoursOn(t, svc, from, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: q, State: "answered", Resolution: "a second engine restart"}, {ID: rc, State: "answered", Resolution: "no"}}})
+
+	// The discussion suggests; nothing of it is the item's yet, and the
+	// session hears nothing of a suggestion.
+	sg := yoursOn(t, svc, from, proto.YoursRecord{Agent: "2", Suggest: &proto.YourAskSuggestion{ID: q, Resolution: "the config watcher fired twice", Why: "they said it was the watcher"}})
+	if len(sg) != 1 || sg[0].Suggestion == nil || sg[0].Resolution != "a second engine restart" || sg[0].Suggestion.Agent != "2" {
+		t.Fatalf("suggested %+v", sg)
+	}
+	if rep := svc.peerOp(from, nil, proto.PeerRequest{Op: "your_asks", Yours: &proto.YoursRecord{Suggest: &proto.YourAskSuggestion{ID: q, Resolution: "a second engine restart"}}}); rep.Error == "" {
+		t.Fatal("a suggestion that changes nothing was kept")
+	}
+	// Set aside: nothing told.
+	if _, err := svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursDismiss, Item: q}); err != nil {
+		t.Fatal(err)
+	}
+	yoursOn(t, svc, from, proto.YoursRecord{Agent: "2", Suggest: &proto.YourAskSuggestion{ID: q, Resolution: "the config watcher fired twice"}})
+	// Applied, with their words: told once, waking.
+	ap, err := svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursApply, Item: q, Said: []string{"it was the watcher, not the restart"}})
+	if err != nil || ap.Items[0].Resolution != "the config watcher fired twice" || ap.Items[0].Suggestion != nil || ap.Items[0].Untold != "" {
+		t.Fatalf("apply %+v %v", ap, err)
+	}
+	n := waitRecord(t, sp, "waking notice "+a1+": ")
+	for _, want := range []string{q + " corrected by you", `from "a second engine restart" to "the config watcher fired twice"`, `"it was the watcher, not the restart"`} {
+		if !strings.Contains(n, want) {
+			t.Fatalf("the correction's notice has no %q: %q", want, n)
+		}
+	}
+	// Accepted: told once, quietly, and its discussion is ended; their
+	// words told before are not told again.
+	if _, err := svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursAccept, Item: q, Said: []string{"it was the watcher, not the restart", "that's it"}}); err != nil {
+		t.Fatal(err)
+	}
+	c := waitRecord(t, sp, "notice "+a1+": ")
+	if !strings.Contains(c, q+` "why is CI red on dev?" confirmed by you`) || !strings.Contains(c, "the config watcher fired twice") || !strings.Contains(c, `"that's it"`) || strings.Contains(c, "not the restart") {
+		t.Fatalf("the confirmation's notice: %q", c)
+	}
+	waitRecord(t, sp, "control "+a1+": yours-closed "+q)
+	if l := noticesOf(sp, a1, q); len(l) != 2 {
+		t.Fatalf("told %d times, not once per act: %q", len(l), l)
+	}
+	// A re-word to the same words changes nothing: nothing told. The rc
+	// question accepted after it shows the order.
+	if _, err := svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursReword, Item: rc, Words: []string{"is the rc red too?"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursAccept, Item: rc}); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "control "+a1+": yours-closed "+rc)
+	if l := noticesOf(sp, a1, rc); len(l) != 1 || !strings.Contains(l[0], "confirmed") {
+		t.Fatalf("the rc item's notices: %q", l)
+	}
+
+	// The session gone: the correction stands, recorded as untold.
+	m2 := proto.YourQuote{ID: "m2", At: time.Now(), Text: "deploy it"}
+	d := yoursOn(t, svc, from, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: "request", Words: "deploy it", Message: m2, DoneWhen: "deployed"}}})[0]
+	if err := svc.Forget(alice, a1); err != nil {
+		t.Fatal(err)
+	}
+	rw, err := svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursDoneWhen, Item: d.ID, Words: []string{"deployed on hz"}})
+	if err != nil || rw.Items[0].DoneWhen != "deployed on hz" || !strings.Contains(rw.Items[0].Untold, "gone") {
+		t.Fatalf("a correction with its session gone: %+v %v", rw, err)
+	}
+}

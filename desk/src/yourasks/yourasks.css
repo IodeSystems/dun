@@ -1,8 +1,10 @@
 /* Your asks (YourAsksView.tsx, AskItemView.tsx): signals only, no boxes. */
 .yaWin { display: flex; flex-direction: column; min-height: 100%; color: var(--text); font-size: var(--fs-md); }
-.yaBar { display: flex; align-items: center; gap: var(--sp-3); min-height: 40px; padding: 0 var(--sp-4); background: var(--bar); color: var(--muted); font-size: var(--fs-sm); }
+.yaBar { flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-3); min-height: 40px; padding: 0 var(--sp-4); background: var(--bar); color: var(--muted); font-size: var(--fs-sm); }
 .yaTitle { color: var(--text); }
+.yaClip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .yaFill { flex: 1; }
+.yaViews { display: flex; gap: var(--sp-3); }
 .yaQuiet, .yaView, .yaLink { border: 0; padding: 0; background: transparent; font: inherit; cursor: pointer; }
 .yaQuiet { color: var(--faint); }
 .yaQuiet:hover, .yaView:hover { color: var(--text); background: transparent; }
@@ -34,7 +36,7 @@
 .yaDayHead { margin: 0; padding: 18px var(--sp-4) 6px; color: var(--text); font-size: var(--fs-sm); font-weight: normal; }
 .yaWin mark { background: #5a431f; color: #f3e9d6; border-radius: 2px; padding: 0 2px; }
 .yaNone { padding: var(--sp-4); color: var(--faint); }
-.yaBody { flex: 1; display: flex; flex-direction: column; gap: var(--sp-4); padding: 26px 48px; max-width: 900px; }
+.yaBody { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--sp-4); padding: 26px 48px; max-width: 900px; }
 .yaBody > .yaMeta { margin: 0; }
 .yaBig { margin: 0; color: #e4dccb; font-size: var(--fs-xl); font-weight: normal; }
 .yaProse { margin: 0; color: var(--text-2); line-height: 1.6; font-size: var(--fs-md); max-width: 820px; }
@@ -45,3 +47,52 @@
 .yaEdit input, .yaEdit textarea { flex: 1; background: var(--panel); color: var(--text); border: 0; font: inherit; padding: 9px 12px; border-radius: var(--r-2); }
 .yaActs { display: flex; gap: 10px; align-items: center; }
 .yaActs .yaQuiet { padding: 8px 12px; color: var(--muted); }
+
+/* The kind inside the journal's meta line: the phone's, which has no kind column. */
+.yaKindIn { display: none; }
+/* Its suggestion (a discussion's), and the discussion below the item. */
+.yaSugg { display: flex; flex-direction: column; gap: var(--sp-1); }
+.yaSugg > p { margin: 0; }
+.yaSuggL { color: var(--text-2); }
+.yaDisc { flex: 0 0 auto; display: flex; flex-direction: column; padding: 0 48px var(--sp-4); max-width: 900px; box-sizing: border-box; }
+.yaDisc .chatWait { padding: 0; }
+.yaDisc .plQAsk { background: var(--field); color: var(--text); border: 0; border-radius: var(--r-2); padding: 9px 12px; }
+.yaDisc:has(.plQDisc) { flex: 1 0 24em; min-height: 24em; } /* its chat, once there is one */
+
+/* The phone (Carl 2026-12-19: "Your asks UI on mobile is very bad"): one
+   column, nothing wider than the screen, the resolution under the words,
+   44px to tap, inputs at 16px (no zoom on focus); as .phone .plansWin. */
+.phone .yaWin { max-width: 100%; overflow-x: hidden; box-sizing: border-box; }
+.phone .yaBar { flex-wrap: wrap; gap: 0 var(--sp-3); padding: 0 var(--sp-3); }
+.phone .yaBar > button { min-height: 44px; }
+.phone .yaItem > .yaBar { flex-wrap: nowrap; } /* one line: the session name gives way */
+.phone .yaItem > .yaBar > button { flex-shrink: 0; }
+.phone .yaBar > .yaViews { margin-left: auto; }
+.phone .yaViews > button { min-height: 44px; }
+.phone .yaScope { margin: var(--sp-2) var(--sp-3) 0; }
+.phone .yaScope .yaLink { min-height: 44px; }
+.phone .yaSearch { flex-wrap: wrap; padding: var(--sp-2) var(--sp-3) 0; gap: var(--sp-1) var(--sp-3); }
+.phone .yaSearch input { width: 100%; max-width: none; font-size: var(--fs-input); min-height: 44px; box-sizing: border-box; background: var(--field); }
+.phone .yaSess { padding: var(--sp-3) var(--sp-3) var(--sp-1); align-items: center; }
+.phone .yaHead { display: none; } /* the phone's header names it */
+.phone .yaRow { grid-template-columns: 12px minmax(0, 1fr); gap: 2px var(--sp-2); padding: 10px var(--sp-3); min-height: 44px; }
+.phone .yaRow > :nth-child(2), .phone .yaRow > .yaRes { min-width: 0; overflow-wrap: anywhere; }
+.phone .yaRow > .yaRes { grid-column: 2; }
+.phone .yaRow.yaJ { grid-template-columns: minmax(0, 1fr); padding: 8px var(--sp-3); }
+.phone .yaRow.yaJ > .yaRes { grid-column: 1; }
+.phone .yaRow.yaJ > .yaMeta:first-child { display: none; }
+.phone .yaKindIn { display: inline; }
+.phone .yaDayHead { padding: var(--sp-4) var(--sp-3) var(--sp-1); }
+.phone .yaNone { padding: var(--sp-3); }
+.phone .yaBody { padding: var(--sp-4) var(--sp-3); gap: var(--sp-3); max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.phone .yaBig { font-size: var(--fs-lg); line-height: 1.4; }
+.phone .yaProse { font-size: var(--fs-body); }
+.phone .yaBody .yaLink { display: inline-block; min-height: 32px; padding: 6px 2px; }
+.phone .yaEdit { flex-wrap: wrap; }
+.phone .yaEdit input, .phone .yaEdit textarea { flex: 1 1 100%; min-width: 0; font-size: var(--fs-input); box-sizing: border-box; }
+.phone .yaEdit > .yaMeta { flex: 1; }
+.phone .yaActs button { min-height: 44px; }
+.phone .yaDisc { padding: 0 var(--sp-3) var(--sp-3); max-width: 100%; }
+.phone .yaDisc .plQAsk { font-size: var(--fs-input); }
+.phone .yaDisc .chatStart { min-height: 44px; }
+.phone .yaDisc:has(.plQDisc) { flex-basis: 60vh; min-height: 60vh; }

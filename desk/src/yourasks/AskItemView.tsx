@@ -3,14 +3,25 @@
 // condensed resolution with its sources and evidence, what it led to and
 // came from; Reopen, and Accept as the primary action on the right.
 // Accept, drop and reopen are the person's alone: they go by the host's
-// route, never through an agent. Discuss on an item is not built yet
-// (docs/asks.md "As built": the discussion machinery is keyed by plan
-// steps).
+// route, never through an agent.
+//
+// Below it, its discussion (Carl 2026-12-19: "when reviewing an ask, it
+// should also have the chat interface (lazy subagent off of the parent
+// session again) - to allow the user to discuss, refine, or correct it"):
+// the plan items' one discussion per item (plans/Discussion.tsx), keyed
+// by the ask, a sub-agent of the session it was heard in, started by the
+// person's first message. What it suggests (its words, condensed answer,
+// done when) is shown with Dismiss and Apply; applying is the person's
+// click. Their confirmation (Accept) or correction (re-word, done when,
+// a suggestion applied) is told to that session by dund once, with their
+// own words in the discussion (saidIn).
 
 import { useState } from "react";
+import { sessionKey } from "../hosts";
 import * as store from "../store";
 import { openAsker } from "../plans/AskCard";
-import { actOn, ago, clock, met, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
+import { ItemDiscussion } from "../plans/Discussion";
+import { actOn, ago, clock, met, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
 import "./yourasks.css";
 
 type Edit = "" | "reword" | "split" | "merge" | "drop" | "doneWhen";
@@ -31,6 +42,7 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
   const [edit, setEdit] = useState<Edit>("");
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
+  const [disc, setDisc] = useState<string | undefined>(undefined); // its discussion's session, once there is one
   if (!it) return <div className="pane yaWin muted">This ask is not on its host, or the host has not said yet.</div>;
   const now = Date.now();
   const ledTo = all.filter((x) => x.host === host && x.from === it.id);
@@ -40,7 +52,8 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
   const others = all.filter((x) => x.host === host && x.session === it.session && !x.archived && x.id !== it.id);
   const act = (body: Parameters<typeof actOn>[1], after?: () => void) => {
     setErr("");
-    void actOn(host, { ...body, item: it.id })
+    const said = disc ? saidIn(store.get().sessions[disc]?.items) : [];
+    void actOn(host, { ...body, item: it.id, ...(said.length ? { said } : {}) })
       .then(() => {
         setEdit("");
         after?.();
@@ -59,7 +72,7 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
         <button type="button" className="yaQuiet" onClick={() => store.openYourAsks(it.archived ? "archived" : "open")}>
           Your asks
         </button>
-        <span className="yaTitle">{sessionLabel(it)}</span>
+        <span className="yaTitle yaClip">{sessionLabel(it)}</span>
         <span className="yaFill" />
         <button type="button" className="yaLink" onClick={() => openAsker(host, { ...it.open, name: it.name }, st.phone ? "tab" : "new")}>
           Open the chat
@@ -159,6 +172,23 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
           </div>
         )}
         {it.resolution && <p className="yaRes yaProse">{it.resolution}</p>}
+        {it.suggestion && !it.archived && (
+          <div className="yaSugg" aria-label="Suggested">
+            <p className="yaMeta">suggested in its discussion{it.suggestion.why && ": " + it.suggestion.why}</p>
+            {it.suggestion.words && <p className="yaSuggL">words: "{it.suggestion.words}"</p>}
+            {it.suggestion.resolution && <p className="yaSuggL">answer: {it.suggestion.resolution}</p>}
+            {it.suggestion.doneWhen && <p className="yaSuggL">done when: {it.suggestion.doneWhen}</p>}
+            <div className="yaActs">
+              <span className="yaFill" />
+              <button type="button" className="yaQuiet" onClick={() => act({ op: "dismiss" })}>
+                Dismiss
+              </button>
+              <button type="button" className="primary" onClick={() => act({ op: "apply" })} title="Make it the item's: its session is told">
+                Apply
+              </button>
+            </div>
+          </div>
+        )}
         {it.sources.length > 0 && <p className="yaMeta">sources: {it.sources.join(" · ")}</p>}
         {it.evidence.length > 0 && <p className="yaMeta">evidence: {it.evidence.join(" · ")}</p>}
         {from && (
@@ -192,8 +222,8 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
             </button>
           </p>
         )}
+        {it.untold && <p className="yaMeta">{it.untold}</p>}
         {err && <p className="yaErr">{err}</p>}
-        <span className="yaFill" />
         <div className="yaActs">
           <span className="yaFill" />
           {(it.archived || met(it)) && (
@@ -208,6 +238,21 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
           )}
         </div>
       </div>
+      {!it.archived && <AskDiscussion it={it} onAgent={setDisc} />}
+    </div>
+  );
+}
+
+/** The ask's discussion: a sub-agent of the session it was heard in, keyed by the ask, started by the person's first message. */
+function AskDiscussion({ it, onAgent }: { it: YourAsk; onAgent: (key: string | undefined) => void }) {
+  const [parent] = useState(() => {
+    const key = sessionKey(it.host, it.open.agent, it.open.sessionId);
+    if (!store.get().sessions[key]) store.attachSession(it.host, it.open.agent, it.open.sessionId, it.open.cwd);
+    return key;
+  });
+  return (
+    <div className="yaDisc">
+      <ItemDiscussion host={it.host} s={it.open} parent={parent} of={{ yours: it.id }} placeholder="Discuss, refine or correct this ask" onAgent={onAgent} />
     </div>
   );
 }
