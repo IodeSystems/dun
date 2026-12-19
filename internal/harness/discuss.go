@@ -173,6 +173,9 @@ func (h *Harness) endDiscussions(step, what string) {
 	sa.mu.Unlock()
 	sa.saveState()
 	if stopped {
+		if !sa.discussEnding() {
+			return
+		}
 		h.notifyChildEnded(sa.num, fmt.Sprintf("agent #%d's discussion of your step %s ended: the person %s It was stopped and reports nothing more.", sa.num, step, what))
 		gone := sa.goneCh()
 		go func() { sa.quit(); close(gone) }()
@@ -220,6 +223,20 @@ func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 	h.parent.notifyAndWake(fmt.Sprintf("agent #%d: the person and I revised your proposal, step %s. If you agree, propose the revision as a new item: %s\n"+
 		"Your step %s stays until the person answers it.", sa.num, step, cmd, step))
 	return "Sent to your parent: it proposes the revision as a new item. Tell the person; this item stays until they answer it.", nil
+}
+
+// discussEnding takes an ended discussion's end (its report and its
+// dismissal) for the caller: true once, false after. A run that settles
+// after the end-tell's reply, or a second answer, ends nothing again
+// (closing its gone channel twice panicked).
+func (s *subAgent) discussEnding() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.discussOver {
+		return false
+	}
+	s.discussOver = true
+	return true
 }
 
 // goneCh is closed once an ended discussion is dismissed.
