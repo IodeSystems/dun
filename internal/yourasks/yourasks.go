@@ -234,9 +234,17 @@ func (s *Store) Record(w Who, adds []proto.YourAskAdd, sets []proto.YourAskSet) 
 				return nil, fmt.Errorf("ask %d: from: %w", n, err)
 			}
 		}
+		dw := strings.TrimSpace(a.DoneWhen)
+		if kind == proto.YoursQuestion && dw == "" {
+			dw = proto.QuestionDoneWhen
+		}
+		if dw == "" {
+			return nil, fmt.Errorf("ask %d: a request's done when: what makes it done, checkable (\"merged to dev and deployed on prod\"), from the person's words or the project's asks.done_when", n)
+		}
 		next++
 		it := proto.YourAsk{ID: "ya" + strconv.Itoa(next), Owner: w.Owner, Session: w.Session, Chain: slices.Clone(w.Chain), Agent: w.Agent,
 			Name: w.Name, Workspace: w.Workspace, Kind: kind, Words: words, Message: a.Message, State: proto.YoursHeard, From: from, Created: now,
+			DoneWhen: dw, DoneWhenBy: proto.YoursByAgent,
 			History: []proto.YourAskChange{{At: now, State: proto.YoursHeard, By: proto.YoursByAgent}}}
 		items = append(items, it)
 		batch = append(batch, it.ID)
@@ -264,6 +272,28 @@ func (s *Store) Record(w Who, adds []proto.YourAskAdd, sets []proto.YourAskSet) 
 			return nil, fmt.Errorf("item %s: %s needs its resolution: --resolution \"<the answer, or what was done, in a line or two>\"", it.ID, st)
 		}
 		var what []string
+		if dw := strings.TrimSpace(c.DoneWhen); dw != "" && dw != it.DoneWhen {
+			if it.DoneWhenBy == proto.YoursByYou {
+				return nil, fmt.Errorf("item %s: its done when is the person's (%q): they change it", it.ID, it.DoneWhen)
+			}
+			it.DoneWhen, it.DoneWhenBy = dw, proto.YoursByAgent
+			what = append(what, "done when: "+dw)
+		}
+		evidence := union(it.Evidence, c.Evidence)
+		if st == proto.YoursDone && len(evidence) == 0 {
+			return nil, fmt.Errorf("item %s: done is its done when met (%s): give the --evidence that shows it (the commit on dev, the CI run, the deploy check); until it is met, keep it working with --progress \"<what is met so far>\"", it.ID, it.DoneWhen)
+		}
+		it.Evidence = evidence
+		if p := strings.TrimSpace(c.Progress); p != "" && p != it.Progress {
+			if err := checkResolution(p); err != nil {
+				return nil, fmt.Errorf("item %s: progress: %w", it.ID, err)
+			}
+			it.Progress = p
+			what = append(what, "progress: "+p)
+		}
+		if st == proto.YoursDone || st == proto.YoursAnswered {
+			it.Progress = ""
+		}
 		if res != "" && res != it.Resolution {
 			it.Resolution = res
 			what = append(what, "resolution: "+res)
@@ -405,6 +435,20 @@ func (s *Store) Person(owner string, q proto.YourAsks) ([]proto.YourAsk, error) 
 		it.Words = strings.TrimSpace(q.Words[0])
 		note(it, it.State, "re-worded from: "+was)
 		out = append(out, it.ID)
+	case proto.YoursDoneWhen:
+		it, err := get(q.Item)
+		if err != nil {
+			return nil, err
+		}
+		if len(q.Words) != 1 || strings.TrimSpace(q.Words[0]) == "" {
+			return nil, errors.New("done when: what makes it done")
+		}
+		it.DoneWhen, it.DoneWhenBy = strings.TrimSpace(q.Words[0]), proto.YoursByYou
+		if it.Archived == nil && it.State == proto.YoursDone {
+			it.State = proto.YoursWorking // met for the old done when, not this one
+		}
+		note(it, it.State, "done when: "+it.DoneWhen)
+		out = append(out, it.ID)
 	case proto.YoursSplit:
 		it, err := get(q.Item)
 		if err != nil {
@@ -427,6 +471,7 @@ func (s *Store) Person(owner string, q proto.YourAsks) ([]proto.YourAsk, error) 
 			s.next++
 			n := proto.YourAsk{ID: "ya" + strconv.Itoa(s.next), Owner: owner, Session: base.Session, Chain: base.Chain, Agent: base.Agent,
 				Name: base.Name, Workspace: base.Workspace, Kind: base.Kind, Words: w, Message: base.Message, State: proto.YoursHeard,
+				DoneWhen: base.DoneWhen, DoneWhenBy: base.DoneWhenBy,
 				From: base.From, Created: now, Archived: nil,
 				History: []proto.YourAskChange{{At: now, State: proto.YoursHeard, By: proto.YoursByYou, What: "split from " + base.ID}}}
 			s.items = append(s.items, n)

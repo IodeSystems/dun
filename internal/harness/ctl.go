@@ -424,16 +424,17 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		h.settlePlan()
 		return out, nil
 	}))
-	h.askHandler(srv)      // dunctl ask (askctl.go)
-	h.lsHandlers(srv)      // agent.ls, bash.* (ls.go)
-	h.skillHandlers(srv)   // skill.ls, skill.show (skill.go)
-	h.mCPHandlers(srv)     // mcp.* (mcpctl.go, docs/mcpx-protocol.md)
-	h.memoryHandlers(srv)  // memory.* (memoryctl.go)
-	h.searchHandler(srv)   // search (search.go)
-	h.loopHandlers(srv)    // loop.* (loop.go)
-	h.sessionHandlers(srv) // session.*, sessions (sessionctl.go)
-	h.modeHandler(srv)     // mode (mode.go)
-	h.proposeHandler(srv)  // propose (propose.go)
+	h.askHandler(srv)       // dunctl ask (askctl.go)
+	h.lsHandlers(srv)       // agent.ls, bash.* (ls.go)
+	h.skillHandlers(srv)    // skill.ls, skill.show (skill.go)
+	h.mCPHandlers(srv)      // mcp.* (mcpctl.go, docs/mcpx-protocol.md)
+	h.memoryHandlers(srv)   // memory.* (memoryctl.go)
+	h.searchHandler(srv)    // search (search.go)
+	h.loopHandlers(srv)     // loop.* (loop.go)
+	h.sessionHandlers(srv)  // session.*, sessions (sessionctl.go)
+	h.modeHandler(srv)      // mode (mode.go)
+	h.proposeHandler(srv)   // propose (propose.go)
+	h.yourAsksHandlers(srv) // asks.* (yourasks.go)
 }
 
 // readyLine is " Ready: 3, 4." after a change, "" for none.

@@ -45,3 +45,16 @@ func (p *peerLink) ProposalStatus(ctx context.Context, q proto.ProposalQuery) (p
 	}
 	return *rep.Proposal, nil
 }
+
+// The production link keeps the person's asks.
+var _ harness.YourAsksLink = (*peerLink)(nil)
+
+// RecordAsks hands dund the engine's record of the person's asks (adds,
+// sets, or the list of its session's open ones): the items it touched.
+func (p *peerLink) RecordAsks(ctx context.Context, r proto.YoursRecord) ([]proto.YourAsk, error) {
+	rep, err := p.call(ctx, proto.PeerRequest{Op: "your_asks", Yours: &r})
+	if err != nil {
+		return nil, err
+	}
+	return rep.Yours, nil
+}

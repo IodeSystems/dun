@@ -40,6 +40,9 @@ const (
 	YoursByYou   = "you"
 )
 
+// QuestionDoneWhen is a question's done when.
+const QuestionDoneWhen = "answered"
+
 // YourQuote is a message of the person's an item came from: its id, when,
 // and its whole text.
 type YourQuote struct {
@@ -72,9 +75,19 @@ type YourAsk struct {
 	// Words are the person's words, exactly (the person may re-word them);
 	// Message the message they came from; More the later messages that
 	// refined it.
-	Words      string          `json:"words"`
-	Message    YourQuote       `json:"message"`
-	More       []YourQuote     `json:"more,omitempty"`
+	Words   string      `json:"words"`
+	Message YourQuote   `json:"message"`
+	More    []YourQuote `json:"more,omitempty"`
+	// DoneWhen is what makes it done: for a request a checkable condition
+	// ("merged to dev and deployed on prod"; a `command` in it is run), for
+	// a question "answered". DoneWhenBy is who wrote it last (the person's
+	// edit stands against the agent's). Progress is what is met so far,
+	// while it is not ("merged, not yet deployed"); Evidence what shows it
+	// met (the commit on dev, the CI run, the deploy check), set with done.
+	DoneWhen   string          `json:"done_when,omitempty"`
+	DoneWhenBy string          `json:"done_when_by,omitempty"`
+	Progress   string          `json:"progress,omitempty"`
+	Evidence   []string        `json:"evidence,omitempty"`
 	State      string          `json:"state"`
 	Resolution string          `json:"resolution,omitempty"`
 	Sources    []string        `json:"sources,omitempty"` // commits, links, files
@@ -100,6 +113,9 @@ type YourAskAdd struct {
 	Message YourQuote `json:"message"`
 	Refines string    `json:"refines,omitempty"`
 	From    string    `json:"from,omitempty"`
+	// DoneWhen is what makes it done (a request's: required; a question's
+	// is "answered").
+	DoneWhen string `json:"done_when,omitempty"`
 }
 
 // YourAskSet is the agent's change of an item: its state, resolution,
@@ -112,6 +128,9 @@ type YourAskSet struct {
 	Sources    []string `json:"sources,omitempty"`
 	Steps      []string `json:"steps,omitempty"`
 	Agents     []string `json:"agents,omitempty"`
+	Progress   string   `json:"progress,omitempty"`
+	Evidence   []string `json:"evidence,omitempty"`
+	DoneWhen   string   `json:"done_when,omitempty"`
 }
 
 // YoursRecord is the operation of peer op "your_asks": an engine's adds
@@ -134,6 +153,7 @@ const (
 	YoursReword          = "reword"           // Item's words to Words[0]
 	YoursSplit           = "split"            // Item into Words: it keeps the first, a new item each other
 	YoursMerge           = "merge"            // Item into Into
+	YoursDoneWhen        = "done_when"        // Item's done when to Words[0]
 )
 
 // YourAsks is the person's operation on their items, from a client.

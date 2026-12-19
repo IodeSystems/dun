@@ -46,7 +46,7 @@ func TestRecordSplitsAndLinks_RoundTrip(t *testing.T) {
 	clock(s)
 	got := mustRecord(t, s, main1(), []proto.YourAskAdd{
 		{Kind: "question", Words: "why is CI red on dev?", Message: msg},
-		{Kind: "request", Words: "and fix it", Message: msg, From: "#1"},
+		{Kind: "request", Words: "and fix it", Message: msg, From: "#1", DoneWhen: "merged to dev"},
 	}, nil)
 	if len(got) != 2 || got[0].ID == got[1].ID {
 		t.Fatalf("got %+v", got)
@@ -75,7 +75,7 @@ func TestRecordSplitsAndLinks_RoundTrip(t *testing.T) {
 func TestRecordRefines(t *testing.T) {
 	s := Open(memState{})
 	clock(s)
-	q := mustRecord(t, s, main1(), []proto.YourAskAdd{{Kind: "request", Words: "fix the plan sheet", Message: msg}}, nil)[0]
+	q := mustRecord(t, s, main1(), []proto.YourAskAdd{{Kind: "request", Words: "fix the plan sheet", Message: msg, DoneWhen: "merged to dev"}}, nil)[0]
 	m2 := proto.YourQuote{ID: "m2", At: t0.Add(time.Minute), Text: "the one in the composer"}
 	got := mustRecord(t, s, main1(), []proto.YourAskAdd{{Words: "the one in the composer", Message: m2, Refines: q.ID}}, nil)
 	if len(got) != 1 || got[0].ID != q.ID || len(got[0].More) != 1 || got[0].More[0].ID != "m2" {
@@ -103,7 +103,7 @@ func TestRecordRefusals(t *testing.T) {
 		"another session's":  {other, nil, []proto.YourAskSet{{ID: q.ID, State: "working"}}, "not this session's"},
 		"accept":             {main1(), nil, []proto.YourAskSet{{ID: q.ID, State: "accepted", Resolution: "x"}}, "the person's"},
 		"drop":               {main1(), nil, []proto.YourAskSet{{ID: q.ID, State: "dropped"}}, "the person's"},
-		"done for question":  {main1(), nil, []proto.YourAskSet{{ID: q.ID, State: "done", Resolution: "x"}}, "answered"},
+		"done for question":  {main1(), nil, []proto.YourAskSet{{ID: q.ID, State: "done", Resolution: "x", Evidence: []string{"x"}}}, "answered"},
 		"answered, no words": {main1(), nil, []proto.YourAskSet{{ID: q.ID, State: "answered"}}, "resolution"},
 		"long resolution":    {main1(), nil, []proto.YourAskSet{{ID: q.ID, Resolution: "a\nb\nc"}}, "a line or two"},
 	} {
@@ -150,14 +150,14 @@ func TestAgentCannotAccept(t *testing.T) {
 func TestSetStatesAndLinks(t *testing.T) {
 	s := Open(memState{})
 	now := clock(s)
-	r := mustRecord(t, s, main1(), []proto.YourAskAdd{{Kind: "request", Words: "and fix it", Message: msg}}, nil)[0]
+	r := mustRecord(t, s, main1(), []proto.YourAskAdd{{Kind: "request", Words: "and fix it", Message: msg, DoneWhen: "merged to dev"}}, nil)[0]
 	*now = t0.Add(time.Minute)
 	got := mustRecord(t, s, main1(), nil, []proto.YourAskSet{{ID: r.ID, State: "working", Steps: []string{"3"}, Agents: []string{"3"}}})[0]
 	if got.State != "working" || got.Steps[0] != "3" || got.Agents[0] != "3" {
 		t.Fatalf("got %+v", got)
 	}
 	got = mustRecord(t, s, main1(), nil, []proto.YourAskSet{{ID: r.ID, State: "done", Resolution: "config watch skips an engine started on the new config",
-		Sources: []string{"abc1234"}, Steps: []string{"3", "4"}}})[0]
+		Sources: []string{"abc1234"}, Steps: []string{"3", "4"}, Evidence: []string{"abc1234 on dev"}}})[0]
 	if got.State != "done" || len(got.Steps) != 2 || got.Sources[0] != "abc1234" || len(got.History) != 3 || !got.History[1].At.Equal(t0.Add(time.Minute)) {
 		t.Fatalf("got %+v", got)
 	}
@@ -173,7 +173,7 @@ func TestPersonAcceptDropReopen(t *testing.T) {
 	now := clock(s)
 	items := mustRecord(t, s, main1(), []proto.YourAskAdd{
 		{Kind: "question", Words: "why is CI red on dev?", Message: msg},
-		{Kind: "request", Words: "and fix it", Message: msg, From: "#1"},
+		{Kind: "request", Words: "and fix it", Message: msg, From: "#1", DoneWhen: "merged to dev"},
 	}, nil)
 	q, r := items[0], items[1]
 	mustRecord(t, s, main1(), nil, []proto.YourAskSet{{ID: q.ID, State: "answered", Resolution: "the config watcher restarted it"}})
@@ -213,7 +213,7 @@ func TestArchiveAnswered(t *testing.T) {
 	a := mustRecord(t, s, main1(), []proto.YourAskAdd{
 		{Kind: "question", Words: "q1", Message: msg},
 		{Kind: "question", Words: "q2", Message: msg},
-		{Kind: "request", Words: "r1", Message: msg},
+		{Kind: "request", Words: "r1", Message: msg, DoneWhen: "merged to dev"},
 	}, nil)
 	b := mustRecord(t, s, Who{Owner: "carl", Session: "s2"}, []proto.YourAskAdd{{Kind: "question", Words: "q3", Message: msg}}, nil)[0]
 	for _, w := range []struct {
@@ -222,7 +222,7 @@ func TestArchiveAnswered(t *testing.T) {
 	}{{main1(), a[0].ID}, {Who{Owner: "carl", Session: "s2"}, b.ID}} {
 		mustRecord(t, s, w.who, nil, []proto.YourAskSet{{ID: w.id, State: "answered", Resolution: "yes"}})
 	}
-	mustRecord(t, s, main1(), nil, []proto.YourAskSet{{ID: a[2].ID, State: "done", Resolution: "did it"}})
+	mustRecord(t, s, main1(), nil, []proto.YourAskSet{{ID: a[2].ID, State: "done", Resolution: "did it", Evidence: []string{"abc1234 on dev"}}})
 	got, err := s.Person("carl", proto.YourAsks{Op: proto.YoursArchiveAnswered, Of: "s1"})
 	if err != nil || len(got) != 1 || got[0].ID != a[0].ID || got[0].Archived == nil || got[0].State != proto.YoursAnswered {
 		t.Fatalf("session's: %+v %v", got, err)
@@ -276,7 +276,7 @@ func TestSessionGoneLeavesOpen(t *testing.T) {
 	st := memState{}
 	s := Open(st)
 	clock(s)
-	mustRecord(t, s, main1(), []proto.YourAskAdd{{Kind: "request", Words: "deploy the relay", Message: msg}}, nil)
+	mustRecord(t, s, main1(), []proto.YourAskAdd{{Kind: "request", Words: "deploy the relay", Message: msg, DoneWhen: "merged to dev"}}, nil)
 	l := Open(st).List("carl")
 	if len(l) != 1 || l[0].Archived != nil {
 		t.Fatalf("%+v", l)
@@ -294,5 +294,49 @@ func TestOpenOf(t *testing.T) {
 	o := s.OpenOf(main1())
 	if len(o) != 1 || o[0].ID != a[0].ID {
 		t.Fatalf("%+v", o)
+	}
+}
+
+// Every item has a done when: a request's is required, a question's is
+// "answered". A request is done only with the evidence that its done when
+// is met; until then it stays working, with what is met so far.
+func TestDoneWhen(t *testing.T) {
+	s := Open(memState{})
+	clock(s)
+	if _, err := s.Record(main1(), []proto.YourAskAdd{{Kind: "request", Words: "deploy the relay", Message: msg}}, nil); err == nil || !strings.Contains(err.Error(), "done when") {
+		t.Fatalf("a request with no done when: %v", err)
+	}
+	a := mustRecord(t, s, main1(), []proto.YourAskAdd{
+		{Kind: "question", Words: "why?", Message: msg},
+		{Kind: "request", Words: "deploy the relay", Message: msg, DoneWhen: "merged to dev and deployed on prod"},
+	}, nil)
+	if a[0].DoneWhen != proto.QuestionDoneWhen || a[1].DoneWhen != "merged to dev and deployed on prod" || a[1].DoneWhenBy != proto.YoursByAgent {
+		t.Fatalf("%+v", a)
+	}
+	r := a[1]
+	// The agent says done; with no evidence it is not.
+	if _, err := s.Record(main1(), nil, []proto.YourAskSet{{ID: r.ID, State: "done", Resolution: "deployed"}}); err == nil || !strings.Contains(err.Error(), "evidence") {
+		t.Fatalf("done with no evidence: %v", err)
+	}
+	got := mustRecord(t, s, main1(), nil, []proto.YourAskSet{{ID: r.ID, State: "working", Progress: "merged, not yet deployed", Evidence: []string{"abc1234 on dev"}}})[0]
+	if got.State != "working" || got.Progress != "merged, not yet deployed" {
+		t.Fatalf("%+v", got)
+	}
+	got = mustRecord(t, s, main1(), nil, []proto.YourAskSet{{ID: r.ID, State: "done", Resolution: "relay v0.26 on hz", Evidence: []string{"https://hz/health 200"}}})[0]
+	if got.State != "done" || got.Progress != "" || len(got.Evidence) != 2 {
+		t.Fatalf("done: %+v", got)
+	}
+	// The person edits the done when; the agent's no longer replaces it,
+	// and the item is open again (done is no longer shown met).
+	got2, err := s.Person("carl", proto.YourAsks{Op: proto.YoursDoneWhen, Item: r.ID, Words: []string{"deployed on prod and on the VPS"}})
+	if err != nil || got2[0].DoneWhen != "deployed on prod and on the VPS" || got2[0].DoneWhenBy != proto.YoursByYou || got2[0].State != proto.YoursWorking {
+		t.Fatalf("edit: %+v %v", got2, err)
+	}
+	if _, err := s.Record(main1(), nil, []proto.YourAskSet{{ID: r.ID, DoneWhen: "deployed on prod"}}); err == nil || !strings.Contains(err.Error(), "the person's") {
+		t.Fatalf("the agent replaced the person's done when: %v", err)
+	}
+	// Accept stays the person's after done.
+	if _, err := s.Record(main1(), nil, []proto.YourAskSet{{ID: r.ID, State: "accepted"}}); err == nil {
+		t.Fatal("the agent accepted")
 	}
 }

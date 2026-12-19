@@ -38,7 +38,7 @@ func TestYourAsks_RecordListPersonRestart(t *testing.T) {
 	m := proto.YourQuote{ID: "m1", At: time.Now(), Text: "why is CI red on dev? and fix it"}
 	got := yoursOn(t, svc, from, proto.YoursRecord{Adds: []proto.YourAskAdd{
 		{Kind: "question", Words: "why is CI red on dev?", Message: m},
-		{Kind: "request", Words: "and fix it", Message: m, From: "#1"},
+		{Kind: "request", Words: "and fix it", Message: m, From: "#1", DoneWhen: "merged to dev"},
 	}})
 	if len(got) != 2 || got[0].Session != a1 || got[0].Owner != alice || got[1].From != got[0].ID {
 		t.Fatalf("recorded %+v", got)
@@ -129,8 +129,8 @@ func TestYourAsks_OwnerChain(t *testing.T) {
 	if w := svc.yoursWho(owner, ""); len(w.Chain) != 1 || w.Chain[0] != a1 {
 		t.Fatalf("chain %+v", w)
 	}
-	it := yoursOn(t, svc, main, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: "request", Words: "deploy it", Message: proto.YourQuote{Text: "deploy it"}}}})[0]
-	got := yoursOn(t, svc, owner, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: it.ID, State: "done", Resolution: "deployed"}}})
+	it := yoursOn(t, svc, main, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: "request", Words: "deploy it", Message: proto.YourQuote{Text: "deploy it"}, DoneWhen: "deployed"}}})[0]
+	got := yoursOn(t, svc, owner, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: it.ID, State: "done", Resolution: "deployed", Evidence: []string{"health check 200"}}}})
 	if got[0].State != proto.YoursDone {
 		t.Fatalf("%+v", got)
 	}

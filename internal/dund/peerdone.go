@@ -52,7 +52,7 @@ func loadPeerDone(dir string) *peerDone {
 // gateway's share are asked again freely (a share is re-granted on the new
 // dund's gateway, which is what an engine needs after a restart).
 func mutating(op string) bool {
-	return op == "msg" || op == "sched" || op == "plan_spawn" || op == "plan_report"
+	return op == "msg" || op == "sched" || op == "plan_spawn" || op == "plan_report" || op == "your_asks"
 }
 
 // once runs do for req, from session ses, unless it was taken before: then
