@@ -50,7 +50,7 @@ export function CloseAsk({ title, onClose, onCancel, autoFocus = true }: CloseAs
       busy={busy}
       autoFocus={autoFocus}
       footer={
-        <label title="Start a review session that looks for churn and proposes changes to the project's rules, docs and helpers">
+        <label title="Review it in the background: one review of dun, one of the project; what they propose waits for you to approve">
           <input type="checkbox" checked={review} onChange={(e) => setTouched(e.target.checked)} />
           Review
         </label>

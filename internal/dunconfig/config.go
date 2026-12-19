@@ -1080,10 +1080,6 @@ type SessionReview struct {
 	// HarnessTracker is how an approved harness item is filed in dun's
 	// tracker; nil is DefaultHarnessTracker.
 	HarnessTracker *TrackerCommand `json:"harness_tracker,omitempty"`
-	// Window: the review is a session of the desk's, as before 2026-12-18
-	// (a window the person talks to), not the background reviews.
-	// Deprecated: kept until the background reviews are proven.
-	Window bool `json:"window,omitempty"`
 }
 
 // TrackerCommand files one item: Command is the program and its

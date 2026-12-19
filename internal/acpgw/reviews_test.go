@@ -184,7 +184,7 @@ func TestReviewCloseIsInstant(t *testing.T) {
 	}
 	g := r.d.archive(map[string]any{"sessionId": sid, "reason": "done", "review": true})
 	var ans archiveAnswer
-	if json.Unmarshal(g.Result, &ans); !ans.Reviewing || ans.Review != nil || ans.ReviewError != "" {
+	if json.Unmarshal(g.Result, &ans); !ans.Reviewing || ans.ReviewError != "" {
 		t.Fatalf("the answer: %s %s", g.Result, g.Error)
 	}
 	if n := r.startCount(); n != before {
@@ -327,7 +327,7 @@ func TestReviewTwoKinds(t *testing.T) {
 		}
 	}
 	sid := r.d.newSessionIn(proj)
-	r.d.promptAll(sid, "hello")
+	r.d.promptAll(sid, "make the users migration")
 	done := make(chan struct{}, 2)
 	r.s.reviews.hook = func(phase string, _ reviewRun) {
 		if phase == "done" {
@@ -345,6 +345,16 @@ func TestReviewTwoKinds(t *testing.T) {
 	}
 	if !strings.Contains(string(pp), "Look for migrations.") || strings.Contains(string(pp), "friction in dun itself") || !strings.Contains(string(pp), "add a DB migration | proposed") {
 		t.Fatalf("the project review's prompt:\n%s", pp)
+	}
+	if strings.Contains(string(hp)+string(pp), "make the users migration") {
+		t.Fatal("the transcript was pasted into a review's prompt")
+	}
+	m := regexp.MustCompile(`lines\): (\S+\.md)`).FindStringSubmatch(string(pp))
+	if m == nil || !strings.Contains(string(hp), m[1]) {
+		t.Fatalf("no transcript path in the prompts:\n%s", pp)
+	}
+	if b, err := os.ReadFile(m[1]); err != nil || !strings.Contains(string(b), "User: make the users migration") {
+		t.Fatalf("the transcript %s: %q %v", m[1], b, err)
 	}
 	hl, _ := os.ReadFile(filepath.Join(r.s.Home, "reviews", "harness.log"))
 	if !strings.Contains(string(hl), "| rename a session | proposed | 1. dunctl plan show disagrees with $DUN_PLAN; 2. dunctl rename needs the id") {

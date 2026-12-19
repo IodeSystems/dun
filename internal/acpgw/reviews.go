@@ -180,11 +180,7 @@ func kindInstructions(kind, cwd string) (string, string) {
 	if kind == reviewHarness {
 		return strings.TrimSpace(harnessReview), ""
 	}
-	instr, from := reviewInstructions(cwd)
-	if from == "" {
-		instr = defaultProjectReview
-	}
-	return instr, from
+	return reviewInstructions(cwd)
 }
 
 // logPath is review kind's log: dun's own under the gateway's home for the

@@ -2131,7 +2131,6 @@ function dropSession(key: string) {
 /** What _dunacp/session/archive answers (internal/acpgw/archive.go). */
 interface ArchiveAnswer {
   archived: Archived;
-  review?: { sessionId: string; title: string };
   reviewError?: string;
   /** The reviews start in the background (internal/acpgw reviews.go). */
   reviewing?: boolean;
@@ -2162,12 +2161,7 @@ export async function closeSession(key: string, reason: Reason, note: string, re
   // Its host's row says archived at once: out of every side bar group (a favorite too) before the host lists it again.
   patchLogged(s.host, s.agent, s.id, { archived: a?.archived ?? { reason, note: note || undefined, at: new Date().toISOString() } });
   let line = `Closed “${sessionName(s)}” · ${reasonLabel(reason)}.`;
-  if (a?.review) {
-    const rk = sessionKey(s.host, s.agent, a.review.sessionId);
-    set((st) => ({ sessions: { ...st.sessions, [rk]: { ...newSession(a.review!.sessionId, s.agent, s.cwd, s.host, s.workspace), title: a.review!.title, reviewOf: s.id, connected: false } } }));
-    attach(rk);
-    line += " Its review started.";
-  } else if (a?.reviewing) line += " Reviewing it in the background.";
+  if (a?.reviewing) line += " Reviewing it in the background.";
   else if (a?.reviewError) line += ` The review did not start: ${a.reviewError}`;
   toast(line);
   void refreshLogged(s.host, true);
