@@ -21,9 +21,12 @@ A separate binary, `dun-acp`, in this repo (`cmd/dun-acp`). It serves a web
 desktop in which every window is a session with an ACP agent on some host:
 dun (`dun acp`), Claude Code's ACP adapter, Gemini CLI, Codex, Qwen Code, or
 any other. It speaks only ACP. It does not need dund, and dund does not need
-it: with no dund, every agent but dun still has plans and delegated steps,
-from the gateway's built-in `dun` MCP server ("System tools: the built-in
-dun MCP server, plan owners without dund"); dund adds dun's own sessions. Views
+it: with no dund, every agent but dun still has plans and delegated steps:
+the plan is the `plan.md` the gateway watches in the session's directory,
+steps handed off are `delegate: spawn` in that file, and the gateway's
+built-in `dun` MCP server carries the proposals' two tools with
+instructions naming the file ("System tools: the built-in dun MCP server,
+plan owners without dund"); dund adds dun's own sessions. Views
 particular to dun (the plan, sub-agents, jobs) are shown only for an agent
 that sends them, in ACP's `_meta` extensions.
 
@@ -5491,9 +5494,8 @@ their second host.
   steps and the asks; then `plansvc.Strategies` (and
   `plansvc.OwnerStrategies` for an owner). Claude
   Code puts a server's instructions in its system prompt; whether every
-  client keeps them for a server with no tools is not checked (a client
-  that drops a tool-less server loses them; an owner's kickoff names the
-  file too, and the session's first prompt does not).
+  client keeps them is not checked (an owner's kickoff names the file
+  too, and the session's first prompt does not).
 - **Not in it: mcpx.** It is already every session's from its bash
   (`dunctl mcp` on the mcpx socket, and the note in the instructions); MCP
   tools in front of it would put back into the model's tool list what mcpx
@@ -5621,9 +5623,11 @@ close reaches the delegating session as a notice (XNeeds: need met).
 
 ### Tests
 
-- `internal/acpgw/tasks_test.go`: the server offered with the packages'
-  tools and instructions, a check run in the session's folder, the plan
-  and its markdown in the home and not in the folder
+- `internal/acpgw/tasks_test.go`: the server offered with the proposals'
+  two tools and nothing beyond (no plan tool, no task tool), the
+  instructions naming the session's plan file, a tool it does not carry
+  refused with what the server is for, a check run in the session's
+  folder, the plan and its markdown in the home and not in the folder
   (`TestSysServer_OfferedWithPlanTools`), switched off at a scope and a
   definition refused, not offered to dun (`TestSysServer_NotForDun`);
   a delegated step's owner made, started with its kickoff in the tools'
