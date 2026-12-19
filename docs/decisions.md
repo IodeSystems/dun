@@ -11130,3 +11130,22 @@ Carl: "The root signing key should be my trust key - that's the safest thing I o
 - **This replaces docs/desk-integrity.md's pin per channel.** Clients pin one root. A leaked dev key reaches dev users only until its certificate expires, or until the root signs a revocation, with no client release.
 - **The rule from before holds:** an rc or release client never accepts a dev certificate.
 - **Rotating the root** is `key_next`, signed by the current root.
+
+## Passkey first, the code as the fallback (Carl 2026-12-18)
+
+A system change (an entry the hosts take by device signature and TOTP or
+passkey) is approved in the desk's one Approve form (desk/src/relay/Approve.tsx).
+
+- **A device with a passkey is asked for it first.** A look-alike site
+  cannot use a passkey: the browser binds it to the rpId, this system's
+  own address. A typed TOTP code works on any page that asks for it.
+- **The code is a quiet link, "Use the code instead"**, before the action
+  on the right. A device with no passkey, or a browser with no WebAuthn,
+  gets the code's field.
+- **A passkey cancelled, failed in the browser or refused by the host
+  (401) turns the form to the code**, with the reason shown and the code's
+  field focused. The proposed change is kept, so the code approves the same
+  one. A host that is off, or a change that will not take effect, leaves
+  the passkey in place, since the passkey did not cause them.
+- **Registering a passkey is still approved by the code**, and the hosts'
+  rules do not change. The desk only picks which approval to ask for first.

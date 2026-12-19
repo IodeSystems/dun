@@ -2,8 +2,12 @@
 // "Every change is approved"; docs/dun-acp.md "Approving a change"). A
 // change is drafted at a host of the system, checked, signed by this
 // device and proposed (app.startChange), then approved with this device's
-// passkey (preferred, where it has one) or the authenticator's code, and
-// the host takes it into the log and gossips it on.
+// passkey, where it has one, or the authenticator's code, and the host
+// takes it into the log and gossips it on. The passkey is asked first: a
+// look-alike page cannot use it (the browser binds it to this system's
+// address), while a typed code works on any page. A passkey that is
+// cancelled, fails or is refused turns the form to the code
+// (docs/decisions.md "Passkey first, the code as the fallback").
 //
 // One component for all of them, so another window adds a kind of change
 // with one element (the Share… dialog's offers: <Approve ask={() =>
@@ -78,6 +82,8 @@ export function Approve({ ask, action, children, danger, avoid, at, before, onDo
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const handle = useRef<{ key: string; h: app.ChangeHandle } | null>(null);
+  const codeField = useRef<HTMLInputElement>(null);
+  const fellBack = useRef(false);
   const live = useRef(true);
   useEffect(
     () => () => {
@@ -87,10 +93,17 @@ export function Approve({ ask, action, children, danger, avoid, at, before, onDo
   );
   const withCode = !passkey || useCode;
   const digits = code.replace(/\s/g, "");
+  useEffect(() => {
+    if (withCode && !busy && fellBack.current) {
+      fellBack.current = false;
+      codeField.current?.focus();
+    }
+  }, [withCode, busy]);
 
   const go = async () => {
     setBusy(true);
     setErr(null);
+    let byPasskey = false;
     try {
       const a = typeof ask === "function" ? await ask() : ask;
       if (!a) return;
@@ -106,6 +119,7 @@ export function Approve({ ask, action, children, danger, avoid, at, before, onDo
         await onDone({ approved: { hash: "", summary: h.summary, method: "", fate: h.done }, approval: { totp: "" }, at: h.at });
         return;
       }
+      byPasskey = !withCode;
       const r = await h.approve(withCode ? { totp: digits } : "passkey");
       handle.current = null;
       await onDone({ ...r, at: h.at });
@@ -114,6 +128,13 @@ export function Approve({ ask, action, children, danger, avoid, at, before, onDo
       if (live.current) {
         setErr(approvalWords(e));
         setCode("");
+        // The passkey was cancelled, failed in the browser, or the host
+        // refused it: the code is the way on. A host that is off or a
+        // change that will not take effect is no passkey's fault.
+        if (byPasskey && (!(e instanceof SysError) || e.status === 401)) {
+          fellBack.current = true;
+          setUseCode(true);
+        }
       }
     } finally {
       if (live.current) setBusy(false);
@@ -134,7 +155,7 @@ export function Approve({ ask, action, children, danger, avoid, at, before, onDo
           <label className="sr" htmlFor="approveCode">
             The authenticator's code
           </label>
-          <input id="approveCode" className="mono approveCode" inputMode="numeric" autoComplete="one-time-code" placeholder="the authenticator's code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} disabled={busy} autoFocus={autoFocus} />
+          <input ref={codeField} id="approveCode" className="mono approveCode" inputMode="numeric" autoComplete="one-time-code" placeholder="the authenticator's code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} disabled={busy} autoFocus={autoFocus} />
         </>
       )}
       {err && (
