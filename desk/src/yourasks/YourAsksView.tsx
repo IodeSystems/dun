@@ -41,7 +41,7 @@ export function YourAsksView({ view, of }: { view: YView; of?: string }) {
   return (
     <div className="pane yaWin" aria-label="Your asks">
       <div className="yaBar">
-        <span className="yaTitle">Your asks</span>
+        <span className="yaTitle yaHead">Your asks</span>
         <span>{headCount(scoped)}</span>
         {waitN > 0 && (
           <button type="button" className="yaQuiet" onClick={() => store.openQueue("", "new", of)}>
@@ -54,11 +54,13 @@ export function YourAsksView({ view, of }: { view: YView; of?: string }) {
           </button>
         )}
         <span className="yaFill" />
-        {(["open", "archived", "all"] as YView[]).map((v) => (
-          <button key={v} type="button" className="yaView" aria-pressed={view === v} onClick={() => go(v)}>
-            {v === "open" ? "Open" : v === "archived" ? "Archived" : "All"}
-          </button>
-        ))}
+        <span className="yaViews">
+          {(["open", "archived", "all"] as YView[]).map((v) => (
+            <button key={v} type="button" className="yaView" aria-pressed={view === v} onClick={() => go(v)}>
+              {v === "open" ? "Open" : v === "archived" ? "Archived" : "All"}
+            </button>
+          ))}
+        </span>
       </div>
       {of && (
         <p className="yaScope">
@@ -150,6 +152,7 @@ function Journal({ items, q, now }: { items: YourAsk[]; q: string; now: number }
                         "<Marked text={it.words} q={q} />"
                       </span>
                       <span className="yaMeta">
+                        <span className="yaKindIn">{it.kind} · </span>
                         <Marked text={sessionLabel(it)} q={q} /> · {end.word} {clock(it.archived!)}
                       </span>
                     </span>

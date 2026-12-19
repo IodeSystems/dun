@@ -99,9 +99,32 @@ type YourAsk struct {
 	History    []YourAskChange `json:"history"`
 	Created    time.Time       `json:"created"`
 	Archived   *time.Time      `json:"archived,omitempty"`
+	// Suggestion is the change its discussion proposes (docs/asks.md "Discuss
+	// on an item"), until the person applies or dismisses it: nothing of it
+	// is the item's before their click.
+	Suggestion *YourAskSuggestion `json:"suggestion,omitempty"`
+	// Untold is why the session it was heard in was not told of the
+	// person's last confirmation or correction (it is gone), "" it was.
+	Untold string `json:"untold,omitempty"`
+	// SaidTold is how many of the person's words in its discussion
+	// (YourAsks.Said) were told already: each is told once.
+	SaidTold int `json:"said_told,omitempty"`
 	// Waiting is, as listed, the question of an open ask on one of its
 	// steps (blocked by you): not kept.
 	Waiting string `json:"waiting,omitempty"`
+}
+
+// YourAskSuggestion is a discussion's proposed refinement or correction
+// of an item: its words, its condensed answer, its done when (each ""
+// unchanged), and why. ID names the item (in YoursRecord.Suggest).
+type YourAskSuggestion struct {
+	ID         string    `json:"id,omitempty"`
+	Words      string    `json:"words,omitempty"`
+	Resolution string    `json:"resolution,omitempty"`
+	DoneWhen   string    `json:"done_when,omitempty"`
+	Why        string    `json:"why,omitempty"`
+	Agent      string    `json:"agent,omitempty"` // the discussion's sub-agent
+	At         time.Time `json:"at"`
 }
 
 // YourAskAdd is a new item, or (Refines) a later message that refines one.
@@ -141,6 +164,9 @@ type YoursRecord struct {
 	Adds  []YourAskAdd `json:"adds,omitempty"`
 	Sets  []YourAskSet `json:"sets,omitempty"`
 	List  bool         `json:"list,omitempty"`
+	// Suggest is a discussion's suggestion for its item (Agent: the
+	// discussion's sub-agent): kept on the item for the person to apply.
+	Suggest *YourAskSuggestion `json:"suggest,omitempty"`
 }
 
 // The person's operations (YourAsks.Op).
@@ -154,6 +180,8 @@ const (
 	YoursSplit           = "split"            // Item into Words: it keeps the first, a new item each other
 	YoursMerge           = "merge"            // Item into Into
 	YoursDoneWhen        = "done_when"        // Item's done when to Words[0]
+	YoursApply           = "apply"            // Item's suggestion applied (its discussion's)
+	YoursDismiss         = "dismiss"          // Item's suggestion set aside
 )
 
 // YourAsks is the person's operation on their items, from a client.
@@ -164,6 +192,9 @@ type YourAsks struct {
 	Words []string `json:"words,omitempty"`
 	Into  string   `json:"into,omitempty"`
 	Note  string   `json:"note,omitempty"`
+	// Said is the person's own words about the item (their messages in its
+	// discussion), told to its session with a confirmation or correction.
+	Said []string `json:"said,omitempty"`
 }
 
 // YourAsksDone answers YourAsks: every item (for list) or the ones changed.

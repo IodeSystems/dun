@@ -651,6 +651,8 @@ func runControlCmd(ctx context.Context, h *harness.Harness, id, action string) s
 		return planImportCmd(h, action)
 	case "plan-owner":
 		return planOwnerCmd(h, action)
+	case "yours-closed":
+		return h.YoursClosed(action) // the person archived one of their asks: its discussion ends (harness/discussyours.go)
 	case "plan-answer":
 		return h.PlanAnswerCmd(action) // the person answered an ask on a step (harness/planask.go)
 	case "plan-xneed":

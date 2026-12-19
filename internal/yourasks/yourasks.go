@@ -163,6 +163,57 @@ func clone(it proto.YourAsk) proto.YourAsk {
 // Record applies the agent's adds, then its sets, for w: all of them, or
 // none and why. It returns each item added, refined or changed, in order.
 func (s *Store) Record(w Who, adds []proto.YourAskAdd, sets []proto.YourAskSet) ([]proto.YourAsk, error) {
+	return s.record(w, recording{adds: adds, sets: sets})
+}
+
+// Suggest keeps a discussion's suggestion on its item (one at a time: a
+// newer one replaces it) for the person to apply or dismiss; nothing of
+// it is the item's until they apply it.
+func (s *Store) Suggest(w Who, g proto.YourAskSuggestion) ([]proto.YourAsk, error) {
+	return s.record(w, recording{suggest: &g})
+}
+
+type recording struct {
+	adds    []proto.YourAskAdd
+	sets    []proto.YourAskSet
+	suggest *proto.YourAskSuggestion
+}
+
+// checkSuggestion is g as kept on it, or why not: an open item, a change
+// to at least one of its words, condensed answer or done when.
+func checkSuggestion(it *proto.YourAsk, g proto.YourAskSuggestion, now time.Time) (proto.YourAskSuggestion, error) {
+	if it.Archived != nil {
+		return g, fmt.Errorf("item %s is archived (%s by the person): nothing to suggest for it", it.ID, it.State)
+	}
+	g.ID = it.ID
+	g.Words, g.Resolution, g.DoneWhen, g.Why = strings.TrimSpace(g.Words), strings.TrimSpace(g.Resolution), strings.TrimSpace(g.DoneWhen), strings.TrimSpace(g.Why)
+	if g.Words == it.Words {
+		g.Words = ""
+	}
+	if g.Resolution == it.Resolution {
+		g.Resolution = ""
+	}
+	if g.DoneWhen == it.DoneWhen {
+		g.DoneWhen = ""
+	}
+	if g.Words == "" && g.Resolution == "" && g.DoneWhen == "" {
+		return g, fmt.Errorf("item %s: a suggestion changes its --words, --resolution or --done-when", it.ID)
+	}
+	if len(g.Words) > maxWords {
+		return g, fmt.Errorf("item %s: the words are a quote (at most %d characters)", it.ID, maxWords)
+	}
+	if err := checkResolution(g.Resolution); err != nil {
+		return g, fmt.Errorf("item %s: %w", it.ID, err)
+	}
+	if len(g.Why) > maxResolution {
+		g.Why = g.Why[:maxResolution]
+	}
+	g.At = now
+	return g, nil
+}
+
+func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
+	adds, sets := r.adds, r.sets
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.Now()
@@ -307,6 +358,20 @@ func (s *Store) Record(w Who, adds []proto.YourAskAdd, sets []proto.YourAskSet) 
 			out = append(out, it.ID)
 		}
 	}
+	if g := r.suggest; g != nil {
+		it, err := mine(g.ID)
+		if err != nil {
+			return nil, err
+		}
+		sg, err := checkSuggestion(it, *g, now)
+		if err != nil {
+			return nil, err
+		}
+		it.Suggestion = &sg
+		if !slices.Contains(out, it.ID) {
+			out = append(out, it.ID)
+		}
+	}
 	prev, prevNext := s.items, s.next
 	s.items, s.next = items, next
 	if err := s.saveLocked(); err != nil {
@@ -362,6 +427,28 @@ func (s *Store) Get(owner, id string) (proto.YourAsk, bool) {
 	return proto.YourAsk{}, false
 }
 
+// SetTold records on owner's item id what its session was told of the
+// person's act: why it was not (untold, "" it was), and how many of their
+// words in its discussion it has heard (said, 0 unchanged).
+func (s *Store) SetTold(owner, id, untold string, said int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it := s.findLocked(id)
+	if it == nil || it.Owner != owner {
+		return
+	}
+	if said == 0 {
+		said = it.SaidTold
+	}
+	if it.Untold == untold && it.SaidTold == said {
+		return
+	}
+	it.Untold, it.SaidTold = untold, said
+	if err := s.saveLocked(); err != nil {
+		log.Printf("your asks: %v", err)
+	}
+}
+
 // ErrNoItem: no such item of the person's.
 var ErrNoItem = errors.New("no such item of yours")
 
@@ -396,7 +483,7 @@ func (s *Store) Person(owner string, q proto.YourAsks) ([]proto.YourAsk, error) 
 		if q.Op == proto.YoursDrop {
 			st = proto.YoursDropped
 		}
-		it.State, it.Archived = st, &at
+		it.State, it.Archived, it.Suggestion = st, &at, nil
 		note(it, st, strings.TrimSpace(q.Note))
 		out = append(out, it.ID)
 	case proto.YoursReopen:
@@ -500,6 +587,42 @@ func (s *Store) Person(owner string, q proto.YourAsks) ([]proto.YourAsk, error) 
 		it.Into, it.Archived = into.ID, &at
 		note(it, it.State, "merged into "+into.ID)
 		out = append(out, into.ID, it.ID)
+	case proto.YoursApply, proto.YoursDismiss:
+		it, err := get(q.Item)
+		if err != nil {
+			return nil, err
+		}
+		g := it.Suggestion
+		if g == nil {
+			return nil, fmt.Errorf("item %s has no suggestion", it.ID)
+		}
+		it.Suggestion = nil
+		if q.Op == proto.YoursDismiss {
+			note(it, it.State, "suggestion set aside")
+			out = append(out, it.ID)
+			break
+		}
+		if it.Archived != nil {
+			return nil, fmt.Errorf("item %s is archived (%s): reopen it first", it.ID, it.State)
+		}
+		var what []string
+		if g.Words != "" {
+			what = append(what, "re-worded from: "+it.Words)
+			it.Words = g.Words
+		}
+		if g.DoneWhen != "" {
+			it.DoneWhen, it.DoneWhenBy = g.DoneWhen, proto.YoursByYou
+			if it.State == proto.YoursDone {
+				it.State = proto.YoursWorking // met for the old done when, not this one
+			}
+			what = append(what, "done when: "+g.DoneWhen)
+		}
+		if g.Resolution != "" {
+			it.Resolution = g.Resolution
+			what = append(what, "resolution: "+g.Resolution)
+		}
+		note(it, it.State, "applied its discussion's suggestion: "+strings.Join(what, "; "))
+		out = append(out, it.ID)
 	default:
 		return nil, fmt.Errorf("your asks: no operation %q", q.Op)
 	}

@@ -813,6 +813,7 @@ Advertised in initialize's
 `agentCapabilities._meta["dun/discuss"] = {"method": "_dun/discuss"}`.
 
     → _dun/discuss {sessionId, step, ask?, start?}
+    → _dun/discuss {sessionId, yours, start?}   one of the person's asks (2026-12-19)
     ← {agent, started}   or an error: the engine's words
 
 The bridge sends the engine the control `discuss` with `{step, ask,
@@ -821,6 +822,9 @@ discussion's sub-agent (0: none yet, for a lookup), `started` that this
 call started it. Its chat is the sub-agent's own session,
 `<sessionId>.<agent>`. Refused: a step that holds no proposal or ask
 waiting on the person, a sub-agent's session, no slot for a sub-agent.
+With `yours` (an item of Your asks, docs/asks.md "As built
+(2026-12-19)") the control is `{yours, start}` (harness `DiscussYours`),
+keyed `yours:<id>`; refused also for an item not open in the session.
 
 ### Calls left running (2026-12-18)
 

@@ -408,6 +408,16 @@ var Verbs = []Verb{
 			{Name: "done_when", Type: "string", Desc: "a sharper done when, from the person's words (not one they set themselves)", Show: `"<condition>"`},
 		},
 		Example: `dunctl asks set ya3 --state answered --resolution "the config watcher restarted the engine a second time" --source internal/dund/configwatch.go`},
+	{Group: "asks", Name: "suggest", Method: "asks.suggest", Help: "In a discussion of one of the person's asks: suggest a change to it, its --words, its condensed answer (--resolution) or its --done-when, with --why. " +
+		"It is shown on the item; the person applies it or not. Nothing of it is the item's before they do. Only the item's discussion suggests.",
+		Params: Schema{
+			{Name: "id", Type: "string", Desc: "the item (the one you discuss)", Pos: true, Show: "[<id>]"},
+			{Name: "words", Type: "string", Desc: "the item's words as they should read", Show: `"<words>"`},
+			{Name: "resolution", Type: "string", Desc: "the condensed answer as it should read, in a line or two", Show: `"<resolution>"`},
+			{Name: "done_when", Type: "string", Desc: "the done when as it should read", Show: `"<condition>"`},
+			{Name: "why", Type: "string", Desc: "why, in a line: what the person said, what you found", Show: `"<why>"`},
+		},
+		Example: `dunctl asks suggest ya3 --done-when "merged to dev and deployed on hz" --why "they said hz, not prod"`},
 	{Group: "asks", Name: "ls", Default: true, Method: "asks.ls", Help: "List the person's open items of this session: id, kind, state, their words, the resolution. Also: dunctl asks."},
 	{Name: "mode", Method: "mode", Help: "Say which mode you are in: research, thesis (shaping the plan), grilling (testing it) or execute. " +
 		"Switch when what you are doing changes; the person sees it and can switch it too. A hint: it hides nothing and changes nothing you may do. " +

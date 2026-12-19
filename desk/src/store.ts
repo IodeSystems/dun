@@ -1863,13 +1863,17 @@ function whenConnected(key: string): Promise<void> {
   });
 }
 
+/** What a discussion is of: a plan step's item (its ask's id), or one of the person's asks (Your asks' id). */
+export type DiscussOf = { step: string; ask: string } | { yours: string };
+
 /**
- * The sub-agent that discusses step's item of session key (Carl
- * 2026-12-18: one discussion per proposal; docs/asks.md "One discussion
- * per item"): the one there is, or with start a new one. Its number (0:
- * none yet), null when the session's agent has no discussions, or why not.
+ * The sub-agent that discusses an item of session key (Carl 2026-12-18:
+ * one discussion per proposal; 2026-12-19: one per ask of yours too;
+ * docs/asks.md "One discussion per item"): the one there is, or with start
+ * a new one. Its number (0: none yet), null when the session's agent has
+ * no discussions, or why not.
  */
-export async function discuss(key: string, step: string, ask: string, start: boolean): Promise<number | null | string> {
+export async function discuss(key: string, of: DiscussOf, start: boolean): Promise<number | null | string> {
   const s0 = state.sessions[key];
   if (!s0) return null;
   const c = conn(s0.host, s0.agent);
@@ -1879,7 +1883,7 @@ export async function discuss(key: string, step: string, ask: string, start: boo
   const s = state.sessions[key];
   if (!s) return null;
   try {
-    const r: any = await c.request(method, { sessionId: s.id, step, ask, start });
+    const r: any = await c.request(method, { sessionId: s.id, ...of, start });
     return typeof r?.agent === "number" ? r.agent : 0;
   } catch (e) {
     return (e as Error).message || "The discussion did not start.";

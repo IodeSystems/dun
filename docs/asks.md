@@ -351,8 +351,9 @@ Mockup reviewed (the list, one question): the shape holds.
   agent's, and moves a done item back to working.
 - **The person's acts tell the agent** what changes its work: a reopen
   wakes the session ("reopened by you … work it again"); a drop of an item
-  not yet answered or done, a re-word, split or merge rides its next turn
-  quietly. Accept and Archive answered tell nobody. Archive answered
+  not yet answered or done rides its next turn quietly. (2026-12-19:
+  Accept and the corrections are told too, below.) Archive answered
+  tells nobody. Archive answered
   archives answered questions only: a done request is for the person to
   check.
 - **The desk** (desk/src/yourasks): the Plans window's Your asks (Open,
@@ -361,43 +362,75 @@ Mockup reviewed (the list, one question): the shape holds.
   and a count per session; one item's window; the journal and its search
   in the page (every item is read, so the search needs no round trip). A
   sub-agent's items are grouped under its parent's session.
-- **Not built: Discuss on an item.** The discussion sub-agent is keyed by
-  a plan step (`agent.json` `discuss`, `_dun/discuss` on the engine) and
-  briefed from the step's section; an item is not a step. Giving it one
-  is the next increment: a key for an item, its brief from the item, and
-  the discussion's own `dunctl asks add` (a new item linked to the one
-  discussed) allowed from that sub-agent alone.
+- **Discuss on an item**: built 2026-12-19, below.
 
-## Stale asks: whoever owns the step answers
+**As built (2026-12-19): discuss an ask, and the phone.** Carl: "Your
+asks UI on mobile is very bad. Also, when reviewing an ask, it should
+also have the chat interface (lazy subagent off of the parent session
+again) - to allow the user to discuss, refine, or correct it. Owner convo
+gets notified of the correction or confirmation (if any)".
 
-The owner is the plan step, not a process. The process may be gone; the
-step, the owner's session (transcript, briefing) and the ask remain.
-
-- The owner's engine stopped (idle stop, an update, a restart): opening the
-  item starts it again (dund's restart path); an open question replays
-  with the same ask id.
-- The owner ended or cannot resume: the step's parent takes the ask over,
-  with the owner's transcript and briefing as its context, and answers for
-  it (or spawns a new owner from the briefing).
-- No owner left (the plan closed, the session archived): the item says it
-  is stale and offers to reopen it with the main session's agent, from the
-  briefing.
-
-## What changes in dun
-
-1. The main agent's `dunctl ask` / ask_user / propose makes its node and
-   returns at once (superseded 2026-12-18: it was a refusal with how to
-   write an ask step; see "The main chat never blocks itself"). A sub-agent
-   that owns an ask step asks the person directly (its own turn waits;
-   nothing else does).
-2. checkAsk: the briefing fields are required; a many-item choice is
-   refused with the one-item form.
-3. The ask record carries the owner (session, plan, step) and the
-   briefing; the desk's item is that owner's chat.
-4. The desk: Waiting on you in the menu bar, the queue view, Next/Later,
-   the briefing panel; stale items as above.
-5. dund: opening an item wakes its owner; an ended owner hands the ask to
-   the step's parent.
+- **One machinery, a second key.** The plan items' discussion (One
+  discussion per item, below) is keyed by its step; its key now covers
+  one of your asks too: `yours:<id>` in the sub-agent's record
+  (`agent.json` `discuss`), `_dun/discuss {sessionId, yours, start}` on the
+  bridge, the control `discuss {"yours"}` on the engine (harness
+  `discussyours.go` `DiscussYours`). A plan step's id never starts so.
+  One sub-agent per ask, of the session it was heard in (its owner),
+  found again when the ask is opened again, after a reload of the desk or
+  a restart of the engine. The desk's pane is the plan items' own
+  (`plans/Discussion.tsx` `ItemDiscussion`), below the item.
+- **Lazy.** Opening the ask looks its discussion up (start false) and
+  starts nothing; the person's first message (or Discuss) starts it, the
+  message its first. An archived ask has none: reopen it first. The
+  owner's chat is loaded to ask (as the queue's is), not shown.
+- **Its brief is the item**: the words, the message they came from and
+  its refinements, the state and progress, the done when, the condensed
+  answer, the evidence, the sources, the steps on it; what to do: answer
+  about this ask alone, research first, suggest a change, never accept,
+  drop, reopen or close it.
+- **It suggests; the person applies.** `dunctl asks suggest [<id>]
+  --words --resolution --done-when --why`, from that discussion alone and
+  for its ask alone, is kept on the item (`proto.YourAsk.Suggestion`, one
+  at a time) and changes nothing of it. The item shows "suggested in its
+  discussion: <why>" with what would change, Dismiss on the left and
+  Apply on the right (`apply`, `dismiss`: the person's operations, refused
+  from inside a session as the others are). Applied, the words, condensed
+  answer and done when are the person's (a done when by you; a done item
+  goes back to working). Its other `dunctl asks` calls and its `dunctl
+  propose` are refused with the suggest form: it cannot accept, drop, set
+  or close the ask; accept, drop and reopen stay the person's alone.
+- **The owner is told once, one hop** (dund `yoursNotice`): their
+  confirmation (Accept: "your ask ya3 … confirmed", quiet, it asks
+  nothing more) and their correction (re-word, done when, a suggestion
+  applied: "your ask ya3 corrected", with what changed from and to, and
+  waking the session; split and merge now wake too). Each carries the
+  person's own words: what they typed in the ask's discussion (the desk
+  sends them with the act, `said`), each told once (`said_told`). Nothing
+  for a suggestion dismissed, a re-word to the same words, or a
+  discussion with no act. The discussion reports to nobody: dund's notice
+  is the one hop. Archived (accepted, dropped, merged), its discussion is
+  dismissed (control `yours-closed`) without a report. A session that is
+  gone is recorded on the item (`untold`, shown on it), and the act
+  stands. Archive answered still tells nobody: it is a bulk clear, not a
+  review.
+- **The phone** (`yourasks.css`, `.phone` rules, as the Plans window's).
+  Before: the rows kept the desktop's fixed columns (260px and 380px for
+  the resolution, 70px for the kind), so on a 390px screen the words
+  wrapped one word a line, the resolution ran off the right edge, and the
+  journal scrolled sideways; the bar's eight controls wrapped into two
+  word stacks; the search box was 60% of the bar with no visible field;
+  "Archive answered" per session showed only on hover (never, on a
+  phone); the item had 48px margins, a 20px title, and links of 13px text
+  to tap. Now: one column (the dot, then the words, the meta line and the
+  resolution under them; the journal's kind joins its meta line), the
+  bar wraps and drops the title the phone's header already shows, the
+  search is the full width at 16px (no zoom on focus), 44px tap targets
+  on the bar, the search, the actions; the item at the screen's margins,
+  its edit rows wrapping the field above its buttons, the discussion
+  below it at least 60% of the screen. Screenshots at 390x844 and 360x780,
+  before and after, were taken with the desk's own components in the
+  phone's shell.
 
 ## As built (2026-12-17)
 

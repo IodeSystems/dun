@@ -6,7 +6,7 @@ package acpgw
 // asks plan_list).
 //
 //	GET  /asks/yours                                   {items}: every item, open and archived
-//	POST /asks/yours {op, item?, of?, words?, into?, note?}  {items}: the ones changed
+//	POST /asks/yours {op, item?, of?, words?, into?, note?, said?}  {items}: the ones changed
 //
 // Each item carries open: the session it was heard in as the desk opens it
 // (planOpener). With no dund on the host the list is empty and an
@@ -45,7 +45,7 @@ func (s *Server) serveYourAsks(w http.ResponseWriter, r *http.Request) {
 		q.Op = proto.YoursList
 	case http.MethodPost:
 		if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&q) != nil || q.Op == "" || q.Op == proto.YoursList {
-			http.Error(w, "{op, item?, of?, words?, into?, note?}", http.StatusBadRequest)
+			http.Error(w, "{op, item?, of?, words?, into?, note?, said?}", http.StatusBadRequest)
 			return
 		}
 	default:

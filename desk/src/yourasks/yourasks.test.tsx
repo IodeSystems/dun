@@ -6,15 +6,18 @@
 // answered; the journal a day at a time, newest first; the search over
 // words, resolutions and session names, open and archived.
 
+import { existsSync, readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as store from "../store";
 import * as wm from "../wm";
 import { PlansWin } from "../plans/PlansWin";
 import { SideNav } from "../nav/SideNav";
 import { resetFolds } from "../nav/fold";
 import { resetPlansForTest } from "../plans/plans";
+import { applyNotes, newSession } from "../session";
+
 import { bySession, dotOf, inChat, inView, journalDays, marks, matches, metaOf, openCount, resetYoursForTest, setYoursForTest, toYourAsk, yoursNow } from "./yourasks";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -122,6 +125,9 @@ beforeEach(() => {
   }) as any;
   store.set({ host: "hz", hosts: [{ name: "hz", self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any], conns: {}, sessions: {}, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
   setYoursForTest("hz", rows);
+  // A connection of the test's own: an item's discussion asks its session's
+  // agent, and a real one left from a test would close in a later one.
+  store.setConnForTest("hz", "dun", { state: "open", init: { agentCapabilities: { _meta: {} } }, request: async () => ({}), notify: () => {} } as any);
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -129,6 +135,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  store.setConnForTest("hz", "dun", null);
 });
 const flush = async () => {
   for (let i = 0; i < 10; i++) await act(async () => await Promise.resolve());
@@ -206,5 +213,162 @@ describe("one item", () => {
     act(() => button("Reopen")!.click());
     await flush();
     expect(posts.map((p) => p.body)).toEqual([{ op: "reopen", item: "ya6" }]);
+  });
+});
+
+// Carl 2026-12-19: "Your asks UI on mobile is very bad." On the phone the
+// list, the item and the journal are one column: no fixed width wider than
+// the screen, the controls kept and 44px to tap.
+describe("on the phone", () => {
+  const at = ["src/yourasks/yourasks.css", "desk/src/yourasks/yourasks.css"].find((p) => existsSync(p))!; // run from desk/ or the repo
+  const css = readFileSync(at, "utf8");
+  const phoneRules = [...css.matchAll(/^\.phone [^{]+\{[^}]*\}/gm)].map((m) => m[0]);
+  const rule = (sel: string) => phoneRules.find((r) => r.startsWith(sel + " {")) ?? "";
+  it("overrides every fixed width: nothing wider than a 360px screen", () => {
+    for (const r of phoneRules) for (const px of r.matchAll(/(\d+)px/g)) expect(Number(px[1]), r).toBeLessThanOrEqual(60);
+    // The desktop's fixed columns and widths are each replaced.
+    expect(css).toMatch(/\.yaRow \{[^}]*260px/);
+    expect(rule(".phone .yaRow")).toMatch(/grid-template-columns: 12px minmax\(0, 1fr\)/);
+    expect(rule(".phone .yaRow.yaJ")).toMatch(/grid-template-columns: minmax\(0, 1fr\)/);
+    expect(rule(".phone .yaSearch input")).toMatch(/width: 100%.*max-width: none/);
+    expect(rule(".phone .yaBody")).toMatch(/padding: var\(--sp-4\) var\(--sp-3\)/);
+    expect(rule(".phone .yaWin")).toMatch(/overflow-x: hidden/);
+    expect(rule(".phone .yaBar")).toMatch(/flex-wrap: wrap/);
+    for (const sel of [".phone .yaBar > button", ".phone .yaViews > button", ".phone .yaActs button", ".phone .yaSearch input"]) expect(rule(sel)).toMatch(/min-height: 44px/);
+  });
+  it("keeps the controls: the views, the search, the kind in the journal's line, Accept on the right", () => {
+    store.set({ phone: true });
+    act(() => root.render(<PlansWin view={{ yours: "archived" }} />));
+    expect(["Open", "Archived", "All"].every((v) => button(v))).toBe(true);
+    expect(host.querySelector(".yaSearch input")).not.toBeNull();
+    expect([...host.querySelectorAll(".yaRow.yaJ .yaKindIn")].map((k) => k.textContent)).toEqual(["question · ", "request · ", "request · "]);
+    act(() => root.render(<PlansWin view={{ host: "hz", yourAsk: "ya1" }} />));
+    expect([...host.querySelectorAll(".yaBody > .yaActs button")].map((b) => b.textContent)).toEqual(["Reopen", "Accept"]);
+    expect(host.querySelector(".yaBar .yaClip")!.textContent).toBe("api · Write the parser");
+  });
+});
+
+// Carl 2026-12-19: "when reviewing an ask, it should also have the chat
+// interface (lazy subagent off of the parent session again) - to allow
+// the user to discuss, refine, or correct it. Owner convo gets notified of
+// the correction or confirmation (if any)".
+describe("an ask's discussion", () => {
+  let reqs: [string, any][];
+  let has: Record<string, number>;
+  beforeEach(() => {
+    reqs = [];
+    has = {};
+    const main = applyNotes(newSession("d1", "dun", "/w/api", "hz"), [], 0);
+    store.set({ sessions: { [main.key]: main } });
+    store.setConnForTest("hz", "dun", {
+      state: "open",
+      init: { agentCapabilities: { _meta: { "dun/discuss": { method: "_dun/discuss" } } } },
+      request: async (m: string, p: any) => {
+        reqs.push([m, p]);
+        if (m !== "_dun/discuss") return {};
+        if (!has[p.yours] && p.start) has[p.yours] = 2 + Object.keys(has).length;
+        return { agent: has[p.yours] ?? 0, started: false };
+      },
+      notify: () => {},
+    } as any);
+  });
+  afterEach(() => store.setConnForTest("hz", "dun", null));
+  const discusses = () => reqs.filter(([m]) => m === "_dun/discuss").map(([, p]) => p);
+  const say = async (text: string) => {
+    const box = host.querySelector<HTMLTextAreaElement>(".plQAsk")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  };
+  const item = async (id: string) => {
+    await act(async () => root.render(<PlansWin view={{ host: "hz", yourAsk: id }} />));
+    await flush();
+    // Its lookup answered (an archived ask has none to look up).
+    await vi.waitFor(async () => {
+      await act(async () => await Promise.resolve()); // its answer lands outside act: flush it
+      expect(!host.querySelector(".yaDisc") || !!host.querySelector(".plQAsk, .plQDisc")).toBe(true);
+    });
+  };
+
+  it("is lazy: opening the ask looks it up and starts nothing; the first message starts it, off the session it was heard in", async () => {
+    await item("ya1");
+    expect(discusses()).toEqual([{ sessionId: "d1", yours: "ya1", start: false }]);
+    expect(host.querySelector(".plQDisc")).toBeNull();
+    expect(host.querySelector<HTMLTextAreaElement>(".plQAsk")!.placeholder).toBe("Discuss, refine or correct this ask");
+    expect(posts).toEqual([]);
+    await say("it was the watcher, not the restart");
+    await flush();
+    expect(discusses().at(-1)).toEqual({ sessionId: "d1", yours: "ya1", start: true });
+    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 2");
+    const sub = store.get().sessions["hz/dun/d1.2"];
+    expect([...sub.queued.map((q: any) => q.text), ...sub.items.filter((i: any) => i.kind === "user").map((i: any) => i.text)]).toContain("it was the watcher, not the restart");
+    expect(store.get().sessions["hz/dun/d1"].queued).toEqual([]); // nothing to the owner's chat
+    expect(posts).toEqual([]); // talking accepts, drops or tells nothing
+  });
+
+  it("is one per ask, found again when the ask is opened again; another ask has its own", async () => {
+    has = { ya1: 2 };
+    await item("ya1");
+    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 2");
+    act(() => root.unmount());
+    root = createRoot(host);
+    reqs = [];
+    await item("ya1");
+    expect(discusses()).toEqual([{ sessionId: "d1", yours: "ya1", start: false }]);
+    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 2");
+    await item("ya2");
+    expect(discusses().at(-1)).toEqual({ sessionId: "d1", yours: "ya2", start: false });
+    expect(host.querySelector(".plQAsk")).not.toBeNull(); // looked up: none for this ask
+    expect(host.querySelector(".plQDisc")).toBeNull();
+  });
+
+  it("an archived ask has none: it is reopened first", async () => {
+    await item("ya6");
+    expect(discusses()).toEqual([]);
+    expect(host.querySelector(".plQAsk")).toBeNull();
+  });
+
+  it("a suggestion is the discussion's; applying it is the person's click, Dismiss on the left; their words go with it", async () => {
+    setYoursForTest("hz", [answered("ya1", { suggestion: { resolution: "the config watcher fired twice", why: "they said so", agent: "2" } }), ...rows.slice(1)]);
+    has = { ya1: 2 };
+    const disc = applyNotes(newSession("d1.2", "dun", "/w/api", "hz"), [], 0);
+    store.set({ sessions: { ...store.get().sessions, [disc.key]: { ...disc, items: [{ kind: "user", text: "it was the watcher" }, { kind: "agent", text: "I suggested it." }, { kind: "user", text: "[dun] restarted", auto: true }] } } });
+    await item("ya1");
+    const sugg = host.querySelector(".yaSugg")!;
+    expect(sugg.textContent).toContain("answer: the config watcher fired twice");
+    expect([...sugg.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Dismiss", "Apply"]);
+    expect(posts).toEqual([]); // nothing applied by itself
+    act(() => button("Apply")!.click());
+    await flush();
+    expect(posts.map((p) => p.body)).toEqual([{ op: "apply", item: "ya1", said: ["it was the watcher"] }]);
+  });
+
+  it("the confirmation carries the person's words; with no discussion, none", async () => {
+    has = { ya1: 2 };
+    const disc = applyNotes(newSession("d1.2", "dun", "/w/api", "hz"), [], 0);
+    store.set({ sessions: { ...store.get().sessions, [disc.key]: { ...disc, items: [{ kind: "user", text: "yes, that's it" }] } } });
+    await item("ya1");
+    act(() => button("Accept")!.click());
+    await flush();
+    expect(posts.map((p) => p.body)).toEqual([{ op: "accept", item: "ya1", said: ["yes, that's it"] }]);
+    has = {};
+    posts = [];
+    setYoursForTest("hz", rows);
+    act(() => root.unmount());
+    root = createRoot(host);
+    const main = applyNotes(newSession("d1", "dun", "/w/api", "hz"), [], 0);
+    store.set({ sessions: { [main.key]: main } }); // the page's held sessions after the unmount: the owner's again, connected (no discussion)
+    await item("ya1");
+    act(() => button("Accept")!.click());
+    await flush();
+    expect(posts.map((p) => p.body)).toEqual([{ op: "accept", item: "ya1" }]);
+  });
+
+  it("says when the session it was heard in was not told", async () => {
+    setYoursForTest("hz", [answered("ya1", { untold: "not told: the session to tell (d1) is gone" }), ...rows.slice(1)]);
+    await item("ya1");
+    expect(host.textContent).toContain("not told: the session to tell (d1) is gone");
   });
 });
