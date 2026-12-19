@@ -464,12 +464,23 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
     setText("");
     setAtts([]);
   };
+  // Back to the newest: the ↓ button, and sending (aw4
+  // i_1ma5cn4z63c0g8zeccvr6x: "when scrolled up the message log,
+  // submiting from the composer should jump the user to the bottom").
+  const toLatest = (behavior: ScrollBehavior) => {
+    stick.current = true;
+    setAway(null);
+    const k = kept.get(skey);
+    if (k) Object.assign(k, { stick: true, top: 0 });
+    log.current?.scrollTo({ top: 0, behavior });
+  };
   const send = () => {
     if (!canSend) return;
     history.remember(text);
     walk.current = null;
     store.send(skey, text, atts.map((a) => a.block));
     clear();
+    toLatest("auto");
   };
   const sendNow = () => {
     if (s.ended) return;
@@ -477,6 +488,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
     walk.current = null;
     store.sendNow(skey, text, atts.map((a) => a.block));
     clear();
+    toLatest("auto");
   };
   const working = st === "working" || (st === "waiting" && s.working);
   // Stop's two layers (StopAsk.tsx): with something running under the
@@ -609,10 +621,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
                 type="button"
                 aria-label="Jump to the latest"
                 title="Jump to the latest"
-                onClick={() => {
-                  log.current?.scrollTo({ top: 0, behavior: "smooth" });
-                  setAway(null);
-                }}
+                onClick={() => toLatest("smooth")}
               >
                 {len > away ? <span className="toLatestN">{len - away} new</span> : null}↓
               </button>
