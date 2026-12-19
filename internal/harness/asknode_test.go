@@ -328,4 +328,15 @@ func TestAskNode_DiscussionAndInjectionResolveNothing(t *testing.T) {
 	if st := link.asks.Status("s1", p.ID, nil); st.Status != proto.ProposalApproved {
 		t.Fatalf("after the person's approval: %s", st.Status)
 	}
+	// The discussion reports and is dismissed: wait for it to finish, so
+	// nothing of it writes into the test's dirs after the test.
+	gone := sa.goneCh()
+	testwait.Until(t, "the discussion's dismissal", 0, func() bool {
+		select {
+		case <-gone:
+			return true
+		default:
+			return false
+		}
+	})
 }

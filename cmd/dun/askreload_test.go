@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,16 +18,24 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/iodesystems/dun/internal/acpgw"
+	"github.com/iodesystems/dun/internal/dundcli"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/dun/proto"
 )
 
 // A config edit with the person's question open (Carl 2026-12-18, after
 // "It seems like wait idle interrupts asks?": "open proposals and
 // toolcalls should be reimported and the model should not continue, and
 // continues when the virtual toolcall resume finishes"). The whole path as
-// the desk sees it: a real dund, its engine (this tree's dun) on a fake
-// model that asks (dunctl ask, which dun runs as ask_user, replayable),
-// `dun acp` behind the gateway, and a desk on the gateway's websocket that
-// advertises forms as the desk does. With the form open, config.json
+// the desk sees it: a real dund, its engines (this tree's dun) on a fake
+// model, `dun acp` behind the gateway, and a desk on the gateway's
+// websocket that advertises forms as the desk does. The asker is one whose
+// question still holds its turn: an ask step's owner (the main agent's own
+// question makes a node and holds nothing: TestMainAskNodeOutlivesAConfigEdit).
+// The main agent delegates the ask step, dund spawns its owner, and the
+// owner asks (dunctl ask, which dun runs as ask_user, replayable); the
+// desk opens the owner's session and has its form. With the form open, config.json
 // changes: the engine restarts at once, and the new one asks the question
 // again with the same id. The desk has one form throughout: no withdrawal,
 // no second form. Its answer, given in the gap (as soon as the restart is
@@ -39,7 +49,7 @@ func TestConfigEditCarriesTheDesksQuestion(t *testing.T) {
 	for _, when := range []string{"in the gap", "after the re-ask"} {
 		t.Run(when, func(t *testing.T) {
 			t.Parallel() // its own processes and env
-			r := newReloadRig(t)
+			r := newReloadRig(t, askPrompt)
 			before := r.llm.turns()
 			writeTestFile(t, r.cfg, `{"retry_5xx_attempts": 3}`)
 			var seen []deskMsg
@@ -61,13 +71,11 @@ func TestConfigEditCarriesTheDesksQuestion(t *testing.T) {
 				t.Fatalf("the model was sent %d request(s) between the edit and the answer", n-before)
 			}
 			r.k.respond(r.form.ID, map[string]any{"action": "accept", "content": map[string]any{"answer": "red"}})
-			done := r.k.until("the turn's end", func(m deskMsg) bool {
+			r.k.until("the owner's turn's end", func(m deskMsg) bool {
 				keep(m)
-				return m.Method == "" && string(m.ID) == fmt.Sprint(r.turn)
+				_, n := r.llm.answer()
+				return n > 0 && m.Method == "session/update" && strings.Contains(string(m.Params), "decided")
 			})
-			if done.Error != nil {
-				t.Fatalf("the turn failed: %s", done.Error)
-			}
 			for _, m := range seen {
 				// Before, a second form ("Question 2") came for the question
 				// asked again, withdrawn ($/cancel_request) as the first one's
@@ -86,17 +94,152 @@ func TestConfigEditCarriesTheDesksQuestion(t *testing.T) {
 	}
 }
 
-// reloadRig is the end-to-end rig: dund, the gateway, a desk, and a turn
-// whose question's form the desk has open.
-type reloadRig struct {
-	llm  *askLLM
-	cfg  string // dund's config.json
-	k    *deskConn
-	turn int     // the prompt's request id
-	form deskMsg // the question's form
+// The main chat never blocks itself (docs/asks.md, Carl 2026-12-18), the
+// whole path as the desk sees it: a real dund, its engine (this tree's
+// dun) on a fake model that asks (dunctl ask), `dun acp` behind the
+// gateway, and a desk on the gateway's websocket that advertises forms.
+// The model's question makes its node and the call returns at once: no
+// form in the chat, and the turn ends. A config edit then finds the
+// session idle and restarts its engine: the node is dund's, so it
+// outlives the restart. The person answers it through dund (the desk's
+// /plans/answer is this op): the node closes, and the main agent is woken
+// once with the answer. (A question that does hold its turn, an ask step's
+// owner's, is carried across the edit: TestConfigEditCarriesTheDesksQuestion.)
+func TestMainAskNodeOutlivesAConfigEdit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs dund, an engine and a bridge")
+	}
+	t.Parallel() // its own processes and env
+
+	r := newReloadRig(t, "")
+	llm, k, home, cfg := r.llm, r.k, r.home, r.cfg
+	turn := k.request("session/prompt", map[string]any{"sessionId": r.sid,
+		"prompt": []any{map[string]any{"type": "text", "text": nodePrompt}}})
+	done := k.until("the turn's end", func(m deskMsg) bool {
+		if m.Method == "elicitation/create" {
+			t.Fatalf("the question was asked in the chat: %s", m.Params)
+		}
+		return m.Method == "" && string(m.ID) == fmt.Sprint(turn)
+	})
+	if done.Error != nil {
+		t.Fatalf("the turn failed: %s", done.Error)
+	}
+	if got, _ := llm.answer(); !strings.HasPrefix(strings.TrimPrefix(got, `"`), "Added as step 1 ") {
+		t.Fatalf("the call's result the model got: %q; want its node's id", got)
+	}
+	ask := func() *proto.StepAsk {
+		l := dundPlans(t, home)
+		for i := range l.Asks {
+			if l.Asks[i].Question == "Which color?" {
+				return &l.Asks[i]
+			}
+		}
+		return nil
+	}
+	a := ask()
+	if a == nil || a.Step != "1" || !a.Node || a.Brief == nil || a.Brief.TLDR != "t" {
+		t.Fatalf("the node dund keeps: %+v", a)
+	}
+
+	// The edit: idle, so the engine restarts at once; the node stays.
+	writeTestFile(t, cfg, `{"retry_5xx_attempts": 3}`)
+	k.until("the restart on the edit", func(m deskMsg) bool { w := configWord(m); return w != nil && w.Restarted })
+	if b := ask(); b == nil || b.ID != a.ID {
+		t.Fatalf("the node after the restart: %+v", b)
+	}
+
+	// The person's answer: a choice, through dund's one answer path.
+	if sent := dundAnswer(t, home, proto.PlanAnswer{ID: a.ID, Choice: "red"}); sent != `step 1: you chose "red"` {
+		t.Fatalf("the answer: %q", sent)
+	}
+	if !testwait.Within(time.Minute, func() bool { return len(llm.woken()) > 0 }) {
+		t.Fatal("the main agent was not woken by the answer")
+	}
+	w := llm.woken()
+	if len(w) != 1 || !strings.Contains(w[0], `you chose "red"`) || !strings.Contains(w[0], "your question, is done with the answer") {
+		t.Fatalf("the wake: %q", w)
+	}
+	if b := ask(); b != nil {
+		t.Fatalf("still open after the answer: %+v", b)
+	}
 }
 
-func newReloadRig(t *testing.T) *reloadRig {
+// dundPlans is the dund at home's plans and open asks, as a client lists them.
+func dundPlans(t *testing.T, home string) proto.PlanListing {
+	t.Helper()
+	var out proto.PlanListing
+	dundOne(t, home, &proto.PlanList{}, func(p any) bool {
+		l, ok := p.(*proto.PlanListing)
+		if ok {
+			out = *l
+		}
+		return ok
+	})
+	return out
+}
+
+// dundAnswer is the person's answer a through the dund at home: what it sent.
+func dundAnswer(t *testing.T, home string, a proto.PlanAnswer) string {
+	t.Helper()
+	sent := ""
+	dundOne(t, home, &a, func(p any) bool {
+		r, ok := p.(*proto.PlanAnswered)
+		if ok {
+			sent = r.Sent
+		}
+		return ok
+	})
+	return sent
+}
+
+// dundOne sends cmd to the dund at home as a client and reads its events
+// until done takes one; an Ack with an error fails the test.
+func dundOne(t *testing.T, home string, cmd any, done func(any) bool) {
+	t.Helper()
+	c, err := net.DialTimeout("unix", dundcli.Socket(home), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := json.NewEncoder(c).Encode(proto.NewCommand("q", cmd)); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(30 * time.Second))
+	dec := json.NewDecoder(c)
+	for {
+		var ev proto.Event
+		if err := dec.Decode(&ev); err != nil {
+			t.Fatalf("dund: %v", err)
+		}
+		if ev.Re != "q" {
+			continue
+		}
+		if a, ok := ev.Payload.(*proto.Ack); ok && a.Error != "" {
+			t.Fatalf("dund refused it: %s", a.Error)
+		}
+		if done(ev.Payload) {
+			return
+		}
+	}
+}
+
+// reloadRig is the end-to-end rig: dund, the gateway, a desk, and an ask
+// step's owner whose question's form the desk has open.
+type reloadRig struct {
+	llm  *askLLM
+	home string // dund's home
+	cfg  string // dund's config.json
+	k    *deskConn
+	sid  string  // the main session
+	turn int     // the main session's prompt's request id
+	form deskMsg // the owner's question's form
+}
+
+// newReloadRig starts dund and the gateway and dials a desk. With prompt
+// (askPrompt), the main session is sent it: its model delegates an ask
+// step, dund spawns its owner, which asks; the desk opens the owner's
+// session and has its form. Without, it stops there.
+func newReloadRig(t *testing.T, prompt string) *reloadRig {
 	t.Helper()
 	llm := newAskLLM(t)
 	// Its engines are this tree's dun too (the script, not the test
@@ -118,7 +261,8 @@ func newReloadRig(t *testing.T) *reloadRig {
 	k.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{
 		"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false,
 		"elicitation": map[string]any{"form": map[string]any{}}}})
-	res := k.call("session/new", map[string]any{"cwd": t.TempDir(), "mcpServers": []any{}})
+	cwd := t.TempDir()
+	res := k.call("session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}})
 	var ns struct {
 		SessionID string `json:"sessionId"`
 	}
@@ -126,25 +270,64 @@ func newReloadRig(t *testing.T) *reloadRig {
 	if ns.SessionID == "" {
 		t.Fatalf("session/new: %s", res)
 	}
-	turn := k.request("session/prompt", map[string]any{"sessionId": ns.SessionID,
-		"prompt": []any{map[string]any{"type": "text", "text": askPrompt}}})
-	form := k.until("the question's form", func(m deskMsg) bool { return m.Method == "elicitation/create" })
-	return &reloadRig{llm: llm, cfg: filepath.Join(d.home, "config.json"), k: k, turn: turn, form: form}
+	r := &reloadRig{llm: llm, home: d.home, cfg: filepath.Join(d.home, "config.json"), k: k, sid: ns.SessionID}
+	if prompt == "" {
+		return r
+	}
+	r.turn = k.request("session/prompt", map[string]any{"sessionId": ns.SessionID,
+		"prompt": []any{map[string]any{"type": "text", "text": prompt}}})
+	k.until("the main turn's end", func(m deskMsg) bool { return m.Method == "" && string(m.ID) == fmt.Sprint(r.turn) })
+	// The owner dund spawned for the ask step: the plan it spawned.
+	owner := ""
+	if !testwait.Within(time.Minute, func() bool {
+		for _, p := range dundPlans(t, d.home).Plans {
+			if p.SpawnedBy == ns.SessionID {
+				owner = p.Session
+			}
+		}
+		return owner != "" && llm.turns() > 0
+	}) {
+		t.Fatalf("no owner asked for the ask step: %+v", dundPlans(t, d.home))
+	}
+	// The desk opens the owner's chat. Its question was raised as the
+	// session attached, before the gateway held the session, so the first
+	// load does not bring the form; the gateway's reattach of a session it
+	// holds does ("every question still open"), as a desk's reopen.
+	k.call("session/load", map[string]any{"sessionId": owner, "cwd": cwd, "mcpServers": []any{}})
+	k.request("session/load", map[string]any{"sessionId": owner, "cwd": cwd, "mcpServers": []any{}})
+	r.form = k.until("the owner's question's form", func(m deskMsg) bool { return m.Method == "elicitation/create" })
+	return r
 }
 
-// askPrompt is the message the fake model answers with an ask_user call.
-const askPrompt = "ASK ME A COLOR"
+// askPrompt is the main session's message for an ask step: its model
+// delegates the step (delegate: spawn), whose owner asks. nodePrompt is
+// the one for the main agent's own question (a node).
+const (
+	askPrompt  = "ASK ME A COLOR"
+	nodePrompt = "QUEUE A COLOR QUESTION"
+)
 
-// askLLM is a model that answers askPrompt's turn with a question (a bash
-// call of dunctl ask), and its result with a short reply; anything else (a title, a
-// suggestion) with "ok". It keeps the result it was sent.
+// askStepPlan is the plan the main session's model writes for askPrompt:
+// one ask step, handed to an owner.
+var askStepPlan = "# Plan: colors\n\n" + strings.NewReplacer("<next id>", "1", "<the decision, in a line>", "Pick a color",
+	"<what the person must decide>", "Which color?").Replace(plansvc.AskStepForm) + "\n"
+
+// askCmd is the question, as dunctl ask.
+const askCmd = `dunctl ask "Which color?" --option red --pros p --cons c --risks none --option blue --pros p --cons c --risks none --recommend red --tldr t --why w --link https://example.invalid/colors`
+
+// askLLM is the sessions' model. An ask step's owner (its prompt says "You
+// own an ask") asks (a bash call of dunctl ask, call_ask) and replies to
+// its result. The main session, sent askPrompt, writes askStepPlan
+// (call_plan); sent nodePrompt, asks (call_ask), its question a node.
+// Anything else (a title, a suggestion, a wake) is answered "ok".
 type askLLM struct {
 	srv *httptest.Server
 	mu  sync.Mutex
 	got string
-	// n is the turn's requests (those with askPrompt), results those that
-	// carried the call's result.
+	// n is the asker's requests (an owner's, or for nodePrompt the main
+	// session's), results those that carried the call's result.
 	n, results int
+	wakes      []string // the [plan ask] messages that woke a session, each once
 }
 
 func newAskLLM(t *testing.T) *askLLM {
@@ -169,37 +352,60 @@ func newAskLLM(t *testing.T) *askLLM {
 			fmt.Fprintf(w, "data: %s\n\n", b)
 			w.(http.Flusher).Flush()
 		}
-		result, asked := "", false
+		call := func(id, command string) {
+			args, _ := json.Marshal(map[string]any{"command": command})
+			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{
+				"index": 0, "id": id, "type": "function",
+				"function": map[string]any{"name": "bash", "arguments": string(args)}}}}}}})
+			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{}, "finish_reason": "tool_calls"}}})
+		}
+		reply := func(text string) {
+			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": text}, "finish_reason": "stop"}}})
+		}
+		results := map[string]string{}
+		owner, delegate, node := false, false, false
 		for _, m := range req.Messages {
-			if m.Role == "user" && strings.Contains(string(m.Content), askPrompt) {
-				asked = true
-			}
-			if m.Role == "tool" && m.ToolCallID == "call_ask" {
-				result = string(m.Content)
+			c := string(m.Content)
+			owner = owner || m.Role == "system" && strings.Contains(c, "You own an ask")
+			delegate = delegate || m.Role == "user" && strings.Contains(c, askPrompt)
+			node = node || m.Role == "user" && strings.Contains(c, nodePrompt)
+			if m.Role == "tool" {
+				results[m.ToolCallID] = c
 			}
 		}
 		l.mu.Lock()
-		if asked {
-			l.n++
+		if n := len(req.Messages); n > 0 && req.Messages[n-1].Role == "user" && strings.Contains(string(req.Messages[n-1].Content), "[plan ask]") {
+			var c string
+			if json.Unmarshal(req.Messages[n-1].Content, &c) != nil {
+				c = string(req.Messages[n-1].Content)
+			}
+			if !slices.Contains(l.wakes, c) {
+				l.wakes = append(l.wakes, c)
+			}
 		}
-		if asked && result != "" {
-			l.got = result
-			l.results++
+		asker := owner || node && !delegate
+		result, answered := results["call_ask"]
+		if asker {
+			l.n++
+			if answered {
+				l.got = result
+				l.results++
+			}
 		}
 		l.mu.Unlock()
 		switch {
-		case asked && result != "":
-			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "thanks"}, "finish_reason": "stop"}}})
-		case asked:
-			// The model's tools here are bash, read and write: its question
-			// is dunctl ask, which dun runs in process, replayable as ask_user.
-			args, _ := json.Marshal(map[string]any{"command": `dunctl ask "Which color?" --option red --pros p --cons c --risks none --option blue --pros p --cons c --risks none --recommend red --tldr t --why w --link https://example.invalid/colors`})
-			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{
-				"index": 0, "id": "call_ask", "type": "function",
-				"function": map[string]any{"name": "bash", "arguments": string(args)}}}}}}})
-			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{}, "finish_reason": "tool_calls"}}})
+		case asker && answered && owner:
+			reply("decided")
+		case asker && answered:
+			reply("thanks")
+		case asker:
+			call("call_ask", askCmd)
+		case delegate && results["call_plan"] != "":
+			reply("delegated")
+		case delegate:
+			call("call_plan", "cat > \"$DUN_PLAN\" <<'PLAN'\n"+askStepPlan+"PLAN")
 		default:
-			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "ok"}, "finish_reason": "stop"}}})
+			reply("ok")
 		}
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
@@ -207,7 +413,7 @@ func newAskLLM(t *testing.T) *askLLM {
 	return l
 }
 
-// answer is the call's result the model was sent, and in how many of its
+// answer is the call's result the asker was sent, and in how many of its
 // requests (each request carries the conversation: one turn after the
 // answer is one).
 func (l *askLLM) answer() (string, int) {
@@ -216,11 +422,18 @@ func (l *askLLM) answer() (string, int) {
 	return l.got, l.results
 }
 
-// turns is how many requests of the turn the model was sent.
+// turns is how many requests the asker was sent.
 func (l *askLLM) turns() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.n
+}
+
+// woken are the [plan ask] messages that woke a session.
+func (l *askLLM) woken() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.wakes)
 }
 
 func writeTestFile(t *testing.T, path, text string) {

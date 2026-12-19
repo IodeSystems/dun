@@ -195,8 +195,14 @@ config.json edits").
   (it saves the model, then restarts the engine on it) restarted the
   engine twice, the second time 500 ms later under the person's next
   command.
-- **An engine that is asking:** its turn waits only on the person, and
-  its open question is carried across the restart (Carl 2026-12-18:
+- **An engine that is asking:** the main agent's own question or
+  proposal holds no turn. It is a node of its plan, kept by dund
+  (docs/asks.md "The main chat never blocks itself"), so the engine is
+  idle and restarts on the edit, and the node outlives the restart. A turn
+  that does wait on the person is one whose asker still asks in its turn:
+  an ask step's owner, or a session with no dund to keep a node. Its turn
+  waits only on the person, and its open question is carried across the
+  restart (Carl 2026-12-18:
   "open proposals and toolcalls should be reimported and the model should
   not continue, and continues when the virtual toolcall resume finishes";
   decisions.md "Open asks are carried across a restart"). A question in a
