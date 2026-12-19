@@ -71,3 +71,13 @@ func SessionInstructions(path, overview string) string {
 	}
 	return s
 }
+
+// YourAsksLine is the main agent's rule for the person's asks (docs/asks.md
+// "Your questions and requests: the other direction"), appended to a dun
+// session's prompt when dund keeps them: record each message's questions
+// and requests as it is read, one call; move each as the work goes; done
+// is its done when met, with evidence; accepting is theirs.
+const YourAsksLine = "\n\nThe person's asks: as you read each message of theirs, record what it asks of you in one call: " +
+	"`dunctl asks add --ask \"<their exact words>\" --kind question|request [--done-when \"<what makes it done>\"]`, one --ask per item " +
+	"(a message that only refines an earlier item: --refines <id>). As the work goes, `dunctl asks set <id> --state working|answered|done --resolution \"<a line or two>\"`, " +
+	"with --step N for the plan steps on a request; done is its done when met, with --evidence (the commit, the run, the check). Accepting or dropping is theirs."

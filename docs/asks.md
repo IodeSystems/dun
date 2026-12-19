@@ -291,6 +291,65 @@ archived asks as well. It would be a good daily journal"):
 
 Mockup reviewed (the list, one question): the shape holds.
 
+**As built (2026-12-18).**
+
+- **The store.** dund keeps every session's items in
+  `<dund dir>/your-asks.json` (internal/yourasks; state, not config),
+  through restarts. An item (`proto.YourAsk`): id (`ya<N>`), the session
+  it was heard in and its chain (a hosted sub-agent's parent, a plan
+  owner's spawner), kind, the person's words, the message they came from
+  (id, time, its whole text) and the later messages that refined it, its
+  done when, progress and evidence, one state, the resolution, sources,
+  the steps and sub-agents on it, came from, merged, every change in its
+  history (when, the state then, `agent` or `you`, what), and when it was
+  archived. Forgetting or archiving a session touches none of it.
+- **Two ways in, one each side.** The engine records over the peer link
+  (op `your_asks`: adds and sets, or the session's open items); the
+  person acts from a client (`proto.YourAsks`: list, accept, drop,
+  reopen, archive_answered, reword, split, merge, done_when), which the
+  gateway serves as `GET`/`POST /asks/yours`, each item with how the desk
+  opens its session. Accept, drop and reopen are unforgeable as a
+  proposal's approval is: no state the agent sets reaches accepted or
+  dropped (refused whatever its words), an archived item refuses the
+  agent's changes, and a client inside a session is refused the person's
+  operations (`inSession`).
+- **Recording** is `dunctl asks add` (one call per message, `--ask` once
+  per item with its `--kind`, `--refines <id>`, `--from <id|#N>`,
+  `--done-when`), `dunctl asks set <id>` (`--state`, `--resolution`,
+  `--source`, `--step`, `--agent`, `--progress`, `--evidence`) and
+  `dunctl asks ls`. The words are checked against the person's last six
+  messages (case and spacing aside) and the item keeps the message they
+  are in: an `--ask` that is not their words is refused. A sub-agent's
+  call is refused; the main agent's prompt has one rule for it
+  (`plansvc.YourAsksLine`), only where dund keeps the items.
+- **Done when.** A question's is "answered". A request's is required:
+  the call's `--done-when`, else the project's `asks.done_when` (dun.json,
+  the user's then the project's layers), else the call is refused. Done
+  is that done when met: every step on it of the session's plan done
+  (their own done whens), and a `command` in it run by the engine and
+  passing; its evidence is that run, the steps, or `--evidence` given;
+  dund refuses done with none. Until then it stays working with
+  `--progress`. The person's edit of a done when stands against the
+  agent's, and moves a done item back to working.
+- **The person's acts tell the agent** what changes its work: a reopen
+  wakes the session ("reopened by you … work it again"); a drop of an item
+  not yet answered or done, a re-word, split or merge rides its next turn
+  quietly. Accept and Archive answered tell nobody. Archive answered
+  archives answered questions only: a done request is for the person to
+  check.
+- **The desk** (desk/src/yourasks): the Plans window's Your asks (Open,
+  Archived, All), filtered to a chat and its sub-agents from its window's
+  "Your asks N"; a section beside Waiting on you in the side bar, a row
+  and a count per session; one item's window; the journal and its search
+  in the page (every item is read, so the search needs no round trip). A
+  sub-agent's items are grouped under its parent's session.
+- **Not built: Discuss on an item.** The discussion sub-agent is keyed by
+  a plan step (`agent.json` `discuss`, `_dun/discuss` on the engine) and
+  briefed from the step's section; an item is not a step. Giving it one
+  is the next increment: a key for an item, its brief from the item, and
+  the discussion's own `dunctl asks add` (a new item linked to the one
+  discussed) allowed from that sub-agent alone.
+
 ## Stale asks: whoever owns the step answers
 
 The owner is the plan step, not a process. The process may be gone; the

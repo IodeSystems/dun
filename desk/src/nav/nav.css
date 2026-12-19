@@ -301,3 +301,4 @@ button.navB:hover { background: var(--hover); }
 .navQItem { position: relative; }
 .navQItem:hover .navActs, .navQItem:focus-within .navActs { display: inline-flex; }
 .navQItem:hover .navM, .navQItem:focus-within .navM { visibility: hidden; }
+.navB.navYours { padding-left: 26px; }

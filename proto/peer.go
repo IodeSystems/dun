@@ -55,6 +55,9 @@ type PeerRequest struct {
 	// Proposal is the operation for Op "proposal_status": one of the
 	// asking session's proposals (planasks.go).
 	Proposal *ProposalQuery `json:"proposal,omitempty"`
+	// Yours is the operation for Op "your_asks": the asking session's
+	// record of the person's asks (yourasks.go).
+	Yours *YoursRecord `json:"yours,omitempty"`
 }
 
 // PlanSpawnReq is a plan owner to start: the plan's text (checked by the
@@ -112,6 +115,8 @@ type PeerReply struct {
 	Graph json.RawMessage `json:"graph,omitempty"`
 	// Proposal is, for "proposal_status", the host's record of it.
 	Proposal *ProposalStatus `json:"proposal,omitempty"`
+	// Yours is, for "your_asks", the items added or changed (or listed).
+	Yours []YourAsk `json:"yours,omitempty"`
 }
 
 // McpShareReq asks dund's gateway for a shared server's endpoint: Request

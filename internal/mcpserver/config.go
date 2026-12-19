@@ -368,6 +368,10 @@ type ConfigFile struct {
 	// Skills is skill extraction (skillsconfig.go): when dun drafts a skill
 	// from the session. Later layers win.
 	Skills *SkillsConfig `json:"skills,omitempty"`
+	// Asks is the person's asks (docs/asks.md "Your questions and
+	// requests"): done_when, a request's done when when the person's words
+	// name none ("merged to dev and deployed on prod"). Later layers win.
+	Asks *AsksConfig `json:"asks,omitempty"`
 	// DefaultVia is the removed /mcp default's value: "" or ViaDirect, or
 	// ViaScripted. Read from $DUN_HOME/mcp.json by the one-time
 	// migration only (MigrateGlobalOn, LoadDefaultVia); a server with
@@ -970,3 +974,20 @@ func IDs(servers []Server) []string {
 
 // dunHomeDir is $DUN_HOME, else ~/.dun (harness.DunHome).
 func dunHomeDir() string { return filepath.Clean(dunhome.Dir()) }
+
+// AsksConfig is the asks section of dun.json.
+type AsksConfig struct {
+	DoneWhen string `json:"done_when,omitempty"`
+}
+
+// AsksDoneWhen is the project at dir's default done when for a request
+// (asks.done_when): the project's, else the user's, else "".
+func AsksDoneWhen(dir string) string {
+	out := ""
+	for _, path := range append([]string{UserServersFile()}, serverConfigPaths(dir)...) {
+		if f, err := ReadConfig(path); err == nil && f != nil && f.Asks != nil && strings.TrimSpace(f.Asks.DoneWhen) != "" {
+			out = strings.TrimSpace(f.Asks.DoneWhen)
+		}
+	}
+	return out
+}

@@ -54,6 +54,19 @@ func fakeDundPlans(t *testing.T, l proto.PlanListing, answers *[]proto.PlanAnswe
 					*answers = append(*answers, *p)
 					mu.Unlock()
 					ev = proto.NewEvent(&proto.PlanAnswered{Sent: `step 1: you chose "B"`})
+				case *proto.YourAsks: // yourasks_test.go
+					it := proto.YourAsk{ID: "ya1", Owner: "carl", Session: "d-own", Name: "site", Workspace: "/w/site", Kind: proto.YoursQuestion,
+						Words: "why is CI red?", State: proto.YoursAnswered, Resolution: "a second restart"}
+					switch {
+					case p.Op == proto.YoursList:
+					case p.Item != "ya1":
+						ev = proto.NewEvent(&proto.Ack{Error: "no such item of yours"})
+					default:
+						it.State = p.Op
+					}
+					if ev.Type == "" {
+						ev = proto.NewEvent(&proto.YourAsksDone{Items: []proto.YourAsk{it}})
+					}
 				case *proto.PlanLive: // living_test.go
 					switch {
 					case p.Session != "d-own":

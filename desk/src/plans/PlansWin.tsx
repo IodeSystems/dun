@@ -23,6 +23,8 @@ import { PlanArtifacts, StepWatch } from "./Living";
 import { asksOf, isProposal, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
 import "./plans.css";
 import { TasksView } from "./TasksView";
+import { YourAsksView } from "../yourasks/YourAsksView";
+import { AskItemView } from "../yourasks/AskItemView";
 
 /** Opens a plan's session: the desk's window when it holds it, else a session/load of it on its host. */
 export const openPlanSession = openAsker;
@@ -34,6 +36,8 @@ export function PlansWin({ view }: { view: store.PlansView }) {
   if (view === "tasks") return <TasksView plans={plans} asks={asks} />;
   if ("queue" in view) return <QueueView at={view.queue || undefined} of={view.of} />;
   if ("ask" in view) return <AskFullView host={view.host} id={view.ask} />;
+  if ("yours" in view) return <YourAsksView view={view.yours} of={view.of} />;
+  if ("yourAsk" in view) return <AskItemView host={view.host} id={view.yourAsk} />;
   const p = plans.find((x) => x.host === view.host && x.session === view.session);
   if (!p) return <div className="pane plansWin muted">This plan is done, or its host has not said yet.</div>;
   return <PlanView p={p} asks={asksOf(asks, p)} at={view.step} />;

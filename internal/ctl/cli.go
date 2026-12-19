@@ -381,6 +381,34 @@ var Verbs = []Verb{
 			{Name: "status", Type: "string", Desc: "the proposal whose status to print (with the artifacts as they are now, to check them)", Show: "<id>"},
 		}, Stdin: "text", StdinShow: "[< text]",
 		Example: `dunctl propose --link https://github.com/o/r/pull/12 --version 3f2a9c1 --use "mark it ready for review" --why "the fix is done" --tldr "PR 12 fixes the login redirect; CI is green." --risks "none: it is a draft until merged"`},
+	{Group: "asks", Name: "add", Method: "asks.add", Help: "Record what the person's message asks of you, as you read it: each question or request, in their exact words (--ask, once per item, then its --kind). " +
+		"A message that holds several is several items; one that only refines an earlier item names it (--refines <id>) instead of making a new one; --from links an item to the one it came from (an id, or #N: the Nth --ask of this call). " +
+		"A request has a done when: what makes it done (--done-when, else the project's default). One call per message, every item in it; prints each item's id. They are the person's list (Your asks): move them with asks set. Not for your questions to them (dunctl ask).",
+		Params: Schema{
+			{Name: "asks", Type: "array", Flag: "ask", Repeat: true, Required: true, Desc: "one item: the person's words, quoted exactly from their message (the part that asks it)", Show: `"<their words>"`},
+			{Name: "kinds", Type: "array", Flag: "kind", Repeat: true, Follows: "asks", Desc: "right after an --ask: question (closed by your answer) or request (closed when the work is done)", Show: "question|request"},
+			{Name: "refines", Type: "array", Flag: "refines", Repeat: true, Follows: "asks", Desc: "right after an --ask: the earlier item it only refines (its id); no --kind then", Show: "<id>"},
+			{Name: "froms", Type: "array", Flag: "from", Repeat: true, Follows: "asks", Desc: "right after an --ask: the item it came from: an id, or #N for this call's Nth --ask", Show: "<id>|#N"},
+			{Name: "done_whens", Type: "array", Flag: "done-when", Repeat: true, Follows: "asks", Desc: "right after a request's --ask: what makes it done, checkable, from their words (\"merged to dev and deployed on prod\"; a `command` in it is run); none: the project's asks.done_when", Show: `"<condition>"`},
+		},
+		FlagAliases: map[string]string{"item": "asks", "words": "asks", "type": "kinds"},
+		Example:     `dunctl asks add --ask "why is CI red on dev?" --kind question --ask "and fix it" --kind request --from '#1'`},
+	{Group: "asks", Name: "set", Method: "asks.set", Help: "Move one of the person's items: --state working (with the --step and --agent on it, and --progress: what of its done when is met so far), answered (a question: --resolution is the answer in a line or two) " +
+		"or done (a request: its done when met, with the --evidence that shows it: the commit on dev, the CI run, the deploy check; a `command` in the done when is run and must pass), with a --source for each commit, link or file. " +
+		"Accepting or dropping is the person's: they read the resolution and decide.",
+		Params: Schema{
+			{Name: "id", Type: "string", Desc: "the item", Required: true, Pos: true, Show: "<id>"},
+			{Name: "state", Type: "string", Desc: "its state now", Enum: []string{"heard", "working", "answered", "done"}, Show: "working|answered|done"},
+			{Name: "resolution", Type: "string", Desc: "the answer, or what was done, in a line or two", Show: `"<resolution>"`},
+			{Name: "sources", Type: "array", Flag: "source", Repeat: true, Desc: "a commit, link or file it rests on; once per source", Show: "<sha|url|path>"},
+			{Name: "steps", Type: "array", Flag: "step", Repeat: true, Desc: "a plan step on it; once per step", Show: "N"},
+			{Name: "agents", Type: "array", Flag: "agent", Repeat: true, Desc: "a sub-agent on it (its number); once per sub-agent", Show: "N"},
+			{Name: "progress", Type: "string", Desc: "what of its done when is met so far, while it is not (\"merged, not yet deployed\")", Show: `"<so far>"`},
+			{Name: "evidence", Type: "array", Flag: "evidence", Repeat: true, Desc: "what shows its done when met: a commit on dev, a CI run, a deploy check; once per piece", Show: "<sha|url|check>"},
+			{Name: "done_when", Type: "string", Desc: "a sharper done when, from the person's words (not one they set themselves)", Show: `"<condition>"`},
+		},
+		Example: `dunctl asks set ya3 --state answered --resolution "the config watcher restarted the engine a second time" --source internal/dund/configwatch.go`},
+	{Group: "asks", Name: "ls", Default: true, Method: "asks.ls", Help: "List the person's open items of this session: id, kind, state, their words, the resolution. Also: dunctl asks."},
 	{Name: "mode", Method: "mode", Help: "Say which mode you are in: research, thesis (shaping the plan), grilling (testing it) or execute. " +
 		"Switch when what you are doing changes; the person sees it and can switch it too. A hint: it hides nothing and changes nothing you may do. " +
 		"Bare, the mode now and the others. Only a task-driver session has modes.",
@@ -389,7 +417,7 @@ var Verbs = []Verb{
 }
 
 // Groups are the verb groups, in order.
-var Groups = []string{"plan", "agent", "bash", "skill", "memory", "loop", "session"}
+var Groups = []string{"plan", "agent", "bash", "skill", "memory", "loop", "session", "asks"}
 
 func (v Verb) full() string {
 	if v.Group == "" {

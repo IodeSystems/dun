@@ -108,6 +108,12 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 		}
 		st := s.asks.Status(from.id, req.Proposal.ID, req.Proposal.Artifacts)
 		rep.Proposal = &st
+	case "your_asks":
+		r, err := s.yoursRecord(from, req.Yours)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.Yours = r
 	case "plan_refs":
 		g, err := s.planRefs(from, req.Refs)
 		if err != nil {

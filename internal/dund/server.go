@@ -459,6 +459,15 @@ func (c *conn) handle(cmd proto.Command) {
 			}
 			c.reply(cmd, "", &r)
 		}()
+	case *proto.YourAsks:
+		go func() { // a reopen wakes the session's engine
+			r, err := svc.YourAsksFrom(c.who, c.pid, *p)
+			if err != nil {
+				c.ack(cmd, "", err)
+				return
+			}
+			c.reply(cmd, "", &r)
+		}()
 	case *proto.PlanAnswer:
 		go func() { // the answer may start the session's engine
 			r, err := svc.PlanAnswerFrom(c.who, c.pid, *p)

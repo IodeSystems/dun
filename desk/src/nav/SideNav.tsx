@@ -39,6 +39,7 @@ import { BackgroundSection } from "../background/Background";
 import "./nav.css";
 import { asksOfSession, asksText, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
 import { ownedItems } from "../overview/overview";
+import { bySession, groupSkey, useYours } from "../yourasks/yourasks";
 import "../plans/plans.css";
 import { focusedOf } from "../phone/model";
 import { itemLabel, itemState, PIN_SECTION, queueOf, type QueueItem } from "../plans/waitqueue";
@@ -111,6 +112,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const now = useNow(jobsOn);
   const m = navModel(st, logged, favs, loops, now);
   const plans = usePlans(st); // every reachable host's open plans and asks (plans/plans.ts)
+  const yoursOpen = useYours(st).filter((it) => !it.archived); // what the person asked (yourasks/yourasks.ts)
   // Waiting on you's count (Carl 2026-12-17: asks and proposals are one
   // list): the open asks, proposals among them, plus the sessions waiting
   // on the person none of those asks is the reason for (as the badge
@@ -207,6 +209,29 @@ export function SideNav({ variant, onDone }: SideNavProps) {
               ) : null,
               undefined,
               waitN > 0 ? " wait" : "",
+            )}
+            {/* Your asks (docs/asks.md "Your questions and requests"): what you
+                asked, beside what waits on you; a row per session with open
+                items, its count; the journal below. */}
+            {sec(
+              "yours",
+              "Your asks",
+              yoursOpen.length,
+              <ul className="navList">
+                {bySession(yoursOpen).map((g) => (
+                  <li key={g.key}>
+                    <button className="navB navYours" onClick={done(() => store.openYourAsks("open", how, groupSkey(g)))} title={`What you asked in ${g.label}`}>
+                      <span className="navT">{g.label}</span>
+                      <span className="navM">{g.items.length}</span>
+                    </button>
+                  </li>
+                ))}
+                <li>
+                  <button className="navB navSummary navYours" onClick={done(() => store.openYourAsks(yoursOpen.length ? "open" : "archived", how))} title="Every session's asks; Archived is the journal">
+                    <span className="navT">{yoursOpen.length ? "All your asks" : "The journal"}</span>
+                  </button>
+                </li>
+              </ul>,
             )}
             {sec(
               "plans",
@@ -386,6 +411,7 @@ export function inHand(st: Pick<store.State, "layout" | "wins">): { item?: strin
   const v = w.view;
   if ("queue" in v) return v.queue ? { item: v.queue } : {};
   if ("ask" in v) return { item: v.host + "\n" + v.ask };
+  if ("yours" in v || "yourAsk" in v) return {};
   return { plan: v.host + "\n" + v.session };
 }
 
