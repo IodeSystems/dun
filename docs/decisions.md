@@ -11232,3 +11232,38 @@ docs/desk-integrity.md's recommendation, before any enforcement.
 - **The System dialog's History says it**, in the muted line it had:
   "approved by passkey from app.dun", "… at a host's own desk", "… at a
   host's shell"; nothing for unknown.
+
+## A review is a proposal: one discussion, one wake (Carl 2026-12-19)
+
+Carl, asked whether a session review's discussion should be the one
+every other item has: "Yes. Since a review is basically a proposal".
+docs/asks.md "A review is a proposal" and "One wake for every
+resolution" have it as built.
+
+- **One discussion machinery, a third key.** A review's discussion is a
+  lazy sub-agent keyed by the review's id, as a step's and a your-ask's
+  are, rendered by the same desk pane. The separate path (a whole
+  session started per review, shown as its chat) is removed, not kept
+  beside: it was the only thing that made a review a parallel kind.
+- **The parent is a host the gateway keeps for the review**, not the
+  reviewed session and not the review's engine. The reviewed session is
+  archived, and opening it unarchives it. The engine is the gateway's
+  private client, stopped with its turn, and nothing a desk attaches to.
+  The host is that engine's bounds kept on a real session: started in
+  the folder with no exec, no outbox, the review's sandbox and the tree
+  read only, never prompted, so no model runs for it. The discussion
+  inherits the bounds through the harness's own rules (a child's
+  sandbox and exec are its parent's; the session scope's grants resolve
+  up the chain), so "changes nothing" is enforced, not asked. The host
+  is made on the first message only: a review nobody discusses costs
+  nothing.
+- **One wake format.** Every resolution and correction is one dun
+  notice: the item and what the person did, what was decided or
+  changed, their words, what follows (`plansvc.Resolution`). Plan
+  answers moved from `[plan ask] …` to it, and the prompts that named
+  the old shape say the new one. A review has no owner to tell (its
+  session is closed), so the same text is recorded on the review.
+- **Old pending reviews are not migrated.** Their record has no host;
+  the first Discuss makes one. Their old discussion session, if any,
+  stays an ordinary session. A desk from before gets a session to open
+  from the same endpoint, so neither side has to be upgraded first.

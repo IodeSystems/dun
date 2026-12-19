@@ -681,7 +681,7 @@ describe("the proposals in Waiting on you", () => {
     expect(c.querySelector(".plActs button.primary")!.textContent).toBe("Approve");
   });
 
-  it("a session review's: its items ticked, Approve sends the ones still ticked by number; Discuss starts a session about it", async () => {
+  it("a session review's: its items ticked, Approve sends the ones still ticked by number; Discuss opens it in Waiting on you, where its discussion is", async () => {
     const rv = {
       id: "review:ab12",
       session: "review:ab12",
@@ -699,7 +699,6 @@ describe("the proposals in Waiting on you", () => {
     };
     expect(toAsk("hz", rv)?.review?.items).toHaveLength(3); // no step, still an ask
     setPlansForTest("hz", { plans: [planRow], asks: [rv] });
-    listed = { plans: [planRow], asks: [{ ...rv, sessionId: "d7" }] }; // the host's next read: the proposal names its discussion
     act(() => root.render(<PlansWin view="proposals" />));
     openRows();
     const picks = [...host.querySelectorAll<HTMLInputElement>(".obArt input.obPick")];
@@ -709,13 +708,10 @@ describe("the proposals in Waiting on you", () => {
     expect([...host.querySelectorAll(".plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
     act(() => picks[1].click());
     expect(primary().textContent).toBe("Approve 2 of 3");
-    answer = { status: 200, body: '{"agent":"fake","sessionId":"d7","cwd":"/w/site"}' };
     const discuss = [...host.querySelectorAll<HTMLButtonElement>(".plActs button")].find((b) => b.textContent === "Discuss")!;
-    await act(async () => discuss.click());
-    await flush();
-    expect(posts.map((p) => [p.url, p.body])).toEqual([["/h/hz/reviews/discuss", { id: "review:ab12" }]]);
-    expect(Object.values(store.get().wins).some((w) => w.kind === "session" && w.sessionId === "d7")).toBe(true);
-    posts = [];
+    act(() => discuss.click());
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ queue: "hz\nreview:ab12" }); // the queue at the review: its discussion's pane (discuss.test.tsx)
+    expect(posts).toEqual([]); // nothing started
     answer = { status: 200, body: '{"sent":"Approved 1, 3: filed in the project\'s tracker."}' };
     await act(async () => primary().click());
     await flush();

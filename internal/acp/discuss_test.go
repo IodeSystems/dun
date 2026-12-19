@@ -58,6 +58,18 @@ func TestDiscuss(t *testing.T) {
 	if res := <-got; res.err != nil || string(res.raw) != `{"agent":0,"started":false}` {
 		t.Fatalf("a lookup: %s %v", res.raw, res.err)
 	}
+	// A session review, from the gateway: keyed by its id, its item with it;
+	// its end dismisses it (harness discussreview.go).
+	got = call(map[string]any{"sessionId": sid, "review": "review:ab", "item": "1. A make target", "start": true})
+	c = r.d.next()
+	cmd = c.Payload.(*proto.ControlCmd)
+	if cmd.Action != `{"end":false,"item":"1. A make target","review":"review:ab","start":true}` {
+		t.Fatalf("sent %q", cmd.Action)
+	}
+	r.d.emit(&proto.ControlEvent{ID: "discuss", Action: cmd.Action, Message: `{"agent":1,"started":true}`})
+	if res := <-got; res.err != nil || string(res.raw) != `{"agent":1,"started":true}` {
+		t.Fatalf("a review: %s %v", res.raw, res.err)
+	}
 	if _, err := r.cc.CallExtension(context.Background(), methodDiscuss, map[string]any{"sessionId": sid}); err == nil {
 		t.Error("no step: taken")
 	}

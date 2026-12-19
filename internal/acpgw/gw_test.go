@@ -118,6 +118,7 @@ func fakeAgent() {
 	n := 0
 	slow := &fakeSlow{send: send, update: update, turns: map[string]*slowTurn{}} // fakeslow_test.go
 	forms := &fakeForms{send: send, update: update}                              // forms_test.go
+	discussion := newFakeDiscussion(send, update)                                // fakediscuss_test.go
 	mcpServers := map[string]json.RawMessage{}                                   // by session (browser_test.go's prompts)
 	opened := map[string]json.RawMessage{}                                       // session/new's and session/load's params, by session (mcp_test.go)
 	instrSeen := map[string]string{}                                             // the prompt route's prefix, by session (mcp_test.go)
@@ -152,13 +153,14 @@ func fakeAgent() {
 		switch m.Method {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
-				"agentCapabilities": fakeListCaps(fakeCaps()), // mcp_test.go, listed_test.go
-				"agentInfo":         fakeInfo(),               // detect_test.go
+				"agentCapabilities": fakeListCaps(discussion.capsOf(fakeCaps())), // mcp_test.go, listed_test.go, fakediscuss_test.go
+				"agentInfo":         fakeInfo(),                                  // detect_test.go
 				"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
 		case "session/new":
 			n++
 			mcpServers[fmt.Sprintf("s%d", n)] = p.MCPServers
 			opened[fmt.Sprintf("s%d", n)] = m.Params
+			discussion.opened(m.Params)
 			send(map[string]any{"id": m.ID, "result": map[string]any{"sessionId": fmt.Sprintf("s%d", n),
 				"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
 		case "session/list", "session/fork":
@@ -188,6 +190,8 @@ func fakeAgent() {
 				break
 			}
 			send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "no load"}})
+		case "_dun/discuss":
+			discussion.discuss(m.ID, m.Params) // fakediscuss_test.go
 		case "_dun/session/stop_all":
 			fakeStopAll(send, m.ID, m.Params, opened) // stopall_test.go
 		case "_dun/session/delete":
@@ -232,6 +236,9 @@ func fakeAgent() {
 			if text == "instr-on-slash" { // mcp_test.go: whether instructions were prefixed onto a slash command
 				update(p.SessionID, strconv.FormatBool(instrOnSlash[p.SessionID]))
 				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+				break
+			}
+			if discussion.prompt(m.ID, p.SessionID, text) { // fakediscuss_test.go: dun's /file lines
 				break
 			}
 			if f := strings.Fields(text); len(f) == 2 && f[0] == "slow" {

@@ -458,7 +458,7 @@ func AskedText(ask Ask, id string) string {
 		what = "their words"
 	}
 	return fmt.Sprintf("Asked the person on step %s (%s: %s). Step %s is [!] blocked by you until they answer; the ask waits in their Asks inbox, so do not wait for it. "+
-		"Go on with the other ready steps. The answer arrives as a message (\"[plan ask] step %s: …\"), is recorded in the step's body, and the step is unblocked then.",
+		"Go on with the other ready steps. The answer arrives as a dun notice (\"[dun] step %s (…) answered by you\", or approved or rejected, with what they decided), is recorded in the step's body, and the step is unblocked then.",
 		id, ask.Kind, what, id, id)
 }
 

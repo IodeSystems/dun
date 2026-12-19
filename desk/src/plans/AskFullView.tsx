@@ -25,7 +25,8 @@ import * as store from "../store";
 import { AskAnswerBar } from "./AskAnswerBar";
 import { askCopy, askHead } from "./askcopy";
 import { ProposalDoc } from "./ProposalDoc";
-import { discussReview, filePath, isProposal, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
+import { ItemDiscussion } from "./Discussion";
+import { filePath, isProposal, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
 
 /** How often the open view reads /plans again: an answer elsewhere, or a revision, shows at this pace. */
 export const LIVE_MS = 3_000;
@@ -83,14 +84,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
     if (forked.current || !x) return;
     forked.current = true;
     setAsked(true);
-    if (x.review) {
-      // A review's discussion is a session of its own, started now.
-      void discussReview(host, x.id).then(
-        (s) => setSkey(store.attachSession(host, s.agent, s.sessionId, s.cwd)),
-        () => (forked.current = false),
-      );
-      return;
-    }
+    if (x.review) return; // a review's discussion is its own pane (Discussion.tsx)
     setSkey(store.attachSession(host, x.agent, x.sessionId, x.cwd));
   }, [host]);
   // A message written before the session was loaded goes once it is.
@@ -152,11 +146,11 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
           This ask is closed{said ? ": " + said : ""}. Its session's chat stays open.
         </p>
       ) : (
-        <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={() => (phone ? openTab("chat") : discuss())} />
+        <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={phone ? () => openTab("chat") : a.review ? undefined : discuss} />
       )}
     </div>
   );
-  const composer = phone ? (
+  const composer = phone && !a.review ? (
     <form
       className="artCompose"
       onSubmit={(e) => {
@@ -196,12 +190,11 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
       doc={doc}
       context={<AskContext a={a} plan={plan} step={step} />}
       chat={
-        <ChatPane
-          skey={skey}
-          bare={phone}
-          waiting="Opening the session that asked…"
-          onStart={!phone && !asked ? discuss : undefined}
-        />
+        a.review ? (
+          <ItemDiscussion host={a.host} s={a} parent="" of={{ review: a.id }} placeholder="Ask about this review" />
+        ) : (
+          <ChatPane skey={skey} bare={phone} waiting="Opening the session that asked…" onStart={!phone && !asked ? discuss : undefined} />
+        )
       }
       bar={bar}
       composer={composer}

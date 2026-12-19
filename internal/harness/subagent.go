@@ -385,7 +385,7 @@ func (s *subAgent) settleReporting(state agentState) {
 		// only its report once the person answered the item, then it ends.
 		if step, end := s.discussState(); step != "" {
 			if end && s.discussEnding() {
-				if yoursOf(step) == "" { // a your-ask discussion reports to nobody: dund told the session (discussyours.go)
+				if reportsToParent(step) { // a your ask's and a review's report to nobody (discussyours.go, discussreview.go)
 					s.parent.notifyChildEnded(s.num, s.discussReport(step))
 				}
 				done, gone := s.waitCh(), s.goneCh()

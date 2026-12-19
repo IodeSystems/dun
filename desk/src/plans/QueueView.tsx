@@ -293,7 +293,7 @@ function Item({ it }: { it: QueueItem }) {
       ) : (
         <AskCard a={a} chat />
       )}
-      {a.review && !chat ? null : chat && discussable(a) && store.discussOf(a.host, a.agent) ? <Discussion a={a} parent={chat} /> : <ChatPane skey={chat} waiting="Opening the owner's chat…" />}
+      {a.review ? <ItemDiscussion host={a.host} s={a} parent="" of={{ review: a.id }} placeholder="Ask about this review" /> : chat && discussable(a) && store.discussOf(a.host, a.agent) ? <Discussion a={a} parent={chat} /> : <ChatPane skey={chat} waiting="Opening the owner's chat…" />}
     </>
   );
 }
@@ -307,7 +307,7 @@ function Item({ it }: { it: QueueItem }) {
  * its chat is the discussion, as before; so it is for an agent with no
  * discussions (not dun's).
  */
-export function discussable(a: PlanAsk): boolean {
+export function discussable(a: PlanAsk): boolean { // a review's discussion is its own pane, through its host (Item)
   return !a.review && !!a.step && !a.live && !a.owner && !a.stale;
 }
 
@@ -383,7 +383,7 @@ const who = (s: PlanSession) => folderName(s.cwd) || s.name || "the main session
 function chatOf(it: QueueItem): { host: string; s: PlanSession } | undefined {
   if (it.kind === "step") return it.s.state === "stopped" && it.s.ownerSession ? { host: it.s.host, s: it.s.ownerSession } : undefined;
   if (it.a.stale) return undefined;
-  if (it.a.review && !it.a.sessionId) return undefined; // a review's proposal: no chat until Discuss starts one
+  if (it.a.review) return undefined; // a review's session is closed: its discussion is the gateway's (Discussion.tsx)
   return { host: it.a.host, s: it.a };
 }
 

@@ -26,7 +26,8 @@ import { commandOf, ToolParts } from "../tools/ToolCard";
 import { askCopy, askHead } from "./askcopy";
 import { AskAnswerBar } from "./AskAnswerBar";
 import { OpenInWindow, ProposalDoc } from "./ProposalDoc";
-import { answerAsk, discussReview, isProposal, picksImages, type PlanAsk, type PlanSession } from "./plans";
+import { answerAsk, isProposal, picksImages, type PlanAsk, type PlanSession } from "./plans";
+import { askKey } from "./waitqueue";
 
 /** Opens the session that asked: its chat (the desk's window when it holds it, else a session/load of it on its host). */
 export function openAsker(host: string, s: PlanSession, how: "new" | "tab" = "new") {
@@ -45,7 +46,6 @@ export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, 
   const [pick, setPick] = useState<number | undefined>();
   const [said, setSaid] = useState("");
   const [items, setItems] = useState<number[] | undefined>(() => a.review?.items.map((i) => i.n));
-  const [discussErr, setDiscussErr] = useState("");
   const skey = sessionKey(a.host, a.agent, a.sessionId);
   const phone = store.useStore((s) => s.phone);
   if (a.live) {
@@ -56,16 +56,8 @@ export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, 
   const head = askHead(a);
   const copy = askCopy(a);
   const how = () => (store.get().phone ? "tab" : "new");
-  // A review's discussion is a session of its own, started when asked for.
-  const discuss = a.review
-    ? () =>
-        void discussReview(a.host, a.id).then(
-          (s) => openAsker(a.host, s, how()),
-          (e) => setDiscussErr(String((e as Error).message || e)),
-        )
-    : chat
-      ? undefined
-      : () => openAsker(a.host, a, how());
+  // A review's discussion is in Waiting on you, at the review (Discussion.tsx).
+  const discuss = chat ? undefined : a.review ? () => store.openQueue(askKey(a), how()) : () => openAsker(a.host, a, how());
   const pickItem = (n: number, on: boolean) => setItems((v) => (on ? [...new Set([...(v ?? []), n])].sort((x, y) => x - y) : (v ?? []).filter((x) => x !== n)));
   return (
     <section className={"plAsk" + (said ? " done" : "")} aria-label={head}>
@@ -84,7 +76,6 @@ export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, 
             {copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) ? setPick : undefined} />}
           </>
         ))}
-      {discussErr && <p className="plErr">{discussErr}</p>}
       <AskAnswerBar a={a} pick={pick} items={items} onSent={setSaid} onDiscuss={discuss} />
     </section>
   );

@@ -814,6 +814,8 @@ Advertised in initialize's
 
     → _dun/discuss {sessionId, step, ask?, start?}
     → _dun/discuss {sessionId, yours, start?}   one of the person's asks (2026-12-19)
+    → _dun/discuss {sessionId, review, item?, start?}   a session review (2026-12-19), from the gateway
+    → _dun/discuss {sessionId, review, end: true}       the review decided: its discussion dismissed
     ← {agent, started}   or an error: the engine's words
 
 The bridge sends the engine the control `discuss` with `{step, ask,
@@ -825,6 +827,11 @@ waiting on the person, a sub-agent's session, no slot for a sub-agent.
 With `yours` (an item of Your asks, docs/asks.md "As built
 (2026-12-19)") the control is `{yours, start}` (harness `DiscussYours`),
 keyed `yours:<id>`; refused also for an item not open in the session.
+With `review` (a session review's id, `review:<hex>`; docs/dun-acp.md
+"The session review") the control is `{review, item, start, end}`
+(harness `DiscussReview`, `ReviewClosed`), keyed by the id; `item` is
+the gateway's account of the review, needed to start; `end` dismisses
+it with no report.
 
 ### Calls left running (2026-12-18)
 

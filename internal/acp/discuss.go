@@ -10,6 +10,8 @@ package acp
 //
 //	→ _dun/discuss {sessionId, step, ask?, start?}
 //	→ _dun/discuss {sessionId, yours, start?}   one of the person's asks (harness discussyours.go)
+//	→ _dun/discuss {sessionId, review, item?, start?}   a session review (harness discussreview.go), from the gateway
+//	→ _dun/discuss {sessionId, review, end: true}       the person decided it: its discussion is dismissed
 //	← {agent?, started?}   or an error: the engine's words
 //
 // Advertised in initialize's agentCapabilities._meta["dun/discuss"].
@@ -40,11 +42,14 @@ func (a *Agent) discuss(ctx context.Context, params json.RawMessage) (any, error
 		SessionId sdk.SessionId `json:"sessionId"`
 		Step      string        `json:"step"`
 		Yours     string        `json:"yours"`
+		Review    string        `json:"review"`
+		Item      string        `json:"item"`
+		End       bool          `json:"end"`
 		Ask       string        `json:"ask"`
 		Start     bool          `json:"start"`
 	}
-	if err := json.Unmarshal(params, &p); err != nil || p.SessionId == "" || strings.TrimSpace(p.Step) == "" && strings.TrimSpace(p.Yours) == "" {
-		return nil, sdk.NewInvalidParams(map[string]any{"error": "sessionId and a step (or yours: one of the person's asks) are required"})
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionId == "" || strings.TrimSpace(p.Step) == "" && strings.TrimSpace(p.Yours) == "" && strings.TrimSpace(p.Review) == "" {
+		return nil, sdk.NewInvalidParams(map[string]any{"error": "sessionId and a step (or yours: one of the person's asks; review: a session review) are required"})
 	}
 	s, err := a.session(p.SessionId)
 	if err != nil {
@@ -53,6 +58,9 @@ func (a *Agent) discuss(ctx context.Context, params json.RawMessage) (any, error
 	q := map[string]any{"step": strings.TrimSpace(p.Step), "ask": p.Ask, "start": p.Start}
 	if y := strings.TrimSpace(p.Yours); y != "" {
 		q = map[string]any{"yours": y, "start": p.Start}
+	}
+	if r := strings.TrimSpace(p.Review); r != "" {
+		q = map[string]any{"review": r, "item": p.Item, "start": p.Start, "end": p.End}
 	}
 	b, _ := json.Marshal(q)
 	action := string(b)

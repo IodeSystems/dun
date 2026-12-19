@@ -160,7 +160,8 @@ main agent writes one by hand.
   person's own words (word for word), Approve, or Reject with or without a
   reason. It closes the node: done, or dropped when rejected
   (`AnswerCommands`, the `Node` case). The main agent is woken once by the
-  `[plan ask] step N …` message, with the answer and the person's words.
+  resolution's notice, `[dun] step N ("…") answered by you` (One wake for
+  every resolution, below), with the answer and the person's words.
   Answering starts no agent.
 - Discuss is the discussion sub-agent (One discussion per item, below):
   one per node. It cannot answer, approve or close the node.
@@ -695,3 +696,98 @@ such item was discussed in the one main chat.
   live ask (its question holds its session's turn, and a message there
   answers it) and a stale item keep their paths; an agent that does not
   offer `dun/discuss` (not dun's) shows its own chat, as before.
+
+## A review is a proposal (Carl 2026-12-19)
+
+Carl, on unifying the discussions: "Yes. Since a review is basically a
+proposal". Plan ask nodes, proposals and your asks shared one discussion
+(a lazy sub-agent per item off the owning session, `ItemDiscussion` in
+the desk); a session review had its own: Discuss started a whole
+session in the reviewed folder (`discussReview`), and the queue showed
+it as that session's chat. The wake messages differed too: `[plan ask]
+step N …` for a node, a `[dun]` notice for your asks, nothing for a
+review.
+
+**As built (2026-12-19).**
+
+- **The same item.** A review's proposal was already an approve ask in
+  `/plans` (its items the artifacts, approved by number or rejected with
+  a reason on `/plans/answer`, the person's act only). What made it a
+  parallel kind was its discussion: that path is gone (the gateway's
+  session start, the queue's and the ask in full's chat for it, the
+  card's "a session of its own"). What stays special is the review's:
+  its engine runs no command, reads only the folder and the transcript,
+  and every ask and permission of it is refused; the harness items'
+  Report a bug; approval by number.
+- **Its discussion is the items' one machinery**, keyed by the review's
+  id (`review:<hex>`, harness `discussreview.go`): lazy (opening the
+  review looks it up and starts nothing; the person's first message or
+  Discuss starts it, the message its first), one per review, found
+  again when reopened, rendered by `ItemDiscussion` (the queue, the ask
+  in full; Discuss on the card elsewhere opens the queue at it). Its
+  brief is the review as the gateway has it (what it reviews, its task
+  kind and summary, each item with its cost line, what approving does,
+  the transcript's path) and the rules: answer about this review alone,
+  research by reading, say how it would word an item, never approve,
+  reject or submit, change nothing, report nothing.
+- **Its parent: the review's host.** The reviewed session is closed
+  (archived: loading it would bring it back) and the review's engine is
+  a process the gateway stops with its turn, which no desk can attach
+  to. So the gateway starts, on the first message, a session in the
+  reviewed folder held as the engine is: no exec, no outbox, the
+  review's sandbox, its tree read only and the transcript opened by its
+  own `/file` lines (a dun that does not say "is read only" is not
+  used). It is never prompted: no model runs for it. Its sub-agent
+  inherits all of it (the parent's no exec and sandbox; the session
+  scope's read-only tree resolves up the chain), so the discussion
+  reads, says, and changes nothing. It is the reviewed agent's, else the
+  gateway's first agent that discusses. Its id is kept on the review, so
+  a reload, an engine's restart or the gateway's finds the same
+  discussion (the gateway loads the host first when it does not hold
+  it). docs/dun-acp.md "The session review".
+- **The answer ends it**: dismissed with no report (there is no owner),
+  the outcome recorded on the review (below).
+- **Old pending reviews keep working.** A proposals.json from before has
+  no host, and its discussion, if any, was a session of its own: that
+  session stays an ordinary one (`discuss` is read, never written). The
+  review is listed, approved by number and rejected as before, and its
+  Discuss starts the new discussion; a desk from before (which posts
+  `{id}` alone and opens the session it gets) is given the sub-agent's
+  session to open. Proved by `TestReviewOldPendingKeepsWorking`: a
+  proposals.json of the old shape, listed in `/plans`, an old desk's
+  Discuss, item 2 of 2 approved, the other review rejected.
+
+## One wake for every resolution (Carl 2026-12-19)
+
+Every item's resolution or correction is told in one shape
+(`plansvc.Resolution`), one hop to the owner, a dun notice:
+
+    [dun] <item> <event> by you
+    <what was decided or changed>
+    Their words: "…" · "…"
+    <what follows for the owner>
+
+- **A plan ask node or a proposal** (`AnswerCommands`): `[dun] step 5
+  ("Which name?") answered by you` (or `approved`, `rejected`), then `you
+  chose "Beta".` (the step's own record of it, with the person's words
+  as they wrote them: "and wrote: …", a reason), then `Step 5 is
+  unblocked ([ ] todo): carry on with it.` and, for an approval, the
+  artifacts word for word. It replaced `[plan ask] step 5 ("…"): you
+  chose … Step 5 is unblocked …`, the same words in another envelope.
+  The prompts that named it (plansvc `AskedText`, the plan strategies,
+  the outbox strategy, harness `flowAsk`) say the new one.
+- **One of your asks** (dund `yoursNotice`): `[dun] your ask ya3 "…"
+  confirmed by you` (reopened, dropped; `your ask ya3 corrected`; `your
+  asks split (ya3)`), what changed from and to, `Their words:` (what
+  they typed in its discussion, each told once, and a reason), what to
+  do. Its words are as before; the drop's reason is now quoted on the
+  `Their words` line.
+- **A session review**: its owner is a closed session, so nobody is
+  told; the same text is kept on the review (`resolution` in
+  proposals.json and `GET /reviews`): `[dun] the project review of
+  “name” approved by you`, `Items 1, 3 of 3, <what approving does>.`;
+  or `rejected by you`, `Nothing of it is submitted.`, `Their words:
+  "<reason>"`.
+- Unchanged: the ownership chain's "decided" notices (a step's owner
+  closing with the decision), and a plan step's discussion's own report
+  to its parent when the person answers its item.

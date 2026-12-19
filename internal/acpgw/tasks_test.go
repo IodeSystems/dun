@@ -329,7 +329,9 @@ func TestTasks_AskAnswerThroughDesk(t *testing.T) {
 		t.Fatalf("answer: %d", code)
 	}
 	sid := h.owner("owner-1").SID
-	testwait.Until(t, "the answer in the owner's session", 0, func() bool { return logHas(s, sid, `[plan ask] step 1 (\"Which name?\"): you chose \"Beta\"`) })
+	testwait.Until(t, "the answer in the owner's session", 0, func() bool {
+		return logHas(s, sid, `[dun] step 1 (\"Which name?\") answered by you\nyou chose \"Beta\"`)
+	})
 	g := h.view("owner-1").Graph
 	if n := g.Get("1"); n == nil || n.Status == "blocked" || !strings.Contains(n.Details, "Beta") {
 		t.Fatalf("the step: %+v", n)

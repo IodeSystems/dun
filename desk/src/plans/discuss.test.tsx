@@ -20,7 +20,16 @@ import { resetPlansForTest, setPlansForTest } from "./plans";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 let posts: any[] = [];
+let reviewPosts: any[] = [];
+let reviewHas = 0; // the review's discussion: its sub-agent of the host r5
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
+  if (init?.method === "POST" && String(url).endsWith("/reviews/discuss")) {
+    const b = JSON.parse(String(init.body));
+    reviewPosts.push(b);
+    const started = b.start && !reviewHas;
+    if (b.start) reviewHas = 1;
+    return new Response(JSON.stringify(reviewHas ? { n: reviewHas, started, agent: "dun", parent: "r5", sessionId: "r5.1", cwd: "/w/site" } : { n: 0 }), { status: 200 });
+  }
   if (init?.method === "POST" && String(url).endsWith("/plans/answer")) {
     posts.push(JSON.parse(String(init.body)));
     return new Response('{"sent":"step 2: sent"}', { status: 200 });
@@ -56,6 +65,8 @@ beforeEach(() => {
   resetFolds();
   reqs = [];
   posts = [];
+  reviewPosts = [];
+  reviewHas = 0;
   has = {};
   const main = applyNotes(newSession("d7", "dun", "/w/site", "hz"), [], 0);
   store.set({ host: "hz", hosts: [{ name: "hz", self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any], conns: {}, sessions: { [main.key]: main }, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
@@ -170,5 +181,50 @@ describe("a proposal's discussion", () => {
     await act(async () => btn("Approve").click());
     expect(posts.at(-1)).toEqual({ id: "pa1", approve: true });
     expect(discusses().filter((p) => p.start)).toEqual([]); // looked up only: no sub-agent started
+  });
+
+  // A review is a proposal (Carl 2026-12-19: "Since a review is basically
+  // a proposal"): its pane is the same discussion. Its session is closed,
+  // so its host asks the gateway, whose session for the review is the
+  // sub-agent's parent; nothing starts before the person writes.
+  it("a session review's: the same pane, through its host; nothing before the person writes", async () => {
+    const rv = proposal("review:ab12", {
+      session: "review:ab12",
+      sessionId: "",
+      step: "",
+      goal: "Project review of “Users migration”",
+      question: "Approve the items to submit: applied on a new branch.",
+      use: "applied on a new branch",
+      artifacts: [{ label: "1. A make target", name: "1. A make target", text: "why" }],
+      brief: undefined,
+      review: { kind: "project", of: "Users migration", items: [{ n: 1, title: "A make target" }] },
+    });
+    setPlansForTest("hz", { asks: [rv] });
+    await view();
+    expect(reviewPosts).toEqual([{ id: "review:ab12", start: false }]); // looked up, not started
+    expect(discusses()).toEqual([]); // no session's own discussion asked
+    expect(host.querySelector(".plQDisc")).toBeNull();
+    const box = host.querySelector<HTMLTextAreaElement>(".plQAsk")!;
+    expect(box.getAttribute("placeholder")).toBe("Ask about this review");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Is item 1 worth it?");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(reviewPosts.at(-1)).toEqual({ id: "review:ab12", start: true });
+    await act(async () => new Promise((r) => setTimeout(r, 0))); // the host's answer read
+    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 1");
+    const sub = store.get().sessions["hz/dun/r5.1"]; // the host's sub-agent, held
+    expect([...sub.queued.map((q: any) => q.text), ...sub.items.filter((i: any) => i.kind === "user").map((i: any) => i.text)]).toContain("Is item 1 worth it?");
+    // Opened again: found, not started again.
+    act(() => root.unmount());
+    root = createRoot(host);
+    reviewPosts = [];
+    await view();
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(reviewPosts).toEqual([{ id: "review:ab12", start: false }]);
+    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 1");
+    await act(async () => btn("Approve").click());
+    expect(posts.at(-1)).toEqual({ id: "review:ab12", approve: true, items: [1] });
   });
 });
