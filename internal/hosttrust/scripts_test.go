@@ -556,6 +556,135 @@ func TestTheMoveReusesTheSystemsKeysAndNeedsNoNewPairing(t *testing.T) {
 	}
 }
 
+// The move stops and disables the person's own gateway units before the
+// home moves: a unit left running serves a home that has moved, and two
+// gateways would share one identity (the spec's "the move stops the
+// person's user units / and disables them"). Best effort: a host installed
+// with --no-service has none, and the move completes all the same.
+func TestTheMoveStopsAndDisablesThePersonsUserUnits(t *testing.T) {
+	// moveHost rigs a host already paired and running as its person — the
+	// move elevation's inputs — with mv recorded alongside the real move,
+	// so the calls' order shows what happened before the home moved.
+	moveHost := func(t *testing.T, osName string) (*rig, string, string, string) {
+		t.Helper()
+		r := newRig(t, osName)
+		bin := t.TempDir()
+		for _, n := range []string{"trust", "dun-acp"} {
+			if err := os.WriteFile(filepath.Join(bin, n), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		scripts := t.TempDir()
+		if err := WriteScripts(scripts); err != nil {
+			t.Fatal(err)
+		}
+		init := `{"host_key":"/etc/trust/host.key","host":"box","names":["box"],"link_key":"` + strings.Repeat("ab", 32) + `","fingerprint":"f"}`
+		r.shim("trust", `[ "$*" = "exec --init --json" ] && echo '`+init+`'`)
+		home := "/home/carl"
+		if osName == "Darwin" {
+			home = "/Users/carl"
+			r.shim("sudo", `case "$*" in *" trust link "*) echo '{"url":"unix:///var/dun/.config/dun-acp/trust.sock"}' ;; esac`)
+		} else {
+			r.shim("runuser", `case "$*" in *" trust link "*) echo '{"url":"unix:///var/lib/dun/.config/dun-acp/trust.sock"}' ;; esac`)
+		}
+		r.shim("mv", `exec /bin/mv "$@"`)
+		r.write(home+"/.config/dun-acp/hosts.json", `{"box":{"name":"box"}}`)
+		r.write(home+"/.config/dun-acp/sessions/s1/log.jsonl", "{\"seq\":1}\n")
+		return r, filepath.Join(scripts, "trust-setup.sh"), bin, scripts
+	}
+
+	t.Run("linux", func(t *testing.T) {
+		r, script, bin, scripts := moveHost(t, "Linux")
+		out, ok := r.run(script, "--person", "carl", "--user", "dun", "--trust", filepath.Join(bin, "trust"),
+			"--dun-acp", filepath.Join(bin, "dun-acp"), "--scripts", scripts,
+			"--move-home", "/home/carl/.config/dun-acp", "--", "serve", "--relay", "https://app.example")
+		if !ok {
+			t.Fatal(out)
+		}
+		c := r.calls()
+		at := func(want string) int {
+			for i, call := range c {
+				if call == want {
+					return i
+				}
+			}
+			return -1
+		}
+		iStop := at("systemctl --user -M carl@ stop dun-acp.service dun-acp-update.service dun-acp-update.timer")
+		iDis := at("systemctl --user -M carl@ disable dun-acp.service dun-acp-update.service dun-acp-update.timer")
+		iMv := at("mv /home/carl/.config/dun-acp /var/lib/dun/.config/dun-acp")
+		if iStop < 0 || iDis < 0 || iMv < 0 {
+			t.Fatalf("the person's units were not stopped and disabled around the mv (stop=%d disable=%d mv=%d):\n%s", iStop, iDis, iMv, strings.Join(c, "\n"))
+		}
+		if iStop > iMv || iDis > iMv {
+			t.Errorf("the home moved before the person's units stopped and disabled (stop=%d disable=%d mv=%d):\n%s", iStop, iDis, iMv, strings.Join(c, "\n"))
+		}
+		// The move completed: the sessions and their logs moved with it.
+		if _, err := os.Stat(r.path("/var/lib/dun/.config/dun-acp/sessions/s1/log.jsonl")); err != nil {
+			t.Errorf("the move did not complete: %v", err)
+		}
+	})
+
+	t.Run("mac", func(t *testing.T) {
+		r, script, bin, scripts := moveHost(t, "Darwin")
+		out, ok := r.run(script, "--person", "carl", "--user", "dun", "--trust", filepath.Join(bin, "trust"),
+			"--dun-acp", filepath.Join(bin, "dun-acp"), "--scripts", scripts,
+			"--move-home", "/Users/carl/.config/dun-acp", "--", "serve", "--relay", "https://app.example")
+		if !ok {
+			t.Fatal(out)
+		}
+		c := r.calls()
+		at := func(want string) int {
+			for i, call := range c {
+				if call == want {
+					return i
+				}
+			}
+			return -1
+		}
+		g := "gui/" + r.uid
+		iBoot := at("launchctl bootout " + g + "/com.iodesystems.dun-acp")
+		iBootU := at("launchctl bootout " + g + "/com.iodesystems.dun-acp-update")
+		iDis := at("launchctl disable " + g + "/com.iodesystems.dun-acp")
+		iDisU := at("launchctl disable " + g + "/com.iodesystems.dun-acp-update")
+		iMv := at("mv /Users/carl/.config/dun-acp /var/dun/.config/dun-acp")
+		if iBoot < 0 || iBootU < 0 || iDis < 0 || iDisU < 0 || iMv < 0 {
+			t.Fatalf("the person's agents were not booted out and disabled around the mv (boot=%d boot-update=%d disable=%d disable-update=%d mv=%d):\n%s", iBoot, iBootU, iDis, iDisU, iMv, strings.Join(c, "\n"))
+		}
+		if iBoot > iMv || iBootU > iMv || iDis > iMv || iDisU > iMv {
+			t.Errorf("the home moved before the person's agents were booted out and disabled:\n%s", strings.Join(c, "\n"))
+		}
+		if _, err := os.Stat(r.path("/var/dun/.config/dun-acp/sessions/s1/log.jsonl")); err != nil {
+			t.Errorf("the move did not complete: %v", err)
+		}
+	})
+
+	t.Run("no units to stop", func(t *testing.T) {
+		// A host installed with --no-service has none: the stop and the
+		// disable fail, best effort, and the move completes all the same.
+		r, script, bin, scripts := moveHost(t, "Linux")
+		r.shim("systemctl", `case "$1 $2" in "--user -M") exit 1 ;; esac`)
+		out, ok := r.run(script, "--person", "carl", "--user", "dun", "--trust", filepath.Join(bin, "trust"),
+			"--dun-acp", filepath.Join(bin, "dun-acp"), "--scripts", scripts,
+			"--move-home", "/home/carl/.config/dun-acp", "--", "serve", "--relay", "https://app.example")
+		if !ok {
+			t.Fatalf("the move failed on a host with no units: %s", out)
+		}
+		c := r.calls()
+		for _, w := range []string{
+			"systemctl --user -M carl@ stop dun-acp.service dun-acp-update.service dun-acp-update.timer",
+			"systemctl --user -M carl@ disable dun-acp.service dun-acp-update.service dun-acp-update.timer",
+		} {
+			if !has(c, w) {
+				t.Errorf("no %q attempted in\n%s", w, strings.Join(c, "\n"))
+			}
+		}
+		if _, err := os.Stat(r.path("/var/lib/dun/.config/dun-acp/sessions/s1/log.jsonl")); err != nil {
+			t.Errorf("the move did not complete: %v", err)
+		}
+	})
+}
+
 // On a Mac the queue's claimer is a LaunchDaemon on QueueDirectories
 // running trust exec --drain itself.
 func TestOnAMacTheQueueIsDrainedByTrustExec(t *testing.T) {

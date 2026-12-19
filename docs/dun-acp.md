@@ -6980,9 +6980,12 @@ chowned to the user — the pairing's system keys, the host's log and the
 sessions move with it — and trust links again from where it landed, reusing
 those keys. `--pair` beside `--move-home` is refused before anything changes:
 the host keeps its pairing, its name and its label. So is a move onto a user
-that already has a gateway home (`mv` would nest DIR inside it). The person's own units are
-not stopped by the elevation; the move is complete when they are (the rest of
-i_1m9zv41wdeactx7wd5x3jw). The gateway that starts in the moved home then
+that already has a gateway home (`mv` would nest DIR inside it). Before the
+move, the person's own gateway units (its `dun-acp` service, its update
+oneshot and its update timer, or their launchd agents) are stopped and
+disabled — best effort, since a host
+installed with `--no-service` has none — so no unit is left running against a
+home that has moved. The gateway that starts in the moved home then
 offers each folder its sessions used (the cwd of the moved session logs,
 `internal/hosttrust` `SessionFolders`) as a pending folder-grant run —
 offered, not automatic: the move itself grants nothing, and the person

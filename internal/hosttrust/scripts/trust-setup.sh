@@ -127,6 +127,30 @@ if [ -n "$movehome" ]; then
   # the system log, the sessions — moves to the separate user's home and
   # is chowned to it. Nothing pairs again: the host keeps its identity.
   [ -d "$R$movehome" ] || fail "--move-home: $movehome is not a folder on this machine"
+  # The person's own gateway units stop before the home moves: a unit
+  # left running serves a home that has moved, and two gateways would
+  # share one identity. All three the install writes are stopped — the
+  # service, the update oneshot (an in-flight `dun-acp update` would act
+  # on the home being mv'd), and the timer. Best effort — a host installed
+  # with --no-service has none, and the move does not fail on it.
+  # `systemctl --user -M "$person@"` reaches the person's manager: man
+  # systemctl, -M user@ implies .host, "useful to connect to a specific
+  # user's user bus".
+  case $os in
+    Linux)
+      systemctl --user -M "$person@" stop "$unit.service" "$unit-update.service" "$unit-update.timer" 2>/dev/null || true
+      systemctl --user -M "$person@" disable "$unit.service" "$unit-update.service" "$unit-update.timer" 2>/dev/null || true
+      ;;
+    Darwin)
+      puid=$(id -u "$person" 2>/dev/null) || puid=
+      if [ -n "$puid" ]; then
+        for l in "com.iodesystems.$unit" "com.iodesystems.$unit-update"; do
+          launchctl bootout "gui/$puid/$l" 2>/dev/null || true
+          launchctl disable "gui/$puid/$l" 2>/dev/null || true
+        done
+      fi
+      ;;
+  esac
   install -d -o "$user" -g "$user" -m 0755 "$R$home/.config"
   mv "$R$movehome" "$R$gateway"
   chown -R "$user:$user" "$R$gateway"
