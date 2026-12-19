@@ -15,6 +15,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -1056,4 +1057,175 @@ func TestScreencastChangedPictureIsNeverHeld(t *testing.T) {
 	if seq != 3 {
 		t.Errorf("frameSeq %d, want 3: the first picture and the two changes", seq)
 	}
+}
+
+// ── the browser hand-test checklist (D10: Browser checklist over CDP) ──
+
+// checklistDesk is the desk the browser hand-test checklist drives: the
+// tools/e2e-web.cjs steps as one page the suite serves — sign in with the
+// dund's token, open a session, the "/" palette lists commands, a slash
+// command answers and a panel chip runs one, an unknown command is refused
+// locally. It stands in for the built desk the way loginPages and testPages
+// stand in for real sites in these tests: the desk's own behaviour is
+// desk/'s tests. What this check exercises is that the checklist is
+// drivable over CDP by the Chrome the suite launches, with no Playwright.
+const checklistDesk = `<!doctype html>
+<html><head><meta charset="utf-8"><title>dun desk</title></head>
+<body>
+<div id="signin">
+<h1>Sign in</h1>
+<input id="token" placeholder="token">
+<button id="signinBtn">Sign in</button>
+<p id="signinErr"></p>
+</div>
+<div id="desk" style="display:none">
+<p id="session">opening session</p>
+<div id="palette" style="display:none"></div>
+<input id="cmd" placeholder="command">
+<button id="chip">Run</button>
+<p id="answer"></p>
+<p id="refused"></p>
+</div>
+<script>
+var commands = ['/help', '/clear', '/model'];
+var answers = {'/help': 'help: /help, /clear, /model', '/clear': 'cleared', '/model': 'model: stub'};
+function $(id) { return document.getElementById(id); }
+$('signinBtn').onclick = function () {
+  fetch('/login', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'token=' + encodeURIComponent($('token').value)})
+    .then(function (r) {
+      if (r.status !== 204) { $('signinErr').textContent = 'sign-in failed'; return; }
+      $('signin').style.display = 'none';
+      $('desk').style.display = 'block';
+      fetch('/agents').then(function (g) { $('session').textContent = g.ok ? 'session ready' : 'session failed'; });
+    });
+};
+$('cmd').addEventListener('input', function () {
+  var v = $('cmd').value;
+  if (v.charAt(0) === '/') {
+    var m = commands.filter(function (c) { return c.indexOf(v) === 0; });
+    $('palette').style.display = 'block';
+    $('palette').textContent = m.join(' ');
+  } else {
+    $('palette').style.display = 'none';
+    $('palette').textContent = '';
+  }
+});
+function run(v) {
+  v = v.replace(/^\s+|\s+$/g, '');
+  if (answers[v]) { $('answer').textContent = answers[v]; $('refused').textContent = ''; }
+  else if (v.charAt(0) === '/') { $('refused').textContent = 'unknown command: ' + v; $('answer').textContent = ''; }
+  else { $('refused').textContent = ''; $('answer').textContent = ''; }
+  $('cmd').value = '';
+  $('palette').style.display = 'none';
+  $('palette').textContent = '';
+}
+$('cmd').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') { run($('cmd').value); }
+});
+$('chip').onclick = function () { run('/model'); };
+</script>
+</body></html>`
+
+// setField types val into the field sel, the way a person's keystrokes
+// reach it: focus it, set its value through the prototype setter (so a
+// framework's value tracker sees the change), and fire the input event.
+func setField(t *testing.T, w *bwin, sel, val string) {
+	t.Helper()
+	selJSON, _ := json.Marshal(sel)
+	valJSON, _ := json.Marshal(val)
+	script := `((sel, val) => {
+		var el = document.querySelector(sel);
+		if (!el) return 'no field ' + sel;
+		el.focus();
+		var proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+		Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, val);
+		el.dispatchEvent(new Event('input', { bubbles: true }));
+		return 'ok';
+	})(` + string(selJSON) + `, ` + string(valJSON) + `)`
+	out, err := w.eval(context.Background(), script)
+	if err != nil {
+		t.Fatalf("set %s: %v", sel, err)
+	}
+	if got := jsonString(out); got != "ok" {
+		t.Fatalf("set %s: %s", sel, got)
+	}
+}
+
+// clickEl clicks the element sel, by its centre, as the co-browsing tests
+// click.
+func clickEl(t *testing.T, w *bwin, sel string) {
+	t.Helper()
+	ctx := context.Background()
+	p, err := w.locate(ctx, sel, "")
+	if err != nil {
+		t.Fatalf("locate %s: %v", sel, err)
+	}
+	if err := w.click(ctx, p.X, p.Y); err != nil {
+		t.Fatalf("click %s: %v", sel, err)
+	}
+}
+
+// runBrowserChecklist drives the checklist against the scratch dund s over
+// CDP, in the browser the suite launched: every step is a real CDP call
+// (navigate, Runtime.evaluate, Input events), and each wait is on the page,
+// never on a timer.
+func runBrowserChecklist(t *testing.T, s *Server, hs *httptest.Server) {
+	t.Helper()
+	s.Desk = fstest.MapFS{"index.html": {Data: []byte(checklistDesk)}}
+	info := openWin(t, hs.URL, `{}`)
+	w := s.browsers.window(info.ID)
+	ctx := context.Background()
+	if err := w.navigate(ctx, hs.URL+"/"); err != nil {
+		t.Fatal(err)
+	}
+	// Sign in with the dund's seeded token.
+	poll(t, w, `!!document.getElementById('token')`, "true")
+	setField(t, w, "#token", "tok")
+	clickEl(t, w, "#signinBtn")
+	// The session opens: the cookie signs a gated call to the dund.
+	poll(t, w, `document.getElementById('session').textContent`, "session ready")
+	// The "/" palette lists the commands.
+	setField(t, w, "#cmd", "/")
+	poll(t, w, `document.getElementById('palette').textContent`, "/help /clear /model")
+	// A slash command answers.
+	setField(t, w, "#cmd", "/help")
+	if err := w.press(ctx, "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	poll(t, w, `document.getElementById('answer').textContent`, "help: /help, /clear, /model")
+	// A panel chip runs one.
+	clickEl(t, w, "#chip")
+	poll(t, w, `document.getElementById('answer').textContent`, "model: stub")
+	// An unknown command is refused locally.
+	setField(t, w, "#cmd", "/bogus")
+	if err := w.press(ctx, "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	poll(t, w, `document.getElementById('refused').textContent`, "unknown command: /bogus")
+}
+
+// TestBrowserChecklistSkipsNamingBrowserWhenAbsent is the browser
+// hand-test checklist's check (D10, sp_1m9ccm3hj6rnt4zg606psy): the
+// checklist is drivable over CDP by the Chrome the suite launches, with no
+// Playwright — and where there is no browser it skips naming the browser
+// (D10 skip-with-name), so the suite stays green.
+func TestBrowserChecklistSkipsNamingBrowserWhenAbsent(t *testing.T) {
+	// The absence case, wherever the host stands: with no browser to find,
+	// the lookup the checklist skips on reports it, naming a browser. A
+	// config whose engines point at nothing finds none on any host, so this
+	// holds even where a real Chrome sits in /opt.
+	if _, err := FindBrowser(BrowserConfig{Engines: map[string]EngineConfig{
+		"shell":  {Command: "/nonexistent/chrome-headless-shell"},
+		"chrome": {Command: "/nonexistent/chrome"},
+	}}); err == nil {
+		t.Error("a config naming no browser found one; the skip would name none")
+	} else if !strings.Contains(err.Error(), "chrome") {
+		t.Errorf("the skip names %q, want the browser named", err)
+	}
+
+	// The positive case, where the host has a browser: drive the checklist
+	// over CDP against the scratch dund. browserGateway skips, naming the
+	// browser, where there is none.
+	s, hs := browserGateway(t)
+	runBrowserChecklist(t, s, hs)
 }
