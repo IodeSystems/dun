@@ -3,11 +3,14 @@ package acpsys
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/iodesystems/dun/internal/sysorigin"
+	"github.com/iodesystems/dun/internal/webauthn"
 	"github.com/iodesystems/dun/internal/webauthn/webauthntest"
 )
 
@@ -298,6 +301,7 @@ func TestHostPasskeyAndUnlock(t *testing.T) {
 	c := &clock{at}
 	phone, h, _ := logSystem(t, c)
 	dh := phone.dh.PublicKey().Bytes()
+	h.SetDesk("http://127.0.0.1:7477") // the gateway serve gives it: its desk's port
 	label := h.Label()
 	origin := "http://" + label + ".localhost:7477"
 	key := webauthntest.New(label + ".localhost")
@@ -328,9 +332,27 @@ func TestHostPasskeyAndUnlock(t *testing.T) {
 	if _, err := h.Approve(ApproveRequest{Hash: p.Hash, Passkey: ptr(key.Get(p.Challenge, other))}, dh); err == nil {
 		t.Fatal("an assertion from another origin approved")
 	}
+	// From this system's label on another local port: the same rpId, so
+	// the same passkey answers; only the port tells it from the desk.
+	// Refused (docs/desk-integrity.md).
+	elsewhere := "http://" + label + ".localhost:7478"
+	if _, err := h.Approve(ApproveRequest{Hash: p.Hash, Passkey: ptr(key.Get(p.Challenge, elsewhere))}, dh); err == nil {
+		t.Fatal("an assertion from another local port approved")
+	}
 	ap, err := h.Approve(ApproveRequest{Hash: p.Hash, Passkey: ptr(key.Get(p.Challenge, origin))}, dh)
 	if err != nil || ap.Method != ApprovePasskey || h.State().Name != "Work" {
 		t.Fatalf("approve by passkey: %+v %v", ap, err)
+	}
+	// Recorded: approved at the host's own desk, by its origin.
+	hist, err := h.History(dh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := hist[len(hist)-1]; last.Hash == nil || !bytes.Equal(last.Hash, p.Hash) || last.From != FromOwn || last.Origin != origin {
+		t.Fatalf("the passkey approval's record: %+v", last)
+	}
+	if joined, set := hist[1], hist[2]; joined.From != FromShell || set.Method != ApproveTOTP || set.From != FromUnknown || set.Origin != "" {
+		t.Fatalf("the code at pairing, and a TOTP approval: %+v %+v", joined, set)
 	}
 	// Unlock: locked first; the passkey unlocks and releases the wrap.
 	change(t, c, h, phone, DraftRequest{Op: OpSet, Subject: SettingLockEnforce, Value: []byte("1")})
@@ -359,6 +381,10 @@ func TestHostPasskeyAndUnlock(t *testing.T) {
 	}
 	g, _ := h2.GossipOut([][]byte{}, 0)
 	_, _ = h.GossipIn(g)
+	hist, _ = h.History(dh)
+	if last := hist[len(hist)-1]; !bytes.Equal(last.Hash, add.Hash()) || last.From != FromShell {
+		t.Fatalf("a host's own addition, approved by the code at its shell: %+v", last)
+	}
 	if _, err := h2.Unlock(dh, UnlockRequest{Ticket: &u.Ticket}); err != nil {
 		t.Fatalf("a ticket at h2: %v", err)
 	}
@@ -424,5 +450,22 @@ func TestApproveAddHostGivesTheSecret(t *testing.T) {
 	p, _ = h1.Propose(ch, dh)
 	if a, err := h1.Approve(ApproveRequest{Hash: p.Hash, TOTP: c.code()}, dh); err != nil || a.TOTPSecret != nil {
 		t.Fatalf("a setting: %+v %v", a, err)
+	}
+}
+
+// ProofOrigin reads the page origin out of both proofs a passkey approval
+// keeps: the log's own assertion, and a split-key ceremony's (the
+// browser's PublicKeyCredential JSON, base64url clientDataJSON).
+func TestProofOrigin(t *testing.T) {
+	cd := []byte(`{"type":"webauthn.get","challenge":"x","origin":"https://abc.app.example"}`)
+	own, _ := json.Marshal(webauthn.Assertion{ClientDataJSON: cd})
+	kp, _ := json.Marshal(map[string]any{"keypart": "c1", "assertion": map[string]any{"response": map[string]string{"clientDataJSON": base64.RawURLEncoding.EncodeToString(cd)}}})
+	for _, p := range [][]byte{own, kp} {
+		if got := ProofOrigin(p); got != "https://abc.app.example" {
+			t.Errorf("ProofOrigin(%s) = %q", p, got)
+		}
+	}
+	if ProofOrigin([]byte(`{"step":12}`)) != "" || ProofOrigin(nil) != "" {
+		t.Fatal("a TOTP proof names no origin")
 	}
 }

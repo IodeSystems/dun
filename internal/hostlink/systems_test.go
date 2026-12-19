@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -207,6 +208,43 @@ func TestDirectPathRefusesAnotherSystemsOrigin(t *testing.T) {
 		}
 		if !c.ok && (resp == nil || resp.StatusCode != http.StatusForbidden) {
 			t.Fatalf("%s: not refused", c.origin)
+		}
+	}
+}
+
+// A passkey ceremony's origin on this machine is checked port and all
+// (docs/desk-integrity.md): the host's own desk, on its gateway's port,
+// passes; the same label on another local port, which the same passkey
+// would answer (an rpId has no port), is refused. The app's hosts still
+// pass, and the link tells the host where its own desk is.
+func TestPasskeyOriginChecksThePort(t *testing.T) {
+	w := setup(t)
+	gw, err := url.Parse(w.link.Gateway)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.host.Desk() != w.link.Gateway {
+		t.Fatalf("the host's desk: %q", w.host.Desk())
+	}
+	port, _ := strconv.Atoi(gw.Port())
+	other := port + 1
+	for strings.HasSuffix(w.link.Relay, ":"+strconv.Itoa(other)) { // the loopback relay's port passes too
+		other++
+	}
+	label := w.host.Label()
+	check := w.host.OriginCheck()
+	for _, c := range []struct {
+		origin string
+		ok     bool
+	}{
+		{"http://" + label + ".localhost:" + gw.Port(), true},
+		{"http://" + label + ".localhost:" + strconv.Itoa(other), false},
+		{"http://" + label + ".localhost", false},
+		{"https://" + label + ".desk.example.test", true}, // serve --origin's host
+		{"https://" + label + ".evil.example", false},
+	} {
+		if _, err := check(c.origin); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.origin, err)
 		}
 	}
 }

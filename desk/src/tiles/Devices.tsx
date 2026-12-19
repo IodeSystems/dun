@@ -14,7 +14,7 @@ import { Approve } from "../relay/Approve";
 import { b64 } from "../relay/bytes";
 import { changeHash, settingText, textValue, type Ask, type Change, type LogCopy } from "../relay/log";
 import { makePasskey, passkeysHere, passkeyWords } from "../relay/passkey";
-import { CANARY, type HistoryItem, type MemberView } from "../relay/syscalls";
+import { approvedHow, CANARY, type HistoryItem, type MemberView } from "../relay/syscalls";
 import { scanOrigin } from "../relay/isolation";
 import { KNOWN_KEY, known, labelOf } from "../shell/systems";
 import { systemColour } from "../shell/origin";
@@ -394,7 +394,7 @@ function History({ log, again }: { log: LogCopy | null; again: () => void }) {
             <div className="dvHLine">
               <span className="hwT">{i.summary}</span>
               <span className="hwFaint">
-                {i.by_name || "a device"} · {i.method ? `approved by ${i.method === "totp" ? "the code" : "passkey"}` : "the start"} · {when(i.at)}
+                {i.by_name || "a device"} · {approvedHow(i)} · {when(i.at)}
               </span>
             </div>
             {i.fate.status !== "applied" && (

@@ -994,6 +994,40 @@ func TestDeskAppFiles(t *testing.T) {
 	}
 }
 
+// The gateway never serves a Related Origin Requests list
+// (/.well-known/webauthn): one would let another origin use its desk's
+// rpId (docs/desk-integrity.md). Not even from a --desk directory that
+// holds one, and not as the desk's page by fallback.
+func TestDeskServesNoWebAuthnOriginList(t *testing.T) {
+	s, hs := newTestServer(t)
+	s.Desk = fstest.MapFS{
+		"index.html":               {Data: []byte("<desk>")},
+		".well-known/webauthn":     {Data: []byte(`{"origins":["https://evil.example"]}`)},
+		".well-known/security.txt": {Data: []byte("Contact: x")},
+	}
+	for _, c := range []struct {
+		path string
+		code int
+	}{
+		{"/.well-known/webauthn", 404},
+		{"/.well-known/./webauthn", 404},
+		{"/.well-known/x/../webauthn", 404},
+		{"/.well-known/other", 404}, // not the desk's page
+		{"/.well-known/", 404},
+		{"/.well-known/security.txt", 200}, // a file there is still served
+	} {
+		r, err := http.Get(hs.URL + c.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if r.StatusCode != c.code || strings.Contains(string(b), "origins") {
+			t.Fatalf("%s: %d %q", c.path, r.StatusCode, b)
+		}
+	}
+}
+
 func TestLoginDesksAndFiles(t *testing.T) {
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()

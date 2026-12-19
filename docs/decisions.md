@@ -11130,3 +11130,53 @@ Carl: "The root signing key should be my trust key - that's the safest thing I o
 - **This replaces docs/desk-integrity.md's pin per channel.** Clients pin one root. A leaked dev key reaches dev users only until its certificate expires, or until the root signs a revocation, with no client release.
 - **The rule from before holds:** an rc or release client never accepts a dev certificate.
 - **Rotating the root** is `key_next`, signed by the current root.
+
+## A passkey's loopback origin is checked port and all (2026-12-18)
+
+aw4 i_1ma6aczrf734jadq429qay, from the desk-integrity spike
+(docs/desk-integrity.md, "The anchor that exists today"). An rpId
+carries no port, so a page on `<label>.localhost` at any other local
+port gets the system's passkey to answer, and only the port in
+`clientDataJSON.origin` tells it from the host's own desk.
+`sysorigin.WebOrigin` accepted any port there.
+
+- **A loopback origin passes only on a port this system is served on
+  here:** the gateway's (`dun-acp serve` gives it to the host,
+  `Host.SetDesk`, and the link has it as `Gateway`), and a relay, public
+  URL or `--origin` on this machine (`sysorigin.LocalBase`:
+  `localhost:<port>`). The app's hosts (`https://<label>.<base>`) are
+  unchanged: their port is the operator's.
+- **Every ceremony goes through it:** the log's approvals and unlocks,
+  passkey registration, and the split key's ceremonies (trustkp's
+  RP.Check is the host's OriginCheck). A host with no gateway URL
+  accepts no loopback origin. The direct path's page check is a
+  transport's and still takes any port for its label; the approval on
+  it is checked here.
+- **The gateway serves no `/.well-known/webauthn`**, not even from a
+  `--desk` directory that holds one: such a list would let another
+  origin use the desk's rpId. No other `/.well-known/` name falls back
+  to the desk's page.
+
+## Approvals record where they came from; nothing enforces it (Carl 2026-12-18)
+
+Carl 2026-12-18 agreed to record-only origin data: increment 1 of
+docs/desk-integrity.md's recommendation, before any enforcement.
+
+- **The approving host classes each approval** (`Approval.From`,
+  internal/acpsys/origin.go): `own` (a passkey at this host's own desk,
+  `<label>.localhost:<its gateway's port>`, scheme and port exact),
+  `hosted` (a passkey at any other origin the check let through: a
+  hosted desk, a relay apex, an `--origin`), `shell` (the code typed at
+  `dun-acp pair`), `unknown` (a TOTP code: the host cannot tell which
+  page it was typed into). Only the host that verified knows its own
+  port, so it records the class; the origin itself is read again from
+  the kept assertion (`ProofOrigin`, both the log's and the split key's
+  proof) when History is asked.
+- **Outside the approval's signature, omitempty.** Older hosts decode
+  the entry without it and gossip it on without it; the approval still
+  verifies, and copies with and without it unite (TestApprovalFromIsUnsigned).
+  Rollback is dropping the field. Since nothing signs it, it is a record
+  between hosts, not evidence; a checkpoint's archive does not keep it.
+- **The System dialog's History says it**, in the muted line it had:
+  "approved by passkey from app.dun", "… at a host's own desk", "… at a
+  host's shell"; nothing for unknown.

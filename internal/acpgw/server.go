@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -767,6 +768,16 @@ func (s *Server) serveDesk(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, "/")
 	if p == "" {
 		p = "index.html"
+	}
+	// Never a Related Origin Requests list (/.well-known/webauthn), which
+	// would let another origin use this desk's rpId, whatever --desk holds
+	// (docs/desk-integrity.md); and no other well-known name falls back to
+	// the desk's page.
+	if c := path.Clean("/" + p); c == "/.well-known" || strings.HasPrefix(c, "/.well-known/") {
+		if fi, err := fs.Stat(s.Desk, p); c == "/.well-known/webauthn" || err != nil || fi.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
 	}
 	if fi, err := fs.Stat(s.Desk, p); err != nil || fi.IsDir() {
 		p = "index.html"
