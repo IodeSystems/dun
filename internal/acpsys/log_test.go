@@ -3,6 +3,7 @@ package acpsys
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	mrand "math/rand/v2"
 	"reflect"
@@ -751,5 +752,49 @@ func TestCheckpointFromList(t *testing.T) {
 	}
 	if l.State().Name != "Home" {
 		t.Fatalf("name %q after a change on the converted list", l.State().Name)
+	}
+}
+
+// An approval's From is a record outside its signature: a host that does
+// not know the field (an older release decodes the entry without it, and
+// gossips it on without it) keeps a valid approval, and two copies of the
+// entry, with and without it, unite as one (rollback is dropping the
+// field).
+func TestApprovalFromIsUnsigned(t *testing.T) {
+	d, h := newDevice(t), newDevice(t)
+	id := make([]byte, 16)
+	_, _ = rand.Read(id)
+	create := Change{System: id, Op: OpCreate, Kind: KindDevice, Key: d.pub(), DH: d.dh.PublicKey().Bytes(), Name: "d", SysName: "S", At: 1}
+	create.Sign(d.sign)
+	l, err := NewLog(create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := l.Prepare(addOf(h, KindHost, "h"))
+	add.Sign(d.sign)
+	add.ApproveFrom(h.sign, ApproveTOTP, []byte(`{"step":1}`), FromShell)
+	if add.Approvals[0].From != FromShell || !add.Approvals[0].verifies(add.Hash()) {
+		t.Fatalf("the approval: %+v", add.Approvals[0])
+	}
+	b, _ := json.Marshal(add)
+	if !bytes.Contains(b, []byte(`"from":"shell"`)) {
+		t.Fatalf("not kept: %s", b)
+	}
+	// An old host's copy: the field gone.
+	var old map[string]any
+	_ = json.Unmarshal(b, &old)
+	for _, a := range old["approvals"].([]any) {
+		delete(a.(map[string]any), "from")
+	}
+	ob, _ := json.Marshal(old)
+	var back Change
+	if err := json.Unmarshal(ob, &back); err != nil || back.Approvals[0].From != "" || !back.Approvals[0].verifies(back.Hash()) {
+		t.Fatalf("without From: %+v %v", back.Approvals, err)
+	}
+	if err := l.Add(back); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Add(add); err != nil || len(l.entries[string(add.Hash())].Approvals) != 1 {
+		t.Fatalf("the two copies: %v", err)
 	}
 }

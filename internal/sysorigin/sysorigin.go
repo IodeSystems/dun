@@ -183,9 +183,15 @@ func Guard(own func() string, apexes Apexes, next http.Handler) http.Handler {
 // for the system labelled own and returns its relying party id: the
 // origin's hostname, whole (never a registrable suffix, which would let
 // one system's passkey serve another's origin). The origin is
-// `<own>.localhost[:port]` (http or https), or `https://<own>.<base>`
-// with base one of bases (the app's hosts: the relay's, its public URL's,
-// serve --origin's).
+// `<own>.localhost:<port>` (http or https) with "localhost:<port>" one of
+// bases (LocalBase: the host's own desk, a loopback relay or --origin), or
+// `https://<own>.<base>` with base one of bases (the app's hosts: the
+// relay's, its public URL's, serve --origin's).
+//
+// The port is checked on loopback because an rpId carries none: a page on
+// another local port gets the same passkey to answer, and only the port in
+// clientDataJSON.origin tells it from the host's desk
+// (docs/desk-integrity.md).
 func WebOrigin(origin, own string, bases []string) (string, error) {
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" || (u.Path != "" && u.Path != "/") {
@@ -196,12 +202,57 @@ func WebOrigin(origin, own string, bases []string) (string, error) {
 		return "", ErrOtherOrigin
 	}
 	switch {
-	case base == "localhost" && (u.Scheme == "http" || u.Scheme == "https"):
+	case base == LocalApex && (u.Scheme == "http" || u.Scheme == "https"):
+		if !contains(bases, LocalApex+":"+port(u)) {
+			return "", fmt.Errorf("origin %q: not a port this system's desk is served on here", origin)
+		}
 	case u.Scheme == "https" && contains(bases, base):
 	default:
-		return "", fmt.Errorf("origin %q: not this system's app (%s.localhost, or https://%s.<app host>)", origin, own, own)
+		return "", fmt.Errorf("origin %q: not this system's app (%s.localhost:<the desk's port>, or https://%s.<app host>)", origin, own, own)
 	}
 	return hostname(u.Host), nil
+}
+
+// port is u's port, or its scheme's default.
+func port(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch u.Scheme {
+	case "https", "wss":
+		return "443"
+	}
+	return "80"
+}
+
+// LocalBase is the base a URL on this machine (localhost, a name under
+// it, a loopback address) serves systems' origins under, with its port:
+// http://127.0.0.1:7477 serves <label>.localhost:7477, so it is
+// "localhost:7477". "" for any other URL.
+func LocalBase(u string) string {
+	p, err := url.Parse(strings.TrimSpace(u))
+	if err != nil || p.Host == "" {
+		return ""
+	}
+	h := hostname(p.Host)
+	ip := net.ParseIP(h)
+	if h != LocalApex && !strings.HasSuffix(h, "."+LocalApex) && (ip == nil || !ip.IsLoopback()) && (ip == nil || !ip.IsUnspecified()) {
+		return ""
+	}
+	return LocalApex + ":" + port(p)
+}
+
+// OwnDesk says origin is exactly the desk a gateway at desk (its base URL,
+// e.g. http://127.0.0.1:7477) serves for the system labelled own:
+// `<own>.localhost:<desk's port>`, scheme and port included.
+func OwnDesk(origin, own, desk string) bool {
+	u, err := url.Parse(origin)
+	d, derr := url.Parse(strings.TrimSpace(desk))
+	if err != nil || derr != nil || own == "" || u.Host == "" || LocalBase(desk) == "" {
+		return false
+	}
+	l, base, ok := Split(u.Host)
+	return ok && l == own && base == LocalApex && strings.EqualFold(u.Scheme, d.Scheme) && port(u) == port(d) && (u.Path == "" || u.Path == "/")
 }
 
 // Base is the host a URL names, lowercased, without its port: what

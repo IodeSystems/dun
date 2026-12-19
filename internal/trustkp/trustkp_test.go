@@ -104,6 +104,7 @@ func newFixture(t *testing.T, opts ...func(*fixture)) *fixture {
 	if _, err := h.JoinLog(l.Copy(), f.secret, f.code(), ""); err != nil {
 		t.Fatal(err)
 	}
+	h.SetDesk("http://127.0.0.1:7477") // serve's: the desk's port
 	label := h.Label()
 	f.origin = "http://" + label + ".localhost:7477"
 	f.auth = keyparttest.New(label+".localhost", f.origin)
@@ -218,6 +219,15 @@ func TestOneTapApprovesTheChangeAndSignsTheGrant(t *testing.T) {
 	}
 	if !ed25519.Verify(ed25519.PublicKey(pub.Group), append([]byte(trust.DomainGrant), canon...), done.Signature) {
 		t.Fatal("the signature does not verify by the split key")
+	}
+	// The tap's record: made at the host's own desk (its origin, read out
+	// of the ceremony's assertion).
+	sys, err := f.h.History(f.dh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := sys[len(sys)-1]; last.Method != acpsys.ApprovePasskey || last.From != acpsys.FromOwn || last.Origin != f.origin {
+		t.Fatalf("the tap's record: %+v", last)
 	}
 	if !hosttrust.ApprovedIn(f.h.LogCopy(), subject, "r1", hex.EncodeToString(sum[:]), f.sign.Public().(ed25519.PublicKey)) {
 		t.Fatal("the log has no approval of the run")

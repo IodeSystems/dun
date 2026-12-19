@@ -82,6 +82,12 @@ type Approval struct {
 	Proof  []byte `json:"proof,omitempty"` // the WebAuthn assertion; empty for TOTP
 	Host   []byte `json:"host"`            // the verifying host's Ed25519 key
 	Sig    []byte `json:"sig"`
+	// From is where the approval came from, as the verifying host classed
+	// it (FromOwn, FromHosted, FromShell, FromUnknown; origin.go). A
+	// record only: nothing enforces it, the signature does not cover it,
+	// and a host that does not know it drops it (docs/decisions.md
+	// "Approvals record where they came from").
+	From string `json:"from,omitempty"`
 }
 
 // enc is the fixed, length-prefixed encoding signatures cover: each field
@@ -177,6 +183,16 @@ func (c *Change) Approve(host ed25519.PrivateKey, method string, proof []byte) {
 		Host:   append([]byte(nil), pub...),
 		Sig:    ed25519.Sign(host, approvalBytes(c.Hash(), method, proof)),
 	})
+}
+
+// ApproveFrom is Approve, the approval recording where it came from
+// (Approval.From).
+func (c *Change) ApproveFrom(host ed25519.PrivateKey, method string, proof []byte, from string) {
+	n := len(c.Approvals)
+	c.Approve(host, method, proof)
+	if len(c.Approvals) > n {
+		c.Approvals[n].From = from
+	}
 }
 
 func (a *Approval) verifies(hash []byte) bool {

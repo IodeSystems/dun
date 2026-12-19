@@ -78,12 +78,21 @@ func TestGuard(t *testing.T) {
 }
 
 func TestWebOrigin(t *testing.T) {
-	bases := []string{"app.example.org"}
+	bases := []string{"app.example.org", LocalBase("http://127.0.0.1:7477"), LocalBase("http://localhost:5173")}
 	for _, c := range []struct {
 		origin, rp string
 		ok         bool
 	}{
-		{"http://" + la + ".localhost:7477", la + ".localhost", true},
+		{"http://" + la + ".localhost:7477", la + ".localhost", true},  // the host's own desk
+		{"https://" + la + ".localhost:7477", la + ".localhost", true}, // the same port, behind TLS
+		{"http://" + la + ".localhost:5173", la + ".localhost", true},  // an --origin on this machine
+		// The same rpId on another local port: the passkey answers it, so
+		// only the port refuses it (docs/desk-integrity.md).
+		{"http://" + la + ".localhost:7478", "", false},
+		{"http://" + la + ".localhost", "", false}, // port 80
+		{"http://" + lb + ".localhost:7477", "", false},
+		{"https://" + la + ".localhost", "", false}, // "localhost" is no app host here, whatever bases hold
+		{"https://" + la + ".app.example.org", la + ".app.example.org", true},
 		{"https://" + la + ".app.example.org", la + ".app.example.org", true},
 		{"http://" + la + ".app.example.org", "", false}, // not a secure context
 		{"https://" + lb + ".app.example.org", "", false},
@@ -98,6 +107,49 @@ func TestWebOrigin(t *testing.T) {
 	}
 	if Base("https://App.Example.org:443/x") != "app.example.org" {
 		t.Fatal("Base")
+	}
+	// With no local base, no loopback origin at all.
+	if _, err := WebOrigin("http://"+la+".localhost:7477", la, []string{"localhost", "app.example.org"}); err == nil {
+		t.Fatal("a loopback origin with no port to match")
+	}
+}
+
+func TestLocalBase(t *testing.T) {
+	for u, want := range map[string]string{
+		"http://127.0.0.1:7477":     "localhost:7477",
+		"http://[::1]:7477":         "localhost:7477",
+		"http://localhost:5173/x":   "localhost:5173",
+		"ws://localhost":            "localhost:80",
+		"https://desk.localhost":    "localhost:443",
+		"http://0.0.0.0:7477":       "localhost:7477",
+		"https://app.example.org":   "",
+		"http://192.168.1.160:7477": "",
+		"":                          "",
+	} {
+		if got := LocalBase(u); got != want {
+			t.Errorf("LocalBase(%q) = %q, want %q", u, got, want)
+		}
+	}
+}
+
+func TestOwnDesk(t *testing.T) {
+	desk := "http://127.0.0.1:7477"
+	for o, want := range map[string]bool{
+		"http://" + la + ".localhost:7477":   true,
+		"http://" + la + ".localhost:7477/":  true,
+		"http://" + la + ".localhost:7478":   false, // another local port
+		"https://" + la + ".localhost:7477":  false, // another scheme: another origin
+		"http://" + lb + ".localhost:7477":   false,
+		"https://" + la + ".app.example.org": false,
+		"http://" + la + ".localhost":        false,
+		"http://" + la + ".localhost:7477/x": false,
+	} {
+		if got := OwnDesk(o, la, desk); got != want {
+			t.Errorf("OwnDesk(%q) = %v", o, got)
+		}
+	}
+	if OwnDesk("http://"+la+".localhost:7477", la, "") || OwnDesk("http://"+la+".localhost:7477", "", desk) {
+		t.Fatal("no desk, or no system: nothing is its own desk")
 	}
 }
 

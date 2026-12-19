@@ -88,7 +88,36 @@ export interface HistoryItem {
   by_name?: string;
   at: number;
   method: string;
+  /** Where the approval came from, as the approving host classed it
+   * (acpsys.FromOwn…): a record, enforced nowhere. */
+  from?: "own" | "hosted" | "shell" | "unknown" | string;
+  /** The page origin a passkey approval was made at. */
+  origin?: string;
   fate: Fate;
+}
+
+/** How a History row was approved, in words: "approved by passkey from
+ * app.dun". The origin's first label is the system's, so only the app's
+ * host after it is said. "the start" for the create. */
+export function approvedHow(i: Pick<HistoryItem, "method" | "from" | "origin">): string {
+  if (!i.method) return "the start";
+  const how = `approved by ${i.method === "totp" ? "the code" : "passkey"}`;
+  switch (i.from) {
+    case "own":
+      return `${how} at a host's own desk`;
+    case "shell":
+      return `${how} at a host's shell`;
+    case "hosted": {
+      let host = "";
+      try {
+        host = new URL(i.origin ?? "").hostname.split(".").slice(1).join(".");
+      } catch {
+        // no origin: say only that it was hosted
+      }
+      return `${how} from ${host || "a hosted desk"}`;
+    }
+  }
+  return how;
 }
 
 /** A WebAuthn assertion as the host reads it (webauthn.Assertion). */

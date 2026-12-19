@@ -64,7 +64,7 @@ func (h *Host) ApproveVerified(hash, device []byte, method string, proof []byte,
 	}
 	delete(h.props, string(hash))
 	c := p.c.clone()
-	c.Approve(h.Keys.Sign, method, proof)
+	c.ApproveFrom(h.Keys.Sign, method, proof, h.fromLocked(method, proof))
 	if err := h.lg.Add(*c); err != nil {
 		return nil, err
 	}

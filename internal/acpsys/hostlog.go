@@ -434,7 +434,8 @@ func (h *Host) originCheckLocked() webauthn.OriginCheck {
 		wo := h.WebOrigin
 		return func(o string) (string, error) { return wo(o, label) }
 	}
-	return func(o string) (string, error) { return sysorigin.WebOrigin(o, label, nil) }
+	bases := []string{sysorigin.LocalBase(h.desk)}
+	return func(o string) (string, error) { return sysorigin.WebOrigin(o, label, bases) }
 }
 
 // deviceLocked is the device whose tunnel key is dh.
@@ -686,7 +687,7 @@ func (h *Host) Approve(req ApproveRequest, deviceDH []byte) (*Approved, error) {
 	}
 	delete(h.props, string(req.Hash))
 	c := p.c.clone()
-	c.Approve(h.Keys.Sign, method, proof)
+	c.ApproveFrom(h.Keys.Sign, method, proof, h.fromLocked(method, proof))
 	if err := h.lg.Add(*c); err != nil {
 		return nil, err
 	}
@@ -1345,7 +1346,7 @@ func (h *Host) JoinLog(log LogCopy, secret []byte, code, relay string) (LogCopy,
 		return LogCopy{}, err
 	}
 	proof, _ := json.Marshal(totpProof{Step: step})
-	add.Approve(h.Keys.Sign, ApproveTOTP, proof)
+	add.ApproveFrom(h.Keys.Sign, ApproveTOTP, proof, FromShell) // the code typed at dun-acp pair
 	if err := l.Add(*add); err != nil {
 		return LogCopy{}, err
 	}

@@ -138,8 +138,8 @@ type Host struct {
 
 	// WebOrigin checks a passkey ceremony's origin for the system labelled
 	// label and returns its relying party id: the host's link sets it
-	// (sysorigin.WebOrigin with the app's hosts). nil: only
-	// <label>.localhost.
+	// (sysorigin.WebOrigin with the app's hosts). nil: only the host's own
+	// desk, <label>.localhost:<its port> (SetDesk).
 	WebOrigin func(origin, label string) (string, error)
 	// UnlockTTL is how long an unlock lasts (DefaultUnlockTTL); the desk
 	// locks sooner, on idle or close.
@@ -164,6 +164,24 @@ type Host struct {
 	unlocked  map[string]int64      // device key → unlocked until (unix ms)
 	fails     []time.Time           // wrong codes and passkeys, recent
 	seenSaved time.Time
+	desk      string // the gateway's base URL, whose port serves this host's own desk (SetDesk)
+}
+
+// SetDesk says where this host's gateway listens (its base URL, e.g.
+// http://127.0.0.1:7477): its own desk is <label>.localhost on that port,
+// the one loopback origin a passkey ceremony is checked against with no
+// link, and the one an approval's origin class calls "own".
+func (h *Host) SetDesk(gateway string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.desk = gateway
+}
+
+// Desk is SetDesk's URL ("" when unset).
+func (h *Host) Desk() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.desk
 }
 
 // fileStamp is a file's size and modification time.

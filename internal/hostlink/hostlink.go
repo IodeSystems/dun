@@ -116,6 +116,9 @@ func (l *Link) Run(ctx context.Context) error {
 		l.keepLog(fmt.Sprintf(f, a...))
 		logf(f, a...)
 	}
+	if l.Host.Desk() == "" && l.Gateway != "" {
+		l.Host.SetDesk(l.Gateway) // its own desk's port: the origin class "own"
+	}
 	l.Host.WebOrigin = l.webOrigin
 	l.kick = make(chan struct{}, 1)
 	kp, err := tunnel.KeypairFromPrivate(l.Host.Keys.DH.Bytes())

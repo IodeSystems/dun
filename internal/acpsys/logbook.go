@@ -315,7 +315,13 @@ type HistoryItem struct {
 	By      []byte `json:"by"`     // the signing device
 	At      int64  `json:"at"`     // unix ms, the signer's clock
 	Method  string `json:"method"` // how it was approved; "" for the create
-	Fate    Fate   `json:"fate"`
+	// From is where the approval came from (Approval.From; "" when the
+	// approving host did not say, or a checkpoint covers the change), and
+	// Origin the page origin a passkey approval was made at, when its
+	// proof names one.
+	From   string `json:"from,omitempty"`
+	Origin string `json:"origin,omitempty"`
+	Fate   Fate   `json:"fate"`
 }
 
 func method(c *Change) string {
@@ -323,6 +329,17 @@ func method(c *Change) string {
 		return ""
 	}
 	return c.Approvals[0].Method
+}
+
+func from(c *Change) (class, origin string) {
+	if len(c.Approvals) == 0 {
+		return "", ""
+	}
+	a := c.Approvals[0]
+	if a.Method == ApprovePasskey {
+		origin = ProofOrigin(a.Proof)
+	}
+	return a.From, origin
 }
 
 // History is every change the log knows of, the checkpoints' archive
@@ -341,7 +358,8 @@ func (l *Log) History() []HistoryItem {
 		if c.Op == OpAck {
 			continue
 		}
-		out = append(out, HistoryItem{Hash: f.hash[i], Op: c.Op, Summary: c.Summary(), By: c.By, At: c.At, Method: method(c), Fate: f.fate(i)})
+		cls, o := from(c)
+		out = append(out, HistoryItem{Hash: f.hash[i], Op: c.Op, Summary: c.Summary(), By: c.By, At: c.At, Method: method(c), From: cls, Origin: o, Fate: f.fate(i)})
 	}
 	return out
 }

@@ -351,6 +351,9 @@ func serve(dir string, args []string) error {
 	if err != nil {
 		return err
 	}
+	// The desk this gateway serves is <label>.localhost on its port: the
+	// loopback origin a passkey approval is checked against, port and all.
+	sysHost.SetDesk(selfURL(ln.Addr()))
 	srv := &http.Server{Handler: sysorigin.Guard(sysHost.Label, sysorigin.Apexes(apexes).With(), s), ReadHeaderTimeout: 10 * time.Second}
 	nAgents := s.AgentCount()
 	log.Printf("%s: gateway %s at http://%s, %d agents (%d from %s), %d other hosts; token: dun-acp token", versionLine(), s.Name, ln.Addr(), nAgents, len(cfg.Agents), cfgPath, len(hs))

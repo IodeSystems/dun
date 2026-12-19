@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/iodesystems/dun/internal/acpsys"
@@ -271,19 +272,30 @@ func (l *Link) plant() (string, error) {
 
 // bases are the app's hosts a system's origin may hang off
 // (<label>.<base>): the relay's, the public URL it reports, serve
-// --origin's.
+// --origin's; and, for the ones on this machine, the port with it
+// (sysorigin.LocalBase), the gateway's own first: on loopback a passkey
+// ceremony's origin is checked port and all.
 func (l *Link) bases() []string {
-	out := []string{sysorigin.Base(l.Relay)}
+	// Not l.Host.Desk(): bases runs under the host's lock (its WebOrigin);
+	// serve gives the link the same URL as Gateway.
+	urls := []string{l.Gateway, l.Relay}
 	if d := l.directPath(); d != nil {
 		d.mu.Lock()
-		out = append(out, sysorigin.Base(d.public))
+		urls = append(urls, d.public)
 		d.mu.Unlock()
 	}
 	l.mu.Lock()
-	out = append(out, sysorigin.Base(l.public))
+	urls = append(urls, l.public)
 	l.mu.Unlock()
-	for _, o := range l.Origins {
-		out = append(out, sysorigin.Base(o))
+	urls = append(urls, l.Origins...)
+	var out []string
+	for i, u := range urls {
+		if i >= 1 { // the gateway is no app host, only a port
+			out = append(out, sysorigin.Base(u))
+		}
+		if b := sysorigin.LocalBase(u); b != "" {
+			out = append(out, b)
+		}
 	}
 	return out
 }
@@ -299,7 +311,7 @@ func (l *Link) rpHint() []string {
 	label := l.Host.Label()
 	out := []string{label + ".localhost"}
 	for _, b := range l.bases() {
-		if b != "" && b != "localhost" {
+		if b != "" && b != "localhost" && !strings.HasPrefix(b, "localhost:") {
 			out = append(out, label+"."+b)
 		}
 	}
