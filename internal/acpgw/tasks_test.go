@@ -74,10 +74,11 @@ func logHas(s *Server, sid, text string) bool {
 	return false
 }
 
-// The built-in server: offered to an agent that is not dun, with the
-// task instructions, the plan and task tools from the packages, the
-// session's own plan kept in the gateway's home and rendered; switched
-// off by a scope entry, never defined by one; and not offered to dun.
+// The built-in server: offered to an agent that is not dun, with the task
+// instructions and the proposals' two tools and nothing else (no plan tool,
+// no task tool), the session's own plan kept in the gateway's home and
+// rendered; switched off by a scope entry, never defined by one; and not
+// offered to dun.
 func TestSysServer_OfferedWithPlanTools(t *testing.T) {
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
@@ -102,8 +103,16 @@ func TestSysServer_OfferedWithPlanTools(t *testing.T) {
 	if json.Unmarshal(body, &init) != nil || !strings.Contains(init.Result.Instructions, path) || !strings.Contains(init.Result.Instructions, "contents block") {
 		t.Fatalf("instructions: %s", body)
 	}
-	if _, body, _ = mcpCall(url, auth, "tools/list", nil); !strings.Contains(string(body), `"name":"propose"`) || !strings.Contains(string(body), `"name":"proposal_status"`) {
-		t.Fatalf("tools: %s", body)
+	// The plan is a file, so the server carries no plan tool and no task
+	// tool: its tools/list is the proposals' two and nothing beyond them.
+	names := toolNames(t, url, auth)
+	if len(names) != 2 || !contains(names, "propose") || !contains(names, "proposal_status") {
+		t.Fatalf("the server's tools are not the proposals' two: %v", names)
+	}
+	// A call of a tool it does not carry is refused, and the refusal says
+	// what the server is for.
+	if text, isErr := callStruct(t, url, auth, "plan_show", nil); !isErr || !strings.Contains(text, "propose") || !strings.Contains(text, "proposal_status") {
+		t.Fatalf("plan_show: %v %s", isErr, text)
 	}
 	// The plan is the file: a save applies, and its done-when check runs
 	// in the session's folder.

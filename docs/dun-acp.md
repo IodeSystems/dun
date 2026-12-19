@@ -5459,12 +5459,18 @@ their second host.
   each line there. The secret is the browser's and the messaging server's,
   made per session and bound at the session's answer; the gateway's token
   does not open the server.
-- **No tools** (Carl, 2026-12-17: "plan read and write are also bad. It
-  should be a watched file."). The ten plan tools and the task tools are
-  gone (and tasks with them): the plan is `plan.md` in the session's directory,
-  `~/.dun/acp/<agent>-<session>/` (docs/sessions.md "The session
-  directory"), which the agent edits with its own tools and the gateway
-  watches. `tools/list` is empty; `tools/call` says where the file is.
+- **No plan tool and no task tool** (Carl, 2026-12-17: "plan read and write
+  are also bad. It should be a watched file."). The ten plan tools and the
+  task tools are gone (and tasks with them): the plan is `plan.md` in the
+  session's directory, `~/.dun/acp/<agent>-<session>/` (docs/sessions.md "The
+  session directory"), which the agent edits with its own tools and the
+  gateway watches.
+- **What it carries: the proposals' two** ("Outbox and proposals" above,
+  "The tools"; `internal/acpgw/sysmcp.go` `sysTools`): `propose`, an
+  artifact for the person to approve, and `proposal_status`, the gateway's
+  record of the person's answer. `tools/list` is those two and nothing
+  beyond them; a `tools/call` of any other name is refused, and the refusal
+  says the plan is a file the agent edits with its own tools.
 - **Beside it, the structure server**: `structure`, at
   `/sys/structure/mcp`, the same per-session secret and transport
   (`internal/acpgw/sysstructure.go`). It mounts dun's own
