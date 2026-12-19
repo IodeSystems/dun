@@ -178,7 +178,7 @@ func (c *Checker) fetch(ctx context.Context) (*Manifest, error) {
 	if f == nil {
 		f = &Fetcher{}
 	}
-	switch c.Channel {
+	switch CanonicalChannel(c.Channel) {
 	case ChannelUnstable:
 		return c.fetchUnstable(ctx, f)
 	case ChannelBeta:

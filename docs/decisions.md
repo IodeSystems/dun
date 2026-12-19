@@ -11057,6 +11057,18 @@ Carl:
 
 **Order, keeping a working system at every step:**
 1. Ship updaters that accept both the old and the new channel names. Add a CI check that the last published updater accepts the next build's name: an updater that refused a new version name stranded beta.dun and a gateway on 2026-12-18.
+   **Built (branch channel-names):**
+   - **The names.** dev is unstable and rc is beta (`update.CanonicalChannel`). They are taken wherever a channel is read:
+     - `dun update --channel` and `dun-acp update --channel`;
+     - the desk's `POST /updates/channel`;
+     - update.json's `"channel"`, which its owner rewrites in the old words;
+     - a dev build's stamp `main.channel=dev`;
+     - the unstable manifest's `"channel": "dev"`;
+     - a signed manifest's `"channel": "rc"`. The release channel refuses that one.
+   - **Only the old names are written or passed on.** A build that knows only them reads what a new one writes. The URLs and file names are unchanged, and nothing is published under the new names.
+   - **Version names.** Any pre-release with a `dev` identifier is a dev build's, wherever it stands (`hasDev`), so the next shape of a dev version is taken before CI stamps one. v0.26.0-dev.487's `IsUnstable` took only `-dev.M…` and `-beta.N…`. Its `ParseUnstable` refused the published v0.26.0-rc.2.dev.565 manifest with "the unstable manifest's version … is not an unstable build's" (run against its own code, 0f26ef1).
+   - **The check.** `dun-acp update --check-accepts VERSION [--manifest FILE] [--channel CH]` asks a build's own updater code (`Updater.Accepts`). It runs ParseUnstable, or VerifyManifest when FILE.minisig is beside the file, then the release channel's refusals, Publishes, the platform's archive and the downgrade refusal. It fetches, installs and records nothing. tools/check-accepts.sh downloads the newest published dun-acp of release, beta-channel and unstable (sha256 against its manifest). It asks each one about the build in an empty home, with no GH_TOKEN. ci.yml's unstable job runs it after the build and before anything is published. A refusal stops the publish. `make check-accepts CHECK=<manifest or version>` runs it locally.
+   - **Until a published updater has the flag, it cannot be asked.** An updater from before the flag is reported as "predates --check-accepts" and does not fail the check; otherwise the first updater that has it could never be published. Today all three predate it. From the first unstable publish after this lands, the unstable channel's updater is asked for real; rc and release follow with the next rc and release.
 2. Switch the manifests and `update.json`.
 3. Stand up the new desks. The old names say where the desk moved; browsers add systems again, because device keys and pairing belong to the origin.
 4. Drop the old names once nothing old runs.

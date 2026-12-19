@@ -72,7 +72,7 @@ type Managed struct {
 // channel is the channel the managed dun follows now.
 func (m *Managed) channel() string {
 	if update.ValidChannel(m.Channel) {
-		return m.Channel
+		return update.CanonicalChannel(m.Channel)
 	}
 	return update.ChannelOf(m.Home, m.Version)
 }

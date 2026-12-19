@@ -181,6 +181,14 @@ jobs:
         env:
           UNSTABLE_VERSION: ${{ steps.v.outputs.version }}
         run: make dist-unstable UNSTABLE_VERSION="$UNSTABLE_VERSION" UNSTABLE_COMMIT="$SHA"
+      # The last published updater of each channel (release, beta-channel,
+      # unstable) is asked whether it would take this build, by its own
+      # code (dun-acp update --check-accepts; tools/check-accepts.sh), or
+      # nothing is published: v0.26.0-dev.487's refused the
+      # v0.26.0-rc.2.dev.N builds and stranded what ran it (2026-12-18;
+      # docs/decisions.md "Channels dev, rc, release", step 1).
+      - name: the published updaters take it
+        run: tools/check-accepts.sh dist/unstable/dun-unstable-manifest.json unstable
       - name: provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

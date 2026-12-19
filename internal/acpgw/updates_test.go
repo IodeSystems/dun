@@ -450,7 +450,7 @@ func TestUpdatesUnstableChannel(t *testing.T) {
 	if code, raw := post(`{"id":"` + ins[OriginManaged].ID + `","channel":"release"}`); code != 409 || !strings.Contains(raw, "follows dun-acp's channel") {
 		t.Fatalf("managed: %d %s", code, raw)
 	}
-	if code, raw := post(`{"id":"self","channel":"stable"}`); code != 409 || !strings.Contains(raw, "release, beta or unstable") {
+	if code, raw := post(`{"id":"self","channel":"stable"}`); code != 409 || !strings.Contains(raw, update.ChannelWords) {
 		t.Fatalf("bogus channel: %d %s", code, raw)
 	}
 	// A release dun: its own dun update --channel.

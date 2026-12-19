@@ -49,7 +49,7 @@ BINDIR  := $(HOME)/.local/bin
 # Where the launcher keeps the binary it builds. Must match tools/dun.sh.
 DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 
-.PHONY: doctor setup fresh-build build install install-launcher run test test-build test-vet test-go test-clients test-desk e2e-systems test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-unstable rc-branch tag stage release sign-release site site-push
+.PHONY: doctor setup fresh-build build install install-launcher run test test-build test-vet test-go test-clients test-desk e2e-systems test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-unstable check-accepts rc-branch tag stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -108,7 +108,7 @@ run: ## build + launch the TUI
 # publishing (the unstable tag and, for the transition, the old beta tag).
 test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), the two-worktree guard, make tag's checks
 	tools/parallel.sh 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
-	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/unstable-version-test.sh
+	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/unstable-version-test.sh tools/check-accepts-test.sh
 
 # make test in three parts, one after another, for CI: each is a step of its
 # own there, with its own time and log, and the build fills the cache the
@@ -122,7 +122,7 @@ test-vet: ## make test's vets: Linux, macOS (CLI-14) and the recorder
 	tools/parallel.sh 'go vet ./...' 'GOOS=darwin go vet ./...' 'cd tools/ttyrec && go vet ./...'
 
 test-go: ## make test's tests: go test (sharded), the recorder's, the two-worktree guard, make tag's checks (after make test-build)
-	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/unstable-version-test.sh
+	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/unstable-version-test.sh tools/check-accepts-test.sh
 
 # make test-pinned: the tests that can reach the tools release/deps.json pins,
 # against those pins, not the ones on this box. tools/pinned-tools.sh downloads
@@ -294,6 +294,17 @@ dist-unstable: desk ## the unstable channel's builds + unsigned dun-unstable-man
 	go run ./tools/mkmanifest -channel unstable -commit "$(UNSTABLE_COMMIT)" -version $(UNSTABLE_VERSION) -dist $(UNSTABLE_DIR) -url $(UNSTABLE_URL) \
 		-summary "dev at $(UNSTABLE_COMMIT)" -o $(UNSTABLE_DIR)/dun-unstable-manifest.json
 	@ls -l $(UNSTABLE_DIR)
+
+# make check-accepts: would the last published updater of each channel take
+# this build? ci.yml asks it before every unstable publish
+# (tools/check-accepts.sh; docs/decisions.md "Channels dev, rc, release",
+# step 1). CHECK=… is a manifest file (default make dist-unstable's) or a
+# bare version name; CHECK_CHANNEL=… the channel it goes to (unstable).
+# Downloads the published dun-acps, and runs them in an empty home.
+CHECK         ?= $(UNSTABLE_DIR)/dun-unstable-manifest.json
+CHECK_CHANNEL ?= unstable
+check-accepts: ## ask each channel's published dun-acp whether it takes CHECK (a manifest, default dist/unstable's, or a version) on CHECK_CHANNEL (unstable)
+	tools/check-accepts.sh "$(CHECK)" "$(CHECK_CHANNEL)"
 
 # The branch model (Carl 2026-12-17; docs/decisions.md "Branches: dev, vN.x
 # release branches, RC tags"; .claude/skills/release): make rc-branch

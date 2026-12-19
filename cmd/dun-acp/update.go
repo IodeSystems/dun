@@ -92,7 +92,9 @@ func updateCmd(dir string, args []string) error {
 	mode := fs.String("restart", "auto", "after installing: auto, systemd, launchd, exit (code 75 for a supervisor), or none")
 	unit := fs.String("unit", "dun-acp", "the gateway's service: the systemd user unit (dun-acp.service) or launchd agent (com.iodesystems.dun-acp)")
 	rollback := fs.Bool("rollback", false, "put back the build the last update replaced (dun-acp.prev), and restart onto it")
-	channelFlag := fs.String("channel", "", "follow this channel from now on, kept in update.json for the timer: release (the newest signed release), beta (signed release candidates) or unstable (unsigned builds of dev that passed CI; refused where there is no unstable build for this platform); with --check, only look at it")
+	channelFlag := fs.String("channel", "", "follow this channel from now on, kept in update.json for the timer: release (the newest signed release), rc or beta (signed release candidates) or dev or unstable (unsigned builds of dev that passed CI; refused where there is no build for this platform); with --check, only look at it")
+	checkAccepts := fs.String("check-accepts", "", "install nothing: say whether this build's updater would take VERSION, the next build's (with --manifest, that manifest as it would be published), on --channel or the channel followed; exit 0 when it would, 1 when not (the publish check, tools/check-accepts.sh)")
+	manifestFile := fs.String("manifest", "", "with --check-accepts: the manifest file to check, as if fetched from the channel's URL")
 	_ = fs.Parse(joinWatch(args))
 	unitSet := false
 	fs.Visit(func(f *flag.Flag) { unitSet = unitSet || f.Name == "unit" })
@@ -100,9 +102,16 @@ func updateCmd(dir string, args []string) error {
 		*unit = u // this home's own gateway (service install recorded it), not dun-acp's
 	}
 	if *channelFlag != "" && !update.ValidChannel(*channelFlag) {
-		return fmt.Errorf("--channel %q: release, beta or unstable", *channelFlag)
+		return fmt.Errorf("--channel %q: %s", *channelFlag, update.ChannelWords)
 	}
-	if *channelFlag == update.ChannelBeta && !fromTerminal() && update.OldBetaUnit(dir) {
+	// rc is beta's new name and dev unstable's (update.CanonicalChannel);
+	// only "beta" is an old update unit's word for the dev builds.
+	oldBetaWord := *channelFlag == update.ChannelBeta
+	*channelFlag = update.CanonicalChannel(*channelFlag)
+	if *checkAccepts != "" {
+		return checkAcceptsCmd(dir, *checkAccepts, *manifestFile, *channelFlag)
+	}
+	if oldBetaWord && !fromTerminal() && update.OldBetaUnit(dir) {
 		// An update unit from before three channels (--channel beta
 		// --restart …, as tools/hz/staging's were; no terminal): its beta
 		// is the dev builds, unstable now. Typed in a terminal, beta is the
@@ -413,5 +422,36 @@ func (r *restarter) after(dir, mode, unit string) error {
 	default:
 		return errors.New("--restart: auto, systemd, launchd, exit or none")
 	}
+	return nil
+}
+
+// checkAcceptsCmd is dun-acp update --check-accepts NEXT [--manifest
+// FILE] [--channel CH]: whether this build's updater would take the build
+// NEXT (update.Updater.Accepts), on ch or else the channel this home
+// follows (read, not rewritten). FILE+".minisig", when there, is the
+// manifest's signature, checked with the key compiled in. It fetches,
+// installs and records nothing; refused, it exits 1 (main prints why).
+func checkAcceptsCmd(dir, next, manifestFile, ch string) error {
+	if ch == "" {
+		ch = update.ReadChannel(dir, version)
+	}
+	u, err := newAcpUpdater(dir, "", ch)
+	if err != nil {
+		return err
+	}
+	var body []byte
+	var sig string
+	if manifestFile != "" {
+		if body, err = os.ReadFile(manifestFile); err != nil {
+			return err
+		}
+		if b, err := os.ReadFile(manifestFile + ".minisig"); err == nil {
+			sig = string(b)
+		}
+	}
+	if err := u.Accepts(next, body, sig); err != nil {
+		return fmt.Errorf("dun-acp %s on channel %s refuses %s: %w", version, ch, next, err)
+	}
+	fmt.Printf("dun-acp %s on channel %s accepts %s\n", version, ch, next)
 	return nil
 }

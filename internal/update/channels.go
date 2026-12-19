@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -57,6 +58,30 @@ const (
 	ChannelUnstable = "unstable"
 )
 
+// The channels' new names (docs/decisions.md "Channels dev, rc, release",
+// step 1): dev is unstable, rc is beta. Every place a channel is read
+// takes them (a flag, update.json, the desk's request, a manifest's
+// "channel"), and CanonicalChannel turns them into the old names, which
+// are all that is written or passed on, so a build that knows only the old
+// names reads what this one writes. Nothing is published under the new
+// names yet.
+const (
+	ChannelDev = "dev"
+	ChannelRC  = "rc"
+)
+
+// CanonicalChannel is c in the words the code and its files use: dev →
+// unstable, rc → beta, anything else as it is.
+func CanonicalChannel(c string) string {
+	switch c {
+	case ChannelDev:
+		return ChannelUnstable
+	case ChannelRC:
+		return ChannelBeta
+	}
+	return c
+}
+
 // UnstableManifestName is the unstable manifest's file name in the rolling
 // release (tag UnstableTag).
 const (
@@ -79,35 +104,37 @@ const channelsScheme = 3
 // Channels are the channels, most stable first.
 var Channels = []string{ChannelRelease, ChannelBeta, ChannelUnstable}
 
-// ValidChannel: c is a channel a client may follow.
+// ValidChannel: c is a channel a client may follow, by its old name or its
+// new one (CanonicalChannel).
 func ValidChannel(c string) bool {
+	c = CanonicalChannel(c)
 	return c == ChannelRelease || c == ChannelBeta || c == ChannelUnstable
 }
 
-// IsUnstable: v is an unstable build's version, what CI stamps (Carl
-// 2026-12-17: the newest tag plus a dev suffix, tools/unstable-version.sh):
-// vX.Y.Z-rc.N.dev.M… after the rc vX.Y.Z-rc.N, vX.Y.Z-dev.M… after the
-// final vX.Y.(Z-1) (or on a release line with no tag yet); or, for one
-// release, the vX.Y.Z-beta.N… of a dev build from before three channels.
+// ChannelWords is what a refused channel is told it may be.
+const ChannelWords = "release, rc (or beta) or dev (or unstable)"
+
+// IsUnstable: v is an unstable (dev) build's version, what CI stamps
+// (Carl 2026-12-17: the newest tag plus a dev suffix,
+// tools/unstable-version.sh): vX.Y.Z-rc.N.dev.M… after the rc vX.Y.Z-rc.N,
+// vX.Y.Z-dev.M… after the final vX.Y.(Z-1) (or on a release line with no
+// tag yet); or, for one release, the vX.Y.Z-beta.N… of a dev build from
+// before three channels. Any pre-release with a "dev" identifier is one,
+// wherever it stands (hasDev): v0.26.0-dev.487 knew only -dev.M… and
+// refused v0.26.0-rc.2.dev.N, stranding the installs that ran it
+// (2026-12-18), so a dev suffix after some other tag's pre-release is
+// taken now, before CI ever stamps one.
 func IsUnstable(v string) bool {
 	pv, err := ParseVersion(v)
 	if err != nil {
 		return false
 	}
-	return isPre(pv.pre, "dev") || isPre(pv.pre, "beta") || isRCDev(pv.pre)
+	return hasDev(pv.pre) || isPre(pv.pre, "beta")
 }
 
-// isRCDev: pre is an unstable build's after an rc: rc.N.dev[.M…].
-func isRCDev(pre string) bool {
-	rest, ok := strings.CutPrefix(pre, "rc.")
-	if !ok {
-		return false
-	}
-	n, rest, ok := strings.Cut(rest, ".")
-	if !ok || n == "" || strings.Trim(n, "0123456789") != "" {
-		return false
-	}
-	return isPre(rest, "dev")
+// hasDev: the pre-release pre has the identifier dev (dev.M…, rc.N.dev.M…).
+func hasDev(pre string) bool {
+	return pre != "" && slices.Contains(strings.Split(pre, "."), "dev")
 }
 
 // IsLegacyUnstable: v is a dev build's version from before three channels
@@ -121,7 +148,7 @@ func IsLegacyUnstable(v string) bool {
 // build made after one (vX.Y.Z-rc.N.dev.M…).
 func IsRC(v string) bool {
 	pv, err := ParseVersion(v)
-	return err == nil && isPre(pv.pre, "rc") && !isRCDev(pv.pre)
+	return err == nil && isPre(pv.pre, "rc") && !hasDev(pv.pre)
 }
 
 func isPre(pre, word string) bool { return pre == word || strings.HasPrefix(pre, word+".") }
@@ -143,7 +170,7 @@ func BuildChannel(version string) string {
 // beta rcs and finals, unstable dev builds). A build it does not publish
 // is replaced by the channel's newest, whatever its version.
 func Publishes(channel, version string) bool {
-	switch channel {
+	switch CanonicalChannel(channel) {
 	case ChannelUnstable:
 		return IsUnstable(version)
 	case ChannelBeta:
@@ -183,8 +210,9 @@ func ReadChannel(home, version string) string {
 // (the timer's too) follows it.
 func SetChannel(home, channel string) error {
 	if !ValidChannel(channel) {
-		return fmt.Errorf("channel %q: release, beta or unstable", channel)
+		return fmt.Errorf("channel %q: %s", channel, ChannelWords)
 	}
+	channel = CanonicalChannel(channel) // what a build knowing only the old names reads
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return err
 	}
@@ -215,11 +243,11 @@ func ParseUnstable(body []byte, url string) (*Manifest, error) {
 	if err != nil {
 		return nil, &VerifyError{err.Error()}
 	}
-	want := ChannelUnstable
+	want, ok := ChannelUnstable, m.Channel == ChannelUnstable || m.Channel == ChannelDev
 	if strings.HasSuffix(url, "/"+legacyUnstableName) {
-		want = legacyUnstableChannel
+		want, ok = legacyUnstableChannel, m.Channel == legacyUnstableChannel
 	}
-	if m.Channel != want {
+	if !ok {
 		return nil, &VerifyError{fmt.Sprintf("the unstable manifest says channel %q, not %s", m.Channel, want)}
 	}
 	if m.Product != "" && m.Product != "dun" {
@@ -292,8 +320,8 @@ func FetchRC(ctx context.Context, f *Fetcher, url string, keys []PublicKey, home
 }
 
 // unstable and rc: the updater's channel.
-func (u *Updater) unstable() bool { return u.Channel == ChannelUnstable }
-func (u *Updater) rc() bool       { return u.Channel == ChannelBeta }
+func (u *Updater) unstable() bool { return u.channel() == ChannelUnstable }
+func (u *Updater) rc() bool       { return u.channel() == ChannelBeta }
 
 // leaving: the build installed is not one the channel followed publishes,
 // so the channel's newest is installed whatever its version (Publishes).
@@ -301,7 +329,7 @@ func (u *Updater) leaving() bool { return !Publishes(u.channel(), u.Current) }
 
 func (u *Updater) channel() string {
 	if ValidChannel(u.Channel) {
-		return u.Channel
+		return CanonicalChannel(u.Channel)
 	}
 	return ChannelRelease
 }
@@ -343,7 +371,7 @@ func NoBuildFor(m *Manifest, channel, artifact, plat string) error {
 func (u *Updater) CheckChannel(ctx context.Context, channel string) error {
 	var m *Manifest
 	var err error
-	switch channel {
+	switch CanonicalChannel(channel) {
 	case ChannelUnstable:
 		m, err = FetchUnstable(ctx, u.Fetch, u.UnstableURL)
 	case ChannelBeta:

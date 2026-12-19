@@ -174,7 +174,7 @@ func TestUpdateCmd_Channel(t *testing.T) {
 
 	// On linux/amd64: recorded, and the unstable build installed.
 	plat = "linux_amd64"
-	code, r, out = runUpdate("--channel=unstable", "--json")
+	code, r, out = runUpdate("--channel=dev", "--json") // dev: unstable's new name
 	if code != 0 || !r.Updated || r.To != unst || r.Channel != update.ChannelUnstable {
 		t.Fatalf("to unstable: %d %s", code, out)
 	}
