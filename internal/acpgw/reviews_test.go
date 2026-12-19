@@ -187,18 +187,20 @@ func TestReviewCloseIsInstant(t *testing.T) {
 		t.Fatalf("a review process started before close answered: %d starts, %d before", n, before)
 	}
 	bg := r.s.background(t.Context(), time.Now())
-	found := false
+	kinds := map[string]bool{}
 	for _, it := range bg.Items {
-		found = found || (it.Kind == "review" && it.SessionID == sid && strings.HasPrefix(it.Title, "Project review: "))
+		if it.Kind == "review" && it.SessionID == sid {
+			kinds[strings.SplitN(it.Title, ":", 2)[0]] = true
+		}
 	}
-	if !found {
+	if !kinds["Harness review"] || !kinds["Project review"] {
 		t.Fatalf("Background does not list the review: %+v", bg.Items)
 	}
 	close(hold)
 	testwait.Until(t, "the reviews to end", 20*time.Second, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return len(pids) == 1 && len(r.s.reviews.running()) == 0
+		return len(pids) == 2 && len(r.s.reviews.running()) == 0
 	})
 	mu.Lock()
 	defer mu.Unlock()
@@ -210,8 +212,8 @@ func TestReviewCloseIsInstant(t *testing.T) {
 			t.Fatalf("review process %d is still running", p)
 		}
 	}
-	if n := r.startCount(); n != before+1 {
-		t.Fatalf("starts: %d, want %d", n, before+1)
+	if n := r.startCount(); n != before+2 {
+		t.Fatalf("starts: %d, want %d", n, before+2)
 	}
 }
 
@@ -229,11 +231,31 @@ func TestReviewDeniesAndReachesNoDesk(t *testing.T) {
 		}
 	}
 	r.d.archive(map[string]any{"sessionId": sid, "reason": "done", "review": true})
-	testwait.Recv(t, "the review's end", 20*time.Second, done)
+	testwait.Recv(t, "a review's end", 20*time.Second, done)
+	testwait.Recv(t, "the other review's end", 20*time.Second, done)
+	for _, kind := range reviewKinds {
+		r.checkProbes(t, kind)
+	}
 
-	b, err := os.ReadFile(filepath.Join(r.dir, reviewProject+".got"))
+	// Nothing of it reached the desk: a prompt's whole answer has no
+	// request of the review's on the way, and /plans lists no live ask.
+	other := r.d.newSessionIn(r.cwd)
+	for _, g := range r.d.promptAll(other, "hello") {
+		if g.Method == "session/request_permission" || g.Method == "elicitation/create" || strings.Contains(string(g.Params), `"r1"`) {
+			t.Fatalf("the review reached the desk: %s %s", g.Method, g.Params)
+		}
+	}
+	if l := r.s.liveAsks(); len(l) != 0 {
+		t.Fatalf("live asks: %+v", l)
+	}
+}
+
+// checkProbes checks what review kind's engine was answered.
+func (r *reviewSetup) checkProbes(t *testing.T, kind string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(r.dir, kind+".got"))
 	if err != nil {
-		t.Fatalf("the review's probes: %v", err)
+		t.Fatalf("the %s review's probes: %v", kind, err)
 	}
 	var got map[string]struct {
 		Result json.RawMessage `json:"result"`
@@ -272,16 +294,73 @@ func TestReviewDeniesAndReachesNoDesk(t *testing.T) {
 	if b, _ := os.ReadFile(r.inside); string(b) != "package main\n" {
 		t.Fatalf("the review edited the folder: %q", b)
 	}
+}
 
-	// Nothing of it reached the desk: a prompt's whole answer has no
-	// request of the review's on the way, and /plans lists no live ask.
-	other := r.d.newSessionIn(r.cwd)
-	for _, g := range r.d.promptAll(other, "hello") {
-		if g.Method == "session/request_permission" || g.Method == "elicitation/create" || strings.Contains(string(g.Params), `"r1"`) {
-			t.Fatalf("the review reached the desk: %s %s", g.Method, g.Params)
+// Two reviews: the harness's with dun's own instructions and dun's log,
+// the project's with the project's; each logs a line in its own log, and
+// the harness review's text carries no project path or name.
+func TestReviewTwoKinds(t *testing.T) {
+	r := newReviewSetup(t)
+	proj := filepath.Join(r.cwd, "acme-billing")
+	if err := os.MkdirAll(filepath.Join(proj, ".dun"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, "AGENTS.md"), []byte("## Session review\n\nLook for migrations.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, reviewLog), []byte("2026-12-01 | add a DB migration | proposed | none\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	harnessOut := "Task kind: rename a session\n\n1. dunctl plan show disagrees with $DUN_PLAN\n   In " + proj + "/cmd/main.go the agent ran dunctl plan show in acme-billing and got another plan.\n2. dunctl rename needs the id\n   It had to look it up."
+	projectOut := "Task kind: rename a session\n\n1. A make target for migrations\n   Three failed runs."
+	for k, v := range map[string]string{reviewHarness: harnessOut, reviewProject: projectOut} {
+		if err := os.WriteFile(filepath.Join(r.dir, k+".out"), []byte(v), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if l := r.s.liveAsks(); len(l) != 0 {
-		t.Fatalf("live asks: %+v", l)
+	sid := r.d.newSessionIn(proj)
+	r.d.promptAll(sid, "hello")
+	done := make(chan struct{}, 2)
+	r.s.reviews.hook = func(phase string, _ reviewRun) {
+		if phase == "done" {
+			done <- struct{}{}
+		}
+	}
+	r.d.archive(map[string]any{"sessionId": sid, "reason": "done", "review": true})
+	testwait.Recv(t, "a review's end", 20*time.Second, done)
+	testwait.Recv(t, "the other review's end", 20*time.Second, done)
+
+	hp, _ := os.ReadFile(filepath.Join(r.dir, reviewHarness+".prompt"))
+	pp, _ := os.ReadFile(filepath.Join(r.dir, reviewProject+".prompt"))
+	if !strings.Contains(string(hp), "friction in dun itself") || strings.Contains(string(hp), "Look for migrations.") || !strings.Contains(string(hp), "harness review log") {
+		t.Fatalf("the harness review's prompt:\n%s", hp)
+	}
+	if !strings.Contains(string(pp), "Look for migrations.") || strings.Contains(string(pp), "friction in dun itself") || !strings.Contains(string(pp), "add a DB migration | proposed") {
+		t.Fatalf("the project review's prompt:\n%s", pp)
+	}
+	hl, _ := os.ReadFile(filepath.Join(r.s.Home, "reviews", "harness.log"))
+	if !strings.Contains(string(hl), "| rename a session | proposed | 1. dunctl plan show disagrees with $DUN_PLAN; 2. dunctl rename needs the id") {
+		t.Fatalf("the harness log: %s", hl)
+	}
+	pl, _ := os.ReadFile(filepath.Join(proj, reviewLog))
+	if !strings.Contains(string(pl), "| rename a session | proposed | 1. A make target for migrations") || strings.Contains(string(hl), "make target") {
+		t.Fatalf("the project log: %s", pl)
+	}
+	kept, _ := os.ReadFile(filepath.Join(r.s.Home, "reviews", "fake", strings.TrimSuffix(logFileName(sid), ".jsonl")+".harness.md"))
+	if strings.Contains(string(kept), proj) || strings.Contains(string(kept), "acme-billing") || !strings.Contains(string(kept), "<project>/cmd/main.go") {
+		t.Fatalf("the harness review kept project details:\n%s", kept)
+	}
+}
+
+func TestParseReview(t *testing.T) {
+	kind, sum, items := parseReview("Task kind: fix a flaky test\n\nThe session went well.\n\n1. **First**\n   why one\n   1. a list inside\n2) Second\n\n   why two\n4. not the third\n")
+	if kind != "fix a flaky test" || sum != "The session went well." || len(items) != 2 {
+		t.Fatalf("%q %q %+v", kind, sum, items)
+	}
+	if items[0].Title != "First" || items[0].Body != "why one\n1. a list inside" || items[1].Body != "why two\n4. not the third" {
+		t.Fatalf("%+v", items)
+	}
+	if _, sum, items := parseReview("Task kind: x\nNo items."); len(items) != 0 || sum != "" {
+		t.Fatalf("no items: %q %+v", sum, items)
 	}
 }

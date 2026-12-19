@@ -10,6 +10,8 @@ package acpgw
 
 import (
 	"context"
+	_ "embed"
+	"regexp"
 
 	"encoding/json"
 	"fmt"
@@ -20,11 +22,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-)
-
-// The review kinds.
-const (
-	reviewProject = "project"
 )
 
 // reviewRun is a review running now, as Background lists it.
@@ -104,7 +101,10 @@ func (h *reviewHub) background() []bgItem {
 }
 
 func reviewKindName(kind string) string {
-	if kind == reviewProject {
+	switch kind {
+	case reviewHarness:
+		return "Harness review"
+	case reviewProject:
 		return "Project review"
 	}
 	return "Review"
@@ -123,11 +123,12 @@ func (h *reviewHub) start(a *Agent, sid, title, cwd string) {
 	}()
 }
 
-// review runs the reviews of one closed session.
+// review runs the reviews of one closed session, the harness's and the
+// project's at once.
 func (h *reviewHub) review(a *Agent, sid, title, cwd string) {
 	s := h.s
 	runs := []*reviewRun{}
-	for _, k := range []string{reviewProject} {
+	for _, k := range reviewKinds {
 		r := &reviewRun{Key: "review:" + a.Name + ":" + sid + ":" + k, Kind: k, Agent: a.Name, SessionID: sid, Title: title, Cwd: cwd, Started: time.Now()}
 		h.mu.Lock()
 		h.runs[r.Key] = r
@@ -160,13 +161,65 @@ func (h *reviewHub) review(a *Agent, sid, title, cwd string) {
 	wg.Wait()
 }
 
-// runOne runs one review; the text the review said.
-func (h *reviewHub) runOne(a *Agent, r *reviewRun, tp string, tsize, tlines int, terr error) (string, error) {
-	s := h.s
-	instr, from := reviewInstructions(r.Cwd)
+// The review kinds, in the order they are listed.
+const (
+	reviewHarness = "harness"
+	reviewProject = "project"
+)
+
+var reviewKinds = []string{reviewHarness, reviewProject}
+
+//go:embed review_harness.md
+var harnessReview string
+
+// kindInstructions is review kind's instructions for a session in cwd and
+// the file they came from ("" dun's own or the default).
+func kindInstructions(kind, cwd string) (string, string) {
+	if kind == reviewHarness {
+		return strings.TrimSpace(harnessReview), ""
+	}
+	instr, from := reviewInstructions(cwd)
 	if from == "" {
 		instr = defaultProjectReview
 	}
+	return instr, from
+}
+
+// logPath is review kind's log: dun's own under the gateway's home for the
+// harness (friction that recurs across projects), the project's
+// .dun/reviews.log for the project.
+func (h *reviewHub) logPath(kind, cwd string) string {
+	if kind == reviewHarness {
+		if h.s.Home == "" {
+			return ""
+		}
+		return filepath.Join(h.s.Home, "reviews", "harness.log")
+	}
+	return reviewLogPath(cwd)
+}
+
+// appendLog adds line to review kind's log.
+func (h *reviewHub) appendLog(kind, cwd, line string) {
+	p := h.logPath(kind, cwd)
+	if p == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		h.s.Logf("dun-acp: review log %s: %v", p, err)
+		return
+	}
+	defer f.Close()
+	_, _ = f.WriteString(strings.ReplaceAll(line, "\n", " ") + "\n")
+}
+
+// runOne runs one review; the text the review said.
+func (h *reviewHub) runOne(a *Agent, r *reviewRun, tp string, tsize, tlines int, terr error) (string, error) {
+	s := h.s
+	instr, from := kindInstructions(r.Kind, r.Cwd)
 	var b strings.Builder
 	fmt.Fprintf(&b, "The closed session: %q (%s, id %s), in %s.\n", r.Title, a.Name, r.SessionID, r.Cwd)
 	switch {
@@ -178,17 +231,20 @@ func (h *reviewHub) runOne(a *Agent, r *reviewRun, tp string, tsize, tlines int,
 		fmt.Fprintf(&b, "Its transcript (the person's and the agent's messages and the tool calls; no thoughts or tool output; %s, %d lines): %s\n", sizeText(int64(tsize)), tlines, tp)
 		b.WriteString("Read it from the file; it is not pasted here.\n")
 	}
-	lp := reviewLogPath(r.Cwd)
-	if tail := fileTail(lp, reviewLogTail); tail != "" {
-		fmt.Fprintf(&b, "\nThe review log, %s, its last lines:\n\n%s\n", lp, tail)
+	name := "The project's review log"
+	if r.Kind == reviewHarness {
+		name = "dun's harness review log (every project's)"
+	}
+	if tail := fileTail(h.logPath(r.Kind, r.Cwd), reviewLogTail); tail != "" {
+		fmt.Fprintf(&b, "\n%s, its last lines:\n\n%s\n", name, tail)
 	} else {
-		b.WriteString("\nThe review log is empty: this is the first review.\n")
+		fmt.Fprintf(&b, "\n%s is empty: this is its first review.\n", name)
 	}
-	src := "the default review"
-	if from != "" {
-		src = from
+	src := "dun's harness review"
+	if r.Kind == reviewProject {
+		src = cmpOr(from, "the default project review")
 	}
-	head := fmt.Sprintf("[Session review instructions (%s), from dun-acp: a %s review of the closed session %q, in the background.]", src, r.Kind, r.Title)
+	head := fmt.Sprintf("[Session review instructions (%s), from dun-acp: the %s review of the closed session %q, in the background.]", src, r.Kind, r.Title)
 	blocks := []json.RawMessage{
 		instrPromptBlock("review", r.Title, from, head, instr+"\n\n"+reviewContract),
 		textBlock(b.String()),
@@ -209,10 +265,9 @@ func (h *reviewHub) runOne(a *Agent, r *reviewRun, tp string, tsize, tlines int,
 const defaultProjectReview = `Review the closed session below for friction in this project and its configuration for dun. Read its transcript first.
 
 Identify:
-1. The task kind, in a few generic words (for example "add a DB migration", "fix a flaky test").
-2. Churn: repeated failures, re-discovery, wrong turns, and what caused each.
-3. Hard-won research worth keeping.
-4. Whether the project's rules, docs, helpers and tooling (AGENTS.md, CLAUDE.md, .dun, scripts, make targets) made this task easy and obvious for its complexity.
+1. Churn: repeated failures, re-discovery, wrong turns, and what caused each.
+2. Hard-won research worth keeping.
+3. Whether the project's rules, docs, helpers and tooling (AGENTS.md, CLAUDE.md, .dun, scripts, make targets) made this task easy and obvious for its complexity.
 
 Read the review log first, and call out a task kind that recurs in it.
 
@@ -222,23 +277,153 @@ Propose changes to the project: rules (AGENTS.md or CLAUDE.md), docs, a helper s
 // answer, after its instructions.
 const reviewContract = `How this review runs: in the background, on its own. You may read the closed session's folder and its transcript, nothing else. You cannot edit anything, run anything that changes a file, or ask anyone: every such request is refused, and no one sees it. Do not try.
 
-Answer with your proposals as a numbered list, one concrete change per item: the number, a one-line title, then a few lines saying what to change and why, citing what in the transcript showed it. For example:
+Answer in this form. First a line "Task kind: " and the session's task in a few generic words (for example "add a DB migration", "fix a flaky test"). Then your proposals as a numbered list, one concrete change per item: the number, a one-line title, then a few lines saying what to change and why, citing what in the transcript showed it. For example:
+
+Task kind: add a DB migration
 
 1. A make target for DB migrations
    The session worked out the migration steps by trial (three failed runs); a "make migration NAME=…" target would make it one step.
 
-If nothing is worth changing, answer exactly: No items.`
+If nothing is worth changing, put "No items." after the task kind line instead of the list.`
 
-// found keeps what review r found, beside its transcript.
+// reviewItem is one numbered proposal of a review.
+type reviewItem struct {
+	N     int    `json:"n"`
+	Title string `json:"title"`
+	Body  string `json:"body,omitempty"`
+	// Approved: the person approved it; Outcome what came of it (an
+	// issue's id or link, a branch), Error why it failed.
+	Approved bool   `json:"approved,omitempty"`
+	Outcome  string `json:"outcome,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// reviewItemsMax is the most items a review delivers.
+const reviewItemsMax = 16
+
+var itemLine = regexp.MustCompile(`^ {0,3}(\d{1,2})[.)]\s+(.+)$`)
+
+// parseReview reads a review's answer: its task kind, the text before its
+// list, and its numbered items, in order from 1 (a number out of that
+// order is part of the item before it: a list inside an item).
+func parseReview(text string) (kind, summary string, items []reviewItem) {
+	var pre []string
+	var body []string
+	flush := func() {
+		if len(items) > 0 {
+			items[len(items)-1].Body = strings.TrimSpace(dedent(body))
+		}
+		body = nil
+	}
+	for _, l := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if kind == "" && len(items) == 0 {
+			if k, ok := strings.CutPrefix(strings.TrimSpace(l), "Task kind:"); ok {
+				kind = strings.TrimSpace(k)
+				continue
+			}
+		}
+		if m := itemLine.FindStringSubmatch(l); m != nil && m[1] == fmt.Sprint(len(items)+1) && len(items) < reviewItemsMax {
+			flush()
+			items = append(items, reviewItem{N: len(items) + 1, Title: strings.TrimSpace(strings.Trim(strings.TrimSpace(m[2]), "*_"))})
+			continue
+		}
+		if len(items) == 0 {
+			pre = append(pre, l)
+		} else {
+			body = append(body, l)
+		}
+	}
+	flush()
+	summary = strings.TrimSpace(strings.Join(pre, "\n"))
+	if strings.EqualFold(strings.TrimSuffix(summary, "."), "no items") {
+		summary = ""
+	}
+	return kind, summary, items
+}
+
+// dedent takes the indent all of ls's non-blank lines share off them.
+func dedent(ls []string) string {
+	ind := -1
+	for _, l := range ls {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		n := len(l) - len(strings.TrimLeft(l, " \t"))
+		if ind < 0 || n < ind {
+			ind = n
+		}
+	}
+	out := make([]string, len(ls))
+	for i, l := range ls {
+		if len(l) >= ind && ind > 0 {
+			l = l[ind:]
+		}
+		out[i] = strings.TrimRight(l, " \t")
+	}
+	return strings.Join(out, "\n")
+}
+
+// scrubProject takes the project's details out of a harness review's text:
+// the project's folder (and its checkout's top) is "<project>", the home
+// folder "~", and the checkout's name, as a word, "<project>" too (but
+// dun's own).
+func scrubProject(text, cwd string) string {
+	var roots []string
+	add := func(p string) {
+		if p == "" || p == string(filepath.Separator) {
+			return
+		}
+		roots = append(roots, filepath.Clean(p))
+		if r, err := filepath.EvalSymlinks(p); err == nil && r != filepath.Clean(p) {
+			roots = append(roots, r)
+		}
+	}
+	top := filepath.Dir(filepath.Dir(reviewLogPath(cwd))) // the checkout's top, else the folder
+	add(cwd)
+	add(top)
+	sort.Slice(roots, func(i, j int) bool { return len(roots[i]) > len(roots[j]) })
+	for _, r := range roots {
+		text = strings.ReplaceAll(text, r, "<project>")
+	}
+	if home, err := os.UserHomeDir(); err == nil && len(home) > 1 {
+		text = strings.ReplaceAll(text, home, "~")
+	}
+	for _, n := range []string{filepath.Base(top), filepath.Base(cwd)} {
+		if len(n) < 3 || strings.EqualFold(n, "dun") || n == "." {
+			continue
+		}
+		text = regexp.MustCompile(`\b`+regexp.QuoteMeta(n)+`\b`).ReplaceAllString(text, "<project>")
+	}
+	return text
+}
+
+// found keeps what review r found, beside its transcript, and logs it.
 func (h *reviewHub) found(a *Agent, r *reviewRun, text string) {
 	s := h.s
-	if s.Home == "" {
-		return
+	if r.Kind == reviewHarness {
+		text = scrubProject(text, r.Cwd)
 	}
-	p := filepath.Join(s.Home, "reviews", a.Name, strings.TrimSuffix(logFileName(r.SessionID), ".jsonl")+"."+r.Kind+".md")
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return
+	kind, _, items := parseReview(text)
+	if s.Home != "" {
+		p := filepath.Join(s.Home, "reviews", a.Name, strings.TrimSuffix(logFileName(r.SessionID), ".jsonl")+"."+r.Kind+".md")
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err == nil {
+			_ = os.WriteFile(p, []byte(text+"\n"), 0o600)
+		}
 	}
-	_ = os.WriteFile(p, []byte(text+"\n"), 0o600)
-	s.Logf("dun-acp: %s: %s review of %s done: %s", a.Name, r.Kind, r.SessionID, p)
+	h.appendLog(r.Kind, r.Cwd, logLine(kind, items))
+	s.Logf("dun-acp: %s: %s review of %s done: %d items", a.Name, r.Kind, r.SessionID, len(items))
+}
+
+// logLine is a review's line in its log: the date, the task kind, and its
+// items' titles, or none.
+func logLine(kind string, items []reviewItem) string {
+	var ts []string
+	for _, it := range items {
+		ts = append(ts, fmt.Sprintf("%d. %s", it.N, it.Title))
+	}
+	found := "none"
+	if len(ts) > 0 {
+		found = strings.Join(ts, "; ")
+	}
+	return fmt.Sprintf("%s | %s | proposed | %s", time.Now().UTC().Format("2006-01-02"), cmpOr(kind, "unknown"), found)
 }
