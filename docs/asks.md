@@ -210,6 +210,56 @@ The rules:
 - **The desk shows the chain** on the item, one quiet line, each link
   opening its chat: "held by sub-agent 4 · for step 3 of api · Write the parser".
 
+## Your questions and requests: the other direction (Carl 2026-12-18)
+
+Carl: "just like we have waiting on user we will track user asks.
+Frequently, asks are rapid fire and their resolutions get muddled and
+lost, but tracking asks and a condensed answer that can be subagent
+chatted and the answer can be clarified and more asks can be interpreted
+would be great"; "It's like questions or requests"; "I frequently have 4
+sessions open with plan nodes each and I lose track of my base asks, and
+in process questions and requests come up a lot."
+
+Waiting on you is what agents ask the person. This is the mirror: what the
+person asks agents, tracked the same way.
+
+| the person sends | mirrors | resolved when | its condensed resolution |
+|---|---|---|---|
+| a question ("why is CI red?") | an agent's question | the agent answers it | the answer in a line or two, with its sources |
+| a request ("fix the plan sheet") | an agent's proposal | the work is done and the person accepts it | what was done, with links to commits, steps, sub-agents |
+
+- **Each is an item that quotes the person's words.** One message may hold
+  several ("why is CI red, and fix it" is a question and a request, linked
+  so the fix cites the answer); a message that only refines an earlier item
+  updates that item, it is not a new one.
+- **One state:** heard, working (linked to the plan steps or sub-agents on
+  it), answered or done, then accepted, or dropped. Each item has exactly
+  one current resolution, which is what keeps rapid-fire asks from getting
+  muddled.
+- **A request goes through the plan.** Its work is plan steps owned by
+  sub-agents (unitary steps, scope through the DAG); the request is their
+  root. A question is usually closed by its answer alone.
+- **Discuss on an item** opens a sub-agent scoped to it, as for an agent's
+  ask. It clarifies or sharpens the resolution. A new question or request
+  that comes up there, or anywhere in the work ("in process questions and
+  requests come up a lot"), is a new item linked to where it came from,
+  never folded into the old one.
+- **The person has the last word on interpretation.** Splitting messages
+  into items is the agent's judgment, so each item shows the exact words it
+  came from, and the person can merge, split, re-word or drop items.
+  Accepting a resolution (or reopening the item) is the person's act, as
+  approving a proposal is.
+- **Across sessions.** "Your asks" lists every session's items, filterable to
+  one chat and its sub-agents, beside Waiting on you. Its count is on each
+  session, as the waiting count is. The list is what to come back to with
+  four sessions open: what you asked, where each stands, and its answer.
+- **Recorded live.** The main agent records each item as it reads the
+  message (a tool call per message), so the list is current. An interpreter
+  pass afterwards was the alternative: cheaper, but it lags and adds a
+  second reader of the person's words.
+
+Not built. Mockup first.
+
 ## Stale asks: whoever owns the step answers
 
 The owner is the plan step, not a process. The process may be gone; the
