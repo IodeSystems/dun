@@ -232,6 +232,12 @@ export function planAgent(e: PlanEntry): { n: number; title: string } | null {
   return t ? { n: Number(t[2]), title: t[1] } : null;
 }
 
+/** The step a plan entry waits on you for (dun's _meta: waitingOn "you", its step id), as its item in Waiting on you is found; null for any other. */
+export function planWaitStep(e: PlanEntry): string | null {
+  const m = e._meta?.dun;
+  return m?.waitingOn === "you" && typeof m.step === "string" && m.step ? m.step : null;
+}
+
 /** Which icons the row draws, left to right. The computer always; tool
  *  calls and MCP on their own on the desktop (on the phone they are in
  *  the computer's menu); the jobs while one runs; the rest when there is

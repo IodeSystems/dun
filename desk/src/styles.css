@@ -523,7 +523,6 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .cPop.cMid { left: 50%; transform: translateX(-50%); width: 400px; }
 .cPopHead { color: var(--muted); }
 .cPopFoot { color: var(--faint); font-size: var(--fs-xs); padding-top: var(--sp-1); }
-.cPopAsk { color: var(--wait); }
 /* Zero data retention (docs/dun-acp.md "The data policy"): the Data line,
    a model's "no ZDR" mark, and the question before using one. */
 .cPopData { color: var(--faint); font-size: var(--fs-xs); }

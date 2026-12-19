@@ -170,6 +170,24 @@ main agent writes one by hand.
   `--multi` ask at the root is refused, because a node takes one answer;
   ask one choice instead. An option with a comma in it is also refused,
   because `options:` is a comma list.
+- **Where the node shows** (Carl 2026-12-18, on a desk with an older
+  dun-acp, v0.26.0-rc.2.dev.548, built before the node: "Main triggered an
+  ask, I responded to it, and the response went to the mainthread, and the
+  ask remained -- I thought we wanted for mainline requests to get
+  subagents handling them - and the question would render well there (it
+  seems like it's jammed at the top, floating over progress, that's
+  annoying too)"). That build still asked in main's turn. With the node,
+  main's chat holds no request: the node is one quiet line in its log
+  where it was asked ("Asked you: … · open"), and its step in the plan
+  sheet. The step opens the node's item in Waiting on you (dun acp's plan
+  entry names it, `_meta.dun.step`, entryMeta), where the answer bar sends
+  `/plans/answer` and the item's pane is its discussion. The plan sheet
+  pins no question at its top any more, an in-turn one included: that
+  one is a line of the log, and the icon's dot. An ask node's entry reads
+  "Waiting on you: <question>", without the node's fixed reason
+  (`planfile.AskNodeWhy`). Typing in main's composer stays a message to
+  main. Tests: desk `plans/rootask.test.tsx`, Go
+  `TestAskNode_AnswerResolvesWithNoAgent` and `TestPlanBlockedMeta`.
 - The prompts say that the call makes the node: `flowAsk`
   (harness/profiles.go) and the plan strategies (plansvc/strategies.go).
   Delegating an ask step (`delegate: spawn`) stays available for an ask

@@ -170,7 +170,7 @@ func blockedText(r proto.PlanNode) string {
 		return head + r.Title + ": " + r.Why
 	case on != "you":
 		return head + r.Title
-	case r.Why != "":
+	case r.Why != "" && r.Why != planfile.AskNodeWhy: // an ask node's title is its question
 		return "Waiting on you: " + r.Why + " (" + r.Title + ")"
 	}
 	return "Waiting on you: " + r.Title
@@ -185,17 +185,24 @@ func blockedText(r proto.PlanNode) string {
 // (the text adds the child's state to it): the desk links the entry to
 // the child's window and says its state from dund's rows (Carl
 // 2026-12-18, docs/decisions.md "The plan sheet shows its sub-agents").
+// A node waiting on you adds "step", its id: the desk's plan sheet opens
+// the node's item in Waiting on you, where it is answered (a main agent's
+// ask node, docs/asks.md "The main chat never blocks itself").
 func entryMeta(r proto.PlanNode) sdk.Meta {
 	var m struct {
 		Status    string `json:"status,omitempty"`
 		WaitingOn string `json:"waitingOn,omitempty"`
 		Why       string `json:"why,omitempty"`
 		ReadyWhen string `json:"readyWhen,omitempty"`
+		Step      string `json:"step,omitempty"`
 		Child     int    `json:"child,omitempty"`
 		Title     string `json:"title,omitempty"`
 	}
 	if r.Status == "blocked" {
 		m.Status, m.WaitingOn, m.Why, m.ReadyWhen = "blocked", waitingOn(r), r.Why, r.ReadyWhen
+		if m.WaitingOn == "you" {
+			m.Step = r.ID
+		}
 	}
 	if n, ok := childOwner(r.Owner); ok {
 		m.Child, m.Title = n, r.Title

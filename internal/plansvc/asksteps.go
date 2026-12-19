@@ -88,7 +88,7 @@ func AskNodeStep(o AskNodeOpts, id *string) func(*taskgraph.Graph) error {
 			return err
 		}
 		*id = n.ID
-		if err := planfile.SetStatus(g, n.ID, taskgraph.Blocked, "waiting on the person's answer"); err != nil {
+		if err := planfile.SetStatus(g, n.ID, taskgraph.Blocked, planfile.AskNodeWhy); err != nil {
 			return err
 		}
 		n = g.Get(n.ID)
