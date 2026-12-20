@@ -181,6 +181,8 @@ func TestMCPXAsk_PlannedSessionIsToldToRaiseAStep(t *testing.T) {
 // A step-less ask from a non-dun agent, answered from the desk: the
 // answer is recorded on the ask (it leaves Waiting on you) and the
 // asking session is woken with it, with no plan step to unblock.
+// This is the composition: mcpx ask, desk /plans/answer, and the
+// session's log — not any of those parts alone.
 func TestMCPXAsk_AnswerWakesTheAgentThatAsked(t *testing.T) {
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
