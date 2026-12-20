@@ -368,6 +368,10 @@ func TestAsks_StoreOutlivesARestart(t *testing.T) {
 
 func TestStillOpen(t *testing.T) {
 	g := &taskgraph.Graph{Nodes: []*taskgraph.Node{{ID: "1", Status: taskgraph.Blocked}, {ID: "2", Status: taskgraph.Todo}}}
+	decided := &taskgraph.Graph{Nodes: []*taskgraph.Node{
+		{ID: "1", Status: taskgraph.Todo, DoneWhen: planfile.AskStepDoneWhen},
+		{ID: "2", Status: taskgraph.Done, DoneWhen: planfile.AskStepDoneWhen},
+	}}
 	step := func(s string) Rec { return Rec{StepAsk: proto.StepAsk{Step: s}} }
 	budget := Rec{StepAsk: proto.StepAsk{Step: proto.BudgetStep, Budget: true}}
 	for _, c := range []struct {
@@ -382,6 +386,8 @@ func TestStillOpen(t *testing.T) {
 		{step("1"), PlanView{Known: true, Mine: true}, false},
 		{budget, PlanView{Known: true, Mine: true, Paused: PausedBudget}, true},
 		{budget, PlanView{Known: true, Mine: true}, false},
+		{step("1"), PlanView{Known: true, Mine: true, Graph: decided}, true},  // ask-root: [ ] until answered
+		{step("2"), PlanView{Known: true, Mine: true, Graph: decided}, false}, // ask-root closed
 	} {
 		if got := StillOpen(c.r, c.v); got != c.want {
 			t.Fatalf("%+v %+v: %v", c.r, c.v, got)

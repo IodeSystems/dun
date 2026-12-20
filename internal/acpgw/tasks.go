@@ -1272,7 +1272,7 @@ func (h *taskHub) view(id string) plansvc.PlanView {
 	return v
 }
 
-// prune drops the asks that no longer wait on the person.
+// prune drops the asks that no longer wait on the person (plansvc.StillOpen).
 func (h *taskHub) prune() {
 	h.asks.Drop(func(r plansvc.Rec) bool { return !plansvc.StillOpen(r, h.view(r.Session)) })
 }

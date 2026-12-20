@@ -119,7 +119,7 @@ func (h *mcpxHub) askHandler(ctx context.Context, c ctl.Caller, raw json.RawMess
 	q := strings.TrimSpace(p.Question)
 	step := ""
 	if v := h.tasks.view(planID); v.Graph != nil && len(v.Graph.Nodes) > 0 && plansvc.AskRootOf(v.Graph, h.tasks.rootStep(planID)) {
-		step = h.tasks.rootStep(planID) // an ask step's owner: the ask is on its root
+		step = plansvc.OwnedRoot(h.tasks.rootStep(planID), v.Graph) // an ask step's owner: the ask is on its root
 	}
 	kind := proto.AskChoose
 	if len(p.Options) == 0 {

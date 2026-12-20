@@ -65,7 +65,7 @@ type mcpxHub struct {
 	store *mcpStore
 	logf  func(string, ...any)
 	home  func() string
-	tasks *taskHub // the gateway's ask store (tasks.go); set by newTaskHub
+	tasks *taskHub // the gateway's ask store, for the `ask` method (tasks.go); set by newTaskHub
 
 	mu     sync.Mutex
 	srv    *ctl.Server

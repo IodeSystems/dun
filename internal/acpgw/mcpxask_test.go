@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/agentkit/taskgraph"
+
 	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
@@ -104,6 +107,43 @@ func TestMCPXAsk_NoBriefingIsRefused(t *testing.T) {
 	}
 	if got := s.tasks.asks.All(); len(got) != 0 {
 		t.Fatalf("%d asks recorded on refusal", len(got))
+	}
+}
+
+func TestMCPXAsk_AskStepOwnerSurvivesPrune(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	d := dial(t, hs)
+	d.init()
+	cwd := t.TempDir()
+	sid := d.newSessionIn(cwd)
+	id := "fake:" + sid
+	path := filepath.Join(plansvc.SessionDir(s.SessionRoot, "fake", sid), plansvc.PlanName)
+	s.tasks.ensureFile(id)
+	testwait.Until(t, "the plan file", 5*time.Second, func() bool { _, err := os.Stat(path); return err == nil })
+	// An ask step's owner's plan as DelegatedPlan makes it: root `## 1 [ ]`,
+	// done when the person decided — not blocked yet.
+	plan := "# Plan: Cache store\n\n## 1 [ ] Cache store\ndone when: " + planfile.AskStepDoneWhen + "\n"
+	if err := os.WriteFile(path, []byte(plan), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the plan in the store", 5*time.Second, func() bool {
+		dd, err := s.tasks.store.Load(context.Background(), id)
+		return err == nil && len(dd.Graph.Nodes) == 1 && dd.Graph.Get("1").Status == taskgraph.Todo
+	})
+	rep := mcpxAskCall(t, s, sid, mcpxAskBriefed())
+	if rep.Error != nil {
+		t.Fatalf("an ask-step owner's ask was refused: %+v", rep.Error)
+	}
+	asks := s.tasks.asks.All()
+	if len(asks) != 1 {
+		t.Fatalf("%d asks recorded", len(asks))
+	}
+	if asks[0].StepAsk.Step != "1" || asks[0].StepAsk.Session != id {
+		t.Fatalf("ask not on its ask root: %+v", asks[0].StepAsk)
+	}
+	s.tasks.prune()
+	if got := s.tasks.asks.All(); len(got) != 1 || got[0].ID != asks[0].ID {
+		t.Fatalf("prune dropped the ask-step owner's ask: %+v", got)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -275,6 +276,13 @@ func StillOpen(r Rec, v PlanView) bool {
 		return false
 	}
 	n := v.Graph.Get(r.Step)
+	if n != nil && planfile.DecidedDoneWhen(n.DoneWhen) && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped && !Answered(n) {
+		// An ask-root's ask (DelegatedPlan makes its root `## 1 [ ]`):
+		// the root is not blocked while the owner waits, but the ask
+		// lives until the person answers it (Answered) or the root
+		// closes. A blocked step still waits, as before.
+		return true
+	}
 	return n != nil && n.Status == taskgraph.Blocked
 }
 
