@@ -37,6 +37,8 @@ import { SessionTile } from "../tiles/SessionTile";
 import { SettingsSheet } from "../forms/Settings";
 import { newTab } from "../term/open";
 import { closeOnPhone, go, goBack, hasHistory, visited } from "./actions";
+import { Rail, type RailSide } from "./Rail";
+import { pipsOf } from "./rail";
 import { cards, focusedOf, step } from "./model";
 import "./phone.css";
 import { DebugTile } from "../debug/DebugTile";
@@ -107,6 +109,7 @@ export function Phone() {
   const [streak, setStreak] = useState<{ order: string[]; at: number } | null>(null);
   const [anim, setAnim] = useState<"older" | "newer" | "fade" | "">("");
   const [pull, setPull] = useState(0);
+  const [railSide, setRailSide] = useState<RailSide>("right");
   const root = useRef<HTMLDivElement>(null);
   const kb = useVisualViewport(root);
 
@@ -258,6 +261,25 @@ export function Phone() {
   };
 
   const plans = usePlansNow();
+  const pips = pipsOf({ sessions: st.sessions, asks: plans.asks, answered: plans.answered });
+  // The rail is a flex sibling of the conversation column, never an
+  // overlay: .pWin (flex: 1 1 auto, min-width: 0) narrows by the rail's
+  // --rw instead of anything being covered. It mounts only with live
+  // pips, and not while the keyboard is up, so the composer keeps the
+  // full width then.
+  const railVisible = !!win && pips.length > 0 && !kb;
+  const rail = railVisible ? (
+    <Rail
+      pips={pips}
+      side={railSide}
+      onSide={setRailSide}
+      onPip={(pip) => {
+        if (!("sessionKey" in pip) || !pip.sessionKey) return;
+        const id = Object.values(st.wins).find((w) => w.kind === "session" && winSessionKey(w) === pip.sessionKey)?.id;
+        if (id) go(id);
+      }}
+    />
+  ) : null;
   const cl = look(st, cur ?? "", queueOf(plans.asks, plans.askSteps, [], [], plans.answered).length);
   return (
     <div ref={root} className={"phone" + (kb ? " kb" : "")}>
@@ -301,6 +323,7 @@ export function Phone() {
         </button>
       </header>
       <main className="pBody" onPointerDownCapture={() => streak && settle()}>
+        {railSide === "left" && rail}
         {!win ? (
           <EmptyDesk />
         ) : (
@@ -344,6 +367,7 @@ export function Phone() {
             )}
           </div>
         )}
+        {railSide === "right" && rail}
       </main>
       {overview && <Overview st={st} cur={cur} onPick={pick} onClose={closeOnPhone} onDone={() => setOverview(false)} />}
       {st.switcher && <Switcher />}

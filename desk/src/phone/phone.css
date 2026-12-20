@@ -55,6 +55,16 @@
 
 .pBody { flex: 1 1 auto; min-height: 0; display: flex; background: var(--panel); }
 .pWin { flex: 1 1 auto; min-width: 0; display: flex; }
+/* The gutter rail (Rail.tsx) is a flex sibling of .pWin, never an overlay:
+   .pWin's flex: 1 1 auto narrows by the rail's width (--rw, = --pip) and
+   nothing is ever covered, at any pip size. With no live pips Phone does
+   not mount the rail, so the column keeps its full width. While the
+   keyboard is up (.kb, useVisualViewport) Phone unmounts the rail too,
+   and this rule hides any rail still painted, so the composer is never
+   covered. */
+.phone { --pip: 44px; --rw: var(--pip); }
+.phone .rail { flex: 0 0 auto; width: var(--rw); }
+.phone.kb .rail { display: none; }
 .pWin.older { animation: pFromLeft .16s ease-out; }
 .pWin.newer { animation: pFromRight .16s ease-out; }
 .pWin.fade { animation: pFade .14s ease-out; }
