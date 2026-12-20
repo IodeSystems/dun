@@ -1,0 +1,138 @@
+package acpgw
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/dun/proto"
+)
+
+func mcpxAskCall(t *testing.T, s *Server, sid string, params map[string]any) ctl.Reply {
+	t.Helper()
+	a := s.agents["fake"]
+	a.mu.Lock()
+	tok := a.sessions[sid].proc.token
+	a.mu.Unlock()
+	if tok == "" {
+		t.Fatalf("no token for session %s", sid)
+	}
+	raw, _ := json.Marshal(params)
+	rep, err := ctl.Call(context.Background(), s.mcpx.listen(), ctl.Request{ID: 1, Method: "ask", Token: tok, Params: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rep
+}
+
+func mcpxAskBriefed() map[string]any {
+	return map[string]any{
+		"question":    "Which cache store?",
+		"options":     []string{"SQLite", "Postgres"},
+		"pros":        []string{"one file, no server", "scales"},
+		"cons":        []string{"one writer", "a server to run"},
+		"risks":       []string{"none", "a new dependency in CI"},
+		"recommended": []string{"SQLite"},
+		"tldr":        "The cache needs a store; SQLite keeps it one file.",
+		"why":         "one writer is all the cache has",
+		"files":       []string{"internal/cache/store.go"},
+	}
+}
+
+func TestMCPXAsk_RecordsTheAskAndTellsWhereItWent(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(t.TempDir())
+	rep := mcpxAskCall(t, s, sid, mcpxAskBriefed())
+	if rep.Error != nil {
+		t.Fatalf("ask refused: %+v", rep.Error)
+	}
+	var txt ctl.Text
+	if err := json.Unmarshal(rep.Result, &txt); err != nil {
+		t.Fatalf("result: %s: %v", rep.Result, err)
+	}
+	if !strings.Contains(txt.Text, "Waiting on you") || !strings.Contains(txt.Text, sid) {
+		t.Fatalf("the agent was not told where it went: %q", txt.Text)
+	}
+	asks := s.tasks.asks.All()
+	if len(asks) != 1 {
+		t.Fatalf("%d asks recorded", len(asks))
+	}
+	r := asks[0]
+	if r.StepAsk.Question != "Which cache store?" || r.StepAsk.Kind != proto.AskChoose || r.StepAsk.Session != s.tasks.planOf("fake", sid) {
+		t.Fatalf("ask: %+v", r.StepAsk)
+	}
+	if r.StepAsk.Owner == nil || r.StepAsk.Owner.Session != sid {
+		t.Fatalf("ask not owned by the agent's session: %+v", r.StepAsk.Owner)
+	}
+	if r.StepAsk.Brief == nil || r.StepAsk.Brief.TLDR == "" {
+		t.Fatalf("briefing not kept: %+v", r.StepAsk.Brief)
+	}
+	if !strings.Contains(txt.Text, r.ID) {
+		t.Fatalf("the reply names no ask id %s: %q", r.ID, txt.Text)
+	}
+	// It survives a prune: a step-less ask while its session is held.
+	s.tasks.prune()
+	if got := s.tasks.asks.All(); len(got) != 1 || got[0].ID != r.ID {
+		t.Fatalf("prune dropped the ask: %+v", got)
+	}
+}
+
+func TestMCPXAsk_NoBriefingIsRefused(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(t.TempDir())
+	rep := mcpxAskCall(t, s, sid, map[string]any{
+		"question":    "Which cache store?",
+		"options":     []string{"SQLite", "Postgres"},
+		"recommended": []string{"SQLite"},
+	})
+	if rep.Error == nil {
+		t.Fatalf("an ask with no briefing was recorded: %s", rep.Result)
+	}
+	if !strings.Contains(rep.Error.Message, "briefing") || !strings.Contains(rep.Error.Message, "dunctl ask") {
+		t.Fatalf("refusal does not name a briefing: %q", rep.Error.Message)
+	}
+	if got := s.tasks.asks.All(); len(got) != 0 {
+		t.Fatalf("%d asks recorded on refusal", len(got))
+	}
+}
+
+func TestMCPXAsk_PlannedSessionIsToldToRaiseAStep(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	d := dial(t, hs)
+	d.init()
+	cwd := t.TempDir()
+	sid := d.newSessionIn(cwd)
+	id := "fake:" + sid
+	path := filepath.Join(plansvc.SessionDir(s.SessionRoot, "fake", sid), plansvc.PlanName)
+	s.tasks.ensureFile(id)
+	testwait.Until(t, "the plan file", 5*time.Second, func() bool { _, err := os.Stat(path); return err == nil })
+	plan := "# Plan: notes\n\n## 1 [ ] Write the notes\naccount: not yet\ndone when: `true`\n"
+	if err := os.WriteFile(path, []byte(plan), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the plan in the store", 5*time.Second, func() bool {
+		dd, err := s.tasks.store.Load(context.Background(), id)
+		return err == nil && len(dd.Graph.Nodes) == 1
+	})
+	rep := mcpxAskCall(t, s, sid, mcpxAskBriefed())
+	if rep.Error == nil {
+		t.Fatalf("a planned session's direct ask was recorded: %s", rep.Result)
+	}
+	if !strings.Contains(rep.Error.Message, "plan step") || !strings.Contains(rep.Error.Message, "delegate: spawn") {
+		t.Fatalf("refusal does not tell the agent to raise a plan step: %q", rep.Error.Message)
+	}
+	if got := s.tasks.asks.All(); len(got) != 0 {
+		t.Fatalf("%d asks recorded on refusal", len(got))
+	}
+}

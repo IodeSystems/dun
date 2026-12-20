@@ -269,6 +269,8 @@ func StillOpen(r Rec, v PlanView) bool {
 		return true
 	case r.Budget:
 		return v.Paused == PausedBudget
+	case r.Step == "":
+		return true // a step-less ask (gateway mcpx `ask`): kept while its session is known
 	case v.Graph == nil:
 		return false
 	}

@@ -65,6 +65,7 @@ type mcpxHub struct {
 	store *mcpStore
 	logf  func(string, ...any)
 	home  func() string
+	tasks *taskHub // the gateway's ask store (tasks.go); set by newTaskHub
 
 	mu     sync.Mutex
 	srv    *ctl.Server
@@ -139,6 +140,7 @@ func (h *mcpxHub) listen() string {
 				return res, err
 			})
 	}
+	srv.HandleWith("ask", ctl.MethodOpts{Default: 30 * time.Second, Max: time.Minute}, h.askHandler)
 	if h.msg != nil {
 		for name, fn := range h.msg.ctlMethods() {
 			srv.HandleWith(name, ctl.MethodOpts{Default: 30 * time.Second, Max: msgWaitMax + time.Minute},

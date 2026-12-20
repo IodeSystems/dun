@@ -168,7 +168,11 @@ var (
 )
 
 func newTaskHub(s *Server) *taskHub {
-	return &taskHub{s: s, stop: make(chan struct{}), svcs: map[string]*plansvc.Service{}, owners: map[string]*gwOwner{}, knobs: gwPlanKnobs}
+	h := &taskHub{s: s, stop: make(chan struct{}), svcs: map[string]*plansvc.Service{}, owners: map[string]*gwOwner{}, knobs: gwPlanKnobs}
+	if s.mcpx != nil {
+		s.mcpx.tasks = h // the mcpx socket's `ask` method (mcpxask.go)
+	}
+	return h
 }
 
 // enabled reports whether the gateway keeps plans and tasks: it has a
@@ -1261,6 +1265,9 @@ func (h *taskHub) view(id string) plansvc.PlanView {
 		v.Known = true
 		g := d.Graph
 		v.Graph = &g
+	}
+	if !v.Known && h.live(id) { // held, or its log kept: a step-less ask still waits
+		v.Known = true
 	}
 	return v
 }
