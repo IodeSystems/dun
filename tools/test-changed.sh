@@ -21,6 +21,10 @@
 # that the local gate does not run the whole suite (docs/notes/test-times.md).
 set -euo pipefail
 
+# A stale FMTCHECK_FILES from the caller's environment must not scope
+# (or empty) this run's fmtcheck: it is set below from $changed only.
+unset FMTCHECK_FILES
+
 cd "$(git rev-parse --show-toplevel)"
 BASE="${BASE:-origin/dev}"
 base=$(git merge-base "$BASE" HEAD)
@@ -136,6 +140,20 @@ if grep -qE '^tools/(publish-unstable|publish-unstable-test)\.sh$' <<<"$changed"
 	echo "test-changed: tools/publish-unstable-test.sh"
 	[ -n "${LIST:-}" ] || tools/publish-unstable-test.sh || status=$?
 	shellonly=1
+fi
+# Scope tools/fmtcheck to the change: the .go files in $changed that
+# still exist on disk (deleted files are not checkable, and fmtcheck
+# skips missing entries anyway). Only fmtcheck reads FMTCHECK_FILES;
+# other packages ignore it. Set it before the go test runs below so
+# the repeated changed-tests run is scoped the same way.
+changed_go=()
+while IFS= read -r f; do
+	case "$f" in
+	*.go) [ -f "$f" ] && changed_go+=("$f") ;;
+	esac
+done <<<"$changed"
+if [ "${#changed_go[@]}" -gt 0 ]; then
+	export FMTCHECK_FILES="$(printf '%s\n' "${changed_go[@]}")"
 fi
 if [ "${#pkgs[@]}" -gt 0 ]; then
 	mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | sort)
