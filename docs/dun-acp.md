@@ -30,6 +30,18 @@ plan owners without dund"); dund adds dun's own sessions. Views
 particular to dun (the plan, sub-agents, jobs) are shown only for an agent
 that sends them, in ACP's `_meta` extensions.
 
+**Use dun: the desk first.** The desk is the recommended way to use dun.
+`dun-acp serve` runs the gateway on a plain local origin —
+`http://127.0.0.1:7477/` by default (`--addr 127.0.0.1:7477`) — with no
+relay, DNS, or special domain name needed for local use; open that address
+in a browser on the same machine. The desk asks for the gateway's token
+once (`dun-acp token` prints it). **The TUI is deprecated.** Running bare
+`dun` still opens the terminal UI, and it still works, but it is
+deprecated: no new features, and it will eventually be removed. Its
+remaining unique ground is a terminal with no browser — an ssh-only host,
+or a machine reached only over ssh — where the desk needs a browser that
+can reach the gateway.
+
 ## ACP's transports
 
 ACP is JSON-RPC 2.0, like MCP. The spec's transports page still defines only

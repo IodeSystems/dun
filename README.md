@@ -40,6 +40,29 @@ make install                         # ~/.local/bin/dun
 `make fresh-build` proves these steps on a fresh `ubuntu:24.04` container
 (docker; `TEST=1` adds `make test`).
 
+## How to use dun
+
+**Use the desk.** The desk is the recommended way to use dun. Run the
+gateway on this machine and open it in a browser:
+
+```sh
+dun-acp serve          # desk at http://127.0.0.1:7477/ (--addr 127.0.0.1:7477)
+```
+
+No relay, DNS, or special domain name is needed for local use: the desk
+runs on a plain local origin, on `127.0.0.1` (a LAN address with
+`--addr`). The desk asks for the gateway's token once; `dun-acp token`
+prints it. The gateway runs the agents in `agents.json` (and those found
+on the host) and serves each over ACP. Design: `docs/dun-acp.md`.
+
+**The TUI is deprecated.** Running bare `dun` still opens the terminal UI,
+and it still works, but it is deprecated: no new features, and it will
+eventually be removed. Its remaining unique ground is a terminal with no
+browser — an ssh-only host, or a machine reached only over ssh — where the
+desk needs a browser that can reach the gateway. For everything else, use
+the desk above. The one-shot (`-p`) and programmatic (`--engine`) forms
+below are not the TUI.
+
 ## MCP servers
 
 dun knows two tool servers of its own: `poly-lsp` (poly-lsp-mcp) and `raglit`.
@@ -278,7 +301,7 @@ dun --setup   # Bubble Tea wizard: log in to a provider (an OpenAI-compatible
 # ~/.cache/dun (override: DUN_BIN); skip the check with DUN_NO_AUTOBUILD=1.
 # Plain build without install:  go build -o dun ./cmd/dun
 
-# interactive Bubble Tea UI — the DEFAULT, no flag needed
+# interactive Bubble Tea UI (TUI) — deprecated, still works; use the desk above (no flag needed)
 DUN_LLM_KEY=... dun --workspace ./my-project
 
 # one-shot: the work on stderr, the answer on stdout (or the task on stdin: echo ... | dun -p)
