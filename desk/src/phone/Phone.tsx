@@ -42,6 +42,8 @@ import "./phone.css";
 import { DebugTile } from "../debug/DebugTile";
 import { ArtifactWin } from "../artifact/ArtifactWin";
 import { PlansWin } from "../plans/PlansWin";
+import { usePlansNow } from "../plans/plans";
+import { queueOf } from "../plans/waitqueue";
 import { ChildTile } from "../agents/ChildTile";
 import { ToolWin } from "../tools/ToolWin";
 
@@ -59,7 +61,12 @@ interface Look {
   dot: Status | "none" | "dirty" | "conflict" | "clean" | "loading" | "error";
 }
 
-function look(st: store.State, id: string): Look {
+/** Waiting on you's subtitle: how many wait now, so the bar agrees with the view (Carl's first desk round: "One at a time" over All dun!). */
+export function queueSub(n: number): string {
+  return n === 0 ? "Nothing waiting" : n === 1 ? "1 waiting" : `${n} waiting, one at a time`;
+}
+
+function look(st: store.State, id: string, waiting = 0): Look {
   const w = st.wins[id];
   if (!w) return { title: "…", sub: "", dot: "none" };
   const title = winTitle(w, st.host, st.sessions);
@@ -68,7 +75,7 @@ function look(st: store.State, id: string): Look {
   if (w.kind === "hostsec") return { title, sub: "Its user, folders and privileged changes", dot: "none" };
   if (w.kind === "devices") return { title, sub: "The system's devices and hosts", dot: "none" };
   if (w.kind === "debug") return { title, sub: "Network, rendering, timings, errors", dot: "none" };
-  if (w.kind === "plans") return { title, sub: w.view === "asks" || w.view === "proposals" ? "Asks and proposals" : w.view === "tasks" ? "Every plan and its tracked work" : "queue" in w.view ? "One at a time" : "yours" in w.view ? "What you asked" : "yourAsk" in w.view ? "One of your asks" : "ask" in w.view ? "An ask" : "A plan's steps", dot: "none" };
+  if (w.kind === "plans") return { title, sub: w.view === "asks" || w.view === "proposals" ? "Asks and proposals" : w.view === "tasks" ? "Every plan and its tracked work" : "queue" in w.view ? queueSub(waiting) : "yours" in w.view ? "What you asked" : "yourAsk" in w.view ? "One of your asks" : "ask" in w.view ? "An ask" : "A plan's steps", dot: "none" };
   if (w.kind === "editor") return { title, sub: w.path, dot: editor.hooks.status?.(w.host, w.path) ?? "none" };
   if (w.kind === "files") return { title, sub: w.path, dot: "none" };
   if (w.kind === "terminal") return { title, sub: w.cwd, dot: "none" };
@@ -250,7 +257,8 @@ export function Phone() {
     },
   };
 
-  const cl = look(st, cur ?? "");
+  const plans = usePlansNow();
+  const cl = look(st, cur ?? "", queueOf(plans.asks, plans.askSteps, [], [], plans.answered).length);
   return (
     <div ref={root} className={"phone" + (kb ? " kb" : "")}>
       <header className={"pHead" + ident.className} style={ident.style} {...bar}>

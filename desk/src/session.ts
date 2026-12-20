@@ -11,9 +11,11 @@ export type Item =
   // images: the message's image blocks (images/ref.ts), shown after its text
   | { kind: "user"; text: string; steered?: boolean; qid?: string; from?: string; images?: ImageRef[]; instr?: Instr; auto?: boolean; queue?: QueueMark } // steered: sent while a turn ran (queue.ts); qid: the queued message it was (queue.ts), its row's key, so delivering it moves no row; from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf); auto: dun or dund sent it in the person's place (autoTag); queue: a message dun queued while a turn ran (applyNotes's _dun/queue)
   // started, ended: a thought seen live, its first and last chunk's times (ms)
-  | { kind: "agent" | "thought"; text: string; images?: ImageRef[]; started?: number; ended?: number }
-  | { kind: "tool"; id: string }
-  | { kind: "note"; text: string }
+  // nudge: said in the turn of the gateway's rename nudge (names.go), the agent's own business: not drawn
+  // mid: the agent's messageId for its message (internal/acp agentText: one a turn); a chunk of another starts a message of its own
+  | { kind: "agent" | "thought"; text: string; images?: ImageRef[]; started?: number; ended?: number; nudge?: boolean; mid?: string }
+  | { kind: "tool"; id: string; nudge?: boolean }
+  | { kind: "note"; text: string; nudge?: boolean }
   // A form the agent asked (the gateway's _dunacp/form) and, once settled,
   // its outcome (_dunacp/form_done), as a line: never a secret's value.
   | { kind: "form"; formId: string; message: string; schema?: any; outcome?: string }
@@ -323,6 +325,7 @@ export interface Session {
   commands: Command[];
   working: boolean;
   turnEnded?: boolean; // the last prompt finished: the next chunk is a new message
+  nudging?: boolean; // the gateway's rename nudge's turn runs: what it says is marked nudge, and not drawn
   connected: boolean;
   ended?: string;
   clearedAt?: number; // items before this index predate the last /clear
@@ -584,11 +587,18 @@ export function instrOf(u: any): { instr: Instr; text: string } | undefined {
   return { instr: { kind: String(m.kind ?? ""), from: String(m.from ?? "the project"), file: String(m.file ?? "") }, text };
 }
 
+/** The step a sub-agent's brief gives it ("Work step 1 of your parent's plan:" … "## 1 [>] Check the README"), its title; undefined for any other message. */
+export function briefStep(text: string): string | undefined {
+  if (!/^Work step \S+ of your parent's plan/.test(text.trimStart())) return undefined;
+  const m = /^#{2,3} \S+ \[.\] (.+)$/m.exec(text);
+  return m ? m[1].trim() : undefined;
+}
+
 /** Appends a chunk, joining it to the last item when it is of the same
  *  kind. A steered message's first part starts a message of its own; the
  *  rest join it, and nothing else does. Another session's message is one of
  *  its own, and nothing joins it. */
-function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number, from?: string, img?: ImageRef | null, instr?: Instr, qid?: string) {
+function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steered?: number, from?: string, img?: ImageRef | null, instr?: Instr, qid?: string, mid?: string) {
   const items = d.s.items;
   const last = items[items.length - 1];
   const auto = kind === "user" && autoTag.test(text); // dun or dund's own message: its own item, shown lightly
@@ -597,7 +607,9 @@ function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steer
   // A queued message's blocks join each other and nothing else: each is the
   // row it was while queued (a steered one's parts say it: steered > 0).
   const sameQ = kind !== "user" || steered !== undefined || (last?.kind === "user" ? last.qid : undefined) === qid;
-  const join = sameQ && !from && !instr && !auto && !lastFrom && !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
+  // Another message of the agent's (its messageId changed) is one of its own.
+  const sameMsg = kind !== "agent" || last?.kind !== "agent" || last.mid === mid;
+  const join = sameQ && sameMsg && !from && !instr && !auto && !lastFrom && !!last && last.kind === kind && !d.s.turnEnded && (steered === undefined ? !lastSteered : steered > 0 && lastSteered);
   if (join) {
     const it = d.items();
     const l = last as { text: string; images?: ImageRef[] };
@@ -612,6 +624,17 @@ function chunk(d: Draft, kind: "user" | "agent" | "thought", text: string, steer
   if (kind === "user" && auto) (item as { auto?: boolean }).auto = true;
   if (img) (item as { images?: ImageRef[] }).images = [img];
   if (kind === "thought" && d.now !== undefined) Object.assign(item, { started: d.now, ended: d.now }); // a thought seen live is timed
+  if (kind === "agent" && mid) (item as { mid?: string }).mid = mid;
+  if (kind === "user") d.s.nudging = false;
+  else if (d.s.nudging) (item as { nudge?: boolean }).nudge = true;
+  // A sub-agent's first message is its parent's brief for a step: with no
+  // title of its own yet, it is named by that step, not only by the folder
+  // its parent shares (desk-subagents' first round: the helper's window
+  // read "greet", as its parent's did).
+  if (kind === "user" && !d.s.title && !items.some((x) => x.kind === "user")) {
+    const step = briefStep(text);
+    if (step) d.s.title = step;
+  }
   d.items().push(item);
   d.s.turnEnded = false;
 }
@@ -658,8 +681,11 @@ function step(d: Draft, u: any) {
       if (ins) return chunk(d, "user", ins.text, part, undefined, null, ins.instr);
       // The gateway's rename nudge (internal/acpgw/names.go): a quiet line, not the person's message.
       if (u?.content?._meta?.["dunacp/nudge"]) {
-        d.items().push({ kind: "note", text: "Asked the agent to name this session." });
+        // Not drawn, nor what the agent says to it (Carl's first desk
+        // round, 2026-12-19): the name shows in the side bar and the title.
+        d.items().push({ kind: "note", text: "Asked the agent to name this session.", nudge: true });
         d.s.turnEnded = true;
+        d.s.nudging = true;
         return;
       }
       const from = msgFrom(u);
@@ -668,9 +694,14 @@ function step(d: Draft, u: any) {
     }
     case "agent_message_chunk": {
       hadTurn(d);
+      // dun's account at a turn's end of what waits and what is left open
+      // (internal/acp turnNoteMeta): the desk has its own (the asks'
+      // lines, Waiting on you, the plan), and as text it stayed in the
+      // chat after the answer, still "waiting" (Carl's first desk round).
+      if (u.content?._meta?.["dun/turnNote"]) return;
       // An image is shown, not named (its blockText).
       const img = blockImage(u.content);
-      return chunk(d, "agent", img ? "" : blockText(u.content), undefined, undefined, img);
+      return chunk(d, "agent", img ? "" : blockText(u.content), undefined, undefined, img, undefined, undefined, typeof u.messageId === "string" ? u.messageId : undefined);
     }
     case "agent_thought_chunk":
       hadTurn(d);
@@ -692,7 +723,7 @@ function step(d: Draft, u: any) {
       const seen = d.s.tools[t.id];
       timed(t, seen, d.now);
       d.tools()[t.id] = t;
-      if (!seen) d.items().push({ kind: "tool", id: t.id });
+      if (!seen) d.items().push(d.s.nudging ? { kind: "tool", id: t.id, nudge: true } : { kind: "tool", id: t.id });
       return;
     }
     case "tool_call_update": {
@@ -711,7 +742,7 @@ function step(d: Draft, u: any) {
       const seen = d.s.tools[t.id];
       timed(t, seen, d.now);
       d.tools()[t.id] = t;
-      if (!seen) d.items().push({ kind: "tool", id: t.id });
+      if (!seen) d.items().push(d.s.nudging ? { kind: "tool", id: t.id, nudge: true } : { kind: "tool", id: t.id });
       return;
     }
     case "plan":
@@ -786,6 +817,7 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
         hadTurn(d);
         d.s.working = false;
         d.s.turnEnded = true;
+        d.s.nudging = false;
         d.s.stopping = false;
         break;
       case "_dunacp/session_restored": // brought back from the gateway's log after a restart

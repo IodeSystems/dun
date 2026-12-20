@@ -93,6 +93,14 @@ var titleNames = map[string]string{"exec": "bash"}
 
 // toolTitle is the tool's name and its main argument, on one line.
 func toolTitle(tool string, args map[string]any, cwd string) string {
+	if c, _ := args["command"].(string); c != "" {
+		if q := dunctlAskQuestion(c); q != "" {
+			return "Asked you: " + clip(q, 80)
+		}
+		if u := dunctlProposeUse(c); u != "" {
+			return "Proposed: " + clip(u, 80)
+		}
+	}
 	if n, ok := titleNames[tool]; ok {
 		tool = n
 	}
@@ -204,4 +212,83 @@ func resultContent(result string, edits []proto.FileEdit) []sdk.ToolCallContent 
 		}
 	}
 	return out
+}
+
+// dunctlAskQuestion is the question a `dunctl ask "…" --tldr …` command
+// asks the person, "" for any other command. Its call's title says that
+// question (the side bar's line under a session, any editor's card)
+// rather than the command and its flags: "bash: dunctl ask "Which
+// greeting… --tldr …" read as a command the person had to run (Carl's
+// first desk round, 2026-12-19).
+func dunctlAskQuestion(cmd string) string {
+	i := strings.Index(cmd, "dunctl ask ")
+	if i < 0 || (i > 0 && !strings.ContainsRune(" \t;&|(", rune(cmd[i-1]))) {
+		return ""
+	}
+	return shellWord(cmd[i+len("dunctl ask "):])
+}
+
+// dunctlProposeUse is what a `dunctl propose … --use "…"` command puts to
+// the person (its use, the proposal's question), "" for any other
+// command: its title says that, as an ask's says its question (the
+// desk-proposals walk's first round showed "bash: dunctl propose --n…").
+func dunctlProposeUse(cmd string) string {
+	i := strings.Index(cmd, "dunctl propose ")
+	if i < 0 || (i > 0 && !strings.ContainsRune(" \t;&|(", rune(cmd[i-1]))) {
+		return ""
+	}
+	rest := cmd[i:]
+	for _, flag := range []string{" --use=", " --use "} {
+		if j := strings.Index(rest, flag); j >= 0 {
+			return shellWord(rest[j+len(flag):])
+		}
+	}
+	return ""
+}
+
+// shellWord is the first shell word of s (quoted or bare, its quotes off),
+// on one line; "" for a flag.
+func shellWord(s string) string {
+	rest := strings.TrimLeft(s, " \t")
+	var b strings.Builder
+	for j := 0; j < len(rest); j++ {
+		ch := rest[j]
+		switch {
+		case ch == ' ' || ch == '\t' || ch == '\n':
+			j = len(rest)
+		case ch == '\'':
+			k := strings.IndexByte(rest[j+1:], '\'')
+			if k < 0 {
+				k = len(rest) - j - 1
+			}
+			b.WriteString(rest[j+1 : j+1+k])
+			j += k + 1
+		case ch == '"':
+			for j++; j < len(rest) && rest[j] != '"'; j++ {
+				if rest[j] == '\\' && j+1 < len(rest) {
+					j++
+				}
+				b.WriteByte(rest[j])
+			}
+		case ch == '\\' && j+1 < len(rest):
+			j++
+			b.WriteByte(rest[j])
+		default:
+			b.WriteByte(ch)
+		}
+	}
+	q := strings.TrimSpace(b.String())
+	if strings.HasPrefix(q, "-") {
+		return ""
+	}
+	q, _, _ = strings.Cut(q, "\n")
+	return q
+}
+
+// clip cuts s to n runes, an ellipsis at the cut.
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }

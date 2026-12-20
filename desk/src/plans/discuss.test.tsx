@@ -106,7 +106,7 @@ describe("a proposal's discussion", () => {
     expect(host.querySelector(".plQAsk")!.compareDocumentPosition(disc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // on the right
     await act(async () => disc.click());
     expect(discusses()[1]).toEqual({ sessionId: "d7", step: "2", ask: "pa1", start: true });
-    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 2");
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 2 ");
     expect(store.get().sessions["hz/dun/d7.2"]).toBeTruthy(); // the sub-agent's own session, held
     expect(host.querySelector(".chatPane .log")).toBeTruthy(); // its chat
     // Opened again: found, not started again.
@@ -115,7 +115,7 @@ describe("a proposal's discussion", () => {
     reqs = [];
     await view();
     expect(discusses()).toEqual([{ sessionId: "d7", step: "2", ask: "pa1", start: false }]);
-    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 2");
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 2 ");
   });
 
   it("starts with a first message, which goes to the sub-agent, and each item has its own", async () => {
@@ -135,7 +135,7 @@ describe("a proposal's discussion", () => {
     await act(async () => btn("Next").click());
     expect(host.querySelector(".plQDisc")).toBeNull(); // the other item: none yet
     await act(async () => btn("Discuss").click());
-    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 3");
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 3 ");
   });
 
   it("an ask step's owner keeps its chat as the discussion", async () => {
@@ -213,7 +213,7 @@ describe("a proposal's discussion", () => {
     await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(reviewPosts.at(-1)).toEqual({ id: "review:ab12", start: true });
     await act(async () => new Promise((r) => setTimeout(r, 0))); // the host's answer read
-    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 1");
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 1 ");
     const sub = store.get().sessions["hz/dun/r5.1"]; // the host's sub-agent, held
     expect([...sub.queued.map((q: any) => q.text), ...sub.items.filter((i: any) => i.kind === "user").map((i: any) => i.text)]).toContain("Is item 1 worth it?");
     // Opened again: found, not started again.
@@ -223,7 +223,7 @@ describe("a proposal's discussion", () => {
     await view();
     await act(async () => new Promise((r) => setTimeout(r, 0)));
     expect(reviewPosts).toEqual([{ id: "review:ab12", start: false }]);
-    expect(host.querySelector(".plQDisc")!.textContent).toBe("Discussing with sub-agent 1");
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 1 ");
     await act(async () => btn("Approve").click());
     expect(posts.at(-1)).toEqual({ id: "review:ab12", approve: true, items: [1] });
   });

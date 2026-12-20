@@ -186,3 +186,16 @@ func TestSystemPromptHeldBeforeOpen(t *testing.T) {
 		t.Errorf("the editor got %q: the rules-text answer is not the command's reply", said)
 	}
 }
+
+// TestChildSessionOpensWithoutTheWaits: a sub-agent's session
+// ("<parent>.<n>") is hosted by its parent's engine, which takes no
+// controls: its open waits for neither the instructions nor the config,
+// so a running helper's window fills at once (desk-subagents' first
+// round: it opened empty while the bounds ran out). Any other waits.
+func TestChildSessionOpensWithoutTheWaits(t *testing.T) {
+	for id, want := range map[string]bool{"dun-20261219-1": true, "dun-20261219-1.1": false, "dun-20261219-1.12": false, "a.b.1": true} {
+		if got := waitsForEngine(id); got != want {
+			t.Errorf("waitsForEngine(%q) = %v, want %v", id, got, want)
+		}
+	}
+}

@@ -103,14 +103,17 @@ export function QueueView({ at, of }: { at?: string; /** A session's key: only i
     <div className="pane plansWin plQueue" aria-label="Waiting on you">
       {head}
       <p className="plQBar">
-        <button type="button" className="plQLater" onClick={onLater} disabled={q.length < 2} title="Keep it waiting and go on">
-          Later
-        </button>
+        {/* One item: no Later, no Next, no "1 of 1" (nothing to move to). */}
+        {q.length > 1 && (
+          <button type="button" className="linkish plQLater" onClick={onLater} title="Keep it waiting and go on">
+            Later
+          </button>
+        )}
         <span className="plQPos">
-          {i + 1} of {q.length}
+          {q.length > 1 && `${i + 1} of ${q.length}`}
           {closing && (
             <span className="plQSaid" role="status">
-              {" · "}
+              {q.length > 1 && " · "}
               {closingText(closing)}
             </span>
           )}
@@ -120,9 +123,11 @@ export function QueueView({ at, of }: { at?: string; /** A session's key: only i
             open the chat
           </button>
         )}
-        <button type="button" className="plQNext" onClick={() => go(nextOf(q, it.key))} disabled={q.length < 2}>
-          Next
-        </button>
+        {q.length > 1 && (
+          <button type="button" className="linkish plQNext" onClick={() => go(nextOf(q, it.key))}>
+            Next
+          </button>
+        )}
       </p>
       <Item key={it.key} it={it} />
     </div>
@@ -275,9 +280,17 @@ function Item({ it }: { it: QueueItem }) {
   return (
     <>
       <h2 className="plHead">{itemLabel(it)}</h2>
-      <p className="plQState">{[askHead(a), state].filter(Boolean).join(" · ")}</p>
-      {a.brief?.tldr && a.question && <p className="plBigQ">{a.question}</p>}
-      {a.brief && <BriefPanel b={a.brief} host={a.host} cwd={a.cwd} />}
+      {/* The question once (Carl's first desk round, 2026-12-19: the head,
+          the tl;dr and the card each said it): the head is the question, the
+          line under it the task it is for, the briefing its tl;dr, and the
+          card below only the answer. A live one's form keeps its own. */}
+      {a.live ? (
+        <p className="plQState">{[askHead(a), state].filter(Boolean).join(" · ")}</p>
+      ) : (
+        (a.goal || state) && <p className="plQState">{[a.goal, state].filter(Boolean).join(" · ")}</p>
+      )}
+      {/* A choice's options are its answer's rows, each with its pros, cons and risks (AskAnswerBar). */}
+      {a.brief && <BriefPanel b={a.brief} host={a.host} cwd={a.cwd} noOptions={!a.live && !(a.stale && parent) && a.kind === "choose" && a.options.length > 0} />}
       {a.stale && parent ? (
         <p className="plActs">
           {sent ? (
@@ -291,7 +304,7 @@ function Item({ it }: { it: QueueItem }) {
           )}
         </p>
       ) : (
-        <AskCard a={a} chat />
+        <AskCard a={a} chat bare={!a.live} />
       )}
       {a.review ? <ItemDiscussion host={a.host} s={a} parent="" of={{ review: a.id }} placeholder="Ask about this review" /> : chat && discussable(a) && store.discussOf(a.host, a.agent) ? <Discussion a={a} parent={chat} /> : <ChatPane skey={chat} waiting="Opening the owner's chat…" />}
     </>
@@ -321,7 +334,7 @@ function Discussion({ a, parent }: { a: PlanAsk; parent: string }) {
 }
 
 /** The briefing: the tl;dr, each option with its pros, cons and risks (the recommended one marked), why, the risks, the links and files. */
-export function BriefPanel({ b, host, cwd }: { b: Brief; host: string; cwd: string }) {
+export function BriefPanel({ b, host, cwd, noOptions }: { b: Brief; host: string; cwd: string; /** The answer's rows below show the options: not listed here too. */ noOptions?: boolean }) {
   const part = (k: string, v?: string) =>
     v ? (
       <span className="plBriefP">
@@ -331,7 +344,7 @@ export function BriefPanel({ b, host, cwd }: { b: Brief; host: string; cwd: stri
   return (
     <div className="plBrief" aria-label="Briefing">
       {b.tldr && <p className="plBriefT">{b.tldr}</p>}
-      {b.options.length > 0 && (
+      {b.options.length > 0 && !noOptions && (
         <ul className="plBriefOpts">
           {b.options.map((o) => (
             <li key={o.label} className={o.label === b.recommend ? "rec" : undefined}>

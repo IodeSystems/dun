@@ -3,7 +3,7 @@ import type { HostInfo } from "../hosts";
 import { newSession, sessionState, type Session } from "../session";
 import type { State, Win } from "../store";
 import * as wm from "../wm";
-import { activityOf, costShort, drawerSettle, EARLIER_MAX, lastToolLine, navModel, newSessionTarget, paceText, sessionTip, shortTitle, todaySpend, whenText } from "./model";
+import { activityOf, costShort, drawerSettle, EARLIER_MAX, lastToolLine, navModel, newSessionTarget, paceText, saidSinceLastTool, sessionTip, shortTitle, todaySpend, whenText } from "./model";
 import type { Logged } from "../recent";
 
 const hosts: HostInfo[] = [
@@ -238,6 +238,17 @@ describe("a row's fields", () => {
     expect(s1.activity).toBe("stopped");
     expect(activityOf({ held: true, state: "your-turn", s: { ...newSession("z", "fake", "/w", "box"), loop: { every: "5m", prompt: "p" } }, l: undefined })).toBe("scheduled");
     expect(activityOf({ held: true, state: "plan-finished", s: newSession("z", "fake", "/w", "box"), l: undefined })).toBe("done");
+  });
+
+  it("once a held session said something after its last call, its line is what it said, not the call", () => {
+    const st = desk();
+    const s1 = st.sessions["box/fake/s1"];
+    const call = { id: "a", title: "Asked you: Which greeting?", status: "completed", content: [], locations: [] } as any;
+    st.sessions["box/fake/s1"] = { ...s1, tools: { a: call }, items: [{ kind: "tool", id: "a" }, { kind: "agent", text: "You chose to keep it." }] };
+    const n = one(st, [log("s1", { activity: "stopped", line: "Asked you: Which greeting?" })], "s1");
+    expect([n.line, n.snippet]).toEqual(["", "You chose to keep it."]);
+    expect(saidSinceLastTool({ items: [{ kind: "agent", text: "x" }, { kind: "tool", id: "a" }] })).toBe(false);
+    expect(saidSinceLastTool({ items: [{ kind: "tool", id: "a" }, { kind: "agent", text: "named", nudge: true }] })).toBe(false); // the rename nudge's turn
   });
 
   it("the last tool call's title_for_user, else its title", () => {

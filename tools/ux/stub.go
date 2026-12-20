@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -137,6 +138,9 @@ func llmHandler(reqLog io.Writer) http.Handler {
 // options and a recommendation, the shape a real model sends.
 const askArgs = `{"question":"Which colour should the greeting use?","options":["red","green"],"recommended":"green"}`
 
+// callSeq numbers the stub's tool calls (toolCall).
+var callSeq atomic.Int64
+
 // toolCall answers with one call to the tool named, with args (JSON; ""
 // is ask_user's askArgs, or none for any other tool).
 func toolCall(w http.ResponseWriter, req chatRequest, name, args string, usage map[string]any) {
@@ -146,7 +150,10 @@ func toolCall(w http.ResponseWriter, req chatRequest, name, args string, usage m
 			args = askArgs
 		}
 	}
-	tc := map[string]any{"index": 0, "id": "call_stub_1", "type": "function",
+	// One id a call: a walk's session makes several, and an id seen again
+	// is the same call to whoever keeps them by id.
+	id := fmt.Sprintf("call_stub_%d", callSeq.Add(1))
+	tc := map[string]any{"index": 0, "id": id, "type": "function",
 		"function": map[string]any{"name": name, "arguments": args}}
 	if !req.Stream {
 		w.Header().Set("Content-Type", "application/json")

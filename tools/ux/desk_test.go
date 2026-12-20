@@ -103,3 +103,89 @@ func TestAssemble_DeskBrief(t *testing.T) {
 		t.Errorf("run.json screen %q terminal %q %v", rf.Screen, rf.Terminal, err)
 	}
 }
+
+// The other desk walks' flows (deskflows.go): each request starts its
+// own, and each turn after it follows from the last message.
+func TestDeskFlows(t *testing.T) {
+	tools := []json.RawMessage{json.RawMessage(`{"type":"function","function":{"name":"bash"}}`), json.RawMessage(`{"type":"function","function":{"name":"write"}}`)}
+	cmdOf := func(args string) string {
+		var a struct{ Command string }
+		_ = json.Unmarshal([]byte(args), &a)
+		return a.Command
+	}
+	step := func(ms ...json.RawMessage) (string, string, string) {
+		return cannedCall(chatRequest{Tools: tools, Messages: ms})
+	}
+	// Proposals: propose, then revise on a rejection, then save the approved one.
+	req := msg("user", "Write the release note for Friday")
+	if _, call, args := step(req); call != "bash" || !strings.HasPrefix(cmdOf(args), "dunctl propose ") || !strings.Contains(cmdOf(args), "--risks") {
+		t.Fatalf("propose: %s %s", call, args)
+	}
+	added := msg("tool", "Added as step 1 of your plan: your proposal, [!] blocked by you")
+	if r, _, _ := step(req, msg("assistant", ""), added); r != propAsked {
+		t.Fatalf("proposed: %q", r)
+	}
+	rej := msg("user", `[dun] step 1 ("x") rejected by you`+"\nyou rejected proposal pa1 (x): say it is quiet.")
+	if _, call, args := step(req, added, rej); call != "bash" || !strings.Contains(cmdOf(args), "quiet release") {
+		t.Fatalf("revise: %s %s", call, args)
+	}
+	if r, _, _ := step(req, added, rej, msg("tool", "Added as step 2 of your plan: your proposal")); r != propRevisedS {
+		t.Fatalf("revised: %q", r)
+	}
+	appr := msg("user", `[dun] step 2 ("x") approved by you`)
+	if _, call, _ := step(req, rej, appr); call != "write" {
+		t.Fatalf("save: %s", call)
+	}
+	if r, _, _ := step(req, rej, appr, msg("tool", "Wrote release-note.md")); r != propSaved {
+		t.Fatalf("saved: %q", r)
+	}
+	// Its discussion answers about the greeting, and reports at the end.
+	disc := msg("user", "Discuss one item with the person: your parent's proposal … release-note.md …")
+	if r, _, _ := step(disc, msg("user", "Does it say anything about the greeting?")); r != propAnswer {
+		t.Fatalf("discussion: %q", r)
+	}
+	// Plans: import, close 1, write the changelog, close 2, wait; close 3 on the answer.
+	// The system prompt names the notice ("answered by you") before any answer.
+	sys := msg("system", `A notice reads [dun] step N ("Q") answered by you.`)
+	p := msg("user", "Plan Friday's release and work through it")
+	if _, call, args := step(sys, p); call != "bash" || !strings.Contains(cmdOf(args), "dunctl plan import") || !strings.Contains(cmdOf(args), "ask: Which version") {
+		t.Fatalf("plan: %s %s", call, args)
+	}
+	imp := msg("tool", "Imported 3 step(s) from the plan")
+	w1 := msg("tool", "Wrote the plan /home/sam/.dun/acp/x/plan.md. Ready: 2.")
+	w2 := msg("tool", "Wrote /home/sam/greet/CHANGELOG.md")
+	for i, c := range []struct {
+		ms   []json.RawMessage
+		want string // the call's path or the reply
+	}{
+		{[]json.RawMessage{sys, p, imp}, "$DUN_PLAN"},
+		{[]json.RawMessage{sys, p, imp, w1}, "CHANGELOG.md"},
+		{[]json.RawMessage{sys, p, imp, w1, w2}, "$DUN_PLAN"},
+		{[]json.RawMessage{sys, p, imp, w1, w2, w1}, planWaiting},
+		{[]json.RawMessage{sys, p, imp, w1, w2, w1, msg("user", `[dun] step 3 ("Which version should Friday's release be?") answered by you`+"\nyou chose \"v1.1.0\".")}, "$DUN_PLAN"},
+	} {
+		r, _, args := step(c.ms...)
+		var a struct{ Path string }
+		_ = json.Unmarshal([]byte(args), &a)
+		if r != c.want && a.Path != c.want {
+			t.Errorf("plans %d: reply %q path %q, want %q", i, r, a.Path, c.want)
+		}
+	}
+	// Sub-agents: a plan with a sub step, then the child started; the child works slowly, then reports.
+	s := msg("user", "Have someone check the README and go.mod while I look at the code")
+	if _, _, args := step(s); !strings.Contains(cmdOf(args), "agent: sub") {
+		t.Fatalf("sub plan: %s", args)
+	}
+	if _, _, args := step(s, imp); cmdOf(args) != subRun {
+		t.Fatalf("run: %s", args)
+	}
+	child := msg("user", "Work step 1 of your parent's plan:\n\n## 1 [>] Check the README and go.mod")
+	if _, _, args := step(child); !strings.Contains(cmdOf(args), "sleep") {
+		t.Fatalf("child: %s", args)
+	}
+	// Artifacts: a plan with its page, then an answer about it.
+	a := msg("user", "Keep a page of what goes out on Friday")
+	if _, _, args := step(a); !strings.Contains(cmdOf(args), "artifact: "+artFile) {
+		t.Fatalf("artifact plan: %s", args)
+	}
+}

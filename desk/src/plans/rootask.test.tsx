@@ -107,7 +107,7 @@ describe("a main agent's ask node", () => {
     const log = host.querySelector(".log")!;
     expect(host.querySelector(".plAsk, .choices, .plBar, .plOpts")).toBeNull();
     const lines = [...host.querySelectorAll(".askLine")];
-    expect(lines.map((l) => l.textContent)).toEqual(["Asked you: Which database? · open"]);
+    expect(lines.map((l) => l.textContent)).toEqual(["Asked you: Which database? · answer"]);
     expect(log.contains(lines[0])).toBe(true); // a row of the log
     // After the message it came with (the log is drawn newest first).
     const rows = [...log.children].map((c) => c.className);
@@ -115,7 +115,7 @@ describe("a main agent's ask node", () => {
     // The question is nowhere else in the window.
     const outside = [...host.querySelector(".pane.session")!.children].filter((c) => !c.contains(log));
     expect(outside.map((c) => c.textContent).join(" ")).not.toContain("Which database?");
-    act(() => btn(".askLine button", "open")!.click());
+    act(() => btn(".askLine button", "answer")!.click());
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\npa3", of: "hz/dun/d0" } });
   });
 
@@ -170,6 +170,6 @@ describe("a main agent's ask node", () => {
     await act(async () => host.querySelector<HTMLButtonElement>(".cSend")!.click());
     expect(posts).toEqual([]);
     expect(reqs).toContain("session/prompt"); // a message to main
-    expect(host.querySelector(".askLine")!.textContent).toBe("Asked you: Which database? · open"); // still open
+    expect(host.querySelector(".askLine")!.textContent).toBe("Asked you: Which database? · answer"); // still open
   });
 });

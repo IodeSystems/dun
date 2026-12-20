@@ -243,23 +243,40 @@ describe("dun's /clear", () => {
     expect(s.ended).toBeUndefined();
   });
 
-  it("shows the gateway's rename nudge as a quiet line, not the person's message, and takes dun_rename's title", () => {
+  it("marks the gateway's rename nudge and what its turn says as the agent's (not drawn), and takes dun_rename's title", () => {
     const user = (content: object) => ({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "user_message_chunk", content } } });
+    const agent = (t: string) => ({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: text(t) } } });
     let s = applyNotes(newSession("s1", "fake", "/w/alpha"), [
       user(text("fix the login bug")),
-      { method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: text("done") } } },
-      user({ ...text("[From dun-acp, not the person] Name this session…"), _meta: { "dunacp/nudge": { kind: "rename" } } }),
+      agent("done"),
+      user({ ...text("[dun-acp] Not from the person: name this session…"), _meta: { "dunacp/nudge": { kind: "rename" } } }),
+      { method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "tool_call", toolCallId: "r1", title: "dun_rename", status: "completed" } } },
+      agent("Login bug"),
       { method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "session_info_update", title: "Login bug" } } },
+      { method: "_dunacp/prompt_done", params: { sessionId: "s1" } },
     ]);
-    expect(s.items.map((i) => [i.kind, "text" in i ? i.text : ""])).toEqual([
-      ["user", "fix the login bug"],
-      ["agent", "done"],
-      ["note", "Asked the agent to name this session."],
+    expect(s.items).toEqual([
+      { kind: "user", text: "fix the login bug" },
+      { kind: "agent", text: "done" },
+      { kind: "note", text: "Asked the agent to name this session.", nudge: true },
+      { kind: "tool", id: "r1", nudge: true },
+      { kind: "agent", text: "Login bug", nudge: true },
     ]);
     expect(s.title).toBe("Login bug");
-    // The agent's reply after it is a message of its own.
+    // The turn is over: the agent's next words are its own message, drawn.
     s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: text("ok") });
     expect(s.items.at(-1)).toEqual({ kind: "agent", text: "ok" });
+  });
+
+  it("names a sub-agent by the step its brief gives it, until it has a title of its own", () => {
+    const user = (t: string) => ({ method: "session/update", params: { sessionId: "s1.1", update: { sessionUpdate: "user_message_chunk", content: text(t) } } });
+    const brief = "Work step 1 of your parent's plan:\n\n## 1 [>] Check the README and go.mod\nagent: sub\ndone when: the sub-agent reports";
+    let s = applyNotes(newSession("s1.1", "fake", "/w/greet"), [user(brief)]);
+    expect(s.title).toBe("Check the README and go.mod");
+    s = applyNotes(s, [{ method: "session/update", params: { sessionId: "s1.1", update: { sessionUpdate: "session_info_update", title: "README check" } } }]);
+    expect(s.title).toBe("README check");
+    expect(applyNotes(newSession("s2", "fake", "/w"), [user("Work step 1 of your parent's plan, please")]).title).toBeUndefined();
+    expect(applyNotes(newSession("s3", "fake", "/w"), [user("fix it"), user(brief)]).title).toBeUndefined(); // only its first message
   });
 
   it("keeps the session's loop from the gateway's _dunacp/loop, and drops it at its end", () => {

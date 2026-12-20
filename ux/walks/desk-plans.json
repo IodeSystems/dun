@@ -1,0 +1,198 @@
+{
+  "name": "desk-plans",
+  "kind": "desk",
+  "scenario": "desk-plans",
+  "role": "the owner of a small project, at the desk in your browser; you have used it before",
+  "goal": "When the assistant works through a plan, I want to see its steps and where it is, answer the step that waits on me, and see the plan finish.",
+  "sizes": [
+    "390x844",
+    "1440x900"
+  ],
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where to start work on my project.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk in the browser, as I do every day"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips that opened over the side bar (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "choosing-the-folder",
+      "promise": "I can start a session in my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": "greet",
+          "say": "picked my project's folder, greet"
+        }
+      ]
+    },
+    {
+      "id": "a-session-in-greet",
+      "promise": "The session starts in my project and waits for what I want.",
+      "actions": [
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-for-a-plan",
+      "promise": "When I ask for a plan, the assistant makes one and starts on it.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Plan Friday's release and work through it"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "Step 3 waits on you",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "the-plan",
+      "promise": "I can open the plan and see which steps are done and which waits on me.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Plan:"
+          },
+          "say": "opened the plan"
+        },
+        {
+          "wait_for": "Pick the version number"
+        }
+      ]
+    },
+    {
+      "id": "the-step-on-me",
+      "promise": "The step that waits on me opens its question, with my choices.",
+      "actions": [
+        {
+          "click": {
+            "name": "Pick the version number",
+            "in": "Plan"
+          },
+          "say": "opened the step that waits on me"
+        },
+        {
+          "wait_for": "Which version should Friday's release be?",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "choosing",
+      "promise": "I can pick my answer and see what I picked before it is sent.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "v1.1.0"
+          }
+        }
+      ]
+    },
+    {
+      "id": "answered",
+      "promise": "Sending my answer clears it, and nothing else waits on me.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          }
+        },
+        {
+          "wait_for": "All dun!",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-plan-finished",
+      "promise": "In the session, I can see the plan finished with my answer.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "your turn",
+            "nth": 0
+          },
+          "if": "phone",
+          "say": "tapped the greet session in the list"
+        },
+        {
+          "wait_for": "All three steps are done",
+          "timeout_ms": 60000
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Plan:"
+          },
+          "say": "opened the plan again"
+        },
+        {
+          "wait_for": "3 of 3"
+        }
+      ]
+    }
+  ]
+}

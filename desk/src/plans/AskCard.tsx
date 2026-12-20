@@ -42,7 +42,7 @@ function requestOf(a: PlanAsk, ask?: Ask): Ask {
   return { method: a.live!.method, params: a.live!.params, rid: a.id, answer: (result) => void answerAsk(a.host, { id: a.id, result }).catch(() => {}) };
 }
 
-export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, for a live ask shown in its session. */ ask?: Ask; /** Shown in the asking session's chat: no Discuss (it is here). */ chat?: boolean }) {
+export function AskCard({ a, ask, chat, bare }: { a: PlanAsk; /** The chat's request, for a live ask shown in its session. */ ask?: Ask; /** Shown in the asking session's chat: no Discuss (it is here). */ chat?: boolean; /** Under a view that says the ask already (Waiting on you's item): no header, no question, only what answers it. */ bare?: boolean }) {
   const [pick, setPick] = useState<number | undefined>();
   const [said, setSaid] = useState("");
   const [items, setItems] = useState<number[] | undefined>(() => a.review?.items.map((i) => i.n));
@@ -61,18 +61,20 @@ export function AskCard({ a, ask, chat }: { a: PlanAsk; /** The chat's request, 
   const pickItem = (n: number, on: boolean) => setItems((v) => (on ? [...new Set([...(v ?? []), n])].sort((x, y) => x - y) : (v ?? []).filter((x) => x !== n)));
   return (
     <section className={"plAsk" + (said ? " done" : "")} aria-label={head}>
-      <button type="button" className="plAskHead" onClick={() => store.openAskFull(a.host, a.id)} title="Open it full screen">
-        {head}
-      </button>
+      {!bare && (
+        <button type="button" className="plAskHead" onClick={() => store.openAskFull(a.host, a.id)} title="Open it full screen">
+          {head}
+        </button>
+      )}
       {!said &&
         (isProposal(a) ? (
           <ProposalDoc a={a} picked={a.review ? items : undefined} onPick={a.review ? pickItem : undefined} />
         ) : (
           <>
-            <p className="plQ">
+            {!bare && <p className="plQ">
               {a.question}
               {copy && copy.kind !== "images" && !phone && <OpenInWindow onOpen={() => store.openArtifact(a.host, a.id, -1, copy.name || "Document")} />}
-            </p>
+            </p>}
             {copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) ? setPick : undefined} />}
           </>
         ))}

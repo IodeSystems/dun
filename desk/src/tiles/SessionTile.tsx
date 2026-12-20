@@ -1,4 +1,5 @@
-import { sessionName } from "../hosts";
+import { folderName, sessionKey, sessionName } from "../hosts";
+import { shortTitle } from "../nav/model";
 import * as history from "./history";
 import { composerKeys } from "./composerkeys";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
@@ -43,8 +44,8 @@ import { StopAsk, useStopPress } from "./StopAsk";
 import { MakerLink } from "../tools/maker";
 import { subParent } from "../nav/tree";
 import { AskCard } from "../plans/AskCard";
-import { liveAskOf } from "../plans/plans";
-import { AskLine, openLiveQuestion, openWaiting, useChatAsks, WaitingLink, YourAsksLink, type ChatAskLine } from "../plans/ChatAsks";
+import { liveAskOf, refreshPlans } from "../plans/plans";
+import { AskLine, answerNotice, autoTrace, callOutcomes, callToPerson, changesPlans, resolvedAsks, openLiveQuestion, openWaiting, useChatAsks, WaitingLink, YourAsksLink, type ChatAskLine } from "../plans/ChatAsks";
 import { isPersonAsk } from "../forms/form";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -53,7 +54,9 @@ const nowKeys = mac ? "⌘↵" : "Ctrl+↵";
 
 /** One item of the log. Memoized: an item is a new object only when it
  *  changes (session.ts), so a streamed chunk renders the last row only. */
-type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean; q?: QRow; /** The person's question this form line is, open now: its "open" (Waiting on you at it). */ asking?: () => void };
+type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean; q?: QRow; /** The person's question this form line is, open now: its "open" (Waiting on you at it). */ asking?: () => void; /** A `dunctl ask` or `dunctl propose` call: its line, drawn in place of the call (callToPerson). */ askLine?: CallAsk; /** A sub-agent's first message, its brief from its parent (named): folded, it is not the person's. */ briefFrom?: string };
+/** A `dunctl ask` call's line: what it asked, and "open" or how it ended. */
+type CallAsk = { text: string; outcome?: string; onOpen?: () => void };
 /** A queued message's row (queue.ts): its state and what can be done to it. */
 type QRow = { state: Queued["state"]; now?: () => void; remove?: () => void };
 const Row = memo(function Row(p: RowProps) {
@@ -67,7 +70,8 @@ const Row = memo(function Row(p: RowProps) {
 /** One log row as a session draws it, for another log of a session's items (agents/ChildTile.tsx). */
 export const LogRow = Row;
 
-function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking }: RowProps) {
+function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, askLine, briefFrom }: RowProps) {
+  if ("nudge" in it && it.nudge) return null; // the rename nudge's turn (session.ts)
   switch (it.kind) {
     case "user":
       if (it.instr)
@@ -80,11 +84,23 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking }: RowPro
             {it.instr.file && <span className="instrFile mono">{it.instr.file}</span>}
           </details>
         );
+      // A sub-agent's brief: its parent's words to it, folded to one line
+      // (the first desk round: a discussion showed its whole brief, "Discuss
+      // one item with the person: …", as if the person had written it).
+      if (briefFrom)
+        return (
+          <details className="msg instr brief">
+            <summary>What {briefFrom} asked it to do</summary>
+            <Markdown text={it.text} cwd={cwd} host={host} />
+          </details>
+        );
+      // dun's or dund's own message to the model: one quiet line of what happened (ChatAsks.tsx autoTrace).
+      // The person's answer to a question: its question's line says it (ChatAsks.tsx resolvedAsks).
+      if (it.auto && answerNotice(it.text)) return null;
       if (it.auto)
         return (
-          <div className="msg note auto">
-            {it.text.trim()}
-            {it.images && <ImageStrip imgs={it.images} host={host} />}
+          <div className="msg note auto trace" title={it.text.trim()}>
+            {autoTrace(it.text)}
           </div>
         );
       // A queued message is this same bubble with its state below (queue.ts):
@@ -160,8 +176,18 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking }: RowPro
         </div>
       );
     case "tool":
+      if (askLine) return <AskLine text={askLine.text} outcome={askLine.outcome} onOpen={askLine.onOpen} />;
       return t ? <ToolCard t={t} cwd={cwd} host={host} /> : null;
   }
+}
+
+/** Who the composer writes to: the session as the side bar names it, its
+ *  folder, then its title's first three words ("greet · Friday release"),
+ *  not the agent's id (Carl's first desk round, 2026-12-19: "Message
+ *  dun.managed…"). */
+export function composerName(s: { title?: string; cwd: string; agent: string }): string {
+  const folder = folderName(s.cwd);
+  return [folder, shortTitle(s.title, folder)].filter(Boolean).join(" · ") || "the agent";
 }
 
 /** A question's first line, for its folded line. */
@@ -220,6 +246,14 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
   // Its kept asks and proposals, and its sub-agents' items: a line each
   // where it was made; the cards are in Waiting on you (plans/ChatAsks.tsx).
   const askLines = useChatAsks(skey, s?.items.length ?? 0);
+  // A `dunctl ask` that just ran made a step on its host: read the plans
+  // now, not at the next poll, so Waiting on you counts it when the chat
+  // says it asked (the first desk round: the side bar said 0 meanwhile).
+  const planCalls = s ? Object.values(s.tools).filter((t) => changesPlans(t)).length : 0; // each one ended reads the plans again (askcall.ts changesPlans)
+  const wsHost = s?.host;
+  useEffect(() => {
+    if (planCalls > 0 && wsHost) void refreshPlans(wsHost, true);
+  }, [planCalls, wsHost]);
   const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
   const [was] = useState(() => kept.get(skey));
   const [text, setText] = useState(() => was?.text ?? drafts.draftText(skey)); // a reload keeps the draft (drafts.ts)
@@ -592,7 +626,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
       {dropping && <div className="dropHint">Drop to attach</div>}
       {phone && !discussion && <WaitingLink skey={skey} />}
       {phone && !discussion && <YourAsksLink skey={skey} />}
-      {subOf && (
+      {subOf && !discussion && (
         <p className="subOf">
           sub-agent of <MakerLink win={{ host: s.host, agent: s.agent, sessionId: subOf, cwd: s.cwd }} />
         </p>
@@ -674,17 +708,40 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
             const live = s.working && !s.ended;
             const turn = live ? turnStart(s.items) : s.items.length;
             const last = s.items.length - 1;
+            // Each `dunctl ask` call is its question's line, where it was
+            // asked: "open" while it waits, then how it ended (the notice of
+            // the answer in the log, else the item's line); the item's own
+            // line is not drawn again.
+            const resolved = callOutcomes(s.items, s.tools);
+            const asked = new Set<string>();
+            const callAsk = (t: ToolCall | undefined): CallAsk | undefined => {
+              const c = callToPerson(t);
+              if (!c || !t) return undefined;
+              const q = c.question;
+              asked.add(q);
+              // The item's line: the open one first (a proposal sent back and made again has the same question).
+              const l = askLines.find((x) => x.question === q && !x.outcome) ?? askLines.find((x) => x.question === q);
+              const outcome = resolved.get(t.id) ?? l?.outcome;
+              return { text: (c.kind === "ask" ? "Asked you: " : "Proposed: ") + firstLine(q), outcome, onOpen: discussion || outcome ? undefined : () => openWaiting(skey, l ? l.key : "") };
+            };
+            for (const it of s.items) if (it.kind === "tool") callAsk(s.tools[it.id]);
+            // A sub-agent's session: its first message is its parent's brief.
+            const briefAt = subOf ? s.items.findIndex((x) => x.kind === "user" && !x.auto && !x.instr) : -1;
+            const briefFrom = subOf ? (store.get().sessions[sessionKey(s.host, s.agent, subOf)] ? sessionName(store.get().sessions[sessionKey(s.host, s.agent, subOf)]!) : folderName(s.cwd) || "its parent") : undefined;
             const row = (at: number) => {
               const it = s.items[at];
-              return <Row key={(it.kind === "user" && it.qid) || at} at={at} it={it} t={it.kind === "tool" ? s.tools[it.id] : undefined} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} asking={at === liveFormAt && !discussion ? openQuestion : undefined} />;
+              const t = it.kind === "tool" ? s.tools[it.id] : undefined;
+              return <Row key={(it.kind === "user" && it.qid) || at} at={at} it={it} t={t} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} asking={at === liveFormAt && !discussion ? openQuestion : undefined} askLine={callAsk(t)} briefFrom={at === briefAt ? briefFrom : undefined} />;
             };
             // Each kept ask's and sub-agent's line before the log row it
             // came before (rows: [its first item, the row], in order).
             const withLines = (rows: [number, ReactElement][]) => {
               const out: ReactElement[] = [];
-              const ls = [...askLines].sort((x, y) => x.anchor - y.anchor);
+              const ls = askLines.filter((l) => !l.question || !asked.has(l.question)).sort((x, y) => x.anchor - y.anchor);
               let k = 0;
-              const line = (l: ChatAskLine) => <AskLine key={"ask " + l.key} text={l.text} outcome={l.outcome} onOpen={discussion ? undefined : () => openWaiting(skey, l.key)} />;
+              // A line of the plan's own (an ask its import or a write made): how it ended, as its notice says it, else the queue's word.
+              const byQ = resolvedAsks(s.items);
+              const line = (l: ChatAskLine) => <AskLine key={"ask " + l.key} text={l.text} outcome={l.outcome && l.question ? byQ.get(l.question) ?? l.outcome : l.outcome} onOpen={discussion ? undefined : () => openWaiting(skey, l.key)} />;
               for (const [at, el] of rows) {
                 for (; k < ls.length && ls[k].anchor <= at; k++) out.push(line(ls[k]));
                 out.push(el);
@@ -712,16 +769,26 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
                 out.push([b.at, row(b.at)]);
                 continue;
               }
-              const entries: Entry[] = [];
+              // A `dunctl ask` call is its own line, so the run is cut there.
+              let entries: Entry[] = [];
+              let start = b.start;
+              const flush = (end: number) => {
+                if (entries.some((e) => "t" in e)) out.push([start, <Prof key={start} id="tool groups"><ToolRun skey={skey} entries={entries} cwd={s.cwd} host={s.workspace} live={live && k === bs.length - 1 && end === b.end} active={b.end > turn} askId={askId} /></Prof>]);
+                entries = [];
+              };
               for (let j = b.start; j < b.end; j++) {
                 const it = s.items[j];
                 if (it.kind === "tool") {
                   const t = s.tools[it.id];
-                  if (t) entries.push({ at: j, t });
-                } else if (it.kind === "thought") entries.push({ at: j, thought: it.text, started: it.started, ended: it.ended });
+                  if (it.nudge) continue; // the rename nudge's (session.ts)
+                  if (t && callToPerson(t)) {
+                    flush(j);
+                    out.push([j, row(j)]);
+                    start = j + 1;
+                  } else if (t) entries.push({ at: j, t });
+                } else if (it.kind === "thought" && !it.nudge) entries.push({ at: j, thought: it.text, started: it.started, ended: it.ended });
               }
-              if (!entries.some((e) => "t" in e)) continue;
-              out.push([b.start, <Prof key={b.start} id="tool groups"><ToolRun skey={skey} entries={entries} cwd={s.cwd} host={s.workspace} live={live && k === bs.length - 1} active={b.end > turn} askId={askId} /></Prof>]);
+              flush(b.end);
             }
             return [...qrows, ...withLines(out).reverse()];
           })()}
@@ -799,7 +866,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
             </ul>
           )}
           <label className="sr" htmlFor={"p-" + skey}>
-            Message {s.agent}
+            {discussion ? "Ask about this item" : `Message ${composerName(s)}`}
           </label>
           <textarea
             id={"p-" + skey}
@@ -812,9 +879,11 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
                 ? phone
                   ? "Queue a message…"
                   : `Queue a message · ${nowKeys} send now`
-                : s.commands.length
-                  ? `Message ${s.agent}… (/ for commands)`
-                  : `Message ${s.agent}…`
+                : discussion
+                  ? "Ask about this item…"
+                  : s.commands.length
+                  ? `Message ${composerName(s)}… (/ for commands)`
+                  : `Message ${composerName(s)}…`
             }
             aria-autocomplete="list"
             aria-expanded={menu.length > 0}

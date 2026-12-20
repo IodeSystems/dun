@@ -118,14 +118,28 @@ describe("the queue", () => {
     view();
     expect(winTitle({ id: "plans", kind: "plans", view: { queue: "" } }, "hz")).toBe("Waiting on you");
     expect(host.querySelector(".plBriefT")!.textContent).toBe(brief.tldr);
-    const opts = [...host.querySelectorAll(".plBriefOpts li")];
-    expect(opts.map((li) => li.querySelector(".plBriefL")!.textContent)).toEqual(["Hand-written", "Generated · recommended"]);
-    expect(opts[1].classList.contains("rec")).toBe(true);
+    // A choice's options are said once: its answer's rows, each with its pros, cons and risks.
+    expect(host.querySelector(".plBriefOpts")).toBeNull();
+    const opts = [...host.querySelectorAll(".plOpts .plOpt")];
+    expect(opts.map((b) => b.querySelector(".plOptLabel")!.textContent)).toEqual(["Hand-written", "Generated (Recommended)", "Other…"]);
     expect(opts[0].textContent).toContain("risks drift from the grammar");
+    expect(opts[1].textContent).toContain("pros one grammar");
     expect(host.querySelector(".plBriefSee a")!.getAttribute("href")).toBe("https://example.com/issue/12");
     click(".plBriefSee button", "docs/grammar.md");
     expect(Object.values(store.get().wins).find((w) => w.kind === "editor")).toMatchObject({ host: "hz", path: "/w/site/docs/grammar.md" });
     expect(host.querySelector(".chatPane .chatWait")).toBeNull(); // the owner's chat, held by the desk
+  });
+
+  it("says the question once: the head, the task under it, the tl;dr in the briefing, the card only what answers it", () => {
+    setPlansForTest("hz", { asks: [keptAsk("a", { brief, goal: "Ship the parser", question: "Which parser?" })] });
+    view();
+    expect(host.querySelector(".plHead")!.textContent).toBe("site asks: Which parser?"); // the question, not the tl;dr
+    expect(host.querySelector(".plQState")!.textContent).toBe("Ship the parser"); // no "step 2 · choose"
+    expect(host.querySelector(".plBigQ")).toBeNull();
+    expect(host.querySelectorAll(".plBriefT")).toHaveLength(1);
+    expect(host.querySelector(".plAsk .plAskHead, .plAsk .plQ")).toBeNull();
+    const item = [...host.querySelector(".plQueue")!.children].filter((c) => !c.classList.contains("chatPane")); // the owner's chat below has its own line
+    expect(item.map((c) => c.textContent).join("").split("Which parser?").length - 1).toBe(1);
   });
 
   it("goes on with Next and Later, and opens the next when the one shown resolves", () => {
@@ -140,7 +154,9 @@ describe("the queue", () => {
     expect(pos()).toBe("1 of 2");
     expect(host.querySelector(".plHead")!.textContent).toBe("site asks: First?");
     act(() => setPlansForTest("hz", { asks: [keptAsk("b", { plan: "p2", question: "Second?" })] }));
-    expect(pos()).toBe("1 of 1");
+    expect(pos()).toBe(""); // one: no "1 of 1"
+    expect([...host.querySelectorAll(".plQBar button")].map((b) => b.textContent)).not.toContain("Next"); // nor Later, Next
+    expect([...host.querySelectorAll(".plQBar button")].map((b) => b.textContent)).not.toContain("Later");
     expect(host.querySelector(".plHead")!.textContent).toBe("site asks: Second?");
     act(() => setPlansForTest("hz", { asks: [] }));
     expect(host.querySelector(".plQBar")).toBeNull(); // all done
@@ -291,8 +307,8 @@ describe("answering from the queue", () => {
     setOwner((s) => ({ ...s, items: [...s.items, { kind: "user", text: "the generated one, but keep the errors fast" }] }));
     setOwner((s) => ({ ...s, ask: undefined }));
     expect(host.querySelector(".plHead")!.textContent).toBe("site asks: Second?"); // at once, no read
-    expect(pos()).toMatch(/^1 of 1/);
-    expect(host.querySelector(".plQSaid")!.textContent).toBe(" · Answered · site is closing it");
+    expect(pos()).toBe("Answered · site is closing it");
+    expect(host.querySelector(".plQSaid")!.textContent).toBe("Answered · site is closing it");
     // The host no longer lists the ask; its step is still open: still closing.
     served = { plans: [parentPlan("blocked")], asks: [other] };
     await flush();
@@ -301,7 +317,7 @@ describe("answering from the queue", () => {
     // The owner closes its root; the parent's step is done: gone.
     act(() => setPlansForTest("hz", { plans: [parentPlan("done")], asks: [other] }));
     expect(host.querySelector(".plQSaid")).toBeNull();
-    expect(pos()).toBe("1 of 1");
+    expect(pos()).toBe("");
   });
 
   it("leaves the side bar's rows at once too", () => {
@@ -356,5 +372,14 @@ describe("answering from the queue", () => {
     setOwner((s) => ({ ...s, items: [...s.items, { kind: "agent", text: "on it" }] })); // streamed text: no read
     await flush();
     expect(reads).toBe(n + 3);
+  });
+});
+
+describe("the phone's bar over Waiting on you", () => {
+  it("says how many wait, and nothing once none do (it said One at a time over All dun!)", async () => {
+    const { queueSub } = await import("../phone/Phone");
+    expect(queueSub(0)).toBe("Nothing waiting");
+    expect(queueSub(1)).toBe("1 waiting");
+    expect(queueSub(3)).toBe("3 waiting, one at a time");
   });
 });

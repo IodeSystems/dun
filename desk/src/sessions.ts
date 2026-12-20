@@ -144,7 +144,8 @@ const INSTR_HEADER = "[Instructions for this session";
 export function lastMessage(s: Pick<Session, "items">): { who: "agent" | "user"; text: string } | undefined {
   for (let i = s.items.length - 1; i >= 0; i--) {
     const it = s.items[i];
-    if (it.kind === "user" && (it.instr || it.from)) continue;
+    if (it.kind === "user" && (it.instr || it.from || it.auto)) continue; // dun's or dund's notice to the model is not what the session said
+    if ((it.kind === "agent" || it.kind === "note") && it.nudge) continue; // the rename nudge's turn (session.ts)
     if ((it.kind === "agent" || it.kind === "user") && it.text.trim() && !it.text.trimStart().startsWith(INSTR_HEADER)) return { who: it.kind, text: oneLine(it.text) };
   }
   return undefined;

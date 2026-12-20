@@ -119,6 +119,11 @@ func deskReply(req chatRequest) (reply, call, args string, ok bool) {
 		}
 		return "Friday release", "", "", true
 	}
+	// The other desk walks' flows (deskflows.go) first: their notices
+	// read like this walk's.
+	if r, c, a, ok := deskFlows(req); ok {
+		return r, c, a, true
+	}
 	switch {
 	case role == "user" && strings.HasPrefix(low, "discuss one item with the person"):
 		// The discussion's brief: it waits for the person's first words.

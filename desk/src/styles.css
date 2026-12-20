@@ -811,6 +811,14 @@ button.danger:hover { background: #a63b43; }
 /* The folder picker (FolderPicker.tsx). */
 .picker { width: 820px; max-width: 94%; max-height: calc(100% - 130px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 24px 70px rgba(0, 0, 0, .65); overflow: hidden; outline: none; }
 .pkHead { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px 10px; }
+/* The heading and its line on a row of their own, the choices wrapped
+   under it: beside four of them the line wrapped a word a row, and the
+   last ran off the dialog (Carl's first desk round, 2026-12-19). */
+.pkHead { flex-wrap: wrap; row-gap: 8px; }
+.pkHead > div:first-child { flex: 1 1 100%; }
+.pkHead > .grow { display: none; }
+.pkHead .pkAgent { min-width: 0; max-width: 100%; }
+.pkHead .agSelect { max-width: 100%; }
 .pkHead h2 { margin: 0 0 2px; font-size: var(--fs-lg); }
 .pkHead p { margin: 0; }
 .pkAgent select { padding: 5px 8px; }
