@@ -1,14 +1,18 @@
 package harness
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -390,16 +394,103 @@ func dropIndexFor(repoRoot, path, branch string) {
 	dropIndex(mcpserver.RaglitProject(repoRoot), name)
 }
 
-// dropIndex runs `raglit drop-index`. A variable for tests: raglit starts
-// its daemon, detached, when none answers, and a test's would outlive the
-// test (the harness TestMain sets one that runs nothing).
-var dropIndex = func(project, name string) {
-	cmd := exec.Command("raglit", "drop-index", "--project", project, "--index", name)
+// resolveRaglitTool is where dropIndex finds its raglit, read-only: the
+// resolver's override ($DUN_RAGLIT, then tools.raglit.path), then the pinned
+// copy. Never PATH, and never a fetch (FindCommand/EnsureCommand) — a
+// best-effort cleanup must not download a 15–40 MB pinned binary, with a
+// two-minute timeout, just to drop one index. A variable for tests.
+var resolveRaglitTool = func() mcpserver.Resolved {
+	return mcpserver.ResolveTool("raglit")
+}
+
+// raglitDaemonAlive reports whether a raglit daemon already answers, without
+// execing anything. A variable for tests.
+var raglitDaemonAlive = probeRaglitDaemon
+
+// dropIndex runs `raglit drop-index`, but only through the resolved binary
+// and only when a daemon already answers. A variable for tests: the harness
+// TestMain sets one that runs nothing, and a test that wants the real
+// command line restores dropIndexResolved.
+//
+// Pinned raglit (v0.11.1) has no no-daemon flag or env var for drop-index,
+// and every raglit probe that would answer through the CLI (status,
+// `index --list`, health) calls ensureDaemon and auto-starts a detached
+// daemon when none answers — running drop-index itself does the same. So a
+// drop when no daemon answers would spawn a daemon only to drop one index;
+// the drop is skipped instead, and the stale index costs disk, not
+// correctness. The probe is a direct HTTP GET, never an exec.
+var dropIndex = dropIndexResolved
+
+func dropIndexResolved(project, name string) {
+	r := resolveRaglitTool()
+	if r.Path == "" {
+		// Missing, or an override that is not an executable file: skip
+		// silently — dropIndexFor already treats failure as non-fatal.
+		return
+	}
+	if !raglitDaemonAlive() {
+		return
+	}
+	cmd := exec.Command(r.Path, "drop-index", "--project", project, "--index", name)
 	cmd.Env = append(os.Environ(), RaglitTokenEnv()...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		log.Printf("dun: raglit drop-index %s: %v: %s", name, err, strings.TrimSpace(string(out)))
 	}
+}
+
+// probeRaglitDaemon GETs /api/health on the daemon dun would talk to and
+// reports whether it answered 200. It starts nothing: the request goes to
+// the daemon's HTTP address directly, never through the raglit CLI.
+func probeRaglitDaemon() bool {
+	base := raglitDaemonBase()
+	if base == "" {
+		return false
+	}
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Get(strings.TrimRight(base, "/") + "/api/health")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode == http.StatusOK
+}
+
+// raglitDaemonBase is the daemon's address: $RAGLIT_DAEMON, then the addr in
+// daemon.json when its pid is alive (the file survives a kill, so a dead
+// pid's addr is not trusted), then the shared default. The addr in
+// daemon.json may be a bare host:port.
+func raglitDaemonBase() string {
+	if base := os.Getenv("RAGLIT_DAEMON"); base != "" {
+		return base
+	}
+	if root := raglitRootDir(); root != "" {
+		if b, err := os.ReadFile(filepath.Join(root, "daemon.json")); err == nil {
+			var st struct {
+				PID  int    `json:"pid"`
+				Addr string `json:"addr"`
+			}
+			if json.Unmarshal(b, &st) == nil && st.PID > 0 && st.Addr != "" && syscall.Kill(st.PID, 0) == nil {
+				if !strings.Contains(st.Addr, "://") {
+					return "http://" + st.Addr
+				}
+				return st.Addr
+			}
+		}
+	}
+	return "http://127.0.0.1:7420"
+}
+
+// raglitRootDir is raglit's home, as raglit resolves it: $RAGLIT_ROOT, else
+// ~/.raglit.
+func raglitRootDir() string {
+	if root := os.Getenv("RAGLIT_ROOT"); root != "" {
+		return root
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".raglit")
+	}
+	return ""
 }
 
 // indexNameFor is raglitIndex for a worktree that may already be gone: it takes

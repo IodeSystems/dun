@@ -3,6 +3,8 @@ package harness
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -449,5 +451,92 @@ func TestPruneSessions_CapLeavesArchives(t *testing.T) {
 	}
 	if _, err := os.Stat(archive); err != nil {
 		t.Errorf("the cap removed an archive: %v", err)
+	}
+}
+
+// dropIndex must run the RESOLVED raglit, and only when a daemon already
+// answers: `raglit drop-index` auto-starts a detached daemon when none
+// answers (pinned v0.11.1 has no no-daemon flag), so running it on a
+// machine with no daemon would spawn one only to drop one index. The fake
+// binary records the argv it was exec'd with; PATH is emptied, so a bare
+// "raglit" lookup could not find it at all.
+func TestDropIndex_UsesResolvedBinaryOnlyWhenDaemonAnswers(t *testing.T) {
+	oldDrop, oldResolve, oldAlive := dropIndex, resolveRaglitTool, raglitDaemonAlive
+	t.Cleanup(func() { dropIndex, resolveRaglitTool, raglitDaemonAlive = oldDrop, oldResolve, oldAlive })
+	dropIndex = dropIndexResolved // TestMain stubs it to a no-op
+	t.Setenv("PATH", t.TempDir())
+
+	noCalls := func(t *testing.T, logPath string) {
+		t.Helper()
+		for _, l := range fakeLog(logPath) {
+			if strings.TrimSpace(l) != "" {
+				t.Errorf("drop-index ran when it must not have: %q", l)
+			}
+		}
+	}
+
+	t.Run("daemon answering runs the resolved binary", func(t *testing.T) {
+		fake, logPath := fakeBin(t, "raglit", "raglit")
+		resolveRaglitTool = func() mcpserver.Resolved {
+			return mcpserver.Resolved{Name: "raglit", Source: mcpserver.SourcePinned, Path: fake}
+		}
+		raglitDaemonAlive = func() bool { return true }
+
+		dropIndex("proj", "idx")
+
+		lines := fakeLog(logPath)
+		if len(lines) != 1 || lines[0] != "raglit drop-index --project proj --index idx" {
+			t.Fatalf("resolved binary must get exactly the drop-index call, got %q", lines)
+		}
+	})
+
+	t.Run("no daemon answering runs nothing", func(t *testing.T) {
+		fake, logPath := fakeBin(t, "raglit", "raglit")
+		resolveRaglitTool = func() mcpserver.Resolved {
+			return mcpserver.Resolved{Name: "raglit", Source: mcpserver.SourcePinned, Path: fake}
+		}
+		raglitDaemonAlive = func() bool { return false }
+
+		dropIndex("proj", "idx")
+
+		noCalls(t, logPath)
+	})
+
+	t.Run("missing resolver runs nothing even with a daemon", func(t *testing.T) {
+		fake, logPath := fakeBin(t, "raglit", "raglit")
+		_ = fake // the resolver must not hand this path out
+		resolveRaglitTool = func() mcpserver.Resolved {
+			return mcpserver.Resolved{Name: "raglit", Source: mcpserver.SourceMissing}
+		}
+		raglitDaemonAlive = func() bool { return true }
+
+		dropIndex("proj", "idx")
+
+		noCalls(t, logPath)
+	})
+}
+
+// The probe itself execs nothing: it is a direct GET /api/health on the
+// daemon's address, so probing can never start a daemon.
+func TestProbeRaglitDaemon_HealthOnly(t *testing.T) {
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits = append(hits, r.Method+" "+r.URL.Path)
+		if r.URL.Path == "/api/health" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Setenv("RAGLIT_DAEMON", srv.URL)
+	if !probeRaglitDaemon() {
+		t.Fatal("an answering /api/health must read as alive")
+	}
+	if len(hits) != 1 || hits[0] != "GET /api/health" {
+		t.Fatalf("probe must ask only /api/health, got %v", hits)
+	}
+	srv.Close()
+	if probeRaglitDaemon() {
+		t.Fatal("a closed daemon must read as not answering")
 	}
 }
