@@ -179,6 +179,14 @@ func TestDeskFlows(t *testing.T) {
 	if _, _, args := step(s, imp); cmdOf(args) != subRun {
 		t.Fatalf("run: %s", args)
 	}
+	// The child's report closes step 1, then the person is told.
+	report := msg("user", "[notification] step 1: child 1 done after 21s: "+subReport)
+	if _, call, args := step(s, imp, report); call != "write" || !strings.Contains(args, `"section":"1"`) || !strings.Contains(args, "[x]") {
+		t.Fatalf("close step 1: %s %s", call, args)
+	}
+	if r, _, _ := step(s, imp, report, msg("tool", "Wrote the plan /home/sam/.dun/acp/x/plan.md.")); r != subDone {
+		t.Fatalf("after closing: %q", r)
+	}
 	child := msg("user", "Work step 1 of your parent's plan:\n\n## 1 [>] Check the README and go.mod")
 	if _, _, args := step(child); !strings.Contains(cmdOf(args), "sleep") {
 		t.Fatalf("child: %s", args)
