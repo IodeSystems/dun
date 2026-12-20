@@ -21,7 +21,11 @@ import (
 //
 //   - Stored in <session>.plan.json beside the session, so a plan survives a
 //     resume and a fold; a session with no file keeps it in memory.
-//     Read on first use, and again if the session's file changed (as the
+//     The sidecar is the conversation's (PlanFileForConversation): a
+//     later conversation's is <session>.cN.plan.json, so a /clear
+//     starts the successor with no plan and leaves the cleared
+//     conversation's under its own id. Read on first use, and again
+//     if the session's file or the conversation id changed (as the
 //     the journal is).
 //   - The model reaches it through the plan file and `dunctl plan`
 //     (planfile.go); the tools that dispatched it (plan_add and the
@@ -32,8 +36,30 @@ import (
 //   - Plan mode (/plan mode on) went with the legacy profile; /plan mode
 //     says so (PlanCmd).
 
-// PlanFile is the session's plan sidecar (plansvc.SessionFile).
+// PlanFile is the session's plan sidecar (plansvc.SessionFile):
+// the first conversation's.
 func PlanFile(sessionFile string) string { return plansvc.SessionFile(sessionFile) }
+
+// PlanFileForConversation is conversation conv's plan sidecar for a
+// session file: the legacy PlanFile for the first conversation, a
+// .cN sidecar for a later one (plansvc.SessionFileForConversation),
+// so a cleared conversation's plan stays under its own id and the
+// successor starts with none of its own.
+func PlanFileForConversation(sessionFile, conv string) string {
+	return plansvc.SessionFileForConversation(sessionFile, conv)
+}
+
+// PlanForConversation is the plan conversation conv of sessionFile
+// stored, read from its own sidecar without touching the session's
+// current plan; ok false when conv has no sidecar of its own (the
+// successor of a clear, until it makes a plan).
+func PlanForConversation(sessionFile, conv string) (taskgraph.Graph, bool) {
+	d, ok := plansvc.ReadForConversation(sessionFile, conv)
+	if !ok {
+		return taskgraph.Graph{}, false
+	}
+	return d.Visible(), true
+}
 
 // planFileData is the sidecar's content (plansvc.Data: the graph, the
 // host's two flags, the archived ids, who wrote a node).
@@ -42,10 +68,14 @@ type planFileData = plansvc.Data
 // hideArchived takes the archived nodes out of g (plansvc.HideArchived).
 func hideArchived(g *taskgraph.Graph, archived []string) { plansvc.HideArchived(g, archived) }
 
-// planState is the session's plan in memory.
+// planState is one conversation's plan in memory: the sidecar it was
+// read for is that conversation's, so a /clear's bump of the
+// conversation id loads a fresh, empty plan instead of offering the
+// cleared conversation's to its successor.
 type planState struct {
 	store *plansvc.Mem
 	file  string // the session file it was read for
+	conv  string // the conversation it was read for
 	// mode and approved: plan mode, and whether the person approved the
 	// plan. Guarded by Harness.planMu.
 	mode, approved bool
@@ -56,17 +86,21 @@ type planState struct {
 	by map[string]string
 }
 
-// planNow is the session's plan, read from its sidecar on first use.
+// planNow is the current conversation's plan, read from its own
+// sidecar on first use and again when the conversation id changes:
+// a /clear bumps the id, and the successor's plan is its own (empty
+// until it makes one), not the cleared conversation's.
 func (h *Harness) planNow() *planState {
 	h.planMu.Lock()
 	defer h.planMu.Unlock()
-	if h.plan != nil && h.plan.file == h.cfg.SessionFile {
+	conv := h.ConversationID()
+	if h.plan != nil && h.plan.file == h.cfg.SessionFile && h.plan.conv == conv {
 		return h.plan
 	}
-	p := &planState{file: h.cfg.SessionFile}
+	p := &planState{file: h.cfg.SessionFile, conv: conv}
 	var g taskgraph.Graph
 	if p.file != "" {
-		if d, ok := plansvc.ReadFile(PlanFile(p.file)); ok {
+		if d, ok := plansvc.ReadForConversation(p.file, conv); ok {
 			g, p.mode, p.approved, p.archived, p.by = d.Graph, d.Mode, d.Approved, d.Archived, d.By
 		}
 	}
@@ -81,15 +115,20 @@ func (h *Harness) planNow() *planState {
 	return p
 }
 
-// savePlan writes the sidecar; a session in memory keeps the plan there.
+// savePlan writes p's sidecar — the conversation p was read for, so a
+// save made after a clear still lands in the cleared conversation's
+// file, never the successor's. A session in memory keeps the plan there.
 func (h *Harness) savePlan(p *planState, g taskgraph.Graph) error {
 	if p.file == "" {
 		return nil
 	}
 	h.planMu.Lock()
 	d := planFileData{Graph: g, Mode: p.mode, Approved: p.approved, Archived: slices.Clone(p.archived), By: maps.Clone(p.by)}
+	if plansvc.ConversationSuffix(p.conv) != "" {
+		d.Conversation = p.conv
+	}
 	h.planMu.Unlock()
-	return plansvc.WriteFile(PlanFile(p.file), d)
+	return plansvc.WriteFile(PlanFileForConversation(p.file, p.conv), d)
 }
 
 // planStore is the tool's Store: the session's plan, wherever the session

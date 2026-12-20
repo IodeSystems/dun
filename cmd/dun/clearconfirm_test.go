@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
@@ -322,5 +325,72 @@ func TestClearBumpsTheConversationTheDeskNames(t *testing.T) {
 	}
 	if hist := g.h.HistoryForConversation("s.c1"); len(hist) != 0 {
 		t.Errorf("the pre-clear conversation still resolves: %+v", hist)
+	}
+}
+
+// A cleared conversation's plan and artifacts are not the
+// successor's: a plan node made in s.c1 is not offered to s.c2
+// after the clear (even kept), the cleared conversation's plan
+// stays readable under s.c1, and a plan made in s.c2 does not
+// leak back into s.c1.
+func TestClearedConversationsPlanIsNotTheSuccessors(t *testing.T) {
+	g, _ := clearRig(t, false)                        // plan step "the old task" in s.c1
+	sess := filepath.Join(g.h.Workspace(), "s.jsonl") // newEngineRig's SessionFile
+	if got := g.h.ConversationID(); got != "s.c1" {
+		t.Fatalf("before the clear, ConversationID() = %q, want s.c1", got)
+	}
+	if snap := g.h.Plan(); len(snap.Rows) != 1 || !strings.Contains(snap.Rows[0].Title, "the old task") {
+		t.Fatalf("before the clear, Plan() = %+v, want the old task", snap)
+	}
+	if _, err := os.ReadFile(filepath.Join(plansvc.DunSessionDir("", "s"), plansvc.PlanName)); err != nil {
+		t.Fatalf("the first conversation's plan.md is missing: %v", err)
+	}
+
+	g.slash("clear plan=keep")
+	ev := g.waitFor("reset", isType("reset"))
+	if ev["conversation"] != "s.c2" {
+		t.Fatalf("reset names conversation %v, want s.c2", ev["conversation"])
+	}
+	if got := g.h.ConversationID(); got != "s.c2" {
+		t.Fatalf("after the clear, ConversationID() = %q, want s.c2", got)
+	}
+	// The successor is offered no node: not in the plan, not as a
+	// clear item, and with no sidecar of its own.
+	if snap := g.h.Plan(); snap.Total != 0 || len(snap.Rows) != 0 {
+		t.Errorf("the successor is offered the cleared plan: %+v", snap)
+	}
+	if items := g.h.ClearItems(); len(items) != 0 {
+		t.Errorf("the successor has clear items: %+v", items)
+	}
+	if _, ok := harness.PlanForConversation(sess, "s.c2"); ok {
+		t.Errorf("s.c2 has a plan sidecar before it makes a plan")
+	}
+	if b, err := os.ReadFile(filepath.Join(plansvc.DunSessionDir("", "s"), "c2", plansvc.PlanName)); err == nil && strings.Contains(string(b), "the old task") {
+		t.Errorf("the successor's plan.md has the cleared plan:\n%s", b)
+	}
+	// The cleared conversation still has its own, open.
+	old, ok := harness.PlanForConversation(sess, "s.c1")
+	if !ok || len(old.Nodes) != 1 || !strings.Contains(old.Nodes[0].Title, "the old task") {
+		t.Fatalf("the cleared conversation's plan under s.c1 = %+v, ok %v", old, ok)
+	}
+	if old.Nodes[0].Status == "done" || old.Nodes[0].Status == "dropped" {
+		t.Errorf("the cleared conversation's node is %s, want open", old.Nodes[0].Status)
+	}
+	if b, err := os.ReadFile(filepath.Join(plansvc.DunSessionDir("", "s"), plansvc.PlanName)); err != nil || !strings.Contains(string(b), "the old task") {
+		t.Errorf("the cleared conversation's plan.md = %q, %v", b, err)
+	}
+
+	// A plan made in the successor is the successor's alone.
+	if _, err := g.h.PlanImport("# Plan: the new task\n\n## 1 [ ] the new task\ndone when: it is done\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if snap := g.h.Plan(); len(snap.Rows) != 1 || !strings.Contains(snap.Rows[0].Title, "the new task") {
+		t.Fatalf("the successor's Plan() = %+v, want the new task", snap)
+	}
+	if got, ok := harness.PlanForConversation(sess, "s.c2"); !ok || len(got.Nodes) != 1 || !strings.Contains(got.Nodes[0].Title, "the new task") {
+		t.Errorf("the successor's plan under s.c2 = %+v, ok %v", got, ok)
+	}
+	if got, ok := harness.PlanForConversation(sess, "s.c1"); !ok || len(got.Nodes) != 1 || !strings.Contains(got.Nodes[0].Title, "the old task") {
+		t.Errorf("s.c1's plan changed by the successor's: %+v, ok %v", got, ok)
 	}
 }

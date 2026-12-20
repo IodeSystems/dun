@@ -28,15 +28,24 @@ import (
 
 // planDir holds the root's plan file, its preamble and the children's
 // reports: <session>.plan/ beside the session file (an in-memory session's
-// under the temp dir). Mounted read-write at its own path under --docker.
+// under the temp dir), <session>.plan.cN/ for a later conversation, so
+// its reports and preamble are not the cleared conversation's.
+// Mounted read-write at its own path under --docker.
 func (h *Harness) planDir() string {
 	r := h.root()
 	if f := r.cfg.SessionFile; f != "" {
-		return strings.TrimSuffix(f, ".jsonl") + ".plan"
+		base := strings.TrimSuffix(f, ".jsonl") + ".plan"
+		if s := plansvc.ConversationSuffix(r.ConversationID()); s != "" {
+			return base + "." + s
+		}
+		return base
 	}
 	id := r.SessionID()
 	if id == "" {
 		id = "session"
+	}
+	if s := plansvc.ConversationSuffix(r.ConversationID()); s != "" {
+		return filepath.Join(os.TempDir(), "dun-plans", id+"."+s)
 	}
 	return filepath.Join(os.TempDir(), "dun-plans", id)
 }
@@ -46,15 +55,28 @@ func (h *Harness) planDir() string {
 // path of its store (plansvc.StoreName).
 func (h *Harness) planPath() string {
 	if f := h.root().cfg.SessionFile; f != "" {
-		return planFileOf(f)
+		return planFileOfConversation(f, h.root().ConversationID())
 	}
 	return filepath.Join(h.planDir(), "plan.md")
 }
 
-// planFileOf is the plan file of the session in sessionFile.
+// planFileOf is the plan file of the session in sessionFile: the
+// first conversation's.
 func planFileOf(sessionFile string) string {
+	return planFileOfConversation(sessionFile, "")
+}
+
+// planFileOfConversation is conversation conv's plan file of the
+// session in sessionFile: dun-<id>/plan.md for the first
+// conversation, dun-<id>/cN/plan.md for a later one, so a successor
+// conversation's artifacts are not the cleared conversation's.
+func planFileOfConversation(sessionFile, conv string) string {
 	id := strings.TrimSuffix(filepath.Base(sessionFile), ".jsonl")
-	return filepath.Join(plansvc.DunSessionDir("", id), plansvc.PlanName)
+	dir := plansvc.DunSessionDir("", id)
+	if s := plansvc.ConversationSuffix(conv); s != "" {
+		dir = filepath.Join(dir, s)
+	}
+	return filepath.Join(dir, plansvc.PlanName)
 }
 
 // sessionDir is the plan file's directory.
@@ -109,7 +131,7 @@ func (h *Harness) planInit() {
 		h.control.lastText = text
 	}
 	if f := h.cfg.SessionFile; f != "" {
-		_ = plansvc.WriteStorePointer(h.sessionDir(), PlanFile(f))
+		_ = plansvc.WriteStorePointer(h.sessionDir(), PlanFileForConversation(f, h.ConversationID()))
 	}
 }
 

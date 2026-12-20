@@ -29,8 +29,12 @@ type ClearItem struct {
 // ClearDroppedWhy is the reason an ask or plan node dropped by /clear gives.
 const ClearDroppedWhy = "the conversation was cleared"
 
-// ClearItems is the open plan nodes. The fold's ask node is not one: it is
-// the cleared conversation's, and Reset drops it.
+// ClearItems is the open plan nodes of the conversation current when
+// called — the pre-clear one, as clearNow asks before Reset bumps the
+// conversation id. The successor's plan is its own (plan.go), so
+// after the bump this lists the successor's, not these. The fold's
+// ask node is not one: it is the cleared conversation's, and Reset
+// drops it.
 func (h *Harness) ClearItems() []ClearItem {
 	if h.isChild() {
 		return nil
@@ -48,7 +52,12 @@ func (h *Harness) ClearItems() []ClearItem {
 	return out
 }
 
-// DropOpenWork drops what ClearItems lists: each open plan node, with why.
+// DropOpenWork drops what ClearItems lists: each open plan node, with
+// why, in the conversation current when called. clearNow calls it
+// before Reset bumps the conversation id, so the drop lands in the
+// cleared conversation's own sidecar (plan.go) and leaves the
+// successor's plan empty of its own accord — the successor is not
+// offered these nodes whether they were kept or dropped.
 func (h *Harness) DropOpenWork(why string) {
 	if h.isChild() {
 		return

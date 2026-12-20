@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -32,6 +33,12 @@ type Data struct {
 	Archived []string            `json:"archived,omitempty"`
 	By       map[string]string   `json:"by,omitempty"`
 	Reopens  map[string][]string `json:"reopens,omitempty"`
+	// Conversation is the conversation id the plan belongs to, written
+	// only for a conversation after the first: a first conversation's
+	// sidecar is the legacy <session>.plan.json and carries none, so
+	// reading it needs no marker. A sidecar under a .cN name whose
+	// Conversation names another conversation is not that conversation's.
+	Conversation string `json:"conversation,omitempty"`
 	// Asked: the question of each step's ask the host has kept for the
 	// person (a step's ask: field, applied from the plan file), so the
 	// same ask is kept once.
@@ -136,9 +143,56 @@ func HideArchived(g *taskgraph.Graph, archived []string) {
 }
 
 // SessionFile is the plan sidecar of a dun session file:
-// <session>.plan.json beside <session>.jsonl.
+// <session>.plan.json beside <session>.jsonl. It is the first
+// conversation's; a later conversation's is SessionFileForConversation.
 func SessionFile(sessionFile string) string {
 	return strings.TrimSuffix(sessionFile, ".jsonl") + ".plan.json"
+}
+
+// ConversationSuffix is the "cN" suffix of a conversation id after the
+// first ("s.c2" -> "c2", "c2" -> "c2"), "" for the first conversation,
+// an empty id, or an id with no recognisable .cN suffix. A plan, its
+// plan file and its reports are keyed by this suffix, so the first
+// conversation keeps the legacy paths and only a clear's successor
+// gets a path of its own.
+func ConversationSuffix(conv string) string {
+	var rest string
+	switch {
+	case strings.HasPrefix(conv, "c"):
+		rest = conv[1:]
+	case strings.Contains(conv, ".c"):
+		rest = conv[strings.LastIndex(conv, ".c")+2:]
+	default:
+		return ""
+	}
+	n, err := strconv.Atoi(rest)
+	if err != nil || n < 2 {
+		return ""
+	}
+	return "c" + strconv.Itoa(n)
+}
+
+// SessionFileForConversation is the plan sidecar of conversation conv
+// of a dun session file: the legacy SessionFile for the first
+// conversation, <session>.cN.plan.json for a later one, so a cleared
+// conversation's plan stays readable under its own id and the
+// successor starts with no sidecar of its own.
+func SessionFileForConversation(sessionFile, conv string) string {
+	if s := ConversationSuffix(conv); s != "" {
+		return strings.TrimSuffix(sessionFile, ".jsonl") + "." + s + ".plan.json"
+	}
+	return SessionFile(sessionFile)
+}
+
+// ReadForConversation reads conversation conv's plan sidecar for a
+// dun session file; ok false when it has none, or when a marked
+// sidecar names another conversation.
+func ReadForConversation(sessionFile, conv string) (Data, bool) {
+	d, ok := ReadFile(SessionFileForConversation(sessionFile, conv))
+	if !ok || (d.Conversation != "" && d.Conversation != conv) {
+		return Data{}, false
+	}
+	return d, true
 }
 
 // ReadFile reads a plan sidecar; ok false when it is missing or not a plan.
