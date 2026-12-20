@@ -13,3 +13,12 @@ else
 fi
 git status --porcelain
 ```
+
+After replay onto main@d9a24477, the only change is the docs-only addition. bin/pre-commit.sh (gofmt if any Go files, build+vet, make test-changed against origin/dev) must exit 0. Gate greenness is cited from the gate's dun.test.main run on main@d9a24477 (6/6), not re-run here.
+
+```sh inputs=docs/notes/durable-ask.md
+set -e
+git log --oneline -3
+git status --porcelain
+bin/pre-commit.sh
+```
