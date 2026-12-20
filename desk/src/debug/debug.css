@@ -50,5 +50,10 @@
 .dlgButtons { display: flex; gap: var(--sp-2); align-items: center; margin-top: var(--sp-1); }
 .dlgButtons .grow, .dbgBar .grow { flex: 1; }
 .bugKinds { display: flex; gap: var(--sp-3); }
+.bugShotModes { display: flex; gap: var(--sp-3); padding-left: 22px; }
+.captureOverlay { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .35); cursor: crosshair; }
+.captureHint { position: absolute; top: var(--sp-2); left: 50%; transform: translateX(-50%); margin: 0; padding: 4px var(--sp-2); background: var(--panel); border: 1px solid var(--line2); border-radius: var(--r-2); font-size: var(--fs-sm); pointer-events: none; }
+.captureCancel { position: absolute; top: var(--sp-2); right: var(--sp-2); }
+.captureSelection { position: absolute; border: 2px solid var(--accent); background: rgba(255, 255, 255, .08); pointer-events: none; }
 .bugWho { display: flex; gap: var(--sp-2); }
 .bugWho input { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line2); border-radius: var(--r-2); padding: 4px var(--sp-2); }

@@ -1,7 +1,8 @@
 // Report a bug or ask for a feature (the debug panel, Ctrl K, the side
 // bar's foot): what happened in the person's words, an optional name and
 // contact, the redacted debug report (on by default) and a screenshot (off
-// by default), sent to the server's tracker (reports.ts). Where the server
+// by default: a part of the screen the person drags to pick, or the whole
+// window; capture.ts), sent to the server's tracker (reports.ts). Where the server
 // has none it says so and offers Copy report and Download. Cancel on the
 // left, the primary action on the right.
 //
@@ -13,6 +14,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { displayName, fileReport, info, setDisplayName, type Filed, type Info, type Kind } from "./reports";
 import { buildReport, reportJSON, type DebugReport } from "./report";
+import { MIN_PICK, captureScreenshot, normalizeSelection, type Rect, type ShotMode } from "./capture";
 import "./debug.css";
 
 /** What the form opens with (a friction report's). */
@@ -33,30 +35,6 @@ const setOpen = (v: typeof open) => {
 /** Opens the form; report is the one to attach (a pop-out's: the desk's), else this page's when it is sent. */
 export function openBug(report?: DebugReport, prefill?: Prefill) {
   setOpen({ report, prefill });
-}
-
-/** One frame of the screen the person picks (the browser asks), as a JPEG's base64; null if they decline. */
-async function screenshot(): Promise<string | null> {
-  const md = navigator.mediaDevices as MediaDevices | undefined;
-  if (!md?.getDisplayMedia) return null;
-  let stream: MediaStream | null = null;
-  try {
-    stream = await md.getDisplayMedia({ video: true, audio: false, preferCurrentTab: true } as DisplayMediaStreamOptions);
-    const v = document.createElement("video");
-    v.srcObject = stream;
-    v.muted = true;
-    await v.play();
-    const scale = Math.min(1, 1600 / (v.videoWidth || 1600));
-    const c = document.createElement("canvas");
-    c.width = Math.round((v.videoWidth || 1280) * scale);
-    c.height = Math.round((v.videoHeight || 800) * scale);
-    c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.75).replace(/^data:image\/jpeg;base64,/, "");
-  } catch {
-    return null;
-  } finally {
-    stream?.getTracks().forEach((t) => t.stop());
-  }
 }
 
 function download(text: string) {
@@ -86,6 +64,80 @@ export function filedWords(f: Filed): string {
   return `Reported as ${f.issue}${f.status ? "; waiting for review" : ""}.`;
 }
 
+/**
+ * The drag over the live page that picks a part: pointerdown starts, a
+ * move shows the rectangle, pointerup hands it to onPick. A click (a
+ * drag under MIN_PICK) or Cancel or Escape hands nothing over — onCancel
+ * — and files nothing.
+ */
+function CaptureOverlay({ onPick, onCancel }: { onPick: (r: Rect) => void; onCancel: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const onPickRef = useRef(onPick);
+  const onCancelRef = useRef(onCancel);
+  onPickRef.current = onPick;
+  onCancelRef.current = onCancel;
+  const [dragging, setDragging] = useState(false);
+  const [sel, setSel] = useState<Rect | null>(null);
+  useEffect(() => {
+    if (!dragging || !start.current) return;
+    const local = (e: PointerEvent) => {
+      const b = ref.current?.getBoundingClientRect();
+      return { x: e.clientX - (b?.x ?? 0), y: e.clientY - (b?.y ?? 0) };
+    };
+    const move = (e: PointerEvent) => start.current && setSel(normalizeSelection(start.current, local(e)));
+    const up = (e: PointerEvent) => {
+      if (!start.current) return;
+      const r = normalizeSelection(start.current, local(e));
+      start.current = null;
+      setSel(null);
+      setDragging(false);
+      if (r.width >= MIN_PICK && r.height >= MIN_PICK) onPickRef.current(r);
+      else onCancelRef.current();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      start.current = null;
+      setSel(null);
+      setDragging(false);
+      onCancelRef.current();
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+    addEventListener("pointercancel", up);
+    addEventListener("keydown", key);
+    return () => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", up);
+      removeEventListener("pointercancel", up);
+      removeEventListener("keydown", key);
+    };
+  }, [dragging]);
+  return (
+    <div
+      ref={ref}
+      className="captureOverlay"
+      role="dialog"
+      aria-label="Pick the part of the screen to capture"
+      onPointerDown={(e) => {
+        if (e.button !== 0 || e.isPrimary === false) return;
+        const b = ref.current?.getBoundingClientRect();
+        start.current = { x: e.clientX - (b?.x ?? 0), y: e.clientY - (b?.y ?? 0) };
+        setSel({ x: start.current.x, y: start.current.y, width: 0, height: 0 });
+        setDragging(true);
+      }}
+    >
+      <p className="captureHint">Drag to pick the part of the screen to attach</p>
+      <button type="button" className="captureCancel" onPointerDown={(e) => e.stopPropagation()} onClick={onCancel}>
+        Cancel
+      </button>
+      {sel && (
+        <div className="captureSelection" aria-hidden="true" style={{ left: sel.x, top: sel.y, width: sel.width, height: sel.height }} />
+      )}
+    </div>
+  );
+}
+
 function BugForm({ report, prefill, close }: { report?: DebugReport; prefill?: Prefill; close: () => void }) {
   const [kind, setKind] = useState<Kind>(prefill?.kind ?? "bug");
   const [text, setText] = useState(prefill?.text ?? "");
@@ -93,6 +145,8 @@ function BugForm({ report, prefill, close }: { report?: DebugReport; prefill?: P
   const [contact, setContact] = useState("");
   const [attach, setAttach] = useState(!prefill);
   const [shot, setShot] = useState(false);
+  const [shotMode, setShotMode] = useState<ShotMode>("window");
+  const [picking, setPicking] = useState(false); // a part-picked report is waiting on a drag
   const [inf, setInf] = useState<Info | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -109,12 +163,13 @@ function BugForm({ report, prefill, close }: { report?: DebugReport; prefill?: P
     await navigator.clipboard.writeText(text.trim() ? bundle() : reportJSON(rep()));
     setCopied(true);
   };
-  const submit = async () => {
+  // Files once the screenshot (if any) is in hand: no screenshot when
+  // unchecked, the whole window, or the part the drag picked.
+  const file = async (s: string | null) => {
     setBusy(true);
     setErr("");
     try {
       setDisplayName(name.trim());
-      const s = shot ? await screenshot() : null;
       const f = await fileReport({ kind, text: text.trim(), contact: contact.trim(), displayName: name.trim(), report: attach ? rep() : undefined, screenshot: s ?? undefined });
       setDone(f);
       prefill?.onFiled?.(f);
@@ -124,9 +179,23 @@ function BugForm({ report, prefill, close }: { report?: DebugReport; prefill?: P
       setBusy(false);
     }
   };
+  const submit = async () => {
+    if (shot && shotMode === "part") {
+      // Nothing files until the drag over the page picks the part.
+      setErr("");
+      setPicking(true);
+      return;
+    }
+    void file(shot ? await captureScreenshot() : null);
+  };
+  const pickPart = async (r: Rect) => {
+    setPicking(false);
+    void file(await captureScreenshot(r));
+  };
   const off = inf !== null && !inf.available;
   const label = inf?.label || "the issue tracker";
   return (
+    <>
     <div className="scrim bugScrim" onMouseDown={close}>
       <form
         className="bugForm"
@@ -188,9 +257,19 @@ function BugForm({ report, prefill, close }: { report?: DebugReport; prefill?: P
             <label className="bugCheck">
               <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} /> Attach the debug report <span className="muted small">(redacted: no messages, tokens, cookies or keys)</span>
             </label>
-            <label className="bugCheck" title={inf && !inf.screenshots ? "This tracker takes no screenshots" : "The browser asks which screen to share; one frame is sent"}>
+            <label className="bugCheck" title={inf && !inf.screenshots ? "This tracker takes no screenshots" : "The browser asks which screen to share; drag to pick a part, or take the whole window"}>
               <input type="checkbox" checked={shot} disabled={!inf?.screenshots} onChange={(e) => setShot(e.target.checked)} /> Attach a screenshot
             </label>
+            {shot && (
+              <div className="bugShotModes" role="radiogroup" aria-label="Screenshot area">
+                <label className="bugCheck">
+                  <input type="radio" name="shotMode" value="part" checked={shotMode === "part"} onChange={() => setShotMode("part")} /> Part of the screen
+                </label>
+                <label className="bugCheck">
+                  <input type="radio" name="shotMode" value="window" checked={shotMode === "window"} onChange={() => setShotMode("window")} /> Whole window
+                </label>
+              </div>
+            )}
             {off ? (
               <p className="small" role="status">
                 Bug reports are not set up here. Copy or download the report and send it another way.
@@ -227,5 +306,12 @@ function BugForm({ report, prefill, close }: { report?: DebugReport; prefill?: P
         )}
       </form>
     </div>
+    {picking && (
+      <CaptureOverlay
+        onPick={(r) => void pickPart(r)}
+        onCancel={() => setPicking(false)}
+      />
+    )}
+    </>
   );
 }
