@@ -3,7 +3,7 @@
 // line, its name and what keeps it; opened (or pinned), it renders —
 // markdown, a mermaid diagram, an image, text — and is read again when
 // its file changes. Its controls: Run now (the main one, on the right; in
-// accent words, not filled: the page is the thing in focus, its controls
+// bold words, not filled or coloured: the page is the thing in focus, its controls
 // the process, Carl 2026-12-20),
 // Definition (its fields, its script, its triggers, its last run, its
 // history, each past render to step back to), Edit script, Pause or

@@ -131,7 +131,7 @@ describe("the plan view", () => {
     expect(open.querySelector(".lvNote")!.textContent).toContain("Its script writes this file");
     const acts = [...open.querySelector(".lvActs")!.querySelectorAll("button")].map((b) => b.textContent);
     expect(acts).toEqual(["Definition", "Edit script", "Pause", "Discuss", "Pin", "Run now"]);
-    expect(open.querySelector(".lvActs button:last-child")!.className).toBe("lvQuiet lvMain"); // on the right, in accent words: the page leads, not its controls;
+    expect(open.querySelector(".lvActs button:last-child")!.className).toBe("lvQuiet lvMain"); // on the right, in bold words: the page leads, not its controls;
     click(button("Run now", open));
     await flush();
     expect(posts.at(-1)).toEqual({ url: "/h/hz/plans/living/poke", body: { session: "d1", key: "status.md" } });
