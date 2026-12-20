@@ -175,6 +175,48 @@ func TestSysServer_NotForDun(t *testing.T) {
 	}
 }
 
+// The ask route is the mcpx socket's, not the built-in dun server's:
+// a non-dun session's built-in server carries no ask tool (its two
+// tools are the proposals'), a call of one is refused, and the same
+// session's dunctl ask is answered on the mcpx socket and recorded.
+func TestSysServer_AskRouteIsNotATool(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(t.TempDir())
+	url, auth := sysServer(t, d, sid)
+	if !strings.HasSuffix(url, "/sys/mcp") || !strings.HasPrefix(auth, "Bearer ") {
+		t.Fatalf("not offered: %q %q", url, auth)
+	}
+	names := toolNames(t, url, auth)
+	for _, n := range names {
+		if strings.Contains(strings.ToLower(n), "ask") {
+			t.Fatalf("the built-in dun server carries an ask tool: %v", names)
+		}
+	}
+	if len(names) != 2 || !contains(names, "propose") || !contains(names, "proposal_status") {
+		t.Fatalf("the built-in dun server's tools are not the proposals' two: %v", names)
+	}
+	if text, isErr := callStruct(t, url, auth, "ask", nil); !isErr || !strings.Contains(text, "propose") || !strings.Contains(text, "proposal_status") {
+		t.Fatalf("ask on the built-in server: %v %s", isErr, text)
+	}
+	// The same session's ask goes over the mcpx socket instead.
+	rep := mcpxAskCall(t, s, sid, mcpxAskBriefed())
+	if rep.Error != nil {
+		t.Fatalf("dunctl ask on the mcpx socket refused: %+v", rep.Error)
+	}
+	if !bytes.Contains(rep.Result, []byte("Waiting on you")) || !bytes.Contains(rep.Result, []byte(sid)) {
+		t.Fatalf("the mcpx ask was not told where it went: %s", rep.Result)
+	}
+	asks := s.tasks.asks.All()
+	if len(asks) != 1 || asks[0].StepAsk.Question != "Which cache store?" {
+		t.Fatalf("asks recorded on the mcpx socket: %+v", asks)
+	}
+	if asks[0].StepAsk.Owner == nil || asks[0].StepAsk.Owner.Session != sid {
+		t.Fatalf("ask not owned by the same session: %+v", asks[0].StepAsk.Owner)
+	}
+}
+
 func TestSysOn(t *testing.T) {
 	off, on := false, true
 	if !sysOn(nil, nil, nil) {
