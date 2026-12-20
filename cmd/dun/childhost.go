@@ -88,6 +88,9 @@ func (c *childHost) Wire(id string, cfg *harness.Config) {
 	}
 	cfg.OnNotify = func(text string) { em.emit(&proto.Notification{Text: text}) }
 	cfg.OnMetaNote = func(tag, text string) { em.emit(&proto.Notification{Kind: "meta", Tag: tag, Text: text}) }
+	// Its own jobs, on its own session: the harness hook chains this
+	// before forwarding the list to the parent's AgentJobs.
+	cfg.OnJobs = func(js []harness.JobInfo) { em.emit(&proto.Jobs{Jobs: jobsProto(js)}) }
 	cfg.OnRetry = func(n harness.RetryNote) { em.emit(retryEvent(n)) }
 	if c.ask {
 		// Its questions and approvals are its own session's: asked there,

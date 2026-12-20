@@ -378,7 +378,7 @@ type Config struct {
 	OnJobs func([]JobInfo)
 	// OnAgentJobs fires when a child's background job starts, finishes, or
 	// is re-tuned: every child's jobs (AgentJobs), the whole list. A child's
-	// own OnJobs is the parent's hook, not this.
+	// own OnJobs is chained to this by subAgent.hook, not a substitute.
 	OnAgentJobs func([]JobInfo)
 	// OnSystemBreakdown fires when the pre-conversation cost is (re)measured:
 	// once with estimates the moment tools are built, and again with exact

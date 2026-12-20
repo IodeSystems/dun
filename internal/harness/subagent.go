@@ -711,7 +711,7 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	cfg.OnCompacting = nil
 	cfg.OnAgents = nil
 	cfg.OnAgentEntry = nil
-	cfg.OnJobs = nil // hooked to the parent's OnAgentJobs (subAgent.hook)
+	cfg.OnJobs = nil // Wire gives its own session's; hook chains the parent's
 	cfg.OnAgentJobs = nil
 	// The parent's worn skills are its own; a child wears what its run
 	// names (dunctl agent run --skill), and its parent says so.
@@ -1995,12 +1995,19 @@ func (h *Harness) AgentHistory(id int) ([]HistoryItem, bool) {
 //
 // It also hooks the child's job list to the parent's OnAgentJobs: each
 // change of it is kept here, marked with the child and its step, and the
-// parent pushes every child's jobs.
+// parent pushes every child's jobs. The child's own OnJobs (its hosted
+// session's, set by Wire) is chained first, with the list unmarked: the
+// child session carries its jobs as its own, and the parent view is
+// preserved alongside.
 func (s *subAgent) hook(child *Harness) {
 	s.mu.Lock()
 	step := s.step
 	s.mu.Unlock()
+	own := child.cfg.OnJobs
 	child.cfg.OnJobs = func(js []JobInfo) {
+		if own != nil {
+			own(js)
+		}
 		mine := make([]JobInfo, len(js))
 		for i, j := range js {
 			j.Agent, j.Step = s.num, step

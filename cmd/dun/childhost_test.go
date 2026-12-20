@@ -53,8 +53,14 @@ func TestChildHost_TagsEventsAndRoutesCommands(t *testing.T) {
 
 	var cfg harness.Config
 	host.Wire("s.2", &cfg)
-	if cfg.OnToken == nil || cfg.OnToolStart == nil || cfg.Ask == nil {
+	if cfg.OnToken == nil || cfg.OnToolStart == nil || cfg.Ask == nil || cfg.OnJobs == nil {
 		t.Fatal("Wire left the child's callbacks unset")
+	}
+	cfg.OnJobs([]harness.JobInfo{{ID: 1, Command: "sleep 1", State: "running"}})
+	if ev := next(proto.TypeOf(&proto.Jobs{})); ev.Session != "s.2" {
+		t.Errorf("the child's jobs: session %q", ev.Session)
+	} else if j, _ := ev.Payload.(*proto.Jobs); len(j.Jobs) != 1 || j.Jobs[0].Command != "sleep 1" || j.Jobs[0].Agent != 0 {
+		t.Errorf("the child's jobs: %+v", j)
 	}
 	host.TurnBegan("s.2", "fix the build")
 	if ev := next(proto.TypeOf(&proto.UserEcho{})); ev.Session != "s.2" {

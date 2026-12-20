@@ -64,3 +64,64 @@ func TestAgentJobs_ChildJobsReachTheParent(t *testing.T) {
 		t.Errorf("a stopped child's jobs: %+v", all)
 	}
 }
+
+// A hosted child's jobs go to its own session and to the parent's
+// AgentJobs: the child's OnJobs (as Wire sets it) is chained by hook
+// before the parent's aggregate is pushed, with the list unmarked for
+// the child and marked for the parent. The parent's own Jobs never see
+// a child's job.
+func TestChildHost_JobsOnChildSessionAndParentAgentJobs(t *testing.T) {
+	parent := testHarness(t)
+	var mu sync.Mutex
+	var ownParent []JobInfo
+	parent.cfg.OnJobs = func(js []JobInfo) {
+		mu.Lock()
+		ownParent = js
+		mu.Unlock()
+	}
+	var parentJobs []JobInfo
+	parent.cfg.OnAgentJobs = func(js []JobInfo) {
+		mu.Lock()
+		parentJobs = js
+		mu.Unlock()
+	}
+	child := testHarness(t)
+	var childJobs []JobInfo
+	// Wire's effect: the child's own session's callback, set before hook.
+	child.cfg.OnJobs = func(js []JobInfo) {
+		mu.Lock()
+		childJobs = js
+		mu.Unlock()
+	}
+	sa := &subAgent{num: 3, step: "2.1", parent: parent, h: child}
+	parent.agMu.Lock()
+	parent.agents = map[int]*subAgent{3: sa}
+	parent.agMu.Unlock()
+	sa.hook(child)
+
+	if childJobs != nil || parentJobs != nil || ownParent != nil {
+		t.Fatalf("before any job: child %v parentAgentJobs %v parentOwn %v", childJobs, parentJobs, ownParent)
+	}
+	child.newJobStarted(HostExec{Dir: t.TempDir()}, "echo child-bg; exit 1")
+	got := func() (child, agent, own []JobInfo) {
+		mu.Lock()
+		defer mu.Unlock()
+		return childJobs, parentJobs, ownParent
+	}
+	if cj, aj, own := got(); len(cj) != 1 || cj[0].State != "running" || cj[0].Agent != 0 || cj[0].Step != "" || cj[0].Command != "echo child-bg; exit 1" {
+		t.Fatalf("the child's session on start: %+v", cj)
+	} else if len(aj) != 1 || aj[0].State != "running" || aj[0].Agent != 3 || aj[0].Step != "2.1" {
+		t.Fatalf("the parent's AgentJobs on start: %+v", aj)
+	} else if own != nil || len(parent.Jobs()) != 0 {
+		t.Fatalf("a child's job reached the parent's own Jobs: own=%v jobs=%v", own, parent.Jobs())
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		cj, _, _ := got()
+		return len(cj) == 1 && cj[0].State != "running"
+	})
+	if cj, aj, _ := got(); len(cj) != 1 || cj[0].State != "failed" || cj[0].Code != 1 || cj[0].Agent != 0 || cj[0].Step != "" {
+		t.Errorf("the child's session on end: %+v", cj)
+	} else if len(aj) != 1 || aj[0].State != "failed" || aj[0].Code != 1 || aj[0].Agent != 3 || aj[0].Step != "2.1" {
+		t.Errorf("the parent's AgentJobs on end: %+v", aj)
+	}
+}
