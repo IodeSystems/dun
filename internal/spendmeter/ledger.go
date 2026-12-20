@@ -56,6 +56,14 @@ type Entry struct {
 	Currency string    `json:"cur,omitempty"`
 	Session  string    `json:"session,omitempty"`
 	Turn     int       `json:"turn,omitempty"`
+	// Conversation is the conversation that asked for the response
+	// (the session's conversation id, e.g. "<session>.c1"), and Child
+	// the sub-agent that asked it ("child#2", nested "child#1.2"):
+	// empty for the session's own rounds. Set from the response's
+	// trace id by the meter's attributor (SetAttributor); lines
+	// written before attribution carry neither.
+	Conversation string `json:"conversation,omitempty"`
+	Child        string `json:"child,omitempty"`
 }
 
 // KeyFingerprint is what the ledger stores for a key: never the key.
@@ -104,7 +112,7 @@ func (l *Ledger) Append(e Entry) error {
 		return s
 	}
 	e.Provider, e.Model, e.Currency = clipField(e.Provider), clipField(e.Model), clipField(e.Currency)
-	e.Session = clipField(e.Session)
+	e.Session, e.Conversation, e.Child = clipField(e.Session), clipField(e.Conversation), clipField(e.Child)
 	if e.Time.IsZero() {
 		e.Time = l.now()
 	}
@@ -329,6 +337,21 @@ const (
 	RoleVision = "vision"
 )
 
+// SetAttributor names the conversation and child that asked for each
+// response, from its usage (its trace id: the child, and the
+// conversation the root harness is in). NoteAs stamps a costed
+// response's ledger line with what it returns; with no attributor, or
+// an empty return, the line carries neither field. One hook; a later
+// call replaces it. The attributor runs off the meter's lock.
+func (m *Meter) SetAttributor(f func(u llm.Usage) (conversation, child string)) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.attributor = f
+	m.mu.Unlock()
+}
+
 // SetRoundHook gives every response, with its source, to f as well: the root
 // session's round stats (Harness.noteRound). One hook; a later call replaces
 // it.
@@ -369,6 +392,7 @@ func (m *Meter) NoteAs(src Source) func(u llm.Usage) {
 		}
 		m.mu.Lock()
 		hook, own := m.onRound, src.Key == m.ledgerKey
+		attributor := m.attributor
 		m.mu.Unlock()
 		noted := u
 		if !own {
@@ -385,8 +409,13 @@ func (m *Meter) NoteAs(src Source) func(u llm.Usage) {
 		l, now, sess, turn := m.ledger, m.now(), m.sessionID, m.ended
 		m.addModel(src.Model, u.Cost.Currency, u.Cost.Amount)
 		m.mu.Unlock()
+		var conversation, child string
+		if attributor != nil {
+			conversation, child = attributor(u)
+		}
 		_ = l.Append(Entry{Time: now, Provider: src.Provider, Key: src.Key, Model: src.Model,
-			Cost: u.Cost.Amount, Currency: u.Cost.Currency, Session: sess, Turn: turn})
+			Cost: u.Cost.Amount, Currency: u.Cost.Currency, Session: sess, Turn: turn,
+			Conversation: conversation, Child: child})
 	}
 }
 

@@ -22,8 +22,10 @@ import (
 // Every response from every client the engine builds reaches the spend
 // meter (NoteAs); the root session's collector gets each one there, so a
 // turn's totals include its sub-agents and side calls, as the turn's spend
-// does. Children share the parent's client, so a round cannot be told apart
-// by who asked; the turn says how many sub-agents ran instead.
+// does. Children share the parent's client, so a round is told apart by
+// who asked only from its trace id: noteRound stamps its conversation
+// and child from it, and the meter's attributor stamps the ledger line
+// the same way.
 //
 // Time comes from two places. LatencyMS is agentkit's client-side wall clock
 // for the round. Timings is llama.cpp's own report (corrallm relays it):
@@ -44,6 +46,14 @@ type RoundStat struct {
 	Kind    string    `json:"kind,omitempty"`
 	Time    time.Time `json:"t"`
 	Session string    `json:"session,omitempty"`
+	// Conversation is the conversation that asked for the round (the
+	// session's conversation id), and Child the sub-agent that asked
+	// it ("child#2", nested "child#1.2"): empty for the session's own
+	// rounds. From the round's trace id (childOfTrace) and the root
+	// harness's conversation; lines written before attribution carry
+	// neither.
+	Conversation string `json:"conversation,omitempty"`
+	Child        string `json:"child,omitempty"`
 	// Turn is the session's turn this round ran in, 1-based, counted by
 	// BeginTurnStats; 0 on lines written before a turn began and on old
 	// lines. A session's rounds group into runs by (Session, Turn).
@@ -118,6 +128,38 @@ func sideKindOfTrace(id string) string {
 		return "" // a sub-agent's scope: child#N, or child#N.M nested
 	}
 	return last
+}
+
+// childOfTrace is the sub-agent scope a trace id's role leads with:
+// "child#2" for a sub-agent's own round, "child#1.2" for a nested one,
+// and "child#2" for a sub-agent's side call (child#2.fold). "" for a
+// session's own round (main) or a root side call (fold, suggest, …),
+// and for an id that is not dun's: the child scope is the leading
+// child#N segment plus any numeric segments after it, up to the first
+// side-call kind.
+func childOfTrace(id string) string {
+	p, ok := ParseTraceID(id)
+	if !ok {
+		return ""
+	}
+	segs := strings.Split(p.Role, ".")
+	if !strings.HasPrefix(segs[0], "child#") {
+		return ""
+	}
+	n := 1
+	for n < len(segs) && strings.Trim(segs[n], "0123456789") == "" {
+		n++
+	}
+	return strings.Join(segs[:n], ".")
+}
+
+// attribution names the conversation and child that asked for a
+// response: the root harness's current conversation, and the child
+// scope its trace id carries ("" for the session's own rounds). It is
+// the meter's attributor (harness.go) and noteRound's stamp, so the
+// ledger line and the round line agree.
+func (h *Harness) attribution(u llm.Usage) (conversation, child string) {
+	return h.ConversationID(), childOfTrace(u.TraceID)
 }
 
 // PrefixProcessed reports whether this round processed its prefix rather than
@@ -316,6 +358,7 @@ func (h *Harness) noteRound(src spendmeter.Source, u llm.Usage) {
 		Prompt: u.PromptTokens, Cached: u.CachedPromptTokens(), CacheWrite: u.CacheCreationInputTokens,
 		Completion: u.CompletionTokens, LatencyMS: u.LatencyMS,
 		Finish: u.FinishReason, NativeFinish: u.NativeFinishReason, ProviderID: u.RequestID, Trace: u.TraceID}
+	r.Conversation, r.Child = h.attribution(u)
 	if u.Model != "" && u.Model != src.Model {
 		r.Served = u.Model
 	}

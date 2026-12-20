@@ -1133,6 +1133,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		}
 		if cfg.Spend != nil {
 			cfg.Spend.SetRoundHook(h.noteRound)
+			cfg.Spend.SetAttributor(h.attribution)
 		}
 	}
 	// agentkit's repair notices and the tool results that are errors are

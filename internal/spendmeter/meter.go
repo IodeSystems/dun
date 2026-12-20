@@ -64,6 +64,8 @@ type Meter struct {
 
 	onRound func(Source, llm.Usage) // SetRoundHook
 
+	attributor func(u llm.Usage) (conversation, child string) // SetAttributor
+
 	poke chan struct{}
 	now  func() time.Time
 
