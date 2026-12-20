@@ -137,13 +137,6 @@
         },
         {
           "wait_for": "release-note.md"
-        },
-        {
-          "click": {
-            "name": "release-note.md",
-            "role": "DisclosureTriangle"
-          },
-          "say": "opened the note's text"
         }
       ]
     },

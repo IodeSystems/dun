@@ -1917,8 +1917,10 @@ across hosts as it does sessions.
   the longest waiting first, asks and proposals mixed, each row naming
   its kind as a verb, "<session> asks: <question>" or "<session>
   proposes: <title>", the plan's goal under it. A row opens its card
-  below it (the one AskCard; a proposal's with its artifacts, use and
-  why, Reject and Discuss left, Approve right); nothing opens by itself.
+  below it (the one AskCard; a proposal's leads with What, On Approve,
+  Changed for a revision, and Why, then its text open, the version before
+  folded; Reject and Discuss left, Approve right: docs/decisions.md "What
+  opens: the signal of the thing in focus"); no row opens by itself.
   On a phone a row opens the ask in place of the list (a live one its
   session; Back returns). Above the rows a quiet filter, "Asks N" and
   "Proposals N", off by default: one pressed shows only its kind,
@@ -1986,8 +1988,10 @@ across hosts as it does sessions.
   `watch-N`, an artifact's file name.
 - **The plan view** lists the artifacts under the steps under "Kept
   current", one line each: the name, what keeps it (its script, dun, by
-  hand), and when it last ran or changed. Nothing opens by itself. A
-  pinned one shows open, first. A step's watch is a quiet line under its
+  hand), and when it last ran or changed. An artifact the plan keeps
+  shows open (it is what the person asked for); dun's plan.mmd and the
+  watches are folded, a click away (docs/decisions.md "What opens: the
+  signal of the thing in focus"). A pinned one shows open, first. A step's watch is a quiet line under its
   step: when it was checked, when it last changed, Check now.
 - **Opened**, an artifact renders (markdown, a mermaid diagram, an image,
   text) and is read again when its version moves; the view polls every

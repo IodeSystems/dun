@@ -2,12 +2,18 @@
 // dun-acp.md "Watches and artifacts in the desk"). Each artifact is one
 // line, its name and what keeps it; opened (or pinned), it renders —
 // markdown, a mermaid diagram, an image, text — and is read again when
-// its file changes. Its controls: Run now (the primary, on the right),
+// its file changes. Its controls: Run now (the main one, on the right; in
+// bold words, not filled or coloured: the page is the thing in focus, its controls
+// the process, Carl 2026-12-20),
 // Definition (its fields, its script, its triggers, its last run, its
 // history, each past render to step back to), Edit script, Pause or
 // Resume, Discuss (its owner's session), Pin. A raw one is edited in
 // place. A step's watch is one quiet line under the step: last checked,
-// last change, Check now. Plain signals, nothing opens by itself.
+// last change, Check now. Plain signals. What opens (docs/decisions.md
+// "What opens: the signal of the thing in focus"): an artifact the plan
+// keeps for the person is the thing they asked for, open from the start;
+// dun's own plan.mmd (derived) and the watches are steps, folded, a click
+// away; the person's open or shut is kept for the view's life.
 
 import { useEffect, useState } from "react";
 import { DiagramBlock } from "../markdown/DiagramBlock";
@@ -65,7 +71,7 @@ function itemName(it: LiveItem): string {
 }
 
 function ArtifactRow({ p, it, again, pinned, onPin }: { p: Plan; it: LiveItem; again: Again; pinned: boolean; onPin: () => void }) {
-  const [open, setOpen] = useState(pinned);
+  const [open, setOpen] = useState(pinned || (it.kind === "artifact" && it.mode !== "derived"));
   const state = stateWords(it);
   return (
     <li className={"lvItem" + (it.last && failed(it.last) ? " bad" : "")}>
@@ -124,11 +130,11 @@ function ItemOpen({ p, it, again, pinned, onPin }: { p: Plan; it: LiveItem; agai
             {pinned ? "Unpin" : "Pin"}
           </button>
           {runs ? (
-            <button type="button" className="primary" disabled={it.running} onClick={act(() => poke(p.host, p.session, it.key))}>
+            <button type="button" className="lvQuiet lvMain" disabled={it.running} onClick={act(() => poke(p.host, p.session, it.key))}>
               {it.running ? "Running…" : it.kind === "watch" ? "Check now" : "Run now"}
             </button>
           ) : (
-            <button type="button" className="primary" onClick={() => setView("edit")}>
+            <button type="button" className="lvQuiet lvMain" onClick={() => setView("edit")}>
               Edit
             </button>
           )}

@@ -94,6 +94,8 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .lvActs { margin-top: var(--sp-2); flex-wrap: wrap; row-gap: var(--sp-1); } /* on a phone the controls wrap; none is drawn over another */
 .lvQuiet { border: 0; background: transparent; color: var(--muted); padding: var(--sp-1) var(--sp-1); white-space: nowrap; }
 .lvQuiet:hover { background: transparent; color: var(--text); }
+.lvMain { color: var(--text); font-weight: 600; }
+.lvMain:hover { color: var(--text); text-decoration: underline; }
 .lvEdit textarea { font-family: var(--font-mono); font-size: var(--fs-sm); }
 .plWatch { list-style: none; padding: 0 0 3px calc(16px + 2.5ch + 2 * var(--sp-2)); }
 .plWatch .lvName { color: var(--muted); font-size: var(--fs-sm); }
@@ -134,6 +136,25 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .plQ > .obOpen { margin-left: var(--sp-3); }
 .obText { margin: var(--sp-1) 0 var(--sp-2); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .obUse, .obReply, .obWhy { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+/* A proposal leads with what it is, itemized by weight and spacing (ProposalDoc.tsx): a quiet label, then the fact. */
+.obFacts { display: grid; grid-template-columns: max-content 1fr; column-gap: var(--sp-3); row-gap: var(--sp-1); margin: 0 0 var(--sp-3); }
+.obFacts dt { font-size: var(--fs-sm); color: var(--muted); }
+.obFacts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.obFacts .obArts, .obFacts .obArt { margin: 0; }
+.obFacts .obUse, .obFacts .obWhy, .obFacts .obReply { margin: 0; font-size: inherit; color: var(--text); }
+.obFacts .obWhy, .obFacts .obReply { color: var(--text-2); }
+.obName { font-weight: 600; }
+.obChanged ul { list-style: none; margin: 0; padding: 0; }
+.obChanged p { margin: 0; }
+.obChanged li.del { color: var(--muted); text-decoration: line-through; }
+.obOp { display: inline-block; width: 1em; color: var(--muted); }
+.obChanged li.add .obOp { color: var(--accent); }
+.obTextHead { display: flex; align-items: baseline; gap: var(--sp-3); }
+div.obTextArt { display: block; }
+.obEarlier { margin: 0 0 var(--sp-2); }
+.obEarlier summary { cursor: pointer; font-size: var(--fs-sm); color: var(--muted); }
+.phone .obFacts { grid-template-columns: 1fr; row-gap: 0; }
+.phone .obFacts dd { margin-bottom: var(--sp-2); }
 
 /* All dun! (AllDun.tsx) */
 .allDunHead { font-size: var(--fs-xl); margin-bottom: var(--sp-3); }

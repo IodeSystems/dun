@@ -105,12 +105,17 @@ describe("the items, read", () => {
 });
 
 describe("the plan view", () => {
-  it("shows a line each, nothing open, the step's watch under its step", async () => {
+  it("shows a line each: the plan's artifacts open (the person's), plan.mmd folded; the step's watch under its step", async () => {
     await render();
     const names = [...host.querySelectorAll(".lvItem .lvName")].map((b) => b.textContent);
     expect(names).toEqual(["status.md", "notes.md", "plan.mmd"]);
-    expect(host.querySelector(".lvOpen")).toBeNull();
-    expect(gets.some((u) => u.includes("/plans/living/file"))).toBe(false);
+    const open = (n: string) => button(n)!.getAttribute("aria-expanded");
+    expect([open("status.md"), open("notes.md"), open("plan.mmd")]).toEqual(["true", "true", "false"]);
+    expect(host.querySelectorAll(".lvOpen")).toHaveLength(2);
+    // Shut again, it stays shut: the person's.
+    click(button("status.md"));
+    expect(open("status.md")).toBe("false");
+    expect(host.querySelectorAll(".lvOpen")).toHaveLength(1);
     const w = host.querySelector(".plWatch")!;
     expect(w.previousElementSibling!.className).toContain("plStep");
     expect(w.querySelector(".lvState")!.textContent).toMatch(/^checked .* · changed /);
@@ -120,14 +125,13 @@ describe("the plan view", () => {
 
   it("opens a scripted artifact: rendered, its script's, Run now on the right; its definition and history", async () => {
     await render();
-    click(button("status.md"));
     await flush();
     const open = host.querySelector(".lvOpen")!;
     expect(open.querySelector(".md h1")!.textContent).toBe("All green");
     expect(open.querySelector(".lvNote")!.textContent).toContain("Its script writes this file");
     const acts = [...open.querySelector(".lvActs")!.querySelectorAll("button")].map((b) => b.textContent);
     expect(acts).toEqual(["Definition", "Edit script", "Pause", "Discuss", "Pin", "Run now"]);
-    expect(open.querySelector(".lvActs button:last-child")!.className).toBe("primary");
+    expect(open.querySelector(".lvActs button:last-child")!.className).toBe("lvQuiet lvMain"); // on the right, in bold words: the page leads, not its controls;
     click(button("Run now", open));
     await flush();
     expect(posts.at(-1)).toEqual({ url: "/h/hz/plans/living/poke", body: { session: "d1", key: "status.md" } });
@@ -147,7 +151,6 @@ describe("the plan view", () => {
 
   it("edits a script in place, Save on the right", async () => {
     await render();
-    click(button("status.md"));
     await flush();
     click(button("Edit script"));
     await flush();
@@ -167,9 +170,8 @@ describe("the plan view", () => {
 
   it("edits a raw artifact from its version, and says when it moved on", async () => {
     await render();
-    click(button("notes.md"));
     await flush();
-    const open = host.querySelector(".lvOpen")!;
+    const open = button("notes.md")!.closest(".lvItem")!.querySelector(".lvOpen")!;
     expect([...open.querySelectorAll(".lvActs button")].map((b) => b.textContent)).toEqual(["Definition", "Discuss", "Pin", "Edit"]);
     click(button("Edit", open));
     await flush();
@@ -191,7 +193,7 @@ describe("the plan view", () => {
     setPinned("hz", "d1", "notes.md", true);
     await render();
     expect(host.querySelector(".lvItem .lvName")!.textContent).toBe("notes.md");
-    expect(host.querySelectorAll(".lvOpen")).toHaveLength(1);
+    expect(host.querySelector(".lvItem .lvOpen")).toBeTruthy();
     expect(button("Unpin")).toBeTruthy();
   });
 
@@ -200,8 +202,7 @@ describe("the plan view", () => {
     try {
       act(() => root.render(<PlansWin view={{ host: "hz", session: "d1" }} />));
       await flush();
-      click(button("status.md"));
-      await flush();
+        await flush();
       const open = host.querySelector(".lvOpen")!;
       expect(open.querySelector(".md h1")!.textContent).toBe("All green");
       // The host reruns the script: a new version and new text land.
@@ -223,8 +224,7 @@ describe("the plan view", () => {
     try {
       act(() => root.render(<PlansWin view={{ host: "hz", session: "d1" }} />));
       await flush();
-      click(button("status.md"));
-      await flush();
+        await flush();
       const open = host.querySelector(".lvOpen")!;
       expect(open.querySelector(".md h1")!.textContent).toBe("All green");
       // The person pokes it. The stub is primed with the item running, which
@@ -257,7 +257,6 @@ describe("the plan view", () => {
 
   it("steps through the kept versions from the definition's history", async () => {
     await render();
-    click(button("status.md"));
     await flush();
     click(button("Definition"));
     await flush();
@@ -285,7 +284,6 @@ describe("the plan view", () => {
       sessions: { "hz/dun/d1": { id: "d1", key: "hz/dun/d1", host: "hz", workspace: "hz", agent: "dun", cwd: "/w/site", items: [], tools: {}, plan: [], modes: [], config: [], commands: [], working: false, connected: true, queued: [] } as any },
     });
     await render();
-    click(button("status.md"));
     await flush();
     click(button("Discuss"));
     await flush();

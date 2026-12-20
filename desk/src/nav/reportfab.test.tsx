@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const opened: unknown[] = [];
 vi.mock("../debug/BugDialog", () => ({ openBug: (...a: unknown[]) => opened.push(a), BugDialog: () => null }));
-const { ReportFab, FAB_KEY, FAB_Z } = await import("./ReportFab");
+const { ReportFab, FAB_KEY, FAB_Z, FAB_CLEAR, defaultFabPos } = await import("./ReportFab");
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -33,6 +33,12 @@ describe("the floating report button", () => {
       const e = new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true });
       el.dispatchEvent(e);
     });
+
+  it("starts at the right, above the composer: not over its Send", () => {
+    const p = defaultFabPos();
+    expect(p.x).toBe(window.innerWidth - 48 - 16);
+    expect(window.innerHeight - p.y - 48).toBe(FAB_CLEAR);
+  });
 
   it("the floating report button opens the report over a dialog, and sits where it was put", () => {
     localStorage.setItem(FAB_KEY, JSON.stringify({ x: 200, y: 200 }));
