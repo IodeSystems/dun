@@ -329,7 +329,11 @@ func (h *Harness) spawnQueuedFor(step string) bool {
 }
 
 // unqueueStep drops plan step step's queued spawn; false when none.
+// A step-less (brief) spawn has no step to name, so "" matches none.
 func (h *Harness) unqueueStep(step string) bool {
+	if step == "" {
+		return false
+	}
 	q := &h.spawnQ
 	q.mu.Lock()
 	defer q.mu.Unlock()

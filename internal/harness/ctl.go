@@ -290,6 +290,8 @@ type planParams struct {
 	Effort   string   `json:"effort"`
 	DoneWhen string   `json:"done_when"`
 	Step     string   `json:"step"`
+	Brief    string   `json:"brief"` // agent run: a brief, with no step
+	Child    string   `json:"child"` // agent tell/stop: a child number, with no step
 	Message  string   `json:"message"`
 	Text     string   `json:"text"`
 	Path     string   `json:"path"`
@@ -388,6 +390,14 @@ func (h *Harness) handlers(srv *ctl.Server) {
 				d.wall = *b.Wall
 			}
 		}
+		switch {
+		case p.Step != "" && strings.TrimSpace(p.Brief) != "":
+			return "", errors.New("give --step N or --brief \"…\", not both")
+		case strings.TrimSpace(p.Brief) != "":
+			return h.agentRunBrief(p.Brief, d)
+		case p.Step == "":
+			return "", errors.New("give --step N or --brief \"…\" (a brief on stdin counts)")
+		}
 		out, err := h.agentRunWith(p.Step, d)
 		if err == nil {
 			h.settlePlan() // the parent's own step handed off: its level back, the next step
@@ -401,7 +411,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		return h.setAgentMax(p.N) // go.go
 	}))
 	srv.Handle("agent.tell", plan(func(h *Harness, p planParams) (string, error) {
-		sa, err := h.agentOn(p.Step)
+		sa, err := h.agentTarget(p.Step, p.Child)
 		if err != nil {
 			return "", err
 		}
@@ -411,17 +421,23 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		return sa.tell(p.Message), nil
 	}))
 	srv.Handle("agent.stop", plan(func(h *Harness, p planParams) (string, error) {
-		if h.unqueueStep(p.Step) {
+		if p.Child == "" && h.unqueueStep(p.Step) {
 			h.settlePlan()
 			return "Step " + p.Step + "'s queued sub-agent will not start. Step " + p.Step + " stays as it is.", nil
 		}
-		sa, err := h.agentOn(p.Step)
+		sa, err := h.agentTarget(p.Step, p.Child)
 		if err != nil {
 			return "", err
 		}
-		h.stepEnded(p.Step)
-		out := sa.quit() + " Step " + p.Step + " stays as it is."
-		h.settlePlan()
+		step := sa.step
+		if step != "" {
+			h.stepEnded(step)
+		}
+		out := sa.quit()
+		if step != "" {
+			out += " Step " + step + " stays as it is."
+			h.settlePlan()
+		}
 		return out, nil
 	}))
 	h.askHandler(srv)       // dunctl ask (askctl.go)

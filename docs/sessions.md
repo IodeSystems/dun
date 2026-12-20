@@ -1125,7 +1125,18 @@ workspace has rules files (AGENTS.md, CLAUDE.md at its root; in a worktree,
 the worktree's) is told so after its brief, with their paths, and to read
 them unless its brief says otherwise (`rulesNotice`, Carl 2026-12-10). One child per step;
 `tell N`/`stop N` address it by step, and the step shows `owner: child K`
-while it works (cleared by stop, close or drop). `dunctl agent ls` (parent
+while it works (cleared by stop, close or drop).
+
+`dunctl agent run --brief "…"` (or a brief on stdin) starts a child with
+no plan step: the brief is its whole first message, at the session's
+conduct isolation with the rules off, and its report arrives as a notice
+with no step to check or close. `--skill`, `--tier`, `--model`,
+`--effort`, `--sandbox` and `--budget` apply as on a step; `--step` and
+`--brief` together, or neither, is refused. A brief's child is addressed
+by its number: `dunctl agent tell --child K "…"` and
+`dunctl agent stop --child K` (a `#K` form is not used: `#` is reserved
+for a cross-plan ref), and it counts toward the running children a
+headless drain waits for. `dunctl agent ls` (parent
 only): `step 1 · child 1 · running · effort low · low: m (gw) · $0.0123 ·
 42s · <its report's first line>` (the cost is `~$` for an estimate the gateway
 computed, `partial` when only some rounds reported one, `cost unknown` when

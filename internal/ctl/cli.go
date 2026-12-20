@@ -216,20 +216,24 @@ var Verbs = []Verb{
 	{Group: "plan", Name: "set-agent-max", Method: "plan.set-agent-max", Help: "Set how many sub-agents run at once (agents.max) for this session; with no number, show the limit and where it comes from. The same limit as /limits agents.",
 		Params:  Schema{{Name: "n", Type: "string", Desc: "the limit, at least 1 (default: show it)", Pos: true, Show: "<n>"}},
 		Example: "dunctl plan set-agent-max 4"},
-	{Group: "agent", Name: "run", Method: "agent.run", Help: "Start a sub-agent on step N: its brief is the step's section (title, done when, body). It works with bash, read and write, at the step's effort. Its report arrives as a notice; you check it and close the step.",
-		Params: Schema{{Name: "step", Type: "string", Desc: "the step it works", Required: true, Show: "N"},
+	{Group: "agent", Name: "run", Method: "agent.run", Help: "Start a sub-agent: on step N (its brief is the step's section: title, done when, body) or on --brief \"…\" (or a brief on stdin) with no plan step. It works with bash, read and write, at the step's effort (a brief's: the tier, model and effort flags, else the default). Its report arrives as a notice; you check it and close the step (a brief has no step to close).",
+		Params: Schema{{Name: "step", Type: "string", Desc: "the step it works (not with --brief)", Show: "N"},
+			{Name: "brief", Type: "string", Desc: "the brief it works, with no plan step (not with --step; stdin fills it when piped)", Show: `"<brief>"`},
 			{Name: "tier", Type: "string", Desc: "the model tier (default: the step's effort picks it; the old names fast, work, think are read)", Show: "low|medium|high"},
 			{Name: "model", Type: "string", Desc: "a model, above the tier ([provider/]model)", Show: "<id>"},
 			{Name: "effort", Type: "string", Desc: "on the scale, as a step's effort (2.5: the medium tier at its model's .5 level; --tier, when given, wins over the integer); provider level words (xhigh) are refused (default: the step's effort)", Show: "1.0-3.9|low|medium|high|…"},
 			{Name: "skill", Type: "array", Desc: "skills the sub-agent starts wearing (as dunctl skill use): their text is in its instructions for the whole run", Show: "<name>[,<name>]"},
 			{Name: "sandbox", Type: "string", Desc: "its sandbox: the session's (default) or a stricter one; a looser one is refused (only the person widens the session's)", Show: "open|loose|balanced|secure|paranoid"},
 			{Name: "budget", Type: "string", Desc: "its budget: a cost from what its responses report, and/or time (\"time 20m cost $1\"); at either the sub-agent is stopped (default: no cost; its time is this session's left less 10%); its spend counts toward this session's too", Show: `$<amount>|"time D cost $X"`}},
+		Stdin: "brief", StdinShow: "[< brief]",
 		FlagAliases: sandboxAlias},
-	{Group: "agent", Name: "tell", Method: "agent.tell", Help: "Send a message to the sub-agent on step N: more work, or the answer to its question.",
-		Params: Schema{stepArg("step", "the sub-agent's step"),
+	{Group: "agent", Name: "tell", Method: "agent.tell", Help: "Send a message to the sub-agent on step N, or to child N with --child N (a brief's child has no step): more work, or the answer to its question.",
+		Params: Schema{{Name: "step", Type: "string", Desc: "the sub-agent's step (not with --child)", Pos: true, Show: "N"},
+			{Name: "child", Type: "string", Desc: "the sub-agent's child number, as agent ls lists it (not with --step)", Show: "N"},
 			{Name: "message", Type: "string", Desc: "the message", Required: true, Pos: true, Show: `"<msg>"`}}},
-	{Group: "agent", Name: "stop", Method: "agent.stop", Help: "Stop the sub-agent on step N. The step stays as it is.",
-		Params: Schema{stepArg("step", "the sub-agent's step")}},
+	{Group: "agent", Name: "stop", Method: "agent.stop", Help: "Stop the sub-agent on step N, or child N with --child N (a brief's child has no step). The step stays as it is.",
+		Params: Schema{{Name: "step", Type: "string", Desc: "the sub-agent's step (not with --child)", Pos: true, Show: "N"},
+			{Name: "child", Type: "string", Desc: "the sub-agent's child number, as agent ls lists it (not with --step)", Show: "N"}}},
 	{Group: "agent", Name: "ls", Method: "agent.ls", Help: "List the sub-agents: step, child, state (running, waiting-job: its turn ended and its jobs run, waiting-on-ask, done, stopped), effort, runtime, its last report's first line."},
 	{Group: "bash", Name: "ls", Method: "bash.ls", Help: "List your background jobs: id, pid, state, runtime, command, output and stdin paths, monitor."},
 	{Group: "bash", Name: "kill", Method: "bash.kill", Help: "End background job N and everything it started. Its end arrives as a notice.",
@@ -666,15 +670,28 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 			params[p.Name] = val
 		}
 	}
-	n := 0
+	// With an optional positional before a required one (agent tell's
+	// step before its message, when --child names the child), positionals
+	// that fit the required ones go to those, not to the optional one.
+	reqPos := 0
+	for _, p := range v.Params {
+		if p.Pos && p.Required {
+			reqPos++
+		}
+	}
+	onlyRequired := reqPos > 0 && len(pos) <= reqPos
+	n, pi := 0, 0
 	for _, p := range v.Params {
 		if !p.Pos {
 			continue
 		}
-		if _, given := params[p.Name]; given && n >= len(pos) {
+		if _, given := params[p.Name]; given && pi >= len(pos) {
 			// by a flag: --title "x"
-		} else if n < len(pos) {
-			params[p.Name] = pos[n]
+		} else if onlyRequired && !p.Required {
+			// addressed by a flag (--child): this positional is not it
+		} else if pi < len(pos) {
+			params[p.Name] = pos[pi]
+			pi++
 		} else if p.Required {
 			return v, nil, "", "", fmt.Errorf("%s: missing %s\n%s%s", v.full(), p.Show, v.Usage(), v.exampleLine())
 		}

@@ -1,6 +1,8 @@
 package harness
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -48,6 +50,97 @@ func (h *Harness) agentRun(id string) (string, error) {
 	return h.agentRunWith(id, stepDispatch{})
 }
 
+// agentRunBrief starts a child on a brief, with no plan step: the
+// brief is its whole first message, and its report arrives as a
+// notice with no step to check or close. --skill only (there is no
+// step's skills: line); skills, sandbox, budget and wall still apply,
+// as on a step.
+func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error) {
+	if h.parent != nil {
+		return "", errors.New(depthRefusal())
+	}
+	if strings.TrimSpace(briefText) == "" {
+		return "", errors.New("--brief: a brief is needed (give it as --brief \"…\" or on stdin; --step N works a plan step)")
+	}
+	if err := checkCall(d); err != nil {
+		return "", err
+	}
+	var skills []string
+	for _, n := range d.skills {
+		if n = strings.TrimSpace(n); n == "" || slices.Contains(skills, n) {
+			continue
+		}
+		if _, err := h.wearable(n); err != nil {
+			return "", fmt.Errorf("--skill %s: %w", n, err)
+		}
+		skills = append(skills, n)
+	}
+	d.skills = skills
+	iso := h.conductIso()
+	mode, err := conductSpawnMode(iso)
+	if err != nil {
+		return "", err
+	}
+	e := &queuedSpawn{what: "sub-agent on a brief", step: "",
+		start: func(bool) (string, error) {
+			return h.agentStartBrief(strings.TrimSpace(briefText), d, iso, mode)
+		}}
+	out, _, err := h.spawnGated(e)
+	if err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// agentStartBrief starts the brief's child (the slot is the caller's).
+// No plan edit, owner line, step registry or step note: there is no step.
+func (h *Harness) agentStartBrief(briefText string, d stepDispatch, iso, mode string) (string, error) {
+	tier, prov, model, spawnEff := h.spawnChoice("", d)
+	noted := make(chan struct{})
+	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{rules: false, effort: spawnEff, skills: d.skills, sandbox: d.sandbox, budget: d.budget, wall: d.wall, noted: noted})
+	sa, err := h.spawnAgentFor(ctx, briefText, tier, prov, model, spawnEff, mode, "")
+	if err != nil {
+		return "", err
+	}
+	defer close(noted)
+	eff := ""
+	if sa.effective != "" {
+		eff = " at effort " + sa.effective
+	}
+	if len(d.skills) > 0 {
+		eff += ", wearing the skill " + strings.Join(d.skills, ", ")
+		if h.cfg.OnSkillNote != nil {
+			h.cfg.OnSkillNote(fmt.Sprintf("agent #%d on a brief wears the skill %s", sa.num, strings.Join(d.skills, ", ")))
+		}
+	}
+	return fmt.Sprintf("Started child %d on a brief%s. Its report arrives as a notice; check it when it comes.", sa.num, eff), nil
+}
+
+// agentTarget resolves a tell/stop's address: a step (--step) or a
+// child number (--child, for a brief's child, which has no step).
+// Not a "#N" form: '#' is reserved in the plan format for a cross-plan
+// ref (planfile.IsRef/ParseRef).
+func (h *Harness) agentTarget(step, child string) (*subAgent, error) {
+	if step != "" && child != "" {
+		return nil, fmt.Errorf("give --step %s or --child %s, not both", step, child)
+	}
+	if child != "" {
+		n, err := strconv.Atoi(strings.TrimSpace(child))
+		if err != nil {
+			return nil, fmt.Errorf("--child %s: want a child number (dunctl agent ls lists them)", child)
+		}
+		sa := h.agentByID(n)
+		if sa == nil || sa.isDismissed() {
+			return nil, fmt.Errorf("no child %d (dunctl agent ls lists them)", n)
+		}
+		return sa, nil
+	}
+	if step == "" {
+		return nil, errors.New("give --step N or --child N (dunctl agent ls lists children)")
+	}
+	return h.agentOn(step)
+}
+
 // agentOn is the child working step id.
 func (h *Harness) agentOn(id string) (*subAgent, error) {
 	h.control.mu.Lock()
@@ -70,7 +163,7 @@ func (h *Harness) ChildrenRunning() int {
 	n := h.control.joining // a join in flight ends in a notice (conduct.go)
 	h.control.mu.Unlock()
 	for _, sa := range h.agentList() {
-		if st, _, _, _ := sa.snapshot(); st == agentRunning && sa.step != "" {
+		if st, _, _, _ := sa.snapshot(); st == agentRunning {
 			n++
 		}
 	}

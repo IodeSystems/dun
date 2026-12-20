@@ -100,8 +100,6 @@ func TestParse(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"agent", "run"}, "--step is required"},
-		{[]string{"agent", "stop"}, "missing N"},
 		{[]string{"plan", "frob"}, `no verb "frob"`},
 		{[]string{"agent", "stop", "1", "2"}, "too many arguments"},
 		// A removed verb: the plan is its file, and the help says how.
@@ -185,8 +183,14 @@ func TestVerbSchemas(t *testing.T) {
 	}
 	run, _ := find("agent", "run")
 	b, _ := json.Marshal(run.Params)
-	if !strings.Contains(string(b), `"required":["step"]`) {
-		t.Errorf("agent.run required: %s", b)
+	if strings.Contains(string(b), `"required":["step"]`) || strings.Contains(string(b), `"required":["brief"]`) {
+		t.Errorf("agent.run must require neither step nor brief (the handler takes exactly one): %s", b)
+	}
+	if v, _, _, _, err := Parse([]string{"agent", "run", "--brief", "do x"}); err != nil || v.Method != "agent.run" {
+		t.Errorf("agent.run --brief: %v", err)
+	}
+	if _, _, _, _, err := Parse([]string{"agent", "tell", "--child", "2", "hi"}); err != nil {
+		t.Errorf("agent.tell --child: %v", err)
 	}
 }
 
