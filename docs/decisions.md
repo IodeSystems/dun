@@ -9208,9 +9208,11 @@ a tool like structure to print out a table of contents." On where it is:
 edited."
 
 - **The file is the interface.** The ten plan tools and the task tools
-  are gone from the built-in dun server; it serves the instructions only.
-  An agent edits `plan.md` with its own tools, and each save applies whole
-  or errors. The store stays the record; the file is how it is changed.
+  are gone from the built-in dun server; for plans it serves the
+  instructions only, beside the proposals' two tools, `propose` and
+  `proposal_status`. An agent edits `plan.md` with its own tools, and each
+  save applies whole or errors. The store stays the record; the file is
+  how it is changed.
 - **One ratchet.** `plansvc.CheckText` (and `CheckEdit(old, new []byte)
   []Problem`) is the only check of a plan file edit: the gateway's watcher,
   dun's engine (its write tool and bash put-back, where fileGuard's rules
