@@ -134,6 +134,87 @@ func TestHostTrust(t *testing.T) {
 	}
 }
 
+// A pending request arrives in the Trust window: before any ask,
+// GET /host/trust lists no pending run; after an ask, the ask returns
+// the run pending with its draft and both GET /host/trust and
+// GET /host/trust?device= list exactly that pending run with its draft.
+// The desk polls GET /host/trust, so this listing is what makes the
+// request show for approval.
+func TestTrust_PendingRequestArrivesInTrustWindow(t *testing.T) {
+	s, hs := newTestServer(t)
+	do := func(method, path, body string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer tok")
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r.StatusCode, strings.TrimSpace(string(b))
+	}
+	state := func(path string) trustAnswer {
+		t.Helper()
+		c, b := do("GET", path, "")
+		if c != 200 {
+			t.Fatalf("%s: %d %s", path, c, b)
+		}
+		var a trustAnswer
+		if err := json.Unmarshal([]byte(b), &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	pending := func(a trustAnswer) []hosttrust.RunView {
+		t.Helper()
+		var out []hosttrust.RunView
+		for _, r := range a.Runs {
+			if r.State == "pending" {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+
+	me, _ := user.Current()
+	home := t.TempDir()
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	ls := &acpsys.LogState{Members: []acpsys.Member{{Kind: acpsys.KindDevice, Key: pub}}}
+	if _, err := hosttrust.Link(hosttrust.Setup{Host: "box", User: me.Username, Person: "carl", PersonHome: "/home/carl", Home: home, Gateway: home, Unit: "dun-acp", Queue: t.TempDir()}, ls); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := hosttrust.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	s.EnableTrust(svc, "trust.0123456789abcdef")
+
+	// Absence: nothing has been asked, so no pending run is listed.
+	if got := pending(state("/host/trust")); len(got) != 0 {
+		t.Fatalf("before any ask, pending runs: %+v", got)
+	}
+
+	c, b := do("POST", "/host/trust/ask", `{"step":"grant","arg":"/home/carl/src/aw4"}`)
+	var v hosttrust.RunView
+	if c != 200 || json.Unmarshal([]byte(b), &v) != nil || v.ID == "" || v.State != "pending" || v.Draft == nil || v.Draft.Key == "" || len(v.Draft.Canon) == 0 {
+		t.Fatalf("ask: %d %s", c, b)
+	}
+
+	// Positive: the polled listing shows exactly this pending run, with
+	// its draft, both without and with ?device= for its pinned device.
+	for _, path := range []string{"/host/trust", "/host/trust?device=" + url.QueryEscape(base64.StdEncoding.EncodeToString(pub))} {
+		got := pending(state(path))
+		if len(got) != 1 || got[0].ID != v.ID || got[0].Draft == nil || len(got[0].Draft.Canon) == 0 {
+			t.Fatalf("%s: pending runs %+v, want exactly the asked run %q with a draft", path, got, v.ID)
+		}
+		if got[0].Draft.Key != trust.KeyID(pub) || !bytes.Equal(got[0].Draft.Device, pub) {
+			t.Fatalf("%s: draft %+v, want the pinned device's key", path, got[0].Draft)
+		}
+	}
+}
+
 // productSigners is a product's signing key for the test: one key for
 // every product, the signature a label of what was signed.
 type productSigners struct{}
