@@ -2093,7 +2093,10 @@ Carl 2026-12-11: "Mermaid diagrams, code snippet hilighting?"
   `securityLevel: "strict"` (labels are text; no click callbacks or
   scripts; mermaid sanitises its SVG), `htmlLabels: false`, and those
   settings are in mermaid's `secure` list so a diagram's `%%{init}%%`
-  cannot undo them. `mermaid.parse` runs before `render`, so a bad diagram
+  cannot undo them. Strict still turns a `click <id> href "<url>"` into a
+  live anchor, so `renderMermaid` strips `href` and `xlink:href` from
+  the rendered SVG before caching it; a diagram with no anchor is left
+  unchanged. `mermaid.parse` runs before `render`, so a bad diagram
   never becomes mermaid's error picture; renders run one at a time and
   are cached by text.
 - **While a reply streams** the block's text grows: it is drawn once the
@@ -2123,9 +2126,9 @@ Carl 2026-12-11: "Mermaid diagrams, code snippet hilighting?"
   waits until the text rests 120 ms.
 - Tests: `diagram.test.ts` (drawing at rest, stale while streaming, parse
   error to source, late renders ignored), `mermaid.test.ts` (mermaid
-  mocked: the strict config, no render after a parse error, one render at
-  a time), `highlight.test.ts` (languages from paths, the caps, the
-  guesses), `readout.test.ts`. The fake agent's `code` prompt sends a Go
+  mocked: the strict config, href stripping, no render after a parse
+  error, one render at a time), `highlight.test.ts` (languages from
+  paths, the caps, the guesses), `readout.test.ts`. The fake agent's `code` prompt sends a Go
   read and a TypeScript edit; checked in headless Chrome at 1440x900 and
   390x844 with a streamed reply holding two diagrams, a bad one, Go and
   untagged JSON: no mermaid code loaded before the first diagram, no

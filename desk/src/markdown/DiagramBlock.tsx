@@ -55,7 +55,7 @@ export function DiagramBlock({ text, copy }: { text: string; copy: React.ReactNo
           aria-label="Diagram"
           title="Open full size"
           onClick={() => setBig(true)}
-          // mermaid's output, sanitised by it under securityLevel "strict"
+          // mermaid's output, with href stripped by renderMermaid
           dangerouslySetInnerHTML={{ __html: st.svg! }}
         />
       ) : (

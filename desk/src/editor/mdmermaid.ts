@@ -54,7 +54,7 @@ export function mermaidView() {
       text = t;
       const n = ++drawing;
       const hit = drawn(t);
-      // mermaid's output, sanitised by it under securityLevel "strict"
+      // mermaid's output, with href stripped by renderMermaid
       if (hit !== null) svg.innerHTML = hit;
       else svg.classList.add("stale");
       void renderMermaid(t).then((r) => {
