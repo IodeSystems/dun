@@ -178,6 +178,39 @@ func TestOps(t *testing.T) {
 	}
 }
 
+// A blocked step closes in one act: the close passes through todo and
+// the block's reason is gone, with the account kept. A close with no
+// account is refused and the step stays blocked.
+func TestSetStatus_ClosesABlockedStepInOneAct(t *testing.T) {
+	g := &taskgraph.Graph{Goal: "goal"}
+	if _, err := Add(g, "first", "low", nil, "it runs", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Add(g, "second", "low", nil, "it runs", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetStatus(g, "1", taskgraph.Blocked, "waiting on a key"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetStatus(g, "1", taskgraph.Done, "ran it"); err != nil {
+		t.Fatalf("close a blocked step: %v", err)
+	}
+	n := g.Get("1")
+	if n.Status != taskgraph.Done || n.Account != "ran it" || n.Why != "" {
+		t.Errorf("closed step: status %s account %q why %q", n.Status, n.Account, n.Why)
+	}
+	if err := SetStatus(g, "2", taskgraph.Blocked, "waiting on a key"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetStatus(g, "2", taskgraph.Done, ""); err == nil {
+		t.Fatal("closed a blocked step with no account")
+	}
+	n = g.Get("2")
+	if n.Status != taskgraph.Blocked || n.Why != "waiting on a key" {
+		t.Errorf("refused close unblocked the step: status %s why %q", n.Status, n.Why)
+	}
+}
+
 // Free text between "# Plan:" and the first step is the preamble: not a
 // problem, kept, and written back after the goal.
 func TestPreamble(t *testing.T) {

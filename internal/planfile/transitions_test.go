@@ -75,6 +75,22 @@ func TestCheck_ChainInOneEdit(t *testing.T) {
 	}
 }
 
+// A blocked step closed in the text closes in one edit, as a close of
+// a blocked step does: it passes through todo.
+func TestCheck_BlockedToDoneLikeTheCLI(t *testing.T) {
+	stored := three(t)
+	if err := SetStatus(stored, "1", taskgraph.Blocked, "waiting on a key"); err != nil {
+		t.Fatal(err)
+	}
+	g, err := Check(stored, edit(stored, "## 1 [!] one\n", "## 1 [x] one\naccount: did it\n", "reason: waiting on a key\n", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := g.Get("1"); n.Status != taskgraph.Done || n.Account != "did it" {
+		t.Fatalf("step 1: status %s account %q", n.Status, n.Account)
+	}
+}
+
 // A transition the table has no edge for (done → doing) is refused.
 func TestCheck_RefusesDoneToDoing(t *testing.T) {
 	stored := three(t)

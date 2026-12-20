@@ -772,23 +772,40 @@ func Ready(g *taskgraph.Graph) []string {
 
 // SetStatus moves step id to status with why (the account for done, the
 // reason for block and drop) by taskgraph's rules; a blocked step starts
-// again through todo. Errors in the plan's words.
+// or closes again through todo, so a close resolves the block in the
+// same act. Errors in the plan's words.
 func SetStatus(g *taskgraph.Graph, id string, to taskgraph.Status, why string) error {
 	n := g.Get(id)
 	if n == nil {
 		return fmt.Errorf("no step %s (steps: %s)", id, ids(g))
 	}
-	if n.Status == taskgraph.Blocked && to == taskgraph.Doing {
+	// Blocked goes only to todo (taskgraph's table): start and close
+	// both pass through it, and a failed move puts the block back, so
+	// a refused close does not unblock the step.
+	viaTodo := n.Status == taskgraph.Blocked && (to == taskgraph.Doing || to == taskgraph.Done)
+	priorWhy := ""
+	if viaTodo {
+		priorWhy = n.Why
 		if err := g.SetStatus(id, taskgraph.Todo, ""); err != nil {
 			return stepErr(err)
+		}
+	}
+	unblock := func() {
+		if viaTodo {
+			_ = g.SetStatus(id, taskgraph.Blocked, priorWhy)
 		}
 	}
 	// Another plan's step it needs, not done yet: it cannot start, nor be
 	// closed (taskgraph knows only this plan's).
 	if w := xWaiting(n); len(w) > 0 && n.Status == taskgraph.Todo && (to == taskgraph.Doing || to == taskgraph.Done) {
+		unblock()
 		return fmt.Errorf("step %s cannot start: %s", id, strings.Join(w, "; "))
 	}
-	return stepErr(g.SetStatus(id, to, why))
+	if err := g.SetStatus(id, to, why); err != nil {
+		unblock()
+		return stepErr(err)
+	}
+	return nil
 }
 
 // Add adds a todo step, in the plan's words on an error. report is what
