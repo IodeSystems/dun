@@ -438,6 +438,13 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m, nil
 			}
+			// Restarting is not starting: a new engine's proc may already be
+			// here (engineUpMsg) while its ready is not, and queueing here
+			// would replay the send the moment ready lands. Refuse first,
+			// before the start queue, so nothing auto-delivers on recovery.
+			if m.engineRestarting {
+				return m.refuseRestartSend(v, m.input.Images()), nil
+			}
 			if m.starting && m.scopeAgent == 0 {
 				return m.keepUntilReady(v, m.input.Images()), nil
 			}
@@ -848,7 +855,9 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Tick(reconnectDelay(m.reconnTries), func(time.Time) tea.Msg { return retryEngineMsg{} })
 		}
 		m.proc = msg.proc
-		m.engineRestarting = false
+		// engineRestarting stays until ready (or gave_up): the proc's
+		// arrival is not the engine being up, and a reattach leaves
+		// starting=false, so clearing here would let Enter send pre-ready.
 		m.upgrade = nil // the dund reached says again if one is pending
 		m.fatalErr = ""
 		m.reconnTries, m.reconnSince = 0, time.Time{}
@@ -1345,9 +1354,22 @@ func normalizeKey(msg tea.Msg) tea.Msg {
 func (m tuiModel) sendUser(v string) tuiModel { return m.sendUserImages(v, nil) }
 
 // refuseRestartSend answers a composer send made while the engine is
-// restarting: the text goes back in the composer (nothing was delivered,
-// and nothing is queued to replay on recovery) and the notice says why.
-func (m tuiModel) refuseRestartSend(v string) tuiModel {
+// restarting: the text (and any attached images) go back in the composer
+// (nothing was delivered, and nothing is queued to replay on recovery)
+// and the notice says why.
+func (m tuiModel) refuseRestartSend(v string, imgs []proto.Image) tuiModel {
+	// Register the images first so SetValue turns their labels back into
+	// tokens; a label for an image this TUI did not make, or text that
+	// never carried the label, is appended so the image survives the
+	// refusal instead of being silently dropped.
+	if len(imgs) > 0 {
+		m.input.Remember(imgs)
+		for _, img := range imgs {
+			if !strings.Contains(v, img.Label) {
+				v += " " + img.Label
+			}
+		}
+	}
 	m.input.SetValue(v)
 	m.input.CursorEnd()
 	m.append(StErr.Render("not taken — the engine is restarting; your text is still here to send again once it is up"))
@@ -1365,7 +1387,7 @@ func (m tuiModel) sendUserImages(v string, imgs []proto.Image) tuiModel {
 		return m
 	}
 	if m.engineRestarting {
-		return m.refuseRestartSend(v)
+		return m.refuseRestartSend(v, imgs)
 	}
 	// In agent scope the input steers that CHILD instead of the session. Same
 	// gesture the parent's agent({id:N, tell:}) makes, same code path in the

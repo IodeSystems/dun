@@ -38,6 +38,11 @@ const keptLine = " (sent when the session is ready)"
 
 // keepUntilReady keeps a message typed before ready.
 func (m tuiModel) keepUntilReady(v string, imgs []proto.Image) tuiModel {
+	// A restart is not an initial start: queueing would replay the send
+	// on recovery, which the restart window refuses instead.
+	if m.engineRestarting {
+		return m.refuseRestartSend(v, imgs)
+	}
 	m.history = append(m.history, v)
 	m.histIdx = len(m.history)
 	m.input.Reset()
