@@ -149,6 +149,39 @@ func TestPollBudgetPokeHonoursGap(t *testing.T) {
 	}
 }
 
+// The shared OnUsage closure is the one attribution point every client
+// shares: NoteAs must hand the round hook the Usage verbatim, including
+// TraceID, so a caller can ParseTraceID it (child#N, child#N.<kind>, main)
+// without un-sharing the client cache. Stripping or rewriting TraceID here
+// would make per-child attribution from the shared hook impossible.
+func TestNoteAsRoundHookKeepsTraceID(t *testing.T) {
+	m := NewMeter()
+	var got []llm.Usage
+	m.SetRoundHook(func(_ Source, u llm.Usage) { got = append(got, u) })
+	note := m.NoteAs(Source{Provider: "p", Key: "fp", Model: "m", Role: RoleModel})
+	for _, id := range []string{
+		"dun-20261120-150405-7f3a-main-1",
+		"dun-20261120-150405-7f3a-child#2-2",
+		"dun-20261120-150405-7f3a-child#2.fold-3",
+		"",
+	} {
+		note(llm.Usage{PromptTokens: 10, TraceID: id})
+	}
+	if len(got) != 4 {
+		t.Fatalf("hook calls = %d, want 4", len(got))
+	}
+	for i, want := range []string{
+		"dun-20261120-150405-7f3a-main-1",
+		"dun-20261120-150405-7f3a-child#2-2",
+		"dun-20261120-150405-7f3a-child#2.fold-3",
+		"",
+	} {
+		if got[i].TraceID != want {
+			t.Errorf("hook usage %d TraceID = %q, want %q", i, got[i].TraceID, want)
+		}
+	}
+}
+
 // NoteAs totals the session's spend by model: every client's costed
 // responses land under their model, an unpriced response adds nothing, and
 // the currency stays a key inside each model.
