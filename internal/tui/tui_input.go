@@ -848,6 +848,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Tick(reconnectDelay(m.reconnTries), func(time.Time) tea.Msg { return retryEngineMsg{} })
 		}
 		m.proc = msg.proc
+		m.engineRestarting = false
 		m.upgrade = nil // the dund reached says again if one is pending
 		m.fatalErr = ""
 		m.reconnTries, m.reconnSince = 0, time.Time{}
@@ -1343,6 +1344,17 @@ func normalizeKey(msg tea.Msg) tea.Msg {
 // the engine's `user` event comes back, as it is on every other client.
 func (m tuiModel) sendUser(v string) tuiModel { return m.sendUserImages(v, nil) }
 
+// refuseRestartSend answers a composer send made while the engine is
+// restarting: the text goes back in the composer (nothing was delivered,
+// and nothing is queued to replay on recovery) and the notice says why.
+func (m tuiModel) refuseRestartSend(v string) tuiModel {
+	m.input.SetValue(v)
+	m.input.CursorEnd()
+	m.append(StErr.Render("not taken — the engine is restarting; your text is still here to send again once it is up"))
+	m.refresh()
+	return m
+}
+
 // sendUserImages is sendUser for a message with the composer's images.
 func (m tuiModel) sendUserImages(v string, imgs []proto.Image) tuiModel {
 	// Lent to /plan: the words go to a node's owner (planview.go).
@@ -1351,6 +1363,9 @@ func (m tuiModel) sendUserImages(v string, imgs []proto.Image) tuiModel {
 		m.histIdx = len(m.history)
 		m.endPlanTell(v)
 		return m
+	}
+	if m.engineRestarting {
+		return m.refuseRestartSend(v)
 	}
 	// In agent scope the input steers that CHILD instead of the session. Same
 	// gesture the parent's agent({id:N, tell:}) makes, same code path in the

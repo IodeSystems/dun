@@ -389,9 +389,15 @@ type tuiModel struct {
 	// restartedOld: dund said the engine is restarting; only read for a
 	// history with no reason (a dund before history reasons).
 	restartedOld bool
-	rounds       bool      // an event named its model round: reasoning_end closes thoughts (thinking.go)
-	ctrlCAt      time.Time // the last ctrl+c that interrupted a turn (a second one quits)
-	chord        string    // a chord started (ctrl+x), waiting for its next key (composerkeys.go)
+	// engineRestarting: the engine is down and being restarted (a dund
+	// "restarting" event, or engineGone scheduling a respawn). Composer
+	// sends in the window are refused with a notice and their text put
+	// back, never delivered: a restarted engine must not replay stale
+	// intent the person did not re-send.
+	engineRestarting bool
+	rounds           bool      // an event named its model round: reasoning_end closes thoughts (thinking.go)
+	ctrlCAt          time.Time // the last ctrl+c that interrupted a turn (a second one quits)
+	chord            string    // a chord started (ctrl+x), waiting for its next key (composerkeys.go)
 	// lastClickAt/lastClickLine: the last plain click in the conversation,
 	// to tell a double click (mouse.go).
 	lastClickAt   time.Time

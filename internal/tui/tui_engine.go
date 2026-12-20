@@ -132,12 +132,14 @@ func (m tuiModel) engineGone() (tea.Model, tea.Cmd) {
 		m.restarts, m.restartStart = 0, time.Now()
 	}
 	if m.restarts >= engineRestartMax {
+		m.engineRestarting = false
 		m.fatalErr = reason + " — gave up restarting it"
 		m.append(StErr.Render(m.fatalErr + "\n/reconnect to try again · your conversation is saved: dun --continue"))
 		m.refresh()
 		return m, nil
 	}
 	m.restarts++
+	m.engineRestarting = true
 	m.fatalErr = ""
 	m.reconnTries, m.reconnSince = 0, time.Now()
 	m.skipHistory = true // it will replay what is already on screen

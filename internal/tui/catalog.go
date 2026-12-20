@@ -596,6 +596,15 @@ func engineSlash(name string) func(m *tuiModel, args []string) tea.Cmd {
 // form of it to the engine (/model caps).
 func (m *tuiModel) sendSlash(line string) {
 	m.slashForwarded = true
+	if m.engineRestarting {
+		// Refused, not queued: the text goes back in the composer to
+		// send again once the engine is up.
+		m.input.SetValue("/" + line)
+		m.input.CursorEnd()
+		m.append(StErr.Render("not taken — the engine is restarting; your command is still here to send again once it is up"))
+		m.refresh()
+		return
+	}
 	if !m.proc.controlCmd("slash", line) {
 		m.append(StErr.Render("no engine right now — /reconnect first"))
 	}

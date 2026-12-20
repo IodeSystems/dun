@@ -134,6 +134,7 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 			}
 		}
 		m.starting = false
+		m.engineRestarting = false
 		m.engineVersion, m.engineReady = str(ev["version"]), true
 		if m.keysErr != nil { // said once, where the person is looking
 			m.append(warnLine("keys: " + m.keysErr.Error() + " — using the defaults (/keys)"))
@@ -910,11 +911,13 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 		case "restarting":
 			m.dropAsk()
 			m.settleAsk()
+			m.engineRestarting = true
 			m.restarts = int(evNum(ev["restarts"]))
 			m.restartedOld = true // only for a dund before history reasons
 			m.append(StErr.Render(str(ev["reason"]) + " — restarting it; the session is kept"))
 		case "gave_up":
 			m.starting = false
+			m.engineRestarting = false
 			m.dropAsk()
 			m.settleAsk()
 			m.fatalErr = str(ev["reason"]) + " — gave up restarting it"
