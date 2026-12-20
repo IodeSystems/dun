@@ -203,7 +203,11 @@ func deskFlows(req chatRequest) (reply, call, args string, ok bool) {
 			return bashCall(req, subRun, 0)
 		case role == "tool" && strings.Contains(low, "started child"):
 			return say(subStarted)
-		case strings.Contains(low, "child 1 done") || strings.Contains(low, "nothing to fix"):
+		// The report arrives: close step 1 with its account, as dun's
+		// "then check it and close the step" says, and then tell the person.
+		case role == "user" && strings.Contains(low, "child 1 done"):
+			return writeCall(req, map[string]any{"path": "$DUN_PLAN", "section": "1", "content": "## 1 [x] Check the README and go.mod\nagent: sub\ndone when: the sub-agent reports what is out of date\naccount: " + subReport})
+		case role == "tool" && strings.Contains(low, "wrote the plan"), strings.Contains(low, "nothing to fix"):
 			return say(subDone)
 		}
 		return "", "", "", false

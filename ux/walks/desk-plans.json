@@ -172,7 +172,7 @@
         {
           "click": {
             "role": "button",
-            "name": "your turn",
+            "name": "dun.managed @ laptop · done",
             "nth": 0
           },
           "if": "phone",

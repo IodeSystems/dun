@@ -125,7 +125,7 @@ describe("New session's sandbox", () => {
     await flush();
     const sel = el.querySelector('select[aria-label="Sandbox"]') as HTMLSelectElement;
     expect(sel.value).toBe("secure");
-    expect([...sel.options].map((o) => o.textContent)).toContain("secure — minimum");
+    expect([...sel.options].map((o) => o.textContent)).toContain("sandbox: secure — minimum");
 
     await act(async () => {
       sel.value = "open";
@@ -169,7 +169,7 @@ describe("New session's sandbox", () => {
     await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
     await flush();
     const sel = el.querySelector('select[aria-label="Profile"]') as HTMLSelectElement;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(["host's default", "vanilla", "task-driver"]);
+    expect([...sel.options].map((o) => o.textContent)).toEqual(["profile: host's default", "profile: vanilla", "profile: task-driver"]);
     expect(sel.value).toBe("");
     await act(async () => {
       sel.value = "task-driver";
@@ -189,7 +189,7 @@ describe("New session's sandbox", () => {
     await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
     await flush();
     const sel = el.querySelector('select[aria-label="Outbox"]') as HTMLSelectElement;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(["outbox: host's default", "outbox on", "outbox off"]);
+    expect([...sel.options].map((o) => o.textContent)).toEqual(["outbox: host's default", "outbox: on", "outbox: off"]);
     expect(sel.value).toBe("");
     await act(async () => button("Start session here")!.click());
     await flush();

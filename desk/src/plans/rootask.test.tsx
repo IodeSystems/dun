@@ -124,9 +124,10 @@ describe("a main agent's ask node", () => {
     act(() => root.render(<PlanPop s={s} count="1/3" label="Plan" />));
     act(() => host.querySelector<HTMLButtonElement>("button[aria-label=Plan]")!.click());
     const rows = [...host.querySelectorAll<HTMLLIElement>(".cPlan li")];
-    expect(rows.map((li) => li.textContent)).toEqual(["✓Read the schema", "▸Write the migration", "○Waiting on you: Which database?"]);
+    expect(rows.map((li) => li.textContent)).toEqual(["✓Read the schema", "▸Write the migration", "○Waiting on you: Which database?answer"]);
+    expect(rows[2].querySelector("button")!.className).toBe("cPlanGo wait"); // the person's row, marked and saying what it opens
     expect(rows[1].querySelector("button")).toBeNull(); // no sub-agent, not waiting on you: not a link
-    expect(host.querySelector(".cPop")!.textContent).toBe("Plan · 1 of 3✓Read the schema▸Write the migration○Waiting on you: Which database?");
+    expect(host.querySelector(".cPop")!.textContent).toBe("Plan · 1 of 3✓Read the schema▸Write the migration○Waiting on you: Which database?answer");
     act(() => rows[2].querySelector("button")!.click());
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\npa3", of: "hz/dun/d0" } });
     expect(host.querySelector(".cPop")).toBeNull();

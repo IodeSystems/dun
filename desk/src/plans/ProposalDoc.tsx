@@ -1,12 +1,38 @@
 // A proposal as the person reviews it (docs/plan-format.md "Proposals"):
 // its artifacts as a list, a link with its version, a text as a block
-// that opens when asked (nothing opens by itself), then what it is for and
+// that opens when asked (nothing opens by itself; once opened, the same
+// file of the same session's next proposal, a revision, opens as it was
+// left: the walks sent a note back and its revision came back closed, so
+// the change was never seen before Approve), then what it is for and
 // why, once. Plain lines, no boxes; the answer bar follows. On a desktop a
 // text has "Open in a window": it alone, large, beside the discussion
 // (store.openArtifact).
 
+import { useState } from "react";
 import * as store from "../store";
 import type { PlanAsk } from "./plans";
+
+// The text artifacts the person opened or closed, by host, session and file, for this page's life.
+let opened: Record<string, boolean> = {};
+export const resetOpenedForTest = () => (opened = {});
+
+/** A text artifact's block: open as the person last left this file of this session. */
+function TextBlock({ k, label, text }: { k: string; label: string; text?: string }) {
+  const [open, setOpen] = useState(() => opened[k] ?? false);
+  return (
+    <details
+      open={open}
+      onToggle={(e) => {
+        const o = (e.currentTarget as HTMLDetailsElement).open;
+        opened[k] = o;
+        setOpen(o);
+      }}
+    >
+      <summary>{label}</summary>
+      <pre className="obText">{text}</pre>
+    </details>
+  );
+}
 
 export function ProposalDoc({ a, showWhy = true, picked, onPick }: { a: PlanAsk; showWhy?: boolean; /** A review's: the items ticked, and the toggle. */ picked?: number[]; onPick?: (n: number, on: boolean) => void }) {
   const arts = a.artifacts ?? [];
@@ -29,10 +55,7 @@ export function ProposalDoc({ a, showWhy = true, picked, onPick }: { a: PlanAsk;
               </>
             ) : (
               <span className="obTextArt">
-                <details>
-                  <summary>{x.label}</summary>
-                  <pre className="obText">{x.text}</pre>
-                </details>
+                <TextBlock k={`${a.host}\n${a.sessionId}\n${x.name || x.label}`} label={x.label} text={x.text} />
                 {!phone && <OpenInWindow onOpen={() => store.openArtifact(a.host, a.id, i, x.name || x.label)} />}
               </span>
             )}

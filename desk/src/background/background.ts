@@ -153,7 +153,13 @@ export const GROUPS: { id: string; name: string; kinds: BgKind[] }[] = [
 
 let lastKick = 0;
 let kickTimer: ReturnType<typeof setTimeout> | null = null;
-/** Reads every host again soon (at most once a KICK_MS): something changed. */
+let againTimer: ReturnType<typeof setTimeout> | null = null;
+/** How long after a kick's read it reads once more. */
+export const AGAIN_MS = 3_000;
+/** Reads every host again soon (at most once a KICK_MS): something changed.
+ *  And once more AGAIN_MS later: a sub-agent's row ends just after its
+ *  parent's turn does (its report wakes the parent), and the walks saw
+ *  it busy for a whole POLL_MS after the parent said it had finished. */
 export function kickBackground(hosts: string[]) {
   if (kickTimer) return;
   const wait = Math.max(0, lastKick + KICK_MS - Date.now());
@@ -161,6 +167,11 @@ export function kickBackground(hosts: string[]) {
     kickTimer = null;
     lastKick = Date.now();
     for (const h of hosts) void refreshBackground(h);
+    if (againTimer) clearTimeout(againTimer);
+    againTimer = setTimeout(() => {
+      againTimer = null;
+      for (const h of hosts) void refreshBackground(h);
+    }, AGAIN_MS);
   }, wait);
 }
 
@@ -210,6 +221,10 @@ export function setBackgroundForTest(host: string, items: BgItem[] | null) {
 }
 
 export function resetBackgroundForTest() {
+  if (kickTimer) clearTimeout(kickTimer);
+  if (againTimer) clearTimeout(againTimer);
+  kickTimer = againTimer = null;
+  lastKick = 0;
   byHost = {};
   firstSeen = {};
   emit();

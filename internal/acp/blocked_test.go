@@ -8,6 +8,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
@@ -239,6 +240,20 @@ func TestDunctlAskTitle(t *testing.T) {
 	} {
 		if got := toolTitle("bash", map[string]any{"command": c.cmd}, "/w"); got != c.want {
 			t.Errorf("%s: %q, want %q", c.cmd, got, c.want)
+		}
+	}
+}
+
+func TestPlanFileTitle(t *testing.T) {
+	t.Setenv(plansvc.EnvSessionRoot, "/home/sam/.dun/acp")
+	for _, c := range []struct{ path, want string }{
+		{"/home/sam/.dun/acp/dun-20261220-140857/plan.md", "write: the plan"},
+		{"$DUN_PLAN", "write: the plan"},
+		{"/w/plan.md", "write: plan.md"},
+		{"/w/docs/acp/x/plan.md", "write: docs/acp/x/plan.md"}, // a project's own acp/ folder: not the session root
+	} {
+		if got := toolTitle("write", map[string]any{"path": c.path}, "/w"); got != c.want {
+			t.Errorf("%s: %q, want %q", c.path, got, c.want)
 		}
 	}
 }

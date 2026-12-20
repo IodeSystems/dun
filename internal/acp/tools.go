@@ -7,6 +7,7 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -111,6 +112,9 @@ func toolTitle(tool string, args map[string]any, cwd string) string {
 			continue
 		}
 		if k == "path" || k == "file" || k == "to" {
+			if isPlanFile(s) {
+				return tool + ": the plan"
+			}
 			if rel, err := filepath.Rel(cwd, s); err == nil && filepath.IsAbs(s) && !strings.HasPrefix(rel, "..") {
 				s = rel
 			}
@@ -122,6 +126,17 @@ func toolTitle(tool string, args map[string]any, cwd string) string {
 		return tool + ": " + s
 	}
 	return tool
+}
+
+// isPlanFile reports whether path p is a session's plan file, $DUN_PLAN:
+// <session root>/<agent>-<id>/plan.md (plansvc.SessionDir). Its title says
+// "the plan": its path is a timestamped directory the person never chose,
+// and the walks found it the loudest thing on a finished screen.
+func isPlanFile(p string) bool {
+	if p == "$DUN_PLAN" {
+		return true
+	}
+	return filepath.IsAbs(p) && filepath.Base(p) == "plan.md" && filepath.Dir(filepath.Dir(p)) == plansvc.SessionRoot()
 }
 
 // locationArgs are the arguments that name a file.

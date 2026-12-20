@@ -30,6 +30,9 @@
 .plOpt.on { background: var(--select); }
 /* The chosen row says so in its label too: the fill alone was missed on a phone. */
 .plOpt.on .plOptLabel { color: var(--accent); font-weight: 600; }
+/* A choice control reads as one before a pick: an empty mark, filled when chosen. */
+.plOpts[role="listbox"] .plOptLabel::before { content: "\25CB\00A0"; color: var(--muted); }
+.plOpts[role="listbox"] .plOpt.on .plOptLabel::before { content: "\25CF\00A0"; color: var(--accent); }
 .plOptDetail { font-size: var(--fs-sm); color: var(--muted); }
 .plRec { color: var(--muted); }
 
@@ -136,6 +139,7 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .allDunHead { font-size: var(--fs-xl); margin-bottom: var(--sp-3); }
 .allDunSearch { width: 100%; box-sizing: border-box; margin: 0 0 var(--sp-2); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-1); background: var(--field); color: var(--text); font: inherit; }
 .allDunRows { margin: 0; padding: 0; }
+.allDunBack { margin: 0 0 var(--sp-3); }
 
 /* the phone: 44px targets, inputs at --fs-input, nothing wider than the screen */
 .phone .plansWin { padding: var(--sp-3); max-width: 100%; box-sizing: border-box; overflow-x: hidden; }

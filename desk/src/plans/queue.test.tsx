@@ -342,6 +342,9 @@ describe("answering from the queue", () => {
     expect(host.querySelector(".plAsk, .formCard")).toBeNull(); // nothing to answer
     act(() => setPlansForTest("hz", { plans: [parentPlan("done")], asks: [] }));
     expect(host.querySelector(".plQState")).toBeNull(); // all done
+    // All dun! leads back to the chat just answered.
+    expect(host.querySelector(".allDunHead")!.textContent).toBe("All dun!");
+    expect(host.querySelector(".allDunBack button")!.textContent).toBe("Back to site");
   });
 
   it("a question closed with no word from the person (an interrupt) is not taken as answered", () => {
