@@ -2,7 +2,9 @@
 // to, domain, session, closed) doesn't need to exist; session should be
 // full height"; 2026-12-15's mockup, docs/mockups/sidebar.html): at the
 // top, the side bar's own toggle, Switch to… (the palette: Alt+X, ⌘K) and
-// +; at the foot, one line: today's spend, Theme, Debug, Report a bug.
+// +; at the foot, one line: today's spend, Theme and Debug. Report a bug
+// is no longer on that line: it is the floating ReportFab, reachable
+// while a dialog blocks the side bar.
 
 import { useEffect, useState } from "react";
 import { install, installEnv, installOffer, onInstallChange, type Offer } from "../pwa";
@@ -80,9 +82,9 @@ export function InstallRow({ offer, className = "navFootRow" }: { offer: Offer; 
 
 /**
  * The side bar's last line (Carl's mockup): today's spend (model.ts
- * todaySpend), then Theme, Debug and Report a bug; above it, only when
- * there is one, the install offer and, signed in with OIDC, the email and
- * Log out.
+ * todaySpend), then Theme and Debug; above it, only when there is one,
+ * the install offer and, signed in with OIDC, the email and Log out.
+ * Report a bug is the floating ReportFab, not this line.
  */
 export function NavFoot({ spent, onDone }: { spent: string; onDone?: () => void }) {
   const auth = store.useStore((s) => s.auth);
@@ -126,9 +128,6 @@ export function NavFoot({ spent, onDone }: { spent: string; onDone?: () => void 
         </button>
         <button className="navFootBtn" onClick={done(() => runAction("debug.toggle"))} title="The debug panel: network, rendering, timings, errors (also in Ctrl K)">
           Debug
-        </button>
-        <button className="navFootBtn" onClick={done(() => runAction("debug.report"))} title="Report a bug: what happened, with the debug report">
-          Report a bug
         </button>
       </div>
     </div>

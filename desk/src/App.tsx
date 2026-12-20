@@ -19,6 +19,7 @@ import { KeysHelp, KeysIntro } from "./keymap/KeysUI";
 import * as prefs from "./keymap/prefs";
 import { modeKeys, resizeKeys } from "./keymap/table";
 import { NavHead } from "./nav/NavEnds";
+import { ReportFab } from "./nav/ReportFab";
 import { SideNav } from "./nav/SideNav";
 import { NewSubprojectDialog } from "./projects/NewSubproject";
 import * as popout from "./popout";
@@ -88,6 +89,7 @@ export function App() {
       {hl === "ready" && <Dialogs />}
       <HostDetailDialog />
       <BugDialog />
+      <ReportFab />
     </>
   );
 }

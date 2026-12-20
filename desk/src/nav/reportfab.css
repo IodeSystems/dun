@@ -1,0 +1,22 @@
+/* The floating Report a bug button (nav/ReportFab.tsx): above every scrim
+   and dialog, so it is reachable when one blocks the side bar. Position is
+   inline (left/top, where it was let go); this is only its shape. */
+.reportFab {
+  position: fixed;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--primary);
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+.reportFab:hover { filter: brightness(1.12); }
+.reportFab:active { cursor: grabbing; }
+.reportFab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

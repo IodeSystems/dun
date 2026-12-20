@@ -113,7 +113,7 @@ describe("the side bar's sections, drawn", () => {
     host.remove();
   });
   const desk = (ask: boolean) => {
-    const a = { ...newSession("s1", "fake", "/w/dun", "box"), ...(ask ? { ask: { method: "x", params: {}, answer: () => {} } } : {}), jobs: [{ id: 1, cmd: "make e2e", state: "running" as const, started: new Date().toISOString(), owner: "main" }] };
+    const a = { ...newSession("s1", "fake", "/w/dun", "box"), ...(ask ? { ask: { method: "x", params: {}, answer: () => {} } } : {}), usage: { used: 1, size: 100, cost: { amount: 1.84, currency: "USD", estimate: false } }, jobs: [{ id: 1, cmd: "make e2e", state: "running" as const, started: new Date().toISOString(), owner: "main" }] };
     store.set({ host: "box", hosts: [{ name: "box", self: true, reachable: true, version: "0.24.3", agents: [{ name: "fake", running: true }] }], conns: {}, sessions: { [a.key]: a }, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
   };
   const sec = (id: string) => host.querySelector<HTMLElement>(`[data-sec="${id}"]`);
@@ -149,6 +149,7 @@ describe("the side bar's sections, drawn", () => {
     expect(sec("hosts")!.querySelector(".navHostHead .navM")!.textContent).toBe("v0.24.3");
     expect(host.querySelector(".navSplit")!.getAttribute("role")).toBe("separator");
     const foot = host.querySelector(".navFoot")!;
-    expect([...foot.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Theme", "Debug", "Report a bug"]);
+    expect([...foot.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Theme", "Debug"]); // no Report a bug: the floating ReportFab carries it
+    expect(foot.querySelector(".navSpent")!.textContent).toBe("$1.84 today"); // today's spend is on the last line
   });
 });

@@ -5,7 +5,8 @@
 // person) and Tasks; then the
 // sessions: Pinned, Today, Earlier; under a line that drags (split.ts), docked, Scheduled,
 // Background (background/), Windows and Hosts; then the last line, today's spend,
-// Theme, Debug and Report a bug (NavEnds.tsx NavFoot). Each section's open
+// Theme and Debug (NavEnds.tsx NavFoot); Report a bug is the floating
+// ReportFab, above any dialog. Each section's open
 // or shut is remembered (fold.ts); nothing opens by itself. One component
 // in two places: the desktop's side bar beside the tiles (hidden or shown,
 // Ctrl/Cmd+B; NavResize.tsx drags it wider) and the phone's drawer
