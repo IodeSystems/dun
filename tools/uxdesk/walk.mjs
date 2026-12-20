@@ -454,6 +454,26 @@ async function press(name) {
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
 
+// A node the page replaced between finding it and acting on it (a list
+// redrawn by a poll): CDP says "Node is detached from document". The act
+// finds it again after the page's next change, DETACH_TRIES times in all,
+// each retry logged; another error, or the last try's, stops the step.
+const DETACH_TRIES = 3;
+const detached = (e) => /Node is detached from document|No node with given id|Could not find node with given id/.test(String(e?.message ?? e));
+async function onNode(findIt, use, what) {
+  for (let i = 1; ; i++) {
+    const n = await findIt();
+    try {
+      return await use(n);
+    } catch (e) {
+      if (!detached(e) || i >= DETACH_TRIES) throw e;
+      console.error(`walk.mjs: ${what}: ${e.message}; finding it again (retry ${i} of ${DETACH_TRIES - 1})`);
+      await changed(2000); // the page's next change, which replaced it (or 2 s)
+      await quiet();
+    }
+  }
+}
+
 const said = (a, fallback) => a.say || fallback;
 const tapWord = phone ? "tapped" : "clicked";
 
@@ -466,10 +486,15 @@ async function act(a) {
   // there now, else nothing is done.
   if (a.optional && a.click !== undefined) {
     const s = spec(a.click);
-    const n = await find(s);
-    if (!n) return null;
-    await tap(n);
-    return said(a, `${tapWord} "${n.name}"`);
+    return onNode(
+      () => find(s),
+      async (n) => {
+        if (!n) return null;
+        await tap(n);
+        return said(a, `${tapWord} "${n.name}"`);
+      },
+      label(s),
+    );
   }
   if (a.open !== undefined) {
     const loaded = new Promise((r) => bus.once("Page.loadEventFired", r));
@@ -479,11 +504,16 @@ async function act(a) {
   }
   if (a.click !== undefined) {
     const s = spec(a.click);
-    const n = await until(() => find(s), ms, label(s) + " to tap");
-    const scrolled = await reach(n);
-    await tap(n);
-    if (scrolled && !a.say) return `${scrolled}, then ${tapWord} "${n.name}"`;
-    return said(a, `${tapWord} ${n.role === "StaticText" ? "" : (ROLE_WORD[n.role] || n.role) + " "}"${n.name}"`);
+    return onNode(
+      () => until(() => find(s), ms, label(s) + " to tap"),
+      async (n) => {
+        const scrolled = await reach(n);
+        await tap(n);
+        if (scrolled && !a.say) return `${scrolled}, then ${tapWord} "${n.name}"`;
+        return said(a, `${tapWord} ${n.role === "StaticText" ? "" : (ROLE_WORD[n.role] || n.role) + " "}"${n.name}"`);
+      },
+      label(s),
+    );
   }
   if (a.type !== undefined) {
     const text = subst(a.type);
@@ -498,11 +528,17 @@ async function act(a) {
     const s = spec(a.wait_for);
     if (!s.role && typeof a.wait_for === "string") {
       const want = subst(a.wait_for).toLowerCase();
-      const n = await until(async () => (await axVisible(true)).find((n) => n.name.toLowerCase().includes(want)), ms, `"${subst(a.wait_for)}" on screen`);
-      return a.say || (await reach(n));
+      return onNode(
+        () => until(async () => (await axVisible(true)).find((n) => n.name.toLowerCase().includes(want)), ms, `"${subst(a.wait_for)}" on screen`),
+        async (n) => a.say || (await reach(n)),
+        `"${subst(a.wait_for)}"`,
+      );
     }
-    const n = await until(() => find({ ...s, role: s.role || undefined }), ms, label(s) + " on screen");
-    return a.say || (await reach(n));
+    return onNode(
+      () => until(() => find({ ...s, role: s.role || undefined }), ms, label(s) + " on screen"),
+      async (n) => a.say || (await reach(n)),
+      label(s),
+    );
   }
   if (a.wait_gone !== undefined) {
     const want = subst(a.wait_gone).toLowerCase();

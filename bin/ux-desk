@@ -11,6 +11,7 @@
 #                                replaces the walk's "sizes" (neither: 1440x900)
 #
 # Output: one run directory per size, tmp/ux-run-desk-<walk>-<stamp>-<W>x<H>/
+# (UX_DESK_OUT=<dir> puts them under <dir> in place of tmp/)
 # — product.md (ux/product-desk.md), per step NN-<id>.png and NN-<id>.txt,
 # run.json, BRIEF.md, ACTIONS.md, and harness-*.log for whoever debugs it.
 # Each size is its own arrival (a fresh container: a fresh home, gateway,
@@ -129,7 +130,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 walk_one() {
   local w="$1" h="$2"
   local tag="${w}x${h}"
-  OUT="tmp/ux-run-desk-$WALK-$STAMP-$tag"
+  OUT="${UX_DESK_OUT:-tmp}/ux-run-desk-$WALK-$STAMP-$tag"
   mkdir -p "$OUT"
   local cid
   cid="$(docker run -d --init --network none --memory "$MEMORY" --memory-swap "$MEMORY" --pids-limit 4096 \
