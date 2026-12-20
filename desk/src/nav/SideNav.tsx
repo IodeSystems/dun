@@ -2,7 +2,9 @@
 // docs/mockups/sidebar.html "Proposed"): named sections that fold, as
 // IntelliJ's do. At the top Waiting on you (each ask, proposal and stale
 // ask step a row, in the queue's order, then the sessions waiting on the
-// person) and Tasks; then the
+// person) and Tasks; above them, Overview and Usage & Cost, one click
+// each (Usage & Cost opens the Usage & Cost window, usage/UsageWin.tsx);
+// then the
 // sessions: Pinned, Today, Earlier; under a line that drags (split.ts), docked, Scheduled,
 // Background (background/), Windows and Hosts; then the last line, today's spend,
 // Theme and Debug (NavEnds.tsx NavFoot); Report a bug is the floating
@@ -186,6 +188,14 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                 <button className="navB" onClick={done(() => store.openOverview(how))} title="What you own: asks and outbox items across every plan and host">
                   <span className="navT">Overview</span>
                   <span className="navM">{overviewN}</span>
+                </button>
+              </li>
+              {/* Usage & Cost: one click opens the window for the desk's
+                  host (store.openUsage); the drawer closes as it does for
+                  every action (done). */}
+              <li>
+                <button className="navB" onClick={done(() => store.openUsage(undefined, how))} title="Usage & Cost: what a session, a run or a period cost">
+                  <span className="navT">Usage &amp; Cost</span>
                 </button>
               </li>
             </ul>

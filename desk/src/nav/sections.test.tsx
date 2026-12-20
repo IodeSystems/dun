@@ -138,6 +138,25 @@ describe("the side bar's sections, drawn", () => {
     expect(sec("today")!.querySelector(".navSess")).toBeNull(); // only under Waiting on you, shut or not
   });
 
+  it("offers Usage & Cost in one click in the rail and in the drawer, opening the Usage & Cost window", () => {
+    const usageBtn = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Usage & Cost")!;
+    desk(false);
+    act(() => root.render(<SideNav variant="rail" />));
+    expect(store.get().wins[store.usageWinId("box")]).toBeUndefined(); // nothing opens by itself
+    act(() => usageBtn().click());
+    expect(store.get().wins[store.usageWinId("box")]).toEqual({ id: "usage:box", kind: "usage", host: "box" });
+    // A second click shows the open window; it does not open a second one.
+    act(() => usageBtn().click());
+    expect(Object.keys(store.get().wins).filter((id) => id.startsWith("usage:"))).toEqual(["usage:box"]);
+    // The drawer has the same item, and its click closes the drawer (onDone).
+    let closed = 0;
+    desk(false);
+    act(() => root.render(<SideNav variant="drawer" onDone={() => closed++} />));
+    act(() => usageBtn().click());
+    expect(store.get().wins[store.usageWinId("box")]).toEqual({ id: "usage:box", kind: "usage", host: "box" });
+    expect(closed).toBe(1);
+  });
+
   it("docks Background (a gateway with no /background: the held sessions' jobs) and Hosts below the line, and the last line under them", () => {
     desk(false);
     act(() => root.render(<SideNav variant="rail" />));

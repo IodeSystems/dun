@@ -3873,6 +3873,16 @@ gateway's (The side bar's data, below).
   drags it wider, NavResize.tsx), **Switch to…** with the palette's key,
   and **+** (a new session like the focused one). The phone's drawer has
   Switch to… and + (it closes by the scrim, Esc, Back or a swipe).
+- **Usage & Cost**: above Waiting on you, beside **Overview**, a single
+  row that is one click from the window in both places the side bar is
+  drawn (the rail and the phone's drawer, which closes on the click):
+  `store.openUsage` (`usage/UsageWin.tsx`, one window per host,
+  `usage:<host>`; the desk's own host, else the first host, when none is
+  named). The window reads the host's `/usage` route (`usage/usage.ts`
+  `fetchUsage`) for a session, a run (a turn) or a period, and shows the
+  tokens and cost as the ledger reported them — a figure with no costed
+  round reads "not reported", and a token count the route did not send
+  has no row.
 - **The sessions, at the top** (`navModel`; each session once):
   - **Waiting on you** (always shown, above Tasks; "Nav" above): the
     asks, proposals and stale ask steps a row each, then the sessions a question waits
@@ -3955,7 +3965,8 @@ gateway's (The side bar's data, below).
   you and back once answered, Earlier's cap and count, a row's fields,
   `whenText`, today's spend), `nav/sections.test.tsx` (the folds' defaults
   and memory, nothing opening by itself, the line's bounds and memory,
-  Scheduled and Background jobs rows, the bottom drawn), `nav/groups.test.tsx`
+  Scheduled and Background jobs rows, the bottom drawn, the Usage & Cost
+  item's one click in the rail and the drawer), `nav/groups.test.tsx`
   (at scale: 100 logs, the headings, All sessions · 104),
   `nav/remove.test.tsx` and `nav/loop.test.tsx` (the row, its pin, its
   menu). Checked by eye in headless Chrome on a throwaway page with fake
