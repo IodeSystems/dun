@@ -63,6 +63,18 @@ describe("pipsOf", () => {
     expect(pips[0]).toMatchObject({ sessionKey: s.key, title: "Run make?" });
   });
 
+  it("an ask in both asks and answered is one verdict pip, not an ask plus a verdict", () => {
+    // plansNow() holds the same host/id in both lists between
+    // markAnswered and the next host read; answered is the fact.
+    const pips = pipsOf({
+      sessions: {},
+      asks: [planAsk({ id: "a-dup", question: "Ship it?" })],
+      answered: [planAsk({ id: "a-dup", question: "Ship it?" })],
+    });
+    expect(pips).toHaveLength(1);
+    expect(pips[0]).toMatchObject({ kind: "verdict", host: "hz", askId: "a-dup", title: "Ship it?" });
+  });
+
   it("an ended session's log is gone, not a pip", () => {
     const s = { ...newSession("s-end", "dun", "/w", "hz"), ended: "closed", items: [{ kind: "agent" as const, text: "Bye." }] };
     expect(pipsOf({ sessions: { [s.key]: s } })).toEqual([]);

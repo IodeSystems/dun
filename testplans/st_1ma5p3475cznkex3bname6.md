@@ -21,3 +21,11 @@ Re-run the single pre-commit failure in isolation: the phone bar over Waiting on
 ```sh inputs=desk/src/plans/queue.test.tsx,desk/src/phone/Phone.tsx
 npx --prefix desk vitest run --root . --config desk/vite.config.ts desk/src/plans/queue.test.tsx -t "says how many wait"
 ```
+
+Answered-vs-asks precedence: an ask present in both `asks` and `answered` (same host/id, as `plansNow()` holds it between `markAnswered` and the next host read) returns exactly one verdict pip, not an ask plus a verdict; the existing rail cases still pass.
+
+```sh inputs=desk/src/phone/rail.ts,desk/src/phone/rail.test.ts
+set -e
+test -d desk/node_modules || (cd desk && npm ci --no-audit --no-fund)
+npx --prefix desk vitest run --root . --config desk/vite.config.ts desk/src/phone/rail.test.ts
+```

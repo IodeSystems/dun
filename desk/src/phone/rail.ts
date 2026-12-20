@@ -51,9 +51,15 @@ export function pipsOf(st: RailState): Pip[] {
   for (const s of sessions) {
     if (s.ask) pips.push({ kind: "ask", key: `ask:${s.key}`, host: s.host, sessionKey: s.key, title: askTitle(s.ask) });
   }
+  // Answered wins over asks: plansNow() keeps an answered ask in both
+  // lists (markAnswered takes it out of the queue at once, but the
+  // host's ask list still holds it until the next read), and it is
+  // one live thing — a finished verdict, not an ask in flight.
+  const answeredKeys = new Set((st.answered ?? []).map((a) => `${a.host}/${a.id}`));
   const seenAsks = new Set<string>();
   for (const a of st.asks ?? []) {
     // A live plan ask is its session's open ask, already counted above.
+    if (answeredKeys.has(`${a.host}/${a.id}`)) continue;
     if (a.live && openAskSessions.has(sessionKey(a.host, a.agent, a.sessionId))) continue;
     const k = `${a.host}/${a.id}`;
     if (seenAsks.has(k)) continue;
