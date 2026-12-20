@@ -11292,3 +11292,50 @@ we can have Lenny, George, and Ives run a round with it (all local)", then
   word for word. Only the walk is sealed; the walk's agent stays on the
   stub so walks are reproducible, and only the judging uses a real model.
 - docs/ux-desk.md has the build.
+
+## What opens: the signal of the thing in focus (Carl 2026-12-20)
+
+Supersedes the desk rule that nothing auto-expands (docs/notes/
+modes-plan-response.md, and the "nothing opens by itself" lines that
+followed it, where they were about content). Carl 2026-12-20: "The real
+rule is: high itemized signal for the thing in focus or desired, low
+visual complexity, and the ability to investigate the process of how it
+was made and refinements." On proposals: "you originally clicked it
+because you need to see the relevant parts of the thing - what it is, how
+it will be used -- this is the essential signal." Before it, the same day:
+"what expands should be the thing that needs focus -- for a convo, the
+thinking and toolcalls are steps to the thing you wanted, the thing you
+wanted should be expanded - the idea here is to provide an idea of the
+steps required and allow investigation for inefficiencies of mistakes,
+but not make that the whole users focus - the user can only deal with a
+limited amount of information, but should be allowed to investigate when
+something is off or seems churny".
+
+- **The thing in focus leads, itemized and open.** What the person must
+  read or decide on: an ask's question and options, a proposal, an
+  artifact the person asked for, the agent's final answer. Itemized by
+  type weight and spacing, not boxes: low visual complexity still means
+  no borders, chips or cards.
+- **The process is folded, one click away, with a summary that hints at
+  churn.** Thinking, tool calls and their failures ("▸ 32 tool calls ·
+  ✕ 1 failed"), a sub-agent's brief, how an artifact is made (its
+  definition, script, runs), a proposal's earlier versions.
+- **A proposal** (desk/src/plans/ProposalDoc.tsx) leads with What (each
+  artifact: a file by its name, a link at its version), On Approve (its
+  use), Changed (a revision: the lines added and removed against the
+  version before it), Why and In reply to; then each text in full, open;
+  the version before folded under it. The discussion and the owner's tool
+  calls stay where they are, folded. "Changed" compares with the version
+  this page saw: a reload shows the revision without it (the gateway
+  keeps no earlier text of a revised proposal for the desk to read). A
+  review's proposal keeps its ticked items, each text folded: its items
+  are the list it leads with.
+- **A plan's artifacts** (desk/src/plans/Living.tsx) open in the plan
+  view: they are what the person asked to be kept. dun's own plan.mmd
+  and the watches are steps: folded.
+- **Chrome is not content.** Side-bar sections, menus, dialogs and
+  trees keep their rule: they open when the person opens them and stay
+  as they were left (nav/fold.ts). The Waiting on you list's rows are
+  its itemized signal; a row opens its card.
+- **Not decided here** (Carl has not ruled): renaming Reject to "Send
+  back", and New session's default folder.

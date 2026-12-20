@@ -46,8 +46,9 @@ watches and the outbox landed, so some of its citations are out of date.
   plans.
 - **Tracked steps nest under their session in the side bar.** The session
   row gets a collapsible tree of its tracked steps, with a nested step's
-  own tracked steps under it. It starts closed, per the desk rule that
-  nothing auto-expands; a count on the row shows what is inside.
+  own tracked steps under it. It starts closed, as side-bar chrome (the
+  rule that nothing auto-expands is superseded for content: docs/decisions.md
+  "What opens: the signal of the thing in focus"); a count on the row shows what is inside.
   - Clicking a tracked item opens the chat of the sub-agent that works it
     (its owner session, or the engine child's stream when it is one).
   - A step nobody works opens its place in the plan.
