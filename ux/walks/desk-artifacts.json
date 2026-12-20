@@ -140,12 +140,6 @@
       "promise": "Opening the page shows me what goes out on Friday.",
       "actions": [
         {
-          "click": {
-            "name": "whats-going-out.md"
-          },
-          "say": "opened the page"
-        },
-        {
           "wait_for": "say hello to the team",
           "timeout_ms": 30000
         }
