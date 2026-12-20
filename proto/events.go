@@ -967,8 +967,11 @@ type PromptText struct {
 
 // ResetEvent: the conversation was cleared. Timing is how long the clear
 // took from the command: a turn that had to stop first is a phase of it.
+// Conversation is the id of the conversation the clear started, which
+// the session now carries: a surface names it as the one it is showing.
 type ResetEvent struct {
-	Timing *Timing `json:"timing,omitempty"`
+	Timing       *Timing `json:"timing,omitempty"`
+	Conversation string  `json:"conversation,omitempty"`
 }
 
 // Clearing: a /clear waits for the running turn to stop before it clears

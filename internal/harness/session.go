@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -578,6 +579,14 @@ type SessionMeta struct {
 	// Box is the session's sandbox (sandbox.go): agentkit's
 	// stamp, kept so a resumed engine runs at the same one. nil: none.
 	Box *sandbox.Stamp `json:"box,omitempty"`
+	// Conversation is the id of the conversation the session is in now
+	// (FirstConversationID of the session id until the first /clear
+	// bumps it). Empty in a meta from before conversations had ids:
+	// SessionConversationID derives the first id for such a session,
+	// so nothing migrates. The id lives here, not in the transcript
+	// or the file name: a /clear bumps it beside the moved-aside
+	// transcript, and the session's other sidecars keep their names.
+	Conversation string `json:"conversation,omitempty"`
 }
 
 // MetaFile returns the path for the .meta.json sidecar of a session.
@@ -609,6 +618,60 @@ func saveMetaFile(path string, meta SessionMeta) error {
 
 // LoadSessionMeta reads the worktree metadata for a session, or zero if none.
 func LoadSessionMeta(root, id string) SessionMeta { return loadMetaFile(MetaFile(root, id)) }
+
+// FirstConversationID is the id of a session's first conversation: derived
+// from the session id, so a session never cleared — and one whose meta
+// predates conversation ids — resolves to it without anything written.
+func FirstConversationID(id string) string {
+	if id == "" {
+		return "c1"
+	}
+	return id + ".c1"
+}
+
+// NextConversationID is the id after current: its .cN suffix stepped by
+// one. An empty or unrecognised current is the first conversation, so
+// the next is the second.
+func NextConversationID(id, current string) string {
+	if i := strings.LastIndex(current, ".c"); i > 0 {
+		if n, err := strconv.Atoi(current[i+2:]); err == nil && n >= 1 {
+			return current[:i+2] + strconv.Itoa(n+1)
+		}
+	}
+	if id == "" {
+		return "c2"
+	}
+	return id + ".c2"
+}
+
+// SessionConversationID is the conversation session id is in now: the
+// one its meta carries, or the first id derived from the session id
+// when the meta carries none (never cleared, or written before
+// conversation ids existed).
+func SessionConversationID(root, id string) string {
+	if c := LoadSessionMeta(root, id).Conversation; c != "" {
+		return c
+	}
+	return FirstConversationID(id)
+}
+
+// BumpSessionConversation records the next conversation for session id
+// in its meta (preserving what else the meta records) and returns it.
+// A /clear calls it after the transcript is moved aside, so the new
+// conversation starts under a new id while the session keeps its own.
+// A session without a file-backed id keeps the derived first id.
+func BumpSessionConversation(root, id string) string {
+	if id == "" {
+		return FirstConversationID(id)
+	}
+	meta := LoadSessionMeta(root, id)
+	next := NextConversationID(id, meta.Conversation)
+	meta.Conversation = next
+	if err := SaveSessionMeta(root, id, meta); err != nil {
+		return next
+	}
+	return next
+}
 
 func loadMetaFile(path string) SessionMeta {
 	data, err := os.ReadFile(path)

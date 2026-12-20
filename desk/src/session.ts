@@ -329,6 +329,7 @@ export interface Session {
   connected: boolean;
   ended?: string;
   clearedAt?: number; // items before this index predate the last /clear
+  conversation?: string; // the conversation this session is in now (dun's _dun/reset): the one the desk is showing
   stopped?: number; // times its agent stopped since the desk last reached it; reattach retries
   // A windowed load (the gateway's _dun/window, internal/acpgw/window.go):
   // the newest window's first seq and whether older entries lie below it.
@@ -856,8 +857,10 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
       }
       case "_dun/reset":
         // dun's /clear: a new conversation from here; the tile folds what
-        // came before (the model no longer sees it).
+        // came before (the model no longer sees it), and names the
+        // conversation the clear started as the one being shown.
         d.s.clearedAt = d.items().length;
+        if (typeof n.params?.conversation === "string" && n.params.conversation) d.s.conversation = n.params.conversation;
         break;
       case "_dunacp/window": // a windowed load's seq range: what "older" pages from
         d.s.firstSeq = typeof n.params?.first === "number" ? n.params.first : undefined;

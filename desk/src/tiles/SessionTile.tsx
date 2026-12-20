@@ -796,7 +796,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
             <div ref={top} className="earlier">
               {foldedByClear && from > 0 ? (
                 <button type="button" className="linkish" onClick={() => setPreClear(s.clearedAt)}>
-                  {from} before /clear (the agent no longer sees them)
+                  {from} before /clear{s.conversation ? ` — showing ${s.conversation}` : ""} (the agent no longer sees them)
                 </button>
               ) : from > 0 ? (
                 <button type="button" className="linkish" onClick={showEarlier}>

@@ -262,3 +262,65 @@ func TestEngineClearNothingOpenWithoutAsking(t *testing.T) {
 		t.Errorf("the new conversation's request has the old message:\n%s", got)
 	}
 }
+
+// A /clear names the conversation it starts: the session carries a
+// bumped id in its meta, the reset event names it, entries written
+// after the clear resolve under it, and the pre-clear entries are not
+// offered under the new id.
+func TestClearBumpsTheConversationTheDeskNames(t *testing.T) {
+	g, _ := clearRigPlan(t, false, false)
+	// Never cleared: the first id, derived from the session id.
+	if got := g.h.ConversationID(); got != "s.c1" {
+		t.Fatalf("before the clear, ConversationID() = %q, want s.c1", got)
+	}
+	if got := harness.SessionConversationID(g.h.Workspace(), "s"); got != "s.c1" {
+		t.Fatalf("before the clear, the session resolves to %q, want s.c1", got)
+	}
+	has := func(hist []harness.HistoryItem, want string) bool {
+		for _, it := range hist {
+			if strings.Contains(it.Content, want) {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(g.h.HistoryForConversation("s.c1"), "the old task") {
+		t.Fatalf("the old task does not resolve under s.c1 before the clear: %+v", g.h.HistoryForConversation("s.c1"))
+	}
+	if hist := g.h.HistoryForConversation("s.c2"); len(hist) != 0 {
+		t.Fatalf("s.c2 resolves before it exists: %+v", hist)
+	}
+
+	g.slash("clear")
+	ev := g.waitFor("reset", isType("reset"))
+	if ev["conversation"] != "s.c2" {
+		t.Fatalf("reset names conversation %v, want s.c2", ev["conversation"])
+	}
+	if got := g.h.ConversationID(); got != "s.c2" {
+		t.Fatalf("after the clear, ConversationID() = %q, want s.c2", got)
+	}
+	if meta := harness.LoadSessionMeta(g.h.Workspace(), "s"); meta.Conversation != "s.c2" {
+		t.Fatalf("the session's meta carries conversation %q, want s.c2", meta.Conversation)
+	}
+	// Absence: nothing written after the clear yet, and the pre-clear
+	// entries belong to s.c1, so neither id offers the old task.
+	if hist := g.h.HistoryForConversation("s.c2"); len(hist) != 0 {
+		t.Fatalf("s.c2 offers entries before any is written: %+v", hist)
+	}
+	if hist := g.h.HistoryForConversation("s.c1"); len(hist) != 0 {
+		t.Fatalf("the cleared conversation still resolves under s.c1: %+v", hist)
+	}
+
+	g.send(&proto.User{Content: "the new task"})
+	g.waitFor("the new turn's done", isType("done"))
+	hist := g.h.HistoryForConversation("s.c2")
+	if !has(hist, "the new task") {
+		t.Errorf("the new task does not resolve under s.c2: %+v", hist)
+	}
+	if has(hist, "the old task") {
+		t.Errorf("the new conversation offers the pre-clear entry: %+v", hist)
+	}
+	if hist := g.h.HistoryForConversation("s.c1"); len(hist) != 0 {
+		t.Errorf("the pre-clear conversation still resolves: %+v", hist)
+	}
+}

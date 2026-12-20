@@ -238,8 +238,9 @@ describe("dun's /clear", () => {
     let s = newSession("s1", "dun", "/w", "box");
     s = applyNotes(s, [{ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "before" } } } }]);
     const n = s.items.length;
-    s = applyNotes(s, [{ method: "_dun/reset", params: { sessionId: "s1" } }]);
+    s = applyNotes(s, [{ method: "_dun/reset", params: { sessionId: "s1", conversation: "s1.c2" } }]);
     expect(s.clearedAt).toBe(n);
+    expect(s.conversation).toBe("s1.c2");
     expect(s.ended).toBeUndefined();
   });
 

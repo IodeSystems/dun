@@ -93,10 +93,10 @@ func clearNow(h *harness.Harness, em *emitter, clk *harness.PhaseClock, c clearC
 		h.DropOpenWork(harness.ClearDroppedWhy)
 	}
 	jobs, items := clearKept(h, c)
-	h.Reset()
+	conv := h.Reset()
 	h.ClearKept(jobs, items)
 	clk.Mark("clear")
-	em.emit(&proto.ResetEvent{Timing: clk.Timing()})
+	em.emit(&proto.ResetEvent{Timing: clk.Timing(), Conversation: conv})
 }
 
 // newClear is a clear's clock, started now.

@@ -309,12 +309,18 @@ const noteReset = "_dun/reset"
 const resetText = "\n\n---\n\n*Conversation cleared (/clear): the agent starts fresh from here. What is above stays on screen, but the model no longer sees it.*\n\n"
 
 // onReset is a /clear done: the conversation the model sees starts over.
-func (s *session) onReset() {
+// conversation is the id the clear started (proto.ResetEvent); a desk
+// that names the conversation it shows takes it from here.
+func (s *session) onReset(conversation string) {
 	s.mu.Lock()
 	s.streamed = false
 	s.mu.Unlock()
 	s.text(resetText)
-	if err := s.peer.NotifyExtension(s.ctx, noteReset, map[string]string{"sessionId": s.id}); err != nil {
+	params := map[string]string{"sessionId": s.id}
+	if conversation != "" {
+		params["conversation"] = conversation
+	}
+	if err := s.peer.NotifyExtension(s.ctx, noteReset, params); err != nil {
 		s.log.Debug("acp: "+noteReset, "session", s.id, "err", err)
 	}
 }
@@ -683,7 +689,7 @@ func (s *session) handle(ev proto.Event) {
 	case *proto.EditorFs:
 		go s.onEditorFs(ev, p)
 	case *proto.ResetEvent:
-		s.onReset()
+		s.onReset(p.Conversation)
 	case *proto.Notification:
 		// A media line ("describing image 1 with …") shows as a thought:
 		// the vision fallback is a wait of up to minutes before the turn.

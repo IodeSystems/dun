@@ -1550,12 +1550,51 @@ func (h *Harness) managerFor() (*mcpmgr.Manager, bool) {
 	return h.mgr, false
 }
 
-// Reset clears the session store, starting a fresh conversation log.
-func (h *Harness) Reset() {
+// Reset clears the session store, starting a fresh conversation log,
+// and returns the new conversation's id: the one the session now
+// carries. The bump comes after store.Reset has moved the transcript
+// aside, so the cleared conversation keeps its entries beside the
+// session while the new one starts under a new id.
+func (h *Harness) Reset() string {
 	h.settleCancel() // a settle owed to the cleared conversation must not fire on the new one
 	h.untilClearReset()
 	h.store.Reset()
 	h.clearAsk() // the ask belonged to the conversation just cleared
+	return h.bumpConversation()
+}
+
+// bumpConversation records the next conversation for this session and
+// returns it; a session with no file-backed id keeps the derived id.
+func (h *Harness) bumpConversation() string {
+	if h.cfg.SessionFile == "" {
+		return FirstConversationID(h.SessionID())
+	}
+	return BumpSessionConversation(h.cfg.Workspace, h.SessionID())
+}
+
+// ConversationID is the conversation this session is in now: the id
+// its meta carries, or the first id derived from the session id when
+// it has never been cleared (or its meta predates conversation ids).
+func (h *Harness) ConversationID() string {
+	if h == nil {
+		return ""
+	}
+	if h.cfg.SessionFile == "" {
+		return FirstConversationID(h.SessionID())
+	}
+	return SessionConversationID(h.cfg.Workspace, h.SessionID())
+}
+
+// HistoryForConversation is the history to offer under conversation
+// id: the session's entries when id is the conversation it is in now,
+// nothing otherwise. Entries belong to the conversation that wrote
+// them, so a cleared conversation's entries are not offered under the
+// id that replaced it (or vice versa).
+func (h *Harness) HistoryForConversation(id string) []HistoryItem {
+	if id == "" || id != h.ConversationID() {
+		return nil
+	}
+	return h.History()
 }
 
 // ExecBackend returns the current exec backend.
