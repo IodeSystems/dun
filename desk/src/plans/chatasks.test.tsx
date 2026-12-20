@@ -109,11 +109,11 @@ describe("the chat", () => {
     setPlansForTest("hz", { asks: [liveQ("d0")] });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(host.querySelector(".choices, .plAsk")).toBeNull(); // no form, no card
-    expect(lines()).toEqual(["Asked you: Which parser? · open"]);
+    expect(lines()).toEqual(["Asked you: Which parser? · answer"]);
     // Where it was asked: after the message before it (the log is drawn newest first).
     const log = [...host.querySelector(".log")!.children].map((c) => c.className);
     expect(log.indexOf("msg askLine")).toBeLessThan(log.indexOf("msg agent"));
-    act(() => btn(".askLine button", "open").click());
+    act(() => btn(".askLine button", "answer").click());
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\nlive:dun:g1", of: "hz/dun/d0" } });
     expect(store.get().layout.zoom).toBe(store.PLANS_WIN);
   });
@@ -153,8 +153,8 @@ describe("the chat", () => {
     setPlansForTest("hz", { asks: [row("k1", "d0"), proposal("p2", "d0.2"), row("x9", "d9")] });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(host.querySelector(".plAsk")).toBeNull();
-    expect(lines().sort()).toEqual(["Asked you: Which error format? · open", "Sub-agent 2 proposed: Approve PR #41 for merge · open"]);
-    act(() => btn(".askLine button", "open").click()); // the newest first: the proposal
+    expect(lines().sort()).toEqual(["Asked you: Which error format? · answer", "Sub-agent 2 proposed: Approve PR #41 for merge · open"]);
+    act(() => btn(".askLine button", "answer").click()); // the newest first: the proposal
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { of: "hz/dun/d0" } });
     act(() => markAnswered("hz", "k1"));
     act(() => setPlansForTest("hz", { asks: [proposal("p2", "d0.2"), row("x9", "d9")] }));
@@ -255,5 +255,161 @@ describe("Waiting on you, filtered to a chat", () => {
     view({ queue: "", of: "hz/dun/d0" });
     expect(host.querySelector(".plSaid")!.textContent).toBe("Nothing of this chat's waits on you.");
     expect(btn(".plQOf button", "Show all 1")).toBeTruthy();
+  });
+});
+
+// Carl's first desk round (2026-12-19, ux/scenarios/desk-asks.md): when
+// main asks with `dunctl ask`, the call is the question's line, there at
+// once; dund's notice of the answer is one quiet line of what was decided;
+// the rename nudge's turn and dun's turn-end account are not drawn; two
+// turns' texts are two messages.
+describe("a dunctl ask in the chat", () => {
+  const cmd = `dunctl ask "Which greeting should Friday's release print?" --tldr "greet prints hello" --option "Keep it as it is" --pros "none" --option "Shorten it" --recommend "Keep it as it is" --why "release day"`;
+  const upd = (u: object) => ({ method: "session/update", params: { update: u } });
+  const call = (status: string, exit = 0) => [
+    upd({ sessionUpdate: "tool_call", toolCallId: "c1", title: "bash: dunctl ask …", kind: "execute", status: "pending", rawInput: { command: cmd } }),
+    upd({ sessionUpdate: "tool_call_update", toolCallId: "c1", status, rawOutput: { exitCode: exit } }),
+  ];
+  const said = (t: string, mid?: string, meta?: object) => upd({ sessionUpdate: "agent_message_chunk", ...(mid ? { messageId: mid } : {}), content: { type: "text", text: t, ...(meta ? { _meta: meta } : {}) } });
+  const notice = upd({
+    sessionUpdate: "user_message_chunk",
+    content: { type: "text", text: `[dun] step 1 ("Which greeting should Friday's release print?") answered by you\nyou chose "Keep it as it is".\nStep 1, your question, is done with the answer: the answer is the person's, as given: decide what follows from it.` },
+  });
+
+  it("parses the question from the call, and only from a dunctl ask that ran", async () => {
+    const { askOfCall } = await import("./ChatAsks");
+    const t = (command: string, more: object = {}) => ({ kind: "execute", rawInput: { command }, status: "completed", ...more }) as any;
+    expect(askOfCall(t(cmd))).toBe("Which greeting should Friday's release print?");
+    expect(askOfCall(t(`cd /w && dunctl ask 'Ship it?' --option yes`))).toBe("Ship it?");
+    expect(askOfCall(t(`dunctl ask "Say \\"hi\\"?"`))).toBe('Say "hi"?');
+    expect(askOfCall(t(cmd, { status: "pending" }))).toBeUndefined();
+    expect(askOfCall(t(cmd, { exit: 2 }))).toBeUndefined(); // refused: its card says why
+    expect(askOfCall(t("echo dunctl"))).toBeUndefined();
+    expect(askOfCall(t("dunctl ask --help"))).toBeUndefined();
+  });
+
+  it("draws the call as its question's line at once, open leading to the queue; then answered, with what was chosen", () => {
+    let s = applyNotes(sess("d0"), [upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "Get greet ready" } }), ...call("completed"), said("I have asked you.", "m.1"), said("\n\nWaiting on you:\n- Which greeting…: waiting on the person's answer", "m.1.end", { "dun/turnNote": true })], 0);
+    hold(s);
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(lines()).toEqual(["Asked you: Which greeting should Friday's release print? · answer"]); // before the plan is read
+    expect(host.querySelector(".tool, .trunBlock")).toBeNull(); // no RUN bash: dunctl ask …
+    expect(host.textContent).not.toContain("waiting on the person's answer"); // the turn's end note is the desk's own lines
+    act(() => btn(".askLine button", "answer").click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { of: "hz/dun/d0" } });
+    s = applyNotes(s, [notice, said("You chose to keep it. greet is ready.", "m.2"), said("Noted: nothing else is waiting.", "m.3")], 0);
+    act(() => hold(s));
+    expect(lines()).toEqual(['Asked you: Which greeting should Friday\'s release print? · you chose "Keep it as it is"']);
+    expect(host.querySelector(".msg.auto")).toBeNull(); // the notice is the model's: the line says the answer
+    expect(host.textContent).not.toContain("decide what follows");
+    expect([...host.querySelectorAll(".msg.agent")].map((m) => m.textContent).reverse()).toEqual(["I have asked you.", "You chose to keep it. greet is ready.", "Noted: nothing else is waiting."]);
+  });
+
+  it("does not draw the plan's own line for the step again", () => {
+    const s = applyNotes(sess("d0"), [...call("completed")], 0);
+    hold(s);
+    setPlansForTest("hz", { asks: [row("a1", "d0", { question: "Which greeting should Friday's release print?" })] });
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(lines()).toEqual(["Asked you: Which greeting should Friday's release print? · answer"]);
+    act(() => btn(".askLine button", "answer").click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\na1", of: "hz/dun/d0" } });
+  });
+
+  it("draws a dunctl propose as its proposal's line; one sent back and made again: each call its own outcome", async () => {
+    const { proposeOfCall } = await import("./ChatAsks");
+    const use = "the release note for Friday, saved as release-note.md";
+    const pcmd = (text: string) => `dunctl propose --name "release-note.md" --text "${text}" --use "${use}" --why "the team reads it"`;
+    expect(proposeOfCall({ kind: "execute", rawInput: { command: pcmd("x") }, status: "completed" } as any)).toBe(use);
+    expect(proposeOfCall({ kind: "execute", rawInput: { command: "dunctl propose --help" }, status: "completed" } as any)).toBeUndefined();
+    const prop = (id: string, text: string) => [
+      upd({ sessionUpdate: "tool_call", toolCallId: id, title: "Proposed: …", kind: "execute", status: "pending", rawInput: { command: pcmd(text) } }),
+      upd({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", rawOutput: { exitCode: 0 } }),
+    ];
+    const back = upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: `[dun] step 1 ("${use}") rejected by you\nyou rejected proposal pa1 (${use}): say it is a quiet release.\nrevise it as asked` } });
+    let s = applyNotes(sess("d0"), [upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "Write the release note" } }), ...prop("p1", "greet 1.1"), said("I put it to you.", "m.1")], 0);
+    hold(s);
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(lines()).toEqual([`Proposed: ${use} · open`]);
+    expect(host.querySelector(".tool, .trunBlock")).toBeNull(); // no RUN bash: dunctl propose …
+    s = applyNotes(s, [back, ...prop("p2", "greet 1.1: a quiet release"), said("I revised it.", "m.2")], 0);
+    act(() => hold(s));
+    expect(lines().reverse()).toEqual([`Proposed: ${use} · you sent it back: say it is a quiet release`, `Proposed: ${use} · open`]); // the log is newest first
+    const ok = upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: `[dun] step 2 ("${use}") approved by you\nyou approved proposal pa2 (${use}): text release-note.md.` } });
+    act(() => hold(applyNotes(s, [ok], 0)));
+    expect(lines().reverse()).toEqual([`Proposed: ${use} · you sent it back: say it is a quiet release`, `Proposed: ${use} · you approved it`]);
+  });
+
+  it("reads the plans again for a call that may change them: dunctl, a write to the plan", async () => {
+    const { changesPlans } = await import("./ChatAsks");
+    const t = (rawInput: object, more: object = {}) => ({ kind: "execute", rawInput, status: "completed", ...more }) as any;
+    expect(changesPlans(t({ command: "dunctl plan import - <<'EOF'\n# Plan: x\nEOF" }))).toBe(true);
+    expect(changesPlans(t({ command: "cd /w && dunctl agent run --step 1" }))).toBe(true);
+    expect(changesPlans(t({ path: "$DUN_PLAN", section: "1" }))).toBe(true);
+    expect(changesPlans(t({ path: "/home/sam/.dun/acp/s/plan.md" }))).toBe(true);
+    expect(changesPlans(t({ command: "go test ./..." }))).toBe(false);
+    expect(changesPlans(t({ command: "dunctl plan show" }, { status: "pending" }))).toBe(false);
+  });
+
+  it("says how a plan's own ask ended (one an import made, with no call), from its notice", () => {
+    const q = "Which version should Friday's release be?";
+    let s = applyNotes(sess("d0"), [upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "Plan Friday's release" } }), said("Step 3 waits on you.", "m.1")], 0);
+    hold(s);
+    setPlansForTest("hz", { asks: [row("a3", "d0", { question: q })] });
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toContain(q);
+    expect(lines()[0]).toMatch(/· (open|answer)$/); // waiting
+    act(() => setPlansForTest("hz", { asks: [] })); // answered: gone from the queue
+    s = applyNotes(s, [upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: `[dun] step 3 (${JSON.stringify(q)}) answered by you\nyou chose "v1.1.0".` } })], 0);
+    act(() => hold(s));
+    expect(lines()[0]).toContain('· you chose "v1.1.0"');
+  });
+
+  it("keeps a refused call's card", () => {
+    hold(applyNotes(sess("d0"), [...call("failed", 2)], 0));
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(lines()).toEqual([]);
+    expect(host.querySelector(".tool, .trunBlock")).not.toBeNull();
+  });
+
+  it("shows nothing of the rename nudge's turn", () => {
+    const s = applyNotes(sess("d0"), [said("Done.", "m.1"), upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "[dun-acp] Not from the person: name this session", _meta: { "dunacp/nudge": { kind: "rename" } } } }), said("Friday release", "m.2"), { method: "_dunacp/prompt_done", params: {} }], 0);
+    hold(s);
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(host.querySelector(".log")!.textContent).not.toContain("name this session");
+    expect(host.querySelector(".log")!.textContent).not.toContain("Friday release");
+    expect(host.querySelector(".log")!.textContent).toContain("Done.");
+  });
+
+  it("names the session, not the agent, in the composer", () => {
+    hold({ ...sess("d1"), cwd: "/home/sam/greet", title: "Friday release prep work" });
+    act(() => root.render(<SessionTile skey="hz/dun/d1" />));
+    expect(host.querySelector("textarea")!.getAttribute("placeholder")).toBe("Message greet · Friday release prep…");
+    expect(host.querySelector("label.sr")!.textContent).toBe("Message greet · Friday release prep");
+  });
+});
+
+describe("dund's other notices in the chat", () => {
+  it("are one quiet line without their tag", async () => {
+    const { autoTrace } = await import("./askcall");
+    expect(autoTrace("[dun] plan step 3: changed by dun\nthe body")).toBe("plan step 3: changed by dun");
+    expect(autoTrace('[dun] step 1 ("Q") rejected by you\nyou rejected proposal pa1 (post it): too long.')).toBe("You rejected proposal pa1 (post it): too long.");
+  });
+});
+
+describe("a sub-agent's chat", () => {
+  it("folds its brief, its parent's words, to one line, and a discussion's composer asks about the item", () => {
+    const brief = { method: "session/update", params: { update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: "Discuss one item with the person: your parent's question, step 1 of its plan." } } } };
+    hold(sess("d0"), applyNotes(sess("d0.1"), [brief], 0));
+    act(() => root.render(<SessionTile skey="hz/dun/d0.1" />));
+    const d = host.querySelector("details.brief")!;
+    expect(d.querySelector("summary")!.textContent).toBe("What Write the parser asked it to do");
+    expect(d.hasAttribute("open")).toBe(false); // nothing opens by itself
+    expect(host.querySelector(".msg.user")).toBeNull(); // not the person's bubble
+    act(() => root.unmount());
+    root = createRoot(host);
+    act(() => root.render(<SessionTile skey="hz/dun/d0.1" discussion />));
+    expect(host.querySelector("textarea")!.getAttribute("placeholder")).toBe("Ask about this item…");
+    expect(host.querySelector(".subOf")).toBeNull(); // the discussion's own head says whose it is
   });
 });

@@ -78,3 +78,5 @@
   .projActions button { padding: 8px 12px; font-size: 13px; }
   .newSub { max-width: 100%; }
 }
+/* A sub-agent's brief (SessionTile.tsx): the same fold, quieter, no box. */
+.msg.instr.brief { align-self: flex-start; border: 0; padding: 2px 0; }

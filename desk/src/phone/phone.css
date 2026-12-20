@@ -16,6 +16,9 @@
 .phone button { min-height: 44px; min-width: 44px; }
 .phone button:hover { background: transparent; }
 .phone button.primary:hover { background: var(--primary); }
+/* A chosen row keeps its mark: a tap leaves :hover on a touch screen, and
+   the rule above cleared the chosen background with it. */
+.phone .plOpt.on:hover, .phone .plOpt.on:active, .phone .ffChoice.on:hover, .phone .ffChoice.on:active, .phone .chRow.on:hover, .phone .chRow.on:active { background: var(--select); }
 .phone button:active { background: var(--hover); }
 .phone input, .phone textarea, .phone select { font-size: var(--fs-input); min-height: 44px; }
 .phone kbd { display: none; }

@@ -984,7 +984,7 @@ describe("an ask in its session's chat", () => {
     });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(host.querySelector(".plAsk")).toBeNull();
-    expect([...host.querySelectorAll(".askLine")].map((l) => l.textContent)).toEqual(["Asked you: Q answer · open"]);
+    expect([...host.querySelectorAll(".askLine")].map((l) => l.textContent)).toEqual(["Asked you: Q answer · answer"]);
     act(() => root.render(<SessionTile skey="hz/dun/d9" />));
     expect(host.querySelector(".askLine, .plAsk")).toBeNull();
   });
@@ -1012,5 +1012,15 @@ describe("an ask in its session's chat", () => {
     await act(async () => allow.querySelector<HTMLElement>("button, .chLabel")!.click());
     await flush();
     expect(posts.at(-1)).toEqual({ url: "/h/hz/plans/answer", body: { id: "live:dun:g1", result: { outcome: { outcome: "selected", optionId: "a" } } } });
+  });
+});
+
+describe("a plan's owner, named", () => {
+  it("is its folder, and its own name when it has one; the host's stamp (folder:time) is no name", async () => {
+    const { ownName } = await import("./PlansWin");
+    expect(ownName({ cwd: "/home/sam/greet", name: "greet:034445" })).toBe("");
+    expect(ownName({ cwd: "/home/sam/greet", name: "greet" })).toBe("");
+    expect(ownName({ cwd: "/home/sam/greet", name: "Friday release" })).toBe("Friday release");
+    expect(ownName({ cwd: "/home/sam/greet", name: "other:034445" })).toBe("other:034445");
   });
 });

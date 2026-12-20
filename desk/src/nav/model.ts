@@ -130,6 +130,19 @@ export function lastToolLine(s: Pick<Session, "tools">): string {
 
 const live = new Set<Activity>(["waiting", "working", "plan-working"]);
 
+/** A held session said something after its last tool call: what it said
+ *  is what it last did, so its row's line is that (rowLine's snippet), not
+ *  the call's title. The rename nudge's turn and dun's notices are skipped. */
+export function saidSinceLastTool(s: Pick<Session, "items">): boolean {
+  for (let i = s.items.length - 1; i >= 0; i--) {
+    const it = s.items[i];
+    if ("nudge" in it && it.nudge) continue;
+    if (it.kind === "tool") return false;
+    if (it.kind === "agent" && it.text.trim()) return true;
+  }
+  return false;
+}
+
 /**
  * Where a session stands, for its icon (recent.ts Activity): a held,
  * connected one's own turn and questions first (they arrive before its
@@ -285,7 +298,7 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
       folder,
       short: shortTitle(n.s.title ?? n.l?.title, folder),
       cost: (own ? n.s.usage?.cost : undefined) ?? n.l?.cost ?? n.s.usage?.cost,
-      line: (own ? lastToolLine(n.s) : "") || n.l?.line || (n.held ? lastToolLine(n.s) : ""),
+      line: n.held && n.s.items.length > 0 && saidSinceLastTool(n.s) && !live.has(activityOf(n)) ? "" : (own ? lastToolLine(n.s) : "") || n.l?.line || (n.held ? lastToolLine(n.s) : ""),
       next: n.l?.next ?? (n.s.loop?.next ? { from: "gateway", at: n.s.loop.next, every: n.s.loop.every, prompt: n.s.loop.prompt } : undefined),
     };
   };

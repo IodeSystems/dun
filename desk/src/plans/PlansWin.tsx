@@ -124,8 +124,15 @@ export function AskRow({ a }: { a: PlanAsk }) {
   );
 }
 
+/** A session's name beside its folder: none when it is the host's own stamp ("greet:034445", a folder and a time), which says nothing a person reads (desk-artifacts' first round). */
+export function ownName(s: Pick<PlanSession, "cwd" | "name">): string {
+  const f = folderName(s.cwd);
+  if (!s.name || s.name === f || /^[^:]*:\d{4,}$/.test(s.name) && s.name.startsWith(f + ":")) return "";
+  return s.name;
+}
+
 function SessionLink({ host, s, label }: { host: string; s: PlanSession; label?: string }) {
-  const name = label ?? [folderName(s.cwd), s.name && s.name !== folderName(s.cwd) ? s.name : ""].filter(Boolean).join(" · ");
+  const name = label ?? [folderName(s.cwd), ownName(s)].filter(Boolean).join(" · ");
   return (
     <button type="button" className="plLink" onClick={() => openPlanSession(host, s)} title={`Open ${name || s.sessionId}`}>
       {name || s.sessionId}

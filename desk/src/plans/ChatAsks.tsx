@@ -20,6 +20,9 @@ import "./plans.css";
 import { sessionKey } from "../hosts";
 import { plansNow, usePlans } from "./plans";
 import { askKey, chatLine, inScope, queueOf, scopeOf, whoIn, type QueueItem } from "./waitqueue";
+import type { Item, ToolCall } from "../session";
+import { callToPerson, outcomeOf, resolutionOf } from "./askcall";
+export { answerNotice, askOfCall, autoTrace, callToPerson, changesPlans, proposeOfCall, resolutionOf } from "./askcall";
 import { openCount, useYours } from "../yourasks/yourasks";
 
 /** A line of the chat for one of its items: where it goes (before log item anchor), what it says, and how it ended once it is no longer waiting. */
@@ -28,13 +31,15 @@ export interface ChatAskLine {
   anchor: number;
   text: string;
   outcome?: string;
+  /** The item's question: a `dunctl ask` in the log for it is its line instead (askOfCall). */
+  question?: string;
 }
 
 // Where each line goes, by session and item: the log's length when this
 // page first saw the item (the gateway's log has no times on a replay), so
 // a line stays where it was made as the log grows. With what it said, so
 // a line stays once its item is answered. For this page's life.
-const seen = new Map<string, Map<string, { anchor: number; text: string; answered?: boolean }>>();
+const seen = new Map<string, Map<string, { anchor: number; text: string; answered?: boolean; question?: string }>>();
 export const resetChatAsksForTest = () => seen.clear();
 
 /** The items of session skey and its sub-agents, waiting on the person now (the queue's, unordered by Later or pins). */
@@ -68,14 +73,14 @@ export function useChatAsks(skey: string, len: number): ChatAskLine[] {
     const was = mine.get(it.key);
     // An empty log may be one not loaded yet: placed at its end once it is.
     const anchor = was && was.anchor >= 0 ? was.anchor : len > 0 ? len : -1;
-    mine.set(it.key, { anchor, text: chatLine(it, who) });
+    mine.set(it.key, { anchor, text: chatLine(it, who), question: who === "" ? questionOf(it) : undefined });
   }
   for (const a of st.answered) {
     const v = mine.get(askKey(a));
     if (v) v.answered = true; // answered here: said so once it has gone
   }
   const at = (n: number) => (n < 0 ? Infinity : n);
-  return [...mine].map(([key, v]) => ({ key, text: v.text, anchor: at(v.anchor), ...(open.has(key) ? {} : { outcome: v.answered ? "answered" : "closed" }) }));
+  return [...mine].map(([key, v]) => ({ key, text: v.text, anchor: at(v.anchor), ...(v.question ? { question: v.question } : {}), ...(open.has(key) ? {} : { outcome: v.answered ? "answered" : "closed" }) }));
 }
 
 /** Opens Waiting on you filtered to session skey, at item key ("" the first). */
@@ -103,8 +108,12 @@ export function WaitingLink({ skey }: { skey: string }) {
 
 /** One quiet line in the chat: what was asked, then "open" (the queue at it) or how it ended. */
 export function AskLine({ text, outcome, onOpen }: { text: string; outcome?: string; onOpen?: () => void }) {
+  // While it waits the line is not muted, and its link says what it does
+  // ("answer" a question, "open" anything else): the first desk round's
+  // personas missed a dim line with a small "open".
+  const asked = text.startsWith("Asked you:");
   return (
-    <div className="msg askLine">
+    <div className={"msg askLine" + (!outcome && onOpen ? " waiting" : "")}>
       {text}
       {outcome ? (
         ` · ${outcome}`
@@ -112,7 +121,7 @@ export function AskLine({ text, outcome, onOpen }: { text: string; outcome?: str
         <>
           {" · "}
           <button type="button" className="linkish" onClick={onOpen} title="Open it in Waiting on you">
-            open
+            {asked ? "answer" : "open"}
           </button>
         </>
       ) : null}
@@ -131,3 +140,42 @@ export function YourAsksLink({ skey }: { skey: string }) {
     </button>
   );
 }
+
+/** An item's question as `dunctl ask` gave it, for matching its call in the log. */
+function questionOf(it: QueueItem): string {
+  return (it.kind === "step" ? it.s.question || it.s.title : it.a.question || it.a.stepTitle || "").trim();
+}
+
+/**
+ * How each call that put something to the person ended, by its tool
+ * call's id: each notice of an answer goes to the oldest call with its
+ * question that has none yet (a proposal sent back and proposed again has
+ * the same question, and two outcomes). Read in the log's order.
+ */
+export function callOutcomes(items: Item[], tools: Record<string, ToolCall>): Map<string, string> {
+  const out = new Map<string, string>();
+  const waiting = new Map<string, string[]>();
+  for (const it of items) {
+    if (it.kind === "tool") {
+      const c = callToPerson(tools[it.id]);
+      if (c) waiting.set(c.question, [...(waiting.get(c.question) ?? []), it.id]);
+    } else if (it.kind === "user" && it.auto) {
+      const r = resolutionOf(it.text);
+      const ids = r && waiting.get(r.question.trim());
+      if (r && ids && ids.length) out.set(ids.shift()!, outcomeOf(r));
+    }
+  }
+  return out;
+}
+
+/** How each `dunctl ask` question in items ended, by question: what the person decided ("you chose \"Keep it\""), as its notice said it, else how it ended. */
+export function resolvedAsks(items: Item[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const it of items) {
+    if (it.kind !== "user" || !it.auto) continue;
+    const r = resolutionOf(it.text);
+    if (r) out.set(r.question.trim(), outcomeOf(r));
+  }
+  return out;
+}
+

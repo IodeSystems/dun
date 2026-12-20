@@ -89,11 +89,19 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss }: { a: PlanAsk
       </div>
     );
 
-  const opt = (key: string, label: React.ReactNode, detail?: string) => (
+  const opt = (key: string, label: React.ReactNode, detail?: string, brief?: { pros?: string; cons?: string; risks?: string }) => (
     <li key={key} role="option" aria-selected={choice === key}>
       <button type="button" className={"plOpt" + (choice === key ? " on" : "")} onClick={() => setChoice(choice === key ? undefined : key)} disabled={busy}>
         <span className="plOptLabel">{label}</span>
         {detail && <span className="plOptDetail">{detail}</span>}
+        {/* The briefing's pros, cons and risks of it, here and not in a list of their own above (the options were said twice). */}
+        {(["pros", "cons", "risks"] as const).map((k) =>
+          brief?.[k] ? (
+            <span key={k} className="plOptDetail">
+              <span className="plBriefK">{k}</span> {brief[k]}
+            </span>
+          ) : null,
+        )}
       </button>
     </li>
   );
@@ -107,6 +115,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss }: { a: PlanAsk
             {a.recommend === o.label && <span className="plRec"> (Recommended)</span>}
           </>,
           o.detail,
+          a.brief?.options.find((b) => b.label === o.label),
         ),
       )}
       {opt(OTHER, "Other…")}

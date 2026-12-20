@@ -77,7 +77,10 @@ export function ItemDiscussion({ host, s, parent, of, placeholder = "Ask about t
   if (child)
     return (
       <>
-        <p className="plQDisc">Discussing with sub-agent {n}</p>
+        {/* Plain words over the discussion: who it is is in its tip ("sub-agent" was a word Sam did not have, the first desk round). */}
+        <p className="plQDisc" title={`Answered by sub-agent ${n} of the session that asked, for this item alone. Nothing changes until you answer.`}>
+          Your questions about it
+        </p>
         <ChatPane skey={child} waiting="Opening the discussion…" />
       </>
     );
