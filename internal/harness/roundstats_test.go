@@ -365,6 +365,58 @@ func TestRoundStats_TurnOutcomeCommitCap(t *testing.T) {
 	}
 }
 
+// Rounds carry the turn they ran in, and the ledger readers total a
+// session, one of its runs (a turn) and a period from those lines.
+func TestStatsLedger_UsageBySessionRunAndPeriod(t *testing.T) {
+	dir := t.TempDir()
+	h := &Harness{cfg: Config{SessionFile: "/x/20261024-9.jsonl"}}
+	h.rounds.ledger = NewStatsLedger(dir)
+	m := spendmeter.NewMeter()
+	m.SetRoundHook(h.noteRound)
+	main := m.NoteAs(spendmeter.Source{Provider: "p", Model: "m", Role: spendmeter.RoleMain})
+
+	h.BeginTurnStats()
+	main(llm.Usage{PromptTokens: 100, CompletionTokens: 10, Cost: llm.Cost{Amount: 0.01, Currency: "USD", Reported: true}})
+	main(llm.Usage{PromptTokens: 200, CompletionTokens: 20, PromptTokensDetails: &llm.PromptTokensDetails{CachedTokens: 150}})
+	h.EndTurnStats()
+	h.BeginTurnStats()
+	main(llm.Usage{PromptTokens: 300, CompletionTokens: 30, Cost: llm.Cost{Amount: 0.03, Currency: "USD", Reported: true}})
+	h.EndTurnStats()
+	// A second session's round, costed in another currency.
+	l := NewStatsLedger(dir)
+	now := time.Now()
+	if err := l.Append(RoundStat{Time: now, Session: "other", Turn: 1, Prompt: 50, Completion: 5, Cost: 0.5, Currency: "EUR", Costed: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	s := l.SessionUsage("20261024-9")
+	if s.Rounds != 3 || s.Prompt != 600 || s.Cached != 150 || s.Completion != 60 || s.Costed != 2 || s.Cost != 0.04 || s.Currency != "USD" || s.Mixed {
+		t.Errorf("session: %+v", s)
+	}
+	run1 := l.RunUsage("20261024-9", 1)
+	if run1.Rounds != 2 || run1.Prompt != 300 || run1.Cost != 0.01 || run1.Costed != 1 {
+		t.Errorf("run 1: %+v", run1)
+	}
+	run2 := l.RunUsage("20261024-9", 2)
+	if run2.Rounds != 1 || run2.Prompt != 300 || run2.Completion != 30 || run2.Cost != 0.03 {
+		t.Errorf("run 2: %+v", run2)
+	}
+	if got := l.RunUsage("20261024-9", 3); got.Rounds != 0 || got.Prompt != 0 || got.Cost != 0 {
+		t.Errorf("no such run: %+v", got)
+	}
+	// The period covers every session, in [since, until).
+	p := l.PeriodUsage(now.Add(-time.Hour), now.Add(time.Hour))
+	if p.Rounds != 4 || p.Prompt != 650 || p.Cost != 0.04 || p.Costed != 3 || !p.Mixed || p.Currency != "USD" {
+		t.Errorf("period (first currency only, mixed flagged): %+v", p)
+	}
+	if got := l.PeriodUsage(now.Add(time.Hour), time.Time{}); got.Rounds != 0 {
+		t.Errorf("empty period: %+v", got)
+	}
+	if (*StatsLedger)(nil).SessionUsage("x").Rounds != 0 {
+		t.Error("nil ledger has no usage")
+	}
+}
+
 // The reaction message is capped at TurnOutcomeMessageCap.
 func TestRoundStats_TurnOutcomeMessageCap(t *testing.T) {
 	dir := t.TempDir()

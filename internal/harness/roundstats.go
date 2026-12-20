@@ -41,12 +41,16 @@ import (
 type RoundStat struct {
 	// Kind is empty on a round; a line with one is another record in the
 	// file (an event, a shrink, an outcome) and readers of rounds skip it.
-	Kind     string    `json:"kind,omitempty"`
-	Time     time.Time `json:"t"`
-	Session  string    `json:"session,omitempty"`
-	Role     string    `json:"role,omitempty"` // spendmeter.Source.Role: main, model, vision; a side call's kind (fold, commit, suggest, …) for a side call
-	Provider string    `json:"provider,omitempty"`
-	Model    string    `json:"model,omitempty"`
+	Kind    string    `json:"kind,omitempty"`
+	Time    time.Time `json:"t"`
+	Session string    `json:"session,omitempty"`
+	// Turn is the session's turn this round ran in, 1-based, counted by
+	// BeginTurnStats; 0 on lines written before a turn began and on old
+	// lines. A session's rounds group into runs by (Session, Turn).
+	Turn     int    `json:"turn,omitempty"`
+	Role     string `json:"role,omitempty"` // spendmeter.Source.Role: main, model, vision; a side call's kind (fold, commit, suggest, …) for a side call
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
 	// Served is the model the response body named (llm.Usage.Model), when it
 	// is not Model: an alias resolved, or a fallback.
 	Served string `json:"served,omitempty"`
@@ -275,6 +279,7 @@ type ShrinkEvent struct {
 type roundStats struct {
 	mu     sync.Mutex
 	turn   TurnStats
+	turnNo int // the current turn's number, 1-based; stamped on each round
 	begun  time.Time
 	agents int // the session's sub-agent count at the turn's start
 	speeds []float64
@@ -340,6 +345,7 @@ func (h *Harness) noteRound(src spendmeter.Source, u llm.Usage) {
 	}
 	rs := &h.rounds
 	rs.mu.Lock()
+	r.Turn = rs.turnNo
 	r.Repair, rs.nextRepair = rs.nextRepair, ""
 	rs.add(r)
 	l := rs.ledger
@@ -452,6 +458,7 @@ func (h *Harness) BeginTurnStats() {
 	n := h.agentCount()
 	rs := &h.rounds
 	rs.mu.Lock()
+	rs.turnNo++
 	rs.turn, rs.begun, rs.agents = TurnStats{}, time.Now(), n
 	rs.mu.Unlock()
 }
@@ -918,6 +925,122 @@ func (l *StatsLedger) each(since time.Time, fn func(RoundStat)) {
 			fn(r)
 		}
 	}
+}
+
+// UsageTotals is what a figure of the stats ledger cost: the rounds in it
+// and their tokens and cost, as the ledger reported them. Cost is the sum
+// in Currency only — the first currency a costed round reported — and
+// Mixed says costed rounds reported another currency too, whose cost is
+// not folded in. A figure with no costed round reports no cost at all:
+// no price is derived from the tokens.
+type UsageTotals struct {
+	Session    string    `json:"session,omitempty"`
+	Turn       int       `json:"turn,omitempty"`
+	Since      time.Time `json:"since,omitempty"`
+	Until      time.Time `json:"until,omitempty"`
+	Rounds     int       `json:"rounds"`
+	Prompt     int       `json:"prompt"`
+	Cached     int       `json:"cached"`
+	CacheWrite int       `json:"cache_write,omitempty"`
+	Completion int       `json:"completion"`
+	Cost       float64   `json:"cost,omitempty"`
+	Currency   string    `json:"currency,omitempty"`
+	Costed     int       `json:"costed,omitempty"` // rounds whose cost was reported
+	Mixed      bool      `json:"mixed,omitempty"`  // costed rounds in more than one currency
+}
+
+func addUsageTotals(t *UsageTotals, r RoundStat) {
+	t.Rounds++
+	t.Prompt += r.Prompt
+	t.Cached += r.Cached
+	t.CacheWrite += r.CacheWrite
+	t.Completion += r.Completion
+	if !r.Costed {
+		return
+	}
+	t.Costed++
+	switch {
+	case t.Currency == "":
+		t.Currency, t.Cost = r.Currency, r.Cost
+	case r.Currency == t.Currency:
+		t.Cost += r.Cost
+	default:
+		t.Mixed = true
+	}
+}
+
+// eachRound calls fn on every round in every month's file, in file order.
+// Unlike each, it is not limited to this and last month: a session, a run
+// and a period are read from the whole ledger.
+func (l *StatsLedger) eachRound(fn func(RoundStat)) {
+	if l == nil {
+		return
+	}
+	paths, _ := filepath.Glob(filepath.Join(l.dir, "rounds-*.jsonl"))
+	slices.Sort(paths)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			var r RoundStat
+			if line == "" || json.Unmarshal([]byte(line), &r) != nil || r.Kind != "" {
+				continue
+			}
+			fn(r)
+		}
+	}
+}
+
+// SessionUsage totals every round of session, every role, every turn.
+func (l *StatsLedger) SessionUsage(session string) UsageTotals {
+	var t UsageTotals
+	if l == nil || session == "" {
+		return t
+	}
+	t.Session = session
+	l.eachRound(func(r RoundStat) {
+		if r.Session == session {
+			addUsageTotals(&t, r)
+		}
+	})
+	return t
+}
+
+// RunUsage totals session's turn turn: one run, every role in it. Turn 0
+// and below name no run.
+func (l *StatsLedger) RunUsage(session string, turn int) UsageTotals {
+	var t UsageTotals
+	if l == nil || session == "" || turn < 1 {
+		return t
+	}
+	t.Session, t.Turn = session, turn
+	l.eachRound(func(r RoundStat) {
+		if r.Session == session && r.Turn == turn {
+			addUsageTotals(&t, r)
+		}
+	})
+	return t
+}
+
+// PeriodUsage totals every round in [since, until): until zero means no
+// end. A zero since names no period.
+func (l *StatsLedger) PeriodUsage(since, until time.Time) UsageTotals {
+	var t UsageTotals
+	if l == nil || since.IsZero() {
+		return t
+	}
+	t.Since, t.Until = since, until
+	l.eachRound(func(r RoundStat) {
+		if r.Time.Before(since) || (!until.IsZero() && !r.Time.Before(until)) {
+			return
+		}
+		addUsageTotals(&t, r)
+	})
+	return t
 }
 
 // ModelUsage is the session's stats ledger by model since t; nil without one.

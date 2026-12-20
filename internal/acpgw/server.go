@@ -98,6 +98,9 @@ type Server struct {
 	// TrustRoot is where the machine's unit files are read from ("" is
 	// /): tests point it at a fake root.
 	TrustRoot string
+	// UsageStatsDir is where /usage reads the stats ledger ("" is
+	// $DUN_HOME/stats); tests point it at a fixture ledger.
+	UsageStatsDir string
 
 	mu       sync.Mutex
 	hub      *fileHub       // the file API's (files.go)
@@ -203,6 +206,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/forward/", s.serveForward) // forward.go
 	s.hostRoute("/shares", s.serveShares)    // shares.go
 	s.hostRoute("/shares/", s.serveShares)   // shares.go
+	s.hostRoute("/usage", s.serveUsage)      // usage.go
 	s.hostRoute("/host", s.serveHostInfo)    // hostinfo.go
 	s.hostRoute("/host/", s.serveHostInfo)
 	s.hostRoute("/push/key", s.servePushKey)            // push.go
