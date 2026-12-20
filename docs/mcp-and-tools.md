@@ -540,19 +540,15 @@ anyone. Code: `internal/project/project.go`, `internal/mcpserver/config.go` (`se
   `XDG_CACHE_HOME=$DUN_HOME/cache` (internal/harness/polycache.go). The
   pruner still ignores a `.poly-lsp-mcp/` an old build left behind.
 
-## dun's own tools in /mcp (2026-10-28)
+## dun's own tools in /mcp
 
-/mcp lists dun's built-in tools as groups beside the servers — `dun:core`,
-`dun:files`, `dun:agents`, `dun:peers`, `dun:loops`, `dun:recap`,
-`dun:memory`, `dun:skills`, `dun:mount` — each switched on, off or unset per
-scope like a server (`/mcp off dun:peers --project`), and each of its tools
-alone from `t` (`/mcp toggle dun:files file_write off`). The nearest scope
-decides: a tool's own switch, then its group's; unset everywhere, on.
-`dun:core` (exec, ask_user) is shown but cannot be
-switched off. A tool switched off leaves the definitions and is refused if
-called. Stored in `builtins.json` at each scope (internal/harness/builtins.go). A switch
-changes the listed tools, the prompt's prefix: the server re-reads the
-conversation once.
+/mcp lists dun's built-in tools beside the servers as a single always-on
+group, `dun:core`, holding bash, read and write (signal_state falls into it
+by the ungrouped-tool fallback). The row shows its tool count and cost, and
+`t` lists its tools; turning the group or any of its tools off or unset, at
+any scope, is refused as always-on. There are no other `dun:*` groups and no
+`builtins.json`: the row is display only, since bash, read and write are
+declared unconditionally (internal/harness/builtins.go).
 
 ## /lsp: the language servers (2026-10-29)
 

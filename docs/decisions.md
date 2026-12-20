@@ -9644,9 +9644,11 @@ Kept, not a shim or still read:
   `lean`/legacy profile spellings: the one-profile branch's.
 - "plan item N" comments: they cite measurements, and CLAUDE.md maps them
   to `git show cb0e5bd:plan/plan.md`.
-- The built-in tool groups in `/mcp` (`harness/builtins.go`) name the
+- The built-in tool groups in `/mcp` (`harness/builtins.go`) named the
   legacy profile's tools (exec, file_*, agent, loop_ctl): dead in the
-  default profile, but a feature's removal, not a shim's; an aw4 issue.
+  default profile. Removed: only `dun:core` (bash, read, write, always on)
+  remains, with no `builtins.json` switch; the other `dun:*` ids are
+  unknown servers.
 
 ## A sub-agent is a hosted session (Carl 2026-12-17)
 
