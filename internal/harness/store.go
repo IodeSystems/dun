@@ -680,11 +680,13 @@ func (s *sessionStore) docsEntries() []string {
 // "<id>.cleared.<time>.jsonl" (USER 2026-11-04) — a sidecar, so it is not
 // listed as a session and goes with the session when that is removed. Blobs
 // are content-addressed and never collected, so its refs stay readable.
-func (s *sessionStore) Reset() {
+func (s *sessionStore) Reset() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	cleared := ""
 	if s.path != "" && len(s.entries) > 0 {
-		_ = os.Rename(s.path, clearedPath(s.path, time.Now()))
+		cleared = clearedPath(s.path, time.Now())
+		_ = os.Rename(s.path, cleared)
 	}
 	if p := s.editsPath(); p != "" {
 		_ = os.Remove(p) // its calls went with the transcript (fileedits.go)
@@ -692,6 +694,7 @@ func (s *sessionStore) Reset() {
 	s.entries = nil
 	s.unclaimed = 0
 	s.flushLocked()
+	return cleared
 }
 
 // clearedPath is where Reset keeps the transcript it clears: "<id>.jsonl" →

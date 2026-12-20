@@ -83,6 +83,7 @@ type subAgent struct {
 	effective, effortWhy string
 	parent               *Harness
 	iso                  isolation // where it works, when not in its parent's tree (subisolation.go)
+	conv                 string    // the conversation that spawned it; its report goes there, not to a successor (clearwork.go)
 	callID               string    // the parent's agent call that spawned it, "" for one from before (agentRecord); under mu
 	// step is the plan step it works (agents.go), "" for none;
 	// reply its last run's whole final message (the step's report). Under mu.
@@ -1024,7 +1025,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		budget = run.step.budget
 	}
 	discuss, _ := ctx.Value(discussKey{}).(string)
-	sa := &subAgent{budget: budget, step: stepOf(run), discuss: discuss, noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
+	sa := &subAgent{budget: budget, step: stepOf(run), discuss: discuss, noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, conv: h.ConversationID(), hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
 
 	// Start on a background context: a child outlives the TURN that spawned it
 	// (that is the whole point of an async spawn), so tying it to the caller's

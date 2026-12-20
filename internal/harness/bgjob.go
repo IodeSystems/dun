@@ -766,13 +766,39 @@ func (h *Harness) notifyEnded(text string) { h.notifyEndedOf(0, text) }
 func (h *Harness) notifyChildEnded(num int, text string) { h.notifyEndedOf(num, text) }
 
 func (h *Harness) notifyEndedOf(child int, text string) {
+	if child != 0 {
+		if sa := h.agentByID(child); sa != nil {
+			sa.mu.Lock()
+			conv := sa.conv
+			sa.mu.Unlock()
+			if conv != "" && conv != h.ConversationID() {
+				// The conversation that spawned this child was cleared:
+				// its report goes to that conversation, not to the
+				// successor now in the session (clearwork.go). The
+				// human still sees it end; no turn wakes for it here.
+				if cb := h.store.notifyCallback(); cb != nil {
+					cb(text)
+				}
+				h.holdChildReport(conv, child, text)
+				return
+			}
+		}
+	}
 	quiet := h.stopQuiet.Load() > 0 // Stop all's own ends start no turn (stopall.go)
 	kind := queuedNotification
 	if quiet {
 		kind = queuedAside
 	}
+	q := queued{kind: kind, text: text, child: child}
+	if child != 0 {
+		if sa := h.agentByID(child); sa != nil {
+			sa.mu.Lock()
+			q.conv = sa.conv
+			sa.mu.Unlock()
+		}
+	}
 	h.noteMu.Lock()
-	h.queue = append(h.queue, queued{kind: kind, text: text, child: child})
+	h.queue = append(h.queue, q)
 	h.noteMu.Unlock()
 	if cb := h.store.notifyCallback(); cb != nil {
 		cb(text)

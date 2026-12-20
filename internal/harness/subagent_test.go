@@ -2,11 +2,14 @@ package harness
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/testwait"
 )
 
@@ -115,6 +118,99 @@ func TestSubAgent_HeartbeatRemindsAboutAnIdleChild(t *testing.T) {
 	})
 	if !strings.Contains(seen, "dunctl agent stop --child 4") || !strings.Contains(seen, "dunctl agent tell --child 4") {
 		t.Errorf("a reminder about an idle child must say how to tell and stop it by --child: %q", seen)
+	}
+}
+
+// clearGateRunner answers the parent's first turn at once, then blocks
+// the child's first call on gate before answering with marker.
+type clearGateRunner struct {
+	mu      sync.Mutex
+	n       int
+	started chan struct{}
+	gate    chan struct{}
+	once    sync.Once
+}
+
+func (r *clearGateRunner) ChatStream(_ context.Context, _ []llm.Message, _ []llm.ToolDef, _ *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	r.mu.Lock()
+	r.n++
+	n := r.n
+	r.mu.Unlock()
+	out := make(chan llm.StreamChunk, 2)
+	if n == 1 {
+		out <- llm.StreamChunk{Content: "parent ok"}
+		out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{}}
+		close(out)
+		return out, nil
+	}
+	r.once.Do(func() { close(r.started) })
+	<-r.gate
+	out <- llm.StreamChunk{Content: "CHILD-ANSWER-MARKER"}
+	out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{}}
+	close(out)
+	return out, nil
+}
+
+// A sub-agent spawned in a conversation that is then cleared reports to
+// that conversation, not to its successor: the report is held under
+// s.c1 (and appended to s.c1's cleared transcript), s.c2 holds none of
+// it, and nothing is queued for the successor to read.
+func TestClearedConversationsSubAgentReportsToItsOwnConversation(t *testing.T) {
+	testHome(t)
+	ws := t.TempDir()
+	run := &clearGateRunner{started: make(chan struct{}), gate: make(chan struct{})}
+	h, err := Start(context.Background(), Config{Workspace: ws, Client: run, SessionFile: filepath.Join(ws, "s.jsonl")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if got := h.ConversationID(); got != "s.c1" {
+		t.Fatalf("before the clear, ConversationID() = %q, want s.c1", got)
+	}
+	if _, err := h.Ask(context.Background(), "the old task"); err != nil {
+		t.Fatal(err)
+	}
+	sa, err := h.spawnAgent(context.Background(), "do the child work", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-run.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the child never called the model")
+	}
+	if got := h.Reset(); got != "s.c2" {
+		t.Fatalf("Reset() = %q, want s.c2", got)
+	}
+	close(run.gate)
+	waitIdle(t, sa)
+
+	held := h.ReportsForConversation("s.c1")
+	if len(held) != 1 || !strings.Contains(held[0], "CHILD-ANSWER-MARKER") || !strings.Contains(held[0], "agent #1") {
+		t.Fatalf("the spawning conversation holds %+v, want one report with its answer", held)
+	}
+	if got := h.ReportsForConversation("s.c2"); len(got) != 0 {
+		t.Errorf("the successor holds reports: %+v", got)
+	}
+	if h.Pending() != 0 {
+		t.Errorf("Pending() = %d after the diverted report, want 0 queued for the successor", h.Pending())
+	}
+	for _, it := range h.History() {
+		if strings.Contains(it.Content, "CHILD-ANSWER-MARKER") {
+			t.Errorf("the successor's history carries the report: %+v", it)
+		}
+	}
+	// The cleared transcript itself carries the report, under s.c1's file.
+	entries, err := filepath.Glob(filepath.Join(ws, "s.cleared.*.jsonl"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("cleared transcripts = %v, err %v", entries, err)
+	}
+	b, err := os.ReadFile(entries[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "CHILD-ANSWER-MARKER") {
+		t.Errorf("the cleared transcript does not carry the report:\n%s", b)
 	}
 }
 

@@ -66,6 +66,11 @@ type queued struct {
 	// child is the sub-agent whose run's end this notice reports (0: not
 	// one): agents.notice_chars bounds them per turn (foldChildNotices).
 	child int
+	// conv is the conversation that spawned child ("" for other news):
+	// a report queued before a /clear still belongs to that conversation
+	// when the drain after the clear would otherwise lift it into the
+	// successor (drain diverts it, clearwork.go).
+	conv string
 }
 
 // queuedPolicy is everything the drains need to know about a kind.
@@ -304,10 +309,14 @@ func (h *Harness) liftQueued(result string) string {
 // rest for a later delivery. One partition under one lock, so an item is never
 // taken by two drains nor missed by both.
 func (h *Harness) drain(pred func(queued) bool) []queued {
+	current := h.ConversationID()
 	h.noteMu.Lock()
-	defer h.noteMu.Unlock()
-	var taken, keep []queued
+	var taken, keep, stale []queued
 	for _, q := range h.queue {
+		if q.child != 0 && q.conv != "" && q.conv != current {
+			stale = append(stale, q)
+			continue
+		}
 		if pred(q) {
 			taken = append(taken, q)
 		} else {
@@ -315,6 +324,10 @@ func (h *Harness) drain(pred func(queued) bool) []queued {
 		}
 	}
 	h.queue = keep
+	h.noteMu.Unlock()
+	for _, q := range stale {
+		h.holdChildReport(q.conv, q.child, q.text)
+	}
 	return taken
 }
 

@@ -598,6 +598,14 @@ type Harness struct {
 	gate       TurnGate      // how a message enters while a turn runs (turngate.go)
 	noteMu     sync.Mutex
 	queue      []queued // messages not yet delivered to the model
+	// heldReports are sub-agent reports whose spawning conversation was
+	// cleared before they settled, held under that conversation's id
+	// (clearwork.go): never queued into a successor. Guarded by noteMu.
+	heldReports map[string][]string
+	// clearedFiles maps a cleared conversation's id to the transcript
+	// file Reset moved aside, so a held report can be appended there
+	// too. Guarded by noteMu.
+	clearedFiles map[string]string
 	// childNoticeUsed is the chars of sub-agent report notices this turn
 	// delivered (foldChildNotices, agents.notice_chars). Under noteMu.
 	childNoticeUsed int
@@ -1558,7 +1566,15 @@ func (h *Harness) managerFor() (*mcpmgr.Manager, bool) {
 func (h *Harness) Reset() string {
 	h.settleCancel() // a settle owed to the cleared conversation must not fire on the new one
 	h.untilClearReset()
-	h.store.Reset()
+	old := h.ConversationID()
+	if cleared := h.store.Reset(); cleared != "" && old != "" {
+		h.noteMu.Lock()
+		if h.clearedFiles == nil {
+			h.clearedFiles = map[string]string{}
+		}
+		h.clearedFiles[old] = cleared
+		h.noteMu.Unlock()
+	}
 	h.clearAsk() // the ask belonged to the conversation just cleared
 	return h.bumpConversation()
 }
