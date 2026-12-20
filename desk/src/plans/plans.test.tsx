@@ -21,6 +21,7 @@ import { PlansWin } from "./PlansWin";
 import { ArtifactWin } from "../artifact/ArtifactWin";
 import { quoteBlock } from "./AskFullView";
 import { lineDiff, setDiff } from "../artifact/diff";
+import { resetOpenedForTest } from "./ProposalDoc";
 import { answerBody, asksFrom, kindOf, filePath, markOf, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, type PlanStep } from "./plans";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -201,6 +202,7 @@ beforeEach(() => {
   resetFolds();
   setFavoritesForTest([]);
   resetPlansForTest();
+  resetOpenedForTest();
   resetChatAsksForTest();
   desk();
   host = document.createElement("div");
@@ -681,6 +683,17 @@ describe("the proposals in Waiting on you", () => {
     expect(c.querySelectorAll(".obWhy")).toHaveLength(1);
     expect([...c.querySelectorAll(".plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
     expect(c.querySelector(".plActs button.primary")!.textContent).toBe("Approve");
+    // Opened by the person, its revision (the same file, the next proposal of the session) opens as left.
+    act(() => {
+      d.open = true;
+      d.dispatchEvent(new Event("toggle"));
+    });
+    setPlansForTest("hz", { plans: [planRow], asks: [item("o2", "2026-12-16T10:05:00Z", [{ label: "reply", name: "reply", text: "Friday, quietly." }])] });
+    act(() => root.render(<PlansWin view="proposals" />));
+    openRows();
+    const d2 = host.querySelector<HTMLDetailsElement>(".plAsk .obArt details")!;
+    expect(d2.querySelector(".obText")!.textContent).toBe("Friday, quietly.");
+    expect(d2.open).toBe(true);
   });
 
   it("a session review's: its items ticked, Approve sends the ones still ticked by number; Discuss opens it in Waiting on you, where its discussion is", async () => {
