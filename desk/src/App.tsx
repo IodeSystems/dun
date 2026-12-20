@@ -50,6 +50,7 @@ import { HostDetailDialog } from "./relay/hoststatus";
 import { ArtifactWin } from "./artifact/ArtifactWin";
 import { PlansWin } from "./plans/PlansWin";
 import { OverviewWin } from "./overview/OverviewWin";
+import { UsageWin } from "./usage/UsageWin";
 import { ChildTile } from "./agents/ChildTile";
 import { ToolWin } from "./tools/ToolWin";
 
@@ -390,6 +391,8 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
           <PlansWin view={win.view} />
         ) : win.kind === "overview" ? (
           <OverviewWin />
+        ) : win.kind === "usage" ? (
+          <UsageWin key={win.id} host={win.host} />
         ) : win.kind === "agent" ? (
           <ChildTile key={win.id} win={win} />
         ) : win.kind === "tool" ? (

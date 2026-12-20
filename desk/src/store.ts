@@ -38,6 +38,7 @@ export type Win =
   | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, the Proposals, or one plan (one window per desk)
   | { id: string; kind: "artifact"; host: string; ask: string; n: number; name: string } // artifact/ArtifactWin.tsx: an ask's artifact on its own, beside the discussion (n: the proposal's artifact, -1 the ask's document)
   | { id: string; kind: "overview" } // overview/OverviewWin.tsx: the responsibility-first view — what the person owns, across every plan and host
+  | { id: string; kind: "usage"; host: string } // usage/UsageWin.tsx: a session's, a run's or a period's tokens and cost, from the host's /usage route (one per host)
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
   | { id: string; kind: "tool"; host: string; agent: string; sessionId: string; cwd: string; call: string; job?: { id: number; owner: string } } // tools/ToolWin.tsx: one tool call of a session, whole; or one of its background jobs (job: its id and owner, call "job:<owner>:<id>"; tools/JobView.tsx)
@@ -1515,6 +1516,22 @@ export const PLANS_WIN = "plans";
 
 /** The Overview window's id: one per desk (overview/OverviewWin.tsx). */
 export const OVERVIEW_WIN = "overview";
+
+/** The Usage & Cost window's id for a host: one per host (usage/UsageWin.tsx). */
+export const usageWinId = (host: string) => "usage:" + host;
+
+/** Opens the Usage & Cost window for host (the desk's own host, else the first host, when none is named), or shows it if open. */
+export function openUsage(host?: string, how: wm.How = "new") {
+  const h = host ?? state.hosts.find((x) => x.self)?.name ?? state.hosts[0]?.name;
+  if (!h) return;
+  const id = usageWinId(h);
+  if (state.wins[id] && wm.leafOf(state.layout, id)) {
+    layout((l) => wm.activate(l, id));
+    return;
+  }
+  const w: Win = { id, kind: "usage", host: h };
+  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+}
 
 /** Opens the Overview window (overview/OverviewWin.tsx), or turns the open one to it. */
 export function openOverview(how: wm.How = "new") {
