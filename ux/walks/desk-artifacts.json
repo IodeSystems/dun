@@ -1,0 +1,194 @@
+{
+  "name": "desk-artifacts",
+  "kind": "desk",
+  "scenario": "desk-artifacts",
+  "role": "the owner of a small project, at the desk in your browser; you have used it before",
+  "goal": "When the assistant keeps a page for me, I want to find it, read it, and ask about it.",
+  "sizes": [
+    "390x844",
+    "1440x900"
+  ],
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where to start work on my project.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk in the browser, as I do every day"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips that opened over the side bar (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "choosing-the-folder",
+      "promise": "I can start a session in my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": "greet",
+          "say": "picked my project's folder, greet"
+        }
+      ]
+    },
+    {
+      "id": "a-session-in-greet",
+      "promise": "The session starts in my project and waits for what I want.",
+      "actions": [
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-for-the-page",
+      "promise": "When I ask for the page, the assistant makes it and says where it is.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Keep a page of what goes out on Friday"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "Open it from the plan",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "finding-it",
+      "promise": "I can find the page from the plan, without remembering a file name.",
+      "actions": [
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone",
+          "say": "opened the menu"
+        },
+        {
+          "wait_for": {
+            "name": "greet",
+            "in": "Tasks"
+          },
+          "timeout_ms": 45000
+        },
+        {
+          "click": {
+            "name": "greet",
+            "in": "Tasks"
+          },
+          "say": "opened greet's plan under Tasks"
+        },
+        {
+          "wait_for": "whats-going-out.md",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-page",
+      "promise": "Opening the page shows me what goes out on Friday.",
+      "actions": [
+        {
+          "click": {
+            "name": "whats-going-out.md"
+          },
+          "say": "opened the page"
+        },
+        {
+          "wait_for": "say hello to the team",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-about-it",
+      "promise": "I can ask about the page and get an answer about it.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Discuss"
+          },
+          "say": "asked to discuss the page"
+        },
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Is the README change in it?"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "the README has not changed",
+          "timeout_ms": 60000
+        }
+      ]
+    }
+  ]
+}

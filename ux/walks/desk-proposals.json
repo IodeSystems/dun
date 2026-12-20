@@ -1,0 +1,252 @@
+{
+  "name": "desk-proposals",
+  "kind": "desk",
+  "scenario": "desk-proposals",
+  "role": "the owner of a small project, at the desk in your browser; you have used it before",
+  "goal": "When the assistant wants to save something in my name, I want to read it, ask about it, send it back with what to change, and approve the version I want.",
+  "sizes": [
+    "390x844",
+    "1440x900"
+  ],
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where to start work on my project.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk in the browser, as I do every day"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips that opened over the side bar (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "choosing-the-folder",
+      "promise": "I can start a session in my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": "greet",
+          "say": "picked my project's folder, greet"
+        }
+      ]
+    },
+    {
+      "id": "a-session-in-greet",
+      "promise": "The session starts in my project and waits for what I want.",
+      "actions": [
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-assistant-proposes",
+      "promise": "When I ask for the note, the assistant shows it to me before anything is saved.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Write the release note for Friday"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "nothing is saved until you approve it",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "waiting-on-me",
+      "promise": "I can find the note waiting for me without remembering where it was made.",
+      "actions": [
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone",
+          "say": "opened the menu"
+        },
+        {
+          "wait_for": {
+            "name": "greet proposes",
+            "in": "Waiting on you"
+          },
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "the-proposal",
+      "promise": "Opening it shows me the note, what it is for, and how to approve it or send it back.",
+      "actions": [
+        {
+          "click": {
+            "name": "greet proposes",
+            "in": "Waiting on you"
+          },
+          "say": "opened the note under Waiting on you"
+        },
+        {
+          "wait_for": "release-note.md"
+        },
+        {
+          "click": {
+            "name": "release-note.md",
+            "role": "DisclosureTriangle"
+          },
+          "say": "opened the note's text"
+        }
+      ]
+    },
+    {
+      "id": "asking-about-it",
+      "promise": "I can ask about the note before I decide, and get a reply about this note alone.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask about this item"
+          }
+        },
+        {
+          "type": "Does it say anything about the greeting?"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Discuss"
+          }
+        },
+        {
+          "wait_for": "It does not say the release is a quiet one",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "sending-it-back",
+      "promise": "I can send the note back and say what to change.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Reject",
+            "exact": true
+          }
+        },
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Why"
+          }
+        },
+        {
+          "type": "Say it is a quiet release: nothing changes for the team"
+        }
+      ]
+    },
+    {
+      "id": "the-changed-note",
+      "promise": "Sending it back brings me the changed note to look at.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Reject",
+            "exact": true
+          },
+          "say": "sent it back with my words"
+        },
+        {
+          "wait_for": "now saying this is a quiet release",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "approved",
+      "promise": "Approving the changed note clears it, and nothing else waits on me.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Approve",
+            "exact": true
+          }
+        },
+        {
+          "wait_for": "All dun!",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-work-goes-on",
+      "promise": "In the session, I can see the assistant saved the note I approved.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "dun.managed @ laptop · done",
+            "nth": 0
+          },
+          "if": "phone",
+          "say": "tapped the greet session in the list"
+        },
+        {
+          "wait_for": "Saved release-note.md",
+          "timeout_ms": 60000
+        }
+      ]
+    }
+  ]
+}

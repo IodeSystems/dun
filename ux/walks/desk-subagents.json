@@ -1,0 +1,163 @@
+{
+  "name": "desk-subagents",
+  "kind": "desk",
+  "scenario": "desk-subagents",
+  "role": "the owner of a small project, at the desk in your browser; you have used it before",
+  "goal": "When the assistant hands work to a helper, I want to see the helper working, look at what it does, get back to the assistant, and see what it found.",
+  "sizes": [
+    "390x844",
+    "1440x900"
+  ],
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where to start work on my project.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk in the browser, as I do every day"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips that opened over the side bar (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "choosing-the-folder",
+      "promise": "I can start a session in my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": "greet",
+          "say": "picked my project's folder, greet"
+        }
+      ]
+    },
+    {
+      "id": "a-session-in-greet",
+      "promise": "The session starts in my project and waits for what I want.",
+      "actions": [
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "handing-it-off",
+      "promise": "When I ask for the check, the assistant says a helper is doing it.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Have someone check the README and go.mod while I look at the code"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "A sub-agent is checking",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "seeing-it-work",
+      "promise": "I can see the helper is working, without asking.",
+      "actions": [
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone",
+          "say": "opened the menu"
+        },
+        {
+          "wait_for": {
+            "name": "Check the README and go.mod",
+            "in": "Background"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-helper",
+      "promise": "I can open the helper and see what it is doing and for whom.",
+      "actions": [
+        {
+          "click": {
+            "name": "Check the README and go.mod",
+            "in": "Background"
+          },
+          "say": "opened the helper under Background"
+        },
+        {
+          "wait_for": "sub-agent of",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "back-to-the-assistant",
+      "promise": "I can get back to the assistant from the helper, and see what the helper found.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "greet",
+            "exact": true
+          },
+          "say": "went back to greet"
+        },
+        {
+          "wait_for": "nothing to fix before Friday",
+          "timeout_ms": 90000
+        }
+      ]
+    }
+  ]
+}
