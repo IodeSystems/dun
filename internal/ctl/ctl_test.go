@@ -545,3 +545,43 @@ func TestParse_GroupDefault(t *testing.T) {
 		t.Errorf("plan --id: %v", err)
 	}
 }
+
+func TestParseRenamePositionalAndTitleFlag(t *testing.T) {
+	for _, args := range [][]string{
+		{"rename", "Fix login"},
+		{"rename", "--title", "Fix login"},
+		{"rename", "--title=Fix login"},
+	} {
+		v, p, _, _, err := Parse(args)
+		if err != nil || v.Method != "session.rename" || p["title"] != "Fix login" {
+			t.Errorf("%q: method %s params %v err %v", args, v.Method, p, err)
+		}
+	}
+}
+
+func TestRunRenameMissingOrEmptyTitleIsOneLine(t *testing.T) {
+	none := func(string) string { return "" }
+	for _, args := range [][]string{
+		{"rename"},
+		{"rename", ""},
+		{"rename", "   "},
+		{"rename", "--title", ""},
+		{"rename", "--title", "  "},
+		{"rename", "--title="},
+	} {
+		var out, errb bytes.Buffer
+		if code := Run(args, none, nil, false, &out, &errb); code != 2 {
+			t.Errorf("%q: exit %d, want 2 (stderr %q)", args, code, errb.String())
+			continue
+		}
+		if lines := strings.Count(strings.TrimRight(errb.String(), "\n"), "\n") + 1; lines != 1 {
+			t.Errorf("%q: stderr %d lines, want 1: %q", args, lines, errb.String())
+		}
+		if !strings.Contains(errb.String(), `dunctl rename "<title>"`) {
+			t.Errorf("%q: stderr %q does not name the form", args, errb.String())
+		}
+		if strings.Contains(errb.String(), "dunctl: this dun session") || strings.Contains(errb.String(), "dunctl sessions") {
+			t.Errorf("%q: stderr dumps the full help: %q", args, errb.String())
+		}
+	}
+}

@@ -101,6 +101,10 @@ type Verb struct {
 	FlagAliases map[string]string
 	// Example is one complete command, shown with a missing-param error.
 	Example string
+	// OneLineMissing reports a missing or blank required positional as
+	// one line naming the usage, instead of usage plus example: the
+	// form itself is the fix (rename).
+	OneLineMissing bool
 	// Stdin is the param stdin fills when it is not a terminal ("" none).
 	Stdin     string
 	StdinShow string
@@ -321,6 +325,10 @@ var Verbs = []Verb{
 	{Group: "session", Name: "show", Default: true, Method: "session.show", Help: "This session: id, name, workspace, profile, model, state, task; a sub-agent's parent and step; background jobs. Also: dunctl session."},
 	{Group: "session", Name: "parent", Method: "session.parent", Help: "A sub-agent's parent: the session that started it, its task and state, and the plan step this sub-agent works."},
 	{Name: "sessions", Method: "sessions", Help: "The user's other live root sessions under dund (not sub-agents): name, id, idle or busy, last activity, workspace, task. Read only."},
+	{Name: "rename", Method: "session.rename", Help: "Rename this session to the given title (a positional argument, or --title).",
+		Params: Schema{
+			{Name: "title", Type: "string", Desc: "the session's new title", Required: true, Pos: true, Show: `"<title>"`},
+		}, OneLineMissing: true},
 	{Name: "search", Method: "search", Help: "Search this project's code and docs, the saved notes and this session's folded history: ranked hits, each its file:lines, symbol, score and up to 3 snippet lines. read <path> takes the rest. " +
 		"With dund down, code, docs and history say so (use grep); notes still answer.",
 		Params: Schema{
@@ -621,6 +629,9 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 		}
 		if !hasVal {
 			if i+1 >= len(rest) {
+				if v.OneLineMissing {
+					return v, nil, "", "", fmt.Errorf("%s: --%s needs a value: %s", v.full(), name, v.Usage())
+				}
 				return v, nil, "", "", fmt.Errorf("%s: --%s needs a value\n%s", v.full(), name, v.Usage())
 			}
 			i++
@@ -693,9 +704,19 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 			params[p.Name] = pos[pi]
 			pi++
 		} else if p.Required {
-			return v, nil, "", "", fmt.Errorf("%s: missing %s\n%s%s", v.full(), p.Show, v.Usage(), v.exampleLine())
+			return v, nil, "", "", v.missingPosErr(p)
 		}
 		n++
+	}
+	// A required positional given as "" or blanks is missing too.
+	if v.OneLineMissing {
+		for _, p := range v.Params {
+			if p.Pos && p.Required {
+				if s, ok := params[p.Name].(string); ok && strings.TrimSpace(s) == "" {
+					return v, nil, "", "", v.missingPosErr(p)
+				}
+			}
+		}
 	}
 	if len(pos) > n {
 		return v, nil, "", "", fmt.Errorf("%s: too many arguments (quote a title or a message)\n%s", v.full(), v.Usage())
@@ -706,6 +727,15 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 		}
 	}
 	return v, params, session, "", nil
+}
+
+// missingPosErr is a required positional's missing error: one line
+// naming the usage for OneLineMissing verbs, else usage plus example.
+func (v Verb) missingPosErr(p Param) error {
+	if v.OneLineMissing {
+		return fmt.Errorf("%s: missing %s: %s", v.full(), p.Show, v.Usage())
+	}
+	return fmt.Errorf("%s: missing %s\n%s%s", v.full(), p.Show, v.Usage(), v.exampleLine())
 }
 
 // exampleLine is the verb's example as an error's last line ("" none).
