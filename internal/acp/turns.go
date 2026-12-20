@@ -462,6 +462,7 @@ func (s *session) onTurn() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.streamed, s.gap = false, false
+	s.turnN++  // its text is a message of its own (agentText)
 	s.stateN++ // not idle: a settle check from before is off
 	for _, p := range s.prompts {
 		p.gap = false
@@ -616,7 +617,7 @@ func (s *session) sayWaiting() {
 	s.waitingSaid = note
 	s.mu.Unlock()
 	if say {
-		s.text("\n\n" + note)
+		s.update(s.agentText("\n\n"+note, true))
 	}
 }
 

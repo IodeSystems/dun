@@ -223,6 +223,16 @@ func (a *Agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.
 	return sdk.LoadSessionResponse{ConfigOptions: s.liveConfig(), Modes: s.modeList()}, nil
 }
 
+// waitsForEngine: session id's open waits, bounded, for its engine to hold
+// its instructions and send its config (holdRules, awaitConfig). A
+// sub-agent's session ("<parent>.<n>") does not: its parent's engine
+// hosts it and takes no controls (cmd/dun childhost.go), so it would only
+// run out the bounds.
+func waitsForEngine(id string) bool {
+	_, _, child := harness.ParseChildID(id)
+	return !child
+}
+
 // readyWait bounds the wait for a session's first snapshot.
 const readyWait = time.Minute
 
@@ -434,14 +444,23 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 		// is the editor's: its first prompt follows the response at once,
 		// and the engine takes the text on a goroutine of its own, so
 		// without the wait the first turn could run without it.
-		if sysText != "" {
-			clk.Begin("instructions")
-			s.holdRules(ctx, sysText)
+		//
+		// A sub-agent's session ("<parent>.<n>", hosted by its parent's
+		// engine) waits for neither: its engine takes messages, interrupts
+		// and answers alone (cmd/dun childhost.go), so it answers rules-text
+		// and models with an error, and the wait ran out its bound before
+		// the window showed a thing (desk-subagents' first round: a running
+		// helper opened empty). Its rules are its parent's and its brief.
+		if waitsForEngine(id) {
+			if sysText != "" {
+				clk.Begin("instructions")
+				s.holdRules(ctx, sysText)
+				clk.End()
+			}
+			clk.Begin("config")
+			s.awaitConfig(ctx)
 			clk.End()
 		}
-		clk.Begin("config")
-		s.awaitConfig(ctx)
-		clk.End()
 		s.mu.Lock()
 		s.openTiming = clk.Timing()
 		s.mu.Unlock()

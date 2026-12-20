@@ -6375,9 +6375,13 @@ loops are the gateway's".
   - It also counts as the latest title, sent again after a load. An
     agent's own later title still replaces it.
 - **The nudge.** A new session's first turn may end with no title. Then
-  the gateway sends it one prompt: "[From dun-acp, not the person] Name
+  the gateway sends it one prompt: "[dun-acp] Not from the person: name
   this session for the task at hand: call dun_rename with a title of 3
-  words or fewer (shorter is better). Reply with nothing else."
+  words or fewer (shorter is better). Reply with nothing else." Its tag
+  is one dun reads as a message in the person's place (harness
+  `autoTag`), so the nudge's turn is not the person's: it archives no
+  finished steps and sets no goal (before, "[From dun-acp, …" read as
+  the person's, and a plan's done steps went from view mid-plan).
   - Its block carries `_meta["dunacp/nudge"] = {kind: "rename"}`. The desk
     shows it as a muted note line, "Asked the agent to name this session",
     not as the person's message.

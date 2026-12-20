@@ -2,11 +2,13 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +50,8 @@ type session struct {
 	prompts  []*prompt
 	cancel   bool            // a session/cancel waits for the turn's end
 	streamed bool            // the reply's text came as tokens
+	turnN    uint64          // turns started, for the turn's messageId (agentText)
+	msgBase  string          // this bridge's messageId prefix for the session (agentText)
 	commands map[string]bool // dun's command names, for slash prompts
 	cmdsIn   chan struct{}   // closed on the engine's first command list (awaitCommands)
 	cmdsOnce sync.Once
@@ -263,7 +267,38 @@ func (s *session) resendPlan() {
 	}
 }
 
-func (s *session) text(t string) { s.update(sdk.UpdateAgentMessageText(t)) }
+func (s *session) text(t string) { s.update(s.agentText(t, false)) }
+
+// agentText is t as an agent_message_chunk of the turn's message: each
+// turn's text is a message of its own (messageId, "a change in messageId
+// indicates a new message has started"), so two turns with no prompt
+// between them, such as two that dund's notices woke, are not read as one
+// message run together ("…release.Noted: …", Carl's first desk round,
+// 2026-12-19). note: the turn's end's account of what waits
+// (sayWaiting), a message of its own, marked turnNoteMeta.
+func (s *session) agentText(t string, note bool) sdk.SessionUpdate {
+	s.mu.Lock()
+	if s.msgBase == "" {
+		s.msgBase = s.id + "." + strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	id := sdk.MessageId(s.msgBase + "." + strconv.FormatUint(s.turnN, 10))
+	if note {
+		id += ".end"
+	}
+	s.mu.Unlock()
+	u := sdk.UpdateAgentMessageText(t)
+	u.AgentMessageChunk.MessageId = &id
+	if note && u.AgentMessageChunk.Content.Text != nil {
+		u.AgentMessageChunk.Content.Text.Meta = sdk.Meta{turnNoteMeta: json.RawMessage("true")}
+	}
+	return u
+}
+
+// turnNoteMeta marks the text block of a turn's end's account of what
+// waits on the person and what is left open (turnEndNote): an editor with
+// its own view of those (the desk: its asks' lines, Waiting on you, the
+// plan) leaves it out; any other shows it as text.
+const turnNoteMeta = "dun/turnNote"
 
 // noteReset tells a client that knows it (dun-acp's desk) that /clear
 // started a new conversation: it folds what came before.

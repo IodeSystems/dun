@@ -409,7 +409,7 @@ func setParent(h, parent *Harness) {
 // The user's message starts the archive; a notification turn and a child's
 // do not.
 func TestPlan_AutoArchiveWiring(t *testing.T) {
-	r := &scriptRunner{rounds: []roundFn{textRound("ok"), textRound("ok")}}
+	r := &scriptRunner{rounds: []roundFn{textRound("ok"), textRound("ok"), textRound("ok")}}
 	h := startScripted(t, r)
 	planFinished(t, h, "")
 	h.Notify("a job finished")
@@ -418,6 +418,14 @@ func TestPlan_AutoArchiveWiring(t *testing.T) {
 	}
 	if len(h.Plan().Rows) != 1 {
 		t.Fatal("a notification turn archived")
+	}
+	// dun's or the gateway's message in the person's place (a resolution,
+	// the rename nudge): not the person's turn, so nothing is archived.
+	if _, err := h.Ask(context.Background(), "[dun-acp] Not from the person: name this session."); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.Plan().Rows) != 1 {
+		t.Fatal("an automatic message archived")
 	}
 	if _, err := h.Ask(context.Background(), "next"); err != nil {
 		t.Fatal(err)

@@ -1420,8 +1420,10 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	}
 	st := h.settleBegin(person)
 	h.turnBegin(origin)
-	h.turnPhase("plan archive")
-	h.planAutoArchive(ctx)
+	if person { // a turn the person starts archives; dun's and dund's messages (the rename nudge, a resolution) do not (docs/taskplan.md "Archive")
+		h.turnPhase("plan archive")
+		h.planAutoArchive(ctx)
+	}
 	h.turnPhase("prepare turn")
 	h.prepareTurn(ctx)
 	h.turnPhase("turn ledger")

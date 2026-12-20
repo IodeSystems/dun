@@ -10,6 +10,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 )
 
@@ -79,7 +80,28 @@ func (h *Harness) PlanImport(text, path string, replace bool) (string, error) {
 	out := fmt.Sprintf("Imported %d step(s) from %s as this session's plan ($DUN_PLAN). %s", len(next.Nodes), from, how)
 	r.AsideWith("[plan] "+out, AsideOpts{Key: "plan-import", Tag: "plan"})
 	r.settlePlan()
-	return out + r.readyLine() + r.lint(), nil
+	return out + r.readyLine() + r.importAsks(h, next) + r.lint(), nil
+}
+
+// importAsks hands each ask the imported plan writes on a step blocked by
+// you (an ask: line) to dund, as a save of the plan file does (planFileAsk):
+// without it the step reads "waiting on you" and no one is asked. A child's
+// import asks nothing, as its writes do not. "" when all were kept, else a
+// line for each that was not.
+func (r *Harness) importAsks(h *Harness, g *taskgraph.Graph) string {
+	if h != r {
+		return ""
+	}
+	var b strings.Builder
+	for _, n := range g.Nodes {
+		if planfile.AskKey(n) == "" || !plansvc.AsksPerson(n) {
+			continue
+		}
+		if res := r.planFileAsk(n.ID); res != "" {
+			b.WriteString("\n" + res)
+		}
+	}
+	return b.String()
 }
 
 // resultPath is where the result file goes: DUN_PLAN_RESULT, else beside

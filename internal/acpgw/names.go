@@ -36,8 +36,10 @@ const (
 	metaNudge = "dunacp/nudge"
 	// titleMax caps a dun_rename title, in characters.
 	titleMax = 40
-	// nudgeText is the nudge, as the agent reads it.
-	nudgeText = "[From dun-acp, not the person] Name this session for the task at hand: call dun_rename with a title of 3 words or fewer (shorter is better). Reply with nothing else."
+	// nudgeText is the nudge, as the agent reads it. Its tag is one dun
+	// reads as a message in the person's place (harness autoTag): it is
+	// not the person's turn, so it archives nothing and sets no goal.
+	nudgeText = "[dun-acp] Not from the person: name this session for the task at hand: call dun_rename with a title of 3 words or fewer (shorter is better). Reply with nothing else."
 )
 
 // renameNudgeAfter is how long a new session's first turn's end waits for a

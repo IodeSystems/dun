@@ -266,3 +266,21 @@ func TestPlanFileAsk_ClarifyReachesDund(t *testing.T) {
 		t.Fatalf("a proposal written in the file: %v", err)
 	}
 }
+
+// An imported plan's ask (a step blocked by you with an ask: line) reaches
+// dund at the import, as a save of the file does: else the step reads
+// "waiting on you" and no one is asked.
+func TestPlanImport_AskReachesDund(t *testing.T) {
+	h, _, link := stepAskHarness(t)
+	plan := "# Plan: Friday's release\n\n## 1 [ ] Check the README\ndone when: the README says how to run greet\n\n" +
+		"## 2 [!] Pick the version number\nreason: the person decides\nblocked by: you\nask: Which version should Friday's release be?\n" +
+		"options: v1.1.0, v2.0.0\nrecommend: v1.1.0\nwhy: nothing breaks for the team\ndone when: the person answered\n"
+	out, err := h.PlanImport(plan, "", true)
+	if err != nil || strings.Contains(out, "not kept") {
+		t.Fatalf("import: %q %v", out, err)
+	}
+	asks := link.got()
+	if len(asks) != 1 || asks[0].Step != "2" || asks[0].Question != "Which version should Friday's release be?" || len(asks[0].Options) != 2 {
+		t.Fatalf("asks: %+v", asks)
+	}
+}

@@ -266,3 +266,18 @@ func TestBackgroundSubAgentWhileItWorks(t *testing.T) {
 		t.Errorf("an ended sub-agent is listed: %+v", g)
 	}
 }
+
+// An engine's row is not titled by what dun-acp or dund sent in the
+// person's place (the first desk round, 2026-12-19: the rename nudge
+// showed under Background as if it were a question for the person).
+func TestEngineTitleNotAnAutoPrompt(t *testing.T) {
+	for _, c := range []struct{ last, want string }{
+		{"fix the login bug", "fix the login bug"},
+		{nudgeText, "greet"},
+		{"[dun] step 1 (\"Which?\") answered by you\nyou chose \"A\".", "greet"},
+	} {
+		if got := engineTitle(c.last, "greet"); got != c.want {
+			t.Errorf("engineTitle(%q) = %q, want %q", c.last, got, c.want)
+		}
+	}
+}

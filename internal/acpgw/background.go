@@ -36,8 +36,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // bgCallMin is how long a tool call runs before Background lists it.
@@ -119,6 +122,7 @@ func (s *Server) background(ctx context.Context, now time.Time) bgAnswer {
 func (s *Server) backgroundMin(ctx context.Context, now time.Time, least time.Duration) bgAnswer {
 	ans := bgAnswer{Host: s.Name, Items: []bgItem{}}
 	held := map[string][2]string{} // a dun session's dund id -> the gateway's (agent, sid)
+	names := map[string]string{}   // a dun session's dund id -> its name as the desk shows it (sessName)
 	for _, a := range s.agentList() {
 		if a == nil {
 			continue
@@ -127,8 +131,10 @@ func (s *Server) backgroundMin(ctx context.Context, now time.Time, least time.Du
 		for sid, ss := range a.sessions {
 			if ss.agentID != "" {
 				held[ss.agentID] = [2]string{a.Name, sid}
+				names[ss.agentID] = sessName(ss.title, ss.cwd)
 			}
 			held[sid] = [2]string{a.Name, sid}
+			names[sid] = sessName(ss.title, ss.cwd)
 			if ss.proc == nil {
 				continue
 			}
@@ -186,7 +192,7 @@ func (s *Server) backgroundMin(ctx context.Context, now time.Time, least time.Du
 				continue
 			}
 			it := bgItem{Kind: "engine", Agent: a.Name, SessionID: r.ID, Cwd: r.Workspace, State: r.State,
-				Title: oneLine(r.Last, 200), Owner: sessName("", r.Workspace), Dund: true}
+				Title: oneLine(engineTitle(r.Last, names[r.ID]), 200), Owner: sessName("", r.Workspace), Dund: true}
 			if h, ok := held[r.ID]; ok {
 				it.Agent, it.SessionID, it.Dund = h[0], h[1], false
 			}
@@ -239,4 +245,18 @@ func taskItem(o gwOwner) bgItem {
 		Title: oneLine(o.Title, 200), Owner: sessName("", o.Folder), Step: o.Root}
 	it.Started, _ = time.Parse(time.RFC3339, o.Created)
 	return it
+}
+
+// engineTitle is an engine's row's title: its last request, unless dun-acp
+// or dund sent that in the person's place (the rename nudge, a [dun]
+// notice), which is the agent's business and read as a question for the
+// person in the side bar (Carl's first desk round, 2026-12-19: the rename
+// nudge, "[dun-acp] Not from the person: …", under Background): then the
+// session's name.
+func engineTitle(last, name string) string {
+	t := strings.TrimSpace(last)
+	if strings.HasPrefix(t, nudgeText[:strings.Index(nudgeText, "]")+1]) || plansvc.IsNotice(t) {
+		return name
+	}
+	return last
 }

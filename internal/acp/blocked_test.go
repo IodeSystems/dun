@@ -8,6 +8,7 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -170,4 +171,74 @@ func saidText(ups []sdk.SessionUpdate) string {
 		}
 	}
 	return b.String()
+}
+
+// Each turn's text is a message of its own (messageId), so two turns
+// with no prompt between them, as dund's notices wake, are not one
+// message run together ("…release.Noted: …", the first desk round,
+// 2026-12-19); the turn end's account of what waits is a message of its
+// own too, marked turnNoteMeta, which the desk leaves out (it has its own
+// lines for asks) and any other editor shows.
+func TestTurnTextIsItsOwnMessage(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	r.ed.take()
+	plan := &proto.Plan{Rows: []proto.PlanNode{{ID: "1", Title: "pick a db", Status: "blocked", Why: "postgres or sqlite?"}}}
+	ch := r.prompt(sid, "set it up")
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "set it up"}, &proto.Turn{Kind: "user"}, plan,
+		&proto.Message{Role: "assistant", Content: "Asked."}, &proto.Done{})
+	waitPrompt(t, ch)
+	first := r.ed.take()
+	// A turn dund woke, with no prompt: its own message.
+	r.d.emit(&proto.Turn{Kind: "notice"}, &proto.Message{Role: "assistant", Content: "Noted."}, &proto.Done{})
+	var second []sdk.SessionUpdate
+	testwait.Until(t, "the woken turn's text", 0, func() bool {
+		second = append(second, r.ed.take()...)
+		return strings.Contains(saidText(second), "Noted.")
+	})
+	ids := func(ups []sdk.SessionUpdate) (text, note []string) {
+		for _, u := range ups {
+			c := u.AgentMessageChunk
+			if c == nil || c.Content.Text == nil {
+				continue
+			}
+			if c.MessageId == nil {
+				t.Fatalf("no messageId: %q", c.Content.Text.Text)
+			}
+			if string(c.Content.Text.Meta[turnNoteMeta]) == "true" {
+				note = append(note, string(*c.MessageId))
+			} else {
+				text = append(text, string(*c.MessageId))
+			}
+		}
+		return
+	}
+	t1, n1 := ids(first)
+	t2, _ := ids(second)
+	if len(t1) != 1 || len(n1) != 1 || len(t2) != 1 {
+		t.Fatalf("texts %v, notes %v, then %v", t1, n1, t2)
+	}
+	if t1[0] == n1[0] || t1[0] == t2[0] || n1[0] == t2[0] {
+		t.Errorf("one message for two: %q %q %q", t1[0], n1[0], t2[0])
+	}
+}
+
+// A `dunctl ask` call is titled by its question, not by its command and
+// flags (the side bar's line under the session read "bash: dunctl ask
+// "Which greeting… --tldr …", the first desk round, 2026-12-19).
+func TestDunctlAskTitle(t *testing.T) {
+	for _, c := range []struct{ cmd, want string }{
+		{`dunctl ask "Which greeting should Friday's release print?" --tldr "x" --option "A"`, "Asked you: Which greeting should Friday's release print?"},
+		{`cd /w && dunctl ask 'Ship it?' --option yes`, "Asked you: Ship it?"},
+		{`dunctl ask "Say \"hi\"?"`, `Asked you: Say "hi"?`},
+		{`dunctl ask --help`, "bash: dunctl ask --help"},
+		{`echo mydunctl ask x`, "bash: echo mydunctl ask x"},
+		{`dunctl propose --name "release-note.md" --text "greet 1.1" --use "the release note for Friday, saved as release-note.md" --why "x"`, "Proposed: the release note for Friday, saved as release-note.md"},
+		{`dunctl propose --use='reply to Dana' --text x`, "Proposed: reply to Dana"},
+	} {
+		if got := toolTitle("bash", map[string]any{"command": c.cmd}, "/w"); got != c.want {
+			t.Errorf("%s: %q, want %q", c.cmd, got, c.want)
+		}
+	}
 }
