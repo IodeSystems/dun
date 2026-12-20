@@ -17,6 +17,7 @@ vi.mock("./reports", () => ({
   },
 }));
 vi.mock("./report", () => ({ buildReport: () => ({}), reportJSON: () => "{}" }));
+import { frameRegion } from "./capture";
 const { BugDialog, openBug } = await import("./BugDialog");
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -96,8 +97,18 @@ describe("Report a bug", () => {
       await vi.waitFor(() => expect(filed.length).toBe(1));
       expect(filed[0].screenshot).toBe("QUJD");
       const src = drawImage.mock.calls.at(-1)!;
-      expect(src.slice(1, 5)).not.toEqual([0, 0, 2000, 1000]); // cropped to the drag, not the whole frame
-      expect(src[4]).toBeLessThan(2000);
+      // The drag (100,50)->(300,150) scaled onto the 2000x1000 frame:
+      // a whole-frame draw (0,0,2000,1000) or an unscaled rect
+      // (100,50,200,100) both fail this.
+      const expected = frameRegion(
+        { x: 100, y: 50, width: 200, height: 100 },
+        { width: window.innerWidth, height: window.innerHeight },
+        { width: 2000, height: 1000 },
+      );
+      expect(expected).not.toBeNull();
+      expect(src.slice(1, 5)).toEqual([expected!.x, expected!.y, expected!.width, expected!.height]);
+      expect(src[3]).toBeLessThan(2000);
+      expect(src[4]).toBeLessThan(1000);
       expect(getDisplayMedia).toHaveBeenCalledTimes(1);
       root.unmount();
     }
@@ -114,6 +125,30 @@ describe("Report a bug", () => {
       expect(el.querySelector(".captureOverlay")).toBeNull();
       expect(filed[0].screenshot).toBe("QUJD");
       expect(drawImage.mock.calls.at(-1)!.slice(1, 5)).toEqual([0, 0, 2000, 1000]);
+      root.unmount();
+    }
+
+    // pointercancel: a drag of MIN_PICK or more that the browser
+    // interrupts cancels like Escape/Cancel — no pick, no screenshot.
+    {
+      drawImage.mockClear();
+      getDisplayMedia.mockClear();
+      const { el, root } = await open();
+      await act(async () => shotBox(el).click());
+      await act(async () => (el.querySelector('input[name="shotMode"][value="part"]') as HTMLInputElement).click());
+      await act(async () => submitBtn(el).click());
+      const overlay = await vi.waitFor(() => {
+        const o = el.querySelector(".captureOverlay");
+        expect(o).toBeTruthy();
+        return o!;
+      });
+      await act(async () => overlay.dispatchEvent(new PointerEvent("pointerdown", { clientX: 100, clientY: 50, bubbles: true, isPrimary: true })));
+      await act(async () => window.dispatchEvent(new PointerEvent("pointermove", { clientX: 300, clientY: 150, bubbles: true, isPrimary: true })));
+      await act(async () => window.dispatchEvent(new PointerEvent("pointercancel", { clientX: 300, clientY: 150, bubbles: true, isPrimary: true })));
+      await vi.waitFor(() => expect(el.querySelector(".captureOverlay")).toBeNull());
+      expect(filed).toEqual([]);
+      expect(getDisplayMedia).not.toHaveBeenCalled();
+      expect(drawImage).not.toHaveBeenCalled();
       root.unmount();
     }
 

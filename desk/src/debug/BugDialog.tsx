@@ -67,8 +67,8 @@ export function filedWords(f: Filed): string {
 /**
  * The drag over the live page that picks a part: pointerdown starts, a
  * move shows the rectangle, pointerup hands it to onPick. A click (a
- * drag under MIN_PICK) or Cancel or Escape hands nothing over — onCancel
- * — and files nothing.
+ * drag under MIN_PICK), pointercancel, Cancel or Escape hands nothing
+ * over — onCancel — and files nothing.
  */
 function CaptureOverlay({ onPick, onCancel }: { onPick: (r: Rect) => void; onCancel: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -102,14 +102,23 @@ function CaptureOverlay({ onPick, onCancel }: { onPick: (r: Rect) => void; onCan
       setDragging(false);
       onCancelRef.current();
     };
+    // A browser-interrupted gesture cancels like Escape/Cancel: it must
+    // not hand the in-progress rect to onPick.
+    const cancel = () => {
+      if (!start.current) return;
+      start.current = null;
+      setSel(null);
+      setDragging(false);
+      onCancelRef.current();
+    };
     addEventListener("pointermove", move);
     addEventListener("pointerup", up);
-    addEventListener("pointercancel", up);
+    addEventListener("pointercancel", cancel);
     addEventListener("keydown", key);
     return () => {
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", up);
-      removeEventListener("pointercancel", up);
+      removeEventListener("pointercancel", cancel);
       removeEventListener("keydown", key);
     };
   }, [dragging]);
