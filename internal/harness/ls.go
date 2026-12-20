@@ -88,13 +88,11 @@ func (s *subAgent) asked() {
 func (h *Harness) agentLs() string {
 	var lines []string
 	for _, sa := range h.agentList() {
-		if sa.step == "" {
-			continue
-		}
 		state, _, final, since := sa.snapshot()
 		sa.mu.Lock()
 		asked := !sa.askedAt.IsZero() && !sa.askedAt.Before(sa.started)
 		report := sa.reply
+		step, prompt := sa.step, sa.prompt
 		sa.mu.Unlock()
 		st := "stopped"
 		switch state {
@@ -123,17 +121,28 @@ func (h *Harness) agentLs() string {
 		if first == "" {
 			first = "(no report yet)"
 		}
+		// A brief child has no step to name it: its brief's first line
+		// does, and its child number is how --child N reaches it.
+		label := "step " + step
+		if step == "" {
+			label = "brief"
+			if brief, _, _ := strings.Cut(strings.TrimSpace(prompt), "\n"); brief != "" {
+				first = brief
+			} else {
+				first = "(no brief)"
+			}
+		}
 		sa.track.mu.Lock()
 		cost := sa.track.stepCost()
 		rounds := sa.track.rounds
 		sa.track.mu.Unlock()
-		lines = append(lines, fmt.Sprintf("step %s · child %d · %s · effort %s · %s · %s · %s · %s",
-			sa.step, sa.num, st, eff, sa.who().label(), costLabel(cost, rounds), roundDur(since), oneLine(first, 100)))
+		lines = append(lines, fmt.Sprintf("%s · child %d · %s · effort %s · %s · %s · %s · %s",
+			label, sa.num, st, eff, sa.who().label(), costLabel(cost, rounds), roundDur(since), oneLine(first, 100)))
 	}
 	queued := h.queuedSpawns()
 	lines = append(lines, queued...)
 	if len(lines) == 0 {
-		return "No sub-agents. dunctl agent run --step N starts one."
+		return "No sub-agents. dunctl agent run --step N or --brief \"…\" starts one."
 	}
 	if len(queued) > 0 {
 		lines = append(lines, fmt.Sprintf("running %d of %d at once (agents.max)", h.agentsLive(), h.agentsMax()))

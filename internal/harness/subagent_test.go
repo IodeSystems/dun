@@ -113,8 +113,8 @@ func TestSubAgent_HeartbeatRemindsAboutAnIdleChild(t *testing.T) {
 		}
 		return false
 	})
-	if !strings.Contains(seen, "dismiss:true") {
-		t.Errorf("a reminder about an idle child must say how to dismiss it: %q", seen)
+	if !strings.Contains(seen, "dunctl agent stop --child 4") || !strings.Contains(seen, "dunctl agent tell --child 4") {
+		t.Errorf("a reminder about an idle child must say how to tell and stop it by --child: %q", seen)
 	}
 }
 

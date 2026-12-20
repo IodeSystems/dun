@@ -132,15 +132,9 @@ func (h *Harness) sessionShow(ctx context.Context) string {
 	lines = append(lines, fmt.Sprintf("profile %s · model %s · effort %s", h.profile(), model, h.Effort()))
 	jobs := fmt.Sprintf("background jobs: %d running (dunctl bash ls)", len(h.RunningJobs()))
 	if !h.isChild() {
-		n := 0
-		for _, sa := range h.agentList() {
-			sa.mu.Lock()
-			if sa.step != "" {
-				n++
-			}
-			sa.mu.Unlock()
-		}
-		jobs += fmt.Sprintf(" · sub-agents: %d (dunctl agent ls)", n)
+		// Every child counts, brief ones included: they have no step,
+		// but agent ls lists them and --child N reaches them.
+		jobs += fmt.Sprintf(" · sub-agents: %d (dunctl agent ls)", len(h.agentList()))
 	}
 	lines = append(lines, jobs)
 	return strings.Join(lines, "\n")
