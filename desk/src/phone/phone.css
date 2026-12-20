@@ -20,6 +20,28 @@
    the rule above cleared the chosen background with it. */
 .phone .plOpt.on:hover, .phone .plOpt.on:active, .phone .ffChoice.on:hover, .phone .ffChoice.on:active, .phone .chRow.on:hover, .phone .chRow.on:active { background: var(--select); }
 .phone button:active { background: var(--hover); }
+/* An on/off control on the phone is a switch pill, not the 44px box the
+   .phone button floor alone leaves it (a 7px-radius square with a 10px
+   knob): a 26px pill track drawn inside the 44px tap target, with a knob
+   that travels to the side the state is on. Keyed to role="switch" — the
+   hosts window's toggle today — so checkboxes and aria-pressed controls
+   keep their own shapes. */
+.phone [role="switch"] {
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  border: 0; padding: 0; background: transparent; position: relative;
+  border-radius: 999px; cursor: pointer;
+}
+.phone [role="switch"]:hover, .phone [role="switch"]:active { background: transparent; }
+.phone [role="switch"]::before {
+  content: ""; position: absolute; left: 2px; top: 9px;
+  width: 40px; height: 26px; border-radius: 999px; background: var(--chip);
+}
+.phone [role="switch"]::after {
+  content: ""; position: absolute; left: 5px; top: 12px;
+  width: 20px; height: 20px; border-radius: 50%; background: var(--faint);
+}
+.phone [role="switch"].on::before, .phone [role="switch"][aria-checked="true"]::before { background: var(--primary); }
+.phone [role="switch"].on::after, .phone [role="switch"][aria-checked="true"]::after { left: 19px; background: #fff; }
 .phone input, .phone textarea, .phone select { font-size: var(--fs-input); min-height: 44px; }
 .phone kbd { display: none; }
 

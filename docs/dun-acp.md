@@ -911,6 +911,8 @@ to." Code: `desk/src/phone/`.
   newer. A run of swipes walks one held order; a pause of a second ends it
   and the window shown becomes the most recent.
 - **Touch**: targets are 44px or more, inputs 16px (no zoom on focus),
+  on/off controls (`role="switch"`) are switch pills — a pill track with a
+  knob on the side the state is on — drawn inside the 44px target;
   nothing depends on hover; `viewport-fit=cover` with the safe-area
   insets, `interactive-widget=resizes-content`, and the view fitted to the
   visual viewport so Safari's keyboard does not cover the prompt; with the

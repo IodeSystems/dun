@@ -6,6 +6,7 @@
 // with its fix, Sessions with "N more", and the offline state's last known
 // view with Try now and Forget.
 
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -153,6 +154,82 @@ describe("a host's window", () => {
     expect(posts).toContainEqual(["/h/box/host/hide", { id: "dun.old", hidden: false }]);
     // The default's switch cannot hide it: star another first.
     expect((duns[0].querySelector('[role="switch"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // PHSW: on the phone the switch is a pill, not the 44px box the
+  // .phone button floor leaves the desktop pill. happy-dom does no layout
+  // and applies no stylesheet, so the painted shape is proved by reading
+  // phone.css (as switcher.test.tsx does for .clipL) against the switches
+  // this render actually paints, in both states at once.
+  it("paints the phone's on-off control as a switch pill inside a 44px target", async () => {
+    await act(async () => store.set({ phone: true }));
+    await flush();
+    const switches = [...el.querySelectorAll('[role="switch"]')] as HTMLButtonElement[];
+    expect(switches).toHaveLength(2);
+    expect(switches.map((s) => s.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+    expect(switches.map((s) => s.classList.contains("on"))).toEqual([true, false]);
+
+    const rule = (css: string, selector: string) => {
+      const i = css.indexOf(selector);
+      expect(i, `a rule for ${selector}`).toBeGreaterThanOrEqual(0);
+      const open = css.indexOf("{", i);
+      return css.slice(open + 1, css.indexOf("}", open));
+    };
+    const px = (body: string, prop: string) => {
+      const m = body.match(new RegExp(`${prop}:\\s*(\\d+)px`));
+      expect(m, `${prop} in ${body}`).toBeTruthy();
+      return Number(m![1]);
+    };
+    const css = readFileSync("src/phone/phone.css", "utf8");
+
+    // The tap target: 44px on both axes, not the desktop's 26x14 box.
+    const base = rule(css, '.phone [role="switch"]');
+    expect(px(base, "min-width")).toBe(44);
+    expect(px(base, "min-height")).toBe(44);
+    expect(px(base, "width")).toBe(44);
+    expect(px(base, "height")).toBe(44);
+    expect(px(base, "border-radius")).toBe(999);
+
+    // The track: a pill inside the target, off colour by default.
+    const track = rule(css, '.phone [role="switch"]::before');
+    expect(track).toMatch(/position:\s*absolute/);
+    expect(track).toMatch(/background:\s*var\(--chip\)/);
+    expect(px(track, "width")).toBe(40);
+    expect(px(track, "height")).toBe(26);
+    expect(px(track, "border-radius")).toBe(999);
+
+    // The knob: round, inset from the track's left when off, and on the
+    // track's right — a clearly different position — when on, white on
+    // the primary track.
+    const knobOff = rule(css, '.phone [role="switch"]::after');
+    expect(px(knobOff, "width")).toBe(20);
+    expect(px(knobOff, "height")).toBe(20);
+    expect(knobOff).toMatch(/border-radius:\s*50%/);
+    expect(px(knobOff, "left")).toBe(px(track, "left") + 3);
+    expect(px(knobOff, "top")).toBe(px(track, "top") + 3);
+    const knobOn = rule(css, '.phone [role="switch"].on::after');
+    expect(px(knobOn, "left")).toBe(px(track, "left") + px(track, "width") - px(knobOff, "width") - 3);
+    expect(px(knobOn, "left")).toBeGreaterThan(px(knobOff, "left"));
+    expect(knobOn).toMatch(/background:\s*(#fff|white)/);
+    expect(rule(css, '.phone [role="switch"][aria-checked="true"]::after')).toContain(knobOn);
+    expect(rule(css, '.phone [role="switch"].on::before')).toMatch(/background:\s*var\(--primary\)/);
+    expect(rule(css, '.phone [role="switch"][aria-checked="true"]::before')).toMatch(/background:\s*var\(--primary\)/);
+
+    // Only switches get the pill: no aria-pressed or checkbox rule in
+    // phone.css, and the markdown checkbox keeps its deliberate exemption.
+    expect(css).not.toMatch(/\[aria-pressed\]/);
+    expect(css).not.toMatch(/\.phone\s+\.hwStar/);
+    expect(rule(css, ".phone .md input[type=checkbox]")).toMatch(/min-height:\s*0/);
+    expect(css.split("\n").filter((l) => l.includes('[role="switch"]')).every((l) => l.trimStart().startsWith(".phone"))).toBe(true);
+
+    // The desktop shape is untouched.
+    const hw = readFileSync("src/tiles/hostwin.css", "utf8");
+    expect(px(rule(hw, ".hwTg"), "width")).toBe(26);
+    expect(px(rule(hw, ".hwTg"), "height")).toBe(14);
+    expect(px(rule(hw, ".hwTg"), "border-radius")).toBe(7);
+    expect(px(rule(hw, ".hwTg::after"), "width")).toBe(10);
+    expect(px(rule(hw, ".hwTg::after"), "left")).toBe(2);
+    expect(px(rule(hw, ".hwTg.on::after"), "left")).toBe(14);
   });
 
   // Carl 2026-12-18: dun updated, and the session's dun acp ran the old build.
