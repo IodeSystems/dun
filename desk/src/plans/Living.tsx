@@ -7,7 +7,11 @@
 // history, each past render to step back to), Edit script, Pause or
 // Resume, Discuss (its owner's session), Pin. A raw one is edited in
 // place. A step's watch is one quiet line under the step: last checked,
-// last change, Check now. Plain signals, nothing opens by itself.
+// last change, Check now. Plain signals. What opens (docs/decisions.md
+// "What opens: the signal of the thing in focus"): an artifact the plan
+// keeps for the person is the thing they asked for, open from the start;
+// dun's own plan.mmd (derived) and the watches are steps, folded, a click
+// away; the person's open or shut is kept for the view's life.
 
 import { useEffect, useState } from "react";
 import { DiagramBlock } from "../markdown/DiagramBlock";
@@ -65,7 +69,7 @@ function itemName(it: LiveItem): string {
 }
 
 function ArtifactRow({ p, it, again, pinned, onPin }: { p: Plan; it: LiveItem; again: Again; pinned: boolean; onPin: () => void }) {
-  const [open, setOpen] = useState(pinned);
+  const [open, setOpen] = useState(pinned || (it.kind === "artifact" && it.mode !== "derived"));
   const state = stateWords(it);
   return (
     <li className={"lvItem" + (it.last && failed(it.last) ? " bad" : "")}>

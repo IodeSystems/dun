@@ -21,7 +21,7 @@ import { PlansWin } from "./PlansWin";
 import { ArtifactWin } from "../artifact/ArtifactWin";
 import { quoteBlock } from "./AskFullView";
 import { lineDiff, setDiff } from "../artifact/diff";
-import { resetOpenedForTest } from "./ProposalDoc";
+import { changedLines, resetSeenForTest } from "./ProposalDoc";
 import { answerBody, asksFrom, kindOf, filePath, markOf, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, type PlanStep } from "./plans";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -202,7 +202,7 @@ beforeEach(() => {
   resetFolds();
   setFavoritesForTest([]);
   resetPlansForTest();
-  resetOpenedForTest();
+  resetSeenForTest();
   resetChatAsksForTest();
   desk();
   host = document.createElement("div");
@@ -471,7 +471,7 @@ describe("the Asks inbox", () => {
   it("lists proposals with the asks: a proposal's card from its row", () => {
     show(askRow("approve", { use: "reply in #eng", artifacts: [{ label: "reply", text: "hi" }] }));
     expect(host.querySelector(".plRowQ")!.textContent).toBe("site proposes: Q approve");
-    expect(host.querySelector(".plAsk .obUse")!.textContent).toBe("For: reply in #eng");
+    expect(host.querySelector(".plAsk .obUse")!.textContent).toBe("reply in #eng");
   });
 
   it("a proposal's text opens in a window of its own beside the asks, the asks left where they were (Carl 2026-12-17)", () => {
@@ -479,9 +479,8 @@ describe("the Asks inbox", () => {
     show(askRow("approve", { use: "the design doc", artifacts: [{ label: "design.md", name: "design.md", text: "# Big\n\nlong" }, { label: "notes.txt", name: "notes.txt", text: "# plain" }] }));
     const opens = [...card().querySelectorAll<HTMLButtonElement>(".obOpen")];
     expect(opens.map((b) => b.textContent)).toEqual(["Open in a window", "Open in a window"]);
-    expect(card().querySelector("details")!.open).toBe(false); // nothing opens by itself
+    expect([...card().querySelectorAll(".obText")].map((t) => t.textContent)).toEqual(["# Big\n\nlong", "# plain"]); // the texts, open here
     act(() => opens[0].click());
-    expect(card().querySelector("details")!.open).toBe(false); // the window opens, not the text here
     const st = store.get();
     const w = Object.values(st.wins).find((x) => x.kind === "artifact")!;
     expect(w).toMatchObject({ kind: "artifact", host: "hz", ask: "pa_approve", n: 0, name: "design.md" });
@@ -667,33 +666,56 @@ describe("the proposals in Waiting on you", () => {
     askRow("approve", { id, at, question: "reply to Dana in #eng", use: "reply to Dana in #eng", why: "Dana asked when", artifacts, ...more });
   const pr = { label: "https://github.com/x/y/pull/12", link: "https://github.com/x/y/pull/12", version: "abc1234" };
 
-  it("one artifact: a text, shut until opened; use and why once; Reject, Discuss, then Approve on the right", () => {
+  it("one artifact: what it is and what Approve does, itemized, then its text open; Reject, Discuss, then Approve on the right", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [{ label: "reply", name: "reply", text: "Friday." }]), askRow("text")] });
     act(() => root.render(<PlansWin view="proposals" />));
     openRows();
     const c = host.querySelector(".plAsk")!;
     expect(host.querySelectorAll(".plAsk")).toHaveLength(1);
     expect(c.querySelector(".plAskHead")!.textContent).toContain("proposal");
-    const d = c.querySelector<HTMLDetailsElement>(".obArt details")!;
-    expect(d.open).toBe(false);
-    expect(d.querySelector("summary")!.textContent).toBe("reply");
-    expect(d.querySelector(".obText")!.textContent).toBe("Friday.");
+    const facts = () => [...c.querySelectorAll(".obFacts dt")].map((d) => [d.textContent, d.nextElementSibling!.textContent]);
+    expect(facts()).toEqual([
+      ["What", "reply"],
+      ["On Approve", "reply to Dana in #eng"],
+      ["Why", "Dana asked when"],
+    ]);
+    // The text is the thing decided on: open, no fold over it.
+    expect(c.querySelector(".obText")!.textContent).toBe("Friday.");
+    expect(c.querySelector(".obText")!.closest("details")).toBeNull();
     expect(c.querySelectorAll(".obUse")).toHaveLength(1);
-    expect(c.querySelector(".obUse")!.textContent).toBe("For: reply to Dana in #eng");
     expect(c.querySelectorAll(".obWhy")).toHaveLength(1);
     expect([...c.querySelectorAll(".plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
     expect(c.querySelector(".plActs button.primary")!.textContent).toBe("Approve");
-    // Opened by the person, its revision (the same file, the next proposal of the session) opens as left.
-    act(() => {
-      d.open = true;
-      d.dispatchEvent(new Event("toggle"));
-    });
-    setPlansForTest("hz", { plans: [planRow], asks: [item("o2", "2026-12-16T10:05:00Z", [{ label: "reply", name: "reply", text: "Friday, quietly." }])] });
+  });
+
+  it("a revision (the same file, the session's next proposal) says what changed; the version before is folded under its text", () => {
+    setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [{ label: "reply", name: "reply", text: "Hi all.\nFriday." }])] });
     act(() => root.render(<PlansWin view="proposals" />));
     openRows();
-    const d2 = host.querySelector<HTMLDetailsElement>(".plAsk .obArt details")!;
-    expect(d2.querySelector(".obText")!.textContent).toBe("Friday, quietly.");
-    expect(d2.open).toBe(true);
+    expect(host.querySelector(".obChanged")).toBeNull(); // a first proposal: nothing before it
+    setPlansForTest("hz", { plans: [planRow], asks: [item("o2", "2026-12-16T10:05:00Z", [{ label: "reply", name: "reply", text: "Hi all.\nFriday, quietly." }])] });
+    act(() => root.render(<PlansWin view="proposals" />));
+    openRows();
+    const c = host.querySelector(".plAsk")!;
+    expect([...c.querySelectorAll(".obFacts dt")].map((d) => d.textContent)).toEqual(["What", "On Approve", "Changed", "Why"]);
+    expect([...c.querySelectorAll(".obChanged li")].map((l) => [l.className, l.textContent])).toEqual([
+      ["add", "+ Friday, quietly."],
+      ["del", "\u2212 Friday."],
+    ]);
+    expect(c.querySelector(".obText")!.textContent).toBe("Hi all.\nFriday, quietly.");
+    const was = c.querySelector<HTMLDetailsElement>(".obEarlier")!;
+    expect(was.open).toBe(false);
+    expect(was.querySelector("summary")!.textContent).toBe("The version before");
+    expect(was.querySelector(".obText")!.textContent).toBe("Hi all.\nFriday.");
+  });
+
+  it("changedLines: the lines added and removed, none kept, at most six", () => {
+    expect(changedLines("a\nb\nc", "a\nB\nc")).toEqual([
+      { op: "add", text: "B" },
+      { op: "del", text: "b" },
+    ]);
+    expect(changedLines("a", "a\n")).toEqual([]);
+    expect(changedLines("", Array.from({ length: 9 }, (_, i) => "l" + i).join("\n"))).toHaveLength(6);
   });
 
   it("a session review's: its items ticked, Approve sends the ones still ticked by number; Discuss opens it in Waiting on you, where its discussion is", async () => {
@@ -733,7 +755,7 @@ describe("the proposals in Waiting on you", () => {
     expect(posts.map((p) => [p.url, p.body])).toEqual([["/h/hz/plans/answer", { id: "review:ab12", approve: true, items: [1, 3] }]]);
   });
 
-  it("several artifacts, a link and texts: each a line, the link at its version, no text open; one answer for all", async () => {
+  it("several artifacts, a link and texts: each a line under What, the link at its version, each text open under its name; one answer for all", async () => {
     setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [pr, { label: "reply", name: "reply", text: "Friday." }, { label: "text 3", text: "PS" }])] });
     act(() => root.render(<PlansWin view="proposals" />));
     openRows();
@@ -741,8 +763,9 @@ describe("the proposals in Waiting on you", () => {
     expect(arts).toHaveLength(3);
     expect(arts[0].querySelector("a")!.getAttribute("href")).toBe("https://github.com/x/y/pull/12");
     expect(arts[0].textContent).toContain("at version abc1234");
-    expect([...host.querySelectorAll(".obArt summary")].map((s) => s.textContent)).toEqual(["reply", "text 3"]);
-    expect([...host.querySelectorAll<HTMLDetailsElement>(".obArt details")].some((d) => d.open)).toBe(false);
+    expect([...host.querySelectorAll(".obArt .obName")].map((s) => s.textContent)).toEqual(["https://github.com/x/y/pull/12", "reply", "text 3"]);
+    expect([...host.querySelectorAll(".obTextHead .obName")].map((s) => s.textContent)).toEqual(["reply", "text 3"]);
+    expect([...host.querySelectorAll(".obText")].map((s) => s.textContent)).toEqual(["Friday.", "PS"]);
     expect(host.querySelectorAll(".plActs")).toHaveLength(1);
     expect(host.querySelectorAll(".obUse")).toHaveLength(1);
     const approve = host.querySelector<HTMLButtonElement>(".plActs button.primary")!;
@@ -773,7 +796,7 @@ describe("the proposals in Waiting on you", () => {
     act(() => row.click());
     expect(row.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelectorAll(".plAsk")).toHaveLength(1);
-    expect(host.querySelector(".plAsk .obUse")!.textContent).toBe("For: reply to Dana in #eng");
+    expect(host.querySelector(".plAsk .obUse")!.textContent).toBe("reply to Dana in #eng");
     act(() => row.click());
     expect(host.querySelector(".plAsk")).toBeNull();
   });
