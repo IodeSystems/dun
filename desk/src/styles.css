@@ -552,6 +552,8 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 /* A step a sub-agent owns: a link to its window, who and how under it. */
 .cPlanGo { display: flex; gap: 6px; width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-1); }
 .cPlanGo:hover, .cPlanGo:focus-visible { background: var(--hover); outline: 0; }
+.cPlanGo.wait { color: var(--ask); }
+.cPlanAct { margin-left: auto; padding-left: var(--sp-2); flex: none; text-decoration: underline; }
 .cPlanText { display: flex; flex-direction: column; min-width: 0; }
 .cPlanWho { font-size: var(--fs-xs); color: var(--faint); }
 .cPlanWho.ask { color: var(--ask); }

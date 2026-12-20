@@ -39,7 +39,7 @@ function typingElsewhere(): boolean {
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
 }
 
-export function AllDun() {
+export function AllDun({ back }: { /** The chat whose ask was answered last here: a way back to it. */ back?: { name: string; open: () => void } } = {}) {
   const st = store.useStore((s) => s);
   const logged = useLogged(st);
   const loops = useHostLoops();
@@ -57,6 +57,13 @@ export function AllDun() {
   return (
     <div className="allDun">
       <h2 className="plHead allDunHead">All dun!</h2>
+      {back && (
+        <p className="allDunBack">
+          <button type="button" className="linkish" onClick={back.open}>
+            Back to {back.name}
+          </button>
+        </p>
+      )}
       <label className="sr" htmlFor="allDunSearch">
         Search the sessions
       </label>

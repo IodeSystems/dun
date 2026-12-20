@@ -526,7 +526,7 @@ function PlanSteps({ s, close }: { s: Session; close: () => void }) {
           <li key={i} className={p.status}>
             <button
               type="button"
-              className="cPlanGo"
+              className="cPlanGo wait"
               title="Open it in Waiting on you"
               onClick={() => {
                 close();
@@ -535,6 +535,8 @@ function PlanSteps({ s, close }: { s: Session; close: () => void }) {
             >
               <span className="cPlanMark">{planMark(p.status)}</span>
               <span>{p.content}</span>
+              {/* The one row that is the person's: it says so, as the chat's "waiting on you · answer" does. */}
+              <span className="cPlanAct">answer</span>
             </button>
           </li>
         ) : (

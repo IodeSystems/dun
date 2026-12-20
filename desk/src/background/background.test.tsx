@@ -8,7 +8,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyUpdate, newSession, type Session } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
@@ -18,7 +18,7 @@ import { setSplit } from "../nav/split";
 import { setFavoritesForTest } from "../nav/favorites";
 import { ToolWin } from "../tools/ToolWin";
 import { loadPinned, pinnedFirst, pinnedNow, setPinnedForTest } from "../pinned";
-import { allItems, pinKey, resetBackgroundForTest, runningFor, startMs, toItem, type BgItem } from "./background";
+import { AGAIN_MS, allItems, kickBackground, pinKey, resetBackgroundForTest, runningFor, startMs, toItem, type BgItem } from "./background";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -32,10 +32,11 @@ const rows = [
 
 // The gateway: /h/box/background lists rows; /pinned is kept here, as the gateway's file is.
 let kept = '{"pinned":[]}';
+let reads = 0;
 let puts: string[] = [];
 globalThis.fetch = (async (u: string, init?: RequestInit) => {
   const p = new URL(u, "http://x").pathname;
-  if (p === "/h/box/background") return new Response(JSON.stringify({ host: "box", items: rows }), { headers: { "Content-Type": "application/json" } });
+  if (p === "/h/box/background") return reads++, new Response(JSON.stringify({ host: "box", items: rows }), { headers: { "Content-Type": "application/json" } });
   if (p === "/pinned") {
     if (init?.method === "PUT") {
       kept = String(init.body);
@@ -102,6 +103,24 @@ afterEach(() => {
 });
 
 describe("the data", () => {
+  it("a kick reads the hosts at once and once more a little later: a sub-agent ends just after its parent's turn", async () => {
+    vi.useFakeTimers();
+    try {
+      resetBackgroundForTest();
+      reads = 0;
+      kickBackground(["box"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toBe(1);
+      await vi.advanceTimersByTimeAsync(AGAIN_MS);
+      expect(reads).toBe(2);
+      await vi.advanceTimersByTimeAsync(AGAIN_MS * 3);
+      expect(reads).toBe(2); // once, not a poll of its own
+    } finally {
+      resetBackgroundForTest();
+      vi.useRealTimers();
+    }
+  });
+
   it("reads a host's rows, oldest first; a gateway with no /background gives the held sessions' jobs", () => {
     const items = rows.map((r) => toItem("box", r)!);
     expect(items.every(Boolean)).toBe(true);

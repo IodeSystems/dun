@@ -39,7 +39,13 @@ import { askKey, closingText, handOverText, inScope, itemLabel, itemState, nextO
 
 // The items moved to the end with Later, for this page's life.
 let later: string[] = [];
-export const resetLaterForTest = () => (later = []);
+// The ask answered last here: All dun! leads back to its chat (the walks
+// ended on All dun! with no way back to the work they had answered).
+let lastAnswered: PlanAsk | undefined;
+export const resetLaterForTest = () => {
+  later = [];
+  lastAnswered = undefined;
+};
 
 export function QueueView({ at, of }: { at?: string; /** A session's key: only its items and its sub-agents'. */ of?: string }) {
   const hosts = store.useStore((s) => s.hosts);
@@ -63,6 +69,7 @@ export function QueueView({ at, of }: { at?: string; /** A session's key: only i
   // The latest answered here, while its owner closes the step: said in
   // the bar, or shown itself when nothing else waits.
   const closing = answered[0];
+  if (closing) lastAnswered = closing;
   const host = it ? (it.kind === "ask" ? it.a.host : it.s.host) : (closing?.host ?? "");
   useEffect(() => {
     if (!host) return;
@@ -91,7 +98,13 @@ export function QueueView({ at, of }: { at?: string; /** A session's key: only i
         <p className="plSaid">Nothing of this chat's waits on you.</p>
       </div>
     );
-  if (!it) return <div className="pane plansWin" aria-label="Waiting on you"><AllDun /></div>;
+  const back = lastAnswered && !lastAnswered.stale && !lastAnswered.review ? lastAnswered : undefined;
+  if (!it)
+    return (
+      <div className="pane plansWin" aria-label="Waiting on you">
+        <AllDun back={back && { name: chatName(back), open: () => openChat(back.host, back) }} />
+      </div>
+    );
   const go = (to: QueueItem | undefined) => setCur(to?.key);
   const onLater = () => {
     later = [...later.filter((k) => k !== it.key), it.key];
@@ -135,6 +148,12 @@ export function QueueView({ at, of }: { at?: string; /** A session's key: only i
 }
 
 /** Opens an item's chat over the queue: the queue is no longer full screen. */
+/** The name of ask a's chat, as the side bar shows it. */
+function chatName(a: PlanAsk): string {
+  const s = store.get().sessions[sessionKey(a.host, a.agent, a.sessionId)];
+  return s ? sessionName(s) : folderName(a.cwd);
+}
+
 function openChat(host: string, s: PlanSession) {
   store.layout((l) => (l.zoom === store.PLANS_WIN ? { ...l, zoom: null } : l));
   openAsker(host, s, store.get().phone ? "tab" : "new");

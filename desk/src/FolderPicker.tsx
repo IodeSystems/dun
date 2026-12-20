@@ -290,10 +290,10 @@ function Picker({ r }: { r: PickRequest }) {
             <label className="pkAgent" title="How the agent works, fixed for the session: vanilla is the plain agent; task-driver tracks steps and hands the churn to sub-agents. Your pick is your default.">
               <span className="sr">Profile</span>
               <select className="agSelect" value={profile} onChange={(e) => setProfile(e.target.value)} aria-label="Profile">
-                <option value={HOST_DEFAULT}>host's default</option>
+                <option value={HOST_DEFAULT}>profile: host's default</option>
                 {PROFILES.map((p) => (
                   <option key={p} value={p}>
-                    {p}
+                    profile: {p}
                   </option>
                 ))}
               </select>
@@ -306,7 +306,7 @@ function Picker({ r }: { r: PickRequest }) {
                 <option value={HOST_DEFAULT}>outbox: host's default</option>
                 {OUTBOX.map((v) => (
                   <option key={v} value={v}>
-                    outbox {v}
+                    outbox: {v}
                   </option>
                 ))}
               </select>
@@ -326,7 +326,7 @@ function Picker({ r }: { r: PickRequest }) {
               >
                 {[NONE, ...NAMES].map((n) => (
                   <option key={n} value={n}>
-                    {n === NONE ? "no sandbox" : n}
+                    sandbox: {n === NONE ? "none" : n}
                     {n === nameOf(sbx.effective) && n !== NONE ? " — minimum" : ""}
                   </option>
                 ))}

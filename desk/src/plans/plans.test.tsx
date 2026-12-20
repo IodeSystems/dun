@@ -341,7 +341,9 @@ describe("the Asks inbox", () => {
     show(askRow("answer", { options: [{ label: "Yes", detail: "runs without asking" }, { label: "No" }], recommend: "Yes" }));
     expect(card().querySelector(".plAskHead")!.textContent).toBe("Launch the beta site · step 5 · choose");
     expect(card().querySelector(".plOpt")!.textContent).toBe("Yes (Recommended)runs without asking");
+    expect(btn("Send").disabled).toBe(true); // nothing to send before a pick
     act(() => card().querySelector<HTMLButtonElement>(".plOpt")!.click());
+    expect(btn("Send").disabled).toBe(false);
     await act(async () => btn("Send").click());
     await flush();
     expect(posts).toEqual([{ url: "/h/hz/plans/answer", body: { id: "pa_answer", choice: "Yes" } }]);

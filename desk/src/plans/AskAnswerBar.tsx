@@ -130,6 +130,10 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss }: { a: PlanAsk
     if (choice === ASK_ELSE) return { ask: who, note };
     return { choice, note: "" };
   };
+  // Send waits for something to send: a pick, or the words its field asks for
+  // (the walks found it live before any option was chosen).
+  const v = a.kind === "clarify" && !hasReadings(a) ? { note } : picked();
+  const ready = typeof answerBody(a, v) !== "string";
   const reject = (
     <button type="button" onClick={() => setRejecting(true)} disabled={busy} title="Send it back to the owner; a reason is optional">
       Reject
@@ -174,7 +178,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss }: { a: PlanAsk
             Choose
           </button>
         ) : (
-          <button type="button" className="primary" onClick={() => void send(a.kind === "clarify" && !hasReadings(a) ? { note } : picked())} disabled={busy}>
+          <button type="button" className="primary" onClick={() => void send(a.kind === "clarify" && !hasReadings(a) ? { note } : picked())} disabled={busy || !ready}>
             Send
           </button>
         )}
