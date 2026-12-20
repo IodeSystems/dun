@@ -295,7 +295,7 @@ func newPrimaryFixture(t *testing.T) *primaryHostFixture {
 }
 
 // primaryTransport is a keyparttest.Transport over trustkp's Serve:
-// the device's calls as the tunnel brings them.
+// the device's calls as the tunnel brings them, in-process.
 type primaryTransport struct{ f *primaryHostFixture }
 
 func (tr primaryTransport) call(route string, in, out any) error {

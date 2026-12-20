@@ -120,8 +120,12 @@ func TestScanSide(t *testing.T) {
 }
 
 // sideNote reads the desk's messages until a _dunacp/sessions note whose
-// row for sid ok accepts.
-func sideNote(t *testing.T, d *desk, sid string, ok func(sidePatch) bool) (sidePatch, []sideLoop) {
+// row for sid ok accepts. ok sees the note's loops too: a push can be
+// snapshotted just before a loop is set, so a row already naming the
+// loop can arrive in a note that still carries the old (empty) loops
+// list; the next push carries both, and the note to assert on is the
+// one that does.
+func sideNote(t *testing.T, d *desk, sid string, ok func(sidePatch, []sideLoop) bool) (sidePatch, []sideLoop) {
 	t.Helper()
 	for range 200 {
 		g := d.next()
@@ -137,7 +141,7 @@ func sideNote(t *testing.T, d *desk, sid string, ok func(sidePatch) bool) (sideP
 			t.Fatal(err)
 		}
 		for _, r := range p.Rows {
-			if r.SessionID == sid && ok(r) {
+			if r.SessionID == sid && ok(r, p.Loops) {
 				return r, p.Loops
 			}
 		}
@@ -166,7 +170,7 @@ func TestSidePushedAndListed(t *testing.T) {
 	sid := d.newSession()
 
 	d.request("session/prompt", prompt(sid, "spend max_turn_requests"))
-	r, _ := sideNote(t, d, sid, func(r sidePatch) bool { return r.Activity == actStopped })
+	r, _ := sideNote(t, d, sid, func(r sidePatch, _ []sideLoop) bool { return r.Activity == actStopped })
 	if r.Cost == nil || r.Cost.Amount != 1.84 || r.Cost.Currency != "USD" || !r.Cost.Estimate || r.Line != "Running the e2e suite" || !r.Live || r.Agent != "fake" {
 		t.Errorf("pushed: %+v %+v", r, r.Cost)
 	}
@@ -175,7 +179,9 @@ func TestSidePushedAndListed(t *testing.T) {
 	if _, err := s.loops.set("fake", sid, "check CI", "10m", 0); err != nil {
 		t.Fatal(err)
 	}
-	r, loops := sideNote(t, d, sid, func(r sidePatch) bool { return r.Next != nil })
+	r, loops := sideNote(t, d, sid, func(r sidePatch, loops []sideLoop) bool {
+		return r.Next != nil && len(loops) == 1 && loops[0].SessionID == sid
+	})
 	if r.Next.From != "gateway" || r.Next.Every != "10m" || r.Next.Prompt != "check CI" || r.Next.At.IsZero() {
 		t.Errorf("next: %+v", r.Next)
 	}
@@ -188,7 +194,7 @@ func TestSidePushedAndListed(t *testing.T) {
 
 	// A question waiting on the person.
 	d.request("session/prompt", prompt(sid, "ask"))
-	sideNote(t, d, sid, func(r sidePatch) bool { return r.Activity == actWaiting })
+	sideNote(t, d, sid, func(r sidePatch, _ []sideLoop) bool { return r.Activity == actWaiting })
 
 	code, _, body := get(t, hs, "/sessions", nil)
 	if code != 200 {

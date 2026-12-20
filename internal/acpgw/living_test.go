@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
@@ -61,8 +60,8 @@ func TestLiving_GatewayRoutes(t *testing.T) {
 	s.tasks.ensureFile(id)
 	dir := s.tasks.sessionDir(id)
 	read := func(name string) string { b, _ := os.ReadFile(filepath.Join(dir, name)); return string(b) }
-	testwait.Until(t, "status.md rendered", 5*time.Second, func() bool { return read("status.md") == "# red\n" })
-	testwait.Until(t, "plan.mmd written", 5*time.Second, func() bool { return strings.Contains(read("plan.mmd"), `s1["1 · wait for green"]:::agent`) })
+	testwait.Until(t, "status.md rendered", testwait.Limit, func() bool { return read("status.md") == "# red\n" })
+	testwait.Until(t, "plan.mmd written", testwait.Limit, func() bool { return strings.Contains(read("plan.mmd"), `s1["1 · wait for green"]:::agent`) })
 
 	list := func() map[string]plansvc.LiveItem {
 		c, body, _ := getText(t, hs.URL+"/plans/living?session="+id)
@@ -80,7 +79,7 @@ func TestLiving_GatewayRoutes(t *testing.T) {
 	if len(items) != 4 || items["status.md"].Mode != "scripted" || items["notes.md"].Mode != "raw" || items["step-1"].Mode != "watch" || items["plan.mmd"].Mode != "derived" {
 		t.Fatalf("items: %+v", items)
 	}
-	testwait.Until(t, "the watch's baseline", 5*time.Second, func() bool { return list()["step-1"].Checked != "" })
+	testwait.Until(t, "the watch's baseline", testwait.Limit, func() bool { return list()["step-1"].Checked != "" })
 
 	// Poke the watch after the state changed: the session is woken.
 	if err := os.WriteFile(filepath.Join(folder, "state.txt"), []byte("green\n"), 0o644); err != nil {
@@ -93,7 +92,7 @@ func TestLiving_GatewayRoutes(t *testing.T) {
 		return logHas(s, sid, "watch changed by dun") && logHas(s, sid, "when it is green, close this")
 	})
 	var body string
-	testwait.Until(t, "the poke in the history", 5*time.Second, func() bool {
+	testwait.Until(t, "the poke in the history", testwait.Limit, func() bool {
 		var c int
 		c, body, _ = getText(t, hs.URL+"/plans/living/runs?session="+id+"&key=step-1")
 		var runs struct{ Runs []plansvc.LiveRun }
