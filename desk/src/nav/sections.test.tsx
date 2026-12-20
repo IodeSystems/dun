@@ -129,9 +129,9 @@ describe("the side bar's sections, drawn", () => {
     act(() => btn("asks").click());
     expect(btn("asks").getAttribute("aria-expanded")).toBe("false");
     expect(sec("asks")!.querySelector(".navSess")).toBeNull();
-    // Answered, it is a 0 and the session is under Today; asked again, it is still shut, as it was left.
+    // Answered, it shows no count (a 0 is noise) and the session is under Today; asked again, it is still shut, as it was left.
     act(() => desk(false));
-    expect(sec("asks")!.querySelector(".navSecCount")!.textContent).toBe("0");
+    expect(sec("asks")!.querySelector(".navSecCount")).toBeNull();
     expect(sec("today")!.querySelectorAll(".navSess")).toHaveLength(1);
     act(() => desk(true));
     expect(btn("asks").getAttribute("aria-expanded")).toBe("false");

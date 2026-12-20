@@ -22,6 +22,11 @@ import { AddFirstHost } from "./tiles/HostWindow";
 
 const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 
+/** An agent's label without its build: "dun v0.26.0-rc.2-285" is "dun". */
+export const nameOf = (what: string) => what.replace(/\s+(unstable\s+)?v\d\S*.*$/, "") || what;
+/** The build in an agent's label, "v0.26.0-rc.2-285" (with "unstable" when it says so), or "". */
+export const buildOf = (what: string) => /\s((?:unstable\s+)?v\d\S*.*)$/.exec(what)?.[1] ?? "";
+
 export function EmptyDesk() {
   const st = store.useStore((s) => s);
   const closed = closedRows(st);
@@ -106,11 +111,13 @@ export function EmptyDesk() {
                       {a.what.slice(0, 1).toUpperCase()}
                     </span>
                     <span className="edAgentText">
+                      {/* The agent and its host lead; its build is a quiet line under them (the
+                          start screen's thing in focus is starting: docs/decisions.md "What opens"). */}
                       <span>
-                        {a.what} <span className="muted">@ {a.host}</span>
+                        {nameOf(a.what)} <span className="muted">@ {a.host}</span>
                         {a.isDefault && st.hosts.length > 0 && agents.filter((x) => x.host === a.host).length > 1 && <span className="agDefault"> default</span>}
                       </span>
-                      {a.where && <span className="muted small">{a.where}</span>}
+                      {(buildOf(a.what) || a.where) && <span className="muted small">{[buildOf(a.what), a.where].filter(Boolean).join(" · ")}</span>}
                       <span className="mono muted small">{tilde(a.cwd, store.homeOf(a.host, st)) || "~"}</span>
                     </span>
                     <span className={"edStart" + (i === 0 ? " first" : "")}>Start</span>

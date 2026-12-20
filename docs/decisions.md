@@ -10176,7 +10176,9 @@ badge counts), and one view: the oldest waiting first, both kinds mixed,
 each row naming its kind as a verb ("<session> asks: …", "<session>
 proposes: …") and opening its own card. A quiet filter shows only one
 kind, off by default; `store.openProposals` opens the view with it on.
-Empty, the section is its heading and a 0, and the view has no sentence
+Empty, the section is its heading alone (it was its heading and a 0;
+since "What opens: the signal of the thing in focus", 2026-12-20, no
+section shows a 0), and the view has no sentence
 (Carl: '"Nothing waits on you" is dumb, very llm-ese'). Rejected: keeping
 Proposals as its own section (two places to look for one kind of thing).
 
@@ -11337,6 +11339,10 @@ something is off or seems churny".
 - **A plan's artifacts** (desk/src/plans/Living.tsx) open in the plan
   view: they are what the person asked to be kept. dun's own plan.mmd
   and the watches are steps: folded.
+- **The start screen's thing in focus is starting or picking a
+  session.** A New session row leads with the agent and its host; its
+  build is a quiet line under them (the Hosts section still says each
+  host's version, as Carl asked 2026-12-18). No side-bar count shows a 0.
 - **Chrome is not content.** Side-bar sections, menus, dialogs and
   trees keep their rule: they open when the person opens them and stay
   as they were left (nav/fold.ts). The Waiting on you list's rows are

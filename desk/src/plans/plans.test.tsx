@@ -251,12 +251,12 @@ describe("the side bar", () => {
     expect(row.getAttribute("title")).toContain("waiting on Write the parser for the config");
   });
 
-  it("shows Waiting on you and Tasks with no plans: Waiting on you its heading and a 0, no sentence", () => {
+  it("shows Waiting on you and Tasks with no plans: Waiting on you its heading alone (no 0, no sentence)", () => {
     act(() => root.render(<SideNav variant="rail" />));
     const w = host.querySelector('[data-sec="asks"]')!;
-    expect(w.querySelector(".navSecHead")!.textContent).toBe("Waiting on you0");
+    expect(w.querySelector(".navSecHead")!.textContent).toBe("Waiting on you");
     expect(w.querySelector(".navSecBody")).toBeNull(); // nothing under it
-    expect(w.classList.contains("wait")).toBe(false); // the 0 in the heading's quiet colour
+    expect(w.classList.contains("wait")).toBe(false); // nothing waits: the heading's quiet colour
     expect(host.querySelector('[data-sec="proposals"]')).toBeNull();
     expect(host.textContent).not.toMatch(/waits on you|No proposal/);
     expect(host.querySelector('[data-sec="plans"] .navNone')!.textContent).toBe("No tasks.");
