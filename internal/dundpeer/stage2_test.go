@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // ── helpers ────────────────────────────────────────────────────────
@@ -530,17 +532,42 @@ func TestBothDialOneLinkRemains(t *testing.T) {
 		if bytes.Compare(b.m.id.Pub(), lower) < 0 {
 			lower = b.m.id.Pub()
 		}
-		eventually(t, "one link, one path, the same on both sides", func() bool {
-			la, lb := linkOf(a.m, "basalt"), linkOf(b.m, "anvil")
-			if la == nil || lb == nil || pathCount(la) != 1 || pathCount(lb) != 1 {
-				return false
+		// Both dials race: the first handshake alone already gives one
+		// path, the same on both sides, before the second dial's path has
+		// attached. A single-path snapshot is therefore not settled, and
+		// the second path can still retire the one Pinged. Wait for the
+		// single agreed path, Ping it, then re-check that the same path
+		// is still the only one on both sides; a change in between means
+		// the second dial had not settled, so wait again. One deadline
+		// bounds the whole thing: a link that never settles, or loses
+		// its path for good, fails here. A Ping error is fatal, not
+		// retried.
+		deadline := time.Now().Add(testwait.Limit)
+		for {
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				t.Fatalf("timed out after %s waiting for one link, one path, the same on both sides", testwait.Limit)
 			}
-			pa, pb := curPath(la), curPath(lb)
-			return pa != nil && pb != nil && bytes.Equal(pa.id, pb.id) && pa.kind == KindLAN
-		})
-		la := linkOf(a.m, "basalt")
-		if _, err := la.Call(context.Background(), ReqPing, nil); err != nil {
-			t.Fatal(err)
+			var la, lb *Link
+			var pa, pb *path
+			if !testwait.Within(remaining, func() bool {
+				la, lb = linkOf(a.m, "basalt"), linkOf(b.m, "anvil")
+				if la == nil || lb == nil || pathCount(la) != 1 || pathCount(lb) != 1 {
+					return false
+				}
+				pa, pb = curPath(la), curPath(lb)
+				return pa != nil && pb != nil && bytes.Equal(pa.id, pb.id) && pa.kind == KindLAN && pb.kind == KindLAN
+			}) {
+				t.Fatalf("timed out after %s waiting for one link, one path, the same on both sides", testwait.Limit)
+			}
+			if _, err := la.Call(context.Background(), ReqPing, nil); err != nil {
+				t.Fatal(err)
+			}
+			if linkOf(a.m, "basalt") == la && linkOf(b.m, "anvil") == lb &&
+				pathCount(la) == 1 && pathCount(lb) == 1 &&
+				curPath(la) == pa && curPath(lb) == pb && bytes.Equal(pa.id, pb.id) {
+				break
+			}
 		}
 	}
 }
