@@ -50,7 +50,7 @@ describe("the pip stack", () => {
     act(() => root.render(<Rail pips={pips} />));
     expect(railEl().dataset.side).toBe("right");
     expect(railEl().style.getPropertyValue("--pip")).toBe("44px");
-    expect(railEl().style.getPropertyValue("--rw")).toBe("44px");
+    expect(railEl().style.getPropertyValue("--rw")).toBe("var(--pip)");
     expect(pipEls().map((e) => e.dataset.kind)).toEqual(["ask", "job", "verdict", "log"]);
     expect(pipEls().map((e) => e.getAttribute("aria-label"))).toEqual(["Pick one?", "make test", "Ship it?", "Parked chat"]);
     // Slim, coloured icons only: a glyph, no text label.

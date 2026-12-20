@@ -154,7 +154,7 @@ export function Rail({
     // One variable drives the width (--rw, what the caller narrows the
     // column by) and each pip's square side (--pip).
     "--pip": "44px",
-    "--rw": "44px",
+    "--rw": "var(--pip)",
     width: "var(--pip)",
     display: "flex",
     flexDirection: "column",

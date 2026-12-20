@@ -101,7 +101,7 @@ describe("the rail narrows the conversation column", () => {
     expect(rail.style.flex).toBe("0 0 auto");
     expect(rail.style.width).toBe("var(--pip)");
     expect(rail.style.getPropertyValue("--pip")).toBe("44px");
-    expect(rail.style.getPropertyValue("--rw")).toBe("44px");
+    expect(rail.style.getPropertyValue("--rw")).toBe("var(--pip)");
     // The CSS side of the same contract: .pWin absorbs, the rail takes
     // --rw, and --rw tracks --pip.
     expect(rule(".pWin")).toContain("flex: 1 1 auto");
@@ -116,15 +116,14 @@ describe("the rail narrows the conversation column", () => {
     seed(true);
     renderPhone();
     const rail = railEl()!;
-    // A second --pip size: the rail's width and the CSS narrowing both
-    // resolve through the variable, so the column narrows by the new
-    // --rw with the same sibling structure.
+    // A second --pip size: set ONLY --pip. --rw must still be defined
+    // as var(--pip), so it resolves to the new size rather than a
+    // hardcoded 36px (or the old 44px) the test just set itself.
     act(() => {
       rail.style.setProperty("--pip", "36px");
-      rail.style.setProperty("--rw", "36px");
     });
     expect(rail.style.getPropertyValue("--pip")).toBe("36px");
-    expect(rail.style.getPropertyValue("--rw")).toBe("36px");
+    expect(rail.style.getPropertyValue("--rw")).toBe("var(--pip)");
     expect(rail.style.width).toBe("var(--pip)"); // still the variable
     expect(rule(".phone .rail")).toContain("width: var(--rw)");
     expect([...host.querySelector(".pBody")!.children].map((c) => c.className)).toEqual(["pWin ", "rail"]);
