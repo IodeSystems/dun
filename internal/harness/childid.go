@@ -60,6 +60,11 @@ type ChildHost interface {
 	// turn on its own news); TurnEnded its end.
 	TurnBegan(id, text string)
 	TurnEnded(id string, res agent.TurnResult, err error)
+	// QueuedEcho is a tell queued for child id's running turn, on
+	// acceptance: echo it live (proto.UserEcho, Queued) with msgID, the
+	// id the queue carries it by, so a later Delivered names the same
+	// row. The continuation turn that takes it does not echo again.
+	QueuedEcho(id, msgID, text string)
 }
 
 // Stop reasons, in a child's sidecar (agentRecord.Stop): what a restart of

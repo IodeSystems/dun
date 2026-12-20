@@ -62,6 +62,12 @@ func TestChildHost_TagsEventsAndRoutesCommands(t *testing.T) {
 	} else if j, _ := ev.Payload.(*proto.Jobs); len(j.Jobs) != 1 || j.Jobs[0].Command != "sleep 1" || j.Jobs[0].Agent != 0 {
 		t.Errorf("the child's jobs: %+v", j)
 	}
+	host.QueuedEcho("s.2", "m-queued", "steer it")
+	if ev := next(proto.TypeOf(&proto.UserEcho{})); ev.Session != "s.2" {
+		t.Errorf("the queued tell: session %q", ev.Session)
+	} else if echo, _ := ev.Payload.(*proto.UserEcho); echo.ID != "m-queued" || echo.Content != "steer it" || !echo.Queued {
+		t.Errorf("the queued tell: %+v", echo)
+	}
 	host.TurnBegan("s.2", "fix the build")
 	if ev := next(proto.TypeOf(&proto.UserEcho{})); ev.Session != "s.2" {
 		t.Errorf("the child's message: session %q", ev.Session)

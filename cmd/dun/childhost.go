@@ -108,6 +108,17 @@ func (c *childHost) TurnBegan(id, text string) {
 	em.emit(&proto.Turn{Kind: "user"})
 }
 
+// QueuedEcho echoes a tell queued for child id's running turn, live and
+// tagged with its id: as a session's mid-turn echo, Queued and under the
+// message's own id, so the continuation's TurnBegan (empty text) is not
+// a second echo of it.
+func (c *childHost) QueuedEcho(id, msgID, text string) {
+	em := c.child(id).em
+	if strings.TrimSpace(text) != "" {
+		em.emit(&proto.UserEcho{ID: msgID, Content: text, Queued: true})
+	}
+}
+
 // TurnEnded says how it ended, as endTurn says a session's.
 func (c *childHost) TurnEnded(id string, res agent.TurnResult, err error) {
 	em := c.child(id).em

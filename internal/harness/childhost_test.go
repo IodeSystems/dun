@@ -21,10 +21,11 @@ import (
 
 // fakeHost records what a ChildHost is told.
 type fakeHost struct {
-	mu    sync.Mutex
-	wired []string
-	began []string // "<id> <text>"
-	ended []string // "<id> <reply>"
+	mu     sync.Mutex
+	wired  []string
+	began  []string // "<id> <text>"
+	ended  []string // "<id> <reply>"
+	queued []string // "<id> <msgID> <text>"
 }
 
 func (f *fakeHost) Wire(id string, _ *Config) {
@@ -43,6 +44,18 @@ func (f *fakeHost) TurnEnded(id string, res agent.TurnResult, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.ended = append(f.ended, id+" "+res.Reply)
+}
+
+func (f *fakeHost) QueuedEcho(id, msgID, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queued = append(f.queued, id+" "+msgID+" "+text)
+}
+
+func (f *fakeHost) queuedEchoes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.queued...)
 }
 
 func (f *fakeHost) snapshot() (wired, began, ended []string) {
@@ -234,6 +247,73 @@ func TestChildHost_InterruptParks(t *testing.T) {
 func TestChildHost_SpawnRefusedSaysSubPlan(t *testing.T) {
 	if r := depthRefusal(); !strings.Contains(r, "does not launch sub-agents") || !strings.Contains(r, "Write a sub-plan instead") {
 		t.Errorf("refusal: %s", r)
+	}
+}
+
+// A tell told mid-turn echoes live on the child's session: QueuedEcho
+// fires on queue acceptance, before the running turn ends, under the
+// id the queue carries the tell by — and the continuation turn that
+// takes it does not echo it a second time.
+func TestChildHost_QueuedTellEchoesLiveDuringTurn(t *testing.T) {
+	testHome(t)
+	ws := t.TempDir()
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	started, release := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	var second []llm.Message
+	child := &scriptRunner{rounds: []roundFn{
+		gated(textRound("the first answer"), started, release),
+		seen(&mu, &second, textRound("the steered answer")),
+	}}
+	host := &fakeHost{}
+	h := startHosted(t, ws, sf, map[string]*scriptRunner{"a": child}, host)
+	defer h.Close()
+	sa := spawnKidOn(t, h, "do the first thing", "a")
+	<-started // the child's turn is running
+	if out := h.AgentTell(1, "do the other thing"); !strings.HasPrefix(out, "Queued for agent #1") {
+		t.Fatalf("a working child queues the tell: %s", out)
+	}
+	// Live: the echo is already there, with the turn still gated.
+	queued := host.queuedEchoes()
+	if len(queued) != 1 {
+		t.Fatalf("queued echoes while the turn runs: %v, want exactly one", queued)
+	}
+	parts := strings.SplitN(queued[0], " ", 3)
+	if len(parts) != 3 || parts[0] != "s.1" || parts[1] == "" || parts[2] != "do the other thing" {
+		t.Fatalf("queued echo %q, want s.1 <msgID> do the other thing", queued[0])
+	}
+	msgID := parts[1]
+
+	close(release)
+	waitIdle(t, sa)
+	if got := host.queuedEchoes(); len(got) != 1 {
+		t.Errorf("queued echoes after the continuation: %v, want exactly one (no duplicate at TurnBegan)", got)
+	}
+	_, began, _ := host.snapshot()
+	if len(began) != 2 || began[1] != "s.1 " {
+		t.Errorf("turns began %v, want the continuation with empty text", began)
+	}
+	mu.Lock()
+	got := llmText(second)
+	mu.Unlock()
+	if !strings.Contains(got, "do the other thing") {
+		t.Errorf("the continuation turn must read the tell: %s", got)
+	}
+	if r := sa.report(); !strings.Contains(r, "the steered answer") {
+		t.Errorf("the report must be the answer to the steer: %s", r)
+	}
+	// The echo's id is the id the conversation carries the tell by.
+	var found bool
+	for _, it := range sa.harness().History() {
+		if it.Content == "do the other thing" {
+			found = true
+			if it.ID != msgID {
+				t.Errorf("history tell id %q, want the echo's %q", it.ID, msgID)
+			}
+		}
+	}
+	if !found {
+		t.Error("the tell is not in the child's history")
 	}
 }
 

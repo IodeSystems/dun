@@ -1381,7 +1381,22 @@ func (s *subAgent) tellInput(in UserInput) string {
 	s.idleOpenResetLocked() // a tell from anyone but the monitor ends its idle episode (childmon.go)
 	s.mu.Unlock()
 	if h != nil {
-		switch h.Gate().Offer(h, in, nil) {
+		var onQueue func()
+		if s.parent != nil && s.parent.cfg.Host != nil {
+			// Echo a queued tell live on its child's session, before the
+			// queue takes it (Offer's onQueue), under the id the queue
+			// carries it by. Held (images) and idle tells echo at their
+			// turn start, via hostTurn; Offer does not fire onQueue for
+			// either, so neither is echoed twice.
+			if in.ID == "" {
+				in.ID = NewMessageID()
+			}
+			mid, text, id := in.ID, in.Text, s.hostedID()
+			if id != "" {
+				onQueue = func() { s.parent.cfg.Host.QueuedEcho(id, mid, text) }
+			}
+		}
+		switch h.Gate().Offer(h, in, onQueue) {
 		case OfferQueued:
 			return fmt.Sprintf("Queued for agent #%d: it reads it at its next step, and its report covers it.", s.num)
 		case OfferHeld:
