@@ -470,21 +470,42 @@ func AnswerCopy(a proto.StepAsk, planDir string, p proto.PlanAnswer) (where, ext
 
 // AnswerCommands are what an answer sends the owner: the control that
 // records what (the answer's words) in the step's body and unblocks it,
-// then the message that tells the model.
+// then the message that tells the model. A step-less ask (a gateway
+// mcpx `ask`, no plan step to record or unblock) sends the message alone:
+// the host's Writer delivers it as a prompt to the asking session.
 func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Command {
+	hasStep := strings.TrimSpace(r.Step) != ""
 	c := proto.PlanAnswerCtl{Step: r.Step, Line: fmt.Sprintf("(asked %q): %s.", r.Question, what)}
 	state := fmt.Sprintf("Step %s is unblocked ([ ] todo)", r.Step)
 	next := "carry on with it."
 	note := strings.TrimSpace(p.Note)
+	if !hasStep {
+		state = "Your ask is answered"
+		switch {
+		case Rejected(p):
+			if note == "" {
+				next = "the person gave no reason: find another way."
+			} else {
+				next = "revise it as asked, or find another way."
+			}
+		case r.Kind == proto.AskApprove || r.Kind == proto.AskChoose && len(r.Picks) > 0:
+			next = "use the version given, as given, and carry on with it."
+		case r.Kind == proto.AskClarify && strings.TrimSpace(p.Ask) != "":
+			who := strings.TrimSpace(p.Ask)
+			state = "Your ask is passed to " + who
+			next = fmt.Sprintf("ask %s the question%s where they will read it, in reply to the request. Their reply unblocks you; read it, and ask again if it is still ambiguous.",
+				who, map[bool]string{true: " (the person's words)", false: ""}[note != ""])
+		}
+	}
 	switch {
-	case len(r.Artifacts) > 0 && Rejected(p):
+	case hasStep && len(r.Artifacts) > 0 && Rejected(p):
 		c.Closes = string(taskgraph.Dropped)
 		state = fmt.Sprintf("Step %s, the proposal, is dropped", r.Step)
 		next = "nothing of it is to be used. Revise it as asked and propose again (a new proposal), or find another way."
 		if note == "" {
 			next = "the person gave no reason: let it go, or find another way."
 		}
-	case len(r.Artifacts) > 0:
+	case hasStep && len(r.Artifacts) > 0:
 		c.Closes = string(taskgraph.Done)
 		state = fmt.Sprintf("Step %s, the proposal, is done", r.Step)
 		next = fmt.Sprintf("use exactly what was approved, once, for what it was approved for (%s); its id is %s. "+
@@ -495,27 +516,27 @@ func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Comma
 				extra += fmt.Sprintf("\n\n%s, as approved, word for word:\n\n%s", a.Label(i), a.Text)
 			}
 		}
-	case r.Node && Rejected(p): // the main agent's own question, resolved: closed (docs/asks.md)
+	case hasStep && r.Node && Rejected(p): // the main agent's own question, resolved: closed (docs/asks.md)
 		c.Closes = string(taskgraph.Dropped)
 		state = fmt.Sprintf("Step %s, your question, is dropped", r.Step)
 		next = "decide what follows: ask it differently if it still matters, or go on without it."
-	case r.Node:
+	case hasStep && r.Node:
 		c.Closes = string(taskgraph.Done)
 		state = fmt.Sprintf("Step %s, your question, is done with the answer", r.Step)
 		next = "the answer is the person's, as given: decide what follows from it."
-	case Rejected(p) && note == "":
+	case hasStep && Rejected(p) && note == "":
 		next = "the person gave no reason: drop the step ([-] with reason:) or find another way."
-	case Rejected(p):
+	case hasStep && Rejected(p):
 		next = "revise it as asked, then block the step again with the ask, for the new version."
-	case r.Kind == proto.AskClarify && strings.TrimSpace(p.Ask) != "":
+	case hasStep && r.Kind == proto.AskClarify && strings.TrimSpace(p.Ask) != "":
 		who := strings.TrimSpace(p.Ask)
 		c.BlockedBy, c.ReadyWhen = who, who+" answers the question"
 		state = fmt.Sprintf("Step %s stays blocked, by %s", r.Step, who)
 		next = fmt.Sprintf("ask %s the question%s where they will read it, in reply to the request. Their reply unblocks this step; read it, and ask again if it is still ambiguous.",
 			who, map[bool]string{true: " (the person's words)", false: ""}[note != ""])
-	case r.Kind == proto.AskClarify && r.Decides != "" && r.Decides != "you":
+	case hasStep && r.Kind == proto.AskClarify && r.Decides != "" && r.Decides != "you":
 		next = fmt.Sprintf("carry on with it; say in the step's account that the person decided it themselves, though it was %s's call.", r.Decides)
-	case r.Kind == proto.AskApprove || r.Kind == proto.AskChoose && len(r.Picks) > 0:
+	case hasStep && (r.Kind == proto.AskApprove || r.Kind == proto.AskChoose && len(r.Picks) > 0):
 		next = "use the version given, as given, and carry on with it."
 	}
 	ctl, _ := json.Marshal(c)
@@ -526,11 +547,19 @@ func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Comma
 	case r.Kind == proto.AskApprove:
 		event = "approved"
 	}
-	msg := Resolution{Item: fmt.Sprintf("step %s (%q)", r.Step, r.Question), Event: event,
+	item := fmt.Sprintf("step %s (%q)", r.Step, r.Question)
+	if !hasStep {
+		item = fmt.Sprintf("your ask (%q)", r.Question)
+	}
+	msg := Resolution{Item: item, Event: event,
 		What: []string{what + "."}, Next: []string{state + ": " + next + extra}, Wake: true}.Notice().Text()
+	user := proto.NewCommand("", &proto.User{Content: msg})
+	if !hasStep {
+		return []proto.Command{user}
+	}
 	return []proto.Command{
 		proto.NewCommand("", &proto.ControlCmd{ID: "plan-answer", Action: string(ctl)}),
-		proto.NewCommand("", &proto.User{Content: msg}),
+		user,
 	}
 }
 
@@ -584,7 +613,11 @@ func (a *Asks) Answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo) 
 		}
 		a.decide(ProposalDecision{ID: r.ID, Session: r.Session, Owner: r.Owner, Status: st, Note: strings.TrimSpace(p.Note), Use: r.Use, Artifacts: r.Artifacts})
 	}
-	return proto.PlanAnswered{Sent: "step " + r.Step + ": " + what}, nil
+	sent := what
+	if strings.TrimSpace(r.Step) != "" {
+		sent = "step " + r.Step + ": " + what
+	}
+	return proto.PlanAnswered{Sent: sent}, nil
 }
 
 // decide keeps the person's answer to a proposal.

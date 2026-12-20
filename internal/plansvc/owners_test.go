@@ -479,11 +479,25 @@ func TestAnswerWords(t *testing.T) {
 	if _, err := AnswerWords(imgs, proto.PlanAnswer{Choice: "A"}); err == nil {
 		t.Fatal("images are picked, not named")
 	}
-	if m := AnswerCommands(Rec{StepAsk: imgs}, "w", "", proto.PlanAnswer{Pick: &p})[1].Payload.(*proto.User).Content; !strings.Contains(m, "use the version given") {
+	// No step: the message alone, no plan-answer control to record it on.
+	cmds := AnswerCommands(Rec{StepAsk: imgs}, "w", "", proto.PlanAnswer{Pick: &p})
+	if len(cmds) != 1 {
+		t.Fatalf("a step-less answer sent %d commands, want the message alone", len(cmds))
+	}
+	if m := cmds[0].Payload.(*proto.User).Content; !strings.Contains(m, "use the version given") {
 		t.Fatalf("an image's: %s", m)
 	}
-	if m := AnswerCommands(Rec{StepAsk: ans}, "w", "", proto.PlanAnswer{Choice: "A"})[1].Payload.(*proto.User).Content; !strings.HasSuffix(m, "carry on with it.") {
+	if m := AnswerCommands(Rec{StepAsk: ans}, "w", "", proto.PlanAnswer{Choice: "A"})[0].Payload.(*proto.User).Content; !strings.HasSuffix(m, "carry on with it.") {
 		t.Fatalf("an option's: %s", m)
+	}
+	// A rejected step-less pick is not told to use the version given,
+	// and a step-less clarify passed on is told to ask the person named.
+	if m := AnswerCommands(Rec{StepAsk: imgs}, "you rejected it", "", proto.PlanAnswer{Reject: true})[0].Payload.(*proto.User).Content; strings.Contains(m, "use the version given") {
+		t.Fatalf("a rejected pick's: %s", m)
+	}
+	cl := proto.StepAsk{Kind: proto.AskClarify, Question: "Which archive?", Options: []proto.StepAskOption{{Label: "delete"}}}
+	if m := AnswerCommands(Rec{StepAsk: cl}, "you want Dana asked", "", proto.PlanAnswer{Ask: "Dana"})[0].Payload.(*proto.User).Content; !strings.Contains(m, "passed to Dana") || !strings.Contains(m, "ask Dana the question") {
+		t.Fatalf("a passed-on clarify's: %s", m)
 	}
 	// A clarify with no readings is a plain question: the person's words.
 	plain := proto.StepAsk{Kind: proto.AskClarify}

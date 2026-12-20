@@ -3,6 +3,7 @@ package acpgw
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -174,5 +175,49 @@ func TestMCPXAsk_PlannedSessionIsToldToRaiseAStep(t *testing.T) {
 	}
 	if got := s.tasks.asks.All(); len(got) != 0 {
 		t.Fatalf("%d asks recorded on refusal", len(got))
+	}
+}
+
+// A step-less ask from a non-dun agent, answered from the desk: the
+// answer is recorded on the ask (it leaves Waiting on you) and the
+// asking session is woken with it, with no plan step to unblock.
+func TestMCPXAsk_AnswerWakesTheAgentThatAsked(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(t.TempDir())
+	rep := mcpxAskCall(t, s, sid, mcpxAskBriefed())
+	if rep.Error != nil {
+		t.Fatalf("ask refused: %+v", rep.Error)
+	}
+	asks := s.tasks.asks.All()
+	if len(asks) != 1 {
+		t.Fatalf("%d asks recorded", len(asks))
+	}
+	r := asks[0]
+	if r.StepAsk.Step != "" || r.StepAsk.Session != s.tasks.planOf("fake", sid) {
+		t.Fatalf("not a step-less ask of this session: %+v", r.StepAsk)
+	}
+	code, out := call(t, hs, "POST", "/plans/answer", map[string]any{"id": r.ID, "choice": "SQLite"})
+	if code != http.StatusOK {
+		t.Fatalf("answer: %d %v", code, out)
+	}
+	if sent, _ := out["sent"].(string); !strings.Contains(sent, `you chose "SQLite"`) || strings.HasPrefix(sent, "step :") {
+		t.Fatalf("sent: %q", sent)
+	}
+	if got := s.tasks.asks.All(); len(got) != 0 {
+		t.Fatalf("the ask is still waiting: %+v", got)
+	}
+	// logHas searches the log's JSON bytes, so the predicates avoid
+	// quotes (escaped there).
+	testwait.Until(t, "the answer in the asking session", 0, func() bool {
+		return logHas(s, sid, `[dun] your ask`) &&
+			logHas(s, sid, `answered by you`) &&
+			logHas(s, sid, `you chose`) &&
+			logHas(s, sid, `SQLite`) &&
+			logHas(s, sid, "Your ask is answered: carry on with it.")
+	})
+	if code, _ := call(t, hs, "POST", "/plans/answer", map[string]any{"id": r.ID, "choice": "SQLite"}); code != http.StatusNotFound && code != http.StatusServiceUnavailable {
+		t.Fatalf("answered twice: %d", code)
 	}
 }
