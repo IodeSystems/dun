@@ -94,6 +94,8 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .lvActs { margin-top: var(--sp-2); flex-wrap: wrap; row-gap: var(--sp-1); } /* on a phone the controls wrap; none is drawn over another */
 .lvQuiet { border: 0; background: transparent; color: var(--muted); padding: var(--sp-1) var(--sp-1); white-space: nowrap; }
 .lvQuiet:hover { background: transparent; color: var(--text); }
+.lvMain { color: var(--accent); font-weight: 600; }
+.lvMain:hover { color: var(--accent); text-decoration: underline; }
 .lvEdit textarea { font-family: var(--font-mono); font-size: var(--fs-sm); }
 .plWatch { list-style: none; padding: 0 0 3px calc(16px + 2.5ch + 2 * var(--sp-2)); }
 .plWatch .lvName { color: var(--muted); font-size: var(--fs-sm); }
