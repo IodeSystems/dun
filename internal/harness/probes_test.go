@@ -245,8 +245,30 @@ func TestWindowRule_AgreesWithAgentkit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newPropsFake(t, reply)
 			e := Endpoint{URL: f.srv.URL + "/v1", Model: "m", Key: "k"}
-			r := walkProps(context.Background(), e)
-			p, okAK := llm.NewClient(e.URL, e.Key, e.Model).EndpointProps(context.Background())
+			// Both probes get a fresh bounded context, not one shared
+			// context: a shared deadline would be spent by the first
+			// probe and starve the second. The bound is the same per
+			// candidate. walkProps asks all four candidates at once,
+			// each under contextWindowTimeout, so a fresh context of
+			// that duration bounds the whole parallel walk.
+			// EndpointProps asks the candidates one at a time and
+			// adds no bound of its own except a 15m first-byte
+			// watchdog, so a 10s total would starve later candidates
+			// after earlier ones consumed it. Give it a fresh
+			// context of one contextWindowTimeout per candidate and
+			// set its per-request first-byte and stall bounds to
+			// contextWindowTimeout, so each candidate gets the same
+			// allowance as dun's per-request bound. Neither probe
+			// retries, and the comparison below stays strict.
+			dunCtx, dunCancel := context.WithTimeout(context.Background(), contextWindowTimeout)
+			r := walkProps(dunCtx, e)
+			dunCancel()
+			ak := llm.NewClient(e.URL, e.Key, e.Model)
+			ak.FirstByteTimeout = contextWindowTimeout
+			ak.StallTimeout = contextWindowTimeout
+			akCtx, akCancel := context.WithTimeout(context.Background(), 4*contextWindowTimeout)
+			p, okAK := ak.EndpointProps(akCtx)
+			akCancel()
 			if r.read != okAK || r.window != p.ContextWindow {
 				t.Errorf("dun: read=%v window=%d; agentkit: ok=%v window=%d", r.read, r.window, okAK, p.ContextWindow)
 			}
