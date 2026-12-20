@@ -30,11 +30,14 @@ export function clampFabPos(p: FabPos, width: number, height: number): FabPos {
   return { x: Math.round(Math.min(maxX, Math.max(FAB_EDGE, p.x))), y: Math.round(Math.min(maxY, Math.max(FAB_EDGE, p.y))) };
 }
 
-/** The default: bottom-right, clear of the desk's edge. */
+/** How far above the bottom edge the default sits: clear of a composer's Send and its icon row (the phone walks tapped the button for Send). */
+export const FAB_CLEAR = 176;
+
+/** The default: right, above the composer, clear of the desk's edge. */
 export function defaultFabPos(): FabPos {
   const width = typeof window === "undefined" ? 1024 : window.innerWidth;
   const height = typeof window === "undefined" ? 768 : window.innerHeight;
-  return clampFabPos({ x: width - FAB_SIZE - 16, y: height - FAB_SIZE - 16 }, width, height);
+  return clampFabPos({ x: width - FAB_SIZE - 16, y: height - FAB_SIZE - FAB_CLEAR }, width, height);
 }
 
 /** A kept position, if it is one; anything else is no position. */
