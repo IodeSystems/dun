@@ -97,12 +97,14 @@ func goOnlyPath(t *testing.T, goBin string) string {
 	return dir
 }
 
-// The shapes every stdout line must have: a bare Go identifier, or a Python
-// unittest node-id under examples/. A status line or any other shape is a leak onto the
-// name stream and fails the listing's reader.
+// The shapes every stdout line must have: a bare Go identifier, a Python
+// unittest node-id under examples/, or a desk test-file path. A status line
+// or any other shape is a leak onto the name stream and fails the listing's
+// reader.
 var (
-	lineGo = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	linePy = regexp.MustCompile(`^examples/.+\.py::[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*$`)
+	lineGo   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	linePy   = regexp.MustCompile(`^examples/.+\.py::[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*$`)
+	lineDesk = regexp.MustCompile(`^desk/.+\.test\.tsx?$`)
 )
 
 // TestTestListCoversNonGoCorpus is the proof test: the listing names the
@@ -122,7 +124,7 @@ func TestTestListCoversNonGoCorpus(t *testing.T) {
 	seen := map[string]bool{}
 	for _, n := range lines {
 		switch {
-		case lineGo.MatchString(n), linePy.MatchString(n):
+		case lineGo.MatchString(n), linePy.MatchString(n), lineDesk.MatchString(n):
 		default:
 			t.Errorf("stdout line is not a test name: %q", n)
 		}
@@ -135,12 +137,75 @@ func TestTestListCoversNonGoCorpus(t *testing.T) {
 	if !seen[want] {
 		t.Errorf("the Python test is missing from the listing: want %s", want)
 	}
+	const deskWant = "desk/src/net.test.ts"
+	if !seen[deskWant] {
+		t.Errorf("the desk test file is missing from the listing: want %s", deskWant)
+	}
+	deskCount := 0
+	for n := range seen {
+		if lineDesk.MatchString(n) {
+			deskCount++
+		}
+	}
+	if deskCount == 0 {
+		t.Errorf("the listing names no desk test files, so the whole corpus is not listed")
+	}
+}
+
+// TestDeskSectionListsTestFilesOnly pins deskSection against a synthetic
+// tree: it names *.test.ts(x) under desk/src/ as root-relative paths in
+// walk order, ignores sources and other suffixes, and degrades (empty
+// list, stderr note, no error) when desk/src is absent. The absence case
+// discriminates: a deskSection that walked the wrong root or errored on
+// a missing desk/ would fail here.
+func TestDeskSectionListsTestFilesOnly(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("desk/src/net.test.ts")
+	write("desk/src/tiles/composer.test.tsx")
+	write("desk/src/net.ts")
+	write("desk/src/notes.test.js")
+	write("desk/other.test.ts")
+	names, note, err := deskSection(root)
+	if err != nil {
+		t.Fatalf("deskSection: %v", err)
+	}
+	if note != "" {
+		t.Errorf("deskSection note = %q, want empty", note)
+	}
+	want := []string{"desk/src/net.test.ts", "desk/src/tiles/composer.test.tsx"}
+	if strings.Join(names, "\n") != strings.Join(want, "\n") {
+		t.Errorf("deskSection = %q, want %q", names, want)
+	}
+	// Absence: no desk/src at all degrades, it does not fail.
+	names, note, err = deskSection(t.TempDir())
+	if err != nil {
+		t.Fatalf("deskSection on absent desk/src: %v", err)
+	}
+	if len(names) != 0 {
+		t.Errorf("deskSection on absent desk/src = %q, want empty", names)
+	}
+	if !strings.Contains(note, "no desk/src") {
+		t.Errorf("deskSection absence note = %q, want it to name the missing desk/src", note)
+	}
 }
 
 // TestTestListDegradesWhenToolchainsMissing runs the entry point with only
-// the Go toolchain on PATH: the Python section must degrade with
-// a stderr note, exit status must stay 0, and stdout must hold nothing but
-// Go test names — no note may leak onto the name stream.
+// the Go toolchain on PATH: the Python section must degrade with a
+// stderr note while the toolchain-free desk section still lists.
+// Exit status must stay 0, and stdout must hold nothing but
+// Go and desk names — no note may leak onto the name stream. The desk
+// section walks files only and needs no toolchain, so desk names still
+// appear without python3/node; Python names do not.
 //
 // Serial: the entry point runs in this process, so the PATH it sees is the
 // process's (t.Setenv).
@@ -162,9 +227,19 @@ func TestTestListDegradesWhenToolchainsMissing(t *testing.T) {
 	if len(lines) == 0 || lines[0] == "" {
 		t.Fatalf("stdout holds no Go names\nstderr:\n%s", stderr)
 	}
+	deskCount := 0
 	for _, n := range lines {
-		if !lineGo.MatchString(n) {
-			t.Errorf("a non-Go line reached stdout with the toolchains missing: %q\nstderr:\n%s", n, stderr)
+		switch {
+		case lineGo.MatchString(n):
+		case lineDesk.MatchString(n):
+			deskCount++
+		case linePy.MatchString(n):
+			t.Errorf("a Python line reached stdout without python3: %q\nstderr:\n%s", n, stderr)
+		default:
+			t.Errorf("a non-name line reached stdout with the toolchains missing: %q\nstderr:\n%s", n, stderr)
 		}
+	}
+	if deskCount == 0 {
+		t.Errorf("no desk test files listed with the toolchains missing; the desk section should not need a toolchain\nstderr:\n%s", stderr)
 	}
 }

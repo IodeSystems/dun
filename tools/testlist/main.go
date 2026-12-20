@@ -1,5 +1,6 @@
 // Command testlist names every test in dun's corpus, one per line on
-// stdout: the Go tests and the Python tests under examples/. A listing reader (aw4's project ListTests, behind
+// stdout: the Go tests, the Python tests under examples/, and the desk
+// (vitest) test files under desk/src/. A listing reader (aw4's project ListTests, behind
 // feature attestation and test listing) takes every non-empty stdout line
 // as a test name, so the shapes below are chosen to survive that reading:
 //
@@ -9,10 +10,17 @@
 //	        ParseTestRef — which splits a name at its last slash only when
 //	        the tail is a bare Go identifier — keeps the whole node-id as
 //	        one name.
+//	Desk    test-file paths: desk/src/net.test.ts. `vitest list` lines
+//	        (`src/x.test.ts > suite > name`) are not listable as-is:
+//	        measured 1481 lines / 1358 unique, free-text tails, so one
+//	        line per test file (run it from desk/ with
+//	        `pnpm exec vitest run <file>`) is the listable form; the
+//	        `.test.ts` tail keeps the whole path as one name.
 //
-// The Python section degrades on its own: a missing python3 skips it with
-// a note on stderr and the run still exits 0 — a listing that half-runs beats one that
-// refuses. The Go section is the backbone: if it fails, the run fails.
+// The Python and desk sections degrade on their own: a missing python3 or
+// a missing desk/src skips it with a note on stderr and the run still
+// exits 0 — a listing that half-runs beats one that refuses. The Go
+// section is the backbone: if it fails, the run fails.
 //
 // Diagnostics go to stderr ONLY. The listing reader takes every non-empty
 // stdout line as a name, so a warning printed there would become a name
@@ -122,7 +130,7 @@ func isDunModule(goMod string) bool {
 }
 
 // list prints the whole corpus to stdout and returns the exit status.
-// Sections run in a fixed order (Go, Python) so the listing is
+// Sections run in a fixed order (Go, Python, desk) so the listing is
 // deterministic. A degraded Python section is a stderr note and
 // the run still exits 0; a failed Go section fails the run.
 //
@@ -163,7 +171,7 @@ func list(root string, stdout, stderr io.Writer) int {
 	for _, sec := range []struct {
 		name string
 		fn   func(string) ([]string, string, error)
-	}{{"python", pythonSection}} {
+	}{{"python", pythonSection}, {"desk", deskSection}} {
 		names, secNote, err := sec.fn(root)
 		if err != nil {
 			note("%s section: %v", sec.name, err)
@@ -222,6 +230,50 @@ func goSection(root string) ([]string, string, error) {
 		note = fmt.Sprintf("go listing: dropped %d non-identifier line(s): %s", len(dropped), strings.Join(dropped, " | "))
 	}
 	return names, note, nil
+}
+
+// deskSection lists every vitest test file under desk/src/ as its
+// root-relative path (desk/src/net.test.ts), needing no pnpm install.
+// It deliberately lists files,
+// not `vitest list` cases: the case lines duplicate (1481 lines, 1358
+// unique, measured) and carry free-text tails, so they are not unique
+// names; a file path is unique and its .test.ts(x) tail keeps it one
+// whole name under ParseTestRef. Walking files needs no pnpm install, so
+// the section degrades only when desk/src itself is absent.
+func deskSection(root string) ([]string, string, error) {
+	base := filepath.Join(root, "desk", "src")
+	if _, err := os.Stat(base); err != nil {
+		if os.IsNotExist(err) {
+			return nil, "no desk/src; skipping the desk section", nil
+		}
+		return nil, fmt.Sprintf("stat desk/src: %v; skipping the desk section", err), nil
+	}
+	var files []string
+	err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if !strings.HasSuffix(name, ".test.ts") && !strings.HasSuffix(name, ".test.tsx") {
+			return nil
+		}
+		rel, relErr := filepath.Rel(root, p)
+		if relErr != nil {
+			return relErr
+		}
+		files = append(files, filepath.ToSlash(rel))
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Sprintf("walking desk/src: %v; skipping the desk section", err), nil
+	}
+	if len(files) == 0 {
+		return nil, "no desk test files under desk/src; nothing to list there", nil
+	}
+	return files, "", nil
 }
 
 // pythonSection lists every test method under examples/ as a node-id.
