@@ -23,6 +23,7 @@ require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/gtank/ristretto255 v0.2.0
 	github.com/iodesystems/agentkit v0.53.0
+	github.com/iodesystems/agentkit/adapt v0.1.0
 	github.com/iodesystems/agentkit/trust/keypart v0.53.0
 	github.com/iodesystems/bubbleteandmd v0.8.0
 	github.com/iodesystems/openai-claude-api-shim v0.7.0
@@ -64,7 +65,6 @@ require (
 	github.com/charmbracelet/x/windows v0.2.2 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
-	github.com/danielgtaylor/huma/v2 v2.41.0 // indirect
 	github.com/dlclark/regexp2/v2 v2.13.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/elliotchance/orderedmap/v2 v2.2.0 // indirect
@@ -78,7 +78,6 @@ require (
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/hhrutter/tiff v1.0.8 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
-	github.com/iodesystems/gwag/v2 v2.11.0 // indirect
 	github.com/iodesystems/sqlc-go-codegen-metaquery v1.7.0 // indirect
 	github.com/kr/text v0.2.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect

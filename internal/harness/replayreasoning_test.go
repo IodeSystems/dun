@@ -187,7 +187,7 @@ func TestResolveReplay_TemplateRecordedAndStored(t *testing.T) {
 }
 
 // A template read that no longer renders reasoning removes the stored claim
-// from the template that did; the family table then decides.
+// from the template that did, and says none: the template does not read it.
 func TestResolveReplay_TemplateWithoutReasoningRemovesStaleClaim(t *testing.T) {
 	capsHome(t)
 	t.Setenv(replayEnv, "")
@@ -197,8 +197,8 @@ func TestResolveReplay_TemplateWithoutReasoningRemovesStaleClaim(t *testing.T) {
 	c.SetCapabilities(llm.Capabilities{Facts: map[string]llm.Fact{llm.CapReasoningReplay: {
 		Value: replayWanted, Source: llm.SourceDeclared, Evidence: "an older template", At: time.Now()}}})
 	got := resolveReplay(context.Background(), Endpoint{URL: srv.URL + "/v1", Model: "some-gguf"}, c)
-	if got.mode != agent.ReplayNone || got.source != "unknown" {
-		t.Errorf("got %s, want none (unknown)", got)
+	if got.mode != agent.ReplayNone || got.source != "template" {
+		t.Errorf("got %s, want none (template)", got)
 	}
 	if _, ok := c.Capabilities().Facts[llm.CapReasoningReplay]; ok {
 		t.Error("the stale template claim was kept")
@@ -225,8 +225,9 @@ func TestDecideReplay_Precedence(t *testing.T) {
 		"family yes":               {llm.Fact{}, false, "", "Qwen4-35B-A3B", agent.ReplayTurn, "declared"},
 		"family no":                {llm.Fact{}, false, "", "deepseek-r1", agent.ReplayNone, "declared"},
 		"deepseek wants all":       {llm.Fact{}, false, "", "deepseek-chat", agent.ReplayAll, "declared"},
-		"unknown is none":          {llm.Fact{}, false, "", "gpt-4o", agent.ReplayNone, "unknown"},
-		"invalid override ignored": {llm.Fact{}, false, "all", "gpt-4o", agent.ReplayNone, "unknown"},
+		"unknown sends the turn's": {llm.Fact{}, false, "", "gpt-4o", agent.ReplayTurn, "unknown"},
+		"invalid override ignored": {llm.Fact{}, false, "all", "gpt-4o", agent.ReplayTurn, "unknown"},
+		"glimmer from adapt":       {llm.Fact{}, false, "", "local-muse-glimmer-1.5-30b", agent.ReplayTurn, "declared"},
 	} {
 		got := decideReplay(tc.fact, tc.has, tc.override, tc.model)
 		if got.mode != tc.mode || got.source != tc.source {
@@ -346,12 +347,13 @@ func TestHarness_ReplaysOnlyTheTurnsReasoning(t *testing.T) {
 	}
 }
 
-// Unknown (no endpoint, no override): requests carry no reasoning.
-func TestHarness_UnknownReplaysNothing(t *testing.T) {
+// Unknown (no endpoint, no override): the best request, this turn's
+// reasoning; a refusal is learned and resent without it.
+func TestHarness_UnknownReplaysTheTurn(t *testing.T) {
 	t.Setenv(replayEnv, "")
 	r := &scriptRunner{}
 	h := startScripted(t, r)
-	if h.shaper.Policy.ReplayReasoning != agent.ReplayNone {
-		t.Errorf("policy %q, want none", h.shaper.Policy.ReplayReasoning)
+	if h.shaper.Policy.ReplayReasoning != agent.ReplayTurn {
+		t.Errorf("policy %q, want turn", h.shaper.Policy.ReplayReasoning)
 	}
 }

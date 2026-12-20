@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/iodesystems/agentkit/adapt"
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 )
@@ -45,8 +45,10 @@ import (
 //	template   the server's chat template (GET /props) reads reasoning_content
 //	           on its messages: recorded reasoning.replay=wanted, source
 //	           declared (the endpoint's own claim), so evidence replaces it
-//	declared   replayFamilies below, by model id
-//	unknown    none: requests stay byte-identical to before
+//	declared   agentkit/adapt's family table, by model id
+//	unknown    this turn's: the best request (a refusal is learned)
+//
+// A template or caps flag that says the field is not read makes it none.
 //
 // The family answer is not put in the record: it is dun's table, recomputed
 // each start, and a stored copy would outlive a fix to the table (as host
@@ -77,74 +79,37 @@ func (c replayChoice) String() string {
 	return mode + " (" + c.source + ": " + c.why + ")"
 }
 
-// replayFamilies is what dun knows of model families whose servers expose no
-// template, matched in order on the model id lowercased with -, _, . and
-// spaces removed. Small on purpose: each row cites its evidence; a model not
-// here is unknown until its template or a refusal says.
-var replayFamilies = []struct {
-	has   []string // every one must be in the id
-	wants bool
-	all   bool // every turn's reasoning, not only this turn's (the API demands it)
-	why   string
-}{
-	// First: an R1 distill is named for its base (Qwen, Llama) too.
-	{[]string{"deepseekr1"}, false, false, "DeepSeek R1's API rejects reasoning_content in input"},
-	// V3.2 and later (deepseek-chat, deepseek-reasoner, deepseek-v4-*): with
-	// tools in thinking mode "the reasoning_content must be fully passed back
-	// to the API in all subsequent requests", previous user turns included,
-	// else a 400 (api-docs.deepseek.com/guides/thinking_mode, read 2026-12-08).
-	{[]string{"deepseek"}, true, true, "DeepSeek thinking mode with tools requires every turn's reasoning_content back"},
-	{[]string{"claude"}, true, false, "Anthropic requires the signed thinking blocks with tool use"},
-	// Qwen3 and later: the template renders reasoning_content after the last
-	// user query (ns.last_query_index), an empty think block when none is sent.
-	{[]string{"qwen3"}, true, false, "Qwen3+ chat template renders reasoning after the last user query"},
-	{[]string{"qwen4"}, true, false, "Qwen3+ chat template renders reasoning after the last user query"},
-	{[]string{"kimik2", "thinking"}, true, false, "Kimi K2 Thinking: keep reasoning_content within a tool loop"},
-	{[]string{"minimaxm2"}, true, false, "MiniMax M2: keep the think content in history"},
-	// GLM 4.5+: the template renders reasoning_content for assistant messages
-	// after the last user message (ns.last_user_index).
-	{[]string{"glm45"}, true, false, "GLM 4.5+ chat template renders reasoning after the last user message"},
-	{[]string{"glm46"}, true, false, "GLM 4.5+ chat template renders reasoning after the last user message"},
-	{[]string{"glm47"}, true, false, "GLM 4.5+ chat template renders reasoning after the last user message"},
-	{[]string{"glm5"}, true, false, "GLM 4.5+ chat template renders reasoning after the last user message"},
-}
-
-var replayIDStrip = strings.NewReplacer("-", "", "_", "", ".", "", " ", "")
-
-// declaredReplay is the family table's answer for model; known false when no
-// row matches.
+// declaredReplay is agentkit/adapt's family table, as dun's mode: refuses and
+// ignores are none, renders is this turn's, requires_all is every turn's (the
+// one case dun sends reasoning across user turns: the API refuses the tool loop
+// without it). known false when no row matches. The table lives in adapt so
+// corrallm, aw4 and dun read one copy, and a new row is a dependency bump.
 func declaredReplay(model string) (mode agent.ReasoningReplay, known bool, why string) {
-	id := replayIDStrip.Replace(strings.ToLower(model))
-	for _, f := range replayFamilies {
-		all := true
-		for _, s := range f.has {
-			if !strings.Contains(id, s) {
-				all = false
-				break
-			}
-		}
-		if all {
-			switch {
-			case f.wants && f.all:
-				return agent.ReplayAll, true, f.why
-			case f.wants:
-				return agent.ReplayTurn, true, f.why
-			}
-			return agent.ReplayNone, true, f.why
-		}
+	v := adapt.ReplayFromFamily(model)
+	if !v.Known() {
+		return agent.ReplayNone, false, ""
 	}
-	return agent.ReplayNone, false, ""
+	return modeFor(v.Replay), true, v.Evidence
 }
 
-// reTemplateReasoning finds a template that reads reasoning_content off a
-// message: Qwen's message.reasoning_content, GLM's m.reasoning_content, a
-// message['reasoning_content'] form. A chat template only reads the input
-// messages, so reading the field is rendering it for some assistant turn.
-var reTemplateReasoning = regexp.MustCompile(`\.\s*reasoning_content\b|\[\s*['"]reasoning_content['"]\s*\]`)
+// modeFor is an adapt verdict as dun's policy: never across user turns but
+// where the API demands it.
+func modeFor(r adapt.Replay) agent.ReasoningReplay {
+	switch r {
+	case adapt.ReplayRequiresAll:
+		return agent.ReplayAll
+	case adapt.ReplayRenders, adapt.ReplayUnknown:
+		return agent.ReplayTurn
+	}
+	return agent.ReplayNone
+}
 
 // templateRendersReasoning reports whether a Jinja chat template renders an
-// assistant message's reasoning_content.
-func templateRendersReasoning(tmpl string) bool { return reTemplateReasoning.MatchString(tmpl) }
+// assistant message's reasoning_content, by adapt's reading of a /props body.
+func templateRendersReasoning(tmpl string) bool {
+	b, _ := json.Marshal(map[string]string{"chat_template": tmpl})
+	return adapt.ReplayFromProps(b).Replay == adapt.ReplayRenders
+}
 
 // propsTimeout bounds each /props read: it runs at startup, and a server that
 // does not answer costs the template answer, not the start.
@@ -297,7 +262,11 @@ func decideReplay(fact llm.Fact, hasFact bool, override, model string) replayCho
 	if mode, known, why := declaredReplay(model); known {
 		return replayChoice{mode, "declared", why}
 	}
-	return replayChoice{agent.ReplayNone, "unknown", "no template that reads reasoning_content, no refusal, model not in the family table"}
+	// The best request: nothing has said the field fails or is wasted, and a
+	// refusal is learned and resent without it (agentkit llm/replay.go), so
+	// unknown sends this turn's reasoning (Carl 2026-12-19: always send the
+	// best request; the route or the retry adjusts it).
+	return replayChoice{agent.ReplayTurn, "unknown", "no template, no refusal, model not in adapt's family table: the best request"}
 }
 
 // replayResolved caches the decision per endpoint+model for the process: a
@@ -313,6 +282,7 @@ func resolveReplay(ctx context.Context, e Endpoint, runner any) replayChoice {
 		return v.(replayChoice)
 	}
 	fact, has := replayFact(runner)
+	ignores := "" // the template's evidence when it says the field is not read
 	if tmpl, from, preserve, found := templateFor(ctx, e); found && (tmpl != "" || preserve != nil) {
 		// The server's caps flag outranks reading its template: it is the
 		// server saying what it does with the field, and a server that renders
@@ -322,6 +292,9 @@ func resolveReplay(ctx context.Context, e Endpoint, runner any) replayChoice {
 		if preserve != nil {
 			renders = *preserve
 			ev = fmt.Sprintf("GET %s: chat_template_caps.supports_preserve_reasoning=%v", from, *preserve)
+		}
+		if !renders {
+			ignores = strings.Replace(ev, "renders", "does not read", 1)
 		}
 		if rec, ok := runner.(capsRecorder); ok {
 			if recordTemplateReplay(rec, renders, ev) {
@@ -333,6 +306,10 @@ func resolveReplay(ctx context.Context, e Endpoint, runner any) replayChoice {
 		}
 	}
 	c := decideReplay(fact, has, os.Getenv(replayEnv), e.Model)
+	if ignores != "" && (c.source == "declared" || c.source == "unknown") {
+		// The server's template or caps say the field changes nothing.
+		c = replayChoice{agent.ReplayNone, "template", ignores}
+	}
 	if e.Model == "" { // a test's harness: nothing to key the once on
 		return c
 	}
