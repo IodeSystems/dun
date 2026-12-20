@@ -244,6 +244,14 @@ describe("dun's /clear", () => {
     expect(s.ended).toBeUndefined();
   });
 
+  it("resets the context figure and keeps the session's lifetime spend", () => {
+    let s = newSession("s1", "dun", "/w", "box");
+    s = applyNotes(s, [{ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "usage_update", used: 42_000, size: 200_000, cost: { amount: 1.25, currency: "USD" } } } }]);
+    expect(s.usage?.used).toBe(42_000);
+    s = applyNotes(s, [{ method: "_dun/reset", params: { sessionId: "s1", conversation: "s1.c2" } }]);
+    expect(s.usage).toEqual({ used: 0, size: 200_000, cost: { amount: 1.25, currency: "USD", estimate: false } });
+  });
+
   it("marks the gateway's rename nudge and what its turn says as the agent's (not drawn), and takes dun_rename's title", () => {
     const user = (content: object) => ({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "user_message_chunk", content } } });
     const agent = (t: string) => ({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: text(t) } } });

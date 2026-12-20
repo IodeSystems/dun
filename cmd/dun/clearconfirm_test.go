@@ -13,6 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/spendmeter"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
@@ -392,5 +393,51 @@ func TestClearedConversationsPlanIsNotTheSuccessors(t *testing.T) {
 	}
 	if got, ok := harness.PlanForConversation(sess, "s.c1"); !ok || len(got.Nodes) != 1 || !strings.Contains(got.Nodes[0].Title, "the old task") {
 		t.Errorf("s.c1's plan changed by the successor's: %+v, ok %v", got, ok)
+	}
+}
+
+// A clear resets the context figure and keeps the session's lifetime
+// spend: the reset answer carries the cleared conversation's context
+// (its last usage's Active) and the session's lifetime spend, and the
+// successor turn's usage carries the new conversation's context against
+// the same lifetime cost — the clear zeroes neither the meter nor the
+// cost, and the successor's context is not the cleared one's.
+func TestClearResetsTheContextAndKeepsTheSpend(t *testing.T) {
+	meter := spendmeter.NewMeter()
+	g := newEngineRig(t, &clearRunner{}, func(c *harness.Config) { c.Spend = meter })
+	g.waitFor("ready", isType("ready"))
+
+	g.send(&proto.User{Content: strings.Repeat("the old task, in some detail ", 300)})
+	first := g.waitFor("the first turn's usage", isType("usage"))
+	g.waitFor("the first turn's done", isType("done"))
+	firstActive, _ := first["active"].(float64)
+	if firstActive <= 0 {
+		t.Fatalf("the first turn's usage has no context figure: %v", first)
+	}
+	// A response's cost, as the llm.Client.OnUsage hook cmd/dun wires
+	// notes it into the meter (harness.Config.Spend): the session's
+	// lifetime spend after the first turn.
+	meter.Note(llm.Usage{Cost: llm.Cost{Reported: true, Amount: 1.25, Currency: "USD"}})
+
+	g.slash("clear")
+	reset := g.waitFor("reset", isType("reset"))
+	if got, _ := reset["context"].(float64); got != firstActive {
+		t.Errorf("reset context = %v, want the cleared conversation's %v", reset["context"], firstActive)
+	}
+	spend, _ := reset["spend"].(map[string]any)
+	if spend == nil || spend["session_cost"] != 1.25 {
+		t.Fatalf("reset spend = %v, want the session's lifetime spend 1.25", reset["spend"])
+	}
+
+	g.send(&proto.User{Content: "new"})
+	next := g.waitFor("the successor turn's usage", isType("usage"))
+	g.waitFor("the successor turn's done", isType("done"))
+	nextActive, _ := next["active"].(float64)
+	if nextActive <= 0 || nextActive == firstActive {
+		t.Errorf("successor usage active = %v, want the new conversation's, not the cleared %v", nextActive, firstActive)
+	}
+	ns, _ := next["spend"].(map[string]any)
+	if ns == nil || ns["session_cost"] != 1.25 {
+		t.Errorf("successor usage spend = %v, want the same lifetime spend 1.25", next["spend"])
 	}
 }

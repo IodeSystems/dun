@@ -63,9 +63,10 @@ func usageEvent(h *harness.Harness, u agent.TokenUsage) *proto.Usage {
 // usageTally is the last cumulative tally a usage event carried, and the
 // seed: what the engines before this one counted on the session (tally.go).
 type usageTally struct {
-	mu   sync.Mutex
-	base agent.TokenUsage
-	last agent.TokenUsage
+	mu            sync.Mutex
+	base          agent.TokenUsage
+	last          agent.TokenUsage
+	emittedActive int // Active of the last usage event at() produced
 }
 
 var lastUsage usageTally
@@ -75,6 +76,18 @@ func (t *usageTally) seed(b agent.TokenUsage) {
 	t.mu.Lock()
 	t.base = b
 	t.mu.Unlock()
+}
+
+// active is the context figure of the last usage event emitted (its
+// Active, the window now): the cleared conversation's figure, read at a
+// /clear before the new conversation's first turn replaces it. It is
+// recorded on every at, not just when the tally advances: a tally behind
+// the last one (a fresh harness in this process) still emits its own
+// Active, and that is what a surface last showed.
+func (t *usageTally) active() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.emittedActive
 }
 
 // total is u (this process's tally) with the seed added.
@@ -92,12 +105,14 @@ func (t *usageTally) at(u agent.TokenUsage) agent.TokenUsage {
 	defer t.mu.Unlock()
 	if u.Turns >= t.last.Turns {
 		t.last = u
+		t.emittedActive = u.Active
 		return addUsage(t.base, u)
 	}
 	out := t.last
 	if u.Active > 0 {
 		out.Active = u.Active
 	}
+	t.emittedActive = out.Active
 	return addUsage(t.base, out)
 }
 

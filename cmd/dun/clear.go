@@ -93,10 +93,18 @@ func clearNow(h *harness.Harness, em *emitter, clk *harness.PhaseClock, c clearC
 		h.DropOpenWork(harness.ClearDroppedWhy)
 	}
 	jobs, items := clearKept(h, c)
+	// The reset answer carries both figures as they stood: the cleared
+	// conversation's context (the last usage's Active) and the session's
+	// lifetime spend. Read before h.Reset starts the new conversation.
+	context := lastUsage.active()
+	var spend *proto.Spend
+	if snap := h.Spend(); snap.CostedCalls > 0 {
+		spend = spendProto(snap, time.Now())
+	}
 	conv := h.Reset()
 	h.ClearKept(jobs, items)
 	clk.Mark("clear")
-	em.emit(&proto.ResetEvent{Timing: clk.Timing(), Conversation: conv})
+	em.emit(&proto.ResetEvent{Timing: clk.Timing(), Conversation: conv, Context: context, Spend: spend})
 }
 
 // newClear is a clear's clock, started now.

@@ -858,9 +858,13 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
       case "_dun/reset":
         // dun's /clear: a new conversation from here; the tile folds what
         // came before (the model no longer sees it), and names the
-        // conversation the clear started as the one being shown.
+        // conversation the clear started as the one being shown. The
+        // context figure resets with the conversation (used is 0 until
+        // the successor's first usage_update); the session's lifetime
+        // spend does not, so the cost is kept.
         d.s.clearedAt = d.items().length;
         if (typeof n.params?.conversation === "string" && n.params.conversation) d.s.conversation = n.params.conversation;
+        if (d.s.usage) d.s.usage = { ...d.s.usage, used: 0, answeredBy: undefined };
         break;
       case "_dunacp/window": // a windowed load's seq range: what "older" pages from
         d.s.firstSeq = typeof n.params?.first === "number" ? n.params.first : undefined;

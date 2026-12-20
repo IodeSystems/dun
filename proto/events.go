@@ -969,9 +969,17 @@ type PromptText struct {
 // took from the command: a turn that had to stop first is a phase of it.
 // Conversation is the id of the conversation the clear started, which
 // the session now carries: a surface names it as the one it is showing.
+// Context is the cleared conversation's context figure, tokens in the
+// window at the clear (the last usage's Active): it resets with the
+// conversation, so this is the last figure the old one had. Spend is the
+// session's lifetime spend, the cost figure usage carries: it does not
+// reset, and the successor conversation's usage carries the same total.
+// Both are absent when nothing has been measured yet.
 type ResetEvent struct {
 	Timing       *Timing `json:"timing,omitempty"`
 	Conversation string  `json:"conversation,omitempty"`
+	Context      int     `json:"context,omitempty"`
+	Spend        *Spend  `json:"spend,omitempty"`
 }
 
 // Clearing: a /clear waits for the running turn to stop before it clears
