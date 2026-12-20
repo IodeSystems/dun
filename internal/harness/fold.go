@@ -513,7 +513,14 @@ func askNode(g *taskgraph.Graph) *taskgraph.Node {
 func (h *Harness) planAsk(ctx context.Context, a foldAsk) {
 	details := strings.TrimSpace(a.full() + "\n\n" + askTag)
 	title := "Current ask: " + oneLine(a.text, 100)
-	err := planStore{h}.Update(ctx, func(g *taskgraph.Graph) error {
+	// Unchanged: leave the file as it is (noteAsk calls this on every fold).
+	if n := askNode(h.currentPlan()); n != nil && n.Details == details && n.Title == title {
+		return
+	}
+	// Through planEdit, not the store alone: the plan file is the plan's
+	// edit surface, so a store change that skips it leaves the ask node
+	// out of the file dunctl plan show and the store both report.
+	err := h.planEdit(func(g *taskgraph.Graph) error {
 		if n := askNode(g); n != nil {
 			if n.Details == details && n.Title == title {
 				return nil
@@ -546,7 +553,11 @@ func (h *Harness) clearAsk() {
 	h.askMu.Lock()
 	h.ask = foldAsk{}
 	h.askMu.Unlock()
-	_ = planStore{h}.Update(context.Background(), func(g *taskgraph.Graph) error {
+	if askNode(h.currentPlan()) == nil {
+		return
+	}
+	// Through planEdit, as planAsk: the drop must reach the plan file too.
+	_ = h.planEdit(func(g *taskgraph.Graph) error {
 		if n := askNode(g); n != nil {
 			return g.SetStatus(n.ID, taskgraph.Dropped, "the conversation was cleared")
 		}
