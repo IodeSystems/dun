@@ -413,3 +413,84 @@ func TestTrust_HistoryShowsRunsAndSignedItems(t *testing.T) {
 		t.Fatalf("the grant's approved change: %+v", grant.Granted)
 	}
 }
+
+// Trust comes with the install: the setup Link records (the producer
+// trust-setup.sh drives through `dun-acp trust link`) is enough for
+// Open to bring the embedded Authority up in-process, and for
+// EnableTrust to offer it through GET /host/trust; a home with no
+// trust setup brings none up, and no separate trust server is dialed
+// (only the local httptest server is used here).
+func TestTrust_ComesWithTheInstall(t *testing.T) {
+	getTrust := func(hsURL string) trustAnswer {
+		t.Helper()
+		req, _ := http.NewRequest("GET", hsURL+"/host/trust", nil)
+		req.Header.Set("Authorization", "Bearer tok")
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		if r.StatusCode != 200 {
+			t.Fatalf("/host/trust: %d %s", r.StatusCode, strings.TrimSpace(string(b)))
+		}
+		var a trustAnswer
+		if err := json.Unmarshal(b, &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+
+	// Positive: a device key pinned at the link, a home linked to it,
+	// the embedded Authority opened from that home, offered by the
+	// gateway.
+	s, hs := newTestServer(t)
+	home := t.TempDir()
+	devPub, _, _ := ed25519.GenerateKey(rand.Reader)
+	hostKey, _, _ := ed25519.GenerateKey(rand.Reader)
+	ls := &acpsys.LogState{Members: []acpsys.Member{{Kind: acpsys.KindDevice, Key: devPub}}}
+	if _, err := hosttrust.Link(hosttrust.Setup{Host: "box", User: "dun", Person: "carl", PersonHome: "/home/carl", Home: home, Gateway: home, Unit: "dun-acp", Queue: t.TempDir()}, ls); err != nil {
+		t.Fatal(err)
+	}
+	if err := hosttrust.SetHostKey(home, hex.EncodeToString(hostKey)); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := hosttrust.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if svc == nil {
+		t.Fatal("Open of a linked home: nil Service")
+	}
+	if svc.Authority() == nil {
+		t.Fatal("Open of a linked home: no embedded Authority")
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	s.EnableTrust(svc, "trust.0123456789abcdef")
+
+	a := getTrust(hs.URL)
+	if !a.Linked || !a.HostKey {
+		t.Fatalf("the linked home through the gateway: %+v", a)
+	}
+	if len(a.Devices) != 1 || !bytes.Equal(a.Devices[0], devPub) || !bytes.Equal(a.Device, devPub) {
+		t.Fatalf("the pinned device: %+v", a.Devices)
+	}
+	if len(a.Steps) == 0 || len(a.Scripts) == 0 {
+		t.Fatalf("the enrollment offer: steps %v scripts %v", a.Steps, a.Scripts)
+	}
+
+	// Absence: a fresh empty home opens to nothing, and a server with
+	// EnableTrust never called reports no trust.
+	empty := t.TempDir()
+	if svc, err := hosttrust.OpenWith(empty, hosttrust.Options{}); svc != nil || err != nil {
+		t.Fatalf("OpenWith of an empty home: %v, %v", svc, err)
+	}
+	if svc, err := hosttrust.Open(empty); svc != nil || err != nil {
+		t.Fatalf("Open of an empty home: %v, %v", svc, err)
+	}
+	_, hs2 := newTestServer(t)
+	a = getTrust(hs2.URL)
+	if a.Linked || a.HostKey || len(a.Devices) != 0 || len(a.Steps) != 0 || len(a.Scripts) != 0 {
+		t.Fatalf("a home with no trust setup: %+v", a)
+	}
+}
