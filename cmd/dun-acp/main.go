@@ -266,115 +266,15 @@ func serve(dir string, args []string) error {
 		return serveCheck(dir, *addr, oc, !*offline)
 	}
 
-	cfgPath := filepath.Join(dir, "agents.json")
-	cfg, err := acpgw.LoadConfig(cfgPath)
-	if err != nil {
-		return err
-	}
-	tok, err := acpgw.LoadOrCreateToken(dir)
-	if err != nil {
-		return err
-	}
-	s := acpgw.NewServer(cfg, tok, log.Printf)
-	s.Origins = origins
-	s.Home = dir
-	s.LogDays = *logDays
-	s.UseDund() // dund's sessions in the messaging namespace (msg.go)
-	s.Version, s.Release = version, released()
-	s.SetReporter(sink) // reporter.go
-	acpgw.ClientVersion = version
-	s.PruneLogs()
-	if *name == "" {
-		if *name, err = acpgw.DefaultName(); err != nil {
-			return err
-		}
-	}
-	if !acpgw.ValidName(*name) {
-		return fmt.Errorf("--name %q: letters, digits, '.', '_' and '-', up to 64", *name)
-	}
-	s.Name = *name
-	hostsPath := filepath.Join(dir, "hosts.json")
-	hs, err := acpgw.LoadHosts(hostsPath)
-	if err != nil {
-		return err
-	}
-	if err := s.SetHosts(hs); err != nil {
-		return fmt.Errorf("%s: %w", hostsPath, err)
-	}
-	s.HostsPath = hostsPath // the desk's "Remove from hosts.json"
-	if *desk != "" {
-		if _, err := os.Stat(filepath.Join(*desk, "index.html")); err != nil {
-			return fmt.Errorf("--desk %s: no index.html", *desk)
-		}
-		s.Desk = os.DirFS(*desk)
-	} else if d, ok := acpgw.EmbeddedDesk(); ok {
-		s.Desk = d
-	}
-	if oc.On() {
-		if err := s.EnableOIDC(oc); err != nil {
-			return err
-		}
-		cb := oc.Redirect
-		if cb == "" {
-			cb = acpgw.CallbackFor(*addr)
-		}
-		if err := s.PreflightOIDC(context.Background(), cb); err != nil {
-			return fmt.Errorf("sign-in: %w", err)
-		}
-		log.Printf("dun-acp: sign-in with %s (client %s, callback %s)", oc.Issuer, oc.ClientID, cb)
-	}
-	if *detect {
-		m := managedDun(dir)
-		dctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		d := newDetector(dir, m)
-		d.Logf = log.Printf
-		s.EnableDetection(dctx, d, m)
-		cancel()
-		if u := gatewayUpdates(dir, *unit, d.Env); u != nil {
-			s.EnableUpdates(u)
-		}
-	}
-	ln, err := net.Listen("tcp", *addr)
-	if err != nil {
-		return err
-	}
-	s.SetSelfURL(selfURL(ln.Addr()))
-	s.StartLoops() // dun_loop's loops (an overdue one kept from before fires once)
-	s.StartPush()  // Web Push to the devices subscribed (push.go)
-	// dund at once when its last stop left work (wakedund.go): what an
-	// update or a reboot cut resumes with no desk open.
-	go s.WakeDund(context.Background())
-	// One origin per system (docs/relay.md): a request naming another
-	// system's origin (its Host or its Origin, <label>.localhost:<port>) is
-	// refused. The host is the link's too: one copy of the system.
-	sysHost, err := acpsys.OpenHost(dir)
-	if err != nil {
-		return err
-	}
-	// The desk this gateway serves is <label>.localhost on its port: the
-	// loopback origin a passkey approval is checked against, port and all.
-	sysHost.SetDesk(selfURL(ln.Addr()))
-	srv := &http.Server{Handler: sysorigin.Guard(sysHost.Label, sysorigin.Apexes(apexes).With(), s), ReadHeaderTimeout: 10 * time.Second}
-	nAgents := s.AgentCount()
-	log.Printf("%s: gateway %s at http://%s, %d agents (%d from %s), %d other hosts; token: dun-acp token", versionLine(), s.Name, ln.Addr(), nAgents, len(cfg.Agents), cfgPath, len(hs))
-	if nAgents == 0 {
-		log.Printf("dun-acp: no ACP agents here: the desk offers to install dun (dun-acp agents install dun), or add them to %s", cfgPath)
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	// An approved offer or withdrawal (docs/dun-acp.md "Sharing between
-	// hosts") takes effect on its owner when the owner's log has it: dund
-	// folds the log again on each change.
-	sysHost.OnLogChange(func() { s.SystemChanged(ctx) })
-	s.EnableSandboxes(sysHost, sysHost.Keys.SignPub()) // the sandboxes' minimum (acpgw/sandbox.go)
-	// An agent other than dun starts as a pick without ZDR, unless the
-	// person blessed it (acpgw/externalagent.go; dun's blessed_agents).
-	s.EnableAgentData(func(id string) bool { return dunconfig.LoadConfig().AgentBlessed(id) })
-	kp := enableKeypart(ctx, dir, s, sysHost)
-	if err := enableTrust(ctx, dir, s, sysHost, kp); err != nil {
-		log.Printf("dun-acp: trust: %v (the host's privileged steps are off)", err)
-	}
-	if err := startLink(ctx, sysHost, *relayURL, selfURL(ln.Addr()), tok, linkOpts{directPort: *directPort, origins: origins, webrtc: *webrtc, stun: stunURLs, keypart: kp}); err != nil {
+	srv, ln, s, _, err := startGateway(ctx, dir, gatewayOpts{
+		addr: *addr, desk: *desk, name: *name, unit: *unit, detect: *detect,
+		logDays: *logDays, origins: origins, apexes: apexes, oc: oc,
+		relayURL: *relayURL, directPort: *directPort, webrtc: *webrtc,
+		stunURLs: stunURLs, sink: sink,
+	})
+	if err != nil {
 		return err
 	}
 	errc := make(chan error, 1)
@@ -391,6 +291,136 @@ func serve(dir string, args []string) error {
 		err = nil
 	}
 	return err
+}
+
+// gatewayOpts are serve's settings for one host gateway. A zero relayURL
+// (or "off") with a host in no system starts no relay link: the plain
+// local origin (127.0.0.1 or a LAN address), with the gateway's token as
+// the only credential.
+type gatewayOpts struct {
+	addr       string
+	desk       string
+	name       string
+	unit       string
+	detect     bool
+	logDays    int
+	origins    []string
+	apexes     []string
+	oc         acpgw.OIDCConfig
+	relayURL   string
+	directPort int
+	webrtc     bool
+	stunURLs   []string
+	sink       bugreport.Sink
+}
+
+// startGateway builds and listens for a host gateway the way serve does:
+// agents.json (missing: none), the token (made on first use), hosts.json
+// (missing: no other hosts), the desk, detection and OIDC only when
+// asked, and the system host, trust and relay link — the link only when
+// a relay is configured and this host has joined a system. It returns
+// the server and its listener; the caller serves and shuts them down.
+func startGateway(ctx context.Context, dir string, o gatewayOpts) (*http.Server, net.Listener, *acpgw.Server, *acpsys.Host, error) {
+	cfgPath := filepath.Join(dir, "agents.json")
+	cfg, err := acpgw.LoadConfig(cfgPath)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	tok, err := acpgw.LoadOrCreateToken(dir)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	s := acpgw.NewServer(cfg, tok, log.Printf)
+	s.Origins = o.origins
+	s.Home = dir
+	s.LogDays = o.logDays
+	s.UseDund()
+	s.Version, s.Release = version, released()
+	s.SetReporter(o.sink)
+	acpgw.ClientVersion = version
+	s.PruneLogs()
+	if o.name == "" {
+		if o.name, err = acpgw.DefaultName(); err != nil {
+			return nil, nil, nil, nil, err
+		}
+	}
+	if !acpgw.ValidName(o.name) {
+		return nil, nil, nil, nil, fmt.Errorf("--name %q: letters, digits, '.', '_' and '-', up to 64", o.name)
+	}
+	s.Name = o.name
+	hostsPath := filepath.Join(dir, "hosts.json")
+	hs, err := acpgw.LoadHosts(hostsPath)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if err := s.SetHosts(hs); err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("%s: %w", hostsPath, err)
+	}
+	s.HostsPath = hostsPath
+	if o.desk != "" {
+		if _, err := os.Stat(filepath.Join(o.desk, "index.html")); err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("--desk %s: no index.html", o.desk)
+		}
+		s.Desk = os.DirFS(o.desk)
+	} else if d, ok := acpgw.EmbeddedDesk(); ok {
+		s.Desk = d
+	}
+	if o.oc.On() {
+		if err := s.EnableOIDC(o.oc); err != nil {
+			return nil, nil, nil, nil, err
+		}
+		cb := o.oc.Redirect
+		if cb == "" {
+			cb = acpgw.CallbackFor(o.addr)
+		}
+		if err := s.PreflightOIDC(context.Background(), cb); err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("sign-in: %w", err)
+		}
+		log.Printf("dun-acp: sign-in with %s (client %s, callback %s)", o.oc.Issuer, o.oc.ClientID, cb)
+	}
+	if o.detect {
+		m := managedDun(dir)
+		dctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		d := newDetector(dir, m)
+		d.Logf = log.Printf
+		s.EnableDetection(dctx, d, m)
+		cancel()
+		if u := gatewayUpdates(dir, o.unit, d.Env); u != nil {
+			s.EnableUpdates(u)
+		}
+	}
+	ln, err := net.Listen("tcp", o.addr)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	s.SetSelfURL(selfURL(ln.Addr()))
+	s.StartLoops()
+	s.StartPush()
+	go s.WakeDund(context.Background())
+	sysHost, err := acpsys.OpenHost(dir)
+	if err != nil {
+		ln.Close()
+		return nil, nil, nil, nil, err
+	}
+	sysHost.SetDesk(selfURL(ln.Addr()))
+	srv := &http.Server{Handler: sysorigin.Guard(sysHost.Label, sysorigin.Apexes(o.apexes).With(), s), ReadHeaderTimeout: 10 * time.Second}
+	nAgents := s.AgentCount()
+	log.Printf("%s: gateway %s at http://%s, %d agents (%d from %s), %d other hosts; token: dun-acp token", versionLine(), s.Name, ln.Addr(), nAgents, len(cfg.Agents), cfgPath, len(hs))
+	if nAgents == 0 {
+		log.Printf("dun-acp: no ACP agents here: the desk offers to install dun (dun-acp agents install dun), or add them to %s", cfgPath)
+	}
+	sysHost.OnLogChange(func() { s.SystemChanged(ctx) })
+	s.EnableSandboxes(sysHost, sysHost.Keys.SignPub())
+	s.EnableAgentData(func(id string) bool { return dunconfig.LoadConfig().AgentBlessed(id) })
+	kp := enableKeypart(ctx, dir, s, sysHost)
+	if err := enableTrust(ctx, dir, s, sysHost, kp); err != nil {
+		log.Printf("dun-acp: trust: %v (the host's privileged steps are off)", err)
+	}
+	if err := startLink(ctx, sysHost, o.relayURL, selfURL(ln.Addr()), tok, linkOpts{directPort: o.directPort, origins: o.origins, webrtc: o.webrtc, stun: o.stunURLs, keypart: kp}); err != nil {
+		ln.Close()
+		return nil, nil, nil, nil, err
+	}
+	return srv, ln, s, sysHost, nil
 }
 
 // selfURL is where an agent on this host reaches the gateway: its
