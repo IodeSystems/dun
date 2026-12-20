@@ -218,11 +218,11 @@ func (h *Harness) writeScope(id, scope string, global, project func(*mcpserver.S
 // global, which is on or off). The change applies now: the server starts
 // (and is waited for) or stops. It returns the file written.
 func (h *Harness) SetServerOn(ctx context.Context, id, scope string, on *bool) (string, error) {
-	if g, ok := builtinID(id); ok { // a group of dun's own tools (builtins.go)
-		if on == nil && scope == mcpserver.ScopeGlobal {
-			return "", fmt.Errorf("the global switch is on or off — it has no unset")
+	if g, ok := builtinID(id); ok && g == builtinCore { // dun:core is always on (builtins.go)
+		if on == nil || !*on {
+			return "", fmt.Errorf("dun:core is always on: without it a session cannot run a command or ask you")
 		}
-		return h.setBuiltin(g, "", scope, on)
+		return "", nil
 	}
 	if _, err := h.knownServer(id); err != nil {
 		return "", err
@@ -254,7 +254,7 @@ func (h *Harness) SetServerOn(ctx context.Context, id, scope string, on *bool) (
 // offered: nothing is stopped, started or reconnected, and an agent
 // instance may take either.
 func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (string, error) {
-	if _, ok := builtinID(id); ok {
+	if g, ok := builtinID(id); ok && g == builtinCore {
 		return "", fmt.Errorf("%s is dun's own: it has no mode", id)
 	}
 	if _, err := h.knownServer(id); err != nil {
@@ -280,7 +280,7 @@ func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (stri
 // InstanceSession, InstanceAgent, or "" to unset (not at global, where unset
 // is shared). It returns the file written.
 func (h *Harness) SetServerInstance(ctx context.Context, id, scope, instance string) (string, error) {
-	if _, ok := builtinID(id); ok {
+	if g, ok := builtinID(id); ok && g == builtinCore {
 		return "", fmt.Errorf("%s is dun's own: it has no instance", id)
 	}
 	if fixed, why, ok := mcpserver.BuiltinInstance(id); ok {
@@ -323,7 +323,7 @@ func (h *Harness) SetServerInstance(ctx context.Context, id, scope, instance str
 // deny-list in mcp.json. It reports the file written and whether the switch
 // changed; the model sees the change from its next turn.
 func (h *Harness) SetToolOn(id, tool, scope string, on *bool) (string, bool, error) {
-	if g, ok := builtinID(id); ok {
+	if g, ok := builtinID(id); ok && g == builtinCore { // dun:core is always on (builtins.go)
 		tools, err := h.builtinTools(g)
 		if err != nil {
 			return "", false, err
@@ -332,19 +332,10 @@ func (h *Harness) SetToolOn(id, tool, scope string, on *bool) (string, bool, err
 		if i < 0 {
 			return "", false, fmt.Errorf("%s has no tool %q", id, tool)
 		}
-		want := ""
-		if on != nil {
-			want = mcpserver.OnOffWord(*on)
+		if on != nil && *on {
+			return "", false, nil // already on
 		}
-		cur := map[string]string{mcpserver.ScopeGlobal: tools[i].Global, mcpserver.ScopeProject: tools[i].Project, mcpserver.ScopeSession: tools[i].Session}[scope]
-		if cur == want {
-			return "", false, nil
-		}
-		if g == builtinCore {
-			return "", false, fmt.Errorf("dun:core is always on")
-		}
-		path, err := h.setBuiltin(g, tool, scope, on)
-		return path, err == nil, err
+		return "", false, fmt.Errorf("dun:core is always on")
 	}
 	tools, err := h.ServerTools(id)
 	if err != nil {

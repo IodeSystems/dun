@@ -3,40 +3,25 @@ package harness
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/dun/internal/fsutil"
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// dun's own tools in /mcp (USER 2026-10-28: "it's odd that we don't see
-// system tools in /mcp and are not able to manage them"). The built-in tools
-// are listed as groups, a row each ("dun:files", "dun:agents" …), each on,
-// off or unset per scope like a server, and each tool in a group the same
-// (/mcp tools dun:files). The nearest scope that says decides: a tool's own
-// switch, then its group's; unset everywhere, on. A tool switched off is
-// left out of the definitions the model is sent and refused if called.
+// dun's own tools in /mcp: exactly one group, dun:core, holding bash,
+// read and write (signal_state falls into it by the ungrouped-tool
+// fallback in groupOfTool). It is always on: without it a session
+// cannot run a command or read or write files, so there is no switch
+// and no builtins.json — a switch attempt is refused (mcpscope.go).
+// The row is display only: rebuild() appends bash, read and write
+// unconditionally, so the listing never changed the model's tool set.
 //
-// The core group — exec, ask_user — is shown and
-// cannot be switched off: without it a session cannot run a command or ask.
-// Saved output is a file in the isolation tmp, so exec can still read it back
-// with the file tools off. A built-in that no group names is core.
-//
-// A switch changes the tools listed, which is the prompt's prefix: the
-// server re-reads the conversation once. It is what the person asked for.
-//
-// Stored at each scope in builtins.json ($DUN_HOME, the project's state,
-// <session>.builtins.json):
-//
-//	{"groups": {"peers": false}, "tools": {"file_write": false}}
+// The builtinDefs snapshot in tools.go (HandTools) is the source of
+// the row; it is unaffected by this display.
 
 const (
-	builtinsKind = "builtins"
-	// BuiltinPrefix starts a built-in group's row id in /mcp: "dun:files".
+	// BuiltinPrefix starts a built-in group's row id in /mcp: "dun:core".
 	BuiltinPrefix = "dun:"
 	builtinCore   = "core"
 )
@@ -47,17 +32,8 @@ type builtinGroup struct {
 }
 
 var builtinGroups = []builtinGroup{
-	{builtinCore, "dun's core: run a command, ask you, the session's own state, read back a saved result — always on",
-		[]string{"exec", "ask_user"}},
-	{"files", "read, edit and write files in the workspace and the paths /file adds", []string{"file_"}},
-	{"agents", "sub-agents and background jobs", []string{"agent", "tell_parent", "jobs"}},
-	{"peers", "list and message the other dun sessions (dund)", []string{"dun_list", "dun_msg"}},
-	{"loops", "the session's /loop and /schedule runs", []string{"loop_ctl"}},
-	{"recap", "fold a finished stretch of the turn into a recap", []string{"recap"}},
-	{"memory", "notes that the project search brings back", []string{"memory"}},
-	{"plan", "the task plan: nodes the model keeps and you can review, edit and approve (/plan)", []string{"plan_", "asks"}},
-	{"skills", "load a skill's instructions", []string{"skill"}},
-	{"mount", "mount a directory into the docker sandbox", []string{"mount"}},
+	{builtinCore, "dun's core: run a command, read and write files, and the session's own state — always on",
+		[]string{"bash", "read", "write"}},
 }
 
 // groupOfTool is the group a built-in tool is in; core when none names it.
@@ -81,109 +57,27 @@ func builtinGroupNamed(name string) (builtinGroup, bool) {
 	return builtinGroup{}, false
 }
 
-type builtinsFile struct {
-	Groups map[string]bool `json:"groups,omitempty"`
-	Tools  map[string]bool `json:"tools,omitempty"`
-}
-
-func (h *Harness) loadBuiltins(scope string) builtinsFile {
-	var f builtinsFile
-	if p := h.switchFile(builtinsKind, scope); p != "" {
-		if b, err := os.ReadFile(p); err == nil {
-			_ = json.Unmarshal(b, &f)
-		}
-	}
-	return f
-}
-
-func (h *Harness) editBuiltins(scope string, edit func(*builtinsFile)) error {
-	p := h.switchFile(builtinsKind, scope)
-	if p == "" {
-		return fmt.Errorf("there is no %s scope here (an in-memory session)", scope)
-	}
-	f := h.loadBuiltins(scope)
-	edit(&f)
-	b, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
-	}
-	return fsutil.WriteAtomic(p, append(b, '\n'), 0o600)
-}
-
-// builtinScopes is every scope's file, nearest first.
-func (h *Harness) builtinScopes() map[string]builtinsFile {
-	out := map[string]builtinsFile{}
-	for _, sc := range switchScopes {
-		out[sc] = h.loadBuiltins(sc)
-	}
-	return out
-}
-
-// builtinState is a group's (tool "") or a tool's switch: whether it is on,
-// the scope that decided ("" : the default, or for a tool its group), and
-// each scope's word.
-func builtinState(files map[string]builtinsFile, group, tool string) (on bool, from string, words map[string]string) {
-	words = map[string]string{}
-	pick := func(f builtinsFile) (bool, bool) {
-		if tool != "" {
-			v, ok := f.Tools[tool]
-			return v, ok
-		}
-		v, ok := f.Groups[group]
-		return v, ok
-	}
-	on, decided := true, false
-	for _, sc := range switchScopes {
-		if v, ok := pick(files[sc]); ok {
-			words[sc] = mcpserver.OnOffWord(v)
-			if !decided {
-				on, from, decided = v, sc, true
-			}
-		}
-	}
-	if !decided && tool != "" {
-		on, _, _ = builtinState(files, group, "")
-	}
-	if group == builtinCore {
-		on = true
-	}
-	return on, from, words
-}
-
 // BuiltinGroups is a row per group for /mcp's table: on, where decided, the
-// tools on and what their definitions cost.
+// tools on and what their definitions cost. Only dun:core remains, always on.
 func (h *Harness) BuiltinGroups() []ServerState {
 	h.builtinMu.Lock()
 	defs := slices.Clone(h.builtinDefs)
 	h.builtinMu.Unlock()
-	files := h.builtinScopes()
 	var out []ServerState
 	for _, g := range builtinGroups {
-		var n, hidden, cost int
+		var n, cost int
 		for _, d := range defs {
 			if groupOfTool(d.Function.Name) != g.name {
-				continue
-			}
-			if on, _, _ := builtinState(files, g.name, d.Function.Name); !on {
-				hidden++
 				continue
 			}
 			n++
 			cost += h.defTokens(d)
 		}
-		if n+hidden == 0 {
-			continue // none of its tools in this session (mount without docker)
+		if n == 0 {
+			continue // none of its tools in this session
 		}
-		on, from, w := builtinState(files, g.name, "")
-		global := w[mcpserver.ScopeGlobal]
-		if global == "" {
-			global = "on"
-		}
-		out = append(out, ServerState{ID: BuiltinPrefix + g.name, Running: on, Auto: on, Tools: n, Hidden: hidden, Cost: cost,
-			Description: g.desc, Proto: "dun", Global: global, Project: w[mcpserver.ScopeProject], Session: w[mcpserver.ScopeSession], From: from})
+		out = append(out, ServerState{ID: BuiltinPrefix + g.name, Running: true, Auto: true, Tools: n, Cost: cost,
+			Description: g.desc, Proto: "dun", Global: "on"})
 	}
 	return out
 }
@@ -204,64 +98,19 @@ func (h *Harness) builtinTools(group string) ([]ToolInfo, error) {
 	h.builtinMu.Lock()
 	defs := slices.Clone(h.builtinDefs)
 	h.builtinMu.Unlock()
-	files := h.builtinScopes()
 	var out []ToolInfo
 	for _, d := range defs {
 		if groupOfTool(d.Function.Name) != group {
 			continue
 		}
-		on, from, w := builtinState(files, group, d.Function.Name)
 		schema, _ := json.MarshalIndent(d.Function.Parameters, "", "  ")
 		out = append(out, ToolInfo{Server: BuiltinPrefix + group, Name: d.Function.Name, Description: d.Function.Description,
-			Schema: string(schema), Tokens: h.defTokens(d), Enabled: on, Global: w[mcpserver.ScopeGlobal], Project: w[mcpserver.ScopeProject],
-			Session: w[mcpserver.ScopeSession], From: from})
+			Schema: string(schema), Tokens: h.defTokens(d), Enabled: true, Global: "on"})
 	}
 	return out, nil
 }
 
-// setBuiltin switches a group (tool "") or one of its tools at scope; nil
-// unsets it there. The tool set is rebuilt.
-func (h *Harness) setBuiltin(group, tool, scope string, on *bool) (string, error) {
-	if _, ok := builtinGroupNamed(group); !ok {
-		return "", fmt.Errorf("no built-in group %q — %s", group, builtinGroupList())
-	}
-	if group == builtinCore && on != nil && !*on {
-		return "", fmt.Errorf("dun:core is always on: without it a session cannot run a command or ask you")
-	}
-	if !slices.Contains(switchScopes, scope) {
-		return "", fmt.Errorf("scope %q: want global, project or session", scope)
-	}
-	err := h.editBuiltins(scope, func(f *builtinsFile) {
-		m := &f.Groups
-		key := group
-		if tool != "" {
-			m, key = &f.Tools, tool
-		}
-		if on == nil {
-			delete(*m, key)
-			return
-		}
-		if *m == nil {
-			*m = map[string]bool{}
-		}
-		(*m)[key] = *on
-	})
-	if err != nil {
-		return "", err
-	}
-	h.applyTools()
-	return h.switchFile(builtinsKind, scope), nil
-}
-
-func builtinGroupList() string {
-	names := make([]string, len(builtinGroups))
-	for i, g := range builtinGroups {
-		names[i] = BuiltinPrefix + g.name
-	}
-	return "the groups are " + strings.Join(names, ", ")
-}
-
-// builtinID splits "dun:files" into "files"; ok false for a server id.
+// builtinID splits "dun:core" into "core"; ok false for a server id.
 func builtinID(id string) (string, bool) {
 	return strings.CutPrefix(id, BuiltinPrefix)
 }
