@@ -147,6 +147,14 @@ func TestTrace_TurnErrorKeepsID(t *testing.T) {
 	if _, err := h.turnThenTriggers(context.Background()); err == nil {
 		t.Fatal("the turn did not fail")
 	}
+	// The agent loop returns on the error chunk without draining the tee's
+	// channel, so the tee goroutine may still be closing its trace call
+	// (and writing the round) when the turn returns. Join it here, before
+	// the test returns and the temp dir goes, rather than leaving the
+	// write to race cleanup: hub.close waits for the streams, bounded by
+	// streamGrace, then flushes any parked round and waits its timers out.
+	// A second call from the traceHarness cleanup is a no-op.
+	h.trace.hub.close()
 	recs, err := ReadTurnErrors(TurnErrorsFile(h.cfg.SessionFile))
 	if err != nil || len(recs) != 1 {
 		t.Fatalf("%d records, err %v", len(recs), err)
