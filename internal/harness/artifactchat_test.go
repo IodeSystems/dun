@@ -103,3 +103,39 @@ func TestArtifactChatSpawnsSubagentOwnedByParent(t *testing.T) {
 		t.Errorf("no-parent refusal spawned %d children", n)
 	}
 }
+
+// At agents.max (2) a third artifact chat is queued, not started: it
+// reports Queued with no Session/Agent and no child on record, instead
+// of the misleading "started but no child was recorded".
+func TestArtifactChatQueuedAtAgentsLimit(t *testing.T) {
+	g := newGate()
+	h, ws := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	doc := filepath.Join(ws, "linked.md")
+	if err := os.WriteFile(doc, []byte("# Linked\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := h.StartArtifactChat("linked.md", "first"); err != nil {
+			t.Fatalf("spawn %d: %v", i, err)
+		}
+	}
+	if n := len(h.agentList()); n != 2 {
+		t.Fatalf("%d children, want 2 running at the limit", n)
+	}
+	chat, err := h.StartArtifactChat("linked.md", "third")
+	if err != nil {
+		t.Fatalf("queued artifact chat: %v", err)
+	}
+	if !chat.Queued {
+		t.Errorf("Queued false, want true: %+v", chat)
+	}
+	if chat.Session != "" || chat.Agent != 0 {
+		t.Errorf("queued chat Session %q Agent %d, want unassigned", chat.Session, chat.Agent)
+	}
+	if chat.Parent != h.SessionID() || chat.File != doc || chat.Message != "third" {
+		t.Errorf("queued chat %+v, want parent/file/message kept", chat)
+	}
+	if n := len(h.agentList()); n != 2 {
+		t.Errorf("%d children after queue, want still 2", n)
+	}
+}

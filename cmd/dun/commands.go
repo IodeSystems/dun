@@ -123,6 +123,9 @@ func artifactCmd(h *harness.Harness, action string) string {
 	if err != nil {
 		return err.Error()
 	}
+	if chat.Queued {
+		return "Artifact chat queued on " + chat.File + " (owned by " + chat.Parent + "): no sub-agent slot is free, so it starts when one finishes; its start arrives as a notice."
+	}
 	if chat.Message == "" {
 		return "Started artifact chat " + chat.Session + " on " + chat.File + " (owned by " + chat.Parent + ")."
 	}
