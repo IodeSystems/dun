@@ -102,24 +102,25 @@ type Server struct {
 	// $DUN_HOME/stats); tests point it at a fixture ledger.
 	UsageStatsDir string
 
-	mu       sync.Mutex
-	hub      *fileHub       // the file API's (files.go)
-	terms    *termHub       // agents' terminals and the person's shells (term.go, shell.go)
-	browsers *browserHub    // cobrowsing (browser.go)
-	mcpStore *mcpStore      // MCP servers and rules (mcpconfig.go)
-	mcpx     *mcpxHub       // the agents' mcpx socket (mcpx.go)
-	tools    *toolsDir      // dunctl for the agents' PATH (procenv.go)
-	msg      *msgHub        // sessions messaging each other (msg.go)
-	dund     dundSessions   // dund's sessions for the desk (dundsessions.go)
-	listed   listedSessions // agents' own session lists (listed.go)
-	projects *projectHub    // project folders and their subprojects (projects.go)
-	titles   *titleStore    // dun_rename's titles (names.go)
-	loops    *loopHub       // dun_loop's loops (loops.go)
-	tasks    *taskHub       // plans and tasks for ACP agents, the built-in dun MCP server (tasks.go, sysmcp.go)
-	structs  *structHub     // the structure server mounted for each session (sysstructure.go)
-	side     sideHub        // the side bar's rows and loops, pushed (sidebar.go)
-	marks    *markStore     // archived sessions and reviews (archive.go)
-	reviews  *reviewHub     // the session reviews in the background (reviews.go)
+	mu        sync.Mutex
+	hub       *fileHub       // the file API's (files.go)
+	terms     *termHub       // agents' terminals and the person's shells (term.go, shell.go)
+	browsers  *browserHub    // cobrowsing (browser.go)
+	mcpStore  *mcpStore      // MCP servers and rules (mcpconfig.go)
+	mcpx      *mcpxHub       // the agents' mcpx socket (mcpx.go)
+	tools     *toolsDir      // dunctl for the agents' PATH (procenv.go)
+	msg       *msgHub        // sessions messaging each other (msg.go)
+	dund      dundSessions   // dund's sessions for the desk (dundsessions.go)
+	listed    listedSessions // agents' own session lists (listed.go)
+	projects  *projectHub    // project folders and their subprojects (projects.go)
+	titles    *titleStore    // dun_rename's titles (names.go)
+	artifacts *artifactStore // linked files bound to artifact chats (artifact.go)
+	loops     *loopHub       // dun_loop's loops (loops.go)
+	tasks     *taskHub       // plans and tasks for ACP agents, the built-in dun MCP server (tasks.go, sysmcp.go)
+	structs   *structHub     // the structure server mounted for each session (sysstructure.go)
+	side      sideHub        // the side bar's rows and loops, pushed (sidebar.go)
+	marks     *markStore     // archived sessions and reviews (archive.go)
+	reviews   *reviewHub     // the session reviews in the background (reviews.go)
 	// reviewConfPath is the config.json the reviews check for a setting
 	// no longer read ("": dun's own; tests set their own).
 	reviewConfPath string
@@ -153,6 +154,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.msg = newMsgHub(s)
 	s.projects = newProjectHub(home)
 	s.titles = &titleStore{home: home}
+	s.artifacts = &artifactStore{home: home}
 	s.loops = newLoopHub(s, home)
 	s.tasks = newTaskHub(s)
 	s.structs = newStructHub()
@@ -183,7 +185,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/providers/bless", s.serveBless)  // bless.go
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
-	s.hostRoute("/sessions", s.serveSessions) // sessions.go
+	s.hostRoute("/artifacts/chat", s.serveArtifactChat) // artifact.go
+	s.hostRoute("/sessions", s.serveSessions)           // sessions.go
 	s.hostRoute("/sessions/cleanup", s.serveSessionsCleanup)
 	s.hostRoute("/sessions/rename", s.serveSessionsRename) // names.go
 	s.hostRoute("/plans", s.servePlans)                    // plans.go
