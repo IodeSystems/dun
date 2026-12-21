@@ -30,8 +30,16 @@ func TestPlanGateSection(t *testing.T) {
 	if !strings.Contains(on, PlanGateRule) || !strings.Contains(on, "dunctl propose") || strings.Contains(on, "outbox") {
 		t.Fatalf("on: %s", on)
 	}
-	if s := PlanGateSection(PlanGateOn, false, true); !strings.Contains(s, "outbox on") || !strings.Contains(s, "## 0 [!] Approve the plan") || strings.Contains(s, "dunctl") {
+	s := PlanGateSection(PlanGateOn, false, true)
+	if !strings.Contains(s, "## 0 [!] Approve the plan") || strings.Contains(s, "dunctl") {
 		t.Fatalf("on, no exec, outbox: %s", s)
+	}
+	// The outbox's exception comes first, before the rule's list.
+	if o, r := strings.Index(s, "the outbox is on"), strings.Index(s, PlanGateRule); o < 0 || r < 0 || o > r {
+		t.Fatalf("the outbox's exception is not before the rule: %s", s)
+	}
+	if strings.Contains(PlanGateRule, "6 or more") {
+		t.Fatal("v2 has no step count")
 	}
 	if s := PlanGateSection(PlanGateAlways, true, false); strings.Contains(s, PlanGateRule) || !strings.Contains(s, "every plan") {
 		t.Fatalf("always: %s", s)
