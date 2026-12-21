@@ -12,6 +12,12 @@ func planEvent(h *harness.Harness, msg string) *proto.Plan {
 	// reading the plan, so the view shows them as ready for the main agent.
 	h.ReleaseOnView()
 	s := h.Plan()
+	return planEventFrom(s, msg, h)
+}
+
+// planEventFrom renders a snapshot as a proto.Plan, with the session's
+// last /plan summary when h is the session that owns it.
+func planEventFrom(s harness.PlanSnapshot, msg string, h *harness.Harness) *proto.Plan {
 	ev := &proto.Plan{Mode: s.Mode, Approved: s.Approved, Total: s.Total, Done: s.Done, Rows: []proto.PlanNode{}, Message: msg}
 	for _, r := range s.Rows {
 		ev.Rows = append(ev.Rows, proto.PlanNode{ID: r.ID, Title: r.Title, Details: r.Details, Status: r.Status, DoneWhen: r.DoneWhen,
@@ -24,6 +30,18 @@ func planEvent(h *harness.Harness, msg string) *proto.Plan {
 		if !sum.At.IsZero() {
 			ev.Summary.At = sum.At.Unix()
 		}
+	}
+	return ev
+}
+
+// childPlanEvent renders child n's scoped snapshot (harness.ChildPlan)
+// for its own session: no summary, which is its parent session's.
+func childPlanEvent(s harness.PlanSnapshot, msg string) *proto.Plan {
+	ev := &proto.Plan{Mode: s.Mode, Approved: s.Approved, Total: s.Total, Done: s.Done, Rows: []proto.PlanNode{}, Message: msg}
+	for _, r := range s.Rows {
+		ev.Rows = append(ev.Rows, proto.PlanNode{ID: r.ID, Title: r.Title, Details: r.Details, Status: r.Status, DoneWhen: r.DoneWhen,
+			Needs: r.Needs, Owner: r.Owner, Replaces: r.Replaces, Why: r.Why, Account: r.Account, BlockedBy: r.BlockedBy, ReadyWhen: r.ReadyWhen,
+			Waiting: r.Waiting, Ready: r.Ready, Depth: r.Depth, Repeat: r.Repeat, By: r.By})
 	}
 	return ev
 }

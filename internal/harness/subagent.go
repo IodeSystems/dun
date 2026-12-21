@@ -749,6 +749,9 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	cfg.OnAgents = nil
 	cfg.OnAgentEntry = nil
 	cfg.OnJobs = nil // Wire gives its own session's; hook chains the parent's
+	// Its plan is its own (childPlan), emitted on its own session when
+	// asked; the parent's OnPlan would send the parent's plan, parent-tagged.
+	cfg.OnPlan, cfg.OnPlanNote, cfg.OnPlanStep, cfg.OnPlanAdvance = nil, nil, nil, nil
 	cfg.OnAgentJobs = nil
 	// The parent's worn skills are its own; a child wears what its run
 	// names (dunctl agent run --skill), and its parent says so.

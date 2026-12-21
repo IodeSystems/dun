@@ -124,12 +124,13 @@ func (s *inputStream) replyAsk(msg userMsg) bool {
 
 // childFrame is one command for sub-agent n's session id.
 type childFrame struct {
-	id  string
-	n   int
-	typ string
-	msg userMsg
-	ans proto.Answer
-	ctl string // a control's target: stop-all (childhost.go)
+	id     string
+	n      int
+	typ    string
+	msg    userMsg
+	ans    proto.Answer
+	ctl    string // a control's target: stop-all (childhost.go)
+	action string // a control's action: plan view (childhost.go)
 }
 
 // childCmd runs the installed child handler, queueing until one exists.
@@ -413,7 +414,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				}
 				s.childCmd(childFrame{id: ev.Session, n: n, typ: ev.Type,
 					msg: userMsg{content: ev.Content, images: ev.Images},
-					ans: proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip}, ctl: ev.ID})
+					ans: proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip}, ctl: ev.ID, action: ev.Action})
 				continue
 			}
 			switch ev.Type {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/testwait"
 )
@@ -216,6 +217,63 @@ func TestHostedChildTurn_ReportsItsOwnSpendDelta(t *testing.T) {
 	last = host.spends()[len(host.spends())-1]
 	if last.Amount != nil || last.Currency != "" || last.Costed != 0 || len(last.By) != 0 || last.Mixed {
 		t.Errorf("costless hosted turn spend = %+v, want zero", last)
+	}
+}
+
+// A hosted sub-agent's plan is its own: a step child sees only its
+// spawning step (and nodes it owns), a brief child sees none, and the
+// parent's plan still shows every step.
+func TestChildHost_PlanIsChildStepNotParentPlan(t *testing.T) {
+	testHome(t)
+	ws := t.TempDir()
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	runners := map[string]*scriptRunner{"a": {rounds: []roundFn{textRound("done"), textRound("brief done")}}}
+	h := startHosted(t, ws, sf, runners, &fakeHost{})
+	defer h.Close()
+	planCall(t, h, "plan_add", `{"title":"first step","done_when":"x"}`)
+	planCall(t, h, "plan_add", `{"title":"second step","done_when":"y"}`)
+
+	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: "1"})
+	sa, err := h.spawnAgentFor(ctx, "do the first step", "", "", "a", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, sa)
+	if got := h.Plan(); len(got.Rows) != 2 {
+		t.Fatalf("parent plan rows = %+v, want both steps", got.Rows)
+	}
+	child, ok := h.ChildPlan(sa.num)
+	if !ok {
+		t.Fatal("no live child plan")
+	}
+	if len(child.Rows) != 1 || child.Rows[0].ID != "1" || child.Total != 1 {
+		t.Errorf("step child's plan = %+v, want only step 1", child)
+	}
+	brief := spawnKidOn(t, h, "a brief task", "a")
+	waitIdle(t, brief)
+	if got, ok := h.ChildPlan(brief.num); !ok || len(got.Rows) != 0 || got.Total != 0 {
+		t.Errorf("brief child's plan = %+v (ok %v), want empty, never the parent's", got, ok)
+	}
+	// The owned-node half: a node owned by child 1 (agent:1) belongs in
+	// child 1's plan beside its spawning step, and a node owned by the
+	// sibling (child 2) belongs in the sibling's — neither leaks to the
+	// other, and the child: form joins the same way agent: does.
+	planCall(t, h, "plan_add", `{"title":"owned by first","done_when":"z"}`)
+	planCall(t, h, "plan_add", `{"title":"owned by sibling","done_when":"w"}`)
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		g.Get("3").Owner = planOwner(sa.num)     // "agent:1"
+		g.Get("4").Owner = childOwner(brief.num) // "child 2"
+		return nil
+	})
+	got, ok := h.ChildPlan(sa.num)
+	if !ok || len(got.Rows) != 2 || got.Total != 2 || got.Rows[0].ID != "1" || got.Rows[1].ID != "3" {
+		t.Errorf("step child's plan with owned node = %+v (ok %v), want steps 1 and 3 only", got, ok)
+	}
+	if got, ok := h.ChildPlan(brief.num); !ok || len(got.Rows) != 1 || got.Total != 1 || got.Rows[0].ID != "4" {
+		t.Errorf("brief child's plan with owned node = %+v (ok %v), want step 4 only", got, ok)
+	}
+	if got := h.Plan(); len(got.Rows) != 4 {
+		t.Errorf("parent plan rows = %+v, want all four steps", got.Rows)
 	}
 }
 

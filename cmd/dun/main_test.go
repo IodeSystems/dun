@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/iodesystems/dun/internal/ctlmain"
 	"github.com/iodesystems/dun/internal/update/updatetest"
 )
 
@@ -14,6 +15,12 @@ import (
 // worktree registers its temp repo as a project, and that must land in a temp
 // home, not in ~/.dun/projects.json.
 func TestMain(m *testing.M) {
+	// Run by the name dunctl (binDir's link to this binary, on bash's
+	// PATH): this test binary is dunctl, as dun is (internal/ctlmain), so
+	// the CLI-through-bash tests need no dun built for them.
+	if ctlmain.IsCmdName(os.Args[0]) {
+		os.Exit(ctlmain.Main(os.Args[1:]))
+	}
 	if os.Getenv(asDunEnv) == "1" {
 		asDun() // this tree's dun (testDun), not a test run
 		return

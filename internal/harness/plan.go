@@ -284,6 +284,61 @@ func (h *Harness) Plan() PlanSnapshot {
 	return s
 }
 
+// childPlan is a hosted sub-agent's plan: its spawning step and the
+// nodes it owns in its parent's plan, in the parent's tree order. A
+// brief child has no step and owns nothing yet, so its plan is empty:
+// it never sees its parent's whole plan. The graph stays the root's;
+// this is a view of it, scoped at read time.
+func (h *Harness) childPlan() PlanSnapshot {
+	r := h.root()
+	if r == nil || r == h {
+		return PlanSnapshot{Rows: []PlanRow{}}
+	}
+	p := r.planNow()
+	g, _ := p.store.View(context.Background())
+	r.planMu.Lock()
+	s := PlanSnapshot{Mode: p.mode, Approved: p.approved}
+	by := maps.Clone(p.by)
+	r.planMu.Unlock()
+	for _, tr := range g.Tree() {
+		n := tr.Node
+		if n.ID != h.cfg.Step {
+			if k, ok := planAgentNum(n.Owner); !ok || k != h.cfg.AgentID {
+				if n.Owner != childOwner(h.cfg.AgentID) {
+					continue
+				}
+			}
+		}
+		if n.Status == taskgraph.Done {
+			s.Done++
+		}
+		s.Total++
+		ready, _ := planfile.CanStart(&g, n.ID)
+		row := PlanRow{ID: n.ID, Title: n.Title, Details: n.Details, Status: string(n.Status), DoneWhen: n.DoneWhen, Owner: n.Owner,
+			Why: n.Why, Account: n.Account, Replaces: n.Replaces, Needs: n.Needs,
+			Depth: tr.Depth, Repeat: tr.Repeat, Ready: ready, By: by[n.ID], BlockedBy: planfile.BlockedBy(n), ReadyWhen: planfile.ReadyWhen(n)}
+		if n.Status == taskgraph.Todo {
+			row.Waiting = planfile.Waiting(&g, n.ID)
+		}
+		s.Rows = append(s.Rows, row)
+	}
+	if s.Rows == nil {
+		s.Rows = []PlanRow{}
+	}
+	return s
+}
+
+// ChildPlan is child n's own plan (its spawning step and owned nodes
+// in this session's plan), for its session's /plan request. ok is
+// false when n has no live harness.
+func (h *Harness) ChildPlan(n int) (PlanSnapshot, bool) {
+	sa := h.agentByID(n)
+	if sa == nil || sa.harness() == nil {
+		return PlanSnapshot{}, false
+	}
+	return sa.harness().childPlan(), true
+}
+
 // PlanCmd runs a /plan action other than the screen: "" (the plan as text),
 // "tell <id> <text>", "clear", "unarchive". The plan's content changes in
 // its file alone ($DUN_PLAN), so "edit" and "drop" answer that they were

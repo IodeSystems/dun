@@ -1342,10 +1342,10 @@ func main() {
 					return
 				}
 				if f.typ == "user" {
-					go host.command(h, f.id, f.n, f.typ, f.msg, f.ans) // a tell may wait for a run's settle
+					go host.command(h, f.id, f.n, f.typ, f.msg, f.ans, f.ctl, f.action) // a tell may wait for a run's settle
 					return
 				}
-				host.command(h, f.id, f.n, f.typ, f.msg, f.ans)
+				host.command(h, f.id, f.n, f.typ, f.msg, f.ans, f.ctl, f.action)
 			})
 		}
 		enginecmd.EngineHarness.Store(h)

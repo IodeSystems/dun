@@ -261,8 +261,32 @@ func (c *childHost) childUsageEvent(id string, h *harness.Harness, u agent.Token
 
 // command is dund's command for child n's session (id): a message, an
 // interrupt or an answer; the rest are its parent's to take.
-func (c *childHost) command(h *harness.Harness, id string, n int, typ string, msg userMsg, a proto.Answer) {
+// plan emits child n's own plan on its session: its spawning step and
+// owned nodes in its parent's plan, never the parent's whole plan.
+func (c *childHost) plan(h *harness.Harness, id string, n int) {
 	k := c.child(id)
+	s, ok := h.ChildPlan(n)
+	if !ok {
+		k.em.emit(&proto.Error{Error: "sub-agent #" + strconv.Itoa(n) + " has no live session yet"})
+		return
+	}
+	k.em.emit(childPlanEvent(s, ""))
+}
+
+func (c *childHost) command(h *harness.Harness, id string, n int, typ string, msg userMsg, a proto.Answer, ctl, action string) {
+	k := c.child(id)
+	switch {
+	case typ == "control" && ctl == "plan" && action == "view":
+		c.plan(h, id, n)
+		return
+	case typ == "control" && ctl == "plan":
+		// A /plan change (approve, tell, clear, mode, summary, …) is the
+		// parent's: the child's session shows its own plan, it does not
+		// mutate the parent's. Decline, as for any other parent command.
+		parent, _, _ := harness.ParseChildID(id)
+		k.em.emit(&proto.Error{Error: "/plan " + action + " is its parent session's (" + parent + "): a sub-agent's session only shows its own plan"})
+		return
+	}
 	switch typ {
 	case "user":
 		if k.answers.replyAsk(msg) {
