@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -139,6 +140,12 @@ func (s *session) hostedSummary(a proto.AgentInfo, running bool) proto.SessionSu
 		Running: running, LastSeq: s.log.Last(), Epoch: s.log.Epoch(), Attached: s.log.Subscribers(),
 		LastActive: rfc3339(last), LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt),
 		Parent: s.host.id, Agent: a.ID, Title: hostedTitle(a.Prompt), AgentState: a.State}
+	// A child started in another folder (dunctl agent run's dir, or its
+	// worktree) works there: its row says so, for the desk's Asks view
+	// (docs/asks.md "The agent chain").
+	if filepath.IsAbs(a.Dir) {
+		sum.Workspace = a.Dir
+	}
 	if running {
 		switch {
 		case a.State == "waiting-on-ask":

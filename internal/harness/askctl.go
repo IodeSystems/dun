@@ -441,7 +441,18 @@ func (h *Harness) askHandler(srv *ctl.Server) {
 			}
 		}
 		ch.self.asked()
-		ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dunctl agent tell %s \"…\"", ch.cfg.Step, ch.self.num, q, ch.cfg.Step))
+		if ch.cfg.Step == "" {
+			// A child on no step (a discussion, a brief): addressed by its
+			// number (Carl 2026-12-21: "children can ask parents for more
+			// context"; docs/asks.md).
+			what := "child"
+			if key, _ := ch.self.discussState(); key != "" {
+				what = "the discussion of " + key + ", child"
+			}
+			ch.self.notify(fmt.Sprintf("%s %d asks: %s\nAnswer it: dunctl agent tell --child %d \"…\"", what, ch.self.num, q, ch.self.num))
+		} else {
+			ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dunctl agent tell %s \"…\"", ch.cfg.Step, ch.self.num, q, ch.cfg.Step))
+		}
 		return text(askedParent + ": the answer arrives as your next message."), nil
 	})
 }

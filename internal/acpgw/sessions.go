@@ -68,6 +68,10 @@ type loggedSession struct {
 	// Parent is a sub-agent's hosting session, by dund's id (its own id is
 	// <parent>.<n>): the desk nests its row under its parent's.
 	Parent string `json:"parent,omitempty"`
+	// SpawnedBy is a plan owner's spawner, by dund's id ("you": the
+	// person; proto.SessionSummary.SpawnedBy): the Asks view puts the
+	// owner under the ask that spawned it (docs/asks.md "The agent chain").
+	SpawnedBy string `json:"spawnedBy,omitempty"`
 	// An agent's own sessions (listed.go): Listed marks one its session/list
 	// gave; InUse, one that looks open in another client (Claude Code's
 	// registry holds it, or it changed within two minutes): the desk offers

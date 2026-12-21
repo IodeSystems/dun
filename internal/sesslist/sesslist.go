@@ -56,6 +56,10 @@ type Row struct {
 	// desk nests the row under its parent's. "" for any other session.
 	Parent string `json:"parent,omitempty"`
 	Title  string `json:"title,omitempty"`
+	// SpawnedBy is who spawned the session to own a plan
+	// (proto.SessionSummary.SpawnedBy): a session's id, or "you". The
+	// desk's Asks view puts the owner under the ask that spawned it.
+	SpawnedBy string `json:"spawned_by,omitempty"`
 }
 
 // Live fills r's live columns from dund's summary of the session.
@@ -68,7 +72,7 @@ func (r *Row) Live(s proto.SessionSummary, now time.Time) {
 	}
 	r.Spinning = s.Spinning(now)
 	r.Origin = s.Origin
-	r.Parent, r.Title = s.Parent, s.Title
+	r.Parent, r.Title, r.SpawnedBy = s.Parent, s.Title, s.SpawnedBy
 }
 
 // Chat is one chat recorded under a session: a sub-agent's session

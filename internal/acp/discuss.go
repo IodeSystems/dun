@@ -9,6 +9,7 @@ package acp
 // one). It opens the sub-agent's own session, "<session>.<agent>".
 //
 //	→ _dun/discuss {sessionId, step, ask?, start?}
+//	→ _dun/discuss {sessionId, step: "item:<path or url>", item?, start?}   a file or link a message named (harness discussitem.go)
 //	→ _dun/discuss {sessionId, yours, start?}   one of the person's asks (harness discussyours.go)
 //	→ _dun/discuss {sessionId, review, item?, start?}   a session review (harness discussreview.go), from the gateway
 //	→ _dun/discuss {sessionId, review, end: true}       the person decided it: its discussion is dismissed
@@ -56,6 +57,9 @@ func (a *Agent) discuss(ctx context.Context, params json.RawMessage) (any, error
 		return nil, err
 	}
 	q := map[string]any{"step": strings.TrimSpace(p.Step), "ask": p.Ask, "start": p.Start}
+	if strings.HasPrefix(strings.TrimSpace(p.Step), "item:") { // a file or link: its account (harness discussitem.go)
+		q["item"] = p.Item
+	}
 	if y := strings.TrimSpace(p.Yours); y != "" {
 		q = map[string]any{"yours": y, "start": p.Start}
 	}

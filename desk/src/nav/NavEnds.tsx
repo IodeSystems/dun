@@ -13,6 +13,7 @@ import { getTheme, nextTheme, setTheme } from "../theme";
 import { IconSidebar, navKey, newSession } from "./SideNav";
 import { runAction } from "../debug/actions";
 import { SystemSwitch } from "./SystemSwitch";
+import { setAsksView } from "../asks/toggle";
 
 const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 /** The palette's key (keymap/palette.ts): ⌘K on a Mac, Alt X elsewhere (and Ctrl K outside a text box). */
@@ -115,6 +116,9 @@ export function NavFoot({ spent, onDone }: { spent: string; onDone?: () => void 
           </span>
         )}
         <span className="grow" />
+        <button className="navFootBtn" onClick={done(() => setAsksView(true))} title="The Asks view: each folder's asks, what needs you first">
+          Asks view
+        </button>
         <button
           className="navFootBtn"
           onClick={() => {

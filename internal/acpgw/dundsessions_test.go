@@ -123,16 +123,17 @@ func TestDundSessions(t *testing.T) {
 	writeRows(t, rowsFile, dundRowsT{
 		{"id": "live-1", "workspace": ws, "status": "running", "last_active": at(time.Minute), "last_request": "fix the\nbuild", "attached": 1, "state": "busy",
 			"clients": []any{map[string]any{"kind": "acp", "name": "IntelliJ IDEA 2026.3"}}, "origin": map[string]any{"kind": "acp", "name": "IntelliJ IDEA 2026.3"}},
-		{"id": mine, "workspace": "/tmp", "status": "running", "last_active": at(2 * time.Minute), "attached": 2,
+		{"id": mine, "workspace": "/tmp", "status": "running", "last_active": at(2 * time.Minute), "attached": 2, "spawned_by": "live-1",
 			"clients": []any{map[string]any{"kind": "acp", "name": "dun-acp"}, map[string]any{"kind": "tui"}}},
 		{"id": "idle-1", "workspace": ws, "status": "running", "last_active": at(time.Hour), "last_request": "tests", "state": "idle", "origin": map[string]any{"kind": "tui"}},
 		{"id": "saved-1", "workspace": ws, "status": "saved", "last_active": at(48 * time.Hour), "last_request": "old work"},
 		{"id": "busy-1", "workspace": ws, "status": "saved", "last_active": at(72 * time.Hour)},
 		{"id": "live-1.2", "workspace": ws, "status": "running", "last_active": at(73 * time.Hour), "parent": "live-1", "title": "Write the\nparser"},
+		{"id": "owner-1", "workspace": "/srv/site", "status": "running", "last_active": at(74 * time.Hour), "spawned_by": "live-1"},
 	})
 
 	a := getSessions(t, hs, "")
-	if a.Dund == nil || !a.Dund.Up || a.Dund.Agent != "fake" || a.Dund.Total != 6 || a.Dund.Shown != 5 || a.Dund.Asked != dundListN {
+	if a.Dund == nil || !a.Dund.Up || a.Dund.Agent != "fake" || a.Dund.Total != 7 || a.Dund.Shown != 6 || a.Dund.Asked != dundListN {
 		t.Fatalf("dund: %+v", a.Dund)
 	}
 	if r, ok := rowOf(a, "live-1"); !ok || !r.Dund || r.Agent != "fake" || r.Status != "live" || r.State != "busy" || r.Source != "IntelliJ IDEA" ||
@@ -149,8 +150,16 @@ func TestDundSessions(t *testing.T) {
 	if r, _ := rowOf(a, "live-1.2"); r.Parent != "live-1" || r.Title != "Write the parser" {
 		t.Errorf("sub-agent: %+v", r)
 	}
+	// A plan owner's row says who spawned it, a dund row and a held one
+	// alike (docs/asks.md "The agent chain").
+	if r, _ := rowOf(a, "owner-1"); r.SpawnedBy != "live-1" || r.Cwd != "/srv/site" {
+		t.Errorf("plan owner: %+v", r)
+	}
 	n := 0
 	for _, r := range a.Sessions {
+		if r.SessionID == mine && r.SpawnedBy != "live-1" {
+			t.Errorf("the gateway's own row lost its spawner: %+v", r)
+		}
 		if r.SessionID == mine {
 			n++
 			if r.Dund || r.Agent != "fake" || !r.Live || !slices.Equal(r.Clients, []string{"dun-acp", "terminal"}) {
@@ -169,7 +178,7 @@ func TestDundSessions(t *testing.T) {
 
 	// Pagination: "More…" asks for more.
 	a = getSessions(t, hs, "?dund=2")
-	if a.Dund.Asked != 2 || a.Dund.Total != 6 || a.Dund.Shown != 1 { // live-1, and mine deduped
+	if a.Dund.Asked != 2 || a.Dund.Total != 7 || a.Dund.Shown != 1 { // live-1, and mine deduped
 		t.Errorf("two: %+v", a.Dund)
 	}
 	if a = getSessions(t, hs, "?dund=0"); a.Dund != nil {

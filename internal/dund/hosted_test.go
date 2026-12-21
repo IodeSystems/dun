@@ -142,3 +142,32 @@ func TestHostedTitle(t *testing.T) {
 		}
 	}
 }
+
+// A sub-agent started in another folder lists that folder as its
+// workspace, not its parent's (docs/asks.md "The agent chain").
+func TestHosted_RowSaysItsFolder(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	ws := t.TempDir()
+	id, err := svc.Create(alice, ws, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "diragent"})); err != nil {
+		t.Fatal(err)
+	}
+	var row, parent proto.SessionSummary
+	waitFor(t, func() bool {
+		for _, r := range svc.List(alice) {
+			if r.ID == id+".4" {
+				row = r
+			}
+			if r.ID == id {
+				parent = r
+			}
+		}
+		return row.ID != ""
+	})
+	if row.Workspace != "/srv/site" || row.Parent != id || parent.Workspace != ws {
+		t.Errorf("the sub-agent's row: %+v; its parent's workspace %q", row, parent.Workspace)
+	}
+}

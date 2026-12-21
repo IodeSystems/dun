@@ -197,3 +197,49 @@ func TestDeskFlows(t *testing.T) {
 		t.Fatalf("artifact plan: %s", args)
 	}
 }
+
+// The Asks view's walk: the site ask imports a plan whose step 2 is
+// handed to an owner in ~/site; the owner writes notes.md and starts a
+// slow check; the notes' discussion answers about them; the plain
+// question in site is answered at once.
+func TestDeskFlows_TheAsksViewWalk(t *testing.T) {
+	tools := []json.RawMessage{json.RawMessage(`{"type":"function","function":{"name":"bash"}}`), json.RawMessage(`{"type":"function","function":{"name":"write"}}`)}
+	req := chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "Get the site ready for Friday")}}
+	_, call, args, ok := deskFlows(req)
+	if !ok || call != "bash" || !strings.Contains(args, "delegate: spawn") || !strings.Contains(args, "folder: "+siteFolder()) {
+		t.Fatalf("the plan: %v %q %s", ok, call, args)
+	}
+	req.Messages = append(req.Messages, msg("assistant", ""), msg("tool", "imported 3 steps"))
+	if _, call, args, _ := deskFlows(req); call != "write" || !strings.Contains(args, "## 1 [x]") {
+		t.Fatalf("step 1: %q %s", call, args)
+	}
+	req.Messages = append(req.Messages, msg("assistant", ""), msg("tool", "wrote the plan"))
+	if reply, _, _, _ := deskFlows(req); reply != siteWorking {
+		t.Fatalf("after: %q", reply)
+	}
+
+	owner := chatRequest{Tools: tools, Messages: []json.RawMessage{msg("system", "# You own the step handed to you, step 1 … Write the site notes"), msg("user", "[dun] your plan step 1: delegated to you")}}
+	if _, call, args, _ := deskFlows(owner); call != "write" || !strings.Contains(args, "notes.md") {
+		t.Fatalf("the owner: %q %s", call, args)
+	}
+	owner.Messages = append(owner.Messages, msg("assistant", ""), msg("tool", "wrote notes.md"))
+	if _, call, args, _ := deskFlows(owner); call != "bash" || !strings.Contains(args, "sleep 900") {
+		t.Fatalf("the owner's check: %q %s", call, args)
+	}
+	owner.Messages = append(owner.Messages, msg("assistant", `{"command":"sleep 900; echo links ok"}`), msg("tool", "job 1 started")) // the call's arguments are in the conversation
+	if reply, _, _, _ := deskFlows(owner); reply != ownerWorking {
+		t.Fatalf("the owner's word: %q", reply)
+	}
+
+	disc := chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "Discuss one item with the person: a file or link your parent wrote, /home/sam/site/notes.md.")}}
+	if reply, _, _, _ := deskFlows(disc); reply != notesReady {
+		t.Fatalf("the discussion: %q", reply)
+	}
+	disc.Messages = append(disc.Messages, msg("assistant", notesReady), msg("user", "Does it say when the page goes up on Friday?"))
+	if reply, _, _, _ := deskFlows(disc); reply != notesAnswer {
+		t.Fatalf("the answer: %q", reply)
+	}
+	if reply, _, _, _ := deskFlows(chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "What is in the site folder?")}}); reply != doneAnswer {
+		t.Fatalf("the plain question: %q", reply)
+	}
+}

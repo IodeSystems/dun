@@ -33,13 +33,14 @@ async function lookUp(host: string, s: PlanSession, parent: string, of: store.Di
   return typeof r === "number" ? { n: r, s } : r;
 }
 
-export function ItemDiscussion({ host, s, parent, of, placeholder = "Ask about this item", onAgent }: { host: string; s: PlanSession; parent: string; of: store.DiscussOf; placeholder?: string; onAgent?: (key: string | undefined) => void }) {
+export function ItemDiscussion({ host, s, parent, of, placeholder = "Ask about this item", onAgent, prefill = "" }: { host: string; s: PlanSession; parent: string; of: store.DiscussOf; placeholder?: string; onAgent?: (key: string | undefined) => void; /** The first message's start: the item quoted, when the discussion is its step's (the Asks view). */ prefill?: string }) {
   const [n, setN] = useState<number | null | undefined>(undefined); // undefined: looking; null: not offered
   const [owner, setOwner] = useState(s);
   const [err, setErr] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(prefill);
   const [busy, setBusy] = useState(false);
   const ofKey = JSON.stringify(of);
+  useEffect(() => setText(prefill), [prefill]);
   const take = (r: { n: number; s: PlanSession } | null) => {
     if (r) setOwner(r.s);
     setN(r ? r.n : null);

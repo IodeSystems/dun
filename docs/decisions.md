@@ -11352,3 +11352,22 @@ something is off or seems churny".
   its itemized signal; a row opens its card.
 - **Not decided here** (Carl has not ruled): renaming Reject to "Send
   back", and New session's default folder.
+
+## The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)
+
+Asks were lost across many conversations, and approvals, documents and
+discussions each worked several ways. The desk gets an Asks view, a
+setting beside the old desk (which stays as it is): contexts are the
+gateway's Projects, flat; an ask is one root session and its agent chain
+(hosted sub-agents and plan owners, in whatever folder), whose state
+(needs you, working, planning, done) is derived from the sessions, /plans
+and your asks, with nothing stored; each plan step carries its runner and
+its items (spawned, linked, delivered, and the files and links its
+messages name, "wrote" or "refers to"), each with Discuss. A file or link
+gets its own discussion (`item:<ref>`); a produced item's discussion
+edits it, a referenced one's proposes; the owner hears of a new version as
+a resolution; a discussion asks its parent by its number. Your asks merge
+in a later phase; plan approval is decided separately. Why: one list of
+what needs the person, across every conversation and folder, built from
+the pieces the desk already has. docs/asks.md "Contexts and asks: the
+Asks view" has the model, Carl's four decisions and the phases.

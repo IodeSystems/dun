@@ -564,8 +564,8 @@ async function snapshot(n, id) {
 
 // ---- setup, out of sight
 async function setup() {
-  if (!opt.setup) return;
-  const s = JSON.parse(readFileSync(opt.setup, "utf8"));
+  if (!opt.setup && !(walk.setup && walk.setup.posts)) return;
+  const s = opt.setup ? JSON.parse(readFileSync(opt.setup, "utf8")) : {};
   const loaded = new Promise((r) => bus.once("Page.loadEventFired", r));
   await cdp("Page.navigate", { url: new URL("/", opt.base).href });
   await loaded;
@@ -576,7 +576,8 @@ async function setup() {
     const e = await post("/login", s.token);
     if (e) throw new Error("setup: /login: " + e);
   }
-  for (const r of s.posts || []) {
+  // The setup's posts, then the walk's own (its setup.posts: e.g. the folders Sam has marked as projects).
+  for (const r of [...(s.posts || []), ...((walk.setup && walk.setup.posts) || [])]) {
     const e = await post(r.path, JSON.stringify(r.body).replace(/\$\{(\w+)\}/g, (_, k) => opt.vars[k] ?? ""));
     if (e) throw new Error(`setup: ${r.path}: ${e}`);
   }
