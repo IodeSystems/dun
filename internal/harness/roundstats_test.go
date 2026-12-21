@@ -441,3 +441,53 @@ func TestRoundStats_TurnOutcomeMessageCap(t *testing.T) {
 		t.Errorf("message is %d bytes, cap+3 is %d", len(o.Message), TurnOutcomeMessageCap+3)
 	}
 }
+
+// One turn's rounds all name that turn, and the turn's own figure does
+// too; the next turn names the next. Before any turn begins, both are 0.
+func TestRoundLinesNameTheTurnTheyBelongedTo(t *testing.T) {
+	dir := t.TempDir()
+	h := &Harness{cfg: Config{SessionFile: "/x/20261024-10.jsonl"}}
+	h.rounds.ledger = NewStatsLedger(dir)
+	m := spendmeter.NewMeter()
+	m.SetRoundHook(h.noteRound)
+	main := m.NoteAs(spendmeter.Source{Provider: "p", Model: "m", Role: spendmeter.RoleMain})
+
+	// No turn begun: the round and the figure carry no turn.
+	main(llm.Usage{PromptTokens: 10, CompletionTokens: 1})
+	if ts := h.EndTurnStats(); ts.Turn != 0 {
+		t.Errorf("unbegun turn: %+v", ts)
+	}
+	h.BeginTurnStats()
+	main(llm.Usage{PromptTokens: 100, CompletionTokens: 10})
+	main(llm.Usage{PromptTokens: 200, CompletionTokens: 20})
+	if ts := h.EndTurnStats(); ts.Turn != 1 || ts.Rounds != 2 {
+		t.Errorf("first turn: %+v", ts)
+	}
+	h.BeginTurnStats()
+	main(llm.Usage{PromptTokens: 300, CompletionTokens: 30})
+	if ts := h.EndTurnStats(); ts.Turn != 2 || ts.Rounds != 1 {
+		t.Errorf("second turn: %+v", ts)
+	}
+	// Closing again with no turn begun names no turn.
+	if ts := h.EndTurnStats(); ts.Turn != 0 || ts.Rounds != 0 {
+		t.Errorf("repeated end: %+v", ts)
+	}
+	b, err := readRounds(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("ledger: %d lines\n%s", len(lines), b)
+	}
+	wantTurns := []int{0, 1, 1, 2}
+	for i, line := range lines {
+		var r RoundStat
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatal(err)
+		}
+		if r.Turn != wantTurns[i] {
+			t.Errorf("line %d: turn %d, want %d (%+v)", i, r.Turn, wantTurns[i], r)
+		}
+	}
+}

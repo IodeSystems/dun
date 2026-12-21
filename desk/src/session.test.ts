@@ -252,6 +252,19 @@ describe("dun's /clear", () => {
     expect(s.usage).toEqual({ used: 0, size: 200_000, cost: { amount: 1.25, currency: "USD", estimate: false } });
   });
 
+  it("keys per-turn totals by turn and keeps them across a mid-turn usage_update", () => {
+    let s = newSession("s1", "dun", "/w", "box");
+    s = applyNotes(s, [{ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "usage_update", used: 10_000, size: 200_000, cost: { amount: 0.1, currency: "USD" }, _meta: { dun: { turn: { turn: 1, prompt: 9_000, completion: 1_000, cost: 0.1, cur: "USD", costed: 2 } } } } } }]);
+    expect(s.usage?.turns).toEqual({ 1: { turn: 1, prompt: 9_000, completion: 1_000, cost: 0.1, currency: "USD", costed: 2 } });
+    // A mid-turn update carries no turn: the totals already read stay.
+    s = applyNotes(s, [{ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "usage_update", used: 12_000, size: 200_000, cost: { amount: 0.15, currency: "USD" } } } }]);
+    expect(s.usage?.used).toBe(12_000);
+    expect(s.usage?.turns).toEqual({ 1: { turn: 1, prompt: 9_000, completion: 1_000, cost: 0.1, currency: "USD", costed: 2 } });
+    s = applyNotes(s, [{ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "usage_update", used: 20_000, size: 200_000, _meta: { dun: { turn: { turn: 2, prompt: 8_000, completion: 2_000 } } } } } }]);
+    expect(Object.keys(s.usage?.turns ?? {})).toEqual(["1", "2"]);
+    expect(s.usage?.turns?.[2]).toEqual({ turn: 2, prompt: 8_000, completion: 2_000 });
+  });
+
   it("marks the gateway's rename nudge and what its turn says as the agent's (not drawn), and takes dun_rename's title", () => {
     const user = (content: object) => ({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "user_message_chunk", content } } });
     const agent = (t: string) => ({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: text(t) } } });

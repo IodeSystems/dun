@@ -32,9 +32,11 @@ type usageState struct {
 	size, used int64
 	cost       *sdk.Cost
 	turn       *sdk.Usage // the finished turn's totals; nil until its usage event
+	turnMeta   *turnMeta  // the last finished turn's totals, keyed by turn; nil until one
 	answered   string     // what answered the last turn, when not the model asked for
 	sent       sdk.SessionUsageUpdate
 	sentAns    string // answered as last sent
+	sentTurn   *turnMeta
 }
 
 // usageCost is the session's spend as an ACP cost: nil when dun has none, or
@@ -116,12 +118,45 @@ func (s *session) setContext(u *proto.Usage) {
 	}
 	if t := u.TurnStats; t != nil && t.Rounds > 0 {
 		s.usage.answered = t.AnsweredBy
+		if t.Turn > 0 {
+			s.usage.turnMeta = turnMetaOf(t)
+		}
 	}
 }
 
-// answeredMeta is a usage_update's _meta.dun: what answered the last turn.
-type answeredMeta struct {
-	AnsweredBy string `json:"answeredBy"`
+// usageDunMeta is a usage_update's _meta.dun: what answered the last turn,
+// and the last finished turn's own totals, keyed by its turn.
+type usageDunMeta struct {
+	AnsweredBy string    `json:"answeredBy,omitempty"`
+	Turn       *turnMeta `json:"turn,omitempty"`
+}
+
+// turnMeta is one turn's totals as _meta.dun.turn: the turn's own prompt,
+// cached and completion tokens, and its cost when a round reported one.
+// Cost is the sum of the costed rounds' costs (TurnStats.Cost), in Currency
+// (TurnStats.Currency); a mixed-currency turn says so in Mixed.
+type turnMeta struct {
+	Turn       int     `json:"turn"`
+	Prompt     int     `json:"prompt"`
+	Cached     int     `json:"cached,omitempty"`
+	CacheWrite int     `json:"cache_write,omitempty"`
+	Completion int     `json:"completion"`
+	Cost       float64 `json:"cost,omitempty"`
+	Currency   string  `json:"cur,omitempty"`
+	Costed     int     `json:"costed,omitempty"`
+	Mixed      bool    `json:"mixed,omitempty"`
+}
+
+func turnMetaOf(t *proto.TurnStats) *turnMeta {
+	return &turnMeta{Turn: t.Turn, Prompt: t.Prompt, Cached: t.Cached, CacheWrite: t.CacheWrite,
+		Completion: t.Completion, Cost: t.Cost, Currency: t.Currency, Costed: t.Costed, Mixed: t.Mixed}
+}
+
+func turnMetaEqual(a, b *turnMeta) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // onUsage: the turn's accounting. Sends the context and cost, and keeps the
@@ -176,13 +211,13 @@ func (s *session) loadUsage(u *proto.Usage, send bool) {
 func (s *session) sendUsage() {
 	s.mu.Lock()
 	u := sdk.SessionUsageUpdate{Size: s.usage.size, Used: s.usage.used, Cost: s.usage.cost}
-	if a := s.usage.answered; a != "" {
-		b, _ := json.Marshal(answeredMeta{AnsweredBy: a})
+	if a, tm := s.usage.answered, s.usage.turnMeta; a != "" || tm != nil {
+		b, _ := json.Marshal(usageDunMeta{AnsweredBy: a, Turn: tm})
 		u.Meta = sdk.Meta{"dun": json.RawMessage(b)}
 	}
-	skip := u.Size == 0 || sameUsage(u, s.usage.sent) && s.usage.answered == s.usage.sentAns
+	skip := u.Size == 0 || sameUsage(u, s.usage.sent) && s.usage.answered == s.usage.sentAns && turnMetaEqual(s.usage.turnMeta, s.usage.sentTurn)
 	if !skip {
-		s.usage.sent, s.usage.sentAns = u, s.usage.answered
+		s.usage.sent, s.usage.sentAns, s.usage.sentTurn = u, s.usage.answered, s.usage.turnMeta
 	}
 	s.mu.Unlock()
 	if !skip {

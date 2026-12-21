@@ -187,6 +187,10 @@ func (r RoundStat) PrefixProcessed() bool { return r.Prefix > 0 && r.Cached < r.
 
 // TurnStats is what one turn cost: every round between its start and its end.
 type TurnStats struct {
+	// Turn is the session's turn this figure is for, 1-based, counted by
+	// BeginTurnStats (the same number each round line carries); 0 when no
+	// turn was begun.
+	Turn       int   `json:"turn,omitempty"`
 	Rounds     int   `json:"rounds"`
 	WallMS     int64 `json:"wall_ms"`  // the turn's own wall clock
 	ModelMS    int64 `json:"model_ms"` // the rounds' wall clocks, summed
@@ -337,13 +341,14 @@ type ShrinkEvent struct {
 
 // roundStats is the root session's collector.
 type roundStats struct {
-	mu     sync.Mutex
-	turn   TurnStats
-	turnNo int // the current turn's number, 1-based; stamped on each round
-	begun  time.Time
-	agents int // the session's sub-agent count at the turn's start
-	speeds []float64
-	ledger *StatsLedger
+	mu       sync.Mutex
+	turn     TurnStats
+	turnNo   int  // the current turn's number, 1-based; stamped on each round
+	turnOpen bool // a BeginTurnStats has not yet been closed by EndTurnStats
+	begun    time.Time
+	agents   int // the session's sub-agent count at the turn's start
+	speeds   []float64
+	ledger   *StatsLedger
 	// nextRepair is the cause of the last resend or repair: the next round
 	// is that repair's round (RoundStat.Repair). Under mu. Rounds are not
 	// told apart by who asked, so a sub-agent's round can take it.
@@ -529,6 +534,7 @@ func (h *Harness) BeginTurnStats() {
 	rs := &h.rounds
 	rs.mu.Lock()
 	rs.turnNo++
+	rs.turnOpen = true
 	rs.turn, rs.begun, rs.agents = TurnStats{}, time.Now(), n
 	rs.mu.Unlock()
 }
@@ -541,6 +547,10 @@ func (h *Harness) EndTurnStats() TurnStats {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	t := rs.turn
+	if rs.turnOpen {
+		t.Turn = rs.turnNo
+		rs.turnOpen = false
+	}
 	if !rs.begun.IsZero() {
 		t.WallMS = time.Since(rs.begun).Milliseconds()
 	}

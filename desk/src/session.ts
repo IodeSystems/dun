@@ -136,6 +136,20 @@ export type ConfigOption = (ConfigBase & { type: "select"; current: string; choi
 /** The session's context and spend (ACP usage_update): tokens in the
  *  context of size, and the cost so far; estimate: dun priced it itself
  *  (the cost's _meta.estimate). */
+/** One turn's own totals (_meta.dun.turn on a usage_update): its prompt,
+ *  cached and completion tokens, and its cost when a round reported one. */
+export interface TurnTotal {
+  turn: number;
+  prompt: number;
+  cached?: number;
+  cacheWrite?: number;
+  completion: number;
+  cost?: number;
+  currency?: string;
+  costed?: number;
+  mixed?: boolean;
+}
+
 export interface Usage {
   used: number;
   size: number;
@@ -143,6 +157,9 @@ export interface Usage {
   /** The model the gateway said answered the last turn, when it is not the
    *  one asked for (_meta.dun.answeredBy); absent once answered as asked. */
   answeredBy?: string;
+  /** Per-turn totals, keyed by turn number (_meta.dun.turn); kept across
+   *  usage_updates that carry no turn (mid-turn ones). */
+  turns?: Record<number, TurnTotal>;
 }
 
 /** A usage_update as the desk keeps it, or undefined when it says nothing. */
@@ -253,11 +270,22 @@ export function toUsage(u: any): Usage | undefined {
   if (!Number.isFinite(used) || !Number.isFinite(size)) return undefined;
   const c = u?.cost;
   const amount = Number(c?.amount);
+  const t = u?._meta?.dun?.turn;
+  const turn = t && typeof t === "object" && Number.isInteger(t.turn) && t.turn > 0 && Number.isFinite(Number(t.prompt)) && Number.isFinite(Number(t.completion))
+    ? { turn: t.turn, prompt: Number(t.prompt), cached: Number.isFinite(Number(t.cached)) && Number(t.cached) ? Number(t.cached) : undefined,
+        cacheWrite: Number.isFinite(Number(t.cache_write)) && Number(t.cache_write) ? Number(t.cache_write) : undefined,
+        completion: Number(t.completion),
+        cost: Number.isFinite(Number(t.cost)) && Number(t.cost) ? Number(t.cost) : undefined,
+        currency: typeof t.cur === "string" && t.cur ? t.cur : undefined,
+        costed: Number.isFinite(Number(t.costed)) && Number(t.costed) ? Number(t.costed) : undefined,
+        mixed: t.mixed === true ? true : undefined } as TurnTotal
+    : undefined;
   return {
     used,
     size,
     cost: c && Number.isFinite(amount) ? { amount, currency: typeof c.currency === "string" ? c.currency : "", estimate: c?._meta?.estimate === true } : undefined,
     answeredBy: typeof u?._meta?.dun?.answeredBy === "string" && u._meta.dun.answeredBy ? u._meta.dun.answeredBy : undefined,
+    turns: turn ? { [turn.turn]: turn } : undefined,
   };
 }
 
@@ -758,9 +786,14 @@ function step(d: Draft, u: any) {
     case "config_option_update":
       d.s.config = toConfig(u.configOptions);
       return;
-    case "usage_update":
-      d.s.usage = toUsage(u) ?? d.s.usage;
+    case "usage_update": {
+      const next = toUsage(u);
+      if (!next) break;
+      // A usage_update with no turn (a mid-turn one) keeps the per-turn
+      // totals already read; one with a turn adds or replaces that turn.
+      d.s.usage = next.turns ? { ...next, turns: { ...d.s.usage?.turns, ...next.turns } } : { ...next, turns: d.s.usage?.turns };
       return;
+    }
     case "session_info_update": {
       d.s.title = u.title ?? d.s.title;
       const jobs = toJobs(u);

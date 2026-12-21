@@ -66,6 +66,35 @@ func TestUsage(t *testing.T) {
 
 // A cost not in dollars is left out; so is the turn's usage when dun gave
 // no turn stats.
+// The turn's own totals ride its usage_update as _meta.dun.turn, keyed
+// by the turn; a round finishing before the turn ends carries none.
+func TestUsageTurnMeta(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	<-r.d.creates
+	r.ed.take()
+	done := make(chan sdk.PromptResponse, 1)
+	go func() {
+		res, _ := r.cc.Prompt(context.Background(), sdk.PromptRequest{SessionId: sid, Prompt: []sdk.ContentBlock{sdk.TextBlock("hi")}})
+		done <- res
+	}()
+	r.d.next()
+	u := usageEvent(2100, 0.25, "USD")
+	u.TurnStats.Turn = 3
+	u.TurnStats.Cost, u.TurnStats.Currency, u.TurnStats.Costed = 0.25, "USD", 2
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "hi"}, &proto.Turn{Kind: "user"},
+		&proto.Request{Phase: "done", Prompt: 900, Gen: 100, Window: 32000},
+		u, &proto.Done{})
+	<-done
+	ups := usageUpdates(r.ed.take())
+	if len(ups) != 2 || ups[0].Meta != nil {
+		t.Fatalf("mid-turn update should carry no turn: %+v", ups)
+	}
+	if got := string(ups[1].Meta["dun"]); got != `{"turn":{"turn":3,"prompt":1500,"cached":1000,"cache_write":50,"completion":200,"cost":0.25,"cur":"USD","costed":2}}` {
+		t.Fatalf("turn meta %s", got)
+	}
+}
+
 func TestUsageNoCost(t *testing.T) {
 	r := newRig(t)
 	sid := r.newSession()

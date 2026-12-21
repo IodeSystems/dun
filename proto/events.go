@@ -302,6 +302,9 @@ type Usage struct {
 // endpoint's measured prompt-processing speed (tokens a second, the median of
 // PrefillRounds recent rounds), 0 when unmeasured.
 type TurnStats struct {
+	// Turn is the session's turn this figure is for, 1-based (harness
+	// TurnStats.Turn); 0 when no turn was begun.
+	Turn       int   `json:"turn,omitempty"`
 	Rounds     int   `json:"rounds"`
 	WallMS     int64 `json:"wall_ms"`
 	ModelMS    int64 `json:"model_ms"`

@@ -122,7 +122,7 @@ const mcpInfoDays = 7
 func turnStatsProto(h *harness.Harness) *proto.TurnStats {
 	t := h.EndTurnStats()
 	speed, n := h.PrefillSpeed()
-	return &proto.TurnStats{Rounds: t.Rounds, WallMS: t.WallMS, ModelMS: t.ModelMS,
+	return &proto.TurnStats{Turn: t.Turn, Rounds: t.Rounds, WallMS: t.WallMS, ModelMS: t.ModelMS,
 		Prompt: t.Prompt, Cached: t.Cached, CacheWrite: t.CacheWrite, Completion: t.Completion,
 		Timed: t.Timed, PromptN: t.PromptN, PromptMS: t.PromptMS, GenN: t.GenN, GenMS: t.GenMS,
 		Cost: t.Cost, Currency: t.Currency, Costed: t.Costed, Mixed: t.Mixed, SubAgents: t.SubAgents,
