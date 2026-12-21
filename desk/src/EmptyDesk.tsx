@@ -118,7 +118,8 @@ export function EmptyDesk() {
                         {a.isDefault && st.hosts.length > 0 && agents.filter((x) => x.host === a.host).length > 1 && <span className="agDefault"> default</span>}
                       </span>
                       {(buildOf(a.what) || a.where) && <span className="muted small">{[buildOf(a.what), a.where].filter(Boolean).join(" · ")}</span>}
-                      <span className="mono muted small">{tilde(a.cwd, store.homeOf(a.host, st)) || "~"}</span>
+                      {/* The folder it starts in, when it is not the home the folder picker opens at anyway. */}
+                      {(tilde(a.cwd, store.homeOf(a.host, st)) || "~") !== "~" && <span className="mono muted small">{tilde(a.cwd, store.homeOf(a.host, st))}</span>}
                     </span>
                     <span className={"edStart" + (i === 0 ? " first" : "")}>Start</span>
                   </button>
@@ -131,7 +132,7 @@ export function EmptyDesk() {
         <section className="edSec" aria-label="Open">
           <h2>Open</h2>
           <div className="edTools">
-            <Tool icon={<IconFiles />} label="Files" sub={filesRoot ? basename(filesRoot) : "after a session starts"} disabled={!filesRoot} onClick={() => filesRoot && openFiles(st.host, filesRoot)} />
+            <Tool icon={<IconFiles />} label="Files" sub={filesRoot ? basename(filesRoot) : "needs a session"} disabled={!filesRoot} onClick={() => filesRoot && openFiles(st.host, filesRoot)} />
             <Tool icon={<IconTerminal />} label="Terminal" sub={self?.home ? basename(self.home) : st.host} disabled={!self?.home} onClick={() => self?.home && openTerminal(st.host, self.home, how)} />
             <Tool icon={<IconBrowser />} label="Browser" sub={st.host} disabled={!self?.reachable} onClick={() => void openBrowser(st.host, how)} />
             <Tool icon={<IconHosts />} label="Hosts" sub={`${st.hosts.length} host${st.hosts.length === 1 ? "" : "s"}`} onClick={() => store.openHosts("tab")} />
