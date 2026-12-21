@@ -67,6 +67,11 @@ func siteFolder() string {
 	return filepath.Join(h, "site")
 }
 
+// siteStep2Delegated is step 2 handed to an owner in ~/site.
+func siteStep2Delegated() string {
+	return "## 2 [ ] Write the site notes\ndelegate: spawn\nfolder: " + siteFolder() + "\ndone when: notes.md says what goes up on Friday"
+}
+
 // The flows' commands and edits.
 var (
 	propCmd = func(text, tldr string) string {
@@ -85,7 +90,7 @@ var (
 	sitePlan = func() string {
 		return "dunctl plan import - <<'EOF'\n" + siteTitle + "\n\n" +
 			"## 1 [ ] Check the greeting\ndone when: greet says hello to the team\n\n" +
-			"## 2 [ ] Write the site notes\ndelegate: spawn\nfolder: " + siteFolder() + "\ndone when: notes.md says what goes up on Friday\n\n" +
+			"## 2 [ ] Write the site notes\ndone when: notes.md says what goes up on Friday\n\n" +
 			"## 3 [ ] Tell the team the site is ready\nneeds: 2\ndone when: the team is told\nEOF"
 	}
 	artPlan = "dunctl plan import - <<'EOF'\n" + planTitle + "\n\nartifact: " + artFile + " · render: git log --format='- %s' · on: plan change\n\n" +
@@ -207,6 +212,9 @@ func deskFlows(req chatRequest) (reply, call, args string, ok bool) {
 			return bashCall(req, sitePlan(), 0)
 		case role == "tool" && strings.Contains(low, "imported"):
 			return writeCall(req, map[string]any{"path": "$DUN_PLAN", "section": "1", "content": "## 1 [x] Check the greeting\ndone when: greet says hello to the team\naccount: main.go prints hello, team."})
+		case role == "tool" && strings.Contains(low, "step 1 is [x] done") && !strings.Contains(all, "delegate: spawn"):
+			// A save that delegates a step spawns its owner (an import does not).
+			return writeCall(req, map[string]any{"path": "$DUN_PLAN", "section": "2", "content": siteStep2Delegated()})
 		}
 		return say(siteWorking)
 

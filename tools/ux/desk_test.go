@@ -206,14 +206,18 @@ func TestDeskFlows_TheAsksViewWalk(t *testing.T) {
 	tools := []json.RawMessage{json.RawMessage(`{"type":"function","function":{"name":"bash"}}`), json.RawMessage(`{"type":"function","function":{"name":"write"}}`)}
 	req := chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "Get the site ready for Friday")}}
 	_, call, args, ok := deskFlows(req)
-	if !ok || call != "bash" || !strings.Contains(args, "delegate: spawn") || !strings.Contains(args, "folder: "+siteFolder()) {
+	if !ok || call != "bash" || !strings.Contains(args, "Write the site notes") {
 		t.Fatalf("the plan: %v %q %s", ok, call, args)
 	}
 	req.Messages = append(req.Messages, msg("assistant", ""), msg("tool", "imported 3 steps"))
 	if _, call, args, _ := deskFlows(req); call != "write" || !strings.Contains(args, "## 1 [x]") {
 		t.Fatalf("step 1: %q %s", call, args)
 	}
-	req.Messages = append(req.Messages, msg("assistant", ""), msg("tool", "wrote the plan"))
+	req.Messages = append(req.Messages, msg("assistant", ""), msg("tool", "Wrote the plan. Step 1 is [x] done."))
+	if _, call, args, _ := deskFlows(req); call != "write" || !strings.Contains(args, "delegate: spawn") || !strings.Contains(args, `folder: `+siteFolder()) {
+		t.Fatalf("step 2 handed out: %q %s", call, args)
+	}
+	req.Messages = append(req.Messages, msg("assistant", ""), msg("tool", "Wrote the plan. Spawned an owner for step 2."))
 	if reply, _, _, _ := deskFlows(req); reply != siteWorking {
 		t.Fatalf("after: %q", reply)
 	}

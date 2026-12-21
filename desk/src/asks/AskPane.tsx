@@ -162,7 +162,7 @@ function Overview({ a }: { a: Ask }) {
       <p className="asksLabel">{a.state === "done" ? "Done" : a.state === "planning" ? "Planning" : "Working"}</p>
       <h2 className="asksFocusTitle">{a.title}</h2>
       {a.signal && <p className="asksSignal">{a.signal}</p>}
-      <p className="asksQuiet">Nothing waits on you here. Pick a step or an item on the left to open it.</p>
+      <p className="asksQuiet">Nothing waits on you here. Pick a step or an item to open it.</p>
     </div>
   );
 }
@@ -184,7 +184,8 @@ function AskFocus({ a, x }: { a: Ask; x: PlanAsk }) {
     <div className="asksFocus">
       {head && <p className="asksLabel">{head}</p>}
       <h2 className="asksFocusTitle">{step?.step.title || x.stepTitle || x.question}</h2>
-      <dl className="asksHead">
+      {/* a proposal leads with its own What / On approve / Why (ProposalDoc) */}
+      {!isProposal(x) && <dl className="asksHead">
         <dt>What</dt>
         <dd>{x.question}</dd>
         {x.use && (
@@ -199,7 +200,7 @@ function AskFocus({ a, x }: { a: Ask; x: PlanAsk }) {
             <dd>{x.brief?.tldr || x.why}</dd>
           </>
         )}
-      </dl>
+      </dl>}
       {x.live ? (
         <AskCard a={x} bare />
       ) : said ? (

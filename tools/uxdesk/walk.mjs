@@ -422,6 +422,20 @@ async function reach(n) {
   return `scrolled to "${n.name.slice(0, 60)}"`;
 }
 
+// settled: n where it is now, once its box holds still (a drawer sliding
+// in, a row that appears above it, moves it after it was found).
+async function settled(n) {
+  for (let i = 0; i < 10; i++) {
+    await quiet();
+    await new Promise((r) => setTimeout(r, 120)); // a slide is no mutation: look again a beat later
+    const again = (await axVisible()).find((m) => m.backend === n.backend);
+    if (!again) return;
+    const same = ["x", "y", "w", "h"].every((k) => Math.abs(again.box[k] - n.box[k]) < 1);
+    n.box = again.box;
+    if (same) return;
+  }
+}
+
 async function tap(n) {
   const x = n.box.x + n.box.w / 2,
     y = n.box.y + Math.min(n.box.h / 2, 20);
@@ -508,6 +522,7 @@ async function act(a) {
       () => until(() => find(s), ms, label(s) + " to tap"),
       async (n) => {
         const scrolled = await reach(n);
+        await settled(n);
         await tap(n);
         if (scrolled && !a.say) return `${scrolled}, then ${tapWord} "${n.name}"`;
         return said(a, `${tapWord} ${n.role === "StaticText" ? "" : (ROLE_WORD[n.role] || n.role) + " "}"${n.name}"`);

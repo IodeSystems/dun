@@ -1,0 +1,398 @@
+{
+  "name": "desk-asks-view",
+  "kind": "desk",
+  "scenario": "desk-asks-view",
+  "role": "the owner of two folders, greet and site, at the desk in your browser; you have used it before",
+  "goal": "I asked for three things in two folders: I want to see which one needs me, deal with it, and check on the rest without opening every conversation.",
+  "sizes": [
+    "390x844",
+    "1440x900"
+  ],
+  "setup": {
+    "folders": [
+      {
+        "name": "site",
+        "files": {
+          "index.html": "<!doctype html>\n<title>greet</title>\n<h1>greet</h1>\n<p>Prints a greeting for the team.</p>\n"
+        }
+      }
+    ],
+    "posts": [
+      {
+        "path": "/projects/mark",
+        "body": {
+          "path": "${HOME}/greet"
+        }
+      },
+      {
+        "path": "/projects/mark",
+        "body": {
+          "path": "${HOME}/site"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens as I know it.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk in the browser, as I do every day"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips that opened over the side bar (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "the-asks-view",
+      "promise": "I can switch to a view of what I asked, folder by folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone",
+          "say": "opened the menu"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Asks view"
+          }
+        },
+        {
+          "wait_for": "greet"
+        }
+      ]
+    },
+    {
+      "id": "asking-for-the-note",
+      "promise": "I can ask for something in greet in one line.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask greet for something"
+          },
+          "if": "desktop"
+        },
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask in greet"
+          },
+          "if": "phone"
+        },
+        {
+          "type": "Write the release note for Friday"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to ask"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Ask",
+            "exact": true
+          },
+          "if": "phone",
+          "say": "tapped Ask"
+        },
+        {
+          "wait_for": "Write the release",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-for-the-site",
+      "promise": "A second ask in the same folder shows beside the first.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask greet for something"
+          },
+          "if": "desktop"
+        },
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask in greet"
+          },
+          "if": "phone"
+        },
+        {
+          "type": "Get the site ready for Friday"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to ask"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Ask",
+            "exact": true
+          },
+          "if": "phone",
+          "say": "tapped Ask"
+        },
+        {
+          "wait_for": "Get the site",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-in-site",
+      "promise": "I can ask in my other folder too.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "site",
+            "in": "Contexts"
+          },
+          "if": "desktop",
+          "say": "picked site on the left"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "in greet"
+          },
+          "if": "phone",
+          "say": "tapped \"in greet\" to pick the folder"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "site",
+            "in": "Ask in"
+          },
+          "if": "phone"
+        },
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask site for something"
+          },
+          "if": "desktop"
+        },
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask in site"
+          },
+          "if": "phone"
+        },
+        {
+          "type": "What is in the site folder?"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to ask"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Ask",
+            "exact": true
+          },
+          "if": "phone",
+          "say": "tapped Ask"
+        },
+        {
+          "wait_for": "index.html",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "what-needs-me",
+      "promise": "I can see which of my asks needs me, and what it needs.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "greet",
+            "in": "Contexts"
+          },
+          "if": "desktop",
+          "say": "picked greet on the left"
+        },
+        {
+          "wait_for": {
+            "name": "approve",
+            "in": "Needs you"
+          },
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "the-note",
+      "promise": "Opening it shows me the note and how to approve it.",
+      "actions": [
+        {
+          "click": {
+            "name": "Write the release",
+            "in": "Needs you"
+          },
+          "say": "opened the release note under Needs you"
+        },
+        {
+          "wait_for": "release-note.md"
+        }
+      ]
+    },
+    {
+      "id": "approved",
+      "promise": "I can approve it in one press.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Approve",
+            "exact": true
+          }
+        },
+        {
+          "wait_for": "Saved release-note.md",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "it-moves-on",
+      "promise": "Back in the list, the note has moved to done.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "‹"
+          },
+          "say": "went back to the list"
+        },
+        {
+          "wait_for": {
+            "name": "Write the release",
+            "in": "Done"
+          },
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "the-work-going-on",
+      "promise": "The site work shows its steps, and the notes written in the other folder under the step that made them.",
+      "actions": [
+        {
+          "click": {
+            "name": "Get the site",
+            "in": "Working"
+          },
+          "say": "opened the site work under Working"
+        },
+        {
+          "wait_for": "notes.md",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "the-notes",
+      "promise": "I can open the notes and read them.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "notes.md"
+          },
+          "say": "opened notes.md"
+        },
+        {
+          "wait_for": "The page goes up on Friday",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-about-the-notes",
+      "promise": "I can ask about the notes and get an answer about them alone.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask about it"
+          }
+        },
+        {
+          "type": "Does it say when the page goes up on Friday?"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Discuss",
+            "exact": true
+          }
+        },
+        {
+          "wait_for": "at 9:00, with the greeting change",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "back-to-the-desk",
+      "promise": "I can go back to the usual desk.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "‹"
+          },
+          "if": "phone",
+          "say": "went back to the list"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Desk view"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Menu"
+          },
+          "if": "phone"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Asks view"
+          },
+          "if": "desktop"
+        }
+      ]
+    }
+  ]
+}

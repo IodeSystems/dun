@@ -51,7 +51,7 @@
 .asksStep.you .asksMark, .asksStep.you .asksStepTitle .asksQuiet { color: var(--ask); }
 .asksStep.dropped .asksStepTitle { color: var(--faint); text-decoration: line-through; }
 .asksItems { list-style: none; margin: 0; padding: 0; }
-.asksItem { color: var(--muted); font-size: var(--fs-sm); }
+.asksItem { display: block; color: var(--muted); font-size: var(--fs-sm); }
 .asksArrow { color: var(--faint); }
 .asksHow { padding-left: 0; margin-top: var(--sp-4); }
 

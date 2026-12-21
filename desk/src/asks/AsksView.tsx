@@ -180,8 +180,8 @@ function AskOpen({ a }: { a: Ask }) {
 }
 
 /** Holds the sessions that run the ask's steps (its sub-agents, its owners), so the files and links their chats name are listed under their steps. */
-function useRunners(a: Ask) {
-  const keys = a.steps.flatMap((s) => (s.runner.node && s.runner.node !== a.root ? [s.runner.node] : [])).slice(0, 6);
+function useRunners(a: Ask | undefined) {
+  const keys = (a?.steps ?? []).flatMap((s) => (s.runner.node && s.runner.node !== a?.root ? [s.runner.node] : [])).slice(0, 6);
   const sig = keys.map((n) => n.id).join(" ");
   useEffect(() => {
     for (const n of keys) if (!store.get().sessions[sessionKey(n.host, n.open.agent, n.open.sessionId)]) store.attachSession(n.host, n.open.agent, n.open.sessionId, n.open.cwd);
@@ -194,6 +194,7 @@ function AsksPhone({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
   const [ctx, setCtx] = useState("");
   const [picking, setPicking] = useState(false);
   const open = r.ask ? asks.find((a) => a.key === r.ask) : undefined;
+  useRunners(open);
   const need = asks.filter((a) => a.state === "needs").length;
   const c = contexts.find((x) => contextKey(x) === ctx) ?? contexts[0];
   if (open)
