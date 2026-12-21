@@ -14,8 +14,9 @@ package acpgw
 //
 //	POST /artifacts/chat {parent, path, message?} → the binding:
 //	      {parent, session, agent, file, version, message, content}
-//	      400 when parent is empty (no parent session to own the chat
-//	      through), or when path is not a readable text file.
+//	      400 when parent is empty or not a root session id (a child
+//	      id, with '.', '/' or '#', would make <parent>.<n> unparseable
+//	      as a child id), or when path is not a readable text file.
 //	GET  /artifacts/chat?session=<parent>.<n>[&version=V] → the
 //	      binding with the file re-read; 409 with the disk's
 //	      {version, content} when version is stale, as /fs/file's
@@ -140,6 +141,14 @@ func (s *Server) artifactBind(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "artifact chat: no parent session: chat with a linked file from a parent session", http.StatusBadRequest)
 		return
 	}
+	if strings.ContainsAny(parent, ".#/") {
+		// A child session id (or an address form) is not a root: the
+		// <parent>.<n> this bind would name would not parse back as
+		// a child id (harness.ParseChildID rejects a dotted, slashed
+		// or '#'-carrying parent), so refuse it like a missing one.
+		http.Error(w, "artifact chat: parent is not a root session id", http.StatusBadRequest)
+		return
+	}
 	real, err := confine(b.Path, s.personRoots())
 	if err != nil {
 		fileError(w, err)
@@ -168,6 +177,12 @@ func (s *Server) artifactBind(w http.ResponseWriter, r *http.Request) {
 	}
 	s.artifacts.m[binding.Session] = binding
 	saveErr := s.artifacts.saveLocked()
+	if saveErr != nil {
+		// A 500 records nothing: drop the just-inserted binding
+		// before unlocking, so no later GET returns it and the next
+		// bind does not advance past its number.
+		delete(s.artifacts.m, binding.Session)
+	}
 	s.artifacts.mu.Unlock()
 	if saveErr != nil {
 		http.Error(w, saveErr.Error(), http.StatusInternalServerError)

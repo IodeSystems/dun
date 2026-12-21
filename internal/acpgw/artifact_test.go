@@ -33,6 +33,18 @@ func TestArtifactChatBindsFileToSubagentSession(t *testing.T) {
 		t.Fatalf("no-parent refusal recorded a binding (stat err %v)", err)
 	}
 
+	// A child (non-root) parent is refused, and records nothing: its
+	// <parent>.<n> would not parse back as a child id. The same for
+	// the address forms '/', '#' that ParseChildID rejects.
+	for _, parent := range []string{"sess-1.1", "sess-1#1", "sess/1"} {
+		if c, out := call(t, hs, http.MethodPost, "/artifacts/chat", map[string]any{"parent": parent, "path": doc}); c != http.StatusBadRequest {
+			t.Fatalf("child parent %q: %d %v, want 400", parent, c, out)
+		}
+		if _, err := os.Stat(filepath.Join(s.Home, "artifacts.json")); !os.IsNotExist(err) {
+			t.Fatalf("child parent %q recorded a binding (stat err %v)", parent, err)
+		}
+	}
+
 	// A missing file binds nothing.
 	if c, out := call(t, hs, http.MethodPost, "/artifacts/chat", map[string]any{"parent": "sess-1", "path": filepath.Join(base, "missing.md")}); c != http.StatusNotFound {
 		t.Fatalf("missing file: %d %v", c, out)
@@ -89,5 +101,45 @@ func TestArtifactChatBindsFileToSubagentSession(t *testing.T) {
 	}
 	if got := stored["sess-1.1"]; got.Parent != "sess-1" || got.Agent != 1 || got.File != doc || got.Version != v1 {
 		t.Fatalf("stored binding: %+v", got)
+	}
+}
+
+// A bind whose save fails answers 500 and records nothing: the
+// child session does not re-read and the next bind reuses its number
+// instead of advancing past a binding that was never persisted.
+func TestArtifactChatBindSaveFailureRecordsNothing(t *testing.T) {
+	s, hs := newTestServer(t)
+	s.Home = t.TempDir()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := filepath.Join(base, "linked.md")
+	if err := os.WriteFile(doc, []byte("# Linked\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Block the save's temp file with a directory: saveLocked's
+	// WriteFile fails, so the bind answers 500.
+	if err := os.Mkdir(filepath.Join(s.Home, "artifacts.json.tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if c, out := call(t, hs, http.MethodPost, "/artifacts/chat", map[string]any{"parent": "sess-1", "path": doc}); c != http.StatusInternalServerError {
+		t.Fatalf("unwritable home: %d %v, want 500", c, out)
+	}
+	if _, err := os.Stat(filepath.Join(s.Home, "artifacts.json")); !os.IsNotExist(err) {
+		t.Fatalf("failed save left artifacts.json (stat err %v)", err)
+	}
+	if c, _ := call(t, hs, http.MethodGet, "/artifacts/chat?session=sess-1.1", nil); c != http.StatusNotFound {
+		t.Fatalf("failed bind re-reads: %d, want 404", c)
+	}
+
+	// With the block cleared the same parent binds sess-1.1, not .2:
+	// the failed attempt left no in-memory binding or number behind.
+	if err := os.Remove(filepath.Join(s.Home, "artifacts.json.tmp")); err != nil {
+		t.Fatal(err)
+	}
+	if c, out := call(t, hs, http.MethodPost, "/artifacts/chat", map[string]any{"parent": "sess-1", "path": doc}); c != http.StatusCreated || out["session"] != "sess-1.1" || out["agent"] != float64(1) {
+		t.Fatalf("bind after failed save: %d %v, want sess-1.1 agent 1", c, out)
 	}
 }
