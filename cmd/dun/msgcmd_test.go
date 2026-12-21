@@ -2,6 +2,7 @@ package main
 
 import (
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -95,14 +96,34 @@ func (d *msgDund) stop() {
 // printed before is not printed again, what is sent while it is away and
 // after arrives once, and the token is printed once.
 func TestMsgListen_ReconnectsAcrossARestart(t *testing.T) {
-	dir := t.TempDir()
+	// Not t.TempDir: a stop keeps the mailbox's file for the next dund,
+	// and a handler a stop closed may still save it as the dir is
+	// removed, so the removal waits until the dir stays gone.
+	// Registered first, it runs after the dund stops below.
+	dir, err := os.MkdirTemp("", "msglisten-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if !testwait.Within(10*time.Second, func() bool { return os.RemoveAll(dir) == nil }) {
+			t.Errorf("could not remove %s", dir)
+		}
+	})
 	sock := filepath.Join(t.TempDir(), "d.sock")
 	d := startMsgDund(t, dir, sock)
 	dial := func() (net.Conn, error) { return net.Dial("unix", sock) }
 	var out, log msgBuf
 	l := &msgListener{name: "claude", out: &out, log: &log, dial: dial, redial: dial,
-		redialFor: 20 * time.Second, pause: 20 * time.Millisecond}
+		redialFor: 20 * time.Second, pause: 20 * time.Millisecond,
+		quit: make(chan struct{}), done: make(chan struct{})}
 	go func() { _ = l.run() }()
+	// Registered after the first dund, before the second: the dund
+	// stops first, then the listener gives up, and only then the dir
+	// is removed.
+	t.Cleanup(func() {
+		close(l.quit)
+		<-l.done
+	})
 	waitFor(t, &out, "token=")
 	if _, err := d.svc.MsgSend("alice", proto.MsgSend{To: "claude", Text: "before"}); err != nil {
 		t.Fatal(err)

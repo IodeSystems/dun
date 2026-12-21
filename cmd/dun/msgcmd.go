@@ -294,6 +294,12 @@ type msgListener struct {
 
 	token string
 	last  int64 // the last seq printed
+
+	// quit, when closed, ends run once its current connection drops;
+	// done closes when run returns. A test closes quit to end its
+	// listener; the command never does (a listener runs until dund
+	// is gone for redialFor).
+	quit, done chan struct{}
 }
 
 func msgListen(name string, w, log io.Writer) error {
@@ -301,6 +307,7 @@ func msgListen(name string, w, log io.Writer) error {
 		pause: 100 * time.Millisecond, redial: func() (net.Conn, error) {
 			return net.Dial("unix", dundcli.Socket(dunconfig.DunHome()))
 		}}
+	l.quit, l.done = make(chan struct{}), make(chan struct{})
 	return l.run()
 }
 
@@ -336,6 +343,9 @@ func (l *msgListener) listen(dial func() (net.Conn, error)) (*msgConn, error) {
 }
 
 func (l *msgListener) run() error {
+	if l.done != nil {
+		defer close(l.done)
+	}
 	m, err := l.listen(l.dial)
 	if err != nil {
 		return err
@@ -381,6 +391,11 @@ func (l *msgListener) again() (*msgConn, error) {
 	deadline := time.Now().Add(l.redialFor)
 	pause := l.pause
 	for {
+		select {
+		case <-l.quit:
+			return nil, errors.New("listener stopped")
+		default:
+		}
 		m, err := l.listen(l.redial)
 		if err == nil {
 			return m, nil
@@ -389,7 +404,11 @@ func (l *msgListener) again() (*msgConn, error) {
 		if errors.As(err, &no) || time.Now().After(deadline) {
 			return nil, fmt.Errorf("%w: listen again for a new token", err)
 		}
-		time.Sleep(pause)
+		select {
+		case <-l.quit:
+			return nil, errors.New("listener stopped")
+		case <-time.After(pause):
+		}
 		pause = min(2*pause, 2*time.Second)
 	}
 }
