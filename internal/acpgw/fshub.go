@@ -268,13 +268,35 @@ func (h *fileHub) watch(w *fsnotify.Watcher) {
 }
 
 // recheck reads an open file after a disk event and tells its desks if
-// it is not what they were last told.
+// it is not what they were last told. The read is only told once it is
+// stable: a write that truncates before it writes fires its first
+// event before the content lands, and under load the watch loop can
+// miss the next event until after the settle timer fires, so a single
+// read can see the truncated (empty) file. Read again after a settle
+// and retry while the two reads disagree, so a mid-write snapshot is
+// never reported as the file's new content.
 func (h *fileHub) recheck(real string) {
-	content, v, err := readText(real)
-	exists := err == nil
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return // unreadable for now (mid-write, or not text): wait for the next event
+	var content, v string
+	var exists bool
+	for attempt := 0; attempt < 5; attempt++ {
+		_, ver, err := readText(real)
+		ex := err == nil
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return // unreadable for now (mid-write, or not text): wait for the next event
+		}
+		time.Sleep(settle)
+		c2, ver2, err2 := readText(real)
+		if err2 != nil && !errors.Is(err2, os.ErrNotExist) {
+			return
+		}
+		if ex != (err2 == nil) || ver != ver2 {
+			continue // still changing: read again
+		}
+		content, v, exists = c2, ver2, err2 == nil
+		goto stable
 	}
+	return // kept changing: the next disk event rechecks
+stable:
 	h.mu.Lock()
 	f := h.files[real]
 	same := f == nil || f.version == v
