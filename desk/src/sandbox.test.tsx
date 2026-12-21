@@ -104,6 +104,11 @@ describe("New session's sandbox", () => {
   const flush = async () => {
     for (let i = 0; i < 8; i++) await act(async () => {});
   };
+  // How it runs (profile, outbox, sandbox) is folded under one line: opened, the choices show.
+  const showHow = () => {
+    const b = el.querySelector<HTMLButtonElement>(".pkHow");
+    if (b && b.getAttribute("aria-expanded") === "false") act(() => b.click());
+  };
   const button = (text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
   beforeEach(() => {
     approveProps = null;
@@ -118,11 +123,25 @@ describe("New session's sandbox", () => {
     vi.restoreAllMocks();
   });
 
+  it("folds how it runs under one line that says it; opened, each choice says what it does", async () => {
+    await act(async () => root.render(<picker.FolderPicker />));
+    await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
+    await flush();
+    const how = el.querySelector<HTMLButtonElement>(".pkHow")!;
+    expect(how.textContent).toBe("How it runs: sandbox secure");
+    expect(how.getAttribute("aria-expanded")).toBe("false");
+    expect(el.querySelector('select[aria-label="Sandbox"]')).toBeNull();
+    showHow();
+    expect(el.querySelector('select[aria-label="Sandbox"]')).toBeTruthy();
+    expect([...el.querySelectorAll(".pkWhy")].map((w) => w.textContent!.split(":")[0])).toEqual(["How the agent works, fixed for the session", "The outbox, fixed for the session", "Its sandbox"]);
+  });
+
   it("starts at the minimum by default; one below it is confirmed first, then started with the request", async () => {
     const start = vi.spyOn(store, "startSession").mockResolvedValue(undefined);
     await act(async () => root.render(<picker.FolderPicker />));
     await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
     await flush();
+    showHow();
     const sel = el.querySelector('select[aria-label="Sandbox"]') as HTMLSelectElement;
     expect(sel.value).toBe("secure");
     expect([...sel.options].map((o) => o.textContent)).toContain("sandbox: secure — minimum");
@@ -151,6 +170,7 @@ describe("New session's sandbox", () => {
     await act(async () => root.render(<picker.FolderPicker />));
     await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
     await flush();
+    showHow();
     const sel = el.querySelector('select[aria-label="Sandbox"]') as HTMLSelectElement;
     await act(async () => {
       sel.value = "paranoid";
@@ -168,6 +188,7 @@ describe("New session's sandbox", () => {
     await act(async () => root.render(<picker.FolderPicker />));
     await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
     await flush();
+    showHow();
     const sel = el.querySelector('select[aria-label="Profile"]') as HTMLSelectElement;
     expect([...sel.options].map((o) => o.textContent)).toEqual(["profile: host's default", "profile: vanilla", "profile: task-driver"]);
     expect(sel.value).toBe("");
@@ -188,6 +209,7 @@ describe("New session's sandbox", () => {
     await act(async () => root.render(<picker.FolderPicker />));
     await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
     await flush();
+    showHow();
     const sel = el.querySelector('select[aria-label="Outbox"]') as HTMLSelectElement;
     expect([...sel.options].map((o) => o.textContent)).toEqual(["outbox: host's default", "outbox: on", "outbox: off"]);
     expect(sel.value).toBe("");
@@ -197,6 +219,7 @@ describe("New session's sandbox", () => {
     expect(localStorage.getItem("dunacp.outbox")).toBeNull();
     await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
     await flush();
+    showHow();
     const sel2 = el.querySelector('select[aria-label="Outbox"]') as HTMLSelectElement;
     await act(async () => {
       sel2.value = "on";

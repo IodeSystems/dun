@@ -824,6 +824,8 @@ button.danger:hover { background: #a63b43; }
 .pkHead h2 { margin: 0 0 2px; font-size: var(--fs-lg); }
 .pkHead p { margin: 0; }
 .pkAgent select { padding: 5px 8px; }
+.pkHow { font-size: var(--fs-sm); color: var(--muted); flex: 1 1 100%; text-align: left; }
+.pkWhy { display: block; margin-top: 2px; font-size: var(--fs-xs); color: var(--muted); white-space: normal; max-width: 36em; }
 /* On a phone the choices stack: one width, one edge, the folder's (the walks saw a stair of three right edges). */
 .phone .pkHead .pkAgent { flex: 1 1 100%; }
 .phone .pkHead .agSelect, .phone .pkHead .pkAgent select { width: 100%; }

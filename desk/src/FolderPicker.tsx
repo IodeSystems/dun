@@ -162,6 +162,12 @@ function Picker({ r }: { r: PickRequest }) {
     };
   }, [r.host, r.mark]);
   const chosen = sandbox ?? (sbx ? nameOf(sbx.effective) : NONE);
+  // How it runs (profile, outbox, sandbox): refinements of the start, folded
+  // under one line that says what they are now; the folder and Start are the
+  // thing in focus (docs/decisions.md "What opens"; the walks stopped at
+  // three unexplained choices before the folder).
+  const [opts, setOpts] = useState(false);
+  const runsHow = [profile !== HOST_DEFAULT && "profile " + profile, outbox !== HOST_DEFAULT && "outbox " + outbox, isDun && sbx && "sandbox " + (chosen === NONE ? "none" : chosen)].filter(Boolean).join(" · ");
 
   const go = (p: string) => {
     setPath(p);
@@ -286,6 +292,13 @@ function Picker({ r }: { r: PickRequest }) {
               />
             </label>
           )}
+          {!r.mark && sbx && (
+            <button type="button" className="linkish pkHow" aria-expanded={opts} onClick={() => setOpts(!opts)} title="Profile, outbox and sandbox: how the agent runs, fixed for the session">
+              How it runs: {runsHow || "the host's defaults"}
+            </button>
+          )}
+          {opts && (
+            <>
           {!r.mark && sbx && !sbx.old && (
             <label className="pkAgent" title="How the agent works, fixed for the session: vanilla is the plain agent; task-driver tracks steps and hands the churn to sub-agents. Your pick is your default.">
               <span className="sr">Profile</span>
@@ -297,6 +310,7 @@ function Picker({ r }: { r: PickRequest }) {
                   </option>
                 ))}
               </select>
+              <span className="pkWhy">How the agent works, fixed for the session: vanilla is the plain agent; task-driver tracks steps and hands the churn to sub-agents. Your pick is your default.</span>
             </label>
           )}
           {!r.mark && sbx && !sbx.old && (
@@ -310,6 +324,7 @@ function Picker({ r }: { r: PickRequest }) {
                   </option>
                 ))}
               </select>
+              <span className="pkWhy">The outbox, fixed for the session: on, the agent is told to propose what publishes as you (a message, a mail, a comment, a PR) and to publish only what you approved; off, no such rule. Your pick is your default.</span>
             </label>
           )}
           {!r.mark && isDun && sbx && (
@@ -331,7 +346,10 @@ function Picker({ r }: { r: PickRequest }) {
                   </option>
                 ))}
               </select>
+              <span className="pkWhy">Its sandbox: agentkit's. The host's minimum by default; one below it is confirmed with your passkey or code.</span>
             </label>
+          )}
+            </>
           )}
         </div>
         {!r.mark && none && info && <NoAgents h={info} />}

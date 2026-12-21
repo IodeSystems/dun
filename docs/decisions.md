@@ -11343,6 +11343,9 @@ something is off or seems churny".
   session.** A New session row leads with the agent and its host; its
   build is a quiet line under them (the Hosts section still says each
   host's version, as Carl asked 2026-12-18). No side-bar count shows a 0.
+  In New session the folder and Start lead; how it runs (profile,
+  outbox, sandbox) is one line that says what it is now ("How it runs:
+  sandbox secure"), and opened, each choice says what it does.
 - **Chrome is not content.** Side-bar sections, menus, dialogs and
   trees keep their rule: they open when the person opens them and stay
   as they were left (nav/fold.ts). The Waiting on you list's rows are
