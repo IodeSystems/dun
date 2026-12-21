@@ -118,7 +118,7 @@ function itemWords(it: Item, a: Ask): string {
     case "url":
       return it.title;
     case "file":
-      return shortPath(it.ref ?? it.title, a.root.cwd);
+      return tilde(shortPath(it.ref ?? it.title, a.root.cwd), store.homeOf(a.host));
   }
 }
 
