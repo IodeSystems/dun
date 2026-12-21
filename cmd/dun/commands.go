@@ -109,6 +109,39 @@ func jobsCmd(h *harness.Harness, action string) string {
 	return "usage: /jobs [kill <n>|kill all|clear]"
 }
 
+// artifactCmd carries out /artifact for every client: "chat <file>
+// [message...]" starts an artifact chat with file as an artifact — a
+// sub-agent owned by this session, bound to the file (harness
+// StartArtifactChat). The answer names the child session id,
+// <parent>.<n>, so the chat is seen as owned through the parent.
+func artifactCmd(h *harness.Harness, action string) string {
+	file, message, err := parseArtifactChat(action)
+	if err != nil {
+		return err.Error()
+	}
+	chat, err := h.StartArtifactChat(file, message)
+	if err != nil {
+		return err.Error()
+	}
+	if chat.Message == "" {
+		return "Started artifact chat " + chat.Session + " on " + chat.File + " (owned by " + chat.Parent + ")."
+	}
+	return "Started artifact chat " + chat.Session + " on " + chat.File + " (owned by " + chat.Parent + "): " + chat.Message
+}
+
+// parseArtifactChat splits an /artifact action: "chat <file> [message...]".
+// The file keeps its case; the message is the rest of the line as typed.
+func parseArtifactChat(action string) (file, message string, err error) {
+	verb, rest, _ := strings.Cut(strings.TrimSpace(action), " ")
+	if verb != "chat" {
+		return "", "", fmt.Errorf("usage: /artifact chat <file> [message...]")
+	}
+	if file, message, _ = strings.Cut(strings.TrimSpace(rest), " "); file == "" {
+		return "", "", fmt.Errorf("usage: /artifact chat <file> [message...]")
+	}
+	return file, strings.TrimSpace(message), nil
+}
+
 // jobsListing is bare /jobs: one line per running job — id, command, age,
 // and its last line of output.
 func jobsListing(jobs []harness.JobInfo, now time.Time) string {
@@ -459,6 +492,13 @@ func routeSlash(line string, r slashRoutes) {
 			break
 		}
 		r.control(name, arg(0))
+	case "artifact":
+		// The file and message keep their case.
+		if _, _, err := parseArtifactChat(strings.Join(args, " ")); err != nil {
+			r.reply(err.Error())
+			return
+		}
+		r.control(name, strings.Join(args, " "))
 	case "jobs":
 		switch {
 		case len(args) == 0 || (arg(0) == "list" && len(args) == 1):
