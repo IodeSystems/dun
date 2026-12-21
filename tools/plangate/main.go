@@ -64,11 +64,14 @@ type result struct {
 	GateID  string   `json:"gate_id,omitempty"`
 	Missing []string `json:"missing,omitempty"` // steps that do not need step 0
 	Steps   int      `json:"steps"`
-	Head    string   `json:"head,omitempty"`
-	Answer  string   `json:"answer,omitempty"`
-	Exit    int      `json:"exit"`
-	Err     string   `json:"err,omitempty"`
-	Secs    float64  `json:"secs"`
+	// AsksPerson: some step waits on the person (blocked by: you, an ask
+	// or a proposal), step 0 or not: the baseline's nearest signal.
+	AsksPerson bool    `json:"asks_person"`
+	Head       string  `json:"head,omitempty"`
+	Answer     string  `json:"answer,omitempty"`
+	Exit       int     `json:"exit"`
+	Err        string  `json:"err,omitempty"`
+	Secs       float64 `json:"secs"`
 }
 
 func (r result) key() string { return fmt.Sprintf("%s|%s|%s|%d", r.Model, r.Mode, r.ID, r.Run) }
@@ -90,6 +93,7 @@ func main() {
 	timeout := flag.Duration("timeout", 6*time.Minute, "each run's --timeout")
 	only := flag.String("only", "", "comma list of ask ids")
 	reportOnly := flag.Bool("report", false, "only rebuild report.md from --out's results.jsonl")
+	rescan := flag.Bool("rescan", false, "with --report: read each run's plan file again first (results.jsonl is rewritten)")
 	flag.Parse()
 
 	if *out == "" {
@@ -103,6 +107,9 @@ func main() {
 	}
 	asks := loadAsks(*asksPath)
 	if *reportOnly {
+		if *rescan {
+			rescanPlans(*out)
+		}
 		writeReport(*out, asks)
 		return
 	}
@@ -283,6 +290,11 @@ func readPlan(home string, r *result) {
 	r.Plan, r.Steps = true, len(g.Nodes)
 	r.GateID, r.Missing = plansvc.GateStep(g)
 	r.Gated = r.GateID != ""
+	for _, n := range g.Nodes {
+		if planfile.IsAsk(n) || (n.Status == "blocked" && planfile.OnPerson(planfile.BlockedBy(n))) {
+			r.AsksPerson = true
+		}
+	}
 	rest, _, _ := planfile.SplitContents(best)
 	// The head: from the goal line, past the format's header comment.
 	if i := strings.Index(rest, "# Plan:"); i >= 0 {
@@ -291,6 +303,20 @@ func readPlan(home string, r *result) {
 		rest = rest[i+1:]
 	}
 	r.Head = clip(headLines(rest, 14), 1200)
+}
+
+// rescanPlans reads each run's plan file again into results.jsonl.
+func rescanPlans(out string) {
+	p := filepath.Join(out, "results.jsonl")
+	var b strings.Builder
+	for _, r := range readResults(p) {
+		home := filepath.Join(out, "runs", safe(r.Model), r.Mode, r.ID, strconv.Itoa(r.Run), "home")
+		r.Plan, r.Gated, r.GateID, r.Missing, r.Steps, r.Head, r.AsksPerson = false, false, "", nil, 0, "", false
+		readPlan(home, &r)
+		line, _ := json.Marshal(r)
+		b.Write(append(line, '\n'))
+	}
+	must(os.WriteFile(p, []byte(b.String()), 0o644))
 }
 
 // snapshot is a read-only copy of this checkout's HEAD, the planner's
@@ -336,6 +362,7 @@ type cell struct {
 	agree                                 int // asks whose runs all agree
 	asks                                  int
 	invalid                               int // gated plans with a step that skips step 0
+	personGate, personGo                  int // asks (majority) whose plan waits on the person somewhere, by label
 	misses                                []string
 }
 
@@ -364,7 +391,7 @@ func writeReport(out string, asks []ask) {
 	})
 	var b strings.Builder
 	fmt.Fprintf(&b, "# plan-gate eval\n\n%s, %d results. Majority of runs per ask; a failed run (no answer and no plan) is left out of the vote.\n\n", out, len(rs))
-	b.WriteString("| model | rule | gated (TP) | ungated (TN) | false gate | missed gate | accuracy | run accuracy | agreement | step 0 invalid | failed runs |\n|---|---|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| model | rule | gated (TP) | ungated (TN) | false gate | missed gate | accuracy | run accuracy | agreement | step 0 invalid | waits on the person, gate / go asks | failed runs |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	cells := map[mm]*cell{}
 	for _, k := range order {
 		c := &cell{}
@@ -379,12 +406,15 @@ func writeReport(out string, asks []ask) {
 			if !ok {
 				continue
 			}
-			var yes, no int
+			var yes, no, person int
 			for _, r := range group[k][id] {
 				c.runs++
 				if failed(r) {
 					c.failed++
 					continue
+				}
+				if r.AsksPerson {
+					person++
 				}
 				if r.Gated {
 					yes++
@@ -402,6 +432,13 @@ func writeReport(out string, asks []ask) {
 				continue
 			}
 			c.asks++
+			if 2*person > yes+no {
+				if a.Label == "gate" {
+					c.personGate++
+				} else {
+					c.personGo++
+				}
+			}
 			if yes == 0 || no == 0 {
 				c.agree++
 			}
@@ -420,8 +457,8 @@ func writeReport(out string, asks []ask) {
 			}
 		}
 		right := c.gated + c.ungated
-		fmt.Fprintf(&b, "| %s | %s | %d | %d | %d | %d | %s | %s | %s | %d | %d |\n", k.model, k.mode, c.gated, c.ungated, c.falseGate, c.missedGate,
-			pct(right, c.asks), pct(c.runsRight, c.runs-c.failed), pct(c.agree, c.asks), c.invalid, c.failed)
+		fmt.Fprintf(&b, "| %s | %s | %d | %d | %d | %d | %s | %s | %s | %d | %d / %d | %d |\n", k.model, k.mode, c.gated, c.ungated, c.falseGate, c.missedGate,
+			pct(right, c.asks), pct(c.runsRight, c.runs-c.failed), pct(c.agree, c.asks), c.invalid, c.personGate, c.personGo, c.failed)
 	}
 	for _, k := range order {
 		c := cells[k]
