@@ -142,6 +142,17 @@ describe("the plan sheet's sub-agents", () => {
     expect(Object.values(store.get().wins).filter((w) => w.kind === "session" && w.sessionId === "d1.2")).toHaveLength(1);
   });
 
+  it("shows the conversation that ran the step's cost and context from dun's meta", () => {
+    const costed: PlanEntry = { content: "Parse (child 2: working)", status: "in_progress", _meta: { dun: { child: 2, title: "Parse", cost: 0.07, currency: "USD", context: 800 } } };
+    setBackgroundForTest("hz", [sub("d1.2", "busy")]);
+    open([costed, owned("Lint", 3)]);
+    const r = rows();
+    expect(r[0].querySelector(".cPlanWho")?.textContent).toContain("$0.07");
+    expect(r[0].querySelector(".cPlanWho")?.textContent).toContain("ctx 800");
+    expect(r[1].querySelector(".cPlanWho")?.textContent).not.toContain("$");
+    expect(r[1].querySelector(".cPlanWho")?.textContent).not.toContain("ctx");
+  });
+
   it("reads the sub-agent from dun's meta, or from an older dun acp's text", () => {
     expect(planAgent(owned("Parse", 2))).toEqual({ n: 2, title: "Parse" });
     expect(planAgent({ content: "Lint (child 3: waiting on job, 12m)", status: "in_progress" })).toEqual({ n: 3, title: "Lint" });

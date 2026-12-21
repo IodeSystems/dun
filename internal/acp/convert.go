@@ -120,7 +120,7 @@ func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) [
 				e.Priority = sdk.PlanEntryPriorityHigh // the person's to act on
 			}
 		}
-		e.Meta = entryMeta(r)
+		e.Meta = entryMeta(r, agents)
 		if r.Ready && e.Status == sdk.PlanEntryStatusPending {
 			e.Priority = sdk.PlanEntryPriorityHigh // it can start now
 		}
@@ -185,10 +185,13 @@ func blockedText(r proto.PlanNode) string {
 // (the text adds the child's state to it): the desk links the entry to
 // the child's window and says its state from dund's rows (Carl
 // 2026-12-18, docs/decisions.md "The plan sheet shows its sub-agents").
+// It also adds that conversation's "cost", "currency" and "context"
+// when its AgentInfo carries them, so the desk shows the step's spend
+// and context without parsing the content text.
 // A node waiting on you adds "step", its id: the desk's plan sheet opens
 // the node's item in Waiting on you, where it is answered (a main agent's
 // ask node, docs/asks.md "The main chat never blocks itself").
-func entryMeta(r proto.PlanNode) sdk.Meta {
+func entryMeta(r proto.PlanNode, agents map[int]proto.AgentInfo) sdk.Meta {
 	var m struct {
 		Status    string `json:"status,omitempty"`
 		WaitingOn string `json:"waitingOn,omitempty"`
@@ -197,6 +200,12 @@ func entryMeta(r proto.PlanNode) sdk.Meta {
 		Step      string `json:"step,omitempty"`
 		Child     int    `json:"child,omitempty"`
 		Title     string `json:"title,omitempty"`
+		// Cost, Currency and Context are the conversation that ran the
+		// step's, from its AgentInfo; omitted when the child has
+		// reported none (or is not in agents).
+		Cost     float64 `json:"cost,omitempty"`
+		Currency string  `json:"currency,omitempty"`
+		Context  int     `json:"context,omitempty"`
 	}
 	if r.Status == "blocked" {
 		m.Status, m.WaitingOn, m.Why, m.ReadyWhen = "blocked", waitingOn(r), r.Why, r.ReadyWhen
@@ -206,6 +215,9 @@ func entryMeta(r proto.PlanNode) sdk.Meta {
 	}
 	if n, ok := childOwner(r.Owner); ok {
 		m.Child, m.Title = n, r.Title
+		if a, ok := agents[n]; ok {
+			m.Cost, m.Currency, m.Context = a.Cost, a.Currency, a.Context
+		}
 	}
 	if m.Status == "" && m.Child == 0 {
 		return nil

@@ -77,8 +77,8 @@ export interface PlanEntry {
   content: string;
   status: string; // pending, in_progress, completed
   priority?: string;
-  /** dun's: a step a sub-agent owns names it, "child N", and the step's own title; one waiting on you its step id (internal/acp convert.go entryMeta). */
-  _meta?: { dun?: { child?: number; title?: string; waitingOn?: string; step?: string } };
+  /** dun's: a step a sub-agent owns names it, "child N", and the step's own title, plus that conversation's cost, currency and context when reported; one waiting on you its step id (internal/acp convert.go entryMeta). */
+  _meta?: { dun?: { child?: number; title?: string; cost?: number; currency?: string; context?: number; waitingOn?: string; step?: string } };
 }
 
 export interface Mode {

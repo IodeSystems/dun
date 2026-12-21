@@ -135,9 +135,17 @@ type subAgent struct {
 	started time.Time
 	ended   time.Time
 	tokens  int
-	cancel  context.CancelFunc
-	done    chan struct{} // closed when the current run settles
-	restore string        // transcript path, for a stopped child
+	// cost is the child's accumulated reported cost, in currency (the
+	// first currency its rounds reported; rounds in another currency do
+	// not join it), and context its last round's prompt tokens. The
+	// root's noteRound accumulates both from the rounds it sees, by
+	// trace id. Under mu.
+	cost     float64
+	currency string
+	context  int
+	cancel   context.CancelFunc
+	done     chan struct{} // closed when the current run settles
+	restore  string        // transcript path, for a stopped child
 	// hb is the "still there" reminder (internal/heartbeat), debounced by anything
 	// this child says — which is why every notification goes through s.notify.
 	hb *heartbeat.Beat
@@ -580,6 +588,35 @@ func (s *subAgent) setTokens(n int) {
 	if changed {
 		s.parent.agentsChanged()
 	}
+}
+
+// noteSpend folds one of the child's rounds into its cost and context,
+// from the root's noteRound. Cost is added only in the first currency
+// its rounds reported; context is the latest prompt's tokens.
+func (s *subAgent) noteSpend(u llm.Usage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u.PromptTokens > 0 {
+		s.context = u.PromptTokens
+	}
+	if !u.Cost.Reported {
+		return
+	}
+	if s.currency != "" && u.Cost.Currency != "" && u.Cost.Currency != s.currency {
+		return // a different currency does not join the first one's total
+	}
+	if s.currency == "" {
+		s.currency = u.Cost.Currency
+	}
+	s.cost += u.Cost.Amount
+}
+
+// spendAndContext is the child's accumulated cost, its currency and its
+// last round's prompt tokens.
+func (s *subAgent) spendAndContext() (cost float64, currency string, context int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cost, s.currency, s.context
 }
 
 func tokenCount(n int) string {
@@ -1888,6 +1925,12 @@ type AgentInfo struct {
 	Prompt  string `json:"prompt"`
 	Tokens  int    `json:"tokens"`
 	Seconds int    `json:"seconds"`
+	// Cost is the child's accumulated reported cost, in Currency (its
+	// first currency; 0 when no round reported one), and Context its
+	// last round's prompt tokens (0 before its first round).
+	Cost     float64 `json:"cost,omitempty"`
+	Currency string  `json:"currency,omitempty"`
+	Context  int     `json:"context,omitempty"`
 	// Dir is the tree an isolated child works in, or the spawn's dir; ""
 	// is its parent's tree. dun ps matches processes against it.
 	Dir string `json:"dir,omitempty"`
@@ -1924,9 +1967,11 @@ func (h *Harness) Agents() []AgentInfo {
 		if !wait.IsZero() {
 			st = agentStateWaitingJob
 		}
+		cost, currency, context := sa.spendAndContext()
 		out = append(out, AgentInfo{
 			ID: sa.num, Model: sa.where(), Tier: sa.tierName(), Effort: sa.effective, State: st, Status: status,
 			Prompt: sa.prompt, Tokens: sa.spent(), Seconds: int(since.Seconds()),
+			Cost: cost, Currency: currency, Context: context,
 			Dir: sa.iso.workspace(), Blocked: blocked[sa.num], WaitSince: unixOrZero(wait),
 		})
 	}

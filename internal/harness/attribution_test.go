@@ -92,3 +92,31 @@ func TestAttributionAbsentWithoutAttributor(t *testing.T) {
 		t.Errorf("childOfTrace misparses nested/side-call traces")
 	}
 }
+
+// noteRound accumulates a child's cost and context on the child, by
+// trace id: side calls count, a nested child folds into its direct
+// child, a round in a second currency does not join the first one's
+// total, and the session's own rounds touch no child.
+func TestNoteRoundAccumulatesChildCostAndContext(t *testing.T) {
+	h := &Harness{cfg: Config{SessionFile: "/x/20261024-150405.jsonl"}}
+	sa := &subAgent{num: 2, prompt: "lint", parent: h, state: agentIdle}
+	h.agents = map[int]*subAgent{2: sa}
+	m := spendmeter.NewMeter()
+	m.SetRoundHook(h.noteRound)
+	child := m.NoteAs(spendmeter.Source{Provider: "p", Key: "fp", Model: "small", Role: spendmeter.RoleModel})
+	main := m.NoteAs(spendmeter.Source{Provider: "p", Key: "fp", Model: "m", Role: spendmeter.RoleMain})
+
+	main(llm.Usage{TraceID: "dun-20261024-150405-ab12-main-1", PromptTokens: 9999, Cost: llm.Cost{Amount: 1, Currency: "USD", Reported: true}})
+	child(llm.Usage{TraceID: "dun-20261024-150405-ab12-child#2-2", PromptTokens: 800, Cost: llm.Cost{Amount: 0.07, Currency: "USD", Reported: true}})
+	child(llm.Usage{TraceID: "dun-20261024-150405-ab12-child#2.fold-3", PromptTokens: 200, Cost: llm.Cost{Amount: 0.03, Currency: "USD", Reported: true}})
+	child(llm.Usage{TraceID: "dun-20261024-150405-ab12-child#2.1-4", PromptTokens: 900, Cost: llm.Cost{Amount: 5, Currency: "EUR", Reported: true}})
+	child(llm.Usage{TraceID: "dun-20261024-150405-ab12-child#9-5", PromptTokens: 1, Cost: llm.Cost{Amount: 1, Currency: "USD", Reported: true}})
+
+	agents := h.Agents()
+	if len(agents) != 1 {
+		t.Fatalf("agents = %+v", agents)
+	}
+	if agents[0].Cost != 0.10 || agents[0].Currency != "USD" || agents[0].Context != 900 {
+		t.Errorf("child 2: cost=%v currency=%q context=%d, want 0.10 USD 900", agents[0].Cost, agents[0].Currency, agents[0].Context)
+	}
+}

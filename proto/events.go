@@ -1031,6 +1031,12 @@ type AgentInfo struct {
 	Prompt  string `json:"prompt"`
 	Tokens  int    `json:"tokens"`
 	Seconds int    `json:"seconds"`
+	// Cost is the child's accumulated reported cost, in Currency (its
+	// first currency; 0 when no round reported one), and Context its
+	// last round's prompt tokens (0 before its first round).
+	Cost     float64 `json:"cost,omitempty"`
+	Currency string  `json:"currency,omitempty"`
+	Context  int     `json:"context,omitempty"`
 	// Dir is the tree an isolated child works in ("" its parent's).
 	Dir string `json:"dir,omitempty"`
 	// Blocked is why the child is stuck: the reason on a plan node it owns

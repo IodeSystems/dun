@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -243,8 +244,10 @@ func (s *session) onAgents(a *proto.Agents) {
 	if p != nil {
 		e = planEntries(p, m, time.Now())
 	}
+	// Meta counts: a child's cost/context change the entry's _meta
+	// alone, with the content text unchanged, and must resend.
 	same := p == nil || slices.EqualFunc(e, old, func(a, b sdk.PlanEntry) bool {
-		return a.Content == b.Content && a.Status == b.Status && a.Priority == b.Priority
+		return a.Content == b.Content && a.Status == b.Status && a.Priority == b.Priority && reflect.DeepEqual(a.Meta, b.Meta)
 	})
 	if !same {
 		s.plan = e

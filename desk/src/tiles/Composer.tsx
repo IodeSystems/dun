@@ -19,7 +19,7 @@ import { openTerminal } from "../term/open";
 import type { Row } from "./cbar";
 import { NONE, approvalKey, loosens, sandboxesOf, type Sandboxes } from "../sandbox";
 import { SandboxConfirm } from "../SandboxConfirm";
-import { asksFirst, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, planAgent, planWaitStep, running, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
+import { asksFirst, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, planAgent, planWaitStep, running, sig3, usd, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
 import { refreshBackground } from "../background/background";
 import { useWork, workWord } from "../background/subwork";
 import { SubDot } from "../nav/SessRows";
@@ -561,13 +561,20 @@ function PlanAgentStep({ s, p, n, title, close }: { s: Session; p: PlanEntry; n:
   const w = useWork(s.host, id, true);
   const word = workWord(w);
   const who = `sub-agent ${n}` + (word ? ` · ${word}` : "");
+  // The conversation that ran the step's cost and context, from dun's
+  // _meta (internal/acp convert.go entryMeta); absent until it reports.
+  const dun = p._meta?.dun;
+  const figures: string[] = [];
+  if (typeof dun?.cost === "number" && Number.isFinite(dun.cost)) figures.push(usd(dun.cost, dun.currency ?? "USD", Math.abs(dun.cost) < 1 ? 2 : 0));
+  if (typeof dun?.context === "number" && dun.context > 0) figures.push(`ctx ${sig3(dun.context)}`);
+  const detail = figures.length ? ` · ${figures.join(" · ")}` : "";
   return (
     <li className={p.status}>
       <button
         type="button"
         className="cPlanGo"
         title={`Open sub-agent ${n}'s window`}
-        aria-label={`${title}: ${who}. Open its window`}
+        aria-label={`${title}: ${who}${detail}. Open its window`}
         onClick={() => {
           close();
           store.openAgent(s.host, id);
@@ -578,6 +585,7 @@ function PlanAgentStep({ s, p, n, title, close }: { s: Session; p: PlanEntry; n:
           <span>{title}</span>
           <span className={"cPlanWho" + (w.asking ? " ask" : "")}>
             <SubDot w={w} /> {who}
+            {detail}
           </span>
         </span>
       </button>

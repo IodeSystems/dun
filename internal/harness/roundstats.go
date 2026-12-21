@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -151,6 +152,23 @@ func childOfTrace(id string) string {
 		n++
 	}
 	return strings.Join(segs[:n], ".")
+}
+
+// directChildNum is the number of the direct child a trace id's scope
+// belongs to: child#2 and child#2.fold give 2, and a nested child#1.2
+// gives 1, its direct child. 0, false for a session's own round or an
+// id that is not dun's.
+func directChildNum(id string) (int, bool) {
+	p, ok := ParseTraceID(id)
+	if !ok {
+		return 0, false
+	}
+	segs := strings.Split(p.Role, ".")
+	if !strings.HasPrefix(segs[0], "child#") {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(segs[0], "child#"))
+	return n, err == nil && n > 0
 }
 
 // attribution names the conversation and child that asked for a
@@ -359,6 +377,15 @@ func (h *Harness) noteRound(src spendmeter.Source, u llm.Usage) {
 		Completion: u.CompletionTokens, LatencyMS: u.LatencyMS,
 		Finish: u.FinishReason, NativeFinish: u.NativeFinishReason, ProviderID: u.RequestID, Trace: u.TraceID}
 	r.Conversation, r.Child = h.attribution(u)
+	// A child's rounds are its conversation's: accumulate its cost and
+	// context on the child, so AgentInfo carries them. The root sees
+	// every response (children share its client), so this is the one
+	// place that can tell a child's money from the session's.
+	if n, ok := directChildNum(u.TraceID); ok {
+		if sa := h.agentByID(n); sa != nil {
+			sa.noteSpend(u)
+		}
+	}
 	if u.Model != "" && u.Model != src.Model {
 		r.Served = u.Model
 	}
