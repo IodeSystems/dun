@@ -18,6 +18,12 @@ import (
 // recording subtask's; this entry point spawns the child and returns
 // the record of the spawn.
 
+// ArtifactBriefPrefix opens every artifact chat's brief (its first
+// line, the Title a sub-agent's session row carries). sesslist uses it
+// to recognise an artifact chat among sub-agent rows, so the brief and
+// the recording cannot drift apart.
+const ArtifactBriefPrefix = "Chat with the artifact at "
+
 // ArtifactChat is one artifact chat's ownership record: the parent
 // session that carried the link, the sub-agent it spawned, and the
 // file bound as its document.
@@ -64,7 +70,7 @@ func (h *Harness) StartArtifactChat(file, message string) (ArtifactChat, error) 
 		return ArtifactChat{}, fmt.Errorf("artifact chat: %s is not a regular file", file)
 	}
 	message = strings.TrimSpace(message)
-	brief := fmt.Sprintf("Chat with the artifact at %s. The file is the document this chat is about; read it before answering.", resolved)
+	brief := fmt.Sprintf("%s%s. The file is the document this chat is about; read it before answering.", ArtifactBriefPrefix, resolved)
 	if message != "" {
 		brief += "\n\n" + message
 	}

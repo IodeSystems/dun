@@ -71,6 +71,88 @@ func (r *Row) Live(s proto.SessionSummary, now time.Time) {
 	r.Parent, r.Title = s.Parent, s.Title
 }
 
+// Chat is one chat recorded under a session: a sub-agent's session
+// (Parent is the session that spawned it, Agent its number), or an
+// artifact chat — a chat with a linked file, hosted by the sub-agent
+// whose session it shares (Parent is that sub-agent's session, File
+// the linked file, Artifact true). The sub-agent and the artifact chat
+// it hosts are recorded as two entries in order, parent -> sub-agent
+// -> artifact chat, because they are two roles of one session: the
+// hosting and the chat with the file.
+type Chat struct {
+	ID       string `json:"id"`
+	Parent   string `json:"parent,omitempty"`
+	Agent    int    `json:"agent,omitempty"`
+	Title    string `json:"title,omitempty"`
+	File     string `json:"file,omitempty"`
+	Artifact bool   `json:"artifact,omitempty"`
+}
+
+// SessionChats is a session with its chats (session, chat[]): the
+// parent session and, in order, the sub-agent sessions it spawned and
+// the artifact chats those sub-agents host. A session with no
+// sub-agents has no chats; a chat with no parent records no chain.
+type SessionChats struct {
+	Session Row    `json:"session"`
+	Chat    []Chat `json:"chat,omitempty"`
+}
+
+// SessionsWithChats records rows as sessions with their chats: every
+// row with no parent is a session, every row with a parent is a chat
+// under that parent's session, in the order the rows are given. A
+// child row whose brief is an artifact chat (harness.ArtifactBriefPrefix,
+// its Title) records both roles: the sub-agent, then the artifact chat
+// it hosts, bound to the file the brief names. A row with no parent —
+// however it started — records no chain: it is a session of its own,
+// with no chats under it.
+func SessionsWithChats(rows []Row) []SessionChats {
+	var out []SessionChats
+	at := map[string]int{} // session id -> index in out
+	for _, r := range rows {
+		if r.Parent == "" {
+			if i, ok := at[r.ID]; ok {
+				out[i].Session = r // fill a placeholder made for its children
+				continue
+			}
+			at[r.ID] = len(out)
+			out = append(out, SessionChats{Session: r})
+			continue
+		}
+		i, ok := at[r.Parent]
+		if !ok {
+			i = len(out)
+			at[r.Parent] = i
+			out = append(out, SessionChats{Session: Row{ID: r.Parent}})
+		}
+		_, n, _ := harness.ParseChildID(r.ID)
+		c := Chat{ID: r.ID, Parent: r.Parent, Agent: n, Title: r.Title}
+		if file, ok := artifactFile(r.Title); ok {
+			out[i].Chat = append(out[i].Chat, c)
+			out[i].Chat = append(out[i].Chat, Chat{ID: r.ID, Parent: r.ID, Agent: n, Title: r.Title, File: file, Artifact: true})
+			continue
+		}
+		out[i].Chat = append(out[i].Chat, c)
+	}
+	return out
+}
+
+// artifactFile extracts the file an artifact chat's brief (its Title,
+// the brief's first line) binds: the path after
+// harness.ArtifactBriefPrefix, up to the sentence's end.
+func artifactFile(title string) (string, bool) {
+	f, ok := strings.CutPrefix(title, harness.ArtifactBriefPrefix)
+	if !ok {
+		return "", false
+	}
+	if i := strings.Index(f, ". "); i >= 0 {
+		f = f[:i]
+	}
+	if f == "" {
+		return "", false
+	}
+	return f, true
+}
+
 // StatusText is the status shown: busy (a turn runs) or asking (it waits
 // for you) while its engine runs, running for an engine that runs idle,
 // else saved (no engine). Stopped (dund keeps a record of it) and saved (a
