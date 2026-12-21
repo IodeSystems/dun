@@ -105,7 +105,7 @@
     },
     {
       "id": "finding-it",
-      "promise": "I can find the page from the plan, without remembering a file name.",
+      "promise": "I can find the page from the plan, without remembering a file name, and it shows me what goes out on Friday.",
       "actions": [
         {
           "click": {
@@ -132,13 +132,7 @@
         {
           "wait_for": "whats-going-out.md",
           "timeout_ms": 30000
-        }
-      ]
-    },
-    {
-      "id": "the-page",
-      "promise": "Opening the page shows me what goes out on Friday.",
-      "actions": [
+        },
         {
           "wait_for": "say hello to the team",
           "timeout_ms": 30000

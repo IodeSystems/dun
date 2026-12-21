@@ -187,7 +187,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
               <li>
                 <button className="navB" onClick={done(() => store.openOverview(how))} title="What you own: asks and outbox items across every plan and host">
                   <span className="navT">Overview</span>
-                  <span className="navM">{overviewN}</span>
+                  {overviewN > 0 && <span className="navM">{overviewN}</span>}
                 </button>
               </li>
               {/* Usage & Cost: one click opens the window for the desk's
@@ -289,7 +289,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
 
 type Sec = (id: SectionId, name: string, count: number, body: ReactNode, act?: ReactNode, cls?: string) => ReactNode;
 
-/** A section: its heading folds it (the chevron turns), its actions show on hover, its count stays. */
+/** A section: its heading folds it (the chevron turns), its actions show on hover, its count stays while it is one (none at 0). */
 function Section({ id, name, count, open, act, cls, children }: { id: SectionId; name: string; count: number; open: boolean; act?: ReactNode; cls: string; children: ReactNode }) {
   return (
     <section className={"navSec" + (open ? " open" : "") + cls} aria-labelledby={"navSec-" + id} data-sec={id}>
@@ -299,9 +299,12 @@ function Section({ id, name, count, open, act, cls, children }: { id: SectionId;
           <span id={"navSec-" + id}>{name}</span>
         </button>
         {act && <span className="navSecAct">{act}</span>}
-        <span className="navSecCount" aria-label={`${count}`}>
-          {count}
-        </span>
+        {/* Only a count of something: a 0 is noise beside an empty section (Carl 2026-12-20, "What opens"). */}
+        {count > 0 && (
+          <span className="navSecCount" aria-label={`${count}`}>
+            {count}
+          </span>
+        )}
       </div>
       {open && children != null && (
         <div className="navSecBody" id={"navSecBody-" + id}>
