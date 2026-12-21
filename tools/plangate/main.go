@@ -22,8 +22,9 @@
 // A results.jsonl in --out keeps each run as it ends, so a stopped eval
 // resumes where it was; --report rebuilds report.md from it alone.
 //
-// Heavy: one dun per job against a shared GPU. Run it under the gate lock
-// and a memory cap, one eval at a time.
+// Heavy: one dun per job against a shared GPU. Run it under a memory cap;
+// for a local model give --lock <gate.lock>, taken around each run only,
+// so other gated work interleaves; a remote model needs no lock.
 package main
 
 import (
@@ -92,6 +93,7 @@ func main() {
 	dunBin := flag.String("dun", "", "a dun binary (default: built from this checkout into --out)")
 	timeout := flag.Duration("timeout", 6*time.Minute, "each run's --timeout")
 	only := flag.String("only", "", "comma list of ask ids")
+	lockPath := flag.String("lock", "", "a lock file taken (flock, exclusive) around each run only, so other gated work interleaves; none by default (a remote model needs none)")
 	reportOnly := flag.Bool("report", false, "only rebuild report.md from --out's results.jsonl")
 	rescan := flag.Bool("rescan", false, "with --report: read each run's plan file again first (results.jsonl is rewritten)")
 	flag.Parse()
@@ -184,7 +186,9 @@ func main() {
 		go func() {
 			defer wg.Done()
 			for j := range ch {
+				unlock := takeLock(*lockPath)
 				r := runOne(*out, ws, *dunBin, binDir, *url, *key, j.model, j.mode, j.a, j.n, *timeout)
+				unlock()
 				line, _ := json.Marshal(r)
 				mu.Lock()
 				_, _ = rf.Write(append(line, '\n'))
@@ -333,6 +337,18 @@ func snapshot(out string) string {
 	must(c.Run())
 	must(exec.Command("chmod", "-R", "a-w", ws).Run())
 	return ws
+}
+
+// takeLock takes an exclusive flock on path ("" none) and returns its
+// release. The fd is close-on-exec, so dun does not inherit the lock.
+func takeLock(path string) func() {
+	if path == "" {
+		return func() {}
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDONLY, 0o644)
+	must(err)
+	must(syscall.Flock(int(f.Fd()), syscall.LOCK_EX))
+	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }
 }
 
 // killUnder kills every process whose executable is under dir (a dund or
