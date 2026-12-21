@@ -52,14 +52,66 @@ func sessionFileName(id string) string {
 // (decisions.md "A sub-agent is a hosted session"). The child stays a
 // harness in the parent's process: its MCP servers, tree and client are
 // the parent's. nil: no dund, and a child is no session of its own.
+// ChildSpend is what one hosted turn cost, from the child's own track
+// (conduct.go): the reported costs of the rounds that turn ran through
+// the reasoning tee, summed by currency. Amount is nil when no round in
+// the turn reported a cost, or when costs came in more than one currency
+// (Currency "mixed"): an unreported cost is never $0, and mixed money is
+// never folded into one figure. It is a delta for the turn, not a
+// cumulative total, and it is not the parent's meter: the shared meter
+// stays the session's aggregate and ledger writer.
+type ChildSpend struct {
+	Amount   *float64
+	Currency string
+	Mixed    bool
+	Costed   int // rounds in the turn that reported a cost
+	// By is this turn's cost by currency, for every currency it
+	// touched: a mixed turn has no single Amount, but its per-currency
+	// amounts are still real and fold into the child's cumulative
+	// total. Nil when no round in the turn reported a cost (or a
+	// single-currency caller filled only Amount/Currency).
+	By map[string]float64
+}
+
+// childSpendDelta reduces the track's cost map after a turn minus before
+// it to a ChildSpend. Callers snapshot under track.mu.
+func childSpendDelta(before, after map[string]float64, costedBefore, costedAfter int) ChildSpend {
+	out := ChildSpend{Costed: costedAfter - costedBefore}
+	if out.Costed <= 0 {
+		return out
+	}
+	delta := map[string]float64{}
+	for cur, v := range after {
+		if d := v - before[cur]; d != 0 {
+			delta[cur] = d
+		}
+	}
+	if len(delta) > 0 {
+		out.By = delta
+	}
+	switch len(delta) {
+	case 0:
+		out.Costed = 0
+	case 1:
+		for cur, v := range delta {
+			v := v
+			out.Amount, out.Currency = &v, cur
+		}
+	default:
+		out.Currency, out.Mixed = "mixed", true
+	}
+	return out
+}
+
 type ChildHost interface {
 	// Wire gives child id's Config the callbacks of a session: its tokens,
 	// tool calls, notices and asks go to its own session's clients.
 	Wire(id string, cfg *Config)
 	// TurnBegan is a turn of child id: text is the message it takes ("" a
-	// turn on its own news); TurnEnded its end.
+	// turn on its own news); TurnEnded its end, with the child's harness
+	// and the turn's own spend (ChildSpend, from its track).
 	TurnBegan(id, text string)
-	TurnEnded(id string, res agent.TurnResult, err error)
+	TurnEnded(id string, h *Harness, res agent.TurnResult, err error, spend ChildSpend)
 	// QueuedEcho is a tell queued for child id's running turn, on
 	// acceptance: echo it live (proto.UserEcho, Queued) with msgID, the
 	// id the queue carries it by, so a later Delivered names the same

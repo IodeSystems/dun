@@ -31,6 +31,16 @@ type childHost struct {
 
 	mu   sync.Mutex
 	kids map[string]*hostedChild
+	// Per-child accounting, kept off the parent's globals on purpose:
+	// lastUsage is the child's last cumulative tally (usageEvent's
+	// global lastUsage and tally.save are the parent session's), and
+	// spendBy/spendCosted accumulate the child's own track costs
+	// (ChildSpend deltas) so its spend event is its own, never a
+	// snapshot of the shared meter, which stays the parent's
+	// aggregate and is not EndTurn-closed by a child's turn.
+	lastUsage   map[string]agent.TokenUsage
+	spendBy     map[string]map[string]float64
+	spendCosted map[string]int
 }
 
 // hostedChild is one child's session ends: its emitter (tagged with its
@@ -41,7 +51,8 @@ type hostedChild struct {
 }
 
 func newChildHost(out *emitter, in *inputStream, ask bool) *childHost {
-	return &childHost{out: out, in: in, ask: ask, kids: map[string]*hostedChild{}}
+	return &childHost{out: out, in: in, ask: ask, kids: map[string]*hostedChild{},
+		lastUsage: map[string]agent.TokenUsage{}, spendBy: map[string]map[string]float64{}, spendCosted: map[string]int{}}
 }
 
 var _ harness.ChildHost = (*childHost)(nil)
@@ -119,20 +130,133 @@ func (c *childHost) QueuedEcho(id, msgID, text string) {
 	}
 }
 
-// TurnEnded says how it ended, as endTurn says a session's.
-func (c *childHost) TurnEnded(id string, res agent.TurnResult, err error) {
+// TurnEnded says how it ended, as endTurn says a session's — and the
+// child's own usage and spend, on its own session, before the done or
+// error: a turn cut before its first round (no usage, no costed round)
+// reports neither, as emitFailedUsage does for the parent.
+func (c *childHost) TurnEnded(id string, h *harness.Harness, res agent.TurnResult, err error, spend harness.ChildSpend) {
 	em := c.child(id).em
+	sp := c.childSpend(id, spend)
+	emitUsage := func() {
+		em.emit(c.childUsageEvent(id, h, res.Usage, spend, sp))
+		if sp.CostedCalls > 0 {
+			em.emit(sp)
+		}
+	}
 	switch {
 	case errors.Is(err, harness.ErrInterrupted):
+		emitUsage()
 		em.emit(&proto.Done{Reason: "interrupted"})
 	case err != nil:
+		if res.Usage.Turns > 0 || spend.Costed > 0 {
+			emitUsage()
+		}
 		em.emit(&proto.Error{Error: err.Error()})
 	default:
 		if strings.TrimSpace(res.Reply) != "" {
 			em.emit(&proto.Message{Role: "assistant", Content: res.Reply})
 		}
+		emitUsage()
 		em.emit(&proto.Done{})
 	}
+}
+
+// childSpend folds this turn's ChildSpend into the child's own
+// cumulative cost and shapes it as a proto.Spend. The shared meter is
+// not consulted and its EndTurn is not called: a child's turn must not
+// close the parent's turn. Only costed rounds are known (the track
+// skips unreported costs), so Calls stays 0 and CostedCalls is the
+// child's costed-round count; Session is nil while nothing costed, or
+// while costs came in more than one currency.
+func (c *childHost) childSpend(id string, delta harness.ChildSpend) *proto.Spend {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	by := c.spendBy[id]
+	if by == nil {
+		by = map[string]float64{}
+		c.spendBy[id] = by
+	}
+	// Fold every currency this turn touched: By when the delta carries
+	// it (a mixed turn has no single Amount to fold), else the single
+	// Amount/Currency a caller filled directly.
+	if len(delta.By) > 0 {
+		for cur, v := range delta.By {
+			by[cur] += v
+		}
+	} else if delta.Amount != nil && delta.Currency != "" {
+		by[delta.Currency] += *delta.Amount
+	}
+	c.spendCosted[id] += delta.Costed
+	sp := &proto.Spend{CostedCalls: c.spendCosted[id]}
+	switch len(by) {
+	case 0:
+		if delta.Currency != "" && !delta.Mixed {
+			sp.Currency = delta.Currency
+		}
+	case 1:
+		for cur, v := range by {
+			v := v
+			sp.Currency, sp.Session = cur, &v
+		}
+	default:
+		sp.Currency, sp.Mixed = "mixed", true
+	}
+	if delta.Mixed {
+		// A mixed turn is never a single-currency Session total, even
+		// when the fold above still held one currency from earlier
+		// turns (a delta built without By): clear the figure rather
+		// than present one currency's amount as the mixed total.
+		sp.Currency, sp.Mixed, sp.Session = "mixed", true, nil
+	}
+	if delta.Amount != nil {
+		v := *delta.Amount
+		sp.LastTurn = &v
+	}
+	sp.LastTurnCosted = delta.Costed
+	return sp
+}
+
+// childUsageEvent is usageEvent for a child: its own cumulative tally
+// (res.Usage, no parent seed), its own window and system parts, and
+// its own spend — never the parent's lastUsage, tally file or meter.
+func (c *childHost) childUsageEvent(id string, h *harness.Harness, u agent.TokenUsage, spend harness.ChildSpend, sp *proto.Spend) *proto.Usage {
+	c.mu.Lock()
+	prev := c.lastUsage[id]
+	if u.Turns >= prev.Turns {
+		c.lastUsage[id] = u
+	} else {
+		active := u.Active // a cut turn's window is still the window now
+		u = prev
+		if active > 0 {
+			u.Active = active
+		}
+	}
+	c.mu.Unlock()
+	turnRounds := u.Turns - prev.Turns
+	if turnRounds < 0 {
+		turnRounds = 0
+	}
+	ev := &proto.Usage{
+		Total: u.Total, Active: u.Active, Cached: u.Cached, Processed: u.Processed,
+		Generated: u.Generated, Turns: u.Turns,
+		Spend:     sp,
+		TurnStats: &proto.TurnStats{Rounds: turnRounds, Costed: spend.Costed, Mixed: spend.Mixed},
+	}
+	if spend.Amount != nil {
+		ev.TurnStats.Cost, ev.TurnStats.Currency = *spend.Amount, spend.Currency
+	} else if spend.Currency != "" {
+		ev.TurnStats.Currency = spend.Currency
+	}
+	if h == nil {
+		return ev
+	}
+	sysTokens, forcedCalls, notifLifted := h.SessionStats()
+	ev.ForcedCalls, ev.NotificationsLifted = forcedCalls, notifLifted
+	ev.SystemCost = systemCost(h.SystemParts(), sysTokens)
+	ev.Window = windowOf(h.Window())
+	ev.SideCalls, ev.Surfacing, ev.Skills, ev.Cache = h.SideCalls(), h.Surfacing(), h.SkillStatsMap(), h.CacheStats()
+	ev.TurnStats.WallMS = h.EndTurnStats().WallMS
+	return ev
 }
 
 // command is dund's command for child n's session (id): a message, an

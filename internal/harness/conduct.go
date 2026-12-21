@@ -302,6 +302,18 @@ func (t *track) noteCost(u llm.Usage) {
 	t.mu.Unlock()
 }
 
+// snapshotCost copies the cost map and costed-round count, for a
+// turn's delta (childid.go childSpendDelta).
+func (t *track) snapshotCost() (map[string]float64, int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	m := make(map[string]float64, len(t.cost))
+	for cur, v := range t.cost {
+		m[cur] = v
+	}
+	return m, t.costRounds
+}
+
 // stepCost is the run's cost so far. Callers hold t.mu.
 func (t *track) stepCost() StepCost {
 	c := StepCost{Rounds: t.costRounds}

@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,9 +24,10 @@ import (
 type fakeHost struct {
 	mu     sync.Mutex
 	wired  []string
-	began  []string // "<id> <text>"
-	ended  []string // "<id> <reply>"
-	queued []string // "<id> <msgID> <text>"
+	began  []string     // "<id> <text>"
+	ended  []string     // "<id> <reply>"
+	queued []string     // "<id> <msgID> <text>"
+	spend  []ChildSpend // aligned with ended
 }
 
 func (f *fakeHost) Wire(id string, _ *Config) {
@@ -40,10 +42,17 @@ func (f *fakeHost) TurnBegan(id, text string) {
 	f.began = append(f.began, id+" "+text)
 }
 
-func (f *fakeHost) TurnEnded(id string, res agent.TurnResult, err error) {
+func (f *fakeHost) TurnEnded(id string, _ *Harness, res agent.TurnResult, err error, spend ChildSpend) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.ended = append(f.ended, id+" "+res.Reply)
+	f.spend = append(f.spend, spend)
+}
+
+func (f *fakeHost) spends() []ChildSpend {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]ChildSpend(nil), f.spend...)
 }
 
 func (f *fakeHost) QueuedEcho(id, msgID, text string) {
@@ -138,6 +147,75 @@ func TestChildHost_WiredAndTurns(t *testing.T) {
 	}
 	if rec := loadAgentState(sa.transcript()); rec.Stop != StopDone {
 		t.Errorf("a child that reported: stop %q, want %q", rec.Stop, StopDone)
+	}
+}
+
+// costedRound is a model round that replies with text and reports a cost.
+func costedRound(text string, amount float64, currency string) roundFn {
+	return func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
+		out <- llm.StreamChunk{Content: text}
+		out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{Cost: llm.Cost{Amount: amount, Currency: currency, Reported: true}}}
+	}
+}
+
+func TestHostedChildTurn_ReportsItsOwnSpendDelta(t *testing.T) {
+	testHome(t)
+	ws := t.TempDir()
+	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	runners := map[string]*scriptRunner{"a": {rounds: []roundFn{costedRound("found it", 0.25, "USD")}}}
+	host := &fakeHost{}
+	h := startHosted(t, ws, sf, runners, host)
+	defer h.Close()
+	sa := spawnKidOn(t, h, "find the config", "a")
+	waitIdle(t, sa)
+
+	_, _, ended := host.snapshot()
+	spends := host.spends()
+	if len(ended) != len(spends) {
+		t.Fatalf("ended %v, spends %v: not aligned", ended, spends)
+	}
+	idx := -1
+	for i, e := range ended {
+		if e == "s.1 found it" {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		t.Fatalf("no turn ended with the child's reply: %v", ended)
+	}
+	first := spends[idx]
+	if first.Amount == nil || *first.Amount != 0.25 || first.Currency != "USD" || first.Costed != 1 ||
+		first.By["USD"] != 0.25 || first.Mixed {
+		t.Errorf("first hosted turn spend = %+v, want delta 0.25 USD costed 1", first)
+	}
+
+	// A second turn through hostTurn, noting a further cost on the
+	// child's track: the host must see only this turn's delta, not the
+	// track's cumulative 0.35.
+	if _, err := sa.hostTurn("again", func() (agent.TurnResult, error) {
+		sa.track.noteCost(llm.Usage{Cost: llm.Cost{Amount: 0.10, Currency: "USD", Reported: true}})
+		return agent.TurnResult{Reply: "again"}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	spends = host.spends()
+	last := spends[len(spends)-1]
+	if last.Amount == nil || math.Abs(*last.Amount-0.10) > 1e-9 || last.Currency != "USD" || last.Costed != 1 || math.Abs(last.By["USD"]-0.10) > 1e-9 {
+		t.Errorf("second hosted turn spend = %+v, want delta 0.10 USD costed 1, not cumulative 0.35", last)
+	}
+	if cum, n := sa.track.snapshotCost(); math.Abs(cum["USD"]-0.35) > 1e-9 || n != 2 {
+		t.Errorf("track cumulative = %v costed %d, want 0.35 costed 2", cum, n)
+	}
+
+	// A turn noting no cost reports no spend at all.
+	if _, err := sa.hostTurn("nothing", func() (agent.TurnResult, error) {
+		return agent.TurnResult{Reply: "nothing"}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	last = host.spends()[len(host.spends())-1]
+	if last.Amount != nil || last.Currency != "" || last.Costed != 0 || len(last.By) != 0 || last.Mixed {
+		t.Errorf("costless hosted turn spend = %+v, want zero", last)
 	}
 }
 

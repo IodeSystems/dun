@@ -1367,8 +1367,14 @@ func (s *subAgent) hostTurn(text string, turn func() (agent.TurnResult, error)) 
 	}
 	host := s.parent.cfg.Host
 	host.TurnBegan(id, text)
+	h := s.harness()
+	if h != nil {
+		h.BeginTurnStats()
+	}
+	beforeCost, beforeCosted := s.track.snapshotCost()
 	res, err := turn()
-	host.TurnEnded(id, res, err)
+	afterCost, afterCosted := s.track.snapshotCost()
+	host.TurnEnded(id, h, res, err, childSpendDelta(beforeCost, afterCost, beforeCosted, afterCosted))
 	return res, err
 }
 

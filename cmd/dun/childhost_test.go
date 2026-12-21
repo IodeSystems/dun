@@ -2,8 +2,10 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"testing"
 	"time"
@@ -85,7 +87,7 @@ func TestChildHost_TagsEventsAndRoutesCommands(t *testing.T) {
 	} else if n, _ := ev.Payload.(*proto.Notification); n.Kind != "meta" || n.Tag != "idle_check" {
 		t.Errorf("the child's meta note: kind %q tag %q", n.Kind, n.Tag)
 	}
-	host.TurnEnded("s.2", agent.TurnResult{Reply: "built"}, nil)
+	host.TurnEnded("s.2", nil, agent.TurnResult{Reply: "built"}, nil, harness.ChildSpend{})
 	if ev := next(proto.TypeOf(&proto.Message{})); ev.Session != "s.2" || ev.Payload.(*proto.Message).Content != "built" {
 		t.Errorf("the child's reply: %+v", ev)
 	}
@@ -145,5 +147,165 @@ func TestChildHost_TagsEventsAndRoutesCommands(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the child's question got no answer")
+	}
+}
+
+// A hosted sub-agent's turn carries its own usage and spend on its own
+// session — not only in the parent's meter — and a turn with no usage
+// and no costed round carries neither.
+func TestChildHost_TurnEndedEmitsChildUsageAndSpend(t *testing.T) {
+	var buf bytes.Buffer
+	em := &emitter{w: &buf, session: "s"}
+	inR, inW := io.Pipe()
+	defer inW.Close()
+	host := newChildHost(em, newInputStreamFrom(inR), true)
+	_ = inR
+
+	lastUsage.mu.Lock()
+	parentLast := lastUsage.last
+	lastUsage.mu.Unlock()
+
+	collect := func() []proto.Event {
+		t.Helper()
+		var out []proto.Event
+		sc := bufio.NewScanner(&buf)
+		for sc.Scan() {
+			var ev proto.Event
+			if err := json.Unmarshal(sc.Bytes(), &ev); err != nil {
+				t.Fatalf("decode event: %v", err)
+			}
+			out = append(out, ev)
+		}
+		buf.Reset()
+		return out
+	}
+	amount := func(v float64) *float64 { return &v }
+	host.TurnEnded("s.2", nil, agent.TurnResult{Reply: "built",
+		Usage: agent.TokenUsage{Total: 150, Active: 120, Cached: 50, Processed: 70, Generated: 30, Turns: 2}},
+		nil, harness.ChildSpend{Amount: amount(0.25), Currency: "USD", Costed: 1})
+	evs := collect()
+	if len(evs) != 4 || evs[0].Type != proto.TypeOf(&proto.Message{}) ||
+		evs[1].Type != proto.TypeOf(&proto.Usage{}) || evs[2].Type != proto.TypeOf(&proto.Spend{}) ||
+		evs[3].Type != proto.TypeOf(&proto.Done{}) {
+		t.Fatalf("events = %v, want message, usage, spend, done", evs)
+	}
+	for _, ev := range evs {
+		if ev.Session != "s.2" {
+			t.Errorf("%s: session %q, want s.2", ev.Type, ev.Session)
+		}
+	}
+	u := evs[1].Payload.(*proto.Usage)
+	if u.Total != 150 || u.Turns != 2 || u.Generated != 30 || u.TurnStats == nil ||
+		u.TurnStats.Cost != 0.25 || u.TurnStats.Costed != 1 || u.Spend == nil ||
+		u.Spend.LastTurn == nil || *u.Spend.LastTurn != 0.25 || u.Spend.Session == nil || *u.Spend.Session != 0.25 {
+		t.Errorf("child usage = %+v (spend %+v)", u, u.Spend)
+	}
+	sp := evs[2].Payload.(*proto.Spend)
+	if sp.Currency != "USD" || sp.LastTurn == nil || *sp.LastTurn != 0.25 || sp.Session == nil || *sp.Session != 0.25 ||
+		sp.LastTurnCosted != 1 || sp.CostedCalls != 1 {
+		t.Errorf("child spend = %+v", sp)
+	}
+	// The parent's tally is untouched: the child's turn did not move it.
+	lastUsage.mu.Lock()
+	if lastUsage.last != parentLast {
+		t.Errorf("parent lastUsage moved by child turn: %+v -> %+v", parentLast, lastUsage.last)
+	}
+	lastUsage.mu.Unlock()
+
+	// A second turn accumulates the child's own spend, last turn apart.
+	host.TurnEnded("s.2", nil, agent.TurnResult{Reply: "again",
+		Usage: agent.TokenUsage{Total: 200, Active: 150, Cached: 60, Processed: 90, Generated: 50, Turns: 3}},
+		nil, harness.ChildSpend{Amount: amount(0.10), Currency: "USD", Costed: 2})
+	evs = collect()
+	if len(evs) != 4 {
+		t.Fatalf("second turn events = %v", evs)
+	}
+	sp = evs[2].Payload.(*proto.Spend)
+	if sp.Session == nil || *sp.Session != 0.35 || sp.LastTurn == nil || *sp.LastTurn != 0.10 ||
+		sp.LastTurnCosted != 2 || sp.CostedCalls != 3 {
+		t.Errorf("second child spend = %+v, want session 0.35 last 0.10", sp)
+	}
+
+	// A failed turn with no round and no costed round: error only.
+	host.TurnEnded("s.2", nil, agent.TurnResult{}, errors.New("boom"), harness.ChildSpend{})
+	evs = collect()
+	if len(evs) != 1 || evs[0].Type != proto.TypeOf(&proto.Error{}) || evs[0].Session != "s.2" {
+		t.Fatalf("failed empty turn events = %v, want one error", evs)
+	}
+}
+
+// A mixed-currency turn must not present one currency's cumulative
+// amount as a mixed Session total, and its per-currency amounts must
+// still fold into the child's cumulative total.
+func TestChildHost_ChildSpendMixedKeepsNoSingleSession(t *testing.T) {
+	var buf bytes.Buffer
+	em := &emitter{w: &buf, session: "s"}
+	inR, inW := io.Pipe()
+	defer inW.Close()
+	host := newChildHost(em, newInputStreamFrom(inR), true)
+	_ = inR
+	collect := func() []proto.Event {
+		t.Helper()
+		var out []proto.Event
+		sc := bufio.NewScanner(&buf)
+		for sc.Scan() {
+			var ev proto.Event
+			if err := json.Unmarshal(sc.Bytes(), &ev); err != nil {
+				t.Fatalf("decode event: %v", err)
+			}
+			out = append(out, ev)
+		}
+		buf.Reset()
+		return out
+	}
+	amount := func(v float64) *float64 { return &v }
+	usage := func(turns int) agent.TokenUsage { return agent.TokenUsage{Total: turns * 100, Turns: turns} }
+	lastSpend := func(evs []proto.Event) *proto.Spend {
+		t.Helper()
+		for i := len(evs) - 1; i >= 0; i-- {
+			if evs[i].Type == proto.TypeOf(&proto.Spend{}) {
+				return evs[i].Payload.(*proto.Spend)
+			}
+		}
+		t.Fatalf("no spend in %v", evs)
+		return nil
+	}
+
+	host.TurnEnded("s.2", nil, agent.TurnResult{Reply: "one", Usage: usage(1)}, nil,
+		harness.ChildSpend{Amount: amount(0.25), Currency: "USD", Costed: 1, By: map[string]float64{"USD": 0.25}})
+	if sp := lastSpend(collect()); sp.Session == nil || *sp.Session != 0.25 || sp.Currency != "USD" || sp.Mixed {
+		t.Fatalf("single-currency spend = %+v, want USD session 0.25", sp)
+	}
+
+	host.TurnEnded("s.2", nil, agent.TurnResult{Reply: "two", Usage: usage(2)}, nil,
+		harness.ChildSpend{Currency: "mixed", Mixed: true, Costed: 2,
+			By: map[string]float64{"USD": 0.10, "EUR": 0.50}})
+	evs := collect()
+	sp := lastSpend(evs)
+	if sp.Currency != "mixed" || !sp.Mixed || sp.Session != nil || sp.LastTurn != nil ||
+		sp.CostedCalls != 3 || sp.LastTurnCosted != 2 {
+		t.Fatalf("mixed spend = %+v, want mixed, no session/last turn, costed 3", sp)
+	}
+	for _, ev := range evs {
+		if ev.Type == proto.TypeOf(&proto.Usage{}) {
+			if u := ev.Payload.(*proto.Usage); u.TurnStats == nil || !u.TurnStats.Mixed || u.TurnStats.Cost != 0 {
+				t.Errorf("mixed usage TurnStats = %+v, want mixed with no single cost", u.TurnStats)
+			}
+		}
+	}
+
+	host.TurnEnded("s.2", nil, agent.TurnResult{Reply: "three", Usage: usage(3)}, nil,
+		harness.ChildSpend{Amount: amount(0.05), Currency: "USD", Costed: 1, By: map[string]float64{"USD": 0.05}})
+	if sp := lastSpend(collect()); sp.Currency != "mixed" || !sp.Mixed || sp.Session != nil ||
+		sp.LastTurn == nil || *sp.LastTurn != 0.05 || sp.CostedCalls != 4 {
+		t.Fatalf("post-mixed spend = %+v, want still mixed, last 0.05, costed 4", sp)
+	}
+
+	host.TurnEnded("s.3", nil, agent.TurnResult{Reply: "one", Usage: usage(1)}, nil,
+		harness.ChildSpend{Amount: amount(0.25), Currency: "USD", Costed: 1})
+	host.TurnEnded("s.3", nil, agent.TurnResult{Reply: "two", Usage: usage(2)}, nil,
+		harness.ChildSpend{Currency: "mixed", Mixed: true, Costed: 1})
+	if sp := lastSpend(collect()); sp.Currency != "mixed" || !sp.Mixed || sp.Session != nil || sp.CostedCalls != 2 {
+		t.Fatalf("legacy mixed spend = %+v, want mixed with no session, costed 2", sp)
 	}
 }
