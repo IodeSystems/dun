@@ -34,6 +34,7 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/openurl"
 	"github.com/iodesystems/dun/internal/outbox"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/project"
 	"github.com/iodesystems/dun/internal/psview"
 	"github.com/iodesystems/dun/internal/spendmeter"
@@ -646,6 +647,12 @@ func main() {
 	} else if onote != "" {
 		fmt.Fprintln(os.Stderr, "dun: "+onote)
 	}
+	// The plan gate (harness/plangate.go), an evaluated draft: off unless
+	// DUN_PLAN_GATE names on or always.
+	planGate, pgerr := plansvc.ParsePlanGate(os.Getenv("DUN_PLAN_GATE"))
+	if pgerr != nil {
+		fatal(fmt.Errorf("DUN_PLAN_GATE: %w", pgerr))
+	}
 	// The sandbox (harness/sandbox.go): --sandbox (or a --profile that
 	// names one, deprecated), else the one the session's meta keeps.
 	engineSandbox, err = harness.SandboxFor(absWS, sessionID, sandboxWanted(*sandboxFlag, *profileFlag))
@@ -922,6 +929,7 @@ func main() {
 		Profile: sessionProfile,
 		// The outbox, fixed for the session (harness/outbox.go).
 		Outbox:    sessionOutbox,
+		PlanGate:  planGate, // harness/plangate.go
 		Workspace: effWS,
 		Client:    runner,
 		// Sub-agents may run on a different model than their parent, and only

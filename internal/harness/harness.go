@@ -250,6 +250,10 @@ type Config struct {
 	// internal/outbox), fixed when it started: the outbox section, a rule
 	// pointing at propose, is in the system prompt.
 	Outbox bool
+	// PlanGate is the plan gate's mode (plangate.go, plansvc.ParsePlanGate):
+	// "" or off, on (the rule in the prompt) or always; fixed when the
+	// session starts (DUN_PLAN_GATE).
+	PlanGate string
 	// SystemNote is appended to the system prompt: what this run's caller
 	// expects (dun -p "task": an answer after a delimiter, answer.go).
 	SystemNote string
