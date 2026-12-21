@@ -61,7 +61,7 @@ func (h *Harness) Discuss(step, ask string, start bool) (DiscussResult, error) {
 	g := h.currentPlan()
 	n := g.Get(step)
 	if n == nil || !discussable(n) {
-		return DiscussResult{}, fmt.Errorf("step %s holds no proposal or ask waiting on the person", step)
+		return DiscussResult{}, fmt.Errorf("step %s holds no proposal or ask waiting on the person, and nothing it made or linked", step)
 	}
 	return h.startDiscussion(step, "discussion of step "+step, "discusses step "+step, discussBrief(g, n, ask))
 }
@@ -116,9 +116,16 @@ func (h *Harness) closeDiscussion(key string) string {
 // told the session; a review has no owner).
 func reportsToParent(key string) bool { return yoursOf(key) == "" && reviewOf(key) == "" }
 
-// discussable: n waits on the person's answer: a proposal, or a kept ask
-// (blocked by you with ask:).
+// discussable: n waits on the person's answer (a proposal, or a kept
+// ask: blocked by you with ask:), or it has items the person may talk
+// over: deliverables or linked items (discussitem.go stepHasItems; Carl
+// 2026-12-21, docs/asks.md "Items and their discussions").
 func discussable(n *taskgraph.Node) bool {
+	return waitsOnPerson(n) || stepHasItems(n)
+}
+
+// waitsOnPerson: n is a proposal or a kept ask, blocked on the person.
+func waitsOnPerson(n *taskgraph.Node) bool {
 	if n.Status != taskgraph.Blocked {
 		return false
 	}
@@ -145,7 +152,10 @@ func (h *Harness) discussionOf(step string) *subAgent {
 // plan has it, the plan's goal, and what to do.
 func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 	kind := "proposal"
-	if !planfile.IsProposal(n) {
+	switch {
+	case !waitsOnPerson(n):
+		kind = "step" // its deliverables and linked items (discussitem.go)
+	case !planfile.IsProposal(n):
 		kind = "question"
 	}
 	var b strings.Builder
@@ -160,13 +170,17 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 	b.WriteString("\n\nThe item, as your parent's plan has it:\n\n" + planfile.Section(g, n.ID))
 	b.WriteString("\nWhat you do:\n" +
 		"- Answer the person's questions about this item alone. Research first: read the files and links it names, run read-only commands.\n")
-	if kind == "proposal" {
+	if kind == "step" {
+		b.WriteString("- The person may ask about what this step made (its files, its report, its artifact) or what it links to (a sub-agent, a plan it handed work to). " +
+			"Asked to change something it made, change it in place and say what changed; anything else, say what you would change; your report takes it to your parent.\n")
+	} else if kind == "proposal" {
 		b.WriteString("- Asked to change it, revise it: make the revised artifact (edit the draft and take its new version, or write the new text), " +
 			"then run dunctl propose with the revised artifacts, use, why, tldr and risks. It goes to your parent, which proposes it as a new item; " +
 			"tell the person so. This item stays as it is until they answer it.\n")
 	} else {
 		b.WriteString("- Asked to change the question, say what you would ask instead; your report takes it to your parent.\n")
 	}
+	b.WriteString(askParentLine)
 	b.WriteString("- Never approve, reject or answer it yourself, and never say it is approved: that is the person's act on the item's card")
 	if ask != "" && kind == "proposal" {
 		b.WriteString(" (dunctl propose --status " + ask + " says its status)")
@@ -246,6 +260,17 @@ func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 	step, _ := sa.discussState()
 	if id := yoursOf(step); id != "" {
 		return "", errYoursDiscussion(id)
+	}
+	if ref := itemOf(step); ref != "" {
+		// A referenced item's change is staged, never written (discussitem.go).
+		if err := o.Check(); err != nil {
+			return "", err
+		}
+		as, _ := json.Marshal(o.Artifacts)
+		cmd := fmt.Sprintf("dunctl propose --artifacts %s --use %s --why %s --tldr %s --risks %s",
+			shellQuote(string(as)), shellQuote(o.Use), shellQuote(o.Why), shellQuote(o.TLDR), shellQuote(o.Risks))
+		h.parent.notifyAndWake(fmt.Sprintf("agent #%d: the person and I want a change to %s, which you did not write. If you agree, propose it to them: %s", sa.num, ref, cmd))
+		return "Sent to your parent: it proposes the change to the person. Tell them so; nothing is written until they approve it.", nil
 	}
 	if id := reviewOf(step); id != "" {
 		return "", fmt.Errorf("you discuss the review %s: it has no proposal of yours to revise; say how you would word an item, and the person decides on its card", id)

@@ -1880,8 +1880,8 @@ function whenConnected(key: string): Promise<void> {
   });
 }
 
-/** What a discussion is of: a plan step's item (its ask's id), one of the person's asks (Your asks' id), or a session review (its id: its host asks the gateway, plans.discussReview). */
-export type DiscussOf = { step: string; ask: string } | { yours: string } | { review: string };
+/** What a discussion is of: a plan step's item (its ask's id), one of the person's asks (Your asks' id), a session review (its id: its host asks the gateway, plans.discussReview), or a file or link a message named (its path or URL, whether the ask wrote it, and the step it is under: harness discussitem.go). */
+export type DiscussOf = { step: string; ask: string } | { yours: string } | { review: string } | { item: string; made: "wrote" | "refers to"; underStep: string };
 
 /**
  * The sub-agent that discusses an item of session key (Carl 2026-12-18:
@@ -1901,7 +1901,8 @@ export async function discuss(key: string, of: DiscussOf, start: boolean): Promi
   const s = state.sessions[key];
   if (!s) return null;
   try {
-    const r: any = await c.request(method, { sessionId: s.id, ...of, start });
+    const what = "item" in of ? { step: "item:" + of.item, item: JSON.stringify({ kind: of.made === "wrote" ? "wrote" : "refers", step: of.underStep }) } : of;
+    const r: any = await c.request(method, { sessionId: s.id, ...what, start });
     return typeof r?.agent === "number" ? r.agent : 0;
   } catch (e) {
     return (e as Error).message || "The discussion did not start.";

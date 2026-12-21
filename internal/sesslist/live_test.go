@@ -50,8 +50,12 @@ func TestRowLiveParent(t *testing.T) {
 	if r.Parent != "1m9aaa" || r.Title != "Write the parser" {
 		t.Errorf("row: %+v", r)
 	}
+	r.Live(proto.SessionSummary{ID: "1m9ccc", SpawnedBy: "1m9aaa"}, time.Now())
+	if r.SpawnedBy != "1m9aaa" || r.Parent != "" {
+		t.Errorf("a plan owner: %+v", r)
+	}
 	r.Live(proto.SessionSummary{ID: "1m9bbb"}, time.Now())
-	if r.Parent != "" || r.Title != "" {
+	if r.Parent != "" || r.Title != "" || r.SpawnedBy != "" {
 		t.Errorf("not a sub-agent: %+v", r)
 	}
 }

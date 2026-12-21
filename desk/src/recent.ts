@@ -44,6 +44,8 @@ export interface Logged {
   reviewOf?: string;
   /** A sub-agent's session ("<parent>.<n>"): its parent's id, as dund lists it (proto.SessionSummary.Parent). */
   parent?: string;
+  /** A plan owner's: the session that spawned it, by dund's id ("you": the person; proto.SessionSummary.SpawnedBy). */
+  spawnedBy?: string;
   /** The agent's id when a rebuilt log gave it another: a dun session's dund id. */
   agentSessionId?: string;
   // The side bar's (internal/acpgw/sidebar.go; docs/dun-acp.md "The side

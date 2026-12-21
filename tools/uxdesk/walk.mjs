@@ -422,6 +422,20 @@ async function reach(n) {
   return `scrolled to "${n.name.slice(0, 60)}"`;
 }
 
+// settled: n where it is now, once its box holds still (a drawer sliding
+// in, a row that appears above it, moves it after it was found).
+async function settled(n) {
+  for (let i = 0; i < 10; i++) {
+    await quiet();
+    await new Promise((r) => setTimeout(r, 120)); // a slide is no mutation: look again a beat later
+    const again = (await axVisible()).find((m) => m.backend === n.backend);
+    if (!again) return;
+    const same = ["x", "y", "w", "h"].every((k) => Math.abs(again.box[k] - n.box[k]) < 1);
+    n.box = again.box;
+    if (same) return;
+  }
+}
+
 async function tap(n) {
   const x = n.box.x + n.box.w / 2,
     y = n.box.y + Math.min(n.box.h / 2, 20);
@@ -508,6 +522,7 @@ async function act(a) {
       () => until(() => find(s), ms, label(s) + " to tap"),
       async (n) => {
         const scrolled = await reach(n);
+        await settled(n);
         await tap(n);
         if (scrolled && !a.say) return `${scrolled}, then ${tapWord} "${n.name}"`;
         return said(a, `${tapWord} ${n.role === "StaticText" ? "" : (ROLE_WORD[n.role] || n.role) + " "}"${n.name}"`);
@@ -564,8 +579,8 @@ async function snapshot(n, id) {
 
 // ---- setup, out of sight
 async function setup() {
-  if (!opt.setup) return;
-  const s = JSON.parse(readFileSync(opt.setup, "utf8"));
+  if (!opt.setup && !(walk.setup && walk.setup.posts)) return;
+  const s = opt.setup ? JSON.parse(readFileSync(opt.setup, "utf8")) : {};
   const loaded = new Promise((r) => bus.once("Page.loadEventFired", r));
   await cdp("Page.navigate", { url: new URL("/", opt.base).href });
   await loaded;
@@ -576,7 +591,8 @@ async function setup() {
     const e = await post("/login", s.token);
     if (e) throw new Error("setup: /login: " + e);
   }
-  for (const r of s.posts || []) {
+  // The setup's posts, then the walk's own (its setup.posts: e.g. the folders Sam has marked as projects).
+  for (const r of [...(s.posts || []), ...((walk.setup && walk.setup.posts) || [])]) {
     const e = await post(r.path, JSON.stringify(r.body).replace(/\$\{(\w+)\}/g, (_, k) => opt.vars[k] ?? ""));
     if (e) throw new Error(`setup: ${r.path}: ${e}`);
   }

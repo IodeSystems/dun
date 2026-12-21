@@ -260,6 +260,9 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 3, State: "running",
 					Prompt: "Work step 2.1 of your parent's plan:\n\n## 2.1 [>] Write the parser\nfiles: parse.go\n\nThe plan's goal: ship it\n"}}})
 				continue
+			case "diragent": // a sub-agent started in another folder
+				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 4, State: "running", Prompt: "check the site", Dir: "/srv/site"}}})
+				continue
 			case "endagent":
 				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 2, State: "idle", Prompt: "fix the build"}}})
 				continue

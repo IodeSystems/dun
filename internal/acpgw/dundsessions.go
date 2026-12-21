@@ -57,8 +57,9 @@ type dunSessionRow struct {
 	LastEventAt string              `json:"last_event_at"`
 	Clients     []proto.ClientState `json:"clients"`
 	Origin      *proto.ClientState  `json:"origin"`
-	Parent      string              `json:"parent"` // a sub-agent's: the session hosting it
-	Title       string              `json:"title"`  // a sub-agent's: its brief's first line
+	Parent      string              `json:"parent"`     // a sub-agent's: the session hosting it
+	Title       string              `json:"title"`      // a sub-agent's: its brief's first line
+	SpawnedBy   string              `json:"spawned_by"` // a plan owner's: the session that spawned it ("you": the person)
 }
 
 // dundListing is one run of `dun sessions`.
@@ -373,11 +374,19 @@ func (s *Server) dundRows(ctx context.Context, n int, logged []loggedSession) ([
 		if i, ok := mine[r.ID]; ok {
 			if i >= 0 {
 				logged[i].Clients = clientsText(r.Clients)
+				// The agent chain (docs/asks.md): a held sub-agent or plan
+				// owner is still its parent's.
+				if logged[i].Parent == "" {
+					logged[i].Parent = r.Parent
+				}
+				if logged[i].SpawnedBy == "" {
+					logged[i].SpawnedBy = r.SpawnedBy
+				}
 			}
 			continue
 		}
 		row := loggedSession{Agent: a.Name, SessionID: r.ID, Cwd: r.Workspace, Prompt: oneLine(r.Last, 200),
-			Updated: r.LastActive, Dund: true, Clients: clientsText(r.Clients), State: r.State, Parent: r.Parent}
+			Updated: r.LastActive, Dund: true, Clients: clientsText(r.Clients), State: r.State, Parent: r.Parent, SpawnedBy: r.SpawnedBy}
 		if r.Parent != "" && row.Title == "" {
 			row.Title = oneLine(r.Title, 200)
 		}

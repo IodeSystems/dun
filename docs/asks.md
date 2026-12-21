@@ -791,3 +791,189 @@ Every item's resolution or correction is told in one shape
 - Unchanged: the ownership chain's "decided" notices (a step's owner
   closing with the decision), and a plan step's discussion's own report
   to its parent when the person answers its item.
+
+## Contexts and asks: the Asks view (Carl 2026-12-21)
+
+Carl, 2026-12-21: asks get lost across many conversations, and approvals,
+documents and discussions each work several ways. The desk gets a simpler
+view beside the old one: **contexts** (starting folders), each with its
+**asks**. The design and the mockups were scratch (asks-plan.md,
+1-asks … 5-phone); this section keeps what was decided and built.
+docs/decisions.md "The Asks view: contexts, asks and the agent chain" is
+the decision.
+
+### The model
+
+- **Context**: a starting folder, all the person picks before asking.
+- **Ask**: one root dund session started in a context. Its words are its
+  first message; its title is the session's title, else its first words.
+- **Plan**: the session's plan, a DAG (`needs:`), worked by sub-agents
+  (`agent: sub`, `dunctl agent run --step`) and plan owners
+  (`delegate: spawn`).
+- **Deliverable**: what a step produces for the person: a document (a file
+  written, a report, an artifact) or a staged action (a commit, a reply, a
+  message), approved through a proposal.
+- **Discussion**: one lazy sub-agent per item (ItemDiscussion), told to the
+  ask's session in one shape (plansvc.Resolution) when it changes anything.
+
+An ask moves through research and planning, then (when complex or risky)
+plan approval, then the review and discussion of its deliverables. Its
+state is derived from what exists; nothing new is stored:
+
+| State | When |
+|---|---|
+| needs you | a step of its tree waits on the person: a proposal, an ask node, a live request, a step blocked on them, or one of their asks (Your asks) on a session of the tree |
+| working | a plan of the tree is open (a step `[>]`, or steps to go), or a sub-agent runs |
+| planning | no plan yet, and its engine is busy |
+| done | every step is closed (the plan is no longer listed), the session is archived, or it answered and is idle |
+
+### Carl's decisions (2026-12-21)
+
+1. **Contexts are the gateway's Projects** (internal/acpgw/projects.go,
+   projects.json), shown as a flat list of folders: the top projects;
+   subprojects and project prompts stay, not shown here. An ask whose
+   folder is in no project is listed under "Other folders".
+2. **Your asks merge into asks.** The migration is a later phase: for now
+   an open your-ask (waiting on the person, or answered or done for them to
+   check) is one more source of "needs you"; nothing is removed.
+3. **An ask's context is the folder it started in.** Agents can be
+   launched in any folder, so the view follows the **agent chain**: an
+   ask's tree is the root session and every descendant, hosted sub-agents
+   (`<id>.<n>`, SessionSummary.Parent, or the id itself when the gateway
+   holds the row) and plan owners (`delegate: spawn`, SessionSummary
+   .SpawnedBy and the plan's spawnedBy), whatever folder each one runs in.
+   A descendant in another folder shows that folder on its row. A
+   descendant is never an ask of its own.
+4. **"Complex or risky → approve the plan first"** is evaluated
+   separately. The Asks view renders a plan-approval step, if one exists,
+   as an ordinary step waiting on the person.
+
+### The agent chain per plan node
+
+Carl, 2026-12-21: "The agent chain is important for Plan nodes, since plan
+nodes can spawn linked items (deliverables and linked items both need
+discussion options)." Each step of the ask's plan carries who ran it
+(root, `sub N`, an owner, with its folder when it is not the ask's) and the
+items under it, each a row with its own status that opens in place and
+keeps the step it came from ("from <ask> · step N"):
+
+- spawned: its sub-agent (the step's `owner: child N`, or a hosted
+  sub-agent named for the step), its plan owner (the step's tracked row's
+  worker);
+- linked: its needs on another plan's step (`<plan>#<step>`); that plan's
+  ask shows "linked from <ask> · step N";
+- delivered: its `files:`, its report, its proposal or ask, and the files
+  and links its runner's messages name.
+
+A new ask started from a step is not recorded anywhere yet: it is not
+listed under the step (a next phase: record it on the new session).
+
+### Items and their discussions
+
+Carl, 2026-12-21: "Right now, we pull linked files and url-s, I treat
+these as agent artifacts that can also be discussed. So, imagine me
+asking about a mockup, and for one of the mockups, I want to adjust it,
+so I chat with it." And: "Or it references a design document, I should
+be able to click on that and discuss with that as well."
+
+An item is anything an agent message links to (refs/scan.ts, as RefStrip
+pulls them), listed under the step whose runner's session said it, or
+with no step under the ask itself, and marked quietly: **wrote** (the
+ask's tools wrote it) or **refers to** (it is only named). Every item has
+Discuss; where it goes:
+
+| Item | Route | Covered |
+|---|---|---|
+| a proposal, an ask, a review | its own card; its discussion keyed by its step (`_dun/discuss {step, ask}`) or review | fully |
+| a sub-agent, a plan owner | its own chat, in place | fully (it is a session) |
+| a file or link (written or referred to), a report, a step's `files:` | its own discussion, keyed `item:<path or url>` on the session that owns it (harness discussitem.go), kept in the child's agent.json like the other keys | fully |
+| a step with deliverables or linked items | the step's discussion (`discussable` now admits a step with files, an artifact, a report, a delegate, a sub-agent or cross-plan needs) | fully |
+| a linked plan's step | the owning step's discussion, the item quoted as the first message | fallback |
+| a plain step with no items | no discussion; its ask's chat (How it went) | fallback |
+
+Where an edit goes differs by kind: a **produced** item's discussion
+revises it in place, a new version, and says what changed; a
+**referenced** item's discussion answers questions, and a change to it is
+staged as a proposal (its `dunctl propose` goes to the parent, which
+proposes it to the person), never written directly. An item discussion
+ends with its session; the person's answer on a card does not end it
+(it has no card): the next phase gives it an end.
+
+### Owners hear of changes; children ask parents
+
+Carl, 2026-12-21: "parents get notified when their assets are modified,
+children can ask parents for more context."
+
+1. **Owners hear about changes.** When a run of an item's discussion left
+   the item's file changed, the owning session is told what changed, by
+   whom and why, as one plansvc.Resolution ("<item> revised: Changed by
+   agent #N, its discussion with the person, at their request. It says:
+   …"). It wakes the owner when the item is under a step still open (its
+   next step may depend on it); otherwise it goes in quietly, as an aside.
+   Not yet covered: a change by the person's own editor, or by a sub-agent
+   working a step (its report says it), and a URL's content.
+2. **Children can ask parents.** What exists: a sub-agent's `dunctl ask
+   "<question>"` goes to its parent as a notice ("Answer it: dunctl agent
+   tell …"), the parent answers in its next turn without being blocked,
+   and the answer is the child's next message; a child reads the plan
+   ($DUN_PLAN) and the files. What was missing, now built: a child on no
+   step (a discussion) was addressed by its step, which it has not: it is
+   now addressed by its number (`dunctl agent tell --child N`), and every
+   discussion's brief says to read the parent's plan first, then ask. Still
+   missing: a child cannot read its parent's transcript (only what its
+   brief and the plan carry); a next phase can give it read-only access to
+   its parent's recent messages.
+
+### The Asks view (as built, phase 1)
+
+desk/src/asks/: model.ts (the derivation, pure), data.ts (what it reads,
+the route, starting an ask), AsksView.tsx (the laptop's rail, list and
+open ask; the phone's one list), AskPane.tsx (an ask open), toggle.ts (the
+switch). The switch is a setting kept in this browser ("Asks view" at the
+side bar's foot, on a laptop and in the phone's menu; "Desk view" in the
+Asks view); off, the desk is unchanged.
+
+- **The rail**: the contexts, each with "N need you" and how many asks
+  work; "+ Add a folder" is the folder picker's project mark.
+- **The list**: one line to ask (a new root session in the folder, with
+  the words as its first message), then Needs you, Working, Done; each
+  row its title, its latest signal ("Step 2 of 4 · …", else the last thing
+  said) and on the right what it needs ("approve", "review 3 items",
+  "answer", "check").
+- **An ask open**: on the left its first words, its plan as itemized steps
+  (mark, title, "after N", runner, folder) with their items nested, and
+  "How it went · N tool calls · K sub-agents" folded (its chat). On the
+  right the item in focus, open: an ask through ProposalDoc, DocumentPane
+  and AskAnswerBar (Send back and Discuss on the left, Approve on the
+  right) and its ItemDiscussion; a file in DocumentPane with its
+  discussion; a session's own chat. A step waiting on the person focuses
+  its ask; an ask opens on its first need.
+- **The phone**: one list across the contexts, needs you first, each row
+  "context · title"; an ask opens with its focus item first, its plan
+  under it.
+- **Backend**: SessionSummary.SpawnedBy reaches the desk (sesslist Row,
+  the gateway's /sessions row `spawnedBy`, kept on a row the gateway
+  holds, as Parent now is); a hosted sub-agent started in another folder
+  lists that folder as its workspace.
+
+### Phases (each one ships a working desk; old beside new)
+
+1. **The Asks view** (this one): contexts from Projects; asks from the
+   sessions and /plans with the derived state; the ask view from the
+   existing plan, proposal and document components; the chat folded; the
+   per-step chain and its items, each discussable; the walk
+   `desk-asks-view` with a persona round.
+2. **Plan approval**: the step-0 prompt rule, the per-context "always ask
+   me first" setting, the plan-approval screen.
+3. **Deliverables per step**: plansvc derives them, /plans returns them,
+   the desk shows them under their steps without loading the runner's
+   chat.
+4. **Discuss anything**: "Discuss this part" (a selection as the first
+   message), "New ask from it" (recorded on the step it came from), an end
+   for an item's discussion, a child's read of its parent's recent
+   messages.
+5. **Staged actions**: item kinds for commit, reply and resolve with their
+   renderers; approving several at once; the PR flow.
+6. **Default and retire**: the Asks view becomes the default; your asks
+   merge in (migrated once); the Plans window's separate views and
+   ChildTile go.

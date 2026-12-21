@@ -168,7 +168,7 @@ describe("the side bar's sections, drawn", () => {
     expect(sec("hosts")!.querySelector(".navHostHead .navM")!.textContent).toBe("v0.24.3");
     expect(host.querySelector(".navSplit")!.getAttribute("role")).toBe("separator");
     const foot = host.querySelector(".navFoot")!;
-    expect([...foot.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Theme", "Debug"]); // no Report a bug: the floating ReportFab carries it
+    expect([...foot.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Asks view", "Theme", "Debug"]); // the Asks view switch (asks/toggle.ts); no Report a bug: the floating ReportFab carries it
     expect(foot.querySelector(".navSpent")!.textContent).toBe("$1.84 today"); // today's spend is on the last line
   });
 });

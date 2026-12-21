@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # tools/uxdesk/inside.sh — bin/ux-desk's half inside the isolation container.
 #
-#   inside.sh up                      the person's machine, before the walk
+#   inside.sh up [WALK.json]          the person's machine, before the walk
+#                                     (the walk's setup.folders: more folders
+#                                     Sam has, each a repository, beside greet)
 #   inside.sh walk WALK.json WxH OUT  one walk at one size into OUT
 #
 # up seeds what Sam has (the project, a repository with history), starts the
@@ -45,6 +47,25 @@ up() {
     git add main.go && GIT_AUTHOR_DATE=2026-09-14T16:20:00 GIT_COMMITTER_DATE=2026-09-14T16:20:00 git commit -qm "say hello to the team"
   ) || die "could not seed the project"
 
+  # The walk's other folders (its setup.folders: [{"name", "files": {path: text}}]).
+  if [ -n "${1:-}" ] && [ -f "$1" ]; then
+    node -e '
+      const fs = require("fs"), path = require("path");
+      const w = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      for (const f of (w.setup && w.setup.folders) || []) {
+        const d = path.join(process.env.HOME, f.name);
+        for (const [p, t] of Object.entries(f.files || {})) { fs.mkdirSync(path.dirname(path.join(d, p)), { recursive: true }); fs.writeFileSync(path.join(d, p), t); }
+        fs.mkdirSync(d, { recursive: true });
+        console.log(d);
+      }' "$1" | while read -r d; do
+      (
+        cd "$d"
+        export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Sam GIT_AUTHOR_EMAIL=sam@example.invalid GIT_COMMITTER_NAME=Sam GIT_COMMITTER_EMAIL=sam@example.invalid
+        git init -q -b main && git add -A && GIT_AUTHOR_DATE=2026-10-02T09:00:00 GIT_COMMITTER_DATE=2026-10-02T09:00:00 git commit -qm "start $(basename "$d")"
+      ) || die "could not seed $d"
+    done
+  fi
+
   # dun-acp and the dun it manages, where the installer puts them: dun-acp
   # on PATH in ~/.local/bin, dun in dun-acp's own folder (never on PATH),
   # as `dun-acp agents install dun` leaves it.
@@ -77,7 +98,7 @@ walk() {
   set +e
   node --experimental-websocket --no-warnings /opt/uxdesk/walk.mjs --chrome /usr/bin/chromium --profile "$prof" \
     --walk "$walkfile" --out "$out" --result "$out/.result.json" --base http://127.0.0.1:7477 --size "$size" \
-    --setup "$W/setup.json" --cdp 9222
+    --setup "$W/setup.json" --cdp 9222 --var "HOME=$HOME"
   local rc=$?
   set -e
   # The harness's own logs, for whoever debugs a run; not in the brief.
@@ -88,7 +109,7 @@ walk() {
 }
 
 case "${1:-}" in
-  up) up ;;
+  up) shift; up "$@" ;;
   walk) shift; walk "$@" ;;
   *) die "usage: inside.sh up | walk WALK.json WxH OUT" ;;
 esac

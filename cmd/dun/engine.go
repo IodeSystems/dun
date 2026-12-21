@@ -1609,7 +1609,8 @@ func stopAllCmd(h *harness.Harness, action string) *proto.ControlEvent {
 }
 
 // discussCmd answers the control discuss ({"step", "ask", "start"};
-// {"yours", "start"}: one of the person's asks; {"review", "item",
+// {"step": "item:<path or url>", "item", "start"}: a file or link a
+// message named; {"yours", "start"}: one of the person's asks; {"review", "item",
 // "start"} or {"review", "end"}: a session review, from the gateway): its
 // message is harness.DiscussResult as JSON, or {"error"}; a review's end
 // is {} (its discussion dismissed).
@@ -1642,6 +1643,12 @@ func discussCmd(h *harness.Harness, action string) *proto.ControlEvent {
 		r, err := h.DiscussYours(ctx, a.Yours, a.Start)
 		cancel()
 		if err != nil {
+			out = map[string]string{"error": err.Error()}
+		} else {
+			out = r
+		}
+	case strings.HasPrefix(strings.TrimSpace(a.Step), "item:"): // a file or link a message named (harness discussitem.go)
+		if r, err := h.DiscussItem(a.Step, a.Item, a.Start); err != nil {
 			out = map[string]string{"error": err.Error()}
 		} else {
 			out = r

@@ -25,6 +25,8 @@ import { NewSubprojectDialog } from "./projects/NewSubproject";
 import * as popout from "./popout";
 import { PHONE_QUERY } from "./phone/model";
 import { Phone } from "./phone/Phone";
+import { AsksView } from "./asks/AsksView";
+import { useAsksView } from "./asks/toggle";
 import { status } from "./session";
 import * as store from "./store";
 import { ForkAsk } from "./SessionList";
@@ -80,13 +82,14 @@ export function App() {
   }, []);
   const hl = hostless.useHostless((s) => s.on && s.phase);
   const popout = store.useStore((s) => s.popout);
+  const asks = useAsksView(); // the Asks view in place of the desk (asks/toggle.ts)
   if (hl === "setup") return <Onboard />;
   if (hl === "locked") return <Locked />;
   if (authed === false) return <Login />;
   if (authed === null) return <div className="center muted">{error ?? "Connecting to the gateway…"}</div>;
   return (
     <>
-      {popout ? <PopOut id={popout} /> : phone ? <Phone /> : <Desk />}
+      {popout ? <PopOut id={popout} /> : asks ? <AsksShell /> : phone ? <Phone /> : <Desk />}
       {hl === "ready" && <Dialogs />}
       <HostDetailDialog />
       <BugDialog />
@@ -200,6 +203,17 @@ function Desk() {
       <TabDragLayer />
       <KeysHelp />
       <KeysIntro />
+      <Toast />
+    </div>
+  );
+}
+
+/** The Asks view (asks/AsksView.tsx) with the dialogs it opens: the folder picker (Add a folder, a start that needs the person) and the toast. */
+function AsksShell() {
+  return (
+    <div className="desk">
+      <AsksView />
+      <FolderPicker />
       <Toast />
     </div>
   );

@@ -96,6 +96,12 @@ type subAgent struct {
 	// discussGone is closed once an ended discussion is dismissed (its
 	// report sent, quit returned).
 	discussGone chan struct{}
+	// An item's discussion (discussitem.go): the step the item is under
+	// ("" none), whether the ask wrote it, and the file's sum when last
+	// seen ("" not yet), so its owner hears of a new version.
+	itemStep     string
+	itemProduced bool
+	itemSum      string
 	// discussOver: its end (the report and the dismissal) was taken, once:
 	// a run that settles after it reports nothing more (discussEnding).
 	discussOver bool
@@ -393,6 +399,9 @@ func (s *subAgent) settleReporting(state agentState) {
 		// A discussion (discuss.go) talks with the person: its parent hears
 		// only its report once the person answered the item, then it ends.
 		if step, end := s.discussState(); step != "" {
+			if !end && itemOf(step) != "" {
+				s.noteItemChange(step) // its owner hears of a new version (discussitem.go)
+			}
 			if end && s.discussEnding() {
 				if reportsToParent(step) { // a your ask's and a review's report to nobody (discussyours.go, discussreview.go)
 					s.parent.notifyChildEnded(s.num, s.discussReport(step))

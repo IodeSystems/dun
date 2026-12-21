@@ -1,0 +1,76 @@
+/* The Asks view (asks/AsksView.tsx; docs/asks.md). The desk rule (Carl
+   2026-12-20): high itemized signal for the item in focus, low visual
+   complexity, the process folded but reachable; no borders, chips or
+   boxes; the primary action on the right. */
+
+.asksDesk { display: flex; flex: 1 1 auto; height: 100%; min-height: 0; background: var(--bg); color: var(--text); }
+.asksRail { width: 250px; flex: none; display: flex; flex-direction: column; background: var(--panel); padding: var(--sp-4) 0; overflow-y: auto; }
+.asksRail > .asksLabel { padding: 0 var(--sp-4); }
+.asksLabel { font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); margin: var(--sp-4) 0 var(--sp-2); font-weight: normal; }
+.asksQuiet { color: var(--faint); font-size: var(--fs-sm); }
+.asksNeeds { color: var(--ask); }
+.asksRows { list-style: none; margin: 0; padding: 0; }
+.asksCtx { display: flex; width: 100%; align-items: baseline; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); background: none; border: 0; color: var(--text); text-align: left; font-size: var(--fs-ui); cursor: pointer; }
+.asksCtx:hover { background: var(--hover); }
+.asksCtx.on { background: var(--select); }
+.asksCtxName { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asksCtxCount { color: var(--faint); font-size: var(--fs-sm); white-space: nowrap; }
+.asksAdd, .asksSwitch, .asksBack, .asksHow, .asksLink { background: none; border: 0; color: var(--muted); cursor: pointer; text-align: left; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-4); }
+.asksAdd:hover, .asksSwitch:hover, .asksBack:hover, .asksHow:hover, .asksLink:hover { color: var(--text); }
+.asksLink { padding: 0; color: var(--accent); }
+
+.asksMain { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-6, 32px); }
+.asksTitle { font-size: var(--fs-lg); margin: 0 0 var(--sp-4); font-weight: 600; }
+.asksLine { display: flex; gap: var(--sp-2); align-items: flex-end; margin-bottom: var(--sp-3); }
+.asksLine textarea { flex: 1 1 auto; background: var(--cfield); color: var(--text); border: 0; border-radius: 6px; padding: var(--sp-3) var(--sp-4); font: inherit; resize: none; }
+.asksGo { flex: none; }
+.asksGroup { margin-top: var(--sp-3); }
+.asksRow { display: flex; width: 100%; align-items: flex-start; gap: var(--sp-4); background: none; border: 0; color: var(--text); text-align: left; padding: var(--sp-2) var(--sp-3); margin: 0 calc(-1 * var(--sp-3)); border-radius: 6px; cursor: pointer; font: inherit; box-sizing: content-box; }
+.asksRow:hover { background: var(--hover); }
+.asksRowMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.asksRowTitle { font-weight: 600; }
+.asksRowSignal { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asksRowNeed { flex: none; font-size: var(--fs-sm); color: var(--faint); }
+.asksRowNeed.needs { color: var(--ask); }
+.asksRowNeed.working, .asksRowNeed.planning { color: var(--wait); }
+.asksRow.done .asksRowTitle { color: var(--muted); }
+
+.asksOpen { flex: 1 1 auto; min-width: 0; display: flex; }
+.asksLeft { width: 330px; flex: none; overflow-y: auto; background: var(--panel); padding: var(--sp-4) var(--sp-4); }
+.asksLeft .asksBack { padding-left: 0; }
+.asksAskTitle { font-size: var(--fs-lg); margin: var(--sp-2) 0; font-weight: 600; }
+.asksWords { color: var(--muted); margin: 0 0 var(--sp-3); }
+.asksSteps { list-style: none; margin: 0; padding: 0; }
+.asksStepHead, .asksItem { display: flex; width: 100%; gap: var(--sp-2); background: none; border: 0; color: var(--text); text-align: left; padding: var(--sp-1) var(--sp-2); border-radius: 6px; cursor: pointer; font: inherit; }
+.asksStepHead:hover, .asksItem:hover { background: var(--hover); }
+.asksStepHead.on, .asksItem.on { background: var(--select); }
+.asksMark { flex: none; width: 1.2em; color: var(--faint); }
+.asksStep.done .asksMark { color: var(--ok); }
+.asksStep.done .asksStepTitle { color: var(--muted); }
+.asksStep.doing .asksMark { color: var(--accent); }
+.asksStep.you .asksMark, .asksStep.you .asksStepTitle .asksQuiet { color: var(--ask); }
+.asksStep.dropped .asksStepTitle { color: var(--faint); text-decoration: line-through; }
+.asksItems { list-style: none; margin: 0; padding: 0; }
+.asksItem { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.asksArrow { color: var(--faint); }
+.asksHow { padding-left: 0; margin-top: var(--sp-4); }
+
+.asksRight { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-6, 32px); }
+.asksFocus { max-width: 860px; }
+.asksFocusTitle { font-size: var(--fs-lg); margin: 0 0 var(--sp-3); font-weight: 600; }
+.asksSignal { color: var(--muted); }
+.asksHead { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-5); margin: 0 0 var(--sp-4); }
+.asksHead dt { color: var(--faint); }
+.asksHead dd { margin: 0; }
+.asksDiscuss { margin-top: var(--sp-5); }
+.asksChat { height: 100%; display: flex; flex-direction: column; }
+.asksChat .chatPane { flex: 1 1 auto; min-height: 0; }
+
+.asksPhone { flex: 1 1 auto; height: 100%; overflow-y: auto; padding: var(--sp-4); background: var(--bg); color: var(--text); box-sizing: border-box; }
+.asksPhoneHead { display: flex; align-items: baseline; gap: var(--sp-3); }
+.asksPhoneHead .asksTitle { margin: 0; }
+.asksPhone .asksBack { padding-left: 0; }
+.asksPhone .asksRow { margin: 0; width: calc(100% - 2 * var(--sp-3)); }
+.asksPhone .asksFocus { margin-bottom: var(--sp-5); }
+.asksPhoneAsk { margin: var(--sp-3) 0; }
+.asksIn { background: none; border: 0; color: var(--muted); font-size: var(--fs-sm); padding: var(--sp-1) 0; cursor: pointer; }

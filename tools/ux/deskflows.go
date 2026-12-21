@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -42,6 +44,34 @@ const (
 	artAnswer    = "No: the README has not changed since the first commit, so it is not in the list. What goes out is the greeting change, say hello to the team."
 )
 
+// The Asks view's walk (ux/walks/desk-asks-view.json): an ask in greet
+// whose step 2 is handed to an owner in another folder (~/site), which
+// writes the site notes and keeps checking them; the person opens the
+// notes and discusses them; and a plain question in site, answered at once.
+const (
+	siteRequest  = "get the site ready for friday"
+	siteTitle    = "# Plan: The site for Friday"
+	siteStep2    = "write the site notes"
+	siteWorking  = "Step 1 is done. Step 2, the site notes, is handed to an agent in the site folder; step 3 waits on it."
+	siteNotes    = "# The site for Friday\n\nThe page goes up on Friday at 9:00, with the greeting change: greet says hello to the team.\n\n- Links: the README, the changelog\n"
+	ownerWorking = "I wrote notes.md, what the site says on Friday. I am checking its links now; that takes a while."
+	notesReady   = "I have read notes.md. Ask me what you want to know about it."
+	notesAnswer  = "Yes: it says the page goes up on Friday at 9:00, with the greeting change."
+	doneRequest  = "what is in the site folder?"
+	doneAnswer   = "The site folder holds index.html, the page the team opens on Friday. Nothing in it needs you."
+)
+
+// siteFolder is the owner's folder: ~/site in the walk's container.
+func siteFolder() string {
+	h, _ := os.UserHomeDir()
+	return filepath.Join(h, "site")
+}
+
+// siteStep2Delegated is step 2 handed to an owner in ~/site.
+func siteStep2Delegated() string {
+	return "## 2 [ ] Write the site notes\ndelegate: spawn\nfolder: " + siteFolder() + "\ndone when: notes.md says what goes up on Friday"
+}
+
 // The flows' commands and edits.
 var (
 	propCmd = func(text, tldr string) string {
@@ -57,6 +87,12 @@ var (
 		"## 2 [ ] Add the changelog line\ndone when: CHANGELOG.md has a line for Friday\n\n" +
 		"## 3 [!] Pick the version number\nreason: the person decides\nblocked by: you\nask: Which version should Friday's release be?\n" +
 		"options: v1.1.0, v2.0.0\nrecommend: v1.1.0\nwhy: nothing breaks for the team, so it is a minor release\ndone when: the person answered\nEOF"
+	sitePlan = func() string {
+		return "dunctl plan import - <<'EOF'\n" + siteTitle + "\n\n" +
+			"## 1 [ ] Check the greeting\ndone when: greet says hello to the team\n\n" +
+			"## 2 [ ] Write the site notes\ndone when: notes.md says what goes up on Friday\n\n" +
+			"## 3 [ ] Tell the team the site is ready\nneeds: 2\ndone when: the team is told\nEOF"
+	}
 	artPlan = "dunctl plan import - <<'EOF'\n" + planTitle + "\n\nartifact: " + artFile + " · render: git log --format='- %s' · on: plan change\n\n" +
 		"## 1 [ ] Tell Sam what goes out on Friday\ndone when: Sam has the page\nEOF"
 )
@@ -152,6 +188,40 @@ func deskFlows(req chatRequest) (reply, call, args string, ok bool) {
 	first := firstUser(req)
 	all := allLower(req)
 	switch {
+	// ---- the Asks view: the site notes' discussion (a file its owner wrote)
+	case strings.HasPrefix(first, "discuss one item with the person") && strings.Contains(first, "notes.md"):
+		if role == "user" && strings.Contains(low, "friday") && !strings.HasPrefix(low, "discuss one item") {
+			return say(notesAnswer)
+		}
+		return say(notesReady)
+
+	// ---- the Asks view: the owner of step 2, in ~/site
+	case strings.Contains(all, "you own the step handed to you") && strings.Contains(all, siteStep2):
+		switch {
+		case toolResults(req, "notes.md") == 0 && role == "user":
+			return writeCall(req, map[string]any{"path": "notes.md", "content": siteNotes})
+		case role == "tool" && !strings.Contains(all, "sleep 900"):
+			return bashCall(req, "sleep 900; echo links ok", 2) // slow: a background job, so it is seen working
+		}
+		return say(ownerWorking)
+
+	// ---- the Asks view: main, in greet
+	case strings.Contains(all, siteRequest):
+		switch {
+		case role == "user" && strings.TrimSpace(low) == siteRequest:
+			return bashCall(req, sitePlan(), 0)
+		case role == "tool" && strings.Contains(low, "imported"):
+			return writeCall(req, map[string]any{"path": "$DUN_PLAN", "section": "1", "content": "## 1 [x] Check the greeting\ndone when: greet says hello to the team\naccount: main.go prints hello, team."})
+		case role == "tool" && strings.Contains(low, "step 1 is [x] done") && !strings.Contains(all, "delegate: spawn"):
+			// A save that delegates a step spawns its owner (an import does not).
+			return writeCall(req, map[string]any{"path": "$DUN_PLAN", "section": "2", "content": siteStep2Delegated()})
+		}
+		return say(siteWorking)
+
+	// ---- the Asks view: a plain question, in site
+	case strings.Contains(all, doneRequest):
+		return say(doneAnswer)
+
 	// ---- sub-agents: the child's own turns, by its brief
 	case strings.HasPrefix(first, "work step 1 of your parent's plan") && strings.Contains(first, "check the readme and go.mod"):
 		switch {

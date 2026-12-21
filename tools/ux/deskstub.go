@@ -109,15 +109,24 @@ func deskReply(req chatRequest) (reply, call, args string, ok bool) {
 	if len(req.Tools) == 0 {
 		return "", "", "", false
 	}
+	// A session's MCP notice can land in the same turn as the person's
+	// first words (an ask started and sent at once): the turn is theirs.
+	if role, text := lastMessage(req); role == "user" && strings.HasPrefix(text, "[notification] MCP servers changed") && len(req.Messages) > 1 {
+		prev := chatRequest{Tools: req.Tools, Messages: req.Messages[:len(req.Messages)-1]}
+		if r, _ := lastMessage(prev); r == "user" {
+			req = prev
+		}
+	}
 	role, text := lastMessage(req)
 	low := strings.ToLower(text)
 	// The gateway asks a new session to name itself; a model does, with
 	// its tool, and says nothing else.
 	if strings.Contains(lastUser(req), "call dun_rename") {
 		if tool := toolEnding(req.Tools, "dun_rename"); tool != "" && role == "user" {
-			return "", tool, `{"title":"Friday release"}`, true
+			t, _ := json.Marshal(map[string]string{"title": titleOf(req)})
+			return "", tool, string(t), true
 		}
-		return "Friday release", "", "", true
+		return saidLast(req), "", "", true // a reply may not be empty: what it said before
 	}
 	// The other desk walks' flows (deskflows.go) first: their notices
 	// read like this walk's.
@@ -151,4 +160,42 @@ func deskReply(req chatRequest) (reply, call, args string, ok bool) {
 		}
 	}
 	return "", "", "", false
+}
+
+// titleOf is a session's name, as a model gives it: the person's first
+// words, three of them.
+func titleOf(req chatRequest) string {
+	for _, raw := range req.Messages {
+		var m struct {
+			Role    string `json:"role"`
+			Content any    `json:"content"`
+		}
+		_ = json.Unmarshal(raw, &m)
+		c, _ := m.Content.(string)
+		if m.Role != "user" || c == "" || strings.HasPrefix(c, "[") {
+			continue
+		}
+		w := strings.Fields(strings.TrimRight(c, "?.!"))
+		if len(w) > 3 {
+			w = w[:3]
+		}
+		return strings.Join(w, " ")
+	}
+	return "Friday release"
+}
+
+// saidLast is the session's last words to the person before now, else its
+// title: a session that named itself says nothing new.
+func saidLast(req chatRequest) string {
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		var m struct {
+			Role    string `json:"role"`
+			Content any    `json:"content"`
+		}
+		_ = json.Unmarshal(req.Messages[i], &m)
+		if c, _ := m.Content.(string); m.Role == "assistant" && strings.TrimSpace(c) != "" {
+			return c
+		}
+	}
+	return titleOf(req)
 }

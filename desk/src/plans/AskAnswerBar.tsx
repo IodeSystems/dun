@@ -34,7 +34,7 @@ export function requesterOf(a: PlanAsk): string {
   return d && !["you", "requester", "findable"].includes(d.toLowerCase()) ? d : "the requester";
 }
 
-export function AskAnswerBar({ a, pick, items, onSent, onDiscuss }: { a: PlanAsk; pick?: number; /** A review's: the items ticked (none given: all). */ items?: number[]; onSent?: (said: string) => void; onDiscuss?: () => void }) {
+export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack }: { a: PlanAsk; pick?: number; /** A review's: the items ticked (none given: all). */ items?: number[]; onSent?: (said: string) => void; onDiscuss?: () => void; /** Reject is named Send back (the Asks view: it goes back to the agent with the reason). */ sendBack?: boolean }) {
   const [choice, setChoice] = useState<string | undefined>();
   const [note, setNote] = useState("");
   const [who, setWho] = useState("");
@@ -83,7 +83,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss }: { a: PlanAsk
             Back
           </button>
           <button type="button" className="primary" onClick={() => void send({ reject: true, note })} disabled={busy}>
-            Reject
+            {sendBack ? "Send back" : "Reject"}
           </button>
         </div>
       </div>
@@ -136,7 +136,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss }: { a: PlanAsk
   const ready = typeof answerBody(a, v) !== "string";
   const reject = (
     <button type="button" onClick={() => setRejecting(true)} disabled={busy} title="Send it back to the owner; a reason is optional">
-      Reject
+      {sendBack ? "Send back" : "Reject"}
     </button>
   );
   return (
