@@ -1,0 +1,38 @@
+[
+  {
+    "args": [
+      "--no-suggest",
+      "--sandbox",
+      "none",
+      "--outbox=off"
+    ],
+    "id": "20261222-174949",
+    "members": [
+      "unix:1000"
+    ],
+    "origin": {
+      "kind": "acp",
+      "name": "dun-acp v0.26.0-rc.2-358-g6ee564a2-dirty"
+    },
+    "owner": "unix:1000",
+    "workspace": "@HOME@/site"
+  },
+  {
+    "args": [
+      "--no-suggest",
+      "--sandbox",
+      "none",
+      "--outbox=off"
+    ],
+    "id": "20261222-175000",
+    "members": [
+      "unix:1000"
+    ],
+    "origin": {
+      "kind": "acp",
+      "name": "dun-acp v0.26.0-rc.2-358-g6ee564a2-dirty"
+    },
+    "owner": "unix:1000",
+    "workspace": "@HOME@/site"
+  }
+]

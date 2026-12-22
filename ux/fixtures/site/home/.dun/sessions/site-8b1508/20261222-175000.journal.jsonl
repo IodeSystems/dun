@@ -1,0 +1,1 @@
+{"at":"2026-12-22T17:50:03.307886681Z","kind":"turn","title":"turn 1","tokens":50,"turn":{"n":1,"start":"2026-12-22T17:50:02.776778807Z","end":"2026-12-22T17:50:03.307886681Z","facts":{"cmds":[{"command":"dunctl plan import - \u003c\u003c'EOF'","exit":0,"ms":42}],"n_cmds":1,"rounds":3,"tool_calls":2,"prompt":3600,"completion":21,"wall_ms":529}}}

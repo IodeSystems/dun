@@ -5,8 +5,14 @@
 #                                     (the walk's setup.folders: more folders
 #                                     Sam has, each a repository, beside greet)
 #   inside.sh walk WALK.json WxH OUT  one walk at one size into OUT
-#   inside.sh up --play [WALK.json]   the same machine, the stub answering
-#                                     anything (bin/ux-desk play, trial)
+#   inside.sh up --play [--fixture DIR]… [--seed DIR]… [WALK.json]
+#                                     the same machine, the stub answering
+#                                     anything (bin/ux-desk play, trial);
+#                                     --fixture loads a fixture (its repos
+#                                     and its sessions, before the gateway
+#                                     starts), --seed only its repos (record)
+#   inside.sh record OUT FIXTURE…     each fixture's record.json walked, then
+#                                     its sessions exported into OUT/<name>
 #   inside.sh signin                  what setup.json says, done here with
 #                                     the token: the model set up, the
 #                                     walk's folders marked (play, trial)
@@ -40,8 +46,15 @@ wait_port() {
 }
 
 up() {
-  local play=""
-  if [ "${1:-}" = --play ]; then play=-play; shift; fi
+  local play="" fixtures=() seeds=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --play) play=-play; shift ;;
+      --fixture) fixtures+=("$2"); shift 2 ;;
+      --seed) seeds+=("$2"); shift 2 ;;
+      *) break ;;
+    esac
+  done
   # The project, as its owner has it: a repository with a history.
   local P="$HOME/greet"
   mkdir -p "$P"
@@ -75,6 +88,16 @@ up() {
     done
   fi
 
+  # The fixtures: their repositories, and their sessions as dund and the
+  # gateway keep them, in place before either starts (tools/ux fixture.go).
+  echo '[]' >"$W/fixture-posts.json"
+  if [ ${#seeds[@]} -gt 0 ]; then
+    /opt/uxdesk/ux load -repos-only -home "$HOME" -posts-out "$W/fixture-posts.json" "${seeds[@]}"  >&2 || die "could not seed the fixtures"
+  fi
+  if [ ${#fixtures[@]} -gt 0 ]; then
+    /opt/uxdesk/ux load -home "$HOME" -posts-out "$W/fixture-posts.json" "${fixtures[@]}"  >&2 || die "could not load the fixtures"
+  fi
+
   # dun-acp and the dun it manages, where the installer puts them: dun-acp
   # on PATH in ~/.local/bin, dun in dun-acp's own folder (never on PATH),
   # as `dun-acp agents install dun` leaves it.
@@ -84,6 +107,15 @@ up() {
   cp /opt/dun/dun-acp "$HOME/.local/bin/dun-acp"
   cp /opt/dun/dun "$HOME/.local/share/dun-acp/agents/dun/$v/dun"
   printf '{"current": "%s"}\n' "$v" >"$HOME/.local/share/dun-acp/agents/dun/managed.json"
+
+  # A machine with history has dund running already, as a returning
+  # person's does (its user service): the asks it keeps are on the desk
+  # from the first look, not once a session happens to start it.
+  if [ ${#fixtures[@]} -gt 0 ]; then
+    (cd "$HOME" && nohup "$HOME/.local/share/dun-acp/agents/dun/$v/dun" dund serve >"$W/dund.out" 2>&1 &)
+    for _ in $(seq 1 100); do [ -S "$HOME/.dun/dund.sock" ] && break; sleep 0.1; done # no event before the socket exists
+    [ -S "$HOME/.dun/dund.sock" ] || die "dund did not start: $(cat "$W/dund.out")"
+  fi
 
   /opt/uxdesk/ux llm $play --port-file "$W/llm.addr" --log "$W/llm.log" >"$W/llm.err" 2>&1 &
   for _ in $(seq 1 50); do [ -s "$W/llm.addr" ] && break; sleep 0.1; done
@@ -101,18 +133,20 @@ up() {
 
 # signin: setup.json's posts, and the walk's own, through the gateway's
 # routes with its token (a browser elsewhere signs in on its own).
+# (a project a fixture brings is marked already: 409 is no failure)
 signin() {
   node -e '
     const fs = require("fs");
     const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
     const w = process.argv[2] && fs.existsSync(process.argv[2]) ? JSON.parse(fs.readFileSync(process.argv[2], "utf8")) : {};
+    const fx = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
     const sub = (v) => JSON.parse(JSON.stringify(v).replace(/\$\{HOME\}/g, process.env.HOME));
     (async () => {
-      for (const p of [...(s.posts || []), ...((w.setup && w.setup.posts) || [])]) {
+      for (const p of [...(s.posts || []), ...((w.setup && w.setup.posts) || []), ...fx]) {
         const r = await fetch("http://127.0.0.1:7477" + p.path, { method: "POST", headers: { authorization: "Bearer " + s.token, "content-type": "application/json" }, body: JSON.stringify(sub(p.body)) });
-        if (!r.ok) { console.error(p.path + ": " + r.status + " " + (await r.text())); process.exit(1); }
+        if (!r.ok && !(r.status === 409 && p.path === "/projects/mark")) { console.error(p.path + ": " + r.status + " " + (await r.text())); process.exit(1); }
       }
-    })();' "$W/setup.json" "${1:-}"
+    })();' "$W/setup.json" "${1:-}" "$W/fixture-posts.json"
 }
 
 expose() {
@@ -121,6 +155,31 @@ expose() {
   for _ in $(seq 1 50); do [ -S "$d/gw.sock" ] && break; sleep 0.1; done # nothing to wait on before the socket exists
   [ -S "$d/gw.sock" ] || die "the forward did not start: $(cat "$W/forward.log")"
   dun-acp token >"$d/token.tmp" && chmod 644 "$d/token.tmp" && mv "$d/token.tmp" "$d/token"
+}
+
+# record OUT FIXTURE…: each fixture's record.json, walked through the
+# desk (the stub's fixture flows answer it), then its sessions (those in
+# its repositories' folders) exported with ux export, as one would export
+# a real home's.
+record() {
+  local out="$1"; shift
+  local fx name
+  for fx in "$@"; do
+    name="$(basename "$fx")"
+    walk "$fx/record.json" 1440x900 "$W/rec-$name" || { echo "inside.sh: the record walk of $name stopped" >&2; return 1; }
+  done
+  # Each walk ends on the session's last words, the page quiet after
+  # them (walk.mjs): its turn is over.
+  for fx in "$@"; do
+    name="$(basename "$fx")"
+    mkdir -p "$out/$name"
+    cp "$fx/fixture.json" "$out/$name/fixture.json"
+    local args=()
+    for d in $(node -e 'for (const r of JSON.parse(require("fs").readFileSync(process.argv[1])).repos || []) console.log(r.dir)' "$fx/fixture.json"); do
+      args+=(-workspace "$HOME/$d" -repo "$HOME/$d")
+    done
+    /opt/uxdesk/ux export -home "$HOME" -out "$out/$name" -rewrite "sam@laptop=sam@example.invalid" "${args[@]}" || return 1
+  done
 }
 
 walk() {
@@ -145,6 +204,7 @@ case "${1:-}" in
   up) shift; up "$@" ;;
   walk) shift; walk "$@" ;;
   signin) shift; signin "$@" ;;
+  record) shift; record "$@" ;;
   expose) shift; expose "$@" ;;
   *) die "usage: inside.sh up [--play] [WALK.json] | walk WALK.json WxH OUT | signin [WALK.json] | expose DIR" ;;
 esac

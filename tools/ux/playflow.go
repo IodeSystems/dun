@@ -233,6 +233,15 @@ func playCall(req chatRequest) (reply, call, args string) {
 		return "A short answer.", "", ""
 	}
 	req = dropMCPNotice(req)
+	// The naming notice can land right after a tool's result, in the same
+	// turn: with no tool to name the session by, the work goes on as a
+	// model's would, from the result.
+	if role, text := lastMessage(req); role == "user" && strings.Contains(text, "call dun_rename") && toolEnding(req.Tools, "dun_rename") == "" && len(req.Messages) > 1 {
+		prev := chatRequest{Model: req.Model, Stream: req.Stream, Tools: req.Tools, Messages: req.Messages[:len(req.Messages)-1]}
+		if r, _ := lastMessage(prev); r == "tool" {
+			req = prev
+		}
+	}
 	if r, c, a, ok := renameReply(req); ok {
 		return r, c, a
 	}

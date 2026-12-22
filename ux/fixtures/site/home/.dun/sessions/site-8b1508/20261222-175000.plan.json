@@ -1,0 +1,45 @@
+{
+ "graph": {
+  "goal": "The site, ready for the launch",
+  "nodes": [
+   {
+    "id": "1",
+    "title": "Check every link on the pages",
+    "status": "done",
+    "done_when": "no link on index.html or about.html is broken",
+    "account": "every link on index.html and about.html answers; none is broken.",
+    "closed_at": "2026-12-22T17:50:02.844340013Z",
+    "meta": {
+     "rev": "4"
+    }
+   },
+   {
+    "id": "2",
+    "title": "Add the launch banner to index.html",
+    "status": "doing",
+    "needs": [
+     "1"
+    ],
+    "owner": "parent",
+    "done_when": "index.html shows the banner",
+    "meta": {
+     "files": "index.html",
+     "rev": "5"
+    }
+   },
+   {
+    "id": "3",
+    "title": "Tell the team the site is live",
+    "status": "todo",
+    "needs": [
+     "2"
+    ],
+    "done_when": "the team is told",
+    "meta": {
+     "rev": "1"
+    }
+   }
+  ],
+  "seq": 3
+ }
+}

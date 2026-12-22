@@ -12,7 +12,12 @@
 #   bin/ux-desk play [FIXTURE…]  the same sealed machine, to use by hand: prints
 #                                a sign-in link for your browser (the gateway
 #                                reached on the host's 127.0.0.1 only), the stub
-#                                answering anything; Ctrl-C ends it
+#                                answering anything; Ctrl-C ends it. Each
+#                                FIXTURE (ux/fixtures/<name>) is loaded first:
+#                                its repositories and its sessions
+#   bin/ux-desk record [FIXTURE…] make the fixtures' sessions anew, through the
+#                                desk (each one's record.json), and export
+#                                them into ux/fixtures/<name>/ (all: none named)
 #
 # Output: one run directory per size, tmp/ux-run-desk-<walk>-<stamp>-<W>x<H>/
 # (UX_DESK_OUT=<dir> puts them under <dir> in place of tmp/)
@@ -63,6 +68,7 @@ cd "$(dirname "$0")/.."
 MODE=walk
 case "${1:-}" in
   play) MODE=play; shift ;;
+  record) MODE=record; shift ;;
 esac
 FIXTURES=()
 
@@ -91,8 +97,14 @@ done
 die() { echo "bin/ux-desk: $*" >&2; exit 1; }
 command -v jq >/dev/null || die "jq is not on PATH"
 command -v docker >/dev/null || die "docker is not on PATH"
-if [ "$MODE" = play ]; then
-  [ ${#FIXTURES[@]} -eq 0 ] || die "fixtures are not loaded yet"
+if [ "$MODE" = record ] && [ ${#FIXTURES[@]} -eq 0 ]; then
+  for d in ux/fixtures/*/; do FIXTURES+=("$(basename "$d")"); done
+fi
+for f in "${FIXTURES[@]}"; do
+  [ -f "ux/fixtures/$f/fixture.json" ] || die "no fixture $f (ux/fixtures/$f/fixture.json)"
+  [ "$MODE" != record ] || [ -f "ux/fixtures/$f/record.json" ] || die "fixture $f has no record.json"
+done
+if [ "$MODE" != walk ]; then
   WALK=play # the machine's setup: ux/walks/play.json (its folders, marked as projects)
 fi
 WALKFILE="ux/walks/$WALK.json"
@@ -130,6 +142,8 @@ go build -trimpath -tags release -ldflags "-X main.version=$VERSION" -o "$PROD/d
 go build -trimpath -tags release -ldflags "-X main.version=$VERSION" -o "$PROD/dun-acp" ./cmd/dun-acp || die "could not build dun-acp"
 go build -trimpath -o "$HARNESS/ux" ./tools/ux || die "could not build tools/ux"
 cp tools/uxdesk/walk.mjs tools/uxdesk/inside.sh "$WALKFILE" "$HARNESS/"
+mkdir -p "$HARNESS/fixtures"
+for f in "${FIXTURES[@]}"; do cp -r "ux/fixtures/$f" "$HARNESS/fixtures/"; done
 chmod +x "$HARNESS/inside.sh"
 
 # ---- the image, by the hash of its Dockerfile: built once, reused after
@@ -139,8 +153,9 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   docker build -q -t "$IMAGE" tools/uxdesk >"$SCRATCH/image.log" 2>&1 || die "could not build the image: $(tail -20 "$SCRATCH/image.log")"
 fi
 
-# ---- play: one machine, kept up for a person's browser until Ctrl-C
-if [ "$MODE" = play ]; then
+# start_machine [inside.sh up's options…]: the container for play,
+# record and trial, up and signed in; its id in $cid.
+start_machine() {
   SOCK="$SCRATCH/sock" # shared with the container: the gateway's socket, its token
   mkdir -p "$SOCK" && chmod 777 "$SOCK" # the container's user is another uid on the host (rootless)
   cid="$(docker run -d --init --network none --memory "$MEMORY" --memory-swap "$MEMORY" --pids-limit 4096 \
@@ -148,8 +163,34 @@ if [ "$MODE" = play ]; then
     -v "$PROD:/opt/dun:ro" -v "$HARNESS:/opt/uxdesk:ro" -v "$SOCK:/tmp/sock" "$IMAGE" sleep infinity)" || die "could not start the container"
   CIDS="$CIDS $cid"
   echo "bin/ux-desk: starting the machine (container ${cid:0:12})" >&2
-  docker exec "$cid" /opt/uxdesk/inside.sh up --play "/opt/uxdesk/$WALK.json" || die "the machine did not come up"
+  docker exec "$cid" /opt/uxdesk/inside.sh up --play "$@" "/opt/uxdesk/$WALK.json" || die "the machine did not come up"
   docker exec "$cid" /opt/uxdesk/inside.sh signin "/opt/uxdesk/$WALK.json" || die "could not set the model up"
+}
+
+# ---- record: the fixtures' sessions made anew, exported into ux/fixtures
+if [ "$MODE" = record ]; then
+  args=()
+  for f in "${FIXTURES[@]}"; do args+=(--seed "/opt/uxdesk/fixtures/$f"); done
+  start_machine "${args[@]}"
+  paths=()
+  for f in "${FIXTURES[@]}"; do paths+=("/opt/uxdesk/fixtures/$f"); done
+  docker exec "$cid" /opt/uxdesk/inside.sh record /tmp/w/fixtures "${paths[@]}" || {
+    mkdir -p tmp; docker cp -q "$cid:/tmp/w/." "tmp/ux-record-failed/" 2>/dev/null || true
+    die "recording failed (the machine's files: tmp/ux-record-failed/)"; }
+  for f in "${FIXTURES[@]}"; do
+    rm -rf "ux/fixtures/$f/home"
+    docker cp -q "$cid:/tmp/w/fixtures/$f/home" "ux/fixtures/$f/home" || die "could not copy $f out"
+    docker cp -q "$cid:/tmp/w/fixtures/$f/fixture.json" "ux/fixtures/$f/fixture.json" || die "could not copy $f out"
+    echo "bin/ux-desk: recorded ux/fixtures/$f" >&2
+  done
+  exit 0
+fi
+
+# ---- play: one machine, kept up for a person's browser until Ctrl-C
+if [ "$MODE" = play ]; then
+  args=()
+  for f in "${FIXTURES[@]}"; do args+=(--fixture "/opt/uxdesk/fixtures/$f"); done
+  start_machine "${args[@]}"
   docker exec "$cid" /opt/uxdesk/inside.sh expose /tmp/sock || die "could not expose the gateway"
   cat >&2 <<EOF
 
