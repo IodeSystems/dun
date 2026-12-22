@@ -19,8 +19,16 @@
 //   done "<words>"    the driver's word that it is finished (ends the trial)
 // and, the harness's own, never a step: "text" (the screen's text, for a
 // check), "quit".
+//
+//   node --experimental-websocket browse.mjs render --jobs JOBS.json --out DIR --base URL --setup SETUP.json --chrome C
+//
+// render (bin/ux-desk render, for bin/graph-view --render): each job is a
+// graph node's state at one size, {out, hash, size, replay}: the desk opened
+// at /<hash> (#ux=<selection>: desk/src/uxstate.ts puts it in the state),
+// then the job's replay commands, if any (the fallback, as a trial does
+// them), then its picture at DIR/<out>. DIR/results.jsonl: {out, ok, why}.
 import { createServer, connect } from "node:net";
-import { writeFileSync, appendFileSync, mkdirSync, rmSync } from "node:fs";
+import { writeFileSync, appendFileSync, mkdirSync, rmSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { openBrowser } from "./browser.mjs";
 
@@ -45,6 +53,8 @@ if (mode === "send") {
   c.end(JSON.stringify({ cmd: words[0] || "", arg: words.slice(1).join(" ") }));
 } else if (mode === "serve") {
   await serve();
+} else if (mode === "render") {
+  await render();
 } else {
   console.error("browse.mjs serve … | send --sock S <command> [argument]");
   process.exit(2);
@@ -86,7 +96,6 @@ async function serve() {
   let n = 0;
   const log = path.join(opt.out, "commands.jsonl");
   writeFileSync(log, "");
-  const screenText = async () => b.describe(await b.axVisible()).lines.join("\n");
   const picture = async (stem) => {
     await b.quiet();
     const { data } = await b.cdp("Page.captureScreenshot", { format: "png" });
@@ -94,6 +103,52 @@ async function serve() {
     return stem + ".png";
   };
 
+  const { run, screenText } = runner(b);
+
+  let busy = Promise.resolve();
+  const server = createServer({ allowHalfOpen: true }, (c) => {
+    let buf = "";
+    c.on("data", (d) => (buf += d));
+    c.on("end", () => {
+      busy = busy.then(async () => {
+        let req;
+        try {
+          req = JSON.parse(buf);
+        } catch {
+          c.end(JSON.stringify({ ok: false, out: "bad request" }));
+          return;
+        }
+        if (req.cmd === "text") return c.end(JSON.stringify({ ok: true, out: await screenText() }));
+        if (req.cmd === "quit") {
+          c.end(JSON.stringify({ ok: true, out: "bye" }), () => process.exit(0));
+          return;
+        }
+        n++;
+        let r;
+        const t0 = Date.now();
+        try {
+          r = await run(req);
+        } catch (e) {
+          r = { ok: false, out: "the browser: " + (e.message || e) };
+        }
+        const stem = `${String(n).padStart(2, "0")}-${(req.cmd || "x").replace(/[^a-z]/g, "")}`;
+        let png = "";
+        try {
+          png = await picture(stem);
+        } catch {}
+        if (req.cmd === "look") writeFileSync(path.join(opt.out, stem + ".txt"), r.out + "\n");
+        appendFileSync(log, JSON.stringify({ n, cmd: req.cmd, arg: req.arg || "", ok: r.ok, out: r.out, png, ms: Date.now() - t0, done: !!r.done }) + "\n");
+        c.end(JSON.stringify({ ok: r.ok, out: r.out + (png ? `\n(picture: ${png})` : "") }));
+      });
+    });
+  });
+  rmSync(opt.sock, { force: true });
+  server.listen(opt.sock, () => console.error("browse.mjs: ready on " + opt.sock));
+}
+
+// runner(b): the trial's commands on browser b (look, click, type, key, back, scroll, done).
+function runner(b) {
+  const screenText = async () => b.describe(await b.axVisible()).lines.join("\n");
   // onScreen: the nodes a person can see now (the viewport, nothing drawn over them).
   const pick = async (text, nth = 1) => {
     const want = text.toLowerCase().trim();
@@ -158,43 +213,116 @@ async function serve() {
     return { ok: false, out: `no command "${cmd}": look, click "<text>", type "<text>", key <Key>, back, scroll down|up, done "<words>"` };
   };
 
-  let busy = Promise.resolve();
-  const server = createServer({ allowHalfOpen: true }, (c) => {
-    let buf = "";
-    c.on("data", (d) => (buf += d));
-    c.on("end", () => {
-      busy = busy.then(async () => {
-        let req;
-        try {
-          req = JSON.parse(buf);
-        } catch {
-          c.end(JSON.stringify({ ok: false, out: "bad request" }));
-          return;
+  return { run, screenText };
+}
+
+async function render() {
+  const opt = {};
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    const v = () => rest[++i];
+    if (a === "--jobs") opt.jobs = v();
+    else if (a === "--out") opt.out = v();
+    else if (a === "--base") opt.base = v();
+    else if (a === "--setup") opt.setup = v();
+    else if (a === "--chrome") opt.chrome = v();
+    else throw new Error("browse.mjs render: unknown argument " + a);
+  }
+  const jobs = JSON.parse(readFileSync(opt.jobs, "utf8"));
+  const results = path.join(opt.out, "results.jsonl");
+  const browsers = new Map(); // a browser a size: the phone's emulation is set when it opens
+  let port = 9300;
+  const browserFor = async (size) => {
+    if (!browsers.has(size)) {
+      const b = await openBrowser({ size, out: opt.out, base: opt.base, setup: opt.setup, chrome: opt.chrome, cdp: port, profile: path.join(opt.out, ".prof-" + port) });
+      port++;
+      await b.setup();
+      // a first visit's own business (the tips, what the desk opens by
+      // itself) happens here, not over the first state: the desk once, then quiet
+      const warm = new Promise((r) => b.bus.once("Page.loadEventFired", r));
+      await b.cdp("Page.navigate", { url: new URL("/", opt.base).href });
+      await warm;
+      await b.quiet();
+      await b.act({ click: { name: "Skip", role: "button" }, optional: true });
+      await b.quiet();
+      await b.act({ click: { name: "Skip", role: "button" }, optional: true });
+      browsers.set(size, b);
+    }
+    return browsers.get(size);
+  };
+  const LOAD_MS = 45000;
+  const record = (out, ok, why) => {
+    appendFileSync(results, JSON.stringify({ out, ok, why }) + "\n");
+    console.error(`browse.mjs render: ${ok ? "ok  " : "FAIL"} ${out}${why ? ": " + why : ""}`);
+  };
+  for (const job of jobs) {
+    // the pictures this job takes: each "shot <out>" along its replay, and its out
+    const outs = (job.replay || []).filter((l) => l.startsWith("shot ")).map((l) => l.slice(5).trim());
+    if (job.out) outs.push(job.out);
+    const taken = new Set();
+    try {
+      const b = await browserFor(job.size);
+      const shot = async (out) => {
+        await b.quiet();
+        const { data } = await b.cdp("Page.captureScreenshot", { format: "png" });
+        mkdirSync(path.dirname(path.join(opt.out, out)), { recursive: true });
+        writeFileSync(path.join(opt.out, out), Buffer.from(data, "base64"));
+        rmSync(path.join(opt.out, out.replace(/\.png$/, ".not-reached.png")), { force: true });
+        taken.add(out);
+        record(out, true, "");
+      };
+      await b.cdp("Page.navigate", { url: "about:blank" });
+      const loaded = new Promise((r) => b.bus.once("Page.loadEventFired", r));
+      await b.cdp("Page.navigate", { url: new URL("/" + job.hash, opt.base).href });
+      await loaded;
+      // the state's word: "ready", or "error: <why>" (uxstate.ts)
+      const word = await b.evaluate(`Promise.race([
+        new Promise((r) => { const t = () => (window.__uxState ? window.__uxState.then(r) : setTimeout(t, 50)); t(); }),
+        new Promise((r) => setTimeout(() => r("error: the desk did not say (is it the sandbox's build, VITE_UX_STATE=1?)"), ${LOAD_MS})),
+      ])`);
+      if (word !== "ready") throw new Error("the selection: " + String(word).replace(/^error: /, ""));
+      await b.act({ click: { name: "Skip", role: "button" }, optional: true }); // the first visit's tips
+      const { run, screenText } = runner(b);
+      for (const line of job.replay || []) {
+        const m = /^(\w+)\s*(.*)$/s.exec(line.trim());
+        if (m[1] === "shot") {
+          await shot(m[2]);
+          continue;
         }
-        if (req.cmd === "text") return c.end(JSON.stringify({ ok: true, out: await screenText() }));
-        if (req.cmd === "quit") {
-          c.end(JSON.stringify({ ok: true, out: "bye" }), () => process.exit(0));
-          return;
+        if (m[1] === "until") {
+          // the replay's wait: the text on screen (a reply, a state the data reaches)
+          const until = Date.now() + 90000;
+          while (!(await screenText()).includes(m[2])) {
+            if (Date.now() > until) throw new Error(`replay \`${line}\`: not on screen in 90 s`);
+            await new Promise((r) => setTimeout(r, 500));
+          }
+          continue;
         }
-        n++;
-        let r;
-        const t0 = Date.now();
-        try {
-          r = await run(req);
-        } catch (e) {
-          r = { ok: false, out: "the browser: " + (e.message || e) };
+        // a click waits for its control (a window still opening), up to 20 s
+        let r = await run({ cmd: m[1], arg: m[2] });
+        for (const until = Date.now() + 20000; !r.ok && m[1] === "click" && Date.now() < until; ) {
+          await new Promise((res) => setTimeout(res, 500));
+          await b.act({ click: { name: "Skip", role: "button" }, optional: true }); // the tips, come up late
+          r = await run({ cmd: m[1], arg: m[2] });
         }
-        const stem = `${String(n).padStart(2, "0")}-${(req.cmd || "x").replace(/[^a-z]/g, "")}`;
-        let png = "";
-        try {
-          png = await picture(stem);
-        } catch {}
-        if (req.cmd === "look") writeFileSync(path.join(opt.out, stem + ".txt"), r.out + "\n");
-        appendFileSync(log, JSON.stringify({ n, cmd: req.cmd, arg: req.arg || "", ok: r.ok, out: r.out, png, ms: Date.now() - t0, done: !!r.done }) + "\n");
-        c.end(JSON.stringify({ ok: r.ok, out: r.out + (png ? `\n(picture: ${png})` : "") }));
-      });
-    });
-  });
-  rmSync(opt.sock, { force: true });
-  server.listen(opt.sock, () => console.error("browse.mjs: ready on " + opt.sock));
+        if (!r.ok) throw new Error(`replay \`${line}\`: ${r.out}`);
+      }
+      if (job.out) await shot(job.out);
+    } catch (e) {
+      // the screen where it stopped, beside where the picture would be: why it was not reached
+      const left = outs.filter((o) => !taken.has(o));
+      try {
+        const b = await browserFor(job.size);
+        const { data } = await b.cdp("Page.captureScreenshot", { format: "png" });
+        if (left.length) {
+          mkdirSync(path.dirname(path.join(opt.out, left[0])), { recursive: true });
+          writeFileSync(path.join(opt.out, left[0].replace(/\.png$/, ".not-reached.png")), Buffer.from(data, "base64"));
+        }
+      } catch {
+        /* no browser: the reason is all there is */
+      }
+      for (const out of left) record(out, false, e.message || String(e));
+    }
+  }
+  process.exit(0);
 }

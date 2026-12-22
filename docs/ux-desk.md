@@ -223,6 +223,18 @@ exported with `ux export` into `ux/fixtures/<name>/`. The synthetic ones:
   pending proposal (the post for #team).
 - `site`: ~/site, a small web page; one done ask (a launch checklist,
   written at once) and one working (a plan for the launch, step 1 of 3).
+- `many`: ~/notes, team notes, with twelve asks, each one question the
+  play stub answered: a context with many asks (the graphs' `many` variant).
+- `long`: a folder with a long name, an ask asked in a long sentence, and a
+  pending proposal for a line in a file with a long name (`long-names`).
+- `empty` (hand-written, no `record.json`, no sessions): ~/drafts, marked,
+  nothing asked yet.
+
+`many` and `long` are recorded in play mode: the play stub
+(tools/ux/playflow.go) answers whatever is typed, and proposes a line when
+asked to add one to a file. A record walk that starts several sessions
+picks the folder inside the picker (`"in": "Browse folders"`): the earlier
+sessions' tabs carry the same name.
 
 **Exporting a real session** is the same tool on a real home, and Carl's
 call to make; the transcripts are whole (prompts, tool output, files
@@ -283,6 +295,26 @@ The four goals: `new-ask` (site: a question in a new ask, and its reply),
 discussion), `finished-ask` (site: what the done ask did, and its
 checklist on screen), `approve-proposal` (perf: the post for #team
 approved, and written).
+
+## Render: a graph node's state, straight from a fixture (Carl 2026-12-22)
+
+`bin/ux-desk render FIXTURE JOBS.json OUT` boots the machine on one fixture
+with the sandbox's own desk, a build with `VITE_UX_STATE=1` that applies a
+screen state from its address (`/#ux=<json>`, desk/src/uxstate.ts), served
+with `dun-acp serve --desk` (inside.sh's `UX_DESK_DIR`). Each job is a page
+at one size: the address, then its replay (the trial's click, type and key,
+`until <text>` to wait for what the data reaches, `shot <out>` for a picture
+along the way), then its picture at OUT/<out>; OUT/results.jsonl says for
+each picture whether it was reached and, if not, why (the desk's own word:
+`no context "x" (there are: …)`, or the replay step that failed). A picture not reached leaves `<out>.not-reached.png`, the screen
+where it stopped. Each browser opens the desk once and lets it settle (the
+first visit's tips) before its first state.
+`bin/ux-desk render-build DIR` builds the machine's files once (dun, dun-acp,
+tools/ux, both desks) and `UX_PREBUILT=DIR` lets each render use them.
+`bin/graph-view --render` (docs/graphs/README.md) is what runs them, a
+machine a fixture. The release desk never has the hook: main.tsx imports
+uxstate.ts only behind the flag, and render-build fails if the embedded
+build (desk/dist) holds it.
 
 ## Not hermetic, or not closed
 

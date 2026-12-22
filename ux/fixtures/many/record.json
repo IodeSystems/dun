@@ -1,0 +1,833 @@
+{
+  "name": "record-many",
+  "kind": "record",
+  "about": "bin/ux-desk record: twelve asks in ~/notes, each one message the play stub answers (tools/ux/playflow.go): a context with many asks.",
+  "steps": [
+    {
+      "id": "desk-1",
+      "actions": [
+        {
+          "open": "/"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "New session"
+          },
+          "timeout_ms": 30000
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true
+        }
+      ]
+    },
+    {
+      "id": "new-2",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-3",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "What changed in the notes this week?"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-4",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-5",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Which notes mention the budget?"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-6",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-7",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "List the open questions in plans.md"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-8",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-9",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Who wrote the meeting notes on Monday?"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-10",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-11",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Summarize the retro notes"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-12",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-13",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "What is left on the todo list?"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-14",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-15",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Find the note about the offsite"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-16",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-17",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Which links in links.md are old?"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-18",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-19",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "What did we decide about hiring?"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-20",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-21",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Collect the action items from all notes"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-22",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-23",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Is there a note on the release date?"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-24",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "notes",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-25",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "What are the three oldest notes?"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    }
+  ]
+}

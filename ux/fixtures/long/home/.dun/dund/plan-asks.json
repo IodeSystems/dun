@@ -1,0 +1,33 @@
+{
+  "asks": [
+    {
+      "artifacts": [
+        {
+          "name": "onboarding-findings-from-the-autumn-customer-interview-round.md",
+          "text": "ship it"
+        }
+      ],
+      "at": "2026-12-22T19:50:39Z",
+      "brief": {
+        "risks": "none: the line is appended, nothing else in onboarding-findings-from-the-autumn-customer-interview-round.md changes",
+        "tldr": "Add one line to onboarding-findings-from-the-autumn-customer-interview-round.md: ship it",
+        "why": "you asked for it; nothing is written until you approve"
+      },
+      "goal": "add a line 'ship it' to onboarding-findings-from-the-autumn-customer-interview-round.md",
+      "id": "pa1",
+      "kind": "approve",
+      "node": true,
+      "owner": "unix:1000",
+      "question": "a line for onboarding-findings-from-the-autumn-customer-interview-round.md you asked for",
+      "roots": [
+        "@HOME@/quarterly-roadmap-and-planning-notes-for-the-platform-team"
+      ],
+      "session": "20261222-195037",
+      "step": "1",
+      "step_title": "Proposal: a line for onboarding-findings-from-the-autumn-customer-inter…",
+      "use": "a line for onboarding-findings-from-the-autumn-customer-interview-round.md you asked for",
+      "why": "you asked for it; nothing is written until you approve"
+    }
+  ],
+  "next": 1
+}

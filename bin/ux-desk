@@ -24,6 +24,14 @@
 #                                after. --script runs the goal's own commands
 #                                for the view (the harness's test). The run:
 #                                $UX_TRIAL_OUT (/mnt/ssd/games/.cache/dun-ux)
+#   bin/ux-desk render FIXTURE JOBS.json OUT
+#                                the same machine on FIXTURE, the desk the
+#                                sandbox's build (VITE_UX_STATE=1: it takes a
+#                                screen state from its address), each job a
+#                                graph node's state at one size, drawn into
+#                                OUT (bin/graph-view --render runs it; with
+#                                UX_PREBUILT=DIR, the builds of render-build)
+#   bin/ux-desk render-build DIR the builds render uses, into DIR, once
 #   bin/ux-desk record [FIXTURE…] make the fixtures' sessions anew, through the
 #                                desk (each one's record.json), and export
 #                                them into ux/fixtures/<name>/ (all: none named)
@@ -79,6 +87,8 @@ case "${1:-}" in
   play) MODE=play; shift ;;
   record) MODE=record; shift ;;
   trial) MODE=trial; shift ;;
+  render) MODE=render; shift ;;
+  render-build) MODE=render-build; shift ;;
 esac
 FIXTURES=()
 GOAL=""
@@ -107,6 +117,9 @@ while [ $# -gt 0 ]; do
     -*) echo "bin/ux-desk: unknown option $arg" >&2; exit 2 ;;
     *) if [ "$MODE" = walk ]; then WALK="$arg"
        elif [ "$MODE" = trial ] && [ -z "$GOAL" ]; then GOAL="$arg"
+       elif [ "$MODE" = render-build ]; then PREBUILD="$arg"
+       elif [ "$MODE" = render ] && [ ${#FIXTURES[@]} -eq 1 ] && [ -z "${JOBS:-}" ]; then JOBS="$arg"
+       elif [ "$MODE" = render ] && [ -n "${JOBS:-}" ]; then ROUT="$arg"
        else FIXTURES+=("$arg"); fi ;;
   esac
 done
@@ -119,6 +132,10 @@ if [ "$MODE" = trial ]; then
   [ ${#FIXTURES[@]} -eq 1 ] || die "a trial loads one fixture: bin/ux-desk trial GOAL.md FIXTURE"
   case "$VIEW" in asks|old) ;; *) die "--view asks or old" ;; esac
 fi
+if [ "$MODE" = render ]; then
+  [ ${#FIXTURES[@]} -eq 1 ] && [ -f "${JOBS:-}" ] && [ -n "${ROUT:-}" ] || die "bin/ux-desk render FIXTURE JOBS.json OUT"
+fi
+[ "$MODE" != render-build ] || [ -n "${PREBUILD:-}" ] || die "bin/ux-desk render-build DIR"
 if [ "$MODE" = record ] && [ ${#FIXTURES[@]} -eq 0 ]; then
   for d in ux/fixtures/*/; do FIXTURES+=("$(basename "$d")"); done
 fi
@@ -142,7 +159,10 @@ fi
 MEMORY="${UX_DESK_MEMORY:-6g}"
 
 SCRATCH="$(mktemp -d /tmp/dun-uxdesk-XXXXXX)"
-PROD="$SCRATCH/prod"       # mounted at /opt/dun: what the person installs
+BUILT="$SCRATCH"
+[ "$MODE" != render-build ] || BUILT="$PREBUILD"
+[ "$MODE" != render ] || [ -z "${UX_PREBUILT:-}" ] || BUILT="$UX_PREBUILT"
+PROD="$BUILT/prod"       # mounted at /opt/dun: what the person installs
 HARNESS="$SCRATCH/harness" # mounted at /opt/uxdesk: the stub, the driver, the walk
 mkdir -p "$PROD" "$HARNESS"
 
@@ -155,14 +175,26 @@ trap cleanup EXIT
 
 # ---- build, from this checkout
 VERSION="$(git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)"
-echo "bin/ux-desk: building the desk, dun and dun-acp $VERSION" >&2
-(cd desk && pnpm install --frozen-lockfile >"$SCRATCH/pnpm.log" 2>&1 && pnpm run build >>"$SCRATCH/pnpm.log" 2>&1) \
-  || die "could not build the desk: $(tail -20 "$SCRATCH/pnpm.log")"
-rm -rf internal/acpgw/deskdist && cp -r desk/dist internal/acpgw/deskdist # as make desk does
 export CGO_ENABLED=0
-go build -trimpath -tags release -ldflags "-X main.version=$VERSION" -o "$PROD/dun" ./cmd/dun || die "could not build dun"
-go build -trimpath -tags release -ldflags "-X main.version=$VERSION" -o "$PROD/dun-acp" ./cmd/dun-acp || die "could not build dun-acp"
-go build -trimpath -o "$HARNESS/ux" ./tools/ux || die "could not build tools/ux"
+if [ "$BUILT" = "$SCRATCH" ] || [ "$MODE" = render-build ]; then
+  echo "bin/ux-desk: building the desk, dun and dun-acp $VERSION" >&2
+  (cd desk && pnpm install --frozen-lockfile >"$SCRATCH/pnpm.log" 2>&1 && pnpm run build >>"$SCRATCH/pnpm.log" 2>&1) \
+    || die "could not build the desk: $(tail -20 "$SCRATCH/pnpm.log")"
+  rm -rf internal/acpgw/deskdist && cp -r desk/dist internal/acpgw/deskdist # as make desk does
+  go build -trimpath -tags release -ldflags "-X main.version=$VERSION" -o "$PROD/dun" ./cmd/dun || die "could not build dun"
+  go build -trimpath -tags release -ldflags "-X main.version=$VERSION" -o "$PROD/dun-acp" ./cmd/dun-acp || die "could not build dun-acp"
+  go build -trimpath -o "$PROD/ux" ./tools/ux || die "could not build tools/ux"
+  if [ "$MODE" = render ] || [ "$MODE" = render-build ]; then
+    # The sandbox's own desk: the same source with VITE_UX_STATE=1, which
+    # takes a screen state from its address (desk/src/uxstate.ts). Served
+    # with dun-acp serve --desk; never the one built in, never a release's.
+    (cd desk && VITE_UX_STATE=1 npx vite build --outDir "$PROD/desk-ux" --emptyOutDir >>"$SCRATCH/pnpm.log" 2>&1) \
+      || die "could not build the sandbox's desk: $(tail -20 "$SCRATCH/pnpm.log")"
+    ! grep -rqF "__uxState" desk/dist || die "the desk's own build has the sandbox's state hook in it"
+  fi
+fi
+[ "$MODE" != render-build ] || { echo "bin/ux-desk: built into $PREBUILD" >&2; exit 0; }
+cp "$PROD/ux" "$HARNESS/ux"
 cp tools/uxdesk/walk.mjs tools/uxdesk/browser.mjs tools/uxdesk/browse.mjs tools/uxdesk/inside.sh "$WALKFILE" "$HARNESS/"
 mkdir -p "$HARNESS/fixtures"
 for f in "${FIXTURES[@]}"; do cp -r "ux/fixtures/$f" "$HARNESS/fixtures/"; done
@@ -185,7 +217,7 @@ start_machine() {
     -v "$PROD:/opt/dun:ro" -v "$HARNESS:/opt/uxdesk:ro" -v "$SOCK:/tmp/sock" "$IMAGE" sleep infinity)" || die "could not start the container"
   CIDS="$CIDS $cid"
   echo "bin/ux-desk: starting the machine (container ${cid:0:12})" >&2
-  docker exec "$cid" /opt/uxdesk/inside.sh up --play "$@" "/opt/uxdesk/$WALK.json" || die "the machine did not come up"
+  docker exec ${UPENV:+-e "$UPENV"} "$cid" /opt/uxdesk/inside.sh up --play "$@" "/opt/uxdesk/$WALK.json" || die "the machine did not come up"
   docker exec "$cid" /opt/uxdesk/inside.sh signin "/opt/uxdesk/$WALK.json" || die "could not set the model up"
 }
 
@@ -207,6 +239,21 @@ if [ "$MODE" = record ]; then
     docker cp -q "$cid:/tmp/w/fixtures/$f/fixture.json" "ux/fixtures/$f/fixture.json" || die "could not copy $f out"
     echo "bin/ux-desk: recorded ux/fixtures/$f" >&2
   done
+  exit 0
+fi
+
+# ---- render: graph nodes' states on one fixture, each straight from the address
+if [ "$MODE" = render ]; then
+  F="${FIXTURES[0]}"
+  cp "$JOBS" "$HARNESS/jobs.json"
+  UPENV="UX_DESK_DIR=/opt/dun/desk-ux"
+  start_machine --fixture "/opt/uxdesk/fixtures/$F"
+  docker exec "$cid" bash -c "node --experimental-websocket --no-warnings /opt/uxdesk/browse.mjs render --jobs /opt/uxdesk/jobs.json \
+    --out /tmp/w/render --base http://127.0.0.1:7477 --setup /tmp/w/setup.json --chrome /usr/bin/chromium" || die "the render driver stopped"
+  mkdir -p "$ROUT"
+  docker cp -q "$cid:/tmp/w/render/." "$ROUT/" || die "could not copy the renders out"
+  rm -rf "$ROUT"/.prof-*
+  echo "bin/ux-desk: rendered $(grep -c '"ok":true' "$ROUT/results.jsonl" || true) of $(wc -l <"$ROUT/results.jsonl") into $ROUT" >&2
   exit 0
 fi
 

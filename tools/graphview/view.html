@@ -42,6 +42,16 @@
   .st { font-size:11px; padding:0 6px; border-radius:4px; }
   .st.added { background:#dff5e3; } .st.removed { background:#fbe3e1; } .st.changed { background:#fff1cc; }
   .touch { background:#fff; border:1px solid var(--line); border-radius:6px; padding:8px 12px; margin:8px 0 14px; max-width:80ch; }
+  aside .grid { display:grid; grid-template-columns: 70px 3fr 1fr; gap:6px; align-items:start; margin:6px 0 10px; }
+  aside .grid .h { font-size:11px; color:var(--mute); }
+  aside .grid img { margin:0; }
+  aside .grid .miss { font-size:11px; color:var(--mute); border:1px dashed var(--line); border-radius:4px; padding:12px 4px; text-align:center; }
+  aside .rel { margin:2px 0; }
+  aside .imp { margin:2px 0; font-weight:600; border-left:3px solid var(--acc); padding-left:8px; }
+  aside .grp { margin:14px 0 4px; font-size:12px; font-weight:700; }
+  aside .ev { font-size:12px; color:var(--mute); }
+  #diagram small.cnt { color:var(--mute); font-size:10px; }
+  #diagram img.th { display:block; margin:4px auto 0; border:1px solid var(--line); }
   #zoom { position:fixed; inset:0; background:rgba(0,0,0,.8); display:none; align-items:center; justify-content:center; cursor:zoom-out; }
   #zoom img { max-width:96vw; max-height:96vh; }
 </style>
@@ -89,11 +99,22 @@ function btn(g) {
   return `<button data-g="${esc(g.name)}">${esc(label)}<div class="meta">${g.nodes.length} nodes · ${g.edges.length} edges${stuck ? ` · <span class="bad">${stuck} stuck</span>` : ""}</div></button>`;
 }
 
+const ORDER = ["decision", "doc", "issue", "code", "ref", "link", "mockup", "trial", "render"];
+const PLURAL = { decision: "decisions", doc: "docs", issue: "issues", code: "code", ref: "refs", link: "links", mockup: "mockups", trial: "trials", render: "renders" };
+/** "3 decisions · 2 docs · 4 renders": a node's artifacts counted by type. */
+function counts(vn) {
+  const c = {};
+  for (const a of vn?.arts || []) if (!a.missing) c[a.type] = (c[a.type] || 0) + 1;
+  return ORDER.filter((t) => c[t]).map((t) => `${c[t]} ${c[t] === 1 && t !== "code" ? t : PLURAL[t]}`).join(" · ");
+}
+
 function mermaidOf(g) {
   const ids = new Map(g.nodes.map((n, i) => [n.id, "n" + i]));
   const L = ["flowchart TD"];
   const line = (n) => {
-    const t = mm((n.stuck ? "⚠ " : "") + n.title) + (g.kind === "structure" ? `<br/><small>${n.kind}</small>` : "");
+    const vn = vnode(g, n.id);
+    const th = g.kind === "flow" && vn?.thumb ? `<img class='th' src='${vn.thumb.replace(/'/g, "%27")}' width='180' height='112'/>` : "";
+    const t = mm((n.stuck ? "⚠ " : "") + n.title) + (g.kind === "structure" ? `<br/><small>${n.kind}</small>` : "") + th + (vn ? `<br/><small class='cnt'>${mm(counts(vn))}</small>` : "");
     const shape = n.kind === "store" ? [`[("`, `")]`] : n.kind === "endpoint" || n.kind === "route" ? [`[/"`, `"/]`] : g.kind === "flow" ? [`("`, `")`] : [`["`, `"]`];
     return `  ${ids.get(n.id)}${shape[0]}${t}${shape[1]}`;
   };
@@ -221,16 +242,45 @@ function select(id, spec) {
   const out = g.edges.filter((e) => e.from === id), inn = g.edges.filter((e) => e.to === id);
   const t = (nid) => g.nodes.find((x) => x.id === nid)?.title || nid;
   const elab = (e) => (g.kind === "flow" ? `${e.kind} “${esc(e.label)}” <span class="cap">(${esc(e.spec)}${e.step ? ", step " + e.step : ""})</span>` : esc(e.kind)) + (e.status && e.status !== "current" ? ` <span class="st ${esc(e.status)}">${esc(e.status)}</span>` : "");
-  if (inn.length) h += `<h4>In</h4><ul>${inn.map((e) => `<li>${esc(t(e.from))} — ${elab(e)}</li>`).join("")}</ul>`;
+  // the trial's picture after an edge's step: evidence of the edge, not the state's render
+  const evidence = (e) => {
+    const a = (n.arts || []).find((x) => x.type === "trial" && x.img && x.title.startsWith(`trial evidence: step ${e.step}`));
+    return a ? ` <details class="ev"><summary>trial evidence, step ${e.step}</summary><img src="${esc(a.img)}" alt="${esc(a.title)}" loading="lazy"></details>` : "";
+  };
+  if (inn.length) h += `<h4>In</h4><ul>${inn.map((e) => `<li>${esc(t(e.from))} — ${elab(e)}${g.kind === "flow" ? evidence(e) : ""}</li>`).join("")}</ul>`;
   if (out.length) h += `<h4>Out</h4><ul>${out.map((e) => `<li>${elab(e)} → ${esc(t(e.to))}</li>`).join("")}</ul>`;
-  if (n.arts?.length) {
-    h += "<h4>Artifacts</h4>";
-    for (const a of n.arts) {
-      h += `<div class="art"><div><strong>${esc(a.type)}</strong> · ${esc(a.caption)}</div>`;
-      if (a.img) h += `<img src="${esc(a.img)}" alt="${esc(a.caption)}" loading="lazy">`;
-      h += `<div class="cap"><a href="${esc(a.href)}">${esc(a.path || a.url)}${a.anchor ? "#" + esc(a.anchor) : ""}</a></div>`;
-      if (a.text) h += `<details><summary class="cap">the section</summary><pre style="white-space:pre-wrap">${esc(a.text)}</pre></details>`;
-      h += "</div>";
+  const own = (n.arts || []).filter((a) => a.type === "render" && a.variant);
+  if (own.length) {
+    // the states' renders: a row a variant, the laptop beside the phone
+    const sizes = [...new Set(own.map((a) => a.size))].sort((a, b) => parseInt(b) - parseInt(a));
+    const vars = [...new Set(own.map((a) => a.variant))];
+    h += `<h4>Renders (${own.filter((a) => !a.missing).length} of ${own.length})</h4><div class="grid" style="grid-template-columns:70px ${sizes.map((z, i) => (i ? "1fr" : "3fr")).join(" ")}"><div></div>${sizes.map((z) => `<div class="h">${esc(z)}</div>`).join("")}`;
+    for (const v of vars) {
+      h += `<div class="h">${esc(v)}</div>`;
+      for (const z of sizes) {
+        const a = own.find((x) => x.variant === v && x.size === z);
+        h += !a ? "<div></div>" : a.missing ? `<div class="miss">not rendered</div>` : `<img src="${esc(a.img)}" alt="${esc(v + " " + z)}" title="${esc(a.relevance)}" loading="lazy">`;
+      }
+    }
+    h += "</div>";
+    const v0 = own.find((a) => !a.missing) || own[0];
+    h += `<p class="imp">Implies: ${esc(v0.implies)}</p>`;
+  }
+  const rest = (n.arts || []).filter((a) => !(a.type === "render" && a.variant));
+  if (rest.length) {
+    h += `<h4>Artifacts (${rest.length})</h4>`;
+    for (const t of ORDER) {
+      const as = rest.filter((a) => a.type === t);
+      if (!as.length) continue;
+      h += `<div class="grp">${esc(t === "trial" ? "trials (evidence, not renders)" : PLURAL[t])} · ${as.length}</div>`;
+      for (const a of as) {
+        const link = a.href ? `<a href="${esc(a.href)}">${esc(a.title)}</a>` : `<strong>${esc(a.title)}</strong> <code>${esc(a.target)}</code>`;
+        h += `<div class="art"><div>${link}</div><div class="rel">${esc(a.relevance)}</div><div class="imp">Implies: ${esc(a.implies)}</div>`;
+        if (a.img && (a.type === "render" || a.type === "mockup")) h += `<img src="${esc(a.img)}" alt="${esc(a.title)}" loading="lazy">`;
+        else if (a.img) h += `<details class="ev"><summary>the picture (trial evidence)</summary><img src="${esc(a.img)}" alt="${esc(a.title)}" loading="lazy"></details>`;
+        if (a.text) h += `<details><summary class="cap">${a.type === "code" ? "the code" : "the section"}</summary><pre style="white-space:pre-wrap">${esc(a.text)}</pre></details>`;
+        h += "</div>";
+      }
     }
   }
   const p = document.getElementById("panel");

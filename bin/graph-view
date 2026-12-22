@@ -10,13 +10,22 @@
 #                                                 docs/graphs/*.yaml when none)
 #   bin/graph-view --check [GRAPHS…]              the graphs, their renders and
 #                                                 the trials that walked them
+#   bin/graph-view --render [--only G[/NODE],…] [--check] [--lock F] [GRAPHS…]
+#                                                 each screen state's states drawn
+#                                                 by the desk in the sandbox
+#                                                 (bin/ux-desk render, a machine a
+#                                                 fixture, each under the gate lock
+#                                                 F or $UX_GATE_LOCK when set), then
+#                                                 index.html; with --check, fails
+#                                                 on a state it could not reach
 set -euo pipefail
 cd "$(dirname "$0")/.."
 args=() files=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --base|--change|--out|-base|-change|-out) args+=("-${1##*-}" "$2"); shift 2 ;;
+    --base|--change|--out|--only|--lock|-base|-change|-out|-only|-lock) args+=("-${1##*-}" "$2"); shift 2 ;;
     --check|-check) args+=(-check); shift ;;
+    --render|-render) args+=(-render); shift ;;
     *) files+=("$1"); shift ;;
   esac
 done

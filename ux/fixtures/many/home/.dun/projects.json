@@ -1,0 +1,14 @@
+{
+  "homes": {
+    "notes-bc5a08": "@HOME@/notes"
+  },
+  "keys": {
+    "git:d0bbbd8e6ec6a9b21ef38b24ce299922c265615b": "notes-bc5a08"
+  },
+  "projects": {
+    "@HOME@/notes": "notes-bc5a08"
+  },
+  "roots": {
+    "@HOME@/notes": "d0bbbd8e6ec6a9b21ef38b24ce299922c265615b"
+  }
+}
