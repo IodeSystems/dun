@@ -477,6 +477,15 @@ export async function openBrowser(opt) {
       await press(a.key);
       return said(a, `pressed ${a.key}`);
     }
+    if (a.wait_for !== undefined && a.optional) {
+      // "optional": waited for, and the walk goes on when it does not come
+      const { optional, ...rest } = a;
+      try {
+        return await act(rest);
+      } catch {
+        return `waited for ${JSON.stringify(a.wait_for)}, which did not come`;
+      }
+    }
     if (a.wait_for !== undefined) {
       const s = spec(a.wait_for);
       if (!s.role && typeof a.wait_for === "string") {

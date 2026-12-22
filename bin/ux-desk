@@ -335,7 +335,9 @@ walk_one() {
     -v "$PROD:/opt/dun:ro" -v "$HARNESS:/opt/uxdesk:ro" "$IMAGE" sleep infinity)" || die "could not start the container"
   CIDS="$CIDS $cid"
   echo "bin/ux-desk: walking $WALK at $tag (container ${cid:0:12})" >&2
-  docker exec "$cid" /opt/uxdesk/inside.sh up "/opt/uxdesk/$WALK.json" || die "the machine did not come up at $tag"
+  local stub=() # a walk with "stub": "play" is answered by the play stub (the real desk used, not a scripted flow)
+  [ "$(jq -r '.stub // ""' "$WALKFILE")" = play ] && stub=(--play)
+  docker exec "$cid" /opt/uxdesk/inside.sh up "${stub[@]}" "/opt/uxdesk/$WALK.json" || die "the machine did not come up at $tag"
   local t0=$SECONDS
   set +e
   timeout 900 docker exec "$cid" /opt/uxdesk/inside.sh walk "/opt/uxdesk/$WALK.json" "$tag" /tmp/w/out
