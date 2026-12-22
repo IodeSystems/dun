@@ -19,6 +19,7 @@
 //   {"key": "Enter"}                              Enter, Tab, Escape, Backspace, ArrowDown, …
 //   {"wait_for": "text"}                          until the text is on screen
 //   {"wait_for": {"name": "Answer", "role": "button"}}
+//   {"wait_for": "text", "count": 2}              until it is on screen twice
 //   {"wait_gone": "text"}                         until it is not
 //   (any wait: "timeout_ms", default 20000)
 //   "if": "phone" | "desktop"   the action is for that screen only

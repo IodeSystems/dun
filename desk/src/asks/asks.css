@@ -39,7 +39,7 @@
 .asksHeadLine { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); min-width: 0; }
 .asksList .asksHeadLine { padding: 0 0 var(--sp-2); }
 .asksHeadLine .asksAskTitle { margin: 0; font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.asksHeadLine .asksBack { padding: 0; }
+.asksHeadLine .asksBack { padding: 0; white-space: nowrap; flex: none; }
 .asksCrumb { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70%; }
 .asksPanelToggle { white-space: nowrap; font-size: var(--fs-sm); }
 .asksAskMain > .chatPane, .asksAskMain > .asksChat { flex: 1 1 auto; min-height: 0; }
@@ -135,3 +135,4 @@
 .asksPhoneChat .asksOpenItem { padding: 0; }
 .asksPhone .asksPanelBody .asksLine { font-size: var(--fs-ui); padding: var(--sp-2) 0; }
 .asksPhone .asksActs .asksLink { font-size: var(--fs-ui); }
+.asksPhoneHead .asksNeeds { white-space: nowrap; }

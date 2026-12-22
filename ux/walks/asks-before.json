@@ -3,23 +3,17 @@
   "kind": "desk",
   "stub": "play",
   "scenario": "asks-chat-first",
-  "role": "the owner of greet, at the desk in your browser; you have used it before",
-  "goal": "Ask for one change, talk to the assistant about it, discuss what it made, and keep a file it named with the ask.",
-  "about": "The Asks view as it was before chat-first (the 'before' mockups): the same six moments, where the screen has them.",
+  "fixtures": [
+    "perf",
+    "site"
+  ],
+  "role": "the owner of the folders work and site, at the desk in your browser; you have used it before",
+  "goal": "Open the ask that needs me, talk to the assistant about it, discuss what it made, and keep a file it named with the ask.",
   "sizes": [
     "1440x900",
     "390x844"
   ],
-  "setup": {
-    "posts": [
-      {
-        "path": "/projects/mark",
-        "body": {
-          "path": "${HOME}/greet"
-        }
-      }
-    ]
-  },
+  "about": "The Asks view as it was before chat-first (the 'before' mockups), on the same fixtures: the same moments, where the screen has them.",
   "steps": [
     {
       "id": "ask-open",
@@ -29,7 +23,9 @@
           "open": "/"
         },
         {
-          "wait_for": "Nothing open"
+          "wait_for": "Nothing open",
+          "optional": true,
+          "timeout_ms": 5000
         },
         {
           "click": {
@@ -45,64 +41,50 @@
           }
         },
         {
-          "wait_for": "greet"
-        },
-        {
           "click": {
             "role": "button",
-            "name": "New ask",
-            "exact": true
-          }
-        },
-        {
-          "click": {
-            "role": "textbox",
-            "name": "Message"
-          }
-        },
-        {
-          "type": "add a line 'ship it' to README.md"
-        },
-        {
-          "key": "Enter",
-          "say": "pressed Enter to send",
+            "name": "work 1 needs",
+            "in": "Contexts"
+          },
           "if": "desktop"
         },
         {
-          "click": {
+          "wait_for": {
             "role": "button",
-            "name": "Send"
+            "name": "friday"
           },
-          "say": "tapped Send",
-          "if": "phone"
+          "timeout_ms": 30000
         },
         {
           "click": {
             "role": "button",
-            "name": "‹ All asks"
+            "name": "friday"
           },
-          "if": "phone"
+          "say": "opened the ask about Friday"
         },
         {
           "wait_for": {
-            "role": "button",
-            "name": "Approve ›"
+            "role": "option",
+            "name": "Continue with dun"
           },
-          "timeout_ms": 60000
+          "optional": true,
+          "timeout_ms": 8000
         },
         {
           "click": {
-            "role": "button",
-            "name": "Approve ›"
-          }
+            "role": "option",
+            "name": "Continue with dun"
+          },
+          "optional": true,
+          "say": "the chat asked to continue the session on this machine's dun: continued it"
         },
         {
           "wait_for": {
-            "role": "button",
-            "name": "Approve",
-            "exact": true
+            "role": "textbox",
+            "name": "Message"
           },
-          "optional": true
+          "optional": true,
+          "timeout_ms": 5000
         }
       ]
     },
@@ -210,7 +192,7 @@
           "optional": true
         },
         {
-          "type": "Why this line?"
+          "type": "Why these four?"
         },
         {
           "key": "Enter",
@@ -226,7 +208,7 @@
           "if": "phone"
         },
         {
-          "wait_for": "About this item",
+          "wait_for": "you asked",
           "optional": true,
           "timeout_ms": 30000
         }
@@ -252,7 +234,7 @@
           "optional": true
         },
         {
-          "wait_for": "README.md",
+          "wait_for": "friday-summary.md",
           "optional": true,
           "timeout_ms": 5000
         }
@@ -270,7 +252,10 @@
           "optional": true
         },
         {
-          "wait_for": "All contexts",
+          "wait_for": {
+            "role": "button",
+            "name": "friday"
+          },
           "optional": true
         }
       ],
@@ -283,7 +268,7 @@
         {
           "click": {
             "role": "button",
-            "name": "Approve ›"
+            "name": "friday"
           },
           "optional": true
         },
@@ -333,7 +318,10 @@
           "optional": true
         },
         {
-          "wait_for": "All contexts",
+          "wait_for": {
+            "role": "button",
+            "name": "friday"
+          },
           "optional": true
         }
       ],

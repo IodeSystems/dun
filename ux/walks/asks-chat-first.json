@@ -3,23 +3,17 @@
   "kind": "desk",
   "stub": "play",
   "scenario": "asks-chat-first",
-  "role": "the owner of greet, at the desk in your browser; you have used it before",
-  "goal": "Ask for one change, talk to the assistant about it, discuss what it made, and keep a file it named with the ask.",
-  "about": "The Asks view, chat first (the 'after' mockups): contexts, the context's asks, the ask's chat with its composer, and its plan and artifacts beside it.",
+  "fixtures": [
+    "perf",
+    "site"
+  ],
+  "role": "the owner of the folders work and site, at the desk in your browser; you have used it before",
+  "goal": "Open the ask that needs me, talk to the assistant about it, discuss what it made, and keep a file it named with the ask.",
   "sizes": [
     "1440x900",
     "390x844"
   ],
-  "setup": {
-    "posts": [
-      {
-        "path": "/projects/mark",
-        "body": {
-          "path": "${HOME}/greet"
-        }
-      }
-    ]
-  },
+  "about": "The Asks view, chat first (the 'after' mockups), on the perf and site fixtures (Carl's screenshot, made synthetic).",
   "steps": [
     {
       "id": "ask-open",
@@ -29,7 +23,9 @@
           "open": "/"
         },
         {
-          "wait_for": "Nothing open"
+          "wait_for": "Nothing open",
+          "optional": true,
+          "timeout_ms": 5000
         },
         {
           "click": {
@@ -45,68 +41,48 @@
           }
         },
         {
-          "wait_for": "greet"
-        },
-        {
           "click": {
             "role": "button",
-            "name": "New ask",
-            "exact": true
-          }
-        },
-        {
-          "click": {
-            "role": "textbox",
-            "name": "Message"
-          }
-        },
-        {
-          "type": "add a line 'ship it' to README.md"
-        },
-        {
-          "key": "Enter",
-          "say": "pressed Enter to send",
+            "name": "work 1 needs",
+            "in": "Contexts"
+          },
           "if": "desktop"
         },
         {
-          "click": {
+          "wait_for": {
             "role": "button",
-            "name": "Send"
+            "name": "friday"
           },
-          "say": "tapped Send",
-          "if": "phone"
+          "timeout_ms": 30000
         },
         {
           "click": {
             "role": "button",
-            "name": "‹ All asks"
+            "name": "friday"
           },
-          "say": "went back to the list",
-          "if": "phone"
+          "say": "opened the ask about Friday"
         },
         {
           "wait_for": {
-            "role": "button",
-            "name": "Approve ›"
+            "role": "option",
+            "name": "Continue with dun"
           },
-          "timeout_ms": 60000
+          "optional": true,
+          "timeout_ms": 8000
         },
         {
           "click": {
-            "role": "button",
-            "name": "Approve ›"
+            "role": "option",
+            "name": "Continue with dun"
           },
-          "say": "opened the ask"
+          "optional": true,
+          "say": "the chat asked to continue the session on this machine's dun: continued it"
         },
         {
           "wait_for": {
             "role": "textbox",
             "name": "Message"
           }
-        },
-        {
-          "wait_for": "I proposed it",
-          "timeout_ms": 30000
         }
       ]
     },
@@ -115,7 +91,7 @@
       "promise": "I type to the assistant and its reply arrives.",
       "actions": [
         {
-          "type": "What happens next?",
+          "type": "Look at ${HOME}/work/README.md please",
           "say": "typed into the composer, which had the focus"
         },
         {
@@ -132,7 +108,7 @@
           "if": "phone"
         },
         {
-          "wait_for": "You said “What happens next?”",
+          "wait_for": "You said “Look at",
           "timeout_ms": 30000
         }
       ]
@@ -149,7 +125,7 @@
           "if": "phone"
         },
         {
-          "wait_for": "Artifacts"
+          "wait_for": "team-post.md"
         }
       ]
     },
@@ -163,7 +139,8 @@
             "name": "Discuss",
             "exact": true,
             "in": "Artifacts"
-          }
+          },
+          "say": "pressed Discuss on the post for #team"
         },
         {
           "wait_for": {
@@ -173,7 +150,20 @@
           "timeout_ms": 30000
         },
         {
-          "type": "Why this line?",
+          "wait_for": "before you decide.",
+          "timeout_ms": 30000,
+          "say": "waited for the discussion's first words"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Send"
+          },
+          "timeout_ms": 30000,
+          "say": "waited until it had finished its first words"
+        },
+        {
+          "type": "Why these four?",
           "say": "typed into the discussion's composer, which had the focus"
         },
         {
@@ -190,8 +180,10 @@
           "if": "phone"
         },
         {
-          "wait_for": "you asked “Why this line?”",
-          "timeout_ms": 30000
+          "wait_for": "before you decide.",
+          "count": 2,
+          "timeout_ms": 30000,
+          "say": "its answer came"
         }
       ]
     },
@@ -218,21 +210,10 @@
             "role": "button",
             "name": "+ artifacts"
           },
-          "say": "added README.md, which the chat named, to the ask's artifacts"
+          "say": "added a file the chat named to the ask's artifacts"
         },
         {
           "wait_for": "in artifacts"
-        },
-        {
-          "wait_for": {
-            "role": "button",
-            "name": "Open",
-            "in": "Artifacts",
-            "nth": 1
-          },
-          "optional": true,
-          "timeout_ms": 10000,
-          "if": "desktop"
         }
       ]
     },
@@ -249,7 +230,7 @@
         {
           "wait_for": {
             "role": "button",
-            "name": "Approve ›"
+            "name": "friday"
           }
         }
       ],
@@ -262,7 +243,7 @@
         {
           "click": {
             "role": "button",
-            "name": "Approve ›"
+            "name": "friday"
           }
         },
         {
@@ -286,10 +267,6 @@
         },
         {
           "wait_for": "Artifacts"
-        },
-        {
-          "wait_for": "README.md",
-          "optional": true
         }
       ],
       "if": "phone"
@@ -319,7 +296,7 @@
         {
           "wait_for": {
             "role": "button",
-            "name": "Approve ›"
+            "name": "friday"
           }
         }
       ],
