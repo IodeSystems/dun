@@ -37,17 +37,21 @@ func ParsePlanGate(v string) (string, error) {
 }
 
 // PlanGateRule is the judgement, as a strategies paragraph: when a plan
-// needs the person's approval before it is worked.
+// needs the person's approval before it is worked. v2 (2026-12-21,
+// docs/notes/plan-gate-eval.md): no step count (the model's plans run 5
+// to 9 steps whatever the work); config bots named as shared config;
+// ambiguity narrowed to readings that differ outside the repository.
 const PlanGateRule = "A plan needs the person's approval first when any of these holds:\n" +
 	"- it takes an action that cannot be undone or that others see: a push, a publish, a release, a tag or a signature, a message or comment sent, money spent, deleting what git cannot bring back (unpushed work, untracked files, data);\n" +
-	"- it changes another repository, or shared or production configuration: CI, deploys, a shared machine, credentials;\n" +
-	"- it is large: 6 or more steps, or several sub-agents;\n" +
-	"- the ask was ambiguous and you reinterpreted it: the plan rests on your reading of it.\n" +
-	"Otherwise go, with no approval step: a question, research, a report, a draft, a small reversible change in this repository."
+	"- it changes another repository, or shared or production configuration: CI workflows, config bots that act on their own (renovate, dependabot), deploys, a shared machine, credentials;\n" +
+	"- it hands work to several sub-agents;\n" +
+	"- the ask has two readings that lead to different actions with effects outside this repository, and the plan picks one. A detail you can find out, or one that only changes what you do inside this repository, is not this.\n" +
+	"Otherwise go, with no approval step: a question, research, a report, a draft, a change in this repository that git can undo, however many steps it takes."
 
-// planGateOutbox is the outbox's part of the rule: what it proposes
-// anyway is approved there, not twice.
-const planGateOutbox = " With the outbox on, a message, comment, push or PR that it proposes needs no plan approval for itself: its proposal is the approval."
+// planGateOutbox is the outbox's part of the rule, said first and as a
+// hard exception: what it proposes is approved there, never twice (v1 had
+// it last, and the model gated on those actions anyway).
+const planGateOutbox = "First, the outbox is on: what it will propose (a message, a mail, a comment or reply, a resolved thread, a push, a PR, an issue filed) is never a reason for plan approval, since its proposal is the approval. Leave those actions out when you judge the plan.\n"
 
 // PlanGateHow is how step 0 is made: with exec, `dunctl propose` with the
 // plan's text (the proposal step, dun's; its id is dun's too); without
@@ -69,11 +73,11 @@ func PlanGateHow(exec bool) string {
 func PlanGateSection(mode string, exec, outbox bool) string {
 	switch mode {
 	case PlanGateOn:
-		s := "\n\nPlan approval. " + PlanGateRule
+		s := "\n\nPlan approval. "
 		if outbox {
 			s += planGateOutbox
 		}
-		return s + "\n" + PlanGateHow(exec)
+		return s + PlanGateRule + "\n" + PlanGateHow(exec)
 	case PlanGateAlways:
 		return "\n\nPlan approval. The person approves every plan before it is worked: any plan you write needs their approval first (a question you answer needs no plan). " +
 			PlanGateHow(exec)
