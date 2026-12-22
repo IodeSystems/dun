@@ -20,10 +20,8 @@
 .asksLink { padding: 0; color: var(--accent); }
 
 .asksMain { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-6, 32px); }
-.asksTitle { font-size: var(--fs-lg); margin: 0 0 var(--sp-4); font-weight: 600; }
-.asksLine { display: flex; gap: var(--sp-2); align-items: flex-end; margin-bottom: var(--sp-3); }
-.asksLine textarea { flex: 1 1 auto; background: var(--cfield); color: var(--text); border: 0; border-radius: 6px; padding: var(--sp-3) var(--sp-4); font: inherit; resize: none; }
-.asksGo { flex: none; }
+.asksTitle { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-lg); margin: 0 0 var(--sp-4); font-weight: 600; }
+.asksNew { font-size: var(--fs-sm); font-weight: normal; white-space: nowrap; }
 .asksGroup { margin-top: var(--sp-3); }
 .asksRow { display: flex; width: 100%; align-items: flex-start; gap: var(--sp-4); background: none; border: 0; color: var(--text); text-align: left; padding: var(--sp-2) var(--sp-3); margin: 0 calc(-1 * var(--sp-3)); border-radius: 6px; cursor: pointer; font: inherit; box-sizing: content-box; }
 .asksRow:hover { background: var(--hover); }
@@ -62,7 +60,13 @@
 .asksHead { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-5); margin: 0 0 var(--sp-4); }
 .asksHead dt { color: var(--faint); }
 .asksHead dd { margin: 0; }
-.asksDiscuss { margin-top: var(--sp-5); }
+.asksDiscussLink { display: flex; justify-content: flex-end; margin-top: var(--sp-4); }
+
+/* the chat beside the list or the item: a new ask's, an item's discussion (the session window's own) */
+.asksSide { width: 44%; max-width: 640px; min-width: 360px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+.asksSideHead { display: flex; align-items: baseline; gap: var(--sp-1); margin: 0; padding: var(--sp-3) var(--sp-4); }
+.asksSideTitle { font-weight: 600; }
+.asksSide .chatPane { flex: 1 1 auto; min-height: 0; }
 .asksChat { height: 100%; display: flex; flex-direction: column; }
 .asksChat .chatPane { flex: 1 1 auto; min-height: 0; }
 
@@ -72,5 +76,13 @@
 .asksPhone .asksBack { padding-left: 0; }
 .asksPhone .asksRow { margin: 0; width: calc(100% - 2 * var(--sp-3)); }
 .asksPhone .asksFocus { margin-bottom: var(--sp-5); }
-.asksPhoneAsk { margin: var(--sp-3) 0; }
-.asksIn { background: none; border: 0; color: var(--muted); font-size: var(--fs-sm); padding: var(--sp-1) 0; cursor: pointer; }
+.asksPhoneChat { display: flex; flex-direction: column; overflow: hidden; }
+.asksPhone .asksSide { width: auto; min-width: 0; max-width: none; flex: 1 1 auto; background: none; }
+.asksPhone .asksSideHead { padding: 0 0 var(--sp-2); }
+.asksSwitchTabs { display: flex; gap: var(--sp-5); margin: var(--sp-2) 0 var(--sp-3); }
+.asksSwitchTabs button { background: none; border: 0; padding: var(--sp-1) 0; color: var(--muted); cursor: pointer; font: inherit; }
+.asksSwitchTabs button.on { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 6px; }
+.asksPeek { display: block; width: 100%; text-align: left; background: var(--panel); border: 0; color: var(--text); padding: var(--sp-2) var(--sp-3); font: inherit; font-size: var(--fs-sm); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asksFoot { display: flex; align-items: baseline; gap: var(--sp-1); margin: var(--sp-3) 0; }
+.asksFoot .asksLink:disabled { color: var(--faint); cursor: default; }
+.asksSeeIt { padding: 0 0 var(--sp-2); }

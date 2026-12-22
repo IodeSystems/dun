@@ -16,6 +16,9 @@ import { previousOf, useLogged } from "./recent";
 import { PreviousList, SessionList } from "./SessionList";
 import { closedRows } from "./sessions";
 import * as store from "./store";
+import { needsText } from "./asks/model";
+import { setAsksView } from "./asks/toggle";
+import { usePlans } from "./plans/plans";
 import { openTerminal } from "./term/open";
 import * as relayApp from "./relay/app";
 import { AddFirstHost } from "./tiles/HostWindow";
@@ -60,14 +63,21 @@ export function EmptyDesk() {
   // A dun with no model: nothing works on its host until it has one, so it is said first.
   const needModel = st.hosts.filter((h) => h.reachable && agentsOf(h)[0] && modelSetupAction(agentsOf(h)[0]));
   const how = st.phone ? "tab" : "new";
+  const waiting = usePlans({ hosts: st.hosts }).asks.length;
 
   return (
     <div className="ed">
       <div className="edCol">
         <div className="edHead">
           <Mark />
-          <h1>Nothing open</h1>
-          <p>{closed.length || previous.length ? "Pick up where you left off, or start something new." : "Start a session with an agent, or open a tool."}</p>
+          <h1>{waiting > 0 ? needsText(waiting) : "Nothing open"}</h1>
+          <p>{waiting > 0 ? "Your asks, folder by folder, what needs you first." : closed.length || previous.length ? "Pick up where you left off, or start something new." : "Start a session with an agent, or open a tool."}</p>
+          {/* The way to the Asks view, where what waits is (round 1 of desk-asks-view: "Nothing open" while an ask waited) */}
+          <p>
+            <button type="button" className="edAsks" onClick={() => setAsksView(true)}>
+              Open the Asks view
+            </button>
+          </p>
         </div>
 
         {closed.length > 0 && (

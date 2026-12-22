@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+// The Asks view's chats (Carl 2026-12-21: "the asks UI should not have
+// generic text box, and we should use the standard chat interface for
+// starting the discussion"): a new ask is a session's own chat, and an
+// item's discussion is its sub-agent's chat, started by Discuss; no box of
+// the view's own. What each item's Discuss opens (discussTarget), and the
+// first message of the desk's discussion box sent once (the walk saw it
+// twice, one "queued").
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { toPlan } from "../plans/plans";
+import { ItemDiscussion } from "../plans/Discussion";
+import type { Logged } from "../recent";
+import { applyNotes, newSession } from "../session";
+import * as store from "../store";
+import * as wm from "../wm";
+import { discussTarget } from "./AskPane";
+import { FreshChat, NewAsk, rightOf } from "./AsksView";
+import { routeNow } from "./data";
+import { asksOf, type Context } from "./model";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const H = "hz";
+const greet: Context = { host: H, path: "/w/greet", title: "greet" };
+const site: Context = { host: H, path: "/w/site", title: "site" };
+let reqs: [string, any][];
+let has: Record<string, number>;
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  reqs = [];
+  has = {};
+  const main = applyNotes(newSession("d7", "dun", "/w/greet", H), [], 0);
+  store.set({ host: H, hosts: [{ name: H, self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any], conns: {}, sessions: { [main.key]: main }, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
+  store.setConnForTest(H, "dun", {
+    state: "open",
+    init: { agentCapabilities: { _meta: { "dun/discuss": { method: "_dun/discuss" } } } },
+    request: async (m: string, p: any) => {
+      reqs.push([m, p]);
+      if (m === "session/new") return { sessionId: "n1" };
+      if (m !== "_dun/discuss") return {};
+      if (!has[p.step] && p.start) has[p.step] = 2 + Object.keys(has).length;
+      return { agent: has[p.step] ?? 0, started: false };
+    },
+    notify: () => {},
+  } as any);
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  store.setConnForTest(H, "dun", null);
+});
+
+const discusses = () => reqs.filter(([m]) => m === "_dun/discuss").map(([, p]) => p);
+const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)));
+
+describe("an item's discussion in the Asks view", () => {
+  it("starts at once, is its sub-agent's own chat with the session window's composer, and has no box of its own", async () => {
+    const s = { host: H, agent: "dun", sessionId: "d7", cwd: "/w/greet" } as any;
+    await act(async () => root.render(<ItemDiscussion chat host={H} s={s} parent={`${H}/dun/d7`} of={{ item: "/w/site/notes.md", made: "wrote", underStep: "2" }} prefill="About notes.md: " />));
+    await settle();
+    await settle();
+    expect(discusses().map((p) => [p.step, p.start])).toEqual([
+      ["item:/w/site/notes.md", false], // looked up
+      ["item:/w/site/notes.md", true], // Discuss was pressed to open it: started
+    ]);
+    expect(host.querySelector(".plQAsk")).toBeNull(); // no box of its own
+    const composer = host.querySelector<HTMLTextAreaElement>(`#p-${H}\\/dun\\/d7\\.2`);
+    expect(composer).toBeTruthy(); // the sub-agent's session window, its composer
+    expect(composer!.value).toBe("About notes.md: "); // the item quoted, in its composer
+  });
+
+  it("the desk's discussion box sends its first message once", async () => {
+    const s = { host: H, agent: "dun", sessionId: "d7", cwd: "/w/greet" } as any;
+    await act(async () => root.render(<ItemDiscussion host={H} s={s} parent={`${H}/dun/d7`} of={{ step: "2", ask: "pa1" }} />));
+    await settle();
+    const box = host.querySelector<HTMLTextAreaElement>(".plQAsk")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Why now?");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await settle();
+    const sub = store.get().sessions[`${H}/dun/d7.2`];
+    const sent = [...sub.queued.map((q: any) => q.text), ...sub.items.filter((i: any) => i.kind === "user").map((i: any) => i.text)];
+    expect(sent.filter((t) => t === "Why now?")).toHaveLength(1);
+  });
+});
+
+describe("a new ask", () => {
+  it("is New ask, a new session in the context's folder whose chat is the session window's", async () => {
+    await act(async () => root.render(<NewAsk c={greet} />));
+    await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
+    await settle();
+    const created = reqs.find(([m]) => m === "session/new");
+    expect(created?.[1].cwd).toBe("/w/greet");
+    const key = routeNow().fresh!;
+    expect(key).toBe(`${H}/dun/n1`);
+    await act(async () => root.render(<FreshChat skey={key} c={greet} />));
+    expect(host.querySelector(`#p-${H}\\/dun\\/n1`)).toBeTruthy(); // the standard composer
+    expect(host.textContent).toContain("New ask");
+  });
+});
+
+describe("what Discuss opens", () => {
+  const row = (sessionId: string, cwd: string, x: Partial<Logged> = {}): Logged => ({ host: H, agent: "dun", sessionId, cwd, updated: "2026-12-21T10:00:00Z", size: 1, live: true, ...x });
+  const p = toPlan(H, {
+    agent: "dun",
+    sessionId: "r1",
+    session: "r1",
+    cwd: greet.path,
+    goal: "",
+    closed: 0,
+    total: 3,
+    asks: 0,
+    steps: [
+      { id: "1", title: "Check the readme", status: "doing", owner: "child 2", files: ["README.md"] },
+      { id: "2", title: "Write the site notes", status: "todo", needs: ["1"] },
+      { id: "3", title: "Wait for the site", status: "todo", needs: ["2"], xneeds: [{ plan: "r2", step: "1", title: "Publish the site", state: "waiting" }] },
+    ],
+    tracked: [{ step: "2", title: "Site notes", status: "doing", worker: "o1", workerSession: { agent: "dun", sessionId: "o1", cwd: site.path } }],
+  })!;
+  const texts = { [`${H}/dun/o1`]: { said: ["I wrote notes.md."], wrote: ["/w/site/notes.md"] } };
+  const ship = asksOf({ contexts: [greet, site], logged: [row("r1", greet.path, { title: "Ship" }), row("r1.2", greet.path, { parent: "r1" }), row("o1", site.path, { spawnedBy: "r1" })], plans: [p], asks: [], yours: [], texts }).find((a) => a.title === "Ship")!;
+  const item = (step: number, kind: string) => ship.steps[step].items.find((i) => i.kind === kind)!;
+
+  it("a file: its own discussion, on the session that wrote it", () => {
+    const t = discussTarget(ship, "item:" + item(1, "file").key)!;
+    expect(t.of).toEqual({ item: "/w/site/notes.md", made: "wrote", underStep: "2" });
+    expect(t.node?.id).toBe("o1");
+    expect(t.about).toBe("notes.md");
+  });
+
+  it("a linked plan: its step's discussion, the item quoted in the composer", () => {
+    const t = discussTarget(ship, "item:" + item(2, "linked").key)!;
+    expect(t.of).toEqual({ step: "3", ask: "" });
+    expect(t.prefill).toBe('About "Publish the site · step 1": ');
+  });
+
+  it("a sub-agent: none, its own chat is the item; a step with items: the step's", () => {
+    expect(discussTarget(ship, "item:" + item(0, "agent").key)).toBeUndefined();
+    expect(discussTarget(ship, "step:1")!.of).toEqual({ step: "1", ask: "" });
+    expect(discussTarget(ship, "step:2")!.of).toEqual({ step: "2", ask: "" }); // its owner and its report are items
+  });
+});
+
+describe("an ask's row, on its right", () => {
+  it("says the act it opens on when it needs the person, how long when it works, done when done", () => {
+    const now = Date.parse("2026-12-21T10:06:00Z");
+    const at = Date.parse("2026-12-21T10:00:00Z");
+    expect(rightOf({ state: "needs", need: "approve" } as any, now)).toBe("Approve ›");
+    expect(rightOf({ state: "needs", need: "review 3 items" } as any, now)).toBe("Review 3 items ›");
+    expect(rightOf({ state: "working", updated: at } as any, now)).toBe("6m");
+    expect(rightOf({ state: "planning", updated: at } as any, now)).toBe("6m");
+    expect(rightOf({ state: "done" } as any, now)).toBe("done");
+  });
+});

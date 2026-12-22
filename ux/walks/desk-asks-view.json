@@ -60,16 +60,8 @@
       "actions": [
         {
           "click": {
-            "name": "Menu",
-            "role": "button"
-          },
-          "if": "phone",
-          "say": "opened the menu"
-        },
-        {
-          "click": {
             "role": "button",
-            "name": "Asks view"
+            "name": "Open the Asks view"
           }
         },
         {
@@ -83,17 +75,35 @@
       "actions": [
         {
           "click": {
-            "role": "textbox",
-            "name": "Ask greet for something"
+            "role": "button",
+            "name": "New ask",
+            "exact": true
           },
           "if": "desktop"
         },
         {
           "click": {
-            "role": "textbox",
-            "name": "Ask in greet"
+            "role": "button",
+            "name": "New ask",
+            "exact": true
           },
           "if": "phone"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "greet",
+            "in": "New ask in",
+            "exact": true
+          },
+          "if": "phone",
+          "say": "picked greet"
+        },
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
         },
         {
           "type": "Write the release note for Friday"
@@ -101,16 +111,23 @@
         {
           "key": "Enter",
           "if": "desktop",
-          "say": "pressed Enter to ask"
+          "say": "pressed Enter to send"
         },
         {
           "click": {
             "role": "button",
-            "name": "Ask",
-            "exact": true
+            "name": "Send"
           },
           "if": "phone",
-          "say": "tapped Ask"
+          "say": "tapped Send"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "‹ All asks"
+          },
+          "if": "phone",
+          "say": "went back to the list"
         },
         {
           "wait_for": "Write the release",
@@ -124,17 +141,35 @@
       "actions": [
         {
           "click": {
-            "role": "textbox",
-            "name": "Ask greet for something"
+            "role": "button",
+            "name": "New ask",
+            "exact": true
           },
           "if": "desktop"
         },
         {
           "click": {
-            "role": "textbox",
-            "name": "Ask in greet"
+            "role": "button",
+            "name": "New ask",
+            "exact": true
           },
           "if": "phone"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "greet",
+            "in": "New ask in",
+            "exact": true
+          },
+          "if": "phone",
+          "say": "picked greet"
+        },
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
         },
         {
           "type": "Get the site ready for Friday"
@@ -142,16 +177,23 @@
         {
           "key": "Enter",
           "if": "desktop",
-          "say": "pressed Enter to ask"
+          "say": "pressed Enter to send"
         },
         {
           "click": {
             "role": "button",
-            "name": "Ask",
-            "exact": true
+            "name": "Send"
           },
           "if": "phone",
-          "say": "tapped Ask"
+          "say": "tapped Send"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "‹ All asks"
+          },
+          "if": "phone",
+          "say": "went back to the list"
         },
         {
           "wait_for": "Get the site",
@@ -175,32 +217,34 @@
         {
           "click": {
             "role": "button",
-            "name": "in greet"
-          },
-          "if": "phone",
-          "say": "tapped \"in greet\" to pick the folder"
-        },
-        {
-          "click": {
-            "role": "button",
-            "name": "site",
-            "in": "Ask in"
-          },
-          "if": "phone"
-        },
-        {
-          "click": {
-            "role": "textbox",
-            "name": "Ask site for something"
+            "name": "New ask",
+            "exact": true
           },
           "if": "desktop"
         },
         {
           "click": {
-            "role": "textbox",
-            "name": "Ask in site"
+            "role": "button",
+            "name": "New ask",
+            "exact": true
           },
           "if": "phone"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "site",
+            "in": "New ask in",
+            "exact": true
+          },
+          "if": "phone",
+          "say": "picked site"
+        },
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
         },
         {
           "type": "What is in the site folder?"
@@ -208,16 +252,23 @@
         {
           "key": "Enter",
           "if": "desktop",
-          "say": "pressed Enter to ask"
+          "say": "pressed Enter to send"
         },
         {
           "click": {
             "role": "button",
-            "name": "Ask",
-            "exact": true
+            "name": "Send"
           },
           "if": "phone",
-          "say": "tapped Ask"
+          "say": "tapped Send"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "‹ All asks"
+          },
+          "if": "phone",
+          "say": "went back to the list"
         },
         {
           "wait_for": "index.html",
@@ -340,19 +391,32 @@
       "actions": [
         {
           "click": {
+            "role": "button",
+            "name": "Discuss this"
+          },
+          "say": "pressed Discuss this"
+        },
+        {
+          "click": {
             "role": "textbox",
-            "name": "Ask about it"
+            "name": "Ask about this item"
           }
         },
         {
           "type": "Does it say when the page goes up on Friday?"
         },
         {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send"
+        },
+        {
           "click": {
             "role": "button",
-            "name": "Discuss",
-            "exact": true
-          }
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
         },
         {
           "wait_for": "at 9:00, with the greeting change",
