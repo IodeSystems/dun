@@ -60,16 +60,8 @@
       "actions": [
         {
           "click": {
-            "name": "Menu",
-            "role": "button"
-          },
-          "if": "phone",
-          "say": "opened the menu"
-        },
-        {
-          "click": {
             "role": "button",
-            "name": "Asks view"
+            "name": "Open the Asks view"
           }
         },
         {

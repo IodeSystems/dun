@@ -107,6 +107,7 @@ function statusWord(it: Item): string {
   const s = it.status;
   if (!s) return "";
   if (it.kind === "ask") return "needs you";
+  if (it.kind === "linked" && s === "waiting") return ""; // "Waits for:" says it
   if (s === "running" || s === "busy" || /^\d+\/\d+$/.test(s)) return "working";
   return s;
 }
@@ -429,7 +430,8 @@ export function ItemSwitch({ a, focus }: { a: Ask; focus: string }) {
   const r = useRoute();
   const f = focus || focusOf(a) || "";
   const child = useDiscussions()[f];
-  const n = store.useStore((s) => (child ? s.sessions[child]?.items.filter((i) => i.kind === "user" && !i.auto).length ?? 0 : 0));
+  // The person's messages: not its brief (dun's first message to it).
+  const n = store.useStore((s) => (child ? s.sessions[child]?.items.filter((i, k) => i.kind === "user" && !i.auto && k > 0 && !/^\[|^discuss one item/i.test(i.text)).length ?? 0 : 0));
   if (!discussTarget(a, f)) return null;
   return (
     <p className="asksSwitchTabs" role="tablist">

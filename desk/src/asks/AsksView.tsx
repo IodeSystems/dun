@@ -109,7 +109,7 @@ export function AskRow({ a, tag, now }: { a: Ask; tag?: string; now: number }) {
 }
 
 /** The asks grouped: Needs you, Working, Done (a group with none is not shown). */
-export function AskGroups({ asks, tagged }: { asks: Ask[]; tagged?: boolean }) {
+export function AskGroups({ asks, tagged, empty = "No asks here yet." }: { asks: Ask[]; tagged?: boolean; empty?: string }) {
   const now = Date.now();
   return (
     <>
@@ -127,7 +127,7 @@ export function AskGroups({ asks, tagged }: { asks: Ask[]; tagged?: boolean }) {
           </section>
         );
       })}
-      {asks.length === 0 && <p className="asksQuiet">No asks here yet.</p>}
+      {asks.length === 0 && <p className="asksQuiet">{empty}</p>}
     </>
   );
 }
@@ -287,10 +287,13 @@ function AsksPhone({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
           ))}
         </ul>
       )}
-      <AskGroups asks={asks} tagged />
+      <AskGroups asks={asks} tagged empty={contexts.length ? `No asks yet in ${listOf(contexts.map((c) => c.title))}.` : "No folders yet: add one on the desk to ask in it."} />
     </div>
   );
 }
+
+/** "a", "a or b", "a, b or c". */
+const listOf = (xs: string[]) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " or " + xs[xs.length - 1]);
 
 /** Whether new ask key's session started in context c's folder. */
 function freshIn(key: string, c: Context | undefined): boolean {
