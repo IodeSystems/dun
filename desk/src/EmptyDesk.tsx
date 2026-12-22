@@ -44,7 +44,12 @@ export function EmptyDesk() {
   // a session's own on this host, else any the gateway has.
   const [gwRoots, setGwRoots] = useState<string[]>([]);
   useEffect(() => {
-    roots(st.host).then(setGwRoots, () => setGwRoots([]));
+    let live = true; // an answer after the desk closed sets nothing
+    roots(st.host).then(
+      (r) => live && setGwRoots(r),
+      () => live && setGwRoots([]),
+    );
+    return () => void (live = false);
   }, [st.host]);
   const filesRoot = Object.values(st.sessions).find((s) => s.workspace === st.host)?.cwd ?? gwRoots[0];
   // Every agent on every host, each host's default first (this host's first).
