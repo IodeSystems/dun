@@ -19,7 +19,10 @@ There are two kinds of graph, in one schema:
   screen state, When a person's action, Then a screen state. The specs'
   states are the nodes, and their actions are the edges. The four goals are
   ux/goals/ (new-ask, discuss-artifact, finished-ask, approve-proposal),
-  each in the old view and the Asks view.
+  each in the old view and the Asks view. A proposal may bring its own
+  structure graph (`correct-proposal-structure.yaml`: the pieces its flow
+  touches, today's `current` and the change's statuses), so the desk's
+  graph of today stays all `current`.
 
 ## Schema
 
@@ -63,6 +66,10 @@ nodes:
       - {type: doc, path: docs/asks.md, anchor: …, caption: …}
       - {type: decision, path: docs/decisions.md, anchor: …, caption: …}   # anchor required
       - {type: ref, path: … | url: …, caption: …}
+      - {type: code, path: internal/harness/discuss.go, symbol: reviseToParent, caption: …}   # or text:; checked as a source is
+      - {type: trial, path: /abs/run-dir, caption: …}
+      # any artifact: relevance (how it bears on the node) and implies (what
+      # it means for the design), together; a proposal's artifacts need both
 
 edges:
   - from: …
@@ -78,6 +85,10 @@ edges:
 
 An anchor is GitHub's slug of the heading: lower case, spaces to hyphens,
 and every other mark dropped.
+
+**Phase.** A proposal that ships in increments marks each change, and
+each spec, with `phase: a|b|…` (a working system at every phase); a
+`current` node or edge has none.
 
 **Status.** Every node and edge has one. A proposal is a single file that
 carries both today and the change: what stays is `current`, and the rest is

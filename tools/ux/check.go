@@ -6,6 +6,11 @@ package main
 //	ux check file PATH TEXT          PATH (under the home) contains TEXT
 //	ux check proposal STATUS [TEXT]  a proposal (whose use or text has TEXT)
 //	                                 was answered STATUS (approved, rejected)
+//	ux check pending TEXT [-count N] [-within D]
+//	                                 the asks waiting on the person (open in
+//	                                 plan-asks.json) whose record has TEXT
+//	                                 are N (default: at least one), within D
+//	                                 (a background turn may still be on it)
 //	ux check reply TEXT [-discussion] [-about WHAT] [-in DIR]
 //	                                 the person's message with TEXT got an
 //	                                 answer: in an item's discussion (of
@@ -25,11 +30,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 func runCheck(args []string, home string) (string, error) {
 	if len(args) == 0 {
-		return "", errors.New("ux check file|proposal|reply …")
+		return "", errors.New("ux check file|proposal|pending|reply …")
 	}
 	switch args[0] {
 	case "file":
@@ -74,6 +80,17 @@ func runCheck(args []string, home string) (string, error) {
 			}
 		}
 		return "", fmt.Errorf("no proposal %s%s", args[1], map[bool]string{true: "", false: " about " + want}[want == ""])
+	case "pending":
+		fs := flag.NewFlagSet("pending", flag.ContinueOnError)
+		count := fs.Int("count", -1, "exactly this many (-1: at least one)")
+		within := fs.Duration("within", 0, "keep reading the store this long for it to hold")
+		if len(args) < 2 {
+			return "", errors.New("ux check pending TEXT [-count N] [-within D]")
+		}
+		if err := fs.Parse(args[2:]); err != nil {
+			return "", err
+		}
+		return checkPending(home, args[1], *count, *within)
 	case "reply":
 		fs := flag.NewFlagSet("reply", flag.ContinueOnError)
 		disc := fs.Bool("discussion", false, "in an item's discussion")
@@ -92,6 +109,59 @@ func runCheck(args []string, home string) (string, error) {
 		return findReply(home, args[1], *disc || *about != "", *about, dir)
 	}
 	return "", fmt.Errorf("no check %q", args[0])
+}
+
+// pendingOf are the open asks in dund's store whose record has want.
+func pendingOf(home, want string) ([]string, error) {
+	b, err := os.ReadFile(filepath.Join(home, ".dun", "dund", "plan-asks.json"))
+	if err != nil {
+		return nil, err
+	}
+	var pa struct {
+		Asks []json.RawMessage `json:"asks"`
+	}
+	if err := json.Unmarshal(b, &pa); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, raw := range pa.Asks {
+		if !strings.Contains(strings.ToLower(string(raw)), strings.ToLower(want)) {
+			continue
+		}
+		var a struct {
+			ID   string `json:"id"`
+			Step string `json:"step"`
+		}
+		_ = json.Unmarshal(raw, &a)
+		out = append(out, a.ID+" (step "+a.Step+")")
+	}
+	return out, nil
+}
+
+// checkPending is the pending check: the open asks with want are count
+// (-1: one or more), by the time within has passed.
+func checkPending(home, want string, count int, within time.Duration) (string, error) {
+	holds := func(n int) bool { return count < 0 && n > 0 || n == count }
+	deadline := time.Now().Add(within)
+	for {
+		got, err := pendingOf(home, want)
+		if err == nil && holds(len(got)) {
+			return fmt.Sprintf("%d waiting on you with %q: %s", len(got), want, strings.Join(got, ", ")), nil
+		}
+		if time.Now().After(deadline) {
+			if err != nil {
+				return "", err
+			}
+			w := "at least one"
+			if count >= 0 {
+				w = fmt.Sprint(count)
+			}
+			return "", fmt.Errorf("%d waiting on you with %q, not %s: %s", len(got), want, w, strings.Join(got, ", "))
+		}
+		// A check in the machine after the walk, not a test: the store is
+		// read again a few times a second until within has passed.
+		<-time.After(250 * time.Millisecond)
+	}
 }
 
 // findReply looks through dund's transcripts for a person's message

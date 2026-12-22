@@ -56,6 +56,8 @@ type Spec struct {
 	Text  string `yaml:"text" json:"text"`
 	Given string `yaml:"given" json:"given"`
 	Then  string `yaml:"then" json:"then"`
+	// Phase is the proposal's increment that carries it ("" none).
+	Phase string `yaml:"phase,omitempty" json:"phase,omitempty"`
 }
 
 // Node is a structure node (component, store, route, endpoint) or a flow's
@@ -72,6 +74,9 @@ type Node struct {
 	Stuck     string     `yaml:"stuck,omitempty" json:"stuck,omitempty"`
 	StuckAt   []Cite     `yaml:"stuck_at,omitempty" json:"stuck_at,omitempty"`
 	Artifacts []Artifact `yaml:"artifacts,omitempty" json:"artifacts,omitempty"`
+	// Phase is the proposal's increment that carries a change ("" none):
+	// a proposal ships in phases, each a working system.
+	Phase string `yaml:"phase,omitempty" json:"phase,omitempty"`
 }
 
 // Edge is a use, call or read between structure nodes, or a person's action
@@ -89,6 +94,7 @@ type Edge struct {
 	// that carry the step (components, store calls, routes, dund services).
 	Spec   string   `yaml:"spec,omitempty" json:"spec,omitempty"`
 	Serves []string `yaml:"serves,omitempty" json:"serves,omitempty"`
+	Phase  string   `yaml:"phase,omitempty" json:"phase,omitempty"`
 }
 
 // Cite is a place in the repo: a file and the symbol defined in it, or a
@@ -100,13 +106,21 @@ type Cite struct {
 }
 
 // Artifact hangs on a node: a render (a picture of the screen state), a
-// doc, a decision (docs/decisions.md and its anchor), or a ref.
+// doc, a decision (docs/decisions.md and its anchor), a ref, the code (a
+// file and its symbol or text, checked as a source is), or a trial (its
+// run directory). Relevance says how it bears on the node, implies what
+// it means for the design (guidelines design-review.md); a proposal's
+// artifacts carry both.
 type Artifact struct {
-	Type    string `yaml:"type" json:"type"` // render | doc | decision | ref
-	Path    string `yaml:"path,omitempty" json:"path,omitempty"`
-	URL     string `yaml:"url,omitempty" json:"url,omitempty"`
-	Anchor  string `yaml:"anchor,omitempty" json:"anchor,omitempty"`
-	Caption string `yaml:"caption" json:"caption"`
+	Type      string `yaml:"type" json:"type"` // render | doc | decision | ref | code | trial
+	Path      string `yaml:"path,omitempty" json:"path,omitempty"`
+	URL       string `yaml:"url,omitempty" json:"url,omitempty"`
+	Anchor    string `yaml:"anchor,omitempty" json:"anchor,omitempty"`
+	Symbol    string `yaml:"symbol,omitempty" json:"symbol,omitempty"` // code: the definition
+	Text      string `yaml:"text,omitempty" json:"text,omitempty"`     // code: or a literal in the file
+	Caption   string `yaml:"caption" json:"caption"`
+	Relevance string `yaml:"relevance,omitempty" json:"relevance,omitempty"`
+	Implies   string `yaml:"implies,omitempty" json:"implies,omitempty"`
 }
 
 var (
@@ -114,7 +128,7 @@ var (
 	statuses       = map[string]bool{"current": true, "added": true, "removed": true, "changed": true}
 	structureEdges = map[string]bool{"uses": true, "calls": true, "reads": true}
 	flowEdges      = map[string]bool{"click": true, "type": true, "key": true}
-	artifactTypes  = map[string]bool{"render": true, "doc": true, "decision": true, "ref": true}
+	artifactTypes  = map[string]bool{"render": true, "doc": true, "decision": true, "ref": true, "code": true, "trial": true}
 )
 
 // load reads a graph file.
@@ -334,6 +348,9 @@ func check(root string, gs []*Graph, renders bool) []string {
 			for _, ct := range n.Source {
 				c.cite(g, where, ct)
 			}
+			if n.Phase != "" && n.Status == "current" {
+				c.fail(g, "%s: a phase is a change's: a current node has none", where)
+			}
 			if (n.Stuck == "") != (len(n.StuckAt) == 0) {
 				c.fail(g, "%s: stuck says why and stuck_at cites where in the code", where)
 			}
@@ -351,6 +368,9 @@ func check(root string, gs []*Graph, renders bool) []string {
 			}
 			if !statuses[e.Status] {
 				c.fail(g, "%s: status is current, added, removed or changed, not %q", where, e.Status)
+			}
+			if e.Phase != "" && e.Status == "current" {
+				c.fail(g, "%s: a phase is a change's: a current edge has none", where)
 			}
 			if g.Kind == "structure" && !structureEdges[e.Kind] {
 				c.fail(g, "%s: a structure edge is uses, calls or reads, not %q", where, e.Kind)
@@ -494,7 +514,21 @@ func (g *Graph) node(id string) *Node {
 
 func (c *checker) artifact(g *Graph, where string, a Artifact, renders bool) {
 	if !artifactTypes[a.Type] {
-		c.fail(g, "%s: an artifact is render, doc, decision or ref, not %q", where, a.Type)
+		c.fail(g, "%s: an artifact is render, doc, decision, ref, code or trial, not %q", where, a.Type)
+	}
+	if (a.Relevance == "") != (a.Implies == "") {
+		c.fail(g, "%s: an artifact's relevance and implies go together", where)
+	}
+	if !g.current() && a.Relevance == "" {
+		c.fail(g, "%s: a proposal's artifact says its relevance and what it implies", where)
+	}
+	if a.Type == "code" {
+		if a.Path == "" || filepath.IsAbs(a.Path) || (a.Symbol == "") == (a.Text == "") {
+			c.fail(g, "%s: a code artifact is a file of the repo and its symbol or text", where)
+			return
+		}
+		c.cite(g, where, Cite{File: a.Path, Symbol: a.Symbol, Text: a.Text})
+		return
 	}
 	if (a.Path == "") == (a.URL == "") || a.Caption == "" {
 		c.fail(g, "%s: an artifact has a path or a url, and a caption", where)

@@ -173,6 +173,8 @@ type viewArtifact struct {
 	Href string `json:"href"`
 	Img  string `json:"img,omitempty"`
 	Text string `json:"text,omitempty"` // a doc's or decision's section
+	// Code is a code artifact's place and excerpt.
+	Code []viewCite `json:"code,omitempty"`
 }
 
 type viewNode struct {
@@ -214,6 +216,12 @@ func build(root, out string, gs []*Graph, d *Diff) ([]byte, error) {
 			vn := viewNode{Node: n, Sources: cites(n.Source), StuckCode: cites(n.StuckAt)}
 			for _, a := range n.Artifacts {
 				va := viewArtifact{Artifact: a, Href: a.URL}
+				if a.Type == "code" {
+					va.Code = cites([]Cite{{File: a.Path, Symbol: a.Symbol, Text: a.Text}})
+					va.Href = va.Code[0].Href
+					vn.Arts = append(vn.Arts, va)
+					continue
+				}
 				if a.Path != "" {
 					abs := a.Path
 					if !filepath.IsAbs(abs) {

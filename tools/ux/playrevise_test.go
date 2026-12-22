@@ -1,0 +1,61 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+const reviseBrief = "Discuss one item with the person: your parent's proposal, step 3 of its plan (id pa3).\n\n" +
+	"The item, as your parent's plan has it:\n\n## 3 [!] Proposal: the post for #team\npropose: text team-post.md\n" +
+	"use: the post for #team\nwhy: the team asked\ntldr: A post.\nrisks: none\n\n```text\nthe import is 3x faster (Ben)\n```\n"
+
+func commandOf(t *testing.T, req chatRequest) string {
+	t.Helper()
+	_, call, args := playCall(req)
+	var a struct{ Command string }
+	if call != "bash" || json.Unmarshal([]byte(args), &a) != nil {
+		t.Fatalf("no bash call: %q %s", call, args)
+	}
+	return a.Command
+}
+
+// A discussion revises its item with the real verb, the text changed as
+// asked; "drop this" withdraws it by its id; the parent runs the
+// revision a discussion's notice names.
+func TestPlayDiscussion_ReviseWithdraw(t *testing.T) {
+	req := chatRequest{Tools: bashTools(), Messages: []json.RawMessage{msg("user", reviseBrief),
+		msg("user", "change '3x faster' to 'three times faster' in the proposal")}}
+	cmd := commandOf(t, req)
+	w := shellWords(cmd)
+	if !strings.HasPrefix(cmd, "dunctl propose ") || !strings.Contains(cmd, shq("the import is three times faster (Ben)")) ||
+		!strings.Contains(cmd, "--name 'team-post.md'") || !strings.Contains(cmd, "--use 'the post for #team'") || len(w) < 10 {
+		t.Errorf("revise: %s", cmd)
+	}
+	req.Messages[1] = msg("user", "drop this, the team does not need the post")
+	if cmd := commandOf(t, req); cmd != "dunctl withdraw pa3 --why 'drop this, the team does not need the post'" {
+		t.Errorf("withdraw: %s", cmd)
+	}
+	parent := chatRequest{Tools: bashTools(), Messages: []json.RawMessage{msg("user", "hello"),
+		msg("user", "[dun] agent #2: the person and I revised your proposal, step 3. If you agree, propose the revision as a new item: dunctl propose --artifacts '[]' --use 'x'\nYour step 3 stays.")}}
+	if cmd := commandOf(t, parent); cmd != "dunctl propose --artifacts '[]' --use 'x'" {
+		t.Errorf("parent: %s", cmd)
+	}
+}
+
+// The main agent corrects its own pending proposal with the proposal's
+// verbs: propose --revise <id> with the text changed, withdraw <id>.
+func TestPlayMain_ReviseWithdraw(t *testing.T) {
+	prop := "dunctl propose --name team-post.md --text " + shq(perfPost) + " --use " + shq(perfUse) + " --why 'w' --tldr 't' --risks 'r'"
+	base := []json.RawMessage{msg("user", perfRequest), assistantCall(prop),
+		msg("tool", "{\"id\":\"pa1\",\"status\":\"pending\",\"step\":\"3\"}\nAdded as step 3 of your plan: your proposal")}
+	req := chatRequest{Tools: bashTools(), Messages: append(append([]json.RawMessage{}, base...), msg("user", "change '3x faster' to 'three times faster' in the proposal"))}
+	cmd := commandOf(t, req)
+	if !strings.HasPrefix(cmd, "dunctl propose --revise pa1 --name 'team-post.md' --text ") || !strings.Contains(cmd, "three times faster") || strings.Contains(cmd, "3x faster") {
+		t.Errorf("revise: %s", cmd)
+	}
+	req.Messages = append(append([]json.RawMessage{}, base...), msg("user", "drop this, the team does not need the post"))
+	if cmd := commandOf(t, req); cmd != "dunctl withdraw pa1 --why 'drop this, the team does not need the post'" {
+		t.Errorf("withdraw: %s", cmd)
+	}
+}

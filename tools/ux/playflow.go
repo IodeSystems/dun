@@ -16,8 +16,9 @@ import (
 //     something; on approval the line is appended to the file with a real
 //     bash call through dun, on rejection nothing changes;
 //   - any other message gets a short reply that quotes it;
-//   - a discussion (an item's chat) answers each message, a sub-agent's
-//     step reports, and dund's notices are acknowledged.
+//   - a discussion (an item's chat) answers each message, revises its
+//     item or withdraws it when asked (playrevise.go), a sub-agent's step
+//     reports, and dund's notices are acknowledged.
 //
 // Each turn is told by the last message and what the conversation holds,
 // never by state in the stub, so a session loaded from a fixture (with
@@ -265,6 +266,11 @@ func playCall(req chatRequest) (reply, call, args string) {
 		}
 	}
 	if r, c, a, ok := renameReply(req); ok {
+		return r, c, a
+	}
+	// A correction of an item (playrevise.go), before the fixtures' flows:
+	// a loaded session is corrected as any other.
+	if r, c, a, ok := playCorrection(req); ok {
 		return r, c, a
 	}
 	if r, c, a, ok := fixtureFlows(req); ok {
