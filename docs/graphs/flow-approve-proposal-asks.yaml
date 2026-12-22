@@ -1,0 +1,88 @@
+name: flow-approve-proposal-asks
+kind: flow
+title: "Approve a proposal — Asks view"
+summary: >-
+  ux/goals/approve-proposal.md on the perf fixture, in the Asks view: the
+  context, the ask, Approve. Passes, but after Approve the ask is Done with
+  its plan gone and its signal still quoting "Waiting on you: - Proposal…".
+structure: desk-structure
+goal: ux/goals/approve-proposal.md
+view: asks
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks
+feature:
+  ref: desk/approve-proposal
+  title: "Approve a pending proposal"
+
+specs:
+  - id: approve-proposal.asks.1
+    given: contexts
+    then: work
+    text: |
+      Scenario: Open the context
+      Given the contexts, the first one shown
+      When the person clicks "work"
+      Then work's asks
+  - id: approve-proposal.asks.2
+    given: work
+    then: ask
+    text: |
+      Scenario: Open the ask that needs you
+      Given work's asks
+      When the person clicks "Can we summarize the work done on friday?"
+      Then the ask open, its proposal in focus
+  - id: approve-proposal.asks.3
+    given: ask
+    then: done
+    text: |
+      Scenario: Approve it
+      Given the ask open, its proposal in focus
+      When the person clicks "Approve"
+      Then the ask done, its plan gone
+
+nodes:
+  - id: contexts
+    kind: screen-state
+    status: current
+    title: "the contexts, the first one shown"
+    summary: "The rail: greet, \"work 1 needs you\"."
+    serves: [AsksView, AsksDesk, asksData]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/01-look.png", caption: "the first screen"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/01-look.txt", caption: "what the screen read at step 1"}
+  - id: work
+    kind: screen-state
+    status: current
+    title: "work's asks"
+    summary: "Needs you: the ask, \"Approve ›\" on its right."
+    serves: [AsksDesk, AskRow]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/02-click.png", caption: "after step 2 of the trial"}
+  - id: ask
+    kind: screen-state
+    status: current
+    title: "the ask open, its proposal in focus"
+    summary: "Step 3 · the post for #team: ProposalDoc, Approve on the right, Send back and Discuss on the left."
+    serves: [AskOpen, AskPlan, FocusPane, AskFocus, ProposalDoc, AskAnswerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/03-click.png", caption: "after step 3 of the trial"}
+      - {type: "decision", path: "docs/decisions.md", anchor: "propose-the-approval-is-the-protected-step-carl-2026-12-17", caption: "propose: the approval is the protected step"}
+  - id: done
+    kind: screen-state
+    status: current
+    title: "the ask done, its plan gone"
+    summary: "\"DONE … Nothing needs you here.\" The left side has only \"▸ How it went · 1 helper\": no steps, no team-post.md. Its signal still ends \"Waiting on you: - Proposal: the post for #team…\". The checks pass."
+    serves: [AskOpen, AskPlan, FocusPane]
+    stuck: "What the approval did is not shown: once the plan closes the ask has no steps or items (stepsOf returns none without root.plan), so team-post.md is not listed, and the signal is the last message, which still says it waits on you."
+    stuck_at:
+      - {file: "desk/src/asks/model.ts", text: "if (!plan) return [];"}
+      - {file: "desk/src/asks/model.ts", symbol: "stateOf"}
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/04-click.png", caption: "after step 4 of the trial"}
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/05-look.png", caption: "after step 5 of the trial"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/05-look.txt", caption: "what the screen read at step 5"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", caption: "the trial's report: PASS"}
+
+edges:
+  - {from: contexts, to: work, kind: click, label: "work", step: 2, status: current, spec: approve-proposal.asks.1, serves: [AsksDesk, asksRoute]}
+  - {from: work, to: ask, kind: click, label: "Can we summarize the work done on friday?", step: 3, status: current, spec: approve-proposal.asks.2, serves: [AskRow, asksRoute, plansStore, epPlans, svcAsks]}
+  - {from: ask, to: done, kind: click, label: "Approve", step: 4, status: current, spec: approve-proposal.asks.3, serves: [AskAnswerBar, plansStore, epAnswer, svcAsks, asksData]}

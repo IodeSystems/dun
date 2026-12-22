@@ -1,0 +1,104 @@
+name: flow-finished-ask-old
+kind: flow
+title: "Review what a finished ask did — old view"
+summary: >-
+  ux/goals/finished-ask.md on the site fixture, in the tiled desk: the earlier
+  session told by its last reply, its chat, then its file through This
+  computer › Files. Passes. Both of site's sessions read "site · dun.managed
+  @ laptop · not running" in the side bar: only Previous sessions' last reply
+  tells them apart.
+structure: desk-structure
+goal: ux/goals/finished-ask.md
+view: old
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old
+feature:
+  ref: desk/finished-ask
+  title: "Review what a finished ask did"
+
+specs:
+  - id: finished-ask.old.1
+    given: desk
+    then: session
+    text: |
+      Scenario: Open the session that wrote it
+      Given the desk with nothing open
+      When the person clicks "Open the earlier session site: I wrote launch-checklist.md"
+      Then the earlier session's chat
+  - id: finished-ask.old.2
+    given: session
+    then: pcmenu
+    text: |
+      Scenario: Open the session's computer menu
+      Given the earlier session's chat
+      When the person clicks "This computer"
+      Then the This computer menu
+  - id: finished-ask.old.3
+    given: pcmenu
+    then: files
+    text: |
+      Scenario: Open its files
+      Given the This computer menu
+      When the person clicks "Files"
+      Then the Files window of ~/site
+  - id: finished-ask.old.4
+    given: files
+    then: doc
+    text: |
+      Scenario: Open the checklist
+      Given the Files window of ~/site
+      When the person clicks "launch-checklist.md"
+      Then launch-checklist.md open in an editor
+
+nodes:
+  - id: desk
+    kind: screen-state
+    status: current
+    title: "the desk with nothing open"
+    summary: "Previous sessions: \"Open the earlier session site: I wrote launch-checklist.md…\" and the plan's session, both named site."
+    serves: [Desk, SideNav, EmptyDesk, PreviousList]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/steps/01-look.png", caption: "the first screen"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/steps/01-look.txt", caption: "what the screen read at step 1"}
+  - id: session
+    kind: screen-state
+    status: current
+    title: "the earlier session's chat"
+    summary: "The request, its tool calls (file_write: launch-checklist.md) and its last reply."
+    serves: [SessionTile, ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/steps/02-click.png", caption: "after step 2 of the trial"}
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/steps/03-look.png", caption: "after step 3 of the trial"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/steps/03-look.txt", caption: "what the screen read at step 3"}
+  - id: pcmenu
+    kind: screen-state
+    status: current
+    title: "the This computer menu"
+    summary: "Files, Terminal, Browser in ~/site."
+    serves: [ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/steps/04-click.png", caption: "after step 4 of the trial"}
+  - id: files
+    kind: screen-state
+    status: current
+    title: "the Files window of ~/site"
+    summary: "The folder's files, launch-checklist.md among them."
+    serves: [FilesTile]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/steps/05-click.png", caption: "after step 5 of the trial"}
+  - id: doc
+    kind: screen-state
+    status: current
+    title: "launch-checklist.md open in an editor"
+    summary: "The checklist's contents on screen (\"style.css is minified\"). The check passes."
+    serves: [EditorTile]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/steps/06-click.png", caption: "after step 6 of the trial"}
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/steps/07-look.png", caption: "after step 7 of the trial"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/steps/07-look.txt", caption: "what the screen read at step 7"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", caption: "the trial's report: PASS"}
+
+edges:
+  - {from: desk, to: session, kind: click, label: "Open the earlier session site: I wrote launch-checklist.md", step: 2, status: current, spec: finished-ask.old.1, serves: [PreviousList, sessionsStore, AcpConn, epAcp, logged, epSessions]}
+  - {from: session, to: pcmenu, kind: click, label: "This computer", step: 4, status: current, spec: finished-ask.old.2, serves: [ComposerBar]}
+  - {from: pcmenu, to: files, kind: click, label: "Files", step: 5, status: current, spec: finished-ask.old.3, serves: [FilesTile, epFs]}
+  - {from: files, to: doc, kind: click, label: "launch-checklist.md", step: 6, status: current, spec: finished-ask.old.4, serves: [FilesTile, EditorTile, epFs]}

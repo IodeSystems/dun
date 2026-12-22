@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{.Title}}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#fbfaf7; --fg:#1d1c1a; --mute:#6b675f; --line:#dedad2; --acc:#2d5fa8; --bad:#b3261e; --add:#1f7a3a; --chg:#a86a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; color:var(--fg); background:var(--bg); display:grid; grid-template-columns: 240px 1fr 440px; height:100vh; }
+  nav { border-right:1px solid var(--line); overflow:auto; padding:12px; }
+  nav h1 { font-size:13px; margin:0 0 10px; color:var(--mute); font-weight:600; }
+  nav h2 { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:16px 0 4px; }
+  nav button { display:block; width:100%; text-align:left; border:0; background:none; padding:5px 8px; border-radius:6px; cursor:pointer; font:inherit; color:inherit; }
+  nav button.on { background:#ebe7df; font-weight:600; }
+  nav .meta { color:var(--mute); font-size:12px; }
+  nav .bad { color:var(--bad); }
+  main { overflow:auto; padding:16px 20px; }
+  main h2 { margin:0 0 4px; font-size:18px; }
+  main p.sum { margin:0 0 12px; color:var(--mute); max-width:80ch; }
+  #diagram svg { max-width:none !important; }
+  #diagram.fit svg { max-width:100% !important; height:auto; }
+  .tool { font:inherit; font-size:12px; border:1px solid var(--line); background:#fff; border-radius:4px; padding:2px 8px; cursor:pointer; margin-bottom:8px; }
+  #diagram g.node { cursor:pointer; }
+  #diagram g.node.sel rect, #diagram g.node.sel polygon, #diagram g.node.sel path { stroke:var(--acc) !important; stroke-width:3px !important; }
+  aside { border-left:1px solid var(--line); overflow:auto; padding:14px 16px; background:#fff; }
+  aside h3 { margin:0 0 2px; font-size:16px; }
+  aside h4 { margin:16px 0 4px; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); }
+  aside .kind { color:var(--mute); font-size:12px; }
+  aside .stuck { border-left:3px solid var(--bad); background:#fdf1f0; padding:6px 10px; margin:10px 0; }
+  aside img { max-width:100%; border:1px solid var(--line); border-radius:4px; display:block; margin:4px 0; cursor:zoom-in; }
+  aside pre { background:#f5f3ee; padding:8px; overflow:auto; font-size:12px; max-height:340px; white-space:pre; }
+  aside .art { margin:8px 0 12px; }
+  aside .cap { font-size:12px; color:var(--mute); }
+  aside ul { padding-left:18px; margin:4px 0; }
+  aside a { color:var(--acc); }
+  .link { text-align:left; border:0; background:none; color:var(--acc); padding:0; cursor:pointer; font:inherit; text-decoration:underline; }
+  .legend span { display:inline-block; padding:1px 8px; border-radius:4px; margin-right:6px; font-size:12px; }
+  .spec { border:1px solid var(--line); background:#fff; border-radius:6px; padding:8px 12px; margin:8px 0; max-width:90ch; cursor:pointer; }
+  .spec.sel { border-color:var(--acc); box-shadow:0 0 0 2px #d6e2f5; }
+  .spec pre { margin:4px 0; white-space:pre-wrap; font-size:13px; background:none; padding:0; }
+  .st { font-size:11px; padding:0 6px; border-radius:4px; }
+  .st.added { background:#dff5e3; } .st.removed { background:#fbe3e1; } .st.changed { background:#fff1cc; }
+  .touch { background:#fff; border:1px solid var(--line); border-radius:6px; padding:8px 12px; margin:8px 0 14px; max-width:80ch; }
+  #zoom { position:fixed; inset:0; background:rgba(0,0,0,.8); display:none; align-items:center; justify-content:center; cursor:zoom-out; }
+  #zoom img { max-width:96vw; max-height:96vh; }
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main><h2 id="gtitle"></h2><p class="sum" id="gsum"></p><div id="extra"></div><div id="diagram"></div><div id="specs"></div></main>
+<aside id="panel"><p class="kind">Click a node.</p></aside>
+<div id="zoom" onclick="this.style.display='none'"><img alt=""></div>
+<script src="mermaid.min.js"></script>
+<script>
+const DATA = {{.Data}};
+const graphs = DATA.graphs || [];
+const byName = Object.fromEntries(graphs.map((g) => [g.name, g]));
+const diffG = DATA.diffGraph;
+let cur = null, sel = null, fit = true, hood = "";
+
+/** g cut to node id and the nodes one edge away: a big graph read a piece at a time. */
+function around(g, id) {
+  const keep = new Set([id]);
+  for (const e of g.edges) if (e.from === id || e.to === id) keep.add(e.from), keep.add(e.to);
+  return { ...g, nodes: g.nodes.filter((n) => keep.has(n.id)), edges: g.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const mm = (s) => String(s ?? "").replace(/"/g, "#quot;").replace(/[<>]/g, (c) => (c === "<" ? "#lt;" : "#gt;")).replace(/\n/g, " ");
+
+function nav() {
+  const el = document.getElementById("nav");
+  let h = "<h1>docs/graphs</h1>";
+  if (diffG) h += `<h2>Diff</h2><button data-g="__diff">${esc(diffG.title || diffG.name)}<div class="meta">${esc(DATA.diff.base)} → ${esc(DATA.diff.change)}</div></button>`;
+  const st = graphs.filter((g) => g.kind === "structure");
+  if (st.length) h += "<h2>Structure</h2>" + st.map(btn).join("");
+  const goals = [...new Set(graphs.filter((g) => g.kind === "flow").map((g) => g.goal))];
+  for (const goal of goals) {
+    const fs = graphs.filter((g) => g.kind === "flow" && g.goal === goal);
+    h += `<h2>${esc(goal.replace(/^ux\/goals\//, "").replace(/\.md$/, ""))}</h2>` + fs.map(btn).join("");
+  }
+  el.innerHTML = h;
+  el.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g)));
+}
+function btn(g) {
+  const stuck = g.nodes.filter((n) => n.stuck).length;
+  const label = g.kind === "flow" ? `${g.view === "asks" ? "Asks view" : "old view"}` : g.title || g.name;
+  return `<button data-g="${esc(g.name)}">${esc(label)}<div class="meta">${g.nodes.length} nodes · ${g.edges.length} edges${stuck ? ` · <span class="bad">${stuck} stuck</span>` : ""}</div></button>`;
+}
+
+function mermaidOf(g) {
+  const ids = new Map(g.nodes.map((n, i) => [n.id, "n" + i]));
+  const L = ["flowchart TD"];
+  const line = (n) => {
+    const t = mm((n.stuck ? "⚠ " : "") + n.title) + (g.kind === "structure" ? `<br/><small>${n.kind}</small>` : "");
+    const shape = n.kind === "store" ? [`[("`, `")]`] : n.kind === "endpoint" || n.kind === "route" ? [`[/"`, `"/]`] : g.kind === "flow" ? [`("`, `")`] : [`["`, `"]`];
+    return `  ${ids.get(n.id)}${shape[0]}${t}${shape[1]}`;
+  };
+  const groups = [...new Set(g.nodes.map((n) => n.group || ""))];
+  for (const gr of groups) {
+    const ns = g.nodes.filter((n) => (n.group || "") === gr);
+    if (gr) L.push(`  subgraph g${groups.indexOf(gr)}["${mm(gr)}"]`);
+    for (const n of ns) L.push(line(n));
+    if (gr) L.push("  end");
+  }
+  g.edges.forEach((e) => {
+    const lab = g.kind === "flow" ? `${e.kind} “${e.label}”` : e.kind;
+    const arrow = g.kind === "structure" && e.kind === "reads" ? "-.->" : "-->";
+    L.push(`  ${ids.get(e.from)} ${arrow}|"${mm(lab)}"| ${ids.get(e.to)}`);
+  });
+  L.push("  classDef stuck stroke:#b3261e,stroke-width:3px,fill:#fdf1f0");
+  L.push("  classDef added fill:#dff5e3,stroke:#1f7a3a,stroke-width:2px");
+  L.push("  classDef removed fill:#fbe3e1,stroke:#b3261e,stroke-width:2px,stroke-dasharray:5 4");
+  L.push("  classDef changed fill:#fff1cc,stroke:#a86a00,stroke-width:2px");
+  for (const n of g.nodes) {
+    if (n.status && n.status !== "current") L.push(`  class ${ids.get(n.id)} ${n.status}`);
+    else if (n.stuck) L.push(`  class ${ids.get(n.id)} stuck`);
+  }
+  const col = { added: "#1f7a3a", removed: "#b3261e", changed: "#a86a00" };
+  g.edges.forEach((e, i) => col[e.status] && L.push(`  linkStyle ${i} stroke:${col[e.status]},stroke-width:3px${e.status === "removed" ? ",stroke-dasharray:5 4" : ""}`));
+  return { text: L.join("\n"), ids };
+}
+
+let renders = 0;
+async function show(name, pick) {
+  const g = name === "__diff" ? diffG : byName[name];
+  if (!g) return;
+  cur = g;
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.g === name));
+  document.getElementById("gtitle").textContent = g.title || g.name;
+  document.getElementById("gsum").textContent = g.summary || "";
+  const extra = document.getElementById("extra");
+  extra.innerHTML = "";
+  if (name === "__diff") extra.innerHTML = `<p class="sum">${esc(DATA.diff.base)} → ${esc(DATA.diff.change)}</p>`;
+  const changed = g.nodes.some((n) => n.status !== "current") || g.edges.some((e) => e.status !== "current");
+  if (changed) {
+    const tl = g.touched || [];
+    const t = tl.length ? tl.map((x) => `<li><button class="link" data-g="${esc(x.flow)}">${esc(byName[x.flow]?.title || x.flow)}</button> — via ${x.via.map(esc).join(", ")}</li>`).join("") : "<li>none</li>";
+    const n = (c) => g.nodes.filter((x) => x.status === c).length + " nodes, " + g.edges.filter((x) => x.status === c).length + " edges";
+    extra.innerHTML += `<p class="legend"><span style="background:#dff5e3">added: ${n("added")}</span><span style="background:#fbe3e1">removed: ${n("removed")}</span><span style="background:#fff1cc">changed: ${n("changed")}</span></p><div class="touch"><strong>Flows this change touches</strong><ul>${t}</ul></div>`;
+  }
+  if (g.kind === "flow") {
+    const links = [g.goal && `goal: <a href="file://${esc(DATA.root)}/${esc(g.goal)}">${esc(g.goal)}</a>`, g.trial && `trial: <a href="file://${esc(g.trial)}/report.md">${esc(g.trial)}</a>`, g.structure && `structure: <button class="link" data-g="${esc(g.structure)}">${esc(g.structure)}</button>`].filter(Boolean);
+    if (g.feature) links.unshift(`feature: <strong>${esc(g.feature.title)}</strong> <code>${esc(g.feature.ref)}</code>`);
+    extra.innerHTML += `<p class="sum">${links.join(" · ")}</p>`;
+    extra.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g)));
+  }
+  extra.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g)));
+  specList(g);
+  if (hood && !g.nodes.some((n) => n.id === hood)) hood = "";
+  if (hood) extra.insertAdjacentHTML("beforeend", `<button class="tool" id="hoodBtn">The whole graph (showing ${esc(g.nodes.find((n) => n.id === hood).title)} and its neighbours)</button> `);
+  if (hood) document.getElementById("hoodBtn").onclick = () => { hood = ""; show(name, sel); };
+  const { text, ids } = mermaidOf(hood ? around(g, hood) : g);
+  const back = new Map([...ids].map(([k, v]) => [v, k]));
+  const el = document.getElementById("diagram");
+  el.classList.toggle("fit", fit);
+  extra.insertAdjacentHTML("beforeend", `<button class="tool" id="fitBtn">${fit ? "Actual size" : "Fit to width"}</button>`);
+  document.getElementById("fitBtn").onclick = () => { fit = !fit; show(name, sel); };
+  try {
+    const { svg } = await mermaid.render("m" + renders++, text);
+    el.innerHTML = svg;
+  } catch (e) {
+    el.innerHTML = `<pre>${esc(e.message)}\n\n${esc(text)}</pre>`;
+    return;
+  }
+  el.querySelectorAll("g.node").forEach((gn) => {
+    const m = /flowchart-(n\d+)-/.exec(gn.id);
+    const id = m && back.get(m[1]);
+    if (!id) return;
+    gn.dataset.node = id;
+    gn.addEventListener("click", () => select(id));
+  });
+  location.hash = encodeURIComponent(name) + (pick ? "/" + encodeURIComponent(pick) : "");
+  if (pick) select(pick);
+}
+
+// A flow's specs, each Given / When / Then, with what serves its step.
+function specList(g) {
+  const el = document.getElementById("specs");
+  if (g.kind !== "flow" || !g.specs?.length) return (el.innerHTML = "");
+  const sg = byName[g.structure];
+  const t = (id) => sg?.nodes.find((x) => x.id === id)?.title || id;
+  el.innerHTML = `<h3>Specs (${g.specs.length})</h3>` + g.specs.map((sp) => {
+    const e = g.edges.find((x) => x.spec === sp.id);
+    return `<div class="spec" data-spec="${esc(sp.id)}"><code>${esc(sp.id)}</code>${e && e.status !== "current" ? ` <span class="st ${esc(e.status)}">${esc(e.status)}</span>` : ""}<pre>${esc(sp.text)}</pre>${e ? `<div class="cap">served by: ${(e.serves || []).map((s) => `<button class="link" data-g="${esc(g.structure)}" data-n="${esc(s)}">${esc(t(s))}</button>`).join(", ")}</div>` : ""}</div>`;
+  }).join("");
+  el.querySelectorAll(".spec").forEach((d) => (d.onclick = (ev) => { if (ev.target.dataset?.g) return; const sp = g.specs.find((x) => x.id === d.dataset.spec); if (sp) select(sp.then, sp.id); }));
+  el.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g, b.dataset.n)));
+}
+
+function vnode(g, id) {
+  return (g.vnodes || []).find((n) => n.id === id);
+}
+
+function select(id, spec) {
+  sel = id;
+  document.querySelectorAll(".spec").forEach((d) => d.classList.toggle("sel", d.dataset.spec === spec));
+  document.querySelectorAll("#diagram g.node").forEach((gn) => gn.classList.toggle("sel", gn.dataset.node === id));
+  const g = cur, n = vnode(g, id);
+  if (!n) return;
+  const name = g === diffG ? "__diff" : g.name;
+  history.replaceState(null, "", "#" + encodeURIComponent(name) + "/" + encodeURIComponent(id));
+  let h = `<h3>${esc(n.title)}</h3><p class="kind">${esc(n.kind)} · <code>${esc(n.id)}</code>${n.group ? " · " + esc(n.group) : ""}</p>`;
+  if (n.status && n.status !== "current") h += `<p class="kind"><span class="st ${esc(n.status)}">${esc(n.status)}</span></p>`;
+  h += `<p>${esc(n.summary)}</p>`;
+  if (hood !== id) h += `<p><button class="tool" id="onlyHood">Only it and its neighbours</button></p>`;
+  if (n.stuck) h += `<div class="stuck"><strong>Stuck:</strong> ${esc(n.stuck)}${cites(n.stuckCode)}</div>`;
+  if (n.sources?.length) h += `<h4>Source</h4>${cites(n.sources)}`;
+  if (n.serves?.length) {
+    const sg = byName[g.structure];
+    h += `<h4>Served by (${esc(g.structure)})</h4><ul>${n.serves.map((s) => `<li><button class="link" data-g="${esc(g.structure)}" data-n="${esc(s)}">${esc(sg?.nodes.find((x) => x.id === s)?.title || s)}</button></li>`).join("")}</ul>`;
+  }
+  if (g.kind === "structure") {
+    const fl = graphs.filter((f) => f.kind === "flow" && f.structure === g.name);
+    const uses = fl.flatMap((f) => f.nodes.filter((x) => (x.serves || []).includes(id)).map((x) => ({ f, x })));
+    if (uses.length) h += `<h4>Screen states it draws</h4><ul>${uses.map(({ f, x }) => `<li><button class="link" data-g="${esc(f.name)}" data-n="${esc(x.id)}">${esc(f.title)}: ${esc(x.title)}</button>${x.stuck ? ' <span style="color:var(--bad)">⚠ stuck</span>' : ""}</li>`).join("")}</ul>`;
+    const steps = fl.flatMap((f) => f.edges.filter((e) => (e.serves || []).includes(id)).map((e) => ({ f, e })));
+    if (steps.length) h += `<h4>Spec steps it carries</h4><ul>${steps.map(({ f, e }) => `<li><button class="link" data-g="${esc(f.name)}" data-n="${esc(e.to)}">${esc(f.title)}: ${esc(e.kind)} “${esc(e.label)}”</button> <span class="cap">${esc(e.spec)}</span></li>`).join("")}</ul>`;
+  }
+  const out = g.edges.filter((e) => e.from === id), inn = g.edges.filter((e) => e.to === id);
+  const t = (nid) => g.nodes.find((x) => x.id === nid)?.title || nid;
+  const elab = (e) => (g.kind === "flow" ? `${e.kind} “${esc(e.label)}” <span class="cap">(${esc(e.spec)}${e.step ? ", step " + e.step : ""})</span>` : esc(e.kind)) + (e.status && e.status !== "current" ? ` <span class="st ${esc(e.status)}">${esc(e.status)}</span>` : "");
+  if (inn.length) h += `<h4>In</h4><ul>${inn.map((e) => `<li>${esc(t(e.from))} — ${elab(e)}</li>`).join("")}</ul>`;
+  if (out.length) h += `<h4>Out</h4><ul>${out.map((e) => `<li>${elab(e)} → ${esc(t(e.to))}</li>`).join("")}</ul>`;
+  if (n.arts?.length) {
+    h += "<h4>Artifacts</h4>";
+    for (const a of n.arts) {
+      h += `<div class="art"><div><strong>${esc(a.type)}</strong> · ${esc(a.caption)}</div>`;
+      if (a.img) h += `<img src="${esc(a.img)}" alt="${esc(a.caption)}" loading="lazy">`;
+      h += `<div class="cap"><a href="${esc(a.href)}">${esc(a.path || a.url)}${a.anchor ? "#" + esc(a.anchor) : ""}</a></div>`;
+      if (a.text) h += `<details><summary class="cap">the section</summary><pre style="white-space:pre-wrap">${esc(a.text)}</pre></details>`;
+      h += "</div>";
+    }
+  }
+  const p = document.getElementById("panel");
+  p.innerHTML = h;
+  const oh = document.getElementById("onlyHood");
+  if (oh) oh.onclick = () => { hood = id; show(name, id); };
+  p.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g, b.dataset.n)));
+  p.querySelectorAll("img").forEach((im) => (im.onclick = () => { const z = document.getElementById("zoom"); z.querySelector("img").src = im.src; z.style.display = "flex"; }));
+}
+
+function cites(cs) {
+  return (cs || []).map((c) => `<div class="art"><a href="${esc(c.href)}">${esc(c.file)}${c.line ? ":" + c.line : ""}</a> <code>${esc(c.symbol || c.text)}</code>${c.excerpt ? `<details><summary class="cap">the code</summary><pre>${esc(c.excerpt)}</pre></details>` : ""}</div>`).join("");
+}
+
+mermaid.initialize({ startOnLoad: false, securityLevel: "loose", theme: "neutral", flowchart: { htmlLabels: true, useMaxWidth: false }, maxTextSize: 200000 });
+nav();
+const [hg, hn] = location.hash.slice(1).split("/").map(decodeURIComponent);
+show(hg && (byName[hg] || (hg === "__diff" && diffG)) ? hg : diffG ? "__diff" : graphs[0]?.name, hn);
+</script>
+</body>
+</html>

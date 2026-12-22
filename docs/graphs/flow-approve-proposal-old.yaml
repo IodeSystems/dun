@@ -1,0 +1,67 @@
+name: flow-approve-proposal-old
+kind: flow
+title: "Approve a proposal — old view"
+summary: >-
+  ux/goals/approve-proposal.md on the perf fixture, in the tiled desk: the row
+  in Waiting on you, Approve. Passes; the queue says "All dun!".
+structure: desk-structure
+goal: ux/goals/approve-proposal.md
+view: old
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old
+feature:
+  ref: desk/approve-proposal
+  title: "Approve a pending proposal"
+
+specs:
+  - id: approve-proposal.old.1
+    given: desk
+    then: queue
+    text: |
+      Scenario: Open the proposal
+      Given the desk with nothing open
+      When the person clicks "work proposes"
+      Then the proposal in Waiting on you
+  - id: approve-proposal.old.2
+    given: queue
+    then: done
+    text: |
+      Scenario: Approve it
+      Given the proposal in Waiting on you
+      When the person clicks "Approve"
+      Then the queue empty
+
+nodes:
+  - id: desk
+    kind: screen-state
+    status: current
+    title: "the desk with nothing open"
+    summary: "Waiting on you in the side bar: \"work proposes: the post for #team about Friday's work\"."
+    serves: [Desk, SideNav, QueueRow, EmptyDesk]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/01-look.png", caption: "the first screen"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/01-look.txt", caption: "what the screen read at step 1"}
+      - {type: "decision", path: "docs/decisions.md", anchor: "asks-and-proposals-are-one-list-carl-2026-12-17", caption: "asks and proposals are one list"}
+  - id: queue
+    kind: screen-state
+    status: current
+    title: "the proposal in Waiting on you"
+    summary: "Its head, What / On approve / Why, the post, Approve on the right, and the proposal's discussion box."
+    serves: [PlansWin, QueueItem, AskCard, ProposalDoc, AskAnswerBar, ItemDiscussion]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/02-click.png", caption: "after step 2 of the trial"}
+      - {type: "decision", path: "docs/decisions.md", anchor: "propose-the-approval-is-the-protected-step-carl-2026-12-17", caption: "propose: the approval is the protected step"}
+  - id: done
+    kind: screen-state
+    status: current
+    title: "the queue empty"
+    summary: "\"All dun!\": the proposal approved and the post written. The checks pass."
+    serves: [PlansWin]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/03-click.png", caption: "after step 3 of the trial"}
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/04-look.png", caption: "after step 4 of the trial"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/04-look.txt", caption: "what the screen read at step 4"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/report.md", caption: "the trial's report: PASS"}
+
+edges:
+  - {from: desk, to: queue, kind: click, label: "work proposes", step: 2, status: current, spec: approve-proposal.old.1, serves: [QueueRow, plansView, PlansWin, plansStore, epPlans, svcAsks]}
+  - {from: queue, to: done, kind: click, label: "Approve", step: 3, status: current, spec: approve-proposal.old.2, serves: [AskAnswerBar, plansStore, epAnswer, svcAsks]}

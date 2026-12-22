@@ -1,0 +1,678 @@
+name: desk-structure
+kind: structure
+title: "The desk's sessions and Asks area, as on dev"
+summary: >-
+  The components, stores, routes and gateway endpoints that the four user
+  flows (ux/goals/) go through, in the old view (the tiled desk) and the
+  Asks view. Read from the code at 346d1227; each node cites its file and
+  symbol (tools/graphview checks them).
+
+nodes:
+  # ---- the shell
+  - id: App
+    kind: component
+    status: current
+    group: Shell
+    title: "App"
+    summary: >-
+      The page: sign-in, then one of pop-out, the Asks view (AsksShell, when
+      the Asks toggle is on), the phone, or the desk.
+    source:
+      - {file: desk/src/App.tsx, symbol: App}
+      - {file: desk/src/App.tsx, symbol: AsksShell}
+    artifacts:
+      - {type: decision, path: docs/decisions.md, anchor: dun-acp-a-tiled-web-desk-for-acp-agents-on-many-hosts-carl-2026-12-10, caption: the desk}
+  - id: asksToggle
+    kind: store
+    status: current
+    group: Shell
+    title: "Asks view switch"
+    summary: >-
+      A setting kept in this browser (localStorage dun-acp.asksView): on,
+      the Asks view shows in place of the desk. "Desk view" and "Open the
+      Asks view" / "Asks view" flip it.
+    source:
+      - {file: desk/src/asks/toggle.ts, symbol: setAsksView}
+      - {file: desk/src/asks/toggle.ts, symbol: useAsksView}
+    artifacts:
+      - {type: doc, path: docs/asks.md, anchor: the-asks-view-as-built-phase-1, caption: "The Asks view (as built, phase 1)"}
+  - id: Desk
+    kind: component
+    status: current
+    group: Old view
+    title: "Desk (tiles)"
+    summary: >-
+      The side bar and the tiled main area; each tile (Tile) draws one
+      window by kind: a session, Waiting on you (plans), files, an editor.
+      With no window open it draws the empty desk.
+    source:
+      - {file: desk/src/App.tsx, symbol: Desk}
+      - {file: desk/src/App.tsx, symbol: Tile}
+
+  # ---- the old view
+  - id: SideNav
+    kind: component
+    status: current
+    group: Old view
+    title: "Side bar (SideNav)"
+    summary: >-
+      Sections: New session, Asks view, Waiting on you (QueueRow per ask),
+      Your asks, Tasks, Today, Earlier, Hosts. Sessions show as
+      "<folder> · <agent> @ <host> · <state>".
+    source:
+      - {file: desk/src/nav/SideNav.tsx, symbol: SideNav}
+      - {file: desk/src/nav/SideNav.tsx, symbol: newSession}
+    artifacts:
+      - {type: decision, path: docs/decisions.md, anchor: dun-acp-a-side-navigation-a-rail-on-the-desktop-and-a-drawer-on-the-phone-carl-2026-12-11, caption: the side navigation}
+      - {type: decision, path: docs/decisions.md, anchor: the-side-bars-sessions-in-groups-by-state-carl-2026-12-12, caption: sessions in groups by state}
+  - id: QueueRow
+    kind: component
+    status: current
+    group: Old view
+    title: "Waiting on you row (QueueRow)"
+    summary: >-
+      One ask or proposal in the side bar: "<folder> proposes: <what>" or
+      "<folder> asks: <question>", with a pin. Opens the queue at it.
+    source:
+      - {file: desk/src/nav/SideNav.tsx, symbol: QueueRow}
+      - {file: desk/src/plans/waitqueue.ts, symbol: itemLabel}
+    artifacts:
+      - {type: decision, path: docs/decisions.md, anchor: asks-and-proposals-are-one-list-carl-2026-12-17, caption: asks and proposals are one list}
+  - id: EmptyDesk
+    kind: component
+    status: current
+    group: Old view
+    title: "Empty desk"
+    summary: >-
+      What a desk with no window shows: "Nothing open" (or "N need you"),
+      Open the Asks view, Still running, Previous sessions, New session per
+      agent, Open (Files, Terminal, Browser, Hosts).
+    source:
+      - {file: desk/src/EmptyDesk.tsx, symbol: EmptyDesk}
+    artifacts:
+      - {type: decision, path: docs/decisions.md, anchor: what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20, caption: what opens}
+  - id: PreviousList
+    kind: component
+    status: current
+    group: Old view
+    title: "Previous sessions (PreviousList)"
+    summary: >-
+      Earlier sessions, newest first, each "Open the earlier session
+      <name>: <its last reply>"; opening one attaches it in a window.
+    source:
+      - {file: desk/src/SessionList.tsx, symbol: PreviousList}
+      - {file: desk/src/SessionList.tsx, symbol: openPrevious}
+  - id: FolderPicker
+    kind: component
+    status: current
+    group: Old view
+    title: "Folder picker"
+    summary: >-
+      Where a new session starts: the host's folders, the path to type;
+      "Start session here" starts it. Also Add a folder (marks a project).
+    source:
+      - {file: desk/src/FolderPicker.tsx, symbol: pickFolder}
+      - {file: desk/src/FolderPicker.tsx, symbol: Picker}
+    artifacts:
+      - {type: decision, path: docs/decisions.md, anchor: dun-acp-closing-a-sessions-window-hides-it-end-ends-it-a-new-session-picks-its-folder-carl-2026-12-10, caption: a new session picks its folder}
+  - id: FilesTile
+    kind: component
+    status: current
+    group: Old view
+    title: "Files window"
+    summary: "The folder's files (with git state); a file opens in an editor tile."
+    source:
+      - {file: desk/src/tiles/FilesTile.tsx, symbol: FilesTile}
+      - {file: desk/src/editor/open.ts, symbol: openFile}
+  - id: EditorTile
+    kind: component
+    status: current
+    group: Old view
+    title: "Editor window"
+    summary: >-
+      A file to edit (CodeMirror), a Markdown file with its preview, Save.
+      Nothing in it discusses the file with the agent that wrote it.
+    source:
+      - {file: desk/src/editor/EditorTile.tsx, symbol: EditorTile}
+
+  # ---- the session window (both views)
+  - id: SessionTile
+    kind: component
+    status: current
+    group: Session window
+    title: "Session window (SessionTile)"
+    summary: >-
+      A session's chat: its log rows (messages, tool calls, asks), the plan
+      line and the composer. In discussion mode (inside ChatPane) its
+      composer is labelled "Ask about this item" and has no bar.
+    source:
+      - {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
+      - {file: desk/src/tiles/SessionTile.tsx, symbol: composerName}
+  - id: ComposerBar
+    kind: component
+    status: current
+    group: Session window
+    title: "Composer and its bar"
+    summary: >-
+      The message box ("Message <name>") and under it This computer, Tool
+      calls, Servers and rules, Done when, Model and thinking, Send. This computer opens Files, Terminal, Browser for the folder.
+    source:
+      - {file: desk/src/tiles/SessionTile.tsx, symbol: ComposerBar}
+      - {file: desk/src/tiles/Composer.tsx, symbol: PcMenu}
+      - {file: desk/src/tiles/SessionTile.tsx, text: "Ask about this item"}
+  - id: WaitingLink
+    kind: component
+    status: current
+    group: Session window
+    title: '"N waiting on you" link'
+    summary: "In a session tile's tab bar when its asks wait; opens Waiting on you scoped to it."
+    source:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: WaitingLink}
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: openWaiting}
+    artifacts:
+      - {type: decision, path: docs/decisions.md, anchor: asks-and-proposals-render-off-the-chat-carl-2026-12-18, caption: asks render off the chat}
+
+  # ---- Waiting on you and the cards both views share
+  - id: plansView
+    kind: route
+    status: current
+    group: Plans
+    title: "Plans window view (PlansView)"
+    summary: >-
+      What the Plans window shows: Waiting on you ("asks"), the queue at
+      one item ({queue: key}), a plan. openQueue zooms it full screen.
+    source:
+      - {file: desk/src/store.ts, symbol: PlansView}
+      - {file: desk/src/store.ts, symbol: openQueue}
+  - id: PlansWin
+    kind: component
+    status: current
+    group: Plans
+    title: "Plans window"
+    summary: "Waiting on you as a list, the queue (QueueView, one item at a time with Later and Pin), or a plan, by its view."
+    source:
+      - {file: desk/src/plans/PlansWin.tsx, symbol: PlansWin}
+    artifacts:
+      - {type: doc, path: docs/asks.md, anchor: waiting-on-you-a-list-and-a-queue, caption: "Waiting on you: a list and a queue"}
+  - id: QueueItem
+    kind: component
+    status: current
+    group: Plans
+    title: "Queue item"
+    summary: >-
+      The item: its head ("work proposes: …"), the briefing, the card
+      (AskCard), and below it its discussion (ItemDiscussion) when the item
+      is discussable, else the owner's chat (ChatPane).
+    source:
+      - {file: desk/src/plans/QueueView.tsx, symbol: Item}
+      - {file: desk/src/plans/QueueView.tsx, symbol: discussable}
+  - id: AskCard
+    kind: component
+    status: current
+    group: Plans
+    title: "Ask card"
+    summary: "An ask's or proposal's card: its document (ProposalDoc) and its answer (AskAnswerBar)."
+    source:
+      - {file: desk/src/plans/AskCard.tsx, symbol: AskCard}
+  - id: ProposalDoc
+    kind: component
+    status: current
+    group: Plans
+    title: "Proposal document"
+    summary: 'A proposal''s What / On approve / Why, and its artifacts (the post, a diff).'
+    source:
+      - {file: desk/src/plans/ProposalDoc.tsx, symbol: ProposalDoc}
+    artifacts:
+      - {type: decision, path: docs/decisions.md, anchor: propose-the-approval-is-the-protected-step-carl-2026-12-17, caption: "propose: the approval is the protected step"}
+  - id: AskAnswerBar
+    kind: component
+    status: current
+    group: Plans
+    title: "Answer bar"
+    summary: "Approve on the right; Reject / Send back and Discuss on the left. Sends the answer to /plans/answer."
+    source:
+      - {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+    artifacts:
+      - {type: decision, path: docs/decisions.md, anchor: one-ask-four-kinds-one-store-one-answer-path-carl-2026-12-17, caption: one answer path}
+  - id: ItemDiscussion
+    kind: component
+    status: current
+    group: Plans
+    title: "Item discussion"
+    summary: >-
+      One item's discussion: a sub-agent of the owner session, looked up
+      (_dun/discuss) on open, started by the first message or Discuss. When
+      the owner reports no discussions (null), it shows the owner's own
+      chat instead.
+    source:
+      - {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+      - {file: desk/src/plans/Discussion.tsx, symbol: discussionKey}
+    artifacts:
+      - {type: doc, path: docs/asks.md, anchor: one-discussion-per-item-carl-2026-12-18, caption: one discussion per item}
+      - {type: decision, path: docs/decisions.md, anchor: a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18, caption: a discussion is a sub-agent per item}
+  - id: ChatPane
+    kind: component
+    status: current
+    group: Plans
+    title: "Chat pane"
+    summary: "A session's chat drawn inside another view (SessionTile in discussion mode), or \"Opening…\" until it is loaded."
+    source:
+      - {file: desk/src/artifact/ChatPane.tsx, symbol: ChatPane}
+  - id: DocumentPane
+    kind: component
+    status: current
+    group: Plans
+    title: "Document pane"
+    summary: "A file's or an ask's document, Markdown rendered, passages selectable."
+    source:
+      - {file: desk/src/artifact/DocumentPane.tsx, symbol: DocumentPane}
+
+  # ---- the Asks view
+  - id: AsksView
+    kind: component
+    status: current
+    group: Asks view
+    title: "Asks view"
+    summary: "The laptop's (AsksDesk) or the phone's (AsksPhone) Asks view over useAsks."
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: AsksView}
+    artifacts:
+      - {type: doc, path: docs/asks.md, anchor: contexts-and-asks-the-asks-view-carl-2026-12-21, caption: "Contexts and asks: the Asks view"}
+      - {type: decision, path: docs/decisions.md, anchor: the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21, caption: the Asks view decision}
+  - id: AsksDesk
+    kind: component
+    status: current
+    group: Asks view
+    title: "Contexts and their asks"
+    summary: >-
+      The contexts rail (each "N need you · N working"), + Add a folder,
+      Desk view; the context's asks (Needs you, Working, Done) with New
+      ask; or one ask open (AskOpen).
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: AsksDesk}
+      - {file: desk/src/asks/AsksView.tsx, symbol: AskGroups}
+  - id: AskRow
+    kind: component
+    status: current
+    group: Asks view
+    title: "Ask row"
+    summary: "An ask's title and latest signal; on the right what it needs (\"Approve ›\"), its age, or done."
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: AskRow}
+      - {file: desk/src/asks/AsksView.tsx, symbol: rightOf}
+  - id: NewAsk
+    kind: component
+    status: current
+    group: Asks view
+    title: "New ask"
+    summary: "Starts a root session in the context's folder and opens its chat (FreshChat); the first message is the ask."
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: NewAsk}
+      - {file: desk/src/asks/data.ts, symbol: startAsk}
+    artifacts:
+      - {type: doc, path: docs/asks.md, anchor: the-standard-chat-not-a-box-carl-2026-12-21, caption: "the standard chat, not a box"}
+  - id: FreshChat
+    kind: component
+    status: current
+    group: Asks view
+    title: "New ask's chat"
+    summary: '"New ask · <context> · <path>" over the session window (SessionTile), beside the list.'
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: FreshChat}
+  - id: AskOpen
+    kind: component
+    status: current
+    group: Asks view
+    title: "One ask, open"
+    summary: 'Left: ‹ <context>, the ask''s title, its plan (AskPlan). Right: the item in focus or How it went. Beside: its discussion when open.'
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: AskOpen}
+  - id: AskPlan
+    kind: component
+    status: current
+    group: Asks view
+    title: "The ask's plan and items"
+    summary: >-
+      Its top items (files it wrote), its steps (mark, title, after N, by a
+      helper) with their items, and "▸ How it went · N actions" at the foot.
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: AskPlan}
+      - {file: desk/src/asks/AskPane.tsx, symbol: StepRow}
+      - {file: desk/src/asks/model.ts, symbol: howText}
+  - id: FocusPane
+    kind: component
+    status: current
+    group: Asks view
+    title: "Item in focus"
+    summary: >-
+      By the focus key (ask:, step:, item:, yours:): AskFocus, StepFocus,
+      ItemFocus; an unknown key (an item re-keyed by a plan read) falls to
+      the Overview, "Nothing needs you here".
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: FocusPane}
+      - {file: desk/src/asks/AskPane.tsx, symbol: Overview}
+  - id: AskFocus
+    kind: component
+    status: current
+    group: Asks view
+    title: "Ask in focus"
+    summary: "An ask or proposal: Step N, its What / On approve / Why or ProposalDoc, and the answer bar with Send back and Discuss."
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: AskFocus}
+  - id: ItemFocus
+    kind: component
+    status: current
+    group: Asks view
+    title: "File or helper in focus"
+    summary: '"from <ask> · step N", the file''s text (DocumentPane) or a helper''s chat (ChatPane), and "Discuss this".'
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}
+      - {file: desk/src/asks/AskPane.tsx, symbol: DiscussLink}
+      - {file: desk/src/asks/AskPane.tsx, symbol: useFileCopy}
+  - id: HowItWent
+    kind: component
+    status: current
+    group: Asks view
+    title: "How it went"
+    summary: "The ask's own chat (ChatPane of its root session), in place of the item in focus."
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: HowItWent}
+  - id: DiscussPane
+    kind: component
+    status: current
+    group: Asks view
+    title: "Discussion beside the item"
+    summary: '"About <item> · discussion" and ✕, over ItemDiscussion in chat mode (the standard composer), or the owner''s chat when the item has no discuss target.'
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+      - {file: desk/src/asks/AskPane.tsx, symbol: discussTarget}
+    artifacts:
+      - {type: doc, path: docs/asks.md, anchor: items-and-their-discussions, caption: items and their discussions}
+  - id: asksRoute
+    kind: route
+    status: current
+    group: Asks view
+    title: "Asks route"
+    summary: 'The view''s in-page route: context, ask, focus, chat (How it went), discuss, fresh (a new ask''s session). Not in the URL.'
+    source:
+      - {file: desk/src/asks/data.ts, symbol: Route}
+      - {file: desk/src/asks/data.ts, symbol: go}
+  - id: asksData
+    kind: store
+    status: current
+    group: Asks view
+    title: "useAsks"
+    summary: "Every context and ask, re-read every 4 s while shown and at each turn's end, put through asksOf (model.ts): contexts, asks, steps and items. An item's key is how it was found: \"file:<path>\" from a step's files, \"ref:<path>\" from a chat's words."
+    source:
+      - {file: desk/src/asks/data.ts, symbol: useAsks}
+      - {file: desk/src/asks/model.ts, symbol: asksOf}
+      - {file: desk/src/asks/model.ts, symbol: refItems}
+      - {file: desk/src/asks/model.ts, symbol: stepsOf}
+      - {file: desk/src/asks/data.ts, symbol: textOf}
+  - id: sessionsStore
+    kind: store
+    status: current
+    group: Stores
+    title: "Desk store and its sessions"
+    summary: "The desk's state (hosts, sessions, windows, layout) under useStore. Start a session in a folder, attach an earlier one, send a message (queued until connected)."
+    source:
+      - {file: desk/src/store.ts, symbol: startSession}
+      - {file: desk/src/store.ts, symbol: attachSession}
+      - {file: desk/src/store.ts, symbol: State}
+      - {file: desk/src/store.ts, symbol: send}
+  - id: discussStore
+    kind: store
+    status: current
+    group: Stores
+    title: "Discussions in the store"
+    summary: >-
+      discuss asks the owner's agent for its item's sub-agent; discussOf is
+      the method its initialize named, null when the agent has none OR its
+      connection has not said yet.
+    source:
+      - {file: desk/src/store.ts, symbol: discuss}
+      - {file: desk/src/store.ts, symbol: discussOf}
+  - id: AcpConn
+    kind: store
+    status: current
+    group: Stores
+    title: "ACP connection"
+    summary: "One websocket per agent on a host (/a/<agent>/acp), JSON-RPC, reconnecting."
+    source:
+      - {file: desk/src/acp.ts, symbol: AcpConn}
+      - {file: desk/src/acp.ts, symbol: agentURL}
+  - id: plansStore
+    kind: store
+    status: current
+    group: Stores
+    title: "Plans and asks"
+    summary: "Each host's plans and the asks waiting on the person (GET /plans), and the one answer path."
+    source:
+      - {file: desk/src/plans/plans.ts, symbol: usePlans}
+      - {file: desk/src/plans/plans.ts, symbol: refreshPlans}
+      - {file: desk/src/plans/plans.ts, symbol: answerAsk}
+  - id: logged
+    kind: store
+    status: current
+    group: Stores
+    title: "Sessions listed"
+    summary: "Each host's sessions (live and earlier) from GET /sessions, for the side bar, Previous sessions and the asks."
+    source:
+      - {file: desk/src/recent.ts, symbol: useLogged}
+      - {file: desk/src/recent.ts, symbol: refreshLogged}
+  - id: projects
+    kind: store
+    status: current
+    group: Stores
+    title: "Projects (contexts)"
+    summary: "The folders marked as projects on each host: the Asks view's contexts."
+    source:
+      - {file: desk/src/projects/api.ts, symbol: useProjects}
+      - {file: desk/src/projects/api.ts, symbol: markProject}
+  - id: pinned
+    kind: store
+    status: current
+    group: Stores
+    title: "Pins"
+    summary: "What the person pinned in a section (Waiting on you's rows), kept by the gateway."
+    source:
+      - {file: desk/src/pinned.ts, symbol: togglePin}
+      - {file: desk/src/pinned.ts, symbol: loadPinned}
+
+  # ---- the gateway (internal/acpgw) and the agent
+  - id: epAcp
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "/a/<agent>/acp"
+    summary: "The agent's ACP over a websocket, relayed to the managed dun."
+    source:
+      - {file: internal/acpgw/server.go, symbol: serveACPRoute}
+      - {file: internal/acpgw/server.go, text: 's.hostRoute("/a/", s.serveACPRoute)'}
+  - id: epDiscuss
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "_dun/discuss"
+    summary: 'dun''s ACP extension: the item''s discussion sub-agent, found or started ({sessionId, step | item | yours | review, start}).'
+    source:
+      - {file: internal/acp/discuss.go, symbol: methodDiscuss}
+      - {file: internal/acp/discuss.go, symbol: discuss}
+    artifacts:
+      - {type: doc, path: docs/asks.md, anchor: one-discussion-per-item-carl-2026-12-18, caption: one discussion per item}
+  - id: epPlans
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "GET /plans"
+    summary: "The host's open plans, their steps, and the asks waiting on the person, from dund."
+    source:
+      - {file: internal/acpgw/plans.go, symbol: servePlans}
+  - id: epAnswer
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "POST /plans/answer"
+    summary: 'The person''s answer to an ask: {id, choice?, approve?, reject?, note?}; dund records it and wakes the asker.'
+    source:
+      - {file: internal/acpgw/plans.go, symbol: servePlansAnswer}
+  - id: epSessions
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "GET /sessions"
+    summary: "The host's sessions, the gateway's and dund's, with their last line and activity."
+    source:
+      - {file: internal/acpgw/sessions.go, symbol: serveSessions}
+  - id: epProjects
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "/projects"
+    summary: "The folders marked as projects; mark and unmark."
+    source:
+      - {file: internal/acpgw/projects.go, symbol: serveProjects}
+  - id: epPinned
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "/pinned"
+    summary: "The person's pins, kept by the gateway."
+    source:
+      - {file: internal/acpgw/pinned.go, symbol: servePinned}
+  - id: epFs
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "/fs/"
+    summary: "Files on the host: list, read, write, git state."
+    source:
+      - {file: internal/acpgw/files.go, symbol: serveFiles}
+
+  # ---- dund (the plan service and the harness behind _dun/discuss)
+  - id: svcPlans
+    kind: service
+    status: current
+    group: dund
+    title: "Plan service"
+    summary: "dund's plans (internal/plansvc): the plan file of each session, its steps and their owners; GET /plans lists them through the gateway."
+    source:
+      - {file: internal/plansvc/service.go, symbol: Service}
+  - id: svcAsks
+    kind: service
+    status: current
+    group: dund
+    title: "Ask store"
+    summary: "The durable asks and proposals (plan-asks.json), pending and decided; an answer is recorded here and wakes the asker."
+    source:
+      - {file: internal/plansvc/asks.go, symbol: Asks}
+      - {file: internal/plansvc/asks.go, symbol: Answer}
+    artifacts:
+      - {type: decision, path: docs/decisions.md, anchor: one-ask-four-kinds-one-store-one-answer-path-carl-2026-12-17, caption: one ask store}
+  - id: svcDiscuss
+    kind: service
+    status: current
+    group: dund
+    title: "Discussion sub-agents"
+    summary: "The harness's item discussions, a sub-agent of the owner session per item (a step's ask, a file or link it named), found or started."
+    source:
+      - {file: internal/harness/discuss.go, symbol: Discuss}
+      - {file: internal/harness/discussitem.go, symbol: DiscussItem}
+    artifacts:
+      - {type: decision, path: docs/decisions.md, anchor: a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18, caption: a discussion is a sub-agent per item}
+
+edges:
+  - {from: App, to: Desk, kind: uses, status: current}
+  - {from: App, to: AsksView, kind: uses, status: current}
+  - {from: App, to: asksToggle, kind: reads, status: current}
+  - {from: Desk, to: SideNav, kind: uses, status: current}
+  - {from: Desk, to: EmptyDesk, kind: uses, status: current}
+  - {from: Desk, to: SessionTile, kind: uses, status: current}
+  - {from: Desk, to: PlansWin, kind: uses, status: current}
+  - {from: Desk, to: FilesTile, kind: uses, status: current}
+  - {from: Desk, to: EditorTile, kind: uses, status: current}
+  - {from: Desk, to: WaitingLink, kind: uses, status: current}
+  - {from: Desk, to: FolderPicker, kind: uses, status: current}
+  - {from: SideNav, to: QueueRow, kind: uses, status: current}
+  - {from: SideNav, to: FolderPicker, kind: calls, status: current}
+  - {from: SideNav, to: asksToggle, kind: calls, status: current}
+  - {from: SideNav, to: plansStore, kind: reads, status: current}
+  - {from: SideNav, to: logged, kind: reads, status: current}
+  - {from: QueueRow, to: plansView, kind: calls, status: current}
+  - {from: QueueRow, to: pinned, kind: calls, status: current}
+  - {from: EmptyDesk, to: PreviousList, kind: uses, status: current}
+  - {from: EmptyDesk, to: FolderPicker, kind: calls, status: current}
+  - {from: EmptyDesk, to: asksToggle, kind: calls, status: current}
+  - {from: EmptyDesk, to: logged, kind: reads, status: current}
+  - {from: EmptyDesk, to: plansStore, kind: reads, status: current}
+  - {from: PreviousList, to: sessionsStore, kind: calls, status: current}
+  - {from: FolderPicker, to: sessionsStore, kind: calls, status: current}
+  - {from: FolderPicker, to: projects, kind: calls, status: current}
+  - {from: SessionTile, to: ComposerBar, kind: uses, status: current}
+  - {from: SessionTile, to: sessionsStore, kind: reads, status: current}
+  - {from: ComposerBar, to: sessionsStore, kind: calls, status: current}
+  - {from: ComposerBar, to: FilesTile, kind: calls, status: current}
+  - {from: FilesTile, to: EditorTile, kind: calls, status: current}
+  - {from: FilesTile, to: epFs, kind: reads, status: current}
+  - {from: EditorTile, to: epFs, kind: reads, status: current}
+  - {from: WaitingLink, to: plansView, kind: calls, status: current}
+  - {from: PlansWin, to: plansView, kind: reads, status: current}
+  - {from: PlansWin, to: QueueItem, kind: uses, status: current}
+  - {from: PlansWin, to: plansStore, kind: reads, status: current}
+  - {from: QueueItem, to: AskCard, kind: uses, status: current}
+  - {from: QueueItem, to: ItemDiscussion, kind: uses, status: current}
+  - {from: QueueItem, to: ChatPane, kind: uses, status: current}
+  - {from: AskCard, to: ProposalDoc, kind: uses, status: current}
+  - {from: AskCard, to: AskAnswerBar, kind: uses, status: current}
+  - {from: AskAnswerBar, to: plansStore, kind: calls, status: current}
+  - {from: ItemDiscussion, to: discussStore, kind: calls, status: current}
+  - {from: ItemDiscussion, to: ChatPane, kind: uses, status: current}
+  - {from: ChatPane, to: SessionTile, kind: uses, status: current}
+  - {from: AsksView, to: AsksDesk, kind: uses, status: current}
+  - {from: AsksView, to: asksData, kind: reads, status: current}
+  - {from: AsksDesk, to: AskRow, kind: uses, status: current}
+  - {from: AsksDesk, to: NewAsk, kind: uses, status: current}
+  - {from: AsksDesk, to: FreshChat, kind: uses, status: current}
+  - {from: AsksDesk, to: AskOpen, kind: uses, status: current}
+  - {from: AsksDesk, to: FolderPicker, kind: calls, status: current}
+  - {from: AsksDesk, to: asksToggle, kind: calls, status: current}
+  - {from: AsksDesk, to: asksRoute, kind: reads, status: current}
+  - {from: AskRow, to: asksRoute, kind: calls, status: current}
+  - {from: NewAsk, to: sessionsStore, kind: calls, status: current}
+  - {from: NewAsk, to: asksRoute, kind: calls, status: current}
+  - {from: FreshChat, to: SessionTile, kind: uses, status: current}
+  - {from: AskOpen, to: AskPlan, kind: uses, status: current}
+  - {from: AskOpen, to: FocusPane, kind: uses, status: current}
+  - {from: AskOpen, to: HowItWent, kind: uses, status: current}
+  - {from: AskOpen, to: DiscussPane, kind: uses, status: current}
+  - {from: AskPlan, to: asksRoute, kind: calls, status: current}
+  - {from: FocusPane, to: AskFocus, kind: uses, status: current}
+  - {from: FocusPane, to: ItemFocus, kind: uses, status: current}
+  - {from: FocusPane, to: asksRoute, kind: reads, status: current}
+  - {from: AskFocus, to: ProposalDoc, kind: uses, status: current}
+  - {from: AskFocus, to: DocumentPane, kind: uses, status: current}
+  - {from: AskFocus, to: AskAnswerBar, kind: uses, status: current}
+  - {from: ItemFocus, to: DocumentPane, kind: uses, status: current}
+  - {from: ItemFocus, to: ChatPane, kind: uses, status: current}
+  - {from: ItemFocus, to: asksRoute, kind: calls, status: current}
+  - {from: ItemFocus, to: epFs, kind: reads, status: current}
+  - {from: HowItWent, to: ChatPane, kind: uses, status: current}
+  - {from: DiscussPane, to: ItemDiscussion, kind: uses, status: current}
+  - {from: DiscussPane, to: ChatPane, kind: uses, status: current}
+  - {from: asksData, to: projects, kind: reads, status: current}
+  - {from: asksData, to: logged, kind: reads, status: current}
+  - {from: asksData, to: plansStore, kind: reads, status: current}
+  - {from: asksData, to: sessionsStore, kind: reads, status: current}
+  - {from: sessionsStore, to: AcpConn, kind: calls, status: current}
+  - {from: discussStore, to: AcpConn, kind: calls, status: current}
+  - {from: AcpConn, to: epAcp, kind: calls, status: current}
+  - {from: epAcp, to: epDiscuss, kind: calls, status: current}
+  - {from: plansStore, to: epPlans, kind: reads, status: current}
+  - {from: plansStore, to: epAnswer, kind: calls, status: current}
+  - {from: logged, to: epSessions, kind: reads, status: current}
+  - {from: projects, to: epProjects, kind: reads, status: current}
+  - {from: pinned, to: epPinned, kind: calls, status: current}
+  - {from: epPlans, to: svcPlans, kind: reads, status: current}
+  - {from: epPlans, to: svcAsks, kind: reads, status: current}
+  - {from: epAnswer, to: svcAsks, kind: calls, status: current}
+  - {from: epDiscuss, to: svcDiscuss, kind: calls, status: current}

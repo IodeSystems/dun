@@ -1,0 +1,119 @@
+name: flow-new-ask-asks
+kind: flow
+title: "Start an ask and get a reply — Asks view"
+summary: >-
+  ux/goals/new-ask.md on the site fixture, in the Asks view: the context, New
+  ask, write, read the reply. Passes. The view opens on the first context
+  (greet, empty), not on the one with work.
+structure: desk-structure
+goal: ux/goals/new-ask.md
+view: asks
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks
+feature:
+  ref: desk/new-ask
+  title: "Start an ask in a context and get a reply"
+
+specs:
+  - id: new-ask.asks.1
+    given: contexts
+    then: site
+    text: |
+      Scenario: Open the context
+      Given the contexts, the first one shown
+      When the person clicks "site"
+      Then site's asks
+  - id: new-ask.asks.2
+    given: site
+    then: fresh
+    text: |
+      Scenario: Start a new ask
+      Given site's asks
+      When the person clicks "New ask"
+      Then the new ask's chat
+  - id: new-ask.asks.3
+    given: fresh
+    then: composing
+    text: |
+      Scenario: Focus the composer
+      Given the new ask's chat
+      When the person clicks "Message"
+      Then the composer with the cursor
+  - id: new-ask.asks.4
+    given: composing
+    then: typed
+    text: |
+      Scenario: Write the question
+      Given the composer with the cursor
+      When the person types "what does the about page say?"
+      Then the question in the composer
+  - id: new-ask.asks.5
+    given: typed
+    then: reply
+    text: |
+      Scenario: Send it and read the reply
+      Given the question in the composer
+      When the person presses Enter
+      Then the reply in the new ask's chat
+
+nodes:
+  - id: contexts
+    kind: screen-state
+    status: current
+    title: "the contexts, the first one shown"
+    summary: "The rail: greet, \"site 1 working\", + Add a folder; greet's asks: \"No asks here yet.\" and New ask."
+    serves: [App, AsksView, AsksDesk, asksData]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/01-look.png", caption: "the first screen"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/01-look.txt", caption: "what the screen read at step 1"}
+      - {type: "doc", path: "docs/asks.md", anchor: "the-asks-view-as-built-phase-1", caption: "the Asks view as built"}
+  - id: site
+    kind: screen-state
+    status: current
+    title: "site's asks"
+    summary: "The site context's asks (Working, Done) and New ask on the right of its title."
+    serves: [AsksDesk, AskRow, NewAsk]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/02-click.png", caption: "after step 2 of the trial"}
+  - id: fresh
+    kind: screen-state
+    status: current
+    title: "the new ask's chat"
+    summary: "A \"New ask · writing…\" row and, beside it, \"New ask · site · ~/site\" over the standard session window."
+    serves: [NewAsk, FreshChat, SessionTile, ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/03-click.png", caption: "after step 3 of the trial"}
+      - {type: "doc", path: "docs/asks.md", anchor: "the-standard-chat-not-a-box-carl-2026-12-21", caption: "the standard chat, not a box"}
+  - id: composing
+    kind: screen-state
+    status: current
+    title: "the composer with the cursor"
+    summary: "\"Message site…\" focused."
+    serves: [ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/04-click.png", caption: "after step 4 of the trial"}
+  - id: typed
+    kind: screen-state
+    status: current
+    title: "the question in the composer"
+    summary: "The question written."
+    serves: [ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/05-type.png", caption: "after step 5 of the trial"}
+  - id: reply
+    kind: screen-state
+    status: current
+    title: "the reply in the new ask's chat"
+    summary: "The ask listed under its first words; its chat shows the reply. The goal's checks pass."
+    serves: [AsksDesk, AskRow, FreshChat, SessionTile]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/06-key.png", caption: "after step 6 of the trial"}
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/07-look.png", caption: "after step 7 of the trial"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/07-look.txt", caption: "what the screen read at step 7"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", caption: "the trial's report: PASS"}
+
+edges:
+  - {from: contexts, to: site, kind: click, label: "site", step: 2, status: current, spec: new-ask.asks.1, serves: [AsksDesk, asksRoute, projects, epProjects]}
+  - {from: site, to: fresh, kind: click, label: "New ask", step: 3, status: current, spec: new-ask.asks.2, serves: [NewAsk, sessionsStore, AcpConn, epAcp, asksRoute]}
+  - {from: fresh, to: composing, kind: click, label: "Message", step: 4, status: current, spec: new-ask.asks.3, serves: [ComposerBar]}
+  - {from: composing, to: typed, kind: type, label: "what does the about page say?", step: 5, status: current, spec: new-ask.asks.4, serves: [ComposerBar]}
+  - {from: typed, to: reply, kind: key, label: "Enter", step: 6, status: current, spec: new-ask.asks.5, serves: [ComposerBar, sessionsStore, AcpConn, epAcp, SessionTile, asksData, logged, epSessions]}

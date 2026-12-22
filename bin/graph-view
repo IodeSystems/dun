@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# bin/graph-view — the viewer of docs/graphs/ (docs/graphs/README.md): one
+# static HTML file under /mnt/ssd/games/.cache/dun-ux/graphs/ (or --out DIR),
+# mermaid copied beside it from desk/node_modules; no network.
+#
+#   bin/graph-view [docs/graphs/*.yaml]           index.html: every graph
+#   bin/graph-view --base A.yaml --change B.yaml [GRAPHS…]
+#                                                 diff-A-B.html: B against A,
+#                                                 the flows it touches (GRAPHS:
+#                                                 docs/graphs/*.yaml when none)
+#   bin/graph-view --check [GRAPHS…]              the graphs, their renders and
+#                                                 the trials that walked them
+set -euo pipefail
+cd "$(dirname "$0")/.."
+args=() files=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --base|--change|--out|-base|-change|-out) args+=("-${1##*-}" "$2"); shift 2 ;;
+    --check|-check) args+=(-check); shift ;;
+    *) files+=("$1"); shift ;;
+  esac
+done
+[ ${#files[@]} -gt 0 ] || files=(docs/graphs/*.yaml)
+exec go run ./tools/graphview "${args[@]}" "${files[@]}"

@@ -1,0 +1,136 @@
+name: flow-new-ask-old
+kind: flow
+title: "Start an ask and get a reply — old view"
+summary: >-
+  ux/goals/new-ask.md on the site fixture, in the tiled desk: New session,
+  pick the folder, start, write, read the reply. Passes. "New session" is five
+  controls on the first screen (the trial took the best of 5).
+structure: desk-structure
+goal: ux/goals/new-ask.md
+view: old
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old
+feature:
+  ref: desk/new-ask
+  title: "Start an ask in a context and get a reply"
+
+specs:
+  - id: new-ask.old.1
+    given: desk
+    then: picker
+    text: |
+      Scenario: Open the folder picker
+      Given the desk with nothing open
+      When the person clicks "New session"
+      Then the folder picker
+  - id: new-ask.old.2
+    given: picker
+    then: picked
+    text: |
+      Scenario: Pick the folder
+      Given the folder picker
+      When the person clicks "site"
+      Then ~/site picked in the folder picker
+  - id: new-ask.old.3
+    given: picked
+    then: session
+    text: |
+      Scenario: Start a session there
+      Given ~/site picked in the folder picker
+      When the person clicks "Start session here"
+      Then a new session window in ~/site
+  - id: new-ask.old.4
+    given: session
+    then: composing
+    text: |
+      Scenario: Focus the composer
+      Given a new session window in ~/site
+      When the person clicks "Message"
+      Then the composer with the cursor
+  - id: new-ask.old.5
+    given: composing
+    then: typed
+    text: |
+      Scenario: Write the question
+      Given the composer with the cursor
+      When the person types "what does the about page say?"
+      Then the question in the composer
+  - id: new-ask.old.6
+    given: typed
+    then: reply
+    text: |
+      Scenario: Send it and read the reply
+      Given the question in the composer
+      When the person presses Enter
+      Then the reply in the session's chat
+
+nodes:
+  - id: desk
+    kind: screen-state
+    status: current
+    title: "the desk with nothing open"
+    summary: "The side bar (New session, Waiting on you, Tasks, Today with two \"site\" sessions, Hosts) and the empty desk (Nothing open, Previous sessions, New session, Open)."
+    serves: [Desk, SideNav, EmptyDesk, PreviousList]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/01-look.png", caption: "the first screen"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/01-look.txt", caption: "what the screen read at step 1"}
+      - {type: "decision", path: "docs/decisions.md", anchor: "what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", caption: "what opens"}
+  - id: picker
+    kind: screen-state
+    status: current
+    title: "the folder picker"
+    summary: "Where the new session starts: the home's folders and a path to type."
+    serves: [FolderPicker]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/02-click.png", caption: "after step 2 of the trial"}
+      - {type: "decision", path: "docs/decisions.md", anchor: "dun-acp-closing-a-sessions-window-hides-it-end-ends-it-a-new-session-picks-its-folder-carl-2026-12-10", caption: "a new session picks its folder"}
+  - id: picked
+    kind: screen-state
+    status: current
+    title: "~/site picked in the folder picker"
+    summary: "The folder chosen; Start session here is the primary button."
+    serves: [FolderPicker]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/03-click.png", caption: "after step 3 of the trial"}
+  - id: session
+    kind: screen-state
+    status: current
+    title: "a new session window in ~/site"
+    summary: "A session tile, its chat empty, the composer \"Message site\" and its bar."
+    serves: [Desk, SessionTile, ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/04-click.png", caption: "after step 4 of the trial"}
+  - id: composing
+    kind: screen-state
+    status: current
+    title: "the composer with the cursor"
+    summary: "\"Message site…\" focused."
+    serves: [ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/05-click.png", caption: "after step 5 of the trial"}
+  - id: typed
+    kind: screen-state
+    status: current
+    title: "the question in the composer"
+    summary: "The question written, Send available."
+    serves: [ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/06-type.png", caption: "after step 6 of the trial"}
+  - id: reply
+    kind: screen-state
+    status: current
+    title: "the reply in the session's chat"
+    summary: "The question and the stand-in model's reply. The goal's checks pass."
+    serves: [SessionTile]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/07-key.png", caption: "after step 7 of the trial"}
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/08-look.png", caption: "after step 8 of the trial"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/08-look.txt", caption: "what the screen read at step 8"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", caption: "the trial's report: PASS"}
+
+edges:
+  - {from: desk, to: picker, kind: click, label: "New session", step: 2, status: current, spec: new-ask.old.1, serves: [SideNav, FolderPicker]}
+  - {from: picker, to: picked, kind: click, label: "site", step: 3, status: current, spec: new-ask.old.2, serves: [FolderPicker, epFs]}
+  - {from: picked, to: session, kind: click, label: "Start session here", step: 4, status: current, spec: new-ask.old.3, serves: [FolderPicker, sessionsStore, AcpConn, epAcp]}
+  - {from: session, to: composing, kind: click, label: "Message", step: 5, status: current, spec: new-ask.old.4, serves: [ComposerBar]}
+  - {from: composing, to: typed, kind: type, label: "what does the about page say?", step: 6, status: current, spec: new-ask.old.5, serves: [ComposerBar]}
+  - {from: typed, to: reply, kind: key, label: "Enter", step: 7, status: current, spec: new-ask.old.6, serves: [ComposerBar, sessionsStore, AcpConn, epAcp, SessionTile]}

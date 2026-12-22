@@ -1,0 +1,164 @@
+name: flow-discuss-artifact-asks
+kind: flow
+title: "Discuss an artifact — Asks view"
+summary: >-
+  ux/goals/discuss-artifact.md on the perf fixture, in the Asks view. FAILS:
+  "Discuss this" opens a pane titled "About friday-summary.md · discussion"
+  that is the main chat (the discussion lookup said none), so the question
+  goes to the main chat; then the plan is read again, the item is re-keyed,
+  the focus falls to the Overview and the reply is not on screen.
+structure: desk-structure
+goal: ux/goals/discuss-artifact.md
+view: asks
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks
+feature:
+  ref: desk/discuss-artifact
+  title: "Discuss an artifact in its own discussion"
+
+specs:
+  - id: discuss-artifact.asks.1
+    given: contexts
+    then: work
+    text: |
+      Scenario: Open the context
+      Given the contexts, the first one shown
+      When the person clicks "work"
+      Then work's asks
+  - id: discuss-artifact.asks.2
+    given: work
+    then: ask
+    text: |
+      Scenario: Open the ask
+      Given work's asks
+      When the person clicks "Can we summarize the work done on friday?"
+      Then the ask open, its proposal in focus
+  - id: discuss-artifact.asks.3
+    given: ask
+    then: file
+    text: |
+      Scenario: Open the file it wrote
+      Given the ask open, its proposal in focus
+      When the person clicks "friday-summary.md"
+      Then friday-summary.md in focus
+  - id: discuss-artifact.asks.4
+    given: file
+    then: discuss
+    text: |
+      Scenario: Open the file's discussion
+      Given friday-summary.md in focus
+      When the person clicks "Discuss this"
+      Then the discussion pane beside the file
+  - id: discuss-artifact.asks.5
+    given: discuss
+    then: composing
+    text: |
+      Scenario: Focus the composer
+      Given the discussion pane beside the file
+      When the person clicks "Ask about this item"
+      Then the composer with the cursor
+  - id: discuss-artifact.asks.6
+    given: composing
+    then: typed
+    text: |
+      Scenario: Write the question
+      Given the composer with the cursor
+      When the person types "who made the import faster?"
+      Then the question in the composer
+  - id: discuss-artifact.asks.7
+    given: typed
+    then: lost
+    text: |
+      Scenario: Send it and read the reply
+      Given the question in the composer
+      When the person presses Enter
+      Then the ask with nothing in focus
+
+nodes:
+  - id: contexts
+    kind: screen-state
+    status: current
+    title: "the contexts, the first one shown"
+    summary: "The rail: greet, \"work 1 needs you\"."
+    serves: [AsksView, AsksDesk, asksData]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/steps/01-look.png", caption: "the first screen"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/steps/01-look.txt", caption: "what the screen read at step 1"}
+  - id: work
+    kind: screen-state
+    status: current
+    title: "work's asks"
+    summary: "Needs you: \"Can we summarize the work done on friday? · Step 3 of 3 · Proposal: … Approve ›\"."
+    serves: [AsksDesk, AskRow]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/steps/02-click.png", caption: "after step 2 of the trial"}
+  - id: ask
+    kind: screen-state
+    status: current
+    title: "the ask open, its proposal in focus"
+    summary: "Left: its plan (Gather, Write the summary with friday-summary.md, Proposal · needs you). Right: the proposal with Approve, Send back, Discuss."
+    serves: [AskOpen, AskPlan, FocusPane, AskFocus, ProposalDoc, AskAnswerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/steps/03-click.png", caption: "after step 3 of the trial"}
+  - id: file
+    kind: screen-state
+    status: current
+    title: "friday-summary.md in focus"
+    summary: "\"from Can we summarize… · step 2\", the file rendered, and Discuss this."
+    serves: [ItemFocus, DocumentPane]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/steps/04-click.png", caption: "after step 4 of the trial"}
+      - {type: "doc", path: "docs/asks.md", anchor: "items-and-their-discussions", caption: "items and their discussions"}
+  - id: discuss
+    kind: screen-state
+    status: current
+    title: "the discussion pane beside the file"
+    summary: "\"About friday-summary.md · discussion\" — and under it the main chat (the ask's own messages), its composer \"Ask about this item…\"."
+    serves: [DiscussPane, ItemDiscussion, ChatPane, SessionTile]
+    stuck: "The pane is the main chat, not a discussion: ItemDiscussion takes null from the lookup (discussOf is null until the owner's connection has said initialize, and the lookup is not tried again) and shows the owner's chat, still titled \"About friday-summary.md\" with an \"Ask about this item\" composer."
+    stuck_at:
+      - {file: "desk/src/plans/Discussion.tsx", text: "if (n === null) return <ChatPane skey={parent}"}
+      - {file: "desk/src/store.ts", symbol: "discussOf"}
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/steps/05-click.png", caption: "after step 5 of the trial"}
+      - {type: "decision", path: "docs/decisions.md", anchor: "a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", caption: "a discussion is a sub-agent per item"}
+  - id: composing
+    kind: screen-state
+    status: current
+    title: "the composer with the cursor"
+    summary: "\"Ask about this item…\" focused (the main chat's composer in discussion mode)."
+    serves: [ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/steps/06-click.png", caption: "after step 6 of the trial"}
+  - id: typed
+    kind: screen-state
+    status: current
+    title: "the question in the composer"
+    summary: "The question written."
+    serves: [ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/steps/07-type.png", caption: "after step 7 of the trial"}
+  - id: lost
+    kind: screen-state
+    status: current
+    title: "the ask with nothing in focus"
+    summary: "\"Nothing needs you here. Pick a step or an item to open it.\" The plan now reads Step 1 of 1; friday-summary.md moved to the top items; the discussion pane is gone; the reply is not on screen."
+    serves: [AskOpen, FocusPane, AskPlan, asksData]
+    stuck: "The question went to the main chat, and the focus is lost: the item's key is how it was found (\"file:\" under its step, \"ref:\" from the chat's words), so when the plan read back no longer lists it under step 2 the focus key matches nothing and FocusPane falls to the Overview, which closes the discussion."
+    stuck_at:
+      - {file: "desk/src/asks/model.ts", symbol: "refItems"}
+      - {file: "desk/src/asks/model.ts", text: "key: \"file:\" + ref"}
+      - {file: "desk/src/asks/AskPane.tsx", symbol: "Overview"}
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/steps/08-key.png", caption: "after step 8 of the trial"}
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/steps/09-look.png", caption: "after step 9 of the trial"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/steps/09-look.txt", caption: "what the screen read at step 9"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", caption: "the trial's report: FAIL"}
+
+edges:
+  - {from: contexts, to: work, kind: click, label: "work", step: 2, status: current, spec: discuss-artifact.asks.1, serves: [AsksDesk, asksRoute]}
+  - {from: work, to: ask, kind: click, label: "Can we summarize the work done on friday?", step: 3, status: current, spec: discuss-artifact.asks.2, serves: [AskRow, asksRoute, plansStore, epPlans, svcPlans, svcAsks]}
+  - {from: ask, to: file, kind: click, label: "friday-summary.md", step: 4, status: current, spec: discuss-artifact.asks.3, serves: [AskPlan, asksRoute, ItemFocus, epFs]}
+  - {from: file, to: discuss, kind: click, label: "Discuss this", step: 5, status: current, spec: discuss-artifact.asks.4, serves: [ItemFocus, asksRoute, DiscussPane, ItemDiscussion, discussStore, AcpConn, epAcp, epDiscuss, svcDiscuss]}
+  - {from: discuss, to: composing, kind: click, label: "Ask about this item", step: 6, status: current, spec: discuss-artifact.asks.5, serves: [ComposerBar]}
+  - {from: composing, to: typed, kind: type, label: "who made the import faster?", step: 7, status: current, spec: discuss-artifact.asks.6, serves: [ComposerBar]}
+  - {from: typed, to: lost, kind: key, label: "Enter", step: 8, status: current, spec: discuss-artifact.asks.7, serves: [ComposerBar, sessionsStore, AcpConn, epAcp, asksData, plansStore, epPlans]}
