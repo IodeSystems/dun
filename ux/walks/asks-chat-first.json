@@ -1,0 +1,329 @@
+{
+  "name": "asks-chat-first",
+  "kind": "desk",
+  "stub": "play",
+  "scenario": "asks-chat-first",
+  "role": "the owner of greet, at the desk in your browser; you have used it before",
+  "goal": "Ask for one change, talk to the assistant about it, discuss what it made, and keep a file it named with the ask.",
+  "about": "The Asks view, chat first (the 'after' mockups): contexts, the context's asks, the ask's chat with its composer, and its plan and artifacts beside it.",
+  "sizes": [
+    "1440x900",
+    "390x844"
+  ],
+  "setup": {
+    "posts": [
+      {
+        "path": "/projects/mark",
+        "body": {
+          "path": "${HOME}/greet"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "ask-open",
+      "promise": "A context's asks, one open, its chat and composer in view.",
+      "actions": [
+        {
+          "open": "/"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Switch to Asks"
+          }
+        },
+        {
+          "wait_for": "greet"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "New ask",
+            "exact": true
+          }
+        },
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "add a line 'ship it' to README.md"
+        },
+        {
+          "key": "Enter",
+          "say": "pressed Enter to send",
+          "if": "desktop"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "say": "tapped Send",
+          "if": "phone"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "‹ All asks"
+          },
+          "say": "went back to the list",
+          "if": "phone"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Approve ›"
+          },
+          "timeout_ms": 60000
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Approve ›"
+          },
+          "say": "opened the ask"
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "wait_for": "I proposed it",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "typing-reply",
+      "promise": "I type to the assistant and its reply arrives.",
+      "actions": [
+        {
+          "type": "What happens next?",
+          "say": "typed into the composer, which had the focus"
+        },
+        {
+          "key": "Enter",
+          "say": "pressed Enter to send",
+          "if": "desktop"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "say": "tapped Send",
+          "if": "phone"
+        },
+        {
+          "wait_for": "You said “What happens next?”",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "plan-and-artifacts",
+      "promise": "The ask's plan and what it made, one line each.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Plan & artifacts ›"
+          },
+          "if": "phone"
+        },
+        {
+          "wait_for": "Artifacts"
+        }
+      ]
+    },
+    {
+      "id": "discuss-artifact",
+      "promise": "Discuss on what it made opens its own chat; I ask and get a reply.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Discuss",
+            "exact": true,
+            "in": "Artifacts"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Ask about this item"
+          },
+          "timeout_ms": 30000
+        },
+        {
+          "type": "Why this line?",
+          "say": "typed into the discussion's composer, which had the focus"
+        },
+        {
+          "key": "Enter",
+          "say": "pressed Enter to send",
+          "if": "desktop"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "say": "tapped Send",
+          "if": "phone"
+        },
+        {
+          "wait_for": "you asked “Why this line?”",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "add-artifact",
+      "promise": "A file the chat named, added to the ask's artifacts.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "‹ "
+          },
+          "say": "went back to the ask's chat"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "+ artifacts"
+          },
+          "timeout_ms": 20000
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "+ artifacts"
+          },
+          "say": "added README.md, which the chat named, to the ask's artifacts"
+        },
+        {
+          "wait_for": "in artifacts"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Open",
+            "in": "Artifacts",
+            "nth": 1
+          },
+          "optional": true,
+          "timeout_ms": 10000,
+          "if": "desktop"
+        }
+      ]
+    },
+    {
+      "id": "phone-list",
+      "promise": "The list of asks.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "‹ All asks"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Approve ›"
+          }
+        }
+      ],
+      "if": "phone"
+    },
+    {
+      "id": "phone-chat",
+      "promise": "The ask's chat, full screen.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Approve ›"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        }
+      ],
+      "if": "phone"
+    },
+    {
+      "id": "phone-panel",
+      "promise": "The plan and artifacts.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Plan & artifacts ›"
+          }
+        },
+        {
+          "wait_for": "Artifacts"
+        },
+        {
+          "wait_for": "README.md",
+          "optional": true
+        }
+      ],
+      "if": "phone"
+    },
+    {
+      "id": "phone-back",
+      "promise": "Back to the chat, then the list.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "‹ "
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "‹ All asks"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Approve ›"
+          }
+        }
+      ],
+      "if": "phone"
+    }
+  ]
+}

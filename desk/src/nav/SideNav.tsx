@@ -190,8 +190,8 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                   foot, under some 30 rows and the launch tips, it was not
                   found). The switch stays: it is no default. */}
               <li>
-                <button className="navB" onClick={done(() => setAsksView(true))} title="The Asks view: each folder's asks, what needs you first">
-                  <span className="navT">Asks view</span>
+                <button className="navB" onClick={done(() => setAsksView(true))} title="Switch to Asks: each folder's asks and their chats, what needs you first">
+                  <span className="navT">Asks</span>
                   {waitN > 0 && <span className="navM asksNeeds">{needsText(waitN)}</span>}
                 </button>
               </li>

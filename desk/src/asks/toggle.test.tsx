@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 // The Asks view's switch (toggle.ts): off by default, kept in this
-// browser, reachable from the desk (the side bar's first row, the empty desk's Open the Asks view) and
-// from the Asks view (its rail's Desk view, the phone's head too).
+// browser, reachable from Sessions (the side bar's first row, Asks; the
+// empty screen's Switch to Asks) and from the Asks view (its rail's
+// Sessions, the phone's head too). Its two sides are Asks and Sessions,
+// never "desk" (Carl 2026-12-22: it collides with desktop and mobile).
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -46,14 +48,14 @@ describe("the Asks view's switch", () => {
     expect(asksViewOn()).toBe(false);
   });
 
-  it("turns on from the desk's side bar and off from the Asks view, on a laptop and a phone", async () => {
+  it("turns on from the empty screen (Switch to Asks) and off from the Asks view (Sessions), on a laptop and a phone", async () => {
     for (const phone of [false, true]) {
       store.set({ phone });
       const empty = await shown(<EmptyDesk />);
-      await act(async () => button(empty, "Open the Asks view")!.click());
+      await act(async () => button(empty, "Switch to Asks")!.click());
       expect(asksViewOn()).toBe(true);
       const view = await shown(<AsksView />);
-      await act(async () => button(view, "Desk view")!.click());
+      await act(async () => button(view, "Sessions")!.click());
       expect(asksViewOn()).toBe(false);
       act(() => roots.forEach((r) => r.unmount()));
       roots = [];

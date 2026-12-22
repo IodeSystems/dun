@@ -123,13 +123,12 @@ describe("what Discuss opens", () => {
     asks: 0,
     steps: [
       { id: "1", title: "Check the readme", status: "doing", owner: "child 2", files: ["README.md"] },
-      { id: "2", title: "Write the site notes", status: "todo", needs: ["1"] },
+      { id: "2", title: "Write the site notes", status: "todo", needs: ["1"], files: ["/w/site/notes.md"] },
       { id: "3", title: "Wait for the site", status: "todo", needs: ["2"], xneeds: [{ plan: "r2", step: "1", title: "Publish the site", state: "waiting" }] },
     ],
     tracked: [{ step: "2", title: "Site notes", status: "doing", worker: "o1", workerSession: { agent: "dun", sessionId: "o1", cwd: site.path } }],
   })!;
-  const texts = { [`${H}/dun/o1`]: { said: ["I wrote notes.md."], wrote: ["/w/site/notes.md"] } };
-  const ship = asksOf({ contexts: [greet, site], logged: [row("r1", greet.path, { title: "Ship" }), row("r1.2", greet.path, { parent: "r1" }), row("o1", site.path, { spawnedBy: "r1" })], plans: [p], asks: [], yours: [], texts }).find((a) => a.title === "Ship")!;
+  const ship = asksOf({ contexts: [greet, site], logged: [row("r1", greet.path, { title: "Ship" }), row("r1.2", greet.path, { parent: "r1" }), row("o1", site.path, { spawnedBy: "r1" })], plans: [p], asks: [], yours: [] }).find((a) => a.title === "Ship")!;
   const item = (step: number, kind: string) => ship.steps[step].items.find((i) => i.kind === kind)!;
 
   it("a file: its own discussion, on the session that wrote it", () => {

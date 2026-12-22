@@ -61,7 +61,7 @@
         {
           "click": {
             "role": "button",
-            "name": "Open the Asks view"
+            "name": "Switch to Asks"
           }
         },
         {
@@ -419,7 +419,7 @@
         {
           "click": {
             "role": "button",
-            "name": "Desk view"
+            "name": "Sessions"
           }
         },
         {
@@ -432,7 +432,7 @@
         {
           "wait_for": {
             "role": "button",
-            "name": "Asks view"
+            "name": "Asks"
           },
           "if": "desktop"
         }

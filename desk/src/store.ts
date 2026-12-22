@@ -1894,12 +1894,15 @@ export async function discuss(key: string, of: DiscussOf, start: boolean): Promi
   if ("review" in of) return null; // not a session's: plans.discussReview
   const s0 = state.sessions[key];
   if (!s0) return null;
-  const c = conn(s0.host, s0.agent);
-  const method = discussOf(s0.host, s0.agent);
-  if (!method) return null;
+  // Its agent says whether it discusses in initialize: before the session
+  // is connected that is not known yet, and "no discussions" was answered
+  // for an agent that has them (the Asks view opened the owner's chat).
   await whenConnected(key);
   const s = state.sessions[key];
   if (!s) return null;
+  const c = conn(s.host, s.agent);
+  const method = discussOf(s.host, s.agent);
+  if (!method) return null;
   try {
     const what = "item" in of ? { step: "item:" + of.item, item: JSON.stringify({ kind: of.made === "wrote" ? "wrote" : "refers", step: of.underStep }) } : of;
     const r: any = await c.request(method, { sessionId: s.id, ...what, start });
