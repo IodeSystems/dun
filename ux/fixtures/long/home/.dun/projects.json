@@ -1,0 +1,14 @@
+{
+  "homes": {
+    "quarterly-roadmap-and-planning-n-795ed1": "@HOME@/quarterly-roadmap-and-planning-notes-for-the-platform-team"
+  },
+  "keys": {
+    "git:4ebafab852072fe04fe56af02ff57ff1596081c6": "quarterly-roadmap-and-planning-n-795ed1"
+  },
+  "projects": {
+    "@HOME@/quarterly-roadmap-and-planning-notes-for-the-platform-team": "quarterly-roadmap-and-planning-n-795ed1"
+  },
+  "roots": {
+    "@HOME@/quarterly-roadmap-and-planning-notes-for-the-platform-team": "4ebafab852072fe04fe56af02ff57ff1596081c6"
+  }
+}

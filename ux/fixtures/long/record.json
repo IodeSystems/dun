@@ -1,0 +1,163 @@
+{
+  "name": "record-long",
+  "kind": "record",
+  "about": "bin/ux-desk record: two asks in a folder with a long name, one a long question, one a proposal on a file with a long name (pending): the long-names variant.",
+  "steps": [
+    {
+      "id": "desk-1",
+      "actions": [
+        {
+          "open": "/"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "New session"
+          },
+          "timeout_ms": 30000
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true
+        }
+      ]
+    },
+    {
+      "id": "new-2",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "quarterly-roadmap-and-planning-notes-for-the-platform-team",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-3",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Can you go through every one of the customer interview notes from the autumn research round and tell me what they say about onboarding, step by step"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "stand-in model",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "new-4",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "quarterly-roadmap-and-planning-notes-for-the-platform-team",
+            "exact": true,
+            "in": "Browse folders"
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask-5",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "add a line 'ship it' to onboarding-findings-from-the-autumn-customer-interview-round.md"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "Nothing changes until then",
+          "timeout_ms": 90000
+        }
+      ]
+    }
+  ]
+}

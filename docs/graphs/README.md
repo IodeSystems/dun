@@ -58,11 +58,19 @@ nodes:
     serves: [AsksDesk, NewAsk]   # flow: the structure nodes that draw this state
     stuck: <why the person cannot go on from here>
     stuck_at: [{file: …, symbol: …}]                # where in the code; stuck and stuck_at go together
-    artifacts:
-      - {type: render, path: /abs/png, caption: …}  # a picture of this state, from the real product
-      - {type: doc, path: docs/asks.md, anchor: …, caption: …}
-      - {type: decision, path: docs/decisions.md, anchor: …, caption: …}   # anchor required
-      - {type: ref, path: … | url: …, caption: …}
+    states:                      # flow: what it is rendered from; at least one, a typical one among them
+      - fixture: site            # ux/fixtures/<name>
+        variant: typical         # typical | empty | long-names | many | pending | done; one state a variant
+        select: {view: asks, context: site, ask: "Write a launch checklist", panel: how}
+        viewports: [1440x900, 390x844]   # the default: the laptop and the phone
+        replay: ["click Message", "type hi"]   # the fallback only: click | type | key | until <text>
+        chain: new-ask-asks      # a replay that changes the data: its own machine (below)
+    artifacts:                   # as many as apply, every node, each with how it bears and what it implies
+      - type: decision           # render | mockup | doc | decision | ref | link | code | trial | issue
+        target: docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20
+        title: "What opens: the signal of the thing in focus (Carl 2026-12-20)"
+        relevance: how it bears on this node, a sentence or two
+        implies: what it means for the node: a constraint, a decision it forces, a risk, or what a change must keep
 
 edges:
   - from: …
@@ -78,6 +86,44 @@ edges:
 
 An anchor is GitHub's slug of the heading: lower case, spaces to hyphens,
 and every other mark dropped.
+
+**Artifacts** (guidelines/design-review.md): a node has as many as apply,
+and each says how it bears on the node (`relevance`) and what that means
+for it (`implies`); one without both fails the test. A `target` is a repo
+path (a doc or a decision with `#anchor`, code with `#Symbol`), a path
+outside the repo (`~/…` or `/…`: a guideline, a trial's picture or report),
+a URL (a `link`, or a `ref`), or an aw4 issue id (`issue`, read with `aw4
+issue show`). A decision is `docs/decisions.md#<anchor>`. A `trial` is a run
+that walked the node: its pictures are evidence of an edge, never the node's
+render. Renders are not written here: they come from `states`, and a
+structure node lists the typical laptop renders of the states it draws.
+
+**States** (Carl 2026-12-22, "shouldn't we render the fixture states for the
+nodes?"). A screen state is rendered from the real desk in the sandbox, put
+straight into the state from a fixture's data: `select` names what is open
+and in focus, and the desk applies it on load (desk/src/uxstate.ts, from
+`/#ux=<json>`). Its keys:
+
+- `view`: `old` (the tiled desk) or `asks`;
+- `context`: a context (a marked folder) by its title;
+- `ask`: an ask by its title or first words (old view: a session's first
+  words, or a waiting ask's question, use or file);
+- `item`: the item in focus: a file's name, `step N`;
+- `panel`: asks: `discuss`, `how`, `new-ask`; old: `session`, `picker`,
+  `files`, `editor`, `queue`;
+- `text`: a draft in the state's composer; `focus: composer`: the cursor in it.
+
+The hook is only in the sandbox's own build of the desk (`VITE_UX_STATE=1`,
+`bin/ux-desk render-build`), served with `dun-acp serve --desk`; a release
+build has neither the branch in main.tsx nor the module, and render-build
+fails if the embedded build has it. `replay` is the fallback, a trial's
+commands after the selection, for a state no selection reaches: a menu
+opened (`click This computer`), or a state the data reaches only by acting
+(a session started, a message sent, an approval). A state whose replay
+changes the data names a `chain`: the chain's states share one selection and
+each one's replay goes on from the one before, so the chain renders along a
+single replay, a picture at each state, in a machine of its own at each size
+(so no other picture sees what it did).
 
 **Status.** Every node and edge has one. A proposal is a single file that
 carries both today and the change: what stays is `current`, and the rest is
@@ -106,15 +152,28 @@ and no trial, until its trial exists.
 
 ## Renders and trials
 
-The renders are the trials' step pictures, not committed. Make them anew
-from the four goals, eight trials:
+    bin/graph-view --render [--only flow-new-ask-asks,flow-new-ask-old/desk] [--check] [--lock F]
+
+draws every state (or those of the graphs and nodes named) at each of its
+sizes into /mnt/ssd/games/.cache/dun-ux/graphs/renders/<graph>/<node>/<variant>-<WxH>.png,
+then writes the page. It builds the sandbox's desk once (`bin/ux-desk
+render-build`, into …/graphs/build), then runs one machine a fixture
+(`bin/ux-desk render FIXTURE JOBS OUT`, tools/uxdesk/browse.mjs render),
+and one a chain and size. With `--lock F` (or `$UX_GATE_LOCK`) each
+machine runs under `flock -o F` in a MemoryMax=16G scope: the lock is held a
+machine at a time, not for the run. It is rerunnable: a picture is
+replaced. With `--check` it fails when a state was not reached, and says
+why (no such context or ask, a replay step that found nothing).
+
+The trials' step pictures are evidence of the edges, kept beside the
+renders, not committed. Make them anew from the four goals, eight trials:
 
     export UX_TRIAL_OUT=/mnt/ssd/games/.cache/dun-ux/graphs/trials
     bin/ux-desk trial ux/goals/new-ask.md site --view old --script   # and asks; and the other three goals
     # then rename each trial-<goal>-<view>-<stamp> to <goal>-<view>
 
-Each trial's `steps/NN-<cmd>.png` is the screen after step NN. A node's
-render is the step that led into it.
+Each trial's `steps/NN-<cmd>.png` is the screen after step NN: the
+evidence of the edge into the node it reached.
 
 ## The viewer
 
@@ -128,14 +187,19 @@ it, so there is no network. The page holds:
 
 - each graph as a diagram;
 - a flow's specs, each with what serves its step;
+- in a flow diagram, each node with its typical laptop render, and in every
+  node a count of its artifacts by type ("3 decisions · 2 docs · 4 renders");
 - a node's panel: its summary, its stuck point, its sources with the code,
   the structure nodes that serve it (or, on a structure node, the states
-  and steps it serves), its edges, and its artifacts, with renders shown
-  inline and decisions with their text.
+  and steps it serves), its edges (each with the trial's picture of it,
+  folded, as evidence), its renders as a grid (a row a variant, the laptop
+  beside the phone), and its artifacts grouped by type: each its title, how
+  it bears, and **Implies:**; renders and mockups inline, the rest as links,
+  docs and decisions with their section, code with its lines.
 
 Nodes and edges are coloured by status. A graph with changes lists the flows
 they touch: a flow's own changes, or for a structure change, the flows whose
 states or steps a changed node serves. `--base/--change` is a convenience.
 It makes that annotated graph from two files.
 
-The viewer is tools/graphview: main.go, graph.go and view.html.
+The viewer is tools/graphview: main.go, graph.go, render.go and view.html.

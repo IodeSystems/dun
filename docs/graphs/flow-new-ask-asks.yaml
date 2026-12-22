@@ -62,54 +62,143 @@ nodes:
     title: "the contexts, the first one shown"
     summary: "The rail: greet, \"site 1 working\", + Add a folder; greet's asks: \"No asks here yet.\" and New ask."
     serves: [App, AsksView, AsksDesk, asksData]
+    states:
+      - fixture: site
+        variant: typical
+        select: {view: "asks"}
+      - fixture: empty
+        variant: empty
+        select: {view: "asks"}
+      - fixture: many
+        variant: many
+        select: {view: "asks"}
+      - fixture: long
+        variant: long-names
+        select: {view: "asks"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/01-look.png", caption: "the first screen"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/01-look.txt", caption: "what the screen read at step 1"}
-      - {type: "doc", path: "docs/asks.md", anchor: "the-asks-view-as-built-phase-1", caption: "the Asks view as built"}
+      - {type: "doc", target: "docs/asks.md#the-asks-view-as-built-phase-1", title: "docs/asks.md: The Asks view (as built, phase 1)", relevance: "How phase 1 of the Asks view is built: the contexts rail, the asks by state, an ask open with its plan and the item in focus.", implies: "Phase 1 is a working desk beside the old one; a change here is a phase step and must leave the old view working."}
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "How the desk lays out on a phone: one column at a time, the list opening the chat.", implies: "The phone render of this state must stay one column, its primary action reachable without scrolling sideways."}
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "doc", target: "docs/asks.md#carls-decisions-2026-12-21", title: "docs/asks.md: Carl's decisions (2026-12-21)", relevance: "Carl's four decisions for the Asks view: contexts flat, an ask as a root and its chain, items with discussions, your asks later.", implies: "These are settled: a proposal that changes one of them is a new decision for Carl, not a design detail."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-a-tiled-web-desk-for-acp-agents-on-many-hosts-carl-2026-12-10", title: "dun-acp: a tiled web desk for ACP agents on many hosts (Carl 2026-12-10)", relevance: "Drawn by App: the decision that made the desk: a tiled web page over ACP agents on many hosts, served by the gateway.", implies: "Every window is a tile and every agent is reached over ACP through the gateway; the desk computes nothing the gateway should say."}
+      - {type: "doc", target: "docs/design.md#architecture", title: "docs/design.md: Architecture", relevance: "Drawn by App: where this piece sits: the desk over the gateway, the gateway over dund and its engines.", implies: "The desk is a client: what it needs that is not on an endpoint is a gap in the gateway, not desk logic."}
+      - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "Drawn by AsksDesk: the model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
+      - {type: "issue", target: "i_1ma5cym9vfamr83njahskv", title: "Desk first: deprecate dun's TUI; the desk runs locally with no special domain names", relevance: "The desk is to be dun's primary client, run locally.", implies: "Every flow here must work on a local desk with no relay or special domain."}
+      - {type: "issue", target: "i_1ma15smpf3dcs4z8ee8smn", title: "Desk: overview by responsibility (yours / someone / checking / scheduled / agent) and a full plan diagram", relevance: "An overview grouped by who holds each thing, which is what the Asks view's states (needs you, working, planning, done) begin.", implies: "The groups must be derived from the same model, not a second one."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/playbook.md#4-trial-not-review", title: "guidelines/playbook.md: Trial, not review", relevance: "A screen passes when an agent gets a real task done through it in the sandbox, checked against state.", implies: "This state is reached in a trial by visible text alone: its labels are what the trial clicks."}
+      - {type: "link", target: "https://cucumber.io/docs/gherkin/reference/", title: "Gherkin reference (Given / When / Then)", relevance: "The flows' specs are written as Gherkin scenarios: Given a screen state, When an action, Then a state.", implies: "Each edge is one scenario's When: a change to this state changes the scenarios that start or end here."}
+      - {type: "doc", target: "docs/ux-desk.md#fixtures-sessions-with-history-uxfixturesname", title: "docs/ux-desk.md: Fixtures: sessions with history", relevance: "The renders of this state load a fixture: real sessions in dun's own format, recorded through the desk.", implies: "A render is only as true as its fixture: a state that needs data no fixture has needs a new fixture, recorded, not hand-made logs."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/01-look.png", title: "trial evidence: step 1 (the first screen)", relevance: "The trial's screen after step 1 of new-ask's asks-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: site
     kind: screen-state
     status: current
     title: "site's asks"
     summary: "The site context's asks (Working, Done) and New ask on the right of its title."
     serves: [AsksDesk, AskRow, NewAsk]
+    states:
+      - fixture: site
+        variant: typical
+        select: {context: "site", view: "asks"}
+      - fixture: empty
+        variant: empty
+        select: {context: "drafts", view: "asks"}
+      - fixture: many
+        variant: many
+        select: {context: "notes", view: "asks"}
+      - fixture: long
+        variant: long-names
+        select: {context: "quarterly-roadmap-and-planning-notes-for-the-platform-team", view: "asks"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/02-click.png", caption: "after step 2 of the trial"}
+      - {type: "decision", target: "docs/decisions.md#sessions-name-themselves-loops-are-the-gateways-carl-2026-12-12", title: "Sessions name themselves; loops are the gateway's (Carl 2026-12-12)", relevance: "A session's name comes from the agent (dun_rename), so every new session in a folder starts named after the folder.", implies: "Until a session names itself, rows look alike (\"site\", \"notes\"): a list must tell them apart by their first words, not by the name alone."}
+      - {type: "issue", target: "i_1ma15smpf3dcs4z8ee8smn", title: "Desk: overview by responsibility (yours / someone / checking / scheduled / agent) and a full plan diagram", relevance: "An overview grouped by who holds each thing, which is what the Asks view's states (needs you, working, planning, done) begin.", implies: "The groups must be derived from the same model, not a second one."}
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Drawn by AsksDesk: defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "Drawn by AsksDesk: the model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Drawn by AskRow: rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "decision", target: "docs/decisions.md#closing-an-empty-session-deletes-it-decided-by-the-agent-last-carl-2026-12-11", title: "Closing an empty session deletes it (Carl 2026-12-11)", relevance: "Drawn by NewAsk: a session started and closed with nothing said is deleted, so a fresh chat is cheap to open and abandon.", implies: "A new-ask chat that is never written in must not leave an ask behind."}
+      - {type: "doc", target: "docs/notes/session-start-window.md", title: "docs/notes/session-start-window.md", relevance: "Drawn by NewAsk: where the seconds go between asking for a session and its window, and what can report the start before session/new answers.", implies: "The window should be painted at once and say what is happening while the session starts; a change here must not add to the wait."}
+      - {type: "issue", target: "i_1ma3jq5nfekq2mecstaf1f", title: "Cost per ask: which message cost the most", relevance: "Cost per ask would be a field of this row.", implies: "If it lands it must be a signal, folded detail one click away, not a column on every row."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/02-click.png", title: "trial evidence: step 2", relevance: "The trial's screen after step 2 of new-ask's asks-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: fresh
     kind: screen-state
     status: current
     title: "the new ask's chat"
     summary: "A \"New ask · writing…\" row and, beside it, \"New ask · site · ~/site\" over the standard session window."
     serves: [NewAsk, FreshChat, SessionTile, ComposerBar]
+    states:
+      - fixture: site
+        variant: typical
+        select: {context: "site", panel: "new-ask", view: "asks"}
+        chain: new-ask-asks
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/03-click.png", caption: "after step 3 of the trial"}
-      - {type: "doc", path: "docs/asks.md", anchor: "the-standard-chat-not-a-box-carl-2026-12-21", caption: "the standard chat, not a box"}
+      - {type: "doc", target: "docs/asks.md#the-standard-chat-not-a-box-carl-2026-12-21", title: "docs/asks.md: The standard chat, not a box (Carl 2026-12-21)", relevance: "Discussing anything uses the standard chat surface in the main pane, with a breadcrumb back, never a bespoke box.", implies: "A bespoke message box for a discussion (the old view's \"Ask about this item\") is the pattern this rules out."}
+      - {type: "decision", target: "docs/decisions.md#closing-an-empty-session-deletes-it-decided-by-the-agent-last-carl-2026-12-11", title: "Closing an empty session deletes it (Carl 2026-12-11)", relevance: "A session started and closed with nothing said is deleted, so a fresh chat is cheap to open and abandon.", implies: "A new-ask chat that is never written in must not leave an ask behind."}
+      - {type: "issue", target: "i_1ma5c4cbda187487vhta4b", title: "Starting a new session takes a while: the window should show up at once and report progress", relevance: "Reported against this step: the wait between Start and a usable window.", implies: "The window must paint at once and say what it waits on; its open unknown is whether real progress can reach the desk before session/new answers."}
+      - {type: "doc", target: "docs/notes/session-start-window.md", title: "docs/notes/session-start-window.md", relevance: "Drawn by NewAsk: where the seconds go between asking for a session and its window, and what can report the start before session/new answers.", implies: "The window should be painted at once and say what is happening while the session starts; a change here must not add to the wait."}
+      - {type: "decision", target: "docs/decisions.md#a-sub-agent-is-a-hosted-session-carl-2026-12-17", title: "A sub-agent is a hosted session (Carl 2026-12-17)", relevance: "Drawn by SessionTile: sub-agents (discussions, step runners) are hosted sessions with their own logs and chats.", implies: "A sub-agent's chat is shown with the standard session window, and its session must be reachable from its parent."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-the-desks-keys-the-palette-key-twice-not-shift-shift-emacs-keys-in-text-boxes-carl-2026-12-11", title: "dun-acp: the desk's keys (Carl 2026-12-11)", relevance: "Drawn by ComposerBar: the desk's keys (Enter sends, the palette key, Emacs keys in text boxes) apply in this box.", implies: "A change to the composer keeps Enter to send and Shift+Enter for a new line."}
+      - {type: "doc", target: "docs/dun-acp.md#the-message-bar", title: "docs/dun-acp.md: The message bar", relevance: "Drawn by ComposerBar: the composer and its bar: the message box, the This computer menu, tools, model, Send.", implies: "The bar's controls are icons with names; the box keeps the cursor when the session opens."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/03-click.png", title: "trial evidence: step 3", relevance: "The trial's screen after step 3 of new-ask's asks-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: composing
     kind: screen-state
     status: current
     title: "the composer with the cursor"
     summary: "\"Message site…\" focused."
     serves: [ComposerBar]
+    states:
+      - fixture: site
+        variant: typical
+        select: {context: "site", panel: "new-ask", view: "asks"}
+        replay: ["click Message"]
+        chain: new-ask-asks
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/04-click.png", caption: "after step 4 of the trial"}
+      - {type: "doc", target: "docs/dun-acp.md#a-click-in-a-session-puts-the-caret-in-the-prompt", title: "docs/dun-acp.md: A click in a session puts the caret in the prompt", relevance: "A click anywhere in a session window puts the cursor in its composer.", implies: "You can always talk: the composer is the session's focus, focused when it opens."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/playbook.md#3-rules-every-screen-keeps", title: "guidelines/playbook.md: Rules every screen keeps", relevance: "The rules a screen keeps: you can always talk, chat is the centre, discussing means a chat, show only what is declared, one column on a phone.", implies: "A change here must keep a composer in view and focused, and must not open a bespoke box for a discussion."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-the-desks-keys-the-palette-key-twice-not-shift-shift-emacs-keys-in-text-boxes-carl-2026-12-11", title: "dun-acp: the desk's keys (Carl 2026-12-11)", relevance: "Drawn by ComposerBar: the desk's keys (Enter sends, the palette key, Emacs keys in text boxes) apply in this box.", implies: "A change to the composer keeps Enter to send and Shift+Enter for a new line."}
+      - {type: "doc", target: "docs/dun-acp.md#the-message-bar", title: "docs/dun-acp.md: The message bar", relevance: "Drawn by ComposerBar: the composer and its bar: the message box, the This computer menu, tools, model, Send.", implies: "The bar's controls are icons with names; the box keeps the cursor when the session opens."}
+      - {type: "issue", target: "i_1m9vkrag4fenw01r5f46w2", title: "Find a session by id or name and rename it; message-box and list polish", relevance: "Asks for finding and renaming sessions and for polish of the message box and the lists here.", implies: "Rows that look alike (\"site\", \"notes\") are the problem: finding by first words or renaming fixes what the name alone cannot."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/04-click.png", title: "trial evidence: step 4", relevance: "The trial's screen after step 4 of new-ask's asks-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: typed
     kind: screen-state
     status: current
     title: "the question in the composer"
     summary: "The question written."
     serves: [ComposerBar]
+    states:
+      - fixture: site
+        variant: typical
+        select: {context: "site", panel: "new-ask", view: "asks"}
+        replay: ["click Message", "type what does the about page say?"]
+        chain: new-ask-asks
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/05-type.png", caption: "after step 5 of the trial"}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-the-desks-keys-the-palette-key-twice-not-shift-shift-emacs-keys-in-text-boxes-carl-2026-12-11", title: "dun-acp: the desk's keys (Carl 2026-12-11)", relevance: "The desk's keys (Enter sends, the palette key, Emacs keys in text boxes) apply in this box.", implies: "A change to the composer keeps Enter to send and Shift+Enter for a new line."}
+      - {type: "doc", target: "docs/dun-acp.md#the-message-bar", title: "docs/dun-acp.md: The message bar", relevance: "Drawn by ComposerBar: the composer and its bar: the message box, the This computer menu, tools, model, Send.", implies: "The bar's controls are icons with names; the box keeps the cursor when the session opens."}
+      - {type: "issue", target: "i_1m9vkrag4fenw01r5f46w2", title: "Find a session by id or name and rename it; message-box and list polish", relevance: "Asks for finding and renaming sessions and for polish of the message box and the lists here.", implies: "Rows that look alike (\"site\", \"notes\") are the problem: finding by first words or renaming fixes what the name alone cannot."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/05-type.png", title: "trial evidence: step 5", relevance: "The trial's screen after step 5 of new-ask's asks-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: reply
     kind: screen-state
     status: current
     title: "the reply in the new ask's chat"
     summary: "The ask listed under its first words; its chat shows the reply. The goal's checks pass."
     serves: [AsksDesk, AskRow, FreshChat, SessionTile]
+    states:
+      - fixture: site
+        variant: typical
+        select: {context: "site", panel: "new-ask", view: "asks"}
+        replay: ["click Message", "type what does the about page say?", "click Send", "until stand-in model"]
+        chain: new-ask-asks
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/06-key.png", caption: "after step 6 of the trial"}
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/07-look.png", caption: "after step 7 of the trial"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/07-look.txt", caption: "what the screen read at step 7"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", caption: "the trial's report: PASS"}
+      - {type: "decision", target: "docs/decisions.md#sessions-name-themselves-loops-are-the-gateways-carl-2026-12-12", title: "Sessions name themselves; loops are the gateway's (Carl 2026-12-12)", relevance: "A session's name comes from the agent (dun_rename), so every new session in a folder starts named after the folder.", implies: "Until a session names itself, rows look alike (\"site\", \"notes\"): a list must tell them apart by their first words, not by the name alone."}
+      - {type: "issue", target: "i_1m9vnhgb1carz8dxdqc4nr", title: "Idle check rethought: explicit done/waiting signal, a hidden meta hint, and meta messages as expandable chips", relevance: "The chat here shows dun's meta messages to the person (\"Not from the person: name this session…\").", implies: "Meta text is process, not content: it should fold, and an internal brief should never read as the person's or the agent's words."}
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Drawn by AsksDesk: defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "Drawn by AsksDesk: the model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Drawn by AskRow: rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "doc", target: "docs/asks.md#the-standard-chat-not-a-box-carl-2026-12-21", title: "docs/asks.md: The standard chat, not a box (Carl 2026-12-21)", relevance: "Drawn by FreshChat: discussing anything uses the standard chat surface in the main pane, with a breadcrumb back, never a bespoke box.", implies: "A bespoke message box for a discussion (the old view's \"Ask about this item\") is the pattern this rules out."}
+      - {type: "decision", target: "docs/decisions.md#a-sub-agent-is-a-hosted-session-carl-2026-12-17", title: "A sub-agent is a hosted session (Carl 2026-12-17)", relevance: "Drawn by SessionTile: sub-agents (discussions, step runners) are hosted sessions with their own logs and chats.", implies: "A sub-agent's chat is shown with the standard session window, and its session must be reachable from its parent."}
+      - {type: "issue", target: "i_1ma15smpf3dcs4z8ee8smn", title: "Desk: overview by responsibility (yours / someone / checking / scheduled / agent) and a full plan diagram", relevance: "An overview grouped by who holds each thing, which is what the Asks view's states (needs you, working, planning, done) begin.", implies: "The groups must be derived from the same model, not a second one."}
+      - {type: "issue", target: "i_1ma3jq5nfekq2mecstaf1f", title: "Cost per ask: which message cost the most", relevance: "Cost per ask would be a field of this row.", implies: "If it lands it must be a signal, folded detail one click away, not a column on every row."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/06-key.png", title: "trial evidence: step 6", relevance: "The trial's screen after step 6 of new-ask's asks-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/steps/07-look.png", title: "trial evidence: step 7", relevance: "The trial's screen after step 7 of new-ask's asks-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "the trial's report: PASS", relevance: "The trial of ux/goals/new-ask.md in the asks view ended in this state and was checked against state: PASS.", implies: "The goal is reached here; a change must keep this trial passing."}
 
 edges:
   - {from: contexts, to: site, kind: click, label: "site", step: 2, status: current, spec: new-ask.asks.1, serves: [AsksDesk, asksRoute, projects, epProjects]}

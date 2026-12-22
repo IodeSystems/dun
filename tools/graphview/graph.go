@@ -61,18 +61,54 @@ type Spec struct {
 // Node is a structure node (component, store, route, endpoint) or a flow's
 // screen state.
 type Node struct {
-	ID        string     `yaml:"id" json:"id"`
-	Kind      string     `yaml:"kind" json:"kind"`
-	Title     string     `yaml:"title" json:"title"`
-	Summary   string     `yaml:"summary" json:"summary"`
-	Group     string     `yaml:"group,omitempty" json:"group,omitempty"`
-	Source    []Cite     `yaml:"source,omitempty" json:"source,omitempty"`
-	Status    string     `yaml:"status" json:"status"`                     // current | added | removed | changed
-	Serves    []string   `yaml:"serves,omitempty" json:"serves,omitempty"` // a flow node's: the structure nodes that draw it
-	Stuck     string     `yaml:"stuck,omitempty" json:"stuck,omitempty"`
-	StuckAt   []Cite     `yaml:"stuck_at,omitempty" json:"stuck_at,omitempty"`
+	ID      string   `yaml:"id" json:"id"`
+	Kind    string   `yaml:"kind" json:"kind"`
+	Title   string   `yaml:"title" json:"title"`
+	Summary string   `yaml:"summary" json:"summary"`
+	Group   string   `yaml:"group,omitempty" json:"group,omitempty"`
+	Source  []Cite   `yaml:"source,omitempty" json:"source,omitempty"`
+	Status  string   `yaml:"status" json:"status"`                     // current | added | removed | changed
+	Serves  []string `yaml:"serves,omitempty" json:"serves,omitempty"` // a flow node's: the structure nodes that draw it
+	Stuck   string   `yaml:"stuck,omitempty" json:"stuck,omitempty"`
+	StuckAt []Cite   `yaml:"stuck_at,omitempty" json:"stuck_at,omitempty"`
+	// A screen state's: the desk put in it straight from a fixture, each a
+	// variant (bin/graph-view --render draws them).
+	States    []State    `yaml:"states,omitempty" json:"states,omitempty"`
 	Artifacts []Artifact `yaml:"artifacts,omitempty" json:"artifacts,omitempty"`
 }
+
+// State is a screen state's render: a fixture (ux/fixtures/<name>), what is
+// open and in focus (desk/src/uxstate.ts applies it on load, from the
+// address), the variant it shows, and its sizes. Replay is the fallback, a
+// trial's commands (click, type, key, until) after the selection, for a
+// state no selection reaches; one that changes the data (a session started,
+// a message sent, an approval) names its chain, and renders in its own
+// machine, its states' shots taken along one replay.
+type State struct {
+	Fixture   string            `yaml:"fixture" json:"fixture"`
+	Variant   string            `yaml:"variant" json:"variant"`
+	Select    map[string]string `yaml:"select" json:"select"`
+	Viewports []string          `yaml:"viewports,omitempty" json:"viewports,omitempty"`
+	Replay    []string          `yaml:"replay,omitempty" json:"replay,omitempty"`
+	Chain     string            `yaml:"chain,omitempty" json:"chain,omitempty"`
+}
+
+// sizes is the state's viewports, the laptop's and the phone's by default.
+func (s State) sizes() []string {
+	if len(s.Viewports) > 0 {
+		return s.Viewports
+	}
+	return defaultViewports
+}
+
+var (
+	defaultViewports = []string{"1440x900", "390x844"}
+	variants         = map[string]bool{"typical": true, "empty": true, "long-names": true, "many": true, "pending": true, "done": true}
+	selectKeys       = map[string]bool{"view": true, "context": true, "ask": true, "item": true, "panel": true, "text": true, "focus": true}
+	viewportRe       = regexp.MustCompile(`^[1-9][0-9]{2,3}x[1-9][0-9]{2,3}$`)
+	replayRe         = regexp.MustCompile(`^(click|type|key|until) \S`)
+	issueRe          = regexp.MustCompile(`^i_[0-9a-z]{20,}$`)
+)
 
 // Edge is a use, call or read between structure nodes, or a person's action
 // between screen states (click, type, key), labelled with the visible text.
@@ -99,14 +135,44 @@ type Cite struct {
 	Text   string `yaml:"text,omitempty" json:"text,omitempty"`
 }
 
-// Artifact hangs on a node: a render (a picture of the screen state), a
-// doc, a decision (docs/decisions.md and its anchor), or a ref.
+// Artifact hangs on a node, as many as apply: what it is, where, and the
+// two things that make it more than a link: how it bears on the node
+// (relevance) and what it means for the node: a constraint, a decision it
+// forces, a risk, or what a change here must keep (implies).
+//
+// target is a repo path (a doc or decision with #anchor, code with
+// #Symbol), a path outside the repo (~/… or /…: a guideline, a trial), a
+// URL, or an aw4 issue id. A render is drawn from the node's states; one
+// written here is a picture made otherwise.
 type Artifact struct {
-	Type    string `yaml:"type" json:"type"` // render | doc | decision | ref
-	Path    string `yaml:"path,omitempty" json:"path,omitempty"`
-	URL     string `yaml:"url,omitempty" json:"url,omitempty"`
-	Anchor  string `yaml:"anchor,omitempty" json:"anchor,omitempty"`
-	Caption string `yaml:"caption" json:"caption"`
+	Type      string `yaml:"type" json:"type"` // render | mockup | doc | decision | ref | link | code | trial | issue
+	Target    string `yaml:"target" json:"target"`
+	Title     string `yaml:"title" json:"title"`
+	Relevance string `yaml:"relevance" json:"relevance"`
+	Implies   string `yaml:"implies" json:"implies"`
+}
+
+// split is the target's path and its #anchor.
+func (a Artifact) split() (string, string) {
+	if i := strings.LastIndex(a.Target, "#"); i >= 0 && !isURL(a.Target) {
+		return a.Target[:i], a.Target[i+1:]
+	}
+	return a.Target, ""
+}
+
+func isURL(t string) bool { return strings.HasPrefix(t, "https://") || strings.HasPrefix(t, "http://") }
+
+// outside is whether p is outside the repo: ~/… or absolute.
+func outside(p string) bool { return strings.HasPrefix(p, "~/") || filepath.IsAbs(p) }
+
+// expand is p with ~ as the home.
+func expand(p string) string {
+	if strings.HasPrefix(p, "~/") {
+		if h, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(h, p[2:])
+		}
+	}
+	return p
 }
 
 var (
@@ -114,7 +180,7 @@ var (
 	statuses       = map[string]bool{"current": true, "added": true, "removed": true, "changed": true}
 	structureEdges = map[string]bool{"uses": true, "calls": true, "reads": true}
 	flowEdges      = map[string]bool{"click": true, "type": true, "key": true}
-	artifactTypes  = map[string]bool{"render": true, "doc": true, "decision": true, "ref": true}
+	artifactTypes  = map[string]bool{"render": true, "mockup": true, "doc": true, "decision": true, "ref": true, "link": true, "code": true, "trial": true, "issue": true}
 )
 
 // load reads a graph file.
@@ -343,6 +409,16 @@ func check(root string, gs []*Graph, renders bool) []string {
 			for _, a := range n.Artifacts {
 				c.artifact(g, where, a, renders)
 			}
+			if g.Kind == "flow" && len(n.States) == 0 {
+				c.fail(g, "%s: a screen state names at least one state to render it from (states)", where)
+			}
+			if g.Kind == "structure" && len(n.States) > 0 {
+				c.fail(g, "%s: states are a screen state's", where)
+			}
+			seen := map[string]bool{}
+			for _, st := range n.States {
+				c.state(g, where, st, seen)
+			}
 		}
 		for i, e := range g.Edges {
 			where := fmt.Sprintf("edge %d (%s → %s)", i+1, e.From, e.To)
@@ -492,36 +568,100 @@ func (g *Graph) node(id string) *Node {
 	return nil
 }
 
-func (c *checker) artifact(g *Graph, where string, a Artifact, renders bool) {
+func (c *checker) artifact(g *Graph, where string, a Artifact, outsideToo bool) {
+	where = fmt.Sprintf("%s: artifact %q", where, a.Title)
 	if !artifactTypes[a.Type] {
-		c.fail(g, "%s: an artifact is render, doc, decision or ref, not %q", where, a.Type)
+		c.fail(g, "%s: an artifact is render, mockup, doc, decision, ref, link, code, trial or issue, not %q", where, a.Type)
 	}
-	if (a.Path == "") == (a.URL == "") || a.Caption == "" {
-		c.fail(g, "%s: an artifact has a path or a url, and a caption", where)
+	if a.Target == "" || a.Title == "" {
+		c.fail(g, "%s: an artifact has a target and a title", where)
 		return
 	}
-	if a.URL != "" {
+	if strings.TrimSpace(a.Relevance) == "" || strings.TrimSpace(a.Implies) == "" {
+		c.fail(g, "%s: an artifact says how it bears on the node (relevance) and what it implies for it (implies)", where)
+	}
+	switch {
+	case a.Type == "issue":
+		if !issueRe.MatchString(a.Target) {
+			c.fail(g, "%s: an issue's target is its aw4 id (i_…), not %q", where, a.Target)
+		}
+		return
+	case isURL(a.Target):
+		if a.Type != "link" && a.Type != "ref" {
+			c.fail(g, "%s: a URL is a link or a ref", where)
+		}
+		return
+	case a.Type == "link":
+		c.fail(g, "%s: a link's target is a URL", where)
 		return
 	}
-	if filepath.IsAbs(a.Path) {
-		if renders {
-			if _, err := os.Stat(a.Path); err != nil {
-				c.fail(g, "%s: %s is not there (bin/graph-view's README says how it is made)", where, a.Path)
+	p, anchor := a.split()
+	if a.Type == "decision" && (p != "docs/decisions.md" || anchor == "") {
+		c.fail(g, "%s: a decision is docs/decisions.md#<its anchor>", where)
+	}
+	if outside(p) {
+		// a guideline, a trial: checked when the machine has them (-check)
+		if outsideToo {
+			src, err := os.ReadFile(expand(p))
+			if err != nil {
+				c.fail(g, "%s: %s is not there", where, p)
+			} else if anchor != "" && strings.HasSuffix(p, ".md") {
+				if _, ok := sections(string(src))[anchor]; !ok {
+					c.fail(g, "%s: %s has no heading #%s", where, p, anchor)
+				}
 			}
 		}
 		return
 	}
-	src, ok := c.read(a.Path)
+	src, ok := c.read(p)
 	if !ok {
-		c.fail(g, "%s: %s does not exist", where, a.Path)
+		c.fail(g, "%s: %s does not exist", where, p)
 		return
 	}
-	if a.Type == "decision" && a.Anchor == "" {
-		c.fail(g, "%s: a decision names its anchor", where)
+	if anchor == "" {
+		return
 	}
-	if a.Anchor != "" {
-		if _, ok := sections(src)[a.Anchor]; !ok {
-			c.fail(g, "%s: %s has no heading #%s", where, a.Path, a.Anchor)
+	if strings.HasSuffix(p, ".md") {
+		if _, ok := sections(src)[anchor]; !ok {
+			c.fail(g, "%s: %s has no heading #%s", where, p, anchor)
+		}
+	} else if defLine(src, Cite{File: p, Symbol: anchor}) == 0 {
+		c.fail(g, "%s: %s defines no %s", where, p, anchor)
+	}
+}
+
+func (c *checker) state(g *Graph, where string, st State, seen map[string]bool) {
+	where = fmt.Sprintf("%s: state %s/%s", where, st.Fixture, st.Variant)
+	if st.Fixture == "" {
+		c.fail(g, "%s: a state names its fixture", where)
+	} else if _, ok := c.read(filepath.Join("ux/fixtures", st.Fixture, "fixture.json")); !ok {
+		c.fail(g, "%s: there is no fixture ux/fixtures/%s", where, st.Fixture)
+	}
+	if !variants[st.Variant] {
+		c.fail(g, "%s: a variant is typical, empty, long-names, many, pending or done, not %q", where, st.Variant)
+	}
+	if seen[st.Variant] {
+		c.fail(g, "%s: two states of a node have one variant", where)
+	}
+	seen[st.Variant] = true
+	if st.Select["view"] != "old" && st.Select["view"] != "asks" {
+		c.fail(g, "%s: select names the view, old or asks", where)
+	} else if g.View != "" && st.Select["view"] != g.View {
+		c.fail(g, "%s: the flow is the %s view's, the state the %s view's", where, g.View, st.Select["view"])
+	}
+	for k := range st.Select {
+		if !selectKeys[k] {
+			c.fail(g, "%s: select has view, context, ask, item, panel, text and focus, not %q", where, k)
+		}
+	}
+	for _, v := range st.Viewports {
+		if !viewportRe.MatchString(v) {
+			c.fail(g, "%s: a viewport is WxH, not %q", where, v)
+		}
+	}
+	for _, r := range st.Replay {
+		if !replayRe.MatchString(r) {
+			c.fail(g, "%s: a replay step is click, type, key or until and its text, not %q", where, r)
 		}
 	}
 }

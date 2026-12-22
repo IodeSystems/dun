@@ -1,0 +1,21 @@
+{
+  "about": "~/drafts, a marked folder with nothing asked in it yet: the empty variant.",
+  "repos": [
+    {
+      "dir": "drafts",
+      "commits": [
+        {
+          "author": "Sam",
+          "date": "2026-12-12T11:00:00",
+          "message": "start the drafts",
+          "files": {
+            "README.md": "# Drafts\n\nNothing here yet.\n"
+          }
+        }
+      ]
+    }
+  ],
+  "projects": [
+    "drafts"
+  ]
+}

@@ -8,6 +8,12 @@
 //	                                                   the other graphs say which flows it touches
 //	graphview -check GRAPH.yaml...                     the graphs against the repo, the renders
 //	                                                   on disk and the trials that walked the flows
+//	graphview -render [-only G[/NODE],…] [-check] GRAPH.yaml...
+//	                                                   each screen state's states drawn by the
+//	                                                   desk in the sandbox, into DIR/renders/
+//	                                                   <graph>/<node>/<variant>-<WxH>.png, a
+//	                                                   machine a fixture; with -check, fails on
+//	                                                   a state it could not reach, and says why
 package main
 
 import (
@@ -20,6 +26,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -40,7 +47,10 @@ func run(args []string, stdout io.Writer) error {
 	out := fl.String("out", defaultOut, "the directory the HTML file is written to")
 	base := fl.String("base", "", "diff mode: the graph as it is")
 	change := fl.String("change", "", "diff mode: the graph as proposed")
-	checkOnly := fl.Bool("check", false, "check the graphs, the renders and the trials; write nothing")
+	checkOnly := fl.Bool("check", false, "check the graphs, the renders and the trials; write nothing (with -render: fail on a state not reached)")
+	doRender := fl.Bool("render", false, "draw the screen states' states in the sandbox (bin/ux-desk render), then write the page")
+	only := fl.String("only", "", "with -render: the graphs or graph/node to draw, comma-separated (all when empty)")
+	lock := fl.String("lock", os.Getenv("UX_GATE_LOCK"), "with -render: the gate lock each machine runs under (flock -o, in a MemoryMax scope); none when empty")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
@@ -56,8 +66,67 @@ func run(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if *doRender {
+		if errs := check(root, gs, false); len(errs) > 0 {
+			return fmt.Errorf("the graphs do not check out:\n  %s", strings.Join(errs, "\n  "))
+		}
+		var names []string
+		if *only != "" {
+			names = strings.Split(*only, ",")
+		}
+		boots, errs := plan(gs, names)
+		if len(errs) > 0 {
+			return fmt.Errorf("the states do not render:\n  %s", strings.Join(errs, "\n  "))
+		}
+		if len(boots) == 0 {
+			return fmt.Errorf("no states to render (-only %q)", *only)
+		}
+		r := &renderer{root: root, out: *out, lock: *lock, log: os.Stderr}
+		res, err := r.render(boots)
+		if err != nil {
+			return err
+		}
+		failed := 0
+		per := map[string][2]int{}
+		for _, x := range res {
+			g := strings.SplitN(x.Out, string(filepath.Separator), 2)[0]
+			c := per[g]
+			if x.OK {
+				c[0]++
+			} else {
+				c[1]++
+				failed++
+				fmt.Fprintf(stdout, "not reached: %s: %s\n", x.Out, x.Why)
+			}
+			per[g] = c
+		}
+		var keys []string
+		for k := range per {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			fmt.Fprintf(stdout, "%s: %d rendered, %d not reached\n", k, per[k][0], per[k][1])
+		}
+		if failed > 0 && *checkOnly {
+			return fmt.Errorf("%d of %d states not reached", failed, len(res))
+		}
+		*checkOnly = false
+	}
 	if *checkOnly {
 		errs := check(root, gs, true)
+		for _, g := range gs {
+			for _, n := range g.Nodes {
+				for _, st := range n.States {
+					for _, size := range st.sizes() {
+						o := renderOut(g, n, st, size)
+						if _, err := os.Stat(filepath.Join(*out, "renders", o)); err != nil {
+							errs = append(errs, "not rendered (bin/graph-view --render): "+o)
+						}
+					}
+				}
+			}
+		}
 		terrs, missing := checkTrials(gs)
 		errs = append(errs, terrs...)
 		for _, m := range missing {
@@ -170,9 +239,12 @@ type viewCite struct {
 
 type viewArtifact struct {
 	Artifact
-	Href string `json:"href"`
-	Img  string `json:"img,omitempty"`
-	Text string `json:"text,omitempty"` // a doc's or decision's section
+	Href    string `json:"href"`
+	Img     string `json:"img,omitempty"`
+	Text    string `json:"text,omitempty"` // a doc's or decision's section, a code excerpt
+	Variant string `json:"variant,omitempty"`
+	Size    string `json:"size,omitempty"`
+	Missing bool   `json:"missing,omitempty"` // a render not drawn yet
 }
 
 type viewNode struct {
@@ -180,6 +252,7 @@ type viewNode struct {
 	Sources   []viewCite     `json:"sources"`
 	StuckCode []viewCite     `json:"stuckCode,omitempty"`
 	Arts      []viewArtifact `json:"arts"`
+	Thumb     string         `json:"thumb,omitempty"` // the typical laptop render
 }
 
 type viewGraph struct {
@@ -187,6 +260,16 @@ type viewGraph struct {
 	VNodes  []viewNode `json:"vnodes"`
 	File    string     `json:"file"`
 	Touched []Touch    `json:"touched,omitempty"`
+}
+
+// variantImplies is what a render of each variant means for the node.
+var variantImplies = map[string]string{
+	"typical":    "This is the screen today for the common case: a change to this state is judged against this picture, at both sizes.",
+	"empty":      "With nothing in it the state must still say what it is and what to do next; a change must not leave it blank or broken.",
+	"long-names": "Names that do not fit must clip or wrap without pushing the primary action or the thing in focus off the screen.",
+	"many":       "With a dozen rows the one that needs the person must stay findable; a change must keep the list scannable, not longer per row.",
+	"pending":    "The pending item is the thing in focus: it leads, itemized and open, its primary action on the right.",
+	"done":       "A finished state must say it is done and show what came of it, not an empty pane.",
 }
 
 func build(root, out string, gs []*Graph, d *Diff) ([]byte, error) {
@@ -208,30 +291,106 @@ func build(root, out string, gs []*Graph, d *Diff) ([]byte, error) {
 		}
 		return out
 	}
+	// img is a picture's address from the page: relative when it is under out.
+	img := func(abs string) string {
+		if rel, err := filepath.Rel(out, abs); err == nil && !strings.HasPrefix(rel, "..") {
+			return rel
+		}
+		return "file://" + abs
+	}
+	renderArts := func(g *Graph, n Node) []viewArtifact {
+		var arts []viewArtifact
+		for _, st := range n.States {
+			for _, size := range st.sizes() {
+				abs := filepath.Join(out, "renders", renderOut(g, n, st, size))
+				how := "straight from the fixture's data, the selection applied on load"
+				if len(st.Replay) > 0 {
+					how = "from the selection and then a replay of " + fmt.Sprint(len(st.Replay)) + " steps (the fallback: no selection reaches it)"
+				}
+				va := viewArtifact{Artifact: Artifact{
+					Type:      "render",
+					Target:    abs,
+					Title:     st.Variant + " · " + size,
+					Relevance: "The real desk in this state on the " + st.Fixture + " fixture at " + size + ", drawn by bin/graph-view --render " + how + ".",
+					Implies:   variantImplies[st.Variant],
+				}, Href: "file://" + abs, Img: img(abs), Variant: st.Variant, Size: size}
+				if _, err := os.Stat(abs); err != nil {
+					va.Missing = true
+				}
+				arts = append(arts, va)
+			}
+		}
+		return arts
+	}
+	// drawnIn: a structure node's renders, the typical laptop pictures of
+	// the flow states it draws.
+	drawnIn := map[string][]viewArtifact{}
+	for _, g := range gs {
+		if g.Kind != "flow" {
+			continue
+		}
+		for _, n := range g.Nodes {
+			for _, ra := range renderArts(g, n) {
+				if ra.Variant != "typical" || ra.Size != defaultViewports[0] || ra.Missing {
+					continue
+				}
+				for _, sv := range n.Serves {
+					a := ra
+					a.Variant, a.Size = "", "" // not its own state's: listed with the artifacts, not in the grid
+					a.Title = g.Name + " · " + n.ID
+					a.Relevance = "This node draws part of " + g.Name + "'s state \"" + n.Title + "\" (typical, laptop)."
+					a.Implies = "A change to this node shows here: re-render the state and compare before and after."
+					drawnIn[g.Structure+"\x00"+sv] = append(drawnIn[g.Structure+"\x00"+sv], a)
+				}
+			}
+		}
+	}
 	view := func(g *Graph) viewGraph {
 		v := viewGraph{Graph: g, File: g.file}
 		for _, n := range g.Nodes {
 			vn := viewNode{Node: n, Sources: cites(n.Source), StuckCode: cites(n.StuckAt)}
 			for _, a := range n.Artifacts {
-				va := viewArtifact{Artifact: a, Href: a.URL}
-				if a.Path != "" {
-					abs := a.Path
-					if !filepath.IsAbs(abs) {
-						abs = filepath.Join(root, a.Path)
+				va := viewArtifact{Artifact: a, Href: a.Target}
+				p, anchor := a.split()
+				switch {
+				case a.Type == "issue":
+					va.Href = ""
+				case isURL(a.Target):
+				default:
+					abs := expand(p)
+					if !outside(p) {
+						abs = filepath.Join(root, p)
 					}
 					va.Href = "file://" + abs
-					if a.Anchor != "" {
-						va.Href += "#" + a.Anchor
-						va.Text = clip(sections(read(a.Path))[a.Anchor], 6000)
+					if anchor != "" {
+						va.Href += "#" + anchor
 					}
-					if a.Type == "render" {
-						va.Img = va.Href
-						if rel, err := filepath.Rel(out, abs); err == nil && !strings.HasPrefix(rel, "..") {
-							va.Img = rel
+					switch {
+					case strings.HasSuffix(p, ".png") && (a.Type == "render" || a.Type == "mockup" || a.Type == "trial"):
+						va.Img = img(abs)
+					case anchor != "" && strings.HasSuffix(p, ".md"):
+						src := read(p)
+						if outside(p) {
+							b, _ := os.ReadFile(abs)
+							src = string(b)
 						}
+						va.Text = clip(sections(src)[anchor], 6000)
+					case anchor != "" && a.Type == "code":
+						src := read(p)
+						va.Text = excerpt(src, defLine(src, Cite{File: p, Symbol: anchor}), 30)
 					}
 				}
 				vn.Arts = append(vn.Arts, va)
+			}
+			ras := renderArts(g, n)
+			for _, ra := range ras {
+				if ra.Variant == "typical" && ra.Size == defaultViewports[0] && !ra.Missing {
+					vn.Thumb = ra.Img
+				}
+			}
+			vn.Arts = append(vn.Arts, ras...)
+			if g.Kind == "structure" {
+				vn.Arts = append(vn.Arts, drawnIn[g.Name+"\x00"+n.ID]...)
 			}
 			v.VNodes = append(v.VNodes, vn)
 		}
