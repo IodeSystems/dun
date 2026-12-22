@@ -11,7 +11,7 @@ import { sessionKey, tilde } from "../hosts";
 import { SessionTile } from "../tiles/SessionTile";
 import * as store from "../store";
 import { AskPlan, DiscussPane, DiscussPeek, FocusPane, HowItWent, ItemFoot, ItemSwitch } from "./AskPane";
-import { contextKey, firstWords, go, startAsk, useAsks, useRoute } from "./data";
+import { contextKey, firstWords, go, newAskIn, startAsk, useAsks, useRoute } from "./data";
 import { countsOf, GROUPS, groupOf, needsText, railOf, sameContext, type Ask, type Context } from "./model";
 import { setAsksView } from "./toggle";
 import "./asks.css";
@@ -91,10 +91,10 @@ function FreshRow({ skey }: { skey: string }) {
 }
 
 /** An ask's row: its title and latest signal; on the right, what it needs. */
-export function AskRow({ a, tag, now }: { a: Ask; tag?: string; now: number }) {
+export function AskRow({ a, tag, now, wrap }: { a: Ask; tag?: string; now: number; /** The phone's: the title and the signal wrap to two lines, not cut off. */ wrap?: boolean }) {
   return (
     <li>
-      <button type="button" className={"asksRow " + a.state} onClick={() => go({ ask: a.key, focus: "", chat: false })}>
+      <button type="button" className={"asksRow " + a.state + (wrap ? " wrap" : "")} onClick={() => go({ ask: a.key, focus: "", chat: false })}>
         <span className="asksRowMain">
           <span className="asksRowTitle">
             {tag && <span className="asksQuiet">{tag} · </span>}
@@ -121,7 +121,7 @@ export function AskGroups({ asks, tagged, empty = "No asks here yet." }: { asks:
             <h3 className="asksLabel">{g.label}</h3>
             <ul className="asksRows">
               {mine.map((a) => (
-                <AskRow key={a.key} a={a} now={now} tag={tagged ? a.context?.title ?? "elsewhere" : undefined} />
+                <AskRow key={a.key} a={a} now={now} tag={tagged ? a.context?.title ?? "elsewhere" : undefined} wrap={tagged} />
               ))}
             </ul>
           </section>
@@ -237,6 +237,8 @@ function AsksPhone({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
   useRunners(open);
   const need = asks.filter((a) => a.state === "needs").length;
   const back = () => go({ ask: "", focus: "", chat: false, discuss: false, fresh: "" });
+  const self = store.useStore((s) => s.host);
+  const here = newAskIn(contexts, self);
   if (r.fresh && !open) return <div className="asksPhone asksPhoneChat"><FreshChat skey={r.fresh} c={contexts.find((c) => freshIn(r.fresh!, c))} onBack={back} /></div>;
   if (open)
     return (
@@ -267,12 +269,12 @@ function AsksPhone({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
         <h1 className="asksTitle">All contexts</h1>
         {need > 0 && <span className="asksNeeds">{needsText(need)}</span>}
         <span className="grow" />
-        {contexts.length > 1 ? (
-          <button type="button" className="asksLink asksNew" aria-expanded={picking} onClick={() => setPicking(!picking)}>
-            New ask
+        {/* New ask starts in the folder last asked in; the folder is one tap away to change */}
+        <NewAsk c={here} />
+        {contexts.length > 1 && here && (
+          <button type="button" className="asksLink asksIn" aria-expanded={picking} onClick={() => setPicking(!picking)}>
+            in {here.title} ▾
           </button>
-        ) : (
-          <NewAsk c={contexts[0]} />
         )}
         <button type="button" className="asksSwitch" onClick={() => setAsksView(false)}>
           Desk view

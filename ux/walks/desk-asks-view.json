@@ -91,16 +91,6 @@
         },
         {
           "click": {
-            "role": "button",
-            "name": "greet",
-            "in": "New ask in",
-            "exact": true
-          },
-          "if": "phone",
-          "say": "picked greet"
-        },
-        {
-          "click": {
             "role": "textbox",
             "name": "Message"
           }
@@ -154,16 +144,6 @@
             "exact": true
           },
           "if": "phone"
-        },
-        {
-          "click": {
-            "role": "button",
-            "name": "greet",
-            "in": "New ask in",
-            "exact": true
-          },
-          "if": "phone",
-          "say": "picked greet"
         },
         {
           "click": {
@@ -225,10 +205,10 @@
         {
           "click": {
             "role": "button",
-            "name": "New ask",
-            "exact": true
+            "name": "in greet"
           },
-          "if": "phone"
+          "if": "phone",
+          "say": "tapped \"in greet\" to pick the folder"
         },
         {
           "click": {
