@@ -30,6 +30,7 @@ export function RefLink({ cand, host, cwd, children, fallback }: { cand: Cand; h
         onClick={(e) => {
           e.preventDefault();
           if (a.kind === "image") setViewing(true);
+          else if (a.kind === "text" && adder?.open) adder.open(a.path!);
           else act(host, cwd, cand, a);
         }}
       >

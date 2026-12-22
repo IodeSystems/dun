@@ -71,16 +71,31 @@ async function serve() {
   await b.setup();
   // The desk, as the person left it: open, the tips closed, in the view the trial is of.
   await b.act({ open: "/" });
-  await b.act({ wait_for: { role: "button", name: "Asks view" }, timeout_ms: 30000 }).catch(() =>
-    b.act({ wait_for: { role: "button", name: "Desk view" }, timeout_ms: 5000 }),
-  );
+  // The switch's two sides: "Asks" (the side bar's first row, with its count
+  // when something needs you: "Asks 1 needs you"; the empty screen's
+  // "Switch to Asks") and "Sessions" (the Asks view's rail); before the
+  // rename, "Asks view" and "Desk view".
+  const SESSIONS = [{ role: "button", name: "Sessions", exact: true }, { role: "button", name: "Desk view", exact: true }];
+  const TO_ASKS = [{ role: "button", name: "Switch to Asks", exact: true }, { role: "button", name: "Asks view" }, { role: "button", name: "Asks", exact: true }, { role: "button", name: "Asks " }];
+  const any = async (specs, ms) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      for (const s of specs) if (await b.find(s)) return s;
+      if (Date.now() > deadline) return null;
+      await b.changed(1000);
+    }
+  };
+  await any([...TO_ASKS, ...SESSIONS], 30000);
   await b.act({ click: { name: "Skip", role: "button" }, optional: true });
-  if (opt.view === "asks") {
-    // "Asks view", with its count when something needs you ("Asks view 1 needs you")
-    await b.act({ click: { role: "button", name: "Asks view" } });
-    await b.act({ wait_for: { role: "button", name: "Desk view" } });
+  if (opt.view === "asks" && !(await any(SESSIONS, 0))) {
+    const to = await any(TO_ASKS, 5000);
+    if (to) await b.act({ click: to });
+    await any(SESSIONS, 20000);
   }
-  if (opt.view === "old") await b.act({ click: { role: "button", name: "Desk view", exact: true }, optional: true });
+  if (opt.view === "old") {
+    const s = await any(SESSIONS, 0);
+    if (s) await b.act({ click: s });
+  }
   await b.quiet();
 
   let n = 0;

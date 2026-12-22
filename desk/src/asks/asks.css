@@ -11,8 +11,9 @@
 .asksNeeds { color: var(--ask); }
 .asksRows { list-style: none; margin: 0; padding: 0; }
 .asksCtx { display: flex; flex-direction: column; width: 100%; gap: 0; padding: var(--sp-2) var(--sp-4); background: none; border: 0; color: var(--text); text-align: left; font-size: var(--fs-ui); cursor: pointer; }
-.asksCtx:hover { background: var(--hover); }
-.asksCtx.on { background: var(--select); }
+/* no boxes (the desk rule): the context in view is said by its name's colour and weight */
+.asksCtx:hover .asksCtxName { color: var(--accent); }
+.asksCtx.on .asksCtxName { color: var(--accent); font-weight: 600; }
 .asksCtxName { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asksCtxCount { color: var(--faint); font-size: var(--fs-sm); white-space: nowrap; }
 .asksAdd, .asksSwitch, .asksBack, .asksHow, .asksLink { background: none; border: 0; color: var(--muted); cursor: pointer; text-align: left; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-4); }
@@ -23,8 +24,10 @@
 .asksList { width: var(--listW, 300px); flex: none; min-width: 0; overflow-y: auto; padding: var(--sp-3) var(--sp-4); box-sizing: border-box; }
 .asksListTitle { font-size: var(--fs-ui); font-weight: 600; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asksList .asksRow { width: calc(100% - 2 * var(--sp-3)); margin: 0; }
-.asksList .asksRowTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.asksRow.on { background: var(--select); }
+.asksList .asksRowTitle { overflow-wrap: anywhere; }
+.asksList .asksRowSignal { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+/* the ask open: its title in the accent, no box (round 3: "no box on ask rows") */
+.asksRow.on .asksRowTitle { color: var(--accent); }
 .folded-drag { display: none; }
 
 /* a column's edge: a hairline that drags (Splitter.tsx); folded, a strip that shows the column */
@@ -53,8 +56,9 @@
 .asksPanel { width: 280px; flex: none; overflow-y: auto; padding: var(--sp-3) var(--sp-4); background: var(--panel); box-sizing: border-box; }
 .asksPanel .asksLabel:first-child, .asksPanelBody > section:first-child .asksLabel { margin-top: var(--sp-1); }
 .asksLines { list-style: none; margin: 0; padding: 0; }
-.asksLine { display: flex; align-items: baseline; gap: var(--sp-2); padding: 2px 0; font-size: var(--fs-sm); min-width: 0; }
-.asksLineText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asksLine { display: flex; align-items: flex-start; gap: var(--sp-2); padding: 2px 0; font-size: var(--fs-sm); min-width: 0; }
+/* a name is never cut off: it wraps (round 3) */
+.asksLineText { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .asksActs { flex: none; display: flex; gap: var(--sp-2); }
 .asksActs .asksLink { font-size: var(--fs-sm); color: var(--muted); }
 .asksActs .asksLink:last-child { color: var(--accent); }
@@ -63,7 +67,7 @@
 .asksNew { font-size: var(--fs-sm); font-weight: normal; white-space: nowrap; }
 .asksGroup { margin-top: var(--sp-3); }
 .asksRow { display: flex; width: 100%; align-items: flex-start; gap: var(--sp-4); background: none; border: 0; color: var(--text); text-align: left; padding: var(--sp-2) var(--sp-3); margin: 0 calc(-1 * var(--sp-3)); border-radius: 6px; cursor: pointer; font: inherit; box-sizing: content-box; }
-.asksRow:hover { background: var(--hover); }
+.asksRow:hover .asksRowTitle { color: var(--accent); }
 .asksRowMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .asksRowTitle { font-weight: 600; }
 .asksRowSignal { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

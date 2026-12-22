@@ -24,7 +24,7 @@ import * as store from "../store";
 import { AskItemView } from "../yourasks/AskItemView";
 import { useComposerFocus } from "./focus";
 import { go, noteDiscussion, textOf, useDiscussions } from "./data";
-import { artifactsOf, focusOf, fromText, shortPath, type Ask, type Item, type StepView } from "./model";
+import { addedItem, artifactsOf, focusOf, fromText, shortPath, type Ask, type Item, type StepView } from "./model";
 
 export const itemFocus = (it: Item) => (it.kind === "ask" && it.ask ? "ask:" + it.ask.id : "item:" + it.key);
 
@@ -84,7 +84,8 @@ export function FocusPane({ a, focus }: { a: Ask; focus: string }) {
   }
   if (f.startsWith("item:")) {
     const k = f.slice(5);
-    const it = [...a.items, ...a.steps.flatMap((s) => s.items)].find((i) => i.key === k);
+    // A file the chat named, opened from it (refs/adder.ts open): an item of its own, an artifact or not.
+    const it = [...a.items, ...a.steps.flatMap((s) => s.items)].find((i) => i.key === k) ?? (k.startsWith("ref:") ? addedItem(a.root, k.slice(4)) : undefined);
     if (it) return <ItemFocus key={it.key} a={a} it={it} />;
   }
   return <Overview a={a} />;
@@ -278,7 +279,8 @@ export function discussTarget(a: Ask, f: string): Target | undefined {
     return { of: s.items.length ? { step: s.step.id, ask: "" } : undefined, s: a.root.open, node: a.root, about: "step " + s.step.id };
   }
   if (f.startsWith("item:")) {
-    const it = [...a.items, ...a.steps.flatMap((s) => s.items)].find((i) => i.key === f.slice(5));
+    const k = f.slice(5);
+    const it = [...a.items, ...a.steps.flatMap((s) => s.items)].find((i) => i.key === k) ?? (k.startsWith("ref:") ? addedItem(a.root, k.slice(4)) : undefined);
     if (!it || it.route === "chat" || it.route === "own") return undefined;
     const name = it.ref ? it.ref.slice(it.ref.lastIndexOf("/") + 1) || it.ref : it.title;
     if (it.route === "item" && it.ref) return { of: { item: it.ref, made: it.made ?? "refers to", underStep: it.step }, s: it.owner.open, node: it.owner, about: name, ref: it.ref };
@@ -288,13 +290,13 @@ export function discussTarget(a: Ask, f: string): Target | undefined {
   return undefined;
 }
 
-/** "Discuss", on the right under an item opened in the main pane. */
+/** "Discuss this", on the right under an item opened in the main pane. */
 function DiscussLink({ a, f }: { a: Ask; f: string }) {
   if (!discussTarget(a, f)) return null;
   return (
     <p className="asksDiscussLink">
       <button type="button" className="asksLink" onClick={() => go({ discuss: f, open: "" })}>
-        Discuss
+        Discuss this
       </button>
     </p>
   );
@@ -342,14 +344,15 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
     go({ open: r.open ?? "", discuss: r.discuss ?? "" });
     onPick?.();
   };
-  const acts = (f: string, openLabel = "Open") => (
+  // Each button's name says what it is of ("Discuss friday-summary.md"): the line's words are its label.
+  const acts = (f: string, what: string, openLabel = "Open") => (
     <span className="asksActs">
       {discussTarget(a, f) && (
-        <button type="button" className="asksLink" onClick={() => pick({ discuss: f })}>
+        <button type="button" className="asksLink" aria-label={"Discuss " + what} onClick={() => pick({ discuss: f })}>
           Discuss
         </button>
       )}
-      <button type="button" className="asksLink" onClick={() => pick({ open: f })}>
+      <button type="button" className="asksLink" aria-label={openLabel + " " + what} onClick={() => pick({ open: f })}>
         {openLabel}
       </button>
     </span>
@@ -367,7 +370,7 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
               return (
                 <li key={f} className="asksLine">
                   <span className="asksLineText asksNeeds">{title}</span>
-                  {acts(f, "Answer")}
+                  {acts(f, title, "Answer")}
                 </li>
               );
             })}
@@ -387,7 +390,7 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
                 {s.step.title}
                 {s.mark === "you" && <span className="asksNeeds"> · needs you</span>}
               </span>
-              {acts("step:" + s.step.id)}
+              {acts("step:" + s.step.id, s.step.title)}
             </li>
           ))}
         </ol>
@@ -402,7 +405,7 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
             return (
               <li key={it.key} className="asksLine" title={it.ref}>
                 <span className={"asksLineText" + (needs ? " asksNeeds" : "")}>{artWords(it, a)}</span>
-                {acts(f, needs ? "Review" : "Open")}
+                {acts(f, artWords(it, a).replace(/ · needs you$/, ""), needs ? "Review" : "Open")}
               </li>
             );
           })}

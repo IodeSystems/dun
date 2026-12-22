@@ -10,6 +10,7 @@ const mem = new Map<string, string>();
   removeItem: (k: string) => void mem.delete(k),
 };
 const { Markdown } = await import("../markdown/Markdown");
+const adderMod = await import("./adder");
 const { putAnswer, resetAnswers, answerOf, want } = await import("./resolve");
 const { RefStrip, settled } = await import("./RefStrip");
 const { act, rootFor } = await import("./act");
@@ -130,6 +131,21 @@ describe("rendering", () => {
     expect(h).toContain("<code>/tmp/shot.png</code></a>");
     expect(h).toContain('data-kind="text" title="Edit /w/p/src/a.ts:3 on h"');
     expect(h).toContain('data-kind="app"');
+  });
+  // Carl 2026-12-22: "+ artifacts" on a bare name the folder has (friday-summary.md).
+  it("in a chat with artifacts, links a bare file name the host finds, with + artifacts", () => {
+    const { RefAdderContext } = adderMod;
+    putAnswer("h", "/w/p", parseCand("friday-summary.md", true)!, { ok: true, kind: "text", path: "/w/p/friday-summary.md" });
+    const t = "I wrote friday-summary.md and nothing.md.";
+    expect(md(t)).not.toContain("refLink"); // not in other chats: a bare name stays a word
+    const h = renderToStaticMarkup(
+      <RefAdderContext.Provider value={{ add: () => {}, has: () => false }}>
+        <Markdown text={t} cwd="/w/p" host="h" />
+      </RefAdderContext.Provider>,
+    );
+    expect(h).toContain('data-kind="text" title="Edit /w/p/friday-summary.md on h"');
+    expect(h).toContain("+ artifacts");
+    expect(h.match(/refLink/g)?.length).toBe(1); // nothing.md: the host has not said it is there
   });
   it("routes an explicit link to localhost through the host, falling back to a new tab", () => {
     expect(md("[app](http://localhost:3000/)")).toContain('target="_blank"');

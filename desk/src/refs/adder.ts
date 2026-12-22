@@ -11,6 +11,8 @@ export interface RefAdder {
   add(ref: string): void;
   /** Whether ref is one already. */
   has(ref: string): boolean;
+  /** Opens a text file in the view itself (the Asks view's main pane), in place of a window it does not show. */
+  open?(ref: string): void;
 }
 
 export const RefAdderContext = createContext<RefAdder | null>(null);

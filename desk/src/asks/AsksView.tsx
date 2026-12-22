@@ -172,7 +172,7 @@ function useAdder(a: Ask | undefined): RefAdder | null {
     if (!a) return null;
     const have = new Set(a.items.map((i) => i.ref ?? ""));
     for (const s of a.steps) for (const i of s.items) if (i.ref) have.add(i.ref);
-    return { add: (ref) => void addArtifact(a, ref), has: (ref) => have.has(ref) };
+    return { add: (ref) => void addArtifact(a, ref), has: (ref) => have.has(ref), open: (ref) => go({ open: "item:ref:" + ref, discuss: "", sheet: false }) };
   }, [a]);
 }
 
