@@ -6,10 +6,11 @@ package main
 //	ux check file PATH TEXT          PATH (under the home) contains TEXT
 //	ux check proposal STATUS [TEXT]  a proposal (whose use or text has TEXT)
 //	                                 was answered STATUS (approved, rejected)
-//	ux check reply TEXT [-discussion] [-in DIR]
+//	ux check reply TEXT [-discussion] [-about WHAT] [-in DIR]
 //	                                 the person's message with TEXT got an
-//	                                 answer: in an item's discussion, in a
-//	                                 session in DIR
+//	                                 answer: in an item's discussion (of
+//	                                 WHAT: its brief's first line names it),
+//	                                 in a session in DIR
 //
 // Each reads what dund keeps (its transcripts, plan-asks.json), never the
 // screen. Exit 0 passes; the line it prints says what it found.
@@ -76,9 +77,10 @@ func runCheck(args []string, home string) (string, error) {
 	case "reply":
 		fs := flag.NewFlagSet("reply", flag.ContinueOnError)
 		disc := fs.Bool("discussion", false, "in an item's discussion")
+		about := fs.String("about", "", "in the discussion of this item (its brief's first line names it)")
 		in := fs.String("in", "", "in a session in this folder (under the home)")
 		if len(args) < 2 {
-			return "", errors.New("ux check reply TEXT [-discussion] [-in DIR]")
+			return "", errors.New("ux check reply TEXT [-discussion] [-about WHAT] [-in DIR]")
 		}
 		if err := fs.Parse(args[2:]); err != nil {
 			return "", err
@@ -87,18 +89,18 @@ func runCheck(args []string, home string) (string, error) {
 		if *in != "" {
 			dir = absUnder(home, *in)
 		}
-		return findReply(home, args[1], *disc, dir)
+		return findReply(home, args[1], *disc || *about != "", *about, dir)
 	}
 	return "", fmt.Errorf("no check %q", args[0])
 }
 
 // findReply looks through dund's transcripts for a person's message
 // holding text that an answer came after.
-func findReply(home, text string, discussion bool, dir string) (string, error) {
-	homes := projectHomes(home)
+func findReply(home, text string, discussion bool, about, dir string) (string, error) {
+	homes, workspaces := projectHomes(home), sessionWorkspaces(home)
 	root := filepath.Join(home, ".dun", "sessions")
 	want := strings.ToLower(text)
-	var found, heard string
+	var found, heard, heardElse string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".jsonl") || found != "" {
 			return err
@@ -106,7 +108,7 @@ func findReply(home, text string, discussion bool, dir string) (string, error) {
 		if n := d.Name(); strings.Contains(n, ".journal") || strings.Contains(n, ".timings") || strings.Contains(n, ".edits") {
 			return nil
 		}
-		if dir != "" && homes[filepath.Base(filepath.Dir(p))] != dir {
+		if dir != "" && homes[filepath.Base(filepath.Dir(p))] != dir && workspaces[strings.SplitN(d.Name(), ".", 2)[0]] != dir {
 			return nil
 		}
 		first, asked, answered := "", false, false
@@ -141,8 +143,16 @@ func findReply(home, text string, discussion bool, dir string) (string, error) {
 				}
 			}
 		}
-		if asked && answered && (!discussion || strings.HasPrefix(first, "Discuss one item with the person")) {
+		head, _, _ := strings.Cut(first, "\n")
+		inDiscussion := strings.HasPrefix(first, "Discuss one item with the person") && strings.Contains(strings.ToLower(head), strings.ToLower(about))
+		if asked && answered && (!discussion || inDiscussion) {
 			found = p
+		}
+		if asked && discussion && !inDiscussion && heardElse == "" {
+			heardElse = rel(home, p) + " (the main chat)"
+			if strings.HasPrefix(first, "Discuss one item with the person") {
+				heardElse = rel(home, p) + " (the discussion of " + strings.TrimPrefix(head, "Discuss one item with the person: ") + ")"
+			}
 		}
 		return nil
 	})
@@ -153,6 +163,12 @@ func findReply(home, text string, discussion bool, dir string) (string, error) {
 		where := ""
 		if discussion {
 			where = " in a discussion"
+		}
+		if about != "" {
+			where += " of " + about
+		}
+		if heardElse != "" {
+			return "", fmt.Errorf("%q was sent, but not%s: in %s", text, where, heardElse)
 		}
 		if heard != "" {
 			return "", fmt.Errorf("%q was sent (%s) but got no answer%s", text, rel(home, heard), where)
@@ -177,4 +193,19 @@ func projectHomes(home string) map[string]string {
 	b, _ := os.ReadFile(filepath.Join(home, ".dun", "projects.json"))
 	_ = json.Unmarshal(b, &reg)
 	return reg.Homes
+}
+
+// sessionWorkspaces is dund's registry: a session's id → its folder.
+func sessionWorkspaces(home string) map[string]string {
+	var reg []struct {
+		ID        string `json:"id"`
+		Workspace string `json:"workspace"`
+	}
+	b, _ := os.ReadFile(filepath.Join(home, ".dun", "dund", "sessions.json"))
+	_ = json.Unmarshal(b, &reg)
+	out := map[string]string{}
+	for _, r := range reg {
+		out[r.ID] = r.Workspace
+	}
+	return out
 }

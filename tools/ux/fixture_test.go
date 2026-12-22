@@ -151,7 +151,7 @@ func TestCheck_ReplyProposalFile(t *testing.T) {
 	put(t, h, map[string]string{
 		".dun/projects.json":           `{"homes":{"site-1":"` + h + `/site"}}`,
 		".dun/sessions/site-1/a.jsonl": `{"Kind":"user","Content":"Discuss one item with the person: x"}` + "\n" + `{"Kind":"user","Content":"Who wrote it?"}` + "\n" + `{"Kind":"assistant","Content":"Ana."}` + "\n",
-		".dun/sessions/site-1/b.jsonl": `{"Kind":"user","Content":"hello there"}` + "\n",
+		".dun/sessions/site-1/b.jsonl": `{"Kind":"user","Content":"hello there"}` + "\n" + `{"Kind":"assistant","Content":"Hi."}` + "\n",
 		".dun/dund/plan-asks.json":     `{"decided":[{"id":"pa1","status":"approved","use":"the post for #team"}]}`,
 		"site/README.md":               "Launch on Monday\n",
 	})
@@ -168,10 +168,39 @@ func TestCheck_ReplyProposalFile(t *testing.T) {
 		}
 	}
 	ok("reply", "who wrote", "-discussion", "-in", "site")
-	fail("reply", "hello there")
+	ok("reply", "hello there")
+	fail("reply", "nobody said this")
 	fail("reply", "who wrote", "-in", "work")
+	ok("reply", "who wrote", "-about", "x")
+	fail("reply", "who wrote", "-about", "friday-summary.md")
+	if _, err := runCheck([]string{"reply", "hello there", "-discussion"}, h); err == nil || !strings.Contains(err.Error(), "the main chat") {
+		t.Errorf("asked in the main chat, not a discussion: %v", err)
+	}
 	ok("proposal", "approved", "#team")
 	fail("proposal", "rejected")
 	ok("file", "site/README.md", "monday")
 	fail("file", "site/README.md", "friday")
+}
+
+// The sessions' dun is "this machine's": its version is a mark in the
+// fixture, the loading machine's on load, so no session asks to be
+// continued on another dun.
+func TestLoad_PutsTheMachinesDunVersion(t *testing.T) {
+	a := t.TempDir()
+	put(t, a, map[string]string{
+		"fixture.json": `{}`,
+		"home/.config/dun-acp/logs/dun.managed/s1.jsonl": `{"agent":{"version":"@DUN_VERSION@","path":"@HOME@/.local/share/dun-acp/agents/dun/@DUN_VERSION@/dun","label":"dun @DUN_VERSION_SHORT@ · managed"}}` + "\n",
+	})
+	h := t.TempDir()
+	if err := runLoad([]string{"-home", h, "-dun-version", "v0.27.0-rc.1-12-gabcdef0-dirty", a}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(h, ".config/dun-acp/logs/dun.managed/s1.jsonl"))
+	want := `{"agent":{"version":"v0.27.0-rc.1-12-gabcdef0-dirty","path":"` + h + `/.local/share/dun-acp/agents/dun/v0.27.0-rc.1-12-gabcdef0-dirty/dun","label":"dun v0.27.0-rc.1-12 · managed"}}` + "\n"
+	if string(b) != want {
+		t.Errorf("loaded:\n%s\nwant:\n%s", b, want)
+	}
+	if got := shortVersion("v0.26.0-rc.2-358-g6ee564a2"); got != "v0.26.0-rc.2-358" {
+		t.Errorf("short: %q", got)
+	}
 }

@@ -15,6 +15,15 @@
 #                                answering anything; Ctrl-C ends it. Each
 #                                FIXTURE (ux/fixtures/<name>) is loaded first:
 #                                its repositories and its sessions
+#   bin/ux-desk trial GOAL.md FIXTURE [--view asks|old] [--script]
+#                                a task for an agent on the same machine: it
+#                                drives the desk through a browser CLI (the run
+#                                directory's b: look, click, type, key, back,
+#                                scroll, done) and only by what is on screen;
+#                                the goal's checks are run against the machine
+#                                after. --script runs the goal's own commands
+#                                for the view (the harness's test). The run:
+#                                $UX_TRIAL_OUT (/mnt/ssd/games/.cache/dun-ux)
 #   bin/ux-desk record [FIXTURE…] make the fixtures' sessions anew, through the
 #                                desk (each one's record.json), and export
 #                                them into ux/fixtures/<name>/ (all: none named)
@@ -69,8 +78,12 @@ MODE=walk
 case "${1:-}" in
   play) MODE=play; shift ;;
   record) MODE=record; shift ;;
+  trial) MODE=trial; shift ;;
 esac
 FIXTURES=()
+GOAL=""
+VIEW=old
+SCRIPT=0
 
 WALK="desk-asks"
 KEEP=0
@@ -82,6 +95,8 @@ while [ $# -gt 0 ]; do
     --size) [ $# -gt 0 ] || { echo "bin/ux-desk: --size needs WxH" >&2; exit 2; }
       SIZES_ARG+=(-size "$1"); shift ;;
     --size=*) SIZES_ARG+=(-size "${arg#--size=}") ;;
+    --view) VIEW="$1"; shift ;;
+    --script) SCRIPT=1 ;;
     --list)
       echo "walks:"; for f in ux/walks/*.json; do
         [ "$(jq -r '.kind // ""' "$f")" = desk ] && basename "$f" .json | sed 's/^/  /'
@@ -90,13 +105,20 @@ while [ $# -gt 0 ]; do
       exit 0 ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     -*) echo "bin/ux-desk: unknown option $arg" >&2; exit 2 ;;
-    *) if [ "$MODE" = walk ]; then WALK="$arg"; else FIXTURES+=("$arg"); fi ;;
+    *) if [ "$MODE" = walk ]; then WALK="$arg"
+       elif [ "$MODE" = trial ] && [ -z "$GOAL" ]; then GOAL="$arg"
+       else FIXTURES+=("$arg"); fi ;;
   esac
 done
 
 die() { echo "bin/ux-desk: $*" >&2; exit 1; }
 command -v jq >/dev/null || die "jq is not on PATH"
 command -v docker >/dev/null || die "docker is not on PATH"
+if [ "$MODE" = trial ]; then
+  [ -f "$GOAL" ] || die "no goal file: $GOAL (ux/goals/*.md)"
+  [ ${#FIXTURES[@]} -eq 1 ] || die "a trial loads one fixture: bin/ux-desk trial GOAL.md FIXTURE"
+  case "$VIEW" in asks|old) ;; *) die "--view asks or old" ;; esac
+fi
 if [ "$MODE" = record ] && [ ${#FIXTURES[@]} -eq 0 ]; then
   for d in ux/fixtures/*/; do FIXTURES+=("$(basename "$d")"); done
 fi
@@ -141,7 +163,7 @@ export CGO_ENABLED=0
 go build -trimpath -tags release -ldflags "-X main.version=$VERSION" -o "$PROD/dun" ./cmd/dun || die "could not build dun"
 go build -trimpath -tags release -ldflags "-X main.version=$VERSION" -o "$PROD/dun-acp" ./cmd/dun-acp || die "could not build dun-acp"
 go build -trimpath -o "$HARNESS/ux" ./tools/ux || die "could not build tools/ux"
-cp tools/uxdesk/walk.mjs tools/uxdesk/inside.sh "$WALKFILE" "$HARNESS/"
+cp tools/uxdesk/walk.mjs tools/uxdesk/browser.mjs tools/uxdesk/browse.mjs tools/uxdesk/inside.sh "$WALKFILE" "$HARNESS/"
 mkdir -p "$HARNESS/fixtures"
 for f in "${FIXTURES[@]}"; do cp -r "ux/fixtures/$f" "$HARNESS/fixtures/"; done
 chmod +x "$HARNESS/inside.sh"
@@ -175,7 +197,9 @@ if [ "$MODE" = record ]; then
   paths=()
   for f in "${FIXTURES[@]}"; do paths+=("/opt/uxdesk/fixtures/$f"); done
   docker exec "$cid" /opt/uxdesk/inside.sh record /tmp/w/fixtures "${paths[@]}" || {
-    mkdir -p tmp; docker cp -q "$cid:/tmp/w/." "tmp/ux-record-failed/" 2>/dev/null || true
+    rm -rf tmp/ux-record-failed; mkdir -p tmp/ux-record-failed
+    docker cp -q "$cid:/tmp/w/." "tmp/ux-record-failed/" 2>/dev/null || true
+    docker cp -q "$cid:/home/sam/.dun" "tmp/ux-record-failed/dun-home" 2>/dev/null || true
     die "recording failed (the machine's files: tmp/ux-record-failed/)"; }
   for f in "${FIXTURES[@]}"; do
     rm -rf "ux/fixtures/$f/home"
@@ -184,6 +208,94 @@ if [ "$MODE" = record ]; then
     echo "bin/ux-desk: recorded ux/fixtures/$f" >&2
   done
   exit 0
+fi
+
+# ---- trial: a goal, driven through the browser CLI, then checked
+if [ "$MODE" = trial ]; then
+  F="${FIXTURES[0]}"
+  NAME="$(basename "$GOAL" .md)"
+  RUN="${UX_TRIAL_OUT:-/mnt/ssd/games/.cache/dun-ux}/trial-$NAME-$VIEW-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$RUN/steps" "$RUN/harness"
+  RUN="$(cd "$RUN" && pwd)"
+  "$HARNESS/ux" goal task "$GOAL" >/dev/null || die "a bad goal file"
+  start_machine --fixture "/opt/uxdesk/fixtures/$F"
+  docker exec -d "$cid" bash -c "node --experimental-websocket --no-warnings /opt/uxdesk/browse.mjs serve --sock /tmp/w/trial.sock \
+    --out /tmp/w/trial --base http://127.0.0.1:7477 --size 1440x900 --setup /tmp/w/setup.json --chrome /usr/bin/chromium \
+    --profile /tmp/w/prof-trial --cdp 9222 --view $VIEW >/tmp/w/browse.log 2>&1"
+  for _ in $(seq 1 300); do # the browser opens the desk first: nothing to wait on but its socket
+    docker exec "$cid" test -S /tmp/w/trial.sock && break
+    sleep 0.2
+  done
+  docker exec "$cid" test -S /tmp/w/trial.sock || die "the trial's browser did not start: $(docker exec "$cid" cat /tmp/w/browse.log)"
+  cat >"$RUN/b" <<EOF
+#!/usr/bin/env bash
+# The trial's browser CLI (bin/ux-desk trial): look · click "<text>" · type "<text>" · key <Key> · back · scroll down|up · done "<words>"
+out="\$(docker exec $cid node /opt/uxdesk/browse.mjs send --sock /tmp/w/trial.sock "\$@")"; rc=\$?
+docker cp -q $cid:/tmp/w/trial/. "$RUN/steps/" 2>/dev/null
+printf '%s\n' "\$out" | sed "s|(picture: \(.*\))|(picture: $RUN/steps/\1)|"
+[ "\${1:-}" = done ] && touch "$RUN/.done"
+exit \$rc
+EOF
+  chmod +x "$RUN/b"
+  cp "$GOAL" "$RUN/goal.md"
+  {
+    echo "# Your task"; echo; "$HARNESS/ux" goal task "$GOAL"; echo
+    echo "You use the desk, a web app, through one command: $RUN/b"
+    echo "  $RUN/b look              what is on the screen now (its text, top to bottom) and a picture of it"
+    echo "  $RUN/b click \"<text>\"    click what is on screen with that name (a button, a link, a text box, a row); click \"<text>\" \"#2\" for the second of the same name"
+    echo "  $RUN/b type \"<text>\"     type into what has the cursor (click a text box first)"
+    echo "  $RUN/b key Enter         a key: Enter, Tab, Escape, Backspace, ArrowUp, ArrowDown, Space, PageUp, PageDown"
+    echo "  $RUN/b back              the browser's Back"
+    echo "  $RUN/b scroll down       or up"
+    echo "  $RUN/b done \"<words>\"    when you are finished (or give up): say what you did"
+    echo "Only what is on screen can be clicked. Start with: $RUN/b look"
+  } >"$RUN/BRIEF.md"
+  if [ "$SCRIPT" = 1 ]; then
+    DRIVER=script
+    "$HARNESS/ux" goal script "$GOAL" "$VIEW" >"$RUN/script.txt" || die "the goal has no script for $VIEW"
+    while IFS= read -r line; do
+      echo "\$ b $line" >&2
+      eval "\"$RUN/b\" $line" >&2 || true
+    done <"$RUN/script.txt"
+    [ -e "$RUN/.done" ] || "$RUN/b" done "the script ended" >/dev/null
+  else
+    DRIVER="${UX_TRIAL_DRIVER:-agent}"
+    echo >&2; cat "$RUN/BRIEF.md" >&2; echo >&2
+    echo "bin/ux-desk: the brief is $RUN/BRIEF.md; waiting for $RUN/b done (Ctrl-C ends the trial)" >&2
+    trap 'touch "$RUN/.done"' INT TERM
+    MAXSTEPS="${UX_TRIAL_MAX_STEPS:-80}"
+    while [ ! -e "$RUN/.done" ]; do
+      sleep 1 # the driver is another process; its done is a file
+      n="$(docker exec "$cid" bash -c 'wc -l </tmp/w/trial/commands.jsonl' 2>/dev/null || echo 0)"
+      [ "$n" -lt "$MAXSTEPS" ] || { echo "bin/ux-desk: $MAXSTEPS steps: the trial is over" >&2; break; }
+    done
+    trap - INT TERM
+  fi
+  # The checks, against the machine as the driver left it.
+  : >"$RUN/checks.tsv"
+  while IFS=$'\t' read -r what cmd; do
+    if [[ "$cmd" == screen\ * ]]; then
+      want="${cmd#screen }"; want="${want#\"}"; want="${want%\"}"
+      screen="$(docker exec "$cid" node /opt/uxdesk/browse.mjs send --sock /tmp/w/trial.sock text 2>&1)"
+      if grep -qiF -- "$want" <<<"$screen"; then res=PASS; said="the screen shows \"$want\""; else res=FAIL; said="the screen does not show \"$want\""; fi
+    else
+      said="$(docker exec "$cid" bash -c "export PATH=/opt/uxdesk:\$PATH; $cmd" 2>&1)" && res=PASS || res=FAIL
+      said="${said#PASS }"; said="${said#FAIL }"
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$what" "$cmd" "$res" "$(tr '\n\t' '  ' <<<"$said")" >>"$RUN/checks.tsv"
+    echo "bin/ux-desk: $res $what" >&2
+  done < <("$HARNESS/ux" goal checks "$GOAL")
+  docker cp -q "$cid:/tmp/w/trial/." "$RUN/steps/" 2>/dev/null || true
+  mv "$RUN/steps/commands.jsonl" "$RUN/commands.jsonl" 2>/dev/null || true
+  for f in llm.log gateway.log browse.log; do docker cp -q "$cid:/tmp/w/$f" "$RUN/harness/$f" 2>/dev/null || true; done
+  docker cp -q "$cid:/home/sam/.dun/dund.log" "$RUN/harness/dund.log" 2>/dev/null || true
+  "$HARNESS/ux" goal report -goal "$GOAL" -view "$VIEW" -fixture "$F" -run "$RUN" -driver "$DRIVER" || die "no report"
+  rm -f "$RUN/b" # the machine is gone with this run: its CLI with it
+  head -1 "$RUN/report.md" | sed 's/^# //' >&2
+  echo "$RUN"
+  # The verdict is the first line's (each check has a "pass" too).
+  head -1 "$RUN/report.md" | grep -q ' — PASS$'
+  exit $?
 fi
 
 # ---- play: one machine, kept up for a person's browser until Ctrl-C

@@ -10,6 +10,7 @@
 //	ux playproxy …                   the host's end of it, with the sign-in link (forward.go)
 //	ux export … / ux load …          a fixture out of a home, into another (fixture.go)
 //	ux check file|proposal|reply …   a trial's check against the home (check.go)
+//	ux goal task|checks|script|report …  a trial's goal file, and its report (goal.go)
 package main
 
 import (
@@ -25,7 +26,7 @@ func main() {
 		return
 	}
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: ux llm|mcp|assemble|sizes|persona|forward|playproxy|export|load|check [flags]")
+		fmt.Fprintln(os.Stderr, "usage: ux llm|mcp|assemble|sizes|persona|forward|playproxy|export|load|check|goal [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -71,6 +72,11 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Println("PASS", line)
+	case "goal":
+		if err := runGoal(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ux goal:", err)
+			os.Exit(1)
+		}
 	case "sizes":
 		if err := runSizes(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ux sizes:", err)

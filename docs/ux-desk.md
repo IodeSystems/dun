@@ -237,6 +237,53 @@ them. The home becomes `@HOME@`; `-rewrite FROM=TO` changes names and
 other paths in every text and file name. `-repo` takes the repository's
 HEAD text files as one commit, and what is not committed.
 
+The sessions' dun version is written `@DUN_VERSION@` (and its short form
+`@DUN_VERSION_SHORT@`), and loading puts the machine's dun there: a
+session pinned to a dun no longer on the host asks "Continue this
+session?" (internal/acpgw pin.go), which a fixture's sessions should not.
+
+## Trials: an agent, or the script, gets a task done (Carl 2026-12-22)
+
+`bin/ux-desk trial ux/goals/<goal>.md FIXTURE [--view asks|old] [--script]`
+boots the machine on the fixture (as play does), opens one headless Chrome
+in it (tools/uxdesk/browse.mjs, the walk's own browser code in
+browser.mjs) and gives the driver a tiny CLI, `RUN/b`, that acts only
+through what is on screen:
+
+    b look                 the screen's text (the accessibility tree, the
+                           viewport only) and a picture's path
+    b click "<text>"       the control with that name (exact, then prefix,
+                           then contains); "<text>" "#2" is the second
+    b type "<text>"        into what has the cursor (refused when nothing does)
+    b key Enter            and Tab, Escape, arrows, PageUp/PageDown (scroll)
+    b back | b scroll down|up
+    b done "<words>"       the driver is finished: the checks run
+
+A goal file says the task (`## Task`, the only text the driver gets, in
+RUN/BRIEF.md), its checks (`## Checks`: `ux check reply|proposal|file …`
+against what dund keeps in the machine, or `screen "<text>"` on the last
+screen) and per view the commands a person would type (`## Script: old`,
+`## Script: asks`; a line that starts with no command is prose). The
+scripts are the harness's own test: `--script` runs them instead of a
+driver, and tools/ux goal_test.go holds every goal to a script for both
+views. Without `--script` the trial waits for `b done` (or
+UX_TRIAL_MAX_STEPS, 80) from whatever drives it (UX_TRIAL_DRIVER names it
+in the report).
+
+Each run is a directory under /mnt/ssd/games/.cache/dun-ux
+(`trial-<goal>-<view>-<stamp>`, UX_TRIAL_OUT for another): every command
+in `commands.jsonl` (its output, ok, time), a picture a step in `steps/`
+(and the screen's text at each look), `checks.tsv`, the machine's logs,
+and `report.md`/`report.json`: the verdict, the task, each check with what
+it found, the commands; `ux goal report -why FILE` adds why it failed.
+The exit code is the verdict.
+
+The four goals: `new-ask` (site: a question in a new ask, and its reply),
+`discuss-artifact` (perf: friday-summary.md discussed in its own
+discussion), `finished-ask` (site: what the done ask did, and its
+checklist on screen), `approve-proposal` (perf: the post for #team
+approved, and written).
+
 ## Not hermetic, or not closed
 
 - The image build reads the network (Docker Hub for the pinned base,
