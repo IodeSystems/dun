@@ -124,6 +124,18 @@ describe("an ask, opened", () => {
     expect(host.textContent).toContain("You said “What happens next?”.");
     expect(host.querySelector(".asksPlan, .asksItems")).toBeNull(); // no scraped list in its place
   });
+  // The trial approve-proposal: the chat asked for an approval and showed no Approve.
+  it("holds what waits on the person over the chat, Approve on the right", async () => {
+    const a = shipOn("d7");
+    go({ ask: a.key });
+    await act(async () => root.render(<AskMain a={a} />));
+    await settle();
+    const bar = host.querySelector("[aria-label='Needs you']")!;
+    expect(bar.textContent).toContain("Needs you");
+    const names = [...bar.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(names.at(-1)).toBe("Approve");
+    expect(focused()?.id).toBe(`p-${H}/dun/d7`); // the composer keeps the focus
+  });
 
   for (const [what, line] of [
     ["a step", "Add the line"],

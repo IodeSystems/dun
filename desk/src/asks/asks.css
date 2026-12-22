@@ -140,3 +140,8 @@
 .asksPhone .asksPanelBody .asksLine { font-size: var(--fs-ui); padding: var(--sp-2) 0; }
 .asksPhone .asksActs .asksLink { font-size: var(--fs-ui); }
 .asksPhoneHead .asksNeeds { white-space: nowrap; }
+
+/* what waits on the person, over the chat: one line and its answer bar, no box */
+.asksNeedsBar { flex: none; padding: var(--sp-2) 0 var(--sp-3); }
+.asksNeedsWhat { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.asksNeedsWhat .asksLink { padding: 0; }

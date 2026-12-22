@@ -290,6 +290,47 @@ export function discussTarget(a: Ask, f: string): Target | undefined {
   return undefined;
 }
 
+/**
+ * What waits on the person, over the ask's chat: the one proposal or
+ * question it holds, with its answer bar (Approve on the right). The trial
+ * approve-proposal: the chat said "Approve it and I post it" and showed no
+ * Approve; only the panel's Review led to one.
+ */
+export function NeedsBar({ a }: { a: Ask }) {
+  const [said, setSaid] = useState("");
+  const asks = a.needs.flatMap((n) => (n.kind === "ask" && !n.ask.live ? [n.ask] : []));
+  if (asks.length !== 1) return null; // none, or several: the panel's Needs you lists them
+  const x = asks[0];
+  const f = "ask:" + x.id;
+  return (
+    <section className="asksNeedsBar" aria-label="Needs you">
+      <p className="asksNeedsWhat">
+        <span className="asksNeeds">Needs you</span> · {isProposal(x) ? "Proposal: " : ""}
+        {x.stepTitle || x.question}
+        {" · "}
+        <button type="button" className="asksLink" onClick={() => go({ open: f, discuss: "" })}>
+          Review
+        </button>
+      </p>
+      {said ? (
+        <p className="plSaid" role="status">
+          Sent: {said}
+        </p>
+      ) : (
+        <AskAnswerBar
+          a={x}
+          onSent={(w) => {
+            setSaid(w);
+            void refreshPlans(x.host, true);
+          }}
+          onDiscuss={() => go({ discuss: f, open: "" })}
+          sendBack
+        />
+      )}
+    </section>
+  );
+}
+
 /** "Discuss this", on the right under an item opened in the main pane. */
 function DiscussLink({ a, f }: { a: Ask; f: string }) {
   if (!discussTarget(a, f)) return null;

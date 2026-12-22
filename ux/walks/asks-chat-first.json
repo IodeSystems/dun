@@ -64,22 +64,6 @@
         },
         {
           "wait_for": {
-            "role": "option",
-            "name": "Continue with dun"
-          },
-          "optional": true,
-          "timeout_ms": 8000
-        },
-        {
-          "click": {
-            "role": "option",
-            "name": "Continue with dun"
-          },
-          "optional": true,
-          "say": "the chat asked to continue the session on this machine's dun: continued it"
-        },
-        {
-          "wait_for": {
             "role": "textbox",
             "name": "Message"
           }
@@ -91,8 +75,8 @@
       "promise": "I type to the assistant and its reply arrives.",
       "actions": [
         {
-          "type": "Look at ${HOME}/work/README.md please",
-          "say": "typed into the composer, which had the focus"
+          "type": "Look at README.md and bank.py please",
+          "say": "typed into the composer, which had the focus: two of the folder's files, by their bare names"
         },
         {
           "key": "Enter",
@@ -136,8 +120,7 @@
         {
           "click": {
             "role": "button",
-            "name": "Discuss",
-            "exact": true,
+            "name": "Discuss team-post.md",
             "in": "Artifacts"
           },
           "say": "pressed Discuss on the post for #team"
@@ -150,7 +133,7 @@
           "timeout_ms": 30000
         },
         {
-          "wait_for": "before you decide.",
+          "wait_for": "nothing changes until you decide",
           "timeout_ms": 30000,
           "say": "waited for the discussion's first words"
         },
@@ -180,8 +163,7 @@
           "if": "phone"
         },
         {
-          "wait_for": "before you decide.",
-          "count": 2,
+          "wait_for": "you asked “Why these four?”",
           "timeout_ms": 30000,
           "say": "its answer came"
         }
@@ -210,7 +192,7 @@
             "role": "button",
             "name": "+ artifacts"
           },
-          "say": "added a file the chat named to the ask's artifacts"
+          "say": "added bank.py, which the chat named, to the ask's artifacts"
         },
         {
           "wait_for": "in artifacts"

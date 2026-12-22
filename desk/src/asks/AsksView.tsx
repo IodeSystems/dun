@@ -17,7 +17,7 @@ import { SessionTile } from "../tiles/SessionTile";
 import * as store from "../store";
 import { RefAdderContext, type RefAdder } from "../refs/adder";
 import { Splitter } from "../Splitter";
-import { AskPanel, DiscussMain, FocusPane, skeyOf } from "./AskPane";
+import { AskPanel, DiscussMain, FocusPane, NeedsBar, skeyOf } from "./AskPane";
 import { useComposerFocus } from "./focus";
 import { addArtifact, contextKey, firstWords, go, newAskIn, startAsk, useAdded, useAsks, useRoute } from "./data";
 import { countsOf, GROUPS, groupOf, needsText, railOf, sameContext, type Ask, type Context } from "./model";
@@ -215,7 +215,10 @@ export function AskMain({ a, onPanel, panel }: { a: Ask; onPanel?: () => void; p
           <FocusPane a={a} focus={r.open} />
         </div>
       ) : (
-        <FocusedChat skey={k} />
+        <>
+          <NeedsBar a={a} />
+          <FocusedChat skey={k} />
+        </>
       )}
     </div>
   );
