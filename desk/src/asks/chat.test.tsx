@@ -7,6 +7,7 @@
 // first message of the desk's discussion box sent once (the walk saw it
 // twice, one "queued").
 
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -17,8 +18,8 @@ import { applyNotes, newSession } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
 import { discussTarget } from "./AskPane";
-import { FreshChat, NewAsk, rightOf } from "./AsksView";
-import { routeNow } from "./data";
+import { AskGroups, FreshChat, NewAsk, rightOf } from "./AsksView";
+import { lastFolder, newAskIn, routeNow } from "./data";
 import { asksOf, type Context } from "./model";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -160,5 +161,32 @@ describe("an ask's row, on its right", () => {
     expect(rightOf({ state: "working", updated: at } as any, now)).toBe("6m");
     expect(rightOf({ state: "planning", updated: at } as any, now)).toBe("6m");
     expect(rightOf({ state: "done" } as any, now)).toBe("done");
+  });
+});
+
+// Round 2 of desk-asks-view (George, the phone): five taps to ask, the
+// folder picked again each time; and rows cut off what is needed to decide.
+describe("the phone", () => {
+  it("starts New ask in the folder last asked in, per host; the first folder before any", async () => {
+    localStorage.clear();
+    expect(newAskIn([greet, site], H)?.path).toBe(greet.path);
+    await act(async () => root.render(<NewAsk c={site} />));
+    await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
+    await settle();
+    expect(lastFolder(H)).toBe(site.path);
+    expect(newAskIn([greet, site], H)?.path).toBe(site.path); // remembered
+    expect(newAskIn([greet, site], "other")?.path).toBe(greet.path); // another host's: its own (none here: the first)
+    expect(newAskIn([greet], H)?.path).toBe(greet.path); // a folder no longer a context: the first
+    localStorage.clear();
+  });
+
+  it("lets a row's title and signal wrap to two lines, not cut off", async () => {
+    const a = { key: "k", state: "needs", title: "Write the release note for Friday's release of greet", signal: "Step 1 of 1 · Proposal: the release note for Friday, saved as release-note.md", need: "approve", context: greet } as any;
+    await act(async () => root.render(<AskGroups asks={[a]} tagged />));
+    expect(host.querySelector(".asksRow")!.classList.contains("wrap")).toBe(true);
+    await act(async () => root.render(<AskGroups asks={[a]} />));
+    expect(host.querySelector(".asksRow")!.classList.contains("wrap")).toBe(false); // the laptop's: one line each
+    const css = readFileSync("src/asks/asks.css", "utf8"); // vitest runs in desk/
+    expect(css).toMatch(/\.asksRow\.wrap \.asksRowTitle, \.asksRow\.wrap \.asksRowSignal \{[^}]*white-space: normal[^}]*-webkit-line-clamp: 2/);
   });
 });

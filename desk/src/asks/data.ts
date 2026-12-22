@@ -64,9 +64,31 @@ interface Fresh {
 }
 let fresh: Fresh[] = [];
 
+const LAST = "dun-acp.asksLast."; // + host: the folder its last new ask started in
+
+/** The folder host's last new ask started in, "" none (round 2 of desk-asks-view: the phone picked it again for every ask). */
+export function lastFolder(host: string): string {
+  try {
+    return localStorage.getItem(LAST + host) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Where the phone's New ask starts: the host's last folder when it is still a context, else the first context. */
+export function newAskIn(contexts: Context[], host: string): Context | undefined {
+  const last = lastFolder(host);
+  return contexts.find((c) => c.host === host && c.path === last) ?? contexts.find((c) => c.host === host) ?? contexts[0];
+}
+
 /** Starts a new ask in context c: a new root session in its folder, its chat open; the first message sent there is the ask (Carl 2026-12-21: no box of the view's own). Its session's key, or undefined when it did not start. */
 export async function startAsk(c: Context): Promise<string | undefined> {
   if (!c.path) return undefined;
+  try {
+    localStorage.setItem(LAST + c.host, c.path);
+  } catch {
+    /* a browser that keeps nothing: the first folder each time */
+  }
   const agent = defaultAgentOf(store.hostInfo(c.host))?.name ?? "";
   const sid = await store.startSession(c.host, agent, c.path, "new");
   if (!sid) return undefined;
