@@ -28,11 +28,12 @@ require (
 	github.com/iodesystems/openai-claude-api-shim v0.7.0
 	github.com/iodesystems/poly-lsp-mcp v0.5.5
 	github.com/iodesystems/raglit v0.11.1
+	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/pion/ice/v4 v4.4.9
 	github.com/pion/stun/v4 v4.0.1
 	github.com/pion/webrtc/v4 v4.2.29
 	github.com/spf13/cobra v1.10.2
-	go.starlark.net v0.0.0-20261021141710-4f4267fb140d
+	go.starlark.net v0.0.0-20261221180255-43101ead1d42
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.48.0
@@ -85,7 +86,6 @@ require (
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/odvcencio/gotreesitter v0.57.0 // indirect
 	github.com/pdfcpu/pdfcpu v0.16.4 // indirect
-	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pion/datachannel v1.6.4 // indirect
 	github.com/pion/dtls/v3 v3.1.16 // indirect
