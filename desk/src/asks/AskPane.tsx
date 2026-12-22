@@ -305,8 +305,7 @@ export function NeedsBar({ a }: { a: Ask }) {
   return (
     <section className="asksNeedsBar" aria-label="Needs you">
       <p className="asksNeedsWhat">
-        <span className="asksNeeds">Needs you</span> · {isProposal(x) ? "Proposal: " : ""}
-        {x.stepTitle || x.question}
+        <span className="asksNeeds">Needs you</span> · {needWords(x)}
         {" · "}
         <button type="button" className="asksLink" onClick={() => go({ open: f, discuss: "" })}>
           Review
@@ -329,6 +328,12 @@ export function NeedsBar({ a }: { a: Ask }) {
       )}
     </section>
   );
+}
+
+/** A pending ask's words: its step's title, "Proposal: " before a proposal's when the title does not say it. */
+function needWords(x: PlanAsk): string {
+  const t = x.stepTitle || x.question;
+  return isProposal(x) && !/^proposal\b/i.test(t) ? "Proposal: " + t : t;
 }
 
 /** "Discuss this", on the right under an item opened in the main pane. */

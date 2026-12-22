@@ -86,7 +86,7 @@
         {
           "click": {
             "role": "button",
-            "name": "Send"
+            "name": "Send (hold"
           },
           "say": "tapped Send",
           "if": "phone"
@@ -140,7 +140,7 @@
         {
           "wait_for": {
             "role": "button",
-            "name": "Send"
+            "name": "Send (hold"
           },
           "timeout_ms": 30000,
           "say": "waited until it had finished its first words"
@@ -157,7 +157,7 @@
         {
           "click": {
             "role": "button",
-            "name": "Send"
+            "name": "Send (hold"
           },
           "say": "tapped Send",
           "if": "phone"
