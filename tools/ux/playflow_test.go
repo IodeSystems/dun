@@ -113,7 +113,10 @@ func TestPlayProxy_SignsInWithItsOwnCookie(t *testing.T) {
 	}
 	h.proxy.Transport = http.DefaultTransport
 	h.proxy.Director = func(base func(*http.Request)) func(*http.Request) {
-		return func(r *http.Request) { base(r); r.URL.Scheme, r.URL.Host = "http", strings.TrimPrefix(gw.URL, "http://") }
+		return func(r *http.Request) {
+			base(r)
+			r.URL.Scheme, r.URL.Host = "http", strings.TrimPrefix(gw.URL, "http://")
+		}
 	}(h.proxy.Director)
 
 	rec := httptest.NewRecorder()

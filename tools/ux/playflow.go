@@ -124,7 +124,7 @@ func bashCommands(req chatRequest) []string {
 }
 
 // shellWords splits a command the way playProposeCmd quotes it (single
-// quotes, '\'' for a quote; double quotes and bare words too).
+// quotes, '\” for a quote; double quotes and bare words too).
 func shellWords(s string) []string {
 	var out []string
 	var cur strings.Builder
